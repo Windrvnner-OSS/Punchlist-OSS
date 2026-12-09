@@ -1,3 +1,4 @@
+/** Application state and selectors for deal records and the local interface. */
 import { loggedResponse } from '../domain/importExport';
 import { modelLeftWorkstreamBlank } from '../domain/workstreams';
 import { workstreamFor } from './checklistWorkstream';

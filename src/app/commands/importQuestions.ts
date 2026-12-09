@@ -24,7 +24,8 @@ import { ok, fail, notFound, rejected, type Result } from '../../domain/result';
 import { conflictFor } from '../recordBuckets';
 import { dealQuestions, nextQuestionNumber } from '../state';
 import { key } from '../../domain/checklist';
-import { namesSomeone, sameQuestionExceptRepeatedCells, withImportedCells } from '../../domain/importedCells';
+import { noteImportEdit } from './noteImportEdit';
+import { namesSomeone, withImportedCells } from '../../domain/importedCells';
 import { snapshotTitle } from '../../domain/tombstoneTitle';
 import { derivedId } from '../../domain/derivedId';
 import { displacedResponses, type ShownNote } from './keptVersions';
@@ -130,17 +131,6 @@ export interface ImportPlan extends Plan {
  */
 function settledImportInput(dealId: DealId, input: z.infer<typeof ImportQuestionsInput>) {
   return { dealId, ...(input.skippedRows === undefined ? {} : { skippedRows: input.skippedRows }) };
-}
-
-function noteImportEdit(existing: Question, proposed: Question, noted: Set<string>, audit: AuditDraft[]): boolean {
-  if (sameQuestionExceptRepeatedCells(
-    { ...existing, response: loggedResponse(existing) }, { ...proposed, response: loggedResponse(proposed) },
-  )) return false;
-  if (!noted.has(proposed.id)) {
-    noted.add(proposed.id);
-    audit.push({ kind: 'edited', recordId: proposed.id, dealId: proposed.dealId, text: 'Updated by import' });
-  }
-  return true;
 }
 
 // #1931: An Answered cell without a response is unread, not a reason to reject the other cells.

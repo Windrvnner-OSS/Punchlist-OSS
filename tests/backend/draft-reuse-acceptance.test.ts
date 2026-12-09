@@ -182,7 +182,9 @@ it.each(['response edit', 'merge import'])('keeps quoted brackets after a whites
     ? previous.response.replace('Annex [^1]', extraLines).replace('ratio. [^1]', 'ratio.\t[^1]')
     : loggedResponse(previous).replace('Annex [^1]', extraLines);
   if (path === 'response edit') {
-    val(await store.dispatch(SetResponse, { ...second, response }));
+    expect(val(await store.dispatch(SetResponse, { ...second, response }))).toMatchObject({
+      unchanged: true, message: 'Response unchanged',
+    });
   } else {
     const row = {
       n: 2, text: wording, askedBy: '', received: '', workstream: '', priority: '' as const,
@@ -191,9 +193,9 @@ it.each(['response edit', 'merge import'])('keeps quoted brackets after a whites
     val(await store.dispatch(ImportQuestions, { dealId, rows: [row] }));
   }
   const saved = store.get().questions[second.questionId];
-  expect(saved.response).toBe(path === 'response edit' ? response : previous.response);
+  expect(saved.response).toBe(previous.response);
   expect(saved.provenance).toEqual(previous.provenance);
-  await checkReuse(world, path === 'response edit' ? savedResponse.replace('Annex [^1]', extraLines) : savedResponse);
+  await checkReuse(world);
 });
 
 it('protects mixed drafts and their saved and deleted versions from writes by schema 1 (#287)', async () => {

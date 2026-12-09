@@ -1,5 +1,5 @@
-import { findingText } from '../domain/cite';
 /** Model stages of the deal memo, with the backend's model and shared log paths supplied by the caller. */
+import { findingText } from '../domain/cite';
 import { createHash } from 'node:crypto';
 import { ok, type Result } from '../domain/result';
 import {
@@ -29,8 +29,8 @@ export interface MemoFinding {
   status: string;
   body: string[];
   raisedAt?: string;
-  sources?: Source[];
-  origin?: string;
+  sources: Source[];
+  origin: string;
 }
 type MemoDeal = { name: string; counterparty?: string; product?: string; sector?: string; technology?: string };
 type Tiers = { standard: string; thorough: string };

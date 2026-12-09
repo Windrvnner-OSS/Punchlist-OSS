@@ -85,12 +85,15 @@ describe('earlier responses keep literal brackets when quoted (#287)', () => {
     },
     {
       label: 'an accepted draft with no sources',
-      row: { response: legalReferences, provenance: { ...previousDraft, sources: [] } },
+      row: { response: legalReferences, provenance: { ...previousDraft, sources: [], quotesEarlierResponses: true } },
       expected: legalReferences,
     },
     {
       label: 'an accepted draft that only quoted an earlier response with literal absence brackets',
-      row: { response: 'See Schedule [^absent].', provenance: { ...previousDraft, sources: [] } },
+      row: {
+        response: 'See Schedule [^absent].',
+        provenance: { ...previousDraft, sources: [], quotesEarlierResponses: true },
+      },
       expected: 'See Schedule [^absent].',
     },
     {

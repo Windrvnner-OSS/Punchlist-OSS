@@ -3,7 +3,8 @@
  * UI never does. Each returns the changed record(s) plus the audit kinds the
  * change implies. Pure: no I/O, no clock — `at` and `actor` are passed in.
  */
-import type { Question, QuestionStatus, Finding, FindingStatus, Provenance } from './model';
+import type { AuditEntry, Question, QuestionStatus, Finding, FindingStatus, Provenance } from './model';
+import { citationScope } from './cite';
 import { wordingHash } from './model';
 import { loggedResponse, sameWords } from './importExport';
 import { ok, fail, rejected, type Result } from './result';
@@ -12,7 +13,7 @@ interface Ctx { at: string; actor: string }
 
 interface Changed<T> {
   record: T;
-  audit: { kind: string; field?: string; from?: unknown; to?: unknown; text?: string }[];
+  audit: (Pick<AuditEntry, 'field' | 'from' | 'to' | 'text' | 'fromCitation' | 'toCitation'> & { kind: string })[];
 }
 
 const QUESTION_MOVES: Record<QuestionStatus, QuestionStatus[]> = {
@@ -63,7 +64,9 @@ export function setResponse(
   const has = !!response.trim();
   const question: Changed<Question> = {
     record: { ...q, response, provenance: has ? prov : undefined, updatedAt: ctx.at },
-    audit: has ? [{ kind: 'response', field: 'response', to: response }] : [{ kind: 'responseWithdrawn', field: 'response', from: q.response }],
+    audit: has
+      ? [{ kind: 'response', field: 'response', to: response, toCitation: citationScope(prov) }]
+      : [{ kind: 'responseWithdrawn', field: 'response', from: q.response, fromCitation: citationScope(q.provenance) }],
   };
   // A response reworded (other words, not only other spacing) is a new response for the finding
   const reworded = had && has && !sameWords(loggedResponse(q), loggedResponse({ response, provenance: prov }));

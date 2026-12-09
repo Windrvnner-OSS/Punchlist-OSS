@@ -33,3 +33,18 @@ it('displays a dangling marker literally', () => {
   expect(citations.splitCited('The amount is $[250]. [^2] Left over. [^3]', 2))
     .toEqual([{ text: 'The amount is $[250].', refs: [2] }, { text: ' Left over. [^3]', refs: [] }]);
 });
+
+it('strips absence but not numeric prose from an AI finding without sources', () => {
+  expect(citations.findingText({ origin: 'ai', sources: [] }, 'Unknown [^5]. [^absent]')).toBe('Unknown [^5].');
+});
+
+it('strips absence but not numeric prose from an AI response without sources', () => {
+  expect(citations.responseTextFor('Unknown [^5]. [^absent]', { origin: 'ai', sources: [] })).toBe('Unknown [^5].');
+});
+
+it.each([
+  ['[^5]', '[^5] [^5]', '[^5]'],
+  ['[^5]', '[^05]', '[^05]'],
+])('rejects a newly introduced invalid occurrence from %s to %s', (before, after, invalid) => {
+  expect(citations.newInvalidMarker(before, after, 1)).toBe(invalid);
+});

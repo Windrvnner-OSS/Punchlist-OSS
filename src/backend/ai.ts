@@ -1,4 +1,3 @@
-import { loggedResponse } from '../domain/importExport';
 /**
  * The AI runners: the app's AiService, the first pass, and what follows from new documents and new responses.
  *
@@ -38,6 +37,7 @@ import { loggedResponse } from '../domain/importExport';
  *
  * Nothing here asks the person a question part-way: every call and every run ends with a result or a failure.
  */
+import { loggedResponse } from '../domain/importExport';
 import { estimateTokens } from './agentBudget';
 import { checklistWorkstream, workstreamOf } from '../domain/workstreams';
 import { foldWhitespace, oneLine } from '../domain/whitespace';
@@ -150,7 +150,7 @@ import {
   docHandle, docsUnusable, idsNotGiven, namesOnlyShown, notGivenNote, promptIdsIn, sentAs,
   unknownInPairs, unknownValuesReason, unshownIdsReason, unshownPairsReason,
 } from './recordIds';
-import { codeOf, type Talked } from './agentKit';
+import { codeOf, type FitOptions, type Talked } from './agentKit';
 import type { SendBack } from './reportTypes';
 import { fittedRead, readReassessment, readReassessmentRound, type ReadAgain } from './reassessReads';
 import { createListedSend } from './listedSend';
@@ -580,7 +580,9 @@ async function fitMemoRisk(
     return group;
   }
   const paragraphs = writtenMemoRisk(reply, ids);
-  const out = await fit(paragraphs.join(PARAGRAPH_SEAM), reply.sources as Cited[], sent, false, true, true);
+  const out = await fit(
+    paragraphs.join(PARAGRAPH_SEAM), reply.sources as Cited[], sent, { once: true, keepInvalid: true },
+  );
   if (!splitCited(out.text, out.sources.length).some((piece) => piece.absent || piece.refs.length)) {
     keep('No citation in the write-up could be placed.');
     return group;
@@ -1669,7 +1671,7 @@ export function nodeAi(o: AiOptions) {
           await sendForDeals(sentOf(dealId, [rec]), false, share, model);
         return got.length ? { files, preparation, listing, sent: got, listedHandles } : null;
       },
-      fit: (text, cited, sent) => fitConfirmed(text, cited, sent, false, true),
+      fit: (text, cited, sent) => fitConfirmed(text, cited, sent, { once: true }),
       findings: () => knownFindings(o.repo, dealId),
       raise: (id, issue) => raiseFinding(writes, dealId, id, issue),
       cite: (id, add) => citePresentFinding(writes, id, dealId, add, o.docs.confirmPresent, missingSource),
@@ -1963,8 +1965,9 @@ export function nodeAi(o: AiOptions) {
   const awayAmong = (dealId: string, docIds: string[]) => docIds.length > 0 && (o.docs.away?.(dealId, docIds).length ?? 0) > 0;
   /** Keep the sources we can stand behind, in order, and renumber the markers in the text to match. */
   function fit(
-    text: string, cited: Cited[] | undefined, sent: Sent[], withDeal: boolean, once = false, keepInvalid = false,
+    text: string, cited: Cited[] | undefined, sent: Sent[], options: FitOptions = {},
   ): FittedAnswer {
+    const { withDeal = false, once = false, keepInvalid = false } = options;
     const seen = new Map<string, Map<string, string | null | false>>(); const blacklines = (dealId: string) => { let m = seen.get(dealId); if (!m) { m = cleanOf(dealId); seen.set(dealId, m); } return m; };
     const sources: Source[] = []; const renumber = new Map<number, number>(); const placed = new Map<string, number>();
     const citations = listOf(cited) as Cited[];
@@ -2290,13 +2293,15 @@ export function nodeAi(o: AiOptions) {
       why: asking.why, ...(shared ? { shared } : {}) };
     if (kind === 'search') {
       const fitted = (reply: Record<string, unknown>) =>
-        fitConfirmed(prose(reply.text).join(PARAGRAPH_SEAM), reply.sources as Cited[], sent, asking.deals.length > 1);
+        fitConfirmed(
+          prose(reply.text).join(PARAGRAPH_SEAM), reply.sources as Cited[], sent, { withDeal: asking.deals.length > 1 },
+        );
       const citations: CitationCheck = async (reply) => checkPassageCitations(reply, await fitted(reply));
       return askSentBack(input, keys, () => true, '', shape, citations, completePassages(fitted));
     }
     const reply = await askJson(input, keys, shape);
     if (codeOf(asking.why?.error) === SOURCE_GONE || !again || !asking.canRetry) return reply;
-    const problem = again.cited && readCitationProblem(again.cited, sent, false, kind !== 'draft');
+    const problem = again.cited && readCitationProblem(again.cited, sent, { once: kind !== 'draft' });
     const usable = reply && await again.usable(reply);
     const quoteProblem = reply && usable && problem ? await problem(reply) : null;
     if (usable && !quoteProblem) return reply;
@@ -2339,7 +2344,7 @@ export function nodeAi(o: AiOptions) {
   ): boolean {
     if (kind !== 'draft' && kind !== 'reassess') return true;
     const hasDocument = (r: Record<string, unknown>) =>
-      fit('', r.sources as Cited[], sent, false).sources.some((source) => mainIn(sent, source));
+      fit('', r.sources as Cited[], sent).sources.some((source) => mainIn(sent, source));
     if (kind === 'draft') {
       if (word(reply.status) !== 'found' || !prose(reply.text).length) return false;
       if (listOf(reply.reused).length && !(original && hasDocument(original))) return true;
@@ -2348,11 +2353,11 @@ export function nodeAi(o: AiOptions) {
   }
 
   function readCitationProblem(
-    paragraphs: (reply: Record<string, unknown>) => string[], sent: Sent[], withDeal: boolean, once = false,
+    paragraphs: (reply: Record<string, unknown>) => string[], sent: Sent[], options: FitOptions,
   ) {
     return async (reply: Record<string, unknown>) => {
       const fitted = await fitConfirmed(paragraphs(reply).join(PARAGRAPH_SEAM),
-        reply.sources as Cited[], sent, withDeal, once);
+        reply.sources as Cited[], sent, options);
       return answerProblem(fitted.text, fitted.sources, fitted.unplaced, fitted.invalid);
     };
   }
@@ -2774,7 +2779,7 @@ export function nodeAi(o: AiOptions) {
       if (!it || out.has(it.id)) continue;
       const result = word(r.result);
       if (result === 'ok') {
-        const { sources: where, unplaced } = await fitConfirmed('', r.where as Cited[], sent, false);
+        const { sources: where, unplaced } = await fitConfirmed('', r.where as Cited[], sent);
         const scoped = scope && scopeVerdict(
           itemWords(it), labelsFor(r.where, sent, quick ? undefined : unplaced), scope.parties, quick,
         );
@@ -2797,7 +2802,7 @@ export function nodeAi(o: AiOptions) {
       else if (result === 'more') out.set(it.id, { kind: 'none', need: prose(r.need).join('; ') || it.text });
       else if (result === 'finding') {
         const title = typeof r.title === 'string' ? r.title : ''; const paras = prose(r.body);
-        const fitted = await fitConfirmed(paras.join(PARAGRAPH_SEAM), r.sources as Cited[], sent, false, true);
+        const fitted = await fitConfirmed(paras.join(PARAGRAPH_SEAM), r.sources as Cited[], sent, { once: true });
         const scoped = !quick && scope
           && scopeVerdict(itemWords(it), labelsFor(r.sources, sent, fitted.unplaced), scope.parties);
         if (scoped) { out.set(it.id, scoped); continue; }
@@ -2915,7 +2920,7 @@ export function nodeAi(o: AiOptions) {
   function completeDraft(earlier: Alike[]): NonNullable<ReadAgain['complete']> {
     const ids = earlier.map((response) => response.id);
     const fitted = (reply: Record<string, unknown>, sent: Sent[]) => {
-      const out = fit(prose(reply.text).join('\n\n'), reply.sources as Cited[], sent, false, false, true);
+      const out = fit(prose(reply.text).join('\n\n'), reply.sources as Cited[], sent, { keepInvalid: true });
       const { text, sources } = draftOwnReply(out, sent, ids);
       return { paragraphs: prose(text.split(/\n\s*\n/)), sources };
     };
@@ -3076,7 +3081,7 @@ export function nodeAi(o: AiOptions) {
         clean: cleanDraftsOf(i.dealId), width, fit,
         read: (prompt, shape, again, batch) =>
           read('reassess', [i.dealId], m.standard, prompt, '', {}, shape, again, { page: batch }),
-        fitConfirmed: (text, cited, sent) => fitConfirmed(text, cited, sent, false, true, true),
+        fitConfirmed: (text, cited, sent) => fitConfirmed(text, cited, sent, { once: true, keepInvalid: true }),
       });
       if (!r.ok) return r;
       const { text, sources, sent } = r.value;
@@ -3097,7 +3102,9 @@ export function nodeAi(o: AiOptions) {
       // findings that cannot be read are not an outage of the model service: the chat's catch-up goes on (#1017)
       // kept as "failed", whatever its kind: unreadable findings are not an outage (#1017)
       if (!all.ok) return fail({ kind: 'failed', message: all.error.message });
-      const open = all.value.map((l) => ({ rev: l.rev, ...(l.envelope.data as { id: string; title: string; workstream: string; status: string; body: string[] }) })).filter((f) => f.status === 'open');
+      const open = all.value.map(({ rev, envelope }) => ({
+        rev, ...(envelope.data as Parameters<typeof highlightsPrompt>[0][number] & Pick<Finding, 'status'>),
+      })).filter((finding) => finding.status === 'open');
       if (!open.length) return ok({ paragraphs: [] });
       const key = open.map((f) => `${f.id}:${f.rev}`).join('|'); const had = briefs.get(dealId); if (had?.key === key) return ok({ paragraphs: had.paragraphs });       // nothing changed: not asked again
       let paragraphs: string[];
@@ -3578,7 +3585,7 @@ export function nodeAi(o: AiOptions) {
   const sentOf = (dealId: string, docs: DocRecord[]): Sent[] => docs.map((rec) => ({ dealId, rec }));
   /** a finding as the checks see it; `closed`: a person closed it, and documents may bring that into question */
   type Raised = Pick<Finding, 'id' | 'rev' | 'title' | 'body' | 'sources'>
-    & { origin?: Finding['origin']; closed?: true };
+    & { origin: Finding['origin'] | undefined; closed?: true };
   /** the stored fields of a finding that a sweep reads (#1739) */
   type FindingData = Pick<Finding, 'id' | 'title'> & Partial<Pick<Finding, 'body' | 'sources' | 'status' | 'origin'>>;
   function raisedFinding(finding: FindingData, rev: number): Raised {
@@ -4724,7 +4731,9 @@ export function nodeAi(o: AiOptions) {
   ): Promise<{ status: 'found' | 'none'; text: string; sources: Source[] }> {
     const { reply, sent } = read;
     const none = { status: 'none' as const, text: '', sources: [] };
-    const out = await fitConfirmed(prose(reply.text).join('\n\n'), reply.sources as Cited[], sent, false, false, true);
+    const out = await fitConfirmed(
+      prose(reply.text).join('\n\n'), reply.sources as Cited[], sent, { keepInvalid: true },
+    );
     // in the order the model named them; a reply escalated past its retry may still name one never shown: not reused
     const reused = reusedResponses(reply, earlier);
     if (word(reply.status) !== 'found') return none;

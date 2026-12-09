@@ -241,6 +241,8 @@ export type Draft = z.infer<typeof Draft>;
 export const Provenance = z.object({
   origin: z.enum(['ai', 'chat', 'human']).describe('Who wrote the response: a draft, a chat answer, or a person'),
   sources: z.array(Source).default([]).describe('The documents the response cites'),
+  quotesEarlierResponses: z.literal(true).optional()
+    .describe('True when a source-free draft contains only quotations of earlier responses'),
   actor: z.string().describe('The person who put the response in'),
   at: ISO.describe('When the response was put in'),
 }).loose();
@@ -368,6 +370,14 @@ export const AuditKind = z.enum([
   'resolved', // a person chose between versions written on different PCs
 ]);
 export type AuditKind = z.infer<typeof AuditKind>;
+const CitationScope = z.object({
+  origin: z.string().optional(),
+  sourceCount: z.number().int().nonnegative(),
+  draftPrefix: z.number().int().nonnegative().optional(),
+  quotesEarlierResponses: z.literal(true).optional(),
+});
+export type CitationScope = z.infer<typeof CitationScope>;
+
 export const AuditEntry = z.object({
   at: ISO,
   actor: z.string(),
@@ -378,6 +388,8 @@ export const AuditEntry = z.object({
   field: z.string().optional(),
   from: z.unknown().optional(),
   to: z.unknown().optional(),
+  fromCitation: CitationScope.optional(),
+  toCitation: CitationScope.optional(),
   ref: z.object({ questionId: QuestionId.optional(), findingId: FindingId.optional(), doc: z.string().optional() }).optional(),
   text: z.string().optional(),
   /** set on entries written by Undo: the operation they reverse */

@@ -1,8 +1,8 @@
-import { loggedResponse } from '../domain/importExport';
 /**
  * Search across the person's own deals: deals, findings, checklist items, the documents findings cite, and
  * questions. The search actions load unvisited deals' records first.
  */
+import { loggedResponse } from '../domain/importExport';
 import type { Store } from './store';
 import type { TwinFocus } from './dealLabel';
 import { type State, dealQuestions, dealFindings, dealTwinLabels, myDeals } from './state';

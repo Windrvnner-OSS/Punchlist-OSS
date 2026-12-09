@@ -417,7 +417,7 @@ class Answering {
     const numbers = await run.questionNumbers([said, draftedQuestion(reply.offer) ?? '']);
     const text = questionsForIds(said, numbers);
     if (!text) return notRead('The answer had no text.');
-    const fit = () => kit.fit(text, reply.sources as Cited[], run.opened, question.withDeal);
+    const fit = () => kit.fit(text, reply.sources as Cited[], run.opened, { withDeal: question.withDeal });
     const fitted = await fit();
     const result = ending === 'ranOut' ? 'answered' : ending;
     const finish = async (accepted = fitted) => {

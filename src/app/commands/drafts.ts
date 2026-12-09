@@ -5,7 +5,7 @@
  * so a late or superseded response can never land on a question that moved on. A draft remembers
  * the wording it answered; once the wording changes it is stale and can only be redrafted or discarded.
  */
-import { draftCitationStart, markerPieces, stripsMarkers } from '../../domain/cite';
+import { draftCitationStart, markerPieces } from '../../domain/cite';
 import { settled } from '../settled';
 import { TEXT_MAX } from '../../domain/importExport';
 import { z } from 'zod';
@@ -183,7 +183,7 @@ export const DiscardDraft = define({
  * whole question back. A question the documents do not answer stays open, to go to whoever can answer it.
  */
 function acceptedDraftText(text: string, sources: NonNullable<Question['draft']>['sources']): string {
-  if (!stripsMarkers('ai', sources.length)) return text;
+  if (!sources.length) return text;
   const start = draftCitationStart(text, sources[0]?.draftCitationPrefixLength);
   return text.slice(0, start) + markerPieces(text.slice(start), sources.length).map((piece) => piece.text).join('');
 }
@@ -214,7 +214,10 @@ export const AcceptDraft = define({
         }));
       }
       const linked = q.linkedFinding ? state.findings[q.linkedFinding] : undefined;
-      const prov = { origin: 'ai' as const, sources: q.draft.sources, actor: ctx.actor, at: ctx.at };
+      const prov = {
+        origin: 'ai' as const, sources: q.draft.sources, actor: ctx.actor, at: ctx.at,
+        ...(!q.draft.sources.length ? { quotesEarlierResponses: true as const } : {}),
+      };
       const response = acceptedDraftText(q.draft.text, prov.sources);
       const r1 = setResponse(q, response, prov, linked, { at: ctx.at, actor: ctx.actor });
       if (!r1.ok) return r1;

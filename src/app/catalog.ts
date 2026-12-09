@@ -124,7 +124,9 @@ export function describeCatalog(): CatalogDescription[] {
     // #1739: The host presents the conflict alternatives before accepting a selection.
     const confirms = entry.confirms || name === 'ResolveConflict';
     const commandOutput = name === 'RemoveIssuesList'
-      ? z.object({ kind: z.literal('command'), opId: z.string(), unchanged: z.boolean().optional() })
+      ? z.object({
+        kind: z.literal('command'), opId: z.string(), unchanged: z.boolean().optional(), message: z.string().optional(),
+      })
       : undefined;
     const output = commandOutput ?? (entry.kind === 'action' && 'output' in entry ? entry.output : undefined);
     return [{ name, kind, description, confirms, mcp: mcpEnabled(name), inputSchema: schema,

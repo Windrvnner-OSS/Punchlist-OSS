@@ -10,7 +10,7 @@
  */
 import type { Deal, Finding, Question, Source } from './model';
 import { byName, byWorkstream, workstreamGrouper } from './order';
-import { splitCited, stripsMarkers } from './cite';
+import { appWritten, findingText, splitCited } from './cite';
 import { num, plural } from './counts';
 
 export type Rating = 'High' | 'Medium' | 'Low';
@@ -228,7 +228,10 @@ export function memoContent(i: MemoInput): Memo {
   const open = i.findings.filter((f) => f.status === 'open');
   const { refs, refOf } = footnoteNumbering();
   const cited = (text: string, sources: Source[], origin: string) => {
-    if (!stripsMarkers(origin, sources.length)) return text ? [{ text, refs: [] }] : [];
+    if (!appWritten(origin) || !sources.length) {
+      const plain = findingText({ origin, sources }, text);
+      return plain ? [{ text: plain, refs: [] }] : [];
+    }
     return splitCited(text, sources.length).map((part) => ({
       text: part.text, refs: part.refs.map((ref) => refOf(sources[ref - 1])),
     }));

@@ -1,11 +1,10 @@
+/** Fit citations to documents still present at the point of use. */
 import type { RiskGroup } from '../domain/memo';
 import type { Seen } from './ownReads';
 import type { Cited, FitAnswer, FittedAnswer, Sent } from './agentKit';
 import { presentSources, sourceKey, type ConfirmPresent, type MissingSource } from './presentSources';
 import type { Source } from '../domain/model';
 import { markerPieces, renderCited } from '../domain/cite';
-
-
 
 interface CitationPort {
   fit: FitAnswer;
@@ -20,7 +19,7 @@ export function presentCitations(port: CitationPort) {
   return async (...args: Parameters<FitAnswer>): Promise<FittedAnswer> => {
     const fitted = await port.quotes(...args);
     if (!port.confirm || !fitted.sources.length) return fitted;
-    const [text, cited, sent, withDeal, once, keepInvalid] = args;
+    const [text, cited, sent, options] = args;
     const used = fitted.sources.flatMap((source) => {
       const doc = sent.find(({ dealId, rec }) =>
         rec.docId === source.docId && (!source.dealId || source.dealId === dealId));
@@ -36,7 +35,7 @@ export function presentCitations(port: CitationPort) {
       const doc = citation && port.resolve(citation, sent);
       return doc && missing.has(sourceKey(doc.dealId, doc.rec.docId)) ? {} : citation;
     }) : cited;
-    const accepted = port.fit(text, remaining, sent, withDeal, once, keepInvalid);
+    const accepted = port.fit(text, remaining, sent, options);
     const sources = fitted.sources.filter((source) =>
       !missing.has(sourceKey(source.dealId ?? sent[0]?.dealId ?? '', source.docId)));
     return { ...accepted, sources, missing: [...missing.values()] };

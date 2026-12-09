@@ -1489,7 +1489,7 @@ export class Store {
   private async finishUnchanged<I, In>(
     command: Command<I, In>, input: I, plan: Plan, opId: string, opts: ExecuteOptions,
     at: string, previousRev: number | null, targets: string[],
-  ): Promise<Result<{ opId: string; unchanged: true }>> {
+  ): Promise<Result<CommandReceipt>> {
     const expects = plan.expects ?? heldExpects(this.state, targets);
     if (expects.length || plan.expectsMembers) {
       const checked = await settleResult(() => this.services.repo.transaction({
@@ -1513,7 +1513,7 @@ export class Store {
     if (FIELD_SAVES.has(command.name)) await this.settleField(command.name, input);
     if (plan.effect) this.startEffect(plan.effect, opId, opts.onEffect);
     if (plan.message && !opts.quiet) this.toast(plan.message, 'done');
-    return ok({ opId, unchanged: true });
+    return ok({ opId, unchanged: true, ...(plan.message ? { message: plan.message } : {}) });
   }
 
   private readonly journalPending = pendingJournalWriter(this, {

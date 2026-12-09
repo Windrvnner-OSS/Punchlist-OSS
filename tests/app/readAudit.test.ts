@@ -1,5 +1,6 @@
 // History: a record's audit entries, newest first, with its last editor (step 3 of the CLI plan).
 import { describe, expect, it, vi } from 'vitest';
+import type { AuditEntry } from '../../src/domain/model';
 import { History } from '../../src/app/actions/readAudit';
 import { EditQuestionField, SetQuestionStatus } from '../../src/app/commands/questions';
 import { AttachDocumentToFinding, SetFindingStatus } from '../../src/app/commands/findings';
@@ -129,4 +130,29 @@ describe('History', () => {
     const question = dealQuestions(made.store.get(), dealId)[1];
     expect(refusal(await read(made, dealId, 'question', question.id))).toMatchObject({ message: 'disk on fire' });
   });
+});
+
+it.each(['finding', 'question'] as const)('shows plain %s audit text while keeping the raw entry', async (kind) => {
+  const made = make();
+  const dealId = await largeDeal(made);
+  const state = made.store.get();
+  const sources = [{ docId: 'terms', doc: 'Terms.pdf', loc: 'p. 1' }];
+  const finding = dealFindings(state, dealId)[0];
+  const question = dealQuestions(state, dealId)[0];
+  const recordId = kind === 'finding' ? finding.id : question.id;
+  state.findings[finding.id] = { ...finding, origin: 'ai', sources };
+  const provenance = { origin: 'chat' as const, sources, actor: 'user', at: question.updatedAt };
+  state.questions[question.id] = { ...question, provenance };
+  const entry: AuditEntry = {
+    recordId, dealId, actor: 'user', at: question.updatedAt, opId: 'edit',
+    ...(kind === 'finding'
+      ? { kind: 'edited', field: 'body', from: ['Before. [^1]'], to: ['After. [^1]'] }
+      : { kind: 'response', field: 'response', to: 'After. [^1]' }),
+  };
+  made.repo.audit = async () => ({ ok: true, value: [entry] });
+  const history = await read(made, dealId, kind, recordId);
+  const expected = kind === 'finding' ? { from: ['Before.'], to: ['After.'] } : { to: 'After.' };
+  expect(history.ok && history.value.items[0]).toMatchObject(expected);
+  const stored = await made.store.loadAudit(recordId);
+  expect(stored.ok && stored.value[0].to).toEqual(kind === 'finding' ? ['After. [^1]'] : 'After. [^1]');
 });

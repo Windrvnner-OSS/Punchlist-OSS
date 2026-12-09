@@ -1,3 +1,4 @@
+/** Model prompts that fence deal records apart from instructions. */
 import { findingText } from '../domain/cite';
 import type { Source } from '../domain/model';
 import { WORKSTREAMS } from '../domain/model';
@@ -8,7 +9,6 @@ import { SENTENCE_CITATIONS } from './agentPrompts';
 import type { ChangeList } from './convert';
 import { asData, asRecords, asStableData, ID_ON_MARKERS } from './documentData';
 import { AI_DRAFTED } from './qaRow';
-
 
 type Redo = Map<string, { why: string; said?: unknown }>;
 /** a second look names each item whose first reply could not be used, with why and what was sent */
@@ -91,7 +91,7 @@ export function riskGroupsPrompt(rows: { id: string; text: string }[], titleWord
 
 /** the memo's write-up of one risk: what is asked of the model, in the words of the control file's limits */
 type RiskDefinitions = { high: string | null; medium: string | null; low: string | null };
-type RiskFinding = { title: string; workstream?: string; body: string[]; origin?: string; sources?: Source[] };
+type RiskFinding = { title: string; workstream?: string; body: string[]; origin: string; sources: Source[] };
 export function riskWriteUpPrompt(
   rating: string | null, definitions: RiskDefinitions, findings: RiskFinding[], riskWords: number,
 ): string {

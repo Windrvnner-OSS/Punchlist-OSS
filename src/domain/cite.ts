@@ -1,4 +1,4 @@
-import type { Source } from './model';
+import type { CitationScope, Source } from './model';
 
 interface CitedPart { text: string; refs: number[]; absent?: true }
 
@@ -67,41 +67,80 @@ function renderToken(token: CitedToken): string {
 
 export const renderCited = (tokens: readonly CitedToken[]): string => tokens.map(renderToken).join('');
 
-export function plainText(text: string, scope?: { draftPrefix?: number }): string {
+export function plainText(text: string, scope?: { draftPrefix?: number; keepNumeric?: boolean }): string {
   const start = draftCitationStart(text, scope?.draftPrefix);
-  const tokens = parseCited(text.slice(start));
+  const tokens = parseCited(text.slice(start)).map((token) =>
+    scope?.keepNumeric && typeof token === 'object' && 'cite' in token ? renderToken(token) : token);
   return text.slice(0, start) + tokens.map((token, index) =>
     typeof token !== 'string' ? '' : typeof tokens[index + 1] === 'object' ? token.trimEnd() : token,
   ).join('');
 }
 
-export function invalidMarkers(text: string, sourceCount: number): number[] {
-  return parseCited(text).flatMap((token) =>
-    typeof token !== 'string' && 'cite' in token && !(token.cite >= 1 && token.cite <= sourceCount) ? [token.cite] : [],
+function invalidTokens(text: string, sourceCount: number) {
+  return parseCited(text).filter((token): token is { cite: number; spelling?: string } =>
+    typeof token === 'object' && 'cite' in token && !(token.cite >= 1 && token.cite <= sourceCount),
   );
 }
 
-export function markerProblem(ref: number): string {
-  return `Marker ${renderToken({ cite: ref })} names no source.`;
+export function invalidMarkers(text: string, sourceCount: number): number[] {
+  return invalidTokens(text, sourceCount).map((token) => token.cite);
 }
 
-export const stripsMarkers = (origin: string | undefined, sourceCount: number): boolean =>
-  (origin === 'ai' || origin === 'chat') && sourceCount > 0;
+export function markerProblem(ref: number | string): string {
+  const marker = typeof ref === 'number' ? renderToken({ cite: ref }) : ref;
+  return `Marker ${marker} names no source.`;
+}
 
-export function responseTextFor(
-  response: string, provenance?: { origin?: string; sources?: readonly Source[] },
-): string {
+export const appWritten = (origin: string | undefined): boolean => origin === 'ai' || origin === 'chat';
+
+export function newInvalidMarker(before: string, after: string, sourceCount: number): string | undefined {
+  const existing = new Map<string, number>();
+  for (const token of invalidTokens(before, sourceCount)) {
+    const marker = renderToken(token);
+    existing.set(marker, (existing.get(marker) ?? 0) + 1);
+  }
+  for (const token of invalidTokens(after, sourceCount)) {
+    const marker = renderToken(token);
+    const count = existing.get(marker);
+    if (!count) return marker;
+    existing.set(marker, count - 1);
+  }
+}
+
+export type CitationProvenance = { origin?: string; sources?: readonly Source[]; quotesEarlierResponses?: boolean };
+
+/** The subject's citation context, without copying its sources into an audit entry. */
+export function citationScope(provenance?: CitationProvenance): CitationScope {
   const sources = provenance?.sources ?? [];
-  return stripsMarkers(provenance?.origin, sources.length)
-    ? plainText(response, { draftPrefix: sources[0]?.draftCitationPrefixLength })
-    : response;
+  const quoted = sources[0]?.draftCitationPrefixLength;
+  return {
+    ...(provenance?.origin ? { origin: provenance.origin } : {}),
+    sourceCount: sources.length,
+    ...(quoted !== undefined ? { draftPrefix: quoted } : {}),
+    ...(provenance?.quotesEarlierResponses ? { quotesEarlierResponses: true } : {}),
+  };
+}
+
+export function textForCitationScope(text: string, scope: CitationScope): string {
+  // A source-free draft only quotes earlier responses (#287); none of that text is ours to interpret.
+  if (!appWritten(scope.origin) || (scope.quotesEarlierResponses && !scope.sourceCount)) return text;
+  return plainText(text, { draftPrefix: scope.draftPrefix, keepNumeric: !scope.sourceCount });
+}
+
+export function responseTextFor(response: string, provenance?: CitationProvenance): string {
+  return textForCitationScope(response, citationScope(provenance));
+}
+
+type FindingCitation = { origin: string | undefined; sources: readonly Source[] };
+
+export function findingCitationScope(finding: FindingCitation): CitationScope {
+  // A repository projection can omit fields at runtime. Only response sources can carry a draft prefix.
+  return { origin: finding.origin, sourceCount: finding.sources?.length ?? 0 };
 }
 
 /** Plain detail from a finding or a projection of one. */
-export function findingText(
-  finding: { origin?: string; sources?: readonly Source[] }, text: string,
-): string {
-  return stripsMarkers(finding.origin, finding.sources?.length ?? 0) ? plainText(text) : text;
+export function findingText(finding: FindingCitation, text: string): string {
+  return textForCitationScope(text, findingCitationScope(finding));
 }
 
 export type Fitted = { paragraphs: string[]; sources: Source[] };

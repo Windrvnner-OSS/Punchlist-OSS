@@ -1,4 +1,4 @@
-import { draftCitationStart, invalidMarkers, markerProblem, stripsMarkers } from '../../domain/cite';
+import { appWritten, draftCitationStart, markerProblem, newInvalidMarker } from '../../domain/cite';
 import { z } from 'zod';
 import { define, type Plan } from '../command';
 import {
@@ -235,20 +235,25 @@ export const SetQuestionsStatus = define({
 export const responseText = (text: string): string => text.trim() ? text : '';
 
 /** #287: Edits of a sourced draft can keep its annotations, but never reinterpret its quoted prefix. */
-function editedDraftResponse(question: Question, text: string) {
+function editedDraftResponse(question: Question, text: string, before: string) {
   const provenance = question.provenance;
   const sources = provenance?.sources ?? [];
-  const before = loggedResponse(question);
-  if (stripsMarkers(provenance?.origin, sources.length)) {
+  if (appWritten(provenance?.origin) && sources.length) {
+    const introduced = newInvalidMarker(question.response, text, sources.length);
+    if (introduced !== undefined) return fail(rejected(markerProblem(introduced)));
     const after = loggedResponse({ response: text, provenance });
     if (sameWords(after, before) && after !== text) {
-      const start = draftCitationStart(text, sources[0]?.draftCitationPrefixLength);
-      const [bad] = invalidMarkers(text.slice(start), sources.length);
+      // A literal moved out of the quote becomes a citation if the edit keeps draft provenance (#287).
+      const prefix = sources[0]?.draftCitationPrefixLength;
+      const start = draftCitationStart(text, prefix);
+      const oldStart = draftCitationStart(question.response, prefix);
+      const bad = prefix
+        ? newInvalidMarker(question.response.slice(oldStart), text.slice(start), sources.length) : undefined;
       return bad === undefined ? ok({ text, provenance }) : fail(rejected(markerProblem(bad)));
     }
   }
   if (provenance && provenance.origin !== 'human' && sameWords(text, before)) {
-    return ok({ text: before === question.response ? text : question.response, provenance });
+    return ok({ text, provenance });
   }
   return ok(undefined);
 }
@@ -270,8 +275,13 @@ export const SetResponse = define({
     const linked = q.linkedFinding ? state.findings[q.linkedFinding] : undefined;
     if (linked && linked.dealId !== input.dealId) return fail(notFound('Finding not found', linked.id));
     const text = responseText(input.response);
-    if (q.response === text || loggedResponse(q) === text) return ok({ upserts: [], audit: [] });
-    const edit = editedDraftResponse(q, text);
+    const before = loggedResponse(q);
+    // Like a Q&A import, spacing-only edits of marked text keep the stored words and their citation positions (#288).
+    if (q.response === text || before === text
+      || (before !== q.response && (sameWords(text, before) || sameWords(text, q.response)))) {
+      return ok({ upserts: [], audit: [], message: 'Response unchanged' });
+    }
+    const edit = editedDraftResponse(q, text, before);
     if (!edit.ok) return edit;
     const human = { origin: 'human' as const, sources: [], actor: ctx.actor, at: ctx.at };
     const prov = text ? (edit.value?.provenance ?? human) : undefined;

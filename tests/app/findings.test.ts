@@ -1,5 +1,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import { Store } from '../../src/app/store';
+import { History } from '../../src/app/actions/readAudit';
+import { ok, resultValue } from '../../src/domain/result';
 import { memRepo, disk } from '../adapters/memRepo';
 import { mockAi, mockDocuments, mockSession, mockFirstPass } from '../adapters/mocks';
 import { CreateDeal } from '../../src/app/commands/deals';
@@ -334,7 +336,7 @@ it('leaves historical markers literal when the finding is unavailable', () => {
   const history = findingHistory({ audit: { finding: [{
     opId: 'change', recordId: 'finding', dealId: 'deal', at: clock.now(), actor: 'reviewer', kind: 'reassessed',
     from: ['Date unknown. [^absent] Rate agreed. [^1]'], to: ['Date agreed. [^1]'],
-  }] } }, 'finding');
+  }] }, findings: {} }, 'finding');
   expect(history.previous?.text).toBe('Date unknown. [^absent] Rate agreed. [^1]');
 });
 
@@ -351,4 +353,43 @@ it('refuses an invalid citation on a sourced finding edit without changing the s
   const edit = await store.dispatch(EditFinding, { dealId, findingId, title, workstream, body: ['New text. [^3]'] });
   expect(edit).toMatchObject({ ok: false, error: { message: 'Marker [^3] names no source.' } });
   expect(store.get().findings[findingId].body).toEqual(body);
+});
+
+it.each([
+  { origin: 'human' as const, body: ['Old text.'] },
+  { origin: 'chat' as const, body: ['Old text. [^5]'] },
+])('allows literal or previously dangling citations on a $origin finding edit', async ({ origin, body }) => {
+  const { store } = make();
+  const dealId = await deal(store);
+  const title = 'Terms';
+  const workstream = 'Legal';
+  const sources = [{ doc: 'Report.pdf', docId: 'report', loc: 'p. 1' }];
+  const base = { dealId, title, workstream };
+  expect((await store.dispatch(CreateFinding, { ...base, body, sources, origin })).ok).toBe(true);
+  const findingId = dealFindings(store.get(), dealId)[0].id;
+  const detail = ['New text. [^5]'];
+  expect((await store.dispatch(EditFinding, { ...base, findingId, body: detail })).ok).toBe(true);
+  expect(store.get().findings[findingId].body).toEqual(detail);
+});
+
+it('keeps the old literal marker when reassessment gives a source-free finding citations', async () => {
+  const { store } = make();
+  const dealId = await deal(store);
+  const old = 'Earlier clause [^1].';
+  const next = 'New clause. [^1]';
+  const sources = [{ doc: 'Terms.pdf', docId: 'terms', loc: 'p. 1' }];
+  store.services.ai.reassess = async () => ok({ body: [next], sources });
+  expect((await store.dispatch(CreateFinding, {
+    dealId, title: 'Terms', workstream: 'Legal', origin: 'chat', body: [old],
+  })).ok).toBe(true);
+  const { id } = dealFindings(store.get(), dealId)[0];
+  await reassess(store, dealId, id);
+  const input = History.input.parse({ deal: dealId, kind: 'finding', record: id });
+  const history = resultValue(await History.run(store, input));
+  expect(history.items.find((entry) => entry.kind === 'reassessed')).toMatchObject({
+    from: [old], to: ['New clause.'],
+  });
+  expect(history.standing?.previous?.text).toBe(old);
+  const audit = resultValue(await store.loadAudit(id));
+  expect(audit.find((entry) => entry.kind === 'reassessed')).toMatchObject({ from: [old], to: [next] });
 });

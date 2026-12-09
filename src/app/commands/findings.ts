@@ -1,8 +1,8 @@
-import { invalidMarkers, markerProblem } from '../../domain/cite';
+import { appWritten, findingCitationScope, markerProblem, newInvalidMarker } from '../../domain/cite';
 import { settled } from '../settled';
 import { z } from 'zod';
 import { control } from '../../control';
-import { define, type Plan } from '../command';
+import { define, type AuditDraft, type Plan } from '../command';
 import { Finding, FindingId, DealId, Source, Tombstone, docKey, wordingHash, type AuditKind } from '../../domain/model';
 import { setFindingStatus, reviewFinding, checkFinding } from '../../domain/transitions';
 import { ok, fail, notFound, rejected, invalid, type Result } from '../../domain/result';
@@ -126,9 +126,10 @@ export const EditFinding = define({
     const words = mergeFindingWords(input, f);
     if (!words.ok) return words;
     const { title, workstream, body } = words.value;
-    if (f.sources.length && !sameWords(body, f.body)) {
-      const refs = body.flatMap((paragraph) => invalidMarkers(paragraph, f.sources.length));
-      if (refs.length) return fail(rejected(markerProblem(refs[0])));
+    // A detached source can leave a dangling marker. Only a newly introduced one blocks an edit (#1482).
+    if (appWritten(f.origin) && f.sources.length) {
+      const bad = newInvalidMarker(f.body.join('\n'), body.join('\n'), f.sources.length);
+      if (bad !== undefined) return fail(rejected(markerProblem(bad)));
     }
     // A title that is already over the limit can still be edited, but cannot grow.
     if (title.length > TITLE_MAX && title.length > f.title.length) {
@@ -340,6 +341,17 @@ export const Reassess = define({
   },
 });
 
+/** Preserve which markers belonged to each version without changing the raw audit text (#288). */
+function reassessmentAudit(before: Finding, after: Finding, cleared: Finding['reviewed']): AuditDraft[] {
+  const subject = { recordId: before.id, dealId: before.dealId };
+  const entries: AuditDraft[] = [{
+    ...subject, kind: 'reassessed', from: before.body, to: after.body,
+    fromCitation: findingCitationScope(before), toCitation: findingCitationScope(after),
+  }];
+  if (cleared) entries.push({ ...subject, kind: 'unreviewed', from: cleared });
+  return entries;
+}
+
 /**
  * The reply lands. It replaces the finding's words and the sources they cite, and nothing a person did while it ran:
  * words or a review changed meanwhile, or a finding closed meanwhile, and nothing is replaced; a source added meanwhile stays;
@@ -398,7 +410,7 @@ export const ApplyReassessment = define({
     return ok({
       dealId: f.dealId,
       upserts: [{ kind: 'finding', record: next, expectedRev: f.rev }],
-      audit: [{ kind: 'reassessed', recordId: f.id, dealId: f.dealId, from: f.body, to: input.result.body }, ...(cleared ? [{ kind: 'unreviewed' as const, recordId: f.id, dealId: f.dealId, from: cleared }] : [])],
+      audit: reassessmentAudit(f, next, cleared),
       inverse: { command: 'RestoreFindingSnapshot', input: { dealId: f.dealId, findingId: f.id, snapshot: f } },
       message: cleared ? 'Finding updated · review cleared' : 'Finding updated',
     });

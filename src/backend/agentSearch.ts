@@ -1,4 +1,3 @@
-import { promptResponse } from './qaRow';
 /**
  * The chat agent's search tool (agent.ts), a page at a time (#1102):
  * a page of documents read by the search helper on the fast model, and the deal's findings and Q&A log, the records
@@ -14,7 +13,7 @@ import { interleave } from './meaningRanking';
 import { orderRecordMeaning, type RecordKind, type RecordScores } from './meaningRecords';
 import { rankRecords } from './recordSearch';
 import { findPage } from './agentBatches';
-import { qaRow, qaText } from './qaRow';
+import { promptResponse, qaRow, qaText } from './qaRow';
 import type { AgentRun } from './agentRun';
 import { foundAt, withPlaces } from './agentRun';
 import type { ChatDocumentRanking, Cited, DealDoc } from './agentKit';
@@ -179,7 +178,7 @@ async function searchDocuments(run: AgentRun, asked: Asked, report: Report): Pro
   const { reply, sent, comparisonNotices } = looked.value;
   if (comparisonNotices?.length) report.out.push(...comparisonNotices);
   const { text, sources } = await kit.fit(
-    prose(reply.text).join(' '), reply.sources as Cited[], sent, true, false, true,
+    prose(reply.text).join(' '), reply.sources as Cited[], sent, { withDeal: true, keepInvalid: true },
   );
   // what the helper opened was read by a model: it may be cited
   for (const s of sent) run.open(s.dealId, s.rec);

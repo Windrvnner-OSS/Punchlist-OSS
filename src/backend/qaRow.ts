@@ -1,9 +1,8 @@
-import { responseTextFor } from '../domain/cite';
-import type { Source } from '../domain/model';
 /**
  * A question of the Q&A log as a model is shown it: the full row, every field the app keeps for a log row, with the
  * response credited to who gave it, or marked as drafted by AI (#1102).
  */
+import { responseTextFor, type CitationProvenance } from '../domain/cite';
 import { cellValue, FIELDS } from '../domain/logWrite';
 import { ULID, type Question } from '../domain/model';
 import { oneLine } from '../domain/whitespace';
@@ -11,7 +10,7 @@ import { asRecord } from './documentData';
 
 /** a question as it is read from the store, with its permanent record id: any of its other fields may be missing */
 export type QaRecord = Partial<Pick<Question, (typeof FIELDS)[number]>>
-  & { id: string; provenance?: { origin?: string; sources?: Source[] } };
+  & { id: string; provenance?: CitationProvenance };
 
 /** the fields shown on a row's first line after its id and status, each with the words it is shown with */
 const DETAILS = [['askedBy', 'asked by'], ['received', 'received'], ['workstream', 'workstream'],

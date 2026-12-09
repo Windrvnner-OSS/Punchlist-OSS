@@ -384,11 +384,16 @@ it('writes generated answers without markers and uses those same words as the ba
 
 });
 
-it.each([undefined, 'ai', 'human'] as const)('writes a response with no sources verbatim (%s)', (origin) => {
+it.each([
+  { origin: undefined, expected: 'Lender text [^1] [^absent]' },
+  { origin: 'human' as const, expected: 'Lender text [^1] [^absent]' },
+  { origin: 'ai' as const, quotesEarlierResponses: true as const, expected: 'Lender text [^1] [^absent]' },
+  { origin: 'ai' as const, expected: 'Lender text [^1]' },
+])('writes a source-free response as $expected ($origin)', ({ origin, quotesEarlierResponses, expected }) => {
   const response = 'Lender text [^1] [^absent]';
-  const provenance = origin && { origin, sources: [], actor: '', at: '2026-01-01' };
+  const provenance = origin && { origin, sources: [], actor: '', at: '2026-01-01', quotesEarlierResponses };
   const question = q(2, table.rows[1][1], { response, provenance });
   const plan = logWrite(table, map, [question]);
-  expect(plan.steps).toContainEqual({ kind: 'cell', row: 4, col: 3, value: response });
-  expect(plan.sent.q2.response).toBe(response);
+  expect(plan.steps).toContainEqual({ kind: 'cell', row: 4, col: 3, value: expected });
+  expect(plan.sent.q2.response).toBe(expected);
 });

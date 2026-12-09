@@ -2,7 +2,10 @@
 import { z } from 'zod';
 import { fail, notFound, ok, type Result } from '../../domain/result';
 import { defineAction } from '../action';
-import { findingHistory } from '../findings';
+import { findingAuditText, findingHistory } from '../findings';
+import { citationScope, textForCitationScope } from '../../domain/cite';
+import type { AuditEntry } from '../../domain/model';
+import type { State } from '../state';
 import { dealFindings, dealQuestions } from '../state';
 import type { Store } from '../store';
 import { pickQuestion } from './readQuestions';
@@ -24,6 +27,22 @@ function recordIdOf(store: Store, dealId: string, kind: RecordKind, record: stri
   return own.some((row) => row.id === record) ? ok(record) : fail(notFound(`The ${kind} was not found`, record));
 }
 
+function auditText(state: State, kind: RecordKind, entry: AuditEntry): AuditEntry {
+  if (kind === 'finding') {
+    return findingAuditText(entry, state.findings[entry.recordId]);
+  }
+  if (kind !== 'question') return entry;
+  const { toCitation, fromCitation, ...event } = entry;
+  const scope = () => citationScope(state.questions[entry.recordId]?.provenance);
+  if (entry.kind === 'response' && typeof entry.to === 'string') {
+    return { ...event, to: textForCitationScope(entry.to, toCitation ?? scope()) };
+  }
+  if (entry.kind === 'responseWithdrawn' && typeof entry.from === 'string') {
+    return { ...event, from: textForCitationScope(entry.from, fromCitation ?? scope()) };
+  }
+  return entry;
+}
+
 export const History = defineAction({
   name: 'History',
   description: "Read a question's, finding's or item's history, newest first, with the person who changed it last; "
@@ -43,9 +62,10 @@ export const History = defineAction({
     const read = await store.loadAudit(id.value, true);
     if (!read.ok) return read;
     // every field of each entry, the document or record it refers to (`ref`) included
-    const newestFirst = [...read.value].reverse();
+    const state = store.get();
+    const newestFirst = [...read.value].reverse().map((entry) => auditText(state, input.kind, entry));
     // a finding's page also shows its latest change, who closed it and its earlier words (#1739)
-    const standing = input.kind === 'finding' ? findingHistory(store.get(), id.value) : null;
+    const standing = input.kind === 'finding' ? findingHistory(state, id.value) : null;
     return ok({ ...paged(newestFirst, input.page), lastEditor: read.value.at(-1)?.actor ?? '', standing });
   },
 });

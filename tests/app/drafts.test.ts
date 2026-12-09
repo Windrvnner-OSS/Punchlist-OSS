@@ -1,4 +1,6 @@
 import { describe, it, expect } from 'vitest';
+import { History } from '../../src/app/actions/readAudit';
+import { loggedResponse } from '../../src/domain/importExport';
 import { Store } from '../../src/app/store';
 import { draftRequestKey } from '../../src/app/actions/requestQuestionDraft';
 import { memRepo, disk, refuseNext, refuse, quota, toAQuestion, ELSEWHERE, type MemRepo } from '../adapters/memRepo';
@@ -395,3 +397,69 @@ describe('a check asked for while this PC was out of sync', () => {
   });
 });
 
+
+it.each([
+  { text: 'Old text [^5]. [^absent]', sources: [], expected: 'Old text [^5]. [^absent]' },
+  { text: 'Old [^5]. New. [^1]', sources: [
+    { doc: 'Terms.pdf', docId: 'terms', loc: 'p. 1', draftCitationPrefixLength: 8 },
+  ], expected: 'Old [^5]. New.' },
+])('shows draft history as $expected without changing the stored entry', async ({ text, sources, expected }) => {
+  const { store } = make({ draft: async () => ok({ status: 'found', text, sources }) });
+  const { dealId, qid } = await dealWithQuestion(store);
+  await store.dispatch(RequestDraft, { dealId, questionId: qid });
+  await settle(store, qid, 'found');
+  expect((await store.dispatch(AcceptDraft, { dealId, questionId: qid })).ok).toBe(true);
+  const historyInput = History.input.parse({ deal: dealId, kind: 'question', record: qid });
+  const history = resultValue(await History.run(store, historyInput));
+  expect(history.items.find((entry) => entry.kind === 'response')?.to).toBe(expected);
+  const audit = resultValue(await store.loadAudit(qid));
+  expect(audit.find((entry) => entry.kind === 'response')?.to).toBe(text);
+  expect(loggedResponse(store.get().questions[qid])).toBe(expected);
+});
+
+it('leaves a marked response unchanged on a spacing-only edit', async () => {
+  const sources = [{ doc: 'Terms.pdf', docId: 'terms', loc: 'p. 1' }];
+  const { store } = make({ draft: async () => ok({ status: 'found', text: 'Terms agreed. [^1]', sources }) });
+  const { dealId, qid } = await dealWithQuestion(store);
+  await store.dispatch(RequestDraft, { dealId, questionId: qid });
+  await settle(store, qid, 'found');
+  expect((await store.dispatch(AcceptDraft, { dealId, questionId: qid })).ok).toBe(true);
+  const before = store.get().questions[qid];
+  const edit = await store.dispatch(SetResponse, { dealId, questionId: qid, response: 'Terms  agreed.' });
+  expect(edit).toMatchObject({ ok: true, value: { unchanged: true, message: 'Response unchanged' } });
+  expect(store.get().questions[qid]).toEqual(before);
+  expect(store.get().ui.toasts.at(-1)?.text).toBe('Response unchanged');
+});
+
+it('keeps the literal markers of a historical human response after taking a sourced draft', async () => {
+  const sources = [{ doc: 'Terms.pdf', docId: 'terms', loc: 'p. 1' }];
+  const { store } = make({ draft: async () => ok({ status: 'found', text: 'Terms agreed. [^1]', sources }) });
+  const { dealId, qid } = await dealWithQuestion(store);
+  const target = { dealId, questionId: qid };
+  const response = 'The seller wrote [^1] and [^absent].';
+  expect((await store.dispatch(SetResponse, { ...target, response })).ok).toBe(true);
+  expect((await store.dispatch(RequestDraft, target)).ok).toBe(true);
+  await settle(store, qid, 'found');
+  expect((await store.dispatch(AcceptDraft, { ...target, replace: true })).ok).toBe(true);
+  const input = History.input.parse({ deal: dealId, kind: 'question', record: qid });
+  const history = resultValue(await History.run(store, input));
+  expect(history.items.filter((entry) => entry.kind === 'response').map((entry) => entry.to))
+    .toEqual(['Terms agreed.', response]);
+});
+
+it.each([
+  { text: 'Terms agreed. [^1]', response: 'Terms changed. [^2]', prefix: undefined },
+  { text: 'Former answer. Terms agreed. [^1]', response: 'Former [^2] answer. Terms agreed. [^1]', prefix: 13 },
+])('refuses a new invalid marker when a sourced draft changes to $response', async ({ text, response, prefix }) => {
+  const sources = [{ doc: 'Terms.pdf', docId: 'terms', loc: 'p. 1', draftCitationPrefixLength: prefix }];
+  const { store } = make({ draft: async () => ok({ status: 'found', text, sources }) });
+  const { dealId, qid } = await dealWithQuestion(store);
+  const target = { dealId, questionId: qid };
+  await store.dispatch(RequestDraft, target);
+  await settle(store, qid, 'found');
+  expect((await store.dispatch(AcceptDraft, target)).ok).toBe(true);
+  const before = store.get().questions[qid];
+  const edit = await store.dispatch(SetResponse, { ...target, response });
+  expect(edit).toMatchObject({ ok: false, error: { message: 'Marker [^2] names no source.' } });
+  expect(store.get().questions[qid]).toEqual(before);
+});

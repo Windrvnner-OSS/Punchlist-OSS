@@ -38,8 +38,9 @@ export interface FittedAnswer {
   invalid: number[];
   missing?: string[];
 }
+export type FitOptions = { withDeal?: boolean; once?: boolean; keepInvalid?: boolean };
 export type FitAnswer = (
-  text: string, cited: Cited[] | undefined, sent: Sent[], withDeal: boolean, once?: boolean, keepInvalid?: boolean,
+  text: string, cited: Cited[] | undefined, sent: Sent[], options?: FitOptions,
 ) => FittedAnswer;
 
 /**
@@ -127,9 +128,7 @@ export interface AgentKit {
     text: string,
     cited: Cited[] | undefined,
     sent: Sent[],
-    withDeal: boolean,
-    once?: boolean,
-    keepInvalid?: boolean,
+    options?: FitOptions,
   ): Promise<FittedAnswer>;
   /** a document's path from its deal's folder, as prompts show it */
   where(rec: DocRecord, dealId: string): string;
