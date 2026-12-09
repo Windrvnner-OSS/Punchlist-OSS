@@ -52,7 +52,7 @@ it('reads a missing Windows process as no output and any failure of PowerShell a
   const asked: string[][] = [];
   const quiet = (_file: string, args: string[]) => { asked.push(args); return '\r\n'; };
   expect(processStartTime(7, { platform: 'win32', run: quiet })).toBeNull();
-  expect(asked[0]?.join(' ')).toContain('ProcessCommandException');
+  expect(asked[0]?.join(' ')).toContain('NoProcessFoundForGivenId');
   expect(() => processStartTime(7, { platform: 'win32', run: failing(1, 'Access is denied') })).toThrow('failed');
   expect(processStartTime(7, { platform: 'win32', run: () => '133800000000000000\r\n' })).toBe('133800000000000000');
 });

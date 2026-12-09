@@ -60,10 +60,11 @@ interface StartTimeTools {
 export function processStartTime(pid: number, { platform = process.platform, run = runTool }: StartTimeTools = {}) {
   if (platform === 'linux') return linuxStat(pid)?.start ?? null;
   if (platform === 'win32') {
-    // No output means no such process; a failure (Access is denied, say) exits non-zero and is thrown.
-    // Only "no such process" (ProcessCommandException) means absent; any other failure exits 1 and is thrown.
+    // No output means no such process (error id NoProcessFoundForGivenId). Any other failure, Access is denied say,
+    // is rethrown, so PowerShell exits 1 and the failure is thrown here.
     const get = `$p = Get-Process -Id ${pid} -ErrorAction Stop`;
-    const find = `try { ${get} } catch [Microsoft.PowerShell.Commands.ProcessCommandException] { exit 0 }`;
+    const missing = "$_.FullyQualifiedErrorId -like 'NoProcessFoundForGivenId*'";
+    const find = `try { ${get} } catch { if (${missing}) { exit 0 } throw }`;
     const script = `$ErrorActionPreference = 'Stop'; ${find}; $p.StartTime.ToFileTimeUtc()`;
     const args = ['-NoProfile', '-NonInteractive', '-Command', script];
     return toolOutput(run, { file: 'powershell.exe', args, timeout: 10_000 });
