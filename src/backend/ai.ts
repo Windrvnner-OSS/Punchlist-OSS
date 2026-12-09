@@ -5274,7 +5274,10 @@ export function nodeAi(o: AiOptions) {
   function ownRound(dealId: string, R: RoundState, owner?: AbortSignal) {
     ownership.join(R.def.id, leaveOnStop(dealId, R.def.id), owner);
   }
-  const leaveOnStop = (dealId: string, roundId: string) => () => { if (!halted()) void leaveRound(dealId, roundId); };
+  // the leave is cleanup the backend's drain waits for, so a close never comes before its last write (#2009)
+  const leaveOnStop = (dealId: string, roundId: string) => () => {
+    if (!halted()) trackBackground(background, () => leaveRound(dealId, roundId));
+  };
   /** The model service's state is the PC's, not the round's: a PC that yields to another round keeps it (#2009). */
   /** the round a PC left for an older one: its service state, as late as its last batch reports it, goes with the PC */
   const yieldedFrom = new Map<string, Mine>();

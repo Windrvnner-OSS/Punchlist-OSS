@@ -736,6 +736,22 @@ describe('two PCs share a deal\'s checks', () => {
     }
   }, 120000);
 
+  it('11a4. a lone command stopped mid-check: the drain waits for its round to be left and written off', async () => {
+    const p = await pair({ items: 40, one: true, scriptA: { delay: 60 } });
+    try {
+      val(await aiOf(p.A).firstPass(p.dealId)); await allEnded(p);
+      const stop = new AbortController();
+      const ask = withStopSignal(stop.signal, () => p.A.backend.ai.checkAll!({ dealId: p.dealId }));
+      await until('the check round to be written', () => logOf(p.sync.A, p.dealId).some((l) => l.plan?.kind === 'quick'), 20000);
+      stop.abort(new Error('The connection closed'));
+      await ask;
+      await aiOf(p.A).settled();
+      // the leave is the round's cleanup: when the drain is empty the round is already left and written off
+      const lines = logOf(p.sync.A, p.dealId);
+      expect(lines.some((l) => l.left)).toBe(true);
+      expect(lines.some((l) => l.abandoned && !l.abandoned.to)).toBe(true);
+    } finally { await p.close(); }
+  }, 60000);
   it('11c. a document both PCs have, arriving while a round runs: when the round ends both go to follow it, and one round does, each finding once', async () => {
     const p = await pair({ items: 30, scriptA: { delay: 40, finding: (n) => n === 4 }, scriptB: { delay: 40, finding: (n) => n === 4 } });
     try {
