@@ -11,7 +11,7 @@ afterEach(() => { vi.restoreAllMocks(); for (const d of dirs.splice(0)) fs.rmSyn
 
 /** Make a filesystem call on a matching path throw while the test holds it. */
 function lock(
-  call: 'openSync' | 'renameSync' | 'writeFileSync' | 'writeSync',
+  call: 'openSync' | 'renameSync' | 'writeFileSync' | 'writeSync' | 'readFileSync',
   name: string | RegExp,
   code: string,
   locked: () => boolean,
@@ -33,6 +33,29 @@ function lock(
 }
 
 describe('a folder on disk, when a file is held by another program', () => {
+  it('a read of a file held for a moment succeeds once it is let go, as an append does (#424)', () => {
+    const dir = tmp(); const f = nodeFolder(dir, [1, 1, 1, 1]); f.write('changes.jsonl', 'one\n'); let left = 3;
+    const n = lock('readFileSync', 'changes.jsonl', 'EBUSY', () => left-- > 0);
+    expect(f.read('changes.jsonl')).toBe('one\n');
+    expect(n.refused).toBe(3);
+    expect(Buffer.from(f.readBytes!('changes.jsonl')!).toString()).toBe('one\n');
+  });
+
+  it('a read of a file that stays held gives up with the busy error; an absent one reads as nothing (#424)', () => {
+    const dir = tmp(); const f = nodeFolder(dir, [1, 1]); f.write('changes.jsonl', 'one\n');
+    const n = lock('readFileSync', 'changes.jsonl', 'EBUSY', () => true);
+    expect(() => f.read('changes.jsonl')).toThrow(/EBUSY/);
+    expect(n.tried).toBe(3);
+    expect(f.read('absent.jsonl')).toBeNull();
+  });
+
+  it('truncate cuts a file to a size in bytes and keeps every earlier byte, invalid ones included (#756)', () => {
+    const dir = tmp(); const f = nodeFolder(dir); const file = path.join(dir, 'f');
+    fs.writeFileSync(file, Buffer.from([0xff, 0x0a, 0x61, 0x62, 0x63, 0x0a, 0xc3]));
+    f.truncate!('f', 6);
+    expect([...fs.readFileSync(file)]).toEqual([0xff, 0x0a, 0x61, 0x62, 0x63, 0x0a]);
+  });
+
   for (const code of ['EBUSY', 'EPERM', 'EACCES']) it(`appends once the change file is let go (${code}): the line is written once`, () => {
     const dir = tmp(); const f = nodeFolder(dir, [1, 1, 1, 1]); let left = 3;
     const n = lock('openSync', 'changes.jsonl', code, () => left-- > 0);

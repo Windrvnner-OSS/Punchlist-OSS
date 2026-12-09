@@ -6,6 +6,10 @@ export interface Folder {
   read(name: string): string | null;
   append(name: string, text: string): void;
   write(name: string, text: string): void;
+  /** The file's bytes as they are on disk, or null when absent. A folder that holds only text may leave this out. */
+  readBytes?(name: string): Uint8Array | null;
+  /** Cut the file to `size` bytes, every earlier byte kept. A folder that holds only text may leave this out. */
+  truncate?(name: string, size: number): void;
   move?(from: string, to: string): void;
   remove?(name: string): void;
 }
