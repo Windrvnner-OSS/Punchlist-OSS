@@ -608,12 +608,18 @@ export interface SpreadsheetCodec {
   document?(fodt: string): Promise<Result<{ docx: Uint8Array; pdf: Uint8Array }>>;
 }
 
+export interface SessionValue {
+  user: { name: string; initials: string };
+  lastSeen: string;
+  models: { id: string; name: string }[];
+  defaultModel: string;
+}
+
 export interface Session {
   /** Load the current profile and model choices. */
-  load(o?: { retry?: boolean }): Promise<Result<{
-    user: { name: string; initials: string }; lastSeen: string;
-    models: { id: string; name: string }[]; defaultModel: string;
-  }>>;
+  load(o?: { retry?: boolean }): Promise<Result<SessionValue>>;
+  /** Open with the local profile and no model choices. */
+  offline(): Result<SessionValue>;
 }
 
 export interface SharedFolderStatus {

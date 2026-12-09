@@ -129,7 +129,7 @@ it.each(['replaced answer', 'changed person'])('discards a late proposal after a
       vi.spyOn(session, 'load').mockResolvedValue(ok({
         ...previous, user: { ...previous.user, name: 'replacement.account' },
       }));
-      await env.store['reloadSession']();
+      await env.store['reloadSession'](undefined);
       val(await env.store.conversationsRestored());
       expect(env.store.get().threads[key]).toEqual(original);
     }

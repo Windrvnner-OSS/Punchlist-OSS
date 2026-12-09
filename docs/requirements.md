@@ -419,9 +419,12 @@ The app keeps up to `limits.storedFiles` (500 by default) of its own files and r
 | `debug.usageLog` | Keep the token usage log on this PC (default on). Read it with `usage`. |
 | `debug.usageLogBytes` | Most the usage log holds, in bytes (default 20,000,000). The oldest files go first. |
 | `debug.hostLogBytes` | Most the log files of ended hosts hold, in bytes (default 20,000,000). Oldest go first. |
-| `timings.hostStart` | How long a launcher waits for a host, plus `timings.hostHello`, before ending it (2 minutes). |
+| `timings.hostStart` | Launcher wait before ending a host (5 minutes, plus `timings.hostHello`). |
 | `timings.hostStopGrace` | Time past `timings.modelWait` a stopping host gives running work before exit (30 seconds). |
 | `limits.fingerprintBytes` | Most the file fingerprint cache holds, in bytes (default 100,000,000). The oldest go first. |
+
+`timings.hostStart` must exceed twice `timings.modelWait` so both start-up model requests can time out
+without the launcher ending the host.
 
 ## 2. Name and defaults
 

@@ -517,9 +517,10 @@ const SPEC = {
   timings: {
     hostHello: time(5 * SECOND, 'How long the local public host and its client wait to exchange hellos.', SECOND),
     hostStart: time(
-      2 * MINUTE,
+      5 * MINUTE,
       'How long the program that starts a host waits for it to be ready, plus timings.hostHello, before it tells the ' +
-      'host to end (SIGTERM, then SIGKILL after the stop wait). Opening the saved folder on a slow share is inside it.',
+      'host to end (SIGTERM, then SIGKILL after the stop wait). Opening the saved folder on a slow share is inside it. ' +
+      'It must exceed twice timings.modelWait, the two model waits of the start-up session load.',
       5 * SECOND,
     ),
     hostStopGrace: time(
@@ -776,6 +777,8 @@ const ACROSS: ((c: Control) => string | null)[] = [
   (c) => c.picker.fast || c.picker.standard || c.picker.thorough ? null : 'picker.fast, picker.standard and picker.thorough cannot all be off: the model picker needs one',
   (c) => c.signIn.sso || c.signIn.apiKey ? null : 'signIn.sso and signIn.apiKey cannot both be off, or nobody could sign in',
   cloudProblem,
+  (c) => c.timings.hostStart > 2 * c.timings.modelWait ? null
+    : 'timings.hostStart must exceed twice timings.modelWait',
   // The host waits these sums on one timer each (`connect.ts`, `main.ts`), and a timer cannot hold more.
   (c) => c.timings.hostStart + c.timings.hostHello <= TIMER_MAX ? null
     : 'timings.hostStart plus timings.hostHello must not pass the longest timer, 2,147,483,647 ms',

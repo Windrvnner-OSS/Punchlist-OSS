@@ -286,7 +286,7 @@ test('guarded approval refuses a different signed-in person before the write', a
     );
     const dispatch = store.dispatchParsed.bind(store);
     const switchAccount = vi.spyOn(store, 'dispatchParsed').mockImplementationOnce(async (...args) => {
-      await store['reloadSession']();
+      await store['reloadSession'](undefined);
       return dispatch(...args);
     });
     try {

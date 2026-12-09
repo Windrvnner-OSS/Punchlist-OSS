@@ -1,7 +1,8 @@
 import type { ListRecord } from '../domain/checklist';
 import type { Deal, Member, Operation } from '../domain/model';
-import type { Failure } from '../domain/result';
-import type { Loaded, Services } from '../ports';
+import { errorChainTextWithModel, type Failure } from '../domain/result';
+import { noted } from '../ports/errorNotes';
+import type { Loaded, Services, SessionValue } from '../ports';
 import { planBootJournal } from './operationJournal';
 import { preferredModel } from './preferredModel';
 import { settled as settleResult } from './settled';
@@ -24,6 +25,8 @@ interface BootHost {
   journalReady(recovered: State['ops'], held: string[]): void;
   after: StoreLifetime['after'];
   repeat: StoreLifetime['repeat'];
+  openedOffline(): Promise<void>;
+  probeOffline(): Promise<void> | undefined;
   netDown(): void;
   netUp(): void;
 }
@@ -45,15 +48,8 @@ export class StoreBoot {
     this.probe = null;
   }
 
-  private stopProbe() {
-    this.cancelProbe();
-    if (this.state.net.down) this.host.set({ ...this.state, net: { ...this.state.net, down: false } });
-  }
-
   private booting?: Promise<void>;
-  private probingSession = false;
 
-  /** Boot, Retry and the connection probe share the current attempt (#1739). */
   boot(o: { retry?: boolean } = {}): Promise<void> {
     return this.runBootAttempt(async () => {
       if (o.retry) this.host.set({ ...this.state, boot: { stage: this.state.boot.stage } });
@@ -66,43 +62,47 @@ export class StoreBoot {
     this.booting = Promise.resolve().then(async () => {
       try {
         await work();
-      } catch (e) {
-        const message = e instanceof Error && e.message ? e.message : 'Something went wrong while starting';
-        this.bootFailed({ kind: 'failed', message });
+      } catch (error) {
+        noted(error, 'starting the Store');
+        this.bootFailed({ kind: 'failed', message: errorChainTextWithModel(error) });
       }
     }).finally(() => {
       this.booting = undefined;
-      this.probingSession = false;
     });
     return this.booting;
   }
 
   /** The sign-in flow waits for an explicit retry after closing. */
   retryBoot(): Promise<void> {
-    if (this.booting && this.probingSession) {
-      // A probe cannot ask the user to sign in again. Honor a mounted Retry if the passive read refused.
-      return this.booting.then(() => {
-        if (this.state.boot.stage === 'session') return this.boot({ retry: true });
-      });
-    }
     return this.boot({ retry: true });
   }
-  private async bootSteps(
-    o: { retry?: boolean }, loaded?: Awaited<ReturnType<Services['session']['load']>>,
-  ): Promise<void> {
-    if ((this.state.boot.stage === 'session' || !this.state.user) && !await this.startSession(o, loaded)) return;
+
+  private async bootSteps(options: { retry?: boolean }): Promise<void> {
+    if ((this.state.boot.stage === 'session' || !this.state.user) && !await this.startSession(options)) return;
     if (this.state.boot.stage === 'deals' && !await this.startDeals()) return;
     if (this.state.boot.stage === 'journal' && !await this.startJournal()) return;
-    this.host.netUp();
+    if (this.state.net.modelWhy === undefined) this.host.netUp();
   }
 
-  private async startSession(
-    options: { retry?: boolean }, loaded?: Awaited<ReturnType<Services['session']['load']>>,
-  ): Promise<boolean> {
-    const session = loaded ?? await settleResult(() =>
+  private async startSession(options: { retry?: boolean }): Promise<boolean> {
+    const session = await settleResult(() =>
       this.host.services.session.load(options.retry ? { retry: true } : undefined));
+    if (session.ok) return this.openSession(session.value);
+    if (session.error.kind === 'unreachable') return this.openOffline(session.error);
+    return this.stopBoot(session.error);
+  }
+
+  /** Decision: an unreachable model service does not stop the host opening. */
+  private async openOffline(error: Extract<Failure, { kind: 'unreachable' }>): Promise<boolean> {
+    const session = this.host.services.session.offline();
     if (!session.ok) return this.stopBoot(session.error);
-    const { user, models, defaultModel: sessionDefaultModel } = session.value;
+    await this.host.openedOffline();
+    this.host.set({ ...this.state, net: withModelFailure(this.state.net, error) });
+    this.host.netDown();
+    return this.openSession(session.value);
+  }
+
+  private openSession({ user, models, defaultModel: sessionDefaultModel }: SessionValue): true {
     const prefs = this.host.readPrefs();
     this.host.watchLocal();
     const model = preferredModel(prefs, models, sessionDefaultModel);
@@ -163,7 +163,7 @@ export class StoreBoot {
 
   private bootFailed(err: Failure) {
     if (err.kind === 'unreachable') {
-      this.showStartupQuota(err);
+      this.host.set({ ...this.state, boot: { stage: this.state.boot.stage, error: err.message } });
       this.host.netDown();
       return;
     }
@@ -180,16 +180,6 @@ export class StoreBoot {
     }
   }
 
-  /** Keep the cap visible while the existing offline probe retries the session (#450). */
-  private showStartupQuota(err: Extract<Failure, { kind: 'unreachable' }>) {
-    const { stage, quotaCause } = this.state.boot;
-    if (stage !== 'session') return;
-    if (err.reason === 'quota') {
-      this.host.set({ ...this.state, boot: { stage, error: err.message, quotaCause: err.cause ?? err.message } });
-    } else if (quotaCause !== undefined) {
-      this.host.set({ ...this.state, boot: { stage } });
-    }
-  }
   /** the next try at starting, after the deals could not all be read */
   private bootRetry: (() => void) | null = null;
 
@@ -197,21 +187,22 @@ export class StoreBoot {
     if (this.booting) return this.booting;
     // After the session step, startup needs only the shared folder.
     if (this.state.boot.stage === 'deals' || this.state.boot.stage === 'journal') return this.boot();
-    this.probingSession = this.state.boot.stage === 'session';
+    if (this.state.boot.stage !== 'ready') return;
+    if (this.state.net.modelWhy !== undefined) return this.host.probeOffline();
     return this.runBootAttempt(() => this.probeSession());
   }
 
   private async probeSession() {
-    const r = await settleResult(() => this.host.services.session.load());
-    if (!r.ok) {
-      // Only a refusal at the session step replaces the offline bar with the sign-in Retry.
-      if (this.state.boot.stage === 'session' && this.state.net.down) {
-        if (r.error.kind !== 'unreachable') this.stopProbe();
-        this.bootFailed(r.error);
-      }
-      return;
-    }
-    if (this.state.boot.stage !== 'ready') await this.bootSteps({}, r);
-    else this.host.netUp();
+    const result = await settleResult(() => this.host.services.session.load());
+    if (result.ok) this.host.netUp();
   }
+}
+
+/** Keep the provider's display text and the tagged cause separately (#450). */
+export function withModelFailure(net: State['net'], error: Failure): State['net'] {
+  const modelCause = 'cause' in error ? error.cause : undefined;
+  if (net.modelWhy !== error.message || net.modelCause !== modelCause) {
+    noted(modelCause ?? error.message, 'loading the model session');
+  }
+  return { ...net, modelWhy: error.message, modelCause };
 }

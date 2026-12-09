@@ -58,12 +58,15 @@ import { Subscribers } from './storeSeams';
 import { keepReplyInJournal, NOT_YET, ReplyRound, replyKey, type WaitingReply } from './storeReplies';
 import { pendingDealLoad, takeQuestionSnapshot } from './storeDealLoading';
 import { StoreBoot } from './storeBoot';
+import { applyOfflineResult, offlineRevision } from './storeOffline';
 import { StoreLifetime } from './storeLifetime';
 import { realTime, type Time } from './storeTime';
 import { conflictLabel, findingName } from './recordLabel';
-import type { Services } from '../ports';
+import type { Services, SessionValue } from '../ports';
 import type { Loaded, CheckSummary } from '../ports';
-import { ok, fail, errorText, errorChainText, rejected, versionsOpen, type Result, type Failure } from '../domain/result';
+import {
+  ok, fail, errorText, errorChainText, rejected, resultError, versionsOpen, type Result, type Failure,
+} from '../domain/result';
 import {
   Operation, type AuditEntry, Question, CURRENT_SCHEMA, CLASH_KINDS,
   memberId, type RecordKind, type Folder,
@@ -264,6 +267,8 @@ export class Store {
       journalReady: (recovered, held) => this.finishBootJournal(recovered, held),
       after: this.after,
       repeat: this.repeat,
+      openedOffline: () => this.openedOffline(),
+      probeOffline: () => this.probeOffline(),
       netDown: () => this.netDown(),
       netUp: () => this.netUp(),
     });
@@ -2168,7 +2173,9 @@ export class Store {
     // so it is waited out and a new one made
     await this.signInLook;
     await this.lookAtSignIn();
-    while (this.reloading) await this.reloading;
+    while (this.reloadingSession && (this.state.net.modelWhy === undefined || this.state.signin?.stale)) {
+      await this.reloadingSession;
+    }
     return this.readOnly();
   }
   /**
@@ -2176,9 +2183,14 @@ export class Store {
    * app
    */
   private loadedRevision: number | undefined;
-  private reloadingSession = false;
-  /** the session reload under way, for `settleSignIn` to wait on */
-  private reloading: Promise<unknown> | undefined;
+  private async openedOffline() {
+    const revision = await offlineRevision(this.services.signin);
+    if (revision === undefined) return;
+    this.loadedRevision = revision;
+    this.latestRevision = revision;
+  }
+
+  private reloadingSession: Promise<void> | undefined;
   /** the newest sign-in revision looked at, which can move on while a reload for an older one is under way */
   private latestRevision: number | undefined;
   /**
@@ -2189,31 +2201,33 @@ export class Store {
    */
   private reloadAfterSignIn(revision: number | undefined) {
     this.latestRevision = revision;
-    if (this.reloadingSession) return;
     const unseen = this.loadedRevision === undefined && this.state.models.length > 0;
     if (unseen) {
       this.loadedRevision = revision;
       return;
     }
     const changed = revision !== undefined && revision !== this.loadedRevision;
-    if (!changed && (this.state.models.length || !this.state.user)) return;
-    this.reloadingSession = true;
+    if (!changed && (this.state.net.modelWhy !== undefined || this.state.models.length || !this.state.user)) return;
     if (changed) this.setSessionStale(true);
-    // tracked, so closing the app waits for a reload that is under way instead of leaving it to write after close
-    this.reloading = this.track(this.reloadSession())
+    this.startSessionReload(revision);
+  }
+
+  private startSessionReload(revision: number | undefined): Promise<void> | undefined {
+    if (this.reloadingSession || this.lifetime.quiescing) return;
+    const work = Promise.resolve().then(() => this.reloadSession(revision))
       .then((loaded) => { if (loaded) this.loadedRevision = revision; })
       .catch((error) => noted(error, 'reloading the session'))
-      .finally(() => {
-        this.reloading = undefined;
-        this.reloadFinished(revision);
-      });
+      .finally(() => this.reloadFinished(revision));
+    this.reloadingSession = this.track(work);
+    return work;
   }
+
   /**
    * A reload ended. A newer key seen meanwhile means loading again; the app stays read-only until the latest key's
    * session has loaded.
    */
   private reloadFinished(revision: number | undefined) {
-    this.reloadingSession = false;
+    this.reloadingSession = undefined;
     if (this.latestRevision !== revision) {
       this.reloadAfterSignIn(this.latestRevision);
       return;
@@ -2226,20 +2240,40 @@ export class Store {
     if (signin && !!signin.stale !== stale) this.set({ ...this.state, signin: { ...signin, stale } });
   }
   /** the session again after a sign-in: the models on offer, and the person as the service names them */
-  private async reloadSession(): Promise<boolean> {
+  private async reloadSession(revision: number | undefined): Promise<boolean> {
     const sess = await settleResult(() => this.services.session.load());
+    if (this.state.net.modelWhy !== undefined) {
+      if (this.latestRevision !== revision) {
+        if (!sess.ok) noted(resultError(sess.error), 'loading a superseded model session');
+        return false;
+      }
+      return this.applyOfflineResult(sess);
+    }
     if (!sess.ok || !sess.value.models.length) return false;
-    const sessionDefaultModel = sess.value.defaultModel;
-    const model = preferredModel(this.state.prefs, sess.value.models, sessionDefaultModel);
+    this.applySession(sess.value);
+    return true;
+  }
+
+  /** Decision: only the connection probe polls for the session that opened offline. */
+  private probeOffline(): Promise<void> | undefined {
+    return this.startSessionReload(this.latestRevision);
+  }
+
+  private applyOfflineResult(result: Awaited<ReturnType<Services['session']['load']>>): boolean {
+    return applyOfflineResult({
+      get: () => this.state, set: (state) => this.set(state), cancelProbe: () => this.startup.cancelProbe(),
+      applySession: (value, net) => this.applySession(value, net), netUp: () => this.netUp(),
+    }, result);
+  }
+
+  private applySession({ user, models, defaultModel: sessionDefaultModel }: SessionValue, net = this.state.net) {
+    const model = preferredModel(this.state.prefs, models, sessionDefaultModel);
     // #1739: Restored history and in-flight answers belong to the account that loaded them.
-    const changedPerson = !samePerson(sess.value.user.name, this.state.user?.name);
+    const changedPerson = !samePerson(user.name, this.state.user?.name);
     const conversations = changedPerson ? { threads: {}, suggested: {} } : {};
     if (changedPerson) this.conversationThreads.clearRetries();
-    this.set({
-      ...this.state, ...conversations, user: sess.value.user, models: sess.value.models, model, sessionDefaultModel,
-    });
+    this.set({ ...this.state, ...conversations, user, models, model, sessionDefaultModel, net });
     if (changedPerson) this.conversationThreads.startRestore();
-    return true;
   }
   /**
    * A command that comes while a signed-in session is still loading (a start with a saved sign-in, a renewal) waits
@@ -2248,11 +2282,12 @@ export class Store {
    * at once.
    */
   async waitForSessionLoad() {
-    while (this.sessionLoadPending()) await this.reloading;
+    while (this.sessionLoadPending()) await this.reloadingSession;
   }
   /** a saved sign-in's first session load is under way; a caller checks this to stay synchronous when it is not */
   sessionLoadPending() {
-    return !!this.reloading && this.loadedRevision === undefined && !this.sawSignedOut && !this.state.signin?.out;
+    return this.state.net.modelWhy === undefined && !!this.reloadingSession && this.loadedRevision === undefined
+      && !this.sawSignedOut && !this.state.signin?.out;
   }
   /** the sign-in has been seen out since the app opened, so a later sign-in is a new one, not a saved one resuming */
   private sawSignedOut = false;

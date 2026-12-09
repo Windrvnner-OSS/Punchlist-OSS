@@ -9,6 +9,7 @@ import path from 'node:path';
 import { createServer } from 'node:net';
 import { pathToFileURL } from 'node:url';
 import { afterAll, afterEach, beforeAll, expect, test, vi } from 'vitest';
+import { render } from '../../src/cli/output';
 import { processRunning } from '../../src/backend/processIdentity';
 import type { Plugin } from 'vite';
 import { resultValue } from '../../src/domain/result';
@@ -29,7 +30,7 @@ function shortStartPlugin(): Plugin {
     transform(source, id) {
       if (id.endsWith('/src/control.ts')) {
         const text = normalizeFixtureSource(source);
-        return replace(text, 'hostStart: time(\n      2 * MINUTE', 'hostStart: time(\n      5 * SECOND');
+        return replace(text, 'hostStart: time(\n      5 * MINUTE', 'hostStart: time(\n      5 * SECOND');
       }
       if (!id.endsWith('/src/host/main.ts')) return;
       return replace(normalizeFixtureSource(source), 'lifecycle.begin();', `lifecycle.begin();
@@ -42,7 +43,40 @@ function shortStartPlugin(): Plugin {
   };
 }
 
-/** A drain that never ends, and a stop time of eleven seconds (the least `modelWait`, ten, plus a one-second grace). */
+function modelOutagePlugin(): Plugin {
+  return {
+    name: 'launch-with-model-outage',
+    enforce: 'pre',
+    transform(source, id) {
+      if (id.endsWith('/src/host/main.ts')) {
+        const access = 'const { holder, signin, renewSaved } = hostModelAccess(real, session);';
+        return replace(normalizeFixtureSource(source), access, `${access}
+          if (process.env.PUNCHLIST_TEST_MODEL_OUTAGE) holder.set('fixture-key');`);
+      }
+      if (!id.endsWith('/src/host/hostModel.ts')) return;
+      return replace(normalizeFixtureSource(source), '  return service;', `
+        const outage = process.env.PUNCHLIST_TEST_MODEL_OUTAGE;
+        if (outage === 'hang') service.models = () => new Promise(() => {});
+        if (outage === 'empty') {
+          const models = service.models.bind(service);
+          service.models = async () => ({ ...await models(), models: [] });
+        }
+        if (outage === 'refused') service.models = async () => {
+          throw Object.assign(new Error('401: The saved key was refused.'), {
+            provider: 'fixture', model: 'listing',
+          });
+        };
+        if (outage === 'cap') service.models = async () => {
+          throw Object.assign(new Error('Spend cap reached. Resets at 09:00 UTC.'), {
+            code: 'unreachable', reason: 'quota', provider: 'fixture', model: 'listing',
+          });
+        };
+        return service;`);
+    },
+  };
+}
+
+/** A drain that never ends, with a two-second model wait and a one-second stop grace. */
 function stuckDrainPlugin(): Plugin {
   return {
     name: 'stuck-host-drain',
@@ -53,7 +87,8 @@ function stuckDrainPlugin(): Plugin {
         const grace = replace(
           text, 'hostStopGrace: time(\n      30 * SECOND', 'hostStopGrace: time(\n      1 * SECOND',
         );
-        return replace(grace, 'modelWait: time(\n      2 * MINUTE', 'modelWait: time(\n      10 * SECOND');
+        const model = replace(grace, 'modelWait: time(\n      2 * MINUTE', 'modelWait: time(\n      2 * SECOND');
+        return replace(model, "PCs.',\n      10 * SECOND,", "PCs.',\n      2 * SECOND,");
       }
       if (id.endsWith('/src/host/main.ts')) {
         // A start that holds the endpoint and then never finishes
@@ -99,7 +134,9 @@ async function until(done: () => boolean, seconds = 60) {
 beforeAll(async () => {
   await fs.mkdir('out', { recursive: true });
   output = await fs.mkdtemp(path.resolve('out/host-launch-'));
-  await buildHostFixture(output, [hostConnectFixturePlugin(true), shortStartPlugin(), stuckDrainPlugin()]);
+  await buildHostFixture(output, [
+    hostConnectFixturePlugin(true), shortStartPlugin(), stuckDrainPlugin(), modelOutagePlugin(),
+  ]);
   start = (await import(/* @vite-ignore */ pathToFileURL(path.join(output, 'connect.mjs')).href)).connectOrStart;
 }, 60_000);
 afterAll(async () => {
@@ -139,6 +176,30 @@ test('a host that dies before its own code runs: the failure quotes what it prin
   expect(text).toContain('native module failed to load: libexample.so');
   expect(JSON.parse(text).error.message).toContain(install.places().localPath);
   expect(hostLogs(install.places().localPath)).toHaveLength(1);
+}, processTimeout);
+
+test.each([
+  ['hang', 'no answer yet'],
+  ['empty', 'offers no models.'],
+  ['refused', 'fixture (listing): 401: The saved key was refused.'],
+  ['cap', 'Spend cap reached. Resets at 09:00 UTC.'],
+])('the launcher gets a hello during a model outage (%s)', async (outage, message) => {
+  const install = await fixture({ PUNCHLIST_TEST_MODEL_OUTAGE: outage });
+  const connection = resultValue(await start(install));
+  try {
+    expect(await connection.catalog.dispatch({ name: 'ListDeals', input: {} })).toMatchObject({ ok: true });
+    const status = await connection.catalog.dispatch({ name: 'AppStatus', input: {} });
+    expect(status).toMatchObject({ ok: true, value: { data: {
+      connection: { down: true, modelWhy: expect.stringContaining(message) },
+      models: [],
+    } } });
+    const output = render('status', null, status, 'text');
+    expect(output.code).toBe(0);
+    expect(output.text).toContain(message);
+    if (outage === 'cap') expect(output.text).toContain('fixture (listing)');
+  } finally {
+    await connection.stop();
+  }
 }, processTimeout);
 
 test('a host that never becomes ready is ended at the start time, then killed, and the failure says so', async () => {
