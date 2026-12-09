@@ -2,7 +2,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { afterEach, beforeEach, expect, it } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { PreviewQaImport, ApplyQaImport, HostedQaApplyInput } from '../../src/app/actions/qaImport';
 import { PreviewIssuesList, ApplyIssuesList } from '../../src/app/actions/issuesList';
 import { PreviewChecklistImport, ApplyChecklistImport } from '../../src/app/actions/checklistImport';
@@ -16,6 +16,10 @@ import { tableFrom } from '../../src/domain/sheets';
 import { portfolioQuestions } from '../fixtures/portfolioQuestions';
 import { emptyDeal, largeDeal, make } from './dealKit';
 import { files } from './qaLogFixture';
+import { processTimeout } from '../deadlines';
+
+// Real-disk or process tests: a loaded CI shard can pass vitest's 5 s default (docs/development.md).
+vi.setConfig({ testTimeout: processTimeout, hookTimeout: processTimeout });
 
 let root: string;
 beforeEach(() => { root = fs.mkdtempSync(path.join(os.tmpdir(), 'punchlist-imports-')); });

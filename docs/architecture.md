@@ -621,6 +621,11 @@ The code is in `src/backend/documents.ts`, `convert.ts`, `libreOfficeConverter.t
 
 The code is in `src/backend/ai.ts`, `agent.ts`, and `lenient.ts`.
 
+Each model command records the document fence codes it issues, including codes in shared text and tool results.
+The complete and conversation reply checks reject echoes with the existing retry policy, including the reads
+used by key information and workstream matching. Codes from earlier commands in a kept conversation are not
+recorded for a later command.
+
 - **There is one way of asking.** The app picks a handful of documents (`limits.docsPerCall`, 8 by default), uploads them or sends them inline according to the provider route, asks a question, and reads a JSON answer.
   Larger sets of documents are batched across calls.
 - **Choosing the handful.** Nothing is picked by words. A draft, a memo summary and a memo risk read what they must have
@@ -893,7 +898,16 @@ A deal's checklist is made up of its own item records, linked to the findings an
   `remove issues <list>` takes the list number from `findings` or the preview and asks for confirmation.
 - **A reviewed checklist import** uses a host-held preview handle. Other file previews use staged bytes and report
   proposed writes before approval. They do not save unsubmitted form data.
-- **The deal memo** (`src/app/memo.ts`, `src/domain/memo.ts`, `src/domain/memoDoc.ts`) asks the model only for the summary and each open finding's rating. Everything else is worked out from the records, and LibreOffice turns the result into Word and PDF files.
+- **The deal memo** (`src/app/memo.ts`, `src/backend/memoStages.ts`) asks the model for ratings, risk groups, key
+  risk write-ups, and a summary. `memoReplies.ts` validates reply shapes after `lenient.ts` reads the JSON. Rejected
+  rows go to the failure log and valid siblings still count. Ratings, groups, fitted write-ups and the summary
+  are reused from the shared check log while their inputs are unchanged. Superseded entries stay in the log.
+  Grouping and the deal brief use the model limits and `inParts` for large deals, then combine the parts.
+  A grouping with rejected rows or unplaced findings is used for this memo only. A write-up that falls back to the
+  findings' own words is not stored and is asked for again on every press.
+  The shared work claim reads existing claims and appends its own in separate operations. It cannot exclude two
+  simultaneous presses, so the memo does not use it. Both PCs may run uncached stages before either has saved them.
+  `src/domain/memo.ts` assembles the records and `src/domain/memoDoc.ts` lays them out for LibreOffice.
   The memo refuses to write either file if a character cannot be represented, and reports the character and where it occurs.
 
 ## Conversations

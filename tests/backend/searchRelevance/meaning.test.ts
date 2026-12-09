@@ -10,6 +10,7 @@ import { fail, resultValue } from '../../../src/domain/result';
 import { RANKING_DEAL, RANKING_ROOM, rankingKit } from '../rankingKit';
 import { buildEnglishRoom } from './englishRoom';
 import type { LabelledQuestion } from './room';
+import { processTimeout } from '../../deadlines';
 
 const dimensions = 384;
 const marker = (column: number) => `Final evidence for meaning fixture ${column}.`;
@@ -100,4 +101,4 @@ it('ranks the whole seeded room by its best passage for 30 fixed questions', asy
   }));
   expect(encode).toHaveBeenCalledTimes(3);
   expect(keywordScore).not.toHaveBeenCalled();
-});
+}, processTimeout);

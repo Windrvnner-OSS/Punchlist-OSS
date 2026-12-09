@@ -55,6 +55,10 @@ export function readJson(reply: string, keys: string[], options: JsonReadOptions
   return keys.length ? null : fallback;
 }
 
+export function json<Reply = Record<string, unknown>>(text: string, ...keys: string[]): Reply | null {
+  return readJson(text, keys) as Reply | null;
+}
+
 /** the contents of the fenced blocks of a reply */
 const fencedIn = (text: string) => {
   const fences = text.matchAll(/```[a-zA-Z0-9]*\s*([\s\S]*?)(?:```|$)/g);
