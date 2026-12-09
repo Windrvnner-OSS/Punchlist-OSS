@@ -47,11 +47,13 @@ export async function publishPublicHostKey(install: Install, installId: string):
   return key;
 }
 
-async function readKeyRecord(install: Install, installId: string): Promise<Buffer> {
+async function readKeyRecord(install: Install, installId: string, signal: AbortSignal): Promise<Buffer> {
   const windows = install.platform === 'win32';
   const record = await readRecord(await recordPath(install), windows);
   if (!windows) return record;
-  const key = await windowsHostKey('Unprotect', installId, record);
+  // A read that outlived its bound must not start a child nobody waits for.
+  signal.throwIfAborted();
+  const key = await windowsHostKey('Unprotect', installId, record, signal);
   if (key.length !== KEY_BYTES) throw new Error('Invalid local host record.');
   return key;
 }
@@ -61,14 +63,16 @@ async function readKeyRecord(install: Install, installId: string): Promise<Buffe
  * delays it, and a stuck file system still ends it with a reason instead of waiting forever.
  */
 export async function readPublicHostKey(install: Install, installId: string): Promise<Buffer> {
+  const pending = new AbortController();
   let timer: ReturnType<typeof setTimeout> | undefined;
   const stuck = new Promise<never>((_, reject) => {
     timer = setTimeout(() => {
       reject(new Error(`Reading the local host record took longer than ${KEY_RUN_MS} ms.`));
+      pending.abort();
     }, KEY_RUN_MS);
   });
   try {
-    return await Promise.race([readKeyRecord(install, installId), stuck]);
+    return await Promise.race([readKeyRecord(install, installId, pending.signal), stuck]);
   } finally {
     clearTimeout(timer);
   }

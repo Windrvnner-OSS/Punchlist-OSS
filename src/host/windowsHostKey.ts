@@ -35,7 +35,7 @@ function runFailure(error: ExecFileException) {
   return new Error(parts.join(''));
 }
 
-export function windowsHostKey(operation: Operation, installId: string, bytes: Buffer) {
+export function windowsHostKey(operation: Operation, installId: string, bytes: Buffer, signal?: AbortSignal) {
   const { PSModulePath: _ignored, SystemRoot, ...environment } = process.env;
   if (!SystemRoot || !isAbsolute(SystemRoot)) throw new Error('Windows system directory is unavailable.');
   // #1884: Resolve the system binary directly, never from a shared working directory or shell search path.
@@ -45,6 +45,7 @@ export function windowsHostKey(operation: Operation, installId: string, bytes: B
       reject(new Error(`Could not protect or read the local host record${cause?.code ? ` (error ${cause.code})` : ''}.`));
     const child = execFile(program, ['-NoProfile', '-NonInteractive', '-Command', keyScript(operation)], {
       env: { ...environment, SystemRoot },
+      signal,
       timeout: KEY_RUN_MS,
       maxBuffer: Math.ceil(MAX_PROTECTED_KEY_BYTES / 3) * 4,
       windowsHide: true,
