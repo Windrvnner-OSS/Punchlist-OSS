@@ -31,6 +31,8 @@ import { libreOfficeSheets } from './spreadsheets';
 import type {
   Repository, AiService, DocumentService, Session, ConversationStore, SpreadsheetCodec, QaLogFiles, FailureLog,
 } from '../ports';
+import { installErrorNotes } from '../ports/errorNotes';
+import { errorNotesTo } from './errorNotesToLog';
 import { nodeQaLogs } from './qaLogs';
 
 export interface BackendOptions {
@@ -160,6 +162,8 @@ export function composeBackend(o: BackendOptions): Backend {
     (dealId) => backend.runningKeyInformation?.(dealId),
   );
   const failures = failureLog(local);
+  // an error ignored on purpose is kept in this PC's failure log
+  installErrorNotes(errorNotesTo(failures));
   const docs = nodeDocuments({
     index, shared, local, sharedPath: o.sharedPath, installId, keeper, clock, workPath: path.join(o.workPath, 'work'), convert: o.convert, folders, foldersNow,
     meaning, settleMs: o.settleMs, linksNow, describeSoon: (dealId, docIds) => ai.describeSoon(dealId, docIds),

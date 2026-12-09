@@ -887,6 +887,17 @@ code keeps only ids it offered. Each proposal is saved with the question's text 
 catalog's suggestion actions. Chat results return the conversation, answer and question ids for checking or
 dismissing suggestions. Checking keeps the verdict for that wording and dismissing puts it away (#1120).
 
+### Handling a caught error
+
+`src/domain/errors.ts` holds the only ways to handle a caught error. `chained(what, cause)` builds an error that says
+what was being done and keeps the caught one as its `cause`, with its `code`, `status`, `model` and `stopCut`.
+`expected(error, ...kinds)` returns for a named code or error class and throws any other error again.
+`noted(error, what)` (`src/ports/errorNotes.ts`) records an error ignored on purpose: the runtime installs the failure
+log, and with none installed the note is a line on stderr. `errorChainText` prints every error in the chain, and
+`failedAs` and `failedWith` use it, so a failed result carries what the service said. `scripts/grit/keep-the-error.grit`
+is a Biome plugin that fails lint on a catch that names no error or never uses it, a new error thrown from a catch
+without the caught one as its cause, and a `.catch` that ignores its error. `biome.json` turns it on per folder.
+
 ## The command line
 
 `src/cli/` is a client of the host like any other. `run` (`main.ts`) parses the words and flags (`argv.ts`), resolves

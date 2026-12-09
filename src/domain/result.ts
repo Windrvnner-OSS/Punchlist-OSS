@@ -127,7 +127,7 @@ export const failedAs = (
   what: string,
   error: unknown,
 ) =>
-  fail({ kind, message: `${what}: ${errorText(error)}` });
+  fail({ kind, message: `${what}: ${errorChainText(error)}` });
 
 /** A thrown error as a failed result that says what was being done, then the error's own text (#1643). */
 export const failedWith = (what: string, error: unknown) => failedAs('failed', what, error);
