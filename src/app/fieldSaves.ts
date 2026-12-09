@@ -1,8 +1,8 @@
-import { responseWithCitations } from '../domain/cite';
 /**
  * Field saves: which record and field a save of one field is of, and what that field holds now, so the Store can
  * tell a later save of a field from an earlier one, and whether the field moved while a save waited its turn.
  */
+import { responseWithCitations } from '../domain/cite';
 import type { State } from './state';
 
 /**

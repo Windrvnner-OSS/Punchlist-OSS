@@ -1,10 +1,10 @@
-import { responseWithCitations } from '../domain/cite';
 /**
  * Import and export orchestration. Choosing rows and building tables is pure
  * (domain/importExport); reading and writing workbooks goes through the
  * SpreadsheetCodec port and handing the file over through the FileSystem port.
  * Exports change nothing. Imports change records only through ImportQuestions.
  */
+import { responseWithCitations } from '../domain/cite';
 import { findingsToExport, questionsToExport, type FindingRowsFilter, type QuestionExportFilter } from './exportRows';
 import type { Store } from './store';
 import { recordFailure } from './failureLog';

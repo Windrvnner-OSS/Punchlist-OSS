@@ -1,8 +1,8 @@
-import { responseWithCitations } from '../domain/cite';
 import { windowsPath } from '../domain/sheets';
 import { samePerson } from '../domain/names';
 import { sameConfirmationValue } from './confirmationValues';
 import type { z } from 'zod';
+import { responseWithCitations } from '../domain/cite';
 import { Tombstone, type Deal, type Question, type RecordKind } from '../domain/model';
 import { fail, notFound, ok, rejected, settled, type Result } from '../domain/result';
 import {
@@ -249,7 +249,7 @@ export function prepareChatResponse(
   store: Store, input: z.output<typeof UseAsResponse.input>, submissionId?: string,
 ) {
   const question = store.get().questions[input.questionId];
-  const over = responseText(question?.response ?? '');
+  const over = responseText(question ? responseWithCitations(question) : '');
   return prepareGuardedCommand(store, {
     command: UseAsResponse, input: { ...input, over }, submissionId, hostedRequest: input,
     observe(state) {

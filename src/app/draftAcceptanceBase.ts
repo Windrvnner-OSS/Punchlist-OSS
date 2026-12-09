@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { responseWithCitations } from '../domain/cite';
 import { samePerson } from '../domain/names';
 import { Draft, FindingId, Source, type Question } from '../domain/model';
 import { changedElsewhere } from './changedElsewhere';
@@ -17,9 +18,9 @@ type DraftAcceptanceBase = z.output<typeof draftAcceptanceBase>;
 
 export function shownDraftBase(state: State, question: Question): DraftAcceptanceBase | undefined {
   if (!question.draft) return;
-  const { rev, response, draft, linkedFinding } = question;
+  const { rev, draft, linkedFinding } = question;
   return {
-    rev, response, draft, linkedFinding: linkedFinding ?? null,
+    rev, response: responseWithCitations(question), draft, linkedFinding: linkedFinding ?? null,
     findingRev: linkedFinding ? state.findings[linkedFinding]?.rev : undefined,
   };
 }
@@ -29,7 +30,7 @@ export function checkDraftBase(
 ) {
   const question = state.questions[questionId];
   const linked = base.linkedFinding;
-  if (!question || question.rev !== base.rev || question.response !== base.response
+  if (!question || question.rev !== base.rev || responseWithCitations(question) !== base.response
     || (question.linkedFinding ?? null) !== linked || !sameConfirmationValue(question.draft, base.draft)
     || !samePerson(state.user?.name, actor) || linked && state.findings[linked]?.rev !== base.findingRev) {
     return changedElsewhere('conflict');
