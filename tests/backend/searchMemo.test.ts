@@ -5,7 +5,7 @@ import { treeKit } from '../../src/backend/agentTreeKit';
 import { nodeAi, type AiDocs } from '../../src/backend/ai';
 import type { DocRecord } from '../../src/backend/documents';
 import type { LinkRead } from '../../src/backend/familyLinks';
-import { families } from '../../src/backend/families';
+import { automaticFamilies } from '../../src/backend/families';
 import { ATTACHED, attachedRoomFor, shownPath } from '../../src/backend/roomPath';
 import {
   kindLinks, pathMemo, sameKindLinks, sameSnapshot, searchMemo, snapshotOf, wordsMemo,
@@ -160,11 +160,14 @@ it('a warm find does not derive families or tokenize documents again', async () 
   val(await fixture.ai.firstPass('d1'));
   const tree = vi.mocked(treeKit).mock.results.at(-1)?.value;
   expect(tree).toBeDefined();
+  vi.mocked(automaticFamilies).mockClear();
+  treeKit(...vi.mocked(treeKit).mock.lastCall!);
+  expect(automaticFamilies).not.toHaveBeenCalled();
   expect(tree!.find('offtake').length).toBeGreaterThan(0);
-  vi.mocked(families).mockClear();
+  vi.mocked(automaticFamilies).mockClear();
   vi.mocked(searchTerms).mockClear();
   expect(tree!.find('revenue').length).toBeGreaterThan(0);
-  expect(families).not.toHaveBeenCalled();
+  expect(automaticFamilies).not.toHaveBeenCalled();
   expect(vi.mocked(searchTerms).mock.calls).toEqual([['revenue']]);
 });
 
