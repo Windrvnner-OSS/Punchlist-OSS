@@ -65,7 +65,8 @@ describe('matching a data room by its files', () => {
   });
 });
 
-describe('sameRoom on real folders', () => {
+// Real indexing on real disk: 0.4 s for the four-deal case alone, over 5 s when CI shards share the CPU
+describe('sameRoom on real folders', { timeout: 60_000 }, () => {
   // spreadsheets, since they index with no converter
   function setup() {
     const root = tmp(); const sharedPath = path.join(root, 'shared'); const vdr = path.join(root, 'vdr');
@@ -128,5 +129,5 @@ describe('sameRoom on real folders', () => {
     r = await docs.sameRoom!([path.join(root, 'room 7'), prec], ids);
     expect(r.ok && r.value).toEqual([{ dealId: 'd_7', files: 68, matched: 68 }]);
     void vdr;
-  }, 60_000);
+  });
 });
