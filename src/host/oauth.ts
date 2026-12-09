@@ -4,6 +4,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { once } from 'node:events';
 import type { AddressInfo } from 'node:net';
 import { control } from '../control';
+import { expected, whenSettled, withoutSecrets } from '../domain/errors';
 import { accessToken } from './accessToken';
 import type { Credential } from '../backend/signInToken';
 
@@ -32,6 +33,52 @@ interface OAuthOptions {
   extraAuthorize?: Record<string, string>;
 }
 
+/**
+ * The error for a refused token request: who refused it, the HTTP status and the provider's own `error` and
+ * `error_description` (RFC 6749 section 5.2), or the `code` and `message` of an `error` object. `secrets` are what the
+ * request sent (a code, a verifier, a refresh token); they are removed in case the provider echoes them back
+ * (Decision: No error is thrown away).
+ */
+export function refusedRequest(
+  what: string, status: number, body: unknown, secrets: (string | undefined)[] = [],
+): Error {
+  const read = typeof body === 'string' ? jsonOrText(body) : body;
+  const detail = typeof read === 'string' ? read.trim() : refusalDetail(read);
+  const said = [control.models.service, `HTTP ${status}`, ...(detail ? [detail] : [])].join(', ');
+  // the fields an OAuth client library keeps on its error (oauth4webapi `ResponseBodyError`), so callers read them
+  const fields = typeof read === 'object' && read !== null ? providerFields(read) : {};
+  const known = secrets.filter((secret): secret is string => !!secret);
+  return Object.assign(new Error(withoutSecrets(`${what} (${said})`, known)), { status, ...fields });
+}
+
+/** a reply's text as the JSON it holds, or as the text itself when it is not JSON (a proxy's page) */
+function jsonOrText(text: string): unknown {
+  try {
+    return JSON.parse(text) as unknown;
+  } catch (error) {
+    expected(error, SyntaxError);
+    return text;
+  }
+}
+
+/** the `error` code and `error_description` of a refusal, when it names them as text */
+function providerFields(body: object) {
+  const { error, error_description: description } = body as { error?: unknown; error_description?: unknown };
+  return {
+    ...(typeof error === 'string' ? { error } : {}),
+    ...(typeof description === 'string' ? { error_description: description } : {}),
+  };
+}
+
+/** the provider's error code, then its description, as one piece of text */
+function refusalDetail(body: unknown): string {
+  const field = (name: string) => (body as Record<string, unknown> | null | undefined)?.[name];
+  const error = field('error');
+  const nested = typeof error === 'object' ? (error as { message?: unknown } | null)?.message : undefined;
+  const description = field('error_description') ?? nested;
+  return [refusalCode(body), typeof description === 'string' ? description : undefined].filter(Boolean).join(': ');
+}
+
 /** what the loopback callback delivered: the code, where it came back to, and a client id the provider issued */
 interface Authorization { code: string; redirectUri: string; clientId: string | null }
 
@@ -54,8 +101,11 @@ export async function oauthSignIn(o: OAuthOptions, io: BrowserSignIn): Promise<C
     grant_type: 'authorization_code', client_id: o.clientId, code, code_verifier: verifier, redirect_uri: redirectUri,
   });
   const reply = await exchange(io.fetch ?? fetch, o.token, io.signal, form);
-  if (!reply.ok) throw new Error('The identity provider refused the authorization code.');
-  const result = await reply.json() as { access_token?: unknown; expires_in?: unknown; token_type?: unknown };
+  const said = await reply.text();
+  if (!reply.ok) {
+    throw refusedRequest('The identity provider refused the authorization code', reply.status, said, [code]);
+  }
+  const result = JSON.parse(said) as { access_token?: unknown; expires_in?: unknown; token_type?: unknown };
   // Microsoft Entra can return the lifetime in seconds as a JSON string.
   const lifetime = result.expires_in;
   const expires_in = typeof lifetime === 'string' && /^\d+$/.test(lifetime) ? Number(lifetime) : lifetime;
@@ -128,7 +178,7 @@ export async function authorize(
   io.pasted?.((address) => !io.signal.aborted && submit(address));
   io.signal.addEventListener('abort', cancel, { once: true });
   // The callback or cancellation can arrive while the OS is still opening the browser.
-  void result.catch(() => {});
+  void whenSettled(result);
   try {
     const port = await callbackPort(server, o, io);
     origin = `http://${o.redirectHost ?? HOST}:${port}`;
@@ -178,7 +228,9 @@ function parsed(address: string): URL | undefined {
   const typed = address.trim();
   try {
     return new URL(/^[a-z][a-z\d+.-]*:\/\//i.test(typed) ? typed : `http://${typed}`);
-  } catch {
+  } catch (error) {
+    // text that is not an address is not a callback
+    expected(error, TypeError);
     return undefined;
   }
 }
@@ -199,7 +251,7 @@ const turns = new WeakMap<object, Promise<unknown>>();
 
 /** One sign-in or refresh at a time per session, so a rotating refresh token is never used twice at once. */
 export function takeTurn<T>(store: object, run: () => Promise<T>): Promise<T> {
-  const turn = (turns.get(store) ?? Promise.resolve()).catch(() => undefined).then(run);
+  const turn = whenSettled(turns.get(store) ?? Promise.resolve()).then(run);
   turns.set(store, turn);
   return turn;
 }
