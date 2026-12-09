@@ -1,3 +1,5 @@
+import { THREADED_COMMENT } from '../../src/backend/ooxmlNames';
+import { relsPart } from './fixtures/officeParts';
 // @vitest-environment node
 import { expect, it } from 'vitest';
 import { sheetComments } from '../../src/backend/sheetComments';
@@ -15,7 +17,7 @@ it('maps worksheet relationships, author names and replies and skips the matchin
 it('keeps a self-closing threaded comment before a nonempty reply and uses the cell Excel displays', () => {
   const parts = commentWorkbookParts(0, 2);
   parts['xl/threadedComments/threadedComment2.xml'] =
-    '<ThreadedComments><threadedComment id="{0}" personId="{A}" ref="C9"/>' +
+    `<ThreadedComments xmlns="${THREADED_COMMENT}"><threadedComment id="{0}" personId="{A}" ref="C9"/>` +
     '<threadedComment id="{1}" parentId="{0}" personId="{A}"><text>Reply</text></threadedComment></ThreadedComments>';
   expect(sheetComments(zipOf(parts))).toEqual([
     { sheet: 'Debt & Cash', cell: 'B3', by: 'Thread author', at: '', text: '' },
@@ -34,6 +36,39 @@ it('follows the legacy comment relationship when the part is in a comments direc
   parts['xl/comments/comment1.xml'] = parts['xl/comments8.xml'];
   delete parts['xl/comments8.xml'];
   parts['xl/worksheets/_rels/sheet9.xml.rels'] =
-    '<Relationship Type="urn:office/comments" Target="../comments/comment1.xml"/>';
+    relsPart('<Relationship Id="note" Type="urn:office/comments" Target="../comments/comment1.xml"/>');
+  expect(sheetComments(zipOf(parts))[0]?.text).toBe('Legacy1 & first\tnext\nline');
+});
+
+it('uses the actual worksheet target to find comments in a nested package path', () => {
+  const parts = commentWorkbookParts(1, 0);
+  const workbookRels = 'xl/_rels/workbook.xml.rels';
+  parts[workbookRels] = parts[workbookRels].replace('worksheets/sheet9.xml', 'custom/nested/debt.xml');
+  delete parts['xl/worksheets/_rels/sheet9.xml.rels'];
+  parts['xl/custom/nested/_rels/debt.xml.rels'] =
+    relsPart('<Relationship Id="note" Type="urn:office/comments" Target="../../comments8.xml"/>');
+  expect(sheetComments(zipOf(parts))[0]?.text).toBe('Legacy1 & first\tnext\nline');
+});
+
+it('has no comments when the package has no workbook', () => {
+  expect(sheetComments(zipOf({}))).toEqual([]);
+});
+
+it('has no comments when the package points to a missing workbook', () => {
+  const parts = commentWorkbookParts(1, 0);
+  parts['_rels/.rels'] = relsPart('<Relationship Id="book" Type="urn:office/officeDocument" Target="book.xml"/>');
+  expect(sheetComments(zipOf(parts))).toEqual([]);
+});
+
+it('finds comments when the package links to a workbook outside its usual path', () => {
+  const parts = commentWorkbookParts(1, 0);
+  parts['_rels/.rels'] = relsPart(
+    '<Relationship Id="book" Type="urn:office/officeDocument" Target="custom/book.xml"/>',
+  );
+  parts['custom/book.xml'] = parts['xl/workbook.xml'];
+  parts['custom/_rels/book.xml.rels'] =
+    parts['xl/_rels/workbook.xml.rels'].replace('worksheets/sheet9.xml', '../xl/worksheets/sheet9.xml');
+  delete parts['xl/workbook.xml'];
+  delete parts['xl/_rels/workbook.xml.rels'];
   expect(sheetComments(zipOf(parts))[0]?.text).toBe('Legacy1 & first\tnext\nline');
 });

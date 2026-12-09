@@ -1,85 +1,84 @@
-import { PRESENTATION, PRESENTATION_RELS, slideOrdinals, type XMLText } from './officeMarginalia';
-import { attribute, completeElements, elements, openingTags, relatedPart, RELATIONSHIP, xmlText } from './officeXml';
+import { annotationText } from './officeBody';
+import { DRAWING, MODERN_COMMENT, PRESENTATION, SLIDE_MONIKER, type Namespace } from './ooxmlNames';
+import type { SlideLink } from './officeMarginalia';
+import { slideOrdinals } from './ooxmlPackage';
+import { namedXml, readSmallXml, xmlAttribute, xmlChild, xmlChildren, xmlDescendants } from './xmlStream';
+import type { XmlNode } from './xmlStream';
 
 export interface DeckComment { slide: number; by: string; at: string; text: string }
 
 const LEGACY_AUTHORS = 'ppt/commentAuthors.xml';
 const MODERN_AUTHORS = 'ppt/authors.xml';
-const LEGACY_PART = /^ppt\/comments\/comment[^/]*\.xml$/;
 const MODERN_PART = /^ppt\/comments\/modernComment[^/]*\.xml$/;
-const SLIDE_RELS = /^ppt\/slides\/_rels\/slide(\d+)\.xml\.rels$/;
 
 export function deckCommentPart(name: string): boolean {
-  return name === PRESENTATION || name === PRESENTATION_RELS || name === LEGACY_AUTHORS || name === MODERN_AUTHORS
-    || SLIDE_RELS.test(name) || LEGACY_PART.test(name) || MODERN_PART.test(name);
+  return name === LEGACY_AUTHORS || name === MODERN_AUTHORS || MODERN_PART.test(name);
 }
 
-function authors(parts: ReadonlyMap<string, Buffer>, file: string, tag: string): Map<string, string> {
-  return new Map(Array.from(openingTags(parts.get(file)?.toString('utf8') ?? '', tag),
-    ([author]) => [attribute(author, 'id'), attribute(author, 'name')]));
-}
+const attr = (node: XmlNode, field: string) => xmlAttribute(node.tag, '', field) ?? '';
 
-function commentSlides(parts: ReadonlyMap<string, Buffer>, ordinals: ReturnType<typeof slideOrdinals>) {
-  const slides = new Map<string, number>();
-  for (const [part, bytes] of parts) {
-    const number = SLIDE_RELS.exec(part)?.[1];
-    if (!number) continue;
-    const slide = ordinals ? ordinals.paths.get(`ppt/slides/slide${number}.xml`) : Number(number);
-    if (slide === undefined) continue;
-    for (const [relationship] of bytes.toString('utf8').matchAll(RELATIONSHIP)) {
-      const type = attribute(relationship, 'Type');
-      if (!/\/(comments|modernComment)$/.test(type)) continue;
-      const target = relatedPart(relationship, '/ppt/slides');
-      if (target) slides.set(target, slide);
-      if (target && !parts.has(target)) throw new Error('A PowerPoint comment part is missing');
-    }
-  }
-  return slides;
+function authors(
+  parts: ReadonlyMap<string, Buffer>, file: string, namespace: Namespace | string, tag: string,
+): Map<string, string> {
+  const xml = parts.get(file)?.toString('utf8');
+  return new Map(xml === undefined ? [] : xmlChildren(readSmallXml(xml), namespace, tag)
+    .map((node) => [attr(node, 'id'), attr(node, 'name')]));
 }
 
 function modernComments(
-  xml: string, authors: Map<string, string>, ids: Map<string, number> | undefined,
-  owningSlide: number | undefined, textOf: XMLText,
+  root: XmlNode, authors: Map<string, string>, ids: Map<string, number> | undefined, owningSlide: number | undefined,
 ): DeckComment[] {
   const comments: DeckComment[] = [];
-  for (const [, tag, body] of completeElements(xml, 'cm')) {
-    const moniker = openingTags(body, 'sldMk').next().value?.[0];
-    const anchoredSlide = moniker ? ids?.get(attribute(moniker, 'sldId')) : undefined;
-    const slide = anchoredSlide ?? owningSlide ?? 0;
-    const entry = (tag: string, body: string) => ({
-      slide, by: authors.get(attribute(tag, 'authorId')) ?? '', at: attribute(tag, 'created'),
-      text: textOf(elements(body, 'txBody').next().value?.[2] ?? '', 'a:t', 'a:p', true).replace(/\n$/, ''),
+  for (const node of xmlChildren(root, MODERN_COMMENT, 'cm')) {
+    const moniker = xmlDescendants(node, SLIDE_MONIKER, 'sldMk').next().value;
+    const slide = (moniker && ids?.get(attr(moniker, 'sldId'))) ?? owningSlide ?? 0;
+    const entry = (comment: XmlNode) => ({
+      slide, by: authors.get(attr(comment, 'authorId')) ?? '', at: attr(comment, 'created'),
+      text: annotationText(xmlChild(comment, MODERN_COMMENT, 'txBody'), DRAWING),
     });
-    const replies = elements(body, 'replyLst').next().value;
-    const ownBody = replies ? body.replace(replies[0], '') : body;
-    comments.push(entry(tag, ownBody));
-    if (replies) {
-      for (const [, reply, content] of completeElements(replies[2], 'reply')) comments.push(entry(reply, content));
-    }
+    comments.push(entry(node));
+    const replies = xmlChild(node, MODERN_COMMENT, 'replyLst');
+    for (const reply of xmlChildren(replies, MODERN_COMMENT, 'reply')) comments.push(entry(reply));
   }
   return comments;
 }
 
-/** Legacy comments are related to a slide part. Modern comments can carry an explicit slide anchor (#1784). */
-export function commentsFromParts(parts: ReadonlyMap<string, Buffer>, textOf: XMLText): DeckComment[] {
+function commentSlides(parts: ReadonlyMap<string, Buffer>, links: SlideLink[]): Map<string, number> {
+  const slides = new Map<string, number>();
+  for (const { type, target, slide } of links) {
+    if (type !== 'comments' && type !== 'modernComment') continue;
+    if (!parts.has(target)) throw new Error(`A PowerPoint comment part is missing: ${target}`);
+    slides.set(target, slide);
+  }
+  return slides;
+}
+
+function legacyComments(root: XmlNode, authors: Map<string, string>, slide: number): DeckComment[] {
+  return xmlChildren(root, PRESENTATION, 'cm').map((node) => ({
+    slide,
+    by: authors.get(attr(node, 'authorId')) ?? '',
+    at: attr(node, 'dt'),
+    text: xmlChild(node, PRESENTATION, 'text')?.text ?? '',
+  }));
+}
+
+/** Legacy comments are related to a slide part. Modern comments can carry a slide anchor (#1784). */
+export function commentsFromParts(parts: ReadonlyMap<string, Buffer>, links: SlideLink[]): DeckComment[] {
   const ordinals = slideOrdinals(parts);
-  const slides = commentSlides(parts, ordinals);
-  const legacyAuthors = authors(parts, LEGACY_AUTHORS, 'cmAuthor');
-  const modernAuthors = authors(parts, MODERN_AUTHORS, 'author');
+  const slides = commentSlides(parts, links);
+  const legacy = authors(parts, LEGACY_AUTHORS, PRESENTATION, 'cmAuthor');
+  const modern = authors(parts, MODERN_AUTHORS, MODERN_COMMENT, 'author');
   const comments: DeckComment[] = [];
   for (const [part, bytes] of parts) {
     const slide = slides.get(part);
-    if (MODERN_PART.test(part)) {
-      for (const comment of modernComments(bytes.toString('utf8'), modernAuthors, ordinals?.ids, slide, textOf)) {
-        comments.push(comment);
-      }
-    } else if (slide !== undefined && LEGACY_PART.test(part)) {
-      for (const [, tag, body] of completeElements(bytes.toString('utf8'), 'cm')) {
-        const text = elements(body, 'text').next().value?.[2] ?? '';
-        comments.push({
-          slide, by: legacyAuthors.get(attribute(tag, 'authorId')) ?? '', at: attribute(tag, 'dt'), text: xmlText(text),
-        });
-      }
+    if (slide === undefined && !MODERN_PART.test(part)) continue;
+    const root = readSmallXml(bytes.toString('utf8'));
+    if (namedXml(root, MODERN_COMMENT, 'cmLst')) {
+      comments.push(...modernComments(root, modern, ordinals?.ids, slide));
+    } else if (slide !== undefined && namedXml(root, PRESENTATION, 'cmLst')) {
+      comments.push(...legacyComments(root, legacy, slide));
+    } else {
+      throw new Error(`Unknown PowerPoint comments root in ${part}`);
     }
   }
   return comments.sort((left, right) => left.slide - right.slide);

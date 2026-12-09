@@ -3,7 +3,7 @@
 import { describe, it, expect } from 'vitest';
 import zlib from 'node:zlib';
 import { editXlsx } from '../../src/backend/xlsxEdit';
-import { partText, readZip } from '../../src/backend/zipParts';
+import { partText, readZip, setPart, writeZip } from '../../src/backend/zipParts';
 
 const main = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';
 const rel = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
@@ -83,4 +83,42 @@ describe('finding a sheet by its name', () => {
     const step = { kind: 'cell' as const, row: 2, col: 1, value: 'x' };
     expect(() => editXlsx(book('Log', 10), 'Other', [step])).toThrow('the file has no sheet named Other');
   });
+});
+
+it('resolves the worksheet by the relationship namespace, not a lookalike id', () => {
+  const original = readZip(book('Log', 1));
+  const part = 'xl/workbook.xml';
+  const xml = partText(original, part)!.replace('r:id="rId1"', 'xmlns:bogus="urn:other" bogus:id="rId1"');
+  setPart(original, part, xml);
+  expect(() => editXlsx(writeZip(original), 'Log', [{ kind: 'cell', row: 0, col: 1, value: 'No' }]))
+    .toThrow('the file has no sheet named Log');
+});
+
+it('changes one cell without dropping mixed-prefix rows, formulas, or untouched markup', () => {
+  const original = readZip(book('Log', 1));
+  const sheet = 'xl/worksheets/sheet1.xml';
+  const formula = '<alt:c r="B1"><alt:f>1+2</alt:f><alt:v>3</alt:v></alt:c>';
+  const payload = '<!-- retained --><other:extension/>';
+  const untouched = '<alt:row r="3"><alt:c r="C3"><alt:v>21</alt:v></alt:c></alt:row>';
+  setPart(original, sheet, `<worksheet xmlns="${main}" xmlns:alt="${main}" xmlns:other="urn:other">
+    <sheetData><row r="1">${cell('A1', 'Original')}${formula}${payload}</row>${untouched}</sheetData></worksheet>`);
+  const edited = editXlsx(writeZip(original), 'Log', [{ kind: 'cell', row: 0, col: 0, value: 'Changed' }]);
+  const xml = partText(readZip(edited), sheet);
+  expect(xml).toContain(formula);
+  expect(xml).toContain(untouched);
+  expect(xml).toContain(payload);
+  expect(xml).toContain('Changed');
+  expect(() => editXlsx(edited, 'Log', [{ kind: 'cell', row: 0, col: 1, value: 'Overwrite' }]))
+    .toThrow('cell B1 holds a formula');
+});
+
+it('shows an empty hidden row that a new question reuses, as a new row is shown', () => {
+  const original = readZip(book('Log', 1));
+  const sheet = 'xl/worksheets/sheet1.xml';
+  const hidden = '<row r="2" hidden="1" ht="0" customHeight="1" outlineLevel="1"><c r="A2"/></row>';
+  setPart(original, sheet, `<worksheet xmlns="${main}"><sheetData>${row(0)}${hidden}</sheetData></worksheet>`);
+  const steps = [{ kind: 'rows' as const, after: 0, count: 1 }, { kind: 'cell' as const, row: 1, col: 0, value: 'New' }];
+  const xml = partText(readZip(editXlsx(writeZip(original), 'Log', steps)), sheet)!;
+  expect(xml).toContain('New');
+  expect(xml).not.toMatch(/<row r="2"[^>]*(hidden|ht=|customHeight|outlineLevel)/);
 });

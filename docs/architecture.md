@@ -555,6 +555,10 @@ The code is in `src/backend/documents.ts`, `convert.ts`, `libreOfficeConverter.t
   .ppsx and .ppsm. The converter supplies comment text for Word formats that use PDF conversion. The shared record keeps
   the counts, and the app reads PowerPoint annotations when a prompt sends the document. Body text supplies the title
   and document-text quote checks.
+  `xmlStream.ts` reads Office body text with SAX events by namespace URI. `ooxmlPackage.ts` reads the presentation's
+  slide order and the package relationships that locate notes, charts, and SmartArt. Listed slides precede unlisted
+  parts. A chart's labels and SmartArt text stay in the owning body or slide unit. Malformed body XML goes to the
+  converter with its original diagnostic kept. Malformed annotations leave the text unread for a retry.
 - **Indexing reports every skipped file by name.** Failed conversions are retried on the next run, including a folder
   check with an unchanged listing. A missing local word-index entry also triggers a read.
 - **Document sightings outlast the file.** The document read returns the last recorded place marked gone when no PC
@@ -872,6 +876,10 @@ A deal's checklist is made up of its own item records, linked to the findings an
   before retained edits are applied. A log edit wins a simultaneous app edit to the same cell. The take and the
   displaced app snapshot share one commit and one Undo. `MarkQuestionsSeen` writes only local preferences, so it
   does not clear a Changed mark on another PC.
+  The direct Excel writer verifies the decoded values of written cells and hashes the unchanged package parts.
+  Text escapes are shared with the comment reader (`cellText.ts`). Other spreadsheet formats keep LibreOffice's
+  CSV read-back and refuse a write if its text differs. Excel exports use LibreOffice for the layout, then restore
+  cell text the OpenDocument intermediate could not represent.
 - **Q&A import** reads a typed path and uses `src/app/transfer.ts` to read and propose the worksheet layout. The
   model sees every row, column and cell of each sheet. A column headed only "Date" is placed by no rule: the model
   names it the date received or the date responded from the sheet's contents (`settleDateColumns`), a `mapping` choice
@@ -921,6 +929,7 @@ A deal's checklist is made up of its own item records, linked to the findings an
   The shared work claim reads existing claims and appends its own in separate operations. It cannot exclude two
   simultaneous presses, so the memo does not use it. Both PCs may run uncached stages before either has saved them.
   `src/domain/memo.ts` assembles the records and `src/domain/memoDoc.ts` lays them out for LibreOffice.
+  The memo refuses to write either file if a character cannot be represented, and reports the character and where it occurs.
 
 ## Conversations
 

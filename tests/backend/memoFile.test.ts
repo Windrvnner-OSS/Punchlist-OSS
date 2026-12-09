@@ -13,7 +13,7 @@ const lo = libreOfficeConverter({ soffice, profile: fs.mkdtempSync(path.join(os.
 
 describe.skipIf(!has)('the deal memo through LibreOffice', () => {
   it('makes a Word file and a PDF with every section: the summary page alone, then the memo, then the references', async () => {
-    const r = await libreOfficeSheets(lo).document!(memoDocument(sampleMemo(), 'AI'));
+    const r = await libreOfficeSheets(lo).document!(memoDocument(sampleMemo(), 'AI').xml!);
     expect(r.ok).toBe(true); if (!r.ok) return;
     expect([...r.value.docx.slice(0, 4)]).toEqual([0x50, 0x4b, 0x03, 0x04]);            // a zip, as a .docx is
     const pages = await pdfText(r.value.pdf);
@@ -26,7 +26,7 @@ describe.skipIf(!has)('the deal memo through LibreOffice', () => {
   }, 120_000);
 
   it('at 2,000 checklist items and 42 findings grouped into risks, keeps the summary to page 1 and writes each key risk out after it', async () => {
-    const r = await libreOfficeSheets(lo).document!(memoDocument(scaleMemo(), 'AI'));
+    const r = await libreOfficeSheets(lo).document!(memoDocument(scaleMemo(), 'AI').xml!);
     expect(r.ok).toBe(true); if (!r.ok) return;
     const pages = await pdfText(r.value.pdf);
     expect(pages[0]).toContain('Risk at a glance'); expect(pages[0]).not.toContain('affects price'); expect(pages[0]).not.toContain('Key risks');
@@ -40,7 +40,7 @@ describe.skipIf(!has)('the deal memo through LibreOffice', () => {
     const memo = sampleMemo();
     const token = 'x'.repeat(6_000);
     memo.risks[0].paras = [[{ text: `${token} ends here`, refs: [1] }], [{ text: 'word '.repeat(600), refs: [] }]];
-    const r = await libreOfficeSheets(lo).document!(memoDocument(memo, 'AI'));
+    const r = await libreOfficeSheets(lo).document!(memoDocument(memo, 'AI').xml!);
     expect(r.ok).toBe(true); if (!r.ok) return;
     const all = (await pdfText(r.value.pdf)).join('').replace(/\s+/g, '');
     expect(all).toContain(`${token}endshere`);

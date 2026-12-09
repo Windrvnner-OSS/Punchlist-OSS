@@ -1,6 +1,8 @@
+import { DRAWING, SPREADSHEET } from './ooxmlNames';
+import { readSmallXml, xmlChild, xmlChildren, type XmlNode } from './xmlStream';
 import type { SheetStyle } from '../ports/sheetRead';
 import {
-  attr, enabled, numberAttr, openingOf, readCellFormats, tags, unescapeXml, workbookPartText,
+  nodeAttribute as attr, enabled, numberAttr, readCellFormats, workbookPartText, workbookStylesXml,
 } from './xlsxParts';
 import type { ZipPackage } from './zipParts';
 
@@ -10,9 +12,9 @@ export interface WorkbookStyles {
   isDate(style: number): boolean;
 }
 
-type ColorOf = (tag: string) => string | undefined;
-const firstTag = (xml: string, name: string) => tags(xml, name)[0] ?? '';
-const value = (xml: string, name: string) => attr(firstTag(xml, name), 'val');
+type ColorOf = (tag: XmlNode | undefined) => string | undefined;
+const firstTag = (node: XmlNode | undefined, name: string) => xmlChild(node, SPREADSHEET, name);
+const value = (xml: XmlNode | undefined, name: string) => attr(firstTag(xml, name), 'val');
 
 // SpreadsheetML color indices address this palette unless the file supplies its own.
 const INDEXED_COLORS = (
@@ -42,18 +44,20 @@ function tintRgb(rgb: string, tint: number): string {
 }
 
 function readThemeColors(xml: string): (string | undefined)[] {
-  const scheme = firstTag(xml, 'clrScheme');
+  const root = xml ? readSmallXml(xml) : undefined;
+  const scheme = xmlChild(xmlChild(root, DRAWING, 'themeElements'), DRAWING, 'clrScheme');
   // Theme references use this order regardless of the sequence of elements in clrScheme.
   const names = ['lt1', 'dk1', 'lt2', 'dk2', 'accent1', 'accent2', 'accent3', 'accent4', 'accent5', 'accent6',
     'hlink', 'folHlink'];
   return names.map((name) => {
-    const entry = firstTag(scheme, name);
-    return value(entry, 'srgbClr') ?? attr(firstTag(entry, 'sysClr'), 'lastClr');
+    const entry = xmlChild(scheme, DRAWING, name);
+    return attr(xmlChild(entry, DRAWING, 'srgbClr'), 'val') ?? attr(xmlChild(entry, DRAWING, 'sysClr'), 'lastClr');
   });
 }
 
-function readColors(xml: string, themeXml: string): ColorOf {
-  const indexed = tags(firstTag(xml, 'indexedColors'), 'rgbColor').map((tag) => attr(tag, 'rgb'));
+function readColors(xml: XmlNode | undefined, themeXml: string): ColorOf {
+  const indexedColors = firstTag(firstTag(xml, 'colors'), 'indexedColors');
+  const indexed = xmlChildren(indexedColors, SPREADSHEET, 'rgbColor').map((tag) => attr(tag, 'rgb'));
   const theme = readThemeColors(themeXml);
   return (tag) => {
     const themeIndex = numberAttr(tag, 'theme');
@@ -67,12 +71,12 @@ function readColors(xml: string, themeXml: string): ColorOf {
   };
 }
 
-function fontFlag(xml: string, name: string) {
+function fontFlag(xml: XmlNode | undefined, name: string) {
   const tag = firstTag(xml, name);
   return tag ? enabled(attr(tag, 'val') ?? '1') : undefined;
 }
 
-function readFont(xml: string, colorOf: ColorOf): SheetStyle['font'] {
+function readFont(xml: XmlNode | undefined, colorOf: ColorOf): SheetStyle['font'] {
   const name = value(xml, 'name');
   const size = numberAttr(firstTag(xml, 'sz'), 'val');
   const bold = fontFlag(xml, 'b');
@@ -81,7 +85,7 @@ function readFont(xml: string, colorOf: ColorOf): SheetStyle['font'] {
   const underlineTag = firstTag(xml, 'u');
   const color = colorOf(firstTag(xml, 'color'));
   return {
-    ...(name !== undefined && { family: unescapeXml(name) }),
+    ...(name !== undefined && { family: name }),
     ...(size !== undefined && { size }),
     ...(bold !== undefined && { bold }),
     ...(italic !== undefined && { italic }),
@@ -91,15 +95,15 @@ function readFont(xml: string, colorOf: ColorOf): SheetStyle['font'] {
   };
 }
 
-function readFill(xml: string, colorOf: ColorOf): SheetStyle['fill'] {
+function readFill(xml: XmlNode | undefined, colorOf: ColorOf): SheetStyle['fill'] {
   const pattern = attr(firstTag(xml, 'patternFill'), 'patternType');
-  const foreground = colorOf(firstTag(xml, 'fgColor'));
+  const foreground = colorOf(firstTag(firstTag(xml, 'patternFill'), 'fgColor'));
   if (!pattern || pattern === 'none' || !foreground) return;
-  const background = colorOf(firstTag(xml, 'bgColor'));
+  const background = colorOf(firstTag(firstTag(xml, 'patternFill'), 'bgColor'));
   return { pattern, foreground, ...(background !== undefined && { background }) };
 }
 
-function readBorders(xml: string, colorOf: ColorOf): SheetStyle['borders'] {
+function readBorders(xml: XmlNode | undefined, colorOf: ColorOf): SheetStyle['borders'] {
   const borders: NonNullable<SheetStyle['borders']> = {};
   for (const side of ['top', 'right', 'bottom', 'left'] as const) {
     const tag = firstTag(xml, side);
@@ -111,7 +115,7 @@ function readBorders(xml: string, colorOf: ColorOf): SheetStyle['borders'] {
   return Object.keys(borders).length ? borders : undefined;
 }
 
-function readAlignment(tag: string): SheetStyle {
+function readAlignment(tag: XmlNode | undefined): SheetStyle {
   const horizontal = attr(tag, 'horizontal');
   const vertical = attr(tag, 'vertical');
   const indent = numberAttr(tag, 'indent');
@@ -124,27 +128,25 @@ function readAlignment(tag: string): SheetStyle {
   };
 }
 
-function inherits(tag: string, apply: string): boolean {
+function inherits(tag: XmlNode | undefined, apply: string): boolean {
   const flag = attr(tag, apply);
   return flag !== undefined && !enabled(flag);
 }
 
-function formatIndex(own: string, base: string, id: string, apply: string): number {
+function formatIndex(own: XmlNode | undefined, base: XmlNode | undefined, id: string, apply: string): number {
   const inherited = numberAttr(base, id) ?? 0;
   return inherits(own, apply) ? inherited : numberAttr(own, id) ?? inherited;
 }
 
-function resolveFormat(xf: string, bases: string[]) {
-  const own = openingOf(xf);
-  const base = bases[numberAttr(own, 'xfId') ?? 0] ?? '';
-  const baseOpen = base ? openingOf(base) : '';
-  const ownAlignment = firstTag(xf, 'alignment');
+function resolveFormat(own: XmlNode | undefined, bases: XmlNode[]) {
+  const base = bases[numberAttr(own, 'xfId') ?? 0];
+  const ownAlignment = firstTag(own, 'alignment');
   const baseAlignment = firstTag(base, 'alignment');
   return {
-    font: formatIndex(own, baseOpen, 'fontId', 'applyFont'),
-    fill: formatIndex(own, baseOpen, 'fillId', 'applyFill'),
-    border: formatIndex(own, baseOpen, 'borderId', 'applyBorder'),
-    number: formatIndex(own, baseOpen, 'numFmtId', 'applyNumberFormat'),
+    font: formatIndex(own, base, 'fontId', 'applyFont'),
+    fill: formatIndex(own, base, 'fillId', 'applyFill'),
+    border: formatIndex(own, base, 'borderId', 'applyBorder'),
+    number: formatIndex(own, base, 'numFmtId', 'applyNumberFormat'),
     alignment: readAlignment(!inherits(own, 'applyAlignment') && ownAlignment ? ownAlignment : baseAlignment),
   };
 }
@@ -161,10 +163,13 @@ function dateFormat(id: number, customFormats: Map<number, string>): boolean {
   return /[ymdhs]/i.test(tokens);
 }
 
-function workbookDefaultFont(xml: string, bases: string[], fonts: SheetStyle['font'][]): WorkbookStyles['defaultFont'] {
-  const normal = tags(firstTag(xml, 'cellStyles'), 'cellStyle').find((tag) => attr(tag, 'builtinId') === '0') ?? '';
+function workbookDefaultFont(
+  xml: XmlNode | undefined, bases: XmlNode[], fonts: SheetStyle['font'][],
+): WorkbookStyles['defaultFont'] {
+  const styles = xmlChildren(firstTag(xml, 'cellStyles'), SPREADSHEET, 'cellStyle');
+  const normal = styles.find((tag) => attr(tag, 'builtinId') === '0');
   const base = bases[numberAttr(normal, 'xfId') ?? 0];
-  const font = fonts[numberAttr(base ? openingOf(base) : '', 'fontId') ?? 0];
+  const font = fonts[numberAttr(base, 'fontId') ?? 0];
   if (font?.family === undefined && font?.size === undefined) return undefined;
   return {
     ...(font.family !== undefined && { family: font.family }),
@@ -173,14 +178,14 @@ function workbookDefaultFont(xml: string, bases: string[], fonts: SheetStyle['fo
 }
 
 export function readWorkbookStyles(zip: ZipPackage): WorkbookStyles {
-  const xml = workbookPartText(zip, 'styles');
+  const xml = workbookStylesXml(zip);
   const { customFormats, cellXfs } = readCellFormats(zip, xml);
   const colorOf = readColors(xml, workbookPartText(zip, 'theme'));
-  const fonts = tags(firstTag(xml, 'fonts'), 'font').map((tag) => readFont(tag, colorOf));
-  const fills = tags(firstTag(xml, 'fills'), 'fill').map((tag) => readFill(tag, colorOf));
-  const borders = tags(firstTag(xml, 'borders'), 'border').map((tag) => readBorders(tag, colorOf));
-  const bases = tags(firstTag(xml, 'cellStyleXfs'), 'xf');
-  const formats = (cellXfs.length ? cellXfs : ['<xf/>']).map((xf) => resolveFormat(xf, bases));
+  const fonts = xmlChildren(firstTag(xml, 'fonts'), SPREADSHEET, 'font').map((tag) => readFont(tag, colorOf));
+  const fills = xmlChildren(firstTag(xml, 'fills'), SPREADSHEET, 'fill').map((tag) => readFill(tag, colorOf));
+  const borders = xmlChildren(firstTag(xml, 'borders'), SPREADSHEET, 'border').map((tag) => readBorders(tag, colorOf));
+  const bases = xmlChildren(firstTag(xml, 'cellStyleXfs'), SPREADSHEET, 'xf');
+  const formats = (cellXfs.length ? cellXfs : [undefined]).map((xf) => resolveFormat(xf, bases));
   const styles = formats.map((format) => {
     const font = fonts[format.font];
     const fill = fills[format.fill];

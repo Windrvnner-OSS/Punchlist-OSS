@@ -8,10 +8,13 @@
  * Word's tracked changes are read as accepted: inserted text counts, deleted text does not. Its pages show them as
  * markup, deleted words included, so a word found only in deleted text is shown on a page but is not in this index.
  */
+import { linkedOfficeParts, relatedOfficeText } from './officeRelatedText';
+import { PRESENTATION_PART, relationshipsPart, slideOrdinals } from './ooxmlPackage';
+import { readOfficeBody, slideBody, wordBody } from './officeBody';
+import { chained } from '../domain/errors';
 import { control } from '../control';
-import { notePart, notesFromParts, type SpeakerNote, wordComments } from './officeMarginalia';
+import { notesFromParts, slideLinks, type SpeakerNote, wordComments } from './officeMarginalia';
 import { commentsFromParts, deckCommentPart, type DeckComment } from './deckComments';
-import { xmlText, XML_PREFIX } from './officeXml';
 import { UnzipTooLarge, endOfDirectory, inflateWithin, unzipLimitBytes } from './zipParts';
 
 export const WORD_XML = /\.doc[xm]$/i;
@@ -32,25 +35,47 @@ export const DIRECT_DECK = /\.pp[ts][xm]$/i;
 export function unzip(
   bytes: Uint8Array, want: (name: string) => boolean, maxBytes = unzipLimitBytes(),
 ): Map<string, Buffer> {
+  const out = new Map<string, Buffer>();
+  unzipInto(bytes, want, out, maxBytes);
+  return out;
+}
+
+/** Add parts within the same total unpacking budget. */
+export function unzipInto(
+  bytes: Uint8Array, want: (name: string) => boolean, out: Map<string, Buffer>, maxBytes = unzipLimitBytes(),
+): void {
   const b = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const end = endOfDirectory(b);
   if (end < 0) throw new Error('not a zip file');
-  const count = b.readUInt16LE(end + 10); let at = b.readUInt32LE(end + 16); const out = new Map<string, Buffer>();
+  const count = b.readUInt16LE(end + 10);
+  let at = b.readUInt32LE(end + 16);
   let room = maxBytes;
+  for (const part of out.values()) room -= part.length;
   for (let n = 0; n < count; n++) {
     if (b.readUInt32LE(at) !== 0x02014b50) throw new Error('a damaged zip file');
-    const method = b.readUInt16LE(at + 10), size = b.readUInt32LE(at + 20), nameLen = b.readUInt16LE(at + 28), extra = b.readUInt16LE(at + 30), comment = b.readUInt16LE(at + 32), local = b.readUInt32LE(at + 42);
-    const name = b.toString('utf8', at + 46, at + 46 + nameLen); at += 46 + nameLen + extra + comment;
+    const method = b.readUInt16LE(at + 10);
+    const size = b.readUInt32LE(at + 20);
+    const nameLength = b.readUInt16LE(at + 28);
+    const extra = b.readUInt16LE(at + 30);
+    const comment = b.readUInt16LE(at + 32);
+    const local = b.readUInt32LE(at + 42);
+    const name = b.toString('utf8', at + 46, at + 46 + nameLength);
+    at += 46 + nameLength + extra + comment;
     if (!want(name)) continue;
-    const start = local + 30 + b.readUInt16LE(local + 26) + b.readUInt16LE(local + 28); const raw = b.subarray(start, start + size);
-    if (method !== 0 && method !== 8) throw new Error('a zip method this reader does not know');
-    if (method === 0 && raw.length > room) throw new UnzipTooLarge(maxBytes);   // before it is copied
-    const part = method === 0 ? Buffer.from(raw) : unpackWithin(raw, room, maxBytes);
+    const start = local + 30 + b.readUInt16LE(local + 26) + b.readUInt16LE(local + 28);
+    const raw = b.subarray(start, start + size);
+    const part = unpackPart(method, raw, room, maxBytes);
     room -= part.length;
     if (room < 0) throw new UnzipTooLarge(maxBytes);
     out.set(name, part);
   }
-  return out;
+}
+
+function unpackPart(method: number, raw: Uint8Array, room: number, maxBytes: number): Buffer {
+  if (method === 8) return unpackWithin(raw, room, maxBytes);
+  if (method !== 0) throw new Error('a zip method this reader does not know');
+  if (raw.length > room) throw new UnzipTooLarge(maxBytes); // before it is copied
+  return Buffer.from(raw);
 }
 
 /** a deflated part's contents within the `room` left of the `maxBytes` all the parts may take */
@@ -61,26 +86,6 @@ function unpackWithin(raw: Uint8Array, room: number, maxBytes: number): Buffer {
     if (error instanceof UnzipTooLarge) throw new UnzipTooLarge(maxBytes, { cause: error });
     throw error;
   }
-}
-
-/**
- * The words of an XML part, paragraph by paragraph: the text of every `textTag` element, a new line at the end of each
- * `paraTag`, and nothing from deleted text (`w:delText` is a different element, so it is never read).
- */
-function textOf(xml: string, textTag: string, paraTag: string, preserve = false): string {
-  const out: string[] = [];
-  const textName = preserve ? XML_PREFIX + textTag.split(':')[1] : textTag;
-  const paraName = preserve ? XML_PREFIX + paraTag.split(':')[1] : paraTag;
-  const breaks = preserve ? `<${XML_PREFIX}tab\\s*/>|<${XML_PREFIX}(?:br|cr)\\b[^>]*>` : '<w:tab/>|<w:br/>';
-  const pattern = `<${textName}(?:\\s[^>]*)?>([^<]*)</${textName}>|</${paraName}>|${breaks}`;
-  for (const [tag, value] of xml.matchAll(new RegExp(pattern, 'g'))) {
-    if (value !== undefined) out.push(xmlText(value));
-    else if (tag.startsWith('</')) out.push('\n');
-    else if (preserve) out.push(/^<(?:[\w.-]+:)?tab\b/.test(tag) ? '\t' : '\n');
-    else out.push(' ');
-  }
-  const text = out.join('');
-  return preserve ? text : text.replace(/[ \t]+\n/g, '\n');
 }
 
 interface OfficeText {
@@ -98,31 +103,80 @@ export class OfficeAnnotationReadError extends Error {}
 function readAnnotation<T>(message: string, read: () => T): T {
   try {
     return read();
-  } catch (cause) {
-    throw new OfficeAnnotationReadError(message, { cause });
+  } catch (error) {
+    throw new OfficeAnnotationReadError(message, { cause: chained('Reading annotation parts', error) });
   }
 }
 
+const SLIDE = /^ppt\/slides\/slide(\d+)\.xml$/;
+
+/** Listed slides follow the presentation, then unlisted part numbers (#426). */
+function deckMetadata(bytes: Uint8Array) {
+  const presentationRels = relationshipsPart(PRESENTATION_PART);
+  const slideParts = new Map<string, number>();
+  // Annotation reads need to count even slides without annotations, but do not inflate their bodies.
+  const parts = unzip(bytes, (name) => {
+    const number = SLIDE.exec(name)?.[1];
+    if (number) slideParts.set(name, Number(number));
+    return name === PRESENTATION_PART || name === presentationRels;
+  });
+  const listed = slideOrdinals(parts)?.paths ?? new Map<string, number>();
+  const unlisted = [...slideParts].filter(([name]) => !listed.has(name))
+    .sort((left, right) => left[1] - right[1]).map(([name]) => name);
+  const owners = [...listed.keys(), ...unlisted];
+  const linked = new Set(owners.map(relationshipsPart));
+  unzipInto(bytes, (name) => linked.has(name) && !parts.has(name), parts);
+  return { parts, owners };
+}
+
+function deckAnnotationParts(bytes: Uint8Array, types: string[], extra?: (name: string) => boolean) {
+  const { parts, owners } = deckMetadata(bytes);
+  const links = [...slideLinks(parts, owners)].filter(({ type }) => types.includes(type));
+  const targets = new Set(links.map(({ target }) => target));
+  unzipInto(bytes, (name) => !parts.has(name) && (targets.has(name) || !!extra?.(name)), parts);
+  return { parts, links };
+}
+
 export function officeNotes(bytes: Uint8Array): SpeakerNote[] {
-  return readAnnotation('PowerPoint annotations could not be read', () =>
-    notesFromParts(unzip(bytes, notePart), textOf));
+  return readAnnotation('PowerPoint annotations could not be read', () => {
+    const { parts, links } = deckAnnotationParts(bytes, ['notesSlide']);
+    return notesFromParts(parts, links);
+  });
 }
 
 export function deckComments(bytes: Uint8Array): DeckComment[] {
-  return readAnnotation('PowerPoint annotations could not be read', () =>
-    commentsFromParts(unzip(bytes, deckCommentPart), textOf));
+  return readAnnotation('PowerPoint annotations could not be read', () => {
+    const { parts, links } = deckAnnotationParts(bytes, ['comments', 'modernComment'], deckCommentPart);
+    return commentsFromParts(parts, links);
+  });
+}
+
+/** Read exact relationship targets within the original body read's total unpacking limit (#430). */
+function linkedText(bytes: Uint8Array, parts: Map<string, Buffer>, owners: string[]) {
+  const links = new Map(owners.map((owner) => [owner, linkedOfficeParts(parts, owner)]));
+  const targets = new Set([...links.values()].flatMap((entries) => entries.map(({ target }) => target)));
+  if (targets.size) unzipInto(bytes, (name) => targets.has(name) && !parts.has(name), parts);
+  return (owner: string) => relatedOfficeText(parts, links.get(owner) ?? []);
+}
+
+function deckBody(bytes: Uint8Array, { parts, owners }: ReturnType<typeof deckMetadata>): string[] {
+  const targets = new Set(owners);
+  unzipInto(bytes, (name) => targets.has(name) && !parts.has(name), parts);
+  const missing = owners.find((name) => !parts.has(name));
+  if (missing) throw new Error(`A presentation slide is missing: ${missing}`);
+  if (!owners.length && !parts.has(PRESENTATION_PART)) throw new Error('not a PowerPoint presentation');
+  const related = linkedText(bytes, parts, owners);
+  return owners.map((name) => readOfficeBody(parts.get(name)!.toString('utf8'), name, slideBody).text + related(name));
 }
 
 /** Read the text of a .docx or .pptx file. Throws when the file cannot be read (damaged, or locked with a password, which makes it no zip). */
 export function officeText(bytes: Uint8Array, name: string, requireCompleteWord = false): OfficeText {
   if (DIRECT_DECK.test(name)) {
-    const slidePart = /^ppt\/slides\/slide(\d+)\.xml$/;
-    const slides = [...unzip(bytes, (n) => slidePart.test(n))]
-      .sort(([left], [right]) => Number(slidePart.exec(left)?.[1]) - Number(slidePart.exec(right)?.[1]))
-      .map(([, part]) => textOf(part.toString('utf8'), 'a:t', 'a:p'));
+    const metadata = deckMetadata(bytes);
     // Each read has the existing unzip limit, so notes do not take room away from the slide body (#1781).
     const notes = officeNotes(bytes);
     const comments = deckComments(bytes);
+    const slides = deckBody(bytes, metadata);
     const annotations = [...comments, ...notes].map((entry) => entry.text);
     return {
       units: [...slides, ...annotations],
@@ -132,30 +186,25 @@ export function officeText(bytes: Uint8Array, name: string, requireCompleteWord 
     };
   }
   const wanted = /^word\/(?:header\d*|footer\d*|footnotes|endnotes)\.xml$/;
-  const parts = unzip(bytes, (n) => n === 'word/document.xml' || wanted.test(n));
+  const bodyPart = 'word/document.xml';
+  const parts = unzip(bytes, (name) => name === bodyPart || wanted.test(name)
+    || name === relationshipsPart(bodyPart));
   const doc = parts.get('word/document.xml');
   if (!doc) throw new Error('not a Word document');
-  const xml = doc.toString('utf8');
-  // A truncated Word body can otherwise look like a readable document with no matching text.
-  if (requireCompleteWord && /<w:document[\s>]/.test(xml) && !/<\/w:document\s*>/.test(xml)) {
-    throw new Error('a truncated Word document');
-  }
-  // text moved away keeps its words in w:t at the old place: as accepted, only the new place has them
-  const words = (part: string) => textOf(part.replace(/<w:moveFrom\b[^>]*>[\s\S]*?<\/w:moveFrom>/g, ''), 'w:t', 'w:p');
-  const text = words(xml);
-  // every header, footer, footnote and endnote part follows the body, in the zip's order (the order does not change
-  // what the index finds), a header the document does not use included; the title stays the body's start
-  const others = [...parts].filter(([n]) => wanted.test(n)).map(([, x]) => words(x.toString('utf8')));
-  // each tracked change is one element: an insertion, a deletion, a move (from and to), a change of format, or a table cell added or taken out. Counted so, Word's count matches LibreOffice's
-  const tracked = (xml.match(/<w:(?:ins|del|moveFrom|moveTo|rPrChange|pPrChange|tblPrChange|trPrChange|tcPrChange|sectPrChange|cellIns|cellDel)[\s>]/g) ?? []).length;
+  const body = readOfficeBody(doc.toString('utf8'), bodyPart, wordBody);
+  const { tracked } = body;
+  const text = body.text + linkedText(bytes, parts, [bodyPart])(bodyPart);
+  // All marginal parts count, including the ones the document does not use (#1025).
+  const others = [...parts].filter(([name]) => wanted.test(name))
+    .map(([name, part]) => readOfficeBody(part.toString('utf8'), name, wordBody).text);
   const commentsPart = 'word/comments.xml';
   const commentsXml = requireCompleteWord ? undefined : unzip(bytes, (name) => name === commentsPart).get(commentsPart);
   const comments = commentsXml
-    ? readAnnotation('Word comments could not be read', () => wordComments(commentsXml.toString('utf8'), textOf))
+    ? readAnnotation('Word comments could not be read', () => wordComments(commentsXml.toString('utf8')))
     : [];
   return {
     units: [text, ...others, ...comments],
-    text: [text, ...others].join('\n'), first: text, tracked,
+    text: [text, ...others].join('\n'), first: body.text, tracked,
     extra: comments.join('\n'), comments: comments.length, notes: 0,
   };
 }

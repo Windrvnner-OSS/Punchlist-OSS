@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { packFingerprints, unpackFingerprints } from '../../src/backend/fingerprintFile';
 import { commentWorkbook } from './fixtures/commentWorkbook';
-import { deckWithNotes, wordWithComments, zipOf } from './fixtures/zipOf';
+import { deckWithNotes, wordWithComments, emptyWorkbook } from './fixtures/zipOf';
 import { ownFilesId } from '../../src/domain/model';
 import { describe, it, expect, afterAll, vi } from 'vitest';
 import fs from 'node:fs'; import path from 'node:path';
@@ -101,7 +101,7 @@ describe('documents on real folders', () => {
     // this PC recorded the agreement under older rules, with no numbers among its words, and has no index of it now
     const stale = olderLine(vdr, FA, '01 Legal/Credit Agreement.pdf', ['agreement', 'credit'], 3);
     // and a spreadsheet that the converter cannot read today: its saved words are not replaced by none
-    const BUDGET = zipOf({ 'xl/workbook.xml': '<workbook/>' });
+    const BUDGET = emptyWorkbook('Budget');
     put(vdr, 'Budget.xlsx', BUDGET);
     keepLines(root, [stale, olderLine(vdr, BUDGET, 'Budget.xlsx', ['budget', 'revenue'])]);
     const a = pc(root, 'office', undefined, { index: true });

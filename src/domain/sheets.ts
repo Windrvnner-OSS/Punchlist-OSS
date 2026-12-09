@@ -1,3 +1,5 @@
+import { excelEscapedCharacters } from './cellText';
+import { codePointLabel, visibleControls } from './xmlCharacters';
 /**
  * Spreadsheets as the app sees them: each sheet a grid of text, cell A1 at [0][0]. LibreOffice turns any spreadsheet
  * (.xlsx, .xlsm, .xls, .xlsb, .ods) into one CSV per sheet, values as the file shows them; a .csv is read as it is.
@@ -203,8 +205,10 @@ const clean = (v: string) => v.replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\
  */
 export const exportDocument = (sheetName: string, rows: (string | number)[][]): string => spreadsheetDocument([{ name: sheetName, rows }]);
 
+export const exportSheetName = (name: string): string => clean(name).slice(0, 31).replace(/[\\/?*[\]:]/g, ' ');
+
 export function spreadsheetDocument(sheets: { name: string; rows: (string | number)[][] }[]): string {
-  const name = (n: string) => esc(clean(n).slice(0, 31).replace(/[\\/?*[\]:]/g, ' '));
+  const name = (n: string) => esc(exportSheetName(n));
   const cell = (v: string | number | undefined, style: string) => typeof v === 'number'
     ? `<table:table-cell table:style-name="${style}" office:value-type="float" office:value="${v}"><text:p>${v}</text:p></table:table-cell>`
     // one paragraph per line, whichever way the line breaks are stored: a CR left inside a paragraph reads back as a second break
@@ -229,10 +233,17 @@ ${sh.rows.map((r, i) => `<table:table-row>${widths[t].map((_, c) => cell(r[c], i
 /** `all` as it reads once `steps` are made in `sheet` (a copy; null when there is no such sheet) */
 export function withSteps(all: Sheet[], sheet: string, steps: SheetEdit[]): Sheet[] | null {
   const want = all.map((s) => ({ name: s.name, grid: s.grid.map((r) => [...r]) }));
-  const t = want.find((s) => s.name === sheet); if (!t) return null;
-  for (const s of steps) {
-    if (s.kind === 'rows') t.grid.splice(s.after + 1, 0, ...Array.from({ length: s.count }, () => [] as string[]));
-    else { while (t.grid.length <= s.row) t.grid.push([]); const r = t.grid[s.row]; while (r.length <= s.col) r.push(''); r[s.col] = String(s.value).replace(/\r\n?/g, '\n'); }
+  const target = want.find((entry) => entry.name === sheet);
+  if (!target) return null;
+  for (const step of steps) {
+    if (step.kind === 'rows') {
+      target.grid.splice(step.after + 1, 0, ...Array.from({ length: step.count }, () => [] as string[]));
+    } else {
+      while (target.grid.length <= step.row) target.grid.push([]);
+      const row = target.grid[step.row];
+      while (row.length <= step.col) row.push('');
+      row[step.col] = String(step.value);
+    }
   }
   return want;
 }
@@ -243,14 +254,56 @@ export function withSteps(all: Sheet[], sheet: string, steps: SheetEdit[]): Shee
  * since a file may keep or drop them.
  */
 export function writtenAsMeant(before: Sheet[], after: Sheet[], sheet: string, steps: SheetEdit[]): string | null {
-  const trim = (g: string[][]) => { const rows = g.map((r) => { const x = [...r]; while (x.length && !x[x.length - 1]) x.pop(); return x; }); while (rows.length && !rows[rows.length - 1].length) rows.pop(); return rows; };
-  const want = withSteps(before, sheet, steps); if (!want) return `there is no sheet named ${sheet}`;
-  if (after.map((s) => s.name).join('\n') !== want.map((s) => s.name).join('\n')) return 'the sheets are not the same';
-  for (const [i, s] of want.entries()) {
-    const a = trim(after[i].grid), b = trim(s.grid);
-    for (let r = 0; r < Math.max(a.length, b.length); r++) for (let c = 0; c < Math.max(a[r]?.length ?? 0, b[r]?.length ?? 0); c++) if ((a[r]?.[c] ?? '') !== (b[r]?.[c] ?? '')) return `${s.name}!${colName(c)}${r + 1} reads "${a[r]?.[c] ?? ''}", not "${b[r]?.[c] ?? ''}"`;
+  const want = withSteps(before, sheet, steps);
+  if (!want) return `there is no sheet named ${sheet}`;
+  if (after.map((entry) => entry.name).join('\n') !== want.map((entry) => entry.name).join('\n')) {
+    return 'the sheets are not the same';
+  }
+  for (const [index, expected] of want.entries()) {
+    const mismatch = compareWrittenGrid(expected.name, after[index].grid, expected.grid);
+    if (mismatch) return mismatch;
   }
   return null;
+}
+
+function trimGridEdges(grid: string[][]): string[][] {
+  const rows = grid.map((row) => {
+    const cells = [...row];
+    while (cells.length && !cells[cells.length - 1]) cells.pop();
+    return cells;
+  });
+  while (rows.length && !rows[rows.length - 1].length) rows.pop();
+  return rows;
+}
+
+function compareWrittenGrid(sheet: string, readGrid: string[][], expectedGrid: string[][]): string | null {
+  const read = trimGridEdges(readGrid);
+  const expected = trimGridEdges(expectedGrid);
+  for (let row = 0; row < Math.max(read.length, expected.length); row++) {
+    const readRow = read[row] ?? [];
+    const expectedRow = expected[row] ?? [];
+    for (let col = 0; col < Math.max(readRow.length, expectedRow.length); col++) {
+      const found = readRow[col] ?? '';
+      const value = expectedRow[col] ?? '';
+      if (found !== value) return wrongCell(sheet, row, col, found, value);
+    }
+  }
+  return null;
+}
+
+/** A legacy-format loss names the cell and the character that failed read-back (#1151). */
+function wrongCell(sheet: string, row: number, col: number, found: string, value: string): string {
+  const where = `${visibleControls(sheet)}!${colName(col)}${row + 1}`;
+  const counts = new Map<string, number>();
+  for (const character of excelEscapedCharacters(found)) counts.set(character, (counts.get(character) ?? 0) + 1);
+  const lost = new Set<string>();
+  for (const character of excelEscapedCharacters(value)) {
+    const remaining = counts.get(character) ?? 0;
+    if (remaining > 0) counts.set(character, remaining - 1);
+    else lost.add(codePointLabel(character));
+  }
+  const detail = lost.size ? ` did not preserve ${[...lost].join(', ')} and` : '';
+  return `${where}${detail} reads "${visibleControls(found)}", not "${visibleControls(value)}"`;
 }
 
 /** a path or file name as Windows compares it: case and slash direction don't matter, nor a separator at the end */

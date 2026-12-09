@@ -22,7 +22,7 @@ export type Converter = ((
 ) => Promise<string>) & {
   id: string;
   /** Read every sheet in order. asShown keeps display formatting and formulas returns formula text. */
-  sheets?: (file: string, asShown?: boolean, formulas?: boolean) => Promise<Sheet[]>;
+  sheets?: (file: string, asShown?: boolean, formulas?: boolean, preserveLineBreaks?: boolean) => Promise<Sheet[]>;
   /** Create an XLSX workbook from a flat OpenDocument spreadsheet. */
   workbook?: (fods: string) => Promise<Uint8Array>;
   /** Re-export an older workbook to XLSX for preview. */

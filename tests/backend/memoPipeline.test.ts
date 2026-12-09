@@ -34,7 +34,7 @@ it('keeps three summary paragraphs on the first page, including the unresolved r
   const result = val(await s.ai.memo!('d1'));
   expect(result.summary).toEqual(paragraphs);
   const content = memoContent({ ...scaleMemoInput, summary: result.summary });
-  const [pageOne] = memoDocument(content, 'AI').split('<text:h text:style-name="HBreak"');
+  const [pageOne] = (memoDocument(content, 'AI').xml ?? '').split('<text:h text:style-name="HBreak"');
   expect(pageOne).toContain(paragraphs[2]);
 });
 
