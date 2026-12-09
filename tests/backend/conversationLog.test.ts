@@ -457,10 +457,10 @@ describe('conversations in the synced folder', () => {
     expect((await open().save('deal:d1:c1', thread)).ok).toBe(true);
     const restarted = open();
     const read = local.read.bind(local);
-    let busy = true;                                                   // this PC's copy is held open for a moment
+    let busy = 2;                                                      // this PC's copy is held open for a moment: the first look at it, to heal, and the read of it after
     local.read = (name: string) => {
       if (!busy) return read(name);
-      busy = false;
+      busy--;
       throw Object.assign(new Error('EBUSY'), { code: 'EBUSY' });
     };
     const more = [...thread, ask('m3', 'Is the lease assignable?')];

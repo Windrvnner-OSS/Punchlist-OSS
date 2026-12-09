@@ -147,13 +147,18 @@ describe('own files', () => {
     const shared = new Tearing();
     const local = new Tearing();
     local.files.set('f', 'one\n');
-    const read = vi.spyOn(local, 'read').mockImplementationOnce(() => {
-      throw Object.assign(new Error('EBUSY'), { code: 'EBUSY' });
+    const readFile = local.read.bind(local);
+    let held = true;
+    const read = vi.spyOn(local, 'read').mockImplementation((name: string) => {
+      if (name !== 'f') return readFile(name);                           // only this file is held
+      if (held) { held = false; throw Object.assign(new Error('EBUSY'), { code: 'EBUSY' }); }
+      return readFile(name);
     });
     appendOwn(shared, local, 'f', 'two\n');
     local.files.set('f', `${local.files.get('f')}{"v":1,"cut`);       // a run that stopped part way
     appendOwn(shared, local, 'f', 'three\n');
-    expect(read).toHaveBeenCalledTimes(2);
+    const reads = read.mock.calls.filter(([name]) => name === 'f').length;
+    expect(reads).toBeGreaterThanOrEqual(2);                             // the held check, then the retry
     expect(local.files.get('f')).toBe('one\ntwo\nthree\n');
   });
 

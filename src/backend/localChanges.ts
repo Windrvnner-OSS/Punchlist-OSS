@@ -2,7 +2,7 @@
 import { sha256Hex } from '../domain/checklist';
 import type { Folder } from './logRepository';
 import { failedAs, failedWith, fail, ok, type Result } from '../domain/result';
-import { shareOwn, wholeLines } from './ownFile';
+import { alreadyCompared, noteCompared, noteComparedIf, shareOwn, unchangedSinceCompared, wholeLines } from './ownFile';
 import { expected } from '../domain/errors';
 import { noted } from '../ports/errorNotes';
 
@@ -145,13 +145,16 @@ export class LocalChanges {
   /** Record files exclude pending lines; an incomplete shared tail is invalidated only for the active owner. */
   heal(shared: Folder, name: string, whole = false): void {
     try {
-      if (!whole && shared.size(name) === this.local.size(name)) return;
+      // a size alone never says the copies agree (#784)
+      if (!whole && unchangedSinceCompared(shared, this.local, name)) return;
       const mine = wholeLines(this.repair(name)).filter((line) => !this.has(line));
       const there = shared.read(name) ?? '';
       const seen = new Set(wholeLines(there));
       const lost = mine.filter((line) => !seen.has(line));
       const lead = !whole && there && !there.endsWith('\n') ? ' (incomplete append)\n' : '';
       if (lead || lost.length) shared.append(name, lead + (lost.length ? lost.join('\n') + '\n' : ''));
+      // a torn end not ended yet is not "compared"
+      if (!there || there.endsWith('\n') || lead) noteCompared(shared, this.local, name);
     } catch (error) {
       if (error instanceof OwnershipError) throw error;
       // Tried again at the next read or write.
@@ -172,6 +175,7 @@ export class LocalChanges {
     const localFailure = (error: unknown) => (full(error)
       ? fail<void>({ kind: 'storageFull', message: 'The disk is full' })
       : failedWith('This PC’s own copy of the changes cannot be written to', error));
+    const clean = alreadyCompared(shared, this.local, file);
     let attempt: Attempt;
     try {
       attempt = this.append(file, text);
@@ -189,6 +193,7 @@ export class LocalChanges {
     } catch (error) {
       return localFailure(error);
     }
+    noteComparedIf(clean, shared, this.local, file);
     return ok(undefined);
   }
 

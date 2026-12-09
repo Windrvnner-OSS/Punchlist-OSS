@@ -39,6 +39,8 @@ class Mem implements Folder {
   read(n: string) { this.reads.push(n); return this.files.get(n) ?? null; }
   append(n: string, t: string) { if (this.refuse && !--this.refuse) { const e: any = new Error('ENOSPC: no space left on device'); e.code = 'ENOSPC'; throw e; } this.files.set(n, (this.files.get(n) ?? '') + t); }
   write(n: string, t: string) { this.files.set(n, t); }
+  /** A disk gives each file a time that moves when it changes; here it is a number made from the text, so any change moves it. */
+  modifiedAt(n: string) { let h = 0; for (const c of this.files.get(n) ?? '') h = (h * 31 + c.charCodeAt(0)) | 0; return h; }
 }
 /** Sync: every file ends up, on both sides, as the longer of its two copies. `upTo` cuts what is delivered short, as a sync caught part-way would. */
 function carry(a: Mem, b: Mem, upTo?: (text: string) => string) {
