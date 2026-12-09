@@ -55,13 +55,13 @@ function placeWasLost(
   return found ? !found.has(id) : confirm(place, hash);
 }
 
-export async function confirmSightings(
-  journal: Journal, pc: string, ids: readonly string[], locate: (doc: DocRecord) => Promise<string | null>,
+export async function confirmDocumentPresence(
+  journal: Journal, ids: readonly string[], locatePresent: (doc: DocRecord) => Promise<string | null>,
 ): Promise<PresenceCheck> {
   const result: PresenceCheck = { present: [], missing: [] };
   for (const docId of ids) {
     const record = journal.docs.get(docId);
-    if (record && hasLocalSighting(journal, docId, pc) && await locate(record)) result.present.push(docId);
+    if (record && await locatePresent(record)) result.present.push(docId);
     else {
       const name = record?.name || docId;
       result.missing.push({ docId, reason: `${name} left this PC's copy or is not available here.` });

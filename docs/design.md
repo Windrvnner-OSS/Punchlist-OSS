@@ -78,6 +78,7 @@ not from the last check. Documents here count as read, unreadable, or undescribe
 separately as `notHere`.
 `docs` and `docs <document>` include each listed document's `state`, with whether it is present on this PC and
 its read state. Unreadable documents give the reason, and undescribed documents give the number of attempts.
+An attachment is present on any PC that can access its shared copy at the time of the check.
 
 `status` lists notices with their numbers and actions.
 

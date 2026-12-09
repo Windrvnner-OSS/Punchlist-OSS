@@ -1,6 +1,6 @@
 import type { IndexProgress } from '../ports/indexProgress';
 import { documentState } from './documentState';
-import { allSighted, confirmSightings, hasLocalSighting, recordDepartures } from './presence';
+import { allSighted, confirmDocumentPresence, hasLocalSighting, recordDepartures } from './presence';
 import { deferChangingFile, deferredFiles } from './settleFiles';
 import { stableHash } from './stableHash';
 import { statKey, type FileStat } from './statKey';
@@ -568,9 +568,7 @@ export function nodeDocuments(o: DocumentsOptions) {
       const place = kept(doc);
       if (!doc.name || !place || (doc.docId !== includeGone && isGone(journal.sight, doc.docId))) return [];
       const unreadable = unreadableMark(doc);
-      // Open question: should an attachment added on another PC count as present before a local sighting?
-      const present = hasLocalSighting(journal, doc.docId, o.installId)
-        && [doc, ...(doc.copies ?? [])].some((copy) => matchingPlace(dealId, copy, doc.hash) !== null);
+      const present = listedPresent(dealId, doc, hasLocalSighting(journal, doc.docId, o.installId));
       return [{
         docId: doc.docId, name: place.name, folder: shownFolder(place, room), state: documentState(doc, present),
         ...(doc.pages !== undefined ? { pages: doc.pages } : {}), ...(unreadable ? { unreadable } : {}),
@@ -631,6 +629,16 @@ export function nodeDocuments(o: DocumentsOptions) {
     const at = placeOf(dealId, place);
     return at !== null && fs.existsSync(at) && hashOf(at, undefined, failed) === hash ? at : null;
   }
+  /** A shared attachment is available to any PC that can read the recorded bytes. */
+  function matchingSharedCopy(dealId: string, doc: DocRecord): string | null {
+    return findMatchingAttachment(
+      [doc, ...(doc.copies ?? [])], (place, failed) => matchingPlace(dealId, place, doc.hash, failed),
+    )?.at ?? null;
+  }
+  function listedPresent(dealId: string, doc: DocRecord, locallySighted: boolean): boolean {
+    if (!locallySighted) return matchingSharedCopy(dealId, doc) !== null;
+    return [doc, ...(doc.copies ?? [])].some((place) => matchingPlace(dealId, place, doc.hash) !== null);
+  }
   /** #1804: A readable app attachment supplies the draft even when its data-room folders are closed. */
   function closedFamilyDrafts(dealId: string, docIds: string[]): Map<string, string> {
     const closed = shut(dealId, docIds);
@@ -639,7 +647,7 @@ export function nodeDocuments(o: DocumentsOptions) {
     for (const id of closed.keys()) {
       const doc = docs.get(id);
       if (!doc) continue;
-      if (findMatchingAttachment([doc, ...(doc.copies ?? [])], (place, failed) => matchingPlace(dealId, place, doc.hash, failed))) closed.delete(id);
+      if (matchingSharedCopy(dealId, doc)) closed.delete(id);
     }
     return closed;
   }
@@ -753,8 +761,12 @@ export function nodeDocuments(o: DocumentsOptions) {
     saveHashes(true); return null;
   }
   function confirmPresent(dealId: string, docIds: readonly string[]) {
+    const journal = both(dealId);
     const walks = new Map<string, Promise<Listed[]>>();
-    return confirmSightings(both(dealId), o.installId, docIds, (doc) => locate(dealId, doc, false, walks));
+    return confirmDocumentPresence(journal, docIds, async (doc) => {
+      if (!hasLocalSighting(journal, doc.docId, o.installId)) return matchingSharedCopy(dealId, doc);
+      return locate(dealId, doc, false, walks);
+    });
   }
   /** what the store keeper needs to upload these documents, each as the PDF it is shown as; a document whose file cannot be found is left out */
   async function wanted(dealId: string, docIds: string[]): Promise<WantedDoc[]> {

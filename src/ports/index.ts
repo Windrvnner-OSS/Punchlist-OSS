@@ -466,7 +466,7 @@ export interface DocumentService {
   unsendable?(dealId: string, docIds: string[]): Promise<Result<string[]>>;
   /** Cheap ranking pre-filter. It does not confirm what is on disk. */
   hasLocalSighting?(dealId: string, docId: string): boolean;
-  /** Check the standing local sighting and confirm the document on disk. */
+  /** Confirm a locally sighted data-room document or an accessible shared attachment on disk. */
   usableHere?(dealId: string, docId: string): Promise<boolean>;
   confirmPresent?(dealId: string, docIds: readonly string[]): Promise<{
     present: string[];

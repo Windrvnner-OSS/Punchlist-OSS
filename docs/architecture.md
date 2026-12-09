@@ -594,6 +594,7 @@ The code is in `src/backend/documents.ts`, `convert.ts`, `libreOfficeConverter.t
   - A PC can report a departure only for a place it saw. The departure supersedes all earlier sightings at that
     place. A later sighting restores the place, including when the other PC's listing is unchanged.
   - The backend exposes a standing local sighting check for selection and checks the file on disk for confirmation.
+    An attachment needs no local sighting. It is present on any PC that can read the matching shared copy now.
     Model dispatch, uploaded-copy reuse, and citation acceptance have not been switched to this confirmation yet.
   - `docs` and `status --deal` use the document read state independently of the latest check.
 - **Drafts form families** (`families.ts`), grouped by name across dated sibling folders or by explicit version marks.

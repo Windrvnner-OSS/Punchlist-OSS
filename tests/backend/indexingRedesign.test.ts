@@ -178,3 +178,51 @@ it('restores an unchanged peer copy after a delayed departure and does not flip-
   expect(fs.readFileSync(log('home'))).toEqual(homeLog);
   expect(fs.readFileSync(log('office'))).toEqual(after);
 }, 120_000);
+
+it('checks shared attachments on either PC without requiring a local data-room sighting', async () => {
+  const root = tmp();
+  const room = path.join(root, 'vdr');
+  const copy = path.join(root, 'copy');
+  for (let entry = 0; entry < 1_979; entry++) {
+    put(room, `Document ${entry}.pdf`, pdf(`Document ${entry}`));
+  }
+  fs.cpSync(room, copy, { recursive: true });
+  const remoteOnly = pdf('Office-only document');
+  put(room, 'Office only.pdf', remoteOnly);
+  const office = pc(root, 'office');
+  const home = pc(root, 'home');
+  val(await home.docs.mapFolder('d1', room, copy, true));
+  await index(home, room);
+  await index(office, room);
+
+  const attached: { docId: string; name: string }[] = [];
+  for (let entry = 0; entry < 20; entry++) {
+    const name = `Attachment ${entry}.pdf`;
+    const { docId } = val(await office.docs.attach('d1', { name, bytes: pdf(`Shared attachment ${entry}`) }));
+    attached.push({ docId, name });
+  }
+  const attachmentIds = attached.map(({ docId }) => docId);
+  const remoteId = idOf(remoteOnly);
+  const ids = [...attachmentIds, remoteId];
+  const listed = val(await home.docs.list!('d1'));
+  expect(listed).toHaveLength(2_000);
+  const listedPresence = new Map(listed.map(({ docId, state }) => [docId, state?.present]));
+  expect.soft(attachmentIds.map((id) => listedPresence.get(id))).toEqual(attachmentIds.map(() => true));
+  expect.soft(await Promise.all(attachmentIds.map((id) => home.docs.usableHere('d1', id))))
+    .toEqual(attachmentIds.map(() => true));
+  expect(listedPresence.get(remoteId)).toBe(false);
+  const remoteMissing = { docId: remoteId, reason: expect.stringContaining('Office only.pdf') };
+  expect.soft(await home.docs.confirmPresent('d1', ids)).toEqual({
+    present: attachmentIds,
+    missing: [remoteMissing],
+  });
+
+  fs.rmSync(path.join(root, 'shared', 'attachments', 'd1', 'office'), { recursive: true });
+  const after = new Map(val(await home.docs.list!('d1')).map(({ docId, state }) => [docId, state?.present]));
+  expect(attachmentIds.map((id) => after.get(id))).toEqual(attachmentIds.map(() => false));
+  expect(await home.docs.usableHere('d1', attachmentIds[0])).toBe(false);
+  expect(await home.docs.confirmPresent('d1', ids)).toEqual({
+    present: [],
+    missing: [...attached.map(({ docId, name }) => ({ docId, reason: expect.stringContaining(name) })), remoteMissing],
+  });
+}, 120_000);

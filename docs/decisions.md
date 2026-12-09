@@ -368,6 +368,7 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - A document's id is the SHA-256 hash of its bytes, so identical copies are one document.
 - Decision: The backend exposes local-sighting and on-disk presence selectors. Model dispatch, uploaded-copy reuse,
   and citation acceptance do not yet use on-disk confirmation (#417).
+- An attachment is present on any PC that can read the matching shared copy when it is checked (#417).
 - A departure supersedes earlier sightings of that place. Only a PC that saw the file can record its departure,
   and a later sighting restores the place (#413, #414, #415, #418).
 - Indexing compares file size, modification time, change time and inode. A file still changing is named and
