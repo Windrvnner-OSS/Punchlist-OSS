@@ -98,6 +98,7 @@ function stopAware(stop: AbortSignal, backend: Backend) {
     opened(created: FolderRuntime) {
       runtime = created;
       if (stop.aborted) created.store.retainHeartbeat();
+      return created;
     },
   };
 }
@@ -131,9 +132,7 @@ export async function startHost(options: HostOptions): Promise<Result<RunningHos
       const { release, opened } = stopAware(closing.signal, backend);
       try {
         const services = { ...storeServices(backend), ...(signin ? { signin } : {}), local, place };
-        const runtime = createFolderRuntime(folder, backend, services, time);
-        opened(runtime);
-        return releasedOnClose(runtime, release);
+        return releasedOnClose(opened(createFolderRuntime(folder, backend, services, time)), release);
       } catch (error) {
         release();
         await backend.close().catch((closeError) => noted(closeError, 'closing the backend after a failed start'));
