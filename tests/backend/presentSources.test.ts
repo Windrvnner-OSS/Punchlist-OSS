@@ -10,6 +10,7 @@ import { agentFinds, deal, finding, isAgentAsk, itemsIn, recordsIn } from './rev
 import type { MeaningSearch } from '../../src/backend/meaningSearch';
 import { ok } from '../../src/domain/result';
 import { roomAtScale } from './presenceRoom';
+import { processTimeout } from '../deadlines';
 
 it('does not reuse a stored file deleted after preparation, but still sends the remaining file', async () => {
   const { room, office, records: [removed, kept] } = roomAtScale();
@@ -19,7 +20,7 @@ it('does not reuse a stored file deleted after preparation, but still sends the 
   const prepared = await office.docs.wanted('d1', ids);
   fs.unlinkSync(path.join(room, removed.name));
   expect(await office.keeper.ensure(prepared)).toEqual({ [kept.docId]: first[kept.docId] });
-}, 30_000);
+}, processTimeout);
 
 it('does not rank documents seen only by another PC, even when their keywords match', async () => {
   const { root, office } = roomAtScale();
@@ -27,7 +28,7 @@ it('does not rank documents seen only by another PC, even when their keywords ma
   const ai = nodeAi({ docs: home.docs, keeper: home.keeper, service: home.svc, repo: memRepo() });
   expect(office.docs.records('d1')).toHaveLength(2_000);
   expect(val(await ai.rankDocuments!('d1', 'contract')).items).toEqual([]);
-});
+}, processTimeout);
 
 it('rejects a new citation to a file deleted during the model call', async () => {
   const { room, records: [removed, kept], root } = roomAtScale();
@@ -53,7 +54,7 @@ it('rejects a new citation to a file deleted during the model call', async () =>
   expect(answer.research?.steps).toContainEqual(expect.objectContaining({
     text: expect.stringContaining(removed.name), result: 'Citation not accepted',
   }));
-});
+}, processTimeout);
 
 it('checks attachments again on a model retry without dropping the surviving file', async () => {
   const { room, records: [removed, kept], root } = roomAtScale();
@@ -75,7 +76,7 @@ it('checks attachments again on a model retry without dropping the surviving fil
     dealId: 'd1', message: 'Read both contracts', history: [], model: 'standard', attachments,
   }));
   expect(batches).toEqual([[removed.name, kept.name], [kept.name]]);
-});
+}, processTimeout);
 
 it('omits a deleted draft from family clues without omitting the present draft', async () => {
   const names = ['Agreement v1.pdf', 'Agreement v2.pdf', 'Agreement Blackline.pdf'];
@@ -96,7 +97,7 @@ it('omits a deleted draft from family clues without omitting the present draft',
   }));
   expect(prompts[0]).toContain(kept.name);
   expect(prompts[0]).not.toContain(removed.docId);
-});
+}, processTimeout);
 
 it('omits a file deleted during upload preparation and still reads the other attachment', async () => {
   const { room, records: [removed, kept], root } = roomAtScale();
@@ -116,7 +117,7 @@ it('omits a file deleted during upload preparation and still reads the other att
   }));
   const call = svc.calls.find(({ system }) => system?.includes('You work in turns'));
   expect(call?.files?.map((id) => svc.files.get(id)?.name.split('__')[1])).toEqual([kept.name]);
-});
+}, processTimeout);
 
 it('converts verified bytes for a quote even if the original is replaced before the converter reads it', async () => {
   const { root, room, records: [record] } = roomAtScale(['Terms.odt']);
@@ -127,14 +128,14 @@ it('converts verified bytes for a quote even if the original is replaced before 
   }, { id: 'stand-in' });
   const { docs } = pc(root, 'office', undefined, { convert });
   expect(await docs.pageText!('d1', record.docId, 'p. 1')).toContain('Contract 0');
-});
+}, processTimeout);
 
 it('does not reuse cached quote text after deletion', async () => {
   const { room, office, records: [record] } = roomAtScale();
   expect(await office.docs.pageText!('d1', record.docId, 'p. 1')).toContain('Contract 0');
   fs.unlinkSync(path.join(room, record.name));
   expect(await office.docs.pageText!('d1', record.docId, 'p. 1')).toBeNull();
-});
+}, processTimeout);
 
 it('does not describe a queued file that goes away after preparation', async () => {
   const { root, room, records: [removed, kept] } = roomAtScale();
@@ -151,7 +152,7 @@ it('does not describe a queued file that goes away after preparation', async () 
   const described = svc.calls.filter(({ prompt }) => prompt.startsWith('Describe the document'));
   expect(described.map(({ prompt }) => prompt.split('\n')[0])).toEqual([`Describe the document ${kept.name}.`]);
   expect(docs.records('d1').find(({ docId }) => docId === kept.docId)?.summary).toBe('Contract terms.');
-});
+}, processTimeout);
 
 it.each(['draft', 'memo'] as const)('%s skips a document deleted after the search agent chose it', async (kind) => {
   const { root, room, records: [removed, kept] } = roomAtScale();
@@ -177,7 +178,7 @@ it.each(['draft', 'memo'] as const)('%s skips a document deleted after the searc
     val(await ai.memo!('d1'));
   }
   expect(used).toEqual([[kept.name]]);
-});
+}, processTimeout);
 
 it('does not correct a reply in a kept conversation that still holds a now-deleted file', async () => {
   const { root, room, records: [removed, kept] } = roomAtScale();
@@ -199,7 +200,7 @@ it('does not correct a reply in a kept conversation that still holds a now-delet
   }));
   expect(calls.map(({ names }) => names)).toEqual([[removed.name, kept.name], [kept.name]]);
   expect(calls[0].conversation).not.toBe(calls[1].conversation);
-});
+}, processTimeout);
 
 it('trims a provider copy only after the document has gone from every known scope', async () => {
   const dealId = 'd_00000000000000000000000000';
@@ -221,7 +222,7 @@ it('trims a provider copy only after the document has gone from every known scop
   keepLines(root, [record, left], other);
   await office.docs.trimModelStore();
   expect(office.svc.removed).toEqual([ids[record.docId]]);
-});
+}, processTimeout);
 
 it('does not validate a PDF quote from replacement bytes found after locate', async () => {
   const { room, office, records: [record] } = roomAtScale();
@@ -240,7 +241,7 @@ it('does not validate a PDF quote from replacement bytes found after locate', as
   } finally {
     swap.mockRestore();
   }
-});
+}, processTimeout);
 
 it.each([false, true])('drops an earlier source and its kept context after removal (indexed: %s)', async (indexed) => {
   const { root, room, records: [removed, kept] } = roomAtScale([], 2);
@@ -271,7 +272,7 @@ it.each([false, true])('drops an earlier source and its kept context after remov
   const next = val(await ai.answer({ ...question, message: 'Confirm those sources', thread: first.thread }));
   expect(next.sources.map(({ docId }) => docId)).toEqual([kept.docId]);
   expect(next.thread?.id).not.toBe(first.thread?.id);
-});
+}, processTimeout);
 
 it('does not read or cite a report removed after the report-sort call', async () => {
   const names = ['Geotechnical Advisor Report.pdf', 'Insurance Advisor Report.pdf'];
@@ -296,7 +297,7 @@ it('does not read or cite a report removed after the report-sort call', async ()
   await ai.settled();
   expect(reported).toContain(kept.name);
   expect(reported).not.toContain(removed.name);
-});
+}, processTimeout);
 
 it('hides remote-only meaning hits and unembedded tail entries without erasing their ranking data', async () => {
   const { root, room, office, records } = roomAtScale();
@@ -331,7 +332,7 @@ it('hides remote-only meaning hits and unembedded tail entries without erasing t
   expect(after.items).toHaveLength(2_000);
   expect(after.items[0].docId).toBe(scored.docId);
   expect(after.items.some(({ docId }) => docId === tail.docId)).toBe(true);
-});
+}, processTimeout);
 
 it('does not reuse a stored file deleted while another file is being uploaded', async () => {
   const { root, room, records: [removed, kept] } = roomAtScale();
@@ -346,7 +347,7 @@ it('does not reuse a stored file deleted while another file is being uploaded', 
   };
   const mixed = await keeper.ensure(await docs.wanted('d1', [removed.docId, kept.docId]));
   expect(Object.keys(mixed)).toEqual([kept.docId]);
-});
+}, processTimeout);
 
 it('settles a checklist item only on the source still present when the reply arrives', async () => {
   const { root, room, records: [removed, kept] } = roomAtScale();
@@ -375,7 +376,7 @@ it('settles a checklist item only on the source still present when the reply arr
   expect(item.result, JSON.stringify(item)).toBe('satisfied');
   expect(item.sources?.map(({ docId }) => docId)).toEqual([kept.docId]);
   await ai.settled();
-});
+}, processTimeout);
 
 it('rechecks a completed risk write-up when its memo summary runs later', async () => {
   const { root, room, records: [removed, kept] } = roomAtScale();
@@ -411,7 +412,7 @@ it('rechecks a completed risk write-up when its memo summary runs later', async 
   const memo = val(await ai.memo!('d1'));
   expect(memo.risks?.flatMap((risk) => risk.sources ?? []).map(({ docId }) => docId)).toEqual([kept.docId]);
   expect(memo.risks?.flatMap((risk) => risk.body ?? []).join(' ')).toBe('Contract 0. Contract 1 [1].');
-});
+}, processTimeout);
 
 it('keeps a risk group but drops its write-up when every risk source is gone', async () => {
   const { root, room, records: [removed] } = roomAtScale();
@@ -441,7 +442,7 @@ it('keeps a risk group but drops its write-up when every risk source is gone', a
   const ai = nodeAi({ docs, keeper, service: svc, repo, retry: { sleep: async () => {} } });
   const memo = val(await ai.memo!('d1'));
   expect(memo.risks?.[0]).toMatchObject({ title: 'Contract terms differ', findings: ['f_1'], body: [], sources: [] });
-});
+}, processTimeout);
 
 it('records a disappeared file when confirming a planned read', async () => {
   const { room, office, records: [removed] } = roomAtScale([], 2);

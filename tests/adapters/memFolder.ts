@@ -20,6 +20,11 @@ export function memFolder(): Required<LockableFolder> {
     size: (name) => mem.size(name),
     read: (name) => mem.read(name),
     modifiedAt: (name) => written.get(name) ?? 0,
+    readBytes: (name) => { const text = mem.read(name); return text === null ? null : new TextEncoder().encode(text); },
+    truncate(name, size) {
+      mem.write(name, new TextDecoder().decode(new TextEncoder().encode(mem.read(name) ?? '').subarray(0, size)));
+      stamp(name);
+    },
     append(name, text) {
       mem.append(name, text);
       stamp(name);

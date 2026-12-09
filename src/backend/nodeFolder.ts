@@ -90,6 +90,10 @@ export function nodeFolder(dir: string, waits = BUSY_WAITS, access: FolderAccess
     }
   };
   const at = (name: string) => path.join(dir, name);
+  /** The file as read by `read`, null when it is absent; a busy file is waited for. */
+  const readWhenFree = <T,>(name: string, read: (file: string) => T): T | null => whenFree(name, budget(name), () => {
+    try { return read(at(name)); } catch (e: any) { if (e?.code === 'ENOENT') return null; throw e; }
+  });
 
   const stageAndPlace = (name: string, text: string, place?: (temporary: string, target: string) => void) => {
     const left = budget(name);
@@ -108,7 +112,18 @@ export function nodeFolder(dir: string, waits = BUSY_WAITS, access: FolderAccess
     list: () => fs.readdirSync(dir),
     size: (name) => { try { return fs.statSync(at(name)).size; }
     catch (error) { notedUnless(error, 'measuring a file', 'ENOENT'); return -1; } },
-    read: (name) => { try { return fs.readFileSync(at(name), 'utf8'); } catch (e: any) { if (e?.code === 'ENOENT') return null; throw e; } },
+    // a file held for a moment (a sync client, a virus scanner) is waited for, as an append or a write waits (#424)
+    read: (name) => readWhenFree(name, (file) => fs.readFileSync(file, 'utf8')),
+    readBytes: (name) => readWhenFree(name, (file) => fs.readFileSync(file)),
+    truncate: (name, size) => whenFree(name, budget(name), () => {
+      const fd = fs.openSync(at(name), 'r+', mode);
+      try {
+        fs.ftruncateSync(fd, size);
+        fs.fsyncSync(fd);
+      } finally {
+        fs.closeSync(fd);
+      }
+    }),
     // only the opening is tried again: a write that fails part way may have left part of the line, which the caller deals with
     append: (name, text) => {
       const fd = whenFree(name, budget(name), () => fs.openSync(at(name), 'a', mode));

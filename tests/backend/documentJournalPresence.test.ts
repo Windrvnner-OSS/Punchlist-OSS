@@ -37,3 +37,34 @@ it('does not mark a peer arrival during a local append as already replayed', () 
   office.append('deal', { docId: 'local', folder: '/deal', rel: 'Local.pdf' });
   expect([...office.read('deal').docs.keys()].sort()).toEqual(['local', 'peer']);
 });
+
+it('keeps a shared observation when the local copy fails and restores it on restart', () => {
+  const shared = nodeFolder(path.join(tmp(), 'shared'));
+  const local = nodeFolder(path.join(tmp(), 'local'));
+  const clock = () => '2026-12-09T00:00:00Z';
+  const options = { shared, local, installId: 'office', clock };
+  const office = documentJournal({
+    ...options,
+    local: { ...local, append: () => { throw new Error('ENOSPC'); } },
+  });
+  const doc = { docId: 'agreement', folder: '/deal', rel: 'Agreement.pdf' };
+  expect(() => office.append('deal', doc)).not.toThrow();
+  expect([...office.read('deal').docs.keys()]).toEqual(['agreement']);
+  const restarted = documentJournal(options);
+  expect(restarted.read('deal')).toEqual(office.read('deal'));
+  expect(local.read('docs-office-deal.jsonl')).toBe(shared.read('docs-office-deal.jsonl'));
+});
+
+it('throws on a shared refusal without keeping the observation locally', () => {
+  const shared = nodeFolder(path.join(tmp(), 'shared'));
+  const local = nodeFolder(path.join(tmp(), 'local'));
+  const office = documentJournal({
+    shared: { ...shared, append: () => { throw new Error('ENOSPC'); } },
+    local,
+    installId: 'office',
+    clock: () => '2026-12-09T00:00:00Z',
+  });
+  expect(() => office.append('deal', { docId: 'agreement', folder: '/deal', rel: 'Agreement.pdf' })).toThrow('ENOSPC');
+  expect(local.read('docs-office-deal.jsonl')).toBeNull();
+  expect(office.read('deal').docs.size).toBe(0);
+});

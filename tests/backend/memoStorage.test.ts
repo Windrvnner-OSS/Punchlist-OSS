@@ -127,7 +127,7 @@ it('shares 104 fitted write-ups and invalidates only the changed stage inputs at
     describing.riskWords = originalWords;
     Object.assign(control.memo, { high: originalHigh });
   }
-}, 60_000); // deal scale: CI shards run slower than a quiet machine
+});
 
 it('bounds the shared log and reuses precisely the 98 unchanged write-ups after moving one finding', async ({
   onTestFinished,
@@ -174,7 +174,7 @@ it('bounds the shared log and reuses precisely the 98 unchanged write-ups after 
   expect(unchanged(updated)).toHaveLength(98);
   expect(unchanged(updated)).toEqual(unchanged(original));
   expect(updated.risks?.find(({ title }) => title === riskTitle(1))?.findings).toContain(moved.id);
-}, 60_000); // deal scale: CI shards run slower than a quiet machine
+});
 
 it('keeps the finding words when every write-up at scale keeps echoing its own fence code', async () => {
   const fixture = setup(modelReply(true), { d1: [FA] });
@@ -183,7 +183,7 @@ it('keeps the finding words when every write-up at scale keeps echoing its own f
   expect(result.risks).toHaveLength(allFindings);
   expect(result.risks?.every((risk) => !risk.body)).toBe(true);
   expect(fixture.calls.filter(isWriteUp).some((call) => call.prompt.includes('not a name or a source'))).toBe(true);
-}, 60_000); // deal scale: CI shards run slower than a quiet machine
+});
 
 it('logs the exact original model reply after the document read rebuilds the write-up', async () => {
   const failures = new MemoryFailures();

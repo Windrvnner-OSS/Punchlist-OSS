@@ -12,6 +12,7 @@ import { agentFinds, deal, finding, isAffectsAsk, isAgentAsk, itemsIn, recordsIn
 import { roomAtScale } from './presenceRoom';
 import { ask, FA, setup } from './aiKit';
 import { fencedPattern } from './fence';
+import { processTimeout } from '../deadlines';
 import { asData } from '../../src/backend/documentData';
 
 const departed = { dealId: 'd1', rec: { docId: 'gone' }, file: 'gone-file', listing: 'Gone.pdf\n' };
@@ -72,7 +73,7 @@ it('does not reread an indexed issues list deleted before its retry', async () =
   expect(result).toMatchObject({
     ok: false, error: { cause: expect.stringContaining("Issues List.pdf left this PC's copy") },
   });
-});
+}, processTimeout);
 
 it('uploads from the path confirmed by the store queue if the document moved after preparation', async () => {
   const { room, office, records: [record] } = roomAtScale();
@@ -80,7 +81,7 @@ it('uploads from the path confirmed by the store queue if the document moved aft
   fs.renameSync(path.join(room, record.name), path.join(room, 'Renamed.pdf'));
   const files = await office.keeper.ensure(wanted);
   expect(files[record.docId]).toBeDefined();
-});
+}, processTimeout);
 
 it('keeps a deep-check finding unchecked when the only document disappears on retry', async () => {
   const { root, room, records: [record] } = roomAtScale();
@@ -112,7 +113,7 @@ it('keeps a deep-check finding unchecked when the only document disappears on re
   } finally {
     await ai.close();
   }
-});
+}, processTimeout);
 
 it.each([
   { remaining: 0, calls: 1 },
@@ -151,7 +152,7 @@ it.each([
   } finally {
     await ai.close();
   }
-});
+}, processTimeout);
 
 it('does not send a draft read again when its evidence disappears during the first attempt', async () => {
   const { root, room, records: [record] } = roomAtScale();
@@ -178,7 +179,7 @@ it('does not send a draft read again when its evidence disappears during the fir
   } finally {
     await ai.close();
   }
-});
+}, processTimeout);
 
 it('does not judge an arrival’s impact on a retry with no arrival left', async () => {
   const { root, room, records: [earlier, arrival] } = roomAtScale(['Earlier.pdf', 'Arrival.pdf'], 2);
@@ -219,7 +220,7 @@ it('does not judge an arrival’s impact on a retry with no arrival left', async
   } finally {
     await ai.close();
   }
-});
+}, processTimeout);
 
 it('still uploads the remaining file if a sibling disappears during upload preparation', async () => {
   const { root, room, records } = roomAtScale(['First.pdf', 'Gone.pdf', 'Last.pdf'], 3);
@@ -235,7 +236,7 @@ it('still uploads the remaining file if a sibling disappears during upload prepa
   const wanted = await docs.wanted('d1', records.map(({ docId }) => docId), 'model');
   const loaded = await keeper.ensure(wanted);
   expect(Object.keys(loaded)).toEqual([first.docId, last.docId]);
-});
+}, processTimeout);
 
 it('does not settle a checklist item on a retry with no source left', async () => {
   const { root, room, records: [record] } = roomAtScale(['Terms.pdf'], 1);
@@ -270,7 +271,7 @@ it('does not settle a checklist item on a retry with no source left', async () =
   } finally {
     await ai.close();
   }
-});
+}, processTimeout);
 
 it('does not correct a kept fence echo after its only document leaves', async () => {
   const { root, room, records: [record] } = roomAtScale(['Terms.pdf'], 1);
@@ -300,7 +301,7 @@ it('does not correct a kept fence echo after its only document leaves', async ()
   } finally {
     await ai.close();
   }
-});
+}, processTimeout);
 
 it.each(['before listing', 'during annotations'])(
   'skips a cached deck deleted %s and still reads the surviving PDF', async (when) => {
@@ -338,6 +339,7 @@ it.each(['before listing', 'during annotations'])(
       await ai.close();
     }
   },
+  processTimeout,
 );
 
 it('does not reassess a finding on a partial batch when a document goes missing at dispatch', async () => {
@@ -372,7 +374,7 @@ it('does not reassess a finding on a partial batch when a document goes missing 
   } finally {
     await ai.close();
   }
-});
+}, processTimeout);
 
 it('does not dispatch an attachment read if its only source disappeared before upload', async () => {
   const { root, room, records: [record] } = roomAtScale(['Agreement.pdf'], 1);
@@ -400,7 +402,7 @@ it('does not dispatch an attachment read if its only source disappeared before u
   } finally {
     await ai.close();
   }
-});
+}, processTimeout);
 
 it.each([
   { route: 'chat', chat: true, annotations: false },
@@ -440,7 +442,7 @@ it.each([
     expect(checked.prompt).not.toContain('Blackline.pdf');
     expect(missing.join(' ')).toContain('Blackline.pdf');
     expect(missing.join(' ')).toContain('Clean.pdf');
-  });
+  }, processTimeout);
 
 it('keeps a provider upload refusal as the answer cause instead of answering without the document', async () => {
   const s = setup(() => ({ text: 'The agreement says 1.2x.', sources: [] }), { d1: [FA] });
