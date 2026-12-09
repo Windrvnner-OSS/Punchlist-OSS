@@ -3,6 +3,8 @@ import type { Folder } from './folder';
 import { currentStopSignal, withoutStopSignal } from './signInToken';
 import { stoppedFailure, untilStopped } from './stopped';
 import type { Result } from '../domain/result';
+import { noted } from '../ports/errorNotes';
+import { whenSettled } from '../domain/errors';
 
 type FirstPassAi = Pick<ReturnType<typeof nodeAi>, 'checkAll' | 'firstPass' | 'settled'>;
 type OwedPass = { checking: boolean; timer: ReturnType<typeof setTimeout>; ready?: Promise<unknown> };
@@ -58,7 +60,7 @@ export class IndexedFirstPass {
    * deal's and goes on, and a first pass the check owed still runs after it. Returns the stopped failure, if stopped.
    */
   private lookupOrStop(lookup: Promise<unknown> | undefined): Promise<Result<never> | undefined> {
-    const ended = Promise.resolve(lookup).then(() => undefined, () => undefined);
+    const ended = whenSettled(Promise.resolve(lookup)) as Promise<undefined>;
     return untilStopped<Result<never> | undefined>(ended, currentStopSignal(), (reason) => stoppedFailure(reason));
   }
 
@@ -82,7 +84,7 @@ export class IndexedFirstPass {
   private keepOwed() {
     try {
       this.local.write('owed.json', JSON.stringify([...this.owed.keys()]));
-    } catch { /* the first pass then waits for the next check */ }
+    } catch (error) { noted(error, 'saving the owed checks'); /* the first pass then waits for the next check */ }
   }
 
   private pay(dealId: string) {
@@ -107,11 +109,11 @@ export class IndexedFirstPass {
     let left: unknown;
     try {
       left = JSON.parse(this.local.read('owed.json') ?? '[]');
-    } catch { /* none */ }
+    } catch (error) { noted(error, 'reading the owed checks'); /* none */ }
     if (!Array.isArray(left) || !left.length) return;
     try {
       this.local.write('owed.json', '[]');
-    } catch { /* run again next time */ }
+    } catch (error) { noted(error, 'clearing the owed checks'); /* run again next time */ }
     // The host installs its lookup handoff right after composing the backend: a recovered pass asks for it a tick
     // later, so it too waits for the lookup that fills the parties (#1739).
     queueMicrotask(() => {
