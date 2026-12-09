@@ -182,9 +182,7 @@ it.each(['response edit', 'merge import'])('keeps quoted brackets after a whites
     ? previous.response.replace('Annex [^1]', extraLines).replace('ratio. [^1]', 'ratio.\t[^1]')
     : loggedResponse(previous).replace('Annex [^1]', extraLines);
   if (path === 'response edit') {
-    expect(val(await store.dispatch(SetResponse, { ...second, response }))).toMatchObject({
-      unchanged: true, message: 'Response unchanged',
-    });
+    val(await store.dispatch(SetResponse, { ...second, response }));
   } else {
     const row = {
       n: 2, text: wording, askedBy: '', received: '', workstream: '', priority: '' as const,
@@ -193,9 +191,12 @@ it.each(['response edit', 'merge import'])('keeps quoted brackets after a whites
     val(await store.dispatch(ImportQuestions, { dealId, rows: [row] }));
   }
   const saved = store.get().questions[second.questionId];
-  expect(saved.response).toBe(previous.response);
+  // the respacing is stored as given (#1215) and every marker stays on its words (#288)
+  if (path === 'response edit') expect(saved.response).toBe(response);
+  expect(loggedResponse(saved)).toBe(loggedResponse({ ...previous, response: saved.response }));
+  expect(saved.response.match(/\[\^\d+\]/g)).toEqual(previous.response.match(/\[\^\d+\]/g));
   expect(saved.provenance).toEqual(previous.provenance);
-  await checkReuse(world);
+  await checkReuse(world, loggedResponse(saved).slice(0, -`\n\n${documentText}`.length));
 });
 
 it('protects mixed drafts and their saved and deleted versions from writes by schema 1 (#287)', async () => {
