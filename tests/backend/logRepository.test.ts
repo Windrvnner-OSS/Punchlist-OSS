@@ -39,6 +39,12 @@ class Mem implements Folder {
   read(n: string) { this.reads.push(n); return this.files.get(n) ?? null; }
   append(n: string, t: string) { if (this.refuse && !--this.refuse) { const e: any = new Error('ENOSPC: no space left on device'); e.code = 'ENOSPC'; throw e; } this.files.set(n, (this.files.get(n) ?? '') + t); }
   write(n: string, t: string) { this.files.set(n, t); }
+  /** A disk's file time moves when it changes; here it is made from the text, so any change moves it. */
+  modifiedAt(n: string) {
+    let h = 0;
+    for (const c of this.files.get(n) ?? '') h = (h * 31 + c.charCodeAt(0)) | 0;
+    return h;
+  }
 }
 /** Sync: every file ends up, on both sides, as the longer of its two copies. `upTo` cuts what is delivered short, as a sync caught part-way would. */
 function carry(a: Mem, b: Mem, upTo?: (text: string) => string) {
@@ -553,18 +559,34 @@ describe('change files on one PC', () => {
     expect(b.id).toBe(a.repo.id); expect(await text(b, 'q1')).toBe('Q1'); expect(JSON.parse(local.files.get('install.json')!).place).toBe('/onedrive/team');
   });
 
-  it('a line this PC cannot keep is not shared; a line that cannot be shared is not kept, so it never comes back later as a change the person was told had failed', async () => {
-    const shared = new Mem(), local = new Mem(); const a = pc('Office', 'adoe', shared, local);
-    val(await a.repo.transaction({ writes: [{ kind: 'question', id: 'one', data: { dealId: 'd1', text: 'one' }, expectedRev: null }] }));
-    const name = file(a.repo.id, 'd1');
-    local.refuse = 1; const noLocal = await a.repo.transaction({ writes: [{ kind: 'question', id: 'two', data: { dealId: 'd1', text: 'two' }, expectedRev: null }] });
-    expect(noLocal.ok).toBe(false); expect(shared.files.get(name)).not.toContain('"two"');
-    shared.refuse = 1; const noShared = await a.repo.transaction({ writes: [{ kind: 'question', id: 'three', data: { dealId: 'd1', text: 'three' }, expectedRev: null }] });
-    expect(!noShared.ok && noShared.error.kind).toBe('storageFull'); expect(local.files.get(name)).not.toContain('"three"');
-    val(await a.repo.sync!()); expect(shared.files.get(name)).not.toContain('"three"');
-    const b = pc('Office', 'adoe', shared, local);
-    expect(await text(b.repo, 'three')).toBe(null);
-    expect(await text(b.repo, 'one')).toBe('one');
+  it('a refused change stays pending locally and is never restored as a committed change', async () => {
+    const shared = new Mem();
+    const local = new Mem();
+    const active = pc('Office', 'account', shared, local);
+    const write = (id: string) => active.repo.transaction({
+      writes: [{ kind: 'question', id, data: { dealId: 'd1', text: id }, expectedRev: null }],
+    });
+    val(await write('one'));
+    const name = file(active.repo.id, 'd1');
+
+    local.refuse = 1;
+    expect((await write('two')).ok).toBe(false);
+    expect(shared.files.get(name)).not.toContain('"two"');
+
+    shared.refuse = 1;
+    const refused = await write('three');
+    expect(!refused.ok && refused.error.kind).toBe('storageFull');
+    expect(local.files.get(name)).toContain('"three"');
+    val(await active.repo.sync!());
+    expect(shared.files.get(name)).not.toContain('"three"');
+
+    shared.files.set(name, '');
+    const restarted = pc('Office', 'account', shared, local);
+    val(await restarted.repo.sync!());
+    expect(await text(restarted.repo, 'three')).toBeNull();
+    expect(await text(restarted.repo, 'one')).toBe('one');
+    expect(shared.files.get(name)).toContain('"one"');
+    expect(shared.files.get(name)).not.toContain('"three"');
   });
 
   it('a folder copied to another PC is a new install: at start by the machine, and while running by a line it never wrote; nothing is lost and nothing is written under a shared name', async () => {
