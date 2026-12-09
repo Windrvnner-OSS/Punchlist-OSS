@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { realpath } from 'node:fs/promises';
 import { makePrivateFolder } from '../backend/temporaryFile.mjs';
+import { noted } from '../ports/errorNotes';
 import type { Duplex } from 'node:stream';
 import type { Install } from './install';
 import { listenLocal, type LocalListener } from './localSocket';
@@ -30,7 +31,7 @@ export async function startOwned<T>(
     return { value: await start(), owner };
   } catch (error) {
     // #1739: A cleanup failure must preserve the original startup error.
-    await owner.close().catch(() => undefined);
+    await owner.close().catch((closeError) => noted(closeError, 'closing the owner after a failed start'));
     throw error;
   }
 }

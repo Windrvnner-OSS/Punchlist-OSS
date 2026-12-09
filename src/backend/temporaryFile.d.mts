@@ -10,3 +10,6 @@ export function replaceFile(target: string, data: string | Uint8Array, options?:
 }): void;
 export function placeWithoutReplacing(temporary: string, target: string): void;
 export function makeStagingFolder(parent: string, owner?: string): string;
+
+/** Where a working file that could not be removed is reported; with no argument, back to a process warning. */
+export function reportWorkingFilesTo(report?: (error: unknown) => void): void;

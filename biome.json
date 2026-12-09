@@ -45,12 +45,8 @@
         "src/**",
         "tests/**",
         "scripts/**",
-        "!src/backend/temporaryFile.mjs",
         "!src/host/connect.ts",
-        "!src/host/lifecycle.ts",
-        "!src/host/main.ts",
-        "!src/host/ownership.ts",
-        "!src/host/platform.ts"
+        "!src/host/main.ts"
       ],
       "plugins": [
         "./scripts/grit/keep-the-error.grit"

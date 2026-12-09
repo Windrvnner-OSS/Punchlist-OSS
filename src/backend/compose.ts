@@ -33,6 +33,7 @@ import type {
 } from '../ports';
 import { installErrorNotes, noted } from '../ports/errorNotes';
 import { errorNotesTo } from './errorNotesToLog';
+import { reportWorkingFilesTo } from './temporaryFile.mjs';
 import { nodeQaLogs } from './qaLogs';
 
 export interface BackendOptions {
@@ -165,6 +166,7 @@ export function composeBackend(o: BackendOptions): Backend {
   const failures = failureLog(local);
   // an error ignored on purpose is kept in this PC's failure log
   installErrorNotes(errorNotesTo(failures));
+  reportWorkingFilesTo((error) => noted(error, 'removing a working file'));
   const docs = nodeDocuments({
     index, shared, local, sharedPath: o.sharedPath, installId, keeper, clock, workPath: path.join(o.workPath, 'work'), convert: o.convert, folders, foldersNow,
     meaning, settleMs: o.settleMs, linksNow, describeSoon: (dealId, docIds) => ai.describeSoon(dealId, docIds),

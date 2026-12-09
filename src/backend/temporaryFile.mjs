@@ -36,6 +36,22 @@ export function temporaryFileName(target, extension = '.tmp') {
   return path.join(path.dirname(target), `${base}${ending}`);
 }
 
+/**
+ * Where a working file that could not be removed is reported. This file runs before TypeScript is loaded (the Vitest
+ * config reaches it), so it cannot use the app's error sink directly: it reports as a process warning until the app
+ * installs the sink (`reportWorkingFilesTo`, from composeBackend).
+ */
+const warnAboutWorkingFile = (error) => {
+  process.emitWarning(error instanceof Error ? error : new Error(String(error)), {
+    code: 'PUNCHLIST_WORKING_FILE_KEPT',
+  });
+};
+let reportWorkingFile = warnAboutWorkingFile;
+
+export function reportWorkingFilesTo(report = warnAboutWorkingFile) {
+  reportWorkingFile = report;
+}
+
 /** Flush a unique working file beside the target before placing it there (#213, #217). */
 export function replaceFile(target, data, { place = fs.renameSync, attempt = (step) => step(), mode } = {}) {
   const temporary = temporaryFileName(target);
@@ -45,7 +61,10 @@ export function replaceFile(target, data, { place = fs.renameSync, attempt = (st
   } finally {
     try {
       fs.rmSync(temporary, { force: true });
-    } catch { /* The working file may be held too. Keep the original result. */ }
+    } catch (error) {
+      // The working file may be held too. The saved result stands, so the failure is reported, not thrown.
+      reportWorkingFile(error);
+    }
   }
 }
 
