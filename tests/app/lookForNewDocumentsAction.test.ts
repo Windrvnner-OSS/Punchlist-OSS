@@ -94,6 +94,17 @@ describe('the look for new documents action', () => {
     expect(store.get().deals[dealId].folders.map((folder) => folder.indexed)).toEqual([900, 420]);
   });
 
+  it('records settled siblings when the remaining file is deferred to the next look', async () => {
+    const { store, dealId } = await readyDeal(() => running);
+    const folders = store.get().deals[dealId].folders.map((folder) => ({ ...folder, indexed: 20 }));
+    const log = ['Growing.pdf: still changing, read at the next look'];
+    store.services.docs.poll = async () => ok({ folders, log, done: false, deferred: true });
+    const result = await LookForNewDocuments.run(store, { dealId });
+    expect(result).toEqual(ok({ outcome: 'deferred' }));
+    expect(store.get().deals[dealId]).toMatchObject({ stage: 'ready', folders, log });
+    expect(store.get().ui.indexStalled ?? []).not.toContain(dealId);
+  });
+
   it('gives stopped when a poll says the data room stopped answering', async () => {
     const { store, dealId } = await readyDeal(() => running);
     store.services.docs.poll = async () => ok({ folders: [], log: [], done: false, stopped: true });

@@ -6,7 +6,7 @@ import { CreateDeal } from '../../src/app/commands/deals';
 import { CreateFinding } from '../../src/app/commands/findings';
 import { dealFindings } from '../../src/app/state';
 import { control } from '../../src/control';
-import type { DocListing } from '../../src/ports';
+import type { DocListing, DocPlaceRef } from '../../src/ports';
 import { emptyDeal, make, refusal } from './dealKit';
 
 type Made = ReturnType<typeof make>;
@@ -224,5 +224,23 @@ describe('GetDocument', () => {
     await finding(made, other, 'Elsewhere', cite('d9', 'Z.pdf'));
     expect(refusal(await get(made, dealId, 'd9'))?.kind).toBe('notFound');
     expect(refusal(await get(made, dealId, 'nope'))?.kind).toBe('notFound');
+  });
+});
+
+it('reads a departed document by id with its last name, place and local presence', async () => {
+  const docId = 'departed';
+  const departed: DocListing = {
+    ...listed(docId, 'Agreement.pdf'),
+    state: { present: false, read: { kind: 'read' } },
+  };
+  const places: DocPlaceRef[] = [{ name: 'Agreement.pdf', folder: 'Legal', gone: true }];
+  const made = make({ docs: {
+    list: async (_dealId, includeGone) => ({ ok: true, value: includeGone === docId ? [departed] : [] }),
+    places: async () => ({ ok: true, value: places }),
+  } });
+  const dealId = await emptyDeal(made);
+  expect(await list(made, dealId)).toMatchObject({ ok: true, value: { items: [] } });
+  expect(await get(made, dealId, docId)).toMatchObject({
+    ok: true, value: { docId, doc: departed.name, state: departed.state, places },
   });
 });

@@ -2566,14 +2566,16 @@ it('refuses bytes swapped after locating a document for upload', async () => {
   await indexAll(office, vdr);
   const [wanted] = await office.docs.wanted('d1', [idOf(first)]);
   put(vdr, 'Agreement.pdf', pdf('later'));
-  await expect(wanted.read()).rejects.toThrow('Agreement.pdf changed');
+  await expect(wanted.read()).rejects.toMatchObject({
+    kind: 'conflict', cause: { kind: 'conflict', message: 'Agreement.pdf changed since it was indexed.' },
+  });
 });
 
-it('defers a growing file without blocking 2,000 finished siblings during an explicit index', async () => {
+it.each([20, 2_000])('defers a growing file without blocking %i siblings during an explicit index', async (count) => {
   const root = tmp();
   const vdr = path.join(root, 'vdr');
   const office = pc(root, 'office');
-  for (let index = 0; index < 2_000; index++) put(vdr, `Sibling ${index}.pdf`, pdf(`Sibling ${index}`));
+  for (let index = 0; index < count; index++) put(vdr, `Sibling ${index}.pdf`, pdf(`Sibling ${index}`));
   const grower = path.join(vdr, 'Growing.pdf');
   put(vdr, 'Growing.pdf', pdf('growing'));
   const stat = fs.promises.stat.bind(fs.promises);
@@ -2585,11 +2587,15 @@ it('defers a growing file without blocking 2,000 finished siblings during an exp
   try {
     const poll = await indexAll(office, vdr);
     expect(poll.log.join('\n')).toContain('Growing.pdf: still changing');
-    expect(poll.done).toBe(false);
-    expect(office.docs.records('d1')).toHaveLength(2_000);
+    expect(poll).toMatchObject({ done: false, deferred: true });
+    expect(poll.stopped).toBeUndefined();
+    expect(poll.folders).toMatchObject([{ indexed: count, files: count + 1 }]);
+    expect(office.docs.records('d1')).toHaveLength(count);
   } finally {
     mock.mockRestore();
   }
-  await indexAll(office, vdr);
-  expect(office.docs.records('d1')).toHaveLength(2_001);
+  expect(val(await office.docs.freshen!('d1'))).toBe('running');
+  await office.docs.settled('d1');
+  expect(val(await office.docs.poll('d1')).done).toBe(true);
+  expect(office.docs.records('d1')).toHaveLength(count + 1);
 }, 120_000);

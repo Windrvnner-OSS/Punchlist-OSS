@@ -1,6 +1,7 @@
+import type { IndexProgress } from '../ports/indexProgress';
 import { documentState } from './documentState';
 import { allSighted, confirmSightings, hasLocalSighting, recordDepartures } from './presence';
-import { deferredFiles } from './settleFiles';
+import { deferChangingFile, deferredFiles } from './settleFiles';
 import { stableHash } from './stableHash';
 import { statKey, type FileStat } from './statKey';
 import { housekeeping, listingPrint, walk, type Listed } from './roomListing';
@@ -74,7 +75,7 @@ import { sameRoomAs, type RoomMatch } from './sameRoom';
 import { evenSample } from './evenSample';
 import { fileProperties, supportsFileProperties, type FileProperties } from './fileProperties';
 import { noted, notedUnless } from '../ports/errorNotes';
-import { whenSettled } from '../domain/errors';
+import { chained, whenSettled } from '../domain/errors';
 
 /**
  * What is kept about a document. `pages` is set for everything shown as pages, and `via` names the converter that made
@@ -404,7 +405,33 @@ export function nodeDocuments(o: DocumentsOptions) {
   const saveHashes = prints.save;
   // ---- where indexing stopped: how far each folder of a deal had got, kept on this PC while a run is unfinished, so that a
   // session that ended part-way (or a run that failed) can still say where it left off. An entry goes when its folder finishes.
-  let stoppedAt: Record<string, Record<string, DealFolder & { finished?: boolean }>> = {};   // `finished`: the run that covered this folder got to its end
+  type SavedFolder = DealFolder & { finished?: boolean; deferred?: boolean };
+  function folderCounts({ finished: _finished, deferred: _deferred, ...folder }: SavedFolder): DealFolder {
+    return folder;
+  }
+  function polledFolders(kept: Record<string, SavedFolder>, live: ReadonlyMap<string, DealFolder>): DealFolder[] {
+    return [...new Set([...Object.keys(kept), ...live.keys()])].map((folder) =>
+      folderCounts({ ...kept[folder], ...live.get(folder) }));
+  }
+  function unfinishedFolders(kept: Record<string, SavedFolder>, on: ReadonlySet<string> | null): SavedFolder[] {
+    return Object.values(kept).filter((folder) => !folder.finished && (!on || on.has(folder.path)));
+  }
+  async function activeIndexFolders(dealId: string): Promise<Set<string> | null> {
+    // A folder taken off the deal no longer holds it back. Its part-way run is kept if it is put back.
+    try {
+      return new Set(await o.folders(dealId));
+    } catch (error) {
+      noted(error, 'listing the deal folders');
+      return null;
+    }
+  }
+  function endedIndexProgress(folders: DealFolder[], job: Job | undefined, deferred: boolean): IndexProgress {
+    return {
+      folders, log: [...(job?.log ?? [])], done: !deferred,
+      ...(deferred ? { deferred } : {}), ...(job?.timing ? { timing: { ...job.timing } } : {}),
+    };
+  }
+  let stoppedAt: Record<string, Record<string, SavedFolder>> = {};
   /** why a deal's last run broke, in words for a person, while this session knows it */
   const brokeWhy = new Map<string, string>();
   try {
@@ -541,6 +568,7 @@ export function nodeDocuments(o: DocumentsOptions) {
       const place = kept(doc);
       if (!doc.name || !place || (doc.docId !== includeGone && isGone(journal.sight, doc.docId))) return [];
       const unreadable = unreadableMark(doc);
+      // Open question: should an attachment added on another PC count as present before a local sighting?
       const present = hasLocalSighting(journal, doc.docId, o.installId)
         && [doc, ...(doc.copies ?? [])].some((copy) => matchingPlace(dealId, copy, doc.hash) !== null);
       return [{
@@ -767,7 +795,7 @@ export function nodeDocuments(o: DocumentsOptions) {
         if (!bytes.ok) {
           prints.forget(at);
           saveHashes(true);
-          throw new Error(bytes.error.message);
+          throw Object.assign(chained('Reading indexed bytes', bytes.error), { kind: bytes.error.kind });
         }
         if (!paged(name) || PDF.test(name)) return bytes.value;
         const snapshot = await stageVerifiedBytes(os.tmpdir(), at, bytes.value);
@@ -1185,7 +1213,7 @@ export function nodeDocuments(o: DocumentsOptions) {
 
   /** what bringing a run's files across uses of this service (roomFileCopy.ts) */
   const roomCopy: RoomCopyPort = {
-    known: (abs) => prints.get(abs), cached: cachedRoomBytes, hashOf: (abs, st) => hashOf(abs, st), learned,
+    known: (abs) => prints.get(abs), cached: cachedRoomBytes, hashOf, learned,
     folderThere: (dealId, folder) => isDir(localOf(dealId, folder)), away: AWAY,
   };
   /** Why an index start cannot begin: a folder this PC cannot open, or (#2009) the host stopping. */
@@ -1239,12 +1267,16 @@ export function nodeDocuments(o: DocumentsOptions) {
         stopIfStopping();
         while (coming.length < list.length && coming.length < i + atOnce) coming.push(bring(coming.length));
         const { folder, f } = list[i];
-        const { hash, local, broke, read, size: bytesRead, unreadableId } = await coming[i];
+        const { hash, local, broke, read, size: bytesRead, unreadableId, changing } = await coming[i];
         const name = path.basename(f.abs);
         const src = local ?? f.abs;
         if (broke) throw new Broken(broke);
         try {
           if (unreadableId) noteMeaningRead(meaningReads, unreadableId, false);
+          if (changing) {
+            deferChangingFile({ folder, f }, { deferred, deferredPlaces, deferredFolders, unreadAt });
+            continue;
+          }
           if (!hash) noteUnread(skipped.unread, unreadAt, folder.path, f.rel);
           else {
             if (!bytesRead) skipped.empty.push(f.rel);
@@ -1322,7 +1354,8 @@ export function nodeDocuments(o: DocumentsOptions) {
     job.log = indexLog(found, skipped, indexed);
     for (const { f } of deferredPlaces) job.log.push(`${f.rel}: still changing, read at the next look`);
     for (const f of job.folders) {
-      (stoppedAt[dealId] ??= {})[f.path] = { ...f, finished: !deferredFolders.has(f.path) };
+      const deferred = deferredFolders.has(f.path);
+      (stoppedAt[dealId] ??= {})[f.path] = { ...f, finished: !deferred, deferred };
     }
     saveStopped();
     savePrints(dealId, found, unreadAt);
@@ -1445,7 +1478,7 @@ export function nodeDocuments(o: DocumentsOptions) {
         noteUnchangedRead(dealId, p, mine, opened);
         continue;
       }
-      const { finished: _f, ...folder } = f;
+      const folder = folderCounts(f);
       again.push(folder);
       listings.set(p, { files, failed });
     }
@@ -1584,7 +1617,8 @@ export function nodeDocuments(o: DocumentsOptions) {
     // A new run starts over for finished folders but retains progress left part-way through a folder.
     for (const folder of folders) {
       const was = stoppedAt[dealId]?.[folder.path];
-      if (!was || was.finished) (stoppedAt[dealId] ??= {})[folder.path] = { ...folder, indexed: 0, reviewed: 0 };
+      if (was && !was.finished && !was.deferred) continue;
+      (stoppedAt[dealId] ??= {})[folder.path] = { ...folder, indexed: 0, reviewed: 0 };
     }
     saveStopped();
     const refused = refusedStart(dealId, folders);
@@ -1641,25 +1675,20 @@ export function nodeDocuments(o: DocumentsOptions) {
       return ok({ files: files.length, size: size(files.reduce((total, file) => total + file.size, 0)) });
     }),
     index: startIndex,
-    poll: safe(async (dealId): Promise<Result<{ folders: DealFolder[]; log: string[]; done: boolean; stopped?: boolean; why?: string; timing?: IndexTiming }>> => {
+    poll: safe(async (dealId): Promise<Result<IndexProgress>> => {
       // Every folder this PC has been asked to index for the deal, whichever run covered it: a run under way gives its own
       // live counts for its folders, and the rest are as they were left. The deal is done only when none is unfinished.
-      const j = jobs.get(dealId); const kept = stoppedAt[dealId] ?? {}; const live = new Map((j && !j.done ? j.folders : []).map((f) => [f.path, f]));
-      const folders = [...new Set([...Object.keys(kept), ...live.keys()])].map((p) => { const { finished: _f, ...f } = { ...kept[p], ...(live.get(p) ?? {}) } as DealFolder & { finished?: boolean }; return f; });
+      const j = jobs.get(dealId);
+      const kept = stoppedAt[dealId] ?? {};
+      const live = new Map((j && !j.done ? j.folders : []).map((f) => [f.path, f]));
+      const folders = polledFolders(kept, live);
       if (j && !j.done) return ok({ folders, log: [...j.log], done: false });
-      // a folder taken off the deal no longer holds it back: its part-way run is kept, for when it is put back
-      let on: Set<string> | null = null;
-      try {
-        on = new Set(await o.folders(dealId));
-      } catch (error) {
-        noted(error, 'listing the deal folders');
-        // not known: every folder counts
-      }
-      if (Object.entries(kept).some(([p, f]) => !f.finished && (!on || on.has(p)))) {
+      const unfinished = unfinishedFolders(kept, await activeIndexFolders(dealId));
+      if (unfinished.some((folder) => !folder.deferred)) {
         const why = brokeWhy.get(dealId);
         return ok({ folders, log: j?.log ?? [], done: false, stopped: true, ...(why ? { why } : {}) });
       }
-      return ok({ folders, log: j ? [...j.log] : [], done: true, ...(j?.timing ? { timing: { ...j.timing } } : {}) });
+      return ok(endedIndexProgress(folders, j, unfinished.length > 0));
     }),
     freshen: safe(async (dealId: string, opts?: { quietUntil?: number }) => {
       const quiet = typeof opts?.quietUntil === 'number' ? opts.quietUntil : undefined;

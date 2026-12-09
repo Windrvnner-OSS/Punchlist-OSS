@@ -24,6 +24,7 @@ export interface RoomBytes {
   local: string | null;
   size: number;
   broke?: string;
+  changing?: boolean;
   read?: boolean;
   unreadableId?: string;
 }
@@ -38,7 +39,7 @@ export interface RoomCopyPort {
   /** what is already kept of a file known by its fingerprint, when it need not be read again */
   cached(dealId: string, f: Listed, name: string, hash: string): Promise<RoomBytes | undefined>;
   /** a file's fingerprint, read where it is; null when it cannot be read */
-  hashOf(abs: string, st: fs.Stats): string | null;
+  hashOf(abs: string, st: fs.Stats, failed: { code?: string }): string | null;
   /** remembers a file's fingerprint under its size and date */
   learned(abs: string, stat: FileStat, hash: string): void;
   /** whether a deal folder is still there on this PC */
@@ -82,7 +83,9 @@ function readInPlace(port: RoomCopyPort, f: Listed, tally: Tally): RoomBytes {
     noted(error, 'reading a room file');
     return { hash: null, local: null, size: f.size };
   }
-  const got = port.hashOf(f.abs, st);
+  const failed: { code?: string } = {};
+  const got = port.hashOf(f.abs, st, failed);
+  if (failed.code === 'FILE_CHANGED') return changingFile(f);
   if (got) {
     tally.brought++;
     tally.bytes += st.size;
@@ -142,6 +145,11 @@ async function copyAcross(
   }
 }
 
+/** #421: the next look retries a moving file without recording a failed read. */
+function changingFile(f: Listed): RoomBytes {
+  return { hash: null, local: null, size: f.size, changing: true };
+}
+
 /** A file that could not be brought across: left out and named, or the run broken, by which end failed and why. */
 function unbrought(
   port: RoomCopyPort, dealId: string, folder: DealFolder, f: Listed, hash: string | null,
@@ -157,6 +165,7 @@ function unbrought(
   // is not taken for a finished one.
   const oneFile = ['ENOENT', 'EACCES', 'EPERM', 'EBUSY', 'EISDIR', 'FILE_CHANGED'].includes(code);
   if (oneFile && port.folderThere(dealId, folder.path)) {
+    if (code === 'FILE_CHANGED') return changingFile(f);
     return { hash: null, local: null, size: f.size, unreadableId: hash ? docIdFor(hash) : undefined };
   }
   return { hash: null, local: null, size: f.size, broke: port.away };

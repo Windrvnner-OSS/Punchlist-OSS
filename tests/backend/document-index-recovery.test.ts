@@ -179,11 +179,14 @@ it('retries an empty placeholder filled between the listing and hashing', async 
     return open(file, options);
   });
   try {
-    expect((await index(computer, vdr)).log).toEqual([
-      'Indexed 5 files', '1 file could not be read: 02 Technical/Permit.pdf',
-    ]);
+    const progress = await index(computer, vdr);
+    expect(progress).toMatchObject({ done: false, deferred: true });
+    expect(progress.stopped).toBeUndefined();
+    expect(progress.log).toEqual(['Indexed 5 files', '02 Technical/Permit.pdf: still changing, read at the next look']);
   } finally {
     spy.mockRestore();
   }
-  expect((await index(computer, vdr)).log).toEqual(['Indexed 6 files']);
+  expect(val(await computer.docs.freshen!('d1'))).toBe('running');
+  await computer.docs.settled('d1');
+  expect(val(await computer.docs.poll('d1'))).toMatchObject({ done: true, log: ['Indexed 6 files'] });
 });

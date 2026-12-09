@@ -31,14 +31,28 @@ export function recordDepartures(
   if (!files.length) return;
   for (const [id, sighting] of journal.sight) {
     for (const [key, place] of sighting.places) {
-      if (place.folder !== folder || !place.by.has(pc) || unread.has(key)) continue;
-      if (shut.some((closed) => place.rel.startsWith(`${closed}/`))) continue;
-      const at = found.get(key);
+      if (!canReportDeparture(place, key, pc, folder, unread, shut)) continue;
       const hash = journal.docs.get(id)?.hash;
-      if (!hash || at?.has(id)) continue;
-      if (at || confirm(place, hash)) left(id, place);
+      if (hash && placeWasLost(id, place, hash, found.get(key), confirm)) left(id, place);
     }
   }
+}
+
+/** #413: a closed subfolder or a failed file read is not evidence of departure. */
+function canReportDeparture(
+  place: DocPlace & { by: ReadonlySet<string> }, key: string, pc: string, folder: string,
+  unread: ReadonlySet<string>, shut: readonly string[],
+): boolean {
+  return place.folder === folder && place.by.has(pc) && !unread.has(key)
+    && !shut.some((closed) => place.rel.startsWith(`${closed}/`));
+}
+
+/** A replacement at the same place proves departure. An unlisted place needs a disk check. */
+function placeWasLost(
+  id: string, place: DocPlace, hash: string, found: ReadonlySet<string> | undefined,
+  confirm: (place: DocPlace, hash: string) => boolean,
+): boolean {
+  return found ? !found.has(id) : confirm(place, hash);
 }
 
 export async function confirmSightings(

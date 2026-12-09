@@ -579,12 +579,14 @@ The code is in `src/backend/documents.ts`, `convert.ts`, `libreOfficeConverter.t
   grid, labeled by sheet and cell. Cited cells use grid values.
 - **Folders are checked again** every `timings.folderCheck` (`freshen` in `src/app/folderWatch.ts`).
   Only changed files are rechecked after the settle interval. Files still changing are named and deferred while
-  settled files are indexed. A deferred file keeps the listing incomplete. Missing word or meaning coverage
-  also returns through the normal indexing pass, including attached files in deals with no linked folders.
+  settled files are indexed and their counts are saved. A deferred file keeps the listing incomplete and is
+  retried at the next look. Missing word or meaning coverage returns through the normal indexing pass, including
+  attached files in deals with no linked folders.
   The requested meaning model replaces the serving model after a complete listing and either a completed
   embedding or a reader-reported extraction failure for each document. Documents with failed extraction stay
   unembedded and are retried. A successful read without text commits zero vectors. Inference failures leave work
-  pending and missing model files pause meaning extraction for the session. A corrupt manifest recovers from a verified complete generation when one exists.
+  pending and missing model files pause meaning extraction for the session. A corrupt manifest recovers from a
+  verified complete generation when one exists.
   An empty eligible inventory keeps the current index. A complete non-empty inventory prunes departed documents.
   The pass releases the encoder when it settles, and backend close closes the meaning index.
 - **A document leaves a deal only when a PC sees that it has gone** (`spot` in `documents.ts`):

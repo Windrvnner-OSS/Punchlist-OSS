@@ -2,7 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { expect, it, vi } from 'vitest';
-import { folder, idOf, pc, pdf, put, tmp, val } from './docsKit';
+import { folder, idOf, later, pc, pdf, put, tmp, val } from './docsKit';
 
 async function index(office: ReturnType<typeof pc>, room: string) {
   val(await office.docs.index('d1', [folder(room)]));
@@ -53,8 +53,11 @@ it('keeps the old sighting when a replacement changes during hashing and retries
   });
   try {
     const progress = await index(office, room);
-    expect(progress.log).toEqual(['Indexed 1,999 files', '1 file could not be read: Target.pdf']);
+    expect(progress.log).toEqual(['Indexed 1,999 files', 'Target.pdf: still changing, read at the next look']);
     const ids = office.docs.records('d1').map(({ docId }) => docId);
+    expect(val(await office.docs.list!('d1'))).toContainEqual(expect.objectContaining({
+      docId: idOf(old), state: { present: false, read: { kind: 'read' } },
+    }));
     expect(ids).toContain(idOf(old));
     expect(ids).not.toContain(idOf(changing));
   } finally {
@@ -87,4 +90,91 @@ it('keeps one place per document after moving 40% and renaming a subfolder', asy
   expect(records.filter((record) => record.rel.startsWith('Moved/'))).toHaveLength(800);
   expect(records.filter((record) => record.rel.startsWith('Renamed/'))).toHaveLength(1_200);
   expect(records.some((record) => record.copies?.length)).toBe(false);
+}, 120_000);
+
+async function freshen(office: ReturnType<typeof pc>) {
+  const result = val(await office.docs.freshen!('d1'));
+  await office.docs.settled('d1');
+  return result;
+}
+
+it('supersedes a deleted subfolder but keeps files only an idle PC ever saw', async () => {
+  const root = tmp();
+  const room = path.join(root, 'vdr');
+  const copy = path.join(root, 'copy');
+  const departed = pdf('Departed contract');
+  const remoteOnly = pdf('Only the idle PC saw this');
+  for (let entry = 0; entry < 1_998; entry++) put(room, `Document ${entry}.pdf`, pdf(`Document ${entry}`));
+  const deleted = put(room, 'Deleted/Agreement.pdf', departed);
+  const remote = put(room, 'Remote.pdf', remoteOnly);
+  fs.cpSync(room, copy, { recursive: true });
+  fs.rmSync(path.join(copy, 'Remote.pdf'));
+  const office = pc(root, 'office');
+  const home = pc(root, 'home');
+  val(await home.docs.mapFolder('d1', room, copy, true));
+  await index(office, room);
+  fs.rmSync(remote);
+  later(31);
+  await index(home, room);
+  expect(home.docs.records('d1')).toHaveLength(2_000);
+  fs.rmSync(path.dirname(deleted), { recursive: true });
+  fs.rmSync(path.join(copy, 'Deleted'), { recursive: true });
+  await freshen(home);
+  expect(office.docs.records('d1')).toHaveLength(1_999);
+  const docId = idOf(departed);
+  expect(val(await home.docs.list!('d1')).some((row) => row.docId === docId)).toBe(false);
+  expect(val(await home.docs.list!('d1', docId))).toContainEqual(expect.objectContaining({
+    docId, name: 'Agreement.pdf', state: { present: false, read: { kind: 'read' } },
+  }));
+  expect(val(await home.docs.places('d1', docId))).toEqual([
+    { name: 'Agreement.pdf', folder: 'vdr/Deleted', gone: true },
+  ]);
+  const remoteId = idOf(remoteOnly);
+  expect(val(await home.docs.list!('d1'))).toContainEqual(expect.objectContaining({
+    docId: remoteId, name: 'Remote.pdf', state: { present: false, read: { kind: 'read' } },
+  }));
+  expect(home.docs.hasLocalSighting('d1', remoteId)).toBe(false);
+  expect(await home.docs.wanted('d1', [remoteId])).toEqual([]);
+  expect(await home.docs.confirmPresent('d1', [remoteId])).toMatchObject({ present: [] });
+  await freshen(office);
+  expect(home.docs.records('d1')).toHaveLength(1_998);
+}, 120_000);
+
+it('restores an unchanged peer copy after a delayed departure and does not flip-flop', async () => {
+  const root = tmp();
+  const room = path.join(root, 'vdr');
+  const copy = path.join(root, 'copy');
+  const agreement = pdf('Agreement');
+  const docId = idOf(agreement);
+  for (let entry = 0; entry < 1_999; entry++) put(room, `Document ${entry}.pdf`, pdf(`Document ${entry}`));
+  const file = put(room, 'Agreement.pdf', agreement);
+  fs.cpSync(room, copy, { recursive: true });
+  const office = pc(root, 'office');
+  const home = pc(root, 'home');
+  val(await home.docs.mapFolder('d1', room, copy, true));
+  await index(office, room);
+  await index(home, room);
+  const log = (pcName: string) => path.join(root, 'shared', `docs-${pcName}-d1.jsonl`);
+  const before = fs.readFileSync(log('office'));
+  later(31);
+  fs.rmSync(file);
+  await freshen(office);
+  const after = fs.readFileSync(log('office'));
+  fs.writeFileSync(log('office'), before);
+  expect(home.docs.records('d1')).toHaveLength(2_000);
+  fs.writeFileSync(log('office'), after);
+  expect(home.docs.records('d1')).toHaveLength(1_999);
+  expect(home.docs.hasLocalSighting('d1', docId)).toBe(false);
+  expect(await freshen(home)).toBe('running');
+  expect(office.docs.records('d1')).toHaveLength(2_000);
+  expect(home.docs.hasLocalSighting('d1', docId)).toBe(true);
+  expect(office.docs.hasLocalSighting('d1', docId)).toBe(false);
+  const homeLog = fs.readFileSync(log('home'));
+  for (let round = 0; round < 10; round++) {
+    expect(await freshen(office)).toBe('same');
+    expect(await freshen(home)).toBe('same');
+    expect(home.docs.records('d1')).toHaveLength(2_000);
+  }
+  expect(fs.readFileSync(log('home'))).toEqual(homeLog);
+  expect(fs.readFileSync(log('office'))).toEqual(after);
 }, 120_000);

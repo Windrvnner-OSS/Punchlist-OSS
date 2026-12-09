@@ -1,3 +1,4 @@
+import type { IndexProgress } from './indexProgress';
 /**
  * Ports: the seams between the application and the outside world. The demo
  * uses test adapters and the production Node backend
@@ -427,9 +428,9 @@ export interface DocumentService {
    * How far indexing has got, for every folder of the deal this PC has been asked to index, whichever run covered it.
    * With nothing ever asked here: no folders, `done` true. `done` is true only when no asked folder is unfinished.
    * `stopped` is set when indexing is not running but had not finished (the app was closed part-way, or the run
-   * failed): `folders` then says how far each had got when it stopped, so that the app can say so and offer to resume.
+   * failed). `deferred` means the run ended normally but changing files are left for the next look.
    */
-  poll(dealId: string): Promise<Result<{ folders: Folder[]; log: string[]; done: boolean; stopped?: boolean; /** with `stopped`: what stopped the last run, in words for a person, when that is known */ why?: string; timing?: IndexTiming }>>;
+  poll(dealId: string): Promise<Result<IndexProgress>>;
   /**
    * Look at the folders this PC has indexed for a deal again: each is listed, nothing opened, and compared with what
    * the last run read. When anything was added, changed or removed, indexing starts on that folder and is followed through
