@@ -96,7 +96,8 @@ async function answerTurn(
     dealId: dealIdOf(scope),
     findingId: scope.kind === 'finding' ? scope.findingId : undefined,
     questionId: scope.kind === 'question' ? scope.questionId : undefined,
-    message: text, history: prior.filter((m) => m.state === 'done').map((m) => ({ role: m.role, text: m.text })),
+    message: text,
+    history: prior.filter((m) => m.state === 'done').map((m) => ({ role: m.role, text: historyText(m) })),
     attachments, model: tier, runId: messageId, conversation: key,
     // the model service's conversation, as the last answer left it, is carried on
     ...((t) => (t ? { thread: t } : {}))(carriedThread(prior)),
@@ -130,6 +131,16 @@ async function proposeFor(store: Store, scope: Scope, messageId: string) {
 }
 
 type Replied = Awaited<ReturnType<Store['services']['ai']['answer']>>;
+
+/**
+ * What the model is shown of an earlier message: its text, and, for an answer that ended without one, its research
+ * notes under a label, so a follow-up continues from what was found (they stay apart from the answer text elsewhere).
+ */
+function historyText(message: Message): string {
+  if (!message.notes || message.ending === undefined) return message.text;
+  const notes = `Research notes from an unfinished answer:\n${message.notes}`;
+  return message.text ? `${message.text}\n\n${notes}` : notes;
+}
 
 /**
  * The pending message once its reply is in: the answer, with what the agent did, its conversation, and the action it

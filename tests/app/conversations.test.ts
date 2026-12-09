@@ -352,6 +352,28 @@ it('does not suggest an answer for the question logged from it, including after 
   expect(suggestedCards(reloaded.get(), key).cards.has(answer.id)).toBe(false);
 });
 
+it('carries an unfinished reply\'s research notes, labelled, into the next question\'s history', async () => {
+  const histories: { role: string; text: string }[][] = [];
+  let calls = 0;
+  const ai: Partial<AiService> = {
+    answer: async (input) => {
+      histories.push(input.history);
+      return ok(calls++ === 0
+        ? { ending: 'ranOut', sources: [], text: '', notes: 'One question remains.' }
+        : { sources: [], text: 'Done.' });
+    },
+  };
+  const { store } = make({ ai });
+  const dealId = await deal(store);
+  const session = createCatalogSession(store);
+  await session.dispatch({ name: 'Chat', input: { dealId, message: 'Find the evidence.' } });
+  const key = Object.keys(store.get().threads)[0];
+  await session.dispatch({ name: 'Chat', input: { dealId, chat: key, message: 'Continue.' } });
+  const earlier = histories[1].find((m) => m.role === 'ai');
+  expect(earlier?.text).toContain('One question remains.');
+  expect(earlier?.text).toContain('Research notes');
+});
+
 it('returns an unfinished reply with a separate notice and notes from ask and chats after reload', async () => {
   const ai: Partial<AiService> = {
     answer: async () => ok({ ending: 'ranOut', sources: [], text: '', notes: 'One question remains.' }),
