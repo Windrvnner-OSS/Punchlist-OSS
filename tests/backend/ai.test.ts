@@ -12,6 +12,7 @@ import { roomPath } from '../../src/backend/roomPath';
 import { describe, it, expect } from 'vitest';
 
 import { nodeAi, type AiDocs, type Checklist } from '../../src/backend/ai';
+import { processTimeout } from '../deadlines';
 import type { UsageRun as UsageEntry } from '../../src/ports/usage';
 import { StandInService, type ConverseInput } from '../../src/backend/service';
 import { StoreKeeper, fromStoreName } from '../../src/backend/storeKeeper';
@@ -3365,7 +3366,7 @@ describe('documents and runners together, on a real folder', () => {
     // two documents read, two descriptions, once each
     expect(svc.calls.filter((c) => c.prompt.startsWith('Describe')).length).toBe(2);
     fs.rmSync(root, { recursive: true, force: true });
-  });
+  }, processTimeout);
 });
 
 describe('documents by their permanent id (#1162)', () => {

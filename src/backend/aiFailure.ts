@@ -5,6 +5,8 @@ import { errorChainTextWithModel, errorText, fail } from '../domain/result';
 import { TOO_LONG_ASK, TOO_LONG_REPLY, UNREAD_REPLY } from './limits';
 import { isStopCut } from './stopCut';
 
+export const unreachable = (error: unknown) => (error as { code?: string })?.code === 'unreachable';
+
 /** A spend cap is an outage for scheduling, but the provider’s own message for display (#450). */
 export function quotaFailure(e: unknown) {
   if ((e as { code?: string } | null)?.code !== 'unreachable' || quotaKind(e).reason !== 'quota') return undefined;

@@ -100,3 +100,28 @@ describe('the index deal action', () => {
     expect(result).toEqual({ ok: false, error: { kind: 'notFound', message: 'Deal not found', recordId: 'missing' } });
   });
 });
+
+function deferOne(made: Awaited<ReturnType<typeof dealWithFolders>>) {
+  const { store, dealId } = made;
+  const folders = store.get().deals[dealId].folders.map((folder) => ({ ...folder, indexed: 20 }));
+  const log = ['Growing.pdf: still changing, read at the next look'];
+  store.services.docs.poll = async () => ({ ok: true, value: { folders, log, done: false, deferred: true } });
+}
+
+it('records settled siblings after explicit indexing without stalling or restarting', async () => {
+  const made = await dealWithFolders();
+  const { store, dealId } = made;
+  deferOne(made);
+  const start = vi.spyOn(store.services.docs, 'index');
+  await IndexDeal.run(store, { dealId });
+  try {
+    await finishRun(made);
+    expect(store.get().deals[dealId].folders[0].indexed).toBe(20);
+    expect(store.get().ui.indexStalled ?? []).not.toContain(dealId);
+    expect(start).toHaveBeenCalledTimes(1);
+  } finally {
+    if (store.get().deals[dealId].stage === 'indexing') {
+      await store.dispatch(DeleteDeal, { dealId, typedName: 'Project Proseware' }, { quiet: true });
+    }
+  }
+}, 10_000);

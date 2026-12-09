@@ -18,6 +18,7 @@ import { ok } from '../../src/domain/result';
 import { emptyDeal, make } from './dealKit';
 import { ImportQuestions } from '../../src/app/commands/importQuestions';
 import { CreateFinding, ReviewFinding } from '../../src/app/commands/findings';
+import { processTimeout } from '../deadlines';
 
 let root: string;
 beforeEach(() => { root = fs.mkdtempSync(path.join(os.tmpdir(), 'punchlist-workbook-')); });
@@ -37,7 +38,8 @@ async function workbook(codec: SpreadsheetCodec, to: string) {
   return file.value;
 }
 
-describe.each(codecs)('$ext exports', ({ ext, makeCodec, available }) => {
+// Deal-scale workbooks written to real disk
+describe.each(codecs)('$ext exports', { timeout: processTimeout }, ({ ext, makeCodec, available }) => {
   const testExport = it.skipIf(!available);
   testExport('writes every matching question through the last row of a deal-scale workbook', async () => {
     const made = make({ fs: { writePath: writeFileAtPath } });

@@ -408,7 +408,6 @@ const SPEC = {
     searchCalls: count(15,
       'About how many calls one search run in a chat makes before it returns what it found.',
       1),
-    sameFolder: count(70, "Percent of what is recorded in a deal folder that a PC must find unchanged in its copy before what it does not find there (deleted, or a new version saved over it) leaves the deal for every PC. Below it, the PC takes away only what it had seen itself, so a PC with part of a folder takes nothing from the others.", 51, 100),
     deepOfferPercent: count(20,
       'A check of everything by the standard model is offered when more than this percent of the sample it rechecked '
       + 'was overturned (so with the shipped sample of five, one is not enough and two are).',
@@ -571,10 +570,7 @@ const SPEC = {
     ),
     folderIdle: time(
       30 * DAY,
-      "A PC that has not read a deal folder this long counts as no longer used: another PC that " +
-      "reads the folder (limits.sameFolder) then takes out what that PC saw there and is gone, " +
-      "deleted or replaced. A PC that reads a folder says so at most once a day when nothing is " +
-      "new.",
+      "How long a PC's folder access report counts for determining whether a closed folder was read elsewhere.",
       1 * DAY,
       DATE_MAX,   // only used as a date, never as a timer delay
     ),

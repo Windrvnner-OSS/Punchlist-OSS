@@ -2,7 +2,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { libreOfficeConverter, type Converter } from '../../src/backend/convert';
 import { hashBytes } from '../../src/backend/documents';
 import { ReadCitedPage } from '../../src/app/actions/readCitedPage';
@@ -14,6 +14,10 @@ import type { SheetPreviewOptions, SheetReadResult, SheetRectangle } from '../..
 import { idOf, keepLines, pc, pdf, put, standInConverter, tmp } from './docsKit';
 import { pagingWorkbook } from './fixtures/sheetDisplayWorkbook';
 import { hasOffice, soffice } from './officePrerequisites';
+import { processTimeout } from '../deadlines';
+
+// Real-disk or process tests: a loaded CI shard can pass vitest's 5 s default (docs/development.md).
+vi.setConfig({ testTimeout: processTimeout, hookTimeout: processTimeout });
 
 function indexedSheet(
   name: string, bytes: Uint8Array, root = tmp(), convert: Converter | null = null, dealId = 'd1',
@@ -125,18 +129,35 @@ it('reads complete CSV sheets and caller-selected ranges at deal scale', async (
   expect(covered).toBe(whole.cells.length);
 });
 
-it('refuses changed bytes even when the locator still resolves the indexed revision', async () => {
+it('refuses a different spreadsheet revision with the same size and mtime', async () => {
   const { file, read } = indexedSheet('Revision.csv', Buffer.from('first'));
   const time = new Date('2026-11-01T00:00:00Z');
   fs.utimesSync(file, time, time);
   expect(resultValue(await read()).cells[0].text).toBe('first');
-  // Leave the locator's size/mtime fingerprint unchanged across both rewrites.
+  // Preserve size and mtime. The locator must still reject the new bytes.
   fs.writeFileSync(file, 'other');
   fs.utimesSync(file, time, time);
-  expect(await read()).toMatchObject({ ok: false, error: { kind: 'conflict' } });
+  expect(await read()).toMatchObject({ ok: false, error: { kind: 'notFound' } });
   fs.writeFileSync(file, 'first');
   fs.utimesSync(file, time, time);
   expect(resultValue(await read()).cells[0].text).toBe('first');
+});
+
+it('refuses changed spreadsheet bytes after the indexed revision is located', async () => {
+  const { file, read } = indexedSheet('Revision.csv', Buffer.from('first'));
+  const readFile = fs.promises.readFile.bind(fs.promises);
+  const swap = vi.spyOn(fs.promises, 'readFile').mockImplementationOnce((...args) => {
+    expect(args[0]).toBe(file);
+    fs.writeFileSync(file, 'other');
+    return readFile(...args);
+  });
+  try {
+    expect(await read()).toEqual({
+      ok: false, error: { kind: 'conflict', message: 'Revision.csv changed since it was indexed.' },
+    });
+  } finally {
+    swap.mockRestore();
+  }
 });
 
 it.skipIf(!hasOffice)('reads complete workbooks and caller-selected ranges with LibreOffice', async () => {
