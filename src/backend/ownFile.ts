@@ -38,21 +38,39 @@ export function appendOwn(
   }
   if (mode === 'local-first') return appendLocalFirst(shared, local, name, text);
 
-  healOwn(shared, local, name, { beforeAppend: true });
-  const clean = compareHint(shared, local, name).same;
+  const mended = mendEnd(shared, local, name);
+  if (mended.error) throw mended.error;
   try {
     shareOwn(shared, name, text);
   } catch (error) {
     forgetCompared(shared, name);
+    endUnknown(shared, name);
     throw error;
   }
-  if (copyLocally(shared, local, name, text)) noteComparedIf(clean, shared, local, name);
+  if (copyLocally(shared, local, name, text)) noteComparedIf(mended.ordered, shared, local, name);
 }
 
-/** Heal before the next line is added, so it is not glued to a part line. A failure is returned, not thrown. */
-function mendShared(shared: AppendTarget, local: Folder, name: string): { ordered: boolean; error?: unknown } {
+/** Per shared folder, the files whose shared end this run has healed and no shared append has failed on since. */
+const endKnown = new WeakMap<object, Set<string>>();
+
+/** A failed shared append may have left a part line: the end is healed again before the next append. */
+function endUnknown(shared: object, name: string): void {
+  endKnown.get(shared)?.delete(name);
+}
+
+/**
+ * Heal before a line is added, so it is not glued to a part line. Only this PC writes its own file, so a part line
+ * can only come from an earlier run or from a failed append of this run: one heal per run and file, and one after
+ * each failed shared append, not one per line. A failure is returned, not thrown.
+ */
+function mendEnd(shared: AppendTarget, local: Folder, name: string): { ordered: boolean; error?: unknown } {
+  const known = endKnown.get(shared) ?? new Set<string>();
+  endKnown.set(shared, known);
+  if (known.has(name)) return { ordered: compareHint(shared, local, name).same };
   try {
-    return { ordered: healOwn(shared, local, name, { beforeAppend: true }) };
+    const ordered = healOwn(shared, local, name, { beforeAppend: true });
+    known.add(name);
+    return { ordered };
   } catch (error) {
     return { ordered: false, error };
   }
@@ -60,13 +78,14 @@ function mendShared(shared: AppendTarget, local: Folder, name: string): { ordere
 
 /** The copy this PC's readers use first. A shared refusal is returned; the line stays for a later heal (#2071). */
 function appendLocalFirst(shared: AppendTarget, local: Folder, name: string, text: string): unknown {
-  const mended = mendShared(shared, local, name);
+  const mended = mendEnd(shared, local, name);
   appendLocal(local, name, text);
   if (mended.error) return mended.error;
   try {
     shareOwn(shared, name, text);
   } catch (error) {
     forgetCompared(shared, name);
+    endUnknown(shared, name);
     return error;
   }
   noteComparedIf(mended.ordered, shared, local, name);
@@ -280,8 +299,10 @@ export function healOwn(
       shared.append(name, restore);
     }
     const backfill = mine === undefined || backfilled(local, name, how.whole) ? '' : linesLost(there, mine);
-    if (backfill) copyLocally(shared, local, name, backfill);
-    return settleHint(shared, name, hint.key, !restore && !backfill && mine !== undefined);
+    const copied = backfill ? copyLocally(shared, local, name, backfill) : true;
+    // after a backfill the copies agree, under their new sizes
+    const key = backfill ? statKey(shared as Seen, local, name) : hint.key;
+    return settleHint(shared, name, key, !restore && copied && mine !== undefined);
   } catch (error) {
     forgetCompared(shared, name);
     // A new shared line must not be added if the shared end could not be read or mended.

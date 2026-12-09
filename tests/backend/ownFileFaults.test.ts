@@ -149,7 +149,8 @@ describe('own log faults', () => {
 
   it('a shared-first append whose shared end cannot be read throws and writes nothing', () => {
     const shared = new Mem(); const local = new Mem();
-    appendOwn(shared, local, 'f', 'one\n');
+    local.write('f', 'one\n');                                // a file from an earlier run: its end is looked at first
+    shared.write('f', 'one\n');
     shared.read = () => { throw new Error('EBUSY'); };
     expect(() => appendOwn(shared, local, 'f', 'two\n')).toThrow('EBUSY');
     expect(local.read('f')).toBe('one\n');
