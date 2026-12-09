@@ -1,7 +1,8 @@
 // @vitest-environment node
 import { docsHash } from '../../src/backend/rounds';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
-import { combineOwnLooks, groupOwnChunks } from '../../src/backend/ownReads';
+import { checkUnusable } from '../../src/backend/checklistEvidence';
+import { combineOwnLooks, groupOwnChunks, keepBatchRejection } from '../../src/backend/ownReads';
 import {
   affectsShown, checkLines, deal, itemsIn, recordsIn, listedIds, Mem, OK, seedCheckBaseline, sentNames, setup, val,
   type Call,
@@ -408,6 +409,33 @@ it('keeps weak replies and uses the latest successful conclusion', () => {
   expect(combineOwnLooks(weak, finding)).toBe(weak);
   expect(combineOwnLooks(finding, weak)).toBe(weak);
   expect(combineOwnLooks(finding, second)).toBe(second);
+});
+
+it('keeps an earlier finding when only an unshown citation invalidates a later batch', () => {
+  const finding = { kind: 'finding' as const, title: 'Issue', workstream: 'Legal', body: [], sources: [] };
+  const rejected = { kind: 'weak' as const, why: 'Unshown citation.', unshownCitation: true as const };
+  const contrary = { kind: 'ok' as const, where: [{ doc: base.name, docId: base.docId, loc: 'p. 1' }] };
+  const kept = combineOwnLooks(finding, rejected);
+  expect(kept).toBe(finding);
+  expect(combineOwnLooks(kept, contrary)).toBe(contrary);
+  const failed = { kind: 'weak' as const, why: 'The reply was empty.' };
+  expect(combineOwnLooks(finding, keepBatchRejection(rejected, failed))).toBe(failed);
+});
+
+it('validates a carried citation only for its own item while the document is present', () => {
+  const carried = { dealId: 'd1', rec: base };
+  let present = true;
+  const unusable = checkUnusable(
+    [{ id: 'first' }, { id: 'second' }], () => [],
+    (id) => id === 'first' && present ? [carried] : [], () => [], (rec) => rec.name,
+  );
+  const answer = (id: string) => JSON.stringify({
+    items: [{ id, result: 'ok', where: [{ doc: base.docId, page: 1 }] }],
+  });
+  expect(unusable(answer('first'))).toBe(false);
+  expect(unusable(answer('second'))).toContain(base.docId);
+  present = false;
+  expect(unusable(answer('first'))).toContain(base.docId);
 });
 
 it('groups identical chunks in document ID order without changing the source lists', () => {

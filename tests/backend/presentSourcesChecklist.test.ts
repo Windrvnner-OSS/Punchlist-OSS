@@ -151,3 +151,50 @@ it.each([
     await ai.close();
   }
 });
+
+it.each([
+  { overturn: false, result: 'finding' },
+  { overturn: true, result: 'satisfied' },
+])('checks three explicit batches (overturn=$overturn)', async ({ overturn, result }) => {
+  const { root, records } = roomAtScale(['Agreement.pdf', 'Amendment.pdf', 'Permit.pdf']);
+  const evidence = records.slice(0, 3);
+  const batches = [...evidence].sort((left, right) => left.docId.localeCompare(right.docId, 'en-US'));
+  const [support, , last] = batches;
+  const item = { id: 'terms', text: 'Confirm the agreement terms' };
+  const shared = new Mem();
+  seedCheckBaseline(shared, [item], () => evidence);
+  const opened = new Map<string, string>();
+  const svc = new StandInService((call) => {
+    const items = itemsIn(call);
+    if (items.length) {
+      expect(call.files).toHaveLength(1);
+      const { name } = call.files[0];
+      if (!opened.has(name)) opened.set(name, call.prompt);
+    }
+    const changed = overturn && call.files.some(({ name }) => name.endsWith(last.name));
+    const row = changed
+      ? { result: 'ok', where: [{ doc: last.docId, page: 1, quote: `Contract ${evidence.indexOf(last)}` }] }
+      : {
+        result: 'finding', title: 'The terms differ', workstream: 'Legal', body: ['The contract terms differ. [1]'],
+        sources: [{ doc: support.docId, page: 1, quote: `Contract ${evidence.indexOf(support)}` }],
+      };
+    return JSON.stringify({ items: items.map(({ tag }) => ({ id: tag, ...row })) });
+  });
+  const { docs, keeper } = pc(root, 'office', svc);
+  const repo = memRepo();
+  await deal(repo);
+  const ai = nodeAi({
+    docs, keeper, shared, service: svc, repo, installId: 'pc', width: 1,
+    checklist: () => ({ broad: [item], sector: [], product: [] }),
+    retry: { sleep: async () => {} },
+  });
+  try {
+    val(await ai.checkAll({ dealId: 'd1', deep: true }));
+    expect([...opened.keys()].map((name) => batches.find((doc) => name.endsWith(doc.name))?.docId))
+      .toEqual(batches.map(({ docId }) => docId));
+    expect([...opened.values()][1]).toContain('The terms differ');
+    expect(val(await ai.checklist('d1'))[0]?.result).toBe(result);
+  } finally {
+    await ai.close();
+  }
+});
