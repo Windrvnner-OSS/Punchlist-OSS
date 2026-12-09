@@ -1,5 +1,3 @@
-import { FamilyLink } from '../domain/familyLink';
-import type { LinkRead } from './familyLinks';
 /**
  * The real backend, put together in one place. The Windows shell uses this, and so do the end-to-end tests
  * (tests/e2e), so what the tests run is what ships: the change files on the shared folder, the documents on real folders,
@@ -13,6 +11,7 @@ import { resultValue } from '../domain/result';
 import path from 'node:path';
 import { LogRepository } from './logRepository';
 import { nodeDocuments } from './documents';
+import { familyLinksReader } from './searchMemo';
 import { wordIndex } from './wordIndex';
 import { nodeAi, type AiOptions } from './ai';
 import { IndexedFirstPass } from './indexedFirstPass';
@@ -129,17 +128,6 @@ function dealFoldersNow(repo: LogRepository, dealId: string): string[] | null {
   return data ? (data.folders ?? []).map((folder) => folder.path) : null;
 }
 
-/** The repository supplies one current snapshot of the deal's link records and their clashes (#1802). */
-function familyLinksNow(repo: LogRepository, dealId: string): LinkRead[] | null {
-  const rows = repo.peekAll('familyLink', dealId);
-  if (rows === null) return null;
-  return rows.flatMap((row) => {
-    const data = row.envelope.data as object | undefined;
-    const parsed = FamilyLink.safeParse({ ...data, rev: row.rev });
-    return parsed.success ? [{ link: parsed.data, inConflict: !!row.conflict }] : [];
-  });
-}
-
 export function composeBackend(o: BackendOptions): Backend {
   assertControl();                                                                 // a value out of range in the control file stops the backend before it starts
   const clock = o.clock ?? (() => new Date().toISOString());
@@ -153,7 +141,7 @@ export function composeBackend(o: BackendOptions): Backend {
   const keeper = new StoreKeeper(o.service, local, { clock });
   const folders = (dealId: string) => dealFolders(repo, dealId);
   const foldersNow = (dealId: string) => dealFoldersNow(repo, dealId);
-  const linksNow = (dealId: string) => familyLinksNow(repo, dealId);
+  const linksNow = familyLinksReader((dealId) => repo.peekAll('familyLink', dealId));
   // eslint-disable-next-line prefer-const
   let ai: ReturnType<typeof nodeAi>;
   const stopping = new AbortController();
