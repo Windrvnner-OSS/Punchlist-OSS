@@ -2481,8 +2481,10 @@ export function nodeAi(o: AiOptions) {
     };
     if (!o.shared) {
       // the held log only grows: read what is new in it, not the whole of it again at every read (#2009)
-      const name = checksName(dealId); const text = held.get(name) ?? '';
-      take(text, r.files.get(name)?.len ?? 0); r.files.set(name, { len: text.length, bytes: -1 });
+      const name = checksName(dealId);
+      const text = held.get(name) ?? '';
+      take(text, r.files.get(name)?.len ?? 0);
+      r.files.set(name, { len: text.length, bytes: -1 });
     }
     else {
       const names = dealFiles(await o.shared.list(), 'checks', dealId);          // each PC's own, and any conflict copy, whose lines are read like any other
