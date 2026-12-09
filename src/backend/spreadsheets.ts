@@ -1,3 +1,5 @@
+import { firstExcelEscapedCharacter } from '../domain/cellText';
+import { codePointLabel } from '../domain/xmlCharacters';
 /**
  * Spreadsheets through LibreOffice, shipped in the app: any spreadsheet in (.xlsx, .xlsm, .xls, .xlsb, .ods, .csv),
  * .xlsx out, and the deal memo out as Word and PDF. The app has no spreadsheet library of its own.
@@ -9,7 +11,7 @@ import { pdfLines } from './pdfText';
 import type { SpreadsheetCodec } from '../ports';
 import { failedAs, failedWith, ok, fail } from '../domain/result';
 import {
-  cellsAsShown, encodeLike, exportDocument, isWorkbook, readCsv, readSheetTable,
+  cellsAsShown, encodeLike, exportDocument, exportSheetName, isWorkbook, readCsv, readSheetTable,
 } from '../domain/sheets';
 import type { Sheet, SheetEdit } from '../domain/sheets';
 import { editCsv } from '../domain/csvEdit';
@@ -52,7 +54,12 @@ export function libreOfficeSheets(convert: Converter): SpreadsheetCodec {
     async write(sheetName, rows) {
       if (!convert.workbook) return fail({ kind: 'failed', message: 'Couldn’t build the workbook' });
       try {
-        return ok({ bytes: await convert.workbook(exportDocument(sheetName, rows)), ext: 'xlsx' });
+        const invalid = firstExcelEscapedCharacter(sheetName);
+        if (invalid) {
+          return fail({ kind: 'invalid', message: `The sheet name cannot hold ${codePointLabel(invalid)}` });
+        }
+        const bytes = await convert.workbook(exportDocument(sheetName, rows));
+        return ok({ bytes: restoreExportText(bytes, exportSheetName(sheetName), rows), ext: 'xlsx' });
       } catch (error) {
         return failedWith('Couldn’t build the workbook', error);
       }
@@ -87,6 +94,19 @@ export function libreOfficeSheets(convert: Converter): SpreadsheetCodec {
   };
 }
 
+/** Restore characters the intermediary ODF cannot carry without alteration (#1153). */
+function restoreExportText(bytes: Uint8Array, sheet: string, rows: (string | number)[][]): Uint8Array {
+  const steps: SheetEdit[] = [];
+  for (const [row, cells] of rows.entries()) {
+    for (const [col, value] of cells.entries()) {
+      if (typeof value === 'string' && firstExcelEscapedCharacter(value)) {
+        steps.push({ kind: 'cell', row, col, value });
+      }
+    }
+  }
+  return steps.length ? editXlsx(bytes, sheet, steps) : bytes;
+}
+
 /** a workbook's or CSV's own content refusing a step (a formula, a totals row, invalid text) will do so again */
 function refusingContent<T>(edit: () => T): T {
   try {
@@ -96,6 +116,9 @@ function refusingContent<T>(edit: () => T): T {
   }
 }
 
+export const directXlsx = (ext: string, bytes: Uint8Array): boolean =>
+  /^\.xls[xm]$/i.test(ext) && bytes[0] === 0x50 && bytes[1] === 0x4b;
+
 /**
  * A Q&A log with `steps` made in it, as bytes of the same kind of file. An .xlsx or .xlsm is edited directly, so
  * every part but the cells written stays byte for byte; a CSV keeps its lines, quoting and encoding; anything else
@@ -104,7 +127,7 @@ function refusingContent<T>(edit: () => T): T {
 export async function editLog(convert: Converter, file: string, sheet: string, steps: SheetEdit[]): Promise<Uint8Array> {
   const ext = path.extname(file).toLowerCase(); const bytes = new Uint8Array(fs.readFileSync(file));
   if (ext === '.csv') return refusingContent(() => encodeLike(editCsv(decodeText(bytes), steps), bytes));
-  if ((ext === '.xlsx' || ext === '.xlsm') && bytes[0] === 0x50 && bytes[1] === 0x4b) {
+  if (directXlsx(ext, bytes)) {
     return refusingContent(() => editXlsx(bytes, sheet, steps));
   }
   if (!convert.edit) throw new Error('This kind of spreadsheet can’t be written to here');

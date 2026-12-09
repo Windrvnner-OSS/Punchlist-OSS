@@ -329,3 +329,14 @@ it.each(['High', 'Low'] as const)('does not export departed finding sources for 
   expect(output).not.toContain('Missing');
   expect(output).not.toContain('Departed evidence');
 });
+
+it('reports an unwritable memo character before converting or saving either output', async () => {
+  const { store, dealId, summary, document, writePath } = await setup();
+  summary.summary = ['First\u000bsecond'];
+  expect(await MakeDealMemo.run(store, { dealId, to: '/memo.pdf' })).toMatchObject({
+    ok: false,
+    error: { kind: 'rejected', message: expect.stringContaining('Summary paragraph 1 contains U+000B') },
+  });
+  expect(document).not.toHaveBeenCalled();
+  expect(writePath).not.toHaveBeenCalled();
+});

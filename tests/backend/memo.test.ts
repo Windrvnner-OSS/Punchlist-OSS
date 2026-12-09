@@ -55,7 +55,7 @@ async function scriptedScaleMemo(testCase: (typeof ratingCases)[number]) {
   const content = memoContent({
     ...scaleMemoInput, findings, summary: result.summary, ratings: result.ratings, groups: result.risks,
   });
-  const [pageOne] = memoDocument(content, 'AI').split('<text:h text:style-name="HBreak"');
+  const [pageOne] = memoDocument(content, 'AI').xml!.split('<text:h text:style-name="HBreak"');
   return { actualRatings: result.ratings, expectedRatings: ratings, sums: s.sums, pageOne };
 }
 

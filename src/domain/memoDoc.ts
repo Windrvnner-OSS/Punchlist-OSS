@@ -5,10 +5,12 @@
  * the text color), no text in capitals, on US Letter. Fonts are ones every PC has, since a Word file does not carry its
  * fonts.
  */
+import { codePointLabel, unwritableXmlCharacters, visibleControls } from './xmlCharacters';
 import { memoColors } from './memoColors';
 import type { Memo, MemoPart, Rating } from './memo';
 
-const esc = (s: string) => s.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+const esc = (text: string) =>
+  text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 const hue = memoColors();
 // The faint labels and rules are tinted from the memo paper and ink.
 /** `ink` laid over `paper` at strength `a` (0 to 1), as a hex color: the memo's rules and faint figures, from the tokens */
@@ -38,57 +40,77 @@ function table(name: string, widths: number[], head: string[], rows: string[][],
   return { auto, body };
 }
 
-export function memoDocument(m: Memo, aiLabel: string): string {
-  const autos: string[] = []; const out: string[] = [];
-  const add = (t: { auto: string; body: string }) => { autos.push(t.auto); out.push(t.body); };
-  const h = (text: string) => `<text:h text:style-name="H" text:outline-level="1">${esc(text)}</text:h>`;
+const heading = (text: string, style = 'H') =>
+  `<text:h text:style-name="${style}" text:outline-level="1">${esc(text)}</text:h>`;
 
-  // header
-  out.push(p('Label', 'Deal memo'), `<text:h text:style-name="Title" text:outline-level="1">${esc(m.deal)}</text:h>`);
-  if (m.facts.length) out.push(p('Meta', esc(m.facts.join(' · '))));
-  out.push(p('MetaRule', esc([m.firm, m.date].filter(Boolean).join(' · '))));   // names no person in the app
-
-  // summary: the model's paragraphs, marked, then the app's own counts
-  out.push(h('Summary'));
-  out.push(...m.summary.map((s) => p('Body', esc(s))));   // no AI mark in the text: one disclaimer at the back says it
-  out.push(p('Body', esc(m.counts)));
-
-  // risk at a glance
-  if (m.glance.length) {
-    out.push(h('Risk at a glance'));
-    const total = { workstream: 'All', High: 0, Medium: 0, Low: 0, open: 0 }; for (const g of m.glance) { total.High += g.High; total.Medium += g.Medium; total.Low += g.Low; total.open += g.open; }
-    const count = (k: number, r?: Rating) => (k && r && r !== 'Low' ? span(RATING_STYLE[r], String(k)) : k ? String(k) : span('Zero', '0'));
-    add(table('Glance', [3, 1, 1, 1, 1.6], ['Workstream', 'High', 'Medium', 'Low', 'Questions open'], [...m.glance, total].map((g) => [esc(g.workstream), count(g.High, 'High'), count(g.Medium, 'Medium'), count(g.Low, 'Low'), count(g.open)]), [false, true, true, true, true], m.glance.length));
+function glanceTable(glance: Memo['glance']) {
+  const total = { workstream: 'All', High: 0, Medium: 0, Low: 0, open: 0 };
+  for (const row of glance) {
+    total.High += row.High;
+    total.Medium += row.Medium;
+    total.Low += row.Low;
+    total.open += row.open;
   }
+  const count = (value: number, grade?: Rating) => {
+    if (!value) return span('Zero', '0');
+    if (grade && grade !== 'Low') return span(RATING_STYLE[grade], String(value));
+    return String(value);
+  };
+  const rows = [...glance, total].map((row) => [
+    esc(row.workstream), count(row.High, 'High'), count(row.Medium, 'Medium'), count(row.Low, 'Low'), count(row.open),
+  ]);
+  return table('Glance', [3, 1, 1, 1, 1.6], ['Workstream', 'High', 'Medium', 'Low', 'Questions open'],
+    rows, [false, true, true, true, true], glance.length);
+}
 
-  // the first page is the summary alone; the memo proper starts on the next
-  let first = true; const next = (text: string) => { const t = first ? `<text:h text:style-name="HBreak" text:outline-level="1">${esc(text)}</text:h>` : h(text); first = false; return t; };
+function keyRisk(risk: Memo['risks'][number]): string[] {
+  const label = span('Sans', rating(risk.rating)) + '<text:tab/>' + esc(risk.title);
+  const workstream = '<text:line-break/>' + span('Dim', esc(risk.workstream));
+  const paragraphs = risk.paras.map(detail);
+  if (risk.open) paragraphs.push(paragraphs.length ? `${paragraphs.pop()} ${esc(risk.open)}` : esc(risk.open));
+  return [
+    p('RiskHead', label + workstream),
+    ...paragraphs.map((text, index) => p(index === paragraphs.length - 1 ? 'RiskLast' : 'RiskBody', text)),
+  ];
+}
 
-  // key risks: each a paragraph or two, the last closing on what is still open
-  if (m.risks.length) {
-    out.push(next('Key risks'));
-    for (const r of m.risks) {
-      // a long title wraps under itself, and the workstreams sit on a line of their own, so neither breaks into the other
-      out.push(p('RiskHead', `${span('Sans', rating(r.rating))}<text:tab/>${esc(r.title)}<text:line-break/>${span('Dim', esc(r.workstream))}`));
-      const paras = r.paras.map(detail); if (r.open) paras.push(paras.length ? `${paras.pop()} ${esc(r.open)}` : esc(r.open));
-      for (const [k, x] of paras.entries()) out.push(p(k === paras.length - 1 ? 'RiskLast' : 'RiskBody', x));
-    }
+function otherRisk(risk: Memo['minor'][number]): string {
+  const label = rating(risk.rating) + '<text:tab/>' + span('Bold', esc(risk.title));
+  const workstream = risk.workstream ? ' ' + span('Dim', `· ${esc(risk.workstream)}`) : '';
+  const body = risk.detail.length ? '<text:line-break/>' + detail(risk.detail) : '';
+  return p('Minor', label + workstream + body);
+}
+
+function renderMemoDocument(memo: Memo, aiLabel: string): string {
+  const out = [p('Label', 'Deal memo'), heading(memo.deal, 'Title')];
+  if (memo.facts.length) out.push(p('Meta', esc(memo.facts.join(' · '))));
+  out.push(p('MetaRule', esc([memo.firm, memo.date].filter(Boolean).join(' · '))));
+  out.push(heading('Summary'), ...memo.summary.map((text) => p('Body', esc(text))), p('Body', esc(memo.counts)));
+
+  const glance = memo.glance.length ? glanceTable(memo.glance) : undefined;
+  if (glance) out.push(heading('Risk at a glance'), glance.body);
+
+  // The risk write-up starts on a new page, even if there are only smaller risks.
+  if (memo.risks.length) {
+    out.push(heading('Key risks', 'HBreak'));
+    for (const risk of memo.risks) out.push(...keyRisk(risk));
   }
-
-  // smaller risks: a line or two each
-  if (m.minor.length) {
-    out.push(next('Other risks'));
-    for (const r of m.minor) out.push(p('Minor', `${r.rating ? `${rating(r.rating)}<text:tab/>` : '<text:tab/>'}${span('Bold', esc(r.title))}${r.workstream ? ` ${span('Dim', `· ${esc(r.workstream)}`)}` : ''}${r.detail.length ? `<text:line-break/>${detail(r.detail)}` : ''}`));
+  if (memo.minor.length) {
+    out.push(heading('Other risks', memo.risks.length ? 'H' : 'HBreak'));
+    for (const risk of memo.minor) out.push(otherRisk(risk));
   }
+  if (memo.refs.length) {
+    out.push(heading('References'), ...memo.refs.map((ref, index) => p('Ref', `${index + 1}.<text:tab/>${esc(ref)}`)));
+  }
+  out.push(p('Disclaimer', 'Disclaimer: the summary, the risk ratings and the write-ups of the key risks in this memo '
+    + `were written by ${esc(aiLabel)} from the deal’s records.`));
+  return memoXml(memo.deal, glance?.auto ?? '', out.join('\n'));
+}
 
-  // the references the key and smaller risks cite, after them; nothing else is listed at the back
-  if (m.refs.length) { out.push(h('References')); out.push(...m.refs.map((r, i) => p('Ref', `${i + 1}.<text:tab/>${esc(r)}`))); }
-  // the one disclaimer, at the very end, instead of a mark on each AI-written part
-  out.push(p('Disclaimer', `Disclaimer: the summary, the risk ratings and the write-ups of the key risks in this memo were written by ${esc(aiLabel)} from the deal’s records.`));
-
+function memoXml(deal: string, autoStyles: string, body: string): string {
   return `<?xml version="1.0" encoding="UTF-8"?>
 <office:document xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:style="urn:oasis:names:tc:opendocument:xmlns:style:1.0" xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0" xmlns:table="urn:oasis:names:tc:opendocument:xmlns:table:1.0" xmlns:fo="urn:oasis:names:tc:opendocument:xmlns:xsl-fo-compatible:1.0" xmlns:svg="urn:oasis:names:tc:opendocument:xmlns:svg-compatible:1.0" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:meta="urn:oasis:names:tc:opendocument:xmlns:meta:1.0" office:version="1.3" office:mimetype="application/vnd.oasis.opendocument.text">
-<office:meta><dc:title>${esc(`${m.deal} deal memo`)}</dc:title></office:meta>
+<office:meta><dc:title>${esc(`${deal} deal memo`)}</dc:title></office:meta>
 <office:font-face-decls><style:font-face style:name="Georgia" svg:font-family="Georgia" style:font-family-generic="roman"/><style:font-face style:name="Arial" svg:font-family="Arial" style:font-family-generic="swiss"/></office:font-face-decls>
 <office:styles>
 <style:default-style style:family="paragraph"><style:paragraph-properties fo:line-height="128%"/><style:text-properties style:font-name="Arial" fo:font-size="9.5pt" fo:color="${INK}" fo:language="en" fo:country="US"/></style:default-style>
@@ -123,11 +145,47 @@ export function memoDocument(m: Memo, aiLabel: string): string {
 <style:page-layout style:name="Page"><style:page-layout-properties fo:page-width="8.5in" fo:page-height="11in" style:print-orientation="portrait" fo:margin-top="0.8in" fo:margin-bottom="0.75in" fo:margin-left="0.85in" fo:margin-right="0.85in"/></style:page-layout>
 <style:style style:name="CH" style:family="table-cell"><style:table-cell-properties fo:padding-top="3pt" fo:padding-bottom="3pt" fo:padding-left="0pt" fo:padding-right="6pt" fo:border-top="none" fo:border-left="none" fo:border-right="none" fo:border-bottom="0.75pt solid ${INK2}"/></style:style>
 <style:style style:name="CC" style:family="table-cell"><style:table-cell-properties fo:padding-top="3pt" fo:padding-bottom="3pt" fo:padding-left="0pt" fo:padding-right="6pt" fo:border-top="none" fo:border-left="none" fo:border-right="none" fo:border-bottom="0.5pt solid ${LINE}"/></style:style>
-${autos.join('\n')}
+${autoStyles}
 </office:automatic-styles>
 <office:master-styles><style:master-page style:name="Standard" style:page-layout-name="Page"/></office:master-styles>
 <office:body><office:text>
-${out.join('\n')}
+${body}
 </office:text></office:body></office:document>
 `;
+}
+
+interface UnwrittenMemoCharacter {
+  where: string;
+  character: string;
+}
+
+/** Refuse only text that XML cannot carry (#1153). */
+export function memoDocument(memo: Memo, aiLabel: string): { xml: string | null; unwritten: UnwrittenMemoCharacter[] } {
+  const unwritten: UnwrittenMemoCharacter[] = [];
+  const check = (where: string, ...parts: string[]) => {
+    for (const part of parts) {
+      for (const character of unwritableXmlCharacters(part)) {
+        unwritten.push({ where, character: codePointLabel(character) });
+      }
+    }
+  };
+  check('Deal heading', memo.deal, memo.firm, memo.date, ...memo.facts);
+  for (const [index, text] of memo.summary.entries()) check(`Summary paragraph ${index + 1}`, text);
+  check('Summary counts', memo.counts);
+  for (const [index, { workstream }] of memo.glance.entries()) check(`Risk at a glance row ${index + 1}`, workstream);
+  for (const [index, finding] of memo.risks.entries()) {
+    const where = `Finding "${visibleControls(finding.title)}"`;
+    check(`Key risk ${index + 1} heading`, finding.title, finding.workstream);
+    for (const [index, parts] of finding.paras.entries()) {
+      check(`${where}, paragraph ${index + 1}`, ...parts.map((part) => part.text));
+    }
+    check(`${where}, paragraph ${Math.max(1, finding.paras.length)}`, finding.open);
+  }
+  for (const [index, finding] of memo.minor.entries()) {
+    check(`Other risk ${index + 1} heading`, finding.title, finding.workstream);
+    check(`Finding "${visibleControls(finding.title)}", paragraph 1`, ...finding.detail.map(p => p.text));
+  }
+  for (const [index, text] of memo.refs.entries()) check(`Reference ${index + 1}`, text);
+  check('Disclaimer', aiLabel);
+  return { xml: unwritten.length ? null : renderMemoDocument(memo, aiLabel), unwritten };
 }

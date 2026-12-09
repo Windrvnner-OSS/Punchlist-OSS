@@ -1,3 +1,4 @@
+import { wordPart } from './fixtures/officeParts';
 import { readZip, setPart, writeZip } from '../../src/backend/zipParts';
 import { NOTES } from './docsKit';
 
@@ -14,6 +15,6 @@ export function notesWithProperties(text = 'Facility terms') {
     setPart(zip, name, xml);
   }
   const docPart = 'word/document.xml';
-  setPart(zip, docPart, `<w:document><w:body><w:p><w:r><w:t>${text}</w:t></w:r></w:p></w:body></w:document>`);
+  setPart(zip, docPart, wordPart(`<w:body><w:p><w:r><w:t>${text}</w:t></w:r></w:p></w:body>`));
   return writeZip(zip);
 }

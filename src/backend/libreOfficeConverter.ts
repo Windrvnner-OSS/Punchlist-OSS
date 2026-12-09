@@ -236,29 +236,36 @@ const isoDate = (v: string) => v.replace(/^(\d{2})\/(\d{2})\/(\d{4})(?=$| )/, '$
  * sheet (-1).
  */
 function readSheets(session: Session) {
-  return (file: string, asShown = false, formulas = false) => session.one(async (): Promise<Sheet[]> => {
-    const dir = makeStagingFolder(os.tmpdir());
-    try {
-      const src = path.join(dir, `in${path.extname(file).toLowerCase()}`);
-      fs.copyFileSync(file, src);
-      const filter = `csv:Text - txt - csv (StarCalc):44,34,76,1,,1033,true,true,${asShown},${formulas},false,-1`;
-      await session.start('--convert-to', filter, '--outdir', path.join(dir, 'out'), src);
-      const out = path.join(dir, 'out');
-      const files = fs.existsSync(out) ? fs.readdirSync(out).filter((f) => f.endsWith('.csv')) : [];
-      if (!files.length) throw refusal(new Error('it could not be read as a spreadsheet'));
-      // finer than milliseconds, so sheets written in one millisecond keep their order
-      const at = (f: string) => fs.statSync(path.join(out, f), { bigint: true }).mtimeNs;
-      const grid = (f: string) => {
-        const csv = fs.readFileSync(path.join(out, f), 'utf8').replace(/^\uFEFF/, '');
-        return parseCsv(csv, asShown ? undefined : isoDate);
-      };
-      return files
-        .sort((a, b) => (at(a) < at(b) ? -1 : at(a) > at(b) ? 1 : 0))
-        .map((f) => ({ name: f.replace(/^in-/, '').replace(/\.csv$/, ''), grid: grid(f) }));
-    } finally {
-      fs.rmSync(dir, { recursive: true, force: true });
-    }
-  });
+  function read(file: string, asShown = false, formulas = false, preserveLineBreaks = false): Promise<Sheet[]> {
+    return session.one(() => readSheetCopies(session, file, asShown, formulas, preserveLineBreaks));
+  }
+  return read;
+}
+
+async function readSheetCopies(
+  session: Session, file: string, asShown: boolean, formulas: boolean, preserveLineBreaks: boolean,
+): Promise<Sheet[]> {
+  const dir = makeStagingFolder(os.tmpdir());
+  try {
+    const src = path.join(dir, `in${path.extname(file).toLowerCase()}`);
+    fs.copyFileSync(file, src);
+    const filter = `csv:Text - txt - csv (StarCalc):44,34,76,1,,1033,true,true,${asShown},${formulas},false,-1`;
+    await session.start('--convert-to', filter, '--outdir', path.join(dir, 'out'), src);
+    const out = path.join(dir, 'out');
+    const files = fs.existsSync(out) ? fs.readdirSync(out).filter((f) => f.endsWith('.csv')) : [];
+    if (!files.length) throw refusal(new Error('it could not be read as a spreadsheet'));
+    // finer than milliseconds, so sheets written in one millisecond keep their order
+    const at = (f: string) => fs.statSync(path.join(out, f), { bigint: true }).mtimeNs;
+    const grid = (f: string) => {
+      const csv = fs.readFileSync(path.join(out, f), 'utf8').replace(/^\uFEFF/, '');
+      return parseCsv(csv, asShown ? undefined : isoDate, { preserveLineBreaks });
+    };
+    return files
+      .sort((a, b) => (at(a) < at(b) ? -1 : at(a) > at(b) ? 1 : 0))
+      .map((f) => ({ name: f.replace(/^in-/, '').replace(/\.csv$/, ''), grid: grid(f) }));
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 }
 
 async function exportWorkbook(

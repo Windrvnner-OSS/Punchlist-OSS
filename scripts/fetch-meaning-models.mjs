@@ -95,7 +95,7 @@ export async function ensureMeaningModels(dir, { fetchZip = downloadZip, manifes
     await checkMeaningModels(dir, options);
     return;
   } catch (error) {
-    process.stderr.write(`Fetching the meaning models: ${error.message}\n`);
+    process.stderr.write(`The meaning models are not in the cache yet (${error.message}); downloading them.\n`);
     // Missing or invalid: fetch below.
   }
   const zip = await fetchZip();

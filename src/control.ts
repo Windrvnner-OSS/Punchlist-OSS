@@ -363,9 +363,9 @@ const SPEC = {
       "The app's own stored or locally cached model files. The least recently used go first.",
       10),
     unzippedMB: count(100,
-      'Most mebibytes (1,048,576 bytes) one part of a zip package (a Word, PowerPoint or Excel file) may unpack to, ' +
-        'and all the parts read from one Word or PowerPoint file together. A file over it is named as unread and ' +
-        'read again on the next run, never saved as having no text.',
+      'Most mebibytes (1,048,576 bytes) of XML unpacked per direct Office read, across all requested parts. ' +
+        'The workbook package editor applies the limit per extracted part. An Office file over the indexing limit is ' +
+        'named as unread and retried, never saved as having no text.',
       1),
     compactAt: count(125_000, 'Tokens at which chat summarizes older research.', 20_000),
     compactShare: count(80, 'Percent of limits.inputTokens at which a long conversation is compacted, when that comes before limits.compactAt.', 30, 95),

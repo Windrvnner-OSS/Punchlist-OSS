@@ -318,9 +318,8 @@ export function prepareImport(
 }
 
 /**
- * A text as a spreadsheet file holds it: the file keeps a line break as one "\n" and cannot hold control characters,
- * so a writer stores each as a space or leaves it out (xlsx leaves it out). Both forms, in that order. This is how the
- * file stores text, not a repair; every other difference is a real edit (docs/decisions.md).
+ * Comparison forms for text supplied by a spreadsheet reader. Some formats keep a line break as LF and omit
+ * characters they cannot store or replace them with a space. This is import comparison, not write read-back.
  */
 export const fileForms = (text: string) => [' ', ''].map((control) => text.replace(/\r\n?/g, '\n')
   .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF]/g, control));
