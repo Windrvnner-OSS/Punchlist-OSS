@@ -1,20 +1,12 @@
 // @vitest-environment node
 // Ending a process the launcher did not fork, as the next launcher ends a host whose start never finished.
-import { noted } from '../../src/ports/errorNotes';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { expect, it, vi } from 'vitest';
+import { processRunning } from '../../src/backend/processIdentity';
 import { endProcess } from '../../src/host/endProcess';
 
-const alive = (pid: number) => {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (error) {
-    noted(error, 'the process is gone');
-    return false;
-  }
-};
+const alive = processRunning;
 
 it('ends a process that answers SIGTERM, without waiting out the bound', async () => {
   const child = spawn('node', ['-e', 'setInterval(() => undefined, 1000)'], { stdio: 'ignore' });
