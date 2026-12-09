@@ -88,7 +88,9 @@ export type KeyInformationResult = {
 };
 
 type ReassessedFinding = { body: string[]; sources: Source[]; notice?: string };
-type ResponsesChecked = { heard: string[]; marked: string[]; withheld?: Record<string, string> };
+export type ResponsesChecked = {
+  heard: string[]; marked: string[]; withheld?: Record<string, string>; notices?: string[];
+};
 export interface AiService {
   usageLog(filter?: UsageFilter): Promise<UsageEntry[]>;
   /** One deal's document ranking before chat batching, with one-based positions and index coverage. */

@@ -30,7 +30,8 @@ export async function verifyOrNull(verify: (why: VerdictWhy) => Promise<VerifyLo
   const why: VerdictWhy = {};
   try {
     const verdict = await verify(why);
-    return verdict ?? (why.withheld ? withheldVerdict(why) : null);
+    if (verdict) return { ...verdict, notice: why.notice };
+    return why.withheld ? withheldVerdict(why) : null;
   } catch (error) {
     if (unreachable(error)) throw error;
     if (codeOf(error) === SOURCE_GONE) return withheldVerdict(why, error);
@@ -108,7 +109,36 @@ export function responseLook<Question extends Identified>(
   };
 }
 
-export function responseMarkReason(responses: { n?: number }[]) {
+export async function judgeAffectedResponses<Question extends Identified & { n?: number }>(
+  bearsOn: Map<string, Question[]>, marked: string[],
+  verify: (id: string, responses: Question[]) => ReturnType<typeof verifyOrNull>,
+  mark: (id: string, reason: string, on: { questions: string[] }) => Promise<boolean>,
+) {
+  const withheld: Record<string, string> = {};
+  const notices = new Set<string>();
+  const unsure = new Set<string>();
+  for (const [id, responses] of bearsOn) {
+    const looked = await verify(id, responses);
+    if (!looked) {
+      unsure.add(id);
+    } else if (looked.stands === null) {
+      withheld[id] = looked.reason;
+      unsure.add(id);
+    } else {
+      if (looked.notice) notices.add(looked.notice);
+      if (!looked.stands && await mark(id, responseMarkReason(responses), {
+        questions: responses.map(({ id }) => id),
+      })) marked.push(id);
+    }
+  }
+  return {
+    unsure,
+    ...(Object.keys(withheld).length ? { withheld } : {}),
+    ...(notices.size ? { notices: [...notices] } : {}),
+  };
+}
+
+function responseMarkReason(responses: { n?: number }[]) {
   const numbers = responses.map(({ n }) => `Q${n}`);
   const more = numbers.length > 3 ? ` and ${numbers.length - 3} more` : '';
   return `Response received on ${numbers.slice(0, 3).join(', ')}${more}`;

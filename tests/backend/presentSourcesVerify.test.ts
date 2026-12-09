@@ -6,11 +6,18 @@ import { verifyFindingPrompt } from '../../src/backend/verifyFindingPrompt';
 import { nodeAi } from '../../src/backend/ai';
 import { StandInService } from '../../src/backend/service';
 import type { FailureLine } from '../../src/ports/failures';
+import { Store } from '../../src/app/store';
+import { AppStatus } from '../../src/app/actions/readStatus';
+import { csvCodec } from '../../src/adapters/spreadsheet';
+import { MemoryLocal } from '../adapters/local';
+import { mockSession } from '../adapters/mocks';
 import { ok } from '../../src/domain/result';
 import { memRepo } from '../adapters/memRepo';
 import { keepLines, pc, val } from './docsKit';
 import { roomAtScale } from './presenceRoom';
-import { affectsShown, deal, finding, isAffectsAsk, isAgentAsk, itemsIn, question, recordsIn } from './reviewKit';
+import {
+  affectsShown, clock, deal, finding, isAffectsAsk, isAgentAsk, itemsIn, question, recordsIn,
+} from './reviewKit';
 
 const reply = (stands: boolean) => JSON.stringify({ stands, reason: stands ? 'The terms stand.' : 'Terms differ.' });
 
@@ -79,6 +86,16 @@ it('carries the earlier reason across all explicit batches and lets the last bat
   expect(calls.flat()).toEqual(own);
   expect(result.toReassess).toBe(0);
   expect(result.unchecked?.findings).toBe(0);
+});
+
+it('leaves the finding unchecked when a later verification reply is unusable', async () => {
+  const room = roomAtScale([], 5);
+  const { calls, result } = await verifyRoom(room, 3, (_prompt, names) =>
+    names.includes(room.records[2].name) ? '{"stands":"undecided"}' : reply(false));
+  expect(calls[0]).toEqual(room.records.slice(0, 2).map(({ name }) => name));
+  expect(calls.at(-1)).toEqual([room.records[2].name]);
+  expect(result.toReassess).toBe(0);
+  expect(result.unchecked?.findings).toBe(1);
 });
 
 it('verifies on all seven arrivals named by triage along with the original source', async () => {
@@ -179,6 +196,67 @@ it.each(['other PC', 'departed'])('names withheld response evidence on %s', asyn
       marked: [], withheld: { f_1: expect.stringContaining(record.name) },
     });
   } finally {
+    await ai.close();
+  }
+});
+
+it.each(['other PC', 'departed'])('shows the %s evidence reason after hearing responses', async (mode) => {
+  const dealId = `d_${'1'.repeat(26)}`;
+  const findingId = `f_${'1'.repeat(26)}`;
+  const questionId = `q_${'1'.repeat(26)}`;
+  const { root, room, records } = roomAtScale(['Agreement.pdf', 'Amendment.pdf'], 2);
+  const [agreement, amendment] = records;
+  if (mode === 'other PC') keepLines(root, [agreement, { ...amendment, pc: 'other' }], dealId);
+  else {
+    fs.unlinkSync(path.join(room, amendment.rel));
+    keepLines(root, [...records, {
+      v: 1, pc: 'office', at: '2026-11-01T01:00:00.000Z', docId: amendment.docId,
+      left: { folder: room, rel: amendment.rel },
+    }], dealId);
+  }
+  let verdicts = 0;
+
+  const svc = new StandInService(({ prompt }) => {
+    if (prompt.includes('"affected"')) return JSON.stringify({ affected: [`${findingId} ${questionId}`] });
+    if (prompt.includes('"stands": true')) {
+      verdicts++;
+      return reply(true);
+    }
+    return '{"text":"No other documents.","sources":[]}';
+  });
+  (svc as { converse?: unknown }).converse = undefined;
+  const { docs, keeper, shared } = pc(root, 'office', svc);
+  const repo = memRepo();
+  await deal(repo, dealId);
+  const at = clock();
+  const record = { dealId, rev: 1, createdAt: at, updatedAt: at };
+  const findingData = {
+    ...record, id: findingId, title: 'Contract terms differ', workstream: 'Legal', raisedAt: at, origin: 'ai',
+    sources: records.map(({ docId, name }) => ({ docId, doc: name, loc: 'p. 1' })),
+  };
+  const questionData = { ...record, id: questionId, n: 1, text: 'Do the terms agree?', response: 'They differ.' };
+  val(await repo.transaction({
+    writes: [
+      { kind: 'finding', id: findingId, data: findingData, expectedRev: null },
+      { kind: 'question', id: questionId, data: questionData, expectedRev: null },
+    ],
+    index: { dealId, add: [{ kind: 'finding', id: findingId }, { kind: 'question', id: questionId }] },
+  }));
+  const ai = nodeAi({ docs, keeper, shared, service: svc, repo, turns: 1, retry: { sleep: async () => {} } });
+  const store = new Store({
+    repo, ai, docs, fs: {}, sheets: csvCodec, session: mockSession(), local: new MemoryLocal(), clock: { now: clock },
+    ids: { next: (prefix) => `${prefix}_1` },
+  });
+  try {
+    await store.loadDeal(dealId);
+    await store.quiesce();
+    expect(verdicts).toBe(mode === 'departed' ? 1 : 0);
+    const status = val(await AppStatus.run(store, {}));
+    const message = status.notices.map(({ text }) => text).join(' ');
+    expect(message).toContain(amendment.name);
+    expect(message).toMatch(mode === 'departed' ? /left the deal/i : /is not available here/i);
+  } finally {
+    store.dispose();
     await ai.close();
   }
 });
