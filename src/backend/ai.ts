@@ -3128,8 +3128,6 @@ export function nodeAi(o: AiOptions) {
         keptFailure: (what, error) => keptFailure(what, dealId, error),
         withoutMemoMarks,
         summaryEvidence: () => o.docs.records(dealId).map(({ docId, hash }) => [docId, hash]).sort(),
-        documentEvidence: (docIds) => o.docs.records(dealId)
-          .filter(({ docId }) => docIds.includes(docId)).map(({ docId, hash }) => [docId, hash]).sort(),
         readSummary: (prompt, facts, parasOf) => readMemoSummary(dealId, tiers, prompt, facts, parasOf),
         writeUp: async (group, findings, ids) => {
           const prompt = riskWriteUpPrompt(group.rating, control.memo, findings, control.memo.riskWords);

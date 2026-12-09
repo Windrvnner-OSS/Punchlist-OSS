@@ -70,8 +70,6 @@ interface Stages {
   askJson: <T>(ask: Ask, keys: string[]) => Promise<T | null>;
   jsonOnly: string;
   summaryEvidence: () => unknown;
-  /** the content of the documents a write-up reads, so a changed document writes it up again */
-  documentEvidence: (docIds: string[]) => unknown;
   outLimit: (model: string) => number;
   inLimit: (model: string) => number;
   tokensEach: (texts: readonly string[]) => number;
@@ -356,8 +354,8 @@ async function writeRisks(grouped: Grouped[], byId: Map<string, MemoFinding>, lo
       const finding = byId.get(id)!;
       return [id, keyOf(finding), finding.sources] as const;
     }).sort(([left], [right]) => left.localeCompare(right)),
-    deps.documentEvidence(group.findings.flatMap((id) => (byId.get(id)!.sources ?? []).map(({ docId }) => docId))
-      .filter((docId): docId is string => !!docId)),
+    // a write-up searches every document of the deal, so any changed or added document writes it up again
+    deps.summaryEvidence(),
     group.rating, control.memo.high, control.memo.medium, control.memo.low, control.memo.riskWords,
   ]);
   const { key } = keyRisksOf(grouped, control.memo.keyRisks);

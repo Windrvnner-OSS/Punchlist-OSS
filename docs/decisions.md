@@ -363,7 +363,7 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   The memo carries no AI mark, only one disclaimer at the end. High prints in red, Medium and Low in the text color.
 - Decision: A finding keeps its rating until it changes. A grouping is kept only if no row or member was rejected
   and all findings were placed, and reused while findings, ratings and the title word target match (#660).
-- Decision: A fitted key risk write-up is reused while its findings, words, citations, the content of the documents cited, group rating, rating
+- Decision: A fitted key risk write-up is reused while its findings, words, citations, the deal's documents, group rating, rating
   definitions and word target match. A fallback to the findings' own words is not saved (#660).
 - Decision: The memo summary is reused while the deal facts, open findings, ratings, groups, word target and
   document evidence match (#660).
