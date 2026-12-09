@@ -20,33 +20,56 @@ function linuxStat(pid: number): ReturnType<typeof parseProcStat> | null {
   }
 }
 
-/** A tool's output, or null when it exits with a failure status because there is no such process. */
-function toolOutput(file: string, args: string[], timeout: number): string | null {
+/** How a tool is run: it returns its output and throws what `execFileSync` throws (with `status` and `stderr`). */
+type RunTool = (file: string, args: string[], options: { timeout: number }) => string;
+
+const runTool: RunTool = (file, args, { timeout }) => execFileSync(file, args, {
+  encoding: 'utf8', timeout, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'],
+});
+
+/** `ps` prints nothing and exits 1 for a pid that does not exist; every other failure is a failure. */
+const psFoundNoProcess = (error: { status?: number | null; stderr?: unknown }) =>
+  error.status === 1 && String(error.stderr ?? '').trim() === '';
+
+/** A tool's output, or null when it prints none (or `foundNoProcess` says its failure means no such process). */
+function toolOutput(
+  run: RunTool, command: { file: string; args: string[]; timeout: number },
+  foundNoProcess: (error: { status?: number | null; stderr?: unknown }) => boolean = () => false,
+): string | null {
   try {
-    const text = execFileSync(file, args, {
-      encoding: 'utf8', timeout, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'],
-    });
-    return text.trim() === '' ? null : text.trim();
+    const text = run(command.file, command.args, { timeout: command.timeout }).trim();
+    return text === '' ? null : text;
   } catch (error) {
-    const { status } = error as { status?: number | null };
-    if (typeof status === 'number') return null; // the tool ran and found no such process
-    throw error; // it could not run or was cut off: the caller is told
+    if (foundNoProcess(error as { status?: number | null; stderr?: unknown })) return null;
+    throw error; // the tool failed or was cut off: the caller is told
   }
+}
+
+interface StartTimeTools {
+  platform?: NodeJS.Platform;
+  run?: RunTool;
 }
 
 /**
  * When the process with this pid started, as text that is the same for as long as that process lives and differs
  * for a later process given the same pid. Null when there is no such process. Linux reads `/proc` (systemd,
  * psutil); other Unix systems ask `ps` (psutil reads the kernel's `p_starttime`); Windows asks PowerShell for the
- * creation time `GetProcessTimes` gives (psutil). A lookup that cannot run throws, so its reason is never dropped.
+ * creation time `GetProcessTimes` gives (psutil). A lookup that cannot run or fails throws, so its reason is
+ * never dropped.
  */
-export function processStartTime(pid: number): string | null {
-  if (process.platform === 'linux') return linuxStat(pid)?.start ?? null;
-  if (process.platform === 'win32') {
-    const command = `(Get-Process -Id ${pid} -ErrorAction Stop).StartTime.ToFileTimeUtc()`;
-    return toolOutput('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', command], 10_000);
+export function processStartTime(pid: number, { platform = process.platform, run = runTool }: StartTimeTools = {}) {
+  if (platform === 'linux') return linuxStat(pid)?.start ?? null;
+  if (platform === 'win32') {
+    // No output and exit 0 mean no such process (error id NoProcessFoundForGivenId). Any other failure, such as
+    // Access is denied, is rethrown by the script, so PowerShell exits 1 and `toolOutput` throws it.
+    const get = `$p = Get-Process -Id ${pid} -ErrorAction Stop`;
+    const missing = "$_.FullyQualifiedErrorId -like 'NoProcessFoundForGivenId*'";
+    const find = `try { ${get} } catch { if (${missing}) { exit 0 } throw }`;
+    const script = `$ErrorActionPreference = 'Stop'; ${find}; $p.StartTime.ToFileTimeUtc()`;
+    const args = ['-NoProfile', '-NonInteractive', '-Command', script];
+    return toolOutput(run, { file: 'powershell.exe', args, timeout: 10_000 });
   }
-  return toolOutput('ps', ['-o', 'lstart=', '-p', String(pid)], 5000);
+  return toolOutput(run, { file: 'ps', args: ['-o', 'lstart=', '-p', String(pid)], timeout: 5000 }, psFoundNoProcess);
 }
 
 /** Whether the process has ended but is not yet collected by its parent (Linux), so it holds nothing any more. */
@@ -57,4 +80,19 @@ export function isZombie(pid: number): boolean {
     noted(error, 'a process whose state cannot be read');
     return false;
   }
+}
+
+interface HoldSeams {
+  startOf: (pid: number) => string | null;
+  zombie: (pid: number) => boolean;
+}
+
+/**
+ * Whether the process with this pid is still the one that started at `start`: a pid given to another process, and
+ * a process that ended but is not yet collected by its parent (it holds nothing any more), are not.
+ */
+export function holdsProcess(
+  pid: number, start: string | null, { startOf, zombie }: HoldSeams = { startOf: processStartTime, zombie: isZombie },
+): boolean {
+  return start !== null && startOf(pid) === start && !zombie(pid);
 }

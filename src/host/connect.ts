@@ -8,6 +8,7 @@ import { control } from '../control';
 import { errorChainText, fail, failedWith, invalid, ok, unavailable, type Result } from '../domain/result';
 import { chained } from '../domain/errors';
 import { noted } from '../ports/errorNotes';
+import { sleep } from '../backend/sleep';
 import type { ConfirmationAnswer } from '../app/actionConfirmation';
 import type { CatalogDescription } from '../app/catalog';
 import type { CatalogRequest, ActionOutcome } from '../app/dispatchCatalog';
@@ -20,7 +21,7 @@ import {
 } from './hostLog';
 import { LATE, settledWithin } from './boundedWait';
 import { endProcess } from './endProcess';
-import { processStartTime } from './processIdentity';
+import { holdsProcess } from './processIdentity';
 import { installIdentity, ownershipEndpoint } from './ownership';
 import { receivePublicHello } from './publicHello';
 import { readPublicHostKey } from './publicHostKey';
@@ -55,6 +56,8 @@ type Channel = {
 
 const unreachable = () => fail({ kind: 'unreachable', message: 'The Punchlist host connection closed.' });
 const busy = () => fail({ kind: 'rejected', reason: 'busy', message: 'The host endpoint is occupied.' });
+/** The busy results whose connection was closed before hello: a host that is ending or still starting does that. */
+const closedBeforeHello = new WeakSet<object>();
 
 type SendRequest = (method: Request['method'], payload: unknown, bytes?: Uint8Array) => Promise<unknown>;
 
@@ -179,9 +182,10 @@ function catalogConnection(
       if (!answered.ok && answered.error.kind === 'unreachable') {
         return endedUnconfirmed(logFolder(), answered.error.message);
       }
-      // On Windows the last pipe handle must close before a new first instance can bind.
+      // On Windows the last pipe handle must close before a new first instance can bind: a host that answered but
+      // has not closed its end yet does not keep this end open.
       if (answered.ok && answered.value !== 'alreadyStopping') {
-        await settledWithin(channel.closed, control.timings.hostHello);
+        if ((await settledWithin(channel.closed, control.timings.hostHello)) === LATE) close();
       }
       return answered;
     },
@@ -224,7 +228,12 @@ async function probe(
   } catch (error) {
     peer.destroy();
     const code = (error as NodeJS.ErrnoException).code;
-    if (code === 'EOF' || code === 'ECONNRESET' || code === 'EPIPE' || code === 'ETIMEDOUT') return busy();
+    if (code === 'ETIMEDOUT') return busy();
+    if (code === 'EOF' || code === 'ECONNRESET' || code === 'EPIPE') {
+      const closed = busy();
+      closedBeforeHello.add(closed);
+      return closed;
+    }
     // The host's own words say why the hello was refused (Decision: No error is thrown away).
     return unavailable(`The host did not provide a compatible hello: ${errorChainText(error)}`);
   }
@@ -318,9 +327,46 @@ async function startedWithin(child: ChildProcess, started: HostLogFile) {
   }
 }
 
-async function launch(
+/** Pause between tries while a host that just ended still holds the endpoint (Windows keeps a pipe name briefly). */
+const LINGERING_NAME_PAUSE_MS = 200;
+
+/**
+ * Probes the endpoint; a connection closed before hello means its host is ending or still starting (a host drops
+ * connections until it is ready), so the probe is repeated until `timings.hostHello` has passed. A host that stays
+ * silent, or still drops connections after that, is occupied.
+ */
+async function probeSettled(
+  endpoint: string, install: Install, installId: string, options: ProbeOptions,
+): Promise<Result<HostConnection> | null> {
+  const giveUp = Date.now() + control.timings.hostHello;
+  for (;;) {
+    const result = await probe(endpoint, install, installId, options);
+    if (result === null || !closedBeforeHello.has(result) || Date.now() >= giveUp) return result;
+    await sleep(LINGERING_NAME_PAUSE_MS);
+  }
+}
+
+/**
+ * Starts a host; when the new host cannot take the endpoint name and nothing answers on it, the name is the leftover
+ * of a host that just ended (VS Code's `claimInstance` tells a live owner from a dead one the same way: it connects).
+ * The start is tried again until `timings.hostHello` has passed, then the endpoint is reported occupied.
+ */
+async function launchPastLingeringName(
   args: string[], endpoint: string, install: Install, local: Hello, onSignInWait?: () => void,
 ): Promise<Result<HostConnection>> {
+  const giveUp = Date.now() + control.timings.hostHello;
+  for (;;) {
+    const result = await launch(args, endpoint, install, local, onSignInWait);
+    if (result !== null) return result;
+    if (Date.now() >= giveUp) return busy();
+    await sleep(LINGERING_NAME_PAUSE_MS);
+  }
+}
+
+/** The new host's connection or failure; null when its endpoint name is held and nothing answers on it. */
+async function launch(
+  args: string[], endpoint: string, install: Install, local: Hello, onSignInWait?: () => void,
+): Promise<Result<HostConnection> | null> {
   const entry = fileURLToPath(new URL('./host.mjs', import.meta.url));
   // What the host writes from its first instruction is kept in its own log file, so a start that fails shows why.
   const started = beginHostLog(install.places().localPath, control.debug.hostLogBytes, startingMs());
@@ -345,7 +391,7 @@ async function launch(
     if (message.kind === 'startupFailed') {
       // #1739: Only the child's ownership failure authorizes a single contender probe.
       if (message.code === 'EADDRINUSE') {
-        return (await probe(endpoint, install, local.installId, { onSignInWait })) ?? busy();
+        return await probe(endpoint, install, local.installId, { onSignInWait });
       }
       const reason = message.message ?? 'The Punchlist host failed during startup.';
       return fail({ kind: 'failed', message: startFailureText(started, reason) });
@@ -393,9 +439,9 @@ async function endWedgedStart(install: Install): Promise<boolean> {
   const wedged = wedgedStart(folder, new Date(), startingMs());
   if (wedged === null) return false;
   const { pid, start } = wedged;
-  await endProcess(pid, stopWaitMs(), () => processStartTime(pid) === start);
+  await endProcess(pid, stopWaitMs(), () => holdsProcess(pid, start));
   // The mark is the only record of a host that still holds the endpoint, so it goes only once that host is gone.
-  if (processStartTime(pid) === start) throw new Error(`The Punchlist host (pid ${pid}) did not end when told to`);
+  if (holdsProcess(pid, start)) throw new Error(`The Punchlist host (pid ${pid}) did not end when told to`);
   clearStarting(folder, pid);
   return true;
 }
@@ -406,16 +452,16 @@ export async function connectOrStart(
   if (!control.host.outsideAccess) return unavailable('Outside access is disabled.');
   try {
     const { endpoint, local } = await connectionAddress(install);
-    let attached = await probe(endpoint, install, local.installId, { onSignInWait });
+    let attached = await probeSettled(endpoint, install, local.installId, { onSignInWait });
     // A host whose start never finished still holds the endpoint: the next launcher ends it (Turborepo's connector
     // does the same with an unresponsive daemon), and only that. A ready host that is slow to answer stays busy.
     if (isBusy(attached) && await endWedgedStart(install)) {
-      attached = await probe(endpoint, install, local.installId, { onSignInWait });
+      attached = await probeSettled(endpoint, install, local.installId, { onSignInWait });
     }
     if (attached) return attached;
     const args = await launchArgs(install);
     if (!args) return unavailable('Install LibreOffice and check that any saved Punchlist folder can be opened.');
-    return await launch(args, endpoint, install, local, onSignInWait);
+    return await launchPastLingeringName(args, endpoint, install, local, onSignInWait);
   } catch (error) {
     return failedWith('Could not start the Punchlist host', error);
   }

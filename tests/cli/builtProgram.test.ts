@@ -8,6 +8,7 @@ import manifest from '../../package.json';
 // @ts-expect-error The builder is a standalone JavaScript script.
 import { buildCli } from '../../scripts/cli-build.mjs';
 import { noted } from '../../src/ports/errorNotes';
+import { waitForHostsToExit } from './proof/program';
 import {
   buildFixture, cleanFixture, fixture, processHost, processTimeout, seed,
 } from '../host/hostLifecycleHarness';
@@ -126,6 +127,7 @@ async function stopHostsStartedIn(profile: string) {
     return;
   }
   await execute('pkill', ['-f', profile]).catch((error) => noted(error, 'a failure this test lets happen'));
+  await waitForHostsToExit(execute, profile);
 }
 
 async function seededTeamFolder() {

@@ -82,6 +82,27 @@ function releasedOnClose(runtime: FolderRuntime, release: () => void): FolderRun
   return { ...runtime, close };
 }
 
+/**
+ * What the host's stop does to a folder's backend and runtime: the backend's long work stops, and the runtime's
+ * heartbeat is kept, because the drain still has replies and writes to finish and another PC must not take the work
+ * over before it ends. A runtime opened after the stop already fired is covered by `opened`.
+ */
+function stopAware(stop: AbortSignal, backend: Backend) {
+  let runtime: FolderRuntime | undefined;
+  const release = onStop(stop, () => {
+    backend.stop();
+    runtime?.store.retainHeartbeat();
+  });
+  return {
+    release,
+    opened(created: FolderRuntime) {
+      runtime = created;
+      if (stop.aborted) created.store.retainHeartbeat();
+      return created;
+    },
+  };
+}
+
 export async function startHost(options: HostOptions): Promise<Result<RunningHost>> {
   const { install, backendOptions, storeServices, signin, time, allowNoFolder } = options;
   const local = hostPreferences(nodeFolder(install.preferencesPath), (message) => process.stderr.write(`${message}\n`));
@@ -108,10 +129,10 @@ export async function startHost(options: HostOptions): Promise<Result<RunningHos
     localPath: install.places().localPath,
     async startReady(folder, from) {
       const backend = composeBackend(backendOptions(folder, from?.backend.person() ?? null));
-      const release = onStop(closing.signal, () => backend.stop());
+      const { release, opened } = stopAware(closing.signal, backend);
       try {
         const services = { ...storeServices(backend), ...(signin ? { signin } : {}), local, place };
-        return releasedOnClose(createFolderRuntime(folder, backend, services, time), release);
+        return releasedOnClose(opened(createFolderRuntime(folder, backend, services, time)), release);
       } catch (error) {
         release();
         await backend.close().catch((closeError) => noted(closeError, 'closing the backend after a failed start'));

@@ -199,3 +199,61 @@ describe('a host that is starting', () => {
     expect(names()).toContain('fatal');
   });
 });
+
+describe('releasing after a failed start', () => {
+  it('runs the one teardown without leaving; a signal meanwhile leaves at once, as a second signal does', async () => {
+    const { host, lifecycle } = setup();
+    let finish: () => void = () => undefined;
+    const teardown = vi.fn(() => new Promise<void>((resolve) => { finish = resolve; }));
+    lifecycle.begin();
+    lifecycle.attach(teardown);
+    const released = lifecycle.release();
+    host.events.emit('SIGTERM', 'SIGTERM');
+    await settle();
+    expect(teardown).toHaveBeenCalledTimes(1);
+    expect(lifecycle.stopping()).toBe(true);
+    expect(host.exits).toEqual([1]);
+    finish();
+    await released;
+  });
+
+  it('returns the drain a stop already started instead of running the teardown again', async () => {
+    const { lifecycle } = setup();
+    const teardown = vi.fn(async () => undefined);
+    lifecycle.begin();
+    lifecycle.attach(teardown);
+    void lifecycle.shutdown(0);
+    await lifecycle.release();
+    await settle();
+    expect(teardown).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not exit when nothing disturbs it', async () => {
+    const { host, lifecycle } = setup();
+    lifecycle.begin();
+    lifecycle.attach(async () => undefined);
+    await lifecycle.release();
+    expect(host.exits).toEqual([]);
+  });
+
+  it('is cut off at the stop deadline with the step it waits on', async () => {
+    const { host, lifecycle, logged } = setup();
+    lifecycle.begin();
+    lifecycle.attach(async (step) => { step('closing the folder runtime'); await new Promise(() => undefined); });
+    void lifecycle.release();
+    await vi.advanceTimersByTimeAsync(STOP_MS + 1);
+    expect(logged.find((line) => line.event === 'stopTimeout')?.detail).toMatchObject({
+      step: 'closing the folder runtime',
+    });
+    expect(host.exits).toEqual([1]);
+  });
+
+  it('logs a teardown that throws and returns', async () => {
+    const { host, lifecycle, logged } = setup();
+    lifecycle.begin();
+    lifecycle.attach(async () => { throw new Error('release failed'); });
+    await lifecycle.release();
+    expect(JSON.stringify(logged.find((line) => line.event === 'teardownFailed'))).toContain('release failed');
+    expect(host.exits).toEqual([]);
+  });
+});

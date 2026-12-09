@@ -94,7 +94,7 @@ export async function stopHostsUnder(folder: string) {
 }
 
 /** A host now drains on SIGTERM, so wait for its exit before the folder is removed; end it hard past 20 s. */
-async function waitForHostsToExit(execute: (file: string, args: string[]) => Promise<unknown>, folder: string) {
+export async function waitForHostsToExit(execute: (file: string, args: string[]) => Promise<unknown>, folder: string) {
   const end = Date.now() + 20_000;
   while (Date.now() < end) {
     const running = await execute('pgrep', ['-f', folder]).then(
