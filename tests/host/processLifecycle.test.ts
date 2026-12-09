@@ -217,6 +217,17 @@ describe('releasing after a failed start', () => {
     await released;
   });
 
+  it('returns the drain a stop already started instead of running the teardown again', async () => {
+    const { lifecycle } = setup();
+    const teardown = vi.fn(async () => undefined);
+    lifecycle.begin();
+    lifecycle.attach(teardown);
+    void lifecycle.shutdown(0);
+    await lifecycle.release();
+    await settle();
+    expect(teardown).toHaveBeenCalledTimes(1);
+  });
+
   it('does not exit when nothing disturbs it', async () => {
     const { host, lifecycle } = setup();
     lifecycle.begin();

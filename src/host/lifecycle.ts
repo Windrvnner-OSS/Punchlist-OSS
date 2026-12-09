@@ -118,6 +118,8 @@ export async function startHost(options: HostOptions): Promise<Result<RunningHos
       try {
         const services = { ...storeServices(backend), ...(signin ? { signin } : {}), local, place };
         runtime = createFolderRuntime(folder, backend, services, time);
+        // A runtime opened after the stop already fired missed the callback above, which found no runtime yet.
+        if (closing.signal.aborted) runtime.store.retainHeartbeat();
         return releasedOnClose(runtime, release);
       } catch (error) {
         release();

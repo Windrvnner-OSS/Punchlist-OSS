@@ -16,8 +16,10 @@ interface FailureRelease {
  */
 export async function releaseAfterFailure({ localFolder, lifecycle, log, error }: FailureRelease) {
   log.event('startFailed', { cause: errorChainText(error) });
-  // A shutdown already draining (a signal raced this failure) releases the endpoint itself and ends the host. The
-  // mark stays until the endpoint is released, so a release that stalls can still be recovered by the next launcher.
+  // A shutdown already draining (a signal raced this failure) releases the endpoint itself and ends the host, and a
+  // signal that arrives during the release ends the host at once, as a second signal does. The mark stays when the
+  // release stalls (the deadline ends the host), so the next launcher can recover it; a release that throws has logged
+  // why, and its mark goes.
   if (lifecycle.stopping()) return;
   await lifecycle.release();
   clearStarting(localFolder, process.pid);
