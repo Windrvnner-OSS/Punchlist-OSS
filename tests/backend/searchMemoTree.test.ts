@@ -11,6 +11,9 @@ import { cleanRecordsMemo, familyLinksReader, searchMemo, withCleanRecords } fro
 import { FamilyLink } from '../../src/domain/familyLink';
 import type { Loaded } from '../../src/ports';
 import { Mem } from '../adapters/memRepo';
+import { isFirstTurn } from './aiKit';
+import { clock, pc, tmp } from './docsKit';
+import { deal, doc as reviewDoc, setup, val } from './reviewKit';
 
 vi.mock('../../src/backend/families', { spy: true });
 afterEach(() => vi.restoreAllMocks());
@@ -250,4 +253,41 @@ it('updates indexed link order for earlier filings and excludes deleted and purg
   expect(combined.familyLinkIds(dealId)).toEqual(['second']);
   combined.add({ ...first, seq: 5, index: undefined, recs: [], purge: dealId });
   expect(combined.familyLinkIds(dealId)).toEqual([]);
+});
+
+it('builds the nodeAi tree from sighted drafts and reuses that grouping on a second build', async () => {
+  const visible = reviewDoc(1, 'SPA v1.pdf', { summary: 'First draft' });
+  const hidden = reviewDoc(2, 'SPA v2.pdf', { summary: 'Second draft' });
+  const shared = new Mem();
+  for (const [pcId, record] of [['office', visible], ['peer', hidden]] as const) {
+    const line = { ...record, v: 1, at: clock(), pc: pcId };
+    shared.write(`docs-${pcId}-d1.jsonl`, JSON.stringify(line) + '\n');
+  }
+  const root = tmp();
+  const make = () => setup(() => ({}), {}, {
+    docs: pc(root, 'office', undefined, { shared }).docs,
+    checklist: () => ({ broad: [{ id: 'b1', text: 'Review the SPA.' }], product: [], sector: [] }),
+    agent: (call) => isFirstTurn(call)
+      ? { tool: 'open_folder', folder: 'vdr' }
+      : { items: [{ id: 'b1', result: 'gap', need: 'SPA guarantee' }] },
+  });
+  const listing = async (fixture: ReturnType<typeof make>) => {
+    val(await fixture.ai.checkAll({ dealId: 'd1', deep: true }));
+    const { prompt } = fixture.agentCalls.at(-1)!;
+    return prompt.split('\n').filter((line) => !/^(?:BEGIN|END) DOCUMENT TEXT /.test(line));
+  };
+  const cached = make();
+  const fresh = make();
+  await deal(cached.repo);
+  await deal(fresh.repo);
+  const build = vi.mocked(automaticFamilies);
+  build.mockClear();
+  const first = await listing(cached);
+  expect(first.join('\n')).toContain('vdr/SPA v1.pdf — First draft');
+  expect(first.join('\n')).not.toContain(hidden.name);
+  expect(build.mock.calls.some(([drafts]) => drafts.length === 1 && drafts[0].docId === visible.docId)).toBe(true);
+  build.mockClear();
+  expect(await listing(cached)).toEqual(first);
+  expect(build).not.toHaveBeenCalled();
+  expect(await listing(fresh)).toEqual(first);
 });

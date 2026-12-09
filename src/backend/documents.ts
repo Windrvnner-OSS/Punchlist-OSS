@@ -62,8 +62,8 @@ import {
   DocumentMeaning, findMatchingAttachment, type MeaningReads, meaningListingChanged, noteMeaningRead,
 } from './documentMeaning';
 import type { MeaningSearch } from './meaningSearch';
-import { automaticFamilies } from './families';
-import { applyFamilyLinks, type LinkRead } from './familyLinks';
+import type { LinkRead } from './familyLinks';
+import { searchMemo } from './searchMemo';
 import { familyDraftRefs, familyListing } from './familyClues';
 import { timesOf, unreadableMark } from './placeTimes';
 import { contentCounts, documentJournal, isGone, placeKey } from './documentJournal';
@@ -532,14 +532,12 @@ export function nodeDocuments(o: DocumentsOptions) {
     return [...docs.values()].filter((record) => record.name && isGone(sight, record.docId) && kept(record));
   }
 
+  // These reads include every on-deal draft, unlike the AI tree’s sighted subset.
+  const grouping = searchMemo();
   function familyRecords(dealId: string) {
     const live = [...records(dealId).values()].filter(onDeal(dealId));
     const gone = goneRecords(dealId);
-    const drafts = [
-      ...live.map((record) => ({ docId: record.docId, path: roomPath(record) })),
-      ...gone.map((record) => ({ docId: record.docId, path: roomPath(record), gone: true })),
-    ];
-    const applied = applyFamilyLinks(automaticFamilies(drafts), drafts, o.linksNow?.(dealId) ?? []);
+    const applied = grouping.groupedFamilies(dealId, live, o.linksNow?.(dealId) ?? [], gone);
     const byId = new Map([...live, ...gone].map((record) => [record.docId, record]));
     return { ...applied, byId };
   }
@@ -1808,7 +1806,6 @@ export function nodeDocuments(o: DocumentsOptions) {
     attachedRoom: roomOf,
     goneRecords,
     trimModelStore: () => o.keeper.trim(goneFromEveryScope),
-    familyRecords,
     wanted,
     usableHere: async (dealId: string, docId: string) => {
       return (await confirmPresent(dealId, [docId])).present.length > 0;
