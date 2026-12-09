@@ -6,6 +6,8 @@ import { createGate, type ModelGate } from '../../src/backend/modelGate';
 import { stopCut } from '../../src/backend/stopCut';
 import { afterEach, expect, it, vi } from 'vitest';
 import { currentStopSignal, withStopSignal } from '../../src/backend/signInToken';
+import { errorNotesTo } from '../../src/backend/errorNotesToLog';
+import { installErrorNotes } from '../../src/ports/errorNotes';
 import { MemoryFailures } from '../adapters/failures';
 import { checkLines, deal, doc, itemsIn, Mem, OK, setup, Tearing, val, type Call } from './reviewKit';
 
@@ -15,7 +17,10 @@ const items = Array.from({ length: ITEMS }, (_, i) => ({
 }));
 const timing = { watch: 20, renew: 20, lapse: 1000 };
 const opened: { close(): Promise<void> }[] = [];
-afterEach(async () => { await Promise.all(opened.splice(0).map((ai) => ai.close())); });
+afterEach(async () => {
+  installErrorNotes(undefined);
+  await Promise.all(opened.splice(0).map((ai) => ai.close()));
+});
 
 /** A model whose calls answer at once until `hold` is set; a held call ends only when its stop aborts. */
 function heldModel() {
@@ -198,6 +203,7 @@ it('a backend that is stopping ends a round\'s calls and waits, and starts no ne
 /** A stopped check whose third model call is held until the stop; `land` runs as the held call ends. */
 async function stoppedMidShare(shared: Mem, land: (a: Awaited<ReturnType<typeof room>>) => void) {
   const failures = new MemoryFailures();
+  installErrorNotes(errorNotesTo(failures));         // as the runtime does: an ignored error goes to the failure log
   const a = await room('office', shared, { failures });
   await deal(a.repo);
   val(await a.ai.firstPass('d1'));
@@ -231,7 +237,7 @@ it('keeps the failure of a write that lands as the stop fires, with what was sai
   // the write that fails is the one that lets go of its claim, or the one that says this PC left
   const { failures } = await stoppedMidShare(shared, () => { shared.tear = 0; });
   expect(failures).toHaveLength(1);
-  expect(failures[0].what).toMatch(/^(releasing a check claim|leaving a check round)$/);
+  expect(failures[0].what).toMatch(/^(releasing a check claim \(round .+\)|leaving a check round)$/);
   expect(failures[0].cause).toContain('ENOSPC');
 });
 
