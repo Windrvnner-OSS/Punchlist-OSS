@@ -5,7 +5,10 @@ import { publishedName, readSealedSave, sealSave } from '../../src/backend/seale
 import { SharedFolderAdapter } from '../../src/backend/sharedFolderAdapter';
 import { documentJournal } from '../../src/backend/documentJournal';
 import { fixture, save } from './sharedFolderAdapterKit';
-import { waitedTestTimeout } from '../deadlines';
+import { processTimeout, waitedTestTimeout } from '../deadlines';
+
+// Removing 20,000 real files in the cleanup hook takes longer than the default hook deadline on Windows.
+vi.setConfig({ hookTimeout: processTimeout });
 
 function measuredFolder(folder: ReturnType<typeof fixture>['folder']) {
   let reads = 0;
