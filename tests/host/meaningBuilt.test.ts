@@ -49,7 +49,7 @@ test('the CLI emits a Node worker beside the host that reports missing model fil
   }
 }, 30_000);
 
-test('the built CLI reports unavailable local models with the ranked deal’s document coverage', async () => {
+test('the built CLI ranks documents by keyword when the local meaning model is missing', async () => {
   // Keep the built Node program and its external dependencies in the same tree.
   await mkdir('out', { recursive: true });
   const root = await mkdtemp(path.resolve('out/cli-meaning-'));
@@ -59,11 +59,9 @@ test('the built CLI reports unavailable local models with the ranked deal’s do
   const options = fixture();
   const { dealId } = await seed(options);
   const backend = composeBackend(options.backendOptions(options.folder));
-  try {
-    resultValue(await backend.docs.attach(dealId, { name: 'Agreement.pdf', bytes: pdf('The credit agreement', 1) }));
-  } finally {
-    await backend.close();
-  }
+  const { docId } = resultValue(await backend.docs.attach(dealId, {
+    name: 'Agreement.pdf', bytes: pdf('The credit agreement', 1),
+  }).finally(() => backend.close()));
   const home = { ...process.env, APPDATA: options.home, LOCALAPPDATA: options.home, PUNCHLIST_HOME: options.home };
   const host = fork(path.join(program, 'host.mjs'), [options.home, ''], {
     cwd: root, env: home, stdio: ['ignore', 'ignore', 'inherit', 'ipc'], execArgv: [],
@@ -79,11 +77,17 @@ test('the built CLI reports unavailable local models with the ranked deal’s do
       path.join(program, 'punchlist.mjs'), 'docs', '--deal', dealId, '--query', 'credit', '--format', 'json',
     ], { env: home, cwd: root });
     const result = await invoke.then(({ stdout }) => ({ code: 0, stdout }), (error) => error);
-    expect(result.code).toBe(1);
+    expect(result.code).toBe(0);
     expect(JSON.parse(result.stdout)).toMatchObject({
-      ok: false, error: {
-        message: 'The medium meaning search model files are missing.',
-        meaningIndex: { serving: null, indexed: 0, total: 1, unembedded: 1 },
+      ok: true,
+      command: 'docs',
+      deal: { id: dealId },
+      data: {
+        items: [{ docId, name: 'Agreement.pdf', folder: 'Attachments', rank: 1 }],
+        page: 1,
+        pages: 1,
+        total: 1,
+        meaningIndex: null,
       },
     });
   } finally {
