@@ -10,23 +10,26 @@ import { northService } from '../../src/backend/north';
 import { openAiService } from '../../src/backend/openai';
 import { callSignal, tokenHolder, withoutSignInRequest, withStopSignal } from '../../src/backend/signInToken';
 import { isStopCut } from '../../src/backend/stopped';
+import { deferred } from '../fixtures/deferred';
 
 const MODELS = { fast: 'small-model', standard: 'mid-model', thorough: 'large-model' };
 const question = { model: 'fast', prompt: 'q' } as const;
 
 /** A fetch that never answers and records its signal, so the test can stop the request mid-call. */
 function stalledFetch() {
+  const entered = deferred<void>();
   const seen = { calls: 0, signal: undefined as AbortSignal | null | undefined };
   const fetch = ((_url: unknown, init?: RequestInit) => {
     seen.calls++;
     seen.signal = init?.signal;
+    entered.resolve();
     // like a real fetch: an already stopped signal refuses at once
     if (init?.signal?.aborted) return Promise.reject(init.signal.reason);
     return new Promise<Response>((_, refuse) => {
       init?.signal?.addEventListener('abort', () => refuse(init.signal!.reason));
     });
   }) as typeof globalThis.fetch;
-  return { seen, fetch };
+  return { seen, fetch, entered: entered.promise };
 }
 
 const connectors = {
@@ -46,11 +49,11 @@ const connectors = {
 
 describe.each(Object.entries(connectors))('a stopped request on the %s connector', (_name, connect) => {
   it('ends the call in flight at once as unreachable, with no second attempt', async () => {
-    const { seen, fetch } = stalledFetch();
+    const { seen, fetch, entered } = stalledFetch();
     const stop = new AbortController();
     const call = withStopSignal(stop.signal, () => connect(fetch).complete(question));
     const outcome = call.catch((error: unknown) => error);
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    await entered;
     expect(seen.calls).toBe(1);
     stop.abort();
     const error = await outcome;
