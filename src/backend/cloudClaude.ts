@@ -14,7 +14,7 @@ import {
   retryDelayMs, retrying, shouldRetry,
   retryDroppedRequest, unreachableError,
 } from './requestRetry';
-import { modelGate } from './modelGate';
+import { reportBusyResponse } from './modelGate';
 import { cutIfStopped } from './stopped';
 import { callSignal, credentialFrom, type Credential, type SignInToken } from './signInToken';
 
@@ -170,9 +170,7 @@ async function request<T>(o: CloudClaudeOptions, model: string, payload: object,
     });
     if (error?.code !== 'unreachable') throw error ?? new ModelError(text, said, { status: reply.status });
     const after = retryDelayMs(reply.headers);
-    if (reply.status !== 409 && busy(reply.status) && shouldRetry(reply.status, reply.headers)) {
-      modelGate.throttled(after);
-    }
+    if (shouldRetry(reply.status, reply.headers)) reportBusyResponse(reply.status, () => after);
     const exhausted = unreachableError(`${SERVICE} could not be reached.`, new Error(`HTTP ${reply.status}: ${said}`), {
       status: reply.status, providerCode: error.providerCode, retryAfterMs: after,
     });

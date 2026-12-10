@@ -6,6 +6,7 @@
 import { indexRunEnded } from '../ports/indexProgress';
 import { indexGeneration, startCommittedIndexing } from './indexStarts';
 import { startAutomaticKeyInformation } from './actions/lookUpKeyInformation';
+import { dealValues } from './dealValues';
 import { noticeEffect } from './noticeIntents';
 import { settled } from './settled';
 import type { Store } from './store';
@@ -78,7 +79,7 @@ async function sleep(store: Store, dealId: string, ms: number) {
 // only a folder that cannot be opened is the data room; an unreachable service is not, so it is not worded as one
 const away = (kind: string) => kind === 'notFound';
 /** the "Couldn't start indexing" notice showing for each deal, so a second failure replaces it rather than adding another */
-const noticesOf = new WeakMap<Store, Map<string, number>>();
+const noticesOf = dealValues<number>();
 const stalled = (store: Store, dealId: string, on: boolean) => store.activity(({ indexStalled }) => ({
   indexStalled: on ? [...new Set([...indexStalled, dealId])] : indexStalled.filter((id) => id !== dealId),
 }));
@@ -130,8 +131,7 @@ export async function startIndexing(store: Store, dealId: string, folders: Folde
   if (!r || r.ok || announcedStarts.has(r)) return r;
   announcedStarts.add(r);
   // one notice a deal, however often it is pressed; "Retry now", since the app is already retrying by itself
-  const notices = noticesOf.get(store) ?? new Map<string, number>();
-  noticesOf.set(store, notices);
+  const notices = noticesOf(store);
   const was = notices.get(dealId);
   if (was !== undefined) store.dismissToast(was);
   notices.set(dealId, store.toast('Couldn’t start indexing', 'warn',

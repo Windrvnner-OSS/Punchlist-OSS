@@ -12,6 +12,7 @@ import { samePerson } from '../domain/names';
 import type { Store } from './store';
 import type { SyncState } from '../ports';
 import { cleanName, DEAL_NAME_MAX } from './commands/deals';
+import { dealValues } from './dealValues';
 import { startIndexing } from './indexing';
 
 const SUFFIX = ' (recovered)';
@@ -22,9 +23,9 @@ export const recoveredName = (name: string) => `${cleanName(name || 'Deal').slic
 const busy = new WeakMap<Store, Set<string>>();
 /** a copy that could not be made just now is tried again after this long, by itself */
 const AGAIN_MS = 30_000;
-const tried = new WeakMap<Store, Map<string, number>>();
-/** the notice showing for a copy that could not be made, by deal, so a second failure replaces it */
-const failedNotices = new WeakMap<Store, Map<string, number>>();
+const tried = dealValues<number>();
+/** the notice showing for a copy that could not be made, by deal, so a second failure does not add another */
+const failedNotices = dealValues<number>();
 
 /**
  * State who deleted the deal and that a copy is kept here. The deal list shows it as "<name> (recovered)".
@@ -43,8 +44,7 @@ export async function keepUnseen(store: Store, unseen: NonNullable<SyncState['un
   if (!recover || state.boot.stage !== 'ready' || !state.user) return;
   const mine = busy.get(store) ?? new Set<string>();
   busy.set(store, mine);
-  const when = tried.get(store) ?? new Map<string, number>();
-  tried.set(store, when);
+  const when = tried(store);
   for (const deal of unseen) {
     if (mine.has(deal.dealId) || store.now() - (when.get(deal.dealId) ?? -Infinity) < AGAIN_MS) continue;
     mine.add(deal.dealId);
@@ -79,8 +79,7 @@ async function keepUnseenDeal(store: Store, deal: UnseenDeal, recover: Recover, 
 }
 
 function updateRecoveryNotice(store: Store, deal: UnseenDeal, recovered: boolean) {
-  const notices = failedNotices.get(store) ?? new Map<string, number>();
-  failedNotices.set(store, notices);
+  const notices = failedNotices(store);
   const previous = notices.get(deal.dealId);
   if (recovered) {
     if (previous !== undefined) {

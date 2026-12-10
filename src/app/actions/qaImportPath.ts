@@ -1,11 +1,10 @@
 import { z } from 'zod';
 import { fail, ok, rejected, type Result } from '../../domain/result';
 import { qaLogPlace } from '../../domain/qaLogPath';
-import { sameSheetName } from '../../domain/sheets';
 import type { Mapping } from '../../domain/importExport';
 import { logTakenBy } from '../qaLog';
 import { prepareQaImport } from '../qaImport';
-import { readImportFile, settleLayout, type ImportTable } from '../transfer';
+import { readImportFile, settleLayout, validateImportLocation, type ImportTable } from '../transfer';
 import { intakeSource } from '../intakeFile';
 import { importSourceName, type ImportSource } from '../importFile';
 import type { Store } from '../store';
@@ -47,13 +46,10 @@ export async function readQaPath(store: Store, dealId: string, input: QaPath) {
   const taken = qaPathRefusal(store, dealId, file);
   if (taken) return fail(rejected(taken));
   const { sheet, headerRow, path, mapping } = input;
-  const read = await readImportFile(store, file, { sheet, headerRow });
+  const location = { sheet, headerRow };
+  const read = validateImportLocation(await readImportFile(store, file, location), location);
   if (!read.ok) return read;
   let table = read.value;
-  const otherSheet = sheet !== undefined && !sameSheetName(sheet, table.sheet);
-  if (otherSheet || (headerRow !== undefined && table.headerRow !== headerRow)) {
-    return fail(rejected('The selected worksheet or heading row is not in the file'));
-  }
   if (mapping === undefined && sheet === undefined && headerRow === undefined) {
     const proposal = await settleLayout(store, table);
     if (!proposal.ok) return proposal;
