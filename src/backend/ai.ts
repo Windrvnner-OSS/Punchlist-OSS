@@ -167,8 +167,8 @@ import { memoStages, memoUnusable, plain, unid, type MemoFinding, type MemoLine 
 export { unid } from './memoStages';
 import { SERVICE, control } from '../control';
 import {
-  causeOf, emptyReply, failure, keepFailure, namedFailure, notRead, quotaFailure, rejectedReply, unreachable,
-  unreadBecause,
+  causeOf, emptyReply, failure, keepFailure, keptAsFailed, namedFailure, notRead, quotaFailure, rejectedReply,
+  unreachable, unreadBecause,
   unreadReply,
 } from './aiFailure';
 import { KEY_INFORMATION, keyInformationReader, readReplyCheck, readSystem } from './keyInformation';
@@ -3080,10 +3080,7 @@ export function nodeAi(o: AiOptions) {
       const all = await o.repo.list('finding', dealId);
       // findings that cannot be read are not an outage of the model service: the chat's catch-up goes on (#1017)
       // kept as "failed", whatever its kind: unreadable findings are not an outage (#1017)
-      if (!all.ok) {
-        const { error } = all;
-        return fail({ kind: 'failed', message: error.message, cause: 'cause' in error ? error.cause : undefined });
-      }
+      if (!all.ok) return keptAsFailed(all.error);
       const open = all.value.map((l) => ({ rev: l.rev, ...(l.envelope.data as { id: string; title: string; workstream: string; status: string; body: string[] }) })).filter((f) => f.status === 'open');
       if (!open.length) return ok({ paragraphs: [] });
       const key = open.map((f) => `${f.id}:${f.rev}`).join('|'); const had = briefs.get(dealId); if (had?.key === key) return ok({ paragraphs: had.paragraphs });       // nothing changed: not asked again
