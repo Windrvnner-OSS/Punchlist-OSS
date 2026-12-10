@@ -3,7 +3,7 @@ import type { FailureLog } from '../ports/failures';
 import { chained, quotaKind } from '../domain/errors';
 import { errorText, fail } from '../domain/result';
 import { TOO_LONG_ASK, TOO_LONG_REPLY, UNREAD_REPLY } from './limits';
-import { writeFailureLine } from './failureLog';
+import { writeFailureLine } from './failureLine';
 import { isStopCut } from './stopCut';
 
 export const unreachable = (error: unknown) => (error as { code?: string })?.code === 'unreachable';

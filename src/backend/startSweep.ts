@@ -1,10 +1,10 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { errorChainTextWithModel } from '../domain/result';
 import type { FailureLog } from '../ports/failures';
 import { noted, notedUnless } from '../ports/errorNotes';
-import { causeOf } from './aiFailure';
-import { writeFailureLine } from './failureLog';
+import { writeFailureLine } from './failureLine';
 import { sweepLeftovers } from './leftovers';
 
 export interface StartSweepOptions {
@@ -43,7 +43,8 @@ const inside = (folder: string, parent: string) => {
 
 export async function sweepAtStart(o: StartSweepOptions): Promise<void> {
   const note = (where: string, error: unknown) => {
-    writeFailureLine(o.failures, { at: o.clock(), what: 'sweep leftovers', id: where, cause: causeOf(error) });
+    const cause = errorChainTextWithModel(error);
+    writeFailureLine(o.failures, { at: o.clock(), what: 'sweep leftovers', id: where, cause });
   };
   // the team folder holds other PCs' files: only this install's staging folders there are ever removed. Every path is
   // made physical first, so a link to the team folder cannot hide it from the exclusion.
