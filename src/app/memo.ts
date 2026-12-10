@@ -11,7 +11,7 @@ import { memoContent, type MemoItem, type Rating } from '../domain/memo';
 import { memoDocument } from '../domain/memoDoc';
 import { localYmd } from '../domain/model';
 import { AI_LABEL, control } from '../control';
-import { failureText, invalid, notFound, ok, fail, rejected, type Result } from '../domain/result';
+import { failureParts, invalid, notFound, ok, fail, rejected, type Result } from '../domain/result';
 
 /**
  * The checklist as the memo counts it: each row under the list it comes from (the first of its lists, general first, as
@@ -115,11 +115,8 @@ async function writeMissing(
     if (!written.ok) {
       const kept = pending.saved.map((done) => done.path).join(', ');
       if (!kept) return written;
-      const message = `${failureText(written.error)} (already saved: ${kept})`;
-      const failure = { ...written.error, message };
-      // The message now contains the cause. Do not render it again at the next boundary.
-      if ('cause' in failure) delete failure.cause;
-      return fail(failure);
+      const { message } = failureParts(written.error);
+      return fail({ ...written.error, message: `${message} (already saved: ${kept})` });
     }
     pending.saved.push({ path: written.value.path, format: file.format });
   }

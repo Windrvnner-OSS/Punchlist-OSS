@@ -7,6 +7,7 @@ import { MEMO_RUNNING, MEMO_STOPPED } from '../../src/app/memo';
 import { callSignal } from '../../src/backend/signInToken';
 import type { SpreadsheetCodec } from '../../src/ports';
 import { chained } from '../../src/domain/errors';
+import { render } from '../../src/cli/output';
 import { errorText, fail, failureText, ok } from '../../src/domain/result';
 import { deferred } from '../fixtures/deferred';
 import { emptyDeal, make } from './dealKit';
@@ -65,9 +66,12 @@ it('names the saved Word file when the PDF write fails and retries only the PDF 
   const cause = errorText(chained('PDF export', driver));
   writePath.mockImplementationOnce(async () => fail({ kind: 'failed', message: 'Write failed', cause }));
   const first = await MakeDealMemo.run(store, input);
-  expect(first).toMatchObject({ ok: false, error: { kind: 'failed' } });
-  expect(!first.ok && failureText(first.error)).toBe(
-    'Write failed (Stand-in (test-model): PDF export: Disk unavailable\nTry later) (already saved: /memo.docx)',
+  expect(first.ok).toBe(false);
+  if (first.ok) throw new Error('Expected the PDF write to fail');
+  const message = 'Write failed (already saved: /memo.docx)';
+  expect(JSON.parse(render('memo', null, first, 'json').text)).toMatchObject({ error: { message, cause } });
+  expect(render('memo', null, first, 'text').text).toContain(
+    `${message}\nCause: Stand-in (test-model): PDF export: Disk unavailable`,
   );
   checkPath.mockClear();
   writePath.mockClear();
