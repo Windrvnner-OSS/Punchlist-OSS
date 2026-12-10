@@ -178,7 +178,9 @@ export function northService(o: NorthOptions): NorthService {
 
   /** A refused token waits for sign-in. Busy replies and connection drops use their existing budgets. */
   async function call<T>(
-    method: string, path: string, body?: BodyInit, { json = true, continuation = false } = {},
+    method: string, path: string, body?: BodyInit, { json = true, continuation = false, model }: {
+      json?: boolean; continuation?: boolean; model?: string;
+    } = {},
   ): Promise<T> {
     const inference = path === '/v1/chat' && !continuation;
     return retrying<T>(async () => {
@@ -191,7 +193,9 @@ export function northService(o: NorthOptions): NorthService {
         if (reply.ok) raw = await reply.text();
       } catch (error) {
         const ended = cutIfStopped(unreachable(error), init.signal);
-        if (retriesDrop(error, init, inference, reply !== undefined)) return { kind: 'drop', error: ended };
+        if (retriesDrop(error, init, inference, reply !== undefined)) {
+          return { kind: 'drop', error: ended, secrets: [token] };
+        }
         throw ended;
       }
       if (raw !== undefined) return { kind: 'done', value: readJsonBody<T>(raw, [token]) };
@@ -199,7 +203,7 @@ export function northService(o: NorthOptions): NorthService {
         dropBody(reply);
         o.token.refused(token);
         const error = new ModelError(`HTTP ${reply.status}: credential refused`, undefined, { status: reply.status });
-        return { kind: 'renew', error };
+        return { kind: 'renew', error, secrets: [token] };
       }
       const e = await failure(reply, init.signal, token);
       const classified = classify({
@@ -212,8 +216,11 @@ export function northService(o: NorthOptions): NorthService {
       const error = unreachableError(e.message, e, {
         status: e.status, providerCode: e.northCode, retryAfterMs: e.retryAfterMs,
       });
-      return { kind: 'busy', error: Object.assign(error, { northCode: e.northCode }), after: e.retryAfterMs };
+      return {
+        kind: 'busy', error: Object.assign(error, { northCode: e.northCode }), after: e.retryAfterMs, secrets: [token],
+      };
     }, {
+      provider: 'north', model,
       tries: (o.busyTries ?? control.limits.busyTries) - 1, dropTries: o.dropTries ?? control.limits.dropTries,
       firstMs: REQUEST_RETRY_FIRST_MS, busyCapMs: RETRY_AFTER_MAX_MS, method, wait: o.sleep,
     });
@@ -256,10 +263,13 @@ export function northService(o: NorthOptions): NorthService {
       // a call that lists tools does not use North's agent tools (`tools` on the reference's Chat page): its own are
       // named alongside, so the files are still read
       const tools = input.tools && [...input.tools.map((t) => ({ type: 'function', function: { name: t.name, description: t.description, parameters: t.parameters } })), ...(o.hostedTools ?? []).map((name) => ({ type: 'north_tool', north_tool: { name } }))];
+      const model = pick(input.model);
       const r = await call<{ conversation_id: string; finish_reason?: string; messages?: { role?: string; content?: unknown; tool_calls?: { tool_call_id?: string | null; id?: string | null; function?: { name?: string | null; arguments?: string | null } }[] | null }[]; error?: { message?: string; error_code?: string } | null; usage?: { tokens?: { input_tokens?: number | null; output_tokens?: number | null } | null } | null }>('POST', '/v1/chat', JSON.stringify({
-        stream: false, model: pick(input.model), max_tokens: limits(input.model).output, messages, ...(input.files?.length ? { file_ids: input.files } : {}), ...(input.conversation ? { conversation: { id: input.conversation } } : {}),
+        stream: false, model, max_tokens: limits(input.model).output, messages,
+        ...(input.files?.length ? { file_ids: input.files } : {}),
+        ...(input.conversation ? { conversation: { id: input.conversation } } : {}),
         ...(tools ? { tools, tool_choice: 'REQUIRED' } : {}),
-      }), { continuation: !!input.conversation });
+      }), { continuation: !!input.conversation, model });
       const usage = r.usage?.tokens;
       const inputTokens = usage?.input_tokens;
       const outputTokens = usage?.output_tokens;

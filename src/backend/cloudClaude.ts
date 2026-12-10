@@ -1,6 +1,6 @@
 /** Claude Messages on Bedrock Runtime and Vertex publisher models. */
-import { copiedFields, expected, withoutSecrets } from '../domain/errors';
-import { errorText } from '../domain/result';
+import { expected, withoutSecrets } from '../domain/errors';
+import { redactedCause } from './requestDiagnostics';
 import aws4 from 'aws4';
 import type Anthropic from '@anthropic-ai/sdk';
 import { SERVICE, control } from '../control';
@@ -129,20 +129,6 @@ async function readReply(
   return { reply, raw, trouble };
 }
 
-/** A transport error may echo credentials in any cause. Keep only redacted text and classification. */
-function redactedCause(error: unknown, secrets: string[], seen = new Set<unknown>()): Error {
-  seen.add(error);
-  const cause = (error as { cause?: unknown } | null | undefined)?.cause;
-  const nested = cause !== undefined && !seen.has(cause) ? { cause: redactedCause(cause, secrets, seen) } : undefined;
-  const clean = new Error(withoutSecrets(errorText(error), secrets), nested);
-  for (const [key, value] of Object.entries(copiedFields(error))) {
-    if (typeof value === 'string') Object.assign(clean, { [key]: withoutSecrets(value, secrets) });
-    // Runtime errors can carry objects even where the known fields are typed as scalars.
-    if (typeof value === 'number' || typeof value === 'boolean') Object.assign(clean, { [key]: value });
-  }
-  return clean;
-}
-
 /** A response's text, and the error that stopped the optional text of a refusal from being read. */
 async function readCloudText(
   reply: Response, provider: Route['provider'],
@@ -165,8 +151,11 @@ async function request<T>(o: CloudClaudeOptions, model: string, payload: object,
     const headers = authHeaders(o.route, url, body, credential);
     const secrets = secretsOf(credential);
     const { reply, raw, trouble } = await readReply(go, url, headers, body, count, o.route.provider, secrets);
+    if (!reply) {
+      const error = unreachableError(`${SERVICE} could not be reached.`, redactedCause(trouble, secrets));
+      return { kind: 'drop', error, secrets };
+    }
     const dropped = trouble === undefined ? undefined : withoutSecrets(causeOf(trouble), secrets);
-    if (!reply) return { kind: 'drop', error: unreachableError(`${SERVICE} could not be reached.`, dropped) };
     if (reply.ok) return { kind: 'done', value: readJsonBody<T>(raw, secrets) };
     const unread = dropped === undefined ? '' : `(its text could not be read: ${dropped})`;
     const said = withoutSecrets(raw || (reply.headers.get('x-amzn-errortype') ?? '') || unread, secrets);
@@ -174,7 +163,7 @@ async function request<T>(o: CloudClaudeOptions, model: string, payload: object,
     if (refused(o.route.provider, reply, raw)) {
       o.key.refused(credential.token);
       const error = new ModelError(text, said, { status: reply.status });
-      return { kind: 'renew', error, reset: true };
+      return { kind: 'renew', error, reset: true, secrets };
     }
     const envelope = errorEnvelope(raw);
     const providerCode = o.route.provider === 'bedrock'
@@ -192,8 +181,10 @@ async function request<T>(o: CloudClaudeOptions, model: string, payload: object,
     const exhausted = unreachableError(`${SERVICE} could not be reached.`, new Error(`HTTP ${reply.status}: ${said}`), {
       status: reply.status, providerCode: error.providerCode, retryAfterMs: after,
     });
-    return { kind: 'busy', error: exhausted, after };
-  }, { tries: control.limits.aiRetries, firstMs: o.retryMs ?? REQUEST_RETRY_FIRST_MS });
+    return { kind: 'busy', error: exhausted, after, secrets };
+  }, {
+    provider: o.route.provider, model, tries: control.limits.aiRetries, firstMs: o.retryMs ?? REQUEST_RETRY_FIRST_MS,
+  });
 }
 
 /** The secrets of a credential: its token and, for a signed-in role, each of the role's own values. */

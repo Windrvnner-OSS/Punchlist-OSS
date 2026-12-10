@@ -135,13 +135,18 @@ export const errorText = (error: unknown): string => {
 };
 
 function* errorChain(error: unknown): Generator<unknown> {
-  const seen = new Set<unknown>([error]);
-  yield error;
-  let inner = (error as { cause?: unknown } | null)?.cause;
-  while (inner !== undefined && !seen.has(inner)) {
-    seen.add(inner);
-    yield inner;
-    inner = (inner as { cause?: unknown } | null)?.cause;
+  const seen = new Set<unknown>();
+  const pending = [error];
+  while (pending.length > 0) {
+    const entry = pending.pop();
+    if (seen.has(entry)) continue;
+    seen.add(entry);
+    yield entry;
+    if (entry instanceof AggregateError) {
+      for (let index = entry.errors.length - 1; index >= 0; index--) pending.push(entry.errors[index]);
+    }
+    const cause = (entry as { cause?: unknown } | null)?.cause;
+    if (cause !== undefined) pending.push(cause);
   }
 }
 
