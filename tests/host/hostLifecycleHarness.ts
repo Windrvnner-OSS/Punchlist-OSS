@@ -292,7 +292,8 @@ export async function processHost(
   server.close();
   await beforeHello?.(control);
   const hello = await Promise.race([ipc.next('bootstrap'), callerExit.then(died)]);
-  expect(hello).toMatchObject({ ok: true });
+  // The host's own failure (kind, message) is part of the assertion text, never hidden behind "{ …(2) }".
+  expect(hello, JSON.stringify(hello)).toMatchObject({ ok: true });
   const command = async (kind: string, value?: unknown) => {
     control.send('command', { kind, value });
     if (kind !== 'close') await control.next('ack');
