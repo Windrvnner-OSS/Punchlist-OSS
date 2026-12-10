@@ -9,21 +9,14 @@ import type { ConversationEvent, ConversationFollowUp, ConversationFollowUpInput
 import { noted } from '../ports/errorNotes';
 import { ConversationDeliveryLog, type ConversationFolders } from './conversationDelivery';
 import { suggestionLog } from './conversationLogSuggestions';
-import { conversationRows, sealConversation, type LineHeader, type MessageLine } from './conversationSave';
+import { conversationRows, sealConversation, type MessageLine } from './conversationSave';
 import {
   compareConversationVersions, conversationEventKey, nextConversationOrder, projectConversation,
 } from './conversationReplay';
-import { compareLines } from './journalOrder';
+import { validConversationOrder } from './journalOrder';
 import type { SealedSave } from './sealedSave';
 
 type ConversationLogOptions = ConversationFolders & { user: () => string; clock?: () => string; pollMs?: number };
-
-function later(left: LineHeader, right: LineHeader): boolean {
-  const order = (row: LineHeader) => ({
-    order: Number.isSafeInteger(row.order) && row.order >= 0 ? row.order : -Infinity, at: row.at, pc: row.event.id,
-  });
-  return (compareLines(order(left), order(right)) || left.event.digest.localeCompare(right.event.digest)) > 0;
-}
 
 function loaded<Value>(read: () => Value): Result<Value> {
   try {
@@ -42,7 +35,8 @@ class ConversationReplay {
   private readonly messagesByEvent = new Map<string, MessageLine>();
   private readonly savedObjects = new WeakMap<KeptMessage, ConversationEvent>();
   private readonly floor = new Map<string, number>();
-  readonly suggestions = suggestionLog(later);
+  readonly suggestions = suggestionLog();
+  readonly readFailures = new Set<string>();
   changed = false;
 
   matchesPerson(person: string): boolean {
@@ -58,6 +52,7 @@ class ConversationReplay {
     this.messagesByEvent.clear();
     this.missing.clear();
     this.floor.clear();
+    this.readFailures.clear();
     this.suggestions.clear();
     this.changed = true;
     return true;
@@ -70,8 +65,24 @@ class ConversationReplay {
   take(save: SealedSave, person: string) {
     if (this.saves.has(save.sealedDigest)) return;
     this.saves.add(save.sealedDigest);
-    for (const row of conversationRows(save, person)) {
-      if (Number.isSafeInteger(row.order) && row.order >= 0) {
+    try {
+      this.replayRows(save, person);
+    } catch (error) {
+      this.recordReadFailure(save, error);
+    }
+  }
+
+  private recordReadFailure(save: SealedSave, error: unknown) {
+    const cause = chained(`Replaying conversation save ${save.saveId}`, error);
+    this.readFailures.add(errorChainTextWithModel(cause));
+    noted(cause, 'reading conversation history');
+    this.changed = true;
+  }
+
+  private replayRows(save: SealedSave, person: string) {
+    const rows = conversationRows(save, person, (error) => this.recordReadFailure(save, error));
+    for (const row of rows) {
+      if (validConversationOrder(row.order)) {
         this.floor.set(row.key, Math.max(this.floor.get(row.key) ?? 0, row.order));
       }
       if ('s' in row) this.suggestions.take(row);
@@ -88,7 +99,7 @@ class ConversationReplay {
     const key = conversationEventKey(row.event);
     this.messagesByEvent.set(key, row);
     this.missing.delete(key);
-    if (row.replaces && Number.isSafeInteger(row.order) && row.order >= 0) {
+    if (row.replaces && validConversationOrder(row.order)) {
       const target = conversationEventKey(row.replaces);
       if (!this.messagesByEvent.has(target)) this.missing.add(target);
     }
@@ -130,11 +141,11 @@ class ConversationReplay {
   }
 
   incomplete() {
-    return this.missing.size > 0;
+    return this.missing.size > 0 || this.readFailures.size > 0;
   }
 
   nextOrder(key: string) {
-    return nextConversationOrder([], this.floor.get(key));
+    return nextConversationOrder(this.floor.get(key));
   }
 
   newMessages(key: string, messages: KeptMessage[]) {
@@ -187,16 +198,6 @@ function watchLog(poll: () => boolean, pollMs: number) {
   };
 }
 
-function take(replay: ConversationReplay, saves: SealedSave[], person: string) {
-  for (const save of saves) {
-    try {
-      replay.take(save, person);
-    } catch (error) {
-      noted(error, `replaying conversation save ${save.saveId}`);
-    }
-  }
-}
-
 function readyFollowUps(replay: ConversationReplay, delivery: ConversationDeliveryLog, person: string) {
   return delivery.followUps(person).some((job) => replay.provesFollowUp(job) && (
     (job.input.taken.length > 0 && delivery.followUpStatus(job.id, 'taken') === 'ready') ||
@@ -212,7 +213,7 @@ function conversationSession(options: ConversationLogOptions) {
 
   function refresh(explicit = false, person = options.user()) {
     replay.forPerson(person);
-    take(replay, delivery.refresh(explicit), person);
+    for (const save of delivery.refresh(explicit)) replay.take(save, person);
     const status = JSON.stringify(deliveryStatus());
     if (status !== lastStatus) replay.changed = true;
     lastStatus = status;
@@ -220,12 +221,16 @@ function conversationSession(options: ConversationLogOptions) {
 
   function refreshNewPeers() {
     const person = options.user();
-    take(replay, delivery.discoverPeerSaves((digest) => replay.knows(digest)), person);
+    for (const save of delivery.discoverPeerSaves((digest) => replay.knows(digest))) replay.take(save, person);
   }
 
   function deliveryStatus() {
     const status = delivery.status(options.user());
-    return { ...status, incomplete: status.incomplete || replay.incomplete() };
+    const causes = [...new Set([...(status.causes ?? []), ...replay.readFailures])];
+    return {
+      ...status, incomplete: status.incomplete || replay.incomplete(),
+      ...(causes.length ? { causes } : {}),
+    };
   }
 
   function poll() {
@@ -281,30 +286,34 @@ function followUpPort(
   };
 }
 
+function saveSuggestion(
+  session: Pick<ReturnType<typeof conversationSession>, 'refreshNewPeers' | 'replay' | 'save'>,
+  key: string, entry: SuggestedEntry, mode?: 'copy',
+) {
+  const { refreshNewPeers, replay, save } = session;
+  const suggestion = decodeSuggested(entry);
+  if (!suggestion) return fail({ kind: 'failed', message: 'The conversation suggestion could not be read.' });
+  let existing: SuggestedEntry | undefined;
+  const result = save(key, () => {
+    if (mode === 'copy') refreshNewPeers();
+    const previous = mode === 'copy' ? replay.suggestions.pair(key, suggestion) : undefined;
+    if (previous && !missingCopiedFact(previous, suggestion)) {
+      existing = previous;
+      return [];
+    }
+    return [mode === 'copy' ? { s: suggestion, copy: true } : { s: suggestion }];
+  });
+  return result.ok && existing ? { ...result, existing } : result;
+}
+
 export function conversationLog(options: ConversationLogOptions): ConversationLog {
   const { refresh, refreshNewPeers, deliveryStatus, poll, save, replay, delivery } = conversationSession(options);
 
-  async function saveSuggested(key: string, entry: SuggestedEntry, mode?: 'copy') {
-    const suggestion = decodeSuggested(entry);
-    if (!suggestion) return fail({ kind: 'failed', message: 'The conversation suggestion could not be read.' });
-    let existing: SuggestedEntry | undefined;
-    const result = save(key, () => {
-      if (mode === 'copy') refreshNewPeers();
-      const previous = mode === 'copy' ? replay.suggestions.pair(key, suggestion) : undefined;
-      if (previous && !missingCopiedFact(previous, suggestion)) {
-        existing = previous;
-        return [];
-      }
-      return [mode === 'copy' ? { s: suggestion, copy: true } : { s: suggestion }];
-    });
-    return result.ok && existing ? { ...result, existing } : result;
-  }
-
   return {
     ...followUpPort(options, { refresh, replay, delivery }),
-    async history(key) {
+    async history(key, refreshFirst = true) {
       return loaded(() => {
-        refresh();
+        if (refreshFirst) refresh();
         return replay.history(key);
       });
     },
@@ -312,6 +321,12 @@ export function conversationLog(options: ConversationLogOptions): ConversationLo
       return loaded(() => {
         refresh();
         return replay.threads();
+      });
+    },
+    async loadSnapshot() {
+      return loaded(() => {
+        refresh();
+        return { threads: replay.threads(), suggestions: replay.suggestions.read() };
       });
     },
     async loadSuggested() {
@@ -329,7 +344,7 @@ export function conversationLog(options: ConversationLogOptions): ConversationLo
         return row;
       }), (sealed) => replay.rememberInputs(sealed, inputs), person, followUp);
     },
-    saveSuggested,
+    saveSuggested: async (key, entry, mode) => saveSuggestion({ refreshNewPeers, replay, save }, key, entry, mode),
     delivery: deliveryStatus,
     async checkDelivery() {
       return loaded(() => {

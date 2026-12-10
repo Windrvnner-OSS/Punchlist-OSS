@@ -1,7 +1,12 @@
-type OrderedLine = { order?: number; at: string; pc: string };
+type OrderedLine = { order?: number; at?: string; pc: string };
+
+/** A conversation counter is not a timestamp. Invalid counters cannot advance the stream. */
+export function validConversationOrder(order: number): boolean {
+  return Number.isSafeInteger(order) && order >= 0;
+}
 
 export function journalOrder(line: OrderedLine): number {
-  const order = line.order ?? Date.parse(line.at);
+  const order = line.order ?? Date.parse(line.at ?? '');
   // Keep undated observations in replay without letting them invalidate the journal watermark (#1933).
   return Number.isFinite(order) ? order : -Infinity;
 }

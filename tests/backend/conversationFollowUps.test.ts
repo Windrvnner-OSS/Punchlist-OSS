@@ -75,3 +75,23 @@ it('keeps a completion visible but holds its follow-up until the exact pending v
   writer.close();
   copy.close();
 });
+
+it('holds a follow-up when the exact predecessor is an already completed AI reply', async () => {
+  const { folder, privateFolder, shared } = fixture();
+  const writer = conversationLog({
+    shared: folder, local: privateFolder, binding: shared, user: () => 'reader',
+    install: { id: 'writer', owns: () => true },
+  });
+  const key = 'deal:d1:c1';
+  const done: KeptMessage = { id: 'reply', role: 'ai', state: 'done', text: 'Original', at: '2026-01-01' };
+  resultValue(await writer.save(key, [done]));
+  resultValue(await writer.save(key, [{ ...done, text: 'Correction', replaces: writer.savedEvent(done)! }], 'reader', {
+    dealId: 'd1', taken: ['When is payment due?'], suggestions: [],
+  }));
+  const [job] = writer.followUps!();
+  expect(resultValue(await writer.history(key))[0].supersededBy).toEqual([job.message.event]);
+  expect(writer.followUpStatus!(job.id, 'taken')).toBe('held');
+  const dispatch = vi.fn(async () => {});
+  expect(await writer.dispatchFollowUp!(job.id, 'taken', dispatch)).toBe(false);
+  expect(dispatch).not.toHaveBeenCalled();
+});

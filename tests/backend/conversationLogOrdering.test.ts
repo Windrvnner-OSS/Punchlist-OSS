@@ -2,6 +2,8 @@
 import { expect, it } from 'vitest';
 import { merged, unanswered } from '../../src/app/threads';
 import { conversationLog } from '../../src/backend/conversationLog';
+import { sealConversation } from '../../src/backend/conversationSave';
+import { publishedName } from '../../src/backend/sealedSave';
 import { resultValue } from '../../src/domain/result';
 import type { KeptMessage } from '../../src/ports';
 import { Mem } from './reviewKit';
@@ -35,4 +37,18 @@ it('keeps separate same-ID saves visible without an explicit replacement link', 
   await open('second').save(key, [msg('reply', 'ai', 'Second version', clock())]);
   expect(resultValue(await open('reader').load())[key].map((message) => message.text))
     .toEqual(['First version', 'Second version']);
+});
+
+it('refuses a write after replaying the last safe counter from a suggestion', async () => {
+  const shared = new Mem();
+  const key = 'all:exhausted';
+  const last = sealConversation('test', key, clock(), [
+    { s: { answer: 'reply', question: 'question', text: 'Is it signed?', proposed: true, order: 0 } },
+  ], Number.MAX_SAFE_INTEGER);
+  shared.publishExclusiveBytes(publishedName(last), last.bytes);
+  const store = conversationLog({ shared, local: new Mem(), binding: 'fixture', user: () => 'test', clock });
+  const result = await store.save(key, [msg('reply', 'ai', 'Must not wrap the counter', clock())]);
+  expect(result).toMatchObject({ ok: false, error: { message: expect.stringMatching(/counter exhausted/i) } });
+  expect(shared.list()).toContain(publishedName(last));
+  expect(shared.list()).toHaveLength(1);
 });

@@ -1,5 +1,5 @@
 import type { ConversationEvent, KeptMessage } from '../ports/conversations';
-import { compareLines } from './journalOrder';
+import { compareLines, validConversationOrder } from './journalOrder';
 
 export type ConversationVersion = {
   event: ConversationEvent;
@@ -10,24 +10,20 @@ export type ConversationVersion = {
 
 export const conversationEventKey = ({ id, digest }: ConversationEvent) => JSON.stringify([id, digest]);
 
-export function validConversationOrder(order: number): boolean {
-  return Number.isSafeInteger(order) && order >= 0;
-}
-
-export function nextConversationOrder(events: Iterable<Pick<ConversationVersion, 'order'>>, reserved = 0): number {
-  let floor = reserved;
-  for (const { order } of events) {
-    if (validConversationOrder(order)) floor = Math.max(floor, order);
-  }
+export function nextConversationOrder(floor = 0): number {
   if (floor === Number.MAX_SAFE_INTEGER) throw new Error('Conversation counter exhausted');
   return floor + 1;
 }
 
-export function compareConversationVersions(left: ConversationVersion, right: ConversationVersion): number {
-  return compareLines(
-    { order: validConversationOrder(left.order) ? left.order : -Infinity, at: left.message.at, pc: left.event.id },
-    { order: validConversationOrder(right.order) ? right.order : -Infinity, at: right.message.at, pc: right.event.id },
-  ) || (left.event.digest < right.event.digest ? -1 : left.event.digest > right.event.digest ? 1 : 0);
+type OrderedEvent = Pick<ConversationVersion, 'event' | 'order'>;
+
+function conversationOrder({ order, event }: OrderedEvent) {
+  return { order: validConversationOrder(order) ? order : -Infinity, pc: event.id };
+}
+
+export function compareConversationVersions(left: OrderedEvent, right: OrderedEvent): number {
+  return compareLines(conversationOrder(left), conversationOrder(right))
+    || (left.event.digest < right.event.digest ? -1 : left.event.digest > right.event.digest ? 1 : 0);
 }
 
 function replacementLinks(versions: Map<string, ConversationVersion>) {

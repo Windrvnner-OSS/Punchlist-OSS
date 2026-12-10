@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { expect, it } from 'vitest';
-import { nextConversationOrder, projectConversation } from '../../src/backend/conversationReplay';
+import { projectConversation } from '../../src/backend/conversationReplay';
 import type { ConversationVersion } from '../../src/backend/conversationReplay';
 
 function version(id: string, digest: string, order: number, text: string): ConversationVersion {
@@ -28,11 +28,9 @@ it('ignores cyclic and cross-message links without hiding verified text', () => 
   expect(projectConversation([original, unrelated]).visible).toEqual([original, unrelated]);
 });
 
-it('orders a deal-scale stream by counters, keeps invalid orders visible, and rejects exhaustion', () => {
+it('orders a deal-scale stream by counters, keeps invalid orders visible', () => {
   const rows = Array.from({ length: 2500 }, (_, index) =>
     version('message', String(index), index + 1, String(index)));
   const invalid = version('invalid', 'invalid', Number.MAX_SAFE_INTEGER + 1, 'Invalid order');
   expect(projectConversation([invalid, ...[...rows].reverse()]).visible).toEqual([invalid, ...rows]);
-  expect(nextConversationOrder([invalid, ...rows, wrong])).toBe(2501);
-  expect(() => nextConversationOrder([version('last', 'last', Number.MAX_SAFE_INTEGER, '')])).toThrow(/exhausted/i);
 });

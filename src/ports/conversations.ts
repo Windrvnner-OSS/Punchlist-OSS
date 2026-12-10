@@ -49,7 +49,11 @@ export type AnswerOffer =
  * (`conversationLog.ts`). Without this port, the Store keeps them in local storage
  * (`localConversations` in `app/threads.ts`). Each read returns the signed-in person's history.
  */
-export type ConversationDelivery = { pending: { id: string; cause?: string }[]; incomplete: boolean };
+export type ConversationDelivery = {
+  pending: { id: string; cause?: string }[];
+  incomplete: boolean;
+  causes?: string[];
+};
 
 export type ConversationHistory = {
   message: KeptMessage;
@@ -70,15 +74,20 @@ export type ConversationFollowUp = {
   replaces: ConversationEvent;
 };
 
+type ConversationThreads = Record<string, KeptMessage[]>;
+type ConversationSuggestions = Record<string, SuggestedEntry[]>;
+
 export interface ConversationStore {
   followUps?(): ConversationFollowUp[];
   followUpStatus?(id: string, effect: 'taken' | 'suggestions'): 'done' | 'held' | 'ready';
   dispatchFollowUp?(id: string, effect: 'taken' | 'suggestions', run: () => Promise<void>): Promise<boolean>;
-  history?(key: string): Promise<Result<ConversationHistory[]>>;
+  history?(key: string, refresh?: boolean): Promise<Result<ConversationHistory[]>>;
   delivery?(): ConversationDelivery;
   checkDelivery?(): Promise<Result<ConversationDelivery>>;
   /** every conversation of the person signed in, by conversation key, oldest message first */
-  load(): Promise<Result<Record<string, KeptMessage[]>>>;
+  load(): Promise<Result<ConversationThreads>>;
+  /** Read both projections in one poll so they share the same delivery status. */
+  loadSnapshot?(): Promise<Result<{ threads: ConversationThreads; suggestions: ConversationSuggestions }>>;
   /**
    * Keep new or changed messages, including pending replies. An answer may finish under its original account.
    * A shared-folder refusal carries `keptLocally` when every line committed in the PC copy.
@@ -93,7 +102,7 @@ export interface ConversationStore {
     existing?: SuggestedEntry;
   }>;
   /** The signed-in person's folded suggestion facts, by conversation key. */
-  loadSuggested(): Promise<Result<Record<string, SuggestedEntry[]>>>;
+  loadSuggested(): Promise<Result<ConversationSuggestions>>;
   /** another PC added to the person's conversations; returns a function that stops listening */
   watch?(onChange: () => void): () => void;
 }
