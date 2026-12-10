@@ -363,7 +363,7 @@ describe('the firm’s checklist and each deal’s items', () => {
     expect((await B.store.dispatch(SetItemsOff, { dealId: id, on: [iid] })).ok).toBe(true);
     await syncAll(A, B); await A.store.retryDeal(id);
     const c = A.store.get().conflicts[iid]; expect(c?.versions.length).toBe(2);
-    expect(conflictLabel(A.store.get(), c)).toBe('The checklist item “Insurance is in place”');
+    expect(conflictLabel(A.store.get(), c)).toBe(`The checklist item “Insurance is in place” (${iid})`);
     const blocked = await A.store.dispatch(SetItemsOff, { dealId: id, ...(A.store.get().items[iid].off ? { on: [iid] } : { off: [iid] }) });
     expect(!blocked.ok && blocked.error.message).toMatch(/Two versions\. Choose one first|two versions/i);
     const on = c.versions.find((v) => (v.data as any)?.off === false)!;
