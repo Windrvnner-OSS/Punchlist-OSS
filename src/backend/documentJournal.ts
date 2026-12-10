@@ -3,7 +3,7 @@ import path from 'node:path';
 import type { DocLine, DocPlace, DocRecord, DocumentsOptions } from './documents';
 import type { Folder } from './logRepository';
 import { appendOwn, dealFiles, healOwn, wholeLines } from './ownFile';
-import { copyPlace, takeDescription, takeSend, takeTimes } from './placeTimes';
+import { copyPlace, takeDescription, takeRelations, takeSend, takeTimes } from './placeTimes';
 import { ULID } from '../domain/model';
 import { expected } from '../domain/errors';
 import { punchlistJournal } from './punchlistFolderFault';
@@ -156,6 +156,7 @@ function applyObservation(journal: Journal, line: DocLine) {
   takeContent(record, line, observed);
   takeSightings(record, sight.places, observed);
   takeDescription(record, line);
+  takeRelations(record, line);
   takeSend(record, line);
   if (line.tried !== undefined && record.summary === undefined && line.tried >= (record.undescribed?.tries ?? 0)) {
     record.undescribed = { tries: line.tried, at: line.at };

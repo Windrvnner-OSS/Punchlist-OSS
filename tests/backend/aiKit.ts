@@ -135,6 +135,7 @@ type SetupMore = Partial<AiOptions> & {
   pickFor?: Reply;
   query?: Reply;
   fill?: Reply;
+  relate?: boolean;
   describes?: boolean | 'here';
   describe?: Reply;
   wordIndex?: WordIndex;
@@ -175,7 +176,7 @@ function nodeAiFor({ svc, docs, keeper, usage, options }: {
 
 function docsFor(
   recs: Record<string, DocRecord[]>,
-  { describes, wordIndex, changes, notes, deckComments, pageText, wanted, clock: now }: SetupMore,
+  { describes, relate, wordIndex, changes, notes, deckComments, pageText, wanted, clock: now }: SetupMore,
 ): AiDocs {
   const docs: AiDocs = {
     ...(wordIndex ? { wordIndex } : {}),
@@ -197,6 +198,20 @@ function docsFor(
         if (record.docId !== id || record.summary !== undefined) return record;
         const { undescribed: _unused, ...rest } = record;
         return { ...rest, ...description };
+      });
+    };
+  }
+  if (relate) {
+    docs.relate = (dealId, id, relations, relationRound) => {
+      recs[dealId] = recs[dealId].map((record) => {
+        if (record.docId !== id) return record;
+        const { relationAttempt: _attempt, ...rest } = record;
+        return { ...rest, relations, relationRound };
+      });
+    };
+    docs.unrelated = (dealId, id, relationRound) => {
+      recs[dealId] = recs[dealId].map((record) => record.docId !== id ? record : {
+        ...record, relationRound, relationAttempt: { tries: (record.relationAttempt?.tries ?? 0) + 1, at: (now ?? clock)() },
       });
     };
   }
@@ -243,6 +258,7 @@ export function setup(
     verify = () => ({ stands: true }),
     hears = () => ({ affected: [] }),
     describes = false,
+    relate,
     describe = (c: Call) => ({
       summary: `This is ${/Describe the document (.*)\.\n/.exec(c.prompt)![1]}.`,
       keywords: ['described'],
@@ -272,7 +288,7 @@ export function setup(
   if (!talks) (svc as { converse?: unknown }).converse = undefined;
   const keeper = new StoreKeeper(svc, new Mem(), { recheckMs: 0, clock });
   const docs = docsFor(recs, {
-    describes, wordIndex, changes, notes, deckComments, pageText, wanted: more.wanted, clock: more.clock,
+    describes, relate, wordIndex, changes, notes, deckComments, pageText, wanted: more.wanted, clock: more.clock,
   });
   const { ai, repo, trace, announced } = nodeAiFor({ svc, docs, keeper, usage, options });
   return {

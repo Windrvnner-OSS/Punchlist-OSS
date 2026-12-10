@@ -51,9 +51,10 @@ export async function describeQueue(
       noted(error, 'describing a group of documents');
       // the service cannot be reached, or a description could not be kept: stop here
       for (const id of [...group, ...ids.splice(0)]) settled(id);
-      break;
+      return false;
     }
   }
+  return true;
 }
 
 /**
@@ -105,4 +106,66 @@ async function triedForDescription<T>(
     port.keptFailure('description', id, e);
     return undefined;
   }
+}
+
+interface SchedulePort {
+  eligible(dealId: string, record: DocRecord, now: number): boolean;
+  hold(dealId: string, id: string): void;
+  unhold(dealId: string, id: string): void;
+  canDescribe(): boolean;
+  canRelate(): boolean;
+  relate(dealId: string, ids: string[], tried: Set<string>, admitOnly: boolean): Promise<void>;
+  start(dealId: string, work: () => Promise<void>): Promise<void>;
+  now(): number;
+  stopped(): boolean;
+}
+
+type Queued = { ids: string[]; relations: Set<string>; run: Promise<void> | null };
+
+export function descriptionSchedule(describing: DescriptionPort, port: SchedulePort) {
+  const waiting = new Map<string, Queued>();
+
+  async function work(dealId: string, queue: Queued) {
+    await null;
+    const tried = new Set<string>();
+    const settled = (id: string) => port.unhold(dealId, id);
+    try {
+      do {
+        const complete = await describeQueue(describing, dealId, queue.ids, settled);
+        const ids = [...queue.relations];
+        queue.relations.clear();
+        if (port.canRelate()) await port.relate(dealId, ids, tried, !complete);
+      } while ((queue.ids.length || queue.relations.size) && !port.stopped());
+    } finally {
+      for (const id of queue.ids) settled(id);
+      waiting.delete(dealId);
+    }
+  }
+
+  function enqueue(dealId: string, descriptions: string[], relations: string[]) {
+    const queue = waiting.get(dealId) ?? { ids: [], relations: new Set<string>(), run: null };
+    waiting.set(dealId, queue);
+    for (const id of descriptions) port.hold(dealId, id);
+    queue.ids.push(...descriptions);
+    for (const id of relations) queue.relations.add(id);
+    queue.run ??= port.start(dealId, () => work(dealId, queue));
+  }
+
+  return {
+    describeSoon(dealId: string, ids: string[]) {
+      if (!port.canDescribe()) return;
+      const records = new Map(describing.records(dealId).map((record) => [record.docId, record]));
+      const now = port.now();
+      const descriptions = [...new Set(ids)].filter((id) => {
+        const record = records.get(id);
+        return !!record && port.eligible(dealId, record, now);
+      });
+      const relations = port.canRelate() ? ids : [];
+      if (descriptions.length || relations.length) enqueue(dealId, descriptions, relations);
+    },
+    relateSoon(dealId: string, ids: string[]) {
+      if (port.canRelate()) enqueue(dealId, [], ids);
+    },
+    described: (dealId: string) => waiting.get(dealId)?.run ?? Promise.resolve(),
+  };
 }

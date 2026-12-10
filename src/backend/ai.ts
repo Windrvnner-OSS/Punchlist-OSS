@@ -70,7 +70,9 @@ import { readAfterEachAnswer } from './openCheck';
 import { roundFor, workShare, type CheckRoundPort } from './checkRoundJoin';
 import { roundYield } from './checkRoundYield';
 import { refusedCheck, type CheckRefusalPort } from './checkRefusal';
-import { describeQueue, descriptionClaim, type DescriptionPort } from './descriptionRound';
+import { checkedRelations, documentRelationRead } from './relationRead';
+import { relationRounds } from './relationRound';
+import { descriptionClaim, descriptionSchedule, type DescriptionPort } from './descriptionRound';
 import type { UsageRun } from '../ports/usage';
 import { addUse } from './usageCount';
 import { usageRecorder, usageWhenOn } from './usageRecorder';
@@ -91,7 +93,7 @@ import { meaningRecords } from './meaningRecords';
 import type { MeaningSearch } from './meaningSearch';
 import { documentNeighbours, neighbourRecords } from './documentNeighbours';
 import { emptyMeaningRanking, rankChatDocuments, rankMeaning, type DocumentRanking } from './meaningRanking';
-import type { DocPlace, DocRecord, Review } from './documents';
+import type { DocPlace, DocRecord, DocumentRelations, Review } from './documents';
 import { unreadableMark } from './placeTimes';
 import { keepFamiliesTogether, statedOf } from './draftOrder';
 import type { Folder } from './logRepository';
@@ -190,7 +192,7 @@ import {
 import { awayReason, closedWhy, heldCheckGroup, isAway } from './checkAway';
 import { PunchlistFolderFault, punchlistJournal } from './punchlistFolderFault';
 import { retrier, type RetryOptions } from './retry';
-import { asData, asRecord, asRecords, TRANSCRIPT_PREFIX, withDataRule } from './documentData';
+import { asData, asRecord, asRecords, DATA_RULE, TRANSCRIPT_PREFIX, withDataRule } from './documentData';
 import { earlierQuestionSearch } from './earlierQuestionSearch';
 import { scopeRule } from './partyScope';
 import { citedLabels, scopeVerdict, UNLABELED_REASONS } from './partyScopeVerdict';
@@ -241,6 +243,8 @@ export interface AiDocs {
   describe?(dealId: string, docId: string, review: Review): void;
   /** note a failed try to describe a document, so that every PC counts it; without it the tries are counted for this run of the app only */
   undescribed?(dealId: string, docId: string): void;
+  relate?(dealId: string, docId: string, relations: DocumentRelations, round?: string[]): void;
+  unrelated?(dealId: string, docId: string, round?: string[]): void;
   /** this PC's index of every word in each document; without it a document is found by its path, most-used words and summary */
   wordIndex?: WordIndex;
   /** whether this PC is indexing the deal's folders now; without it, never */
@@ -853,7 +857,7 @@ export function nodeAi(o: AiOptions) {
 
   /** a reply that failed, nothing in it or what its caller cannot use (#1105), is asked again (retry.ts) */
   const complete = async ({ kind, split: _split, unusable, first, why, ...input }: Ask): Promise<string> => {
-    const b = kind === 'describe' ? undefined : budget.getStore();
+    const b = kind === 'describe' || kind === 'relation' ? undefined : budget.getStore();
     // each try is counted in the usage log and against a search's calls, since each is paid for; a search out of calls is not asked again
     // a call whose last reply failed says why when it asks again: ids it was not given, or text over the target (#1665)
     const tries = reasonedTries(first);
@@ -1519,7 +1523,6 @@ export function nodeAi(o: AiOptions) {
   }
   const asked = new Set<string>();                                               // documents queued or being described now
   const failed = new Map<string, { tries: number; at: string }>();               // failures seen by this run of the app, for when there is nowhere shared to count them
-  const waiting = new Map<string, { ids: string[]; run: Promise<void> | null }>();
   const descriptionKey = (dealId: string, docId: string) => `${dealId}/${docId}`;
   /** whether a document may be described now: no description, not queued, and not resting after failed tries */
   function canDescribe(dealId: string, r: DocRecord, now: number): boolean {
@@ -1551,41 +1554,24 @@ export function nodeAi(o: AiOptions) {
     review, describe: (dealId, id, r) => o.docs.describe!(dealId, id, r), missed: missedDescription, unreachable,
     keptFailure,
   };
-  /**
-   * Have these documents described, if they have not been: in the background, a few at a time, as a run of its own in
-   * the usage log. Nothing waits for it unless it asks to (`described`).
-   *
-   * A document the model gives nothing usable for, or that cannot be sent, is tried again only when it is next read,
-   * and only after a rest (`timings.describeRest` after the first failure, five times as long after each
-   * further one). After `limits.describeTries` failures it is not asked
-   * about again, on any PC: it is still found by its path and its words. A service that cannot be reached is not a
-   * failure of the document: the round stops, and what was left is queued again the next time it is read.
-   */
-  function describeSoon(dealId: string, docIds: string[]) {
-    if (!o.docs.describe) return;
-    const recs = new Map(o.docs.records(dealId).map((r) => [r.docId, r]));
-    const now = Date.parse(clock());
-    const add = [...new Set(docIds)].filter((id) => {
-      const r = recs.get(id);
-      return !!r && canDescribe(dealId, r, now);
-    });
-    if (!add.length) return;
-    const key = (id: string) => descriptionKey(dealId, id);
-    for (const id of add) asked.add(key(id));
-    const q = waiting.get(dealId) ?? { ids: [], run: null }; waiting.set(dealId, q); q.ids.push(...add);
-    // #2009: a round outlives the read that queued it and ends with the host, never with that read's request
-    const round = (run: () => Promise<void>) => withoutSignInRequest(
-      () => withHostStop(o.stopping, () => costs.outsideRun(() => logged('describe', dealId, run))),
-    );
-    q.run ??= round(async () => {
-      await null;                                                                // so that `q.run` is set before anything below can clear it
-      try {
-        await describeQueue(describing, dealId, q.ids, (id) => asked.delete(key(id)));
-      } finally {
-        // cleared in the same step as the queue is seen empty: a document queued after that starts a new round
-        q.run = null;
-      }
-    }).catch((error) => noted(error, 'the description queue'));
+  const { describeSoon, relateSoon, described } = descriptionSchedule(describing, {
+    eligible: canDescribe,
+    hold: (dealId, id) => asked.add(descriptionKey(dealId, id)),
+    unhold: (dealId, id) => asked.delete(descriptionKey(dealId, id)),
+    canDescribe: () => !!o.docs.describe,
+    canRelate: () => !!o.docs.relate,
+    relate: (dealId, ids, tried, admitOnly) => runRelations(dealId, ids, tried, admitOnly),
+    start: descriptionWork,
+    now: () => Date.parse(clock()),
+    stopped: () => !!stoppedNow(),
+  });
+
+  function descriptionWork(dealId: string, work: () => Promise<void>) {
+    const run = withoutSignInRequest(() => withHostStop(o.stopping, () => costs.outsideRun(
+      () => logged('describe', dealId, work),
+    ))).catch((error) => noted(error, 'the description queue'));
+    trackBackground(background, () => run);
+    return run;
   }
   // ── third-party reports: every issue an outside advisor raises is a finding (reports.ts) ──
   const writes = { repo: o.repo, clock, announce: o.announce };
@@ -1652,9 +1638,6 @@ export function nodeAi(o: AiOptions) {
     });
   }
 
-  /** resolves when the documents of a deal that were waiting to be described have been */
-  const described = (dealId: string): Promise<void> => waiting.get(dealId)?.run ?? Promise.resolve();
-
   /** Without an index, count the search words matched by the path, name, most-used words, or description. */
   function score(
     d: DocRecord, path: string, q: Set<string>, dealId: string, shorts: ReturnType<typeof shortMap>,
@@ -1692,6 +1675,47 @@ export function nodeAi(o: AiOptions) {
     keywordScores: (dealId, query, records) => scores(dealId, records, words(query), false),
   });
   const linkReads = (dealId: string): LinkRead[] | null => o.linksNow ? o.linksNow(dealId) : [];
+
+  const relationScreened = new AsyncLocalStorage<{ queued: boolean }>();
+  const relationRecords = (dealId: string) => neighbourRecords(o.docs, dealId);
+  const runRelations = relationRounds({
+    records: relationRecords,
+    claimed: (dealId, id, run) => {
+      const key = `relate:${id}`;
+      return claimed(key, () => undefined, async () => {
+        if (!(await claimedElsewhere(dealId, [key])).has(key)) await run();
+      })(dealId);
+    },
+    read: documentRelationRead({
+      records: relationRecords,
+      candidates: (dealId, doc) => neighbours.candidatesOf(dealId, doc, 10),
+      links: linkReads,
+      confirmPresent: o.docs.confirmPresent,
+      model: async () => (await models()).fast,
+      reader: relationReader,
+      stopped: () => !!stoppedNow(),
+    }),
+    relate: (dealId, id, proposal, round) => o.docs.relate?.(dealId, id, proposal, round),
+    missed: (dealId, id, round) => o.docs.unrelated?.(dealId, id, round),
+    now: () => Date.parse(clock()),
+    stopped: () => !!stoppedNow(),
+    stoppedError: isStopCut,
+    unreachable,
+    failure: (id, error) => keptFailure('document relation', id, error),
+  });
+
+  function relationReader(model: string) {
+    return {
+      input: inLimit(model), output: outLimit(model), system: `${JSON_ONLY}\n\n${DATA_RULE}`,
+      ask: async (prompt: string, shown: ReadonlySet<string>) => {
+        const keys = ['same', 'comparison', 'reason'];
+        const checked = (raw: unknown) => checkedRelations(raw, shown);
+        const unusable = (text: string) => checked(json(text, ...keys)) ? false : 'Unusable document relation reply';
+        const input = { kind: 'relation', model, prompt, system: JSON_ONLY, split: true, strict: true, unusable };
+        return checked(await askJson(input, keys, undefined, false))!;
+      },
+    };
+  }
 
   function draftsInOrder(
     dealId: string, all: DocRecord[], order: DocRecord[], context = searchRoom(dealId, all),
@@ -4505,6 +4529,18 @@ export function nodeAi(o: AiOptions) {
   async function affects(
     dealId: string, arrived: DocRecord[], findings: Raised[], items: ChecklistItem[],
   ): Promise<Affected> {
+    const result = await screenArrivals(dealId, arrived, findings, items);
+    if (arrived.length) {
+      const screened = relationScreened.getStore();
+      if (screened) screened.queued = true;
+      relateSoon(dealId, arrived.map(({ docId }) => docId));
+    }
+    return result;
+  }
+
+  async function screenArrivals(
+    dealId: string, arrived: DocRecord[], findings: Raised[], items: ChecklistItem[],
+  ): Promise<Affected> {
     const out: Affected = { findings: new Map(), items: new Map(), unsaid: new Set() };
     if (!arrived.length || (!findings.length && !items.length)) return out;
     const fast = (await models()).fast;
@@ -6404,8 +6440,14 @@ export function nodeAi(o: AiOptions) {
     // a first pass is also when a deal's reports are swept, so a deal already checked, or a sweep that never
     // finished, is taken up
     firstPass: async (dealId: string) => {
-      const result = await settled(() => withHostStop(o.stopping, () => pass(dealId)));
-      if (result.ok) reportsSoon(dealId);
+      const screened = { queued: false };
+      const result = await settled(() => withHostStop(o.stopping, () => relationScreened.run(
+        screened, () => pass(dealId),
+      )));
+      if (result.ok) {
+        if (!screened.queued) relateSoon(dealId, []);
+        reportsSoon(dealId);
+      }
       return result;
     },
     responses: inTurn(claimed('hear', (_d: string) => ok({ heard: [], marked: [] }), asRun('responses', extras.responses))),

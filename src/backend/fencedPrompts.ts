@@ -340,3 +340,17 @@ export function responseImpactPrompt(responses: string, open: string): string {
     + `These are open findings on the deal:\n${open}\n\n${question}\n`
     + 'Reply as JSON: {"affected": ["<finding id> <question id>"]}';
 }
+
+export function relationPrompt(subject: string, candidates: readonly string[]): string {
+  return 'Judge document relations. Identify drafts of the very same document, not just related documents. '
+    + 'Separate instruments and documents for different parties stay separate even when they share a template. '
+    + 'Revisions within one reporting period may be drafts, but reports for different periods are separate. '
+    + 'An attachment or amendment is not a draft just because it relates to another document. '
+    + 'Use all evidence, giving the document itself priority if evidence conflicts. '
+    + 'Distinguish a marked comparison from a clean draft. For a marked comparison, identify the clean '
+    + 'revised and original documents from these candidates, both when supported, using null for unknown sides. '
+    + 'Otherwise set comparison to null. Return only candidate IDs, never the subject ID. Give a short reason. '
+    + 'Reply as JSON with "same" (an array of IDs), "comparison" (null or an object with "revised" and '
+    + `"original"), and "reason" (a string). ${ID_ON_MARKERS}\n\n`
+    + `Subject:\n${subject}\n\nCandidates:\n${candidates.join('\n')}`;
+}

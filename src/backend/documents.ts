@@ -125,11 +125,20 @@ export interface DocRecord extends DocPlace {
   stated?: Review['stated'];
   properties?: FileProperties;
   undescribed?: { tries: number; at: string };
+  relations?: DocumentRelations;
+  relationAttempt?: { tries: number; at: string };
+  /** Visible IDs at the last attempt to resolve a comparison with no revised document. */
+  relationRound?: string[];
   /** sends the service rejected in a row, until a send goes through (#1661) */
   failedSends?: SendFailure;
 }
 /** `error` is the provider's exact text; `service` names the provider (`models.service`) */
 export interface SendFailure { tries: number; at: string; error: string; service: string }
+export interface DocumentRelations {
+  same: string[];
+  comparison?: { revised: string | null; original: string | null };
+  reason: string;
+}
 export interface Stated { page: number; quote: string }
 export interface Review {
   summary: string;
@@ -138,7 +147,7 @@ export interface Review {
 }
 export interface DocLine extends Partial<Pick<DocRecord,
   'hash' | 'name' | 'folder' | 'rel' | 'size' | 'pages' | 'via' | 'tracked' | 'comments' | 'notes'
-  | 'words' | 'summary' | 'keywords' | 'stated'
+  | 'words' | 'summary' | 'keywords' | 'stated' | 'relations' | 'relationRound'
 >>, FileTimes {
   readError?: string | null;
   properties?: FileProperties;
@@ -147,6 +156,7 @@ export interface DocLine extends Partial<Pick<DocRecord,
   at: string;
   docId: string;
   tried?: number;
+  relationFailed?: true;
   /** one more send of this document the service rejected, on this PC (#1661) */
   failedSend?: Pick<SendFailure, 'error' | 'service'>;
   /** this PC sent the document, so earlier failed sends no longer count (#1661) */
@@ -1824,6 +1834,16 @@ export function nodeDocuments(o: DocumentsOptions) {
     describe(dealId: string, docId: string, review: Review) {
       const record = known(dealId, docId);
       if (record && record.summary === undefined) say(dealId, { docId, ...review });
+    },
+    relate(dealId: string, docId: string, relations: DocumentRelations, relationRound?: string[]) {
+      const record = records(dealId).get(docId);
+      if (record?.summary !== undefined && onDeal(dealId)(record)) say(dealId, { docId, relations, relationRound });
+    },
+    unrelated(dealId: string, docId: string, relationRound?: string[]) {
+      const record = records(dealId).get(docId);
+      if (record?.summary !== undefined && onDeal(dealId)(record)) {
+        say(dealId, { docId, relationFailed: true, relationRound });
+      }
     },
     /** Note that the model was asked what a document is and gave nothing usable: one more try, counted on every PC. Nothing for a document that has a summary. */
     undescribed: (dealId: string, docId: string) => { const d = known(dealId, docId); if (d && d.summary === undefined) say(dealId, { docId, tried: (d.undescribed?.tries ?? 0) + 1 }); },
