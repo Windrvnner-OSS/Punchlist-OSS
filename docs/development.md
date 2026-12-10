@@ -180,6 +180,8 @@ Vitest keeps its default test and hook deadlines, with a few exceptions:
   shard sharing the CPU has stalled such tests past the 5-second default.
   The shared-folder scale saves use `flushedWritesTimeout` to size the deadline by write count and the measured
   Windows cost per save for each mode, with `processTimeout` as the floor.
+- Hooks that clean up deal-scale fixtures on disk, such as the shared-folder adapter kit's `afterEach`, pass
+  `waitedTestTimeout` from `tests/deadlines.ts`.
 - The 2,100-name pair test in `tests/domain/nameRule.test.ts` sets its own deadline. It makes about 2.2 million
   comparisons and takes 2.6 seconds on an idle CPU.
 
