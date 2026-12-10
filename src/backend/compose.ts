@@ -149,7 +149,7 @@ export function composeBackend(o: BackendOptions): Backend {
   const index = wordIndex(local);                 // each PC's own, in its local folder
   const indexedPass = new IndexedFirstPass(
     local, () => ai, (dealId) => backend.beforeIndexedFirstPass?.(dealId),
-    (dealId) => backend.runningKeyInformation?.(dealId),
+    (dealId) => backend.runningKeyInformation?.(dealId), stopping.signal,
   );
   const failures = failureLog(local);
   // an error ignored on purpose is kept in this PC's failure log

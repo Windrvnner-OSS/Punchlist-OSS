@@ -1,5 +1,6 @@
 import type { nodeAi } from './ai';
 import type { Folder } from './folder';
+import { readLocalDataFile, writeLocalDataFile } from './localDataFile';
 import { currentStopSignal, withoutStopSignal } from './signInToken';
 import { stoppedFailure, untilStopped } from './stopped';
 import type { Result } from '../domain/result';
@@ -7,6 +8,17 @@ import { noted } from '../ports/errorNotes';
 import { whenSettled } from '../domain/errors';
 
 type FirstPassAi = Pick<ReturnType<typeof nodeAi>, 'checkAll' | 'firstPass' | 'settled'>;
+const OWED = 'owed.json';
+
+function decodeOwed(text: string | null): string[] {
+  const ids: unknown = JSON.parse(text ?? '[]');
+  if (!Array.isArray(ids) || !ids.every((id) => typeof id === 'string')) {
+    throw new Error('Expected an array of deal IDs');
+  }
+  return ids;
+}
+
+type OwedFolder = Pick<Folder, 'read' | 'write' | 'readBytes' | 'move' | 'placeWithoutReplacing' | 'remove' | 'pathOf'>;
 type OwedPass = { checking: boolean; timer: ReturnType<typeof setTimeout>; ready?: Promise<unknown> };
 
 /**
@@ -16,13 +28,15 @@ type OwedPass = { checking: boolean; timer: ReturnType<typeof setTimeout>; ready
  */
 export class IndexedFirstPass {
   private readonly running = new Set<Promise<unknown>>();
+  private readonly passing = new Set<{ dealId: string }>();
   private readonly owed = new Map<string, OwedPass>();
 
   constructor(
-    private readonly local: Pick<Folder, 'read' | 'write'>,
+    private readonly local: OwedFolder,
     private readonly ai: () => FirstPassAi,
     private readonly beforePass: (dealId: string) => Promise<unknown> | undefined,
     private readonly runningLookup: (dealId: string) => Promise<unknown> | undefined = () => undefined,
+    private readonly hostStop?: AbortSignal,
   ) {}
 
   /** What a deal's check or first pass waits for first: its key-information lookup, when one is due (#1739). */
@@ -80,23 +94,57 @@ export class IndexedFirstPass {
   private firstPass(dealId: string, ready?: Promise<unknown>) {
     const run = () => this.ai().firstPass(dealId);
     // #2009: a pass runs after the check that owed it, and never takes that check's stop
-    const promise = withoutStopSignal(() => (ready ? ready.then(run) : run()));
+    this.track(withoutStopSignal(() => (ready ? ready.then(run) : run())));
+  }
+
+  private track(promise: Promise<unknown>) {
     this.running.add(promise);
     void promise.finally(() => this.running.delete(promise)).catch((error) => noted(error, 'the indexed first pass'));
   }
 
-  private keepOwed() {
+  private readOwed() {
+    return readLocalDataFile(this.local, OWED, decodeOwed, (warning) => noted(warning, 'reading the owed checks'));
+  }
+
+  private keepOwed(settledId?: string) {
     try {
-      this.local.write('owed.json', JSON.stringify([...this.owed.keys()]));
-    } catch (error) { noted(error, 'saving the owed checks'); /* the first pass then waits for the next check */ }
+      const ids = new Set(this.readOwed());
+      if (settledId !== undefined) ids.delete(settledId);
+      for (const id of this.owed.keys()) ids.add(id);
+      for (const pass of this.passing) ids.add(pass.dealId);
+      writeLocalDataFile(this.local, OWED, JSON.stringify([...ids]));
+    } catch (error) {
+      noted(error, 'saving the owed checks');
+    }
+  }
+
+  private runOwed(dealId: string, lookup: () => Promise<unknown> | undefined) {
+    // Keep the debt through the lookup and the first pass, so a stopped host leaves it for the next one.
+    const pass = { dealId };
+    this.passing.add(pass);
+    const promise = withoutStopSignal(async () => {
+      let completed = false;
+      try {
+        await Promise.resolve().then(lookup);
+        completed = (await this.ai().firstPass(dealId))?.ok === true;
+      } finally {
+        // Keep interrupted debt visible to other passes still settling during host shutdown (#2009).
+        if (completed || !this.hostStop?.aborted) {
+          this.passing.delete(pass);
+          this.keepOwed(dealId);
+        }
+      }
+    });
+    this.track(promise);
   }
 
   private pay(dealId: string) {
     const work = this.owed.get(dealId);
-    if (work) clearTimeout(work.timer);
+    if (!work) return;
+    clearTimeout(work.timer);
     this.owed.delete(dealId);
+    this.runOwed(dealId, () => work.ready);
     this.keepOwed();
-    this.firstPass(dealId, work?.ready);
   }
 
   private owe(dealId: string, ready?: Promise<unknown>) {
@@ -110,18 +158,15 @@ export class IndexedFirstPass {
   }
 
   private resumeOwed() {
-    let left: unknown;
+    let ids: string[];
     try {
-      left = JSON.parse(this.local.read('owed.json') ?? '[]');
-    } catch (error) { noted(error, 'reading the owed checks'); /* none */ }
-    if (!Array.isArray(left) || !left.length) return;
-    try {
-      this.local.write('owed.json', '[]');
-    } catch (error) { noted(error, 'clearing the owed checks'); /* run again next time */ }
-    // The host installs its lookup handoff right after composing the backend: a recovered pass asks for it a tick
-    // later, so it too waits for the lookup that fills the parties (#1739).
-    queueMicrotask(() => {
-      for (const id of left) if (typeof id === 'string') this.firstPass(id, this.lookupEnded(id));
-    });
+      ids = this.readOwed();
+    } catch (error) {
+      // A blocked read or recovery must not prevent startup or authorize replacing the file.
+      noted(error, 'recovering the owed checks');
+      return;
+    }
+    // runOwed defers the lookup a tick so the host can install its handoff after composing the backend (#1739).
+    for (const id of new Set(ids)) this.runOwed(id, () => this.lookupEnded(id));
   }
 }

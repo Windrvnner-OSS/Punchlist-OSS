@@ -1,12 +1,19 @@
 // @vitest-environment node
+import fs from 'node:fs';
+import path from 'node:path';
 import { expect, it } from 'vitest';
+import { tmp } from './docsKit';
+import { nodeFolder } from '../../src/backend/nodeFolder';
 import { IndexedFirstPass } from '../../src/backend/indexedFirstPass';
 import { installErrorNotes, type ErrorNote } from '../../src/ports/errorNotes';
 import { currentStopSignal, withStopSignal } from '../../src/backend/signInToken';
 
 /** A local folder that keeps its files in memory. */
 function memoryFolder(files: Record<string, string> = {}) {
-  return { read: (name: string) => files[name], write: (name: string, text: string) => { files[name] = text; } };
+  return {
+    read: (name: string) => files[name] ?? null,
+    write: (name: string, text: string) => { files[name] = text; },
+  };
 }
 
 function gate() {
@@ -153,4 +160,153 @@ it('records a rejected background first pass without leaving a rejected derived 
   } finally {
     installErrorNotes(undefined);
   }
+});
+
+it.each(['["deal-0",', '["deal-0",42]', '{"deal-0":true}'])(
+  'keeps damaged owed data before writing a new queue (%s)',
+  (damaged) => {
+    const root = tmp();
+    const local = nodeFolder(root);
+    local.write('owed.json', damaged);
+    const notes: ErrorNote[] = [];
+    installErrorNotes((note) => notes.push(note));
+    const pass = new IndexedFirstPass(local, () => fakeAi([]), () => undefined);
+    try {
+      pass.start();
+      const ids = Array.from({ length: 500 }, (_, index) => `neighbour-${index}`);
+      for (const id of ids) pass.indexed(id, { forCheck: true });
+      expect(JSON.parse(local.read('owed.json')!)).toEqual(ids);
+      const copies = fs.readdirSync(root).filter((name) => name.startsWith('owed.json.damaged-'));
+      expect(copies).toHaveLength(1);
+      expect(fs.readFileSync(path.join(root, copies[0]), 'utf8')).toBe(damaged);
+      expect(notes).toEqual([expect.objectContaining({
+        text: expect.stringMatching(/owed\.json\.damaged-.*(?:Unexpected end of JSON input|array of deal IDs)/),
+      })]);
+    } finally {
+      pass.close();
+      installErrorNotes(undefined);
+    }
+  },
+);
+
+it.each(['recovery', 'check handoff'])('recovers an unsettled owed pass after %s', async (route) => {
+  const local = nodeFolder(tmp());
+  const dealIds = Array.from({ length: 500 }, (_, index) => `deal-${index}`);
+  const entered = gate();
+  const settled = gate();
+  const ai = {
+    checkAll: async (_input: { dealId: string }) => { return undefined; },
+    firstPass: async () => {
+      entered.open();
+      await settled.promise;
+    },
+    settled: async () => undefined,
+  };
+  if (route === 'recovery') local.write('owed.json', JSON.stringify(dealIds));
+  const pass = new IndexedFirstPass(local, () => ai as never, () => undefined);
+  try {
+    pass.start();
+    if (route === 'check handoff') {
+      for (const id of dealIds) pass.indexed(id, { forCheck: true });
+      await ai.checkAll({ dealId: dealIds[0] });
+    }
+    await entered.promise;
+    // Snapshot at host stop, before any in-flight pass can clear the debt.
+    pass.close();
+    const onDisk = JSON.parse(local.read('owed.json')!);
+    expect(onDisk).toHaveLength(dealIds.length);
+    expect(new Set(onDisk)).toEqual(new Set(dealIds));
+    const replayed: string[] = [];
+    const restarted = new IndexedFirstPass(local, () => fakeAi(replayed), () => undefined);
+    restarted.start();
+    await restarted.idle();
+    expect(new Set(replayed)).toEqual(new Set(dealIds.map((id) => `pass ${id}`)));
+    expect(replayed).toHaveLength(dealIds.length);
+    expect(local.read('owed.json')).toBe('[]');
+  } finally {
+    pass.close();
+    settled.open();
+    await pass.idle();
+  }
+});
+
+it('replays an owed pass that returned without doing its work during host shutdown', async () => {
+  const local = nodeFolder(tmp());
+  local.write('owed.json', JSON.stringify(['deal']));
+  const stop = new AbortController();
+  const ai = {
+    checkAll: async () => undefined,
+    firstPass: async () => {
+      stop.abort(new Error('Host stopping'));
+      return { ok: false, error: { kind: 'failed', message: 'The host is closing' } };
+    },
+    settled: async () => undefined,
+  };
+  const closing = new IndexedFirstPass(local, () => ai as never, () => undefined, undefined, stop.signal);
+  closing.start();
+  await closing.idle();
+  const calls: string[] = [];
+  const restarted = new IndexedFirstPass(local, () => fakeAi(calls), () => undefined);
+  restarted.start();
+  await restarted.idle();
+  expect(calls).toEqual(['pass deal']);
+  expect(local.read('owed.json')).toBe('[]');
+});
+
+it.each(['read', 'move'] as const)('leaves owed data intact when startup cannot %s it', (operation) => {
+  const local = nodeFolder(tmp());
+  const saved = operation === 'read' ? '["neighbour"]' : '["neighbour",';
+  local.write('owed.json', saved);
+  const denied = () => { throw Object.assign(new Error('Access denied'), { code: 'EACCES' }); };
+  const restricted = { ...local, [operation === 'read' ? 'readBytes' : 'move']: denied };
+  const pass = new IndexedFirstPass(restricted, () => fakeAi([]), () => undefined);
+  const notes: ErrorNote[] = [];
+  installErrorNotes((note) => notes.push(note));
+  try {
+    pass.start();
+    pass.indexed('new-deal', { forCheck: true });
+    expect(local.read('owed.json')).toBe(saved);
+    expect(notes).toHaveLength(2);
+    expect(notes[0].text).toContain('Access denied');
+    expect(notes[1].text).toContain('Access denied');
+  } finally {
+    pass.close();
+    installErrorNotes(undefined);
+  }
+});
+
+it('keeps a newer interrupted debt when an older pass for the same deal finishes', async () => {
+  const local = nodeFolder(tmp());
+  local.write('owed.json', JSON.stringify(['deal']));
+  const stop = new AbortController();
+  const olderStarted = gate();
+  const olderFinishes = gate();
+  const newerStarted = gate();
+  const newerFinishes = gate();
+  let calls = 0;
+  const ai = {
+    checkAll: async (_input: { dealId: string }) => { return undefined; },
+    firstPass: async () => {
+      if (++calls === 1) {
+        olderStarted.open();
+        await olderFinishes.promise;
+        return { ok: true };
+      }
+      newerStarted.open();
+      await newerFinishes.promise;
+      return { ok: false };
+    },
+    settled: async () => undefined,
+  };
+  const pass = new IndexedFirstPass(local, () => ai as never, () => undefined, undefined, stop.signal);
+  pass.start();
+  await olderStarted.promise;
+  pass.indexed('deal', { forCheck: true });
+  await ai.checkAll({ dealId: 'deal' });
+  await newerStarted.promise;
+  stop.abort(new Error('Host stopping'));
+  newerFinishes.open();
+  olderFinishes.open();
+  await pass.idle();
+  expect(JSON.parse(local.read('owed.json')!)).toEqual(['deal']);
 });
