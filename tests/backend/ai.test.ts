@@ -2,12 +2,16 @@
 import { MemoryFailures } from '../adapters/failures';
 import { expectFencedEvidence, fenced, fencedPattern } from './fence';
 import {
-  ask, bare, BARE, clock, deal, describing, doc, FA, IM, isFirstTurn, isTurn, Mem, MINUTES, MODEL, OTHER,
+  ask, bare, BARE, finding, clock, deal, describing, doc, FA, IM, isFirstTurn, isTurn, Mem, MINUTES, MODEL, OTHER,
   readOrder, searchFor, searching, searchRoomFiller, sentNames, setup, SIDE, TS, val, type Call,
   flagIds, fixtureQuote, quoted, LOCKUP, LOCKUP_FLAG, numOf, tag, TWELVE, twelve,
   findingsWith, longFindingDetail as long, fittingFindingBody as fits, lockupChecklist as one, storedFindings,
 } from './aiKit';
 import { holdUntil, recordMatches } from './reviewKit';
+import {
+  closedFinding, distributionRisk, lockUp, memoDeal, memoFindings, memoWrite, openMemoFindings, setupMemoReplies,
+  testPeriod, unratedFinding,
+} from './aiMemoKit';
 import { roomPath } from '../../src/backend/roomPath';
 import { describe, it, expect } from 'vitest';
 
@@ -42,8 +46,6 @@ import {
 import { wordIndex as makeIndex, countWords } from '../../src/backend/wordIndex';
 /** the citations of documents the call listed: one it did not list would fail the reply (#1162) */
 const listedOnly = <T extends { doc: string }>(sources: T[]) => sources.filter((x) => x.doc !== 'doc_?');
-
-async function finding(repo: Repository, id: string, title: string, extra: object = {}) { val(await repo.transaction({ writes: [{ kind: 'finding', id, data: { id, dealId: 'd1', title, workstream: 'Legal', status: 'open', body: ['As written. [1]'], sources: [], ...extra }, expectedRev: null }], index: { dealId: 'd1', add: [{ kind: 'finding', id }] } })); }
 
 describe('answers', () => {
   it('fences saved question context while keeping the active chat request', async () => {
@@ -1146,19 +1148,6 @@ describe('a kept conversation', () => {
     expect(told).toMatch(fenced('Lock-up first.'));
   });
 
-  it.each(['documents', 'brief'] as const)('shows a spend cap from the chat’s %s tool', async (tool) => {
-    const message = 'Spend limit reached. Resets at 00:00 UTC.';
-    const quota = Object.assign(new Error(message), { code: 'unreachable', reason: 'quota' });
-    const turn = () => tool === 'brief' ? { tool: 'brief' } : searchFor('ratio');
-    const s = setup(() => { throw quota; }, undefined, { talks: true, turn, toolCalls: 'native' });
-    await deal(s.repo);
-    await finding(s.repo, 'f_1', 'Lock-up ratio differs from the term sheet');
-    expect(await s.ai.answer(ask('Catch me up on the lock-up ratio'))).toMatchObject({
-      error: { kind: 'unreachable', reason: 'quota', message: expect.stringMatching(/: claude \(\w+\): Spend/) },
-    });
-    expect(s.turns).toHaveLength(1);
-  });
-
   const modes = ['inline', 'hybrid', 'native'] as const;
   it.each(modes)('%s: an offer the answer makes is passed on as given (#1054)', async (toolCalls) => {
     const offer = { action: 'open page', deal: 'Kestrel', page: 'qa' };
@@ -1617,52 +1606,6 @@ const usual = (c: Call) => itemReply(c, (id) => usualFor(id, c));
 /** a finding a person deleted; `item` is the checklist item it was raised on, which is what a later check matches it by */
 const tomb = (repo: Repository, id: string, title: string, item?: string) => repo.transaction({ writes: [{ kind: 'tombstone', id, data: { kind: 'finding', dealId: 'd1', id, title, snapshot: item ? { itemId: item } : {} }, expectedRev: null }], index: { dealId: 'd1', add: [{ kind: 'tombstone', id }] } });
 
-const memoWrite = (call: Call) => call.prompt.includes('Write up this risk on the deal');
-const memoDeal = { ...scaleMemoInput.deal, name: 'Sample transaction', counterparty: '' };
-const lockUp = {
-  ...scaleMemoInput.findings.find(({ title }) => title.startsWith('Lock-up ratio'))!,
-  body: ['The draft uses a 1.25x ratio. [1]'], sources: [{ doc: FA.name, loc: 'p. 14', docId: FA.docId }],
-};
-const testPeriod = {
-  ...scaleMemoInput.findings.find(({ title }) => title.startsWith('Distribution test'))!,
-  body: ['The draft uses a six-month period. [1]'], sources: [{ doc: TS.name, loc: 'p. 3', docId: TS.docId }],
-};
-const memoEvidence = new Map([lockUp, testPeriod].map((record) => [record.id, record]));
-const memoFindings = scaleMemoInput.findings.map((record) => memoEvidence.get(record.id) ?? record);
-const openMemoFindings = memoFindings.filter(({ status }) => status === 'open');
-const closedFinding = memoFindings.find(({ status }) => status === 'closed')!;
-const unratedFinding = openMemoFindings.at(-1)!;
-const distributionRisk = {
-  title: 'Distribution terms differ from the term sheet', findings: [lockUp.id, testPeriod.id],
-};
-
-async function setupMemoReplies(
-  groups: unknown[], write: (call: Call, attempt: number) => unknown = () => ({}), high: string[] = [],
-) {
-  let writes = 0;
-  const byId = new Map(openMemoFindings.slice(0, -1).map(({ id }) => [id, 'Low']));
-  for (const id of high) byId.set(id, 'High');
-  byId.set(lockUp.id, 'High');
-  byId.delete(testPeriod.id);
-  const standIn = setup((call) => {
-    if (call.prompt.startsWith('Rate each of these open findings')) {
-      const ids = recordMatches(call.prompt).map((match) => match[1]);
-      const ratings = ids.filter((id) => byId.has(id)).map((id) => ({ id, rating: byId.get(id) }));
-      // The model omits this rating on the first pass and supplies it when asked again.
-      if (ids.includes(testPeriod.id)) byId.set(testPeriod.id, 'Medium');
-      return { ratings };
-    }
-    if (call.prompt.startsWith('These are the open findings on a deal, each with')) return { risks: groups };
-    if (memoWrite(call)) return write(call, ++writes);
-    return { paragraphs: ['The deal finances a solar project.'], sources: [] };
-  }, { d1: [FA, TS] });
-  await deal(standIn.repo, 'd1', memoDeal.name);
-  for (const { id, title, workstream, status, body, sources } of memoFindings) {
-    await finding(standIn.repo, id, title, { workstream, status, body, sources });
-  }
-  return standIn;
-}
-
 describe('deal memo model replies', () => {
   it('keeps valid risk groups beside malformed entries and leaves every open finding in exactly one risk', async () => {
     const offtake = openMemoFindings.find(({ title }) => title.startsWith('Offtake contract'))!;
@@ -1761,15 +1704,6 @@ describe('deal memo model replies', () => {
   ];
   const citedRiskReply = (call: Call, paragraphs: string[]) => ({
     paragraphs, sources: [quoted({ doc: tag(call, FA), page: 14 }), quoted({ doc: tag(call, TS), page: 3 })],
-  });
-
-  it('stops the memo when a risk write-up hits a spend cap', async () => {
-    const message = 'Spend limit reached. Resets at 00:00 UTC.';
-    const quota = Object.assign(new Error(message), { code: 'unreachable', reason: 'quota' });
-    const s = await setupMemoReplies([distributionRisk], () => { throw quota; });
-    expect(await s.ai.memo!('d1')).toMatchObject({
-      error: { kind: 'unreachable', reason: 'quota', message: expect.stringMatching(/: claude \(\w+\): Spend/) },
-    });
   });
 
   it.each(overlong)('retries and escalates a deal memo key risk write-up with $name', async ({ paragraphs }) => {

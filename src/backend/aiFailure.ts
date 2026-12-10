@@ -59,7 +59,9 @@ export function causeOf(e: unknown): string {
 export const failure = (e: unknown, what: string) => {
   const short = shortFailure(e, what);
   const cause = causeOf(e);
-  return fail<never>(cause === short.message ? short : { ...short, cause });
+  // Keep the structured provider diagnostic on spend caps even when the display message already includes it (#450).
+  const capped = short.kind === 'unreachable' && short.reason === 'quota';
+  return fail<never>(cause === short.message && !capped ? short : { ...short, cause });
 };
 
 /**

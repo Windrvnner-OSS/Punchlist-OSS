@@ -314,6 +314,16 @@ export async function deal(repo: Repository, id = 'd1', name = 'Project Prosewar
   }));
 }
 
+export async function finding(repo: Repository, id: string, title: string, extra: object = {}) {
+  const data = {
+    id, dealId: 'd1', title, workstream: 'Legal', status: 'open', body: ['As written. [1]'], sources: [], ...extra,
+  };
+  val(await repo.transaction({
+    writes: [{ kind: 'finding', id, data, expectedRev: null }],
+    index: { dealId: 'd1', add: [{ kind: 'finding', id }] },
+  }));
+}
+
 export function searchRoomFiller(count: number): DocRecord[] {
   const searchTerms = /permit|expiry|ELT|equipment|lease|transfer|export|license|terms|PPA|power|purchase/i;
   return roomPaths.filter((path) => !searchTerms.test(path)).slice(0, count)
