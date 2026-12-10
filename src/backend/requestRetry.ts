@@ -70,7 +70,14 @@ export const permissionDenied = (status: number): boolean => status === 403;
 
 /** A permission denial is known even when its optional details cannot be read (#1886). */
 export function readTextKeepingDenial(reply: Response): Promise<string> {
-  return permissionDenied(reply.status) ? readDiagnosticText(reply) : reply.text();
+  return readTextKeepingRefusal(reply, permissionDenied(reply.status));
+}
+
+/** An unreadable body does not erase a known HTTP refusal. */
+export function readTextKeepingRefusal(
+  reply: Response, keepStatus = !reply.ok, signal?: AbortSignal,
+): Promise<string> {
+  return keepStatus ? readDiagnosticText(reply, signal) : reply.text();
 }
 
 /** Keep the reason a diagnostic read failed or was cut, even if the stream ignores the attempt signal. */
