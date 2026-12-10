@@ -224,6 +224,7 @@ import {
   type Checked, type CheckHow, type HandfulOptions,
   type LookDocuments, type Seen,
 } from './ownReads';
+import type { ChosenRecords } from './checklistReadPolicy';
 import { awayReason, closedWhy } from './checkAway';
 import { PunchlistFolderFault, punchlistJournal } from './punchlistFolderFault';
 import { retrier, type RetryOptions } from './retry';
@@ -4080,7 +4081,7 @@ export function nodeAi(o: AiOptions) {
       },
     });
     const settle = async (
-      items: ChecklistItem[], docs: DocRecord[], last: boolean, own?: Map<string, DocRecord[]>,
+      items: ChecklistItem[], docs: DocRecord[], last: boolean, own?: ChosenRecords,
       extra?: CandidateCompanions,
     ): Promise<ChecklistItem[]> => {
       const pooled = withChecklistCompanions(items, docs, extra);
@@ -4089,13 +4090,13 @@ export function nodeAi(o: AiOptions) {
         : await settleReplies(pooled, docs, true);
       return foldChecklistReplies(pooled, seen, (it, reply) => settleReply(it, reply, last), extra);
     };
-    const wideOwn = (it: ChecklistItem, own: Map<string, DocRecord[]>) => isWideOwn(it, own, width);
+    const wideOwn = (it: ChecklistItem, own: ChosenRecords) => isWideOwn(it, own, width);
     const checkPairs = retainedPairs(dealId);
     const checkDrafts = comparisonDrafts(o.docs, dealId, checkPairs);
-    const acceptOwn = (own: Map<string, DocRecord[]>, verdicts: Map<string, Seen>) =>
+    const acceptOwn = (own: ChosenRecords, verdicts: Map<string, Seen>) =>
       recheckOwnEvidence(o.docs.confirmPresent, missingSource, dealId, own, verdicts);
     const readWideOwn = async (
-      items: ChecklistItem[], own: Map<string, DocRecord[]>, read: Parameters<typeof readOwnChain>[5], explicit = true,
+      items: ChecklistItem[], own: ChosenRecords, read: Parameters<typeof readOwnChain>[5], explicit = true,
     ) => {
       const seen = await readOwnChain(
         items, own, width, checkDrafts, readFor, read, explicit, dealId);
@@ -4228,7 +4229,7 @@ export function nodeAi(o: AiOptions) {
     };
     // A split look logs the successful item's actual read, not the group's document list (#464).
     const glancePacked = async (
-      items: ChecklistItem[], own: Map<string, DocRecord[]>,
+      items: ChecklistItem[], own: ChosenRecords,
       report: (item: ChecklistItem, result: string | undefined, docs: string[], reply?: Seen) => void,
     ) => {
       for (const r of packOwn(items.filter((it) => own.get(it.id)!.length), own, width)) {
@@ -4267,7 +4268,7 @@ export function nodeAi(o: AiOptions) {
       judge(it, result, docs, where);
     };
     const glanceWideItems = async (
-      wideItems: ChecklistItem[], own: Map<string, DocRecord[]>,
+      wideItems: ChecklistItem[], own: ChosenRecords,
       judge: (item: ChecklistItem, result: string, docs: string[], where?: Source[]) => void,
       markUnlabeled: (item: ChecklistItem, reply?: Seen) => unknown,
     ) => {

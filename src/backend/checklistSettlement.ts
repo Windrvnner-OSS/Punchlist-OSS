@@ -1,3 +1,4 @@
+import type { ChosenRecords } from './checklistReadPolicy';
 import type { Source } from '../domain/model';
 import type { BatchResult } from './agentCheck';
 import { itemsWithChecklistEvidence, type CandidateCompanions } from './checklistEvidence';
@@ -117,16 +118,16 @@ export function makeRecordAgentGap({
 }
 
 type LegacySettleOwn = (
-  items: ChecklistItem[], own: Map<string, DocRecord[]>, last: boolean, explicit?: boolean,
+  items: ChecklistItem[], own: ChosenRecords, last: boolean, explicit?: boolean,
   extra?: CandidateCompanions,
 ) => Promise<ChecklistItem[]>;
 type SettleOwnDependencies = {
   heldOwn: ReadonlyMap<string, string>;
   hold: (it: ChecklistItem, why?: string) => Promise<void>;
   width: number;
-  readWide: (items: ChecklistItem[], own: Map<string, DocRecord[]>, explicit: boolean) => Promise<Map<string, Seen>>;
+  readWide: (items: ChecklistItem[], own: ChosenRecords, explicit: boolean) => Promise<Map<string, Seen>>;
   settleReply: SettleReply;
-  settle: (items: ChecklistItem[], docs: DocRecord[], last: boolean, own?: Map<string, DocRecord[]>,
+  settle: (items: ChecklistItem[], docs: DocRecord[], last: boolean, own?: ChosenRecords,
     extra?: CandidateCompanions) => Promise<ChecklistItem[]>;
 };
 

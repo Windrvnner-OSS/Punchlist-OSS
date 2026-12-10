@@ -1,3 +1,4 @@
+import type { ChosenRecords } from './checklistReadPolicy';
 // Group checklist evidence into model calls and combine the replies from those calls.
 import { noted } from '../ports/errorNotes';
 import type { Sent } from './agentKit';
@@ -80,7 +81,7 @@ export type HandfulOptions = {
   fix?: boolean;
   quick?: boolean;
   track?: boolean;
-  own?: ReadonlyMap<string, DocRecord[]>;
+  own?: ChosenRecords;
   isolated?: Set<string>;
   batch?: Batch;
 };
@@ -166,12 +167,12 @@ function addOwnGroup(groups: Map<string, OwnGroup>, it: ChecklistItem, batch: Ba
 
 export const weakOne: Extract<Seen, { kind: 'weak' }> = { kind: 'weak', why: 'Your reply could not be read.' };
 
-export function isWideOwn(item: ChecklistItem, own: Map<string, DocRecord[]>, width: number) {
+export function isWideOwn(item: ChecklistItem, own: ChosenRecords, width: number) {
   return (own.get(item.id)?.length ?? 0) > width;
 }
 
 /** Pack narrow items in checklist order, with wide items ending the current round. */
-export function packOwn(items: ChecklistItem[], own: Map<string, DocRecord[]>, width: number): OwnGroup[] {
+export function packOwn(items: ChecklistItem[], own: ChosenRecords, width: number): OwnGroup[] {
   const rounds: OwnGroup[] = [];
   let current: OwnGroup = { items: [], docs: [] };
   const finishRound = () => {
@@ -195,7 +196,7 @@ export function packOwn(items: ChecklistItem[], own: Map<string, DocRecord[]>, w
 
 /** Share identical chunks and read them in code-unit order, including across items. */
 export function groupOwnChunks(
-  items: ChecklistItem[], own: Map<string, DocRecord[]>, width: number,
+  items: ChecklistItem[], own: ChosenRecords, width: number,
   clean = new Map<string, DocRecord>(), dealId = '',
 ): OwnGroup[] {
   const groups = new Map<string, OwnGroup>();
@@ -226,7 +227,7 @@ function collectOwnBatch(
 
 /** #417: Share identical batches, carrying each item's conclusion into its next batch. */
 export async function readOwnChain(
-  items: ChecklistItem[], own: Map<string, DocRecord[]>, width: number, clean: Map<string, DocRecord>,
+  items: ChecklistItem[], own: ChosenRecords, width: number, clean: Map<string, DocRecord>,
   readFor: Map<string, Set<string>>,
   read: OwnReader, explicit = true, dealId = '',
 ) {
@@ -256,7 +257,7 @@ function incompleteOwnLook(previous: Seen | undefined, missing: DocRecord[]): Se
 
 /** #417: A refusal can split even a group that fit the configured width. */
 export async function readOwnGroup(
-  batch: OwnGroup, own: Map<string, DocRecord[]>, readFor: Map<string, Set<string>>, read: OwnReader,
+  batch: OwnGroup, own: ChosenRecords, readFor: Map<string, Set<string>>, read: OwnReader,
 ) {
   const sent = new Map(batch.items.map(({ id }) => [id, new Set<string>()]));
   const seen = new Map<string, Seen>();
@@ -318,7 +319,7 @@ export function citedByLooks(on: ChecklistItem[], facts: Map<string, PieceFacts>
 /** #417: Reconfirm every explicit source when accepting the final decision, including earlier batches. */
 export async function recheckOwnEvidence(
   confirm: ConfirmPresent | undefined, note: MissingSource, dealId: string,
-  required: Map<string, DocRecord[]>, seen: Map<string, Seen>,
+  required: ChosenRecords, seen: Map<string, Seen>,
 ) {
   if (!confirm) return seen;
   const judged = [...seen.keys()].filter((id) => seen.get(id)?.kind !== 'weak');

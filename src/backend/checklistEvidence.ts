@@ -1,3 +1,4 @@
+import type { ChosenRecords } from './checklistReadPolicy';
 // #417: A later checklist batch can cite only the earlier sources shown for that item.
 import { keepsSourcePlaces } from '../domain/cite';
 import { key } from '../domain/checklist';
@@ -170,7 +171,7 @@ export function rememberChecklistRead({
 }
 
 /** Keep checklist order when dispatching the items assigned to an evidence lane. */
-export function itemsWithChecklistEvidence(items: ChecklistItem[], records: ReadonlyMap<string, DocRecord[]>) {
+export function itemsWithChecklistEvidence(items: ChecklistItem[], records: ChosenRecords) {
   return items.filter(({ id }) => records.has(id));
 }
 
