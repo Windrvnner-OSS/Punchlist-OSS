@@ -1,3 +1,4 @@
+import { escapeXmlTextAndQuotes as esc } from './xmlEscape';
 import { excelEscapedCharacters } from './cellText';
 import { codePointLabel, visibleControls } from './xmlCharacters';
 /**
@@ -195,7 +196,6 @@ export function sheetPart(all: Sheet[], loc: string): SheetPart | null {
   return { cols, rows, ...(at && { cell: at.cell }) };
 }
 
-const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 // characters a spreadsheet file can't hold
 const clean = (v: string) => v.replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF]/g, ' ');
 

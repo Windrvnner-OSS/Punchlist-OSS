@@ -6,6 +6,7 @@
  *
  * One install id is used throughout: the repository's, kept in the PC's local folder (install.json).
  */
+import { hostPathCaseKey } from './hostPath';
 import fs from 'node:fs';
 import { resultValue } from '../domain/result';
 import path from 'node:path';
@@ -135,7 +136,7 @@ export function composeBackend(o: BackendOptions): Backend {
   // the shared folder as one name, however it was reached (a mapped drive, a link; Windows paths ignore case): another one has an install id of its own
   let real = path.resolve(o.sharedPath); try { real = fs.realpathSync.native(o.sharedPath); }
   catch (error) { noted(error, 'resolving the Punchlist folder'); /* not there yet: as given */ }
-  const place = process.platform === 'win32' ? real.toLowerCase() : real;
+  const place = hostPathCaseKey(real, process.platform);
   const repo = new LogRepository({ shared, local, label: o.label, user: o.user, clock, machine: o.machine, place, inTouch: o.inTouch });
   const installId = repo.id;
   const keeper = new StoreKeeper(o.service, local, { clock });

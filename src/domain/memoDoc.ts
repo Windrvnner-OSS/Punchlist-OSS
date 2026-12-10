@@ -5,12 +5,11 @@
  * the text color), no text in capitals, on US Letter. Fonts are ones every PC has, since a Word file does not carry its
  * fonts.
  */
+import { escapeXmlTextAndQuotes as esc } from './xmlEscape';
 import { codePointLabel, unwritableXmlCharacters, visibleControls } from './xmlCharacters';
 import { memoColors } from './memoColors';
 import type { Memo, MemoPart, Rating } from './memo';
 
-const esc = (text: string) =>
-  text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 const hue = memoColors();
 // The faint labels and rules are tinted from the memo paper and ink.
 /** `ink` laid over `paper` at strength `a` (0 to 1), as a hex color: the memo's rules and faint figures, from the tokens */

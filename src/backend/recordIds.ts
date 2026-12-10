@@ -106,11 +106,13 @@ type DocumentRef = { dealId: string; rec: { docId: string } };
 export const docHandle = (doc: DocumentRef, spansDeals: boolean): string =>
   (spansDeals ? `${doc.dealId}/${doc.rec.docId}` : doc.rec.docId);
 
+const displayedPathKey = (label: string) => label.toLowerCase();
+
 function sharedDocumentPaths(records: readonly ShownDoc[], where: (rec: DocRecord, dealId: string) => string) {
   const seen = new Set<string>();
   const shared = new Set<string>();
   for (const { dealId, rec } of records) {
-    const path = where(rec, dealId).toLowerCase();
+    const path = displayedPathKey(where(rec, dealId));
     if (seen.has(path)) shared.add(path);
     seen.add(path);
   }
@@ -126,7 +128,7 @@ export function listedDocumentPath(
   let shared: Set<string> | undefined;
   return (path: string, doc: DocumentRef) => {
     shared ??= sharedDocumentPaths(records(), where);
-    return shared.has(path.toLowerCase()) ? `${path} (id: ${identify(doc)})` : path;
+    return shared.has(displayedPathKey(path)) ? `${path} (id: ${identify(doc)})` : path;
   };
 }
 
@@ -138,16 +140,30 @@ export function citedDocs(reply: unknown): unknown[] {
     (key === 'doc' || key === 'document' ? [value] : citedDocs(value)));
 }
 
-/** the one document these that has this whole path, in any case, a wrapping quote taken off; never a bare name */
+/** Try the unwrapped label only if the full label matches nothing. */
+export function uniqueDisplayedPath<T>(
+  records: readonly T[], label: (record: T) => string, exact: string, unwrapped: string,
+): T | undefined {
+  const exactKey = displayedPathKey(exact);
+  const unwrappedKey = displayedPathKey(unwrapped);
+  const full: T[] = [];
+  const bare: T[] = [];
+  for (const record of records) {
+    const key = displayedPathKey(label(record));
+    if (key === exactKey) full.push(record);
+    else if (key === unwrappedKey) bare.push(record);
+  }
+  const matches = full.length ? full : bare;
+  return matches.length === 1 ? matches[0] : undefined;
+}
+
+/** Match a citation by its whole displayed path, with optional wrapping quotes. */
 function byPath<T extends ShownDoc>(
   said: string, sent: readonly T[], where: (rec: DocRecord, dealId: string) => string,
 ) {
-  const low = said.trim().toLowerCase();
-  const bare = low.replace(/^["'`]+|["'`]+$/g, '');
-  const matches = (path: string) => sent.filter((x) => where(x.rec, x.dealId).toLowerCase() === path);
-  const named = matches(low);
-  const found = named.length || bare === low ? named : matches(bare);
-  return found.length === 1 ? found[0] : undefined;
+  const exact = said.trim();
+  const unwrapped = exact.replace(/^["'`]+|["'`]+$/g, '');
+  return uniqueDisplayedPath(sent, ({ rec, dealId }) => where(rec, dealId), exact, unwrapped);
 }
 
 /** which of the documents sent a citation names: by its id, exactly, in either form, or by its whole path */

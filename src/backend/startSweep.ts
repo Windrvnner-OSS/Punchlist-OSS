@@ -1,3 +1,4 @@
+import { isWithinHostPath } from './hostPath';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -34,12 +35,6 @@ const physical = (folder: string) => {
   }
 };
 
-/** Whether `folder` is `parent` or lies inside it. */
-const inside = (folder: string, parent: string) => {
-  const relative = path.relative(parent, folder);
-  return relative === '' || (!relative.startsWith('..') && !path.isAbsolute(relative));
-};
-
 export async function sweepAtStart(o: StartSweepOptions): Promise<void> {
   const note = (where: string, error: unknown) => {
     o.failures.record({ at: o.clock(), what: 'sweep leftovers', id: where, cause: errorText(error) });
@@ -53,7 +48,7 @@ export async function sweepAtStart(o: StartSweepOptions): Promise<void> {
   ];
   for (const [place, options] of places) {
     const folder = physical(place);
-    if (inside(folder, skip[0]) && options?.owner === undefined) continue;
+    if (isWithinHostPath(folder, skip[0]) && options?.owner === undefined) continue;
     try {
       await sweepLeftovers(folder, { ...options, stop: o.stop, report: note });
     } catch (error) {

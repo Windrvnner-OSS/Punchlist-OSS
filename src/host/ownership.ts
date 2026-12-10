@@ -1,3 +1,4 @@
+import { hostPathCaseKey } from '../backend/hostPath';
 import { createHash } from 'node:crypto';
 import { realpath } from 'node:fs/promises';
 import { makePrivateFolder } from '../backend/temporaryFile.mjs';
@@ -10,7 +11,7 @@ import { listenLocal, type LocalListener } from './localSocket';
 export async function installIdentity(install: Install): Promise<string> {
   makePrivateFolder(install.home);
   const home = await realpath(install.home);
-  return createHash('sha256').update(install.platform === 'win32' ? home.toLowerCase() : home).digest('hex');
+  return createHash('sha256').update(hostPathCaseKey(home, install.platform)).digest('hex');
 }
 
 /** The Linux endpoint directory is left empty after shutdown for reuse (#1739). */
