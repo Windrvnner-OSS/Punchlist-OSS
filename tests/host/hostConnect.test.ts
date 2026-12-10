@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { waitForStep } from '../deadlines';
 import childProcess, { type ChildProcess } from 'node:child_process';
 import { EventEmitter, on, once } from 'node:events';
 import fs from 'node:fs/promises';
@@ -20,7 +21,6 @@ import type { connectOrStart } from '../../src/host/connect';
 import { buildHostFixture } from './buildHostFixture';
 import { hostConnectFixturePlugin } from './hostConnectBuildFixture';
 import { rawPublicHello, waitForQuietPublicPeerToClose } from './publicHelloFixture';
-
 import { processTimeout } from './hostLifecycleHarness';
 import { noted } from '../../src/ports/errorNotes';
 
@@ -228,7 +228,7 @@ test('racing starters compose one backend', async () => {
   barrier = true;
   const held = new Promise<ChildProcess>((resolve) => { onHeld = resolve; });
   const starting = enabled(install);
-  const child = await held;
+  const child = await waitForStep(held, 'the starter to reach its launch barrier');
   try {
     expect(await enabled(install)).toMatchObject(busy);
     expect(await disabled(install)).toMatchObject(unavailable);
@@ -283,12 +283,12 @@ test('a spawned contender loses ownership without composing', async () => {
       cause: result.ok ? undefined : result.error,
     });
   });
-  await Promise.race([ready, finishedEarly]);
+  await waitForStep(Promise.race([ready, finishedEarly]), 'both starters to reach ownership', 25_000);
   const [owner, contender] = contenders;
   owner.send('release');
   // On Linux the abstract reservation precedes the public listener. A loser probing in that gap can launch again.
   // The child released first cannot lose, because the other is parked at `before ownership` until it is released.
-  expect(await Promise.race([held, finishedEarly])).toBe(owner);
+  expect(await waitForStep(Promise.race([held, finishedEarly]), 'the released starter to pause', 25_000)).toBe(owner);
   contender.send('release');
   expect(await finished).toMatchObject(busy);
   expect(opened.size).toBe(0);
@@ -479,7 +479,7 @@ test('dropped catalog requests settle as unreachable when the host dies', async 
   const outside = resultValue(await enabled(install));
   try {
     const waiting = outside.catalog.dispatch({ name: 'ListDeals', input: {} });
-    await accepted;
+    await waitForStep(accepted, 'the child to hold the catalog request');
     await reap(child, 'SIGKILL');
     expect(await waiting).toMatchObject({ ok: false, error: { kind: 'unreachable' } });
   } finally {

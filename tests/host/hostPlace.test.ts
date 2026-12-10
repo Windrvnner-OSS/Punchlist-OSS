@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { waitForStep } from '../deadlines';
 import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { expect, test } from 'vitest';
@@ -84,7 +85,7 @@ test('a switch is refused while another command is in flight', async () => {
       return ok(undefined);
     });
     try {
-      await started.promise;
+      await waitForStep(started.promise, 'the command in flight to start');
       await host.withReply(async () => {
         const refused = await host.accept(({ store }) => store.services.place!.use(candidate));
         expect(refused).toEqual({
@@ -116,7 +117,7 @@ test('an admitted switch starts only after the reply is sent and does not drain 
       return true;
     });
     try {
-      await Promise.race([sending.promise, reply]);
+      await waitForStep(Promise.race([sending.promise, reply]), 'reply sending to begin');
       expect(host.active()).toBe(old);
       expect(old.retired.aborted).toBe(false);
       expect(install.places().sharedPath).toBe(folder);

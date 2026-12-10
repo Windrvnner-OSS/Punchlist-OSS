@@ -11,7 +11,7 @@ import { fail, ok, resultValue } from '../../src/domain/result';
 import { MemoryLocal } from '../adapters/local';
 import { gate } from '../fixtures/gate';
 import { okd, syncAll, twoPcs, type PC } from './pcs';
-import { processTimeout } from '../deadlines';
+import { processTimeout, waitForStep } from '../deadlines';
 
 vi.setConfig({ testTimeout: processTimeout });
 
@@ -77,7 +77,7 @@ describe('attachment carry after a restart (#744)', () => {
       const catalog = createCatalogSession(B.store);
       const attached = catalog.dispatch({ name: 'AttachChatFile', input: { dealId }, fileGrant: 'file' },
         () => ok({ name: docs.doc, arrayBuffer: async () => Uint8Array.of(1).buffer }));
-      if (delayUpload) await docs.started.promise;
+      if (delayUpload) await waitForStep(docs.started.promise, 'the attachment upload to start');
       else expect(await attached).toMatchObject({ ok: true });
       await deleteUnseen(A, B, dealId, qid);
       await expect.poll(() => docs.carries.length).toBeGreaterThan(0);
