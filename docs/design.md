@@ -43,6 +43,10 @@ A terminal and a script use the same command names, inputs and defaults.
 When a chat gets long, it summarizes older research for the model and keeps the newest result verbatim.
 The original evidence remains available to search again. Summary calls appear in `punchlist usage`.
 Stop ends tool work in progress and lets the final turn answer from what was found.
+Run `punchlist chats <chat> --history` to see every verified version and which versions superseded it.
+To bring back a version, run `punchlist chats <chat> --restore <version> --replace <version>` with the
+two version handles from history. Only the version named by `--replace` is superseded.
+
 If the model runs out of turns without answering, `ask` and `chats` show
 “Stopped before an answer: ran out of turns” with any research notes and no sources.
 

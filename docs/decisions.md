@@ -526,11 +526,13 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - A copied install is detected and stops writing. A build never changes a record written by a newer version.
 - Decision: Own log copies are compared line by line. The hint expires after one minute or a backward clock move,
   and appends never renew it. Checks and the document journal commit to shared storage first. A shared refusal throws
-  without appending locally, and heal repairs a local failure after a shared commit. Conversations commit locally,
-  one line at a time, and heal shares any refused lines. An append that throws counts as written when a read
+  without appending locally, and heal repairs a local failure after a shared commit. An append that throws counts as
+  written when a read
   confirms the whole line landed (not when there is no local copy). A local fragment is cut by bytes before the next append. Heal marks a shared fragment
   and restores missing lines without sharing the fragment. Reads wait for busy files. The pending-attempt sidecar
   alone guards refused change lines (#2071, #784, #756, #424).
+- Conversations commit one sealed save locally, then share the same bytes. Unconfirmed delivery stays Pending.
+  A replacement, including a reply completion, names the exact predecessor ID and digest.
 - The app carries no compatibility code for builds or data from before its release; the schema version gate stays
   (#1119).
 - A damaged undo journal (each PC's record of its actions, used for Undo and to recover interrupted work) is set aside, and its complete entries are still offered.
