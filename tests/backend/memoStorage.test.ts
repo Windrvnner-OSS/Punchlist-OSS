@@ -13,7 +13,7 @@ import { fencedPattern } from './fence';
 import { recordMatches } from './reviewKit';
 import { processTimeout } from '../deadlines';
 
-vi.setConfig({ testTimeout: processTimeout, hookTimeout: processTimeout });
+vi.setConfig({ testTimeout: processTimeout });
 
 const words = 'The agreement records the outstanding approval.';
 const highRisks = 104;
