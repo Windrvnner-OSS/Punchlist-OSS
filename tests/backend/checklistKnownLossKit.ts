@@ -46,8 +46,7 @@ export const oversizedRefusal = () =>
 type LossStage = 'upload' | 'selection' | 'empty' | 'departure' | 'oversized';
 const departed = doc(3, 'Schedule.pdf');
 
-function checklistWriteEvents(shared: Mem) {
-  const events: string[] = [];
+export function checklistWriteEvents(shared: Mem, events: string[] = []) {
   const append = shared.append.bind(shared);
   shared.append = (name, text) => {
     append(name, text);

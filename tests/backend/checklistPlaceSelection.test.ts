@@ -4,6 +4,7 @@ import { ATTACHED } from '../../src/backend/roomPath';
 import { agreement, license, notice, permit, survivorLoss, terms } from './checklistKnownLossKit';
 import { permitSource, runPlacement } from './checklistPlaceSelectionKit';
 import { quotedPlace } from './ownReadsKit';
+import { sentNames } from './reviewKit';
 import { spyChecklistSelection } from './checklistSelectionKit';
 
 it('packs two healthy placed rows without mixing their read credit', async () => {
@@ -18,11 +19,13 @@ it('packs two healthy placed rows without mixing their read credit', async () =>
   expect(peerLines[0].why).toBeUndefined();
 });
 
-it('withholds a peer citation when the final own place read disappears at acceptance', async () => {
+async function expectAcceptanceLoss(earlierLoss = false) {
   let answered = false;
   let confirmations = 0;
   const trace: { ids: readonly string[]; lost: boolean }[] = [];
-  const { asks, ownerLines, peerLines, searches } = await runPlacement({
+  const place = earlierLoss ? withRequiredLoss : runPlacement;
+  const { asks, ownerLines, peerLines, searches } = await place({
+    owner: earlierLoss ? [attachment, license] : [license], peer: [permitSource],
     docs: {
       confirmPresent: async (_deal, ids) => {
         const lost = answered && ids.includes(license.docId) && ++confirmations > 1;
@@ -43,19 +46,25 @@ it('withholds a peer citation when the final own place read disappears at accept
   const pair = expect.arrayContaining([license.docId, permitSource.docId]);
   const ownConfirmations = trace.filter(({ ids }) => ids.includes(license.docId));
   expect(ownConfirmations.slice(0, 2)).toEqual([{ ids: pair, lost: false }, { ids: pair, lost: true }]);
-  expect(ownerLines).toMatchObject([{ result: 'unsettled', docs: [], why: survivorLoss }]);
+  expect(ownerLines).toMatchObject([{ result: 'unsettled', docs: [], why: expect.stringContaining(survivorLoss) }]);
+  expect(ownerLines[0].why.split(survivorLoss)).toHaveLength(2);
+  if (earlierLoss) expect(ownerLines[0].why.split(notice)).toHaveLength(2);
+  else expect(ownerLines[0].why).toBe(survivorLoss);
   expect(ownerLines[0].where).toBeUndefined();
   expect(ownerLines[0].finding).toBeUndefined();
   expect(peerLines).toMatchObject([{
     result: 'ok', docs: [permitSource.docId], where: [{ docId: permitSource.docId }],
   }]);
   expect(peerLines[0].why).toBeUndefined();
-});
+}
+
+it('withholds a peer citation when the final own place read disappears at acceptance', () => expectAcceptanceLoss());
 
 const attachment = { ...agreement, folder: ATTACHED };
 
 async function withRequiredLoss(options: NonNullable<Parameters<typeof runPlacement>[0]>) {
   let selecting = false;
+  let placed = false;
   const restore = spyChecklistSelection((select) => {
     selecting = true;
     try {
@@ -64,16 +73,20 @@ async function withRequiredLoss(options: NonNullable<Parameters<typeof runPlacem
       selecting = false;
     }
   });
-  const records = [...new Set([...(options.owner ?? []), ...(options.peer ?? [])])];
+  const records = options.records ?? [...new Set([...(options.owner ?? []), ...(options.peer ?? [])])];
+  const losing = () => selecting && (!options.named?.length || placed);
   try {
     return await runPlacement({
       ...options, records,
+      placed: () => { placed = true; },
       docs: {
         ...options.docs,
-        records: () => selecting ? records.filter(({ docId }) => docId !== agreement.docId) : records,
-        all: () => new Map(records.map((record) => [record.docId, record.docId !== agreement.docId ? record : {
-          ...record, readError: 'stand-in (standard): The pages could not be read.',
-        }])),
+        records: () => losing() ? records.filter(({ docId }) => docId !== agreement.docId) : records,
+        all: () => new Map(records.map((record) => [
+          record.docId, !losing() || record.docId !== agreement.docId ? record : {
+            ...record, readError: 'stand-in (standard): The pages could not be read.',
+          },
+        ])),
       },
     });
   } finally {
@@ -96,3 +109,47 @@ it('continues narrow required placement after an attached source becomes unreada
   expect(peerLines).toMatchObject([{ result: 'ok', docs: [license.docId], where: [{ docId: license.docId }] }]);
   expect(peerLines[0].why).toBeUndefined();
 });
+
+it('writes the zero-survivor required hold before asking the healthy peer', async () => {
+  const events: string[] = [];
+  const { asks, ownerLines, peerLines } = await withRequiredLoss({
+    owner: [attachment], peer: [license], events,
+  });
+  expect(events.slice(0, 2)).toEqual(['write terms unsettled', 'ask permit']);
+  expect(asks).toEqual([{ rows: [permit.id], names: [license.name] }]);
+  expect(ownerLines).toMatchObject([{ result: 'unsettled', docs: [], why: notice }]);
+  expect(ownerLines[0].where).toBeUndefined();
+  expect(ownerLines[0].finding).toBeUndefined();
+  expect(peerLines).toMatchObject([{ result: 'ok', docs: [license.docId], where: [{ docId: license.docId }] }]);
+  expect(peerLines[0].why).toBeUndefined();
+});
+
+it('holds a wide required placement after selection loss', async () => {
+  const { asks, ownerLines } = await withRequiredLoss({
+    owner: [attachment, license, permitSource], peer: [license], width: 1,
+  });
+  expect(asks.filter(({ rows }) => rows.includes(terms.id))).toEqual([]);
+  expect(ownerLines).toMatchObject([{ result: 'unsettled', docs: [], why: notice }]);
+});
+
+it('holds an unrouted narrow placement when only a named arrival is lost', async () => {
+  const { asks, searches, ownerLines, peerLines } = await withRequiredLoss({
+    owner: [license], peer: [license], width: 1, named: [agreement.docId], records: [agreement, license],
+    reply: (_tag, call) => sentNames(call).includes(agreement.name)
+      ? { result: 'more', need: 'The executed agreement' }
+      : { result: 'ok', where: [quotedPlace(license.docId)] },
+  });
+  expect(searches).toBe(1);
+  expect(asks).toEqual([
+    { rows: [terms.id], names: [agreement.name] },
+    { rows: [permit.id], names: [license.name] },
+  ]);
+  expect(ownerLines).toMatchObject([{ result: 'unsettled', why: notice }]);
+  expect(ownerLines[0].docs).not.toContain(license.docId);
+  expect(ownerLines[0].where).toBeUndefined();
+  expect(ownerLines[0].finding).toBeUndefined();
+  expect(peerLines).toMatchObject([{ result: 'ok', docs: [license.docId], where: [{ docId: license.docId }] }]);
+  expect(peerLines[0].why).toBeUndefined();
+});
+
+it('withholds at acceptance after an earlier required selection loss', () => expectAcceptanceLoss(true));
