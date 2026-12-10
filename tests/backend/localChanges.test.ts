@@ -3,10 +3,13 @@ import { describe, expect, it, vi } from 'vitest';
 import { LocalChanges } from '../../src/backend/localChanges';
 import { COPIED, LogRepository } from '../../src/backend/logRepository';
 import { isLine, type Line } from '../../src/backend/changeLines';
-import * as checklist from '../../src/domain/checklist';
-import { sha256Hex } from '../../src/domain/checklist';
+import * as hashing from '../../src/domain/sha256';
+import { sha256 } from '../../src/domain/sha256';
 import { Question } from '../../src/domain/model';
 import { Mem, quota, refuse } from '../adapters/memRepo';
+import { processTimeout } from '../deadlines';
+
+vi.setConfig({ testTimeout: processTimeout });
 
 const dealId = 'd_00000000000000000000000001';
 const file = `changes-office-${dealId}-0001.jsonl`;
@@ -61,7 +64,7 @@ describe('compact pending ownership (#503)', () => {
       newId: () => 'office',
     });
     const { id, data } = recordLine(7).recs[0];
-    const hash = vi.spyOn(checklist, 'sha256Hex');
+    const hash = vi.spyOn(hashing, 'sha256');
     try {
       expect((await repo.transaction({ writes: [{ kind: 'question', id, data, expectedRev: null }] })).ok)
         .toBe(true);
@@ -88,7 +91,7 @@ describe('compact pending ownership (#503)', () => {
 
   it('returns only the receipt file for the requested operation (#565)', () => {
     const local = new Mem();
-    const old = JSON.stringify({ proof: 1, pc: 'office', seq: 5, sha256: sha256Hex(raw) });
+    const old = JSON.stringify({ proof: 1, pc: 'office', seq: 5, sha256: sha256(raw) });
     const oldFile = 'changes-office-old-0001.jsonl';
     local.write(sidecar, JSON.stringify([{ file: oldFile, text: old }]));
     const changes = new LocalChanges(local, 'office');
@@ -175,7 +178,7 @@ describe('compact pending ownership (#503)', () => {
 
   it('rejects conflicting identity proofs and unknown proof versions before touching canonical data', () => {
     const local = new Mem();
-    const proof = { proof: 1, pc: 'office', seq: 7, sha256: sha256Hex(raw) };
+    const proof = { proof: 1, pc: 'office', seq: 7, sha256: sha256(raw) };
     const entry = { file, text: JSON.stringify(proof) };
     local.write(sidecar, JSON.stringify([entry, { file, text: JSON.stringify({ ...proof, sha256: '0'.repeat(64) }) }]));
     expect(() => new LocalChanges(local, 'office')).toThrow('Pending change ownership could not be read');
@@ -287,3 +290,14 @@ describe('change file heal with a warm comparison hint', () => {
     }
   });
 });
+
+it('keeps all 1.1 million confirmed lines in journal order', () => {
+  const count = 1_100_000;
+  const local = new Mem();
+  const confirmed = (index: number) => JSON.stringify({ pc: 'office', seq: index + 1 });
+  const journal = Array.from({ length: count }, (_, index) => confirmed(index));
+  local.write(file, journal.join('\n') + '\n');
+  const lines = new LocalChanges(local, 'office').ownLines('office');
+  expect(lines).toHaveLength(count);
+  expect(lines.every((entry, index) => entry === journal[index])).toBe(true);
+}, 30_000);

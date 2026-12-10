@@ -16,7 +16,7 @@ function tmp() {
 
 afterEach(() => {
   for (const root of roots.splice(0)) fs.rmSync(root, { recursive: true, force: true });
-});
+}, processTimeout);
 
 it('keeps the saved folder generation while a refused replacement waits for rollback recovery', async () => {
   vi.useFakeTimers();

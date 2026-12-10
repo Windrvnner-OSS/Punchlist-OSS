@@ -10,6 +10,9 @@ import { MemoryFailures } from '../adapters/failures';
 import { deferred } from '../fixtures/deferred';
 import { largeDeal, make } from './dealKit';
 import { failingAtStop, hungModel, inRequest } from './stopStandIn';
+import { processTimeout } from '../deadlines';
+
+vi.setConfig({ testTimeout: processTimeout });
 
 const phrased = (what: string) => `Please provide the evidence for this point: ${what}`;
 

@@ -10,6 +10,9 @@ import { startUnattended } from '../../src/app/unattended';
 import type { Operation, Question } from '../../src/domain/model';
 import { fail, ok, resultValue } from '../../src/domain/result';
 import { copyRecoveryDisk, operationWrite, recoveryApp, recoveryDeal } from './recoveryKit';
+import { processTimeout } from '../deadlines';
+
+vi.setConfig({ testTimeout: processTimeout });
 
 async function prunedRequest() {
   const app = recoveryApp();
