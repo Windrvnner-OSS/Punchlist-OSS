@@ -3,6 +3,7 @@ import type { FailureLog } from '../ports/failures';
 import { chained, quotaKind } from '../domain/errors';
 import { errorChainTextWithModel, errorText, fail } from '../domain/result';
 import { TOO_LONG_ASK, TOO_LONG_REPLY, UNREAD_REPLY } from './limits';
+import { writeFailureLine } from './failureLine';
 import { isStopCut } from './stopCut';
 
 export const unreachable = (error: unknown) => (error as { code?: string })?.code === 'unreachable';
@@ -102,12 +103,9 @@ export function keepFailure(log: FailureLog | undefined, what: string, id: strin
   const reply = (error as { reply?: unknown } | null)?.reply;
   // what the retry told the model (the ids its reply named) is kept here with the cause, never in the thrown message
   const reason = (error as { reason?: unknown } | null)?.reason;
-  const cause = `${causeOf(error)}${typeof reason === 'string' && reason !== 'quota' ? reason : ''}`;
-  const kept = log.record({ at, what, id, cause, ...(typeof reply === 'string' ? { reply } : {}) });
-  if (!kept.ok) {
-    const why = 'cause' in kept.error && kept.error.cause ? ` / ${kept.error.cause}` : '';
-    console.error(`failure log not written (${kept.error.message}${why}):`, what, id, causeOf(error));
-  }
+  const diagnostic = causeOf(error);
+  const cause = `${diagnostic}${typeof reason === 'string' && reason !== 'quota' ? reason : ''}`;
+  writeFailureLine(log, { at, what, id, cause, ...(typeof reply === 'string' ? { reply } : {}) }, diagnostic);
 }
 
 /** The failure of a reply that could not be used, with `reason` as its cause (Decision: a failure keeps its reason). */
