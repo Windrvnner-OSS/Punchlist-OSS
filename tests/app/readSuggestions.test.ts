@@ -17,7 +17,7 @@ import { val } from '../backend/reviewKit';
 import { deferred } from '../fixtures/deferred';
 import { largeDeal, make as makeLarge, QUESTIONS } from './dealKit';
 import { deal, make } from './importKit';
-import { processTimeout } from '../deadlines';
+import { processTimeout, waitForStep } from '../deadlines';
 
 vi.setConfig({ testTimeout: processTimeout });
 
@@ -97,7 +97,8 @@ it('discovers the hosted read and waits for both conversation restoration and th
     const nextTurn = new Promise((resolve) => setImmediate(resolve, 'pending'));
     expect(await Promise.race([read, nextTurn])).toBe('pending');
     history.resolve();
-    expect(await Promise.race([read, started.promise])).toBeUndefined();
+    expect(await waitForStep(Promise.race([read, started.promise]),
+      'the suggestion read to reply or reach the question load')).toBeUndefined();
     expect(await Promise.race([read, new Promise((resolve) => setImmediate(resolve, 'pending'))])).toBe('pending');
     questions.resolve();
     expect(val(await read)).toEqual({
@@ -133,7 +134,8 @@ it('restores messages while a refused suggestion read is retried quietly', async
   try {
     await cold.boot();
     const restored = cold.conversationsRestored();
-    await Promise.race([restored, retryStarted.promise]);
+    await waitForStep(Promise.race([restored, retryStarted.promise]),
+      'conversation restoration or the suggestion retry');
     expect(cold.get().threads[conversation]).toEqual(exchange('first'));
     expect(cold.get().suggested[conversation]).toBeUndefined();
     expect(loadSuggested).toHaveBeenCalledTimes(2);
@@ -172,7 +174,7 @@ it('waits for a warm reload’s suggestion retry before reading a newly availabl
     });
   const refresh = reader.loadConversations();
   try {
-    await retryStarted.promise;
+    await waitForStep(retryStarted.promise, 'the warm suggestion retry to start');
     expect(reader.get().threads[conversation]).toEqual(thread);
     const read = peerFor(reader).dispatch(request(conversation));
     const nextTurn = new Promise((resolve) => setImmediate(resolve, 'pending'));
