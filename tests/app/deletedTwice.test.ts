@@ -47,7 +47,9 @@ describe('a record deleted on two PCs', () => {
     const a = okd(await A.store.dispatch(DeleteQuestion, { dealId, questionId: qid })); const b = okd(await B.store.dispatch(DeleteQuestion, { dealId, questionId: qid }));
     await syncAll(A, B);
     const ub = await B.store.dispatch(Undo, { opId: b.value.opId });
-    expect(!ub.ok && ub.error.message).toBe('Changed since — undo refused');         // the listed deletion is adoe's, not the one sroe's Undo would take back
+    expect(!ub.ok && ub.error.message).toBe(
+      'Not undone: “Delete question” still stands because “Is there a decommissioning bond?” changed since.',
+    );
     okd(await A.store.dispatch(Undo, { opId: a.value.opId })); await syncAll(A, B);
     for (const X of [A, B]) { expect(X.store.get().questions[qid]).toBeDefined(); expect(X.store.get().tombstones[qid]).toBeUndefined(); }
   });
