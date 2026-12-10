@@ -34,7 +34,8 @@ import { noted } from '../ports/errorNotes';
 import { classify, ModelError } from './modelError';
 import { cutOff, limitsOf } from './limits';
 import {
-  busy, credentialRefused, dropBody, permissionDenied, readJsonBody, REQUEST_RETRY_FIRST_MS, requestAborted,
+  busy, credentialRefused, permissionDenied, readDiagnosticText, readJsonBody, refusedCredential,
+  REQUEST_RETRY_FIRST_MS, requestAborted,
   RETRY_AFTER_MAX_MS, retryAfterMs, retryDelayMs, retryDroppedRequest, retrying, shouldRetry,
   unreachableError, unreadBody,
 } from './requestRetry';
@@ -178,7 +179,9 @@ export function northService(o: NorthOptions): NorthService {
 
   /** A refused token waits for sign-in. Busy replies and connection drops use their existing budgets. */
   async function call<T>(
-    method: string, path: string, body?: BodyInit, { json = true, continuation = false } = {},
+    method: string, path: string, body?: BodyInit, { json = true, continuation = false, model }: {
+      json?: boolean; continuation?: boolean; model?: string;
+    } = {},
   ): Promise<T> {
     const inference = path === '/v1/chat' && !continuation;
     return retrying<T>(async () => {
@@ -191,14 +194,16 @@ export function northService(o: NorthOptions): NorthService {
         if (reply.ok) raw = await reply.text();
       } catch (error) {
         const ended = cutIfStopped(unreachable(error), init.signal);
-        if (retriesDrop(error, init, inference, reply !== undefined)) return { kind: 'drop', error: ended };
+        if (retriesDrop(error, init, inference, reply !== undefined)) {
+          return { kind: 'drop', error: ended, secrets: [token] };
+        }
         throw ended;
       }
       if (raw !== undefined) return { kind: 'done', value: readJsonBody<T>(raw, [token]) };
       if (credentialRefused(reply.status)) {
-        dropBody(reply);
         o.token.refused(token);
-        return { kind: 'renew' };
+        const error = refusedCredential(reply, [token], init.signal);
+        return { kind: 'renew', error, secrets: [token] };
       }
       const e = await failure(reply, init.signal, token);
       const classified = classify({
@@ -211,8 +216,11 @@ export function northService(o: NorthOptions): NorthService {
       const error = unreachableError(e.message, e, {
         status: e.status, providerCode: e.northCode, retryAfterMs: e.retryAfterMs,
       });
-      return { kind: 'busy', error: Object.assign(error, { northCode: e.northCode }), after: e.retryAfterMs };
+      return {
+        kind: 'busy', error: Object.assign(error, { northCode: e.northCode }), after: e.retryAfterMs, secrets: [token],
+      };
     }, {
+      provider: 'north', model,
       tries: (o.busyTries ?? control.limits.busyTries) - 1, dropTries: o.dropTries ?? control.limits.dropTries,
       firstMs: REQUEST_RETRY_FIRST_MS, busyCapMs: RETRY_AFTER_MAX_MS, method, wait: o.sleep,
     });
@@ -255,10 +263,13 @@ export function northService(o: NorthOptions): NorthService {
       // a call that lists tools does not use North's agent tools (`tools` on the reference's Chat page): its own are
       // named alongside, so the files are still read
       const tools = input.tools && [...input.tools.map((t) => ({ type: 'function', function: { name: t.name, description: t.description, parameters: t.parameters } })), ...(o.hostedTools ?? []).map((name) => ({ type: 'north_tool', north_tool: { name } }))];
+      const model = pick(input.model);
       const r = await call<{ conversation_id: string; finish_reason?: string; messages?: { role?: string; content?: unknown; tool_calls?: { tool_call_id?: string | null; id?: string | null; function?: { name?: string | null; arguments?: string | null } }[] | null }[]; error?: { message?: string; error_code?: string } | null; usage?: { tokens?: { input_tokens?: number | null; output_tokens?: number | null } | null } | null }>('POST', '/v1/chat', JSON.stringify({
-        stream: false, model: pick(input.model), max_tokens: limits(input.model).output, messages, ...(input.files?.length ? { file_ids: input.files } : {}), ...(input.conversation ? { conversation: { id: input.conversation } } : {}),
+        stream: false, model, max_tokens: limits(input.model).output, messages,
+        ...(input.files?.length ? { file_ids: input.files } : {}),
+        ...(input.conversation ? { conversation: { id: input.conversation } } : {}),
         ...(tools ? { tools, tool_choice: 'REQUIRED' } : {}),
-      }), { continuation: !!input.conversation });
+      }), { continuation: !!input.conversation, model });
       const usage = r.usage?.tokens;
       const inputTokens = usage?.input_tokens;
       const outputTokens = usage?.output_tokens;
@@ -362,23 +373,21 @@ async function failure(r: Response, signal: AbortSignal, token: string): Promise
   const { status } = r;
   const isBusy = busy(status);
   const denied = permissionDenied(status);
-  let raw = '';
-  try {
-    raw = await r.text();
-  } catch (error) {
+  const canRetry = status !== 400 && status !== 413 && shouldRetry(status, r.headers);
+  const raw = await readDiagnosticText(r, signal, (error) => {
     // A busy status or permission refusal is already known even when its error body times out (#1886).
-    if (!isBusy && !denied && (signal.aborted || requestAborted(error))) {
+    if (!isBusy && !denied && !canRetry && (signal.aborted || requestAborted(error))) {
       throw cutIfStopped(unreachable(error), signal);
     }
     // The body could not be read: the status says what it can, and the error says why the rest is missing.
-    raw = unreadBody(error);
-  }
+    return unreadBody(error);
+  });
   const b = northBody(raw);
   const code = b.error_code ?? r.headers.get('x-north-error-code') ?? '';
   const after = retryDelayMs(r.headers) ?? retryAfterMs(b.details?.retry_after_seconds);
   const directive = r.headers.get('x-should-retry');
   const retryable = !denied && directive !== 'false' && (
-    isBusy || b.is_retryable === true || (status !== 400 && status !== 413 && shouldRetry(status, r.headers))
+    isBusy || b.is_retryable === true || canRetry
   );
   // a service may echo the request back: the credential it carried is removed
   const said = withoutSecrets(`${b.message ?? (raw.trim() || r.statusText)}`, [token]);

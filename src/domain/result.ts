@@ -80,7 +80,9 @@ export const fail = <T = never>(error: Failure): Result<T> => ({ ok: false, erro
 export const unavailable = (message: string) => ({
   ok: false, error: { kind: 'rejected', reason: 'unavailable', message },
 } as const);
-export const invalid = (message: string, fields?: Record<string, string>): Failure => ({ kind: 'invalid', message, fields });
+export const invalid = (message: string, fields?: Record<string, string>): Failure => ({
+  kind: 'invalid', message, fields,
+});
 export const rejected = (message: string): Failure => ({ kind: 'rejected', message });
 /** a write refused for versions nobody has chosen between: typed, so a caller never reads the words */
 export const versionsOpen = (message: string, versionConflict: VersionConflict): Failure => ({
@@ -94,7 +96,9 @@ export const notFound = (message: string, recordId?: string): Failure => ({ kind
 export const failureText = (error: { message: string; cause?: string }) =>
   (error.cause ? `${error.message} (${error.cause})` : error.message);
 
-/** Only active ancestors are cycles; a sibling can refer to the same object and still show its fields. */
+/**
+ * Only active ancestors are cycles. A sibling can refer to the same object and still show its fields.
+ */
 function diagnosticReplacer() {
   const ancestors: object[] = [];
   return function (this: object, _key: string, entry: unknown): unknown {
@@ -135,13 +139,18 @@ export const errorText = (error: unknown): string => {
 };
 
 function* errorChain(error: unknown): Generator<unknown> {
-  const seen = new Set<unknown>([error]);
-  yield error;
-  let inner = (error as { cause?: unknown } | null)?.cause;
-  while (inner !== undefined && !seen.has(inner)) {
-    seen.add(inner);
-    yield inner;
-    inner = (inner as { cause?: unknown } | null)?.cause;
+  const seen = new Set<unknown>();
+  const pending = [error];
+  while (pending.length > 0) {
+    const entry = pending.pop();
+    if (seen.has(entry)) continue;
+    seen.add(entry);
+    yield entry;
+    if (entry instanceof AggregateError) {
+      for (let index = entry.errors.length - 1; index >= 0; index--) pending.push(entry.errors[index]);
+    }
+    const cause = (entry as { cause?: unknown } | null)?.cause;
+    if (cause !== undefined) pending.push(cause);
   }
 }
 

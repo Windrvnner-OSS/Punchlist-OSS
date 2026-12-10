@@ -1,6 +1,7 @@
 // @vitest-environment node
 // The cloud Claude connector uses one request budget for busy replies and drops (#1110).
 import { describe, it, expect } from 'vitest';
+import { errorChainText } from '../../src/domain/result';
 import { cloudClaudeService } from '../../src/backend/cloudClaude';
 import { tokenHolder } from '../../src/backend/signInToken';
 import { verifyBedrockSignature } from './bedrockSignature';
@@ -207,8 +208,7 @@ describe('the cloud Claude connector keeps what went wrong (Decision: No error i
     models: MODELS, fetch, retryMs: 1,
   });
   const failsWith = (fetch: typeof globalThis.fetch) =>
-    serviceOver(fetch).complete({ model: 'fast', prompt: 'q' }).then(() => '', (error: Error) => causeText(error));
-  const causeText = (error: Error) => `${error.message} | ${String((error as { cause?: unknown }).cause)}`;
+    serviceOver(fetch).complete({ model: 'fast', prompt: 'q' }).then(() => '', errorChainText);
 
   it('removes the sign-in token from a body that echoes the request back', async () => {
     const echo = { message: 'bad Authorization a-secret-token' };
@@ -244,7 +244,7 @@ describe('the cloud Claude connector keeps what went wrong (Decision: No error i
       route, address: 'https://cloud.example/models', key, models: MODELS, retryMs: 1,
       fetch: async () => Response.json(echo, { status: 400 }),
     });
-    const said = await service.complete({ model: 'fast', prompt: 'q' }).then(() => '', (e: Error) => causeText(e));
+    const said = await service.complete({ model: 'fast', prompt: 'q' }).then(() => '', errorChainText);
     expect(said).toContain('denied x-amz-security-token *** for ***');
     expect(said).not.toMatch(/a-session-token|AKIDEXAMPLE/);
   });
@@ -271,7 +271,7 @@ describe('the cloud Claude connector keeps what went wrong (Decision: No error i
       route, address: 'https://cloud.example/models', key, models: MODELS, retryMs: 1,
       fetch: async () => Response.json({ message: 'echo SESSION-AKID-SECRET' }, { status: 400 }),
     });
-    const said = await service.complete({ model: 'fast', prompt: 'q' }).then(() => '', (e: Error) => causeText(e));
+    const said = await service.complete({ model: 'fast', prompt: 'q' }).then(() => '', errorChainText);
     expect(said).toContain('echo ***');
     expect(said).not.toMatch(/SESSION|AKID|SECRET/);
   });
@@ -294,7 +294,7 @@ describe('the cloud Claude connector keeps what went wrong (Decision: No error i
       route, address: 'https://cloud.example/models', key, models: MODELS, retryMs: 1,
       fetch: async () => Response.json({ message: 'echo abcdef and xabc' }, { status: 400 }),
     });
-    const said = await service.complete({ model: 'fast', prompt: 'q' }).then(() => '', (e: Error) => causeText(e));
+    const said = await service.complete({ model: 'fast', prompt: 'q' }).then(() => '', errorChainText);
     expect(said).toContain('echo *** and x***');
   });
 
@@ -306,6 +306,6 @@ describe('the cloud Claude connector keeps what went wrong (Decision: No error i
     const service = serviceOver(async () => reply());
     const failed = await service.complete({ model: 'fast', prompt: 'q' }).catch((e: Error) => e);
     expect(failed).toMatchObject({ code: 'unreachable' });
-    expect(causeText(failed as Error)).toContain('body read failed');
+    expect(errorChainText(failed)).toContain('body read failed');
   });
 });
