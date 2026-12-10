@@ -5,7 +5,8 @@ import path from 'node:path';
 import { expect, test } from 'vitest';
 import type { ActionOutcome } from '../../src/app/dispatchCatalog';
 import { resultValue, type Result } from '../../src/domain/result';
-import { docIdFor, hashBytes } from '../../src/backend/documents';
+import { docIdFor } from '../../src/backend/documents';
+import { sha256 } from '../../src/domain/sha256';
 import { StandInService } from '../../src/backend/service';
 import { createCatalogPeer } from '../../src/host/catalogPeer';
 import type { FolderRuntime } from '../../src/host/runtime';
@@ -41,7 +42,7 @@ test('stages each typed file separately and sends both in one hosted chat', asyn
     for (const doc of ['Agreement 0.pdf', 'Agreement 12.pdf']) {
       const source = path.join('tests/fixtures/data-room-away/e2e/Legal A', doc);
       const { fileGrant } = resultValue(await stageFileAtPath(client, source));
-      const docId = docIdFor(hashBytes(readFileSync(source)));
+      const docId = docIdFor(sha256(readFileSync(source)));
       const attached = resultValue(await dispatch('AttachChatFile', { dealId }, fileGrant));
       expect(attached).toEqual({ kind: 'action', data: { doc, docId } });
       if (attached.kind !== 'action') throw new Error('Expected an attachment');
@@ -75,7 +76,7 @@ test.each(['pdf', 'xlsx'])('refuses a corrupt %s and does not leave an attachmen
     const { fileGrant } = resultValue(await stageFileAtPath(client, source));
     expect(await dispatch('AttachChatFile', { dealId }, fileGrant))
       .toMatchObject({ ok: false, error: { kind: 'rejected', message: expect.stringContaining(doc) } });
-    const docId = docIdFor(hashBytes(bytes));
+    const docId = docIdFor(sha256(bytes));
     expect(() => readFileSync(path.join(root, 'shared', 'attachments', dealId, 'office', `${docId}.${extension}`)))
       .toThrow(/ENOENT/);
     expect(store.get().threads).toEqual({});
@@ -94,7 +95,7 @@ test('refuses foreign and deleted attachments without saving the question', asyn
     const doc = 'Agreement 0.pdf';
     const source = path.join('tests/fixtures/data-room-away/e2e/Legal A', doc);
     const { fileGrant } = resultValue(await stageFileAtPath(client, source));
-    const docId = docIdFor(hashBytes(readFileSync(source)));
+    const docId = docIdFor(sha256(readFileSync(source)));
     expect(await dispatch('AttachChatFile', { dealId }, fileGrant)).toMatchObject({ ok: true });
     const input = { message: 'Read the terms.', attachments: [{ doc, docId }] };
     expect(await dispatch('Chat', { ...input, dealId: other }))
@@ -121,7 +122,7 @@ test('a refused upload does not publish the document or leave its copy', async (
     const { fileGrant } = resultValue(await stageFileAtPath(client, source));
     expect(await dispatch('AttachChatFile', { dealId }, fileGrant))
       .toMatchObject({ ok: false, error: { kind: 'failed', message: expect.stringContaining(doc) } });
-    const docId = docIdFor(hashBytes(readFileSync(source)));
+    const docId = docIdFor(sha256(readFileSync(source)));
     expect(await dispatch('Chat', { dealId, message: 'Read it.', attachments: [{ doc, docId }] }))
       .toMatchObject({ ok: false, error: { kind: 'rejected' } });
     expect(() => readFileSync(path.join(root, 'shared', 'attachments', dealId, 'office', docId + '.pdf')))
