@@ -8,11 +8,10 @@ import type { DocRecord } from './documents';
 import { CUT_BEFORE_IT, CUT_ON_IT, type ChangeShare } from './limits';
 import type { PieceFacts, RoundState } from './rounds';
 import { inParts, type PartsDone } from './parts';
-import { SERVICE } from '../control';
 import { checklistRefusal, checklistRun } from './checklistRunState';
 import { orderedUnitKey, recordOversizedUnit, unitRefusals } from './checklistLosses';
 import { isGenericRefusal } from './modelError';
-import { unreachable } from './aiFailure';
+import { causeOf, unreachable } from './aiFailure';
 import { firstEvidenceBatch } from './comparisonEvidence';
 import {
   readHandfulPart, finishStoppedHandfuls, type HandfulCarry, type HandfulRoom, type ReadHandful, type RememberHandful,
@@ -123,13 +122,11 @@ export function finishChecklistRows(out: NonNullable<Checked>, items: ChecklistI
 export function finishHandfuls(
   items: ChecklistItem[], out: Map<string, Seen>, open: Map<string, Seen>, omitted?: ReadonlyMap<string, Error>,
 ) {
-  const refused: Seen = {
-    ...weakOne, last: true, reason: `A document it was to be checked against was too long to send to ${SERVICE}.`,
-  };
   for (const { id } of items) {
     const reply = open.get(id);
     if (out.has(id)) continue;
-    if (omitted?.has(id)) out.set(id, refused);
+    const refusal = omitted?.get(id);
+    if (refusal) out.set(id, { ...weakOne, last: true, reason: causeOf(refusal) });
     else if (reply) out.set(id, reply);
   }
   return out;

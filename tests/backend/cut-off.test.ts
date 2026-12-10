@@ -766,7 +766,7 @@ describe('faults found in the first build', () => {
     expect(u.unsettled.length).toBe(60); expect(tRefused).toBeLessThanOrEqual(8 * 4);       // each document is refused alone once per model at most, then left out
     expect(val(await t.ai.checklist!('d1'))[0]).toMatchObject({
       result: 'unsettled',
-      why: expect.stringContaining(`A document it was to be checked against was too long to send to ${SERVICE}.`),
+      why: expect.stringContaining("claude (standard): Credit agreement part 1.pdf: too long to send: too long"),
     });
   });
 

@@ -1,0 +1,26 @@
+import { expect, it } from 'vitest';
+import type { ChecklistItem } from '../../src/backend/ai';
+import { tooLong } from '../../src/backend/limits';
+import { readChecklistHandfuls } from '../../src/backend/ownReads';
+import { doc } from './reviewKit';
+
+const candidate = doc(1, 'Candidate.pdf');
+const row = { id: 'row', text: 'Is the term recorded?' } as ChecklistItem;
+const refusal = Object.assign(tooLong('Provider file limit: 100 pages'), { provider: 'claude', model: 'repair' });
+const reason = `claude (repair): ${candidate.name}: too long to send: Provider file limit: 100 pages`;
+
+function refuseCandidate(planned: ReadonlyMap<string, ReadonlySet<string>>) {
+  return readChecklistHandfuls([row], [candidate], {
+    dealId: 'd1', model: 'standard', explicit: false,
+    room: { items: 1, docs: Infinity, stuck: 0 },
+    clean: new Map(), planned, sizeOf: () => 1, isolate: async () => new Map(),
+    check: async () => { throw refusal; },
+    remember: () => {},
+    keepRefusal: () => {},
+  });
+}
+
+it('retains the provider error on an unsettled pooled row', async () => {
+  const replies = await refuseCandidate(new Map([[row.id, new Set([candidate.docId])]]));
+  expect(replies.get(row.id)).toMatchObject({ kind: 'weak', last: true, reason });
+});
