@@ -7,6 +7,8 @@ import { PendingSaves } from '../../src/backend/pendingSaves';
 import { publishedName } from '../../src/backend/sealedSave';
 import { SharedFolderAdapter } from '../../src/backend/sharedFolderAdapter';
 import { failure, fixture, holdSharedStage, save } from './sharedFolderAdapterKit';
+import { combineErrors } from '../../src/backend/sharedSavePlacement';
+import { errorChainText } from '../../src/domain/result';
 
 it.each(['EPERM', 'EACCES', 'EIO'])('uses an exclusive copy when linking fails with %s', (code) => {
   const { folder, shared } = fixture();
@@ -439,4 +441,15 @@ it('blocks a needs-flush name until retirement after a different physical copy p
   read.mockClear();
   adapter.poll();
   expect(read).toHaveBeenCalledWith(target);
+});
+
+it('keeps both failures as error objects when a cleanup failure follows a placement failure', () => {
+  const first = Object.assign(new Error('placement failed'), { code: 'ENOSPC' });
+  const second = Object.assign(new Error('cleanup failed'), { code: 'EACCES' });
+  const combined = combineErrors('Removing the probe', first, second);
+  const members = (combined.cause as AggregateError).errors;
+  expect(members).toEqual([first, second]);
+  expect(members.map((member: { code: string }) => member.code)).toEqual(['ENOSPC', 'EACCES']);
+  expect(errorChainText(combined)).toContain('placement failed');
+  expect(errorChainText(combined)).toContain('cleanup failed');
 });

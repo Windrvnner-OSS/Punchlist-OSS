@@ -1,5 +1,4 @@
 import { chained, isKind } from '../domain/errors';
-import { errorChainTextWithModel } from '../domain/result';
 import type { PendingSave } from './pendingSaves';
 import { needsWriterFlush, stoppedShortLength } from './publishedBytes';
 import type { Readback } from './sharedSaveRecovery';
@@ -20,10 +19,11 @@ export function classifyPlacement(
   return 'pending';
 }
 
+/** Both failures stay as error objects (code, stack and cause) under one context: the chain prints every member. */
 export function combineErrors(context: string, first: unknown, second: unknown): Error {
   return first === undefined
     ? chained(context, second)
-    : chained(`${context} (${errorChainTextWithModel(second)})`, first);
+    : chained(context, new AggregateError([first, second], 'Both failures'));
 }
 
 export function failedAttemptState(
