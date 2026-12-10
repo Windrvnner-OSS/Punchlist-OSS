@@ -1,6 +1,6 @@
 // @vitest-environment node
-import { expect, it, vi } from 'vitest';
-import * as selection from '../../src/backend/comparisonEvidence';
+import { expect, it } from 'vitest';
+import { spyChecklistSelection, wantedChecklistDocs } from './checklistSelectionKit';
 import { agreement, license, permit, seedNamedWork, terms } from './checklistKnownLossKit';
 import { withEvidenceDocs } from './evidenceDocsKit';
 import { quotedPlace } from './ownReadsKit';
@@ -15,11 +15,10 @@ it.each([false, true])('evaluates routed evidence without bypassing a new hold (
   const shared = new Mem();
   seedNamedWork(shared, records.map(({ docId }) => docId), true);
   let selecting = false;
-  const select = selection.selectComparisonEvidence;
-  const spy = vi.spyOn(selection, 'selectComparisonEvidence').mockImplementation((...args) => {
+  const spy = spyChecklistSelection((select) => {
     selecting = true;
     try {
-      return select(...args);
+      return select();
     } finally {
       selecting = false;
     }
@@ -29,8 +28,7 @@ it.each([false, true])('evaluates routed evidence without bypassing a new hold (
     attachedRoom: () => 'Attachments',
     all: () => new Map(records.map((record) => [record.docId,
       record === agreement || record === exhibit ? { ...record, readError: failure } : record])),
-    wanted: async (_deal, ids) => records.filter(({ docId }) => ids.includes(docId))
-      .map(({ docId, name }) => ({ docId, name, read: () => Buffer.from(name) })),
+    wanted: wantedChecklistDocs(records),
   });
   const asks: string[][] = [];
   const check = setup((call) => {
@@ -69,7 +67,7 @@ it.each([false, true])('evaluates routed evidence without bypassing a new hold (
     expect(owner?.why?.split(`Agreement.pdf: ${failure}`)).toHaveLength(2);
     expect(lines.find(({ item }) => item === permit.id)?.why).toBeUndefined();
   } finally {
-    spy.mockRestore();
+    spy();
     await check.ai.close();
   }
 });

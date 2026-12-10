@@ -1,5 +1,4 @@
-import { vi } from 'vitest';
-import * as selection from '../../src/backend/comparisonEvidence';
+import { spyChecklistSelection, wantedChecklistDocs } from './checklistSelectionKit';
 import type { DocRecord } from '../../src/backend/documents';
 import { ATTACHED } from '../../src/backend/roomPath';
 import {
@@ -23,11 +22,10 @@ export function unnamedLossWork(
   const ids = records.map(({ docId }) => docId);
   seedNamedWork(shared, ids, false, [], ownerLook?.map(({ docId }) => docId) ?? ids);
   let selecting = false;
-  const select = selection.selectComparisonEvidence;
-  const selectionLoss = vi.spyOn(selection, 'selectComparisonEvidence').mockImplementation((...args) => {
+  const selectionLoss = spyChecklistSelection((select) => {
     selecting = kind === 'live';
     try {
-      return select(...args);
+      return select();
     } finally {
       selecting = false;
     }
@@ -45,8 +43,7 @@ export function unnamedLossWork(
       };
     },
     attachedRoom: () => 'Attachments',
-    wanted: async (_deal: string, wanted: readonly string[]) => records.filter(({ docId }) => wanted.includes(docId))
-      .map(({ docId, name }) => ({ docId, name, read: () => Buffer.from(name) })),
+    wanted: wantedChecklistDocs(records),
   });
   const refusal = oversizedRefusal();
   const check = setup((call) => {
@@ -64,5 +61,5 @@ export function unnamedLossWork(
     }
     return upload(input);
   };
-  return { ...check, shared, refusal, restoreSelection: () => selectionLoss.mockRestore() };
+  return { ...check, shared, refusal, restoreSelection: () => selectionLoss() };
 }

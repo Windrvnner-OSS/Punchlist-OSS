@@ -1,6 +1,5 @@
-import { vi } from 'vitest';
 import { tooLong } from '../../src/backend/limits';
-import * as selection from '../../src/backend/comparisonEvidence';
+import { spyChecklistSelection, wantedChecklistDocs } from './checklistSelectionKit';
 import { withEvidenceDocs } from './evidenceDocsKit';
 import { quotedPlace } from './ownReadsKit';
 import { docsHash, type RoundDef } from '../../src/backend/rounds';
@@ -62,12 +61,11 @@ function checklistWriteEvents(shared: Mem) {
 export const survivorLoss = 'Permit.pdf: The copy left this PC.';
 function knownLossDocuments(stage: LossStage, records: ReturnType<typeof doc>[], lostSurvivor: () => boolean) {
   let selecting = false;
-  const select = selection.selectComparisonEvidence;
   const selectionLoss = stage === 'upload' || stage === 'oversized' ? undefined :
-    vi.spyOn(selection, 'selectComparisonEvidence').mockImplementation((...args) => {
+    spyChecklistSelection((select) => {
       selecting = true;
       try {
-        return select(...args);
+        return select();
       } finally {
         selecting = false;
       }
@@ -83,10 +81,9 @@ function knownLossDocuments(stage: LossStage, records: ReturnType<typeof doc>[],
       return { present, missing };
     },
     attachedRoom: () => 'Attachments',
-    wanted: async (_deal, ids) => records.filter(({ docId }) => ids.includes(docId))
-      .map(({ docId, name }) => ({ docId, name, read: () => Buffer.from(name) })),
+    wanted: wantedChecklistDocs(records),
   });
-  return { docs, restoreSelection: () => selectionLoss?.mockRestore() };
+  return { docs, restoreSelection: () => selectionLoss?.() };
 }
 
 export function knownLossWork(
