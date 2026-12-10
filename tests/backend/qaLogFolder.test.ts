@@ -51,6 +51,27 @@ describe('saving the log', () => {
     expect(r).toEqual({ status: 'written', archive: 'Lender A Q&A 2026-11-15 1612.xlsx' });
     expect(read(d)).toBe('theirs + ours'); expect(fs.readFileSync(path.join(d, 'Archive', 'Lender A Q&A 2026-11-15 1612.xlsx'), 'utf8')).toBe('theirs'); expect(list(d)).toEqual(['Archive', FILE]);
   });
+  it('keeps the replaced workbook if a peer changes the archive during cleanup verification', () => {
+    const folder = withLog('original workbook');
+    const archive = path.join(folder, '01. Archive', 'Lender A Q&A 2026-11-15 1612.xlsx');
+    const where = trackPaths();
+    const readFile = fs.readFileSync;
+    let replaced = false;
+    vi.spyOn(fs, 'readFileSync').mockImplementation(((file: fs.PathOrFileDescriptor) => {
+      const bytes = readFile(file);
+      if (!replaced && typeof file === 'number' && where(file) === archive) {
+        replaced = true;
+        fs.writeFileSync(archive, 'peer archive content');
+      }
+      return bytes;
+    }) as typeof fs.readFileSync);
+
+    expect(save(folder, 'published workbook').status).toBe('written');
+    expect(replaced).toBe(true);
+    expect(readFile(archive, 'utf8')).toBe('peer archive content');
+    const aside = list(folder).filter((name) => name.endsWith('.old'));
+    expect(aside.map((name) => readFile(path.join(folder, name), 'utf8'))).toEqual(['original workbook']);
+  });
   it('never writes over an archive file: a second save in the same minute gets " (2)"', () => {
     const d = withLog('one'); save(d, 'two'); expect(save(d, 'three')).toMatchObject({ status: 'written', archive: 'Lender A Q&A 2026-11-15 1612 (2).xlsx' });
     const arc = (f: string) => fs.readFileSync(path.join(d, '01. Archive', f), 'utf8'); expect([arc('Lender A Q&A 2026-11-15 1612.xlsx'), arc('Lender A Q&A 2026-11-15 1612 (2).xlsx')]).toEqual(['one', 'two']);

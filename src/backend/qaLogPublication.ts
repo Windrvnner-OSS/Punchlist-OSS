@@ -72,15 +72,21 @@ export function removeOwnedCopy(
   file: string, claim: fs.BigIntStats, matches: (bytes: Buffer) => boolean,
 ): void {
   try {
-    if (fileClaimAt(file, claim) !== 'same') return;
-    const before = fs.lstatSync(file, { bigint: true });
-    const bytes = readWorkingBytes(file);
-    const after = fs.lstatSync(file, { bigint: true, throwIfNoEntry: false });
-    if (!after || after.ctimeNs !== before.ctimeNs || after.mtimeNs !== before.mtimeNs) return;
-    if (matches(bytes) && fileClaimAt(file, claim) === 'same') fs.rmSync(file);
+    if (matchesOwnedCopy(file, claim, matches)) fs.rmSync(file);
   } catch (error) {
     noted(error, `removing a Q&A working copy at ${file}`);
   }
+}
+
+/** A share can change the claimed file in place while its bytes are being read. */
+function matchesOwnedCopy(file: string, claim: fs.BigIntStats, matches: (bytes: Buffer) => boolean): boolean {
+  if (fileClaimAt(file, claim) !== 'same') return false;
+  const before = fs.lstatSync(file, { bigint: true });
+  const bytes = readWorkingBytes(file);
+  if (!matches(bytes)) return false;
+  const after = fs.lstatSync(file, { bigint: true, throwIfNoEntry: false });
+  return !!after && after.size === before.size && after.ctimeNs === before.ctimeNs && after.mtimeNs === before.mtimeNs
+    && fileClaimAt(file, claim) === 'same';
 }
 
 function removeFailedCopy(file: string, claim: fs.BigIntStats, intended: Uint8Array): void {
@@ -231,7 +237,7 @@ export function publishMovedLog(log: MovedLog, archive: CreatedCopy): LogSave {
     try {
       if (!published && checkedLog(at, hash)) {
         withdrawUnusedArchive(at, aside, claim, archive, hash);
-      } else if ((published || fs.existsSync(at)) && sha256(readWorkingBytes(archive.file)) === hash) {
+      } else if (published || fs.existsSync(at)) {
         cleanArchivedAside(log, archive);
       }
     } catch (error) {
@@ -243,10 +249,11 @@ export function publishMovedLog(log: MovedLog, archive: CreatedCopy): LogSave {
 
 /** #278: Do not mark an interrupted publication's work file archived while it might still restore the live name. */
 function cleanArchivedAside({ aside, claim, hash, tmp }: MovedLog, archive: CreatedCopy): void {
-  removeArchivedAside(aside, claim, hash);
+  const archiveMatches = () => matchesOwnedCopy(archive.file, archive.claim, (bytes) => sha256(bytes) === hash);
+  removeOwnedCopy(aside, claim, (bytes) => sha256(bytes) === hash && archiveMatches());
   if (fileClaimAt(aside, claim) !== 'same') return;
   const named = asideName(tmp, archive.name, hash);
-  if (!fs.existsSync(named)) fs.renameSync(aside, named);
+  if (archiveMatches() && !fs.existsSync(named)) fs.renameSync(aside, named);
 }
 
 /**

@@ -894,10 +894,11 @@ A deal's checklist is made up of its own item records, linked to the findings an
   (`src/domain/logWrite.ts`), and writes them into a copy (`src/backend/spreadsheets.ts`). It checks that only those
   cells changed, moves the live file to a recoverable working name, verifies a dated copy of the replaced bytes,
   and claims the live name without replacing another writer's file (`src/backend/qaLogFolder.ts`). A save cleans up
-  only its own unchanged working copies. Earlier recovery workbooks and dated archives are never deleted by a later
-  save. A refused publication that restores the original leaves no dated copy. An edit saved just before the move
-  is merged back cell by cell (`src/domain/keptMerge.ts`), with its rows lined up by the import's exact lookup
-  (`src/domain/qaMatch.ts`).
+  only its own unchanged working copies. It checks the dated archive again before removing the moved-aside workbook.
+  If the archive changes during that check, the moved-aside workbook stays recoverable. Earlier recovery workbooks
+  and dated archives are never deleted by a later save. A refused publication that restores the original leaves no
+  dated copy. An edit saved just before the move is merged back cell by cell (`src/domain/keptMerge.ts`), with its
+  rows lined up by the import's exact lookup (`src/domain/qaMatch.ts`).
   The linked-log lookup also recognizes the last-written wording and sender and the workbook's own row number. The
   update and `log` list unmatched workbook rows (excluding spacers) and matched rows with a status, priority, or
   response the app cannot hold.
