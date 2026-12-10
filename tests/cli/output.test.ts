@@ -121,11 +121,11 @@ test('plain action text stays on one line', () => {
   expect(json(outcome, null).data).toBe(data);
 });
 
-test('a refusal and its fix occupy exactly two lines', () => {
+test('a refusal message, code and fix each occupy their own line', () => {
   const message = 'Not found:\u0085\nContracts';
   const fix = 'Try\tFinance';
   const failure = fail(notFound(message));
-  expect(render('docs', null, failure, 'text', { fix }).text).toBe('Not found: Contracts\nTry Finance');
+  expect(render('docs', null, failure, 'text', { fix }).text).toBe('Not found: Contracts\ncode: notFound\nTry Finance');
   expect(JSON.parse(render('docs', null, failure, 'json', { fix }).text).error).toMatchObject({ message, fix });
 });
 
