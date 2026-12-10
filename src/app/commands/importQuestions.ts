@@ -8,21 +8,27 @@
  * was before the batch — once, however many rows named it — and removes the
  * ones the batch created.
  */
+import { plainCited } from '../../domain/citedValue';
 import { isNameField, namesMatch, partyIdPart } from '../../domain/names';
 import { z } from 'zod';
 import { define, type Upsert, type AuditDraft, type Plan, type PlanCtx } from '../command';
 import {
   Question, Finding, Tombstone, DealId, QuestionId, QuestionStatus, ImportedColumn, isRealDate,
 } from '../../domain/model';
-import { setResponse, setQuestionStatus, checkQuestion } from '../../domain/transitions';
+import {
+  setResponse, typedResponseEdit, workbookResponseAudit, setQuestionStatus, checkQuestion,
+} from '../../domain/transitions';
 import { numbering } from './questions';
 import { lineOf, matchQuestions, withAccepted, AcceptedMatch } from '../../domain/qaMatch';
-import { sameText, sameWords, STATUS_LABEL, unreadImportCell, type ImportRow } from '../../domain/importExport';
+import {
+  sameText, STATUS_LABEL, unreadImportCell, type ImportRow,
+} from '../../domain/importExport';
 import { ok, fail, notFound, rejected, type Result } from '../../domain/result';
 import { conflictFor } from '../recordBuckets';
 import { dealQuestions, nextQuestionNumber } from '../state';
 import { key } from '../../domain/checklist';
-import { namesSomeone, sameQuestionExceptRepeatedCells, withImportedCells } from '../../domain/importedCells';
+import { noteImportEdit } from './noteImportEdit';
+import { namesSomeone, withImportedCells } from '../../domain/importedCells';
 import { snapshotTitle } from '../../domain/tombstoneTitle';
 import { derivedId } from '../../domain/derivedId';
 import { displacedResponses, type ShownNote } from './keptVersions';
@@ -130,21 +136,12 @@ function settledImportInput(dealId: DealId, input: z.infer<typeof ImportQuestion
   return { dealId, ...(input.skippedRows === undefined ? {} : { skippedRows: input.skippedRows }) };
 }
 
-function noteImportEdit(existing: Question, proposed: Question, noted: Set<string>, audit: AuditDraft[]): boolean {
-  if (sameQuestionExceptRepeatedCells(existing, proposed)) return false;
-  if (!noted.has(proposed.id)) {
-    noted.add(proposed.id);
-    audit.push({ kind: 'edited', recordId: proposed.id, dealId: proposed.dealId, text: 'Updated by import' });
-  }
-  return true;
-}
-
 // #1931: An Answered cell without a response is unread, not a reason to reject the other cells.
 function importStatus(
   question: Question, row: ImportRow, line: number, answerResponded: boolean,
   unread: string[], ctx: Pick<PlanCtx, 'at' | 'actor'>,
 ): Result<Question> {
-  if (row.status === 'answered' && !question.response.trim()) {
+  if (row.status === 'answered' && !plainCited(question.response).trim()) {
     unread.push(unreadImportCell(line, 'status', row.cells?.status ?? STATUS_LABEL.answered));
     return ok(question);
   }
@@ -247,20 +244,25 @@ export const ImportQuestions = define({
         q = withImportedCells(q, row);
         numbers.set(n, id); created.push(id); audit.push({ kind: 'created', recordId: id, dealId: d.id, text: 'Imported' });
       }
-      if (row.response.trim() && !sameText(row.response, q.response)) {         // only spaces is no response, as when typed in the app
+      const beforeResponse = plainCited(q.response);
+      const responseChanged = row.response.trim() && !sameText(row.response, beforeResponse);
+      if (responseChanged) {
         const linked = linkedOf(q);
-        // the response was written by whoever the file says responded, not by the person running the import (who is in the history entry); a row that names nobody claims no author.
-        // The same words with other spaces or line breaks are still the words the response came with: its origin and
-        // sources stay, and the file's text is what is stored (#1215).
-        // a responder spelled like the stored one only by capitals or accents is the stored spelling (#262)
+        // Attribute the response to the worksheet's responder, not the importer (#1215, #262).
         const responder = row.respondedBy.trim() ? q.respondedBy : row.respondedBy;
-        const prov = q.provenance && sameWords(row.response, q.response)
-          ? q.provenance
-          : { origin: 'human' as const, sources: [], actor: responder, at: ctx.at };
-        const r = setResponse(q, row.response, prov, linked, c);
+        const edit = typedResponseEdit(q, row.response, { ...c, actor: responder });
+        const r = setResponse(q, edit.response, edit.provenance, linked, c);
         if (!r.ok) return r;
+        audit.push(...workbookResponseAudit(q, r.value.question.record));
         q = { ...r.value.question.record, text: q.text };
-        if (r.value.finding) { findings.set(r.value.finding.record.id, r.value.finding.record); audit.push(...r.value.finding.audit.map((a) => ({ ...a, kind: a.kind as any, recordId: r.value.finding!.record.id, dealId: d.id, ref: { questionId: q.id } }))); }
+        const change = r.value.finding;
+        if (change) {
+          findings.set(change.record.id, change.record);
+          audit.push(...change.audit.map((entry) => ({
+            ...entry, kind: entry.kind as AuditDraft['kind'],
+            recordId: change.record.id, dealId: d.id, ref: { questionId: q.id },
+          })));
+        }
       }
       const status = importStatus(q, row, line, input.answerResponded, unreadStatus, c);
       if (!status.ok) return fail(rejected(`Row ${line}: ${status.error.message}`));
