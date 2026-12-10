@@ -122,11 +122,29 @@ it('does not dispatch an effect from an existing exact claim', () => {
 it('does not publish a draft when persisting the attempt fails, then recovers the draft', () => {
   const { folder, privateFolder, pending, adapter } = fixture();
   const sealed = save();
+  pending.freeze(sealed);
   vi.spyOn(privateFolder, 'writeDurable').mockImplementationOnce(() => { throw failure('ENOSPC'); });
   expect(() => adapter.save(sealed)).toThrow(/recovery state/);
   expect(folder.list()).toEqual([]);
   expect(pending.list()[0]?.sealed.bytes).toEqual(sealed.bytes);
   expect(new SharedFolderAdapter(folder, pending).checkNow(sealed.saveId).status).toBe('committed');
+});
+
+it('keeps the first Pending reservation if interrupted before shared placement', () => {
+  const { folder, privateFolder, adapter, shared } = fixture();
+  const sealed = save();
+  const publish = privateFolder.publishExclusiveBytes;
+  vi.spyOn(privateFolder, 'publishExclusiveBytes').mockImplementationOnce((name, bytes) => {
+    publish(name, bytes);
+    throw failure('EIO');
+  });
+  expect(() => adapter.save(sealed)).toThrow(/Keeping recovery bytes/);
+  expect(folder.list()).toEqual([]);
+  const reopened = new PendingSaves(privateFolder, shared);
+  expect(reopened.get(sealed.saveId)).toMatchObject({ status: 'pending', sealed: { bytes: sealed.bytes } });
+  const recovered = new SharedFolderAdapter(folder, reopened).checkNow(sealed.saveId);
+  expect(recovered.status).toBe('committed');
+  expect(folder.readPublishedBytes(publishedName(sealed))).toEqual(sealed.bytes);
 });
 
 it('recovers exact placement after the committed receipt write fails', () => {

@@ -129,24 +129,34 @@ export class PendingSaves {
   }
 
   freeze(sealed: SealedSave): PendingSave {
-    const next: PendingSave = {
-      sealed, binding: this.binding, target: publishedName(sealed), status: 'draft',
-    };
+    return this.freezeState(sealed, 'draft').save;
+  }
+
+  /** A new save can reserve its first attempt in the same exclusive write that keeps its input. */
+  freezeForAttempt(sealed: SealedSave): { save: PendingSave; applied: boolean } {
+    const frozen = this.freezeState(sealed, 'pending');
+    if (!frozen.applied) return frozen;
+    const receipt = this.folder.read(receiptName(sealed.saveId));
+    return receipt === null ? frozen : { save: this.requireSameSave(sealed, receipt), applied: false };
+  }
+
+  private freezeState(sealed: SealedSave, status: 'draft' | 'pending'): { save: PendingSave; applied: boolean } {
+    const next: PendingSave = { sealed, binding: this.binding, target: publishedName(sealed), status };
     const name = draftName(sealed.saveId);
     const receipt = this.folder.read(receiptName(sealed.saveId));
-    if (receipt !== null) return this.requireSameSave(sealed, receipt);
+    if (receipt !== null) return { save: this.requireSameSave(sealed, receipt), applied: false };
     try {
       this.folder.publishExclusiveBytes(name, Buffer.from(this.encode(next)));
-      return next;
+      return { save: next, applied: true };
     } catch (error) {
       if (!isKind(error, 'EEXIST')) {
         throw chained(`Keeping recovery bytes for ${sealed.saveId}`, error);
       }
       try {
         const receipt = this.folder.read(receiptName(sealed.saveId));
-        if (receipt !== null) return this.requireSameSave(sealed, receipt);
+        if (receipt !== null) return { save: this.requireSameSave(sealed, receipt), applied: false };
         const exact = this.folder.readPublishedBytes(name);
-        if (exact) return this.requireSameSave(sealed, exact.toString('utf8'));
+        if (exact) return { save: this.requireSameSave(sealed, exact.toString('utf8')), applied: false };
         throw chained('Recovery file is not readable', error);
       } catch (failure) {
         throw chained(`Recovery already exists for ${sealed.saveId}: ${errorChainTextWithModel(failure)}`, error);

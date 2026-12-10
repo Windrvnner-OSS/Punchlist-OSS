@@ -19,7 +19,7 @@ type PublishedFolder = Pick<ReturnType<typeof nodeFolder>,
   'list' | 'publishExclusiveBytes' | 'readPublishedBytes' | 'removeDurable' |
   'retryWriterFlush' | 'releaseWriterFlush'>;
 
-type RecoveryTrigger = 'explicit' | 'poll';
+type RecoveryTrigger = 'fresh' | 'explicit' | 'poll';
 type Outcome = { status: 'committed' | 'pending' | 'refused'; save: PendingSave; error?: unknown };
 
 export class SharedFolderAdapter {
@@ -81,9 +81,9 @@ export class SharedFolderAdapter {
   }
 
   save(sealed: SealedSave): Outcome {
-    const saved = this.pending.freeze(readSealedSave(sealed.bytes));
+    const { save: saved, applied } = this.pending.freezeForAttempt(readSealedSave(sealed.bytes));
     if (saved.retiredDigest) return { status: 'committed', save: saved };
-    return this.resolve(saved);
+    return this.resolve(saved, applied ? 'fresh' : 'explicit');
   }
 
   checkNow(id: string): Outcome {
@@ -107,8 +107,10 @@ export class SharedFolderAdapter {
 
   private resolvePlacements(saved: PendingSave, trigger: RecoveryTrigger, list: () => string[]): Outcome {
     let current = saved;
+    let nextTrigger = trigger;
     for (;;) {
-      const result = this.resolveState(current, trigger, list);
+      const result = this.resolveState(current, nextTrigger, list);
+      if (nextTrigger === 'fresh') nextTrigger = 'explicit';
       if (result.status !== 'pending' || result.save.target === current.target) return result;
       if (result.save.status !== 'unpublished' && result.save.status !== 'pending') return result;
       current = result.save;
@@ -118,6 +120,7 @@ export class SharedFolderAdapter {
   // Every nonterminal save uses the same exclusive placement. The recovery table decides whether to use
   // a fresh name. Refusal ends automatic recovery, but can be retried explicitly.
   private resolveState(saved: PendingSave, trigger: RecoveryTrigger, list: () => string[]): Outcome {
+    if (trigger === 'fresh') return this.publishAttempt(saved, false, undefined);
     switch (saved.status) {
       case 'committed':
         return this.committed(saved);

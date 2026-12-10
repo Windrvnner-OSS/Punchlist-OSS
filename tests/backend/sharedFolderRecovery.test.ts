@@ -187,12 +187,14 @@ it.each(['succeeds', 'fails'] as const)('recovers a Windows writer when its flus
 it('does not place when another writer already marked the frozen draft as attempted', () => {
   const { folder, pending, privateFolder, shared } = fixture();
   const other = new PendingSaves(privateFolder, shared);
+  const sealed = save();
+  pending.freeze(sealed);
   const mark = pending.markAttempt.bind(pending);
   vi.spyOn(pending, 'markAttempt').mockImplementationOnce((id, observed) => {
     other.markAttempt(id);
     return mark(id, observed);
   });
-  expect(new SharedFolderAdapter(folder, pending).save(save()).status).toBe('pending');
+  expect(new SharedFolderAdapter(folder, pending).save(sealed).status).toBe('pending');
   expect(folder.list()).toEqual([]);
 });
 
