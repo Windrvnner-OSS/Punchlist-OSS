@@ -4,7 +4,7 @@ import path from 'node:path';
 import { expect, it } from 'vitest';
 import { nodeAi } from '../../src/backend/ai';
 import { modelDocumentListing } from '../../src/backend/modelDocumentListing';
-import { confirmPrepared, prepareSources } from '../../src/backend/presentSources';
+import { confirmPrepared, preparedHandles, prepareSources, sourceKey } from '../../src/backend/presentSources';
 import { StandInService } from '../../src/backend/service';
 import { memRepo } from '../adapters/memRepo';
 import { keepLines, pc, val } from './docsKit';
@@ -14,6 +14,7 @@ import { ask, FA, setup } from './aiKit';
 import { fencedPattern } from './fence';
 import { processTimeout } from '../deadlines';
 import { asData } from '../../src/backend/documentData';
+import { excludedSources } from '../../src/backend/checklistLosses';
 
 const departed = { dealId: 'd1', rec: { docId: 'gone' }, file: 'gone-file', listing: 'Gone.pdf\n' };
 const surviving = {
@@ -485,4 +486,33 @@ it.each(['remote', 'unreadable'])('names a %s document when asked to read its fo
   } finally {
     await ai.close();
   }
+});
+
+function projectedUploadLoss() {
+  const excluded = { dealId: 'd1', rec: { docId: 'bad' }, file: 'bad-file', listing: 'Rejected.pdf\n' };
+  const key = sourceKey('d1', 'bad');
+  const loss = { kind: 'upload' as const, name: 'Rejected.pdf', reason: new Error('Could not read  pages\nInvalid format') };
+  const part = {
+    text: 'Family: bad and here',
+    project: (gone: ReadonlySet<string>) => gone.has(key) ? 'Family: here' : 'Family: bad and here',
+  };
+  const listing = excluded.listing + departed.listing + surviving.listing;
+  const view = excludedSources(new Map([[key, [loss]]]), [key]);
+  const preparation = prepareSources([excluded, departed, surviving], listing, [part], view);
+  const input = { files: [excluded.file, departed.file, surviving.file], preparation, prompt: listing + part.text };
+  const handles = () => preparedHandles(['bad', 'gone', 'here'], preparation, ({ rec }) => rec.docId);
+  return { input, preparation, loss, key, handles };
+}
+
+it('does not project an upload-excluded handle after live confirmation', async () => {
+  const { input, preparation, handles } = projectedUploadLoss();
+  const missing: string[] = [];
+  const checked = await confirmPrepared(input, async () => ({
+    present: ['bad', 'here'], missing: [departure],
+  }), ({ rec }) => missing.push(rec.docId));
+  expect(checked.files).toEqual([surviving.file]);
+  expect(checked.prompt).toBe(surviving.listing + 'Family: here');
+  expect(handles()).toEqual(['here']);
+  expect(missing).toEqual(['gone']);
+  expect([...preparation.missing.keys()]).toEqual(['d1/gone']);
 });

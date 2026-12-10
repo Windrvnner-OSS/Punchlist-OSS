@@ -67,7 +67,8 @@ export type Preparation = {
 export const sourceKey = (dealId: string, docId: string) => `${dealId}/${docId}`;
 /** Use the same dispatch result for files, handles, and reply acceptance. */
 export function preparedPresent(preparation: Preparation | undefined, dealId: string, docId: string): boolean {
-  return !preparation?.missing.has(sourceKey(dealId, docId));
+  const key = sourceKey(dealId, docId);
+  return !preparation?.missing.has(key) && !preparation?.excluded?.has(key);
 }
 
 export function preparedHandles(
@@ -80,9 +81,9 @@ export function preparedHandles(
 
 /** Preserve deal identity independently of the provider file array. */
 export function prepareSources(
-  sources: PreparedSource[], listing = '', parts: ListingPart[] = [],
+  sources: PreparedSource[], listing = '', parts: ListingPart[] = [], excluded?: ExcludedSources,
 ): Preparation {
-  return { sources, listing, parts, missing: new Map() };
+  return { sources, listing, parts, missing: new Map(), ...(excluded ? { excluded } : {}) };
 }
 
 export function extendPreparation(
@@ -129,13 +130,15 @@ export async function confirmPrepared<T extends PreparedInput>(
   input: T, confirm: ConfirmPresent | undefined, missing: MissingSource, alreadyMissing?: ReadonlySet<string>,
 ): Promise<T> {
   const prepared = input.preparation;
-  if (!prepared || !confirm) return input;
-  const { gone, surviving } = await confirmPreparation(prepared, confirm, missing);
+  if (!prepared || (!confirm && !prepared.excluded)) return input;
+  const { gone: lost, surviving } = await confirmPreparation(prepared, confirm, missing);
+  const gone = new Set([...lost, ...prepared.excluded?.keys() ?? []]);
   if (!gone.size) return input;
   const allGone = !surviving.length
     || (prepared.sources.some(({ file }) => file !== undefined) && surviving.every(({ file }) => file === undefined));
-  const requiredGone = [...gone].some((key) => prepared.required?.has(key));
-  if (allGone || requiredGone || (input.conversation && [...gone].some((key) => !alreadyMissing?.has(key)))) {
+  const requiredGone = [...lost].some((key) => prepared.required?.has(key));
+  const seenGone = input.conversation && [...lost].some((key) => !alreadyMissing?.has(key));
+  if (lost.size && (allGone || requiredGone || seenGone)) {
     const reason = [...new Set(prepared.missing.values())].join(' ');
     throw Object.assign(new Error(`Could not be checked: ${reason}`), {
       code: SOURCE_GONE, retryable: false, allGone,
@@ -163,14 +166,17 @@ export async function confirmPrepared<T extends PreparedInput>(
 }
 
 /** #1430: a paired comparison needs its clean draft, attached when this request was to send it. */
-async function confirmPreparation(prepared: Preparation, confirm: ConfirmPresent, missing: MissingSource) {
+async function confirmPreparation(
+  prepared: Preparation, confirm: ConfirmPresent | undefined, missing: MissingSource,
+) {
   prepared.missing.clear();
   const reject: MissingSource = (doc, reason) => {
     prepared.missing.set(sourceKey(doc.dealId, doc.rec.docId), reason);
     missing(doc, reason);
   };
-  const confirmed = await presentSources(confirm, prepared.sources, reject);
   const keyOf = ({ dealId, rec }: SourceRef) => sourceKey(dealId, rec.docId);
+  const eligible = prepared.sources.filter((doc) => !prepared.excluded?.has(keyOf(doc)));
+  const confirmed = await presentSources(confirm, eligible, reject);
   const present = new Set(confirmed.map(keyOf));
   const attached = new Set(confirmed.filter(({ file }) => file !== undefined).map(keyOf));
   const surviving = confirmed.filter((doc) => {
