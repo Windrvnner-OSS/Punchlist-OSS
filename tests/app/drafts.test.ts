@@ -1,3 +1,4 @@
+import { chained } from '../../src/domain/errors';
 import { describe, it, expect } from 'vitest';
 import { Store } from '../../src/app/store';
 import { draftRequestKey } from '../../src/app/actions/requestQuestionDraft';
@@ -318,7 +319,7 @@ describe('the firm name', () => {
     const { dealId } = await dealWithQuestion(store, 'Please confirm the lock-up test.');
     await store.dispatch(CreateQuestion, { dealId, text: 'Provide the operating budget.' });
     const result = await runDraftAll(store, dealId);
-    if (!result.ok) throw new Error(result.error.message);
+    if (!result.ok) throw chained(result.error.message, result.error);
     expect(result.value.map(({ outcome }) => outcome)).toEqual(['failed', 'failed']);
     expect(Object.values(store.get().questions).map((q) => q.draft?.status)).toEqual(['failed', 'failed']);
   });

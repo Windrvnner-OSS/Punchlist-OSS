@@ -60,7 +60,8 @@ import { rewordPrompt } from './rewordPrompt';
 import { verifyFindingPrompt } from './verifyFindingPrompt';
 import { citedParagraphsFromModel, keepsSourcePlaces } from '../domain/cite';
 import {
-  errorText, failedWith, ok, fail, resultError, resultValue, settled, rejected, signedOut, type Failure, type Result,
+  errorText, failedWith, failureText, ok, fail, resultError, resultValue, settled, rejected, signedOut,
+  type Failure, type Result,
 } from '../domain/result';
 import type {
   AiService, Repository, CheckSummary, CheckState, DealProgress, ChecklistRow, PhraseItem, RankedDocuments,
@@ -105,8 +106,9 @@ import { keepFamiliesTogether, statedOf } from './draftOrder';
 import type { Folder } from './logRepository';
 import { appendOwn, dealFiles, healOwn, wholeLines } from './ownFile';
 import { createHash } from 'node:crypto';
-import { expected, whenSettled } from '../domain/errors';
+import { expected, whenSettled, chained } from '../domain/errors';
 import { noted, notedUnless } from '../ports/errorNotes';
+import { inWorkers } from './workerFanIn';
 import { key } from '../domain/checklist';
 import {
   checkedRecords, headsOf, itemWords, readDealContext, readDealItems, UnreadCheckRecords, type DealAbout,
@@ -120,12 +122,12 @@ import {
 import { listReadPrompt, listReply, readListInParts } from './listReadAi';
 import { matchItems, WORKSTREAM_REPLY_TOKENS } from './workstreamMatchAi';
 import { issuesListReplies, type PairPart, type SortedIssuePoint } from './issuesListReplies';
-import { cutOff, isCutOff, isTooLong, tokensOf, tooLong, TOO_LONG_ASK,
-  withFewerChanges, type ChangeShare } from './limits';
-import { UNREAD_REPLY, UNREACHED, UNUSABLE_ON_IT } from './limits';
+import { cutOff, isCutOff, isTooLong, tokensOf, tooLong, TOO_LONG_ASK, UNREAD_REPLY, UNREACHED,
+  UNUSABLE_ON_IT, withFewerChanges, type ChangeShare } from './limits';
 import { inParts, partSize, type PartReply, type PartsDone } from './parts';
 import { askAll, askCut, halveForCutOff, LostItems, Refusals, samePrompt, splitCompare } from './sameSplit';
 import type { Compare } from './sameSplit';
+import { comparisonQuota } from './comparisonQuota';
 import { distinctWordOverlap } from '../domain/words';
 import type { WordIndex } from './wordIndex';
 import { DOCUMENT_CITATION_RULE, DOCUMENT_JSON_RULE, SENTENCE_CITATIONS } from './agentPrompts';
@@ -174,9 +176,8 @@ import { memoStages, memoUnusable, plain, unid, type MemoFinding, type MemoLine 
 export { unid } from './memoStages';
 import { SERVICE, control } from '../control';
 import {
-  causeOf, emptyReply, failure, keepFailure, namedFailure, notRead, quotaFailure, rejectedReply, unreachable,
-  unreadBecause,
-  unreadReply,
+  causeOf, emptyReply, failure, keepFailure, keptAsFailed, namedFailure, notRead, quotaFailure, rejectedReply,
+  unreachable, unreadBecause, unreadReply,
 } from './aiFailure';
 import { KEY_INFORMATION, keyInformationReader, readReplyCheck, readSystem } from './keyInformation';
 import {
@@ -571,11 +572,6 @@ async function allAsked<T>(most: number, parts: T[], ask: (part: T) => Promise<b
   });
   return whole;
 }
-/** `most` workers (or fewer, when there are fewer `parts`) each run `work` until it has nothing left to take */
-function inWorkers(most: number, parts: number, work: () => Promise<void>) {
-  return Promise.all(Array.from({ length: Math.min(most, parts) }, work));
-}
-
 /** what a description holds, as the model is asked for it */
 const describeFields = () => '"summary": two or three sentences: what it is, the parties, its date, what it covers.\n'
   + '"keywords": the terms someone would search for to find it. Include the other '
@@ -705,7 +701,7 @@ export function nodeAi(o: AiOptions) {
     // Keep filesystem error codes out of the model service's retry decisions.
     const result = await settled(read);
     if (result.ok) return result.value;
-    throw new Error(`${name}: ${result.error.message}`);
+    throw chained(name, result.error);
   });
 
   /**
@@ -719,8 +715,8 @@ export function nodeAi(o: AiOptions) {
       const comments = await retried(async () => {
         const result = await o.docs.deckComments?.(dealId, rec.docId);
         if (result?.ok && result.value.length >= commentCount) return result.value;
-        const message = result?.ok === false ? result.error.message : 'Comments could not be read';
-        throw new Error(`${rec.name}: ${message}`);
+        if (result?.ok === false) throw chained(rec.name, result.error);
+        throw new Error(`${rec.name}: Comments could not be read`);
       });
       lines.push(...deckCommentLines(id, comments, share));
     } else if ((rec.tracked || rec.comments) && !isSheetName(rec.name)) {
@@ -2710,11 +2706,10 @@ export function nodeAi(o: AiOptions) {
   async function earlierOn(dealId: string, text: string, pool: Reusable[], model: string): Promise<Result<Alike[]>> {
     if (!pool.length) return ok([]);
     const found = await earlierSearch.responses(dealId, text, pool, model);
-    if (!found.ok) {
-      // Decision: a failure keeps its reason: the search's own error text rides along as the cause
+    if (!found.ok) { // Decision: preserve the search failure's own error text as the cause.
       return found.error.kind === 'unreachable' ? found : fail({
         kind: 'failed', message: 'Earlier responses could not be searched',
-        cause: ('cause' in found.error && found.error.cause) || found.error.message,
+        cause: failureText(found.error),
       });
     }
     return ok(found.value.flatMap((id) => pool.filter((q) => q.id === id)).map(reusableResponse));
@@ -2869,7 +2864,7 @@ export function nodeAi(o: AiOptions) {
       const all = await o.repo.list('finding', dealId);
       // findings that cannot be read are not an outage of the model service: the chat's catch-up goes on (#1017)
       // kept as "failed", whatever its kind: unreadable findings are not an outage (#1017)
-      if (!all.ok) return fail({ kind: 'failed', message: all.error.message });
+      if (!all.ok) return keptAsFailed(all.error);
       const open = openHighlights(all.value);
       if (!open.length) return ok({ paragraphs: [] });
       const key = open.map((f) => `${f.id}:${f.rev}`).join('|'); const had = briefs.get(dealId); if (had?.key === key) return ok({ paragraphs: had.paragraphs });       // nothing changed: not asked again
@@ -3188,7 +3183,7 @@ export function nodeAi(o: AiOptions) {
       const items = lost.size;
       const kind = lost.kind();
       if (items && !answered) {
-        if (lost.quota) return fail({ ...lost.quota, cause: lost.cause });
+        if (lost.quota) return comparisonQuota(lost.quota, lost.cause);
         const message = kind === 'unreachable' ? `${SERVICE} could not be reached.` : UNREAD_REPLY;
         return fail({ kind, message, ...(lost.cause ? { cause: lost.cause } : {}) });
       }
@@ -3544,7 +3539,7 @@ export function nodeAi(o: AiOptions) {
       if (current.ok && current.value?.conflict?.length) return { kind: 'waits', dealId };
     }
     // A failed write must leave the check unfinished so it can retry.
-    throw Object.assign(new Error(`The finding could not be marked: ${error.message}`), { kind: error.kind });
+    throw Object.assign(chained('The finding could not be marked', error), { kind: error.kind });
   }
   /** A closed finding is marked only by a check of it, as one that may need reopening. */
   const canMark = (status: unknown, closedToo: boolean) => (status ?? 'open') === 'open'
@@ -5960,7 +5955,7 @@ export function nodeAi(o: AiOptions) {
 
   /** #457: the foreground retry window ended; report the recorded fault, not a generic model outage. */
   function waitingFailure(st: Mine): Result<never> {
-    if (st.lastQuota) return fail({ ...st.lastQuota, kind: 'rejected', cause: st.lastCause });
+    if (st.lastQuota) return fail({ ...st.lastQuota, kind: 'rejected' });
     if (st.lastFault === 'storage' || st.lastFault === 'other') {
       return localShareFailure(st.lastFault, st.lastCause!);
     }

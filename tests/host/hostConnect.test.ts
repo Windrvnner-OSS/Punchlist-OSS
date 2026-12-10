@@ -3,6 +3,7 @@ import { waitForStep } from '../deadlines';
 import childProcess, { type ChildProcess } from 'node:child_process';
 import { EventEmitter, on, once } from 'node:events';
 import fs from 'node:fs/promises';
+import { Socket } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import type { Duplex } from 'node:stream';
@@ -314,6 +315,22 @@ test('fatal startup releases ownership for a new start', async () => {
   expect(await enabled(install)).toMatchObject({ ok: false, error: { kind: 'failed' } });
   await fs.rmdir(blocked);
   await resultValue(await enabled(install)).close();
+}, processTimeout);
+
+test('a host disconnect during startup renders the bootstrap error once', async () => {
+  observeLaunch();
+  const { install, shared, localPath } = await fixture();
+  saveSharedFolder(localPath, shared);
+  // This test starts at an absent endpoint and exercises the real child bootstrap, not Unix socket permissions.
+  vi.spyOn(Socket.prototype, 'connect').mockImplementationOnce(function (this: Socket) {
+    queueMicrotask(() => this.destroy(Object.assign(new Error('No host endpoint'), { code: 'ENOENT' })));
+    return this;
+  });
+  beforeOwnership = (child) => { child.disconnect(); };
+  const result = await enabled(install);
+  if (result.ok) throw new Error('Expected a startup failure');
+  expect(result.error.message.match(/Host disconnected during startup/g)).toHaveLength(1);
+  expect(result.error.message).toContain("The host's log files are in");
 }, processTimeout);
 
 function bootstrap(name: 'enabled' | 'disabled', home: string, soffice: string) {

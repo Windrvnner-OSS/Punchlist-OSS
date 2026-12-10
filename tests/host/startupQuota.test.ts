@@ -18,6 +18,8 @@ test('startup shows a spend cap immediately and the existing outage probe can ca
   const models = config.service.models.bind(config.service);
   const first = 'The account spend limit is reached. Resets Monday at 09:00 UTC.';
   const later = 'The account spend limit is reached. Resets Tuesday at 10:00 UTC.';
+  const detail = 'Provider detail: retry after reset.';
+  const diagnostic = (body: string) => `fixture (fixture-model): ${body}: ${detail}`;
   let refusal = first;
   let attempts = 0;
   config.service.models = async () => {
@@ -25,7 +27,7 @@ test('startup shows a spend cap immediately and the existing outage probe can ca
     if (refusal === 'offline') throw new Error('connection refused');
     if (!refusal) return models();
     throw Object.assign(quotaFailure('openai', 429, 'insufficient_quota', refusal)!, {
-      provider: 'fixture', model: 'fixture-model',
+      provider: 'fixture', model: 'fixture-model', cause: new Error(detail),
     });
   };
   const backend = composeBackend(config);
@@ -39,15 +41,15 @@ test('startup shows a spend cap immediately and the existing outage probe can ca
     const catalog = createCatalogSession(store);
     const status = await catalog.dispatch({ name: 'AppStatus', input: {} });
     expect(status).toMatchObject({ ok: true, value: { data: {
-      connection: { down: true, modelWhy: first, modelCause: `fixture (fixture-model): ${first}` },
+      connection: { down: true, modelWhy: diagnostic(first) },
     } } });
-    expect(render('status', null, status, 'text').text).toContain(first);
+    expect(render('status', null, status, 'text').text).toContain(diagnostic(first));
     expect(await catalog.dispatch({ name: 'ListDeals', input: {} })).toMatchObject({ ok: true });
     expect(attempts).toBe(1);
 
     refusal = later;
     time.advance(10_000);
-    await vi.waitFor(() => expect(store.get().net.modelWhy).toBe(later));
+    await vi.waitFor(() => expect(store.get().net.modelWhy).toBe(diagnostic(later)));
     expect(attempts).toBe(2);
 
     refusal = 'offline';

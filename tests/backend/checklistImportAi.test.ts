@@ -754,5 +754,7 @@ it('shows the provider’s spend-cap message when checklist comparison cannot be
   const error = Object.assign(new Error(message), { code: 'unreachable', reason: 'quota' });
   const s = setup(() => { throw error; }, {});
   const result = await s.ai.sameMeaning!({ items: ['Liquidity tests', 'Minimum cash covenants'], against: [] });
-  expect(result).toMatchObject({ error: { kind: 'unreachable', reason: 'quota', message } });
+  expect(result).toEqual({
+    ok: false, error: { kind: 'unreachable', reason: 'quota', message: `claude (fast): ${message}` },
+  });
 });

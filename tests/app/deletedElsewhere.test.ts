@@ -3,6 +3,7 @@
 // delete stands, and the other PC keeps everything it had as "<name> (recovered)", with a notice that stays until it is
 // closed, saying who deleted the original. Two Stores on two LogRepository installs, the change files carried across by
 // hand, at deal scale (2,000 questions, 120 findings, the firm's checklist).
+import { chained } from '../../src/domain/errors';
 import { describe, it, expect, vi } from 'vitest';
 import { DEAL_GONE, DEAL_DELETED } from '../../src/backend/logRepository';
 import { DeleteDeal } from '../../src/app/commands/deals';
@@ -155,7 +156,7 @@ describe('a deal deleted on one PC while another has changes to it that have not
     const qs = dealQuestions(B.store.get(), dealId);
     // the person on A opens the first pop-up: what A has taken in now is what they had in front of them
     const snapshot = await A.repo.seen();
-    if (!snapshot.ok) throw new Error(snapshot.error.message);
+    if (!snapshot.ok) throw chained(snapshot.error.message, snapshot.error);
     await run(B, SetResponse, { dealId, questionId: qs[10].id, response: 'Arrived by the background look' });
     carry(A.shared, B.shared); await A.repo.sync(); await settle();               // A's look at the folder takes it in, and its window shows it
     expect(A.store.get().questions[qs[10].id].response).toBe('Arrived by the background look');

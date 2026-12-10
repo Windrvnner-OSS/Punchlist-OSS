@@ -1,7 +1,7 @@
 import type { Store } from './store';
 import { settled } from './settled';
 import { AttachmentRecovery, recoveredAttachmentSource, type RecoveredSource } from './attachmentRecovery';
-import { ok, type Result } from '../domain/result';
+import { failureText, ok, type Result } from '../domain/result';
 
 const WAITING_FOR_ATTACHMENTS = 'Still attaching — send when it finishes';
 const copiedFrom = new WeakMap<Store, Map<string, string>>();
@@ -77,7 +77,7 @@ export async function filesSendable(
   const readiness = await unsendableOf(store, dealId, checked);
   if (!current()) return false;
   if (!readiness.ok) {
-    store.toast(readiness.error.message, 'warn');
+    store.toast(failureText(readiness.error), 'warn');
     return false;
   }
   const missing = readiness.value;
