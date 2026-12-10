@@ -212,7 +212,7 @@ import {
   type CandidateCompanions, itemsWithChecklistEvidence, checklistReplySettler, mergeChecklist,
   cutRowsRefused, guardChecklistAsk, makeIsolateAwayItems,
 } from './checklistEvidence';
-import { makeSettleReply, makePlaceChecklistBatch } from './checklistSettlement';
+import { makeSettleReply, makePlaceChecklistBatch, makeChecklistKeep } from './checklistSettlement';
 import { lookResult, lookSame, lookBefore } from './roundsLook';
 import {
   citedByLooks, checklistLook, finishChecklistRows, usesChecklistBaseline,
@@ -436,7 +436,7 @@ type Outcome = 'ok' | 'finding' | 'gap' | 'unsettled';
  * `n` puts the lines in order: each is one more than the highest this PC had read, so a later line comes later
  * whatever the clock on the PC that wrote it says.
  */
-interface CheckLine extends RLine, MemoLine {
+export interface CheckLine extends RLine, MemoLine {
   v: 1;
   at: string;
   item?: string;
@@ -466,7 +466,7 @@ interface CheckLine extends RLine, MemoLine {
   n?: number;
 }
 /** a check log line may also say what the third-party reports sweep did (reports.ts) */
-interface CheckLine { report?: ReportLine }
+export interface CheckLine { report?: ReportLine }
 /** Paid work a PC has taken on for a deal: a run of checks, or describing documents. Another PC that sees it live leaves that work alone. */
 interface Claim { keys: string[]; pc: string; label?: string; until: string }
 /** how long a claim holds without being renewed, and how often a long run renews it */
@@ -4154,29 +4154,13 @@ export function nodeAi(o: AiOptions) {
       }
       return back;
     };
-    /** an item written again as an earlier check recorded it, with the documents it was read against */
-    const restore = async (it: ChecklistItem, l: CheckLine) => {
-      readFor.set(it.id, new Set(l.docs ?? []));
-      if (l.need) needOf.set(it.id, l.need);
-      const where = l.result === 'ok' ? { where: l.where } : {};
-      // a gap whose search could not be repeated keeps the searches that found nothing, unless this check has its own
-      if (l.result === 'gap' && l.trail?.length && !trailOf.get(it.id)?.length) trailOf.set(it.id, l.trail);
-      await note(it, l.result as Outcome, l.finding, where);
-    };
-    /** items the standard model said other documents would settle: a failed look at them keeps nothing recorded */
     const rejected = new Set<string>();
-    /**
-     * A look that could not be used. The item keeps the result an earlier check gave it, as worded now, so that nothing
-     * recorded is lost; with none, or after the standard model turned the recorded result down, it is not settled.
-     */
-    const keep = async (it: ChecklistItem, why: string) => {
-      const l = prior.get(it.id);
-      if (!l || l.result === 'unsettled' || l.text !== it.text || rejected.has(it.id)) {
-        await note(it, 'unsettled', undefined, { why });
-        return;
-      }
-      await restore(it, l);
-    };
+    const keep = makeChecklistKeep({
+      prior, readFor, needOf, trailOf, rejected,
+      restore: (it, line) => note(it, line.result as Outcome, line.finding, line.result === 'ok'
+        ? { where: line.where } : {}),
+      unsettled: (it, why) => note(it, 'unsettled', undefined, { why }),
+    });
     /** a gap held back: a search could not look in a closed folder, or a document could not be read just now */
     const heldWhy = (r: { closed?: string[]; unread?: string[] }) =>
       r.closed ? closedWhy(r.closed) : r.unread ? awayWhy(dealId, r.unread) : '';

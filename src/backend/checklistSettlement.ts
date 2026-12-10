@@ -3,7 +3,7 @@ import type { BatchResult } from './agentCheck';
 import { itemsWithChecklistEvidence } from './checklistEvidence';
 import { checklistRefusal } from './checklistRunState';
 import type { DocRecord } from './documents';
-import type { ChecklistItem } from './ai';
+import type { CheckLine, ChecklistItem } from './ai';
 import type { Seen } from './ownReads';
 
 type SettleReply = (it: ChecklistItem, reply: Seen, last: boolean) => Promise<boolean>;
@@ -65,5 +65,33 @@ export function makePlaceChecklistBatch(deps: ChecklistPlacementDependencies): P
       selected.set(it.id, deps.select(it, ids));
     }
     await deps.settle(itemsWithChecklistEvidence(part, selected), selected);
+  };
+}
+
+type ChecklistKeepDependencies = {
+  prior: ReadonlyMap<string, CheckLine>;
+  readFor: Map<string, Set<string>>;
+  needOf: Map<string, string>;
+  trailOf: ChecklistPlacementDependencies['trail'];
+  rejected: ReadonlySet<string>;
+  restore: (it: ChecklistItem, line: CheckLine) => Promise<void>;
+  unsettled: (it: ChecklistItem, why: string) => Promise<void>;
+};
+
+/** Keep a usable prior result when a new look cannot settle the same item. */
+export function makeChecklistKeep({
+  prior, readFor, needOf, trailOf, rejected, restore, unsettled,
+}: ChecklistKeepDependencies) {
+  return async (it: ChecklistItem, why: string): Promise<void> => {
+    const line = prior.get(it.id);
+    if (!line || line.result === 'unsettled' || line.text !== it.text || rejected.has(it.id)) {
+      await unsettled(it, why);
+      return;
+    }
+    readFor.set(it.id, new Set(line.docs ?? []));
+    if (line.need) needOf.set(it.id, line.need);
+    // Keep an earlier gap's search trail only when this check has none.
+    if (line.result === 'gap' && line.trail?.length && !trailOf.get(it.id)?.length) trailOf.set(it.id, line.trail);
+    await restore(it, line);
   };
 }

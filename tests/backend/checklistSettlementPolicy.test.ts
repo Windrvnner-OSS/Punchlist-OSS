@@ -1,7 +1,8 @@
 // @vitest-environment node
 import { expect, it, vi } from 'vitest';
 import type { BatchResult } from '../../src/backend/agentCheck';
-import { makeSettleReply, makePlaceChecklistBatch } from '../../src/backend/checklistSettlement';
+import type { CheckLine } from '../../src/backend/ai';
+import { makeChecklistKeep, makeSettleReply, makePlaceChecklistBatch } from '../../src/backend/checklistSettlement';
 
 const item = { id: 'agreement', text: 'Confirm the signed agreement' };
 const need = 'The signed copy';
@@ -29,6 +30,36 @@ it('accepts first, vetoes a missing arrival, and routes only nonfinal none repli
   expect(gap).not.toHaveBeenCalled();
   expect(await settle(item, { kind: 'none', need }, true)).toBe(false);
   expect(gap).toHaveBeenCalledExactlyOnceWith(item);
+});
+
+it.each(['same', 'changed', 'rejected', 'absent'] as const)('keeps prior support only when eligible (%s)', async (
+  mode,
+) => {
+  const line: CheckLine = {
+    v: 1, at: '2026-01-01', result: 'ok', text: mode === 'changed' ? 'Earlier wording' : item.text,
+    docs: ['contract'], need, where: [{ docId: 'contract', loc: 'p. 1' }],
+  };
+  const readFor = new Map<string, Set<string>>();
+  const needOf = new Map<string, string>();
+  const restore = vi.fn(async () => {});
+  const unsettled = vi.fn(async () => {});
+  const keep = makeChecklistKeep({
+    prior: new Map(mode === 'absent' ? [] : [[item.id, line]]),
+    readFor, needOf, trailOf: new Map(),
+    rejected: new Set(mode === 'rejected' ? [item.id] : []), restore, unsettled,
+  });
+  await keep(item, 'Search could not finish');
+  if (mode === 'same') {
+    expect(restore).toHaveBeenCalledExactlyOnceWith(item, line);
+    expect(readFor.get(item.id)).toEqual(new Set(['contract']));
+    expect(needOf.get(item.id)).toBe(need);
+    expect(unsettled).not.toHaveBeenCalled();
+  } else {
+    expect(unsettled).toHaveBeenCalledExactlyOnceWith(item, 'Search could not finish');
+    expect(restore).not.toHaveBeenCalled();
+    expect(readFor.has(item.id)).toBe(false);
+    expect(needOf.has(item.id)).toBe(false);
+  }
 });
 
 it('places weak and gap rows and settles selected rows in their original order', async () => {
