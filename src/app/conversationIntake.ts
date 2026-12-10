@@ -1,6 +1,7 @@
 import { samePerson } from '../domain/names';
 import { fail, ok, rejected, signedOut, type Result } from '../domain/result';
 import { answer } from './conversationAnswer';
+import { selectIn, targetIn, type ReplySelection } from './conversationMessage';
 import { convKey, filesDealOf, scopeValid, type Scope } from './conversationScope';
 import type { Message } from './state';
 import type { Store } from './store';
@@ -18,7 +19,11 @@ type ConversationSubmission = {
   model?: string;
 };
 type ConversationReceipt = { key: string; messageId: string };
-type Accepted = { receipt: ConversationReceipt; done: Promise<Result<void>> };
+type Accepted = {
+  receipt: ConversationReceipt;
+  reply: ReplySelection;
+  done: Promise<Result<ReplySelection | undefined>>;
+};
 const intakes = new WeakMap<Store, Map<string, Promise<Result<Accepted>>>>();
 
 export async function submitConversation(
@@ -91,10 +96,13 @@ async function keepConversation(
   const saved = await store.saveConversationIntake(key, messages);
   if (!saved.ok) return saved;
   // #1739: A local save notification may already have published this question.
-  const own = new Set([me.id, pending.id, unanswered(me.id)]);
-  const current = (store.get().threads[key] ?? []).filter((message) => !own.has(message.id));
+  const target = targetIn(store, pending);
+  const published = new Set([me, pending].map((message) => selectIn(store, key, targetIn(store, message))));
+  const current = (store.get().threads[key] ?? []).filter((message) =>
+    !published.has(message) && (target.version || message.id !== unanswered(me.id)));
   const receipt = { key, messageId: pending.id };
-  const kept = () => ok({ receipt, done: Promise.resolve(ok(undefined)) });
+  const reply = { target, snapshot: pending };
+  const kept = () => ok({ receipt, reply, done: Promise.resolve(ok(undefined)) });
   const ownsRuntime = () => live() && samePerson(store.get().user?.name, person);
   const canAsk = () => ownsRuntime() && !signInRefusal(store, person) && scopeValid(store.get(), scope) === true;
   // #1739: The saved turn belongs to its original runtime, even if it has already retired.
@@ -113,7 +121,7 @@ async function keepConversation(
     }
     return kept();
   }
-  const done = answer(store, scope, pending, text, attachments, model, () => {
+  const done = answer(store, scope, pending, me, attachments, model, () => {
     if (!samePerson(store.get().user?.name, person)) return false;
     if (!signInRefusal(store, person) && scopeValid(store.get(), scope) === true) return true;
     const latest = store.get().threads[key] ?? [];
@@ -122,7 +130,7 @@ async function keepConversation(
     }
     return false;
   });
-  return ok({ receipt, done });
+  return ok({ receipt, reply, done });
 }
 
 async function validateAttachments(store: Store, scope: Scope, attachments: SentFile[]): Promise<Result<void>> {
