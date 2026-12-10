@@ -219,3 +219,15 @@ it('flags a narrow candidate loss while settling on surviving own evidence', asy
   expect(peerLines).toMatchObject([{ result: 'ok', docs: [license.docId], where: [{ docId: license.docId }] }]);
   expect(peerLines[0].why).toBeUndefined();
 });
+
+// Depends on PH1a's narrow survivor policy to exclude the empty owner from the peer's ask.
+it('flags a zero-survivor candidate loss without borrowing the peer request', async () => {
+  const { asks, ownerLines, peerLines } = await withCandidateLoss({ owner: [agreement], peer: [license] });
+  expect(asks).toEqual([{ rows: [permit.id], names: [license.name] }]);
+  expect(ownerLines).toMatchObject([{ result: 'unsettled', docs: [], why: expect.stringContaining(notice) }]);
+  expect(ownerLines[0].why.split(notice)).toHaveLength(2);
+  expect(ownerLines[0].where).toBeUndefined();
+  expect(ownerLines[0].finding).toBeUndefined();
+  expect(peerLines).toMatchObject([{ result: 'ok', docs: [license.docId], where: [{ docId: license.docId }] }]);
+  expect(peerLines[0].why).toBeUndefined();
+});
