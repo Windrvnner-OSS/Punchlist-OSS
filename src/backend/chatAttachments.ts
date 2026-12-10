@@ -10,14 +10,15 @@ import type { DocRecord } from './documents';
 export function chatAttachments(
   mine: Sent[], ids: Record<string, string>, pairs: ReadonlyMap<string, string | false>,
   retryPath: (doc: DealDoc) => string, records: Map<string, DocRecord>, comparisonNotices: string[],
+  shut?: ReadonlyMap<string, string>,
 ): Sent[] {
   return mine.filter((doc) => {
-    if (!ids[doc.rec.docId]) return false;
     const clean = pairs.get(doc.rec.docId);
     if (!missingCleanDraft(clean, (id) => !!ids[id])) return true;
     const record = records.get(clean);
     const name = retryPath(doc);
-    const draft = record ? retryPath({ dealId: doc.dealId, rec: record }) : clean;
+    const draft = shut?.has(clean) ? 'The clean draft is in a closed folder.'
+      : record ? retryPath({ dealId: doc.dealId, rec: record }) : clean;
     comparisonNotices.push(`Comparison not read:\n${asData(name)}\nUnavailable clean draft:\n${asData(draft)}`);
     return false;
   });

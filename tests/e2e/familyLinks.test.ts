@@ -144,6 +144,8 @@ it(task, async () => {
     const linked = await link();
     const page = await run('ListFamilies', {});
     expect(page.total).toBe(121);
+    // Families are sorted by name. The 120 numbered Facility families sort before the linked Facility Draft.
+    expect(page.families.every(({ mode }: { mode: string }) => mode === 'auto')).toBe(true);
     const linkedPage = await run('ListFamilies', { document: second.docId });
     expect(linkedPage.families).toContainEqual(expect.objectContaining({ mode: 'linked' }));
     // Opening Focus queues these drafts even if they were not on the ListFamilies page.
@@ -155,6 +157,8 @@ it(task, async () => {
     const unchosen = await listing();
     expect(focused(unchosen)).toHaveLength(2);
     expect(unchosen).toContain(`Stated version (model reading, p. 1): ${stated}`);
+    const lastPage = await run('ListFamilies', { page: page.pages });
+    expect(lastPage.families).toContainEqual(expect.objectContaining({ mode: 'linked' }));
     await undo(linked.opId);
     expect(focused(await listing())).toEqual([]);
 

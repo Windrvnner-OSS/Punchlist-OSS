@@ -12,7 +12,7 @@ function evidence(block: string) {
     });
 }
 
-/** Script only the known pair in the room proof, using IDs from the current batch. */
+/** Name-keyed model stand-in for the known proof pair, using IDs from the current batch. */
 export function proofRelations(prompt: string) {
   const [subjectBlock, candidateBlock] = prompt.split('\nSubject:\n')[1]?.split('\n\nCandidates:\n') ?? [];
   if (!subjectBlock || !candidateBlock) return undefined;

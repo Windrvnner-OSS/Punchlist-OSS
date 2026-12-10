@@ -25,8 +25,9 @@ when a later round sees new documents.
   revised draft and can be read with it.
 
 An identified dependency does not become a standalone comparison just because the clean draft is missing on this
-PC. Chat skips it and names the missing evidence (#1430). Closed places do not supply candidate metadata, and
-normal source visibility and presence checks still apply.
+PC. Chat skips the comparison and names the missing clean draft unless its folder is closed (#1430).
+Chat prompts omit the name and ID of a closed draft on either side of a comparison. Closed places do not supply
+candidate metadata, and normal source visibility and presence checks still apply.
 
 ## Source treatment
 

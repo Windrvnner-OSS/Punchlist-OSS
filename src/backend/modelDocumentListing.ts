@@ -21,6 +21,7 @@ interface ListingPort {
   load(dealId: string, docs: DocRecord[], model: string): Promise<Record<string, string>>;
   describe(dealId: string, ids: string[]): void;
   records(dealId: string): DocRecord[];
+  shut?(dealId: string, docIds: string[]): ReadonlyMap<string, string>;
   path(dealId: string): (doc: DocRecord) => string;
   gone?(dealId: string): DocRecord[];
   kinds(dealId: string, docs: DocRecord[]): Kinds;
@@ -84,16 +85,19 @@ async function listDeal(
   comparisonNotices: string[],
 ) {
   const { id, mine, model, chatEvidence, spansDeals, retryPath, share } = input;
-  const ids = await port.load(id, mine.map(({ rec }) => rec), model);
+  const shut = chatEvidence ? closedChatDocs(port, id, mine) : undefined;
+  const visible = shut?.size ? mine.filter(({ rec }) => !shut.has(rec.docId)) : mine;
+  const ids = await port.load(id, visible.map(({ rec }) => rec), model);
   // Retain unopened identities so dispatch can name them and refuse a read with no evidence (#417).
-  out.sources.push(...mine.filter(({ rec }) => !ids[rec.docId]));
-  const loaded = mine.filter(({ rec }) => ids[rec.docId]);
+  out.sources.push(...visible.filter(({ rec }) => !ids[rec.docId]));
+  const loaded = visible.filter(({ rec }) => ids[rec.docId]);
   if (loaded.length) port.describe(id, loaded.map(({ rec }) => rec.docId));
-  const known = port.records(id);
   const gone = port.gone?.(id) ?? [];
+  const known = port.records(id);
   const records = new Map([...gone, ...known].map((rec) => [rec.docId, rec]));
   const kinds = port.kinds(id, known);
-  const attached = chatEvidence ? chatAttachments(mine, ids, kinds.pairs, retryPath, records, comparisonNotices)
+  const attached = chatEvidence
+    ? chatAttachments(loaded, ids, kinds.pairs, retryPath, records, comparisonNotices, shut)
     : loaded;
   if (!attached.length) return;
   const deal: DealListing = {
@@ -102,6 +106,18 @@ async function listDeal(
     retryPath, share, chatEvidence,
   };
   for (const doc of attached) await listDocument(port, deal, doc, out);
+}
+
+/** Check the clean dependency even when it is not among the requested files (#1430). */
+function closedChatDocs(port: ListingPort, dealId: string, docs: Sent[]) {
+  if (!port.shut) return undefined;
+  const { pairs } = port.kinds(dealId, port.records(dealId));
+  const ids = new Set(docs.map(({ rec }) => rec.docId));
+  for (const { rec } of docs) {
+    const clean = pairs.get(rec.docId);
+    if (clean) ids.add(clean);
+  }
+  return port.shut(dealId, [...ids]);
 }
 
 async function listDocument(port: ListingPort, deal: DealListing, doc: Sent, out: Listing) {

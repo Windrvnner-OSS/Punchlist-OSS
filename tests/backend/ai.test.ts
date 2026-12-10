@@ -1,4 +1,6 @@
 // @vitest-environment node
+import { ordinaryDocumentReply } from './documentReplies';
+import { subjectIn } from './relationReadFixture';
 import { markedAgainst } from './comparisonFixture';
 import { MemoryFailures } from '../adapters/failures';
 import { expectFencedEvidence, fenced, fencedPattern } from './fence';
@@ -3311,10 +3313,9 @@ function realFolderStandIn() {
   return new StandInService((c) => {
     const call = c as Call;
     const d = (name: string) => new RegExp(`^(${LISTED_ID}): (?:.*/)?${name}`, 'm').exec(call.prompt)?.[1];
-    if (call.prompt.startsWith('Describe the document')) {
-      const name = /Describe the document (.*)\.\n/.exec(call.prompt)![1];
-      return JSON.stringify({ summary: `This is ${name}.`, keywords: ['lock-up'] });
-    }
+    const menu = call.prompt.startsWith('Describe the document Lunch menu.pdf.');
+    const reading = ordinaryDocumentReply(call.prompt, menu ? ['menu'] : ['lock-up']);
+    if (reading) return JSON.stringify(reading);
     if (isAgentAsk(call)) {   // the agent reads the agreement and the term sheet, and cites both for each item
       if (/This is turn 1 of/.test(call.prompt)) {
         // a later turn does not list them again
@@ -3331,9 +3332,6 @@ function realFolderStandIn() {
       // the lock-up item is flagged for the standard model to settle; the other passes, and is sampled (all are)
       return JSON.stringify({ items: asked.map((id) => ({ id, result: id === 'b1' ? 'finding' : 'ok', where })) });
     }
-    if (call.prompt.startsWith('Judge document relations.')) {
-      return JSON.stringify({ same: [], comparison: null, reason: 'Independent' });
-    }
     if (itemsIn(call).length) return JSON.stringify({ items: itemsIn(call).map((it) => settled(it, d)) });
     if (isTurn(call) && isFirstTurn(call)) return JSON.stringify(searchFor('lock-up'));
     return JSON.stringify({
@@ -3343,82 +3341,113 @@ function realFolderStandIn() {
   });
 }
 
+function expectRealFolderReads(svc: StandInService, records: ReturnType<AiDocs['records']>) {
+  // Indexing counts words and page numbers (#1147). All three PDFs get described and clear the #434 gate.
+  const pageNumbers = (count: number) => Array.from({ length: count }, (_, index) => String(index + 1)).sort();
+  expect(records.map((record) => [record.rel, record.pages, record.words, record.summary])).toEqual([
+    ['01 Finance/Credit Agreement.pdf', 20, ['facility', ...pageNumbers(20)], 'This is Credit Agreement.pdf.'],
+    ['01 Finance/Term sheet.pdf', 5, ['sheet', 'term', ...pageNumbers(5)], 'This is Term sheet.pdf.'],
+    ['09 Misc/Lunch menu.pdf', 1, ['1', 'menu'], 'This is Lunch menu.pdf.'],
+  ]);
+  expect(svc.uploads).toBe(3);
+  expect(svc.calls.filter(({ prompt }) => prompt.startsWith('Describe'))).toHaveLength(3);
+  const reads = svc.calls.filter(({ prompt }) => prompt.startsWith('Judge document relations.'));
+  expect(reads.map(({ prompt }) => subjectIn(prompt)).sort()).toEqual(records.map(({ docId }) => docId).sort());
+  expect(records.map(({ relations }) => relations?.same)).toEqual([[], [], []]);
+
+  // The menu was uploaded for description, not sent for the check or chat's lock-up reads (#1162).
+  const menu = [...svc.files].find(([, file]) => fromStoreName(file.name)?.name === 'Lunch menu.pdf');
+  expect(menu).toBeDefined();
+  const menuCalls = svc.calls.filter(({ files }) => files?.includes(menu![0]));
+  expect(menuCalls.map(({ prompt }) => prompt.split('\n')[0])).toEqual(['Describe the document Lunch menu.pdf.']);
+}
+
+function populateRealFolder(root: string) {
+  const vdr = path.join(root, 'vdr');
+  fs.mkdirSync(path.join(vdr, '01 Finance'), { recursive: true });
+  fs.mkdirSync(path.join(vdr, '09 Misc'));
+  fs.writeFileSync(path.join(vdr, '01 Finance', 'Credit Agreement.pdf'), pdf('facility', 20));
+  fs.writeFileSync(path.join(vdr, '01 Finance', 'Term sheet.pdf'), pdf('term sheet', 5));
+  fs.writeFileSync(path.join(vdr, '09 Misc', 'Lunch menu.pdf'), pdf('menu', 1));
+  return vdr;
+}
+
+async function expectRealFolderCitations(
+  ai: ReturnType<typeof nodeAi>, repo: Repository,
+  docs: Pick<ReturnType<typeof import('../../src/backend/documents').nodeDocuments>, 'page'>,
+) {
+  const found = val(await repo.list('finding', 'd1')).map(({ envelope }) =>
+    envelope.data as { title: string; sources: { doc: string; docId: string; loc: string }[] });
+  expect(found.map(({ title }) => title)).toEqual(['Lock-up differs']);
+  const answer = val(await ai.answer({
+    dealId: 'd1', message: 'What is the lock-up?', history: [], model: 'standard',
+  }));
+  expect(answer.sources).toHaveLength(1);
+  for (const { doc, docId, loc } of [...found[0].sources, ...answer.sources]) {
+    expect(val(await docs.page('d1', { doc, docId }, loc))).toMatchObject({
+      kind: 'pdf', page: Number(loc.slice(3)),
+    });
+  }
+}
+
 describe('documents and runners together, on a real folder', () => {
-  it('index, first pass, ask: every citation that comes back opens, and only what was read was sent or described', async () => {
-    const fs = await import('node:fs'); const os = await import('node:os'); const path = await import('node:path');
-    const { nodeDocuments } = await import('../../src/backend/documents'); const { nodeFolder } = await import('../../src/backend/nodeFolder');
-    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dil-ai-')); const vdr = path.join(root, 'vdr'); fs.mkdirSync(path.join(vdr, '01 Finance'), { recursive: true }); fs.mkdirSync(path.join(vdr, '09 Misc'));
-    fs.writeFileSync(path.join(vdr, '01 Finance', 'Credit Agreement.pdf'), pdf('facility', 20)); fs.writeFileSync(path.join(vdr, '01 Finance', 'Term sheet.pdf'), pdf('term sheet', 5)); fs.writeFileSync(path.join(vdr, '09 Misc', 'Lunch menu.pdf'), pdf('menu', 1));
-    const svc = realFolderStandIn();
-    const shared = nodeFolder(path.join(root, 'shared')), local = nodeFolder(path.join(root, 'local')); const keeper = new StoreKeeper(svc, local, { recheckMs: 0 }); const repo = memRepo(); await deal(repo);
-    const passes: Promise<unknown>[] = [];
-    let ai: ReturnType<typeof nodeAi>;
-    const docs = nodeDocuments({
-      shared, local, sharedPath: path.join(root, 'shared'), installId: 'office', keeper,
-      folders: async () => [vdr],
-      onIndexed: (dealId) => {
-        passes.push(screenAndCheck(dealId));
-      },
-    });
-    async function screenAndCheck(dealId: string) {
-      const selected = docs.records(dealId).filter((record) => record.rel.startsWith('01 Finance/'));
-      ai.describeSoon(dealId, selected.map(({ docId }) => docId));
-      await ai.described(dealId);
-      return ai.firstPass(dealId);
-    }
-    ai = nodeAi({
-      service: svc,
-      docs: {
-        attachedRoom: () => 'Attachments',
-        records: docs.records,
-        wanted: docs.wanted,
-        describe: docs.describe,
-        undescribed: docs.undescribed,
-        relate: docs.relate,
-        unrelated: docs.unrelated,
-      },
-      keeper,
-      repo,
-      shared,
-      installId: 'office',
-      checklist: () => ({
-        broad: [{ id: 'b1', text: 'The lock-up ratio is the same in the credit agreement and the term sheet' }],
-        product: [],
-        sector: [{ id: 's1', text: 'The model has been audited' }],
-      }),
-    });
-    val(await docs.index('d1', [{ path: vdr, label: 'VDR', files: 0, size: '', indexed: 0, reviewed: 0 }])); await docs.settled('d1'); await Promise.all(passes);
-    // indexing counted the words, page numbers included (#1147); only what was read was described: the menu is
-    // not read: the follow-up search lists items in plain lines, so no number matches its page number (#1162)
-    const pageNumbers = (n: number) => Array.from({ length: n }, (_, i) => String(i + 1)).sort();
-    expect(docs.records('d1').map((r) => [r.rel, r.pages, r.words, r.summary])).toEqual([
-      ['01 Finance/Credit Agreement.pdf', 20, ['facility', ...pageNumbers(20)], 'This is Credit Agreement.pdf.'],
-      ['01 Finance/Term sheet.pdf', 5, ['sheet', 'term', ...pageNumbers(5)], 'This is Term sheet.pdf.'],
-      ['09 Misc/Lunch menu.pdf', 1, ['1', 'menu'], undefined],
-    ]);
-    expect(svc.uploads).toBe(2);   // and only those two were ever sent
-    const found = val(await repo.list('finding', 'd1')).map((l) => l.envelope.data as { title: string; sources: { doc: string; docId: string; loc: string }[] }); expect(found.map((f) => f.title)).toEqual(['Lock-up differs']);
-    const a = val(await ai.answer({ dealId: 'd1', message: 'What is the lock-up?', history: [], model: 'standard' })); expect(a.sources.length).toBe(1);
-    for (const src of [...found[0].sources, ...a.sources]) expect(val(await docs.page('d1', { doc: src.doc, docId: src.docId }, src.loc))).toMatchObject({ kind: 'pdf', page: Number(src.loc.slice(3)) });
-    expect(val(await ai.gaps('d1'))).toEqual([{ title: 'The model has been audited' }]);
-    expect(fs.readdirSync(path.join(root, 'shared')).filter((n) => n.startsWith('checks-'))).toEqual(['checks-office-d1.jsonl']);                       // beside the deal's other shared files, and a second window on the same folder reads it
-    expect(
-      val(
-        await nodeAi({
-          service: svc,
-          docs: { attachedRoom: () => 'Attachments', records: docs.records, wanted: docs.wanted },
-          keeper,
-          repo,
-          shared,
-          installId: 'home',
-        }).gaps('d1'),
-      ),
-    ).toEqual([{ title: 'The model has been audited' }]);
-    await ai.described('d1');
-    // two documents read, two descriptions, once each
-    expect(svc.calls.filter((c) => c.prompt.startsWith('Describe')).length).toBe(2);
-    fs.rmSync(root, { recursive: true, force: true });
-  }, processTimeout);
+  it('describes every PDF and opens every first-pass and chat citation without reading the menu for lock-up',
+    async () => {
+      const { nodeDocuments } = await import('../../src/backend/documents');
+      const { nodeFolder } = await import('../../src/backend/nodeFolder');
+      const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dil-ai-'));
+      const vdr = populateRealFolder(root);
+      const svc = realFolderStandIn();
+      const shared = nodeFolder(path.join(root, 'shared'));
+      const local = nodeFolder(path.join(root, 'local'));
+      const keeper = new StoreKeeper(svc, local, { recheckMs: 0 });
+      const repo = memRepo();
+      await deal(repo);
+      const passes: Promise<unknown>[] = [];
+      const docs = nodeDocuments({
+        shared, local, sharedPath: path.join(root, 'shared'), installId: 'office', keeper,
+        folders: async () => [vdr],
+        onIndexed: (dealId) => {
+          ai.describeSoon(dealId, docs.records(dealId).map(({ docId }) => docId));
+          passes.push(ai.described(dealId).then(() => ai.firstPass(dealId)));
+        },
+      });
+      const ai = nodeAi({
+        service: svc,
+        docs,
+        keeper,
+        repo,
+        shared,
+        installId: 'office',
+        checklist: () => ({
+          broad: [{ id: 'b1', text: 'The lock-up ratio is the same in the credit agreement and the term sheet' }],
+          product: [],
+          sector: [{ id: 's1', text: 'The model has been audited' }],
+        }),
+      });
+      try {
+        val(await docs.index('d1', [{ path: vdr, label: 'VDR', files: 0, size: '', indexed: 0, reviewed: 0 }]));
+        await docs.settled('d1');
+        await Promise.all(passes);
+        await expectRealFolderCitations(ai, repo, docs);
+        const gaps = [{ title: 'The model has been audited' }];
+        expect(val(await ai.gaps('d1'))).toEqual(gaps);
+        const logs = fs.readdirSync(path.join(root, 'shared')).filter((name) => name.startsWith('checks-'));
+        expect(logs).toEqual(['checks-office-d1.jsonl']);
+        // A second window can read the check log beside the deal's other shared files.
+        const home = nodeAi({ service: svc, docs, keeper, repo, shared, installId: 'home' });
+        try {
+          expect(val(await home.gaps('d1'))).toEqual(gaps);
+        } finally {
+          await home.close();
+        }
+        await ai.described('d1');
+        expectRealFolderReads(svc, docs.records('d1'));
+      } finally {
+        await ai.close();
+        fs.rmSync(root, { recursive: true, force: true });
+      }
+    }, processTimeout);
 });
 
 describe('documents by their permanent id (#1162)', () => {

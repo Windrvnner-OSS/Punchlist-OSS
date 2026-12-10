@@ -15,7 +15,7 @@ import { sweep, type ReportLine } from '../../src/backend/reports';
 import { ATTACHED, roomPath } from '../../src/backend/roomPath';
 import { StandInService } from '../../src/backend/service';
 import { familyLinkId } from '../../src/domain/familyLink';
-import { ask, isFirstTurn, searching, setup as chat } from './aiKit';
+import { ask, isFirstTurn, searchFor, searching, setup as chat } from './aiKit';
 import { clock, FA, keepLines, put, tmp } from './docsKit';
 import { kit } from './reportsFixtures';
 import { deal, doc, sentNames, setup, val } from './reviewKit';
@@ -410,4 +410,53 @@ it('rebuilds document kinds after an existing relation changes in place', async 
   line.relations.comparison!.revised = revised.docId;
   val(await run());
   expect(sentNames(turns.at(-1)!)).toContain(revised.name);
+});
+
+it.each([
+  { side: 'revised', route: 'attachment' },
+  { side: 'original', route: 'attachment' },
+  { side: 'revised', route: 'search' },
+  { side: 'revised', route: 'folder' },
+])('keeps a comparison’s closed $side draft out of chat prompts on $route', async ({ side, route }) => {
+  const closed = shown(33, 'Restricted', 'Confidential Signed Facility.pdf');
+  const line = shown(34, 'Legal', 'Comparison.pdf');
+  line.relations = side === 'revised' ? markedAgainst(closed, first) : markedAgainst(first, closed);
+  const records = [first, closed, line];
+  const fixture = chat(() => ({ text: 'OK', sources: [] }), { d1: records }, {
+    linksNow: () => [linked(first.docId, first.docId, true), linked(closed.docId, first.docId, false)],
+    docs: {
+      records: () => records,
+      attachedRoom: () => 'Attachments',
+      // Like the real document adapter, a closed folder can supply metadata but not file bytes.
+      wanted: async (_dealId, ids) => records
+        .filter(({ docId }) => docId !== closed.docId && ids.includes(docId))
+        .map(({ docId, name }) => ({ docId, name, read: () => new TextEncoder().encode(name) })),
+      shut: (_dealId, ids) => ids.includes(closed.docId) ? new Map([[closed.docId, 'vdr/Restricted']]) : new Map(),
+    },
+    turn: (call) => {
+      if (isFirstTurn(call) && route === 'search') return searchFor('Comparison');
+      if (isFirstTurn(call) && route === 'folder') return { tool: 'folder', folder: 'vdr/Legal' };
+      return { text: 'OK', sources: [] };
+    },
+  });
+  try {
+    const attachments = route === 'attachment' ? [{ doc: line.name, docId: line.docId }] : [];
+    val(await fixture.ai.answer(ask('Read the comparison', { attachments })));
+    expect(fixture.turns.length).toBeGreaterThan(0);
+    const calls = [...fixture.turns, ...fixture.calls];
+    for (const turn of calls) {
+      expect(turn.prompt).not.toContain(closed.name);
+      expect(turn.prompt).not.toContain(closed.docId);
+      expect(sentNames(turn)).not.toContain(closed.name);
+    }
+    const sent = new Set(fixture.turns.flatMap(sentNames));
+    expect(sent.has(line.name)).toBe(side === 'original');
+    if (side === 'original') {
+      expect(sent.has(first.name)).toBe(true);
+    } else {
+      expect(calls.map(({ prompt }) => prompt).join('\n')).toContain('The clean draft is in a closed folder.');
+    }
+  } finally {
+    await fixture.ai.close();
+  }
 });

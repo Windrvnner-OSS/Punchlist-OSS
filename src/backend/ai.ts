@@ -1957,7 +1957,7 @@ export function nodeAi(o: AiOptions) {
   const send = modelDocumentListing({
     gone: (dealId) => o.docs.goneRecords?.(dealId) ?? [],
     load: loadModelSources, describe: describeSoon, records: (dealId) => o.docs.records(dealId),
-    path: whereIn, kinds: kindsOf,
+    path: whereIn, kinds: kindsOf, shut: shutDocuments,
     annotations: annotationLines, pipeline: o.blackline ?? control.blackline.pipeline, confirm: o.docs.confirmPresent,
     missing: missingSource,
   });
@@ -2052,13 +2052,17 @@ export function nodeAi(o: AiOptions) {
     return result.ok ? result.value.map((row) => row.envelope.data as T) : null;
   };
   /** the documents of a deal in a folder this person may not open, each with that folder; none when that cannot be known */
-  function shutOf(dealId: string, gone: DocRecord[] = []): Map<string, string> {
+  function shutDocuments(dealId: string, ids: string[]): Map<string, string> {
     try {
-      const ids = [...o.docs.records(dealId), ...gone].map(({ docId }) => docId);
       return o.docs.shut?.(dealId, ids) ?? new Map();
-    } catch (error) { noted(error, 'reading the shut documents'); 
+    } catch (error) {
+      noted(error, 'reading the shut documents');
       return new Map();
     }
+  }
+
+  function shutOf(dealId: string, gone: DocRecord[] = []): Map<string, string> {
+    return shutDocuments(dealId, [...o.docs.records(dealId), ...gone].map(({ docId }) => docId));
   }
   /** what the chat agent is made of: the main session's turns, with search (the helper below reads on the fast model) and read */
   const agentKit: AgentKit = {
@@ -2070,6 +2074,7 @@ export function nodeAi(o: AiOptions) {
       return { model: standard, limit: inLimit(standard) };
     },
     records: (d) => o.docs.records(d),
+    shut: shutDocuments,
     send,
     fit: fitConfirmed, where,
     words,
@@ -2227,8 +2232,7 @@ export function nodeAi(o: AiOptions) {
         return fail(unopenedSources(sent.filter((x) => !got.includes(x))));
       }
       if (!got.length) {
-        const failure = unopenedSources(sent);
-        return fail(comparisonNotices.length ? { ...failure, message: comparisonNotices.join('\n') } : failure);
+        return fail(unreadRoundSources(asking.kind, sent, preparation, comparisonNotices));
       }
       if (got.length < sent.length) sent.splice(0, sent.length, ...got);
       const unusable = (text: string) => {
@@ -2242,6 +2246,15 @@ export function nodeAi(o: AiOptions) {
       return acceptedRead(asking, sent, preparation, reply);
     });
   }
+  /** A search failure goes back to the chat model. Name only the sources admitted to its listing. */
+  function unreadRoundSources(kind: string, sent: Sent[], preparation: Preparation, notices: string[]) {
+    const keyOf = ({ dealId, rec }: { dealId: string; rec: { docId: string } }) => sourceKey(dealId, rec.docId);
+    const visible = new Set(preparation.sources.map(keyOf));
+    const unread = kind === 'search' ? sent.filter((doc) => visible.has(keyOf(doc))) : sent;
+    const failure = unopenedSources(unread);
+    return notices.length ? { ...failure, message: notices.join('\n') } : failure;
+  }
+
   /** A reassessment cannot keep a revision made without some of its chosen evidence (#417). */
   function acceptedRead(
     asking: ReadAsking, sent: Sent[], preparation: Preparation, reply: Record<string, unknown> | null,

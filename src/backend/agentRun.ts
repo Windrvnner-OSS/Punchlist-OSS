@@ -136,6 +136,8 @@ export class AgentRun {
 
   /** the displayed path and, if shared, the handle a read can use */
   retryPath(doc: DealDoc): string {
+    const { dealId, rec } = doc;
+    if (this.kit.shut?.(dealId, [rec.docId]).has(rec.docId)) return 'A document in a closed folder';
     return this.listedPath(this.kit.where(doc.rec, doc.dealId), doc);
   }
 
@@ -388,10 +390,10 @@ export class AgentRun {
       this.steps.push(step);
       this.stepDoc.set(step, s);
     }
-    const selected = this.whole.map((doc) => this.idOf(doc));
+    const selected = this.readableHandles(this.whole);
     const requested = selected.length ? `You asked to read ${selected.join(', ')}.`
       : 'No document was attached.';
-    const left = docs.filter((d) => !this.whole.some((s) => sameDoc(s, d))).map((d) => this.idOf(d));
+    const left = this.readableHandles(docs.filter((doc) => !this.whole.some((sent) => sameDoc(sent, doc))));
     for (const handle of [...selected, ...left]) this.listedHandles.add(handle);
     const notAttached = left.length
       ? ` Not attached: ${left.join('; ')}. Ask for them next, by id: ${width} at most at a time.`
@@ -400,6 +402,17 @@ export class AgentRun {
       ? ` Not found:\n${asData(missing.join('; '))}\nName a document by its id or its path as listed.`
       : '';
     return `${this.chosenReadNotes()}${requested}${notAttached}${notFound}${this.familyBlocks(this.whole)}`;
+  }
+
+  /** Closed documents are not named in the read tool's model-facing summary. */
+  private readableHandles(docs: DealDoc[]): string[] {
+    const shut = new Map<string, ReadonlyMap<string, string>>();
+    for (const dealId of new Set(docs.map((doc) => doc.dealId))) {
+      const ids = docs.filter((doc) => doc.dealId === dealId).map(({ rec }) => rec.docId);
+      const closed = this.kit.shut?.(dealId, ids);
+      if (closed?.size) shut.set(dealId, closed);
+    }
+    return docs.filter(({ dealId, rec }) => !shut.get(dealId)?.has(rec.docId)).map((doc) => this.idOf(doc));
   }
 
   /** A read keeps the requested attachment when a person chose a different current draft (#1805). */

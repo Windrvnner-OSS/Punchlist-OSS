@@ -290,7 +290,9 @@ it('builds the nodeAi tree from sighted drafts and reuses that grouping on a sec
   expect(build.mock.calls.some(([drafts]) => drafts.length === 1 && drafts[0].docId === visible.docId)).toBe(true);
   build.mockClear();
   expect(await listing(cached)).toEqual(first);
-  expect(build.mock.calls.some(([drafts]) => drafts.length === 1)).toBe(false);
+  // The check's full-room read order groups both records. The sighted tree itself must not regroup.
+  expect(build.mock.calls.map(([drafts]) => drafts.map(({ docId }) => docId)))
+    .toEqual([[visible.docId, hidden.docId]]);
   expect(await listing(fresh)).toEqual(first);
 });
 
