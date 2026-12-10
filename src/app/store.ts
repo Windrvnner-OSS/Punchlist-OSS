@@ -133,7 +133,6 @@ export type ExecuteOptions = DispatchOptions & {
   hostedRequest?: unknown;
 };
 
-
 /** failures in which nothing was wrong with the change itself: it could not be written, and can be once what was in the way is gone */
 const UNWRITTEN = new Set<Failure['kind']>(['unreachable', 'failed', 'storageFull']);
 /** Commands whose failed writes leave a field marked Not saved. */
