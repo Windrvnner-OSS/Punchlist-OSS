@@ -46,9 +46,9 @@ function keepEligibleUnits(batch: Batch, items: ChecklistItem[], carry: HandfulC
   return units.length === batch.units.length ? batch : units.length ? batchOfUnits(units) : undefined;
 }
 
-function wantsMore(item: ChecklistItem, seen: Seen, batch: Batch, carry: HandfulCarry) {
+function wantsMore(item: ChecklistItem, batch: Batch, carry: HandfulCarry) {
   const chosen = carry.planned.get(item.id);
-  return (carry.explicit || seen.kind === 'none') && batch.recs.some(({ rec }) => chosen?.has(rec.docId));
+  return batch.recs.some(({ rec }) => chosen?.has(rec.docId));
 }
 
 /** #417: Preserve completed rows if another row's pending evidence triggers a generic refusal. */
@@ -57,7 +57,7 @@ function keepCompletedOnRefusal(
 ) {
   for (const [at, seen] of got) {
     const item = items[at];
-    if (!pending.some((batch) => wantsMore(item, seen, batch, carry))) carry.completedOnStop.set(item, seen);
+    if (!pending.some((batch) => wantsMore(item, batch, carry))) carry.completedOnStop.set(item, seen);
   }
 }
 
@@ -98,7 +98,7 @@ export function readHandfulPart(
       }
       const active = items.filter((item, index) => {
         const seen = got.get(index);
-        return !cut.has(index) && (!seen || wantsMore(item, seen, batch, carry));
+        return !cut.has(index) && (!seen || wantsMore(item, batch, carry));
       });
       if (!active.length) continue;
       try {

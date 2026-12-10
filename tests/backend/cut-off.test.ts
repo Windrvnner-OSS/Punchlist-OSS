@@ -16,26 +16,30 @@ import { oversizedNotices, unitRefusals } from '../../src/backend/checklistLosse
 import { checklistRun } from '../../src/backend/checklistRunState';
 import { readChecklistHandfuls, readOwnGroup, type Seen } from '../../src/backend/ownReads';
 
-it('retains the ordered suffix after splitting a checklist part', async () => {
+it.each([
+  ['retains the ordered suffix after splitting a checklist part', true],
+  ['retains the planned candidate suffix even after a leading pass', false],
+])('%s', async (_name, explicit) => {
   const [finished, continuing] = items(2);
   const clean = doc(3, 'Agreement.pdf');
   const pair = doc(4, 'Agreement blackline.pdf');
   const calls: string[][] = [];
+  const leading: Seen = explicit ? { kind: 'none', need: 'Leading evidence' } : { kind: 'ok', where: [] };
   const seen = await readChecklistHandfuls([finished, continuing], [FA, clean, pair], {
     room: { items: Infinity, docs: Infinity, stuck: 0 },
     clean: new Map([[pair.docId, clean]]),
     planned: new Map([[finished.id, new Set([FA.docId])], [continuing.id, new Set([FA.docId, pair.docId])]]),
-    explicit: true,
+    explicit,
     model: 'standard',
     check: async (rows, using, earlier?: ReadonlyMap<string, Seen>) => {
       calls.push(using.map(({ name }) => name));
       if (using.length === 3) throw tooLong('input does not fit');
       if (using.includes(pair)) {
         expect(rows).toEqual([continuing]);
-        expect(earlier?.get(continuing.id)).toEqual({ kind: 'none', need: 'Leading evidence' });
+        expect(earlier?.get(continuing.id)).toEqual(leading);
       }
-      const need = using[0] === FA ? 'Leading evidence' : 'Suffix';
-      return new Map(rows.map(({ id }) => [id, { kind: 'none', need }]));
+      const reply: Seen = using[0] === FA ? leading : { kind: 'none', need: 'Suffix' };
+      return new Map(rows.map(({ id }) => [id, reply]));
     },
     remember: () => {},
     sizeOf: (rows) => rows.length,
