@@ -1,5 +1,5 @@
 import fs from 'node:fs';
-import { createHash } from 'node:crypto';
+import { beginSha256 } from '../domain/sha256';
 import { statKey, type FileStat } from './statKey';
 
 export function checkFileStat(file: string, before: FileStat): void {
@@ -9,7 +9,7 @@ export function checkFileStat(file: string, before: FileStat): void {
 }
 
 export function stableHash(file: string, before: FileStat): string {
-  const hash = createHash('sha256');
+  const hash = beginSha256();
   const buffer = Buffer.alloc(1 << 20);
   const descriptor = fs.openSync(file, 'r');
   try {
@@ -20,5 +20,5 @@ export function stableHash(file: string, before: FileStat): string {
     fs.closeSync(descriptor);
   }
   checkFileStat(file, before);
-  return hash.digest('hex');
+  return hash.digest();
 }
