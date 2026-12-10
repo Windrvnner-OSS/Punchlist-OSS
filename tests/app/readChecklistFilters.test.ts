@@ -1,4 +1,5 @@
 // ChecklistStanding: the screen's filters, standing kinds, order and counts, paged (step 3 of the CLI plan).
+import { expectOk } from '../expectOk';
 import { describe, expect, it } from 'vitest';
 import { ChecklistStanding } from '../../src/app/actions/checklistStanding';
 import { ListOfferedItems } from '../../src/app/actions/readItems';
@@ -82,7 +83,7 @@ describe('ChecklistStanding filters', () => {
     const added = await made.store.dispatch(AddDealItems, {
       dealId, items: [{ text: 'Own item', from: [{ layer: 'deal' as const, value: '' }] }],
     });
-    expect(added.ok).toBe(true);
+    expectOk(added);
     const own = Object.values(made.store.get().items).find((item) => item.text === 'Own item')!;
     own.off = true;
     const off = await collect(made, dealId, 'off');
@@ -99,10 +100,10 @@ describe('ListOfferedItems', () => {
     const texts = Array.from({ length: 50 }, (_, index) => `Offered ${index}`);
     const items = (count: number) => texts.slice(0, count).map((text) => ({ text }));
     const brought = (count: number) => bringIn(made.store, { ...broad, items: items(count) });
-    expect((await brought(40)).ok).toBe(true);
+    expectOk(await brought(40));
     const dealId = await emptyDeal(made);
     await made.store.loadDeal(dealId);
-    expect((await brought(50)).ok).toBe(true);
+    expectOk(await brought(50));
     // a deal on another PC has not taken the ten new items in yet: here, the deal lacks those ten
     const lacking = Object.values(made.store.get().items).filter((item) => texts.slice(40).includes(item.text));
     for (const item of lacking) delete made.store.get().items[item.id];

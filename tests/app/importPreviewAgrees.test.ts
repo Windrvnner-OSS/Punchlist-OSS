@@ -1,5 +1,6 @@
 // The import's preview finds each row's question exactly as the import does (#1080), so what it says the import will
 // do is what the import does, at deal scale.
+import { expectOk } from '../expectOk';
 import { describe, it, expect } from 'vitest';
 import { CreateQuestion, DeleteQuestion } from '../../src/app/commands/questions';
 import { ImportQuestions } from '../../src/app/commands/importQuestions';
@@ -16,7 +17,7 @@ describe('the preview of a merge', () => {
     // questions whose text holds a CR LF line break
     const first = rowsFrom(csvOf(Array.from({ length: 2000 }, (_, k) => `${k + 1},Question ${k}|Part two,`)))
       .map((row) => ({ ...row, text: row.text.replaceAll('|', '\r\n') }));
-    expect((await store.dispatch(ImportQuestions, { dealId, rows: first })).ok).toBe(true);
+    expectOk(await store.dispatch(ImportQuestions, { dealId, rows: first }));
     const made = dealQuestions(store.get(), dealId);
     expect(made[0].text).toBe('Question 0\r\nPart two');
     for (const q of made.slice(1900)) await store.dispatch(DeleteQuestion, { dealId, questionId: q.id });
@@ -30,7 +31,7 @@ describe('the preview of a merge', () => {
     const preview = previewImport(store, dealId, rows);
     const counts = preview.ok && [preview.value.created, preview.value.updated, preview.value.restored];
     expect(counts).toEqual([400, 1500, 100]);
-    expect((await store.dispatch(ImportQuestions, { dealId, rows })).ok).toBe(true);
+    expectOk(await store.dispatch(ImportQuestions, { dealId, rows }));
     const after = dealQuestions(store.get(), dealId);
     expect(after).toHaveLength(1900 + 100 + 400);
     expect(after.filter((q) => q.response.startsWith('Answer '))).toHaveLength(1500);

@@ -1,6 +1,7 @@
 // @vitest-environment node
 // #2009: reading, reviewing and previewing a checklist import stop with their caller. A stop ends the model calls and
 // is never kept as a partial review.
+import { expectOk } from '../expectOk';
 import { expect, it, vi } from 'vitest';
 import { PreviewChecklistImport } from '../../src/app/actions/checklistImport';
 import { ReadChecklistImport } from '../../src/app/actions/checklistRead';
@@ -32,7 +33,7 @@ it('ends a checklist read whose model call never answers when the caller stops, 
   caller.abort(new Error('The connection closed'));
   expect(await stopped).toMatchObject({ ok: false, error: { message: 'The connection closed' } });
   store.services.ai.readList = reading as never;
-  expect((await ReadChecklistImport.run(store, { text })).ok).toBe(true);
+  expectOk(await ReadChecklistImport.run(store, { text }));
 });
 
 it('stops a preview whose review calls never answer, instead of previewing a partial review', async () => {
@@ -54,7 +55,7 @@ it('still previews with the failed comparison reported when the model call fails
   store.services.ai.sameMeaning = async () => ({ ok: false, error: { kind: 'failed', message: 'Model offline' } });
   const preview = () => PreviewChecklistImport.run(store, { layer: 'broad', text });
   const result = await inRequest(new AbortController(), preview);
-  expect(result.ok).toBe(true);
+  expectOk(result);
 });
 
 it('keeps a comparison\'s provider failure that lands as the caller stops in the preview', async () => {

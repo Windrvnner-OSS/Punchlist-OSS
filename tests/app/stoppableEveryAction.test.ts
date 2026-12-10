@@ -3,6 +3,7 @@
 // starts ends it with the stopped result and no model call, and a stop after it finished changes nothing and leaves
 // the next run working. Which actions are stoppable is checked against an inventory of the AI port's model paths. The
 // stop in the middle of a call is tested with each action's own fixtures.
+import { expectOk } from '../expectOk';
 import { describe, expect, it } from 'vitest';
 import { CATALOG } from '../fixtures/catalogEntries';
 import { ACTIONS } from '../../src/app/actions/all';
@@ -184,7 +185,7 @@ describe('every action flagged stoppable', () => {
     expect(calls).toEqual([]);
   });
 
-  describe.each(Object.entries(CASES))('%s', (_name, build) => {
+  describe.each(Object.entries(CASES))('%s', (_name: string, build: () => Promise<Case>) => {
     it('ends without work when its caller had already stopped', async () => {
       const made = await build();
       const model = made.model('hung');
@@ -201,8 +202,8 @@ describe('every action flagged stoppable', () => {
       const caller = new AbortController();
       const result = await inRequest(caller, made.run);
       caller.abort(new Error('The connection closed'));
-      expect(result.ok).toBe(true);
-      expect((await inRequest(new AbortController(), made.run)).ok).toBe(true);
+      expectOk(result);
+      expectOk(await inRequest(new AbortController(), made.run));
     });
   });
 });

@@ -1,3 +1,4 @@
+import { expectOk } from '../expectOk';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { expect, it, vi } from 'vitest';
 import { runDraftAll } from '../../src/app/actions/draftAll';
@@ -233,7 +234,7 @@ it('Retry Now requeues a stopped reply but leaves a held reply stopped', async (
     const retryableOp = await w.draft(retryable);
     const base = w.repo.peek('question', held.id)!.envelope.data as Question;
     const response = { dealId: w.dealId, questionId: held.id, response: 'Typed here' };
-    expect((await w.store.dispatch(SetResponse, response, { quiet: true })).ok).toBe(true);
+    expectOk(await w.store.dispatch(SetResponse, response, { quiet: true }));
     const peer = { by: 'tdoe', from: 'Tablet', at: clock.now() };
     expect(w.repo.peer.edit('question', held.id, { ...base, status: 'closed', updatedAt: peer.at }, peer))
       .toBe('conflict');

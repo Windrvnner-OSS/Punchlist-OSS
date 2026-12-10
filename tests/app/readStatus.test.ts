@@ -1,4 +1,5 @@
 // DealStatus and AppStatus: what the screens' status areas show, as data (step 3 of the CLI plan).
+import { expectOk } from '../expectOk';
 import { describe, expect, it } from 'vitest';
 import { APP_VERSION } from '../../src/app/appVersion';
 import { AppStatus, DealStatus } from '../../src/app/actions/readStatus';
@@ -136,7 +137,7 @@ describe('AppStatus', () => {
     state.sessionDefaultModel = 'm2';
     made.store.toast('Check finished', 'done');
     const result = await AppStatus.run(made.store, AppStatus.input.parse({}));
-    expect(result.ok).toBe(true);
+    expectOk(result);
     if (!result.ok) return;
     expect(result.value).toMatchObject({
       boot: { stage: 'ready' }, connection: { down: true }, signin: { out: true, sso: true, apiKey: false },
@@ -165,7 +166,7 @@ describe('AppStatus', () => {
     const windId = listId('sector', 'Wind');
     state.conflicts[windId] = { id: windId, kind: 'firmList', versions: [{}, {}] } as never;
     const result = await AppStatus.run(made.store, AppStatus.input.parse({}));
-    expect(result.ok).toBe(true);
+    expectOk(result);
     if (!result.ok) return;
     expect(result.value.firmLists).toEqual([
       { layer: 'broad', name: '', id: listId('broad', ''), items: 120, by: 'Dana', at: stamp, versions: 1 },

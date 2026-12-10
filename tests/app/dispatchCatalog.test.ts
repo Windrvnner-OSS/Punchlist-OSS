@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { expectOk } from '../expectOk';
 import { expect, test, vi } from 'vitest';
 import { CHECK_RUNNING } from '../../src/app/actions/checkEverything';
 import type { ActionOutcome } from '../../src/app/dispatchCatalog';
@@ -236,7 +237,7 @@ test.each(['CreateQuestion', 'ImportQuestions'])('%s reserves a submission throu
         spy.mockRestore();
       }
       const other = await submit(id(1), 'shared');
-      expect(other.ok).toBe(true);
+      expectOk(other);
       expect(Object.values(store.get().questions).filter(({ dealId }) => dealId === id(1))).toHaveLength(1);
     } finally {
       held.release.resolve();

@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { expectOk } from '../expectOk';
 import { afterEach, expect, it, vi } from 'vitest';
 import { prepareUnresolved, retryUnresolved, submitUnresolved } from '../../src/app/addUnresolved';
 import { PreviewChecklistImport } from '../../src/app/actions/checklistImport';
@@ -116,7 +117,7 @@ it('reads, reviews, and installs the master checklist with selected model sugges
       name: 'ApplyChecklistImport',
       input: { previewHandle: data.preview, remove: [duplicate.b], useReword: [0] },
     });
-    expect(applied.ok).toBe(true);
+    expectOk(applied);
     const selected = store.get().firmList[listId('broad', '')].items;
     expect(selected).toHaveLength(questions.length - 1);
     expect(selected[0]).toMatchObject({ text: clearer, was: norm(questions[0]), section: 'Portfolio due diligence' });

@@ -1,5 +1,6 @@
 // @vitest-environment node
 // The deal memo, deal brief, open gaps, checklist standing, ask and answer check are catalog actions (#1625).
+import { expectOk } from '../expectOk';
 import { describe, expect, it, vi } from 'vitest';
 import { createCatalogSession } from '../../src/app/dispatchCatalog';
 import { CATALOG } from '../fixtures/catalogEntries';
@@ -99,7 +100,7 @@ describe('the checklist standing action', () => {
     const made = make();
     const dealId = await largeDeal(made);
     const result = await ChecklistStanding.run(made.store, { dealId });
-    expect(result.ok).toBe(true);
+    expectOk(result);
     if (!result.ok) return;
     expect(result.value.total).toBeGreaterThan(20);
     const settled = result.value.items.filter((row) => row.result === 'satisfied');
@@ -164,7 +165,7 @@ describe('the ask action', () => {
     const made = make();
     const dealId = await largeDeal(made);
     const result = await Ask.run(made.store, { dealId, message: 'What is the position on the lock-up?' });
-    expect(result.ok).toBe(true);
+    expectOk(result);
     if (!result.ok) return;
     expect(result.value.text).toContain('The closest support in the data room');
     expect(Array.isArray(result.value.sources)).toBe(true);

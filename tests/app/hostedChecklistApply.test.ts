@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { expectOk } from '../expectOk';
 import { expect, it } from 'vitest';
 import { createCatalogSession } from '../../src/app/dispatchCatalog';
 import { resultValue } from '../../src/domain/result';
@@ -12,7 +13,7 @@ it('accepts the handle only once, even when a second apply arrives concurrently'
   const app = await checklistHost();
   const { preview } = actionData<Preview>(await app.preview());
   const [first, second] = await Promise.all([app.apply(preview), app.apply(preview)]);
-  expect(first.ok).toBe(true);
+  expectOk(first);
   expect(second).toMatchObject({ ok: false, error: { code: 'notFound' } });
   const before = app.snapshot();
   expect(await app.apply(preview)).toMatchObject({ ok: false, error: { code: 'notFound' } });

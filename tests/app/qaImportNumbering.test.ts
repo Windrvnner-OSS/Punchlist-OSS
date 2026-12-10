@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { expectOk } from '../expectOk';
 import { expect, it } from 'vitest';
 import { ApplyQaImport } from '../../src/app/actions/qaImport';
 import { CreateDeal } from '../../src/app/commands/deals';
@@ -15,7 +16,7 @@ it('assigns new numbers in file order across ten lender logs and skips a deleted
   const dealId = await largeDeal(made);
   const last = dealQuestions(made.store.get(), dealId).at(-1)!;
   const deleted = await made.store.dispatch(DeleteQuestion, { dealId, questionId: last.id });
-  expect(deleted.ok).toBe(true);
+  expectOk(deleted);
   const files = Array.from({ length: 10 }, (_, file) => Array.from({ length: 100 }, (_, row) => ({
     n: file === 0 && row === 0 ? 20261102 : 100 - row,
     text: `Does security item ${row + 1} require release for facility ${file + 1}?`,
@@ -30,7 +31,7 @@ it('assigns new numbers in file order across ten lender logs and skips a deleted
   } as const)));
   for (const rows of files) {
     const result = await made.store.dispatch(ImportQuestions, { dealId, rows });
-    expect(result.ok).toBe(true);
+    expectOk(result);
   }
 
   const added = dealQuestions(made.store.get(), dealId).slice(QUESTIONS - 1);

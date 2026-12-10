@@ -1,3 +1,4 @@
+import { expectOk } from '../expectOk';
 import { expect, vi } from 'vitest';
 import { Store } from '../../src/app/store';
 import { CreateDeal } from '../../src/app/commands/deals';
@@ -92,7 +93,7 @@ export async function world(openOnes?: (i: number) => boolean, putQuestions = im
   expect(qs()).toHaveLength(2000);
   const draft = async (q: Question) => {
     const result = await pc.store.dispatch(RequestDraft, { dealId, questionId: q.id });
-    expect(result.ok).toBe(true);
+    expectOk(result);
     return result.ok ? result.value.opId : '';
   };
   return { ...pc, d, dealId, qs, draft, now: (id: string) => pc.store.get().questions[id] };
@@ -101,7 +102,7 @@ export async function world(openOnes?: (i: number) => boolean, putQuestions = im
 export type World = Awaited<ReturnType<typeof world>>;
 
 async function importQuestions(store: Store, dealId: string, rows: DraftRows) {
-  expect((await store.dispatch(ImportQuestions, { dealId, rows }, { quiet: true })).ok).toBe(true);
+  expectOk(await store.dispatch(ImportQuestions, { dealId, rows }, { quiet: true }));
 }
 
 /** Every line in the shared folder that writes this question with the draft found. */
