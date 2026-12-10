@@ -430,7 +430,7 @@ it('groups identical chunks in document ID order without changing the source lis
   const [first, second] = items;
   const reversed = [...nineSources].reverse();
   const own = new Map([[first.id, reversed], [second.id, nineSources]]);
-  expect(groupOwnChunks([first, second], own, 8)).toEqual([
+  expect(groupOwnChunks([first, second], own, 8).map(({ items, docs }) => ({ items, docs }))).toEqual([
     { items: [first, second], docs: nineSources.slice(0, 8) },
     { items: [first, second], docs: nineSources.slice(8) },
   ]);

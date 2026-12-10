@@ -175,7 +175,7 @@ export function guardChecklistAsk(ask: ChecklistRetry['ask']): ChecklistRetry['a
 export function checklistReplySettler({ ask, readFor, standard, thorough, standardRoom }: ChecklistRetry) {
   return async (
     items: ChecklistItem[], docs: DocRecord[], track = false, own?: HandfulOptions['own'],
-    earlier?: HandfulOptions['earlier'],
+    earlier?: HandfulOptions['earlier'], batch?: HandfulOptions['batch'],
   ) => {
     const correctionDocs = new Map<Seen, Set<string>>();
     const rememberCorrectionDocs = (replies: Map<string, Seen>) => {
@@ -185,7 +185,7 @@ export function checklistReplySettler({ ask, readFor, standard, thorough, standa
         if (sent) correctionDocs.set(reply, sent);
       }
     };
-    const seen = await ask(items, docs, standard, { track, own, earlier });
+    const seen = await ask(items, docs, standard, { track, own, earlier, batch });
     rememberCorrectionDocs(seen);
     // A disconnected folder or a reply that was cut off even alone ends the look.
     const lost = (x: Seen) => x.kind === 'weak' && x.away;
@@ -202,12 +202,12 @@ export function checklistReplySettler({ ask, readFor, standard, thorough, standa
       return [it.id, { why: reply.why, said: reply.said }];
     }));
     const second = new Map([
-      ...(unasked.length ? await ask(unasked, docs, standard, { track, own, earlier }) : []),
+      ...(unasked.length ? await ask(unasked, docs, standard, { track, own, earlier, batch }) : []),
       ...(worn.length ? await ask(worn, docs, standard, { redo, track, own, earlier }) : []),
     ]);
     rememberCorrectionDocs(second);
     const weaker = weak.filter((it) => again(second.get(it.id) ?? weakOne));
-    const third = weaker.length ? await ask(weaker, docs, thorough, { fix: false, track, own, earlier }) : null;
+    const third = weaker.length ? await ask(weaker, docs, thorough, { fix: false, track, own, earlier, batch }) : null;
     return new Map(items.map((it) => {
       const first = seen.get(it.id) ?? weakOne;
       const secondLook = again(first) ? second.get(it.id) ?? weakOne : first;

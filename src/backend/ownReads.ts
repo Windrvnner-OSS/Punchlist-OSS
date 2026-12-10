@@ -1,6 +1,7 @@
 // Group checklist evidence into model calls and combine the replies from those calls.
 import { noted } from '../ports/errorNotes';
 import type { Sent } from './agentKit';
+import type { Batch } from './agentBatches';
 import type { Source } from '../domain/model';
 import type { ChecklistItem } from './ai';
 import type { DocRecord } from './documents';
@@ -79,6 +80,7 @@ export type HandfulOptions = {
   track?: boolean;
   own?: ReadonlyMap<string, DocRecord[]>;
   isolated?: Set<string>;
+  batch?: Batch;
 };
 // Isolated items have finished their own evidence read and never continue through the pooled documents (#464).
 export function collectHandfulReplies(
@@ -150,15 +152,16 @@ export function markCutItems(
   }
 }
 
-export type OwnGroup = { items: ChecklistItem[]; docs: DocRecord[] };
+export type OwnGroup = { items: ChecklistItem[]; docs: DocRecord[]; batch?: Batch };
 type OwnReader = (
-  items: ChecklistItem[], docs: DocRecord[], earlier: ReadonlyMap<string, Seen>,
+  items: ChecklistItem[], docs: DocRecord[], earlier: ReadonlyMap<string, Seen>, batch?: Batch,
 ) => Promise<Map<string, Seen> | null>;
-function addOwnGroup(groups: Map<string, OwnGroup>, it: ChecklistItem, docs: DocRecord[]) {
-  const key = JSON.stringify(docs.map((doc) => doc.docId));
+function addOwnGroup(groups: Map<string, OwnGroup>, it: ChecklistItem, batch: Batch) {
+  const docs = batch.recs.map(({ rec }) => rec);
+  const key = JSON.stringify(batch.units.map(({ recs }) => recs.map(({ rec }) => rec.docId)));
   const group = groups.get(key);
   if (group) group.items.push(it);
-  else groups.set(key, { items: [it], docs });
+  else groups.set(key, { items: [it], docs, batch });
 }
 
 export const weakOne: Extract<Seen, { kind: 'weak' }> = { kind: 'weak', why: 'Your reply could not be read.' };
@@ -199,15 +202,17 @@ export function groupOwnChunks(
     const docs = [...own.get(item.id)!].sort((left, right) =>
       left.docId < right.docId ? -1 : left.docId > right.docId ? 1 : 0);
     const batches = reassessmentBatches(docs.map((rec) => ({ dealId: '', rec })), clean, width);
-    for (const { recs } of batches) addOwnGroup(groups, item, recs.map(({ rec }) => rec));
+    for (const batch of batches) addOwnGroup(groups, item, batch);
   }
-  return [...groups.keys()].sort().map((key) => groups.get(key)!);
+  return [...groups.values()].sort((left, right) => {
+    const key = (group: OwnGroup) => JSON.stringify(group.docs.map(({ docId }) => docId));
+    return key(left) < key(right) ? -1 : key(left) > key(right) ? 1 : 0;
+  });
 }
 
-export function collectOwnBatch(
+function collectOwnBatch(
   part: OwnGroup, replies: Map<string, Seen> | null, readFor: ReadonlyMap<string, Set<string>>,
-  seen: Map<string, Seen>, sent: Map<string, Set<string>>, next: Map<string, OwnGroup>,
-  own?: Map<string, DocRecord[]>,
+  seen: Map<string, Seen>, sent: Map<string, Set<string>>,
 ) {
   for (const item of part.items) {
     const readIds = readFor.get(item.id);
@@ -215,9 +220,6 @@ export function collectOwnBatch(
     for (const id of readIds ?? []) all.add(id);
     const reply = replies?.get(item.id) ?? weakOne;
     seen.set(item.id, combineOwnLooks(seen.get(item.id), reply));
-    const expected = own?.get(item.id) ?? part.docs;
-    const unread = part.docs.filter((doc) => expected.includes(doc) && !readIds?.has(doc.docId));
-    if (reply.kind !== 'weak' && unread.length && unread.length < part.docs.length) addOwnGroup(next, item, unread);
   }
 }
 
@@ -258,7 +260,7 @@ export async function readOwnGroup(
   const sent = new Map(batch.items.map(({ id }) => [id, new Set<string>()]));
   const seen = new Map<string, Seen>();
   for (const { id } of batch.items) readFor.delete(id);
-  await readOwnParts(batch, read, readFor, seen, sent, own);
+  await readOwnParts(batch, read, readFor, seen, sent);
   for (const [id, docs] of sent) {
     readFor.set(id, docs);
     const missing = own.get(id)?.filter(({ docId }) => !docs.has(docId)) ?? [];
@@ -272,18 +274,11 @@ export async function readOwnGroup(
 
 async function readOwnParts(
   batch: OwnGroup, read: OwnReader, readFor: Map<string, Set<string>>,
-  seen: Map<string, Seen>, sent: Map<string, Set<string>>, own?: Map<string, DocRecord[]>,
+  seen: Map<string, Seen>, sent: Map<string, Set<string>>,
 ) {
-  let pending = batch.docs.length ? [batch] : [];
-  while (pending.length) {
-    const next = new Map<string, OwnGroup>();
-    for (const part of pending) {
-      if (checklistRefusal()) return;
-      const replies = await read(part.items, part.docs, seen);
-      collectOwnBatch(part, replies, readFor, seen, sent, next, own);
-    }
-    pending = [...next.values()];
-  }
+  if (!batch.docs.length || checklistRefusal()) return;
+  const replies = await read(batch.items, batch.docs, seen, batch.batch);
+  collectOwnBatch(batch, replies, readFor, seen, sent);
 }
 
 function docsFromLook(look: NonNullable<PieceFacts['look']>, round: RoundState, key: string) {
@@ -341,6 +336,7 @@ export async function recheckOwnEvidence(
 type HandfulRead = HandfulCarry & {
   room: HandfulRoom;
   clean: Map<string, DocRecord>;
+  batch?: Batch;
   check: ReadHandful;
   remember: RememberHandful;
   sizeOf: (items: ChecklistItem[]) => number;
@@ -377,7 +373,9 @@ export async function readChecklistHandfuls(items: ChecklistItem[], docs: DocRec
   let todo = items;
   let rest = explicit ? docs : docs.filter(({ docId }) => !refused.has(docId));
   while (todo.length && rest.length) {
-    const batch: Parameters<typeof readHandfulPart>[0] = { batch: firstEvidenceBatch(rest, clean, room.docs)! };
+    const packed = rest.length === docs.length ? read.batch : undefined;
+    const selected = packed ?? firstEvidenceBatch(rest, clean, explicit ? Infinity : room.docs)!;
+    const batch: Parameters<typeof readHandfulPart>[0] = { batch: selected };
     const { done, alone, next, refusedAsk } = await readChecklistPart(todo, batch, read, out, open);
     if (refusedAsk) {
       if (!checklistRefusal()) keepRefusal(done.stopped, 'check ask refused');

@@ -34,6 +34,10 @@ export function readHandfulPart(
     const queue = [request.batch];
     for (let batch = queue.shift(); batch; batch = queue.shift()) {
       const docs = batch.recs.map(({ rec }) => rec);
+      if (docs.length > size.docs && batch.units.length > 1) {
+        queue.unshift(...splitBatch(batch));
+        continue;
+      }
       const active = items.filter(({ id }, index) => !cut.has(index) && (!earlier.has(id) || !got.has(index)
         || docs.some(({ docId }) => carry.planned.get(id)?.has(docId)
           && (carry.explicit || earlier.get(id)?.kind === 'none'))));

@@ -4025,7 +4025,7 @@ export function nodeAi(o: AiOptions) {
           isolated.set(item.id, { kind: 'weak', why, reason: why, away: true });
           continue;
         }
-        const reply = await askHandfuls([item], own, model, { ...options, track: true });
+        const reply = await askHandfuls([item], own, model, { ...options, batch: undefined, track: true });
         isolated.set(item.id, reply.get(item.id));
       }
       return isolated;
@@ -4061,7 +4061,7 @@ export function nodeAi(o: AiOptions) {
       };
       return readChecklistHandfuls(items, docs, {
         room: r, clean: checkDrafts, check, remember, sizeOf, explicit: !!options.own, refused,
-        planned, earlier: options.earlier,
+        planned, earlier: options.earlier, batch: options.batch,
         isolate: (part) => isolateAwayItems(part, docs, model, options, awayByItem),
         keepRefusal: (error, what = 'check document refused') => keptFailure(what, dealId, error),
       });
@@ -4173,8 +4173,8 @@ export function nodeAi(o: AiOptions) {
       }
       items = items.filter(({ id }) => !heldOwn.has(id));
       const wide = items.filter((it) => wideOwn(it, own));
-      const wideReplies = await readWideOwn(wide, own, (part, docs, earlier) =>
-        settleReplies(part, docs, true, explicit ? own : undefined, earlier), explicit);
+      const wideReplies = await readWideOwn(wide, own, (part, docs, earlier, batch) =>
+        settleReplies(part, docs, true, explicit ? own : undefined, earlier, batch), explicit);
       for (const it of wide) {
         if (await settleReply(it, wideReplies.get(it.id) ?? weakOne, last)) back.push(it);
       }
@@ -4352,8 +4352,8 @@ export function nodeAi(o: AiOptions) {
       judge: (item: ChecklistItem, result: string, docs: string[], where?: Source[]) => void,
       markUnlabeled: (item: ChecklistItem, reply?: Seen) => unknown,
     ) => {
-    const wideReplies = await readWideOwn(wideItems, own, (part, docs, earlier) =>
-      glanceOwn(part, docs, { track: true, own, earlier }),
+    const wideReplies = await readWideOwn(wideItems, own, (part, docs, earlier, batch) =>
+      glanceOwn(part, docs, { track: true, own, earlier, batch }),
     );
     for (const it of wideItems) {
       const reply = wideReplies.get(it.id) ?? weakOne;

@@ -12,7 +12,7 @@ import { classify, isGenericRefusal } from '../../src/backend/modelError';
 import { quotedPage } from './citedReplyKit';
 import { cutOff, tooLong, TOO_LONG_REPLY, CUT_BEFORE_IT, UNREACHED, UNUSABLE_ON_IT } from '../../src/backend/limits';
 
-import { readChecklistHandfuls, type Seen } from '../../src/backend/ownReads';
+import { readChecklistHandfuls, readOwnGroup, type Seen } from '../../src/backend/ownReads';
 
 it('retains the ordered suffix after splitting a checklist part', async () => {
   const [finished, continuing] = items(2);
@@ -42,6 +42,19 @@ it('retains the ordered suffix after splitting a checklist part', async () => {
   });
   expect(calls).toEqual([[FA.name, clean.name, pair.name], [FA.name], [clean.name, pair.name]]);
   expect(seen.get(continuing.id)).toEqual({ kind: 'none', need: 'Suffix' });
+});
+
+it('does not replay an unread suffix already attempted by the checklist queue', async () => {
+  const [item] = items(1);
+  const docs = [FA, TS];
+  const readFor = new Map<string, Set<string>>();
+  const calls: string[][] = [];
+  await readOwnGroup({ items: [item], docs }, new Map([[item.id, docs]]), readFor, async (_rows, using) => {
+    calls.push(using.map(({ docId }) => docId));
+    readFor.set(item.id, new Set([FA.docId]));
+    return new Map([[item.id, { kind: 'none', need: 'More evidence' }]]);
+  });
+  expect(calls).toEqual([[FA.docId, TS.docId]]);
 });
 
 it.each([
