@@ -59,8 +59,8 @@ describe('fields this build does not know', () => {
       expect(await stored(again, 'question', q)).toMatchObject(EXTRA);
     }
     expectOk(await again.store.dispatch(EditFinding, { dealId: d, findingId: f, title: 'No bond in place',
-      workstream: 'Legal', body: [] } as any)); expect(await stored(again, 'finding',
-      f)).toMatchObject(EXTRA);
+      workstream: 'Legal', body: [] } as any));
+    expect(await stored(again, 'finding', f)).toMatchObject(EXTRA);
     await again.store.dispatch(DeleteQuestion, { dealId: d, questionId: q }); await again.store.dispatch(RestoreQuestion, { dealId: d, questionId: q });
     expect(await stored(again, 'question', q)).toMatchObject(EXTRA);
     expect(Deal.safeParse).toBeTruthy(); expect((Finding.parse as any)({ ...again.store.get().findings[f] })).toMatchObject(EXTRA);
