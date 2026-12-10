@@ -1,5 +1,6 @@
 // @vitest-environment node
 import { expect, it, vi } from 'vitest';
+import { requiredChecklistRead } from '../../src/backend/checklistReadPolicy';
 import { makeSettleOwn } from '../../src/backend/checklistSettlement';
 import { items } from './arrivalEvidenceKit';
 import { citedItems, nineSources, seedBaseline } from './ownReadsKit';
@@ -24,11 +25,13 @@ it('holds unavailable owners out of wide and packed reads', async () => {
     settle,
   });
 
-  await settleOwn([heldWide, heldPacked, wide, packed], own, false);
+  await settleOwn([heldWide, heldPacked, wide, packed], own, false, requiredChecklistRead);
 
   expect(hold.mock.calls).toEqual([[heldWide, 'Wide source unavailable'], [heldPacked, 'Packed source unavailable']]);
-  expect.soft(readWide).toHaveBeenCalledExactlyOnceWith([wide], own, true);
-  expect.soft(settle).toHaveBeenCalledExactlyOnceWith([packed], packedSources, false, own, undefined, true);
+  expect.soft(readWide).toHaveBeenCalledExactlyOnceWith([wide], own, requiredChecklistRead);
+  expect.soft(settle).toHaveBeenCalledExactlyOnceWith(
+    [packed], packedSources, false, own, requiredChecklistRead, undefined,
+  );
 });
 
 it('settles wide owners before packed owners even when the packed row comes first', async () => {

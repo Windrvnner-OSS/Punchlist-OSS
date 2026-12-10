@@ -1,4 +1,6 @@
-import type { ChosenRecords } from './checklistReadPolicy';
+import {
+  optionalChecklistRead, requiredChecklistRead, type ChecklistReadPolicy, type ChosenRecords,
+} from './checklistReadPolicy';
 import type { Source } from '../domain/model';
 import type { BatchResult } from './agentCheck';
 import { itemsWithChecklistEvidence, type CandidateCompanions } from './checklistEvidence';
@@ -117,37 +119,37 @@ export function makeRecordAgentGap({
   };
 }
 
-type LegacySettleOwn = (
-  items: ChecklistItem[], own: ChosenRecords, last: boolean, explicit?: boolean,
+type SettleOwn = (
+  items: ChecklistItem[], own: ChosenRecords, last: boolean, policy: ChecklistReadPolicy,
   extra?: CandidateCompanions,
 ) => Promise<ChecklistItem[]>;
 type SettleOwnDependencies = {
   heldOwn: ReadonlyMap<string, string>;
   hold: (it: ChecklistItem, why?: string) => Promise<void>;
   width: number;
-  readWide: (items: ChecklistItem[], own: ChosenRecords, requireComplete: boolean) => Promise<Map<string, Seen>>;
+  readWide: (items: ChecklistItem[], own: ChosenRecords, policy: ChecklistReadPolicy) => Promise<Map<string, Seen>>;
   settleReply: SettleReply;
-  settle: (items: ChecklistItem[], docs: DocRecord[], last: boolean, own?: ChosenRecords,
-    extra?: CandidateCompanions, requireComplete?: boolean) => Promise<ChecklistItem[]>;
+  settle: (items: ChecklistItem[], docs: DocRecord[], last: boolean, own: ChosenRecords,
+    policy: ChecklistReadPolicy, extra?: CandidateCompanions) => Promise<ChecklistItem[]>;
 };
 
 /** Settle wide owners before packed reads and return the rows that still need search. */
 export function makeSettleOwn({
   heldOwn, hold, width, readWide, settleReply, settle,
-}: SettleOwnDependencies): LegacySettleOwn {
-  return async (items, own, last, requireComplete = true, extra) => {
+}: SettleOwnDependencies): SettleOwn {
+  return async (items, own, last, policy, extra) => {
     const back: ChecklistItem[] = [];
     for (const it of items.filter(({ id }) => heldOwn.has(id))) {
       await hold(it, heldOwn.get(it.id));
     }
     items = items.filter(({ id }) => !heldOwn.has(id));
     const wide = items.filter((it) => isWideOwn(it, own, width));
-    const wideReplies = await readWide(wide, own, requireComplete);
+    const wideReplies = await readWide(wide, own, policy);
     for (const it of wide) {
       if (await settleReply(it, wideReplies.get(it.id) ?? weakOne, last)) back.push(it);
     }
     for (const { items: part, docs } of packOwn(items.filter((it) => own.has(it.id)), own, width)) {
-      back.push(...await settle(part, docs, last, requireComplete ? own : undefined, extra, requireComplete));
+      back.push(...await settle(part, docs, last, own, policy, extra));
     }
     return back;
   };
@@ -159,7 +161,7 @@ type ChecklistWork = (
 type ChecklistWorkDependencies = {
   chooseChecklistEvidence: (it: ChecklistItem, look: LookDocuments | undefined, recorded: boolean,
     own: Map<string, DocRecord[]>, optional: Map<string, DocRecord[]>) => void;
-  settleOwn: LegacySettleOwn;
+  settleOwn: SettleOwn;
   rejected: Set<string>;
   search: (items: ChecklistItem[]) => Promise<void>;
 };
@@ -173,9 +175,9 @@ export function makeChecklistWork({
     const optional = new Map<string, DocRecord[]>();
     for (const it of todo) chooseChecklistEvidence(it, from.get(it.id), recorded, own, optional);
     const searching = todo.filter((it) => !own.has(it.id) && !optional.has(it.id));
-    const back = await settleOwn(todo.filter((it) => !optional.has(it.id)), own, false, true,
+    const back = await settleOwn(todo.filter((it) => !optional.has(it.id)), own, false, requiredChecklistRead,
       { items: todo, records: optional });
-    back.push(...await settleOwn(itemsWithChecklistEvidence(todo, optional), optional, false, false));
+    back.push(...await settleOwn(itemsWithChecklistEvidence(todo, optional), optional, false, optionalChecklistRead));
     for (const it of back) rejected.add(it.id);
     await search([...searching, ...back]);
   };

@@ -1,4 +1,4 @@
-import type { ChosenRecords } from './checklistReadPolicy';
+import type { ChecklistReadPolicy, ChosenRecords } from './checklistReadPolicy';
 // #417: A later checklist batch can cite only the earlier sources shown for that item.
 import { keepsSourcePlaces } from '../domain/cite';
 import { key } from '../domain/checklist';
@@ -197,12 +197,23 @@ export function guardChecklistAsk(ask: ChecklistRetry['ask']): ChecklistRetry['a
   };
 }
 
+type ChecklistReplyReader = (
+  items: ChecklistItem[], docs: DocRecord[], track: boolean, chosen: ChosenRecords | undefined,
+  policy: ChecklistReadPolicy, earlier?: HandfulOptions['earlier'], batch?: HandfulOptions['batch'],
+) => Promise<Map<string, Seen>>;
+
+function checklistReplyOptions(
+  track: boolean, chosen: ChosenRecords | undefined, { attempt, continueChosen }: ChecklistReadPolicy,
+  earlier?: HandfulOptions['earlier'], batch?: HandfulOptions['batch'],
+): HandfulOptions {
+  return { track, chosen, attempt, continueChosen, earlier, batch, ...(attempt.holdBeforeAsk ? { own: chosen } : {}) };
+}
+
 /** Retry unusable replies on Standard, then Thorough, for this handful. */
-export function checklistReplySettler({ ask, readFor, standard, thorough, standardRoom }: ChecklistRetry) {
-  return async (
-    items: ChecklistItem[], docs: DocRecord[], track = false, own?: HandfulOptions['own'],
-    earlier?: HandfulOptions['earlier'], batch?: HandfulOptions['batch'],
-  ) => {
+export function checklistReplySettler(deps: ChecklistRetry): ChecklistReplyReader {
+  const { ask, readFor, standard, thorough, standardRoom } = deps;
+  return async (items, docs, track, chosen, policy, earlier, batch) => {
+    const options = checklistReplyOptions(track, chosen, policy, earlier, batch);
     const correctionDocs = new Map<Seen, Set<string>>();
     const rememberCorrectionDocs = (replies: Map<string, Seen>) => {
       for (const [id, reply] of replies) {
@@ -211,7 +222,7 @@ export function checklistReplySettler({ ask, readFor, standard, thorough, standa
         if (sent) correctionDocs.set(reply, sent);
       }
     };
-    const seen = await ask(items, docs, standard, { track, own, earlier, batch });
+    const seen = await ask(items, docs, standard, options);
     rememberCorrectionDocs(seen);
     // A disconnected folder or a reply that was cut off even alone ends the look.
     const lost = (x: Seen) => x.kind === 'weak' && x.away;
@@ -228,12 +239,12 @@ export function checklistReplySettler({ ask, readFor, standard, thorough, standa
       return [it.id, { why: reply.why, said: reply.said }];
     }));
     const second = new Map([
-      ...(unasked.length ? await ask(unasked, docs, standard, { track, own, earlier, batch }) : []),
-      ...(worn.length ? await ask(worn, docs, standard, { redo, track, own, earlier }) : []),
+      ...(unasked.length ? await ask(unasked, docs, standard, options) : []),
+      ...(worn.length ? await ask(worn, docs, standard, { ...options, redo, batch: undefined }) : []),
     ]);
     rememberCorrectionDocs(second);
     const weaker = weak.filter((it) => again(second.get(it.id) ?? weakOne));
-    const third = weaker.length ? await ask(weaker, docs, thorough, { fix: false, track, own, earlier, batch }) : null;
+    const third = weaker.length ? await ask(weaker, docs, thorough, { ...options, fix: false }) : null;
     return new Map(items.map((it) => {
       const first = seen.get(it.id) ?? weakOne;
       const secondLook = again(first) ? second.get(it.id) ?? weakOne : first;

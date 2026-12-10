@@ -224,7 +224,9 @@ import {
   type Checked, type CheckHow, type HandfulOptions,
   type LookDocuments, type Seen,
 } from './ownReads';
-import type { ChosenRecords } from './checklistReadPolicy';
+import {
+  optionalChecklistRead, requiredChecklistRead, type ChecklistReadPolicy, type ChosenRecords,
+} from './checklistReadPolicy';
 import { awayReason, closedWhy } from './checkAway';
 import { PunchlistFolderFault, punchlistJournal } from './punchlistFolderFault';
 import { retrier, type RetryOptions } from './retry';
@@ -2653,9 +2655,9 @@ export function nodeAi(o: AiOptions) {
     items: ChecklistItem[], sent: Sent[], how: CheckHow,
     planned: ReadonlyMap<string, ReadonlySet<string>>, ledger: SourceLossLedger,
   ): Promise<Checked> {
-    const { model, share, quick, redo, fix, shared, scope, cacheDocuments, earlier, earlierSent, explicit } = how;
+    const { model, share, quick, redo, fix, shared, scope, cacheDocuments, earlier, earlierSent, attempt } = how;
     const { files, preparation, listing, got, listedHandles } = await sendForDeals(sent, false, share, model);
-    const held = heldChecklistSources(items, sent, got, preparation, !!explicit);
+    const held = heldChecklistSources(items, sent, got, preparation, attempt.holdBeforeAsk);
     if (held) return held;
     if (!got.length) return null;
     const present = () => got.filter(({ dealId, rec }) => preparedPresent(preparation, dealId, rec.docId));
@@ -2680,7 +2682,7 @@ export function nodeAi(o: AiOptions) {
         const survived = await survivingChecklistSources(
           checklistSources(dispatched, [...carriedAtDispatch.values()].flat()), preparation);
         const current = dispatched.filter((doc) => survived.includes(doc));
-        const blocked = heldChecklistSources(items, [...using], current, preparation, !!explicit);
+        const blocked = heldChecklistSources(items, [...using], current, preparation, attempt.holdBeforeAsk);
         if (blocked) return blocked;
         const sourcesFor = (id: string) =>
           checklistSources(current, (carriedAtDispatch.get(id) ?? []).filter((doc) => survived.includes(doc)));
@@ -4037,7 +4039,7 @@ export function nodeAi(o: AiOptions) {
       const check: Parameters<typeof readChecklistHandfuls>[2]['check'] = (part, using, earlier) =>
         checkHandful(part, sentOf(dealId, using), {
           model, quick, redo, fix, shared, scope, cacheDocuments: part.length < items.length,
-          earlier, earlierSent, explicit: !!options.own,
+          earlier, earlierSent, attempt: options.attempt,
         }, planned, sourceLosses());
       const remember = (part: ChecklistItem[], seen: NonNullable<Checked>) => {
         rememberChecklistRead({
@@ -4051,9 +4053,9 @@ export function nodeAi(o: AiOptions) {
         isolate: (part) => isolateAwayItems(part, docs, model, options, awayByItem),
         keepRefusal: (error, what = 'check document refused') => keptFailure(what, dealId, error),
       };
-      const own = options.own;
-      if (!own) return readChecklistHandfuls(items, docs, read);
-      const required = new Map(items.map(({ id }) => [id, new Set(own.get(id)?.map(({ docId }) => docId))]));
+      const chosen = options.chosen;
+      if (!options.continueChosen) return readChecklistHandfuls(items, docs, read);
+      const required = new Map(items.map(({ id }) => [id, new Set(chosen?.get(id)?.map(({ docId }) => docId))]));
       return readRequiredChecklistHandful(items, docs, read, required);
     };
     const ask = guardChecklistAsk((items, docs, model, options) => {
@@ -4081,14 +4083,14 @@ export function nodeAi(o: AiOptions) {
       },
     });
     const settle = async (
-      items: ChecklistItem[], docs: DocRecord[], last: boolean, own?: ChosenRecords,
-      extra?: CandidateCompanions, requireComplete = true,
+      items: ChecklistItem[], docs: DocRecord[], last: boolean, own: ChosenRecords,
+      policy: ChecklistReadPolicy, extra?: CandidateCompanions,
     ): Promise<ChecklistItem[]> => {
       const pooled = withChecklistCompanions(items, docs, extra);
-      const seen = own ? await readOwnGroup({ items: pooled, docs }, own, readFor,
-        (part, using, earlier) => settleReplies(part, using, true, own, earlier), requireComplete)
-        : await settleReplies(pooled, docs, true);
-      if (own && requireComplete) await acceptOwn(own, seen);
+      const seen = policy.continueChosen ? await readOwnGroup({ items: pooled, docs }, own, readFor,
+        (part, using, earlier) => settleReplies(part, using, true, own, policy, earlier), policy.requireComplete)
+        : await settleReplies(pooled, docs, true, own, policy);
+      if (policy.requireComplete) await acceptOwn(own, seen);
       return foldChecklistReplies(pooled, seen, (it, reply) => settleReply(it, reply, last), extra);
     };
     const wideOwn = (it: ChecklistItem, own: ChosenRecords) => isWideOwn(it, own, width);
@@ -4145,8 +4147,8 @@ export function nodeAi(o: AiOptions) {
       width,
       settleReply,
       settle,
-      readWide: (items, own, requireComplete) => readWideOwn(items, own, (part, docs, earlier, batch) =>
-        settleReplies(part, docs, true, requireComplete ? own : undefined, earlier, batch), requireComplete),
+      readWide: (items, own, policy) => readWideOwn(items, own, (part, docs, earlier, batch) =>
+        settleReplies(part, docs, true, own, policy, earlier, batch), policy.requireComplete),
     });
     const rejected = new Set<string>();
     const keep = makeChecklistKeep({
@@ -4176,7 +4178,7 @@ export function nodeAi(o: AiOptions) {
       gap: recordAgentGap,
       select: (it, ids) => requiredCheckIds(ids).length || named.get(it.id)?.length
         ? ownEvidence(it, ids) : candidates(ids, it),
-      settle: (items, selected) => settleOwn(items, selected, true, false),
+      settle: (items, selected) => settleOwn(items, selected, true, optionalChecklistRead),
     });
     /**
      * items with no documents to start from, put to the agent a few at a time: runs go together, up to
@@ -4223,11 +4225,15 @@ export function nodeAi(o: AiOptions) {
       if (result === 'gap') { await note(it, 'gap', undefined, { pass: true }); return; }
       await note(it, 'ok', undefined, { where: base ? l?.where : where, pass: true });
     };
-    const glanceOwn = async (items: ChecklistItem[], docs: DocRecord[], options: HandfulOptions) => {
+    const glanceOwn = async (
+      items: ChecklistItem[], docs: DocRecord[], options: Omit<HandfulOptions, 'attempt' | 'continueChosen'>,
+    ) => {
       // Clear a pause from whole replies followed by cutoffs before starting the next handful.
       const fast = room.get(m.fast);
       if (fast?.whole) fast.stuck = 0;
-      return docs.length ? ask(items, docs, m.fast, { ...options, quick: true }) : null;
+      return docs.length ? ask(items, docs, m.fast, {
+        ...options, attempt: requiredChecklistRead.attempt, continueChosen: true, quick: true,
+      }) : null;
     };
     // A split look logs the successful item's actual read, not the group's document list (#464).
     const glancePacked = async (
@@ -4237,7 +4243,7 @@ export function nodeAi(o: AiOptions) {
       for (const r of packOwn(items.filter((it) => own.get(it.id)!.length), own, width)) {
         const isolated = new Set<string>();
         const seen = await acceptOwn(own, await readOwnGroup(r, own, readFor, (part, docs, earlier) =>
-          glanceOwn(part, docs, { track: true, own, isolated, earlier })));
+          glanceOwn(part, docs, { track: true, own, chosen: own, isolated, earlier })));
         for (const it of r.items) {
           const hasArrivals = !!named.get(it.id)?.length;
           const docs = [...(readFor.get(it.id) ?? [])];
@@ -4275,7 +4281,7 @@ export function nodeAi(o: AiOptions) {
       markUnlabeled: (item: ChecklistItem, reply?: Seen) => unknown,
     ) => {
     const wideReplies = await readWideOwn(wideItems, own, (part, docs, earlier, batch) =>
-      glanceOwn(part, docs, { track: true, own, earlier, batch }),
+      glanceOwn(part, docs, { track: true, own, chosen: own, earlier, batch }),
     );
     for (const it of wideItems) {
       const reply = wideReplies.get(it.id) ?? weakOne;

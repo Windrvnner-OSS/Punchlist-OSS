@@ -1,4 +1,4 @@
-import type { ChosenRecords } from './checklistReadPolicy';
+import type { ChecklistAttemptPolicy, ChosenRecords } from './checklistReadPolicy';
 // Group checklist evidence into model calls and combine the replies from those calls.
 import { noted } from '../ports/errorNotes';
 import type { Sent } from './agentKit';
@@ -67,7 +67,7 @@ export type CheckHow = {
   quick: boolean;
   redo?: Map<string, { why: string; said?: unknown }>;
   earlier?: ReadonlyMap<string, Seen>;
-  explicit?: boolean;
+  attempt: ChecklistAttemptPolicy;
   earlierSent?: ReadonlyMap<string, Sent>;
   fix: boolean;
 };
@@ -81,6 +81,9 @@ export type HandfulOptions = {
   fix?: boolean;
   quick?: boolean;
   track?: boolean;
+  chosen?: ChosenRecords;
+  attempt: ChecklistAttemptPolicy;
+  continueChosen: boolean;
   own?: ChosenRecords;
   isolated?: Set<string>;
   batch?: Batch;

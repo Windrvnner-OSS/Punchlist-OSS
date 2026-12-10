@@ -16,7 +16,7 @@ it('isolates only affected owners with available selections, in item order', asy
   const ask = vi.fn(async () => new Map<string, Seen>([[retry.id, { kind: 'ok', where: [] }]]));
   const isolate = makeIsolateAwayItems({ readFor, ask, holdReason: () => 'Agreement.pdf could not be read' });
   const part = [held, retry, untouched];
-  const options = { own, isolated };
+  const options = { own, isolated, attempt: { holdBeforeAsk: true }, continueChosen: true };
 
   expect(await isolate(part, [agreement, permit], 'fast', options, new Map())).toEqual(new Map());
   expect(isolated.size).toBe(0);
