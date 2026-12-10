@@ -12,10 +12,11 @@ import type { QaLogFiles, SpreadsheetCodec } from '../ports';
 import type { Mapping } from '../domain/importExport';
 import { ok, fail, type Result } from '../domain/result';
 import {
-  CSV_SHEET, parseCsv, writtenAsMeant, withSteps, tableFrom, type Sheet, type SheetEdit, type SheetReadOptions,
+  CSV_SHEET, parseCsvPaced, writtenAsMeant, withSteps, tableFrom, type Sheet, type SheetEdit, type SheetReadOptions,
 } from '../domain/sheets';
 import { directXlsx, editLog, libreOfficeSheets } from './spreadsheets';
 import { decodeText } from '../domain/textEncoding';
+import { CSV_TEXT_SLICE, nextTurn } from './csvPacing';
 import {
   saveLog, createLog, sha256, restoreAside, keptEdits, settleKept, RETAINED_EDIT_AGE, type KeptEdit,
 } from './qaLogFolder';
@@ -151,13 +152,20 @@ function keptFileResults(files: KeptEdit[], outcomes: Map<KeptEdit, KeptOutcome>
 }
 
 /** a CSV file's text; invalid text is the file's own refusal, a file that can't be opened is not */
-function csvText(file: string): string {
-  const bytes = new Uint8Array(fs.readFileSync(file));
+async function csvText(file: string): Promise<string> {
+  const bytes = await fs.promises.readFile(file);
   try {
     return decodeText(bytes);
   } catch (error) {
     throw refusal(error as Error);
   }
+}
+
+/** Read a CSV log as its single sheet, yielding between parser slices (#444). */
+async function csvLogSheets(file: string, preserveLineBreaks: boolean): Promise<Sheet[]> {
+  const text = await csvText(file);
+  const grid = await parseCsvPaced(text, CSV_TEXT_SLICE, nextTurn, undefined, { preserveLineBreaks });
+  return [{ name: CSV_SHEET, grid }];
 }
 
 function removeLogWorkFolder(work: string): void {
@@ -185,9 +193,7 @@ export function nodeQaLogs(o: { convert?: Converter; now?: () => Date }): QaLogF
   );
   /** every sheet of a file, as text */
   const sheets = async (file: string, preserveLineBreaks = false): Promise<Sheet[]> => {
-    if (/\.csv$/i.test(file)) {
-      return [{ name: CSV_SHEET, grid: parseCsv(csvText(file), undefined, { preserveLineBreaks }) }];
-    }
+    if (/\.csv$/i.test(file)) return csvLogSheets(file, preserveLineBreaks);
     if (!o.convert?.sheets) throw new Error('no spreadsheet reader');
     return o.convert.sheets(file, false, false, preserveLineBreaks);
   };
