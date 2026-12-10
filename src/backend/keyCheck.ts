@@ -1,6 +1,6 @@
 import { keyFailureMessage } from '../domain/keyFailure';
 import { withoutSecrets } from '../domain/errors';
-import { errorChainTextWithModel, fail, ok, type Result } from '../domain/result';
+import { errorChainText, fail, ok, type Result } from '../domain/result';
 import { quotaFailure } from './aiFailure';
 import type { SignInToken } from './signInToken';
 
@@ -45,7 +45,7 @@ async function checkedKey(key: string, probe?: KeyProbe, waitMs = 20_000): Promi
 export async function validateKey(key: string, probe?: KeyProbe): Promise<Result<void>> {
   const { result, error } = await checkedKey(key, probe);
   // what the service said stays beside the short message, with the key removed in case the service echoed it
-  const said = error === undefined ? {} : { cause: withoutSecrets(errorChainTextWithModel(error), [key]) };
+  const said = error === undefined ? {} : { cause: withoutSecrets(errorChainText(error), [key]) };
   if (result === 'refused') return fail({ kind: 'invalid', message: keyFailureMessage('invalid'), ...said });
   if (result === 'unreachable') {
     const quota = quotaFailure(error);

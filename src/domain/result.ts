@@ -121,17 +121,26 @@ export const errorText = (error: unknown): string => {
   }
 };
 
+function taggedErrorText(error: unknown, text: string): string {
+  const tagged = error as { provider?: string; model?: string } | null;
+  return tagged?.provider ? `${tagged.provider} (${tagged.model}): ${text}` : text;
+}
+
 /** Keep every cause and every member of a compound failure (Decision: No error is thrown away). */
 export function errorChainText(error: unknown): string {
   const words: string[] = [];
   const seen = new Set<unknown>();
   const remaining = [error];
+  let lastRaw: string | undefined;
   while (remaining.length) {
     const current = remaining.pop();
     if (seen.has(current)) continue;
     seen.add(current);
-    const text = errorText(current);
-    if (text !== words.at(-1)) words.push(text);
+    const raw = errorText(current);
+    const text = taggedErrorText(current, raw);
+    // Tagging wrappers can repeat their cause's wording. Skip the duplicate, but never a different tag.
+    if (text !== words.at(-1) && (raw !== lastRaw || raw !== text)) words.push(text);
+    lastRaw = raw;
     if (current instanceof AggregateError) {
       for (const member of [...current.errors].reverse()) remaining.push(member);
     }
@@ -139,13 +148,6 @@ export function errorChainText(error: unknown): string {
     if (cause !== undefined) remaining.push(cause);
   }
   return words.join(': ');
-}
-
-/** What the service said, with the provider and model id of the call when the error was tagged with them. */
-export function errorChainTextWithModel(error: unknown): string {
-  const text = errorChainText(error);
-  const tagged = error as { provider?: string; model?: string } | null;
-  return tagged?.provider ? `${tagged.provider} (${tagged.model}): ${text}` : text;
 }
 
 /** Keep a failed read on the exception path of a workflow that already handles throws. */
@@ -178,7 +180,7 @@ export const failedWith = (what: string, error: unknown) => failedAs('failed', w
  */
 export async function settled<T>(
   call: () => Promise<Result<T>>,
-  onThrow = (error: unknown): Result<T> => fail({ kind: 'failed', message: errorText(error) }),
+  onThrow = (error: unknown): Result<T> => fail({ kind: 'failed', message: errorChainText(error) }),
 ): Promise<Result<T>> {
   try {
     return await call();
