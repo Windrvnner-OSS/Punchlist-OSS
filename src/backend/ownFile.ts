@@ -224,6 +224,7 @@ export function noteComparedIf(clean: boolean, shared: Partial<Seen>, local: Pic
 
 /** The complete, unmarked lines of one copy that the other lacks, each with its line end. */
 function linesLost(source: string, target: string): string {
+  if (source === target) return '';
   const seen = new Set(wholeLines(target));
   const mark = TORN_MARK.trimEnd();
   const lost = wholeLines(source).filter((line) => !line.endsWith(mark) && !seen.has(line));

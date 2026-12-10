@@ -13,7 +13,7 @@ import { ok } from '../../src/domain/result';
 import { ImportQuestions } from '../../src/app/commands/importQuestions';
 import { dealQuestions } from '../../src/app/state';
 import {
-  exportFindings, exportQuestions, readImportFile, previewImport,
+  exportQuestions, readImportFile, previewImport,
 } from '../../src/app/transfer';
 import { loadChecklistSource } from '../../src/app/listRead';
 import { allHits, loadAllForSearch } from '../../src/app/search';
@@ -385,23 +385,4 @@ it('rechecks exported AI response markers without changing the accepted response
   const grid = readCsv(saved[0].bytes);
   expect(grid.ok && grid.value.rows[0][7]).toBe('The terms differ.  The model confirms it [1].');
   expect(store.get().questions[questionId].response).toBe(response);
-});
-
-it('rechecks finding sources while leaving the exported finding prose intact', async () => {
-  const { store, saved } = make();
-  await store.boot();
-  await store.dispatch(CreateDeal, { name: 'Datum', folders: [] });
-  const [dealId] = Object.keys(store.get().deals);
-  await store.loadDeal(dealId);
-  await store.dispatch(CreateFinding, {
-    dealId, title: 'Terms differ', workstream: 'Legal', body: ['The terms differ [1].'],
-    sources: [{ doc: 'Agreement.pdf', docId: 'gone', loc: 'p. 1' }],
-  });
-  store.services.docs.confirmPresent = async () => ({
-    present: [], missing: [{ docId: 'gone', reason: 'Agreement.pdf is unavailable.' }],
-  });
-  expect(await exportFindings(store, dealId, { to: '/findings.csv' })).toMatchObject({ ok: true });
-  const output = new TextDecoder().decode(saved[0].bytes);
-  expect(output).toContain('The terms differ.');
-  expect(output).not.toContain('Agreement.pdf');
 });

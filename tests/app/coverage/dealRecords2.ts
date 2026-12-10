@@ -80,9 +80,6 @@ export const dealRecords2: CoverageRow[] = [
     id: 'dealRecords#85a', what: 'Import an issues list.', command: 'import issues',
   },
   {
-    id: 'dealRecords#85b', what: 'Export findings.', command: 'export findings',
-  },
-  {
     id: 'dealRecords#85c', what: 'List deleted findings.', command: 'deleted',
   },
   {

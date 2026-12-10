@@ -93,7 +93,7 @@ const catalogPolicy: readonly (readonly [string, EntryPolicy])[] = [
     'CreateFinding', 'DealBrief', 'OpenGaps', 'ChecklistStanding', 'CheckAnswer',
     'IndexingProgress', 'SearchDeal', 'PreviewUnresolved', 'AddFolders', 'RestoreFolder',
     'MissingFolders', 'LocateDealFolder',
-    'ReadDocumentFile', 'ReadSheet', 'ScanDealFolder', 'ExportQuestions', 'ExportFindings',
+    'ReadDocumentFile', 'ReadSheet', 'ScanDealFolder', 'ExportQuestions',
     'MakeDealMemo',
     'AddParties', 'EditMemory', 'EditParties',
   ]),

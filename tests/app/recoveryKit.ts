@@ -31,10 +31,7 @@ export function recoveryApp(saved = disk()) {
 export type RecoveryApp = ReturnType<typeof recoveryApp>;
 
 export function copyRecoveryDisk(saved: Disk): Disk {
-  const copy = disk();
-  copy.shared.files = new Map(saved.shared.files);
-  copy.local.files = new Map(saved.local.files);
-  return copy;
+  return { shared: saved.shared.copy(), local: saved.local.copy() };
 }
 
 export async function recoveryDeal(app: RecoveryApp) {
