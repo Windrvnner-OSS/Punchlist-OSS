@@ -2,13 +2,15 @@
 import { expect, it, vi } from 'vitest';
 import * as dispatch from '../../src/backend/checklistDispatch';
 import { dispatchChecklistRows } from '../../src/backend/checklistDispatch';
-import { excludedSources, recordLiveLoss, uploadNotices, type SourceLossLedger } from '../../src/backend/checklistLosses';
+import {
+  excludedSources, recordLiveLoss, uploadNotices, type SourceLossLedger,
+} from '../../src/backend/checklistLosses';
 import { causeOf } from '../../src/backend/aiFailure';
-import { checklistRun } from '../../src/backend/checklistRunState';
+import { checklistLossesForContext, checklistRun } from '../../src/backend/checklistRunState';
 import { createListedSend } from '../../src/backend/listedSend';
 import { modelDocumentListing } from '../../src/backend/modelDocumentListing';
 import { modelSourceLoading } from '../../src/backend/modelSourceLoading';
-import { confirmPrepared, sourceKey } from '../../src/backend/presentSources';
+import { confirmPrepared, SOURCE_GONE, sourceKey } from '../../src/backend/presentSources';
 import { collectHandfulPart } from '../../src/backend/handfulParts';
 import { inParts } from '../../src/backend/parts';
 import { docHandle } from '../../src/backend/recordIds';
@@ -253,7 +255,9 @@ it('maps surviving cutoff rows back to their original positions', async () => {
     },
   });
   const part = collectHandfulPart(items, seen, () => {});
-  expect([...part.got]).toEqual([[0, reply]]);
+  expect([...part.got]).toEqual([
+    [0, reply], [1, { kind: 'weak', away: true, why: reason, reason }],
+  ]);
   expect(part.cut).toEqual([2]);
   expect(uploadNotices(ledger, 'd1', planned.get('lost')!)).toEqual([reason]);
   expect(trace).toEqual([[first, second, survivor], [second, survivor], [survivor]]);
@@ -313,13 +317,14 @@ it('records a recurring live loss once per exact reason', () => {
   ]);
 });
 
-async function checklistRetryAfterLiveLoss(names: string[], carriedOnly = false) {
+async function checklistRetryAfterLiveLoss(names: string[], carriedOnly = false, allLost = false) {
   const { root, records } = roomAtScale(names, names.length);
   const [lost, survivor] = records;
   const shared = new Mem();
   const item = { id: 'terms', text: 'Confirm the terms' };
   seedCheckBaseline(shared, [item], () => records);
   const reason = `${lost.name}: The pages could not  be read.\nCopy unavailable.`;
+  const notices = [reason, ...(allLost ? ['Permit.pdf left this deal.'] : [])];
   const calls: boolean[] = [];
   let loseOnConfirm = false;
   const service = new StandInService((call) => {
@@ -344,7 +349,8 @@ async function checklistRetryAfterLiveLoss(names: string[], carriedOnly = false)
     const found = await confirm(dealId, ids);
     if (!loseOnConfirm || !ids.includes(lost.docId)) return found;
     loseOnConfirm = false;
-    return { present: found.present.filter((id) => id !== lost.docId), missing: [{ docId: lost.docId, reason }] };
+    const missing = notices.map((reason, index) => ({ docId: records[index].docId, reason }));
+    return { present: found.present.filter((id) => !missing.some(({ docId }) => docId === id)), missing };
   };
   const repo = memRepo();
   await deal(repo);
@@ -361,7 +367,7 @@ async function checklistRetryAfterLiveLoss(names: string[], carriedOnly = false)
   try {
     val(await ai.checkAll({ dealId: 'd1', deep: true }));
     const line = checkLines(shared).filter(({ item: id }) => id === item.id).at(-1);
-    return { calls, reason, line, survivor };
+    return { calls, reason, line, survivor, notices };
   } finally {
     spy?.mockRestore();
     await ai.close();
@@ -378,4 +384,57 @@ it('logs a live loss owned by a carried-only citation in a later check batch', a
   const { calls, reason, line } = await checklistRetryAfterLiveLoss(['Agreement.pdf', 'Permit.pdf'], true);
   expect(calls).toEqual([true, false]);
   expect(line.why).toBe(reason);
+});
+
+it('stores a visibly unsettled row with the exact reason when its entire check selection is lost', async () => {
+  const { calls, reason, line } = await checklistRetryAfterLiveLoss(['Agreement.pdf']);
+  expect(calls).toEqual([]);
+  expect(line).toMatchObject({ result: 'unsettled', docs: [], why: reason });
+});
+
+it('rejects detached ledger access without caching it in place of the real ledger', () => {
+  const getLosses = checklistLossesForContext();
+  expect(getLosses).toThrow('Checklist source losses require an active run ledger.');
+  const losses: SourceLossLedger = new Map();
+  expect(checklistRun.run({ losses, keep: () => {} }, getLosses)).toBe(losses);
+  expect(getLosses()).toBe(losses);
+});
+
+it('does not assign unrelated live losses when no files survive the grouped dispatch', async () => {
+  const { records: [lost, other], prepare } = listedChecklistRoom();
+  const { files, listing: prompt, preparation, got } = await prepare();
+  const items = [{ id: 'owner', text: 'Own evidence' }, { id: 'unrelated', text: 'Different evidence' }];
+  const planned = new Map([['owner', new Set([lost.docId])]]);
+  const reason = 'Agreement.pdf left this deal.';
+  const seen = await dispatchChecklistRows({
+    items, planned, preparation, using: got, ledger: new Map(),
+    ask: async () => {
+      await confirmPrepared({ files, prompt, preparation }, async () => ({
+        present: [],
+        missing: [{ docId: lost.docId, reason }, { docId: other.docId, reason: 'Permit.pdf left this deal.' }],
+      }), () => {});
+      throw new Error('The check must not proceed without evidence.');
+    },
+  });
+  expect(seen?.get('owner')).toMatchObject({ kind: 'weak', reason });
+  expect(seen?.has('unrelated')).toBe(false);
+});
+
+it('stores each exact live reason once when all selected files are lost together', async () => {
+  const { calls, notices, line } = await checklistRetryAfterLiveLoss(['Agreement.pdf', 'Permit.pdf'], false, true);
+  expect(calls).toEqual([]);
+  expect(line).toMatchObject({ result: 'unsettled', why: notices.join(' ') });
+});
+
+it('propagates the original source error when there is no new loss to retry around', async () => {
+  const { records: [record], prepare } = listedChecklistRoom();
+  const { preparation, got } = await prepare();
+  const item = { id: 'terms', text: 'Confirm the terms' };
+  const error = Object.assign(new Error('Exact  detail\nfrom the source check'), {
+    code: SOURCE_GONE, provider: 'stand-in', model: 'standard',
+  });
+  await expect(dispatchChecklistRows({
+    items: [item], planned: new Map([[item.id, new Set([record.docId])]]),
+    preparation, using: got, ledger: new Map(), ask: async () => { throw error; },
+  })).rejects.toBe(error);
 });

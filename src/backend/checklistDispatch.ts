@@ -1,8 +1,8 @@
 import { expected } from '../domain/errors';
 import type { ChecklistItem } from './ai';
 import type { Sent } from './agentKit';
-import type { Checked } from './ownReads';
-import { linkComparisonUploadLoss, recordLiveLoss, type SourceLossLedger } from './checklistLosses';
+import type { Checked, Seen } from './ownReads';
+import { linkComparisonUploadLoss, recordLiveLoss, uploadNotice, type SourceLossLedger } from './checklistLosses';
 import { preparedPresent, SOURCE_GONE, sourceKey, type Preparation, type SourceRef } from './presentSources';
 
 /** #417: A dependent notice points to the failed clean upload without recording a second upload failure. */
@@ -43,6 +43,34 @@ function activeChecklistRow(keys: ReadonlySet<string>, missing: ReadonlyMap<stri
     && !preparation.excluded?.has(key));
 }
 
+/** #417: Keep skipped rows in the reply with the same live notices used on the stored line. */
+function keepLostRows(
+  items: readonly ChecklistItem[], choices: ReadonlyMap<string, ReadonlySet<string>>,
+  ledger: SourceLossLedger, missing: ReadonlyMap<string, string>, seen: Checked,
+): Checked {
+  let out = seen;
+  for (const { id } of items) {
+    const notices = [...choices.get(id)!].filter((key) => missing.has(key)).flatMap((key) =>
+      (ledger.get(key) ?? []).filter((loss) => loss.kind === 'live').map(uploadNotice));
+    const reason = [...new Set(notices)].join(' ');
+    if (!reason) continue;
+    out ??= new Map<string, Seen>();
+    out.set(id, { kind: 'weak', away: true, why: reason, reason });
+  }
+  return out;
+}
+
+function rememberDispatchLosses(
+  preparation: Preparation, missing: Map<string, string>, owners: ReadonlySet<string>, ledger: SourceLossLedger,
+): boolean {
+  const before = missing.size;
+  for (const [key, reason] of preparation.missing) {
+    if (owners.has(key)) recordLiveLoss(ledger, key, reason);
+    missing.set(key, reason);
+  }
+  return missing.size > before;
+}
+
 /** #417: Rebuild a checklist ask only after a new chosen source is lost. */
 export async function dispatchChecklistRows(input: DispatchChecklistInput): Promise<Checked> {
   const { items, using, preparation, ledger, ask } = input;
@@ -53,18 +81,15 @@ export async function dispatchChecklistRows(input: DispatchChecklistInput): Prom
   for (;;) {
     const active = items.filter(({ id }) => activeChecklistRow(choices.get(id)!, missing, preparation));
     const viable = using.filter(({ dealId, rec }) => preparedPresent(preparation, dealId, rec.docId));
-    if (!active.length || !viable.length) return null;
+    if (!active.length || !viable.length) return keepLostRows(items, choices, ledger, missing, null);
     preparation.isolateOnMissing = owners;
     try {
-      return await ask(active, viable);
+      const seen = await ask(active, viable);
+      const held = items.filter((item) => !active.includes(item));
+      return keepLostRows(held, choices, ledger, missing, seen);
     } catch (error) {
       expected(error, SOURCE_GONE);
-      const before = missing.size;
-      for (const [key, reason] of preparation.missing) {
-        if (owners.has(key)) recordLiveLoss(ledger, key, reason);
-        missing.set(key, reason);
-      }
-      if (missing.size === before) throw error;
+      if (!rememberDispatchLosses(preparation, missing, owners, ledger)) throw error;
     } finally {
       linkDroppedComparisons(preparation, ledger);
     }

@@ -2640,14 +2640,8 @@ export function nodeAi(o: AiOptions) {
   }
 
   /**
-   * Ask one model about some checklist items against some documents. If a folder becomes unavailable and documents
-   * are missing, return weak results for all items. Otherwise return null if no documents reached the store.
-   * Once the check proceeds to the model, the map carries the stored document IDs in `docs`. An unreadable reply
-   * or a cut-off reply with an unusable complete row returns that map empty, with no `cut` list.
-   * A cut-off reply with no parsed reply marks every item in `cut`.
-   * When the cut-off rows pass validation, keep results from before the last row and list missing items in `cut`.
-   * Throws when the service fails. With `redo`, send each item back with what was wrong with its first reply.
-   * The caller says whether this is the fast model's quick look (#43).
+   * Check items against the sent documents, retaining rows held by live source loss.
+   * The reply carries read IDs in `docs` and items unfinished by a cutoff in `cut`.
    */
   async function check(
     items: ChecklistItem[], sent: Sent[], how: CheckHow,
@@ -3948,16 +3942,16 @@ export function nodeAi(o: AiOptions) {
       it: ChecklistItem,
       result: Outcome,
       finding?: string,
-      more: { where?: Source[] | CheckLine['where']; why?: string; pass?: true } = {},
+      more: { where?: Source[] | CheckLine['where']; why?: string; pass?: true; rewordOnly?: true } = {},
     ) => {
       const places = result === 'ok' ? more.where ?? [] : [];
       const where = places.flatMap((x) => (x.docId ? [{ docId: x.docId, loc: x.loc, ...quoteFields(x) }] : []));
-      // the documents a satisfied item was settled on count among those it was read against, so that one of them going is noticed
       const trail = trailOf.get(it.id)?.length ? { trail: trailOf.get(it.id)! } : {};
-      const losses = sourceLosses();
+      const losses = more.rewordOnly ? undefined : sourceLosses();
       const notices = uploadNotices(losses, dealId, planned.get(it.id) ?? new Set<string>());
-      notices.push(...oversizedNotices(losses, dealId, it.id, readFor.get(it.id)));
-      const why = [...new Set([more.why, departedOwn.get(it.id)?.notice, ...notices])].filter(Boolean).join(' ');
+      if (losses) notices.push(...oversizedNotices(losses, dealId, it.id, readFor.get(it.id)));
+      const extra = notices.filter((notice) => !more.why?.includes(notice));
+      const why = [...new Set([more.why, departedOwn.get(it.id)?.notice, ...extra])].filter(Boolean).join(' ');
       const line = {
         item: it.id,
         text: it.text,
@@ -4433,12 +4427,17 @@ export function nodeAi(o: AiOptions) {
       const l = latest.get(it.id);
       return !!l && l.text === it.text && l.result !== 'unsettled' && !hasFinding(it) && l.run !== run;
     };
-    /** items worded differently from when their finding was raised: the finding is a person's, so the item is not checked again; `renote` records the new wording */
+    // Keep the finding and record the new wording without reading evidence.
     const reworded = () => list.filter((it) => owned(it) && latest.get(it.id)!.text !== it.text);
-    const renote = async (it: ChecklistItem) => { const l = latest.get(it.id)!; readFor.set(it.id, new Set(l.docs ?? [])); await note(it, 'finding', l.finding); };
+    const renote = async (it: ChecklistItem) => {
+      const line = latest.get(it.id)!;
+      readFor.set(it.id, new Set(line.docs ?? []));
+      await note(it, 'finding', line.finding, { rewordOnly: true });
+    };
     return ok({
       deal, about, recs, list, m, latest, prior, known, fresh, current, findings, closed, owned, hasFinding, why,
-      stale, written, work, glance, finish, reworded, renote, here, note, have: findingsRows, tombs: tombstoneRows,
+      stale, written, work, glance, finish, reworded, renote, here, note, sourceLosses,
+      have: findingsRows, tombs: tombstoneRows,
       gaps: () => gapsOf(latest, done),
       unsettled: () => list.filter((it) => latest.get(it.id)?.result === 'unsettled').map((it) => it.id),
       first: !known, everChecked,
@@ -5245,6 +5244,7 @@ export function nodeAi(o: AiOptions) {
   }
   type Ctx = Extract<Awaited<ReturnType<typeof open>>, { ok: true }>['value'];
   async function runItemBatch(dealId: string, R: RoundState, ts: Todo[], x: Ctx, facts: Map<string, PieceFacts>) {
+    x.sourceLosses(); // Bind the share's ledger before any pending rows are finalized outside its scope.
     const on: ChecklistItem[] = [];
     const gone: string[] = [];
     for (const { p } of ts) {

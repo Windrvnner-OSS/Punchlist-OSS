@@ -13,7 +13,11 @@ export const checklistRun = new AsyncLocalStorage<ChecklistRunStop>();
 /** #417: Pending rows can be written after leaving the share's dispatch scope. */
 export function checklistLossesForContext(): () => SourceLossLedger {
   let ledger: SourceLossLedger | undefined;
-  return () => ledger ??= checklistRun.getStore()?.losses ?? new Map();
+  return () => {
+    ledger ??= checklistRun.getStore()?.losses;
+    if (!ledger) throw new Error('Checklist source losses require an active run ledger.');
+    return ledger;
+  };
 }
 
 export const checklistRefusal = () => checklistRun.getStore()?.refusal;
