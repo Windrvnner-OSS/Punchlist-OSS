@@ -47,7 +47,7 @@ const time = (value: number, note: string, min: number, max = TIMER_MAX): Entry<
 const timeProblem = (min: number, max: number) =>
   `must be a time in milliseconds from ${span(min)} to ${max.toLocaleString('en-US')} ms`;
 /** One timer delay for each retry, in milliseconds. An empty schedule makes no retries. */
-function retryWaits(value: number[], note: string): Entry<number[]> {
+function retryWaits(value: readonly number[], note: string): Entry<readonly number[]> {
   const delay = time(1, '', 1);
   return {
     value,
@@ -344,8 +344,9 @@ const SPEC = {
   },
   limits: {
     meaningCacheBytes: count(384 * 1024 * 1024, 'Total bytes of document vectors kept warm for meaning search.', 0),
+    meaningCacheDocumentBytes: count(8 * 1024 * 1024, 'Vector bytes kept warm per document.', 0),
     meaningIngestBatch: count(32, 'Meaning search windows sent before waiting for an acknowledgment.', 1),
-    convertedWorkbooksKept: count(2, 'Workbook conversions kept for repeat import and spreadsheet reads.', 0),
+    convertedWorkbooksKept: count(2, 'Workbook conversions kept for repeat import and spreadsheet reads.', 1),
     searchMemoMax: count(50, 'Deal search memos allowed before trimming to limits.searchMemoKept.', 1),
     searchMemoKept: count(25, 'Deal search memos kept after trimming.', 1),
     briefCacheMax: count(100, 'Deal briefs allowed before trimming to limits.briefCacheKept.', 1),
@@ -544,6 +545,8 @@ const SPEC = {
     folderWatchStuck: time(10 * MINUTE, 'How long the folder watcher follows a scan without progress.', 1, DATE_MAX),
     attachmentGrace: time(10 * MINUTE, 'How long an attachment carry can hold a send while files sync.', 0, DATE_MAX),
     attachmentRetry: time(30 * SECOND, 'How long to wait before retrying an unresolved attachment carry.', 1),
+    bootRetry: time(10 * SECOND, 'How long to wait before an offline probe or a failed startup read retry.', 1),
+    recoveredDealRetry: time(30 * SECOND, 'How long to wait before retrying an unseen deal copy.', 1),
     hostHello: time(5 * SECOND, 'How long the local public host and its client wait to exchange hellos.', SECOND),
     hostStart: time(
       5 * MINUTE,

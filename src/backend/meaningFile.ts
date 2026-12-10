@@ -3,7 +3,7 @@ import { endianness } from 'node:os';
 import path from 'node:path';
 import { BLOCK_BYTES, type Frame, readAll, scanFrames, writeAll, writeFrame } from './meaningFrames';
 import { control } from '../control';
-import { nodeFolder, pause } from './nodeFolder';
+import { nodeFolder, retryWhenBusy } from './nodeFolder';
 import { temporaryFileName } from './temporaryFile.mjs';
 import { noted } from '../ports/errorNotes';
 
@@ -30,20 +30,9 @@ interface RecordFrames {
 const FLOAT_BYTES = Float32Array.BYTES_PER_ELEMENT;
 const LITTLE_ENDIAN = endianness() === 'LE';
 const EMPTY = Buffer.alloc(0);
-// #1823: Keep the reference-room vectors warm. Read larger documents in blocks without caching their rows.
-const CACHED_DOCUMENT_BYTES = 8 * 1024 * 1024;
 
 function open(file: string, flags: string): number {
-  for (let attempt = 0; ; attempt++) {
-    try {
-      return fs.openSync(file, flags);
-    } catch (error) {
-      const code = (error as NodeJS.ErrnoException).code;
-      const wait = control.timings.busyFileWaits[attempt];
-      if (wait === undefined || !['EBUSY', 'EPERM', 'EACCES'].includes(code ?? '')) throw error;
-      pause(wait);
-    }
-  }
+  return retryWhenBusy(() => fs.openSync(file, flags));
 }
 
 function usingFile<T>(file: string, flags: string, run: (fd: number) => T): T {
@@ -252,7 +241,7 @@ class VectorFile implements MeaningFile {
         fd ??= open(this.file, 'r');
         const byteLength = record.count * this.rowBytes;
         const fitsCache = byteLength + this.cachedBytes <= control.limits.meaningCacheBytes;
-        if (byteLength > CACHED_DOCUMENT_BYTES || !fitsCache) {
+        if (byteLength > control.limits.meaningCacheDocumentBytes || !fitsCache) {
           yield* this.streamRows(fd, docId, record);
           continue;
         }

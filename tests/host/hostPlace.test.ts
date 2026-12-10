@@ -3,6 +3,7 @@ import { waitForStep } from '../deadlines';
 import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { expect, test } from 'vitest';
+import { hostPlace } from '../../src/host/hostPlace';
 import { ok, resultValue } from '../../src/domain/result';
 import { resolveInstall } from '../../src/host/install';
 import { SHARED_FOLDER } from '../../src/host/platform';
@@ -183,3 +184,16 @@ test('a candidate removed before the reply is sent is not recreated or selected'
     expect(install.places().sharedPath).toBe(folder);
   });
 }, processTimeout);
+
+test('folder discovery reports a failed read rather than a settled list', async () => {
+  const install = resolveInstall({ appData: '/fixture', env: {} });
+  const error = new Error('Discovery failed', { cause: new Error('Registry read denied for mount-738') });
+  const place = hostPlace(
+    { ...install, findTeamFolders: async () => { throw error; } },
+    () => ({ path: null }),
+    async () => ok(undefined),
+  );
+  await expect(place.get()).resolves.toEqual({
+    ok: false, error: { kind: 'failed', message: 'Discovery failed: Registry read denied for mount-738' },
+  });
+});

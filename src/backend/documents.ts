@@ -678,14 +678,22 @@ export function nodeDocuments(o: DocumentsOptions) {
   const resting = new Map<string, number>();
   /** a file's fingerprint; a file that is locked or may not be opened (a save, a sync or a virus scan holding it) is waited for a moment first */
   async function hashWaiting(abs: string): Promise<string | null> {
-    const failed: { code?: string } = {}; let h = hashOf(abs, undefined, failed);
+    const failed: { code?: string } = {};
+    let h = hashOf(abs, undefined, failed);
     if (h !== null || !ONE_FILE.includes(failed.code ?? '') || Date.now() < (resting.get(abs) ?? 0)) return h;
-    for (const ms of control.timings.busyFileWaits) {
-      await sleep(ms); failed.code = undefined; h = hashOf(abs, undefined, failed);
-      if (h !== null) { resting.delete(abs); return h; }
+    const waits = control.timings.busyFileWaits;
+    for (const ms of waits) {
+      await sleep(ms);
+      failed.code = undefined;
+      h = hashOf(abs, undefined, failed);
+      if (h !== null) {
+        resting.delete(abs);
+        return h;
+      }
       if (!ONE_FILE.includes(failed.code ?? '')) return null;
     }
-    resting.set(abs, Date.now() + control.timings.busyFileRest);
+    // Busy-file rest decision: no retry budget was exhausted when the schedule is empty.
+    if (waits.length) resting.set(abs, Date.now() + control.timings.busyFileRest);
     return null;
   }
   async function recordMove(dealId: string, d: DocRecord, folder: string, file: Listed, updateRecord: boolean) {

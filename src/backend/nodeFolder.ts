@@ -1,15 +1,17 @@
 /** A folder on disk. An append is forced to disk before it returns. */
 import fs from 'node:fs';
 import path from 'node:path';
+import { sameJournalFileFields, sameJournalIdentity, sameJournalMetadata } from './journalFolder';
+import type { JournalCursor, JournalFolder, JournalRead } from './journalFolder';
 import type { LockableFolder } from './folder';
 import { control } from '../control';
-import { expected } from '../domain/errors';
+import { chained, expected } from '../domain/errors';
 import {
   flushDirectory, flushPublishedDirectory, publishExclusiveBytes, readAndFlushPublished, WriterFlushes,
   type StageAndPlace,
 } from './publishedBytes';
 import { sweepPrivateSaveTemps } from './startSweep';
-import { notedUnless } from '../ports/errorNotes';
+import { noted, notedUnless } from '../ports/errorNotes';
 import { makePrivateFolder, PRIVATE_FILE_MODE, replaceFile } from './temporaryFile.mjs';
 
 const busy = (e: any) => e?.code === 'EBUSY' || e?.code === 'EPERM' || e?.code === 'EACCES';
@@ -17,7 +19,7 @@ const busy = (e: any) => e?.code === 'EBUSY' || e?.code === 'EPERM' || e?.code =
 export const pause = (ms: number) => { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms); };
 
 /** Do `step`, tried again after each wait while a file another program holds refuses it; the last refusal is thrown. */
-export function retryWhenBusy<T>(step: () => T, waits = control.timings.busyFileWaits): T {
+export function retryWhenBusy<T>(step: () => T, waits: readonly number[] = control.timings.busyFileWaits): T {
   const left = [...waits];
   for (;;) {
     try {
@@ -44,7 +46,7 @@ function writeAll(fd: number, text: string) {
 }
 
 /** What `nodeFolder` adds to a lockable folder: a move, and a whole file published once under a name. */
-type NodeFolder = LockableFolder & Required<Pick<LockableFolder, 'move'>> & {
+type NodeFolder = JournalFolder & LockableFolder & Required<Pick<LockableFolder, 'move'>> & {
   publishExclusive(name: string, text: string): void;
   publishExclusiveBytes(name: string, bytes: Uint8Array): void;
   readPublishedBytes(name: string): Buffer | null;
@@ -84,19 +86,21 @@ function truncateFile(file: string, size: number, mode?: number): void {
   }
 }
 
-function restAfterFullWait(name: string, waits: number[], resting: Map<string, number>): void {
+function restAfterFullWait(name: string, waits: readonly number[], resting: Map<string, number>): void {
+  // Busy-file rest decision: an empty schedule never exhausts a retry budget and does not start a rest.
   // A file that refused the whole wait is only tried once per access during its rest.
   if (Date.now() >= (resting.get(name) ?? 0) && waits.length) {
     resting.set(name, Date.now() + control.timings.busyFileRest);
   }
 }
 
-function folderRetry(waits: number[]) {
+function folderRetry(waits: readonly number[]) {
   const resting = new Map<string, number>(); // File name to the end of its retry rest.
   // The steps of one write share one retry budget.
-  const budget = (name: string) => (Date.now() < (resting.get(name) ?? 0) ? [] : [...waits]);
+  // An access that starts during rest can never renew it, even if its first attempt ends after expiry.
+  const budget = (name: string) => Date.now() < (resting.get(name) ?? 0) ? undefined : [...waits];
   // Retry a step only while it has changed nothing.
-  const whenFree = <T,>(name: string, left: number[], step: () => T): T => {
+  const whenFree = <T,>(name: string, left: number[] | undefined, step: () => T): T => {
     for (;;) {
       try {
         const result = step();
@@ -104,10 +108,9 @@ function folderRetry(waits: number[]) {
         return result;
       } catch (e) {
         if (!busy(e)) throw e;
-        const ms = left.shift();
+        const ms = left?.shift();
         if (ms === undefined) {
-          // Do not extend an existing rest.
-          restAfterFullWait(name, waits, resting);
+          if (left) restAfterFullWait(name, waits, resting);
           throw e;
         }
         pause(ms);
@@ -138,7 +141,7 @@ function folderStaging(
         try {
           step();
         } catch (error) {
-          if (!canRetry()) left.length = 0;
+          if (left && !canRetry()) left.length = 0;
           throw error;
         }
       }),
@@ -181,8 +184,96 @@ function publishedOperations(
   };
 }
 
+function regularFileStat(fd: number, file: string): fs.BigIntStats {
+  let stat: fs.BigIntStats;
+  try {
+    stat = fs.fstatSync(fd, { bigint: true });
+  } catch (error) {
+    throw chained(`Inspecting opened file: ${file}`, error);
+  }
+  if (!stat.isFile()) throw new Error(`Not a regular file: ${file}`);
+  return stat;
+}
+
+function withOpenFile<T>(fd: number, file: string, use: () => T): T {
+  let result: T;
+  try {
+    result = use();
+  } catch (error) {
+    try {
+      fs.closeSync(fd);
+    } catch (closeError) {
+      noted(closeError, `Closing ${file} after a failure`);
+    }
+    throw error;
+  }
+  fs.closeSync(fd);
+  return result;
+}
+
+function journalStat(fd: number, file: string): JournalCursor {
+  const { dev, ino, size, mtimeNs, ctimeNs } = regularFileStat(fd, file);
+  return { dev, ino, size: Number(size), mtimeNs, ctimeNs };
+}
+
+// A dangling link can refuse an open with ENOENT even though the journal path is occupied.
+function openJournalForRead(file: string): number | null {
+  try {
+    return fs.openSync(file, 'r');
+  } catch (error) {
+    expected(error, 'ENOENT');
+    let entry: fs.Stats | undefined;
+    try {
+      entry = fs.lstatSync(file, { throwIfNoEntry: false });
+    } catch (inspectError) {
+      noted(error, `Opening journal: ${file}`);
+      throw chained(`Checking whether the journal is missing: ${file}`, inspectError);
+    }
+    if (entry) throw chained(`Opening journal: ${file}`, error);
+    return null;
+  }
+}
+
+function readJournal(file: string, previous?: JournalCursor): JournalRead {
+  const fd = openJournalForRead(file);
+  if (fd === null) {
+    return { kind: 'missing' };
+  }
+  return withOpenFile(fd, file, () => {
+    const cursor = journalStat(fd, file);
+    const same = previous && sameJournalIdentity(cursor, previous);
+    if (same && sameJournalMetadata(cursor, previous)) {
+      return { kind: 'unchanged', cursor };
+    }
+    const offset = same && cursor.size > previous.size ? previous.size : 0;
+    const bytes = Buffer.alloc(cursor.size - offset);
+    let count: number;
+    try {
+      count = bytes.length ? fs.readSync(fd, bytes, 0, bytes.length, offset) : 0;
+    } catch (error) {
+      throw chained(`Reading journal: ${file}`, error);
+    }
+    const after = journalStat(fd, file);
+    if (count !== bytes.length || !sameJournalMetadata(cursor, after)) {
+      throw new Error(`The journal changed during its read: ${file}`);
+    }
+    return { kind: offset ? 'suffix' : 'whole', cursor, bytes };
+  });
+}
+
+function syncJournal(file: string, cursor: JournalCursor): void {
+  const fd = fs.openSync(file, 'r+');
+  withOpenFile(fd, file, () => {
+    const current = journalStat(fd, file);
+    if (!sameJournalFileFields(current, cursor) || !sameJournalMetadata(current, cursor)) {
+      throw new Error(`The journal changed before its sync: ${file}`);
+    }
+    fs.fsyncSync(fd);
+  });
+}
+
 export function nodeFolder(
-  dir: string, waits = control.timings.busyFileWaits, access: FolderAccess = 'private',
+  dir: string, waits: readonly number[] = control.timings.busyFileWaits, access: FolderAccess = 'private',
 ): NodeFolder {
   const mode = access === 'private' ? PRIVATE_FILE_MODE : undefined;
   if (access === 'private') makePrivateFolder(dir);
@@ -193,6 +284,10 @@ export function nodeFolder(
   const readWhenFree = <T,>(name: string, read: (file: string) => T): T | null =>
     whenFree(name, budget(name), () => readIfPresent(at(name), read));
   return {
+    readJournalBytes: (name, cursor) =>
+      whenFree(name, budget(name), () => readJournal(at(name), cursor)),
+    writeJournalBytes: (name, bytes) => stageAndPlace(name, bytes),
+    syncJournalFile: (name, cursor) => whenFree(name, budget(name), () => syncJournal(at(name), cursor)),
     ...publishedOperations(dir, access, mode, stageAndPlace, readWhenFree),
     publishExclusive: (name, text) => {
       stageAndPlace(name, text, fs.linkSync);
@@ -221,13 +316,13 @@ export function nodeFolder(
     truncate: (name, size) => whenFree(name, budget(name), () => truncateFile(at(name), size, mode)),
     // Retry only opening. The caller handles an append that may have written part of the line.
     append: (name, text) => {
-      const fd = whenFree(name, budget(name), () => fs.openSync(at(name), 'a', mode));
-      try {
+      const file = at(name);
+      const fd = whenFree(name, budget(name), () => fs.openSync(file, 'a', mode));
+      withOpenFile(fd, file, () => {
+        regularFileStat(fd, file);
         writeAll(fd, text);
         fs.fsyncSync(fd);
-      } finally {
-        fs.closeSync(fd);
-      }
+      });
     },
     // Write beside the file, flush, then move over it. A crash leaves the old file or the new one, never half.
     // Without the flush, Windows may put the move on disk before the new text.

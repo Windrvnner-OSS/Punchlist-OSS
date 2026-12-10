@@ -126,7 +126,7 @@ async function runFolderSwitches(install) {
     await reportAndWait(snapshot());
     const failed = await keeper.use(broken);
     assert.equal(failed.ok, false);
-    assert.equal(failed.error.message, "That folder can’t be used: the records in it can’t be read");
+    assert.equal(failed.error.message, 'That folder can’t be used: repository open failed');
     await reportAndWait(snapshot());
   } finally {
     await keeper.drain();

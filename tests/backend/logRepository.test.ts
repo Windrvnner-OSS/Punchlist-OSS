@@ -1,4 +1,6 @@
 // @vitest-environment node
+import { journalRecords } from '../adapters/journalFixtures';
+import { MemoryJournal } from '../adapters/memoryJournal';
 import { describe, it, expect, vi } from 'vitest';
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
 import { LogRepository, COPIED, type Folder } from '../../src/backend/logRepository';
@@ -30,12 +32,10 @@ import { processTimeout } from '../deadlines';
 
 vi.setConfig({ testTimeout: processTimeout });
 
-// the real-folder test below took 6.9 s on a loaded CI runner against vitest's 5 s default:
-// it flushes each write to disk
+// The real-folder test flushes every write and needs longer than the default on a loaded runner.
 const REAL_FOLDER_DEADLINE_MS = 20_000;
 
-/** A folder in memory. Each PC has its own copy of the shared folder; `carry` is the sync client. */
-class Mem implements Folder {
+class Mem extends MemoryJournal implements Folder {
   files = new Map<string, string>(); refuse = 0; reads: string[] = [];
   list() { return [...this.files.keys()]; }
   size(n: string) { const t = this.files.get(n); return t == null ? -1 : Buffer.byteLength(t); }
@@ -880,7 +880,7 @@ describe('change files on one PC', () => {
     expect(fs.readdirSync(path.join(dir, 'local')).sort()).toEqual([
       file(a.id, 'd1'), 'install.json', 'install.spare.json', 'ops.json', `pending-changes-${a.id}.json`,
     ]);
-    expect(Object.keys(JSON.parse(fs.readFileSync(path.join(dir, 'local', 'ops.json'), 'utf8')))).toEqual(['dil/1/op/op1']);   // the journal's one format: each entry under dil/1/op/<id>
+    expect(Object.keys(journalRecords(fs.readFileSync(path.join(dir, 'local', 'ops.json'))))).toEqual(['op1']);
     fs.rmSync(dir, { recursive: true, force: true });
   }, REAL_FOLDER_DEADLINE_MS);
 });
@@ -2119,23 +2119,40 @@ describe('changes held back until what they were built on arrives', () => {
     expect((await D.transaction({ writes: [], purgeDeal: 'd1' })).ok).toBe(true);
   });
 
-  it('observes an old incomplete save for the configured settle time', async ({ onTestFinished }) => {
+  it('releases only a judged old save after configured settle', async ({ onTestFinished }) => {
     const { A } = await relay(laptopEdits);
-    heldSave.settle = 100;
+    heldSave.settle = 40;
     onTestFinished(() => { heldSave.settle = 15 * 60_000; });
-    let now = Date.parse(clock()) + 2 * 24 * 60 * 60_000;
-    const repo = new LogRepository({
-      shared: A.shared, local: new Mem(), label: 'Desk', user: () => 'test',
-      clock: () => new Date(now).toISOString(),
-    });
-    await repo.ready();
-    expect(val(await repo.sync()).waiting).toHaveLength(1);
-    now += 99;
-    expect(val(await repo.sync()).waiting).toHaveLength(1);
+    const day = 24 * 60 * 60_000;
+    let now = Date.parse(clock()) + day / 2;
+    const openDesk = async () => {
+      const repo = new LogRepository({
+        shared: A.shared, local: new Mem(), label: 'Desk', user: () => 'test',
+        clock: () => new Date(now).toISOString(),
+      });
+      onTestFinished(() => repo.close());
+      await repo.ready();
+      return repo;
+    };
+    const young = await openDesk();
+    expect(val(await young.sync()).waiting).toHaveLength(1);
+    now += 40;
+    expect(val(await young.sync()).waiting).toHaveLength(1);
+    now += day;
+    const first = await openDesk();
+    expect(val(await first.sync()).waiting).toHaveLength(1);
+    now += 39;
+    expect(val(await first.sync()).waiting).toHaveLength(1);
+    const restarted = await openDesk();
     now += 1;
-    const released = val(await repo.sync());
+    expect(val(await restarted.sync()).waiting).toHaveLength(1);
+    now += 38;
+    expect(val(await restarted.sync()).waiting).toHaveLength(1);
+    now += 1;
+    const released = val(await restarted.sync());
     expect(released.waiting).toEqual([]);
     expect(released.clashes?.map(({ id }) => id)).toEqual(['q1']);
+    expect((await texts(restarted, 'q1')).sort()).toEqual(['edited again on the laptop', 'one']);
   });
 
   it('a write prepared against the older version is refused once the held change lands, and changes nothing', async () => {

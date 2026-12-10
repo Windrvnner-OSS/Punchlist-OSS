@@ -651,14 +651,6 @@ function unreadChecks<Args extends unknown[], Value>(read: (...args: Args) => Pr
 
 type CachedBrief = { key: string; paragraphs: string[] };
 
-function cacheBrief(briefs: Map<string, CachedBrief>, entry: [string, CachedBrief]): Map<string, CachedBrief> {
-  briefs.set(...entry);
-  if (briefs.size > control.limits.briefCacheMax) {
-    return new Map([...briefs].slice(-control.limits.briefCacheKept));
-  }
-  return briefs;
-}
-
 export function nodeAi(o: AiOptions) {
   const where = (rec: DocRecord, dealId: string) => whereIn(dealId)(rec);
   const clock = o.clock ?? (() => new Date().toISOString());
@@ -2779,7 +2771,7 @@ export function nodeAi(o: AiOptions) {
     must.push(...finding.sources.map((source) => source.docId).filter((id): id is string => !!id));
     return about;
   }
-  let briefs = new Map<string, CachedBrief>();
+  const briefs = new Map<string, CachedBrief>();
   const service: Omit<AiService, 'usageLog'> = {
     rankDocuments: (dealId, query) => settled(
       () => rankedDocuments(dealId, query),
@@ -2883,7 +2875,7 @@ export function nodeAi(o: AiOptions) {
         paragraphs = await briefParagraphs(open);
       } catch (e) { return failure(e, 'The summary could not be written'); }
       if (!paragraphs.length) return notRead('The summary reply had no paragraphs, even after being asked again.');
-      briefs = cacheBrief(briefs, [dealId, { key, paragraphs }]);
+      rememberDeal(briefs, dealId, { key, paragraphs }, L.briefCacheMax, L.briefCacheKept);
       return ok({ paragraphs });
     },
     /**

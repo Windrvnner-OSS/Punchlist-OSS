@@ -51,13 +51,15 @@ vi.mock('../../src/control', async (original) => {
   const actual = await original<typeof import('../../src/control')>();
   return {
     ...actual,
-    control: { ...actual.control, timings: { ...actual.control.timings, draftGiveUp: 30 } },
+    control: { ...actual.control, timings: { ...actual.control.timings, draftGiveUp: 40 } },
   };
 });
 
 it('gives up on another PC’s draft at the configured observation age', () => {
   const local = new MemoryLocal();
-  expect(draftWaits(local, DEAL, ['draft'], 1000).get('draft')).toBe(30);
-  expect(draftWaits(local, DEAL, ['draft'], 1029).get('draft')).toBe(1);
-  expect(draftWaits(local, DEAL, ['draft'], 1030).has('draft')).toBe(false);
+  expect(draftWaits(local, DEAL, ['draft'], 1000).get('draft')).toBe(40);
+  const reopened = new MemoryLocal();
+  reopened.write(KEY, local.read(KEY));
+  expect(draftWaits(reopened, DEAL, ['draft'], 1039).get('draft')).toBe(1);
+  expect(draftWaits(reopened, DEAL, ['draft'], 1040).has('draft')).toBe(false);
 });

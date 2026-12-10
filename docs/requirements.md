@@ -424,24 +424,36 @@ The app keeps up to `limits.storedFiles` (500 by default) of its own files and r
 | `timings.hostStart` | Launcher wait before ending a host (5 minutes, plus `timings.hostHello`). |
 | `timings.hostStopGrace` | Time past `timings.modelWait` a stopping host gives running work before exit (30 seconds). |
 | `limits.fingerprintBytes` | Most the file fingerprint cache holds, in bytes (default 100,000,000). The oldest go first. |
-| `limits.meaningCacheBytes` | Total bytes of document vectors cached for meaning search (default 384 MiB). |
-| `limits.meaningIngestBatch` | Meaning search windows sent before waiting for acknowledgment (default 32). |
-| `limits.convertedWorkbooksKept` | Workbook conversions kept for repeat reads and imports (default 2). |
-| `limits.searchMemoMax` | Deal search memos allowed before trimming (default 50). |
-| `limits.searchMemoKept` | Deal search memos kept after trimming (default 25, at most `limits.searchMemoMax`). |
-| `limits.briefCacheMax` | Deal briefs allowed before trimming (default 100). |
-| `limits.briefCacheKept` | Deal briefs kept after trimming (default 50, at most `limits.briefCacheMax`). |
-| `limits.trackedChangesKept` | Document change listings kept for repeat reads (default 50). |
-| `limits.workstreamReplyTokens` | Estimated reply tokens per workstream item for sizing requests (default 16). |
-| `limits.journalSlack` | Extra journal entries allowed before pruning eligible entries (default 50). |
-| `limits.folderWatchFailedPolls` | Consecutive failed polls before the watcher stops following a scan (default 30). |
-| `timings.busyFileWaits` | Waits before busy-file retries in ms (default 25, 50, 100, 200, 300, 400). |
-| `timings.busyFileRest` | Time a still-busy file is tried only once per access (default 10 seconds). |
-| `timings.heldSaveSettle` | Time an old incomplete save is observed before release (default 15 minutes). |
-| `timings.draftGiveUp` | Time another PC's draft is observed before giving up (default 15 minutes). |
-| `timings.folderWatchStuck` | Time the watcher follows a scan without progress (default 10 minutes). |
-| `timings.attachmentGrace` | Time a send can wait for attachments to sync (default 10 minutes). |
-| `timings.attachmentRetry` | Wait before retrying an attachment carry (default 30 seconds). |
+| `limits.meaningCacheBytes` | Total bytes of document vectors cached for meaning search (402,653,184, minimum 0). |
+| `limits.meaningCacheDocumentBytes` | Vector bytes cached per document (8,388,608, minimum 0). |
+| `limits.meaningIngestBatch` | Meaning search windows per acknowledgment (32, minimum 1). |
+| `limits.convertedWorkbooksKept` | Workbook conversions kept per reader (2, minimum 1). |
+| `limits.searchMemoMax` | Deal search memos allowed before trimming (50, minimum 1). |
+| `limits.searchMemoKept` | Deal search memos kept after trimming (25, minimum 1, at most `limits.searchMemoMax`). |
+| `limits.briefCacheMax` | Deal briefs allowed before trimming (100, minimum 1). |
+| `limits.briefCacheKept` | Deal briefs kept after trimming (50, minimum 1, at most `limits.briefCacheMax`). |
+| `limits.trackedChangesKept` | Document change listings kept for repeat reads (50, minimum 0). |
+| `limits.workstreamReplyTokens` | Estimated reply tokens per workstream item for sizing requests (16, minimum 1). |
+| `limits.journalSlack` | Extra journal entries allowed before pruning eligible entries (50, minimum 0). |
+| `limits.folderWatchFailedPolls` | Consecutive poll failures before giving up a folder look (30, minimum 1). |
+| `timings.busyFileWaits` | Successive waits before busy-file retries (default `[25, 50, 100, 200, 300, 400]` ms). |
+| `timings.busyFileRest` | Time a still-busy file is tried only once per access (10,000 ms, minimum 0). |
+| `timings.heldSaveSettle` | Local observation before releasing a judged old incomplete save (900,000 ms, minimum 0). |
+| `timings.draftGiveUp` | Local observation before giving up another PC's draft (900,000 ms, minimum 1). |
+| `timings.folderWatchStuck` | Time a folder look follows a scan without progress (600,000 ms, minimum 1). |
+| `timings.attachmentGrace` | Time a send can wait for attachments to sync (600,000 ms, minimum 0). |
+| `timings.attachmentRetry` | Wait before retrying an attachment carry (30,000 ms, minimum 1). |
+| `timings.bootRetry` | Wait before an offline probe or failed startup read retry (10,000 ms, minimum 1). |
+| `timings.recoveredDealRetry` | Wait before retrying a recovered deal copy (30,000 ms, minimum 1). |
+
+Busy-file waits are whole milliseconds from 1 through 2,147,483,647 per delay, used in the order given.
+Synchronous file access blocks during these waits, while asynchronous hashing yields. An empty list makes
+one attempt, with no retries and no rest. Draft, attachment, boot, and recovered-deal retry timers also
+have a maximum of 2,147,483,647 ms. Elapsed-only timings have a maximum of 8,640,000,000,000,000 ms.
+
+Vector rows outside the cache budgets are streamed rather than skipped. Workbook conversions, change listings,
+search memos, and deal briefs are rebuilt from their sources when needed. Memo and brief caches trim oldest
+insertions only after exceeding their triggers. Giving up a folder look does not cancel indexing.
 
 `timings.hostStart` must exceed twice `timings.modelWait` so both start-up model requests can time out
 without the launcher ending the host.

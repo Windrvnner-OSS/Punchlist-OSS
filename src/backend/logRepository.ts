@@ -26,6 +26,7 @@ import { wholeLines } from './ownFile';
 import { leftIn, placedOnThisMachine } from './installPlacement';
 import { LocalChanges } from './localChanges';
 import { Journal } from './operationJournal';
+import { carryJournal, rememberJournalIds, type JournalFolder } from './journalFolder';
 import { CHANGED, full, NEWER } from './repositoryFailures';
 import { loadedSingleHead, recordChangeForWrite } from './logRepositoryRecords';
 import { checkedCitationWrites } from './citationWrites';
@@ -49,7 +50,8 @@ export const DEAL_DELETED = 'This deal has been deleted. Make the change in its 
 export const DEAL_GONE = 'This deal has been deleted.';
 
 export interface LogRepositoryOptions {
-  shared: Folder; local: Folder;
+  shared: Folder;
+  local: Folder & JournalFolder;
   /** this PC's name as the others will see it beside its changes */
   label: string;
   /** the person at this PC, for changes that carry no history entry of their own */
@@ -70,7 +72,7 @@ export interface LogRepositoryOptions {
    */
   place?: string;
   /** override the local directory for the undo journal */
-  journal?: Pick<Folder, 'read' | 'write'>;
+  journal?: JournalFolder;
   /** whether this PC's files are in touch with the shared folder (OneDrive running, the folder reachable): the shell asks Windows */
   inTouch?: () => boolean | Promise<boolean>;
 }
@@ -284,8 +286,7 @@ export class LogRepository implements Repository {
     // A folder's id that never got its journal (it was taken when a copy was found, and the PC was copied again before it went
     // back there) leaves the id before it in place, whose journal still holds that folder's Undo.
     if (here && machine && machine !== here) {
-      const j = o.journal ?? o.local;
-      for (const [p, i] of Object.entries(this.ids)) if (!this.lastIds[p] || j.read(`ops-${i}.json`) != null) this.lastIds[p] = i;
+      rememberJournalIds(o.journal ?? o.local, this.ids, this.lastIds);
       id = ''; this.ids = {}; copied = true; this.lost = false;           // a new install: what it finds is the first PC's
     }
     // another shared folder: this PC's id there (a new one the first time), so what it wrote in the last folder stays out of this one
@@ -300,8 +301,7 @@ export class LogRepository implements Repository {
     // changed nothing and the next one does it again. No app on this PC is writing the last id's journal by now.
     const carry = o.place ? this.lastIds[o.place] : undefined;
     if (carry && carry !== id) {
-      const j = o.journal ?? o.local;
-      if (j.read(`ops-${id}.json`) == null) { const text = j.read(`ops-${carry}.json`); if (text != null) j.write(`ops-${id}.json`, text); }
+      carryJournal(o.journal ?? o.local, carry, id);
       this.previous = carry;
       this.keepPlaceRecord(carry, true);
     }

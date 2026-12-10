@@ -16,22 +16,26 @@ afterEach(() => {
 });
 const whats = () => notes.map((note) => note.what);
 
-describe('the host keeps the error behind each fallback it takes', () => {
-  it('records a failed registry read and falls back to no synced folders', async () => {
-    const run = () => Promise.reject(new Error('reg: access is denied'));
-    expect(await syncedFolders('win32', run)).toEqual([]);
-    expect(whats()).toEqual(['reading the synced OneDrive folders']);
-    expect(notes[0].text).toContain('access is denied');
+describe('the host keeps diagnostics when it rejects or falls back', () => {
+  it('rejects when the registry command fails and keeps its diagnostic', async () => {
+    const failure = new Error('reg: access is denied');
+    await expect(syncedFolders('win32', () => Promise.reject(failure))).rejects.toMatchObject({
+      message: 'Could not read the synced OneDrive folders',
+      cause: failure,
+    });
   });
 
-  it('stays quiet when the PC has no OneDrive sync entries and records any other registry failure', async () => {
+  it('stays quiet for a missing OneDrive registry key but rejects access denied with the same exit code', async () => {
     const absentText = 'Command failed: reg query\nERROR: The system was unable to find the specified registry key.';
     const absent = Object.assign(new Error(absentText), { code: 1 });
     expect(await syncedFolders('win32', () => Promise.reject(absent))).toEqual([]);
     expect(notes).toEqual([]);
     const denied = Object.assign(new Error('Command failed: reg query\nERROR: Access is denied.'), { code: 1 });
-    expect(await syncedFolders('win32', () => Promise.reject(denied))).toEqual([]);
-    expect(whats()).toEqual(['reading the synced OneDrive folders']);
+    await expect(syncedFolders('win32', () => Promise.reject(denied))).rejects.toMatchObject({
+      message: 'Could not read the synced OneDrive folders',
+      code: 1,
+      cause: denied,
+    });
   });
 
   it('records a failed machine id read and falls back to an empty identity', () => {
@@ -58,15 +62,26 @@ describe('the host keeps the error behind each fallback it takes', () => {
     expect(whats()[0]).toBe('trimming the model service files');
   });
 
-  it('stays quiet about a folder that is not there and records one that cannot be read', async () => {
+  it('skips missing and non-directory candidates quietly but rejects an unreadable candidate', async () => {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'punchlist-teams-'));
-    expect(await teamFolders([root])).toEqual([]);
-    expect(notes).toEqual([]);
-    vi.spyOn(fs.promises, 'readdir').mockRejectedValue(Object.assign(new Error('denied'), { code: 'EACCES' }));
-    fs.mkdirSync(path.join(root, 'Punchlist'));
-    expect(await teamFolders([root])).toEqual([]);
-    expect(whats().length).toBeGreaterThan(0);
-    fs.rmSync(root, { recursive: true, force: true });
+    const candidate = path.join(root, 'Punchlist');
+    try {
+      expect(await teamFolders([root], {})).toEqual([]);
+      fs.writeFileSync(candidate, '');
+      expect(await teamFolders([root], {})).toEqual([]);
+      expect(notes).toEqual([]);
+      fs.unlinkSync(candidate);
+      fs.mkdirSync(candidate);
+      const denied = Object.assign(new Error('readdir: access is denied'), { code: 'EACCES' });
+      vi.spyOn(fs.promises, 'readdir').mockRejectedValue(denied);
+      await expect(teamFolders([root], {})).rejects.toMatchObject({
+        message: `Could not read the Punchlist folder candidate ${candidate}`,
+        code: 'EACCES',
+        cause: denied,
+      });
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
   }, processTimeout);
 
   it('reports a working file it could not remove and keeps the saved result', () => {

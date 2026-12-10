@@ -31,7 +31,7 @@ vi.mock('../../src/control', async (original) => {
       },
       timings: {
         ...actual.control.timings,
-        folderWatchStuck: 10,
+        folderWatchStuck: 40,
       },
     },
   };
@@ -229,19 +229,26 @@ it('stops following at the configured number of consecutive failed polls', async
   const { store, dealId } = await readyDeal(() => running);
   watchSettings.failedPolls = 2;
   onTestFinished(() => { watchSettings.failedPolls = 30; });
-  const poll = vi.fn(async () => fail({ kind: 'unreachable', message: 'Poll refused' }));
+  const refused = fail({ kind: 'unreachable', message: 'Poll refused' });
+  const poll = vi.fn<DocumentService['poll']>()
+    .mockResolvedValueOnce(refused)
+    .mockResolvedValueOnce(ok({ folders: [], log: [], done: false }))
+    .mockResolvedValue(refused);
   store.services.docs.poll = poll;
   expect(await LookForNewDocuments.run(store, { dealId })).toEqual(ok({ outcome: 'gaveUp' }));
-  expect(poll).toHaveBeenCalledTimes(2);
+  expect(poll).toHaveBeenCalledTimes(4);
 });
 
 it('stops after the configured time without indexing progress', async () => {
   const { store, dealId } = await readyDeal(() => running);
   let now = 0;
   vi.spyOn(store, 'now').mockImplementation(() => now);
-  const poll = vi.fn(async () => ok({ folders: [], log: [], done: false, stopped: now >= 20 }));
+  const folders = store.get().deals[dealId].folders;
+  const poll = vi.fn(async () => ok({ folders, log: [], done: false }));
   store.services.docs.poll = poll;
   vi.spyOn(store, 'wait').mockImplementation(async () => { now += 5; });
   expect(await LookForNewDocuments.run(store, { dealId })).toEqual(ok({ outcome: 'gaveUp' }));
-  expect(now).toBe(15);
+  expect(now).toBe(45);
+  poll.mockResolvedValue(ok({ folders, log: [], done: true }));
+  expect(await LookForNewDocuments.run(store, { dealId })).toEqual(ok({ outcome: 'finished' }));
 });

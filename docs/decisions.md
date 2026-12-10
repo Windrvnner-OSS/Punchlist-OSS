@@ -516,20 +516,26 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   `limits.whyWords`, `titleMax`, `dealNameMax`, `folderLabelMax`); and what is kept (`undoKept`, `auditEntries`,
   `folderChatsKept`, `openPdfsKept`, `historyTurns`, `titleWords`, `pagesCounted`). Layout sizes
   (the memo's 12 rows, a tag's 30 characters), ranking weights, file-format limits, and timers that only poll stay
-  in the code. The 60-second model file store re-list and the one-day held-save confirmation stay in code.
-  - What is kept: `limits.meaningCacheBytes` budgets cached document vectors, `limits.convertedWorkbooksKept` keeps
-    workbook conversions, and `limits.trackedChangesKept` keeps document change listings. The pairs
+  in the code.
+  - What is kept: `limits.meaningCacheBytes` and `limits.meaningCacheDocumentBytes` budget cached document vectors
+    overall and per document. `limits.convertedWorkbooksKept` keeps workbook conversions and
+    `limits.trackedChangesKept` keeps document change listings. The pairs
     `limits.searchMemoMax` and `limits.searchMemoKept`, and `limits.briefCacheMax` and `limits.briefCacheKept`, set
     when to trim search memos and deal briefs and how many to keep. `limits.journalSlack` allows extra entries
-    before pruning.
+    before pruning. Eviction removes only derived data that is rebuilt from its sources when needed.
   - Batches and request sizing: `limits.meaningIngestBatch` sets how many meaning search windows are sent before
     waiting for acknowledgment. `limits.workstreamReplyTokens` budgets estimated reply tokens per workstream item.
   - Retries and waits: `timings.busyFileWaits` schedules busy-file retries and `timings.busyFileRest` sets how long
-    a still-busy file gets only one try per access. `timings.heldSaveSettle` sets how long an old incomplete save is
-    observed before release, and `timings.draftGiveUp` sets how long another PC's draft is observed before giving up.
+    a still-busy file gets only one try per access. An empty schedule starts no rest. `timings.heldSaveSettle` sets
+    how long an old incomplete save is observed before release, and `timings.draftGiveUp` sets how long another PC's
+    draft is observed before giving up.
     `timings.folderWatchStuck` and `limits.folderWatchFailedPolls` set when the watcher stops following a scan for
     lack of progress or consecutive failed polls. `timings.attachmentGrace` sets how long a send waits for
     attachments to sync, and `timings.attachmentRetry` sets the wait before retrying an unresolved attachment carry.
+    `timings.bootRetry` sets the cadence for offline probes and failed startup reads, and `timings.recoveredDealRetry`
+    sets the wait before retrying a recovered deal copy. Giving up a folder look does not stop indexing.
+- Decision: The 60-second model file store re-list and the one-day confirmation of a seemingly unchanged folder
+  listing stay in code.
 - The app's own unpacking of a Word, PowerPoint or Excel file stops at `limits.unzippedMB` (default 100 MiB, at least
   1). A file over it is named as unread, is read again on the next run, and is never saved as having no text. The
   converter's own unpacking is not capped.
