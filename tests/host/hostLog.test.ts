@@ -6,11 +6,13 @@ import {
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
+import { fail, ok, type Failure } from '../../src/domain/result';
 import { processTimeout } from '../deadlines';
 import { installErrorNotes } from '../../src/ports/errorNotes';
 import { makeZombie } from '../backend/zombieProcess';
 import {
-  beginHostLog, clearStarting, hostEventLog, hostLogText, markStarting, pruneHostLogs, startFailureText, wedgedStart,
+  beginHostLog, clearStarting, hostEventLog, hostLogText, markStarting, pruneHostLogs, reportFolderSwitch,
+  startFailureText, wedgedStart,
 } from '../../src/host/hostLog';
 
 const temporary: string[] = [];
@@ -187,4 +189,14 @@ describe('a start that never became ready', () => {
     expect(wedgedStart(folder, now, 60_000, () => false)).toBeNull();
     expect(readdirSync(folder).filter((name) => name.startsWith('host.starting'))).toEqual([]);
   }, processTimeout);
+});
+
+it('logs the entire deferred folder-switch failure after its reply', () => {
+  const lines: string[] = [];
+  const at = '2026-01-01T00:00:00Z';
+  const log = hostEventLog({ stderr: (line) => lines.push(line), now: () => at });
+  const error: Failure = { kind: 'failed', message: 'Cannot switch folders', reason: 'busy', cause: 'Still saving' };
+  reportFolderSwitch(log, ok(undefined));
+  reportFolderSwitch(log, fail(error));
+  expect(lines.map((line) => JSON.parse(line))).toEqual([{ at, event: 'folderSwitchFailed', error }]);
 });

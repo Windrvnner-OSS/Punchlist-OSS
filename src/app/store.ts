@@ -62,7 +62,7 @@ import { StoreBoot } from './storeBoot';
 import { applyOfflineResult, offlineRevision } from './storeOffline';
 import { StoreLifetime } from './storeLifetime';
 import { realTime, type Time } from './storeTime';
-import { conflictLabel, findingName } from './recordLabel';
+import { conflictLabel, recordLabel } from './recordLabel';
 import type { Services, SessionValue } from '../ports';
 import type { Loaded, CheckSummary } from '../ports';
 import {
@@ -814,16 +814,6 @@ export class Store {
     } finally { this.pruning = false; }
   }
 
-  /** what a record is called in a message about it: a question by its number, a finding by its title, and so on */
-  private recordLabel(id: string): string {
-    const s = this.state;
-    if (s.questions[id]) return `Q${s.questions[id].n}`;
-    if (s.findings[id]) return findingName(s.findings[id].title);
-    if (s.items[id]) return 'This checklist item';
-    if (s.familyLinks[id]) return 'This document family link';
-    if (s.firmList[id]) return 'This list of the firm’s';
-    return s.deals[id]?.name ?? 'This';
-  }
   /**
    * The reasons a plan may not be written, checked here once for every command. A deal with changes from another PC still
    * held back is not deleted. A record last changed by a newer build of the app is left to it. A record with versions
@@ -831,20 +821,27 @@ export class Store {
    * in a clash never stops work on another.
    */
   private blockedBy(plan: Plan): Failure | null {
-    const s = this.state;
-    const waits = plan.purgeDeal ? deleteWaits(s, plan.purgeDeal) : null;
+    const state = this.state;
+    const waits = plan.purgeDeal ? deleteWaits(state, plan.purgeDeal) : null;
     if (waits) return rejected(waits);
-    const reopened = new Set((plan.reopen ?? []).map((r) => r.id));
-    const kinds = new Set<string>(CLASH_KINDS);                                     // a tombstone shares its record's id: writing one is not editing the record
-    const touched = [...plan.upserts.filter((u) => kinds.has(u.kind) && !u.resolves && !reopened.has(u.record.id)).map((u) => u.record.id), ...(plan.removes ?? []).filter((r) => kinds.has(r.kind) && !r.resolves).map((r) => r.id)];
-    const late = touched.find((id) => this.newer.has(id));
+    const reopened = new Set((plan.reopen ?? []).map(({ id }) => id));
+    // A tombstone shares its record's ID, but writing one is not editing the record.
+    const kinds = new Set<RecordKind>(CLASH_KINDS);
+    const touched = [
+      ...plan.upserts
+        .filter(({ kind, resolves, record }) => kinds.has(kind) && !resolves && !reopened.has(record.id))
+        .map(({ kind, record }) => ({ kind, id: record.id })),
+      ...(plan.removes ?? []).filter(({ kind, resolves }) => kinds.has(kind) && !resolves),
+    ];
+    const late = touched.find(({ id }) => this.newer.has(id));
     if (late) {
-      const label = this.recordLabel(late);
+      const label = recordLabel(state, late.kind, late.id);
       return rejected(`${label} was last changed on a newer version of Punchlist. Update this PC to change it.`);
     }
-    const hit = touched.map((id) => conflictFor(s, id)).find(Boolean);
+    const hit = touched.map(({ id }) => conflictFor(state, id)).find(Boolean);
     if (!hit) return null;
-    const message = `${conflictLabel(s, hit)} has ${versionsWord(hit.versions.length).toLowerCase()}. Choose one first`;
+    const versionCount = versionsWord(hit.versions.length).toLowerCase();
+    const message = `${conflictLabel(state, hit)} has ${versionCount}. Choose one first`;
     return versionsOpen(message, storedConflict(hit));
   }
 

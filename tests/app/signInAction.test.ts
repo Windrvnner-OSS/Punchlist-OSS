@@ -277,6 +277,7 @@ test('a refused address is a fixed refusal that names no part of it, however it 
   const fails = [
     fail({ kind: 'invalid' as const, message: `bad ${address}` }),
     fail({ kind: 'failed' as const, message: address }),
+    fail({ kind: 'failed' as const, message: 'Code secret-code-9 and state abc were refused' }),
   ];
   for (const result of fails) {
     await withSignIn(accountSignIn({ complete: async () => result }), async (session) => {

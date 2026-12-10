@@ -165,7 +165,9 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 
 ## Findings
 
-- Findings have no codes and are named by title everywhere; no id is ever cited.
+- Error, refusal and conflict messages and error logs keep full detail, naming a record with its id next to its
+  title, for findings and checklist items alike; what a person sees on screen is a sanitized message with no ids.
+  Leaving ids off the screen is a display choice only: ids stay in all data, CLI output and logs.
 - An open finding that the documents may have overtaken is marked "May be out of date",
   with its reason and **Update from Documents**.
 - The app may update its own AI-written content when documents change, and keeps the earlier text. A person decides
@@ -766,7 +768,7 @@ decisions. Beyond it, these rules apply:
 - Every commit a branch adds is authored and committed by the contributor, the Codex relay identity, or GitHub (the merge from `main`); the attribution check refuses any other identity, so a squash merge adds no `Co-authored-by` trailer.
 - A pull request's title and description never carry AI-tool or person attribution. A read-only workflow names
   each offending line and never edits the pull request (#1808).
-- Never guess identities. Never cite finding codes.
+- Never guess identities.
 - The unused references module is removed (#770).
 - Deleting a finding or a question requires approval, as do removing a folder and a list swap that turns items off;
   each keeps its Undo.
