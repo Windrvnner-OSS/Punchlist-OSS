@@ -5,7 +5,7 @@ export interface BedrockErrorFields {
   code?: unknown;
 }
 
-/** Keep the reported type verbatim. Callers can normalize it separately for classification. */
+/** Keep the reported type verbatim. Classification strips the namespace elsewhere. */
 export function bedrockErrorType(headers: Headers, body?: BedrockErrorFields, includeCode = true): unknown {
   return headers.get(BEDROCK_ERROR_HEADER) ?? body?.__type ?? (includeCode ? body?.code : undefined);
 }
