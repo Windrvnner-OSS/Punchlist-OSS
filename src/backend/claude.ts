@@ -24,15 +24,11 @@ import {
 } from './requestRetry';
 import { storable } from './modelDocuments';
 
-/** the current Claude models for the three tiers (the control file can pass others in `models`) */
-export const CLAUDE_MODELS = { fast: 'claude-haiku-5-5', standard: 'claude-sonnet-5-5', thorough: 'claude-opus-5-5' };
-const NAMES: Record<string, string> = { 'claude-haiku-5-5': 'Claude Haiku 5.5', 'claude-sonnet-5-5': 'Claude Sonnet 5.5', 'claude-opus-5-5': 'Claude Opus 5.5' };
-
 interface ClaudeOptions {
   /** the API key, or where the person's signed-in key comes from (src/backend/signInToken.ts): calls wait while there is none */
   key: string | SignInToken;
-  /** the model for each tier; CLAUDE_MODELS when left out */
-  models?: { fast: string; standard: string; thorough: string };
+  /** the caller-supplied model for each tier */
+  models: { fast: string; standard: string; thorough: string };
   /** who whoami() names; without it whoami() fails and the PC's signed-in user is used (src/backend/session.ts) */
   who?: string;
   /** stop with an error after this many calls to complete(), as a guard on spend in tests */
@@ -261,7 +257,7 @@ export function claudeService(o: ClaudeOptions): ModelService & { use: ClaudeUse
     ?? (files ?? []).map((id) => ({
       type: 'document', source: { type: 'file', file_id: id }, ...(names.has(id) ? { title: names.get(id) } : {}),
     }));
-  const tiers = o.models ?? CLAUDE_MODELS;
+  const tiers = o.models;
   const use: ClaudeUse = { calls: 0, input: 0, output: 0, byModel: {}, uploaded: [], log: [] };
 
   function countUsage(usage: Anthropic.Usage | undefined, report?: ReportUse): number | undefined {
@@ -319,7 +315,7 @@ export function claudeService(o: ClaudeOptions): ModelService & { use: ClaudeUse
     },
     async models() {
       const ids = [tiers.fast, tiers.standard, tiers.thorough];
-      const models = [...new Set(ids)].map((id) => ({ id, name: NAMES[id] ?? id }));
+      const models = [...new Set(ids)].map((id) => ({ id, name: id }));
       return { models, default: tiers.standard, ...tiers };
     },
     async complete(input, report, recordPromptChars) {

@@ -1,13 +1,14 @@
 // @vitest-environment node
 // Two PCs sharing one deal's first pass on a real model (docs/architecture.md, Checks, and how PCs share them). It runs only through
 // npm run e2e:live, and is skipped otherwise.
-// Light: every call goes to Haiku (unless PUNCHLIST_LIVE_ROUTING=1), with a cap on calls per PC.
+// Light: every call goes to the configured fast model (unless PUNCHLIST_LIVE_ROUTING=1), with a cap on calls per PC.
 //   npm run e2e:live -- tests/e2e/live-split.test.ts
 import { describe, it, expect, afterAll } from 'vitest';
 import fs from 'node:fs';
 import { pair, aiOf, roots, allEnded, logOf } from './splitKit';
 import { put, pdf } from './kit';
-import { claudeService, CLAUDE_MODELS } from '../../src/backend/claude';
+import { claudeService } from '../../src/backend/claude';
+import { claudeTiers } from '../fixtures/claudeTiers';
 import { liveModels } from '../../src/backend/model';
 import { itemsIn } from '../backend/reviewKit';
 
@@ -23,7 +24,7 @@ afterAll(() => { for (const r of roots) fs.rmSync(r, { recursive: true, force: t
 
 describe.skipIf(!KEY)('two PCs sharing a first pass on Claude (live)', () => {
   it('both PCs check the list together: every item comes to a result once, and both show the same', async () => {
-    const models = liveModels(process.env, CLAUDE_MODELS);
+    const models = liveModels(process.env, claudeTiers);
     const svcA = claudeService({ key: KEY!, models, maxCalls: 30, who: 'Office' });
     const svcB = claudeService({ key: KEY!, models, maxCalls: 30, who: 'Laptop' });
     const room = (dir: string) => {

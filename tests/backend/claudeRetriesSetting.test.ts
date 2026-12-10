@@ -3,6 +3,7 @@
 // the caller gives no number of its own.
 import { expect, it, vi } from 'vitest';
 import { claudeService } from '../../src/backend/claude';
+import { claudeTiers } from '../fixtures/claudeTiers';
 import { fakeApi } from './claudeStandIn';
 
 const setting = vi.hoisted(() => ({ aiRetries: 2 }));
@@ -29,10 +30,11 @@ it.each([0, 1, 3])('asks a busy service again %i times before the failure shows'
   setting.aiRetries = retries;
   const never = busyFor(retries + 1);
   await expect(
-    claudeService({ key: 'test', fetch: never.fetch }).complete({ model: 'fast', prompt: 'q' }),
+    claudeService({ key: 'test', models: claudeTiers, fetch: never.fetch }).complete({ model: 'fast', prompt: 'q' }),
   ).rejects.toBeTruthy();
   expect(never.asked()).toBe(retries + 1);
   const once = busyFor(retries);
-  expect(await claudeService({ key: 'test', fetch: once.fetch }).complete({ model: 'fast', prompt: 'q' })).toBeTruthy();
+  const service = claudeService({ key: 'test', models: claudeTiers, fetch: once.fetch });
+  expect(await service.complete({ model: 'fast', prompt: 'q' })).toBeTruthy();
   expect(once.asked()).toBe(retries + 1);
 });

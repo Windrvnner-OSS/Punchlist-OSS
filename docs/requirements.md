@@ -145,9 +145,9 @@ server.
   - The file limit is 500 MB, with 1 TB of storage per organization.
   - Files stay until deleted or until they expire. They are not eligible for zero data retention.
 - **Models:** Set `models.fast`, `models.standard`, and `models.thorough` to Anthropic API model IDs.
-  - Each tier uses its own model, as on every other service.
-  - Only the live tests send every tier to `models.fast` (Haiku). `PUNCHLIST_LIVE_ROUTING=1` gives them the three
-    configured tiers.
+  - The connector uses the three configured IDs and has no model defaults of its own.
+  - Only the live tests send every tier to the configured `models.fast` ID.
+    `PUNCHLIST_LIVE_ROUTING=1` gives them the three configured tiers.
 - **Limits:**
   - The usage tier and model class set the request and token rates.
   - The monthly spending cap is $500 for Start, $1,000 for Build, $200,000 for Scale, and unlimited for Custom.

@@ -4,6 +4,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { modelGate } from '../../src/backend/modelGate';
 import { claudeService } from '../../src/backend/claude';
+import { claudeTiers } from '../fixtures/claudeTiers';
 import { cloudClaudeService } from '../../src/backend/cloudClaude';
 import { northService } from '../../src/backend/north';
 import { openAiService } from '../../src/backend/openai';
@@ -29,7 +30,8 @@ describe('a busy reply is reported to the gate', () => {
       }
       return api.fetch(url, init);
     }) as typeof globalThis.fetch;
-    expect(await claudeService({ key: 'test', fetch }).complete({ model: 'fast', prompt: 'q' })).toBeTruthy();
+    const service = claudeService({ key: 'test', models: claudeTiers, fetch });
+    expect(await service.complete({ model: 'fast', prompt: 'q' })).toBeTruthy();
     expect(throttled.mock.calls).toEqual([[0], [0]]);
   });
 

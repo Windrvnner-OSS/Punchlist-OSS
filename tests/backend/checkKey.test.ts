@@ -7,6 +7,7 @@ import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { checkKey } from '../../src/backend/keyCheck';
 import { claudeService } from '../../src/backend/claude';
+import { claudeTiers } from '../fixtures/claudeTiers';
 
 const canary = 'sk-test-CANARY';
 
@@ -24,7 +25,8 @@ beforeAll(async () => {
   was = process.env.ANTHROPIC_BASE_URL; process.env.ANTHROPIC_BASE_URL = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 });
 afterAll(() => { server.closeAllConnections(); server.close(); if (was === undefined) delete process.env.ANTHROPIC_BASE_URL; else process.env.ANTHROPIC_BASE_URL = was; });
-const probe = (token: Parameters<typeof claudeService>[0]['key']) => claudeService({ key: token, maxRetries: 0 });
+const probe = (token: Parameters<typeof claudeService>[0]['key']) =>
+  claudeService({ key: token, models: claudeTiers, maxRetries: 0 });
 
 describe('checking a pasted key', () => {
   it('takes only a key the service confirms', async () => {

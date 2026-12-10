@@ -3,6 +3,7 @@
 // and the real reason (the code and the address) sits in its cause (Decision: No error is thrown away).
 import { describe, expect, it } from 'vitest';
 import { claudeService } from '../../src/backend/claude';
+import { claudeTiers } from '../fixtures/claudeTiers';
 import { cloudClaudeService } from '../../src/backend/cloudClaude';
 import { northService } from '../../src/backend/north';
 import { openAiService } from '../../src/backend/openai';
@@ -16,7 +17,7 @@ const refused = Object.assign(new Error('connect ECONNREFUSED 127.0.0.1:9'), { c
 const refusing = (async () => { throw new TypeError('fetch failed', { cause: refused }); }) as typeof fetch;
 
 const connectors = {
-  claude: () => claudeService({ key: 'k', fetch: refusing, maxRetries: 0 }),
+  claude: () => claudeService({ key: 'k', models: claudeTiers, fetch: refusing, maxRetries: 0 }),
   north: () => northService({
     address: 'https://north.example.com', token: tokenHolder({ waitMs: 0, token: 'good-token' }), models: MODELS,
     fetch: refusing,

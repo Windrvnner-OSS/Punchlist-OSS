@@ -4,7 +4,8 @@
 import { describe, it, expect } from 'vitest';
 import type Anthropic from '@anthropic-ai/sdk';
 import { SERVICE } from '../../src/control';
-import { claudeService, CLAUDE_MODELS } from '../../src/backend/claude';
+import { claudeService } from '../../src/backend/claude';
+import { claudeTiers } from '../fixtures/claudeTiers';
 import { StoreKeeper, fromStoreName } from '../../src/backend/storeKeeper';
 import type { Converter } from '../../src/backend/convert';
 import { tokenHolder } from '../../src/backend/signInToken';
@@ -15,18 +16,38 @@ import { agentReply, answerOn, AGENT_ANSWER, HYBRID_RESULT, SEARCH_RESULT } from
 import { retryDroppedRequest } from '../../src/backend/requestRetry';
 import { DROP_PHASES, dropReply } from './fixtures/transportFailure';
 
-const svc = (api: ReturnType<typeof fakeApi>, more: Partial<Parameters<typeof claudeService>[0]> = {}) => claudeService({ key: 'test', fetch: api.fetch, maxRetries: 0, ...more });
+const svc = (api: ReturnType<typeof fakeApi>, more: Partial<Parameters<typeof claudeService>[0]> = {}) =>
+  claudeService({ key: 'test', models: claudeTiers, fetch: api.fetch, maxRetries: 0, ...more });
 const text = (s: string) => new TextEncoder().encode(s);
 const PDF = text('%PDF-1.7 a page');
 
 describe('the models on offer', () => {
   it('sends each tier to its own model, and the standard one is preselected', async () => {
-    const api = fakeApi(); const s = svc(api);
-    const m = await s.models(); expect(m.models.map((x) => x.id)).toEqual([CLAUDE_MODELS.fast, CLAUDE_MODELS.standard, CLAUDE_MODELS.thorough]); expect(m.default).toBe(CLAUDE_MODELS.standard);
-    for (const t of ['fast', 'standard', 'thorough', m.thorough]) await s.complete({ model: t, prompt: 'q' });
-    expect(api.sent.map((b) => b.model)).toEqual(['claude-haiku-5-5', 'claude-sonnet-5-5', 'claude-opus-5-5', 'claude-opus-5-5']);
-    expect(s.use.byModel).toEqual({ 'claude-haiku-5-5': 1, 'claude-sonnet-5-5': 1, 'claude-opus-5-5': 2 });
+    const api = fakeApi();
+    const service = svc(api, { models: claudeTiers });
+    const { fast, standard, thorough } = claudeTiers;
+    const listing = await service.models();
+    expect(listing.models).toEqual([fast, standard, thorough].map((id) => ({ id, name: id })));
+    expect(listing.default).toBe(standard);
+    for (const model of ['fast', 'standard', 'thorough', thorough]) {
+      await service.complete({ model, prompt: 'q' });
+    }
+    expect(api.sent.map((request) => request.model)).toEqual([fast, standard, thorough, thorough]);
+    expect(service.use.byModel).toEqual({ [fast]: 1, [standard]: 1, [thorough]: 2 });
   });
+
+  it('routes custom IDs unchanged and lists a shared tier ID only once', async () => {
+    const api = fakeApi();
+    const shared = 'custom-shared-id';
+    const thorough = 'custom-thorough-id';
+    const service = svc(api, { models: { fast: shared, standard: shared, thorough } });
+    const explicit = 'custom-explicit-id';
+    await service.complete({ model: explicit, prompt: 'q' });
+    await service.complete({ model: 'standard', prompt: 'q' });
+    expect(api.sent.map((request) => request.model)).toEqual([explicit, shared]);
+    expect((await service.models()).models).toEqual([shared, thorough].map((id) => ({ id, name: id })));
+  });
+
   it('whoami names the person given, and fails without one so the PC user is used', async () => {
     await expect(svc(fakeApi(), { who: 'adoe' }).whoami()).resolves.toEqual({ name: 'adoe' });
     await expect(svc(fakeApi()).whoami()).rejects.toThrow(`${SERVICE} does not say who is signed in`);
@@ -41,7 +62,8 @@ describe('signing in with an API key', () => {
       if (k === 'bad-key') return new Response(JSON.stringify({ type: 'error', error: { type: 'authentication_error', message: 'invalid x-api-key' } }), { status: 401, headers: { 'content-type': 'application/json' } });
       return inner.fetch(url, init);
     }) as typeof globalThis.fetch;
-    const holder = tokenHolder({ waitMs: 2000 }); const s = claudeService({ key: holder, fetch, maxRetries: 0 });
+    const holder = tokenHolder({ waitMs: 2000 });
+    const s = claudeService({ key: holder, models: claudeTiers, fetch, maxRetries: 0 });
     const answer = s.complete({ model: 'fast', prompt: 'q' });
     holder.set('bad-key'); for (let i = 0; i < 100 && holder.signedIn(); i++) await new Promise((r) => setTimeout(r, 10));
     expect(holder.signedIn()).toBe(false);
@@ -342,6 +364,7 @@ describe('request retries', () => {
     let attempts = 0;
     const service = claudeService({
       key: 'test',
+      models: claudeTiers,
       fetch: async (url, init) => {
         if (++attempts <= 2) throw dropped('ECONNREFUSED');
         return api.fetch(url, init);
@@ -356,6 +379,7 @@ describe('request retries', () => {
     let signal: AbortSignal | null | undefined;
     const service = claudeService({
       key: 'test',
+      models: claudeTiers,
       timeoutMs: 35,
       fetch: (_url, init) => {
         posts++;
@@ -372,6 +396,7 @@ describe('request retries', () => {
     let posts = 0;
     const service = claudeService({
       key: 'test',
+      models: claudeTiers,
       timeoutMs: 35,
       fetch: async (_url, init) => {
         posts++;
@@ -411,6 +436,7 @@ describe('request retries', () => {
     const methods: string[] = [];
     const service = claudeService({
       key: 'test',
+      models: claudeTiers,
       fetch: async (url, init) => {
         const method = init?.method ?? 'GET';
         const first = !methods.includes(method);
@@ -429,6 +455,7 @@ describe('request retries', () => {
     let attempts = 0;
     const service = claudeService({
       key: 'test',
+      models: claudeTiers,
       timeoutMs: 35,
       fetch: async () => {
         attempts++;
@@ -451,6 +478,7 @@ describe('request retries', () => {
     let attempts = 0;
     const service = claudeService({
       key: 'test',
+      models: claudeTiers,
       fetch: async (url, init) => {
         if (++attempts === 1) return new Response(null, { status, headers: { 'retry-after-ms': '1' } });
         return api.fetch(url, init);
@@ -464,6 +492,7 @@ describe('request retries', () => {
     let attempts = 0;
     const service = claudeService({
       key: 'test',
+      models: claudeTiers,
       fetch: async () => {
         attempts++;
         return new Response(null, { status: 429, headers: { 'retry-after-ms': '1' } });
