@@ -6,7 +6,10 @@ import { publishExclusiveBytes, WriterFlushes } from '../../src/backend/publishe
 import { PendingSaves } from '../../src/backend/pendingSaves';
 import { publishedName } from '../../src/backend/sealedSave';
 import { SharedFolderAdapter } from '../../src/backend/sharedFolderAdapter';
+import { processTimeout } from '../deadlines';
 import { failure, fixture, holdSharedStage, save } from './sharedFolderAdapterKit';
+
+vi.setConfig({ testTimeout: processTimeout, hookTimeout: processTimeout });
 
 it('reports the link cause and retains the copy error code when both placements fail', () => {
   const { shared } = fixture();
