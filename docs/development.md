@@ -174,8 +174,10 @@ Vitest keeps its default test and hook deadlines, with a few exceptions:
 - Tests that write deal-scale files to disk or start processes pass `processTimeout` (`tests/deadlines.ts`, 60
   seconds). A file whose tests mostly use the disk or processes sets it once with
   `vi.setConfig({ testTimeout: processTimeout, hookTimeout: processTimeout })` after its imports; a file with only a
-  few such tests passes it to those tests. Every file with a default-deadline test that took 0.2 seconds or more on an
-  idle CPU was checked, because a CI shard sharing the CPU has stalled such tests past the 5-second default.
+  few such tests passes it to those tests. Hooks that use disk or processes take the deadline at their definitions,
+  including in shared helpers. Use `waitedTestTimeout` for a hook that can wait up to `processTimeout` on its own.
+  Every file with a default-deadline test that took 0.2 seconds or more on an idle CPU was checked, because a CI
+  shard sharing the CPU has stalled such tests past the 5-second default.
   The shared-folder scale saves use `flushedWritesTimeout` to size the deadline by write count and the measured
   Windows cost per save for each mode, with `processTimeout` as the floor.
 - Hooks that clean up deal-scale fixtures on disk, such as the shared-folder adapter kit's `afterEach`, pass
