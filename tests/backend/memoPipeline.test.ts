@@ -7,7 +7,10 @@ import { by, clock, deal, finding, Mem, setup, val, type Call } from './memoKit'
 import { scaleMemoInput } from '../fixtures/memoScale';
 import { recordMatches } from './reviewKit';
 
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
+import { processTimeout } from '../deadlines';
+
+vi.setConfig({ testTimeout: processTimeout });
 
 const SCALE_FINDINGS = scaleMemoInput.findings.filter((finding) => finding.status === 'open');
 
@@ -214,4 +217,12 @@ it('can still escalate a summary when repeated fence echoes exhaust the standard
   await finding(s.repo, 'f_1', 'Consent pending');
   expect(val(await s.ai.memo('d1')).summary).toEqual([paragraph]);
   expect(s.sums.at(-1)?.model).toBe('thorough');
+});
+
+it('model brief and memo still strip markers and keep legal brackets', async () => {
+  const fixture = setup(everyRating('Low'), () => ({ paragraphs: ['Clause [4]. [^1] [^absent]'] }));
+  await deal(fixture.repo);
+  await finding(fixture.repo, 'f_1', 'Consent pending');
+  expect.soft(val(await fixture.ai.dealBrief('d1')).paragraphs).toEqual(['Clause [4].']);
+  expect.soft(val(await fixture.ai.memo('d1')).summary).toEqual(['Clause [4].']);
 });

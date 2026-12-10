@@ -1,5 +1,5 @@
 import { outputCitationPresence } from './outputCitationPresence';
-import { presentFindingCopies, presentPlacedText } from '../backend/presentCitations';
+import { presentFindingCopies, presentPlacedModelText } from '../backend/presentCitations';
 import { settled } from './settled';
 import type { Store } from './store';
 import { untilStopped } from '../backend/stopped';
@@ -11,7 +11,7 @@ import { memoContent, type MemoItem, type Rating } from '../domain/memo';
 import { memoDocument } from '../domain/memoDoc';
 import { localYmd } from '../domain/model';
 import { AI_LABEL, control } from '../control';
-import { errorText, invalid, notFound, ok, fail, rejected, type Result } from '../domain/result';
+import { failureParts, invalid, notFound, ok, fail, rejected, type Result } from '../domain/result';
 import { storeMap } from './storeMap';
 
 /**
@@ -83,7 +83,7 @@ async function generateMemo(store: Store, dealId: string, signal?: AbortSignal):
     questions: dealQuestions(state, dealId), checklist: memoItems(state, dealId),
     summary: got.value.summary, ratings, keyRisks: control.memo.keyRisks,
     groups: groups?.map((risk) => risk.body && risk.sources
-      ? { ...risk, ...presentPlacedText(dealId, risk.body, risk.sources, gone) } : risk),
+      ? { ...risk, ...presentPlacedModelText(dealId, risk.body, risk.sources, gone) } : risk),
   });
   const { xml, unwritten } = memoDocument(content, AI_LABEL);
   if (xml === null) {
@@ -109,8 +109,9 @@ async function writeMissing(
     const written = await settled(() => write(file.path, pending.bytes[file.format]));
     if (!written.ok) {
       const kept = pending.saved.map((done) => done.path).join(', ');
-      const message = kept ? `${written.error.message} (already saved: ${kept})` : written.error.message;
-      return fail({ ...written.error, message });
+      if (!kept) return written;
+      const { message } = failureParts(written.error);
+      return fail({ ...written.error, message: `${message} (already saved: ${kept})` });
     }
     pending.saved.push({ path: written.value.path, format: file.format });
   }
@@ -192,9 +193,7 @@ export async function makeMemo(
   pressed.add(dealId);
   store.activity((activity) => ({ memoBusy: [...activity.memoBusy, dealId] }));
   try {
-    return await saveMemo(store, dealId, base, signal);
-  } catch (error) {
-    return fail({ kind: 'failed', message: errorText(error) });
+    return await settled(() => saveMemo(store, dealId, base, signal));
   } finally {
     pressed.delete(dealId);
     store.activity((activity) => ({ memoBusy: activity.memoBusy.filter((id) => id !== dealId) }));

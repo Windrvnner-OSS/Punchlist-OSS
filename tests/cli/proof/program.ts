@@ -7,6 +7,7 @@ import { TYPED_NAMES } from '../../../src/app/typedNames';
 // @ts-expect-error The builder is a standalone JavaScript script.
 import { buildCli } from '../../../scripts/cli-build.mjs';
 import { noted } from '../../../src/ports/errorNotes';
+import { processTimeout } from '../../deadlines';
 
 export type Run = { code: number; stdout: string; stderr: string };
 
@@ -84,7 +85,8 @@ export async function stopHostsUnder(folder: string) {
     const match = `$_.CommandLine -like '*${folder}*' -and $_.ProcessId -ne $PID`;
     const kill = 'ForEach-Object { Stop-Process -Id $_.ProcessId -Force }';
     const command = `Get-CimInstance Win32_Process | Where-Object { ${match} } | ${kill}`;
-    await execute('powershell', ['-NoProfile', '-Command', command]).catch((error) =>
+    // A wedged query ends at the deadline with its own error, noted like any other failure this cleanup allows.
+    await execute('powershell', ['-NoProfile', '-Command', command], { timeout: processTimeout }).catch((error) =>
       noted(error, 'a failure this test lets happen'),
     );
     return;

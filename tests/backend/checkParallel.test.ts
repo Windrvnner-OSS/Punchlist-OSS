@@ -138,8 +138,9 @@ function quotaCheckCli(checkAll: ReturnType<typeof setup>['ai']['checkAll']) {
 
 it('releases its claims during a spend cap and finishes all 2,000 items once it lifts', async () => {
   const checklist = dealList().items.slice(0, 2_000).map((text, index) => ({ id: `item${index}`, text }));
-  const message = 'Budget reached. Resets at 00:00 UTC.';
-  const quota = Object.assign(new Error(message), { code: 'unreachable', reason: 'quota' });
+  const body = 'Budget reached. Resets at 00:00 UTC.';
+  const message = `claude (fast): ${body}`;
+  const quota = Object.assign(new Error(body), { code: 'unreachable', reason: 'quota' });
   const shared = new Mem();
   let capped = true;
   let now = Date.now();
@@ -172,8 +173,9 @@ it('releases its claims during a spend cap and finishes all 2,000 items once it 
     now += 100;
     expect(await check).toBe(1);
     expect(JSON.parse(cli.out.join(''))).toMatchObject({
-      ok: false, error: { code: 'rejected', message, cause: expect.stringContaining(message) },
+      ok: false, error: { code: 'rejected', message },
     });
+    expect(JSON.parse(cli.out.join('')).error).not.toHaveProperty('cause');
     expect(await status()).toMatchObject({ why: { reason: 'quota', message }, away: true });
     capped = false;
     now += 300_000;

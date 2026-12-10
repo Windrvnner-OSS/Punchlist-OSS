@@ -14,6 +14,7 @@ import { HOST_STOPPING, type Backend } from '../../src/backend/compose';
 import { currentStopSignal, tokenHolder } from '../../src/backend/signInToken';
 import { StandInService } from '../../src/backend/service';
 import { ok, resultValue } from '../../src/domain/result';
+import { savedFolder } from '../../src/host/folderKeeper';
 import { startHost } from '../../src/host/lifecycle';
 import { hostServices } from '../../src/host/runtime';
 import { standInConverter } from '../backend/docsKit';
@@ -84,7 +85,8 @@ async function hostWithDraft() {
   const vdr = path.join(setup.home, 'vdr');
   mkdirSync(vdr);
   writeFileSync(path.join(vdr, 'Credit Agreement.doc'), 'conditions precedent');
-  return { host, other, draft, backends, opening, secondOpened: secondOpened.promise, vdr };
+  const { localPath } = setup.install.places();
+  return { host, localPath, other, draft, backends, opening, secondOpened: secondOpened.promise, vdr };
 }
 
 async function heldDraft({ host, draft, vdr }: Awaited<ReturnType<typeof hostWithDraft>>) {
@@ -102,7 +104,7 @@ async function heldDraft({ host, draft, vdr }: Awaited<ReturnType<typeof hostWit
 
 it('a folder switch lets a request in flight and a started draft finish, unstopped', async () => {
   const made = await hostWithDraft();
-  const { host, other, draft } = made;
+  const { host, localPath, other, draft } = made;
   const { store, questionId } = await heldDraft(made);
   const request = heldWork();
   const caller = new AbortController();
@@ -116,6 +118,7 @@ it('a folder switch lets a request in flight and a started draft finish, unstopp
   draft.gate.resolve();
   expect(await waiting).toEqual(ok('finished'));
   expect((await switching).ok).toBe(true);
+  expect(savedFolder(localPath)).toBe(other);
   expect(store.get().questions[questionId].draft?.status).not.toMatch(/failed|pending/);
   await host.close();
 }, processTimeout);

@@ -102,5 +102,6 @@ export async function releaseImportJournal(
   const result = await settled(() => repo.transaction({ writes }));
   if (result.ok) return ok(released);
   if (!abandon) return result;
+  // biome-ignore lint/plugin: render-error allowance, area PR 14
   return fail({ ...result.error, message: `${CANNOT_CLEAR_IMPORT} ${result.error.message}` });
 }

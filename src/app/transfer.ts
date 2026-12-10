@@ -4,6 +4,7 @@
  * SpreadsheetCodec port and handing the file over through the FileSystem port.
  * Exports change nothing. Imports change records only through ImportQuestions.
  */
+import { plainCited } from '../domain/citedValue';
 import { questionsToExport, type QuestionExportFilter } from './exportRows';
 import type { Store } from './store';
 import { recordFailure } from './failureLog';
@@ -21,7 +22,7 @@ import { ImportQuestions, type ImportInput, type ImportPlan } from './commands/i
 import { lineOf, suggestMatches, type AcceptedMatch, type Suggestion } from '../domain/qaMatch';
 import { importSourceName, openImportFile, type ImportSource } from './importFile';
 import { sameSheetName } from '../domain/sheets';
-import { ok, fail, rejected, type Result } from '../domain/result';
+import { ok, fail, failureText, rejected, type Result } from '../domain/result';
 
 type Destination = { to: string };
 type SheetExport = { path: string; rows: number; ids: string[]; cutCells: { id: string; column: string }[] };
@@ -245,8 +246,8 @@ function previewRow(
 
 function importChanges(was: Question, next: Question): ImportChange[] {
   return PREVIEW_FIELDS.flatMap(([key, field]) => {
-    const from = String(was[key] ?? '');
-    const to = String(next[key] ?? '');
+    const from = key === 'response' ? plainCited(was.response) : String(was[key] ?? '');
+    const to = key === 'response' ? plainCited(next.response) : String(next[key] ?? '');
     return from === to ? [] : [{ n: next.n, field, from, to, ...(sameWords(from, to) ? { spacing: true } : {}) }];
   });
 }
@@ -309,7 +310,7 @@ export async function settleLayout(store: Store, table: ImportTable): Promise<Re
   if (!needsDateSettled(read)) return ok(read);
   const dates = await settled(() => settleDateColumns(store, read));
   if (dates.ok) return dates;
-  const cause = `Column "Date" was not placed: ${dates.error.message}`;
+  const cause = `Column "Date" was not placed: ${failureText(dates.error)}`;
   recordFailure(store.services.failures, { at: store.services.clock.now(), what: 'date column', id: read.name, cause });
   return ok({ ...read, unplaced: cause });
 }

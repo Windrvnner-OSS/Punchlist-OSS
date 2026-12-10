@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { processTimeout } from '../deadlines';
 import { replaceFile } from '../../src/backend/temporaryFile.mjs';
 import { inTouchWith, machineIdentity, startTrim, syncedFolders, teamFolders } from '../../src/host/platform';
 import { installErrorNotes, type ErrorNote } from '../../src/ports/errorNotes';
@@ -45,7 +46,7 @@ describe('the host keeps the error behind each fallback it takes', () => {
     expect(inTouchWith(shared, 'win32', run)()).toBe(true);
     expect(whats()).toEqual(['checking whether OneDrive is running']);
     fs.rmSync(shared, { recursive: true, force: true });
-  });
+  }, processTimeout);
 
   it('records a failed trim and keeps the timer running', async () => {
     vi.useFakeTimers();
@@ -66,7 +67,7 @@ describe('the host keeps the error behind each fallback it takes', () => {
     expect(await teamFolders([root])).toEqual([]);
     expect(whats().length).toBeGreaterThan(0);
     fs.rmSync(root, { recursive: true, force: true });
-  });
+  }, processTimeout);
 
   it('reports a working file it could not remove and keeps the saved result', () => {
     const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'punchlist-replace-'));
@@ -80,5 +81,5 @@ describe('the host keeps the error behind each fallback it takes', () => {
     });
     vi.restoreAllMocks();
     fs.rmSync(folder, { recursive: true, force: true });
-  });
+  }, processTimeout);
 });
