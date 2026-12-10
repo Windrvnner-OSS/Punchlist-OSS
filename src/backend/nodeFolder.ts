@@ -1,6 +1,8 @@
 /** A folder on disk. An append is forced to disk before it returns. */
 import fs from 'node:fs';
 import path from 'node:path';
+import { sameJournalFileFields, sameJournalIdentity, sameJournalMetadata } from './journalFolder';
+import type { JournalCursor, JournalFolder, JournalRead } from './journalFolder';
 import type { LockableFolder } from './folder';
 import { expected } from '../domain/errors';
 import {
@@ -53,7 +55,7 @@ function writeAll(fd: number, text: string) {
 }
 
 /** What `nodeFolder` adds to a lockable folder: a move, and a whole file published once under a name. */
-type NodeFolder = LockableFolder & Required<Pick<LockableFolder, 'move'>> & {
+type NodeFolder = JournalFolder & LockableFolder & Required<Pick<LockableFolder, 'move'>> & {
   publishExclusive(name: string, text: string): void;
   publishExclusiveBytes(name: string, bytes: Uint8Array): void;
   readPublishedBytes(name: string): Buffer | null;
@@ -187,6 +189,44 @@ function publishedOperations(
   };
 }
 
+function journalStat(fd: number): JournalCursor {
+  const { dev, ino, size, mtimeNs, ctimeNs } = fs.fstatSync(fd, { bigint: true });
+  return { dev, ino, size: Number(size), mtimeNs, ctimeNs };
+}
+
+function readJournal(file: string, previous?: JournalCursor): JournalRead {
+  const fd = readIfPresent(file, (target) => fs.openSync(target, 'r'));
+  if (fd === null) return { kind: 'missing' };
+  try {
+    const cursor = journalStat(fd);
+    const same = previous && sameJournalIdentity(cursor, previous);
+    if (same && sameJournalMetadata(cursor, previous)) return { kind: 'unchanged', cursor };
+    const offset = same && cursor.size > previous.size ? previous.size : 0;
+    const bytes = Buffer.alloc(cursor.size - offset);
+    const count = bytes.length ? fs.readSync(fd, bytes, 0, bytes.length, offset) : 0;
+    const after = journalStat(fd);
+    if (count !== bytes.length || !sameJournalMetadata(cursor, after)) {
+      throw new Error('The journal changed during its read');
+    }
+    return { kind: offset ? 'suffix' : 'whole', cursor, bytes };
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+
+function syncJournal(file: string, cursor: JournalCursor): void {
+  const fd = fs.openSync(file, 'r+');
+  try {
+    const current = journalStat(fd);
+    if (!sameJournalFileFields(current, cursor) || !sameJournalMetadata(current, cursor)) {
+      throw new Error('The journal changed before its sync');
+    }
+    fs.fsyncSync(fd);
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+
 export function nodeFolder(dir: string, waits = BUSY_WAITS, access: FolderAccess = 'private'): NodeFolder {
   const mode = access === 'private' ? PRIVATE_FILE_MODE : undefined;
   if (access === 'private') makePrivateFolder(dir);
@@ -197,6 +237,10 @@ export function nodeFolder(dir: string, waits = BUSY_WAITS, access: FolderAccess
   const readWhenFree = <T,>(name: string, read: (file: string) => T): T | null =>
     whenFree(name, budget(name), () => readIfPresent(at(name), read));
   return {
+    readJournalBytes: (name, cursor) =>
+      whenFree(name, budget(name), () => readJournal(at(name), cursor)),
+    writeJournalBytes: (name, bytes) => stageAndPlace(name, bytes),
+    syncJournalFile: (name, cursor) => whenFree(name, budget(name), () => syncJournal(at(name), cursor)),
     ...publishedOperations(dir, access, mode, stageAndPlace, readWhenFree),
     publishExclusive: (name, text) => {
       stageAndPlace(name, text, fs.linkSync);
