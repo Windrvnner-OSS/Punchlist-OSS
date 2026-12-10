@@ -2,8 +2,9 @@
 import { expect, it } from 'vitest';
 import { control } from '../../src/control';
 import { ok } from '../../src/domain/result';
+import { type ErrorNote, installErrorNotes } from '../../src/ports/errorNotes';
 import type { FailureLine } from '../../src/ports/failures';
-import { checkedRelations } from '../../src/backend/relationRead';
+import { checkedRelations, mergeRelations } from '../../src/backend/relationRead';
 import { draftOf, families } from '../../src/backend/families';
 import { relationPrompt } from '../../src/backend/fencedPrompts';
 import { tokensOf } from '../../src/backend/limits';
@@ -102,7 +103,7 @@ it.each(['input', 'output'])('fits all 500 candidates under the %s budget in sta
   expect(recs.d1[0].relations?.same).toHaveLength(500);
   expect(new Set(recs.d1[0].relations?.same)).toEqual(new Set(peers.map(({ docId }) => docId)));
   expect(recs.d1[0].relations?.comparison).toEqual({
-    revised: shownIn(fixture.calls[0].prompt)[0], original: null,
+    revised: shownIn(fixture.calls[0].prompt)[0], original: shownIn(fixture.calls[1].prompt)[1],
   });
 });
 
@@ -455,6 +456,64 @@ it.each([
   ['equal comparison sides', { ...none, same: ['peer'], comparison: { revised: 'peer', original: 'peer' } }],
 ])('checkedRelations rejects %s', (_label, raw) => {
   expect(checkedRelations(raw, new Set(['peer']))).toBeNull();
+});
+
+const marked = { revised: null, original: null };
+const identified = { revised: 'revised', original: 'original' };
+
+it.each([
+  { name: 'null then both', first: marked, second: identified, expected: identified },
+  { name: 'both then null', first: identified, second: marked, expected: identified },
+  {
+    name: 'one side from each batch',
+    first: { revised: 'revised', original: null },
+    second: { revised: null, original: 'original' },
+    expected: identified,
+  },
+  {
+    name: 'conflicting sides',
+    first: identified,
+    second: { revised: 'other-revised', original: 'other-original' },
+    expected: identified,
+  },
+  {
+    name: 'the same ID on opposite sides',
+    first: { revised: null, original: 'original' },
+    second: { revised: 'original', original: null },
+    expected: { revised: null, original: 'original' },
+  },
+])('merges validated comparison endpoints with $name', ({ first, second, expected }) => {
+  const proposals = [first, second].map((comparison, index) => ({
+    same: [], candidates: Object.values(comparison).filter((id) => id !== null),
+    comparison, reason: `Batch ${index + 1} evidence`,
+  }));
+  const shown = new Set(proposals.flatMap(({ candidates }) => candidates));
+  expect(mergeRelations(proposals, shown)).toEqual({
+    same: [], comparison: expected, reason: 'Batch 1 evidence\nBatch 2 evidence',
+  });
+});
+
+it('notes conflicting validated endpoints without replacing the first answers', () => {
+  const notes: ErrorNote[] = [];
+  const candidates = ['revised', 'original', 'other-revised', 'other-original'];
+  installErrorNotes((note) => notes.push(note));
+  try {
+    const proposals = [
+      { ...none, comparison: identified, candidates: candidates.slice(0, 2) },
+      {
+        ...none,
+        comparison: { revised: 'other-revised', original: 'other-original' },
+        candidates: candidates.slice(2),
+      },
+    ];
+    expect(mergeRelations(proposals, new Set(candidates))?.comparison).toEqual(identified);
+    expect(notes.map(({ text }) => text)).toEqual([
+      expect.stringContaining('other-revised'),
+      expect.stringContaining('other-original'),
+    ]);
+  } finally {
+    installErrorNotes(undefined);
+  }
 });
 
 it('keeps only shown IDs and accepts an explicitly unknown comparison', () => {

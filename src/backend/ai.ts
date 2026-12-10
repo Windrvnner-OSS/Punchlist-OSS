@@ -72,7 +72,7 @@ import { roundFor, workShare, type CheckRoundPort } from './checkRoundJoin';
 import { roundYield } from './checkRoundYield';
 import { refusedCheck, type CheckRefusalPort } from './checkRefusal';
 import { checkedRelations, documentRelationRead } from './relationRead';
-import { relationRounds } from './relationRound';
+import { documentReadRetryAt, relationRounds } from './relationRound';
 import { descriptionClaim, descriptionSchedule, type DescriptionPort } from './descriptionRound';
 import type { UsageRun } from '../ports/usage';
 import { addUse } from './usageCount';
@@ -1528,8 +1528,6 @@ export function nodeAi(o: AiOptions) {
   const asked = new Set<string>();                                               // documents queued or being described now
   const failed = new Map<string, { tries: number; at: string }>();               // failures seen by this run of the app, for when there is nowhere shared to count them
   const descriptionKey = (dealId: string, docId: string) => `${dealId}/${docId}`;
-  const descriptionRetryAt = ({ at, tries }: { at: string; tries: number }) =>
-    Date.parse(at) + control.timings.describeRest * 5 ** (tries - 1);
 
   function descriptionFailure(dealId: string, record: DocRecord) {
     const mine = failed.get(descriptionKey(dealId, record.docId));
@@ -1541,7 +1539,7 @@ export function nodeAi(o: AiOptions) {
   function canDescribe(dealId: string, record: DocRecord, now: number): boolean {
     if (record.summary !== undefined || asked.has(descriptionKey(dealId, record.docId))) return false;
     const failure = descriptionFailure(dealId, record);
-    return !failure || (failure.tries < control.limits.describeTries && now >= descriptionRetryAt(failure));
+    return !failure || (failure.tries < control.limits.describeTries && now >= documentReadRetryAt(failure));
   }
   /** one more failed try to describe a document, counted here and, where it can be, on every PC */
   function missedDescription(dealId: string, id: string, was?: DocRecord) {
@@ -1557,7 +1555,7 @@ export function nodeAi(o: AiOptions) {
     }
     if (!was || !relationPending(was, previous)) return;
     if (relationPending(was, failure.tries)) {
-      reportSweeps.wakeAt(dealId, descriptionRetryAt(failure), Date.parse(failure.at));
+      reportSweeps.wakeAt(dealId, documentReadRetryAt(failure), Date.parse(failure.at));
     } else {
       kinds.delete(dealId);
       reportsSoon(dealId);
@@ -1611,19 +1609,21 @@ export function nodeAi(o: AiOptions) {
     await claim(dealId, free);
     return free;
   }
-  /** #434: revisit report PDFs whose description is still in back-off, including failures saved by another PC. */
-  function describeDeferredReports(dealId: string, ids: string[], records: ReadonlyMap<string, DocRecord>) {
-    if (!ids.length) return;
-    describeSoon(dealId, ids);
+  /** #434: revisit deferred PDFs after either stage's back-off, including attempts saved by another PC. */
+  function prepareDeferredReports(dealId: string, ids: string[], records: ReadonlyMap<string, DocRecord>) {
     const now = Date.parse(clock());
+    const ready: string[] = [];
     for (const id of ids) {
       const record = records.get(id);
-      if (!record || record.summary !== undefined) continue;
-      const failure = descriptionFailure(dealId, record);
-      if (!failure) continue;
-      const retryAt = descriptionRetryAt(failure);
+      if (!record) continue;
+      const needsDescription = record.summary === undefined;
+      if (!needsDescription && !o.docs.relate) continue;
+      const failure = needsDescription ? descriptionFailure(dealId, record) : record.relationAttempt;
+      const retryAt = failure ? documentReadRetryAt(failure) : now;
       if (retryAt > now) reportSweeps.wakeAt(dealId, retryAt, now);
+      else ready.push(id);
     }
+    if (ready.length) describeSoon(dealId, ready);
   }
   async function reports(dealId: string) {
     const all = o.docs.records(dealId);
@@ -1641,7 +1641,7 @@ export function nodeAi(o: AiOptions) {
       all, { where: roomPath, shut, blacklines: pairs, pending }, room.links ?? [],
     );
     const records = new Map(all.map((record) => [record.docId, record]));
-    describeDeferredReports(dealId, deferred, records);
+    prepareDeferredReports(dealId, deferred, records);
     const m = await models();
     await sweepReports({
       dealId, docs, earlier,
@@ -1748,12 +1748,16 @@ export function nodeAi(o: AiOptions) {
     const before = record();
     const pendingBefore = !!(before && o.docs.describe && relationPending(before));
     const comparisonBefore = !!before?.relations?.comparison;
+    const triesBefore = before?.relationAttempt?.tries;
     write();
     const after = record();
     if (!after) return;
     const pendingAfter = !!o.docs.describe && relationPending(after);
     if (pendingBefore !== pendingAfter || comparisonBefore !== !!after.relations?.comparison) {
       reportsSoon(dealId);
+    } else if (pendingAfter && after.relationAttempt && after.relationAttempt.tries !== triesBefore) {
+      // #434: back off while the relation stage still has tries. Exhaustion uses the sweep above to lift the gate.
+      reportSweeps.wakeAt(dealId, documentReadRetryAt(after.relationAttempt), Date.parse(clock()));
     }
   }
 

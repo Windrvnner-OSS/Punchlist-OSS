@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { control } from '../control';
+import { noted } from '../ports/errorNotes';
 import { asRecord } from './documentData';
 import type { DocPlace, DocRecord, DocumentRelations } from './documents';
 import type { LinkRead } from './familyLinks';
@@ -120,6 +121,28 @@ export async function readRelations(subject: string, rows: Row[], reader: Reader
   return proposals;
 }
 
+type Comparison = NonNullable<DocumentRelations['comparison']>;
+
+// #434: keep the first validated answer for each side, without assigning one draft to both sides.
+function mergeComparisonSide(current: Comparison, next: Comparison, side: keyof Comparison) {
+  const kept = current[side];
+  const offered = next[side];
+  if (offered === null || offered === kept) return kept;
+  const opposite = side === 'revised' ? current.original : current.revised;
+  if (kept === null && offered !== opposite) return offered;
+  const conflict = kept === null ? 'already kept on the opposite side' : `kept ${kept}`;
+  noted(new Error(`Conflicting ${side} endpoint ${offered} (${conflict}).`), 'merging document relation batches');
+  return kept;
+}
+
+function mergeComparison(current?: Comparison, next?: Comparison): Comparison | undefined {
+  if (!current || !next) return current ?? next;
+  return {
+    revised: mergeComparisonSide(current, next, 'revised'),
+    original: mergeComparisonSide(current, next, 'original'),
+  };
+}
+
 export function mergeRelations(proposals: Proposal[], shown: ReadonlySet<string>) {
   const same = new Set<string>();
   const reasons: string[] = [];
@@ -129,7 +152,7 @@ export function mergeRelations(proposals: Proposal[], shown: ReadonlySet<string>
     const checked = checkedRelations({ ...proposal, comparison: proposal.comparison ?? null }, shown);
     if (!checked) continue;
     for (const id of checked.same) same.add(id);
-    comparison ??= checked.comparison;
+    comparison = mergeComparison(comparison, checked.comparison);
     reasons.push(checked.reason);
     for (const id of proposal.candidates) candidates.add(id);
   }

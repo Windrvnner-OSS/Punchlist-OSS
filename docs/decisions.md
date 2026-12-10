@@ -458,7 +458,8 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - Keyword ranking supplies the nearest candidates if meaning is unavailable or the subject is unembedded, and fills
   spare slots from unembedded peers otherwise. An index failure keeps its error and retry behavior (#1415).
 - The read also includes all visible documents in the same folder, without a cap, and batches to the model's
-  input and output limits. It unions checked draft IDs and uses the first accepted comparison (#434, #1415).
+  input and output limits. It unions checked draft IDs and keeps the first validated distinct endpoint for each
+  comparison side, filling missing sides from later batches and noting conflicts (#434, #1415).
 - A comparison pairs only with its identified clean revised draft, never with a substitute. It is against the
   deal's own draft only when both distinct clean sides are in the same effective family (#434).
 - A comparison with no identified clean revised draft stands alone as secondary evidence. A comparison with no

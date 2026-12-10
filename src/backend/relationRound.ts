@@ -14,6 +14,10 @@ interface RelationPort {
   failure(id: string, error: unknown): void;
 }
 
+export function documentReadRetryAt({ at, tries }: { at: string; tries: number }): number {
+  return Date.parse(at) + control.timings.describeRest * 5 ** (tries - 1);
+}
+
 function due(record: DocRecord, now: number, ids: string[]): boolean {
   if (record.summary === undefined) return false;
   const comparison = record.relations?.comparison;
@@ -24,7 +28,7 @@ function due(record: DocRecord, now: number, ids: string[]): boolean {
   }
   const failure = record.relationAttempt;
   return !failure || failure.tries >= control.limits.describeTries
-    || now - Date.parse(failure.at) >= control.timings.describeRest * 5 ** (failure.tries - 1);
+    || now >= documentReadRetryAt(failure);
 }
 
 function state(record: DocRecord): string {

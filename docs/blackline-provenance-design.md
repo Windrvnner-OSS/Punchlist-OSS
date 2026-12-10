@@ -9,8 +9,9 @@ store extracted cover text.
 
 The relation read uses meaning-ranked neighbours and all visible folder mates, as described in
 [Documents and indexing](architecture.md#documents-and-indexing). It checks comparison side IDs against the
-candidates shown in that batch and rechecks scope before saving the proposal. A failed read is not a negative
-result and does not erase a saved proposal.
+candidates shown in that batch and rechecks scope before saving the proposal. Later batches fill missing sides
+without replacing earlier validated endpoints or assigning one draft to both sides. Conflicts are noted. A failed
+read is not a negative result and does not erase a saved proposal.
 
 [`cleanDrafts`](../src/backend/blacklines.ts) pairs a comparison only with its identified clean revised draft. It
 never substitutes the family's current draft. Without an identified clean revised draft it is a standalone
@@ -65,7 +66,8 @@ recorded result.
 
 The report sweep excludes confirmed comparisons. For pending PDFs it excludes only the document from the sweep's
 read candidates, not from family membership or earlier-draft sets. A change in pending status or comparison
-recognition can cause the scheduler to reconsider the document without deleting findings or edits.
+recognition can cause the scheduler to reconsider the document without deleting findings or edits. While a deferred
+PDF still has tries left, the sweep wakes after the active stage's back-off.
 
 ## Verification
 

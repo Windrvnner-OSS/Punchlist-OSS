@@ -124,6 +124,81 @@ it('retries a deferred report description after its rest and sweeps without anot
   }
 });
 
+it.each(['success', 'exhaustion'])('retries a deferred report relation through %s without another trigger', async (
+  outcome,
+) => {
+  vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
+  vi.setSystemTime(new Date(at));
+  const subject = doc(12, 'Engineering review.pdf', { summary: 'Independent engineering advisor report' });
+  const recs = { d1: [subject] };
+  const fixture = setup(() => {
+    if (outcome === 'exhaustion' || !recs.d1[0].relationAttempt) {
+      throw Object.assign(new Error('Provider rejected the request'), { status: 400 });
+    }
+    return { same: [], comparison: null, reason: 'Independent report' };
+  }, recs, { describes: true, relate: true, clock: () => new Date().toISOString() });
+  const sorted = reportPrompts(fixture);
+  try {
+    await deal(fixture.repo);
+    val(await fixture.ai.firstPass('d1'));
+    await fixture.ai.settled();
+    expect(recs.d1[0].relationAttempt?.tries).toBe(1);
+    expect(fixture.calls.filter(isRelation)).toHaveLength(1);
+
+    const attempts = outcome === 'exhaustion' ? control.limits.describeTries : 2;
+    for (let attempt = 1; attempt < attempts; attempt++) {
+      await vi.advanceTimersByTimeAsync(control.timings.describeRest * 5 ** (attempt - 1) - 1);
+      expect(fixture.calls.filter(isRelation)).toHaveLength(attempt);
+      expect(sorted).toEqual([]);
+      await vi.advanceTimersByTimeAsync(1);
+      await fixture.ai.settled();
+      expect(fixture.calls.filter(isRelation)).toHaveLength(attempt + 1);
+    }
+    expect(recs.d1[0].relationAttempt?.tries).toBe(outcome === 'exhaustion' ? attempts : undefined);
+    expect(recs.d1[0].relations?.reason).toBe(outcome === 'success' ? 'Independent report' : undefined);
+    expect(sorted.some((prompt) => prompt.includes(subject.docId))).toBe(true);
+    await vi.advanceTimersByTimeAsync(control.timings.describeRest * 5 ** (attempts - 1));
+    await fixture.ai.settled();
+    expect(fixture.calls.filter(isRelation)).toHaveLength(attempts);
+    expect(fixture.describeCalls).toHaveLength(0);
+  } finally {
+    await fixture.ai.close();
+    vi.useRealTimers();
+  }
+});
+
+it('honors a deferred report relation deadline saved by another host', async () => {
+  vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
+  vi.setSystemTime(new Date(at));
+  const subject = doc(12, 'Engineering review.pdf', {
+    summary: 'Independent engineering advisor report',
+    undescribed: { tries: control.limits.describeTries, at },
+    relationAttempt: { tries: 2, at },
+  });
+  const recs = { d1: [subject] };
+  const fixture = setup(() => ({ same: [], comparison: null, reason: 'Independent report' }), recs, {
+    describes: true, relate: true, clock: () => new Date().toISOString(),
+  });
+  const sorted = reportPrompts(fixture);
+  try {
+    await deal(fixture.repo);
+    val(await fixture.ai.firstPass('d1'));
+    await fixture.ai.settled();
+    await vi.advanceTimersByTimeAsync(control.timings.describeRest * 5 - 1);
+    expect(fixture.calls.filter(isRelation)).toHaveLength(0);
+    expect(sorted).toEqual([]);
+    await vi.advanceTimersByTimeAsync(1);
+    await fixture.ai.settled();
+    expect(recs.d1[0].relations?.reason).toBe('Independent report');
+    expect(recs.d1[0].relationAttempt).toBeUndefined();
+    expect(fixture.describeCalls).toHaveLength(0);
+    expect(sorted.some((prompt) => prompt.includes(subject.docId))).toBe(true);
+  } finally {
+    await fixture.ai.close();
+    vi.useRealTimers();
+  }
+});
+
 it('does not start a relation round just for a resting description', async () => {
   const resting = doc(12, 'Engineering review.pdf', { undescribed: { tries: 1, at } });
   const other = doc(13, 'Covenant.pdf', {

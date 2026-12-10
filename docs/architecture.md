@@ -635,7 +635,8 @@ The code is in `src/backend/documents.ts`, `convert.ts`, `libreOfficeConverter.t
   All visible peers sharing an exact parent are appended without duplicates or a folder cap.
 - **Relation proposals are checked before saving.** The read shows permanent IDs and available document,
   path, date and link evidence. It batches to the model's limits, unions validated same-draft IDs and keeps
-  the first accepted comparison. A failed batch cannot replace saved relations with partial results.
+  the first validated endpoint for each comparison side, filling missing sides from later batches and noting
+  conflicts. A failed batch cannot replace saved relations with partial results.
 - **Drafts form families** (`families.ts`) from same-document relations, not name or folder rules. Reports from
   distinct periods stay separate. A person's links override automatic grouping. Missing drafts stay listed
   with their clues, and a person's current choice is marked while its draft is present.

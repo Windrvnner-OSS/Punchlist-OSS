@@ -179,7 +179,7 @@ export class ReportSweeps {
   private sweeping = new Map<string, { again: boolean }>();
   /** a sweep that failed, waiting to be tried again */
   private retry = new Map<string, ReturnType<typeof setTimeout>>();
-  /** the earliest back-off deadline among a deal's deferred report descriptions */
+  /** the earliest back-off deadline among a deal's deferred report descriptions and relation reads */
   private deferred = new Map<string, { at: number; timer: ReturnType<typeof setTimeout> }>();
   /** sweeps of a deal that failed in a row, which space out the next try */
   private fails = new Map<string, number>();
