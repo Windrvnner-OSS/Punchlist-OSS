@@ -155,10 +155,6 @@ export const files: CoverageRow[] = [
     what: 'Read per-firm counts, workstream choices and the total for the chosen filters.',
   },
   {
-    id: 'files#40', command: 'export findings',
-    what: 'Export findings to Excel by status and workstream, with a Reviewed only choice.',
-  },
-  {
     id: 'files#41', command: 'memo',
     what: 'Make the deal memo, showing "Making the deal memo" progress and a Retry notice.',
   },

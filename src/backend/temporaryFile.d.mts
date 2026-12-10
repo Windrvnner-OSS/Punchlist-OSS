@@ -7,8 +7,18 @@ export function replaceFile(target: string, data: string | Uint8Array, options?:
   attempt?: (step: () => void) => void;
   /** the permissions of a newly made file, such as 0o600 for the owner only */
   mode?: number;
+  stage?: string;
 }): void;
 export function placeWithoutReplacing(temporary: string, target: string): void;
+export function copyWithoutReplacing(
+  temporary: string, target: string, options?: {
+    created?: () => void;
+    keepPartial?: boolean;
+    stoppedShort?: (length: number) => void;
+    retainUnflushed?: (fd: number) => void;
+    mode?: number;
+  },
+): void;
 export function makeStagingFolder(parent: string, owner?: string): string;
 
 /** Where a working file that could not be removed is reported; with no argument, back to a process warning. */

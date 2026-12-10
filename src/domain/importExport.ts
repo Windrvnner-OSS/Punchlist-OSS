@@ -2,9 +2,9 @@
  * Spreadsheet import and export, as pure functions over plain tables. Reading and
  * writing the file format itself is the SpreadsheetCodec port's job (LibreOffice in the app).
  */
-import type { Question, Finding, QuestionStatus, Source } from './model';
+import type { Question, QuestionStatus } from './model';
 import { localYmd } from './model';
-import { splitCited, withoutAbsentMarkers } from './cite';
+import { withoutAbsentMarkers } from './cite';
 import { numberParts } from './questionNumber';
 import { isRealDate } from './model';
 import { AI_LABEL, control } from '../control';
@@ -362,30 +362,10 @@ export function questionsSheet(rows: Question[]): (string | number)[][] {
         response, q.respondedBy, q.responded, responseOrigin(q)];
     })];
 }
-/** A person's finding whose title the model wrote (an issues-list point) carries the AI mark on its title (#1063). */
-const personOrigin = (f: Finding) => (f.aiTitle ? `${AI_LABEL} title` : 'Person');
-export function findingsSheet(
-  rows: Finding[], confirmed: (source: Source) => boolean = () => true,
-): (string | number)[][] {
-  // the finding's own words, without the citation markers (the Sources column lists what they point to)
-  const detail = (f: Finding) => f.body.map((p) => splitCited(p, f.sources.length).map((x) => x.text).join('')).join('\n\n');
-  const origin = (f: Finding) => (
-    f.origin === 'ai' ? AI_LABEL : f.origin === 'chat' ? 'From conversation' : personOrigin(f)
-  );
-  // no Reviewed by: a person in the app is never named in a spreadsheet
-  const sources = (f: Finding) => f.sources.filter(confirmed)
-    .map((s) => s.doc + (s.loc ? ` · ${s.loc}` : '')).join('\n');
-  const reviewedOn = (f: Finding) => (f.reviewed ? longDate(f.reviewed.at) : '');
-  return [['Title', 'Detail', 'Workstream', 'Status', 'Raised', 'Origin', 'Reviewed on', 'Sources', 'Note'],
-    ...rows.map((f) => [
-      f.title, detail(f), f.workstream, f.status === 'open' ? 'Open' : 'Closed', longDate(f.raisedAt), origin(f),
-      reviewedOn(f), sources(f), f.note,
-    ])];
-}
 /** Maximum number of characters Excel accepts in one cell. */
 export const EXCEL_CELL_MAX = 32767;
 /**
- * Nothing that goes into a cell of the Q&A log or the findings export may be longer than one Excel cell holds, so an
+ * Nothing that goes into a cell of the Q&A log may be longer than one Excel cell holds, so an
  * export is always whole and comes back unchanged. One rule, checked by the store before anything is
  * saved (see `overLimit`). Typing stops there; the model is told the target, and text it writes that runs over is
  * sent back to be shortened, never cut.
@@ -397,11 +377,11 @@ export const MODEL_TEXT_MAX = Math.floor((EXCEL_CELL_MAX * control.limits.textSh
 export const overTarget = (text: string | readonly string[]): boolean =>
   (typeof text === 'string' ? text : text.join('\n\n')).length > MODEL_TEXT_MAX;
 export const TOO_LONG = `Keep it to at most ${TEXT_MAX.toLocaleString('en-US')} characters, the most one Excel cell holds`;
-/** the name of the first text in a question or finding that would not fit in its export cell, or null */
+/** the name of the first text in a question or finding that exceeds the cell-length limit, or null */
 export function overLimit(kind: string, r: Record<string, unknown>): string | null {
   if (kind !== 'question' && kind !== 'finding') return null;
   for (const [k, v] of Object.entries(r)) if (typeof v === 'string' && v.length > TEXT_MAX) return k;
-  if (kind === 'finding' && Array.isArray(r.body) && r.body.join('\n\n').length > TEXT_MAX) return 'detail';   // the paragraphs share one cell
+  if (kind === 'finding' && Array.isArray(r.body) && r.body.join('\n\n').length > TEXT_MAX) return 'detail';
   return null;
 }
 /** the note that ends an export cell cut to fit the file, so a cut is never silent (`fitCells`) */

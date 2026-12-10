@@ -1,11 +1,11 @@
 // @vitest-environment node
 import { describe, it, expect, vi } from 'vitest';
 import {
-  bareDateColumns, prepareImport, suggestMapping, questionsSheet, findingsSheet,
+  bareDateColumns, prepareImport, suggestMapping, questionsSheet,
 } from '../../src/domain/importExport';
 import { csvCodec } from '../../src/adapters/spreadsheet';
 import { readCsv } from '../../src/domain/sheets';
-import { Finding, Question } from '../../src/domain/model';
+import { Question } from '../../src/domain/model';
 
 const dateMapping = suggestMapping(['Question', 'Received']);
 
@@ -187,35 +187,13 @@ describe('prepareImport', () => {
     const [headings, row] = questionsSheet([q]);
     expect(row[headings.indexOf('Response')]).toBe(prefix + 'The ratio is 1.35x. [1] The reset date is unknown.');
   });
-  it('a findings export names no one in the app: not who reviewed a finding', () => {
-    const f = {
-      title: 'Lock-up differs',
-      body: ['b'],
-      workstream: '',
-      status: 'open',
-      raisedAt: '2026-11-09T10:00:00.000Z',
-      origin: 'human',
-      sources: [],
-      note: '',
-      next: '',
-      reviewed: { by: 'adoe', at: '2026-11-10T10:00:00.000Z' },
-    };
-    const sheet = findingsSheet([f as never]);
-    expect(sheet[0]).not.toContain('Reviewed by');
-    expect(JSON.stringify(sheet)).not.toContain('adoe');
-    expect(sheet[1][6]).toBe('2026-11-10');
-  });
-  it('exports response origin, raised and reviewed dates in UTC in both local time zones', () => {
+  it('exports response origin in UTC in both local time zones', () => {
     const at = '2026-11-09T00:30:00.000Z';
     const dealId = 'd_01HZZZZZZZZZZZZZZZZZZZZZZZ';
     const question = Question.parse({
       id: 'q_01HZZZZZZZZZZZZZZZZZZZZZZZ', dealId, rev: 1, createdAt: at, updatedAt: at, n: 1,
       text: 'Confirm maturities',
       response: 'See Schedule 3', provenance: { origin: 'ai', sources: [], actor: '', at },
-    });
-    const finding = Finding.parse({
-      id: 'f_01HZZZZZZZZZZZZZZZZZZZZZZZ', dealId, rev: 1, createdAt: at, updatedAt: at, raisedAt: at,
-      title: 'Maturity differs', workstream: '', body: ['See Schedule 3'], origin: 'human', reviewed: { by: '', at },
     });
     const datesIn = (localDay: number) => {
       // Auckland sees November 9 at this instant, while Los Angeles sees November 8.
@@ -224,12 +202,7 @@ describe('prepareImport', () => {
       const localYear = vi.spyOn(Date.prototype, 'getFullYear').mockReturnValue(2026);
       try {
         const [questionHeadings, questionRow] = questionsSheet([question]);
-        const [findingHeadings, findingRow] = findingsSheet([finding]);
-        return [
-          questionRow[questionHeadings.indexOf('Response origin')],
-          findingRow[findingHeadings.indexOf('Raised')],
-          findingRow[findingHeadings.indexOf('Reviewed on')],
-        ];
+        return questionRow[questionHeadings.indexOf('Response origin')];
       } finally {
         localDate.mockRestore();
         localMonth.mockRestore();
@@ -237,22 +210,13 @@ describe('prepareImport', () => {
       }
     };
     const auckland = datesIn(9);
-    expect(auckland).toEqual(['AI draft, accepted on 2026-11-09', '2026-11-09', '2026-11-09']);
+    expect(auckland).toBe('AI draft, accepted on 2026-11-09');
     expect(datesIn(8)).toEqual(auckland);
   });
   it('keeps a workstream cell as the log writes it, capitals included (#1059)', () => {
     const m = { ...suggestMapping(['Question', 'Workstream']) };
     const p = prepareImport([['Is the permit issued?', 'legal'], ['Is the PPA signed?', ' Legal ']], m);
     expect(p.rows.map((r) => r.workstream)).toEqual(['legal', ' Legal ']);
-  });
-  it('marks an issues-list finding\'s AI title in the Origin column, as the screen does (#1063)', () => {
-    const base = { body: ['b'], workstream: '', status: 'open', raisedAt: '2026-11-09T10:00:00.000Z', sources: [] };
-    const rows = [
-      { ...base, title: 'Imported', origin: 'human', aiTitle: true },
-      { ...base, title: 'Typed', origin: 'human' },
-      { ...base, title: 'Checked', origin: 'ai' },
-    ];
-    expect(findingsSheet(rows as never).slice(1).map((r) => r[5])).toEqual(['AI title', 'Person', 'AI']);
   });
   it('keeps text as written: leading spaces, trailing line breaks and a question of only spaces', () => {
     const m = suggestMapping(['Number', 'Question', 'Response', 'Submitted by', 'Priority', 'Received']);

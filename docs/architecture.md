@@ -102,7 +102,7 @@ are read and applied in batches, with one state publication per batch.
   `IndexingProgress` (how far a deal's indexing and review have got), `IndexDeal`
   (whether the start of indexing was taken), `LookForNewDocuments` (how the run that a look starts ended),
   `SearchDeal` (a page of one deal's hits),
-  `ExportFindings` and `ExportQuestions` (written path, row count, ordered record IDs and cut cells),
+  `ExportQuestions` (written path, row count, ordered record IDs and cut cells),
   `ExportItems` (written path and item count, excluding the template's padding rows),
   `RetryQaLog` (retry the linked log immediately), and a preview and an apply for each import:
   `PreviewQaImport`/`ApplyQaImport`, `PreviewIssuesList`/`ApplyIssuesList`,
