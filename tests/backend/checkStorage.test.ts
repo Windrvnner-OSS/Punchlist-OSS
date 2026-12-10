@@ -148,7 +148,7 @@ it('classifies an unread repository Result as a Punchlist folder fault (#457)', 
   const { ai } = setup((call) => {
     vi.spyOn(repo, 'list').mockResolvedValueOnce(fail({ kind: 'unreachable', reason: 'punchlistFolder', message }));
     return { items: itemsIn(call).map((item) => ({
-      id: item.tag, result: 'finding', title: 'Unsigned credit agreement', body: ['As the item requires. [1]'],
+      id: item.tag, result: 'finding', title: 'Unsigned credit agreement', body: ['As the item requires. [^1]'],
       sources: OK(call).where,
     })) };
   }, { d1: [source] }, {

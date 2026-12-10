@@ -82,7 +82,7 @@ const standard = (c: Call) => ({ items: recordMatches(c.prompt).map((m) => {
   const where = [{ doc: path.startsWith('Attachments/') ? path : doc, page: 2, quote: 'As the item requires.' }];
   return planted.has(m[1])
     ? {
-      id: m[1], result: 'finding', title: `${m[2]} differs`, workstream: 'Legal', body: [`It differs in ${path}. [1]`],
+      id: m[1], result: 'finding', title: `${m[2]} differs`, workstream: 'Legal', body: [`It differs in ${path}. [^1]`],
       sources: where,
     }
     : { id: m[1], result: 'ok', where };
@@ -131,7 +131,7 @@ async function expectAttachmentFindings(repo: ReturnType<typeof setup>['repo'], 
   for (const item of expected) {
     const rec = attachments.find((doc) => doc.name === nameOf(subjectOf(item.text)))!;
     const finding = byTitle.get(`${item.text} differs`);
-    expect(finding?.body).toEqual([`It differs in Attachments/${rec.name}. [1]`]);
+    expect(finding?.body).toEqual([[`It differs in Attachments/${rec.name}.`, { cite: 1, before: ' ' }]]);
     expect(finding?.sources.map((source) => source.docId)).toEqual([rec.docId]);
   }
 }

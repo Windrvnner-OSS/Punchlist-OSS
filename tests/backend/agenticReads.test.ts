@@ -144,7 +144,7 @@ describe('a memo risk whose finding already names a full call of documents', () 
     };
     const reply = (c: Call) => (c.prompt.includes('Rate each')
       ? { ratings: [{ id: 'f_1', rating: 'High' }] }
-      : { paragraphs: ['A solar project.'], body: ['The ratio is 1.25x. [1]'], sources: [] });
+      : { paragraphs: ['A solar project.'], body: ['The ratio is 1.25x. [^1]'], sources: [] });
     const s = setup(reply, recs, { width: 2, agent: broken });
     await deal(s.repo);
     const sources = [CREDIT, NOTICE].map((d) => ({ doc: d.name, loc: 'p. 1', docId: d.docId }));
