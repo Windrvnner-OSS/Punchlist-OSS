@@ -68,7 +68,7 @@ function pointId(
   }
 }
 
-/** The finding a new point makes: it keeps the repeat count that gave its id, so removal can tell it is the list's (#1608). */
+/** The finding a new point makes. It keeps the repeat count behind its id (#1608). */
 function madeFinding(
   made: { id: string; repeat: number },
   from: { dealId: string; mark: ListPoint; p: { title: string; workstream: string }; at: string;
