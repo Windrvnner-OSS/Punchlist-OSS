@@ -1,9 +1,11 @@
-import { uploadNotice, type ExcludedSources } from './checklistLosses';
+import { uploadNotice, type ExcludedSources, type SourceLoss } from './checklistLosses';
 import { asData } from './documentData';
 import { familyBlock, visibleFamily } from './familyClues';
 import type { DocRecord } from './documents';
 import type { Family } from './families';
-import type { PresenceCheck } from './presence';
+import { sourceKey, type PresenceCheck } from './presence';
+
+export { sourceKey } from './presence';
 
 export const SOURCE_GONE = 'source-gone';
 
@@ -64,7 +66,6 @@ export type Preparation = {
   required?: ReadonlySet<string>;
   excluded?: ExcludedSources;
 };
-export const sourceKey = (dealId: string, docId: string) => `${dealId}/${docId}`;
 /** Use the same dispatch result for files, handles, and reply acceptance. */
 export function preparedPresent(preparation: Preparation | undefined, dealId: string, docId: string): boolean {
   const key = sourceKey(dealId, docId);
@@ -139,27 +140,7 @@ export async function confirmPrepared<T extends PreparedInput>(
   const excluded = [...(prepared.excluded?.keys() ?? [])];
   const gone = new Set([...lost, ...excluded]);
   if (!gone.size) return input;
-  const allGone = !surviving.length
-    || (prepared.sources.some(({ file }) => file !== undefined) && surviving.every(({ file }) => file === undefined));
-  if (!lost.size && allGone && input.files?.length) {
-    const losses = excluded.flatMap((key) => prepared.excluded?.get(key) ?? []);
-    if (losses.length === 1) throw losses[0].reason;
-    if (losses.length) {
-      const reason = losses.map(uploadNotice).join(' ');
-      throw new AggregateError(losses.map(({ reason }) => reason), `Could not be checked: ${reason}`);
-    }
-  }
-  const requiredGone = [...lost].some((key) => prepared.required?.has(key));
-  const seenGone = input.conversation && [...lost].some((key) => !alreadyMissing?.has(key));
-  if (lost.size && (allGone || requiredGone || seenGone)) {
-    const losses = allGone ? excluded.flatMap((key) => prepared.excluded?.get(key) ?? []) : [];
-    const reason = [...new Set(prepared.missing.values()), ...losses.map(uploadNotice)].join(' ');
-    const message = `Could not be checked: ${reason}`;
-    const error = losses.length ? new AggregateError(losses.map(({ reason }) => reason), message) : new Error(message);
-    throw Object.assign(error, {
-      code: SOURCE_GONE, retryable: false, allGone,
-    });
-  }
+  refuseIncompleteDispatch(input, prepared, lost, surviving, excluded, alreadyMissing);
   const left = new Set(surviving.map(({ file }) => file));
   const goneFiles = new Set(prepared.sources
     .filter(({ dealId, rec }) => gone.has(sourceKey(dealId, rec.docId))).map(({ file }) => file));
@@ -179,6 +160,36 @@ export async function confirmPrepared<T extends PreparedInput>(
   };
   const results = input.results?.map((result) => ({ ...result, text: project(result.text) }));
   return { ...input, files, prompt: project(input.prompt), ...(results ? { results } : {}) };
+}
+
+function refuseIncompleteDispatch(
+  input: PreparedInput, prepared: Preparation, lost: ReadonlySet<string>, surviving: PreparedSource[],
+  excluded: string[], alreadyMissing?: ReadonlySet<string>,
+): void {
+  const allGone = !surviving.length
+    || (prepared.sources.some(({ file }) => file !== undefined) && surviving.every(({ file }) => file === undefined));
+  const losses = allGone ? excluded.flatMap((key) => prepared.excluded?.get(key) ?? []) : [];
+  if (!lost.size && allGone && input.files?.length) refuseExcludedSources(losses);
+  const requiredGone = [...lost].some((key) => prepared.required?.has(key));
+  const seenGone = input.conversation && [...lost].some((key) => !alreadyMissing?.has(key));
+  if (lost.size && (allGone || requiredGone || seenGone)) {
+    const missing = [...new Set(prepared.missing.values())];
+    throw Object.assign(unavailableEvidenceError(losses, missing), {
+      code: SOURCE_GONE, retryable: false, allGone,
+    });
+  }
+}
+
+// #417: An attachment-only dispatch cannot proceed after every upload was excluded.
+function refuseExcludedSources(losses: SourceLoss[]): void {
+  if (losses.length === 1) throw losses[0].reason;
+  if (losses.length) throw unavailableEvidenceError(losses);
+}
+
+function unavailableEvidenceError(losses: SourceLoss[], missing: string[] = []): Error {
+  const reason = [...missing, ...losses.map(uploadNotice)].join(' ');
+  const message = `Could not be checked: ${reason}`;
+  return losses.length ? new AggregateError(losses.map(({ reason }) => reason), message) : new Error(message);
 }
 
 /** #1430: a paired comparison needs its clean draft, attached when this request was to send it. */

@@ -3,6 +3,9 @@ import { placeKey, type Journal } from './documentJournal';
 import type { DocPlace, DocRecord, Listed } from './documents';
 import type { Fingerprint } from './fingerprintFile';
 
+/** A source's identity within a deal, independent of its store or local path. */
+export const sourceKey = (dealId: string, docId: string) => `${dealId}/${docId}`;
+
 export type PresenceCheck = { present: string[]; missing: { docId: string; reason: string }[] };
 
 /** The original local file vanished before its bytes could be read, not a provider refusal. */

@@ -1,12 +1,11 @@
 import { causeOf } from './aiFailure';
-import { sourceKey } from './presentSources';
+import { sourceKey } from './presence';
 /** #417: Keep the original tagged upload failure under the document's deal-scoped identity. */
-type SourceLoss = { kind: 'upload'; name: string; reason: unknown };
+export type SourceLoss = { kind: 'upload'; name: string; reason: unknown };
 export type SourceLossLedger = Map<string, SourceLoss[]>;
 
 export function recordUploadLoss(ledger: SourceLossLedger, key: string, loss: SourceLoss): void {
   const previous = ledger.get(key) ?? [];
-  if (previous.some(({ reason }) => reason === loss.reason)) return;
   ledger.set(key, [...previous, loss]);
 }
 
