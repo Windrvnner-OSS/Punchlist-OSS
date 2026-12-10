@@ -4,7 +4,9 @@ import { expect, it, vi } from 'vitest';
 import { indexAll, pdf, pc, put, tmp, val } from './docsKit';
 import { processTimeout } from '../deadlines';
 import { fileProperties } from '../../src/backend/fileProperties';
+import { readZip, writeZip } from '../../src/backend/zipParts';
 import { type ErrorNote, installErrorNotes } from '../../src/ports/errorNotes';
+import { notesWithProperties, parts } from './propertyKit';
 
 const failure = vi.hoisted(() => ({ target: undefined as Uint8Array | undefined, destroy: false }));
 vi.mock('pdfjs-dist/legacy/build/pdf.mjs', async (original) => {
@@ -60,6 +62,25 @@ it('retries failed PDF properties on the next look at 500 unchanged documents', 
     failure.target = undefined;
   }
 }, Math.max(processTimeout, 120_000));
+
+it('keeps intact Office properties and settles when one deflate stream is truncated', async () => {
+  const root = tmp();
+  const vdr = path.join(root, 'vdr');
+  const zip = readZip(notesWithProperties());
+  const core = zip.entries.find(({ name }) => name === 'docProps/core.xml')!;
+  core.data = core.data.subarray(0, -6);
+  core.size = core.data.length;
+  put(vdr, 'Agreement.docx', writeZip(zip));
+  const office = pc(root, 'office');
+  await indexAll(office, vdr);
+  const nextLook = val(await office.docs.freshen!('d1'));
+  await office.docs.settled('d1');
+  expect.soft(office.docs.records('d1').find(({ name }) => name === 'Agreement.docx')?.properties).toEqual({
+    'docProps/app.xml': parts['docProps/app.xml'],
+    'docProps/custom.xml': parts['docProps/custom.xml'],
+  });
+  expect(nextLook).toBe('same');
+});
 
 it('keeps both errors when PDF metadata reading and cleanup fail', async () => {
   const bytes = pdf('Facility agreement');

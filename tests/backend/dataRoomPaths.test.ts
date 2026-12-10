@@ -119,15 +119,15 @@ it('Placing one folder keeps other saved rules', async () => {
 
   const damaged = '{"original":';
   files.write('folders.json', damaged);
-  const read = files.read;
-  const blocked = vi.spyOn(files, 'read').mockImplementation((name) => {
-    if (name === 'folders.json') throw new Error('Mapping read refused');
-    return read(name);
+  const readBytes = files.readBytes;
+  const blocked = vi.spyOn(files, 'readBytes').mockImplementation((name) => {
+    if (name === 'folders.json') throw new Error('EACCES: permission denied, read');
+    return readBytes(name);
   });
   try {
     await expect(folderPlacement(options).placeFolders(selected)).rejects.toMatchObject({
       message: expect.stringContaining('folders.json'),
-      cause: expect.objectContaining({ message: 'Mapping read refused' }),
+      cause: expect.objectContaining({ message: 'EACCES: permission denied, read' }),
     });
   } finally {
     blocked.mockRestore();
@@ -183,18 +183,18 @@ it('reports a saved placement as placed even when writing its derived rule is re
 it.each(['folders.json', 'folder-rules.json'])('names %s when its saved data cannot be read', async (name) => {
   const root = tmp();
   const files = nodeFolder(root);
-  const read = files.read;
+  const readBytes = files.readBytes!;
   files.write(name, 'Saved data');
-  const local = { ...files, read: (file: string) => {
+  const local = { ...files, readBytes: (file: string) => {
     if (file === name) throw new Error('EIO: input/output error, read');
-    return read(file);
+    return readBytes(file);
   } };
   const placements = folderPlacement({ local, folders: async () => [], here: () => false, same: () => false });
   await expect(placements.findFolders([])).rejects.toMatchObject({
     message: expect.stringContaining(path.join(root, name)),
     cause: expect.objectContaining({ message: 'EIO: input/output error, read' }),
   });
-  expect(read(name)).toBe('Saved data');
+  expect(files.read(name)).toBe('Saved data');
 });
 
 it('names the folder placements file when saving is refused', () => {

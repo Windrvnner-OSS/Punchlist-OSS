@@ -16,8 +16,9 @@ export function propertiesOfOffice(parts: ZipPackage): FileProperties {
       const content = partText(parts, part);
       if (content !== null) properties[part] = content;
     } catch (error) {
-      // Only a confirmed data defect leaves the other parts available as the final result (#1800).
-      if ((error as { code?: string } | null)?.code !== 'Z_DATA_ERROR') throw error;
+      // A complete raw inflate call cannot recover from malformed or truncated input (#1800).
+      const code = (error as { code?: string } | null)?.code;
+      if (code !== 'Z_DATA_ERROR' && code !== 'Z_BUF_ERROR') throw error;
       noted(error, 'reading a damaged property part');
     }
   }
