@@ -1,7 +1,8 @@
 import { z } from 'zod';
-import { chained, expected, isKind } from '../domain/errors';
+import { chained, isKind } from '../domain/errors';
 import { errorChainTextWithModel } from '../domain/result';
 import { noted } from '../ports/errorNotes';
+import { PendingEffectAttempts } from './pendingEffectAttempts';
 import type { nodeFolder } from './nodeFolder';
 import { parsePublishedName, publishedName, readSealedSave, type SealedSave } from './sealedSave';
 
@@ -21,8 +22,6 @@ export type PendingSave = Omit<State, 'bytes'> & { sealed: SealedSave };
 type PrivateFolder = Pick<ReturnType<typeof nodeFolder>,
   'read' | 'list' | 'publishExclusiveBytes' | 'readPublishedBytes' | 'writeDurable' | 'removeDurable' |
   'publishedHint' | 'sweepWorkingFiles'>;
-
-const effectAttempt = (claim: SealedSave) => `effect-attempt.${claim.saveId}`;
 
 function draftName(id: string) {
   if (!/^[A-Za-z0-9_-]+$/.test(id)) throw new Error('Invalid save ID');
@@ -70,7 +69,10 @@ export class PendingSaves {
 
   readonly ready: Promise<void>;
 
+  readonly effects: PendingEffectAttempts;
+
   constructor(private readonly folder: PrivateFolder, private readonly binding: string) {
+    this.effects = new PendingEffectAttempts(folder);
     this.ready = folder.sweepWorkingFiles().catch((error) => noted(error, 'Sweeping private recovery temps'));
   }
 
@@ -210,31 +212,6 @@ export class PendingSaves {
     } catch (failure) {
       throw chained(`Keeping ${status} recovery state for ${saved.sealed.saveId}`, failure);
     }
-  }
-
-  /** A crash after this reservation can never authorize another dispatch from this journal. */
-  reserveEffect(claim: SealedSave): boolean {
-    try {
-      this.folder.publishExclusiveBytes(effectAttempt(claim), claim.bytes);
-      return true;
-    } catch (error) {
-      expected(error, 'EEXIST');
-      return false;
-    }
-  }
-
-  effectStatus(claim: SealedSave): 'done' | 'held' | 'ready' {
-    const attempt = effectAttempt(claim);
-    if (claim.bytes.equals(this.folder.readPublishedBytes(`${attempt}.done`) ?? Buffer.alloc(0))) return 'done';
-    return this.folder.readPublishedBytes(attempt) === null ? 'ready' : 'held';
-  }
-
-  finishEffect(claim: SealedSave): void {
-    this.folder.publishExclusiveBytes(`${effectAttempt(claim)}.done`, claim.bytes);
-  }
-
-  releaseRefusedEffect(claim: SealedSave): void {
-    this.folder.removeDurable(effectAttempt(claim));
   }
 
   retire(saved: PendingSave): void {

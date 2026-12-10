@@ -2,7 +2,9 @@ import { chained } from '../domain/errors';
 import { samePerson } from '../domain/names';
 import { errorChainTextWithModel } from '../domain/result';
 import { noted } from '../ports/errorNotes';
-import type { ConversationDelivery, ConversationFollowUp } from '../ports/conversations';
+import type {
+  ConversationDelivery, ConversationFollowUp, FollowUpOutcome, FollowUpStatus,
+} from '../ports/conversations';
 import { PendingSaves, type PendingSave } from './pendingSaves';
 import type { SealedSave } from './sealedSave';
 import { SharedFolderAdapter } from './sharedFolderAdapter';
@@ -131,17 +133,19 @@ export class ConversationDeliveryLog {
     return [...this.followUpsBySave.values()].filter(({ by }) => samePerson(by, person));
   }
 
-  followUpStatus(id: string, effect: string) {
+  followUpStatus(id: string, effect: string): FollowUpStatus {
     const key = JSON.stringify([id, effect]);
-    if (this.finishedFollowUps.has(key)) return 'done';
+    if (this.finishedFollowUps.has(key)) return { kind: 'done' };
     const status = this.adapter.effectStatus(id, effect);
-    if (status === 'done') this.finishedFollowUps.add(key);
+    if (status.kind === 'done') this.finishedFollowUps.add(key);
     return status;
   }
 
-  async dispatchFollowUp(person: string, id: string, effect: string, run: () => Promise<void>, ready: () => boolean) {
+  async dispatchFollowUp(
+    person: string, id: string, effect: string, run: () => Promise<FollowUpOutcome>, ready: () => boolean,
+  ) {
     const job = this.followUpsBySave.get(id);
-    return !!job && samePerson(job.by, person) && this.adapter.dispatch(id, effect, run, true, ready);
+    return !!job && samePerson(job.by, person) && this.adapter.dispatchFollowUp(id, effect, run, ready);
   }
 
   status(person: string): ConversationDelivery {

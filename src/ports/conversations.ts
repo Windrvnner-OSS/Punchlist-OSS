@@ -75,14 +75,20 @@ export type ConversationFollowUp = {
   replaces: ConversationEvent;
 };
 
+export type FollowUpOutcome = { kind: 'applied' } | { kind: 'refused'; cause: unknown };
+export type FollowUpStatus =
+  | { kind: 'done' }
+  | { kind: 'ready'; cause?: string }
+  | { kind: 'held'; cause: string };
+
 type ConversationThreads = Record<string, KeptMessage[]>;
 type ConversationSuggestions = Record<string, SuggestedEntry[]>;
 
 export interface ConversationStore {
   followUps?(): ConversationFollowUp[];
-  followUpStatus?(id: string, effect: 'taken' | 'suggestions'): 'done' | 'held' | 'ready';
+  followUpStatus?(id: string, effect: 'taken' | 'suggestions'): FollowUpStatus;
   dispatchFollowUp?(
-    id: string, effect: 'taken' | 'suggestions', run: () => Promise<void>, ready: () => boolean,
+    id: string, effect: 'taken' | 'suggestions', run: () => Promise<FollowUpOutcome>, ready: () => boolean,
   ): Promise<boolean>;
   history?(key: string, refresh?: boolean): Promise<Result<ConversationHistory[]>>;
   delivery?(): ConversationDelivery;

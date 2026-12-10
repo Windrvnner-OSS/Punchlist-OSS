@@ -202,9 +202,14 @@ function watchLog(poll: () => boolean, pollMs: number) {
 }
 
 function readyFollowUps(replay: ConversationReplay, delivery: ConversationDeliveryLog, person: string) {
+  // A release permits the next resume. It isn't itself a reason to run a failed model again on every idle poll.
+  const newlyReady = (id: string, effect: string) => {
+    const status = delivery.followUpStatus(id, effect);
+    return status.kind === 'ready' && status.cause === undefined;
+  };
   return delivery.followUps(person).some((job) => replay.provesFollowUp(job) && (
-    (job.input.taken.length > 0 && delivery.followUpStatus(job.id, 'taken') === 'ready') ||
-    (job.input.suggestions.length > 0 && delivery.followUpStatus(job.id, 'suggestions') === 'ready')
+    (job.input.taken.length > 0 && newlyReady(job.id, 'taken')) ||
+    (job.input.suggestions.length > 0 && newlyReady(job.id, 'suggestions'))
   ));
 }
 
@@ -278,7 +283,8 @@ function followUpPort(
     followUps: () => delivery.followUps(options.user()),
     followUpStatus(id, effect) {
       const job = delivery.followUps(options.user()).find((item) => item.id === id);
-      return job && replay.provesFollowUp(job) ? delivery.followUpStatus(id, effect) : 'held';
+      return job && replay.provesFollowUp(job) ? delivery.followUpStatus(id, effect)
+        : { kind: 'held', cause: 'The exact completion and its pending predecessor are not verified.' };
     },
     async dispatchFollowUp(id, effect, run, ready) {
       const person = options.user();

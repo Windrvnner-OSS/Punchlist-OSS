@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { chained, expected, isKind } from '../domain/errors';
+import type { FollowUpOutcome } from '../ports/conversations';
 import { noted } from '../ports/errorNotes';
 import { bytePlacementPhase, stoppedShortLength } from './publishedBytes';
 import type { nodeFolder } from './nodeFolder';
@@ -305,12 +306,16 @@ export class SharedFolderAdapter {
   }
 
   dispatch(
-    id: string, effect: string, run: () => void | Promise<void>, receipt = false, ready?: () => boolean,
+    id: string, effect: string, run: () => void | Promise<void>,
   ): boolean | Promise<boolean> {
-    return this.effects.dispatch(id, effect, run, receipt, ready);
+    return this.effects.dispatch(id, effect, run);
   }
 
-  effectStatus(id: string, effect: string): 'done' | 'held' | 'ready' {
+  dispatchFollowUp(id: string, effect: string, run: () => Promise<FollowUpOutcome>, ready: () => boolean) {
+    return this.effects.dispatchFollowUp(id, effect, run, ready);
+  }
+
+  effectStatus(id: string, effect: string) {
     return this.effects.effectStatus(id, effect);
   }
 
