@@ -34,7 +34,8 @@ verdict, and no criteria in your own words.
 >   The lint rule in `scripts/grit/keep-the-error.grit` cannot see an error replaced by fixed text after a status
 >   check, or a credential left in an error message: read those by hand.
 > - Tests: for a code change, each criterion has a test that fails without the change. A test the diff removes,
->   skips, weakens, or pads with a longer timeout counts as the regression it hides.
+>   skips, weakens, or pads with a longer timeout counts as the regression it hides. The `processTimeout`
+>   deadline that `docs/development.md` prescribes for real-disk and subprocess tests is not padding.
 > - Privacy: UI screens name no vendor (the service name and AI label come from the control file), and nothing
 >   names a person, firm, or deployment.
 >   Never read `.env` or `~/.config/`, and run the live model tests only when asked for.
