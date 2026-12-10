@@ -59,9 +59,9 @@ const WRITES_AND_KEEPS: Limit[] = [
   ['limits.historyTurns', 6, 1, null],
 ];
 
-const at = (c: Control, path: string): number => {
+const at = (c: Control, path: string): unknown => {
   const [group, key] = path.split('.');
-  return (c as unknown as Record<string, Record<string, number>>)[group][key];
+  return (c as unknown as Record<string, Record<string, unknown>>)[group][key];
 };
 const withValue = (path: string, value: number): Control => {
   const [group, key] = path.split('.');
@@ -125,4 +125,34 @@ describe('the launcher deadline', () => {
       expect.stringMatching(/^timings\.hostStart must be/),
     ]);
   });
+});
+
+it.each([
+  ['timings.busyFileWaits', [25, 50, 100, 200, 300, 400]],
+  ['timings.busyFileRest', 10 * SECOND],
+  ['timings.heldSaveSettle', 15 * MINUTE],
+  ['timings.draftGiveUp', 15 * MINUTE],
+  ['timings.folderWatchStuck', 10 * MINUTE],
+  ['timings.attachmentGrace', 10 * MINUTE],
+  ['timings.attachmentRetry', 30 * SECOND],
+  ['limits.meaningCacheBytes', 384 * 1024 * 1024],
+  ['limits.meaningIngestBatch', 32],
+  ['limits.convertedWorkbooksKept', 2],
+  ['limits.searchMemoMax', 50],
+  ['limits.searchMemoKept', 25],
+  ['limits.briefCacheMax', 100],
+  ['limits.briefCacheKept', 50],
+  ['limits.trackedChangesKept', 50],
+  ['limits.workstreamReplyTokens', 16],
+  ['limits.journalSlack', 50],
+  ['limits.folderWatchFailedPolls', 30],
+] as const)('%s preserves its shipped default and has a note', (path, shipped) => {
+  expect(at(control, path)).toEqual(shipped);
+  expect(notes[path]).toMatch(/\S/);
+});
+
+it('rejects a busy-file wait that cannot be used as a timer delay', () => {
+  const changed = structuredClone(control);
+  Object.assign(changed.timings, { busyFileWaits: [25, 2 ** 31] });
+  expect(checkControl(changed)).toEqual([expect.stringMatching(/^timings\.busyFileWaits must /)]);
 });

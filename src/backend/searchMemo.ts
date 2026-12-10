@@ -247,8 +247,8 @@ export function hasMainSource(
 
 export function rememberDeal<Value>(deals: Map<string, Value>, dealId: string, value: Value): Value {
   deals.set(dealId, value);
-  if (deals.size > 50) {
-    for (const id of [...deals.keys()].slice(0, -25)) deals.delete(id);
+  if (deals.size > control.limits.searchMemoMax) {
+    for (const id of [...deals.keys()].slice(0, -control.limits.searchMemoKept)) deals.delete(id);
   }
   return value;
 }

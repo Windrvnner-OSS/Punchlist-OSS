@@ -42,7 +42,6 @@ import type {
 } from '../ports';
 import type { Folder as DealFolder } from '../domain/model';
 import type { Folder } from './logRepository';
-import { BUSY_WAITS, REST_MS } from './nodeFolder';
 import { sleep } from './sleep';
 import type { SendOutcome, StoreKeeper, WantedDoc } from './storeKeeper';
 import { pdfLook, pdfPages, shortExt, type Converter, type ConvertInfo, type ChangeList } from './convert';
@@ -247,7 +246,7 @@ async function listChanges(
   try {
     const changes = await read.serially(() => read.list(read.file));
     kept.set(docId, changes);
-    if (kept.size > 50) kept.delete(kept.keys().next().value as string);
+    if (kept.size > control.limits.trackedChangesKept) kept.delete(kept.keys().next().value as string);
     return ok(changes);
   } catch (error) {
     return failedWith(`The changes in ${name} could not be read`, error);
@@ -681,12 +680,13 @@ export function nodeDocuments(o: DocumentsOptions) {
   async function hashWaiting(abs: string): Promise<string | null> {
     const failed: { code?: string } = {}; let h = hashOf(abs, undefined, failed);
     if (h !== null || !ONE_FILE.includes(failed.code ?? '') || Date.now() < (resting.get(abs) ?? 0)) return h;
-    for (const ms of BUSY_WAITS) {
+    for (const ms of control.timings.busyFileWaits) {
       await sleep(ms); failed.code = undefined; h = hashOf(abs, undefined, failed);
       if (h !== null) { resting.delete(abs); return h; }
       if (!ONE_FILE.includes(failed.code ?? '')) return null;
     }
-    resting.set(abs, Date.now() + REST_MS); return null;
+    resting.set(abs, Date.now() + control.timings.busyFileRest);
+    return null;
   }
   async function recordMove(dealId: string, d: DocRecord, folder: string, file: Listed, updateRecord: boolean) {
     if (!updateRecord) return;

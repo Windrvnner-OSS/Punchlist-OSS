@@ -424,6 +424,24 @@ The app keeps up to `limits.storedFiles` (500 by default) of its own files and r
 | `timings.hostStart` | Launcher wait before ending a host (5 minutes, plus `timings.hostHello`). |
 | `timings.hostStopGrace` | Time past `timings.modelWait` a stopping host gives running work before exit (30 seconds). |
 | `limits.fingerprintBytes` | Most the file fingerprint cache holds, in bytes (default 100,000,000). The oldest go first. |
+| `limits.meaningCacheBytes` | Total bytes of document vectors cached for meaning search (default 384 MiB). |
+| `limits.meaningIngestBatch` | Meaning search windows sent before waiting for acknowledgment (default 32). |
+| `limits.convertedWorkbooksKept` | Workbook conversions kept for repeat reads and imports (default 2). |
+| `limits.searchMemoMax` | Deal search memos allowed before trimming (default 50). |
+| `limits.searchMemoKept` | Deal search memos kept after trimming (default 25, at most `limits.searchMemoMax`). |
+| `limits.briefCacheMax` | Deal briefs allowed before trimming (default 100). |
+| `limits.briefCacheKept` | Deal briefs kept after trimming (default 50, at most `limits.briefCacheMax`). |
+| `limits.trackedChangesKept` | Document change listings kept for repeat reads (default 50). |
+| `limits.workstreamReplyTokens` | Estimated reply tokens per workstream item for sizing requests (default 16). |
+| `limits.journalSlack` | Extra journal entries allowed before pruning eligible entries (default 50). |
+| `limits.folderWatchFailedPolls` | Consecutive failed polls before the watcher stops following a scan (default 30). |
+| `timings.busyFileWaits` | Waits before busy-file retries in ms (default 25, 50, 100, 200, 300, 400). |
+| `timings.busyFileRest` | Time a still-busy file is tried only once per access (default 10 seconds). |
+| `timings.heldSaveSettle` | Time an old incomplete save is observed before release (default 15 minutes). |
+| `timings.draftGiveUp` | Time another PC's draft is observed before giving up (default 15 minutes). |
+| `timings.folderWatchStuck` | Time the watcher follows a scan without progress (default 10 minutes). |
+| `timings.attachmentGrace` | Time a send can wait for attachments to sync (default 10 minutes). |
+| `timings.attachmentRetry` | Wait before retrying an attachment carry (default 30 seconds). |
 
 `timings.hostStart` must exceed twice `timings.modelWait` so both start-up model requests can time out
 without the launcher ending the host.

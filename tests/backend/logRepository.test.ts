@@ -2043,6 +2043,19 @@ describe('pending ownership storage failures', () => {
   }
 });
 
+const heldSave = vi.hoisted(() => ({ settle: 15 * 60_000 }));
+
+vi.mock('../../src/control', async (original) => {
+  const actual = await original<typeof import('../../src/control')>();
+  return {
+    ...actual,
+    control: {
+      ...actual.control,
+      timings: { ...actual.control.timings, get heldSaveSettle() { return heldSave.settle; } },
+    },
+  };
+});
+
 describe('changes held back until what they were built on arrives', () => {
   const q = (id: string, t: string, number = 1) => ({ kind: 'question' as const, id, data: { id, dealId: 'd1', text: t, number } });
   const copyAll = (from: Mem, to: Mem) => { for (const [n, t] of from.files) to.files.set(n, t); };
@@ -2104,6 +2117,25 @@ describe('changes held back until what they were built on arrives', () => {
     // should the lost change turn up after all, the choice settles as if it had come first
     await release(); const after = val(await D.sync()); expect(after.clashes).toEqual([]); expect(await texts(D, 'q1')).toEqual(['edited again on the laptop']);
     expect((await D.transaction({ writes: [], purgeDeal: 'd1' })).ok).toBe(true);
+  });
+
+  it('observes an old incomplete save for the configured settle time', async ({ onTestFinished }) => {
+    const { A } = await relay(laptopEdits);
+    heldSave.settle = 100;
+    onTestFinished(() => { heldSave.settle = 15 * 60_000; });
+    let now = Date.parse(clock()) + 2 * 24 * 60 * 60_000;
+    const repo = new LogRepository({
+      shared: A.shared, local: new Mem(), label: 'Desk', user: () => 'test',
+      clock: () => new Date(now).toISOString(),
+    });
+    await repo.ready();
+    expect(val(await repo.sync()).waiting).toHaveLength(1);
+    now += 99;
+    expect(val(await repo.sync()).waiting).toHaveLength(1);
+    now += 1;
+    const released = val(await repo.sync());
+    expect(released.waiting).toEqual([]);
+    expect(released.clashes?.map(({ id }) => id)).toEqual(['q1']);
   });
 
   it('a write prepared against the older version is refused once the held change lands, and changes nothing', async () => {

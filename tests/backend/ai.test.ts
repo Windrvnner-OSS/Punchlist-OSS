@@ -20,6 +20,7 @@ import {
   searchRoomFiller,
   sentNames,
   setup,
+  sizing,
   SIDE,
   TS,
   val,
@@ -2190,4 +2191,41 @@ it.each(['search', 'read'])('does not send an unpaired comparison through chat %
   const last = s.turns.at(-1)?.prompt;
   expect(last).toContain('Credit Agreement.pdf');
   expect(last).toContain('clean draft');
+});
+
+it('sizes workstream requests using the configured reply estimate and still matches every item', async (context) => {
+  sizing.workstreamReplyTokens = 60;
+  context.onTestFinished(() => { sizing.workstreamReplyTokens = 16; });
+  const service = setup(() => ({ items: [{ n: 'W1', workstream: 'Legal' }] }));
+  service.svc.outputLimit = () => 100;
+  const result = val(await service.ai.matchWorkstreams!({
+    items: [{ text: 'Review the lease' }, { text: 'Read the facility agreement' }], workstreams: ['Legal'],
+  }));
+  expect(service.calls).toHaveLength(2);
+  expect(result.matches).toEqual([{ at: 0, workstream: 'Legal' }, { at: 1, workstream: 'Legal' }]);
+});
+
+it('regenerates older deal briefs after the cache reaches the configured trim point', async (context) => {
+  sizing.briefCacheMax = 2;
+  sizing.briefCacheKept = 1;
+  context.onTestFinished(() => {
+    sizing.briefCacheMax = 100;
+    sizing.briefCacheKept = 50;
+  });
+  const service = setup(() => ({ paragraphs: ['Review the collateral.'] }));
+  for (const [id, title] of [['credit', 'Credit'], ['lease', 'Lease'], ['security', 'Security']]) {
+    await deal(service.repo, id, title);
+    const findingId = `f_${id}`;
+    val(await service.repo.transaction({
+      writes: [{
+        kind: 'finding', id: findingId, expectedRev: null,
+        data: { id: findingId, dealId: id, title, workstream: 'Legal', status: 'open', body: ['Collateral'] },
+      }],
+      index: { dealId: id, add: [{ kind: 'finding', id: findingId }] },
+    }));
+  }
+  for (const id of ['credit', 'lease', 'lease', 'security', 'security', 'lease']) {
+    expect(val(await service.ai.dealBrief!(id)).paragraphs).toEqual(['Review the collateral.']);
+  }
+  expect(service.calls).toHaveLength(4);
 });

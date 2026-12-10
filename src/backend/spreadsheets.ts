@@ -2,6 +2,7 @@
  * Spreadsheets through LibreOffice, shipped in the app: any spreadsheet in (.xlsx, .xlsm, .xls, .xlsb, .ods, .csv),
  * .xlsx out, and the deal memo out as Word and PDF. The app has no spreadsheet library of its own.
  */
+import { control } from '../control';
 import { firstExcelEscapedCharacter } from '../domain/cellText';
 import { codePointLabel } from '../domain/xmlCharacters';
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
@@ -20,9 +21,6 @@ import { editXlsx } from './xlsxEdit';
 import { refusal } from './refusal';
 import { makeStagingFolder } from './temporaryFile.mjs';
 
-/** How many workbooks' converted cells are kept: a paged read of one file, or two being compared, never reconvert. */
-const CONVERTED_KEPT = 2;
-
 async function convertWorkbook(convert: Converter, bytes: Uint8Array, ext: string): Promise<Sheet[]> {
   const dir = makeStagingFolder(os.tmpdir());
   try {
@@ -36,7 +34,7 @@ async function convertWorkbook(convert: Converter, bytes: Uint8Array, ext: strin
 }
 
 export function libreOfficeSheets(convert: Converter): SpreadsheetCodec {
-  const converted = convertedOnce<Sheet[]>(CONVERTED_KEPT);
+  const converted = convertedOnce<Sheet[]>(control.limits.convertedWorkbooksKept);
   const workbookSheets = (bytes: Uint8Array, name: string) => {
     const ext = path.extname(name).toLowerCase() || '.xlsx';
     return converted(bytes, ext, () => convertWorkbook(convert, bytes, ext));

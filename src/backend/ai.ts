@@ -120,7 +120,7 @@ import {
   json, readJson, unfinished, list as listOf, strings, prose, PARAGRAPH_SEAM, int, word, isObject,
 } from './lenient';
 import { listReadPrompt, listReply, readListInParts } from './listReadAi';
-import { matchItems, WORKSTREAM_REPLY_TOKENS } from './workstreamMatchAi';
+import { matchItems } from './workstreamMatchAi';
 import { issuesListReplies, type PairPart, type SortedIssuePoint } from './issuesListReplies';
 import { cutOff, isCutOff, isTooLong, tokensOf, tooLong, TOO_LONG_ASK, UNREAD_REPLY, UNREACHED,
   UNUSABLE_ON_IT, withFewerChanges, type ChangeShare } from './limits';
@@ -2873,7 +2873,10 @@ export function nodeAi(o: AiOptions) {
         paragraphs = await briefParagraphs(open);
       } catch (e) { return failure(e, 'The summary could not be written'); }
       if (!paragraphs.length) return notRead('The summary reply had no paragraphs, even after being asked again.');
-      briefs.set(dealId, { key, paragraphs }); if (briefs.size > 100) briefs = new Map([...briefs].slice(-50));
+      briefs.set(dealId, { key, paragraphs });
+      if (briefs.size > control.limits.briefCacheMax) {
+        briefs = new Map([...briefs].slice(-control.limits.briefCacheKept));
+      }
       return ok({ paragraphs });
     },
     /**
@@ -3044,7 +3047,7 @@ export function nodeAi(o: AiOptions) {
       // cannot be read fails the whole call, so nothing half-asked is shown.
       let fast: string; try { fast = (await models()).fast; } catch (e) { return failure(e, UNREACHED); }
       const size = (items: { text: string }[]) => partSize({
-        cap: control.limits.checklistBatch, out: WORKSTREAM_REPLY_TOKENS, outLimit: outLimit(fast),
+        cap: control.limits.checklistBatch, out: control.limits.workstreamReplyTokens, outLimit: outLimit(fast),
         in: tokensEach(items.map((item) => item.text)), inLimit: inLimit(fast),
       });
       // a reply with no list of items is asked again through the shared retry policy

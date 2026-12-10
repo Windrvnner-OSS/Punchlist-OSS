@@ -77,7 +77,7 @@ import { Undo, changedSince, undoWriteRefusal } from './commands/undo';
 import { COMMANDS } from './commands/all';
 import { lastImport } from './commands/importQuestions';
 import { ConversationThreads } from './storeConversations';
-import { draftWaits, DRAFT_GIVE_UP_MS } from './draftsSeen';
+import { draftWaits } from './draftsSeen';
 import { CheckPolling } from './checkPolling';
 import { CHECK_UNFINISHED, showCheckSummary } from './checking';
 import { runCheck } from './actions/checkEverything';
@@ -146,9 +146,6 @@ const FIELD_SAVES = new Set(['EditQuestionField', 'SetResponse', 'EditDeal', 'Ed
  * interrupted.
  */
 export const ALIVE_MS = 5_000, STALE_MS = 20_000;
-export { DRAFT_GIVE_UP_MS } from './draftsSeen';
-/** the journal may hold this many more settled operations than `limits.undoKept` before the older ones are pruned */
-const JOURNAL_SLACK = 50;
 
 /**
  * The app's own replies to a person's request (a draft's text) are never dropped. One that cannot be written, because
@@ -794,7 +791,7 @@ export class Store {
   private pruning = false;
   private async pruneJournal() {
     const all = Object.values(this.state.ops);
-    if (this.pruning || all.length <= control.limits.undoKept + JOURNAL_SLACK) return;
+    if (this.pruning || all.length <= control.limits.undoKept + control.limits.journalSlack) return;
     this.pruning = true;
     try {
       // each deal's last import stays, however old, for "Undo last import", while the deal does; also while a newer
@@ -1796,7 +1793,7 @@ export class Store {
   /**
    * The pending drafts on a deal that may still be running somewhere, so must not be marked failed: this
    * Store's, another Store's of this PC while that Store is alive, and another PC's (not in this PC's journal) until
-   * this PC has seen it for DRAFT_GIVE_UP_MS. Only drafts this PC started in a Store now gone, or long-abandoned ones,
+   * this PC has seen it for timings.draftGiveUp. Only drafts this PC started in a Store now gone, or abandoned ones,
    * are given up.
    */
   private async recoverDrafts(dealId: string) {
@@ -1847,7 +1844,9 @@ export class Store {
   /** #24: An unavailable first sighting is not an expired draft. Use the existing recovery timer to reread it. */
   private otherPcDraftWaits(dealId: string, ids: string[]): Map<string, number> {
     // a deal not loaded here holds no questions to judge: its stored times are left as they are
-    if (this.state.dealLoad[dealId] !== 'loaded') return new Map(ids.map((id) => [id, DRAFT_GIVE_UP_MS]));
+    if (this.state.dealLoad[dealId] !== 'loaded') {
+      return new Map(ids.map((id) => [id, control.timings.draftGiveUp]));
+    }
     const now = Date.parse(this.services.clock.now());
     try {
       return draftWaits(this.services.local, dealId, ids, now);

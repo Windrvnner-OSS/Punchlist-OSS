@@ -17,6 +17,26 @@ import { processTimeout } from '../deadlines';
 
 vi.setConfig({ testTimeout: processTimeout });
 
+const watchSettings = vi.hoisted(() => ({ failedPolls: 30 }));
+
+vi.mock('../../src/control', async (original) => {
+  const actual = await original<typeof import('../../src/control')>();
+  return {
+    ...actual,
+    control: {
+      ...actual.control,
+      limits: {
+        ...actual.control.limits,
+        get folderWatchFailedPolls() { return watchSettings.failedPolls; },
+      },
+      timings: {
+        ...actual.control.timings,
+        folderWatchStuck: 10,
+      },
+    },
+  };
+});
+
 type Freshen = NonNullable<DocumentService['freshen']>;
 const FOLDERS = [
   { path: 'C:\\Deals\\Proseware\\VDR export', label: 'Data room', files: 900, size: '2.0 GB' },
@@ -203,4 +223,25 @@ it.each([true, false])('records a detached indexing watcher exception once (star
   expect(result?.ok).toBe(started);
   const errors = () => notes.filter(({ text }) => text.includes('Wait for index poll')).map(({ text }) => text);
   await expect.poll(errors).toEqual(['Stand-in (test-model): Wait for index poll: Share disconnected']);
+});
+
+it('stops following at the configured number of consecutive failed polls', async ({ onTestFinished }) => {
+  const { store, dealId } = await readyDeal(() => running);
+  watchSettings.failedPolls = 2;
+  onTestFinished(() => { watchSettings.failedPolls = 30; });
+  const poll = vi.fn(async () => fail({ kind: 'unreachable', message: 'Poll refused' }));
+  store.services.docs.poll = poll;
+  expect(await LookForNewDocuments.run(store, { dealId })).toEqual(ok({ outcome: 'gaveUp' }));
+  expect(poll).toHaveBeenCalledTimes(2);
+});
+
+it('stops after the configured time without indexing progress', async () => {
+  const { store, dealId } = await readyDeal(() => running);
+  let now = 0;
+  vi.spyOn(store, 'now').mockImplementation(() => now);
+  const poll = vi.fn(async () => ok({ folders: [], log: [], done: false, stopped: now >= 20 }));
+  store.services.docs.poll = poll;
+  vi.spyOn(store, 'wait').mockImplementation(async () => { now += 5; });
+  expect(await LookForNewDocuments.run(store, { dealId })).toEqual(ok({ outcome: 'gaveUp' }));
+  expect(now).toBe(15);
 });

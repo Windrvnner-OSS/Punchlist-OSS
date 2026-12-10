@@ -2,6 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type { LockableFolder } from './folder';
+import { control } from '../control';
 import { expected } from '../domain/errors';
 import {
   flushDirectory, flushPublishedDirectory, publishExclusiveBytes, readAndFlushPublished, WriterFlushes,
@@ -11,22 +12,12 @@ import { sweepPrivateSaveTemps } from './startSweep';
 import { notedUnless } from '../ports/errorNotes';
 import { makePrivateFolder, PRIVATE_FILE_MODE, replaceFile } from './temporaryFile.mjs';
 
-/**
- * A sync client or virus scanner can briefly hold a file open on Windows. Retry EBUSY, EPERM and EACCES
- * within the shared wait budget before reporting failure.
- */
-export const BUSY_WAITS = [25, 50, 100, 200, 300, 400];
-/**
- * A file that refused for the whole wait may be read-only for good. Windows also answers with EPERM or EACCES.
- * Reads or writes of that file try once each during this rest. Other files wait as usual.
- */
-export const REST_MS = 10_000;
 const busy = (e: any) => e?.code === 'EBUSY' || e?.code === 'EPERM' || e?.code === 'EACCES';
 /** wait without giving up the thread: the folder's calls return their result, they do not promise it */
 export const pause = (ms: number) => { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms); };
 
 /** Do `step`, tried again after each wait while a file another program holds refuses it; the last refusal is thrown. */
-export function retryWhenBusy<T>(step: () => T, waits = BUSY_WAITS): T {
+export function retryWhenBusy<T>(step: () => T, waits = control.timings.busyFileWaits): T {
   const left = [...waits];
   for (;;) {
     try {
@@ -94,7 +85,10 @@ function truncateFile(file: string, size: number, mode?: number): void {
 }
 
 function restAfterFullWait(name: string, waits: number[], resting: Map<string, number>): void {
-  if (Date.now() >= (resting.get(name) ?? 0) && waits.length) resting.set(name, Date.now() + REST_MS);
+  // A file that refused the whole wait is only tried once per access during its rest.
+  if (Date.now() >= (resting.get(name) ?? 0) && waits.length) {
+    resting.set(name, Date.now() + control.timings.busyFileRest);
+  }
 }
 
 function folderRetry(waits: number[]) {
@@ -187,7 +181,9 @@ function publishedOperations(
   };
 }
 
-export function nodeFolder(dir: string, waits = BUSY_WAITS, access: FolderAccess = 'private'): NodeFolder {
+export function nodeFolder(
+  dir: string, waits = control.timings.busyFileWaits, access: FolderAccess = 'private',
+): NodeFolder {
   const mode = access === 'private' ? PRIVATE_FILE_MODE : undefined;
   if (access === 'private') makePrivateFolder(dir);
   else fs.mkdirSync(dir, { recursive: true });
