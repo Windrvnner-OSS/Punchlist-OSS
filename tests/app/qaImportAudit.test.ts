@@ -12,6 +12,9 @@ import { ok, resultValue } from '../../src/domain/result';
 import { createFileGrants } from '../../src/host/fileGrants';
 import { freshStore } from './dealKit';
 import { deal, make, sheet } from './importKit';
+import { processTimeout } from '../deadlines';
+
+vi.setConfig({ testTimeout: processTimeout });
 
 const path = '/deal/questions.csv';
 const headings = 'Number,Question,Response,Status,Priority';

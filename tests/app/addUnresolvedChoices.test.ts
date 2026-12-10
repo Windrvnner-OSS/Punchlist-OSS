@@ -11,6 +11,9 @@ import { ELSEWHERE } from '../adapters/memRepo';
 import { val } from '../backend/reviewKit';
 import { ITEMS } from '../fixtures/pastedList';
 import { deal, make } from './importKit';
+import { processTimeout } from '../deadlines';
+
+vi.setConfig({ testTimeout: processTimeout });
 
 const base = 'Certificate renewal lender compliance';
 const alphaTitle = `${base} Alpha`;

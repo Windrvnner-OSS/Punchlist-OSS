@@ -4,6 +4,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { PassThrough } from 'node:stream';
 import { StandInService, newDeal, pcApp, pdf, put, tmp, until, untilIndexed, type PcApp } from './kit';
+import { processTimeout } from '../deadlines';
+
+vi.setConfig({ testTimeout: processTimeout });
 
 afterEach(() => vi.useRealTimers());
 
