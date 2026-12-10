@@ -33,7 +33,7 @@ import { chained, withoutSecrets } from '../domain/errors';
 import { classify, errorEnvelope, ModelError } from './modelError';
 import { cutOff as cutOffError, limitsOf } from './limits';
 import {
-  busy, credentialRefused, dropBody, readJsonBody, readTextKeepingDenial, REQUEST_RETRY_FIRST_MS,
+  busy, credentialRefused, dropBody, readJsonBody, readTextKeepingDenial, refusedCredential, REQUEST_RETRY_FIRST_MS,
   retryDelayMs, retrying, shouldRetry, unreadBody,
   retryDroppedRequest, unreachableError,
 } from './requestRetry';
@@ -160,9 +160,7 @@ export function openAiService(o: OpenAiOptions): ModelService {
   ): Promise<Attempt> {
     const { status, ok } = response;
     if (credentialRefused(status) && typeof o.key !== 'string') {
-      dropBody(response);
-      const error = new ModelError(`HTTP ${status}: credential refused`, undefined, { status });
-      return { kind: 'signedOut', error };
+      return { kind: 'signedOut', error: await refusedCredential(response, [token]) };
     }
     const planned = o.route === 'chatgpt'
       ? await planAttempt(response, path === '/responses', signal, report, token) : undefined;
