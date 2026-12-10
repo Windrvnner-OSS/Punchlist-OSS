@@ -14,13 +14,13 @@ import type { SuggestedEntry } from '../../src/domain/suggested';
 import { Mem } from '../adapters/memRepo';
 import { val } from '../backend/reviewKit';
 import { processTimeout } from '../deadlines';
-
-vi.setConfig({ testTimeout: processTimeout, hookTimeout: processTimeout });
 import { deferred } from '../fixtures/deferred';
 import { portfolioQuestions } from '../fixtures/portfolioQuestions';
 import { CreateQuestion } from '../../src/app/commands/questions';
 import { deal, make } from './importKit';
 import { runNoticeAction } from './runNoticeAction';
+
+vi.setConfig({ testTimeout: processTimeout, hookTimeout: processTimeout });
 
 const at = '2026-11-01T00:00:00Z';
 const otherDeal = 'd_01HZZZZZZZZZZZZZZZZ0000099';
