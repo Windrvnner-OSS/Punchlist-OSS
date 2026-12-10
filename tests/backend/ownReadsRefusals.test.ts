@@ -1,6 +1,10 @@
 import { expect, it } from 'vitest';
+import { batchesOf } from '../../src/backend/agentBatches';
 import type { ChecklistItem } from '../../src/backend/ai';
-import { oversizedNotices, recordRowSources, type SourceLossLedger } from '../../src/backend/checklistLosses';
+import {
+  orderedUnitKey, oversizedNotices, recordRowSources, type SourceLossLedger,
+} from '../../src/backend/checklistLosses';
+import { readHandfulPart } from '../../src/backend/handfulParts';
 import { tooLong } from '../../src/backend/limits';
 import { readChecklistHandfuls } from '../../src/backend/ownReads';
 import { doc } from './reviewKit';
@@ -129,4 +133,38 @@ it('tries a different clean with the same comparison after the first tuple is re
   });
   expect((await run(first)).get(row.id)?.kind).toBe('weak');
   expect((await run(second)).get(row.id)?.kind).toBe('ok');
+});
+
+it('keeps the refused order distinct from the same documents in reverse', () => {
+  const first = { dealId: 'd1', rec: doc(1, 'A.pdf') };
+  const second = { dealId: 'd1', rec: doc(2, 'B.pdf') };
+  const refused = new Set([orderedUnitKey([first, second])]);
+  expect(refused.has(orderedUnitKey([second, first]))).toBe(false);
+});
+
+it('continues a settled row on an independently planned clean after its comparison is refused', async () => {
+  const clean = doc(2, 'Clean.pdf');
+  const comparison = doc(3, 'Blackline.pdf');
+  const cleanOf = () => new Map([[comparison.docId, clean]]);
+  const [batch] = batchesOf([candidate, comparison].map((rec) => ({ dealId: 'd1', rec })), cleanOf, 3);
+  const planned = new Map([[row.id, new Set([clean.docId])]]);
+  const required = new Map([[row.id, new Set([comparison.docId])]]);
+  const calls: string[][] = [];
+  const read = readHandfulPart(batch, { items: 1, docs: 2, stuck: 0 }, {
+    planned, required, sent: () => {}, oversized: () => {}, refusal: () => undefined,
+    failed: new Map(), completedOnStop: new Map(),
+  }, async (_items, docs) => {
+    calls.push(docs.map(({ name }) => name));
+    if (docs.includes(comparison)) throw refusal;
+    const { name: doc, docId } = docs[0];
+    return new Map([[row.id, { kind: 'ok', where: [{ doc, docId, loc: 'p. 1' }] }]]);
+  }, () => {});
+  const result = await read([row]);
+  expect(calls).toEqual([['Candidate.pdf'], ['Clean.pdf', 'Blackline.pdf'], ['Clean.pdf']]);
+  expect(result.got.get(0)).toEqual({
+    kind: 'ok', where: [
+      { doc: 'Candidate.pdf', docId: candidate.docId, loc: 'p. 1' },
+      { doc: 'Clean.pdf', docId: clean.docId, loc: 'p. 1' },
+    ],
+  });
 });

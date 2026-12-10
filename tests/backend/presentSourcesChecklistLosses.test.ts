@@ -10,7 +10,7 @@ import { checklistLossesForContext, checklistRun } from '../../src/backend/check
 import { createListedSend } from '../../src/backend/listedSend';
 import { modelDocumentListing } from '../../src/backend/modelDocumentListing';
 import { modelSourceLoading } from '../../src/backend/modelSourceLoading';
-import { confirmPrepared, SOURCE_GONE, sourceKey } from '../../src/backend/presentSources';
+import { confirmPrepared, prepareSources, SOURCE_GONE, sourceKey } from '../../src/backend/presentSources';
 import { collectHandfulPart } from '../../src/backend/handfulParts';
 import { inParts } from '../../src/backend/parts';
 import { docHandle } from '../../src/backend/recordIds';
@@ -398,6 +398,24 @@ it('rejects detached ledger access without caching it in place of the real ledge
   const losses: SourceLossLedger = new Map();
   expect(checklistRun.run({ losses, keep: () => {} }, getLosses)).toBe(losses);
   expect(getLosses()).toBe(losses);
+});
+
+it('does not confirm a previously lost key in one deal when the same record survives in another', async () => {
+  const departed = { dealId: 'd1', rec: { docId: 'duplicate' }, file: 'lost-file' };
+  const inOtherDeal = { ...departed, dealId: 'd2', file: 'other-file' };
+  const preparation = prepareSources([departed, inOtherDeal]);
+  const key = sourceKey(departed.dealId, departed.rec.docId);
+  preparation.checklistMissing = new Map([[key, 'Agreement.pdf left this deal.']]);
+  const confirmed: string[] = [];
+  const result = await confirmPrepared(
+    { files: [departed.file, inOtherDeal.file], preparation, prompt: 'Check both deals' },
+    async (dealId, ids) => {
+      confirmed.push(dealId);
+      return { present: [...ids], missing: [] };
+    }, () => {},
+  );
+  expect(confirmed).toEqual(['d2']);
+  expect(result.files).toEqual([inOtherDeal.file]);
 });
 
 it('does not assign unrelated live losses when no files survive the grouped dispatch', async () => {

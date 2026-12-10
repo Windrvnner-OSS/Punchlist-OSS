@@ -3,7 +3,7 @@ import type { ChecklistItem } from './ai';
 import type { Sent } from './agentKit';
 import type { Checked, Seen } from './ownReads';
 import { linkComparisonUploadLoss, recordLiveLoss, uploadNotice, type SourceLossLedger } from './checklistLosses';
-import { preparedPresent, SOURCE_GONE, sourceKey, type Preparation, type SourceRef } from './presentSources';
+import { keyOf, preparedPresent, SOURCE_GONE, sourceKey, type Preparation } from './presentSources';
 
 /** #417: A dependent notice points to the failed clean upload without recording a second upload failure. */
 function linkDroppedComparisons(preparation: Preparation, ledger: SourceLossLedger): void {
@@ -26,8 +26,6 @@ export type DispatchChecklistInput = {
   ledger: SourceLossLedger;
   ask: (items: ChecklistItem[], using: readonly Sent[]) => Promise<Checked>;
 };
-
-const keyOf = ({ dealId, rec }: SourceRef) => sourceKey(dealId, rec.docId);
 
 function checklistChoices({ items, planned, carried, preparation }: DispatchChecklistInput) {
   return new Map(items.map(({ id }) => [id, new Set(preparation.sources.flatMap((doc) => {

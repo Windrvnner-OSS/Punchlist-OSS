@@ -58,6 +58,8 @@ export type ListingPart = {
   text: string;
   project: (missing: ReadonlySet<string>) => string;
 };
+export const keyOf = ({ dealId, rec }: SourceRef) => sourceKey(dealId, rec.docId);
+
 export type Preparation = {
   sources: PreparedSource[];
   listing: string;
@@ -204,7 +206,6 @@ async function confirmPreparation(
     prepared.missing.set(sourceKey(doc.dealId, doc.rec.docId), reason);
     missing(doc, reason);
   };
-  const keyOf = ({ dealId, rec }: SourceRef) => sourceKey(dealId, rec.docId);
   const eligible = (doc: SourceRef) => !prepared.excluded?.has(keyOf(doc));
   const checked = await presentSources(confirm, prepared.sources.filter((doc) =>
     eligible(doc) && !prepared.checklistMissing?.has(keyOf(doc))), reject);
