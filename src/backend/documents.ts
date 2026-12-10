@@ -73,6 +73,7 @@ import { attachmentNeedsWords, wordsIndexed } from './documentWordCoverage';
 import { roomCache, roomPath, shownFolder, ATTACHED } from './roomPath';
 import { insideRoot, physicalFolderRoot } from './insideRoot';
 import { checkFolderPaths, folderPlacement, isDir } from './folderPlacement';
+import { cleanupPaths, overlapsCleanup } from './cleanupPaths';
 import { bringFile, type RoomCopyPort, type Tally } from './roomFileCopy';
 import { sameRoomAs, type RoomMatch } from './sameRoom';
 import { evenSample } from './evenSample';
@@ -335,8 +336,19 @@ export function nodeDocuments(o: DocumentsOptions) {
   // Sweep indexing files and retained source PDFs left by the previous session.
   const inbox = o.workPath ? path.join(o.workPath, 'in') : null;
   const sourcePdfs = o.workPath ? path.join(o.workPath, 'source-pdfs') : null;
+  const overlapsShared = (candidate: string) => {
+    try {
+      return overlapsCleanup(candidate, cleanupPaths(o.sharedPath));
+    } catch (error) {
+      noted(error, `checking whether document cleanup can remove ${candidate}`);
+      return true;
+    }
+  };
+  const clearWorkDirectory = (directory: string) => {
+    if (!overlapsShared(directory)) fs.rmSync(directory, { recursive: true, force: true });
+  };
   for (const directory of [inbox, sourcePdfs]) {
-    if (directory) fs.rmSync(directory, { recursive: true, force: true });
+    if (directory) clearWorkDirectory(directory);
   }
   let asked = o.atOnce;
   if (asked === undefined) {
@@ -1228,7 +1240,9 @@ export function nodeDocuments(o: DocumentsOptions) {
     const tally: Tally = { reading: 0, readFrom: 0, readMs: 0, bytes: 0, brought: 0 };
     const meaningReads: MeaningReads = new Map();
     let listingChanged = false;
-    const dir = inbox ? path.join(inbox, dealId) : null; if (dir) fs.rmSync(dir, { recursive: true, force: true });
+    const dealInbox = inbox ? path.join(inbox, dealId) : null;
+    const dir = dealInbox && !overlapsShared(dealInbox) ? dealInbox : null;
+    if (dir) clearWorkDirectory(dir);
     const bring = (i: number) => bringFile(roomCopy, dealId, list[i], dir && path.join(dir, String(i)), tally);
     const coming: ReturnType<typeof bring>[] = [];
     const unreadAt = new Set(deferredPlaces.map(({ folder, f }) => placeKey(folder.path, f.rel)));
@@ -1278,14 +1292,16 @@ export function nodeDocuments(o: DocumentsOptions) {
               if (!stuck && !textUnread && words?.length === 0 && bytesRead > 0) skipped.wordless.push(f.rel);
             }
           }
-        } finally { if (local) fs.rmSync(path.dirname(local), { recursive: true, force: true }); }
+        } finally {
+          if (local && !overlapsShared(local)) fs.rmSync(local, { force: true });
+        }
         folder.indexed++; saveHashes(); (stoppedAt[dealId] ??= {})[folder.path] = { ...folder }; if (read || Date.now() - savedAt >= 250) { saveStopped(); savedAt = Date.now(); } await tick();
       }
     } finally {
       saveStopped();                                                         // however the run ends, where it got to is on disk
       await Promise.allSettled(coming);                                      // anything still on its way arrives before it is cleared
-      if (dir) fs.rmSync(dir, { recursive: true, force: true });
-      if (inbox) {
+      if (dir) clearWorkDirectory(dir);
+      if (inbox && !overlapsShared(inbox)) {
         try {
           fs.rmdirSync(inbox);
         } catch (error) {

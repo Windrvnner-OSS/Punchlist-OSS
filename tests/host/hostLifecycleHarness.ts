@@ -112,15 +112,13 @@ function instrumentRequests(source: string) {
     fixture.control.send('public retired');
   }
   }`);
-  source = replace(source, 'backendOptions: (sharedPath, person) => ({', `
-    backendOptions(sharedPath, person) {
+  const backendOptions = 'backendOptions: (sharedPath, person) => {';
+  source = replace(source, backendOptions, `
+    ${backendOptions}
       fixture.folder = sharedPath;
       fixture.control.send('composed', sharedPath);
-      return {
   `);
-  source = replace(source, '    }),\n    storeServices: hostServices,', `
-      };
-    },
+  source = replace(source, 'storeServices: hostServices,', `
     time: fixture.time,
     storeServices(backend) {
       const clock = instrumentBackend(fixture, backend, (error) => ({ ok: false, error }));

@@ -175,19 +175,21 @@ async function startBackend(o: BackendStart) {
   const { install, real, machine, holder } = o;
   const { localPath, workPath, libreOfficeProfile } = install.places();
   useOwnTempFolder(path.join(workPath, 'temp'));
-  const convert = libreOfficeConverter({ soffice: o.soffice, profile: libreOfficeProfile });
   return resultValue(await startHost({
     install,
-    backendOptions: (sharedPath, person) => ({
-      sharedPath, localPath, workPath, person,
-      label: real ? os.hostname() : 'Test host',
-      user: () => real ? os.userInfo().username : 'Test user',
-      ...(machine ? { machine: () => machine } : {}),
-      ...(real ? { inTouch: inTouchWith(sharedPath) } : {}),
-      ...hostModelOptions(holder, convert),
-      meaning: hostMeaning(localPath),
-      convert,
-    }),
+    backendOptions: (sharedPath, person) => {
+      const convert = libreOfficeConverter({ soffice: o.soffice, profile: libreOfficeProfile, sharedPath });
+      return {
+        sharedPath, localPath, workPath, person,
+        label: real ? os.hostname() : 'Test host',
+        user: () => real ? os.userInfo().username : 'Test user',
+        ...(machine ? { machine: () => machine } : {}),
+        ...(real ? { inTouch: inTouchWith(sharedPath) } : {}),
+        ...hostModelOptions(holder, convert),
+        meaning: hostMeaning(localPath),
+        convert,
+      };
+    },
     storeServices: hostServices,
     signin: o.signin,
     holder,

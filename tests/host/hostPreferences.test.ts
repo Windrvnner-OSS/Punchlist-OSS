@@ -123,3 +123,16 @@ test.each(['prefs', 'attachment-carries'])('a refused %s update names its saved 
   expect(JSON.stringify(result)).toContain('Saved entry cannot be edited');
   expect(files.read('preferences.json')).toBe(original);
 });
+
+test('a seen-mark edit refuses an unreadable target and leaves the saved file unchanged', () => {
+  const files = memFolder();
+  const original = '{"prefs":{"qaSeen":{"question":{"saved":"work"}}}}';
+  files.write('preferences.json', original);
+  const { store } = make();
+  const local = hostPreferences(files, vi.fn());
+  const reopened = new Store({ ...store.services, local });
+  const result = reopened.savePrefs({ qaSeen: { question: 'seen' } });
+  expect(result).toMatchObject({ ok: false });
+  expect(JSON.stringify(result)).toContain('The stored mark for question is unreadable');
+  expect(files.read('preferences.json')).toBe(original);
+});
