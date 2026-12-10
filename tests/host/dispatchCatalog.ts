@@ -484,7 +484,11 @@ test.each([
     expect(draft).toEqual(ok({ kind: 'action', data }));
     const { repo } = host.active()!.backend;
     expect(resultValue(await repo.get('question', questionId))?.envelope.data).toMatchObject({
-      draft: { text, status: 'found', sources: [{ docId: ref.docId }] },
+      draft: {
+        text: ['The credit agreement applies.', { cite: 1, before: ' ' }],
+        status: 'found',
+        sources: [{ docId: ref.docId }],
+      },
     });
     expect(resultValue(await repo.list('op')).map(({ envelope }) => envelope.data))
       .toContainEqual(expect.objectContaining({ command: 'ApplyDraft', state: 'succeeded' }));

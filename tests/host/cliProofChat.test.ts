@@ -51,7 +51,10 @@ office('an answer is checked, used for a question and its suggestion is checked 
     '--sources', JSON.stringify(asked.sources), '--deal', '1'));
   const used = done(await pc.json('questions', '--deal',
     '1')).items.find((row: { id: string }) => row.id === question.id);
-  expect(used.response).toContain('1.25x');
+  expect(used).toMatchObject({
+    response: ['The lock-up is 1.25x in the agreement.', { cite: 1, before: ' ' }],
+    provenance: { sources: asked.sources },
+  });
   expect(done(await pc.json('suggestions', '--conversation', key))).toBeDefined();
   done(await pc.json('dismiss', 'suggestions', '--conversation', key, '--answer-id', asked.messageId,
     '--question-id', question.id));
