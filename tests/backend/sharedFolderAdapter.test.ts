@@ -307,7 +307,7 @@ it('retries a proved stopped short copy under a new name without deleting the or
     write(file, Buffer.from(data as Uint8Array).subarray(0, 10));
     throw failure('ENOSPC');
   });
-  expect(adapter.save(sealed).status).toBe('pending');
+  expect(adapter.save(sealed)).toMatchObject({ status: 'pending', save: { status: 'stopped-short' } });
   expect(folder.list()).toEqual([name]);
   const outcome = new SharedFolderAdapter(folder, pending).checkNow(sealed.saveId);
   expect(outcome.status).toBe('committed');

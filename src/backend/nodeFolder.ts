@@ -1,4 +1,4 @@
-/** A folder on disk. An append is forced to the disk before it returns, so a line the app was told is saved is saved. */
+/** A folder on disk. An append is forced to disk before it returns. */
 import fs from 'node:fs';
 import path from 'node:path';
 import type { LockableFolder } from './folder';
@@ -17,8 +17,8 @@ import { makePrivateFolder, PRIVATE_FILE_MODE, replaceFile } from './temporaryFi
  */
 export const BUSY_WAITS = [25, 50, 100, 200, 300, 400];
 /**
- * A file that refused for the whole wait may be read-only for good, which Windows also answers with EPERM or EACCES. The
- * next reads or writes of that file try once each during this rest. Other files wait as usual.
+ * A file that refused for the whole wait may be read-only for good. Windows also answers with EPERM or EACCES.
+ * Reads or writes of that file try once each during this rest. Other files wait as usual.
  */
 export const REST_MS = 10_000;
 const busy = (e: any) => e?.code === 'EBUSY' || e?.code === 'EPERM' || e?.code === 'EACCES';
@@ -72,8 +72,8 @@ type NodeFolder = LockableFolder & Required<Pick<LockableFolder, 'move'>> & {
 function syncFolder(dir: string) {
   try {
     flushDirectory(dir);
-  } catch (e: any) {
-    if (!busy(e) && e?.code !== 'EISDIR') throw e;
+  } catch (error) {
+    expected(error, 'EBUSY', 'EPERM', 'EACCES', 'EISDIR');
   }
 }
 
@@ -233,8 +233,8 @@ export function nodeFolder(dir: string, waits = BUSY_WAITS, access: FolderAccess
         fs.closeSync(fd);
       }
     },
-    // written beside the file, forced to the disk, and moved over it, so a crash or a power cut leaves the old file or the
-    // new one, never half of one: without the flush, Windows may put the move on disk before the new text
+    // Write beside the file, flush, then move over it. A crash leaves the old file or the new one, never half.
+    // Without the flush, Windows may put the move on disk before the new text.
     write: (name, text) => stageAndPlace(name, text),
   };
 }

@@ -143,7 +143,7 @@ it('rechecks every old path even when only the bytes on a listed path change', (
   expect(adapter.poll().evidence).toMatchObject([{ name, bytes: save(8).bytes }]);
 });
 
-it('does not treat a failed Windows copy flush as successful readback', () => {
+it('releases a Windows writer after repeated flush failure and places the save at a new name', () => {
   const { folder, pending } = fixture();
   const adapter = new SharedFolderAdapter(folder, pending);
   const sealed = save();
@@ -153,24 +153,29 @@ it('does not treat a failed Windows copy flush as successful readback', () => {
     if (to.toString().endsWith('.sealed')) throw failure('EPERM');
     link(from, to);
   });
+  const target = publishedName(sealed);
   const open = fs.openSync;
-  const copyHandles = new Set<number>();
+  let failedWriter: number | undefined;
   vi.spyOn(fs, 'openSync').mockImplementation((file, flags, mode) => {
     const fd = open(file, flags, mode);
-    if (flags === 'wx' && file.toString().endsWith('.sealed')) copyHandles.add(fd);
-    else copyHandles.delete(fd);
+    if (fd === failedWriter) failedWriter = undefined;
+    if (flags === 'wx' && path.basename(file.toString()) === target) failedWriter = fd;
     return fd;
   });
   const sync = fs.fsyncSync;
   const flush = vi.spyOn(fs, 'fsyncSync').mockImplementation((fd) => {
-    if (copyHandles.has(fd)) throw failure('EIO');
+    if (fd === failedWriter) throw failure('EIO');
     sync(fd);
   });
-  expect(adapter.save(sealed).status).toBe('pending');
-  expect(adapter.checkNow(sealed.saveId).status).toBe('pending');
-  expect(adapter.poll().records).toEqual([]);
-  flush.mockRestore();
-  expect(adapter.checkNow(sealed.saveId).status).toBe('committed');
+  expect(adapter.save(sealed).save.status).toBe('needs-flush');
+  const oldWriter = failedWriter;
+  flush.mockClear();
+  const result = adapter.checkNow(sealed.saveId);
+  expect(flush).toHaveBeenCalledWith(oldWriter);
+  expect(result.status).toBe('committed');
+  expect(result.save.target).not.toBe(target);
+  expect(result.save.unflushedTargets).toContain(target);
+  expect(folder.retryWriterFlush(target)).toBe(false);
 });
 
 it('does not place when another writer already marked the frozen draft as attempted', () => {
@@ -185,11 +190,13 @@ it('does not place when another writer already marked the frozen draft as attemp
   expect(folder.list()).toEqual([]);
 });
 
-type RecoveryCase = NonNullable<ReturnType<PendingSaves['get']>>['status'];
+type SaveState = NonNullable<ReturnType<PendingSaves['get']>>['status'];
+type RecoveryCase = SaveState | 'pending-invalid';
 
 const recoveryExits = {
   draft: 'same',
   pending: 'same',
+  'pending-invalid': 'new',
   unpublished: 'same',
   'stopped-short': 'new',
   'needs-flush': 'new',
@@ -211,6 +218,10 @@ function placeAtRecoveryBoundary(state: RecoveryCase, setup: ReturnType<typeof f
   if (state === 'draft') return draft;
   const attempted = pending.markAttempt(sealed.saveId).save;
   if (state === 'pending') return attempted;
+  if (state === 'pending-invalid') {
+    fs.writeFileSync(path.join(shared, draft.target), sealed.bytes.subarray(0, 10));
+    return attempted;
+  }
   const short = state === 'stopped-short';
   fs.writeFileSync(path.join(shared, draft.target), short ? sealed.bytes.subarray(0, 10) : sealed.bytes);
   return pending.update({ ...attempted, shortLength: short ? 10 : undefined }, state, failure('EIO'));
@@ -225,12 +236,17 @@ it.each(Object.entries(recoveryExits) as [RecoveryCase, (typeof recoveryExits)[R
       const reopened = new PendingSaves(privateFolder, shared);
       const folder = nodeFolder(shared, [], 'shared');
       const adapter = new SharedFolderAdapter(folder, reopened);
-      if (trigger === 'poll') adapter.poll();
-      else expect(adapter.checkNow(sealed.saveId).status).toBe('committed');
-      if (trigger === 'poll' && exit === 'manual') {
+      const view = trigger === 'poll' ? adapter.poll() : undefined;
+      if (trigger === 'check') expect(adapter.checkNow(sealed.saveId).status).toBe('committed');
+      if (view && exit === 'manual') {
+        expect(view.incomplete).toBe(true);
+        expect(view.evidence).toEqual([{ name: target, error: expect.objectContaining({
+          message: expect.stringContaining('EACCES'),
+        }) }]);
         expect(reopened.get(sealed.saveId)?.status).toBe('refused');
         expect(folder.list()).toEqual([]);
         expect(adapter.discard(sealed.saveId)).toBe(true);
+        expect(adapter.poll()).toMatchObject({ incomplete: false, evidence: [] });
         continue;
       }
       const result = reopened.get(sealed.saveId);
@@ -238,6 +254,9 @@ it.each(Object.entries(recoveryExits) as [RecoveryCase, (typeof recoveryExits)[R
       if (exit === 'new') expect(result?.target).not.toBe(target);
       else expect(result?.target).toBe(target);
       expect(folder.readPublishedBytes(result!.target)).toEqual(sealed.bytes);
+      if (state === 'pending-invalid') {
+        expect(folder.readPublishedBytes(target)).toEqual(sealed.bytes.subarray(0, 10));
+      }
       expect(adapter.poll().records.map((record) => record.bytes)).toEqual([sealed.bytes]);
     }
   },
@@ -326,4 +345,42 @@ it('resolves a pending same-name collision without replacing either save', () =>
   expect(outcome.save.target).not.toBe(target);
   expect(folder.readPublishedBytes(target)).toEqual(winner.bytes);
   expect(folder.readPublishedBytes(outcome.save.target)).toEqual(sealed.bytes);
+});
+
+it.each(['missing', 'different'] as const)('abandons a needs-flush target when readback is %s', (readback) => {
+  const setup = fixture();
+  const { sealed, target } = placeAtRecoveryBoundary('needs-flush', setup);
+  const { folder, adapter, shared } = setup;
+  const original = path.join(shared, target);
+  const replacement = readback === 'different' ? save(1).bytes : null;
+  vi.spyOn(folder, 'retryWriterFlush').mockImplementationOnce(() => {
+    if (replacement) fs.writeFileSync(original, replacement);
+    else fs.unlinkSync(original);
+    return true;
+  });
+  const release = vi.spyOn(folder, 'releaseWriterFlush');
+  const outcome = adapter.checkNow(sealed.saveId);
+  expect(outcome.status).toBe('committed');
+  expect(outcome.save.target).not.toBe(target);
+  expect(release).toHaveBeenCalledWith(target);
+  expect(outcome.save.unflushedTargets).toContain(target);
+  expect(folder.readPublishedBytes(target)).toEqual(replacement);
+});
+
+it('blocks a needs-flush name until retirement after a different physical copy proves commitment', () => {
+  const setup = fixture();
+  const { folder, pending } = setup;
+  const { sealed, target } = placeAtRecoveryBoundary('needs-flush', setup);
+  const proof = publishedName(sealed, 'peer-copy');
+  folder.publishExclusiveBytes(proof, sealed.bytes);
+  const adapter = new SharedFolderAdapter(folder, pending);
+  expect(adapter.checkNow(sealed.saveId).save.proof).toBe(proof);
+
+  const read = vi.spyOn(folder, 'readPublishedBytes');
+  expect(adapter.poll().records).toHaveLength(1);
+  expect(read).not.toHaveBeenCalledWith(target);
+  expect(adapter.retire(sealed.saveId, () => true, () => sealed.bytes)).toBe(true);
+  read.mockClear();
+  adapter.poll();
+  expect(read).toHaveBeenCalledWith(target);
 });
