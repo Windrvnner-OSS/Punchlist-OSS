@@ -959,15 +959,9 @@ export class Store {
     if (o.keep && (r.ok || (!NOT_YET.has(r.error.kind) && r.error.kind !== 'rejected'))) for (const [id, key] of [...this.unwritten]) if (key === replyKey(input)) await this.dropOp(id);
     return r;
   }
-  /** The draft retry worker leaves held drafts for the person's version choice. */
   private readonly retryNow = {
     label: 'Retry Now',
-    run: () => {
-      for (const [requestId, reply] of [...this.stoppedReplies]) {
-        if (reply.last !== 'rejected') this.retryKeptReply(requestId);
-      }
-      this.track(this.tryWaiting(true));
-    },
+    run: () => this.track(this.replyRound.retryNow()),
   };
 
   // #1739: The worker can be invoked by an admitted notice without exposing its callback to the caller.
@@ -1000,6 +994,8 @@ export class Store {
   }
   private readonly replyRound = new ReplyRound(this, {
     waiting: this.waitingReplies,
+    stopped: this.stoppedReplies,
+    retryStopped: (id) => this.retryKeptReply(id),
     attempt: (reply) => this.tryReply(reply.cmd, reply.input, { keep: true, again: reply.last }),
     hold: (id, reply, error) => this.holdWaitingReply(id, reply, error),
     end: (id) => this.endWait(id),
@@ -1029,9 +1025,6 @@ export class Store {
       return;
     }
     this.replyRound.schedule();
-  }
-  private tryWaiting(all = false): Promise<void> {
-    return this.replyRound.run(all);
   }
   /** A reply's tries ran out: it stops waiting, and its draft shows as failed, with Retry writing the kept text. */
   private stopReply(requestOpId: string) {
@@ -2308,13 +2301,13 @@ export class Store {
   readonly onConnected = this.connected.subscribe;
   private netUp() {
     this.startup.cancelProbe();
-    if (this.state.net.down) {
+    const reconnected = this.state.net.down;
+    if (reconnected) {
       this.set({ ...this.state, net: { ...this.state.net, down: false } });
       this.toast('Connected again', 'done');
       this.connected.notify();
     }
-    for (const [req, w] of [...this.stoppedReplies]) if (w.last === 'unreachable') this.retryKeptReply(req);   // replies that ran out of tries while the folder was away get theirs again
-    if (this.waitingReplies.size) this.track(this.tryWaiting(true));
+    this.replyRound.folderAvailable(reconnected);
   }
   probeOnce() { return this.startup.probeOnce(); }
 }

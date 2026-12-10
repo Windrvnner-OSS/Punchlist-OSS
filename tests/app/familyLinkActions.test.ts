@@ -390,7 +390,9 @@ it('refuses Undo after another PC wrote one of the same links', async () => {
   await syncAll(first, second);
   expectLink(store, dealId, linked('draft_1', 'draft_0', true));
   expect(refusal(await store.undo(result.opId))).toMatchObject({
-    kind: 'rejected', message: 'Changed since — undo refused',
+    kind: 'rejected',
+    message: 'Not undone: “Write Family Links” still stands because '
+      + '2 records in “Project Shared deal” changed since.',
   });
   expectLink(store, dealId, linked('draft_1', 'draft_0', true));
 });

@@ -88,7 +88,8 @@ describe('Undo last import', () => {
       value: 'Confirm the escrow release mechanics and timing.',
     });
     // the notice's Undo refuses, as before: something changed since
-    const u = await store.undo(imp.value.opId); expect(!u.ok && u.error.message).toMatch(/Changed since/);
+    const u = await store.undo(imp.value.opId);
+    expect(!u.ok && u.error.message).toMatch(/^Not undone: .* changed since\.$/);
     await run(store, UndoLastImport, { dealId });
     expect(lastToast(store)).toBe('Import undone, except 3 changed since: Q3, Q250, Q2005');
     const actual = qs(store, dealId);
@@ -136,7 +137,9 @@ describe('Undo last import', () => {
     await run(store, ImportQuestions, { dealId, rows: wrong });
     for (const n of [1, 2]) await run(store, SetResponse, { dealId, questionId: byN(store, dealId, n).id, response: `Typed ${n}` });
     const r = await store.dispatch(UndoLastImport, { dealId });
-    expect(!r.ok && r.error.message).toBe('Nothing to undo: all of the import changed since');
+    expect(!r.ok && r.error.message).toBe(
+      'Not undone: “Import Q&A log” still stands because all of the import changed since.',
+    );
     expect(byN(store, dealId, 1).response).toBe('Typed 1');
     expect(lastImport(store.get(), dealId)).toBeDefined();
   }, 120_000);

@@ -155,7 +155,9 @@ describe.each(['question', 'finding'] as const)('Undo of a %s conflict choice', 
 
     if (order === 'before') {
       await deliver(B, A);
-      expect(await undoChoice(A, choice)).toMatchObject({ ok: false, error: { message: /Changed since/ } });
+      expect(await undoChoice(A, choice)).toMatchObject({
+        ok: false, error: { message: /^Not undone: .* changed since\.$/ },
+      });
     } else {
       okd(await undoChoice(A, choice));
       expect((await conflictedWords(A)).sort()).toEqual(both);

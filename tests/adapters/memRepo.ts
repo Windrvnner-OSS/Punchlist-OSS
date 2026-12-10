@@ -3,27 +3,99 @@
 import { LogRepository, type Folder, type LogRepositoryOptions } from '../../src/backend/logRepository';
 import { OtherPC } from './otherPC';
 
+class StampedFiles extends Map<string, string> {
+  readonly #stamps = new Map<string, number>();
+  #last = 0;
+
+  modifiedAt(name: string): number {
+    return this.#stamps.get(name) ?? 0;
+  }
+
+  override set(name: string, text: string): this {
+    // Like a disk's sub-millisecond times, successive stamps distinguish writes in the same millisecond.
+    this.#last = Math.max(Date.now(), this.#last + 1);
+    this.#stamps.set(name, this.#last);
+    return super.set(name, text);
+  }
+
+  override delete(name: string): boolean {
+    this.#stamps.delete(name);
+    return super.delete(name);
+  }
+
+  override clear(): void {
+    // Forget the files, not the clock, so recreating a file cannot revive an old comparison hint.
+    this.#stamps.clear();
+    super.clear();
+  }
+}
+
 export class Mem implements Folder {
-  files = new Map<string, string>();
-  list() { return [...this.files.keys()]; }
-  size(name: string) { return this.files.get(name)?.length ?? -1; }
-  read(name: string) { return this.files.get(name) ?? null; }
-  append(name: string, text: string) { this.files.set(name, (this.files.get(name) ?? '') + text); }
-  write(name: string, text: string) { this.files.set(name, text); }
+  readonly files = new StampedFiles();
+
+  list() {
+    return [...this.files.keys()];
+  }
+
+  size(name: string) {
+    return this.files.get(name)?.length ?? -1;
+  }
+
+  read(name: string) {
+    return this.files.get(name) ?? null;
+  }
+
+  modifiedAt(name: string) {
+    return this.files.modifiedAt(name);
+  }
+
+  append(name: string, text: string) {
+    this.files.set(name, (this.files.get(name) ?? '') + text);
+  }
+
+  write(name: string, text: string) {
+    this.files.set(name, text);
+  }
+
   publishExclusiveBytes(name: string, bytes: Uint8Array) {
     if (this.files.has(name)) throw Object.assign(new Error(name), { code: 'EEXIST' });
     this.append(name, Buffer.from(bytes).toString(name.startsWith('pending-save.') ? 'utf8' : 'latin1'));
   }
+
   readPublishedBytes(name: string) {
     const raw = this.read(name);
     return raw === null ? null : Buffer.from(raw, name.startsWith('pending-save.') ? 'utf8' : 'latin1');
   }
-  writeDurable(name: string, text: string) { this.write(name, text); }
-  removeDurable(name: string) { this.files.delete(name); }
-  publishedHint() { return null; }
-  sweepWorkingFiles() { return Promise.resolve(); }
-  retryWriterFlush() { return true; }
+
+  writeDurable(name: string, text: string) {
+    this.write(name, text);
+  }
+
+  removeDurable(name: string) {
+    this.files.delete(name);
+  }
+
+  publishedHint() {
+    return null;
+  }
+
+  sweepWorkingFiles() {
+    return Promise.resolve();
+  }
+
+  retryWriterFlush() {
+    return true;
+  }
+
   releaseWriterFlush() {}
+
+  copy() {
+    const copy = new Mem();
+    for (const [name, text] of this.files) {
+      copy.files.set(name, text);
+    }
+    return copy;
+  }
 }
 
 /** A PC's store. Give `shared` to put a second PC on the same shared folder, and `shared` and `local` to start the same install again. */
