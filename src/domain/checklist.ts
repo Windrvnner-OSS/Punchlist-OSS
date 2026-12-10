@@ -242,6 +242,3 @@ export function orderItems(items: Item[], firm: FirmList | null | undefined): It
     return rank(a) - rank(b) || a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id);
   });
 }
-
-// Kept for the issues-list command until its overlapping changes land.
-export { sha256 as sha256Hex } from './sha256';
