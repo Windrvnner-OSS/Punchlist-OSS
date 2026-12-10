@@ -103,21 +103,28 @@ test('every stop a connection sends while another stop is under way is answered'
 test('a waiting stop that cannot be answered is kept in the host error output', async () => {
   const [client, server] = duplexPair();
   const [, brokenServer] = duplexPair();
+  const [later, laterServer] = duplexPair();
   const written = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
   const stop = hostStopPeer(async () => {}, () => false);
   try {
     await stop.request(server, request);
     expect((await readFrames(client).next()).value).toMatchObject({ payload: null });
     await stop.request(brokenServer, request);
+    await stop.request(laterServer, { ...request, id: 'later' });
     brokenServer.write = ((_chunk: unknown, callback: (error: Error) => void) => {
-      callback(new Error('pipe closed'));
+      const cause = Object.assign(new Error('pipe closed\n原文'), { provider: 'north', model: 'fixture-model' });
+      callback(new Error('transport refused write', { cause }));
       return false;
     }) as never;
     await stop.finish(ok(undefined));
-    expect(written.mock.calls.join('')).toContain('pipe closed');
+    const diagnostic = 'north (fixture-model): transport refused write: pipe closed\n原文';
+    expect(written.mock.calls.join('')).toContain(diagnostic);
+    expect((await readFrames(later).next()).value).toMatchObject({
+      id: 'later', payload: { ok: true, value: 'alreadyStopping' },
+    });
   } finally {
     written.mockRestore();
-    for (const socket of [client, server, brokenServer]) socket.destroy();
+    for (const socket of [client, server, brokenServer, later, laterServer]) socket.destroy();
   }
 });
 

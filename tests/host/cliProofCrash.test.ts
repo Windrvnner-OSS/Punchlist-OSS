@@ -5,6 +5,8 @@ import fs, { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFil
 import { syncBuiltinESMExports } from 'node:module';
 import path from 'node:path';
 import { afterAll, beforeAll, expect, onTestFinished, test, vi } from 'vitest';
+import { Operation, type Envelope } from '../../src/domain/model';
+import { journalRecords, journalSeed } from '../adapters/journalFixtures';
 import { buildProofProgram, profile, stopHostsUnder } from '../cli/proof/program';
 import { approved, done, startTeam, writeDataRoom } from '../cli/proof/team';
 import { setup } from '../cli/runnerHarness';
@@ -57,18 +59,23 @@ test.each([
   expect(JSON.parse(out.at(-1)!)).toMatchObject({ ok: false, error: { message } });
 }, processTimeout);
 
-type Journal = Record<string, { data: Record<string, any> }>;
 const RETRIED = 'op_01M93VM8BB93X6NZC17B12NRZ1';
 const DISCARDED = 'op_01M93VM8BB93X6NZC17B12NRZ2';
 
 /** Write a response that never landed: the journal holds its action as pending in a window that is gone. */
 function leaveUnfinished(
-  journal: Journal, template: string, question: { id: string; rev: number }, text: string, id: string,
+  journal: Record<string, Envelope>, template: string, question: { id: string; rev: number }, text: string, id: string,
 ) {
   const key = Object.keys(journal).find((name) => name.endsWith(template)) as string;
-  const { results: _r, resultRevs: _v, resultAt: _a, settledAt: _s, ...rest } = journal[key].data;
-  journal[key.replace(template, id)] = { ...journal[key], data: { ...rest, id, state: 'pending', window: 'gone',
-    input: { ...rest.input, response: text }, targets: [question.id], baseRevs: { [question.id]: question.rev } } };
+  const { results: _r, resultRevs: _v, resultAt: _a, settledAt: _s, ...rest } = Operation.parse(journal[key].data);
+  journal[key.replace(template, id)] = {
+    ...journal[key],
+    data: {
+      ...rest, id, state: 'pending', window: 'gone',
+      input: { ...(rest.input as Record<string, unknown>), response: text },
+      targets: [question.id], baseRevs: { [question.id]: question.rev },
+    },
+  };
 }
 
 test('a write cut short is listed as interrupted, then retried, and another is discarded', async () => {
@@ -87,10 +94,10 @@ test('a write cut short is listed as interrupted, then retried, and another is d
   await new Promise((resolve) => setTimeout(resolve, 1500));
   const opsFile = readdirSync(path.join(home, 'local')).find((name) => name.startsWith('ops-')) as string;
   const file = path.join(home, 'local', opsFile);
-  const journal = JSON.parse(readFileSync(file, 'utf8')) as Journal;
+  const journal = journalRecords(readFileSync(file));
   leaveUnfinished(journal, first, now[0], 'Late first', RETRIED);
   leaveUnfinished(journal, second, now[1], 'Late second', DISCARDED);
-  writeFileSync(file, JSON.stringify(journal));
+  writeFileSync(file, journalSeed(journal));
 
   expect((await pc.run(['login'], 'sk-proof\n')).code).toBe(0);
   const listed = done(await pc.json('status', '--deal', '1')).interrupted;

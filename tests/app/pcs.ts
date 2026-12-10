@@ -1,3 +1,4 @@
+import { MemoryJournal } from '../adapters/memoryJournal';
 import { chained } from '../../src/domain/errors';
 /** Two (or three) PCs on stand-in folders, each with its own Store and clock, and a sync client that carries files across by hand. */
 import { LogRepository, type Folder } from '../../src/backend/logRepository';
@@ -11,7 +12,7 @@ import { CreateFinding } from '../../src/app/commands/findings';
 import { dealQuestions, dealFindings } from '../../src/app/state';
 import type { ImportRow } from '../../src/domain/importExport';
 
-export class Mem implements Folder {
+export class Mem extends MemoryJournal implements Folder {
   files = new Map<string, string>();
   list() { return [...this.files.keys()]; }
   size(n: string) { const t = this.files.get(n); return t == null ? -1 : Buffer.byteLength(t); }

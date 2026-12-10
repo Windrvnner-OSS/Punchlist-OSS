@@ -3,11 +3,13 @@ import { expect, it, vi } from 'vitest';
 import { processTimeout } from '../deadlines';
 import { validateKey } from '../../src/backend/keyCheck';
 import { tokenHolder } from '../../src/backend/signInToken';
+import { singleLineDisplayText } from '../../src/domain/displayText';
 import { resultValue } from '../../src/domain/result';
 import { hostModel } from '../../src/host/hostModel';
 import { hostSignIn } from '../../src/host/hostSignIn';
 import { startHost } from '../../src/host/lifecycle';
 import { hostServices } from '../../src/host/runtime';
+import { setup } from '../cli/runnerHarness';
 import { fixture } from './hostLifecycleHarness';
 
 const canary = 'sk-test-CANARY';
@@ -94,3 +96,36 @@ it('exposes the same sign-in service from the active host runtime', async () => 
     await host.close();
   }
 }, processTimeout);
+
+it.each([
+  ['text', canary],
+  ['json', canary],
+  ['json', 'kind'],
+])('preserves redacted refusal fields in CLI %s (%#)', async (format, secret) => {
+  const message = 'north (fixture-model): refused\n原文 ***';
+  const cause = 'request ID fixture-42\nprovider detail ***';
+  const { go, out, err } = setup({
+    stdin: `${secret}\n`,
+    reply({ input }) {
+      if (!input || typeof input !== 'object' || !('key' in input)) return undefined;
+      return {
+        ok: false,
+        error: {
+          kind: 'unreachable', reason: 'keyUnchecked',
+          message: message.replace('***', secret), cause: cause.replace('***', secret),
+        },
+      };
+    },
+  });
+  expect(await go('login', '--format', format)).toBe(1);
+  const written = [...out, ...err].join('');
+  expect(written).not.toContain(secret);
+  if (format === 'json') {
+    expect(JSON.parse(out.join('')).error).toMatchObject({
+      code: 'unreachable', reason: 'keyUnchecked', message, cause,
+    });
+  } else {
+    expect(written).toContain(singleLineDisplayText(message));
+    expect(written).toContain(singleLineDisplayText(`Cause: ${cause}`));
+  }
+});
