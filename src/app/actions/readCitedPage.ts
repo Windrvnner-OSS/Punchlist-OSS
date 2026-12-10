@@ -1,6 +1,6 @@
 /** Read, cache and return a page cited by a source (#1629). */
 import { z } from 'zod';
-import { ok, type Result } from '../../domain/result';
+import { failureText, ok, type Result } from '../../domain/result';
 import type { PageView } from '../../ports';
 import { dealMissing, defineAction } from '../action';
 import { pageKeyFor } from '../conversations';
@@ -28,8 +28,7 @@ async function readDocumentPage(store: Store, dealId: string, ref: PageRef, key:
     store.setPage(key, result.value);
   } else if (!shown) {
     const kind = result.error.kind === 'notFound' ? 'missing' : 'failed';
-    // biome-ignore lint/plugin: render-error allowance, area PR 8
-    store.setPage(key, { kind, message: result.error.message });
+    store.setPage(key, { kind, message: failureText(result.error) });
   }
   return result;
 }

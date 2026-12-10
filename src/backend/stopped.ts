@@ -1,5 +1,5 @@
 import { currentStopSignal, runStoppable } from './signInToken';
-import { endedForStop, markCut, stopCut } from './stopCut';
+import { endedForStop, markCut } from './stopCut';
 import { errorText, fail, type Result } from '../domain/result';
 
 export { isStopCut, stopCut } from './stopCut';
@@ -77,12 +77,6 @@ export function stopNotOutage<T>(result: Result<T>): Result<T> {
 /** Marks a connector's error as its stop's cut when `signal`, the call's own signal, ended for the stop in force. */
 export const cutIfStopped = <E extends object>(error: E, signal: AbortSignal | undefined): E =>
   endedForStop(signal, currentStopSignal()) ? markCut(error) : error;
-
-/** Waits on a model call, ended at once by its request's stop with a marked cut (`stopCut`) (#2009). */
-export const untilCut = <T,>(work: Promise<T>): Promise<T> =>
-  untilStopped(work, currentStopSignal(), (reason) => {
-    throw stopCut(undefined, reason);
-  });
 
 /**
  * Whether a result is its stop's (#2009): the stopped failure a stop decided, or a call the stop cut (`cutByStop`).

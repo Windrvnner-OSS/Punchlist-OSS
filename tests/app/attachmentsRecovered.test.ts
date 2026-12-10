@@ -2,22 +2,24 @@ import path from 'node:path';
 import { nodeFolder } from '../../src/backend/nodeFolder';
 import { hostPreferences } from '../../src/backend/hostPreferences';
 import { tmp } from '../backend/docsKit';
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect, onTestFinished, vi } from 'vitest';
 import { DeleteDeal } from '../../src/app/commands/deals';
-import { EditQuestionField } from '../../src/app/commands/questions';
+import { CreateQuestion, EditQuestionField } from '../../src/app/commands/questions';
 import { ImportQuestions } from '../../src/app/commands/importQuestions';
 import { filesSendable, followCopies } from '../../src/app/attachments';
-import { AttachmentRecovery } from '../../src/app/attachmentRecovery';
 import { installErrorNotes, type ErrorNote } from '../../src/ports/errorNotes';
 import { make } from './dealKit';
 import { createCatalogSession } from '../../src/app/dispatchCatalog';
-import { Store } from '../../src/app/store';
+import { AttachmentRecovery } from '../../src/app/attachmentRecovery';
+import { DRAFT_GIVE_UP_MS, STALE_MS, Store } from '../../src/app/store';
 import { dealQuestions } from '../../src/app/state';
-import { fail, ok } from '../../src/domain/result';
+import { fail, ok, resultValue } from '../../src/domain/result';
 import { MemoryLocal } from '../adapters/local';
 import { gate } from '../fixtures/gate';
 import { okd, syncAll, twoPcs, type PC } from './pcs';
 import { processTimeout } from '../deadlines';
+
+import { copyRecoveryDisk, recoveryApp, recoveryDeal } from './recoveryKit';
 
 vi.setConfig({ testTimeout: processTimeout });
 
@@ -155,7 +157,7 @@ it('keeps every imported question and the offline edit when recovering a deal at
   }
 });
 
-it('Saving a carry keeps its neighbors', async () => {
+it('keeps neighboring slots when saving a carry', async () => {
   const { store } = make();
   const { docs, local } = store.services;
   const deal = (index: number) => `d_${String(index).padStart(26, '0')}`;
@@ -163,7 +165,7 @@ it('Saving a carry keeps its neighbors', async () => {
   const rows: unknown[] = Array.from({ length: 1000 }, (_, index) => ({
     original: deal(index), copy: deal(index + 1001), since: 1, opaque: { original: index },
   }));
-  rows[500] = { original: deal(500), copy: deal(1501), since: 'unreadable' };
+  rows[500] = { unreadable: 'keep this slot' };
   local.write(key, rows);
   await store.boot();
   const recovery = new AttachmentRecovery(store);
@@ -190,7 +192,7 @@ it('Saving a carry keeps its neighbors', async () => {
   }
 });
 
-it('names the file containing an unreadable saved carry queue without replacing it', () => {
+it('names the file containing an unreadable saved carry queue without replacing it', async () => {
   const root = tmp();
   const files = nodeFolder(root);
   const original = '{"attachment-carries":{}}';
@@ -202,6 +204,7 @@ it('names the file containing an unreadable saved carry queue without replacing 
   installErrorNotes((note) => notes.push(note));
   const recovery = new AttachmentRecovery(opened);
   try {
+    await opened.boot();
     expect(notes).toContainEqual({
       what: expect.stringContaining(path.join(root, 'preferences.json')),
       text: 'The saved attachment carry queue is not a list',
@@ -242,4 +245,165 @@ it('carries a saved slot without a usable timestamp without imposing a grace per
     recovery.stop();
     store.closing();
   }
+});
+
+it('keeps a downstream carry until its predecessor without a timestamp succeeds', async ({ onTestFinished }) => {
+  const app = recoveryApp();
+  const { store, repo } = app;
+  const original = await recoveryDeal(app);
+  const copy = store.services.ids.next('d');
+  const nextCopy = store.services.ids.next('d');
+  const predecessor = { original, copy, opaque: { keep: true } };
+  const downstream = { original: copy, copy: nextCopy, since: Date.now() };
+  const key = 'attachment-carries';
+  const local = store.services.local;
+  local.write(key, [predecessor, downstream]);
+  let blocked = true;
+  const downstreamRead = gate<void>();
+  const predecessorDone = gate<void>();
+  const published = new Set([original]);
+  const notes: ErrorNote[] = [];
+  installErrorNotes((note) => notes.push(note));
+  store.services.docs.carryAttached = async (from, to) => {
+    if (from === original && blocked) {
+      throw new Error('Carry refused', { cause: new Error('Source unavailable') });
+    }
+    const available = published.has(from);
+    if (!blocked && from === original) await downstreamRead.promise;
+    if (!blocked && from === copy && !available) {
+      downstreamRead.resolve();
+      await predecessorDone.promise;
+    }
+    if (available) published.add(to);
+    return ok({ written: Number(available), unresolved: 0 });
+  };
+  vi.useFakeTimers();
+  const recovery = new AttachmentRecovery(store);
+  onTestFinished(async () => {
+    recovery.stop();
+    store.closing();
+    vi.useRealTimers();
+    installErrorNotes(undefined);
+    await repo.close();
+  });
+  await recovery.run(copy);
+  await recovery.run(nextCopy);
+  expect(recovery.waiting(copy)).toBe(false);
+  expect(notes.map(({ text }) => text).join('\n')).toMatch(/Carry refused[\s\S]*Source unavailable/);
+  expect(local.read(key)).toEqual([predecessor, downstream]);
+  blocked = false;
+  const upstreamRun = recovery.run(copy);
+  const downstreamRun = recovery.run(nextCopy);
+  await upstreamRun;
+  predecessorDone.resolve();
+  await downstreamRun;
+  expect(local.read(key)).toEqual([downstream]);
+  await vi.advanceTimersByTimeAsync(30_000);
+  expect(published.has(nextCopy)).toBe(true);
+  expect(local.read(key)).toEqual([]);
+});
+
+async function blockedCarryRecovery(since: number | null = Date.now()) {
+  const app = recoveryApp();
+  const { store, repo } = app;
+  const original = await recoveryDeal(app);
+  const copy = store.services.ids.next('d');
+  const local = store.services.local;
+  const time = since === null ? {} : { since };
+  local.write('attachment-carries', [{ original, copy, ...time }]);
+  const read = local.read.bind(local);
+  let blocked = true;
+  vi.spyOn(local, 'read').mockImplementation((key) => {
+    if (blocked && key === 'attachment-carries') throw new Error('Carry storage unavailable');
+    return read(key);
+  });
+  const published = new Set([original]);
+  store.services.docs.carryAttached = async (from, to) => {
+    if (published.has(from)) published.add(to);
+    return ok({ written: Number(published.has(from)), unresolved: 0 });
+  };
+  vi.useFakeTimers();
+  const recovery = new AttachmentRecovery(store);
+  onTestFinished(async () => {
+    recovery.stop();
+    store.closing();
+    vi.useRealTimers();
+    await repo.close();
+  });
+  const unblock = () => { blocked = false; };
+  return { store, original, copy, local, published, recovery, unblock };
+}
+
+it('retries the original saved carry after its startup read fails', async () => {
+  const { copy, local, published, unblock } = await blockedCarryRecovery();
+  expect(published.has(copy)).toBe(false);
+  unblock();
+  await vi.advanceTimersByTimeAsync(30_000);
+  expect(published.has(copy)).toBe(true);
+  expect(local.read('attachment-carries')).toEqual([]);
+});
+
+it('keeps an untimed saved carry untimed when it is requested again during a read failure', async () => {
+  const { store, original, copy, local, recovery, unblock } = await blockedCarryRecovery(null);
+  store.services.docs.carryAttached = async () => ok({ written: 0, unresolved: 1 });
+  await recovery.queue(original, copy);
+  unblock();
+  await vi.advanceTimersByTimeAsync(30_000);
+  expect(recovery.waiting(copy)).toBe(false);
+  expect(local.read('attachment-carries')).toEqual([{ original, copy }]);
+});
+
+async function peerDraft() {
+  const app = recoveryApp();
+  const { store, repo } = app;
+  const dealId = await recoveryDeal(app);
+  const opId = store.services.ids.next('op');
+  resultValue(await store.dispatch(CreateQuestion, { dealId, text: 'What conditions remain?' }));
+  const row = dealQuestions(store.get(), dealId)[0];
+  const draft = {
+    status: 'pending' as const, text: '', sources: [], forWording: 'original', opId, at: store.services.clock.now(),
+  };
+  resultValue(await repo.transaction({
+    writes: [{ kind: 'question', id: row.id, data: { ...row, draft }, expectedRev: row.rev }],
+  }));
+  const saved = copyRecoveryDisk(app.saved);
+  store.closing();
+  await repo.close();
+  return { saved, dealId, questionId: row.id, opId };
+}
+
+it('keeps a pending peer draft until its stored first sighting can be read again', async ({ onTestFinished }) => {
+  const { saved, dealId, questionId, opId } = await peerDraft();
+  const { store, repo } = recoveryApp(saved);
+  const local = store.services.local;
+  const key = `draftsSeen:${dealId}`;
+  local.write(key, { [opId]: Date.now() - DRAFT_GIVE_UP_MS });
+  const read = local.read.bind(local);
+  let blocked = true;
+  vi.spyOn(local, 'read').mockImplementation((entry) => {
+    if (blocked && entry === key) throw new Error('Seen times unavailable');
+    return read(entry);
+  });
+  store.services.clock.now = () => new Date(Date.now()).toISOString();
+  await store.boot();
+  vi.useFakeTimers();
+  onTestFinished(async () => {
+    store.closing();
+    vi.useRealTimers();
+    await repo.close();
+  });
+  await store.loadDeal(dealId, { gaps: false });
+  expect(store.get().questions[questionId].draft?.status).toBe('pending');
+  blocked = false;
+  await vi.advanceTimersByTimeAsync(STALE_MS);
+  expect(store.get().questions[questionId].draft?.status).toBe('failed');
+});
+
+it('keeps a carry from a recovered copy while its saved predecessor is unreadable', async () => {
+  const { store, copy, published, recovery, unblock } = await blockedCarryRecovery();
+  const nextCopy = store.services.ids.next('d');
+  await recovery.queue(copy, nextCopy);
+  unblock();
+  await vi.advanceTimersByTimeAsync(60_000);
+  expect(published.has(nextCopy)).toBe(true);
 });

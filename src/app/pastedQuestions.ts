@@ -4,7 +4,7 @@
  */
 import { ImportQuestions } from './commands/importQuestions';
 import { questionRow } from '../domain/pastedQuestions';
-import { ok } from '../domain/result';
+import { failureText, ok } from '../domain/result';
 import { settled } from './settled';
 import type { Store } from './store';
 
@@ -19,8 +19,8 @@ export async function addPasted(store: Store, dealId: string, texts: string[], k
 /** The questions the model took from a paste are added now that its answer is good: one import, one Undo. */
 export async function addTaken(store: Store, dealId: string, texts: string[], messageId: string) {
   const result = await settled(async () => ok(await addPasted(store, dealId, texts, messageId)));
-  // biome-ignore lint/plugin: render-error allowance, area PR 8
-  if (!result.ok) store.toast(result.error.message, 'warn');
-  // biome-ignore lint/plugin: render-error allowance, area PR 8
-  else if (!result.value.ok && result.value.error.kind === 'invalid') store.toast(result.value.error.message, 'warn');
+  if (!result.ok) store.toast(failureText(result.error), 'warn');
+  else if (!result.value.ok && result.value.error.kind === 'invalid') {
+    store.toast(failureText(result.value.error), 'warn');
+  }
 }

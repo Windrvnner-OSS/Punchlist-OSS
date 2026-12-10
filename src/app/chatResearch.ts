@@ -1,5 +1,5 @@
 import type { Research } from '../ports';
-import type { Result } from '../domain/result';
+import { failureText, type Result } from '../domain/result';
 import type { Store } from './store';
 import { settled } from './settled';
 
@@ -37,7 +37,6 @@ export async function stopAnswer(store: Store, messageId: string, current = () =
   const ai = store.services.ai;
   if (!ai.stop) return;
   const result = await settled(() => ai.stop!(messageId));
-  // biome-ignore lint/plugin: render-error allowance, area PR 8
-  if (!result.ok && current()) store.toast(result.error.message, 'warn');
+  if (!result.ok && current()) store.toast(failureText(result.error), 'warn');
   return result;
 }

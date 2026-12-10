@@ -23,12 +23,7 @@ function carryQueueLocation(store: Store): string {
 }
 
 function savedCarries(store: Store): Map<string, Carry> {
-  try {
-    return carriesFrom(store.services.local.read(CARRY_KEY), carryQueueLocation(store));
-  } catch (error) {
-    noted(error, `reading the carry queue in ${carryQueueLocation(store)}`);
-    return new Map();
-  }
+  return carriesFrom(store.services.local.read(CARRY_KEY), carryQueueLocation(store));
 }
 
 function carryOf(value: unknown): Carry | undefined {
@@ -93,7 +88,8 @@ export async function recoveredAttachmentSource(store: Store, copy: string): Pro
 
 /** Carry document references that were published on the original deal to its recovered copy (#744). */
 export class AttachmentRecovery {
-  private readonly pending: Map<string, Carry>;
+  private readonly pending = new Map<string, Carry>();
+  private loaded = false;
   private readonly running = new Map<string, Promise<void>>();
   private readonly stopWatching: () => void;
   private timer?: ReturnType<typeof setTimeout>;
@@ -101,7 +97,6 @@ export class AttachmentRecovery {
   private stopped = false;
 
   constructor(private readonly store: Store) {
-    this.pending = savedCarries(store);
     this.stopWatching = store.subscribe(() => this.updateReady());
     this.updateReady();
   }
@@ -147,7 +142,8 @@ export class AttachmentRecovery {
     const active = this.running.get(key);
     if (active) return active;
     const carry = this.pending.get(key);
-    if (!carry || !this.store.services.docs.carryAttached || !this.ready || this.stopped) return;
+    // #744: A carry can depend on a predecessor that is still only in the saved queue.
+    if (!carry || !this.loaded || !this.store.services.docs.carryAttached || !this.ready || this.stopped) return;
     const run = this.carry(key, carry);
     this.running.set(key, run);
     return run;
@@ -158,17 +154,20 @@ export class AttachmentRecovery {
     const docs = this.store.services.docs;
     // #744: yield before calling the port so the claim is in place even when the port throws immediately.
     await Promise.resolve();
+    const hadPredecessor = this.mayReceiveMore(carry);
     let succeeded = false;
     try {
       const result = docs.carryAttached && await settled(() => docs.carryAttached!(original, copy));
       if (result && !result.ok) noted(resultError(result.error), 'carrying the attachments');
       // #744: Files left unresolved keep the carry queued.
       succeeded = !!result?.ok && result.value.unresolved === 0;
-    } catch (error) { noted(error, 'carrying the attachments'); /* a refused or failed carry stays pending */ }
+    } catch (error) {
+      noted(error, 'carrying the attachments');
+    }
     this.running.delete(key);
     if (this.stopped) return;
     if (this.pending.get(key) !== carry) return this.runCarry(key);
-    if (succeeded && !this.mayReceiveMore(carry)) {
+    if (succeeded && !hadPredecessor && !this.mayReceiveMore(carry)) {
       if (this.save(key)) this.pending.delete(key);
       else this.schedule();
     } else {
@@ -177,13 +176,29 @@ export class AttachmentRecovery {
     }
   }
 
-  /** An earlier recovery can still add files to the source of a later one. */
+  /** #744: A pending predecessor can still add files, even when it has no grace period left. */
   private mayReceiveMore({ original }: Carry) {
-    return this.waiting(original);
+    return [...this.pending.values()].some(({ copy }) => copy === original);
   }
 
   private resume() {
+    if (!this.ready || this.stopped) return;
+    if (!this.loaded) this.loadSavedCarries();
     for (const key of this.pending.keys()) void this.runCarry(key);
+  }
+
+  /** #744: A failed startup read does not replace the saved queue or newer in-memory carries. */
+  private loadSavedCarries() {
+    try {
+      for (const [key, carry] of savedCarries(this.store)) {
+        // #744: A repeat request during a read failure can't restart or invent a saved carry's grace period.
+        this.pending.set(key, carry);
+      }
+      this.loaded = true;
+    } catch (error) {
+      noted(error, `reading the carry queue in ${carryQueueLocation(this.store)}`);
+      this.schedule();
+    }
   }
 
   private schedule() {
