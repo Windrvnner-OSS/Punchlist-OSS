@@ -1,5 +1,6 @@
 /** Native OAuth uses the system browser and a one-use loopback callback (RFC 8252). */
-import { createHash, randomBytes } from 'node:crypto';
+import { randomBytes } from 'node:crypto';
+import { sha256 } from '../domain/sha256';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { once } from 'node:events';
 import type { AddressInfo } from 'node:net';
@@ -230,7 +231,7 @@ async function callbackPort(server: Server, options: OAuthOptions, io: BrowserSi
 
 function authorizationUrl(o: OAuthOptions, redirectUri: string, verifier: string, state: string): string {
   const url = new URL(o.authorize);
-  const challenge = createHash('sha256').update(verifier).digest('base64url');
+  const challenge = sha256(verifier, 'base64url');
   const parameters = {
     client_id: o.clientId, redirect_uri: redirectUri, response_type: 'code',
     state, code_challenge: challenge, code_challenge_method: 'S256', ...(o.prompt ? { prompt: o.prompt } : {}),

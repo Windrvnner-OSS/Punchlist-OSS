@@ -5,40 +5,15 @@
  */
 import zlib from 'node:zlib';
 import { control } from '../control';
+import { unpackOfficeZipMember } from './officeZipMember';
+
+export { inflateWithin, UnzipTooLarge } from './officeZipMember';
 
 interface Entry { name: string; method: number; flags: number; time: number; date: number; crc: number; size: number; usize: number; data: Uint8Array; extra: Uint8Array; comment: Uint8Array; attrs: number; made: number; version: number }
 export interface ZipPackage { entries: Entry[] }
 
-/**
- * A part unpacked to more than the limit (`limits.unzippedMB`): the file is named as unread and read again, never
- * saved as no text.
- */
-export class UnzipTooLarge extends Error {
-  constructor(
-    readonly limit: number,
-    options?: ErrorOptions,
-  ) {
-    super(
-      `the file unpacks to more than ${limit / 1024 / 1024} MiB, the most the app unpacks (limits.unzippedMB)`,
-      options,
-    );
-  }
-}
-
 /** the most bytes the parts read from one zip package may unpack to */
 export const unzipLimitBytes = () => control.limits.unzippedMB * 1024 * 1024;
-
-/** A deflated part's contents, stopping at `maxBytes` of output (a zip a few kilobytes long can unpack to gigabytes) */
-export function inflateWithin(raw: Uint8Array, maxBytes: number): Buffer {
-  try {
-    return zlib.inflateRawSync(raw, { maxOutputLength: Math.max(1, maxBytes) });
-  } catch (error) {
-    if ((error as { code?: string }).code === 'ERR_BUFFER_TOO_LARGE') {
-      throw new UnzipTooLarge(maxBytes, { cause: error });
-    }
-    throw error;
-  }
-}
 
 /** Fixed input that this ZIP reader cannot parse. Runtime failures are not input defects. */
 export class ZipInputError extends Error {}
@@ -92,9 +67,9 @@ export function readZip(bytes: Uint8Array): ZipPackage {
 
 /** a part's contents as text */
 export function partText(z: ZipPackage, name: string, maxBytes = unzipLimitBytes()): string | null {
-  const e = z.entries.find((x) => x.name === name); if (!e) return null;
-  if (e.method !== 8 && e.data.length > maxBytes) throw new UnzipTooLarge(maxBytes);
-  return Buffer.from(e.method === 8 ? inflateWithin(e.data, maxBytes) : e.data).toString('utf8');
+  const entry = z.entries.find((entry) => entry.name === name);
+  if (!entry) return null;
+  return unpackOfficeZipMember(name, entry.method, entry.data, maxBytes).toString('utf8');
 }
 
 /** gives a part new contents, compressed afresh; the other parts are left as they are */

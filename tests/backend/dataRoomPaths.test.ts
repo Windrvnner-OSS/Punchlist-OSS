@@ -2,10 +2,10 @@
 import { readFileSync, symlinkSync, unlinkSync } from 'node:fs';
 import path from 'node:path';
 import { expect, it, vi } from 'vitest';
-import { hashBytes } from '../../src/backend/documents';
 import { folderPlacement } from '../../src/backend/folderPlacement';
 import { nodeFolder } from '../../src/backend/nodeFolder';
 import { memFolder } from '../adapters/memFolder';
+import { sha256 } from '../../src/domain/sha256';
 import { isFullDataRoomPath } from '../../src/domain/dataRoomPath';
 import { resultValue } from '../../src/domain/result';
 import { installErrorNotes, type ErrorNote } from '../../src/ports/errorNotes';
@@ -91,7 +91,7 @@ it('reopens a retained citation in an absolute folder with a parent segment', as
   const docId = idOf(lease);
   keepLines(root, [{
     v: 1, pc: 'office', at: '2026-12-04T00:00:00.000Z', folder: selected, name, rel: name,
-    docId, hash: hashBytes(lease), pages: 1, size: lease.length,
+    docId, hash: sha256(lease), pages: 1, size: lease.length,
   }]);
   const { docs } = pc(root, 'office', undefined, { folders: [] });
   const reopened = resultValue(await docs.readDocumentFile('d1', { doc: name, docId }));
