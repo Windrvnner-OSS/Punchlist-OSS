@@ -53,7 +53,7 @@ import {
 } from './state';
 import {
   aliveFrom, editLocal, prefsFrom, savePreferenceChange,
-  removeWindow, stampWindow, updatedPrefs, type PrefsChange,
+  removeWindow, reloadPreferences, stampWindow, writePreferences, type PrefsChange,
 } from './localSettings';
 import { Subscribers } from './storeSeams';
 import { keepReplyInJournal, NOT_YET, ReplyRound, replyKey, type WaitingReply } from './storeReplies';
@@ -1648,6 +1648,7 @@ export class Store {
     for (const { text, glyph } of this.keptNotices()) this.toast(text, glyph, undefined, 'kept');
     for (const id of held) this.recheck(id);
     this.resumeReplies(Object.values(recovered));
+    this.conversationThreads.resumeFollowUps();
     this.reportUnreadable();
     this.track(this.pruneJournal());
     this.touchCached();
@@ -2036,6 +2037,13 @@ export class Store {
     return this.conversationThreads.restored();
   }
 
+  saveConversationReply(
+    key: string, message: Message, person: string | undefined,
+    followUp?: import('../ports/conversations').ConversationFollowUpInput,
+  ) {
+    return this.conversationThreads.saveReply(key, message, person, followUp);
+  }
+
   saveConversationIntake(key: string, messages: Message[]): Promise<Result<void>> {
     return this.track(this.conversationThreads.keep(key, messages, true));
   }
@@ -2049,20 +2057,12 @@ export class Store {
   }
 
   savePrefs(change: PrefsChange): Result<void> {
-    const saved = editLocal(this.services.local, 'prefs', (value) => updatedPrefs(value, change));
-    if (!saved.ok) return saved;
-    const prefs = saved.value;
-    this.set({ ...this.state, prefs, model: prefs.model ?? this.state.model });
-    return ok(undefined);
+    return writePreferences(this.services.local, change, (prefs) =>
+      this.set({ ...this.state, prefs, model: prefs.model ?? this.state.model }));
   }
 
-  /** Another Store changed preferences. Its conversations arrive through `conversations.watch`. */
   private localChanged(key: string) {
-    if (key === 'prefs') {
-      const prefs = this.readPrefs();
-      const model = prefs.model && this.state.models.some((m) => m.id === prefs.model) ? prefs.model : this.state.model;
-      this.set({ ...this.state, prefs, model });
-    }
+    if (key === 'prefs') reloadPreferences(() => this.readPrefs(), () => this.state, (state) => this.set(state));
   }
   private cachedSeq = 0;
   private cachedTimer: (() => void) | null = null;
@@ -2212,7 +2212,6 @@ export class Store {
     this.reloadingSession = this.track(work);
     return work;
   }
-
   /**
    * A reload ended. A newer key seen meanwhile means loading again; the app stays read-only until the latest key's
    * session has loaded.
@@ -2224,6 +2223,7 @@ export class Store {
       return;
     }
     if (this.loadedRevision === revision) this.setSessionStale(false);
+    this.conversationThreads.resumeAfterRestore();
   }
   /** a new sign-in's session has not loaded yet (or has): read-only meanwhile; reflected in status */
   private setSessionStale(stale: boolean) {

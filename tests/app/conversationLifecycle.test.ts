@@ -6,7 +6,8 @@ import { mockFirstPass } from '../adapters/mocks';
 import { convKey, type Scope } from '../../src/app/conversations';
 import { fail, ok, resultValue } from '../../src/domain/result';
 import type { AiService } from '../../src/ports';
-import { disk } from '../adapters/memRepo';
+import { conversationLog } from '../../src/backend/conversationLog';
+import { disk, Mem } from '../adapters/memRepo';
 import { gate } from '../fixtures/gate';
 import { deal, make } from './conversationsKit';
 
@@ -90,6 +91,38 @@ async function restoreAnswer(ai: Partial<AiService> = {}) {
   expect(store.get().threads[key][1].state).toBe('failed');
   return store;
 }
+
+it('keeps an interrupted answer failed when another reply commits in the same thread', async () => {
+  const shared = new Mem();
+  const local = new Mem();
+  const open = () => conversationLog({ shared, local, binding: 'fixture', user: () => 'jdoe' });
+  const original = open();
+  const at = '2026-01-01';
+  resultValue(await original.save(key, [
+    { id: 'question', role: 'me', text: 'Original question', state: 'done', at },
+    { id: messageId, role: 'ai', text: '', state: 'pending', at, replyTo: 'question' },
+  ]));
+  original.close();
+  const conversations = open();
+  const { store } = make({ conversations, ai: { answer: async () => ok({ text: 'New answer', sources: [] }) } });
+  try {
+    await store.boot();
+    resultValue(await store.conversationsRestored());
+    expect(store.get().threads[key][1]).toMatchObject({ id: messageId, state: 'failed' });
+
+    await ask(store, scope, 'A new question');
+
+    expect(store.get().threads[key]).toEqual([
+      expect.objectContaining({ id: 'question', state: 'done' }),
+      expect.objectContaining({ id: messageId, state: 'failed' }),
+      expect.objectContaining({ text: 'A new question', state: 'done' }),
+      expect.objectContaining({ text: 'New answer', state: 'done' }),
+    ]);
+  } finally {
+    await store.quiesce();
+    conversations.close();
+  }
+});
 
 it('retries an interrupted answer once with its original question, files and run ID', async () => {
   const answer = vi.fn<AiService['answer']>().mockResolvedValue(ok({ text: 'restored', sources: [] }));
