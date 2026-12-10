@@ -6,6 +6,7 @@ import { encodeJournalFrame } from '../../src/backend/journalFrames';
 import { Journal } from '../../src/backend/operationJournal';
 import { nodeFolder } from '../../src/backend/nodeFolder';
 import { resultValue } from '../../src/domain/result';
+import type { Transaction } from '../../src/ports';
 
 const stamp = '2026-01-01T00:00:00Z';
 const name = 'ops.json';
@@ -30,6 +31,61 @@ afterEach(() => {
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test.each([
+  { action: 'create with expectedRev null', warm: true, tx: { writes: [write('mine', succeeded)] } },
+  { action: 'write with expectedRev any', warm: true, tx: { writes: [write('mine', succeeded, 'any')] } },
+  {
+    action: 'delete with expectedRev 1', warm: true,
+    tx: { writes: [], deletes: [{ kind: 'op', id: 'mine', expectedRev: 1 }] },
+  },
+  { action: 'create on the first read', warm: false, tx: { writes: [write('mine', succeeded)] } },
+] satisfies { action: string; warm: boolean; tx: Pick<Transaction, 'writes' | 'deletes'> }[])(
+  'a refused journal read cannot erase durable receipts during $action',
+  async ({ warm, tx }) => {
+    const { journal: a, open, file } = fixture();
+    const b = open();
+    const deletesMine = Boolean(tx.deletes?.length);
+    const initial = [write('initial', succeeded)];
+    if (deletesMine) initial.push(write('mine', succeeded));
+    resultValue(await (warm ? a : b).transaction({ writes: initial }));
+    if (warm) expect(resultValue(await a.get('initial'))?.rev).toBe(1);
+    const newer = { ...succeeded, result: 'A durable reply from B' };
+    resultValue(await b.transaction({ writes: [write('newer', newer)] }));
+    const before = fs.readFileSync(file);
+
+    let refusedReads = 0;
+    const realOpen = fs.openSync;
+    const busy = vi.spyOn(fs, 'openSync').mockImplementation((target, flags, mode) => {
+      if (target === file && flags === 'r') {
+        refusedReads++;
+        throw Object.assign(new Error('Journal read refused'), { code: 'EBUSY' });
+      }
+      return realOpen(target, flags, mode);
+    });
+    const result = await a.transaction(tx).finally(() => busy.mockRestore());
+    expect(refusedReads).toBeGreaterThan(0);
+
+    const restarted = open();
+    expect(resultValue(await restarted.get('newer'))).toMatchObject({ rev: 1, envelope: { data: newer } });
+    expect(resultValue(await restarted.get('initial'))).toMatchObject({ rev: 1, envelope: { data: succeeded } });
+    const mine = resultValue(await restarted.get('mine'));
+    const after = fs.readFileSync(file);
+    if (result.ok) {
+      expect(after.length).toBeGreaterThan(before.length);
+      expect(after.subarray(0, before.length)).toEqual(before);
+      expect(result.value).toEqual(deletesMine ? {} : { mine: 1 });
+    } else {
+      expect(result).toMatchObject({ ok: false, error: { kind: 'failed' } });
+      expect(after).toEqual(before);
+    }
+    if (result.ok !== deletesMine) {
+      expect(mine).toMatchObject({ rev: 1, envelope: { data: succeeded } });
+    } else {
+      expect(mine).toBeNull();
+    }
+  },
+);
 
 async function oweUndo(journal: Journal) {
   const inverse = { state: 'pending', command: 'Undo', input: { opId: 'original', originalRevision: 1 } };
