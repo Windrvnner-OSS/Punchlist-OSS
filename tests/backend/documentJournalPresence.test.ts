@@ -191,3 +191,39 @@ it('notes distinct corruption written at a previously rejected byte offset', () 
     installErrorNotes(undefined);
   }
 });
+
+it.each(['append', 'same-length replacement'])('replays a sync %s to its own journal during a write', (kind) => {
+  const shared = nodeFolder(path.join(tmp(), 'shared'));
+  const local = nodeFolder(path.join(tmp(), 'local'));
+  const at = '2026-12-09T00:00:00Z';
+  const options = { shared, local, installId: 'office', clock: () => at };
+  let arrive = false;
+  const office = documentJournal({
+    ...options,
+    shared: {
+      ...shared,
+      append(name, text) {
+        if (arrive) {
+          arrive = false;
+          if (kind === 'append') {
+            shared.append(name, JSON.stringify({ v: 1, pc: 'office', docId: 'synced', at }) + '\n');
+          } else {
+            const before = shared.read(name)!;
+            const replaced = before.replace('"initial"', '"revised"');
+            expect(replaced).toHaveLength(before.length);
+            shared.write(name, replaced);
+          }
+        }
+        shared.append(name, text);
+      },
+    },
+  });
+  office.append('deal', { docId: 'initial' });
+  expect([...office.read('deal').docs.keys()]).toEqual(['initial']);
+  arrive = true;
+  office.append('deal', { docId: 'local' });
+  // The local copy retains the earlier observation, so healing may replay it alongside the sync replacement.
+  const want = kind === 'append' ? ['initial', 'local', 'synced'] : ['initial', 'local', 'revised'];
+  expect.soft([...office.read('deal').docs.keys()].sort()).toEqual(want);
+  expect([...documentJournal(options).read('deal').docs.keys()].sort()).toEqual(want);
+});

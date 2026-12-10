@@ -242,3 +242,29 @@ test('a busy recovery copy does not block reads after an identical damaged backu
   expect(folder.read(backup)).toBe(damaged);
   expect(warn.mock.calls.flat().join(' ')).toContain('Recovery copy is held open');
 });
+
+test('loads twice after a completed damage backup whose recovery copy is busy', () => {
+  const folder = nodeFolder(tmp());
+  const file = 'preferences.json';
+  const damaged = '{"preferences":';
+  folder.write(file, damaged);
+  let busy = true;
+  const locked = {
+    ...folder,
+    remove(name: string) {
+      if (busy && name.startsWith(file + '.recovered-')) {
+        busy = false;
+        throw Object.assign(new Error('Recovery copy is busy'), { code: 'EBUSY' });
+      }
+      folder.remove!(name);
+    },
+  };
+  const decode = (text: string | null): unknown => JSON.parse(text ?? 'null');
+  const warn = vi.fn();
+  expect(readLocalDataFile(locked, file, decode, warn)).toBeNull();
+  expect(busy).toBe(false);
+  expect(readLocalDataFile(folder, file, decode, warn)).toBeNull();
+  const backup = folder.list().find((name) => name.startsWith(file + '.damaged-'));
+  expect(backup && folder.read(backup)).toBe(damaged);
+  expect(warn).toHaveBeenCalledWith(expect.stringContaining('Recovery copy is busy'));
+});

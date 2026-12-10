@@ -130,46 +130,87 @@ function rulesHere(rules: Rule[], places: Placements): Rule[] {
   return all;
 }
 
-export function folderPlacement({ local, folders, home, here, same }: PlacementOptions) {
+function placementFiles(local: PlacementOptions['local']) {
   let places: Placements | undefined;
   const warn = (message: string) => noted(new Error(message), 'recovering saved folder placements');
   const readPlaces = () => readLocalDataFile(local, PLACES, decodePlaces, warn);
-  const loadPlaces = () => places ??= readPlaces();
   const loadRules = () => readLocalDataFile(local, RULES, decodeRules, warn);
-  const localOf = (dealId: string, folder: string) => {
+
+  function localOf(dealId: string, folder: string): string {
     try {
-      return mappedPlace(loadPlaces(), dealId, folder);
+      return mappedPlace(places ??= readPlaces(), dealId, folder);
     } catch (error) {
       if (isKind(error, 'LOCAL_DATA_RECOVERY_PENDING')) throw error;
       noted(error, `reading ${PLACES}`);
       return folder;
     }
-  };
-  const savePlaces = (next: Placements) => {
+  }
+
+  function savePlaces(next: Placements): void {
     writeLocalDataFile(local, PLACES, JSON.stringify(next));
     places = next;
-  };
+  }
+
+  function saveRules(rules: unknown[]): void {
+    try {
+      local.write(RULES, JSON.stringify(rules));
+    } catch (error) {
+      // The confirmed placements are already saved. rulesHere can derive their rules on the next search.
+      noted(error, `saving derived folder rules in ${localDataPath(local, RULES)}`);
+    }
+  }
+
+  return { readPlaces, loadRules, localOf, savePlaces, saveRules };
+}
+
+function rulesForPlacements(priorRules: unknown[], selected: FolderPlace[]): unknown[] {
+  let rules = priorRules;
+  for (const { folder, local } of selected) {
+    const learned = ruleFrom(folder, local, localFolderStyle);
+    if (learned) {
+      rules = [...rules.filter((rule) => !savedRule(rule) || key(rule.from) !== key(learned.from)), learned];
+    }
+  }
+  return rules;
+}
+
+async function dealFolders(dealIds: string[], folders: FolderPlacementSource['folders']): Promise<DealFolder[]> {
+  const all: DealFolder[] = [];
+  for (const dealId of dealIds) {
+    for (const folder of await folders(dealId)) all.push({ dealId, folder });
+  }
+  return all;
+}
+
+function findLocalFolder(
+  { dealId, folder }: DealFolder, known: Rule[], profileHome: string, same: FolderPlacementSource['same'],
+): string | undefined {
+  const tries = [...candidates(folder, known, localFolderStyle), profileCandidate(folder, profileHome)];
+  return tries.find((candidate) => candidate && same(dealId, folder, candidate, false)) ?? undefined;
+}
+
+export function folderPlacement({ local, folders, home, here, same }: PlacementOptions) {
+  const { readPlaces, loadRules, localOf, savePlaces, saveRules } = placementFiles(local);
 
   async function findFolders(dealIds: string[]): Promise<Result<FolderSearch>> {
-    const next = { ...readPlaces() };
+    const all = await dealFolders(dealIds, folders);
+    const next = readPlaces();
     const known = rulesHere(loadRules().filter(savedRule), next);
     const profileHome = home ?? os.homedir();
     const missing: DealFolder[] = [];
     const empty: DealFolder[] = [];
     let placed = 0;
-    for (const dealId of dealIds) {
-      for (const folder of await folders(dealId)) {
-        const current = mappedPlace(next, dealId, folder);
-        if (here(dealId, folder, current)) continue;
-        const tries = [...candidates(folder, known, localFolderStyle), profileCandidate(folder, profileHome)];
-        const at = tries.find((candidate) => candidate && same(dealId, folder, candidate, false));
-        if (at) {
-          setPlace(next, dealId, folder, at);
-          placed++;
-        } else {
-          (isDir(current) ? empty : missing).push({ dealId, folder });
-        }
+    for (const target of all) {
+      const { dealId, folder } = target;
+      const current = mappedPlace(next, dealId, folder);
+      if (here(dealId, folder, current)) continue;
+      const at = findLocalFolder(target, known, profileHome, same);
+      if (at) {
+        setPlace(next, dealId, folder, at);
+        placed++;
+        continue;
       }
+      (isDir(current) ? empty : missing).push({ dealId, folder });
     }
     if (placed) savePlaces(next);
     const tops = topsOf([...missing, ...empty]);
@@ -179,35 +220,24 @@ export function folderPlacement({ local, folders, home, here, same }: PlacementO
   async function placeFolders(list: FolderPlace[]): Promise<Result<number>> {
     const checked = checkFolderPaths(list.map(({ local }) => local));
     if (!checked.ok) return checked;
-    const next = { ...readPlaces() };
-    const priorRules = loadRules();
-    let rules = priorRules;
-    let saved = 0;
+    const selected: FolderPlace[] = [];
     for (const place of list) {
       const { dealId, folder, local: at } = place;
-      if (!(await folders(dealId)).includes(folder) || !same(dealId, folder, at, true)) continue;
-      setPlace(next, dealId, folder, at);
-      saved++;
-      const learned = ruleFrom(folder, at, localFolderStyle);
-      if (learned) {
-        rules = [...rules.filter((rule) => !savedRule(rule) || key(rule.from) !== key(learned.from)), learned];
-      }
+      if ((await folders(dealId)).includes(folder) && same(dealId, folder, at, true)) selected.push(place);
     }
-    if (!saved) return ok(0);
+    if (!selected.length) return ok(0);
+    // A mapping or rule can be saved during a folder lookup. Merge before writing, with no intervening await.
+    const next = readPlaces();
+    const priorRules = loadRules();
+    for (const { dealId, folder, local: at } of selected) setPlace(next, dealId, folder, at);
+    const rules = rulesForPlacements(priorRules, selected);
     savePlaces(next);
-    if (rules !== priorRules) {
-      try {
-        local.write(RULES, JSON.stringify(rules));
-      } catch (error) {
-        // The confirmed placements are already saved. rulesHere can derive their rules on the next search.
-        noted(error, `saving derived folder rules in ${localDataPath(local, RULES)}`);
-      }
-    }
-    return ok(saved);
+    if (rules !== priorRules) saveRules(rules);
+    return ok(selected.length);
   }
 
   function saveMapping(dealId: string, folder: string, at: string): void {
-    const next = { ...readPlaces() };
+    const next = readPlaces();
     setPlace(next, dealId, folder, at);
     savePlaces(next);
   }

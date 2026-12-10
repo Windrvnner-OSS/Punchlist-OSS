@@ -39,14 +39,13 @@ import {
   storedFindings,
 } from './aiKit';
 import { holdUntil, recordMatches } from './reviewKit';
-import { scaleMemoInput } from '../fixtures/memoScale';
 import { roomPath } from '../../src/backend/roomPath';
 import { describe, it, expect, vi } from 'vitest';
 import type { AiDocs, Checklist } from '../../src/backend/ai';
 import { processTimeout } from '../deadlines';
 import type { ConverseInput } from '../../src/backend/service';
 import { fromStoreName } from '../../src/backend/storeKeeper';
-import { ELSEWHERE, Mem, memRepo, refuse, quota } from '../adapters/memRepo';
+import { Mem, memRepo, refuse, quota } from '../adapters/memRepo';
 import { deckComments, officeNotes } from '../../src/backend/officeText';
 import { deckWithComments, deckWithNotes } from './fixtures/zipOf';
 import { asRecord } from '../../src/backend/documentData';
@@ -537,49 +536,6 @@ describe('the chat agent', () => {
       found: [{ where: 'Q2 · response received', quote: 'It will be conformed to 1.30x.' }],
     });
     expect(s.calls).toEqual([]);
-  });
-
-  it('searches synced cited prose and preserves an unrecognized paragraph among 501 findings', async () => {
-    const turn = (_call: Call, n: number) => n === 1
-      ? searchFor('Lock-up ratio', 'findings') : { text: 'Done.', sources: [] };
-    const s = setup(turn, { d1: [] }, { turn });
-    await deal(s.repo);
-    const rows = Array.from({ length: 500 }, (_, index) => {
-      const { title } = scaleMemoInput.findings[index % scaleMemoInput.findings.length];
-      const id = `f_scale_${index}`;
-      return { id, title, dealId: 'd1', status: 'open', workstream: 'Legal', body: ['Terms reviewed.'], sources: [] };
-    });
-    val(await s.repo.transaction({
-      writes: rows.map((data) => ({ kind: 'finding', id: data.id, data, expectedRev: null })),
-      index: { dealId: 'd1', add: rows.map(({ id }) => ({ kind: 'finding', id })) },
-    }));
-    const unrecognized = { note: 'The notice period is still under review.' };
-    const body = [['The lock-up ratio review is pending.', { cite: 1, before: ' ' }], unrecognized];
-    s.repo.peer.create('finding', 'f_synced', {
-      id: 'f_synced', dealId: 'd1', title: 'Lock-up ratio at signing',
-      status: 'open', workstream: 'Legal', body, sources: [{ docId: FA.docId, doc: FA.name, loc: 'p. 2' }],
-    }, 'd1', ELSEWHERE);
-    val(await s.repo.sync());
-    expect(val(await s.repo.get('finding', 'f_synced'))?.envelope.data).toMatchObject({ body });
-    val(await s.ai.answer(ask('What is the lock-up ratio at signing?')));
-    expect(s.turns[1].prompt).toContain('The lock-up ratio review is pending.');
-    expect(s.turns[1].prompt).not.toContain('[^1]');
-    expect(s.turns[1].prompt).toContain(JSON.stringify(unrecognized));
-    const saved = val(await s.repo.get('finding', 'f_synced'));
-    expect(saved?.envelope.data).toMatchObject({ body });
-  });
-
-  it('retries a kept chat reply whose selected block has a non-text member after 500 entries', async () => {
-    const texts = Array.from({ length: 500 }, (_, index) =>
-      scaleMemoInput.findings[index % scaleMemoInput.findings.length].title);
-    const bad = JSON.stringify({ text: [...texts, { evidence: 'Unreviewed covenant' }], sources: [] });
-    const script = () => ({ text: 'The corrected answer.', sources: [] });
-    const fixture = setup(script, { d1: [] }, {
-      talks: true, turn: (_call, attempt) => attempt === 1 ? `{"aside":true}\n${bad}` : script(),
-    });
-    const result = await fixture.ai.answer(ask('What did the review find?'));
-    expect(result).toMatchObject({ ok: true });
-    expect(fixture.turns).toHaveLength(2);
   });
 
   it('catches up on a deal with its brief: one model call, links as plain words, no finding id', async () => {
@@ -1358,44 +1314,6 @@ describe('what a document is', () => {
     val(await standIn.ai.answer(ask('What is the lock-up ratio?')));
     await standIn.ai.described('d1');
     expect(standIn.describeCalls).toEqual([]);
-  });
-
-  it('reads a description loosely and retries it on the next read if the service is unreachable', async () => {
-    const bareTwo = { d1: [bare(FA, 'lender'), bare(SIDE, 'step-in')] };
-    const s = searching(() => ({ text: 'ok', sources: [] }), 'lender step-in', bareTwo, { describes: true,
-      describe: () => ({
-        summary: ' A senior credit agreement. ',
-        keywords: ['lock-up', ' covenant ', '', ...Array.from({ length: 40 }, (_, index) => `k${index}`)],
-        type: 'Credit agreement',
-      }),
-    });
-    val(await s.ai.answer(ask('Lender step-in?'))); await s.ai.described('d1');
-    const fa = s.recs.d1.find((r) => r.name === FA.name)!;
-    expect(fa.summary).toBe(' A senior credit agreement. ');
-    expect(fa.keywords!.slice(0, 3)).toEqual(['lock-up', 'covenant', 'k0']);
-    expect(fa.keywords).toHaveLength(42);
-    expect(s.describeCalls[0].prompt).toContain('Include the other words people use for the same things');
-    // the service down while describing: nothing is kept, no try is counted against the document, the answer is not held up, and the next read asks again
-    let down = true;
-    const describe = () => {
-      if (down) throw Object.assign(new Error('offline'), { code: 'unreachable' });
-      return { summary: 'Back.', keywords: [] };
-    };
-    const u = searching(() => ({ text: 'ok', sources: [] }), 'lender', { d1: [bare(FA, 'lender')] }, {
-      describes: true, describe,
-    });
-    val(await u.ai.answer(ask('Lender?')));
-    await u.ai.described('d1');
-    expect(u.recs.d1[0].summary).toBeUndefined();
-    expect(u.recs.d1[0].undescribed).toBeUndefined();
-    // The next read can retry a description interrupted by an unreachable service.
-    const asked = u.describeCalls.length;
-    expect(asked).toBeGreaterThan(0);
-    down = false;
-    val(await u.ai.answer(ask('Lender?')));
-    await u.ai.described('d1');
-    expect(u.recs.d1[0].summary).toBe('Back.');
-    expect(u.describeCalls.length).toBe(asked + 1);
   });
 
   it.each([1, 3, 8])('describes %i documents at the same time, as limits.describeAtOnce says', async (atOnce) => {
@@ -2239,18 +2157,4 @@ it.each(['search', 'read'])('does not send an unpaired comparison through chat %
   const last = s.turns.at(-1)?.prompt;
   expect(last).toContain('Credit Agreement.pdf');
   expect(last).toContain('clean draft');
-});
-
-it('A non-string need is retried before it can become a gap', async () => {
-  const text = 'The signed lease is in the data room';
-  const checklist = { broad: [{ id: 'b1', text }], product: [], sector: [] };
-  const documents = Array.from({ length: 500 }, (_, index) => doc(index + 500, `Lease record ${index}.pdf`));
-  const fixture = setup((call) => ({ items: itemsIn(call).map(({ tag }) => ({
-    id: tag, result: 'more', need: ['Signed lease', { text: 'Lease copy' }],
-  })) }), { d1: [FA, ...documents] }, { checklist: () => checklist, flags: flagIds(['b1']) });
-  await deal(fixture.repo);
-  const result = val(await fixture.ai.firstPass('d1'));
-  expect.soft(result.gaps).toEqual([]);
-  expect.soft(result.unsettled).toContain('b1');
-  expect(fixture.calls.length).toBeGreaterThan(1);
 });

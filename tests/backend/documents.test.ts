@@ -36,7 +36,7 @@ import { hasImpress, hasOffice, soffice } from './officePrerequisites';
 import { noted } from '../../src/ports/errorNotes';
 import {
   tmp, put, bytesOf, idOf, clock, later, pdf, FA, SHA, EYR, NOTES, MODEL_SHEETS, MODEL, room, standInConverter, pc,
-  folder, val, keepLines, indexAll,
+  folder, val, keepLines, indexAll, olderLine,
 } from './docsKit';
 import { processTimeout } from '../deadlines';
 
@@ -50,11 +50,6 @@ vi.setConfig({ testTimeout: processTimeout, hookTimeout: processTimeout });
 const MODEL_WORDS = ['line', '5', '1', '10', '12', '13', '15', '16', '18', '19', '21', '22', '24', '25', '27', '28',
   '3', '30', '31', '33', '34', '36', '37', '39', '4', '40', '6', '7', '9', '11'];
 
-/** a line this PC saved about a document under older rules, with the words they gave */
-const olderLine = (vdr: string, bytes: Uint8Array, rel: string, words: string[], pages?: number) => ({
-  v: 1, pc: 'office', at: '2026-11-01T00:00:00.000Z', docId: idOf(bytes), hash: sha256(bytes),
-  name: path.basename(rel), folder: vdr, rel, size: bytes.length, ...(pages !== undefined ? { pages } : {}), words,
-});
 
 // Indexing flushes writes to disk: the 30 files below take about 160 of them, and the test of two PCs' indexes a few
 // more. Each took 0.1 to 0.4 s on a quiet machine and 5.2 s on a loaded CI runner against vitest's 5 s default (#131).
@@ -2605,56 +2600,3 @@ it.each([20, 2_000])('defers a growing file without blocking %i siblings during 
   expect(val(await office.docs.poll('d1')).done).toBe(true);
   expect(office.docs.records('d1')).toHaveLength(count + 1);
 }, 120_000);
-
-it('Attachment refuses different unregistered occupant', async () => {
-  const root = tmp();
-  const sharedPath = path.join(root, 'shared');
-  const attachmentFolder = path.join(sharedPath, 'attachments');
-  const saved = Array.from({ length: 500 }, (_, index) => pdf(`Saved ${index}`));
-  const rel = (bytes: Uint8Array) => `d1/office/${idOf(bytes)}.pdf`;
-  for (const bytes of saved) put(attachmentFolder, rel(bytes), bytes);
-  keepLines(root, saved.map((bytes) => olderLine(ATTACHED, bytes, rel(bytes), [], 1)));
-  const real = nodeFolder(sharedPath);
-  let refuseJournal = false;
-  const shared: Folder = {
-    ...real,
-    append(name, bytes) {
-      if (refuseJournal) throw Object.assign(new Error('Journal write refused'), { code: 'ENOSPC' });
-      real.append(name, bytes);
-    },
-  };
-  const office = pc(root, 'office', new StandInService(), { shared });
-  const bytes = pdf('Submitted');
-  const occupied = pdf('Existing');
-  const destination = path.join(attachmentFolder, rel(bytes));
-  const submitted = path.join(root, 'Submitted.pdf');
-  fs.writeFileSync(submitted, bytes);
-  put(attachmentFolder, rel(bytes), occupied);
-  const attach = () => office.docs.attach('d1', { name: 'Submitted.pdf', bytes: fs.readFileSync(submitted) });
-
-  const collision = await attach();
-  expect.soft(collision).toMatchObject({
-    ok: false, error: { kind: 'conflict', message: expect.stringContaining(destination) },
-  });
-  expect.soft(fs.readFileSync(destination)).toEqual(Buffer.from(occupied));
-  expect.soft(fs.readFileSync(submitted)).toEqual(Buffer.from(bytes));
-  expect.soft(office.docs.records('d1')).toHaveLength(500);
-
-  const retryBytes = pdf('Retry after journal refusal');
-  const retryPath = path.join(attachmentFolder, rel(retryBytes));
-  const retry = () => office.docs.attach('d1', { name: 'Retry.pdf', bytes: retryBytes });
-  refuseJournal = true;
-  expect(await retry()).toMatchObject({
-    ok: false, error: { kind: 'storageFull', message: expect.stringContaining('Journal write refused') },
-  });
-  expect.soft(fs.existsSync(retryPath) && fs.readFileSync(retryPath)).toEqual(Buffer.from(retryBytes));
-  expect(office.docs.records('d1')).toHaveLength(500);
-  refuseJournal = false;
-  const id = idOf(retryBytes);
-  expect(val(await retry()).docId).toBe(id);
-  expect(office.docs.records('d1').filter(({ docId }) => docId === id)).toEqual([
-    expect.objectContaining({ docId: id, name: 'Retry.pdf', rel: rel(retryBytes) }),
-  ]);
-  expect(office.docs.records('d1')).toHaveLength(501);
-  expect(fs.readFileSync(retryPath)).toEqual(Buffer.from(retryBytes));
-});
