@@ -1,7 +1,10 @@
 /** IAM Identity Center device authorization followed by an exchange for temporary AWS role credentials. */
 import { setTimeout as sleep } from 'node:timers/promises';
+import { z } from 'zod';
+import { unreadBody } from '../backend/requestRetry';
 import type { Credential } from '../backend/signInToken';
-import type { BrowserSignIn } from './oauth';
+import { chained, expected } from '../domain/errors';
+import { type BrowserSignIn, parsedReply, refusalCode, refusedRequest } from './oauth';
 
 interface BedrockSignInOptions {
   ssoRegion: string;
@@ -12,7 +15,13 @@ interface BedrockSignInOptions {
 
 const DEVICE_GRANT = 'urn:ietf:params:oauth:grant-type:device_code';
 type Registration = { clientId: string; clientSecret: string };
-type Device = { deviceCode: string; verificationUriComplete: string; expiresIn: number; interval: number };
+const deviceReply = z.object({
+  deviceCode: z.string(),
+  verificationUriComplete: z.string(),
+  expiresIn: z.number().finite().positive(),
+  interval: z.number().finite().positive().default(5),
+});
+const REFUSED = 'The identity provider refused sign-in.';
 
 export async function bedrockSignIn(o: BedrockSignInOptions, io: BrowserSignIn): Promise<Credential> {
   const suffix = o.ssoRegion.startsWith('cn-') ? 'amazonaws.com.cn' : 'amazonaws.com';
@@ -27,7 +36,10 @@ export async function bedrockSignIn(o: BedrockSignInOptions, io: BrowserSignIn):
   });
   const { clientId, clientSecret } = await accepted<Registration>(registration);
   const client = { clientId, clientSecret };
-  const device = await accepted<Device>(await post('/device_authorization', { ...client, startUrl: o.startUrl }));
+  const reply = await post('/device_authorization', { ...client, startUrl: o.startUrl });
+  const parsed = deviceReply.safeParse(await accepted<unknown>(reply, [clientSecret]));
+  if (!parsed.success) throw chained('The identity provider returned an invalid device reply.', parsed.error);
+  const device = parsed.data;
   const verification = new URL(device.verificationUriComplete);
   if (verification.protocol !== 'https:') {
     throw new Error('The identity provider returned an invalid verification URL.');
@@ -35,14 +47,14 @@ export async function bedrockSignIn(o: BedrockSignInOptions, io: BrowserSignIn):
   const until = Date.now() + device.expiresIn * 1000;
   await io.openBrowser(verification.href);
   const poll = () => post('/token', { ...client, deviceCode: device.deviceCode, grantType: DEVICE_GRANT });
-  const accessToken = await waitForApproval(poll, device.interval, until, io.signal);
+  const accessToken = await waitForApproval(poll, device.interval, until, io.signal, [clientSecret, device.deviceCode]);
   const roles = new URL(`https://portal.sso.${o.ssoRegion}.${suffix}/federation/credentials`);
   roles.search = new URLSearchParams({ account_id: o.account, role_name: o.role }).toString();
   const role = await accepted<{ roleCredentials?: {
     accessKeyId: string; secretAccessKey: string; sessionToken: string; expiration: number;
   } }>(await go(roles, {
     headers: { 'x-amz-sso_bearer_token': accessToken }, signal: io.signal, redirect: 'error',
-  }));
+  }), [accessToken]);
   const credentials = role.roleCredentials;
   if (!credentials?.accessKeyId || !credentials.secretAccessKey || !credentials.sessionToken
     || !Number.isFinite(credentials.expiration) || credentials.expiration <= Date.now()) {
@@ -57,20 +69,65 @@ export async function bedrockSignIn(o: BedrockSignInOptions, io: BrowserSignIn):
   };
 }
 
-async function accepted<T>(reply: Response): Promise<T> {
-  if (!reply.ok) throw new Error('The identity provider refused sign-in.');
-  return await reply.json() as T;
+async function accepted<T>(reply: Response, secrets: string[] = []): Promise<T> {
+  const text = await replyText(reply);
+  if (!reply.ok) {
+    throw chained(REFUSED, refusedRequest('Sign-in request', reply.status, refusalBody(reply, text), secrets));
+  }
+  return parsedReply<T>(text, 'The identity provider', secrets);
 }
 
-async function waitForApproval(poll: () => Promise<Response>, seconds: number, until: number, signal: AbortSignal) {
-  let interval = (seconds > 0 ? seconds : 5) * 1000;
-  while (until - Date.now() > interval) {
-    await sleep(interval, undefined, { signal });
-    const reply = await poll();
-    const body = await reply.json() as { accessToken?: string; error?: string };
-    if (reply.ok && body.accessToken) return body.accessToken;
-    if (body.error === 'slow_down') interval += 5000;
-    else if (body.error !== 'authorization_pending') throw new Error('The identity provider did not approve sign-in.');
+/** An unreadable body does not erase a known HTTP refusal. */
+async function replyText(reply: Response): Promise<string> {
+  try {
+    return await reply.text();
+  } catch (error) {
+    if (!reply.ok) return unreadBody(error);
+    throw chained('The identity provider reply could not be read.', error);
   }
-  throw new Error('The identity provider sign-in timed out.');
+}
+
+/** Role refusals use the same exception code fields as the model connector. */
+function refusalBody(reply: Response, text: string): unknown {
+  const header = reply.headers.get('x-amzn-errortype');
+  try {
+    const body = JSON.parse(text) as Record<string, unknown> | null;
+    if (body && typeof body === 'object') {
+      const error = refusalCode(body) === undefined ? header ?? body.__type ?? body.code : body.error;
+      return { ...body, error, error_description: body.error_description ?? body.message };
+    }
+  } catch (error) {
+    expected(error, SyntaxError);
+  }
+  return header ? { error: header, error_description: text } : text;
+}
+
+async function waitForApproval(
+  poll: () => Promise<Response>, seconds: number, until: number, signal: AbortSignal, secrets: string[],
+) {
+  let interval = seconds * 1000;
+  let pending: Error | undefined;
+  while (until - Date.now() > interval) {
+    try {
+      await sleep(interval, undefined, { signal });
+    } catch (error) {
+      throw chained('The identity provider sign-in wait was interrupted.', error);
+    }
+    const reply = await poll();
+    const text = await replyText(reply);
+    if (reply.ok) {
+      const body = parsedReply<{ accessToken?: string }>(text, 'The identity provider', secrets);
+      if (body?.accessToken) return body.accessToken;
+    }
+    const body = refusalBody(reply, text);
+    const refusal = refusedRequest('Device approval request', reply.status, body, secrets);
+    const code = refusalCode(body);
+    if (code === 'slow_down') interval += 5000;
+    else if (code !== 'authorization_pending') {
+      throw chained('The identity provider did not approve sign-in.', refusal);
+    }
+    pending = refusal;
+  }
+  const timeout = 'The identity provider sign-in timed out.';
+  throw pending ? chained(timeout, pending) : new Error(timeout);
 }
