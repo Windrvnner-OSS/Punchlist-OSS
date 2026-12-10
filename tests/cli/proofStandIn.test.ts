@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { hashBytes } from '../../src/backend/verifiedDocumentBytes';
+import { sha256 } from '../../src/domain/sha256';
 import { docIdFor } from '../../src/domain/documentId';
 import {
   FIRST_REVISION_BYTES, FIRST_REVISION_ID, SECOND_REVISION, SECOND_REVISION_BYTES, SECOND_REVISION_ID,
@@ -7,8 +7,8 @@ import {
 import { standInScript } from './proof/standIn';
 
 test('the proof revision IDs match the app IDs of the fixture PDFs', () => {
-  expect(FIRST_REVISION_ID).toBe(docIdFor(hashBytes(FIRST_REVISION_BYTES)));
-  expect(SECOND_REVISION_ID).toBe(docIdFor(hashBytes(SECOND_REVISION_BYTES)));
+  expect(FIRST_REVISION_ID).toBe(docIdFor(sha256(FIRST_REVISION_BYTES)));
+  expect(SECOND_REVISION_ID).toBe(docIdFor(sha256(SECOND_REVISION_BYTES)));
 });
 
 test('a key-information search does not replace an in-flight checklist search in the proof', () => {
