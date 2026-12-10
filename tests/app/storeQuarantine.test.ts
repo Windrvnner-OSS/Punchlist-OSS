@@ -28,7 +28,10 @@ it('notes the schema issues of every unreadable version of a clashing record, am
       kind: 'deal', id: `deal-${n}`, rev: 2, envelope: { data: {} },
       conflict: clash ? [version('a', { name: false }), version('b', { counterparty: false })] : undefined,
     } as unknown as Loaded;
-    if (loaded.conflict) { noteUnreadableVersions('deal', loaded); unreadable++; }
+    if (loaded.conflict) {
+      noteUnreadableVersions('deal', loaded);
+      unreadable++;
+    }
   }
   expect(unreadable).toBe(24);
   expect(notes).toHaveBeenCalledTimes(48);
