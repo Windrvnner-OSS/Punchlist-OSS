@@ -316,9 +316,11 @@ local changes. Status keeps the service error. The connection probe retries the 
 and applies it to the same Store. A newer sign-in revision still makes the app read-only while its session loads.
 An unreadable saved folder still prevents the host from starting.
 
-The local Store saves a heartbeat while it has work to recover. On startup it loads deals with pending operations
-or retained draft replies. Unattended workers continue indexing, folder discovery, document refresh and Q&A log
-updates without an attached CLI. Shutdown stops intake, drains pending writes and effects, and releases ownership.
+The local Store saves a heartbeat while it has work to recover. Once the host owns the install endpoint, it ignores
+heartbeats from the previous process. On startup it loads deals with pending operations, retained replies or draft
+requests that may not have received a reply. Unattended workers continue indexing, folder discovery, document refresh
+and Q&A log updates without an attached CLI. Shutdown stops intake, drains pending writes and effects, and releases
+ownership.
 
 `SignIn` accepts exactly one of `status`, `key`, `sso`, or `callback`. The CLI reads keys and pasted callback URLs
 from hidden input or stdin. The host shares one token holder with the model connector across folder changes. A refused

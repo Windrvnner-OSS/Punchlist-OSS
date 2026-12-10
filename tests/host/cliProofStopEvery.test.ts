@@ -196,15 +196,14 @@ function expectResumedDrafts(
   const idOf = new Map(rows.map(({ id, text }) => [text, id]));
   const submitted = trace.toString('utf8').trim().split('\n').map((line) => idOf.get(JSON.parse(line)));
   const submittedIds = new Set(submitted);
-  // In-flight drafts stay pending after host death (#2175) and are not submitted again.
-  const expectedIds = new Set(rows.map(({ id }) => id).filter((id) => !foundAtKill.has(id) && !inFlightAtKill.has(id)));
+  // #2175: The next batch includes the interrupted requests, but does not redo found drafts.
+  const expectedIds = new Set(rows.map(({ id }) => id).filter((id) => !foundAtKill.has(id)));
   expect(submittedIds.size).toBe(submitted.length);
   expect(submittedIds).toEqual(expectedIds);
   expect(resultIds.every((id) => submittedIds.has(id))).toBe(true);
   expect(resultIds).toEqual(expect.arrayContaining(noneAtKill));
-  expect(resumedRows.map(({ id }) => id)).toEqual(expect.arrayContaining([...inFlightAtKill]));
-  const expectedFinished = rows.map(({ id }) => id).filter((id) => !inFlightAtKill.has(id));
-  expect(finishedIds(resumedRows).sort()).toEqual(expectedFinished.sort());
+  expect(resultIds).toEqual(expect.arrayContaining([...inFlightAtKill]));
+  expect(finishedIds(resumedRows).sort()).toEqual(rows.map(({ id }) => id).sort());
 }
 
 office('built CLI resumes Draft All after journal-writing host death', async () => {
