@@ -421,6 +421,7 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - Decision: Wide Standard work reads its surviving selected files when a selection loss is known before the ask,
   and names the exact loss (#417).
 - Decision: Standard work keeps readable peer selections when another selected file is unavailable (#417).
+- Decision: Standard reconfirms a retained reply’s citations and its own read receipt after a correction (#417).
 - Decision: A confirmed departure ends the dependency and is named. A judgment with no explicit evidence left is
   not settled. A document in a removed folder is no longer needed for a new judgment and is named (#417).
 - Decision: A document that is not in the data room at the time of indexing or at the time of use cannot be cited.

@@ -221,7 +221,7 @@ import {
 } from './rounds';
 import {
   carryChecklistSources, checklistSources, checklistReplyRows, checklistRejections, checkUnusable,
-  chooseChecklistEvidence, rememberChecklistRead, checklistPlans,
+  appendChecklistReceipt, chooseChecklistEvidence, rememberChecklistRead, checklistPlans,
   canCompleteNarrowPlace, checklistSelectionHold, checklistSelectionNotices,
   withChecklistCompanions,
   foldChecklistReplies,
@@ -3826,7 +3826,9 @@ export function nodeAi(o: AiOptions) {
           earlier, earlierSent, attempt: options.attempt,
           priorReads: options.attempt.requireOwnSurvivor ? readFor : undefined,
         }, planned, sourceLosses());
+      const receipt = options.attempt.onReplyLoss === 'withhold' ? new Map<string, Set<string>>() : undefined;
       const remember = (part: ChecklistItem[], seen: NonNullable<Checked>) => {
+        if (receipt) appendChecklistReceipt(receipt, seen.readFor);
         rememberChecklistRead({
           items: part, seen, track, planned, readFor, earlier: earlierSent, named,
           awayByItem: options.own ? awayByItem : undefined,
@@ -3841,9 +3843,11 @@ export function nodeAi(o: AiOptions) {
         keepRefusal: (error, what = 'check document refused') => keptFailure(what, dealId, error),
       };
       const chosen = options.chosen;
-      if (!options.continueChosen) return readChecklistHandfuls(items, docs, read);
+      if (!options.continueChosen) return Object.assign(await readChecklistHandfuls(items, docs, read), {
+        readFor: receipt,
+      });
       const required = new Map(items.map(({ id }) => [id, new Set(chosen?.get(id)?.map(({ docId }) => docId))]));
-      return readRequiredChecklistHandful(items, docs, read, required);
+      return Object.assign(await readRequiredChecklistHandful(items, docs, read, required), { readFor: receipt });
     };
     const ask = guardChecklistAsk((items, docs, model, options) => {
       // A reply asked again must stand on the files sent in its own attempt (#1162).
@@ -3854,6 +3858,7 @@ export function nodeAi(o: AiOptions) {
     });
     const settleReplies = checklistReplySettler({
       ask, readFor, standard: m.standard, thorough: m.thorough, standardRoom: () => room.get(m.standard),
+      revalidateRetained: footprint.accept,
     });
     const namedLossIds = (id: string, read?: ReadonlySet<string>) =>
       unreadSelectedChecklistLosses(sourceLosses(), dealId, id, named.get(id) ?? [], read, departedOwn.get(id)?.ids);

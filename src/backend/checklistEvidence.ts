@@ -1,4 +1,4 @@
-import type { ChecklistReadPolicy, ChosenRecords } from './checklistReadPolicy';
+import type { ActualReads, ChecklistReadPolicy, ChosenRecords } from './checklistReadPolicy';
 // #417: A later checklist batch can cite only the earlier sources shown for that item.
 import { keepsSourcePlaces } from '../domain/cite';
 import { key } from '../domain/checklist';
@@ -229,6 +229,15 @@ export function canCompleteNarrowPlace(
   return !routed && !namedLost && docs.length > 0 && docs.length <= width;
 }
 
+/** #417: Keep the dispatched receipt across ordered batches of the same reply attempt. */
+export function appendChecklistReceipt(reads: Map<string, Set<string>>, receipt: ActualReads | undefined) {
+  for (const [id, sent] of receipt ?? []) {
+    const credit = reads.get(id) ?? new Set<string>();
+    for (const docId of sent) credit.add(docId);
+    reads.set(id, credit);
+  }
+}
+
 type ChecklistRead = {
   items: Item[];
   seen: NonNullable<Checked>;
@@ -297,6 +306,7 @@ type ChecklistRetry = {
   standard: string;
   thorough: string;
   standardRoom: () => { whole?: boolean; stuck: number } | undefined;
+  revalidateRetained?: (id: string, reply: Seen, reads: Map<string, Set<string>>) => Promise<Seen>;
 };
 
 /** All direct checks and tier retries stop here before rebuilding their evidence. */
@@ -367,12 +377,16 @@ export function checklistReplySettler(deps: ChecklistRetry): ChecklistReplyReade
       if (lost(reply)) return [it.id, reply];
       return [it.id, keepChecklistPlaces(it.id, reply, [first, secondLook], correctionDocs, readFor)];
     }));
-    return withSelectedChecklistReceipts(selected, [seen, resumed, correction, third]);
+    const revalidate = policy.attempt.onReplyLoss === 'withhold' ? deps.revalidateRetained : undefined;
+    return withSelectedChecklistReceipts(selected, [seen, resumed, correction, third], readFor, revalidate);
   };
 }
 
 /** #417: The retained verdict carries its own attempt's receipt, never a later retry's. */
-function withSelectedChecklistReceipts(selected: SeenChecked, attempts: readonly (Checked | undefined)[]): SeenChecked {
+async function withSelectedChecklistReceipts(
+  selected: SeenChecked, attempts: readonly (Checked | undefined)[], readFor: Map<string, Set<string>>,
+  revalidate?: ChecklistRetry['revalidateRetained'],
+): Promise<SeenChecked> {
   const reads = new Map<string, ReadonlySet<string>>();
   for (const [id, reply] of selected) {
     if (reply.kind === 'weak') continue;
@@ -381,7 +395,16 @@ function withSelectedChecklistReceipts(selected: SeenChecked, attempts: readonly
       return original === reply || (original?.kind === 'weak' && original.beforeCorrection === reply);
     });
     const receipt = attempt?.readFor?.get(id);
-    if (receipt) reads.set(id, receipt);
+    if (!revalidate || !attempt || attempt.get(id) === reply) {
+      if (receipt) reads.set(id, receipt);
+      continue;
+    }
+    const credit = new Set(receipt);
+    readFor.set(id, credit);
+    const verified = await revalidate(id, reply, readFor);
+    selected.set(id, verified);
+    if (verified.kind !== 'weak') reads.set(id, credit);
+    else credit.clear();
   }
   return Object.assign(selected, { readFor: reads });
 }
