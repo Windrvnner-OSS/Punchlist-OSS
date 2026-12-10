@@ -1,5 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { nodeFolder } from '../../src/backend/nodeFolder';
+import { WriterFlushes } from '../../src/backend/publishedBytes';
 import { expect, it, vi } from 'vitest';
 import { PendingSaves } from '../../src/backend/pendingSaves';
 import { publishedName } from '../../src/backend/sealedSave';
@@ -123,13 +125,13 @@ it('keeps a commit even when a stale writer already passed its last state read',
     expect(new SharedFolderAdapter(folder, other).save(sealed).status).toBe('committed');
     writeDurable(name, text);
   });
-  pending.update(stale, 'refused', failure('EACCES'));
+  expect(pending.update(stale, 'refused', failure('EACCES')).status).toBe('committed');
   expect(other.get(sealed.saveId)?.status).toBe('committed');
 });
 
-it('rechecks every old path even when filesystem hints never change', () => {
+it('rechecks every old path even when only the bytes on a listed path change', () => {
   const { folder, pending, shared } = fixture();
-  const adapter = new SharedFolderAdapter({ ...folder, publishedHint: () => 'unchanged' }, pending);
+  const adapter = new SharedFolderAdapter(folder, pending);
   for (let index = 0; index < 32; index++) {
     const sealed = save(index);
     folder.publishExclusiveBytes(publishedName(sealed), sealed.bytes);
@@ -181,4 +183,147 @@ it('does not place when another writer already marked the frozen draft as attemp
   });
   expect(new SharedFolderAdapter(folder, pending).save(save()).status).toBe('pending');
   expect(folder.list()).toEqual([]);
+});
+
+type RecoveryCase = NonNullable<ReturnType<PendingSaves['get']>>['status'];
+
+const recoveryExits = {
+  draft: 'same',
+  pending: 'same',
+  unpublished: 'same',
+  'stopped-short': 'new',
+  'needs-flush': 'new',
+  committed: 'same',
+  refused: 'manual',
+} satisfies Record<RecoveryCase, 'same' | 'new' | 'manual'>;
+
+function placeAtRecoveryBoundary(state: RecoveryCase, setup: ReturnType<typeof fixture>) {
+  const { adapter, pending, shared } = setup;
+  const sealed = save();
+  if (state === 'committed') return adapter.save(sealed).save;
+  if (state === 'unpublished' || state === 'refused') {
+    const outage = holdSharedStage(shared, state === 'refused' ? 'EACCES' : 'EMFILE');
+    const result = adapter.save(sealed);
+    outage.mockRestore();
+    return result.save;
+  }
+  const draft = pending.freeze(sealed);
+  if (state === 'draft') return draft;
+  const attempted = pending.markAttempt(sealed.saveId).save;
+  if (state === 'pending') return attempted;
+  const short = state === 'stopped-short';
+  fs.writeFileSync(path.join(shared, draft.target), short ? sealed.bytes.subarray(0, 10) : sealed.bytes);
+  return pending.update({ ...attempted, shortLength: short ? 10 : undefined }, state, failure('EIO'));
+}
+
+it.each(Object.entries(recoveryExits) as [RecoveryCase, (typeof recoveryExits)[RecoveryCase]][])(
+  'has a restart exit for %s through both poll and Check now', (state, exit) => {
+    for (const trigger of ['poll', 'check'] as const) {
+      const setup = fixture();
+      const { sealed, target } = placeAtRecoveryBoundary(state, setup);
+      const { shared, privateFolder } = setup;
+      const reopened = new PendingSaves(privateFolder, shared);
+      const folder = nodeFolder(shared, [], 'shared');
+      const adapter = new SharedFolderAdapter(folder, reopened);
+      if (trigger === 'poll') adapter.poll();
+      else expect(adapter.checkNow(sealed.saveId).status).toBe('committed');
+      if (trigger === 'poll' && exit === 'manual') {
+        expect(reopened.get(sealed.saveId)?.status).toBe('refused');
+        expect(folder.list()).toEqual([]);
+        expect(adapter.discard(sealed.saveId)).toBe(true);
+        continue;
+      }
+      const result = reopened.get(sealed.saveId);
+      expect(result?.status).toBe('committed');
+      if (exit === 'new') expect(result?.target).not.toBe(target);
+      else expect(result?.target).toBe(target);
+      expect(folder.readPublishedBytes(result!.target)).toEqual(sealed.bytes);
+      expect(adapter.poll().records.map((record) => record.bytes)).toEqual([sealed.bytes]);
+    }
+  },
+);
+
+it('retries under a fresh name when the staged read failed after exclusive creation', () => {
+  const { adapter, pending, shared, folder } = fixture();
+  const sealed = save();
+  const target = publishedName(sealed);
+  const link = fs.linkSync;
+  vi.spyOn(fs, 'linkSync').mockImplementation((from, to) => {
+    if (to.toString().endsWith('.sealed')) throw failure('ENOTSUP');
+    link(from, to);
+  });
+  const read = fs.readFileSync;
+  const broken = vi.spyOn(fs, 'readFileSync').mockImplementation((file, options) => {
+    if (typeof file === 'string' && path.dirname(file) === shared && file.endsWith('.tmp')) throw failure('EIO');
+    return read(file, options);
+  });
+  expect(adapter.save(sealed).status).toBe('pending');
+  broken.mockRestore();
+  expect(folder.readPublishedBytes(target)).toEqual(Buffer.alloc(0));
+  const retry = new SharedFolderAdapter(folder, pending).checkNow(sealed.saveId);
+  expect(retry.status).toBe('committed');
+  expect(retry.save.target).not.toBe(target);
+  expect(folder.readPublishedBytes(retry.save.target)).toEqual(sealed.bytes);
+});
+
+it('releases an older failed writer handle and does not keep an unbounded history of proofs', () => {
+  const { shared } = fixture();
+  fs.mkdirSync(shared, { recursive: true });
+  const flushes = new WriterFlushes();
+  const first = path.join(shared, 'first');
+  const second = path.join(shared, 'second');
+  const third = path.join(shared, 'third');
+  const firstFd = fs.openSync(first, 'wx');
+  const secondFd = fs.openSync(second, 'wx');
+  const thirdFd = fs.openSync(third, 'wx');
+  try {
+    flushes.retain(first, firstFd);
+    flushes.retain(second, secondFd);
+    expect(() => fs.fstatSync(firstFd)).toThrow(expect.objectContaining({ code: 'EBADF' }));
+    expect(flushes.retry(second)).toBe(true);
+    flushes.retain(third, thirdFd);
+    expect(flushes.retry(third)).toBe(true);
+    expect(flushes.retry(second)).toBe(false);
+  } finally {
+    for (const fd of [firstFd, secondFd, thirdFd]) {
+      try {
+        fs.closeSync(fd);
+      } catch (error) {
+        expect(error).toMatchObject({ code: 'EBADF' });
+      }
+    }
+  }
+});
+
+it('keeps an abandoned unflushed copy out of replay while its new placement is blocked', () => {
+  const setup = fixture();
+  const { sealed, target } = placeAtRecoveryBoundary('needs-flush', setup);
+  const { shared, privateFolder } = setup;
+  const folder = nodeFolder(shared, [], 'shared');
+  const renamed = `${target} (conflict)`;
+  fs.renameSync(path.join(shared, target), path.join(shared, renamed));
+  const held = holdSharedStage(shared, 'EACCES');
+  const reopened = new SharedFolderAdapter(folder, new PendingSaves(privateFolder, shared));
+  const outcome = reopened.checkNow(sealed.saveId);
+  expect(outcome.status).toBe('pending');
+  expect(outcome.save.target).not.toBe(target);
+  expect(reopened.discard(sealed.saveId)).toBe(false);
+  expect(reopened.poll()).toMatchObject({ records: [], incomplete: true });
+  held.mockRestore();
+  expect(reopened.poll().records.map((record) => record.bytes)).toEqual([sealed.bytes]);
+  expect(folder.list().sort()).toEqual([outcome.save.target, renamed].sort());
+});
+
+it('resolves a pending same-name collision without replacing either save', () => {
+  const setup = fixture();
+  const { sealed, target } = placeAtRecoveryBoundary('pending', setup);
+  const { folder, privateFolder, shared } = setup;
+  const winner = save(1);
+  folder.publishExclusiveBytes(target, winner.bytes);
+  const reopened = new SharedFolderAdapter(folder, new PendingSaves(privateFolder, shared));
+  const outcome = reopened.checkNow(sealed.saveId);
+  expect(outcome.status).toBe('committed');
+  expect(outcome.save.target).not.toBe(target);
+  expect(folder.readPublishedBytes(target)).toEqual(winner.bytes);
+  expect(folder.readPublishedBytes(outcome.save.target)).toEqual(sealed.bytes);
 });

@@ -70,6 +70,7 @@ it('never drops uncertain saves across restart or authorizes discard from an abs
   pending.freeze(sealed);
   pending.markAttempt(sealed.saveId);
   const restarted = new SharedFolderAdapter(folder, new PendingSaves(privateFolder, shared));
+  holdSharedStage(shared, 'EACCES');
   expect(restarted.checkNow(sealed.saveId).status).toBe('pending');
   expect(restarted.discard(sealed.saveId)).toBe(false);
   expect(pending.get(sealed.saveId)?.sealed.bytes).toEqual(sealed.bytes);
@@ -135,7 +136,10 @@ it('recovers exact placement after the committed receipt write fails', () => {
     if (JSON.parse(text).status === 'committed') throw failure('ENOSPC');
     write(name, text);
   });
-  expect(() => adapter.save(sealed)).toThrow(/committed recovery state/);
+  const outcome = adapter.save(sealed);
+  expect(outcome.status).toBe('pending');
+  expect(errorChainText(outcome.error)).toContain('ENOSPC');
+  expect(folder.readPublishedBytes(publishedName(sealed))).toEqual(sealed.bytes);
   expect(pending.get(sealed.saveId)?.status).toBe('pending');
   vi.restoreAllMocks();
   expect(new SharedFolderAdapter(folder, pending).checkNow(sealed.saveId).status).toBe('committed');
@@ -157,12 +161,11 @@ it('does not replay a working file even while it is flushed and held before plac
   expect(adapter.save(sealed).status).toBe('committed');
 });
 
-it('recovers delayed visibility without a second placement', () => {
+it('recovers delayed visibility without a second physical copy', () => {
   const { folder, pending } = fixture();
   let hidden = true;
-  const publish = vi.fn(folder.publishExclusiveBytes);
   const remote = {
-    ...folder, publishExclusiveBytes: publish,
+    ...folder,
     readPublishedBytes: (name: string) => hidden ? null : folder.readPublishedBytes(name),
   };
   const sealed = save();
@@ -170,7 +173,7 @@ it('recovers delayed visibility without a second placement', () => {
   expect(new SharedFolderAdapter(remote, pending).checkNow(sealed.saveId).status).toBe('pending');
   hidden = false;
   expect(new SharedFolderAdapter(remote, pending).checkNow(sealed.saveId).status).toBe('committed');
-  expect(publish).toHaveBeenCalledTimes(1);
+  expect(folder.list()).toEqual([publishedName(sealed)]);
 });
 
 it('holds a flush failure until the next successful barrier check', () => {
