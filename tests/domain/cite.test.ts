@@ -208,6 +208,11 @@ describe('withoutAbsentMarkers keeps words apart', () => {
     expect(withoutAbsentMarkers('Found [absent]: x (none [absent]) "none [absent]"')).toBe('Found: x (none) "none"');
   });
 
+  it('drops the space before a marker followed by a closing bracket, brace or curly quote', () => {
+    expect(withoutAbsentMarkers('[a [absent]] {b [absent]} \u201cc [absent]\u201d d [absent]\u2019'))
+      .toBe('[a] {b} \u201cc\u201d d\u2019');
+  });
+
   it('drops the space before a marker that ends a clause or the text', () => {
     expect(withoutAbsentMarkers('Nothing found [absent]. Next [absent]')).toBe('Nothing found. Next');
   });
