@@ -25,5 +25,6 @@ export const optionalChecklistRead: ChecklistReadPolicy = {
 
 export const narrowChecklistPlace = (requiredPlaceIds: PlannedIds): ChecklistReadPolicy => ({
   ...optionalChecklistRead,
+  continueChosen: true,
   attempt: { holdBeforeAsk: false, onReplyLoss: 'withhold', recordReplyLossNotices: true, requiredPlaceIds },
 });
