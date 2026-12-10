@@ -57,6 +57,38 @@ export class Mem implements Folder {
     this.files.set(name, text);
   }
 
+  publishExclusiveBytes(name: string, bytes: Uint8Array) {
+    if (this.files.has(name)) throw Object.assign(new Error(name), { code: 'EEXIST' });
+    this.append(name, Buffer.from(bytes).toString(name.startsWith('pending-save.') ? 'utf8' : 'latin1'));
+  }
+
+  readPublishedBytes(name: string) {
+    const raw = this.read(name);
+    return raw === null ? null : Buffer.from(raw, name.startsWith('pending-save.') ? 'utf8' : 'latin1');
+  }
+
+  writeDurable(name: string, text: string) {
+    this.write(name, text);
+  }
+
+  removeDurable(name: string) {
+    this.files.delete(name);
+  }
+
+  publishedHint() {
+    return null;
+  }
+
+  sweepWorkingFiles() {
+    return Promise.resolve();
+  }
+
+  retryWriterFlush() {
+    return true;
+  }
+
+  releaseWriterFlush() {}
+
   copy() {
     const copy = new Mem();
     for (const [name, text] of this.files) {

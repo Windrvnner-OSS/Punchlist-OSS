@@ -71,7 +71,7 @@ export function parsedReply<T>(text: string, what: string, secrets: (string | un
 }
 
 /** a reply's text as the JSON it holds, or as the text itself when it is not JSON (a proxy's page) */
-function jsonOrText(text: string): unknown {
+export function jsonOrText(text: string): unknown {
   try {
     return JSON.parse(text) as unknown;
   } catch (error) {

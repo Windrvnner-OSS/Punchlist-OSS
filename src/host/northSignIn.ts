@@ -1,6 +1,6 @@
 import type { Credential } from '../backend/signInToken';
 import { redactedCause } from '../backend/requestDiagnostics';
-import { unreadBody } from '../backend/requestRetry';
+import { readTextKeepingRefusal } from '../backend/requestRetry';
 import { expected } from '../domain/errors';
 import { accessToken, accountAccessError } from './accessToken';
 import { RefreshUnavailable, type AccountFlow } from './accountHost';
@@ -56,7 +56,7 @@ export function northSignIn(options: NorthOptions): AccountFlow {
     const reply = await exchange(go, tokenUrl, signal, { ...fields, client_id: clientId }).catch(interrupted);
     if (renewing && reply.status >= 500) {
       // an outage's own words (its code and explanation) are kept for the failure log
-      const outage = await reply.text().catch((error: unknown) => unreadBody(error));
+      const outage = await readTextKeepingRefusal(reply, !reply.ok, signal);
       const secrets = [fields.refresh_token];
       const answered = refusedRequest('The account sign-in service answered', reply.status, outage, secrets);
       throw new RefreshUnavailable(answered);
