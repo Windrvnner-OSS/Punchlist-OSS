@@ -156,3 +156,32 @@ it('does not let a second poll hide a one-off failure while reading chats', asyn
     await store.quiesce();
   }
 });
+
+it('refuses to restore a pending reply over its completed answer', async () => {
+  const conversations = conversationLog({
+    shared: new Mem(), local: new Mem(), binding: 'fixture', user: () => 'jdoe',
+  });
+  const key = 'all:chistory';
+  resultValue(await conversations.save(key, [
+    { id: 'question', role: 'me', text: 'Is it signed?', state: 'done', at: '2026-01-01' },
+    { id: 'reply', role: 'ai', text: '', state: 'pending', at: '2026-01-01', replyTo: 'question' },
+  ]));
+  const pending = resultValue(await conversations.load())[key][1];
+  resultValue(await conversations.save(key, [{ ...pending, text: 'It is signed.', state: 'done' }]));
+  const { store } = make({ conversations });
+  await store.boot();
+  const session = createCatalogSession(store);
+  try {
+    const cli = cliFor(session);
+    expect(await cli.go('chats', key, '--history', '--format', 'json')).toBe(0);
+    const { messages, history } = JSON.parse(cli.out.at(-1)!).data;
+    const original = history.find((row: { state: string }) => row.state === 'answering');
+    expect(await cli.go('chats', key, '--restore', original.version, '--replace', messages[1].version)).toBe(1);
+    expect(cli.err.at(-1)).toMatch(/cannot restore a pending reply/i);
+    expect(resultValue(await conversations.history(key))).toHaveLength(3);
+    expect(resultValue(await conversations.load())[key][1]).toMatchObject({ text: 'It is signed.', state: 'done' });
+  } finally {
+    session.dispose();
+    await store.quiesce();
+  }
+});

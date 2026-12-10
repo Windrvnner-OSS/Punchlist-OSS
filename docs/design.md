@@ -50,6 +50,7 @@ with the cause.
 Run `punchlist chats <chat> --history` to see every verified version and which versions superseded it.
 To bring back a version, run `punchlist chats <chat> --restore <version> --replace <version>` with the
 two different version handles from history. Only the version named by `--replace` is superseded.
+A pending reply cannot be restored. To ask again after a failed reply, use `ask --retry`.
 
 If the model runs out of turns without answering, `ask` and `chats` show
 “Stopped before an answer: ran out of turns” with any research notes and no sources.

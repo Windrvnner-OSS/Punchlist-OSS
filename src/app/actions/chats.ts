@@ -71,6 +71,10 @@ async function chatHistory(store: Store, key: string, person: string | undefined
   if (!source || !target || source.message.id !== target.message.id || source.message.role !== target.message.role) {
     return fail(rejected('Pass two versions of the same message from chat history'));
   }
+  // A pending version belongs to its original answer run. Restore cannot start or retry that run.
+  if (source.message.state === 'pending') {
+    return fail(rejected('Cannot restore a pending reply. Choose a finished version.'));
+  }
   const saved = await store.saveConversationReply(key, { ...source.message, replaces: target.event }, person);
   if (!saved.ok) return saved;
   const loaded = await store.loadConversations();
