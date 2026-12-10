@@ -1,4 +1,5 @@
-import type { CheckDelivery } from '../ports';
+import { noted } from '../ports/errorNotes';
+import type { EffectEvidence } from './streamDelivery';
 import type { FollowUpOutcome } from '../ports/conversations';
 import type { SealedSave } from './sealedSave';
 import type { SharedFirstStream } from './sharedFirstStream';
@@ -24,13 +25,18 @@ export function checkCompletionEffects(jobs: Jobs) {
     save?: SealedSave, log?: SharedFirstStream,
   ) => {
     const work = row.completionJobs;
-    const held: CheckDelivery['saves'] = [];
+    const held: EffectEvidence[] = [];
     if (!work) return held;
     function schedule(effect: string, run: () => Promise<FollowUpOutcome>) {
       if (!save || !log) return scheduleHeldSession(jobs, run);
       if (row.pc !== jobs.installId) return;
-      const status = scheduleClaim(jobs, attempts, save, log, effect, run);
-      if (status) held.push(status);
+      try {
+        const status = scheduleClaim(jobs, attempts, save, log, effect, run);
+        if (status) held.push(status);
+      } catch (cause) {
+        noted(cause, `Inspecting saved follow-up ${effect}`);
+        held.push({ id: save.saveId, effect, cause });
+      }
     }
     scheduleResponses(jobs, dealId, work.responses, schedule);
     if (work.reports) {
@@ -58,14 +64,14 @@ function scheduleResponses(
 function scheduleClaim(
   jobs: Jobs, attempts: { active: Set<string>; done: Set<string> }, save: SealedSave, log: SharedFirstStream,
   effect: string, run: () => Promise<FollowUpOutcome>,
-): CheckDelivery['saves'][number] | undefined {
+): EffectEvidence | undefined {
   const key = JSON.stringify([save.saveId, effect]);
   const { active, done } = attempts;
   if (active.has(key) || done.has(key)) return;
   const status = log.effectStatus(save.saveId, effect);
   // As with conversation follow-ups, only exact done receipts are permanent.
   if (status.kind === 'done') done.add(key);
-  if (status.kind === 'held') return { id: save.saveId, state: 'held', effect, cause: status.cause };
+  if (status.kind === 'held') return { id: save.saveId, effect, cause: status.cause };
   if (status.kind === 'ready' && !status.cause) {
     active.add(key);
     jobs.later(() => log.dispatchEffect(save.saveId, effect, run, jobs.ready).finally(() => active.delete(key)));

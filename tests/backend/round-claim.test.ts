@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { pendingReadback } from './pendingReadback';
 import { plantChecks } from './checkFixtures';
 import { expect, expectTypeOf, it, vi } from 'vitest';
 import { docsHash, type RLine, type RoundDef, view } from '../../src/backend/rounds';
@@ -183,7 +184,7 @@ async function heldBatch(reply: Parameters<typeof setup>[0], openingNumber = 1, 
     await run;
     vi.useRealTimers();
   };
-  return { ai, close, claimed, docList, item, log, mayClaim, mayReturn, plan, read, repo, run, say, svc, time };
+  return { ai, close, claimed, docList, item, log, mayClaim, mayReturn, plan, read, repo, run, say, shared, svc, time };
 }
 
 it('drops a held batch when the PC wakes between reading the round and claiming the batch (#823)', async () => {
@@ -332,13 +333,23 @@ it('writes nothing for a round another PC ended during the model call, in a batc
 
 it('ends its round for an older round of the same kind; the first pass goes on there (#2009)', async () => {
   const batch = await heldBatch((call) => ({ items: itemsIn(call).map((it) => ({ id: it.tag, ...OK(call) })) }));
-  const { close, log, plan, read, say } = batch;
+  const { close, log, plan, read, say, shared } = batch;
+  const retry = vi.spyOn(batch.ai, 'retryCheckSave');
+  const gate = pendingReadback(shared, '"abandoned":{"round":"r_B","to":"r_A"}');
   try {
     await read.promise;
     const OLDER = 'r_A';
     say(PEER, { plan: plan(OLDER, PEER) });
     say(PEER, { member: { round: OLDER, pc: PEER, epoch: 1, ok: true } });
     await vi.advanceTimersByTimeAsync(WATCH * 3);
+    expect(gate.names).toHaveLength(1);
+    const waiting = checkLines(shared.copy()) as RLine[];
+    expect(waiting.some((line) => line.member?.round === OLDER && line.pc === OFFICE)).toBe(false);
+    expect(val(await batch.ai.checked!('d1')).delivery?.saves).toMatchObject([{ state: 'checking' }]);
+    gate.reveal();
+    await vi.waitFor(() => {
+      expect(log().find((line) => line.abandoned?.round === SOURCE)?.abandoned).toEqual({ round: SOURCE, to: OLDER });
+    });
     const lines = log();
     const yieldAt = lines.findIndex((line) => line.abandoned?.round === SOURCE);
     expect(lines[yieldAt]?.abandoned).toEqual({ round: SOURCE, to: OLDER });
@@ -349,7 +360,10 @@ it('ends its round for an older round of the same kind; the first pass goes on t
     batch.mayReturn.resolve();
     await vi.advanceTimersByTimeAsync(WATCH * 3);
     expect(log().some((line) => line.member?.round === OLDER && line.pc === OFFICE)).toBe(true);
+    expect(log().filter((line) => line.abandoned?.round === SOURCE)).toHaveLength(1);
+    expect(retry).not.toHaveBeenCalled();
   } finally {
+    gate.reveal();
     await close();
   }
 });

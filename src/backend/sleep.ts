@@ -5,8 +5,7 @@ import { stopCut } from './stopCut';
  * `sleep` that ends at once when the command it serves is stopped (#2009). Only for the wait before a retry, whose next
  * attempt the stop then refuses: a loop that waits and polls would spin on it.
  */
-export function sleepUnlessStopped(ms: number, ref = true): Promise<void> {
-  const stop = currentStopSignal();
+export function sleepUnlessStopped(ms: number, ref = true, stop = currentStopSignal()): Promise<void> {
   if (!stop) return sleep(ms, ref);
   return new Promise<void>((resolve) => {
     const finish = () => {

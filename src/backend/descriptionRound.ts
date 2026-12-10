@@ -6,6 +6,8 @@
 import { control } from '../control';
 import type { DocRecord, Review } from './documents';
 import { noted } from '../ports/errorNotes';
+import { expected } from '../domain/errors';
+import { SaveNotConfirmed } from './streamDelivery';
 import { noteSecondary } from '../ports/secondaryErrors';
 
 /** the claim that keeps two PCs from describing one document at once */
@@ -26,9 +28,9 @@ export interface DescriptionPort {
   /** what a sent document is, said by the model; null when its reply cannot be used */
   review(dealId: string, rec: DocRecord, fileId: string): Promise<Review | null>;
   /** keeps a document's description */
-  describe(dealId: string, docId: string, review: Review): void;
+  describe(dealId: string, docId: string, review: Review): void | Promise<void>;
   /** counts one more failed try to describe a document */
-  missed(dealId: string, docId: string, was?: DocRecord): void;
+  missed(dealId: string, docId: string, was?: DocRecord): void | Promise<void>;
   /** whether a failure is the model service not being reached */
   unreachable(e: unknown): boolean;
   /** keeps a failure in the failure log */
@@ -49,7 +51,8 @@ export async function describeQueue(
       await describeGroup(port, dealId, group);
       for (const id of group) settled(id);
     } catch (error) {
-      noted(error, 'describing a group of documents');
+      if (error instanceof SaveNotConfirmed) expected(error, SaveNotConfirmed);
+      else noted(error, 'describing a group of documents');
       // the service cannot be reached, or a description could not be kept: stop here
       for (const id of [...group, ...ids.splice(0)]) settled(id);
       break;
@@ -96,8 +99,8 @@ async function describeOne(port: DescriptionPort, dealId: string, rec: DocRecord
   // could not be sent: a failed try for this one, and no other
   const fileId = await triedForDescription(port, id, () => port.send(dealId, id));
   const r = fileId ? await triedForDescription(port, id, () => port.review(dealId, rec, fileId)) : undefined;
-  if (r) port.describe(dealId, id, r);
-  else port.missed(dealId, id, rec);
+  if (r) await port.describe(dealId, id, r);
+  else await port.missed(dealId, id, rec);
 }
 
 /** One step of describing a document: its failure is kept as a failed try, unless the service cannot be reached. */
@@ -107,7 +110,7 @@ async function triedForDescription<T>(
   try {
     return await step();
   } catch (e) {
-    if (port.unreachable(e)) throw e;
+    if (e instanceof SaveNotConfirmed || port.unreachable(e)) throw e;
     port.keptFailure('description', id, e);
     return undefined;
   }

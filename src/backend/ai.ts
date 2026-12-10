@@ -198,6 +198,7 @@ import {
 } from './ownReads';
 import { awayReason, closedWhy, heldCheckGroup, isAway } from './checkAway';
 import { PunchlistFolderFault } from './punchlistFolderFault';
+import { SaveNotConfirmed, waitForSavePoll } from './streamDelivery';
 import { retrier, type RetryOptions } from './retry';
 import { asData, asRecord, asRecords, TRANSCRIPT_PREFIX, withDataRule } from './documentData';
 import { earlierQuestionSearch } from './earlierQuestionSearch';
@@ -246,9 +247,9 @@ export interface AiDocs {
   /** folders inside the deal's folders that a PC could not open and whose files no PC has read: no check is complete while there are any */
   unread?(dealId: string): UnreadFolder[];
   /** keep what the fast model said a document is; without it no document is described */
-  describe?(dealId: string, docId: string, review: Review): void;
+  describe?(dealId: string, docId: string, review: Review): void | Promise<void>;
   /** note a failed try to describe a document, so that every PC counts it; without it the tries are counted for this run of the app only */
-  undescribed?(dealId: string, docId: string): void;
+  undescribed?(dealId: string, docId: string): void | Promise<void>;
   /** this PC's index of every word in each document; without it a document is found by its path, most-used words and summary */
   wordIndex?: WordIndex;
   /** whether this PC is indexing the deal's folders now; without it, never */
@@ -1448,11 +1449,11 @@ export function nodeAi(o: AiOptions) {
       && now - Date.parse(f.at) >= control.timings.describeRest * 5 ** (f.tries - 1));
   }
   /** one more failed try to describe a document, counted here and, where it can be, on every PC */
-  function missedDescription(dealId: string, id: string, was?: DocRecord) {
+  async function missedDescription(dealId: string, id: string, was?: DocRecord) {
     const k = descriptionKey(dealId, id);
     failed.set(k, { tries: Math.max(failed.get(k)?.tries ?? 0, was?.undescribed?.tries ?? 0) + 1, at: clock() });
     try {
-      o.docs.undescribed?.(dealId, id);
+      await o.docs.undescribed?.(dealId, id);
     } catch (error) {
       noted(error, 'marking a document as not described');
       // counted here all the same
@@ -2379,11 +2380,33 @@ export function nodeAi(o: AiOptions) {
   async function say(dealId: string, line: Omit<CheckLine, 'v' | 'at' | 'n'>, unguarded = false) {
     // only what a batch settles is held back when the PC has slept or rejoined: lines that say who is in a round, and what it is, are always written
     const settles = line.item || line.looked || line.verified || line.sample || line.skipped;
-    if (!unguarded && settles) await guards.get(dealId)?.();
-    const { at, n } = checks.say(dealId, line);
-    seen.set(dealId, n);
-    return at;
+    const settlementGuard = !unguarded && settles ? guards.get(dealId) : undefined;
+    if (settlementGuard) await settlementGuard();
+    let saved = checks.say(dealId, line);
+    while (saved.status === 'pending') {
+      await waitForCheckProof(saved, settlementGuard);
+      saved = checks.pollSave(dealId, saved);
+    }
+    seen.set(dealId, Math.max(saved.n, seen.get(dealId) ?? 0));
+    return saved.at;
   }
+  /** A stopped continuation leaves its original draft for independent recovery. */
+  async function waitForCheckProof(
+    pending: { id: string; target: string; cause: unknown }, settlementGuard: (() => Promise<void>) | undefined,
+  ) {
+    const stop = currentStopSignal();
+    try {
+      await waitForSavePoll(poll, o.stopping);
+      if (settlementGuard) await settlementGuard();
+    } catch (error) {
+      const commandAborted = isStopCut(error) && stop?.aborted && !o.stopping?.aborted;
+      if (error !== STALE && !commandAborted) throw error;
+      if (error === STALE) expected(error, 'stale');
+      else expected(error, 'unreachable');
+      throw new SaveNotConfirmed(pending.id, pending.target, pending.cause);
+    }
+  }
+
   /**
    * Work another PC has claimed on a deal and not yet released, as of now: its name, by key. Claims are read from the
    * deal's shared check log; each PC's own lines are in its own order, so the latest claim or release of each PC counts.
@@ -4241,7 +4264,7 @@ export function nodeAi(o: AiOptions) {
   }
   /** what a batch of arrivals said, taken into `out`; whether the run stops (an error other than a cut or too long) */
   function takeBatch(done: Awaited<ReturnType<typeof askArrivals>>, targets: Target[], out: Affected): boolean {
-    if (done.stopped !== undefined && unreachable(done.stopped)) throw done.stopped;
+    if (done.stopped instanceof SaveNotConfirmed || unreachable(done.stopped)) throw done.stopped;
     for (const k of [...done.left, ...done.unasked]) out.unsaid.add(targets[k].id);
     for (const [k, named] of done.got) takeAffected(named, targets[k], out);
     return done.stopped !== undefined && !isCutOff(done.stopped) && !isTooLong(done.stopped);
@@ -4536,10 +4559,22 @@ export function nodeAi(o: AiOptions) {
       if (!isObject(row) || typeof row.docId !== 'string' || !open.has(row.docId)) continue;
       const review = reviewOf(row);
       if (!review) continue;
-      try {
-        o.docs.describe?.(attached.dealId, row.docId, review);
-        open.delete(row.docId);
-      } catch (error) { noted(error, 'describing a document'); /* counted as a failed try */ }
+      if (await saveArrivalDescription(attached, row.docId, review)) open.delete(row.docId);
+    }
+  }
+
+  /** A stopped save is not a failure to describe any of the attached documents. */
+  async function saveArrivalDescription(attached: Attached, docId: string, review: Review) {
+    try {
+      await o.docs.describe?.(attached.dealId, docId, review);
+      return true;
+    } catch (error) {
+      if (isStopCut(error) || error instanceof SaveNotConfirmed) {
+        attached.replied = false;
+        throw error;
+      }
+      noted(error, 'describing a document'); /* counted as a failed try */
+      return false;
     }
   }
   /** arrivals as the record has them now, so a description just kept shows in the next question */
@@ -4596,7 +4631,9 @@ export function nodeAi(o: AiOptions) {
         return { result: await run(attached), attached };
       });
       // a reply that never came (service down, cut off) says nothing about the document
-      if (done.attached?.replied) for (const r of done.attached.docs) noteIfUndescribed(dealId, r.docId);
+      if (done.attached?.replied) {
+        for (const record of done.attached.docs) await noteIfUndescribed(dealId, record.docId);
+      }
       return done.result;
     } finally {
       for (const r of docs) asked.delete(descriptionKey(dealId, r.docId));
@@ -4616,9 +4653,9 @@ export function nodeAi(o: AiOptions) {
     };
   }
   /** a failed try for an attached document the reply gave no usable description of */
-  function noteIfUndescribed(dealId: string, docId: string) {
+  async function noteIfUndescribed(dealId: string, docId: string) {
     const now = o.docs.records(dealId).find((r) => r.docId === docId);
-    if (now?.summary === undefined) missedDescription(dealId, docId, now);
+    if (now?.summary === undefined) await missedDescription(dealId, docId, now);
   }
   /** what an answer on one target puts in the result: the arrivals named for it */
   function takeAffected(named: DocRecord[] | null, target: Target, out: Affected) {
@@ -4745,8 +4782,7 @@ export function nodeAi(o: AiOptions) {
     checked: unreadChecks(readCheckStatus),
     async retryCheckSave(dealId: string, saveId: string) {
       try {
-        checks.retry(dealId, saveId);
-        return ok(undefined);
+        return ok(checks.retry(dealId, saveId));
       } catch (error) {
         return failure(error, 'The check save could not be retried');
       }
@@ -4871,7 +4907,7 @@ export function nodeAi(o: AiOptions) {
   const poll = Math.min(T.watch, 500);
   // A round waiting on other PCs must not hold this process open.
   const sleep = (ms: number) => wait(ms, false);
-  const STALE = Object.assign(new Error('This PC slept or rejoined since it took this work'), { kind: 'stale' });
+  const STALE = Object.assign(new Error('This PC slept or rejoined since it took this work'), { code: 'stale' });
   const NOT_SYNCING = 'This PC is not syncing with the Punchlist folder, so it has stopped its part of the check. You will be told how the check ended once syncing resumes.';
   const NOT_STARTED = 'This PC is not syncing with the Punchlist folder, so the check has not started yet. It starts once syncing resumes.';
   const COULD_NOT = 'The check could not finish';
@@ -5214,6 +5250,7 @@ export function nodeAi(o: AiOptions) {
       if (isStopCut(e) && yielded.has(roundId)) {
         return fail({ kind: 'failed', reason: 'stopped', message: COULD_NOT, cause: causeOf(e) });
       }
+      if (isStopCut(e) || e instanceof SaveNotConfirmed) return failure(e, COULD_NOT);
       await failedShare(dealId, st, e);
       if (signedOutErr(e)) return fail(Object.assign(signedOut(SIGNED_OUT), { cause: causeOf(e) }));
       const kind = st.lastFault ?? shareFault(e);
@@ -5242,6 +5279,7 @@ export function nodeAi(o: AiOptions) {
    * wait counts: the request ends now rather than after two minutes more.
    */
   async function failedShare(dealId: string, st: Mine, e: unknown) {
+    if (e instanceof SaveNotConfirmed) return;
     // #2009: a share that failed as its command was stopped is kept in the failure log; this PC has left the round
     if (st.left) {
       keptFailure(STOPPED_SHARE_FAILED, st.round, e);
@@ -5332,14 +5370,28 @@ export function nodeAi(o: AiOptions) {
     } catch (error) { noted(error, 'a round check'); /* the next tick tries again */ }
     finally { st.ticking = false; }
   }
+  const completing = new Map<string, Promise<boolean>>();
   /**
    * The round is finished when every piece is done. Whoever sees that first reads the log again and writes `done`
    * (and `full` when everything was checked), and hears the responses if the round raised findings. Two PCs may both
    * write it; both say the same. True when the round has ended.
    */
   async function finishIfDone(dealId: string, v: View, R: RoundState, foreground: boolean): Promise<boolean> {
-    if (R.end) return true; if (undone(R, factsOf(v, R)).length) return false;
-    const v2 = view(await lines(dealId)); const R2 = v2.rounds.get(R.def.id); if (!R2 || R2.end) return true;
+    if (R.end) return true;
+    if (undone(R, factsOf(v, R)).length) return false;
+    const id = R.def.id;
+    const running = completing.get(id);
+    if (running) return running;
+    // The watcher and the foreground share the same local completion, including its wait for proof.
+    const work = finishRound(dealId, id, foreground).finally(() => completing.delete(id));
+    completing.set(id, work);
+    return work;
+  }
+
+  async function finishRound(dealId: string, id: string, foreground: boolean): Promise<boolean> {
+    const v2 = view(await lines(dealId));
+    const R2 = v2.rounds.get(id);
+    if (!R2 || R2.end) return true;
     const facts = factsOf(v2, R2); if (undone(R2, facts).length) return false;
     const x = checkedRecords(await settled(() => open(dealId, R2, foreground)));
     const t = tally(dealId, R2, facts);
@@ -6143,7 +6195,10 @@ export function nodeAi(o: AiOptions) {
         mine.delete(dealId);
         said.push(
           say(dealId, { left: { round: st.round, pc: me } }, true)
-            .catch((error) => noted(error, 'saying this PC left a round')),
+            .catch((error) => {
+              if (isStopCut(error)) expected(error, 'unreachable');
+              else noted(error, 'saying this PC left a round');
+            }),
         );
       }
       return Promise.allSettled(said).then(() => undefined);

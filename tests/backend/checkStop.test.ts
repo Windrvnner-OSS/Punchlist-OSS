@@ -9,7 +9,8 @@ import { currentStopSignal, withStopSignal } from '../../src/backend/signInToken
 import { errorNotesTo } from '../../src/backend/errorNotesToLog';
 import { installErrorNotes } from '../../src/ports/errorNotes';
 import { MemoryFailures } from '../adapters/failures';
-import { checkLines, deal, doc, itemsIn, Mem, OK, setup, Tearing, val, type Call } from './reviewKit';
+import { checkLines, deal, doc, itemsIn, Mem, OK, setup, val, type Call } from './reviewKit';
+import { publishExclusiveBytes, WriterFlushes } from '../../src/backend/publishedBytes';
 import { processTimeout } from '../deadlines';
 
 vi.setConfig({ testTimeout: processTimeout });
@@ -242,10 +243,10 @@ async function stoppedMidShare(shared: Mem, land: (a: Awaited<ReturnType<typeof 
 }
 
 it('keeps the failure of a write that lands as the stop fires, with what was said', async () => {
-  const shared = new Tearing();
+  const shared = new RefusesNextPlacement();
   // the reply comes in as the stop fires and the next write fails: the batch writes nothing more for the round, so
   // the write that fails is the one that lets go of its claim, or the one that says this PC left
-  const { failures } = await stoppedMidShare(shared, () => { shared.tear = 0; });
+  const { failures } = await stoppedMidShare(shared, () => { shared.refuse = true; });
   expect(failures).toHaveLength(1);
   expect(failures[0].what).toMatch(/^(releasing a check claim \(round .+\)|leaving a check round)$/);
   expect(failures[0].cause).toContain('ENOSPC');
@@ -266,14 +267,34 @@ it('keeps a share whose service is still busy as the stop fires, with what the s
   expect(failures[0].cause).toContain('overloaded');
 });
 
+function refusePlacement(name: string, bytes: Uint8Array): void {
+  // Produce the same pre-placement evidence as the real team folder writer.
+  publishExclusiveBytes('.', name, bytes, () => {
+    throw Object.assign(new Error('ENOSPC'), { code: 'ENOSPC' });
+  }, undefined, new WriterFlushes());
+}
+
+class RefusesNextPlacement extends Mem {
+  refuse = false;
+
+  publishExclusiveBytes(name: string, bytes: Uint8Array) {
+    if (!this.refuse) return super.publishExclusiveBytes(name, bytes);
+    this.refuse = false;
+    refusePlacement(name, bytes);
+  }
+}
+
 /** A shared folder whose write of a round's opening fails just as `stop` fires: a real failure, not the stop's. */
 class FailsOpeningAtStop extends Mem {
   stop?: AbortController;
-  append(n: string, t: string) {
-    if (!this.stop || !t.includes('"opening"')) return super.append(n, t);
+
+  publishExclusiveBytes(name: string, bytes: Uint8Array) {
+    if (!this.stop || !Buffer.from(bytes).includes(Buffer.from('"opening"'))) {
+      return super.publishExclusiveBytes(name, bytes);
+    }
     this.stop.abort(new Error('The caller went away'));
     this.stop = undefined;
-    throw Object.assign(new Error('ENOSPC'), { code: 'ENOSPC' });
+    refusePlacement(name, bytes);
   }
 }
 

@@ -22,6 +22,7 @@ import { idsNotGiven, unshownIdsReason } from './recordIds';
 import type { ModelService } from './service';
 import { groupingIds, memoGrouping, memoRatings, memoSummary, ratingIds, rejectedMemoRows } from './memoReplies';
 import type { Unusable } from './agentKit';
+import { SaveNotConfirmed } from './streamDelivery';
 import { PunchlistFolderFault } from './punchlistFolderFault';
 
 export interface MemoFinding {
@@ -385,7 +386,7 @@ async function writeRisks(grouped: Grouped[], byId: Map<string, MemoFinding>, lo
       written.set(group, result.written);
     }, deps.gate);
   } catch (error) {
-    if (error instanceof PunchlistFolderFault || unreachable(error)) throw error;
+    if (error instanceof SaveNotConfirmed || error instanceof PunchlistFolderFault || unreachable(error)) throw error;
     deps.keptFailure('summary write-ups', error);
   }
   return grouped.map((group) => ({ title: group.title, findings: group.findings, ...written.get(group) }));

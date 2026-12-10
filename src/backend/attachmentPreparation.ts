@@ -1,5 +1,6 @@
 import path from 'node:path';
 import { failedAs, fail, ok, type Result } from '../domain/result';
+import type { CheckDelivery } from '../ports';
 import type { WantedDoc } from './storeKeeper';
 import type { DocLine, DocPlace, DocRecord } from './documents';
 import type { DocumentMeaning } from './documentMeaning';
@@ -41,7 +42,8 @@ interface Options {
   fileReadingFields(record: Partial<DocRecord>): Partial<DocRecord>;
   load(docs: WantedDoc[]): Promise<Record<string, string>>;
   wantedAt(dealId: string, record: DocRecord, at: () => string): WantedDoc;
-  save(dealId: string, record: DocRecord, bytes: Uint8Array, work: AttachmentJob): unknown;
+  save(dealId: string, record: DocRecord, bytes: Uint8Array, work: AttachmentJob): string;
+  delivery(dealId: string): CheckDelivery | undefined;
   settled(dealId: string): Promise<void>;
   known(dealId: string, docId: string): DocRecord | undefined;
   matchingPlace(dealId: string, place: DocPlace, hash: string): string | null;
@@ -78,7 +80,7 @@ class AttachmentPreparation {
       const record = { ...doc, ...fileReadingFields({ ...read, properties }) };
       const loaded = await this.load([wantedAt(dealId, record, () => staged)], name);
       if (!loaded.ok) return loaded;
-      options.save(dealId, record, bytes, async () => {
+      const saveId = options.save(dealId, record, bytes, async () => {
         for (const write of writes) options.index?.add(...write);
         await meaning.ingest(dealId, docId, units, true);
         await read.embedSheet?.(undefined, true);
@@ -86,7 +88,11 @@ class AttachmentPreparation {
       await options.settled(dealId);
       const saved = options.known(dealId, docId);
       if (!saved || !options.matchingPlace(dealId, saved, doc.hash)) {
-        throw new Error(`Saved attachment could not be read: ${name}`);
+        const effect = options.delivery(dealId)?.saves.find(({ id }) => id === saveId);
+        return fail({
+          kind: 'rejected', reason: 'attachmentUnavailable', saveId,
+          message: `Saved attachment could not be read: ${name}`, cause: effect?.cause,
+        });
       }
       return ok(undefined);
     } finally {

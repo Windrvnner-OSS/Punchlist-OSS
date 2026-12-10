@@ -6,6 +6,8 @@ import type { Store } from './store';
 
 type Save = CheckDelivery['saves'][number];
 
+const deliveryKey = (save: Save) => JSON.stringify([save.stream, save.id, save.effect, save.state, save.cause]);
+
 function deliveryText({ state, stream, effect }: Save) {
   if (effect) return `Saved follow-up ${effect} is held.`;
   const label = stream === 'journal' ? 'Document' : 'Check';
@@ -20,8 +22,7 @@ export class CheckDeliveryNotices {
   update(store: Store, dealId: string, { delivery, ...status }: CheckState) {
     const shown = this.byDeal.get(dealId) ?? new Map<string, number>();
     const saves = delivery?.saves ?? [];
-    const wanted = new Map(saves.map((save) =>
-      [JSON.stringify([save.stream, save.id, save.effect, save.state, save.cause]), save]));
+    const wanted = new Map(saves.map((save) => [deliveryKey(save), save]));
     const showHistory = delivery?.incomplete && !saves.length;
     if (showHistory) {
       const key = 'history';
@@ -44,14 +45,32 @@ export class CheckDeliveryNotices {
     }
   }
 
+  private showDelivery(store: Store, dealId: string, delivery: CheckDelivery, previous: Save) {
+    const shown = this.byDeal.get(dealId) ?? new Map<string, number>();
+    const oldKey = deliveryKey(previous);
+    const old = shown.get(oldKey);
+    if (old !== undefined && !delivery.saves.some((save) => deliveryKey(save) === oldKey)) {
+      store.hideToast(old);
+      shown.delete(oldKey);
+    }
+    for (const save of delivery.saves) {
+      const key = deliveryKey(save);
+      if (!shown.has(key)) shown.set(key, this.showSave(store, dealId, save));
+    }
+    this.byDeal.set(dealId, shown);
+  }
+
   private showSave(store: Store, dealId: string, save: Save) {
     const { docs, ai } = store.services;
     const retry = save.stream === 'journal' ? docs.retryJournalSave?.bind(docs) : ai.retryCheckSave?.bind(ai);
     const action = !save.effect && retry ? noticeIntentsFor(store).create('Check now', 'local', async () => {
       const result = await settled(() => retry(dealId, save.id));
       if (!result.ok) return { ...result, keepNotice: true };
-      await store.refreshChecked(dealId);
-      return ok({ kind: 'action', data: null });
+      const { status, delivery } = result.value;
+      if (delivery.saves.length) this.showDelivery(store, dealId, delivery, save);
+      else await store.refreshChecked(dealId);
+      const acted = ok({ kind: 'action' as const, data: null });
+      return status === 'committed' ? acted : { ...acted, keepNotice: true };
     }) : undefined;
     return store.toast(deliveryText(save), 'warn', action, 'stays', save.cause, undefined, [dealId]);
   }

@@ -95,6 +95,16 @@ export class SharedFolderAdapter {
     return this.trackPlacement(this.resolve(saved));
   }
 
+  hasCommitReceipt(sealed: SealedSave): boolean {
+    try {
+      const saved = this.pending.get(sealed.saveId);
+      return saved?.status === 'committed' && saved.sealed.sealedDigest === sealed.sealedDigest;
+    } catch (error) {
+      noted(error, `Reading the commit receipt for ${sealed.saveId}`);
+      return false;
+    }
+  }
+
   private trackPlacement(outcome: Outcome) {
     if (outcome.status !== 'committed') this.blockedOnPoll.add(outcome.save.target);
     return outcome;
@@ -274,7 +284,6 @@ export class SharedFolderAdapter {
   }
 
   private commit(saved: PendingSave): Outcome {
-    this.remember(saved.sealed);
     let committed: PendingSave;
     try {
       committed = this.pending.update(saved, 'committed');

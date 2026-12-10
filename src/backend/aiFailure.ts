@@ -5,6 +5,7 @@ import { errorText, fail, type Failure } from '../domain/result';
 import { TOO_LONG_ASK, TOO_LONG_REPLY, UNREAD_REPLY } from './limits';
 import { writeFailureLine } from './failureLine';
 import { isStopCut } from './stopCut';
+import { checkingDelivery, SaveNotConfirmed } from './streamDelivery';
 
 export const unreachable = (error: unknown) => (error as { code?: string })?.code === 'unreachable';
 
@@ -57,6 +58,7 @@ export function causeOf(e: unknown): string {
 
 /** The short failure above, with what the service itself said kept beside it: a failure is never blind. */
 export const failure = (e: unknown, what: string) => {
+  if (e instanceof SaveNotConfirmed) return checkingDelivery(e);
   const quota = quotaFailure(e);
   if (quota) return fail(quota);
   const short = shortFailure(e, what);
@@ -99,7 +101,7 @@ export function unreadReply(model: string, reply?: string): Error {
  * nothing when the failure log is off; a log that cannot be written never turns the failure into another one.
  */
 export function keepFailure(log: FailureLog | undefined, what: string, id: string, error: unknown, at: string): void {
-  if (!control.debug.failureLog || !log) return;
+  if (isStopCut(error) || error instanceof SaveNotConfirmed || !control.debug.failureLog || !log) return;
   const reply = (error as { reply?: unknown } | null)?.reply;
   // what the retry told the model (the ids its reply named) is kept here with the cause, never in the thrown message
   const reason = (error as { reason?: unknown } | null)?.reason;

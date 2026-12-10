@@ -1,5 +1,5 @@
 import { samePerson } from '../domain/names';
-import { fail, notFound, ok, signedOut, type Failure, type Result } from '../domain/result';
+import { fail, notFound, ok, signedOut, type Result } from '../domain/result';
 import type { Store } from './store';
 import type { ActionOutcome } from './dispatchCatalog';
 import type { State } from './state';
@@ -9,8 +9,9 @@ import { settled } from './settled';
 type Notice = State['ui']['toasts'][number];
 const CAN_CLEAR: ReadonlySet<string> = new Set(['storageFull', 'unreachable']);
 
-function keepNoticeAfter(result: { error: Failure; keepNotice?: boolean }) {
+function keepNoticeAfter(result: Awaited<ReturnType<NoticeWork>>) {
   if (result.keepNotice) return true;
+  if (result.ok) return false;
   const { error } = result;
   return CAN_CLEAR.has(error.kind) || error.kind === 'failed'
     || (error.kind === 'rejected' && error.reason === 'busy');
@@ -100,7 +101,7 @@ export class NoticeIntents {
     intent.running = true;
     try {
       const result = await settled(() => intent.run(retry, live));
-      if (result.ok || !keepNoticeAfter(result)) {
+      if (!keepNoticeAfter(result)) {
         this.intents.delete(intentId);
         this.withdrawAction(notice.id);
       }

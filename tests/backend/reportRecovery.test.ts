@@ -1,12 +1,13 @@
 // @vitest-environment node
 // An advisor report read that does not finish keeps its issues and is read again (#1212, docs/decisions.md, Findings).
+import { pendingReadback } from "./pendingReadback";
 import { describe, it, expect, vi } from 'vitest';
 import { control } from '../../src/control';
-import { sweep, stateOf, type Issue, type Known } from '../../src/backend/reports';
+import { sweep, stateOf, type Issue, type Known, type ReportLine } from '../../src/backend/reports';
 import { knownFindings, raiseFinding, citeFinding } from '../../src/backend/reportsKit';
 import type { Finding } from '../../src/domain/model';
-import { room, readReply, kit, raisedTitles } from './reportsFixtures';
-import { setup, deal, val, recordsIn } from './reviewKit';
+import { room, readReply, kit, raisedTitles, script, setupReports } from './reportsFixtures';
+import { setup, deal, val, recordsIn, itemsIn, Mem, checkLines } from './reviewKit';
 import { asRecord } from '../../src/backend/documentData';
 import { PunchlistFolderFault } from '../../src/backend/punchlistFolderFault';
 
@@ -312,4 +313,46 @@ it('does not charge a report read attempt when its output cannot be saved', asyn
   };
   await expect(sweep(k)).rejects.toBe(refused);
   expect(stateOf(log).tries('read', docs[0].docId)).toBe(0);
+});
+
+it('waits for a report read save before reading the next report without spending a retry', async () => {
+  const shared = new Mem();
+  const gate = pendingReadback(shared, '"report":{"read":');
+  const reports = room().filter(({ name }) =>
+    ['Independent Engineer Report.pdf', 'Insurance Consultant Report.pdf'].includes(name));
+  const item = { id: 'report-item', text: 'The advisor report is available' };
+  let reportReads = 0;
+  const { ai, repo } = setupReports(
+    (call) => ({ items: itemsIn(call).map(({ tag }) => ({ id: tag, result: 'gap' })) }),
+    { d1: reports },
+    {
+      shared, local: new Mem(), installId: 'office',
+      reports: (call) => {
+        if (call.prompt.includes('is a report by an outside advisor')) reportReads++;
+        return script(call);
+      },
+      checklist: () => ({ broad: [item], product: [], sector: [] }), flags: () => 'gap',
+    },
+  );
+  const retry = vi.spyOn(ai, 'retryCheckSave');
+  const engineering = reports.find(({ name }) => name === 'Independent Engineer Report.pdf')!;
+  await deal(repo);
+  val(await ai.firstPass('d1'));
+  let finished = false;
+  const sweepDone = ai.settled().finally(() => { finished = true; });
+  try {
+    await vi.waitFor(() => expect(gate.names).toHaveLength(1));
+    expect(finished).toBe(false);
+    expect(reportReads).toBe(1);
+  } finally {
+    gate.reveal();
+    await sweepDone;
+    await ai.close();
+  }
+  expect(val(await repo.list('finding', 'd1')).length).toBeGreaterThan(0);
+  expect(reportReads).toBe(2);
+  const rows = checkLines(shared) as { report?: ReportLine }[];
+  expect(rows.filter(({ report }) => report?.read?.doc === engineering.docId)).toHaveLength(1);
+  expect(rows.filter(({ report }) => report?.tried)).toHaveLength(0);
+  expect(retry).not.toHaveBeenCalled();
 });

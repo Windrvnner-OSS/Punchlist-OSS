@@ -1,24 +1,16 @@
+import { item, open, refuseCompletion } from './checkWritesKit';
+import { pendingReadback } from './pendingReadback';
 import { checkCompletionEffects, type CheckCompletionJobs } from '../../src/backend/checkCompletionEffects';
+import { readSealedSave, sealedPayload } from '../../src/backend/sealedSave';
 import { CheckStreams } from '../../src/backend/checkStream';
 import type { RLine } from '../../src/backend/rounds';
 import fs from 'node:fs';
 import path from 'node:path';
-import type { AiOptions } from '../../src/backend/ai';
 import { fixture } from './sharedFolderAdapterKit';
 import { expect, it, vi } from 'vitest';
-import { checkLines, deal, doc, itemsIn, Mem, setup, val } from './reviewKit';
+import { checkLines, deal, doc, finding, itemsIn, Mem, setup, val } from './reviewKit';
 import { room as reportRoom, script as reportScript, setupReports } from './reportsFixtures';
 
-const item = { id: 'model', text: 'The model has been audited' };
-const open = (shared?: AiOptions['shared'], local: AiOptions['local'] = new Mem(),
-  checkInstall?: { id: string; owns: () => boolean }) => setup(
-  (call) => ({ items: itemsIn(call).map(({ tag }) => ({ id: tag, result: 'gap' })) }),
-  { d1: [doc(1, 'Financial Model.pdf')] },
-  {
-    shared, local, ...(checkInstall ? { checkInstall } : {}),
-    checklist: () => ({ broad: [item], product: [], sector: [] }), flags: () => 'gap',
-  },
-);
 
 it('reads a sealed check renamed by the sync client', async () => {
   const shared = new Mem();
@@ -37,18 +29,11 @@ it('reads a sealed check renamed by the sync client', async () => {
 });
 
 it('does not publish a full result when its completion record is refused', async () => {
-  const shared = new Mem();
-  const local = new Mem();
-  const publish = shared.publishExclusiveBytes.bind(shared);
-  vi.spyOn(shared, 'publishExclusiveBytes').mockImplementation((name, bytes) => {
-    if (Buffer.from(bytes).includes(Buffer.from('"done":{"items"'))) {
-      throw Object.assign(new Error('Team folder is full'), { code: 'ENOSPC' });
-    }
-    publish(name, bytes);
-  });
+  const { folder: shared, privateFolder: local, shared: directory } = fixture();
+  const refusal = refuseCompletion(directory);
   const { ai, repo } = open(shared, local);
   await deal(repo);
-  const result = await ai.firstPass('d1');
+  const result = await ai.firstPass('d1').finally(() => refusal.mockRestore());
   expect(result.ok).toBe(false);
   expect(JSON.stringify(result)).toContain('Team folder is full');
   expect(checkLines(shared).some((row) => row.full)).toBe(false);
@@ -92,10 +77,23 @@ it('replays the full-check summary after a pending completion becomes verifiable
   });
   const { ai, repo } = open(shared);
   await deal(repo);
-  const result = await ai.firstPass('d1');
-  expect(JSON.stringify(result)).toContain('Checking delivery');
-  expect(val(await ai.checked!('d1')).at).toBeNull();
-  waiting = false;
+  const retry = vi.spyOn(ai, 'retryCheckSave');
+  const result = ai.firstPass('d1');
+  try {
+    await vi.waitFor(async () => {
+      const status = val(await ai.checked!('d1'));
+      expect(status.delivery?.saves).toMatchObject([{ state: 'checking' }]);
+      expect(status.at).toBeNull();
+    });
+    const id = val(await ai.checked!('d1')).delivery!.saves[0].id;
+    expect(await ai.retryCheckSave!('d1', id)).toMatchObject({
+      ok: true, value: { status: 'pending', delivery: { saves: [{ id, state: 'checking' }] } },
+    });
+    expect(retry).toHaveBeenCalledExactlyOnceWith('d1', id);
+  } finally {
+    waiting = false;
+  }
+  val(await result);
   expect(val(await ai.checked!('d1')).at).not.toBeNull();
   await ai.close();
 });
@@ -141,15 +139,24 @@ it('claims a recovered round report job once, only on the saving install', async
   const claims = () => shared.list().filter((name) => name.startsWith('effect.'));
   const office = open(shared, local, owner());
   await deal(office.repo);
-  expect((await office.ai.firstPass('d1')).ok).toBe(false);
-  await office.ai.close();
-  expect(claims()).toHaveLength(0);
-
-  waiting = false;
+  const run = office.ai.firstPass('d1');
   const peer = open(shared, new Mem(), { id: 'peer', owns: () => true });
-  val(await peer.ai.checked!('d1'));
-  await peer.ai.close();
-  expect(claims()).toHaveLength(0);
+  try {
+    await vi.waitFor(async () => {
+      const status = val(await office.ai.checked!('d1'));
+      expect(status.delivery?.saves).toMatchObject([{ state: 'checking' }]);
+    });
+    expect(claims()).toHaveLength(0);
+    val(await peer.ai.checked!('d1'));
+    expect(claims()).toHaveLength(0);
+  } finally {
+    waiting = false;
+    await peer.ai.close();
+  }
+  val(await run);
+  await office.ai.settled();
+  await office.ai.close();
+  expect(claims()).toHaveLength(1);
 
   for (let reopen = 0; reopen < 2; reopen++) {
     const saved = open(shared, local, owner());
@@ -185,8 +192,8 @@ it('recovers a chosen-item response job with its original finding ids and no rep
     folders, 'office', () => '2026-12-09T00:00:00Z', dispatch,
   );
   const findings = ['finding-as-saved'];
-  expect(() => reopen().say('d1', { pc: 'office', completionJobs: { responses: findings } }))
-    .toThrow('Checking delivery');
+  expect(reopen().say('d1', { pc: 'office', completionJobs: { responses: findings } }))
+    .toMatchObject({ status: 'pending' });
   findings[0] = 'not the saved version';
   expect(inputs).toEqual([]);
 
@@ -282,4 +289,171 @@ it('does not reread finished effect receipts as completion history grows', async
     expect(receipts.mock.calls.filter(([name]) => name.startsWith('effect-attempt.'))).toHaveLength(0);
     expect(reports).toHaveBeenCalledTimes(rounds);
   }
+});
+
+it.each([
+  { label: 'join', row: '"member":', modelBefore: false },
+  { label: 'claim', row: '"claim":', modelBefore: false },
+  { label: 'release', row: '"release":', modelBefore: true },
+  { label: 'item settle', row: '"item":"model"', modelBefore: true },
+  { label: 'round completion', row: '"done":{"items"', modelBefore: true },
+])('waits for $label before advancing the round', async ({ row, modelBefore }) => {
+  const shared = new Mem();
+  const gate = pendingReadback(shared, row);
+  const { ai, repo, calls, agentCalls } = open(shared);
+  const retry = vi.spyOn(ai, 'retryCheckSave');
+  const writes = vi.spyOn(CheckStreams.prototype, 'say');
+  await deal(repo);
+  let finished = false;
+  const work = ai.firstPass('d1').finally(() => { finished = true; });
+  try {
+    await vi.waitFor(() => expect(gate.names).toHaveLength(1));
+    const checked = val(await ai.checked!('d1'));
+    expect(checked.at).toBeNull();
+    expect(checked.delivery?.saves).toMatchObject([{ state: 'checking' }]);
+    expect(finished).toBe(false);
+    expect(calls.length + agentCalls.length > 0).toBe(modelBefore);
+  } finally {
+    gate.reveal();
+    await work;
+    await ai.close();
+  }
+  expect(val(await work).gaps).toEqual([{ title: item.text }]);
+  const save = readSealedSave(shared.readPublishedBytes(gate.names[0])!);
+  const original = JSON.parse(sealedPayload(save).toString());
+  expect(checkLines(shared)).toContainEqual(original);
+  const retained = writes.mock.results.filter(({ value }) => value?.status === 'pending' && value.id === save.saveId);
+  expect(retained).toHaveLength(1);
+  expect(gate.names).toHaveLength(1);
+  expect(retry).not.toHaveBeenCalled();
+});
+
+it('waits for the saved verdict before finishing a deep check', async () => {
+  const shared = new Mem();
+  const gate = pendingReadback(shared, '"verified":');
+  const { ai, repo, verifyCalls } = open(shared);
+  const retry = vi.spyOn(ai, 'retryCheckSave');
+  await deal(repo);
+  val(await ai.firstPass('d1'));
+  const source = doc(1, 'Financial Model.pdf');
+  await finding(repo, 'f_01HZZZZZZZZZZZZZZZZZZZZ110', 'Audit exception', {
+    sources: [{ docId: source.docId, doc: source.name, loc: 'p. 1' }],
+  });
+  const writes = vi.spyOn(CheckStreams.prototype, 'say');
+  const work = ai.checkAll({ dealId: 'd1', deep: true });
+  let held = false;
+  try {
+    await vi.waitFor(() => expect(gate.names).toHaveLength(1));
+    const verdict = writes.mock.calls.findIndex(([, row]) => row.verified);
+    expect(verdict).toBeGreaterThanOrEqual(0);
+    expect(writes.mock.calls.slice(verdict + 1).some(([, row]) => 'release' in row)).toBe(false);
+    expect(verifyCalls).toHaveLength(1);
+    expect(val(await ai.checked!('d1')).delivery?.saves).toMatchObject([{ state: 'checking' }]);
+    held = true;
+  } finally {
+    gate.reveal();
+    if (held) await work;
+    await ai.close();
+  }
+  val(await work);
+  expect(verifyCalls).toHaveLength(1);
+  expect(checkLines(shared).filter(({ verified }) => verified)).toHaveLength(1);
+  expect(retry).not.toHaveBeenCalled();
+});
+
+it('close waits for its original left record after stopping the watcher', async () => {
+  const shared = new Mem();
+  const leftGate = pendingReadback(shared, '"left":');
+  const { ai, repo, svc } = open(shared);
+  let resolve!: () => void;
+  const answer = new Promise<void>((done) => { resolve = done; });
+  let asked = false;
+  const script = svc.script;
+  svc.script = async (call) => {
+    if (call.prompt.includes(item.text) && !asked) {
+      asked = true;
+      await answer;
+    }
+    return script(call);
+  };
+  const retry = vi.spyOn(ai, 'retryCheckSave');
+  await deal(repo);
+  const check = ai.firstPass('d1');
+  let close: Promise<void> | undefined;
+  try {
+    await vi.waitFor(() => expect(asked).toBe(true));
+    close = ai.close();
+    await vi.waitFor(() => expect(leftGate.names).toHaveLength(1));
+    const tick = new Promise<boolean>((done) => setTimeout(() => done(false), 20));
+    expect(await Promise.race([close.then(() => true), tick])).toBe(false);
+  } finally {
+    resolve();
+    leftGate.reveal();
+    await close;
+    await check;
+  }
+  expect(checkLines(shared).filter(({ left }) => left)).toHaveLength(1);
+  expect(retry).not.toHaveBeenCalled();
+});
+
+it('the round watcher does not say a second completion while the first waits for proof', async () => {
+  const shared = new Mem();
+  const gate = pendingReadback(shared, '"done":{"items"');
+  const { ai, repo } = setup(
+    (call) => ({ items: itemsIn(call).map(({ tag }) => ({ id: tag, result: 'gap' })) }),
+    { d1: [doc(1, 'Financial Model.pdf')] },
+    {
+      shared, timing: { watch: 10 },
+      checklist: () => ({ broad: [item], product: [], sector: [] }), flags: () => 'gap',
+    },
+  );
+  const say = vi.spyOn(CheckStreams.prototype, 'say');
+  const retry = vi.spyOn(ai, 'retryCheckSave');
+  await deal(repo);
+  const run = ai.firstPass('d1');
+  try {
+    await vi.waitFor(() => expect(gate.names.length).toBeGreaterThan(0));
+    await new Promise<void>((done) => setTimeout(done, 50));
+    expect(gate.names).toHaveLength(1);
+  } finally {
+    gate.reveal();
+    await run;
+    await ai.close();
+  }
+  val(await run);
+  expect(say.mock.calls.filter(([, row]) => row.done)).toHaveLength(1);
+  expect(retry).not.toHaveBeenCalled();
+});
+
+it('waits for the private commit receipt even when the shared bytes are already exact', async () => {
+  const shared = new Mem();
+  const local = new Mem();
+  const publish = local.writeDurable.bind(local);
+  let blocked = true;
+  let rejected = 0;
+  const fail = vi.spyOn(local, 'writeDurable').mockImplementation((name, bytes) => {
+    if (blocked && name.startsWith('committed-pending-save-')) {
+      rejected++;
+      throw new Error('Private commit receipt is not writable');
+    }
+    publish(name, bytes);
+  });
+  const { ai, repo, all } = open(shared, local);
+  await deal(repo);
+  let finished = false;
+  const work = ai.firstPass('d1').finally(() => { finished = true; });
+  try {
+    await vi.waitFor(() => expect(rejected).toBeGreaterThan(1));
+    expect(val(await ai.checked!('d1')).delivery?.saves).toMatchObject([{ state: 'checking' }]);
+    expect(checkLines(shared).map((row) => Object.keys(row))).toContainEqual(expect.arrayContaining(['opening']));
+    expect(checkLines(shared)).toHaveLength(1);
+    expect(all).toHaveLength(0);
+    expect(finished).toBe(false);
+  } finally {
+    blocked = false;
+    fail.mockRestore();
+    await work;
+    await ai.close();
+  }
+  val(await work);
 });

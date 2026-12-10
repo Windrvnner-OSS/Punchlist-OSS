@@ -35,8 +35,9 @@ export class SharedFirstStream {
 
   refresh() {
     const view = this.adapter.poll();
-    const records = view.records.filter((save) => this.matches(save));
     const drafts = view.drafts.filter(({ sealed }) => this.matches(sealed));
+    const pending = new Set(drafts.map(({ sealed }) => sealed.saveId));
+    const records = view.records.filter((save) => this.matches(save) && !pending.has(save.saveId));
     for (const save of records) this.reserve(save);
     for (const draft of drafts) this.reserve(draft.sealed);
     this.opened = true;
@@ -44,6 +45,13 @@ export class SharedFirstStream {
       || (first.sealedDigest < second.sealedDigest ? -1 : Number(first.sealedDigest !== second.sealedDigest)));
     return { ...view, records, drafts, readEvidence: this.adapter.readEvidence(), held: [...this.held.values()],
       incomplete: view.incomplete || this.held.size > 0 };
+  }
+
+  pollSave(id: string) {
+    const view = this.refresh();
+    const save = view.records.find(({ saveId }) => saveId === id);
+    const draft = view.drafts.find(({ sealed }) => sealed.saveId === id);
+    return { view, save: save && this.adapter.hasCommitReceipt(save) ? save : undefined, draft };
   }
 
   save(payload: Uint8Array | ((order: number) => Uint8Array)) {

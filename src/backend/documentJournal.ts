@@ -8,7 +8,10 @@ import { SharedFirstStream } from './sharedFirstStream';
 import { parsePublishedName, readSealedSave, type SealedSave } from './sealedSave';
 import { copyPlace, takeDescription, takeSend, takeTimes } from './placeTimes';
 import type { CheckDelivery } from '../ports';
-import { deliveryOf, requireCommitted } from './streamDelivery';
+import {
+  deliveryOf, folderSave, projectionFailure, refusedSave, saveDelivery, SaveNotConfirmed,
+} from './streamDelivery';
+import type { EffectEvidence } from './streamDelivery';
 import { errorText } from '../domain/result';
 import { noted } from '../ports/errorNotes';
 import { PunchlistFolderFault } from './punchlistFolderFault';
@@ -154,17 +157,6 @@ function applyObservation(journal: Journal, line: DocLine) {
   journal.docs.set(line.docId, record);
 }
 
-function replay(journal: Journal, saves: SealedSave[], project: (save: SealedSave) => DocLine): Journal {
-  for (const save of saves) {
-    try {
-      applyObservation(journal, project(save));
-    } catch (error) {
-      noted(error, `Reading document observation ${save.saveId}`);
-    }
-  }
-  return journal;
-}
-
 function knownDocumentScopes(shared: ConversationFolders['shared']): Set<string> | undefined {
   const scopes = new Set<string>();
   for (const name of shared.list()) {
@@ -215,16 +207,36 @@ class DocumentJournal {
 
   constructor(private readonly options: JournalOptions, private readonly attachments?: JournalAttachments) {}
 
-  private project(save: SealedSave, log: SharedFirstStream, live?: AttachmentJob) {
+  private project(
+    journal: Journal, save: SealedSave, log: SharedFirstStream, live?: AttachmentJob,
+  ): EffectEvidence | undefined {
     const { line, bytes } = journalObservation(save);
-    if (!bytes || !this.attachments) return line;
-    try {
-      return this.attachments.project(save, log, line, bytes, live);
-    } catch (error) {
-      this.retryProjection.add(save.scope);
-      noted(error, `Materializing attachment from ${save.saveId}`);
-      return line;
+    let observation = line;
+    let failure: EffectEvidence | undefined;
+    if (bytes && this.attachments) {
+      try {
+        observation = this.attachments.project(save, log, line, bytes, live);
+      } catch (error) {
+        this.retryProjection.add(save.scope);
+        failure = projectionFailure(save.saveId, error);
+      }
     }
+    applyObservation(journal, observation);
+    return failure;
+  }
+
+  private projectRecord(journal: Journal, save: SealedSave, log: SharedFirstStream, live?: AttachmentJob) {
+    try {
+      return this.project(journal, save, log, live);
+    } catch (error) {
+      return projectionFailure(save.saveId, error);
+    }
+  }
+
+  private showEffects(dealId: string, effects: EffectEvidence[]) {
+    if (!effects.length) return;
+    const { saves } = deliveryOf({ drafts: [], held: [], incomplete: false }, 'journal', effects);
+    this.deliveries.set(dealId, { incomplete: true, saves: [...(this.deliveries.get(dealId)?.saves ?? []), ...saves] });
   }
 
   private stream(dealId: string) {
@@ -264,8 +276,13 @@ class DocumentJournal {
     const journal = prefix ? { ...prefix.journal }
       : { docs: new Map(), sight: new Map(), reads: new Map(), shuts: new Map() };
     const log = this.stream(dealId);
-    replay(journal, records.slice(prefix?.records.length ?? 0), (save) => this.project(save, log));
-    this.cache.set(dealId, { records, journal });
+    const effects = records.slice(prefix?.records.length ?? 0).flatMap((save) => {
+      const failure = this.projectRecord(journal, save, log);
+      return failure ? [failure] : [];
+    });
+    this.showEffects(dealId, effects);
+    if (effects.length) this.cache.delete(dealId);
+    else this.cache.set(dealId, { records, journal });
     return journal;
   };
 
@@ -295,21 +312,45 @@ class DocumentJournal {
     this.reserveBeforeAppend(dealId, log);
     // The verified stream orders observations. Keep real time for expiry.
     const line: DocLine = { ...observation, v: 1, pc: this.options.installId, at: this.options.clock() };
-    try {
-      const payload = attachment ? attachmentPayload(line, attachment) : Buffer.from(JSON.stringify(line));
-      const sealed = requireCommitted(log.save(payload), 'Document');
-      const cached = this.cache.get(dealId);
-      if (cached) {
-        replay(cached.journal, [sealed], (save) => this.project(save, log, live));
-        cached.records.push(sealed);
-        cached.journal = { ...cached.journal };
-        this.roomHints.delete(dealId);
-      }
-    } catch (error) {
+    const payload = attachment ? attachmentPayload(line, attachment) : Buffer.from(JSON.stringify(line));
+    const { status, save, error } = folderSave(() => log.save(payload));
+    if (status !== 'committed') {
       this.deliveries.delete(dealId);
-      throw new PunchlistFolderFault(errorText(error), { cause: error });
+      if (status === 'pending') throw new SaveNotConfirmed(save.sealed.saveId, save.target, error);
+      refusedSave('Document', save.target, error);
     }
+    const cached = this.cache.get(dealId);
+    if (cached) {
+      cached.records.push(save.sealed);
+      const failure = this.projectRecord(cached.journal, save.sealed, log, live);
+      if (failure) {
+        this.cache.delete(dealId);
+        this.showEffects(dealId, [failure]);
+      } else {
+        cached.journal = { ...cached.journal };
+      }
+      this.roomHints.delete(dealId);
+    }
+    return save.sealed.saveId;
   };
+
+  async appendConfirmed(dealId: string, observation: Observation, pause: () => Promise<void>, attachment?: Uint8Array) {
+    try {
+      this.append(dealId, observation, attachment);
+    } catch (error) {
+      if (!(error instanceof SaveNotConfirmed)) throw error;
+      const log = this.stream(dealId);
+      for (;;) {
+        await pause();
+        const { save, draft } = log.pollSave(error.saveId);
+        if (draft?.status === 'refused') refusedSave('Document', draft.target, draft.cause);
+        if (save) {
+          this.rereadCommitted(dealId, save.saveId);
+          return;
+        }
+      }
+    }
+  }
 
   private reserveBeforeAppend(dealId: string, log: SharedFirstStream) {
     if (!this.cache.has(dealId)) {
@@ -328,14 +369,26 @@ class DocumentJournal {
   };
 
   retry = (dealId: string, saveId: string) => {
+    const outcome = folderSave(() => this.stream(dealId).retry(saveId));
+    const result = saveDelivery(outcome, 'journal');
+    const previous = this.deliveries.get(dealId)?.saves.filter(({ id }) => id !== saveId) ?? [];
+    const saves = [...previous, ...result.delivery.saves];
+    this.deliveries.set(dealId, { incomplete: saves.length > 0, saves });
+    if (outcome.status !== 'committed') return result;
+    this.rereadCommitted(dealId, saveId);
+    const effects = this.delivery(dealId)?.saves.filter(({ id }) => id === saveId) ?? [];
+    return { ...result, delivery: { incomplete: effects.length > 0, saves: effects } };
+  };
+
+  private rereadCommitted(dealId: string, saveId: string) {
     try {
-      requireCommitted(this.stream(dealId).retry(saveId), 'Document');
       this.read(dealId, true);
     } catch (error) {
-      this.deliveries.delete(dealId);
-      throw new PunchlistFolderFault(errorText(error), { cause: error });
+      this.cache.delete(dealId);
+      this.roomHints.delete(dealId);
+      this.showEffects(dealId, [projectionFailure(saveId, error)]);
     }
-  };
+  }
 
   delivery = (dealId: string) => {
     if (!this.deliveries.has(dealId)) {
@@ -348,7 +401,8 @@ class DocumentJournal {
     const delivery = this.deliveries.get(dealId);
     const effects = this.attachments?.heldEffects(dealId) ?? [];
     if (!effects.length) return delivery;
-    return { incomplete: true, saves: [...(delivery?.saves ?? []), ...effects] };
+    const { saves } = deliveryOf({ drafts: [], held: [], incomplete: false }, 'journal', effects);
+    return { incomplete: true, saves: [...(delivery?.saves ?? []), ...saves] };
   };
 
   goneFromEveryScope = (ids: readonly string[]) => goneFromEveryScope(this.options.shared, this.read, ids);

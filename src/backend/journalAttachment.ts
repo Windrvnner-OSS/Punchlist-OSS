@@ -1,4 +1,4 @@
-import type { CheckDelivery } from '../ports';
+import type { EffectEvidence } from './streamDelivery';
 import type { FollowUpOutcome } from '../ports/conversations';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -151,12 +151,14 @@ export class JournalAttachments {
     }
     const run = () => runAttachmentIndex(() => live ? live(line, at) : recover(save.scope, line, at, bytes));
     const work = log.dispatchEffect(save.saveId, effect, run, ready)
-      .catch((error) => noted(error, 'running the saved attachment index job'))
-      .finally(() => {
-        this.active.delete(save.saveId);
-        const again = log.effectStatus(save.saveId, effect);
-        if (again.kind === 'ready') this.retry.add(save.scope);
-      });
+      .then((finished) => {
+        if (!finished) this.retry.add(save.scope);
+      })
+      .catch((error) => {
+        this.retry.add(save.scope);
+        noted(error, 'running the saved attachment index job');
+      })
+      .finally(() => this.active.delete(save.saveId));
     this.active.set(save.saveId, { scope: save.scope, work });
   }
 
@@ -178,14 +180,17 @@ export class JournalAttachments {
     return job !== undefined && job.log.effectStatus(job.save.saveId, 'attachment-index').kind !== 'done';
   }
 
-  heldEffects(scope: string): CheckDelivery['saves'] {
+  heldEffects(scope: string): EffectEvidence[] {
     return [...(this.held.get(scope)?.values() ?? [])].flatMap(({ save, log }) => {
       if (this.active.has(save.saveId)) return [];
       const effect = 'attachment-index';
-      const status = log.effectStatus(save.saveId, effect);
-      return status.kind === 'held'
-        ? [{ id: save.saveId, stream: 'journal', state: 'held', effect, cause: status.cause }]
-        : [];
+      try {
+        const status = log.effectStatus(save.saveId, effect);
+        return status.kind !== 'done' && status.cause ? [{ id: save.saveId, effect, cause: status.cause }] : [];
+      } catch (cause) {
+        noted(cause, 'Inspecting saved attachment indexing');
+        return [{ id: save.saveId, effect, cause }];
+      }
     });
   }
 

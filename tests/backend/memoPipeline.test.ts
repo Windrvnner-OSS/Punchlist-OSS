@@ -1,11 +1,12 @@
 // @vitest-environment node
+import { pendingReadback } from "./pendingReadback";
 import { tokensOf } from '../../src/backend/limits';
 import { memoContent } from '../../src/domain/memo';
 import { memoDocument } from '../../src/domain/memoDoc';
 import { memRepo, type MemRepo } from '../adapters/memRepo';
 import { by, clock, deal, finding, Mem, setup, val, type Call } from './memoKit';
 import { scaleMemoInput } from '../fixtures/memoScale';
-import { recordMatches } from './reviewKit';
+import { checkLines, recordMatches } from './reviewKit';
 
 import { expect, it, vi } from 'vitest';
 import { processTimeout } from '../deadlines';
@@ -225,4 +226,29 @@ it('model brief and memo still strip markers and keep legal brackets', async () 
   await finding(fixture.repo, 'f_1', 'Consent pending');
   expect.soft(val(await fixture.ai.dealBrief('d1')).paragraphs).toEqual(['Clause [4].']);
   expect.soft(val(await fixture.ai.memo('d1')).summary).toEqual(['Clause [4].']);
+});
+
+it('waits for the rating save without labeling a stage failure or spending a retry', async () => {
+  const shared = new Mem();
+  const gate = pendingReadback(shared, '"rated":');
+  const { ai, repo, rates, groups, sums } = setup(by({ f_1: 'High' }), undefined, shared);
+  const retry = vi.spyOn(ai, 'retryCheckSave');
+  await deal(repo);
+  await finding(repo, 'f_1', 'Pending approval');
+  let finished = false;
+  const run = ai.memo!('d1').finally(() => { finished = true; });
+  try {
+    await vi.waitFor(() => expect(gate.names).toHaveLength(1));
+    expect(finished).toBe(false);
+    expect(groups).toHaveLength(0);
+    expect(sums).toHaveLength(0);
+  } finally {
+    gate.reveal();
+    await run;
+    await ai.close();
+  }
+  expect(val(await run).ratings).toEqual({ f_1: 'High' });
+  expect(rates).toHaveLength(1);
+  expect(checkLines(shared).filter((row) => JSON.stringify(row).includes('"rated":'))).toHaveLength(1);
+  expect(retry).not.toHaveBeenCalled();
 });

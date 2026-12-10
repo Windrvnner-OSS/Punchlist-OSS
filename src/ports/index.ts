@@ -7,7 +7,7 @@
 import type { AnswerEnding } from '../domain/answerEnding';
 import type { IndexProgress } from './indexProgress';
 import type { CheckSummary } from './checkSummary';
-import type { CheckDelivery, CheckState } from './checkState';
+import type { CheckDelivery, CheckState, SaveDelivery } from './checkState';
 import type { SheetPreviewOptions, SheetReadResult } from './sheetRead';
 import type { MeaningIndexStatus } from '../domain/meaningSearch';
 import type { Result } from '../domain/result';
@@ -28,7 +28,7 @@ export type { FailureLine, FailureLog } from './failures';
 export type { Delete, Seen, Transaction, Version, Write } from './transactions';
 export type { Loaded } from './loaded';
 export type { CheckSummary, UnreadFolder } from './checkSummary';
-export type { CheckDelivery, CheckState, Someone } from './checkState';
+export type { CheckDelivery, CheckState, SaveDelivery, Someone } from './checkState';
 
 /** What a backend that shares records between PCs can say about the others. */
 export interface SyncState {
@@ -267,7 +267,7 @@ export interface AiService {
   }): Promise<Result<CheckSummary>>;
   /** Optional. When everything on the deal was last checked, and whether that check's sample suggests the deep one. Read-only and cheap: no model call. */
   checked?(dealId: string): Promise<Result<CheckState>>;
-  retryCheckSave?(dealId: string, saveId: string): Promise<Result<void>>;
+  retryCheckSave?(dealId: string, saveId: string): Promise<Result<SaveDelivery>>;
   /**
    * Optional. Told whenever a response may have been recorded on one of the deal's questions. The backend follows
    * through the responses on questions linked to no finding: it works out which open findings such a response could
@@ -368,7 +368,7 @@ export type DocumentFileView = { path: string; pages: number; page: number };
 
 export interface DocumentService {
   journalDelivery?(dealId: string): CheckDelivery | undefined;
-  retryJournalSave?(dealId: string, saveId: string): Promise<Result<void>>;
+  retryJournalSave?(dealId: string, saveId: string): Promise<Result<SaveDelivery>>;
   /** Refuse paths that are not fully qualified on this PC, before any folder is read or placed. */
   checkFolderPaths?(paths: readonly string[]): Result<void>;
   scanFolder(path: string): Promise<Result<{ files: number; size: string }>>;

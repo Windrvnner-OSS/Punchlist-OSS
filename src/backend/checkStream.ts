@@ -4,10 +4,14 @@ import { noted } from '../ports/errorNotes';
 import { PunchlistFolderFault } from './punchlistFolderFault';
 import { parseCheckLine, roundsEndedBy } from './rounds';
 import { sealedPayload } from './sealedSave';
-import { deliveryOf, requireCommitted } from './streamDelivery';
+import { deliveryOf, folderSave, projectionFailure, refusedSave, saveDelivery } from './streamDelivery';
+import type { EffectEvidence } from './streamDelivery';
 import { SharedFirstStream } from './sharedFirstStream';
 import type { SealedSave } from './sealedSave';
 import type { ConversationFolders } from './conversationDelivery';
+
+type PendingWrite = { status: 'pending'; id: string; target: string; cause: unknown };
+type CheckedWrite = { status: 'committed'; at: string; n: number } | PendingWrite;
 
 type CheckRow = NonNullable<ReturnType<typeof parseCheckLine>>;
 
@@ -25,7 +29,7 @@ export class CheckStreams<Row extends CheckRow> {
     private readonly clock: () => string,
     private readonly effects: (
       dealId: string, row: Row, save?: SealedSave, stream?: SharedFirstStream,
-    ) => CheckDelivery['saves'],
+    ) => EffectEvidence[],
   ) {}
 
   private stream(dealId: string) {
@@ -51,7 +55,7 @@ export class CheckStreams<Row extends CheckRow> {
     const log = this.stream(dealId);
     if (!log) return (this.held.get(dealId) ?? []).slice();
     const view = log.refresh();
-    const delivery = deliveryOf(view);
+    const effects: EffectEvidence[] = [];
     for (const { name, error } of view.readEvidence) {
       // Do not pass a completely unavailable cold listing off as an empty check history.
       if (!name && !view.records.length) {
@@ -65,12 +69,11 @@ export class CheckStreams<Row extends CheckRow> {
       const row = this.parse(save);
       if (row) {
         this.noteEnd(dealId, row);
-        delivery.saves.push(...this.effects(dealId, row, save, log));
+        effects.push(...this.runEffects(dealId, row, save, log));
       }
       return row ? [row] : [];
     });
-    delivery.incomplete ||= delivery.saves.length > 0;
-    this.savedDelivery.set(dealId, delivery);
+    this.savedDelivery.set(dealId, deliveryOf(view, undefined, effects));
     this.savedRows.set(dealId, rows);
     return rows;
   }
@@ -105,7 +108,7 @@ export class CheckStreams<Row extends CheckRow> {
     }
   }
 
-  say(dealId: string, line: Omit<Row, 'v' | 'at' | 'n'>) {
+  say(dealId: string, line: Omit<Row, 'v' | 'at' | 'n'>): CheckedWrite {
     const at = this.clock();
     const row = (n: number) => ({ v: 1, at, n, pc: this.pc, ...line }) as unknown as Row;
     const log = this.stream(dealId);
@@ -114,32 +117,59 @@ export class CheckStreams<Row extends CheckRow> {
       rows.push(row(rows.length + 1));
       this.held.set(dealId, rows);
       this.noteEnd(dealId, rows[rows.length - 1]);
-      this.effects(dealId, rows[rows.length - 1]);
-      return { at, n: rows.length };
+      this.runEffects(dealId, rows[rows.length - 1]);
+      return { status: 'committed', at, n: rows.length };
     }
-    try {
-      const outcome = log.save((order) => Buffer.from(JSON.stringify(row(order))));
-      const save = requireCommitted(outcome, 'Check');
-      const n = save.events[0].order;
-      const committed = row(n);
-      this.noteEnd(dealId, committed);
-      this.effects(dealId, committed, save, log);
-      return { at, n };
-    } catch (error) {
-      throw new PunchlistFolderFault(errorText(error), { cause: error });
-    }
+    const outcome = folderSave(() => log.save((order) => Buffer.from(JSON.stringify(row(order)))));
+    const { save, status, error } = outcome;
+    if (status === 'refused') refusedSave('Check', save.target, error);
+    if (status === 'pending') return { status, id: save.sealed.saveId, target: save.target, cause: error };
+    const n = save.sealed.events[0].order;
+    const committed = row(n);
+    this.noteEnd(dealId, committed);
+    const delivery = saveDelivery(outcome, undefined, this.runEffects(dealId, committed, save.sealed, log));
+    if (delivery.delivery.incomplete) this.keepDelivery(dealId, save.sealed.saveId, delivery.delivery);
+    return { status, at, n };
+  }
+
+  pollSave(dealId: string, pending: PendingWrite): CheckedWrite {
+    const { id } = pending;
+    const log = this.stream(dealId)!;
+    const { view, save, draft } = log.pollSave(id);
+    if (draft?.status === 'refused') refusedSave('Check', draft.target, draft.cause);
+    const row = save && this.parse(save);
+    if (!save || !row) return pending;
+    this.noteEnd(dealId, row);
+    const delivery = deliveryOf(view, undefined, this.runEffects(dealId, row, save, log));
+    this.keepDelivery(dealId, id, delivery);
+    return { status: 'committed', at: row.at, n: save.events[0].order };
   }
 
   retry(dealId: string, saveId: string) {
     const log = this.stream(dealId);
     if (!log) throw new Error('There is no shared check stream for this deal');
-    const outcome = log.retry(saveId);
-    const save = requireCommitted(outcome, 'Check');
-    const row = this.parse(save);
-    if (row) {
-      this.noteEnd(dealId, row);
-      this.effects(dealId, row, save, log);
+    const outcome = folderSave(() => log.retry(saveId));
+    const { sealed } = outcome.save;
+    const row = outcome.status === 'committed' ? this.parse(sealed) : undefined;
+    if (row) this.noteEnd(dealId, row);
+    const result = saveDelivery(outcome, undefined, row ? this.runEffects(dealId, row, sealed, log) : []);
+    this.keepDelivery(dealId, saveId, result.delivery);
+    return result;
+  }
+
+  private runEffects(dealId: string, row: Row, save?: SealedSave, log?: SharedFirstStream): EffectEvidence[] {
+    try {
+      return this.effects(dealId, row, save, log);
+    } catch (error) {
+      const evidence = projectionFailure(save?.saveId ?? dealId, error);
+      return save ? [evidence] : [];
     }
+  }
+
+  private keepDelivery(dealId: string, id: string, delivery: CheckDelivery) {
+    const previous = this.savedDelivery.get(dealId)?.saves.filter((save) => save.id !== id) ?? [];
+    const saves = [...previous, ...delivery.saves.filter((save) => save.id === id)];
+    this.savedDelivery.set(dealId, { incomplete: delivery.incomplete || saves.length > 0, saves });
   }
 
   cached(dealId: string) {

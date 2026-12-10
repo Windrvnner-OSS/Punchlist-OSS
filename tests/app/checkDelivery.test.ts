@@ -16,7 +16,7 @@ test('Check now retries the refused save, not the check command', async ({ onTes
   });
   const retry = vi.fn(async () => {
     refused = false;
-    return ok(undefined);
+    return ok({ status: 'committed' as const, delivery: { incomplete: false, saves: [] } });
   });
   store.services.ai.retryCheckSave = retry;
 
@@ -32,7 +32,7 @@ test('Check now retries a refused journal save and does not retry a claimed effe
   const { store } = make();
   onTestFinished(() => store.quiesce());
   await store.boot();
-  const retry = vi.fn(async () => ok(undefined));
+  const retry = vi.fn(async () => ok({ status: 'committed' as const, delivery: { incomplete: false, saves: [] } }));
   store.services.docs.retryJournalSave = retry;
   store.services.ai.checked = async () => ok({
     at: null, offerDeep: null,
@@ -51,4 +51,74 @@ test('Check now retries a refused journal save and does not retry a claimed effe
   expect(effect?.action).toBeUndefined();
   expect(await runNoticeAction(store, draft?.action)).toMatchObject({ ok: true });
   expect(retry).toHaveBeenCalledExactlyOnceWith('deal-1', 'document-save');
+});
+
+test('Check now keeps a pending notice until a later poll confirms it', async ({ onTestFinished }) => {
+  const { store } = make();
+  onTestFinished(() => store.quiesce());
+  await store.boot();
+  const delivery = { incomplete: true, saves: [{ id: 'save-1', state: 'checking' as const }] };
+  let pending = true;
+  store.services.ai.checked = async () => ok({
+    at: null, offerDeep: null, delivery: pending ? delivery : undefined,
+  });
+  const retry = vi.fn(async () => ok({ status: 'pending' as const, delivery }));
+  store.services.ai.retryCheckSave = retry;
+
+  await store.refreshChecked('deal-1');
+  const notice = store.get().ui.toasts.find(({ action }) => action?.label === 'Check now');
+  expect(await runNoticeAction(store, notice?.action)).toMatchObject({ ok: true, keepNotice: true });
+  expect(store.get().ui.toasts.some(({ action }) => action?.label === 'Check now')).toBe(true);
+  expect(retry).toHaveBeenCalledExactlyOnceWith('deal-1', 'save-1');
+  pending = false;
+  await store.refreshChecked('deal-1');
+  expect(store.get().ui.toasts.some(({ action }) => action?.label === 'Check now')).toBe(false);
+});
+
+test('Check now displays the exact effect error returned with a committed save', async ({ onTestFinished }) => {
+  const { store } = make();
+  onTestFinished(() => store.quiesce());
+  await store.boot();
+  const cause = 'north model-a: provider receipt read interrupted';
+  const delivery = { incomplete: true, saves: [{ id: 'save-1', state: 'refused' as const }] };
+  store.services.ai.checked = async () => ok({ at: null, offerDeep: null, delivery });
+  const retry = vi.fn(async () => ok({
+    status: 'committed' as const,
+    delivery: { incomplete: true, saves: [{ id: 'save-1', effect: 'reports', state: 'held' as const, cause }] },
+  }));
+  store.services.ai.retryCheckSave = retry;
+  await store.refreshChecked('deal-1');
+  const notice = store.get().ui.toasts.find(({ action }) => action?.label === 'Check now');
+  expect(await runNoticeAction(store, notice?.action)).toMatchObject({ ok: true });
+  expect(store.get().ui.toasts).toContainEqual(expect.objectContaining({ more: cause }));
+  expect(store.get().ui.toasts.some(({ text }) => text.includes('save refused'))).toBe(false);
+  expect(retry).toHaveBeenCalledExactlyOnceWith('deal-1', 'save-1');
+});
+
+test('a checked refresh replaces pending delivery with a held reports effect', async ({ onTestFinished }) => {
+  const { store } = make();
+  onTestFinished(() => store.quiesce());
+  await store.boot();
+  const cause = 'north model-a: provider receipt read interrupted';
+  const retry = vi.fn();
+  store.services.ai.retryCheckSave = retry;
+  store.services.ai.checked = vi.fn()
+    .mockResolvedValueOnce(ok({
+      at: null, offerDeep: null,
+      delivery: { incomplete: true, saves: [{ id: 'save-1', state: 'checking' }] },
+    }))
+    .mockResolvedValueOnce(ok({
+      at: '2026-12-09T00:00:00Z', offerDeep: null,
+      delivery: { incomplete: true, saves: [{ id: 'save-1', state: 'held', effect: 'reports', cause }] },
+    }));
+  await store.refreshChecked('deal-1');
+  expect(store.get().ui.toasts).toContainEqual(expect.objectContaining({
+    text: 'Checking delivery. Draft kept on this PC.', action: expect.objectContaining({ label: 'Check now' }),
+  }));
+  await store.refreshChecked('deal-1');
+  expect(store.get().ui.toasts).toContainEqual(expect.objectContaining({
+    text: 'Saved follow-up reports is held.', more: cause,
+  }));
+  expect(store.get().ui.toasts.some(({ action }) => action?.label === 'Check now')).toBe(false);
+  expect(retry).not.toHaveBeenCalled();
 });

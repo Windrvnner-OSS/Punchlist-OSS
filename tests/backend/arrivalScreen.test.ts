@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { stopCut } from '../../src/backend/stopCut';
 import { checkLines, plantChecks } from './checkFixtures';
 import { describe, it, expect } from 'vitest';
 import type { Checklist } from '../../src/backend/ai';
@@ -219,4 +220,36 @@ describe('descriptions during arrival screening (#1442)', () => {
     val(await s.ai.firstPass('d1'));
     expect(summaryOf(recs, 30)).toBe('A notice.');
   });
+});
+
+it('does not count an interrupted save of a valid arrival description as a failed attempt', async () => {
+  const recs = { d1: [DESCRIBED(1)] };
+  const attempted: string[] = [];
+  const missed: string[] = [];
+  const { ai, repo } = setup(settled, recs, {
+    checklist: () => LIST,
+    affects: describesAll('A termination notice.'),
+    docs: {
+      attachedRoom: () => 'Attachments',
+      records: () => recs.d1,
+      wanted: async (_, ids) => recs.d1.filter(({ docId }) => ids.includes(docId))
+        .map((record) => ({ ...record, read: () => new TextEncoder().encode(record.name) })),
+      describe: async (_, id) => {
+        attempted.push(id);
+        throw stopCut(undefined, new Error('Stopped during description save'));
+      },
+      undescribed: (_, id) => { missed.push(id); },
+    },
+  });
+  try {
+    await deal(repo);
+    val(await ai.firstPass('d1'));
+    const notice = arrival(30);
+    recs.d1.push(notice);
+    await ai.firstPass('d1');
+    expect(attempted).toContain(notice.docId);
+    expect(missed).toEqual([]);
+  } finally {
+    await ai.close();
+  }
 });

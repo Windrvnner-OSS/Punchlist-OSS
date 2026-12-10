@@ -1,8 +1,12 @@
 // @vitest-environment node
+import { pendingReadback } from './pendingReadback';
 import fs from 'node:fs';
 import path from 'node:path';
 import { nodeFolder } from '../../src/backend/nodeFolder';
 import { expect, it, vi } from 'vitest';
+import { documentJournal } from '../../src/backend/documentJournal';
+import { JournalAttachments } from '../../src/backend/journalAttachment';
+import { sha256 } from '../../src/domain/sha256';
 import { wordIndex } from '../../src/backend/wordIndex';
 import { FA, folder, idOf, indexAll, pc, pdf, put, room, tmp, val } from './docsKit';
 import { journalFiles } from './journalFixtures';
@@ -18,7 +22,7 @@ it('materializes a recovered Home attachment beside conflicting bytes, then send
   const read = office.shared.readPublishedBytes;
   office.shared.readPublishedBytes = (name) => name.startsWith('journal.') ? null : read(name);
   const attached = await office.docs.attach(scope, { name: 'Agreement.pdf', bytes: original });
-  expect(attached.ok).toBe(false);
+  expect(attached).toMatchObject({ ok: false, error: { kind: 'rejected', reason: 'saveNotConfirmed' } });
 
   const name = path.join(root, 'shared', 'attachments', scope, 'office', `${docId}.pdf`);
   expect(fs.existsSync(name)).toBe(false);
@@ -266,3 +270,75 @@ it('does not materialize a peer attachment through a redirected attachment root'
   expect(peer.docs.records('d1')).toHaveLength(1);
   expect(fs.readdirSync(outside)).toEqual([]);
 });
+
+it('keeps the journal commitment and resumes attachment projection without appending twice', async () => {
+  const root = tmp();
+  const shared = nodeFolder(path.join(root, 'shared'));
+  const local = nodeFolder(path.join(root, 'private'));
+  const attachments = new JournalAttachments({
+    root: path.join(root, 'attachments'), installId: 'office', owns: () => true, ready: () => true,
+  });
+  const cause = 'provider attachment read interrupted';
+  const project = vi.spyOn(attachments, 'project').mockImplementationOnce(() => { throw new Error(cause); });
+  const publish = vi.spyOn(shared, 'publishExclusiveBytes');
+  const journal = documentJournal({
+    shared, local, installId: 'office', clock: () => '2026-12-09T00:00:00Z',
+  }, attachments);
+  const bytes = pdf('Saved attachment');
+  const docId = idOf(bytes);
+  const observation = {
+    docId, name: 'Agreement.pdf', folder: '@attachments', rel: 'd1/office/agreement.pdf', hash: sha256(bytes),
+  };
+  await journal.withSnapshot('d1', async () => {
+    expect(() => journal.append('d1', observation, bytes)).not.toThrow();
+    expect(journal.delivery('d1')?.saves).toMatchObject([{ effect: 'projection', cause }]);
+    expect(journal.read('d1').docs.get(docId)).toMatchObject(observation);
+    expect(project).toHaveBeenCalledTimes(2);
+    expect(fs.readFileSync(path.join(root, 'attachments', observation.rel))).toEqual(Buffer.from(bytes));
+  });
+  expect(publish).toHaveBeenCalledTimes(1);
+  expect(journalFiles(shared, 'd1')).toHaveLength(1);
+});
+
+it('keeps the original description in flight until its journal observation is confirmed', async () => {
+  const office = pc(tmp(), 'office');
+  const { docId } = val(await office.docs.attach('d1', { name: 'Contract.pdf', bytes: pdf('Signed contract') }));
+  const pending = pendingReadback(office.shared, '"summary":"Signed contract"', 'journal.');
+  let finished = false;
+  const write = Promise.resolve().then(() => office.docs.describe('d1', docId, {
+    summary: 'Signed contract', keywords: ['signed'],
+  }));
+  const status = Promise.allSettled([write.finally(() => { finished = true; })]);
+  try {
+    await vi.waitFor(() => expect(pending.names).toHaveLength(1));
+    expect(finished).toBe(false);
+    expect(office.docs.records('d1')[0].summary).toBeUndefined();
+  } finally {
+    pending.reveal();
+    await status;
+  }
+  await write;
+  expect(office.docs.records('d1')[0].summary).toBe('Signed contract');
+  expect(journalFiles(office.shared, 'd1')).toHaveLength(2);
+});
+
+it('reports unavailable projection with its original cause without calling a committed attachment a save failure',
+  async () => {
+    const office = pc(tmp(), 'office');
+    const cause = 'north model-a: provider attachment read interrupted';
+    const materialize = vi.spyOn(JournalAttachments.prototype, 'project').mockImplementation(() => {
+      throw new Error(cause);
+    });
+    try {
+      const result = await office.docs.attach('d1', { name: 'Contract.pdf', bytes: pdf('Signed contract') });
+      expect(result).toMatchObject({
+        ok: false, error: { kind: 'rejected', reason: 'attachmentUnavailable', cause, saveId: expect.any(String) },
+      });
+      expect(office.docs.journalDelivery!('d1')?.saves).toMatchObject([{ effect: 'projection', cause }]);
+      expect(journalFiles(office.shared, 'd1')).toHaveLength(1);
+    } finally {
+      materialize.mockRestore();
+    }
+    expect(office.docs.records('d1')).toHaveLength(1);
+    expect(journalFiles(office.shared, 'd1')).toHaveLength(1);
+  });

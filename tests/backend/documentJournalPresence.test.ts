@@ -5,6 +5,8 @@ import path from 'node:path';
 import { expect, it } from 'vitest';
 import { documentJournal, isGone } from '../../src/backend/documentJournal';
 import { nodeFolder } from '../../src/backend/nodeFolder';
+import { errorText } from '../../src/domain/result';
+import { SaveNotConfirmed } from '../../src/backend/streamDelivery';
 import { tmp } from './docsKit';
 
 const journalAt = (shared: ReturnType<typeof nodeFolder>, installId: string, now: string) =>
@@ -59,19 +61,65 @@ it('replays an exact pending observation after restart without another append', 
   const disk = nodeFolder(path.join(tmp(), 'shared'));
   const local = nodeFolder(path.join(tmp(), 'local'));
   let waiting = true;
+  const cause = new Error('journal readback interrupted');
   const shared = {
     ...disk,
     readPublishedBytes(name: string) {
-      return waiting && name.startsWith('journal.') ? null : disk.readPublishedBytes(name);
+      if (waiting && name.startsWith('journal.')) throw cause;
+      return disk.readPublishedBytes(name);
     },
   };
   const options = { shared, local, installId: 'office', clock: () => '2026-12-09T00:00:00Z' };
   const office = documentJournal(options);
   const observation = { docId: 'agreement', folder: '/deal', rel: 'Agreement.pdf', name: 'Agreement.pdf' };
-  expect(() => office.append('deal', observation)).toThrow('Checking delivery');
+  const error = (() => {
+    try {
+      office.append('deal', observation);
+    } catch (error) {
+      return error;
+    }
+  })();
+  const [target] = disk.list().filter((name) => name.startsWith('journal.'));
+  expect(error).toBeInstanceOf(SaveNotConfirmed);
+  expect(error).toMatchObject({
+    saveId: office.delivery('deal')?.saves[0]?.id, target,
+  });
+  expect(errorText((error as SaveNotConfirmed).cause)).toContain(cause.message);
   expect(office.read('deal').docs.size).toBe(0);
   waiting = false;
   const recovered = documentJournal(options);
   expect(recovered.read('deal').docs.get('agreement')).toMatchObject(observation);
+  expect(disk.list().filter((name) => name.startsWith('journal.'))).toHaveLength(1);
+});
+
+it('keeps a committed retry successful when the journal reread fails', async () => {
+  const dir = path.join(tmp(), 'shared');
+  const disk = nodeFolder(dir);
+  let unreadable = false;
+  const shared = {
+    ...disk,
+    list() {
+      if (unreadable) throw new Error('provider journal listing interrupted');
+      return disk.list();
+    },
+  };
+  const office = journalAt(shared, 'office', '2026-12-09T00:00:00Z');
+  const refusal = holdSharedStage(dir, 'ENOSPC');
+  try {
+    expect(() => office.append('deal', { docId: 'agreement', folder: '/deal', rel: 'Agreement.pdf' }))
+      .toThrow('ENOSPC');
+  } finally {
+    refusal.mockRestore();
+  }
+  const id = office.delivery('deal')!.saves[0].id;
+  await office.withSnapshot('deal', async () => {
+    unreadable = true;
+    expect(office.retry('deal', id)).toMatchObject({
+      status: 'committed',
+      delivery: { saves: [{ id, effect: 'projection', cause: expect.stringContaining('provider journal listing') }] },
+    });
+    unreadable = false;
+    expect(office.read('deal').docs.has('agreement')).toBe(true);
+  });
   expect(disk.list().filter((name) => name.startsWith('journal.'))).toHaveLength(1);
 });

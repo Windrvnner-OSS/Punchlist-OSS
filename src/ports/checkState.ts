@@ -10,6 +10,10 @@ export interface CheckDelivery {
   incomplete: boolean;
   saves: { id: string; stream?: 'journal'; effect?: string; state: 'checking' | 'refused' | 'held'; cause?: string }[];
 }
+export interface SaveDelivery {
+  status: 'committed' | 'pending' | 'refused';
+  delivery: CheckDelivery;
+}
 export interface CheckState {
   delivery?: CheckDelivery;
   /** Null until everything has been checked once. */

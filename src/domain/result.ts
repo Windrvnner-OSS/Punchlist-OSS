@@ -53,9 +53,11 @@ export type Failure =
   | { kind: 'notFound'; message: string; recordId?: string; reason?: 'memoryTopic' }
   // a business rule said no; `versions`: it is because a choice between versions is open
   | {
-    kind: 'rejected'; message: string; versions?: true; reason?: Reason | 'quota' | 'notInPreview'; cause?: string;
+    kind: 'rejected'; message: string; versions?: true; cause?: string;
+    reason?: Reason | 'quota' | 'notInPreview' | 'saveNotConfirmed' | 'attachmentUnavailable';
     stale?: StaleValues; versionConflict?: VersionConflict;
     matches?: { id: string; name: string }[];
+    saveId?: string;
   }
   | { kind: 'storageFull'; message: string }
   // `stopped`: the connector or wait that saw its request's stop marked the call as the stop's cut (#2009)

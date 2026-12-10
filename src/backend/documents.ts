@@ -17,6 +17,7 @@
  *                 folder-rules.json                           what folders located here taught: this start of a path is that one on this PC
  */
 import { documentPresence } from './documentPresence';
+import { checkingDelivery, SaveNotConfirmed, waitForSavePoll } from './streamDelivery';
 import { documentVerifiedReads, paged, PDF, pdfName } from './documentVerifiedReads';
 import type { IndexProgress } from '../ports/indexProgress';
 import { documentState } from './documentState';
@@ -237,9 +238,12 @@ export { walk, type Listed } from './roomListing';
 export { docIdFor } from '../domain/documentId';
 
 /** A call that threw: the Punchlist folder is full or out of reach, with the text of what was thrown (#1646). */
-const folderFailure = (error: unknown) => ((error as { code?: string }).code === 'ENOSPC'
-  ? failedAs('storageFull', 'The Punchlist folder is full', error)
-  : failedAs('unreachable', 'The Punchlist folder could not be reached', error));
+function folderFailure(error: unknown) {
+  if (error instanceof SaveNotConfirmed) return checkingDelivery(error);
+  return (error as { code?: string }).code === 'ENOSPC'
+    ? failedAs('storageFull', 'The Punchlist folder is full', error)
+    : failedAs('unreachable', 'The Punchlist folder could not be reached', error);
+}
 
 type Serially = <T>(run: () => Promise<T>) => Promise<T>;
 
@@ -384,7 +388,7 @@ export function nodeDocuments(o: DocumentsOptions) {
     try {
       const pages = await pdfPages(fs.readFileSync(pdf));
       const via = o.convert?.id;
-      say(dealId, {
+      await sayConfirmed(dealId, {
         docId: d.docId, pages, via,
         ...contentCounts({ tracked: info.tracked || undefined, comments: d.comments || info.comments }),
       });
@@ -497,6 +501,9 @@ export function nodeDocuments(o: DocumentsOptions) {
   });
   const journal = documentJournal({ ...o, clock }, attachmentJobs);
   const { read: both, append: say, withSnapshot, goneFromEveryScope } = journal;
+  const sayConfirmed = (dealId: string, line: Parameters<typeof say>[1], bytes?: Uint8Array) =>
+    journal.appendConfirmed(dealId, line, () => waitForSavePoll(Math.min(control.timings.roundWatch, 500), o.stopping),
+      bytes);
   /** whether a folder is one of these or inside one of them */
   const within = (shut: string[], rel: string) => shut.some((s) => s === rel || rel.startsWith(`${s}/`));
   /**
@@ -706,16 +713,16 @@ export function nodeDocuments(o: DocumentsOptions) {
     try {
       const name = path.basename(file.abs);
       const properties = d.properties ?? await fileProperties(name, () => fs.readFileSync(file.abs));
-      say(dealId, {
+      await sayConfirmed(dealId, {
         docId: d.docId, hash: d.hash, size: d.size, name, folder, rel: file.rel,
         ...timesOf(file), ...fileReadingFields({ ...d, words: undefined, properties }),
       });
     } catch (error) { noted(error, 'saying a found document'); /* found all the same */ }
   }
-  function recordDeparture(dealId: string, d: DocRecord, state: ReturnType<typeof spot>, updateRecord: boolean) {
+  async function recordDeparture(dealId: string, d: DocRecord, state: ReturnType<typeof spot>, updateRecord: boolean) {
     if (!updateRecord || state !== 'left' || !seenHereAt(dealId, d.docId, d.folder, d.rel)) return;
     try {
-      say(dealId, { docId: d.docId, left: { folder: d.folder, rel: d.rel } });
+      await sayConfirmed(dealId, { docId: d.docId, left: { folder: d.folder, rel: d.rel } });
     } catch (error) { noted(error, 'saying a document left'); /* said at the next indexing */ }
   }
   async function locate(
@@ -728,7 +735,7 @@ export function nodeDocuments(o: DocumentsOptions) {
     let shut = false;                                                           // in a folder this person may not open
     if (d.folder !== ATTACHED) {
       const now = spot(dealId, d, d.hash); if (now === 'there') return at;      // the folder came back between the two looks
-      recordDeparture(dealId, d, now, updateRecord);
+      await recordDeparture(dealId, d, now, updateRecord);
       shut = now === 'shut';
     }
     for (const c of d.copies ?? []) {
@@ -957,7 +964,7 @@ export function nodeDocuments(o: DocumentsOptions) {
       if (changed) folders.told.add(folder);
       const properties = needsProperties ? await fileProperties(name, () => fs.readFileSync(src)) : had?.properties;
       if (needsProperties && properties === undefined) folders.unreadAt.add(key);
-      say(dealId, {
+      await sayConfirmed(dealId, {
         ...line, ...fileReadingFields({ ...read, properties }), readError: read.readError ?? null, ...times,
       });
     }
@@ -1088,7 +1095,7 @@ export function nodeDocuments(o: DocumentsOptions) {
       if (wordsChanged(d.words, read.words) || read.pages !== d.pages
         || read.comments !== d.comments || read.notes !== d.notes) {
         const line = { docId: d.docId, hash: d.hash, name: place.name, folder: ATTACHED, rel: place.rel, size: d.size };
-        say(dealId, { ...line, ...fileReadingFields(read) });
+        await sayConfirmed(dealId, { ...line, ...fileReadingFields(read) });
       }
       await read.embedSheet?.();
     }
@@ -1287,27 +1294,7 @@ export function nodeDocuments(o: DocumentsOptions) {
     }
     saveHashes(true);
     both(dealId, true);
-    for (const { folder, files, shut } of found) {
-      if (!files.length) continue;
-      const lists: Lists = new Map();
-      recordDepartures(both(dealId), o.installId, folder.path, files, shut, foundAt, unreadAt,
-        (place, hash) => spot(dealId, place, hash, lists) === 'left',
-        (docId, { folder, rel }) => {
-          told.add(folder);
-          say(dealId, { docId, left: { folder, rel } });
-        });
-      const readBy = both(dealId).reads.get(folder.path);
-      const yesterday = new Date(Date.parse(clock()) - DAY).toISOString();
-      // Keep folder access current for the separate closed-folder rule.
-      const had = both(dealId).shuts.get(folder.path)?.get(o.installId);
-      const opened = openedHere(dealId, folder.path, localOf(dealId, folder.path), shut);
-      if (told.has(folder.path) || !sameList(had?.shut ?? [], shut) || !sameList(had?.opened ?? [], opened)
-        || (readBy?.get(o.installId) ?? '') < yesterday) {
-        say(dealId, {
-          docId: '', read: folder.path, ...(shut.length ? { shut } : {}), ...(opened.length ? { opened } : {}),
-        });
-      }
-    }
+    await recordFolderReads(dealId, found, { foundAt, unreadAt, told });
     const attachedUnread = await readAttached(dealId, skipped.unread, unreadAt, job.folders, meaningReads);
     job.log = indexLog(found, skipped, indexed);
     for (const { f } of deferredPlaces) job.log.push(`${f.rel}: still changing, read at the next look`);
@@ -1326,6 +1313,33 @@ export function nodeDocuments(o: DocumentsOptions) {
     noteTiming(dealId, job.timing);
     // A run started by a look that found nothing new and nothing gone (only a file's date changed, say) starts no first pass: it would cost model calls for nothing
     job.done = true; if (!job.again || told.size) o.onIndexed?.(dealId, job.quietUntil !== undefined && Date.now() < job.quietUntil ? { forCheck: true } : undefined);
+  }
+
+  async function recordFolderReads(
+    dealId: string, found: { folder: DealFolder; files: Listed[]; shut: string[] }[],
+    { foundAt, unreadAt, told }: { foundAt: Map<string, Set<string>>; unreadAt: Set<string>; told: Set<string> },
+  ) {
+    for (const { folder, files, shut } of found) {
+      if (!files.length) continue;
+      const lists: Lists = new Map();
+      const departures: Parameters<typeof say>[1][] = [];
+      recordDepartures(both(dealId), o.installId, folder.path, files, shut, foundAt, unreadAt,
+        (place, hash) => spot(dealId, place, hash, lists) === 'left',
+        (docId, { folder, rel }) => { departures.push({ docId, left: { folder, rel } }); });
+      for (const departure of departures) await sayConfirmed(dealId, departure);
+      if (departures.length) told.add(folder.path);
+      const readBy = both(dealId).reads.get(folder.path);
+      const yesterday = new Date(Date.parse(clock()) - DAY).toISOString();
+      // Keep folder access current for the separate closed-folder rule.
+      const had = both(dealId).shuts.get(folder.path)?.get(o.installId);
+      const opened = openedHere(dealId, folder.path, localOf(dealId, folder.path), shut);
+      if (told.has(folder.path) || !sameList(had?.shut ?? [], shut) || !sameList(had?.opened ?? [], opened)
+        || (readBy?.get(o.installId) ?? '') < yesterday) {
+        await sayConfirmed(dealId, {
+          docId: '', read: folder.path, ...(shut.length ? { shut } : {}), ...(opened.length ? { opened } : {}),
+        });
+      }
+    }
   }
 
   /** No method throws: whatever goes wrong underneath comes back as a failure the app has a reaction to. */
@@ -1371,12 +1385,12 @@ export function nodeDocuments(o: DocumentsOptions) {
   /** looks at a deal's folders under way, so that a timer, a deal opened and a check asked for at once make one look */
   const looking = new Map<string, Promise<Result<'same' | 'running' | 'unknown'>>>();
   /** Confirm an unchanged listing once a day (#33). */
-  function noteUnchangedRead(dealId: string, folder: string, shut: string[], opened: string[]) {
+  async function noteUnchangedRead(dealId: string, folder: string, shut: string[], opened: string[]) {
     const last = both(dealId).reads.get(folder)?.get(o.installId) ?? '';
     const yesterday = new Date(Date.parse(clock()) - DAY).toISOString();
     if (last > yesterday) return;
     try {
-      say(dealId, {
+      await sayConfirmed(dealId, {
         docId: '',
         read: folder,
         ...(shut.length ? { shut } : {}),
@@ -1433,7 +1447,7 @@ export function nodeDocuments(o: DocumentsOptions) {
         && sameList([...mine].sort(), [...(had?.shut ?? [])].sort()) && sameList(opened, [...vouched].sort());
       if (f.finished && unchanged && !check.missing.has(p) && wordsIndexed(o.index, dealId, files, prints.all())) {
         check.listed(p, files, closed);
-        noteUnchangedRead(dealId, p, mine, opened);
+        await noteUnchangedRead(dealId, p, mine, opened);
         continue;
       }
       const folder = folderCounts(f);
@@ -1492,7 +1506,7 @@ export function nodeDocuments(o: DocumentsOptions) {
     const { name, rel } = source.place;
     const line = { docId: doc.docId, hash: doc.hash, name, folder: ATTACHED, rel, size: doc.size };
     // What is known of the file goes with it, so the copy need not read it again.
-    say(toDealId, { ...line, ...fileReadingFields(doc) }, bytes.value);
+    await sayConfirmed(toDealId, { ...line, ...fileReadingFields(doc) }, bytes.value);
     return true;
   }
   /** Of these documents of a deal, those whose file this PC can send now. */
@@ -1508,7 +1522,7 @@ export function nodeDocuments(o: DocumentsOptions) {
   const prepareAttachment = attachmentPreparation({
     root: attachments, installId: o.installId, index: o.index, paged, readAttachmentPages,
     setSheetWords, readSheetWords, fileReadingFields, load: (docs) => o.keeper.ensure(docs),
-    wantedAt, save: say, settled: (dealId) => attachmentJobs.settled(dealId), known,
+    wantedAt, save: say, delivery: journal.delivery, settled: (dealId) => attachmentJobs.settled(dealId), known,
     matchingPlace, meaning,
   });
   const attach = safe(async (
@@ -1561,6 +1575,7 @@ export function nodeDocuments(o: DocumentsOptions) {
         if (!job.done) await meaning.end();
         if (jobs.get(dealId) === job) jobs.delete(dealId);
         if (error instanceof Broken) brokeWhy.set(dealId, error.message);
+        else noted(error, 'Indexing the data room');
       });
     };
     const cur = jobs.get(dealId);
@@ -1587,8 +1602,7 @@ export function nodeDocuments(o: DocumentsOptions) {
   const service: DocumentService = {
     journalDelivery: journal.delivery,
     retryJournalSave: safe(async (dealId: string, saveId: string) => {
-      journal.retry(dealId, saveId);
-      return ok(undefined);
+      return ok(journal.retry(dealId, saveId));
     }),
     checkFolderPaths,
     scanFolder: safe(async (p) => {
@@ -1785,12 +1799,17 @@ export function nodeDocuments(o: DocumentsOptions) {
     /** the text of a cited page or cell, null when it cannot be read just now (`textAt`) */
     pageText: textAt,
     /** Keep what the model said a document is. Written once: a document that already has a summary keeps it. */
-    describe(dealId: string, docId: string, review: Review) {
+    async describe(dealId: string, docId: string, review: Review) {
       const record = known(dealId, docId);
-      if (record && record.summary === undefined) say(dealId, { docId, ...review });
+      if (record && record.summary === undefined) await sayConfirmed(dealId, { docId, ...review });
     },
     /** Note that the model was asked what a document is and gave nothing usable: one more try, counted on every PC. Nothing for a document that has a summary. */
-    undescribed: (dealId: string, docId: string) => { const d = known(dealId, docId); if (d && d.summary === undefined) say(dealId, { docId, tried: (d.undescribed?.tries ?? 0) + 1 }); },
+    async undescribed(dealId: string, docId: string) {
+      const record = known(dealId, docId);
+      if (record && record.summary === undefined) {
+        await sayConfirmed(dealId, { docId, tried: (record.undescribed?.tries ?? 0) + 1 });
+      }
+    },
     /**
      * Of these documents, which could not be sent, those that have not left the deal: at one of their places this PC
      * cannot tell (see `spot`), its folder or the file is locked or may not be opened, or it is back since. A check waits for them as it
