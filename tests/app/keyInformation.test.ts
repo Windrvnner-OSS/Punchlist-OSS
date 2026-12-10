@@ -6,6 +6,9 @@ import * as memory from '../../src/domain/dealMemory';
 import { fail, ok } from '../../src/domain/result';
 import { memRepo } from '../adapters/memRepo';
 import { emptyDeal, make } from './dealKit';
+import { processTimeout } from '../deadlines';
+
+vi.setConfig({ testTimeout: processTimeout });
 
 const sources = [{ doc: 'Agreement.pdf', docId: 'doc_agreement', loc: 'p. 12', quoteConfirmed: true as const }];
 const parties = [

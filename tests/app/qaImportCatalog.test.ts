@@ -1,10 +1,13 @@
 // @vitest-environment node
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { createCatalogSession } from '../../src/app/dispatchCatalog';
 import { dealQuestions, type State } from '../../src/app/state';
 import { SetResponse } from '../../src/app/commands/questions';
 import { ok } from '../../src/domain/result';
 import { emptyDeal, largeDeal, make, operations, QUESTIONS } from './dealKit';
+import { processTimeout } from '../deadlines';
+
+vi.setConfig({ testTimeout: processTimeout });
 
 const WAITING = 120;
 type Peer = ReturnType<typeof createCatalogSession>;

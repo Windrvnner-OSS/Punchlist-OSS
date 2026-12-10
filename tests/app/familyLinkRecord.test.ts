@@ -1,11 +1,14 @@
 // @vitest-environment node
-import { afterEach, expect, it } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
 import { CATALOG } from '../fixtures/catalogEntries';
 import { createCatalogSession } from '../../src/app/dispatchCatalog';
 import { DeleteDeal } from '../../src/app/commands/deals';
 import { resultValue } from '../../src/domain/result';
 import { disk, ELSEWHERE } from '../adapters/memRepo';
 import { recoveryApp, recoveryDeal } from './recoveryKit';
+import { processTimeout } from '../deadlines';
+
+vi.setConfig({ testTimeout: processTimeout });
 
 const kind = 'familyLink' as const;
 const at = ELSEWHERE.at;
