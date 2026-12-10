@@ -1,3 +1,4 @@
+import { MemoryJournal } from './memoryJournal';
 // The app's record store for tests: the backend's LogRepository on folders kept in memory, with another PC beside it that
 // writes to the same shared folder.
 import { LogRepository, type Folder, type LogRepositoryOptions } from '../../src/backend/logRepository';
@@ -30,7 +31,7 @@ class StampedFiles extends Map<string, string> {
   }
 }
 
-export class Mem implements Folder {
+export class Mem extends MemoryJournal implements Folder {
   readonly files = new StampedFiles();
 
   list() {

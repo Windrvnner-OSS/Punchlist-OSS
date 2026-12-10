@@ -107,8 +107,8 @@ it(restartCase, async () => {
   const gate = gateQuestionWrite(again.repo);
   const refused = traceFoundWrites(w.d.shared, again.store, trace.current);
   let opsWrites = 0;
-  const write = w.d.local.write.bind(w.d.local);
-  w.d.local.write = (name, payload) => {
+  const write = w.d.local.append.bind(w.d.local);
+  w.d.local.append = (name, payload) => {
     if (name === 'ops.json') opsWrites++;
     write(name, payload);
   };
@@ -139,7 +139,7 @@ it(restartCase, async () => {
   } finally {
     gate.release();
     stop();
-    w.d.local.write = write;
+    w.d.local.append = write;
     await retireDraftStore(again.store);
     await again.repo.close();
     vi.useRealTimers();

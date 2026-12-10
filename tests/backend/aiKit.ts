@@ -1,3 +1,4 @@
+import { MemoryJournal } from '../adapters/memoryJournal';
 import path from 'node:path';
 import { expect, vi } from 'vitest';
 import { nodeAi, type AiDocs, type AiOptions, type Checklist } from '../../src/backend/ai';
@@ -48,7 +49,7 @@ vi.mock('../../src/control', async (original) => {
   return { ...actual, control: { ...actual.control, limits, timings, memo, search } };
 });
 
-export class Mem implements Folder {
+export class Mem extends MemoryJournal implements Folder {
   files = new Map<string, string>();
 
   list() { return [...this.files.keys()]; }

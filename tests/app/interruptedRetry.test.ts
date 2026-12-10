@@ -50,12 +50,12 @@ async function restartWithoutOpening(saved: RecoveryApp['saved']) {
 }
 
 function refuseJournalWrites(app: RecoveryApp) {
-  const write = app.saved.local.write.bind(app.saved.local);
-  app.saved.local.write = (name, content) => {
+  const write = app.saved.local.append.bind(app.saved.local);
+  app.saved.local.append = (name, content) => {
     if (name === 'ops.json') throw new Error('Journal locked');
     write(name, content);
   };
-  return () => { app.saved.local.write = write; };
+  return () => { app.saved.local.append = write; };
 }
 
 function interruptQuestionRetry(app: RecoveryApp, when: string) {
@@ -342,10 +342,14 @@ describe('Retry of interrupted work from Home', () => {
     const app = recoveryApp();
     const dealId = await recoveryDeal(app);
     const write = app.saved.local.write.bind(app.saved.local);
+    const append = app.saved.local.append.bind(app.saved.local);
     app.saved.local.write = (name, text) => {
       if (name.startsWith('pending-changes-') && text === '[]') throw new Error('Could not clear the append marker');
-      if (name === 'ops.json' && text.includes('"state":"failed"')) throw new Error('Journal locked');
       write(name, text);
+    };
+    app.saved.local.append = (name, text) => {
+      if (name === 'ops.json' && text.includes('"state":"failed"')) throw new Error('Journal locked');
+      append(name, text);
     };
     const marks = vi.spyOn(app.store.services.local, 'write');
     vi.useFakeTimers();
@@ -354,6 +358,7 @@ describe('Retry of interrupted work from Home', () => {
         .toMatchObject({ ok: false });
       const op = Object.values(app.store.get().ops).find((operation) => operation.command === 'CreateQuestion')!;
       app.saved.local.write = write;
+      app.saved.local.append = append;
       await app.repo.sync();
       expect(await app.store.retryOp(op.id)).toMatchObject({ ok: true });
       expect(app.store.get().ops[op.id].state).toBe('succeeded');
@@ -363,6 +368,7 @@ describe('Retry of interrupted work from Home', () => {
       expect(marks.mock.calls.map(([key]) => key)).not.toContain('alive');
     } finally {
       app.saved.local.write = write;
+      app.saved.local.append = append;
       app.store.closing();
       await app.repo.close();
       marks.mockRestore();

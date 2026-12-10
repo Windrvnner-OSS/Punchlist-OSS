@@ -1,3 +1,4 @@
+import { MemoryJournal } from '../adapters/memoryJournal';
 // Two PCs on two LogRepository installs with the change files carried across by hand, for the deleted-elsewhere tests.
 import { expect } from 'vitest';
 import { LogRepository, type Folder } from '../../src/backend/logRepository';
@@ -12,7 +13,7 @@ import { ImportQuestions } from '../../src/app/commands/importQuestions';
 import { CreateFinding } from '../../src/app/commands/findings';
 import type { Source } from '../../src/domain/model';
 
-export class Mem implements Folder {
+export class Mem extends MemoryJournal implements Folder {
   files = new Map<string, string>();
   list() { return [...this.files.keys()]; }
   size(n: string) { const t = this.files.get(n); return t == null ? -1 : Buffer.byteLength(t); }

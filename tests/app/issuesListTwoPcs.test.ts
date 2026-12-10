@@ -1,3 +1,4 @@
+import { MemoryJournal } from '../adapters/memoryJournal';
 // @vitest-environment node
 // An issues list imported on two PCs before either has the other's import, on the real record store: each
 // point's finding has the same id on both, so the deal holds it once.
@@ -20,7 +21,7 @@ import { deletedIssuesLists as listsOf } from '../../src/app/deletedView';
 import type { Finding } from '../../src/domain/model';
 import { Undo } from '../../src/app/commands/undo';
 
-class Mem implements Folder {
+class Mem extends MemoryJournal implements Folder {
   files = new Map<string, string>();
   list() { return [...this.files.keys()]; }
   size(n: string) { const t = this.files.get(n); return t == null ? -1 : Buffer.byteLength(t); }
