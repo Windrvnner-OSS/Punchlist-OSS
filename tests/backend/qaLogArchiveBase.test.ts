@@ -55,7 +55,11 @@ function saveWithArchiveCollision(folder: string, foreignHoldsEdit: boolean) {
   const write = fs.writeFileSync;
   let aside = '';
   vi.spyOn(fs, 'renameSync').mockImplementation((from, to) => {
-    if (from !== original) return rename(from, to);
+    if (from !== original) {
+      rename(from, to);
+      if (from === aside) aside = String(to);
+      return;
+    }
     const update = saveLog({ folder, file: foreign, bytes: foreignBase, was: sha256(foreignBase), at });
     expect(update.status).toBe('written');
     write(original, kept);
@@ -71,8 +75,9 @@ function saveWithArchiveCollision(folder: string, foreignHoldsEdit: boolean) {
   expect(() => saveLog({ folder, file, bytes: base, was: sha256(base), at })).toThrow('Archive copy is unavailable');
   vi.restoreAllMocks();
 
-  const expectedBase = path.join(folder, '01. Archive', `${stem} 2026-11-15 1612.csv`);
-  const competingBase = path.join(folder, '01. Archive', `${stem} 2026-11-15 1612 (2).csv`);
+  const savedArchive = path.join(folder, '01. Archive');
+  const competingBase = path.join(savedArchive, `${stem} 2026-11-15 1612.csv`);
+  const expectedBase = path.join(savedArchive, `${stem} 2026-11-15 1612 (2).csv`);
   expect(sha256(fs.readFileSync(expectedBase))).toBe(sha256(base));
   expect(sha256(fs.readFileSync(competingBase))).toBe(sha256(foreignBase));
   const stat = fs.statSync;

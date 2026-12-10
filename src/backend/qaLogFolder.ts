@@ -10,10 +10,13 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { readZip, partText } from './zipParts';
 import { windowsPath } from '../domain/sheets';
-import { expected, isKind } from '../domain/errors';
-import { fileClaimAt } from './temporaryFile.mjs';
-import { claimLog, finishLogSave, moveLiveLog, restoreWorkingLog, tidy } from './qaLogPublication';
-import { noted } from '../ports/errorNotes';
+import { isKind } from '../domain/errors';
+import {
+  asideName, checkedLog, claimLog, createLogCopy, finishLogSave, logHash, moveLiveLog, restoreWorkingLog,
+  retireUnchangedArchive, sha256, tidy,
+  type CreatedCopy,
+} from './qaLogPublication';
+import { noted, notedUnless } from '../ports/errorNotes';
 
 /**
  * a folder name that reads as an archive: "Archive", "02 - Old", "Superseded docs", "Prior versions", "Version history" (a bare "History" may hold anything). Only "Archive" and
@@ -25,7 +28,7 @@ const MAX_NAME = 255;
 
 export const RETAINED_EDIT_AGE = 60_000;
 
-export const sha256 = (b: Uint8Array) => crypto.createHash('sha256').update(b).digest('hex');
+export { sha256 } from './qaLogPublication';
 
 /** the folder's own archive, or undefined when it has none */
 function archiveIn(folder: string): string | undefined {
@@ -49,53 +52,6 @@ function stamp(at: Date): string {
 function fit(name: string, rest: string): string {
   let n = name; while (n && Buffer.byteLength(n + rest) > MAX_NAME - 6) n = n.slice(0, -1);   // 6: room for " (99)"
   return n.trimEnd();
-}
-/**
- * writes a new file under the first free name: "<base><ext>", then "<base> (2)<ext>" and so on; never replaces one. The
- * name is claimed first, with an exclusive open: from then on the file there is this call's own (no copy is ever
- * replaced or renamed over), and a failure to claim takes nothing away (#21). The bytes go through the claimed handle,
- * and the copy counts as written only when the handle closes cleanly and the name still holds that file. A write that
- * fails part-way (a share that drops) takes away only that file, so no version is ever a partial one.
- */
-function create(dir: string, base: string, ext: string, bytes: Uint8Array): string {
-  for (let k = 1; ; k++) {
-    const name = `${base}${k > 1 ? ` (${k})` : ''}${ext}`;
-    const at = path.join(dir, name);
-    let fd: number;
-    try { fd = fs.openSync(at, 'wx'); } catch (e) {
-      if ((e as NodeJS.ErrnoException).code === 'EEXIST' && k <= 99) continue;
-      throw e;   // nothing was claimed, so nothing is taken away
-    }
-    let mine: fs.BigIntStats | undefined;
-    try {
-      mine = fs.fstatSync(fd, { bigint: true });
-      fs.writeFileSync(fd, bytes);
-      const open = fd;
-      fd = -1;   // a closed handle's number may be given to another file: it is never used again
-      fs.closeSync(open);
-      if (fileClaimAt(at, mine) === 'other') throw new Error('Another file took the name of the copy being written');
-      return name;
-    } catch (e) {
-      takeAway(at, fd, mine);
-      throw e;
-    } finally {
-      if (fd >= 0) try { fs.closeSync(fd); } catch (error) { noted(error, 'closing a file'); /* already failing */ }
-    }
-  }
-}
-/**
- * Empties the file claimed as `fd` (if its handle is still open), which only touches that file, then removes `at` if it
- * is still that file. A file another PC put there since (even one given a freed file number) stays. Where a share
- * cannot tell files apart, an empty file stays: the next save moves on to the next name.
- */
-function takeAway(at: string, fd: number, claimed: fs.BigIntStats | undefined): void {
-  if (fd >= 0) try { fs.ftruncateSync(fd, 0); }
-  catch (error) { noted(error, 'truncating a file'); /* the removal below is tried all the same */ }
-  try {
-    if (claimed && fileClaimAt(at, claimed) === 'same') fs.rmSync(at);
-  } catch (error) {
-    noted(error, 'removing a claimed file'); /* the share is gone: the next save finds the name taken and moves on */
-  }
 }
 type LogSave = { status: 'written'; archive: string } | { status: 'later'; by?: string };
 
@@ -199,11 +155,11 @@ function putBack(folder: string, file: string): boolean {
  * Takes away this log's own working files (".tmp" and ".old") that an earlier save could not remove because
  * another program held them for a moment (a sync client uploading the new version). Only those over a minute old by
  * the folder's clock (`now`: when this save's own working file was made; another PC may be saving this moment), only while
- * this log is in place. A moved-aside file goes when this log or a verified archive for that attempt holds its bytes.
+ * this log is in place. A moved-aside file goes when a verified archive for that attempt holds its bytes.
  * A temporary output goes when its bytes are already held or when it is an empty clock probe. A file whose original
  * name cannot be verified stays in the folder.
  */
-function tidyLeftovers(folder: string, file: string, archive: string, now: number): void {
+function tidyLeftovers(folder: string, file: string, archive: string | undefined, now: number): void {
   const ext = path.extname(file);
   const prefix = workingPrefix(file);
   if (!fs.existsSync(path.join(folder, file))) return;
@@ -225,14 +181,14 @@ function tidyLeftovers(folder: string, file: string, archive: string, now: numbe
   if (!left.length) return;
   const active = path.join(folder, file);
   const size = fs.statSync(active).size;
-  const logHash = left.some((entry) => entry.size === size) ? sha256(fs.readFileSync(active)) : undefined;
+  const liveHash = left.some((entry) => entry.size === size) ? sha256(fs.readFileSync(active)) : undefined;
   const copies = archiveCopies(archive, ext);
   const archived = [...copies.values()];
   for (const { name, file, work, size, hash } of left) {
     const held = work.kind === 'tmp'
       ? size === 0 || archived.some((copy) => copy.size === size && archiveHash(copy) === hash)
       : ownsArchivedEdit(copies, name, work, size, hash);
-    if (logHash === hash || held) tidy(file);
+    if (held || (work.kind === 'tmp' && liveHash === hash)) tidy(file);
   }
 }
 /**
@@ -307,8 +263,8 @@ function archiveKeptEdit(dir: string, file: string, workingName: string, bytes: 
   const ext = path.extname(file);
   const suffix = ` ${stamp(at)}${savedMeanwhile(workingName)}`;
   const stem = fit(path.basename(file, ext), `${suffix}${ext}`);
-  const name = create(dir, `${stem}${suffix}`, ext, bytes);
-  if (sha256(fs.readFileSync(path.join(dir, name))) !== sha256(bytes)) throw new Error('the archive copy differs');
+  const { name, file: copy } = createLogCopy(dir, `${stem}${suffix}`, ext, bytes);
+  if (logHash(copy) !== sha256(bytes)) throw new Error('the archive copy differs');
   return name;
 }
 
@@ -354,6 +310,12 @@ export function keptEdits(
   if (now === null) return [];
   const archive = archiveIn(folder);
   const copies = archiveCopies(archive && path.join(folder, archive), ext);
+  let liveHash: string | undefined;
+  try {
+    liveHash = logHash(path.join(folder, file));
+  } catch (error) {
+    notedUnless(error, 'checking the live workbook for retained edits', 'ENOENT');
+  }
   const out: (KeptEdit & { t: number })[] = [];
   for (const { name: n, work } of names) {
     try {
@@ -366,6 +328,8 @@ export function keptEdits(
       const bytes = fs.readFileSync(file);
       if (!sameKind(ext, bytes)) continue;
       const hash = sha256(bytes);
+      // A restored copy is dormant, not a separate edit, until the live bytes change.
+      if (work.kind === 'old' && hash === work.baseHash && hash === liveHash) continue;
       const base = work.kind === 'old' ? copies.get(work.archiveId) : undefined;
       if (work.kind === 'old' && ownsArchivedEdit(copies, n, work, bytes.length, hash)) continue;
       const foundBase = base && archiveHash(base) === work.baseHash ? { file: base.file, hash: work.baseHash } : null;
@@ -436,14 +400,24 @@ function putBackOrFile(at: string, aside: string, dir: string, saved: Date): voi
   }
 }
 
-const logHash = (file: string) => sha256(fs.readFileSync(file));
-
-function stillCurrent(at: string, was: string): boolean {
+/** #278: A peer-displaced snapshot stays recoverable even if the archive directory refuses a new copy. */
+function saveCheckedCopy(
+  folder: string, file: string, name: string, ext: string, base: Uint8Array, displaced: boolean,
+): CreatedCopy {
   try {
-    return logHash(at) === was;
+    return createLogCopy(archiveOf(folder), name, ext, base);
   } catch (error) {
-    expected(error, 'ENOENT');
-    return false;
+    if (displaced) {
+      const id = workingId(file);
+      const recovery = asideName(`${id}.tmp`, id, sha256(base));
+      try {
+        const kept = createLogCopy(folder, recovery.slice(0, -4), '.old', base);
+        noted(new Error(`The checked workbook remains at ${kept.file}`), 'retaining a displaced Q&A workbook');
+      } catch (refusal) {
+        noted(refusal, 'keeping the checked Q&A workbook after an archive refusal');
+      }
+    }
+    throw error;
   }
 }
 
@@ -456,42 +430,51 @@ export function saveLog(o: {
   restoreAside(o.folder, o.file);
   const by = whoHasOpen(o.folder, o.file);
   if (by !== null) return { status: 'later', ...(by ? { by } : {}) };
-  if (!stillCurrent(at, o.was)) return { status: 'later' };
+  const checked = checkedLog(at, o.was);
+  if (!checked) return { status: 'later' };
+  const base = o.baseBytes && sha256(o.baseBytes) === o.was ? o.baseBytes : checked;
   const id = workingId(o.file);
   const tmp = path.join(o.folder, `${id}.tmp`);
-  const dir = archiveOf(o.folder);
-  let aside = '';
+  let aside = asideName(tmp, id, o.was);
+  let archive: CreatedCopy | undefined;
   let archived = false;
   let published = false;
+  const date = stamp(o.at);
+  const archiveName = `${fit(stem, ` ${date}${ext}`)} ${date}`;
   try {
     fs.writeFileSync(tmp, o.bytes, { flag: 'wx' });
     try {
-      tidyLeftovers(o.folder, o.file, dir, fs.statSync(tmp).ctimeMs);
+      const archiveFolder = archiveIn(o.folder);
+      tidyLeftovers(o.folder, o.file, archiveFolder && path.join(o.folder, archiveFolder), fs.statSync(tmp).ctimeMs);
     } catch (error) {
       noted(error, 'tidying leftovers');
     }
-    // The caller can supply the exact bytes it checked, before a peer saved again.
-    const base = o.baseBytes ?? fs.readFileSync(at);
-    const baseHash = sha256(base);
-    const date = stamp(o.at);
-    const archive = create(dir, `${fit(stem, ` ${date}${ext}`)} ${date}`, ext, base);
-    aside = path.join(o.folder, `${id}.${sha256(Buffer.from(archive))}.${baseHash}.old`);
-    if (!moveLiveLog(at, aside)) return { status: 'later' };
+    if (!moveLiveLog(at, aside)) {
+      // A refused move archives nothing unless a peer already displaced the checked bytes.
+      if (!checkedLog(at, o.was)) saveCheckedCopy(o.folder, o.file, archiveName, ext, base, true);
+      return { status: 'later' };
+    }
     const moved = logHash(aside);
-    archived = moved === baseHash && logHash(path.join(dir, archive)) === moved;
+    archive = saveCheckedCopy(o.folder, o.file, archiveName, ext, base, moved !== o.was);
+    const namedAside = asideName(tmp, archive.name, o.was);
+    fs.renameSync(aside, namedAside);
+    aside = namedAside;
+    archived = moved === o.was && logHash(archive.file) === moved;
     if (moved !== o.was) {
-      putBackOrFile(at, aside, dir, o.at);
+      putBackOrFile(at, aside, path.dirname(archive.file), o.at);
       return { status: 'later' };
     }
     published = claimLog(tmp, at);
-    return published ? { status: 'written', archive } : { status: 'later' };
+    return published ? { status: 'written', archive: archive.name } : { status: 'later' };
   } finally {
     tidy(tmp);
     finishLogSave(at, aside, published, archived);
+    if (!published && archive) retireUnchangedArchive(at, archive, o.was, aside);
   }
 }
 
 /** a new log in `folder`: `file`, or the first free "name (2).ext" when that is taken; never replaces a file */
 export function createLog(folder: string, file: string, bytes: Uint8Array): string {
-  const ext = path.extname(file); return create(folder, file.slice(0, file.length - ext.length), ext, bytes);
+  const ext = path.extname(file);
+  return createLogCopy(folder, file.slice(0, file.length - ext.length), ext, bytes).name;
 }
