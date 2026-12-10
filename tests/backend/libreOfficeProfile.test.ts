@@ -171,30 +171,40 @@ describe.skipIf(process.platform !== 'linux')('leftover LibreOffice processes of
     second.free();
   });
 
-  it('a folder that could not be removed is never handed out as idle', async () => {
-    const profile = scratch();
-    const stale = named(profile, process.pid, 1);
-    fs.mkdirSync(stale, { recursive: true });
-    const otherDead = named(profile, deadPid(), 1);
-    fs.mkdirSync(otherDead, { recursive: true });
-    carrying(`-env:UserInstallation=${pathToFileURL(stale).href}`);
-    carrying(`-env:UserInstallation=${pathToFileURL(otherDead).href}`);
-    await running(pathToFileURL(stale).href, 1);
-    const real = fs.rmSync;
-    const refuse = vi.spyOn(fs, 'rmSync').mockImplementation((target, options) => {
-      if (String(target) === stale) throw Object.assign(new Error('busy'), { code: 'EBUSY' });
-      return real(target, options);
-    });
-    try {
-      const [first, second] = await Promise.allSettled([holdFolder(profile), holdFolder(profile)]);
-      expect(first.status).toBe('rejected');
-      if (second.status === 'fulfilled') {
-        expect(second.value.folder).not.toBe(stale);
-        second.value.free();
+  describe.each(['as listed', 'listed in reverse'])('a folder that could not be removed, %s', (listing) => {
+    it('is never handed out as idle, whichever of two concurrent calls meets it first', async () => {
+      const profile = scratch();
+      const stale = named(profile, process.pid, 1);
+      fs.mkdirSync(stale, { recursive: true });
+      const otherDead = named(profile, deadPid(), 1);
+      fs.mkdirSync(otherDead, { recursive: true });
+      carrying(`-env:UserInstallation=${pathToFileURL(stale).href}`);
+      carrying(`-env:UserInstallation=${pathToFileURL(otherDead).href}`);
+      await running(pathToFileURL(stale).href, 1);
+      const list = fs.readdirSync;
+      const ordered = vi.spyOn(fs, 'readdirSync').mockImplementation(((target, ...rest) => {
+        const names = list(target, ...rest) as string[];
+        return listing === 'listed in reverse' && String(target) === path.dirname(profile) ? names.reverse() : names;
+      }) as typeof fs.readdirSync);
+      const real = fs.rmSync;
+      const refuse = vi.spyOn(fs, 'rmSync').mockImplementation((target, options) => {
+        if (String(target) === stale) throw Object.assign(new Error('busy'), { code: 'EBUSY' });
+        return real(target, options);
+      });
+      try {
+        const results = await Promise.allSettled([holdFolder(profile), holdFolder(profile)]);
+        const refused = results.filter((result) => result.status === 'rejected');
+        expect(refused).toHaveLength(1);
+        for (const result of results) {
+          if (result.status !== 'fulfilled') continue;
+          expect(result.value.folder).not.toBe(stale);
+          result.value.free();
+        }
+      } finally {
+        refuse.mockRestore();
+        ordered.mockRestore();
       }
-    } finally {
-      refuse.mockRestore();
-    }
+    });
   });
 
   it('finds only processes whose command line has the exact profile argument', async () => {
