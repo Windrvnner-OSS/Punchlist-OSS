@@ -4,6 +4,8 @@
 // A two-page PDF list of seven points: one repeats a finding already
 // raised, one repeats an earlier point, the rest are new, and a heading and a closing note raise nothing.
 //   npm run e2e:live -- tests/e2e/live-issues.test.ts
+import { plainCited } from '../../src/domain/citedValue';
+import { chained } from '../../src/domain/errors';
 import { describe, it, expect, afterAll } from 'vitest';
 import fs from 'node:fs';
 import { tmp, pdf, pcApp } from './kit';
@@ -32,10 +34,14 @@ describe.skipIf(!KEY)('an issues list on Claude (live)', () => {
         'Credit Agreement - Issues List - Sponsor counsel, November 14, 2026. 1. Definition of Change of Control should include the Sponsor affiliated funds and managed accounts. 2. Commitment fee should step down to 30% of the margin after the term conversion date. 3. The Lenders should not have a veto over replacement of the O&M contractor where the replacement is a Qualified Operator. 4. Hedging debt in the Permitted Indebtedness basket should be capped at the notional of the Hedging Policy.',
         '5. Tax gross-up should exclude FATCA deductions. 6. The Permitted Indebtedness basket for hedging debt needs a cap at the Hedging Policy notional, as raised above. 7. Governing law of the Accounts Agreement should be New York. These comments are subject to further review by our client.',
       ]);
-      const doc = await A.store.services.docs.attach(dealId, { name: 'Issues List - Sponsor counsel (Nov 14).pdf', bytes: list }); if (!doc.ok) throw new Error(doc.error.message);
+      const doc = await A.store.services.docs.attach(dealId, {
+        name: 'Issues List - Sponsor counsel (Nov 14).pdf', bytes: list,
+      });
+      if (!doc.ok) throw chained(doc.error.message, doc.error);
       const open = dealFindings(A.store.get(), dealId);
-      const r = await A.store.services.ai.issuesList!({ dealId, doc: doc.value, findings: open.map((f) => ({ id: f.id, title: f.title, text: f.body[0] ?? '' })), workstreams: WORKSTREAMS });
-      if (!r.ok) throw new Error(r.error.message);
+      const findings = open.map((f) => ({ id: f.id, title: f.title, text: plainCited(f.body[0] ?? '') }));
+      const r = await A.store.services.ai.issuesList!({ dealId, doc: doc.value, findings, workstreams: WORKSTREAMS });
+      if (!r.ok) throw chained(r.error.message, r.error);
       const ps = r.value.points;
       console.log(JSON.stringify(ps.map((p) => ({ n: p.n, title: p.title, ws: p.workstream, same: p.same })), null, 1));
       expect(ps.map((p) => p.n)).toEqual(['1', '2', '3', '4', '5', '6', '7']);

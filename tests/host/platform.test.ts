@@ -15,7 +15,7 @@ function tmp() {
 }
 afterEach(() => {
   for (const root of roots.splice(0)) fs.rmSync(root, { recursive: true, force: true });
-});
+}, processTimeout);
 
 it('a folder change can time out while the previous backend is still closing', async () => {
   expect(await closeWithin({ close: async () => undefined }, 1000)).toBe(true);

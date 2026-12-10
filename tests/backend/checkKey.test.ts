@@ -2,12 +2,15 @@
 // A pasted key is checked with the model service before it is taken (decisions: "Intelligence sign-in"): only a key the
 // service confirms is taken; a refused one is said to be refused, and no answer, a slow one or an answer that is not the
 // service's leaves the key untaken, with Retry. Run against a stand-in of the service's key check on this PC (never a real one).
-import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { checkKey } from '../../src/backend/keyCheck';
 import { claudeService } from '../../src/backend/claude';
 import { claudeTiers } from '../fixtures/claudeTiers';
+import { processTimeout } from '../deadlines';
+
+vi.setConfig({ testTimeout: processTimeout });
 
 const canary = 'sk-test-CANARY';
 

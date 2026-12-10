@@ -1,5 +1,5 @@
 import type { z } from 'zod';
-import { fail, ok, type Result } from '../../domain/result';
+import { fail, ok, type Result, failureText } from '../../domain/result';
 import type { KeyInformationResult } from '../../ports';
 import { dealMissing, defineAction } from '../action';
 import { ApplyKeyInformation, lookupTarget, RequestKeyInformation } from '../commands/keyInformation';
@@ -32,7 +32,7 @@ async function runLookup(store: Store, dealId: string, automatic: boolean): Prom
   const onEffect: DispatchOptions['onEffect'] = (input, receipt) => {
     const { outcome, previousLookupAt } = input as z.output<typeof ApplyKeyInformation.input>;
     if (!receipt.ok) {
-      writeFailure = { previousLookupAt, message: `Could not save the lookup: ${receipt.error.message}` };
+      writeFailure = { previousLookupAt, message: `Could not save the lookup: ${failureText(receipt.error)}` };
       ended = receipt;
       return;
     }

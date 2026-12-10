@@ -6,6 +6,9 @@ import { IndexDeal } from '../../src/app/actions/indexDeal';
 import { CreateDeal, DeleteDeal } from '../../src/app/commands/deals';
 import { RETRY } from '../../src/app/indexing';
 import { make } from './dealKit';
+import { processTimeout } from '../deadlines';
+
+vi.setConfig({ testTimeout: processTimeout });
 
 const FOLDERS = [
   { path: 'C:\\Deals\\Proseware\\VDR export', label: 'Data room', files: 900, size: '2.0 GB' },

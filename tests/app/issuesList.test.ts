@@ -1,6 +1,7 @@
 // Importing an issues list, at deal scale: a 164-point list into a deal with 126 findings. Each point becomes a
 // finding unless it joins one: 23 join a finding already raised and 4 join an earlier point's. Every finding a point is on
 // is marked with it. Undo takes the import back exactly: its findings go and only its marks come off.
+import { chained } from '../../src/domain/errors';
 import { describe, it, expect, vi } from 'vitest';
 import { Store } from '../../src/app/store';
 import { memRepo, disk } from '../adapters/memRepo';
@@ -26,6 +27,9 @@ import { Finding, Question } from '../../src/domain/model';
 import { derivedId } from '../../src/domain/derivedId';
 import { portfolioQuestions } from '../fixtures/portfolioQuestions';
 import { issuesListClock, planIssuesListSeed } from './issuesListKit';
+import { processTimeout } from '../deadlines';
+
+vi.setConfig({ testTimeout: processTimeout });
 
 const clock = issuesListClock();
 let seq = 0; const ids = { next: (p: string) => `${p}_01HZZZZZZZZZZZZZZZZ${String(seq++).padStart(7, '0')}` };
@@ -244,7 +248,7 @@ async function seedEarlierFindings(store: Store, dealId: string, count: number) 
     index,
     audit: plans.flatMap(({ plan, at, opId }) => plan.audit.map((entry) => ({ ...entry, at, actor, opId }))),
   });
-  if (!seeded.ok) throw new Error(seeded.error.message);
+  if (!seeded.ok) throw chained(seeded.error.message, seeded.error);
 }
 /** the 164 points, as the dialog sends them: 23 join a finding (`had[k * 5]`), 4 join an earlier point */
 const points = (had: string[]) => Array.from({ length: 164 }, (_, k) => ({ n: String(k + 1), text: `Point ${k + 1} as counsel wrote it.`, title: `Point ${k + 1}`, workstream: k % 2 ? 'Legal' : 'Financial',

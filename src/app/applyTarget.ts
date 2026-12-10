@@ -3,6 +3,7 @@ import type { FamilyLink } from '../domain/familyLink';
 import {
   AuditEntry, type Deal, type Finding, type Member, type Operation, type Question, type RecordKind, type Tombstone,
 } from '../domain/model';
+import { firstReadableVersionData } from '../domain/versions';
 import type { Transaction, Version } from '../ports';
 import type { Plan } from './command';
 import { clearConflict, putConflict } from './recordBuckets';
@@ -38,7 +39,9 @@ function purgeDeal(state: State, dealId: string) {
   }
 }
 
-function applyUpsert(state: State, write: Plan['upserts'][number], rev: number, projection: TargetProjection) {
+function applyUpsert(
+  state: State, write: Pick<Plan['upserts'][number], 'kind' | 'record'>, rev: number, projection: TargetProjection,
+) {
   const record = { ...write.record };
   if ('rev' in record) record.rev = rev;
   const { id } = record;
@@ -111,8 +114,13 @@ function applyConflicts(state: State, plan: Plan, revs: Record<string, number>, 
   }
   for (const reopened of plan.reopen ?? []) {
     const { kind, id, versions } = reopened;
-    const conflict = projection.conflictOf(kind, id, revs[id] ?? 0, versions);
-    if (conflict) putConflict(state, conflict);
+    const rev = revs[id] ?? 0;
+    const conflict = projection.conflictOf(kind, id, rev, versions);
+    if (!conflict) continue;
+    putConflict(state, conflict);
+    // Undo keeps raw alternatives, but the Store shows the parsed version just as it does on load (#2062).
+    const shown = firstReadableVersionData(conflict.versions);
+    if (shown) applyUpsert(state, { kind, record: shown }, rev, projection);
   }
 }
 
@@ -136,8 +144,12 @@ export function applyTarget(
     audit: receiptAudit(before.audit, entries),
   };
   if (plan.purgeDeal) purgeDeal(state, plan.purgeDeal);
+  for (const write of plan.upserts) {
+    // Reopening restores the original heads. Its upsert is not a new record to show (#2062).
+    if (plan.reopen?.some(({ kind, id }) => kind === write.kind && id === write.record.id)) continue;
+    applyUpsert(state, write, revs[write.record.id], projection);
+  }
   applyConflicts(state, plan, revs, projection);
-  for (const write of plan.upserts) applyUpsert(state, write, revs[write.record.id], projection);
   for (const remove of plan.removes ?? []) applyRemove(state, remove);
   return state;
 }

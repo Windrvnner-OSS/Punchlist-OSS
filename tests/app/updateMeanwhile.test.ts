@@ -13,8 +13,8 @@ import {
   EditFinding,
   SetFindingStatus,
   AttachDocumentToFinding,
-  LINKED_RESPONSE_CHANGED_DURING_UPDATE,
 } from '../../src/app/commands/findings';
+import { LINKED_RESPONSE_CHANGED_DURING_UPDATE } from '../../src/app/commands/findingReassessment';
 import { reassess } from '../../src/app/findings';
 import { ImportQuestions } from '../../src/app/commands/importQuestions';
 import { csvCodec } from '../../src/adapters/spreadsheet';
@@ -52,7 +52,8 @@ async function world(reply: { body: string[]; sources: Source[] }) {
   });
   await store.boot(); await store.dispatch(CreateDeal, { name: 'Proseware', folders: [] });
   const dealId = Object.values(store.get().deals)[0].id; await store.loadDeal(dealId);
-  for (let i = 0; i < FINDINGS; i++) await store.dispatch(CreateFinding, { dealId, title: `Finding ${i}`, workstream: 'Legal', body: [`Detail of finding ${i}. [1]`], sources: [EPC], origin: 'chat' }, { quiet: true });
+  for (let i = 0; i < FINDINGS; i++) await store.dispatch(CreateFinding, { dealId, title: `Finding ${i}`,
+    workstream: 'Legal', body: [`Detail of finding ${i}. [^1]`], sources: [EPC], origin: 'chat' }, { quiet: true });
   const findingId = Object.values(store.get().findings).find((f) => f.title === `Finding ${FINDINGS >> 1}`)!.id;
   // the Q&A log comes in as one import; the two questions asked about the finding are added by hand
   const questions = dealList().items.slice(0, QUESTIONS - 2);
@@ -89,8 +90,12 @@ const ARRIVED = 'Covenant notice.pdf arrived';
 const AM3 = { doc: 'EPC amendment 3.pdf', loc: 'p. 2', docId: 'doc_am3' };
 const AM4 = { doc: 'EPC amendment 4.pdf', loc: 'p. 1', docId: 'doc_am4' };
 /** a reply that cites amendment 3 */
-const CITES_AM3 = { body: ['Amendment 3 lifts the cap. [1]'], sources: [AM3] };
-const NEW = { body: ['The liability cap is 20% of the contract price. [1]'], sources: [{ doc: 'EPC contract.pdf', loc: 'p. 82', docId: 'doc_epc' }] };
+const CITES_AM3 = { body: ['Amendment 3 lifts the cap. [^1]'], sources: [AM3] };
+const NEW = { body: ['The liability cap is 20% of the contract price. [^1]'], sources: [{ doc: 'EPC contract.pdf',
+  loc: 'p. 82', docId: 'doc_epc' }] };
+const newBody = [['The liability cap is 20% of the contract price.', { cite: 1, before: ' ' }]];
+const originalBody = [[`Detail of finding ${FINDINGS >> 1}.`, { cite: 1, before: ' ' }]];
+const revisedAmendment = [['Amendment 3 lifts the cap.', { cite: 1, before: ' ' }]];
 
 describe('Update from documents while a person works on the finding', () => {
   it('keeps the same warning when another check marked the finding while the reply was pending (#326)', async () => {
@@ -101,7 +106,7 @@ describe('Update from documents while a person works on the finding', () => {
     update.answer();
     await done;
     expect(update.f()).toMatchObject({
-      body: NEW.body, updated: true, updatedWhy: ARRIVED, markedRound: 'second-check',
+      body: newBody, updated: true, updatedWhy: ARRIVED, markedRound: 'second-check',
     });
   }, 120000);
 
@@ -115,7 +120,7 @@ describe('Update from documents while a person works on the finding', () => {
     });
     update.answer();
     await done;
-    expect(update.f()).toMatchObject({ body: NEW.body, title: 'Liability cap', updated: false, updatedWhy: '' });
+    expect(update.f()).toMatchObject({ body: newBody, title: 'Liability cap', updated: false, updatedWhy: '' });
   }, 120000);
 
   it('keeps a source added while it ran, after the sources the new words cite, and leaves the mark so the next update reads it', async () => {
@@ -123,13 +128,13 @@ describe('Update from documents while a person works on the finding', () => {
     await w.store.dispatch(AttachDocumentToFinding, { dealId: w.dealId, findingId: w.findingId, doc: 'EPC amendment 3.pdf', docId: 'doc_am3' });
     expect(w.f().updatedWhy).toBe('EPC amendment 3.pdf attached');
     w.answer(); await done;
-    expect(w.f().body).toEqual(NEW.body);                                         // the update still lands
+    expect(w.f().body).toEqual(newBody);                                         // the update still lands
     expect(w.f().sources.map((x) => x.doc)).toEqual(['EPC contract.pdf', 'EPC amendment 3.pdf']);
     expect(w.f().sources[0].loc).toBe('p. 82');                                   // [1] in the new words still points at the place the reply cited
     expect(w.f()).toMatchObject({ updated: true, updatedWhy: 'EPC amendment 3.pdf attached' });
     // Undo of the update gives up only the new words: the source and the mark stay
     expect((await w.store.undo(w.last('ApplyReassessment').id)).ok).toBe(true);
-    expect(w.f().body).toEqual([`Detail of finding ${FINDINGS >> 1}. [1]`]);
+    expect(w.f().body).toEqual(originalBody);
     expect(w.f().sources.map((x) => x.doc)).toEqual(['EPC contract.pdf', 'EPC amendment 3.pdf']); expect(w.f().updated).toBe(true);
   }, 120000);
 
@@ -140,7 +145,9 @@ describe('Update from documents while a person works on the finding', () => {
     expect(w.f().sources.map((x) => x.doc)).toEqual(['EPC contract.pdf', 'EPC amendment 3.pdf']);
     expect(w.f()).toMatchObject({ updated: true, updatedWhy: 'EPC amendment 3.pdf attached' });
     // the reply read the added document after all and cites it: it is not listed a second time
-    const both = await world({ body: ['Amendment 3 lifts the cap. [1]'], sources: [{ doc: 'EPC amendment 3.pdf', loc: 'p. 2', docId: 'doc_am3' }] }); const { done: d2 } = await both.press();
+    const both = await world({ body: ['Amendment 3 lifts the cap. [^1]'], sources: [{ doc: 'EPC amendment 3.pdf',
+      loc: 'p. 2', docId: 'doc_am3' }] });
+    const { done: d2 } = await both.press();
     await both.store.dispatch(AttachDocumentToFinding, { dealId: both.dealId, findingId: both.findingId, doc: 'EPC amendment 3.pdf', docId: 'doc_am3' });
     both.answer(); await d2;
     expect(both.f().sources).toEqual([{ doc: 'EPC amendment 3.pdf', loc: 'p. 2', docId: 'doc_am3' }]);
@@ -151,14 +158,15 @@ describe('Update from documents while a person works on the finding', () => {
     const w = await world(NEW); const { done } = await w.press();
     await w.store.dispatch(SetResponse, { dealId: w.dealId, questionId: w.linked[1].id, response: 'Amendment 3 raises it to 25%.' });   // another question answers
     w.answer(); await done;
-    expect(w.f().body).toEqual(NEW.body);
+    expect(w.f().body).toEqual(newBody);
     expect(w.f().updated).toBe(true); expect(w.f().updatedOn?.questions).toEqual(w.linked.map((q) => q.id));
     // a response that was already named by the mark is reworded: the mark does not change, and still must not be cleared
     const r = await world(NEW); const { done: d2 } = await r.press(); const mark = JSON.stringify([r.f().updatedWhy, r.f().updatedOn]);
     await r.store.dispatch(SetResponse, { dealId: r.dealId, questionId: r.linked[0].id, response: 'The cap is 25% of the contract price.' });
     expect(JSON.stringify([r.f().updatedWhy, r.f().updatedOn])).toBe(mark);
     r.answer(); await d2;
-    expect(r.f().body).toEqual(NEW.body); expect(r.f().updated).toBe(true);
+    expect(r.f().body).toEqual(newBody);
+    expect(r.f().updated).toBe(true);
   }, 240000);
 
   it('marks a reply based on a withdrawn response and preserves the withdrawal on Undo', async () => {
@@ -172,7 +180,7 @@ describe('Update from documents while a person works on the finding', () => {
     w.answer();
     await done;
     expect(w.f()).toMatchObject({
-      body: NEW.body,
+      body: newBody,
       sources: NEW.sources,
       updated: true,
       updatedWhy: LINKED_RESPONSE_CHANGED_DURING_UPDATE,
@@ -205,7 +213,9 @@ describe('Update from documents while a person works on the finding', () => {
     w.answer();
     await done;
     expect(w.f()).toMatchObject({
-      body: NEW.body, updated: true, updatedWhy: LINKED_RESPONSE_CHANGED_DURING_UPDATE,
+      body: newBody,
+      updated: true,
+      updatedWhy: LINKED_RESPONSE_CHANGED_DURING_UPDATE,
     });
     expect(w.f().updatedOn).toBeUndefined();
   }, 120000);
@@ -218,7 +228,7 @@ describe('Update from documents while a person works on the finding', () => {
     expect(w.f()).toEqual(closed);                                                // the closed finding is exactly as the person left it
     expect(w.store.get().ui.toasts.at(-1)!.text).toMatch(/^Not updated: the finding was closed meanwhile$/);
     expect((await w.store.undo(close.id)).ok).toBe(true);
-    expect(w.f()).toMatchObject({ status: 'open', note: '', body: [`Detail of finding ${FINDINGS >> 1}. [1]`] });
+    expect(w.f()).toMatchObject({ status: 'open', note: '', body: originalBody });
   }, 120000);
 
   it('says so when it replaced nothing because the words were changed while it ran, rather than ending without a word', async () => {
@@ -237,7 +247,7 @@ describe('Update from documents while a person works on the finding', () => {
     await w.store.dispatch(EditFinding, { dealId: w.dealId, findingId: w.findingId, title: 'Liability cap',
       workstream: 'Legal', body: w.f().body });
     w.answer(); await done;
-    expect(w.f()).toMatchObject({ title: 'Liability cap', body: NEW.body, updated: false, updatedWhy: '' });
+    expect(w.f()).toMatchObject({ title: 'Liability cap', body: newBody, updated: false, updatedWhy: '' });
     expect(w.f().updatedOn).toBeUndefined(); expect(w.f().sources).toEqual(NEW.sources);
   }, 120000);
 
@@ -250,7 +260,7 @@ describe('Update from documents while a person works on the finding', () => {
     expect(w.f().sources.map((x) => x.doc)).toEqual(['EPC contract.pdf', AM3.doc]);
     w.answer();
     await done;
-    expect(w.f()).toMatchObject({ body: CITES_AM3.body, updated: true, updatedWhy: GONE });
+    expect(w.f()).toMatchObject({ body: revisedAmendment, updated: true, updatedWhy: GONE });
     // the other way round: attached first, marked elsewhere after
     const r = await world(CITES_AM3);
     const { done: d2 } = await r.press();

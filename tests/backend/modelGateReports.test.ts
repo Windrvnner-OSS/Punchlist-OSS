@@ -11,6 +11,9 @@ import { openAiService } from '../../src/backend/openai';
 import { tokenHolder } from '../../src/backend/signInToken';
 import { fakeApi } from './claudeStandIn';
 import { fakeServer } from './openaiStandIn';
+import { processTimeout } from '../deadlines';
+
+vi.setConfig({ testTimeout: processTimeout });
 
 const MODELS = { fast: 'small-model', standard: 'mid-model', thorough: 'large-model' };
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), {
