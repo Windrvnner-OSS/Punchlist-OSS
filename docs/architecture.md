@@ -383,6 +383,8 @@ stopped command's model calls end instead of running to their limit.
 - **Order of `stop host`.** The host fires its stopping signal before it waits for replies in flight, quiesces the
   Store, drains work or drains the backend, so a command still connected ends and the drain completes.
 
+The domain helper [`mergeStopSignals`](../src/domain/stopSignals.ts) combines optional stop signals in input order.
+
 Commands that stop with their caller: `MakeDealMemo`, `DealBrief`, `CheckAnswer`, `CheckSuggestion`
 (a stop frees its pair and does not mark it failed), the issues list, checklist and unresolved previews and retries,
 Q&A import, and a waiting `chat` (it answers from what it has through the existing `ai.stop`; an answer still
