@@ -1,4 +1,4 @@
-import { LAYERS, type Item, type ItemFrom } from '../domain/checklist';
+import { LAYER_NAMES, LAYERS, type Item, type ItemFrom } from '../domain/checklist';
 import type { ChecklistRow } from '../ports';
 import { itemStanding, type ItemKind, type State } from './state';
 
@@ -12,7 +12,7 @@ function firstListSource(item: Item | undefined) {
 
 function listLabel(from: ItemFrom | undefined) {
   if (!from) return 'Other';
-  if (from.layer === 'broad') return 'General';
+  if (from.layer === 'broad') return LAYER_NAMES.broad.one;
   if (from.layer === 'deal') return 'Added on This Deal';
   return from.value;
 }

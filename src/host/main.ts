@@ -242,7 +242,8 @@ async function main() {
   // The ChatGPT sign-in is saved in this PC's own folder, outside the shared one (#1739).
   const session = fileSession(path.join(install.places().localPath, 'account-session.json'));
   const { holder, signin, renewSaved } = hostModelAccess(real, session);
-  const machine = real ? machineIdentity() : '';
+  // Saved-effect ownership identifies the installation, regardless of which model service the host uses.
+  const machine = machineIdentity();
   const peers = new Set<Duplex>();
   const replies = new Set<Promise<void>>();
   // #1739: Ownership can accept connections while the backend is still starting.

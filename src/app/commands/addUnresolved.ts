@@ -22,6 +22,8 @@ const Link = z.object({
 }).refine((x) => !!x.linkedItem || !!x.linkedFinding, 'A question here is for an item or a finding');
 const onChecklist = (state: State, dealId: string, id: string) => (state.items[id] ? state.items[id].dealId === dealId : (Array.isArray(state.checklists[dealId]) && (state.checklists[dealId] as { id: string }[]).some((r) => r.id === id)));
 
+export type QuestionUpsert = Upsert & { kind: 'question'; record: Question };
+
 type ChosenLink = { questionId: string; linkedItem?: string; linkedFinding?: string; approval: string };
 /** whether a refusal is the one for a chosen link that changed since: by its reason, not its words */
 export const isLinkChanged = (error: Failure): boolean => error.kind === 'rejected' && error.reason === 'linkChanged';
@@ -91,15 +93,20 @@ export const ChosenQuestion = z.object({
 /** What a change of no questions and no links is refused with, shared with the apply action (#1627). */
 export const NOTHING_TO_ADD = 'Nothing to add';
 
-export const AddUnresolved = define({
+const AddUnresolvedInput = z.object({
+  dealId: DealId,
+  add: z.array(NewQuestion.and(Link)).describe('The new questions to add, each for an item or a finding'),
+  link: z.array(ChosenQuestion.and(Link)).describe('Questions to link to an item or a finding'),
+}).refine((x) => x.add.length + x.link.length > 0, NOTHING_TO_ADD);
+
+type UnresolvedPlan = Plan & { upserts: QuestionUpsert[] };
+
+export const AddUnresolved = define<z.output<typeof AddUnresolvedInput>, z.input<typeof AddUnresolvedInput>,
+  UnresolvedPlan>({
   name: 'AddUnresolved',
   description: 'Add questions for unresolved checklist items and findings, and link logged ones to them, in one change',
   confirms: false,
-  input: z.object({
-    dealId: DealId,
-    add: z.array(NewQuestion.and(Link)).describe('The new questions to add, each for an item or a finding'),
-    link: z.array(ChosenQuestion.and(Link)).describe('Questions to link to an item or a finding'),
-  }).refine((x) => x.add.length + x.link.length > 0, NOTHING_TO_ADD),
+  input: AddUnresolvedInput,
   targets: (_state, input) => [numbering(input.dealId), ...input.link.flatMap((link) => [
     link.questionId, ...(link.linkedFinding ? [link.linkedFinding] : []), ...(link.linkedItem ? [link.linkedItem] : []),
   ])],
@@ -135,7 +142,10 @@ export const AddUnresolved = define({
       if (!r || itemStanding(state, d.id, r).kind !== 'gap') return fail(rejected(`${name(l)} is no longer a gap`));
     }
     for (const l of input.add) { const q = asked(l); if (q) return fail(rejected(`Q${q.n} was asked about ${name(l)} since`)); }
-    const upserts: Upsert[] = []; const audit: AuditDraft[] = []; const created: string[] = []; const before: Question[] = [];
+    const upserts: QuestionUpsert[] = [];
+    const audit: AuditDraft[] = [];
+    const created: string[] = [];
+    const before: Question[] = [];
     let n = nextQuestionNumber(state, d.id);
     for (const a of input.add) {
       const id = ctx.ids.next('q'); created.push(id);

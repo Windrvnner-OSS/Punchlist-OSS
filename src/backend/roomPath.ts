@@ -1,3 +1,5 @@
+import path from 'node:path';
+import { isFullDataRoomPath } from '../domain/dataRoomPath';
 import { foldersOf, inside, matchFolders } from './folderList';
 
 /** where a file a person attached in the app is kept (documents.ts): in no deal folder, under its document's id */
@@ -13,6 +15,26 @@ export const roomPath = (r: { folder: string; rel: string; name?: string }) => {
   const rel = r.folder === ATTACHED && attachedName ? r.rel.replace(/[^\\/]*$/, () => attachedName) : r.rel;
   return `${r.folder.split(/[\\/]/).filter(Boolean).pop() ?? ''}/${rel}`.replace(/^\//, '');
 };
+
+function isWindowsRoot(folder: string): boolean {
+  return !isFullDataRoomPath(folder, 'posix') && isFullDataRoomPath(folder, 'win32');
+}
+
+/** Keep literal backslashes in POSIX room names when qualifying an unread notice (#1885). */
+export function unreadFolderNoticePath(folder: string, rel: string): string {
+  if (isWindowsRoot(folder)) return roomPath({ folder, rel });
+  const name = path.posix.basename(folder);
+  return name ? `${name}/${rel}` : rel;
+}
+
+/** Keep the recorded root's spelling (#1885), including any parent segments. */
+export function unreadFolderPath(folder: string, rel: string): string {
+  const windows = isWindowsRoot(folder);
+  const backslash = path.win32.sep;
+  const separator = windows && folder.includes(backslash) ? backslash : path.posix.sep;
+  const hasSeparator = folder.endsWith('/') || (windows && folder.endsWith(backslash));
+  return folder + (hasSeparator ? '' : separator) + rel.replaceAll('/', separator);
+}
 
 /** what the attached folder is shown as when a data-room folder is named exactly Attachments (#1678) */
 const ATTACHED_ROOM_APP = 'Attachments (in the app)';

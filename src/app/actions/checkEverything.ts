@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { dealMissing, defineAction } from '../action';
 import { fail, ok, unavailable, type Result } from '../../domain/result';
 import type { CheckSummary } from '../../ports';
+import { checkOutcome } from '../checking';
 import { freshen, FOLDER_CHECK } from '../folderWatch';
 import type { State } from '../state';
 import type { Store } from '../store';
@@ -89,17 +90,16 @@ export const CheckEverything = defineAction({
     if (!run.ok) return run;
     const result = await run.value;
     // #2009: a check its stop ended did not fail; a provider failure that lands as the stop fires is a failed check
-    if (endedByStop(result)) {
+    if (!result.ok && endedByStop(result)) {
       store.checkStopped(input.dealId, !!input.items);
       return result;
     }
-    if (!input.items) {
-      store.recordCheckResult(input.dealId, result);
-      return result;
-    }
-    store.endItemsCheck(input.dealId);
+    if (input.items) store.endItemsCheck(input.dealId);
+    else store.recordCheckResult(input.dealId, result);
     if (!result.ok) return result;
+    const outcome = checkOutcome(result.value);
+    if (!input.items) return ok(outcome);
     const standing = await rowsOf(store, input.dealId, input.items);
-    return standing.ok ? ok({ ...result.value, standing: standing.value }) : standing;
+    return standing.ok ? ok({ ...outcome, standing: standing.value }) : standing;
   },
 });
