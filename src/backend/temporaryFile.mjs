@@ -110,8 +110,8 @@ export function placeWithoutReplacing(temporary, target, mode, options = {}) {
     options.beforeCopy?.();
     copyWithoutReplacing(temporary, target, { cleanFailure: true, mode, ...options });
   } catch (error) {
-    const message = `${error}; linking first failed: ${linkError}`;
-    const failure = new AggregateError([linkError, error], message, { cause: error });
+    const message = error instanceof Error ? error.message : String(error);
+    const failure = new AggregateError([error, linkError], message, { cause: linkError });
     throw Object.assign(failure, {
       code: error?.code, workingFileKept: error?.workingFileKept, copyUnsettled: error?.copyUnsettled,
       copyClaim: error?.copyClaim,
@@ -155,8 +155,9 @@ export function copyWithoutReplacing(
 
 /** Report the full source and pass on the exclusive identity only while recovery is unsettled. */
 function keepFailedCopy(temporary, claim, error, cleanup) {
-  const message = `${error}. The full working copy was kept at ${temporary}. ${cleanup}`;
-  const failure = new AggregateError([error, cleanup], message, { cause: cleanup });
+  const primary = error instanceof Error ? error.message : String(error);
+  const message = `${primary}. The full working copy was kept at ${temporary}`;
+  const failure = new AggregateError([error, cleanup], message, { cause: error });
   const copyUnsettled = cleanup?.targetOccupied !== true;
   return Object.assign(failure, {
     code: error?.code, workingFileKept: true, copyUnsettled,

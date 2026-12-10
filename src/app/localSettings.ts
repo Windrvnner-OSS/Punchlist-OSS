@@ -2,7 +2,7 @@ import { z } from 'zod';
 import type { LocalStore } from '../ports';
 import { failedWith, ok, type Failure, type Result } from '../domain/result';
 import type { Store } from './store';
-import { DEFAULT_PREFS, type Prefs } from './state';
+import { DEFAULT_PREFS, type Prefs, type State } from './state';
 
 function seenUpdates(value: unknown): Record<string, string> {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return {};
@@ -64,14 +64,6 @@ export function updatedPrefs(value: unknown, change: PrefsChange): Record<string
   return { ...raw, ...update, qaSeen: updatedSeenMarks(raw.qaSeen, update.qaSeen) };
 }
 
-export function editPreferences(local: LocalStore, change: PrefsChange): Result<Record<string, unknown>> {
-  try {
-    return editLocal(local, 'prefs', (value) => updatedPrefs(value, change));
-  } catch (error) {
-    return failedWith('The local preferences could not be saved', error);
-  }
-}
-
 /** Browser adapters already read live values. A bridged snapshot checks for concurrent edits before committing. */
 export function editLocal<T>(local: LocalStore, key: string, edit: (value: unknown) => T): Result<T> {
   if (local.update) return local.update(key, edit);
@@ -93,4 +85,26 @@ export function savePreferenceChange(store: Store, change: PrefsChange, current 
   const result = save();
   if (!result.ok) localChangeNotice(store, 'Preferences couldn’t be saved.', result.error, save);
   return result;
+}
+
+export function writePreferences(
+  local: LocalStore, change: PrefsChange, publish: (prefs: Prefs) => void,
+): Result<void> {
+  let saved: Result<Record<string, unknown>>;
+  try {
+    saved = editLocal(local, 'prefs', (value) => updatedPrefs(value, change));
+  } catch (error) {
+    return failedWith('The local preferences could not be saved', error);
+  }
+  if (!saved.ok) return saved;
+  publish(prefsFrom(saved.value));
+  return ok(undefined);
+}
+
+/** Another Store changed preferences. Its conversations arrive through `conversations.watch`. */
+export function reloadPreferences(read: () => Prefs, get: () => State, publish: (state: State) => void): void {
+  const prefs = read();
+  const state = get();
+  const model = prefs.model && state.models.some((entry) => entry.id === prefs.model) ? prefs.model : state.model;
+  publish({ ...state, prefs, model });
 }

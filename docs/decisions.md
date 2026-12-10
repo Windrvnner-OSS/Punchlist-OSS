@@ -170,7 +170,9 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 
 ## Findings
 
-- Findings have no codes and are named by title everywhere; no id is ever cited.
+- Error, refusal and conflict messages and error logs keep full detail, naming a record with its id next to its
+  title, for findings and checklist items alike; what a person sees on screen is a sanitized message with no ids.
+  Leaving ids off the screen is a display choice only: ids stay in all data, CLI output and logs.
 - An open finding that the documents may have overtaken is marked "May be out of date",
   with its reason and **Update from Documents**.
 - The app may update its own AI-written content when documents change, and keeps the earlier text. A person decides
@@ -309,6 +311,10 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   The key is permanent (#1739).
 - Decision: `ask --stop` keeps the partial answer and `ask --retry` reuses the failed reply's question.
   `ask` waits for the reply unless told not to (#1739).
+- Decision: Every committed pending reply gets a terminal save under its original account. A turn that loses its
+  scope or is superseded before starting settles as failed without asking the model or replacing a peer (#2100).
+- Decision: A released conversation follow-up retries only on explicit resume. Polling reacts to conversation and
+  delivery changes and does not retry released work (#2100).
 - Typed searches and list filters match a contiguous phrase from a word start within one field. They ignore capitals
   and accents and count spaces and punctuation within the phrase. “Contrac” finds “contract”, “cat” does not
   find “location”, and “lock up” does not find “lock-up” (#1889).
@@ -553,11 +559,13 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - A copied install is detected and stops writing. A build never changes a record written by a newer version.
 - Decision: Own log copies are compared line by line. The hint expires after one minute or a backward clock move,
   and appends never renew it. Checks and the document journal commit to shared storage first. A shared refusal throws
-  without appending locally, and heal repairs a local failure after a shared commit. Conversations commit locally,
-  one line at a time, and heal shares any refused lines. An append that throws counts as written when a read
+  without appending locally, and heal repairs a local failure after a shared commit. An append that throws counts as
+  written when a read
   confirms the whole line landed (not when there is no local copy). A local fragment is cut by bytes before the next append. Heal marks a shared fragment
   and restores missing lines without sharing the fragment. Reads wait for busy files. The pending-attempt sidecar
   alone guards refused change lines (#2071, #784, #756, #424).
+- Conversations commit one sealed save locally, then share the same bytes. Unconfirmed delivery stays Pending.
+  A replacement, including a reply completion, names the exact predecessor ID and digest (#2100).
 - The app carries no compatibility code for builds or data from before its release; the schema version gate stays
   (#1119).
 - Decision: Damaged local app data is set aside in a named copy. The CLI reports its path and cause on the command's
@@ -791,7 +799,7 @@ decisions. Beyond it, these rules apply:
 - Every commit a branch adds is authored and committed by the contributor, the Codex relay identity, or GitHub (the merge from `main`); the attribution check refuses any other identity, so a squash merge adds no `Co-authored-by` trailer.
 - A pull request's title and description never carry AI-tool or person attribution. A read-only workflow names
   each offending line and never edits the pull request (#1808).
-- Never guess identities. Never cite finding codes.
+- Never guess identities.
 - The unused references module is removed (#770).
 - Deleting a finding or a question requires approval, as do removing a folder and a list swap that turns items off;
   each keeps its Undo.

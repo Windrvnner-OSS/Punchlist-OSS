@@ -1,15 +1,19 @@
 import { constants } from 'node:fs';
 import { access, lstat, stat } from 'node:fs/promises';
 import { dirname, isAbsolute } from 'node:path';
-import { fail, failedWith, invalid, notFound, ok } from '../domain/result';
+import { errorText, fail, failedWith, invalid, ok } from '../domain/result';
 import type { FileSystem } from '../ports';
 import { folderOverlapProblem } from './cleanupPaths';
 import { retryWhenBusy } from './nodeFolder';
 import { placeWithoutReplacing, replaceFile } from './temporaryFile.mjs';
 
 const code = (error: unknown) => (error as NodeJS.ErrnoException).code;
-const exists = () => fail({ kind: 'conflict', message: 'The destination file already exists' });
-const missing = () => fail(notFound('The destination folder does not exist'));
+function destinationFailure(kind: 'conflict' | 'notFound', message: string, error?: unknown) {
+  return fail({ kind, message: error === undefined ? message : `${message}: ${errorText(error)}` });
+}
+
+const exists = (error?: unknown) => destinationFailure('conflict', 'The destination file already exists', error);
+const missing = (error?: unknown) => destinationFailure('notFound', 'The destination folder does not exist', error);
 
 /** A destination is usable when it is a full path in a writable folder and nothing is there: nothing is replaced. */
 export async function checkExportPath(
@@ -31,7 +35,7 @@ export async function checkExportPath(
     });
     return target ? exists() : ok(undefined);
   } catch (error) {
-    if (code(error) === 'ENOENT' || code(error) === 'ENOTDIR') return missing();
+    if (code(error) === 'ENOENT' || code(error) === 'ENOTDIR') return missing(error);
     return failedWith('The destination cannot be written', error);
   }
 }
@@ -47,8 +51,12 @@ export async function writeFileAtPath(
     replaceFile(path, bytes, { place: placeWithoutReplacing, retained: true, attempt: (step) => retryWhenBusy(step) });
     return ok({ path });
   } catch (error) {
-    if (code(error) === 'ENOENT' || code(error) === 'ENOTDIR') return missing();
-    if (code(error) === 'EEXIST') return exists();
+    // A share can report ENOENT after making the claim. Keep the recovery location in the failure.
+    if ((error as { workingFileKept?: boolean })?.workingFileKept) {
+      return failedWith('The file could not be written', error);
+    }
+    if (code(error) === 'ENOENT' || code(error) === 'ENOTDIR') return missing(error);
+    if (code(error) === 'EEXIST') return exists(error);
     return failedWith('The file could not be written', error);
   }
 }

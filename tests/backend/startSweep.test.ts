@@ -4,10 +4,11 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { composeBackend } from '../../src/backend/compose';
-import { sweepAtStart } from '../../src/backend/startSweep';
 import { StandInService } from '../../src/backend/service';
+import { sweepAtStart } from '../../src/backend/startSweep';
 import { temporaryFileName } from '../../src/backend/temporaryFile.mjs';
-import { ok } from '../../src/domain/result';
+import { fail, ok } from '../../src/domain/result';
+import type { FailureLog } from '../../src/ports/failures';
 import { processTimeout } from '../deadlines';
 
 // Real-disk or process tests: a loaded CI shard can pass vitest's 5 s default (docs/development.md).
@@ -23,6 +24,17 @@ function put(at: string, text = 'x') {
   fs.mkdirSync(path.dirname(at), { recursive: true });
   fs.writeFileSync(at, text);
   return at;
+}
+
+const removalError = 'EBUSY: resource busy or locked';
+
+function blockRemoval(at: string, error = Object.assign(new Error(removalError), { code: 'EBUSY' })) {
+  const stuck = fs.realpathSync.native(at);
+  const real = fs.promises.rm;
+  vi.spyOn(fs.promises, 'rm').mockImplementation(async (file, options) => {
+    if (String(file) === stuck) throw error;
+    return real(file, options);
+  });
 }
 
 beforeEach(() => {
@@ -122,11 +134,7 @@ describe('starting the backend', () => {
       provider: 'test-provider', model: 'test-model',
     });
     const failure = new Error('Removing the working file', { cause });
-    const real = fs.promises.rm;
-    vi.spyOn(fs.promises, 'rm').mockImplementation((async (file: fs.PathLike, options?: fs.RmOptions) => {
-      if (String(file) === stuck) throw failure;
-      return real(file, options);
-    }) as typeof fs.promises.rm);
+    blockRemoval(stuck, Object.assign(failure, { code: 'EBUSY' }));
     const backend = start();
     try {
       const causes = () => backend.failures.read().map((line) => line.cause).join('\n');
@@ -137,6 +145,30 @@ describe('starting the backend', () => {
     } finally {
       await backend.close();
     }
+  });
+
+  it('reports both errors to stderr when a leftover cannot be removed and the failure log cannot write', async () => {
+    const stuck = put(gone(home('local', 'index.json')));
+    blockRemoval(stuck);
+    const writeError = 'ENOSPC: no space left on device';
+    const failures: FailureLog = {
+      record: () => fail({ kind: 'failed', message: 'Cannot write failure log', cause: writeError }),
+      read: () => [],
+    };
+    const stderr = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    await sweepAtStart({
+      localPath: home('local'),
+      workPath: home('work'),
+      sharedPath: home('shared'),
+      failures,
+      clock: () => '2026-01-01T00:00:00.000Z',
+      stop: new AbortController().signal,
+    });
+
+    const output = stderr.mock.calls.map((args) => args.join(' ')).join('\n');
+    expect(output).toContain(removalError);
+    expect(output).toContain(writeError);
   });
 
   it('never sweeps inside the team folder, even when the install home holds it', async () => {

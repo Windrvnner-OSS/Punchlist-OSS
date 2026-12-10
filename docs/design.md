@@ -24,6 +24,8 @@ A terminal and a script use the same command names, inputs and defaults.
 - A paginated read says how much is available and accepts `--page`.
 - `--format json` writes the structured result. It includes permanent identifiers and revisions where the command
   returns them. Scripts should use those, not match text output.
+- In both text and JSON, a failure includes its code, message, fix and every detail field it carries, such as the
+  record ID or conflicting versions.
 - Exit status: `0` success, `1` refusal or failure, `2` invalid usage, `3` approval required.
 - Streams: results, and every `--format json` envelope, go to stdout. Failures and refusals in text, and
   progress lines go to stderr. Failures reading or saving the local deal records keep the cause in both formats.
@@ -44,6 +46,15 @@ A terminal and a script use the same command names, inputs and defaults.
 When a chat gets long, it summarizes older research for the model and keeps the newest result verbatim.
 The original evidence remains available to search again. Summary calls appear in `punchlist usage`.
 Stop ends tool work in progress and lets the final turn answer from what was found.
+A plain `punchlist chats` read polls the shared folder and retries Pending delivery when it is safe to do so.
+For a proved refusal, use `status` to find the **Check now** action and `run notices <intent id>` to retry it.
+If a shared read fails, verified history stays available and `chats` reports that history is still arriving,
+with the cause.
+Run `punchlist chats <chat> --history` to see every verified version and which versions superseded it.
+To bring back a version, run `punchlist chats <chat> --restore <version> --replace <version>` with the
+two different version handles from history. Only the version named by `--replace` is superseded.
+A pending reply cannot be restored. To ask again after a failed reply, use `ask --retry`.
+
 If the model runs out of turns without answering, `ask` and `chats` show
 “Stopped before an answer: ran out of turns” with any research notes and no sources.
 

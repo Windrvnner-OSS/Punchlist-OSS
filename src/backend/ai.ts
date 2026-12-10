@@ -68,7 +68,7 @@ import {
 } from '../domain/result';
 import type {
   AiService, Repository, CheckSummary, CheckState, DealProgress, ChecklistRow, PhraseItem, RankedDocuments,
-  FailureLog,
+  FailureLog, UnreadFolder,
 } from '../ports';
 import { WORKSTREAMS, CHECK_REASON, type Finding, type Source } from '../domain/model';
 import { replyOfCall, type ConverseInput, type Conversed, type ModelService, type TokenUse } from './service';
@@ -245,7 +245,7 @@ export interface AiDocs {
   /** of these documents, those out of reach because a folder they are in may not be opened by this person, with that folder; without it, none */
   shut?(dealId: string, docIds: string[]): Map<string, string>;
   /** folders inside the deal's folders that a PC could not open and whose files no PC has read: no check is complete while there are any */
-  unread?(dealId: string): string[];
+  unread?(dealId: string): UnreadFolder[];
   /** keep what the fast model said a document is; without it no document is described */
   describe?(dealId: string, docId: string, review: Review): void;
   /** note a failed try to describe a document, so that every PC counts it; without it the tries are counted for this run of the app only */

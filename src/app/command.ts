@@ -85,7 +85,7 @@ export interface Plan {
   indexFolders?: string[];
 }
 
-export interface Command<I = unknown, In = I> {
+export interface Command<I = unknown, In = I, P extends Plan = Plan> {
   kind: 'command';
   name: string;
   /** one line, for a person: what the command does */
@@ -103,10 +103,12 @@ export interface Command<I = unknown, In = I> {
   targets(state: State, input: I): string[];
   /** Load inputs that must be current immediately before planning, once the target queue drains. */
   prepare?(store: Pick<Store, 'get' | 'refreshChecklist'>, input: I, context: { retained: boolean }): Promise<void>;
-  plan(state: State, input: I, ctx: PlanCtx): Result<Plan>;
+  plan(state: State, input: I, ctx: PlanCtx): Result<P>;
 }
 
-export const define = <I, In>(c: Omit<Command<I, In>, 'kind'>): Command<I, In> => ({ ...c, kind: 'command' });
+export const define = <I, In, P extends Plan = Plan>(
+  c: Omit<Command<I, In, NoInfer<P>>, 'kind'>,
+): Command<I, In, P> => ({ ...c, kind: 'command' });
 
 export function commandParseFailure(error: z.ZodError): Result<never> {
   const fields: Record<string, string> = {};

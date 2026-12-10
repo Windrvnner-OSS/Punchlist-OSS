@@ -6,6 +6,7 @@ import { describe, it, expect, afterEach, vi } from 'vitest';
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
 import { composeBackend, type Backend } from '../../src/backend/compose';
+import { resultValue } from '../../src/domain/result';
 import { StandInService } from '../../src/backend/service';
 import { plainReason, unusable } from '../../src/backend/teamFolderFiles';
 import { folderKeeper, saveSharedFolder, REOPEN_EVERY_MS } from '../../src/host/folderKeeper';
@@ -169,13 +170,18 @@ describe('the Punchlist folder', () => {
     const p = pc(root, { bad: () => [bad] });
     expect((await p.keeper.use(good)).ok).toBe(true);
     await p.keeper.backend()!.session.load();                                          // as the host does at startup
-    const msg = (id: string) => ({ id, role: 'me', text: id, state: 'done', at: '2026-11-17T00:00:00.000Z' });
-    expect((await p.keeper.backend()!.conversations.save('deal:d1', [msg('m1')] as never)).ok).toBe(true);
+    const msg = (id: string) => ({
+      id, role: 'me' as const, text: id, state: 'done' as const, at: '2026-11-17T00:00:00.000Z',
+    });
+    expect((await p.keeper.backend()!.conversations.save('deal:d1', [msg('m1')])).ok).toBe(true);
     expect((await p.keeper.use(bad)).ok).toBe(false);
     const back = p.keeper.backend()!;
     expect(back.person()).toBe('jroe');
-    expect(Object.keys((await back.conversations.load() as { ok: true; value: object }).value)).toEqual(['deal:d1']);
-    expect((await back.conversations.save('deal:d1', [msg('m1'), msg('m2')] as never)).ok).toBe(true);
+    const restored = resultValue(await back.conversations.load());
+    expect(Object.keys(restored)).toEqual(['deal:d1']);
+    expect(restored['deal:d1']).toMatchObject([{ id: 'm1', text: 'm1' }]);
+    // Sealed saves append new events, not snapshots reconciled by message ID.
+    expect((await back.conversations.save('deal:d1', [msg('m2')])).ok).toBe(true);
     await back.close();
     // the next start, signed in as the same person, has both messages
     const again = pc(root); expect(await again.keeper.openReady()).toBe(true); await again.keeper.backend()!.session.load();
