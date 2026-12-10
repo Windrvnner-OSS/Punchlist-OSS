@@ -2,7 +2,9 @@
 import { describe, it, expect, vi } from 'vitest';
 import { StoreKeeper, storeName, fromStoreName } from '../../src/backend/storeKeeper';
 import { StandInService } from '../../src/backend/service';
+import { recordUploadLoss, type SourceLossLedger } from '../../src/backend/checklistLosses';
 import type { Folder } from '../../src/backend/logRepository';
+import { deferred } from '../fixtures/deferred';
 
 class Mem implements Folder {
   files = new Map<string, string>();
@@ -262,4 +264,29 @@ it('continues after a single classified upload rejection', async () => {
   const captured = onFailure.mock.calls[0][1];
   expect(captured).toBe(error);
   expect(captured).toMatchObject({ provider: 'stand-in', model: 'standard', message });
+});
+
+it('does not retry a source rejected while another request is waiting in the queue', async () => {
+  const { svc, keeper } = setup();
+  const started = deferred<void>();
+  const rejectUpload = deferred<string>();
+  const refusal = Object.assign(new Error('File could not be processed'), { status: 415 });
+  const upload = vi.spyOn(svc, 'upload').mockImplementation(() => {
+    started.resolve();
+    return rejectUpload.promise;
+  });
+  const losses: SourceLossLedger = new Map();
+  const rejectedDoc = doc(1);
+  const record = ({ docId, name }: Pick<typeof rejectedDoc, 'docId' | 'name'>, reason: unknown) => {
+    recordUploadLoss(losses, docId, { kind: 'upload', name, reason });
+  };
+  const excluded = (docId: string) => losses.has(docId);
+  const first = keeper.ensure([rejectedDoc, rejectedDoc], record, excluded);
+  await started.promise;
+  const queued = keeper.ensure([rejectedDoc], record, excluded);
+  rejectUpload.reject(refusal);
+  expect(await first).toEqual({});
+  expect(await queued).toEqual({});
+  expect(upload).toHaveBeenCalledTimes(1);
+  expect(losses.get(rejectedDoc.docId)).toEqual([{ kind: 'upload', name: rejectedDoc.name, reason: refusal }]);
 });
