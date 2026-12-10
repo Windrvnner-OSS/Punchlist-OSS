@@ -6,7 +6,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { control } from '../control';
 import { errorChainText, fail, failedWith, invalid, ok, unavailable, type Result } from '../domain/result';
-import { chained } from '../domain/errors';
+import { chained, isKind } from '../domain/errors';
 import { noted } from '../ports/errorNotes';
 import { sleep } from '../backend/sleep';
 import type { ConfirmationAnswer } from '../app/actionConfirmation';
@@ -205,8 +205,7 @@ async function probe(
   try {
     peer = await connectLocal(endpoint);
   } catch (error) {
-    const code = (error as NodeJS.ErrnoException).code;
-    if (code === 'ENOENT' || code === 'ECONNREFUSED') return null;
+    if (isKind(error, 'ENOENT', 'ECONNREFUSED')) return null;
     return unavailable(`The host endpoint could not be accessed: ${errorChainText(error)}`);
   }
 
@@ -227,9 +226,8 @@ async function probe(
     }, () => install.places().localPath, options.onSignInWait));
   } catch (error) {
     peer.destroy();
-    const code = (error as NodeJS.ErrnoException).code;
-    if (code === 'ETIMEDOUT') return busy();
-    if (code === 'EOF' || code === 'ECONNRESET' || code === 'EPIPE') {
+    if (isKind(error, 'ETIMEDOUT')) return busy();
+    if (isKind(error, 'EOF', 'ECONNRESET', 'EPIPE')) {
       const closed = busy();
       closedBeforeHello.add(closed);
       return closed;

@@ -1,5 +1,6 @@
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
+import { errorChainText, errorText } from '../domain/result';
 
 const run = promisify(execFile);
 
@@ -16,9 +17,10 @@ export async function openSystemBrowser(address: string): Promise<void> {
   } catch (error) {
     // the launcher's own error is kept as the cause (Decision: No error is thrown away); the address carries the
     // sign-in state, so it is replaced in the text
-    const failure = error as NodeJS.ErrnoException;
-    const text = String(failure.message).replaceAll(url.href, '[address]').replaceAll(address, '[address]');
-    const cause = Object.assign(new Error(text), { code: failure.code });
+    const redact = (text: string) => text.replaceAll(url.href, '[address]').replaceAll(address, '[address]');
+    const text = redact(errorText(error));
+    const code = (error as NodeJS.ErrnoException | null)?.code;
+    const cause = Object.assign(new Error(redact(errorChainText(error))), { code });
     throw new Error(`The system browser could not be opened: ${text}`, { cause });
   }
 }

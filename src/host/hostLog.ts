@@ -9,6 +9,7 @@ import {
   closeSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, rmSync, statSync, writeFileSync,
 } from 'node:fs';
 import path from 'node:path';
+import { isKind } from '../domain/errors';
 import { errorChainText } from '../domain/result';
 import { noted } from '../ports/errorNotes';
 import { processRunning, processStartTime } from '../backend/processIdentity';
@@ -48,8 +49,7 @@ export function hostLogText(file: string): string {
   try {
     return readFileSync(file, 'utf8');
   } catch (error) {
-    const { code } = error as NodeJS.ErrnoException;
-    return code === 'ENOENT' ? '' : `(could not read ${file}: ${errorChainText(error)})`;
+    return isKind(error, 'ENOENT') ? '' : `(could not read ${file}: ${errorChainText(error)})`;
   }
 }
 

@@ -1,8 +1,9 @@
-import { sha256 } from '../domain/sha256';
 import { chmod, lstat, mkdir, realpath, unlink } from 'node:fs/promises';
 import { createConnection, createServer, type Server } from 'node:net';
 import { basename, dirname, join } from 'node:path';
 import type { Duplex } from 'node:stream';
+import { isKind } from '../domain/errors';
+import { sha256 } from '../domain/sha256';
 import { restrictPipeToCurrentUser } from './windowsPipeAccess';
 
 export interface LocalListener {
@@ -57,9 +58,8 @@ async function removeStaleSocket(endpoint: string): Promise<void> {
     peer.destroy();
     throw Object.assign(new Error('The endpoint already has a listener'), { code: 'EADDRINUSE' });
   } catch (error) {
-    const code = (error as NodeJS.ErrnoException).code;
-    if (code === 'ENOENT') return;
-    if (code !== 'ECONNREFUSED') throw error;
+    if (isKind(error, 'ENOENT')) return;
+    if (!isKind(error, 'ECONNREFUSED')) throw error;
     await unlink(endpoint);
   }
 }

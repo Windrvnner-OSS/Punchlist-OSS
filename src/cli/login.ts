@@ -1,3 +1,4 @@
+import { withoutSecrets } from '../domain/errors';
 import { fail, invalid } from '../domain/result';
 import { readSecret } from './prompt';
 import { promptSinkOf } from './terminal';
@@ -40,7 +41,7 @@ async function submitSignInSecret({ deps, client, report, row }: Context, callba
   const input = callback ? { callback: secret.value } : { key: secret.value };
   const result = await client.dispatch({ name: row.entries[0], input });
   if (result.ok) return report.show(row.name, null, result);
-  const hide = (text: string) => text.split(secret.value).join('***');
+  const hide = (text: string) => withoutSecrets(text, [secret.value]);
   const scrubbed = {
     ...result.error,
     message: hide(result.error.message),

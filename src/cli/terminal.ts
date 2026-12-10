@@ -1,4 +1,5 @@
 import type { Writable } from 'node:stream';
+import { isKind } from '../domain/errors';
 import { errorChainText } from '../domain/result';
 
 /** Where text goes. A `Writable` fits, so a test can pass a plain stream. */
@@ -38,10 +39,10 @@ function guarded(stream: Writable & { isTTY?: boolean }, name: WriteFailure['str
   let broken = false;
   let failure: WriteFailure | undefined;
   const waiting: (() => void)[] = [];
-  const keep = (error: Error | null | undefined) => {
-    if (!error || broken) return;
+  const keep = (error: unknown) => {
+    if (broken) return;
     broken = true;
-    failure = (error as { code?: string }).code === 'EPIPE'
+    failure = isKind(error, 'EPIPE')
       ? { stream: name, closed: true }
       : { stream: name, closed: false, message: errorChainText(error) };
   };
@@ -55,7 +56,7 @@ function guarded(stream: Writable & { isTTY?: boolean }, name: WriteFailure['str
       if (broken) return;
       pending += 1;
       stream.write(text, (error) => {
-        keep(error);
+        if (error != null) keep(error);
         pending -= 1;
         if (pending === 0) for (const wake of waiting.splice(0)) wake();
       });

@@ -1,12 +1,12 @@
 /** Native OAuth uses the system browser and a one-use loopback callback (RFC 8252). */
 import { randomBytes } from 'node:crypto';
-import { sha256 } from '../domain/sha256';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { once } from 'node:events';
 import type { AddressInfo } from 'node:net';
 import { control } from '../control';
-import { chained, expected, whenSettled, withoutSecrets } from '../domain/errors';
-import { errorText } from '../domain/result';
+import { isKind, chained, expected, whenSettled, withoutSecrets } from '../domain/errors';
+import { errorChainText } from '../domain/result';
+import { sha256 } from '../domain/sha256';
 import { accessToken } from './accessToken';
 import type { Credential } from '../backend/signInToken';
 
@@ -63,7 +63,7 @@ export function parsedReply<T>(text: string, what: string, secrets: (string | un
   } catch (error) {
     expected(error, SyntaxError);
     const known = secrets.filter((secret): secret is string => !!secret);
-    const said = withoutSecrets(errorText(error), known);
+    const said = withoutSecrets(errorChainText(error), known);
     throw chained(`${what} sent a reply that is not JSON`, new SyntaxError(said));
   }
 }
@@ -222,8 +222,7 @@ async function callbackPort(server: Server, options: OAuthOptions, io: BrowserSi
   try {
     await once(server, 'listening', { signal: io.signal });
   } catch (error) {
-    const code = (error as NodeJS.ErrnoException).code;
-    const cannotListen = code === 'EADDRINUSE' || code === 'EPERM' || code === 'EACCES';
+    const cannotListen = isKind(error, 'EADDRINUSE', 'EPERM', 'EACCES');
     if (!io.pasted || !cannotListen) throw error;
   }
   return registeredPort;
@@ -259,7 +258,7 @@ async function listen(server: Server, preferred: number | undefined, signal: Abo
   if (preferred !== undefined) {
     server.listen(preferred, HOST);
     try { await once(server, 'listening', { signal }); return; } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== 'EADDRINUSE') throw error;
+      if (!isKind(error, 'EADDRINUSE')) throw error;
     }
   }
   server.listen(0, HOST);
