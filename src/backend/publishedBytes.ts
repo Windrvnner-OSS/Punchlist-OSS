@@ -45,35 +45,40 @@ export function readAndFlushPublished(file: string): Buffer {
   }
 }
 
-/** Windows can retry a failed copy flush only on the writer's own handle. */
+/** Keep one Windows writer handle and one receipt-retry proof per folder. Older copies need fresh placement. */
 export class WriterFlushes {
-  private readonly held = new Map<string, number>();
-  private readonly flushed = new Set<string>();
+  private held?: { file: string; fd: number };
+  private flushed?: { file: string; stat: fs.BigIntStats };
 
   retain(file: string, fd: number): void {
-    this.held.set(file, fd);
-    this.flushed.delete(file);
+    const previous = this.held;
+    this.held = { file, fd };
+    if (this.flushed?.file === file) this.flushed = undefined;
+    if (previous) fs.closeSync(previous.fd);
   }
 
   retry(file: string): boolean {
-    const fd = this.held.get(file);
-    if (fd === undefined) return this.flushed.has(file);
+    if (this.held?.file !== file) {
+      if (this.flushed?.file !== file) return false;
+      const current = fs.lstatSync(file, { bigint: true, throwIfNoEntry: false });
+      return !!current && samePublishedFile(this.flushed.stat, current);
+    }
+    const { fd } = this.held;
     const before = fs.fstatSync(fd, { bigint: true });
     fs.fsyncSync(fd);
-    const after = fs.lstatSync(file, { bigint: true });
     this.release(file);
-    if (!samePublishedFile(before, after)) throw new Error(`Published file changed: ${file}`);
-    this.flushed.add(file);
+    const after = fs.lstatSync(file, { bigint: true, throwIfNoEntry: false });
+    if (!after || !samePublishedFile(before, after)) throw new Error(`Published file changed: ${file}`);
+    this.flushed = { file, stat: after };
     return true;
   }
 
   release(file: string): void {
-    const fd = this.held.get(file);
-    if (fd !== undefined) {
-      this.held.delete(file);
-      fs.closeSync(fd);
-    }
-    this.flushed.delete(file);
+    if (this.flushed?.file === file) this.flushed = undefined;
+    if (this.held?.file !== file) return;
+    const { fd } = this.held;
+    this.held = undefined;
+    fs.closeSync(fd);
   }
 }
 
@@ -138,7 +143,11 @@ export function publishExclusiveBytes(
   let held = false;
   const retain = (fd: number) => {
     held = true;
-    flushes.retain(path.join(dir, name), fd);
+    try {
+      flushes.retain(path.join(dir, name), fd);
+    } catch (error) {
+      noted(error, 'Closing a superseded exclusive writer handle');
+    }
   };
   const retainUnflushed = process.platform === 'win32' ? retain : undefined;
   try {

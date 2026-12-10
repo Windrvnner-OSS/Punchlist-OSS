@@ -62,6 +62,7 @@ type NodeFolder = LockableFolder & Required<Pick<LockableFolder, 'move'>> & {
   publishedHint(name: string): string | null;
   sweepWorkingFiles(): Promise<void>;
   retryWriterFlush(name: string): boolean;
+  releaseWriterFlush(name: string): void;
 };
 
 /**
@@ -155,7 +156,7 @@ function publishedOperations(
   dir: string, access: FolderAccess, mode: number | undefined, stageAndPlace: StageAndPlace,
   readWhenFree: <T>(name: string, read: (file: string) => T) => T | null,
 ): Pick<NodeFolder, 'publishExclusiveBytes' | 'sweepWorkingFiles' | 'publishedHint' |
-  'retryWriterFlush' | 'readPublishedBytes' | 'writeDurable' | 'removeDurable'> {
+  'retryWriterFlush' | 'releaseWriterFlush' | 'readPublishedBytes' | 'writeDurable' | 'removeDurable'> {
   const at = (name: string) => path.join(dir, name);
   const flushes = new WriterFlushes();
   return {
@@ -169,6 +170,7 @@ function publishedOperations(
       return `${entry.dev}:${entry.ino}:${entry.size}:${entry.mtimeNs}:${entry.ctimeNs}`;
     },
     retryWriterFlush: (name) => flushes.retry(at(name)),
+    releaseWriterFlush: (name) => flushes.release(at(name)),
     readPublishedBytes: (name) => readWhenFree(name, (file) => {
       flushes.retry(file);
       return readAndFlushPublished(file);

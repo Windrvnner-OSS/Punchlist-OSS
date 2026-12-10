@@ -1,19 +1,21 @@
 import { randomUUID } from 'node:crypto';
 import { chained, expected, isKind } from '../domain/errors';
+import { noted } from '../ports/errorNotes';
 import { errorChainTextWithModel } from '../domain/result';
 import { hashBytes } from './verifiedDocumentBytes';
 import { bytePlacementPhase, needsWriterFlush, stoppedShortLength } from './publishedBytes';
 import type { nodeFolder } from './nodeFolder';
 import { parsePublishedName, publishedName, readSealedSave, sealSave, type SealedSave } from './sealedSave';
 import type { PendingSave, PendingSaves } from './pendingSaves';
+import { PublishedSaveView, type Evidence } from './publishedSaveView';
 import type { VerifiedSaveCache } from './verifiedSaveCache';
 
 type PublishedFolder = Pick<ReturnType<typeof nodeFolder>,
-  'list' | 'publishExclusiveBytes' | 'readPublishedBytes' | 'removeDurable' | 'publishedHint' | 'retryWriterFlush'>;
+  'list' | 'publishExclusiveBytes' | 'readPublishedBytes' | 'removeDurable' |
+  'retryWriterFlush' | 'releaseWriterFlush'>;
 type Readback = 'missing' | 'exact' | 'different' | 'unverified';
 type Placement = 'refused' | 'pending' | 'collision' | 'existing';
 type Outcome = { status: 'committed' | 'pending' | 'refused'; save: PendingSave; error?: unknown };
-type Evidence = { name: string; error: unknown; bytes?: Buffer };
 
 /** Only exact durable readback can clear ambiguity. A missing or partial readback is never negative proof. */
 export function classifyPlacement(
@@ -33,12 +35,27 @@ function combineErrors(context: string, first: unknown, second: unknown): Error 
     : chained(`${context} (${errorChainTextWithModel(second)})`, first);
 }
 
+function unflushedTargets(save: PendingSave): string[] {
+  const previous = save.unflushedTargets ?? [];
+  return save.status === 'needs-flush' ? [...previous, save.target] : previous;
+}
+
+function failedAttemptState(
+  outcome: Placement, failure: unknown, phase: 'before' | 'after', ambiguous: boolean,
+): PendingSave['status'] {
+  if (needsWriterFlush(failure)) return 'needs-flush';
+  if (stoppedShortLength(failure) !== undefined) return 'stopped-short';
+  if (ambiguous) return 'pending';
+  if (outcome === 'refused') return 'refused';
+  if (phase === 'before' && !isKind(failure, 'EEXIST')) return 'unpublished';
+  return 'pending';
+}
+
 export class SharedFolderAdapter {
-  private readonly records = new Map<string, SealedSave>();
+  private readonly history = new PublishedSaveView();
   private readonly evidence = new Map<string, Evidence>();
-  private readonly visible = new Set<string>();
+  private readonly resolving = new Set<string>();
   private readonly cacheWrites = new Map<string, SealedSave>();
-  private readonly verifiedHints = new Map<string, string>();
   private hydrated = false;
 
   constructor(
@@ -88,70 +105,119 @@ export class SharedFolderAdapter {
   save(sealed: SealedSave): Outcome {
     const saved = this.pending.freeze(readSealedSave(sealed.bytes));
     if (saved.retiredDigest) return { status: 'committed', save: saved };
-    return this.deliver(saved);
+    return this.resolve(saved);
   }
 
   checkNow(id: string): Outcome {
     const saved = this.pending.get(id);
     if (!saved) throw new Error(`Missing recovery save ${id}`);
-    const outcome = this.deliver(saved);
-    if (outcome.status !== 'pending') return outcome;
-    const renamed = this.checkRenames(outcome);
-    return renamed.status === 'pending' ? this.retryStoppedCopy(renamed) : renamed;
+    return this.resolve(saved);
   }
 
-  private checkRenames(outcome: Outcome): Outcome {
-    const { save, error } = outcome;
+  private resolve(saved: PendingSave, list = () => this.folder.list()): Outcome {
+    const id = saved.sealed.saveId;
+    if (this.resolving.has(id)) return { status: 'pending', save: saved };
+    this.resolving.add(id);
+    try {
+      return this.resolvePlacements(saved, list);
+    } finally {
+      this.resolving.delete(id);
+    }
+  }
+
+  private resolvePlacements(saved: PendingSave, list: () => string[]): Outcome {
+    let current = saved;
+    for (;;) {
+      const result = this.resolveState(current, list);
+      if (result.status !== 'pending' || result.save.target === current.target) return result;
+      if (result.save.status !== 'unpublished' && result.save.status !== 'pending') return result;
+      current = result.save;
+    }
+  }
+
+  // Every nonterminal save uses the same exclusive placement, with a fresh ID only for a proved dead copy
+  // or a complete collision. Refusal ends automatic recovery, but can be retried explicitly.
+  private resolveState(saved: PendingSave, list: () => string[]): Outcome {
+    switch (saved.status) {
+      case 'committed':
+        return this.committed(saved);
+      case 'draft':
+      case 'unpublished':
+      case 'refused':
+        return this.attempt(saved);
+      case 'pending':
+      case 'stopped-short':
+      case 'needs-flush':
+        return this.recoverAttempt(saved, list);
+    }
+  }
+
+  private recoverAttempt(saved: PendingSave, list: () => string[]): Outcome {
+    const recovery = this.readAttempt(saved);
+    if (recovery.kind === 'exact') return this.commit(saved);
+    const found = this.checkRenames(saved, list, recovery.error);
+    if (found) return found;
+    if (recovery.kind === 'no-writer') return this.retryFresh(saved, recovery.error, saved.status === 'needs-flush');
+    if (saved.status === 'needs-flush' && recovery.kind === 'unverified') {
+      return { status: 'pending', save: saved, error: recovery.error };
+    }
+    if (saved.status === 'stopped-short' && recovery.kind !== 'different') {
+      return this.retryFresh(saved, recovery.error, unflushedTargets(saved).length > 0);
+    }
+    return this.attempt(saved, recovery.error);
+  }
+
+  private readAttempt(saved: PendingSave): { kind: Readback | 'no-writer'; error?: unknown } {
+    if (saved.status === 'needs-flush') {
+      try {
+        if (!this.folder.retryWriterFlush(saved.target)) {
+          return { kind: 'no-writer', error: new Error(saved.cause ?? `Writer closed: ${saved.target}`) };
+        }
+      } catch (error) {
+        return { kind: 'unverified', error: chained(`Retrying writer flush for ${saved.target}`, error) };
+      }
+    }
+    return this.inspect(saved.target, saved.sealed.bytes);
+  }
+
+  private checkRenames(saved: PendingSave, list: () => string[], cause: unknown): Outcome | null {
     let names: string[];
     try {
-      names = this.folder.list();
-    } catch (failure) {
-      return { ...outcome, error: combineErrors('Listing recovery copies', error, failure) };
+      names = list();
+    } catch (error) {
+      this.evidence.set('', { name: '', error: combineErrors('Listing recovery copies', cause, error) });
+      return null;
     }
     for (const name of names) {
       const parsed = parsePublishedName(name);
-      if (name === save.target || parsed?.digest !== save.sealed.sealedDigest || parsed.kind !== save.sealed.kind) {
+      if (name === saved.target || parsed?.digest !== saved.sealed.sealedDigest || parsed.kind !== saved.sealed.kind) {
         continue;
       }
-      const proof = this.inspectRecovery(save, name);
-      if (proof.kind === 'exact') return this.commit({ ...save, proof: name });
+      if (unflushedTargets(saved).includes(publishedName(saved.sealed, parsed.physicalId))) continue;
+      const proof = this.inspect(name, saved.sealed.bytes);
+      if (proof.kind === 'exact') return this.commit({ ...saved, proof: name });
       if (proof.error) this.evidence.set(name, { name, error: proof.error });
     }
-    return outcome;
+    return null;
   }
 
-  private retryStoppedCopy(outcome: Outcome): Outcome {
-    const saved = outcome.save;
-    const length = saved.shortLength;
-    if (saved.status !== 'pending' || length === undefined || length >= saved.sealed.bytes.length) return outcome;
-    let bytes: Buffer | null;
-    try {
-      bytes = this.folder.readPublishedBytes(saved.target);
-    } catch (error) {
-      return { ...outcome, error: chained(`Reading stopped copy ${saved.target}`, error) };
-    }
-    if (!bytes || bytes.length !== length || !bytes.equals(saved.sealed.bytes.subarray(0, length))) return outcome;
-    // The exclusive writer measured the short copy before closing it. A reader alone cannot grant this transition.
-    const next = this.pending.update({ ...saved, shortLength: undefined }, 'refused', undefined,
-      publishedName(saved.sealed, randomUUID()));
-    return this.deliver(next);
+  private retryFresh(saved: PendingSave, cause: unknown, ambiguous: boolean): Outcome {
+    const next = this.pending.update({
+      ...saved, shortLength: undefined, unflushedTargets: unflushedTargets(saved),
+    }, ambiguous ? 'pending' : 'unpublished', cause, publishedName(saved.sealed, randomUUID()));
+    if (next.status === 'committed') return this.committed(next);
+    return { status: 'pending', save: next, error: cause };
   }
 
-  private deliver(saved: PendingSave): Outcome {
-    if (saved.status === 'pending' || saved.status === 'committed') {
-      const readback = this.inspectRecovery(saved, saved.proof ?? saved.target);
-      if (readback.kind === 'exact') return this.commit(saved);
-      // A prior attempt may still publish. Do not retry placement or infer refusal from this view.
-      const cause = saved.cause === undefined ? undefined : new Error(saved.cause);
-      return { status: 'pending', save: saved, error: readback.error ?? cause };
-    }
+  private attempt(saved: PendingSave, recoveryError?: unknown): Outcome {
     const attempt = this.pending.markAttempt(saved.sealed.saveId, saved);
-    if (attempt.save.status === 'committed') return this.commit(attempt.save);
-    if (!attempt.applied) return { status: 'pending', save: attempt.save };
-    return this.publishAttempt(attempt.save);
+    if (attempt.save.status === 'committed') return this.committed(attempt.save);
+    if (!attempt.applied) return { status: 'pending', save: attempt.save, error: recoveryError };
+    const ambiguous = saved.status === 'pending' || unflushedTargets(saved).length > 0;
+    return this.publishAttempt(attempt.save, ambiguous, recoveryError);
   }
 
-  private publishAttempt(attempted: PendingSave): Outcome {
+  private publishAttempt(attempted: PendingSave, ambiguous: boolean, recoveryError: unknown): Outcome {
     let placementError: unknown;
     try {
       this.folder.publishExclusiveBytes(attempted.target, attempted.sealed.bytes);
@@ -160,42 +226,60 @@ export class SharedFolderAdapter {
     }
     // A failed publication barrier gets its own later check, not permission to continue this attempt.
     if (placementError && bytePlacementPhase(placementError) === 'after') {
-      return this.resolvePlacement(attempted, placementError, 'unverified', placementError);
+      const cause = recoveryError
+        ? combineErrors(`Retrying ${attempted.target}`, recoveryError, placementError) : placementError;
+      return this.resolvePlacement(attempted, placementError, 'unverified', cause, ambiguous);
     }
     const readback = this.inspect(attempted.target, attempted.sealed.bytes);
     const cause = readback.error
       ? combineErrors(`Checking ${attempted.target}`, placementError, readback.error)
       : placementError ?? new Error(`Exact readback not yet visible: ${attempted.target}`);
-    return this.resolvePlacement(attempted, placementError, readback.kind, cause);
+    const detail = recoveryError ? combineErrors(`Retrying ${attempted.target}`, recoveryError, cause) : cause;
+    return this.resolvePlacement(attempted, placementError, readback.kind, detail, ambiguous);
   }
 
-  private resolvePlacement(attempted: PendingSave, failure: unknown, readback: Readback, cause: unknown): Outcome {
+  private resolvePlacement(
+    attempted: PendingSave, failure: unknown, readback: Readback, cause: unknown, ambiguous: boolean,
+  ): Outcome {
     const phase = bytePlacementPhase(failure);
     const outcome = classifyPlacement(failure, phase, readback);
     if (outcome === 'existing') return this.commit(attempted);
-    if (outcome === 'collision') {
-      // A verified different complete frame at the destination proves this exclusive attempt lost.
-      const next = this.pending.update(attempted, 'refused', cause, publishedName(attempted.sealed, randomUUID()));
-      return this.deliver(next);
-    }
-    const status = outcome === 'refused' ? 'refused' : 'pending';
-    // EEXIST with uncertain readback may be an earlier exact placement. Do not authorize discarding it.
-    const state = status === 'pending' && phase === 'before' && !isKind(failure, 'EEXIST') ? 'unpublished' : status;
-    const saved = this.pending.update({
-      ...attempted, shortLength: stoppedShortLength(failure), needsWriterFlush: needsWriterFlush(failure),
-    }, state, cause);
-    return saved.status === 'committed' ? this.commit(saved) : { status, save: saved, error: cause };
+    if (outcome === 'collision') return this.retryFresh(attempted, cause, ambiguous);
+
+    const state = failedAttemptState(outcome, failure, phase, ambiguous);
+    const saved = this.pending.update({ ...attempted, shortLength: stoppedShortLength(failure) }, state, cause);
+    if (saved.status === 'committed') return this.committed(saved);
+    return { status: saved.status === 'refused' ? 'refused' : 'pending', save: saved, error: cause };
+  }
+
+  private committed(saved: PendingSave): Outcome {
+    this.remember(saved.sealed);
+    return { status: 'committed', save: saved };
   }
 
   private commit(saved: PendingSave): Outcome {
     this.remember(saved.sealed);
-    const committed = this.pending.update({ ...saved, needsWriterFlush: undefined }, 'committed');
-    return { status: 'committed', save: committed };
+    let committed: PendingSave;
+    try {
+      committed = this.pending.update(saved, 'committed');
+    } catch (error) {
+      return { status: 'pending', save: saved, error: chained(`Recording proof for ${saved.target}`, error) };
+    }
+    if (saved.status === 'needs-flush') {
+      try {
+        this.folder.releaseWriterFlush(saved.target);
+      } catch (error) {
+        noted(error, `Closing the writer for ${saved.target}`);
+      }
+    }
+    return this.committed(committed);
   }
 
   discard(id: string): boolean {
     const saved = this.pending.get(id);
-    if (!saved || !['draft', 'refused', 'unpublished'].includes(saved.status)) return false;
+    if (!saved || !['draft', 'refused', 'unpublished'].includes(saved.status) || unflushedTargets(saved).length) {
+      return false;
+    }
     this.pending.remove(id);
     return true;
   }
@@ -256,19 +340,6 @@ export class SharedFolderAdapter {
     return proof.kind === 'exact';
   }
 
-  private inspectRecovery(save: PendingSave, name: string): { kind: Readback; error?: unknown } {
-    if (save.needsWriterFlush && name === save.target) {
-      try {
-        if (!this.folder.retryWriterFlush(name)) {
-          return { kind: 'unverified', error: new Error(save.cause ?? `Writer flush is unproved: ${name}`) };
-        }
-      } catch (error) {
-        return { kind: 'unverified', error: chained(`Retrying writer flush for ${name}`, error) };
-      }
-    }
-    return this.inspect(name, save.sealed.bytes);
-  }
-
   private inspect(name: string, wanted: Buffer): { kind: Readback; error?: unknown } {
     try {
       const bytes = this.folder.readPublishedBytes(name);
@@ -281,32 +352,14 @@ export class SharedFolderAdapter {
     }
   }
 
-  private pendingOnPoll(): PendingSave[] {
+  private savesOnPoll(): PendingSave[] {
     try {
-      const pending: PendingSave[] = [];
-      const saves = this.pending.list((name, error) => this.evidence.set(`recovery-file:${name}`, { name, error }));
-      for (const save of saves) {
-        if (save.status === 'committed') this.remember(save.sealed);
-        if (save.status === 'pending' || save.status === 'unpublished') pending.push(save);
-      }
-      return pending;
+      this.evidence.delete('recovery');
+      for (const key of this.evidence.keys()) if (key.startsWith('recovery-file:')) this.evidence.delete(key);
+      return this.pending.list((name, error) => this.evidence.set(`recovery-file:${name}`, { name, error }));
     } catch (error) {
       this.evidence.set('recovery', { name: 'recovery', error: chained('Opening pending saves', error) });
       return [];
-    }
-  }
-
-  private recoverOnPoll(save: PendingSave, name: string) {
-    const key = `recovery:${save.sealed.saveId}`;
-    try {
-      const proof = this.inspectRecovery(save, name);
-      if (proof.kind !== 'exact') return false;
-      this.commit(name === save.target ? save : { ...save, proof: name });
-      this.evidence.delete(key);
-      return true;
-    } catch (error) {
-      this.evidence.set(key, { name, error: chained('Keeping a recovered save', error) });
-      return false;
     }
   }
 
@@ -316,7 +369,7 @@ export class SharedFolderAdapter {
     try {
       this.hydrated = true;
       for (const entry of this.cache.load()) {
-        if ('save' in entry) this.records.set(entry.save.sealedDigest, entry.save);
+        if ('save' in entry) this.history.remember(entry.save);
         else {
           this.hydrated = false;
           this.evidence.set(`cache-read:${entry.name}`, entry);
@@ -344,32 +397,44 @@ export class SharedFolderAdapter {
 
   poll() {
     this.hydrateCache();
-    const pending = this.recoverPending();
+    const recovery = this.recoverPending();
     const names = this.listNames();
     if (names === null) return this.view(true);
-    const incomplete = this.scanNames(names, pending);
+    const incomplete = this.history.scan(names, {
+      blocked: recovery.blocked,
+      read: (name) => this.folder.readPublishedBytes(name),
+      evidence: this.evidence,
+      onVerified: (sealed) => this.remember(sealed),
+    });
     this.keepCache();
-    return this.view(incomplete || pending.size > 0);
+    return this.view(incomplete || recovery.incomplete);
   }
 
-  private recoverPending(): Map<string, PendingSave> {
-    this.evidence.delete('recovery');
-    for (const key of this.evidence.keys()) if (key.startsWith('recovery-file:')) this.evidence.delete(key);
-    const pending = new Map<string, PendingSave>();
-    for (const save of this.pendingOnPoll()) {
-      if (save.status === 'unpublished') {
-        try {
-          const result = this.deliver(save);
-          if (result.status === 'pending') pending.set(save.sealed.sealedDigest, result.save);
-        } catch (error) {
-          this.evidence.set(`recovery:${save.sealed.saveId}`, { name: save.target, error });
-          pending.set(save.sealed.sealedDigest, save);
-        }
-      } else if (!this.recoverOnPoll(save, save.target)) {
-        pending.set(save.sealed.sealedDigest, save);
-      }
+  private recoverPending() {
+    const blocked = new Set<string>();
+    let incomplete = false;
+    let listed: string[] | undefined;
+    const list = () => listed ??= this.folder.list();
+    for (const save of this.savesOnPoll()) {
+      if (save.status === 'refused') continue;
+      const result = this.resolveOnPoll(save, list);
+      for (const name of unflushedTargets(result.save)) blocked.add(name);
+      incomplete ||= result.status === 'pending';
     }
-    return pending;
+    return { blocked, incomplete };
+  }
+
+  private resolveOnPoll(save: PendingSave, list: () => string[]): Outcome {
+    const key = `recovery:${save.sealed.saveId}`;
+    let result: Outcome;
+    try {
+      result = this.resolve(save, list);
+    } catch (error) {
+      result = { status: 'pending', save, error: chained(`Recovering ${save.target}`, error) };
+    }
+    if (result.error) this.evidence.set(key, { name: result.save.target, error: result.error });
+    else this.evidence.delete(key);
+    return result;
   }
 
   private listNames(): string[] | null {
@@ -383,101 +448,11 @@ export class SharedFolderAdapter {
     }
   }
 
-  private scanNames(names: string[], pending: Map<string, PendingSave>): boolean {
-    const seen = new Set<string>();
-    const observed = new Set<string>();
-    // Recheck the oldest sixteenth of unchanged paths each poll. Metadata is only a scheduling hint.
-    const due = this.pathsDueForVerification();
-    let incomplete = false;
-    for (const name of names) {
-      const parsed = parsePublishedName(name);
-      if (!parsed) continue;
-      seen.add(name);
-      const save = pending.get(parsed.digest);
-      if (save && this.waitsForWriterFlush(save, name)) continue;
-      const state = this.discover(name, parsed, due.has(name));
-      if (state === 'unreadable') {
-        incomplete = true;
-        continue;
-      }
-      observed.add(parsed.digest);
-      if (state === 'verified' && save && this.recoverOnPoll(save, name)) pending.delete(parsed.digest);
-    }
-    return this.settleVisibility(seen, observed) || incomplete;
-  }
-
-  private pathsDueForVerification(): Set<string> {
-    const due = new Set<string>();
-    const count = Math.ceil(this.verifiedHints.size / 16);
-    for (const name of this.verifiedHints.keys()) {
-      if (due.size >= count) break;
-      due.add(name);
-    }
-    return due;
-  }
-
-  private waitsForWriterFlush(save: PendingSave, name: string): boolean {
-    if (!save.needsWriterFlush || name !== save.target) return false;
-    const proof = this.inspectRecovery(save, name);
-    if (proof.error) this.evidence.set(name, { name, error: proof.error });
-    return true;
-  }
-
-  private settleVisibility(seen: Set<string>, observed: Set<string>): boolean {
-    let incomplete = this.evidence.has('recovery');
-    for (const name of this.visible) {
-      if (seen.has(name)) continue;
-      this.verifiedHints.delete(name);
-      incomplete = true;
-    }
-    for (const name of seen) this.visible.add(name);
-    for (const digest of this.records.keys()) if (!observed.has(digest)) incomplete = true;
-    return incomplete;
-  }
-
-  private discover(
-    name: string, parsed: NonNullable<ReturnType<typeof parsePublishedName>>, due: boolean,
-  ): 'verified' | 'bad' | 'unreadable' {
-    let bytes: Buffer | null = null;
-    try {
-      const hint = this.folder.publishedHint(name);
-      if (!due && hint && this.verifiedHints.get(name) === hint) return 'verified';
-      this.verifiedHints.delete(name);
-      bytes = this.folder.readPublishedBytes(name);
-      if (!bytes) throw new Error('Listed save is not readable yet');
-      const sealed = readSealedSave(bytes);
-      if (sealed.kind !== parsed.kind || sealed.sealedDigest !== parsed.digest) {
-        throw new Error('Published name does not match the sealed bytes');
-      }
-      this.remember(sealed);
-      if (hint) this.verifiedHints.set(name, hint);
-      this.evidence.delete(name);
-      return 'verified';
-    } catch (error) {
-      const cause = chained(`Reading published save ${name}`, error);
-      this.evidence.set(name, { name, bytes: bytes ?? undefined, error: cause });
-      return bytes ? 'bad' : 'unreadable';
-    }
-  }
-
   private remember(sealed: SealedSave): void {
-    if (sealed.kind === 'effect') return;
-    if (!this.records.has(sealed.sealedDigest) && this.cache) this.cacheWrites.set(sealed.sealedDigest, sealed);
-    this.records.set(sealed.sealedDigest, sealed);
+    if (this.history.remember(sealed) && this.cache) this.cacheWrites.set(sealed.sealedDigest, sealed);
   }
 
   private view(incomplete: boolean) {
-    const records = [...this.records.values()];
-    const byEvent = new Map<string, string[]>();
-    for (const record of records) {
-      for (const event of record.events) {
-        const digests = byEvent.get(event.id);
-        if (digests) digests.push(record.sealedDigest);
-        else byEvent.set(event.id, [record.sealedDigest]);
-      }
-    }
-    const conflicts = [...byEvent].flatMap(([eventId, digests]) =>
-      digests.length > 1 ? [{ eventId, digests: digests.sort() }] : []);
-    return { records, evidence: [...this.evidence.values()], incomplete, conflicts };
+    return { ...this.history.project(), evidence: [...this.evidence.values()], incomplete };
   }
 }

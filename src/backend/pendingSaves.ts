@@ -10,10 +10,10 @@ const State = z.object({
   bytes: z.string().optional(),
   retiredDigest: z.string().regex(/^[a-f0-9]{64}$/).optional(),
   target: z.string(),
-  status: z.enum(['draft', 'pending', 'unpublished', 'refused', 'committed']),
+  status: z.enum(['draft', 'pending', 'unpublished', 'stopped-short', 'needs-flush', 'committed', 'refused']),
   cause: z.string().optional(),
   proof: z.string().optional(),
-  needsWriterFlush: z.boolean().optional(),
+  unflushedTargets: z.array(z.string()).optional(),
   shortLength: z.number().int().nonnegative().optional(),
 });
 type State = z.infer<typeof State>;
@@ -52,6 +52,12 @@ function assertIdentity(id: string, state: State, sealed: SealedSave): void {
   const proof = state.proof && parsePublishedName(state.proof);
   if (sealed.saveId !== id || !target || publishedName(sealed, target.physicalId) !== state.target) {
     throw new Error('Recovery identity differs');
+  }
+  for (const name of state.unflushedTargets ?? []) {
+    const unflushed = parsePublishedName(name);
+    if (!unflushed || publishedName(sealed, unflushed.physicalId) !== name) {
+      throw new Error('Unflushed target identity differs');
+    }
   }
   if (state.proof && (!proof || proof.digest !== sealed.sealedDigest || proof.kind !== sealed.kind)) {
     throw new Error('Recovery proof identity differs');
@@ -183,7 +189,7 @@ export class PendingSaves {
       const cause = status === 'committed' ? undefined : error === undefined
         ? current.cause : errorChainTextWithModel(error);
       const next = {
-        ...current, shortLength: saved.shortLength, needsWriterFlush: saved.needsWriterFlush,
+        ...current, shortLength: saved.shortLength, unflushedTargets: saved.unflushedTargets,
         proof: saved.proof, status, target, cause,
       };
       this.folder.writeDurable(name, this.encode(next));

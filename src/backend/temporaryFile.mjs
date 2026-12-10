@@ -120,7 +120,9 @@ function writeExclusiveCopy(fd, temporary, created, stoppedShort) {
   let shortLength;
   try {
     created?.();
+    shortLength = 0;
     const bytes = fs.readFileSync(temporary);
+    shortLength = undefined;
     try {
       fs.writeFileSync(fd, bytes);
     } catch (error) {
@@ -129,7 +131,7 @@ function writeExclusiveCopy(fd, temporary, created, stoppedShort) {
     }
   } catch (error) {
     closeCopy(fd, error);
-    if (shortLength !== undefined) stoppedShort(shortLength);
+    if (shortLength !== undefined) stoppedShort?.(shortLength);
     throw error;
   }
 }
