@@ -1,12 +1,13 @@
-// Starting the backend removes what a process that is gone left in this PC's folders and this install's own share of
-// the team folder, keeps every real file, and writes down any leftover it cannot remove.
+// Starting the backend cleans this PC's leftovers without touching the team folder and reports cleanup failures.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { composeBackend } from '../../src/backend/compose';
+import { sweepAtStart } from '../../src/backend/startSweep';
 import { StandInService } from '../../src/backend/service';
 import { temporaryFileName } from '../../src/backend/temporaryFile.mjs';
+import { ok } from '../../src/domain/result';
 import { processTimeout } from '../deadlines';
 
 // Real-disk or process tests: a loaded CI shard can pass vitest's 5 s default (docs/development.md).
@@ -16,7 +17,6 @@ const DEAD = 2_147_483_000;
 const gone = (target: string) => temporaryFileName(target).replace(`.${process.pid}-`, `.${DEAD}-`);
 let root = '';
 let tmp = '';
-let before: string | undefined;
 const home = (...parts: string[]) => path.join(root, 'home', ...parts);
 
 function put(at: string, text = 'x') {
@@ -29,13 +29,13 @@ beforeEach(() => {
   root = fs.mkdtempSync(path.join(os.tmpdir(), 'start-sweep-'));
   tmp = path.join(root, 'tmp');
   fs.mkdirSync(tmp);
-  before = process.env.TMPDIR;
-  process.env.TMPDIR = tmp;
+  vi.stubEnv('TMPDIR', tmp);
+  vi.stubEnv('TMP', tmp);
+  vi.stubEnv('TEMP', tmp);
 });
 afterEach(() => {
   vi.restoreAllMocks();
-  if (before === undefined) delete process.env.TMPDIR;
-  else process.env.TMPDIR = before;
+  vi.unstubAllEnvs();
   fs.rmSync(root, { recursive: true, force: true });
 });
 
@@ -73,20 +73,44 @@ describe('starting the backend', () => {
     }
   });
 
-  it("removes this install's staging folders in the team folder and leaves another PC's", async () => {
-    const attachments = home('shared', 'attachments', 'd1');
-    fs.mkdirSync(attachments, { recursive: true });
-    const probe = start();
-    const id = probe.installId;
-    await probe.close();
-    const ours = path.join(attachments, `punchlist-staging-${id}.${DEAD}-abc123`);
-    const theirs = path.join(attachments, `punchlist-staging-other.${DEAD}-abc123`);
-    fs.mkdirSync(ours);
-    fs.mkdirSync(theirs);
+  it.each(['temp', 'home'])('keeps the shared journal under a staging-shaped ancestor in %s', async (place) => {
+    const parent = place === 'temp' ? tmp : home();
+    const sharedPath = path.join(parent, `punchlist-staging-${DEAD}-abc123`, 'team');
+    const contents = '{"record":"saved work"}\n';
+    const journal = put(path.join(sharedPath, 'changes-team.jsonl'), contents);
+    const failures = { record: vi.fn(() => ok(undefined)), read: () => [] };
+    await sweepAtStart({
+      sharedPath, localPath: home('local'), workPath: home('work'),
+      failures, clock: () => 'now', stop: new AbortController().signal,
+    });
+    expect(fs.readFileSync(journal, 'utf8')).toBe(contents);
+  });
+
+  it.each(['in', 'source-pdfs'])('keeps a shared journal inside the document workspace %s', async (name) => {
+    const sharedPath = home('work', 'work', name, 'team');
+    const journal = put(path.join(sharedPath, 'changes-team.jsonl'), 'saved work');
+    const backend = composeBackend({
+      sharedPath, localPath: home('local'), workPath: home('work'),
+      label: 'This PC', user: () => 'tester', service: new StandInService(),
+    });
+    try {
+      expect(fs.readFileSync(journal, 'utf8')).toBe('saved work');
+    } finally {
+      await backend.close();
+    }
+  });
+
+  it("keeps staging-shaped folders inside the team folder regardless of the install name", async () => {
     const backend = start();
     try {
-      await vi.waitFor(() => expect(fs.existsSync(ours)).toBe(false));
-      expect(fs.existsSync(theirs)).toBe(true);
+      const own = put(home('shared', 'attachments', `punchlist-staging-${backend.installId}.${DEAD}-abc123`, 'work'));
+      const other = put(home('shared', 'attachments', `punchlist-staging-other.${DEAD}-abc123`, 'work'));
+      await sweepAtStart({
+        sharedPath: home('shared'), localPath: home('local'), workPath: home('work'),
+        failures: backend.failures, clock: () => 'now', stop: new AbortController().signal,
+      });
+      expect(fs.readFileSync(own, 'utf8')).toBe('x');
+      expect(fs.readFileSync(other, 'utf8')).toBe('x');
     } finally {
       await backend.close();
     }

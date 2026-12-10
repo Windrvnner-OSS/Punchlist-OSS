@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { atOrInside, cleanupPath, cleanupPaths, overlapsCleanup } from './cleanupPaths';
 import { processRunning } from './processIdentity';
 
 /**
@@ -46,11 +47,12 @@ class Sweep {
   removed = 0;
   private readonly alive: (pid: number) => boolean;
 
-  constructor(private readonly options: SweepOptions) {
+  constructor(private readonly options: SweepOptions, private readonly skip: readonly string[]) {
     this.alive = options.alive ?? processRunning;
   }
 
   async visit(folder: string, levels: number): Promise<void> {
+    if (this.skip.some((root) => atOrInside(folder, root))) return;
     let entries: fs.Dirent[];
     try {
       entries = await fs.promises.readdir(folder, { withFileTypes: true });
@@ -65,21 +67,23 @@ class Sweep {
   }
 
   private async look(at: string, entry: fs.Dirent, levels: number): Promise<void> {
-    if (this.options.skip?.includes(at)) return;
     const prefix = this.options.workingPrefix;
     if (prefix && (!entry.isFile() || !prefix.test(entry.name))) return;
     const pid = leftoverPid(entry, this.options.owner);
     if (pid === null) {
       if (entry.isDirectory() && levels > 1) await this.visit(at, levels - 1);
     } else if (!this.alive(pid)) {
-      await this.removeIfMine(at);
+      await this.removeIfMine(at, entry.isDirectory());
     }
   }
 
-  private async removeIfMine(at: string): Promise<void> {
+  private async removeIfMine(at: string, recursive: boolean): Promise<void> {
     try {
-      if (!await isMine(at)) return;
-      await fs.promises.rm(at, { recursive: true, force: true });
+      if (!await isMine(at) || this.options.stop?.aborted) return;
+      // #2156: An alias can change while the sweep waits on the filesystem.
+      const current = this.options.skip?.flatMap(cleanupPaths) ?? [];
+      if (overlapsCleanup(at, [...this.skip, ...current])) return;
+      await fs.promises.rm(at, { recursive, force: true });
       this.removed++;
     } catch (error) {
       this.options.report?.(at, error);
@@ -94,7 +98,10 @@ class Sweep {
  * followed. Returns how many were removed.
  */
 export async function sweepLeftovers(root: string, options: SweepOptions = {}): Promise<number> {
-  const sweep = new Sweep(options);
-  await sweep.visit(root, options.depth ?? Infinity);
+  const skip = options.skip?.flatMap(cleanupPaths) ?? [];
+  const scan = cleanupPath(root);
+  if (skip.some((excluded) => atOrInside(path.resolve(root), excluded))) return 0;
+  const sweep = new Sweep(options, skip);
+  await sweep.visit(scan, options.depth ?? Infinity);
   return sweep.removed;
 }
