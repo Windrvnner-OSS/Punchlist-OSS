@@ -51,9 +51,9 @@ export function collectHandfulPart(
 
 /** Finish the available replies and mark items affected by the stop. */
 export function finishStoppedHandfuls(
-  items: ChecklistItem[], done: PartsDone<Seen>, alone: boolean, out: Map<string, Seen>, open: Map<string, Seen>,
+  items: ChecklistItem[], done: PartsDone<Seen>, terminal: boolean, out: Map<string, Seen>, open: Map<string, Seen>,
 ) {
-  if (alone) {
+  if (terminal) {
     const reason = causeOf(done.stopped);
     for (const item of items) if (!out.has(item.id)) out.set(item.id, { ...weakOne, last: true, reason });
   } else if (isCutOff(done.stopped)) {

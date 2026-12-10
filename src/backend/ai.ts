@@ -4092,7 +4092,7 @@ export function nodeAi(o: AiOptions) {
       return readChecklistHandfuls(items, docs, {
         room: r, clean: checkDrafts, check, remember, sizeOf, explicit: !!options.own, refused,
         isolate: (part) => isolateAwayItems(part, docs, model, options, awayByItem),
-        keepRefusal: (error) => keptFailure('check document refused', dealId, error),
+        keepRefusal: (error, what = 'check document refused') => keptFailure(what, dealId, error),
       });
     };
     const ask = (items: ChecklistItem[], docs: DocRecord[], model: string, options: HandfulOptions = {}) => {

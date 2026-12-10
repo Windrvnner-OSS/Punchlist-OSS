@@ -7,6 +7,8 @@
 import { SERVICE, control } from '../../src/control';
 import { describe, it, expect } from 'vitest';
 import { setup, doc, deal, finding, itemsIn, OK, Mem, val, type Call, nth, recordMatches } from './reviewKit';
+import { failureLog } from '../../src/backend/failureLog';
+import { classify, isGenericRefusal } from '../../src/backend/modelError';
 import { quotedPage } from './citedReplyKit';
 import { cutOff, tooLong, TOO_LONG_REPLY, CUT_BEFORE_IT, UNREACHED, UNUSABLE_ON_IT } from '../../src/backend/limits';
 
@@ -46,6 +48,69 @@ const flagging = (planted: RegExp) => (item: { text: string }) => (
 const listOf = (n: number) => () => ({ broad: items(n), product: [], sector: [] });
 /** the standard reply that passes every item it is asked about */
 const okReply = (c: Call) => ({ items: itemsIn(c).map((it) => ({ id: it.tag, ...OK(c) })) });
+
+// A generic refusal belongs to the ask, including for rows that never reached the model.
+it.each([
+  [400, 'Your credit balance is too low.\nAdd credits to continue.'],
+  [403, 'Access denied for this request.'],
+])('a generic %i stops the first Standard checklist ask without blaming a document', async (status, providerText) => {
+  let failures = 0;
+  const log = failureLog(new Mem());
+  const s = setup((call) => {
+    if (isCheck(call.prompt) && call.model === 'standard' && failures === 0) {
+      failures++;
+      throw classify({ provider: 'claude', status, text: providerText });
+    }
+    return okReply(call);
+  }, room(), { flags: flagAll, checklist: listOf(4), failures: log });
+  s.svc.outputLimit = () => 1000; // The Standard reply budget fits only two rows per part.
+  await deal(s.repo);
+  const result = val(await s.ai.firstPass('d1'));
+  const asks = s.calls.filter((call) => isCheck(call.prompt));
+  expect(itemsIn(asks[0])).toHaveLength(2);
+  expect(failures).toBe(1);
+  expect.soft(asks.map(({ model }) => model)).toEqual(['standard']);
+  expect.soft(result.unsettled).toEqual(items(4).map(({ id }) => id));
+  const cause = `${control.models.service} (standard): ${providerText}`;
+  expect(log.read().map(({ what, cause }) => ({ what, cause }))).toEqual([{ what: 'check ask refused', cause }]);
+  const rows = val(await s.ai.checklist!('d1'));
+  expect(rows).toHaveLength(4);
+  for (const row of rows) {
+    expect.soft(row).toMatchObject({ result: 'unsettled', why: cause });
+  }
+});
+
+// A cutoff or unusable reply still leaves the existing recovery path available.
+it.each(['cutoff', 'unusable'])('recovers from a first Standard %s reply', async (mode) => {
+  let attempts = 0;
+  const s = setup((call) => {
+    if (isCheck(call.prompt) && ++attempts === 1) {
+      if (mode === 'cutoff') throw cutOff('cut off', '{"items":[');
+      return { items: [{ id: 'not-an-item', result: 'ok' }] };
+    }
+    return okReply(call);
+  }, room(), { flags: flagAll, checklist: listOf(4) });
+  s.svc.outputLimit = () => 1000;
+  await deal(s.repo);
+  expect(val(await s.ai.firstPass('d1')).unsettled).toEqual([]);
+  expect(attempts).toBeGreaterThan(2);
+});
+
+it('keeps a Standard outage on the unreachable path', async () => {
+  const s = setup((call) => {
+    if (isCheck(call.prompt)) throw classify({ provider: 'claude', status: 503, text: 'Provider unavailable' });
+    return okReply(call);
+  }, room(), { flags: flagAll, checklist: listOf(4) });
+  await deal(s.repo);
+  expect(await s.ai.firstPass('d1')).toMatchObject({ ok: false, error: { kind: 'unreachable' } });
+});
+
+// An upload with the same status and text as an ask refusal must not stop the checklist.
+it('excludes a classified upload refusal even without a code', () => {
+  const refusal = classify({ provider: 'claude', status: 400, text: 'Access denied', upload: true });
+  expect(refusal).toMatchObject({ retryable: false });
+  expect(isGenericRefusal(refusal)).toBe(false);
+});
 
 /** The chat model requests an indexed search before the fixture reads or cites a margin document. */
 function searchForMargin(reply: (call: Call) => unknown) {

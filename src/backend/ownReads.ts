@@ -7,6 +7,7 @@ import { CUT_BEFORE_IT, CUT_ON_IT, type ChangeShare } from './limits';
 import type { PieceFacts, RoundState } from './rounds';
 import { inParts, type PartsDone } from './parts';
 import { SERVICE } from '../control';
+import { isGenericRefusal } from './modelError';
 import { unreachable } from './aiFailure';
 import { firstEvidenceBatch } from './comparisonEvidence';
 import {
@@ -22,7 +23,7 @@ export type Seen =
     kind: 'weak'; why: string; said?: unknown; reason?: string; away?: true;
     unshownCitation?: true;
     beforeCorrection?: Extract<Seen, { kind: 'ok' | 'finding' }>;
-    /** cut off or too long even alone: not asked again in this look */
+    /** terminal for this look, including a generic refusal or a limit hit even alone */
     last?: boolean;
     /** not asked at all: asked again as a first look */
     unasked?: boolean;
@@ -404,7 +405,7 @@ type HandfulRead = {
   isolate: (items: ChecklistItem[]) => Promise<Map<string, Seen | undefined>>;
   explicit: boolean;
   refused: Set<string>;
-  keepRefusal: (error: unknown) => void;
+  keepRefusal: (error: unknown, what?: string) => void;
 };
 
 async function readChecklistPart(
@@ -417,8 +418,10 @@ async function readChecklistPart(
   if (unreachable(done.stopped)) throw done.stopped;
   const alone = (done.stopped as { code?: string } | undefined)?.code === 'doctoolong';
   if (done.size < size && !alone) room.items = done.size;
-  const next = collectHandfulReplies(todo, done, await isolate(todo), out, open);
-  return { done, alone, next };
+  // D3: Keep completed replies, but don't start isolation calls once the ask has been refused.
+  const refusedAsk = isGenericRefusal(done.stopped);
+  const next = collectHandfulReplies(todo, done, refusedAsk ? new Map() : await isolate(todo), out, open);
+  return { done, alone, next, refusedAsk };
 }
 
 /** Optional candidates can be left out. Required evidence is continued by the carried chain instead. */
@@ -430,7 +433,11 @@ export async function readChecklistHandfuls(items: ChecklistItem[], docs: DocRec
   let rest = explicit ? docs : docs.filter(({ docId }) => !refused.has(docId));
   while (todo.length && rest.length) {
     const batch = { docs: firstEvidenceBatch(rest, clean, room.docs)?.recs.map(({ rec }) => rec) ?? [] };
-    const { done, alone, next } = await readChecklistPart(todo, batch, read, out, open);
+    const { done, alone, next, refusedAsk } = await readChecklistPart(todo, batch, read, out, open);
+    if (refusedAsk) {
+      keepRefusal(done.stopped, 'check ask refused');
+      return finishStoppedHandfuls(todo, done, true, out, open);
+    }
     if (alone) {
       keepRefusal(done.stopped);
       if (explicit) return finishStoppedHandfuls(todo, done, true, out, open);
