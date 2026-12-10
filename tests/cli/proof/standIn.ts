@@ -2,7 +2,8 @@
 // a real model is told to, so the whole pipeline runs without a service. Asks it has no answer for are appended to the
 // file named by PUNCHLIST_PROOF_UNHANDLED (test runs only), so a gap in this script shows in the run.
 import { appendFileSync } from 'node:fs';
-import { ordinaryDocumentReply } from '../../backend/documentReplies';
+import { documentDescription, ordinaryDocumentReply } from '../../backend/documentReplies';
+import { proofRelations, READ_REVISIONS } from './documentScenario';
 
 type Call = { system?: string; prompt: string };
 const DOC = String.raw`(?:\w+/)?doc_[0-9a-f]{24}`;
@@ -90,7 +91,10 @@ function chatTurn(c: Call) {
   // a stopped or last turn takes no tool: it answers from what was found
   const answerNow = c.prompt.includes('answer now from what you have');
   const searched = id || c.prompt.includes('You searched');
-  if (!searched && !answerNow) return { tool: 'search', what: 'documents', query: 'lock-up' };
+  if (!searched && !answerNow) {
+    const query = c.prompt.includes(READ_REVISIONS) ? 'credit agreement' : 'lock-up';
+    return { tool: 'search', what: 'documents', query };
+  }
   return { text: 'The lock-up is 1.25x in the agreement. [1]', sources: id ? [quotedPage(id, 1, 'lock-up')] : [] };
 }
 
@@ -106,6 +110,16 @@ function readKeyInformation(c: Call) {
     }],
     details: '',
   };
+}
+
+/** Only attached documents are being described in a combined impact read. */
+function readArrivals(c: Call) {
+  const attached = c.prompt.split('\nAttached documents:\n')[1]?.split('\n\n')[0];
+  if (attached === undefined) return { affected: [] };
+  const descriptions = listedDocs({ prompt: attached }).map(({ id, name }) => ({
+    docId: id, ...documentDescription(`This is ${name}.`, ['lock-up']),
+  }));
+  return { affected: [], descriptions };
 }
 
 type Reply = [matches: (c: Call) => boolean, reply: (c: Call) => unknown];
@@ -164,7 +178,7 @@ const REPLIES: Reply[] = [
   [systemHas('You are researching a question about a project-finance deal'), chatTurn],
   [systemHas('You are checking a batch of due-diligence'), agent],
   [(c) => itemsOfCheck(c).length > 0, checkItems],
-  [has('Which of them could the new documents change?'), () => ({ affected: [] })],
+  [has('Which of them could the new documents change?'), readArrivals],
   [has('Which findings could a response change?'), (c) => ({
     affected: [...c.prompt.matchAll(/^BEGIN DOCUMENT TEXT (f_\w+)$/gm)].map((m) => m[1]) })],
   [(c) => c.prompt.includes('does it still stand as written?') || c.prompt.includes('does it stay closed?'),
@@ -173,7 +187,7 @@ const REPLIES: Reply[] = [
 
 /** the model's reply to one ask, as text (a JSON string for every structured ask) */
 export function standInScript(c: Call): string {
-  const document = ordinaryDocumentReply(c.prompt, ['lock-up']);
+  const document = ordinaryDocumentReply(c.prompt, ['lock-up'], undefined, proofRelations);
   if (document) return JSON.stringify(document);
   const row = REPLIES.find(([matches]) => matches(c));
   if (row) return JSON.stringify(row[1](c));

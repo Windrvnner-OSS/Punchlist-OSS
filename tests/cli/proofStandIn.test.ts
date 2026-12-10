@@ -1,4 +1,5 @@
 import { expect, test } from 'vitest';
+import { FIRST_REVISION, SECOND_REVISION } from './proof/documentScenario';
 import { standInScript } from './proof/standIn';
 
 test('a key-information search does not replace an in-flight checklist search in the proof', () => {
@@ -38,4 +39,38 @@ test('the proof sorts ordinary PDFs without recording a rejected report reply', 
     + 'Reply as JSON: {"reports": ["an id", "another id"], "unsure": ["an id"]}';
 
   expect(JSON.parse(standInScript({ prompt }))).toEqual({ reports: [], unsure: [] });
+});
+
+test('the proof describes only attached arrivals in the combined impact reply', () => {
+  const attached = 'doc_111111111111111111111111';
+  const unattached = 'doc_222222222222222222222222';
+  const prompt = `BEGIN DOCUMENT TEXT ${unattached}\nOther.pdf\nEND DOCUMENT TEXT ${unattached}\n\n`
+    + `Attached documents:\n${attached}: Finance/Credit Agreement.pdf (3 pages)\n\n`
+    + 'Describe each attached document, by its document id, in the same reply.\n'
+    + 'Which of them could the new documents change?';
+
+  expect(JSON.parse(standInScript({ prompt }))).toEqual({
+    affected: [],
+    descriptions: [{
+      docId: attached, summary: expect.any(String), keywords: ['lock-up'], version: null, date: null,
+    }],
+  });
+});
+
+test('the proof relates the two fixture revisions by their shown IDs', () => {
+  const first = 'doc_111111111111111111111111';
+  const second = 'doc_222222222222222222222222';
+  const unrelated = 'doc_333333333333333333333333';
+  const evidence = (id: string, name: string) => `BEGIN DOCUMENT TEXT ${id}\n`
+    + JSON.stringify({ places: [{ name }] }) + `\nEND DOCUMENT TEXT ${id}`;
+  const subject = evidence(first, FIRST_REVISION);
+  const other = evidence(second, SECOND_REVISION);
+  const side = evidence(unrelated, 'Side letter (draft).pdf');
+  const prompt = (candidates: string) =>
+    `Judge document relations.\n\nSubject:\n${subject}\n\nCandidates:\n${candidates}`;
+
+  expect(JSON.parse(standInScript({ prompt: prompt(`${side}\n${other}`) }))).toMatchObject({
+    same: [second], comparison: null,
+  });
+  expect(JSON.parse(standInScript({ prompt: prompt(side) }))).toMatchObject({ same: [], comparison: null });
 });

@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { documentDescription } from './documentReplies';
 import { markedAgainst } from './comparisonFixture';
 import { expect, it, vi } from 'vitest';
 import type { DocRecord } from '../../src/backend/documents';
@@ -10,7 +11,7 @@ function doc(docId: string, rel: string): DocRecord {
   return { docId, name: rel.split('/').pop()!, folder: ROOM, rel, hash: docId, size: 1, pages: 1 };
 }
 
-it('ranks indexed page matches and expands short names on the first read', async () => {
+it('ranks built-in synonyms and description keywords without expanding initials from paths', async () => {
   const { ai, add, docs, service } = rankingKit();
   const models = vi.spyOn(service, 'models');
   const complete = vi.spyOn(service, 'complete');
@@ -24,8 +25,12 @@ it('ranks indexed page matches and expands short names on the first read', async
   expect(await ai.rankDocuments!(DEAL, 'PPA')).toEqual(ok({ items: [
     { docId: 'supply', name: 'Exhibit A.pdf', folder: 'VDR/Contracts', rank: 1 },
   ], meaningIndex: null }));
-  const learned = resultValue(await ai.rankDocuments!(DEAL, 'NAP')).items;
-  expect(learned.map(({ docId }) => docId)).toEqual(['definition', 'protocol']);
+  const idsFor = async (query: string) =>
+    resultValue(await ai.rankDocuments!(DEAL, query)).items.map(({ docId }) => docId);
+  expect(await idsFor('NAP')).toEqual(['definition']);
+  const described = doc('described', 'Reference.pdf');
+  add({ ...described, ...documentDescription('Protocol reference', ['NAP']) }, ['Introduction']);
+  expect(await idsFor('NAP')).toEqual(['definition', 'described']);
   expect(models).not.toHaveBeenCalled();
   expect(complete).not.toHaveBeenCalled();
   expect(wanted).not.toHaveBeenCalled();

@@ -3,6 +3,7 @@
 import { mkdirSync, mkdtempSync, renameSync, rmSync } from 'node:fs';
 import path from 'node:path';
 import { afterAll, beforeAll, expect, test } from 'vitest';
+import { FIRST_REVISION, READ_REVISIONS, SECOND_REVISION } from '../cli/proof/documentScenario';
 import { buildProofProgram, profile, stopHostsUnder, until } from '../cli/proof/program';
 import { approved, done, startTeam, writeDataRoom, type Pc } from '../cli/proof/team';
 import { pdf, put } from '../e2e/kit';
@@ -26,24 +27,27 @@ const docsOf = async () => done(await pc.json('docs', '--deal', '1')).items as {
 test('draft versions are grouped into a family, linked, unlinked and the current one chosen', async () => {
   pc = profile(program.file, path.join(root, 'pc'));
   const vdr = writeDataRoom(root);
-  put(vdr, '02 Drafts/Credit Agreement v1.pdf', pdf('credit agreement draft one', 2));
-  put(vdr, '02 Drafts/Credit Agreement v2.pdf', pdf('credit agreement draft two', 2));
+  put(vdr, `02 Drafts/${FIRST_REVISION}`, pdf('credit agreement draft one', 2));
+  put(vdr, `02 Drafts/${SECOND_REVISION}`, pdf('credit agreement draft two', 2));
   put(vdr, '02 Drafts/Side letter (draft).pdf', pdf('side letter draft', 1));
   await startTeam(pc, root, vdr, 6);
   done(await pc.json('scan', 'docs', '--deal', '1'));
-  const family = done(await pc.json('families', '--deal', '1')).families.find(
-    (row: { name: string }) => row.name === 'credit agreement');
-  expect(family.drafts.map((draft: { path: string }) => path.basename(draft.path)).sort()).toEqual(
-    ['Credit Agreement v1.pdf', 'Credit Agreement v2.pdf']);
+  const byName = Object.fromEntries((await docsOf()).map((d) => [d.doc, d]));
+  const v1 = byName[FIRST_REVISION];
+  const v2 = byName[SECOND_REVISION];
+  done(await pc.json('ask', '--message', READ_REVISIONS, '--deal', '1'));
+  const findFamily = async () => done(await pc.json('families', '--document', v1.docId, '--deal', '1')).families[0];
+  const family = await until('the model to relate both revisions', findFamily, (row) => row?.drafts.length === 2);
+  const names = family.drafts.map((draft: { path: string }) => path.basename(draft.path));
+  expect([...names].sort()).toEqual([FIRST_REVISION, SECOND_REVISION]);
+  expect(family.name).toBe(names.join(' / '));
   expect(family.drafts[0].clues.map((clue: { kind: string }) => clue.kind)).toEqual(
     expect.arrayContaining(['File name', 'Folder', 'created', 'modified']));
-  const byName = Object.fromEntries((await docsOf()).map((d) => [d.doc, d]));
-  const v1 = byName['Credit Agreement v1.pdf'];
-  const v2 = byName['Credit Agreement v2.pdf'];
   done(await pc.json('set', 'current', '--doc', v1.docId, '--deal', '1'));
   const current = done(await pc.json('families', '--document', v1.docId, '--deal', '1')).families[0];
   expect(current.drafts.find((draft: { docId: string }) => draft.docId === v1.docId).current).toBe(true);
   done(await pc.json('unlink', 'docs', '--docs', JSON.stringify([v1.docId, v2.docId]), '--deal', '1'));
+  expect(await findFamily()).toBeUndefined();
   const side = byName['Side letter (draft).pdf'];
   done(await pc.json('link', 'docs', '--docs', JSON.stringify([v1.docId, side.docId]), '--deal', '1'));
   const linked = done(await pc.json('families', '--document', side.docId, '--deal', '1')).families[0];

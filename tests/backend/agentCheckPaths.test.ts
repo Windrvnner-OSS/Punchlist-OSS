@@ -5,6 +5,7 @@ import { treeKit } from '../../src/backend/agentTreeKit';
 import { ATTACHED, roomPath, shownPath } from '../../src/backend/roomPath';
 import type { DocRecord } from '../../src/backend/documents';
 import { NOT_GIVEN } from './reviewKit';
+import { documentDescription, sameDocument } from './documentReplies';
 import { fenced } from './fence';
 import { ITEM, rec, kitWith, question, agent, folder, find, answerOf, resultOf } from './agentCheckToolsKit';
 
@@ -15,6 +16,8 @@ describe('a check run', () => {
       { ...rec(11, 'd2/office/new.pdf'), folder: ATTACHED, name: 'SPA v2.pdf' },
       { ...rec(12, 'd2/laptop/other.pdf'), folder: ATTACHED, name: 'SPA v2.pdf' },
     ];
+    Object.assign(records[0], documentDescription('First revision'), { relations: sameDocument(records[1].docId) });
+    Object.assign(records[1], documentDescription('Second revision'));
     const where = (record: DocRecord) => shownPath(record, 'Attachments');
     const { kit, seen } = kitWith((turn, seen) => {
       if (turn === 1) return tool;

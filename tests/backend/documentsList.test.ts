@@ -1,3 +1,4 @@
+import { documentDescription, sameDocument } from './documentReplies';
 import { describe, it, expect } from 'vitest';
 import path from 'node:path';
 import fs from 'node:fs';
@@ -145,9 +146,12 @@ describe('the folder shown for an attached place (#1678)', () => {
     const { root } = room();
     const a = pc(root, 'office');
     const first = val(await a.docs.attach('d1', { name: 'SPA v1.pdf', bytes: pdf('spa march') }));
-    val(await a.docs.attach('d1', { name: 'SPA v2.pdf', bytes: pdf('spa april') }));
+    const second = val(await a.docs.attach('d1', { name: 'SPA v2.pdf', bytes: pdf('spa april') }));
+    a.docs.describe('d1', first.docId, documentDescription('First revision'));
+    a.docs.describe('d1', second.docId, documentDescription('Second revision'));
+    a.docs.relate('d1', first.docId, sameDocument(second.docId));
     const drafts = val(await a.docs.drafts('d1', first.docId));
-    expect(drafts.length).toBeGreaterThan(0);
+    expect(drafts.map((draft) => draft.docId).sort()).toEqual([first.docId, second.docId].sort());
     for (const d of drafts) expect(d.folder).toBe(ATTACHED_ROOM);
   });
 
@@ -220,6 +224,9 @@ describe('the attached folder when a data-room folder has the same name (#1678)'
 
   it('tells the data-room folder and the attached one apart in places, list and drafts', async () => {
     const a = await clashing('Attachments');
+    a.docs.describe('d1', 'doc_2', documentDescription('First revision'));
+    a.docs.describe('d1', 'doc_3', documentDescription('Second revision'));
+    a.docs.relate('d1', 'doc_2', sameDocument('doc_3'));
     expect(val(await a.docs.places('d1', 'doc_1')).map((p) => p.folder)).toEqual(['Attachments/Legal']);
     expect(val(await a.docs.places('d1', 'doc_2')).map((p) => p.folder)).toEqual([IN_APP]);
     const listed = val(await a.docs.list!('d1'));

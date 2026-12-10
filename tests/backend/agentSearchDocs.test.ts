@@ -11,6 +11,8 @@ import { StandInService } from '../../src/backend/service';
 import { StoreKeeper } from '../../src/backend/storeKeeper';
 import { memRepo, Mem } from '../adapters/memRepo';
 import { tooLong } from '../../src/backend/limits';
+import { documentDescription, sameDocument } from './documentReplies';
+import { markedAgainst } from './comparisonFixture';
 import type { DocRecord } from '../../src/backend/documents';
 
 type Call = { model: string; system?: string; prompt: string };
@@ -20,12 +22,18 @@ const doc = (n: number, name: string): DocRecord =>
   ({ docId: `doc_${String(n).padStart(24, '0')}`, hash: 'h', name, folder: 'vdr', rel: name, size: 1, pages: 4 });
 const two = (i: number) => String(i).padStart(2, '0');
 /** 30 turbine warranties, a blackline of one of them, and 30 permits that share no word with the query */
-const roomWith = (blacklined: string): DocRecord[] => [
-  ...Array.from({ length: 30 }, (_v, i) => doc(i + 1, `Turbine warranty ${two(i + 1)}.pdf`)),
-  doc(31, `Turbine warranty ${blacklined} (blackline).pdf`),
-  ...Array.from({ length: 30 }, (_v, i) => doc(i + 40, `Permit ${two(i + 1)}.pdf`)),
-];
-const ROOM = roomWith('05');
+function roomWith(revisedNumber: number): DocRecord[] {
+  const warranties = Array.from({ length: 30 }, (_v, i) => doc(i + 1, `Turbine warranty ${two(i + 1)}.pdf`));
+  const revised = warranties[revisedNumber - 1];
+  const comparison = {
+    ...doc(31, `Turbine warranty ${two(revisedNumber)} (blackline).pdf`),
+    ...documentDescription('Comparison against an unavailable original'),
+    relations: markedAgainst(revised),
+  };
+  Object.assign(revised, documentDescription('Clean revised warranty'));
+  return [...warranties, comparison, ...Array.from({ length: 30 }, (_v, i) => doc(i + 40, `Permit ${two(i + 1)}.pdf`))];
+}
+const ROOM = roomWith(5);
 const isTurn = (c: Call) => !!c.system?.includes('You work in turns');
 const isPick = (c: Call) => c.prompt.includes('Which of them should be read');
 const isRead = (c: Call) => c.prompt.startsWith('Documents:\n');
@@ -103,7 +111,7 @@ describe('searching documents from the chat, a page at a time', () => {
   }, 60_000);
 
   it('never splits a blackline from its clean draft across pages: the pair starts the next page', async () => {
-    const s = setupIn(roomWith('08'), [docs(), docs(2)]);
+    const s = setupIn(roomWith(8), [docs(), docs(2)]);
     expect((await s.ai.answer(ask('Hello'))).ok).toBe(true);
     const [first, second] = s.reads.slice(-2).map(names);
     const warranty = (x: string) => `Turbine warranty ${x}.pdf`;
@@ -256,9 +264,11 @@ it('keeps draft families and secondary presentation within the scored segment', 
     doc(102, 'Credit Agreement (draft 2).pdf'),
     doc(103, 'Credit Agreement (draft 3).pdf'),
   ];
+  for (const draft of clean) Object.assign(draft, documentDescription('Credit agreement revision'));
+  clean[0].relations = sameDocument(clean[1].docId, clean[2].docId);
   const blacklines = [
     doc(104, 'Guarantee blackline.pdf'), doc(105, 'Lease blackline.pdf'), doc(106, 'Side letter blackline.pdf'),
-  ];
+  ].map((record) => ({ ...record, ...documentDescription('Marked comparison'), relations: markedAgainst() }));
   const ties = [doc(109, 'A side memo.pdf'), doc(108, 'A side memo.pdf')];
   const ordinary = doc(107, 'Credit Summary.pdf');
   const room = [...ROOM, ...clean, ...blacklines, ...ties, ordinary];
