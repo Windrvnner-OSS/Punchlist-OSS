@@ -1,3 +1,5 @@
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -5,6 +7,7 @@ import { expect, test, TestRunner, vi } from 'vitest';
 import { processRunning } from '../../../src/backend/processIdentity';
 import { expected } from '../../../src/domain/errors';
 import { startCli } from '../../host/cliProofStopKit';
+import { childClosed, childDeadline, childGroup } from '../../processChild';
 import { profile } from './program';
 
 function signal(pid: number, value: NodeJS.Signals | 0) {
@@ -51,7 +54,8 @@ posix.each(['ordinary', 'terminal', 'started CLI'])('%s timeout kills a descenda
   const grandchild = path.join(folder, 'grandchild.cjs');
   const pidFile = path.join(folder, 'pid');
   writeFileSync(parent, `
-    require('node:child_process').spawn(process.execPath, [${JSON.stringify(grandchild)}], { stdio: 'inherit' }).unref();
+    const { spawn } = require('node:child_process');
+    spawn(process.execPath, [${JSON.stringify(grandchild)}], { stdio: 'inherit' }).unref();
   `);
   writeFileSync(grandchild, `
     require('node:fs').writeFileSync(${JSON.stringify(pidFile)}, String(process.pid));
@@ -71,5 +75,36 @@ posix.each(['ordinary', 'terminal', 'started CLI'])('%s timeout kills a descenda
     clock.mockRestore();
     if (existsSync(pidFile)) signal(Number(readFileSync(pidFile, 'utf8')), 'SIGKILL');
     rmSync(folder, { recursive: true, force: true });
+  }
+});
+
+posix('deadline releases pipes still held by a detached descendant after its launcher exits', async () => {
+  const launcher = spawn(process.execPath, ['-e', `
+    const worker = require('node:child_process').spawn(
+      process.execPath, ['-e', 'setInterval(() => {}, 100)'], { detached: true, stdio: 'inherit' },
+    );
+    console.log(worker.pid);
+    worker.unref();
+  `], { ...childGroup, stdio: 'pipe' });
+  let workerPid = '';
+  launcher.stdout.on('data', (chunk) => { workerPid += chunk; });
+  const closed = childClosed(launcher);
+  const outcome = childDeadline(launcher, closed, 'review pipe holder', 450).then(
+    () => 'unexpected success',
+    (error: Error) => error.message,
+  );
+  let watchdog: ReturnType<typeof setTimeout> | undefined;
+  try {
+    await once(launcher, 'exit');
+    const pending = new Promise<string>((resolve) => { watchdog = setTimeout(() => resolve('still pending'), 900); });
+    expect(await Promise.race([outcome, pending])).toMatch(
+      /Timed out waiting for review pipe holder.*descendant may still hold the pipes/,
+    );
+    expect(launcher.stdio.filter(Boolean).every((stream) => stream?.destroyed)).toBe(true);
+    expect(signal(Number(workerPid), 0)).toBe(true);
+  } finally {
+    clearTimeout(watchdog);
+    if (workerPid.trim()) signal(Number(workerPid), 'SIGKILL');
+    for (const stream of launcher.stdio) stream?.destroy();
   }
 });

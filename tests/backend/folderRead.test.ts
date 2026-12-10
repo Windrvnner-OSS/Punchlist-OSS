@@ -21,7 +21,7 @@ vi.mock('../../src/control', async (original) => {
 import { tooLong } from '../../src/backend/limits';
 import type { DocRecord } from '../../src/backend/documents';
 import { folderKey, foldersOf, matchFolders } from '../../src/backend/folderList';
-import { type Call, ask, attached, doc, fixedRoom, listed, room, setup } from './folderReadKit';
+import { type Call, ask, attached, doc, listed, room, setup } from './folderReadKit';
 import { expectFencedEvidence, fenced } from './fence';
 
 describe('which folder a name means', () => {
@@ -517,7 +517,7 @@ describe('a folder read is bounded by the model\'s room (#480)', () => {
     const recs = Array.from({ length: count }, (_v, i) => doc(`Permits/Permit ${String(i + 1).padStart(4, '0')}.pdf`));
     const turn = (_c: Call, k: number) =>
       k === 1 ? { tool: 'folder', folder: 'permits', lookFor: 'expiry' } : { text: 'ok', sources: [] };
-    const s = setup(recs, turn, { folderDocs: 10_000, reads: everyDocumentSays, docs: fixedRoom(recs) });
+    const s = setup(recs, turn, { folderDocs: 10_000, reads: everyDocumentSays });
     expect((await s.ai.answer(ask('Review the permits folder'))).ok).toBe(true);
     const { full, places, over } = handed(s.turns[1].prompt);
     expect(full + places + over).toBe(count / 8);

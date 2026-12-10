@@ -1,10 +1,6 @@
 // @vitest-environment node
 import { processDeadlines } from '../setup/processDeadlines';
-import { readdirSync, readFileSync } from 'node:fs';
-import path from 'node:path';
-import { expect, onTestFinished, test, vi } from 'vitest';
-import { memFolder } from '../adapters/memFolder';
-import { nodeFolder } from '../../src/backend/nodeFolder';
+import { expect, test, vi } from 'vitest';
 import { RequestDraft } from '../../src/app/commands/drafts';
 import { SetResponse } from '../../src/app/commands/questions';
 import { runDraftAll } from '../../src/app/actions/draftAll';
@@ -17,30 +13,6 @@ import { base, fixture, seed } from '../host/hostLifecycleHarness';
 import { seedPortfolio } from '../host/hostLifecyclePortfolio';
 import { portfolioQuestions } from '../fixtures/portfolioQuestions';
 import { processTimeout } from '../deadlines';
-
-const recordFolders = new Map<string, ReturnType<typeof memFolder>>();
-
-vi.mock(import('../../src/backend/nodeFolder'), async (original) => {
-  const actual = await original();
-  return {
-    ...actual,
-    nodeFolder(...args: Parameters<typeof nodeFolder>) {
-      const folder = actual.nodeFolder(...args);
-      const records = recordFolders.get(args[0]);
-      // A substituted folder must not read journal bytes through the disk adapter.
-      return records ? { ...folder, ...records, readChanged: undefined } : folder;
-    },
-  };
-});
-
-/** Keep the real two-PC history, but don't test thousands of physical flushes in a Draft All behavior test. */
-function memoryRecords(directory: string) {
-  const folder = memFolder();
-  for (const entry of readdirSync(directory, { withFileTypes: true })) {
-    if (entry.isFile()) folder.write(entry.name, readFileSync(path.join(directory, entry.name), 'utf8'));
-  }
-  recordFolders.set(directory, folder);
-}
 
 async function portfolio(options: ReturnType<typeof fixture>) {
   const peer = fixture();
@@ -62,9 +34,8 @@ async function portfolio(options: ReturnType<typeof fixture>) {
 test('draft all protects saved responses and reaches the last eligible portfolio question', async () => {
   const options = fixture();
   const before = await portfolio(options);
-  onTestFinished(() => { recordFolders.clear(); });
-  memoryRecords(options.folder);
-  memoryRecords(options.install.places().localPath);
+  expect(before.questions).toHaveLength(2376);
+  expect(before.questions.filter(({ conflict }) => conflict)).toHaveLength(101);
   const answer = 'The required conditions are stated in the credit agreement.';
   const sources = [{ doc: 'Credit agreement.pdf', loc: 'p. 2', docId: 'credit-agreement' }];
   const draft = vi.fn(async (_request: { questionId: string }) =>

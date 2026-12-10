@@ -109,6 +109,20 @@ function writeCases(folder: string) {
   `);
 }
 
+function expectRegistrationOrder(output: string) {
+  const names = [
+    'alias', 'destructured', 'imported options', 'object alias', 'computed key', 'array each 1', 'array each 2',
+    'tagged each 1', 'tagged each 2', 'as const', 'helper', 'nested inherited', 'extended',
+    'concurrent', 'skipped', 'fails padded',
+  ];
+  let previous = -1;
+  for (const name of names) {
+    const found = output.indexOf(`> ${name}: test timeout`);
+    expect(found, name).toBeGreaterThan(previous);
+    previous = found;
+  }
+}
+
 test.each([true, false])('the real shard rejects padded deadlines (isolation: %s)', async (isolated) => {
   mkdirSync('out/gate', { recursive: true });
   const root = mkdtempSync(path.resolve('out/gate/deadline-probe-'));
@@ -156,17 +170,7 @@ test.each([true, false])('the real shard rejects padded deadlines (isolation: %s
     expect(output).toContain('suite hooks > beforeEach #1: hook timeout 38000 ms');
     expect(output).not.toContain('restored: test timeout');
     expect(output).not.toContain('expected 60000 to be 4999');
-    const names = [
-      'alias', 'destructured', 'imported options', 'object alias', 'computed key', 'array each 1', 'array each 2',
-      'tagged each 1', 'tagged each 2', 'as const', 'helper', 'nested inherited', 'extended',
-      'concurrent', 'skipped', 'fails padded',
-    ];
-    let previous = -1;
-    for (const name of names) {
-      const found = output.indexOf(`> ${name}: test timeout`);
-      expect(found, name).toBeGreaterThan(previous);
-      previous = found;
-    }
+    expectRegistrationOrder(output);
   } finally {
     rmSync(root, { force: true, recursive: true });
   }
