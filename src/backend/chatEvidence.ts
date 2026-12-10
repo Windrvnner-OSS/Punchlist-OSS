@@ -6,7 +6,7 @@ import type { EvidenceDocuments } from './evidenceSelection';
 import { selectEvidence } from './evidenceSelection';
 import type { ConfirmPresent } from './presentSources';
 
-type ChatSource = { dealId: string; docId: string; name: string };
+type ChatSource = { dealId: string; docId: string; name: string; reason?: string };
 
 export async function explicitChatDocuments(
   docs: EvidenceDocuments & { confirmPresent?: ConfirmPresent }, dealId: string, ids: string[],
@@ -37,9 +37,9 @@ function collectChatAttachments(
   }
   for (const { docId, name, reason } of planned.missing) {
     const shown = name === docId ? names?.[docId] ?? name : name;
-    out.missing.push(shown);
+    out.missing.push(reason ? `${shown}: ${reason}` : shown);
     if (reason) out.unavailable.push(`${shown}: ${reason}`);
-    out.sources.push({ dealId, docId, name: shown });
+    out.sources.push({ dealId, docId, name: shown, reason });
   }
 }
 
@@ -64,6 +64,6 @@ export function chatTextWithOmissions(text: string, sources: ChatSource[], read:
     dealId, rec: { docId },
   })));
   if (!unread.length) return text;
-  const omitted = [...new Set(unread.map(({ name }) => name))].join('; ');
+  const omitted = [...new Set(unread.map(({ name, reason }) => (reason ? `${name}: ${reason}` : name)))].join('; ');
   return [text, `Explicit documents not read: ${omitted}`].filter(Boolean).join('\n\n');
 }

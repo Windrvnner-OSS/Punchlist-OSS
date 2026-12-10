@@ -1,8 +1,8 @@
 import type { Store } from './store';
 import type { Question, Source } from '../domain/model';
-import { draftCitationStart, markerPieces, withoutAbsentMarkers } from '../domain/cite';
+import { draftCitationStart, withoutAbsentMarkers } from '../domain/cite';
 import { sourceKey } from '../backend/presentSources';
-import { checkPlacedSources } from '../backend/presentCitations';
+import { checkPlacedSources, renumberPlacedMarkers } from '../backend/presentCitations';
 import { noted } from '../ports/errorNotes';
 
 /** New outputs share the citation acceptance check. Existing records keep their citations (#417). */
@@ -26,16 +26,6 @@ export async function outputResponseCitations(store: Store, dealId: string, ques
     for (const [index, source] of sources.entries()) {
       if (!gone.has(sourceKey(source.dealId ?? dealId, source.docId))) kept.set(index + 1, kept.size + 1);
     }
-    return [question.id, response.slice(0, first) + projectMarkers(response.slice(first), sources.length, kept)];
+    return [question.id, response.slice(0, first) + renumberPlacedMarkers(response.slice(first), sources.length, kept)];
   }));
-}
-
-function projectMarkers(response: string, count: number, kept: ReadonlyMap<number, number>): string {
-  let projected = '';
-  for (const { text, ref } of markerPieces(response, count, true)) {
-    if (ref === undefined) projected += text;
-    else if (kept.has(ref)) projected += `[${kept.get(ref)}]`;
-    else projected = projected.replace(/[ \t]$/, '');
-  }
-  return projected;
 }

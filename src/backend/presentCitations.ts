@@ -76,7 +76,7 @@ export function presentPlacedText(
   };
 }
 
-function renumberPlacedMarkers(paragraph: string, count: number, keep: ReadonlyMap<number, number>): string {
+export function renumberPlacedMarkers(paragraph: string, count: number, keep: ReadonlyMap<number, number>): string {
   const pieces = markerPieces(paragraph, count, true);
   let written = '';
   for (const [position, { text, ref }] of pieces.entries()) {
