@@ -156,8 +156,8 @@ export function publishExclusiveBytes(
     stageAndPlace(name, bytes, place, path.join(dir, 'sealed-working'), () => !published);
     flushPublishedDirectory(dir);
   } catch (error) {
-    // A name over 255 ASCII characters breaks the component limit on every platform, whichever code the
-    // disk reports (Windows reports ENOENT from the copy fallback).
+    // A name over 255 ASCII characters exceeds the component limit on every platform. Windows reports
+    // ENOENT from the copy fallback, so the length decides, not the error code.
     const limit = !/[^\x00-\x7f]/.test(name) && name.length > 255 ? ' (name limit 255)' : '';
     const phase = published ? 'after' : 'before';
     const failure = new BytePlacementError(phase, error, shortLength, held);
