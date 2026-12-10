@@ -1,7 +1,8 @@
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { posix, win32 } from 'node:path';
 import type { ImportFile } from '../app/importFile';
 import { fail, invalid, notFound, ok, type Result } from '../domain/result';
+import { beginSha256 } from '../domain/sha256';
 import { FILE_CHUNK_BYTES } from './socketFrames';
 
 export type FileGrant = string;
@@ -16,9 +17,9 @@ function stagedFile({ name, chunks, received }: Staging): ImportFile {
     name,
     get contentHash() {
       if (contentHash !== undefined) return contentHash;
-      const hash = createHash('sha256');
+      const hash = beginSha256();
       for (const chunk of chunks) hash.update(chunk);
-      contentHash = hash.digest('hex');
+      contentHash = hash.digest();
       return contentHash;
     },
     async arrayBuffer() {

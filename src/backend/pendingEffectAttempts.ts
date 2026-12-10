@@ -1,19 +1,19 @@
 import { expected } from '../domain/errors';
 import { errorChainTextWithModel } from '../domain/result';
+import { sha256 } from '../domain/sha256';
 import { noted } from '../ports/errorNotes';
 import type { FollowUpStatus } from '../ports/conversations';
 import type { nodeFolder } from './nodeFolder';
 import { sealSave, type SealedSave } from './sealedSave';
-import { hashBytes } from './verifiedDocumentBytes';
 
 type Folder = Pick<ReturnType<typeof nodeFolder>, 'publishExclusiveBytes' | 'readPublishedBytes' | 'removeDurable'>;
 
 const attemptName = (claim: SealedSave) => `effect-attempt.${claim.saveId}`;
 
 export function effectClaim(save: SealedSave, effect: string, generation = 0) {
-  const key = hashBytes(Buffer.from(JSON.stringify([save.saveId, effect])));
+  const key = sha256(JSON.stringify([save.saveId, effect]));
   const id = generation === 0 ? key :
-    hashBytes(Buffer.from(JSON.stringify(['effect-generation', key, generation])));
+    sha256(JSON.stringify(['effect-generation', key, generation]));
   return sealSave('effect', save.scope, id, [], Buffer.from(effect));
 }
 
