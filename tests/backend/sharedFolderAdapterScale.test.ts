@@ -4,11 +4,11 @@ import { expect, it, vi } from 'vitest';
 import { publishedName, readSealedSave, sealSave } from '../../src/backend/sealedSave';
 import { SharedFolderAdapter } from '../../src/backend/sharedFolderAdapter';
 import { documentJournal } from '../../src/backend/documentJournal';
-import { fixture, save } from './sharedFolderAdapterKit';
 import { processTimeout, waitedTestTimeout } from '../deadlines';
 
-// Removing 20,000 real files in the cleanup hook takes longer than the default hook deadline on Windows.
+// Set the deal-scale cleanup deadline before the kit registers its hook and captures the timeout.
 vi.setConfig({ hookTimeout: processTimeout });
+const { fixture, save } = await import('./sharedFolderAdapterKit');
 
 function measuredFolder(folder: ReturnType<typeof fixture>['folder']) {
   let reads = 0;
