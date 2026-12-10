@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { sha256 } from '../domain/sha256';
 import fs from 'node:fs';
 import path from 'node:path';
 import { notedUnless } from '../ports/errorNotes';
@@ -97,5 +97,5 @@ export async function walk(dir: string, failed?: { dir: string; code: string }[]
 /** Fingerprint of the paths, sizes and times from one listing (#1800). */
 export function listingPrint(files: (FileStat & Pick<Listed, 'rel' | 'birthtimeMs'>)[]): string {
   const lines = files.map((file) => `${file.rel}\u0000${statKey(file)}\u0000${file.birthtimeMs ?? 0}`);
-  return createHash('sha256').update(lines.join('\n')).digest('hex').slice(0, 32);
+  return sha256(lines.join('\n'), 'hex', 32);
 }
