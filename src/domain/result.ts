@@ -53,7 +53,7 @@ export type Failure =
   | { kind: 'notFound'; message: string; recordId?: string; reason?: 'memoryTopic' }
   // a business rule said no; `versions`: it is because a choice between versions is open
   | {
-    kind: 'rejected'; message: string; versions?: true; reason?: Reason | 'quota'; cause?: string;
+    kind: 'rejected'; message: string; versions?: true; reason?: Reason | 'quota' | 'notInPreview'; cause?: string;
     stale?: StaleValues; versionConflict?: VersionConflict;
     matches?: { id: string; name: string }[];
   }

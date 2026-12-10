@@ -4,8 +4,12 @@
 import { expect, it, vi } from 'vitest';
 import { PreviewChecklistImport } from '../../src/app/actions/checklistImport';
 import { ReadChecklistImport } from '../../src/app/actions/checklistRead';
-import { ok } from '../../src/domain/result';
+import { fail, ok } from '../../src/domain/result';
 import type { LineRead } from '../../src/domain/listRead';
+import { installErrorNotes } from '../../src/ports/errorNotes';
+import { auditScale } from '../fixtures/auditScale';
+import { deferred } from '../fixtures/deferred';
+import { portfolioQuestions } from '../fixtures/portfolioQuestions';
 import { recoveryApp } from './recoveryKit';
 import { failingAtStop, hungModel, inRequest } from './stopStandIn';
 
@@ -68,4 +72,57 @@ it('keeps a comparison\'s provider failure that lands as the caller stops in the
   caller.abort(new Error('The connection closed'));
   const result = await preview;
   expect(result).toMatchObject({ ok: true, value: { errors: { same: { message: said } } } });
+});
+
+it('drains a throwing review and records the other throw and returned refusal', async () => {
+  const store = await listApp();
+  const portfolio = portfolioQuestions();
+  const requests = auditScale((index) => portfolio[index]
+    ?? `Include the holding company records as well. ${portfolio[index - portfolio.length]}`);
+  store.services.ai.readList = async () => ok({
+    lines: requests.map((_, index) => ({ n: index + 1, k: 'item' })),
+  });
+  const primary = deferred<never>();
+  const later = deferred<never>();
+  const seen = vi.fn();
+  store.services.ai.sameMeaning = async () => primary.promise;
+  store.services.ai.reword = async (input) => {
+    seen(input.items);
+    return later.promise;
+  };
+  store.services.ai.matchWorkstreams = async () => fail({
+    kind: 'rejected', message: 'Workstream matching refused', cause: 'Fixture model: réponse refusée\nsecond line',
+  });
+  const notes: string[] = [];
+  installErrorNotes(({ what, text: note }) => {
+    if (what !== 'watching a model call that failed') notes.push(note);
+  });
+  try {
+    const finished = vi.fn();
+    const review = PreviewChecklistImport.run(store, {
+      layer: 'broad', text: requests.join('\n'), askReword: true, askSame: true,
+    }).finally(finished);
+    await vi.waitFor(() => expect(seen).toHaveBeenCalledTimes(1));
+    const [submitted] = seen.mock.calls[0];
+    expect(submitted).toHaveLength(2400);
+    expect([submitted[0], submitted[1199], submitted[2399]]).toEqual([
+      'Provide the executed EPC contract for Contoso Solar, with all amendments and change orders (for FY2024).',
+      'Provide the decommissioning plan and bond for Northwind Solar (for the construction period).',
+      'Include the holding company records as well. Describe any liquidated damages paid or claimed under the '
+        + 'Wingtip Wind construction contract (for FY2024).',
+    ]);
+    primary.reject(new Error('Comparison failed', { cause: 'Fixture model: comparaison impossible' }));
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    expect(finished).not.toHaveBeenCalled();
+    later.reject(new Error('Rewording failed', { cause: 'Fixture model: texte invalide\nsecond line' }));
+    expect(await review).toMatchObject({
+      ok: false, error: { message: 'Comparison failed: Fixture model: comparaison impossible' },
+    });
+    expect(notes).toEqual([
+      'Rewording failed: Fixture model: texte invalide\nsecond line',
+      'Workstream matching refused: Fixture model: réponse refusée\nsecond line',
+    ]);
+  } finally {
+    installErrorNotes(undefined);
+  }
 });

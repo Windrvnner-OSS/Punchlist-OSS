@@ -17,12 +17,13 @@ import {
 import { sameWording, earlierRewordings } from '../domain/checklistImport';
 import { WORKSTREAMS } from '../domain/model';
 import type { AiService } from '../ports';
+import { noteSecondary } from '../ports/secondaryErrors';
 import type { Capabilities } from './capabilities';
 import {
   askedItems, planWorkstreams, withWorkstreams, type WorkstreamPlan, type WorkstreamReply,
 } from './checklistWorkstreams';
 import type { ChecklistChoices } from './checklistChoices';
-import { ok, fail, failureText, notFound, rejected, type Failure, type Result } from '../domain/result';
+import { ok, fail, failureText, notFound, rejected, resultError, type Failure, type Result } from '../domain/result';
 import type { Plan } from './command';
 import type { ListTarget } from './checklistReview';
 
@@ -88,15 +89,13 @@ async function bringInDeal(store: Store, dealId: string, result: BringInResult) 
   if (groups.length) {
     const grouped = await store.dispatch(RegroupDealItems, { dealId, groups }, { quiet: true });
     if (grouped.ok) result.opIds.push(grouped.value.opId);
-    // biome-ignore lint/plugin: render-error allowance, area PR 6
-    else miss(grouped.error.message);
+    else miss(failureText(grouped.error));
   }
   const wanted = missingItems(store.get(), deal);
   if (!wanted.length) return;
   const added = await store.dispatch(AddDealItems, { dealId, items: wanted }, { quiet: true });
   if (!added.ok) {
-    // biome-ignore lint/plugin: render-error allowance, area PR 6
-    miss(added.error.message);
+    miss(failureText(added.error));
     return;
   }
   result.opIds.push(added.value.opId);
@@ -277,9 +276,20 @@ async function requestChecklistReview(store: Store, plan: ReviewPlan) {
     return await Promise.all(calls);
   } catch (error) {
     // A thrown request does not release the review while its parallel request is still in flight.
-    await Promise.allSettled(calls);
+    const outcomes = await Promise.allSettled(calls);
+    noteSecondary(otherReviewFailures(outcomes, error), 'finishing other checklist review requests');
     throw error;
   }
+}
+
+/** The thrown failure stays with the caller. Stop cuts are not additional failures (#2009). */
+function otherReviewFailures(outcomes: PromiseSettledResult<Result<unknown> | null>[], primary: unknown) {
+  const first = outcomes.findIndex((outcome) => outcome.status === 'rejected' && Object.is(outcome.reason, primary));
+  return outcomes.flatMap((outcome, index) => {
+    if (outcome.status === 'rejected') return index === first ? [] : [outcome.reason];
+    const reply = outcome.value;
+    return reply && !reply.ok && !cutByStop(reply) ? [resultError(reply.error)] : [];
+  });
 }
 
 type ReviewPlan = ReturnType<typeof checklistReviewPlan>;
