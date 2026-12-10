@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { expect, it } from 'vitest';
-import { completeMemoRisk } from '../../src/backend/ai';
+import { completeMemoRisk } from '../../src/backend/memoRiskCitations';
 import { ask, deal, doc, finding, setup, val } from './reviewKit';
 
 const credit = doc(1, 'Credit Agreement.docx', { pages: 3 });

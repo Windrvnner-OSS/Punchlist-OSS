@@ -141,18 +141,18 @@ const everyDocumentSays = (c: Call) => {
   return { text: text.join(' '), sources: l.map((x) => ({ doc: x.tag, page: 1, quote: 'expires in 2030' })) };
 };
 
-describe('reading a whole folder from the chat', () => {
-  /** the grid permit's tag, as the batch that read it gave it, and a stand-in that finds the expiry in it alone */
-  const gridReads = (seen: { tag?: string }) => (call: Call) => {
-    const permit = listed(call).find((entry) => entry.path.endsWith('Interconnection permit.pdf'));
-    if (!permit) return { text: '', sources: [] };
-    seen.tag = permit.tag;
-    return {
-      text: 'It expires on March 1, 2031. [^1]',
-      sources: [{ doc: permit.tag, page: 1, quote: 'expires on March 1, 2031' }],
-    };
+/** Report the grid permit's expiry and keep its tag from the batch that read it. */
+const gridReads = (seen: { tag?: string }) => (call: Call) => {
+  const permit = listed(call).find((entry) => entry.path.endsWith('Interconnection permit.pdf'));
+  if (!permit) return { text: '', sources: [] };
+  seen.tag = permit.tag;
+  return {
+    text: 'It expires on March 1, 2031. [^1]',
+    sources: [{ doc: permit.tag, page: 1, quote: 'expires on March 1, 2031' }],
   };
+};
 
+describe('reading a whole folder from the chat', () => {
   it.each([1, 3, 6])('reads %i batches of a folder at the same time, as limits.folderAtOnce says', async (atOnce) => {
     setting.folderAtOnce = atOnce;
     const { all } = room();

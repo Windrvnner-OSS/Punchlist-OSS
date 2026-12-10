@@ -1,6 +1,5 @@
-import { nameCanon, namesMatch } from '../../src/domain/names';
-import { workstreamLabel } from '../../src/domain/order';
-import { cited, plainCited, type Cited } from '../../src/domain/citedValue';
+import { namesMatch } from '../../src/domain/names';
+import { plainCited } from '../../src/domain/citedValue';
 import { citedParagraphsFromModel, pageOf, renderPieces } from '../../src/domain/cite';
 import { candidates, ruleFrom, rewrite, topsOf, under, key as pathKey, type Rule, deeper } from '../../src/domain/relink';
 import { ulid } from 'ulid';
@@ -17,6 +16,7 @@ import { mockProgress } from './mockProgress';
 import { mockSheetPage } from './mockSheetPage';
 import { mockFindingSeeds } from './mockFindingSeeds';
 import { mockTableReading, mockTextReads } from './mockListRead';
+import { bestDraftFinding, mockBlacklineAnswer, mockRisks } from './mockCitedFindings';
 import { noted } from '../../src/ports/errorNotes';
 
 const noSearchHit = { status: 'none' as const, text: '', sources: [] };
@@ -331,31 +331,7 @@ export const mockAi = (opts: MockOptions = {}, repo?: Repository): AiService => 
       if (namesMatch(name, 'Technical') || namesMatch(name, 'Commercial')) return 'High' as const;
       return namesMatch(name, 'Legal') ? 'Medium' as const : 'Low' as const;
     };
-    // Group findings once by workstream and keep their order within each group.
-    const label = (finding: { workstream: string }) => workstreamLabel(finding.workstream);
-    const canon = nameCanon(fs.map(label));
-    const groups = new Map<string, typeof fs>();
-    for (const finding of fs) {
-      const workstream = canon(label(finding));
-      const group = groups.get(workstream);
-      if (group) group.push(finding);
-      else groups.set(workstream, [finding]);
-    }
-    const risks = [...groups.values()].map((these) => {
-      const sources: any[] = [];
-      const body: string[] = [];
-      for (const finding of these) {
-        const offset = sources.length;
-        sources.push(...(finding.sources ?? []));
-        const first: Cited = (finding.body ?? [])
-          .find((paragraph: Cited) => plainCited(paragraph).trim()) ?? finding.title;
-        const shifted = typeof first === 'string' ? first : cited(first.map((part) =>
-          typeof part !== 'string' && 'cite' in part && offset
-            ? { cite: part.cite + offset, before: part.before } : part));
-        body.push(renderPieces(shifted));
-      }
-      return { title: these[0].title, findings: these.map((f) => f.id), body, sources };
-    });
+    const risks = mockRisks(fs);
     return { summary: fs.length ? [`${fs.length} open finding${fs.length === 1 ? '' : 's'} on the deal.`] : [], ratings: Object.fromEntries(fs.map((f) => [f.id, rating(f.workstream)])), risks };
   }),
   gaps: (dealId) => gate(opts, 'gaps', async () => (await mockChecklist(repo, dealId)).filter((r) => r.result === 'gap').map((r) => ({ title: r.text }))),
@@ -404,18 +380,8 @@ export const mockAi = (opts: MockOptions = {}, repo?: Repository): AiService => 
       if (f) return { text: /question|draft/i.test(i.message) ? asked : said, sources: f.sources || [] };
     }
     if (!fs.length) return { text: `Nothing in the documents indexed for this deal answers “${i.message}” yet.`, sources: [] };
-    // a question about what changed reads the credit agreement's blackline with its clean draft: the blackline's page is the model's reading
     if (/blackline|redline|what changed/i.test(i.message)) {
-      const clean = 'Credit agreement (draft 1).pdf';
-      const blackline = 'Credit agreement (blackline).pdf';
-      return {
-        text: 'The blackline shows the lock-up moved from 1.20x to 1.25x. [^1] '
-          + 'The clean draft sets it at 1.25x. [^2]',
-        sources: [
-          { doc: blackline, loc: 'p. 12', docId: mockDocId(i.dealId, blackline), reading: true as const },
-          { doc: clean, loc: 'p. 142', docId: mockDocId(i.dealId, clean) },
-        ],
-      };
+      return mockBlacklineAnswer(i.dealId, mockDocId);
     }
     if (/biggest|issues|outstanding|contradict/i.test(i.message)) return { text: `The findings that matter most: ${fs.slice(0, 3).map((f) => findingLink(f)).join('; ')}.`, sources: [] };
     const finding = fs[0];
@@ -448,22 +414,8 @@ export const mockAi = (opts: MockOptions = {}, repo?: Repository): AiService => 
   stop: async (runId) => { const r = researching.get(runId); if (r) r.stopped = true; return ok(!!r); },
   // A draft is found when the question matches something the deal's findings rest on; "none" stays a real outcome.
   draft: async (i) => { await wait(opts.latency ? 0 : 500 + Math.random() * 900); return gate(opts, 'draft', async () => {
-    // The best match, not the first: a finding must share a telling word with the question (words any diligence
-    // question uses do not count) and must beat every other finding. Otherwise nothing is found, and nothing is
-    // made up: the mock never claims a source it was not given.
-    const GENERIC = new Set(['signed', 'agreement', 'agreements', 'report', 'reports', 'adviser', 'advisor', 'ratio', 'executed', 'please', 'confirm', 'provide', 'sponsor', 'project', 'document', 'documents', 'information', 'memorandum', 'draft', 'final', 'between', 'under', 'which', 'there', 'their', 'about', 'should', 'would', 'could', 'where', 'figure', 'level', 'terms', 'sheet', 'facility', 'technical', 'question', 'response', 'details', 'provided', 'whether'].map(fold));   // folded, as indexWords gives its words (#1220)
-    const words = (t: string) => new Set(indexWords(t).filter((w) => !GENERIC.has(w)));   // the index's words (#1220)
-    const asked = words(i.questionText);
-    const scored = (await storedFindings(repo, i.dealId)).filter((f) => f.status === 'open' && (f.sources || []).length)
-      .map((finding) => {
-        const detail = (finding.body ?? []).map(plainCited).join(' ');
-        const matching = [...words(`${finding.title} ${detail}`)].filter((word) => asked.has(word));
-        return { finding, count: matching.length };
-      }).sort((left, right) => right.count - left.count);
-    const [best, runnerUp] = scored;
-    if (!best) return noSearchHit;
-    if (best.count <= (runnerUp?.count ?? 0)) return noSearchHit;
-    const hit = best.finding;
+    const hit = bestDraftFinding(await storedFindings(repo, i.dealId), i.questionText);
+    if (!hit) return noSearchHit;
     loadIntoStore(opts, hit.sources.map((source: Source) => source.docId).filter(Boolean));
     const text = plainCited(hit.body[0] ?? hit.title).replace(/\s*\[\d+\]/g, '');
     return {
