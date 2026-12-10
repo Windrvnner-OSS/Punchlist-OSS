@@ -68,6 +68,20 @@ function pointId(
   }
 }
 
+/** The finding a new point makes: it keeps the repeat count that gave its id, so removal can tell it is the list's (#1608). */
+function madeFinding(
+  made: { id: string; repeat: number },
+  from: { dealId: string; mark: ListPoint; p: { title: string; workstream: string }; at: string;
+    ctx: { at: string; actor: string } },
+) {
+  const { dealId, mark, p, at, ctx } = from;
+  return Finding.parse({
+    id: made.id, dealId, rev: 0, createdAt: ctx.at, updatedAt: ctx.at, title: p.title,
+    workstream: p.workstream, raisedAt: at, body: [mark.text], origin: 'human', raisedBy: ctx.actor,
+    onLists: [{ ...mark, createdRepeat: made.repeat }], aiTitle: true, aiWorkstream: true,
+  });
+}
+
 export function noChangeMessage(waiting: number) {
   if (!waiting) return 'Every point is already on its finding';
   return `${waiting} ${waiting === 1 ? 'point waits' : 'points wait'} on a finding in two versions`;
@@ -113,12 +127,8 @@ export const ImportIssuesList = define({
       }
       // a new finding. All are raised at the same moment, a millisecond apart, so that the list, newest first, keeps the list's order
       const at = new Date(Date.parse(ctx.at) - k).toISOString();
-      const { id: fid, repeat } = pointId(state, d.id, mark, work);
-      const f = Finding.parse({
-        id: fid, dealId: d.id, rev: 0, createdAt: ctx.at, updatedAt: ctx.at, title: p.title,
-        workstream: p.workstream, raisedAt: at, body: [mark.text], origin: 'human', raisedBy: ctx.actor,
-        onLists: [{ ...mark, createdRepeat: repeat }], aiTitle: true, aiWorkstream: true,
-      });
+      const f = madeFinding(pointId(state, d.id, mark, work), { dealId: d.id, mark, p, at, ctx });
+      const fid = f.id;
       const chk = checkFinding(f);
       if (!chk.ok) return chk;
       work.set(fid, f);

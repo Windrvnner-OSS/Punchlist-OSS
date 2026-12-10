@@ -696,7 +696,7 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - Decision: A Bedrock 403 signs out only for a recognized credential error type in the header or structured body.
   Other 403s fail only the call (#1886, #1900).
 - Real runs on Claude send each tier to its own model (`models.fast`, `models.standard`, `models.thorough`), like
-  every other service. Only the live tests default to Haiku 5.5 for every tier, with `PUNCHLIST_LIVE_ROUTING=1` for
+  every other service. Only the live tests default to the configured `models.fast` for every tier, with `PUNCHLIST_LIVE_ROUTING=1` for
   the full document pipeline. Live runs happen only when asked for (`npm run e2e:live`), and `npm run ai:check`
   checks one service with one question on its fast model.
 
