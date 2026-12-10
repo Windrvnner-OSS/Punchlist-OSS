@@ -141,7 +141,9 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - A linked Q&A log follows the exact selected headings when columns move. A selected unnamed column needs a heading
   and a reviewed mapping before a log update writes to the file. An update also asks for review if a saved
   heading is missing or a moved heading cannot be identified. Retained cells in unnamed columns stay in the archive (#282).
-- A Q&A log update first archives the file it replaces and never deletes anything else.
+- Decision: A displaced Q&A log version stays archived, and the app never replaces a log another PC saved during
+  the update. A refused move creates no archive while the checked workbook is still live. If a different version
+  displaced it and the archive refuses the copy, the checked bytes stay with retained workbook edits (#278).
   A log open elsewhere is retried every `timings.logRetryEvery` (default 30 seconds), up to `limits.logRetries`
   times (default 40, 20 minutes). A retry reports who has it open only when the lock file does.
 - The linked Q&A log is polled and app edits settle on the `timings.logRetryEvery` interval (30 seconds by default).
@@ -533,6 +535,8 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   alone guards refused change lines (#2071, #784, #756, #424).
 - The app carries no compatibility code for builds or data from before its release; the schema version gate stays
   (#1119).
+- Decision: Damaged local app data is set aside in a named copy, and `punchlist failures` reports its name and
+  cause. A read or set-aside refusal leaves the saved file in place (#1739).
 - A damaged undo journal (each PC's record of its actions, used for Undo and to recover interrupted work) is set aside, and its complete entries are still offered.
 - `discard` asks before discarding an interrupted operation and names that operation (#1055).
 - A deal's analysis is split between the PCs that have the deal open, in rounds (a round is one shared run of checks on the deal, split into pieces of work) that any PC can take over. A requested check that an abandoned round doesn't cover writes that round off.
@@ -542,6 +546,8 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - A deal's status names who is working on its check.
 - A check waiting on the model service says so after 2 minutes and resumes by itself; a check waiting on a sign-in says that instead.
 - Attachments are kept in the shared folder under their document's id. A file attached on Home is kept with the person's conversations.
+- Decision: An attachment never replaces a different file at its path. An exact retry can register identical bytes
+  left in place by a refused journal write (#671, #2071).
 - A deal's recovered copy keeps the deal's attached files (#117).
 - A retried message goes with all of its attached files or not at all. The refusal names a file this PC cannot send
   (#671).
@@ -585,6 +591,9 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   reply and is asked again with the first request, and the new request quotes what it named and tells it to name only
   the ids on the lines that open and close each item, whatever the number of items (#1105, #1162, #1665). In a chat, the
   documents it opened and the questions its searches showed, kept with the conversation, are the ones given.
+- Decision: A model reply with a non-text member in a text list is unusable and is asked again (#1105).
+- Decision: Omitted families and not-read reasons are counted in model tool results. Chat and check turns count
+  rejected document journal lines. Their originals stay in place and their causes are in the failure log (#1805, #2071).
 - A reply cut off at the output limit keeps the entries before its last; one of those entries naming an id the call
   did not show fails the reply as a whole reply naming one does, and none of it is kept (#1162).
 - A part of items sent to a model is sized with every id counted as it is written, the documents listed beside it
@@ -675,7 +684,8 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   app folder's access rules), not in the shared folder, so each PC signs in once and the host renews it at start. Closing the host keeps it. `login --logout` and a pasted API key
   remove the refresh token and keep the host and client ids, so a new sign-in registers no second agent. A save
   that fails after a rotation fails that sign-in, and the running host keeps the new token in memory for the next
-  one. A missing or unusable file means signed out. Access tokens, pasted keys and North account state stay in memory (#1739).
+  one. A missing sign-in file means signed out. A damaged file is set aside with its cause and is never silently
+  replaced. Access tokens, pasted keys and North account state stay in memory (#1739).
 - Account refresh retries network and server failures with `limits.aiRetries` and `timings.aiRetryWait`. If they
   persist, the host keeps the refresh token and starts another cycle after the first retry wait (#1892).
   A request waiting on that renewal stays paused until the renewal succeeds, the caller disconnects, the host stops

@@ -206,6 +206,7 @@ If a command pauses because its credential was refused or expired, it prints one
 - Run `punchlist login` in another terminal and the command continues.
 - Press Ctrl-C to stop waiting.
 - `login --status` reports `waiting` while requests wait for new credentials.
+- A damaged saved sign-in is set aside. `punchlist failures` reports its copy and cause.
 - If renewal fails, the pending command ends with a signed-out failure.
 - A command started while signed out does not wait.
 

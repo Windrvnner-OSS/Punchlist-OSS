@@ -239,8 +239,9 @@ pairs once: the pairs inside the items brought in, and the pairs between them an
 call asks for alone (`splitCompare` in `src/backend/sameSplit.ts`). A call showing as many tokens as one already
 refused is cut without being sent. A pair too long even alone leaves its item listed as missed, to be asked about again.
 Every model call goes through the outer quiet retry policy (`src/backend/retry.ts`). It asks twice more by default
-for empty or unusable replies and for failures that resending can fix. A successful HTTP reply that is not JSON
-follows this path, with its exact body kept. The connectors classify provider response codes before length wording
+for empty or unusable replies and for failures that resending can fix. For a text list, a non-text member makes
+the selected reply unusable before the caller uses it. A successful HTTP reply that is not JSON follows this path,
+with its exact body kept. The connectors classify provider response codes before length wording
 and report failures as `ModelError`. Fetch-based connectors use one inner retry loop (`src/backend/requestRetry.ts`).
 It honors Retry-After in seconds or as an HTTP date, capped at 60 seconds, and applies jitter only to its own
 backoff. The direct SDK route keeps the SDK's inner loop. A spend or usage cap skips inner retries and uses the
@@ -488,7 +489,11 @@ was unreachable.
 
 Each install stores its local preferences and live-operation heartbeat separately from the team's shared records.
 It keeps an ID for each shared folder (`install.json`, with a second copy), and an undo journal (`ops-<id>.json`).
-A corrupt preference or heartbeat file is set aside rather than overwritten with no record of the failure.
+The saved preferences, profile and account sign-in use the local-data read boundary. A damaged file moves to a
+named copy before defaults can be saved. `punchlist failures` reports the copy and decoder cause. A refused read or
+move does not authorize a default write.
+A confirmed folder placement is saved before its derived search rule. A rule write refusal is reported in the
+failure log, and folder search can learn the rule again from the saved placement.
 
 ## Storage shared between PCs
 
@@ -575,6 +580,8 @@ The code is in `src/backend/documents.ts`, `convert.ts`, `libreOfficeConverter.t
   check with an unchanged listing. A missing local word-index entry also triggers a read.
 - **Document sightings outlast the file.** The document read returns the last recorded place marked gone when no PC
   sees the file. New journal observations replay after those already read even if the PC clock moves back.
+  Rejected complete lines stay in their journal and are noted once per file position per process. Chat and
+  check prompts report the count without including the rejected text.
 - **Meaning indexing reuses extraction.** When a meaning index is supplied, it takes three-line windows with a
   two-line step, keeping the final nonblank window of each PDF page and the converter's annotation text in a
   separate unit. Direct Office reads use each slide, the unpaginated Word body and its auxiliary parts, and
@@ -881,7 +888,13 @@ A deal's checklist is made up of its own item records, linked to the findings an
 
 ## Q&A log, imports, and the memo
 
-- **The Q&A log** (`src/app/qaLog.ts`, `src/backend/qaLogs.ts`) is the team's own spreadsheet; the deal records its location and selected columns. An update reads the log as it is, works out the cells to change (`logWrite` in `src/domain/logWrite.ts`, which finds each question's row with the import's own lookup, `matchQuestions` in `src/domain/qaMatch.ts`), and writes them into a copy (`editLog` in `src/backend/spreadsheets.ts`). It then checks that only those cells changed, archives the old version, and saves the copy over the log (`src/backend/qaLogFolder.ts`). An edit saved to the log just before an update moved it is merged back in cell by cell (`mergeKept` in `src/domain/keptMerge.ts`), with its rows lined up by the same lookup.
+- **The Q&A log** (`src/app/qaLog.ts`, `src/backend/qaLogs.ts`) is the team's own spreadsheet. The deal records its
+  location and selected columns. An update reads the log as it is, works out the cells to change
+  (`src/domain/logWrite.ts`), and writes them into a copy (`src/backend/spreadsheets.ts`). It checks that only those
+  cells changed, moves the live file to a recoverable working name, archives the checked version, and claims the live
+  name without replacing another writer's file (`src/backend/qaLogFolder.ts`). An edit saved just before the move
+  is merged back cell by cell (`src/domain/keptMerge.ts`), with its rows lined up by the import's exact lookup
+  (`src/domain/qaMatch.ts`).
   The linked-log lookup also recognizes the last-written wording and sender and the workbook's own row number. The
   update and `log` list unmatched workbook rows (excluding spacers) and matched rows with a status, priority, or
   response the app cannot hold.
