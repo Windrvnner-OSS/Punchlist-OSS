@@ -31,3 +31,7 @@ export const narrowChecklistPlace = (requiredPlaceIds: PlannedIds): ChecklistRea
   continueChosen: true,
   attempt: { holdBeforeAsk: false, onReplyLoss: 'withhold', recordReplyLossNotices: true, requiredPlaceIds },
 });
+
+export function withOwnSurvivor(policy: ChecklistReadPolicy): ChecklistReadPolicy {
+  return { ...policy, attempt: { ...policy.attempt, requireOwnSurvivor: true } };
+}

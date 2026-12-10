@@ -233,7 +233,7 @@ import {
   type LookDocuments, type Seen,
 } from './ownReads';
 import {
-  narrowChecklistPlace, requiredChecklistRead, type ChecklistReadPolicy, type ChosenRecords,
+  narrowChecklistPlace, requiredChecklistRead, withOwnSurvivor, type ChecklistReadPolicy, type ChosenRecords,
 } from './checklistReadPolicy';
 import { awayReason, closedWhy } from './checkAway';
 import { PunchlistFolderFault, punchlistJournal } from './punchlistFolderFault';
@@ -4210,7 +4210,7 @@ export function nodeAi(o: AiOptions) {
         await note(it, 'unsettled', undefined, { why: hold, standardSelection: true });
       },
       settle: (items, selected, recovery) =>
-        settleOwn(items, selected, true, narrowChecklistPlace(requiredPlaceIds), undefined, widePlacePolicy, recovery),
+        settleOwn(items, selected, true, withOwnSurvivor(widePlacePolicy), undefined, widePlacePolicy, recovery),
     });
     /**
      * items with no documents to start from, put to the agent a few at a time: runs go together, up to

@@ -1,5 +1,6 @@
 import {
-  optionalChecklistRead, requiredChecklistRead, type ActualReads, type ChecklistReadPolicy, type ChosenRecords,
+  optionalChecklistRead, requiredChecklistRead, withOwnSurvivor,
+  type ActualReads, type ChecklistReadPolicy, type ChosenRecords,
 } from './checklistReadPolicy';
 import type { Source } from '../domain/model';
 import type { BatchResult } from './agentCheck';
@@ -260,7 +261,7 @@ export function makeChecklistWork({
     const searching = todo.filter((it) => !own.has(it.id) && !optional.has(it.id));
     const cohorts = poolNarrowChecklistWork(todo, own, optional, eligible, width);
     const queue: ArrivalQueue = new Map();
-    const pooledPolicy = { ...narrow, attempt: { ...narrow.attempt, requireOwnSurvivor: true as const } };
+    const pooledPolicy = withOwnSurvivor(narrow);
     const back: ChecklistItem[] = [];
     for (const pooled of cohorts) {
       const items = itemsWithChecklistEvidence(todo, pooled);
