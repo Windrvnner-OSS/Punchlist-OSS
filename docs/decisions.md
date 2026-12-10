@@ -63,15 +63,18 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - Draft all asks a question again whose last draft found nothing, so new documents reopen every no-answer question.
 - A failure keeps its reason: a failed draft stores why it failed (with what the service itself said) and every draft
   command and Draft all entry shows it.
-- Decision: No error is thrown away. Only UI screens, never the CLI, may show a tidier, simpler message in its place.
+- Decision: No error is thrown away. Failure conversions retain known record IDs and diagnostic fields.
+  Error text identifies the records and versions. Conflict record bodies stay in structured failure data.
+  Only UI screens, never the CLI, may show a tidier, simpler message in place of the error detail.
 - Decision: A caught error is wrapped only with `chained`, which keeps it as the `cause`; it is ignored only through
   `expected` (the one named code or class) or `noted` (recorded in the failure log). A lint rule fails the build on a
   catch that names no error, never uses it, or throws a new error without it, in `src`, `tests` and `scripts`.
 - Decision: `debug.failureLog` is on by default and keeps reported service error text verbatim on this PC for
   `punchlist failures`. The log drops the oldest entries first at `debug.failureLogBytes` (20 MB of UTF-8 by default,
   the same byte limit as the usage log) and shortens error text at code-point boundaries if one entry cannot fit.
-- Decision: A model reply the app refuses keeps, for every try, its reason, the provider and model id, and the refused
-  reply in the failure log. The reply, and the ids it named, stay out of the error text.
+- Decision: Each refused model reply is kept in the local failure log, subject to its byte cap, and shown by
+  `punchlist failures`. The raw reply stays out of failed operations. The refusal reason and its IDs stay in
+  structured failure data, the failure log and stderr fallback, separate from generic refusal prose.
 - Decision: The failure log is kept in its own log file, not in preferences.json. It uses numbered files in this PC's
   local folder, rotated like the usage log.
 - A used draft, or a response taken from a conversation, keeps its label and sources only until a person changes its words.

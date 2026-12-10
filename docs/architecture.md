@@ -1058,8 +1058,10 @@ is named in the list, and the other files are still listed.
 
 A model reply the app refuses (it names an id it was not given, cannot be read as JSON, or is empty) is kept as its own
 line for every try, with the reason, the provider and model id, and the refused reply in a `reply` field beside the
-cause. A line that cannot fit shortens its `reply` before its cause. The reply is never part of the error text, so it
-never reaches a check result or the retry prompt.
+cause. A line that cannot fit shortens its `reply` before its cause. The raw reply stays out of failed operations.
+The refusal reason stays separate from generic refusal prose and is included in the log and its stderr fallback.
+Diagnostics identify the records, revisions and alternative versions in plain text. Conflict record bodies are
+available in the typed failure and JSON output without being repeated in diagnostic text.
 
 ### File fingerprint cache
 
