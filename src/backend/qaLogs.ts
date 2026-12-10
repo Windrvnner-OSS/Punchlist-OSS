@@ -161,6 +161,13 @@ async function csvText(file: string): Promise<string> {
   }
 }
 
+/** Read a CSV log as its single sheet, yielding between parser slices (#444). */
+async function csvLogSheets(file: string, preserveLineBreaks: boolean): Promise<Sheet[]> {
+  const text = await csvText(file);
+  const grid = await parseCsvPaced(text, CSV_TEXT_SLICE, nextTurn, undefined, { preserveLineBreaks });
+  return [{ name: CSV_SHEET, grid }];
+}
+
 function removeLogWorkFolder(work: string): void {
   try {
     fs.rmSync(work, { recursive: true, force: true });
@@ -186,10 +193,7 @@ export function nodeQaLogs(o: { convert?: Converter; now?: () => Date }): QaLogF
   );
   /** every sheet of a file, as text */
   const sheets = async (file: string, preserveLineBreaks = false): Promise<Sheet[]> => {
-    if (/\.csv$/i.test(file)) {
-      const grid = await parseCsvPaced(await csvText(file), CSV_TEXT_SLICE, nextTurn, undefined, { preserveLineBreaks });
-      return [{ name: CSV_SHEET, grid }];
-    }
+    if (/\.csv$/i.test(file)) return csvLogSheets(file, preserveLineBreaks);
     if (!o.convert?.sheets) throw new Error('no spreadsheet reader');
     return o.convert.sheets(file, false, false, preserveLineBreaks);
   };
