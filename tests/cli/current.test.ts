@@ -101,7 +101,7 @@ test('a damaged state file says what was wrong with it', () => {
   const home = mkdtempSync(path.join(tmpdir(), 'punchlist-state-'));
   writeFileSync(path.join(home, 'cli.json'), '{"deal": ');
   const result = openedDeal(home);
-  const message = expect.stringMatching(/cli\.json could not be read: .*JSON/);
+  const message = expect.stringMatching(/cli\.json could not be read.*Unexpected end of JSON input/);
   expect(result).toMatchObject({ ok: false, error: { message } });
 });
 

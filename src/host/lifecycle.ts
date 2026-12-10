@@ -105,7 +105,9 @@ function stopAware(stop: AbortSignal, backend: Backend) {
 
 export async function startHost(options: HostOptions): Promise<Result<RunningHost>> {
   const { install, backendOptions, storeServices, signin, time, allowNoFolder } = options;
-  const local = hostPreferences(nodeFolder(install.preferencesPath), (message) => process.stderr.write(`${message}\n`));
+  const local = hostPreferences(nodeFolder(install.preferencesPath), (message) => {
+    noted(new Error(message), 'recovering saved preferences');
+  });
   let startupError: unknown;
   let stopping = false;
   const active = (): FolderRuntime | null => stopping ? null : keeper.backend();

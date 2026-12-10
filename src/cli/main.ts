@@ -323,7 +323,9 @@ async function openDeal(context: Context): Promise<number> {
     if (!found.ok) return report.show(row.name, null, found);
     opened = (found.value as unknown as { data: { id: string; name: string } }).data;
   }
-  const saved = saveOpenedDeal(deps.home, opened.id);
+  const saved = saveOpenedDeal(deps.home, opened.id, (message) => {
+    deps.io.stderr.write(`Recovering the saved deal selection: ${message}\n`);
+  });
   if (!saved.ok) return report.show(row.name, null, saved);
   const shown = 'number' in opened ? label(opened) : { name: opened.name, id: opened.id };
   return report.show(row.name, shown, ok({ kind: 'action', data: { opened: shown } }));

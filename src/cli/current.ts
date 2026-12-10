@@ -57,16 +57,18 @@ function decodeState(text: string | null): State {
 }
 
 /** The deal `open` chose, saved without dropping saved selection data (#1739). */
-export function saveOpenedDeal(home: string, id: string): Result<void> {
+export function saveOpenedDeal(
+  home: string, id: string,
+  warn = (message: string) => noted(new Error(message), 'recovering the saved deal selection'),
+): Result<void> {
   try {
     const folder = nodeFolder(home);
-    const state = readLocalDataFile(folder, STATE_FILE, decodeState, (message) => {
-      noted(new Error(message), 'recovering the saved deal selection');
-    });
+    const state = readLocalDataFile(folder, STATE_FILE, decodeState, warn);
     folder.write(STATE_FILE, JSON.stringify({ ...state, deal: id }));
     return ok(undefined);
   } catch (error) {
-    return failedAs('invalid', `${STATE_FILE} could not be saved`, error);
+    const file = path.resolve(home, STATE_FILE);
+    return failedAs('invalid', `${file} could not be saved`, error);
   }
 }
 
@@ -83,6 +85,8 @@ export function openedDeal(home: string): Result<string | undefined> {
   try {
     return ok(decodeState(nodeFolder(home).read(STATE_FILE)).deal);
   } catch (error) {
-    return failedAs('invalid', `${STATE_FILE} could not be read`, error);
+    const file = path.resolve(home, STATE_FILE);
+    const fix = 'Pass --deal <number or name> or run `punchlist open <deal>` to replace the saved selection.';
+    return failedAs('invalid', `${file} could not be read. ${fix}`, error);
   }
 }
