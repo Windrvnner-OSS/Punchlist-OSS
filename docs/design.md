@@ -200,7 +200,13 @@ to identify a stalled host.
 - Both forms report a no-op if no host is running or a stop is already in progress.
 - If the host ends or stays silent before it confirms the stop, `stop host` says so and names the folder that holds the
   host's log (`host.<id>.log`). A host that fails to start shows what it wrote there.
+- A startup discovery error shows the actual folder or LibreOffice discovery failure. The CLI suggests installing
+  LibreOffice only when the search completes and finds no copy.
 - A host with a different catalog wire version can still be stopped, if it supports the lifecycle request.
+
+`team` reports failed folder discovery as an error, not an empty list. The CLI shows the underlying diagnostic when
+folder review or the write probe fails. If the replacement fails to start or save after the CLI receives its reply,
+the folder keeper retains the original diagnostic and restores the previous folder. The host logs that diagnostic.
 
 ### Unresolved points
 

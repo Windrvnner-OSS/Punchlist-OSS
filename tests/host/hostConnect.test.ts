@@ -187,7 +187,7 @@ test('a missing folder, a non-folder or missing Office is refused without launch
   saveSharedFolder(localPath, shared);
   expect(await enabled({ ...install, soffice: () => null })).toMatchObject({
     ok: false,
-    error: { message: 'Install LibreOffice and check that any saved Punchlist folder can be opened.' },
+    error: { message: 'Install LibreOffice.' },
   });
   expect(spawn).not.toHaveBeenCalled();
   expect(opened.size).toBe(0);
@@ -301,6 +301,33 @@ test('a spawned contender loses ownership without composing', async () => {
   for (const connection of connections) await connection.close();
 }, processTimeout);
 
+function refuseSocketConnection(this: Socket) {
+  queueMicrotask(() => this.destroy(Object.assign(new Error('No host endpoint'), { code: 'ENOENT' })));
+  return this;
+}
+
+test('an endpoint still occupied at the launch deadline reports the last launch cause', async () => {
+  const { install, shared, localPath } = await fixture();
+  saveSharedFolder(localPath, shared);
+  vi.spyOn(Socket.prototype, 'connect').mockImplementation(refuseSocketConnection);
+  let attempts = 0;
+  vi.spyOn(childProcess, 'fork').mockImplementation(() => {
+    // Stand in for a child that cannot bind an endpoint that still refuses connections.
+    const child = Object.assign(new EventEmitter(), { connected: false, unref() {} });
+    const message = `Bind refused on launch attempt ${++attempts}`;
+    queueMicrotask(() => child.emit('message', { kind: 'startupFailed', code: 'EADDRINUSE', message }));
+    return child as ChildProcess;
+  });
+  const result = await enabled(install);
+  expect(attempts, JSON.stringify(result)).toBeGreaterThan(1);
+  expect(result).toMatchObject({
+    ok: false,
+    error: {
+      kind: 'rejected', reason: 'busy', message: expect.stringContaining(`Bind refused on launch attempt ${attempts})`),
+    },
+  });
+}, processTimeout);
+
 test('fatal startup releases ownership for a new start', async () => {
   observeLaunch();
   const { install, shared, localPath } = await fixture();
@@ -322,10 +349,7 @@ test('a host disconnect during startup renders the bootstrap error once', async 
   const { install, shared, localPath } = await fixture();
   saveSharedFolder(localPath, shared);
   // This test starts at an absent endpoint and exercises the real child bootstrap, not Unix socket permissions.
-  vi.spyOn(Socket.prototype, 'connect').mockImplementationOnce(function (this: Socket) {
-    queueMicrotask(() => this.destroy(Object.assign(new Error('No host endpoint'), { code: 'ENOENT' })));
-    return this;
-  });
+  vi.spyOn(Socket.prototype, 'connect').mockImplementationOnce(refuseSocketConnection);
   beforeOwnership = (child) => { child.disconnect(); };
   const result = await enabled(install);
   if (result.ok) throw new Error('Expected a startup failure');

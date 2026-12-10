@@ -1,8 +1,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { plainReason, sameFolder, unusable } from '../backend/teamFolderFiles';
+import { sameFolder, unusable } from '../backend/teamFolderFiles';
 import { makePrivateFolder, PRIVATE_FILE_MODE, replaceFile } from '../backend/temporaryFile.mjs';
-import { fail, ok, type Result } from '../domain/result';
+import { errorText, fail, ok, type Result } from '../domain/result';
 import { FOLDER_CHANGE_WAIT_MS, STILL_SAVING } from '../app/folderReplacement';
 import { noted, notedUnless } from '../ports/errorNotes';
 import { expected, whenSettled } from '../domain/errors';
@@ -55,7 +55,7 @@ export function settingsProblem(localPath: string): string | null {
     readSettings(path.join(localPath, 'settings.json'));
     return null;
   } catch (error) {
-    return (error as Error).message;
+    return errorText(error);
   }
 }
 
@@ -139,7 +139,7 @@ class FolderKeeper<B extends ClosableBackend> {
   }
 
   private refusedStart(error: unknown): false {
-    this.failed = { message: plainReason(error), at: this.now() };
+    this.failed = { message: errorText(error), at: this.now() };
     return false;
   }
 
@@ -226,7 +226,7 @@ class FolderKeeper<B extends ClosableBackend> {
     try {
       if (!selection || selection.create) made = fs.mkdirSync(next, { recursive: true });
     } catch (error) {
-      return refusedFolder(plainReason(error));
+      return refusedFolder(errorText(error));
     }
     const reason = (selection?.check ?? this.options.usable ?? unusable)(next);
     if (reason) {
@@ -248,19 +248,19 @@ class FolderKeeper<B extends ClosableBackend> {
   ) {
     let candidate: B | null = null;
     // #1739: A host target must still be a team folder after the old runtime has drained.
-    const problem = existing?.(next);
     try {
-      if (this.closed) throw new Error('The app is closing');
+      if (this.closed) throw new Error('the app is closing');
+      const problem = existing?.(next);
       if (problem) throw new Error(problem);
       candidate = await this.prepare(next, before);
-      if (this.closed) throw new Error('The app is closing');
+      if (this.closed) throw new Error('the app is closing');
       saveSharedFolder(this.options.localPath, next);
     } catch (error) {
       await candidate?.close().catch((error) => noted(error, 'closing a candidate'));
       if (made) unmake(next, made);
       this.failed = wasFailed;
       if (before && !await this.open(before)) void this.recover(before);
-      return refusedFolder(this.closed ? 'the app is closing' : problem ?? plainReason(error));
+      return refusedFolder(errorText(error));
     }
     this.folder = next;
     this.options.committed?.();
