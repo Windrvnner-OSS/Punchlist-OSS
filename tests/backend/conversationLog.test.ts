@@ -19,6 +19,7 @@ import { composeBackend } from '../../src/backend/compose';
 import { fail } from '../../src/domain/result';
 import { StandInService } from '../../src/backend/service';
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
+import { processTimeout } from '../deadlines';
 
 let t = 0; const clock = () => new Date(Date.UTC(2026, 10, 13, 9, 0, 0, t++)).toISOString();
 const msg = (id: string, role: 'me' | 'ai', text: string, at: string, state: 'done' | 'failed' = 'done'): KeptMessage => ({ id, role, text, state, at });
@@ -286,7 +287,8 @@ describe('conversations in the synced folder', () => {
       await backend.close();
       fs.rmSync(root, { recursive: true, force: true });
     }
-  });
+    // composes a real backend and runs a real index on disk (about 2 s), so it takes the process deadline (#2039)
+  }, processTimeout);
 
   it('conversations follow the person the model service signs in, not the Windows login', async () => {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'conv-')); const shared = path.join(root, 'shared');
