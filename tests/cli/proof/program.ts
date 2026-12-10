@@ -6,7 +6,6 @@ import { promisify } from 'node:util';
 import { TYPED_NAMES } from '../../../src/app/typedNames';
 // @ts-expect-error The builder is a standalone JavaScript script.
 import { buildCli } from '../../../scripts/cli-build.mjs';
-import { chained } from '../../../src/domain/errors';
 import { noted } from '../../../src/ports/errorNotes';
 import { processTimeout } from '../../deadlines';
 
@@ -86,11 +85,10 @@ export async function stopHostsUnder(folder: string) {
     const match = `$_.CommandLine -like '*${folder}*' -and $_.ProcessId -ne $PID`;
     const kill = 'ForEach-Object { Stop-Process -Id $_.ProcessId -Force }';
     const command = `Get-CimInstance Win32_Process | Where-Object { ${match} } | ${kill}`;
-    try {
-      await execute('powershell', ['-NoProfile', '-Command', command], { timeout: processTimeout });
-    } catch (error) {
-      throw chained(`Could not stop proof hosts under ${folder}`, error);
-    }
+    // A wedged query ends at the deadline with its own error, noted like any other failure this cleanup allows.
+    await execute('powershell', ['-NoProfile', '-Command', command], { timeout: processTimeout }).catch((error) =>
+      noted(error, 'a failure this test lets happen'),
+    );
     return;
   }
   await execute('pkill', ['-f', folder]).catch((error) => noted(error, 'a failure this test lets happen'));
