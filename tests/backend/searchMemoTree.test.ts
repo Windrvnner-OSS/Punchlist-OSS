@@ -258,8 +258,13 @@ it('updates indexed link order for earlier filings and excludes deleted and purg
 });
 
 it('builds the nodeAi tree from sighted drafts and reuses that grouping on a second build', async () => {
-  const visible = reviewDoc(1, 'SPA v1.pdf', { summary: 'First draft' });
-  const hidden = reviewDoc(2, 'SPA v2.pdf', { summary: 'Second draft' });
+  const visible = reviewDoc(1, 'SPA v1.pdf', {
+    summary: 'First draft', relations: { same: [], reason: 'No earlier draft' },
+  });
+  // Keep relation evidence settled so the report sweep does not change the grouping inputs between builds.
+  const hidden = reviewDoc(2, 'SPA v2.pdf', {
+    summary: 'Second draft', relations: { same: [visible.docId], reason: 'Revision' },
+  });
   const shared = new Mem();
   for (const [pcId, record] of [['office', visible], ['peer', hidden]] as const) {
     const line = { ...record, v: 1, at: clock(), pc: pcId };
@@ -275,6 +280,7 @@ it('builds the nodeAi tree from sighted drafts and reuses that grouping on a sec
   });
   const listing = async (fixture: ReturnType<typeof make>) => {
     val(await fixture.ai.checkAll({ dealId: 'd1', deep: true }));
+    await fixture.ai.settled();
     const { prompt } = fixture.agentCalls.at(-1)!;
     return prompt.split('\n').filter((line) => !/^(?:BEGIN|END) DOCUMENT TEXT /.test(line));
   };
@@ -287,12 +293,12 @@ it('builds the nodeAi tree from sighted drafts and reuses that grouping on a sec
   const first = await listing(cached);
   expect(first.join('\n')).toContain('vdr/SPA v1.pdf — First draft');
   expect(first.join('\n')).not.toContain(hidden.name);
-  expect(build.mock.calls.some(([drafts]) => drafts.length === 1 && drafts[0].docId === visible.docId)).toBe(true);
+  const groupedIds = () => build.mock.calls.map(([drafts]) => drafts.map(({ docId }) => docId));
+  // The first check groups sighted drafts for the tree, then all records for the report sweep.
+  expect(groupedIds()).toEqual([[visible.docId], [visible.docId, hidden.docId]]);
   build.mockClear();
   expect(await listing(cached)).toEqual(first);
-  // The check's full-room read order groups both records. The sighted tree itself must not regroup.
-  expect(build.mock.calls.map(([drafts]) => drafts.map(({ docId }) => docId)))
-    .toEqual([[visible.docId, hidden.docId]]);
+  expect(groupedIds()).toEqual([[visible.docId, hidden.docId]]);
   expect(await listing(fresh)).toEqual(first);
 });
 
