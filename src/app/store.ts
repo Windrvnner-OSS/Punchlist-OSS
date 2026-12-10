@@ -72,7 +72,7 @@ import {
   memberId, type RecordKind, type Folder,
 } from '../domain/model';
 import { keepUnseen } from './recovered';
-import { Undo, changedSince } from './commands/undo';
+import { Undo, changedSince, undoWriteRefusal } from './commands/undo';
 import { COMMANDS } from './commands/all';
 import { lastImport } from './commands/importQuestions';
 import { ConversationThreads } from './storeConversations';
@@ -182,7 +182,6 @@ const isKeptNotice = (x: unknown): x is KeptNotice => {
   const notice = x as Partial<KeptNotice> | null;
   return typeof notice?.text === 'string' && (notice.glyph === 'done' || notice.glyph === 'warn');
 };
-
 
 export class Store {
   private state: State;
@@ -576,8 +575,9 @@ export class Store {
       const res = receipt.value;
       if (!res.ok) {
         await this.recordFailedWrite(op, res.error, pendingRev, opts);
-        this.onFailure(res.error, command, input, opId, opts, baseRevs);
-        return res;
+        const error = undoWriteRefusal(this.state, plan, opId, res.error);
+        this.onFailure(error, command, input, opId, opts, baseRevs);
+        return fail(error);
       }
       settled = this.applyReceipt(plan, res.value, op, tx.audit ?? []);
       if (key) this.noteFieldReceipt(key, command.name, input);

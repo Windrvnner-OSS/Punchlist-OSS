@@ -5,6 +5,20 @@
 // the slowest. Bridge and storage-writer tests that write real files use it too: one Windows run took 15 s or more
 // for a test that takes 1.4 to 6 s in other runs, and another 8 s for one that takes under 1.2 s.
 export const processTimeout = 60_000;
+
+const diskDeadlineMultiplier = 2.7;
+// In Windows CI run 48499722594, 2,500 successive saves with read-back took 141.5 seconds.
+const successiveSaveMsPerWrite = 141_500 / 2_500;
+// In Windows CI run 48504208023, 2,500 batch saves without read-back took 55.7 seconds.
+const batchSaveMsPerWrite = 55_700 / 2_500;
+
+// The same test ran in 5.6 s on some runs and took up to 141 s on others because Windows disk flush times vary.
+// Scale the slowest measured run, rather than a typical run, with the workload and keep the process deadline as a floor.
+export function flushedWritesTimeout(writes: number, mode: 'successive' | 'batch' = 'successive'): number {
+  const msPerWrite = mode === 'batch' ? batchSaveMsPerWrite : successiveSaveMsPerWrite;
+  return Math.max(processTimeout, Math.ceil(writes * msPerWrite * diskDeadlineMultiplier));
+}
+
 // A test whose own waits last up to processTimeout needs a deadline above them, so a stuck wait ends with its own
 // message instead of the test's bare timeout.
 export const waitedTestTimeout = processTimeout * 2;

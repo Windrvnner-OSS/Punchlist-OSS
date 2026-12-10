@@ -2,18 +2,36 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { fail, failedWith, invalid, ok, unavailable, type Result } from '../domain/result';
-import { citedCellPlace, CSV_SHEET, findSheet, parseCsv, type Sheet } from '../domain/sheets';
+import { citedCellPlace, CSV_SHEET, findSheet, parseCsvPaced, type Sheet } from '../domain/sheets';
 import { decodeText } from '../domain/textEncoding';
 import type { SheetCell, SheetPreviewOptions, SheetRange, SheetReadResult, SheetRectangle } from '../ports/sheetRead';
 import { shortExt, type Converter } from './convert';
+import { CSV_TEXT_SLICE, nextTurn } from './csvPacing';
 import { convertedOnce } from './convertedOnce';
 import { sheetNames } from './xlsxParts';
 import { displayGridCells, joinDisplayText, readWorkbookSheet, type WorkbookSheet } from './xlsxPreview';
 import { readZip } from './zipParts';
 import { makeStagingFolder } from './temporaryFile.mjs';
 
-export function readCsvSheet(bytes: Uint8Array): WorkbookSheet {
-  const grid = parseCsv(decodeText(bytes), undefined, { preserveLineBreaks: true });
+// A scheduling unit, not a read limit (#444).
+const CSV_ROW_SLICE = 1024;
+
+async function csvDisplayCells(grid: string[][]): Promise<SheetCell[]> {
+  const cells: SheetCell[] = [];
+  for (let offset = 0; offset < grid.length; offset += CSV_ROW_SLICE) {
+    if (offset > 0) await nextTurn();
+    const slice = grid.slice(offset, offset + CSV_ROW_SLICE);
+    for (const cell of displayGridCells(slice)) {
+      cells.push({ ...cell, row: cell.row + offset, type: 'string', style: 0 });
+    }
+  }
+  return cells;
+}
+
+export async function readCsvSheet(bytes: Uint8Array): Promise<WorkbookSheet> {
+  const grid = await parseCsvPaced(decodeText(bytes), CSV_TEXT_SLICE, nextTurn, undefined, {
+    preserveLineBreaks: true,
+  });
   return {
     layout: {
       sheetNames: [CSV_SHEET], sheet: CSV_SHEET, rowCount: grid.length,
@@ -21,7 +39,7 @@ export function readCsvSheet(bytes: Uint8Array): WorkbookSheet {
       styles: [{}], rowStyles: [], columnStyles: [],
       rowHeights: [], columnWidths: [], hiddenRows: [], hiddenColumns: [], merges: [],
     },
-    cells: displayGridCells(grid).map((cell) => ({ ...cell, type: 'string', style: 0 })),
+    cells: await csvDisplayCells(grid),
   };
 }
 
@@ -127,7 +145,7 @@ export async function openSheet(
   const ext = shortExt(name);
   if (ext === '.csv') {
     try {
-      const data = readCsvSheet(bytes);
+      const data = await readCsvSheet(bytes);
       const sheet = selectSheetName(data.layout.sheetNames, options);
       return sheet.ok ? ok(data) : sheet;
     } catch (error) {

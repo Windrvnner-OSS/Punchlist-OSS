@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { beginSha256, type Sha256Digest } from '../domain/sha256';
 import fs from 'node:fs';
 import { expected } from '../domain/errors';
 
@@ -32,14 +32,22 @@ export function writeAll(fd: number, bytes: Buffer): void {
   }
 }
 
+function beginFrameDigest(prefix: Buffer, metadata: Buffer): Sha256Digest {
+  const hash = beginSha256();
+  hash.update(prefix.subarray(0, MAGIC.length + 8));
+  hash.update(metadata);
+  return hash;
+}
+
 export function writeFrame(fd: number, start: number, header: Header, bytes: Buffer): Frame {
   const metadata = Buffer.from(JSON.stringify(header));
   const prefix = Buffer.alloc(PREFIX_BYTES);
   MAGIC.copy(prefix);
   prefix.writeUInt32LE(metadata.length, MAGIC.length);
   prefix.writeUInt32LE(bytes.length, MAGIC.length + 4);
-  createHash('sha256').update(prefix.subarray(0, MAGIC.length + 8)).update(metadata).update(bytes)
-    .digest().copy(prefix, MAGIC.length + 8, 0, DIGEST_BYTES);
+  const hash = beginFrameDigest(prefix, metadata);
+  hash.update(bytes);
+  prefix.set(hash.digest('raw', DIGEST_BYTES), MAGIC.length + 8);
   writeAll(fd, prefix);
   writeAll(fd, metadata);
   writeAll(fd, bytes);
@@ -90,14 +98,14 @@ function readFrame(fd: number, start: number, length: number, scratch: Buffer, r
   readAll(fd, metadata, metadataBytes, start + PREFIX_BYTES);
   const header = parseHeader(metadata);
   if (!header || (header.kind === 'batch' ? !vectorBytes : !!vectorBytes)) return;
-  const hash = createHash('sha256').update(prefix.subarray(0, MAGIC.length + 8)).update(metadata);
+  const hash = beginFrameDigest(prefix, metadata);
   for (let offset = payload; offset < end;) {
     const size = Math.min(scratch.length, end - offset);
     readAll(fd, scratch, size, offset);
     hash.update(scratch.subarray(0, size));
     offset += size;
   }
-  if (!hash.digest().subarray(0, DIGEST_BYTES).equals(prefix.subarray(MAGIC.length + 8))) return;
+  if (!prefix.subarray(MAGIC.length + 8).equals(hash.digest('raw', DIGEST_BYTES))) return;
   return { start, payload, end, header };
 }
 
