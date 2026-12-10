@@ -1,4 +1,6 @@
 import { sha256 } from '../domain/sha256';
+import { resultError } from '../domain/result';
+import { noted } from '../ports/errorNotes';
 import { ingestMeaning, windowsFromUnits } from './meaningIngest';
 import { orderMeaning } from './meaningRanking';
 import { serialQueue, type MeaningSearch } from './meaningSearch';
@@ -39,17 +41,29 @@ async function rankRecordsInScope(
     await search.cover(name, { docIds: ids, completeListing: true, unreadableIds });
     if (!unreadableIds.length) scope.indexed = new Set(ids);
   }
-  const { result, status, missingModel } = await search.rank(name, query, ids);
-  if (missingModel) return null;
-  if (!result.ok) throw new Error(result.error.message);
+  const { result, status, missingModel, missingReplacement } = await search.rank(name, query, ids);
+  if (!result.ok) {
+    if (!missingModel) throw new Error(result.error.message);
+    noted(resultError(result.error), 'Record search used keyword ranking');
+    return null;
+  }
   if (status?.unembedded) {
     delete scope.indexed;
-    if (mustBeComplete) throw new Error('Some eligible questions could not be indexed for meaning search');
+    if (mustBeComplete) return incompleteGapRanking(missingReplacement);
   }
   return new Map(frames.flatMap(({ id, frame }) => {
     const score = result.value.get(frame);
     return score === undefined ? [] : [[id, score]];
   }));
+}
+
+/** A missing optional replacement must not block keyword search of the complete question pool (#2163). */
+function incompleteGapRanking(missingReplacement?: string): null {
+  if (missingReplacement === undefined) {
+    throw new Error('Some eligible questions could not be indexed for meaning search');
+  }
+  noted(new Error(missingReplacement), 'Gap search used keyword ranking');
+  return null;
 }
 
 export function orderRecordMeaning<T extends { id: string }>(records: T[], scores: RecordScores) {
