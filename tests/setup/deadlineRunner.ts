@@ -1,7 +1,8 @@
 import path from 'node:path';
-import { TestRunner, type RunnerTestFile, type RunnerTestSuite } from 'vitest';
+import { TestRunner, type RunnerTestCase, type RunnerTestFile, type RunnerTestSuite } from 'vitest';
 import { processTimeout } from '../deadlines';
-import { readTeardownDefault, teardownTimeout } from './deadlineHooks';
+import { hookMetadata, readTeardownDefault } from './deadlineHooks';
+import { atProcessEntry, processSite, registerProcessSite } from './processLaunchContext';
 import { processBudgetKeys } from './processDeadlines';
 import allowances from './deadlineAllowances.json';
 import processFiles from './processDeadlineFiles.json';
@@ -9,18 +10,10 @@ import processFiles from './processDeadlineFiles.json';
 type Budgets = { testTimeout: number; hookTimeout: number };
 type FileBudget = { allowed: Budgets; errors: string[] };
 type Kind = 'test' | keyof typeof hookMetadata;
-type Site = { kind: Kind; label: string; timeout: number };
+type Site = { kind: Kind; label: string; timeout: number; target: object };
 type Allowance = { kind: Kind; timeout: number | 'processTimeout'; count: number };
 const processTestFiles = new Set(processFiles);
 const byFile: Readonly<Record<string, readonly Allowance[]>> = allowances as Record<string, Allowance[]>;
-
-// Vitest exposes before/around metadata. The import facade marks teardown deadlines.
-const cleanupTimeout = Symbol.for('VITEST_CLEANUP_TIMEOUT');
-const aroundTimeout = Symbol.for('VITEST_AROUND_TIMEOUT');
-const hookMetadata = {
-  afterAll: teardownTimeout, afterEach: teardownTimeout,
-  beforeAll: cleanupTimeout, beforeEach: cleanupTimeout, aroundAll: aroundTimeout, aroundEach: aroundTimeout,
-} as const;
 
 function* sites(suite: RunnerTestSuite, name: string): Generator<Site> {
   const hooks = TestRunner.getSuiteHooks(suite);
@@ -28,13 +21,13 @@ function* sites(suite: RunnerTestSuite, name: string): Generator<Site> {
     for (const [index, hook] of (hooks?.[kind] ?? []).entries()) {
       const label = `${name} > ${kind} #${index + 1}`;
       const timeout: unknown = Reflect.get(hook, hookMetadata[kind]);
-      yield { kind, label, timeout: typeof timeout === 'number' ? timeout : Number.NaN };
+      yield { kind, label, timeout: typeof timeout === 'number' ? timeout : Number.NaN, target: hook };
     }
   }
   for (const task of suite.tasks) {
     const label = `${name} > ${task.name}`;
     if (task.type === 'suite') yield* sites(task, label);
-    else yield { kind: 'test', label, timeout: task.timeout };
+    else yield { kind: 'test', label, timeout: task.timeout, target: task };
   }
 }
 
@@ -84,6 +77,15 @@ function violations(name: string, file: RunnerTestFile, baseline: Budgets, allow
   return errors;
 }
 
+function registerEntries(name: string, file: RunnerTestFile, allowed: Budgets) {
+  const processFile = processTestFiles.has(name);
+  for (const { target, ...site } of sites(file, name)) {
+    const key = site.kind === 'test' ? 'testTimeout' : 'hookTimeout';
+    const approved = processFile && site.timeout === processTimeout && allowed[key] === processTimeout;
+    registerProcessSite(target, { ...site, approved });
+  }
+}
+
 export default class DeadlineRunner extends TestRunner {
   private baseline = this.budgets();
   private readonly fileBudget = new Map<string, FileBudget>();
@@ -125,14 +127,22 @@ export default class DeadlineRunner extends TestRunner {
     return loaded;
   }
 
+  async runTask(task: RunnerTestCase) {
+    const callback = TestRunner.getTestFn(task);
+    if (!callback) throw new Error('Test function is not found. Did you add it using `setFn`?');
+    await atProcessEntry(processSite(task), () => callback());
+  }
+
   onCollected(files: RunnerTestFile[]) {
     for (const file of files) {
+      const name = this.relativeName(file.filepath);
       const budget = this.fileBudget.get(file.filepath);
-      const errors = [
-        ...budget?.errors ?? [],
-        ...violations(this.relativeName(file.filepath), file, this.baseline, budget?.allowed ?? this.baseline),
-      ];
-      if (errors.length === 0) continue;
+      const allowed = budget?.allowed ?? this.baseline;
+      const errors = [...budget?.errors ?? [], ...violations(name, file, this.baseline, allowed)];
+      if (errors.length === 0) {
+        registerEntries(name, file, allowed);
+        continue;
+      }
       file.result = {
         state: 'fail',
         errors: [...file.result?.errors ?? [], { name: 'DeadlineError', message: errors.join('\n') }],

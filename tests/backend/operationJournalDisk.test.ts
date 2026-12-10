@@ -1,11 +1,13 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { expect, onTestFinished, test, vi } from 'vitest';
+import { expect, onTestFinished, test, TestRunner, vi } from 'vitest';
 import { Journal } from '../../src/backend/operationJournal';
 import { nodeFolder } from '../../src/backend/nodeFolder';
 import { resultValue } from '../../src/domain/result';
 import { dealQuestionRows } from '../fixtures/dealQuestionRows';
+import { processTimeout } from '../deadlines';
+import { processDeadlines } from '../setup/processDeadlines';
 
 const at = () => '2026-12-01T00:00:00.000Z';
 
@@ -17,6 +19,7 @@ function journal() {
 }
 
 test('portfolio reads reuse unchanged receipts and see another writer’s replacement', async () => {
+  expect(TestRunner.getCurrentTest()?.timeout).toBe(60_000);
   const { file, first, second } = journal();
   const writes = dealQuestionRows(2000).map(({ number, text }) => ({
     kind: 'op' as const, id: `draft-${number}`, expectedRev: null,
@@ -40,7 +43,7 @@ test('portfolio reads reuse unchanged receipts and see another writer’s replac
   } finally {
     reads.mockRestore();
   }
-});
+}, processTimeout);
 
 test('failed receipt replacement leaves the last successful disk snapshot available after restart', async () => {
   const { file, first, second } = journal();
@@ -153,3 +156,6 @@ test('a refused staged flush leaves the old receipt and no published replacement
   const fresh = new Journal(nodeFolder(path.dirname(file)), at);
   expect(resultValue(await fresh.get(write.id))).toMatchObject({ rev: 1, envelope: { data: write.data } });
 });
+
+vi.setConfig(processDeadlines('testTimeout'));
+export const keepDefaultDeadlines = true;

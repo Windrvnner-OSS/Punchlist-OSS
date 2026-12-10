@@ -1,5 +1,6 @@
 // Which test files Vitest runs, shared by vitest.config.ts and the check that every test file is in the list.
 export const testInclude = [
+  'tests/processChild.test.ts',
   'tests/domain/**/*.test.ts',
   'tests/adapters/**/*.test.ts',
   'tests/app/**/*.test.ts',

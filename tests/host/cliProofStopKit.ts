@@ -3,6 +3,8 @@ import { noted } from '../../src/ports/errorNotes';
 // program run as a process that a test can kill the way a person closes the terminal.
 import { spawn } from 'node:child_process';
 import { killTree } from '../../src/backend/officeProcess';
+import { LATE, settledWithin } from '../../src/host/boundedWait';
+import { processWait } from '../deadlines';
 import { childClosed, childDeadline, childGroup } from '../processChild';
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
@@ -55,14 +57,23 @@ export function startCli(pc: Pc, file: string, env: Record<string, string>, ...a
   return { child, exited };
 }
 
+async function waitForInterruption<T>(what: string, pending: Promise<T>): Promise<T> {
+  const result = await settledWithin(pending, proofWait(what, processWait.timeout).timeout);
+  if (result === LATE) throw new Error(`Timed out waiting for ${what}`);
+  return result;
+}
+
 /** Close the command the way a person's closed terminal does: the process is gone at once. */
-export async function killCli(started: ReturnType<typeof startCli>) {
+export async function killCli(started: {
+  child: { pid?: number };
+  exited: ReturnType<typeof startCli>['exited'];
+}) {
   const pid = started.child.pid;
   if (pid !== undefined) {
-    const cause = await killTree(pid);
+    const cause = await waitForInterruption('the CLI proof command to be interrupted', killTree(pid));
     if (cause) throw new Error('Could not interrupt the CLI proof command', { cause });
   }
-  await started.exited;
+  await waitForInterruption('the interrupted CLI proof command to exit', started.exited);
 }
 
 /** The failure log holds nothing: no stop was kept as a model service's failure. */

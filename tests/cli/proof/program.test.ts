@@ -2,78 +2,136 @@ import { EventEmitter } from 'node:events';
 import { PassThrough } from 'node:stream';
 import { expect, test, TestRunner, vi } from 'vitest';
 import { processTimeout } from '../../deadlines';
-import { profile, proofWait, until } from './program';
+import { runChild, startChild } from '../../processChild';
+import { withProcessWorkClockForTest } from '../../processChildLadder';
+import { processDeadlines } from '../../setup/processDeadlines';
+import { proofWait, until } from './program';
 
-const fakeChild = vi.hoisted(() => ({ kill: () => {} }));
+const fakeChild = vi.hoisted(() => ({
+  kill: () => {}, disposed: false, launches: 0, status: undefined as number | 'stall' | undefined,
+  taskkill: [] as string[], helperDisposed: false, fallback: 0,
+}));
 
-vi.mock('../../../src/backend/officeProcess', () => ({
-  killTree: async () => {
+
+vi.mock('../../../src/backend/officeProcess', async (load) => {
+  const actual = await load<typeof import('../../../src/backend/officeProcess')>();
+  const killTree: typeof actual.killTree = async (pid, invoke) => {
+    if (fakeChild.status !== undefined) return actual.killTree(pid, invoke);
     fakeChild.kill();
     return null;
-  },
-}));
+  };
+  return { ...actual, killTree };
+});
 
 vi.mock('node:child_process', async (importOriginal) => ({
   ...await importOriginal<typeof import('node:child_process')>(),
   // Keep the 60-second proof on a virtual clock without substituting the deadline logic.
-  spawn: (_file: string, argv: string[]) => {
+  spawn: (file: string, argv: string[]) => {
+    fakeChild.launches++;
+    fakeChild.disposed = false;
+    const stdin = new PassThrough();
+    const stdout = new PassThrough();
+    const stderr = new PassThrough();
     const child = Object.assign(new EventEmitter(), {
-      pid: 1, stdin: new PassThrough(), stdout: new PassThrough(), stderr: new PassThrough(),
+      pid: 1, stdin, stdout, stderr, stdio: [stdin, stdout, stderr], connected: false,
+      unref: () => { fakeChild.disposed = true; },
     });
+    if (file.endsWith('taskkill.exe')) {
+      fakeChild.taskkill = [file, ...argv];
+      child.unref = () => { fakeChild.helperDisposed = true; };
+      if (fakeChild.status !== 'stall') {
+        setTimeout(() => {
+          if (fakeChild.status === 5) stderr.write('permission denied');
+          else fakeChild.kill();
+          child.emit('close', fakeChild.status, null);
+        }, 1);
+      }
+      return Object.assign(child, { kill: () => {
+        fakeChild.fallback++;
+        child.emit('exit', null, 'SIGKILL');
+        child.emit('close', null, 'SIGKILL');
+      } });
+    }
     const runtime = Number(argv[2]);
     const finish = Number.isFinite(runtime) ? setTimeout(() => {
+      child.emit('exit', 0, null);
       child.stdout.write('done');
-      child.emit('close', 0, null);
+      child.stderr.write('tail');
+      setTimeout(() => child.emit('close', 0, null), 1);
     }, runtime) : undefined;
     fakeChild.kill = () => {
       clearTimeout(finish);
       child.emit('close', null, 'SIGKILL');
     };
-    return child;
+    return Object.assign(child, { kill: () => {
+      fakeChild.fallback++;
+      fakeChild.kill();
+    } });
   },
 }));
 
-function useProofClock(timeout?: number) {
-  const task = TestRunner.getCurrentTest();
-  const started = task?.result?.startTime;
-  if (task && timeout !== undefined) {
-    vi.spyOn(TestRunner, 'getCurrentTest').mockReturnValue({ ...task, timeout });
-  }
+function useProofClock() {
+  const started = TestRunner.getCurrentTest()?.result?.startTime;
   expect(started).toBeDefined();
   vi.useFakeTimers();
   vi.setSystemTime(started!);
 }
 
-test('a 30-second command can finish inside a 60-second proof', async () => {
-  useProofClock(processTimeout);
+async function onWorkClock(run: () => Promise<void>) {
+  vi.useFakeTimers();
+  vi.setSystemTime(0);
+  const clock = {
+    now: () => Date.now() + 0.5,
+    schedule(run: () => void, milliseconds: number) {
+      expect(Number.isInteger(milliseconds) && milliseconds > 0).toBe(true);
+      const timer = setTimeout(run, milliseconds);
+      return () => clearTimeout(timer);
+    },
+  };
   try {
-    const result = profile('punchlist.mjs', 'proof').run(['--approve', '30000'])
-      .catch((error: unknown) => error);
-    await vi.advanceTimersByTimeAsync(30_000);
-    expect(await result).toEqual({ code: 0, stdout: 'done', stderr: '' });
+    await withProcessWorkClockForTest(clock, run);
   } finally {
-    vi.restoreAllMocks();
     vi.useRealTimers();
   }
+}
+
+const approval = (runtime: string) => ({
+  name: 'approval command', file: 'punchlist.mjs', args: ['unused', '--approve', runtime],
 });
 
-test('a hung command uses the remaining proof time and reports its name before the deadline', async () => {
-  useProofClock(processTimeout);
-  try {
+test('a 30-second command can finish inside a 60-second proof', async () => {
+  await onWorkClock(async () => {
+    const result = runChild(approval('30000'));
+    await vi.advanceTimersByTimeAsync(30_001);
+    expect(await result).toEqual({ code: 0, signal: null, stdout: 'done', stderr: 'tail' });
+  });
+}, processTimeout);
+
+test('a named late poll expires its stalled child before the outer deadline', async () => {
+  await onWorkClock(async () => {
     await vi.advanceTimersByTimeAsync(10_000);
-    const result = profile('punchlist.mjs', 'proof').run(['--approve', 'never'])
-      .catch((error: unknown) => error);
-    await vi.advanceTimersByTimeAsync(48_500);
-    expect(await Promise.race([result, Promise.resolve('still waiting')])).toBe('still waiting');
-    await vi.advanceTimersByTimeAsync(1_000);
-    expect(await Promise.race([result, Promise.resolve('still waiting')])).toMatchObject({
-      message: 'Timed out waiting for the CLI command --approve to exit',
-    });
-  } finally {
-    vi.restoreAllMocks();
-    vi.useRealTimers();
-  }
-});
+    const first = runChild(approval('1000'));
+    await vi.advanceTimersByTimeAsync(1_001);
+    expect((await first).code).toBe(0);
+    const outcome = until('approval status to finish', () => runChild(approval('never')), () => false)
+      .then(() => 'unexpected success', (error: Error) => error.message);
+    await vi.advanceTimersByTimeAsync(26_000);
+    expect(fakeChild.disposed).toBe(true);
+    expect(await Promise.race([outcome, Promise.resolve('still pending')])).toContain('approval status to finish');
+  });
+}, processTimeout);
+
+test('a second command cannot spawn once the inherited work interval is exhausted', async () => {
+  await onWorkClock(async () => {
+    const first = startChild(approval('1000'));
+    await vi.advanceTimersByTimeAsync(1_001);
+    expect((await first.result).code).toBe(0);
+    await vi.advanceTimersByTimeAsync(58_500);
+    const launches = fakeChild.launches;
+    expect(() => startChild(approval('never'))).toThrow('No process work time remains for approval command');
+    expect(fakeChild.launches).toBe(launches);
+  });
+}, processTimeout);
 
 test('the proof wait fits the outer test deadline in whole milliseconds', () => {
   useProofClock();
@@ -112,3 +170,63 @@ test('a stalled status command cannot hide the name of the wait', async () => {
     vi.useRealTimers();
   }
 });
+
+async function onWindowsTransport(status: number | 'stall', run: () => Promise<void>) {
+  const platform = Object.getOwnPropertyDescriptor(process, 'platform')!;
+  Object.defineProperty(process, 'platform', { ...platform, value: 'win32' });
+  vi.stubEnv('SystemRoot', 'C:\\Windows');
+  fakeChild.status = status;
+  fakeChild.helperDisposed = false;
+  fakeChild.fallback = 0;
+  try {
+    await onWorkClock(run);
+  } finally {
+    Object.defineProperty(process, 'platform', platform);
+    vi.unstubAllEnvs();
+    fakeChild.status = undefined;
+  }
+}
+
+test.each([0, 128])('managed taskkill accepts status %s and uses the real command description', async (status) => {
+  await onWindowsTransport(status, async () => {
+    const child = startChild(approval('never'));
+    const stop = child.stop('hard');
+    await vi.advanceTimersByTimeAsync(2);
+    await stop;
+    expect(fakeChild.taskkill).toEqual(['C:\\Windows\\System32\\taskkill.exe', '/pid', '1', '/T', '/F']);
+    expect(fakeChild.helperDisposed).toBe(true);
+    expect(fakeChild.fallback).toBe(0);
+  });
+}, processTimeout);
+
+test('managed taskkill keeps stderr and tries direct delivery on a real status failure', async () => {
+  await onWindowsTransport(5, async () => {
+    const child = startChild(approval('never'));
+    const outcome = child.stop('hard').catch((error: unknown) => error);
+    await vi.advanceTimersByTimeAsync(2);
+    expect(await outcome).toMatchObject({ cause: { message: 'taskkill exit 5: permission denied' } });
+    expect(fakeChild.helperDisposed).toBe(true);
+    expect(fakeChild.fallback).toBe(1);
+  });
+}, processTimeout);
+
+test('stalled taskkill is disposed at cutoff without launching another taskkill', async () => {
+  await onWindowsTransport('stall', async () => {
+    const launched = fakeChild.launches;
+    const child = startChild(approval('never'));
+    const outcome = child.stop('hard').catch((error: unknown) => ({
+      error, helperWasDisposed: fakeChild.helperDisposed,
+    }));
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(await outcome).toMatchObject({
+      error: { message: expect.stringContaining('hard delivery') },
+      helperWasDisposed: true,
+    });
+    expect(fakeChild.helperDisposed).toBe(true);
+    expect(fakeChild.fallback).toBe(2);
+    expect(fakeChild.launches - launched).toBe(2);
+  });
+}, processTimeout);
+
+vi.setConfig(processDeadlines('testTimeout'));
+export const keepDefaultDeadlines = true;

@@ -1,0 +1,118 @@
+import { installErrorNotes } from '../src/ports/errorNotes';
+import { expect, test, vi } from 'vitest';
+import { type ChildPhases, waitBefore, watchChild } from './processChildLadder';
+
+function fakePhases(): ChildPhases {
+  return {
+    clock: {
+      now: () => Date.now(),
+      schedule(run, ms) {
+        expect(Number.isInteger(ms) && ms > 0).toBe(true);
+        const timer = setTimeout(run, ms);
+        return () => clearTimeout(timer);
+      },
+    },
+    outerBy: 2_000,
+    workBy: 1_000,
+    hardBy: 1_750,
+  };
+}
+
+test('a fractional remainder is floored or already exhausted', () => {
+  const clock = { ...fakePhases().clock, now: () => 10.5 };
+  expect(waitBefore(clock, 12)).toBe(1);
+  expect(waitBefore(clock, 11)).toBeUndefined();
+  expect(waitBefore(clock, Number.POSITIVE_INFINITY)).toBeUndefined();
+});
+
+test.each([
+  ['hard delivery', true],
+  ['child close', false],
+] as const)('stop settles when %s stalls', async (phase, closes) => {
+  vi.useFakeTimers();
+  vi.setSystemTime(0);
+  try {
+    const fallback = vi.fn();
+    const dispose = vi.fn();
+    const hard = vi.fn(() => closes ? new Promise<null>(() => {}) : Promise.resolve(null));
+    const ladder = watchChild('approval child', fakePhases(), {
+      hard, fallback, request: vi.fn(), dispose, captured: () => '\nlast output',
+    });
+    ladder.arm();
+    const stopped = ladder.stop('hard', 'approval stop');
+    const outcome = expect(stopped).rejects.toThrow(
+      new RegExp(`Unconfirmed shutdown for approval stop: ${phase}[\\s\\S]*last output`),
+    );
+    expect(ladder.stop('hard', 'second request')).toBe(stopped);
+    if (closes) ladder.close({ code: 0 });
+    await vi.advanceTimersByTimeAsync(1_749);
+    expect(dispose).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(hard).toHaveBeenCalledTimes(1);
+    expect(dispose).toHaveBeenCalledTimes(1);
+    expect(fallback).toHaveBeenCalledTimes(closes ? 1 : 0);
+    await outcome;
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test('watchdog remains armed even if nobody awaits the child', async () => {
+  vi.useFakeTimers();
+  vi.setSystemTime(0);
+  try {
+    const hard = vi.fn(async () => null);
+    const dispose = vi.fn();
+    const ladder = watchChild('ignored child', fakePhases(), {
+      hard, fallback: vi.fn(), request: vi.fn(), dispose, captured: () => '',
+    });
+    ladder.arm();
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(hard).toHaveBeenCalledTimes(1);
+    expect(dispose).not.toHaveBeenCalled();
+    ladder.close({ code: 0 });
+    await expect(ladder.result).rejects.toThrow('Timed out waiting for ignored child');
+    expect(dispose).toHaveBeenCalledTimes(1);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test('late delivery and child errors are noted without replacing the original abort', async () => {
+  vi.useFakeTimers();
+  vi.setSystemTime(0);
+  const notes = vi.fn();
+  installErrorNotes(notes);
+  try {
+    const abort = new Error('original abort');
+    let rejectKill!: (error: Error) => void;
+    const hard = vi.fn(() => new Promise<null>((_resolve, reject) => { rejectKill = reject; }));
+    const dispose = vi.fn();
+    const request = vi.fn();
+    const ladder = watchChild('late child', fakePhases(), {
+      hard, request, fallback: vi.fn(), dispose, captured: () => '',
+    });
+    ladder.arm();
+    await vi.advanceTimersByTimeAsync(900);
+    const stop = ladder.stop('sigint', 'interruption', abort);
+    expect(request).toHaveBeenCalledExactlyOnceWith('sigint');
+    await vi.advanceTimersByTimeAsync(850);
+    await stop;
+    await expect(ladder.result).rejects.toBe(abort);
+    expect(dispose).toHaveBeenCalledTimes(1);
+    rejectKill(new Error('late delivery rejection'));
+    ladder.close({ code: 0 });
+    ladder.error(new Error('late child event'));
+    await Promise.resolve();
+    expect(notes.mock.calls.map(([note]) => note.text)).toEqual([
+      expect.stringContaining('Unconfirmed shutdown'),
+      'late child event',
+      'late delivery rejection',
+    ]);
+    expect(ladder.stop('hard', 'duplicate')).toBe(stop);
+    expect(dispose).toHaveBeenCalledTimes(1);
+  } finally {
+    installErrorNotes(undefined);
+    vi.useRealTimers();
+  }
+});

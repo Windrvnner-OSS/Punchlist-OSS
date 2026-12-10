@@ -2,7 +2,9 @@ import { spawn } from 'node:child_process';
 import { processDeadlines } from '../setup/processDeadlines';
 import { proofWait } from '../cli/proof/program';
 import { childClosed, childDeadline, childGroup } from '../processChild';
-import { closeSync, cpSync, mkdtempSync, mkdirSync, openSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  closeSync, cpSync, existsSync, mkdtempSync, mkdirSync, openSync, readFileSync, rmSync, symlinkSync, writeFileSync,
+} from 'node:fs';
 import path from 'node:path';
 import { expect, test, vi } from 'vitest';
 import { processTimeout } from '../deadlines';
@@ -11,16 +13,17 @@ import { writeVitestProjectFixture } from './vitestProjectFixture';
 
 vi.setConfig(processDeadlines('testTimeout', 'hookTimeout'));
 
-async function runShard(root: string, gate: string, isolated: boolean) {
+async function runShard(root: string, gate: string, isolated: boolean, override = true) {
   const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('VITEST')));
   env.PUNCHLIST_GATE_DIR = gate;
   env.PUNCHLIST_EXCLUDE_TESTS = '';
   const logPath = path.join(gate, 'child.log');
   const log = openSync(logPath, 'w');
+  const config = override ? path.resolve('vitest.config.ts') : entryProjectConfig(root);
   const child = spawn(process.execPath, [
-    'node_modules/vitest/vitest.mjs', 'run', '--config', path.resolve('vitest.config.ts'),
+    'node_modules/vitest/vitest.mjs', 'run', '--config', config,
     '--project=parallel', '--shard=1/1',
-    '--testTimeout=4999', '--maxWorkers=1', ...(isolated ? [] : ['--no-isolate']),
+    ...(override ? ['--testTimeout=4999'] : []), '--maxWorkers=1', ...(isolated ? [] : ['--no-isolate']),
   ], { ...childGroup, cwd: root, env, stdio: ['ignore', log, log] });
   closeSync(log);
   const what = 'the deadline shard to exit';
@@ -28,6 +31,18 @@ async function runShard(root: string, gate: string, isolated: boolean) {
   const output = readFileSync(logPath, 'utf8');
   expect(signal, output).toBeNull();
   return { status, output };
+}
+
+function entryProjectConfig(root: string) {
+  const config = path.join(root, 'entry.config.ts');
+  writeFileSync(config, `
+    import real from ${JSON.stringify(path.resolve('vitest.config.ts').split(path.sep).join('/'))};
+    const [parallel] = real.test.projects;
+    export default { ...real, test: { ...real.test, projects: [
+      { ...parallel, test: { ...parallel.test, testTimeout: 5_000, hookTimeout: 5_000 } },
+    ] } };
+  `);
+  return config;
 }
 
 function writeHookCases(folder: string) {
@@ -188,4 +203,35 @@ test('held credits are exact and reset for each file collection', () => {
   const processCredit = deadlineCredits('tests/backend/presentSourcesDispatch.test.ts');
   expect(processCredit('test', processTimeout + 1)).toBe(false);
   expect(processCredit('test', processTimeout)).toBe(true);
+});
+
+test.each([true, false])('launch entry and admission through Vitest (isolation: %s)', async (isolated) => {
+  mkdirSync('out/gate', { recursive: true });
+  const root = mkdtempSync(path.resolve('out/gate/process-entry-'));
+  try {
+    writeVitestProjectFixture(root, process.cwd(), []);
+    const tests = path.join(root, 'tests');
+    const folder = path.join(tests, 'scripts');
+    mkdirSync(folder, { recursive: true });
+    cpSync('tests/fixtures/deadline-gate', path.join(tests, 'fixtures/deadline-gate'), { recursive: true });
+    symlinkSync(path.resolve('src'), path.join(root, 'src'), 'junction');
+    for (const file of ['processChild.ts', 'processChildLadder.ts', 'processChildOutput.ts']) {
+      cpSync(path.join('tests', file), path.join(tests, file));
+    }
+    writeFileSync(path.join(folder, 'deadlineRunner.test.ts'), "import '../fixtures/deadline-gate/process-entry';");
+    writeFileSync(path.join(folder, 'default.test.ts'), "import '../fixtures/deadline-gate/default-entry';");
+    writeFileSync(path.join(folder, 'vitestExclude.test.ts'), "import '../fixtures/deadline-gate/forgotten-child';");
+    const gate = path.join(root, 'out/gate/probe');
+    mkdirSync(gate, { recursive: true });
+    const { status, output } = await runShard(root, gate, isolated, false);
+    const sentinels = ['default-hook-sentinel', 'default-body-sentinel'];
+    expect(sentinels.filter((file) => existsSync(path.join(root, file))), 'unauthorized child launched').toEqual([]);
+    expect(status, output).toBe(1);
+    expect(output).toContain("expected 'original ready assertion' to be 'intentional failure'");
+    expect(output).toMatch(/1 failed \| 2 passed \(3\)/);
+    expect(existsSync(path.join(root, 'admission-confirmed')), output).toBe(true);
+    expect(existsSync(path.join(root, 'watchdog-confirmed')), output).toBe(true);
+  } finally {
+    rmSync(root, { force: true, recursive: true });
+  }
 });

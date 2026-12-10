@@ -9,6 +9,7 @@ import { TYPED_NAMES } from '../../../src/app/typedNames';
 // @ts-expect-error The builder is a standalone JavaScript script.
 import { buildCli } from '../../../scripts/cli-build.mjs';
 import { childClosed, childDeadline, childGroup } from '../../processChild';
+import { processPollDeadline, processWorkRemaining } from '../../processChildLadder';
 import { noted } from '../../../src/ports/errorNotes';
 
 // Leave time for child termination and delivery of the named error before Vitest reports a generic timeout.
@@ -16,6 +17,9 @@ const reportReserveMs = 1_000;
 
 /** Use the remaining test time, with a shorter limit only for a wait that has its own deadline. */
 export function proofWait(message: string, limit = Infinity) {
+  const managed = processWorkRemaining();
+  if (managed !== undefined) return { timeout: wholeWaitMs(Math.min(limit, managed)), interval: 500, message };
+  // Default-budget callers still use the pre-migration wait contract.
   const task = TestRunner.getCurrentTest();
   const started = task?.result?.startTime;
   const outer = task?.timeout ?? processTimeout;
@@ -131,30 +135,55 @@ export async function waitForHostsToExit(execute: (file: string, args: string[])
   await execute('pkill', ['-9', '-f', folder]).catch((error) => noted(error, 'a failure this test lets happen'));
 }
 
+function proofPollTiming(what: string) {
+  const managed = processPollDeadline();
+  const { timeout, interval } = proofWait(what);
+  if (managed) return { ...managed, interval };
+  return {
+    interval,
+    read: <T>(run: () => T): T => run(),
+    atReport(run: () => void) {
+      const timer = setTimeout(run, timeout);
+      return () => clearTimeout(timer);
+    },
+    workLeft: () => Infinity,
+    pause: (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)),
+  };
+}
+
 /** Run `read` until `done` accepts what it returned (the program has no wait of its own for background work). */
 export async function until<T>(what: string, read: () => Promise<T>, done: (value: T) => boolean) {
-  const { timeout, interval } = proofWait(what);
+  const deadline = proofPollTiming(what);
   let last: T | undefined;
   let expired = false;
-  let timer: ReturnType<typeof setTimeout>;
+  let cancel = () => {};
   const late = new Promise<never>((_resolve, reject) => {
-    timer = setTimeout(() => {
+    cancel = deadline.atReport(() => {
       expired = true;
       const observed = JSON.stringify(last)?.slice(0, 600) ?? 'no reply';
       reject(new Error(`Timed out waiting for ${what} (last observed: ${observed})`));
-    }, timeout);
+    });
   });
+  const workLeft = () => expired ? 0 : deadline.workLeft() ?? 0;
   const poll = async () => {
-    while (!expired) {
-      last = await read();
+    while (workLeft()) {
+      try {
+        last = await deadline.read(read);
+      } catch (error) {
+        if (workLeft()) throw error;
+        noted(error, `a status read cut off while waiting for ${what}`);
+        break;
+      }
+      const pause = Math.min(deadline.interval, workLeft());
+      if (pause === 0) break;
       if (done(last)) return last;
-      if (!expired) await new Promise((resolve) => setTimeout(resolve, interval));
+      await deadline.pause(pause);
     }
     return late;
   };
   try {
     return await Promise.race([poll(), late]);
   } finally {
-    clearTimeout(timer!);
+    cancel();
   }
 }

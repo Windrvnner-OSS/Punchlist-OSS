@@ -13,27 +13,30 @@ import { noted } from '../ports/errorNotes';
 /** The program could not be confirmed ended, so the settings folder it may still be using must not be handed on. */
 export class StillRunning extends Error {}
 
-/** `taskkill` ends a program and everything it started; code 128 says it was already gone */
-function taskkillTree(pid: number): Promise<Error | null> {
+type TaskkillResult = { code: number | null; stderr: string };
+export type InvokeTaskkill = (file: string, args: string[]) => Promise<TaskkillResult>;
+
+const invokeTaskkill: InvokeTaskkill = (file, args) => new Promise((resolve, reject) => {
+  let stderr = '';
+  const child = spawn(file, args, { stdio: ['ignore', 'ignore', 'pipe'], windowsHide: true });
+  child.stderr.on('data', (chunk: Buffer) => { stderr += chunk.toString(); });
+  child.once('error', reject);
+  child.once('close', (code) => resolve({ code, stderr }));
+});
+
+/** `taskkill` ends a program and everything it started; code 128 says it was already gone. */
+function taskkillTree(pid: number, invoke: InvokeTaskkill): Promise<Error | null> {
   const { SystemRoot: systemRoot } = process.env;
   if (!systemRoot) return Promise.resolve(new Error('the Windows system folder (SystemRoot) is not set'));
   const taskkill = path.win32.join(systemRoot, 'System32', 'taskkill.exe');
-  return new Promise((done) => {
-    let said = '';
-    const child = spawn(taskkill, ['/pid', String(pid), '/T', '/F'], {
-      stdio: ['ignore', 'ignore', 'pipe'], windowsHide: true,
-    });
-    child.stderr.on('data', (chunk: Buffer) => { said += chunk.toString(); });
-    child.once('error', (error) => done(error));
-    child.once('close', (code) => {
-      done(code === 0 || code === 128 ? null : new Error(`taskkill exit ${code}${said ? `: ${said.trim()}` : ''}`));
-    });
-  });
+  return invoke(taskkill, ['/pid', String(pid), '/T', '/F']).then(({ code, stderr }) =>
+    code === 0 || code === 128 ? null : new Error(`taskkill exit ${code}${stderr ? `: ${stderr.trim()}` : ''}`),
+  (error: Error) => error);
 }
 
-/** stops a program and everything it started; resolves to why it could not, null when it has been stopped */
-export function killTree(pid: number): Promise<Error | null> {
-  if (process.platform === 'win32') return taskkillTree(pid);
+/** Stops a program and everything it started; resolves to why it could not, null when it has been stopped. */
+export function killTree(pid: number, invoke: InvokeTaskkill = invokeTaskkill): Promise<Error | null> {
+  if (process.platform === 'win32') return taskkillTree(pid, invoke);
   try {
     process.kill(-pid, 'SIGKILL');
   } catch (error) {
