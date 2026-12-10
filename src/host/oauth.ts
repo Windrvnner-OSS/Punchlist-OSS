@@ -41,11 +41,11 @@ interface OAuthOptions {
  * (Decision: No error is thrown away).
  */
 export function refusedRequest(
-  what: string, status: number, body: unknown, secrets: (string | undefined)[] = [],
+  what: string, status: number, body: unknown, secrets: (string | undefined)[] = [], service = control.models.service,
 ): Error {
   const read = typeof body === 'string' ? jsonOrText(body) : body;
   const detail = typeof read === 'string' ? read.trim() : refusalDetail(read);
-  const said = [control.models.service, `HTTP ${status}`, ...(detail ? [detail] : [])].join(', ');
+  const said = [service, `HTTP ${status}`, ...(detail ? [detail] : [])].join(', ');
   // the fields an OAuth client library keeps on its error (oauth4webapi `ResponseBodyError`), so callers read them
   const known = secrets.filter((secret): secret is string => !!secret);
   const fields = typeof read === 'object' && read !== null ? providerFields(read, known) : {};
@@ -68,7 +68,7 @@ export function parsedReply<T>(text: string, what: string, secrets: (string | un
 }
 
 /** a reply's text as the JSON it holds, or as the text itself when it is not JSON (a proxy's page) */
-function jsonOrText(text: string): unknown {
+export function jsonOrText(text: string): unknown {
   try {
     return JSON.parse(text) as unknown;
   } catch (error) {

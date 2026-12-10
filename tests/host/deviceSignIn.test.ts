@@ -106,6 +106,8 @@ it.each([
     'UnauthorizedException: Denied: ***'],
   ['/federation/credentials', 403, { message: `Role unavailable: ${accessToken}` },
     'UnauthorizedException: Role unavailable: ***', { 'x-amzn-errortype': 'UnauthorizedException' }],
+  ['/federation/credentials', 403, [`Role unavailable: ${accessToken}`],
+    'UnauthorizedException: ["Role unavailable: ***"]', { 'x-amzn-errortype': 'UnauthorizedException' }],
   ['/token', 502, `Proxy unavailable: ${clientSecret}`, 'Proxy unavailable: ***'],
 ])('keeps %s refusal details (HTTP %s)', async (path, status, reply, detail, headers?: HeadersInit) => {
   const { result } = signIn({ expiresIn: 60 }, {
@@ -118,6 +120,7 @@ it.each([
     (error: unknown) => {
       expect(error).toMatchObject({ status, cause: { status } });
       const message = errorChainText(error);
+      expect(message).toContain('bedrock');
       expect(message).toContain(`HTTP ${status}`);
       expect(message).toContain(detail);
       for (const secret of [clientSecret, deviceCode, accessToken]) expect(message).not.toContain(secret);

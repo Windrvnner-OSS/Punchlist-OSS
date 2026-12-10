@@ -4,6 +4,7 @@ import aws4 from 'aws4';
 import type Anthropic from '@anthropic-ai/sdk';
 import { SERVICE, control } from '../control';
 import { causeOf } from './aiFailure';
+import { BEDROCK_ERROR_HEADER, type BedrockErrorFields, bedrockErrorType } from './bedrockError';
 import { claudeService } from './claude';
 import { documentText } from './documentData';
 import type { Converter } from './convert';
@@ -134,7 +135,7 @@ async function readCloudText(
 ): Promise<{ text: string; error?: unknown }> {
   if (!credentialRefused(reply.status) && !permissionDenied(reply.status)) return { text: await reply.text() };
   // A Bedrock error type header takes precedence over the optional body (#1886, #1900).
-  if (provider === 'bedrock' && reply.headers.has('x-amzn-errortype')) {
+  if (provider === 'bedrock' && reply.headers.has(BEDROCK_ERROR_HEADER)) {
     dropBody(reply);
     return { text: '' };
   }
@@ -158,11 +159,11 @@ async function request<T>(o: CloudClaudeOptions, model: string, payload: object,
       return { kind: 'renew', reset: true };
     }
     const unread = dropped === undefined ? '' : `(its text could not be read: ${dropped})`;
-    const said = withoutSecrets(raw || (reply.headers.get('x-amzn-errortype') ?? '') || unread, secrets);
+    const said = withoutSecrets(raw || (reply.headers.get(BEDROCK_ERROR_HEADER) ?? '') || unread, secrets);
     const text = `${SERVICE} said ${reply.status}: ${said}`;
     const envelope = errorEnvelope(raw);
     const providerCode = o.route.provider === 'bedrock'
-      ? bedrockErrorCode(reply.headers.get('x-amzn-errortype') ?? envelope?.__type ?? envelope?.code)
+      ? bedrockErrorCode(bedrockErrorType(reply.headers, envelope))
       : envelope?.error?.status;
     const error = classify({
       provider: o.route.provider, status: reply.status, headers: reply.headers,
@@ -210,9 +211,7 @@ function bedrockErrorCode(type: unknown): string | undefined {
   return typeof type === 'string' ? type.split(':', 1)[0].split('#').pop() : undefined;
 }
 
-type CloudError = {
-  code?: unknown;
-  __type?: unknown;
+type CloudError = BedrockErrorFields & {
   error?: { status?: unknown; details?: { reason?: unknown }[] };
 };
 
@@ -234,9 +233,7 @@ function errorEnvelope(body: string): CloudError | undefined {
 }
 
 function bedrockAuthFailure(reply: Response, envelope: CloudError | undefined): boolean {
-  const bodyType = envelope?.__type ?? (reply.status === 400 ? envelope?.code : undefined);
-  const reported = reply.headers.get('x-amzn-errortype') ?? bodyType;
-  const code = bedrockErrorCode(reported);
+  const code = bedrockErrorCode(bedrockErrorType(reply.headers, envelope, reply.status === 400));
   // An explicit permission denial is not a rejected credential, even on 401 (#1900).
   if (code === 'NotAuthorized' || code === 'AccessDeniedException') return false;
   return credentialRefused(reply.status) || (code !== undefined && BEDROCK_AUTH_ERRORS.has(code));

@@ -62,11 +62,16 @@ export const credentialRefused = (status: number): boolean => status === 401;
 export const permissionDenied = (status: number): boolean => status === 403;
 
 /** A permission denial is known even when its optional details cannot be read (#1886). */
-export async function readTextKeepingDenial(reply: Response): Promise<string> {
+export function readTextKeepingDenial(reply: Response): Promise<string> {
+  return readTextKeepingRefusal(reply, permissionDenied(reply.status));
+}
+
+/** An unreadable body does not erase a known HTTP refusal. */
+export async function readTextKeepingRefusal(reply: Response, keepStatus = !reply.ok): Promise<string> {
   try {
     return await reply.text();
   } catch (error) {
-    if (permissionDenied(reply.status)) return unreadBody(error);
+    if (keepStatus) return unreadBody(error);
     throw error;
   }
 }

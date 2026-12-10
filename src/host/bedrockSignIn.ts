@@ -1,10 +1,11 @@
 /** IAM Identity Center device authorization followed by an exchange for temporary AWS role credentials. */
 import { setTimeout as sleep } from 'node:timers/promises';
 import { z } from 'zod';
-import { unreadBody } from '../backend/requestRetry';
+import { bedrockErrorType } from '../backend/bedrockError';
+import { readTextKeepingRefusal } from '../backend/requestRetry';
 import type { Credential } from '../backend/signInToken';
-import { chained, expected } from '../domain/errors';
-import { type BrowserSignIn, parsedReply, refusalCode, refusedRequest } from './oauth';
+import { chained } from '../domain/errors';
+import { type BrowserSignIn, jsonOrText, parsedReply, refusalCode, refusedRequest } from './oauth';
 
 interface BedrockSignInOptions {
   ssoRegion: string;
@@ -72,34 +73,30 @@ export async function bedrockSignIn(o: BedrockSignInOptions, io: BrowserSignIn):
 async function accepted<T>(reply: Response, secrets: string[] = []): Promise<T> {
   const text = await replyText(reply);
   if (!reply.ok) {
-    throw chained(REFUSED, refusedRequest('Sign-in request', reply.status, refusalBody(reply, text), secrets));
+    const refusal = refusedRequest('Sign-in request', reply.status, refusalBody(reply, text), secrets, 'bedrock');
+    throw chained(REFUSED, refusal);
   }
   return parsedReply<T>(text, 'The identity provider', secrets);
 }
 
-/** An unreadable body does not erase a known HTTP refusal. */
 async function replyText(reply: Response): Promise<string> {
   try {
-    return await reply.text();
+    return await readTextKeepingRefusal(reply);
   } catch (error) {
-    if (!reply.ok) return unreadBody(error);
     throw chained('The identity provider reply could not be read.', error);
   }
 }
 
 /** Role refusals use the same exception code fields as the model connector. */
 function refusalBody(reply: Response, text: string): unknown {
-  const header = reply.headers.get('x-amzn-errortype');
-  try {
-    const body = JSON.parse(text) as Record<string, unknown> | null;
-    if (body && typeof body === 'object') {
-      const error = refusalCode(body) === undefined ? header ?? body.__type ?? body.code : body.error;
-      return { ...body, error, error_description: body.error_description ?? body.message };
-    }
-  } catch (error) {
-    expected(error, SyntaxError);
+  const parsed = jsonOrText(text);
+  if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+    const body = parsed as Record<string, unknown>;
+    const description = body.error_description ?? body.message;
+    if (refusalCode(body) !== undefined) return { error: body.error, error_description: description };
+    return { error: bedrockErrorType(reply.headers, body), error_description: description ?? text };
   }
-  return header ? { error: header, error_description: text } : text;
+  return { error: bedrockErrorType(reply.headers), error_description: text };
 }
 
 async function waitForApproval(
@@ -120,7 +117,7 @@ async function waitForApproval(
       if (body?.accessToken) return body.accessToken;
     }
     const body = refusalBody(reply, text);
-    const refusal = refusedRequest('Device approval request', reply.status, body, secrets);
+    const refusal = refusedRequest('Device approval request', reply.status, body, secrets, 'bedrock');
     const code = refusalCode(body);
     if (code === 'slow_down') interval += 5000;
     else if (code !== 'authorization_pending') {
