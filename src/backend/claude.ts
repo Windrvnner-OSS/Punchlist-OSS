@@ -22,6 +22,8 @@ import { modelGate } from './modelGate';
 import {
   busy, readJsonBody, requestAborted, retryDelayMs, retryDroppedRequest, shouldRetry, unreachableError, unreadBody,
 } from './requestRetry';
+import { requestSecrets, withClaudeRetryNotes } from './claudeRetryNotes';
+import { noteRequestRetry } from './requestDiagnostics';
 import { storable } from './modelDocuments';
 
 /** the current Claude models for the three tiers (the control file can pass others in `models`) */
@@ -106,11 +108,6 @@ function requestRetries(timeoutMs: number): Middleware {
       throw requestEnded(error);
     }
   };
-}
-
-function requestSecrets(headers: HeadersInit | undefined): string[] {
-  const requestHeaders = new Headers(headers);
-  return [requestHeaders.get('x-api-key') ?? '', requestHeaders.get('authorization')?.slice(7) ?? ''];
 }
 
 /** A refused credential goes through the SDK's normal authentication error path, without an HTTP retry. */
@@ -225,6 +222,7 @@ export function claudeService(o: ClaudeOptions): ModelService & { use: ClaudeUse
   // the client's timeout is the control file's, as on the other connectors; set, it also lets the SDK send any limits.outputTokens
   // without streaming (unset, it refuses a reply that could take longer than ten minutes)
   const timeout = o.timeoutMs ?? control.timings.modelCall;
+  const maxRetries = o.maxRetries ?? control.limits.aiRetries;
   let client: Anthropic | null = null, clientKey = '';
   // A caller's stop ends the whole SDK call, including the SDK's own sleeps between attempts (#2009). The abandoned
   // attempt is refused by the middleware's deadline signal, so it sends nothing more. A DELETE is cleanup and is not
@@ -237,26 +235,27 @@ export function claudeService(o: ClaudeOptions): ModelService & { use: ClaudeUse
   function clientFor(key: string): Anthropic {
     if (!client || key !== clientKey) {
       client = new Anthropic({
-        apiKey: key, authToken: null, maxRetries: o.maxRetries ?? control.limits.aiRetries, timeout,
-        middleware: [requestRetries(timeout)], ...(o.fetch ? { fetch: o.fetch } : {}),
+        apiKey: key, authToken: null, maxRetries, timeout,
+        middleware: [withClaudeRetryNotes(requestRetries(timeout), maxRetries)], ...(o.fetch ? { fetch: o.fetch } : {}),
       });
       clientKey = key;
     }
     return client;
   }
-  async function call<T>(run: (c: Anthropic) => Promise<T>, stoppable = true): Promise<T> {
+  async function call<T>(run: (c: Anthropic) => Promise<T>, stoppable = true, model?: string): Promise<T> {
     for (;;) {
       const key = typeof o.key === 'string' ? o.key : await o.key.get();
       try {
         return await raceStop(run(clientFor(key)), stoppable);
       } catch (e) {
         if (!(typeof o.key !== 'string' && e instanceof Anthropic.AuthenticationError)) throw e;
+        noteRequestRetry(e, { provider: 'claude', model }, [key]);
         o.key.refused(key);
       }
     }
   }
   const send = (input: Anthropic.MessageCreateParamsNonStreaming) =>
-    o.transport ? o.transport.messages(input) : call((client) => client.messages.create(input));
+    o.transport ? o.transport.messages(input) : call((client) => client.messages.create(input), true, input.model);
   const documents = (files?: string[]) => o.transport?.parts(files)
     ?? (files ?? []).map((id) => ({
       type: 'document', source: { type: 'file', file_id: id }, ...(names.has(id) ? { title: names.get(id) } : {}),
