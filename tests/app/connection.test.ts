@@ -1,4 +1,7 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
+import { processTimeout } from '../deadlines';
+
+vi.setConfig({ testTimeout: processTimeout });
 
 describe('model service reachability', () => {
   it('follows the calls that go to the model service, not the read-only ones, and an older answer never overwrites a newer one', async () => {

@@ -34,6 +34,9 @@ import { asRecord } from '../../src/backend/documentData';
 import { reportCandidates } from '../../src/backend/reportsKit';
 import { fromStoreName } from '../../src/backend/storeKeeper';
 import type { Finding } from '../../src/domain/model';
+import { processTimeout } from '../deadlines';
+
+vi.setConfig({ testTimeout: processTimeout });
 
 describe('reported periods in the findings sweep (#432)', () => {
   const dates = ['2025-01-31', '2025-02-28'];

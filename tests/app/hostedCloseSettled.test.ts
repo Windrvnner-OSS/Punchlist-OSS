@@ -6,6 +6,9 @@ import { gate } from '../fixtures/gate';
 import { ok, resultValue } from '../../src/domain/result';
 import type { ChecklistRow } from '../../src/ports';
 import { seedCatalogPortfolio, withCatalogHost } from '../host/dispatchCatalogFixture';
+import { processTimeout } from '../deadlines';
+
+vi.setConfig({ testTimeout: processTimeout });
 
 test('a hosted receipt closes only selected settled questions and keeps Undo', async () => {
   let dealId = '';

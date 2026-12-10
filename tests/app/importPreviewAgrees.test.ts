@@ -1,12 +1,15 @@
 import { plainCited } from '../../src/domain/citedValue';
 // The import's preview finds each row's question exactly as the import does (#1080), so what it says the import will
 // do is what the import does, at deal scale.
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { CreateQuestion, DeleteQuestion } from '../../src/app/commands/questions';
 import { ImportQuestions } from '../../src/app/commands/importQuestions';
 import { dealQuestions } from '../../src/app/state';
 import { previewImport } from '../../src/app/transfer';
 import { make, deal, rowsFrom } from './importKit';
+import { processTimeout } from '../deadlines';
+
+vi.setConfig({ testTimeout: processTimeout });
 
 const csvOf = (lines: string[]) => `No.,Question,Response\n${lines.join('\n')}\n`;
 const quoted = (text: string) => `"${text.replace(/"/g, '""')}"`;

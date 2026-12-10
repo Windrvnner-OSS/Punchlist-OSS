@@ -4,7 +4,7 @@ import type { Cited } from '../../src/domain/citedValue';
 // this one and, where an earlier response suits, the draft uses it and names it ("As answered to Lender B (Q12)"),
 // alongside the documents. Tested at the scale of a real log: 2,500 questions from many parties.
 import { quotedPage } from './citedReplyKit';
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import {
   setup as kitSetup, earlierFinds, doc, val, deal, qid, type Call, nth, expectAskedAgainNaming, recordsIn,
 } from './reviewKit';
@@ -12,6 +12,9 @@ import { expectFencedEvidence } from './fence';
 import { portfolioQuestions } from '../fixtures/portfolioQuestions';
 import type { Repository } from '../../src/ports';
 import type { Provenance } from '../../src/domain/model';
+import { processTimeout } from '../deadlines';
+
+vi.setConfig({ testTimeout: processTimeout });
 
 /** the stand-in model looks for the lock-up ratio among earlier questions, as a person would search for it */
 const setup: typeof kitSetup = (script, recs, more = {}) =>

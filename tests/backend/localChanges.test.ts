@@ -7,6 +7,9 @@ import * as hashing from '../../src/domain/sha256';
 import { sha256 } from '../../src/domain/sha256';
 import { Question } from '../../src/domain/model';
 import { Mem, quota, refuse } from '../adapters/memRepo';
+import { processTimeout } from '../deadlines';
+
+vi.setConfig({ testTimeout: processTimeout });
 
 const dealId = 'd_00000000000000000000000001';
 const file = `changes-office-${dealId}-0001.jsonl`;

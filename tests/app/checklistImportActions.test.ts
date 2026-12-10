@@ -21,6 +21,9 @@ import { operations, refusal } from './dealKit';
 import { recoveryApp } from './recoveryKit';
 import { checklistOmissions } from '../fixtures/checklistOmissions';
 import { LEFT_OUT, pastedLines } from '../fixtures/pastedList';
+import { processTimeout } from '../deadlines';
+
+vi.setConfig({ testTimeout: processTimeout });
 
 const ITEMS = 300;
 const REPEATS = 20;

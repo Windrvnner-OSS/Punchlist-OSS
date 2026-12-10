@@ -1,9 +1,12 @@
 // @vitest-environment node
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { ATTACHED } from '../../src/backend/roomPath';
 import { namedUngiven } from './reviewKit';
 import { ask, attached, doc, setup } from './folderReadKit';
 import { quoted } from './aiKit';
+import { processTimeout } from '../deadlines';
+
+vi.setConfig({ testTimeout: processTimeout });
 
 describe('a file attached in the app, in a folder read (#1678)', () => {
   it('names an unavailable clean draft by handle in the batch prompt when its path is shared', async () => {

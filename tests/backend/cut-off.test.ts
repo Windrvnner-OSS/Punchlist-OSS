@@ -6,10 +6,13 @@
 // back whole is kept, and the rest is asked again in smaller parts. Tested at deal scale.
 import { citedFromModel } from '../../src/domain/cite';
 import { SERVICE, control } from '../../src/control';
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { setup, doc, deal, finding, itemsIn, OK, Mem, val, type Call, nth, recordMatches } from './reviewKit';
 import { quotedPage } from './citedReplyKit';
 import { cutOff, tooLong, TOO_LONG_REPLY, CUT_BEFORE_IT, UNREACHED, UNUSABLE_ON_IT } from '../../src/backend/limits';
+import { processTimeout } from '../deadlines';
+
+vi.setConfig({ testTimeout: processTimeout });
 
 it.each([
   [UNREACHED, `${SERVICE} could not be reached`],

@@ -16,6 +16,9 @@ import { memRepo } from '../adapters/memRepo';
 import {
   agentWalks, checkLines, deal, doc, seedCheckBaseline, isAgentAsk, isDescribeAsk, itemsIn, Mem, OK, setup, val,
 } from './reviewKit';
+import { processTimeout } from '../deadlines';
+
+vi.setConfig({ testTimeout: processTimeout });
 
 function storageCheckModel(sharedPath: string, away: string) {
   const agent = agentWalks();

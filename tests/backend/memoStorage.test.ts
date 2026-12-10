@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -13,6 +13,8 @@ import { fencedPattern } from './fence';
 import { plainCited } from '../../src/domain/citedValue';
 import { recordMatches } from './reviewKit';
 import { processTimeout } from '../deadlines';
+
+vi.setConfig({ testTimeout: processTimeout });
 
 const words = 'The agreement records the outstanding approval.';
 const highRisks = 104;

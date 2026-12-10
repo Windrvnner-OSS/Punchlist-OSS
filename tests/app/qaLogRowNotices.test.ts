@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { createCatalogSession } from '../../src/app/dispatchCatalog';
 import { entriesOf } from '../../src/app/commands/keptVersions';
 import { ImportQuestions } from '../../src/app/commands/importQuestions';
@@ -11,6 +11,9 @@ import { prepareImport, suggestMapping } from '../../src/domain/importExport';
 import type { SheetEdit } from '../../src/domain/sheets';
 import { recoveryApp, recoveryDeal } from './recoveryKit';
 import { files, PATH } from './qaLogFixture';
+import { processTimeout } from '../deadlines';
+
+vi.setConfig({ testTimeout: processTimeout });
 
 const SIZE = 2000;
 const CONFLICTS = 120;

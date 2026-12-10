@@ -1,12 +1,15 @@
 // @vitest-environment node
 import { quotedPage } from './citedReplyKit';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { control } from '../../src/control';
 import { tooLong } from '../../src/backend/limits';
 import type { AiDocs, AiOptions } from '../../src/backend/ai';
 import type { DocRecord } from '../../src/backend/documents';
 import { familyLinkId } from '../../src/domain/familyLink';
 import { ask, clauseChanges, doc, expectAskedAgainNaming, nth, sentNames, setup, val, type Call } from './reviewKit';
+import { processTimeout } from '../deadlines';
+
+vi.setConfig({ testTimeout: processTimeout });
 
 function readPermits(records: DocRecord[], wanted?: AiDocs['wanted'], more: {
   compactAt?: number; width?: number; reply?: (call: Call) => object | string;
