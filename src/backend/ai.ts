@@ -4221,15 +4221,8 @@ export function nodeAi(o: AiOptions) {
       const all = o.docs.all(dealId);
       return ids.filter((id) => checkPairs.get(id) || all.get(id)?.folder === ATTACHED);
     };
-    const ownAgentEvidence = (it: ChecklistItem, ids: string[], own: Map<string, DocRecord[]>) => {
-      const required = requiredCheckIds(ids);
-      if (!required.length && !named.get(it.id)?.length) return false;
-      own.set(it.id, ownEvidence(it, ids));
-      return true;
-    };
     const place = async (part: ChecklistItem[], out: Map<string, BatchResult>) => {
-      const own = new Map<string, DocRecord[]>();
-      const optional = new Map<string, DocRecord[]>();
+      const selected = new Map<string, DocRecord[]>();
       for (const it of part) {
         const r = out.get(it.id)!;
         if (r.kind === 'weak') {
@@ -4242,10 +4235,10 @@ export function nodeAi(o: AiOptions) {
           continue;
         }
         const ids = r.where.map(({ docId }) => docId);
-        if (!ownAgentEvidence(it, ids, own)) optional.set(it.id, candidates(ids, it));
+        const required = requiredCheckIds(ids).length || named.get(it.id)?.length;
+        selected.set(it.id, required ? ownEvidence(it, ids) : candidates(ids, it));
       }
-      await settleOwn(itemsWithChecklistEvidence(part, own), own, true);
-      await settleOwn(itemsWithChecklistEvidence(part, optional), optional, true, false);
+      await settleOwn(itemsWithChecklistEvidence(part, selected), selected, true, false);
     };
     /**
      * items with no documents to start from, put to the agent a few at a time: runs go together, up to
