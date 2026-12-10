@@ -14,6 +14,8 @@ const STAGING_FOLDER = /^punchlist-staging-(?:(.+)\.)?(\d+)-[A-Za-z0-9]{6}$/;
 export interface SweepOptions {
   /** the install that owns staging folders in a shared folder; without it only this PC's own kinds are removed */
   owner?: string;
+  /** Limit a dedicated private sweep to its own working filenames. */
+  workingPrefix?: RegExp;
   /** how many folder levels to look into, the first being `root` itself (default: all) */
   depth?: number;
   /** whether a process with this pid is running (default: `processRunning`, which counts a zombie as gone) */
@@ -64,6 +66,8 @@ class Sweep {
 
   private async look(at: string, entry: fs.Dirent, levels: number): Promise<void> {
     if (this.options.skip?.includes(at)) return;
+    const prefix = this.options.workingPrefix;
+    if (prefix && (!entry.isFile() || !prefix.test(entry.name))) return;
     const pid = leftoverPid(entry, this.options.owner);
     if (pid === null) {
       if (entry.isDirectory() && levels > 1) await this.visit(at, levels - 1);
