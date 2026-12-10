@@ -57,7 +57,9 @@ async function verifiedClaims(token: string, check: IdTokenCheck) {
 function hideClaimsInCause(error: unknown): void {
   if (error instanceof errors.JWTClaimValidationFailed || error instanceof errors.JWTExpired) {
     // Error-chain formatting serializes plain-object causes. Keep the original error without printing claims.
-    Object.defineProperty(error.cause, 'payload', { enumerable: false });
+    if (typeof error.cause === 'object' && error.cause !== null) {
+      Object.defineProperty(error.cause, 'payload', { enumerable: false });
+    }
   }
 }
 

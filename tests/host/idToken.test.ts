@@ -22,20 +22,22 @@ it('accepts the expected audience in a list and does not require a nonce on refr
 });
 
 it.each([
-  ['not yet valid', { nbf: now + 1 }],
-  ['already expired', { exp: now - 1 }],
-  ['at exact expiry', { exp: now }],
-  ['for another issuer', { iss: 'https://other.example.test' }],
-  ['for another audience', { aud: ['other'] }],
-  ['for another nonce', { nonce: 'other' }],
-  ['without an issuer', { iss: undefined }],
-  ['without an audience', { aud: undefined }],
-  ['without expiry', { exp: undefined }],
-  ['without a subject', { sub: undefined }],
-  ['with an empty subject', { sub: '' }],
-  ['without the requested nonce', { nonce: undefined }],
-])('refuses a signed token %s', async (_reason, overrides) => {
-  await expect(verifyIdToken(signedToken({ ...claims, ...overrides }), check())).rejects.toThrow();
+  ['not yet valid', { nbf: now + 1 }, '"nbf" claim timestamp check failed'],
+  ['already expired', { exp: now - 1 }, '"exp" claim timestamp check failed'],
+  ['at exact expiry', { exp: now }, '"exp" claim timestamp check failed'],
+  ['for another issuer', { iss: 'https://other.example.test' }, 'unexpected "iss" claim value'],
+  ['for another audience', { aud: ['other'] }, 'unexpected "aud" claim value'],
+  ['for another nonce', { nonce: 'other' }, 'another nonce'],
+  ['without an issuer', { iss: undefined }, 'missing required "iss" claim'],
+  ['without an audience', { aud: undefined }, 'missing required "aud" claim'],
+  ['without expiry', { exp: undefined }, 'missing required "exp" claim'],
+  ['without a subject', { sub: undefined }, 'it names no account'],
+  ['with an empty subject', { sub: '' }, 'it names no account'],
+  ['without the requested nonce', { nonce: undefined }, 'another nonce'],
+])('refuses a signed token %s', async (_reason, overrides, expectedReason) => {
+  const token = signedToken({ ...claims, ...overrides });
+  const refused = await verifyIdToken(token, check()).catch((error: unknown) => error);
+  expect(errorChainText(refused)).toContain(expectedReason);
 });
 
 it('refuses an invalid signature and keeps the verification error as its cause', async () => {

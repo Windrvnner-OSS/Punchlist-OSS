@@ -310,7 +310,7 @@ The gateway uses the OpenAI-compatible connector.
   - The host registers itself, then signs in with authorization code and PKCE (S256).
   - It asks for the scopes `openid profile email offline_access resource.invoke chatgpt.tokens.use.direct`.
   - The callback is `http://127.0.0.1:1455/auth/callback`, or another free port.
-  - It checks the ID token's signature, issuer, audience, expiry and nonce. It requires that the person allowed plan
+  - It checks the ID token's signature, issuer, audience, expiry, not-before time and nonce. It requires that the person allowed plan
     usage.
   - Run `punchlist login --sso` and open the link it prints.
   - If the loopback callback cannot reach the host, paste the browser's final address into
