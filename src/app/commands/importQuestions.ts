@@ -26,7 +26,7 @@ import { namesSomeone, sameQuestionExceptRepeatedCells, withImportedCells } from
 import { snapshotTitle } from '../../domain/tombstoneTitle';
 import { derivedId } from '../../domain/derivedId';
 import { displacedResponses, type ShownNote } from './keptVersions';
-import { changedSince, undoRefusal } from './undo';
+import { changedSince, undoChangeMessage } from './undo';
 import { commandLabel } from '../commandLabels';
 import type { Operation } from '../../domain/model';
 import type { State } from '../state';
@@ -432,7 +432,8 @@ export function undoLastImportPlan(state: State, dealId: string, includeUnchange
   const moved = changedSince(state, op.results!);
   if (moved === null) return fail(rejected('This import cannot be undone on this version of Punchlist'));
   const inv = parsed.data;
-  const changed = new Set(moved.map((k) => k.slice(k.indexOf('/') + 1)));   // a question and its tombstone share an id
+  const movedIds = moved.map((key) => key.slice(key.indexOf('/') + 1));
+  const changed = new Set(movedIds);   // a question and its tombstone share an id
   // a question whose response marked a finding that has changed since stays as it is too, so the two still agree
   const linkOf = (id: string, snap?: Question) => state.questions[id]?.linkedFinding ?? snap?.linkedFinding;
   const gone = new Map(inv.buried.map((t) => [t.id, t.snapshot as Question | undefined]));
@@ -451,7 +452,7 @@ export function undoLastImportPlan(state: State, dealId: string, includeUnchange
   // named: what is still there to see, and a question the import updated that has been deleted since (it is in Deleted as the import left it)
   const named = [...left].filter((id) => state.questions[id] || inv.restore.some((q) => q.id === id)).map((id) => state.questions[id]?.n ?? inv.restore.find((q) => q.id === id)!.n).sort((a, b) => a - b);
   if (!includeUnchanged && !keep.created.length && !keep.restore.length && !keep.buried.length) {
-    return fail(undoRefusal(op.command, 'all of the import changed since', op.input));
+    return fail(undoChangeMessage(state, op, movedIds));
   }
   // what goes to Deleted: the questions it added, and the deleted ones it brought back, that are still there
   const removed = keep.created.filter((id) => state.questions[id]).length + keep.buried.filter((t) => state.questions[t.id]).length;

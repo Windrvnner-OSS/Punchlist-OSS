@@ -97,9 +97,24 @@ it('undoes only the named import, reporting a record it cannot undo because it c
   expect(pending.value).toMatchObject({ impact: { changed: 1, items: expect.arrayContaining([
     expect.objectContaining({ questionId, outcome: 'changed-since' }),
   ]) } });
-  expect(await peer.confirm(pending.value.receipt, { kind: 'approve' })).toMatchObject({ ok: true });
+  const second = questions[1];
+  expect(await store.dispatch(SetResponse, {
+    dealId, questionId: second.id, response: 'Edited after approval was requested',
+  })).toMatchObject({ ok: true });
+  expect(await peer.confirm(pending.value.receipt, { kind: 'approve' })).toMatchObject({
+    ok: false, error: {
+      kind: 'conflict',
+      recordId: second.id,
+      message: 'Not undone: “Import Q&A log” still stands because “Q2” changed since.',
+    },
+  });
+  expect(store.get().questions[second.id].response).toBe('Edited after approval was requested');
+  const refreshed = await peer.dispatch({ name: 'UndoLastImport', input: { dealId, importId } });
+  if (!refreshed.ok || refreshed.value.kind !== 'confirmation') throw new Error(JSON.stringify(refreshed));
+  expect(await peer.confirm(refreshed.value.receipt, { kind: 'approve' })).toMatchObject({ ok: true });
   expect(store.get().questions[questionId].response).toBe('Revised');
-  expect(store.get().questions[questions[1].id].response).toBe('');
+  expect(store.get().questions[second.id].response).toBe('Edited after approval was requested');
+  expect(store.get().questions[questions[2].id].response).toBe('');
   expect(await apply(peer, { dealId, rows, previewId })).toMatchObject({ ok: true });
   const old = await peer.dispatch({ name: 'UndoLastImport', input: { dealId, importId } });
   expect(old).toMatchObject({ ok: false, error: { message: 'The last import changed. Review it again' } });
