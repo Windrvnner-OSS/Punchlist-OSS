@@ -146,11 +146,15 @@ type PartState = {
   queue: Batch[];
 };
 
+function heldQueuedCarry(reply: Seen | undefined) {
+  return reply?.kind === 'weak' && reply.away;
+}
+
 function activeRows(batch: Batch, carry: HandfulCarry, state: PartState) {
   return state.items.filter((item, index) => {
     const seen = state.got.get(index);
     if (state.cut.has(index)) return false;
-    if (carry.recheckCarry && seen?.kind === 'weak' && seen.away) return false;
+    if (carry.recheckCarry && heldQueuedCarry(seen)) return false;
     if (seen && !wantsMore(item, seen, batch, carry, state.progress)) return false;
     return batch.units.some((unit: Unit) => !state.progress.get(item)?.units.has(unit)
       && (!unit.independentClean || wantsUnit(unit, carry.planned.get(item.id))));
@@ -239,8 +243,11 @@ async function readQueuedBatch(
     queue.unshift(...splitBatch(batch));
     return;
   }
-  if (carry.recheckCarry) await reconcileQueuedCarry(carry, state, activeRows(batch, carry, state));
-  const active = activeRows(batch, carry, state);
+  let active = activeRows(batch, carry, state);
+  if (carry.recheckCarry) {
+    await reconcileQueuedCarry(carry, state, active);
+    active = active.filter(({ id }) => !heldQueuedCarry(state.earlier.get(id)));
+  }
   if (!active.length) return;
   carry.sent(batch, active);
   try {

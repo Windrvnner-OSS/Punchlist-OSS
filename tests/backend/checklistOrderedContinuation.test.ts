@@ -1,5 +1,7 @@
 // @vitest-environment node
 import { expect, it, vi } from 'vitest';
+import * as footprintModule from '../../src/backend/checklistLiveFootprint';
+import * as settlement from '../../src/backend/checklistSettlement';
 import * as evidence from '../../src/backend/checklistEvidence';
 import * as dispatch from '../../src/backend/checklistDispatch';
 import { tooLong } from '../../src/backend/limits';
@@ -94,6 +96,20 @@ const leadLoss = 'Agreement.pdf left the deal.';
 
 type LossStage = 'carry' | 'acceptance' | 'reply' | 'healthy' | 'pre-ask' | 'suffix-reply' | 'peer-write';
 
+function lossAtStage(
+  stage: LossStage, state: { leadingAsked: boolean; beforeAsk: boolean; leadChecks: number; suffixAsked: boolean },
+) {
+  if (state.beforeAsk) return leadLoss;
+  if (!state.leadingAsked || stage === 'healthy' || stage === 'peer-write') return;
+  if (stage === 'reply') return leadLoss;
+  if (stage === 'suffix-reply') return state.suffixAsked ? leadLoss : undefined;
+  if (++state.leadChecks > 1 && (stage === 'carry' || state.suffixAsked)) return leadLoss;
+}
+
+function refusesCombinedPlacement(width: number, names: string[], lead: string) {
+  return names.length === 3 || (width === 2 && names.length === 2 && names.includes(lead));
+}
+
 function orderedPlacement(width: number, stage: LossStage, split = true) {
   const records = ['Agreement.pdf', 'Permit.pdf', 'Schedule.pdf'].map((name, index) => doc(index, name));
   const [a, b, c] = records;
@@ -101,32 +117,22 @@ function orderedPlacement(width: number, stage: LossStage, split = true) {
   if (attached) a.folder = ATTACHED;
   const shared = new Mem();
   const usual = agentReads({ d1: records });
-  let leadingAsked = false;
-  let beforeAsk = false;
-  let leadChecks = 0;
-  let suffixAsked = false;
-  const docs = orderedRoom(records, (id) => {
-    if (id !== a.docId) return;
-    if (beforeAsk) return leadLoss;
-    if (!leadingAsked || stage === 'healthy' || stage === 'peer-write') return;
-    if (stage === 'reply') return leadLoss;
-    if (stage === 'suffix-reply') return suffixAsked ? leadLoss : undefined;
-    if (++leadChecks > 1 && (stage === 'carry' || suffixAsked)) return leadLoss;
-  });
+  const state = { leadingAsked: false, beforeAsk: false, leadChecks: 0, suffixAsked: false };
+  const docs = orderedRoom(records, (id) => id === a.docId ? lossAtStage(stage, state) : undefined);
   const asks: string[][] = [];
   const check = setup((call) => {
     const rows = itemsIn(call);
     if (!rows.length) return '{}';
     const names = sentNames(call);
-    if (split && (names.length === 3 || (width === 2 && names.length === 2 && names.includes(a.name)))) {
+    if (split && refusesCombinedPlacement(width, names, a.name)) {
       throw tooLong('These files do not fit together.', 400);
     }
     asks.push(rows.map(({ tag }) => tag));
-    if (names.includes(a.name)) leadingAsked = true;
-    if (!names.includes(a.name) && names.includes(c.name)) suffixAsked = true;
+    if (names.includes(a.name)) state.leadingAsked = true;
+    else if (names.includes(c.name)) state.suffixAsked = true;
     const cited = names.includes(c.name) ? c : names.includes(b.name) ? b : a;
     return { items: rows.map(({ tag }) => {
-      const source = stage === 'suffix-reply' && !suffixAsked && tag === owner.id ? a : cited;
+      const source = stage === 'suffix-reply' && !state.suffixAsked && tag === owner.id ? a : cited;
       return { id: tag, result: 'ok', where: [quotedPlace(source.docId)] };
     }) };
   }, { d1: records }, {
@@ -141,7 +147,7 @@ function orderedPlacement(width: number, stage: LossStage, split = true) {
     docs, shared, width, installId: 'pc',
     checklist: () => ({ broad: stage === 'peer-write' ? [peer, owner] : [owner, peer], product: [], sector: [] }),
   });
-  const loseLeadBeforeAsk = () => { beforeAsk = true; };
+  const loseLeadBeforeAsk = () => { state.beforeAsk = true; };
   return { ...check, asks, shared, records, loseLeadBeforeAsk };
 }
 
@@ -307,6 +313,61 @@ it('rechecks a later row after writing an independent peer', async () => {
       result: 'unsettled', why: leadLoss,
     });
   } finally {
+    await check.ai.close();
+  }
+});
+
+it('does not carry a wide placement verdict after a selected file is lost between chunks', async () => {
+  const check = orderedPlacement(2, 'carry', false);
+  const [lead, survivor] = check.records;
+  const trace = trackWidePlacement();
+  try {
+    await deal(check.repo);
+    val(await check.ai.checkAll({ dealId: 'd1', deep: true }));
+    expect(trace.sends).toEqual([{ current: [lead.docId, survivor.docId], carried: [] }]);
+    const lines = checkLines(check.shared);
+    expect(lines.filter(({ item }) => item === owner.id).at(-1)).toMatchObject({
+      result: 'unsettled', why: leadLoss,
+    });
+    expect(lines.filter(({ item }) => item === peer.id).at(-1)?.result).toBe('ok');
+  } finally {
+    trace.restore();
+    await check.ai.close();
+  }
+});
+
+it('does not treat a previous selection as a dependency of fresh placement', async () => {
+  const check = orderedPlacement(3, 'peer-write', false);
+  const [lead, , suffix] = check.records;
+  const create = footprintModule.checklistLiveFootprint;
+  let footprint: ReturnType<typeof create>;
+  const capture = vi.spyOn(footprintModule, 'checklistLiveFootprint').mockImplementation((sources) => {
+    footprint = create(sources);
+    return footprint;
+  });
+  const makePlace = settlement.makePlaceChecklistBatch;
+  const placement = vi.spyOn(settlement, 'makePlaceChecklistBatch').mockImplementation((deps) => {
+    const place = makePlace(deps);
+    return async (rows, out) => {
+      const earlier: Seen = { kind: 'none', need: 'Signed terms' };
+      await footprint.carry(new Map([[owner.id, earlier]]), new Map([[owner.id, new Set([lead.docId])]]), rows);
+      await place(rows, out);
+    };
+  });
+  const append = check.shared.append.bind(check.shared);
+  check.shared.append = (name, text) => {
+    append(name, text);
+    if (name.startsWith('checks-') && text.includes('"item":"peer"')) check.loseLeadBeforeAsk();
+  };
+  try {
+    await deal(check.repo);
+    val(await check.ai.checkAll({ dealId: 'd1', deep: true }));
+    expect(checkLines(check.shared).filter(({ item }) => item === owner.id).at(-1)).toMatchObject({
+      result: 'ok', where: [{ docId: suffix.docId }], why: leadLoss,
+    });
+  } finally {
+    placement.mockRestore();
+    capture.mockRestore();
     await check.ai.close();
   }
 });

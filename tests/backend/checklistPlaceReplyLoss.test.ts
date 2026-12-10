@@ -95,7 +95,7 @@ function expectIndependentCut(shared: Mem, peers: readonly { id: string }[], rea
   }
 }
 
-it.each(cases)('settles Standard according to in-flight %s dependency', async (kind) => {
+function setupPlacement(kind: typeof cases[number]) {
   const survivor = doc(1, 'Agreement.pdf');
   const departing = doc(2, 'Amendment.pdf', { folder: kind === 'attachment' ? ATTACHED : 'vdr' });
   const records = kind === 'empty' ? [departing] : [survivor, departing];
@@ -144,6 +144,11 @@ it.each(cases)('settles Standard according to in-flight %s dependency', async (k
     checklist: () => ({ broad: [item, ...peers], product: [], sector: [] }),
   });
   if (kind === 'unsent') failPlacementUpload(check, departing.name, uploadError);
+  return { check, asks, shared, item, peers, citingPeer, survivor, reason };
+}
+
+it.each(cases)('settles Standard according to in-flight %s dependency', async (kind) => {
+  const { check, asks, shared, item, peers, citingPeer, survivor, reason } = setupPlacement(kind);
   const trace = kind === 'cited-cut' ? trackPlacementCuts() : undefined;
   try {
     await deal(check.repo);
