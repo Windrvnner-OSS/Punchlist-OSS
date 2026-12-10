@@ -1,4 +1,3 @@
-import { prepareSources, type Preparation } from './presentSources';
 /**
  * The chat agent calls search, read, folder and brief until the selected model answers or the run ends.
  * Search and brief are paged. Folder reads run batches in priority order and record what each one found.
@@ -12,6 +11,7 @@ import { prepareSources, type Preparation } from './presentSources';
  * An unfinished reply keeps its research notes separately. Every citation is still checked against opened documents.
  * Tools run inline by default, with optional native or hybrid calls and the same evidence checks in each mode.
  */
+import { prepareSources, type Preparation } from './presentSources';
 import type { AnswerEnding } from '../domain/answerEnding';
 import { inToolScope, STOPPED_TOOL, stoppedBy } from './agentStop';
 import { noted } from '../ports/errorNotes';
@@ -403,7 +403,7 @@ class Answering {
   private async unfinished(ending: AnswerEnding, notes: string): Promise<Result<Answered>> {
     if (this.kit.requireSearchAnswer) return notRead('The search ended without an answer.');
     const numbers = await this.run.questionNumbers([notes]);
-    const result = this.finishAnswer({ text: '', sources: [] }, '', undefined, numbers, '', ending);
+    const result = this.finishAnswer({ text: '', sources: [], invalid: [] }, '', undefined, numbers, '', ending);
     if (result.ok && notes) result.value.notes = questionsForIds(notes, numbers);
     return result;
   }
@@ -418,7 +418,7 @@ class Answering {
     const numbers = await run.questionNumbers([said, draftedQuestion(reply.offer) ?? '']);
     const text = questionsForIds(said, numbers);
     if (!text) return notRead('The answer had no text.');
-    const fit = () => kit.fit(text, reply.sources as Cited[], run.opened, question.withDeal);
+    const fit = () => kit.fit(text, reply.sources as Cited[], run.opened, { withDeal: question.withDeal });
     const fitted = await fit();
     const result = ending === 'ranOut' ? 'answered' : ending;
     const finish = async (accepted = fitted) => {
@@ -431,7 +431,7 @@ class Answering {
     const earlier = this.answerBeforeCorrection;
     if (earlier && !keepsPlaces(earlier.fitted, places)) return earlier.finish();
     if (!ending && !earlier && run.opened.length) {
-      const problem = await answerProblem(fitted.text, fitted.sources, fitted.unplaced);
+      const problem = await answerProblem(fitted.text, fitted.sources, fitted.unplaced, fitted.invalid);
       if (problem) {
         this.answerBeforeCorrection = { fitted: places, finish: async () => finish(await fit()) };
         if (notes) run.notes = notes;

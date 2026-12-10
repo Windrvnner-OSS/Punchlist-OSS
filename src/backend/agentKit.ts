@@ -1,5 +1,5 @@
-import type { Preparation } from './presentSources';
 /** What the chat agent (agent.ts) is given: the AI runners it works through, its options and the question. */
+import type { Preparation } from './presentSources';
 import type { Result } from '../domain/result';
 import type { ModelThread, ResearchStep } from '../ports';
 import type { Source } from '../domain/model';
@@ -35,8 +35,14 @@ export interface FittedAnswer {
   text: string;
   sources: Source[];
   unplaced?: number[];
+  invalid: number[];
   missing?: string[];
 }
+export type FitOptions = { withDeal?: boolean; once?: boolean; keepInvalid?: boolean };
+export type FitAnswer = (
+  text: string, cited: Cited[] | undefined, sent: Sent[], options?: FitOptions,
+) => FittedAnswer;
+
 /**
  * Whether a reply, as its text, is one its caller cannot use however it reads, such as one naming a question id it was
  * not shown: a failed reply, asked again as an empty one is (retry.ts; #1105). A text is the reason it cannot be used
@@ -123,7 +129,7 @@ export interface AgentKit {
     text: string,
     cited: Cited[] | undefined,
     sent: Sent[],
-    withDeal: boolean,
+    options?: FitOptions,
   ): Promise<FittedAnswer>;
   /** a document's path from its deal's folder, as prompts show it */
   where(rec: DocRecord, dealId: string): string;

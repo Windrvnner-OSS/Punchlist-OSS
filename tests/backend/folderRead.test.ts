@@ -142,14 +142,22 @@ describe('a file attached in the app, in a folder read (#1678)', () => {
 const everyDocumentSays = (c: Call) => {
   const l = listed(c);
   const conditions = 'conditions on noise, dust, water use, traffic and reporting that the sponsor meets every quarter';
-  const text = l.map((x, i) => `${x.path} expires in 2030 and carries ${conditions}. [${i + 1}]`);
+  const text = l.map((x, i) => `${x.path} expires in 2030 and carries ${conditions}. [^${i + 1}]`);
   return { text: text.join(' '), sources: l.map((x) => ({ doc: x.tag, page: 1, quote: 'expires in 2030' })) };
 };
 
-describe('reading a whole folder from the chat', () => {
-  /** the grid permit's tag, as the batch that read it gave it, and a stand-in that finds the expiry in it alone */
-  const gridReads = (seen: { tag?: string }) => (c: Call) => { const g = listed(c).find((x) => x.path.endsWith('Interconnection permit.pdf')); if (g) seen.tag = g.tag; return g ? { text: 'It expires on March 1, 2031. [1]', sources: [{ doc: g.tag, page: 1, quote: 'expires on March 1, 2031' }] } : { text: '', sources: [] }; };
+/** Report the grid permit's expiry and keep its tag from the batch that read it. */
+const gridReads = (seen: { tag?: string }) => (call: Call) => {
+  const permit = listed(call).find((entry) => entry.path.endsWith('Interconnection permit.pdf'));
+  if (!permit) return { text: '', sources: [] };
+  seen.tag = permit.tag;
+  return {
+    text: 'It expires on March 1, 2031. [^1]',
+    sources: [{ doc: permit.tag, page: 1, quote: 'expires on March 1, 2031' }],
+  };
+};
 
+describe('reading a whole folder from the chat', () => {
   it.each([1, 3, 6])('reads %i batches of a folder at the same time, as limits.folderAtOnce says', async (atOnce) => {
     setting.folderAtOnce = atOnce;
     const { all } = room();
@@ -203,7 +211,11 @@ describe('reading a whole folder from the chat', () => {
   it('lists the folder by priority and reads all of it, a batch at a time; a folder over the size set is read only once the person agrees', async () => {
     const { all } = room(); const seen: { tag?: string } = {};
     // first question: the folder is over the size set, so the person is asked; second: they agreed, and it is read whole
-    const s = setup(all, (_c, k) => (k === 1 ? { tool: 'folder', folder: 'the permits folder', lookFor: 'expiry dates' } : k === 2 ? { text: 'The permits folder has 400 documents. Shall I read all of them?', sources: [] } : k === 3 ? { tool: 'folder', folder: '07. Permits', lookFor: 'expiry dates', all: true } : k === 4 ? { tool: 'folder', folder: 'permits', lookFor: 'Expiry  dates' } : { text: 'The grid permit expires in 2031. [1]', sources: [{ doc: seen.tag, page: 1 }] }), {
+    const s = setup(all, (_c, k) => (k === 1 ? { tool: 'folder', folder: 'the permits folder',
+      lookFor: 'expiry dates' } : k === 2 ? { text: 'The permits folder has 400 documents. Shall I read all of them?',
+      sources: [] } : k === 3 ? { tool: 'folder', folder: '07. Permits', lookFor: 'expiry dates',
+      all: true } : k === 4 ? { tool: 'folder', folder: 'permits', lookFor: 'Expiry  dates' } : {
+      text: 'The grid permit expires in 2031. [^1]', sources: [{ doc: seen.tag, page: 1 }] }), {
       folderDocs: 160,
       reads: gridReads(seen),
     });
@@ -430,7 +442,8 @@ function everyBatchFinds(
     folderDocs: 5000,
     reads: (c, k) => {
       const first = listed(c)[0];
-      return { text: `Batch ${k} MARK${k}END ${filler} [1]`, sources: [{ doc: first.tag, page: 1, quote: 'expires' }] };
+      return { text: `Batch ${k} MARK${k}END ${filler} [^1]`, sources: [{ doc: first.tag, page: 1,
+        quote: 'expires' }] };
     },
     ...more,
   });
@@ -506,7 +519,7 @@ describe('a folder read is bounded by the model\'s room (#480)', () => {
     const s = setup(recs, turn, {
       compactAt,
       folderDocs: 5000,
-      reads: (c) => ({ text: `${'v'.repeat(1500)} [1]`, sources: [{ doc: listed(c)[0].tag, page: 1, quote: 'v' }] }),
+      reads: (c) => ({ text: `${'v'.repeat(1500)} [^1]`, sources: [{ doc: listed(c)[0].tag, page: 1, quote: 'v' }] }),
     });
     expect((await s.ai.answer(ask('Review the permits folder'))).ok).toBe(true);
     expect(s.turns.length).toBe(7);
@@ -554,7 +567,7 @@ describe('a folder read is bounded by the model\'s room (#480)', () => {
         compactAt: 3_200,
         searchFirst: true,
         reads: (c, k) => (k % 2
-          ? { text: `Batch ${k} ${'y'.repeat(600)} [1]`, sources: [{ doc: listed(c)[0].tag, page: 1, quote: 'y' }] }
+          ? { text: `Batch ${k} ${'y'.repeat(600)} [^1]`, sources: [{ doc: listed(c)[0].tag, page: 1, quote: 'y' }] }
           : { text: '', sources: [] }),
       });
       expect((await s.ai.answer(ask('Review the permits folder'))).ok).toBe(true);
@@ -573,7 +586,7 @@ describe('a folder read is bounded by the model\'s room (#480)', () => {
       ? { tool: 'folder', folder: 'permits', lookFor: 'expiry' }
       : absentReply('ok'));
     const reads = (c: Call, k: number) =>
-      ({ text: `Batch ${k} ${'y'.repeat(600)} [1]`, sources: [{ doc: listed(c)[0].tag, page: 1, quote: 'y' }] });
+      ({ text: `Batch ${k} ${'y'.repeat(600)} [^1]`, sources: [{ doc: listed(c)[0].tag, page: 1, quote: 'y' }] });
     // a conversation already holding `earlier` tokens of talk before this one's
     const fullWith = async (earlier: number) => {
       const s = setup(recs, turn, { talks: true, folderDocs: 5000, reads });
@@ -601,7 +614,7 @@ describe('a folder read is bounded by the model\'s room (#480)', () => {
     const turn = (_c: Call, k: number) =>
       k === 1 ? { tool: 'folder', folder: 'permits', lookFor: 'expiry' } : { text: 'ok', sources: [] };
     const reads = (c: Call, k: number) => (k % 3
-      ? { text: `Batch ${k} expires in 2030. [1]`, sources: [{ doc: listed(c)[0].tag, page: 1, quote: 'expires' }] }
+      ? { text: `Batch ${k} expires in 2030. [^1]`, sources: [{ doc: listed(c)[0].tag, page: 1, quote: 'expires' }] }
       : { text: '', sources: [] });
     const run = async (compactAt: number) => {
       const s = setup(recs, turn, { width: 1, folderDocs: 5000, compactAt, reads });
@@ -804,7 +817,7 @@ describe('a folder read when the service refuses a batch as too long (#451)', ()
     const reads = (c: Call) => {
       const first = listed(c).find((x) => x.path.endsWith('Permits/P001.pdf'));
       if (!first || listed(c).length > 4) return refusing(c);
-      return { text: 'It is there. [1]', sources: [{ doc: first.tag, page: 1, quote: 'there' }] };
+      return { text: 'It is there. [^1]', sources: [{ doc: first.tag, page: 1, quote: 'there' }] };
     };
     const s = setup(permits(24), folderThenAnswer, { reads });
     expect((await s.ai.answer(ask('Anything odd?'))).ok).toBe(true);
@@ -815,15 +828,15 @@ describe('a folder read when the service refuses a batch as too long (#451)', ()
 it('removes absence markers from uncited batch results and conversation excerpts', async () => {
   const s = setup([doc('Permits/A.pdf')], (_call, turn) => turn === 1
     ? { tool: 'folder', folder: 'permits', lookFor: 'expiry' }
-    : { text: 'Done. [absent]', sources: [] }, {
-    reads: () => ({ text: 'No expiry given. [absent]', sources: [] }),
+    : { text: 'Done. [^absent]', sources: [] }, {
+    reads: () => ({ text: 'No expiry given. [^absent]', sources: [] }),
   });
   const answer = await s.ai.answer(ask('Read all permits for expiry dates'));
   expect(answer).toMatchObject({ ok: true, value: { research: { steps: expect.arrayContaining([
     expect.objectContaining({ kind: 'read', result: 'No expiry given.' }),
   ]) } } });
   expect(s.turns[1].prompt).toContain('No expiry given.');
-  expect(s.turns[1].prompt).not.toContain('No expiry given. [absent]');
+  expect(s.turns[1].prompt).not.toContain('No expiry given. [^absent]');
 });
 
 it('fences the model’s search topic while keeping the question as the task', () => {
@@ -849,7 +862,7 @@ it('reads a folder again when its earlier result has been summarized', async () 
     return absentReply('Finished.');
   }, {
     reads: (call) => ({
-      text: 'Interconnection permit expires in 2030. [1]',
+      text: 'Interconnection permit expires in 2030. [^1]',
       sources: [{ doc: listed(call)[0].tag, page: 1, quote: 'Interconnection permit expires in 2030.' }],
     }),
   });

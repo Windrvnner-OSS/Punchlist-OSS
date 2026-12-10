@@ -2,7 +2,7 @@
  * Reassessment reads evidence in batches and carries each revision and its confirmed sources into the next call.
  * Blacklines stay with their clean drafts when first batched and when a refused call is split.
  */
-import { keepsPlaces, type Fitted } from '../domain/cite';
+import { keepsPlaces, renderCited, type Fitted } from '../domain/cite';
 import { MODEL_TEXT_MAX, overTarget } from '../domain/importExport';
 import type { Source } from '../domain/model';
 import { fail, ok, type Result } from '../domain/result';
@@ -37,7 +37,7 @@ type Reassessment = {
   shown: string[];
 };
 
-type FitRead = (text: string, cited: Cited[], sent: Sent[], withDeal: boolean) => FittedAnswer;
+type FitRead = (text: string, cited: Cited[], sent: Sent[]) => FittedAnswer;
 
 type ReassessmentReads = {
   fit: FitRead;
@@ -92,7 +92,7 @@ const reassessedParas = (reply: Record<string, unknown>) => modelProse(reply, 'b
 
 /** Fit markers without reading documents again when comparing citation corrections. */
 export function fittedRead(paragraphs: string[], reply: ReadReply, sent: Sent[], fit: FitRead): Fitted {
-  const { text, sources } = fit(paragraphs.join(PARAGRAPH_SEAM), reply.sources as Cited[], sent, false);
+  const { text, sources } = fit(paragraphs.join(PARAGRAPH_SEAM), reply.sources as Cited[], sent);
   return { paragraphs: prose(text.split(PARAGRAPH_SEAM)), sources };
 }
 
@@ -105,7 +105,7 @@ function reassessmentSources(sources: Source[]): string {
   if (!sources.length) return '';
   const listed = sources.map((source, index) => {
     const quote = source.quote ? ` — ${source.quote}` : '';
-    return `[${index + 1}] ${source.docId}: ${source.doc}, ${source.loc}${quote}`;
+    return `${renderCited([{ cite: index + 1 }])} ${source.docId}: ${source.doc}, ${source.loc}${quote}`;
   });
   return listed.join('\n');
 }
@@ -125,7 +125,7 @@ export async function readReassessment(
     },
     wrong: `"body" has no paragraphs in it, or is over ${MODEL_TEXT_MAX.toLocaleString('en-US')} characters`,
   };
-  const shape = '{"body": ["one paragraph per string, with [n] or [absent]"], "sources": [...]}';
+  const shape = '{"body": ["one paragraph per string, with [^n] or [^absent]"], "sources": [...]}';
   const queue = reassessmentBatches(page, clean, width).map((batch) => batch.recs);
   const earlier = new Map<string, Sent>();
   let carried: { text: string; sources: Source[] } = { text: original, sources: [] };

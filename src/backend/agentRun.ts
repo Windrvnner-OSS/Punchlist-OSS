@@ -1,9 +1,10 @@
-import { unavailableSource } from './presence';
 /**
  * One answer of the chat agent (agent.ts) as it is worked out: the documents a model was given, cited by id, the
  * steps returned through the catalog, what each tool found for the main session, and the read tool, which attaches files to
  * the main session's next turn.
  */
+import { parseCited, renderCited } from '../domain/cite';
+import { unavailableSource } from './presence';
 import type { ModelThread, ResearchStep } from '../ports';
 import type { Source } from '../domain/model';
 import { oneLine } from '../domain/whitespace';
@@ -33,9 +34,14 @@ export const cites = (source: Source, doc: Sent) => source.dealId === doc.dealId
 /** a source as a step shows it: where it is and the words it quotes */
 export const foundAt = (source: Source) =>
   ({ where: `${source.doc}, ${source.loc}`, quote: source.quote ? `“${oneLine(source.quote)}”` : '' });
-/** a text's [n] markers as the main session reads them: the id and place of the source each one names */
+/** a text's [^n] markers as the main session reads them: the id and place of the source each one names */
 export const withPlaces = (text: string, ids: string[], sources: Source[]) =>
-  text.replace(/\[(\d+)\]/g, (_m, n) => `[${ids[+n - 1] ?? '?'} ${sources[+n - 1]?.loc ?? ''}]`);
+  renderCited(parseCited(text).map((token) => {
+    if (typeof token === 'string') return token;
+    if (!('cite' in token)) return token;
+    const source = sources[token.cite - 1];
+    return source ? `[${ids[token.cite - 1] ?? '?'} ${source.loc}]` : token;
+  }));
 
 export class UnreadQaLog extends Error {}
 

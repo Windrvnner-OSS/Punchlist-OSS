@@ -236,3 +236,11 @@ it('can still escalate a summary when repeated fence echoes exhaust the standard
   expect(val(await s.ai.memo('d1')).summary).toEqual([paragraph]);
   expect(s.sums.at(-1)?.model).toBe('thorough');
 });
+
+it('model brief and memo still strip markers and keep legal brackets', async () => {
+  const fixture = setup(everyRating('Low'), () => ({ paragraphs: ['Clause [4]. [^1] [^absent]'] }));
+  await deal(fixture.repo);
+  await finding(fixture.repo, 'f_1', 'Consent pending');
+  expect.soft(val(await fixture.ai.dealBrief('d1')).paragraphs).toEqual(['Clause [4].']);
+  expect.soft(val(await fixture.ai.memo('d1')).summary).toEqual(['Clause [4].']);
+});

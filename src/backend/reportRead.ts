@@ -37,9 +37,9 @@ function issuesAsk(k: ReportKit, id: string) {
   const how = sentences(
     'Write each issue up as a finding: a one-line "title",',
     `a "workstream" (one of ${k.workstreams.join(' | ')}, or "" when unsure),`,
-    'a "body" of one or two paragraphs with [n] markers that names the advisor and says what they raised,',
+    'a "body" of one or two paragraphs with [^n] markers that names the advisor and says what they raised,',
     `and "sources" citing the page of ${id} where it is raised.`,
-    'Number each issue’s markers from [1].',
+    'Number each issue’s markers from [^1].',
     SENTENCE_CITATIONS,
     'Give a verbatim quote for each source, including covered and still-raised issues.',
   );
@@ -425,7 +425,7 @@ async function checkReportCitations(r: ReportRead, reply: Record<string, unknown
     if (fitted.sources.length && (written ? fitted.text : linked)) {
       supported = true;
     }
-    const problem = await answerProblem(fitted.text, fitted.sources, fitted.unplaced);
+    const problem = await answerProblem(fitted.text, fitted.sources, fitted.unplaced, fitted.invalid);
     if (problem) problems.push(`Issue ${index + 1}: ${problem}`);
   }
   const noIssues = Array.isArray(reply.issues) && reply.issues.length === 0;

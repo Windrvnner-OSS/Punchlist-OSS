@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, expect, it, vi } from 'vitest';
+import { AcceptDraft, RequestDraft } from '../../src/app/commands/drafts';
 import { SetResponse } from '../../src/app/commands/questions';
 import { ApplyQaImport } from '../../src/app/actions/qaImport';
 import { readFileAtPath } from '../adapters/readFileAtPath';
@@ -12,7 +13,7 @@ import { dealQuestions } from '../../src/app/state';
 import type { Store } from '../../src/app/store';
 import { nodeQaLogs } from '../../src/backend/qaLogs';
 import { type Mapping } from '../../src/domain/importExport';
-import { fail, rejected, type Result } from '../../src/domain/result';
+import { fail, ok, rejected, type Result } from '../../src/domain/result';
 import { parseCsv } from '../../src/domain/sheets';
 import type { QaLogFiles, SpreadsheetCodec } from '../../src/ports';
 import { asideFixtureName } from '../backend/qaLogWorkingFiles';
@@ -308,18 +309,26 @@ it('resolves the columns again when a save with kept edits is refused and the fi
   const [first, second] = portfolio(2);
   const { store, dealId, folder, file, write, read } = await linkedLog(ORIGINAL, [first, second]);
   const answer = 'The certified plans were delivered.';
+  const quotation = 'Earlier answer: see clause [4].';
+  const plain = quotation + '\n\n' + answer;
   const retained = 'Counsel approved the lease language.';
   const { kept, stopAging } = await saveKeptFixture(folder, file, [[first[0], first[1], retained], second],
     store.services.sheets);
   try {
     const item = dealQuestions(store.get(), dealId)[1];
-    value(await store.dispatch(SetResponse, { dealId, questionId: item.id, response: answer }));
+    const target = { dealId, questionId: item.id };
+    store.services.ai.draft = async () => ok({
+      status: 'found', quotation, text: answer + ' [^1]',
+      sources: [{ doc: 'Plans.pdf', docId: 'plans', loc: 'p. 1' }],
+    });
+    await store.settled(value(await store.dispatch(RequestDraft, target)).opId);
+    value(await store.dispatch(AcceptDraft, target));
     await write([NUMBER, 'Notes', QUESTION, RESPONSE], [first, second].map(([n, q]) => [n, '', q, '']));
     const files = store.services.qaLogs!;
     const saves: Parameters<QaLogFiles['save']>[0][] = [];
     const movedAgain = [RESPONSE, NUMBER, QUESTION, 'Notes'];
     store.services.fs.readPath = readFileAtPath;
-  store.services.qaLogs = { ...files, async save(request) {
+    store.services.qaLogs = { ...files, async save(request) {
       saves.push(request);
       if (saves.length !== 1) return files.save(request);
       await write(movedAgain, [first, second].map(([n, q]) => ['', n, q, 'Keep these notes']));
@@ -327,9 +336,9 @@ it('resolves the columns again when a save with kept edits is refused and the fi
     } };
     expect(await updateQaLog(store, dealId)).toMatchObject({ kind: 'updated', counts: { unmerged: 1 } });
     expect(saves[0].steps).toEqual(expect.arrayContaining([{ kind: 'cell', row: 1, col: 3, value: retained }]));
-    expect(saves[1].steps).toEqual([{ kind: 'cell', row: 2, col: 0, value: answer }]);
+    expect(saves[1].steps).toEqual([{ kind: 'cell', row: 2, col: 0, value: plain }]);
     expect(read()).toEqual([movedAgain, ['', first[0], first[1], 'Keep these notes'],
-      [answer, second[0], second[1], 'Keep these notes']]);
+      [plain, second[0], second[1], 'Keep these notes']]);
     expect(fs.readFileSync(kept, 'utf8')).toContain(retained);
     const archive = path.join(folder, '01. Archive');
     const filed = fs.readdirSync(archive).find((name) => name.includes('saved meanwhile'));

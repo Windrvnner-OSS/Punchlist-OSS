@@ -145,10 +145,6 @@ export function modelProse(reply: object | null | undefined, ...fields: TextFiel
 export const modelStrings = (...args: Parameters<typeof modelProse>): string[] =>
   modelProse(...args).map((text) => text.trim());
 
-/** Keep non-text members of a saved JSON list visible without editing the record. */
-export const storedProse = (value: unknown): string[] => prose(list(value)
-  .map((member) => typeof member === 'string' ? member : JSON.stringify(member) ?? String(member)));
-
 /** a whole number given as a number or as its digits ("3", " 12 ", "3*"); null for anything else */
 export function int(x: unknown): number | null {
   if (typeof x === 'number') return Number.isInteger(x) ? x : null;
