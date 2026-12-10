@@ -11,8 +11,8 @@ import type { Converter } from './convert';
 import { type InlineDocument, inlineDocuments } from './inlineDocuments';
 import { classify, ModelError } from './modelError';
 import {
-  busy, credentialRefused, dropBody, permissionDenied, readDiagnosticText, readJsonBody, REQUEST_RETRY_FIRST_MS,
-  retryDelayMs, retrying, shouldRetry,
+  busy, credentialRefused, dropBody, permissionDenied, readDiagnosticText, readJsonBody,
+  retryDelayMs, retryFirstMs, retrying, shouldRetry,
   retryDroppedRequest, unreachableError,
 } from './requestRetry';
 import { modelGate } from './modelGate';
@@ -187,7 +187,8 @@ async function request<T>(o: CloudClaudeOptions, model: string, payload: object,
     });
     return { kind: 'busy', error: exhausted, after, secrets };
   }, {
-    provider: o.route.provider, model, tries: control.limits.aiRetries, firstMs: o.retryMs ?? REQUEST_RETRY_FIRST_MS,
+    provider: o.route.provider, model,
+    tries: control.limits.aiRetries, firstMs: retryFirstMs(o.retryMs),
   });
 }
 
