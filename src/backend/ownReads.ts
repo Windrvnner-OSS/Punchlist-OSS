@@ -72,9 +72,9 @@ export type CheckHow = {
   priorReads?: ActualReads;
   fix: boolean;
 };
-export type Checked = (Map<string, Seen> & {
+export type SeenChecked = Map<string, Seen> & { readFor?: ActualReads };
+export type Checked = (SeenChecked & {
   cut?: ChecklistItem[]; docs?: string[]; sent?: Sent[]; away?: string[];
-  readFor?: ActualReads;
 }) | null;
 
 export type HandfulOptions = {

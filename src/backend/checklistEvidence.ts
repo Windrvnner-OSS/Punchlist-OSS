@@ -17,7 +17,7 @@ import type { DocRecord } from './documents';
 import { readJson } from './lenient';
 import {
   checklistPlaces, keepBatchRejection, type Checked, type CheckHow, type HandfulOptions,
-  type LookDocuments, type Seen, weakOne,
+  type LookDocuments, type Seen, type SeenChecked, weakOne,
 } from './ownReads';
 import { overlongText } from './overlongText';
 import { docsUnusable, idsNotGiven, unknownValuesReason, unsentCitations } from './recordIds';
@@ -301,7 +301,7 @@ export function poolNarrowChecklistWork(
 type ChecklistRetry = {
   ask: (
     items: ChecklistItem[], docs: DocRecord[], model: string, options: HandfulOptions,
-  ) => Promise<Map<string, Seen>>;
+  ) => Promise<SeenChecked>;
   readFor: Map<string, Set<string>>;
   standard: string;
   thorough: string;
@@ -323,7 +323,7 @@ export function guardChecklistAsk(ask: ChecklistRetry['ask']): ChecklistRetry['a
 type ChecklistReplyReader = (
   items: ChecklistItem[], docs: DocRecord[], track: boolean, chosen: ChosenRecords | undefined,
   policy: ChecklistReadPolicy, earlier?: HandfulOptions['earlier'], batch?: HandfulOptions['batch'],
-) => Promise<Map<string, Seen>>;
+) => Promise<SeenChecked>;
 
 function checklistReplyOptions(
   track: boolean, chosen: ChosenRecords | undefined, { attempt, continueChosen }: ChecklistReadPolicy,
@@ -361,14 +361,14 @@ export function checklistReplySettler(deps: ChecklistRetry): ChecklistReplyReade
       const reply = (seen.get(it.id) ?? weakOne) as Extract<Seen, { kind: 'weak' }>;
       return [it.id, { why: reply.why, said: reply.said }];
     }));
-    const second = new Map([
-      ...(unasked.length ? await ask(unasked, docs, standard, options) : []),
-      ...(worn.length ? await ask(worn, docs, standard, { ...options, redo, batch: undefined }) : []),
-    ]);
+    const resumed = unasked.length ? await ask(unasked, docs, standard, options) : undefined;
+    const correction = worn.length
+      ? await ask(worn, docs, standard, { ...options, redo, batch: undefined }) : undefined;
+    const second = new Map([...(resumed ?? []), ...(correction ?? [])]);
     rememberCorrectionDocs(second);
     const weaker = weak.filter((it) => again(second.get(it.id) ?? weakOne));
     const third = weaker.length ? await ask(weaker, docs, thorough, { ...options, fix: false }) : null;
-    return new Map(items.map((it) => {
+    const selected = new Map(items.map((it) => {
       const first = seen.get(it.id) ?? weakOne;
       const secondLook = again(first) ? second.get(it.id) ?? weakOne : first;
       const final = again(secondLook) ? third?.get(it.id) ?? weakOne : secondLook;
@@ -376,7 +376,23 @@ export function checklistReplySettler(deps: ChecklistRetry): ChecklistReplyReade
       if (lost(reply)) return [it.id, reply];
       return [it.id, keepChecklistPlaces(it.id, reply, [first, secondLook], correctionDocs, readFor)];
     }));
+    return withSelectedChecklistReceipts(selected, [seen, resumed, correction, third]);
   };
+}
+
+/** #417: The retained verdict carries its own attempt's receipt, never a later retry's. */
+function withSelectedChecklistReceipts(selected: SeenChecked, attempts: readonly (Checked | undefined)[]): SeenChecked {
+  const reads = new Map<string, ReadonlySet<string>>();
+  for (const [id, reply] of selected) {
+    if (reply.kind === 'weak') continue;
+    const attempt = attempts.find((candidate) => {
+      const original = candidate?.get(id);
+      return original === reply || (original?.kind === 'weak' && original.beforeCorrection === reply);
+    });
+    const receipt = attempt?.readFor?.get(id);
+    if (receipt) reads.set(id, receipt);
+  }
+  return Object.assign(selected, { readFor: reads });
 }
 
 function keepChecklistPlaces(
