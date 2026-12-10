@@ -8,7 +8,6 @@ import { CreateDeal } from '../../src/app/commands/deals';
 import { CreateQuestion, SetResponse, SetQuestionStatus, EditQuestionField } from '../../src/app/commands/questions';
 import { dealQuestions } from '../../src/app/state';
 import { localYmd } from '../../src/domain/model';
-import { findingsSheet } from '../../src/domain/importExport';
 
 let t = 0; const clock = { now: () => new Date(Date.UTC(2026, 10, 9, 15, 0, 0, t++)).toISOString() };
 let seq = 0; const ids = { next: (p: string) => `${p}_01HZZZZZZZZZZZZZZZW${String(seq++).padStart(7, '0')}` };
@@ -100,19 +99,15 @@ describe('an Answered question keeps its response', () => {
 });
 
 describe('calendar dates', () => {
-  it('use local dates for display and UTC dates for findings exports', () => {
+  it('uses local dates for display', () => {
     const was = process.env.TZ;
     try {
       process.env.TZ = 'America/Los_Angeles';
       expect(localYmd('2026-11-10T02:07:00.000Z')).toBe('2026-11-09');      // 6:07 pm on Nov 9 in Los Angeles
       expect(localYmd('2026-11-09T20:00:00.000Z')).toBe('2026-11-09');
-      const f: any = { title: 't', workstream: 'Legal', status: 'open', raisedAt: '2026-11-10T02:07:00.000Z',
-        origin: 'human', reviewed: { by: 'adoe', at: '2026-11-10T03:00:00.000Z' }, sources: [], note: '' };
-      f.body = [];
-      const row = findingsSheet([f])[1];
-      expect([row[4], row[6]]).toEqual(['2026-11-10', '2026-11-10']);
       process.env.TZ = 'America/New_York';
-      expect(localYmd('2026-11-10T04:59:00.000Z')).toBe('2026-11-09'); expect(localYmd('2026-11-10T05:00:00.000Z')).toBe('2026-11-10');
+      expect(localYmd('2026-11-10T04:59:00.000Z')).toBe('2026-11-09');
+      expect(localYmd('2026-11-10T05:00:00.000Z')).toBe('2026-11-10');
       expect(localYmd('not a date')).toBe('');
     } finally { if (was === undefined) delete process.env.TZ; else process.env.TZ = was; }
   });

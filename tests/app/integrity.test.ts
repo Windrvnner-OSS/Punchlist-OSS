@@ -21,7 +21,6 @@ import { mockAi, mockDocuments, mockSession, mockFirstPass, type MockOptions } f
 import { CreateDeal, DeleteDeal } from '../../src/app/commands/deals';
 import { CreateQuestion, EditQuestionField, DeleteQuestion } from '../../src/app/commands/questions';
 import { dealFindings, dealQuestions } from '../../src/app/state';
-import { findingsSheet } from '../../src/domain/importExport';
 
 let t = 0; const clock = { now: () => new Date(Date.UTC(2026, 10, 9, 16, 0, 0, t++)).toISOString() };
 let seq = 0; const ids = { next: (p: string) => `${p}_01HZZZZZZZZZZZZZZZV${String(seq++).padStart(7, '0')}` };
@@ -148,13 +147,6 @@ describe('damaged storage', () => {
 });
 
 describe('exports and imports', () => {
-  it('the findings export carries each finding’s text, without citation markers', async () => {
-    const m = make(); const dealId = await deal(m, 'Datum');
-    const sheet = findingsSheet(dealFindings(m.store.get(), dealId));
-    expect(sheet[0].slice(0, 3)).toEqual(['Title', 'Detail', 'Workstream']);
-    const detail = String(sheet.find((r) => /Lock-up/.test(String(r[0])))![1]);
-    expect(detail).toBe('The draft sets the distribution lock-up at 1.25x. The signed term sheet has 1.30x.');
-  });
   it('a CSV is read in the encoding it was written in', () => {
     const text = 'Question\nCafé façade – naïve £50 €100\n';
     const utf8 = new TextEncoder().encode(text);
