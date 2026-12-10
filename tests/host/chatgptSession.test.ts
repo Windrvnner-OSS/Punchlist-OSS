@@ -39,6 +39,28 @@ describe('file session', () => {
     expect(fileSession(file()).read()).toBeUndefined();
   });
 
+  it.each([false, true])('restores a sign-in written before the move (copy fallback: %s)', (copyFallback) => {
+    fs.mkdirSync(path.dirname(file()));
+    fs.writeFileSync(file(), '{"hostId":', { mode: 0o600 });
+    const rename = fs.renameSync;
+    const move = vi.spyOn(fs, 'renameSync').mockImplementationOnce((from, to) => {
+      fs.writeFileSync(file(), JSON.stringify(session), { mode: 0o600 });
+      rename(from, to);
+    });
+    const link = copyFallback ? vi.spyOn(fs, 'linkSync').mockImplementationOnce(() => {
+      throw Object.assign(new Error('Hard links are unsupported'), { code: 'EOPNOTSUPP' });
+    }) : undefined;
+    try {
+      expect(fileSession(file()).read()).toEqual(session);
+      expect(JSON.parse(fs.readFileSync(file(), 'utf8'))).toEqual(session);
+      expect(fs.readdirSync(path.dirname(file()))).toEqual(['account-session.json']);
+      if (process.platform !== 'win32') expect(fs.statSync(file()).mode & 0o777).toBe(0o600);
+    } finally {
+      link?.mockRestore();
+      move.mockRestore();
+    }
+  });
+
   it.each(['', 'not json', '{}', '{"hostId":5}', '{"hostId":""}', '{"hostId":"urn:uuid:x","refreshToken":7}'])(
     'treats an unusable file (%j) as signed out and sets it aside before replacement', (content) => {
       fs.mkdirSync(path.dirname(file()));
@@ -75,7 +97,7 @@ describe('file session', () => {
     }
     expect.soft(message).toContain(file());
     expect.soft(message).toContain(osError);
-    expect.soft(message).toContain('kept in place');
+    expect.soft(message).toContain('The saved sign-in could not be read');
     expect.soft(message).toContain('permissions or move it away');
     expect.soft(message).toContain('sign-in starts fresh');
     expect(fs.readFileSync(file(), 'utf8')).toBe(original);

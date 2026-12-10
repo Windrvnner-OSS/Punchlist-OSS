@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { makePrivateFolder, replaceFile } from '../backend/temporaryFile.mjs';
+import { makePrivateFolder, placeWithoutReplacing, PRIVATE_FILE_MODE, replaceFile } from '../backend/temporaryFile.mjs';
 import { readLocalDataFile } from '../backend/localDataFile';
 import { chained, expected } from '../domain/errors';
 import { noted } from '../ports/errorNotes';
@@ -35,7 +35,7 @@ export function fileSession(file: string, save: typeof replaceFile = replaceFile
       try {
         readSessionFile(file);
         makePrivateFolder(path.dirname(file));
-        save(file, JSON.stringify(session), { mode: 0o600 });
+        save(file, JSON.stringify(session), { mode: PRIVATE_FILE_MODE });
       } catch (error) {
         // Only a new token is worth keeping unsaved; a removal that failed must not look done on a retry.
         if (!session.refreshToken) kept = before;
@@ -53,15 +53,17 @@ function optionalText(value: unknown) {
 
 function readSessionFile(file: string): ChatgptSession | undefined {
   const folder = {
-    read(name: string) {
+    readBytes(name: string) {
       try {
-        return fs.readFileSync(name, 'utf8');
+        return fs.readFileSync(name);
       } catch (error) {
         expected(error, 'ENOENT');
         return null;
       }
     },
     move: fs.renameSync,
+    placeWithoutReplacing: (from: string, to: string) => placeWithoutReplacing(from, to, PRIVATE_FILE_MODE),
+    remove: (name: string) => fs.rmSync(name, { force: true }),
     pathOf: (name: string) => path.resolve(name),
   };
   try {
@@ -70,7 +72,7 @@ function readSessionFile(file: string): ChatgptSession | undefined {
     });
   } catch (error) {
     const next = 'Fix its permissions or move it away. If moved away, sign-in starts fresh.';
-    throw chained(`The saved sign-in was kept in place. ${next}`, error);
+    throw chained(`The saved sign-in could not be read. ${next}`, error);
   }
 }
 

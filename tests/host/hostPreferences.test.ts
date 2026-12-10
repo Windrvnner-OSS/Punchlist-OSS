@@ -60,7 +60,7 @@ test('a refused read stops writes without replacing the unreadable file', async 
   const files = memFolder();
   const original = '{"prefs":{"model":"fast"}}';
   files.write('preferences.json', original);
-  const read = vi.spyOn(files, 'read').mockImplementationOnce(() => {
+  const read = vi.spyOn(files, 'readBytes').mockImplementationOnce(() => {
     throw new Error('File unavailable');
   });
   const preferences = hostPreferences(files, vi.fn());
@@ -94,7 +94,7 @@ test('A warm preference cache cannot overwrite a file it can no longer read', ()
     prefs: { model: 'thorough', opaque: Array.from({ length: 500 }, (_, index) => index) },
   });
   files.write('preferences.json', original);
-  const read = vi.spyOn(files, 'read').mockImplementationOnce(() => {
+  const read = vi.spyOn(files, 'readBytes').mockImplementationOnce(() => {
     throw new Error('Preference read refused');
   });
   try {

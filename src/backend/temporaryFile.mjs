@@ -73,10 +73,11 @@ export function replaceFile(target, data, { place = fs.renameSync, attempt = (st
  * Place a finished working file at a name nothing holds, never replacing anything: it is linked there, and where that
  * fails for any reason but the name being taken (FAT, exFAT and some network shares cannot link), the name is created
  * exclusively (an existing file fails with EEXIST, so another file is never replaced) and the finished file is
- * written into it. On such a disk a stop in the middle of the write can leave a part of the file, but never over
- * someone else's file; only a name this call created is removed again if the write fails.
+ * written into it and flushed. On such a disk a stop midway can leave a partial file, but never over someone else's
+ * file. Only a name this call created is removed again if the write or flush fails. The optional mode
+ * applies to the exclusive copy; a link retains the source file's mode.
  */
-export function placeWithoutReplacing(temporary, target) {
+export function placeWithoutReplacing(temporary, target, mode) {
   let linkError;
   try {
     fs.linkSync(temporary, target);
@@ -86,7 +87,7 @@ export function placeWithoutReplacing(temporary, target) {
     linkError = error;
   }
   try {
-    copyWithoutReplacing(temporary, target);
+    copyWithoutReplacing(temporary, target, { mode });
   } catch (error) {
     throw Object.assign(error, { cause: linkError });
   }
@@ -104,7 +105,7 @@ export function copyWithoutReplacing(
   try {
     if (!keepPartial) claimed = measureCopy(fd);
     writeExclusiveCopy(fd, temporary, created, stoppedShort);
-    if (keepPartial) flushExclusiveCopy(fd, retainUnflushed);
+    flushExclusiveCopy(fd, retainUnflushed);
     fs.closeSync(fd);
   } catch (error) {
     if (!keepPartial) {

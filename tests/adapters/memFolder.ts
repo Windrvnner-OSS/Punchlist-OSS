@@ -25,6 +25,12 @@ export function memFolder(): Omit<Required<LockableFolder>, 'pathOf'> {
       mem.files.delete(from);
       mem.write(to, text);
     },
+    placeWithoutReplacing(from, to) {
+      if (mem.files.has(to)) throw fail('EEXIST', to);
+      const text = mem.read(from);
+      if (text === null) throw fail('ENOENT', from);
+      mem.write(to, text);
+    },
     remove(name) {
       mem.files.delete(name);
     },

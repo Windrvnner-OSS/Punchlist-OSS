@@ -9,7 +9,7 @@ import {
 } from './publishedBytes';
 import { sweepPrivateSaveTemps } from './startSweep';
 import { notedUnless } from '../ports/errorNotes';
-import { makePrivateFolder, PRIVATE_FILE_MODE, replaceFile } from './temporaryFile.mjs';
+import { makePrivateFolder, placeWithoutReplacing, PRIVATE_FILE_MODE, replaceFile } from './temporaryFile.mjs';
 
 /**
  * A sync client or virus scanner can briefly hold a file open on Windows. Retry EBUSY, EPERM and EACCES
@@ -211,6 +211,7 @@ export function nodeFolder(dir: string, waits = BUSY_WAITS, access: FolderAccess
       else remove();
     },
     move: (from, to) => whenFree(from, budget(from), () => fs.renameSync(at(from), at(to))),
+    placeWithoutReplacing: (from, to) => whenFree(to, budget(to), () => placeWithoutReplacing(at(from), at(to), mode)),
     list: () => fs.readdirSync(dir),
     size: (name) => {
       try {
