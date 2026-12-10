@@ -14,7 +14,9 @@ it('reports an exact size refusal once to its owner and not to an incidental pee
     const lines = checkLines(check.shared);
     const owner = lines.find(({ item }) => item === terms.id);
     const peer = lines.find(({ item }) => item === permit.id);
-    expect(owner?.why?.split(oversizedNotice)).toHaveLength(2);
+    expect(owner).toMatchObject({
+      result: 'ok', docs: [license.docId], where: [{ docId: license.docId }], why: oversizedNotice,
+    });
     expect(peer).toMatchObject({ result: 'ok', docs: [license.docId] });
     expect(peer?.why).toBeUndefined();
 

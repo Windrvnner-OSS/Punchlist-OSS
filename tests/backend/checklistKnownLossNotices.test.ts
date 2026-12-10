@@ -18,7 +18,9 @@ it.each(['upload', 'live'] as const)('reports exact notices on an unnamed known-
     expect(peer).toMatchObject({ result: 'ok', docs: [license.docId] });
     expect(peer?.why).toBeUndefined();
     expect(check.agentCalls).toHaveLength(0);
-    if (kind === 'live') expect(owner).toMatchObject({ result: 'ok', docs: [license.docId] });
+    expect(owner).toMatchObject({
+      result: 'ok', docs: [license.docId], where: [{ docId: license.docId }], why: exact,
+    });
   } finally {
     check.restoreSelection();
     await check.ai.close();

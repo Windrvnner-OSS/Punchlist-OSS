@@ -4236,7 +4236,7 @@ export function nodeAi(o: AiOptions) {
       }
     };
     const work = makeChecklistWork({
-      narrow: { ...widePlacePolicy, requireComplete: true },
+      narrow: { ...widePlacePolicy, requireComplete: false },
       width,
       eligible: ({ id }) => !departedOwn.has(id) || namedLossIds(id).size > 0,
       chooseChecklistEvidence,
