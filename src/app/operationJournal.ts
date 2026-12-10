@@ -6,6 +6,9 @@ import { journalInput, journalTargets, readJournalOperation, writeDiscard } from
 import type { operationFailureNotices } from './operationNotice';
 import type { ExecuteOptions, Store } from './store';
 
+/** Settled operations allowed beyond `limits.undoKept` before the older ones are pruned. */
+export const JOURNAL_SLACK = 50;
+
 /** Pending writes from a live Store keep their owner. Other pending writes are offered for retry. */
 export function planBootJournal(operations: Loaded[], { parse, live, now }: {
   parse: (loaded: Loaded) => Operation | null;

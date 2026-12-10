@@ -39,7 +39,7 @@ import { commandParseFailure, receiptOf, type Command, type CommandReceipt, type
 import { OperationRetry } from './operationRetry';
 import { operationFailureNotices } from './operationNotice';
 import {
-  keepsUnchangedReceipt, pendingAfterLostReply, pendingJournalWriter, settleUnchangedOperation,
+  JOURNAL_SLACK, keepsUnchangedReceipt, pendingAfterLostReply, pendingJournalWriter, settleUnchangedOperation,
 } from './operationJournal';
 import { admissionFailure, needsSignInToRun, prepareHostedCommand, type BeforePlanning } from './hostAdmission';
 import { firstReadableVersionData } from '../domain/versions';
@@ -147,8 +147,6 @@ const FIELD_SAVES = new Set(['EditQuestionField', 'SetResponse', 'EditDeal', 'Ed
  */
 export const ALIVE_MS = 5_000, STALE_MS = 20_000;
 export { DRAFT_GIVE_UP_MS } from './draftsSeen';
-/** the journal may hold this many more settled operations than `limits.undoKept` before the older ones are pruned */
-const JOURNAL_SLACK = 50;
 
 /**
  * The app's own replies to a person's request (a draft's text) are never dropped. One that cannot be written, because

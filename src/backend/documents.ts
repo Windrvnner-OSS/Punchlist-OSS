@@ -42,8 +42,7 @@ import type {
 } from '../ports';
 import type { Folder as DealFolder } from '../domain/model';
 import type { Folder } from './logRepository';
-import { BUSY_WAITS, REST_MS } from './nodeFolder';
-import { sleep } from './sleep';
+import { makeHashWaiting } from './busyHash';
 import type { SendOutcome, StoreKeeper, WantedDoc } from './storeKeeper';
 import { pdfLook, pdfPages, shortExt, type Converter, type ConvertInfo, type ChangeList } from './convert';
 import { pageTextReader } from './pageText';
@@ -678,19 +677,7 @@ export function nodeDocuments(o: DocumentsOptions) {
     const failed: { code?: string } = {}; const h = hashOf(at, st, failed);
     return h === null ? why(failed) : h === hash ? 'there' : 'left';
   }
-  /** files that stayed locked for a whole wait, and until when they are not waited for again */
-  const resting = new Map<string, number>();
-  /** a file's fingerprint; a file that is locked or may not be opened (a save, a sync or a virus scan holding it) is waited for a moment first */
-  async function hashWaiting(abs: string): Promise<string | null> {
-    const failed: { code?: string } = {}; let h = hashOf(abs, undefined, failed);
-    if (h !== null || !ONE_FILE.includes(failed.code ?? '') || Date.now() < (resting.get(abs) ?? 0)) return h;
-    for (const ms of BUSY_WAITS) {
-      await sleep(ms); failed.code = undefined; h = hashOf(abs, undefined, failed);
-      if (h !== null) { resting.delete(abs); return h; }
-      if (!ONE_FILE.includes(failed.code ?? '')) return null;
-    }
-    resting.set(abs, Date.now() + REST_MS); return null;
-  }
+  const hashWaiting = makeHashWaiting(hashOf, ONE_FILE);
   async function recordMove(dealId: string, d: DocRecord, folder: string, file: Listed, updateRecord: boolean) {
     if (!updateRecord) return;
     try {
