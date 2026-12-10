@@ -8,11 +8,12 @@ import { PreviewQaImport, ApplyQaImport, HostedQaApplyInput } from '../../src/ap
 import { PreviewIssuesList, ApplyIssuesList } from '../../src/app/actions/issuesList';
 import { PreviewChecklistImport, ApplyChecklistImport } from '../../src/app/actions/checklistImport';
 import { KeepImportedLog } from '../../src/app/actions/keepImportedLog';
+import { openImportFile } from '../../src/app/importFile';
 import { readFileAtPath } from '../adapters/readFileAtPath';
 import { createCatalogPeer } from '../../src/host/catalogPeer';
 import type { FolderRuntime } from '../../src/host/runtime';
 import { dealQuestions } from '../../src/app/state';
-import { fail, ok, type Result } from '../../src/domain/result';
+import { fail, failureText, ok, type Result } from '../../src/domain/result';
 import { tableFrom } from '../../src/domain/sheets';
 import { portfolioQuestions } from '../fixtures/portfolioQuestions';
 import { emptyDeal, largeDeal, make } from './dealKit';
@@ -294,4 +295,16 @@ it('returns a staged file\'s skipped-row cells so the apply can keep them', asyn
   const apply = { dealId, rows: [], skippedRows: data.skippedRows };
   expect(HostedQaApplyInput.safeParse(apply).success).toBe(true);
   peer.dispose();
+});
+
+it('keeps the original error when an already selected import cannot be read', async () => {
+  const { store } = importApp();
+  const driver = Object.assign(new Error('Read denied\nShare unavailable'), { provider: 'Stand-in', model: 'test' });
+  const arrayBuffer = async () => {
+    throw chained('Read selected bytes', driver);
+  };
+  const result = await openImportFile(store, { name: 'Questions.xlsx', arrayBuffer });
+  expect(!result.ok && failureText(result.error)).toContain(
+    'Stand-in (test): Read selected bytes: Read denied\nShare unavailable',
+  );
 });

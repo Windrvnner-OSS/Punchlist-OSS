@@ -2,7 +2,7 @@
 import { z } from 'zod';
 import { defineAction } from '../action';
 import { RequestDraft } from '../commands/drafts';
-import { ok, type Result } from '../../domain/result';
+import { failureText, ok, type Result } from '../../domain/result';
 import type { Question } from '../../domain/model';
 import type { Store } from '../store';
 import { loadedDeal } from './loadedDeal';
@@ -63,8 +63,7 @@ export function startQuestionDraft(
     const loaded = cold ? await loadedDeal(store, dealId) : ok(undefined);
     const refused = admit?.();
     if (refused) return refused;
-    // biome-ignore lint/plugin: render-error allowance, area PR 8
-    if (admit && !loaded.ok) store.toast(loaded.error.message, 'warn');
+    if (admit && !loaded.ok) store.toast(failureText(loaded.error), 'warn');
     return loaded;
   } : undefined;
   const resume = () => admit?.() ? undefined : resumeKeptDraft(store, dealId, ownQuestion(store, questionId));

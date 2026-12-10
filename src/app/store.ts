@@ -77,7 +77,7 @@ import { Undo, changedSince, undoWriteRefusal } from './commands/undo';
 import { COMMANDS } from './commands/all';
 import { lastImport } from './commands/importQuestions';
 import { ConversationThreads } from './storeConversations';
-import { seenSince } from './draftsSeen';
+import { draftWaits, DRAFT_GIVE_UP_MS } from './draftsSeen';
 import { CheckPolling } from './checkPolling';
 import { CHECK_UNFINISHED, showCheckSummary } from './checking';
 import { runCheck } from './actions/checkEverything';
@@ -146,12 +146,7 @@ const FIELD_SAVES = new Set(['EditQuestionField', 'SetResponse', 'EditDeal', 'Ed
  * interrupted.
  */
 export const ALIVE_MS = 5_000, STALE_MS = 20_000;
-/**
- * a draft asked for on another PC is taken as abandoned once this PC has seen it pending this long, by its own clock
- * (`seenSince`, #24): the same 15 minutes after which a quiet PC's round is taken over
- */
-export const DRAFT_GIVE_UP_MS = 15 * 60_000;
-
+export { DRAFT_GIVE_UP_MS } from './draftsSeen';
 /** the journal may hold this many more settled operations than `limits.undoKept` before the older ones are pruned */
 const JOURNAL_SLACK = 50;
 
@@ -1839,21 +1834,29 @@ export class Store {
     const pending = Object.values(this.state.questions).flatMap((q) =>
       q.dealId === dealId && q.draft?.status === 'pending' && q.draft.opId ? [q.draft.opId] : []);
     const otherPc = pending.filter((id) => !this.liveRequests.has(id) && !this.state.ops[id]);
-    const now = Date.parse(this.services.clock.now());
-    // a deal not loaded here holds no questions to judge: its stored times are left as they are
-    const loaded = this.state.dealLoad[dealId] === 'loaded';
-    const seen = loaded
-      ? seenSince(this.services.local, dealId, otherPc, now)
-      : new Map(otherPc.map((id) => [id, now]));
-    const seenFor = (id: string) => Math.max(0, now - seen.get(id)!);     // a clock put back counts as no time
-    const waits = otherPc.map((id) => DRAFT_GIVE_UP_MS - seenFor(id)).filter((ms) => ms > 0);
+    const waits = this.otherPcDraftWaits(dealId, otherPc);
     const ids = pending.filter((id) => {
       if (this.liveRequests.has(id)) return true;
       const op = this.state.ops[id];
-      if (op) { const alive = op.window !== this.windowId && this.isLive(op); otherWindow ||= alive; return alive; }
-      return seenFor(id) < DRAFT_GIVE_UP_MS;
+      if (!op) return waits.has(id);
+      const alive = op.window !== this.windowId && this.isLive(op);
+      otherWindow ||= alive;
+      return alive;
     });
-    return { ids, otherWindow, ...(waits.length ? { otherPcDue: Math.min(...waits) } : {}) };
+    return { ids, otherWindow, ...(waits.size ? { otherPcDue: Math.min(...waits.values()) } : {}) };
+  }
+
+  /** #24: An unavailable first sighting is not an expired draft. Use the existing recovery timer to reread it. */
+  private otherPcDraftWaits(dealId: string, ids: string[]): Map<string, number> {
+    // a deal not loaded here holds no questions to judge: its stored times are left as they are
+    if (this.state.dealLoad[dealId] !== 'loaded') return new Map(ids.map((id) => [id, DRAFT_GIVE_UP_MS]));
+    const now = Date.parse(this.services.clock.now());
+    try {
+      return draftWaits(this.services.local, dealId, ids, now);
+    } catch (error) {
+      noted(error, 'reading the times drafts were seen');
+      return new Map(ids.map((id) => [id, STALE_MS]));
+    }
   }
   private gapsSeq = new Map<string, number>();
   /** The deal's document gaps, and with them when it was last checked and how far it has been read. Read-only; a newer
