@@ -2,6 +2,7 @@
 // Every connector tells the gate on parallel model work when the service says it is busy (parallel checks), and a
 // busy reply is still asked again as many times as before.
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import * as gateReporting from '../../src/backend/modelGate';
 import { modelGate, reportBusyResponse } from '../../src/backend/modelGate';
 import { claudeService } from '../../src/backend/claude';
 import { cloudClaudeService } from '../../src/backend/cloudClaude';
@@ -20,6 +21,7 @@ afterEach(() => vi.restoreAllMocks());
 
 describe('a busy reply is reported to the gate', () => {
   it('by the Claude connector, once for each busy attempt, with the wait the service named', async () => {
+    const report = vi.spyOn(gateReporting, 'reportBusyResponse');
     const throttled = vi.spyOn(modelGate, 'throttled');
     const api = fakeApi();
     let asked = 0;
@@ -30,6 +32,7 @@ describe('a busy reply is reported to the gate', () => {
       return api.fetch(url, init);
     }) as typeof globalThis.fetch;
     expect(await claudeService({ key: 'test', fetch }).complete({ model: 'fast', prompt: 'q' })).toBeTruthy();
+    expect(report.mock.calls.filter(([status]) => status === 429)).toHaveLength(2);
     expect(throttled.mock.calls).toEqual([[0], [0]]);
   });
 
@@ -132,6 +135,7 @@ const address = 'https://models.example';
 const question = { model: 'fast', prompt: 'Check the notice period in the supply agreement.' };
 
 const connectors = {
+  claude: (fetch: typeof globalThis.fetch) => claudeService({ key: 'fixture-key', fetch, maxRetries: 0 }),
   azure: (fetch: typeof globalThis.fetch) =>
     openAiService({ base: address, route: 'azure', key: 'fixture-key', models: MODELS, fetch, maxRetries: 0 }),
   north: (fetch: typeof globalThis.fetch) =>

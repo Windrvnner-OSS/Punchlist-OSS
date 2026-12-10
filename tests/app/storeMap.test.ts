@@ -28,6 +28,19 @@ it('isolates 300 string-keyed slots across stores and independent maps', () => {
   expect(notices(first).get('deal-1')).toBe(600);
 });
 
+it('reuses a supplied backing map and starts fresh after teardown', () => {
+  const { store } = make();
+  const backing = new WeakMap<Store, Map<string, string>>();
+  const original = new Map([['copy', 'original']]);
+  backing.set(store, original);
+  const copies = storeMap<string>(backing);
+
+  expect(copies(store)).toBe(original);
+  backing.delete(store);
+  expect(copies(store).size).toBe(0);
+  expect(backing.get(store)).toBe(copies(store));
+});
+
 it('keeps a failed recovery notice and clears it on success after the retry interval', async () => {
   let now = 0;
   const deal = {
@@ -38,8 +51,14 @@ it('keeps a failed recovery notice and clears it on success after the retry inte
     .mockResolvedValueOnce(fail(rejected('Copy refused')))
     .mockResolvedValueOnce(fail(rejected('Copy still refused')))
     .mockResolvedValueOnce(ok({ dealId: 'copy', ids: {} }));
-  const toast = vi.fn(() => 0);
-  const dismissToast = vi.fn();
+  const visible = new Map<number, string>();
+  let nextId = 0;
+  const toast = vi.fn((text: string) => {
+    const id = nextId++;
+    visible.set(id, text);
+    return id;
+  });
+  const dismissToast = vi.fn((id: number) => visible.delete(id));
   const keepNotice = vi.fn();
   const tookCopy = vi.fn();
   const store = {
@@ -55,8 +74,7 @@ it('keeps a failed recovery notice and clears it on success after the retry inte
   } as unknown as Store;
 
   await keepUnseen(store, [deal]);
-  store.dismissToast(0);
-  dismissToast.mockClear();
+  expect(visible.get(0)).toEqual(expect.stringContaining('trying again'));
   now = 29_999;
   await keepUnseen(store, [deal]);
   expect(recover).toHaveBeenCalledTimes(1);
@@ -65,10 +83,12 @@ it('keeps a failed recovery notice and clears it on success after the retry inte
   expect(recover).toHaveBeenCalledTimes(2);
   expect(toast).toHaveBeenCalledOnce();
   expect(dismissToast).not.toHaveBeenCalled();
+  expect(visible.get(0)).toEqual(expect.stringContaining('trying again'));
 
   now = 60_000;
   await keepUnseen(store, [deal]);
   expect(dismissToast.mock.calls).toEqual([[0]]);
+  expect(visible.size).toBe(0);
   expect(tookCopy).toHaveBeenCalledWith('original', 'copy', {});
   expect(keepNotice).toHaveBeenCalledOnce();
 });

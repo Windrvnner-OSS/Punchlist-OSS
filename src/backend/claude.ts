@@ -18,9 +18,9 @@ import type { Converter } from './convert';
 import { SERVICE, control } from '../control';
 import { classify, errorEnvelope, ModelError, quotaFailure } from './modelError';
 import { cutOff, limitsOf } from './limits';
-import { modelGate } from './modelGate';
+import { reportBusyResponse } from './modelGate';
 import {
-  busy, readJsonBody, requestAborted, retryDelayMs, retryDroppedRequest, shouldRetry, unreachableError, unreadBody,
+  readJsonBody, requestAborted, retryDelayMs, retryDroppedRequest, shouldRetry, unreachableError, unreadBody,
 } from './requestRetry';
 import { storable } from './modelDocuments';
 
@@ -94,8 +94,8 @@ function requestRetries(timeoutMs: number): Middleware {
         const received = await next({ ...request, signal });
         const secrets = requestSecrets(request.headers);
         const response = await sdkReply(received, secrets, method === 'POST' && options?.path === '/v1/files');
-        if (response.status !== 409 && busy(response.status) && shouldRetry(response.status, response.headers)) {
-          modelGate.throttled(retryDelayMs(response.headers));
+        if (shouldRetry(response.status, response.headers)) {
+          reportBusyResponse(response.status, () => retryDelayMs(response.headers));
         }
         if (response.status === 200 && response.body) return finishRead(response, secrets);
         return response;
