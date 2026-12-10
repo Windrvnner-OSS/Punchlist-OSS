@@ -51,7 +51,8 @@ import { rewordPrompt } from './rewordPrompt';
 import { verifyFindingPrompt } from './verifyFindingPrompt';
 import { keepsPlaces, keepsSourcePlaces, draftCitationStart, splitCited, withoutMarkers } from '../domain/cite';
 import {
-  errorText, failedWith, ok, fail, resultError, resultValue, settled, rejected, signedOut, type Failure, type Result,
+  errorText, failedWith, failureText, ok, fail, resultError, resultValue, settled, rejected, signedOut,
+  type Failure, type Result,
 } from '../domain/result';
 import type {
   AiService, Repository, CheckSummary, CheckState, DealProgress, ChecklistRow, PhraseItem, RankedDocuments,
@@ -98,6 +99,7 @@ import { appendOwn, dealFiles, healOwn, wholeLines } from './ownFile';
 import { createHash } from 'node:crypto';
 import { expected, whenSettled, chained } from '../domain/errors';
 import { noted, notedUnless } from '../ports/errorNotes';
+import { noteSecondary } from '../ports/secondaryErrors';
 import { key } from '../domain/checklist';
 import {
   checkedRecords, headsOf, itemWords, readDealContext, readDealItems, UnreadCheckRecords, type DealAbout,
@@ -653,8 +655,23 @@ async function allAsked<T>(most: number, parts: T[], ask: (part: T) => Promise<b
   return whole;
 }
 /** `most` workers (or fewer, when there are fewer `parts`) each run `work` until it has nothing left to take */
-function inWorkers(most: number, parts: number, work: () => Promise<void>) {
-  return Promise.all(Array.from({ length: Math.min(most, parts) }, work));
+async function inWorkers(most: number, parts: number, work: () => Promise<void>) {
+  const failures: unknown[] = [];
+  const workers = Array.from({ length: Math.min(most, parts) }, async () => {
+    try {
+      await work();
+    } catch (error) {
+      // Keep the first rejection in completion order, as Promise.all did.
+      failures.push(error);
+      throw error;
+    }
+  });
+  await Promise.allSettled(workers);
+  if (failures.length) {
+    const [primary, ...secondary] = failures;
+    noteSecondary(secondary, 'finishing parallel model workers');
+    throw primary;
+  }
 }
 
 /** what a description holds, as the model is asked for it */
@@ -2876,8 +2893,7 @@ export function nodeAi(o: AiOptions) {
       // Decision: a failure keeps its reason: the search's own error text rides along as the cause
       return found.error.kind === 'unreachable' ? found : fail({
         kind: 'failed', message: 'Earlier responses could not be searched',
-        // biome-ignore lint/plugin: render-error allowance, area PR 5
-        cause: ('cause' in found.error && found.error.cause) || found.error.message,
+        cause: failureText(found.error),
       });
     }
     return ok(found.value.flatMap((id) => pool.filter((q) => q.id === id)).map((q) => ({

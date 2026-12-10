@@ -1,9 +1,12 @@
 // @vitest-environment node
 /** Parts asked together up to the gate's limit and placed one at a time, in order (parallel checks, #1996). */
+import { deferred } from '../fixtures/deferred';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { describe, expect, it } from 'vitest';
 import { askInOrder } from '../../src/backend/askInOrder';
 import { createGate } from '../../src/backend/modelGate';
+import { installErrorNotes, type ErrorNote } from '../../src/ports/errorNotes';
+import { auditScale } from '../fixtures/auditScale';
 import { withStopSignal } from '../../src/backend/signInToken';
 
 /** a part's ask the test finishes by hand */
@@ -150,22 +153,45 @@ describe('askInOrder', () => {
     expect(outcome).toBe('place');
   });
 
-  it('after a failed ask starts none, places what came before it in order, and throws the lowest failure', async () => {
-    const gate = createGate({ max: () => 3 });
-    const asks = Array.from({ length: 6 }, hand);
-    const started: number[] = [];
+  it('keeps a later failure when 2,400 ordered asks fail in reverse order', async () => {
+    const gate = createGate({ max: () => 4 });
+    const parts = auditScale((index) => index);
+    const first = hand();
+    const second = hand();
+    const slow = hand();
+    const started = deferred<void>();
+    const asked: number[] = [];
     const placed: number[] = [];
-    const run = askInOrder(asks.map((_a, i) => i), (part) => { started.push(part); return asks[part].done; },
-      async (part) => { placed.push(part); }, gate);
-    const outcome = run.then(() => 'ok', (e) => (e as Error).message);
-    await tick();
-    expect(started).toEqual([0, 1, 2]);
-    asks[2].fail(new Error('second failure'));
-    asks[1].fail(new Error('first failure'));
-    asks[0].finish('a');
-    expect(await outcome).toBe('first failure');
-    expect(placed).toEqual([0]);
-    expect(started).toEqual([0, 1, 2]);
+    const notes: ErrorNote[] = [];
+    const primary = new Error('first failure');
+    installErrorNotes((note) => notes.push(note));
+    try {
+      const run = askInOrder(parts, async (part) => {
+        asked.push(part);
+        if (part === 1199) return first.done;
+        if (part === 1200) return second.done;
+        if (part === 1201) return slow.done;
+        if (part === 1202) started.resolve();
+        return String(part);
+      }, async (part) => {
+        placed.push(part);
+      }, gate);
+      const finished = run.then(() => 'ok', (error: unknown) => error);
+      await started.promise;
+      second.fail(new Error('second failure', { cause: new Error('Provider: β\ntry later') }));
+      first.fail(primary);
+      let ended = false;
+      void finished.then(() => { ended = true; });
+      await tick();
+      expect(ended).toBe(false);
+      slow.finish('not placed');
+      expect(await finished).toBe(primary);
+      expect(placed).toEqual(parts.slice(0, 1199));
+      expect(asked).toEqual(parts.slice(0, 1203));
+      expect(notes.map((note) => note.text)).toEqual(['second failure: Provider: β\ntry later']);
+    } finally {
+      installErrorNotes(undefined);
+    }
   });
 
   it('places nothing after a failed part, as asking one at a time would not have asked them', async () => {

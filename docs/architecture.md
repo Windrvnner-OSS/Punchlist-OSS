@@ -702,7 +702,8 @@ recorded for a later command.
   each ask (the caller does its own work, so the usage log and sign-in stores stay attributed), and places each result one
   at a time in the original order. What is written is what one run at a time would have written: results are placed in order up to the first run that
   failed, whose error is thrown, and nothing after it is placed; a failed run starts no new run; a `place` that throws (a
-  stale batch) throws at once. Each connector reports a busy reply
+  stale batch) also stops new asks. Started asks finish before the original failure is returned, and any other failures
+  go to the existing error notes. Each connector reports a busy reply
   to the gate (`modelGate.throttled`), which halves its limit once per burst and holds new starts for the retry wait; 25 runs
   with no busy reply raise it by one, at most once a minute. A run whose request's stop fires while it waits for a
   permit leaves the queue at once, even during that hold, takes no slot and fails with the stop's cut (#2009).

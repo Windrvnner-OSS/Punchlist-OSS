@@ -1,6 +1,10 @@
 // @vitest-environment node
 // Rounds, worked out from the check log's lines alone (src/backend/rounds.ts): the state of each round, what each piece
 // still needs, the sample, who owns what, fixed finding ids and codes, and liveness by this PC's own clock.
+import { deferred } from '../fixtures/deferred';
+import { describeQueue, type DescriptionPort } from '../../src/backend/descriptionRound';
+import { installErrorNotes, type ErrorNote } from '../../src/ports/errorNotes';
+import { doc } from './reviewKit';
 import { describe, it, expect } from 'vitest';
 import {
   view,
@@ -357,4 +361,47 @@ describe('liveness, by this PC\'s own clock', () => {
     // out of touch: nobody goes quiet in this PC's eyes
     again.observe(lines, true); expect(again.live('b', 100)).toBe(true);
   });
+});
+
+
+it('keeps both description failures in input order and releases claims after the last read', async () => {
+  const records = [doc(1, 'A.pdf', { summary: undefined }), doc(2, 'B.pdf', { summary: undefined }),
+    doc(3, 'C.pdf', { summary: undefined })];
+  const ids = records.map((record) => record.docId);
+  const pending = records.map(() => deferred<string>());
+  const started = deferred<void>();
+  const notes: ErrorNote[] = [];
+  const events: string[] = [];
+  const port: DescriptionPort = {
+    records: () => records,
+    shared: () => true,
+    claimedElsewhere: async () => new Map(),
+    claim: async () => {},
+    release: async () => { events.push('release'); },
+    send: async (_deal, id) => {
+      const index = ids.indexOf(id);
+      if (index === 2) started.resolve();
+      return pending[index].promise;
+    },
+    review: async () => ({ summary: 'read', keywords: [] }),
+    describe: (_deal, id) => { events.push(id); },
+    missed: () => { throw new Error('Unexpected missed description'); },
+    unreachable: () => true,
+    keptFailure: () => { throw new Error('Unexpected per-document failure'); },
+  };
+  installErrorNotes((note) => notes.push(note));
+  try {
+    const run = describeQueue(port, 'd1', [...ids], (id) => events.push(`settled ${id}`));
+    await started.promise;
+    pending[1].reject(new Error('later input failed first'));
+    pending[0].reject(new Error('first input failed last'));
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    expect(events).toEqual([]);
+    pending[2].resolve('file-c');
+    await run;
+    expect(events).toEqual([ids[2], 'release', ...ids.map((id) => `settled ${id}`)]);
+    expect(notes.map((note) => note.text)).toEqual(['later input failed first', 'first input failed last']);
+  } finally {
+    installErrorNotes(undefined);
+  }
 });
