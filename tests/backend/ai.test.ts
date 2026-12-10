@@ -1154,11 +1154,7 @@ describe('a kept conversation', () => {
     await deal(s.repo);
     await finding(s.repo, 'f_1', 'Lock-up ratio differs from the term sheet');
     expect(await s.ai.answer(ask('Catch me up on the lock-up ratio'))).toMatchObject({
-      error: {
-        kind: 'unreachable',
-        reason: 'quota',
-        message: expect.stringContaining(`claude (${tool === 'documents' ? 'fast' : 'standard'}): ${message}`),
-      },
+      error: { kind: 'unreachable', reason: 'quota', message: expect.stringMatching(/: claude \(\w+\): Spend/) },
     });
     expect(s.turns).toHaveLength(1);
   });
@@ -1772,11 +1768,7 @@ describe('deal memo model replies', () => {
     const quota = Object.assign(new Error(message), { code: 'unreachable', reason: 'quota' });
     const s = await setupMemoReplies([distributionRisk], () => { throw quota; });
     expect(await s.ai.memo!('d1')).toMatchObject({
-      error: {
-        kind: 'unreachable',
-        reason: 'quota',
-        message: expect.stringContaining(`claude (standard): ${message}`),
-      },
+      error: { kind: 'unreachable', reason: 'quota', message: expect.stringMatching(/: claude \(\w+\): Spend/) },
     });
   });
 

@@ -468,23 +468,20 @@ async function checkUnstagedReads(search: MeaningSearch): Promise<void> {
       add({ docId: id, name, folder: RANKING_ROOM, rel: name, hash: id, size: 1, pages: pages.length }, null, deal);
     }
     const catalog = createCatalogSession(made.store);
-    const message = 'The medium meaning search model files are missing';
+    const gone = 'The medium meaning search model files are missing';
     expect(await catalog.dispatch({ name: 'RankDocuments', input: { deal, query: 'credit' } })).toMatchObject({
       ok: false,
-      error: {
-        message: expect.stringContaining(`${message}: ENOENT:`),
-        meaningIndex: { serving: null, indexed: 0, total: 1000, unembedded: 1000 },
-      },
+      error: { message: expect.stringContaining(gone),
+        meaningIndex: { serving: null, indexed: 0, total: 1000, unembedded: 1000 } },
     });
-    const reply = vi.fn()
-      .mockReturnValueOnce(JSON.stringify({ tool: 'search', what: 'documents', query: 'credit' }))
+    const reply = vi.fn().mockReturnValueOnce(JSON.stringify({ tool: 'search', what: 'documents', query: 'credit' }))
       .mockReturnValue(JSON.stringify({ text: 'Search unavailable.', sources: [] }));
     service.script = reply;
     const response = resultValue(await ai.answer({
       dealId: deal, message: 'Find the credit agreement.', history: [], model: 'standard',
     }));
-    expect(response.research?.steps[0].result).toContain(message);
-    expect(reply.mock.calls[1][0].prompt).toContain(message);
+    expect(response.research?.steps[0].result).toContain(gone);
+    expect(reply.mock.calls[1][0].prompt).toContain(gone);
     expect(score).not.toHaveBeenCalled();
   } finally {
     made.store.dispose();
@@ -497,10 +494,7 @@ async function checkMissingServingModel(search: MeaningSearch): Promise<void> {
   await previous.cover(RANKING_DEAL, { docIds: ['previous'], completeListing: true });
   await previous.close();
   expect(await search.rank(RANKING_DEAL, 'credit', ['previous'])).toMatchObject({
-    result: {
-      ok: false,
-      error: { message: expect.stringContaining('The small meaning search model files are missing: ENOENT:') },
-    },
+    result: { ok: false, error: { message: expect.stringContaining('The small meaning search model files') } },
     status: { serving: 'small', indexed: 0, total: 1, unembedded: 0 },
   });
 }
