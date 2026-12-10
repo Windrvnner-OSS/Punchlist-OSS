@@ -38,3 +38,21 @@ it('projects newly lost keys only onto affected owners and citing rows', () => {
   expect(unsentCitations(rows[2], [live], false, where)).toEqual([excluded.rec.docId]);
   expect(uploadNotices(ledger, 'd1', planned.get(citing.id)!)).toEqual([]);
 });
+
+it('withholds a verdict that depends on its uncited verified carry', () => {
+  const lost = { dealId: 'd1', rec: doc(1, 'Amendment.pdf') };
+  const live = { dealId: 'd1', rec: doc(2, 'Agreement.pdf') };
+  const items = [{ id: 'terms', text: 'Confirm the terms' }];
+  const carried = new Map([['terms', [lost]]]);
+  const preparation = prepareSources([lost, live]);
+  const snapshot = checklistDispatchSnapshot(items, [live], carried, preparation);
+  const reason = 'Amendment.pdf left the deal.';
+  preparation.missing.set(keyOf(lost), reason);
+  const held = checklistReplyLoss(
+    { items, planned: new Map([['terms', new Set([live.rec.docId])]]), carried, preparation, ledger: new Map() },
+    snapshot, [live], narrowChecklistPlace(new Map()).attempt,
+    { rows: () => [{ id: 'terms', result: 'ok' }], resolve: () => undefined },
+  );
+
+  expect(held?.get('terms')).toMatchObject({ kind: 'weak', away: true, reason });
+});

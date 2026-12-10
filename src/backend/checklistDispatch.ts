@@ -57,7 +57,9 @@ export function recordChecklistReplyNotices(
 ): void {
   for (const key of lost) {
     const reason = reasons.get(key);
-    if (reason !== undefined && selectedKeys.has(key)) recordLiveLoss(ledger, key, reason);
+    if (reason !== undefined && selectedKeys.has(key)) {
+      recordLiveLoss(ledger, key, reason);
+    }
   }
 }
 
@@ -122,7 +124,9 @@ function replyDependencies(
     (id) => checklistSources(snapshot.current, snapshot.carried.get(id) ?? []), citations.resolve);
   for (const [id, keys] of cited) {
     const dependencies = choices.get(id)!;
-    for (const key of keys) if (snapshot.dispatchedKeys.has(key)) dependencies.add(key);
+    for (const key of keys) {
+      if (snapshot.dispatchedKeys.has(key)) dependencies.add(key);
+    }
   }
   return choices;
 }

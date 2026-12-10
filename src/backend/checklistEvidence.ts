@@ -47,7 +47,6 @@ export function checklistReplyRows(reply: { items?: unknown } | null, cut: boole
   return cut ? rows.slice(0, -1) : rows;
 }
 
-
 export function checkUnusable(
   items: Item[], sent: () => Sent[], carried: (id: string) => Sent[], listed: () => string[], where: Where,
 ) {

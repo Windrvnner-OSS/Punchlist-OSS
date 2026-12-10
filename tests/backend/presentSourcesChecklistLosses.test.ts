@@ -1,5 +1,4 @@
 // @vitest-environment node
-import { optionalChecklistRead } from '../../src/backend/checklistReadPolicy';
 import { expect, it, vi } from 'vitest';
 import * as dispatch from '../../src/backend/checklistDispatch';
 import { dispatchChecklistRows } from '../../src/backend/checklistDispatch';
@@ -7,6 +6,7 @@ import {
   excludedSources, recordLiveLoss, uploadNotices, type SourceLossLedger,
 } from '../../src/backend/checklistLosses';
 import { causeOf } from '../../src/backend/aiFailure';
+import { optionalChecklistRead } from '../../src/backend/checklistReadPolicy';
 import { checklistLossesForContext, checklistRun } from '../../src/backend/checklistRunState';
 import { createListedSend } from '../../src/backend/listedSend';
 import { modelDocumentListing } from '../../src/backend/modelDocumentListing';

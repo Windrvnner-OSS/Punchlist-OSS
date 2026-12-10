@@ -5,7 +5,7 @@ import { withEvidenceDocs } from './evidenceDocsKit';
 import { agentReads, checkLines, deal, doc, itemsIn, Mem, sentNames, setup, val } from './reviewKit';
 import { quotedPlace } from './ownReadsKit';
 
-const cases = ['attachment', 'optional', 'cited', 'cited-cut', 'empty'] as const;
+const cases = ['attachment', 'optional', 'cited', 'cited-cut', 'shared-loss', 'unsent', 'empty'] as const;
 
 function expectPlacement(shared: Mem, kind: typeof cases[number], itemId: string, survivorId: string, reason: string) {
   const line = checkLines(shared).filter(({ item }) => item === itemId).at(-1);
@@ -32,18 +32,40 @@ function departingRoom(records: ReturnType<typeof doc>[], departingId: string, l
   });
 }
 
+function failPlacementUpload(check: ReturnType<typeof setup>, name: string, message: string) {
+  const upload = check.svc.upload.bind(check.svc);
+  check.svc.upload = async (input) => {
+    if (input.name.endsWith(name) && check.agentCalls.length >= 2) {
+      throw Object.assign(new Error(message), { status: 415, provider: 'stand-in', model: 'standard' });
+    }
+    return upload(input);
+  };
+}
+
+function expectPlacementAsks(kind: typeof cases[number], asks: string[][], itemId: string, peers: string[]) {
+  if (kind === 'unsent') {
+    expect([...new Set(asks.flat())]).toEqual([itemId]);
+    return;
+  }
+  expect(asks).toEqual(kind === 'cited-cut' ? [[itemId, ...peers], [peers[1]]] : [[itemId, ...peers]]);
+}
+
 it.each(cases)('settles Standard according to in-flight %s dependency', async (kind) => {
   const survivor = doc(1, 'Agreement.pdf');
   const departing = doc(2, 'Amendment.pdf', { folder: kind === 'attachment' ? ATTACHED : 'vdr' });
   const records = kind === 'empty' ? [departing] : [survivor, departing];
   const item = { id: 'terms', text: 'Confirm the agreement terms' };
+  const citingPeer = { id: 'amendment', text: 'Confirm the amendment' };
   const peers = kind === 'cited-cut' ? [
     { id: 'signatures', text: 'Confirm the agreement signatures' },
     { id: 'date', text: 'Confirm the agreement date' },
-  ] : [];
+  ] : kind === 'shared-loss' ? [citingPeer] : [];
   const asks: string[][] = [];
   const shared = new Mem();
-  const reason = 'Amendment.pdf: The pages could not be read.';
+  const uploadError = 'The pages could not  be read.';
+  const reason = kind === 'unsent'
+    ? `Amendment.pdf: stand-in (standard): ${uploadError}`
+    : 'Amendment.pdf: The pages could not be read.';
   let lost = false;
   const docs = departingRoom(records, departing.docId, () => lost, reason);
   const usual = agentReads({ d1: records });
@@ -51,7 +73,8 @@ it.each(cases)('settles Standard according to in-flight %s dependency', async (k
     const rows = itemsIn(call);
     if (!rows.length) return '{}';
     expect(call.model).toBe('standard');
-    if (!lost) expect(sentNames(call)).toEqual(records.map(({ name }) => name));
+    if (kind === 'unsent') expect(sentNames(call)).toEqual([survivor.name]);
+    else if (!lost) expect(sentNames(call)).toEqual(records.map(({ name }) => name));
     asks.push(rows.map(({ tag }) => tag));
     if (kind === 'empty') {
       lost = true;
@@ -59,30 +82,36 @@ it.each(cases)('settles Standard according to in-flight %s dependency', async (k
     }
     const results = rows.map(({ tag }, index) => {
       const where = [quotedPlace(survivor.docId)];
+      if (tag === citingPeer.id || kind === 'unsent') where.push(quotedPlace(departing.docId));
       if (index === 0 && !lost && kind.startsWith('cited')) where.push(quotedPlace(departing.docId));
       return { id: tag, result: 'ok', where };
     });
-    lost = true;
+    if (kind !== 'unsent') lost = true;
     if (kind === 'cited-cut' && asks.length === 1) return JSON.stringify({ items: results }).slice(0, -4);
     return { items: results };
   }, { d1: records }, {
     agent: (call) => {
       const reply = usual(call);
+      if (kind === 'unsent' && reply && typeof reply === 'object' && 'items' in reply) {
+        for (const [id, file] of check.svc.files) {
+          if (file.name.endsWith(departing.name)) check.svc.files.delete(id);
+        }
+      }
       return kind === 'attachment' && call.prompt.includes('This is turn 1 of')
         ? { tool: 'read', docs: ['vdr/Agreement.pdf', 'Attachments/Amendment.pdf'] } : reply;
     },
     docs, shared, width: 2, installId: 'pc',
     checklist: () => ({ broad: [item, ...peers], product: [], sector: [] }),
   });
+  if (kind === 'unsent') failPlacementUpload(check, departing.name, uploadError);
   try {
     await deal(check.repo);
     val(await check.ai.checkAll({ dealId: 'd1', deep: true }));
     expect(check.agentCalls.length).toBeGreaterThan(0);
-    expect(asks).toEqual(kind === 'cited-cut' ? [
-      [item.id, ...peers.map(({ id }) => id)], [peers[1].id],
-    ] : [[item.id]]);
-    expectPlacement(shared, kind, item.id, survivor.docId, reason);
-    for (const { id } of peers) {
+    expectPlacementAsks(kind, asks, item.id, peers.map(({ id }) => id));
+    expectPlacement(shared, kind === 'shared-loss' ? 'optional' : kind, item.id, survivor.docId, reason);
+    if (kind === 'shared-loss') expectPlacement(shared, kind, citingPeer.id, survivor.docId, reason);
+    for (const { id } of kind === 'cited-cut' ? peers : []) {
       expect(checkLines(shared).filter(({ item }) => item === id).at(-1)?.result).toBe('ok');
     }
   } finally {
