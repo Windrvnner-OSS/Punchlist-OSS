@@ -4,16 +4,18 @@ import { checklistRun, isChecklistRefusal } from './checklistRunState';
 import { fail, ok } from '../domain/result';
 import type { AiService } from '../ports';
 import type { AiOptions } from './ai';
-import { failure, namedFailure } from './aiFailure';
+import { failure } from './aiFailure';
 import type { DocRecord } from './documents';
 import { prepareSources, sourceKey, type MissingSource } from './presentSources';
 
 type KeepFailure = (what: string, id: string, error: unknown) => void;
 
-export function modelSourceLoading(o: Pick<AiOptions, 'docs' | 'keeper'>, keptFailure: KeepFailure) {
+export function modelSourceLoading(
+  o: { docs: Pick<AiOptions['docs'], 'wanted'>; keeper: AiOptions['keeper'] }, keptFailure: KeepFailure,
+) {
   /** Unavailable files do not hold up the other uploads in the same request (#417). */
   async function loadModelSources(
-    dealId: string, docs: DocRecord[], model: string, mode: 'model' | 'plan' = 'model',
+    dealId: string, docs: Pick<DocRecord, 'docId'>[], model: string, mode: 'model' | 'plan' = 'model',
   ): Promise<Record<string, string>> {
     if (!docs.length) return {};
     try {
@@ -22,16 +24,14 @@ export function modelSourceLoading(o: Pick<AiOptions, 'docs' | 'keeper'>, keptFa
       const ids = docs.map(({ docId }) => docId).filter((docId) => !excluded(docId));
       if (!ids.length) return {};
       const wanted = await o.docs.wanted(dealId, ids, mode);
-      return await o.keeper.ensure(wanted, losses && ((doc, error) => {
-        const reason = namedFailure(error, model);
+      return await o.keeper.ensure(wanted, losses && ((doc, reason) => {
         recordUploadLoss(losses, sourceKey(dealId, doc.docId), { kind: 'upload', name: doc.name, reason });
         keptFailure('sending documents', dealId, reason);
-      }), losses && excluded);
+      }), losses && excluded, model);
     } catch (error) {
       if (isChecklistRefusal(error)) throw error;
-      const named = namedFailure(error, model);
-      keptFailure('sending documents', dealId, named);
-      throw named;
+      keptFailure('sending documents', dealId, error);
+      throw error;
     }
   }
 
@@ -56,7 +56,7 @@ export async function issuesListFile(
   try {
     const preview = bytes && o.docs.wantedPreview?.(doc, bytes);
     const wanted = bytes ? (preview ? [preview] : []) : await o.docs.wanted(dealId, [doc.docId], 'model');
-    const file = (await o.keeper.ensure(wanted))[doc.docId];
+    const file = (await o.keeper.ensure(wanted, undefined, undefined, model))[doc.docId];
     if (!file) {
       const cause = `${doc.doc} left this PC's copy or is not available here.`;
       missingSource({ dealId, rec: doc }, cause);
@@ -65,8 +65,7 @@ export async function issuesListFile(
     const preparation = bytes ? undefined : prepareSources([{ dealId, rec: doc, file }]);
     return ok({ files: [file], preparation });
   } catch (error) {
-    const named = namedFailure(error, model);
-    keptFailure('sending issues list', doc.docId, named);
-    return failure(named, 'The file could not be read');
+    keptFailure('sending issues list', doc.docId, error);
+    return failure(error, 'The file could not be read');
   }
 }

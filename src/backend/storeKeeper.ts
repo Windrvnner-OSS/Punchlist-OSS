@@ -10,6 +10,7 @@
  * files): it is never removed, and it does not count toward the limit, which is on the app's own files only (decisions:
  * "The app counts only its own files there").
  */
+import { namedFailure } from './aiFailure';
 import { requireRunningChecklist } from './checklistRunState';
 import type { ModelService } from './service';
 import type { Folder } from './logRepository';
@@ -99,9 +100,19 @@ export class StoreKeeper {
     return next;
   }
 
+  // #417: Only service calls get a provider and model label.
+  private async providerCall<T>(call: () => Promise<T>, model?: string): Promise<T> {
+    try {
+      return await call();
+    } catch (error) {
+      throw model === undefined ? error : namedFailure(error, model);
+    }
+  }
+
   /** Look at what is really in the store: forget what has gone, take note of what another PC uploaded, count the rest. */
-  private async look() {
-    const listed = await this.svc.list(); const there = new Map(listed.map((f) => [f.id, f.name]));
+  private async look(model?: string) {
+    const listed = await this.providerCall(() => this.svc.list(), model);
+    const there = new Map(listed.map((f) => [f.id, f.name]));
     for (const [docId, k] of this.kept) if (!there.has(k.fileId)) this.kept.delete(docId);
     const known = new Set([...this.kept.values()].map((k) => k.fileId));
     for (const f of listed) {
@@ -114,33 +125,36 @@ export class StoreKeeper {
       const [stay, go] = have.fileId < f.id ? [have.fileId, f.id] : [f.id, have.fileId];
       have.fileId = stay;
       known.add(stay);
-      await this.svc.remove(go).catch((error) => noted(error, 'removing a surplus store file'));
+      await this.providerCall(() => this.svc.remove(go), model)
+        .catch((error) => noted(error, 'removing a surplus store file'));
     }
     this.lookedAt = Date.now(); this.save();
   }
   /** Take out the documents used longest ago until `room` more will fit. Returns how many were taken out. */
-  private async free(room: number, keep: Set<string>): Promise<number> {
+  private async free(room: number, keep: Set<string>, model?: string): Promise<number> {
     let out = 0;
     const oldest = () => [...this.kept.entries()].filter(([docId]) => !keep.has(docId)).sort((a, b) => (a[1].usedAt < b[1].usedAt ? -1 : a[1].usedAt > b[1].usedAt ? 1 : a[0] < b[0] ? -1 : 1));
     for (const [docId, k] of oldest()) {
       if (this.kept.size + room <= this.limit) break;
-      await this.svc.remove(k.fileId); this.kept.delete(docId); out++;
+      await this.providerCall(() => this.svc.remove(k.fileId), model);
+      this.kept.delete(docId);
+      out++;
     }
     if (out) this.save();
     return out;
   }
 
   /** Only the provider call can produce an upload failure (#417). */
-  private async upload(name: string, bytes: Uint8Array): Promise<UploadResult> {
+  private async upload(name: string, bytes: Uint8Array, model?: string): Promise<UploadResult> {
     try {
-      return { ok: true, fileId: await this.svc.upload({ name, bytes }) };
+      return { ok: true, fileId: await this.providerCall(() => this.svc.upload({ name, bytes }), model) };
     } catch (error) {
       if (!rejected(error)) throw error;
       return { ok: false, error };
     }
   }
 
-  private async uploadAll(docs: WantedDoc[], onFailure?: HandleUploadFailure): Promise<Set<string>> {
+  private async uploadAll(docs: WantedDoc[], onFailure?: HandleUploadFailure, model?: string): Promise<Set<string>> {
     const uploaded = new Set<string>();
     for (const doc of docs) {
       let bytes: Uint8Array;
@@ -152,7 +166,7 @@ export class StoreKeeper {
         continue;
       }
       requireRunningChecklist();
-      const result = await this.upload(storeName(doc.docId, doc.name), bytes);
+      const result = await this.upload(storeName(doc.docId, doc.name), bytes, model);
       if (!result.ok) {
         doc.sent?.({ ok: false, error: (result.error as Error).message });
         if (!onFailure) throw result.error;
@@ -171,26 +185,27 @@ export class StoreKeeper {
    * Returns the store's id for each. Fails, uploading and removing nothing, if they cannot all be in the store at once.
    */
   ensure(
-    docs: WantedDoc[], onFailure?: HandleUploadFailure, excluded?: (docId: string) => boolean,
+    docs: WantedDoc[], onFailure?: HandleUploadFailure, excluded?: (docId: string) => boolean, model?: string,
   ): Promise<Record<string, string>> {
     return this.serial(async () => {
       // An earlier queued checklist upload can have rejected this source while this request waited (#417).
       const eligible = excluded ? docs.filter(({ docId }) => !excluded(docId)) : docs;
       if (excluded && !eligible.length) return {};
       for (const doc of eligible) doc.check?.();
-      if (Date.now() - this.lookedAt >= this.recheckMs) await this.look();
+      if (Date.now() - this.lookedAt >= this.recheckMs) await this.look(model);
       const present = await presentWanted(eligible, (doc) => !doc.confirmAtDispatch || !this.kept.has(doc.docId));
       const checkedForUpload = new Set(present.filter((doc) => !this.kept.has(doc.docId)).map((doc) => doc.docId));
       const want = new Map(present.map((d) => [d.docId, d]));
       const keep = new Set(want.keys());
       const short = () => [...want.values()].filter((d) => !this.kept.has(d.docId));
       if (short().length && this.kept.size + short().length > this.limit) {
-        await this.look();                                                    // before anything is taken out, be sure of what is there
+        // Before anything is taken out, be sure of what is there.
+        await this.look(model);
         if (want.size > this.limit) throw new Error(`These ${want.size} documents cannot all be loaded at once: the store holds ${this.limit}.`);
-        await this.free(short().length, keep);
+        await this.free(short().length, keep, model);
       }
       const pending = await presentWanted(short(), (doc) => !checkedForUpload.has(doc.docId));
-      const uploaded = await this.uploadAll(pending, onFailure);
+      const uploaded = await this.uploadAll(pending, onFailure, model);
       return this.recordUses(await this.readyToUse(want, uploaded, pending.length > 0), uploaded);
     });
   }
