@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
 import { dispatchChecklistRows, dispatchSingleChecklistRow } from '../../src/backend/checklistDispatch';
@@ -10,6 +10,8 @@ import { createListedSend } from '../../src/backend/listedSend';
 import { modelDocumentListing } from '../../src/backend/modelDocumentListing';
 import { modelSourceLoading } from '../../src/backend/modelSourceLoading';
 import { confirmPrepared, sourceKey } from '../../src/backend/presentSources';
+import { collectHandfulPart } from '../../src/backend/handfulParts';
+import { inParts } from '../../src/backend/parts';
 import { docHandle } from '../../src/backend/recordIds';
 import { nodeAi } from '../../src/backend/ai';
 import { StandInService } from '../../src/backend/service';
@@ -17,6 +19,13 @@ import { Mem, memRepo } from '../adapters/memRepo';
 import { keepLines, pc, val } from './docsKit';
 import { roomAtScale } from './presenceRoom';
 import { checkLines, deal, itemsIn, seedCheckBaseline } from './reviewKit';
+
+const cutoff = vi.hoisted(() => ({ stuckParts: 3 }));
+vi.mock('../../src/control', async (original) => {
+  const actual = await original<typeof import('../../src/control')>();
+  const limits = { ...actual.control.limits, get stuckParts() { return cutoff.stuckParts; } };
+  return { ...actual, control: { ...actual.control, limits } };
+});
 
 it.each([false, true])('holds only the checklist item with unavailable explicit evidence (deep=%s)', async (deep) => {
   const { root, records } = roomAtScale(['Agreement.pdf', 'Amendment.pdf', 'Permit.pdf']);
@@ -455,4 +464,47 @@ it('resends surviving owners together when a chosen file vanishes before dispatc
   for (const row of items.slice(0, 3)) expect(uploadNotices(ledger, 'd1', planned.get(row.id)!)).toEqual([reason]);
   expect(uploadNotices(ledger, 'd1', planned.get('incidental-only')!)).toEqual([]);
   expect(preparation.excluded?.has(sourceKey('d1', lost))).toBeFalsy();
+});
+
+it('maps surviving cutoff rows back to their original positions', async () => {
+  const { records, prepare } = listedChecklistRoom(['First.pdf', 'Second.pdf', 'Survivor.pdf']);
+  const [first, second, survivor] = records.map(({ docId }) => docId);
+  const items = ['complete', 'lost', 'cut', 'unasked'].map((id) => ({ id, text: id }));
+  const planned = new Map(items.map((item) => [
+    item.id, new Set(item.id === 'lost' ? [second] : [first, survivor]),
+  ]));
+  const { files, listing: prompt, preparation, got } = await prepare();
+  const ledger: SourceLossLedger = new Map();
+  const trace: (readonly string[])[] = [];
+  const reason = 'Second.pdf: The pages could not be read.';
+  const reply = { kind: 'none', need: 'Signed contract' } as const;
+  const seen = await dispatchChecklistRows({
+    items, planned, preparation, ledger, using: got,
+    ask: async (rows) => {
+      await confirmPrepared({ files, prompt, preparation }, async (_dealId, ids) => {
+        trace.push(ids);
+        const docId = ids.includes(first) ? first : ids.includes(second) ? second : undefined;
+        return {
+          present: ids.filter((id) => id !== docId),
+          missing: docId ? [{ docId, reason: docId === second ? reason : 'First.pdf left the deal.' }] : [],
+        };
+      }, () => {});
+      expect(rows.map(({ id }) => id)).toEqual(['complete', 'cut', 'unasked']);
+      return Object.assign(new Map([['complete', reply]]), { cut: [rows[1]] });
+    },
+  });
+  const part = collectHandfulPart(items, seen, () => {});
+  expect([...part.got]).toEqual([[0, reply]]);
+  expect(part.cut).toEqual([2]);
+  expect(uploadNotices(ledger, 'd1', planned.get('lost')!)).toEqual([reason]);
+  expect(trace).toEqual([[first, second, survivor], [second, survivor], [survivor]]);
+
+  try {
+    cutoff.stuckParts = 1;
+    const result = await inParts(items, 3, async (rows) => collectHandfulPart(rows, seen, () => {}));
+    expect(result.left).toEqual([2]);
+    expect(result.unasked).toEqual([3]);
+  } finally {
+    cutoff.stuckParts = 3;
+  }
 });
