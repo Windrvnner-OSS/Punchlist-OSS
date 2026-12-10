@@ -1,6 +1,7 @@
 // @vitest-environment node
 // Conversations kept in the synced folder: started at the office, carried on at home; each person sees
 // their own; an answer retried replaces the failed one; a line cut short, a damaged line or a lost line costs nothing.
+import { expectOk } from '../expectOk';
 import { runNoticeAction } from '../app/runNoticeAction';
 import { describe, it, expect, vi } from 'vitest';
 import { conversationLog } from '../../src/backend/conversationLog';
@@ -30,7 +31,8 @@ describe('conversations in the synced folder', () => {
     const office = conversationLog({ shared, local: new Mem(), installId: 'office', user: () => 'adoe', clock });
     const home = conversationLog({ shared, local: new Mem(), installId: 'home', user: () => 'ADÓE', clock });
     const at = clock();
-    expect((await office.save('deal:d1:c1', [msg('m1', 'me', 'What are the three biggest issues?', at), msg('m2', 'ai', 'The lock-up ratio.', at)])).ok).toBe(true);
+    expectOk(await office.save('deal:d1:c1', [msg('m1', 'me', 'What are the three biggest issues?', at), msg('m2',
+      'ai', 'The lock-up ratio.', at)]));
     const there = await home.load(); expect(there.ok && there.value['deal:d1:c1'].map((m) => m.text)).toEqual(['What are the three biggest issues?', 'The lock-up ratio.']);
     const at2 = clock();
     await home.save('deal:d1:c1', [...(there.ok ? there.value['deal:d1:c1'] : []), msg('m3', 'me', 'Which is worse?', at2), msg('m4', 'ai', 'The lock-up.', at2)]);
@@ -197,7 +199,7 @@ describe('conversations in the synced folder', () => {
     const at = clock();
     const messages = Array.from({ length: 2000 }, (_, index) =>
       msg(`m${index}`, 'me', `Does clause ${index} survive a change of control?`, at));
-    expect((await log.save('all:c1', messages)).ok).toBe(true);
+    expectOk(await log.save('all:c1', messages));
     expect(wholeLines(shared.read('talk-pc-0.jsonl')!)).toHaveLength(2000);
     expect(read.mock.calls.length).toBeLessThan(10);
   });
@@ -268,7 +270,7 @@ describe('conversations in the synced folder', () => {
       await backend.repo.transaction({
         writes: [{ kind: 'deal', id: 'd1', data: { id: 'd1', name: 'Project Recovery', folders }, expectedRev: null }],
       });
-      expect((await backend.docs.index('d1', folders)).ok).toBe(true);
+      expectOk(await backend.docs.index('d1', folders));
       await backend.drain(); // the index run settles through the backend's own idle wait, not a deadline poll
       expect(await backend.docs.poll('d1')).toMatchObject({ ok: true, value: { done: true } });
       const message = 'The deal record could not be read';
@@ -294,7 +296,7 @@ describe('conversations in the synced folder', () => {
     const office = pc('office', 'adoe'); const home = pc('home', 'adoe');
     try {
       await office.session.load(); await home.session.load();
-      expect((await office.conversations!.save('all:c1', [msg('m1', 'me', 'Asked at the office', clock())])).ok).toBe(true);
+      expectOk(await office.conversations!.save('all:c1', [msg('m1', 'me', 'Asked at the office', clock())]));
       const there = await home.conversations!.load(); expect(there.ok && there.value['all:c1']?.map((m) => m.text)).toEqual(['Asked at the office']);
     } finally { office.close(); home.close(); fs.rmSync(root, { recursive: true, force: true }); }
   });
@@ -463,7 +465,7 @@ describe('conversations in the synced folder', () => {
     let thread: KeptMessage[] = [];
     for (let n = 1; n <= 150; n++) {
       thread = [...thread, ...turn(n, clock())];
-      expect((await log.save('deal:d1:c1', thread)).ok).toBe(true);
+      expectOk(await log.save('deal:d1:c1', thread));
     }
     const kept = local.files.get(file)!;
     thread = [...thread, ...turn(151, clock())];
@@ -480,7 +482,7 @@ describe('conversations in the synced folder', () => {
     expect(committed).toEqual(Array.from({ length: 301 }, (_, index) => index));
     local.refuseWrites = false;
     local.append = append;
-    expect((await log.save('deal:d1:c1', thread)).ok).toBe(true);
+    expectOk(await log.save('deal:d1:c1', thread));
     const ids = wholeLines(local.files.get(file)!).map((l) => JSON.parse(l).m.id);
     expect(ids.length).toBe(302);
     expect(ids.slice(-2)).toEqual(['q151', 'a151']);
@@ -497,7 +499,7 @@ describe('conversations in the synced folder', () => {
     const log = conversationLog({ shared, local, installId: 'pc', user: () => who, clock });
     const at = clock();
     const first = msg('m1', 'me', 'Is the earn-out capped?', at);
-    expect((await log.save('deal:d1:c1', [first])).ok).toBe(true);
+    expectOk(await log.save('deal:d1:c1', [first]));
     shared.list = () => { throw new Error('The folder cannot be reached'); };
     local.tear = 5;
     local.refuseWrites = true;
@@ -531,7 +533,7 @@ describe('conversations in the synced folder', () => {
     shared.refuse = false;
     local.refuseWrites = false;
     local.append = append;
-    expect((await open().save(key, thread)).ok).toBe(true);
+    expectOk(await open().save(key, thread));
     expect(wholeLines(shared.read(name)!).map((line) => JSON.parse(line).seq)).toEqual([0, 1]);
     expect(wholeLines(shared.read(name)!).map((line) => JSON.parse(line).m.id)).toEqual(['m1', 'm2']);
   });
@@ -542,7 +544,7 @@ describe('conversations in the synced folder', () => {
     const ask = (id: string, text: string) => msg(id, 'me', text, at);
     const thread = [ask('m1', 'Is the earn-out capped?'), ask('m2', 'Who holds the escrow?')];
     const open = () => conversationLog({ shared, local, installId: 'pc', user: () => 'adoe', clock });
-    expect((await open().save('deal:d1:c1', thread)).ok).toBe(true);
+    expectOk(await open().save('deal:d1:c1', thread));
     const restarted = open();
     const read = local.read.bind(local);
     // this PC's copy is held open for a moment: the first look at it, to heal, and the read of it after
@@ -554,7 +556,7 @@ describe('conversations in the synced folder', () => {
     };
     const more = [...thread, ask('m3', 'Is the lease assignable?')];
     expect((await restarted.save('deal:d1:c1', more)).ok).toBe(false);
-    expect((await restarted.save('deal:d1:c1', more)).ok).toBe(true);
+    expectOk(await restarted.save('deal:d1:c1', more));
     const seqs = wholeLines(shared.files.get('talk-pc-0.jsonl')!).map((l) => JSON.parse(l).seq);
     expect(seqs).toEqual([0, 1, 2]);
     const home = conversationLog({ shared, local: new Mem(), installId: 'home', user: () => 'adoe', clock });
@@ -566,7 +568,7 @@ describe('conversations in the synced folder', () => {
     const log = conversationLog({ shared, local: new Mem(), installId: 'pc', user: () => 'adoe', clock });
     const at = clock();
     const ask = (id: string, text: string) => msg(id, 'me', text, at);
-    expect((await log.save('deal:d1:c1', [ask('m1', 'Is the earn-out capped?')])).ok).toBe(true);
+    expectOk(await log.save('deal:d1:c1', [ask('m1', 'Is the earn-out capped?')]));
     const size = shared.size.bind(shared);
     let busy = false;                                    // the shared copy cannot be measured after the write
     shared.size = (name: string) => {
@@ -580,9 +582,9 @@ describe('conversations in the synced folder', () => {
       busy = true;
     };
     const thread = [ask('m1', 'Is the earn-out capped?'), ask('m2', 'Who holds the escrow?')];
-    expect((await log.save('deal:d1:c1', thread)).ok).toBe(true);
+    expectOk(await log.save('deal:d1:c1', thread));
     shared.append = append;
-    expect((await log.save('deal:d1:c1', [...thread, ask('m3', 'Is the lease assignable?')])).ok).toBe(true);
+    expectOk(await log.save('deal:d1:c1', [...thread, ask('m3', 'Is the lease assignable?')]));
     const seqs = wholeLines(shared.files.get('talk-pc-0.jsonl')!).map((l) => JSON.parse(l).seq);
     expect(seqs).toEqual([0, 1, 2]);
     const home = conversationLog({ shared, local: new Mem(), installId: 'home', user: () => 'adoe', clock });
@@ -630,7 +632,7 @@ it('writes and reads v1 ordinary messages and v2 unfinished messages or threads,
   const kept = { ...msg('kept', 'ai', 'A kept answer.', at), thread: {
     id: 'thread-1', model: 'standard', tokens: 100, opened: [], questions: [],
   } };
-  expect((await writer.save(key, [ordinary, stopped, kept])).ok).toBe(true);
+  expectOk(await writer.save(key, [ordinary, stopped, kept]));
   const lines = wholeLines(shared.files.get('talk-writer-0.jsonl')!).map((line) => JSON.parse(line));
   expect(lines.map(({ v }) => v)).toEqual([1, 2, 2]);
   const mismatches = lines.map((line, seq) => ({
