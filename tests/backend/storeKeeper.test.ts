@@ -247,3 +247,19 @@ it('propagates a failure callback error without invoking it again', async () => 
   expect(onFailure).toHaveBeenCalledTimes(1);
   expect(svc.uploads).toBe(0);
 });
+
+it('continues after a single classified upload rejection', async () => {
+  const { svc, keeper } = setup();
+  const message = 'Could not read  pages\nInvalid format';
+  const error = Object.assign(new Error(message), { status: 415, provider: 'stand-in', model: 'standard' });
+  vi.spyOn(svc, 'upload').mockRejectedValueOnce(error);
+  const sent = vi.fn();
+  const onFailure = vi.fn();
+  const result = await keeper.ensure([{ ...doc(1), sent }, doc(2)], onFailure);
+  expect(Object.keys(result)).toEqual([id(2)]);
+  expect(sent.mock.calls).toEqual([[{ ok: false, error: message }]]);
+  expect(onFailure).toHaveBeenCalledTimes(1);
+  const captured = onFailure.mock.calls[0][1];
+  expect(captured).toBe(error);
+  expect(captured).toMatchObject({ provider: 'stand-in', model: 'standard', message });
+});
