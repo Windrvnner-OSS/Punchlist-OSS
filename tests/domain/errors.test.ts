@@ -29,6 +29,32 @@ describe('tagged result diagnostics', () => {
   const wrapped = chained('Drafting failed', tagged());
   const diagnostic = `Test service (test-model): Drafting failed: ${providerBody}`;
 
+  it('finds the tag under nested plain wrappers', () => {
+    const draftError = new Error('Drafting failed', { cause: tagged() });
+    const commandError = new Error('Command failed', { cause: draftError });
+    expect(errorChainTextWithModel(commandError))
+      .toBe(`Test service (test-model): Command failed: Drafting failed: ${providerBody}`);
+  });
+
+  it('uses the first tag in a two-error cause chain without borrowing fields from the cause', () => {
+    const error = Object.assign(new Error('Drafting failed', { cause: tagged() }), { model: 'draft-model' });
+    expect(errorChainTextWithModel(error)).toBe(`draft-model: Drafting failed: ${providerBody}`);
+  });
+
+  it.each([
+    ['provider only', { provider: 'Test service', model: 42 }, 'Test service: refused'],
+    ['model only', { provider: 42, model: 'test-model' }, 'test-model: refused'],
+  ])('formats a %s tag without printing non-string fields', (_label, fields, message) => {
+    expect(errorChainTextWithModel(Object.assign(new Error('refused'), fields))).toBe(message);
+  });
+
+  it('visits each error in an untagged cause cycle only once', () => {
+    const outer = new Error('Drafting failed');
+    const inner = new Error('refused', { cause: outer });
+    outer.cause = inner;
+    expect(errorChainTextWithModel(outer)).toBe('Drafting failed: refused');
+  });
+
   it('keeps the same tagged diagnostic for sparse settled failures across a deal', async () => {
     const failed = new Set([0, 1199, 2399]);
     const operations = auditScale(scaleQuestionText);

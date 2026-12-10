@@ -4,6 +4,13 @@ import { EXIT, render } from './output';
 import { wantsJson } from './report';
 import type { Terminal } from './terminal';
 
+/** Preserve line breaks and tabs while neutralizing other terminal controls (Decision: No error is thrown away). */
+function displayDiagnostic(message: string): string {
+  return message.split(/(\r?\n|[\t\u2028\u2029])/).map((part, index) =>
+    index % 2 === 0 ? singleLineDisplayText(part) : part,
+  ).join('');
+}
+
 /** An exception nobody expected: one error with the real message and its causes, never a stack on the terminal. */
 function reportUnexpected(terminal: Terminal, argv: string[], error: unknown): number {
   const failure: Failure = { kind: 'failed', message: `Unexpected error: ${errorChainTextWithModel(error)}` };
@@ -12,13 +19,9 @@ function reportUnexpected(terminal: Terminal, argv: string[], error: unknown): n
     terminal.out.write(`${text}\n`);
     return code;
   }
-  // Keep diagnostic whitespace without allowing terminal controls (Decision: No error is thrown away).
-  const message = failure.message.split(/(\r?\n|[\t\u2028\u2029])/).map((part, index) =>
-    index % 2 === 0 ? singleLineDisplayText(part) : part,
-  ).join('');
   // Let the renderer supply the separator, remediation and exit code without flattening the diagnostic.
   const { text, code } = render('', null, fail({ ...failure, message: '' }), 'text');
-  terminal.err.write(`${message}${text}\n`);
+  terminal.err.write(`${displayDiagnostic(failure.message)}${text}\n`);
   return code;
 }
 

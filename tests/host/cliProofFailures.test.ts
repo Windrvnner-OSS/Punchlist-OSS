@@ -48,7 +48,7 @@ test.each(['text', 'json'])('an unexpected model exception keeps the full diagno
     stdout: new PassThrough().on('data', (chunk) => { stdout += String(chunk); }),
     stderr: new PassThrough().on('data', (chunk) => { stderr += String(chunk); }),
   });
-  const body = 'Échec du modèle.\r\n\tRéessayez après la vérification.\u2028Merci.';
+  const body = 'Échec du modèle.\r\n\tRéessayez après la vérification.\u2028Merci.\rDernier essai.\nTerminé.';
   const refusal = Object.assign(new Error(body), { provider: 'Test service', model: 'test-model' });
   const message = `Unexpected error: Test service (test-model): Drafting failed: ${body}`;
   const code = await finishRun(terminal, ['deals', '--format', format], async () => {
@@ -61,7 +61,8 @@ test.each(['text', 'json'])('an unexpected model exception keeps the full diagno
     });
     expect(stderr).toBe('');
   } else {
-    expect(stderr).toBe(`${message}\nTry again; if it keeps failing, run \`punchlist status\`.\n`);
+    const displayedMessage = message.replace('\rDernier', ' Dernier');
+    expect(stderr).toBe(`${displayedMessage}\nTry again; if it keeps failing, run \`punchlist status\`.\n`);
     expect(stdout).toBe('');
   }
 });

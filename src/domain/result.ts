@@ -134,25 +134,44 @@ export const errorText = (error: unknown): string => {
   }
 };
 
-/** An error's words, then the words of each error it names as its cause (Decision: No error is thrown away). */
-export function errorChainText(error: unknown): string {
-  const words = [errorText(error)];
+function* errorChain(error: unknown): Generator<unknown> {
   const seen = new Set<unknown>([error]);
+  yield error;
   let inner = (error as { cause?: unknown } | null)?.cause;
   while (inner !== undefined && !seen.has(inner)) {
     seen.add(inner);
-    const text = errorText(inner);
-    if (text !== words.at(-1)) words.push(text);
+    yield inner;
     inner = (inner as { cause?: unknown } | null)?.cause;
   }
-  return words.join(': ');
 }
 
-/** What the service said, with the provider and model id of the call when the error was tagged with them. */
+function modelTag(error: unknown): string | undefined {
+  const tagged = error as { provider?: unknown; model?: unknown } | null;
+  const provider = typeof tagged?.provider === 'string' ? tagged.provider : undefined;
+  const model = typeof tagged?.model === 'string' ? tagged.model : undefined;
+  return provider !== undefined && model !== undefined ? `${provider} (${model})` : provider ?? model;
+}
+
+function formatErrorChain(error: unknown, includeModel: boolean): string {
+  const words: string[] = [];
+  let tag: string | undefined;
+  for (const entry of errorChain(error)) {
+    const text = errorText(entry);
+    if (text !== words.at(-1)) words.push(text);
+    if (includeModel) tag ??= modelTag(entry);
+  }
+  const text = words.join(': ');
+  return tag === undefined ? text : `${tag}: ${text}`;
+}
+
+/** An error's words, then the words of each error it names as its cause (Decision: No error is thrown away). */
+export function errorChainText(error: unknown): string {
+  return formatErrorChain(error, false);
+}
+
+/** What the service said, prefixed with the provider and/or model id from the first tagged error. */
 export function errorChainTextWithModel(error: unknown): string {
-  const text = errorChainText(error);
-  const tagged = error as { provider?: string; model?: string } | null;
-  return tagged?.provider ? `${tagged.provider} (${tagged.model}): ${text}` : text;
+  return formatErrorChain(error, true);
 }
 
 /** Keep a failed read on the exception path of a workflow that already handles throws. */
