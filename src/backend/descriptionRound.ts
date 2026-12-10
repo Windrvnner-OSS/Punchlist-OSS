@@ -160,7 +160,11 @@ export function descriptionSchedule(describing: DescriptionPort, port: ScheduleP
         const record = records.get(id);
         return !!record && port.eligible(dealId, record, now);
       });
-      const relations = port.canRelate() ? ids : [];
+      // Relation reads need a description (#434). Do not start a run just for documents still resting.
+      const queued = new Set(descriptions);
+      const relations = port.canRelate()
+        ? ids.filter((id) => queued.has(id) || records.get(id)?.summary !== undefined)
+        : [];
       if (descriptions.length || relations.length) enqueue(dealId, descriptions, relations);
     },
     relateSoon(dealId: string, ids: string[]) {

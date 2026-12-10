@@ -2,6 +2,7 @@
  * What the backend gives the third-party reports sweep (reports.ts): the deal's findings as the sweep compares a report
  * with them, the writes it makes to them, the documents it may read, and when it runs.
  */
+import { TIMER_MAX } from '../control';
 import { settled } from '../domain/result';
 import { checkPlacedSources, presentPlacedText } from './presentCitations';
 import {
@@ -178,6 +179,8 @@ export class ReportSweeps {
   private sweeping = new Map<string, { again: boolean }>();
   /** a sweep that failed, waiting to be tried again */
   private retry = new Map<string, ReturnType<typeof setTimeout>>();
+  /** the earliest back-off deadline among a deal's deferred report descriptions */
+  private deferred = new Map<string, { at: number; timer: ReturnType<typeof setTimeout> }>();
   /** sweeps of a deal that failed in a row, which space out the next try */
   private fails = new Map<string, number>();
   /** the deals swept once since the app started */
@@ -203,6 +206,20 @@ export class ReportSweeps {
     this.run.later(() => this.sweepWhileAsked(dealId, st));
   }
 
+  /** Wake at the first deferred deadline. That sweep will schedule any later deadlines still pending. */
+  wakeAt(dealId: string, at: number, now: number) {
+    if (this.closed) return;
+    const waiting = this.deferred.get(dealId);
+    if (waiting && waiting.at <= at) return;
+    if (waiting) clearTimeout(waiting.timer);
+    const timer = setTimeout(() => {
+      this.deferred.delete(dealId);
+      this.soon(dealId);
+    }, Math.min(at - now, TIMER_MAX));
+    (timer as { unref?: () => void }).unref?.();
+    this.deferred.set(dealId, { at, timer });
+  }
+
   /** sweep a deal once since the app started, so a deal checked before and unchanged since is swept */
   once(dealId: string) {
     if (this.sweptOnce.has(dealId)) return;
@@ -210,11 +227,13 @@ export class ReportSweeps {
     this.soon(dealId);
   }
 
-  /** stop trying failed sweeps again */
+  /** stop waiting for failed sweeps and deferred reports */
   close() {
     this.closed = true;
     for (const t of this.retry.values()) clearTimeout(t);
     this.retry.clear();
+    for (const { timer } of this.deferred.values()) clearTimeout(timer);
+    this.deferred.clear();
   }
 
   private async sweepWhileAsked(dealId: string, st: { again: boolean }) {

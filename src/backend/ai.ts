@@ -1528,26 +1528,37 @@ export function nodeAi(o: AiOptions) {
   const asked = new Set<string>();                                               // documents queued or being described now
   const failed = new Map<string, { tries: number; at: string }>();               // failures seen by this run of the app, for when there is nowhere shared to count them
   const descriptionKey = (dealId: string, docId: string) => `${dealId}/${docId}`;
+  const descriptionRetryAt = ({ at, tries }: { at: string; tries: number }) =>
+    Date.parse(at) + control.timings.describeRest * 5 ** (tries - 1);
+
+  function descriptionFailure(dealId: string, record: DocRecord) {
+    const mine = failed.get(descriptionKey(dealId, record.docId));
+    const saved = record.undescribed;
+    return mine && (!saved || mine.tries > saved.tries) ? mine : saved;
+  }
+
   /** whether a document may be described now: no description, not queued, and not resting after failed tries */
-  function canDescribe(dealId: string, r: DocRecord, now: number): boolean {
-    if (r.summary !== undefined || asked.has(descriptionKey(dealId, r.docId))) return false;
-    const mine = failed.get(descriptionKey(dealId, r.docId));
-    const f = mine && (!r.undescribed || mine.tries > r.undescribed.tries) ? mine : r.undescribed;
-    return !f || (f.tries < control.limits.describeTries
-      && now - Date.parse(f.at) >= control.timings.describeRest * 5 ** (f.tries - 1));
+  function canDescribe(dealId: string, record: DocRecord, now: number): boolean {
+    if (record.summary !== undefined || asked.has(descriptionKey(dealId, record.docId))) return false;
+    const failure = descriptionFailure(dealId, record);
+    return !failure || (failure.tries < control.limits.describeTries && now >= descriptionRetryAt(failure));
   }
   /** one more failed try to describe a document, counted here and, where it can be, on every PC */
   function missedDescription(dealId: string, id: string, was?: DocRecord) {
     const k = descriptionKey(dealId, id);
     const previous = Math.max(failed.get(k)?.tries ?? 0, was?.undescribed?.tries ?? 0);
-    failed.set(k, { tries: previous + 1, at: clock() });
+    const failure = { tries: previous + 1, at: clock() };
+    failed.set(k, failure);
     try {
       o.docs.undescribed?.(dealId, id);
     } catch (error) {
       noted(error, 'marking a document as not described');
       // counted here all the same
     }
-    if (was && relationPending(was, previous) && !relationPending(was, previous + 1)) {
+    if (!was || !relationPending(was, previous)) return;
+    if (relationPending(was, failure.tries)) {
+      reportSweeps.wakeAt(dealId, descriptionRetryAt(failure), Date.parse(failure.at));
+    } else {
       kinds.delete(dealId);
       reportsSoon(dealId);
     }
@@ -1600,6 +1611,20 @@ export function nodeAi(o: AiOptions) {
     await claim(dealId, free);
     return free;
   }
+  /** #434: revisit report PDFs whose description is still in back-off, including failures saved by another PC. */
+  function describeDeferredReports(dealId: string, ids: string[], records: ReadonlyMap<string, DocRecord>) {
+    if (!ids.length) return;
+    describeSoon(dealId, ids);
+    const now = Date.parse(clock());
+    for (const id of ids) {
+      const record = records.get(id);
+      if (!record || record.summary !== undefined) continue;
+      const failure = descriptionFailure(dealId, record);
+      if (!failure) continue;
+      const retryAt = descriptionRetryAt(failure);
+      if (retryAt > now) reportSweeps.wakeAt(dealId, retryAt, now);
+    }
+  }
   async function reports(dealId: string) {
     const all = o.docs.records(dealId);
     if (!all.length) return;
@@ -1615,9 +1640,8 @@ export function nodeAi(o: AiOptions) {
     const { docs, deferred, earlier, familyOf } = reportCandidates(
       all, { where: roomPath, shut, blacklines: pairs, pending }, room.links ?? [],
     );
-    // A PDF deferred under #434 will not reach the normal read path that queues its description.
-    if (deferred.length) describeSoon(dealId, deferred);
     const records = new Map(all.map((record) => [record.docId, record]));
+    describeDeferredReports(dealId, deferred, records);
     const m = await models();
     await sweepReports({
       dealId, docs, earlier,

@@ -14,7 +14,8 @@ export function expectFirstPassLog(lines: ReturnType<typeof logOf>, sampleSize: 
     claimKeys(line)?.every((key) => key.startsWith('relate:'));
   const kindOf = (l: object) => Object.keys(l).find((k) => !['v', 'at', 'n', 'pc'].includes(k));
   // A startup report sweep can queue descriptions before the check publishes its plan.
-  expect(lines.some(isDescription)).toBe(true);
+  const planIndex = lines.findIndex((line) => line.plan);
+  expect(lines.some((line, index) => isDescription(line) && index > planIndex)).toBe(true);
   const roundLines = lines.filter((line) => !isReport(line) && !isDescription(line) && !isRelation(line));
   // a line for each item, and a later one for each item of the sample, which replaces its pass (#1553)
   expect(roundLines.filter((l) => kindOf(l) === 'item').length).toBe(25 + sampleSize);

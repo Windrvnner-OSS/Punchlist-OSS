@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { control } from '../../src/control';
 import { deferred } from '../fixtures/deferred';
 import { type Call, deal, doc, FA, quoted, setup, tag, val } from './aiKit';
@@ -7,6 +7,15 @@ import { type Call, deal, doc, FA, quoted, setup, tag, val } from './aiKit';
 const at = '2026-01-01T00:00:00Z';
 const triesPerRead = 1 + control.limits.aiRetries;
 const isRelation = (call: Call) => call.prompt.startsWith('Judge document relations.');
+
+function reportPrompts(fixture: ReturnType<typeof setup>) {
+  const sorted: string[] = [];
+  fixture.svc.reports = ({ prompt }) => {
+    sorted.push(prompt);
+    return JSON.stringify({ reports: [], unsure: [] });
+  };
+  return sorted;
+}
 
 function covenantAnswer(call: Call, subject: ReturnType<typeof doc>) {
   return {
@@ -67,11 +76,7 @@ it('discovers an unread advisor report without checklist items or findings', asy
   const recs = { d1: [subject] };
   const fixture = setup(() => ({ same: [], comparison: null, reason: 'Independent report' }),
     recs, { describes: true, relate: true, describe: () => ({ summary: 'Independent engineering advisor report' }) });
-  const sorted: string[] = [];
-  fixture.svc.reports = ({ prompt }) => {
-    sorted.push(prompt);
-    return JSON.stringify({ reports: [], unsure: [] });
-  };
+  const sorted = reportPrompts(fixture);
   try {
     await deal(fixture.repo);
     expect(val(await fixture.repo.list('item', 'd1'))).toEqual([]);
@@ -82,6 +87,56 @@ it('discovers an unread advisor report without checklist items or findings', asy
     }
     expect(recs.d1[0].summary).toBe('Independent engineering advisor report');
     expect(sorted.some((prompt) => prompt.includes(subject.docId))).toBe(true);
+  } finally {
+    await fixture.ai.close();
+  }
+});
+
+it('retries a deferred report description after its rest and sweeps without another trigger', async () => {
+  vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
+  vi.setSystemTime(new Date(at));
+  const subject = doc(12, 'Engineering review.pdf');
+  const recs = { d1: [subject] };
+  const fixture = setup(() => ({ same: [], comparison: null, reason: 'Independent report' }), recs, {
+    describes: true,
+    relate: true,
+    describe: (_call, attempt) => ({ summary: attempt === 1 ? '' : 'Independent engineering advisor report' }),
+    clock: () => new Date().toISOString(),
+  });
+  const sorted = reportPrompts(fixture);
+  try {
+    await deal(fixture.repo);
+    val(await fixture.ai.firstPass('d1'));
+    await fixture.ai.settled();
+    expect(recs.d1[0].undescribed?.tries).toBe(1);
+    await vi.advanceTimersByTimeAsync(control.timings.describeRest - 1);
+    expect(fixture.describeCalls).toHaveLength(1);
+    expect(sorted).toEqual([]);
+
+    await vi.advanceTimersByTimeAsync(1);
+    await fixture.ai.settled();
+    expect(recs.d1[0].summary).toBe('Independent engineering advisor report');
+    expect(fixture.describeCalls).toHaveLength(2);
+    expect(sorted.some((prompt) => prompt.includes(subject.docId))).toBe(true);
+  } finally {
+    await fixture.ai.close();
+    vi.useRealTimers();
+  }
+});
+
+it('does not start a relation round just for a resting description', async () => {
+  const resting = doc(12, 'Engineering review.pdf', { undescribed: { tries: 1, at } });
+  const other = doc(13, 'Covenant.pdf', {
+    summary: 'Covenant threshold', relationAttempt: { tries: 1, at: '2025-12-31T00:00:00Z' },
+  });
+  const fixture = setup(() => ({ same: [], comparison: null, reason: 'Independent' }), { d1: [resting, other] }, {
+    describes: true, relate: true, clock: () => at,
+  });
+  try {
+    fixture.ai.describeSoon('d1', [resting.docId]);
+    await fixture.ai.described('d1');
+    expect(fixture.describeCalls).toEqual([]);
+    expect(fixture.calls.filter(isRelation)).toEqual([]);
   } finally {
     await fixture.ai.close();
   }
@@ -135,11 +190,7 @@ it('lets a PDF support a draft on its own and reschedules reports after descript
   const fixture = setup((call) => covenantAnswer(call, subject), recs, {
     describes: 'here', describe: () => '', clock: () => new Date(now).toISOString(),
   });
-  const sorted: string[] = [];
-  fixture.svc.reports = ({ prompt }) => {
-    sorted.push(prompt);
-    return JSON.stringify({ reports: [], unsure: [] });
-  };
+  const sorted = reportPrompts(fixture);
   try {
     await deal(fixture.repo);
     expect((await covenantDraft(fixture)).status).toBe('none');
