@@ -18,10 +18,10 @@ it('keeps every PDF Info field and the XMP string as raw strings', () => {
   });
 });
 
-it('gives nothing for a damaged file and never throws', () => {
+it.each(['malformed', 'truncated'])('settles a %s deflate stream without dropping other properties', (kind) => {
   const zip = readZip(notesWithProperties());
   const metadata = zip.entries.find((entry) => entry.name === 'docProps/core.xml')!;
-  metadata.data = new Uint8Array([255, 255, 255]);
+  metadata.data = kind === 'malformed' ? new Uint8Array([255, 255, 255]) : metadata.data.subarray(0, 1);
   expect(propertiesOfOffice(zip)).toEqual({
     'docProps/app.xml': parts['docProps/app.xml'],
     'docProps/custom.xml': parts['docProps/custom.xml'],

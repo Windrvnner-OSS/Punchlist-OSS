@@ -1,4 +1,4 @@
-import { inflateRawSync } from 'node:zlib';
+import zlib from 'node:zlib';
 
 /**
  * A part unpacked to more than the limit (`limits.unzippedMB`): the file is named as unread and read again, never
@@ -20,7 +20,7 @@ export class UnzipTooLarge extends Error {
 export function inflateWithin(raw: Uint8Array, maxBytes: number): Buffer {
   let part: Buffer;
   try {
-    part = inflateRawSync(raw, { maxOutputLength: Math.max(1, maxBytes) });
+    part = zlib.inflateRawSync(raw, { maxOutputLength: Math.max(1, maxBytes) });
   } catch (error) {
     if ((error as { code?: string }).code === 'ERR_BUFFER_TOO_LARGE') {
       throw new UnzipTooLarge(maxBytes, { cause: error });

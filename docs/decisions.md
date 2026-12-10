@@ -443,7 +443,8 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   PATH. A converted document shows tracked changes as markup (#1739).
 - LibreOffice ends with the host after a crash or a kill: on Linux through the parent-death signal (`setpriv`), on
   Windows through the child job object and its own parent monitor. A settings folder is named for its owner process;
-  the next start ends any leftover on Linux and removes an ended owner's folder (#2047).
+  the next start ends any leftover on Linux and removes an ended owner's folder (#2047), unless removing that folder
+  would touch the shared tree (#2156).
 - The program's temporary files live in its own folder, `<work>/temp`, which the host makes the temp folder of its own process and of every program it starts at start (#2040).
 - Word comments, PowerPoint comments and speaker notes in OOXML decks, and Excel cell comments in .xlsx and .xlsm
   are indexed for search and sent with the document (#1782).
@@ -562,6 +563,7 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - Decision: Every file the app keeps for itself is replaced whole through one helper (a working file beside it, flushed, moved over it); an export never replaces a file, and where the disk can link, a stop never leaves a half file under the final name (#2040).
 - Decision: Folders the app makes for itself are readable by their owner only (0700, files 0600 on POSIX); the shared team folder keeps default modes (#2040).
 - Decision: When the backend starts, working files and staging folders named for a process that is gone are removed; a name must match the app's own pattern exactly and the process must not be running, and a leftover that cannot be removed goes to the failure log (#2040).
+  Startup cleanup never removes the shared folder, anything inside it, or an ancestor of it (#2156).
 
 ## AI and models
 

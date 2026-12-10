@@ -539,9 +539,9 @@ The local Undo journal and its receipt recovery are in `operationJournal.ts`.
   export's working file beside the destination. Working folders for document
   copies come from `makeStagingFolder`, and a data room copy is written under a working name and moved into place
   whole. A working file or staging folder carries the pid of the process that made it, and when the backend starts
-  `src/backend/startSweep.ts` removes those whose process is gone, in this PC's folders, the temp folder and this
-  install's part of the team folder. Nothing else is removed, and a leftover that cannot be removed is written to the
-  failure log.
+  `src/backend/startSweep.ts` removes those whose process is gone from this PC's folders and the temp folder.
+  Startup cleanup never removes the team folder, anything inside it, or an ancestor of it (#2156).
+  A leftover that cannot be removed is written to the failure log.
 - **A copied install is detected**, and it stops writing.
 - At startup, the app reads the list of deals first and each deal's files in the background. A deal that a person opens moves to the front of the queue.
 

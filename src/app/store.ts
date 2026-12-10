@@ -52,7 +52,7 @@ import {
 } from './state';
 import {
   aliveFrom, editLocal, prefsFrom, savePreferenceChange,
-  removeWindow, stampWindow, updatedPrefs, type PrefsChange,
+  removeWindow, stampWindow, editPreferences, type PrefsChange,
 } from './localSettings';
 import { Subscribers } from './storeSeams';
 import { keepReplyInJournal, NOT_YET, ReplyRound, replyKey, type WaitingReply } from './storeReplies';
@@ -2051,7 +2051,7 @@ export class Store {
   }
 
   savePrefs(change: PrefsChange): Result<void> {
-    const saved = editLocal(this.services.local, 'prefs', (value) => updatedPrefs(value, change));
+    const saved = editPreferences(this.services.local, change);
     if (!saved.ok) return saved;
     const prefs = prefsFrom(saved.value);
     this.set({ ...this.state, prefs, model: prefs.model ?? this.state.model });
