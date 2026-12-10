@@ -31,57 +31,81 @@ describe('the duplicate check on a list of deal size', () => {
     const general = ['Insurance certificates were delivered to lenders', 'The site survey is certified'];
     const out = val(await s.ai.sameMeaning!({ items: list, against: general }));
     const asked = s.calls.filter(isSame);
-    expect(asked.length).toBe(1); expect(mineIn(asked[0])).toEqual(list); expect(lines(asked[0]).slice(asking(asked[0]))).toEqual(general);
+    expect(asked.length).toBe(1);
+    expect(mineIn(asked[0])).toEqual(list);
+    expect(lines(asked[0]).slice(asking(asked[0]))).toEqual(general);
     expect(out.pairs.map((p) => [p.a, p.b])).toEqual(sorted(repeats.map(([a, b]) => [a, b])));
     expect(out.missed).toBeUndefined();
   });
 
   it('maps pairs with the general list back to it', async () => {
-    // the first 400 items are the general list; a repeat of one of them in the list brought in is a pair with the general list
+    // the first 400 items are the general list; a repeat of one of them in the list brought in is a pair with the
+    // general list
     const s = setup((c) => (isSame(c) ? judge(c) : {}), {}, { shared: new Mem(), installId: 'pc' });
     const out = val(await s.ai.sameMeaning!({ items: list.slice(400), against: list.slice(0, 400) }));
-    const want = repeats.filter(([, b]) => b >= 400).map(([a, b]) => (a < 400 ? [b - 400, a, 1] : [a - 400, b - 400, 0]));
-    expect(out.pairs.map((p) => `${p.a}:${p.b}:${Number(p.inAgainst)}`).sort()).toEqual(want.map((w) => w.join(':')).sort());
+    const want = repeats.filter(([, b]) => b >= 400).map(
+      ([a, b]) => (a < 400 ? [b - 400, a, 1] : [a - 400, b - 400, 0]));
+    expect(out.pairs.map((p) => `${p.a}:${p.b}:${Number(p.inAgainst)}`).sort()).toEqual(
+      want.map((w) => w.join(':')).sort());
     expect(want.some((w) => w[2] === 1)).toBe(true);   // the list has pairs with the general list to find
   });
 
-  it('a reply cut off at the length limit is asked for again for half the items at a time; what answered is kept, the rest listed as missed and asked about alone later', async () => {
-    const items = list.slice(0, 200); const twins: [number, number][] = [[10, 100], [120, 170]]; const pairsIn = judgeOf(items, twins);
+  it(
+    'a reply cut off at the length limit is asked for again for half the items at a time; what answered is ' +
+    'kept, the rest listed as missed and asked about alone later',
+    async () => {
+    const items = list.slice(0, 200);
+    const twins: [number, number][] = [[10, 100], [120, 170]];
+    const pairsIn = judgeOf(items, twins);
     // the whole list's reply, and every reply asking about item 160, is cut off at the service's length limit
     const cut = () => { throw Object.assign(new Error('cut off'), { code: 'cutoff' }); };
-    const s = setup((c) => (!isSame(c) ? {} : asking(c) === 200 || mineIn(c).includes(items[160]) ? cut() : pairsIn(c)), {}, { shared: new Mem(), installId: 'pc' });
+    const s = setup((c) => (!isSame(c) ? {} : asking(c) === 200 || mineIn(c).includes(items[160]
+      ) ? cut() : pairsIn(c)), {}, { shared: new Mem(), installId: 'pc' });
     const out = val(await s.ai.sameMeaning!({ items, against: [] }));
     // 0–99 answers, seeing 100–199; 100–149 answers; 150–174 never does; 175–199 answers
     expect(s.calls.filter(isSame).map(asking)).toEqual([200, 100, 100, 50, 50, 25, 25]);
     expect(out.pairs.map((p) => [p.a, p.b])).toEqual([[10, 100], [120, 170]]);
     expect(out.missed).toEqual({ kind: 'failed', at: range(150, 175) });
     // a reply that arrives but cannot be read is asked for again the same way
-    const garbled = setup((c) => (!isSame(c) ? {} : asking(c) === 200 ? 'not JSON at all' : pairsIn(c)), {}, { shared: new Mem(), installId: 'pc' });
-    expect(val(await garbled.ai.sameMeaning!({ items, against: [] })).pairs.length).toBe(2); expect(garbled.calls.filter(isSame).map(asking)).toEqual([200, 100, 100]);
-    // asked again about those, with repeats and places out of range left out: one call, shown every item after the first of them
+    const garbled = setup((c) => (!isSame(c) ? {} : asking(c) === 200 ? 'not JSON at all' : pairsIn(c)), {},
+      { shared: new Mem(), installId: 'pc' });
+    expect(val(await garbled.ai.sameMeaning!({ items, against: [] })).pairs.length).toBe(2);
+    expect(garbled.calls.filter(isSame).map(asking)).toEqual([200, 100, 100]);
+    // asked again about those, with repeats and places out of range left out: one call, shown every item after the
+    // first of them
     const again = setup((c) => (isSame(c) ? pairsIn(c) : {}), {}, { shared: new Mem(), installId: 'pc' });
-    const back = val(await again.ai.sameMeaning!({ items, against: [], only: [...out.missed!.at, 150, -1, 5000, 1.5] }));
+    const back = val(await again.ai.sameMeaning!(
+      { items, against: [], only: [...out.missed!.at, 150, -1, 5000, 1.5] }));
     const c = again.calls.filter(isSame); expect(c.length).toBe(1);
-    expect(mineIn(c[0]).map((t) => items.indexOf(t))).toEqual(range(150, 175)); expect(lines(c[0]).slice(asking(c[0])).map((t) => items.indexOf(t))).toEqual(range(175, 200));
+    expect(mineIn(c[0]).map((t) => items.indexOf(t))).toEqual(range(150, 175));
+    expect(lines(c[0]).slice(asking(c[0])).map((t) => items.indexOf(t))).toEqual(range(175, 200));
     expect(back.missed).toBeUndefined();
   });
 
-  it('a list too long for one call is asked about in parts, a few at a time; when the service fails one, no more are begun and its items are listed as missed', async () => {
+  it(
+    'a list too long for one call is asked about in parts, a few at a time; when the service fails one, no ' +
+    'more are begun and its items are listed as missed',
+    async () => {
     // 6,200 items: parts of 3,000, 3,000 and 200, each shown the items after it
-    const long = [...list, ...list.map((t) => `${t} (second set)`), ...list.slice(0, 1400).map((t) => `${t} (third set)`)];
+    const long = [...list, ...list.map((t) => `${t} (second set)`),
+      ...list.slice(0, 1400).map((t) => `${t} (third set)`)];
     const twins: [number, number][] = [[5, 4000], [3500, 6100]]; const pairsIn = judgeOf(long, twins);
     for (const error of [Object.assign(new Error('down'), { code: 'unreachable' }), new Error('refused')]) {
-      const s = setup((c) => { if (!isSame(c)) return {}; if (mineIn(c).includes(long[0])) throw error; return pairsIn(c); }, {}, { shared: new Mem(), installId: 'pc', retry: { retries: 0 } });
+      const s = setup((c) => { if (!isSame(c)) return {};
+        if (mineIn(c).includes(long[0])) throw error;
+        return pairsIn(c); }, {}, { shared: new Mem(), installId: 'pc', retry: { retries: 0 } });
       const out = val(await s.ai.sameMeaning!({ items: long, against: [] }));
       const asked = s.calls.filter(isSame);
-      expect(asked.map((c) => [asking(c), lines(c).length])).toEqual([[3000, 6200], [3000, 3200], [200, 200]]);    // all three begun at once
+      expect(asked.map((c) => [asking(c), lines(c).length])).toEqual([[3000, 6200], [3000, 3200], [200, 200]]);
+      // all three begun at once
       expect(out.pairs.map((p) => [p.a, p.b])).toEqual([[3500, 6100]]);
       expect(out.missed).toEqual({
         kind: error.message === 'down' ? 'unreachable' : 'failed', at: range(0, 3000),
         cause: expect.stringContaining(error.message),
       });
     }
-    const none = setup((c) => { if (isSame(c)) throw Object.assign(new Error('down'), { code: 'unreachable' }); return {}; }, {}, { shared: new Mem(), installId: 'pc' });
+    const none = setup((c) => { if (isSame(c)) throw Object.assign(new Error('down'), { code: 'unreachable' });
+      return {}; }, {}, { shared: new Mem(), installId: 'pc' });
     const r = await none.ai.sameMeaning!({ items: list, against: [] });
     expect(r.ok).toBe(false); if (!r.ok) expect(r.error.kind).toBe('unreachable');
   });

@@ -4,7 +4,7 @@
 // `stop host` still ends them, also on a folder whose backend is still opening.
 import { mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import { defineAction } from '../../src/app/action';
 import { CreateDeal } from '../../src/app/commands/deals';
@@ -145,3 +145,6 @@ it('stop host stops the backend of a folder still opening in a switch', async ()
   await switching;
   await host.close();
 }, processTimeout);
+
+vi.setConfig({ testTimeout: processTimeout });
+export const keepDefaultDeadlines = true;

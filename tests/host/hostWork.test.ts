@@ -404,3 +404,6 @@ test('draft all skips a response saved ahead of its queued request', async () =>
     await host.close();
   }
 }, processTimeout);
+
+vi.setConfig({ testTimeout: processTimeout, hookTimeout: processTimeout });
+export const keepDefaultDeadlines = true;

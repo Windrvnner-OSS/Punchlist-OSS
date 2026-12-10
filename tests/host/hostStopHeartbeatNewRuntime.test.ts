@@ -31,3 +31,6 @@ it('keeps the heartbeat of a folder runtime opened after the stop fired', async 
     setup.clean();
   }
 }, processTimeout);
+
+vi.setConfig({ testTimeout: processTimeout });
+export const keepDefaultDeadlines = true;

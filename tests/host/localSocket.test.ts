@@ -319,3 +319,6 @@ if (process.platform === 'win32') {
       windowsPipeCheck('tests/host/localSocketOtherUser.ps1'), processTimeout);
   }
 }
+
+vi.setConfig({ testTimeout: processTimeout, hookTimeout: processTimeout });
+export const keepDefaultDeadlines = true;

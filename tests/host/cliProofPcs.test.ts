@@ -2,7 +2,7 @@
 // The proof (#1739), two PCs: records edited on both sides meet in the shared folder, and a person settles them.
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, statSync } from 'node:fs';
 import path from 'node:path';
-import { afterAll, beforeAll, expect, test } from 'vitest';
+import { afterAll, beforeAll, expect, test, vi } from 'vitest';
 import { hasHostOffice } from './hostWorkData';
 import { buildProofProgram, profile, stopHostsUnder, until } from '../cli/proof/program';
 import { allPages, approved, done, startTeam, writeDataRoom, type Pc } from '../cli/proof/team';
@@ -121,3 +121,6 @@ office('two questions with the same number are renumbered', async () => {
   const after = (await numbered()).map((row) => row.n);
   expect(new Set(after).size).toBe(after.length);
 }, processTimeout);
+
+vi.setConfig({ testTimeout: processTimeout, hookTimeout: processTimeout });
+export const keepDefaultDeadlines = true;

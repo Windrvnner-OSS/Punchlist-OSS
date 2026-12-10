@@ -19,8 +19,6 @@ async function expectCappedBackoff(
     expect(stamps()).toEqual(expected);
     await advance(1);
     expected.push(now());
-    // the retry starts on the tick and writes its claim a moment later: wait for that claim, not for time
-    await until('the retry to claim its pieces', () => stamps().length === expected.length, 10_000);
     expect(stamps()).toEqual(expected);
   }
 }
@@ -51,7 +49,7 @@ it('11f. a lone check backs off while signed out and resumes as soon as someone 
     const advance = async (ms: number) => {
       now += ms;
       expect(tick).toBeTypeOf('function');
-      await tick!();
+      await expect(tick!()).resolves.toBeUndefined();
       await aiOf(q.A).settled();
     };
     const office = q.A.backend.installId;
@@ -79,3 +77,6 @@ it('11f. a lone check backs off while signed out and resumes as soon as someone 
     await q.close();
   }
 }, processTimeout);
+
+vi.setConfig({ testTimeout: processTimeout, hookTimeout: processTimeout });
+export const keepDefaultDeadlines = true;

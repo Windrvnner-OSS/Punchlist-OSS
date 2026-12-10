@@ -26,7 +26,8 @@ vi.mock(import('../../src/backend/nodeFolder'), async (original) => {
     nodeFolder(...args: Parameters<typeof nodeFolder>) {
       const folder = actual.nodeFolder(...args);
       const records = recordFolders.get(args[0]);
-      return records ? { ...folder, ...records } : folder;
+      // A substituted folder must not read journal bytes through the disk adapter.
+      return records ? { ...folder, ...records, readChanged: undefined } : folder;
     },
   };
 });
@@ -147,3 +148,6 @@ test('a restarted host reads the final portfolio question and its draft receipts
     await restarted.close();
   }
 }, processTimeout);
+
+vi.setConfig({ testTimeout: processTimeout });
+export const keepDefaultDeadlines = true;

@@ -389,3 +389,6 @@ test('a drain that never ends is abandoned at the stop time and stop host says i
   expect(events).toContain('"event":"stopTimeout"');
   expect(events).toContain('closing the folder runtime');
 }, processTimeout);
+
+vi.setConfig({ testTimeout: processTimeout, hookTimeout: processTimeout });
+export const keepDefaultDeadlines = true;

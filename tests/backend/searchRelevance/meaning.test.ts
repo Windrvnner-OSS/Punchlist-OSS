@@ -102,3 +102,6 @@ it('ranks the whole seeded room by its best passage for 30 fixed questions', asy
   expect(encode).toHaveBeenCalledTimes(3);
   expect(keywordScore).not.toHaveBeenCalled();
 }, processTimeout);
+
+vi.setConfig({ testTimeout: processTimeout });
+export const keepDefaultDeadlines = true;

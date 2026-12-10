@@ -2,7 +2,7 @@
 // The proof at scale (#1739): a 2,376-question Q&A log through the built program, in every way a screen shows it.
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import path from 'node:path';
-import { afterAll, beforeAll, expect, test } from 'vitest';
+import { afterAll, beforeAll, expect, test, vi } from 'vitest';
 import { hasHostOffice } from './hostWorkData';
 import { buildProofProgram, profile, stopHostsUnder } from '../cli/proof/program';
 import { approved, done, readPageRange, startTeam, writeDataRoom, type Pc } from '../cli/proof/team';
@@ -138,3 +138,6 @@ office('undo takes back the full import and keeps the separate question', async 
   await approved(pc, 'undo', 'imports', '--import-id', undoId, '--deal', '1');
   expect(done(await pc.json('questions', '--deal', '1')).counts.all).toBe(1);
 }, processTimeout);
+
+vi.setConfig({ testTimeout: processTimeout, hookTimeout: processTimeout });
+export const keepDefaultDeadlines = true;

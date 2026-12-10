@@ -3,7 +3,7 @@
 import { spawn } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { afterAll, beforeAll, expect, test } from 'vitest';
+import { afterAll, beforeAll, expect, test, vi } from 'vitest';
 import { buildProofProgram, profile, stopHostsUnder, until } from '../cli/proof/program';
 import { done, startTeam, writeDataRoom } from '../cli/proof/team';
 import { processTimeout } from './hostLifecycleHarness';
@@ -41,3 +41,6 @@ test.skipIf(!hasHostOffice)('an interrupted memo frees the deal for a new memo, 
   // the host stops although the first memo's model call is still waiting
   expect(done(await pc.json('stop', 'host'))).toEqual({ host: 'stopped' });
 }, processTimeout);
+
+vi.setConfig({ testTimeout: processTimeout, hookTimeout: processTimeout });
+export const keepDefaultDeadlines = true;

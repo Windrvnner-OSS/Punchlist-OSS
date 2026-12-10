@@ -3,7 +3,7 @@
 // points.
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import path from 'node:path';
-import { afterAll, beforeAll, expect, test } from 'vitest';
+import { afterAll, beforeAll, expect, test, vi } from 'vitest';
 import { hasHostOffice } from './hostWorkData';
 import { buildProofProgram, profile, stopHostsUnder } from '../cli/proof/program';
 import { allPages, approved, done, startTeam, writeDataRoom, type Pc } from '../cli/proof/team';
@@ -112,3 +112,6 @@ office('Stop Draft All leaves the unreached questions untouched', async () => {
   expect(after.filter((row) => !started.has(row.id))).toEqual(before.filter((row) => !started.has(row.id)));
   expect((await pc.json('stop', 'drafting', '--deal', '1')).body.error?.code).toBe('notFound');
 }, processTimeout);
+
+vi.setConfig({ testTimeout: processTimeout, hookTimeout: processTimeout });
+export const keepDefaultDeadlines = true;

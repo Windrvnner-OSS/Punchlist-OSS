@@ -2,7 +2,7 @@
 // The proof (#1739), conversations: asking with a file, reading chats, and what an answer can do for a question.
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import path from 'node:path';
-import { afterAll, beforeAll, expect, test } from 'vitest';
+import { afterAll, beforeAll, expect, test, vi } from 'vitest';
 import { hasHostOffice } from './hostWorkData';
 import { buildProofProgram, profile, stopHostsUnder } from '../cli/proof/program';
 import { done, startTeam, writeDataRoom, type Pc } from '../cli/proof/team';
@@ -98,3 +98,6 @@ office('an attached file is sent with the next ask', async () => {
     '--deal', '1'));
   expect(again.state).toBe('done');
 }, processTimeout);
+
+vi.setConfig({ testTimeout: processTimeout, hookTimeout: processTimeout });
+export const keepDefaultDeadlines = true;

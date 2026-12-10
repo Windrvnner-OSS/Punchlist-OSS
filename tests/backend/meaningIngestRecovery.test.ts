@@ -44,3 +44,6 @@ it('resumes an attachment-only inventory and closes the injected index with the 
   await fixture.backend.close();
   await expect(fixture.meaning.needs(dealId, id)).rejects.toThrow('Meaning search is closed.');
 });
+
+vi.setConfig({ testTimeout: processTimeout });
+export const keepDefaultDeadlines = true;

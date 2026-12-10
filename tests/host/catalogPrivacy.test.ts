@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
 import type { CatalogRequest } from '../../src/app/dispatchCatalog';
 import { resultValue } from '../../src/domain/result';
 import {
@@ -48,3 +48,6 @@ test('the public catalog refuses private requests and request fields', async () 
     cleanFixture(enabled);
   }
 }, processTimeout);
+
+vi.setConfig({ testTimeout: processTimeout });
+export const keepDefaultDeadlines = true;

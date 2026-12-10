@@ -96,3 +96,6 @@ it('reads each file once, when it is new or changed, at 2,000 files', async () =
     properties.mockRestore();
   }
 }, processTimeout);
+
+vi.setConfig({ testTimeout: processTimeout, hookTimeout: processTimeout });
+export const keepDefaultDeadlines = true;

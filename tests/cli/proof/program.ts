@@ -12,7 +12,7 @@ export type Run = { code: number; stdout: string; stderr: string };
 
 /** Build the program with the scripted model (or another script file) into a new folder under out/. */
 export async function buildProofProgram(
-  script = 'tests/cli/proof/standIn.ts', options: { localFolderFixture?: boolean } = {},
+  script = 'tests/cli/proof/standIn.ts', options: { observeStopProof?: boolean } = {},
 ): Promise<{ dir: string; file: string }> {
   mkdirSync('out', { recursive: true });
   const dir = mkdtempSync(path.resolve('out/cli-proof-'));

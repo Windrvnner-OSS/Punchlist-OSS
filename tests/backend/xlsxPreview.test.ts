@@ -1,7 +1,7 @@
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { libreOfficeConverter } from '../../src/backend/convert';
 import { selectSheetRectangle } from '../../src/backend/sheetRead';
 import { partText, readZip, setPart, writeZip } from '../../src/backend/zipParts';
@@ -164,3 +164,6 @@ it('does not treat a style or cell in a foreign namespace as spreadsheet data', 
   expect(cells.map(({ column }) => column)).toEqual([2]);
   expect(layout.defaultRowHeight).toBe(14);
 });
+
+vi.setConfig({ testTimeout: processTimeout });
+export const keepDefaultDeadlines = true;

@@ -2,7 +2,7 @@
 // Memory across repeated checks at deal scale: a 2,000-item deal checked again and again on one PC must not keep
 // more memory after each check. Before the fix the backend held 1.7 GB more after the third check than after the first,
 // and 3.6 GB in all after the fourth, until the PC ran out of memory.
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import v8 from 'node:v8';
 import vm from 'node:vm';
 import { pcApp, newDeal, StandInService } from './kit';
@@ -78,3 +78,6 @@ describe('memory across repeated checks', () => {
       .toBeLessThan(100);
   }, processTimeout);
 });
+
+vi.setConfig({ testTimeout: processTimeout });
+export const keepDefaultDeadlines = true;

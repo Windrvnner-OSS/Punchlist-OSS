@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { afterAll, beforeAll, expect, test } from 'vitest';
+import { afterAll, beforeAll, expect, test, vi } from 'vitest';
 import { buildProofProgram, profile, stopHostsUnder } from '../cli/proof/program';
 import { done } from '../cli/proof/team';
 import { processTimeout } from './hostLifecycleHarness';
@@ -56,3 +56,6 @@ test.skipIf(!hasHostOffice)('restart loads the replacement host file and serves 
     writeFileSync(entry, original);
   }
 }, processTimeout);
+
+vi.setConfig({ testTimeout: processTimeout, hookTimeout: processTimeout });
+export const keepDefaultDeadlines = true;

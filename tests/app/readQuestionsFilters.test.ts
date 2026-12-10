@@ -1,5 +1,6 @@
 // ListQuestions filters, row marks and counts, on a 2,000 question deal (step 3 of the CLI plan).
 import { describe, expect, it } from 'vitest';
+import { markQaLogSeen } from '../../src/app/qaLog';
 import { ListQuestions } from '../../src/app/actions/readQuestions';
 import { ImportQuestions } from '../../src/app/commands/importQuestions';
 import { dealQuestions, qaWorkstreamChoices } from '../../src/app/state';
@@ -126,9 +127,9 @@ describe('ListQuestions filters', () => {
       changed: ['response', 'priority'], was: { response: 'Awaiting counsel', priority: 'Low' },
     });
     expect((await marks(second.id))?.was).toEqual({});
-    // the app replaces its seen map when a row is marked seen (qaLog.ts), it never edits it in place
-    state.prefs = { ...state.prefs, qaSeen: { ...state.prefs.qaSeen, [first.id]: 'op_update' } };
-    expect([(await marks(first.id))?.changed, (await marks(first.id))?.was]).toEqual([[], {}]);
+    expect(markQaLogSeen(made.store, first.id)).toMatchObject({ ok: true });
+    const seen = await marks(first.id);
+    expect([seen?.changed, seen?.was]).toEqual([[], {}]);
   });
 
   it('refreshes question marks when the deal record changes without changing local seen marks', async () => {

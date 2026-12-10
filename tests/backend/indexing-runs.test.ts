@@ -377,3 +377,6 @@ describe('a folder taken off the deal part-way through its indexing', () => {
     expect(m.store.get().deals[d].folders.map((f: any) => [f.label, f.indexed, f.files])).toEqual([['B', 2, 2]]);
   }, processTimeout);
 });
+
+vi.setConfig({ testTimeout: processTimeout, hookTimeout: processTimeout });
+export const keepDefaultDeadlines = true;

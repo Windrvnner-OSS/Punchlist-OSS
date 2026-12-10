@@ -30,7 +30,8 @@ describe('start-up at deal scale', { concurrent: false, shuffle: false }, () => 
     });
   }
 
-  it('reads the 20 deals, prioritizes the opened deal and loads the remaining questions in the background', async () => {
+  it('reads the 20 deals, prioritizes the opened deal and loads the remaining questions in the background',
+    async () => {
     const shared = new Mem();
     carry(office.shared, shared);
     const parts = () => [...new Set(shared.reads.map((name) => /-(d\d+|_)-\d{4}\.jsonl$/.exec(name)?.[1]))]

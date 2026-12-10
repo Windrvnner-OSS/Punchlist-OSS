@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import path from 'node:path';
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
 // @ts-expect-error The builder is a standalone JavaScript script.
 import { buildCli } from '../../scripts/cli-build.mjs';
 import { processTimeout } from './hostLifecycleHarness';
@@ -21,3 +21,6 @@ test('a scripted proof build swaps the stand-in and uses keyword search', async 
     rmSync(dir, { recursive: true, force: true });
   }
 }, processTimeout);
+
+vi.setConfig({ testTimeout: processTimeout });
+export const keepDefaultDeadlines = true;

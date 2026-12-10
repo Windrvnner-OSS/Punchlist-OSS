@@ -78,3 +78,6 @@ it('a stop returns the reads and starts of a command while a conversion is still
   await first.docs.drainIndexing();
   expect(held.calls).toHaveLength(HELD_AT);
 }, processTimeout);
+
+vi.setConfig({ testTimeout: processTimeout, hookTimeout: processTimeout });
+export const keepDefaultDeadlines = true;

@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { processTimeout } from '../deadlines';
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
 import { describeCatalog } from '../../src/app/catalog';
 import { CreateFinding, EditFinding } from '../../src/app/commands/findings';
 import { ImportQuestions } from '../../src/app/commands/importQuestions';
@@ -55,3 +55,6 @@ test('a title edit keeps concurrent detail and leaves 150 Q&A conflicts untouche
     peer.dispose();
   }
 }, processTimeout);
+
+vi.setConfig({ testTimeout: processTimeout });
+export const keepDefaultDeadlines = true;

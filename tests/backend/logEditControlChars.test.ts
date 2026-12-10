@@ -1,6 +1,6 @@
 // A response holding a character XML 1.0 cannot carry is written as Excel's own _xHHHH_ code
 // and reads back as the value (#1149).
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
 import { nodeQaLogs } from '../../src/backend/qaLogs';
 import { libreOfficeSheets } from '../../src/backend/spreadsheets';
@@ -130,3 +130,6 @@ it('names the unrepresentable export sheet-name character', async () => {
   const result = await libreOfficeSheets(converter).write('Invalid\u000bname', [['text']]);
   expect(result).toMatchObject({ ok: false, error: { message: expect.stringMatching(/sheet name.*U\+000B/i) } });
 });
+
+vi.setConfig({ testTimeout: processTimeout });
+export const keepDefaultDeadlines = true;

@@ -139,3 +139,6 @@ test('a cold SearchAllDeals and full open share the portfolio record reads', asy
     }
   }, async (options) => { input = await seedCatalogPortfolio(options); });
 }, processTimeout);
+
+vi.setConfig({ testTimeout: processTimeout });
+export const keepDefaultDeadlines = true;

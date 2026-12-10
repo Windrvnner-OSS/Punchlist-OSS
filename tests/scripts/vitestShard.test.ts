@@ -1,11 +1,11 @@
 // @vitest-environment node
 import { processTimeout } from '../deadlines';
-import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
+import { projectResults, writeVitestProjectFixture } from './vitestProjectFixture';
 import { shardOf } from '../../scripts/test-shard.mjs';
 import unitTimes from '../unit-times.json' with { type: 'json' };
 
@@ -26,34 +26,16 @@ const files = [
 ];
 
 function runShard(root: string, index: number) {
-  const gateDir = `out/gate/ci-unit-${index}`;
-  execFileSync(process.execPath, [
-    path.join(repo, 'node_modules/vitest/vitest.mjs'), 'run', '--config', path.join(repo, 'vitest.config.ts'),
-    '--shard', `${index}/${indices.length}`, '--globals', '--maxWorkers', '1',
-  ], {
-    cwd: root,
-    env: {
-      ...process.env, PUNCHLIST_GATE_DIR: gateDir, PUNCHLIST_LIVE: '', PUNCHLIST_AI_CHECK: '', PUNCHLIST_AI_KEY: '',
-    },
-    timeout: 10_000,
-    stdio: 'pipe',
-  });
-  const report = JSON.parse(fs.readFileSync(path.join(root, gateDir, 'vitest.json'), 'utf8')) as {
-    testResults: { name: string }[];
-  };
-  return report.testResults.map(({ name }) => path.relative(root, name).split(path.sep).join('/')).sort();
+  return projectResults(root, repo, `out/gate/ci-unit-${index}`, ['--shard', `${index}/${indices.length}`]);
 }
 
-it('discovers every file exactly once across three time-balanced CI shards', () => {
+it('discovers every file exactly once across three time-balanced CI shards', async () => {
   const root = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'vitest-shard-'));
   try {
-    for (const name of files) {
-      const file = path.join(root, name);
-      fs.mkdirSync(path.dirname(file), { recursive: true });
-      fs.writeFileSync(file, '// @vitest-environment node\ntest("fixture", () => {});\n');
-    }
+    writeVitestProjectFixture(root, repo, files);
 
-    const shards = indices.map((index) => runShard(root, index));
+    const shards = [];
+    for (const index of indices) shards.push(await runShard(root, index));
     expect(measured[untimed]).toBeUndefined();
     expect(shards.flat().sort()).toEqual([...files].sort());
     const times = Object.fromEntries(files.map((name) => [name, measured[name] ?? unitTimes.medianMs]));
@@ -66,3 +48,6 @@ it('discovers every file exactly once across three time-balanced CI shards', () 
     fs.rmSync(root, { recursive: true, force: true });
   }
 }, processTimeout);
+
+vi.setConfig({ testTimeout: processTimeout });
+export const keepDefaultDeadlines = true;

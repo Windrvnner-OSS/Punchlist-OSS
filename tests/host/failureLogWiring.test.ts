@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
 import { ListFailures } from '../../src/app/actions/readFailures';
 import { recordFailure } from '../../src/app/failureLog';
 import { withCatalogHost } from './dispatchCatalogFixture';
@@ -15,3 +15,6 @@ test('a failure recorded on a running host is listed, and the preferences never 
     expect(store.services.local.read('failure-log')).toBeNull();
   });
 }, processTimeout);
+
+vi.setConfig({ testTimeout: processTimeout });
+export const keepDefaultDeadlines = true;

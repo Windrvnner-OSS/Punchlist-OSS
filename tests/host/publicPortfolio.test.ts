@@ -154,3 +154,6 @@ test('two hosted peers read durable edits, deletion, and Undo at portfolio scale
     await Promise.all([created.close(), home.close()]);
   }
 }, processTimeout);
+
+vi.setConfig({ testTimeout: processTimeout });
+export const keepDefaultDeadlines = true;

@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
 import { ok, resultValue } from '../../src/domain/result';
 import { resolveInstall } from '../../src/host/install';
 import { SHARED_FOLDER } from '../../src/host/platform';
@@ -182,3 +182,6 @@ test('a candidate removed before the reply is sent is not recreated or selected'
     expect(install.places().sharedPath).toBe(folder);
   });
 }, processTimeout);
+
+vi.setConfig({ testTimeout: processTimeout });
+export const keepDefaultDeadlines = true;

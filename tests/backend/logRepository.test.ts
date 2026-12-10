@@ -2168,3 +2168,6 @@ it('peekAll returns null for a deal it cannot read and the links just written ot
   const reader = pc('Reading PC', 'tester', shared).repo;
   expect(reader.peekAll?.(kind, dealId)).toBeNull();
 });
+
+vi.setConfig({ testTimeout: processTimeout });
+export const keepDefaultDeadlines = true;

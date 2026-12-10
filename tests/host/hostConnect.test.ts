@@ -19,7 +19,6 @@ import type { connectOrStart } from '../../src/host/connect';
 import { buildHostFixture } from './buildHostFixture';
 import { hostConnectFixturePlugin } from './hostConnectBuildFixture';
 import { rawPublicHello, waitForQuietPublicPeerToClose } from './publicHelloFixture';
-
 import { processTimeout } from './hostLifecycleHarness';
 import { noted } from '../../src/ports/errorNotes';
 
@@ -55,7 +54,6 @@ async function buildPair(name: string, outside: boolean) {
   const { pathToFileURL } = await import('node:url');
   return (await import(/* @vite-ignore */ pathToFileURL(path.join(outDir, 'connect.mjs')).href)).connectOrStart;
 }
-
 beforeAll(async () => {
   await fs.mkdir('out', { recursive: true });
   output = await fs.mkdtemp(path.resolve('out/host-connect-'));
@@ -511,3 +509,5 @@ test('inherited IPC is bootstrap-only and explicit shutdown releases the reserva
   const replacement = await listenLocal(endpoint, (peer) => peer.destroy());
   await replacement.close();
 }, processTimeout);
+vi.setConfig({ testTimeout: processTimeout, hookTimeout: processTimeout });
+export const keepDefaultDeadlines = true;

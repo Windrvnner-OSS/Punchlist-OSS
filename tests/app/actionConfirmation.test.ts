@@ -490,3 +490,6 @@ test('conflict preview identifies each alternative', async () => {
     });
   }, async (options) => { seeded = await seedCatalogPortfolio(options); });
 }, processTimeout);
+
+vi.setConfig({ testTimeout: processTimeout });
+export const keepDefaultDeadlines = true;

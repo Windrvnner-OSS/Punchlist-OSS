@@ -199,3 +199,6 @@ test('the provider harness does not follow a redirect even to another loopback p
   expect(requests.length).toBeGreaterThan(0);
   expect(new Set(requests)).toEqual(new Set(['/v1/models']));
 }, processTimeout);
+
+vi.setConfig({ testTimeout: processTimeout, hookTimeout: processTimeout });
+export const keepDefaultDeadlines = true;

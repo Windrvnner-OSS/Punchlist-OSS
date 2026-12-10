@@ -328,3 +328,6 @@ it('startOwned destroys peers by default', async () => {
     await owner.close();
   }
 }, processTimeout);
+
+vi.setConfig({ testTimeout: processTimeout, hookTimeout: processTimeout });
+export const keepDefaultDeadlines = true;

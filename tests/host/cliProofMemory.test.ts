@@ -2,7 +2,7 @@
 // The proof (#1739), deal memory and the line edits a person makes from it.
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import path from 'node:path';
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
 import { buildProofProgram, profile, stopHostsUnder, until } from '../cli/proof/program';
 import { done, startTeam } from '../cli/proof/team';
 import { pdf, put } from '../e2e/kit';
@@ -72,3 +72,6 @@ test('first ingestion writes a sourced party to deal memory', async () => {
     rmSync(root, { recursive: true, force: true });
   }
 }, processTimeout);
+
+vi.setConfig({ testTimeout: processTimeout });
+export const keepDefaultDeadlines = true;

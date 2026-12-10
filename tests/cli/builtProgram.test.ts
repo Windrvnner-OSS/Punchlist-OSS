@@ -3,7 +3,7 @@ import { execFile, spawn } from 'node:child_process';
 import { closeSync, existsSync, mkdirSync, openSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { promisify } from 'node:util';
-import { afterAll, beforeAll, expect, test } from 'vitest';
+import { afterAll, beforeAll, expect, test, vi } from 'vitest';
 import manifest from '../../package.json';
 // @ts-expect-error The builder is a standalone JavaScript script.
 import { buildCli } from '../../scripts/cli-build.mjs';
@@ -282,3 +282,6 @@ test('--version works beside other words and flags', async () => {
   const result = await punchlist(fixture().home, 'deals', '--version', '--format', 'json');
   expect(result).toMatchObject({ code: 0, stdout: `${manifest.version}\n`, stderr: '' });
 }, processTimeout);
+
+vi.setConfig({ testTimeout: processTimeout, hookTimeout: processTimeout });
+export const keepDefaultDeadlines = true;

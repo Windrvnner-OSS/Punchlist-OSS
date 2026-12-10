@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { noted } from '../../src/ports/errorNotes';
 import { processTimeout } from '../deadlines';
 import { captureProviderCli } from './providerProcess';
@@ -32,3 +32,6 @@ it('reports an aborted provider command only after the child has closed', async 
     await watched;
   }
 }, processTimeout);
+
+vi.setConfig({ testTimeout: processTimeout });
+export const keepDefaultDeadlines = true;

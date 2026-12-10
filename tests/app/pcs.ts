@@ -42,8 +42,7 @@ export async function syncHeld(...pcs: PC[]) {
 }
 
 export async function syncAll(...pcs: PC[]) {
-  carry(...pcs.map(({ shared }) => shared));
-  for (const pc of pcs) await pc.store.refreshSync();
+  await syncHeld(...pcs);
   await Promise.all(pcs.map((pc) => pc.drain()));
 }
 /** a deal with one question and one finding on A, opened on B (and C) as well */

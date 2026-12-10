@@ -96,3 +96,6 @@ it('keeps what the converter said on its error stream when it fails', async () =
     }
   });
 }, processTimeout);
+
+vi.setConfig({ testTimeout: processTimeout });
+export const keepDefaultDeadlines = true;

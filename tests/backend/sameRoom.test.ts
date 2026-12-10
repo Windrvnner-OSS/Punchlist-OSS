@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { describe, it, expect, afterAll } from 'vitest';
+import { describe, it, expect, afterAll, vi } from 'vitest';
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
 import { nodeDocuments, docIdFor, hashBytes, type DocRecord } from '../../src/backend/documents';
 import { nodeFolder } from '../../src/backend/nodeFolder';
@@ -135,3 +135,6 @@ describe('sameRoom on real folders', { timeout: processTimeout }, () => {
     void vdr;
   });
 });
+
+vi.setConfig({ testTimeout: processTimeout });
+export const keepDefaultDeadlines = true;

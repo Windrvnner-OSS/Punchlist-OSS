@@ -171,3 +171,6 @@ describe('a Q&A log update while responses are typed in the app (#40)', () => {
       .toEqual([`1,${text(1)},Answer 1 revised by the lender`, `10,${text(10)},Answer 10 revised by the lender`]);
   }, processTimeout);
 });
+
+vi.setConfig({ testTimeout: processTimeout });
+export const keepDefaultDeadlines = true;

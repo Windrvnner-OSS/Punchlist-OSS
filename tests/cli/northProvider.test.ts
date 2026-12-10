@@ -2,7 +2,7 @@
 import { processTimeout } from '../deadlines';
 import { writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
 import { pdf } from '../backend/docsKit';
 import { northStandIn } from '../backend/northStandIn';
 import { goodReply, retrySettings, runProviderFailures } from './providerFailures';
@@ -174,3 +174,6 @@ test('North native tools continue the conversation and receive their correlated 
     await north.close();
   }
 }, processTimeout);
+
+vi.setConfig({ testTimeout: processTimeout });
+export const keepDefaultDeadlines = true;

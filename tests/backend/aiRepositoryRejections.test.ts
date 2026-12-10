@@ -91,7 +91,7 @@ it.each(['rejected', 'failed result'] as const)('reports a %s read in reassessme
       return list(kind, dealId);
     });
     // the answered questions are read through the repository's own lookup, which a real repository provides
-    vi.spyOn(repo, 'draftAnswerCandidates').mockImplementation(() => failedRead(mode) as never);
+    vi.spyOn(repo, 'draftAnswerCandidates').mockImplementation(() => failedRead(mode));
     await expect(ai.reassess({ dealId: 'd1', findingId: 'f_0' })).resolves.toMatchObject({
       ok: false, error: { message: unavailable },
     });

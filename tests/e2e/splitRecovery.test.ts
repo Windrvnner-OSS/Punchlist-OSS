@@ -1,6 +1,6 @@
 // @vitest-environment node
 import fs from 'node:fs';
-import { afterAll, expect, it } from 'vitest';
+import { afterAll, expect, it, vi } from 'vitest';
 import { control } from '../../src/control';
 import { resultValue } from '../../src/domain/result';
 import { processTimeout } from '../deadlines';
@@ -88,3 +88,6 @@ it('6. sync paused through the lapse stops the laptop and reports the outcome wh
     expect(resultValue(await p.B.backend.ai.checked!(p.dealId)).ended).toBeUndefined();
   } finally { await p.close(); }
 }, processTimeout);
+
+vi.setConfig({ testTimeout: processTimeout, hookTimeout: processTimeout });
+export const keepDefaultDeadlines = true;

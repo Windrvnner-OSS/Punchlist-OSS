@@ -2,7 +2,7 @@
 // The proof (#1739), the linked Q&A log, the model, and a deal's place among a person's deals.
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import path from 'node:path';
-import { afterAll, beforeAll, expect, test } from 'vitest';
+import { afterAll, beforeAll, expect, test, vi } from 'vitest';
 import { hasHostOffice } from './hostWorkData';
 import { buildProofProgram, profile, stopHostsUnder, until } from '../cli/proof/program';
 import { approved, done, startTeam, writeDataRoom, type Pc } from '../cli/proof/team';
@@ -55,3 +55,6 @@ office('the model is set and the deal can be left, joined and deleted', async ()
   expect(typed.code, typed.out).toBe(0);
   expect(done(await pc.json('deals')).items).toEqual([]);
 }, processTimeout);
+
+vi.setConfig({ testTimeout: processTimeout, hookTimeout: processTimeout });
+export const keepDefaultDeadlines = true;

@@ -223,3 +223,6 @@ describe('the command that starts LibreOffice', () => {
     expect(fs.existsSync(marker)).toBe(true);
   });
 });
+
+vi.setConfig({ testTimeout: processTimeout });
+export const keepDefaultDeadlines = true;

@@ -474,3 +474,6 @@ it('blocks a needs-flush name until retirement after a different physical copy p
   adapter.poll();
   expect(read).toHaveBeenCalledWith(target);
 });
+
+vi.setConfig({ testTimeout: processTimeout });
+export const keepDefaultDeadlines = true;

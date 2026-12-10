@@ -112,3 +112,6 @@ test('a write cut short is listed as interrupted, then retried, and another is d
   expect(done(await pc.json('questions', '--deal', '1')).items.find((row: { id: string }) => row.id === asked[1].id))
     .toMatchObject({ response: 'Second' });
 }, processTimeout);
+
+vi.setConfig({ testTimeout: processTimeout, hookTimeout: processTimeout });
+export const keepDefaultDeadlines = true;

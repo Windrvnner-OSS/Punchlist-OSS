@@ -6,7 +6,7 @@
 import { stopCut } from '../../src/backend/stopCut';
 import fs from 'node:fs';
 import path from 'node:path';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import { defineAction } from '../../src/app/action';
 import { CreateDeal } from '../../src/app/commands/deals';
@@ -112,3 +112,6 @@ it('the host stop ends a waiting request and the runtime work before the host wa
   expect(runtime.backend.stopping.aborted).toBe(true);
   await host.close();
 });
+
+vi.setConfig({ testTimeout: processTimeout });
+export const keepDefaultDeadlines = true;

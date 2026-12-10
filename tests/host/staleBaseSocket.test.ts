@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
 import { resultValue } from '../../src/domain/result';
 import {
   buildFixture, cleanFixture, fixture, fixtureConnector, processHost, processTimeout, seed,
@@ -35,3 +35,6 @@ test('an edit made from an old read is refused through the socket, and the curre
     cleanFixture(enabled);
   }
 }, processTimeout);
+
+vi.setConfig({ testTimeout: processTimeout });
+export const keepDefaultDeadlines = true;

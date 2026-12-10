@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { rolldown } from 'rolldown';
-import { afterEach, beforeEach, expect, it } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { nodeFolder } from '../../src/backend/nodeFolder';
 import { processTimeout } from './hostLifecycleHarness';
 
@@ -91,3 +91,6 @@ it('replaces a file whole when a plain reader has opened the old value', () => {
   expect(fs.readFileSync(target, 'utf8')).toBe('new bytes');
   expect(fs.readdirSync(root)).toEqual(['shared.data']);
 }, processTimeout);
+
+vi.setConfig({ testTimeout: processTimeout });
+export const keepDefaultDeadlines = true;

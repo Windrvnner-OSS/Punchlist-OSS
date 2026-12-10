@@ -4,7 +4,7 @@
 // kept, the same command runs again, the failure log holds no stop, and `stop host` completes.
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import path from 'node:path';
-import { afterAll, beforeAll, expect, test } from 'vitest';
+import { afterAll, beforeAll, expect, test, vi } from 'vitest';
 import { buildProofProgram, profile, stopHostsUnder, until } from '../cli/proof/program';
 import { pdf, put } from '../e2e/kit';
 import { done, startTeam, type Pc } from '../cli/proof/team';
@@ -94,3 +94,6 @@ office('lookup can run again after its caller is interrupted', async () => {
 office('stop host completes after the interrupted draft and lookup', async () => {
   expect(done(await pc.json('stop', 'host'))).toEqual({ host: 'stopped' });
 });
+
+vi.setConfig({ testTimeout: processTimeout, hookTimeout: processTimeout });
+export const keepDefaultDeadlines = true;

@@ -2,7 +2,7 @@
 // Documents that arrive in a data room after the deal was indexed, end to end on the composed backend with real
 // folders and the stand-in model: a check finds them, a scan finds them, and the timer finds them.
 import { processTimeout } from '../deadlines';
-import { describe, it, expect, afterAll } from 'vitest';
+import { describe, it, expect, afterAll, vi } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
 import { tmp, put, pdf, pcApp, newDeal, until, untilIndexed, StandInService } from './kit';
@@ -274,3 +274,6 @@ describe('documents added to a data room after it was indexed', () => {
     } finally { stop(); docs.poll = realPoll; Object.assign(FOLDER_CHECK, was); await A.backend.idle(); await A.backend.close(); }
   }, processTimeout);
 });
+
+vi.setConfig({ testTimeout: processTimeout, hookTimeout: processTimeout });
+export const keepDefaultDeadlines = true;

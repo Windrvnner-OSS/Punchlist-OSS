@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { afterAll, beforeAll, expect, test } from 'vitest';
+import { afterAll, beforeAll, expect, test, vi } from 'vitest';
 import { connectLocal } from '../../src/host/localSocket';
 import { installIdentity, ownershipEndpoint } from '../../src/host/ownership';
 import { receivePublicHello } from '../../src/host/publicHello';
@@ -121,3 +121,6 @@ test('a stop saves a folder choice whose successful reply was still being sent',
     await host.close();
   }
 }, processTimeout);
+
+vi.setConfig({ testTimeout: processTimeout, hookTimeout: processTimeout });
+export const keepDefaultDeadlines = true;

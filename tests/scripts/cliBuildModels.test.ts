@@ -5,7 +5,7 @@ import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { zipSync } from 'fflate';
-import { expect, it, onTestFinished } from 'vitest';
+import { expect, it, onTestFinished, vi } from 'vitest';
 
 import { checkMeaningModels } from '../../scripts/check-meaning-models.mjs';
 // @ts-expect-error The builder is a standalone JavaScript script.
@@ -43,3 +43,6 @@ it('a build without the models option writes no model folder and needs no networ
   await buildCli(out, { realModel: false });
   expect(existsSync(join(out, 'meaning-models'))).toBe(false);
 }, processTimeout);
+
+vi.setConfig({ testTimeout: processTimeout });
+export const keepDefaultDeadlines = true;

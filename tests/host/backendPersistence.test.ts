@@ -203,3 +203,6 @@ it('reads the Q&A log stamp and settles its kept edits', async () => {
   if (contents.ok) expect(await qaLogs.stamp({ folder, file })).toEqual(ok(contents.value.stamp));
   expect(await qaLogs.settle!({ folder: tmp(), file: 'Log.csv', kept: [] })).toEqual(ok({ gone: [] }));
 }, processTimeout);
+
+vi.setConfig({ testTimeout: processTimeout });
+export const keepDefaultDeadlines = true;

@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { processTimeout } from '../deadlines';
 // @ts-expect-error the script is plain JavaScript
 import { addedFiles, addedText, branchRange } from '../../scripts/branch-commits.mjs';
@@ -151,3 +151,6 @@ describe('the branch commits', { timeout: processTimeout }, () => {
     expect(() => branchRange(dir)).toThrow(/git fetch .*origin \+refs\/heads\/main:refs\/remotes\/origin\/main/);
   });
 });
+
+vi.setConfig({ testTimeout: processTimeout });
+export const keepDefaultDeadlines = true;

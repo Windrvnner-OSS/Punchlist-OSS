@@ -2,7 +2,7 @@
 // A folder in the data room that this person may not open: nothing in it leaves the deal, and only the items whose own documents are in it wait, naming the folder. The real backend on real folders, one PC, at deal
 // scale; only the model is a stand-in. The tests run with every right, so the folder is closed by making the calls fail.
 import { processTimeout } from '../deadlines';
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { pcApp, newDeal } from './kit';
 import { N_ITEMS, N_DOCS, LIST, model, room, val, recs, saidLeft, close } from './awayKit';
 
@@ -31,3 +31,6 @@ describe('a folder in the data room that this person may not open', () => {
   }, processTimeout);
 
 });
+
+vi.setConfig({ testTimeout: processTimeout });
+export const keepDefaultDeadlines = true;

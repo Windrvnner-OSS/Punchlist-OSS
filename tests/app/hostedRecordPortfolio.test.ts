@@ -148,3 +148,6 @@ test('a portfolio hosted receipt removes only the imported issues list findings'
   });
 }, processTimeout);
 
+
+vi.setConfig({ testTimeout: processTimeout });
+export const keepDefaultDeadlines = true;

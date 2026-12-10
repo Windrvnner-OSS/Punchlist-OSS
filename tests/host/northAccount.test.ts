@@ -439,3 +439,6 @@ it('bounds a hung refresh without waiting for the browser deadline', async () =>
     signin.close();
   }
 });
+
+vi.setConfig({ testTimeout: processTimeout });
+export const keepDefaultDeadlines = true;

@@ -2,7 +2,7 @@
 import { processTimeout } from '../deadlines';
 import fs from 'node:fs';
 import path from 'node:path';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { newDeal, pcApp, pdf, put, StandInService, tmp } from './kit';
 import type { UsageEntry, UsageLine } from '../../src/ports/usage';
 import { isAgentAsk, itemsIn } from '../backend/reviewKit';
@@ -64,3 +64,6 @@ it('keeps the first pass tally on this PC and reports damaged lines after restar
     fs.rmSync(root, { recursive: true, force: true });
   }
 }, processTimeout);
+
+vi.setConfig({ testTimeout: processTimeout });
+export const keepDefaultDeadlines = true;

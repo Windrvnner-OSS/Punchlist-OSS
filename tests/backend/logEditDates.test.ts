@@ -1,6 +1,6 @@
 // Dates written into an .xlsx log as real dates, in the column's own date format: text
 // such as "2026-11-12" would not sort or filter as a date in Excel.
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { libreOfficeConverter } from '../../src/backend/convert';
@@ -60,3 +60,6 @@ describe('a date written into an .xlsx log', () => {
     expect(cellOf(r.xml, 'C2')).toBe(`<c r="C2" s="1"><v>${46338 - 1462}</v></c>`); expect(r.wrong).toBeNull();
   }, processTimeout);
 });
+
+vi.setConfig({ testTimeout: processTimeout });
+export const keepDefaultDeadlines = true;

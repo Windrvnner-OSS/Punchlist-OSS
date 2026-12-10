@@ -64,3 +64,6 @@ test.each(['typeName', 'approve'] as const)(
   },
   processTimeout,
 );
+
+vi.setConfig({ testTimeout: processTimeout });
+export const keepDefaultDeadlines = true;

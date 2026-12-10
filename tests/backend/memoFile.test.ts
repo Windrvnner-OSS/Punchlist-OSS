@@ -1,5 +1,5 @@
 // The deal memo made into a Word file and a PDF by LibreOffice, as the app does it.
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
 import { libreOfficeConverter } from '../../src/backend/convert';
 import { pdfText } from '../fixtures/pdfText';
@@ -55,3 +55,6 @@ describe.skipIf(!has)('the deal memo through LibreOffice', () => {
     if (!r.ok) expect(r.error.message).toMatch(/^Couldn’t make the deal memo: .+/);
   });
 });
+
+vi.setConfig({ testTimeout: processTimeout });
+export const keepDefaultDeadlines = true;

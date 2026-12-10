@@ -3,7 +3,7 @@
 // characters for the whole path) is added, indexed, read, searched, cited and converted like any other.
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { afterAll, beforeAll, expect, test } from 'vitest';
+import { afterAll, beforeAll, expect, test, vi } from 'vitest';
 import { hasHostOffice } from './hostWorkData';
 import { buildProofProgram, profile, stopHostsUnder, until } from '../cli/proof/program';
 import { done, startTeam, type Pc } from '../cli/proof/team';
@@ -79,3 +79,6 @@ office('the workbook under a long path is converted and read by sheet', async ()
     'Q&A', '--rows', '{"first":1,"last":3}', '--columns', '{"first":1,"last":3}', '--deal', '1'));
   expect(sheet).toMatchObject({ sheet: 'Q&A', rowCount: 6, columnCount: 3 });
 }, processTimeout);
+
+vi.setConfig({ testTimeout: processTimeout, hookTimeout: processTimeout });
+export const keepDefaultDeadlines = true;

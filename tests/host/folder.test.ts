@@ -481,3 +481,6 @@ it('closes an unready backend before restoring the saved folder', async () => {
     await keeper.drain();
   }
 }, processTimeout);
+
+vi.setConfig({ testTimeout: processTimeout });
+export const keepDefaultDeadlines = true;

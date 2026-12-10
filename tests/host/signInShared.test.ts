@@ -186,3 +186,6 @@ test.each(['login', 'disconnect', 'shutdown'] as const)('a refused socket reques
     }
   });
 }, processTimeout);
+
+vi.setConfig({ testTimeout: processTimeout, hookTimeout: processTimeout });
+export const keepDefaultDeadlines = true;

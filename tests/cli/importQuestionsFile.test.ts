@@ -5,7 +5,7 @@ import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { PassThrough } from 'node:stream';
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
 import { describeCatalog } from '../../src/app/catalog';
 import { createCatalogSession } from '../../src/app/dispatchCatalog';
 import { dealQuestions } from '../../src/app/state';
@@ -66,3 +66,6 @@ test('import questions -f reads the staged file on the host and imports it after
   expect(sent).toHaveLength(QUESTIONS);
   peer.dispose();
 }, processTimeout);
+
+vi.setConfig({ testTimeout: processTimeout });
+export const keepDefaultDeadlines = true;

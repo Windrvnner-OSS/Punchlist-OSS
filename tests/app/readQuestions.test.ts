@@ -1,6 +1,7 @@
 // ListQuestions and GetQuestion: a deal's questions, read by number or id on a 2,000 question deal (#1616).
 import { describe, expect, it } from 'vitest';
 import { GetQuestion, ListQuestions } from '../../src/app/actions/readQuestions';
+import { paged } from '../../src/app/actions/reads';
 import { SetResponse } from '../../src/app/commands/questions';
 import { CATALOG } from '../fixtures/catalogEntries';
 import { dealQuestions } from '../../src/app/state';
@@ -98,4 +99,25 @@ describe('ListQuestions', () => {
     const updated = await list(1);
     expect(updated.ok && updated.value.items[0].response).toBe('Still awaiting the signature.');
   });
+});
+
+it('reads only the requested indices of a deal-sized projection', async () => {
+  const { made, dealId } = await large();
+  const rows = dealQuestions(made.store.get(), dealId);
+  expect(rows).toHaveLength(2000);
+  const indices: number[] = [];
+  const observed = new Proxy(rows, {
+    get(target, key, receiver) {
+      if (typeof key === 'string' && /^\d+$/.test(key)) indices.push(Number(key));
+      return Reflect.get(target, key, receiver);
+    },
+  });
+  const middle = paged(observed, 41, 25);
+  expect(middle).toMatchObject({ page: 41, pages: 80, total: 2000 });
+  expect(middle.items.map(({ id }) => id)).toEqual(rows.slice(1000, 1025).map(({ id }) => id));
+  expect(indices).toHaveLength(25);
+  expect(indices).toEqual(Array.from({ length: 25 }, (_, index) => index + 1000));
+  indices.length = 0;
+  expect(paged(observed, 81, 25)).toEqual({ items: [], page: 81, pages: 80, total: 2000 });
+  expect(indices).toEqual([]);
 });

@@ -2,7 +2,7 @@
 // A data room that cannot be reached for a while: its documents stay the deal's, and no check is taken as complete
 // on the part that could be read. The real backend on real folders, one PC, at deal scale; only the model is a stand-in.
 import { processTimeout } from '../deadlines';
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { pcApp, newDeal } from './kit';
 import { N_ITEMS, N_DOCS, LIST, model, room, drop, back, val, recs, tally, saidLeft } from './awayKit';
 
@@ -44,3 +44,6 @@ describe('a data room that cannot be reached for a while', () => {
     await B.backend.close();
   }, processTimeout);
 });
+
+vi.setConfig({ testTimeout: processTimeout });
+export const keepDefaultDeadlines = true;

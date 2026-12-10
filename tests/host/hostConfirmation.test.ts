@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { randomUUID } from 'node:crypto';
-import { afterAll, beforeAll, expect, test } from 'vitest';
+import { afterAll, beforeAll, expect, test, vi } from 'vitest';
 import { ulidIds } from '../../src/adapters/runtime';
 import { composeBackend } from '../../src/backend/compose';
 import { Operation, Question, type Finding } from '../../src/domain/model';
@@ -495,3 +495,6 @@ test('Undo from a second peer takes back an import and refuses after a later edi
     await host.close();
   }
 }, processTimeout);
+
+vi.setConfig({ testTimeout: processTimeout, hookTimeout: processTimeout });
+export const keepDefaultDeadlines = true;

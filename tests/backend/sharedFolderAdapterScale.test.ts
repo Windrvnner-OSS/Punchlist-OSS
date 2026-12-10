@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { publishedName, readSealedSave, sealSave } from '../../src/backend/sealedSave';
 import { SharedFolderAdapter } from '../../src/backend/sharedFolderAdapter';
 import { documentJournal } from '../../src/backend/documentJournal';
@@ -126,3 +126,6 @@ it('compares a 2,000-document pass with the existing journal on equivalent obser
     expect(measured.report('sealed document boundary').reads).toBe(2_000);
   },
 );
+
+vi.setConfig({ testTimeout: processTimeout });
+export const keepDefaultDeadlines = true;

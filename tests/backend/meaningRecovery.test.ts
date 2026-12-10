@@ -237,3 +237,6 @@ it.each(['medium', 'small'] as const)('keeps the serving file on an empty listin
     ok: true, value: new Map([[ids[0], 1]]),
   });
 });
+
+vi.setConfig({ testTimeout: processTimeout });
+export const keepDefaultDeadlines = true;

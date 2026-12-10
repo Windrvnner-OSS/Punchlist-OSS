@@ -90,3 +90,6 @@ test('Hosted Draft All, Stop and Apply Unresolved preserve unrelated portfolio r
   }, async (options) => { input = await seedCatalogPortfolio(options); });
 }, processTimeout);
 
+
+vi.setConfig({ testTimeout: processTimeout });
+export const keepDefaultDeadlines = true;

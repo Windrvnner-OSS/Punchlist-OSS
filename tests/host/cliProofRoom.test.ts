@@ -2,7 +2,7 @@
 // The proof (#1739), the data room side: deals, folders, documents, draft families and search, by commands alone.
 import { mkdirSync, mkdtempSync, renameSync, rmSync } from 'node:fs';
 import path from 'node:path';
-import { afterAll, beforeAll, expect, test } from 'vitest';
+import { afterAll, beforeAll, expect, test, vi } from 'vitest';
 import { buildProofProgram, profile, stopHostsUnder, until } from '../cli/proof/program';
 import { approved, done, startTeam, writeDataRoom, type Pc } from '../cli/proof/team';
 import { pdf, put } from '../e2e/kit';
@@ -88,3 +88,6 @@ test('a file is attached, folders are added, removed, restored and located, and 
 
   done(await pc.json('scan', 'docs', '--deal', '1'));
 }, processTimeout);
+
+vi.setConfig({ testTimeout: processTimeout, hookTimeout: processTimeout });
+export const keepDefaultDeadlines = true;

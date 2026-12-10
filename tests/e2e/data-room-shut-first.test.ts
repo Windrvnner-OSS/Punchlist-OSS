@@ -3,7 +3,7 @@
 // check counts as complete until it opens and is read. Its own file: two checks of 2,000 items each are as much as one test
 // file's memory holds. The real backend on real folders, one PC; only the model is a stand-in.
 import { processTimeout } from '../deadlines';
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { pcApp, newDeal, untilIndexed } from './kit';
 import { N_DOCS, LIST, model, room, val, recs, close } from './awayKit';
 
@@ -26,3 +26,6 @@ describe('a folder in the data room closed from the first indexing', () => {
     await A.backend.close();
   }, processTimeout);
 });
+
+vi.setConfig({ testTimeout: processTimeout });
+export const keepDefaultDeadlines = true;

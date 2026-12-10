@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { processTimeout } from '../deadlines';
 import fs from 'node:fs';
-import { afterAll, expect, it } from 'vitest';
+import { afterAll, expect, it, vi } from 'vitest';
 import { aiOf, allEnded, logOf, pair, roots, until } from './splitKit';
 
 afterAll(() => {
@@ -46,3 +46,6 @@ it('follows a document indexed on a joining PC during the first round', async ()
     expect(logOf(p.sync.A, p.dealId).some((line) => line.due?.by === p.B.backend.installId)).toBe(true);
   } finally { await p.close(); }
 }, processTimeout);
+
+vi.setConfig({ testTimeout: processTimeout, hookTimeout: processTimeout });
+export const keepDefaultDeadlines = true;

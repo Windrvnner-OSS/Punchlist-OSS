@@ -266,3 +266,6 @@ it('an .xlsx log’s kept edit beside an .ods log of the same name is the .xlsx 
     fs.rmSync(folder, { recursive: true, force: true });
   }
 });
+
+vi.setConfig({ testTimeout: processTimeout });
+export const keepDefaultDeadlines = true;

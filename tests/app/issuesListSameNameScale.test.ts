@@ -13,12 +13,16 @@ import { syncAll } from './pcs';
 import { PC, LIST, twoPcs, pc, findingsOf, DOC, points } from './issuesListTwoPcsKit';
 
 // a revised list counsel sends under the same file name is its own list. A list is known by its file's id, which every
-// PC makes from the file's bytes, so all PCs agree on it, and removing one list never takes the other's findings or marks.
+// PC makes from the file's bytes, so all PCs agree on it, and removing one list never takes the other's findings or
+// marks.
 describe('two issues lists saved under the same file name, on three PCs, at 2,000 points', () => {
   const N = 2000, JOINED = 500;
   const FIRST = 'doc_first14', REVISED = 'doc_revised16';
-  const first = () => Array.from({ length: N }, (_, k) => ({ n: String(k + 1), text: `Point ${k + 1} as counsel first wrote it.`, title: `First ${k + 1}`, workstream: 'Legal' }));
-  // the revised list: its first 500 points repeat the first list's (the model joins them to those findings), the rest are new
+  const first = () => Array.from({ length: N },
+    (_, k) => ({ n: String(k + 1), text: `Point ${k + 1} as counsel first wrote it.`, title: `First ${k + 1}`,
+    workstream: 'Legal' }));
+  // the revised list: its first 500 points repeat the first list's (the model joins them to those findings), the rest
+  // are new
   const revised = (findings: Finding[]) => {
     const byText = new Map(findings.map((finding) => [finding.body[0], finding.id]));
     return Array.from({ length: N }, (_, index) => {
@@ -31,7 +35,11 @@ describe('two issues lists saved under the same file name, on three PCs, at 2,00
       };
     });
   };
-  const lists = (p: PC, dealId: string) => listsOf(p.store.get(), dealId).map((l) => ({ doc: l.doc, list: l.list, made: l.made.length, joined: l.joined.length, kept: l.kept, twin: l.twin })).sort((x, y) => x.doc.localeCompare(y.doc));   // in the order they were brought in, which this test's clocks don't set
+  const lists = (p: PC, dealId: string
+    ) => listsOf(p.store.get(), dealId).map(
+    (l) => ({ doc: l.doc, list: l.list, made: l.made.length, joined: l.joined.length, kept: l.kept, twin: l.twin
+    })).sort((x, y) => x.doc.localeCompare(y.doc));
+  // in the order they were brought in, which this test's clocks don't set
   const marksOf = (f: Finding) => (f.onLists ?? []).map((m) => m.doc).sort().join(' ');
 
   describe('each import is its own list on every PC, and Remove takes back only the one chosen, with one Undo',
@@ -202,8 +210,11 @@ describe('two issues lists saved under the same file name, on three PCs, at 2,00
   it('the same file saved under another name on each PC is one list, with nothing to choose', async () => {
     const { a, b, dealId } = await twoPcs();
     await a.store.dispatch(ImportIssuesList, { dealId, doc: DOC, list: 'Issues list (Nov 14).pdf', points: points() });
-    await b.store.dispatch(ImportIssuesList, { dealId, doc: DOC, list: 'Issues list (Nov 14) (1).pdf', points: points() });
+    await b.store.dispatch(ImportIssuesList,
+      { dealId, doc: DOC, list: 'Issues list (Nov 14) (1).pdf', points: points() });
     await syncAll(a, b); await syncAll(a, b);
-    for (const p of [a, b]) { expect(findingsOf(p, dealId).length).toBe(40); expect(Object.keys(p.store.get().conflicts)).toEqual([]); expect(listsOf(p.store.get(), dealId).length).toBe(1); }
+    for (const p of [a, b]) { expect(findingsOf(p, dealId).length).toBe(40);
+    expect(Object.keys(p.store.get().conflicts)).toEqual([]);
+    expect(listsOf(p.store.get(), dealId).length).toBe(1); }
   });
 });

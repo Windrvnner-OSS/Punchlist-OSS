@@ -3,7 +3,7 @@
 // that is gone refuses a run and accepts a dismissal. The notices themselves are made in tests/host/notices.test.ts.
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import path from 'node:path';
-import { afterAll, beforeAll, expect, test } from 'vitest';
+import { afterAll, beforeAll, expect, test, vi } from 'vitest';
 import { buildProofProgram, profile, stopHostsUnder } from '../cli/proof/program';
 import { done, startTeam, writeDataRoom } from '../cli/proof/team';
 import { processTimeout } from './hostLifecycleHarness';
@@ -32,3 +32,6 @@ test('a notice that is gone is dismissed quietly and refuses to run', async () =
   const malformed = await pc.run(['run', 'notices', 'not-an-id']);
   expect(malformed.code).toBe(1);
 }, processTimeout);
+
+vi.setConfig({ testTimeout: processTimeout, hookTimeout: processTimeout });
+export const keepDefaultDeadlines = true;

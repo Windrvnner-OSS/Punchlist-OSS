@@ -16,7 +16,8 @@ import { resultValue } from '../../src/domain/result';
 import { emptyDeal, make } from '../app/dealKit';
 import { deferred } from '../fixtures/deferred';
 import { noted } from '../../src/ports/errorNotes';
-import { root, fixture, searches, WORKER_TIMEOUT, buildWorker, start, batches, waitForEncode, releaseEncode } from './meaningWorkerKit';
+import { root, fixture, searches, WORKER_TIMEOUT, buildWorker, start, batches, waitForEncode, releaseEncode
+  } from './meaningWorkerKit';
 
 test('settles waiting requests after worker exit and restarts on the next request', async () => {
   const { search, spawn } = start('exit', 1);
@@ -52,7 +53,7 @@ test('a rank that exhausts its restart budget leaves later calls free to share a
   expect(spawn).toHaveBeenCalledTimes(3);
 });
 
-test('a silent worker times out overlapping requests and leaves the next call free to restart', async () => {
+async function checkSilentWorker() {
   const { search, gate, spawn } = start('deadline', 0, 300);
   const docs = ['first', 'second', 'second'];
   const rank = search.rank('deal', 'hold', docs);
@@ -67,7 +68,17 @@ test('a silent worker times out overlapping requests and leaves the next call fr
   expect(spawn).toHaveBeenCalledTimes(1);
   await expect(search.needs('deal', 'first')).resolves.toBe(true);
   expect(spawn).toHaveBeenCalledTimes(2);
-}, 1_500);
+}
+
+test('a silent worker times out overlapping requests and leaves the next call free to restart', async () => {
+  const deadline = AbortSignal.timeout(1500);
+  const timedOut = new Promise<never>((_resolve, reject) => {
+    deadline.addEventListener('abort', () => {
+      reject(new Error('The silent worker did not time out and restart within 1500 ms', { cause: deadline.reason }));
+    }, { once: true });
+  });
+  await Promise.race([checkSilentWorker(), timedOut]);
+});
 
 test('pull acknowledgments keep a long stream and its queued cover alive', async () => {
   vi.useFakeTimers();

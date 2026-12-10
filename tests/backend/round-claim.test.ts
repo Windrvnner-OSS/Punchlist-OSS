@@ -352,3 +352,6 @@ it('ends its round for an older round of the same kind; the first pass goes on t
     await close();
   }
 });
+
+vi.setConfig({ testTimeout: processTimeout });
+export const keepDefaultDeadlines = true;

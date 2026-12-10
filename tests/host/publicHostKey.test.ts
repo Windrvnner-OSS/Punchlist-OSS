@@ -3,7 +3,7 @@ import { processTimeout } from '../deadlines';
 import { chmod, mkdir, mkdtemp, readFile, readdir, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, beforeEach, expect, test } from 'vitest';
+import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { resolveInstall, type Install } from '../../src/host/install';
 import { installIdentity } from '../../src/host/ownership';
 import { publishPublicHostKey, readPublicHostKey } from '../../src/host/publicHostKey';
@@ -80,3 +80,6 @@ if (process.platform === 'win32') {
     await expect(readPublicHostKey(install, installId)).rejects.toThrow(refused);
   }, processTimeout);
 }
+
+vi.setConfig({ testTimeout: processTimeout });
+export const keepDefaultDeadlines = true;

@@ -39,21 +39,32 @@ function countedSearchItems(deals: string[], texts: string[]) {
 }
 
 describe('checklist items appear in search (decisions, Checklist; #2)', () => {
-  it('an item is found by its wording under Checklist items, after Findings, and opens on its deal’s Checklist with the item open', async () => {
+  it(
+    'an item is found by its wording under Checklist items, after Findings, and opens on its deal’s ' +
+    'Checklist with the item open',
+    async () => {
     const A = pc('PC A', 'adoe'); await A.store.boot();
     const k = await deal(A, 'Proseware'); const o = await deal(A, 'Wingtip');
-    await bringIn(A.store, list('broad', '', ['Lease term runs at least five years past the PPA term', 'Landowner consents to the lender’s collateral assignment', 'Interconnection agreement is executed']));
-    await A.store.dispatch(SetItemsOff, { dealId: o, off: [itemId(o, 'Lease term runs at least five years past the PPA term')] });
-    await A.store.dispatch(CreateFinding, { dealId: k, title: 'Lease term is short of the PPA term', workstream: 'Legal' }, { quiet: true });
+    await bringIn(A.store, list('broad', '',
+      ['Lease term runs at least five years past the PPA term',
+      'Landowner consents to the lender’s collateral assignment', 'Interconnection agreement is executed']));
+    await A.store.dispatch(SetItemsOff,
+      { dealId: o, off: [itemId(o, 'Lease term runs at least five years past the PPA term')] });
+    await A.store.dispatch(CreateFinding,
+      { dealId: k, title: 'Lease term is short of the PPA term', workstream: 'Legal' }, { quiet: true });
     await A.store.dispatch(CreateQuestion, { dealId: k, text: 'Please confirm the lease term' }, { quiet: true });
     const found = allHits(A.store.get(), 'LEASE TERM');
     const count = (kind: HitKind) => found.filter((h) => h.kind === kind).length;
     expect([count('finding'), count('item'), count('question')]).toEqual([1, 2, 1]);
     const hits = found.filter((h) => h.kind === 'item');
-    expect(hits.map((h) => [h.title, h.where])).toEqual([['Lease term runs at least five years past the PPA term', 'Project Proseware'], ['Lease term runs at least five years past the PPA term', 'Project Wingtip']]);   // a turned-off item too, as its Checklist lists it
+    expect(hits.map((h) => [h.title, h.where])).toEqual(
+      [['Lease term runs at least five years past the PPA term', 'Project Proseware'],
+      ['Lease term runs at least five years past the PPA term', 'Project Wingtip']]);
+    // a turned-off item too, as its Checklist lists it
     const leaseItem = itemId(k, 'Lease term runs at least five years past the PPA term');
     expect(hits[0]).toMatchObject({ dealId: k, key: `item|${k}|${leaseItem}` });
-    expect(new Set(allHits(A.store.get(), 'lease term').map((h) => h.key)).size).toBe(4);    // the same wording in two deals is two hits, each its own key
+    expect(new Set(allHits(A.store.get(), 'lease term').map((h) => h.key)).size).toBe(4);
+    // the same wording in two deals is two hits, each its own key
     // the words in their order, as elsewhere in search
     expect(allHits(A.store.get(), 'collateral lender')).toEqual([]);
     expect(allHits(A.store.get(), 'inter-connection')).toEqual([]);
@@ -76,9 +87,14 @@ describe('checklist items appear in search (decisions, Checklist; #2)', () => {
 
   it('a keystroke across 10 deals of 2,000 items each stays quick', async ({ onTestFinished }) => {
     const A = pc('PC A', 'adoe'); await A.store.boot();
-    const deals: string[] = []; for (const n of ['Proseware', 'Wingtip', 'Trey', 'Alpine', 'Lucerne', 'Adventure Works', 'Coho', 'Munson', 'Yonder', 'Fourth Coffee']) deals.push(await deal(A, n));
+    const deals: string[] = [];
+    for (const n of ['Proseware', 'Wingtip', 'Trey', 'Alpine', 'Lucerne', 'Adventure Works', 'Coho', 'Munson',
+      'Yonder', 'Fourth Coffee']) deals.push(await deal(A, n));
     // the realistic list's 120 items, each asked of the parts of a project a lender's counsel splits them over
-    const parts = ['the array', 'the substation', 'the gen-tie', 'the battery yard', 'the O&M building', 'the access road', 'the laydown area', 'the collection system', 'the met stations', 'the switchyard', 'the inverter pads', 'the fencing', 'the drainage', 'the cable route', 'the water supply', 'the SCADA system', 'the spare parts store'];
+    const parts = ['the array', 'the substation', 'the gen-tie', 'the battery yard', 'the O&M building',
+      'the access road', 'the laydown area', 'the collection system', 'the met stations', 'the switchyard',
+      'the inverter pads', 'the fencing', 'the drainage', 'the cable route', 'the water supply',
+      'the SCADA system', 'the spare parts store'];
     const texts = parts.flatMap((p) => ITEMS.map((x) => `${x.t.replace(/[.;]$/, '')}, for ${p}`)).slice(0, 2000);
     const before = A.store.get();
     const counted = countedSearchItems(deals, texts);

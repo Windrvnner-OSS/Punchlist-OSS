@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { afterEach, expect, it } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
 import { closeWithin, saveSharedFolder } from '../../src/host/folderKeeper';
 import { inTouchWith, machineIdentity, placesFor, syncedFolders, teamFolders } from '../../src/host/platform';
 import { resolveInstall } from '../../src/host/install';
@@ -90,3 +90,6 @@ it('finds LibreOffice for an install: bundled in its home first, then installed,
   present.clear();
   expect(install().soffice()).toBeNull();
 });
+
+vi.setConfig({ testTimeout: processTimeout });
+export const keepDefaultDeadlines = true;

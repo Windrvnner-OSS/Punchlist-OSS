@@ -4,6 +4,9 @@ export interface Folder {
   size(name: string): number;
   modifiedAt?(name: string): number;
   read(name: string): string | null;
+  /** Open the file as usual, but omit unchanged bytes from a previously opened version. */
+  readChanged?(name: string, version?: string): { bytes: Buffer | null; version?: string } | undefined;
+  writeBytes?(name: string, bytes: Uint8Array): void;
   /** Whether the file is absent, empty, or ends with a newline, without reading its earlier bytes. */
   hasCompleteTail?(name: string): boolean;
   append(name: string, text: string): void;

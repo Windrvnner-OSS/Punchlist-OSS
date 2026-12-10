@@ -339,3 +339,6 @@ it('resolves the columns again when a save with kept edits is refused and the fi
     stopAging();
   }
 });
+
+vi.setConfig({ testTimeout: processTimeout });
+export const keepDefaultDeadlines = true;

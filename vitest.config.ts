@@ -17,11 +17,12 @@ const serialFiles = [
   'tests/backend/checklistImportAi.test.ts',
   'tests/backend/checklistComparisonScale.test.ts',
   'tests/backend/checklistGapQuestions.test.ts',
+  'tests/backend/checklistGapReplies.test.ts',
   'tests/backend/cut-off.test.ts',
   'tests/backend/searchRelevance.test.ts', // ranks 2,000 questions, about 90 seconds on its own
   'tests/host/localSocket.test.ts',
 ];
-export default defineConfig({ envDir: false, test: { environment: 'node',
+export default defineConfig({ envDir: false, test: { environment: 'node', runner: './tests/setup/deadlineRunner.ts',
   ...(gateDir ? { cache: false, projects: [
     {
       extends: true,

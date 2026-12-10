@@ -271,3 +271,6 @@ it('uses the current documents for cached check status and defers the end notice
     await ai.close();
   }
 });
+
+vi.setConfig({ testTimeout: processTimeout });
+export const keepDefaultDeadlines = true;

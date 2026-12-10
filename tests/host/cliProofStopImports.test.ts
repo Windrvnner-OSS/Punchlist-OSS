@@ -4,7 +4,7 @@
 // log holds no stop, and `stop host` completes.
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import path from 'node:path';
-import { afterAll, beforeAll, expect, test } from 'vitest';
+import { afterAll, beforeAll, expect, test, vi } from 'vitest';
 import { buildProofProgram, profile, stopHostsUnder } from '../cli/proof/program';
 import { approved, done, startTeam, writeDataRoom, type Pc } from '../cli/proof/team';
 import { qaWorkbook } from '../cli/proof/workbook';
@@ -133,3 +133,6 @@ office('an interrupted suggestion check frees the next suggestion check', async 
 office('stop host completes after the interrupted imports and checks', async () => {
   expect(done(await pc.json('stop', 'host'))).toEqual({ host: 'stopped' });
 });
+
+vi.setConfig({ testTimeout: processTimeout, hookTimeout: processTimeout });
+export const keepDefaultDeadlines = true;

@@ -3,7 +3,7 @@
 // whole pipeline. Nothing is seeded in process; every record is made by a command.
 import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import path from 'node:path';
-import { afterAll, beforeAll, expect, test } from 'vitest';
+import { afterAll, beforeAll, expect, test, vi } from 'vitest';
 import { buildProofProgram, profile, stopHostsUnder } from '../cli/proof/program';
 import { approved, done, startTeam, writeDataRoom, type Pc } from '../cli/proof/team';
 import { processTimeout } from './hostLifecycleHarness';
@@ -121,3 +121,4 @@ test('a finding is read, reviewed, edited, closed, refreshed, deleted and restor
   expect(done(await pc.json('findings', '--deal', '1')).items.map((row: { id: string }) => row.id)).toContain(found.id);
   expect(done(await pc.json('brief', '--deal', '1'))).toBeTruthy();
 }, processTimeout);
+vi.setConfig({ testTimeout: processTimeout, hookTimeout: processTimeout });

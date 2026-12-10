@@ -103,3 +103,6 @@ it('names the wait it was given when it times out', async () => {
   const pc = pcAnswering([running]);
   await expect(untilIndexed(pc, 'deal', 200, 'the office to index')).rejects.toThrow('the office to index');
 });
+
+vi.setConfig({ testTimeout: processTimeout });
+export const keepDefaultDeadlines = true;

@@ -76,3 +76,6 @@ test('an outside caller retries the write behind a public wrapper', async () => 
       .toEqual(ok({ kind: 'command', opId: operation.id }));
   }, async (options) => { input = await seed(options); }, repo.services);
 }, processTimeout);
+
+vi.setConfig({ testTimeout: processTimeout });
+export const keepDefaultDeadlines = true;

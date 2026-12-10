@@ -7,6 +7,7 @@ import { ImportQuestions } from '../../src/app/commands/importQuestions';
 import { MemoryLocal } from '../adapters/local';
 import { MemoryFailures } from '../adapters/failures';
 import { mockAi, mockDocuments, mockSession } from '../adapters/mocks';
+import { dealQuestionRows } from '../fixtures/dealQuestionRows';
 import { csvCodec } from '../../src/adapters/spreadsheet';
 import { prepareImport, suggestMapping } from '../../src/domain/importExport';
 import type { Question } from '../../src/domain/model';
@@ -71,13 +72,25 @@ export function open(d: Disk, local = new MemoryLocal(), clk = clock) {
   return { store, repo, answer, local, failures };
 }
 
-function portfolioRows(openOnes?: (i: number) => boolean) {
-  const entries = Array.from({ length: 2000 }, (_, i) => {
-    const question = `Question ${i + 1}: what is the position on item ${i * 7919 % 10007}?`;
-    const response = !openOnes || openOnes(i) ? '' : `"Answered in the data room, ${i}."`;
-    return `${i + 1},"${question}",${response}`;
-  });
-  return rowsFrom(['No.,Question,Response', ...entries].join('\n'));
+/** The held-notice proof uses distinct model replies as well as distinct imported questions. */
+export function usePortfolioDrafts(store: Store) {
+  const answers = new Map(dealQuestionRows(2000).map((row) => [row.text, row]));
+  const draft = store.services.ai.draft!;
+  store.services.ai.draft = async (input) => {
+    const original = await draft(input);
+    if (!original.ok || original.value.status !== 'found') return original;
+    const row = answers.get(input.questionText);
+    if (!row) throw new Error(`No fixture response for ${input.questionText}`);
+    return ok({ status: 'found' as const, text: row.response, sources: [row.source] });
+  };
+}
+
+function portfolioRows(openOnes?: (index: number) => boolean) {
+  const quote = (text: string) => `"${text.replaceAll('"', '""')}"`;
+  const entries = dealQuestionRows(2000).map(({ number, text, response, workstream }, index) => [
+    number, quote(text), !openOnes || openOnes(index) ? '' : quote(response), quote(workstream),
+  ].join(','));
+  return rowsFrom(['No.,Question,Response,Workstream', ...entries].join('\n'));
 }
 
 /** A deal of 2,000 questions on this PC; with `openOnes`, only those indices lack a response. */

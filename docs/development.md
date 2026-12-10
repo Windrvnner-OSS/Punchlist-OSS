@@ -164,20 +164,23 @@ The vendor-name test checks TypeScript strings and template text under `src/app`
 
 A separate assertion checks that model labels use generic tiers and keep the model IDs used for routing.
 
-Vitest uses its default test and hook deadlines. The static check runs
-`node scripts/test-deadline-sites.mjs` over the test sources and Vitest configuration, including in CI.
+Vitest uses its configured test and hook deadlines, including CLI overrides. The root custom runner checks
+the effective deadlines of collected tests and beforeAll and beforeEach hooks before any body can run.
+It rejects the offending file and reports its mismatches together. Filtered or skipped registrations are checked
+if Vitest collected them. A file that was not collected is not checked.
 
-- Tests that write deal-scale files to disk or start processes use `processTimeout` (`tests/deadlines.ts`,
-  60 seconds). If most tests in a file qualify, set it once with
-  `vi.setConfig({ testTimeout: processTimeout, hookTimeout: processTimeout })`.
-- Named lifecycle polls use `processWait` so they can report what was stuck before the outer deadline.
-  Do not multiply a timeout inline. Provider sign-in's 30-second poll is a wait for a specific result,
-  not a test deadline.
-- The paid, opt-in live provider proofs and the opt-in full embedding evaluation keep their existing
-  deadlines. The gate enumerates their exact sites by file and expression. They are not used in a plain run.
-- `scripts/test-deadline-held-allowance.json` caps legacy declarations in the test files held for
-  separate work (#2084, #2086, #2092, #2095, #2098). It lists only files with existing violations and only
-  their existing expressions and counts. Remove an entry when its deadline is removed.
+- Tests that write deal-scale files to disk or start processes use the shared `processTimeout` in
+  `tests/deadlines.ts`. Set it at file scope using
+  `vi.setConfig({ testTimeout: processTimeout, hookTimeout: processTimeout })` for the budgets that need it.
+  In a mixed file with existing explicit process budgets, put this setting at the end and export
+  `keepDefaultDeadlines = true`. That keeps default-budget tests and hooks unchanged, including nested ones.
+- `tests/setup/deadlineAllowances.json` caps existing held and opt-in budgets by root-relative file,
+  registration kind, numeric value and count. An expanded parameterized test counts once per row.
+  Remove held entries as #2084, #2086, #2092, #2095 and #2098 are addressed.
+- The runner cannot see afterAll, afterEach or around-hook deadlines, inner polls and timer races,
+  child process deadlines or CI job limits. Review those by hand, along with changes to the configured defaults.
+  Use named lifecycle polls with `processWait` so they can report what was stuck before the outer deadline.
+  The before-hook deadline uses Vitest's cleanup metadata. The runner probe detects changes to that metadata.
 
 Host-lifecycle tests (`tests/host/`) wait on the event that ends the step: a deferred promise resolved by the code
 under test, `once(child, 'exit')`, or a recorded handoff. They poll with `vi.waitFor(..., { timeout: processTimeout })`

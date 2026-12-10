@@ -50,3 +50,6 @@ it('keeps the saved folder generation while a refused replacement waits for roll
   }
 }, processTimeout);
 
+
+vi.setConfig({ testTimeout: processTimeout });
+export const keepDefaultDeadlines = true;

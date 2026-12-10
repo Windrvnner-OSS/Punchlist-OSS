@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { describe, it, expect, afterAll } from 'vitest';
+import { describe, it, expect, afterAll, vi } from 'vitest';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -65,3 +65,6 @@ describe('a clause on one page of a long agreement, in a room of 1,000 documents
     expect(found.length / sample.length).toBeLessThan(0.1);
   }, processTimeout);
 });
+
+vi.setConfig({ testTimeout: processTimeout, hookTimeout: processTimeout });
+export const keepDefaultDeadlines = true;

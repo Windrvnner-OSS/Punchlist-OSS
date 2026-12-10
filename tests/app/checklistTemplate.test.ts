@@ -190,3 +190,6 @@ it('keeps requests as written when one item\'s text is another item\'s earlier w
   expect(preview.ok && preview.value.items.map((item) => item.text))
     .toEqual(['Provide all executed leases.', 'Provide leases.']);
 });
+
+vi.setConfig({ testTimeout: processTimeout });
+export const keepDefaultDeadlines = true;

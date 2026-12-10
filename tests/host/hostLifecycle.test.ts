@@ -22,7 +22,6 @@ import './dispatchCatalog';
 import './dispatchCatalogConflicts';
 import './dispatchCatalogAdmission';
 import './dispatchCatalogConfirmation';
-
 beforeAll(() => buildFixture(), processTimeout);
 afterAll(() => cleanFixture());
 test('instruments host source with CRLF line endings', () => {
@@ -31,7 +30,6 @@ test('instruments host source with CRLF line endings', () => {
   const transformed = transform(source, '/src/host/main.ts');
   expect(transformed).toContain("fixture.control.send('public retired');");
 });
-
 test('killing the caller after the journal barrier leaves one durable edit and one Undo', async () => {
   const options = fixture();
   const input = await seed(options);
@@ -527,3 +525,5 @@ test.each(['shutdown', 'switch', 'rollback'] as const)(
   },
   processTimeout,
 );
+vi.setConfig({ testTimeout: processTimeout, hookTimeout: processTimeout });
+export const keepDefaultDeadlines = true;

@@ -1,6 +1,6 @@
 // The Q&A log at the size of a real deal: 2,000 questions, of which 150 were changed in the file by someone
 // else, 100 changed in the app and 50 the log lacks. Read, worked out, written and checked, each step timed.
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { libreOfficeConverter } from '../../src/backend/convert';
@@ -60,3 +60,6 @@ describe('a Q&A log of 2,000 questions', () => {
     expect(t.read + t['work out'] + t['write, check and save']).toBeLessThan(60_000);
   }, processTimeout);
 });
+
+vi.setConfig({ testTimeout: processTimeout });
+export const keepDefaultDeadlines = true;

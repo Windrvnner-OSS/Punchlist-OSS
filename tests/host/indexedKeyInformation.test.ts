@@ -131,3 +131,6 @@ it.each(cases)('starts the first pass after the lookup ends (%s)', async (end) =
     fs.rmSync(root, { recursive: true, force: true });
   }
 }, processTimeout);
+
+vi.setConfig({ testTimeout: processTimeout });
+export const keepDefaultDeadlines = true;

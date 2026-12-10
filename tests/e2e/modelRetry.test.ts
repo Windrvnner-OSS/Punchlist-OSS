@@ -1,6 +1,6 @@
 // @vitest-environment node
 import fs from 'node:fs';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { control } from '../../src/control';
 import { processTimeout } from '../deadlines';
 import { deferred } from '../fixtures/deferred';
@@ -43,3 +43,6 @@ it('retries the same model request only after its scheduled wait is released', a
     fs.rmSync(root, { recursive: true, force: true });
   }
 }, processTimeout);
+
+vi.setConfig({ testTimeout: processTimeout });
+export const keepDefaultDeadlines = true;

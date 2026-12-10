@@ -5,7 +5,8 @@ import { cutOff, tooLong } from '../../src/backend/limits';
 import {
   affectedAs, ask, deal, doc, earlierFinds, finding, itemsIn, qid, question, setup, val, type Call
 } from './reviewKit';
-import { exact, invented, source, good, bad, room, firstSentence, CREDIT, missing, uncited, documents } from './quoteSendBackKit';
+import { exact, invented, source, good, bad, room, firstSentence, CREDIT, missing, uncited, documents
+  } from './quoteSendBackKit';
 import { pageText } from './quoteSendBackKit';
 
 const message = 'What margin does the credit agreement state?';

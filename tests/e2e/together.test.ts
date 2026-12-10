@@ -3,7 +3,7 @@
 // Each indexes its own copy of the data room; the documents map on the sync folder makes one document of each file; the
 // checks and the descriptions are claimed there, so only one PC does each.
 import { processTimeout } from '../deadlines';
-import { describe, it, expect, afterAll } from 'vitest';
+import { describe, it, expect, afterAll, vi } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
 import { tmp, put, pdf, pcApp, until, untilIndexed, StandInService } from './kit';
@@ -107,3 +107,6 @@ describe('two PCs on one data room at once', () => {
     await Promise.all([A.backend.close(), B.backend.close()]);
   }, processTimeout);
 });
+
+vi.setConfig({ testTimeout: processTimeout, hookTimeout: processTimeout });
+export const keepDefaultDeadlines = true;

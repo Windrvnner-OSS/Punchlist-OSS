@@ -234,3 +234,6 @@ it('checks shared attachments on either PC without requiring a local data-room s
     missing: [...attached.map(({ docId, name }) => ({ docId, reason: expect.stringContaining(name) })), remoteMissing],
   });
 }, processTimeout);
+
+vi.setConfig({ testTimeout: processTimeout });
+export const keepDefaultDeadlines = true;

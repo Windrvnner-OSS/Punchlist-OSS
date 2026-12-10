@@ -15,7 +15,8 @@ import { fail, ok, rejected } from '../../src/domain/result';
 import { operations, refusal } from './dealKit';
 import { checklistOmissions } from '../fixtures/checklistOmissions';
 import { LEFT_OUT, pastedLines } from '../fixtures/pastedList';
-import { firmApp, dealItems, generalItems, DEALS, pastedList, modelReading, REWORDS, ITEMS, REPEATS, HEADING, NOTE, UNPLACED } from './checklistImportActionsKit';
+import { firmApp, dealItems, generalItems, DEALS, pastedList, modelReading, REWORDS, ITEMS, REPEATS, HEADING,
+  NOTE, UNPLACED } from './checklistImportActionsKit';
 
 const repeated = Array.from({ length: REPEATS }, (_, index) => ITEMS - REPEATS + index);
 

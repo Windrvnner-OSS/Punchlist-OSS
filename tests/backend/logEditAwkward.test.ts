@@ -1,6 +1,6 @@
 // Writing into awkward .xlsx logs: what Excel would hide, misread or report as broken
 // is either written so it shows, or refused; a refusal saves nothing, which is better than a log that is wrong.
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { libreOfficeConverter } from '../../src/backend/convert';
@@ -158,3 +158,6 @@ describe.skipIf(!has)('more .xlsx shapes', () => {
     expect(r.wrong).toBeNull(); expect(r.xml).toContain('<x:row r="3"');
   }, processTimeout);
 });
+
+vi.setConfig({ testTimeout: processTimeout });
+export const keepDefaultDeadlines = true;

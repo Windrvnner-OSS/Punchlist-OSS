@@ -445,3 +445,6 @@ it('keeps a risk group but drops its write-up when every risk source is gone', a
   const memo = val(await ai.memo!('d1'));
   expect(memo.risks?.[0]).toMatchObject({ title: 'Contract terms differ', findings: ['f_1'], body: [], sources: [] });
 }, processTimeout);
+
+vi.setConfig({ testTimeout: processTimeout });
+export const keepDefaultDeadlines = true;

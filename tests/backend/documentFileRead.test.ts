@@ -2,7 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { control } from '../../src/control';
 import { libreOfficeConverter, pdfLook, type Converter } from '../../src/backend/convert';
 import { hashBytes } from '../../src/backend/documents';
@@ -245,3 +245,6 @@ it.skipIf(!hasOffice || !hasImpress())('returns styled converted pages that surv
   pc(root, 'office', undefined, { convert });
   for (const view of views) expect(fs.existsSync(view.path)).toBe(false);
 }, processTimeout);
+
+vi.setConfig({ testTimeout: processTimeout });
+export const keepDefaultDeadlines = true;

@@ -2,7 +2,7 @@
 // The proof (#1739), the deal's work: unresolved points, settled questions, exports and the memo.
 import { existsSync, mkdirSync, mkdtempSync, rmSync, statSync } from 'node:fs';
 import path from 'node:path';
-import { afterAll, beforeAll, expect, test } from 'vitest';
+import { afterAll, beforeAll, expect, test, vi } from 'vitest';
 import { hasHostOffice } from './hostWorkData';
 import { buildProofProgram, profile, stopHostsUnder, until } from '../cli/proof/program';
 import { approved, done, startTeam, writeDataRoom, type Pc } from '../cli/proof/team';
@@ -135,3 +135,6 @@ office('an issues list is previewed, brought in and removed, and an import is un
   await approved(pc, 'remove', 'issues', '--list', '1', '--deal', dealId);
   expect(await findings()).toHaveLength(0);
 }, processTimeout);
+
+vi.setConfig({ testTimeout: processTimeout, hookTimeout: processTimeout });
+export const keepDefaultDeadlines = true;

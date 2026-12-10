@@ -79,3 +79,6 @@ it.each(['EACCES', 'EPERM'])('reports %s on list and write without leaving a pro
   expect(unusable(readable)).toBeNull();
   expect([noList, noWrite, readable].map((folder) => fs.readdirSync(folder))).toEqual([[], [], []]);
 }, processTimeout);
+
+vi.setConfig({ testTimeout: processTimeout });
+export const keepDefaultDeadlines = true;

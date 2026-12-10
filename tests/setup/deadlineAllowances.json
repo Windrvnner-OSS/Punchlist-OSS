@@ -1,0 +1,192 @@
+{
+  "tests/app/decisions.test.ts": [
+    {
+      "kind": "test",
+      "timeout": 60000,
+      "count": 1,
+      "issues": [
+        "#2084",
+        "#2086"
+      ]
+    }
+  ],
+  "tests/backend/agentSearch.test.ts": [
+    {
+      "kind": "test",
+      "timeout": 60000,
+      "count": 31,
+      "issues": [
+        "#2084"
+      ]
+    }
+  ],
+  "tests/backend/ai.test.ts": [
+    {
+      "kind": "test",
+      "timeout": 20000,
+      "count": 2,
+      "issues": [
+        "#2084",
+        "#2086",
+        "#2098"
+      ]
+    },
+    {
+      "kind": "test",
+      "timeout": 60000,
+      "count": 1,
+      "issues": [
+        "#2084",
+        "#2086",
+        "#2098"
+      ]
+    },
+    {
+      "kind": "test",
+      "timeout": 120000,
+      "count": 1,
+      "issues": [
+        "#2084",
+        "#2086",
+        "#2098"
+      ]
+    }
+  ],
+  "tests/backend/cloudRetriesSetting.test.ts": [
+    {
+      "kind": "test",
+      "timeout": 10000,
+      "count": 2,
+      "issues": [
+        "#2092"
+      ]
+    }
+  ],
+  "tests/backend/documents.test.ts": [
+    {
+      "kind": "test",
+      "timeout": 20000,
+      "count": 3,
+      "issues": [
+        "#2095",
+        "#2098"
+      ]
+    },
+    {
+      "kind": "test",
+      "timeout": 120000,
+      "count": 21,
+      "issues": [
+        "#2095",
+        "#2098"
+      ]
+    },
+    {
+      "kind": "test",
+      "timeout": 240000,
+      "count": 4,
+      "issues": [
+        "#2095",
+        "#2098"
+      ]
+    },
+    {
+      "kind": "test",
+      "timeout": 300000,
+      "count": 1,
+      "issues": [
+        "#2095",
+        "#2098"
+      ]
+    }
+  ],
+  "tests/backend/logEdit.test.ts": [
+    {
+      "kind": "test",
+      "timeout": 30000,
+      "count": 5,
+      "issues": [
+        "#2098"
+      ]
+    },
+    {
+      "kind": "test",
+      "timeout": 60000,
+      "count": 9,
+      "issues": [
+        "#2098"
+      ]
+    }
+  ],
+  "tests/backend/presentSourcesDispatch.test.ts": [
+    {
+      "kind": "test",
+      "timeout": 60000,
+      "count": 17,
+      "issues": [
+        "#2084",
+        "#2098"
+      ]
+    }
+  ],
+  "tests/backend/searchRelevance.test.ts": [
+    {
+      "kind": "test",
+      "timeout": 240000,
+      "count": 6,
+      "issues": [
+        "#2098"
+      ]
+    },
+    {
+      "kind": "test",
+      "timeout": 1680000,
+      "count": 3,
+      "issues": [
+        "#2098"
+      ]
+    }
+  ],
+  "tests/e2e/ai-check-live.test.ts": [
+    {
+      "kind": "test",
+      "timeout": 300000,
+      "count": 1
+    }
+  ],
+  "tests/e2e/live-agent.test.ts": [
+    {
+      "kind": "test",
+      "timeout": 300000,
+      "count": 1
+    }
+  ],
+  "tests/e2e/live-issues.test.ts": [
+    {
+      "kind": "test",
+      "timeout": 240000,
+      "count": 1
+    }
+  ],
+  "tests/e2e/live-split.test.ts": [
+    {
+      "kind": "test",
+      "timeout": 300000,
+      "count": 1
+    }
+  ],
+  "tests/e2e/live.test.ts": [
+    {
+      "kind": "test",
+      "timeout": 300000,
+      "count": 1
+    }
+  ],
+  "tests/backend/searchRelevance/meaningReal.test.ts": [
+    {
+      "kind": "test",
+      "timeout": 2700000,
+      "count": 1
+    }
+  ]
+}

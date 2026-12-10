@@ -135,3 +135,6 @@ test('the host peer ties each outside request to its own connection and shares r
     expect(store.get().questions[questionId]).toBeUndefined();
   }, async (options) => { input = await seed(options); });
 }, processTimeout);
+
+vi.setConfig({ testTimeout: processTimeout });
+export const keepDefaultDeadlines = true;

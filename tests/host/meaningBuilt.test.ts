@@ -5,7 +5,7 @@ import { mkdir, mkdtemp, stat, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
-import { expect, test, onTestFinished } from 'vitest';
+import { expect, test, onTestFinished, vi } from 'vitest';
 // @ts-expect-error The builder is a standalone JavaScript script.
 import { buildCli } from '../../scripts/cli-build.mjs';
 import { startMeaningWorker } from '../../src/host/meaningWorkerClient';
@@ -83,3 +83,6 @@ test('the built CLI reports unavailable local models with the ranked deal’s do
     await exited;
   }
 }, processTimeout);
+
+vi.setConfig({ testTimeout: processTimeout });
+export const keepDefaultDeadlines = true;

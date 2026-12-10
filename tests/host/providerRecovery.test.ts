@@ -200,3 +200,6 @@ it.each(waitEnds)('a refused provider call admitted by the host ends on %s', asy
     await host.close();
   }
 }, processTimeout);
+
+vi.setConfig({ testTimeout: processTimeout });
+export const keepDefaultDeadlines = true;

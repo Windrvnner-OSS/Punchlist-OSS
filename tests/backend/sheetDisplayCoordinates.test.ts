@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { libreOfficeConverter } from '../../src/backend/convert';
 import { partText, readZip } from '../../src/backend/zipParts';
 import { colName } from '../../src/domain/sheets';
@@ -105,3 +105,6 @@ it.skipIf(!hasOffice)('measures sequential display rereads for spreadsheet range
     }
   });
 }, processTimeout);
+
+vi.setConfig({ testTimeout: processTimeout });
+export const keepDefaultDeadlines = true;

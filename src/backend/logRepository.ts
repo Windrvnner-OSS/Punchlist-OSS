@@ -71,7 +71,7 @@ export interface LogRepositoryOptions {
    */
   place?: string;
   /** override the local directory for the undo journal */
-  journal?: Pick<Folder, 'read' | 'write'>;
+  journal?: Pick<Folder, 'read' | 'write' | 'readChanged' | 'writeBytes'>;
   /** whether this PC's files are in touch with the shared folder (OneDrive running, the folder reachable): the shell asks Windows */
   inTouch?: () => boolean | Promise<boolean>;
 }

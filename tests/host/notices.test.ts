@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
 import { createCatalogSession } from '../../src/app/dispatchCatalog';
 import { noticeEffect } from '../../src/app/noticeIntents';
 import { withCatalogHost } from './dispatchCatalogFixture';
@@ -82,3 +82,6 @@ test('the host keeps every notice until it is dismissed, so a later command can 
     expect(Reflect.get(store, 'toastTimers').size).toBe(0);
   });
 }, processTimeout);
+
+vi.setConfig({ testTimeout: processTimeout });
+export const keepDefaultDeadlines = true;

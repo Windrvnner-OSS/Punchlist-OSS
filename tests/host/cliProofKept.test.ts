@@ -4,7 +4,7 @@
 import { createHash } from 'node:crypto';
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { afterAll, beforeAll, expect, test } from 'vitest';
+import { afterAll, beforeAll, expect, test, vi } from 'vitest';
 import { RETAINED_EDIT_AGE } from '../../src/backend/qaLogFolder';
 import { windowsPath } from '../../src/domain/sheets';
 import { approved, done, startTeam, writeDataRoom } from '../cli/proof/team';
@@ -93,3 +93,6 @@ test('a kept edit on a row that reads like two others is placed where the person
   expect(lines[12]).not.toContain('Yes');
   expect(done(await pc.json('log', '--deal', '1')).needsPlacing).toEqual([]);
 }, processTimeout);
+
+vi.setConfig({ testTimeout: processTimeout, hookTimeout: processTimeout });
+export const keepDefaultDeadlines = true;

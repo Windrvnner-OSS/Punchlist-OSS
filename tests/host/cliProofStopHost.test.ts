@@ -3,7 +3,7 @@
 // promptly, each command ends, the work finished before the stop is kept, and nothing is logged as the service failing.
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import path from 'node:path';
-import { afterAll, beforeAll, expect, test } from 'vitest';
+import { afterAll, beforeAll, expect, test, vi } from 'vitest';
 import { allPages, approved, done, startTeam, writeDataRoom, type Pc } from '../cli/proof/team';
 import { buildProofProgram, profile, stopHostsUnder, until } from '../cli/proof/program';
 import { qaWorkbook } from '../cli/proof/workbook';
@@ -126,3 +126,6 @@ office('the restarted host can write a new memo and brief and then stop', async 
   done(await pc.json('brief', '--deal', '1'));
   expect(done(await pc.json('stop', 'host'))).toEqual({ host: 'stopped' });
 }, processTimeout);
+
+vi.setConfig({ testTimeout: processTimeout, hookTimeout: processTimeout });
+export const keepDefaultDeadlines = true;

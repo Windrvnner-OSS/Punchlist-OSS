@@ -124,3 +124,6 @@ it('signs in by command, asks, renews at expiry, and signs in again after a rest
     restarted.signin.close();
   }
 }, processTimeout);
+
+vi.setConfig({ testTimeout: processTimeout, hookTimeout: processTimeout });
+export const keepDefaultDeadlines = true;

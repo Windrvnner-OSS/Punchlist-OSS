@@ -64,3 +64,6 @@ test('stop closes the client end when the host answers but never closes its pipe
     await rm(home, { recursive: true, force: true });
   }
 }, processTimeout);
+
+vi.setConfig({ testTimeout: processTimeout });
+export const keepDefaultDeadlines = true;

@@ -1,6 +1,6 @@
 // @vitest-environment node
 // The LibreOffice check check:all runs first (#85): it names the converter it used and refuses one that cannot convert.
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -71,3 +71,6 @@ describe('the LibreOffice check', () => {
     expect(usableOffice().version).toMatch(/LibreOffice/);
   });
 });
+
+vi.setConfig({ testTimeout: processTimeout });
+export const keepDefaultDeadlines = true;

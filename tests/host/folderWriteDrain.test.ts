@@ -113,3 +113,6 @@ function noticeQuiesce(store: Store) {
   });
   return started.promise;
 }
+
+vi.setConfig({ testTimeout: processTimeout });
+export const keepDefaultDeadlines = true;

@@ -1,5 +1,5 @@
 // Spreadsheets read and written through LibreOffice, the one tool the app uses for every spreadsheet format.
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { libreOfficeConverter } from '../../src/backend/convert';
@@ -204,3 +204,6 @@ describe.skipIf(!has)('spreadsheets through LibreOffice', () => {
     expect(styles).toContain('wrapText="true"'); expect(styles).toMatch(/<b val="true"\/>|<b\/>/);
   }, processTimeout);
 });
+
+vi.setConfig({ testTimeout: processTimeout });
+export const keepDefaultDeadlines = true;

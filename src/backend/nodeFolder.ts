@@ -135,6 +135,25 @@ function hasCompleteTail(file: string): boolean {
   }
 }
 
+function fileVersion({ dev, ino, size, mtimeNs, ctimeNs }: fs.BigIntStats) {
+  return `${dev}:${ino}:${size}:${mtimeNs}:${ctimeNs}`;
+}
+
+/** The identity belongs to the opened file, not a path that another writer could replace. */
+function readChanged(file: string, previous?: string) {
+  const fd = fs.openSync(file, 'r');
+  try {
+    const info = fs.fstatSync(fd, { bigint: true });
+    const version = info.ino === 0n ? undefined : fileVersion(info);
+    if (version !== undefined && previous === version) return;
+    const bytes = fs.readFileSync(fd);
+    const current = fileVersion(fs.fstatSync(fd, { bigint: true }));
+    return { bytes, version: version === current ? version : undefined };
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+
 function readIfPresent<T>(file: string, read: (file: string) => T): T | null {
   try {
     return read(file);
@@ -179,7 +198,7 @@ function publishedOperations(
     publishedHint: (name) => {
       const entry = fs.lstatSync(at(name), { bigint: true, throwIfNoEntry: false });
       if (!entry?.isFile()) return null;
-      return `${entry.dev}:${entry.ino}:${entry.size}:${entry.mtimeNs}:${entry.ctimeNs}`;
+      return fileVersion(entry);
     },
     retryWriterFlush: (name) => flushes.retry(at(name)),
     releaseWriterFlush: (name) => flushes.release(at(name)),
@@ -233,6 +252,10 @@ export function nodeFolder(dir: string, waits = BUSY_WAITS, access: FolderAccess
     },
     // a file held for a moment (a sync client, a virus scanner) is waited for, as an append or a write waits (#424)
     read: (name) => readWhenFree(name, (file) => fs.readFileSync(file, 'utf8')),
+    readChanged: (name, version) => {
+      const read = readWhenFree(name, (file) => readChanged(file, version));
+      return read === null ? { bytes: null } : read;
+    },
     hasCompleteTail: (name) => readWhenFree(name, hasCompleteTail) ?? true,
     readBytes: (name) => readWhenFree(name, (file) => fs.readFileSync(file)),
     truncate: (name, size) => whenFree(name, budget(name), () => truncateFile(at(name), size, mode)),
@@ -249,5 +272,6 @@ export function nodeFolder(dir: string, waits = BUSY_WAITS, access: FolderAccess
     // Write beside the file, flush, then move over it. A crash leaves the old file or the new one, never half.
     // Without the flush, Windows may put the move on disk before the new text.
     write: (name, text) => stageAndPlace(name, text),
+    writeBytes: (name, bytes) => stageAndPlace(name, bytes),
   };
 }

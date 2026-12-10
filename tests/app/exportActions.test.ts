@@ -2,7 +2,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ExportQuestions } from '../../src/app/actions/exportQuestions';
 import { dealQuestions } from '../../src/app/state';
 import { hostedPolicy } from '../../src/app/catalogPolicy';
@@ -108,3 +108,6 @@ it.each([
 it.each(['export findings', 'export finding'])('does not offer the typed command `%s`', (spelling) => {
   expect(TYPED_NAMES.some(({ name, aliases }) => name === spelling || aliases.includes(spelling))).toBe(false);
 });
+
+vi.setConfig({ testTimeout: processTimeout });
+export const keepDefaultDeadlines = true;

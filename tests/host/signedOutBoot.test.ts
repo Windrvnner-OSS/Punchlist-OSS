@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { afterEach, expect, test } from 'vitest';
+import { afterEach, expect, test, vi } from 'vitest';
 import { StandInService } from '../../src/backend/service';
 import { tokenHolder } from '../../src/backend/signInToken';
 import { ok, resultValue } from '../../src/domain/result';
@@ -112,3 +112,6 @@ test('listing models for the session waits for a saved sign-in\'s renewal instea
   holder.set('renewed', { kind: 'apiKey', renewed: true });
   expect((await listing).models.length).toBeGreaterThan(0);
 });
+
+vi.setConfig({ testTimeout: processTimeout });
+export const keepDefaultDeadlines = true;

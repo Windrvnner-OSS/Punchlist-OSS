@@ -6,7 +6,8 @@ import { CHANGED, full, NEWER } from './repositoryFailures';
 import { noted } from '../ports/errorNotes';
 import { expected } from '../domain/errors';
 
-type JournalEntry = { env: Envelope; json: string };
+type JournalEntry = { env: Envelope; property: string; bytes?: Buffer };
+type JournalText = string | Buffer | null;
 type JournalEntries = Map<string, JournalEntry>;
 type JournalChanges = Pick<Transaction, 'writes' | 'deletes'>;
 
@@ -16,38 +17,55 @@ const UNOPENED = {
   message: 'The undo journal can’t be opened just now. Try again in a moment.',
 };
 
-const entryOf = (env: Envelope): JournalEntry => ({ env, json: JSON.stringify(env) });
+const entryOf = (id: string, env: Envelope): JournalEntry => ({
+  env, property: `${JSON.stringify(OP + id)}:${JSON.stringify(env)}`,
+});
 
 /**
- * The undo journal is one local file, rewritten as a whole. Revisions guard its writes. It rereads the file on
- * each call so processes sharing it see each other's entries.
+ * The undo journal is one local file, rewritten as a whole. Revisions guard its writes. Each call reopens the
+ * file so processes sharing it see each other's entries (#565), but skips reading bytes of an unchanged snapshot.
  */
 export class Journal {
-  constructor(private folder: Pick<Folder, 'read' | 'write'>, private clock: () => string, private file = 'ops.json') {}
+  constructor(
+    private folder: Pick<Folder, 'read' | 'write' | 'readChanged' | 'writeBytes'>,
+    private clock: () => string,
+    private file = 'ops.json',
+  ) {}
 
-  private last: { text: string | null; map: JournalEntries; damaged?: boolean } | null = null;
-  private aside: string | null = null;
+  private last: { text: JournalText; map: JournalEntries; damaged?: boolean } | null = null;
+  private version?: string;
+  private aside: JournalText = null;
   private unread = false;
   // Confirmed receipts are visible immediately and saved with the next successful journal write.
   private owed = new Map<string, { entry: JournalEntry; base: JournalEntry }>();
 
-  private all(): JournalEntries {
-    let text: string | null;
+  private all(): ReadonlyMap<string, JournalEntry> {
     this.unread = false;
+    let current: { text: JournalText; version?: string } | undefined;
     try {
-      text = this.folder.read(this.file);
+      if (this.folder.readChanged) {
+        const read = this.folder.readChanged(this.file, this.version);
+        if (read) current = { text: read.bytes, version: read.version };
+      } else {
+        current = { text: this.folder.read(this.file) };
+      }
     } catch (error) {
       noted(error, 'reading the journal');
       // A refused read leaves the previous journal in place, or defers the first read.
       this.unread = true;
-      return this.last ? this.withOwed(new Map(this.last.map)) : new Map();
+      return this.last ? this.withOwed(this.last.map) : new Map();
     }
-    if (this.last?.text !== text) {
-      const { map, damaged } = readJournal(text);
-      this.last = { text, map, damaged };
-      if (damaged) this.keepAside();
-    }
-    return this.withOwed(new Map(this.last.map));
+    if (current) this.acceptRead(current);
+    return this.withOwed(this.last!.map);
+  }
+
+  private acceptRead({ text, version }: { text: JournalText; version?: string }) {
+    this.version = version;
+    const before = this.last?.text;
+    if (before === text || (Buffer.isBuffer(before) && Buffer.isBuffer(text) && before.equals(text))) return;
+    const { map, damaged } = readJournal(text?.toString() ?? null);
+    this.last = { text, map, damaged };
+    if (damaged) this.keepAside();
   }
 
   /** Keep the original damaged text before rewriting from the entries that could be read. */
@@ -55,11 +73,12 @@ export class Journal {
     const text = this.last?.text;
     if (text == null || !this.last?.damaged || this.aside === text) return null;
     try {
-      if (text.trim()) {
+      const original = text.toString();
+      if (original.trim()) {
         const stem = `${this.file.replace(/\.json$/, '')}.damaged-${this.clock().replace(/[:.]/g, '-')}`;
         let name = `${stem}.json`;
         for (let suffix = 2; this.folder.read(name) != null; suffix++) name = `${stem}-${suffix}.json`;
-        this.folder.write(name, text);
+        this.folder.write(name, original);
       }
       this.aside = text;
       return null;
@@ -73,9 +92,11 @@ export class Journal {
     return state === 'pending' || state === 'interrupted';
   }
 
-  private withOwed(map: JournalEntries) {
+  private withOwed(snapshot: JournalEntries): ReadonlyMap<string, JournalEntry> {
+    if (!this.owed.size) return snapshot;
+    const map = new Map(snapshot);
     for (const [id, { entry, base }] of this.owed) {
-      if (map.get(id)?.json === base.json) map.set(id, entry);
+      if (map.get(id)?.property === base.property) map.set(id, entry);
       else this.owed.delete(id);
     }
     return map;
@@ -101,11 +122,11 @@ export class Journal {
 
   private owe(id: string, base: JournalEntry, data: unknown, at: string) {
     const env: Envelope = { schema: schemaOf('op', data), kind: 'op', rev: base.env.rev + 1, updatedAt: at, data };
-    this.owed.set(id, { entry: entryOf(env), base });
+    this.owed.set(id, { entry: entryOf(id, env), base });
   }
 
   // #1739: A confirmed inverse settles both receipts together using the persisted original revision.
-  private oweUndoLink(inverseId: string, pending: unknown, map: JournalEntries, at: string): void {
+  private oweUndoLink(inverseId: string, pending: unknown, map: ReadonlyMap<string, JournalEntry>, at: string): void {
     const operation = pending as Operation;
     if (operation.command !== 'Undo') return;
     const input = operation.input as { opId?: string; originalRevision?: number } | undefined;
@@ -152,14 +173,16 @@ export class Journal {
   }
 
   async transaction(tx: JournalChanges, fresh = false): Promise<Result<Record<string, number>>> {
-    const map = this.all();
+    const snapshot = this.all();
     // Recovering receipts must never replace another writer's newer journal entries with this cache (#565).
     if (this.unread && (fresh || this.owed.size || !this.last)) return fail(UNOPENED);
-    const refused = this.refusal(tx, map);
+    const refused = this.refusal(tx, snapshot);
     if (refused) return fail(refused);
     const notKept = this.keepAside();
     if (notKept) return fail(full(notKept) ? { kind: 'storageFull', message: 'The disk is full' } : UNOPENED);
 
+    // A refused replacement must leave the cached snapshot at its last durable revision.
+    const map = new Map(snapshot);
     const revs: Record<string, number> = {};
     const updatedAt = this.clock();
     for (const { id, data, keepsSchema } of tx.writes) {
@@ -167,7 +190,7 @@ export class Journal {
       const rev = (current?.rev ?? 0) + 1;
       revs[id] = rev;
       const schema = Math.max(keepsSchema ? current?.schema ?? 0 : 0, schemaOf('op', data));
-      map.set(id, entryOf({ schema, kind: 'op', rev, updatedAt, data }));
+      map.set(id, entryOf(id, { schema, kind: 'op', rev, updatedAt, data }));
     }
     for (const { id } of tx.deletes ?? []) map.delete(id);
     const saved = this.writeEntries(map);
@@ -175,23 +198,43 @@ export class Journal {
   }
 
   private writeEntries(map: JournalEntries): Result<void> {
-    // Keep the already serialized entries as string parts until the folder consumes them.
-    let text = '{';
-    let separator = '';
-    for (const [id, entry] of map) {
-      text += `${separator}${JSON.stringify(OP + id)}:${entry.json}`;
-      separator = ',';
-    }
-    text += '}';
+    const text = this.folder.writeBytes && this.folder.readChanged ? snapshotBytes(map) : snapshotText(map);
     try {
-      this.folder.write(this.file, text);
+      if (typeof text === 'string') this.folder.write(this.file, text);
+      else this.folder.writeBytes!(this.file, text);
     } catch (error) {
       return fail(full(error) ? { kind: 'storageFull', message: 'The disk is full' }
         : { kind: 'failed', message: errorText(error) });
     }
     this.last = { text, map };
+    // Do not attach a later stat to our write: another process may already have replaced it.
+    this.version = undefined;
     return ok(undefined);
   }
+}
+
+const OPEN = Buffer.from('{');
+const CLOSE = Buffer.from('}');
+const COMMA = Buffer.from(',');
+
+function snapshotBytes(map: JournalEntries): Buffer {
+  const parts: Buffer[] = [OPEN];
+  for (const entry of map.values()) {
+    if (parts.length > 1) parts.push(COMMA);
+    parts.push(entry.bytes ??= Buffer.from(entry.property, 'utf8'));
+  }
+  parts.push(CLOSE);
+  return Buffer.concat(parts);
+}
+
+function snapshotText(map: JournalEntries): string {
+  let text = '{';
+  let separator = '';
+  for (const { property } of map.values()) {
+    text += separator + property;
+    separator = ',';
+  }
+  return text + '}';
 }
 
 function loaded(id: string, envelope: Envelope): Loaded {
@@ -235,7 +278,8 @@ function readJournal(text: string | null): { map: JournalEntries; damaged: boole
 function takeEntry(map: JournalEntries, key: string, value: unknown): boolean {
   const parsed = Envelope.safeParse(value);
   if (!parsed.success) return false;
-  map.set(key.slice(OP.length), entryOf(parsed.data));
+  const id = key.slice(OP.length);
+  map.set(id, entryOf(id, parsed.data));
   return true;
 }
 

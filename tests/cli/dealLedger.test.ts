@@ -2,7 +2,7 @@
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
 import { nodeFolder } from '../../src/backend/nodeFolder';
 import { numberDeals, type LedgerFolder } from '../../src/cli/dealLedger';
 import { processTimeout } from '../host/hostLifecycleHarness';
@@ -68,3 +68,6 @@ test('a ledger that cannot be read is an error that does not say it is damaged o
   expect(result).toMatchObject({ ok: false, error: { message: expect.stringContaining('EIO') } });
   expect(JSON.stringify(result)).not.toMatch(/damaged|remove/);
 }, processTimeout);
+
+vi.setConfig({ testTimeout: processTimeout });
+export const keepDefaultDeadlines = true;

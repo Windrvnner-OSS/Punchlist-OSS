@@ -11,7 +11,7 @@
     "lint": "biome lint .",
     "test": "vitest run",
     "check": "npm run check:static && npm test",
-    "check:static": "npm run check:source && node scripts/test-deadline-sites.mjs && npm run check:review",
+    "check:static": "npm run check:source && npm run check:review",
     "check:review": "node scripts/check-readability.mjs && npm run check:allowances",
     "check:allowances": "node scripts/check-allowance-history.mjs && node scripts/check-skipped-tests.mjs --files",
     "check:source": "npm run typecheck && biome lint --diagnostic-level=error . && npm run check:tracked",

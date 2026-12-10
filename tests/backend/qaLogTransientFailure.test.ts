@@ -135,3 +135,6 @@ describe('a save whose edit fails', () => {
     expect(!r.ok && r.error.kind).toBe('rejected');
   });
 });
+
+vi.setConfig({ testTimeout: processTimeout });
+export const keepDefaultDeadlines = true;

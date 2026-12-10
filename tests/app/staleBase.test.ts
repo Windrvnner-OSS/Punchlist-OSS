@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
 import { createCatalogSession } from '../../src/app/dispatchCatalog';
 import { pdf } from '../backend/docsKit';
 import { createCatalogPeer } from '../../src/host/catalogPeer';
@@ -147,3 +147,6 @@ test('a deal edit with an old base is refused as changed elsewhere, and a curren
     expect(store.get().deals[dealId].counterparty).toBe('Gamma');
   }, async (options) => { input = await seed(options); });
 }, processTimeout);
+
+vi.setConfig({ testTimeout: processTimeout });
+export const keepDefaultDeadlines = true;
