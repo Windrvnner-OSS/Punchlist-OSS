@@ -48,6 +48,8 @@ outside those interfaces. The design uses no event sourcing, CQRS, or message bu
   JSON reads preserve pieces and sources. Search, prompts, workbook cells and exports project plain words.
   Memos use finding sources for footnotes. Stored pieces require schema 6, including in audit and Undo snapshots.
   History never interprets earlier citations against the current record's sources.
+- The Store leaves unreadable records unchanged and omits them from its view. It records all schema issues for
+  each quarantined record and shows an aggregate warning.
 - Status and response changes go only through `src/domain/transitions.ts`, which commands call.
   A person's changes go through commands.
   A person decides anything that resolves or closes a record, and anything that changes their own edits or reviews.
@@ -84,7 +86,11 @@ A command has:
 There is no optimistic state. The Store only applies a change once the repository accepts it. Peer notifications
 are read and applied in batches, with one state publication per batch.
 
-- Work that needs a service after the commit, such as an AI call, is an effect whose only output is a follow-up command, for example `RequestDraft` followed by `ApplyDraft`. A late result is dropped when it is planned, because it names the request it answers. A draft that can't be written yet is kept and retried, never dropped (`Store.waitReply`).
+- Work that needs a service after the commit, such as an AI call, is an effect. It may return a follow-up
+  command, for example `RequestDraft` followed by `ApplyDraft`, or finish successfully without one. An effect
+  failure is recorded without undoing the parent write. An effect ended by Stop is not a failure. A late
+  result is dropped when it is planned, because it names the request it answers. A draft that can't be
+  written yet is kept and retried, never dropped (`Store.waitReply`).
 - `undo` runs the stored inverse command as a normal operation, and is refused if the records have changed since.
 - Startup moves through stages (`session`, `deals`, `journal`, `ready`), and recovery re-enters at the stage that
   failed. Operations that a crash left pending are offered with `retry` and `discard`. `retry` waits for other
