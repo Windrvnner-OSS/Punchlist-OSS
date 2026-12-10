@@ -320,9 +320,11 @@ An unreadable saved folder still prevents the host from starting.
 
 The local Store saves a heartbeat while it has work to recover. On startup it loads deals with pending operations
 or retained draft replies. If the local first-sighting times for pending drafts from another PC cannot be read,
-the Store keeps those drafts pending and retries reading the times before deciding whether to give them up.
+the Store keeps those drafts pending and uses the existing `STALE_MS` recovery timer to retry the read before
+deciding whether to give them up.
 Attachment recovery reads the saved carry queue when the Store is ready. A temporary read failure leaves the
-saved queue and newer in-memory carries intact, and the existing recovery timer retries the read.
+saved queue and newer in-memory carries intact, and the existing recovery timer retries the read. New carries
+also wait for the saved queue to load before running.
 Unattended workers continue indexing, folder discovery, document refresh and Q&A log updates without an attached CLI.
 Shutdown stops intake, drains pending writes and effects, and releases ownership.
 

@@ -7,6 +7,12 @@
 import { editLocal } from './localSettings';
 import type { LocalStore } from '../ports';
 
+/**
+ * a draft asked for on another PC is taken as abandoned once this PC has seen it pending this long, by its own clock
+ * (`seenSince`, #24): the same 15 minutes after which a quiet PC's round is taken over
+ */
+export const DRAFT_GIVE_UP_MS = 15 * 60_000;
+
 /** The stored times for one deal, by request. Absent or malformed stored entries count as never seen. */
 const storedTimes = (value: unknown) =>
   value && typeof value === 'object' ? value as Record<string, unknown> : {};
@@ -46,4 +52,14 @@ export function seenSince(local: LocalStore, dealId: string, opIds: string[], no
   });
   if (saved.ok) return pendingTimes(saved.value, opIds, now);
   return pendingTimes(local.read(keyOf(dealId)), opIds, now);
+}
+
+/** Remaining waits for another PC's drafts. An unreadable sighting propagates to the recovery caller. */
+export function draftWaits(local: LocalStore, dealId: string, opIds: string[], now: number): Map<string, number> {
+  const waits = new Map<string, number>();
+  for (const [id, at] of seenSince(local, dealId, opIds, now)) {
+    const remaining = DRAFT_GIVE_UP_MS - Math.max(0, now - at);
+    if (remaining > 0) waits.set(id, remaining);
+  }
+  return waits;
 }

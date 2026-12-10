@@ -76,7 +76,7 @@ import { Undo, changedSince, undoWriteRefusal } from './commands/undo';
 import { COMMANDS } from './commands/all';
 import { lastImport } from './commands/importQuestions';
 import { ConversationThreads } from './storeConversations';
-import { seenSince } from './draftsSeen';
+import { draftWaits, DRAFT_GIVE_UP_MS } from './draftsSeen';
 import { CheckPolling } from './checkPolling';
 import { CHECK_UNFINISHED, showCheckSummary } from './checking';
 import { runCheck } from './actions/checkEverything';
@@ -145,12 +145,7 @@ const FIELD_SAVES = new Set(['EditQuestionField', 'SetResponse', 'EditDeal', 'Ed
  * interrupted.
  */
 export const ALIVE_MS = 5_000, STALE_MS = 20_000;
-/**
- * a draft asked for on another PC is taken as abandoned once this PC has seen it pending this long, by its own clock
- * (`seenSince`, #24): the same 15 minutes after which a quiet PC's round is taken over
- */
-export const DRAFT_GIVE_UP_MS = 15 * 60_000;
-
+export { DRAFT_GIVE_UP_MS } from './draftsSeen';
 /** the journal may hold this many more settled operations than `limits.undoKept` before the older ones are pruned */
 const JOURNAL_SLACK = 50;
 
@@ -1856,16 +1851,11 @@ export class Store {
 
   /** #24: An unavailable first sighting is not an expired draft. Use the existing recovery timer to reread it. */
   private otherPcDraftWaits(dealId: string, ids: string[]): Map<string, number> {
+    // a deal not loaded here holds no questions to judge: its stored times are left as they are
     if (this.state.dealLoad[dealId] !== 'loaded') return new Map(ids.map((id) => [id, DRAFT_GIVE_UP_MS]));
     const now = Date.parse(this.services.clock.now());
     try {
-      const seen = seenSince(this.services.local, dealId, ids, now);
-      const waits = new Map<string, number>();
-      for (const [id, at] of seen) {
-        const remaining = DRAFT_GIVE_UP_MS - Math.max(0, now - at);
-        if (remaining > 0) waits.set(id, remaining);
-      }
-      return waits;
+      return draftWaits(this.services.local, dealId, ids, now);
     } catch (error) {
       noted(error, 'reading the times drafts were seen');
       return new Map(ids.map((id) => [id, STALE_MS]));
