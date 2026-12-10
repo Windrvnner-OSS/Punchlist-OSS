@@ -4,13 +4,26 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { processTimeout } from '../deadlines';
+import { errorNotesTo } from '../../src/backend/errorNotesToLog';
+import { failureLog } from '../../src/backend/failureLog';
+import { nodeFolder } from '../../src/backend/nodeFolder';
 import { replaceFile } from '../../src/backend/temporaryFile.mjs';
 import { fileSession } from '../../src/host/chatgptSession';
-import { installErrorNotes, type ErrorNote } from '../../src/ports/errorNotes';
+import { installErrorNotes } from '../../src/ports/errorNotes';
 import { errorText } from '../../src/domain/result';
 import { chatgptSignIn } from '../../src/host/chatgptSignIn';
 import { ISSUED, ISSUER, memoryStore, standIn, tokenReply } from './chatgptStandIn';
 import { standInForLoopback } from './oauthStandIn';
+
+function parseFailure(text: string): SyntaxError {
+  try {
+    JSON.parse(text);
+  } catch (error) {
+    if (error instanceof SyntaxError) return error;
+    throw error;
+  }
+  throw new Error('Expected malformed JSON');
+}
 
 describe('file session', () => {
   const session = { hostId: 'urn:uuid:test', clientId: 'oaiapp_test', refreshToken: 'test-refresh' };
@@ -146,38 +159,11 @@ describe('file session', () => {
     expect(fileSession(file()).read()).toEqual(session);
   });
 
-  it('logs the original syntax error without changing it', () => {
-    const content = '{"hostId":';
-    fs.mkdirSync(path.dirname(file()));
-    fs.writeFileSync(file(), content);
-    const original = new SyntaxError('Unexpected end of JSON input');
-    const parse = JSON.parse;
-    const spy = vi.spyOn(JSON, 'parse').mockImplementation((text, reviver) => {
-      if (text === content) throw original;
-      return parse(text, reviver);
-    });
-    const notes: ErrorNote[] = [];
-    installErrorNotes((note) => notes.push(note));
-    try {
-      expect(fileSession(file()).read()).toBeUndefined();
-      expect.soft(notes.map(({ text }) => text).join('\n')).toContain('Unexpected end of JSON input');
-      expect(original.message).toBe('Unexpected end of JSON input');
-    } finally {
-      installErrorNotes(undefined);
-      spy.mockRestore();
-    }
-  });
-
-  it('retains the unmodified parser cause when set-aside fails without rendering credential excerpts', () => {
+  it('retains the unmodified parser cause when set-aside fails', () => {
     const content = '{"hostId":"local","refreshToken":SYNTHETIC_CREDENTIAL}';
     fs.mkdirSync(path.dirname(file()));
     fs.writeFileSync(file(), content);
-    const original = new SyntaxError('Unexpected token, "SYNTHETIC_CREDENTIAL" is not valid JSON');
-    const parse = JSON.parse;
-    const parser = vi.spyOn(JSON, 'parse').mockImplementation((text, reviver) => {
-      if (text === content) throw original;
-      return parse(text, reviver);
-    });
+    const original = parseFailure(content);
     const move = vi.spyOn(fs, 'renameSync').mockImplementationOnce(() => {
       throw Object.assign(new Error('Move refused'), { code: 'EPERM' });
     });
@@ -188,30 +174,30 @@ describe('file session', () => {
         } catch (error) {
           const rendered = errorText(error);
           expect(rendered).toContain('Move refused');
-          expect(rendered).not.toContain('SYNTHETIC_CREDENTIAL');
+          expect.soft(rendered).toContain(original.message);
           throw error;
         }
       }).toThrow(expect.objectContaining({
-        cause: expect.objectContaining({ cause: expect.objectContaining({ cause: original }) }),
+        cause: expect.objectContaining({ cause: expect.objectContaining({
+          cause: expect.objectContaining({ name: 'SyntaxError', message: original.message }),
+        }) }),
       }));
-      expect(original.message).toContain('SYNTHETIC_CREDENTIAL');
     } finally {
       move.mockRestore();
-      parser.mockRestore();
     }
   });
 
-  it('backs up malformed sign-in bytes without printing credential excerpts in the recovery note', () => {
+  it('backs up malformed sign-in bytes and logs the full original parse error', () => {
     const content = '{"hostId":"local","refreshToken":SYNTHETIC_CREDENTIAL}';
     fs.mkdirSync(path.dirname(file()));
     fs.writeFileSync(file(), content);
-    const notes: ErrorNote[] = [];
-    installErrorNotes((note) => notes.push(note));
+    const log = failureLog(nodeFolder(folder));
+    installErrorNotes(errorNotesTo(log));
     try {
       expect(fileSession(file()).read()).toBeUndefined();
-      const logged = notes.map(({ text }) => text).join('\n');
+      const logged = log.read().map(({ cause }) => cause).join('\n');
       expect(logged).toContain('invalid JSON');
-      expect(logged).not.toContain('SYNTHETIC');
+      expect(logged).toContain(parseFailure(content).message);
       const directory = path.dirname(file());
       const copies = fs.readdirSync(directory).filter((name) => name !== path.basename(file()));
       expect(copies.some((name) => fs.readFileSync(path.join(directory, name), 'utf8') === content)).toBe(true);

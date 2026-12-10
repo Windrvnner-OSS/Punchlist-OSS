@@ -142,16 +142,8 @@ function jsonOf(value: object): string | undefined {
   }
 }
 
-const privateErrorText = new WeakMap<Error, string>();
-
-/** Keep the original cause in memory, but display only the diagnostic safe to print. */
-export function keepPrivateErrorText(error: Error, diagnostic: string): Error {
-  privateErrorText.set(error, diagnostic);
-  return error;
-}
-
 function nodeText(error: unknown): string {
-  if (error instanceof Error) return privateErrorText.get(error) ?? error.message;
+  if (error instanceof Error) return error.message;
   const message = (error as { message?: unknown } | null)?.message;
   if (typeof message === 'string') return message;
   // a plain object (a driver's error record) is shown by its fields, never as "[object Object]"

@@ -63,6 +63,12 @@ export function settingsProblem(localPath: string): string | null {
 export const sharedFolderProblem = (folder: string, privateRoots: readonly string[]) =>
   folderOverlapProblem('Punchlist folder', folder, privateRoots);
 
+/** #2108: Keep the saved choice on disk until a new folder is selected. */
+export function savedFolderOverlap(folder: string | null, privateRoots: readonly string[]): string | null {
+  const problem = folder === null ? null : sharedFolderProblem(folder, privateRoots);
+  return problem ? `${problem} Choose a new folder with \`punchlist team --folder <path>\`.` : null;
+}
+
 /** Keep the shared folder a person connected in this PC's settings.json, leaving its other settings as they are. */
 export function saveSharedFolder(localPath: string, folder: string, privateRoots: readonly string[] = []) {
   const overlap = sharedFolderProblem(folder, [localPath, ...privateRoots]);
@@ -124,7 +130,10 @@ class FolderKeeper<B extends ClosableBackend> {
   private draining: Promise<void> | undefined;
 
   constructor(private readonly options: KeeperOptions<B>) {
-    this.folder = savedFolder(options.localPath);
+    const saved = savedFolder(options.localPath);
+    const problem = savedFolderOverlap(saved, [options.localPath, ...(options.privateRoots ?? [])]);
+    this.folder = problem ? null : saved;
+    if (problem) this.failed = { message: problem, at: this.now() };
   }
 
   backend = () => this.current;
@@ -306,7 +315,8 @@ class FolderKeeper<B extends ClosableBackend> {
 
   state(): { path: string | null; missing?: string } {
     const { folder, current, lingering, failed } = this;
-    if (!folder || current) return { path: folder };
+    if (current) return { path: folder };
+    if (!folder) return { path: null, ...(failed ? { missing: failed.message } : {}) };
     if (lingering) return { path: folder, missing: `${folder} is still being saved to.` };
     if (!(this.options.exists ?? fs.existsSync)(folder)) {
       return { path: folder, missing: `${folder} can’t be found. Is OneDrive running and signed in?` };

@@ -10,7 +10,7 @@ import { sessionReply, type Request } from './catalogPeer';
 const noFolder = () => unavailable('No Punchlist folder is set. Run `punchlist team --folder <path>`.');
 
 /**
- * #1739: Serve an outside client while the host has no runtime yet (a fresh install). Only sign-in and the Punchlist
+ * #1739: Serve an outside client while the host is in folder setup. Only sign-in and the Punchlist
  * folder work; the actions' own checks and safe errors apply, and everything else says to set the folder first.
  */
 export function hostSetup({ place, signin }: { place: SharedPlace; signin: AiSignIn }) {

@@ -36,7 +36,7 @@ import { FolderMemory, FolderReader } from './agentFolder';
 import { askTurn, KeptConversation, type Turn } from './agentTalk';
 import { FAILED_TWICE, ToolFailures, unreadableCall } from './agentFailures';
 import { UNREADABLE_CALL } from './service';
-import { inlineTools, nativeTools, toolSpecs } from './agentPrompts';
+import { inlineTools, journalNotice, nativeTools, toolSpecs } from './agentPrompts';
 import { questionsForIds } from './qaRow';
 import { draftedQuestion, idsOnTheirOwn, offerOf } from './agentAnswerQuestions';
 import { PastedQuestions } from '../domain/pastedQuestions';
@@ -327,7 +327,7 @@ class Answering {
           + 'something said earlier.\n\n'
         : '',
       `Question: ${question.message}\n\n`,
-      run.journalNotice(),
+      journalNotice(run.question.deals, run.kit),
       shown.length ? `Documents opened so far (cite them by id):\n${shown.map(docLine).join('\n')}\n\n` : '',
       listing ? `${run.whole.length ? 'Given to you whole with this message:\n' : ''}${listing}\n\n` : '',
       research ? `What you have done so far:\n${research}` : '',

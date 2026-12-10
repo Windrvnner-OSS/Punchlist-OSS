@@ -71,7 +71,7 @@ test('a saved folder that cannot be opened is recorded with the error behind it'
   expect(notes[0].text).toContain('ENOENT');
 });
 
-test('a saved overlap refuses launch and reports the selected path and private folder', async () => {
+test('a saved overlap launches setup and reports the selected path and private folder', async () => {
   const { home, install } = profile();
   const folder = path.join(home, 'shared');
   const { localPath } = install.places();
@@ -82,9 +82,10 @@ test('a saved overlap refuses launch and reports the selected path and private f
   symlinkSync(occupied, folder, 'junction');
   const notes: ErrorNote[] = [];
   installErrorNotes((note) => notes.push(note));
-  expect(await launchArgs(install)).toBeNull();
+  expect(await launchArgs(install)).toEqual([home, install.soffice(), 'setup']);
   expect(notes[0]?.text).toContain(folder);
   expect(notes[0]?.text).toContain(localPath);
+  expect(notes[0]?.text).toContain('punchlist team --folder <path>');
 });
 
 test('no LibreOffice starts nothing', async () => {

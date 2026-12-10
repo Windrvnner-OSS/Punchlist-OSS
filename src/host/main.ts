@@ -22,7 +22,7 @@ import { hostSignIn } from './hostSignIn';
 import { startHost, type RunningHost } from './lifecycle';
 import { hostMeaning } from './meaningWorkerClient';
 import { hostServices, type FolderRuntime } from './runtime';
-import { inTouchWith, machineIdentity, savedSharedFolderProblem } from './platform';
+import { inTouchWith, machineIdentity } from './platform';
 import { resolveInstall, type Install } from './install';
 import { useOwnTempFolder } from './ownTemp';
 import { installIdentity, startOwned } from './ownership';
@@ -57,7 +57,7 @@ async function publicPeer(
   socket.once('end', detach);
   socket.on('error', detach);
   const catalog = createCatalogPeer(peer.signal);
-  // #1739: With no runtime yet (a fresh install), only the setup commands answer.
+  // #1739: While the host is in setup, only the setup commands answer.
   const settingUp = () => host.inSetup() || setup.busy();
 
   function receive(frame: Extract<WireFrame, { kind: 'request' }> & { method: Request['method'] }) {
@@ -238,8 +238,6 @@ async function main() {
   assertControl();
   if (!process.send) throw new Error('The Punchlist host requires inherited bootstrap IPC.');
   const { install, soffice, setupMode } = launchedInstall();
-  const overlap = savedSharedFolderProblem(install.places(), install.preferencesPath);
-  if (overlap) throw new Error(overlap);
   const { log, lifecycle } = ownLifecycle();
   lifecycle.begin();
   const local = {

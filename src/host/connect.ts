@@ -241,8 +241,8 @@ async function probe(
 }
 
 /**
- * The host's arguments. An outside client may start a host with no saved folder, which then serves only sign-in and
- * the folder (#1739); a saved folder that cannot be opened still refuses to start.
+ * The host's arguments. With no saved folder or an overlapping one the host serves only sign-in and folder setup.
+ * Other saved folders that cannot be opened still refuse to start (#1739, #2108).
  */
 export async function launchArgs(install: Install): Promise<string[] | null> {
   try {
@@ -256,8 +256,8 @@ export async function launchArgs(install: Install): Promise<string[] | null> {
 async function checkedLaunchArgs(install: Install): Promise<string[] | null> {
   const places = install.places();
   const overlap = savedSharedFolderProblem(places, install.preferencesPath);
-  if (overlap) throw new Error(overlap);
-  const { sharedPath } = places;
+  if (overlap) noted(new Error(overlap), 'checking the saved Punchlist folder');
+  const sharedPath = overlap ? null : places.sharedPath;
   try {
     if (sharedPath) await (await opendir(sharedPath)).close();
     const soffice = install.soffice();

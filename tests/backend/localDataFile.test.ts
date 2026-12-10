@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import { expect, test, vi } from 'vitest';
-import { readLocalDataFile } from '../../src/backend/localDataFile';
+import { readLocalDataBytes, readLocalDataFile } from '../../src/backend/localDataFile';
 import { nodeFolder } from '../../src/backend/nodeFolder';
 import { tmp } from './docsKit';
 
@@ -48,16 +48,16 @@ test('restores a valid replacement written after confirming damage but before mo
   expect(warn).not.toHaveBeenCalled();
 });
 
-test('keeps both replacements when a peer recreates the live file before restoration', () => {
+test('keeps both replacements and restores the earlier one if the live file later disappears', () => {
   const folder = nodeFolder(tmp());
   const file = 'selection.json';
   folder.write(file, '{"deal":');
   const racingFolder = {
     ...folder,
     move(from: string, to: string) {
-      folder.write(file, '"first selection"');
+      if (from === file) folder.write(file, '"first selection"');
       folder.move(from, to);
-      folder.write(file, '"second selection"');
+      if (from === file) folder.write(file, '"second selection"');
     },
   };
   const warn = vi.fn();
@@ -69,6 +69,39 @@ test('keeps both replacements when a peer recreates the live file before restora
   expect(copies[0]).toMatch(/^selection\.json\.recovered-/);
   expect(folder.read(copies[0]!)).toBe('"first selection"');
   expect(warn).toHaveBeenCalledWith(expect.stringContaining(copies[0]!));
+  folder.move(file, 'peer-selection.json');
+  expect(readLocalDataBytes(folder, file)?.toString()).toBe('"first selection"');
+  expect(folder.read(file)).toBe('"first selection"');
+  expect(folder.read('peer-selection.json')).toBe('"second selection"');
+});
+
+test('keeps the restored bytes if a peer replaces them immediately after exclusive publication', () => {
+  const folder = nodeFolder(tmp());
+  const file = 'selection.json';
+  folder.write(file, '{"deal":');
+  const competingMoves = {
+    ...folder,
+    move(from: string, to: string) {
+      if (from === file) folder.write(file, '"first selection"');
+      folder.move(from, to);
+      if (from === file) folder.write(file, '"second selection"');
+    },
+  };
+  const decode = (text: string | null): unknown => JSON.parse(text ?? 'null');
+  expect(readLocalDataFile(competingMoves, file, decode, vi.fn())).toBe('second selection');
+  folder.move(file, 'peer-selection.json');
+
+  const competingPublication = {
+    ...folder,
+    placeWithoutReplacing(from: string, to: string) {
+      folder.placeWithoutReplacing!(from, to);
+      if (to === file) folder.write(file, '"third selection"');
+    },
+  };
+  expect(readLocalDataBytes(competingPublication, file)?.toString()).toBe('"third selection"');
+  expect(folder.read(file)).toBe('"third selection"');
+  const copies = folder.list().filter((name) => name !== file && name !== 'peer-selection.json');
+  expect(copies.map((name) => folder.read(name))).toEqual(['"first selection"']);
 });
 
 test('keeps the moved replacement if the exclusive copy cannot be flushed', () => {

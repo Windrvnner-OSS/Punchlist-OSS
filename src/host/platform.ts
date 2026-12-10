@@ -6,7 +6,7 @@ import { control } from '../control';
 import type { Backend } from '../backend/compose';
 import { hasTeamRecords } from '../backend/teamFolderFiles';
 
-import { savedFolder, sharedFolderProblem } from './folderKeeper';
+import { savedFolder, savedFolderOverlap } from './folderKeeper';
 import { noted, notedUnless } from '../ports/errorNotes';
 /** The folder inside a person's OneDrive that holds the team's shared records. */
 export const SHARED_FOLDER = control.host.sharedFolder;
@@ -51,7 +51,7 @@ export const otherPrivateRoots = (places: Places, preferencesPath: string) =>
   [places.workPath, places.libreOfficeProfile, preferencesPath];
 
 export function savedSharedFolderProblem(places: Places, preferencesPath: string): string | null {
-  return places.sharedPath === null ? null : sharedFolderProblem(
+  return savedFolderOverlap(
     places.sharedPath, [places.localPath, ...otherPrivateRoots(places, preferencesPath)],
   );
 }

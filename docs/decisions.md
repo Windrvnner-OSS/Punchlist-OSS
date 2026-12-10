@@ -564,6 +564,7 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   stderr. The host reports them through `punchlist failures`, or on stderr if the log is unavailable. A read or
   set-aside refusal leaves or restores the saved file. If restoration is also refused, its recovery copy
   is reported and the live name is not treated as missing data (#1739).
+  A sole confirmed replacement is restored only to an absent live name, and its recovery bytes are kept (#2108).
 - A damaged undo journal (each PC's record of its actions, used for Undo and to recover interrupted work) is set aside, and its complete entries are still offered.
 - `discard` asks before discarding an interrupted operation and names that operation (#1055).
 - A deal's analysis is split between the PCs that have the deal open, in rounds (a round is one shared run of checks on the deal, split into pieces of work) that any PC can take over. A requested check that an abandoned round doesn't cover writes that round off.
@@ -587,7 +588,8 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - Decision: Every file the app keeps for itself is replaced whole through one helper (a working file beside it, flushed, moved over it); an export never replaces a file, and where the disk can link, a stop never leaves a half file under the final name (#2040).
 - Decision: Folders the app makes for itself are readable by their owner only (0700, files 0600 on POSIX); the shared team folder keeps default modes (#2040).
 - Decision: A shared folder cannot overlap this PC’s local, preference or working folders, including through links.
-  Startup reports a saved overlap without relocating or deleting files. Exports and Q&A logs stay outside app storage (#2108).
+  Startup reports a saved overlap and opens setup without relocating or deleting files.
+  Exports and Q&A logs stay outside app storage (#2108).
 - Decision: At startup, cleanup removes app working files and staging folders in local scratch locations only when
   their names match the app's pattern and their process is gone. Refusals go to the failure log (#2040).
   Cleanup never removes the shared folder, its contents (including attachment staging), or its ancestors (#2156).
@@ -703,7 +705,7 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   work. Only an unreachable failure lets it open offline (#1739, #450).
 - Decision: The offline host uses the last service name or the PC user, offers no models, permits local work, and
   shows the provider's text in status while retrying. A different service name restores that person's chats (#1739).
-- Decision: A damaged sign-in keeps its original bytes privately and logs the parse error without any input excerpt (#1739).
+- Decision: A damaged sign-in keeps its original bytes privately and logs the full original parse error (#1739).
 - Decision: A saved sign-in is already loaded at offline open. A later sign-in revision change, or a revision that
   could not be read at open, still makes the app read-only until its session loads. A service that lists no models
   counts as an outage (#1739).

@@ -10,7 +10,7 @@ import { hostFolderRequests, hostPlace, teamFolderProblem } from './hostPlace';
 import type { Install } from './install';
 import { createFolderRuntime, type FolderRuntime, type StoreServices } from './runtime';
 import { onStop } from '../backend/stopped';
-import { otherPrivateRoots, savedSharedFolderProblem } from './platform';
+import { otherPrivateRoots } from './platform';
 import { noted } from '../ports/errorNotes';
 
 interface HostOptions {
@@ -20,7 +20,7 @@ interface HostOptions {
   signin?: AiSignIn;
   holder?: TokenHolder;
   time?: Time;
-  /** Start with no runtime when no folder is saved, so setup runs first (#1739); a broken saved folder still fails. */
+  /** Allow setup on a fresh install with no saved folder (#1739). A saved overlap always starts in setup (#2108). */
   allowNoFolder?: true;
 }
 
@@ -28,7 +28,7 @@ export interface RunningHost {
   active(): FolderRuntime | null;
   /** The folder service that works with or without a running runtime. */
   place: SharedPlace;
-  /** True only on a fresh install: the host allows no folder and none has been saved yet. */
+  /** No runtime because the folder is not set or the saved choice overlaps private storage. */
   inSetup(): boolean;
   accept<T>(
     work: (runtime: FolderRuntime) => Promise<Result<T>>, signal?: AbortSignal, onPause?: () => void,
@@ -47,8 +47,8 @@ export interface RunningHost {
 type Keeper = ReturnType<typeof folderKeeper<FolderRuntime>>;
 
 /**
- * Open the saved folder. With `allowNoFolder`, a fresh install with nothing saved starts with no runtime so setup runs
- * first (#1739); unreadable saved settings and a broken saved folder still stop the start.
+ * Open the saved folder, or start in setup if the caller allows no runtime. Unreadable settings and a saved
+ * folder that is unavailable for reasons other than overlap still stop startup.
  */
 async function openOrSetup(
   { keeper, install, allowNoFolder, startupError }:
@@ -107,8 +107,6 @@ function stopAware(stop: AbortSignal, backend: Backend) {
 export async function startHost(options: HostOptions): Promise<Result<RunningHost>> {
   const { install, backendOptions, storeServices, signin, time, allowNoFolder } = options;
   const places = install.places();
-  const overlap = savedSharedFolderProblem(places, install.preferencesPath);
-  if (overlap) return failedWith('Could not start the Punchlist host', overlap);
   const privateRoots = otherPrivateRoots(places, install.preferencesPath);
   const local = hostPreferences(nodeFolder(install.preferencesPath), (message) => {
     noted(new Error(message), 'recovering saved preferences');
@@ -116,11 +114,11 @@ export async function startHost(options: HostOptions): Promise<Result<RunningHos
   let startupError: unknown;
   let stopping = false;
   const active = (): FolderRuntime | null => stopping ? null : keeper.backend();
-  const inSetup = () => allowNoFolder === true && !active() && keeper.state().path === null;
+  const inSetup = () => setupAllowed === true && !active() && keeper.state().path === null;
   const selectExisting = (folder: string) => keeper.use(folder, { check: teamFolderProblem });
   const requests = hostFolderRequests(active, selectExisting);
 
-  // #1929: Only setup may create a team's first folder; a saved but unavailable folder is not setup.
+  // #1929: Only setup may create a team's first folder.
   function selectTeamFolder(folder: string): Promise<Result<void>> {
     if (inSetup()) return keeper.use(folder, { create: true, check: (target) => teamFolderProblem(target, true) });
     return active() ? requests.use(folder) : selectExisting(folder);
@@ -159,7 +157,9 @@ export async function startHost(options: HostOptions): Promise<Result<RunningHos
       }
     },
   });
-  const started = await openOrSetup({ keeper, install, allowNoFolder, startupError: () => startupError });
+  const saved = keeper.state();
+  const setupAllowed = saved.path === null && saved.missing !== undefined ? true : allowNoFolder;
+  const started = await openOrSetup({ keeper, install, allowNoFolder: setupAllowed, startupError: () => startupError });
   if (!started.ok) return started;
   const accept = scopedAccept(requests.accept, options.holder, closing.signal);
   // the requests' stop carries the same reason as the backends', so a stopped command says why (#2009)

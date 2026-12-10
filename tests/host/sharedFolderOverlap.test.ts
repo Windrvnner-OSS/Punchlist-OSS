@@ -4,8 +4,9 @@ import path from 'node:path';
 import { expect, test } from 'vitest';
 import { TeamFolder } from '../../src/app/actions/teamFolder';
 import { nodeFolder } from '../../src/backend/nodeFolder';
-import { resultValue } from '../../src/domain/result';
+import { resultValue, unavailable } from '../../src/domain/result';
 import { saveSharedFolder } from '../../src/host/folderKeeper';
+import { hostSetup } from '../../src/host/hostSetup';
 import { startHost } from '../../src/host/lifecycle';
 import { hostServices } from '../../src/host/runtime';
 import { fixture, processTimeout } from './hostLifecycleHarness';
@@ -53,7 +54,7 @@ test.each(['inside', 'equal', 'ancestor', 'work alias', 'preferences', 'profile'
   }, processTimeout,
 );
 
-test('startup reports a saved path retargeted into local storage and preserves the settings and files', async () => {
+test('startup enters setup for an overlapping saved folder without opening or changing it', async () => {
   const options = fixture();
   const { folder, install } = options;
   const { localPath } = install.places();
@@ -61,15 +62,36 @@ test('startup reports a saved path retargeted into local storage and preserves t
   fs.renameSync(folder, destination);
   fs.symlinkSync(destination, folder, 'junction');
   const settings = path.join(localPath, 'settings.json');
-  const kept = fs.readFileSync(settings);
+  const kept = JSON.stringify({ sharedFolder: folder, indexAtOnce: true });
+  fs.writeFileSync(settings, kept);
   const team = nodeFolder(destination);
   await team.write('private.txt', 'keep this');
-  const started = await startHost({ ...options, storeServices: hostServices, allowNoFolder: true });
-  if (started.ok) await started.value.close();
-  expectOverlap(started, folder, localPath);
-  expect(options.backendOptions).not.toHaveBeenCalled();
-  expect(fs.readFileSync(settings)).toEqual(kept);
-  expect(team.read('private.txt')).toBe('keep this');
+  const host = resultValue(await startHost({ ...options, storeServices: hostServices }));
+  try {
+    expect(host.inSetup()).toBe(true);
+    expect(host.active()).toBeNull();
+    expect(options.backendOptions).not.toHaveBeenCalled();
+    const noSignIn = async () => unavailable('This test only serves the team folder command');
+    const signin = { status: noSignIn, signIn: noSignIn, paste: noSignIn };
+    const setup = hostSetup({ place: host.place, signin });
+    const teamCommand = (folder?: string) => setup({
+      method: 'catalog.dispatch', payload: { name: 'TeamFolder', input: folder === undefined ? {} : { folder } },
+    });
+    expect(await teamCommand()).toMatchObject({
+      ok: true,
+      value: { data: { path: null, missing: expect.stringContaining('punchlist team --folder <path>') } },
+    });
+    expectOverlap(await teamCommand(folder), folder, localPath);
+    expect(fs.readFileSync(settings, 'utf8')).toBe(kept);
+    const next = path.join(options.home, 'new-team');
+    expect(await teamCommand(next)).toMatchObject({ ok: true, value: { data: { path: next } } });
+    expect(host.inSetup()).toBe(false);
+    expect(JSON.parse(fs.readFileSync(settings, 'utf8'))).toEqual({ sharedFolder: next, indexAtOnce: true });
+    expect(team.read('private.txt')).toBe('keep this');
+  } finally {
+    await host.close();
+    options.clean();
+  }
 }, processTimeout);
 
 test('setup refuses an overlapping folder before creating it or saving settings', async () => {

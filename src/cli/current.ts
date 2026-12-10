@@ -8,6 +8,7 @@ import type { Page } from '../domain/page';
 import { noted } from '../ports/errorNotes';
 import type { DealLabel } from './output';
 import { numberDeals } from './dealLedger';
+import type { TextSink } from './terminal';
 
 export interface DealRow { id: string; name: string }
 export type NumberedDeal = DealRow & { number: number };
@@ -72,6 +73,12 @@ export function saveOpenedDeal(
     const message = `${STATE_FILE} could not be saved: ${errorText(error)}`;
     return fail({ kind: 'failed', message, cause: `File: ${file}` });
   }
+}
+
+export function saveCliSelection(home: string, id: string, stderr: TextSink): Result<void> {
+  return saveOpenedDeal(home, id, (message) => {
+    stderr.write(`Recovering the saved deal selection: ${message}\n`);
+  });
 }
 
 /** A deal's number is stable across runs, even runs at the same moment (`dealLedger.ts`). */

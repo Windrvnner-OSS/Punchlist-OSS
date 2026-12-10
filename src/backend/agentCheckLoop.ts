@@ -27,6 +27,7 @@ import { CHECK_KEYS, CHECK_NATIVE, CHECK_SHAPE, checkToolSpecs, findTool, inline
   from './agentCheckTools';
 import { pageNumber } from './agentSearch';
 import { unknownValuesReason, docsUnusable, sentAs } from './recordIds';
+import { journalNotice } from './agentPrompts';
 import type { TreeKit } from './agentTreeKit';
 
 /** a batch of checklist items: `items` are their ids, as `message` lists them */
@@ -228,7 +229,7 @@ class CheckLoop {
     const done = run.ledger.numbered();
     return [
       `${question.message}\n\n`,
-      run.journalNotice(),
+      journalNotice(run.question.deals, run.kit),
       shown.length ? `Documents opened so far (cite them by id):\n${shown.map(docLine).join('\n')}\n\n` : '',
       run.whole.length ? `Given to you whole with this message:\n${listing}\n\n` : '',
       done ? `What you have done so far:\n${done}` : '',

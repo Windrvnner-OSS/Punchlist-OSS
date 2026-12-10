@@ -60,7 +60,28 @@ function placeRecoveryCopy(folder: LocalDataFolder, from: string, to: string): v
   folder.placeWithoutReplacing(from, to);
 }
 
-function restoreReplacement(folder: LocalDataFolder, name: string, moved: string, warn: (message: string) => void) {
+const replacementSuffix = '.recovered-replacement-';
+
+function moveRecoveryCopy(folder: LocalDataFolder, from: string, to: string): string {
+  try {
+    if (!folder.move) throw new Error('The folder cannot move the recovery copy');
+    folder.move(from, to);
+    return localDataPath(folder, to);
+  } catch (error) {
+    const paths = `${localDataPath(folder, from)} or ${localDataPath(folder, to)}`;
+    throw chained(`Could not move the earlier replacement. Recovery paths: ${paths}.`, error);
+  }
+}
+
+/** Name the confirmed replacement separately from a rollback whose contents were not verified. */
+function retainReplacement(folder: LocalDataFolder, name: string, moved: string): string {
+  const id = moved.slice(name.length + '.recovered-'.length);
+  return moveRecoveryCopy(folder, moved, `${name}${replacementSuffix}${id}`);
+}
+
+function restoreReplacement(
+  folder: LocalDataFolder, name: string, moved: string, warn: (message: string) => void, confirmed = false,
+) {
   const saved = localDataPath(folder, moved);
   try {
     placeRecoveryCopy(folder, moved, name);
@@ -68,7 +89,8 @@ function restoreReplacement(folder: LocalDataFolder, name: string, moved: string
     const problem = `Could not restore the replacement for ${localDataPath(folder, name)}. Recovery path: ${saved}.`;
     if (!isKind(error, 'EEXIST')) throw chained(problem, error);
     expected(error, 'EEXIST');
-    warn(`Another replacement is already live. The earlier replacement was kept as ${saved}.`);
+    const retained = confirmed ? retainReplacement(folder, name, moved) : saved;
+    warn(`Another replacement is already live. The earlier replacement was kept as ${retained}.`);
     return;
   }
   removeRecoveryCopy(folder, moved, warn);
@@ -122,14 +144,16 @@ function inspectMovedFile(
   let matches: boolean;
   try {
     // The last read can be stale by the time the move runs. Only label the bytes we rejected as damaged.
-    matches = !!readSavedFile(folder, moved)?.equals(damaged);
+    const movedBytes = readSavedFile(folder, moved);
+    if (movedBytes === null) throw new Error('The recovery copy disappeared after moving the saved file');
+    matches = movedBytes.equals(damaged);
     // Keep the rollback source until the backup is complete, even when the placement reports an ambiguous failure.
     if (matches) placeRecoveryCopy(folder, moved, backup);
   } catch (error) {
     restoreOnFailure(folder, name, moved, recoveryError(problem, cause, error), warn);
   }
   if (!matches) {
-    restoreReplacement(folder, name, moved, warn);
+    restoreReplacement(folder, name, moved, warn, true);
     return;
   }
   removeRecoveryCopy(folder, moved, warn);
@@ -149,6 +173,30 @@ function unsettledRecovery(folder: LocalDataFolder, copy: string, prefix: string
   }
 }
 
+/** Resume only a single, confirmed earlier replacement. A competing live file always wins. */
+function resumeReplacement(folder: LocalDataFolder, name: string, copy: string): Buffer | null {
+  try {
+    placeRecoveryCopy(folder, copy, name);
+  } catch (error) {
+    if (!isKind(error, 'EEXIST', 'ENOENT')) {
+      const problem = `Could not restore the recovery copy at ${localDataPath(folder, copy)}`;
+      throw Object.assign(chained(problem, error), { code: 'LOCAL_DATA_RECOVERY_PENDING' });
+    }
+    expected(error, 'EEXIST', 'ENOENT');
+    return readSavedFile(folder, name);
+  }
+  // A peer may replace the live name as soon as it is published. Keep the earlier bytes without replaying them.
+  const id = copy.slice(name.length + replacementSuffix.length);
+  try {
+    moveRecoveryCopy(folder, copy, `${name}.restored-replacement-${id}`);
+  } catch (error) {
+    throw Object.assign(chained('Could not finish restoring the saved file', error), {
+      code: 'LOCAL_DATA_RECOVERY_PENDING',
+    });
+  }
+  return readSavedFile(folder, name);
+}
+
 /** A failed rollback must not authorize reads or writes using defaults, including after a restart. */
 export function readLocalDataBytes(folder: LocalDataFolder, name: string): Buffer | null {
   const bytes = readSavedFile(folder, name);
@@ -165,6 +213,11 @@ export function readLocalDataBytes(folder: LocalDataFolder, name: string): Buffe
   if (live !== null) return live;
   const unsettled = retained.filter((copy) => unsettledRecovery(folder, copy, name));
   if (!unsettled.length) return readSavedFile(folder, name);
+  const [copy] = unsettled;
+  if (copy?.startsWith(`${name}${replacementSuffix}`) && unsettled.length === 1) {
+    const restored = resumeReplacement(folder, name, copy);
+    if (restored !== null) return restored;
+  }
   const paths = unsettled.map((copy) => localDataPath(folder, copy)).join(', ');
   const message = `The saved file is not at ${localDataPath(folder, name)}. Recovery copies: ${paths}`;
   throw Object.assign(new Error(message), { code: 'LOCAL_DATA_RECOVERY_PENDING' });

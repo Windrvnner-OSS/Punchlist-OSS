@@ -16,13 +16,11 @@ import { batchesOf, sameDoc } from './agentBatches';
 import { asData } from './documentData';
 import { isObject, readJson } from './lenient';
 import { familyNoteFor } from './agentTree';
-import { familyCandidates, type TreeKit } from './agentTreeKit';
+import { fittedFamilyBlocks, type TreeKit } from './agentTreeKit';
 import {
   documentListingPart, extendPreparation, type familyPresencePart, preparedHandles, sourceKey, type Preparation,
 } from './presentSources';
 import { RunLedger, type Entry } from './agentLedger';
-import { fitCountedEntries } from './countedPresentation';
-import { noun } from './agentPrompts';
 import type { Family } from './families';
 
 type DealDocRef = { dealId: string; rec: { docId: string } };
@@ -124,13 +122,6 @@ export class AgentRun {
    */
   get spansDeals(): boolean {
     return this.question.withDeal;
-  }
-
-  journalNotice(): string {
-    const count = [...new Set(this.question.deals)].reduce(
-      (total, dealId) => total + (this.kit.rejectedJournalLines?.(dealId) ?? 0), 0,
-    );
-    return count ? `${count} document journal ${noun(count, 'line')} could not be read.\n\n` : '';
   }
 
   /** the id a document is cited by in this run's prompts */
@@ -237,16 +228,11 @@ export class AgentRun {
   }
 
   fitFamilyBlocks(docs: Iterable<DealDocRef>, room: number) {
-    const candidates = familyCandidates(docs, (dealId) => this.treeFor(dealId), (doc) => this.idOf(doc));
-    const { shown, omitted } = fitCountedEntries(candidates, room, ({ block }) => block.length,
-      (count) => `\n${count} more ${noun(count, 'family', 'families')} not shown.`);
-    return {
-      text: shown.map(({ block }) => block).join('') + omitted,
-      keep: () => this.keepFamilies(shown),
-    };
+    const fitted = fittedFamilyBlocks(docs, room, (dealId) => this.treeFor(dealId), (doc) => this.idOf(doc));
+    return { text: fitted.text, keep: () => this.keepFamilies(fitted.shown) };
   }
 
-  private keepFamilies(shown: ReturnType<typeof familyCandidates>) {
+  private keepFamilies(shown: ReturnType<typeof fittedFamilyBlocks>['shown']) {
     for (const { prepared, family, tree, handle } of shown) {
       this.familyParts.set(prepared.part.text, prepared);
       this.shownFamilies.add(family);

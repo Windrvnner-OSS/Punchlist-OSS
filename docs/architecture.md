@@ -566,8 +566,8 @@ The local Undo journal and its receipt recovery are in `operationJournal.ts`.
   whole. A working file or staging folder carries the pid of the process that made it, and when the backend starts
   `src/backend/startSweep.ts` removes those whose process is gone from this PC's folders and the temp folder.
   A shared folder cannot be inside, equal to, or contain a local, preference, or working folder, including through
-  links. Selection and startup refuse the overlap without relocating or deleting files. Exports and Q&A logs stay
-  outside app storage (#2108).
+  links. Selection refuses an overlap. A saved overlap starts in setup without relocating or deleting files.
+  Use `punchlist team --folder <path>` to choose a new folder. Exports and Q&A logs stay outside app storage (#2108).
   Startup cleanup never removes the team folder, anything inside it, or an ancestor of it (#2156).
   Staging that can hold the only complete copy of a failed export or Q&A publication is excluded from the sweep.
   A leftover that cannot be removed is written to the failure log.
