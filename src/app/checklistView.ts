@@ -1,4 +1,4 @@
-import { LAYERS, type Item, type ItemFrom } from '../domain/checklist';
+import { LAYER_NAMES, LAYERS, type Item, type ItemFrom } from '../domain/checklist';
 import type { ChecklistRow } from '../ports';
 import { itemStanding, type ItemKind, type State } from './state';
 
@@ -9,7 +9,7 @@ export function listName(item: Item | undefined) {
   const sources = [...(item?.from ?? [])];
   const from = sources.sort((a, b) => layerOrder.indexOf(a.layer) - layerOrder.indexOf(b.layer))[0];
   if (!from) return 'Other';
-  if (from.layer === 'broad') return 'General';
+  if (from.layer === 'broad') return LAYER_NAMES.broad.one;
   if (from.layer === 'deal') return 'Added on This Deal';
   return from.value;
 }
