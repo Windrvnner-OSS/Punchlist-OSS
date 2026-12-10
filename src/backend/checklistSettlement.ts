@@ -1,10 +1,10 @@
 import type { Source } from '../domain/model';
 import type { BatchResult } from './agentCheck';
-import { itemsWithChecklistEvidence } from './checklistEvidence';
+import { itemsWithChecklistEvidence, type CandidateCompanions } from './checklistEvidence';
 import { checklistRefusal } from './checklistRunState';
 import type { DocRecord } from './documents';
 import type { CheckLine, ChecklistItem } from './ai';
-import type { Seen } from './ownReads';
+import { isWideOwn, packOwn, weakOne, type Seen } from './ownReads';
 
 type SettleReply = (it: ChecklistItem, reply: Seen, last: boolean) => Promise<boolean>;
 type ChecklistSettlementDependencies = {
@@ -113,5 +113,41 @@ export function makeRecordAgentGap({
     const why = reply.closed ? closedWhy(reply.closed) : reply.unread ? awayWhy(reply.unread) : '';
     if (why) await write(it, 'unsettled', why);
     else await write(it, 'gap');
+  };
+}
+
+type LegacySettleOwn = (
+  items: ChecklistItem[], own: Map<string, DocRecord[]>, last: boolean, explicit?: boolean,
+  extra?: CandidateCompanions,
+) => Promise<ChecklistItem[]>;
+type SettleOwnDependencies = {
+  heldOwn: ReadonlyMap<string, string>;
+  hold: (it: ChecklistItem, why?: string) => Promise<void>;
+  width: number;
+  readWide: (items: ChecklistItem[], own: Map<string, DocRecord[]>, explicit: boolean) => Promise<Map<string, Seen>>;
+  settleReply: SettleReply;
+  settle: (items: ChecklistItem[], docs: DocRecord[], last: boolean, own?: Map<string, DocRecord[]>,
+    extra?: CandidateCompanions) => Promise<ChecklistItem[]>;
+};
+
+/** Settle wide owners before packed reads and return the rows that still need search. */
+export function makeSettleOwn({
+  heldOwn, hold, width, readWide, settleReply, settle,
+}: SettleOwnDependencies): LegacySettleOwn {
+  return async (items, own, last, explicit = true, extra) => {
+    const back: ChecklistItem[] = [];
+    for (const it of items.filter(({ id }) => heldOwn.has(id))) {
+      await hold(it, heldOwn.get(it.id));
+    }
+    items = items.filter(({ id }) => !heldOwn.has(id));
+    const wide = items.filter((it) => isWideOwn(it, own, width));
+    const wideReplies = await readWide(wide, own, explicit);
+    for (const it of wide) {
+      if (await settleReply(it, wideReplies.get(it.id) ?? weakOne, last)) back.push(it);
+    }
+    for (const { items: part, docs } of packOwn(items.filter((it) => own.has(it.id)), own, width)) {
+      back.push(...await settle(part, docs, last, explicit ? own : undefined, extra));
+    }
+    return back;
   };
 }

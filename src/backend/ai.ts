@@ -212,7 +212,10 @@ import {
   type CandidateCompanions, itemsWithChecklistEvidence, checklistReplySettler, mergeChecklist,
   cutRowsRefused, guardChecklistAsk, makeIsolateAwayItems,
 } from './checklistEvidence';
-import { makeSettleReply, makePlaceChecklistBatch, makeChecklistKeep, makeRecordAgentGap } from './checklistSettlement';
+import {
+  makeSettleReply, makePlaceChecklistBatch, makeChecklistKeep,
+  makeRecordAgentGap, makeSettleOwn,
+} from './checklistSettlement';
 import { lookResult, lookSame, lookBefore } from './roundsLook';
 import {
   citedByLooks, checklistLook, finishChecklistRows, usesChecklistBaseline,
@@ -4129,31 +4132,11 @@ export function nodeAi(o: AiOptions) {
       const size = control.limits.checkBatch;
       return Array.from({ length: Math.ceil(items.length / size) }, (_x, k) => items.slice(k * size, (k + 1) * size));
     };
-    /**
-     * Items settled by the standard model on their own documents, in rounds that fit a handful. Given back: the items
-     * that say other documents would settle them and, unless `last`, those whose documents have left this PC (not
-     * those out of reach just now, which wait as "could not be checked").
-     */
-    const settleOwn = async (
-      items: ChecklistItem[], own: Map<string, DocRecord[]>, last: boolean, explicit = true,
-      extra?: CandidateCompanions,
-    ): Promise<ChecklistItem[]> => {
-      const back: ChecklistItem[] = [];
-      for (const it of items.filter(({ id }) => heldOwn.has(id))) {
-        await note(it, 'unsettled', undefined, { why: heldOwn.get(it.id) });
-      }
-      items = items.filter(({ id }) => !heldOwn.has(id));
-      const wide = items.filter((it) => wideOwn(it, own));
-      const wideReplies = await readWideOwn(wide, own, (part, docs, earlier, batch) =>
-        settleReplies(part, docs, true, explicit ? own : undefined, earlier, batch), explicit);
-      for (const it of wide) {
-        if (await settleReply(it, wideReplies.get(it.id) ?? weakOne, last)) back.push(it);
-      }
-      for (const { items: part, docs } of packOwn(items.filter((it) => own.has(it.id)), own, width)) {
-        back.push(...await settle(part, docs, last, explicit ? own : undefined, extra));
-      }
-      return back;
-    };
+    const settleOwn = makeSettleOwn({
+      heldOwn, hold: (it, why) => note(it, 'unsettled', undefined, { why }), width, settleReply, settle,
+      readWide: (items, own, explicit) => readWideOwn(items, own, (part, docs, earlier, batch) =>
+        settleReplies(part, docs, true, explicit ? own : undefined, earlier, batch), explicit),
+    });
     const rejected = new Set<string>();
     const keep = makeChecklistKeep({
       prior, readFor, needOf, trailOf, rejected,
