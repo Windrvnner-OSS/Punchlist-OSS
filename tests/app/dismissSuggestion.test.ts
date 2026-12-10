@@ -13,6 +13,9 @@ import { fail } from '../../src/domain/result';
 import type { SuggestedEntry } from '../../src/domain/suggested';
 import { Mem } from '../adapters/memRepo';
 import { val } from '../backend/reviewKit';
+import { processTimeout } from '../deadlines';
+
+vi.setConfig({ testTimeout: processTimeout, hookTimeout: processTimeout });
 import { deferred } from '../fixtures/deferred';
 import { portfolioQuestions } from '../fixtures/portfolioQuestions';
 import { CreateQuestion } from '../../src/app/commands/questions';

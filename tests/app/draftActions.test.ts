@@ -19,6 +19,7 @@ import { fail, ok, type Failure } from '../../src/domain/result';
 import type { AiService } from '../../src/ports';
 import { deferred } from '../host/hostLifecycleHarness';
 import { createCatalogSession } from '../../src/app/dispatchCatalog';
+import { waitedTestTimeout } from '../deadlines';
 
 
 
@@ -164,7 +165,7 @@ describe('the request a draft action', () => {
   });
 });
 
-describe('the draft all action', { timeout: 60_000 }, () => {
+describe('the draft all action', { timeout: waitedTestTimeout }, () => {
   it('refuses a concurrent batch and calls the model once per question on a 2,000-question deal', async () => {
     const draft = vi.fn(standIn);
     const store = make(draft);
