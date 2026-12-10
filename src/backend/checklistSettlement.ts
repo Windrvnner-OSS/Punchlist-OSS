@@ -242,3 +242,27 @@ export function makeChecklistWork({
     else await search([...wanted]);
   };
 }
+
+/** Select first-pass rows without reopening a finding, even if it has not synced yet. */
+export function checklistFirstPass(
+  latest: ReadonlyMap<string, CheckLine>, knownFindingIds: ReadonlySet<string>, current: ReadonlySet<string>,
+  run: string,
+) {
+  const hasFinding = (it: ChecklistItem) => {
+    const line = latest.get(it.id);
+    return line?.result === 'finding' && !!line.finding;
+  };
+  // A live or deleted finding belongs to the person reviewing it.
+  const owned = (it: ChecklistItem) => hasFinding(it) && knownFindingIds.has(latest.get(it.id)!.finding!);
+  const why = (it: ChecklistItem): 'new' | 'gone' | null => {
+    const line = latest.get(it.id);
+    if (!line) return 'new';
+    if (hasFinding(it)) return null;
+    if (line.text !== it.text || line.result === 'unsettled') return 'new';
+    if (line.run === run) return null;
+    // A document leaving can undo a settled result, but it cannot fill a gap.
+    if (line.result !== 'gap' && (line.docs ?? []).some((id) => !current.has(id))) return 'gone';
+    return null;
+  };
+  return { hasFinding, owned, why };
+}

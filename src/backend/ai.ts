@@ -220,7 +220,7 @@ import {
 } from './checklistEvidence';
 import {
   makeSettleReply, makePlaceChecklistBatch, makeChecklistKeep,
-  makeRecordAgentGap, makeSettleOwn, makeChecklistWork,
+  makeRecordAgentGap, makeSettleOwn, makeChecklistWork, checklistFirstPass,
 } from './checklistSettlement';
 import { lookResult, lookSame, lookBefore } from './roundsLook';
 import {
@@ -3914,29 +3914,7 @@ export function nodeAi(o: AiOptions) {
     const raised = findingsRows.map(({ rev, envelope }) => ({ rev, ...(envelope.data as FindingData) }));
     const findings = raised.filter(({ status }) => (status ?? 'open') === 'open').map(raisedView);
     const closed = raised.filter(({ status }) => status === 'closed').map(raisedView);
-    /** an item whose check raised a finding, which may not have reached this PC yet: no second one is raised for it */
-    const hasFinding = (it: ChecklistItem) => {
-      const l = latest.get(it.id);
-      return l?.result === 'finding' && !!l.finding;
-    };
-    /** an item whose finding a person now owns, live or deleted: the first pass does not look at it again */
-    const owned = (it: ChecklistItem) => hasFinding(it) && knownFindingIds.has(latest.get(it.id)!.finding!);
-    /**
-     * Why an item would be looked at in a run of the first pass, if at all.
-     *   'new'   it has never been settled: it is new, reworded, or was left unsettled. It gets the full check.
-     *   'gone'  it was satisfied against a document that is no longer in the data room.
-     * Null for everything else: what is settled and untouched is not asked about again, and an item with a finding,
-     * live or deleted, is a person's to reassess.
-     */
-    const why = (it: ChecklistItem): 'new' | 'gone' | null => {
-      const l = latest.get(it.id); if (!l) return 'new';
-      if (owned(it)) return null;                                                      // a person's, however the item is worded now: a reworded item is not checked into a second finding (see `reworded`)
-      if (hasFinding(it)) return null;                                                 // see `hasFinding`
-      if (l.text !== it.text || l.result === 'unsettled') return 'new';
-      if (l.run === run) return null;                                                  // already checked against the documents as they are now                                     // a person's, or already checked against the documents as they are now
-      if (l.result !== 'gap' && (l.docs ?? []).some((id) => !current.has(id))) return 'gone';   // a document going cannot fill a gap, but it can undo what was satisfied
-      return null;
-    };
+    const { hasFinding, owned, why } = checklistFirstPass(latest, knownFindingIds, current, run);
     const { taken, deleted, know, learn } = checklistFindingHistory(findingsRows, tombstoneRows);
     const written: string[] = [];
     const readFor = new Map<string, Set<string>>(); const needOf = new Map<string, string>();
