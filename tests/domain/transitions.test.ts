@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { expectOk } from '../expectOk';
 import { describe, it, expect } from 'vitest';
 import { setQuestionStatus, setResponse, setFindingStatus, isDraftStale, editQuestionField, checkFinding } from '../../src/domain/transitions';
 import { Question, Finding, wordingHash } from '../../src/domain/model';
@@ -92,9 +93,9 @@ describe('finding status', () => {
 describe('a finding the model raises', () => {
   // one citation is enough: what matters most is often said in one place only
   it('stands on one source, and not on none', () => {
-    expect(checkFinding({ ...f(), sources: f().sources.slice(0, 1) }).ok).toBe(true);
+    expectOk(checkFinding({ ...f(), sources: f().sources.slice(0, 1) }));
     expect(checkFinding({ ...f(), sources: [] }).ok).toBe(false);
-    expect(checkFinding({ ...f(), origin: 'human', sources: [] }).ok).toBe(true);
+    expectOk(checkFinding({ ...f(), origin: 'human', sources: [] }));
   });
 });
 

@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { expectOk } from '../expectOk';
 import { describe, it, expect, vi } from 'vitest';
 import {
   bareDateColumns, prepareImport, suggestMapping, questionsSheet,
@@ -129,7 +130,8 @@ describe('prepareImport', () => {
     const at = '2026-11-09T10:00:00.000Z';
     const q = Question.parse({ id: 'q_01HZZZZZZZZZZZZZZZZZZZZZZZ', dealId: 'd_01HZZZZZZZZZZZZZZZZZZZZZZZ', rev: 1, createdAt: at, updatedAt: at, n: 37, text: 'First\nSecond', askedBy: 'Lender', received: '2026-11-01', workstream: 'Legal', priority: 'High', status: 'answered', response: 'Yes.', respondedBy: 'Sponsor', responded: '2026-11-02' });
     const file = await csvCodec.write('Q&A log', questionsSheet([q])); if (!file.ok) throw new Error('write');
-    const t = readCsv(file.value.bytes); expect(t.ok).toBe(true);
+    const t = readCsv(file.value.bytes);
+    expectOk(t);
     if (!t.ok) return;
     const p = prepareImport(t.value.rows, suggestMapping(t.value.columns));
     expect(p.badDates).toBe(0);
