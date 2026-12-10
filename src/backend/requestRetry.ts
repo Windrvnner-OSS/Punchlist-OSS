@@ -2,7 +2,7 @@ import { expected, withoutSecrets } from '../domain/errors';
 import { errorChainText } from '../domain/result';
 import { noted } from '../ports/errorNotes';
 import { ModelError, type ModelErrorFields } from './modelError';
-import { noteRequestRetry, type RequestIdentity } from './requestDiagnostics';
+import { noteRequestRetry, redactedCause, type RequestIdentity } from './requestDiagnostics';
 import { doubled } from './retry';
 import { retryWaitFor } from './sleep';
 import { untilStopped } from './stopped';
@@ -164,7 +164,9 @@ export async function retrying<T>(attempt: () => Promise<RetryAttempt<T>>, optio
     const separate = result.kind === 'drop' && options.dropTries !== undefined;
     const count = separate ? drops++ : tries++;
     const budget = (separate ? options.dropTries : options.tries) ?? options.tries;
-    if (count >= budget) throw result.error;
+    if (count >= budget) {
+      throw result.secrets?.length ? redactedCause(result.error, result.secrets) : result.error;
+    }
     noteRequestRetry(result.error, options, result.secrets);
     const next = busyWait(count, options.firstMs, result.after);
     const delay = result.kind === 'busy' ? Math.min(next, options.busyCapMs ?? next) : next;

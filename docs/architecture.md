@@ -244,8 +244,8 @@ quietly in the failure log. An exception that ends the call is passed to the cal
 is not JSON follows this path, with its exact body kept. The connectors classify provider response codes before
 length wording and report failures as `ModelError`. Fetch-based connectors share the inner retry loop
 (`src/backend/requestRetry.ts`). It also records failed attempts quietly in the failure log before retrying,
-and passes the terminal error to the caller. It honors Retry-After in seconds or as an HTTP date, capped at 60
-seconds, and applies jitter only to its own backoff. The direct SDK route keeps the SDK's inner loop. A spend or
+and redacts credentials before reporting the terminal error. It caps Retry-After (seconds or HTTP date) at 60 seconds
+and applies jitter only to its own backoff. The direct SDK route keeps the SDK's inner loop. A spend or
 usage cap skips inner retries and uses the outage schedule, showing the provider's own message while the service
 is unavailable.
 Every call gets these retries, however many calls before it failed. A reply still unusable when its tries run out,
