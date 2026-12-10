@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { DiscardKeptText, KeepText, ReadKeptText } from '../../src/app/actions/keptText';
+import { resultValue } from '../../src/domain/result';
+import { portfolioQuestions } from '../fixtures/portfolioQuestions';
 import { largeDeal, make } from './dealKit';
 
 const keep = (made: ReturnType<typeof make>, input: object) => KeepText.run(made.store, input as never);
@@ -64,17 +66,46 @@ describe('unsent text', () => {
 
   it('holds 2,000 targets, each saved and listed in order', async () => {
     const made = make();
-    const started = Date.now();
-    for (let n = 0; n < 2000; n++) {
-      const kept = await keep(made, { target: `question:q${String(n).padStart(4, '0')}:response`, text: `Draft ${n}` });
-      expect(kept.ok).toBe(true);
-    }
-    const listed = await read(made);
-    if (!listed.ok) throw new Error('read failed');
-    expect(listed.value.texts).toHaveLength(2000);
-    expect(listed.value.texts[1999].text).toBe('Draft 1999');
-    expect(Date.now() - started).toBeLessThan(20_000);
-  }, 30_000);
+    const expected = portfolioQuestions().map((text, index) => ({
+      text, target: `question:q${String(index).padStart(4, '0')}:response`,
+    }));
+    const local = made.store.services.local;
+    let saved: unknown;
+    let reads = 0;
+    let writes = 0;
+    local.read = (key) => {
+      expect(key).toBe('kept-text');
+      reads++;
+      return saved;
+    };
+    local.write = (key, value) => {
+      expect(key).toBe('kept-text');
+      writes++;
+      saved = value;
+      return { ok: true, value: undefined };
+    };
+    // Measure logical shelf access separately from repeated JSON serialization in MemoryLocal.
+    for (const input of expected) resultValue(await keep(made, input));
+    expect(reads).toBe(expected.length);
+    expect(writes).toBe(expected.length);
+
+    let visits = 0;
+    const snapshot: Record<string, unknown> = JSON.parse(JSON.stringify(saved));
+    local.read = () => {
+      reads++;
+      return new Proxy(snapshot, {
+        get(target, name, receiver) {
+          if (Object.hasOwn(target, name)) visits++;
+          return Reflect.get(target, name, receiver);
+        },
+      });
+    };
+    const listed = resultValue(await read(made));
+    expect(listed.texts.map(({ target, text }) => ({ target, text }))).toEqual(expected);
+    expect(reads).toBe(expected.length + 1);
+    expect(writes).toBe(expected.length);
+    expect(visits).toBe(expected.length);
+  });
 
   it('never drops an entry it does not recognise, and returns the text of one it replaces', async () => {
     const made = make();

@@ -1,5 +1,5 @@
 // Two PCs on two LogRepository installs with the change files carried across by hand, for the deleted-elsewhere tests.
-import { expect } from 'vitest';
+import { expect, vi } from 'vitest';
 import { LogRepository, type Folder } from '../../src/backend/logRepository';
 import { conversationLog } from '../../src/backend/conversationLog';
 import { Store } from '../../src/app/store';
@@ -10,7 +10,22 @@ import { CreateDeal } from '../../src/app/commands/deals';
 import { AddDealItems } from '../../src/app/commands/checklist';
 import { ImportQuestions } from '../../src/app/commands/importQuestions';
 import { CreateFinding } from '../../src/app/commands/findings';
+
 import type { Source } from '../../src/domain/model';
+
+// Track the recovery consumer itself, not indexing which starts only after the copy has landed.
+const recoveries = vi.hoisted(() => new WeakMap<Store, Set<Promise<void>>>());
+vi.mock('../../src/app/recovered', async (original) => {
+  const actual = await original<typeof import('../../src/app/recovered')>();
+  return { ...actual, keepUnseen(store: Store, unseen: Parameters<typeof actual.keepUnseen>[1]) {
+    const work = actual.keepUnseen(store, unseen);
+    const pending = recoveries.get(store);
+    pending?.add(work);
+    const done = () => { pending?.delete(work); };
+    void work.then(done, done);
+    return work;
+  } };
+});
 
 export class Mem implements Folder {
   files = new Map<string, string>();
@@ -64,7 +79,12 @@ export function pc(label: string, user: string, startMin = 0, disk?: Disk) {
     clock: { now },
     ids: { next: (prefix: string) => `${prefix}_01HPRBFXXXXXXXXXXXT${String(idn++).padStart(7, '0')}` },
   } as any);
-  return { repo, shared, local, win, store, label, id, user };
+  const pending = new Set<Promise<void>>();
+  recoveries.set(store, pending);
+  const drain = async () => {
+    while (pending.size) await Promise.all([...pending]);
+  };
+  return { repo, shared, local, win, store, label, id, user, drain };
 }
 export type PC = ReturnType<typeof pc>;
 
@@ -74,8 +94,8 @@ export const settle = async () => {
 
 export async function syncAll(...pcs: PC[]) {
   carry(...pcs.map((one) => one.shared));
-  for (const one of pcs) await one.repo.sync();
-  await settle();
+  for (const one of pcs) await one.store.refreshSync();
+  await Promise.all(pcs.map((one) => one.drain()));
 }
 
 /** wait until `ok` holds (the copy is made in the background, after the sync state is read) */

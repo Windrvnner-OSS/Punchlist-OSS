@@ -127,7 +127,7 @@ describe('an edit kept aside in the log\'s folder', () => {
     expect(l.indexOf('2001,sroe\'s own question: any liens?,,')).toBe(N + 1);
     expect(kept(folder)).toEqual([]);
     expect(archive(folder).filter((a) => a.n.includes('saved meanwhile')).map((a) => a.s)).toEqual([samsBytes]);   // all of sroe's version, sroe on 9 too
-  }, 120_000);
+  });
 
   it.each(['rejected', 'failed result'])('reports a %s archive write and keeps the staged edit', async (mode) => {
     const { folder, store, dealId } = await setup();
@@ -179,7 +179,7 @@ describe('an edit kept aside in the log\'s folder', () => {
     const l = lines(path.join(folder, FILE));
     expect(l[3]).toBe(`3,${text(3)},sroe on 3,`); expect(l.filter((x) => x.includes('sroe\'s own question'))).toHaveLength(1);
     expect(kept(folder)).toEqual([]);
-  }, 120_000);
+  });
 
   it('is left alone while under a minute old by the folder\'s clock: another PC may be saving it this moment', async () => {
     const { folder, store, dealId, q } = await setup();
@@ -189,7 +189,7 @@ describe('an edit kept aside in the log\'s folder', () => {
     expect(r).toMatchObject({ kind: 'updated' });
     expect(lines(path.join(folder, FILE))[3]).toBe(`3,${text(3)},,`);
     expect(kept(folder)).toHaveLength(1);
-  }, 120_000);
+  });
 
   it('with no archive copy it was made from, goes to the archive as it is, and nothing of it is written into the log', async () => {
     const { folder, store, dealId } = await setup();
@@ -201,7 +201,7 @@ describe('an edit kept aside in the log\'s folder', () => {
     expect(r).toMatchObject({ kind: 'updated', counts: { unmerged: 1 } });   // the notice says so
     expect(lines(path.join(folder, FILE))[3]).toBe(`3,${text(3)},,`);
     expect(kept(folder)).toEqual([]); expect(archive(folder).filter((a) => a.n.includes('saved meanwhile')).map((a) => a.s)).toEqual([samsBytes]);
-  }, 120_000);
+  });
 
   it('an edit to one of two rows that read alike goes where the person says, ' +
     'and closing the ask leaves the update for later', async () => {
@@ -225,7 +225,7 @@ describe('an edit kept aside in the log\'s folder', () => {
     expect(r).toMatchObject({ kind: 'updated', counts: { unmerged: 0 } });
     const l = lines(log); expect([l[100], l[900]]).toEqual([`,${CAP},,`, `,${CAP},Final answer from sroe,`]);
     expect(kept(folder)).toEqual([]);
-  }, 120_000);
+  });
 
   it('an edit to one of two rows that read alike, left out by the person, is filed and said so', async () => {
     const { folder, store, dealId } = await setup(); const log = path.join(folder, FILE); const CAP = 'Provide the cap table.';
@@ -236,7 +236,7 @@ describe('an edit kept aside in the log\'s folder', () => {
     expect(r).toMatchObject({ kind: 'updated', counts: { unmerged: 1 } });          // the notice says not fully merged
     const l = lines(log); expect([l[100], l[900]]).toEqual([`,${CAP},,`, `,${CAP},Draft from the data room,`]);
     expect(kept(folder)).toEqual([]); expect(archive(folder).filter((a) => a.n.includes('saved meanwhile'))).toHaveLength(1);
-  }, 120_000);
+  });
 
   it('filed unmerged when the update then can\'t be recorded, is still counted for the notice', async () => {
     const { folder, store, dealId } = await setup();
@@ -250,7 +250,7 @@ describe('an edit kept aside in the log\'s folder', () => {
     const r = await updateQaLog(store, dealId);
     expect(r).toMatchObject({ kind: 'failed', error: { message: 'disk full' }, unmerged: 1 });
     expect(kept(folder)).toEqual([]);                                                   // filed in the archive all the same
-  }, 120_000);
+  });
 
   it('while the archive refuses it, stays in the folder but is never merged again: a cell someone changes back stays as they set it', async () => {
     const { folder, store, dealId, q } = await setup();
@@ -275,7 +275,7 @@ describe('an edit kept aside in the log\'s folder', () => {
     expect(third).toMatchObject({ kind: 'updated', counts: { unmerged: 0 } });   // it was merged in full
     expect(lines(log)[3]).toBe(`3,${text(3)},,`); expect(kept(folder)).toEqual([]);
     expect(archive(folder).filter((a) => a.n.includes('saved meanwhile')).map((a) => a.s.split('\r\n')[3])).toEqual([`3,${text(3)},sroe on 3,`]);
-  }, 120_000);
+  });
 
   it('a change to a row the log took out is filed in the archive and the notice says so, at the update that files it', async () => {
     const { folder, store, dealId } = await setup();
@@ -295,7 +295,7 @@ describe('an edit kept aside in the log\'s folder', () => {
     expect(again).toMatchObject({ kind: 'updated', counts: { unmerged: 1 } });
     expect(kept(folder)).toEqual([]); expect(archive(folder).filter((a) => a.n.includes('saved meanwhile')).map((a) => a.s.split('\r\n')[20])).toEqual([`20,${text(20)},sroe on 20,`]);
     expect(lines(log).some((x) => x.includes('sroe on 20'))).toBe(false);
-  }, 120_000);
+  });
 
   it('is merged against the archive copy made before the move, not one another PC made a moment after it', async () => {
     const { folder, store, dealId } = await setup(); let lroe = '';
@@ -306,7 +306,7 @@ describe('an edit kept aside in the log\'s folder', () => {
     const r = await updateQaLog(store, dealId);
     expect(r).toMatchObject({ kind: 'updated' });
     const l = lines(path.join(folder, FILE)); expect([l[3], l[11]]).toEqual([`3,${text(3)},sroe on 3,`, `11,${text(11)},ldoe on 11,`]);
-  }, 120_000);
+  });
 
   it('uses the verified archive when copies of different bytes have the same timestamp', async () => {
     const { folder, store, dealId } = await setup(); let lroe = '';
@@ -321,7 +321,7 @@ describe('an edit kept aside in the log\'s folder', () => {
     const l = lines(path.join(folder, FILE));
     expect([l[3], l[11]]).toEqual([`3,${text(3)},sroe on 3,`, `11,${text(11)},ldoe on 11,`]);
     expect(kept(folder)).toEqual([]);
-  }, 120_000);
+  });
 
   it('a copy of another log that shares the archive, made in the same tick, is never taken for the version they edited', async () => {
     const { folder, store, dealId } = await setup(); let lroe = '';
@@ -335,7 +335,7 @@ describe('an edit kept aside in the log\'s folder', () => {
     expect(r).toMatchObject({ kind: 'updated', counts: { unmerged: 0 } });
     const l = lines(path.join(folder, FILE)); expect([l[3], l[11]]).toEqual([`3,${text(3)},sroe on 3,`, `11,${text(11)},ldoe on 11,`]);
     expect(kept(folder)).toEqual([]);
-  }, 120_000);
+  });
 
   it('never holds the update up when the log refuses its steps: the update is made without them, and it goes to the archive as it is', async () => {
     const { folder, store, dealId, q } = await setup();
@@ -351,7 +351,7 @@ describe('an edit kept aside in the log\'s folder', () => {
     await store.dispatch(SetResponse, { dealId, questionId: q(6).id, response: 'Answer 6' }); saves = 0;
     expect((await updateQaLog(store, dealId)).kind).toBe('updated');
     expect(saves).toBe(1);   // not tried again at every update
-  }, 120_000);
+  });
 
   it('when the update can\'t be saved at all, touches nothing: it comes in at the next', async () => {
     const { folder, store, dealId } = await setup();
@@ -365,7 +365,7 @@ describe('an edit kept aside in the log\'s folder', () => {
     const r = await updateQaLog(store, dealId);
     expect(r.kind).toBe('updated');
     expect(lines(path.join(folder, FILE))[3]).toBe(`3,${text(3)},sroe on 3,`); expect(kept(folder)).toEqual([]);
-  }, 120_000);
+  });
 
   it('a row they added and saved again with a change is not added twice: the log\'s stays', async () => {
     const { folder, store, dealId } = await setup();
@@ -375,7 +375,7 @@ describe('an edit kept aside in the log\'s folder', () => {
     const r = await updateQaLog(store, dealId);
     expect(r.kind).toBe('updated');
     expect(lines(path.join(folder, FILE)).filter((x) => x.includes('sroe new question'))).toEqual(['2001,sroe new question: any liens?,,Chased Nov 17']);
-  }, 120_000);
+  });
 
   it('an edit of another log of the same name (an .xlsx beside this .csv) is left alone', async () => {
     const { folder, store, dealId, q } = await setup();
@@ -386,7 +386,7 @@ describe('an edit kept aside in the log\'s folder', () => {
     const r = await updateQaLog(store, dealId);
     expect(r.kind).toBe('updated');
     expect(fs.existsSync(other)).toBe(true); expect(archive(folder).filter((a) => a.n.includes('saved meanwhile'))).toEqual([]);
-  }, 120_000);
+  });
   it('held for a moment as it is read (a sync client, say), is left for the next update', async () => {
     const { folder, store, dealId, q } = await setup();
     await raced(folder, store, dealId, (s) => edited(s, { 3: ['3', text(3), 'sroe on 3', ''] }), (s) => s);
@@ -399,5 +399,5 @@ describe('an edit kept aside in the log\'s folder', () => {
     const r = await updateQaLog(store, dealId);
     expect(r.kind).toBe('updated');
     expect(lines(path.join(folder, FILE))[3]).toBe(`3,${text(3)},sroe on 3,`); expect(kept(folder)).toEqual([]);
-  }, 120_000);
+  });
 });

@@ -5,7 +5,8 @@
 // while answered on the other. Every response anyone typed must end up either on a live question or under
 // Deleted, on every PC, and a PC that starts afresh must read the same.
 import { describe, it, expect } from 'vitest';
-import { Mem, carry, pc, syncAll, row, okd, settle, type PC } from './pcs';
+import { deleteWorkCounts } from './deleteWorkCounts';
+import { Mem, carry, pc, syncAll, row, okd, type PC } from './pcs';
 import { dealList } from '../backend/dealList';
 import { Conflicts, Deleted } from '../../src/app/actions/readRecordVersions';
 import { ListQuestions } from '../../src/app/actions/readQuestions';
@@ -60,7 +61,7 @@ async function startDeal() {
   carry(A.shared, B.shared);
   await B.store.boot();
   await B.store.loadDeal(dealId, { gaps: false });
-  await settle();
+  await B.drain();
   const initial = await publicQuestions(A, dealId);
   expect(initial).toHaveLength(2400);
   expect(new Set(initial.map(({ id }) => id)).size).toBe(2400);
@@ -81,8 +82,8 @@ async function setAsideBeforeLaterConflict(
   const fromB = new Mem();
   carry(B.shared, fromB);
   carry(fromB, A.shared);
-  okd(await A.repo.sync());
-  await settle();
+  await A.store.refreshSync();
+  await A.drain();
   await choose(A, dealId, questionId, false);
   // B deletes without seeing the choice, opening another conflict while the earlier words stay in Deleted (#1928).
   okd(await B.store.dispatch(DeleteQuestion, { dealId, questionId }));
@@ -212,14 +213,18 @@ describe('deletes across PCs at deal scale, realistic list', () => {
         expect(actual, `${target.label}: ${id}`).toEqual([...responses.get(id)!].sort());
       }
     }
-    const started = Date.now();
-    await resolveAndRestore(A, B, dealId, crossed);
-    expect(Date.now() - started).toBeLessThan(30_000);
+    const counts = await deleteWorkCounts(() => resolveAndRestore(A, B, dealId, crossed));
+    const changes = 3 * split.length + crossed.twice.length + typed.length;
+    expect(counts.questions).toBeLessThanOrEqual(8 * initial.length + 32 * changes);
+    expect(counts.transactions).toBeLessThanOrEqual(4 * changes);
+    expect(counts.syncs).toBeLessThanOrEqual(2 * 2 * 2);
+    expect(counts.reads).toBeLessThanOrEqual(12 * changes);
+    expect(counts.writes).toBeLessThanOrEqual(8 * changes);
     const C = pc('Meeting room PC', 'kroe', 2500);
     carry(A.shared, C.shared);
     await C.store.boot();
     await C.store.loadDeal(dealId, { gaps: false });
-    await settle();
+    await C.drain();
     await checkLiveAndDeleted(A, dealId, initial, crossed);
     await checkLiveAndDeleted(B, dealId, initial, crossed);
     const freshDeleted = await checkLiveAndDeleted(C, dealId, initial, crossed);

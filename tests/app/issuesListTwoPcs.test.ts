@@ -2,7 +2,7 @@
 // An issues list imported on two PCs before either has the other's import, on the real record store: each
 // point's finding has the same id on both, so the deal holds it once.
 import { describe, it, expect } from 'vitest';
-import { LogRepository, type Folder } from '../../src/backend/logRepository';
+import { LogRepository } from '../../src/backend/logRepository';
 import { Store } from '../../src/app/store';
 import { fixedSession, mockAi, mockDocuments } from '../adapters/mocks';
 import { MemoryLocal } from '../adapters/local';
@@ -20,15 +20,9 @@ import { deletedIssuesLists as listsOf } from '../../src/app/deletedView';
 import type { Finding } from '../../src/domain/model';
 import { Undo } from '../../src/app/commands/undo';
 
-class Mem implements Folder {
-  files = new Map<string, string>();
-  list() { return [...this.files.keys()]; }
-  size(n: string) { const t = this.files.get(n); return t == null ? -1 : Buffer.byteLength(t); }
-  read(n: string) { return this.files.get(n) ?? null; }
-  append(n: string, t: string) { this.files.set(n, (this.files.get(n) ?? '') + t); }
-  write(n: string, t: string) { this.files.set(n, t); }
-}
-function carry(...fs: Mem[]) { for (const a of fs) for (const b of fs) if (a !== b) for (const [n, t] of a.files) { const have = b.files.get(n) ?? ''; if (t.length > have.length) b.files.set(n, t); } }
+import { Mem, syncAll } from './pcs';
+import { observeStoreWork } from '../fixtures/storeWork';
+
 let idn = 0;
 function pc(label: string, user: string) {
   const shared = new Mem(), local = new Mem(); let tick = 0;
@@ -42,11 +36,9 @@ function pc(label: string, user: string) {
     }),
     local: new MemoryLocal(),
     clock: { now }, ids: { next: (p: string) => `${p}_01HPRBFXXXXXXXXXXXT${String(idn++).padStart(7, '0')}` } } as any);
-  return { repo, shared, local, store, label };
+  return { repo, shared, local, store, label, drain: observeStoreWork(store) };
 }
 type PC = ReturnType<typeof pc>;
-const settle = async () => { for (let i = 0; i < 8; i++) await new Promise((r) => setTimeout(r, 0)); };
-async function syncAll(...ps: PC[]) { carry(...ps.map((p) => p.shared)); for (const p of ps) await p.repo.sync(); await settle(); }
 const LIST = 'Issues list (Nov 14).pdf'; const DOC = 'doc_issueslist14';
 const points = (titled = 'Title', workstream = 'Legal') => Array.from({ length: 40 }, (_, k) => ({ n: String(k + 1), text: `Point ${k + 1} as counsel wrote it.`, title: `${titled} ${k + 1}`, workstream }));
 const findingsOf = (p: PC, dealId: string) => Object.values(p.store.get().findings).filter((f) => f.dealId === dealId);

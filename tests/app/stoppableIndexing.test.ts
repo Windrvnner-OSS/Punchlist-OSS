@@ -1,6 +1,7 @@
 // @vitest-environment node
 // #2009: starting a deal's indexing and looking for new documents only wait on work that outlives the caller. A stop
 // ends the caller's wait at once with its reason; the start or the look goes on and is not cancelled.
+import { whenIndexed } from './indexingTestCompletion';
 import { expect, it, vi } from 'vitest';
 import { IndexDeal } from '../../src/app/actions/indexDeal';
 import { LookForNewDocuments } from '../../src/app/actions/lookForNewDocuments';
@@ -27,10 +28,7 @@ async function dealWithFolders(stopping?: AbortSignal) {
 async function readyDeal() {
   const made = await dealWithFolders();
   await IndexDeal.run(made.store, { dealId: made.dealId });
-  await vi.waitFor(async () => {
-    await made.store.services.docs.poll(made.dealId);
-    expect(made.store.get().deals[made.dealId].stage).toBe('ready');
-  }, { timeout: 5000, interval: 20 });
+  await whenIndexed(made.store, made.dealId);
   return made;
 }
 

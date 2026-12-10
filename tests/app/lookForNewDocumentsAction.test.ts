@@ -1,6 +1,7 @@
 // @vitest-environment node
 // Looking for new documents is an action: it waits for the run it starts and records its counts.
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { whenIndexed } from './indexingTestCompletion';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createCatalogSession } from '../../src/app/dispatchCatalog';
 import { CATALOG } from '../fixtures/catalogEntries';
 import { IndexDeal } from '../../src/app/actions/indexDeal';
@@ -29,11 +30,7 @@ async function readyDeal(freshen?: (made: Awaited<ReturnType<typeof make>>, deal
   const dealId = Object.values(made.store.get().deals)[0].id;
   const { store } = made;
   await IndexDeal.run(store, { dealId });
-  await vi.waitFor(async () => {
-    await store.services.docs.poll(dealId);
-    expect(store.get().deals[dealId].stage).toBe('ready');
-    expect(store.get().indexing[dealId]).toBeUndefined();
-  }, { timeout: 5000, interval: 20 });
+  await whenIndexed(store, dealId);
   if (freshen) store.services.docs = { ...store.services.docs, freshen: freshen(made, dealId) };
   return { ...made, dealId };
 }

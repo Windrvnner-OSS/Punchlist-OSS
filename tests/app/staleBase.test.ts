@@ -1,6 +1,8 @@
 // @vitest-environment node
 import { expect, test } from 'vitest';
 import { createCatalogSession } from '../../src/app/dispatchCatalog';
+import { pdf } from '../backend/docsKit';
+import { createCatalogPeer } from '../../src/host/catalogPeer';
 import { withCatalogHost } from '../host/dispatchCatalogFixture';
 import { processTimeout, seed } from '../host/hostLifecycleHarness';
 
@@ -89,15 +91,39 @@ test('exactly the edits that name one record take a base', async () => {
   ];
   let input: Awaited<ReturnType<typeof seed>>;
   await withCatalogHost(async (host) => {
-    const { store } = host.active()!;
-    const session = createCatalogSession(store);
-    expect(input.dealId).toBeTruthy();
-    for (const { name } of session.describe()) {
-      // Attaching a file is refused first for lack of a staged file, whatever else the request carries.
-      if (name === 'AttachSelectedFile' || name === 'AttachChatFile') continue;
-      const result = await session.dispatch({ name, input: { rows: [] }, base: 0 });
-      const refusedBase = !result.ok && JSON.stringify(result.error).includes('leave it out');
-      expect(refusedBase, name).toBe(!takes.includes(name));
+    const runtime = host.active()!;
+    const session = createCatalogSession(runtime.store);
+    const { dealId } = input;
+    expect(runtime.store.get().deals[dealId]?.id).toBe(dealId);
+    const connection = new AbortController();
+    const catalog = createCatalogPeer(connection.signal);
+    try {
+      for (const { name } of session.describe()) {
+        if (name === 'AttachSelectedFile' || name === 'AttachChatFile') {
+          const bytes = pdf(`Diligence note for ${name}`);
+          const dispatch = async (base?: number) => {
+            const staged = await catalog(runtime, {
+              method: 'catalog.stageFile', payload: { name: `${name}.pdf` }, bytes,
+            });
+            expect(staged).toMatchObject({ ok: true, value: { fileGrant: expect.any(String) } });
+            if (!staged.ok || !('fileGrant' in staged.value)) throw new Error('Fixture file was not staged');
+            const payload = { name, input: { dealId }, fileGrant: staged.value.fileGrant, base };
+            return catalog(runtime, { method: 'catalog.dispatch', payload });
+          };
+          expect(await dispatch(0), name).toMatchObject({
+            ok: false, error: { fields: { base: expect.stringContaining('leave it out') } },
+          });
+          expect(await dispatch(), name).toMatchObject({
+            ok: true, value: { kind: 'action', data: { docId: expect.any(String) } },
+          });
+          continue;
+        }
+        const result = await session.dispatch({ name, input: { rows: [] }, base: 0 });
+        const refusedBase = !result.ok && JSON.stringify(result.error).includes('leave it out');
+        expect(refusedBase, name).toBe(!takes.includes(name));
+      }
+    } finally {
+      connection.abort();
     }
   }, async (options) => { input = await seed(options); });
 }, processTimeout);

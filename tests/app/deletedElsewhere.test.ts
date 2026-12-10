@@ -3,7 +3,7 @@
 // delete stands, and the other PC keeps everything it had as "<name> (recovered)", with a notice that stays until it is
 // closed, saying who deleted the original. Two Stores on two LogRepository installs, the change files carried across by
 // hand, at deal scale (2,000 questions, 120 findings, the firm's checklist).
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { DEAL_GONE, DEAL_DELETED } from '../../src/backend/logRepository';
 import { DeleteDeal } from '../../src/app/commands/deals';
 import {
@@ -18,7 +18,28 @@ import { dealQuestions, dealFindings } from '../../src/app/state';
 import { recoveredName, recoveredNotice } from '../../src/app/recovered';
 import { remap, recoveredId } from '../../src/domain/recovered';
 import { DEAL_NAME_MAX, EditDeal } from '../../src/app/commands/deals';
-import { world, pc, run, syncAll, until, copyOf, carry, settle, TOPICS, ITEMS } from './deletedElsewhereKit';
+import { resultValue } from '../../src/domain/result';
+import { world, pc, run, syncAll, until, copyOf, carry, settle, TOPICS, ITEMS, type PC } from './deletedElsewhereKit';
+
+async function expectNoCopies(dealId: string, ...pcs: PC[]) {
+  for (const one of pcs) {
+    expect(one.store.get().deals[dealId]).toBeUndefined();
+    expect(copyOf(one)).toBeUndefined();
+    expect(resultValue(await one.repo.list('deal', '_'))).toEqual([]);
+    const reopened = pc(one.label, one.user, 0, one);
+    try {
+      await reopened.store.boot();
+      await reopened.store.refreshSync();
+      await reopened.drain();
+      expect(reopened.store.get().deals[dealId]).toBeUndefined();
+      expect(copyOf(reopened)).toBeUndefined();
+    } finally {
+      await reopened.store.quiesce();
+      reopened.store.dispose();
+      await reopened.repo.close();
+    }
+  }
+}
 
 describe('a deal deleted on one PC while another has changes to it that have not arrived', () => {
   it('the other PC keeps everything it had as "<name> (recovered)", says who deleted the original, and the delete stands everywhere else', async () => {
@@ -62,25 +83,33 @@ describe('a deal deleted on one PC while another has changes to it that have not
     expect(copyOf(A)).toBeDefined(); expect(A.store.get().ui.toasts.some((t) => t.text.includes('a copy is kept here'))).toBe(false);   // nothing is kept or said on A
     // B's person deletes the copy: it is gone for good, and not made again
     await run(B, DeleteDeal, { dealId: copy.id, typedName: 'Project Proseware (recovered)' });
-    await syncAll(A, B); await settle();
-    expect(copyOf(B)).toBeUndefined(); expect(copyOf(A)).toBeUndefined();
+    await syncAll(A, B);
+    await expectNoCopies(dealId, A, B);
   });
 
   it('nothing is kept when the deleting PC had seen every change: the delete is final, as decided', async () => {
-    const { A, B, dealId } = await world({ questions: 20 });
+    const { A, B, dealId } = await world({ questions: 2000 });
     await run(B, CreateQuestion, { dealId, text: 'Asked on the laptop before the sync' });
-    await syncAll(A, B);                                                           // A has it before it deletes
-    await run(A, DeleteDeal, { dealId, typedName: 'Project Proseware' });
-    await syncAll(A, B); await settle(); await new Promise((r) => setTimeout(r, 50));
-    expect(B.store.get().deals[dealId]).toBeUndefined(); expect(copyOf(B)).toBeUndefined();
-    expect(B.store.get().sync?.unseen).toBeUndefined();
+    await syncAll(A, B);
+    expect(dealQuestions(A.store.get(), dealId)).toHaveLength(2001);
+    const recovered = [vi.spyOn(A.repo, 'recover'), vi.spyOn(B.repo, 'recover')];
+    try {
+      await run(A, DeleteDeal, { dealId, typedName: 'Project Proseware' });
+      await syncAll(A, B);
+      await expectNoCopies(dealId, A, B);
+      expect(B.store.get().sync?.unseen).toBeUndefined();
+      for (const recover of recovered) expect(recover).not.toHaveBeenCalled();
+    } finally {
+      for (const recover of recovered) recover.mockRestore();
+    }
   });
 
   it('adding the deal to a list is not work on it, and the PC that deleted it never keeps a copy', async () => {
-    const { A, B, dealId } = await world({ questions: 5 });
+    const { A, B, dealId } = await world({ questions: 2000 });
+    expect(dealQuestions(B.store.get(), dealId)).toHaveLength(2000);
     await run(A, DeleteDeal, { dealId, typedName: 'Project Proseware' });
-    await syncAll(A, B); await new Promise((r) => setTimeout(r, 50));
-    expect(copyOf(A)).toBeUndefined(); expect(copyOf(B)).toBeUndefined();
+    await syncAll(A, B);
+    await expectNoCopies(dealId, A, B);
   });
 
   it('a change saved here just as the delete arrives is kept in the copy, and so is one saved after the copy is made', async () => {
@@ -166,12 +195,14 @@ describe('a deal deleted on one PC while another has changes to it that have not
   }, 120000);
 
   it('work the deleting PC had taken in before its person began deleting is seen: nothing is kept', async () => {
-    const { A, B, dealId } = await world({ questions: 20 });
-    await run(B, SetResponse, { dealId, questionId: dealQuestions(B.store.get(), dealId)[2].id, response: 'Seen at the office' });
+    const { A, B, dealId } = await world({ questions: 2000 });
+    const questionId = dealQuestions(B.store.get(), dealId)[2].id;
+    await run(B, SetResponse, { dealId, questionId, response: 'Seen at the office' });
     await syncAll(A, B);
-    await run(A, DeleteDeal, { dealId, typedName: 'Project Proseware', seen: (await A.repo.seen() as any).value });
-    await syncAll(A, B); await settle();
-    expect(copyOf(B)).toBeUndefined();
+    expect(A.store.get().questions[questionId].response).toBe('Seen at the office');
+    await run(A, DeleteDeal, { dealId, typedName: 'Project Proseware', seen: resultValue(await A.repo.seen()) });
+    await syncAll(A, B);
+    await expectNoCopies(dealId, A, B);
   });
 
   it('the notice is back after the app is started again, until the person closes it', async () => {

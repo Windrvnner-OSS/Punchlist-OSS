@@ -10,6 +10,8 @@ import { CreateQuestion, EditQuestionField } from '../../src/app/commands/questi
 import { CreateFinding } from '../../src/app/commands/findings';
 import { ImportQuestions } from '../../src/app/commands/importQuestions';
 import { dealQuestions, dealFindings } from '../../src/app/state';
+import { resultValue } from '../../src/domain/result';
+import { portfolioQuestions } from '../fixtures/portfolioQuestions';
 import { prepareImport, suggestMapping } from '../../src/domain/importExport';
 
 let t = 0; const clock = { now: () => new Date(Date.UTC(2026, 10, 9, 10, 0, 0, t++)).toISOString() };
@@ -57,21 +59,29 @@ describe('ImportQuestions', () => {
   });
 
   it('each new row takes the next number in file order and takes status only from the Status column', async () => {
-    const { store } = make(); const dealId = await deal(store);
-    await store.dispatch(CreateQuestion, { dealId, text: 'existing' });               // Q1
-    const r = await store.dispatch(ImportQuestions, { dealId, rows: rowsFrom(
-      'Number,Question,Response,Status\n'
-      + '2,Lamna,,Closed\n'
-      + ',Coho,Has a response,\n'
-      + '2,Trey,,\n'
-      + '1,Margie,,\n',
-    ) });
-    expect(r.ok).toBe(true);
-    const qs = dealQuestions(store.get(), dealId);
-    expect(qs.map((q) => q.n)).toEqual([1, 2, 3, 4, 5]); expect(new Set(qs.map((q) => q.id)).size).toBe(5);
-    const m = byN(store, dealId);
-    expect(m[2]).toMatchObject({ text: 'Lamna', status: 'closed' });
-    expect(qs.find((q) => q.text === 'Coho')).toMatchObject({ response: 'Has a response', status: 'open' });   // a response alone does not answer it
+    const { store } = make();
+    const dealId = await deal(store);
+    const existing = 'Confirm the portfolio acquisition structure.';
+    resultValue(await store.dispatch(CreateQuestion, { dealId, text: existing }));
+    const fixture = portfolioQuestions().map((text, index) => ({
+      n: index + 2,
+      supplied: [2, '', 2, 1, 8888][index % 5],
+      status: ['closed', 'open', 'answered', 'open'][index % 4],
+      cell: ['Closed', '', 'Answered', 'Open'][index % 4],
+      text,
+      response: index % 4 === 0 ? '' : `See diligence response ${index + 1}, with supporting exhibits.`,
+    }));
+    const csv = fixture.map(({ supplied, text, response, cell }) => `${supplied},"${text}","${response}",${cell}`);
+    const imported = resultValue(await store.dispatch(ImportQuestions, {
+      dealId, rows: rowsFrom(['Number,Question,Response,Status', ...csv].join('\n')),
+    }));
+    await store.settled(imported.opId);
+    const questions = dealQuestions(store.get(), dealId);
+    expect(questions.map(({ n, text, status, response }) => ({ n, text, status, response }))).toEqual([
+      { n: 1, text: existing, status: 'open', response: '' },
+      ...fixture.map(({ n, text, status, response }) => ({ n, text, status, response })),
+    ]);
+    expect(new Set(questions.map(({ id }) => id)).size).toBe(2377);
   });
 
   it('a row with no number and a row with a number both take the next unused main-log number', async () => {

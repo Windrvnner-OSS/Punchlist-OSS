@@ -8,6 +8,7 @@ import { CreateDeal } from '../../src/app/commands/deals';
 import { CreateQuestion } from '../../src/app/commands/questions';
 import { CreateFinding } from '../../src/app/commands/findings';
 import { dealQuestions, dealFindings } from '../../src/app/state';
+import { observeStoreWork } from '../fixtures/storeWork';
 import type { ImportRow } from '../../src/domain/importExport';
 
 export class Mem implements Folder {
@@ -34,18 +35,21 @@ export function pc(label: string, user: string, skewMs = 0) {
     }),
     local: new MemoryLocal(),
     clock: { now }, ids: { next: (p: string) => `${p}_01HPRBFXXXXXXXXXXXT${String(idn++).padStart(7, '0')}` } } as any);
-  return { repo, shared, local, store, label };
+  return { repo, shared, local, store, label, drain: observeStoreWork(store) };
 }
 export type PC = ReturnType<typeof pc>;
-export const settle = async () => { for (let i = 0; i < 8; i++) await new Promise((r) => setTimeout(r, 0)); };
-export async function syncAll(...ps: PC[]) { carry(...ps.map((p) => p.shared)); for (const p of ps) await p.repo.sync(); await settle(); }
+export async function syncAll(...pcs: PC[]) {
+  carry(...pcs.map(({ shared }) => shared));
+  for (const pc of pcs) await pc.store.refreshSync();
+  await Promise.all(pcs.map((pc) => pc.drain()));
+}
 /** a deal with one question and one finding on A, opened on B (and C) as well */
 export async function twoPcs(skewB = 0) {
   const A = pc('PC A', 'adoe'), B = pc('PC B', 'sroe', skewB);
   await A.store.boot(); await A.store.dispatch(CreateDeal, { name: 'Proseware', folders: [] }); const dealId = Object.keys(A.store.get().deals)[0]; await A.store.loadDeal(dealId, { gaps: false });
   await A.store.dispatch(CreateQuestion, { dealId, text: 'Is there a decommissioning bond?' }); const qid = dealQuestions(A.store.get(), dealId)[0].id;
   await A.store.dispatch(CreateFinding, { dealId, title: 'Lock-up ratio below covenant', body: ['DSCR 1.05x against 1.10x.'], workstream: 'Financial' }); const fid = dealFindings(A.store.get(), dealId)[0].id;
-  carry(A.shared, B.shared); await B.store.boot(); await B.store.loadDeal(dealId, { gaps: false }); await settle();
+  carry(A.shared, B.shared); await B.store.boot(); await B.store.loadDeal(dealId, { gaps: false }); await B.drain();
   return { A, B, dealId, qid, fid };
 }
 /** one row of a Q&A import */

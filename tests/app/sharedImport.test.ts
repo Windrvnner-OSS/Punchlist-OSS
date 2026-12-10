@@ -2,7 +2,7 @@
 // The same question list imported on two PCs before they have each other's import: one set of questions, not two.
 // Two Stores on two LogRepository installs, the change files carried across by hand, at deal scale (2,000 rows).
 import { describe, it, expect } from 'vitest';
-import { LogRepository, type Folder } from '../../src/backend/logRepository';
+import { LogRepository } from '../../src/backend/logRepository';
 import { Store } from '../../src/app/store';
 import { derivedId } from '../../src/domain/derivedId';
 import { key } from '../../src/domain/checklist';
@@ -22,15 +22,10 @@ import { Undo } from '../../src/app/commands/undo';
 import { dealQuestions } from '../../src/app/state';
 import { visibleDeletedNotes as deletedOf } from '../../src/app/deletedView';
 
-class Mem implements Folder {
-  files = new Map<string, string>();
-  list() { return [...this.files.keys()]; }
-  size(n: string) { const t = this.files.get(n); return t == null ? -1 : Buffer.byteLength(t); }
-  read(n: string) { return this.files.get(n) ?? null; }
-  append(n: string, t: string) { this.files.set(n, (this.files.get(n) ?? '') + t); }
-  write(n: string, t: string) { this.files.set(n, t); }
-}
-function carry(...fs: Mem[]) { for (const a of fs) for (const b of fs) if (a !== b) for (const [n, t] of a.files) { const have = b.files.get(n) ?? ''; if (t.length > have.length) b.files.set(n, t); } }
+import { Mem, syncAll } from './pcs';
+import { recordContent } from '../fixtures/recordContent';
+import { observeStoreWork } from '../fixtures/storeWork';
+
 let idn = 0;
 function pc(label: string, user: string, startMin = 0) {
   const shared = new Mem(), local = new Mem(); let tick = 0;
@@ -45,11 +40,9 @@ function pc(label: string, user: string, startMin = 0) {
     }),
     local: new MemoryLocal(),
     clock: { now }, ids: { next: (p: string) => `${p}_01HPRBFXXXXXXXXXXXT${String(idn++).padStart(7, '0')}` } } as any);
-  return { repo, shared, local, store, label };
+  return { repo, shared, local, store, label, drain: observeStoreWork(store) };
 }
 type PC = ReturnType<typeof pc>;
-const settle = async () => { for (let i = 0; i < 8; i++) await new Promise((r) => setTimeout(r, 0)); };
-async function syncAll(...ps: PC[]) { carry(...ps.map((p) => p.shared)); for (const p of ps) await p.repo.sync(); await settle(); }
 const PARTIES = ['Lender A', 'Lender B', 'Bidder 1', 'Bidder 2'];
 const TOPICS = ['revenue by customer', 'EBITDA adjustments', 'change of control clauses', 'pending litigation', 'pension deficit', 'capex plan', 'working capital peg', 'key employee retention'];
 /** a deal-scale list: n rows, each its own wording, number and party; every fifth row with a response */
@@ -73,7 +66,7 @@ describe('the same list imported on two PCs before they sync', () => {
     await run(B, ImportQuestions, { dealId, rows: file });
     await syncAll(A, B);
     for (const p of [A, B]) { expect(qs(p, dealId)).toHaveLength(2000); expect(clashes(p)).toBe(0); expect(new Set(qs(p, dealId).map((q) => q.n)).size).toBe(2000); }
-  }, 120_000);
+  });
 
   it('coalesces independent imports with 150 variants in each name field', async () => {
     const { A, B, dealId } = await twoPCs();
@@ -102,7 +95,7 @@ describe('the same list imported on two PCs before they sync', () => {
     for (const peer of [A, B]) {
       expect([qs(peer, dealId).length, clashes(peer)]).toEqual([2000, 0]);
     }
-  }, 120_000);
+  });
 
   it('keeps distinct import IDs for inner spaces and a final period', async () => {
     const { A, B, dealId } = await twoPCs();
@@ -142,7 +135,7 @@ describe('the same list imported on two PCs before they sync', () => {
       expect(p.store.get().questions[q9.id].n).toBe(A.store.get().questions[q9.id].n);
       expect(p.store.get().questions[q11.id].response).toBe('Typed on A');
     }
-  }, 120_000);
+  });
 
   it('a change made on each PC to its own copy of the same question is two versions for a person to choose between', async () => {
     const { A, B, dealId } = await twoPCs(); const file = rows(200);
@@ -152,7 +145,7 @@ describe('the same list imported on two PCs before they sync', () => {
     await run(B, EditQuestionField, { dealId, questionId: id, field: 'text', value: 'B’s words' });
     await syncAll(A, B);
     for (const p of [A, B]) { expect(qs(p, dealId)).toHaveLength(200); expect(Object.keys(p.store.get().conflicts)).toEqual([id]); }
-  }, 60_000);
+  });
 
   it('real duplicates within one list stay separate questions, on one PC and after two PCs import it', async () => {
     const { A, B, dealId } = await twoPCs(); const file = rows(300);
@@ -162,7 +155,7 @@ describe('the same list imported on two PCs before they sync', () => {
     await run(B, ImportQuestions, { dealId, rows: twice });
     await syncAll(A, B);
     for (const p of [A, B]) { expect(qs(p, dealId)).toHaveLength(303); expect(clashes(p)).toBe(0); expect(qs(p, dealId).filter((q) => q.text === dup.text)).toHaveLength(2); }
-  }, 60_000);
+  });
 
   // #1770: A new question takes the next free number, so two PCs holding different logs number one file differently.
   it('a file numbered differently on the two PCs is one set of questions, each in one version', async () => {
@@ -186,7 +179,7 @@ describe('the same list imported on two PCs before they sync', () => {
     }
     expect(new Set(qs(A, dealId).map((q) => q.n)).size).toBe(1150);
     expect(qs(B, dealId).map((q) => q.n).sort()).toEqual(qs(A, dealId).map((q) => q.n).sort());
-  }, 120_000);
+  });
 
   it('the same party asking the same words under another number, or another party under the same number, is its own question', async () => {
     const { A, B, dealId } = await twoPCs(); const base = rows(1)[0];
@@ -194,7 +187,7 @@ describe('the same list imported on two PCs before they sync', () => {
     await run(A, ImportQuestions, { dealId, rows: file }); await run(B, ImportQuestions, { dealId, rows: file });
     await syncAll(A, B);
     for (const p of [A, B]) { expect(qs(p, dealId)).toHaveLength(3); expect(clashes(p)).toBe(0); }
-  }, 60_000);
+  });
 
   it('importing a 1,000-row lender file twice on one PC leaves the same 1,000 questions', async () => {
     const { A, dealId } = await twoPCs();
@@ -204,7 +197,7 @@ describe('the same list imported on two PCs before they sync', () => {
     const again = await run(A, ImportQuestions, { dealId, rows: file });
     expect(again.value.unchanged).toBe(true);
     expect(qs(A, dealId)).toEqual(before);
-  }, 60_000);
+  });
 
   it('a question deleted on one PC after its import, and brought in again by the other PC unaware, stays deleted and can be restored', async () => {
     const { A, B, dealId } = await twoPCs(); const file = rows(400);
@@ -217,7 +210,7 @@ describe('the same list imported on two PCs before they sync', () => {
     await run(B, RestoreQuestion, { dealId, questionId: gone.id });
     await syncAll(A, B);
     for (const p of [A, B]) expect(qs(p, dealId)).toHaveLength(400);
-  }, 60_000);
+  });
 
   it('Undo of an import on one PC takes back only its own copies: the other PC’s import of the same list stands, and the undone ones wait in Recently deleted', async () => {
     const { A, B, dealId } = await twoPCs(); const file = rows(400);
@@ -227,7 +220,7 @@ describe('the same list imported on two PCs before they sync', () => {
     await run(A, ImportQuestions, { dealId, rows: file });
     await syncAll(A, B);
     for (const p of [A, B]) { expect(qs(p, dealId)).toHaveLength(400); expect(clashes(p)).toBe(0); expect(deletedOf(p.store.get(), dealId)).toHaveLength(0); }
-  }, 60_000);
+  });
 
   it('Undo of an import on both PCs leaves no questions, every one restorable', async () => {
     const { A, B, dealId } = await twoPCs(); const file = rows(300);
@@ -239,7 +232,7 @@ describe('the same list imported on two PCs before they sync', () => {
     const one = deletedOf(A.store.get(), dealId)[0];
     await run(A, RestoreQuestion, { dealId, questionId: one.id }); await syncAll(A, B);
     for (const p of [A, B]) expect(qs(p, dealId)).toHaveLength(1);
-  }, 60_000);
+  });
 
   it('the same list saved with other capitals and final periods makes no choices', async () => {
     const { A, B, dealId } = await twoPCs(); const file = rows(500);
@@ -252,7 +245,7 @@ describe('the same list imported on two PCs before they sync', () => {
     await syncAll(A, B);
     for (const p of [A, B]) { expect(qs(p, dealId)).toHaveLength(500); expect(clashes(p)).toBe(0); }
     expect(qs(A, dealId).map((q) => q.text).sort()).toEqual(qs(B, dealId).map((q) => q.text).sort());
-  }, 60_000);
+  });
 
   it('two PCs that number the same imported rows differently end with one question each, not a choice per row', async () => {
     const { A, B, dealId } = await twoPCs();
@@ -275,20 +268,22 @@ describe('the same list imported on two PCs before they sync', () => {
       expect(p.store.get().questions[edited.id].workstream).toBe('Typed on B');
     }
     expect(qs(A, dealId).map((q) => [q.id, q.n]).sort()).toEqual(qs(B, dealId).map((q) => [q.id, q.n]).sort());
-  }, 120_000);
+  });
 
   it('Undo of an import on one PC leaves the other PC’s import whole, its typed responses included, at deal scale', async () => {
     const { A, B, dealId } = await twoPCs(); const file = rows(2000);
     await run(A, ImportQuestions, { dealId, rows: file });
     const typed = qs(A, dealId).slice(0, 20);
     for (const q of typed) await run(A, SetResponse, { dealId, questionId: q.id, response: `Typed on A for Q${q.n}` });
-    const r = await run(B, ImportQuestions, { dealId, rows: file }); await run(B, Undo, { opId: r.value.opId });
+    const expected = qs(A, dealId).map(recordContent);
+    const r = await run(B, ImportQuestions, { dealId, rows: file });
+    await run(B, Undo, { opId: r.value.opId });
     await syncAll(A, B);
     for (const p of [A, B]) {
       expect([qs(p, dealId).length, clashes(p), deletedOf(p.store.get(), dealId).length]).toEqual([2000, 0, 0]);
-      for (const q of typed) expect(p.store.get().questions[q.id].response).toBe(`Typed on A for Q${q.n}`);
+      expect(qs(p, dealId).map(recordContent)).toEqual(expected);
     }
-  }, 120_000);
+  });
 
   it('after an Undo the other PC’s import outlives, the questions carry no deletion: they can be deleted, and a re-import calls none restored', async () => {
     const { A, B, dealId } = await twoPCs(); const file = rows(50);
@@ -301,7 +296,7 @@ describe('the same list imported on two PCs before they sync', () => {
     for (const p of [A, B]) { expect(qs(p, dealId)).toHaveLength(48); expect(deletedOf(p.store.get(), dealId)).toHaveLength(2); expect(clashes(p)).toBe(0); }
     const again = await run(A, ImportQuestions, { dealId, rows: [{ ...file[5], workstream: 'Tax' }] });
     expect(A.store.get().questions[qs(A, dealId).find((q) => q.text === file[5].text)!.id].workstream).toBe('Tax'); expect(again.value).toBeDefined();
-  }, 60_000);
+  });
 
   it('a person’s deletion of a copy they typed into stands over the other PC’s import Undo, so what they typed can be restored', async () => {
     const { A, B, dealId } = await twoPCs(); const file = rows(300);
@@ -313,7 +308,7 @@ describe('the same list imported on two PCs before they sync', () => {
     for (const p of [A, B]) { expect(clashes(p)).toBe(0); expect(deletedOf(p.store.get(), dealId).find((t) => t.id === q4.id)).toBeDefined(); }
     await run(A, RestoreQuestion, { dealId, questionId: q4.id }); await syncAll(A, B);
     for (const p of [A, B]) expect(p.store.get().questions[q4.id].response).toBe('Typed on B');
-  }, 60_000);
+  });
 });
 
 it('builds an ID from the party in lowercase, accents removed, whatever spelling each PC’s file has', async () => {
