@@ -4038,9 +4038,15 @@ export function nodeAi(o: AiOptions) {
       readFor, holdReason: (ids) => holdReason(dealId, ids),
       ask: (items, docs, model, options) => askHandfuls(items, docs, model, options),
     });
-    const recheckFootprint = (seen: Map<string, Seen>, reads = readFor) => checklistLiveFootprint({
-      confirm: o.docs.confirmPresent, note: missingSource, dealId, ledger: sourceLosses(),
-    })(seen, reads);
+    const checkPairs = retainedPairs(dealId);
+    const requiredPlaceIds = new Map<string, ReadonlySet<string>>();
+    const footprint = checklistLiveFootprint({
+      confirm: o.docs.confirmPresent, note: missingSource, dealId, ledger: sourceLosses,
+      required: (item, doc) =>
+        [...requiredPlaceIds.get(item) ?? []].some((required) => required === doc || checkPairs.get(required) === doc),
+    });
+    const recheckFootprint = (seen: Map<string, Seen>, rows: readonly ChecklistItem[], reads = readFor) =>
+      footprint.carry(seen, reads, rows);
     /** #417: An ordered required read carries each row’s unfinished evidence. */
     const askHandfuls = async (
       items: ChecklistItem[], docs: DocRecord[], model: string,
@@ -4091,7 +4097,8 @@ export function nodeAi(o: AiOptions) {
       ask, readFor, standard: m.standard, thorough: m.thorough, standardRoom: () => room.get(m.standard),
     });
     const settleReply = makeSettleReply({
-      accept: (reply) => acceptChecklistSources(o.docs.confirmPresent, missingSource, dealId, reply),
+      accept: async (reply, it, policy) => acceptChecklistSources(o.docs.confirmPresent, missingSource, dealId,
+        policy?.attempt.onReplyLoss === 'withhold' ? await footprint.accept(it.id, reply, readFor) : reply),
       missingArrival: (it) => missingArrival(it, readFor.get(it.id)),
       leaveForArrival,
       pass: (it, where) => note(it, 'ok', undefined, { where }),
@@ -4113,11 +4120,9 @@ export function nodeAi(o: AiOptions) {
         (part, using, earlier) => settleReplies(part, using, true, own, policy, earlier), policy.requireComplete)
         : await settleReplies(pooled, docs, true, own, policy);
       if (policy.requireComplete) await acceptOwn(own, seen);
-      if (policy.attempt.onReplyLoss === 'withhold') await recheckFootprint(seen);
-      return foldChecklistReplies(pooled, seen, (it, reply) => settleReply(it, reply, last), extra);
+      return foldChecklistReplies(pooled, seen, (it, reply) => settleReply(it, reply, last, policy), extra);
     };
     const wideOwn = (it: ChecklistItem, own: ChosenRecords) => isWideOwn(it, own, width);
-    const checkPairs = retainedPairs(dealId);
     const checkDrafts = comparisonDrafts(o.docs, dealId, checkPairs);
     const acceptOwn = (own: ChosenRecords, verdicts: Map<string, Seen>) =>
       recheckOwnEvidence(o.docs.confirmPresent, missingSource, dealId, own, verdicts);
@@ -4196,13 +4201,13 @@ export function nodeAi(o: AiOptions) {
       const all = o.docs.all(dealId);
       return ids.filter((id) => checkPairs.get(id) || all.get(id)?.folder === ATTACHED);
     };
-    const requiredPlaceIds = new Map<string, ReadonlySet<string>>();
-    const widePlacePolicy = { ...narrowChecklistPlace(requiredPlaceIds), continueChosen: false };
+    const widePlacePolicy = narrowChecklistPlace(requiredPlaceIds);
     const place = makePlaceChecklistBatch({
       keep,
       trail: trailOf,
       gap: recordAgentGap,
       select: (it, ids) => {
+        footprint.reset(it.id);
         const required = new Set([...requiredCheckIds(ids), ...(named.get(it.id) ?? [])]);
         requiredPlaceIds.set(it.id, required);
         return required.size ? ownEvidence(it, ids) : candidates(ids, it);

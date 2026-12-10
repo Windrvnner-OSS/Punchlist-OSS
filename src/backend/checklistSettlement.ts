@@ -9,9 +9,9 @@ import type { DocRecord } from './documents';
 import type { CheckLine, ChecklistItem } from './ai';
 import { isWideOwn, packOwn, weakOne, type LookDocuments, type Seen } from './ownReads';
 
-type SettleReply = (it: ChecklistItem, reply: Seen, last: boolean) => Promise<boolean>;
+type SettleReply = (it: ChecklistItem, reply: Seen, last: boolean, policy?: ChecklistReadPolicy) => Promise<boolean>;
 type ChecklistSettlementDependencies = {
-  accept: (reply: Seen) => Promise<Seen>;
+  accept: (reply: Seen, item: ChecklistItem, policy?: ChecklistReadPolicy) => Promise<Seen>;
   missingArrival: (it: ChecklistItem) => boolean | undefined;
   leaveForArrival: (it: ChecklistItem) => Promise<void>;
   pass: (it: ChecklistItem, where: Source[]) => Promise<void>;
@@ -22,8 +22,8 @@ type ChecklistSettlementDependencies = {
 };
 
 export function makeSettleReply(deps: ChecklistSettlementDependencies): SettleReply {
-  return async (it, reply, last) => {
-    reply = await deps.accept(reply);
+  return async (it, reply, last, policy) => {
+    reply = await deps.accept(reply, it, policy);
     if (reply.kind !== 'weak' && deps.missingArrival(it)) {
       await deps.leaveForArrival(it);
     } else if (reply.kind === 'ok') {
@@ -147,7 +147,7 @@ export function makeSettleOwn({
     const wide = items.filter((it) => isWideOwn(it, own, width));
     const wideReplies = await readWide(wide, own, widePolicy);
     for (const it of wide) {
-      if (await settleReply(it, wideReplies.get(it.id) ?? weakOne, last)) back.push(it);
+      if (await settleReply(it, wideReplies.get(it.id) ?? weakOne, last, widePolicy)) back.push(it);
     }
     for (const { items: part, docs } of packOwn(items.filter((it) => own.has(it.id)), own, width)) {
       back.push(...await settle(part, docs, last, own, policy, extra));

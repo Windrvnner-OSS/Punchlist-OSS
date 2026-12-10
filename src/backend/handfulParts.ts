@@ -26,7 +26,7 @@ export type HandfulCarry = {
   refusal: (records: Batch['recs']) => Error | undefined;
   failed: Map<string, Error>;
   completedOnStop: Map<ChecklistItem, Seen>;
-  recheckCarry?: (seen: Map<string, Seen>) => Promise<void>;
+  recheckCarry?: (seen: Map<string, Seen>, rows: readonly ChecklistItem[]) => Promise<void>;
 };
 
 /** #417: A refusal belongs to the request, not to the clean draft it was sent with. */
@@ -215,9 +215,9 @@ function isolateIndependentUnit(batch: Batch, queue: Batch[]) {
 }
 
 /** #417: Invalidate the queued verdict as well as the carried one before using either again. */
-async function reconcileQueuedCarry(carry: HandfulCarry, state: PartState) {
+async function reconcileQueuedCarry(carry: HandfulCarry, state: PartState, rows: ChecklistItem[]) {
   if (!carry.recheckCarry) return;
-  await carry.recheckCarry(state.earlier);
+  await carry.recheckCarry(state.earlier, rows);
   state.items.forEach((item, index) => {
     const reply = state.earlier.get(item.id);
     if (reply?.kind !== 'weak' || !reply.away) return;
@@ -239,7 +239,7 @@ async function readQueuedBatch(
     queue.unshift(...splitBatch(batch));
     return;
   }
-  await reconcileQueuedCarry(carry, state);
+  if (carry.recheckCarry) await reconcileQueuedCarry(carry, state, activeRows(batch, carry, state));
   const active = activeRows(batch, carry, state);
   if (!active.length) return;
   carry.sent(batch, active);

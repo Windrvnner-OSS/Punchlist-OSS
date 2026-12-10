@@ -7,7 +7,9 @@ import { withEvidenceDocs } from './evidenceDocsKit';
 import { agentReads, checkLines, deal, doc, itemsIn, Mem, sentNames, setup, val } from './reviewKit';
 import { quotedPlace } from './ownReadsKit';
 
-const cases = ['attachment', 'optional', 'cited', 'cited-cut', 'shared-loss', 'unsent', 'empty'] as const;
+const cases = [
+  'attachment', 'optional', 'cited', 'cited-cut', 'shared-loss', 'after-optional', 'unsent', 'empty',
+] as const;
 
 function expectPlacement(shared: Mem, kind: typeof cases[number], itemId: string, survivorId: string, reason: string) {
   const line = checkLines(shared).filter(({ item }) => item === itemId).at(-1);
@@ -84,6 +86,15 @@ function placementAgentReply(
     ? { tool: 'read', docs: ['vdr/Agreement.pdf', 'Attachments/Amendment.pdf'] } : reply;
 }
 
+function expectIndependentCut(shared: Mem, peers: readonly { id: string }[], reason: string, cuts: number[][]) {
+  expect(cuts).toEqual([[2]]);
+  for (const { id } of peers) {
+    const line = checkLines(shared).filter(({ item }) => item === id).at(-1);
+    expect(line?.result).toBe('ok');
+    expect(line?.why ?? '').not.toContain(reason);
+  }
+}
+
 it.each(cases)('settles Standard according to in-flight %s dependency', async (kind) => {
   const survivor = doc(1, 'Agreement.pdf');
   const departing = doc(2, 'Amendment.pdf', { folder: kind === 'attachment' ? ATTACHED : 'vdr' });
@@ -101,7 +112,9 @@ it.each(cases)('settles Standard according to in-flight %s dependency', async (k
     ? `Amendment.pdf: stand-in (standard): ${uploadError}`
     : 'Amendment.pdf: The pages could not be read.';
   let lost = false;
-  const docs = departingRoom(records, departing.docId, () => lost, reason);
+  let postReplyChecks = 0;
+  const docs = departingRoom(records, departing.docId,
+    () => lost && (kind !== 'after-optional' || ++postReplyChecks > 1), reason);
   const usual = agentReads({ d1: records });
   const check = setup((call) => {
     const rows = itemsIn(call);
@@ -137,16 +150,10 @@ it.each(cases)('settles Standard according to in-flight %s dependency', async (k
     val(await check.ai.checkAll({ dealId: 'd1', deep: true }));
     expect(check.agentCalls.length).toBeGreaterThan(0);
     expectPlacementAsks(kind, asks, item.id, peers.map(({ id }) => id));
-    expectPlacement(shared, kind === 'shared-loss' ? 'optional' : kind, item.id, survivor.docId, reason);
+    const outcome = kind === 'shared-loss' || kind === 'after-optional' ? 'optional' : kind;
+    expectPlacement(shared, outcome, item.id, survivor.docId, reason);
     if (kind === 'shared-loss') expectPlacement(shared, kind, citingPeer.id, survivor.docId, reason);
-    if (kind === 'cited-cut') {
-      expect(trace?.cuts).toEqual([[2]]);
-      for (const { id } of peers) {
-        const line = checkLines(shared).filter(({ item }) => item === id).at(-1);
-        expect(line?.result).toBe('ok');
-        expect(line?.why ?? '').not.toContain(reason);
-      }
-    }
+    if (trace) expectIndependentCut(shared, peers, reason, trace.cuts);
   } finally {
     trace?.restore();
     await check.ai.close();

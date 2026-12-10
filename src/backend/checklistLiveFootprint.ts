@@ -6,32 +6,65 @@ type FootprintSources = {
   confirm: ConfirmPresent | undefined;
   note: MissingSource;
   dealId: string;
-  ledger: SourceLossLedger;
+  ledger: () => SourceLossLedger;
+  required: (row: string, doc: string) => boolean;
 };
 
-/** #417: Confirm only the row's actual owned reads and cited carry, not its whole selection. */
-export function checklistLiveFootprint({ confirm, note, dealId, ledger }: FootprintSources) {
-  return async (seen: Map<string, Seen>, reads: Map<string, Set<string>>) => {
-    if (!confirm) return;
-    const footprints = new Map<string, Set<string>>();
-    for (const [id, reply] of seen) {
-      if (reply.kind === 'weak') continue;
-      const cited = checklistPlaces(reply).flatMap(({ docId }) => docId ? [docId] : []);
-      footprints.set(id, new Set([...(reads.get(id) ?? []), ...cited]));
-    }
-    const ids = [...new Set([...footprints.values()].flatMap((sources) => [...sources]))];
-    if (!ids.length) return;
-    const { missing } = await confirm(dealId, ids);
-    for (const source of missing) {
-      recordLiveLoss(ledger, sourceKey(dealId, source.docId), source.reason);
-      note({ dealId, rec: source }, source.reason);
-    }
-    for (const [id, footprint] of footprints) {
-      const lost = missing.filter(({ docId }) => footprint.has(docId));
-      if (!lost.length) continue;
-      for (const { docId } of lost) reads.get(id)?.delete(docId);
-      const reason = [...new Set(lost.map((source) => source.reason))].join(' ');
-      seen.set(id, { kind: 'weak', away: true, why: reason, reason });
-    }
+type Reads = Map<string, Set<string>>;
+
+function citedIds(reply: Seen) {
+  return new Set(checklistPlaces(reply).flatMap(({ docId }) => docId ? [docId] : []));
+}
+
+async function confirmFootprint(sources: FootprintSources, ids: readonly string[]) {
+  const { confirm, dealId, ledger, note } = sources;
+  if (!confirm || !ids.length) return [];
+  const { missing } = await confirm(dealId, ids);
+  for (const source of missing) {
+    recordLiveLoss(ledger(), sourceKey(dealId, source.docId), source.reason);
+    note({ dealId, rec: source }, source.reason);
+  }
+  return missing;
+}
+
+function reconcileFootprint(
+  reply: Seen, credit: Set<string> | undefined, missing: Awaited<ReturnType<typeof confirmFootprint>>,
+  depends: (docId: string) => boolean,
+): Seen {
+  for (const { docId } of missing) credit?.delete(docId);
+  if (reply.kind === 'weak') return reply;
+  const reasons = new Set(missing.filter(({ docId }) => depends(docId)).map(({ reason }) => reason));
+  if (!reasons.size) return reply;
+  const reason = [...reasons].join(' ');
+  return { kind: 'weak', away: true, why: reason, reason };
+}
+
+/** #417: Credit and notice ownership do not by themselves make a file a verdict dependency. */
+export function checklistLiveFootprint(sources: FootprintSources) {
+  const carried = new Map<string, Set<string>>();
+  return {
+    reset: (id: string) => carried.delete(id),
+    carry: async (seen: Map<string, Seen>, reads: Reads, rows: readonly { id: string }[]) => {
+      const footprints = rows.flatMap(({ id }) => {
+        const reply = seen.get(id);
+        if (!reply || reply.kind === 'weak') return [];
+        const ids = new Set([...(reads.get(id) ?? []), ...citedIds(reply)]);
+        return [{ id, reply, ids }];
+      });
+      const ids = new Set(footprints.flatMap(({ ids }) => [...ids]));
+      const missing = await confirmFootprint(sources, [...ids]);
+      for (const { id, reply, ids } of footprints) {
+        const held = reconcileFootprint(reply, reads.get(id), missing, (docId) => ids.has(docId));
+        seen.set(id, held);
+        if (held.kind !== 'weak') carried.set(id, new Set([...(carried.get(id) ?? []), ...ids]));
+      }
+    },
+    accept: async (id: string, reply: Seen, reads: Reads): Promise<Seen> => {
+      const cited = citedIds(reply);
+      const credit = reads.get(id);
+      const missing = await confirmFootprint(sources, [...new Set([...(credit ?? []), ...cited])]);
+      return reconcileFootprint(reply, credit, missing, (docId) =>
+        cited.has(docId) || carried.get(id)?.has(docId) === true || sources.required(id, docId));
+    },
   };
 }

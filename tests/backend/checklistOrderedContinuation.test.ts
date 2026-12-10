@@ -92,18 +92,25 @@ const owner = { id: 'owner', text: 'Confirm the agreement terms' };
 const peer = { id: 'peer', text: 'Confirm the permit terms' };
 const leadLoss = 'Agreement.pdf left the deal.';
 
-function orderedPlacement(width: number, stage: 'carry' | 'acceptance' | 'reply', split = true) {
+type LossStage = 'carry' | 'acceptance' | 'reply' | 'healthy' | 'pre-ask' | 'suffix-reply' | 'peer-write';
+
+function orderedPlacement(width: number, stage: LossStage, split = true) {
   const records = ['Agreement.pdf', 'Permit.pdf', 'Schedule.pdf'].map((name, index) => doc(index, name));
   const [a, b, c] = records;
-  if (stage === 'reply') a.folder = ATTACHED;
+  const attached = stage === 'reply' || stage === 'pre-ask';
+  if (attached) a.folder = ATTACHED;
   const shared = new Mem();
   const usual = agentReads({ d1: records });
   let leadingAsked = false;
+  let beforeAsk = false;
   let leadChecks = 0;
   let suffixAsked = false;
   const docs = orderedRoom(records, (id) => {
-    if (id !== a.docId || !leadingAsked) return;
+    if (id !== a.docId) return;
+    if (beforeAsk) return leadLoss;
+    if (!leadingAsked || stage === 'healthy' || stage === 'peer-write') return;
     if (stage === 'reply') return leadLoss;
+    if (stage === 'suffix-reply') return suffixAsked ? leadLoss : undefined;
     if (++leadChecks > 1 && (stage === 'carry' || suffixAsked)) return leadLoss;
   });
   const asks: string[][] = [];
@@ -111,15 +118,20 @@ function orderedPlacement(width: number, stage: 'carry' | 'acceptance' | 'reply'
     const rows = itemsIn(call);
     if (!rows.length) return '{}';
     const names = sentNames(call);
-    if (split && names.length === 3) throw tooLong('These files do not fit together.', 400);
+    if (split && (names.length === 3 || (width === 2 && names.length === 2 && names.includes(a.name)))) {
+      throw tooLong('These files do not fit together.', 400);
+    }
     asks.push(rows.map(({ tag }) => tag));
     if (names.includes(a.name)) leadingAsked = true;
     if (!names.includes(a.name) && names.includes(c.name)) suffixAsked = true;
-    const cited = suffixAsked ? c : b;
-    return { items: rows.map(({ tag }) => ({ id: tag, result: 'ok', where: [quotedPlace(cited.docId)] })) };
+    const cited = names.includes(c.name) ? c : names.includes(b.name) ? b : a;
+    return { items: rows.map(({ tag }) => {
+      const source = stage === 'suffix-reply' && !suffixAsked && tag === owner.id ? a : cited;
+      return { id: tag, result: 'ok', where: [quotedPlace(source.docId)] };
+    }) };
   }, { d1: records }, {
     agent: (call) => {
-      if (width === 2) return widePlacementAgent(call.prompt, records, stage === 'reply');
+      if (width === 2) return widePlacementAgent(call.prompt, records, attached);
       const reply = usual(call) as { items?: { id: string; where: unknown[] }[] };
       for (const row of reply.items ?? []) {
         if (row.id === peer.id) row.where = [quotedPlace(b.docId), quotedPlace(c.docId)];
@@ -127,9 +139,10 @@ function orderedPlacement(width: number, stage: 'carry' | 'acceptance' | 'reply'
       return reply;
     },
     docs, shared, width, installId: 'pc',
-    checklist: () => ({ broad: [owner, peer], product: [], sector: [] }),
+    checklist: () => ({ broad: stage === 'peer-write' ? [peer, owner] : [owner, peer], product: [], sector: [] }),
   });
-  return { ...check, asks, shared, records };
+  const loseLeadBeforeAsk = () => { beforeAsk = true; };
+  return { ...check, asks, shared, records, loseLeadBeforeAsk };
 }
 
 it('does not carry an uncited owned source lost between units', async () => {
@@ -184,13 +197,12 @@ function widePlacementAgent(prompt: string, [lead, survivor, suffix]: ReturnType
   ] };
 }
 
-it('does not let a wide place suffix mask reply loss', async () => {
-  const check = orderedPlacement(2, 'reply', false);
-  const [lead, survivor, suffix] = check.records;
+function trackWidePlacement(beforeOwnerAsk?: () => void) {
   const sends: { current: string[]; carried: string[] }[] = [];
   const send = dispatch.dispatchChecklistRows;
   const trace = vi.spyOn(dispatch, 'dispatchChecklistRows').mockImplementation((input) => {
     if (input.items.some(({ id }) => id === owner.id)) {
+      beforeOwnerAsk?.();
       sends.push({
         current: input.using.map(({ rec }) => rec.docId),
         carried: (input.carried?.get(owner.id) ?? []).map(({ rec }) => rec.docId),
@@ -198,20 +210,103 @@ it('does not let a wide place suffix mask reply loss', async () => {
     }
     return send(input);
   });
+  return { sends, restore: () => trace.mockRestore() };
+}
+
+it('does not let a wide place suffix mask reply loss', async () => {
+  const check = orderedPlacement(2, 'reply', false);
+  const [lead, survivor] = check.records;
+  const trace = trackWidePlacement();
   try {
     await deal(check.repo);
     val(await check.ai.checkAll({ dealId: 'd1', deep: true }));
-    expect(sends).toEqual([
+    expect(trace.sends).toEqual([
       { current: [lead.docId, survivor.docId], carried: [] },
-      { current: [suffix.docId], carried: [] },
     ]);
+    expect(check.asks).toEqual([[owner.id], [peer.id]]);
     const lines = checkLines(check.shared);
     const lost = lines.filter(({ item }) => item === owner.id).at(-1);
     expect(lost).toMatchObject({ result: 'unsettled', why: leadLoss });
     expect(lost?.docs).not.toContain(lead.docId);
     expect(lines.filter(({ item }) => item === peer.id).at(-1)?.result).toBe('ok');
   } finally {
-    trace.mockRestore();
+    trace.restore();
+    await check.ai.close();
+  }
+});
+
+it('continues wide place after a refused first chunk', async () => {
+  const check = orderedPlacement(2, 'healthy');
+  const [lead, survivor, suffix] = check.records;
+  const trace = trackWidePlacement();
+  try {
+    await deal(check.repo);
+    val(await check.ai.checkAll({ dealId: 'd1', deep: true }));
+    expect(trace.sends).toEqual([
+      { current: [lead.docId, survivor.docId], carried: [] },
+      { current: [lead.docId], carried: [] },
+      { current: [survivor.docId], carried: [lead.docId] },
+      { current: [suffix.docId], carried: [lead.docId, survivor.docId] },
+    ]);
+    expect(checkLines(check.shared).filter(({ item }) => item === owner.id).at(-1)).toMatchObject({
+      result: 'ok', docs: [lead.docId, survivor.docId, suffix.docId],
+    });
+  } finally {
+    trace.restore();
+    await check.ai.close();
+  }
+});
+
+it('keeps a wide verdict when a required file is lost before the ask', async () => {
+  const check = orderedPlacement(2, 'pre-ask', false);
+  const [, survivor, suffix] = check.records;
+  const trace = trackWidePlacement(check.loseLeadBeforeAsk);
+  try {
+    await deal(check.repo);
+    val(await check.ai.checkAll({ dealId: 'd1', deep: true }));
+    expect(check.calls.filter((call) => itemsIn(call).some(({ tag }) => tag === owner.id)).map(sentNames))
+      .toEqual([[survivor.name], [suffix.name]]);
+    expect(checkLines(check.shared).filter(({ item }) => item === owner.id).at(-1)).toMatchObject({
+      result: 'ok', docs: [survivor.docId, suffix.docId], why: leadLoss,
+    });
+  } finally {
+    trace.restore();
+    await check.ai.close();
+  }
+});
+
+it('removes carried read credit when the suffix reply withholds the row', async () => {
+  const check = orderedPlacement(3, 'suffix-reply');
+  const [lead] = check.records;
+  try {
+    await deal(check.repo);
+    val(await check.ai.checkAll({ dealId: 'd1', deep: true }));
+    expect(check.asks).toEqual([[owner.id, peer.id], [owner.id, peer.id]]);
+    const line = checkLines(check.shared).filter(({ item }) => item === owner.id).at(-1);
+    expect(line).toMatchObject({ result: 'unsettled', why: leadLoss });
+    expect(line?.docs).not.toContain(lead.docId);
+    expect(checkLines(check.shared).filter(({ item }) => item === peer.id).at(-1)?.result).toBe('ok');
+  } finally {
+    await check.ai.close();
+  }
+});
+
+it('rechecks a later row after writing an independent peer', async () => {
+  const check = orderedPlacement(3, 'peer-write');
+  const append = check.shared.append.bind(check.shared);
+  check.shared.append = (name, text) => {
+    append(name, text);
+    if (name.startsWith('checks-') && text.includes('"item":"peer"')) check.loseLeadBeforeAsk();
+  };
+  try {
+    await deal(check.repo);
+    val(await check.ai.checkAll({ dealId: 'd1', deep: true }));
+    const lines = checkLines(check.shared);
+    expect(lines.filter(({ item }) => item === peer.id).at(-1)?.result).toBe('ok');
+    expect(lines.filter(({ item }) => item === owner.id).at(-1)).toMatchObject({
+      result: 'unsettled', why: leadLoss,
+    });
+  } finally {
     await check.ai.close();
   }
 });

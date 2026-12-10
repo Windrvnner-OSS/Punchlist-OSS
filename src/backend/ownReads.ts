@@ -233,13 +233,15 @@ export async function readOwnChain(
   items: ChecklistItem[], own: ChosenRecords, width: number, clean: Map<string, DocRecord>,
   readFor: Map<string, Set<string>>,
   read: OwnReader, requireComplete = true, dealId = '',
-  recheck?: (seen: Map<string, Seen>, reads: Map<string, Set<string>>) => Promise<void>,
+  recheck?: (
+    seen: Map<string, Seen>, items: readonly ChecklistItem[], reads: Map<string, Set<string>>,
+  ) => Promise<void>,
 ) {
   const sent = new Map(items.map(({ id }) => [id, new Set<string>()]));
   const seen = new Map<string, Seen>();
   for (const batch of groupOwnChunks(items, own, width, clean, dealId)) {
     if (checklistRefusal()) break;
-    await recheck?.(seen, sent);
+    if (recheck) await recheck(seen, batch.items, sent);
     for (const { id } of batch.items) readFor.delete(id);
     await readOwnParts(batch, read, readFor, seen, sent);
     if (!requireComplete) continue;
@@ -249,7 +251,6 @@ export async function readOwnChain(
       seen.set(id, incompleteOwnLook(seen.get(id), missing));
     }
   }
-  await recheck?.(seen, sent);
   for (const [id, docs] of sent) readFor.set(id, docs);
   return seen;
 }
