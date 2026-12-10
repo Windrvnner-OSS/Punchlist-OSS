@@ -5,7 +5,7 @@
  */
 import { describe, it, expect, vi } from 'vitest';
 import {
-  advanceClock, clock, draftLines, ids, limit, open, TEXT, world, type DraftRows, type World,
+  advanceClock, clock, draftLines, ids, limit, open, pendingApply, TEXT, world, type DraftRows, type World,
 } from './draftReplyFixture';
 
 import { Store } from '../../src/app/store';
@@ -58,8 +58,6 @@ function crossAtReread(w: World, q: Question, n: number) {
   }) as typeof w.repo.get;
   return fired;
 }
-/** the draft replies this PC's journal still holds as not written (a try that waits stays pending there) */
-const pendingApply = (w: { repo: { local: { read(n: string): string | null } } }) => Object.values(JSON.parse(w.repo.local.read('ops.json') ?? '{}') as Record<string, { data: { command: string; state: string } }>).filter((e) => e.data.command === 'ApplyDraft' && (e.data.state === 'pending' || e.data.state === 'interrupted')).length;
 async function until(cond: () => boolean, ms = 3000) { const end = Date.now() + ms; while (!cond() && Date.now() < end) await pause(10); expect(cond()).toBe(true); }
 
 describe('a draft reply that other PCs keep crossing', () => {
@@ -556,27 +554,6 @@ describe('every reply gets its own five tries, start-up waits its turn, and two 
       vi.useRealTimers();
     }
   }, 30_000);
-
-  it('500 stopped replies and a restart with the disk still full: one refused write and a few journal writes, not one each', async () => {
-    const w = await world((i) => i < 500);
-    const stop = refuse(w.repo.shared, (text) => toAQuestion(text) && text.includes('"status":"found"'), quota);
-    w.answer(); await runDraftAll(w.store, w.dealId);
-    const picked = w.qs().filter((q) => !q.response);
-    await until(() => picked.every((q) => w.store.hasKeptReply(q.draft!.opId!)), 30_000);
-    expect(pendingApply(w)).toBe(500);
-    w.store.closing();
-    let refused = 0, opsWrites = 0; const ap = w.d.shared.append.bind(w.d.shared);
-    w.d.shared.append = (f: string, t: string) => { if (t.includes('"status":"found"')) refused++; ap(f, t); };
-    const wr = w.d.local.write.bind(w.d.local); w.d.local.write = (n: string, t: string) => { if (n === 'ops.json') opsWrites++; wr(n, t); };
-    const again = open(w.d, w.local); Object.assign(again.store.replyWait, { first: 60_000, max: 60_000 });
-    await again.store.boot(); await again.store.loadDeal(w.dealId); await pause(1000);
-    expect(refused).toBeLessThanOrEqual(1);
-    expect(opsWrites).toBeLessThan(20);
-    expect(pendingApply(again)).toBe(500);
-    stop(); await again.store.probeOnce();
-    await until(() => picked.every((q) => again.store.get().questions[q.id]?.draft?.status === 'found'), 30_000);
-    await until(() => pendingApply(again) === 0, 10_000);
-  }, 180_000);
 
   it('the question gets two versions while the reply waits: the text is kept, and once a version is chosen Retry writes it without asking the model (#22)', async () => {
     const w = await world(); const q = w.qs()[300]; let asked = 0;

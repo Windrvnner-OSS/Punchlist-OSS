@@ -57,6 +57,8 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - `check answers` reports whether an answer addresses the question, with a reason.
 - `use drafts` marks a question Answered, or leaves it Closed. Closing the question never discards its draft.
 - A draft that can't be saved is retried `limits.replyTries` times (default 5) with backoff (`timings.replyRetryFirst`, doubling up to `timings.replyRetryMax`), then shows as failed, with its text kept for **Retry** (#22).
+  A folder refusal ends physical attempts for that round. An overlapping Retry Now or probe does not override backoff
+  unless the Store reconnects after being offline.
 - `draft questions` requests a draft. `draft all` drafts only questions with no response. Replacing a response
   with a draft requires approval and supports Undo. An accepted draft records the firm as responder.
 - A draft that finds nothing leaves the answer blank; "no answer" is never written into the Q&A log or an export.

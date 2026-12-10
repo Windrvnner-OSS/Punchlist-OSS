@@ -2312,9 +2312,18 @@ export class Store {
       this.set({ ...this.state, net: { ...this.state.net, down: false } });
       this.toast('Connected again', 'done');
       this.connected.notify();
+      this.track(this.replyRound.run(true, () => this.requeueUnreachableReplies()));
+      return;
     }
-    for (const [req, w] of [...this.stoppedReplies]) if (w.last === 'unreachable') this.retryKeptReply(req);   // replies that ran out of tries while the folder was away get theirs again
+    this.requeueUnreachableReplies();
     if (this.waitingReplies.size) this.track(this.tryWaiting(true));
+  }
+
+  // #22: Replies that ran out of tries while the folder was away get theirs again.
+  private requeueUnreachableReplies() {
+    for (const [requestId, reply] of this.stoppedReplies) {
+      if (reply.last === 'unreachable') this.retryKeptReply(requestId);
+    }
   }
   probeOnce() { return this.startup.probeOnce(); }
 }

@@ -40,6 +40,7 @@ export class ReplyRound {
   private timer: (() => void) | null = null;
   private busy = false;
   private soon = false;
+  private afterReconnect?: () => void;
 
   constructor(private readonly store: Store, private readonly hooks: ReplyHooks) {}
 
@@ -75,30 +76,38 @@ export class ReplyRound {
    * to the back and counts a try for the other due replies without writing them. A successful write opens the round
    * to every waiting reply.
    */
-  async run(all = false): Promise<void> {
+  async run(all = false, requeueAfterReconnect?: () => void): Promise<void> {
     if (this.store.quiescing) return;
     if (this.busy) {
-      if (all) this.soon = true;
+      if (requeueAfterReconnect) this.afterReconnect = requeueAfterReconnect;
+      else if (all) this.soon = true;
       return;
     }
     this.busy = true;
     this.soon = false;
+    this.afterReconnect = undefined;
     this.cancelReplyTimer();
+    let blocked = false;
     try {
-      const counted = await this.runReplyRound(all);
-      if (!this.store.quiescing) this.scheduleCountedReplies(counted);
+      requeueAfterReconnect?.();
+      const outcome = await this.runReplyRound(all);
+      blocked = outcome.blocked;
+      if (!this.store.quiescing) this.scheduleCountedReplies(outcome.counted);
     } finally {
       this.busy = false;
       // #1739: In-flight attempts finish before these replies can be left for the next host.
       if (this.store.quiescing) this.deferWaitingReplies();
     }
     if (this.store.quiescing) return;
+    // #22: Requeue after accounting, including unreachable replies that just exhausted their tries.
+    if (this.afterReconnect) return this.run(true, this.afterReconnect);
     if (!this.hooks.waiting.size) return;
-    if (this.soon) return this.run(true);
+    // #22: A probe or Retry Now overlapping a refused write does not bypass that round’s backoff.
+    if (this.soon && !blocked) return this.run(true);
     this.schedule();
   }
 
-  private async runReplyRound(all: boolean): Promise<string[]> {
+  private async runReplyRound(all: boolean) {
     // Replies due within a moment share this round.
     const dueBy = this.store.now() + this.store.replyWait.first / 5;
     const counted: string[] = [];
@@ -114,7 +123,7 @@ export class ReplyRound {
       if (outcome === 'written') open = true;
       if (outcome === 'blocked') blocked = true;
     }
-    return counted;
+    return { counted, blocked };
   }
 
   private async retryWaitingReply(requestId: string, reply: WaitingReply) {
