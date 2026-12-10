@@ -88,7 +88,7 @@ import {
 } from './presentChecks';
 import { folderEvidenceInventory, rankableEvidence, selectEvidence, type EvidenceDocuments } from './evidenceSelection';
 import {
-  assertEvidenceAvailable, evidenceNotices, heldChecklistSources, requireDispatchedEvidence, requirePreparedEvidence,
+  assertEvidenceAvailable, heldChecklistSources, requireDispatchedEvidence, requirePreparedEvidence,
   requirePresentEvidence, requireResolvedEvidence,
 } from './evidenceAvailability';
 import { unavailableSource } from './presence';
@@ -174,7 +174,7 @@ import {
   checklistRun, checklistRefusal, requireRunningChecklist, isChecklistRefusal, type ChecklistRunStop,
   checklistLossesForContext,
 } from './checklistRunState';
-import { oversizedNotices, uploadNotices, type SourceLossLedger } from './checklistLosses';
+import { oversizedNotices, selectedChecklistIds, uploadNotices, type SourceLossLedger } from './checklistLosses';
 import {
   checklistDispatchSnapshot, checklistReplyLoss, dispatchChecklistRows, type ChecklistDispatchSnapshot,
 } from './checklistDispatch';
@@ -210,7 +210,8 @@ import {
 } from './rounds';
 import {
   carryChecklistSources, checklistSources, checklistReplyRows, checklistRejections, checkUnusable,
-  checklistCandidateRecords, keepChecklistRecords, rememberChecklistRead, checklistPlans, withChecklistCompanions,
+  checklistCandidateRecords, keepChecklistRecords, rememberChecklistRead, checklistPlans,
+  checklistSelectionNotices, withChecklistCompanions,
   foldChecklistReplies,
   type CandidateCompanions, checklistReplySettler, mergeChecklist,
   cutRowsRefused, guardChecklistAsk, makeIsolateAwayItems,
@@ -3959,7 +3960,6 @@ export function nodeAi(o: AiOptions) {
     learn(findingsRows, tombstoneRows);
     const written: string[] = [];
     const readFor = new Map<string, Set<string>>(); const needOf = new Map<string, string>();
-    /** each item's search trail in this check */
     const trailOf = new Map<string, Trail>();
     const departedOwn = new Map<string, { ids: Set<string>; notice: string }>();
     const sourceLosses = checklistLossesForContext();
@@ -3967,14 +3967,16 @@ export function nodeAi(o: AiOptions) {
       it: ChecklistItem,
       result: Outcome,
       finding?: string,
-      more: { where?: Source[] | CheckLine['where']; why?: string; pass?: true; rewordOnly?: true } = {},
+      more: { where?: Source[] | CheckLine['where']; why?: string; pass?: true; rewordOnly?: true;
+        standardSelection?: true } = {},
     ) => {
       const places = result === 'ok' ? more.where ?? [] : [];
       const where = places.flatMap((x) => (x.docId ? [{ docId: x.docId, loc: x.loc, ...quoteFields(x) }] : []));
       const trail = trailOf.get(it.id)?.length ? { trail: trailOf.get(it.id)! } : {};
-      // Preparation rewords rows without reading them this run, so no upload or oversized notices apply.
       const losses = more.rewordOnly ? undefined : sourceLosses();
-      const notices = uploadNotices(losses, dealId, planned.get(it.id) ?? new Set<string>());
+      const selected = more.standardSelection && losses
+        ? selectedChecklistIds(losses, dealId, it.id) : planned.get(it.id);
+      const notices = uploadNotices(losses, dealId, selected ?? new Set<string>());
       if (losses) notices.push(...oversizedNotices(losses, dealId, it.id, readFor.get(it.id)));
       const extra = notices.filter((notice) => !more.why?.includes(notice));
       const why = [...new Set([more.why, departedOwn.get(it.id)?.notice, ...extra])].filter(Boolean).join(' ');
@@ -3994,24 +3996,25 @@ export function nodeAi(o: AiOptions) {
       };
       await say(dealId, line); latest.set(it.id, { v: 1, at: '', ...line });
     };
-    const raise = async (it: ChecklistItem, f: Extract<Seen, { kind: 'finding' }>) => {
+    const raise = async (it: ChecklistItem, f: Extract<Seen, { kind: 'finding' }>, standardSelection?: true) => {
+      const write = (finding?: string) => note(it, 'finding', finding, { standardSelection });
       // Another PC may have deleted or raised this finding while the model was checking it.
       const findings = checkedRecords(await settled(() => o.repo.list('finding', dealId)));
       const tombstones = checkedRecords(await settled(() => o.repo.list('tombstone', dealId)));
       learn(findings, tombstones);
-      if (deleted.has(it.id)) return note(it, 'finding');                          // this item's finding was deleted by a person: not written again
+      if (deleted.has(it.id)) return write(); // Do not recreate a deleted finding.
       const same = taken.get(it.id);
-      if (same?.state === 'open') return note(it, 'finding', same.id);              // the same finding: this item's line names it, so the row is flagged with it
+      if (same?.state === 'open') return write(same.id); // Keep the existing open finding.
       // In a round the finding's id is fixed by the round, so two PCs that raise it write one record. One
       // already there (raised by another PC, or by this one before a restart) is named, not written again.
       const fixed = round ? findingIdFor(dealId, round.def.docs, it.id) : undefined;
       if (fixed) {
         const mine = latest.get(it.id);
         if (mine?.result === 'finding' && mine.finding && mine.round && round!.def.id === mine.round) {
-          return note(it, 'finding', mine.finding);
+          return write(mine.finding);
         }
         const had = checkedRecords(await settled(() => o.repo.get('finding', fixed)));
-        if (had) return note(it, 'finding', fixed);
+        if (had) return write(fixed);
       }
       await guards.get(dealId)?.();
       const id = fixed ?? `f_${(o.newId ?? ulid)()}`; const now = clock();
@@ -4023,8 +4026,15 @@ export function nodeAi(o: AiOptions) {
         itemId: it.id, ...(same?.state === 'closed' ? { earlier: same.id } : {}),
       };
       const w = await o.repo.transaction({ writes: [{ kind: 'finding', id, data, expectedRev: null }], index: { dealId, add: [{ kind: 'finding', id }] } });
-      if (!w.ok) { if (fixed) { const had = await o.repo.get('finding', fixed); if (had.ok && had.value) return note(it, 'finding', fixed); } return note(it, 'unsettled', undefined, { why: UNSAVED }); }
-      know(it.id, id, 'open'); written.push(id); await note(it, 'finding', id); o.announce?.('finding', id);
+      if (!w.ok) {
+        const had = fixed ? await o.repo.get('finding', fixed) : undefined;
+        if (had?.ok && had.value) return write(fixed);
+        return note(it, 'unsettled', undefined, { why: UNSAVED, standardSelection });
+      }
+      know(it.id, id, 'open');
+      written.push(id);
+      await write(id);
+      o.announce?.('finding', id);
     };
     /** by model, carried through the run: the most items a call's reply has fitted, and the most documents a call's request has, once a cut-off or a refusal has shown them smaller; and how many items in a row were cut off even alone (parts.ts), so a model whose every reply is cut is not asked on and on */
     const room = new Map<string, { items: number; docs: number; stuck: number; whole?: boolean }>();
@@ -4032,8 +4042,8 @@ export function nodeAi(o: AiOptions) {
     const planned = new Map<string, ReadonlySet<string>>();
     const missingArrival = (it: ChecklistItem, sent: ReadonlySet<string> | undefined) =>
       named.get(it.id)?.some((id) => !sent?.has(id) && !departedOwn.get(it.id)?.ids.has(id));
-    const leaveForArrival = (it: ChecklistItem) =>
-      note(it, 'unsettled', undefined, { why: 'A named arrival was not read.' });
+    const leaveForArrival = (it: ChecklistItem, standardSelection?: true) =>
+      note(it, 'unsettled', undefined, { why: 'A named arrival was not read.', standardSelection });
     const isolateAwayItems = makeIsolateAwayItems({
       readFor, holdReason: (ids) => holdReason(dealId, ids),
       ask: (items, docs, model, options) => askHandfuls(items, docs, model, options),
@@ -4101,14 +4111,14 @@ export function nodeAi(o: AiOptions) {
         policy?.attempt.onReplyLoss === 'withhold' ? await footprint.accept(it.id, reply, readFor) : reply),
       missingArrival: (it) => missingArrival(it, readFor.get(it.id)),
       leaveForArrival,
-      pass: (it, where) => note(it, 'ok', undefined, { where }),
+      pass: (it, where, standardSelection) => note(it, 'ok', undefined, { where, standardSelection }),
       raise,
       needs: needOf,
-      gap: (it) => note(it, 'gap'),
-      weak: async (it, reply) => {
+      gap: (it, standardSelection) => note(it, 'gap', undefined, { standardSelection }),
+      weak: async (it, reply, standardSelection) => {
         const stop = checklistRefusal();
         const why = stop ? checklistWeakWhy(stop, reply) : reply.reason ?? UNUSABLE_ON_IT;
-        await note(it, 'unsettled', undefined, { why });
+        await note(it, 'unsettled', undefined, { why, standardSelection });
       },
     });
     const settle = async (
@@ -4141,19 +4151,21 @@ export function nodeAi(o: AiOptions) {
     const named = new Map(round?.pieces.filter(isItem).map((piece) => [itemOf(piece), piece.also ?? []]));
     const heldOwn = new Map<string, string>();
     const plan = checklistPlans(dealId, planned, sourceLosses);
-    const candidates = (ids: string[], it: ChecklistItem) =>
-      plan(it, withClean(dealId, evidence(dealId, [], ids).records));
-    const ownEvidence = (it: ChecklistItem, ids: string[]) => {
+    const candidates = (ids: string[], it: ChecklistItem, standard?: true) =>
+      plan(it, withClean(dealId, evidence(dealId, [], ids).records), standard ? ids : undefined);
+    const ownEvidence = (it: ChecklistItem, ids: string[], standard?: true) => {
       const required = [...ids, ...(named.get(it.id) ?? [])];
       const selected = selectComparisonEvidence(o.docs, dealId, required, [], checkPairs, Infinity);
-      const { held, departed } = evidenceNotices(dealId, selected.unresolved, missingSource);
+      const { held, departed } = checklistSelectionNotices(
+        dealId, selected.unresolved, missingSource, standard ? sourceLosses() : undefined);
       if (held.length || (departed.length && !selected.records.length)) {
         heldOwn.set(it.id, [...held, ...departed].join(' '));
       } else if (departed.length) {
         const ids = selected.unresolved.filter(({ kind }) => kind === 'departed').map(({ docId }) => docId);
         departedOwn.set(it.id, { ids: new Set(ids), notice: departed.join(' ') });
       }
-      return plan(it, selected.records);
+      return plan(it, selected.records,
+        standard ? [...required, ...selected.unresolved.map(({ docId }) => docId)] : undefined);
     };
     /**
      * The check agent (agentCheck.ts) finds the documents for items that have none recorded: it opens folders, searches
@@ -4210,7 +4222,7 @@ export function nodeAi(o: AiOptions) {
         footprint.reset(it.id);
         const required = new Set([...requiredCheckIds(ids), ...(named.get(it.id) ?? [])]);
         requiredPlaceIds.set(it.id, required);
-        return required.size ? ownEvidence(it, ids) : candidates(ids, it);
+        return required.size ? ownEvidence(it, ids, true) : candidates(ids, it, true);
       },
       settle: (items, selected) =>
         settleOwn(items, selected, true, narrowChecklistPlace(requiredPlaceIds), undefined, widePlacePolicy),
@@ -4231,11 +4243,11 @@ export function nodeAi(o: AiOptions) {
         ? baseline : requiredCheckIds(look?.docs ?? []);
       if (hasNamed || required.length) {
         // Read the full look alongside the baseline or arrivals that make this an own read.
-        const docs = ownEvidence(it, [...(hasNamed ? baseline : []), ...required, ...(look?.docs ?? [])]);
+        const docs = ownEvidence(it, [...(hasNamed ? baseline : []), ...required, ...(look?.docs ?? [])], true);
         requiredPlaceIds.set(it.id, new Set([...required, ...(named.get(it.id) ?? [])]));
         keepChecklistRecords(own, it, docs, hasNamed, heldOwn.has(it.id));
       } else {
-        const docs = checklistCandidateRecords(look, baseline, recorded, (ids) => candidates(ids, it));
+        const docs = checklistCandidateRecords(look, baseline, recorded, (ids) => candidates(ids, it, true));
         keepChecklistRecords(optional, it, docs, false, false);
       }
     };

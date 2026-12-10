@@ -13,29 +13,30 @@ type SettleReply = (it: ChecklistItem, reply: Seen, last: boolean, policy?: Chec
 type ChecklistSettlementDependencies = {
   accept: (reply: Seen, item: ChecklistItem, policy?: ChecklistReadPolicy) => Promise<Seen>;
   missingArrival: (it: ChecklistItem) => boolean | undefined;
-  leaveForArrival: (it: ChecklistItem) => Promise<void>;
-  pass: (it: ChecklistItem, where: Source[]) => Promise<void>;
-  raise: (it: ChecklistItem, reply: Extract<Seen, { kind: 'finding' }>) => Promise<void>;
+  leaveForArrival: (it: ChecklistItem, standardSelection?: true) => Promise<void>;
+  pass: (it: ChecklistItem, where: Source[], standardSelection?: true) => Promise<void>;
+  raise: (it: ChecklistItem, reply: Extract<Seen, { kind: 'finding' }>, standardSelection?: true) => Promise<void>;
   needs: Map<string, string>;
-  gap: (it: ChecklistItem) => Promise<void>;
-  weak: (it: ChecklistItem, reply: Extract<Seen, { kind: 'weak' }>) => Promise<void>;
+  gap: (it: ChecklistItem, standardSelection?: true) => Promise<void>;
+  weak: (it: ChecklistItem, reply: Extract<Seen, { kind: 'weak' }>, standardSelection?: true) => Promise<void>;
 };
 
 export function makeSettleReply(deps: ChecklistSettlementDependencies): SettleReply {
   return async (it, reply, last, policy) => {
     reply = await deps.accept(reply, it, policy);
+    const standardSelection = policy?.attempt.onReplyLoss === 'withhold' ? [true] as const : [] as const;
     if (reply.kind !== 'weak' && deps.missingArrival(it)) {
-      await deps.leaveForArrival(it);
+      await deps.leaveForArrival(it, ...standardSelection);
     } else if (reply.kind === 'ok') {
-      await deps.pass(it, reply.where);
+      await deps.pass(it, reply.where, ...standardSelection);
     } else if (reply.kind === 'finding') {
-      await deps.raise(it, reply);
+      await deps.raise(it, reply, ...standardSelection);
     } else if (reply.kind === 'none') {
       deps.needs.set(it.id, reply.need);
       if (!last) return true;
-      await deps.gap(it);
+      await deps.gap(it, ...standardSelection);
     } else {
-      await deps.weak(it, reply);
+      await deps.weak(it, reply, ...standardSelection);
     }
     return false;
   };

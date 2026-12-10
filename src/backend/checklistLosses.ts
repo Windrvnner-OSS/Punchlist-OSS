@@ -7,12 +7,14 @@ export type SourceLoss = UploadLoss | { kind: 'live'; reason: string };
 type ComparisonLink = { name: string; clean: string };
 const comparisonLinks = Symbol('comparison upload links');
 const oversizedUnits = Symbol('oversized comparison units');
+const selectedSources = Symbol('complete selected document keys by row');
 const rowSources = Symbol('planned or sent document keys by row');
 const cachedRefusals = Symbol('model unit refusals');
 export type UnitRefusals = Map<string, Map<string, Error>>;
 export type SourceLossLedger = Map<string, SourceLoss[]> & {
   [comparisonLinks]?: Map<string, ComparisonLink>;
   [oversizedUnits]?: Map<string, Set<Error>>;
+  [selectedSources]?: Map<string, Set<string>>;
   [rowSources]?: Map<string, Set<string>>;
   [cachedRefusals]?: UnitRefusals;
 };
@@ -35,6 +37,25 @@ function addToSet<Key, Value>(sets: Map<Key, Set<Value>>, key: Key, value: Value
   const values = sets.get(key) ?? new Set<Value>();
   values.add(value);
   sets.set(key, values);
+}
+
+export function recordSelectedChecklistIds(
+  ledger: SourceLossLedger, dealId: string, itemId: string, ids: readonly string[],
+): void {
+  const selected = ledger[selectedSources] ??= new Map();
+  for (const id of ids) addToSet(selected, itemId, sourceKey(dealId, id));
+}
+
+export function selectedChecklistIds(ledger: SourceLossLedger, dealId: string, itemId: string): ReadonlySet<string> {
+  const prefix = sourceKey(dealId, '');
+  const keys = ledger[selectedSources]?.get(itemId) ?? [];
+  return new Set([...keys].filter((key) => key.startsWith(prefix)).map((key) => key.slice(prefix.length)));
+}
+
+export function recordChecklistSelectionLoss(
+  ledger: SourceLossLedger, dealId: string, docId: string, reason: string,
+): void {
+  recordLiveLoss(ledger, sourceKey(dealId, docId), reason);
 }
 
 /** #417: Attribute the unit to its request, not to the companion clean draft. */

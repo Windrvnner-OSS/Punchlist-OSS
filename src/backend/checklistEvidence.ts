@@ -3,7 +3,11 @@ import type { ChecklistReadPolicy, ChosenRecords } from './checklistReadPolicy';
 import { keepsSourcePlaces } from '../domain/cite';
 import { key } from '../domain/checklist';
 import { causeOf } from './aiFailure';
-import { recordRowSources, type SourceLossLedger } from './checklistLosses';
+import { recordChecklistSelectionLoss, recordRowSources, recordSelectedChecklistIds } from './checklistLosses';
+import type { SourceLossLedger } from './checklistLosses';
+import { evidenceNotices } from './evidenceAvailability';
+import type { UnresolvedEvidence } from './evidenceSelection';
+import type { MissingSource } from './presentSources';
 import { checklistRefusal } from './checklistRunState';
 import { headsOf } from './aiRepositoryReads';
 import type { Checklist, ChecklistItem } from './ai';
@@ -143,10 +147,26 @@ export function planChecklistRecords(
 export function checklistPlans(
   dealId: string, planned: Map<string, ReadonlySet<string>>, losses: () => SourceLossLedger,
 ) {
-  return (item: Item, docs: DocRecord[]) => {
+  return (item: Item, docs: DocRecord[], completeSelection?: readonly string[]) => {
+    if (completeSelection) recordSelectedChecklistIds(
+      losses(), dealId, item.id, [...completeSelection, ...docs.map(({ docId }) => docId)],
+    );
     recordRowSources(losses(), docs.map((rec) => ({ dealId, rec })), [item]);
     return planChecklistRecords(planned, item, docs);
   };
+}
+
+export function checklistSelectionNotices(
+  dealId: string, unresolved: UnresolvedEvidence[], note: MissingSource, ledger?: SourceLossLedger,
+) {
+  if (!ledger) return evidenceNotices(dealId, unresolved, note);
+  const nondeparted = new Set(unresolved.filter(({ kind }) => kind !== 'departed').map(({ docId }) => docId));
+  return evidenceNotices(dealId, unresolved, (source, reason) => {
+    if (nondeparted.has(source.rec.docId)) {
+      recordChecklistSelectionLoss(ledger, dealId, source.rec.docId, reason);
+    }
+    note(source, reason);
+  });
 }
 
 type ChecklistRead = {
