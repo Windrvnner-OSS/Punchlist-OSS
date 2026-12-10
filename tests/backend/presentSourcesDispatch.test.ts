@@ -5,7 +5,7 @@ import { expect, it } from 'vitest';
 import { nodeAi } from '../../src/backend/ai';
 import { modelDocumentListing } from '../../src/backend/modelDocumentListing';
 import {
-  confirmPrepared, prepareSources,
+  confirmPrepared, preparedHandles, prepareSources,
 } from '../../src/backend/presentSources';
 import { StandInService } from '../../src/backend/service';
 import { memRepo } from '../adapters/memRepo';
@@ -410,8 +410,9 @@ it.each([
   { route: 'chat', chat: true, annotations: false },
   { route: 'chat annotation preparation', chat: true, annotations: true },
   { route: 'check', chat: false, annotations: false },
+  { route: 'inverse check', chat: false, annotations: false, inverse: true },
 ])('withholds a cached comparison when its clean draft is unavailable in $route',
-  async ({ chat, annotations }) => {
+  async ({ chat, annotations, inverse }) => {
     const cleanName = 'Clean.pdf';
     const { room, office, records: roomRecords } = roomAtScale([cleanName, 'Blackline.pdf', 'Other.pdf']);
     const records = roomRecords.slice(0, 3).map((record) =>
@@ -436,14 +437,16 @@ it.each([
     );
     const missing: string[] = [];
     if (annotations) fs.writeFileSync(cleanPath, original);
-    else fs.unlinkSync(cleanPath);
+    else fs.unlinkSync(inverse ? path.join(room, comparison.name) : cleanPath);
     const checked = await confirmPrepared(
       { files, preparation, prompt }, office.docs.confirmPresent, (_, reason) => missing.push(reason),
     );
-    expect(checked.files).toEqual(['Other.pdf']);
+    expect(checked.files).toEqual(inverse ? ['Clean.pdf', 'Other.pdf'] : ['Other.pdf']);
     expect(checked.prompt).not.toContain('Blackline.pdf');
+    if (!chat) expect(preparedHandles(records.map(({ docId }) => docId), preparation, ({ rec }) => rec.docId))
+      .toEqual(inverse ? [clean.docId, records[2].docId] : [records[2].docId]);
     expect(missing.join(' ')).toContain('Blackline.pdf');
-    expect(missing.join(' ')).toContain('Clean.pdf');
+    if (!inverse) expect(missing.join(' ')).toContain('Clean.pdf');
   }, processTimeout);
 
 it('keeps a provider upload refusal as the answer cause instead of answering without the document', async () => {
