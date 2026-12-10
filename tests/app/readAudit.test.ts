@@ -67,7 +67,8 @@ describe('History', () => {
     const base = { recordId: finding.id, dealId, actor: 'adoe', at: '2026-11-17T10:00:00.000Z' };
     const review = { by: 'sroe', at: '2026-11-16T10:00:00.000Z' };
     const entries = [
-      { ...base, kind: 'reassessed', opId: 'op_update', from: ['The old [2], [2019], $[250] [^2] words.'],
+      { ...base, kind: 'reassessed', opId: 'op_update',
+        from: [['The old [2], [2019], $[250]', { cite: 2, before: ' ' }, ' words.']],
         to: ['The new words.'] },
       { ...base, kind: 'unreviewed', opId: 'op_update', from: review },
     ];
@@ -146,7 +147,7 @@ it.each(['finding', 'question'] as const)('shows plain %s audit text while keepi
   const entry: AuditEntry = {
     recordId, dealId, actor: 'user', at: question.updatedAt, opId: 'edit',
     ...(kind === 'finding'
-      ? { kind: 'edited', field: 'body', from: ['Before. [^1]'], to: ['After. [^1]'] }
+      ? { kind: 'edited', field: 'body', from: [['Before.', { cite: 1 }]], to: [['After.', { cite: 1 }]] }
       : { kind: 'response', field: 'response', to: 'After. [^1]' }),
   };
   made.repo.audit = async () => ({ ok: true, value: [entry] });
@@ -154,5 +155,5 @@ it.each(['finding', 'question'] as const)('shows plain %s audit text while keepi
   const expected = kind === 'finding' ? { from: ['Before.'], to: ['After.'] } : { to: 'After.' };
   expect(history.ok && history.value.items[0]).toMatchObject(expected);
   const stored = await made.store.loadAudit(recordId);
-  expect(stored.ok && stored.value[0].to).toEqual(kind === 'finding' ? ['After. [^1]'] : 'After. [^1]');
+  expect(stored.ok && stored.value[0].to).toEqual(kind === 'finding' ? [['After.', { cite: 1 }]] : 'After. [^1]');
 });

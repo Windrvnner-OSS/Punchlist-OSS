@@ -4,7 +4,9 @@
  */
 import type { Question, Finding, QuestionStatus, Source } from './model';
 import { localYmd } from './model';
-import { findingText, responseTextFor } from './cite';
+import { responseTextFor } from './cite';
+import { CitedBody, plainCited } from './citedValue';
+import { chained } from './errors';
 import { numberParts } from './questionNumber';
 import { isRealDate } from './model';
 import { AI_LABEL, control } from '../control';
@@ -372,8 +374,7 @@ export function findingsSheet(
 ): (string | number)[][] {
   // the finding's own words, without the citation markers (the Sources column lists what they point to)
   const detail = (f: Finding) => {
-    const text = f.body.join('\n\n');
-    return findingText(f, text);
+    return f.body.map(plainCited).join('\n\n');
   };
   const origin = (f: Finding) => (
     f.origin === 'ai' ? AI_LABEL : f.origin === 'chat' ? 'From conversation' : personOrigin(f)
@@ -407,7 +408,12 @@ export const TOO_LONG = `Keep it to at most ${TEXT_MAX.toLocaleString('en-US')} 
 export function overLimit(kind: string, r: Record<string, unknown>): string | null {
   if (kind !== 'question' && kind !== 'finding') return null;
   for (const [k, v] of Object.entries(r)) if (typeof v === 'string' && v.length > TEXT_MAX) return k;
-  if (kind === 'finding' && Array.isArray(r.body) && r.body.join('\n\n').length > TEXT_MAX) return 'detail';   // the paragraphs share one cell
+  const hasFindingDetail = kind === 'finding' && Object.hasOwn(r, 'body');
+  if (hasFindingDetail) {
+    const detail = CitedBody.safeParse(r.body);
+    if (!detail.success) throw chained('Cannot check the Excel cell limit for invalid finding detail', detail.error);
+    if (detail.data.map(plainCited).join('\n\n').length > TEXT_MAX) return 'detail';
+  }
   return null;
 }
 /** the note that ends an export cell cut to fit the file, so a cut is never silent (`fitCells`) */

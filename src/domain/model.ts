@@ -11,7 +11,7 @@ import { z } from 'zod';
 import { control } from '../control';
 import { partyIdPart } from './names';
 import { foldWhitespace } from './whitespace';
-import { CitationAtom } from './citedValue';
+import { CitationAtom, CitedBody } from './citedValue';
 
 const ISO = z.string().min(20); // full ISO 8601 timestamp
 const YMD = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine(isRealDate, 'not a calendar date');
@@ -307,7 +307,7 @@ export const Finding = Record.extend({
   raisedAt: ISO.describe('When it was raised'),
   /** when a person last closed it; absent while open, and on a record closed before the date was kept */
   closedAt: ISO.optional().describe('When a person last closed it'),
-  body: z.array(z.string()).default([]).describe('The paragraphs of its detail'),
+  body: CitedBody.default([]).describe('The paragraphs of its detail'),
   sources: z.array(Source).default([]).describe('The documents it cites'),
   origin: z.enum(['ai', 'chat', 'human']).describe('Who raised it: an AI check, a chat answer, or a person'),
   raisedBy: z.string().optional().describe('The person who raised it'),
@@ -330,13 +330,8 @@ export const Finding = Record.extend({
   markedRound: z.string().optional().describe('The last check round that marked the finding'),
   /** the checklist item whose check raised it, when one did */
   itemId: z.string().optional().describe('The checklist item whose check raised it'),
-  /**
-   * A person has rewritten the detail: words with no marker after them are theirs and cite nothing. Without it, a detail
-   * with no markers at all (an answer saved as a finding) is shown as supported by all its sources.
-   */
+  /** Whether a person has rewritten the detail, independent of any explicit citation pieces (#2062). */
   ownWords: z.boolean().optional().describe('True when a person has rewritten the detail in their own words'),
-  /** a reassessment wrote the detail, so its `[^n]` markers are citations whatever raised the finding (#288) */
-  aiDetail: z.boolean().optional().describe('True once a reassessment has written the detail'),
   /** the title is the point's own words (a finding made from an issues list's point), until a person rewrites it */
   aiTitle: z.boolean().optional().describe('True while the title is the issues list point\'s own words'),
   /** the model chose the workstream (the same import): bookkeeping between two PCs' imports until a person changes it */
@@ -472,13 +467,19 @@ function containsAnswerOrigin(data: unknown): boolean {
   return Object.values(data).some(containsAnswerOrigin);
 }
 
+/** A recognized paragraph needs at least one atom, not just literal strings. */
+function isCitationParagraph(data: unknown[]): boolean {
+  return data.some((part) => part !== null && typeof part === 'object')
+    && data.every((part) => typeof part === 'string' || CitationAtom.safeParse(part).success);
+}
+
 const pieceBearingKinds = new Set(['finding', 'question', 'tombstone', 'op', 'audit']);
 
 function containsCitationPieces(data: unknown): boolean {
-  if (!data || typeof data !== 'object') return false;
-  if (Array.isArray(data) && data.some((part) => part && typeof part === 'object')
-    && data.every((part) => typeof part === 'string' || CitationAtom.safeParse(part).success)) return true;
-  return Object.values(data).some(containsCitationPieces);
+  if (data === null) return false;
+  if (typeof data !== 'object') return false;
+  const pieces = Array.isArray(data) && isCitationParagraph(data);
+  return pieces || Object.values(data).some(containsCitationPieces);
 }
 
 /**
@@ -486,7 +487,8 @@ function containsCitationPieces(data: unknown): boolean {
  * the build that wrote it, so that an older build is kept off only the records it would get wrong.
  */
 export function schemaOf(kind: string, data: unknown): number {
-  if (pieceBearingKinds.has(kind) && containsCitationPieces(data)) return CITED_PIECES_SCHEMA;
+  const needsCitedPieces = pieceBearingKinds.has(kind) && containsCitationPieces(data);
+  if (needsCitedPieces) return CITED_PIECES_SCHEMA;
   if ((kind === 'question' || kind === 'tombstone' || kind === 'op') && containsAnswerOrigin(data)) {
     return QUESTION_ANSWER_ORIGIN_SCHEMA;
   }

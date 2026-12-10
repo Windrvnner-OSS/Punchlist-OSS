@@ -1,6 +1,6 @@
-import { FindingEditSnapshot } from '../app/commands/findings';
+import { FindingBodyInput, FindingEditSnapshot } from '../app/commands/findings';
 import type { CatalogRequest } from '../app/dispatchCatalog';
-import { fail, invalid, ok, rejected } from '../domain/result';
+import { fail, failedAs, invalid, ok } from '../domain/result';
 import type { CatalogClient } from './main';
 import type { DealLabel } from './output';
 import type { Reporter } from './report';
@@ -28,6 +28,13 @@ async function fillFindingEdit(client: CatalogClient, input: Record<string, unkn
   if (!EDITABLE_FIELDS.some((field) => Object.hasOwn(input, field))) {
     return fail(invalid('Supply at least one of --title, --workstream or --body.'));
   }
+  if (Object.hasOwn(input, 'body')) {
+    const body = FindingBodyInput.safeParse(input.body);
+    if (!body.success) {
+      const message = '--body needs a JSON array of strings or nested arrays of text and citation objects.';
+      return failedAs('invalid', message, body.error);
+    }
+  }
   let source = input.base;
   if (source === undefined) {
     const read = await client.dispatch({
@@ -39,8 +46,9 @@ async function fillFindingEdit(client: CatalogClient, input: Record<string, unkn
   const base = FindingEditSnapshot.safeParse(source);
   if (!base.success) {
     return input.base === undefined
-      ? fail(rejected('The finding read did not return its title, workstream and body.'))
-      : fail(invalid('--base needs a JSON finding snapshot with title, workstream and body.'));
+      ? failedAs('rejected', 'The finding read did not return its title, workstream and body.', base.error)
+      : failedAs('invalid', '--base needs a JSON finding snapshot with title, workstream and body.', base.error);
   }
-  return ok({ ...base.data, ...input, base: base.data });
+  const { sources: _sources, ...fields } = base.data;
+  return ok({ ...fields, ...input, base: base.data });
 }

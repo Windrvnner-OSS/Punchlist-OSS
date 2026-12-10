@@ -237,11 +237,19 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - Decision: citation markers are `[^n]` and `[^absent]` unless followed by `:`. A citation written `[^1]:`
   is prose and is sent back when it is the sentence's only citation (#1482, #9).
 - Decision: a numeric marker that names no source is invalid. It is sent back in a model reply and refused when
-  introduced in an edit of a sourced, app-written finding or draft (#1482).
+  introduced in an edit of a sourced, app-written draft (#1482).
 - Decision: a person's text with no sources or with human origin is stored verbatim (#1482).
+- Decision: Anything sent to a counterparty carries no citation markers.
 - Decision: a Q&A log cell and every export carry an app-written response without citation markers; the stored
   response keeps them, and an import compares the cell with that plain form (#288).
-- Decision: plain-text views omit absence markers in app-written text and numeric markers when it has sources.
+- Decision: finding detail stores citations as explicit pieces apart from literal text. A plain replacement carries no
+  active citation in that paragraph. Sources stay unchanged, and the old pieces and their source mapping remain in
+  history and Undo (#2062).
+- Decision: a based change with numeric finding citations requires the observed sources as an exact ordered prefix
+  of the current list. It binds citations only to that prefix. A plain-only edit can omit the observation (#2062).
+- Decision: finding exports omit attached citation markers but keep literal text. Memos use footnotes for present
+  sources. If all finding sources are gone, the memo keeps the finding's prose without those references (#2062).
+- Decision: plain-text Q&A views omit absence markers in app-written text and numeric markers when it has sources.
   A source-free draft only quotes earlier responses and keeps their text verbatim (#287, #288).
 - Word (.docx, .docm, .doc, .rtf) quotes are matched word for word against the file's own text. The converter supplies
   .doc and .rtf text. These formats are confirm-only. A match confirms the quote and a miss leaves it untouched.
@@ -744,7 +752,8 @@ decisions. Beyond it, these rules apply:
   accents is saved.
 - Responses and cells of kept edits are compared character for character (#1215).
 - A file response that differs from a drafted or quoted one only in spacing is stored as the file has it and keeps its origin and sources; other words make it a person's own, with none (#1215).
-- A stored response's citation markers return to the words they followed when its file text or a typed edit differs only in spacing, so no citation position is lost (#1215, #288).
+- A stored response's citation markers return to the words they followed when its file text or a typed edit differs
+  only in spacing, so no citation position is lost (#1215, #288).
 - A paragraph typed into a finding's detail is trimmed; the model's paragraphs beside it stay as written. A title, name or response typed in the app is trimmed, as are a lookup key, a structural token and the one-line text sent in a prompt (#1215).
 - Keep friction low, with as few controls and steps as possible.
 - A `Co-authored-by` trailer already on `main` does not block work: the attribution check skips those commits by id and refuses every new AI co-author trailer (#877, #1560).

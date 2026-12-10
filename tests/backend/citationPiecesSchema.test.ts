@@ -85,3 +85,85 @@ it('stores schema 6 on operation writes and recovered receipts', async () => {
   }));
   expect(resultValue(await reopened.get('op1'))?.envelope.schema).toBe(6);
 });
+
+it('rejects an out-of-range finding atom through restore or conflict choice', async () => {
+  const shared = new Mem();
+  const repo = new LogRepository({
+    shared, local: new Mem(), label: 'writer', user: () => 'writer', clock: () => at, newId: () => 'writer',
+  });
+  const write = {
+    kind: 'finding' as const, id: 'f1', expectedRev: null,
+    data: { dealId: 'd1', body: [pieces], sources: [{ doc: 'Terms.pdf', docId: 'doc1', loc: 'p. 1' }] },
+  };
+  resultValue(await repo.transaction({ writes: [write] }));
+  const before = [...shared.files.entries()];
+  const head = resultValue(await repo.get('finding', 'f1'));
+  const invalid = { ...write.data, body: [['Term.', { cite: 2 }]] };
+  for (const change of [
+    { ...write, expectedRev: 1, data: invalid, beside: true },
+    { ...write, expectedRev: 1, data: write.data, alongside: [invalid] },
+    { kind: 'tombstone' as const, id: 't1', expectedRev: null,
+      data: { dealId: 'd1', kind: 'finding', snapshot: invalid } },
+  ]) {
+    expect((await repo.transaction({ writes: [change] })).ok).toBe(false);
+    expect([...shared.files.entries()]).toEqual(before);
+    expect(resultValue(await repo.get('finding', 'f1'))).toEqual(head);
+  }
+});
+
+it('converges for canonical equals and clashes for different points', async () => {
+  const shared = [new Mem(), new Mem()];
+  const connect = (index: number) => new LogRepository({
+    shared: shared[index], local: new Mem(), label: String(index), user: () => 'writer',
+    clock: () => at, newId: () => String(index),
+  });
+  const [left, right] = [connect(0), connect(1)];
+  const source = { doc: 'Terms.pdf', docId: 'doc1', loc: 'p. 1' };
+  const write = { kind: 'finding' as const, id: 'f1', expectedRev: null };
+  const put = (repo: LogRepository, body: unknown[], expectedRev: number | null) =>
+    repo.transaction({ writes: [{ ...write, expectedRev, data: { dealId: 'd1', body, sources: [source] } }] });
+  function carry() {
+    const both = [...shared[0].files, ...shared[1].files];
+    for (const folder of shared) for (const [name, file] of both) folder.files.set(name, file);
+  }
+  resultValue(await put(left, [['A', ' B ', { cite: 1 }]], null));
+  resultValue(await put(right, [['A B', { before: ' ', cite: 1 }]], null));
+  carry();
+  resultValue(await left.sync());
+  resultValue(await right.sync());
+  const unified = resultValue(await left.get('finding', 'f1'))!;
+  expect(unified.conflict).toBeUndefined();
+  expect(unified.envelope.data).toMatchObject({ body: [['A B', { cite: 1, before: ' ' }]] });
+
+  const rightHead = resultValue(await right.get('finding', 'f1'))!;
+  resultValue(await put(left, [['Changed text', { cite: 1, before: ' ' }]], unified.rev));
+  resultValue(await put(right, ['Changed text [^1]'], rightHead.rev));
+  carry();
+  resultValue(await left.sync());
+  expect(resultValue(await left.get('finding', 'f1'))?.conflict).toHaveLength(2);
+});
+
+it('undo and recovery keep the old local source mapping', async () => {
+  const shared = new Mem();
+  const local = new Mem();
+  const open = () => new LogRepository({
+    shared, local, label: 'writer', user: () => 'writer', clock: () => at, newId: () => 'writer',
+  });
+  const repo = open();
+  const snapshot = { dealId: 'd1', body: [pieces], sources: [{ doc: 'Terms.pdf', docId: 'doc1', loc: 'p. 1' }] };
+  const write = { kind: 'finding' as const, id: 'f1', expectedRev: null, data: snapshot };
+  resultValue(await repo.transaction({ writes: [write] }));
+  resultValue(await repo.transaction({
+    writes: [{ kind: 'tombstone', id: 'f1', expectedRev: null, data: { dealId: 'd1', kind: 'finding', snapshot } }],
+    deletes: [{ kind: 'finding', id: 'f1', expectedRev: 1 }],
+  }));
+  const op = { dealId: 'd1', state: 'pending', inverse: { command: 'RestoreFindingSnapshot', input: { snapshot } } };
+  resultValue(await repo.transaction({ writes: [{ kind: 'op', id: 'op1', expectedRev: null, data: op }] }));
+  await repo.close();
+
+  const reopened = open();
+  expect(resultValue(await reopened.get('op', 'op1'))?.envelope).toMatchObject({ schema: 6, data: op });
+  expect(resultValue(await reopened.get('tombstone', 'f1'))?.envelope).toMatchObject({ schema: 6, data: { snapshot } });
+  resultValue(await reopened.transaction({ writes: [write] }));
+  expect(resultValue(await reopened.get('finding', 'f1'))?.envelope).toMatchObject({ schema: 6, data: snapshot });
+});

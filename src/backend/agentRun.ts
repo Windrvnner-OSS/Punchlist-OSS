@@ -35,8 +35,10 @@ export const foundAt = (source: Source) =>
 /** a text's [^n] markers as the main session reads them: the id and place of the source each one names */
 export const withPlaces = (text: string, ids: string[], sources: Source[]) =>
   renderCited(parseCited(text).map((token) => {
-    if (typeof token === 'string' || !('cite' in token) || !sources[token.cite - 1]) return token;
-    return `[${ids[token.cite - 1] ?? '?'} ${sources[token.cite - 1].loc}]`;
+    if (typeof token === 'string') return token;
+    if (!('cite' in token)) return token;
+    const source = sources[token.cite - 1];
+    return source ? `[${ids[token.cite - 1] ?? '?'} ${source.loc}]` : token;
   }));
 
 export class UnreadQaLog extends Error {}

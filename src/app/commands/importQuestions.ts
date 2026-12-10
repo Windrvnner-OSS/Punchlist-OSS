@@ -243,7 +243,8 @@ export const ImportQuestions = define({
         numbers.set(n, id); created.push(id); audit.push({ kind: 'created', recordId: id, dealId: d.id, text: 'Imported' });
       }
       const beforeResponse = loggedResponse(q);
-      if (row.response.trim() && !sameText(row.response, beforeResponse)) {
+      const responseChanged = row.response.trim() && !sameText(row.response, beforeResponse);
+      if (responseChanged) {
         const linked = linkedOf(q);
         // the response was written by whoever the file says responded, not by the person running the import (who is in the history entry); a row that names nobody claims no author.
         // The same words with other spaces or line breaks are still the words the response came with: its origin and

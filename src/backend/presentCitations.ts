@@ -1,4 +1,5 @@
 /** Fit citations to documents still present at the point of use. */
+import { cited, type Cited as CitedValue, type Piece } from '../domain/citedValue';
 import type { RiskGroup } from '../domain/memo';
 import type { Seen } from './ownReads';
 import type { Cited, FitAnswer, FittedAnswer, Sent } from './agentKit';
@@ -57,16 +58,21 @@ export async function checkPlacedSources(
   return gone;
 }
 
-export function presentPlacedText(
-  dealId: string, body: string[], sources: Source[], gone: ReadonlySet<string>,
-): { body: string[]; sources: Source[] } {
-  if (!gone.size) return { body, sources };
+function placedSourceMap(dealId: string, sources: Source[], gone: ReadonlySet<string>) {
   const keep = new Map<number, number>();
   const present = sources.filter((source, index) => {
     if (gone.has(sourceKey(source.dealId ?? dealId, source.docId))) return false;
     keep.set(index + 1, keep.size + 1);
     return true;
   });
+  return { keep, present };
+}
+
+export function presentPlacedModelText(
+  dealId: string, body: string[], sources: Source[], gone: ReadonlySet<string>,
+): { body: string[]; sources: Source[] } {
+  if (!gone.size) return { body, sources };
+  const { keep, present } = placedSourceMap(dealId, sources, gone);
   if (keep.size === sources.length) return { body, sources };
   if (!present.length) return { body: [], sources: present };
   return {
@@ -95,13 +101,33 @@ function renumberPlacedMarkers(paragraph: string, count: number, keep: ReadonlyM
   return written;
 }
 
+function remapParagraph(paragraph: CitedValue, keep: ReadonlyMap<number, number>): CitedValue {
+  if (typeof paragraph === 'string') return paragraph;
+  return cited(paragraph.flatMap((part): Piece[] => {
+    if (typeof part === 'string') return [part];
+    if ('absent' in part) return [part];
+    const index = keep.get(part.cite);
+    if (index === undefined) return [];
+    return [index === part.cite ? part : { cite: index, before: part.before }];
+  }));
+}
+
+export function presentPlacedPieces(
+  dealId: string, body: CitedValue[], sources: Source[], gone: ReadonlySet<string>,
+): { body: CitedValue[]; sources: Source[] } {
+  if (!gone.size) return { body, sources };
+  const { keep, present } = placedSourceMap(dealId, sources, gone);
+  if (keep.size === sources.length) return { body, sources };
+  return { body: body.map((paragraph) => remapParagraph(paragraph, keep)), sources: present };
+}
+
 /** Project copies for new outputs without changing the saved findings (#417). */
-export function presentFindingCopies<F extends { body: string[]; sources: Source[] }>(
+export function presentFindingCopies<F extends { body: CitedValue[]; sources: Source[] }>(
   dealId: string, findings: F[], gone: ReadonlySet<string>,
 ): F[] {
   if (!gone.size) return findings;
   return findings.map((finding) =>
-    ({ ...finding, ...presentPlacedText(dealId, finding.body, finding.sources, gone) }));
+    ({ ...finding, ...presentPlacedPieces(dealId, finding.body, finding.sources, gone) }));
 }
 
 /** Recheck staged write-ups after the summary. A risk group keeps no write-up without a source (#417, #810). */
@@ -112,7 +138,7 @@ export async function memoWithPresentSources<M extends { risks?: RiskGroup[] }>(
     confirm, dealId, (memo.risks ?? []).flatMap((risk) => risk.sources ?? []), missing,
   );
   const risks = memo.risks?.map((risk) => risk.body && risk.sources
-    ? { ...risk, ...presentPlacedText(dealId, risk.body, risk.sources, gone) } : risk);
+    ? { ...risk, ...presentPlacedModelText(dealId, risk.body, risk.sources, gone) } : risk);
   return { ...memo, risks };
 }
 
@@ -138,6 +164,6 @@ function checklistWithPresentSources(
     const where = item.where.filter(({ dealId: scope, docId }) => !gone.has(sourceKey(scope ?? dealId, docId)));
     return where.length ? { ...item, where } : undefined;
   }
-  const kept = presentPlacedText(dealId, item.body, item.sources, gone);
+  const kept = presentPlacedModelText(dealId, item.body, item.sources, gone);
   return kept.sources.length ? { ...item, ...kept } : undefined;
 }

@@ -126,7 +126,8 @@ describe('Deleted', () => {
     state.tombstones.f1 = { ...base, at: '2026-11-03T10:00:00.000Z', kind: 'finding', id: 'f1', title: 'Old title',
       snapshot: { id: 'f1', title: 'Snapshot title', body: ['First line.', 'Second line.'] } } as never;
     state.tombstones.f2 = { ...base, kind: 'finding', id: 'f2', title: 'The margin', from: 'PC', snapshot: {
-      id: 'f2', title: 'The margin', body: ['The reset date is unknown. [^absent]'], origin: 'ai',
+      id: 'f2', title: 'The margin', origin: 'ai',
+      body: [['The reset date is unknown.', { absent: true, before: ' ' }]],
       sources: [{ docId: 'report', doc: 'Report.pdf', loc: 'p. 1' }],
     } } as never;
     const result = await Deleted.run(made.store, Deleted.input.parse({ deal: dealId }));

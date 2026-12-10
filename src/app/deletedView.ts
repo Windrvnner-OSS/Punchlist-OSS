@@ -1,5 +1,5 @@
 import { loggedResponse } from '../domain/importExport';
-import { findingText } from '../domain/cite';
+import { plainCited } from '../domain/citedValue';
 import type { Finding, Question } from '../domain/model';
 import { fmtDateTime, formatDateTime } from '../domain/dateTime';
 import { sameContent } from '../domain/versions';
@@ -67,7 +67,7 @@ export function deletedVersionText(row: DeletedRow): string {
     return question?.response === undefined ? '' : loggedResponse(question);
   }
   const finding = row.snapshot as Finding | undefined;
-  return finding ? findingText(finding, (finding.body ?? []).join('\n\n')) : '';
+  return finding ? (finding.body ?? []).map(plainCited).join('\n\n') : '';
 }
 
 /** Only an actual competing snapshot can make an individual Deleted row redundant (#1928). */

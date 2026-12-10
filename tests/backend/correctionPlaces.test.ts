@@ -19,7 +19,8 @@ it.each(scenarios)('$site with $count paragraphs handles $scenario', async ({ si
   const lost = scenario === 'lost place';
   const tail = Array.from({ length: count - 1 }, (_, index) => `Facility ${index + 1} is active. [^2]`);
   const original = [`${invented} [^1]${lost ? ' [^3]' : ''}`, ...tail];
-  if (unplaced || added) original[1] = added ? 'The facility is active.' : 'The facility is active. [^3]';
+  const hasCorrection = unplaced || added;
+  if (hasCorrection) original[1] = added ? 'The facility is active.' : 'The facility is active. [^3]';
   const corrected = [`${exact} [^1]`, ...tail];
   if (scenario === 'leading paragraph') corrected.unshift('The facility is active.');
   const firstSources = [cite(1, invented), cite(2)];

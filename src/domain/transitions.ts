@@ -3,6 +3,7 @@
  * UI never does. Each returns the changed record(s) plus the audit kinds the
  * change implies. Pure: no I/O, no clock — `at` and `actor` are passed in.
  */
+import { findingPiecesFitSources } from './citedValue';
 import type { AuditEntry, Question, QuestionStatus, Finding, FindingStatus, Provenance } from './model';
 import { citationScope } from './cite';
 import { wordingHash } from './model';
@@ -120,6 +121,9 @@ export function checkQuestion(q: Question): Result<Question> {
 }
 
 export function checkFinding(f: Finding): Result<Finding> {
+  if (!findingPiecesFitSources(f.body, f.sources.length)) {
+    return fail(rejected('A citation does not name a source on this finding'));
+  }
   if (f.origin === 'ai' && f.sources.length < 1) return fail(rejected('A first-pass finding needs at least one source'));
   return ok(f);
 }

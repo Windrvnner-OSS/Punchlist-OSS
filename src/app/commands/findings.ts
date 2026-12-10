@@ -1,14 +1,20 @@
-import { addsMarker, appWritten, findingCitationScope, markerProblem, newInvalidMarker } from '../../domain/cite';
+import { citedParagraphsFromModel } from '../../domain/cite';
 import { settled } from '../settled';
 import { z } from 'zod';
 import { control } from '../../control';
-import { define, type AuditDraft, type Plan } from '../command';
-import { Finding, FindingId, DealId, Source, Tombstone, docKey, wordingHash, type AuditKind } from '../../domain/model';
+import { define, type Plan } from '../command';
+import { Finding, FindingId, DealId, Source, Tombstone, docKey, type AuditKind } from '../../domain/model';
 import { setFindingStatus, reviewFinding, checkFinding } from '../../domain/transitions';
 import { ok, fail, notFound, rejected, invalid, type Result } from '../../domain/result';
 import { keepAside, otherCopies, type ShownNote } from './keptVersions';
 import { inSources } from '../citations';
 import { cutByStop } from '../../backend/stopped';
+import { checkEditSources, FindingBodyInput, mergeFindingWords, sameEditValue } from './findingEditWords';
+import {
+  ReassessmentStart, reassessmentAudit, reassessmentChanges, reassessmentWorkChanged, startOf,
+} from './findingReassessment';
+
+export { FindingBodyInput, typedParagraphs } from './findingEditWords';
 
 const Target = z.object({ dealId: DealId, findingId: FindingId });
 const live = (state: any, i: { dealId: string; findingId: string }): Finding | null => { const f = state.findings[i.findingId]; return f && f.dealId === i.dealId ? f : null; };
@@ -36,9 +42,11 @@ export const CreateFinding = define({
     const d = state.deals[input.dealId];
     if (!d) return fail(notFound('Deal not found', input.dealId));
     const id = ctx.ids.next('f');
+    const body = input.origin === 'chat'
+      ? citedParagraphsFromModel(input.body, input.sources.length) : input.body;
     const f = Finding.parse({
       id, dealId: d.id, rev: 0, createdAt: ctx.at, updatedAt: ctx.at, title: input.title, workstream: input.workstream,
-      raisedAt: ctx.at, body: input.body, sources: input.sources, origin: input.origin, raisedBy: ctx.actor,
+      raisedAt: ctx.at, body, sources: input.sources, origin: input.origin, raisedBy: ctx.actor,
     });
     const chk = checkFinding(f); if (!chk.ok) return chk;
     return ok({
@@ -53,57 +61,16 @@ export const CreateFinding = define({
   },
 });
 
-/**
- * The detail a person edited, as paragraphs: what they typed is trimmed, but a paragraph that is one the finding
- * holds but for its edge spaces is that paragraph as the model or file wrote it, so editing one paragraph leaves the
- * others as written (#1215).
- */
-export function typedParagraphs(typed: string[], held: string[]): string[] {
-  const unused = held.filter((p) => p.trim());
-  return typed.map((p) => p.trim()).filter(Boolean).map((p) => {
-    const at = unused.findIndex((h) => h.trim() === p);
-    return at < 0 ? p : unused.splice(at, 1)[0];
-  });
-}
-
-const sameWords = (left: unknown, right: unknown) => JSON.stringify(left) === JSON.stringify(right);
-type FindingWords = Pick<Finding, 'title' | 'workstream' | 'body'>;
-
-/** Keep exact snapshot matches before trimming typed words, including blank paragraphs (#1935). */
-function mergeFindingWords(input: FindingWords & { base?: FindingWords }, held: Finding) {
-  const base = input.base;
-  const before = base ?? held;
-  const title = input.title === before.title ? before.title : input.title.trim();
-  if (!title) return fail(invalid('Give the finding a title', { title: 'Give the finding a title' }));
-  const body = sameWords(input.body, before.body) ? before.body : typedParagraphs(input.body, before.body);
-  if (!base) return ok({ title, workstream: input.workstream, body });
-
-  const clashes: string[] = [];
-  const merge = <T,>(name: string, mine: T, was: T, now: T): T => {
-    if (sameWords(mine, was)) return now;
-    if (!sameWords(now, was) && !sameWords(now, mine)) clashes.push(name);
-    return mine;
-  };
-  const merged = {
-    title: merge('title', title, base.title, held.title),
-    workstream: merge('workstream', input.workstream, base.workstream, held.workstream),
-    body: merge('detail', body, base.body, held.body),
-  };
-  if (!clashes.length) return ok(merged);
-  const message = `The ${clashes.join(' and ')} changed elsewhere while you were editing. `
-    + 'Cancel to see the latest, then make your change again';
-  return fail(rejected(message));
-}
-
 export const FindingEditSnapshot = z.object({
   title: z.string().describe('The title when the edit began'),
   workstream: z.string().describe('The workstream when the edit began'),
-  body: z.array(z.string()).describe('The detail when the edit began'),
+  body: FindingBodyInput.describe('The detail when the edit began'),
+  sources: z.array(Source).optional().describe('The sources observed with that detail'),
 });
 
 /**
  * A person corrects a finding's own words: title, workstream, detail. Its status, its review
- * mark and its sources are not touched. Citation markers in the detail are kept as typed.
+ * mark and its sources are not touched. Only explicit pieces attach citations to typed detail.
  */
 export const EditFinding = define({
   name: 'EditFinding',
@@ -113,11 +80,11 @@ export const EditFinding = define({
     title: z.string().describe('The finding\'s title'),
     /** blank where the model left it blank (an issues-list point): the rest stays editable (#1062) */
     workstream: z.string().describe('The workstream the finding belongs to; may be blank'),
-    body: z.array(z.string()).describe('The paragraphs of the finding\'s detail'),
+    body: FindingBodyInput.describe('The paragraphs of the finding\'s detail'),
     /** the finding as the edit began: only fields the person changed from it are written, so a change made elsewhere
      *  meanwhile stays */
     base: FindingEditSnapshot.optional()
-      .describe('A JSON snapshot of title, workstream and body, so that only changed fields are written'),
+      .describe('A JSON snapshot of the title, workstream, detail, and optionally its observed sources'),
   }),
   targets: (_s, i) => [i.findingId],
   plan(state, input, ctx) {
@@ -126,12 +93,9 @@ export const EditFinding = define({
     const words = mergeFindingWords(input, f);
     if (!words.ok) return words;
     const { title, workstream, body } = words.value;
-    // A detached source can leave a dangling marker. Only a newly introduced one blocks an edit (#1482).
-    const typedOwn = f.origin === 'human' && f.aiDetail && addsMarker(f.body.join('\n'), body.join('\n'));
-    if (appWritten(findingCitationScope(f).origin) && f.sources.length && !typedOwn) {
-      const bad = newInvalidMarker(f.body.join('\n'), body.join('\n'), f.sources.length);
-      if (bad !== undefined) return fail(rejected(markerProblem(bad)));
-    }
+    const detailChanged = !sameEditValue(body, f.body);
+    const bound = checkEditSources(body, detailChanged, input.base, f);
+    if (!bound.ok) return bound;
     // A title that is already over the limit can still be edited, but cannot grow.
     if (title.length > TITLE_MAX && title.length > f.title.length) {
       const message = `Keep the title under ${TITLE_MAX} characters`;
@@ -140,21 +104,21 @@ export const EditFinding = define({
     const changed = [
       title !== f.title && 'title',
       workstream !== f.workstream && 'workstream',
-      !sameWords(body, f.body) && 'detail',
+      detailChanged && 'detail',
     ].filter(Boolean) as string[];
     if (!changed.length) return ok({ upserts: [], audit: [] });
     const record: Finding = {
       ...f, title, workstream, body, updatedAt: ctx.at,
       ...(changed.includes('detail') ? { ownWords: true } : {}),
-      // A marker the person typed is their own bracket, not the model's citation (#288).
-      ...(f.aiDetail && addsMarker(f.body.join('\n'), body.join('\n')) ? { aiDetail: undefined } : {}),
       ...(changed.includes('title') ? { aiTitle: undefined } : {}),
       ...(changed.includes('workstream') ? { aiWorkstream: undefined } : {}),
     };
     return ok({
       dealId: f.dealId,
       upserts: [{ kind: 'finding', record, expectedRev: f.rev }],
-      audit: [{ kind: 'edited', recordId: f.id, dealId: f.dealId, text: `Edited ${changed.join(', ')}` }],
+      audit: [{ kind: 'edited', recordId: f.id, dealId: f.dealId, text: `Edited ${changed.join(', ')}`,
+        ...(detailChanged ? { field: 'body', from: f.body, to: body } : {}),
+      }],
       inverse: { command: 'RestoreFindingSnapshot', input: { dealId: f.dealId, findingId: f.id, snapshot: f } },
       message: 'Finding edited',
     });
@@ -281,45 +245,6 @@ export const RestoreFindingSnapshot = define({
   },
 });
 
-/**
- * What an update starts from. The model reads the finding as it is when the update is asked for, so whatever a person or
- * another PC does to it while the update runs is news the update has not read: it is compared against this when the reply lands.
- */
-const From = z.object({
-  body: z.array(z.string()).describe('The finding\'s detail when the update was asked for'),
-  reviewed: z.any().describe('Who had reviewed it then, or null'),
-  /** the sources then: one that is there when the reply lands and was not here was added meanwhile */
-  sources: z.array(Source).describe('The documents it cited then'),
-  /** the "May be out of date" mark then, and the responses on the finding's questions then, each as one string to compare */
-  mark: z.string().describe('Its "May be out of date" mark then, as one string to compare'),
-  responses: z.string().describe('The responses on its questions then, as one string to compare'),
-  markedRound: z.string().optional().describe('The check round that had marked it then'),
-});
-const markOf = (f: Finding) => JSON.stringify([f.updated, f.updatedWhy, f.updatedOn ?? null]);
-/** The responses on the questions linked to a finding (a question asked, with no response yet, is nothing to read). A reworded response leaves a mark that already names its question as it is, so the mark alone would not show it. */
-const responsesOn = (state: { questions: Record<string, { id: string; dealId: string; linkedFinding?: string; response: string }> }, f: Finding) =>
-  Object.values(state.questions).filter((q) => q.dealId === f.dealId && q.linkedFinding === f.id && q.response.trim()).map((q) => `${q.id}:${wordingHash(q.response)}`).sort().join(' ');
-const startOf = (state: Parameters<typeof responsesOn>[0], finding: Finding): z.infer<typeof From> => ({
-  body: finding.body,
-  reviewed: finding.reviewed ?? null,
-  sources: finding.sources,
-  mark: markOf(finding),
-  markedRound: finding.markedRound,
-  responses: responsesOn(state, finding),
-});
-
-/** A response withdrawn during an update may have cleared its own mark while the reply still used it (#328). */
-function reassessedMark(finding: Finding, news: boolean, before: string | undefined, after: string) {
-  if (finding.updated && news) return {};
-  if (before && before !== after) {
-    const current = new Set(after.split(' '));
-    if (before.split(' ').some((response) => !current.has(response))) {
-      return { updated: true, updatedWhy: 'A linked response changed during the update', updatedOn: undefined };
-    }
-  }
-  return { updated: false, updatedWhy: '', updatedOn: undefined };
-}
-
 /** Reassess: the model re-reads the finding against the documents and responses now in the deal. Two phases like drafts. */
 export const Reassess = define({
   name: 'Reassess',
@@ -344,20 +269,9 @@ export const Reassess = define({
   },
 });
 
-/** Preserve which markers belonged to each version without changing the raw audit text (#288). */
-function reassessmentAudit(before: Finding, after: Finding, cleared: Finding['reviewed']): AuditDraft[] {
-  const subject = { recordId: before.id, dealId: before.dealId };
-  const entries: AuditDraft[] = [{
-    ...subject, kind: 'reassessed', from: before.body, to: after.body,
-    fromCitation: findingCitationScope(before), toCitation: findingCitationScope(after),
-  }];
-  if (cleared) entries.push({ ...subject, kind: 'unreviewed', from: cleared });
-  return entries;
-}
-
 /**
  * The reply lands. It replaces the finding's words and the sources they cite, and nothing a person did while it ran:
- * words or a review changed meanwhile, or a finding closed meanwhile, and nothing is replaced; a source added meanwhile stays;
+ * words or a review changed meanwhile, or a finding closed meanwhile, and nothing is replaced. Added sources stay,
  * and the "May be out of date" mark stays when anything arrived that the update did not read, so the next update reads it.
  */
 export const ApplyReassessment = define({
@@ -366,7 +280,7 @@ export const ApplyReassessment = define({
   confirms: false,
   input: Target.extend({
     requestOpId: z.string().describe('The operation that asked for the update'),
-    from: From.optional().describe('What the update started from, to tell what changed while it ran'),
+    from: ReassessmentStart.optional().describe('What the update started from, to tell what changed while it ran'),
     result: z.union([
       z.object({
         body: z.array(z.string()).describe('The new paragraphs of the finding\'s detail'),
@@ -381,33 +295,16 @@ export const ApplyReassessment = define({
     if (!f) return ok({ upserts: [], audit: [] });
     if ('error' in input.result) return fail({ kind: 'failed', message: input.result.error });
     // Only an open finding is updated from the documents. One a person closed while the update ran stays as they closed it
-    // (and the Undo on "Finding closed" still works); its mark stays, so the closed finding offers Reopen as any marked one does.
+    // Its mark stays so it offers Reopen, and Undo on "Finding closed" still works.
     // Both refusals are said as 'failed': this runs as the update's follow-up, which says only a failure, and the person
     // requested an update and waited, so the update ending with no word would read as one that did nothing.
     if (f.status !== 'open') return fail({ kind: 'failed', message: 'Not updated: the finding was closed meanwhile' });
-    // someone changed the words or the review while the update ran: their work is not replaced; the update can be run again
-    if (input.from && (JSON.stringify(f.body) !== JSON.stringify(input.from.body) || JSON.stringify(f.reviewed ?? null) !== JSON.stringify(input.from.reviewed ?? null)))
+    if (reassessmentWorkChanged(f, input.from)) {
       return fail({ kind: 'failed', message: 'Not updated: the finding was changed meanwhile' });
-    // A review is of the words that were read. When the update replaces them, the review no longer applies and is
-    // cleared with it (Undo restores both). An update that leaves the words as they
-    // were leaves the review standing.
-    const reworded = JSON.stringify(f.body) !== JSON.stringify(input.result.body); const cleared = reworded && f.reviewed ? f.reviewed : null;
-    // Sources added during the update follow the reply's own, so the new [^n] markers keep their meaning.
-    // A source also cited by the reply is listed once.
-    const was = input.from?.sources.map((x) => JSON.stringify(x)); const cited = new Set(input.result.sources.map(docKey));
-    const added = was ? f.sources.filter((x) => !was.includes(JSON.stringify(x))) : []; const unread = added.filter((x) => !cited.has(docKey(x)));
-    const sources = input.result.sources.length ? [...input.result.sources, ...unread] : f.sources;
-    // Keep the mark for evidence the reply did not read: a new mark, an uncited attachment or changed linked responses.
-    // A document the reply cites it has read, so the mark that attaching it set (its last change) does not count.
-    const fromCited = added.some((x) => cited.has(docKey(x)) && markOf(f) === JSON.stringify([true, `${x.doc} attached`, null]));
-    const responses = input.from ? responsesOn(state, f) : '';
-    // Another check can leave the same display reason, or its mark can be followed by an attachment (#326).
-    const news = !!input.from && (f.markedRound !== input.from.markedRound
-      || (markOf(f) !== input.from.mark && !fromCited) || unread.length > 0
-      || responses !== input.from.responses);
-    const mark = reassessedMark(f, news, input.from?.responses, responses);
+    }
+    const { body, sources, reworded, cleared, mark } = reassessmentChanges(state, f, input.result, input.from);
     const next: Finding = {
-      ...f, body: input.result.body, sources, ownWords: reworded ? undefined : f.ownWords, aiDetail: true, ...mark,
+      ...f, body, sources, ownWords: reworded ? undefined : f.ownWords, ...mark,
       updatedAt: ctx.at, ...(cleared ? { reviewed: null } : {}),
     };
     return ok({

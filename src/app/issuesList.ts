@@ -1,4 +1,4 @@
-import { findingText } from '../domain/cite';
+import { plainCited } from '../domain/citedValue';
 import { WORKSTREAMS } from '../domain/model';
 import { fail, ok, rejected, type Result } from '../domain/result';
 import type { DocumentRef, IssuePoint } from '../ports';
@@ -45,7 +45,7 @@ async function readPoints(store: Store, dealId: string, doc: DocumentRef, bytes?
   const ai = store.services.ai;
   if (!ai.issuesList) return fail(rejected('Issues list reading is unavailable'));
   const findings = dealFindings(store.get(), dealId).map((finding) => ({
-    id: finding.id, title: finding.title, text: findingText(finding, finding.body.join('\n\n')),
+    id: finding.id, title: finding.title, text: finding.body.map(plainCited).join('\n\n'),
   }));
   const read = await settled(() => ai.issuesList!({
     dealId, doc, findings, workstreams: WORKSTREAMS, ...(bytes ? { bytes } : {}),

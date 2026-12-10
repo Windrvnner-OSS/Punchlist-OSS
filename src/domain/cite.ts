@@ -72,11 +72,16 @@ function fitsSource(cite: number, count: number): boolean {
   return Number.isSafeInteger(cite) && cite >= 1 && cite <= count;
 }
 
+function isNumericAtom(token: CitedToken): token is Extract<CitedToken, { cite: number }> {
+  return typeof token !== 'string' && 'cite' in token;
+}
+
 export function citedFromModel(text: string, sourceCount: number): Cited {
   const pieces: Piece[] = [];
   let prose = '';
   for (const token of parseCited(text)) {
-    if (typeof token === 'string' || ('cite' in token && !fitsSource(token.cite, sourceCount))) {
+    const literal = typeof token === 'string' || (isNumericAtom(token) && !fitsSource(token.cite, sourceCount));
+    if (literal) {
       prose += renderToken(token);
       continue;
     }
@@ -88,6 +93,11 @@ export function citedFromModel(text: string, sourceCount: number): Cited {
   }
   if (prose) pieces.push(prose);
   return cited(pieces);
+}
+
+/** Convert model markers to citation pieces at the boundary where their source list is known. */
+export function citedParagraphsFromModel(body: string[], sourceCount: number): Cited[] {
+  return body.map((paragraph) => citedFromModel(paragraph, sourceCount));
 }
 
 export function renderPieces(value: Cited): string {
@@ -171,18 +181,6 @@ export function newInvalidMarker(before: string, after: string, sourceCount: num
   }
 }
 
-/** True when `after` holds a citation marker that `before` does not: a person typed one (#288). */
-export function addsMarker(before: string, after: string): boolean {
-  const markers = (text: string) => parseCited(text).filter((token) => typeof token === 'object').map(renderToken);
-  const existing = markers(before);
-  return markers(after).some((marker) => {
-    const at = existing.indexOf(marker);
-    if (at < 0) return true;
-    existing.splice(at, 1);
-    return false;
-  });
-}
-
 export type CitationProvenance = { origin?: string; sources?: readonly Source[]; quotesEarlierResponses?: boolean };
 
 /** The subject's citation context, without copying its sources into an audit entry. */
@@ -199,25 +197,14 @@ export function citationScope(provenance?: CitationProvenance): CitationScope {
 
 export function textForCitationScope(text: string, scope: CitationScope): string {
   // A source-free draft only quotes earlier responses (#287); none of that text is ours to interpret.
-  if (!appWritten(scope.origin) || (scope.quotesEarlierResponses && !scope.sourceCount)) return text;
+  const quotedOnly = scope.quotesEarlierResponses && !scope.sourceCount;
+  if (!appWritten(scope.origin)) return text;
+  if (quotedOnly) return text;
   return stripMarkers(text, { draftPrefix: scope.draftPrefix, keepNumeric: !scope.sourceCount });
 }
 
 export function responseTextFor(response: string, provenance?: CitationProvenance): string {
   return textForCitationScope(response, citationScope(provenance));
-}
-
-type FindingCitation = { origin: string | undefined; sources: readonly Source[]; aiDetail?: boolean };
-
-export function findingCitationScope(finding: FindingCitation): CitationScope {
-  // A repository projection can omit fields at runtime. Only response sources can carry a draft prefix.
-  // a reassessed finding carries the model's citations, whoever raised it
-  return { origin: finding.aiDetail ? 'ai' : finding.origin, sourceCount: finding.sources?.length ?? 0 };
-}
-
-/** Plain detail from a finding or a projection of one. */
-export function findingText(finding: FindingCitation, text: string): string {
-  return textForCitationScope(text, findingCitationScope(finding));
 }
 
 export type Fitted = { paragraphs: string[]; sources: Source[] };
@@ -290,7 +277,7 @@ export function splitPieces(value: Cited): CitedPart[] {
   const pieces = typeof value === 'string' ? [value] : value;
   for (const token of pieces) {
     if (token === '') continue;
-    if (typeof token !== 'string' && 'cite' in token) {
+    if (isNumericAtom(token)) {
       if (!pending) {
         const [before, cited] = lastSentence(run);
         pending = { before, cited, refs: [] };
@@ -300,14 +287,14 @@ export function splitPieces(value: Cited): CitedPart[] {
       continue;
     }
     settle();
-    if (typeof token !== 'string' && 'absent' in token) {
-      const [before, absent] = lastSentence(run);
-      push(before);
-      push(absent, [], true);
-      run = '';
-    } else {
+    if (typeof token === 'string') {
       run += token;
+      continue;
     }
+    const [before, absent] = lastSentence(run);
+    push(before);
+    push(absent, [], true);
+    run = '';
   }
   settle();
   push(run);
@@ -337,27 +324,37 @@ export function sentenceProblems(
   return problems;
 }
 
-function sentenceProblem(sentence: string, sources: Source[]): string | undefined {
+/** Collect only the markers after the sentence's last words. */
+function sentenceEndMarkers(sentence: string) {
   const tokens = parseCited(sentence.replace(/[.!?]?["’”)]?$/, '').trimEnd());
   const refs = new Set<number>();
   let absent = false;
   while (tokens.length) {
     const token = tokens.at(-1)!;
-    if (typeof token === 'string' && token.trim()) break;
+    const hasWords = typeof token === 'string' && token.trim();
+    if (hasWords) break;
     tokens.pop();
     if (typeof token === 'string') continue;
     if ('cite' in token) refs.add(token.cite);
     else absent = true;
   }
+  return { tokens, refs, absent };
+}
+
+function citationSourceProblem(source: Source | undefined, ref: number): string | undefined {
+  const hasPlace = source?.doc.trim() && source.loc.trim();
+  if (!hasPlace) return `source ${ref} needs a document and a page or cell`;
+  if (!source?.quote?.trim()) return `source ${ref} needs a quote`;
+}
+
+function sentenceProblem(sentence: string, sources: Source[]): string | undefined {
+  const { tokens, refs, absent } = sentenceEndMarkers(sentence);
   const hasContent = tokens.some((token) => typeof token === 'string' && token.trim());
-  if (absent && !refs.size && hasContent) return;
-  if (!refs.size || !hasContent) return 'needs an end citation or [^absent].';
-  const problems: string[] = [];
-  for (const ref of refs) {
-    const source = sources[ref - 1];
-    if (!source?.doc.trim() || !source.loc.trim()) problems.push(`source ${ref} needs a document and a page or cell`);
-    else if (!source.quote?.trim()) problems.push(`source ${ref} needs a quote`);
-  }
+  const unbackedAbsence = absent && !refs.size && hasContent;
+  if (unbackedAbsence) return;
+  const missingEndCitation = !refs.size || !hasContent;
+  if (missingEndCitation) return 'needs an end citation or [^absent].';
+  const problems = [...refs].map((ref) => citationSourceProblem(sources[ref - 1], ref)).filter(Boolean);
   if (problems.length) return `has incomplete citations (${problems.join(', ')}).`;
 }
 
@@ -396,20 +393,23 @@ export function renumberMarkers(
   let out = '';
   let previous: number | undefined;
   for (const token of parseCited(text)) {
-    if (typeof token === 'string' || 'absent' in token) {
+    if (!isNumericAtom(token)) {
       out += renderCited([token]);
-      if (typeof token !== 'string' || token.trim()) previous = undefined;
+      const interruptsRun = typeof token !== 'string' || token.trim();
+      if (interruptsRun) previous = undefined;
       continue;
     }
     const ref = renumber.get(token.cite);
-    if (keepInvalid && !fitsSource(token.cite, count)) {
+    const retainInvalid = keepInvalid && !fitsSource(token.cite, count);
+    if (retainInvalid) {
       out += renderCited([token]);
       previous = undefined;
-    } else {
-      out = out.trimEnd();
-      if (ref !== undefined && (!once || previous !== ref)) out += ` ${renderCited([{ cite: ref }])}`;
-      previous = ref;
+      continue;
     }
+    out = out.trimEnd();
+    const emit = ref !== undefined && (!once || previous !== ref);
+    if (emit) out += ` ${renderCited([{ cite: ref }])}`;
+    previous = ref;
   }
   return out;
 }

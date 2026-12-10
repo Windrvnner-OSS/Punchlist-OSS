@@ -3,6 +3,7 @@ import { describe, it, expect } from 'vitest';
 import { setup, doc, val, ask, deal, finding, question, sentNames, itemsIn, recordsIn, Mem, checkLines, agentReads,
   type Call, OK,
   nth, heardAs } from './reviewKit';
+import type { Finding } from '../../src/domain/model';
 import type { DocRecord } from '../../src/backend/documents';
 import { tokenHolder } from '../../src/backend/signInToken';
 
@@ -259,10 +260,12 @@ describe('what is recorded and shown as checked', () => {
     );
     await deal(s.repo); const r = val(await s.ai.firstPass('d1'));
     expect(r.written.length).toBe(1); expect(r.unsettled).toEqual([]); expect(s.calls.length).toBe(1);
-    const f = val(await s.repo.get('finding', r.written[0])) as { envelope: { data: { sources: { loc: string }[]; body: string[] } } };
-    expect(f.envelope.data.sources.map((x) => x.loc)).toEqual(['p. 1']);
-    expect(f.envelope.data.body).toEqual([
-      'The county denied the conditional use permit. [^1]']);
+    const held = val(await s.repo.get('finding', r.written[0]));
+    const data = held?.envelope.data as Pick<Finding, 'sources' | 'body'>;
+    expect(data.sources.map((x) => x.loc)).toEqual(['p. 1']);
+    expect(data.body).toEqual([
+      ['The county denied the conditional use permit.', { cite: 1, before: ' ' }],
+    ]);
   });
 
   it('the same page cited twice is one source, with one marker', async () => {
@@ -285,9 +288,14 @@ describe('what is recorded and shown as checked', () => {
       { checklist: list(1) },
     );
     await deal(s.repo); const r = val(await s.ai.firstPass('d1')); expect(r.written.length).toBe(1);
-    const f = val(await s.repo.get('finding', r.written[0])) as { envelope: { data: { sources: { loc: string; quote?: string }[]; body: string[] } } };
-    expect(f.envelope.data.sources).toMatchObject([{ loc: 'p. 3', quote: 'margin' }]); expect(f.envelope.data.sources.length).toBe(1);
-    expect(f.envelope.data.body).toEqual(['It is high. [^1]', 'Set in the margin clause. [^1]']);
+    const held = val(await s.repo.get('finding', r.written[0]));
+    const data = held?.envelope.data as Pick<Finding, 'sources' | 'body'>;
+    expect(data.sources).toMatchObject([{ loc: 'p. 3', quote: 'margin' }]);
+    expect(data.sources).toHaveLength(1);
+    expect(data.body).toEqual([
+      ['It is high.', { cite: 1, before: ' ' }],
+      ['Set in the margin clause.', { cite: 1, before: ' ' }],
+    ]);
   });
 
   it('a cell written two ways is one source, and a quote of only spaces gives way to a real one', async () => {
@@ -317,10 +325,14 @@ describe('what is recorded and shown as checked', () => {
       { checklist: list(1) },
     );
     await deal(s.repo); const r = val(await s.ai.firstPass('d1')); expect(r.written.length).toBe(1);
-    const f = val(await s.repo.get('finding', r.written[0])) as { envelope: { data: { sources: { loc: string; quote?: string }[]; body: string[] } } };
-    expect(f.envelope.data.sources.map((x) => [x.loc, x.quote])).toEqual([['Debt!$B$2', '1.20x'], ['Debt!C3',
+    const held = val(await s.repo.get('finding', r.written[0]));
+    const data = held?.envelope.data as Pick<Finding, 'sources' | 'body'>;
+    expect(data.sources.map((x) => [x.loc, x.quote])).toEqual([['Debt!$B$2', '1.20x'], ['Debt!C3',
       undefined]]);
-    expect(f.envelope.data.body).toEqual(['A. [^1] B. [^1] C. [^1]', 'D. [^2]']);
+    expect(data.body).toEqual([
+      ['A.', { cite: 1, before: ' ' }, ' B.', { cite: 1, before: ' ' }, ' C.', { cite: 1, before: ' ' }],
+      ['D.', { cite: 2, before: ' ' }],
+    ]);
   });
 
   it('a finding with no citation that opens is sent back, and is not raised', async () => {

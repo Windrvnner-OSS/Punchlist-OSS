@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { citedFromModel } from '../../src/domain/cite';
 import { expect, it } from 'vitest';
 import { expectFencedEvidence, fenced } from './fence';
 import { cutOff, tooLong } from '../../src/backend/limits';
@@ -412,7 +413,7 @@ it.each(['no issues list', 'no supported issue', 'no issue body'] as const)(
     const rows = val(await s.repo.list('finding', 'd1'));
     expect(rows.map((row) => row.envelope.data)).toMatchObject([{
       title: issue.title,
-      body: issue.body,
+      body: issue.body.map((paragraph) => citedFromModel(paragraph, 1)),
       sources: [{ docId: report.docId, loc: 'p. 1', quoteUnconfirmed: true }],
     }]);
     expect(corrections).toHaveLength(1);
@@ -476,7 +477,10 @@ it.each([
     ] });
     return;
   }
-  expect(rows.filter((row) => (row.envelope.data as { body: string[] }).body[0] === good)).toHaveLength(count);
+  const expectedBody = JSON.stringify([citedFromModel(good, 1)]);
+  const corrected = rows.filter(({ envelope }) => JSON.stringify((envelope.data as { body: unknown }).body)
+    === expectedBody);
+  expect(corrected).toHaveLength(count);
   if (coveredRow === 'retained') {
     expect(calls[1].prompt).toContain('Issue 121: Source 1');
     expect(calls[1].prompt).toContain('Source 2 needs a valid document and page or cell.');
@@ -536,7 +540,7 @@ it('keeps a checklist finding when its citation corrections cannot be read', asy
   expect(result.written).toHaveLength(1);
   const found = val(await s.repo.get('finding', result.written[0]));
   expect(found?.envelope.data).toMatchObject({
-    body: [bad], sources: [{ quote: invented, quoteUnconfirmed: true }],
+    body: [citedFromModel(bad, 1)], sources: [{ quote: invented, quoteUnconfirmed: true }],
   });
 });
 

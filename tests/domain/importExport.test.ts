@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { describe, it, expect, vi } from 'vitest';
 import {
-  bareDateColumns, prepareImport, suggestMapping, questionsSheet, findingsSheet,
+  bareDateColumns, prepareImport, suggestMapping, questionsSheet, findingsSheet, overLimit,
 } from '../../src/domain/importExport';
 import { csvCodec } from '../../src/adapters/spreadsheet';
 import { readCsv } from '../../src/domain/sheets';
@@ -306,4 +306,12 @@ describe('a column headed only "Date"', () => {
     expect(bareDateColumns(header)).toEqual([]);
     expect(suggestMapping(header).responded).toBe(header.indexOf('Date responded'));
   });
+});
+
+it('keeps the validation error when finding detail cannot be checked against the cell limit', () => {
+  const body = [['Earlier text', { cite: 'invalid' }]];
+  expect(() => overLimit('finding', { body })).toThrow(expect.objectContaining({
+    message: 'Cannot check the Excel cell limit for invalid finding detail',
+    cause: expect.objectContaining({ name: 'ZodError' }),
+  }));
 });

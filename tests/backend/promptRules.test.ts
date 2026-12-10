@@ -28,8 +28,8 @@ it('gives the cited-answer rule to the document reader', async () => {
 
 it('omits source and absence markers from findings shown for highlights', () => {
   const finding = {
-    id: 'f_1', title: 'Margin', workstream: 'Finance', body: ['It is [2]%. [^1] No cap. [^absent]'],
-    origin: 'ai', sources: [{ docId: 'agreement', doc: 'Agreement.pdf', loc: 'p. 1' }],
+    id: 'f_1', title: 'Margin', workstream: 'Finance',
+    body: [['It is [2]%.', { cite: 1 }, ' No cap.', { absent: true as const }]],
   };
   expect(highlightsPrompt([finding])).toMatch(fenced('(Finance): Margin. It is [2]%. No cap.'));
 });

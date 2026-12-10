@@ -238,11 +238,13 @@ export const responseText = (text: string): string => text.trim() ? text : '';
 function editedDraftResponse(question: Question, text: string, before: string) {
   const provenance = question.provenance;
   const sources = provenance?.sources ?? [];
-  if (appWritten(provenance?.origin) && sources.length) {
+  const sourcedDraft = appWritten(provenance?.origin) && sources.length > 0;
+  if (sourcedDraft) {
     const introduced = newInvalidMarker(question.response, text, sources.length);
     if (introduced !== undefined) return fail(rejected(markerProblem(introduced)));
     const after = loggedResponse({ response: text, provenance });
-    if (sameWords(after, before) && after !== text) {
+    const keepsDraftWords = after !== text && sameWords(after, before);
+    if (keepsDraftWords) {
       // A literal moved out of the quote becomes a citation if the edit keeps draft provenance (#287).
       const prefix = sources[0]?.draftCitationPrefixLength;
       const start = draftCitationStart(text, prefix);
@@ -252,7 +254,8 @@ function editedDraftResponse(question: Question, text: string, before: string) {
       return bad === undefined ? ok({ text, provenance }) : fail(rejected(markerProblem(bad)));
     }
   }
-  if (provenance && provenance.origin !== 'human' && sameWords(text, before)) {
+  const keepsEarlierWords = provenance && provenance.origin !== 'human' && sameWords(text, before);
+  if (keepsEarlierWords) {
     // The typed spacing is kept and the citation markers stay where they were (#1215, #288).
     const kept = carryMarkers(question.response, text, sources[0]?.draftCitationPrefixLength);
     return ok({ text: kept, provenance });

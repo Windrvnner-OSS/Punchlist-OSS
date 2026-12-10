@@ -6,7 +6,7 @@ import { loggedResponse } from '../domain/importExport';
 import type { Store } from './store';
 import type { TwinFocus } from './dealLabel';
 import { type State, dealQuestions, dealFindings, dealTwinLabels, myDeals } from './state';
-import { findingText } from '../domain/cite';
+import { plainCited } from '../domain/citedValue';
 import { docKey, type Deal, type Finding, type Question } from '../domain/model';
 import { wordStartSearch } from '../domain/words';
 import { comparisonKey } from '../domain/names';
@@ -99,8 +99,9 @@ function questionHits(questions: Question[], matches: TextMatches, inDeal: InDea
 function findingHits(findings: Finding[], matches: TextMatches, inDeal: InDeal): Hit[] {
   const hits: Hit[] = [];
   for (const finding of findings) {
-    if ([finding.title, finding.workstream].some(matches)
-      || finding.body.some((paragraph) => matches(findingText(finding, paragraph)))) {
+    const matchingFinding = [finding.title, finding.workstream].some(matches)
+      || finding.body.some((paragraph) => matches(plainCited(paragraph)));
+    if (matchingFinding) {
       hits.push({ key: finding.id, kind: 'finding', title: finding.title, ...inDeal() });
     }
     const seen = new Set<string>();

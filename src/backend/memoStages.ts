@@ -1,5 +1,6 @@
 /** Model stages of the deal memo, with the backend's model and shared log paths supplied by the caller. */
-import { findingText } from '../domain/cite';
+import { canonicalCited, plainCited, type Cited as CitedValue } from '../domain/citedValue';
+import { canonical } from '../domain/versions';
 import { createHash } from 'node:crypto';
 import { ok, type Result } from '../domain/result';
 import {
@@ -27,11 +28,10 @@ export interface MemoFinding {
   title: string;
   workstream: string;
   status: string;
-  body: string[];
+  body: CitedValue[];
   raisedAt?: string;
   sources: Source[];
   origin: string;
-  aiDetail?: boolean;
 }
 type MemoDeal = { name: string; counterparty?: string; product?: string; sector?: string; technology?: string };
 type Tiers = { standard: string; thorough: string };
@@ -160,9 +160,11 @@ function memoSummaryPrompt(
     + 'Name no person. Never write an id.';
 }
 
-export const plain = (f: MemoFinding) => `${f.title}. ${findingText(f, f.body.join(' '))}`;
-const keyOf = (finding: MemoFinding) => createHash('sha256')
-  .update(JSON.stringify([finding.title, finding.workstream, finding.body])).digest('hex').slice(0, 16);
+export const plain = (f: MemoFinding) => `${f.title}. ${f.body.map(plainCited).join(' ')}`;
+function keyOf(finding: MemoFinding): string {
+  const identity = [finding.title, finding.workstream, finding.body.map(canonicalCited), finding.sources];
+  return createHash('sha256').update(JSON.stringify(canonical(identity))).digest('hex').slice(0, 16);
+}
 const rateLine = (finding: MemoFinding) => ({ id: finding.id, text: `(${finding.workstream}): ${plain(finding)}` });
 
 async function askMemoRows(key: 'ratings' | 'risks', ask: Ask, deps: Stages) {

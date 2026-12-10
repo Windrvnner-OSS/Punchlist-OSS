@@ -1,6 +1,7 @@
 // A made-up deal at realistic scale, for the deal memo: 2,000 checklist items, 42 open findings across 15 workstreams,
 // 140 questions to the counterparty, and the risks as the model groups and writes them up. The write-ups and summary are
 // stand-ins written to the prompts in src/backend/ai.ts (memo), so the layout can be judged at scale without a model.
+import { citedFromModel } from '../../src/domain/cite';
 import { memoContent, type MemoInput, type Rating, type RiskGroup } from '../../src/domain/memo';
 import { Deal, Finding, Question, type Source } from '../../src/domain/model';
 
@@ -135,7 +136,15 @@ const rows: Record<string, Row> = {
     'The regulatory memo lists the application as to be filed. [^1]', [src('Regulatory memo.pdf', 'p. 5')]],
 };
 const day = (n: number) => `2026-10-${String(n % 31 || 1).padStart(2, '0')}T10:00:00.000Z`;
-const F: Record<string, Finding> = Object.fromEntries(Object.entries(rows).map(([key, [title, workstream, , d, body, sources]]) => [key, Finding.parse({ id: `f_01HZZZZZZZZZZZZZZZZZZZZ${k++}`, dealId: D, rev: 1, createdAt: day(d), updatedAt: day(d), title, workstream, raisedAt: day(d), origin: 'ai', body: [body], sources })]));
+const F: Record<string, Finding> = Object.fromEntries(
+  Object.entries(rows).map(([key, [title, workstream, , date, body, sources]]) => [
+    key,
+    Finding.parse({
+      id: `f_01HZZZZZZZZZZZZZZZZZZZZ${k++}`, dealId: D, rev: 1, createdAt: day(date), updatedAt: day(date),
+      title, workstream, raisedAt: day(date), origin: 'ai', body: [citedFromModel(body, sources.length)], sources,
+    }),
+  ]),
+);
 const closedF = ['Construction budget omits the switchyard', 'Survey does not match the legal description', 'Lender’s engineer scope letter missing'].map((title, i) => Finding.parse({ id: `f_01HZZZZZZZZZZZZZZZZZZZZ${k++}`, dealId: D, rev: 1, createdAt: day(2), updatedAt: day(2), title, workstream: ['Construction', 'Real estate', 'Technical'][i], raisedAt: day(2), origin: 'ai', body: ['Closed.'], status: 'closed', closedAt: `2026-11-${String(4 + i * 4).padStart(2, '0')}T10:00:00.000Z` }));
 const ratings = Object.fromEntries(Object.entries(rows).map(([key, r]) => [F[key].id, r[2]]));
 

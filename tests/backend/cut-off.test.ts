@@ -4,6 +4,7 @@
 // here cuts every reply longer than `cap` characters, either flagged as a connector flags it (`code: 'cutoff'`, with the
 // text before the cut) or silently (the text before the cut, as if whole). Nothing cut short is shown or written, what came
 // back whole is kept, and the rest is asked again in smaller parts. Tested at deal scale.
+import { citedFromModel } from '../../src/domain/cite';
 import { SERVICE, control } from '../../src/control';
 import { describe, it, expect } from 'vitest';
 import { setup, doc, deal, finding, itemsIn, OK, Mem, val, type Call, nth, recordMatches } from './reviewKit';
@@ -89,8 +90,11 @@ describe.each(['flagged', 'silent'] as Mode[])('a reply cut off at the length li
     const r = val(await s.ai.firstPass('d1')); const p = val(await s.ai.progress('d1'));
     expect(cut.n).toBeGreaterThan(0); expect(r.unsettled).toEqual([]);
     expect(p.checklist).toEqual({ items: 240, satisfied: 192, findings: 48, gaps: 0, unsettled: 0 });
-    const fs = await s.repo.list('finding', 'd1'); const bodies = fs.ok ? fs.value.map((l) => (l.envelope.data as { body: string[] }).body) : [];
-    expect(bodies.length).toBe(48); for (const b of bodies) expect(b).toEqual([LONG]);                  // never a body cut short
+    const rows = val(await s.repo.list('finding', 'd1'));
+    expect(rows).toHaveLength(48);
+    for (const { envelope } of rows) {
+      expect(envelope.data).toMatchObject({ body: [citedFromModel(LONG, 2)] });
+    }
     expect(s.calls.filter((c) => isCheck(c.prompt)).length).toBeLessThan(240);   // parts shrink once and stay small: under one call per item
   });
 

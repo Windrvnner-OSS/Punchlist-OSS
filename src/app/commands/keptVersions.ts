@@ -80,7 +80,8 @@ export function displacedResponses(
 ): Upsert[] {
   return before.flatMap((previous) => {
     const next = after.get(previous.id)!;
-    if (!previous.response.trim() || sameWords(loggedResponse(previous), loggedResponse(next))) return [];
+    if (!previous.response.trim()) return [];
+    if (sameWords(loggedResponse(previous), loggedResponse(next))) return [];
     const aside = keepDisplacedQuestion(previous, next, actor, state.tombstones);
     // An entry already in Deleted was not created by this import and does not belong to its Undo.
     return aside.upserts.filter(({ record }) => !state.tombstones[record.id])

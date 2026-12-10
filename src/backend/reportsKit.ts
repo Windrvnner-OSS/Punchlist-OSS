@@ -2,8 +2,9 @@
  * What the backend gives the third-party reports sweep (reports.ts): the deal's findings as the sweep compares a report
  * with them, the writes it makes to them, the documents it may read, and when it runs.
  */
+import { citedParagraphsFromModel } from '../domain/cite';
 import { settled } from '../domain/result';
-import { checkPlacedSources, presentPlacedText } from './presentCitations';
+import { checkPlacedSources, presentPlacedModelText } from './presentCitations';
 import {
   extendPreparation, familyPresencePart, preparedPresent, type ConfirmPresent, type MissingSource, type Preparation,
 } from './presentSources';
@@ -67,7 +68,7 @@ export async function raiseFinding(w: FindingWrites, dealId: string, id: string,
   const data = {
     id, dealId, rev: 0, createdAt: now, updatedAt: now,
     title: f.title, workstream: f.workstream, aiWorkstream: true, status: 'open', raisedAt: now,
-    body: f.body, sources: f.sources, report: f.report,
+    body: citedParagraphsFromModel(f.body, f.sources.length), sources: f.sources, report: f.report,
     origin: 'ai', note: '', reviewed: null, updated: false,
     ...(f.earlier ? { earlier: f.earlier } : {}),
   };
@@ -247,7 +248,7 @@ export async function citePresentFinding(
   confirm: ConfirmPresent | undefined, missing: MissingSource,
 ): Promise<boolean> {
   const gone = await checkPlacedSources(confirm, dealId, add, missing);
-  const { sources } = presentPlacedText(dealId, [], add, gone);
+  const { sources } = presentPlacedModelText(dealId, [], add, gone);
   return !sources.length || citeFinding(writes, id, sources);
 }
 

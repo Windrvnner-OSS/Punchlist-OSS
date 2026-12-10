@@ -131,7 +131,7 @@ async function expectAttachmentFindings(repo: ReturnType<typeof setup>['repo'], 
   for (const item of expected) {
     const rec = attachments.find((doc) => doc.name === nameOf(subjectOf(item.text)))!;
     const finding = byTitle.get(`${item.text} differs`);
-    expect(finding?.body).toEqual([`It differs in Attachments/${rec.name}. [^1]`]);
+    expect(finding?.body).toEqual([[`It differs in Attachments/${rec.name}.`, { cite: 1, before: ' ' }]]);
     expect(finding?.sources.map((source) => source.docId)).toEqual([rec.docId]);
   }
 }

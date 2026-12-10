@@ -10,6 +10,7 @@ import { clock, deal, describing, FA, quoted, setup, tag, val, type Call } from 
 import { nodeFolder } from '../../src/backend/nodeFolder';
 import { control } from '../../src/control';
 import { fencedPattern } from './fence';
+import { plainCited } from '../../src/domain/citedValue';
 import { recordMatches } from './reviewKit';
 
 const words = 'The agreement records the outstanding approval.';
@@ -67,6 +68,7 @@ async function seed(repo: ReturnType<typeof memRepo>, count = allFindings) {
   await deal(repo);
   const records = Array.from({ length: count }, (_, index) => ({
     ...findings[index % findings.length], dealId: 'd1', sources,
+    body: findings[index % findings.length].body.map(plainCited),
     title: `${findingTitle(index)} (${findings[index % findings.length].title})`,
     id: `f_01HZZZZZZZZZZZZZZZZZZZ${String(index).padStart(4, '0')}`,
   }));
@@ -104,7 +106,10 @@ it('shares 104 fitted write-ups and invalidates only the changed stage inputs at
   expect(val(await peer.ai.memo('d1'))).toEqual(original);
   expect(peer.calls).toHaveLength(0);
 
-  const data = { ...changed, title: 'The revised consent has no signature', body: ['A signature is missing. [^1]'] };
+  const data = {
+    ...changed, title: 'The revised consent has no signature',
+    body: [['A signature is missing.', { cite: 1, before: ' ' }]],
+  };
   val(await repo.transaction({ writes: [{ kind: 'finding', id: changed.id, expectedRev: 1, data }] }));
   val(await peer.ai.memo('d1'));
   expect(peer.calls.filter(isGroup)).toHaveLength(first.calls.filter(isGroup).length);
@@ -197,7 +202,7 @@ it('logs the exact original model reply after the document read rebuilds the wri
   await deal(fixture.repo);
   const id = 'f_01HZZZZZZZZZZZZZZZZZZZ0001';
   const data = { id, dealId: 'd1', status: 'open', title: 'Pending consent', workstream: 'Legal',
-    body: ['The approval is pending. [^1]'], sources };
+    body: [['The approval is pending.', { cite: 1, before: ' ' }]], sources };
   val(await fixture.repo.transaction({
     writes: [{ kind: 'finding', id, expectedRev: null, data }],
     index: { dealId: 'd1', add: [{ kind: 'finding', id }] },
@@ -220,7 +225,7 @@ it('keeps a write-up whose only citation is an absence marker', async () => {
   await deal(fixture.repo);
   const id = 'f_01HZZZZZZZZZZZZZZZZZZZ0001';
   const data = { id, dealId: 'd1', status: 'open', title: 'Pending consent', workstream: 'Legal',
-    body: ['The approval is pending. [^1]'], sources };
+    body: [['The approval is pending.', { cite: 1, before: ' ' }]], sources };
   val(await fixture.repo.transaction({
     writes: [{ kind: 'finding', id, expectedRev: null, data }],
     index: { dealId: 'd1', add: [{ kind: 'finding', id }] },
@@ -247,4 +252,36 @@ it('writes a key risk up again when a document of the deal has changed', async (
   val(await run.ai.memo('d1'));
   expect(run.calls.filter(isWriteUp)).toHaveLength(firstWriteUps);
   expect(run.calls.filter(isGroup)).toHaveLength(0);
+});
+
+it('memo cache distinguishes equal rendered finding text', async () => {
+  const run = setup(modelReply(), { d1: [FA] });
+  const [data] = await seed(run.repo, 1);
+  const literal = ['The margin is 2.25%. [^1]'];
+  const pieces = [['The margin is 2.25%.', { cite: 1, before: ' ' }]];
+  async function write(body: unknown[], loc: string) {
+    const stored = val(await run.repo.get('finding', data.id))!;
+    val(await run.repo.transaction({
+      writes: [{
+        kind: 'finding', id: data.id, expectedRev: stored.rev,
+        data: { ...data, body, sources: [{ ...sources[0], loc }] },
+      }],
+    }));
+  }
+  await write(literal, 'p. 1');
+  val(await run.ai.memo('d1'));
+  expect(run.calls.some(isWriteUp)).toBe(true);
+  run.calls.length = 0;
+  val(await run.ai.memo('d1'));
+  expect(run.calls.some(isWriteUp)).toBe(false);
+
+  await write(pieces, 'p. 1');
+  run.calls.length = 0;
+  val(await run.ai.memo('d1'));
+  expect(run.calls.some(isWriteUp)).toBe(true);
+
+  await write(pieces, 'p. 2');
+  run.calls.length = 0;
+  val(await run.ai.memo('d1'));
+  expect(run.calls.some(isWriteUp)).toBe(true);
 });

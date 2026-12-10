@@ -1,6 +1,5 @@
 /** Model prompts that fence deal records apart from instructions. */
-import { findingText } from '../domain/cite';
-import type { Source } from '../domain/model';
+import { plainCited, type Cited as CitedValue } from '../domain/citedValue';
 import { WORKSTREAMS } from '../domain/model';
 import { foldWhitespace, oneLine } from '../domain/whitespace';
 import { sharedLists } from './affectsText';
@@ -92,13 +91,13 @@ export function riskGroupsPrompt(rows: { id: string; text: string }[], titleWord
 /** the memo's write-up of one risk: what is asked of the model, in the words of the control file's limits */
 type RiskDefinitions = { high: string | null; medium: string | null; low: string | null };
 type RiskFinding = {
-  title: string; workstream?: string; body: string[]; origin: string; sources: Source[]; aiDetail?: boolean;
+  title: string; workstream?: string; body: CitedValue[];
 };
 export function riskWriteUpPrompt(
   rating: string | null, definitions: RiskDefinitions, findings: RiskFinding[], riskWords: number,
 ): string {
   const evidence = findings.map((f) => {
-    return `- ${f.title} (${f.workstream || 'no workstream'}): ${findingText(f, f.body.join(' '))}`;
+    return `- ${f.title} (${f.workstream || 'no workstream'}): ${f.body.map(plainCited).join(' ')}`;
   });
   const rated = rating === 'High' ? definitions.high : rating === 'Medium' ? definitions.medium : definitions.low;
   return 'Write up this risk on the deal for a deal memo read by a managing director at an investment bank. '
@@ -214,7 +213,7 @@ export function reassessPrompt(title: string, body: string[], responses: string,
 
 export function highlightsPrompt(open: (RiskFinding & { id: string; workstream: string })[]): string {
   const evidence = open.map((f) => ({
-    id: f.id, text: `(${f.workstream}): ${f.title}. ${findingText(f, f.body.join(' '))}`,
+    id: f.id, text: `(${f.workstream}): ${f.title}. ${f.body.map(plainCited).join(' ')}`,
   }));
   return `These are the open findings on a deal. ${ID_ON_MARKERS}\n${asRecords(evidence)}\n\n`
     + 'Write two short paragraphs for someone opening the deal: what matters most and why. '

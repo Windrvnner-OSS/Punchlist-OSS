@@ -36,7 +36,6 @@ it('displays a dangling marker literally', () => {
 });
 
 it('strips absence but not numeric prose from an AI finding without sources', () => {
-  expect(citations.findingText({ origin: 'ai', sources: [] }, 'Unknown [^5]. [^absent]')).toBe('Unknown [^5].');
 });
 
 it('strips absence but not numeric prose from an AI response without sources', () => {

@@ -1,6 +1,8 @@
 // @vitest-environment node
+import type { Finding } from '../../src/domain/model';
+import { citedFromModel } from '../../src/domain/cite';
 import { expect, it } from 'vitest';
-import { deal, doc, setup, val, type Call } from './reviewKit';
+import { deal, doc, itemsIn, setup, val, type Call } from './reviewKit';
 
 it.each([
   [2, 'empty'],
@@ -76,11 +78,12 @@ it.each([
   expect(rows).toEqual(expect.arrayContaining([
     expect.objectContaining({
       title: first.title,
-      body: first.body,
+      body: first.body.map((paragraph) => citedFromModel(paragraph, 1)),
       sources: [expect.objectContaining(correction === 'complete' ? { quote: exact } : { quoteUnconfirmed: true })],
     }),
     ...issues.slice(1).map(({ title, body }) => expect.objectContaining({
-      title, body, sources: [expect.objectContaining({ quote: exact, loc: 'p. 2' })],
+      title, body: body.map((paragraph) => citedFromModel(paragraph, 1)),
+      sources: [expect.objectContaining({ quote: exact, loc: 'p. 2' })],
     })),
   ]));
   expect(reads).toHaveLength(2);
@@ -112,6 +115,40 @@ it('keeps both issues that share a title when a citation correction repeats one 
   val(await s.ai.firstPass('d1'));
   await s.ai.settled();
   const rows = val(await s.repo.list('finding', 'd1'));
-  const bodies = rows.map(({ envelope }) => (envelope.data as { body: string[] }).body[0]);
-  expect(bodies).toContain('Parcel 2 zoning consent is missing. [^1]');
+  const bodies = rows.map(({ envelope }) => (envelope.data as Pick<Finding, 'body'>).body[0]);
+  expect(bodies).toContainEqual(['Parcel 2 zoning consent is missing.', { cite: 1, before: ' ' }]);
+});
+
+it('report and direct check save pieces', async () => {
+  const report = doc(201, 'Independent Engineer Report.pdf');
+  const contract = doc(202, 'Construction Contract.pdf');
+  const reportWords = 'The engineer identifies a missing consent.';
+  const checkWords = 'The contract does not provide a completion guarantee.';
+  const reply = (title: string, text: string, docId: string) => ({
+    title, workstream: 'Legal', body: [text + ' [^1]'], sources: [{ doc: docId, page: 1, quote: text }],
+  });
+  const s = setup((call) => ({
+    items: itemsIn(call).map(({ tag }) => ({
+      id: tag, result: 'finding', ...reply('Completion guarantee', checkWords, contract.docId),
+    })),
+  }), { d1: [report, contract] }, {
+    checklist: () => ({ broad: [{ id: 'c1', text: 'Confirm the completion guarantee' }], product: [], sector: [] }),
+    flags: () => 'finding',
+  });
+  s.svc.reports = (call) => JSON.stringify(call.prompt.includes('List every issue')
+    ? { advisor: 'Independent engineer', issues: [reply('Missing consent', reportWords, report.docId)] }
+    : { reports: [report.docId], unsure: [] });
+  await deal(s.repo);
+  val(await s.ai.firstPass('d1'));
+  await s.ai.settled();
+  const rows = val(await s.repo.list('finding', 'd1'));
+  expect(rows).toHaveLength(2);
+  for (const [title, text, docId] of [
+    ['Completion guarantee', checkWords, contract.docId],
+    ['Missing consent', reportWords, report.docId],
+  ]) {
+    expect(rows.map(({ envelope }) => envelope.data)).toContainEqual(expect.objectContaining({
+      title, body: [[text, { cite: 1, before: ' ' }]], sources: [expect.objectContaining({ docId, loc: 'p. 1' })],
+    }));
+  }
 });

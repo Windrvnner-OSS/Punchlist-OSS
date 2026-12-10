@@ -1,12 +1,14 @@
 import { nameCanon, namesMatch } from '../../src/domain/names';
 import { workstreamLabel } from '../../src/domain/order';
-import { findingText, pageOf, parseCited, renderCited } from '../../src/domain/cite';
+import { cited, plainCited, type Cited } from '../../src/domain/citedValue';
+import { citedParagraphsFromModel, pageOf, renderPieces } from '../../src/domain/cite';
 import { candidates, ruleFrom, rewrite, topsOf, under, key as pathKey, type Rule, deeper } from '../../src/domain/relink';
 import { ulid } from 'ulid';
 import type {
   AiService, DocumentService, Session, SessionValue, Repository, ChecklistRow, ResearchStep, CheckState, IssuePoint,
 } from '../../src/ports';
 import { CHECK_REASON, type Deal, type Finding, type Folder, type RecordKind } from '../../src/domain/model';
+import type { Source } from '../../src/domain/model';
 import { ok, fail, resultValue, settled, signedOut, unavailable, type Result } from '../../src/domain/result';
 import { distinctWordOverlap, fold, indexWords, searchTerms } from '../../src/domain/words';
 import { ATTACHED_ROOM } from '../../src/backend/roomPath';
@@ -16,6 +18,8 @@ import { mockSheetPage } from './mockSheetPage';
 import { mockFindingSeeds } from './mockFindingSeeds';
 import { mockTableReading, mockTextReads } from './mockListRead';
 import { noted } from '../../src/ports/errorNotes';
+
+const noSearchHit = { status: 'none' as const, text: '', sources: [] };
 
 /** A test repository with a peer-change notification hook. */
 export type Announcing = Repository & { announce(kind: RecordKind, id: string): void };
@@ -343,10 +347,12 @@ export const mockAi = (opts: MockOptions = {}, repo?: Repository): AiService => 
       for (const finding of these) {
         const offset = sources.length;
         sources.push(...(finding.sources ?? []));
-        const first = String((finding.body ?? []).find((paragraph: string) => paragraph.trim()) ?? finding.title);
-        body.push(renderCited(parseCited(first).map((token) =>
-          typeof token === 'object' && 'cite' in token ? { cite: token.cite + offset } : token,
-        )));
+        const first: Cited = (finding.body ?? [])
+          .find((paragraph: Cited) => plainCited(paragraph).trim()) ?? finding.title;
+        const shifted = typeof first === 'string' ? first : cited(first.map((part) =>
+          typeof part !== 'string' && 'cite' in part && offset
+            ? { cite: part.cite + offset, before: part.before } : part));
+        body.push(renderPieces(shifted));
       }
       return { title: these[0].title, findings: these.map((f) => f.id), body, sources };
     });
@@ -390,11 +396,11 @@ export const mockAi = (opts: MockOptions = {}, repo?: Repository): AiService => 
     }
     const findings = await storedFindings(repo, i.dealId);
     const fs = findings.filter((f) => f.status === 'open');
-    // cited as a finding is: [n] after a sentence is the nth source
+    // The selected finding uses the same source order on the model wire.
     if (i.findingId) {
       const f = findings.find((x) => x.id === i.findingId);
       const asked = `Please confirm the position on: ${f?.title}.`;
-      const said = `${f?.title}. ${String(f?.body[0] || '')}`;
+      const said = `${f?.title}. ${renderPieces(f?.body[0] ?? '')}`;
       if (f) return { text: /question|draft/i.test(i.message) ? asked : said, sources: f.sources || [] };
     }
     if (!fs.length) return { text: `Nothing in the documents indexed for this deal answers “${i.message}” yet.`, sources: [] };
@@ -414,7 +420,7 @@ export const mockAi = (opts: MockOptions = {}, repo?: Repository): AiService => 
     if (/biggest|issues|outstanding|contradict/i.test(i.message)) return { text: `The findings that matter most: ${fs.slice(0, 3).map((f) => findingLink(f)).join('; ')}.`, sources: [] };
     const finding = fs[0];
     return {
-      text: `The closest support in the data room: ${findingText(finding, String(finding.body[0] || finding.title))}`,
+      text: `The closest support in the data room: ${plainCited(finding.body[0] ?? finding.title)}`,
       sources: (finding.sources || []).slice(0, 2),
     };
   });
@@ -449,10 +455,20 @@ export const mockAi = (opts: MockOptions = {}, repo?: Repository): AiService => 
     const words = (t: string) => new Set(indexWords(t).filter((w) => !GENERIC.has(w)));   // the index's words (#1220)
     const asked = words(i.questionText);
     const scored = (await storedFindings(repo, i.dealId)).filter((f) => f.status === 'open' && (f.sources || []).length)
-      .map((f) => ({ f, n: [...words(`${f.title} ${(f.body || []).join(' ')}`)].filter((w) => asked.has(w)).length })).sort((a, b) => b.n - a.n);
-    const hit = scored[0] && scored[0].n >= 1 && scored[0].n > (scored[1]?.n ?? 0) ? scored[0].f : null;
-    if (hit) { loadIntoStore(opts, hit.sources.map((x: any) => x.docId).filter(Boolean)); return { status: 'found' as const, text: `The documents bear on this: ${String(hit.body[0] || hit.title).replace(/\s*\[\d+\]/g, '')}`, sources: hit.sources.slice(0, 2) }; }
-    return { status: 'none' as const, text: '', sources: [] };
+      .map((finding) => {
+        const detail = (finding.body ?? []).map(plainCited).join(' ');
+        const matching = [...words(`${finding.title} ${detail}`)].filter((word) => asked.has(word));
+        return { finding, count: matching.length };
+      }).sort((left, right) => right.count - left.count);
+    const [best, runnerUp] = scored;
+    if (!best) return noSearchHit;
+    if (best.count <= (runnerUp?.count ?? 0)) return noSearchHit;
+    const hit = best.finding;
+    loadIntoStore(opts, hit.sources.map((source: Source) => source.docId).filter(Boolean));
+    const text = plainCited(hit.body[0] ?? hit.title).replace(/\s*\[\d+\]/g, '');
+    return {
+      status: 'found' as const, text: `The documents bear on this: ${text}`, sources: hit.sources.slice(0, 2),
+    };
   }); },
   // Stand-in for the model: reads headings the app's own rules do not know ("Lender query", "Sponsor reply", "Ref").
   layout: async (i) => { const g = await gate(opts, 'layout', () => {
@@ -681,7 +697,9 @@ export async function mockFirstPass(repo: Announcing, dealId: string, opts?: Moc
     const id = `f_${ulid()}`; const sample = MOCK_ITEMS.find((m) => m.finding === f.title); const item = sample && itemOf.get(key(sample.text));
     const data = {
       id, dealId, rev: 0, createdAt: now, updatedAt: now, title: f.title, workstream: f.workstream, status: 'open',
-      raisedAt: now, body: f.body, sources: withIds(opts, dealId, f.sources), origin: 'ai', note: '', reviewed: null,
+      raisedAt: now, body: citedParagraphsFromModel(f.body, f.sources.length),
+      sources: withIds(opts, dealId, f.sources),
+      origin: 'ai', note: '', reviewed: null,
       updated: false, ...(item ? { itemId: item } : {}),
     };
     const r = await settled(() => repo.transaction({

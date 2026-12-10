@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { citedFromModel } from '../../src/domain/cite';
 import { MemoryFailures } from '../adapters/failures';
 import { expectFencedEvidence, fenced, fencedPattern } from './fence';
 import {
@@ -567,7 +568,7 @@ describe('answers', () => {
     const s = setup(() => ({ text: 'No update. [^absent]', sources: [] }));
     await deal(s.repo);
     await finding(s.repo, 'f_1', 'Permit', {
-      origin: 'ai', body: ['See [2], [2019], and $[250]. [^1]'],
+      origin: 'ai', body: [['See [2], [2019], and $[250].', { cite: 1, before: ' ' }]],
       sources: [{ doc: SIDE.name, docId: SIDE.docId, loc: 'p. 1' }],
     });
     val(await s.ai.answer(ask('Is this still right?', { findingId: 'f_1' })));
@@ -1649,11 +1650,13 @@ const memoWrite = (call: Call) => call.prompt.includes('Write up this risk on th
 const memoDeal = { ...scaleMemoInput.deal, name: 'Sample transaction', counterparty: '' };
 const lockUp = {
   ...scaleMemoInput.findings.find(({ title }) => title.startsWith('Lock-up ratio'))!,
-  body: ['The draft uses a 1.25x ratio. [^1]'], sources: [{ doc: FA.name, loc: 'p. 14', docId: FA.docId }],
+  body: [['The draft uses a 1.25x ratio.', { cite: 1, before: ' ' }]],
+  sources: [{ doc: FA.name, loc: 'p. 14', docId: FA.docId }],
 };
 const testPeriod = {
   ...scaleMemoInput.findings.find(({ title }) => title.startsWith('Distribution test'))!,
-  body: ['The draft uses a six-month period. [^1]'], sources: [{ doc: TS.name, loc: 'p. 3', docId: TS.docId }],
+  body: [['The draft uses a six-month period.', { cite: 1, before: ' ' }]],
+  sources: [{ doc: TS.name, loc: 'p. 3', docId: TS.docId }],
 };
 const memoEvidence = new Map([lockUp, testPeriod].map((record) => [record.id, record]));
 const memoFindings = scaleMemoInput.findings.map((record) => memoEvidence.get(record.id) ?? record);
@@ -2264,7 +2267,10 @@ describe('the first pass', () => {
     const stored = await storedFindings(s.repo);
     // findings have no code
     expect(stored.map((f) => [f.title, f.status, f.origin, f.reviewed, f.sources.length, 'code' in f])).toEqual([['Lock-up ratio differs between the credit agreement and the term sheet', 'open', 'ai', null, 2, false], ['Debt sizing in the model departs from the term sheet', 'open', 'ai', null, 2, false]]);
-    expect(stored[0].body).toEqual(['The draft sets it at 1.25x. [^1]', 'The term sheet has 1.30x. [^2]']);
+    expect(stored[0].body).toEqual([
+      ['The draft sets it at 1.25x.', { cite: 1, before: ' ' }],
+      ['The term sheet has 1.30x.', { cite: 2, before: ' ' }],
+    ]);
     expect(stored[0].sources[1]).toEqual(quoted({ doc: TS.name, loc: 'p. 3', docId: TS.docId }));
     expect(stored[0].id).toMatch(/^f_[0-9A-Z]{26}$/);
     expect(stored[1].sources).toEqual([
@@ -2329,7 +2335,7 @@ describe('the first pass', () => {
       expect(s.calls.length).toBeGreaterThan(1);
       // asked again, with the reason
       expect(s.calls[1].prompt).toContain('Your last reply had a text over 29,490 characters');
-      expect(stored.map((f) => f.body)).toEqual([fits]);
+      expect(stored.map((f) => f.body)).toEqual([fits.map((paragraph) => citedFromModel(paragraph, 2))]);
     });
     it('a finding whose detail always runs over is not stored, cut or whole, its item left unsettled', async () => {
       let n = 0;
@@ -2616,7 +2622,8 @@ describe('the first pass', () => {
     await deal(f.repo);
     const p = val(await f.ai.firstPass('d1'));
     expect((await storedFindings(f.repo)).map((x) => [x.title, x.body, x.sources.length])).toEqual([['Capacity differs',
-      ['The memorandum says 100 MW. [^1] The model uses 90. [^2]'], 2]]);
+      [['The memorandum says 100 MW.', { cite: 1, before: ' ' }, ' The model uses 90.',
+        { cite: 2, before: ' ' }]], 2]]);
     expect(p.gaps).toEqual([{ title: 'An insurance advisor report covers the construction period' }]); expect(p.unsettled).toEqual(['b4']);                // the item that was cut off is not guessed at: it is asked again, and here never completes
     // what could be read was kept; only the cut item went round again, alone (parts.ts), and cut off even alone it
     // is not asked again; the item that needs other documents is looked for and settled once more, alone
@@ -2764,7 +2771,11 @@ describe('when something changes', () => {
     // marked, and not a word of it changed
     expect(await findingData(s.repo, f1)).toMatchObject({ updated: true,
       updatedWhy: 'Offtake termination notice.pdf arrived', status: 'open', reviewed: null,
-      body: ['The draft sets it at 1.25x. [^1]', 'The term sheet has 1.30x. [^2]'] });
+      body: [
+        ['The draft sets it at 1.25x.', { cite: 1, before: ' ' }],
+        ['The term sheet has 1.30x.', { cite: 2, before: ' ' }],
+      ],
+    });
     // a finding that still stands is left alone
     stands = true; recs.d1.push(doc(31, 'Offtake side letter.pdf', { summary: 'Side letter to the offtake agreement.' }));
     val(await s.repo.transaction({ writes: [{ kind: 'finding', id: f1, data: { ...(await findingData(s.repo, f1)), updated: false, updatedWhy: '' }, expectedRev: 2 }] }));

@@ -1,15 +1,23 @@
 import { z } from 'zod';
 
-const before = z.string().regex(/^\s*$/).optional();
+const before = z.string().regex(/^\s*$/).optional().describe('Whitespace owned by this citation');
 const numericAtom = z.strictObject({
-  cite: z.int().positive(),
-  spelling: z.string().regex(/^\d+$/).optional(),
+  cite: z.int().positive().describe('The one-based position of the cited source'),
+  spelling: z.string().regex(/^\d+$/).optional().describe('The original digits if they contain leading zeros'),
   before,
-}).refine(({ cite, spelling }) => spelling === undefined || Number(spelling) === cite);
+}).refine(({ cite, spelling }) => spelling === undefined || Number(spelling) === cite)
+  .describe('A citation to a source in the record');
 
-export const CitationAtom = z.union([numericAtom, z.strictObject({ absent: z.literal(true), before })]);
-const piece = z.union([z.string(), CitationAtom]);
-export const CitedInput = z.union([z.string(), z.array(piece)]);
+const absenceAtom = z.strictObject({
+  absent: z.literal(true).describe('Marks a statement that no evidence was found'),
+  before,
+}).describe('A marker of absent evidence');
+export const CitationAtom = z.union([numericAtom, absenceAtom]).describe('A citation or absence marker');
+const piece = z.union([z.string().describe('Literal text'), CitationAtom]).describe('Text or attached evidence');
+export const CitedInput = z.union([
+  z.string().describe('Literal text with no attached evidence'),
+  z.array(piece).describe('Ordered pieces of text and attached evidence'),
+]).describe('A literal paragraph or its annotated pieces');
 
 export type Piece = z.infer<typeof piece>;
 export type Cited = z.infer<typeof CitedInput>;
@@ -43,18 +51,33 @@ export function cited(pieces: readonly Piece[]): Cited {
   return out;
 }
 
-export const CitedValue = CitedInput.transform((value): Cited => typeof value === 'string' ? value : cited(value));
+export function canonicalCited(value: Cited): Cited {
+  return typeof value === 'string' ? value : cited(value);
+}
+
+export const CitedValue = CitedInput.transform(canonicalCited);
+export const CitedBody = z.array(CitedValue);
 
 export function plainCited(value: Cited): string {
   return typeof value === 'string' ? value : value.filter((part) => typeof part === 'string').join('');
 }
 
 export function sameCited(left: Cited, right: Cited): boolean {
-  const canonical = (value: Cited) => typeof value === 'string' ? value : cited(value);
-  return JSON.stringify(canonical(left)) === JSON.stringify(canonical(right));
+  return JSON.stringify(canonicalCited(left)) === JSON.stringify(canonicalCited(right));
 }
 
 export function piecesFitSources(value: Cited, sourceCount: number): boolean {
   return typeof value === 'string' || value.every((part) =>
     typeof part === 'string' || 'absent' in part || part.cite <= sourceCount);
+}
+
+/** Every numeric atom in a finding must name a source in that same record (#2062). */
+export function findingPiecesFitSources(body: readonly Cited[], sourceCount: number): boolean {
+  return body.every((paragraph) => piecesFitSources(paragraph, sourceCount));
+}
+
+/** Literal text and absence atoms do not bind the detail to a source list. */
+export function hasNumericFindingCitations(body: readonly Cited[]): boolean {
+  return body.some((paragraph) => typeof paragraph !== 'string'
+    && paragraph.some((part) => typeof part !== 'string' && 'cite' in part));
 }

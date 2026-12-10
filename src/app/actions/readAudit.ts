@@ -29,16 +29,18 @@ function recordIdOf(store: Store, dealId: string, kind: RecordKind, record: stri
 
 function auditText(state: State, kind: RecordKind, entry: AuditEntry): AuditEntry {
   if (kind === 'finding') {
-    return findingAuditText(entry, state.findings[entry.recordId]);
+    return findingAuditText(entry);
   }
   if (kind !== 'question') return entry;
   const { toCitation, fromCitation, ...event } = entry;
   const scope = () => citationScope(state.questions[entry.recordId]?.provenance);
-  if (entry.kind === 'response' && typeof entry.to === 'string') {
-    return { ...event, to: textForCitationScope(entry.to, toCitation ?? scope()) };
+  const response = entry.kind === 'response' ? entry.to : undefined;
+  if (typeof response === 'string') {
+    return { ...event, to: textForCitationScope(response, toCitation ?? scope()) };
   }
-  if (entry.kind === 'responseWithdrawn' && typeof entry.from === 'string') {
-    return { ...event, from: textForCitationScope(entry.from, fromCitation ?? scope()) };
+  const withdrawn = entry.kind === 'responseWithdrawn' ? entry.from : undefined;
+  if (typeof withdrawn === 'string') {
+    return { ...event, from: textForCitationScope(withdrawn, fromCitation ?? scope()) };
   }
   return entry;
 }

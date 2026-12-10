@@ -37,6 +37,7 @@
  *
  * Nothing here asks the person a question part-way: every call and every run ends with a result or a failure.
  */
+import { plainCited } from '../domain/citedValue';
 import { loggedResponse } from '../domain/importExport';
 import { estimateTokens } from './agentBudget';
 import { checklistWorkstream, workstreamOf } from '../domain/workstreams';
@@ -51,7 +52,7 @@ import { fencedCommand, fenceCodeReason, withFenceCodes } from './fenceCodes';
 import { rewordPrompt } from './rewordPrompt';
 import { verifyFindingPrompt } from './verifyFindingPrompt';
 import {
-  findingText, invalidMarkers, keepsPlaces, keepsSourcePlaces, markerProblem,
+  citedParagraphsFromModel, invalidMarkers, keepsPlaces, keepsSourcePlaces, markerProblem,
   parseCited, stripMarkers, renumberMarkers, splitCited,
 } from '../domain/cite';
 import {
@@ -1972,7 +1973,8 @@ export function nodeAi(o: AiOptions) {
     const raw = String(text ?? '');
     const unplaced = citations.flatMap((_citation, index) => renumber.has(index + 1) ? [] : [index + 1]);
     const invalid = invalidMarkers(raw, citations.length);
-    if (keepInvalid && invalid.length) {
+    const reportInvalid = keepInvalid && invalid.length > 0;
+    if (reportInvalid) {
       const problem = invalid.map(markerProblem).join(' ');
       keptFailure('citation markers', sent[0]?.dealId ?? '', problem);
     }
@@ -2084,7 +2086,7 @@ export function nodeAi(o: AiOptions) {
     findings: async (d) => (await live<Finding>('finding', d))
       ?.map((f) => ({
         id: f.id, title: String(f.title ?? ''), status: String(f.status ?? 'open'),
-        body: strings(f.body).map((paragraph) => findingText(f, paragraph)),
+        body: (f.body ?? []).map(plainCited),
       })) ?? null,
     questions: (d) => live('question', d),
     dealName: async (dealId) => {
@@ -2978,7 +2980,7 @@ export function nodeAi(o: AiOptions) {
   async function findingChatAbout(findingId: string, must: string[]): Promise<string> {
     const finding = await record<Finding>('finding', findingId);
     if (!finding) return '';
-    const about = findingAbout(finding.title, findingText(finding, finding.body.join(' ')));
+    const about = findingAbout(finding.title, finding.body.map(plainCited).join(' '));
     must.push(...finding.sources.map((source) => source.docId).filter((id): id is string => !!id));
     return about;
   }
@@ -3050,7 +3052,7 @@ export function nodeAi(o: AiOptions) {
         return fail({ kind: 'failed', message });
       }
       const r = await readReassessment({
-        page, title: f.title, original: findingText(f, f.body.join(' ')),
+        page, title: f.title, original: f.body.map(plainCited).join(' '),
         responses: responseLines(said), escalate: m.thorough, shown: said.map((q) => q.id),
       }, {
         clean: cleanDraftsOf(i.dealId), width, fit,
@@ -3559,15 +3561,15 @@ export function nodeAi(o: AiOptions) {
   }
   const sentOf = (dealId: string, docs: DocRecord[]): Sent[] => docs.map((rec) => ({ dealId, rec }));
   /** a finding as the checks see it; `closed`: a person closed it, and documents may bring that into question */
-  type Raised = Pick<Finding, 'id' | 'rev' | 'title' | 'body' | 'sources' | 'aiDetail'>
+  type Raised = Pick<Finding, 'id' | 'rev' | 'title' | 'body' | 'sources'>
     & { origin: Finding['origin'] | undefined; closed?: true };
   /** the stored fields of a finding that a sweep reads (#1739) */
   type FindingData = Pick<Finding, 'id' | 'title'>
-    & Partial<Pick<Finding, 'body' | 'sources' | 'status' | 'origin' | 'aiDetail'>>;
+    & Partial<Pick<Finding, 'body' | 'sources' | 'status' | 'origin'>>;
   function raisedFinding(finding: FindingData, rev: number): Raised {
-    const { id, title, origin, body = [], sources = [], aiDetail } = finding;
+    const { id, title, origin, body = [], sources = [] } = finding;
     const closed = finding.status === 'closed' ? { closed: true as const } : {};
-    return { id, rev, title, origin, body, sources, aiDetail, ...closed };
+    return { id, rev, title, origin, body, sources, ...closed };
   }
   /**
    * A re-check's reply on `sent`, listing fewer tracked changes while a refusal as too long can be met that way
@@ -3592,9 +3594,9 @@ export function nodeAi(o: AiOptions) {
   const foundFor = new Map<string, Promise<string[]>>();
   /** the documents the check agent chooses to read to find out whether a finding stands; none is picked for it */
   async function readsFor(
-    dealId: string, f: Pick<Raised, 'id' | 'title' | 'body' | 'origin' | 'sources' | 'aiDetail'>, model: string,
+    dealId: string, f: Pick<Raised, 'id' | 'title' | 'body' | 'origin' | 'sources'>, model: string,
   ): Promise<string[]> {
-    const text = `${f.title}. ${findingText(f, f.body.join(' '))}`;
+    const text = `${f.title}. ${f.body.map(plainCited).join(' ')}`;
     const run = { agent: checkAgent(agentKit, agentOpts), model, dealId, kept: keptCheck(dealId) };
     return findDocuments(run, { id: f.id, text });
   }
@@ -3642,7 +3644,7 @@ export function nodeAi(o: AiOptions) {
   async function verifyLook(
     dealId: string, f: Raised, model: string, docs: DocRecord[], responses: string, why?: Why,
   ): Promise<{ stands: boolean } | null> {
-    const ask = verifyFindingPrompt(f.title, findingText(f, f.body.join(' ')), responses, f.closed);
+    const ask = verifyFindingPrompt(f.title, f.body.map(plainCited).join(' '), responses, f.closed);
     const reply = await verifyAsk(sentOf(dealId, docs), model, ask, why);
     if (reply === undefined) {
       return null;
@@ -3655,7 +3657,7 @@ export function nodeAi(o: AiOptions) {
    * Nothing is picked by shared words (#1442). An agent that fails adds nothing; an unreachable service throws.
    */
   async function reassessPage(
-    dealId: string, f: Pick<Raised, 'id' | 'title' | 'body' | 'origin' | 'sources' | 'aiDetail'>, model: string,
+    dealId: string, f: Pick<Raised, 'id' | 'title' | 'body' | 'origin' | 'sources'>, model: string,
   ): Promise<DealDoc[]> {
     const found = await readsFor(dealId, f, model).catch((e: unknown) => {
       if (unreachable(e)) throw e;
@@ -3963,7 +3965,8 @@ export function nodeAi(o: AiOptions) {
       const data = {
         id, dealId, rev: 0, createdAt: now, updatedAt: now, title: f.title, status: 'open',
         workstream: f.workstream || checklistWorkstream(it), aiWorkstream: true,
-        raisedAt: now, body: f.body, sources: f.sources, origin: 'ai', note: '', reviewed: null, updated: false,
+        raisedAt: now, body: citedParagraphsFromModel(f.body, f.sources.length), sources: f.sources,
+        origin: 'ai', note: '', reviewed: null, updated: false,
         itemId: it.id, ...(same?.state === 'closed' ? { earlier: same.id } : {}),
       };
       const w = await o.repo.transaction({ writes: [{ kind: 'finding', id, data, expectedRev: null }], index: { dealId, add: [{ kind: 'finding', id }] } });

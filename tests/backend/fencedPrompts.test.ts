@@ -75,6 +75,6 @@ it('leaves a reassessed human finding\'s citation markers out of a risk write-up
   const finding = { title: 'Rate', body: ['The rate is 5%. [^1]'], origin: 'human', sources: src };
   const none = { high: null, medium: null, low: null };
   const asked = (f: object) => riskWriteUpPrompt('High', none, [f as typeof finding], 100);
-  expect(asked({ ...finding, aiDetail: true })).not.toContain('[^1]');
+  expect(asked({ ...finding, body: [['The rate is 5%.', { cite: 1, before: ' ' }]] })).not.toContain('[^1]');
   expect(asked(finding)).toContain('[^1]');
 });

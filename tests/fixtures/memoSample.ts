@@ -1,10 +1,17 @@
 // A made-up deal's memo, for the tests of the memo document: eight open findings rated, one closed, four questions and 162 checklist items.
+import { citedFromModel } from '../../src/domain/cite';
 import { memoContent, type Rating } from '../../src/domain/memo';
 import { Deal, Finding, Question } from '../../src/domain/model';
 const D = 'd_01HZZZZZZZZZZZZZZZZZZZZZZZ'; const AT = '2026-11-01T10:00:00.000Z';
 const deal = Deal.parse({ id: D, rev: 1, createdAt: AT, updatedAt: AT, name: 'Project Southridge', counterparty: 'Southridge Solar Holdings LLC', product: 'Construction-to-term loan', sector: 'Solar', technology: 'Storage' });
 let k = 10; const fid = () => `f_01HZZZZZZZZZZZZZZZZZZZZZ${k++}`;
-const F = (title: string, ws: string, body: string, src: [string, string][], more: Partial<Finding> = {}) => Finding.parse({ id: fid(), dealId: D, rev: 1, createdAt: AT, updatedAt: AT, title, workstream: ws, raisedAt: AT, origin: 'ai', body: [body], sources: src.map(([doc, loc], i) => ({ doc, loc, docId: `doc_${doc.length}${i}` })), ...more });
+function F(title: string, workstream: string, body: string, places: [string, string][], more: Partial<Finding> = {}) {
+  const sources = places.map(([doc, loc], index) => ({ doc, loc, docId: `doc_${doc.length}${index}` }));
+  return Finding.parse({
+    id: fid(), dealId: D, rev: 1, createdAt: AT, updatedAt: AT, title, workstream, raisedAt: AT,
+    origin: 'ai', body: [citedFromModel(body, sources.length)], sources, ...more,
+  });
+}
 const fs_ = [
   F('Base case energy yield is above what the technical advisor supports', 'Technical',
     'The technical advisor supports a P50 yield of 2,010 kWh/kWp. [^1] The base case uses 2,085 '
