@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { processDeadlines } from '../setup/processDeadlines';
 import { processTimeout } from '../deadlines';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -31,5 +32,5 @@ it('leaves out the files PUNCHLIST_EXCLUDE_TESTS names, in a gate run with proje
   }
 }, processTimeout); // three child Vitest runs, each with its own start-up
 
-vi.setConfig({ testTimeout: processTimeout });
+vi.setConfig(processDeadlines('testTimeout'));
 export const keepDefaultDeadlines = true;

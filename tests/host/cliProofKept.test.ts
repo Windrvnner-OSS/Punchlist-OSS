@@ -1,6 +1,7 @@
 // @vitest-environment node
 // The proof (#1739), an edit kept aside: a log adopted from a file, saved over while the app updated it, comes back at
 // the next update; a row that reads like two others is placed by choice.
+import { processDeadlines } from '../setup/processDeadlines';
 import { createHash } from 'node:crypto';
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
@@ -22,7 +23,7 @@ afterAll(async () => {
   await stopHostsUnder(root);
   rmSync(program.dir, { recursive: true, force: true });
   rmSync(root, { recursive: true, force: true });
-});
+}, processTimeout);
 
 const sha = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
 const TWICE = 'Is the lease assignable?';
@@ -81,7 +82,7 @@ test('a kept edit on a row that reads like two others is placed where the person
   const asked = await until('the kept edit to ask where it goes', async () => {
     await pc.json('log', '--retry', '--deal', '1');
     return pc.json('log', '--deal', '1');
-  }, (result) => result.body?.data?.needsPlacing?.length > 0, 120);
+  }, (result) => result.body?.data?.needsPlacing?.length > 0);
   const [ask] = asked.body.data.needsPlacing;
   expect(ask).toMatchObject({ text: TWICE, rows: [{ row: 12 }, { row: 13 }] });
   const placed = done(await pc.json('place', 'edits', '--choices', JSON.stringify([{ file: ask.file, hash: ask.hash,
@@ -94,5 +95,5 @@ test('a kept edit on a row that reads like two others is placed where the person
   expect(done(await pc.json('log', '--deal', '1')).needsPlacing).toEqual([]);
 }, processTimeout);
 
-vi.setConfig({ testTimeout: processTimeout, hookTimeout: processTimeout });
+vi.setConfig(processDeadlines('testTimeout', 'hookTimeout'));
 export const keepDefaultDeadlines = true;

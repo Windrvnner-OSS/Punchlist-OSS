@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { processDeadlines } from '../setup/processDeadlines';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -51,5 +52,5 @@ it('keeps the saved folder generation while a refused replacement waits for roll
 }, processTimeout);
 
 
-vi.setConfig({ testTimeout: processTimeout });
+vi.setConfig(processDeadlines('testTimeout'));
 export const keepDefaultDeadlines = true;

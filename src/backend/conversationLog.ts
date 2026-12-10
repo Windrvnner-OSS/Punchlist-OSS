@@ -1,3 +1,4 @@
+import { diskFull } from './repositoryFailures';
 /**
  * Conversations kept in the synced folder, so a person who starts one at the office picks it up at home.
  *
@@ -17,7 +18,7 @@
 import type { Folder } from './logRepository';
 import { samePerson } from '../domain/names';
 import type { ConversationStore, KeptMessage } from '../ports';
-import { errorText, failedAs, ok, fail, type Failure, type Result } from '../domain/result';
+import { errorChainText, errorText, failedAs, ok, fail, type Failure, type Result } from '../domain/result';
 import { decodeSuggested, type SuggestedEntry } from '../domain/suggested';
 import { missingCopiedFact } from '../domain/suggestionPair';
 import { suggestionLog, type SuggestionLine } from './conversationLogSuggestions';
@@ -96,7 +97,7 @@ const same = (a: KeptMessage, b: KeptMessage) => canon(a) === canon(b);
 /** The shared folder refused a line: full, or out of reach with the text of what was thrown (#1646). */
 function notShared(error: unknown) {
   if ((error as { code?: string } | null)?.code === 'ENOSPC') {
-    return fail({ kind: 'storageFull' as const, message: 'The disk is full' });
+    return fail(diskFull(error));
   }
   return failedAs('unreachable', 'The Punchlist folder could not be written', error);
 }
@@ -114,7 +115,7 @@ function loaded<Value>(refresh: () => void, read: () => Value): Result<Value> {
 /** this PC's copy could not be written: for want of room (`reason: 'diskFull'`, said as that) or for another cause */
 function copyNotWritten(error: unknown): Failure {
   if ((error as { code?: string } | null)?.code === 'ENOSPC') {
-    return { kind: 'failed', message: 'The disk is full', reason: 'diskFull' };
+    return { kind: 'failed', message: 'The disk is full', reason: 'diskFull', cause: errorChainText(error) };
   }
   return { kind: 'failed', message: `This PC’s copy of the conversation could not be written: ${errorText(error)}` };
 }

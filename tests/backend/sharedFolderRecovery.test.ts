@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import { processDeadlines } from '../setup/processDeadlines';
 import path from 'node:path';
 import { nodeFolder } from '../../src/backend/nodeFolder';
 import { WriterFlushes } from '../../src/backend/publishedBytes';
@@ -475,5 +476,5 @@ it('blocks a needs-flush name until retirement after a different physical copy p
   expect(read).toHaveBeenCalledWith(target);
 });
 
-vi.setConfig({ testTimeout: processTimeout });
+vi.setConfig(processDeadlines('testTimeout'));
 export const keepDefaultDeadlines = true;

@@ -1,5 +1,6 @@
 // Dates written into an .xlsx log as real dates, in the column's own date format: text
 // such as "2026-11-12" would not sort or filter as a date in Excel.
+import { processDeadlines } from '../setup/processDeadlines';
 import { describe, it, expect, vi } from 'vitest';
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
 import { execFileSync } from 'node:child_process';
@@ -61,5 +62,5 @@ describe('a date written into an .xlsx log', () => {
   }, processTimeout);
 });
 
-vi.setConfig({ testTimeout: processTimeout });
+vi.setConfig(processDeadlines('testTimeout'));
 export const keepDefaultDeadlines = true;

@@ -1,6 +1,7 @@
 // @vitest-environment node
 // Two PCs sharing one deal's checks, end to end on the real backend (docs/architecture.md, Checks, and how PCs share them): each PC indexes
 // its own copy of the data room and syncs its own folder; a link stands in for OneDrive; the model is a stand-in.
+import { processDeadlines } from '../setup/processDeadlines';
 import { describe, it, expect, afterAll, vi } from 'vitest';
 import { control, SERVICE } from '../../src/control';
 import fs from 'node:fs';
@@ -15,10 +16,9 @@ import { withStopSignal } from '../../src/backend/signInToken';
 import { roundOfWork } from '../../src/backend/roundsObserver';
 import { isAgentAsk, itemsIn } from '../backend/reviewKit';
 import { noted } from '../../src/ports/errorNotes';
-import { processTimeout } from '../deadlines';
 import { deferred } from '../fixtures/deferred';
 
-vi.setConfig({ testTimeout: processTimeout, hookTimeout: processTimeout });
+vi.setConfig(processDeadlines('testTimeout', 'hookTimeout'));
 /** the sample size a round started with this control file carries */
 const SAMPLE = { percent: control.limits.samplePercent, least: control.limits.sampleLeast };
 

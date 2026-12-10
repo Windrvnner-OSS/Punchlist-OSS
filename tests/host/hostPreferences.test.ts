@@ -25,10 +25,10 @@ test('a failed preference write preserves the committed value and does not notif
   preferences.watch?.(observed);
   expect(await preferences.write('prefs', { model: 'fast' })).toMatchObject({ ok: true });
   const write = vi.spyOn(files, 'write').mockImplementationOnce(() => {
-    throw Object.assign(new Error('No room'), { code: 'ENOSPC' });
+    throw Object.assign(new Error('preference volume refused the replacement blocks'), { code: 'ENOSPC' });
   });
   expect(await preferences.write('prefs', { model: 'thorough' })).toMatchObject({
-    ok: false, error: { kind: 'storageFull' },
+    ok: false, error: { kind: 'storageFull', cause: 'preference volume refused the replacement blocks' },
   });
   expect(preferences.read('prefs')).toEqual({ model: 'fast' });
   expect(JSON.parse(files.read('preferences.json')!)).toEqual({ prefs: { model: 'fast' } });

@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { processDeadlines } from '../setup/processDeadlines';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -132,5 +133,5 @@ it.each(cases)('starts the first pass after the lookup ends (%s)', async (end) =
   }
 }, processTimeout);
 
-vi.setConfig({ testTimeout: processTimeout });
+vi.setConfig(processDeadlines('testTimeout'));
 export const keepDefaultDeadlines = true;

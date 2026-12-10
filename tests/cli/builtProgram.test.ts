@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { processDeadlines } from '../setup/processDeadlines';
 import { execFile, spawn } from 'node:child_process';
 import { closeSync, existsSync, mkdirSync, openSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
@@ -283,5 +284,5 @@ test('--version works beside other words and flags', async () => {
   expect(result).toMatchObject({ code: 0, stdout: `${manifest.version}\n`, stderr: '' });
 }, processTimeout);
 
-vi.setConfig({ testTimeout: processTimeout, hookTimeout: processTimeout });
+vi.setConfig(processDeadlines('testTimeout', 'hookTimeout'));
 export const keepDefaultDeadlines = true;

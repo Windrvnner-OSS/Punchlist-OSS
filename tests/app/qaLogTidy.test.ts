@@ -1,6 +1,7 @@
 // A Q&A log update whose working files are held by another program as it tidies up (a sync client uploading the new
 // version, say) is still a save: it says so, records what it wrote, and the files left behind go at a later update.
 // The app's Store on the real log files code, a CSV log of 2,000 questions in a temporary folder; the lock is a stand-in.
+import { processDeadlines } from '../setup/processDeadlines';
 import { processTimeout } from '../deadlines';
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
@@ -172,5 +173,5 @@ describe('a Q&A log update while responses are typed in the app (#40)', () => {
   }, processTimeout);
 });
 
-vi.setConfig({ testTimeout: processTimeout });
+vi.setConfig(processDeadlines('testTimeout'));
 export const keepDefaultDeadlines = true;

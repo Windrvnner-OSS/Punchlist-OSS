@@ -1,6 +1,7 @@
 // @vitest-environment node
 // The proof for very long deal-folder paths: a document nested past what Windows' older programs open (260
 // characters for the whole path) is added, indexed, read, searched, cited and converted like any other.
+import { processDeadlines } from '../setup/processDeadlines';
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { afterAll, beforeAll, expect, test, vi } from 'vitest';
@@ -27,7 +28,7 @@ afterAll(async () => {
   await stopHostsUnder(root);
   rmSync(program.dir, { recursive: true, force: true });
   rmSync(root, { recursive: true, force: true });
-});
+}, processTimeout);
 
 /** Windows opens a path past 260 characters only in its extended form; this is how the fixture itself is written. */
 const extended = (file: string) => (process.platform === 'win32' ? `\\\\?\\${path.resolve(file)}` : file);
@@ -80,5 +81,5 @@ office('the workbook under a long path is converted and read by sheet', async ()
   expect(sheet).toMatchObject({ sheet: 'Q&A', rowCount: 6, columnCount: 3 });
 }, processTimeout);
 
-vi.setConfig({ testTimeout: processTimeout, hookTimeout: processTimeout });
+vi.setConfig(processDeadlines('testTimeout', 'hookTimeout'));
 export const keepDefaultDeadlines = true;

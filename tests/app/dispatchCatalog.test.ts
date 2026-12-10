@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { processDeadlines } from '../setup/processDeadlines';
 import { expect, test, vi } from 'vitest';
 import { CHECK_RUNNING } from '../../src/app/actions/checkEverything';
 import type { ActionOutcome } from '../../src/app/dispatchCatalog';
@@ -481,5 +482,5 @@ test('an occupied import key leaves the other submission identity available', as
   }, (options) => seedHeaders(options, ['Project Import'], 1), repo.services);
 }, processTimeout);
 
-vi.setConfig({ testTimeout: processTimeout });
+vi.setConfig(processDeadlines('testTimeout'));
 export const keepDefaultDeadlines = true;

@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { processDeadlines } from '../setup/processDeadlines';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -246,5 +247,5 @@ it.skipIf(!hasOffice || !hasImpress())('returns styled converted pages that surv
   for (const view of views) expect(fs.existsSync(view.path)).toBe(false);
 }, processTimeout);
 
-vi.setConfig({ testTimeout: processTimeout });
+vi.setConfig(processDeadlines('testTimeout'));
 export const keepDefaultDeadlines = true;

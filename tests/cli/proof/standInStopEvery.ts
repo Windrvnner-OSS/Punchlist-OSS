@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { appendFileSync, existsSync, writeFileSync } from 'node:fs';
-import { processWait } from '../../deadlines';
+import { processTimeout } from '../../deadlines';
 
 export { standInScript } from './standInHold';
 
@@ -35,7 +35,8 @@ export function observeProofPending(sidecar: string, entries: unknown[]) {
     fs.renameSync(root + '/publishing', root + '/published');
     release();
   `;
-  execFileSync(process.execPath, ['-e', watch, root, sidecar], { timeout: processWait.timeout, stdio: 'ignore' });
+  // The test owns the named wait and releases this watcher. Its timeout is only a backstop if the test dies.
+  execFileSync(process.execPath, ['-e', watch, root, sidecar], { timeout: processTimeout, stdio: 'ignore' });
   writeFileSync(`${root}/continued`, '');
 }
 

@@ -2,6 +2,7 @@
 // log's name and the archive refused a copy of it, comes back at the next update: cell by cell, against the
 // archive copy it was made from. The app's Store on the real log files code, a CSV log of 2,000 questions in a temporary
 // folder; the other people's saves and the archive's refusal are stand-ins.
+import { processDeadlines } from '../setup/processDeadlines';
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
 import { trackPaths } from '../backend/openedPaths';
@@ -21,10 +22,9 @@ import { prepareImport, suggestMapping } from '../../src/domain/importExport';
 import { nodeQaLogs } from '../../src/backend/qaLogs';
 import { asideFixtureName } from '../backend/qaLogWorkingFiles';
 import { fail } from '../../src/domain/result';
-import { processTimeout } from '../deadlines';
 
 // Real-disk or process tests: a loaded CI shard can pass vitest's 5 s default (docs/development.md).
-vi.setConfig({ testTimeout: processTimeout, hookTimeout: processTimeout });
+vi.setConfig(processDeadlines('testTimeout', 'hookTimeout'));
 
 let t = 0; const clock = { now: () => new Date(Date.UTC(2026, 10, 17, 10, 0, 0, t++)).toISOString() };
 let seq = 0; const ids = { next: (p: string) => `${p}_01HZZZZZZZZZZZZZZZZ${String(seq++).padStart(7, '0')}` };

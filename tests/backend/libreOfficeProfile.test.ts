@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { processDeadlines } from '../setup/processDeadlines';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -7,10 +8,9 @@ import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { endLeftovers, holdFolder, processesUsing } from '../../src/backend/libreOfficeProfile';
 import { makeZombie } from './zombieProcess';
-import { processTimeout } from '../deadlines';
 
 // Real-disk or process tests: a loaded CI shard can pass vitest's 5 s default (docs/development.md).
-vi.setConfig({ testTimeout: processTimeout, hookTimeout: processTimeout });
+vi.setConfig(processDeadlines('testTimeout', 'hookTimeout'));
 
 const roots: string[] = [];
 const children: ChildProcess[] = [];

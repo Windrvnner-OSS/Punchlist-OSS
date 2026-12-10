@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { processDeadlines } from '../setup/processDeadlines';
 import { describe, it, expect, afterAll, vi } from 'vitest';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -6,10 +7,9 @@ import path from 'node:path';
 import { CsvCells } from '../../src/domain/csvCells';
 import { parseCsv } from '../../src/domain/sheets';
 import { eachCsvCell } from '../../src/backend/csvFile';
-import { processTimeout } from '../deadlines';
 
 // Real-disk or process tests: a loaded CI shard can pass vitest's 5 s default (docs/development.md).
-vi.setConfig({ testTimeout: processTimeout, hookTimeout: processTimeout });
+vi.setConfig(processDeadlines('testTimeout', 'hookTimeout'));
 
 const roots: string[] = [];
 afterAll(() => {

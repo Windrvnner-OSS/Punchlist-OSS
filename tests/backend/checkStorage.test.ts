@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { processDeadlines } from '../setup/processDeadlines';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -272,5 +273,5 @@ it('uses the current documents for cached check status and defers the end notice
   }
 });
 
-vi.setConfig({ testTimeout: processTimeout });
+vi.setConfig(processDeadlines('testTimeout'));
 export const keepDefaultDeadlines = true;

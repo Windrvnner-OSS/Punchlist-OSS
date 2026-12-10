@@ -1,6 +1,7 @@
 // @vitest-environment node
 // Documents that arrive in a data room after the deal was indexed, end to end on the composed backend with real
 // folders and the stand-in model: a check finds them, a scan finds them, and the timer finds them.
+import { processDeadlines } from '../setup/processDeadlines';
 import { processTimeout } from '../deadlines';
 import { describe, it, expect, afterAll, vi } from 'vitest';
 import fs from 'node:fs';
@@ -275,5 +276,5 @@ describe('documents added to a data room after it was indexed', () => {
   }, processTimeout);
 });
 
-vi.setConfig({ testTimeout: processTimeout, hookTimeout: processTimeout });
+vi.setConfig(processDeadlines('testTimeout', 'hookTimeout'));
 export const keepDefaultDeadlines = true;

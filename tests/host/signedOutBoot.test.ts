@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { processDeadlines } from '../setup/processDeadlines';
 import { afterEach, expect, test, vi } from 'vitest';
 import { StandInService } from '../../src/backend/service';
 import { tokenHolder } from '../../src/backend/signInToken';
@@ -113,5 +114,5 @@ test('listing models for the session waits for a saved sign-in\'s renewal instea
   expect((await listing).models.length).toBeGreaterThan(0);
 });
 
-vi.setConfig({ testTimeout: processTimeout });
+vi.setConfig(processDeadlines('testTimeout'));
 export const keepDefaultDeadlines = true;

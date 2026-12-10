@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { processDeadlines } from '../setup/processDeadlines';
 import { processTimeout } from '../deadlines';
 import { writeFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -105,5 +106,5 @@ test.each(cases)('$provider $api handles connector and reply failures through th
   }
 }, processTimeout);
 
-vi.setConfig({ testTimeout: processTimeout });
+vi.setConfig(processDeadlines('testTimeout'));
 export const keepDefaultDeadlines = true;

@@ -2,6 +2,7 @@
 // #2009: a host that is stopping ends an index run at the next file. Every file read before it stays indexed, the file
 // being read finishes its read (no read is cut and kept as "no text"), nothing new starts, and the next host goes on
 // from where the run stopped.
+import { processDeadlines } from '../setup/processDeadlines';
 import { afterAll, expect, it, vi } from 'vitest';
 import path from 'node:path';
 import fs from 'node:fs';
@@ -79,5 +80,5 @@ it('a stop returns the reads and starts of a command while a conversion is still
   expect(held.calls).toHaveLength(HELD_AT);
 }, processTimeout);
 
-vi.setConfig({ testTimeout: processTimeout, hookTimeout: processTimeout });
+vi.setConfig(processDeadlines('testTimeout', 'hookTimeout'));
 export const keepDefaultDeadlines = true;

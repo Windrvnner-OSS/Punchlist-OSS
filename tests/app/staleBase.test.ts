@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { processDeadlines } from '../setup/processDeadlines';
 import { expect, test, vi } from 'vitest';
 import { createCatalogSession } from '../../src/app/dispatchCatalog';
 import { pdf } from '../backend/docsKit';
@@ -148,5 +149,5 @@ test('a deal edit with an old base is refused as changed elsewhere, and a curren
   }, async (options) => { input = await seed(options); });
 }, processTimeout);
 
-vi.setConfig({ testTimeout: processTimeout });
+vi.setConfig(processDeadlines('testTimeout'));
 export const keepDefaultDeadlines = true;

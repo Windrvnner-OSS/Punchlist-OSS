@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { processDeadlines } from '../setup/processDeadlines';
 import { it, expect, vi } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -198,5 +199,5 @@ it('the listing is in a fixed order and holds every file but the housekeeping on
     ['.hidden', 'B/x.csv', 'a.csv', 'b/10.csv', 'b/2.csv', 'c/d/e.csv', 'z/empty.csv']);
 });
 
-vi.setConfig({ testTimeout: processTimeout });
+vi.setConfig(processDeadlines('testTimeout'));
 export const keepDefaultDeadlines = true;

@@ -1,5 +1,6 @@
 // Writing into awkward .xlsx logs: what Excel would hide, misread or report as broken
 // is either written so it shows, or refused; a refusal saves nothing, which is better than a log that is wrong.
+import { processDeadlines } from '../setup/processDeadlines';
 import { describe, it, expect, vi } from 'vitest';
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
 import { execFileSync } from 'node:child_process';
@@ -159,5 +160,5 @@ describe.skipIf(!has)('more .xlsx shapes', () => {
   }, processTimeout);
 });
 
-vi.setConfig({ testTimeout: processTimeout });
+vi.setConfig(processDeadlines('testTimeout'));
 export const keepDefaultDeadlines = true;

@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process';
+import { processDeadlines } from '../setup/processDeadlines';
 import { once } from 'node:events';
 import { closeSync, cpSync, mkdtempSync, mkdirSync, openSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
@@ -7,7 +8,7 @@ import { processTimeout } from '../deadlines';
 import { deadlineCredits } from '../setup/deadlineRunner';
 import { writeVitestProjectFixture } from './vitestProjectFixture';
 
-vi.setConfig({ testTimeout: processTimeout, hookTimeout: processTimeout });
+vi.setConfig(processDeadlines('testTimeout', 'hookTimeout'));
 
 async function runShard(root: string, gate: string) {
   const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('VITEST')));
@@ -25,6 +26,28 @@ async function runShard(root: string, gate: string) {
   const output = readFileSync(logPath, 'utf8');
   expect(signal, output).toBeNull();
   return { status, output };
+}
+
+function writeHookCases(folder: string) {
+  writeFileSync(path.join(folder, 'around.test.ts'), `
+    import { aroundAll as wrapSuite, aroundEach as wrapTest, test } from 'vitest';
+    wrapSuite(async (run) => run(), 33_000);
+    wrapTest(async (run) => run(), 44_000);
+    test('padded around hooks', () => {});
+  `);
+  writeFileSync(path.join(folder, 'teardown.test.ts'), `
+    import { afterAll as finish, afterEach, expect, test, TestRunner } from 'vitest';
+    finish(() => console.log('PADDED AFTER ALL RAN'), 33_000);
+    afterEach(() => console.log('PADDED AFTER EACH RAN'), 44_000);
+    test('teardown metadata probe', ({ task }) => {
+      const hooks = TestRunner.getSuiteHooks(task.suite ?? task.file);
+      for (const kind of ['afterAll', 'afterEach']) {
+        expect(hooks[kind]).toHaveLength(1);
+        expect(Object.getOwnPropertySymbols(hooks[kind][0])).toEqual([]);
+      }
+      console.log('TEARDOWN METADATA CHECKED');
+    });
+  `);
 }
 
 function writeCases(folder: string) {
@@ -55,10 +78,17 @@ function writeCases(folder: string) {
     vi.setConfig({ testTimeout: 60_001 });
     test('listed file with the wrong budget', () => { console.log('WRONG BUDGET BODY RAN'); });
   `);
+  writeFileSync(path.join(folder, 'officeCheck.test.ts'), `
+    import { test, vi } from 'vitest';
+    const configure = vi.setConfig;
+    configure({ testTimeout: 60_000 });
+    test('listed literal', () => { console.log('LISTED LITERAL BODY RAN'); });
+  `);
   writeFileSync(path.join(folder, 'deadlineRunner.test.ts'), `
     import { beforeAll, expect, test, vi } from 'vitest';
     import { processTimeout } from '../deadlines';
-    vi.setConfig({ testTimeout: processTimeout, hookTimeout: processTimeout });
+    import { processDeadlines } from '../setup/processDeadlines';
+    vi.setConfig(processDeadlines('testTimeout', 'hookTimeout'));
     beforeAll(() => {});
     test('good sibling', ({ task }) => {
       expect(task.timeout).toBe(processTimeout);
@@ -68,13 +98,14 @@ function writeCases(folder: string) {
   writeFileSync(path.join(folder, 'vitestExclude.test.ts'), `
     import { describe, expect, test, vi } from 'vitest';
     import { processTimeout } from '../deadlines';
+    import { processDeadlines } from '../setup/processDeadlines';
     describe('mixed file', () => {
       test('CLI baseline', ({ task }) => { expect(task.timeout).toBe(4_999); });
       test('keeps its explicit process deadline', ({ task }) => {
         expect(task.timeout).toBe(processTimeout);
       }, processTimeout);
     });
-    vi.setConfig({ testTimeout: processTimeout });
+    vi.setConfig(processDeadlines('testTimeout'));
     export const keepDefaultDeadlines = true;
   `);
 }
@@ -88,10 +119,18 @@ test('the real shard rejects collected deadlines without running the file or rej
     mkdirSync(folder, { recursive: true });
     cpSync('tests/fixtures/deadline-gate', path.join(root, 'tests/fixtures/deadline-gate'), { recursive: true });
     writeCases(folder);
+    writeHookCases(folder);
     const gate = path.join(root, 'out/gate/probe');
     mkdirSync(gate, { recursive: true });
     const { status, output } = await runShard(root, gate);
     expect(output).toContain('GOOD SIBLING RAN');
+    expect(output).toContain('aroundAll #1: hook timeout 33000 ms');
+    expect(output).toContain('aroundEach #1: hook timeout 44000 ms');
+    expect(output).toContain('TEARDOWN METADATA CHECKED');
+    expect(output).toContain('PADDED AFTER ALL RAN');
+    expect(output).toContain('PADDED AFTER EACH RAN');
+    expect(output).toContain('officeCheck.test.ts: unauthorized file-scope testTimeout 60000 ms');
+    expect(output).not.toContain('LISTED LITERAL BODY RAN');
     expect(output).not.toContain('PADDED BODY RAN');
     expect(output).not.toContain('WRONG BUDGET BODY RAN');
     expect(output).toContain('checkReadability.test.ts: unauthorized file-scope testTimeout 60001 ms');
@@ -137,4 +176,7 @@ test('held credits are exact and reset for each file collection', () => {
   expect(credit('test', 60_000)).toBe(true);
   expect(credit('test', 60_000)).toBe(false);
   expect(deadlineCredits(name)('test', 60_000)).toBe(true);
+  const processCredit = deadlineCredits('tests/backend/presentSourcesDispatch.test.ts');
+  expect(processCredit('test', processTimeout + 1)).toBe(false);
+  expect(processCredit('test', processTimeout)).toBe(true);
 });

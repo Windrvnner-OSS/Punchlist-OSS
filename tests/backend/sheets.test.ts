@@ -1,4 +1,5 @@
 // Spreadsheets read and written through LibreOffice, the one tool the app uses for every spreadsheet format.
+import { processDeadlines } from '../setup/processDeadlines';
 import { describe, it, expect, vi } from 'vitest';
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
 import { execFileSync } from 'node:child_process';
@@ -205,5 +206,5 @@ describe.skipIf(!has)('spreadsheets through LibreOffice', () => {
   }, processTimeout);
 });
 
-vi.setConfig({ testTimeout: processTimeout });
+vi.setConfig(processDeadlines('testTimeout'));
 export const keepDefaultDeadlines = true;

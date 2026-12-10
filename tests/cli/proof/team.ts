@@ -2,9 +2,8 @@
 import { mkdirSync } from 'node:fs';
 import path from 'node:path';
 import { expect, vi } from 'vitest';
-import { processWait } from '../../deadlines';
 import { pdf, put } from '../../e2e/kit';
-import { profile, type Run } from './program';
+import { profile, proofWait, type Run } from './program';
 
 export type Pc = ReturnType<typeof profile>;
 type Json = Run & { body: { ok: boolean; data: any; error?: { code: string; message: string } } };
@@ -37,7 +36,7 @@ export async function startTeam(pc: Pc, root: string, vdr: string, files = 3, de
     expect(status.deal?.stage, 'deal folders to finish indexing').toBe('ready');
     expect(status.indexing?.files, 'number of indexed files').toBe(files);
     return status;
-  }, { ...processWait, interval: 500, message: 'the data room folders to be read' });
+  }, proofWait('the data room folders to be read'));
 }
 
 /** Run a big action as a script does: it waits for approval (exit 3 and a receipt), then `--approve` finishes it. */

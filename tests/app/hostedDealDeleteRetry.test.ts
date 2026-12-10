@@ -1,4 +1,5 @@
 import { expect, test, vi } from 'vitest';
+import { processDeadlines } from '../setup/processDeadlines';
 import { createCatalogSession } from '../../src/app/dispatchCatalog';
 import { Operation } from '../../src/domain/model';
 import { fail, resultValue } from '../../src/domain/result';
@@ -65,5 +66,5 @@ test.each(['typeName', 'approve'] as const)(
   processTimeout,
 );
 
-vi.setConfig({ testTimeout: processTimeout });
+vi.setConfig(processDeadlines('testTimeout'));
 export const keepDefaultDeadlines = true;

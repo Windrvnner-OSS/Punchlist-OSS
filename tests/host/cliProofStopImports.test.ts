@@ -2,6 +2,7 @@
 // The proof (#2009), imports and checks that are interrupted: for each, its model call is held, the person closes the
 // command's terminal, and then the same command runs again and works, the work finished before is kept, the failure
 // log holds no stop, and `stop host` completes.
+import { processDeadlines } from '../setup/processDeadlines';
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import path from 'node:path';
 import { afterAll, beforeAll, expect, test, vi } from 'vitest';
@@ -27,7 +28,7 @@ afterAll(async () => {
   await stopHostsUnder(root);
   rmSync(program.dir, { recursive: true, force: true });
   rmSync(root, { recursive: true, force: true });
-});
+}, processTimeout);
 
 const CHECKLIST = [
   'Section: Legal',
@@ -134,5 +135,5 @@ office('stop host completes after the interrupted imports and checks', async () 
   expect(done(await pc.json('stop', 'host'))).toEqual({ host: 'stopped' });
 });
 
-vi.setConfig({ testTimeout: processTimeout, hookTimeout: processTimeout });
+vi.setConfig(processDeadlines('testTimeout', 'hookTimeout'));
 export const keepDefaultDeadlines = true;

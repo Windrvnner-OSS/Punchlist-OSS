@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { processDeadlines } from '../setup/processDeadlines';
 import { readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -64,7 +65,6 @@ test('killing the caller after the journal barrier leaves one durable edit and o
     options.clean();
   }
 }, processTimeout);
-
 test.each(['hold', 'refuse'])('interrupted journal work stays retryable after %s', async (mode) => {
   const options = fixture();
   const input = await seed(options);
@@ -525,5 +525,5 @@ test.each(['shutdown', 'switch', 'rollback'] as const)(
   },
   processTimeout,
 );
-vi.setConfig({ testTimeout: processTimeout, hookTimeout: processTimeout });
+vi.setConfig(processDeadlines('testTimeout', 'hookTimeout'));
 export const keepDefaultDeadlines = true;

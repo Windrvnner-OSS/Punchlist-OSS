@@ -1,6 +1,7 @@
 // @vitest-environment node
 // The readability hints (CLAUDE.md, "Readable code"): a too-complex function the branch changes anywhere, a new
 // function over 60 lines, and a file over 500 lines the branch makes longer are listed. The check never fails.
+import { processDeadlines } from '../setup/processDeadlines';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -93,5 +94,5 @@ describe('package.json', () => {
   });
 });
 
-vi.setConfig({ testTimeout: processTimeout });
+vi.setConfig(processDeadlines('testTimeout'));
 export const keepDefaultDeadlines = true;

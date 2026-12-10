@@ -1,4 +1,5 @@
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { processDeadlines } from '../setup/processDeadlines';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, it, vi } from 'vitest';
@@ -165,5 +166,5 @@ it('does not treat a style or cell in a foreign namespace as spreadsheet data', 
   expect(layout.defaultRowHeight).toBe(14);
 });
 
-vi.setConfig({ testTimeout: processTimeout });
+vi.setConfig(processDeadlines('testTimeout'));
 export const keepDefaultDeadlines = true;

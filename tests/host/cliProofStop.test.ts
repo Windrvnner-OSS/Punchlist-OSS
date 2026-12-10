@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { processDeadlines } from '../setup/processDeadlines';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { afterAll, beforeAll, expect, test, vi } from 'vitest';
@@ -17,7 +18,7 @@ afterAll(async () => {
   if (root) await stopHostsUnder(root);
   if (root) rmSync(root, { recursive: true, force: true });
   if (program) rmSync(program.dir, { recursive: true, force: true });
-});
+}, processTimeout);
 
 test('stopping without a running host is a successful no-op', async () => {
   const pc = profile(program.file, path.join(root, 'absent'));
@@ -57,5 +58,5 @@ test.skipIf(!hasHostOffice)('restart loads the replacement host file and serves 
   }
 }, processTimeout);
 
-vi.setConfig({ testTimeout: processTimeout, hookTimeout: processTimeout });
+vi.setConfig(processDeadlines('testTimeout', 'hookTimeout'));
 export const keepDefaultDeadlines = true;

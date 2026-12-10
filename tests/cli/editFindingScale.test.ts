@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { processDeadlines } from '../setup/processDeadlines';
 import { processTimeout } from '../deadlines';
 import { expect, test, vi } from 'vitest';
 import { describeCatalog } from '../../src/app/catalog';
@@ -56,5 +57,5 @@ test('a title edit keeps concurrent detail and leaves 150 Q&A conflicts untouche
   }
 }, processTimeout);
 
-vi.setConfig({ testTimeout: processTimeout });
+vi.setConfig(processDeadlines('testTimeout'));
 export const keepDefaultDeadlines = true;

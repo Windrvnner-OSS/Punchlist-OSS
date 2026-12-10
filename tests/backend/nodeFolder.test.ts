@@ -1,12 +1,12 @@
 // A file another program holds for a moment is tried again before a write is reported as failed. The lock is a
 // stand-in: the fs call on the held file throws what Windows answers for a file another program has open.
+import { processDeadlines } from '../setup/processDeadlines';
 import { describe, it, expect, afterEach, vi } from 'vitest';
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
 import { nodeFolder, BUSY_WAITS } from '../../src/backend/nodeFolder';
-import { processTimeout } from '../deadlines';
 
 // Real-disk or process tests: a loaded CI shard can pass vitest's 5 s default (docs/development.md).
-vi.setConfig({ testTimeout: processTimeout, hookTimeout: processTimeout });
+vi.setConfig(processDeadlines('testTimeout', 'hookTimeout'));
 
 const dirs: string[] = [];
 const tmp = () => { const d = fs.mkdtempSync(path.join(os.tmpdir(), 'dil-busy-')); dirs.push(d); return d; };

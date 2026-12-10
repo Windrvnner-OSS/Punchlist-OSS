@@ -1,5 +1,6 @@
 // @vitest-environment node
 // The proof (#2009), a memo that is interrupted: the deal is free for a new memo and `stop host` completes.
+import { processDeadlines } from '../setup/processDeadlines';
 import { spawn } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
@@ -20,7 +21,7 @@ afterAll(async () => {
   await stopHostsUnder(root);
   rmSync(program.dir, { recursive: true, force: true });
   rmSync(root, { recursive: true, force: true });
-});
+}, processTimeout);
 
 test.skipIf(!hasHostOffice)('an interrupted memo frees the deal for a new memo, and stop host completes', async () => {
   const hold = path.join(root, 'hold-memo');
@@ -42,5 +43,5 @@ test.skipIf(!hasHostOffice)('an interrupted memo frees the deal for a new memo, 
   expect(done(await pc.json('stop', 'host'))).toEqual({ host: 'stopped' });
 }, processTimeout);
 
-vi.setConfig({ testTimeout: processTimeout, hookTimeout: processTimeout });
+vi.setConfig(processDeadlines('testTimeout', 'hookTimeout'));
 export const keepDefaultDeadlines = true;

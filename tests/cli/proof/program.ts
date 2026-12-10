@@ -3,10 +3,24 @@ import { execFile, spawn } from 'node:child_process';
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { promisify } from 'node:util';
+import { TestRunner } from 'vitest';
+import { processTimeout, wholeWaitMs } from '../../deadlines';
 import { TYPED_NAMES } from '../../../src/app/typedNames';
 // @ts-expect-error The builder is a standalone JavaScript script.
 import { buildCli } from '../../../scripts/cli-build.mjs';
 import { noted } from '../../../src/ports/errorNotes';
+
+// Leave time for child termination and delivery of the named error before Vitest reports a generic timeout.
+const reportReserveMs = 1_000;
+
+/** Use the remaining test time, with a shorter limit only for a wait that has its own deadline. */
+export function proofWait(message: string, limit = Infinity) {
+  const task = TestRunner.getCurrentTest();
+  const started = task?.result?.startTime;
+  const outer = task?.timeout ?? processTimeout;
+  const remaining = started === undefined ? outer : started + outer - Date.now();
+  return { timeout: wholeWaitMs(Math.min(limit, remaining - reportReserveMs)), interval: 500, message };
+}
 
 export type Run = { code: number; stdout: string; stderr: string };
 
@@ -33,10 +47,16 @@ type Terminal = { code: number | null; out: string };
 export function profile(
   file: string, home: string, env: Record<string, string> = {},
 ) {
-  const run = (argv: string[], input = ''): Promise<Run> => new Promise((resolve) => {
+  const run = (argv: string[], input = ''): Promise<Run> => new Promise((resolve, reject) => {
+    const what = `the CLI command ${typedNameOf(argv) ?? argv[0]} to exit`;
+    const { timeout } = proofWait(what);
     const child = execFile('node', [file, ...argv], { env: { ...process.env, PUNCHLIST_HOME: home, ...env },
-      maxBuffer: 1 << 28 },
+      maxBuffer: 1 << 28, timeout, killSignal: 'SIGKILL' },
       (error, stdout, stderr) => {
+        if (error?.killed) {
+          reject(new Error(`Timed out waiting for ${what}`, { cause: error }));
+          return;
+        }
         const code = error ? ((error as { code?: number }).code ?? 1) : 0;
         resolve({ code, stdout, stderr });
       });
@@ -52,7 +72,7 @@ export function profile(
    * treats a standard input that says it is a terminal as one, so a preload makes the piped input say so (no pty is
    * needed, which also keeps this working on Windows).
    */
-  const terminal = (answers: string[], ...argv: string[]) => new Promise<Terminal>((resolve) => {
+  const terminal = (answers: string[], ...argv: string[]) => new Promise<Terminal>((resolve, reject) => {
     const preload = path.join(path.dirname(file), 'terminal.cjs');
     const says = (stream: string) => `Object.defineProperty(process.${stream}, 'isTTY', { value: true });\n`;
     // questions are asked on stderr, so it must say it is a terminal too
@@ -70,8 +90,16 @@ export function profile(
       // a question ends in a colon or a choice, then waits for the line
       if (/(: |\[y\/N\] )$/.test(asked) && waiting.length > 0) child.stdin.write(`${waiting.shift()}\n`);
     });
-    const giveUp = setTimeout(() => child.kill(), 30000);
-    child.on('close', (code) => {
+    const what = `the terminal command ${typedNameOf(argv) ?? argv[0]} to exit`;
+    const giveUp = setTimeout(() => {
+      child.kill();
+      reject(new Error(`Timed out waiting for ${what}`));
+    }, proofWait(what).timeout);
+    child.once('error', (error) => {
+      clearTimeout(giveUp);
+      reject(error);
+    });
+    child.once('close', (code) => {
       clearTimeout(giveUp);
       resolve({ code, out });
     });
@@ -81,7 +109,10 @@ export function profile(
 
 /** The program starts its host and leaves it running, so a test stops the hosts started under its folder. */
 export async function stopHostsUnder(folder: string) {
-  const execute = promisify(execFile);
+  const run = promisify(execFile);
+  const what = `the proof host under ${folder} to stop`;
+  const timeout = proofWait(what, 5_000).timeout;
+  const execute = (file: string, args: string[]) => run(file, args, { timeout });
   if (process.platform === 'win32') {
     const match = `$_.CommandLine -like '*${folder}*' -and $_.ProcessId -ne $PID`;
     const kill = 'ForEach-Object { Stop-Process -Id $_.ProcessId -Force }';
@@ -97,7 +128,7 @@ export async function stopHostsUnder(folder: string) {
 
 /** A host now drains on SIGTERM, so wait for its exit before the folder is removed; end it hard past 20 s. */
 export async function waitForHostsToExit(execute: (file: string, args: string[]) => Promise<unknown>, folder: string) {
-  const end = Date.now() + 20_000;
+  const end = Date.now() + proofWait('proof hosts to drain', 20_000).timeout;
   while (Date.now() < end) {
     const running = await execute('pgrep', ['-f', folder]).then(
       () => true,
@@ -113,12 +144,29 @@ export async function waitForHostsToExit(execute: (file: string, args: string[])
 }
 
 /** Run `read` until `done` accepts what it returned (the program has no wait of its own for background work). */
-export async function until<T>(what: string, read: () => Promise<T>, done: (value: T) => boolean, seconds = 60) {
-  const end = Date.now() + seconds * 1000;
-  for (;;) {
-    const value = await read();
-    if (done(value)) return value;
-    if (Date.now() > end) throw new Error(`Timed out waiting for ${what}: ${JSON.stringify(value).slice(0, 600)}`);
-    await new Promise((resolve) => setTimeout(resolve, 500));
+export async function until<T>(what: string, read: () => Promise<T>, done: (value: T) => boolean) {
+  const { timeout, interval } = proofWait(what);
+  let last: T | undefined;
+  let expired = false;
+  let timer: ReturnType<typeof setTimeout>;
+  const late = new Promise<never>((_resolve, reject) => {
+    timer = setTimeout(() => {
+      expired = true;
+      const observed = JSON.stringify(last)?.slice(0, 600) ?? 'no reply';
+      reject(new Error(`Timed out waiting for ${what} (last observed: ${observed})`));
+    }, timeout);
+  });
+  const poll = async () => {
+    while (!expired) {
+      last = await read();
+      if (done(last)) return last;
+      if (!expired) await new Promise((resolve) => setTimeout(resolve, interval));
+    }
+    return late;
+  };
+  try {
+    return await Promise.race([poll(), late]);
+  } finally {
+    clearTimeout(timer!);
   }
 }

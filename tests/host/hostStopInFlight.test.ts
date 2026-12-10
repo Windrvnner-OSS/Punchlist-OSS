@@ -3,6 +3,7 @@
 // never answers, and a stoppable request waiting on its own model call. The host's stop fires before the runtime
 // waits for its work, so each ends: the run at a file boundary (the files it read stay indexed), the draft as ended,
 // the request with the stop's reason.
+import { processDeadlines } from '../setup/processDeadlines';
 import { stopCut } from '../../src/backend/stopCut';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -113,5 +114,5 @@ it('the host stop ends a waiting request and the runtime work before the host wa
   await host.close();
 });
 
-vi.setConfig({ testTimeout: processTimeout });
+vi.setConfig(processDeadlines('testTimeout'));
 export const keepDefaultDeadlines = true;

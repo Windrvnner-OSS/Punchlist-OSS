@@ -1,26 +1,31 @@
 import path from 'node:path';
 import { TestRunner, type RunnerTestFile, type RunnerTestSuite } from 'vitest';
 import { processTimeout } from '../deadlines';
+import { processBudgetKeys } from './processDeadlines';
 import allowances from './deadlineAllowances.json';
 import processFiles from './processDeadlineFiles.json';
 
 type Budgets = { testTimeout: number; hookTimeout: number };
 type FileBudget = { allowed: Budgets; errors: string[] };
-type Kind = 'test' | 'beforeAll' | 'beforeEach';
+type Kind = 'test' | keyof typeof hookMetadata;
 type Site = { kind: Kind; label: string; timeout: number };
-type Allowance = { kind: Kind; timeout: number; count: number };
+type Allowance = { kind: Kind; timeout: number | 'processTimeout'; count: number };
 const processTestFiles = new Set(processFiles);
 const byFile: Readonly<Record<string, readonly Allowance[]>> = allowances as Record<string, Allowance[]>;
 
-// Vitest does not expose the before-hook deadline separately from this cleanup metadata.
+// Vitest exposes before/around metadata. After hooks close over their timeout without exposing it.
 const cleanupTimeout = Symbol.for('VITEST_CLEANUP_TIMEOUT');
+const aroundTimeout = Symbol.for('VITEST_AROUND_TIMEOUT');
+const hookMetadata = {
+  beforeAll: cleanupTimeout, beforeEach: cleanupTimeout, aroundAll: aroundTimeout, aroundEach: aroundTimeout,
+} as const;
 
 function* sites(suite: RunnerTestSuite, name: string): Generator<Site> {
   const hooks = TestRunner.getSuiteHooks(suite);
-  for (const kind of ['beforeAll', 'beforeEach'] as const) {
+  for (const kind of Object.keys(hookMetadata) as (keyof typeof hookMetadata)[]) {
     for (const [index, hook] of (hooks?.[kind] ?? []).entries()) {
       const label = `${name} > ${kind} #${index + 1}`;
-      const timeout: unknown = Reflect.get(hook, cleanupTimeout);
+      const timeout: unknown = Reflect.get(hook, hookMetadata[kind]);
       yield { kind, label, timeout: typeof timeout === 'number' ? timeout : Number.NaN };
     }
   }
@@ -31,12 +36,15 @@ function* sites(suite: RunnerTestSuite, name: string): Generator<Site> {
   }
 }
 
-function fileBudgets(name: string, baseline: Budgets, before: Budgets, after: Budgets): FileBudget {
+function fileBudgets(
+  name: string, baseline: Budgets, before: Budgets, after: Budgets, shared: readonly (keyof Budgets)[],
+): FileBudget {
   const allowed = { ...baseline };
   const errors: string[] = [];
   for (const key of ['testTimeout', 'hookTimeout'] as const) {
     if (after[key] === baseline[key]) continue;
-    if (before[key] === baseline[key] && after[key] === processTimeout && processTestFiles.has(name)) {
+    const sharedBudget = shared.includes(key) && processTestFiles.has(name);
+    if (sharedBudget && before[key] === baseline[key] && after[key] === processTimeout) {
       allowed[key] = processTimeout;
     } else {
       errors.push(`${name}: unauthorized file-scope ${key} ${after[key]} ms`);
@@ -46,7 +54,10 @@ function fileBudgets(name: string, baseline: Budgets, before: Budgets, after: Bu
 }
 
 export function deadlineCredits(name: string) {
-  const caps = new Map((byFile[name] ?? []).map(({ kind, timeout, count }) => [`${kind}:${timeout}`, count]));
+  const caps = new Map((byFile[name] ?? []).map(({ kind, timeout, count }) => {
+    const milliseconds = timeout === 'processTimeout' ? processTimeout : timeout;
+    return [`${kind}:${milliseconds}`, count];
+  }));
   return (kind: Kind, timeout: number) => {
     const slot = `${kind}:${timeout}`;
     const left = caps.get(slot) ?? 0;
@@ -65,7 +76,7 @@ function violations(name: string, file: RunnerTestFile, baseline: Budgets, allow
     if (hasCredit(kind, timeout)) continue;
     const budget = kind === 'test' ? 'test' : 'hook';
     errors.push(Number.isNaN(timeout)
-      ? `${label}: Vitest before-hook metadata is missing (VITEST_CLEANUP_TIMEOUT)`
+      ? `${label}: Vitest deadline metadata is missing`
       : `${label}: ${budget} timeout ${timeout} ms; expected ${allowed[key]} ms`);
   }
   return errors;
@@ -91,9 +102,12 @@ export default class DeadlineRunner extends TestRunner {
 
   override async importFile(filepath: string, source: Parameters<TestRunner['importFile']>[1]) {
     const before = this.budgets();
+    const config: Budgets & { [processBudgetKeys]?: (keyof Budgets)[] } = this.config;
     const loaded = await super.importFile(filepath, source);
     if (source === 'collect') {
-      const budget = fileBudgets(this.relativeName(filepath), this.baseline, before, this.budgets());
+      const shared = config[processBudgetKeys] ?? [];
+      delete config[processBudgetKeys];
+      const budget = fileBudgets(this.relativeName(filepath), this.baseline, before, this.budgets(), shared);
       this.fileBudget.set(filepath, budget);
       // Mixed files declare their existing explicit process budgets at the end of the module.
       // Their suite callbacks collect later and keep the file's original defaults.

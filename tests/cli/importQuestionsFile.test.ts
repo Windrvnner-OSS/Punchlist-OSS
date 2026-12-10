@@ -1,5 +1,6 @@
 // @vitest-environment node
 // `import questions -f <file>` documented in docs/development.md: the program stages the file and the host reads it.
+import { processDeadlines } from '../setup/processDeadlines';
 import { processTimeout } from '../deadlines';
 import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -67,5 +68,5 @@ test('import questions -f reads the staged file on the host and imports it after
   peer.dispose();
 }, processTimeout);
 
-vi.setConfig({ testTimeout: processTimeout });
+vi.setConfig(processDeadlines('testTimeout'));
 export const keepDefaultDeadlines = true;

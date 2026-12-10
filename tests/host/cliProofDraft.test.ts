@@ -1,6 +1,7 @@
 // @vitest-environment node
 // The proof (#1739), the question side: drafting, using and discarding responses, Draft All, answers and unresolved
 // points.
+import { processDeadlines } from '../setup/processDeadlines';
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import path from 'node:path';
 import { afterAll, beforeAll, expect, test, vi } from 'vitest';
@@ -25,7 +26,7 @@ afterAll(async () => {
   await stopHostsUnder(root);
   rmSync(program.dir, { recursive: true, force: true });
   rmSync(root, { recursive: true, force: true });
-});
+}, processTimeout);
 
 const responseText = 'The lock-up is 1.25x in the agreement. [1]';
 const headers = ['No.', 'Question', 'Response', 'Status'];
@@ -113,5 +114,5 @@ office('Stop Draft All leaves the unreached questions untouched', async () => {
   expect((await pc.json('stop', 'drafting', '--deal', '1')).body.error?.code).toBe('notFound');
 }, processTimeout);
 
-vi.setConfig({ testTimeout: processTimeout, hookTimeout: processTimeout });
+vi.setConfig(processDeadlines('testTimeout', 'hookTimeout'));
 export const keepDefaultDeadlines = true;

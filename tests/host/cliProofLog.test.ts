@@ -1,5 +1,6 @@
 // @vitest-environment node
 // The proof (#1739), the linked Q&A log, the model, and a deal's place among a person's deals.
+import { processDeadlines } from '../setup/processDeadlines';
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import path from 'node:path';
 import { afterAll, beforeAll, expect, test, vi } from 'vitest';
@@ -22,7 +23,7 @@ afterAll(async () => {
   await stopHostsUnder(root);
   rmSync(program.dir, { recursive: true, force: true });
   rmSync(root, { recursive: true, force: true });
-});
+}, processTimeout);
 
 office('a workbook is imported before linking the Q&A log', async () => {
   pc = profile(program.file, path.join(root, 'pc'));
@@ -56,5 +57,5 @@ office('the model is set and the deal can be left, joined and deleted', async ()
   expect(done(await pc.json('deals')).items).toEqual([]);
 }, processTimeout);
 
-vi.setConfig({ testTimeout: processTimeout, hookTimeout: processTimeout });
+vi.setConfig(processDeadlines('testTimeout', 'hookTimeout'));
 export const keepDefaultDeadlines = true;

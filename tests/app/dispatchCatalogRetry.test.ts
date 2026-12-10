@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { processDeadlines } from '../setup/processDeadlines';
 import { expect, test, vi } from 'vitest';
 import { createCatalogSession } from '../../src/app/dispatchCatalog';
 import { Operation } from '../../src/domain/model';
@@ -77,5 +78,5 @@ test('an outside caller retries the write behind a public wrapper', async () => 
   }, async (options) => { input = await seed(options); }, repo.services);
 }, processTimeout);
 
-vi.setConfig({ testTimeout: processTimeout });
+vi.setConfig(processDeadlines('testTimeout'));
 export const keepDefaultDeadlines = true;

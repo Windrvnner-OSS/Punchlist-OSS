@@ -1,6 +1,7 @@
 // @vitest-environment node
 // The proof (#1739), unsent text: `keep text` saves it on the PC under a target, `texts` reads it in full, a second
 // keep hands back the first, and it survives the host stopping until `discard texts` returns it.
+import { processDeadlines } from '../setup/processDeadlines';
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import path from 'node:path';
 import { afterAll, beforeAll, expect, test, vi } from 'vitest';
@@ -19,7 +20,7 @@ afterAll(async () => {
   await stopHostsUnder(root);
   rmSync(program.dir, { recursive: true, force: true });
   rmSync(root, { recursive: true, force: true });
-});
+}, processTimeout);
 
 test('unsent text is kept, read in full, replaced with the earlier text returned, and discarded', async () => {
   const home = path.join(root, 'pc');
@@ -36,5 +37,5 @@ test('unsent text is kept, read in full, replaced with the earlier text returned
   expect((await pc.run(['texts', target])).code).toBe(1);
 }, processTimeout);
 
-vi.setConfig({ testTimeout: processTimeout, hookTimeout: processTimeout });
+vi.setConfig(processDeadlines('testTimeout', 'hookTimeout'));
 export const keepDefaultDeadlines = true;

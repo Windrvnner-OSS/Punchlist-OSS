@@ -1,10 +1,11 @@
 // @vitest-environment node
 // The proof (#1739), work cut short: an action whose write never landed is listed as interrupted, then retried or
 // discarded. The state is what a crash in the middle of a write leaves in the install's journal.
+import { processDeadlines } from '../setup/processDeadlines';
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { afterAll, beforeAll, expect, test, vi } from 'vitest';
-import { buildProofProgram, profile, stopHostsUnder } from '../cli/proof/program';
+import { buildProofProgram, profile, proofWait, stopHostsUnder } from '../cli/proof/program';
 import { approved, done, startTeam, writeDataRoom } from '../cli/proof/team';
 import { resolveInstall } from '../../src/host/install';
 import { connectLocal } from '../../src/host/localSocket';
@@ -23,7 +24,7 @@ afterAll(async () => {
   await stopHostsUnder(root);
   rmSync(program.dir, { recursive: true, force: true });
   rmSync(root, { recursive: true, force: true });
-});
+}, processTimeout);
 
 type Journal = Record<string, { data: Record<string, any> }>;
 const RETRIED = 'op_01M93VM8BB93X6NZC17B12NRZ1';
@@ -51,14 +52,14 @@ async function stopProofHost(home: string, pidFile: string, endpoint: string) {
     expect(Number.isSafeInteger(found) && found > 0).toBe(true);
     expect(processRunning(found)).toBe(true);
     return found;
-  }, { timeout: processTimeout });
+  }, proofWait('the live host PID to be recorded'));
   await stopHostsUnder(home);
-  await vi.waitFor(() => expect(processRunning(pid)).toBe(false), { timeout: processTimeout });
+  await vi.waitFor(() => expect(processRunning(pid)).toBe(false), proofWait('the detached host process to exit'));
   await vi.waitFor(async () => {
     await expect(connectLocal(endpoint).then((socket) => socket.destroy())).rejects.toMatchObject({
       code: expect.stringMatching(/^(ENOENT|ECONNREFUSED)$/),
     });
-  }, { timeout: processTimeout });
+  }, proofWait('the stopped host endpoint to close'));
 }
 
 test('a write cut short is listed as interrupted, then retried, and another is discarded', async () => {
@@ -113,5 +114,5 @@ test('a write cut short is listed as interrupted, then retried, and another is d
     .toMatchObject({ response: 'Second' });
 }, processTimeout);
 
-vi.setConfig({ testTimeout: processTimeout, hookTimeout: processTimeout });
+vi.setConfig(processDeadlines('testTimeout', 'hookTimeout'));
 export const keepDefaultDeadlines = true;

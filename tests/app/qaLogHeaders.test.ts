@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { processDeadlines } from '../setup/processDeadlines';
 import { processTimeout } from '../deadlines';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -340,5 +341,5 @@ it('resolves the columns again when a save with kept edits is refused and the fi
   }
 });
 
-vi.setConfig({ testTimeout: processTimeout });
+vi.setConfig(processDeadlines('testTimeout'));
 export const keepDefaultDeadlines = true;

@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { processDeadlines } from '../setup/processDeadlines';
 import { expect, test, vi } from 'vitest';
 import { EditQuestionField } from '../../src/app/commands/questions';
 import type { Store } from '../../src/app/store';
@@ -114,5 +115,5 @@ function noticeQuiesce(store: Store) {
   return started.promise;
 }
 
-vi.setConfig({ testTimeout: processTimeout });
+vi.setConfig(processDeadlines('testTimeout'));
 export const keepDefaultDeadlines = true;

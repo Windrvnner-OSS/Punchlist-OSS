@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import { processDeadlines } from '../setup/processDeadlines';
 import path from 'node:path';
 import { expect, it, vi } from 'vitest';
 import { publishedName, readSealedSave, sealSave } from '../../src/backend/sealedSave';
@@ -127,5 +128,5 @@ it('compares a 2,000-document pass with the existing journal on equivalent obser
   },
 );
 
-vi.setConfig({ testTimeout: processTimeout });
+vi.setConfig(processDeadlines('testTimeout'));
 export const keepDefaultDeadlines = true;

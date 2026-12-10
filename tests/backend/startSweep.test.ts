@@ -1,5 +1,6 @@
 // Starting the backend removes what a process that is gone left in this PC's folders and this install's own share of
 // the team folder, keeps every real file, and writes down any leftover it cannot remove.
+import { processDeadlines } from '../setup/processDeadlines';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -8,10 +9,9 @@ import * as startup from '../../src/backend/startSweep';
 import { composeBackend } from '../../src/backend/compose';
 import { StandInService } from '../../src/backend/service';
 import { temporaryFileName } from '../../src/backend/temporaryFile.mjs';
-import { processTimeout } from '../deadlines';
 
 // Real-disk or process tests: a loaded CI shard can pass vitest's 5 s default (docs/development.md).
-vi.setConfig({ testTimeout: processTimeout, hookTimeout: processTimeout });
+vi.setConfig(processDeadlines('testTimeout', 'hookTimeout'));
 
 const DEAD = 2_147_483_000;
 const gone = (target: string) => temporaryFileName(target).replace(`.${process.pid}-`, `.${DEAD}-`);

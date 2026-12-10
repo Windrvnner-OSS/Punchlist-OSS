@@ -1,5 +1,6 @@
 // @vitest-environment node
 // What a run of indexing may and may not record, and what the app writes to the deal when runs stop, resume and overlap.
+import { processDeadlines } from '../setup/processDeadlines';
 import { readFingerprintLine, unpackFingerprints } from '../../src/backend/fingerprintFile';
 import { describe, it, expect, afterAll, vi } from 'vitest';
 // the cap on the fingerprint cache is read from the control file by the indexing code; a test can set it here
@@ -378,5 +379,5 @@ describe('a folder taken off the deal part-way through its indexing', () => {
   }, processTimeout);
 });
 
-vi.setConfig({ testTimeout: processTimeout, hookTimeout: processTimeout });
+vi.setConfig(processDeadlines('testTimeout', 'hookTimeout'));
 export const keepDefaultDeadlines = true;

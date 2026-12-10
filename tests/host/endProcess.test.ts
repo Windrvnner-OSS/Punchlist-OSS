@@ -1,5 +1,6 @@
 // @vitest-environment node
 // Ending a process the launcher did not fork, as the next launcher ends a host whose start never finished.
+import { processDeadlines } from '../setup/processDeadlines';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { expect, it, vi } from 'vitest';
@@ -8,7 +9,7 @@ import { endProcess } from '../../src/host/endProcess';
 import { processTimeout } from '../deadlines';
 
 // Real-disk or process tests: a loaded CI shard can pass vitest's 5 s default (docs/development.md).
-vi.setConfig({ testTimeout: processTimeout, hookTimeout: processTimeout });
+vi.setConfig(processDeadlines('testTimeout', 'hookTimeout'));
 
 const alive = processRunning;
 

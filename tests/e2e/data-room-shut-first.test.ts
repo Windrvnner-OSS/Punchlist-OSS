@@ -2,6 +2,7 @@
 // A folder in the data room closed to this person from the deal's first indexing: its files are never recorded, so no
 // check counts as complete until it opens and is read. Its own file: two checks of 2,000 items each are as much as one test
 // file's memory holds. The real backend on real folders, one PC; only the model is a stand-in.
+import { processDeadlines } from '../setup/processDeadlines';
 import { processTimeout } from '../deadlines';
 import { describe, it, expect, vi } from 'vitest';
 import { pcApp, newDeal, untilIndexed } from './kit';
@@ -27,5 +28,5 @@ describe('a folder in the data room closed from the first indexing', () => {
   }, processTimeout);
 });
 
-vi.setConfig({ testTimeout: processTimeout });
+vi.setConfig(processDeadlines('testTimeout'));
 export const keepDefaultDeadlines = true;

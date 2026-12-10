@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { processDeadlines } from '../setup/processDeadlines';
 import { fork, type ChildProcess } from 'node:child_process';
 import { on, once } from 'node:events';
 import { PassThrough } from 'node:stream';
@@ -329,5 +330,5 @@ it('startOwned destroys peers by default', async () => {
   }
 }, processTimeout);
 
-vi.setConfig({ testTimeout: processTimeout, hookTimeout: processTimeout });
+vi.setConfig(processDeadlines('testTimeout', 'hookTimeout'));
 export const keepDefaultDeadlines = true;

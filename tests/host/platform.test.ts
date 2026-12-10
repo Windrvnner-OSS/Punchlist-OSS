@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import { processDeadlines } from '../setup/processDeadlines';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, expect, it, vi } from 'vitest';
@@ -91,5 +92,5 @@ it('finds LibreOffice for an install: bundled in its home first, then installed,
   expect(install().soffice()).toBeNull();
 });
 
-vi.setConfig({ testTimeout: processTimeout });
+vi.setConfig(processDeadlines('testTimeout'));
 export const keepDefaultDeadlines = true;

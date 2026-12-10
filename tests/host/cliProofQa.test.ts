@@ -1,5 +1,6 @@
 // @vitest-environment node
 // The proof at scale (#1739): a 2,376-question Q&A log through the built program, in every way a screen shows it.
+import { processDeadlines } from '../setup/processDeadlines';
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import path from 'node:path';
 import { afterAll, beforeAll, expect, test, vi } from 'vitest';
@@ -23,7 +24,7 @@ afterAll(async () => {
   await stopHostsUnder(root);
   rmSync(program.dir, { recursive: true, force: true });
   rmSync(root, { recursive: true, force: true });
-});
+}, processTimeout);
 
 const questionCount = 2376;
 const pageSize = control.limits.searchPage;
@@ -139,5 +140,5 @@ office('undo takes back the full import and keeps the separate question', async 
   expect(done(await pc.json('questions', '--deal', '1')).counts.all).toBe(1);
 }, processTimeout);
 
-vi.setConfig({ testTimeout: processTimeout, hookTimeout: processTimeout });
+vi.setConfig(processDeadlines('testTimeout', 'hookTimeout'));
 export const keepDefaultDeadlines = true;

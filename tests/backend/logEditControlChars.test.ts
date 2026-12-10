@@ -1,5 +1,6 @@
 // A response holding a character XML 1.0 cannot carry is written as Excel's own _xHHHH_ code
 // and reads back as the value (#1149).
+import { processDeadlines } from '../setup/processDeadlines';
 import { describe, it, expect, vi } from 'vitest';
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
 import { nodeQaLogs } from '../../src/backend/qaLogs';
@@ -131,5 +132,5 @@ it('names the unrepresentable export sheet-name character', async () => {
   expect(result).toMatchObject({ ok: false, error: { message: expect.stringMatching(/sheet name.*U\+000B/i) } });
 });
 
-vi.setConfig({ testTimeout: processTimeout });
+vi.setConfig(processDeadlines('testTimeout'));
 export const keepDefaultDeadlines = true;

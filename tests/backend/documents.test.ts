@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { processDeadlines } from '../setup/processDeadlines';
 import { packFingerprints, unpackFingerprints } from '../../src/backend/fingerprintFile';
 import { commentWorkbook } from './fixtures/commentWorkbook';
 import { deckWithNotes, wordWithComments, emptyWorkbook } from './fixtures/zipOf';
@@ -37,10 +38,9 @@ import {
   tmp, put, bytesOf, idOf, clock, later, pdf, FA, SHA, EYR, NOTES, MODEL_SHEETS, MODEL, room, standInConverter, pc,
   folder, val, keepLines,
 } from './docsKit';
-import { processTimeout } from '../deadlines';
 
 // Real-disk or process tests: a loaded CI shard can pass vitest's 5 s default (docs/development.md).
-vi.setConfig({ testTimeout: processTimeout, hookTimeout: processTimeout });
+vi.setConfig(processDeadlines('testTimeout', 'hookTimeout'));
 
 /**
  * The model's most-used words: "line" in every row, then its numbers (#1147), "5" from every half figure such as "1.5";

@@ -2,6 +2,7 @@
 // The proof (#2009), work that outlives its caller: a question's draft and a key-information lookup are the deal's
 // own work once asked, so closing the terminal that asked leaves their model calls running. Each finishes and is
 // kept, the same command runs again, the failure log holds no stop, and `stop host` completes.
+import { processDeadlines } from '../setup/processDeadlines';
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import path from 'node:path';
 import { afterAll, beforeAll, expect, test, vi } from 'vitest';
@@ -28,7 +29,7 @@ afterAll(async () => {
   await stopHostsUnder(root);
   rmSync(program.dir, { recursive: true, force: true });
   rmSync(root, { recursive: true, force: true });
-});
+}, processTimeout);
 
 /** The deal's parties as its memory holds them; none before the first lookup writes the topic. */
 async function parties() {
@@ -95,5 +96,5 @@ office('stop host completes after the interrupted draft and lookup', async () =>
   expect(done(await pc.json('stop', 'host'))).toEqual({ host: 'stopped' });
 });
 
-vi.setConfig({ testTimeout: processTimeout, hookTimeout: processTimeout });
+vi.setConfig(processDeadlines('testTimeout', 'hookTimeout'));
 export const keepDefaultDeadlines = true;

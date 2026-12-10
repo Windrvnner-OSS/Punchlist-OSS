@@ -33,7 +33,7 @@
     },
     {
       "kind": "test",
-      "timeout": 60000,
+      "timeout": "processTimeout",
       "count": 1,
       "issues": [
         "#2084",
@@ -121,7 +121,7 @@
   "tests/backend/presentSourcesDispatch.test.ts": [
     {
       "kind": "test",
-      "timeout": 60000,
+      "timeout": "processTimeout",
       "count": 17,
       "issues": [
         "#2084",

@@ -1,5 +1,6 @@
 // @vitest-environment node
 // Exercises the document text codec directly with LibreOffice and PDF.js.
+import { processDeadlines } from '../setup/processDeadlines';
 import { describe, it, expect, vi } from 'vitest';
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
 import { libreOfficeConverter } from '../../src/backend/convert';
@@ -35,5 +36,5 @@ describe.skipIf(!has)('a list in a document, as lines', () => {
   }, processTimeout);
 });
 
-vi.setConfig({ testTimeout: processTimeout });
+vi.setConfig(processDeadlines('testTimeout'));
 export const keepDefaultDeadlines = true;

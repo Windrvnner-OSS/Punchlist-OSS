@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { processDeadlines } from '../setup/processDeadlines';
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -80,5 +81,5 @@ it.each(['EACCES', 'EPERM'])('reports %s on list and write without leaving a pro
   expect([noList, noWrite, readable].map((folder) => fs.readdirSync(folder))).toEqual([[], [], []]);
 }, processTimeout);
 
-vi.setConfig({ testTimeout: processTimeout });
+vi.setConfig(processDeadlines('testTimeout'));
 export const keepDefaultDeadlines = true;

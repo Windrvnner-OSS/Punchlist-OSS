@@ -6,7 +6,8 @@ import { readCells } from './qaLogCells';
 import { conflictFor } from './recordBuckets';
 import { settled } from './settled';
 import type { State } from './state';
-import type { QuestionPublication, Store } from './store';
+import type { Store } from './store';
+import type { QuestionPublication } from './storePublications';
 
 function needsSending(store: Store, log: QaLog, question: Question, previous?: Question): boolean {
   const sent = log.last?.sent[question.id];

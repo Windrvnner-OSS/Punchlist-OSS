@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { processDeadlines } from '../setup/processDeadlines';
 import fs from 'node:fs';
 import { afterAll, expect, it, vi } from 'vitest';
 import { resultValue } from '../../src/domain/result';
@@ -78,5 +79,5 @@ it('11f. a lone check backs off while signed out and resumes as soon as someone 
   }
 }, processTimeout);
 
-vi.setConfig({ testTimeout: processTimeout, hookTimeout: processTimeout });
+vi.setConfig(processDeadlines('testTimeout', 'hookTimeout'));
 export const keepDefaultDeadlines = true;

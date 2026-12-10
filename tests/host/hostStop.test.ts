@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { processDeadlines } from '../setup/processDeadlines';
 import { afterAll, beforeAll, expect, test, vi } from 'vitest';
 import { connectLocal } from '../../src/host/localSocket';
 import { installIdentity, ownershipEndpoint } from '../../src/host/ownership';
@@ -122,5 +123,5 @@ test('a stop saves a folder choice whose successful reply was still being sent',
   }
 }, processTimeout);
 
-vi.setConfig({ testTimeout: processTimeout, hookTimeout: processTimeout });
+vi.setConfig(processDeadlines('testTimeout', 'hookTimeout'));
 export const keepDefaultDeadlines = true;

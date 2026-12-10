@@ -1,4 +1,5 @@
 import path from 'node:path';
+import { processDeadlines } from '../setup/processDeadlines';
 import { expect, test, vi } from 'vitest';
 import type { CatalogRequest, ActionOutcome } from '../../src/app/dispatchCatalog';
 import { STALE_MS } from '../../src/app/store';
@@ -155,5 +156,5 @@ test('two hosted peers read durable edits, deletion, and Undo at portfolio scale
   }
 }, processTimeout);
 
-vi.setConfig({ testTimeout: processTimeout });
+vi.setConfig(processDeadlines('testTimeout'));
 export const keepDefaultDeadlines = true;

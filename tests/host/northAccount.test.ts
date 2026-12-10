@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { processDeadlines } from '../setup/processDeadlines';
 import { memoryStore } from './chatgptStandIn';
 import { once } from 'node:events';
 import { createHash } from 'node:crypto';
@@ -440,5 +441,5 @@ it('bounds a hung refresh without waiting for the browser deadline', async () =>
   }
 });
 
-vi.setConfig({ testTimeout: processTimeout });
+vi.setConfig(processDeadlines('testTimeout'));
 export const keepDefaultDeadlines = true;

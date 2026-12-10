@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { processDeadlines } from '../setup/processDeadlines';
 import { afterAll, beforeAll, expect, test, vi } from 'vitest';
 import { resultValue } from '../../src/domain/result';
 import {
@@ -36,5 +37,5 @@ test('a receipt outlives the connection that was given it, for the next run of t
   }
 }, processTimeout);
 
-vi.setConfig({ testTimeout: processTimeout, hookTimeout: processTimeout });
+vi.setConfig(processDeadlines('testTimeout', 'hookTimeout'));
 export const keepDefaultDeadlines = true;

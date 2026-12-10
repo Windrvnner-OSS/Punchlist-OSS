@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { processDeadlines } from '../setup/processDeadlines';
 import { it, expect, vi } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -386,5 +387,5 @@ it('a PC in use that may not open a folder keeps counting it as closed while not
   } finally { undo(); setSkew(0); }
 }, processTimeout);
 
-vi.setConfig({ testTimeout: processTimeout });
+vi.setConfig(processDeadlines('testTimeout'));
 export const keepDefaultDeadlines = true;

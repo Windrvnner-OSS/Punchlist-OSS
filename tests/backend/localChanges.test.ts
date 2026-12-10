@@ -319,3 +319,17 @@ it('checks only the disk tail for a healthy local append and still keeps a torn 
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+it.each(['local', 'shared'])('keeps the reason a %s append ran out of disk space', (place) => {
+  const local = new Mem();
+  const shared = new Mem();
+  const diagnostic = `unable to allocate the next change block on the ${place} volume`;
+  const changes = new LocalChanges(local, 'office');
+  (place === 'local' ? local : shared).append = () => {
+    throw Object.assign(new Error(diagnostic), { code: 'ENOSPC' });
+  };
+  expect(changes.appendShared(shared, file, raw + '\n', () => true)).toEqual({
+    ok: false,
+    error: { kind: 'storageFull', message: 'The disk is full', cause: diagnostic },
+  });
+});

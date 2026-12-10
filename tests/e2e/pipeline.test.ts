@@ -1,6 +1,7 @@
 // @vitest-environment node
 // The whole pipeline, as one person and then two would use it: the app's store on the real backend (composeBackend),
 // real files in a data room, a sync folder per PC, and the stand-in model. Nothing in between is a mock.
+import { processDeadlines } from '../setup/processDeadlines';
 import { processTimeout } from '../deadlines';
 import { describe, it, expect, afterAll, vi } from 'vitest';
 import fs from 'node:fs';
@@ -163,5 +164,5 @@ describe('the whole pipeline on the real backend', () => {
   }, processTimeout);
 });
 
-vi.setConfig({ testTimeout: processTimeout, hookTimeout: processTimeout });
+vi.setConfig(processDeadlines('testTimeout', 'hookTimeout'));
 export const keepDefaultDeadlines = true;

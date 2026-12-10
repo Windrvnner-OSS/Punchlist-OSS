@@ -1,4 +1,5 @@
 import { expect, test, vi } from 'vitest';
+import { processDeadlines } from '../setup/processDeadlines';
 import { CreateQuestion, DeleteQuestion } from '../../src/app/commands/questions';
 import { CreateFinding, DeleteFinding } from '../../src/app/commands/findings';
 import { Question, Tombstone } from '../../src/domain/model';
@@ -149,5 +150,5 @@ test('a portfolio hosted receipt removes only the imported issues list findings'
 }, processTimeout);
 
 
-vi.setConfig({ testTimeout: processTimeout });
+vi.setConfig(processDeadlines('testTimeout'));
 export const keepDefaultDeadlines = true;

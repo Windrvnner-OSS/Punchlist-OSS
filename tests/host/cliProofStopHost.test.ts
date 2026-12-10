@@ -1,6 +1,7 @@
 // @vitest-environment node
 // The proof (#2009), `stop host` while commands still wait on the model with their callers connected: the host stops
 // promptly, each command ends, the work finished before the stop is kept, and nothing is logged as the service failing.
+import { processDeadlines } from '../setup/processDeadlines';
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import path from 'node:path';
 import { afterAll, beforeAll, expect, test, vi } from 'vitest';
@@ -27,7 +28,7 @@ afterAll(async () => {
   await stopHostsUnder(root);
   rmSync(program.dir, { recursive: true, force: true });
   rmSync(root, { recursive: true, force: true });
-});
+}, processTimeout);
 
 const CHECKLIST = ['Section: Legal', 'The lock-up ratio is the same in the credit agreement and the term sheet',
   'The term sheet is signed'].join('\n');
@@ -127,5 +128,5 @@ office('the restarted host can write a new memo and brief and then stop', async 
   expect(done(await pc.json('stop', 'host'))).toEqual({ host: 'stopped' });
 }, processTimeout);
 
-vi.setConfig({ testTimeout: processTimeout, hookTimeout: processTimeout });
+vi.setConfig(processDeadlines('testTimeout', 'hookTimeout'));
 export const keepDefaultDeadlines = true;

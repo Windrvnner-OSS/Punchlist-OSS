@@ -1,6 +1,7 @@
 // Read-only while nobody is signed in to Intelligence (decisions: "Intelligence sign-in"): the store watches
 // the sign-in, refuses new changes while signed out (the app's own record keeping goes on), and loads the session again
 // once someone signs in after the app opened signed out.
+import { processDeadlines } from '../setup/processDeadlines';
 import { describe, it, expect, vi } from 'vitest';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -20,10 +21,9 @@ import { nodeSession } from '../../src/backend/session';
 import { nodeFolder } from '../../src/backend/nodeFolder';
 import { StandInService } from '../../src/backend/service';
 import type { AiSignIn, Session } from '../../src/ports';
-import { processTimeout } from '../deadlines';
 
 // Real-disk or process tests: a loaded CI shard can pass vitest's 5 s default (docs/development.md).
-vi.setConfig({ testTimeout: processTimeout, hookTimeout: processTimeout });
+vi.setConfig(processDeadlines('testTimeout', 'hookTimeout'));
 
 let t = 0; const clock = { now: () => new Date(Date.UTC(2026, 10, 17, 10, 0, 0, t++)).toISOString() };
 let seq = 0; const ids = { next: (p: string) => `${p}_01HZZZZZZZZZZZZZZZZ${String(seq++).padStart(7, '0')}` };

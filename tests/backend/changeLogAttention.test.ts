@@ -1,12 +1,18 @@
 import { expect, it } from 'vitest';
 import { Combined, type Line, type RecChange } from '../../src/backend/changeLog';
 
+import { diligenceQuestions } from './dealList';
+
 const dealId = 'deal';
-const ids = Array.from({ length: 2_001 }, (_, index) => `question-${index}`);
+const requests = new Map(diligenceQuestions().slice(0, 2_001).map((text, index) => [`question-${index}`, text]));
+const ids = [...requests.keys()];
+const officeAnswer = 'The amended schedule was executed at financial close. See the closing binder.';
+const homeAnswer = 'The counterpart remains unsigned. Counsel expects delivery before first drawdown.';
 const newerClashes = ids.slice(1, 102);
 
-function revision(id: string, source: string, text: string, base: string[] = []): RecChange {
-  return { id, kind: 'question', ver: `${source}/${id}`, base, data: { id, dealId, text } };
+function revision(id: string, source: string, response = '', base: string[] = []): RecChange {
+  const text = requests.get(id) ?? 'Provide the executed direct agreement for the project’s senior lenders.';
+  return { id, kind: 'question', ver: `${source}/${id}`, base, data: { id, dealId, text, response } };
 }
 
 function journal(pc: string, seq: number, recs: RecChange[], extra?: Pick<Line, 'index' | 'purge'>): Line {
@@ -16,7 +22,7 @@ function journal(pc: string, seq: number, recs: RecChange[], extra?: Pick<Line, 
 
 function populatedJournal() {
   const combined = new Combined();
-  const initial = ids.map((id) => revision(id, 'initial', 'First version'));
+  const initial = ids.map((id) => revision(id, 'initial'));
   combined.add(journal('office', 1, initial, {
     index: { dealId, add: initial.map(({ kind, id }) => ({ kind, id })) },
   }));
@@ -24,8 +30,8 @@ function populatedJournal() {
 }
 
 function addClashes(combined: Combined, clashing: string[], seq: number) {
-  const left = clashing.map((id) => revision(id, 'office', 'Office edit', [`initial/${id}`]));
-  const right = clashing.map((id) => revision(id, 'home', 'Home edit', [`initial/${id}`]));
+  const left = clashing.map((id) => revision(id, 'office', officeAnswer, [`initial/${id}`]));
+  const right = clashing.map((id) => revision(id, 'home', homeAnswer, [`initial/${id}`]));
   combined.add(journal('office', seq, left));
   combined.add(journal('home', seq, right));
 }
@@ -41,7 +47,7 @@ it('removes a resolved clash and keeps every other clash in the attention list',
   expect(combined.attention().clashes.map(({ id }) => id)).toEqual(newerClashes);
 
   const [resolved, ...remaining] = newerClashes;
-  const choice = revision(resolved, 'chosen', 'Office edit', [`office/${resolved}`, `home/${resolved}`]);
+  const choice = revision(resolved, 'chosen', officeAnswer, [`office/${resolved}`, `home/${resolved}`]);
   combined.add(journal('office', 3, [choice]));
   expect(combined.attention().clashes.map(({ id }) => id)).toEqual(remaining);
   expect(combined.attention().clashes.map(({ id }) => id)).toEqual(remaining);
@@ -67,9 +73,9 @@ it('shows an older record first even when it clashes after the other records', (
 it('keeps a clash between two concurrent first versions in attention', () => {
   const combined = populatedJournal();
   const id = 'new-question';
-  combined.add(journal('office', 2, [revision(id, 'office', 'Office wording')]));
+  combined.add(journal('office', 2, [revision(id, 'office', officeAnswer)]));
   expect(combined.attention().clashes).toEqual([]);
-  combined.add(journal('home', 2, [revision(id, 'home', 'Home wording')]));
+  combined.add(journal('home', 2, [revision(id, 'home', homeAnswer)]));
   expect(combined.attention().clashes.map(({ id, heads }) => [id, heads.length])).toEqual([
     ['new-question', 2],
   ]);

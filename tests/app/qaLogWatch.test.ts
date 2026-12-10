@@ -11,6 +11,7 @@ import { control } from '../../src/control';
 import { prepareImport } from '../../src/domain/importExport';
 import type { Question } from '../../src/domain/model';
 import { fail, ok, rejected } from '../../src/domain/result';
+import { diligenceQuestions } from '../backend/dealList';
 import { val } from '../backend/reviewKit';
 import { files, importedLog, LOG, PATH } from './qaLogFixture';
 import { recoveryApp, recoveryDeal, type RecoveryApp } from './recoveryKit';
@@ -31,15 +32,15 @@ afterEach(async () => {
   }
 });
 
-async function fixture(linked = true) {
+async function fixture(linked = true, source = LOG, target = 0) {
   const app = recoveryApp();
   apps.push(app);
   const { store } = app;
   const dealId = await recoveryDeal(app);
-  const rows = LOG.map((row) => [...row]);
+  const rows = source.map((row) => [...row]);
   let stamp = 'original';
   let busy = false;
-  const sheet = files();
+  const sheet = files({}, [importedLog.columns, ...rows]);
   const read = vi.fn(async (at: Parameters<typeof sheet.f.read>[0], options: Parameters<typeof sheet.f.read>[1]) => {
     const table = await sheet.f.read(at, options);
     return table.ok ? ok({ ...table.value, rows: rows.map((row) => [...row]), stamp }) : table;
@@ -58,7 +59,7 @@ async function fixture(linked = true) {
   const imported = prepareImport(rows, importedLog.mapping);
   expect((await store.dispatch(ImportQuestions, { dealId, rows: imported.rows })).ok).toBe(true);
   if (linked) expect((await keepImportedLog(store, dealId, { ...importedLog, rows, path: PATH })).ok).toBe(true);
-  const [question] = dealQuestions(store.get(), dealId);
+  const question = dealQuestions(store.get(), dealId)[target];
   const edit = async (response: string) => {
     expect((await store.dispatch(SetResponse, { dealId, questionId: question.id, response }, { quiet: true })).ok)
       .toBe(true);
@@ -412,7 +413,11 @@ it('does not parse the same workbook again after a canceled placement', async ()
 });
 
 it('sends a committed edit without scanning the whole question bucket', async () => {
-  const { edit, rows, store } = await fixture();
+  const workbook = diligenceQuestions().map((text, index) => [String(index + 1), text, '']);
+  const target = 1_876;
+  const { edit, rows, sheet, store } = await fixture(true, workbook, target);
+  expect(rows.length).toBeGreaterThanOrEqual(2_000);
+  await tick();
   const values = Object.values;
   let scans = 0;
   const counted = vi.spyOn(Object, 'values').mockImplementation((record) => {
@@ -420,11 +425,17 @@ it('sends a committed edit without scanning the whole question bucket', async ()
     return values(record);
   });
   try {
-    await edit('Send just this change');
+    await edit('The security trustee received the executed consent on 14 October 2026.');
     expect(scans).toBe(0);
   } finally {
     counted.mockRestore();
   }
   await tick();
-  expect(rows[0][2]).toBe('Send just this change');
+  const response = 'The security trustee received the executed consent on 14 October 2026.';
+  expect(rows[target][2]).toBe(response);
+  expect(rows.filter((row) => row[2])).toEqual([[workbook[target][0], workbook[target][1], response]]);
+  expect(sheet.saves).toHaveLength(1);
+  expect(sheet.saves[0].steps).toEqual([
+    expect.objectContaining({ kind: 'cell', row: target + 1, col: 2, value: response }),
+  ]);
 });

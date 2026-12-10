@@ -1,6 +1,7 @@
 // @vitest-environment node
 // The proof (#1739), the failure log: a draft the model service cannot answer is listed by `punchlist failures` with
 // what went wrong, read from the failure log's own files.
+import { processDeadlines } from '../setup/processDeadlines';
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import path from 'node:path';
 import { afterAll, beforeAll, expect, test, vi } from 'vitest';
@@ -20,7 +21,7 @@ afterAll(async () => {
   await stopHostsUnder(root);
   rmSync(program.dir, { recursive: true, force: true });
   rmSync(root, { recursive: true, force: true });
-});
+}, processTimeout);
 
 test('a draft that fails is listed by the failures command with its cause', async () => {
   pc = profile(program.file, path.join(root, 'pc'), { PUNCHLIST_PROOF_UNHANDLED: path.join(root, 'unhandled.jsonl') });
@@ -37,5 +38,5 @@ test('a draft that fails is listed by the failures command with its cause', asyn
   expect(failures.every((line: { cause: string }) => line.cause)).toBe(true);
 }, processTimeout);
 
-vi.setConfig({ testTimeout: processTimeout, hookTimeout: processTimeout });
+vi.setConfig(processDeadlines('testTimeout', 'hookTimeout'));
 export const keepDefaultDeadlines = true;

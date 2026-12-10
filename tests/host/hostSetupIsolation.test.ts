@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { processDeadlines } from '../setup/processDeadlines';
 import { afterAll, beforeAll, expect, test, vi } from 'vitest';
 import type { CatalogRequest } from '../../src/app/dispatchCatalog';
 import { tokenHolder } from '../../src/backend/signInToken';
@@ -91,5 +92,5 @@ test('outside transport exposes public settings but rejects private setup names 
   }
 }, processTimeout);
 
-vi.setConfig({ testTimeout: processTimeout, hookTimeout: processTimeout });
+vi.setConfig(processDeadlines('testTimeout', 'hookTimeout'));
 export const keepDefaultDeadlines = true;

@@ -1,5 +1,6 @@
 // @vitest-environment node
 // Public account sign-in, model access, expiry and restart, with stand-in endpoints (#1875).
+import { processDeadlines } from '../setup/processDeadlines';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -125,5 +126,5 @@ it('signs in by command, asks, renews at expiry, and signs in again after a rest
   }
 }, processTimeout);
 
-vi.setConfig({ testTimeout: processTimeout, hookTimeout: processTimeout });
+vi.setConfig(processDeadlines('testTimeout', 'hookTimeout'));
 export const keepDefaultDeadlines = true;

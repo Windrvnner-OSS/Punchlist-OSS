@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { processDeadlines } from '../setup/processDeadlines';
 import fs from 'node:fs';
 import { afterAll, expect, it, vi } from 'vitest';
 import { control } from '../../src/control';
@@ -89,5 +90,5 @@ it('6. sync paused through the lapse stops the laptop and reports the outcome wh
   } finally { await p.close(); }
 }, processTimeout);
 
-vi.setConfig({ testTimeout: processTimeout, hookTimeout: processTimeout });
+vi.setConfig(processDeadlines('testTimeout', 'hookTimeout'));
 export const keepDefaultDeadlines = true;

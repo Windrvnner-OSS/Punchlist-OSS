@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import { processDeadlines } from '../setup/processDeadlines';
 import path from 'node:path';
 import v8 from 'node:v8';
 import vm from 'node:vm';
@@ -238,5 +239,5 @@ it.each(['medium', 'small'] as const)('keeps the serving file on an empty listin
   });
 });
 
-vi.setConfig({ testTimeout: processTimeout });
+vi.setConfig(processDeadlines('testTimeout'));
 export const keepDefaultDeadlines = true;

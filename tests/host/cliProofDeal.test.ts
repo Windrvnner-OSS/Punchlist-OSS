@@ -1,5 +1,6 @@
 // @vitest-environment node
 // The proof (#1739), the deal's work: unresolved points, settled questions, exports and the memo.
+import { processDeadlines } from '../setup/processDeadlines';
 import { existsSync, mkdirSync, mkdtempSync, rmSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { afterAll, beforeAll, expect, test, vi } from 'vitest';
@@ -21,7 +22,7 @@ afterAll(async () => {
   await stopHostsUnder(root);
   rmSync(program.dir, { recursive: true, force: true });
   rmSync(root, { recursive: true, force: true });
-});
+}, processTimeout);
 
 const CHECKLIST = [
   'Section: Legal',
@@ -127,7 +128,7 @@ office('an issues list is previewed, brought in and removed, and an import is un
   expect((await findings()).map((finding) => finding.title).sort()).toEqual(text.split('\n').sort());
   // The import's follow-up writes can delay undo on a loaded runner.
   const undone = await until('the import to be taken back', () => pc.json('undo', brought.undo.handle),
-    (result) => result.code === 0, 45);
+    (result) => result.code === 0);
   done(undone);
   expect(await findings()).toHaveLength(0);
 
@@ -136,5 +137,5 @@ office('an issues list is previewed, brought in and removed, and an import is un
   expect(await findings()).toHaveLength(0);
 }, processTimeout);
 
-vi.setConfig({ testTimeout: processTimeout, hookTimeout: processTimeout });
+vi.setConfig(processDeadlines('testTimeout', 'hookTimeout'));
 export const keepDefaultDeadlines = true;

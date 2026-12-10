@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { processDeadlines } from '../setup/processDeadlines';
 import childProcess, { type ChildProcess } from 'node:child_process';
 import { EventEmitter, on, once } from 'node:events';
 import fs from 'node:fs/promises';
@@ -21,7 +22,6 @@ import { hostConnectFixturePlugin } from './hostConnectBuildFixture';
 import { rawPublicHello, waitForQuietPublicPeerToClose } from './publicHelloFixture';
 import { processTimeout } from './hostLifecycleHarness';
 import { noted } from '../../src/ports/errorNotes';
-
 test('checks outside access as a rebuild-time Boolean', () => {
   expect(control.host.outsideAccess).toBe(false);
   for (const outsideAccess of [false, true]) {
@@ -509,5 +509,5 @@ test('inherited IPC is bootstrap-only and explicit shutdown releases the reserva
   const replacement = await listenLocal(endpoint, (peer) => peer.destroy());
   await replacement.close();
 }, processTimeout);
-vi.setConfig({ testTimeout: processTimeout, hookTimeout: processTimeout });
+vi.setConfig(processDeadlines('testTimeout', 'hookTimeout'));
 export const keepDefaultDeadlines = true;

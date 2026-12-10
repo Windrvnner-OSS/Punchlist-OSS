@@ -1,14 +1,15 @@
 // @vitest-environment node
 // The proof (#1739), two PCs: records edited on both sides meet in the shared folder, and a person settles them.
+import { processDeadlines } from '../setup/processDeadlines';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { afterAll, beforeAll, expect, test, vi } from 'vitest';
 import { hasHostOffice } from './hostWorkData';
-import { buildProofProgram, profile, stopHostsUnder } from '../cli/proof/program';
+import { buildProofProgram, profile, proofWait, stopHostsUnder } from '../cli/proof/program';
 import { allPages, approved, done, startTeam, writeDataRoom, type Pc } from '../cli/proof/team';
 import { qaWorkbook } from '../cli/proof/workbook';
-import { processTimeout, processWait } from '../deadlines';
-import { dealList } from '../backend/dealList';
+import { processTimeout } from '../deadlines';
+import { diligenceQuestions } from '../backend/dealList';
 import { expectConflictAnswers, type Answer, type Clash } from '../cli/proof/conflictAnswers';
 
 const office = test.skipIf(!hasHostOffice);
@@ -23,7 +24,7 @@ afterAll(async () => {
   await stopHostsUnder(root);
   rmSync(program.dir, { recursive: true, force: true });
   rmSync(root, { recursive: true, force: true });
-});
+}, processTimeout);
 
 /** What a sync service does: each file the other side lacks, or holds shorter, is copied over. */
 function sync(from: string, to: string) {
@@ -40,7 +41,6 @@ function sync(from: string, to: string) {
 
 const QUESTIONS = 2_000;
 const CONFLICTS = 120;
-const syncWait = { ...processWait, interval: 500 };
 const batchSize = 10;
 const batches = Array.from({ length: CONFLICTS / batchSize }, (_, index) => index * batchSize);
 let a: Pc;
@@ -59,7 +59,7 @@ function exchange() {
 }
 
 office('the Q&A log is imported and reaches the second PC', async () => {
-  const wording = [...new Set(dealList().items)].map((item) => `Please confirm: ${item}.`);
+  const wording = diligenceQuestions();
   const { file, questions } = await qaWorkbook(root, QUESTIONS, wording);
   expect(questions).toHaveLength(QUESTIONS);
   a = profile(program.file, path.join(root, 'pc-a'));
@@ -72,7 +72,7 @@ office('the Q&A log is imported and reaches the second PC', async () => {
   done(await b.json('team', '--folder', sharedB()));
   await vi.waitFor(async () => {
     expect(done(await b.json('deals')).items, 'deals synced to the second PC').not.toHaveLength(0);
-  }, { ...syncWait, message: 'the deal to reach the second PC' });
+  }, proofWait('the deal to reach the second PC'));
   asked = (await allPages(b, (data) => data.items, 'questions', '--deal', '1')).rows;
   expect(asked).toHaveLength(QUESTIONS);
   expect(asked.map(({ n, text }) => [n, text])).toEqual(questions.map((text, index) => [index + 1, text]));
@@ -103,7 +103,7 @@ office('both authored responses meet as conflicts on the questions they belong t
   await vi.waitFor(async () => {
     const result = done(await a.json('conflicts', '--deal', '1'));
     expect(result.total, 'conflicts synced to the first PC').toBe(CONFLICTS);
-  }, { ...syncWait, message: 'both authored responses to sync as conflicts' });
+  }, proofWait('both authored responses to sync as conflicts'));
   expect(authored.size).toBe(CONFLICTS);
   clashes = await readClashes();
   expectConflictAnswers(clashes, authored);
@@ -160,7 +160,7 @@ office('two questions with the same number are renumbered', async () => {
     twice = candidates.flatMap((result) => done(result).items);
     expect(new Set(twice.map(({ id }) => id)).size, 'the two newly synced questions').toBe(2);
     expect(twice[0].n, 'same number on two questions').toBe(twice[1].n);
-  }, { ...syncWait, message: 'the newly synced questions to share a number' });
+  }, proofWait('the newly synced questions to share a number'));
   expect(twice).toHaveLength(2);
   done(await a.json('renumber', 'questions', '--question-id', twice[1].id, '--deal', '1'));
   const after = (await numbered()).map((row) => row.n);
@@ -168,5 +168,5 @@ office('two questions with the same number are renumbered', async () => {
   expect(new Set(after).size).toBe(after.length);
 }, processTimeout);
 
-vi.setConfig({ testTimeout: processTimeout, hookTimeout: processTimeout });
+vi.setConfig(processDeadlines('testTimeout', 'hookTimeout'));
 export const keepDefaultDeadlines = true;

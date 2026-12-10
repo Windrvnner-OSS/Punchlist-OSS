@@ -1,5 +1,6 @@
 // The Q&A log at the size of a real deal: 2,000 questions, of which 150 were changed in the file by someone
 // else, 100 changed in the app and 50 the log lacks. Read, worked out, written and checked, each step timed.
+import { processDeadlines } from '../setup/processDeadlines';
 import { describe, it, expect, vi } from 'vitest';
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
 import { execFileSync } from 'node:child_process';
@@ -61,5 +62,5 @@ describe('a Q&A log of 2,000 questions', () => {
   }, processTimeout);
 });
 
-vi.setConfig({ testTimeout: processTimeout });
+vi.setConfig(processDeadlines('testTimeout'));
 export const keepDefaultDeadlines = true;

@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { processDeadlines } from '../setup/processDeadlines';
 import { expect, it, vi } from 'vitest';
 import { tokenHolder } from '../../src/backend/signInToken';
 import { control, type CloudProvider } from '../../src/control';
@@ -201,5 +202,5 @@ it.each(waitEnds)('a refused provider call admitted by the host ends on %s', asy
   }
 }, processTimeout);
 
-vi.setConfig({ testTimeout: processTimeout });
+vi.setConfig(processDeadlines('testTimeout'));
 export const keepDefaultDeadlines = true;

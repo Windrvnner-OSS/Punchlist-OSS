@@ -1,3 +1,4 @@
+import { diskFull } from './repositoryFailures';
 /** Record-file recovery: an uncertain append proves ownership, never permission to replay. */
 import { hash } from 'node:crypto';
 import type { Folder } from './logRepository';
@@ -183,7 +184,7 @@ export class LocalChanges {
   /** Durable ownership is kept before append; only observed shared lines may recover a failed save. */
   appendShared(shared: Folder, file: string, text: string, full: (error: unknown) => boolean): Result<void> {
     const localFailure = (error: unknown) => (full(error)
-      ? fail<void>({ kind: 'storageFull', message: 'The disk is full' })
+      ? fail<void>(diskFull(error))
       : failedWith('This PC’s own copy of the changes cannot be written to', error));
     const clean = compareHint(shared, this.local, file).same;
     let attempt: Attempt;
@@ -195,7 +196,7 @@ export class LocalChanges {
     try {
       shareOwn(shared, file, text);
     } catch (error) {
-      return full(error) ? fail({ kind: 'storageFull', message: 'The disk is full' })
+      return full(error) ? fail(diskFull(error))
         : failedAs('unreachable', 'The Punchlist folder cannot be written to', error);
     }
     try {

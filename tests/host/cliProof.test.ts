@@ -1,6 +1,7 @@
 // @vitest-environment node
 // The proof (#1739): the built program, run as separate processes in a fresh profile with a scripted model, does the
 // whole pipeline. Nothing is seeded in process; every record is made by a command.
+import { processDeadlines } from '../setup/processDeadlines';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import path from 'node:path';
 import { afterAll, beforeAll, expect, test, vi } from 'vitest';
@@ -121,4 +122,4 @@ test('a finding is read, reviewed, edited, closed, refreshed, deleted and restor
   expect(done(await pc.json('findings', '--deal', '1')).items.map((row: { id: string }) => row.id)).toContain(found.id);
   expect(done(await pc.json('brief', '--deal', '1'))).toBeTruthy();
 }, processTimeout);
-vi.setConfig({ testTimeout: processTimeout, hookTimeout: processTimeout });
+vi.setConfig(processDeadlines('testTimeout', 'hookTimeout'));

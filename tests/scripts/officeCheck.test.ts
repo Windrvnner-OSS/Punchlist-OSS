@@ -1,5 +1,6 @@
 // @vitest-environment node
 // The LibreOffice check check:all runs first (#85): it names the converter it used and refuses one that cannot convert.
+import { processDeadlines } from '../setup/processDeadlines';
 import { describe, it, expect, vi } from 'vitest';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -72,5 +73,5 @@ describe('the LibreOffice check', () => {
   });
 });
 
-vi.setConfig({ testTimeout: processTimeout });
+vi.setConfig(processDeadlines('testTimeout'));
 export const keepDefaultDeadlines = true;

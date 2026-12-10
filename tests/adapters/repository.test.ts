@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import { processDeadlines } from '../setup/processDeadlines';
 import os from 'node:os';
 import path from 'node:path';
 import { nodeFolder } from '../../src/backend/nodeFolder';
@@ -7,9 +8,8 @@ import { describe, it, expect, vi } from 'vitest';
 import { contract, type Made } from './contract';
 import { Mem, memRepo, quota } from './memRepo';
 import { mockDocuments } from './mocks';
-import { processTimeout } from '../deadlines';
 
-vi.setConfig({ testTimeout: processTimeout, hookTimeout: processTimeout });
+vi.setConfig(processDeadlines('testTimeout', 'hookTimeout'));
 
 const at = () => '2026-11-09T10:00:00.000Z';
 

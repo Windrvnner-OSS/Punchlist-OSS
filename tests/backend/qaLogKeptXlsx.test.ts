@@ -1,5 +1,6 @@
 // An edit kept aside beside an .xlsx, .xls or .ods Q&A log, read and written through LibreOffice as the app does: their cells come
 // back into the workbook, a formula is never written over, and their version goes to the archive. 2,000 questions.
+import { processDeadlines } from '../setup/processDeadlines';
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
 import { execFileSync } from 'node:child_process';
@@ -267,5 +268,5 @@ it('an .xlsx log’s kept edit beside an .ods log of the same name is the .xlsx 
   }
 });
 
-vi.setConfig({ testTimeout: processTimeout });
+vi.setConfig(processDeadlines('testTimeout'));
 export const keepDefaultDeadlines = true;

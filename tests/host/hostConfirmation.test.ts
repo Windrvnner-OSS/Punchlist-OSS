@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { processDeadlines } from '../setup/processDeadlines';
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, expect, test, vi } from 'vitest';
 import { ulidIds } from '../../src/adapters/runtime';
@@ -15,7 +16,6 @@ import {
   processHost, processTimeout, readDurable, seed,
 } from './hostLifecycleHarness';
 import { checkUndoPortfolio, pastedRows, seedUndoPortfolio } from './hostConfirmationPortfolio';
-
 let enabled: string;
 
 beforeAll(async () => {
@@ -496,5 +496,5 @@ test('Undo from a second peer takes back an import and refuses after a later edi
   }
 }, processTimeout);
 
-vi.setConfig({ testTimeout: processTimeout, hookTimeout: processTimeout });
+vi.setConfig(processDeadlines('testTimeout', 'hookTimeout'));
 export const keepDefaultDeadlines = true;

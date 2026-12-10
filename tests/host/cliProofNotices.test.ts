@@ -1,6 +1,7 @@
 // @vitest-environment node
 // The proof (#1739), notices: `dismiss notices` and `run notices` take the numbers and ids `status` shows. A notice
 // that is gone refuses a run and accepts a dismissal. The notices themselves are made in tests/host/notices.test.ts.
+import { processDeadlines } from '../setup/processDeadlines';
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import path from 'node:path';
 import { afterAll, beforeAll, expect, test, vi } from 'vitest';
@@ -19,7 +20,7 @@ afterAll(async () => {
   await stopHostsUnder(root);
   rmSync(program.dir, { recursive: true, force: true });
   rmSync(root, { recursive: true, force: true });
-});
+}, processTimeout);
 
 test('a notice that is gone is dismissed quietly and refuses to run', async () => {
   const pc = profile(program.file, path.join(root, 'pc'));
@@ -33,5 +34,5 @@ test('a notice that is gone is dismissed quietly and refuses to run', async () =
   expect(malformed.code).toBe(1);
 }, processTimeout);
 
-vi.setConfig({ testTimeout: processTimeout, hookTimeout: processTimeout });
+vi.setConfig(processDeadlines('testTimeout', 'hookTimeout'));
 export const keepDefaultDeadlines = true;

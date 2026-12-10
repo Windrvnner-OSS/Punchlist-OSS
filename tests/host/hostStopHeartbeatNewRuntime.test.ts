@@ -1,6 +1,7 @@
 // @vitest-environment node
 // A runtime opened after the host's stop fired keeps its heartbeat too: its drain still has work to finish, and
 // another PC must not take that work over before it ends.
+import { processDeadlines } from '../setup/processDeadlines';
 import { mkdirSync } from 'node:fs';
 import path from 'node:path';
 import { expect, it, vi } from 'vitest';
@@ -32,5 +33,5 @@ it('keeps the heartbeat of a folder runtime opened after the stop fired', async 
   }
 }, processTimeout);
 
-vi.setConfig({ testTimeout: processTimeout });
+vi.setConfig(processDeadlines('testTimeout'));
 export const keepDefaultDeadlines = true;

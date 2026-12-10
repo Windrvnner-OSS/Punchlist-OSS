@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { processDeadlines } from '../setup/processDeadlines';
 import { expect, test, vi } from 'vitest';
 import { ListFailures } from '../../src/app/actions/readFailures';
 import { recordFailure } from '../../src/app/failureLog';
@@ -16,5 +17,5 @@ test('a failure recorded on a running host is listed, and the preferences never 
   });
 }, processTimeout);
 
-vi.setConfig({ testTimeout: processTimeout });
+vi.setConfig(processDeadlines('testTimeout'));
 export const keepDefaultDeadlines = true;

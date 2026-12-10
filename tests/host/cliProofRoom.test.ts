@@ -1,5 +1,6 @@
 // @vitest-environment node
 // The proof (#1739), the data room side: deals, folders, documents, draft families and search, by commands alone.
+import { processDeadlines } from '../setup/processDeadlines';
 import { mkdirSync, mkdtempSync, renameSync, rmSync } from 'node:fs';
 import path from 'node:path';
 import { afterAll, beforeAll, expect, test, vi } from 'vitest';
@@ -20,7 +21,7 @@ afterAll(async () => {
   await stopHostsUnder(root);
   rmSync(program.dir, { recursive: true, force: true });
   rmSync(root, { recursive: true, force: true });
-});
+}, processTimeout);
 
 const docsOf = async () => done(await pc.json('docs', '--deal', '1')).items as { doc: string; docId: string }[];
 test('draft versions are grouped into a family, linked, unlinked and the current one chosen', async () => {
@@ -89,5 +90,5 @@ test('a file is attached, folders are added, removed, restored and located, and 
   done(await pc.json('scan', 'docs', '--deal', '1'));
 }, processTimeout);
 
-vi.setConfig({ testTimeout: processTimeout, hookTimeout: processTimeout });
+vi.setConfig(processDeadlines('testTimeout', 'hookTimeout'));
 export const keepDefaultDeadlines = true;

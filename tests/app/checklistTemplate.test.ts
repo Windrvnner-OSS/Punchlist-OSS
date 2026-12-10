@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { processDeadlines } from '../setup/processDeadlines';
 import { processTimeout } from '../deadlines';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -191,5 +192,5 @@ it('keeps requests as written when one item\'s text is another item\'s earlier w
     .toEqual(['Provide all executed leases.', 'Provide leases.']);
 });
 
-vi.setConfig({ testTimeout: processTimeout });
+vi.setConfig(processDeadlines('testTimeout'));
 export const keepDefaultDeadlines = true;

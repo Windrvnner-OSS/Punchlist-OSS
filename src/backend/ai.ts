@@ -5401,6 +5401,21 @@ export function nodeAi(o: AiOptions) {
     lastQuota: from.lastQuota,
     lastFault: from.lastFault,
   } : {};
+  /** Replace local membership while keeping the service health of the round this PC left (#2009). */
+  function installRoundMembership(dealId: string, roundId: string, st?: Mine): Mine {
+    if (st?.timer) clearInterval(st.timer);
+    // until its member line is written, the next look writes it
+    const next: Mine = {
+      round: roundId, epoch: (st?.epoch ?? 0) + 1, lastRenew: nowMs(), rejoin: true,
+      timer: null, running: null, ticking: false, tries: 0, left: false,
+      ...serviceHealthOf(st && st.round !== roundId ? st : yieldedFrom.get(dealId)),
+    };
+    yieldedFrom.delete(dealId);
+    mine.set(dealId, next);
+    // #2009: the previous round's work here is over.
+    if (st && st.round !== roundId) ownership.drop(st.round);
+    return next;
+  }
   /** this PC in round R */
   async function join(dealId: string, R: RoundState, owner?: AbortSignal) {
     if (halted()) return;
@@ -5408,16 +5423,7 @@ export function nodeAi(o: AiOptions) {
     ownRound(dealId, R, owner);
     if (owner) leftHere.delete(R.def.id);
     if (st && st.round === R.def.id && !st.left) { if (st.rejoin) await renew(dealId, R); return; }
-    if (st?.timer) clearInterval(st.timer);
-    // until its member line is written, the next look writes it
-    const next: Mine = {
-      round: R.def.id, epoch: (st?.epoch ?? 0) + 1, lastRenew: nowMs(), rejoin: true,
-      timer: null, running: null, ticking: false, tries: 0, left: false,
-      ...serviceHealthOf(st && st.round !== R.def.id ? st : yieldedFrom.get(dealId)),
-    };
-    yieldedFrom.delete(dealId);
-    mine.set(dealId, next);
-    if (st && st.round !== R.def.id) ownership.drop(st.round);          // #2009: that round's work here is over
+    const next = installRoundMembership(dealId, R.def.id, st);
     await renew(dealId, R);
     if (mine.get(dealId) !== next) return;
     // a stop that came while this PC was joining left nothing to leave then (`leaveRound`): leave now

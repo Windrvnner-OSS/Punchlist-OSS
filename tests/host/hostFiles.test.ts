@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { processDeadlines } from '../setup/processDeadlines';
 import { afterAll, beforeAll, expect, test, vi } from 'vitest';
 import { createHash, randomBytes } from 'node:crypto';
 import { createReadStream, readdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
@@ -262,5 +263,5 @@ test('a 450 MiB file stages over the socket and attaches with the exact bytes', 
   }
 }, processTimeout);
 
-vi.setConfig({ testTimeout: processTimeout, hookTimeout: processTimeout });
+vi.setConfig(processDeadlines('testTimeout', 'hookTimeout'));
 export const keepDefaultDeadlines = true;

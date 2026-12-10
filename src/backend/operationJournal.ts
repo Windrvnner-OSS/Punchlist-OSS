@@ -1,8 +1,8 @@
 import { CURRENT_SCHEMA, Envelope, schemaOf, type Operation } from '../domain/model';
-import { errorText, fail, ok, type Failure, type Result } from '../domain/result';
+import { errorChainText, fail, ok, type Failure, type Result } from '../domain/result';
 import type { Loaded, Transaction } from '../ports';
 import type { Folder } from './folder';
-import { CHANGED, full, NEWER } from './repositoryFailures';
+import { CHANGED, diskFull, full, NEWER } from './repositoryFailures';
 import { noted } from '../ports/errorNotes';
 import { expected } from '../domain/errors';
 
@@ -35,12 +35,12 @@ export class Journal {
   private last: { text: JournalText; map: JournalEntries; damaged?: boolean } | null = null;
   private version?: string;
   private aside: JournalText = null;
-  private unread = false;
+  private unread: { cause: string } | undefined;
   // Confirmed receipts are visible immediately and saved with the next successful journal write.
   private owed = new Map<string, { entry: JournalEntry; base: JournalEntry }>();
 
   private all(): ReadonlyMap<string, JournalEntry> {
-    this.unread = false;
+    this.unread = undefined;
     let current: { text: JournalText; version?: string } | undefined;
     try {
       if (this.folder.readChanged) {
@@ -52,7 +52,7 @@ export class Journal {
     } catch (error) {
       noted(error, 'reading the journal');
       // A refused read leaves the previous journal in place, or defers the first read.
-      this.unread = true;
+      this.unread = { cause: errorChainText(error) };
       return this.last ? this.withOwed(this.last.map) : new Map();
     }
     if (current) this.acceptRead(current);
@@ -65,7 +65,10 @@ export class Journal {
     if (before === text || (Buffer.isBuffer(before) && Buffer.isBuffer(text) && before.equals(text))) return;
     const { map, damaged } = readJournal(text?.toString() ?? null);
     this.last = { text, map, damaged };
-    if (damaged) this.keepAside();
+    if (damaged) {
+      const error = this.keepAside();
+      if (error) noted(error, 'preserving a damaged journal');
+    }
   }
 
   /** Keep the original damaged text before rewriting from the entries that could be read. */
@@ -145,20 +148,22 @@ export class Journal {
 
   async get(id: string): Promise<Result<Loaded | null>> {
     const entries = this.all();
-    if (this.unread && !this.last) return fail(UNOPENED);
+    if (this.unread && !this.last) return fail({ ...UNOPENED, ...this.unread });
     const entry = entries.get(id);
     return ok(entry ? loaded(id, entry.env) : null);
   }
 
   async list(): Promise<Result<Loaded[]>> {
     const entries = this.all();
-    if (this.unread && !this.last) return fail(UNOPENED);
+    if (this.unread && !this.last) return fail({ ...UNOPENED, ...this.unread });
     return ok([...entries].map(([id, { env }]) => loaded(id, env)));
   }
 
   /** Check both journal writes and deletions before committing any shared change. */
   refusal(tx: JournalChanges, map = this.all()): Failure | null {
-    if (this.unread && tx.writes.some(({ expectedRev }) => typeof expectedRev === 'number')) return UNOPENED;
+    if (this.unread && tx.writes.some(({ expectedRev }) => typeof expectedRev === 'number')) {
+      return { ...UNOPENED, ...this.unread };
+    }
     for (const write of tx.writes) {
       const refused = writeRefusal(write, map.get(write.id)?.env);
       if (refused) return refused;
@@ -175,11 +180,11 @@ export class Journal {
   async transaction(tx: JournalChanges, fresh = false): Promise<Result<Record<string, number>>> {
     const snapshot = this.all();
     // Recovering receipts must never replace another writer's newer journal entries with this cache (#565).
-    if (this.unread && (fresh || this.owed.size || !this.last)) return fail(UNOPENED);
+    if (this.unread && (fresh || this.owed.size || !this.last)) return fail({ ...UNOPENED, ...this.unread });
     const refused = this.refusal(tx, snapshot);
     if (refused) return fail(refused);
     const notKept = this.keepAside();
-    if (notKept) return fail(full(notKept) ? { kind: 'storageFull', message: 'The disk is full' } : UNOPENED);
+    if (notKept) return fail(full(notKept) ? diskFull(notKept) : { ...UNOPENED, cause: errorChainText(notKept) });
 
     // A refused replacement must leave the cached snapshot at its last durable revision.
     const map = new Map(snapshot);
@@ -203,8 +208,8 @@ export class Journal {
       if (typeof text === 'string') this.folder.write(this.file, text);
       else this.folder.writeBytes!(this.file, text);
     } catch (error) {
-      return fail(full(error) ? { kind: 'storageFull', message: 'The disk is full' }
-        : { kind: 'failed', message: errorText(error) });
+      return fail(full(error) ? diskFull(error)
+        : { kind: 'failed', message: errorChainText(error) });
     }
     this.last = { text, map };
     // Do not attach a later stat to our write: another process may already have replaced it.

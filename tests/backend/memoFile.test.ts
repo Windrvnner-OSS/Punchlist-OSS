@@ -1,4 +1,5 @@
 // The deal memo made into a Word file and a PDF by LibreOffice, as the app does it.
+import { processDeadlines } from '../setup/processDeadlines';
 import { describe, it, expect, vi } from 'vitest';
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
 import { libreOfficeConverter } from '../../src/backend/convert';
@@ -56,5 +57,5 @@ describe.skipIf(!has)('the deal memo through LibreOffice', () => {
   });
 });
 
-vi.setConfig({ testTimeout: processTimeout });
+vi.setConfig(processDeadlines('testTimeout'));
 export const keepDefaultDeadlines = true;

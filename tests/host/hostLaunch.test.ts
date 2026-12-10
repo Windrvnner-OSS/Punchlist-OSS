@@ -1,6 +1,7 @@
 // @vitest-environment node
 // What the program that starts the host shows when the start goes wrong (the host process lifecycle): the host's own
 // output is kept in a start file and quoted, and a host that never becomes ready ends itself.
+import { processDeadlines } from '../setup/processDeadlines';
 import childProcess from 'node:child_process';
 import { closeSync, existsSync, openSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import fs from 'node:fs/promises';
@@ -390,5 +391,5 @@ test('a drain that never ends is abandoned at the stop time and stop host says i
   expect(events).toContain('closing the folder runtime');
 }, processTimeout);
 
-vi.setConfig({ testTimeout: processTimeout, hookTimeout: processTimeout });
+vi.setConfig(processDeadlines('testTimeout', 'hookTimeout'));
 export const keepDefaultDeadlines = true;

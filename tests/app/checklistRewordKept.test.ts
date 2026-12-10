@@ -1,6 +1,7 @@
 // @vitest-environment node
 // A reworded checklist item keeps both wordings, so importing the original wording again finds the stored item and
 // never adds a second one (decision: reworded items are not duplicated by a re-import).
+import { processDeadlines } from '../setup/processDeadlines';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -12,10 +13,9 @@ import { attachIntake } from '../../src/app/intakeFile';
 import { ok } from '../../src/domain/result';
 import type { ListItem } from '../../src/domain/checklist';
 import { make } from './dealKit';
-import { processTimeout } from '../deadlines';
 
 // Real-disk or process tests: a loaded CI shard can pass vitest's 5 s default (docs/development.md).
-vi.setConfig({ testTimeout: processTimeout, hookTimeout: processTimeout });
+vi.setConfig(processDeadlines('testTimeout', 'hookTimeout'));
 
 let root: string;
 beforeEach(() => { root = fs.mkdtempSync(path.join(os.tmpdir(), 'punchlist-reword-')); });

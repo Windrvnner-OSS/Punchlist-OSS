@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { processDeadlines } from '../setup/processDeadlines';
 import { expect, test, vi } from 'vitest';
 import { createCatalogSession } from '../../src/app/dispatchCatalog';
 import { createCatalogPeer } from '../../src/host/catalogPeer';
@@ -136,5 +137,5 @@ test('the host peer ties each outside request to its own connection and shares r
   }, async (options) => { input = await seed(options); });
 }, processTimeout);
 
-vi.setConfig({ testTimeout: processTimeout });
+vi.setConfig(processDeadlines('testTimeout'));
 export const keepDefaultDeadlines = true;

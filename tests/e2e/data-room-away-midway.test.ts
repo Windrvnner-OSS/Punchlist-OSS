@@ -1,6 +1,7 @@
 // @vitest-environment node
 // A data room that drops while a check is under way. Its own file, so that each runs in a worker of its own:
 // two checks of 2,000 items on the real backend use more memory than one worker should hold. The real backend on real folders, one PC, at deal scale; only the model is a stand-in.
+import { processDeadlines } from '../setup/processDeadlines';
 import { processTimeout } from '../deadlines';
 import { describe, it, expect, vi } from 'vitest';
 import { pcApp, newDeal } from './kit';
@@ -28,5 +29,5 @@ describe('a data room that cannot be reached for a while', () => {
   }, processTimeout);
 });
 
-vi.setConfig({ testTimeout: processTimeout });
+vi.setConfig(processDeadlines('testTimeout'));
 export const keepDefaultDeadlines = true;

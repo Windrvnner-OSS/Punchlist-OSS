@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { processDeadlines } from '../setup/processDeadlines';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -109,5 +110,5 @@ it.each(['export findings', 'export finding'])('does not offer the typed command
   expect(TYPED_NAMES.some(({ name, aliases }) => name === spelling || aliases.includes(spelling))).toBe(false);
 });
 
-vi.setConfig({ testTimeout: processTimeout });
+vi.setConfig(processDeadlines('testTimeout'));
 export const keepDefaultDeadlines = true;

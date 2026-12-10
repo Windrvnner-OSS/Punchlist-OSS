@@ -57,7 +57,7 @@ export type Failure =
     stale?: StaleValues; versionConflict?: VersionConflict;
     matches?: { id: string; name: string }[];
   }
-  | { kind: 'storageFull'; message: string }
+  | { kind: 'storageFull'; message: string; cause?: string }
   // `stopped`: the connector or wait that saw its request's stop marked the call as the stop's cut (#2009)
   | {
       kind: 'unreachable';

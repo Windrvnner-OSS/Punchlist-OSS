@@ -5,7 +5,11 @@
 // the slowest. Bridge and storage-writer tests that write real files use it too: one Windows run took 15 s or more
 // for a test that takes 1.4 to 6 s in other runs, and another 8 s for one that takes under 1.2 s.
 export const processTimeout = 60_000;
+
+/** Keep a derived wait within its budget and never give a child process an unlimited zero timeout. */
+export const wholeWaitMs = (milliseconds: number) => Math.max(1, Math.floor(milliseconds));
+
 // Give named polls time on a slow disk and leave room for two sequential polls within a process test.
-export const processWait = { timeout: 25_000 };
+export const processWait = { timeout: wholeWaitMs(processTimeout * 5 / 12) };
 // In-memory lifecycle polls leave room for two waits and their setup under the default test deadline.
 export const inMemoryWait = { timeout: 1_500, interval: 10 };

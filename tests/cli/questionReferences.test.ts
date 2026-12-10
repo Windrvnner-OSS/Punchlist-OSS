@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { processDeadlines } from '../setup/processDeadlines';
 import { processTimeout } from '../deadlines';
 import { expect, test, vi } from 'vitest';
 import { describeCatalog } from '../../src/app/catalog';
@@ -115,5 +116,5 @@ test('a suggestion operation resolves the number against its conversation deal',
   expect(cli.wrote('DismissSuggestion')[0]?.input).toMatchObject({ questionId: 'q_4' });
 });
 
-vi.setConfig({ testTimeout: processTimeout });
+vi.setConfig(processDeadlines('testTimeout'));
 export const keepDefaultDeadlines = true;

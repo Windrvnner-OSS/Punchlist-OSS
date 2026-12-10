@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { processDeadlines } from '../setup/processDeadlines';
 import { processTimeout } from '../deadlines';
 import { afterEach, expect, it, vi } from 'vitest';
 import fs from 'node:fs';
@@ -104,5 +105,5 @@ it('names the wait it was given when it times out', async () => {
   await expect(untilIndexed(pc, 'deal', 200, 'the office to index')).rejects.toThrow('the office to index');
 });
 
-vi.setConfig({ testTimeout: processTimeout });
+vi.setConfig(processDeadlines('testTimeout'));
 export const keepDefaultDeadlines = true;

@@ -2,6 +2,7 @@
 // Two PCs working on one data room at the same time, on the real backend: they never pay twice for the same work.
 // Each indexes its own copy of the data room; the documents map on the sync folder makes one document of each file; the
 // checks and the descriptions are claimed there, so only one PC does each.
+import { processDeadlines } from '../setup/processDeadlines';
 import { processTimeout } from '../deadlines';
 import { describe, it, expect, afterAll, vi } from 'vitest';
 import fs from 'node:fs';
@@ -108,5 +109,5 @@ describe('two PCs on one data room at once', () => {
   }, processTimeout);
 });
 
-vi.setConfig({ testTimeout: processTimeout, hookTimeout: processTimeout });
+vi.setConfig(processDeadlines('testTimeout', 'hookTimeout'));
 export const keepDefaultDeadlines = true;

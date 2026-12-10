@@ -3,7 +3,7 @@ import path from 'node:path';
 import { expect, vi } from 'vitest';
 import { noted } from '../../src/ports/errorNotes';
 import { placesFor } from '../../src/host/platform';
-import { processWait } from '../deadlines';
+import { proofWait } from '../cli/proof/program';
 
 const RECOVERABLE = new Set(['EPERM', 'EBUSY']);
 
@@ -16,7 +16,7 @@ async function readWhenQuiescent<T>(label: string, read: () => T): Promise<T> {
       noted(error, label);
       throw error;
     }
-  }, processWait);
+  }, proofWait(label));
   if ('error' in result) throw result.error;
   return result.value;
 }
@@ -39,7 +39,7 @@ export const receiptSnapshot = (home: string) =>
 export async function provePendingPublication(home: string, barrier: string, before: Record<string, Receipt>) {
   const published = path.join(barrier, 'published');
   await vi.waitFor(() => expect(existsSync(published), 'resumed append publishing its ownership').toBe(true),
-    processWait);
+    proofWait('the resumed append to publish its ownership'));
   const dir = placesFor(home).localPath;
   const { ownership, receipts } = await readWhenQuiescent('reading the paused append’s disk evidence', () => {
     const sidecar = readFileSync(published, 'utf8');

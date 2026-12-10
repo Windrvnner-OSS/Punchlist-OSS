@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { processDeadlines } from '../setup/processDeadlines';
 import fs from 'node:fs';
 import { expect, it, vi } from 'vitest';
 import { control } from '../../src/control';
@@ -44,5 +45,5 @@ it('retries the same model request only after its scheduled wait is released', a
   }
 }, processTimeout);
 
-vi.setConfig({ testTimeout: processTimeout });
+vi.setConfig(processDeadlines('testTimeout'));
 export const keepDefaultDeadlines = true;

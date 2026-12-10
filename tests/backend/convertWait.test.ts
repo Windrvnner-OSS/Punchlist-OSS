@@ -1,5 +1,6 @@
 // @vitest-environment node
 // Editing the control file's convertWait changes how long a conversion can take.
+import { processDeadlines } from '../setup/processDeadlines';
 import { type ChildProcess, type SpawnOptions } from 'node:child_process';
 import { once } from 'node:events';
 import fs from 'node:fs';
@@ -97,5 +98,5 @@ it('keeps what the converter said on its error stream when it fails', async () =
   });
 }, processTimeout);
 
-vi.setConfig({ testTimeout: processTimeout });
+vi.setConfig(processDeadlines('testTimeout'));
 export const keepDefaultDeadlines = true;

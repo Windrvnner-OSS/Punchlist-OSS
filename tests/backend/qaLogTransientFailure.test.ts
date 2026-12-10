@@ -1,5 +1,6 @@
 // A reader that fails for a moment (a timeout, LibreOffice not starting) never sets a good kept edit aside as damaged:
 // only a failure typed `refused`, which the file itself causes again, files it as it is. 2,000 questions.
+import { processDeadlines } from '../setup/processDeadlines';
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
 import { libreOfficeConverter, type Converter } from '../../src/backend/convert';
@@ -136,5 +137,5 @@ describe('a save whose edit fails', () => {
   });
 });
 
-vi.setConfig({ testTimeout: processTimeout });
+vi.setConfig(processDeadlines('testTimeout'));
 export const keepDefaultDeadlines = true;

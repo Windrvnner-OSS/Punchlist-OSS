@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { processDeadlines } from '../setup/processDeadlines';
 import path from 'node:path';
 import { expect, it, vi } from 'vitest';
 import { MemoryLocal } from '../adapters/local';
@@ -176,5 +177,5 @@ it(task, async () => {
   }
 }, processTimeout);
 
-vi.setConfig({ testTimeout: processTimeout });
+vi.setConfig(processDeadlines('testTimeout'));
 export const keepDefaultDeadlines = true;
