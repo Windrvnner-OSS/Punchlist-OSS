@@ -203,7 +203,6 @@ export interface DocumentsOptions {
 /** a day in milliseconds: a PC says it read a folder at most once a day when nothing is new */
 const DAY = 24 * 60 * 60 * 1000;
 const size = (bytes: number) => (!bytes ? '0 KB' : bytes >= 1e9 ? (bytes / 1e9).toFixed(1) + ' GB' : bytes >= 1e6 ? (bytes / 1e6).toFixed(1) + ' MB' : Math.max(1, Math.round(bytes / 1e3)) + ' KB');
-const tick = () => new Promise<void>((r) => setImmediate(r));
 async function previewPdf(name: string, bytes: Uint8Array, convert?: Converter): Promise<Uint8Array> {
   if (!convert) throw new Error('No document converter is available');
   const work = makeStagingFolder(os.tmpdir());
@@ -1160,7 +1159,7 @@ export function nodeDocuments(o: DocumentsOptions) {
       folder.size = size(files.reduce((total, file) => total + file.size, 0));
       folder.indexed = 0;
       folder.reviewed = 0;
-      await tick();
+      await nextTurn();
     }
     return found;
   }
@@ -1270,7 +1269,14 @@ export function nodeDocuments(o: DocumentsOptions) {
             }
           }
         } finally { if (local) fs.rmSync(path.dirname(local), { recursive: true, force: true }); }
-        folder.indexed++; saveHashes(); (stoppedAt[dealId] ??= {})[folder.path] = { ...folder }; if (read || Date.now() - savedAt >= 250) { saveStopped(); savedAt = Date.now(); } await tick();
+        folder.indexed++;
+        saveHashes();
+        (stoppedAt[dealId] ??= {})[folder.path] = { ...folder };
+        if (read || Date.now() - savedAt >= 250) {
+          saveStopped();
+          savedAt = Date.now();
+        }
+        await nextTurn();
       }
     } finally {
       saveStopped();                                                         // however the run ends, where it got to is on disk

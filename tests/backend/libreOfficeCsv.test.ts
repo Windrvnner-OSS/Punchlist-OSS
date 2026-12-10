@@ -19,23 +19,25 @@ it('paces LibreOffice CSV output while preserving dates and line breaks (#444)',
   ].join(',');
   const csv = '\uFEFF' + (row + '\r\n').repeat(85_000);
   fs.writeFileSync(input, '');
+  const callTurns = observeImmediateTurns(10);
   // Stand in only for the external process, leaving staging, reading and parsing in the converter.
   const run = vi.spyOn(officeProcess, 'run').mockImplementation(async (_command, args) => {
     const outDir = args[args.indexOf('--outdir') + 1];
     fs.mkdirSync(outDir);
     fs.writeFileSync(path.join(outDir, output), csv);
   });
-  let turns: ReturnType<typeof observeImmediateTurns> | undefined;
+  // Also isolate parsing from async file I/O. Older sync readers still use the call's observer.
+  let parseTurns: ReturnType<typeof observeImmediateTurns> | undefined;
   const readFile = fs.promises.readFile;
   const reading = vi.spyOn(fs.promises, 'readFile').mockImplementation(async (file, options) => {
     const content = await readFile(file, options);
-    if (typeof file === 'string' && path.basename(file) === output) turns = observeImmediateTurns(10);
+    if (typeof file === 'string' && path.basename(file) === output) parseTurns = observeImmediateTurns(10);
     return content;
   });
   try {
     const converter = libreOfficeConverter({ soffice: 'stand-in', profile: path.join(dir, 'lo') });
     const sheets = await converter.sheets!(input, false, false, true);
-    expect(turns?.count() ?? 0).toBeGreaterThanOrEqual(10);
+    expect((parseTurns ?? callTurns).count()).toBeGreaterThanOrEqual(10);
     expect(sheets.map(({ name }) => name)).toEqual(['Ledger']);
     const grid = sheets[0].grid;
     expect(grid).toHaveLength(85_000);
@@ -44,7 +46,7 @@ it('paces LibreOffice CSV output while preserving dates and line breaks (#444)',
   } finally {
     reading.mockRestore();
     run.mockRestore();
-    await turns?.done;
+    await Promise.all([callTurns.done, parseTurns?.done]);
     fs.rmSync(dir, { recursive: true, force: true });
   }
 }, processTimeout);
