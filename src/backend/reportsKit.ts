@@ -3,8 +3,9 @@ import { chained } from '../domain/errors';
  * What the backend gives the third-party reports sweep (reports.ts): the deal's findings as the sweep compares a report
  * with them, the writes it makes to them, the documents it may read, and when it runs.
  */
+import { citedParagraphsFromModel } from '../domain/cite';
 import { settled } from '../domain/result';
-import { checkPlacedSources, presentPlacedText } from './presentCitations';
+import { checkPlacedSources, presentPlacedModelText } from './presentCitations';
 import {
   extendPreparation, familyPresencePart, preparedPresent, type ConfirmPresent, type MissingSource, type Preparation,
 } from './presentSources';
@@ -66,7 +67,7 @@ export async function raiseFinding(w: FindingWrites, dealId: string, id: string,
   const data = {
     id, dealId, rev: 0, createdAt: now, updatedAt: now,
     title: f.title, workstream: f.workstream, aiWorkstream: true, status: 'open', raisedAt: now,
-    body: f.body, sources: f.sources, report: f.report,
+    body: citedParagraphsFromModel(f.body, f.sources.length), sources: f.sources, report: f.report,
     origin: 'ai', note: '', reviewed: null, updated: false,
     ...(f.earlier ? { earlier: f.earlier } : {}),
   };
@@ -85,7 +86,7 @@ const placeOf = (x: Source) => `${x.docId ?? x.doc}|${String(x.loc).replace(/\$/
 const unconfirmedPlace = (source: Source) => JSON.stringify([placeOf(source), source.quote]);
 
 /**
- * Add a report's places to a finding's sources, after its own, so the [n] markers in its detail still point where they
+ * Add a report's places to a finding's sources, after its own, so the [^n] markers in its detail still point where they
  * did (an advisor's report is always a source). The record is written as it is stored, with only the
  * sources added, as a mark is. True when they are there, or the finding is gone; false when they cannot be added now
  * (a finding in two versions waits for a person, a store that failed): the sweep owes them and adds them later.
@@ -246,7 +247,7 @@ export async function citePresentFinding(
   confirm: ConfirmPresent | undefined, missing: MissingSource,
 ): Promise<boolean> {
   const gone = await checkPlacedSources(confirm, dealId, add, missing);
-  const { sources } = presentPlacedText(dealId, [], add, gone);
+  const { sources } = presentPlacedModelText(dealId, [], add, gone);
   return !sources.length || citeFinding(writes, id, sources);
 }
 

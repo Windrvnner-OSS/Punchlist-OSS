@@ -4,6 +4,7 @@ import { FamilyLink } from '../domain/familyLink';
 import { Item, ListRecord } from '../domain/checklist';
 import { fingerprint, firstReadableVersionData, sameContent } from '../domain/versions';
 import type { Loaded, Version } from '../ports';
+import { noted } from '../ports/errorNotes';
 import type { Plan } from './command';
 import type { DeletedCopy, ShownNote } from './commands/keptVersions';
 import type { RecordConflict } from './state';
@@ -47,6 +48,7 @@ export function conflictOf(
   const read = versions.map(({ data: raw, ...metadata }) => {
     const stored = raw ?? (metadata.deleted ? metadata.held : undefined);
     const parsed = stored && typeof stored === 'object' ? schema.safeParse({ ...stored, rev }) : null;
+    if (parsed && !parsed.success) noted(parsed.error, `Reading ${kind} ${id}, version ${metadata.id}`);
     const data = parsed?.success ? (parsed.data as RecordConflict['versions'][number]['data']) : null;
     return { ...metadata, data, raw };
   });

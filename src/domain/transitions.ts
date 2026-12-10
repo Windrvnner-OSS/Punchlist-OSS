@@ -3,7 +3,9 @@
  * UI never does. Each returns the changed record(s) plus the audit kinds the
  * change implies. Pure: no I/O, no clock — `at` and `actor` are passed in.
  */
-import type { Question, QuestionStatus, Finding, FindingStatus, Provenance } from './model';
+import { carryCites } from './citedEdits';
+import { type Cited, findingPiecesFitSources, piecesFitSources, plainCited, sameCited } from './citedValue';
+import type { AuditEntry, Question, QuestionStatus, Finding, FindingStatus, Provenance } from './model';
 import { wordingHash } from './model';
 import { sameWords } from './importExport';
 import { ok, fail, rejected, type Result } from './result';
@@ -12,7 +14,7 @@ interface Ctx { at: string; actor: string }
 
 interface Changed<T> {
   record: T;
-  audit: { kind: string; field?: string; from?: unknown; to?: unknown; text?: string }[];
+  audit: Pick<AuditEntry, 'kind' | 'field' | 'from' | 'to' | 'text'>[];
 }
 
 const QUESTION_MOVES: Record<QuestionStatus, QuestionStatus[]> = {
@@ -25,7 +27,8 @@ function statusRefusal(q: Question, to: QuestionStatus) {
   if (q.status !== to && !QUESTION_MOVES[q.status].includes(to)) {
     return `A question cannot go from ${q.status} to ${to}`;
   }
-  if (to === 'answered' && !q.response.trim()) return 'A question is answered only when it has a response';
+  const answeredWithoutWords = to === 'answered' && !plainCited(q.response).trim();
+  if (answeredWithoutWords) return 'A question is answered only when it has a response';
 }
 
 export function setQuestionStatus(q: Question, to: QuestionStatus, ctx: Ctx): Result<Changed<Question>> {
@@ -48,25 +51,48 @@ export function isDraftStale(q: Question): boolean {
   return !!q.draft && q.draft.status === 'found' && q.draft.forWording !== wordingHash(q.text);
 }
 
+function responseAudit(from: Cited, to: Cited) {
+  if (plainCited(to).trim()) return { kind: 'response' as const, field: 'response', from, to };
+  return { kind: 'responseWithdrawn' as const, field: 'response', from };
+}
+
+/** History records evidence changes as pieces, even when a workbook only sends words (#2062). */
+export function workbookResponseAudit(before: Question, after: Question) {
+  if (sameCited(before.response, after.response)) return [];
+  return [{ ...responseAudit(before.response, after.response), recordId: before.id, dealId: before.dealId }];
+}
+
+/** Share #1215's human edit rule across typed edits, imports and confirmation. */
+export function typedResponseEdit(
+  q: Question, text: string, ctx: Ctx,
+): { response: Cited; provenance: Provenance | undefined } {
+  const before = plainCited(q.response);
+  if (text === before) return { response: q.response, provenance: q.provenance };
+  const carried = carryCites(q.response, text);
+  if (carried !== undefined) return { response: carried, provenance: q.provenance };
+  const provenance = text.trim() ? { origin: 'human' as const, sources: [], actor: ctx.actor, at: ctx.at } : undefined;
+  return { response: text, provenance };
+}
+
 /**
  * Setting or clearing a response. Returns the changed question and, when the
  * question is linked to a finding, the changed finding — both or neither.
  */
 export function setResponse(
   q: Question,
-  response: string,
+  response: Cited,
   prov: Provenance | undefined,
   linked: Finding | undefined,
   ctx: Ctx,
 ): Result<{ question: Changed<Question>; finding?: Changed<Finding> }> {
-  const had = !!q.response.trim();
-  const has = !!response.trim();
+  const had = !!plainCited(q.response).trim();
+  const has = !!plainCited(response).trim();
   const question: Changed<Question> = {
     record: { ...q, response, provenance: has ? prov : undefined, updatedAt: ctx.at },
-    audit: has ? [{ kind: 'response', field: 'response', to: response }] : [{ kind: 'responseWithdrawn', field: 'response', from: q.response }],
+    audit: [responseAudit(q.response, response)],
   };
   // A response reworded (other words, not only other spacing) is a new response for the finding
-  const reworded = had && has && !sameWords(q.response, response);
+  const reworded = had && has && !sameWords(plainCited(q.response), plainCited(response));
   if (!linked || (had === has && !reworded)) return ok({ question });
   // A response arriving on a linked question marks the finding, naming the question; withdrawing it takes away only
   // what that response put there. A mark set for another reason (a check, a document) is never added to or cleared here:
@@ -109,14 +135,27 @@ export function reviewFinding(f: Finding, reviewed: boolean, ctx: Ctx): Result<C
   });
 }
 
-/** Invariants that must hold for any question about to be written. */
-export function checkQuestion(q: Question): Result<Question> {
-  if (q.status === 'answered' && !q.response.trim()) return fail(rejected('An answered question must have a response'));
+/** Invariants for a question edit, not for restoring a saved version. */
+export function checkQuestion(
+  q: Question, missingResponse = 'An answered question must have a response',
+): Result<Question> {
+  const answeredWithoutWords = q.status === 'answered' && !plainCited(q.response).trim();
+  if (answeredWithoutWords) return fail(rejected(missingResponse));
+  if (!piecesFitSources(q.response, q.provenance?.sources.length ?? 0)) {
+    return fail(rejected('A citation does not name a source on this response'));
+  }
+  const hasInvalidDraft = q.draft && !piecesFitSources(q.draft.text, q.draft.sources.length);
+  if (hasInvalidDraft) {
+    return fail(rejected('A citation does not name a source on this draft'));
+  }
   if (q.n < 1) return fail(rejected('Question numbers start at 1'));
   return ok(q);
 }
 
 export function checkFinding(f: Finding): Result<Finding> {
+  if (!findingPiecesFitSources(f.body, f.sources.length)) {
+    return fail(rejected('A citation does not name a source on this finding'));
+  }
   if (f.origin === 'ai' && f.sources.length < 1) return fail(rejected('A first-pass finding needs at least one source'));
   return ok(f);
 }
