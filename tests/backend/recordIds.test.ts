@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
   citedDocs, docHandle, docsUnusable, documentHandlesIn, idsNotGiven, namesOnlyShown, recordIdsIn, sentAs, unknownIds,
-  unknownInPairs, unsentCitations, unshownIdsReason, unshownPairsReason,
+  uniqueDisplayedPath, unknownInPairs, unsentCitations, unshownIdsReason, unshownPairsReason,
 } from '../../src/backend/recordIds';
 import { recoveredId } from '../../src/domain/recovered';
+import { displayedPathFixtures } from './fixtures/displayedPaths';
 import { escapeRegExp } from './reviewKit';
 
 const ULID = '01HZX3K9Q4V7M2B5N8C1D6E0FG';
@@ -118,6 +119,17 @@ describe('documents by their permanent id (#1162)', () => {
     expect(sentAs('D1', [fa], where)).toBeUndefined();
   });
 
+  it('unwraps quotes in citations but accepts brackets only as part of a literal label', () => {
+    const names = displayedPathFixtures('Québec');
+    const sent = names.map((name, index) => ({ dealId: 'd_1', rec: rec(`doc_${index}`, name) }));
+    const selected = sent.at(-1)!;
+    const label = where(selected.rec);
+    expect(sentAs(` "${label.toUpperCase()}" `, sent, where)).toBe(selected);
+    expect(sentAs(`[${label}]`, sent, where)).toBeUndefined();
+    const bracketed = { dealId: 'd_1', rec: rec(doc, `[${selected.rec.name}]`) };
+    expect(sentAs(where(bracketed.rec), [...sent, bracketed], where)).toBe(bracketed);
+  });
+
   it('keeps a trailing apostrophe in a displayed attachment path', () => {
     const path = "Attachments/Side letter.pdf'";
     const attachment = { dealId: 'd_1', rec: rec(doc, path) };
@@ -225,4 +237,19 @@ describe('idsNotGiven quotes', () => {
     expect(said).toContain('"a\\u2028b"');
     expect(idsNotGiven(['a\u0085b']) as string).toContain('"a\\u0085b"');
   });
+});
+
+it('prefers a unique full label and never falls through an ambiguous full label', () => {
+  const paths = displayedPathFixtures('Québec');
+  const selected = paths.at(-1)!;
+  const bracketed = `[${selected}]`;
+  const quoted = `"${selected}"`;
+  const labels = [...paths, bracketed, bracketed.toUpperCase(), quoted];
+  const lookup = (exact: string, unwrapped = exact) =>
+    uniqueDisplayedPath(labels, (label) => label, exact, unwrapped);
+  expect(lookup(bracketed, selected)).toBeUndefined();
+  expect(lookup(quoted, selected)).toBe(quoted);
+  expect(lookup(`'${selected.toUpperCase()}'`, selected.toUpperCase())).toBe(selected);
+  expect(lookup(selected.replace('Québec', 'Quebec'))).toBeUndefined();
+  expect(lookup(selected.replace('  ', ' '))).toBeUndefined();
 });

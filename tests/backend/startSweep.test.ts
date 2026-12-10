@@ -5,8 +5,10 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { composeBackend } from '../../src/backend/compose';
+import { sweepAtStart } from '../../src/backend/startSweep';
 import { StandInService } from '../../src/backend/service';
 import { temporaryFileName } from '../../src/backend/temporaryFile.mjs';
+import { ok } from '../../src/domain/result';
 import { processTimeout } from '../deadlines';
 
 // Real-disk or process tests: a loaded CI shard can pass vitest's 5 s default (docs/development.md).
@@ -118,6 +120,23 @@ describe('starting the backend', () => {
     } finally {
       await backend.close();
     }
+  });
+
+  it('does not sweep a shared descendant starting with two dots on an unowned pass', async () => {
+    const localPath = home('shared', '..notes');
+    const theirs = put(gone(path.join(localPath, 'journal.jsonl')));
+    const ours = put(gone(home('work', 'index.json')));
+    await sweepAtStart({
+      localPath,
+      workPath: home('work'),
+      sharedPath: home('shared'),
+      installId: 'this-install',
+      failures: { record: () => ok(undefined), read: () => [] },
+      clock: () => '2026-01-01T00:00:00Z',
+      stop: new AbortController().signal,
+    });
+    expect(fs.existsSync(ours)).toBe(false);
+    expect(fs.existsSync(theirs)).toBe(true);
   });
 
   it('never sweeps the team folder when it is reached through a link inside the install home', async () => {
