@@ -158,7 +158,7 @@ it.each([
     [item], [clean, comparison], {
       model, dealId: 'd1', explicit: named, room: { items: 1, docs: Infinity, stuck: 0 },
       clean: new Map([[comparison.docId, clean]]),
-      planned: new Map([[item.id, new Set([clean.docId, comparison.docId])]]),
+      planned: new Map([[item.id, new Set([comparison.docId])]]),
       sizeOf: () => 1,
       isolate: async () => new Map(),
       remember: () => {},
@@ -222,7 +222,7 @@ it('continues a row when its unread clean is usable in the next comparison', asy
   expect(suffixRows).toEqual([standalone.id, owner.id]);
 });
 
-it.each([false, true])('only sends the independent clean to the row that chose it (explicit: %s)',
+it.each([false, true])('sends the recovered clean to every row that chose it (explicit: %s)',
   async (explicit) => {
     const [standalone, owner] = items(2);
     const clean = doc(3, 'Agreement.pdf');
@@ -240,15 +240,15 @@ it.each([false, true])('only sends the independent clean to the row that chose i
       check: async (rows, docs) => {
         calls.push(docs.map(({ name }) => name));
         if (docs.includes(blackline)) throw tooLong('Provider limit');
-        expect(rows).toEqual([standalone]);
-        return new Map([[standalone.id, { kind: 'ok', where: [] }]]);
+        expect(rows).toEqual([standalone, owner]);
+        return new Map(rows.map(({ id }) => [id, { kind: 'ok', where: [] }]));
       },
     });
     await checklistRun.run({ losses, keep: () => {} }, async () => {
       for (let attempt = 0; attempt < 2; attempt++) {
         const replies = await run();
         expect(replies.get(standalone.id)?.kind).toBe('ok');
-        expect(replies.get(owner.id)?.kind).toBe('weak');
+        expect(replies.get(owner.id)?.kind).toBe('ok');
       }
     });
     expect(calls).toEqual([[clean.name, blackline.name], [clean.name], [clean.name]]);

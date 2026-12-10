@@ -38,10 +38,10 @@ function markOversized(
   }
 }
 
-type Unit = Batch['units'][number] & { independentOf?: string };
+type Unit = Batch['units'][number] & { independentClean?: true };
 
 function wantsUnit(unit: Unit, chosen: ReadonlySet<string> | undefined) {
-  return chosen?.has(unit.recs.at(-1)!.rec.docId) && (!unit.independentOf || !chosen.has(unit.independentOf));
+  return chosen?.has(unit.recs.at(-1)!.rec.docId);
 }
 
 /** #417: A refused comparison does not consume another row's independent clean draft. */
@@ -49,9 +49,9 @@ function independentClean(
   unit: Unit, items: ChecklistItem[], carry: HandfulCarry, replacements: Map<Unit, Unit>,
 ) {
   if (unit.recs.length !== 2) return;
-  const [clean, comparison] = unit.recs;
+  const [clean] = unit.recs;
   const standalone = replacements.get(unit) ?? {
-    at: unit.at, recs: [clean], independentOf: comparison.rec.docId,
+    at: unit.at, recs: [clean], independentClean: true,
   };
   replacements.set(unit, standalone);
   return items.some((item) => wantsUnit(standalone, carry.planned.get(item.id))) ? standalone : undefined;
@@ -78,7 +78,8 @@ function wantsMore(
 ) {
   const chosen = seen.kind === 'none' ? carry.planned.get(item.id) : carry.required?.get(item.id);
   const previous = progress.get(item)?.units ?? [];
-  return batch.units.some((unit) => {
+  return batch.units.some((unit: Unit) => {
+    if (unit.independentClean) return wantsUnit(unit, carry.planned.get(item.id));
     if (wantsUnit(unit, chosen)) return true;
     if (unit.recs.length !== 2) return false;
     const clean = unit.recs[0].rec.docId;
@@ -150,7 +151,7 @@ function activeRows(batch: Batch, carry: HandfulCarry, state: PartState) {
     if (state.cut.has(index)) return false;
     if (seen && !wantsMore(item, seen, batch, carry, state.progress)) return false;
     return batch.units.some((unit: Unit) => !state.progress.get(item)?.units.has(unit)
-      && (!unit.independentOf || wantsUnit(unit, carry.planned.get(item.id))));
+      && (!unit.independentClean || wantsUnit(unit, carry.planned.get(item.id))));
   });
 }
 
@@ -202,7 +203,7 @@ function keepRequiredTail(carry: HandfulCarry, { items, got, cut }: PartState) {
 /** #417: A recovered independent clean cannot ride in a request sent to other rows. */
 function isolateIndependentUnit(batch: Batch, queue: Batch[]) {
   if (batch.units.length < 2) return false;
-  const index = batch.units.findIndex((unit: Unit) => unit.independentOf !== undefined);
+  const index = batch.units.findIndex((unit: Unit) => unit.independentClean === true);
   if (index < 0) return false;
   const before = batch.units.slice(0, index);
   const separate = batch.units.slice(index, index + 1);

@@ -90,3 +90,24 @@ it('keeps Big’s exact refusal for a pooled row when another row planned Big', 
   expect(oversizedNotices(losses, 'd1', new Set([big.docId]), owner.id, new Set([big.docId]))).toEqual([]);
   expect(oversizedNotices(losses, 'd1', new Set(), row.id, new Set([big.docId]))).toEqual([]);
 });
+
+it('reads the clean alone for a row that planned both the clean and the refused comparison', async () => {
+  const clean = doc(2, 'Clean.pdf');
+  const comparison = doc(3, 'Blackline.pdf');
+  const losses: SourceLossLedger = new Map();
+  const replies = await checklistRun.run({ losses, keep: () => {} }, () =>
+    readChecklistHandfuls([row], [clean, comparison], {
+      dealId: 'd1', model: 'standard', room: { items: 1, docs: Infinity, stuck: 0 },
+      clean: new Map([[comparison.docId, clean]]),
+      planned: new Map([[row.id, new Set([clean.docId, comparison.docId])]]),
+      sizeOf: () => 1, isolate: async () => new Map(),
+      check: async (_rows, sent) => {
+        if (sent.includes(comparison)) throw refusal;
+        expect(sent).toEqual([clean]);
+        return new Map([[row.id, { kind: 'ok', where: [] }]]);
+      },
+      remember: () => {},
+      keepRefusal: () => {},
+    }));
+  expect(replies.get(row.id)).toEqual({ kind: 'ok', where: [] });
+});
