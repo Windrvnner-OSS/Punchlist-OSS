@@ -221,3 +221,20 @@ describe('a folder on disk, when the disk takes only part of a write (#126)', ()
     expect(fs.readFileSync(path.join(dir, 'f'), 'utf8')).toBe('tw');
   });
 });
+
+it('reads only the positioned tail bytes and waits for a busy open', () => {
+  const folder = nodeFolder(tmp(), [1, 1]);
+  const name = 'tail.jsonl';
+  folder.write(name, 'first\n€\npartial');
+  let busy = 2;
+  const opens = lock('openSync', name, 'EBUSY', () => busy-- > 0);
+  const whole = vi.spyOn(fs, 'readFileSync');
+  const tail = (folder as typeof folder & {
+    readTail?: (name: string) => { size: number; lineEnd: number } | null;
+  }).readTail;
+  expect(tail).toBeTypeOf('function');
+  expect(tail!(name)).toEqual({ size: 17, lineEnd: 10 });
+  expect(tail!('absent.jsonl')).toBeNull();
+  expect(opens.refused).toBe(2);
+  expect(whole).not.toHaveBeenCalled();
+});

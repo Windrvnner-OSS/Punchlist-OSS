@@ -1,6 +1,6 @@
 /** A folder on disk. An append is forced to the disk before it returns, so a line the app was told is saved is saved. */
 import fs from 'node:fs'; import path from 'node:path';
-import type { LockableFolder } from './folder';
+import type { FileTail, LockableFolder } from './folder';
 import { notedUnless } from '../ports/errorNotes';
 import { makePrivateFolder, PRIVATE_FILE_MODE, replaceFile } from './temporaryFile.mjs';
 
@@ -43,6 +43,28 @@ function writeAll(fd: number, text: string) {
     const written = fs.writeSync(fd, bytes, done, bytes.length - done);
     if (written <= 0) throw Object.assign(new Error('ENOSPC: no space left on device, write'), { code: 'ENOSPC' });
     done += written;
+  }
+}
+
+/** Look backwards with positioned reads until the last whole line's byte offset is known (#2087). */
+function readTail(file: string): FileTail {
+  const fd = fs.openSync(file, 'r');
+  try {
+    const { size } = fs.fstatSync(fd);
+    const bytes = Buffer.allocUnsafe(Math.min(size, 4096));
+    for (let end = size; end > 0;) {
+      const start = Math.max(0, end - bytes.length);
+      const length = end - start;
+      if (fs.readSync(fd, bytes, 0, length, start) !== length) {
+        throw new Error('File shortened while reading its tail');
+      }
+      const newline = bytes.subarray(0, length).lastIndexOf(10);
+      if (newline >= 0) return { size, lineEnd: start + newline + 1 };
+      end = start;
+    }
+    return { size, lineEnd: 0 };
+  } finally {
+    fs.closeSync(fd);
   }
 }
 
@@ -102,6 +124,7 @@ export function nodeFolder(dir: string, waits = BUSY_WAITS, access: FolderAccess
   return {
     publishExclusive: (name, text) => { stageAndPlace(name, text, fs.linkSync); syncFolder(dir); },
     modifiedAt: (name) => fs.statSync(at(name)).mtimeMs,
+    stat: (name) => fs.statSync(at(name)),
     createExclusive: (name) => fs.writeFileSync(at(name), '', { flag: 'wx', mode }),
     remove: (name, retryBusy = false) => {
       const remove = () => fs.rmSync(at(name), { force: true });
@@ -115,6 +138,7 @@ export function nodeFolder(dir: string, waits = BUSY_WAITS, access: FolderAccess
     // a file held for a moment (a sync client, a virus scanner) is waited for, as an append or a write waits (#424)
     read: (name) => readWhenFree(name, (file) => fs.readFileSync(file, 'utf8')),
     readBytes: (name) => readWhenFree(name, (file) => fs.readFileSync(file)),
+    readTail: (name) => readWhenFree(name, readTail),
     truncate: (name, size) => whenFree(name, budget(name), () => {
       const fd = fs.openSync(at(name), 'r+', mode);
       try {

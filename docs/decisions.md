@@ -523,11 +523,23 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - A save that lands after its deal was deleted elsewhere goes to the recovered copy, removed fields included, unless the copy changed those fields or the save left out a field it never saw; then it is refused. A save to a deleted deal's member, or after its recovered copy was deleted, is refused (#664, #222).
 - A change that arrives before a change it builds on is held back without pausing the deal; one more than a day old is let go as a choice. A deal can't be deleted while such changes are on their way.
 - A copied install is detected and stops writing. A build never changes a record written by a newer version.
-- Decision: A PC never undoes a write to its own log files. Checks and the document journal write to the shared folder
-  first, then the local copy; conversations write the local copy first. A shared refusal leaves the line in the local
-  copy only for conversations, and heal restores whichever copy lacks a whole line (#2071, #784, #756, #424).
-- Decision: Heal compares both copies line by line when the file's sizes and times changed or a minute passed. A part
-  line is cut from the local copy and ended with a mark in the shared copy, and never read as a record.
+- Decision: A PC never undoes a write to its own logs. Checks and the document journal write shared first and throw
+  on shared refusal without writing locally. Heal restores a copy that lacks a whole line (#2071, #784).
+- Decision: Conversations and change records write this PC's copy first. Conversations use one local append per
+  save and heal shares the whole lines that could not be sent. The pending-attempt sidecar alone guards refused
+  change lines (#2087, #749).
+- Decision: Log reads wait for busy files. Before an append, the current tail decides whether to cut a local fragment
+  by bytes or mark a shared fragment. A fragment never counts as a line (#2087, #756, #424).
+- Decision: Heal compares both copies on startup and when the stat hint changes, expires after a minute, or the clock
+  moves back. The hint only skips a read-side compare and appends never renew it (#2087, #784).
+- Decision: An append that throws counts as written when a read confirms the whole line landed in a guarded log.
+  After commit, bookkeeping failures are recorded and do not turn the save into a failure (#2087, #2071).
+- Decision: A torn conversation save reports the whole messages confirmed in the local file as saved. If the local
+  file cannot be read after the failure, the outcome is unconfirmed and the retry remains available (#2087, #749).
+- Decision: Conversation and suggestion sequence numbers never go back within a run. Reads deduplicate by line content,
+  and revision ties break by content after time, PC, and sequence (#2087).
+- Decision: Conversation and suggestion writes use a time no earlier than any line they have read or written. Message
+  display times and record-log times do not change (#2087).
 - The app carries no compatibility code for builds or data from before its release; the schema version gate stays
   (#1119).
 - A damaged undo journal (each PC's record of its actions, used for Undo and to recover interrupted work) is set aside, and its complete entries are still offered.

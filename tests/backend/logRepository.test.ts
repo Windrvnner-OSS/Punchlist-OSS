@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { describe, it, expect, vi } from 'vitest';
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
-import { LogRepository, COPIED, type Folder } from '../../src/backend/logRepository';
+import { LogRepository, COPIED } from '../../src/backend/logRepository';
 import { nodeFolder } from '../../src/backend/nodeFolder';
 import { Store } from '../../src/app/store';
 import { mockAi, mockDocuments, mockSession } from '../adapters/mocks';
@@ -26,26 +26,12 @@ import {
 import { ResolveConflict } from '../../src/app/commands/conflicts';
 import { dealQuestions, dealFindings } from '../../src/app/state';
 import type { Repository } from '../../src/ports';
+import { ChangeLogFolder as Mem } from './changeLogFolder';
 
 // the real-folder test below took 6.9 s on a loaded CI runner against vitest's 5 s default:
 // it flushes each write to disk
 const REAL_FOLDER_DEADLINE_MS = 20_000;
 
-/** A folder in memory. Each PC has its own copy of the shared folder; `carry` is the sync client. */
-class Mem implements Folder {
-  files = new Map<string, string>(); refuse = 0; reads: string[] = [];
-  list() { return [...this.files.keys()]; }
-  size(n: string) { const t = this.files.get(n); return t == null ? -1 : Buffer.byteLength(t); }
-  read(n: string) { this.reads.push(n); return this.files.get(n) ?? null; }
-  append(n: string, t: string) { if (this.refuse && !--this.refuse) { const e: any = new Error('ENOSPC: no space left on device'); e.code = 'ENOSPC'; throw e; } this.files.set(n, (this.files.get(n) ?? '') + t); }
-  write(n: string, t: string) { this.files.set(n, t); }
-  /** A disk's file time moves when it changes; here it is made from the text, so any change moves it. */
-  modifiedAt(n: string) {
-    let h = 0;
-    for (const c of this.files.get(n) ?? '') h = (h * 31 + c.charCodeAt(0)) | 0;
-    return h;
-  }
-}
 /** Sync: every file ends up, on both sides, as the longer of its two copies. `upTo` cuts what is delivered short, as a sync caught part-way would. */
 function carry(a: Mem, b: Mem, upTo?: (text: string) => string) {
   for (const [from, to] of [[a, b], [b, a]] as const) for (const [n, t] of from.files) { const have = to.files.get(n) ?? ''; if (t.length > have.length) to.files.set(n, upTo ? upTo(t) : t); }
@@ -940,7 +926,16 @@ describe('change files split by deal and by size', () => {
     val(await B.repo.sync()); expect(B.shared.reads).toEqual([]);
     await edit(A.repo, 'q2', 'two, edited', 'd2', 1); carry(A.shared, B.shared); val(await B.repo.sync());
     expect(B.shared.reads).toEqual([file(A.repo.id, 'd2')]); expect(await text(B.repo, 'q2')).toBe('two, edited');
-    A.shared.reads = []; await edit(A.repo, 'q1', 'one, edited', 'd1', 1); val(await A.repo.sync()); expect(A.shared.reads).toEqual([]);   // nor is its own, after writing to it
+    val(await A.repo.sync());
+    A.shared.reads = [];
+    await edit(A.repo, 'q1', 'one, edited', 'd1', 1);
+    val(await A.repo.sync());
+    // This text-only folder reads the file for the tail guard and then for the first compare after the write.
+    const editedFile = file(A.repo.id, 'd1');
+    expect(A.shared.reads).toEqual([editedFile, editedFile]);
+    A.shared.reads = [];
+    val(await A.repo.sync());
+    expect(A.shared.reads).toEqual([]);
   });
 });
 
@@ -1058,7 +1053,9 @@ describe('reading deals in the background: edge cases', () => {
       newId: () => ids[n++],
     });
     val(await a.transaction({ writes: [{ ...q('q1', 'one', 'd1'), expectedRev: null }], index: { dealId: 'd1', add: [{ kind: 'question', id: 'q1' }] } }));
-    const c = pc('Laptop', 'adoe', shared); expect(parts(shared)).toEqual([]);
+    shared.reads = [];
+    const c = pc('Laptop', 'adoe', shared);
+    expect(parts(shared)).toEqual([]);
     expect(val(await c.repo.list('question', 'd1')).map((x) => x.id)).toEqual(['q1']);
   });
 
@@ -2011,7 +2008,7 @@ describe('pending ownership storage failures', () => {
   });
 
   for (const rollback of [false, true]) {
-    it(`a failed ownership clear grants no replay permission (rollback: ${rollback})`, async () => {
+    it(`ownership cleanup never refuses a commit or grants unproven replay (rollback: ${rollback})`, async () => {
       const shared = new Mem();
       const local = new Mem();
       const first = pc('Office', 'adoe', shared, local).repo;
@@ -2026,7 +2023,9 @@ describe('pending ownership storage failures', () => {
         write(fileName, value);
       };
       const result = await first.transaction({ writes: [{ ...question('Landed question'), expectedRev: 1 }] });
-      expect(!result.ok && result.error.kind).toBe('storageFull');
+      expect(result.ok).toBe(true);
+      expect(JSON.parse(local.read(`pending-changes-${first.id}.json`) ?? '[]')).toHaveLength(1);
+      expect(shared.read(name)).toContain('Landed question');
       await first.close();
       if (rollback) shared.files.set(name, before);
       local.write = write;

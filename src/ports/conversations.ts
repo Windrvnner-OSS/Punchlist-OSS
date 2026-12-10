@@ -40,6 +40,14 @@ export type AnswerOffer =
   | { kind: 'page'; dealId: string; page: AnswerOfferPage }
   | { kind: 'unresolved'; dealId: string }
   | { kind: 'question'; text: string };
+export type ConversationSaveResult = Result<void> & {
+  /** The whole write committed locally, or the IDs that committed in a torn batch. */
+  keptLocally?: true;
+  savedMessageIds?: string[];
+  /** A write threw and its local file could not be read to verify the outcome. */
+  localOutcomeUnknown?: true;
+};
+
 /**
  * A person's conversations follow them between PCs. The backend uses the synced folder
  * (`conversationLog.ts`). Without this port, the Store keeps them in local storage
@@ -52,10 +60,9 @@ export interface ConversationStore {
    * Keep new or changed messages. The synced folder leaves out any still waiting.
    * A shared-folder refusal carries `keptLocally` when every line committed in the PC copy.
    */
-  save(key: string, messages: KeptMessage[]): Promise<Result<void> & { keptLocally?: true }>;
+  save(key: string, messages: KeptMessage[]): Promise<ConversationSaveResult>;
   /** Keep one suggestion fact. Recovery copies only missing facts and returns the current pair if skipped. */
-  saveSuggested(key: string, entry: SuggestedEntry, mode?: 'copy'): Promise<Result<void> & {
-    keptLocally?: true;
+  saveSuggested(key: string, entry: SuggestedEntry, mode?: 'copy'): Promise<ConversationSaveResult & {
     existing?: SuggestedEntry;
   }>;
   /** The signed-in person's folded suggestion facts, by conversation key. */

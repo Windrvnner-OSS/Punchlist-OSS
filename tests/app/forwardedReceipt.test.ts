@@ -4,6 +4,7 @@ import { DeleteDeal } from '../../src/app/commands/deals';
 import { EditQuestionField } from '../../src/app/commands/questions';
 import type { Question } from '../../src/domain/model';
 import { okd, syncAll, twoPcs } from './pcs';
+import { loseChangeAcknowledgement } from './recoveryKit';
 
 it.each(['after a read', 'directly'])('preserves a forwarded receipt when Discard follows %s (#565)', async (when) => {
   const { A, B, dealId, qid } = await twoPcs();
@@ -21,22 +22,17 @@ it.each(['after a read', 'directly'])('preserves a forwarded receipt when Discar
     const operation = { id, command: 'SetResponse', input, dealId, targets: [qid], state: 'pending', startedAt: at };
     const receipt = okd(await B.repo.transaction({ writes: [{ kind: 'op', id, data: operation, expectedRev: null }] }));
     const revision = receipt.value[id];
-    const write = B.local.write.bind(B.local);
-    let refused = false;
-    B.local.write = (name, content) => {
-      if (!refused && name.startsWith('pending-changes-') && content === '[]') {
-        refused = true;
-        throw new Error('Could not clear the local append marker');
-      }
-      write(name, content);
-    };
-
-    const appended = await B.repo.transaction({ writes: [
-      { kind: 'question', id: qid, data: { ...question, response: input.response, updatedAt: at },
-        expectedRev: question.rev },
-      { kind: 'op', id, data: { ...operation, state: 'succeeded' }, expectedRev: revision },
-    ] });
-    expect(appended).toMatchObject({ ok: false, error: { kind: 'failed' } });
+    const restore = loseChangeAcknowledgement(B.shared);
+    try {
+      const appended = await B.repo.transaction({ writes: [
+        { kind: 'question', id: qid, data: { ...question, response: input.response, updatedAt: at },
+          expectedRev: question.rev },
+        { kind: 'op', id, data: { ...operation, state: 'succeeded' }, expectedRev: revision },
+      ] });
+      expect(appended).toMatchObject({ ok: false, error: { kind: 'unreachable' } });
+    } finally {
+      expect(restore()).toBe(true);
+    }
     const file = [...B.shared.files].find(([, content]) => content.includes(`"op":"${id}"`));
     expect(file?.[0]).toContain(copyId);
     if (when === 'after a read') {

@@ -154,6 +154,8 @@ describe('compact pending ownership (#503)', () => {
     const shared = new Mem();
     expect(() => changes.heal(shared, file, true)).toThrow('Pending change ownership could not be read');
     expect(shared.read(file)).toBeNull();
+    shared.write(file, raw + '\n');
+    expect(() => changes.heal(shared, file, true)).toThrow('Pending change ownership could not be read');
     expect(() => changes.confirm(raw)).toThrow('Pending change ownership could not be read');
     expect(local.read(sidecar)).toBe(pending);
   });
@@ -227,4 +229,55 @@ describe('a copied install reusing a pending sequence (#112)', () => {
     expect(local.read(sidecar)).toBe(proof);
     await restarted.close();
   });
+});
+
+it('counts a shared change as saved when finishing the sidecar fails', () => {
+  const local = new Mem();
+  const shared = new Mem();
+  const write = local.write.bind(local);
+  local.write = (name, text) => {
+    if (name === sidecar && text === '[]') throw quota();
+    write(name, text);
+  };
+  const changes = new LocalChanges(local, 'office');
+  expect(changes.appendShared(shared, file, raw + '\n', () => true)).toEqual({ ok: true, value: undefined });
+  expect(shared.read(file)).toBe(raw + '\n');
+  expect(changes.hasPending).toBe(true);
+  local.write = write;
+  expect(new LocalChanges(local, 'office').confirm(raw)).toBe(true);
+  expect(local.read(file)).toBe(raw + '\n');
+});
+
+it('rechecks the shared tail when a replacement arrives during a change-file heal', () => {
+  const local = new Mem();
+  const shared = new Mem();
+  local.write(file, raw + '\n');
+  shared.write(file, '');
+  const read = local.read.bind(local);
+  local.read = name => {
+    if (name === file) shared.write(file, '{"torn":');
+    return read(name);
+  };
+  new LocalChanges(local, 'office').heal(shared, file);
+  expect(shared.read(file)).toBe('{"torn": (incomplete append)\n' + raw + '\n');
+});
+
+it('reads a committed change on restart even while its sidecar cleanup is still refused', async () => {
+  const local = new Mem();
+  const shared = new Mem();
+  const write = local.write.bind(local);
+  local.write = (name, text) => {
+    if (name === sidecar && text === '[]') throw quota();
+    write(name, text);
+  };
+  const changes = new LocalChanges(local, 'office');
+  expect(changes.appendShared(shared, file, raw + '\n', () => true).ok).toBe(true);
+  const repo = new LogRepository({ shared, local, label: 'Office', user: () => 'office', newId: () => 'office' });
+  try {
+    const { id, data } = recordLine(7).recs[0];
+    const loaded = await repo.get('question', id);
+    expect(loaded.ok && loaded.value?.envelope.data).toEqual(data);
+  } finally {
+    await repo.close();
+  }
 });

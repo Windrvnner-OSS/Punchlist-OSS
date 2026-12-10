@@ -91,7 +91,9 @@ it('appends one fact without overwriting the newer answer and reports changes re
     await vi.advanceTimersByTimeAsync(10);
     expect(changed).toHaveBeenCalledTimes(2);
     const lines = wholeLines(shared.read('talk-home-0.jsonl') ?? '').map((line) => JSON.parse(line));
-    expect(lines).toEqual([{ v: 1, pc: 'home', seq: 0, at: '2026-11-02', by: 'reader', key, s: dismissal }]);
+    expect(lines).toEqual([{
+      v: 1, pc: 'home', seq: 0, at: '2026-11-04T00:00:00.001Z', by: 'reader', key, s: dismissal,
+    }]);
     expect(await home.load()).toEqual({ ok: true, value: { [key]: [latest] } });
     expect(await office.load()).toEqual({ ok: true, value: { [key]: [latest] } });
     expect(await office.loadSuggested()).toEqual({ ok: true, value: { [key]: [dismissal] } });
@@ -101,7 +103,7 @@ it('appends one fact without overwriting the newer answer and reports changes re
   }
 });
 
-it('reuses refused local numbers and shares a locally committed suggestion when the folder returns', async () => {
+it('keeps a locally committed suggestion and never reuses a refused sequence', async () => {
   const shared = new Mem();
   const local = new Mem();
   const localAppend = vi.spyOn(local, 'append').mockImplementationOnce(() => { throw new Error('Local refusal'); });
@@ -113,7 +115,7 @@ it('reuses refused local numbers and shares a locally committed suggestion when 
   const sharedAppend = vi.spyOn(shared, 'append').mockImplementationOnce(() => { throw new Error('Shared refusal'); });
   expect(await store.saveSuggested(key, dismissal)).toMatchObject({ ok: false, keptLocally: true });
   const lines = wholeLines(local.read('talk-office-0.jsonl') ?? '');
-  expect(lines.map((line) => JSON.parse(line).seq)).toEqual([0]);
+  expect(lines.map((line) => JSON.parse(line).seq)).toEqual([1]);
   expect(await open(shared).loadSuggested()).toEqual({ ok: true, value: {} });
   sharedAppend.mockRestore();
   expect(await store.loadSuggested()).toEqual({ ok: true, value: { [key]: [dismissal] } });

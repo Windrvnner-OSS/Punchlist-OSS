@@ -12,8 +12,8 @@ import { ALIVE_MS } from '../../src/app/store';
 import { prepareImport, suggestMapping } from '../../src/domain/importExport';
 import { Operation } from '../../src/domain/model';
 import {
-  copyRecoveryDisk, expectReleasedImport, failRecoveryWrite, holdRecoveryWrite, operationWrite,
-  recoveryApp, recoveryDeal, type RecoveryApp,
+  copyRecoveryDisk, expectReleasedImport, failRecoveryWrite, holdRecoveryWrite,
+  loseChangeAcknowledgement, operationWrite, recoveryApp, recoveryDeal, type RecoveryApp,
 } from './recoveryKit';
 
 async function discardFromWindow(app: RecoveryApp, opId: string) {
@@ -314,20 +314,14 @@ describe('Retry of interrupted work from Home', () => {
     const { saved, dealId } = await interruptedCreation();
     const next = await restartWithoutOpening(saved);
     const [pending] = next.store.interruptedOps();
-    const write = saved.local.write.bind(saved.local);
-    let refused = false;
-    saved.local.write = (name, content) => {
-      if (!refused && name.startsWith('pending-changes-') && content === '[]') {
-        refused = true;
-        throw new Error('Could not clear the local append marker');
-      }
-      write(name, content);
-    };
-
-    expect(await next.store.retryOp(pending.id)).toMatchObject({ ok: false, error: { kind: 'failed' } });
+    const restore = loseChangeAcknowledgement(saved.shared);
+    try {
+      expect(await next.store.retryOp(pending.id)).toMatchObject({ ok: false, error: { kind: 'unreachable' } });
+    } finally {
+      expect(restore()).toBe(true);
+    }
     if (action === 'Retry') await next.store.retryOp(pending.id);
     else await discardFromWindow(next, pending.id);
-    expect(refused).toBe(true);
     expect(next.store.get().ops[pending.id].state).toBe('succeeded');
     expect(next.store.interruptedOps()).toEqual([]);
     const written = await next.repo.list('question', dealId);
@@ -338,9 +332,9 @@ describe('Retry of interrupted work from Home', () => {
   it('stops tracking a write after Retry confirms it already landed (#565)', async () => {
     const app = recoveryApp();
     const dealId = await recoveryDeal(app);
+    const restore = loseChangeAcknowledgement(app.saved.shared);
     const write = app.saved.local.write.bind(app.saved.local);
     app.saved.local.write = (name, text) => {
-      if (name.startsWith('pending-changes-') && text === '[]') throw new Error('Could not clear the append marker');
       if (name === 'ops.json' && text.includes('"state":"failed"')) throw new Error('Journal locked');
       write(name, text);
     };
@@ -350,6 +344,7 @@ describe('Retry of interrupted work from Home', () => {
       expect(await app.store.dispatch(CreateQuestion, { dealId, text: 'Confirm waiver.' }, { quiet: true }))
         .toMatchObject({ ok: false });
       const op = Object.values(app.store.get().ops).find((operation) => operation.command === 'CreateQuestion')!;
+      expect(restore()).toBe(true);
       app.saved.local.write = write;
       await app.repo.sync();
       expect(await app.store.retryOp(op.id)).toMatchObject({ ok: true });
@@ -359,6 +354,7 @@ describe('Retry of interrupted work from Home', () => {
       await vi.advanceTimersByTimeAsync(ALIVE_MS + 1);
       expect(marks.mock.calls.map(([key]) => key)).not.toContain('alive');
     } finally {
+      restore();
       app.saved.local.write = write;
       app.store.closing();
       await app.repo.close();

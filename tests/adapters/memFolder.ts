@@ -6,7 +6,11 @@ import { Mem } from './memRepo';
 
 const fail = (code: string, name: string) => Object.assign(new Error(`${code}: ${name}`), { code });
 
-export function memFolder(): Required<LockableFolder> {
+type MemoryFolder = LockableFolder & Required<Pick<LockableFolder,
+  'modifiedAt' | 'readBytes' | 'truncate' | 'move'
+>>;
+
+export function memFolder(): MemoryFolder {
   const mem = new Mem();
   const written = new Map<string, number>();
   let last = 0;

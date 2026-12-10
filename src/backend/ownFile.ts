@@ -4,7 +4,8 @@
  * or it is a whole line, and a part line is never treated as one. Heal compares the copies line by line and restores
  * the lines either copy lacks (the sync client can lose lines from the shared copy).
  */
-import type { Folder } from './logRepository';
+import type { FileTail, Folder } from './folder';
+import { statKey } from './statKey';
 import { chained } from '../domain/errors';
 import { noted, notedUnless } from '../ports/errorNotes';
 
@@ -14,17 +15,29 @@ import { noted, notedUnless } from '../ports/errorNotes';
  * is left out and the keys of the others are added to it: a line in a file and in a conflict copy of it, or read again,
  * counts once. A set kept across reads should be given a `key` that is not the line itself (a hash): a line split from
  * a file's text can be a slice that holds the whole text, so a set of the lines would keep every read of the file whole
- *. This file is in the browser build too, so the hash comes from the caller.
+  * . This file is in the browser build too, so the hash comes from the caller.
  */
 export function wholeLines(text: string, from = 0, once?: Set<string>, key: (line: string) => string = (l) => l): string[] {
   const lines = text.slice(from, text.lastIndexOf('\n') + 1).split('\n').filter(Boolean);
-  return once ? lines.filter((l) => { const k = key(l); if (once.has(k)) return false; once.add(k); return true; }) : lines;
+  if (!once) return lines;
+  return lines.filter((line) => {
+    const id = key(line);
+    if (once.has(id)) return false;
+    once.add(id);
+    return true;
+  });
 }
 
-/** Of `names`, a deal's files of one kind (`docs`, `checks`) from every PC, and any copy a sync client set aside in a conflict, whatever it was called: "-COMPUTER", " (1)", " - Copy"; sorted, so every PC reads them in one order. */
-export const dealFiles = (names: string[], kind: string, dealId: string) => { const of = new RegExp(`^${kind}-.+-${dealId.replace(/[^A-Za-z0-9_]/g, '')}([- ][^/]*)?\\.jsonl$`); return names.filter((n) => of.test(n)).sort(); };
+/** A deal's logs of one kind, including conflict copies, in the same order on every PC. */
+export function dealFiles(names: string[], kind: string, dealId: string): string[] {
+  const id = dealId.replace(/[^A-Za-z0-9_]/g, '');
+  const of = new RegExp(`^${kind}-.+-${id}([- ][^/]*)?\\.jsonl$`);
+  return names.filter((name) => of.test(name)).sort();
+}
 
-type AppendTarget = Pick<Folder, 'append' | 'read'> & Partial<Pick<Folder, 'size' | 'modifiedAt'>>;
+type ReadTarget = Pick<Folder, 'read' | 'readTail' | 'readBytes'>;
+type Seen = Pick<Folder, 'size' | 'modifiedAt' | 'stat'>;
+type AppendTarget = ReadTarget & Pick<Folder, 'append'> & Partial<Seen>;
 
 type AppendMode = 'shared-first' | 'local-first';
 
@@ -33,52 +46,26 @@ export function appendOwn(
   shared: AppendTarget, local: Folder | undefined, name: string, text: string, mode: AppendMode = 'shared-first',
 ): unknown {
   if (!local) {
+    // Without a local guard, preserve the plain append's error contract (#2071).
     shared.append(name, text);
     return;
   }
+  forgetCompared(shared, name);
   if (mode === 'local-first') return appendLocalFirst(shared, local, name, text);
-
-  const mended = mendEnd(shared, local, name);
-  if (mended.error) throw mended.error;
-  const before = sizesOf(shared, local, name);
-  try {
-    shareOwn(shared, name, text);
-  } catch (error) {
-    forgetCompared(shared, name);
-    throw error;
-  }
-  if (copyLocally(shared, local, name, text)) noteAppended(mended.ordered, shared, local, name, before, text);
+  shareOwn(shared, name, text);
+  copyLocallyAfterCommit(shared, local, name, text);
 }
 
-/**
- * Heal before a line is added, so it is not glued to a part line: a file compared a moment ago and unchanged since
- * (the hint) is left alone, any other is healed first. A failure is returned, not thrown.
- */
-function mendEnd(shared: AppendTarget, local: Folder, name: string): { ordered: boolean; error?: unknown } {
-  try {
-    return { ordered: healOwn(shared, local, name, { beforeAppend: true }) };
-  } catch (error) {
-    return { ordered: false, error };
-  }
-}
-
-/** The copy this PC's readers use first. A shared refusal is returned; the line stays for a later heal (#2071). */
+/** The copy this PC's readers use first. A shared refusal is returned for a later heal (#2071). */
 function appendLocalFirst(shared: AppendTarget, local: Folder, name: string, text: string): unknown {
-  const mended = mendEnd(shared, local, name);
-  const before = sizesOf(shared, local, name);
   appendLocal(local, name, text);
-  if (mended.error) return mended.error;
   try {
     shareOwn(shared, name, text);
   } catch (error) {
-    forgetCompared(shared, name);
+    noted(error, `sharing ${name}`);
     return error;
   }
-  noteAppended(mended.ordered, shared, local, name, before, text);
 }
-
-/** Per local folder, the files whose end has been checked in this run of the app. */
-const checkedEnds = new WeakMap<Folder, Set<string>>();
 
 /** The file's bytes as they are on disk. A folder that holds only text (a stand-in) gives its text as UTF-8. */
 function bytesOf(folder: Pick<Folder, 'read' | 'readBytes'>, name: string): Uint8Array | null {
@@ -107,41 +94,57 @@ export function appendLocal(local: Folder, name: string, text: string): void {
       noted(error, `appending to ${name} after the local record landed`);
       return;
     }
-    checkedEnds.get(local)?.delete(name);
+    noted(error, `appending to ${name} locally`);
     throw error;
   }
 }
 
 /** Make the local copy end where its last whole line ends before adding to it (#756). */
 function mendLocal(local: Folder, name: string) {
-  const checked = checkedEnds.get(local) ?? new Set<string>();
-  if (checked.has(name)) return;
-  let bytes: Uint8Array | null;
+  let tail: FileTail | null;
   try {
-    bytes = bytesOf(local, name);
+    tail = tailOf(local, name);
   } catch (error) {
     throw chained(`reading the end of ${name}`, error);
   }
-  if (bytes?.length && bytes[bytes.length - 1] !== 10) cutTo(local, name, bytes.lastIndexOf(10) + 1);
-  checkedEnds.set(local, checked.add(name));
+  if (tail && tail.lineEnd !== tail.size) cutTo(local, name, tail.lineEnd);
 }
 
-/** An append can throw after every byte reaches disk. New records are identified by their full text (#2071). */
+function tailOf(folder: ReadTarget, name: string): FileTail | null {
+  if (folder.readTail) return folder.readTail(name);
+  const bytes = bytesOf(folder, name);
+  return bytes && { size: bytes.length, lineEnd: bytes.lastIndexOf(10) + 1 };
+}
+
+/** An append can throw after every byte reaches disk. Confirm a whole record, not a glued suffix (#2071). */
 function landed(folder: Pick<Folder, 'read'>, name: string, text: string): boolean {
   try {
-    return folder.read(name)?.endsWith(text) ?? false;
+    const contents = folder.read(name) ?? '';
+    return contents === text || contents.endsWith(`\n${text}`);
   } catch (error) {
     noted(error, `checking whether the append to ${name} landed`);
     return false;
   }
 }
 
+/** Only this copy's current tail decides whether the new lines need a separating mark (#2087). */
+function guardedText(shared: ReadTarget, name: string, text: string): string {
+  if (!shared.readTail) return torn(shared.read(name) ?? '') ? TORN_MARK + text : text;
+  const tail = shared.readTail(name);
+  return tail && tail.lineEnd !== tail.size ? TORN_MARK + text : text;
+}
+
 /** A shared append that threw but landed still counts as written (#2071). */
-export function shareOwn(shared: Pick<Folder, 'append' | 'read'>, name: string, text: string): void {
+export function shareOwn(shared: AppendTarget, name: string, text: string): void {
+  const guarded = guardedText(shared, name, text);
+  if (!guarded) return;
   try {
-    shared.append(name, text);
+    shared.append(name, guarded);
   } catch (error) {
-    if (!landed(shared, name, text)) throw error;
+    if (!text || !landed(shared, name, text)) {
+      noted(error, `appending to ${name} in the Punchlist folder`);
+      throw error;
+    }
     noted(error, `appending to ${name} after the shared record landed`);
   }
 }
@@ -155,73 +158,40 @@ const HINT_MS = 60_000;
 /** Per shared folder, what a file's sizes and time were when this run last compared it whole and found it in order. */
 const compared = new WeakMap<object, Map<string, { key: string; at: number }>>();
 
-/** What the sizes and the shared copy's time say of a file; a shared folder may give no time. */
-type Seen = Pick<Folder, 'size' | 'modifiedAt'>;
-
-/** What marks a file as unchanged: both sizes and the shared copy's time. Null for no file, or no time. */
-export function statKey(shared: Seen, local: Pick<Folder, 'size'>, name: string): string | null {
-  try {
-    // The time probe also detects an absent own file, without a separate size probe (#2071).
-    const at = shared.modifiedAt?.(name);
-    if (at === undefined) return null;
-    const size = shared.size(name);
-    if (size < 0) return null;
-    const mineSize = local.size(name);
-    const mine = mineSize < 0 ? undefined : (local as Partial<Seen>).modifiedAt?.(name);   // an absent file has no time
-    return `${size}:${at}:${mineSize}:${mine}`;
-  } catch (error) {
-    notedUnless(error, `looking at ${name}`, 'ENOENT');
-    return null;
-  }
+function copyKey(folder: Partial<Seen>, name: string): string | null {
+  if (folder.stat) return statKey(folder.stat(name));
+  const size = folder.size?.(name);
+  if (size === undefined || size < 0) return null;
+  return `${size}:${folder.modifiedAt?.(name)}`;
 }
 
-/**
- * Whether this run compared the file whole a short while ago and neither copy has changed since, and the key to note
- * if it is compared again. A hint, never a size alone: it expires, and it is dropped when a heal fails or writes.
- */
-export function compareHint(shared: Partial<Seen>, local: Pick<Folder, 'size'>, name: string) {
-  const key = shared.size ? statKey(shared as Seen, local, name) : null;
+/** The key is sampled before reading either copy. It can only skip a read-side compare. */
+export function compareHint(shared: Partial<Seen>, local: Partial<Seen>, name: string) {
+  let key: string | null = null;
+  try {
+    if (shared.stat || shared.modifiedAt) {
+      const there = copyKey(shared, name);
+      const here = copyKey(local, name);
+      if (there !== null && here !== null) key = `${there}|${here}`;
+    }
+  } catch (error) {
+    notedUnless(error, `looking at ${name}`, 'ENOENT');
+  }
   const was = compared.get(shared)?.get(name);
-  const age = was ? Date.now() - was.at : HINT_MS;         // a clock moved back gives a negative age: expired
+  const age = was ? Date.now() - was.at : HINT_MS;
   return { key, same: key !== null && was?.key === key && age >= 0 && age < HINT_MS };
 }
 
 /** Note that the file was just compared whole, and was in order, with the key it had when the compare began. */
-export function noteCompared(shared: object, name: string, key: string | null, at = Date.now()) {
+export function noteCompared(shared: object, name: string, key: string | null) {
   if (key === null) return;
   const files = compared.get(shared) ?? new Map<string, { key: string; at: number }>();
-  compared.set(shared, files.set(name, { key, at }));
+  compared.set(shared, files.set(name, { key, at: Date.now() }));
 }
 
 /** The file is not known to be in order. */
 export function forgetCompared(shared: object, name: string) {
   compared.get(shared)?.delete(name);
-}
-
-/** The two copies' sizes, or null when either cannot be told. */
-export function sizesOf(shared: AppendTarget, local: Folder, name: string): [number, number] | null {
-  try {
-    return shared.size ? [shared.size(name), local.size(name)] : null;
-  } catch (error) {
-    notedUnless(error, `looking at the size of ${name}`, 'ENOENT');
-    return null;
-  }
-}
-
-/**
- * After this PC appended a line to both copies: when they were known to agree just before and each grew by exactly the
- * line, they agree now, so the file is noted again under its new key (otherwise its own write would make the next look
- * read it whole). Anything else (a sync client changed a copy meanwhile) is left to a whole compare. The time of the
- * last whole compare is kept, so appending never extends how long the hint is trusted.
- */
-export function noteAppended(
-  clean: boolean, shared: AppendTarget, local: Folder, name: string, before: [number, number] | null, text: string,
-) {
-  const at = compared.get(shared)?.get(name)?.at;
-  const after = sizesOf(shared, local, name);
-  const grew = text.length === 0 ? 0 : new TextEncoder().encode(text).length;
-  const exact = before !== null && after !== null && after[0] === before[0] + grew && after[1] === before[1] + grew;
-  if (clean && exact && at !== undefined) noteCompared(shared, name, statKey(shared as Seen, local, name), at);
 }
 
 /** The complete, unmarked lines of one copy that the other lacks, each with its line end. */
@@ -234,14 +204,22 @@ function linesLost(source: string, target: string): string {
 
 const torn = (text: string) => text !== '' && !text.endsWith('\n');
 
-/** A line already shared stays committed even when its local guard cannot be written (#2071). */
-function copyLocally(shared: AppendTarget, local: Folder, name: string, text: string): boolean {
+/** A shared commit survives local failure unless a concurrent replacement glued the shared line (#2087). */
+function copyLocallyAfterCommit(shared: AppendTarget, local: Folder, name: string, text: string): void {
   try {
     appendLocal(local, name, text);
-    return true;
   } catch (error) {
-    forgetCompared(shared, name);
     noted(error, `copying the shared record to ${name} locally`);
+    if (sharedLineMissing(shared, name, text)) throw chained(`the shared record in ${name} is not whole`, error);
+  }
+}
+
+/** A failed verification read is not evidence that a completed shared write was lost. */
+function sharedLineMissing(shared: AppendTarget, name: string, text: string): boolean {
+  try {
+    return !wholeLines(shared.read(name) ?? '').includes(text.slice(0, -1));
+  } catch (error) {
+    noted(error, `checking the shared record in ${name} after a local failure`);
     return false;
   }
 }
@@ -256,41 +234,35 @@ function localText(local: Folder, name: string): string | undefined {
   }
 }
 
-/** The file is noted as compared only when this look changed nothing and the local copy could be read. */
-function settleHint(shared: AppendTarget, name: string, key: string | null, inOrder: boolean): boolean {
-  if (inOrder) noteCompared(shared, name, key);
-  else forgetCompared(shared, name);
-  return inOrder;
-}
-
 /**
- * Restore complete lines in both directions. End a torn shared tail before restoring any lines (#2071). Returns whether
- * the copies are known to be in order afterwards, so a caller can keep the hint across its own append.
+ * Compare whole lines in both directions. A restore uses the same tail guard as a new append (#2087).
+ * Only an unchanged read can establish a hint under the key sampled before the compare.
  */
 export function healOwn(
-  shared: AppendTarget, local: Folder | undefined, name: string, how: { whole?: boolean; beforeAppend?: boolean } = {},
-): boolean {
-  if (!local) return false;
+  shared: AppendTarget, local: Folder | undefined, name: string, how: { whole?: boolean } = {},
+): void {
+  if (!local) return;
   try {
     const hint = compareHint(shared, local, name);
-    if (!how.whole && hint.same) return true;
+    if (!how.whole && hint.same) return;
+    forgetCompared(shared, name);
     const there = shared.read(name) ?? '';
     const mine = localText(local, name);
-    const restore = (torn(there) ? TORN_MARK : '') + linesLost(mine ?? '', there);
-    if (restore) {
-      forgetCompared(shared, name);
-      shared.append(name, restore);
-    }
-    const backfill = mine === undefined ? '' : linesLost(there, mine);
-    const copied = backfill ? copyLocally(shared, local, name, backfill) : true;
-    // after a backfill the copies agree, under their new sizes
-    const key = backfill ? statKey(shared as Seen, local, name) : hint.key;
-    return settleHint(shared, name, key, !restore && copied && mine !== undefined);
+    const restore = mine === there ? '' : linesLost(mine ?? '', there);
+    const backfill = mine === undefined || mine === there ? '' : linesLost(there, mine);
+    if (restore || torn(there)) restoreShared(shared, name, restore);
+    if (backfill) appendLocal(local, name, backfill);
+    if (!restore && !backfill && !torn(there) && mine !== undefined) noteCompared(shared, name, hint.key);
   } catch (error) {
-    forgetCompared(shared, name);
-    // A new shared line must not be added if the shared end could not be read or mended.
-    if (how.beforeAppend) throw error;
     noted(error, 'healing the shared file');
-    return false;
+  }
+}
+
+/** A refusal to restore the shared copy cannot block an independent local backfill. */
+function restoreShared(shared: AppendTarget, name: string, restore: string): void {
+  try {
+    shareOwn(shared, name, restore);
+  } catch (error) {
+    noted(error, `restoring the shared copy of ${name}`);
   }
 }

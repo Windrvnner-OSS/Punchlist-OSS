@@ -84,3 +84,25 @@ export function operationWrite(transaction: Transaction, command: string, state:
 export async function expectReleasedImport(store: Store, key: string, options?: { abandon: true }) {
   expect(await store.releaseImportResult(key, options)).toMatchObject({ ok: true, value: true });
 }
+
+/** The next shared change lands but the writer can't read it back until the folder is reachable again. */
+export function loseChangeAcknowledgement(shared: Disk['shared']) {
+  const append = shared.append.bind(shared);
+  const read = shared.read.bind(shared);
+  let landed: string | undefined;
+  shared.append = (name, text) => {
+    append(name, text);
+    if (landed || !name.startsWith('changes-')) return;
+    landed = name;
+    throw new Error('The shared append did not acknowledge the write');
+  };
+  shared.read = (name) => {
+    if (name === landed) throw new Error('The shared change file cannot be read');
+    return read(name);
+  };
+  return () => {
+    shared.append = append;
+    shared.read = read;
+    return landed !== undefined;
+  };
+}

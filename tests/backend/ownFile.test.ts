@@ -120,15 +120,16 @@ describe('own files', () => {
     const local = new Tearing();
     local.files.set('f', 'one\n');
     const readFile = local.read.bind(local);
-    let held = 2;                                                        // the heal's read, then the end check's
-    vi.spyOn(local, 'read').mockImplementation((name: string) => {
-      if (name !== 'f') return readFile(name);                           // only this file is held
-      if (held-- > 0) throw Object.assign(new Error('EBUSY'), { code: 'EBUSY' });
+    let held = true;
+    const read = vi.spyOn(local, 'read').mockImplementation((name: string) => {
+      if (name === 'f' && held) throw Object.assign(new Error('EBUSY'), { code: 'EBUSY' });
       return readFile(name);
     });
     expect(() => appendOwn(shared, local, 'f', 'two\n', 'local-first')).toThrow('reading the end of f');
-    expect([local.files.get('f'), shared.files.get('f')]).toEqual(['one\n', undefined]);   // nothing was added
-    local.files.set('f', `${local.files.get('f')}{"v":1,"cut`);          // a run that stopped part way
+    expect([local.files.get('f'), shared.files.get('f')]).toEqual(['one\n', undefined]);
+    expect(read).toHaveBeenCalledOnce();
+    held = false;
+    local.files.set('f', `${local.files.get('f')}{"v":1,"cut`);
     appendOwn(shared, local, 'f', 'three\n', 'local-first');
     expect(local.files.get('f')).toBe('one\nthree\n');                  // the part line was cut off first
   });

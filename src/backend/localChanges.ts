@@ -2,7 +2,7 @@
 import { sha256Hex } from '../domain/checklist';
 import type { Folder } from './logRepository';
 import { failedAs, failedWith, fail, ok, type Result } from '../domain/result';
-import { compareHint, forgetCompared, noteAppended, noteCompared, shareOwn, sizesOf, TORN_MARK, wholeLines } from './ownFile';
+import { compareHint, forgetCompared, noteCompared, shareOwn, wholeLines } from './ownFile';
 import { expected } from '../domain/errors';
 import { noted } from '../ports/errorNotes';
 
@@ -101,7 +101,10 @@ export class LocalChanges {
     try {
       return this.has(line);
     } catch (error) {
-      if (error instanceof OwnershipError) return false;
+      if (error instanceof OwnershipError) {
+        expected(error, OwnershipError);
+        return false;
+      }
       throw error;
     }
   }
@@ -137,7 +140,7 @@ export class LocalChanges {
       }
     } catch (error) {
       if (error instanceof OwnershipError) throw error;
-      // Unreadable lines cannot settle an operation.
+      noted(error, 'reading local change lines to settle an operation');
     }
     return lines;
   }
@@ -150,8 +153,8 @@ export class LocalChanges {
       if (!whole && hint.same) return;
       const there = shared.read(name) ?? '';
       const torn = !!there && !there.endsWith('\n');
-      const missing = this.missingFrom(there, name, torn);
-      if (missing) shared.append(name, missing);
+      const missing = this.missingFrom(there, name);
+      if (missing || torn) shareOwn(shared, name, missing);
       // after a write of ours, or with a torn end not ended yet, the file is not "compared"
       if (missing || torn) forgetCompared(shared, name);
       else noteCompared(shared, name, hint.key);
@@ -162,13 +165,14 @@ export class LocalChanges {
     }
   }
 
-  /** The text to add to a shared copy `there`: the lines of this PC's file it lacks, after a mark on a torn end. */
-  private missingFrom(there: string, name: string, torn: boolean): string {
-    const mine = wholeLines(this.repair(name)).filter((line) => !this.has(line));
+  /** The shared copy gets only the confirmed whole lines it lacks. */
+  private missingFrom(there: string, name: string): string {
+    const local = this.repair(name);
+    if (!this.hasPending && local === there) return '';
+    const mine = wholeLines(local).filter((line) => !this.has(line));
     const seen = new Set(wholeLines(there));
     const lost = mine.filter((line) => !seen.has(line));
-    const lines = lost.length ? lost.join('\n') + '\n' : '';
-    return (torn ? TORN_MARK : '') + lines;   // a part line never becomes a record (#784)
+    return lost.length ? lost.join('\n') + '\n' : '';
   }
 
   private save(next: typeof this.attempts, sidecar: string): void {
@@ -182,29 +186,23 @@ export class LocalChanges {
 
   /** Durable ownership is kept before append; only observed shared lines may recover a failed save. */
   appendShared(shared: Folder, file: string, text: string, full: (error: unknown) => boolean): Result<void> {
-    const localFailure = (error: unknown) => (full(error)
-      ? fail<void>({ kind: 'storageFull', message: 'The disk is full' })
-      : failedWith('This PC’s own copy of the changes cannot be written to', error));
-    const clean = compareHint(shared, this.local, file).same;
-    const before = sizesOf(shared, this.local, file);
+    forgetCompared(shared, file);
     let attempt: Attempt;
     try {
       attempt = this.append(file, text);
     } catch (error) {
-      return localFailure(error);
+      noted(error, `preparing the change in ${file} locally`);
+      if (!full(error)) return failedWith('This PC’s own copy of the changes cannot be written to', error);
+      return fail({ kind: 'storageFull', message: 'The disk is full' });
     }
     try {
       shareOwn(shared, file, text);
     } catch (error) {
-      return full(error) ? fail({ kind: 'storageFull', message: 'The disk is full' })
-        : failedAs('unreachable', 'The Punchlist folder cannot be written to', error);
+      noted(error, `sharing the change in ${file}`);
+      if (!full(error)) return failedAs('unreachable', 'The Punchlist folder cannot be written to', error);
+      return fail({ kind: 'storageFull', message: 'The disk is full' });
     }
-    try {
-      this.finish(attempt);
-    } catch (error) {
-      return localFailure(error);
-    }
-    noteAppended(clean, shared, this.local, file, before, text);
+    this.finishAfterCommit(attempt);
     return ok(undefined);
   }
 
@@ -216,6 +214,15 @@ export class LocalChanges {
     this.repair(file);
     this.local.append(file, text);
     return attempt;
+  }
+
+  /** Once the shared line is proven, sidecar cleanup cannot change the outcome (#2087). */
+  private finishAfterCommit(attempt: Attempt): void {
+    try {
+      this.finish(attempt);
+    } catch (error) {
+      noted(error, `finishing ownership of the shared change in ${attempt.file}`);
+    }
   }
 
   /** Clear only the exact attempt returned by append or verified by find. */
@@ -233,8 +240,11 @@ export class LocalChanges {
     if (!attempt) return false;
     try {
       if (!wholeLines(this.repair(attempt.file)).includes(line)) this.local.append(attempt.file, line + '\n');
-      this.finish(attempt);
-      return true;
-    } catch (error) { noted(error, 'writing a change line'); return false; }
+    } catch (error) {
+      noted(error, 'writing a change line');
+      return false;
+    }
+    this.finishAfterCommit(attempt);
+    return true;
   }
 }

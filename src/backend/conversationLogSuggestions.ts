@@ -4,7 +4,7 @@ import type { LineHeader } from './conversationLog';
 
 export type SuggestionLine = LineHeader & { s: SuggestedEntry; copy?: true };
 type SuggestionLines = Map<string, SuggestionLine[]>;
-type IsLater = (left: LineHeader, right: LineHeader) => boolean;
+type IsLater = (left: SuggestionLine, right: SuggestionLine) => boolean;
 
 /** Conversation suggestion decisions (#1120) are independent of the winning answer line. */
 function takeSuggestion(conversations: SuggestionLines, line: SuggestionLine): true {

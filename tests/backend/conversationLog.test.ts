@@ -88,15 +88,18 @@ describe('conversations in the synced folder', () => {
     expect(again.ok && again.value['all:c1'][1].text).toBe('Now answered');
   });
 
-  it('a local copy that cannot be written says so, keeps nothing half-written, and numbers the next line as if it had not happened', async () => {
-    const shared = new Mem(), local = new Refusing();
+  it('reports a local refusal, shares no line and does not reuse its sequence number', async () => {
+    const shared = new Mem();
+    const local = new Refusing();
     const log = conversationLog({ shared, local, installId: 'pc', user: () => 'adoe', clock });
     local.refuse = true;
-    const r = await log.save('all:c1', [msg('m1', 'me', 'Q', clock())]); expect(!r.ok && r.error.kind).toBe('failed');        // nothing was kept anywhere
-    expect(local.files.get('talk-pc-0.jsonl') ?? '').toBe(''); expect(shared.files.get('talk-pc-0.jsonl') ?? '').toBe('');
+    const refused = await log.save('all:c1', [msg('m1', 'me', 'Q', clock())]);
+    expect(!refused.ok && refused.error.kind).toBe('failed');
+    expect(local.files.get('talk-pc-0.jsonl') ?? '').toBe('');
+    expect(shared.files.get('talk-pc-0.jsonl') ?? '').toBe('');
     local.refuse = false;
     await log.save('all:c1', [msg('m1', 'me', 'Q', clock())]);
-    expect(JSON.parse(shared.files.get('talk-pc-0.jsonl')!.trim()).seq).toBe(0);
+    expect(JSON.parse(shared.files.get('talk-pc-0.jsonl')!.trim()).seq).toBe(1);
   });
 
   it('a shared folder that cannot be written says so; the line is kept on this PC and shared, once, at the next look', async () => {

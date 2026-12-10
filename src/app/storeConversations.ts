@@ -4,6 +4,7 @@ import { fail, ok, signedOut, type Result } from '../domain/result';
 import type { SuggestedEntry } from '../domain/suggested';
 import { missingCopiedFact, sameSuggestionPair, suggestionPair } from '../domain/suggestionPair';
 import type { ConversationStore } from '../ports';
+import type { ConversationSaveResult } from '../ports/conversations';
 import { scopeOfKey } from './conversationScope';
 import { settled } from './settled';
 import type { Message, State } from './state';
@@ -38,6 +39,11 @@ function copiedSuggestionFacts(entry: SuggestedEntry, ids: Readonly<Record<strin
 
 function keptOnPc(result: Result<void>) {
   return 'keptLocally' in result && result.keptLocally === true;
+}
+
+function interruptedSaveNotice(result: ConversationSaveResult): string | undefined {
+  if (result.localOutcomeUnknown) return 'Could not confirm which conversation messages were saved on this PC.';
+  if (result.savedMessageIds?.length) return 'Conversation partly saved. The remaining messages were not saved.';
 }
 
 function withSuggestion(suggested: State['suggested'], { key, entry, mode }: SuggestionWrite): State['suggested'] {
@@ -94,7 +100,7 @@ export class ConversationThreads {
    */
   async keep(key: string, content: Message[] | SuggestionWrite, intake = false): Promise<Result<void>> {
     const person = this.store.get().user?.name;
-    const r = Array.isArray(content)
+    const r: ConversationSaveResult = Array.isArray(content)
       ? await this.saveThread(key, content, intake, person)
       : await this.saveSuggestion(content, person);
     if (!samePerson(person, this.store.get().user?.name)) return r;
@@ -106,6 +112,11 @@ export class ConversationThreads {
       this.store.track(this.retryKeeps(person)));
     if (!this.store.services.conversations) {
       this.store.toast('Conversation not saved — local storage is full.', 'warn', retry, true);
+      return r;
+    }
+    const interrupted = interruptedSaveNotice(r);
+    if (interrupted) {
+      this.store.toast(interrupted, 'warn', retry, true);
       return r;
     }
     // #1739: A bridge refusal can report unreachable before the PC copy has been written.

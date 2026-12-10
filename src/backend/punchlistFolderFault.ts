@@ -20,9 +20,9 @@ function punchlistFolderIo<T>(run: () => T): T {
   }
 }
 
-type JournalFiles = Pick<Folder, 'list' | 'read' | 'append'> & Partial<Pick<Folder, 'size' | 'modifiedAt'>>;
-type MeasuredJournal = Required<Pick<JournalFiles, 'list' | 'read' | 'append' | 'size'>>
-  & Pick<JournalFiles, 'modifiedAt'>;
+type JournalFiles = Pick<Folder, 'list' | 'read' | 'append' | 'readTail' | 'modifiedAt' | 'stat'>
+  & Partial<Pick<Folder, 'size'>>;
+type MeasuredJournal = JournalFiles & Pick<Folder, 'size'>;
 
 export function punchlistJournal(folder: MeasuredJournal): MeasuredJournal;
 export function punchlistJournal(folder: JournalFiles): JournalFiles;
@@ -32,7 +32,8 @@ export function punchlistJournal(folder: JournalFiles): JournalFiles {
     read: (name) => punchlistFolderIo(() => folder.read(name)),
     append: (name, text) => punchlistFolderIo(() => folder.append(name, text)),
     ...(folder.size ? { size: (name: string) => punchlistFolderIo(() => folder.size!(name)) } : {}),
-    // the heal's hint needs the file time too (#2071)
+    ...(folder.readTail ? { readTail: (name: string) => punchlistFolderIo(() => folder.readTail!(name)) } : {}),
+    ...(folder.stat ? { stat: (name: string) => punchlistFolderIo(() => folder.stat!(name)) } : {}),
     ...(folder.modifiedAt ? { modifiedAt: (name: string) => punchlistFolderIo(() => folder.modifiedAt!(name)) } : {}),
   };
 }

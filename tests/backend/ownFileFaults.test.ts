@@ -77,6 +77,14 @@ describe('own log faults', () => {
     expect(shared.read('f')).toBe('one\n');
   });
 
+  it('keeps the plain append contract for a shared-only sink', () => {
+    const shared = new Mem();
+    const read = shared.read.bind(shared);
+    shared.read = () => { throw new Error('shared sink cannot read'); };
+    expect(() => appendOwn(shared, undefined, 'f', 'one\n')).not.toThrow();
+    expect(read('f')).toBe('one\n');
+  });
+
   it('a local append that throws after landing is committed and shared', () => {
     const shared = new Mem();
     const local = new Tearing();

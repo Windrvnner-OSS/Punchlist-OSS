@@ -509,13 +509,24 @@ The local Undo journal and its receipt recovery are in `operationJournal.ts`.
   conflict is open, `deleted` hides only entries or copies whose snapshots match a competing version. When a deal
   is deleted on one PC, another PC keeps changes the deleting PC hadn't seen as a recovered copy
   (`src/domain/recovered.ts`).
-- **A local copy guards against sync loss.** Each PC keeps its own files outside the synced folder, and restores any lines that the shared copy loses, even when the shared folder lost all of them and the PC lost its install files too.
-  The two copies are compared line by line, never by size alone. A file is skipped only when this run compared it
-  within the last minute and neither copy's size or time has changed since. Appending does not renew the hint.
-  Checks and the document journal write to shared storage first. If the local write then fails, heal restores its line
-  from the shared copy. Conversations commit locally first (one append per save) and heal shares lines that could not be sent.
-  Local fragments are cut by bytes before the next append, and shared fragments are marked before lines are restored
-  (`src/backend/ownFile.ts`). The pending-attempt sidecar guards refused change lines (`src/backend/localChanges.ts`).
+- **A local copy guards against sync loss.** Each PC keeps its own logs outside the synced folder. Heal compares
+  whole lines and restores missing lines in either copy. Matching stat keys can skip a read-side compare for up to
+  one minute. A clock rollback or an append invalidates the hint. Append safety never depends on it.
+  Each replicated append checks its copy's current tail with positioned byte reads. A local fragment is cut by bytes, and a
+  shared fragment gets an incomplete-append mark. Reads wait briefly for busy files, and a thrown append counts
+  as written if a read confirms the whole line in a guarded log (`src/backend/ownFile.ts`).
+  Checks and the document journal commit to shared storage first. Heal backfills the local guard if it fails.
+  Conversations commit locally in one append per save. If a batch tears, only its confirmed whole messages count
+  as saved and the others can be retried. The reader deduplicates by content even when an unreadable copy at restart
+  causes a repeated sequence. Conversation and suggestion write times follow the latest line time observed or issued.
+  Equal revision keys break ties by content, without changing message display times (`src/backend/conversationLog.ts`).
+  Change records write locally first but commit in shared storage. Only the pending-attempt sidecar guards refused
+  change lines. Cleanup failures after commit are noted and do not revoke a commit. If cleanup failed and restart
+  finds no exact shared proof, the sidecar keeps the local line pending rather than replaying it without proof
+  (`src/backend/localChanges.ts`).
+  A sync client can still replace a copy between the tail check and the append. Heal recovers a glued shared write
+  from a whole local line. If the local write also fails and the shared line is found incomplete, the save fails.
+  After restart an unreadable prior conversation revision cannot inform the writer clock until it is read.
 - **The undo journal never leaves the PC.** Its entry is checked before a line is written and settled afterward, so a save that is cut off stays pending. A damaged journal is set aside, and its complete entries are still read.
 - **Files are written safely.** A file that is replaced in full is written beside the old file, flushed, and then moved over it. When a sync client or virus scanner holds a file, the app waits briefly for it.
   `src/backend/temporaryFile.mjs` is the one place that does it, for every file the app keeps for itself (records, state,

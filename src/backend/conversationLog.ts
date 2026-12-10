@@ -14,14 +14,16 @@
  * Kept apart from the record files on purpose: a conversation is one person's, never a shared record, and never needs a
  * person to choose between versions. Two PCs adding to the same conversation each keep their messages.
  */
+import { createHash } from 'node:crypto';
 import type { Folder } from './logRepository';
 import { samePerson } from '../domain/names';
 import type { ConversationStore, KeptMessage } from '../ports';
-import { errorText, failedAs, ok, fail, type Failure, type Result } from '../domain/result';
+import { errorChainText, failedAs, ok, fail, type Failure, type Result } from '../domain/result';
 import { decodeSuggested, type SuggestedEntry } from '../domain/suggested';
 import { missingCopiedFact } from '../domain/suggestionPair';
 import { suggestionLog, type SuggestionLine } from './conversationLogSuggestions';
 import { appendOwn, healOwn, wholeLines } from './ownFile';
+import { chained } from '../domain/errors';
 import { noted } from '../ports/errorNotes';
 
 interface ConversationLogOptions {
@@ -49,8 +51,14 @@ type MessageLine = LineHeader & { m: KeptMessage };
 type Line = MessageLine | SuggestionLine;
 
 const FILE = /^talk-(.+)-(\d+)\.jsonl$/;
-const later = (a: LineHeader, b: LineHeader) =>
-  a.at !== b.at ? a.at > b.at : a.pc !== b.pc ? a.pc > b.pc : a.seq > b.seq;
+/** A number can be reused after restart with an unreadable copy. Compare content on an exact tie (#2087). */
+function later(left: Line, right: Line): boolean {
+  const time = compareAt(left.at, right.at);
+  if (time !== 0) return time > 0;
+  if (left.pc !== right.pc) return left.pc > right.pc;
+  if (left.seq !== right.seq) return left.seq > right.seq;
+  return canon(left) > canon(right);
+}
 
 function parseLine(raw: string): Line | null {
   const line = JSON.parse(raw);
@@ -74,28 +82,35 @@ function messageVersion(message: KeptMessage): 1 | 2 {
   return message.ending !== undefined || message.thread !== undefined ? 2 : 1;
 }
 
-function parse(text: string): Line[] {
-  const out: Line[] = [];
+type Take = (line: Line, raw: string) => boolean;
+
+function takeLines(text: string, take: Take): void {
   // A line cut short by a crash or a partial sync does not have its ending yet.
   for (const raw of wholeLines(text)) {
     try {
       const line = parseLine(raw);
-      if (line) out.push(line);
+      if (line) take(line, raw);
     } catch (error) {
       noted(error, 'reading a conversation line');
-      // A damaged line does not cost the others in its file.
     }
   }
-  return out;
 }
 
-/** the same message, whatever order its fields come in (a reader may have reordered them) */
-const canon = (v: unknown): string => JSON.stringify(v, (_k, x) => (x && typeof x === 'object' && !Array.isArray(x) ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) : x));
+/** The same content, whatever order its fields come in. */
+function canon(value: unknown): string {
+  return JSON.stringify(value, (_key, field) => {
+    if (!field || typeof field !== 'object' || Array.isArray(field)) return field;
+    const sorted = Object.entries(field).sort(([left], [right]) => left < right ? -1 : Number(left > right));
+    return Object.fromEntries(sorted);
+  });
+}
+
 const same = (a: KeptMessage, b: KeptMessage) => canon(a) === canon(b);
 
 /** The shared folder refused a line: full, or out of reach with the text of what was thrown (#1646). */
 function notShared(error: unknown) {
   if ((error as { code?: string } | null)?.code === 'ENOSPC') {
+    noted(error, 'sharing the conversation');
     return fail({ kind: 'storageFull' as const, message: 'The disk is full' });
   }
   return failedAs('unreachable', 'The Punchlist folder could not be written', error);
@@ -114,9 +129,10 @@ function loaded<Value>(refresh: () => void, read: () => Value): Result<Value> {
 /** this PC's copy could not be written: for want of room (`reason: 'diskFull'`, said as that) or for another cause */
 function copyNotWritten(error: unknown): Failure {
   if ((error as { code?: string } | null)?.code === 'ENOSPC') {
-    return { kind: 'failed', message: 'The disk is full', reason: 'diskFull' };
+    return { kind: 'failed', message: 'The disk is full', reason: 'diskFull', cause: errorChainText(error) };
   }
-  return { kind: 'failed', message: `This PC’s copy of the conversation could not be written: ${errorText(error)}` };
+  const message = `This PC’s copy of the conversation could not be written: ${errorChainText(error)}`;
+  return { kind: 'failed', message };
 }
 
 function freshMessages(messages: KeptMessage[], have: Map<string, MessageLine> | undefined) {
@@ -159,15 +175,15 @@ function watchLog(watchers: Set<() => void>, changed: () => boolean, pollMs: num
 type Readable = Pick<Folder, 'size' | 'read'>;
 
 /** An unchanged file is already folded. */
-function readChanged(folder: Readable, sizes: Map<string, number>, name: string, each: (line: Line) => void) {
+function readChanged(folder: Readable, sizes: Map<string, number>, name: string, each: Take) {
   const size = folder.size(name);
   if (size < 0 || sizes.get(name) === size) return;
-  for (const line of parse(folder.read(name) ?? '')) each(line);
+  takeLines(folder.read(name) ?? '', each);
   sizes.set(name, size);
 }
 
 /** An unavailable shared folder still leaves this PC's local copy readable. */
-function readPeers(shared: Folder, sizes: Map<string, number>, each: (line: Line) => void) {
+function readPeers(shared: Folder, sizes: Map<string, number>, each: Take) {
   let names: string[];
   try {
     names = shared.list();
@@ -199,7 +215,7 @@ function messageThreads(conversations: Map<string, Map<string, MessageLine>> | u
 }
 
 type MessageLines = Map<string, Map<string, MessageLine>>;
-type Position = { seq: number; file: number; highestOwn: number };
+type Position = { seq: number; file: number; at: string };
 type Payload = { m: KeptMessage } | Pick<SuggestionLine, 's' | 'copy'>;
 
 function takeMessage(conversations: MessageLines, line: MessageLine) {
@@ -234,7 +250,7 @@ function healCopies(o: ConversationLogOptions, position: Position) {
 }
 
 /** The PC copy also holds lines the shared folder may lack. Skip a failed append's partial tail. */
-function readCopies(o: ConversationLogOptions, seen: Map<string, number>, take: (line: Line) => void) {
+function readCopies(o: ConversationLogOptions, seen: Map<string, number>, take: Take) {
   for (const name of o.local.list()) {
     const match = FILE.exec(name);
     if (match && match[1] === o.installId) readChanged(o.local, seen, name, take);
@@ -245,21 +261,19 @@ function readLog(o: ConversationLogOptions, position: Position, watchers: Readon
   // An unchanged shared or local file is left unopened.
   const seen = new Map<string, number>();
   const seenLocal = new Map<string, number>();
-  // Only the line IDs of other people's conversations are kept in memory.
+  // Hashes keep the line's identity without holding slices of every file read.
   const ids = new Set<string>();
   const messages: MessageLines = new Map();
   const suggestions = suggestionLog(later);
   let heldFor: string | undefined;
   let peerChanged = false;
 
-  function take(line: Line) {
-    const id = `${line.pc}.${line.seq}`;
+  function take(line: Line, raw: string) {
+    if (compareAt(line.at, position.at) > 0) position.at = line.at;
+    if (line.pc === o.installId) position.seq = Math.max(position.seq, line.seq);
+    const id = createHash('sha256').update(raw).digest('base64');
     if (ids.has(id)) return false;
     ids.add(id);
-    if (line.pc === o.installId) {
-      position.highestOwn = Math.max(position.highestOwn, line.seq);
-      position.seq = Math.max(position.seq, line.seq);
-    }
     if (!samePerson(line.by, heldFor)) return false;
     return 's' in line ? suggestions.take(line) : takeMessage(messages, line);
   }
@@ -277,9 +291,11 @@ function readLog(o: ConversationLogOptions, position: Position, watchers: Readon
       heldFor = me;
     }
     healCopies(o, position);
-    readPeers(o.shared, seen, (line) => {
+    readPeers(o.shared, seen, (line, raw) => {
       // A load or a no-op save can see a peer's lines before the watcher polls.
-      if (take(line) && watchers.size) peerChanged = true;
+      const changed = take(line, raw);
+      if (changed && watchers.size) peerChanged = true;
+      return changed;
     });
     readCopies(o, seenLocal, take);
   }
@@ -294,52 +310,104 @@ function readLog(o: ConversationLogOptions, position: Position, watchers: Readon
   return { refresh, poll, take, messages, suggestions, seen, seenLocal };
 }
 
-function logWriter(o: ConversationLogOptions, position: Position, log: ReturnType<typeof readLog>) {
-  const clock = o.clock ?? (() => new Date().toISOString());
-  const limit = o.segmentBytes ?? 1_000_000;
-  const own = () => `talk-${o.installId}-${position.file}.jsonl`;
+type BatchLine = { line: Line; raw: string };
+type Batch = { name: string; lines: BatchLine[]; text: string };
 
+/** Order valid times by the instant they represent, not their fractional-second spelling. */
+function compareAt(left: string, right: string): number {
+  if (left === right) return 0;
+  const leftTime = Date.parse(left);
+  const rightTime = Date.parse(right);
+  if (Number.isFinite(leftTime) && Number.isFinite(rightTime)) return leftTime - rightTime;
+  if (Number.isFinite(leftTime)) return 1;
+  if (Number.isFinite(rightTime)) return -1;
+  return left < right ? -1 : 1;
+}
+
+/** A conversation's clock follows both observed and issued times, even if the wall clock rolls back (#2087). */
+function nextTime(now: string, previous: string): string {
+  if (compareAt(now, previous) > 0) return now;
+  const next = new Date(Date.parse(previous) + 1);
+  // Move past a peer with a higher PC id, since PC id breaks equal-time ties.
+  return Number.isFinite(next.valueOf()) ? next.toISOString() : previous;
+}
+
+function prepareBatch(o: ConversationLogOptions, position: Position, key: string, payloads: Payload[]): Batch {
+  const by = o.user();
+  const now = o.clock?.() ?? new Date().toISOString();
+  const at = nextTime(now, position.at);
+  position.at = at;
+  const lines = payloads.map((payload): BatchLine => {
+    const line: Line = {
+      v: 'm' in payload ? messageVersion(payload.m) : 1,
+      pc: o.installId, seq: ++position.seq, at, by, key, ...payload,
+    };
+    return { line, raw: JSON.stringify(line) };
+  });
+  const text = lines.map(({ raw }) => raw).join('\n') + '\n';
+  const name = () => `talk-${o.installId}-${position.file}.jsonl`;
+  const size = o.local.size(name());
+  if (size > 0 && size + Buffer.byteLength(text) > (o.segmentBytes ?? 1_000_000)) position.file++;
+  return { name: name(), lines, text };
+}
+
+/** A torn save commits only the exact whole lines in its local file, not the unwritten remainder (#2087). */
+function recoverBatch(local: Folder, batch: Batch, take: Take, error: unknown) {
+  let committed: BatchLine[];
+  noted(error, 'saving the conversation locally');
+  try {
+    const whole = new Set(wholeLines(local.read(batch.name) ?? ''));
+    committed = batch.lines.filter(({ raw }) => whole.has(raw));
+  } catch (readError) {
+    noted(readError, 'reading the local conversation file after a failed append');
+    const failure = failedAs('failed', 'The local conversation save could not be confirmed', error);
+    return { ...failure, localOutcomeUnknown: true as const };
+  }
+  for (const { line, raw } of committed) take(line, raw);
+  if (committed.length === batch.lines.length) {
+    return { ...failedAs('unreachable', 'The conversation is awaiting sharing', error), keptLocally: true as const };
+  }
+  const savedMessageIds = committed.flatMap(({ line }) => 'm' in line ? [line.m.id] : []);
+  const problem = copyNotWritten(error);
+  if (!savedMessageIds.length) return fail(problem);
+  const message = 'Conversation partly saved on this PC. ' + problem.message;
+  return { ...fail({ ...problem, message }), savedMessageIds };
+}
+
+function saveBatch(o: ConversationLogOptions, log: ReturnType<typeof readLog>, batch: Batch) {
+  const { name, text, lines } = batch;
+  // Let the next refresh measure and read the new contents. No post-commit probe can fail the save.
+  log.seenLocal.delete(name);
+  log.seen.delete(name);
+  let refused: unknown;
+  try {
+    refused = appendOwn(o.shared, o.local, name, text, 'local-first');
+  } catch (error) {
+    return recoverBatch(o.local, batch, log.take, error);
+  }
+  for (const { line, raw } of lines) log.take(line, raw);
+  if (refused) return { ...notShared(refused), keptLocally: true as const };
+  return ok(undefined);
+}
+
+function logWriter(o: ConversationLogOptions, position: Position, log: ReturnType<typeof readLog>) {
   return function save(key: string, fresh: () => Payload[]) {
-    const before = position.seq;
+    let batch: Batch;
     try {
       log.refresh();
-      const by = o.user();
       const payloads = fresh();
       if (!payloads.length) return ok(undefined);
-      const at = clock();
-      const out = payloads.map((payload): Line => ({
-        v: 'm' in payload ? messageVersion(payload.m) : 1,
-        pc: o.installId, seq: ++position.seq, at, by, key, ...payload,
-      }));
-      const text = out.map((line) => JSON.stringify(line)).join('\n') + '\n';
-      const size = o.local.size(own());
-      if (size > 0 && size + Buffer.byteLength(text) > limit) position.file++;
-      // The PC copy is kept even when the shared folder refuses the write.
-      const name = own();
-      const refused = appendOwn(o.shared, o.local, name, text, 'local-first');
-      for (const line of out) log.take(line);
-      log.seenLocal.set(name, o.local.size(name));
-      if (refused) return { ...notShared(refused), keptLocally: true as const };
-      log.seen.set(name, o.shared.size(name));
-      return ok(undefined);
+      batch = prepareBatch(o, position, key, payloads);
     } catch (error) {
-      log.seenLocal.delete(own());
-      // Reuse the numbers of a save that wrote nothing, never one already in a file (#126, #759): lines of this save that
-      // did reach the file are read first, so their numbers count.
-      try {
-        log.refresh();
-      } catch (readError) {
-        noted(readError, 'reading the conversation files after a failed save');
-      }
-      position.seq = Math.max(before, position.highestOwn);
-      return fail(copyNotWritten(error));
+      return fail(copyNotWritten(chained('preparing the conversation save', error)));
     }
+    return saveBatch(o, log, batch);
   };
 }
 
 export function conversationLog(o: ConversationLogOptions): Required<ConversationStore> & { close(): void } {
   const watchers = new Set<() => void>();
-  const position = { seq: -1, file: 0, highestOwn: -1 };
+  const position = { seq: -1, file: 0, at: '' };
   const log = readLog(o, position, watchers);
   const save = logWriter(o, position, log);
 
