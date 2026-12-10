@@ -3,21 +3,7 @@ import type { ChecklistItem } from './ai';
 import type { Sent } from './agentKit';
 import type { Checked } from './ownReads';
 import { linkComparisonUploadLoss, recordLiveLoss, type SourceLossLedger } from './checklistLosses';
-import { checklistRun } from './checklistRunState';
 import { preparedPresent, SOURCE_GONE, sourceKey, type Preparation, type SourceRef } from './presentSources';
-
-/** #417: A single row isolates live losses from its current selection, not from carried citations. */
-export async function dispatchSingleChecklistRow<T>(
-  preparation: Preparation, chosen: readonly SourceRef[], dispatch: () => Promise<T>,
-): Promise<T> {
-  preparation.isolateOnMissing = new Set(chosen.map(({ dealId, rec }) => sourceKey(dealId, rec.docId)));
-  try {
-    return await dispatch();
-  } finally {
-    const ledger = checklistRun.getStore()?.losses;
-    if (ledger) linkDroppedComparisons(preparation, ledger);
-  }
-}
 
 /** #417: A dependent notice points to the failed clean upload without recording a second upload failure. */
 function linkDroppedComparisons(preparation: Preparation, ledger: SourceLossLedger): void {
@@ -41,26 +27,31 @@ export type DispatchChecklistInput = {
   ask: (items: ChecklistItem[], using: readonly Sent[]) => Promise<Checked>;
 };
 
-/** #417: Rebuild a checklist ask only after a new chosen source is lost. */
-export async function dispatchChecklistRows({
-  items, planned, carried, using, preparation, ledger, ask,
-}: DispatchChecklistInput): Promise<Checked> {
-  const missing = new Map<string, string>();
-  const keyOf = ({ dealId, rec }: SourceRef) => sourceKey(dealId, rec.docId);
-  const choices = new Map(items.map(({ id }) => [id, new Set(preparation.sources.flatMap((doc) => {
+const keyOf = ({ dealId, rec }: SourceRef) => sourceKey(dealId, rec.docId);
+
+function checklistChoices({ items, planned, carried, preparation }: DispatchChecklistInput) {
+  return new Map(items.map(({ id }) => [id, new Set(preparation.sources.flatMap((doc) => {
     if (!planned.get(id)?.has(doc.rec.docId) && !carried?.get(id)?.some((source) => keyOf(source) === keyOf(doc))) {
       return [];
     }
     return [keyOf(doc), ...(doc.requires ? [sourceKey(doc.dealId, doc.requires.docId)] : [])];
   }))]));
+}
+
+function activeChecklistRow(keys: ReadonlySet<string>, missing: ReadonlyMap<string, string>, preparation: Preparation) {
+  return ![...keys].some((key) => missing.has(key)) || [...keys].some((key) => !missing.has(key)
+    && !preparation.excluded?.has(key));
+}
+
+/** #417: Rebuild a checklist ask only after a new chosen source is lost. */
+export async function dispatchChecklistRows(input: DispatchChecklistInput): Promise<Checked> {
+  const { items, using, preparation, ledger, ask } = input;
+  const missing = new Map<string, string>();
+  const choices = checklistChoices(input);
   const owners = new Set([...choices.values()].flatMap((keys) => [...keys]));
   preparation.checklistMissing = missing;
   for (;;) {
-    const active = items.filter(({ id }) => {
-      const keys = choices.get(id)!;
-      return ![...keys].some((key) => missing.has(key)) || [...keys].some((key) => !missing.has(key)
-        && !preparation.excluded?.has(key));
-    });
+    const active = items.filter(({ id }) => activeChecklistRow(choices.get(id)!, missing, preparation));
     const viable = using.filter(({ dealId, rec }) => preparedPresent(preparation, dealId, rec.docId));
     if (!active.length || !viable.length) return null;
     preparation.isolateOnMissing = owners;
