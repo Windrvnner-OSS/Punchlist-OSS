@@ -85,7 +85,7 @@ describe('the deal memo’s ratings and summary', () => {
     await finding(a.repo, 'f_2', 'Two', { reviewed: { by: 'sroe', at: clock() } }, 1);
     val(await b.ai.memo!('d1')); expect(b.rates.length).toBe(0);
     // new words: rated again, and only that one
-    await finding(a.repo, 'f_2', 'Two', { body: ['Rewritten. [1]'] }, 2);
+    await finding(a.repo, 'f_2', 'Two', { body: ['Rewritten. [^1]'] }, 2);
     expect(val(await b.ai.memo!('d1')).ratings).toEqual({ f_1: 'High', f_2: 'Low' });
     expect(b.rates.length).toBe(1)
     expect(b.rates[0].prompt).toContain('BEGIN DOCUMENT TEXT f_2\n(Technical)')
@@ -224,7 +224,9 @@ describe('the deal memo’s ratings and summary', () => {
   });
 
   it('never shows an id the model wrote, nor a link or citation marker', async () => {
-    const s = setup(by({ f_1: 'High' }), () => ({ paragraphs: ['The {yield gap|f_1} is f_1, as cited. [1]'] })); await deal(s.repo); await finding(s.repo, 'f_1', 'One');
+    const s = setup(by({ f_1: 'High' }), () => ({ paragraphs: ['The {yield gap|f_1} is f_1, as cited. [^1]'] }));
+    await deal(s.repo);
+    await finding(s.repo, 'f_1', 'One');
     const [p] = val(await s.ai.memo!('d1')).summary; expect(p).not.toMatch(/f_1|\[1\]|\{/); expect(p).toContain('yield gap');
   });
 

@@ -1,4 +1,5 @@
 // ListFindings filters, the screen's order, marks and counts (step 3 of the CLI plan).
+import { chained } from '../../src/domain/errors';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { ListFindings } from '../../src/app/actions/readFindings';
 import { CreateFinding } from '../../src/app/commands/findings';
@@ -27,7 +28,7 @@ async function deal() {
 
 async function collect(made: ReturnType<typeof make>, dealId: string, filter: object = {}) {
   const first = await ListFindings.run(made.store, ListFindings.input.parse({ deal: dealId, ...filter }));
-  if (!first.ok) throw new Error(first.error.message);
+  if (!first.ok) throw chained(first.error.message, first.error);
   const rows = [...first.value.items];
   for (let page = 2; page <= first.value.pages; page++) {
     const next = await ListFindings.run(made.store, ListFindings.input.parse({ deal: dealId, page, ...filter }));

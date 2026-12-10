@@ -104,6 +104,7 @@ export class NoticeIntents {
         this.intents.delete(intentId);
         this.withdrawAction(notice.id);
       }
+      // biome-ignore lint/plugin: render-error allowance, area PR 7
       if (!result.ok) this.store.toast(result.error.message, 'warn');
       return result;
     } finally {

@@ -1,14 +1,3 @@
-import { documentPresence } from './documentPresence';
-import { documentVerifiedReads, paged, PDF, pdfName } from './documentVerifiedReads';
-import type { IndexProgress } from '../ports/indexProgress';
-import { documentState } from './documentState';
-import { allSighted, hasLocalSighting, recordDepartures } from './presence';
-import { deferChangingFile, deferredFiles } from './settleFiles';
-import { stableHash } from './stableHash';
-import { statKey, type FileStat } from './statKey';
-import { housekeeping, listingPrint, walk, type Listed } from './roomListing';
-import { sha256 } from '../domain/sha256';
-import { readIndexedBytes, stageVerifiedBytes } from './verifiedDocumentBytes';
 /**
  * The document service on real folders.
  *
@@ -27,6 +16,17 @@ import { readIndexedBytes, stageVerifiedBytes } from './verifiedDocumentBytes';
  *                 folders.json                                where a deal's folders are on this PC, when not where the deal says
  *                 folder-rules.json                           what folders located here taught: this start of a path is that one on this PC
  */
+import { documentPresence } from './documentPresence';
+import { documentVerifiedReads, paged, PDF, pdfName } from './documentVerifiedReads';
+import type { IndexProgress } from '../ports/indexProgress';
+import { documentState } from './documentState';
+import { allSighted, hasLocalSighting, recordDepartures } from './presence';
+import { deferChangingFile, deferredFiles } from './settleFiles';
+import { stableHash } from './stableHash';
+import { statKey, type FileStat } from './statKey';
+import { housekeeping, listingPrint, walk, type Listed } from './roomListing';
+import { sha256 } from '../domain/sha256';
+import { readIndexedBytes, stageVerifiedBytes } from './verifiedDocumentBytes';
 import { withoutSignInRequest } from './signInToken';
 import { docIdFor } from '../domain/documentId';
 import { pageOf } from '../domain/cite';

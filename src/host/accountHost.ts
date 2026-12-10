@@ -8,7 +8,7 @@
  */
 import type { Credential, TokenHolder } from '../backend/signInToken';
 import { control, SERVICE } from '../control';
-import { errorChainText } from '../domain/result';
+import { errorText } from '../domain/result';
 import { noted } from '../ports/errorNotes';
 import { SIGN_IN_WAIT_MS, type BrowserSignIn } from './oauth';
 
@@ -144,7 +144,7 @@ class Account implements AccountHost {
     }
     if (!credential) {
       // what the provider or the network said stays in the failure; a refused request's text has no secrets in it
-      this.failure = `Signing in to ${SERVICE} with the account did not work: ${errorChainText(error)}`;
+      this.failure = `Signing in to ${SERVICE} with the account did not work: ${errorText(error)}`;
       this.holder.expectRenewal(false);
       // Release this attempt's callers, but allow a later call to ask for renewal again.
       this.holder.giveUp();
