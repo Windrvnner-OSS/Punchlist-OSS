@@ -2,7 +2,7 @@ import { memoryLines } from '../domain/dealMemory';
 import type { Deal } from '../domain/model';
 import { kebab } from './input';
 import type { ActionOutcome } from '../app/dispatchCatalog';
-import { failureParts, type Failure, type Result } from '../domain/result';
+import type { Failure, Result } from '../domain/result';
 import { singleLineDisplayText } from '../domain/displayText';
 
 export interface DealLabel { number?: number; name: string; id: string }
@@ -31,30 +31,41 @@ function fixFor(error: Failure, command: string): string {
 }
 
 /** Hosted validation preserves the schema path, including the row and field inside a JSON flag. */
-function failureMessage(error: Failure, message: string): string {
-  if (error.kind !== 'invalid' || !error.fields) return message;
+function validationHint(error: Failure): string | undefined {
+  if (error.kind !== 'invalid' || !error.fields) return undefined;
   const path = Object.keys(error.fields).find(Boolean);
-  if (!path) return message;
+  if (!path) return undefined;
   const [name, ...nested] = path.split('.');
   const flag = name === 'dealId' ? 'deal' : kebab(name);
   const detail = nested.length ? ` (${nested.join('.')})` : '';
   return `--${flag}${detail}: ${error.fields[path]}`;
 }
 
-function failureBody(error: Failure, command: string, fix?: string) {
-  const { message, cause } = failureParts(error);
-  const body = {
-    code: error.kind,
-    message: failureMessage(error, message),
-    fix: fix ?? fixFor(error, command),
-    ...(cause ? { cause } : {}),
-  };
+function failureBody(error: Failure, command: string, fix?: string, code?: number) {
+  const { kind, ...detail } = error;
+  const hint = code === EXIT.usage ? undefined : validationHint(error);
   return {
-    ...body,
-    ...('reason' in error && error.reason ? { reason: error.reason } : {}),
-    ...('matches' in error && error.matches ? { matches: error.matches } : {}),
-    ...('meaningIndex' in error && error.meaningIndex ? { meaningIndex: error.meaningIndex } : {}),
+    code: kind,
+    ...detail,
+    hint: hint === detail.message ? undefined : hint,
+    fix: fix ?? fixFor(error, command),
   };
+}
+
+function failureLines(error: Failure, command: string, fix?: string, code?: number): string[] {
+  const body = failureBody(error, command, fix, code);
+  const { message, fix: next, cause, hint, ...details } = { cause: undefined, ...body };
+  return [
+    ...(hint ? [singleLineDisplayText(hint)] : []),
+    singleLineDisplayText(message),
+    ...(cause ? [singleLineDisplayText(`Cause: ${cause}`)] : []),
+    ...Object.entries(details).flatMap(([name, value]) => {
+      if (value === undefined) return [];
+      const shown = typeof value === 'string' ? singleLineDisplayText(value) : textJson(value);
+      return [`${name}: ${shown}`];
+    }),
+    singleLineDisplayText(next),
+  ];
 }
 
 /** The value a caller reads: a write carries its Undo handle when it has one, a confirmation says how to approve. */
@@ -145,15 +156,12 @@ export function render(
   if (format === 'json') {
     const body = outcome.ok
       ? { ok: true, command, deal, data: dataOf(outcome.value, undoable) }
-      : { ok: false, command, deal, error: failureBody(outcome.error, command, fix) };
+      : { ok: false, command, deal, error: failureBody(outcome.error, command, fix, failureCode) };
     return { text: JSON.stringify(body), code };
   }
   const head = deal ? [singleLineDisplayText(`Deal ${deal.number ?? '-'}: ${deal.name}`)] : [];
   if (!outcome.ok) {
-    const body = failureBody(outcome.error, command, fix);
-    // Decision: a failure keeps its reason: the service's own words, with the provider and model id, are shown
-    const cause = body.cause ? [`Cause: ${body.cause}`] : [];
-    const lines = [body.message, ...cause, body.fix].map(singleLineDisplayText);
+    const lines = failureLines(outcome.error, command, fix, failureCode);
     return { text: [...head, ...lines].join('\n'), code };
   }
   return { text: [...head, ...commandText(command, outcome.value, undoable)].join('\n'), code };

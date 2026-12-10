@@ -1,56 +1,60 @@
 import type { SuggestedEntry } from '../domain/suggested';
-import { groupSuggestionPairs, sameSuggestionPair, suggestionPair } from '../domain/suggestionPair';
-import type { LineHeader } from './conversationLog';
+import { suggestionPairKey, suggestionPair } from '../domain/suggestionPair';
+import { compareConversationVersions } from './conversationReplay';
+import type { LineHeader } from './conversationSave';
 
 export type SuggestionLine = LineHeader & { s: SuggestedEntry; copy?: true };
-type SuggestionLines = Map<string, SuggestionLine[]>;
-type IsLater = (left: LineHeader, right: LineHeader) => boolean;
+type SuggestionLines = Map<string, Map<string, SuggestionLine[]>>;
 
 /** Conversation suggestion decisions (#1120) are independent of the winning answer line. */
 function takeSuggestion(conversations: SuggestionLines, line: SuggestionLine): true {
-  let lines = conversations.get(line.key);
-  if (!lines) conversations.set(line.key, lines = []);
-  lines.push(line);
+  let pairs = conversations.get(line.key);
+  if (!pairs) {
+    pairs = new Map();
+    conversations.set(line.key, pairs);
+  }
+  const key = suggestionPairKey(line.s);
+  const lines = pairs.get(key);
+  if (lines) lines.push(line);
+  else pairs.set(key, [line]);
   return true;
 }
 
 function newest(
-  lines: SuggestionLine[], matches: (entry: SuggestedEntry) => boolean, later: IsLater,
+  lines: SuggestionLine[], matches: (entry: SuggestedEntry) => boolean,
 ) {
   let winner: SuggestionLine | undefined;
   for (const line of lines) {
-    if (matches(line.s) && (!winner || preferred(line, winner, later))) winner = line;
+    if (matches(line.s) && (!winner || preferred(line, winner))) winner = line;
   }
   return winner?.s;
 }
 
 /** #1120: A recovery copy fills gaps even when the destination's own facts sync after it. */
-function preferred(line: SuggestionLine, winner: SuggestionLine, later: IsLater) {
-  return line.copy === winner.copy ? later(line, winner) : !line.copy;
+function preferred(line: SuggestionLine, winner: SuggestionLine) {
+  return line.copy === winner.copy ? compareConversationVersions(line, winner) > 0 : !line.copy;
 }
 
-function foldPair(lines: SuggestionLine[], later: IsLater) {
-  const originalVerdict = newest(lines.filter((line) => !line.copy), (entry) => !!entry.verdict, later);
+function foldPair(lines: SuggestionLine[]) {
+  const originalVerdict = newest(lines.filter((line) => !line.copy), (entry) => !!entry.verdict);
   const compatible = originalVerdict ? lines.filter((line) =>
     !line.copy || !line.s.proposed || line.s.text === originalVerdict.text) : lines;
-  return suggestionPair(lines[0].s, (matches) => newest(compatible, matches, later));
+  return suggestionPair(lines[0].s, (matches) => newest(compatible, matches));
 }
 
-function foldSuggested(lines: SuggestionLine[], later: IsLater): SuggestedEntry[] {
-  return groupSuggestionPairs(lines, (line) => line.s).map((pair) => foldPair(pair, later));
-}
-
-export function suggestionLog(later: IsLater) {
+export function suggestionLog() {
   const conversations: SuggestionLines = new Map();
   return {
     take: (line: SuggestionLine) => takeSuggestion(conversations, line),
     clear: () => conversations.clear(),
     pair: (key: string, entry: SuggestedEntry) => {
-      const lines = conversations.get(key)?.filter((line) => sameSuggestionPair(entry, line.s));
-      if (lines?.length) return foldPair(lines, later);
+      const lines = conversations.get(key)?.get(suggestionPairKey(entry));
+      if (lines?.length) return foldPair(lines);
     },
     read: () => Object.fromEntries(
-      Array.from(conversations, ([key, lines]) => [key, foldSuggested(lines, later)]),
+      Array.from(conversations, ([key, pairs]) => [
+        key, [...pairs.keys()].sort().map((pair) => foldPair(pairs.get(pair)!)),
+      ]),
     ),
   };
 }

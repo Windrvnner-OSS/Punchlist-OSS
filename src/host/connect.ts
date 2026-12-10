@@ -54,7 +54,6 @@ type Channel = {
   closed: Promise<void>;
 };
 
-const unreachable = () => fail({ kind: 'unreachable', message: 'The Punchlist host connection closed.' });
 const busy = () => fail({ kind: 'rejected', reason: 'busy', message: 'The host endpoint is occupied.' });
 /** The busy results whose connection was closed before hello: a host that is ending or still starting does that. */
 const closedBeforeHello = new WeakSet<object>();
@@ -143,16 +142,17 @@ function catalogConnection(
 ): HostConnection {
   let closed = false;
   const pending: Pending = new Map();
+  const connectionClosed = fail({ kind: 'unreachable', message: 'The Punchlist host connection closed.' });
   const close = () => {
     if (closed) return;
     closed = true;
-    for (const { settle } of pending.values()) settle(unreachable());
+    for (const { settle } of pending.values()) settle(connectionClosed);
     pending.clear();
     channel.close();
   };
   channel.receive(receiveResponses(pending, onSignInWait), close);
   const request: SendRequest = (method, payload, bytes) => {
-    if (closed) return Promise.resolve(unreachable());
+    if (closed) return Promise.resolve(connectionClosed);
     if (!wirePayload.safeParse(payload).success) {
       return Promise.resolve(fail(invalid('Invalid catalog payload')));
     }
@@ -179,7 +179,7 @@ function catalogConnection(
         return endedUnconfirmed(logFolder());
       }
       // A connection that closed with no answer is a host that ended mid-stop, not an unreachable one.
-      if (!answered.ok && answered.error.kind === 'unreachable') {
+      if (answered === connectionClosed && !answered.ok) {
         return endedUnconfirmed(logFolder(), failureText(answered.error));
       }
       // On Windows the last pipe handle must close before a new first instance can bind: a host that answered but

@@ -66,7 +66,8 @@ test.each(['text', 'json'])('an unexpected model exception keeps the full diagno
     expect(stderr).toBe('');
   } else {
     const displayedMessage = message.replace('\rDernier', ' Dernier');
-    expect(stderr).toBe(`${displayedMessage}\nTry again; if it keeps failing, run \`punchlist status\`.\n`);
+    const retryAdvice = 'Try again; if it keeps failing, run `punchlist status`.';
+    expect(stderr).toBe(`${displayedMessage}\ncode: failed\n${retryAdvice}\n`);
     expect(stdout).toBe('');
   }
 });
