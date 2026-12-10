@@ -189,6 +189,7 @@ describe('Store', () => {
     expect(store.get().deals[deal.id]).toBeUndefined();
     expect([...kv.shared.files]).toEqual(before);
     expect(notes).toHaveBeenCalledWith(expect.objectContaining({
+      what: expect.stringContaining(`${deal.id} (revision`),
       text: expect.stringMatching(/"name"[\s\S]*"counterparty"/),
     }));
   });

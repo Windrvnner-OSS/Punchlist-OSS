@@ -65,7 +65,7 @@ import { conflictLabel, findingName } from './recordLabel';
 import type { Services, SessionValue } from '../ports';
 import type { Loaded, CheckSummary } from '../ports';
 import {
-  ok, fail, failedWith, errorText, failureText, rejected, resultError, versionsOpen, type Result, type Failure,
+  ok, fail, errorText, failureText, rejected, resultError, versionsOpen, type Result, type Failure,
 } from '../domain/result';
 import {
   Operation, type AuditEntry, Question, CURRENT_SCHEMA, CLASH_KINDS,
@@ -88,10 +88,11 @@ import { noticeIntentsFor, type NoticeIntents } from './noticeIntents';
 import { withdrawRemovedUndo } from './undoNotice';
 import { endedError } from './draftEnded';
 import { unsavedDraftWhy } from './commands/drafts';
-import { endedByStop, isStopCut } from '../backend/stopped';
+import { endedByStop } from '../backend/stopped';
 import { detachedRun, effectRun, sharedRun } from './hostStopRuns';
 import { fieldKey, fieldRecord, fieldValue, jumped, type FieldWait } from './fieldSaves';
 import { noted } from '../ports/errorNotes';
+import { effectOutcome, noteQuarantined, noteUnreadableVersions } from './storeQuarantine';
 import { whenSettled } from '../domain/errors';
 
 type Listener = (s: State) => void;
@@ -877,7 +878,7 @@ export class Store {
   private async runEffect(
     effect: NonNullable<Plan['effect']>, opId: string, onEffect?: DispatchOptions['onEffect'],
   ): Promise<boolean> {
-    const resultOfEffect = await this.effectResult(effect, opId);
+    const resultOfEffect = await effectOutcome(effect, this.services, opId);
     if (!resultOfEffect.ok) {
       noted(resultError(resultOfEffect.error), 'running an effect');
       return false;
@@ -899,18 +900,6 @@ export class Store {
     await this.holdReply(opId, command, follow.input, result.error);
     this.sayHeld(opId, follow.input, result.error); // Said once held, so the notice counts it.
     return true;
-  }
-
-  private async effectResult(
-    effect: NonNullable<Plan['effect']>, opId: string,
-  ): Promise<Result<Awaited<ReturnType<NonNullable<Plan['effect']>>>>> {
-    try {
-      return ok(await effect(this.services, { opId }));
-    } catch (error) {
-      // #2009: let the outer effect owner see the Stop marker so it stays quiet.
-      if (isStopCut(error)) throw error;
-      return failedWith('Effect failed', error);
-    }
   }
 
   private async writeEffect(command: Command<any>, input: unknown, kept: boolean) {
@@ -1611,17 +1600,14 @@ export class Store {
     const [record, verb] = n === 1 ? ['', 'is'] : ['s', 'are'];
     this.toast(`${n} stored record${record} could not be read and ${verb} not shown`, 'warn', undefined, true);
   }
-  private parse(kind: RecordKind, env: { rev: number; envelope: { data: unknown } }): any | null {
+  private parse(kind: RecordKind, env: { id: string; rev: number; envelope: { data: unknown } }): any | null {
     const schema = schemaOfKind(kind);
     if (!schema) return null;
     const data = env?.envelope?.data;
-    if (!data || typeof data !== 'object') return this.quarantine(kind, 'no data');
-    const parsed = schema.safeParse({ ...data, ...('rev' in data ? { rev: env.rev } : {}) });
-    return parsed.success ? parsed.data : this.quarantine(kind, parsed.error);
-  }
-
-  private quarantine(kind: RecordKind, error: unknown): null {
-    noted(error, `quarantining a stored ${kind} record`);
+    const stored = data && typeof data === 'object' ? data : null;
+    const parsed = stored && schema.safeParse({ ...stored, ...('rev' in stored ? { rev: env.rev } : {}) });
+    if (parsed && parsed.success) return parsed.data;
+    noteQuarantined(kind, env.id, env.rev, parsed ? parsed.error : 'no data');
     this.unreadable++;
     return null;
   }
@@ -1637,7 +1623,10 @@ export class Store {
     if (!bucket) return;
     const c = conflictOf(kind, l.id, l.rev, l.conflict);
     const shown = c ? firstReadableVersionData(c.versions) : null;
-    if (c && !shown) this.unreadable++;
+    if (c && !shown) {
+      noteUnreadableVersions(kind, l);
+      this.unreadable++;
+    }
     const rec = c ? shown : this.parse(kind, l);
     if (rec) {
       bucket[(rec as { id: string }).id] = shownLoadedRecord(kind, rec, l, (question) => this.shownQuestion(question));
