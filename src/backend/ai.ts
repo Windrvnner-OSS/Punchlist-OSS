@@ -3937,7 +3937,8 @@ export function nodeAi(o: AiOptions) {
       const selected = more.standardSelection && losses
         ? selectedChecklistIds(losses, dealId, it.id) : planned.get(it.id);
       const notices = uploadNotices(losses, dealId, selected ?? new Set<string>());
-      if (losses) notices.push(...oversizedNotices(losses, dealId, it.id, readFor.get(it.id)));
+      if (losses) notices.push(
+        ...oversizedNotices(losses, dealId, it.id, readFor.get(it.id), more.standardSelection));
       const extra = notices.filter((notice) => !more.why?.includes(notice));
       const departure = departedOwn.get(it.id)?.notice;
       const why = [...new Set([more.why, departure, ...extra])].filter(Boolean).join(' ');

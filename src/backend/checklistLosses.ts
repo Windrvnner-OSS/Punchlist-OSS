@@ -84,14 +84,16 @@ export function recordRowSources(ledger: SourceLossLedger, records: Batch['recs'
   }
 }
 
-/** #417: A row sees refusals for its planned or sent documents unless it actually read them. */
+/** #417: Standard notices belong to selection owners, not incidental pooled recipients. */
 export function oversizedNotices(
   losses: SourceLossLedger, dealId: string, itemId: string,
-  read?: ReadonlySet<string>,
+  read?: ReadonlySet<string>, standardSelection?: true,
 ) {
   const refused = losses[oversizedUnits];
   if (!refused) return [];
-  const keys = new Set(losses[rowSources]?.get(itemId));
+  const keys = standardSelection
+    ? new Set([...selectedChecklistIds(losses, dealId, itemId)].map((id) => sourceKey(dealId, id)))
+    : new Set(losses[rowSources]?.get(itemId));
   for (const id of read ?? []) keys.delete(sourceKey(dealId, id));
   return [...new Set([...keys].flatMap((key) => [...refused.get(key) ?? []]))].map(causeOf);
 }
