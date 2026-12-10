@@ -132,8 +132,8 @@ it.each([
   ]);
   expect(seen.get(finished.id)?.kind).toBe('ok');
   for (const { id } of suffix) expect(seen.get(id)).toEqual({ kind: 'none', need: 'Suffix evidence' });
-  expect(oversizedNotices(losses, 'd1', new Set([clean.docId, FA.docId]))).toEqual([]);
-  expect(oversizedNotices(losses, 'd1', new Set([pair.docId]))).toEqual([
+  expect(oversizedNotices(losses, 'd1', new Set([clean.docId, FA.docId]), 'unsent-row')).toEqual([]);
+  expect(oversizedNotices(losses, 'd1', new Set([pair.docId]), continuing.id)).toEqual([
     `claude (standard): ${clean.name}, ${pair.name}: too long to send: provider input limit`,
   ]);
   expect(failures).toEqual([expect.objectContaining({
@@ -807,6 +807,9 @@ describe('faults found in the first build', () => {
     const full = control.limits.itemsPerCall;
     expect(answered.length).toBeLessThanOrEqual(200 / full * 3);
     expect(Math.max(...answered.map((c) => itemsIn(c).length))).toBe(full);
+    for (const row of val(await s.ai.checklist!('d1'))) {
+      expect(row.why).toBe(`claude (standard): ${big.name}: too long to send: too long`);
+    }
   });
 
   it('a reply cut after a closing bracket inside its text is still cut off, and a chat repair that is cut is never shown', async () => {

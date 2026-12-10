@@ -21,7 +21,8 @@ export type HandfulCarry = {
   planned: ReadonlyMap<string, ReadonlySet<string>>;
   earlier?: ReadonlyMap<string, Seen>;
   required?: ReadonlyMap<string, ReadonlySet<string>>;
-  oversized: (batch: Batch, error: Error, active: ChecklistItem[]) => void;
+  sent: (batch: Batch, active: ChecklistItem[]) => void;
+  oversized: (batch: Batch, error: Error) => void;
   refusal: (records: Batch['recs']) => Error | undefined;
   failed: Map<string, Error>;
   completedOnStop: Map<ChecklistItem, Seen>;
@@ -170,7 +171,7 @@ function keepOversizedRequest(
   const names = batch.recs.map(({ rec }) => rec.name).join(', ');
   const provider = (error as { provider?: string }).provider;
   const tagged = Object.assign(chained(`${names}: too long to send`, error), { code: 'doctoolong', provider });
-  carry.oversized(batch, tagged, active);
+  carry.oversized(batch, tagged);
   markOversized(batch.recs, tagged, active, carry);
   const clean = independentClean(batch.units[0], state.items, carry, state.replacements);
   if (clean) state.queue.unshift(batchOfUnits([clean]));
@@ -224,6 +225,7 @@ async function readQueuedBatch(
   }
   const active = activeRows(batch, carry, state);
   if (!active.length) return;
+  carry.sent(batch, active);
   try {
     const docs = batch.recs.map(({ rec }) => rec);
     const reply = collectHandfulPart(active, await check(active, docs, earlier), remember);

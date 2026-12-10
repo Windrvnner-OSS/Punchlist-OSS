@@ -3949,7 +3949,8 @@ export function nodeAi(o: AiOptions) {
       const losses = checklistRun.getStore()?.losses;
       const chosen = planned.get(it.id) ?? new Set<string>();
       const notices = [
-        ...uploadNotices(losses, dealId, chosen), ...oversizedNotices(losses, dealId, chosen, it.id),
+        ...uploadNotices(losses, dealId, chosen),
+        ...oversizedNotices(losses, dealId, chosen, it.id, readFor.get(it.id)),
       ];
       const why = [...new Set([more.why, departedOwn.get(it.id)?.notice, ...notices])].filter(Boolean).join(' ');
       const line = {
@@ -5429,7 +5430,10 @@ export function nodeAi(o: AiOptions) {
         const ctx = x;
         const run = () => runBatch(dealId, R, ts, ctx, facts);
         await (isItem(ts[0].p) ? checklistRun.run(stop, run) : run());
-        if (stop.refusal) await stopChecklistRows(dealId, roundId, ctx, causeOf(stop.refusal));
+        if (stop.refusal) {
+          const why = causeOf(stop.refusal);
+          await checklistRun.run(stop, () => stopChecklistRows(dealId, roundId, ctx, why));
+        }
         serviceAnswered(st);
       } catch (e) { if (e !== STALE) throw e; }
       finally {

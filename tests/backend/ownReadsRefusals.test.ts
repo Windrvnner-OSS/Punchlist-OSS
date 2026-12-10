@@ -67,3 +67,26 @@ it('does not pool an independent clean with ordinary units sent to other rows', 
     { rows: [owner.id], docs: [candidate.name] },
   ]);
 });
+
+it('keeps Big’s exact refusal for a pooled row when another row planned Big', async () => {
+  const big = doc(2, 'Big.pdf');
+  const small = doc(3, 'Small.pdf');
+  const owner = { id: 'owner', text: 'Is the large source complete?' };
+  const losses: SourceLossLedger = new Map();
+  await checklistRun.run({ losses, keep: () => {} }, () => readChecklistHandfuls([owner, row], [big, small], {
+    dealId: 'd1', model: 'standard', room: { items: 2, docs: Infinity, stuck: 0 },
+    clean: new Map(), planned: new Map([[owner.id, new Set([big.docId])]]),
+    sizeOf: () => 2, isolate: async () => new Map(),
+    check: async (rows, sent) => {
+      if (sent.includes(big)) throw refusal;
+      return new Map(rows.map(({ id }) => [id, { kind: 'ok', where: [] }]));
+    },
+    remember: () => {},
+    keepRefusal: () => {},
+  }));
+  expect(oversizedNotices(losses, 'd1', new Set(), row.id)).toEqual([
+    'claude (repair): Big.pdf: too long to send: Provider file limit: 100 pages',
+  ]);
+  expect(oversizedNotices(losses, 'd1', new Set([big.docId]), owner.id, new Set([big.docId]))).toEqual([]);
+  expect(oversizedNotices(losses, 'd1', new Set(), row.id, new Set([big.docId]))).toEqual([]);
+});

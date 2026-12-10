@@ -10,7 +10,7 @@ import type { PieceFacts, RoundState } from './rounds';
 import { inParts, type PartsDone } from './parts';
 import { checklistRefusal, checklistRun } from './checklistRunState';
 import {
-  orderedUnitKey, recordOversizedUnit, recordPooledRefusal, unitRefusals, type SourceLossLedger,
+  orderedUnitKey, recordOversizedUnit, recordSentSources, unitRefusals,
 } from './checklistLosses';
 import { isGenericRefusal } from './modelError';
 import { causeOf, unreachable } from './aiFailure';
@@ -347,16 +347,6 @@ type HandfulRead = Pick<HandfulCarry, 'planned' | 'earlier'> & {
   keepRefusal: (error: unknown, what?: string) => void;
 };
 
-function keepOversizedNotice(
-  ledger: SourceLossLedger, unit: Batch, error: Error, active: ChecklistItem[], carry: HandfulCarry,
-) {
-  recordOversizedUnit(unit, error, ledger);
-  const { rec, dealId } = unit.recs.at(-1)!;
-  if (!carry.required && !active.some(({ id }) => carry.planned.get(id)?.has(rec.docId))) {
-    recordPooledRefusal(ledger, dealId, active.map(({ id }) => id), error);
-  }
-}
-
 async function readChecklistPart(
   todo: ChecklistItem[], batch: Batch, read: HandfulRead,
   out: Map<string, Seen>, open: Map<string, Extract<Seen, { kind: 'none' }>>, failed: Map<string, Error>,
@@ -369,11 +359,14 @@ async function readChecklistPart(
   const completedOnStop = new Map<ChecklistItem, Seen>();
   const carry: HandfulCarry = {
     ...read, failed, completedOnStop, required,
-    oversized: (unit, error, active) => {
+    sent: (batch, active) => {
+      if (ledger) recordSentSources(ledger, batch, active);
+    },
+    oversized: (unit, error) => {
       const refused = refusals.get(read.model) ?? new Map<string, Error>();
       refused.set(orderedUnitKey(unit.recs), error);
       refusals.set(read.model, refused);
-      if (ledger) keepOversizedNotice(ledger, unit, error, active, carry);
+      if (ledger) recordOversizedUnit(unit, error, ledger);
       read.keepRefusal(error);
       room.docs = Infinity;
     },

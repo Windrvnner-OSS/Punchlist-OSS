@@ -6,13 +6,13 @@ export type SourceLoss = { kind: 'upload'; name: string; reason: unknown };
 type ComparisonLink = { name: string; clean: string };
 const comparisonLinks = Symbol('comparison upload links');
 const oversizedUnits = Symbol('oversized comparison units');
-const pooledRefusals = Symbol('unplanned pooled refusals by row');
+const sentSources = Symbol('sent document keys by row');
 const cachedRefusals = Symbol('model unit refusals');
 export type UnitRefusals = Map<string, Map<string, Error>>;
 export type SourceLossLedger = Map<string, SourceLoss[]> & {
   [comparisonLinks]?: Map<string, ComparisonLink>;
   [oversizedUnits]?: Map<string, Set<Error>>;
-  [pooledRefusals]?: Map<string, Set<Error>>;
+  [sentSources]?: Map<string, Set<string>>;
   [cachedRefusals]?: UnitRefusals;
 };
 
@@ -40,23 +40,28 @@ export function recordOversizedUnit(unit: Batch, error: Error, ledger: SourceLos
   byRequest.set(key, failures);
 }
 
-/** #417: An unplanned pooled request is still evidence the sent rows could not read. */
-export function recordPooledRefusal(ledger: SourceLossLedger, dealId: string, ids: string[], error: Error) {
-  const byRow = ledger[pooledRefusals] ??= new Map<string, Set<Error>>();
-  for (const id of ids) {
-    const key = sourceKey(dealId, id);
-    const failures = byRow.get(key) ?? new Set<Error>();
-    failures.add(error);
-    byRow.set(key, failures);
+/** #417: A split can stop sending a row before the oversized request is isolated. */
+export function recordSentSources(ledger: SourceLossLedger, batch: Batch, rows: readonly { id: string }[]): void {
+  const byRow = ledger[sentSources] ??= new Map();
+  const keys = batch.recs.map(({ dealId, rec }) => sourceKey(dealId, rec.docId));
+  for (const { id } of rows) {
+    const sent = byRow.get(id) ?? new Set<string>();
+    for (const key of keys) sent.add(key);
+    byRow.set(id, sent);
   }
 }
 
+/** #417: A row sees refusals for its planned or sent documents unless it actually read them. */
 export function oversizedNotices(
-  losses: SourceLossLedger | undefined, dealId: string, ids: ReadonlySet<string>, itemId?: string,
+  losses: SourceLossLedger | undefined, dealId: string, planned: ReadonlySet<string>, itemId: string,
+  read?: ReadonlySet<string>,
 ) {
-  const chosen = [...ids].flatMap((id) => [...(losses?.[oversizedUnits]?.get(sourceKey(dealId, id)) ?? [])]);
-  const pooled = itemId === undefined ? undefined : losses?.[pooledRefusals]?.get(sourceKey(dealId, itemId));
-  return [...new Set([...chosen, ...pooled ?? []])].map(causeOf);
+  const refused = losses?.[oversizedUnits];
+  if (!refused) return [];
+  const keys = new Set(losses[sentSources]?.get(itemId));
+  for (const id of planned) keys.add(sourceKey(dealId, id));
+  for (const id of read ?? []) keys.delete(sourceKey(dealId, id));
+  return [...new Set([...keys].flatMap((key) => [...refused.get(key) ?? []]))].map(causeOf);
 }
 
 export function recordUploadLoss(ledger: SourceLossLedger, key: string, loss: SourceLoss): void {

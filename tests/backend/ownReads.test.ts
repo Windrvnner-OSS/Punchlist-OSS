@@ -185,6 +185,11 @@ it.each(['missing', 'too long'])('flags a baseline-only fast reply when a named 
   expect(look).toMatchObject({ result: 'held', docs: failure === 'missing' ? [] : [base.docId] });
   const standard = s.calls.filter((call) => call.model === 'standard');
   expect(allNames(standard)).toEqual(namesOf(failure === 'missing' ? [] : [base, retryArrival]));
+  if (failure === 'too long') {
+    const [item] = val(await s.ai.checklist('d1'));
+    expect(item.result).toBe('satisfied');
+    expect(item.why).toBeUndefined();
+  }
 });
 
 it.each(['missing', 'too long'])('leaves a baseline-only standard reply unsettled when an arrival is %s', async (
