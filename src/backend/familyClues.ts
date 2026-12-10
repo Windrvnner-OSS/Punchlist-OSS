@@ -58,8 +58,7 @@ export function familyBlock(
 ): string {
   const heading = [
     `Draft family: ${family.name}`,
-    'Use the file name, folder, and stated version and date together. No main clue outranks another.',
-    'The file times and properties are supporting clues. Some clues may be missing.',
+    'Consider all the evidence listed for each draft. Some clues may be missing.',
   ];
   for (const draft of family.drafts) {
     const record = records.get(draft.docId);

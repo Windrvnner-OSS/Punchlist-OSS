@@ -1219,21 +1219,27 @@ fs.writeFileSync(path.join(user, 'punchlist-done.txt'), output === '-' ? 'ok' : 
     expect(libreOfficeConverter({ soffice }).id).toBe('libreoffice');
   });
 
-  it("says every draft's date and folder without choosing a current draft", async () => {
+  it("says every draft's folder and clues without choosing a current draft or reading a date from a folder name", async () => {
     const root = tmp(); const vdr = path.join(root, 'vdr'); const old = pdf('old draft'), mid = pdf('middle draft'), now = pdf('newest draft');
     put(vdr, 'Drafts/2026-03-01/SPA.pdf', old); put(vdr, 'Drafts/03-20-2026/SPA.pdf', mid); put(vdr, 'Drafts/2026-04-15/SPA.pdf', now); put(vdr, 'Other.pdf', FA);
     const a = pc(root, 'office'); await indexAll(a, vdr);
+    // the model, not the file names, says these three are drafts of one document
+    const trio = [old, mid, now].map(idOf);
+    for (const id of trio) {
+      a.docs.describe('d1', id, { summary: 'Share purchase agreement draft', keywords: [] });
+      a.docs.relate('d1', id, { same: trio.filter((other) => other !== id), reason: 'Same agreement' });
+    }
     const drafts = val(await a.docs.drafts('d1', idOf(old)));
     expect(drafts).toHaveLength(3);
     expect(drafts).toEqual(expect.arrayContaining([
       expect.objectContaining({
-        docId: idOf(old), date: '2026-03-01', folder: 'vdr/Drafts/2026-03-01', current: false,
+        docId: idOf(old), folder: 'vdr/Drafts/2026-03-01', current: false,
       }),
       expect.objectContaining({
-        docId: idOf(mid), date: '2026-03-20', folder: 'vdr/Drafts/03-20-2026', current: false,
+        docId: idOf(mid), folder: 'vdr/Drafts/03-20-2026', current: false,
       }),
       expect.objectContaining({
-        docId: idOf(now), date: '2026-04-15', folder: 'vdr/Drafts/2026-04-15', current: false,
+        docId: idOf(now), folder: 'vdr/Drafts/2026-04-15', current: false,
       }),
     ]));
     expect(val(await a.docs.drafts('d1', idOf(FA)))).toEqual([]);

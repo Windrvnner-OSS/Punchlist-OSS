@@ -120,7 +120,7 @@ import { UNREAD_REPLY, UNREACHED, UNUSABLE_ON_IT } from './limits';
 import { inParts, partSize, type PartReply, type PartsDone } from './parts';
 import { askAll, askCut, halveForCutOff, LostItems, Refusals, samePrompt, splitCompare } from './sameSplit';
 import type { Compare } from './sameSplit';
-import { distinctWordOverlap } from '../domain/words';
+import { distinctWordOverlap, searchTerms } from '../domain/words';
 import type { WordIndex } from './wordIndex';
 import { DOCUMENT_CITATION_RULE, DOCUMENT_JSON_RULE, SENTENCE_CITATIONS } from './agentPrompts';
 import {
@@ -668,7 +668,7 @@ function inWorkers(most: number, parts: number, work: () => Promise<void>) {
 const describeFields = () => '"summary": two or three sentences: what it is, the parties, its date, what it covers.\n'
   + '"keywords": the terms someone would search for to find it. Include the other '
   + 'words people use for the same things (for a permit: consent, license, licence, approval), since it is found by '
-  + 'these words.\n'
+  + 'these words. Include defined abbreviations and their expanded forms from the document.\n'
   + '"version" and "date": the version and date written inside the document, each as an object with numeric '
   + '"page" and exact "quote", or null if absent. Use the document itself and leave the words as written.';
 
@@ -751,9 +751,7 @@ export function nodeAi(o: AiOptions) {
   const models = async () => (offered ??= await o.service.models());
   const search = searchMemo();
   const whereIn = (dealId: string) => search.whereIn(dealId, () => o.docs.attachedRoom(dealId));
-  const shortNamesFor = (dealId: string, all?: DocRecord[]) =>
-    search.shortNamesFor(dealId, () => all ?? o.docs.records(dealId), whereIn(dealId));
-  const { words, shortMap } = search;
+  const { words } = search;
 
   // ── what it costs ───────────────────────────────────────────────────────────────────────────────────────────────────
   const costs = usageRecorder({ local: o.local, usage: o.usage && usageWhenOn(o.usage), clock });
@@ -1647,10 +1645,10 @@ export function nodeAi(o: AiOptions) {
 
   /** Without an index, count the search words matched by the path, name, most-used words, or description. */
   function score(
-    d: DocRecord, path: string, q: Set<string>, dealId: string, shorts: ReturnType<typeof shortMap>,
+    d: DocRecord, path: string, q: Set<string>, dealId: string, expandSynonyms: boolean,
   ): number {
     const terms = [path, d.name, ...(d.words ?? []), d.summary ?? '', ...(d.keywords ?? [])];
-    const have = search.get(dealId).words('fallback', d.docId, terms, shorts);
+    const have = search.get(dealId).words('fallback', d.docId, terms, expandSynonyms);
     return distinctWordOverlap(q, have);
   }
   /**
@@ -1659,17 +1657,17 @@ export function nodeAi(o: AiOptions) {
    * (summary and search terms) counts as its title does. Without the index, the count of words its record answers to.
    */
   const scores = (
-    dealId: string, recs: DocRecord[], q: Set<string>, usePathShorts = true,
+    dealId: string, recs: DocRecord[], q: Set<string>, useSynonyms = true,
   ): Map<string, number> => {
     const path = whereIn(dealId);
     const ix = o.docs.wordIndex;
-    const shorts = usePathShorts ? shortMap(dealId) : undefined;
-    if (!ix) return new Map(recs.map((r) => [r.docId, score(r, path(r), q, dealId, shorts)]));
+    const expandSynonyms = useSynonyms && control.search.builtInSynonyms;
+    if (!ix) return new Map(recs.map((r) => [r.docId, score(r, path(r), q, dealId, expandSynonyms)]));
     const memo = search.get(dealId).words;
     const by = ix.score(dealId, q, recs.map((rec) => ({
-      docId: rec.docId, named: memo('named', rec.docId, [path(rec), rec.name], shorts),
+      docId: rec.docId, named: memo('named', rec.docId, [path(rec), rec.name], expandSynonyms),
     })));
-    const descriptions = describedWords(recs, (id) => ix.has(dealId, id), memo, shorts);
+    const descriptions = describedWords(recs, (id) => ix.has(dealId, id), memo, expandSynonyms);
     const told = ix.score(dealId, q, descriptions, true);
     // Description words count as title words (4), not name words (10). For unread documents they include shared words.
     for (const [id, n] of told) by.set(id, (by.get(id) ?? 0) + (n * 4) / 10);
@@ -1679,7 +1677,7 @@ export function nodeAi(o: AiOptions) {
     records: (dealId) => neighbourRecords(o.docs, dealId),
     pathOf: whereIn,
     meaning: o.meaning,
-    keywordScores: (dealId, query, records) => scores(dealId, records, words(query), false),
+    keywordScores: (dealId, query, records) => scores(dealId, records, new Set(searchTerms(query)), false),
   });
   const linkReads = (dealId: string): LinkRead[] | null => o.linksNow ? o.linksNow(dealId) : [];
 
@@ -1804,8 +1802,7 @@ export function nodeAi(o: AiOptions) {
   const hasNoLocalText = (r: DocRecord) => r.words !== undefined && !r.words.length;
   /** With `hits`, rank only documents that answer to the words. */
   function ranked(dealId: string, what: string, not: Set<string>, hits = false, pre = searchRoom(dealId)) {
-    shortNamesFor(dealId, pre.records);
-    const q = words(what, dealId);
+    const q = words(what);
     const kinds = kindsForRoom(dealId, pre);
     const available = sightedRecords(o.docs, dealId, pre.records);
     const recs = available.filter((r) => !not.has(r.docId));
@@ -1898,7 +1895,6 @@ export function nodeAi(o: AiOptions) {
       folders.push(...found);
       const recs = sightedRecords(o.docs, dealId).filter(includes);
       if (!recs.length) continue;
-      shortNamesFor(dealId);
       const s = scores(dealId, recs, q);
       const path = whereIn(dealId);
       const scored = recs.map((r) => ({ r, n: s.get(r.docId) ?? 0, at: path(r) })).sort(byScoreAndPath);
@@ -2064,10 +2060,7 @@ export function nodeAi(o: AiOptions) {
     records: (d) => o.docs.records(d),
     send,
     fit: fitConfirmed, where,
-    words: (text, dealId) => {
-      if (dealId) shortNamesFor(dealId);
-      return words(text, dealId);
-    },
+    words,
     cleanDrafts: cleanDraftsOf, rules: RULES,
     now: () => Date.now(),
     askJson: (input, keys, shape, citations, complete) => citations

@@ -1,8 +1,7 @@
 /**
  * The folder a deal's Q&A log lives in: the log is the team's own file there, edited with or without the
- * app. Before the app saves over it, the version it replaces goes, dated, to the folder's archive: the folder's own when it
- * has one ("Archive", "Old", "Superseded", "Prior versions", with or without a number in front); otherwise "01. Archive" is
- * made. Nothing in the folder is ever deleted except the app's own working files: a copy the log or its archive already
+ * app. Before the app saves over it, the version it replaces goes, dated, to the Archive directory.
+ * Nothing in the folder is ever deleted except the app's own working files: a copy the log or archive already
  * holds, or a new version the app can make again. An archive file is created only under a free name.
  */
 import fs from 'node:fs';
@@ -10,13 +9,8 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { readZip, partText } from './zipParts';
 import { windowsPath } from '../domain/sheets';
-import { noted } from '../ports/errorNotes';
+import { noted, notedUnless } from '../ports/errorNotes';
 
-/**
- * a folder name that reads as an archive: "Archive", "02 - Old", "Superseded docs", "Prior versions", "Version history" (a bare "History" may hold anything). Only "Archive" and
- * "Superseded" may go on with more words ("Archive - Q&A"); "History and Background" or "Old drafts" is not an archive.
- */
-const ARCHIVE = /^(?:\d+[\s._-]*)?(?:(?:archived?|superseded)(?:\s.*)?|old(?: versions?)?|prior versions?|previous versions?|version history)$/i;
 /** the longest file name most file systems and shares take, in bytes */
 const MAX_NAME = 255;
 
@@ -24,17 +18,12 @@ export const RETAINED_EDIT_AGE = 60_000;
 
 export const sha256 = (b: Uint8Array) => crypto.createHash('sha256').update(b).digest('hex');
 
-/** the folder's own archive, or undefined when it has none */
-function archiveIn(folder: string): string | undefined {
-  const found = fs.readdirSync(folder, { withFileTypes: true }).filter((e) => e.isDirectory() && ARCHIVE.test(e.name.trim())).map((e) => e.name).sort();
-  return found.find((n) => /^(?:\d+[\s._-]*)?archive$/i.test(n.trim())) ?? found[0];   // a plain "Archive" first, if there are several
-}
-/** the folder's archive, made as "01. Archive" when it has none */
+const archivePath = (folder: string) => path.join(folder, 'Archive');
+
 export function archiveOf(folder: string): string {
-  let name = archiveIn(folder);
-  // none: "01. Archive" is made, or "01. Archive (2)" when a file already has that name
-  for (let k = 1; !name; k++) { const n = `01. Archive${k > 1 ? ` (${k})` : ''}`; const at = path.join(folder, n); if (!fs.existsSync(at)) fs.mkdirSync(at); if (fs.statSync(at).isDirectory()) name = n; else if (k > 99) throw new Error('No archive folder could be made'); }
-  return path.join(folder, name);
+  const archive = archivePath(folder);
+  fs.mkdirSync(archive, { recursive: true });
+  return archive;
 }
 
 /** "2026-11-15 1612", in this PC's time */
@@ -264,14 +253,13 @@ function keptWork(prefix: string, name: string): KeptWorkingFile | undefined {
 
 type ArchiveCopy = { name: string; file: string; size: number; hash?: string };
 
-function archiveCopies(archive: string | undefined, ext: string): Map<string, ArchiveCopy> {
+function archiveCopies(archive: string, ext: string): Map<string, ArchiveCopy> {
   const copies = new Map<string, ArchiveCopy>();
-  if (!archive) return copies;
   let entries: string[];
   try {
     entries = fs.readdirSync(archive);
   } catch (error) {
-    noted(error, 'listing the archive');
+    notedUnless(error, 'listing the archive', 'ENOENT');
     return copies;   // an archive that vanished holds no copies
   }
   for (const entry of entries) {
@@ -364,8 +352,7 @@ export function keptEdits(
   if (!names.length) return [];
   const now = folderNow(folder, file);
   if (now === null) return [];
-  const archive = archiveIn(folder);
-  const copies = archiveCopies(archive && path.join(folder, archive), ext);
+  const copies = archiveCopies(archivePath(folder), ext);
   const out: (KeptEdit & { t: number })[] = [];
   for (const { name: n, work } of names) {
     try {

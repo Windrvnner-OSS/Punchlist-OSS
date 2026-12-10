@@ -13,8 +13,12 @@ const OTHER = 'd_00000000000000000000000001';
 const at = '2026-01-01T00:00:00.000Z';
 const name = 'Facility Agreement.pdf';
 const first = doc(1, name, { rel: `Finance/2026-01-01/${name}` });
-const second = doc(2, name, { rel: `Finance/2026-02-01/${name}` });
-const third = doc(3, name, { rel: `Finance/2026-03-01/${name}` });
+const second = doc(2, name, {
+  rel: `Finance/2026-02-01/${name}`, relations: { same: [first.docId], reason: 'Same agreement' },
+});
+const third = doc(3, name, {
+  rel: `Finance/2026-03-01/${name}`, relations: { same: [first.docId], reason: 'Same agreement' },
+});
 const closed = doc(4, 'Private Facility Terms.pdf', { rel: 'Restricted/Private Facility Terms.pdf' });
 const independent = doc(5, 'Project Boundary.pdf');
 const versionQuote = 'Version 2 (negotiation draft)';
@@ -28,7 +32,11 @@ const annotated: DocRecord = {
 const drafts = Array.from({ length: 120 }, (_, family) =>
   Array.from({ length: family === 0 ? 20 : 2 }, (_, index) => {
     const file = `Collateral Schedule ${family} v${index + 1}.pdf`;
-    return doc(100 + family * 20 + index, file, { rel: `Portfolio/${file}` });
+    const anchor = doc(100 + family * 20, file);
+    return doc(100 + family * 20 + index, file, {
+      rel: `Portfolio/${file}`,
+      relations: { same: index === 0 ? [] : [anchor.docId], reason: 'Same schedule' },
+    });
   })).flat();
 const room = [
   ...drafts,
@@ -119,7 +127,7 @@ const familyLine = (handle: string, count: number) =>
 const draftLine = (record: DocRecord, chosen = false) =>
   new RegExp(`^  ${record.docId}: .+${chosen ? ' \\(current chosen\\)' : ''}$`, 'm');
 
-it('lists every draft of a family once with all its clues, main clues and supporting clues alike', async () => {
+it('lists every draft of a family once with all its clues as evidence', async () => {
   const links = [...chosenLinks, link(closed.docId, first.docId)];
   const fixture = checkRoom([first, annotated, closed, ...room], open('vdr/Finance/2026-01-01'), links);
   const prompt = await checkPrompt(fixture);
@@ -132,7 +140,8 @@ it('lists every draft of a family once with all its clues, main clues and suppor
     'File name: Facility Agreement.pdf', 'Folder: vdr/Finance/2026-02-01',
     `Stated date (model reading, p. 9): ${dateQuote}`,
     'created: 2026-04-10T00:00:00.000Z', 'modified: 2026-02-04T00:00:00.000Z',
-    'Property Title: Credit and Guaranty Agreement', 'No main clue outranks another', 'Some clues may be missing',
+    'Property Title: Credit and Guaranty Agreement',
+    'Consider all the evidence listed for each draft.', 'Some clues may be missing',
   ]) expect(prompt).toContain(clue);
   expect(prompt).not.toContain(closed.name);
   expect(prompt).not.toContain(closed.docId);
@@ -142,8 +151,12 @@ it('shows the family note on an opened document line, for each of two deals', as
   const otherFirst = { ...first, rel: 'Archive/2026-01-01/Facility Agreement.pdf' };
   const otherDrafts = [
     otherFirst,
-    doc(6, name, { rel: `Archive/2026-02-01/${name}` }),
-    doc(7, name, { rel: `Archive/2026-03-01/${name}` }),
+    doc(6, name, {
+      rel: `Archive/2026-02-01/${name}`, relations: { same: [otherFirst.docId], reason: 'Same agreement' },
+    }),
+    doc(7, name, {
+      rel: `Archive/2026-03-01/${name}`, relations: { same: [otherFirst.docId], reason: 'Same agreement' },
+    }),
   ];
   const recs = { [DEAL]: [first, second, ...room], [OTHER]: otherDrafts };
   const fixture = chatRoom(recs, read(`vdr/${first.rel}`, `vdr/${otherFirst.rel}`));

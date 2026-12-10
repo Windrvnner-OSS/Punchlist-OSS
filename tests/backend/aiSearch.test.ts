@@ -1,5 +1,10 @@
 // @vitest-environment node
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
+import { nodeFolder } from '../../src/backend/nodeFolder';
+import { countWords, wordIndex } from '../../src/backend/wordIndex';
 import {
   ask, deal, describing, doc, isFirstTurn, readOrder, searchFor, searching, searchRoomFiller, sentNames, setup, val,
 } from './aiKit';
@@ -61,34 +66,36 @@ describe('answers', () => {
     ]);
   });
 
-  it('searches with built-in and deal short names on a cold deal and after a rename', async () => {
-    const definition = doc(20, 'ELT - Export License Terms.pdf');
-    const recs = { d1: [
-      definition,
-      doc(21, 'Export License Terms.pdf'),
-      doc(22, 'Equipment Lease Transfer.pdf'),
-      doc(23, 'Power Purchase Agreement.pdf'),
-      doc(24, 'PPA - Project Planning Approval.pdf'),
-      doc(25, 'Project Planning Approval.pdf'),
-      ...searchRoomFiller(594),
-    ] };
-    let query = 'ELT';
-    const fixture = searching(() => ({ text: 'Done.', sources: [] }), () => query, recs);
+  it.each([
+    ['file', 'ELT - Export License Terms.pdf', 'ELT - Export License Terms.pdf'],
+    ['folder', 'Terms.pdf', 'ELT - Export License Terms/Terms.pdf'],
+  ])('finds literal initials in a %s name without using it to expand the query', async (_, name, rel) => {
+    const query = 'ELT';
+    const recs = { d1: [doc(20, name, { rel }), doc(21, 'Export License Terms.pdf'), ...searchRoomFiller(598)] };
+    const fixture = searching(() => ({ text: 'Done.', sources: [] }), query, recs);
     val(await fixture.ai.answer(ask(query)));
-    expect(readOrder(fixture.calls.at(-1)!)).toContain('vdr/Export License Terms.pdf');
-    expect(readOrder(fixture.calls.at(-1)!)).not.toContain('vdr/Equipment Lease Transfer.pdf');
+    const read = readOrder(fixture.calls[0]);
+    expect(read).toContain(`vdr/${rel}`);
+    expect(read).not.toContain('vdr/Export License Terms.pdf');
+  });
 
-    query = 'PPA';
-    val(await fixture.ai.answer(ask(query)));
-    expect(readOrder(fixture.calls.at(-1)!)).toContain('vdr/Power Purchase Agreement.pdf');
-    expect(readOrder(fixture.calls.at(-1)!)).not.toContain('vdr/Project Planning Approval.pdf');
-
-    const name = 'ELT - Equipment Lease Transfer.pdf';
-    recs.d1[0] = { ...definition, name, rel: name };
-    query = 'ELT';
-    val(await fixture.ai.answer(ask(query)));
-    expect(readOrder(fixture.calls.at(-1)!)).toContain('vdr/Equipment Lease Transfer.pdf');
-    expect(readOrder(fixture.calls.at(-1)!)).not.toContain('vdr/Export License Terms.pdf');
+  it.each(['ELT', 'equipment lease transfer'])('finds description keywords for %s in the word index', async (query) => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'description-search-'));
+    try {
+      describing.builtInSynonyms = false;
+      const described = doc(20, 'Terms.pdf', { keywords: ['ELT', 'equipment lease transfer'] });
+      const byName = doc(21, 'ELT - Equipment Lease Transfer.pdf');
+      const index = wordIndex(nodeFolder(root));
+      const unrelated = countWords('General conditions.');
+      index.add('d1', described.docId, unrelated);
+      index.add('d1', byName.docId, unrelated);
+      const recs = { d1: [described, byName, ...searchRoomFiller(598)] };
+      const fixture = searching(() => ({ text: 'Done.', sources: [] }), query, recs, { wordIndex: index });
+      val(await fixture.ai.answer(ask(query)));
+      expect(readOrder(fixture.calls[0])).toEqual(['vdr/ELT - Equipment Lease Transfer.pdf', 'vdr/Terms.pdf']);
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
   });
 
   it('reads the document the person names', async () => {

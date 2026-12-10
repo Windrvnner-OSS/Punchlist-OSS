@@ -25,7 +25,7 @@ function replacementWorkbook(home: string, log: Awaited<ReturnType<typeof seedWo
 }
 
 function expectOriginalArchive(folder: string, original: Buffer, edited: Uint8Array) {
-  const archive = path.join(folder, '01. Archive');
+  const archive = path.join(folder, 'Archive');
   const files = readdirSync(archive);
   const kept = files.find((file) => file.includes('saved meanwhile'))!;
   expect(readFileSync(path.join(archive, kept))).toEqual(Buffer.from(edited));

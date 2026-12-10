@@ -54,8 +54,9 @@ async function make(qaLogs: QaLogFiles, path: string | null = PATH, rows = LOG) 
 }
 
 describe('a deal\'s Q&A log', () => {
-  it('is named after its file, without the extension or " - vCurrent"', () => {
-    expect(logName('Lender A Q&A - vCurrent.xlsx')).toBe('Lender A Q&A'); expect(logName('Lender A Q&A.v2.csv')).toBe('Lender A Q&A.v2');
+  it('is named after its file, keeping " - vCurrent"', () => {
+    expect(logName('Lender A Q&A - vCurrent.xlsx')).toBe('Lender A Q&A - vCurrent');
+    expect(logName('Lender A Q&A.v2.csv')).toBe('Lender A Q&A.v2');
   });
   it('is the first file the deal imports, by where that file is: nothing of it is copied', async () => {
     const { store, dealId } = await make(files().f);

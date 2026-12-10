@@ -50,6 +50,7 @@ it('keeps a stated version and date with page and quote from the description rep
   expect(recs.d1[0]).toMatchObject({ summary, keywords, stated: { version, date } });
   expect(describeCalls[0].prompt).toContain('"version"');
   expect(describeCalls[0].prompt).toContain('"date"');
+  expect(describeCalls[0].prompt).toMatch(/defined abbreviations and their expanded forms/);
 
   const root = tmp();
   keepLines(root, recs.d1.map((record) => ({
@@ -84,9 +85,11 @@ it('does the same through the batched description path', async () => {
   await fixture.ai.described('d1');
   expect(recs.d1.find((record) => record.docId === arrival.docId)).toMatchObject({ stated: { version, date } });
   expect(fixture.describeCalls).toHaveLength(0);
-  const shape = fixture.affectCalls.find((call) => call.files.length)?.prompt.split('Reply as JSON').at(-1);
+  const prompt = fixture.affectCalls.find((call) => call.files.length)?.prompt;
+  const shape = prompt?.split('Reply as JSON').at(-1);
   expect(shape).toContain('"version"');
   expect(shape).toContain('"date"');
+  expect(prompt).toMatch(/defined abbreviations and their expanded forms/);
 });
 
 it('makes no extra model call for a document that is read anyway', async () => {
@@ -110,6 +113,7 @@ it('queues the unread drafts of a listed family', async () => {
   const name = 'Credit Agreement.pdf';
   for (const [index, folder] of paths.entries()) {
     recs.d1[index] = { ...recs.d1[index], name, rel: `Finance/Facility 0/${folder}/${name}` };
+    if (index > 0) recs.d1[index].relations = { same: [recs.d1[0].docId], reason: 'Same agreement' };
   }
   const readFile = `${listed}/${name}`;
   const fixture = setup(settled, recs, {

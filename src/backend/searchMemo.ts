@@ -8,7 +8,6 @@ import type { DocRecord } from './documents';
 import { applyFamilyLinks, type LinkRead } from './familyLinks';
 import { draftOf } from './families';
 import { ATTACHED, shownPath } from './roomPath';
-import { shortNamesIn } from './shortNames';
 
 type PathInputs = Pick<DocRecord, 'docId' | 'folder' | 'rel' | 'name'>;
 type Place = Pick<PathInputs, 'folder' | 'rel'>;
@@ -64,19 +63,18 @@ export function pathMemo(derive = shownPath) {
 
 // The fallback slot uses the record alone when no local word index is available (#1889).
 type Slot = 'named' | 'told' | 'fallback';
-type ShortNames = ReadonlyMap<string, string[]> | undefined;
-type Tokenize = (text: string, shorts: ShortNames) => Set<string>;
+type Tokenize = (text: string, expandSynonyms: boolean) => Set<string>;
 
-type SavedWords = { parts: string[]; shorts: ShortNames; value: Set<string> };
+type SavedWords = { parts: string[]; expandSynonyms: boolean; value: Set<string> };
 
 export function wordsMemo(derive: Tokenize) {
   const slots = new Map<Slot, Map<string, SavedWords>>();
-  return (slot: Slot, docId: string, parts: string[], shorts: ShortNames) => {
+  return (slot: Slot, docId: string, parts: string[], expandSynonyms: boolean) => {
     const entries = slots.get(slot) ?? new Map<string, SavedWords>();
     const saved = entries.get(docId);
-    if (saved && saved.shorts === shorts && sameParts(saved.parts, parts)) return saved.value;
-    const value = derive(parts.join(' '), shorts);
-    entries.set(docId, { parts: [...parts], shorts, value });
+    if (saved && saved.expandSynonyms === expandSynonyms && sameParts(saved.parts, parts)) return saved.value;
+    const value = derive(parts.join(' '), expandSynonyms);
+    entries.set(docId, { parts: [...parts], expandSynonyms, value });
     slots.set(slot, entries);
     return value;
   };
@@ -88,13 +86,13 @@ export function wordsMemo(derive: Tokenize) {
  */
 export function describedWords(
   records: DocRecord[], indexed: (docId: string) => boolean,
-  memo: ReturnType<typeof wordsMemo>, shorts: ShortNames,
+  memo: ReturnType<typeof wordsMemo>, expandSynonyms: boolean,
 ): { docId: string; named: Set<string> }[] {
   return records.flatMap((rec) => {
     const read = indexed(rec.docId);
     if (read && !rec.summary && !rec.keywords?.length) return [];
     const parts = [rec.summary ?? '', ...(rec.keywords ?? []), ...(read ? [] : rec.words ?? [])];
-    return [{ docId: rec.docId, named: memo('told', rec.docId, parts, shorts) }];
+    return [{ docId: rec.docId, named: memo('told', rec.docId, parts, expandSynonyms) }];
   });
 }
 
@@ -242,17 +240,21 @@ export function rememberDeal<Value>(deals: Map<string, Value>, dealId: string, v
 
 /** #1587: Library abbreviations expand to the first long name in their synonym group. */
 const abbreviation = /^[A-Z][A-Z0-9&]*[A-Z0-9]s?$/;
-const libraryShort: Record<string, string> = Object.fromEntries(control.lists.synonyms.flatMap((group) => {
+const libraryShort = new Map(control.lists.synonyms.flatMap((group) => {
   const long = group.find((name) => /\s/.test(name) || !abbreviation.test(name));
-  return long ? group.filter((name) => name !== long && abbreviation.test(name)).map((name) => [name, long]) : [];
+  if (!long) return [];
+  const expanded = searchTerms(long);
+  return group.filter((name) => name !== long && abbreviation.test(name))
+    .map((name) => [fold(tokens(name).join('')), expanded] as const);
 }));
-const shortKey = (key: string) => fold(tokens(key).join(''));
 
-function expandWords(text: string, shorts: ShortNames): Set<string> {
-  const out = new Set<string>();
-  for (const word of searchTerms(text)) {
-    out.add(word);
-    for (const long of shorts?.get(word) ?? []) out.add(long);
+function expandWords(text: string, expandSynonyms: boolean): Set<string> {
+  const terms = searchTerms(text);
+  const out = new Set(terms);
+  if (expandSynonyms) {
+    for (const word of terms) {
+      for (const long of libraryShort.get(word) ?? []) out.add(long);
+    }
   }
   return out;
 }
@@ -287,24 +289,13 @@ export function searchMemo() {
       return memo?.ids.has(record.docId) ? memo.path(record, shownRoom) : shownPath(record, shownRoom);
     };
   }
-  const shorts = new Map<string, { paths: string[]; map: Map<string, string[]> }>();
-  const shortMap = (dealId?: string) => dealId ? shorts.get(dealId)?.map : undefined;
-  const words = (text: string, dealId?: string) => expandWords(text, shortMap(dealId));
+  const words = (text: string) => expandWords(text, control.search.builtInSynonyms);
 
-  function shortNamesFor(dealId: string, records: () => DocRecord[], path: (record: DocRecord) => string): void {
-    if (!control.search.builtInSynonyms) return;
-    const paths = records().map(path);
-    const cached = shorts.get(dealId);
-    if (cached && sameParts(cached.paths, paths)) return;
-    const entries = Object.entries({ ...shortNamesIn(paths), ...libraryShort });
-    const map = new Map(entries.map(([key, value]) => [shortKey(key), searchTerms(value)]));
-    shorts.set(dealId, { paths, map });
-  }
   /** `snapshot` is the deal's full one (`fullSnapshot`) for search; a tree leaves it out and is compared by value. */
   function groupedFamilies(
     dealId: string, records: DocRecord[], links: LinkRead[], gone: DocRecord[] = [], snapshot?: Snapshot,
   ) {
     return get(dealId).drafts(snapshot, records, links, gone);
   }
-  return { get, fullSnapshot, groupedFamilies, whereIn, shortNamesFor, shortMap, words };
+  return { get, fullSnapshot, groupedFamilies, whereIn, words };
 }

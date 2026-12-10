@@ -124,7 +124,7 @@ it.each(['removed', 'duplicated'] as const)('leaves the file and archive alone w
     kind: 'failed', error: { kind: 'rejected', message: expect.stringContaining('log --adopt') },
   });
   expect(fs.readFileSync(file)).toEqual(original);
-  expect(fs.existsSync(path.join(folder, '01. Archive'))).toBe(false);
+  expect(fs.existsSync(path.join(folder, 'Archive'))).toBe(false);
   expect(logOf(store, dealId)?.last).toEqual(last);
 });
 
@@ -179,7 +179,7 @@ async function expectRemap(store: Store, dealId: string, file: string, folder: s
     kind: 'failed', error: { kind: 'rejected', message: expect.stringContaining('log --adopt') },
   });
   expect(fs.readFileSync(file)).toEqual(original);
-  expect(fs.existsSync(path.join(folder, '01. Archive'))).toBe(false);
+  expect(fs.existsSync(path.join(folder, 'Archive'))).toBe(false);
   expect(logOf(store, dealId)).toEqual(log);
 }
 
@@ -224,7 +224,7 @@ async function saveKeptFixture(
 ) {
   const base = fs.readFileSync(file);
   const name = path.basename(file);
-  const archive = path.join(folder, '01. Archive');
+  const archive = path.join(folder, 'Archive');
   fs.mkdirSync(archive);
   fs.writeFileSync(path.join(archive, `${path.basename(name, '.csv')} 2026-11-17 1000.csv`), base);
   const kept = path.join(folder, asideFixtureName(name, { base }));
@@ -256,7 +256,7 @@ it('preserves a retained unnamed edit in the archive when its column cannot be l
     await write(headers, moved);
     expect(await updateQaLog(store, dealId)).toMatchObject({ kind: 'updated', counts: { unmerged: 1 } });
     expect(read()).toEqual([headers, ...moved]);
-    const archive = path.join(folder, '01. Archive');
+    const archive = path.join(folder, 'Archive');
     const filed = fs.readdirSync(archive).find((name) => name.includes('saved meanwhile'));
     expect(fs.readFileSync(path.join(archive, filed!), 'utf8')).toContain(retained);
   } finally {
@@ -331,7 +331,7 @@ it('resolves the columns again when a save with kept edits is refused and the fi
     expect(read()).toEqual([movedAgain, ['', first[0], first[1], 'Keep these notes'],
       [answer, second[0], second[1], 'Keep these notes']]);
     expect(fs.existsSync(kept)).toBe(false);
-    const archive = path.join(folder, '01. Archive');
+    const archive = path.join(folder, 'Archive');
     const filed = fs.readdirSync(archive).find((name) => name.includes('saved meanwhile'));
     expect(fs.readFileSync(path.join(archive, filed!), 'utf8')).toContain(retained);
   } finally {

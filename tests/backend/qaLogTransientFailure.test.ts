@@ -17,7 +17,7 @@ const lo = libreOfficeConverter({ soffice, profile });
 const N = 2000; const FILE = 'Proseware Q&A log.xlsx'; const SHEET = 'Q&A log';
 const OPTIONS = { sheet: SHEET, headerRow: 1, kept: { text: 1 } };
 const q = (i: number) => `Question ${i}: please confirm item ${i}.`;
-const archivedAt = (folder: string) => path.join(folder, '01. Archive', 'Proseware Q&A log 2026-11-17 1000.xlsx');
+const archivedAt = (folder: string) => path.join(folder, 'Archive', 'Proseware Q&A log 2026-11-17 1000.xlsx');
 const busy = Object.assign(new Error('resource busy or locked'), { code: 'EBUSY' });
 const workbook = cachedWorkbook(lo);
 
@@ -37,7 +37,7 @@ async function keptFolder(copies = 1): Promise<{ folder: string; keptName: strin
   const base = await workbook(exportDocument(SHEET, rows));
   const theirs = editXlsx(base, SHEET, [{ kind: 'cell', row: 7, col: 2, value: 'their answer on 7' }]);
   const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'punchlist-transient-'));
-  fs.mkdirSync(path.join(folder, '01. Archive'));
+  fs.mkdirSync(path.join(folder, 'Archive'));
   fs.writeFileSync(archivedAt(folder), base);
   const attempt = (i: number) => `0a1b${String(i).padStart(4, '0')}`;
   const keptNames = Array.from({ length: copies }, (_, i) => asideFixtureName(FILE, { base, attempt: attempt(i) }));

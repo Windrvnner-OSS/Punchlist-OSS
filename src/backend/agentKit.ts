@@ -104,7 +104,7 @@ export interface AgentKit {
    */
   tree?(dealId: string): TreeKit;
   /** the words of a text as a search compares them; with `dealId`, the deal's short names given their long form too */
-  words(text: string, dealId?: string): Set<string>;
+  words(text: string): Set<string>;
   /**
    * put documents in the store and list them for a prompt, each by its id (`spansDeals`: with its deal), a draft's
    * tracked changes as `share` leaves them (#1381); `got` are those really there. Use `retryPath` to name a clean
