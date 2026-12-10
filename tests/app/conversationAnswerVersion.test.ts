@@ -2,6 +2,8 @@
 import { expect, it, vi } from 'vitest';
 import { Chat } from '../../src/app/actions/chat';
 import { Chats } from '../../src/app/actions/chats';
+import { retryReply } from '../../src/app/conversationControls';
+import { targetIn } from '../../src/app/conversationMessage';
 import { convKey } from '../../src/app/conversationScope';
 import { queueConversation } from '../../src/app/conversationIntake';
 import { conversationLog } from '../../src/backend/conversationLog';
@@ -364,6 +366,61 @@ it('settles a superseded queued reply beside the peer without asking twice', asy
       expect(history.find(({ event }) => event.id === original.id)?.supersededBy)
         .toEqual([peerVersion?.event, interrupted?.event]);
       expect(peerVersion?.supersededBy).toEqual([]);
+    } finally {
+      reopened.close();
+    }
+  } finally {
+    release.resolve();
+    await store.quiesce();
+    conversations.close();
+  }
+});
+
+it('settles a superseded queued retry beside the peer without asking twice', async () => {
+  const { folder, privateFolder, shared } = fixture();
+  const conversations = conversationLog({ shared: folder, local: privateFolder, binding: shared, user: () => 'jdoe' });
+  const at = '2026-01-01T00:00:00.000Z';
+  const started = gate<void>();
+  const release = gate<void>();
+  const answer = vi.fn(async () => {
+    started.resolve();
+    await release.promise;
+    return ok({ text: 'Earlier answer', sources: [] });
+  });
+  const { store } = make({ conversations, ai: { answer } });
+  const prompt = { id: 'question', role: 'me', state: 'done', text: 'Original prompt', at } as const;
+  resultValue(await conversations.save(key, [prompt,
+    { id: 'reply', role: 'ai', state: 'failed', text: '', at, replyTo: prompt.id }]));
+  try {
+    await store.boot();
+    const first = Chat.run(store, { allDeals: true, chat: key, message: 'Earlier question' });
+    await started.promise;
+    const failedReply = store.get().threads[key].find(({ id }) => id === 'reply')!;
+    const retry = retryReply(store, key, targetIn(store, failedReply));
+    const failedEvent = conversations.savedEvent!(failedReply);
+    const pendingReply = () => store.get().threads[key].find(({ id }) => id === 'reply')!;
+    // The retry's pending version is committed once its saved event differs from the failed reply's.
+    await vi.waitFor(() => {
+      expect(pendingReply().state).toBe('pending');
+      expect(conversations.savedEvent!(pendingReply())).not.toEqual(failedEvent);
+    });
+    const pending = pendingReply();
+    const original = conversations.savedEvent!(pending)!;
+    const { event: _event, replaces: _replaces, ...content } = pending;
+    const peer = sealConversation('jdoe', key, pending.at, [
+      { message: { ...content, text: 'Peer pending version' }, replaces: original },
+    ], 100);
+    folder.publishExclusiveBytes(publishedName(peer), peer.bytes);
+    resultValue(await store.loadConversations());
+    release.resolve();
+    resultValue(await first);
+    expect(resultValue(await retry)?.snapshot).toMatchObject({ id: 'reply', state: 'failed', text: '' });
+    expect(answer).toHaveBeenCalledTimes(1);
+    const reopened = conversationLog({ shared: folder, local: privateFolder, binding: shared, user: () => 'jdoe' });
+    try {
+      const replies = resultValue(await reopened.load())[key].filter(({ id }) => id === 'reply');
+      expect(replies.map(({ text, state }) => [text, state]))
+        .toEqual([['Peer pending version', 'pending'], ['', 'failed']]);
     } finally {
       reopened.close();
     }

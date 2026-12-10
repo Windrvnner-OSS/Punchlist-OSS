@@ -100,9 +100,9 @@ async function resumeReply(
       return saved;
     }
   }
+  // #2100: only session and scope ownership end a retry silently. A pending version a peer superseded is settled
+  // beside the peer by the answer itself, so it reaches a terminal save instead of vanishing.
   const stillOwnsReply = () => {
-    const visible = selectIn(store, key, targetIn(store, pending));
-    if (visible?.state !== 'pending') return false;
     if (ownsScope()) return true;
     if (samePerson(store.get().user?.name, actor)) restoreFailedReply(store, key, pending, reply);
     return false;
