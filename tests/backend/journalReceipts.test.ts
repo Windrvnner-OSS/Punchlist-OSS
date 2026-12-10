@@ -67,6 +67,24 @@ test.each(['changed base', 'one outcome'])('an owed Undo pair invalidates togeth
   expect(resultValue(await restarted.get('inverse'))?.rev).toBe(1);
 });
 
+test.each(['write', 'delete'])('a newer durable revision releases the invalidated pair for a %s', async (action) => {
+  const { journal, open } = fixture();
+  await oweUndo(journal);
+  const peer = open();
+  resultValue(await peer.transaction({ writes: [write('original', { ...succeeded, changed: true }, 1)] }));
+  const writes = [write('inverse', succeeded, 1)];
+  const deletes = [{ kind: 'op' as const, id: 'inverse', expectedRev: 1 }];
+  const tx = action === 'write' ? { writes } : { writes: [], deletes };
+
+  expect(await journal.transaction(tx)).toMatchObject({
+    ok: false, error: { kind: 'conflict', recordId: 'original', expected: 1, actual: 2 },
+  });
+  resultValue(await peer.transaction({ writes: [write('original', succeeded, 2)] }));
+
+  expect(await journal.transaction(tx)).toEqual({ ok: true, value: action === 'write' ? { inverse: 2 } : {} });
+  expect(resultValue(await open().get('inverse'))?.rev ?? null).toBe(action === 'write' ? 2 : null);
+});
+
 test('a durably satisfied owed Undo pair is neither repeated nor treated as a conflict', async () => {
   const { journal, folder, open } = fixture();
   await oweUndo(journal);

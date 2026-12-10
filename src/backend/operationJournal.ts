@@ -10,13 +10,15 @@ import { CHANGED, full, NEWER } from './repositoryFailures';
 type JournalChanges = Pick<Transaction, 'writes' | 'deletes'>;
 type FailedWrite = { key: string; frame: Buffer; revs: Record<string, number> };
 type Debt = { id: string; base: Envelope; proposed: Envelope };
+type Invalidated = { failure: Failure; records: { id: string; envelope: Envelope | undefined }[] };
 
 const UNOPENED = {
   kind: 'failed' as const,
   message: 'The undo journal can’t be opened just now. Try again in a moment.',
 };
 const writeKey = (tx: JournalChanges) => JSON.stringify([tx.writes, tx.deletes ?? []]);
-const same = (left: Envelope | undefined, right: Envelope) => JSON.stringify(left) === JSON.stringify(right);
+const same = (left: Envelope | undefined, right: Envelope | undefined) =>
+  left === right || JSON.stringify(left) === JSON.stringify(right);
 function storageFailure(error: unknown): Failure {
   if (!full(error)) return { kind: 'failed', message: errorText(error) };
   noted(error, 'writing the journal');
@@ -30,7 +32,7 @@ export class Journal {
   private confirmed = new Set<string>();
   private debts = new Set<Debt[]>();
   private owed = new Map<string, Debt[]>();
-  private invalidated = new Map<string, Failure>();
+  private invalidated = new Map<string, Invalidated>();
 
   constructor(folder: JournalFolder, private clock: () => string, file = 'ops.json') {
     this.file = new JournalFile(folder, file, clock);
@@ -44,6 +46,7 @@ export class Journal {
       return false;
     }
     this.readOnce = true;
+    this.clearChangedInvalidations();
     for (const group of this.debts) this.checkDebt(group);
     if (this.confirmed.size) this.oweConfirmed();
     return true;
@@ -61,7 +64,16 @@ export class Journal {
       kind: 'conflict' as const, message: CHANGED, recordId: stale.id,
       expected: stale.base.rev, actual: this.file.get(stale.id)?.rev ?? 0,
     };
-    for (const { id } of group) this.invalidated.set(id, failure);
+    const records = group.map(({ id }) => ({ id, envelope: this.file.get(id) }));
+    const invalidation = { failure, records };
+    for (const { id } of group) this.invalidated.set(id, invalidation);
+  }
+
+  // An Undo conflict describes the durable pair observed at invalidation, not later journal records.
+  private clearChangedInvalidations(): void {
+    for (const [id, { records }] of this.invalidated) {
+      if (records.some((record) => !same(this.file.get(record.id), record.envelope))) this.invalidated.delete(id);
+    }
   }
 
   static needsReceipt(data: unknown): boolean {
@@ -73,6 +85,7 @@ export class Journal {
     return this.owed.get(id)?.find((debt) => debt.id === id)?.proposed ?? this.file.get(id);
   }
 
+  // An unreadable journal is reported by readable() and never means the journal is empty.
   pending(): string[] {
     if (!this.refresh()) return [];
     return [...this.file.pending()];
@@ -160,7 +173,7 @@ export class Journal {
     if (group && group.length > 1) {
       return { kind: 'failed', message: 'Undo receipt settlement is pending. Try again in a moment.' };
     }
-    return this.invalidated.get(id);
+    return this.invalidated.get(id)?.failure;
   }
 
   async transaction(tx: JournalChanges): Promise<Result<Record<string, number>>> {
