@@ -34,7 +34,7 @@ import { noted } from '../ports/errorNotes';
 import { classify, ModelError } from './modelError';
 import { cutOff, limitsOf } from './limits';
 import {
-  busy, credentialRefused, dropBody, permissionDenied, readJsonBody, REQUEST_RETRY_FIRST_MS, requestAborted,
+  busy, credentialRefused, permissionDenied, readJsonBody, refusedCredential, REQUEST_RETRY_FIRST_MS, requestAborted,
   RETRY_AFTER_MAX_MS, retryAfterMs, retryDelayMs, retryDroppedRequest, retrying, shouldRetry,
   unreachableError, unreadBody,
 } from './requestRetry';
@@ -206,9 +206,8 @@ export function northService(o: NorthOptions): NorthService {
       }
       if (raw !== undefined) return { kind: 'done', value: readJsonBody<T>(raw, [token]) };
       if (credentialRefused(reply.status)) {
-        dropBody(reply);
+        const error = await refusedCredential(reply, [token]);
         o.token.refused(token);
-        const error = new ModelError(`HTTP ${reply.status}: credential refused`, undefined, { status: reply.status });
         return { kind: 'renew', error, secrets: [token] };
       }
       const e = await failure(reply, init.signal, token);
