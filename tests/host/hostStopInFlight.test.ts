@@ -3,6 +3,7 @@
 // never answers, and a stoppable request waiting on its own model call. The host's stop fires before the runtime
 // waits for its work, so each ends: the run at a file boundary (the files it read stay indexed), the draft as ended,
 // the request with the stop's reason.
+import { waitForStep } from '../deadlines';
 import { stopCut } from '../../src/backend/stopCut';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -82,11 +83,11 @@ it('stop host completes with an index run, a draft and a stoppable request in fl
   const folder = { path: vdr, label: 'Data room', files: FILES, size: '1 MB' };
   resultValue(await store.dispatch(CreateDeal, { name: 'Proseware', folders: [folder], indexHere: true }));
   const dealId = Object.values(store.get().deals)[0].id;
-  await held.gate.reached;
+  await waitForStep(held.gate.reached, 'the index run to reach the converter');
   resultValue(await store.dispatch(CreateQuestion, { dealId, text: 'Which conditions remain?' }));
   const questionId = Object.keys(store.get().questions)[0];
   resultValue(await store.dispatch(RequestDraft, { dealId, questionId }));
-  await drafted.promise;
+  await waitForStep(drafted.promise, 'the draft to start');
   const caller = new AbortController();
   const waiting = host.accept((runtime) => Waiting.run(runtime.store, {}, 'hosted'), caller.signal);
   const closing = host.close();

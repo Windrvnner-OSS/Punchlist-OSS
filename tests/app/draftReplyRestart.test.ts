@@ -8,7 +8,7 @@ import type { Question } from '../../src/domain/model';
 import { quota, refuse, toAQuestion } from '../adapters/memRepo';
 import { deferred } from '../fixtures/deferred';
 import { clock, limit, open, pendingApply, world, type World } from './draftReplyFixture';
-import { processTimeout } from '../deadlines';
+import { processTimeout, waitForStep } from '../deadlines';
 
 vi.setConfig({ testTimeout: processTimeout });
 
@@ -61,7 +61,7 @@ async function stopDraftBatch(w: World, picked: Question[]) {
   try {
     w.answer();
     await runDraftAll(w.store, w.dealId);
-    await stopped.promise;
+    await waitForStep(stopped.promise, 'the draft batch to stop');
   } finally {
     unsubscribe();
   }
@@ -117,7 +117,7 @@ it(restartCase, async () => {
     const boot = again.store.boot();
     await vi.advanceTimersByTimeAsync(0);
     await boot;
-    await gate.entered;
+    await waitForStep(gate.entered, 'the restarted draft reply write to start');
     await again.store.loadDeal(w.dealId, { gaps: false });
     await probeReplyFolder(again.store);
     gate.release();
@@ -165,7 +165,7 @@ it.each([1, 5])('Retry Now during a refused round starts a second round at once 
     const boot = again.store.boot();
     await vi.advanceTimersByTimeAsync(0);
     await boot;
-    await gate.entered;
+    await waitForStep(gate.entered, 'the refused draft reply write to start');
     again.store['retryNow'].run();
     gate.release();
     await trace.run.mock.results[0].value;
@@ -207,7 +207,7 @@ it('a reconnect during the last refused try retries the reply immediately', asyn
     const boot = again.store.boot();
     await vi.advanceTimersByTimeAsync(0);
     await boot;
-    await refused.promise;
+    await waitForStep(refused.promise, 'the last draft reply write to be refused');
     expect(again.store.get().net.down).toBe(true);
     back();
     await probeReplyFolder(again.store);

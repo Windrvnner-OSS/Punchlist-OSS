@@ -1,3 +1,4 @@
+import { waitForStep } from '../deadlines';
 import { expect, test, vi } from 'vitest';
 import { ulidIds } from '../adapters/mocks';
 import { prepareGuardedCommand } from '../../src/app/actionConfirmation';
@@ -211,7 +212,7 @@ test.each(['parent', 'unrelated'] as const)('queued approval after a %s deal edi
     });
     try {
       const edit = store.dispatch(store.commandNamed('EditDeal')!, { dealId: edited, name: 'Project Renamed' });
-      await entered.promise;
+      await waitForStep(entered.promise, 'the deal write to start');
       const approval = peer.confirm(preview.receipt, { kind: 'approve' });
       release.resolve();
       resultValue(await edit);
@@ -348,7 +349,7 @@ test('queued approval refuses a changed write set after an unrelated edit', asyn
       const edit = store.dispatch(EditQuestionField, {
         dealId, questionId: otherId, field: 'text', value: 'Unrelated edit',
       });
-      await entered.promise;
+      await waitForStep(entered.promise, 'the competing record write to start');
       const approval = guarded.run();
       release.resolve();
       resultValue(await edit);

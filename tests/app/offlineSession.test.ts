@@ -12,7 +12,7 @@ import { mockSession } from '../adapters/mocks';
 import { gate } from '../fixtures/gate';
 import { scaleQuestionText } from '../fixtures/qaScale';
 import { make } from './dealKit';
-import { processTimeout } from '../deadlines';
+import { processTimeout, waitForStep } from '../deadlines';
 
 vi.setConfig({ testTimeout: processTimeout });
 
@@ -88,7 +88,7 @@ it('a real revision change goes stale and shares the session load with the probe
       return real.load();
     });
     const settled = store.settleSignIn();
-    await started.promise;
+    await waitForStep(started.promise, 'the shared session load to start');
     expect(store.readOnly()).not.toBeNull();
     expect(store.sessionLoadPending()).toBe(false);
     await store.probeOnce();
@@ -257,7 +257,7 @@ it.each(['jdoe', 'other.user'])('offline chat in flight follows the recovered id
       ok: false, error: { message: 'Unknown model "fixture-model". Choose from fast, standard, thorough.' },
     });
     const pending = catalog.dispatch({ name: 'Chat', input: { allDeals: true, message: 'What is due?' } });
-    expect(await started.promise).toBe('standard');
+    expect(await waitForStep(started.promise, 'the offline chat model call to start')).toBe('standard');
     const session = resultValue(await real.load());
     load.mockResolvedValue(ok({
       ...session, user: { ...session.user, name },
@@ -274,6 +274,7 @@ it.each(['jdoe', 'other.user'])('offline chat in flight follows the recovered id
     expect(await catalog.dispatch({ name: 'Chat', input: unknown })).toMatchObject({ ok: true });
     expect(store.get().ui.toasts.filter(({ text }) => text === 'Connected again')).toHaveLength(1);
   } finally {
+    release.resolve();
     release.resolve();
     await store.quiesce();
   }
@@ -334,7 +335,7 @@ it('settling a new sign-in waits for its own session if an older probe is in fli
     await vi.waitFor(() => expect(store.readOnly()).not.toBeNull());
     expect(complete).not.toHaveBeenCalled();
     oldProbe.resolve();
-    await started.promise;
+    await waitForStep(started.promise, 'the new sign-in session load to start');
     expect(store.get().net.down).toBe(true);
     expect(complete).not.toHaveBeenCalled();
     newLoad.resolve();
