@@ -2004,7 +2004,12 @@ describe('what a document is', () => {
   it('reads a description loosely and retries it on the next read if the service is unreachable', async () => {
     const bareTwo = { d1: [bare(FA, 'lender'), bare(SIDE, 'step-in')] };
     const s = searching(() => ({ text: 'ok', sources: [] }), 'lender step-in', bareTwo, { describes: true,
-      describe: () => ({ summary: ' A senior credit agreement. ', keywords: ['lock-up', ' covenant ', 7, '', ...Array.from({ length: 40 }, (_, i) => `k${i}`)], type: 'Credit agreement' }) });
+      describe: () => ({
+        summary: ' A senior credit agreement. ',
+        keywords: ['lock-up', ' covenant ', '', ...Array.from({ length: 40 }, (_, index) => `k${index}`)],
+        type: 'Credit agreement',
+      }),
+    });
     val(await s.ai.answer(ask('Lender step-in?'))); await s.ai.described('d1');
     const fa = s.recs.d1.find((r) => r.name === FA.name)!;
     expect(fa.summary).toBe(' A senior credit agreement. ');
@@ -3690,4 +3695,18 @@ it.each(['search', 'read'])('does not send an unpaired comparison through chat %
   const last = s.turns.at(-1)?.prompt;
   expect(last).toContain('Credit Agreement.pdf');
   expect(last).toContain('clean draft');
+});
+
+it('A non-string need is retried before it can become a gap', async () => {
+  const text = 'The signed lease is in the data room';
+  const checklist = { broad: [{ id: 'b1', text }], product: [], sector: [] };
+  const documents = Array.from({ length: 500 }, (_, index) => doc(index + 500, `Lease record ${index}.pdf`));
+  const fixture = setup((call) => ({ items: itemsIn(call).map(({ tag }) => ({
+    id: tag, result: 'more', need: ['Signed lease', { text: 'Lease copy' }],
+  })) }), { d1: [FA, ...documents] }, { checklist: () => checklist, flags: flagIds(['b1']) });
+  await deal(fixture.repo);
+  const result = val(await fixture.ai.firstPass('d1'));
+  expect.soft(result.gaps).toEqual([]);
+  expect.soft(result.unsettled).toContain('b1');
+  expect(fixture.calls.length).toBeGreaterThan(1);
 });

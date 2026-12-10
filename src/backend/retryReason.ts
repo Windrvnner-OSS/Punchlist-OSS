@@ -1,6 +1,7 @@
 // What a call that is asked again tells the model about why its last reply failed (retry.ts; #1665): the ids it named
 // without being given them, or a text over the target for a cell. One per call, so a reason never reaches another call.
 import type { Unusable } from './agentKit';
+import { invalidTextMember, isObject, readJson } from './lenient';
 import { overlongText, OVER_TARGET_REASON } from './overlongText';
 
 /** the reason a call's last reply failed, kept for its next try; `said` is what an `Unusable` answered */
@@ -25,6 +26,26 @@ export function reasonedTries(first = '') {
   };
 }
 
-/** what an `Unusable` says of a reply, or false when the call has none */
-export const unusableSaid = async (unusable: Unusable | undefined, text: string) =>
-  (unusable ? unusable(text) : false);
+// Fields read by strings/prose. Identifiers, citations and record lists have their own decoders.
+const textFields = new Set([
+  'affected', 'body', 'dropped', 'keywords', 'need', 'notes', 'paragraphs', 'query', 'text', 'why',
+]);
+const folderFields = ['folder', 'path', 'name', 'lookFor', 'lookfor', 'query', 'focus'];
+
+export function unusableTextLists(reply: unknown, parent?: string): boolean {
+  if (Array.isArray(reply)) return reply.some((row) => unusableTextLists(row, parent));
+  if (!isObject(reply)) return false;
+  const tool = reply.tool ?? reply.name;
+  if (tool === 'folder' || tool === 'open_folder') {
+    const fields = isObject(reply.args) ? reply.args : reply;
+    if (folderFields.some((field) => invalidTextMember(fields[field]))) return true;
+  }
+  return Object.entries(reply).some(([field, value]) => {
+    if (textFields.has(field) || (parent === 'risks' && field === 'title')) return invalidTextMember(value) !== 0;
+    return unusableTextLists(value, field);
+  });
+}
+
+/** Validate shared text fields before a caller projects a reply into its own records. */
+export const unusableSaid = async (unusable: Unusable | undefined, text: string, keys: string[] = []) =>
+  unusableTextLists(readJson(text, keys)) || (unusable ? unusable(text) : false);

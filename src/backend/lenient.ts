@@ -106,14 +106,20 @@ export function unfinished(reply: string): boolean {
 
 /** a list, whatever was sent: a list as it is, one thing as a list of one, nothing as an empty list */
 export const list = (x: unknown): unknown[] => (Array.isArray(x) ? x : x === undefined || x === null ? [] : [x]);
-/** the non-empty strings in a list, trimmed (handles, terms, search words); one string counts as a list of one */
-export const strings = (x: unknown): string[] => (
-  list(x).filter((s): s is string => typeof s === 'string' && !!s.trim()).map((s) => s.trim())
-);
-/** the strings of a reply that say something, as given (edge spaces and tabs kept): text that is stored or shown */
-export const prose = (x: unknown): string[] => (
-  list(x).filter((s): s is string => typeof s === 'string' && !!s.trim())
-);
+/** The first non-string position, or zero when the text list can be read in full. */
+export function invalidTextMember(value: unknown): number {
+  return list(value).findIndex((member) => typeof member !== 'string') + 1;
+}
+
+/** The nonblank strings as written. A list that is only partly text is not a successful read. */
+export function prose(value: unknown): string[] {
+  const invalid = invalidTextMember(value);
+  if (invalid) throw new TypeError(`Text list member ${invalid} is not a string`);
+  return (list(value) as string[]).filter((text) => !!text.trim());
+}
+
+/** Trim search words and handles, keeping the same validation as stored prose. */
+export const strings = (value: unknown): string[] => prose(value).map((text) => text.trim());
 /** a whole number given as a number or as its digits ("3", " 12 ", "3*"); null for anything else */
 export function int(x: unknown): number | null {
   if (typeof x === 'number') return Number.isInteger(x) ? x : null;

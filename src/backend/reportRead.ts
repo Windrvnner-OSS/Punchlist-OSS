@@ -10,6 +10,8 @@ import type { Cited } from './agent';
 import { keepsSourcePlaces } from '../domain/cite';
 import type { Source } from '../domain/model';
 import { asData, asRecords, ID_ON_MARKERS } from './documentData';
+import { noted } from '../ports/errorNotes';
+import { unusableTextLists } from './retryReason';
 import { overlongText } from './overlongText';
 import { list as listOf, isObject, strings, tagNumber, prose, PARAGRAPH_SEAM } from './lenient';
 import { withFewerChanges } from './limits';
@@ -179,13 +181,17 @@ class ReportRead {
         await this.covered(row, issue.finding);
         return true;
       case 'unplaced':
+        if (!titleOf(row)) this.noteUntitled(row);
         this.unplaced++;
         return true;
       case 'written':
         return this.raise(row, issue, known);
-      case 'ignored':
-        return true;
     }
+  }
+
+  /** Retain the model's wording for an issue that cannot be placed under a title. */
+  private noteUntitled(row: Record<string, unknown>) {
+    noted(new Error(`Issue has no text title: ${JSON.stringify(row)}`), `reading issues in ${this.rec.name}`);
   }
 
   /** Classify a reply row before fitting its sources or writing any changes. */
@@ -201,7 +207,7 @@ class ReportRead {
     // one only a closed finding covers is raised again, so it must come written out: as covered only, it has no page
     if (covering?.closed && !covering.deleted && !title) return { kind: 'unplaced' } as const;
     if (covering && !(covering.closed && title)) return { kind: 'covered', finding: covering } as const;
-    if (!title) return { kind: 'ignored' } as const;
+    if (!title) return { kind: 'unplaced' } as const;
     const body = prose(row.body).join(PARAGRAPH_SEAM);
     if (!body) return { kind: 'unplaced' } as const;
     return { kind: 'written', title, body, covering } as const;
@@ -442,7 +448,7 @@ async function raiseBeforeCut(r: ReportRead, got: Awaited<ReturnType<typeof ask>
   const kept = got.rows.slice(0, -1);
   if (!kept.length) return;
   const prefix = JSON.stringify({ issues: kept });
-  const said = await got.unusable(prefix);
+  const said = unusableTextLists({ issues: kept }) || await got.unusable(prefix);
   if (said) return r.k.kept(got.text ?? prefix, said, got.model);
   await r.takeAll(kept as Record<string, unknown>[], known);
 }
