@@ -1,4 +1,4 @@
-import type { ExcludedSources } from './checklistLosses';
+import { uploadNotice, type ExcludedSources } from './checklistLosses';
 import { asData } from './documentData';
 import { familyBlock, visibleFamily } from './familyClues';
 import type { DocRecord } from './documents';
@@ -142,14 +142,21 @@ export async function confirmPrepared<T extends PreparedInput>(
   const allGone = !surviving.length
     || (prepared.sources.some(({ file }) => file !== undefined) && surviving.every(({ file }) => file === undefined));
   if (!lost.size && allGone && input.files?.length) {
-    const [loss] = prepared.excluded?.get(excluded[0]) ?? [];
-    if (loss) throw loss.reason;
+    const losses = excluded.flatMap((key) => prepared.excluded?.get(key) ?? []);
+    if (losses.length === 1) throw losses[0].reason;
+    if (losses.length) {
+      const reason = losses.map(uploadNotice).join(' ');
+      throw new AggregateError(losses.map(({ reason }) => reason), `Could not be checked: ${reason}`);
+    }
   }
   const requiredGone = [...lost].some((key) => prepared.required?.has(key));
   const seenGone = input.conversation && [...lost].some((key) => !alreadyMissing?.has(key));
   if (lost.size && (allGone || requiredGone || seenGone)) {
-    const reason = [...new Set(prepared.missing.values())].join(' ');
-    throw Object.assign(new Error(`Could not be checked: ${reason}`), {
+    const losses = allGone ? excluded.flatMap((key) => prepared.excluded?.get(key) ?? []) : [];
+    const reason = [...new Set(prepared.missing.values()), ...losses.map(uploadNotice)].join(' ');
+    const message = `Could not be checked: ${reason}`;
+    const error = losses.length ? new AggregateError(losses.map(({ reason }) => reason), message) : new Error(message);
+    throw Object.assign(error, {
       code: SOURCE_GONE, retryable: false, allGone,
     });
   }

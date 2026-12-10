@@ -31,6 +31,6 @@ export function uploadNotices(losses: SourceLossLedger | undefined, dealId: stri
   return [...ids].flatMap((id) => losses?.get(sourceKey(dealId, id))?.map(uploadNotice) ?? []);
 }
 
-function uploadNotice({ name, reason }: SourceLoss): string {
+export function uploadNotice({ name, reason }: SourceLoss): string {
   return `${name}: ${causeOf(reason)}`;
 }
