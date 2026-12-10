@@ -65,6 +65,8 @@ export type Preparation = {
   listing: string;
   parts: ListingPart[];
   missing: Map<string, string>;
+  /** An omitted upload cannot rejoin this request even if the original becomes readable. */
+  unavailableAtPreparation?: ReadonlyMap<string, string>;
   checklistMissing?: ReadonlyMap<string, string>;
   required?: ReadonlySet<string>;
   isolateOnMissing?: ReadonlySet<string>;
@@ -87,8 +89,12 @@ export function preparedHandles(
 /** Preserve deal identity independently of the provider file array. */
 export function prepareSources(
   sources: PreparedSource[], listing = '', parts: ListingPart[] = [], excluded?: ExcludedSources,
+  unavailableAtPreparation?: ReadonlyMap<string, string>,
 ): Preparation {
-  return { sources, listing, parts, missing: new Map(), ...(excluded ? { excluded } : {}) };
+  return {
+    sources, listing, parts, missing: new Map(unavailableAtPreparation), ...(excluded ? { excluded } : {}),
+    ...(unavailableAtPreparation?.size ? { unavailableAtPreparation } : {}),
+  };
 }
 
 export function extendPreparation(
@@ -202,14 +208,15 @@ async function confirmPreparation(
   prepared: Preparation, confirm: ConfirmPresent | undefined, missing: MissingSource,
 ) {
   prepared.missing.clear();
+  for (const [key, reason] of prepared.unavailableAtPreparation ?? []) prepared.missing.set(key, reason);
   const reject: MissingSource = (doc, reason) => {
     prepared.missing.set(sourceKey(doc.dealId, doc.rec.docId), reason);
     missing(doc, reason);
   };
   const eligible = (doc: SourceRef) => !prepared.excluded?.has(keyOf(doc));
   const checked = await presentSources(confirm, prepared.sources.filter((doc) =>
-    eligible(doc) && !prepared.checklistMissing?.has(keyOf(doc))), reject);
-  const liveLost = [...prepared.missing.keys()];
+    eligible(doc) && !prepared.missing.has(keyOf(doc)) && !prepared.checklistMissing?.has(keyOf(doc))), reject);
+  const liveLost = [...prepared.missing.keys()].filter((key) => !prepared.unavailableAtPreparation?.has(key));
   for (const [key, reason] of prepared.checklistMissing ?? []) prepared.missing.set(key, reason);
   const confirmed = checked.filter(eligible);
   const present = new Set(confirmed.map(keyOf));

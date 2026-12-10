@@ -9,6 +9,7 @@ import type { WantedDoc } from './storeKeeper';
 
 interface Locations extends Pick<DocumentsOptions, 'installId' | 'foldersNow'> {
   both(dealId: string): Journal;
+  shut(dealId: string, ids: string[], kept: (place: DocPlace) => boolean): ReadonlyMap<string, string>;
   records(dealId: string): Map<string, DocRecord>;
   goneRecords(dealId: string): DocRecord[];
   matchingSharedCopy(dealId: string, doc: DocRecord): string | null;
@@ -19,7 +20,7 @@ interface Locations extends Pick<DocumentsOptions, 'installId' | 'foldersNow'> {
 }
 
 export function documentPresence({
-  both, records, goneRecords, matchingSharedCopy, locate, wantedAt, installId, foldersNow,
+  both, records, goneRecords, matchingSharedCopy, locate, wantedAt, installId, foldersNow, shut,
 }: Locations) {
   const inDeal = (dealId: string) => onDealPlaces(foldersNow?.(dealId));
   const keptPlaceOf = (dealId: string) => keptDocumentPlace(inDeal(dealId));
@@ -46,7 +47,7 @@ export function documentPresence({
         ? await locate(dealId, retained, update, walks) : matchingSharedCopy(dealId, retained);
       if (at) located?.set(doc.docId, at);
       return at;
-    });
+    }, (missing) => shut(dealId, missing.filter((id) => !isGone(journal.sight, id)), kept));
   }
   const wanted = wantedDocuments({ both, records, goneRecords, locate, wantedAt, onDeal }, checkLocations);
 

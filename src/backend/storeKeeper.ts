@@ -56,11 +56,18 @@ const rejected = (e: unknown) => {
   return code === 'rejected' || (status !== undefined && REJECTING_STATUS.includes(status));
 };
 
+type WantedMissing = (doc: WantedDoc, reason: string) => void;
+
 /** One presence pass per deal, inside the store queue, before trusting any provider copy. */
-function presentWanted(docs: WantedDoc[], check: (doc: WantedDoc) => boolean): Promise<WantedDoc[]> {
+function presentWanted(
+  docs: WantedDoc[], check: (doc: WantedDoc) => boolean, missing?: WantedMissing,
+): Promise<WantedDoc[]> {
   return confirmSourceGroups(
     docs, (doc) => check(doc) ? doc.confirm : undefined, (doc) => doc.docId,
-    (confirm, ids) => confirm(ids), (_doc, reason) => noted(new Error(reason), 'preparing the model store'),
+    (confirm, ids) => confirm(ids), (doc, reason) => {
+      noted(new Error(reason), 'preparing the model store');
+      missing?.(doc, reason);
+    },
   );
 }
 
@@ -155,7 +162,9 @@ export class StoreKeeper {
     }
   }
 
-  private async uploadAll(docs: WantedDoc[], onFailure?: HandleUploadFailure, model?: string): Promise<Set<string>> {
+  private async uploadAll(
+    docs: WantedDoc[], onFailure?: HandleUploadFailure, model?: string, missing?: WantedMissing,
+  ): Promise<Set<string>> {
     const uploaded = new Set<string>();
     for (const doc of docs) {
       let bytes: Uint8Array;
@@ -164,6 +173,11 @@ export class StoreKeeper {
       } catch (error) {
         if (!(error instanceof MissingSourceRead)) throw error;
         noted(error, 'reading a document for the model store');
+        if (missing) {
+          const confirmed = await doc.confirm?.([doc.docId]);
+          const reason = confirmed?.missing.find(({ docId }) => docId === doc.docId)?.reason;
+          missing(doc, reason ?? error.message);
+        }
         continue;
       }
       requireRunningChecklist();
@@ -187,6 +201,7 @@ export class StoreKeeper {
    */
   ensure(
     docs: WantedDoc[], onFailure?: HandleUploadFailure, excluded?: (docId: string) => boolean, model?: string,
+    missing?: WantedMissing,
   ): Promise<Record<string, string>> {
     return this.serial(async () => {
       // An earlier queued checklist upload can have rejected this source while this request waited (#417).
@@ -194,7 +209,8 @@ export class StoreKeeper {
       if (excluded && !eligible.length) return {};
       for (const doc of eligible) doc.check?.();
       if (Date.now() - this.lookedAt >= this.recheckMs) await this.look(model);
-      const present = await presentWanted(eligible, (doc) => !doc.confirmAtDispatch || !this.kept.has(doc.docId));
+      const present = await presentWanted(eligible,
+        (doc) => !doc.confirmAtDispatch || !this.kept.has(doc.docId), missing);
       const checkedForUpload = new Set(present.filter((doc) => !this.kept.has(doc.docId)).map((doc) => doc.docId));
       const want = new Map(present.map((d) => [d.docId, d]));
       const keep = new Set(want.keys());
@@ -205,19 +221,20 @@ export class StoreKeeper {
         if (want.size > this.limit) throw new Error(`These ${want.size} documents cannot all be loaded at once: the store holds ${this.limit}.`);
         await this.free(short().length, keep, model);
       }
-      const pending = await presentWanted(short(), (doc) => !checkedForUpload.has(doc.docId));
-      const uploaded = await this.uploadAll(pending, onFailure, model);
-      return this.recordUses(await this.readyToUse(want, uploaded, pending.length > 0), uploaded);
+      const pending = await presentWanted(short(), (doc) => !checkedForUpload.has(doc.docId), missing);
+      const uploaded = await this.uploadAll(pending, onFailure, model, missing);
+      return this.recordUses(await this.readyToUse(want, uploaded, pending.length > 0, missing), uploaded);
     });
   }
   /** An await for another upload must not authorize stale reuse of an already-uploaded copy. */
   private async readyToUse(
-    wanted: Map<string, WantedDoc>, uploaded: Set<string>, waited: boolean,
+    wanted: Map<string, WantedDoc>, uploaded: Set<string>, waited: boolean, missing?: WantedMissing,
   ): Promise<WantedDoc[]> {
     const docs = [...wanted.values()];
     if (!waited) return docs;
     const cached = docs.filter(({ docId }) => !uploaded.has(docId) && this.kept.has(docId));
-    const present = new Set((await presentWanted(cached, (doc) => !doc.confirmAtDispatch)).map(({ docId }) => docId));
+    const confirmed = await presentWanted(cached, (doc) => !doc.confirmAtDispatch, missing);
+    const present = new Set(confirmed.map(({ docId }) => docId));
     return docs.filter(({ docId }) => uploaded.has(docId) || present.has(docId));
   }
 

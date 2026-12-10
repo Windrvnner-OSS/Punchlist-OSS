@@ -1,5 +1,5 @@
 // Load model-store files without treating a stopped checklist as a document failure.
-import { recordUploadLoss } from './checklistLosses';
+import { excludedSources, recordUploadLoss } from './checklistLosses';
 import { checklistRun, isChecklistRefusal } from './checklistRunState';
 import { fail, ok } from '../domain/result';
 import type { AiService } from '../ports';
@@ -16,18 +16,21 @@ export function modelSourceLoading(
   /** Unavailable files do not hold up the other uploads in the same request (#417). */
   async function loadModelSources(
     dealId: string, docs: Pick<DocRecord, 'docId'>[], model: string, mode: 'model' | 'plan' = 'model',
+    missing?: MissingSource,
   ): Promise<Record<string, string>> {
     if (!docs.length) return {};
     try {
       const losses = mode === 'model' ? checklistRun.getStore()?.losses : undefined;
-      const excluded = (docId: string) => !!losses?.has(sourceKey(dealId, docId));
-      const ids = docs.map(({ docId }) => docId).filter((docId) => !excluded(docId));
+      const selected = docs.map(({ docId }) => docId);
+      const uploads = losses && excludedSources(losses, selected.map((docId) => sourceKey(dealId, docId)));
+      const excluded = (docId: string) => !!uploads?.has(sourceKey(dealId, docId));
+      const ids = selected.filter((docId) => !excluded(docId));
       if (!ids.length) return {};
       const wanted = await o.docs.wanted(dealId, ids, mode);
       return await o.keeper.ensure(wanted, losses && ((doc, reason) => {
         recordUploadLoss(losses, sourceKey(dealId, doc.docId), { kind: 'upload', name: doc.name, reason });
         keptFailure('sending documents', dealId, reason);
-      }), losses && excluded, model);
+      }), losses && excluded, model, (rec, reason) => missing?.({ dealId, rec }, reason));
     } catch (error) {
       if (isChecklistRefusal(error)) throw error;
       keptFailure('sending documents', dealId, error);

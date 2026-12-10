@@ -78,8 +78,9 @@ export function heldChecklistSources(
   const omitted = expected.filter(({ dealId, rec }) =>
     !present.has(rec.docId) && !preparation.excluded?.has(sourceKey(dealId, rec.docId)));
   if (!omitted.length) return undefined;
-  const reason = omitted.map(({ dealId, rec }) =>
-    preparation.missing.get(sourceKey(dealId, rec.docId)) ?? unavailableSource(rec.name)).join(' ');
+  const reasons = omitted.map(({ dealId, rec }) =>
+    preparation.missing.get(sourceKey(dealId, rec.docId)) ?? unavailableSource(rec.name));
+  const reason = [...new Set(reasons)].join(' ');
   const reply = { kind: 'weak' as const, away: true as const, why: reason, reason };
   const held = new Map(items.map(({ id }) => [id, reply]));
   return Object.assign(held, { away: omitted.map(({ rec }) => rec.docId), docs: [...present] });

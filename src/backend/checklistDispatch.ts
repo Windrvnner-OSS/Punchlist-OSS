@@ -263,6 +263,7 @@ export async function dispatchChecklistRows(input: DispatchChecklistInput): Prom
   if (input.priorReads) extendPreparation(preparation, [...input.priorReads.values()].flat(), []);
   const choices = checklistChoices(input);
   const owners = new Set([...choices.values()].flatMap((keys) => [...keys]));
+  rememberDispatchLosses(preparation, missing, owners, ledger);
   preparation.checklistMissing = missing;
   for (;;) {
     const viable = using.filter(({ dealId, rec }) => preparedPresent(preparation, dealId, rec.docId));
