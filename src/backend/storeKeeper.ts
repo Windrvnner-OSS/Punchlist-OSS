@@ -48,7 +48,7 @@ export interface WantedDoc {
  */
 const REJECTING_STATUS = [400, 413, 415, 422];
 const rejected = (e: unknown) => {
-  const { code, status } = e as { code?: string; status?: number };
+  const { code, status } = (e ?? {}) as { code?: string; status?: number };
   // a connector's own word that the service is out of reach wins over any status it carries
   if (code === 'unreachable') return false;
   return code === 'rejected' || (status !== undefined && REJECTING_STATUS.includes(status));
@@ -135,6 +135,7 @@ export class StoreKeeper {
     try {
       return { ok: true, fileId: await this.svc.upload({ name, bytes }) };
     } catch (error) {
+      if (!rejected(error)) throw error;
       return { ok: false, error };
     }
   }
@@ -153,7 +154,7 @@ export class StoreKeeper {
       requireRunningChecklist();
       const result = await this.upload(storeName(doc.docId, doc.name), bytes);
       if (!result.ok) {
-        if (rejected(result.error)) doc.sent?.({ ok: false, error: (result.error as Error).message });
+        doc.sent?.({ ok: false, error: (result.error as Error).message });
         if (!onFailure) throw result.error;
         onFailure(doc, result.error);
         continue;

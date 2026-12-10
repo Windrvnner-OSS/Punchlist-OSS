@@ -206,3 +206,44 @@ it.each(['read', 'sent', 'save'])('does not attribute local upload-path errors t
   expect(failedSend).not.toHaveBeenCalled();
   expect(await inStore(svc)).not.toContain(id(2));
 });
+
+it('does not continue an unreachable upload even with status 413', async () => {
+  const { svc, keeper } = setup();
+  const error = Object.assign(new Error('Service unreachable'), { code: 'unreachable', status: 413 });
+  const upload = vi.spyOn(svc, 'upload').mockRejectedValueOnce(error);
+  const sent = vi.fn();
+  const onFailure = vi.fn();
+  await expect(keeper.ensure([{ ...doc(1), sent }, doc(2)], onFailure)).rejects.toBe(error);
+  expect(sent).not.toHaveBeenCalled();
+  expect(onFailure).not.toHaveBeenCalled();
+  expect(upload).toHaveBeenCalledTimes(1);
+});
+
+it.each([{ status: 400 }, { status: 413 }, { status: 415 }, { status: 422 }, { code: 'rejected' }])(
+  'continues only opted-in classified upload failures (%j)', async (classification) => {
+    const { svc, keeper } = setup();
+    const error = Object.assign(new Error('Document refused'), classification);
+    vi.spyOn(svc, 'upload').mockRejectedValueOnce(error).mockRejectedValueOnce(error);
+    const sent = vi.fn();
+    const first = { ...doc(1), sent };
+    await expect(keeper.ensure([first, doc(2)])).rejects.toBe(error);
+    expect(sent.mock.calls).toEqual([[{ ok: false, error: error.message }]]);
+    sent.mockClear();
+    const onFailure = vi.fn();
+    const uploaded = await keeper.ensure([first, doc(2)], onFailure);
+    expect(Object.keys(uploaded)).toEqual([id(2)]);
+    expect(sent.mock.calls).toEqual([[{ ok: false, error: error.message }]]);
+    expect(onFailure.mock.calls).toEqual([[first, error]]);
+  },
+);
+
+it('propagates a failure callback error without invoking it again', async () => {
+  const { svc, keeper } = setup();
+  const refused = Object.assign(new Error('Document refused'), { status: 415 });
+  const callbackError = Object.assign(new Error('Could not record failure'), { status: 415 });
+  vi.spyOn(svc, 'upload').mockRejectedValueOnce(refused);
+  const onFailure = vi.fn(() => { throw callbackError; });
+  await expect(keeper.ensure([doc(1), doc(2)], onFailure)).rejects.toBe(callbackError);
+  expect(onFailure).toHaveBeenCalledTimes(1);
+  expect(svc.uploads).toBe(0);
+});
