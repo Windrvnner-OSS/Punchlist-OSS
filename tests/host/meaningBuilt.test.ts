@@ -24,18 +24,26 @@ test('the CLI emits a Node worker beside the host that reports missing model fil
   expect((await stat(path.join(program, 'host.mjs'))).isFile()).toBe(true);
   const workerPath = path.join(program, 'meaning-worker.mjs');
   expect((await stat(workerPath)).isFile()).toBe(true);
+  const modelPath = path.join(root, 'vendor', 'meaning-models');
   const search = startMeaningWorker({
     workerPath,
     localPath: path.join(root, 'local'),
-    modelPath: path.join(root, 'vendor', 'meaning-models'),
+    modelPath,
     model: 'medium',
     retries: 0,
   });
   try {
-    expect(await search.rank('deal', 'credit', ['d1'])).toMatchObject({
-      result: { ok: false, error: { message: 'The medium meaning search model files are missing.' } },
+    const ranking = await search.rank('deal', 'credit', ['d1']);
+    expect(ranking).toMatchObject({
+      result: {
+        ok: false,
+        error: { message: expect.stringMatching(/^The medium meaning search model files are missing\./) },
+      },
       status: { serving: null, indexed: 0, total: 1, unembedded: 1 },
     });
+    if (!ranking.result.ok) {
+      expect(ranking.result.error.message).toContain(path.join(modelPath, 'medium', 'config.json'));
+    }
   } finally {
     await search.close();
   }
