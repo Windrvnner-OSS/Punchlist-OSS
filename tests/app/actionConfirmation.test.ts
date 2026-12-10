@@ -17,7 +17,7 @@ import { id, seedCatalogPortfolio, seedHeaders, withCatalogHost } from '../host/
 import { prepareDraft, withSeededQuestion } from './actionConfirmationFixture';
 
 const shared = [
-  'ExportQuestions', 'ExportFindings', 'ExportItems', 'MakeDealMemo',
+  'ExportQuestions', 'ExportItems', 'MakeDealMemo',
   'EditFinding', 'CreateQuestion', 'EditQuestionField', 'SetQuestionStatus', 'SetQuestionsStatus',
   'PreviewCloseSettledQuestions', 'PreviewUndoLastImport', 'SetResponse', 'RestoreQuestion',
   'DiscardDraft',

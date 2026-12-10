@@ -1,3 +1,4 @@
+import { setImmediate as nextTurn } from 'node:timers/promises';
 import { expect, it, vi } from 'vitest';
 import { MakeDealMemo } from '../../src/app/actions/dealMemo';
 import { CreateFinding } from '../../src/app/commands/findings';
@@ -186,7 +187,7 @@ it('writes nothing for a memo stopped while its model call was still running', a
   connection.abort();
   await first;
   response.resolve(ok(summary));
-  await new Promise((resolve) => setTimeout(resolve, 20));
+  await nextTurn();
   expect(document).not.toHaveBeenCalled();
   expect(writePath).not.toHaveBeenCalled();
 });
@@ -213,7 +214,7 @@ it('does not let a stopped run touch the retry record of the run that replaced i
   writePath.mockImplementationOnce(async () => fail({ kind: 'failed', message: 'Write failed' }));
   await MakeDealMemo.run(store, { dealId, to: '/new.pdf' });
   late.resolve(ok(summary));
-  await new Promise((resolve) => setTimeout(resolve, 20));
+  await nextTurn();
   writePath.mockClear();
   // the new run's retained bytes survive: the retry writes without asking the model again
   expect(await MakeDealMemo.run(store, { dealId, to: '/new.pdf' })).toMatchObject({ ok: true });
@@ -249,7 +250,7 @@ it('does not ask the model once stopped while the deal was still loading', async
   connection.abort();
   expect(await first).toMatchObject({ ok: false, error: { message: MEMO_STOPPED } });
   loading.resolve();
-  await new Promise((resolve) => setTimeout(resolve, 20));
+  await nextTurn();
   expect(memo).not.toHaveBeenCalled();
 });
 
@@ -262,7 +263,7 @@ it('lets a write in flight finish before freeing the deal, then stops before the
   const first = MakeDealMemo.run(store, input, 'hosted', connection.signal);
   await vi.waitFor(() => expect(writePath).toHaveBeenCalledTimes(1));
   connection.abort();
-  await new Promise((resolve) => setTimeout(resolve, 20));
+  await nextTurn();
   // the deal stays busy while the write is in flight, so a new run cannot start alongside it
   expect(await MakeDealMemo.run(store, input)).toMatchObject({ error: { message: MEMO_RUNNING } });
   expect(writePath).toHaveBeenCalledTimes(1);
