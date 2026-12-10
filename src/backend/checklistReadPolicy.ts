@@ -2,6 +2,8 @@ import type { DocRecord } from './documents';
 
 export type ChosenRecords = ReadonlyMap<string, readonly DocRecord[]>;
 
+export type ActualReads = ReadonlyMap<string, ReadonlySet<string>>;
+
 export type PlannedIds = ReadonlyMap<string, ReadonlySet<string>>;
 
 export type ChecklistAttemptPolicy = {

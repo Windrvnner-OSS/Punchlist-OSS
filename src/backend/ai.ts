@@ -220,7 +220,7 @@ import {
 } from './checklistEvidence';
 import {
   makeSettleReply, makePlaceChecklistBatch, makeChecklistKeep,
-  makeRecordAgentGap, makeSettleOwn, makeChecklistWork, checklistFirstPass,
+  makeRecordAgentGap, makeSettleOwn, makeChecklistWork, checklistFirstPass, snapshotChecklistPlacement,
 } from './checklistSettlement';
 import { lookResult, lookSame, lookBefore } from './roundsLook';
 import {
@@ -4184,8 +4184,11 @@ export function nodeAi(o: AiOptions) {
     const widePlacePolicy = narrowChecklistPlace(requiredPlaceIds);
     const place = makePlaceChecklistBatch({
       keep,
-      unreplaced: (it, ids) => note(it, 'unsettled', undefined,
-        { why: uploadNotices(sourceLosses(), dealId, ids).join(' '), standardSelection: true }),
+      unreplaced: async (it, ids, saved) => {
+        await footprint.restoreReads(it.id, saved, readFor);
+        await note(it, 'unsettled', undefined,
+          { why: uploadNotices(sourceLosses(), dealId, ids).join(' '), standardSelection: true });
+      },
       trail: trailOf,
       gap: recordAgentGap,
       select: (it, ids, routed) => {
@@ -4203,8 +4206,9 @@ export function nodeAi(o: AiOptions) {
      */
     const search = async (items: ChecklistItem[], routed?: ReadonlyMap<string, ReadonlySet<string>>) => {
       // every open gap is searched for again on every check, even on documents it was searched on before (decisions.md)
+      const recovery = routed && snapshotChecklistPlacement(routed, readFor);
       await askInOrder(batches(items), (part) => checkBatch(agentRun, part),
-        (part, out) => place(part, out, routed), o.gate, true);
+        (part, out) => place(part, out, recovery), o.gate, true);
     };
     const chooseChecklistEvidence = (it: ChecklistItem, look: LookDocuments | undefined, recorded: boolean,
       own: Map<string, DocRecord[]>, optional: Map<string, DocRecord[]>) => {

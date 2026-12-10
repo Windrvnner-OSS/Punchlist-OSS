@@ -44,6 +44,11 @@ export function checklistLiveFootprint(sources: FootprintSources) {
   const carried = new Map<string, Set<string>>();
   return {
     reset: (id: string) => carried.delete(id),
+    restoreReads: async (id: string, saved: ReadonlySet<string> | undefined, reads: Reads) => {
+      const credit = new Set(saved);
+      for (const { docId } of await confirmFootprint(sources, [...credit])) credit.delete(docId);
+      reads.set(id, credit);
+    },
     carry: async (seen: Map<string, Seen>, reads: Reads, rows: readonly { id: string }[]) => {
       const footprints = rows.flatMap(({ id }) => {
         const reply = seen.get(id);

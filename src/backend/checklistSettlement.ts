@@ -1,5 +1,5 @@
 import {
-  optionalChecklistRead, requiredChecklistRead, type ChecklistReadPolicy, type ChosenRecords,
+  optionalChecklistRead, requiredChecklistRead, type ActualReads, type ChecklistReadPolicy, type ChosenRecords,
 } from './checklistReadPolicy';
 import type { Source } from '../domain/model';
 import type { BatchResult } from './agentCheck';
@@ -11,6 +11,13 @@ import { isWideOwn, packOwn, weakOne, type LookDocuments, type Seen } from './ow
 
 export type RoutedArrivals = ReadonlyMap<string, ReadonlySet<string>>;
 type ArrivalQueue = Map<string, ReadonlySet<string>>;
+export type ChecklistPlacementRecovery = { routed: RoutedArrivals; survivorReads: ActualReads };
+
+/** #417: The recovery search may replace or clear the current attempt's scratch reads. */
+export function snapshotChecklistPlacement(routed: RoutedArrivals, reads: ActualReads): ChecklistPlacementRecovery {
+  const survivorReads = new Map([...routed.keys()].map((id) => [id, new Set(reads.get(id))]));
+  return { routed, survivorReads };
+}
 
 export function markRoutedArrivals(state: ArrivalQueue, itemId: string, ids: ReadonlySet<string>): boolean {
   if (!ids.size || state.has(itemId)) return false;
@@ -65,11 +72,11 @@ async function writeChecklistReply(
 }
 
 type PlaceChecklistBatch = (
-  part: ChecklistItem[], out: Map<string, BatchResult>, routed?: RoutedArrivals,
+  part: ChecklistItem[], out: Map<string, BatchResult>, recovery?: ChecklistPlacementRecovery,
 ) => Promise<void>;
 type ChecklistPlacementDependencies = {
   keep: (it: ChecklistItem, why: string) => Promise<void>;
-  unreplaced: (it: ChecklistItem, ids: ReadonlySet<string>) => Promise<void>;
+  unreplaced: (it: ChecklistItem, ids: ReadonlySet<string>, saved?: ReadonlySet<string>) => Promise<void>;
   trail: Map<string, Exclude<BatchResult, { kind: 'weak' }>['trail']>;
   gap: (it: ChecklistItem, reply: Extract<BatchResult, { kind: 'gap' }>) => Promise<void>;
   select: (it: ChecklistItem, ids: string[], routed?: ReadonlySet<string>) => DocRecord[];
@@ -77,26 +84,28 @@ type ChecklistPlacementDependencies = {
 };
 
 async function placeChecklistRow(
-  deps: ChecklistPlacementDependencies, it: ChecklistItem, reply: BatchResult, ids?: ReadonlySet<string>,
+  deps: ChecklistPlacementDependencies, it: ChecklistItem, reply: BatchResult, recovery?: ChecklistPlacementRecovery,
 ): Promise<DocRecord[] | undefined> {
+  const ids = recovery?.routed.get(it.id);
+  const saved = recovery?.survivorReads.get(it.id);
   if (ids && checklistRefusal()) return;
   if (reply.kind !== 'weak') deps.trail.set(it.id, reply.trail);
   if (reply.kind === 'weak' || reply.kind === 'gap') {
-    if (ids) await deps.unreplaced(it, ids);
+    if (ids) await deps.unreplaced(it, ids, saved);
     else if (reply.kind === 'gap') await deps.gap(it, reply);
     else if (!checklistRefusal()) await deps.keep(it, reply.why);
     return;
   }
   const docs = deps.select(it, reply.where.map(({ docId }) => docId), ids);
   if (!ids || docs.length) return docs;
-  await deps.unreplaced(it, ids);
+  await deps.unreplaced(it, ids, saved);
 }
 
 export function makePlaceChecklistBatch(deps: ChecklistPlacementDependencies): PlaceChecklistBatch {
-  return async (part, out, routed) => {
+  return async (part, out, recovery) => {
     const selected = new Map<string, DocRecord[]>();
     for (const it of part) {
-      const docs = await placeChecklistRow(deps, it, out.get(it.id)!, routed?.get(it.id));
+      const docs = await placeChecklistRow(deps, it, out.get(it.id)!, recovery);
       if (docs) selected.set(it.id, docs);
     }
     await deps.settle(itemsWithChecklistEvidence(part, selected), selected);
