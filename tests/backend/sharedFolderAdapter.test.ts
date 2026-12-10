@@ -1,7 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { expect, it, vi } from 'vitest';
-import { processTimeout } from '../deadlines';
 import { errorChainText } from '../../src/domain/result';
 import { classifyPlacement, SharedFolderAdapter } from '../../src/backend/sharedFolderAdapter';
 import { PendingSaves } from '../../src/backend/pendingSaves';
