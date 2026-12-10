@@ -178,3 +178,31 @@ describe('what the service did with each document sent is reported for that docu
     expect(seen).toEqual([{ ok: true }]);
   });
 });
+
+it.each(['read', 'sent', 'save'])('does not attribute local upload-path errors to the provider (%s)', async (stage) => {
+  const { svc, keeper, local } = setup();
+  const error = Object.assign(new Error('local failure'), { status: 415 });
+  const fail = () => { throw error; };
+  const onFailure = vi.fn();
+  const failedSend = vi.fn();
+  const first = {
+    ...doc(1),
+    ...(stage === 'read' ? { read: fail } : {}),
+    sent: (outcome: { ok: boolean }) => {
+      if (!outcome.ok) failedSend(outcome);
+      if (outcome.ok && stage === 'sent') fail();
+    },
+  };
+  const write = local.write.bind(local);
+  if (stage === 'save') {
+    local.write = (name, data) => {
+      if (svc.uploads) fail();
+      write(name, data);
+    };
+  }
+
+  await expect(keeper.ensure([first, doc(2)], onFailure)).rejects.toBe(error);
+  expect(onFailure).not.toHaveBeenCalled();
+  expect(failedSend).not.toHaveBeenCalled();
+  expect(await inStore(svc)).not.toContain(id(2));
+});

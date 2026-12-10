@@ -62,6 +62,8 @@ function presentWanted(docs: WantedDoc[], check: (doc: WantedDoc) => boolean): P
   );
 }
 
+type UploadResult = { ok: true; fileId: string } | { ok: false; error: unknown };
+
 type HandleUploadFailure = (doc: WantedDoc, error: unknown) => void;
 
 export class StoreKeeper {
@@ -81,10 +83,11 @@ export class StoreKeeper {
       noted(error, 'reading the kept store files'); /* rebuilt from the store itself on the first check */
     }
   }
-  private save() {
+  private save(requireWrite = false) {
     try {
       this.local.write('store.json', JSON.stringify(Object.fromEntries(this.kept)));
     } catch (error) {
+      if (requireWrite) throw error;
       noted(error, 'saving the kept store files');
       // the store itself is the record; this is only when each was last used
     }
@@ -127,36 +130,38 @@ export class StoreKeeper {
     return out;
   }
 
-  /** Upload one document, telling it what came of it: a service refusal is reported with its exact text. */
-  private async upload(d: WantedDoc): Promise<string> {
-    const bytes = await d.read();
-    requireRunningChecklist();
+  /** Only the provider call can produce an upload failure (#417). */
+  private async upload(name: string, bytes: Uint8Array): Promise<UploadResult> {
     try {
-      const fileId = await this.svc.upload({ name: storeName(d.docId, d.name), bytes });
-      d.sent?.({ ok: true });
-      return fileId;
-    } catch (e) {
-      if (rejected(e)) d.sent?.({ ok: false, error: (e as Error).message });
-      throw e;
+      return { ok: true, fileId: await this.svc.upload({ name, bytes }) };
+    } catch (error) {
+      return { ok: false, error };
     }
   }
-  /** Upload each of these documents and keep where it went; returns the ids of the ones uploaded. */
+
   private async uploadAll(docs: WantedDoc[], onFailure?: HandleUploadFailure): Promise<Set<string>> {
     const uploaded = new Set<string>();
-    for (const d of docs) {
+    for (const doc of docs) {
+      let bytes: Uint8Array;
       try {
-        const fileId = await this.upload(d);
-        uploaded.add(d.docId);
-        this.kept.set(d.docId, { fileId, usedAt: this.clock() });
-        this.save();
+        bytes = await doc.read();
       } catch (error) {
-        if (error instanceof MissingSourceRead) {
-          noted(error, 'reading a document for the model store');
-          continue;
-        }
-        if (!onFailure) throw error;
-        onFailure(d, error);
+        if (!(error instanceof MissingSourceRead)) throw error;
+        noted(error, 'reading a document for the model store');
+        continue;
       }
+      requireRunningChecklist();
+      const result = await this.upload(storeName(doc.docId, doc.name), bytes);
+      if (!result.ok) {
+        if (rejected(result.error)) doc.sent?.({ ok: false, error: (result.error as Error).message });
+        if (!onFailure) throw result.error;
+        onFailure(doc, result.error);
+        continue;
+      }
+      doc.sent?.({ ok: true });
+      uploaded.add(doc.docId);
+      this.kept.set(doc.docId, { fileId: result.fileId, usedAt: this.clock() });
+      this.save(!!onFailure);
     }
     return uploaded;
   }
