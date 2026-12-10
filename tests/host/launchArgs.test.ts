@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { mkdirSync, mkdtempSync, renameSync, rmSync, symlinkSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync, symlinkSync } from 'node:fs';
 import childProcess, { type ChildProcess } from 'node:child_process';
 import { EventEmitter } from 'node:events';
 import { readFile } from 'node:fs/promises';
@@ -287,17 +287,24 @@ test('a client closing its own connection does not report a transport error', as
   }
 });
 
-test.skipIf(process.platform === 'win32')('a saved folder whose path cannot be inspected refuses launch with its cause',
-  async () => {
-    const { home, install } = profile();
-    const folder = path.join(home, 'shared');
-    const { localPath } = install.places();
-    mkdirSync(folder);
-    saveSharedFolder(localPath, folder);
-    renameSync(folder, path.join(home, 'retained-team'));
-    symlinkSync(folder, folder);
-    await expect(launchArgs(install)).rejects.toMatchObject({ code: 'ELOOP' });
-    const keeper = folderKeeper({ localPath, start() { throw new Error('Unexpected runtime start'); } });
-    expect(await keeper.openReady()).toBe(false);
-    expect(keeper.state()).toEqual({ path: folder, missing: expect.stringContaining('ELOOP') });
+test('a saved folder whose path cannot be inspected refuses launch with its cause', async () => {
+  const { home, install } = profile();
+  const folder = path.join(home, 'shared');
+  const { localPath } = install.places();
+  mkdirSync(folder);
+  saveSharedFolder(localPath, folder);
+
+  const denied = Object.assign(new Error('EACCES: shared folder inspection denied'), { code: 'EACCES' });
+  const realpath = realpathSync.native;
+  vi.spyOn(realpathSync, 'native').mockImplementation((file, options) => {
+    if (file === folder) throw denied;
+    return realpath(file, options);
   });
+
+  const launch = launchArgs(install);
+  await expect(launch).rejects.toMatchObject({ code: 'EACCES' });
+  await expect(launch).rejects.toHaveProperty('cause.cause', denied);
+  const keeper = folderKeeper({ localPath, start() { throw new Error('Unexpected runtime start'); } });
+  expect(await keeper.openReady()).toBe(false);
+  expect(keeper.state()).toEqual({ path: folder, missing: expect.stringContaining(denied.message) });
+});
