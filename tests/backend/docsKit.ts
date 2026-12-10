@@ -153,8 +153,9 @@ export const val = <T,>(r: { ok: boolean; value?: T }) => {
   return r.value as T;
 };
 /**
- * the log of the PC called office, holding only these lines in both copies (the PC's own copy once it exists): the PC keeps a copy of its own log and puts
- * back any line the shared copy lacks (#2071), so a test that sets the log writes both
+ * the log of the PC called office, holding only these lines in both copies (the PC's own copy once it exists):
+ * the PC keeps a copy of its own log and puts back any line the shared copy lacks (#2071), so a test that sets
+ * the log writes both
  */
 export const keepLines = (root: string, lines: object[], dealId = 'd1') => {
   const text = lines.map((l) => `${JSON.stringify(l)}\n`).join('');
