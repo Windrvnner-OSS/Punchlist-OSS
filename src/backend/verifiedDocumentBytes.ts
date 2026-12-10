@@ -1,17 +1,15 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { createHash } from 'node:crypto';
+import { sha256 } from '../domain/sha256';
 import { fail, ok, type Result } from '../domain/result';
 import type { DocRecord } from './documents';
 import { makeStagingFolder } from './temporaryFile.mjs';
-
-export const hashBytes = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
 
 export async function readIndexedBytes(
   file: string, record: Pick<DocRecord, 'name' | 'hash'>,
 ): Promise<Result<Buffer>> {
   const bytes = await fs.promises.readFile(file);
-  if (hashBytes(bytes) !== record.hash) {
+  if (sha256(bytes) !== record.hash) {
     return fail({ kind: 'conflict', message: `${record.name} changed since it was indexed.` });
   }
   return ok(bytes);

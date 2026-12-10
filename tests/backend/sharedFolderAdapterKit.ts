@@ -2,17 +2,19 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, vi } from 'vitest';
+import { waitedTestTimeout } from '../deadlines';
 import { nodeFolder } from '../../src/backend/nodeFolder';
 import { PendingSaves } from '../../src/backend/pendingSaves';
 import { sealSave } from '../../src/backend/sealedSave';
 import { SharedFolderAdapter } from '../../src/backend/sharedFolderAdapter';
 
 const roots: string[] = [];
+// The scale fixture deletes up to 20,000 sealed files from real disk.
 afterEach(() => {
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
   for (const root of roots.splice(0)) fs.rmSync(root, { recursive: true, force: true });
-});
+}, waitedTestTimeout);
 
 export function fixture() {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'sealed-folder-'));

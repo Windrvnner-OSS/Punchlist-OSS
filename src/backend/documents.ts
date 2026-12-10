@@ -7,7 +7,8 @@ import { deferChangingFile, deferredFiles } from './settleFiles';
 import { stableHash } from './stableHash';
 import { statKey, type FileStat } from './statKey';
 import { housekeeping, listingPrint, walk, type Listed } from './roomListing';
-import { hashBytes, readIndexedBytes, stageVerifiedBytes } from './verifiedDocumentBytes';
+import { sha256 } from '../domain/sha256';
+import { readIndexedBytes, stageVerifiedBytes } from './verifiedDocumentBytes';
 /**
  * The document service on real folders.
  *
@@ -226,7 +227,6 @@ const shutIn = (dir: string, failed: { dir: string; code: string }[]) => {
   return failed.filter((x) => x.dir !== dir && NO_ENTRY.includes(x.code));
 };
 export { walk, type Listed } from './roomListing';
-export { hashBytes } from './verifiedDocumentBytes';
 export { docIdFor } from '../domain/documentId';
 
 /** A call that threw: the Punchlist folder is full or out of reach, with the text of what was thrown (#1646). */
@@ -1556,7 +1556,7 @@ export function nodeDocuments(o: DocumentsOptions) {
     dealId: string, file: { name: string; bytes: Uint8Array }, options?: { requireReadable?: true },
   ) => {
     const { name, bytes } = file;
-    const hash = hashBytes(bytes);
+    const hash = sha256(bytes);
     const docId = docIdFor(hash);
     // A copy this PC can still find is reused. A missing copy is saved again (#34).
     const { present } = await confirmPresent(dealId, [docId]);

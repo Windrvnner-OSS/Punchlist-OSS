@@ -1,8 +1,8 @@
-import { createHash } from 'node:crypto';
 import { realpath } from 'node:fs/promises';
 import type { Duplex } from 'node:stream';
 import { makePrivateFolder } from '../backend/temporaryFile.mjs';
 import { hostPathCaseKey } from '../backend/hostPath';
+import { sha256 } from '../domain/sha256';
 import { noted } from '../ports/errorNotes';
 import type { Install } from './install';
 import { listenLocal, type LocalListener } from './localSocket';
@@ -11,7 +11,7 @@ import { listenLocal, type LocalListener } from './localSocket';
 export async function installIdentity(install: Install): Promise<string> {
   makePrivateFolder(install.home);
   const home = await realpath(install.home);
-  return createHash('sha256').update(hostPathCaseKey(home, install.platform)).digest('hex');
+  return sha256(hostPathCaseKey(home, install.platform));
 }
 
 /** The Linux endpoint directory is left empty after shutdown for reuse (#1739). */
