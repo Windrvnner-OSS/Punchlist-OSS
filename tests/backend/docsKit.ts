@@ -153,6 +153,11 @@ export const val = <T,>(r: { ok: boolean; value?: T }) => {
   expect(r.ok).toBe(true);
   return r.value as T;
 };
+export async function indexAll(office: ReturnType<typeof pc>, vdr: string, deal = 'd1') {
+  val(await office.docs.index(deal, [folder(vdr)]));
+  await office.docs.settled(deal);
+  return val(await office.docs.poll(deal));
+}
 /** the shared log of the PC called office, holding only these lines */
 export const keepLines = (root: string, lines: object[], dealId = 'd1') => {
   fs.mkdirSync(path.join(root, 'shared'), { recursive: true });
