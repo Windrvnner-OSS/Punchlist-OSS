@@ -7,7 +7,7 @@
 import { z } from 'zod';
 import { control } from '../control';
 import { expected } from '../domain/errors';
-import { fail, ok, type Result } from '../domain/result';
+import { fail, failedWith, ok, type Result } from '../domain/result';
 import type { FailureLine, FailureLog } from '../ports/failures';
 import { numberedLog, type NumberedFolder } from './numberedLog';
 
@@ -69,8 +69,7 @@ export function failureLog(local: NumberedFolder): FailureLog {
         files.append(`\n${JSON.stringify(newest)}\n`);
         return ok(undefined);
       } catch (error) {
-        const message = error instanceof Error ? error.message : String(error);
-        return fail({ kind: 'failed', message });
+        return failedWith('Could not append the failure log', error);
       }
     },
     read() {

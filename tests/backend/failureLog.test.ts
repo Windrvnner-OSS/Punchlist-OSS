@@ -109,9 +109,14 @@ describe('the failure log in its own numbered files', () => {
 
   it('reports a write the folder refuses', () => {
     const folder = memoryFolder();
-    folder.append = () => { throw new Error('The disk is full'); };
+    folder.append = () => {
+      throw new Error('The disk is full', { cause: new Error('ENOSPC: no space left on device') });
+    };
     const result = failureLog(folder as never).record(entry(1));
-    expect(result).toMatchObject({ ok: false, error: { message: expect.stringContaining('The disk is full') } });
+    expect(result).toMatchObject({
+      ok: false,
+      error: { message: 'Could not append the failure log: The disk is full: ENOSPC: no space left on device' },
+    });
   });
 });
 
