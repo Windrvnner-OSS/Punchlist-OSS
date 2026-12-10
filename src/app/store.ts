@@ -959,16 +959,20 @@ export class Store {
     if (o.keep && (r.ok || (!NOT_YET.has(r.error.kind) && r.error.kind !== 'rejected'))) for (const [id, key] of [...this.unwritten]) if (key === replyKey(input)) await this.dropOp(id);
     return r;
   }
-  /** The draft retry worker leaves held drafts for the person's version choice. */
   private readonly retryNow = {
     label: 'Retry Now',
-    run: () => {
-      for (const [requestId, reply] of [...this.stoppedReplies]) {
-        if (reply.last !== 'rejected') this.retryKeptReply(requestId);
-      }
-      this.track(this.tryWaiting(true));
-    },
+    run: () => this.track(this.replyRound.run(true, {
+      reason: 'retryNow',
+      requeue: () => this.requeueStoppedReplies(),
+    })),
   };
+
+  /** The draft retry worker leaves held drafts for the person's version choice. */
+  private requeueStoppedReplies() {
+    for (const [requestId, reply] of this.stoppedReplies) {
+      if (reply.last !== 'rejected') this.retryKeptReply(requestId);
+    }
+  }
 
   // #1739: The worker can be invoked by an admitted notice without exposing its callback to the caller.
   private keptRetryNotice() {
@@ -2312,7 +2316,10 @@ export class Store {
       this.set({ ...this.state, net: { ...this.state.net, down: false } });
       this.toast('Connected again', 'done');
       this.connected.notify();
-      this.track(this.replyRound.run(true, () => this.requeueUnreachableReplies()));
+      this.track(this.replyRound.run(true, {
+        reason: 'reconnect',
+        requeue: () => this.requeueUnreachableReplies(),
+      }));
       return;
     }
     this.requeueUnreachableReplies();

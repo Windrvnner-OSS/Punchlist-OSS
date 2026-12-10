@@ -72,6 +72,18 @@ function writesFoundQuestion(payload: string): boolean {
   });
 }
 
+function traceFoundWrites(shared: World['d']['shared'], store: Store, currentRound: () => number | undefined) {
+  const writes: { round: number | undefined; at: number }[] = [];
+  const append = shared.append;
+  shared.append = (file, payload) => {
+    if (writesFoundQuestion(payload)) {
+      writes.push({ round: currentRound(), at: store.now() });
+    }
+    append.call(shared, file, payload);
+  };
+  return writes;
+}
+
 const restartCase = '500 stopped replies and a restart with the disk still full: '
   + 'one refused write and a few journal writes, not one each';
 
@@ -89,14 +101,7 @@ it(restartCase, async () => {
   Object.assign(again.store.replyWait, { first: gap, max: gap });
   const trace = traceReplyRounds(again.store);
   const gate = gateQuestionWrite(again.repo);
-  const refused: { round: number | undefined; at: number }[] = [];
-  const append = w.d.shared.append;
-  w.d.shared.append = (file, payload) => {
-    if (writesFoundQuestion(payload)) {
-      refused.push({ round: trace.current(), at: again.store.now() });
-    }
-    append.call(w.d.shared, file, payload);
-  };
+  const refused = traceFoundWrites(w.d.shared, again.store, trace.current);
   let opsWrites = 0;
   const write = w.d.local.write.bind(w.d.local);
   w.d.local.write = (name, payload) => {
@@ -136,6 +141,41 @@ it(restartCase, async () => {
     vi.useRealTimers();
   }
 }, 180_000);
+
+it.each([1, 5])('Retry Now during a refused round starts a second round at once (%i tries)', async (tries) => {
+  limit.replyTries = tries;
+  const w = await world((i) => i === 0);
+  const stop = refuse(w.repo.shared, writesFoundQuestion, quota);
+  await stopDraftBatch(w, [w.qs()[0]]);
+  await retireDraftStore(w.store);
+  await w.repo.close();
+  vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
+  const again = open(w.d, w.local);
+  const gap = 60_000;
+  Object.assign(again.store.replyWait, { first: gap, max: gap });
+  const trace = traceReplyRounds(again.store);
+  const gate = gateQuestionWrite(again.repo);
+  const refused = traceFoundWrites(w.d.shared, again.store, trace.current);
+  try {
+    const at = again.store.now();
+    const boot = again.store.boot();
+    await vi.advanceTimersByTimeAsync(0);
+    await boot;
+    await gate.entered;
+    again.store['retryNow'].run();
+    gate.release();
+    await trace.run.mock.results[0].value;
+    expect(refused).toEqual([{ round: 1, at }, { round: 2, at }]);
+    expect(pendingApply(again)).toBe(1);
+  } finally {
+    gate.release();
+    stop();
+    await retireDraftStore(again.store);
+    await again.repo.close();
+    vi.useRealTimers();
+    limit.replyTries = 5;
+  }
+});
 
 it('a reconnect during the last refused try retries the reply immediately', async () => {
   limit.replyTries = 1;

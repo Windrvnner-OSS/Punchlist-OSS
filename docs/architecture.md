@@ -480,10 +480,11 @@ leave the target and its audit history untouched and offer no `undo`. The Store 
 If that write fails and the journal has no terminal state, the Store keeps the operation interrupted for `retry` or
 `discard`.
 
-`ReplyRound` backs off due draft replies together when a shared write is refused. A successful probe while already
-online or a Retry Now request during that round does not immediately retry the backed-off replies. An offline-to-online
-transition retries all waiting replies after the current round accounts for its tries, including replies it just
-stopped because the folder was unreachable.
+`ReplyRound` backs off due draft replies together when a shared write is refused. An explicit Retry Now starts a full
+round at once, after any active round accounts for its tries. A successful probe while already online that overlaps a
+refused round does not retry those backed-off replies before their time. An offline-to-online transition retries all
+waiting replies after the current round accounts for its tries, including replies it just stopped because the folder
+was unreachable.
 
 Each install stores its local preferences and live-operation heartbeat separately from the team's shared records.
 It keeps an ID for each shared folder (`install.json`, with a second copy), and an undo journal (`ops-<id>.json`).

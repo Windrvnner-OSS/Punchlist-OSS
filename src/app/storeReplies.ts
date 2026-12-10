@@ -36,11 +36,16 @@ function countsInRound(reply: WaitingReply, dueBy: number, open: boolean, blocke
   return (open && !blocked) || reply.due <= dueBy;
 }
 
+type ForcedReplyRound = {
+  reason: 'reconnect' | 'retryNow';
+  requeue: () => void;
+};
+
 export class ReplyRound {
   private timer: (() => void) | null = null;
   private busy = false;
   private soon = false;
-  private afterReconnect?: () => void;
+  private afterRound?: ForcedReplyRound;
 
   constructor(private readonly store: Store, private readonly hooks: ReplyHooks) {}
 
@@ -76,20 +81,19 @@ export class ReplyRound {
    * to the back and counts a try for the other due replies without writing them. A successful write opens the round
    * to every waiting reply.
    */
-  async run(all = false, requeueAfterReconnect?: () => void): Promise<void> {
+  async run(all = false, forced?: ForcedReplyRound): Promise<void> {
     if (this.store.quiescing) return;
     if (this.busy) {
-      if (requeueAfterReconnect) this.afterReconnect = requeueAfterReconnect;
-      else if (all) this.soon = true;
+      this.queueNextRound(all, forced);
       return;
     }
     this.busy = true;
     this.soon = false;
-    this.afterReconnect = undefined;
+    this.afterRound = undefined;
     this.cancelReplyTimer();
     let blocked = false;
     try {
-      requeueAfterReconnect?.();
+      forced?.requeue();
       const outcome = await this.runReplyRound(all);
       blocked = outcome.blocked;
       if (!this.store.quiescing) this.scheduleCountedReplies(outcome.counted);
@@ -99,12 +103,21 @@ export class ReplyRound {
       if (this.store.quiescing) this.deferWaitingReplies();
     }
     if (this.store.quiescing) return;
-    // #22: Requeue after accounting, including unreachable replies that just exhausted their tries.
-    if (this.afterReconnect) return this.run(true, this.afterReconnect);
+    // #22: Requeue after accounting, including replies that just exhausted their tries.
+    if (this.afterRound) return this.run(true, this.afterRound);
     if (!this.hooks.waiting.size) return;
-    // #22: A probe or Retry Now overlapping a refused write does not bypass that round’s backoff.
+    // #22: A probe overlapping a refused write does not bypass that round’s backoff.
     if (this.soon && !blocked) return this.run(true);
     this.schedule();
+  }
+
+  // #22: Retry Now already requeues every stopped reply that a reconnect would requeue.
+  private queueNextRound(all: boolean, forced?: ForcedReplyRound) {
+    if (forced) {
+      if (this.afterRound?.reason !== 'retryNow') this.afterRound = forced;
+    } else if (all) {
+      this.soon = true;
+    }
   }
 
   private async runReplyRound(all: boolean) {
