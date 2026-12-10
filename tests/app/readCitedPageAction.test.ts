@@ -1,5 +1,8 @@
 // @vitest-environment node
 // Reading a cited page is an action: it always reads the page and returns it as data (#1629).
+import { nestedCause } from '../fixtures/nestedFailure';
+import { pageKeyFor } from '../../src/app/conversations';
+import { fail, notFound } from '../../src/domain/result';
 import { describe, expect, it } from 'vitest';
 import { CATALOG } from '../fixtures/catalogEntries';
 import { ReadCitedPage } from '../../src/app/actions/readCitedPage';
@@ -118,4 +121,17 @@ describe('the read cited page action', () => {
     const result = await ReadCitedPage.run(store, { ...input, dealId: 'missing' });
     expect(result).toEqual({ ok: false, error: { kind: 'notFound', message: 'Deal not found', recordId: 'missing' } });
   });
+});
+
+it('caches the complete read failure without calling the document missing', async () => {
+  const { store, input } = await dealWithCitation();
+  const message = 'Could not read the page';
+  const failure = fail({ kind: 'failed', message, cause: nestedCause });
+  const key = pageKeyFor(input.dealId, input);
+  store.services.docs.page = async () => failure;
+  expect(await ReadCitedPage.run(store, input)).toEqual(failure);
+  expect(store.get().pages[key]).toEqual({ kind: 'failed', message: `${message} (${nestedCause})` });
+  store.services.docs.page = async () => fail(notFound('Document missing'));
+  await ReadCitedPage.run(store, input);
+  expect(store.get().pages[key]).toEqual({ kind: 'missing', message: 'Document missing' });
 });

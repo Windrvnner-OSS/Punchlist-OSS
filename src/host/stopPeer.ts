@@ -1,5 +1,5 @@
 import type { Duplex } from 'node:stream';
-import { errorChainText, fail, invalid, ok, type Result } from '../domain/result';
+import { errorText, fail, invalid, ok, type Result } from '../domain/result';
 import { catalogJson } from './catalogPeer';
 import { writeFrame, type WireFrame } from './socketFrames';
 
@@ -87,7 +87,7 @@ async function answerWaitingOn(
       if (!socket.destroyed) await answer(result);
     } catch (error) {
       // a waiting peer that is gone must not keep the others from their answers; what failed is kept
-      process.stderr.write(`A waiting host stop could not be answered: ${errorChainText(error)}\n`);
+      process.stderr.write(`A waiting host stop could not be answered: ${errorText(error)}\n`);
     }
   }
 }

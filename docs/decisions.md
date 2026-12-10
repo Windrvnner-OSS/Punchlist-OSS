@@ -65,8 +65,9 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   command and Draft all entry shows it.
 - Decision: No error is thrown away. Only UI screens, never the CLI, may show a tidier, simpler message in its place.
 - Decision: A caught error is wrapped only with `chained`, which keeps it as the `cause`; it is ignored only through
-  `expected` (the one named code or class) or `noted` (recorded in the failure log). A lint rule fails the build on a
-  catch that names no error, never uses it, or throws a new error without it, in `src`, `tests` and `scripts`.
+  `expected` (the one named code or class) or `noted` (records the full tagged diagnostic, including aggregate
+  members, #2039). A lint rule fails the build on a catch that names no error, never uses it, or throws a new error
+  without it, in `src`, `tests` and `scripts`.
 - Decision: `debug.failureLog` is on by default and keeps reported service error text verbatim on this PC for
   `punchlist failures`. The log drops the oldest entries first at `debug.failureLogBytes` (20 MB of UTF-8 by default,
   the same byte limit as the usage log) and shortens error text at code-point boundaries if one entry cannot fit.
@@ -75,8 +76,8 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - Decision: The failure log is kept in its own log file, not in preferences.json. It uses numbered files in this PC's
   local folder, rotated like the usage log.
 - A used draft, or a response taken from a conversation, keeps its label and sources only until a person changes its words.
-- Drafting quotes, word for word and with credit, a response already given to the same question, then adds what the
-  documents say. When a response is drafted, a model searches the Q&A log among questions marked Answered or
+- Drafting quotes a response already given to the same question, with credit and its exact plain words and spacing,
+  then adds what the documents say. When a response is drafted, a model searches the Q&A log among questions marked Answered or
   Closed that have a response (#1571). Before writing a new gap question, the model instead searches
   every question in the log that is not already linked to an item or finding or in two versions, whatever its
   status or response (#1961). The model sees questions by
@@ -233,7 +234,26 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - The caller sets whether a check is a quick look, so a full check asks for a citation whatever the tier models are
   (#43).
 - Code checks that every sentence of a cited answer has a citation with a document, a page or cell, and a quote,
-  or is labelled `[absent]`.
+  or is labelled `[^absent]`.
+- Decision: citation markers are `[^n]` and `[^absent]` unless followed by `:`. A citation written `[^1]:`
+  is prose and is sent back when it is the sentence's only citation (#1482, #9).
+- Decision: a numeric marker that names no source is invalid in a model draft and is sent back. A marker in a
+  person's typed text is literal, not a source reference (#1482, #2062).
+- Decision: Anything sent to a counterparty omits attached citations.
+- Decision: Q&A log cells and exports leave out attached citations, retaining literal text. An import compares the
+  cell with that plain form (#288, #2062).
+- Decision: finding detail stores citations as explicit pieces apart from literal text. A plain replacement carries no
+  active citation in that paragraph. Sources stay unchanged, and the old pieces and their source mapping remain in
+  history and Undo (#2062).
+- Decision: a based change with numeric finding citations requires the observed sources as an exact ordered prefix
+  of the current list. It binds citations only to that prefix. A plain-only edit can omit the observation (#2062).
+- Decision: memos use footnotes for present sources. If all finding sources are gone, the memo keeps the finding's
+  prose without those references (#2062).
+- Decision: Q&A drafts and responses store citations as pieces apart from literal text. A new draft quotes earlier
+  responses with credit and exact plain words and spacing. Old atoms stay with the original response and its sources.
+  A source-free draft only quotes earlier responses (#287, #288, #2062).
+- Decision: accepting a sourced draft omits absence atoms from the response only. The prior draft and its exact
+  pieces remain available in history and Undo (#2062).
 - Word (.docx, .docm, .doc, .rtf) quotes are matched word for word against the file's own text. The converter supplies
   .doc and .rtf text. These formats are confirm-only. A match confirms the quote and a miss leaves it untouched.
   The control-file switch `quotes.wordText` can use the shown page instead. Spreadsheet quotes match against the
@@ -706,6 +726,8 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 
 - The standard checks use the real backend with stand-in model services. Run the opt-in live checks when requested.
 - Use test fixtures and stand-ins for routine verification.
+- A test deadline may add its few lines to a test file already over the size limit; splitting oversized test files
+  is tracked in #2162.
 - `npm run check:all` first proves LibreOffice converts a two-sheet workbook and then requires it: its LibreOffice
   tests fail rather than skip. A plain test run still skips them without LibreOffice (#85).
 - The required GitHub checks (`check`, `cli-windows` and `pr-body-attribution`) and an adversarial review gate merging.
@@ -738,6 +760,8 @@ decisions. Beyond it, these rules apply:
   accents is saved.
 - Responses and cells of kept edits are compared character for character (#1215).
 - A file response that differs from a drafted or quoted one only in spacing is stored as the file has it and keeps its origin and sources; other words make it a person's own, with none (#1215).
+- A spacing-only edit keeps each citation atom with its preceding word. Changed words carry no active citations.
+  History and Undo retain the previous pieces and their source mapping (#1215, #288, #2062).
 - A paragraph typed into a finding's detail is trimmed; the model's paragraphs beside it stay as written. A title, name or response typed in the app is trimmed, as are a lookup key, a structural token and the one-line text sent in a prompt (#1215).
 - Keep friction low, with as few controls and steps as possible.
 - A `Co-authored-by` trailer already on `main` does not block work: the attribution check skips those commits by id and refuses every new AI co-author trailer (#877, #1560).

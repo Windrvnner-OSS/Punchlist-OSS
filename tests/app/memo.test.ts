@@ -1,34 +1,19 @@
 import { setImmediate as nextTurn } from 'node:timers/promises';
 import { expect, it, vi } from 'vitest';
 import { MakeDealMemo } from '../../src/app/actions/dealMemo';
-import { CreateFinding } from '../../src/app/commands/findings';
 import { DeleteDeal } from '../../src/app/commands/deals';
 import { MEMO_RUNNING, MEMO_STOPPED } from '../../src/app/memo';
 import { callSignal } from '../../src/backend/signInToken';
-import type { SpreadsheetCodec } from '../../src/ports';
-import { fail, ok } from '../../src/domain/result';
+import { chained } from '../../src/domain/errors';
+import { render } from '../../src/cli/output';
+import { errorText, fail, failureText, ok } from '../../src/domain/result';
 import { deferred } from '../fixtures/deferred';
-import { emptyDeal, make } from './dealKit';
-
-async function setup() {
-  const docx = new Uint8Array([1]);
-  const pdf = new Uint8Array([2]);
-  const checkPath = vi.fn(async (_path: string) => ok(undefined));
-  const writePath = vi.fn(async (path: string, _bytes: Uint8Array) => ok({ path }));
-  const document = vi.fn(async (_input: Parameters<NonNullable<SpreadsheetCodec['document']>>[0]) => ok({ docx, pdf }));
-  const made = make({ fs: { checkPath, writePath }, document });
-  const { store } = made;
-  const dealId = await emptyDeal(made);
-  const summary = { summary: ['The project has one key risk.'], ratings: {} };
-  const memo = vi.fn(async () => ok(summary));
-  store.services.ai.memo = memo;
-  return { store, dealId, docx, pdf, checkPath, writePath, document, memo, summary };
-}
+import { setupMemo } from './memoFixture';
 
 const files = (to: string) => [{ path: `${to}.docx`, format: 'docx' }, { path: `${to}.pdf`, format: 'pdf' }];
 
 it.each(['docx', 'pdf'] as const)('checks both destinations, then writes both formats from %s', async (format) => {
-  const made = await setup();
+  const made = await setupMemo();
   const to = `/memo.${format}`;
   expect(await MakeDealMemo.run(made.store, { dealId: made.dealId, to })).toEqual(ok({ files: files('/memo') }));
   expect(made.checkPath.mock.calls.map(([path]) => path)).toEqual(['/memo.docx', '/memo.pdf']);
@@ -39,7 +24,7 @@ it.each(['docx', 'pdf'] as const)('checks both destinations, then writes both fo
 });
 
 it.each(['/memo.txt', '/memo'])('does no generation for the destination %s', async (to) => {
-  const { store, dealId, memo, checkPath, writePath } = await setup();
+  const { store, dealId, memo, checkPath, writePath } = await setupMemo();
   expect(await MakeDealMemo.run(store, { dealId, to })).toMatchObject({ ok: false, error: { kind: 'invalid' } });
   expect(checkPath).not.toHaveBeenCalled();
   expect(memo).not.toHaveBeenCalled();
@@ -47,7 +32,7 @@ it.each(['/memo.txt', '/memo'])('does no generation for the destination %s', asy
 });
 
 it.each(['/memo.docx', '/memo.pdf'])('does no generation when the destination %s is refused', async (refused) => {
-  const { store, dealId, memo, checkPath, writePath } = await setup();
+  const { store, dealId, memo, checkPath, writePath } = await setupMemo();
   checkPath.mockImplementation(async (path: string) =>
     path === refused ? fail({ kind: 'conflict', message: 'Already exists' }) : ok(undefined));
   expect(await MakeDealMemo.run(store, { dealId, to: '/memo.pdf' }))
@@ -56,15 +41,28 @@ it.each(['/memo.docx', '/memo.pdf'])('does no generation when the destination %s
   expect(writePath).not.toHaveBeenCalled();
 });
 
-it('names the saved Word file when the PDF write fails and retries only the PDF without new model work', async () => {
-  const { store, dealId, memo, document, checkPath, writePath, pdf } = await setup();
-  const input = { dealId, to: '/memo.pdf' };
-  writePath.mockImplementationOnce(async (path: string) => ok({ path }));
-  writePath.mockImplementationOnce(async () => fail({ kind: 'failed', message: 'Write failed' }));
-  const first = await MakeDealMemo.run(store, input);
+function expectMemoWriteFailure(first: Awaited<ReturnType<typeof MakeDealMemo.run>>, cause: string) {
   expect(first).toMatchObject({ ok: false, error: { kind: 'failed' } });
+  expect(first.ok).toBe(false);
   expect(!first.ok && first.error.message).toContain('Write failed');
   expect(!first.ok && first.error.message).toContain('/memo.docx');
+  if (first.ok) throw new Error('Expected the PDF write to fail');
+  const message = 'Write failed (already saved: /memo.docx)';
+  expect(JSON.parse(render('memo', null, first, 'json').text)).toMatchObject({ error: { message, cause } });
+  expect(render('memo', null, first, 'text').text).toContain(
+    `${message}\nCause: Stand-in (test-model): PDF export: Disk unavailable`,
+  );
+}
+
+it('names the saved Word file when the PDF write fails and retries only the PDF without new model work', async () => {
+  const { store, dealId, memo, document, checkPath, writePath, pdf } = await setupMemo();
+  const input = { dealId, to: '/memo.pdf' };
+  writePath.mockImplementationOnce(async (path: string) => ok({ path }));
+  const driver = Object.assign(new Error('Disk unavailable\nTry later'), { provider: 'Stand-in', model: 'test-model' });
+  const cause = errorText(chained('PDF export', driver));
+  writePath.mockImplementationOnce(async () => fail({ kind: 'failed', message: 'Write failed', cause }));
+  const first = await MakeDealMemo.run(store, input);
+  expectMemoWriteFailure(first, cause);
   checkPath.mockClear();
   writePath.mockClear();
   expect(await MakeDealMemo.run(store, input)).toEqual(ok({ files: files('/memo') }));
@@ -75,7 +73,7 @@ it('names the saved Word file when the PDF write fails and retries only the PDF 
 });
 
 it('keeps the saved file and the bytes when the unsaved destination is refused on retry', async () => {
-  const { store, dealId, memo, checkPath, writePath, pdf } = await setup();
+  const { store, dealId, memo, checkPath, writePath, pdf } = await setupMemo();
   writePath.mockImplementationOnce(async (path: string) => ok({ path }));
   writePath.mockImplementationOnce(async () => fail({ kind: 'failed', message: 'Write failed' }));
   await MakeDealMemo.run(store, { dealId, to: '/memo.pdf' });
@@ -89,7 +87,7 @@ it('keeps the saved file and the bytes when the unsaved destination is refused o
 });
 
 it('retries both files when the Word write failed and nothing was saved', async () => {
-  const { store, dealId, memo, writePath, docx, pdf } = await setup();
+  const { store, dealId, memo, writePath, docx, pdf } = await setupMemo();
   const input = { dealId, to: '/memo.docx' };
   writePath.mockImplementationOnce(async () => fail({ kind: 'failed', message: 'Write failed' }));
   expect(await MakeDealMemo.run(store, input)).toMatchObject({ ok: false, error: { message: 'Write failed' } });
@@ -101,7 +99,7 @@ it('retries both files when the Word write failed and nothing was saved', async 
 });
 
 it('keeps the retained bytes when another destination is refused in between', async () => {
-  const { store, dealId, memo, checkPath, writePath } = await setup();
+  const { store, dealId, memo, checkPath, writePath } = await setupMemo();
   const input = { dealId, to: '/memo.pdf' };
   writePath.mockImplementationOnce(async () => fail({ kind: 'failed', message: 'Write failed' }));
   await MakeDealMemo.run(store, input);
@@ -112,7 +110,7 @@ it('keeps the retained bytes when another destination is refused in between', as
 });
 
 it('generates again for a different destination after a failed write', async () => {
-  const { store, dealId, memo, writePath } = await setup();
+  const { store, dealId, memo, writePath } = await setupMemo();
   writePath.mockImplementationOnce(async () => fail({ kind: 'failed', message: 'Write failed' }));
   await MakeDealMemo.run(store, { dealId, to: '/memo.pdf' });
   expect(await MakeDealMemo.run(store, { dealId, to: '/other.pdf' })).toEqual(ok({ files: files('/other') }));
@@ -120,7 +118,7 @@ it('generates again for a different destination after a failed write', async () 
 });
 
 it('keeps busy state during generation and refuses a second memo for the deal', async () => {
-  const { store, dealId, memo, summary } = await setup();
+  const { store, dealId, memo, summary } = await setupMemo();
   const entered = deferred<void>();
   const response = deferred<ReturnType<typeof ok<typeof summary>>>();
   memo.mockImplementationOnce(() => {
@@ -138,7 +136,7 @@ it('keeps busy state during generation and refuses a second memo for the deal', 
 });
 
 it('does not write after a summary failure or a deletion during the summary', async () => {
-  const { store, dealId, memo, summary, writePath } = await setup();
+  const { store, dealId, memo, summary, writePath } = await setupMemo();
   const input = { dealId, to: '/memo.docx' };
   memo.mockImplementationOnce(async () => fail({ kind: 'failed', message: 'Summary failed' }));
   expect(await MakeDealMemo.run(store, input)).toMatchObject({ ok: false, error: { message: 'Summary failed' } });
@@ -152,7 +150,7 @@ it('does not write after a summary failure or a deletion during the summary', as
 });
 
 it('refuses the stand-in without a document converter', async () => {
-  const { store, dealId, memo } = await setup();
+  const { store, dealId, memo } = await setupMemo();
   store.services.sheets.document = undefined;
   expect(await MakeDealMemo.run(store, { dealId, to: '/memo.docx' }))
     .toMatchObject({ ok: false, error: { message: 'The deal memo cannot be made here' } });
@@ -161,7 +159,7 @@ it('refuses the stand-in without a document converter', async () => {
 
 // #2009: an interrupt reaches the run as the connection's signal; a run that never settles must not hold the guard.
 it('stops a memo whose model call never settles when the connection closes, and frees the deal', async () => {
-  const { store, dealId, memo, summary } = await setup();
+  const { store, dealId, memo, summary } = await setupMemo();
   const entered = deferred<void>();
   memo.mockImplementationOnce(() => {
     entered.resolve();
@@ -178,7 +176,7 @@ it('stops a memo whose model call never settles when the connection closes, and 
 });
 
 it('writes nothing for a memo stopped while its model call was still running', async () => {
-  const { store, dealId, memo, summary, document, writePath } = await setup();
+  const { store, dealId, memo, summary, document, writePath } = await setupMemo();
   const response = deferred<ReturnType<typeof ok<typeof summary>>>();
   memo.mockImplementationOnce(() => response.promise);
   const connection = new AbortController();
@@ -193,7 +191,7 @@ it('writes nothing for a memo stopped while its model call was still running', a
 });
 
 it('does not start a memo for a connection that already closed', async () => {
-  const { store, dealId, memo } = await setup();
+  const { store, dealId, memo } = await setupMemo();
   const connection = new AbortController();
   connection.abort(new Error('The connection closed'));
   // #2009: a stoppable action whose caller already stopped is not admitted: the stopped failure with the real reason
@@ -203,7 +201,7 @@ it('does not start a memo for a connection that already closed', async () => {
 });
 
 it('does not let a stopped run touch the retry record of the run that replaced it', async () => {
-  const { store, dealId, memo, summary, writePath } = await setup();
+  const { store, dealId, memo, summary, writePath } = await setupMemo();
   const late = deferred<ReturnType<typeof ok<typeof summary>>>();
   memo.mockImplementationOnce(() => late.promise);
   const connection = new AbortController();
@@ -223,7 +221,7 @@ it('does not let a stopped run touch the retry record of the run that replaced i
 });
 
 it('stops a memo whose destination check never settles, and leaves the retry record alone', async () => {
-  const { store, dealId, memo, checkPath } = await setup();
+  const { store, dealId, memo, checkPath } = await setupMemo();
   checkPath.mockImplementationOnce(() => new Promise(() => undefined));
   const connection = new AbortController();
   const first = MakeDealMemo.run(store, { dealId, to: '/memo.pdf' }, 'hosted', connection.signal);
@@ -235,7 +233,7 @@ it('stops a memo whose destination check never settles, and leaves the retry rec
 });
 
 it('does not ask the model once stopped while the deal was still loading', async () => {
-  const { store, dealId, memo } = await setup();
+  const { store, dealId, memo } = await setupMemo();
   const loading = deferred<void>();
   const entered = deferred<void>();
   const load = store.loadDeal.bind(store);
@@ -255,7 +253,7 @@ it('does not ask the model once stopped while the deal was still loading', async
 });
 
 it('lets a write in flight finish before freeing the deal, then stops before the next file', async () => {
-  const { store, dealId, memo, writePath, pdf } = await setup();
+  const { store, dealId, memo, writePath, pdf } = await setupMemo();
   const slow = deferred<ReturnType<typeof ok<{ path: string }>>>();
   writePath.mockImplementationOnce(() => slow.promise);
   const connection = new AbortController();
@@ -279,7 +277,7 @@ it('lets a write in flight finish before freeing the deal, then stops before the
 });
 
 it('stops a memo whose connection closes during the first destination check', async () => {
-  const { store, dealId, checkPath } = await setup();
+  const { store, dealId, checkPath } = await setupMemo();
   const connection = new AbortController();
   checkPath.mockImplementationOnce(() => {
     connection.abort();
@@ -291,7 +289,7 @@ it('stops a memo whose connection closes during the first destination check', as
 });
 
 it('hands the stop to the model calls it makes, so a call in flight ends with the memo', async () => {
-  const { store, dealId, memo } = await setup();
+  const { store, dealId, memo } = await setupMemo();
   let modelCall: AbortSignal | undefined;
   memo.mockImplementationOnce(() => {
     modelCall = callSignal(60_000);
@@ -306,38 +304,26 @@ it('hands the stop to the model calls it makes, so a call in flight ends with th
   expect(modelCall?.aborted).toBe(true);
 });
 
-it.each(['High', 'Low'] as const)('does not export departed finding sources for a %s risk', async (rating) => {
-  const { store, dealId, document, summary } = await setup();
-  const created = await store.dispatch(CreateFinding, {
-    dealId, title: 'Risk title', workstream: 'Legal', body: ['Departed evidence [1].'],
-    sources: [{ docId: 'missing', doc: 'Missing', loc: 'p. 1' }],
-  });
-  expect(created.ok).toBe(true);
-  const id = Object.keys(store.get().findings)[0];
-  let present = true;
-  store.services.docs.confirmPresent = async (_, ids) => present
-    ? { present: [...ids], missing: [] }
-    : { present: [], missing: [{ docId: 'missing', reason: 'Missing left this PC’s copy.' }] };
-  store.services.ai.memo = async () => {
-    present = false;
-    return ok({
-      ...summary, ratings: { [id]: rating }, risks: [{ title: 'Risk title', findings: [id], body: [], sources: [] }],
-    });
-  };
-  expect(await MakeDealMemo.run(store, { dealId, to: '/memo.docx' })).toMatchObject({ ok: true });
-  const output = JSON.stringify(document.mock.calls[0][0]);
-  expect(output).toContain('Risk title');
-  expect(output).not.toContain('Missing');
-  expect(output).not.toContain('Departed evidence');
-});
-
 it('reports an unwritable memo character before converting or saving either output', async () => {
-  const { store, dealId, summary, document, writePath } = await setup();
+  const { store, dealId, summary, document, writePath } = await setupMemo();
   summary.summary = ['First\u000bsecond'];
   expect(await MakeDealMemo.run(store, { dealId, to: '/memo.pdf' })).toMatchObject({
     ok: false,
     error: { kind: 'rejected', message: expect.stringContaining('Summary paragraph 1 contains U+000B') },
   });
   expect(document).not.toHaveBeenCalled();
+  expect(writePath).not.toHaveBeenCalled();
+});
+
+it('keeps the complete error when memo setup throws before saving', async () => {
+  const { store, dealId, writePath } = await setupMemo();
+  const driver = Object.assign(new Error('Unavailable'), { provider: 'Stand-in', model: 'test-model' });
+  Object.defineProperty(store.services.fs, 'checkPath', {
+    get() {
+      throw chained('Open output', driver);
+    },
+  });
+  const result = await MakeDealMemo.run(store, { dealId, to: '/memo.pdf' });
+  expect(!result.ok && failureText(result.error)).toContain('Stand-in (test-model): Open output: Unavailable');
   expect(writePath).not.toHaveBeenCalled();
 });

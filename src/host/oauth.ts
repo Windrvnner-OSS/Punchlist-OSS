@@ -5,7 +5,7 @@ import { once } from 'node:events';
 import type { AddressInfo } from 'node:net';
 import { control } from '../control';
 import { isKind, chained, expected, whenSettled, withoutSecrets } from '../domain/errors';
-import { errorChainText } from '../domain/result';
+import { errorText } from '../domain/result';
 import { sha256 } from '../domain/sha256';
 import { accessToken } from './accessToken';
 import type { Credential } from '../backend/signInToken';
@@ -63,7 +63,7 @@ export function parsedReply<T>(text: string, what: string, secrets: (string | un
   } catch (error) {
     expected(error, SyntaxError);
     const known = secrets.filter((secret): secret is string => !!secret);
-    const said = withoutSecrets(errorChainText(error), known);
+    const said = withoutSecrets(errorText(error), known);
     throw chained(`${what} sent a reply that is not JSON`, new SyntaxError(said));
   }
 }

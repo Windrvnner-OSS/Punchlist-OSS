@@ -6,7 +6,7 @@ import { MessageChannel, type MessagePort, Worker } from 'node:worker_threads';
 import { control, type Control } from '../control';
 import type { MeaningModel } from '../domain/meaningSearch';
 import type { MeaningCoverage, MeaningRanking, MeaningSearch } from '../backend/meaningSearch';
-import { errorChainTextWithModel, fail } from '../domain/result';
+import { errorText, fail } from '../domain/result';
 
 export interface MeaningWorkerOptions {
   localPath: string;
@@ -257,7 +257,7 @@ export function startMeaningWorker(options: MeaningWorkerOptions, spawn = spawnW
       } catch (error) {
         const total = new Set(docIds).size;
         return {
-          result: fail({ kind: 'failed', message: errorChainTextWithModel(error) }),
+          result: fail({ kind: 'failed', message: errorText(error) }),
           status: { serving: null, indexed: 0, total, unembedded: total },
         };
       }

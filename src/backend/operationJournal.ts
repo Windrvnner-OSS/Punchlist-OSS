@@ -1,5 +1,5 @@
 import { CURRENT_SCHEMA, Envelope, schemaOf, type Operation } from '../domain/model';
-import { errorChainText, failedAs, fail, ok, type Failure, type Result } from '../domain/result';
+import { errorText, failedAs, fail, ok, type Failure, type Result } from '../domain/result';
 import type { Loaded, Transaction } from '../ports';
 import type { Folder } from './folder';
 import { CHANGED, full, NEWER } from './repositoryFailures';
@@ -182,7 +182,7 @@ export class Journal {
     } catch (error) {
       return full(error)
         ? failedAs('storageFull', 'The disk is full', error)
-        : fail({ kind: 'failed', message: errorChainText(error) });
+        : fail({ kind: 'failed', message: errorText(error) });
     }
     this.last = { text, map };
     return ok(undefined);

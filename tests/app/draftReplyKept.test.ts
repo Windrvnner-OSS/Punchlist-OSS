@@ -1,3 +1,4 @@
+import { chained } from '../../src/domain/errors';
 /**
  * A draft's reply is never dropped without a word. When it cannot be written, because changes from other PCs
  * keep reaching the folder first or the folder cannot be written, it waits and is written as soon as it can be: the draft
@@ -18,6 +19,9 @@ import { ImportQuestions } from '../../src/app/commands/importQuestions';
 import { MemoryLocal } from '../adapters/local';
 import { runDraftAll } from '../../src/app/actions/draftAll';
 import type { Question } from '../../src/domain/model';
+import { processTimeout } from '../deadlines';
+
+vi.setConfig({ testTimeout: processTimeout });
 
 const settle = () => new Promise((r) => setTimeout(r, 0));
 const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -35,13 +39,13 @@ async function seedQuestions(store: Store, dealId: string, rows: DraftRows) {
   const actor = store.get().user?.name ?? 'Unknown';
   const context = { at, actor, firm: FIRM, opId, ids, commands: store.commands };
   const planned = ImportQuestions.plan(store.get(), input, context);
-  if (!planned.ok) throw new Error(planned.error.message);
+  if (!planned.ok) throw chained(planned.error.message, planned.error);
   const { upserts, index } = planned.value;
   const seeded = await store.services.repo.transaction({
     writes: upserts.map(({ kind, record, expectedRev }) => ({ kind, id: record.id, data: record, expectedRev })),
     index,
   });
-  if (!seeded.ok) throw new Error(seeded.error.message);
+  if (!seeded.ok) throw chained(seeded.error.message, seeded.error);
   await store.retryDeal(dealId);
 }
 

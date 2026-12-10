@@ -4,14 +4,14 @@
  * stays an outage, kept and logged.
  */
 import { SERVICE } from '../control';
-import { errorChainText } from '../domain/result';
+import { errorText } from '../domain/result';
 
 /** A call the stop ended: the service not reached, marked as the stop's. */
 export type StopCut = Error & { code: 'unreachable'; stopCut: true };
 
 /** The error a wait throws when the stop ends it: the stop's reason, with what the call said (`cause`) where known. */
 export function stopCut(cause: unknown, reason: unknown): StopCut {
-  const message = `${SERVICE} could not be reached: ${errorChainText(reason)}`;
+  const message = `${SERVICE} could not be reached: ${errorText(reason)}`;
   const error = new Error(message, cause === undefined ? {} : { cause });
   return Object.assign(error, { code: 'unreachable' as const, stopCut: true as const });
 }

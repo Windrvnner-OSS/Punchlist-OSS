@@ -6,7 +6,7 @@ import { importHandle } from '../checklistImportUndo';
 import type { Store } from '../store';
 import type { ActionOutcome } from '../dispatchCatalog';
 import { applyChecklist, PreviewChecklistImport } from './checklistImport';
-import { NOT_IN_PREVIEW, pagedPreview } from './importParts';
+import { pagedPreview } from './importParts';
 import { pageField } from './reads';
 
 const previewHandle = z.string().min(1).describe('The handle returned by the checklist preview');
@@ -98,7 +98,7 @@ async function applyHeldChecklist(store: Store, input: ApplyRequest, held: Revie
   const selection = { layer, name, items, file, rewords, revisions, remove, useReword };
   const applied = await applyChecklist(store, selection, live);
   if (!applied.ok) {
-    if (applied.error.message !== NOT_IN_PREVIEW) return applied;
+    if (applied.error.kind !== 'rejected' || applied.error.reason !== 'notInPreview') return applied;
     const range = `Item positions run from 0 to ${items.length - 1}.`;
     const choices = 'Pass positions with --remove, or use --use-reword for positions with suggested wording.';
     return fail(rejected(`${range} ${choices}`));

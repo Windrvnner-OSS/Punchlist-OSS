@@ -17,18 +17,18 @@ it('keeps what the service said beside an unreachable failure and a failed one',
 });
 
 it.each([
-  { code: 'unreachable', reason: 'quota' },
-  { code: 'unreachable', signedOut: true },
-  { code: 'spent' },
-])('preserves nested provider text in the display message for %j', (fields) => {
+  { fields: { code: 'unreachable', reason: 'quota' }, structured: true },
+  { fields: { code: 'unreachable', signedOut: true }, structured: false },
+  { fields: { code: 'spent' }, structured: false },
+])('preserves nested provider text in the display message for $fields', ({ fields, structured }) => {
   const diagnostic = new Error('HTTP 429: provider diagnostic.');
   const error = namedFailure(Object.assign(new Error('Request failed', { cause: diagnostic }), fields), 'm-1');
-  expect(failure(error, 'Failed')).toMatchObject({
-    error: {
-      message: 'Request failed: HTTP 429: provider diagnostic.',
-      cause: 'claude (m-1): Request failed: HTTP 429: provider diagnostic.',
-    },
-  });
+  const result = failure(error, 'Failed');
+  const message = 'claude (m-1): Request failed: HTTP 429: provider diagnostic.';
+  expect(result).toMatchObject({ error: { message } });
+  if (structured) {
+    expect(result).toMatchObject({ error: { cause: message } });
+  }
 });
 
 it('names the provider and model id beside what the service said', () => {
@@ -43,7 +43,7 @@ it('keeps the first provider and model that named an error, and wraps a thrown s
   const once = namedFailure(new Error('x'), 'first-model');
   expect(namedFailure(once, 'second-model')).toBe(once);
   const wrapped = namedFailure('plain text', 'a-model');
-  const cause = expect.stringMatching(/\(a-model\): plain text$/);
+  const cause = expect.stringMatching(/\(a-model\): The model call failed: plain text$/);
   expect(failure(wrapped, 'Failed')).toMatchObject({ error: { cause } });
 });
 
@@ -83,7 +83,7 @@ it('names a frozen error that carries only a model, and follows a cause through 
   const frozen = Object.freeze(Object.assign(nested, { model: 'its-own' }));
   const named = namedFailure(frozen, 'a-model');
   expect(named).toMatchObject({ model: 'its-own', provider: expect.any(String) });
-  const cause = expect.stringMatching(/\(its-own\): outer: inner: root$/);
+  const cause = expect.stringMatching(/\(its-own\): The model call failed: outer: inner: root$/);
   expect(failure(named, 'Failed')).toMatchObject({ error: { cause } });
 });
 
@@ -94,7 +94,7 @@ it('says on stderr why the failure log could not be written, beside what failed'
   const refusing = { record: () => refused, read: () => [] };
   keepFailure(refusing as never, 'draft', 'q_1', new Error('HTTP 500'), '2026-12-07T10:00:00Z');
   spy.mockRestore();
-  expect(written.join('\n')).toContain('Log write failed / EIO: log diagnostic');
+  expect(written.join('\n')).toContain('Log write failed (EIO: log diagnostic)');
   expect(written.join('\n')).toContain('HTTP 500');
 });
 
@@ -119,7 +119,7 @@ it('never half tags an error whose model field cannot be written, however often 
   const second = namedFailure(first, 'b-model');
   expect(fixed).not.toHaveProperty('provider');
   expect(second).toBe(first);
-  expect(causeOf(second)).toMatch(/\(a-model\): wire error$/);
+  expect(causeOf(second)).toMatch(/\(a-model\): The model call failed: wire error$/);
 });
 
 it('names an error whose inherited model field is read-only, keeping that model', () => {
@@ -187,8 +187,12 @@ it('retains the exact spend-cap message and model through a failed read rebuilt 
   const message = 'Budget reached. Resets at 00:00 UTC.';
   const original = Object.freeze(Object.assign(new Error(message), { code: 'unreachable', reason: 'quota' }));
   const result = failure(namedFailure(original, 'fast-model'), 'No reply');
-  expect(result).toMatchObject({ error: { kind: 'unreachable', reason: 'quota', message,
-    cause: expect.stringContaining(`(fast-model): ${message}`),
-  } });
-  expect(() => resultValue(result)).toThrow(expect.objectContaining({ message, reason: 'quota' }));
+  const diagnostic = `claude (fast-model): The model call failed: ${message}`;
+  expect(result).toEqual({
+    ok: false,
+    error: { kind: 'unreachable', reason: 'quota', message: diagnostic, cause: diagnostic },
+  });
+  expect(() => resultValue(result)).toThrow(expect.objectContaining({
+    message: diagnostic, cause: diagnostic, reason: 'quota',
+  }));
 });

@@ -13,7 +13,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { control } from '../control';
 import { chained, whenSettled } from '../domain/errors';
-import { errorChainText } from '../domain/result';
+import { errorText } from '../domain/result';
 import { parseCsvPaced, type Sheet, type SheetEdit } from '../domain/sheets';
 import type { ChangeList, Converter, ConvertInfo } from './convert';
 import { CSV_TEXT_SLICE, nextTurn } from './csvPacing';
@@ -101,7 +101,7 @@ function openSession(soffice: string, timeoutMs: number, profile: string): Sessi
     // cannot be ended, both reasons are kept
     await endLeftovers(folder).catch((leftover: unknown) => {
       unconfirmed = true;
-      throw chained(errorChainText(leftover), error);
+      throw chained(errorText(leftover), error);
     });
     throw error;
   });

@@ -1,4 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
+import { errorText } from '../../src/domain/result';
 import { openSystemBrowser } from '../../src/host/openSystemBrowser';
 
 const { execFile } = vi.hoisted(() => ({ execFile: vi.fn() }));
@@ -38,9 +39,9 @@ it('keeps the launcher\'s own error but never repeats the authorization URL', as
   execFile.mockImplementation((_file, _args, _options, done) => done(failure));
   const error = (await openSystemBrowser(address).catch((caught: Error) => caught)) as Error;
   const redacted = 'Command failed: xdg-open [address]\nxdg-open: no method available';
-  expect(error.message).toBe(`The system browser could not be opened: ${redacted}`);
+  expect(errorText(error)).toBe(`The system browser could not be opened: ${redacted}`);
   expect(error.cause).toMatchObject({ message: redacted, code: 'ENOENT' });
-  expect(JSON.stringify([error.message, (error.cause as Error).message])).not.toContain(address);
+  expect(errorText(error)).not.toContain(address);
 });
 
 it('keeps nested launcher diagnostics and redacts the authorization URL from the whole chain', async () => {
@@ -49,7 +50,7 @@ it('keeps nested launcher diagnostics and redacts the authorization URL from the
   execFile.mockImplementation((_file, _args, _options, done) => done(failure));
 
   await expect(openSystemBrowser(address)).rejects.toMatchObject({
-    message: 'The system browser could not be opened: launcher refused',
+    message: 'The system browser could not be opened',
     cause: { message: 'launcher refused: opener could not read [address]' },
   });
 });

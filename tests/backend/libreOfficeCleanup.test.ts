@@ -5,7 +5,7 @@ import { expect, it, vi } from 'vitest';
 import { libreOfficeConverter } from '../../src/backend/libreOfficeConverter';
 import * as profile from '../../src/backend/libreOfficeProfile';
 import * as office from '../../src/backend/officeProcess';
-import { errorChainText } from '../../src/domain/result';
+import { errorText } from '../../src/domain/result';
 
 it('keeps the failed run and its fields when cleaning up remaining processes also fails', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'punchlist-office-cleanup-'));
@@ -22,7 +22,7 @@ it('keeps the failed run and its fields when cleaning up remaining processes als
       status: 23,
       cause: { message: 'The conversion was refused', code: 'EIO', status: 23 },
     });
-    await expect(result.catch(errorChainText)).resolves.toBe(
+    await expect(result.catch(errorText)).resolves.toBe(
       'The leftover process could not be ended: Permission denied: The conversion was refused',
     );
   } finally {

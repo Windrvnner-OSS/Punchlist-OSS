@@ -10,6 +10,9 @@ import { pageTextReader } from '../../src/backend/pageText';
 import type { Sheet } from '../../src/domain/sheets';
 import { installErrorNotes, type ErrorNote } from '../../src/ports/errorNotes';
 import { deferred } from '../fixtures/deferred';
+import { processTimeout } from '../deadlines';
+
+vi.setConfig({ testTimeout: processTimeout });
 
 vi.mock('../../src/control', async (importOriginal) => {
   const original = await importOriginal<typeof import('../../src/control')>();

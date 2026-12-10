@@ -1,4 +1,4 @@
-import { errorChainText, fail, failedWith, ok, type Result } from '../domain/result';
+import { fail, failedWith, ok, type Result } from '../domain/result';
 import { settled } from './settled';
 import type { Store } from './store';
 
@@ -19,9 +19,8 @@ export async function openImportFile(store: Store, source: ImportSource, what?: 
       ? settled(() => files.readPath!(source))
       : fail({ kind: 'rejected', message: 'This backend cannot read an import by path' });
   }
-  try {
-    return ok({ name: source.name, bytes: new Uint8Array(await source.arrayBuffer()) });
-  } catch (error) {
-    return what ? failedWith(what, error) : fail({ kind: 'failed', message: errorChainText(error) });
-  }
+  return settled(
+    async () => ok({ name: source.name, bytes: new Uint8Array(await source.arrayBuffer()) }),
+    what ? (error) => failedWith(what, error) : undefined,
+  );
 }

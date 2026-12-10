@@ -17,7 +17,7 @@ import type { ImportTable } from './transfer';
 import type { Store } from './store';
 import { settled } from './settled';
 import { importSourceName, openImportFile, type ImportSource } from './importFile';
-import { errorChainText, ok, fail, type Result } from '../domain/result';
+import { errorText, ok, fail, type Result } from '../domain/result';
 
 /** `cellRows`: the numbers of the lines built from cells, the only lines read as cell rows (domain/listRead) */
 export async function readList(
@@ -88,7 +88,7 @@ async function checklistText(store: Store, file: { name: string; bytes: Uint8Arr
     try {
       return ok(decodeText(file.bytes));
     } catch (error) {
-      return fail({ kind: 'invalid', message: errorChainText(error) });
+      return fail({ kind: 'invalid', message: errorText(error) });
     }
   }
   const sheets = store.services.sheets;

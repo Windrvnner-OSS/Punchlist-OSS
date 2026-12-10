@@ -1,6 +1,6 @@
 import { currentStopSignal, runStoppable } from './signInToken';
 import { endedForStop, markCut, stopCut } from './stopCut';
-import { errorChainText, fail, type Result } from '../domain/result';
+import { errorText, fail, type Result } from '../domain/result';
 
 export { isStopCut, stopCut } from './stopCut';
 
@@ -9,7 +9,7 @@ export { isStopCut, stopCut } from './stopCut';
  * the cut call or any other failure said. Its reason marks it as the stop's, so a caller never reads its words for it.
  */
 export const stoppedFailure = (reason: unknown, cause?: string): Result<never> =>
-  fail({ kind: 'failed', reason: 'stopped', message: errorChainText(reason), ...(cause ? { cause } : {}) });
+  fail({ kind: 'failed', reason: 'stopped', message: errorText(reason), ...(cause ? { cause } : {}) });
 
 /** The stopped failure when the request this code serves has been stopped, else nothing (#2009). */
 export function stoppedNow(): Result<never> | undefined {
@@ -59,6 +59,7 @@ export function onStop(signal: AbortSignal | undefined, stop: () => void): () =>
 export function cutByStop(result: Result<unknown>): { reason: unknown } | undefined {
   if (result.ok || result.error.kind !== 'unreachable' || result.error.reason !== 'stopped') return undefined;
   const stop = currentStopSignal();
+  // biome-ignore lint/plugin: render-error allowance, area PR 10
   return { reason: stop?.aborted ? stop.reason : (result.error.cause ?? result.error.message) };
 }
 
@@ -69,6 +70,7 @@ export function cutByStop(result: Result<unknown>): { reason: unknown } | undefi
 export function stopNotOutage<T>(result: Result<T>): Result<T> {
   const stop = cutByStop(result);
   if (!stop || result.ok || result.error.kind !== 'unreachable') return result;
+  // biome-ignore lint/plugin: render-error allowance, area PR 10
   return stoppedFailure(stop.reason, result.error.cause ?? result.error.message);
 }
 

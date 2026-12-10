@@ -2,7 +2,7 @@ import { on } from 'node:events';
 import { type MessagePort, parentPort } from 'node:worker_threads';
 import { openMeaningIndex } from '../backend/meaningIndex';
 import type { MeaningEncoder, MeaningSearch } from '../backend/meaningSearch';
-import { errorChainTextWithModel } from '../domain/result';
+import { errorText } from '../domain/result';
 import type { MeaningReply, MeaningRequest, MeaningWorkerOptions } from './meaningWorkerClient';
 
 async function* receiveBatches(port: MessagePort): AsyncIterable<readonly string[]> {
@@ -51,7 +51,7 @@ export function serveMeaningWorker(options: MeaningWorkerOptions, encoder: Meani
     try {
       reply({ id, value: await handle(search, request) });
     } catch (error) {
-      reply({ id, error: errorChainTextWithModel(error) });
+      reply({ id, error: errorText(error) });
     } finally {
       if (request.kind === 'close') port.close();
     }

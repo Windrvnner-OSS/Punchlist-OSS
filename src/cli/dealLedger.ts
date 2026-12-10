@@ -1,6 +1,6 @@
-import { isKind } from '../domain/errors';
+import { expected, isKind } from '../domain/errors';
 import { maxOf } from '../domain/extrema';
-import { failedAs, fail, invalid, ok, type Result } from '../domain/result';
+import { failedAs, fail, failedWith, invalid, ok, type Result } from '../domain/result';
 import type { NumberedDeal } from './current';
 
 /** The part of the app's `nodeFolder` the ledger uses: list, read, and publish a whole file once under a name. */
@@ -49,7 +49,7 @@ export function numberDeals(folder: LedgerFolder, listed: readonly NumberedDeal[
     try {
       ledger = latest(folder);
     } catch (error) {
-      return failedAs('invalid', 'deal numbers could not be read', error);
+      return failedWith('deal numbers could not be read', error);
     }
     if (!ledger.ok) return ledger;
     const added = listed.filter((deal) => !ledger.value.ids.includes(deal.id)).map((deal) => deal.id);
@@ -58,8 +58,11 @@ export function numberDeals(folder: LedgerFolder, listed: readonly NumberedDeal[
       try {
         folder.publishExclusive(nameOf(ledger.value.generation + 1), JSON.stringify(order));
       } catch (error) {
-        if (isKind(error, 'EEXIST')) continue;
-        return failedAs('invalid', 'deal numbers could not be saved', error);
+        if (isKind(error, 'EEXIST')) {
+          expected(error, 'EEXIST');
+          continue;
+        }
+        return failedWith('deal numbers could not be saved', error);
       }
     }
     const numbered = listed.map((deal) => ({ ...deal, number: order.indexOf(deal.id) + 1 }));

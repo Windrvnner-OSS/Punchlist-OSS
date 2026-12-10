@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { basename } from 'node:path';
-import { errorChainText, fail, ok, type Result } from '../domain/result';
+import { errorText, fail, ok, type Result } from '../domain/result';
 import type { HostConnection } from './connect';
 import type { FileGrant } from './fileGrants';
 
@@ -12,7 +12,7 @@ export async function stageFileAtPath(
   try {
     bytes = await readFile(path);
   } catch (error) {
-    return fail({ kind: 'failed', message: errorChainText(error) });
+    return fail({ kind: 'failed', message: errorText(error) });
   }
   const name = basename(path);
   const staged = await client.catalog.stageFile({ name, bytes });

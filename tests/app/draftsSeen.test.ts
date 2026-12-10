@@ -26,12 +26,12 @@ describe('seenSince', () => {
     expect(seenSince(local, DEAL, ['a'], 3_000).get('a')).toBe(3_000);
   });
 
-  it('a local store that cannot be read or written still gives every draft its time', () => {
+  it('a local store that cannot be read reports the failure instead of inventing a time', () => {
     const broken: LocalStore = {
       read: () => { throw new Error('unreadable'); },
       write: () => { throw new Error('full'); },
     };
-    expect([...seenSince(broken, DEAL, ['a'], 7_000)]).toEqual([['a', 7_000]]);
+    expect(() => seenSince(broken, DEAL, ['a'], 7_000)).toThrow('unreadable');
   });
 
   it('300 drafts pending elsewhere are written once, then not again while nothing changes', () => {

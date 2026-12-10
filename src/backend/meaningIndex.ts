@@ -1,7 +1,7 @@
 import path from 'node:path';
 import { isKind } from '../domain/errors';
 import type { MeaningIndexStatus, MeaningModel } from '../domain/meaningSearch';
-import { errorChainTextWithModel, fail, ok } from '../domain/result';
+import { errorText, fail, ok } from '../domain/result';
 import { type MeaningFile, openMeaningFile } from './meaningFile';
 import { meaningModelSpec } from './meaningModels';
 import { scoreMeaning } from './meaningScores';
@@ -285,7 +285,7 @@ class LocalMeaningIndex implements MeaningSearch {
     } catch (error) {
       const missingModel = isKind(error, 'missingModel');
       return {
-        result: fail({ kind: 'failed', message: errorChainTextWithModel(error) }),
+        result: fail({ kind: 'failed', message: errorText(error) }),
         status,
         ...(missingModel && { missingModel }),
       };
