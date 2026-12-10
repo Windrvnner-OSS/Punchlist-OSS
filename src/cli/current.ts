@@ -1,8 +1,9 @@
-import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { dealsMatchingReference } from '../app/dealReference';
+import { readLocalDataFile } from '../backend/localDataFile';
+import { noted } from '../ports/errorNotes';
 import { nodeFolder } from '../backend/nodeFolder';
-import { errorText, fail, invalid, notFound, ok, type Result } from '../domain/result';
+import { failedAs, fail, invalid, notFound, ok, type Result } from '../domain/result';
 import type { Page } from '../domain/page';
 import type { DealLabel } from './output';
 import { numberDeals } from './dealLedger';
@@ -45,42 +46,28 @@ export function resolveDealArg(
   return ok({ id: arg, label: known ? { number: known.number, name: known.name, id: known.id } : null });
 }
 
-const damaged = (error: unknown) =>
-  fail(invalid(`${STATE_FILE} is damaged (${errorText(error)}); run \`punchlist open <deal>\` to replace it`));
+interface State extends Record<string, unknown> { deal?: string }
 
-interface State { deal?: string }
-
-function readState(home: string): Result<State> {
-  let text: string;
-  try {
-    text = readFileSync(path.join(home, STATE_FILE), 'utf8');
-  } catch (error) {
-    return (error as NodeJS.ErrnoException).code === 'ENOENT' ? ok({}) : damaged(error);
-  }
-  try {
-    const { deal } = JSON.parse(text) as { deal?: unknown };
-    return deal === undefined || typeof deal === 'string' ? ok({ deal }) : damaged('the saved deal is not text');
-  } catch (error) {
-    return damaged(error);
-  }
+function decodeState(text: string | null): State {
+  const raw: unknown = JSON.parse(text ?? '{}');
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new Error('The saved selection is not an object');
+  const { deal } = raw as Record<string, unknown>;
+  if (deal !== undefined && typeof deal !== 'string') throw new Error('The saved deal is not text');
+  return raw as State;
 }
 
-/**
- * The state is written whole beside the file and moved over it (the app's `nodeFolder` write), so a failed save
- * leaves the earlier state and the last of two saves wins whole (#1739).
- */
-function writeState(home: string, state: State): Result<void> {
+/** The deal `open` chose, saved without dropping saved selection data (#1739). */
+export function saveOpenedDeal(home: string, id: string): Result<void> {
   try {
-    nodeFolder(home).write(STATE_FILE, JSON.stringify(state));
+    const folder = nodeFolder(home);
+    const state = readLocalDataFile(folder, STATE_FILE, decodeState, (message) => {
+      noted(new Error(message), 'recovering the saved deal selection');
+    });
+    folder.write(STATE_FILE, JSON.stringify({ ...state, deal: id }));
     return ok(undefined);
   } catch (error) {
-    return fail(invalid(`${STATE_FILE} could not be saved: ${(error as Error).message}`));
+    return failedAs('invalid', `${STATE_FILE} could not be saved`, error);
   }
-}
-
-/** The deal `open` chose, saved in the install's home so later commands in this program use it. */
-export function saveOpenedDeal(home: string, id: string): Result<void> {
-  return writeState(home, { deal: id });
 }
 
 /** A deal's number is stable across runs, even runs at the same moment (`dealLedger.ts`). */
@@ -93,6 +80,9 @@ export function stableNumbers(home: string, listed: readonly NumberedDeal[]): Re
 }
 
 export function openedDeal(home: string): Result<string | undefined> {
-  const state = readState(home);
-  return state.ok ? ok(state.value.deal) : state;
+  try {
+    return ok(decodeState(nodeFolder(home).read(STATE_FILE)).deal);
+  } catch (error) {
+    return failedAs('invalid', `${STATE_FILE} could not be read`, error);
+  }
 }

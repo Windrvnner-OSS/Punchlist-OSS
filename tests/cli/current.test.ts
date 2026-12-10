@@ -101,6 +101,22 @@ test('a damaged state file says what was wrong with it', () => {
   const home = mkdtempSync(path.join(tmpdir(), 'punchlist-state-'));
   writeFileSync(path.join(home, 'cli.json'), '{"deal": ');
   const result = openedDeal(home);
-  const message = expect.stringMatching(/is damaged \(.*JSON.*\); run/);
+  const message = expect.stringMatching(/cli\.json could not be read: .*JSON/);
   expect(result).toMatchObject({ ok: false, error: { message } });
+});
+
+test('Open keeps damaged selection bytes', () => {
+  const home = mkdtempSync(path.join(tmpdir(), 'cli-current-'));
+  const file = path.join(home, 'cli.json');
+  const saved = { deal: 'd_0', other: Array.from({ length: 500 }, (_, index) => `d_${index}`) };
+  writeFileSync(file, JSON.stringify(saved));
+  expect(saveOpenedDeal(home, 'd_1')).toMatchObject({ ok: true });
+  expect.soft(JSON.parse(readFileSync(file, 'utf8'))).toEqual({ ...saved, deal: 'd_1' });
+  const damaged = JSON.stringify(saved).slice(0, -1);
+  writeFileSync(file, damaged);
+  const result = saveOpenedDeal(home, 'd_2');
+  const backup = readdirSync(home).find((name) => name.startsWith('cli.json.damaged-'));
+  expect.soft(backup && readFileSync(path.join(home, backup), 'utf8')).toBe(damaged);
+  expect(result).toMatchObject({ ok: true });
+  expect(openedDeal(home)).toMatchObject({ ok: true, value: 'd_2' });
 });

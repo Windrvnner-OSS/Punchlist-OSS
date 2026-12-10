@@ -95,3 +95,22 @@ describe('unsent text', () => {
       .toMatchObject({ ok: true, value: { texts: [{ target: 'constructor', rev: null, changedSince: null }] } });
   });
 });
+
+it('Refused kept-text edit leaves original bytes', async () => {
+  const made = make();
+  const local = made.store.services.local;
+  const map = Object.fromEntries(Array.from({ length: 1000 }, (_, index) => [
+    `draft-${index}`, { text: `Original ${index}` },
+  ]));
+  const target = 'draft-500';
+  map[target] = { text: 500 } as unknown as { text: string };
+  for (const value of [map, Object.entries(map)]) {
+    local.write('kept-text', value);
+    const before = JSON.stringify(local.read('kept-text'));
+    expect.soft(await keep(made, { target, text: 'Replacement' })).toMatchObject({ ok: false });
+    expect.soft(JSON.stringify(local.read('kept-text'))).toBe(before);
+    local.write('kept-text', value);
+    expect.soft(await DiscardKeptText.run(made.store, { target })).toMatchObject({ ok: false });
+    expect.soft(JSON.stringify(local.read('kept-text'))).toBe(before);
+  }
+});

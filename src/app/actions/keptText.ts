@@ -27,6 +27,18 @@ function keptMap(stored: unknown): KeptMap {
   return Object.assign(Object.create(null) as KeptMap, Object.fromEntries(entries));
 }
 
+/** #1739: An explicit replacement or discard must be able to return the original text. */
+function editableMap(stored: unknown, key: string): KeptMap {
+  if (stored != null && (typeof stored !== 'object' || Array.isArray(stored))) {
+    throw new Error('The saved kept-text map is unreadable');
+  }
+  const map = keptMap(stored);
+  if (Object.hasOwn(map, key) && !keptOf(map[key])) {
+    throw new Error(`The saved text for ${key} is unreadable`);
+  }
+  return map;
+}
+
 /** The revision of a record this host has loaded, or null when it is not loaded (or is gone). */
 function revisionOf(state: State, id: string): number | null {
   const tables = [state.questions, state.findings, state.deals, state.items];
@@ -49,7 +61,7 @@ export const KeepText = defineAction({
   async run(store, { target: key, text, record, base }) {
     let replaced: string | null = null;
     const saved = editLocal(store.services.local, KEPT_TEXT, (stored) => {
-      const map = keptMap(stored);
+      const map = editableMap(stored, key);
       replaced = keptOf(map[key])?.text ?? null;
       const kept: Kept = { text, savedAt: store.services.clock.now() };
       if (record) kept.record = record;
@@ -92,7 +104,7 @@ export const DiscardKeptText = defineAction({
   async run(store, { target: key }) {
     let discarded: string | undefined;
     const saved = editLocal(store.services.local, KEPT_TEXT, (stored) => {
-      const map = keptMap(stored);
+      const map = editableMap(stored, key);
       discarded = keptOf(map[key])?.text;
       delete map[key];
       return map;
