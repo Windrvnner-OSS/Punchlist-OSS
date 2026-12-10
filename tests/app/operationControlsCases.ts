@@ -1,6 +1,5 @@
 import { diskOperation, refuseUndoReceipts } from './operationJournalFaults';
 import { waitForStep } from '../deadlines';
-import fs from 'node:fs';
 import path from 'node:path';
 import { expect, test, vi } from 'vitest';
 import { ulidIds } from '../adapters/mocks';
