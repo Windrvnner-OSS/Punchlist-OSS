@@ -1689,17 +1689,16 @@ export function nodeAi(o: AiOptions) {
     return draftsInOrder(dealId, context.records, aside(order, kinds.secondary), context);
   }
 
-  async function rankForSearch(dealId: string, query: string): Promise<Result<DocumentRanking>> {
-    if (!o.meaning) {
-      return ok({ records: top(dealId, query, new Set(), Infinity), meaningIndex: null });
-    }
+  async function rankForSearch(dealId: string, query: string, notes?: Set<string>): Promise<Result<DocumentRanking>> {
+    const keyword = () => ({ records: top(dealId, query, new Set(), Infinity), meaningIndex: null });
+    if (!o.meaning) return ok(keyword());
     if (!query.trim()) return ok(emptyMeaningRanking());
     const context = searchRoom(dealId);
     const eligible = eligibleForSearch(
       sightedRecords(o.docs, dealId, context.records), kindsForRoom(dealId, context).pairs,
     );
     return rankMeaning(o.meaning, dealId, query, eligible, {
-      pathOf: whereIn(dealId),
+      pathOf: whereIn(dealId), keyword, notedMissing: notes,
       present: (scored) => {
         // Meaning search awaits the index. Recheck the room inputs when presenting its results.
         const current = searchRoom(dealId);
@@ -1710,7 +1709,7 @@ export function nodeAi(o: AiOptions) {
   }
 
   const searchRanking = (deals: string[], query: string) =>
-    rankChatDocuments(deals, !!o.meaning, (dealId) => settled(() => rankForSearch(dealId, query)));
+    rankChatDocuments(deals, (dealId, notedMissing) => settled(() => rankForSearch(dealId, query, notedMissing)));
 
   /** The per-deal order before chat batching, with absolute positions and coverage. */
   async function rankedDocuments(dealId: string, query: string): Promise<Result<RankedDocuments>> {
