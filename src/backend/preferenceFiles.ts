@@ -13,13 +13,14 @@ function readValues(text: string | null): Record<string, unknown> {
 }
 
 /** Loads the local preference files on demand and keeps the last committed values in memory. */
-export function preferenceFiles(folder: Folder, warn: (message: string) => void) {
+export function preferenceFiles(folder: Folder, warn: (message: string) => void, freshHeartbeat = false) {
+  let ignoreOldHeartbeat = freshHeartbeat;
   let values: Record<string, unknown> | undefined;
   const load = () => {
     if (values) return values;
     const data = readLocalDataFile(folder, FILE, readValues, warn);
     const { alive } = readLocalDataFile(folder, ALIVE, readValues, warn);
-    values = { ...data, alive: alive ?? null };
+    values = { ...data, alive: ignoreOldHeartbeat ? null : alive ?? null };
     return values;
   };
 
@@ -35,12 +36,14 @@ export function preferenceFiles(folder: Folder, warn: (message: string) => void)
   }
 
   function saveUpdate<T>(file: string, current: Record<string, unknown>, key: string, edit: (value: unknown) => T): T {
-    const value = edit(Object.hasOwn(current, key) ? current[key] : null);
+    const ignoreOldValue = key === 'alive' && ignoreOldHeartbeat;
+    const value = edit(!ignoreOldValue && Object.hasOwn(current, key) ? current[key] : null);
     const next = { ...current, [key]: value };
     if (value === null && key !== 'alive') delete next[key];
     const text = JSON.stringify(next);
     const written = readValues(text);
     folder.write(file, text);
+    if (key === 'alive') ignoreOldHeartbeat = false;
     if (values) {
       values = key === 'alive'
         ? { ...values, alive: written.alive ?? null }

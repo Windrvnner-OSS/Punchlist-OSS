@@ -137,7 +137,9 @@ export function composeBackend(o: BackendOptions): Backend {
   let real = path.resolve(o.sharedPath); try { real = fs.realpathSync.native(o.sharedPath); }
   catch (error) { noted(error, 'resolving the Punchlist folder'); /* not there yet: as given */ }
   const place = process.platform === 'win32' ? real.toLowerCase() : real;
-  const repo = new LogRepository({ shared, local, label: o.label, user: o.user, clock, machine: o.machine, place, inTouch: o.inTouch });
+  const repo = new LogRepository({
+    shared, local, journal: local, label: o.label, user: o.user, clock, machine: o.machine, place, inTouch: o.inTouch,
+  });
   const installId = repo.id;
   const keeper = new StoreKeeper(o.service, local, { clock });
   const folders = (dealId: string) => dealFolders(repo, dealId);

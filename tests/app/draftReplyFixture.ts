@@ -1,3 +1,4 @@
+import { journalRecords } from '../adapters/journalFixtures';
 import { expect, vi } from 'vitest';
 import { Store } from '../../src/app/store';
 import { CreateDeal } from '../../src/app/commands/deals';
@@ -113,7 +114,7 @@ export function draftLines(w: World, id: string) {
 
 /** Draft replies the local journal still holds as not written. */
 export function pendingApply({ repo }: Pick<World, 'repo'>): number {
-  const entries = JSON.parse(repo.local.read('ops.json') ?? '{}') as Record<string, {
+  const entries = journalRecords(Buffer.from(repo.local.read('ops.json') ?? '')) as Record<string, {
     data: { command: string; state: string };
   }>;
   return Object.values(entries).filter(({ data }) =>

@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { afterEach, expect, it } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
 import { closeWithin, saveSharedFolder } from '../../src/host/folderKeeper';
 import { inTouchWith, machineIdentity, placesFor, syncedFolders, teamFolders } from '../../src/host/platform';
 import { resolveInstall } from '../../src/host/install';
@@ -40,11 +40,14 @@ it('keeps the other settings when the shared folder is saved', () => {
   expect(JSON.parse(fs.readFileSync(path.join(local, 'settings.json'), 'utf8'))).toEqual({ indexAtOnce: 5, sharedFolder: '/b' });
 }, processTimeout);
 
-it('reads the folders OneDrive syncs from team sites, and gives none rather than fail', async () => {
+it('reads the folders OneDrive syncs from team sites, and treats only a missing key as absent', async () => {
   const out = '\r\nHKEY_CURRENT_USER\\Software\\SyncEngines\\Providers\\OneDrive\\a1\r\n    MountPoint    REG_SZ    C:\\Users\\x\\Team\\Deals - Documents\r\n\r\n'
     + 'HKEY_CURRENT_USER\\Software\\SyncEngines\\Providers\\OneDrive\\b2\r\n    MountPoint    REG_SZ    C:\\Users\\x\\Team\\Punchlist\r\n';
   expect(await syncedFolders('win32', async () => out)).toEqual(['C:\\Users\\x\\Team\\Deals - Documents', 'C:\\Users\\x\\Team\\Punchlist']);
-  expect(await syncedFolders('win32', () => Promise.reject(new Error('none found')))).toEqual([]);
+  const missing = Object.assign(new Error('ERROR: The system was unable to find the specified registry key'), {
+    code: 1,
+  });
+  expect(await syncedFolders('win32', () => Promise.reject(missing))).toEqual([]);
   expect(await syncedFolders('linux', async () => out)).toEqual([]);
 });
 
@@ -89,4 +92,21 @@ it('finds LibreOffice for an install: bundled in its home first, then installed,
   expect(install().soffice()).toBe('/opt/tools/soffice');
   present.clear();
   expect(install().soffice()).toBeNull();
+});
+
+it('rejects failed registry discovery rather than returning an empty list', async () => {
+  const denied = Object.assign(new Error('Registry denied', { cause: new Error('EACCES registry-44') }), { code: 1 });
+  await expect(syncedFolders('win32', () => Promise.reject(denied))).rejects.toMatchObject({ cause: denied });
+});
+
+it('rejects an incomplete team folder list when a candidate cannot be read', async () => {
+  const root = tmp();
+  const dir = path.join(root, 'Punchlist');
+  const denied = Object.assign(new Error(`EACCES: ${dir}`), { code: 'EACCES' });
+  const read = vi.spyOn(fs.promises, 'readdir').mockRejectedValueOnce(denied);
+  try {
+    await expect(teamFolders([root], {})).rejects.toMatchObject({ cause: denied });
+  } finally {
+    read.mockRestore();
+  }
 });

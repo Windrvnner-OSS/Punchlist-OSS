@@ -85,7 +85,7 @@ test('signed out points to login', () => {
 
 test('a document-ranking failure preserves its index coverage in JSON', () => {
   const meaningIndex = { serving: null, indexed: 0, total: 1, unembedded: 1 };
-  const error = fail({ kind: 'failed', message: 'The meaning search model files are missing.', meaningIndex });
+  const error = fail({ kind: 'failed', message: 'Meaning search could not encode the query', meaningIndex });
   expect(JSON.parse(render('docs', deal, error, 'json').text).error.meaningIndex).toEqual(meaningIndex);
 });
 

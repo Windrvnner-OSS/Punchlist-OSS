@@ -1,6 +1,6 @@
 import { lstatSync, readlinkSync, realpathSync } from 'node:fs';
 import path from 'node:path';
-import { expected } from '../domain/errors';
+import { chained, expected } from '../domain/errors';
 import { errorText } from '../domain/result';
 
 /** Resolve existing aliases even when the final component has not appeared yet. */
@@ -57,15 +57,23 @@ export function overlapsCleanup(at: string, protectedPaths: readonly string[]): 
 }
 
 /** Compare the path as selected and through its aliases against each protected root. */
-export function folderOverlapProblem(label: string, folder: string, roots: readonly string[]): string | null {
+export function checkedFolderOverlap(label: string, folder: string, roots: readonly string[]): string | null {
   for (const root of roots) {
     try {
       if (overlapsCleanup(folder, cleanupPaths(root))) {
         return `${label} "${folder}" overlaps Punchlist storage "${root}".`;
       }
     } catch (error) {
-      return `Could not check ${label.toLowerCase()} "${folder}" against "${root}": ${errorText(error)}`;
+      throw chained(`Could not check ${label.toLowerCase()} "${folder}" against "${root}"`, error);
     }
   }
   return null;
+}
+
+export function folderOverlapProblem(label: string, folder: string, roots: readonly string[]): string | null {
+  try {
+    return checkedFolderOverlap(label, folder, roots);
+  } catch (error) {
+    return errorText(error);
+  }
 }

@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, expect, it, vi } from 'vitest';
-import { folderKeeper, REOPEN_EVERY_MS } from '../../src/host/folderKeeper';
+import { folderKeeper, REOPEN_EVERY_MS, saveSharedFolder, settingsProblem } from '../../src/host/folderKeeper';
 import { processTimeout } from './hostLifecycleHarness';
 
 const roots: string[] = [];
@@ -50,3 +50,79 @@ it('keeps the saved folder generation while a refused replacement waits for roll
   }
 }, processTimeout);
 
+
+it('reports the original cause of a saved-folder start failure', async () => {
+  const root = tmp();
+  const folder = path.join(root, 'team');
+  const localPath = path.join(root, 'local');
+  fs.mkdirSync(folder);
+  saveSharedFolder(localPath, folder);
+  const keeper = folderKeeper({
+    localPath,
+    start() { throw new Error('Start rejected', { cause: new Error('EIO: records-47') }); },
+  });
+  try {
+    expect(await keeper.openReady()).toBe(false);
+    expect(keeper.state()).toEqual({
+      path: folder, missing: `${folder} can’t be used: Start rejected: EIO: records-47`,
+    });
+  } finally {
+    await keeper.drain();
+  }
+});
+
+it('reports a settings read error with its system cause', () => {
+  const root = tmp();
+  const error = new Error('EACCES: settings file-143');
+  const read = vi.spyOn(fs, 'readFileSync').mockImplementationOnce(() => { throw error; });
+  try {
+    expect(settingsProblem(root)).toMatch(/settings file can’t be read right now.*EACCES: settings file-143/);
+  } finally {
+    read.mockRestore();
+  }
+});
+
+it('reports a failed folder creation with the system diagnostic', async () => {
+  const root = tmp();
+  const target = path.join(root, 'target');
+  const error = Object.assign(new Error('EACCES: mkdir folder-77', { cause: new Error('volume-84') }), {
+    code: 'EACCES',
+  });
+  const keeper = folderKeeper({ localPath: path.join(root, 'local'), start: () => ({ close: async () => {} }) });
+  const mkdir = vi.spyOn(fs, 'mkdirSync').mockImplementationOnce(() => { throw error; });
+  try {
+    expect(await keeper.use(target)).toEqual({
+      ok: false, error: { kind: 'failed', message: 'That folder can’t be used: EACCES: mkdir folder-77: volume-84' },
+    });
+  } finally {
+    mkdir.mockRestore();
+    await keeper.drain();
+  }
+});
+
+it('keeps the saved folder and reports the cause when the earlier runtime cannot drain', async () => {
+  const root = tmp();
+  const previous = path.join(root, 'previous');
+  const next = path.join(root, 'next');
+  const localPath = path.join(root, 'local');
+  fs.mkdirSync(previous);
+  fs.mkdirSync(next);
+  saveSharedFolder(localPath, previous);
+  const settings = path.join(localPath, 'settings.json');
+  const before = fs.readFileSync(settings);
+  const refusal = new Error('Drain failed', { cause: new Error('EIO: pending write-418') });
+  const close = vi.fn<() => Promise<void>>().mockRejectedValueOnce(refusal).mockResolvedValue(undefined);
+  const keeper = folderKeeper({ localPath, start: () => ({ close }), retryEvery: 5 });
+  try {
+    expect(await keeper.openReady()).toBe(true);
+    expect(await keeper.use(next)).toEqual({
+      ok: false, error: { kind: 'failed', message: 'That folder can’t be used: Drain failed: EIO: pending write-418' },
+    });
+    expect(await keeper.use(next)).toMatchObject({ ok: false });
+    expect(fs.readFileSync(settings)).toEqual(before);
+    expect(keeper.state().path).toBe(previous);
+    await vi.waitFor(() => expect(keeper.backend()).not.toBeNull());
+  } finally {
+    await keeper.drain();
+  }
+});

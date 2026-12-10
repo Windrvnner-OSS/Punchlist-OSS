@@ -89,20 +89,25 @@ describe('a folder on disk, when a file is held by another program', () => {
     expect(n.tried).toBe(4); expect(fs.existsSync(path.join(dir, 'changes.jsonl'))).toBe(false);
   });
 
-  it('replaces the journal once it is let go: the rename refused once (EPERM), then the new text is there whole', () => {
-    const dir = tmp(); const f = nodeFolder(dir, [1, 1]); f.write('ops.json', '{"old":1}'); let left = 1;
-    const n = lock('renameSync', 'ops.json', 'EPERM', () => left-- > 0);
-    f.write('ops.json', '{"new":2}');
-    expect(n.refused).toBe(1); expect(f.read('ops.json')).toBe('{"new":2}'); expect(fs.readdirSync(dir)).toEqual(['ops.json']);
+  it('replaces the entire preference file once the rename is allowed', () => {
+    const dir = tmp();
+    const f = nodeFolder(dir, [1, 1]);
+    f.write('prefs.json', '{"old":1}');
+    let left = 1;
+    const n = lock('renameSync', 'prefs.json', 'EPERM', () => left-- > 0);
+    f.write('prefs.json', '{"new":2}');
+    expect(n.refused).toBe(1);
+    expect(f.read('prefs.json')).toBe('{"new":2}');
+    expect(fs.readdirSync(dir)).toEqual(['prefs.json']);
   });
 
-  it('the working copy and the rename share one wait: a journal write holds the process for one wait in all', () => {
+  it('the working copy and the rename share one wait budget', () => {
     const dir = tmp();
     const f = nodeFolder(dir, [20, 21, 22]);
-    f.write('ops.json', '{"old":1}');
+    f.write('prefs.json', '{"old":1}');
     let left = 2;
-    const w = lock('writeFileSync', /ops\.json\..+\.tmp$/, 'EBUSY', () => left-- > 0);
-    const r = lock('renameSync', 'ops.json', 'EPERM', () => true);
+    const w = lock('writeFileSync', /prefs\.json\..+\.tmp$/, 'EBUSY', () => left-- > 0);
+    const r = lock('renameSync', 'prefs.json', 'EPERM', () => true);
     // count the waits themselves rather than the time they took, which a busy machine stretches (#693)
     const waited: number[] = [];
     const realWait = Atomics.wait.bind(Atomics);
@@ -110,41 +115,46 @@ describe('a folder on disk, when a file is held by another program', () => {
       waited.push(Number(ms));
       return realWait(array, index, value, ms);
     });
-    expect(() => f.write('ops.json', '{"new":2}')).toThrow(/EPERM/);
+    expect(() => f.write('prefs.json', '{"new":2}')).toThrow(/EPERM/);
     expect(w.tried).toBe(3);
     expect(r.tried).toBe(2);
     expect(waited).toEqual([20, 21, 22]);    // 2 waits for the working copy, the last 1 for the rename
   });
 
   it('a file written whole is forced to the disk before it replaces the old one, so a power cut leaves one or the other', () => {
-    const dir = tmp(); const f = nodeFolder(dir, [1]); f.write('ops.json', '{"old":1}');
+    const dir = tmp();
+    const f = nodeFolder(dir, [1]);
+    f.write('prefs.json', '{"old":1}');
     // a disk that keeps only what was flushed: at the rename, the new text must already be on it
     const steps: string[] = []; const sync = fs.fsyncSync.bind(fs), rename = fs.renameSync.bind(fs);
     vi.spyOn(fs, 'fsyncSync').mockImplementation((fd) => { steps.push('flush'); return sync(fd); });
     vi.spyOn(fs, 'renameSync').mockImplementation((a, b) => { steps.push('rename'); return rename(a, b); });
-    f.write('ops.json', '{"new":2}');
-    expect(steps).toEqual(['flush', 'rename']); expect(f.read('ops.json')).toBe('{"new":2}');
+    f.write('prefs.json', '{"new":2}');
+    expect(steps).toEqual(['flush', 'rename']);
+    expect(f.read('prefs.json')).toBe('{"new":2}');
   });
 
-  it('a journal that stays held keeps its old text and removes the working copy (#213)', () => {
-    const dir = tmp(); const f = nodeFolder(dir, [1, 1]); f.write('ops.json', '{"old":1}');
-    lock('renameSync', 'ops.json', 'EPERM', () => true);
-    expect(() => f.write('ops.json', '{"new":2}')).toThrow(/EPERM/);
-    expect(f.read('ops.json')).toBe('{"old":1}');
-    expect(fs.readdirSync(dir)).toEqual(['ops.json']);
+  it('a preference file that stays held keeps its old text and removes the working copy (#213)', () => {
+    const dir = tmp();
+    const f = nodeFolder(dir, [1, 1]);
+    f.write('prefs.json', '{"old":1}');
+    lock('renameSync', 'prefs.json', 'EPERM', () => true);
+    expect(() => f.write('prefs.json', '{"new":2}')).toThrow(/EPERM/);
+    expect(f.read('prefs.json')).toBe('{"old":1}');
+    expect(fs.readdirSync(dir)).toEqual(['prefs.json']);
   });
 
   it('reports the original replacement error when its working copy cannot be removed (#213)', () => {
     const dir = tmp();
     const folder = nodeFolder(dir, [1]);
-    folder.write('ops.json', '{"old":1}');
-    lock('renameSync', 'ops.json', 'EPERM', () => true);
+    folder.write('prefs.json', '{"old":1}');
+    lock('renameSync', 'prefs.json', 'EPERM', () => true);
     const remove = vi.spyOn(fs, 'rmSync').mockImplementation(() => {
       throw held('EACCES', 'rmSync');
     });
-    expect(() => folder.write('ops.json', '{"new":2}')).toThrow('EPERM: resource busy or locked, renameSync');
+    expect(() => folder.write('prefs.json', '{"new":2}')).toThrow('EPERM: resource busy or locked, renameSync');
     expect(remove).toHaveBeenCalledOnce();
-    expect(folder.read('ops.json')).toBe('{"old":1}');
+    expect(folder.read('prefs.json')).toBe('{"old":1}');
     const stage = folder.list().find((name) => name.startsWith('punchlist-staging-'))!;
     const [workingCopy] = fs.readdirSync(path.join(dir, stage));
     expect(folder.read(path.join(stage, workingCopy!))).toBe('{"new":2}');
@@ -153,24 +163,25 @@ describe('a folder on disk, when a file is held by another program', () => {
   it('leaves an earlier working copy when staging its own write fails (#213)', () => {
     const dir = tmp();
     const folder = nodeFolder(dir, [1]);
-    folder.write('ops.json', '{"old":1}');
-    fs.writeFileSync(path.join(dir, 'ops.json.tmp'), 'earlier working text');
+    folder.write('prefs.json', '{"old":1}');
+    fs.writeFileSync(path.join(dir, 'prefs.json.tmp'), 'earlier working text');
     const writeFile = fs.writeFileSync.bind(fs);
     const diskFull = Object.assign(new Error('ENOSPC: no space left on device'), { code: 'ENOSPC' });
     vi.spyOn(fs, 'writeFileSync').mockImplementationOnce((file) => {
       writeFile(file, '{"new"');
       throw diskFull;
     });
-    expect(() => folder.write('ops.json', '{"new":2}')).toThrow(diskFull);
-    expect(folder.read('ops.json')).toBe('{"old":1}');
-    expect(folder.read('ops.json.tmp')).toBe('earlier working text');
-    expect(folder.list().sort()).toEqual(['ops.json', 'ops.json.tmp']);
+    expect(() => folder.write('prefs.json', '{"new":2}')).toThrow(diskFull);
+    expect(folder.read('prefs.json')).toBe('{"old":1}');
+    expect(folder.read('prefs.json.tmp')).toBe('earlier working text');
+    expect(folder.list().sort()).toEqual(['prefs.json', 'prefs.json.tmp']);
   });
 
-  it('the working copy beside the journal held (a scanner on the .tmp) is also waited for', () => {
+  it('the working copy beside the preference file held (a scanner on the .tmp) is also waited for', () => {
     const dir = tmp(); const f = nodeFolder(dir, [1, 1]); let left = 2;
-    lock('writeFileSync', /ops\.json\..+\.tmp$/, 'EBUSY', () => left-- > 0);
-    f.write('ops.json', '{"new":2}'); expect(f.read('ops.json')).toBe('{"new":2}');
+    lock('writeFileSync', /prefs\.json\..+\.tmp$/, 'EBUSY', () => left-- > 0);
+    f.write('prefs.json', '{"new":2}');
+    expect(f.read('prefs.json')).toBe('{"new":2}');
   });
 
   it('a folder that stays refused (read-only for good) is waited for once, then tried once per write for a while', () => {
@@ -220,5 +231,47 @@ describe('a folder on disk, when the disk takes only part of a write (#126)', ()
     shortWrite().mockImplementationOnce((() => 0) as any);
     expect(() => nodeFolder(dir, []).append('f', 'two\n')).toThrow('ENOSPC');
     expect(fs.readFileSync(path.join(dir, 'f'), 'utf8')).toBe('tw');
+  });
+});
+
+describe('journal descriptors', () => {
+  const name = 'ops-install.json';
+
+  it('rejects a directory at the journal path', () => {
+    const dir = tmp();
+    const file = path.join(dir, name);
+    fs.mkdirSync(file);
+    expect(() => nodeFolder(dir, []).readJournalBytes(name)).toThrow(file);
+  });
+
+  it('does not report an existing journal entry as missing when its open returns ENOENT', () => {
+    const dir = tmp();
+    const folder = nodeFolder(dir, []);
+    fs.writeFileSync(path.join(dir, name), '');
+    // A dangling link exists at the journal path, but opening its target reports ENOENT.
+    lock('openSync', name, 'ENOENT', () => true);
+    const read = () => folder.readJournalBytes(name);
+    expect(read).toThrow(path.join(dir, name));
+    expect(read).toThrow(expect.objectContaining({ cause: expect.objectContaining({ code: 'ENOENT' }) }));
+    expect(folder.readJournalBytes('absent.json')).toEqual({ kind: 'missing' });
+  });
+
+  it.each(['read', 'sync', 'append'] as const)('rejects a zero-size non-file on journal %s', (operation) => {
+    const dir = tmp();
+    const folder = nodeFolder(dir, []);
+    const file = path.join(dir, name);
+    fs.writeFileSync(file, '');
+    const read = folder.readJournalBytes(name);
+    if (read.kind !== 'whole') throw new Error('Expected a regular empty journal');
+    // Model Windows opening a directory and reporting a zero size instead of refusing the open.
+    const stat = fs.statSync(file, { bigint: true });
+    vi.spyOn(fs, 'fstatSync').mockReturnValue(Object.assign(stat, { isFile: () => false }));
+    const run = {
+      read: () => folder.readJournalBytes(name),
+      sync: () => folder.syncJournalFile(name, read.cursor),
+      append: () => folder.append(name, 'frame'),
+    }[operation];
+    expect(run).toThrow(`Not a regular file: ${file}`);
+    expect(fs.readFileSync(file)).toHaveLength(0);
   });
 });

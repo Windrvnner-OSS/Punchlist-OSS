@@ -444,6 +444,7 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - Every cell of a spreadsheet is content, numbers and dates included, in its words and in the index (#1023).
 - A successful read of a deal-folder document's words replaces a recorded empty word list for every PC (#1023).
 - Meaning search defaults on with the medium model. When off, document search uses keyword ranking (#1823).
+- Meaning search is optional: document search uses keywords and logs the error when its model is missing (#2163).
 - Meaning ranks by exact best-passage cosine across all passage and query slices, without keyword mixing or reranking
   (#1823).
 - Meaning search embeds document text and queries on this PC. Its extracted text and vectors stay on this PC (#1823).

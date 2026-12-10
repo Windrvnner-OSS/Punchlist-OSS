@@ -15,6 +15,8 @@ import { noted } from '../ports/errorNotes';
 
 interface HostOptions {
   install: Install;
+  /** #2175: Only an exclusive install owner can ignore heartbeats left before startup. */
+  ownsInstall?: boolean;
   backendOptions(folder: string, person: string | null): BackendOptions;
   storeServices(backend: Backend, storageRoots: readonly string[]): StoreServices;
   signin?: AiSignIn;
@@ -104,14 +106,39 @@ function stopAware(stop: AbortSignal, backend: Backend) {
   };
 }
 
+function runtimeStarter(
+  { backendOptions, storeServices, signin, time }: HostOptions,
+  local: ReturnType<typeof hostPreferences>, place: SharedPlace, privateRoots: readonly string[],
+  stop: AbortSignal, failed: (error: unknown) => void,
+) {
+  return async (folder: string, from: FolderRuntime | null) => {
+    const config = backendOptions(folder, from?.backend.person() ?? null);
+    const backend = composeBackend({ ...config, privateRoots });
+    const { release, opened } = stopAware(stop, backend);
+    try {
+      const storageRoots = [config.localPath, config.workPath, config.sharedPath, ...privateRoots];
+      const services = { ...storeServices(backend, storageRoots), ...(signin ? { signin } : {}), local, place };
+      return releasedOnClose(opened(createFolderRuntime(folder, backend, services, time)), release);
+    } catch (error) {
+      release();
+      await backend.close().catch((closeError) => noted(closeError, 'closing the backend after a failed start'));
+      failed(error);
+      throw error;
+    }
+  };
+}
+
+function reportRecoveredPreferences(message: string): void {
+  noted(new Error(message), 'recovering saved preferences');
+}
+
 export async function startHost(options: HostOptions): Promise<Result<RunningHost>> {
-  const { install, backendOptions, storeServices, signin, time, allowNoFolder } = options;
+  const { install, allowNoFolder, ownsInstall = false } = options;
   const places = install.places();
   const privateRoots = otherPrivateRoots(places, install.preferencesPath);
-  const local = hostPreferences(nodeFolder(install.preferencesPath), (message) => {
-    noted(new Error(message), 'recovering saved preferences');
-  });
+  const local = hostPreferences(nodeFolder(install.preferencesPath), reportRecoveredPreferences, ownsInstall);
   let startupError: unknown;
+  const recordStartupError = (error: unknown) => { startupError = error; };
   let stopping = false;
   const active = (): FolderRuntime | null => stopping ? null : keeper.backend();
   const inSetup = () => setupAllowed === true && !active() && keeper.state().path === null;
@@ -133,26 +160,12 @@ export async function startHost(options: HostOptions): Promise<Result<RunningHos
   const keeper = folderKeeper<FolderRuntime>({
     localPath: places.localPath,
     privateRoots,
-    async startReady(folder, from) {
-      const config = backendOptions(folder, from?.backend.person() ?? null);
-      const backend = composeBackend({ ...config, privateRoots });
-      const { release, opened } = stopAware(closing.signal, backend);
-      try {
-        const storageRoots = [config.localPath, config.workPath, config.sharedPath, ...privateRoots];
-        const services = { ...storeServices(backend, storageRoots), ...(signin ? { signin } : {}), local, place };
-        return releasedOnClose(opened(createFolderRuntime(folder, backend, services, time)), release);
-      } catch (error) {
-        release();
-        await backend.close().catch((closeError) => noted(closeError, 'closing the backend after a failed start'));
-        startupError = error;
-        throw error;
-      }
-    },
+    startReady: runtimeStarter(options, local, place, privateRoots, closing.signal, recordStartupError),
     async ready(runtime) {
       try {
         resultValue(await runtime.ready());
       } catch (error) {
-        startupError = error;
+        recordStartupError(error);
         throw error;
       }
     },

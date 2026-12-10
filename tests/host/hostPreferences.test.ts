@@ -23,6 +23,28 @@ test('operation heartbeats persist separately from host preferences', async () =
   expect(reopened.read('alive')).toEqual(heartbeat);
 });
 
+test('an exclusive host ignores old heartbeats on reads and on its first update', () => {
+  const files = memFolder();
+  const heartbeat = JSON.stringify({ alive: { old: '2026-12-01T00:00:00.000Z' } });
+  files.write('heartbeat.json', heartbeat);
+  const preferences = hostPreferences(files, vi.fn(), true);
+  expect(preferences.read('alive')).toBeNull();
+  const read = vi.spyOn(files, 'readBytes').mockImplementationOnce(() => {
+    throw new Error('Heartbeat read refused');
+  });
+  expect(preferences.update!('alive', () => ({}))).toMatchObject({ ok: false });
+  read.mockRestore();
+  expect(files.read('heartbeat.json')).toBe(heartbeat);
+
+  const active = { active: '2026-12-01T00:00:01.000Z' };
+  const stamp = vi.fn(() => active);
+  expect(preferences.update!('alive', stamp)).toMatchObject({ ok: true });
+  expect(stamp).toHaveBeenCalledExactlyOnceWith(null);
+  expect(preferences.read('alive')).toEqual(active);
+  expect(preferences.update!('alive', stamp)).toMatchObject({ ok: true });
+  expect(stamp).toHaveBeenLastCalledWith(active);
+});
+
 test('a failed preference write preserves the committed value and does not notify observers', async () => {
   const files = memFolder();
   const preferences = hostPreferences(files, vi.fn());

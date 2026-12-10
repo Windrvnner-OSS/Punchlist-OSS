@@ -174,6 +174,7 @@ async function startBackend(o: BackendStart) {
   useOwnTempFolder(path.join(workPath, 'temp'));
   return resultValue(await startHost({
     install,
+    ownsInstall: true, // startOwned acquired the exclusive endpoint before calling startBackend.
     backendOptions: (sharedPath, person) => {
       const convert = libreOfficeConverter({ soffice: o.soffice, profile: libreOfficeProfile, sharedPath });
       return {

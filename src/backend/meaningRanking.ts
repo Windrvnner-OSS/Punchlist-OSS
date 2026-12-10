@@ -1,5 +1,6 @@
 import type { MeaningIndexStatus } from '../domain/meaningSearch';
-import { fail, ok, type Result } from '../domain/result';
+import { fail, failureParts, ok, resultError, type Result } from '../domain/result';
+import { noted } from '../ports/errorNotes';
 import type { ChatDocumentRanking, DealDoc } from './agentKit';
 import type { DocRecord } from './documents';
 import type { MeaningSearch } from './meaningSearch';
@@ -10,6 +11,8 @@ export interface DocumentRanking {
 }
 
 type Order = {
+  keyword: () => DocumentRanking;
+  notedMissing?: Set<string>;
   pathOf: (record: DocRecord) => string;
   present: (scored: DocRecord[]) => DocRecord[];
 };
@@ -25,8 +28,17 @@ export async function rankMeaning(
   meaning: MeaningSearch, dealId: string, query: string, eligible: DocRecord[], order: Order,
 ): Promise<Result<DocumentRanking>> {
   if (!eligible.length) return ok(emptyMeaningRanking());
-  const { result, status } = await meaning.rank(dealId, query, eligible.map(({ docId }) => docId));
+  const { result, status, missingModel } = await meaning.rank(dealId, query, eligible.map(({ docId }) => docId));
   if (!result.ok) {
+    // A missing optional model uses the same keyword ranking as meaning search off (#2163).
+    if (missingModel) {
+      const { message } = failureParts(result.error);
+      if (!order.notedMissing?.has(message)) {
+        noted(resultError(result.error), 'Document search used keyword ranking');
+        order.notedMissing?.add(message);
+      }
+      return ok(order.keyword());
+    }
     return result.error.kind === 'failed' ? fail({ ...result.error, meaningIndex: status }) : result;
   }
 
@@ -66,20 +78,22 @@ export function interleave<T>(lists: T[][]): T[] {
 
 /** Interleave deals within each segment before cutting the existing chat batches (#1823). */
 export async function rankChatDocuments(
-  deals: readonly string[], enabled: boolean, rank: (dealId: string) => Promise<Result<DocumentRanking>>,
+  deals: readonly string[], rank: (dealId: string, notedMissing: Set<string>) => Promise<Result<DocumentRanking>>,
 ): Promise<Result<ChatDocumentRanking>> {
   const scored: DealDoc[][] = [];
   const tail: DealDoc[][] = [];
-  const meaning = enabled ? { ranked: 0, unembedded: 0 } : null;
+  let meaning: ChatDocumentRanking['meaning'] = null;
+  const notedMissing = new Set<string>();
   for (const dealId of deals) {
-    const result = await rank(dealId);
+    const result = await rank(dealId, notedMissing);
     if (!result.ok) return result;
     const { records, meaningIndex } = result.value;
     const rows = records.map((rec) => ({ dealId, rec }));
-    if (!meaning || !meaningIndex) {
+    if (!meaningIndex) {
       scored.push(rows);
       continue;
     }
+    meaning ??= { ranked: 0, unembedded: 0 };
     const ranked = meaningIndex.total - meaningIndex.unembedded;
     meaning.ranked += ranked;
     meaning.unembedded += meaningIndex.unembedded;
