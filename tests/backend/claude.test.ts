@@ -63,8 +63,8 @@ describe('signing in with an API key', () => {
       return inner.fetch(url, init);
     }) as typeof globalThis.fetch;
     const holder = tokenHolder({ waitMs: 2000 });
-    const s = claudeService({ key: holder, models: claudeTiers, fetch, maxRetries: 0 });
-    const answer = s.complete({ model: 'fast', prompt: 'q' });
+    const service = claudeService({ key: holder, models: claudeTiers, fetch, maxRetries: 0 });
+    const answer = service.complete({ model: 'fast', prompt: 'q' });
     holder.set('bad-key'); for (let i = 0; i < 100 && holder.signedIn(); i++) await new Promise((r) => setTimeout(r, 10));
     expect(holder.signedIn()).toBe(false);
     holder.set('good-key');

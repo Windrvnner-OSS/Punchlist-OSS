@@ -18,8 +18,8 @@ describe('a long output limit on the Claude connector', () => {
       sent.push(await new Request(url, init).json());
       return new Response(JSON.stringify({ id: 'msg_1', type: 'message', role: 'assistant', model: 'x', content: [{ type: 'text', text: 'ok' }], stop_reason: 'end_turn', usage: { input_tokens: 10, output_tokens: 2 } }), { status: 200, headers: { 'content-type': 'application/json' } });
     }) as typeof globalThis.fetch;
-    const s = claudeService({ key: 'test', models: claudeTiers, fetch, maxRetries: 0 });
-    await expect(s.complete({ model: 'fast', prompt: 'q' })).resolves.toBe('ok');
+    const service = claudeService({ key: 'test', models: claudeTiers, fetch, maxRetries: 0 });
+    await expect(service.complete({ model: 'fast', prompt: 'q' })).resolves.toBe('ok');
     expect(sent.map((b) => b.max_tokens)).toEqual([64_000]);
   });
 });
