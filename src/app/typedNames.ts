@@ -235,7 +235,6 @@ export const TYPED_NAMES: readonly TypedName[] = [
   row('deleted', ['Deleted']),
   row('export items', ['ExportItems']),
   row('export questions', ['ExportQuestions']),
-  row('export findings', ['ExportFindings']),
   row('memo', ['MakeDealMemo']),
   row('log', ['QaLogStatus', 'RetryQaLog', 'SetQaLogFolder', 'KeepImportedLog'], {
     by: [
