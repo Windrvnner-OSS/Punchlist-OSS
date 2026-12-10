@@ -7,7 +7,7 @@ import type { Page } from '../domain/page';
 import { entryFor, type Use } from '../app/typedNames';
 import { fail, invalid, ok, rejected, type Failure, type Result, failureText } from '../domain/result';
 import { resolveQuestionInput } from './questionReferences';
-import { flagWord, parseArgv, type Parsed } from './argv';
+import { flagWord, hasScope, parseArgv, scopeFlag, type Parsed } from './argv';
 import { chatWithFiles } from './chatFiles';
 import { confirmHere } from './confirm';
 import { findingEditCliSchema, prepareFindingEdit } from './editFinding';
@@ -221,7 +221,7 @@ function withoutCommand(
   if (!asked && unknown) {
     return report.usage('', `Unknown flag ${flagWord(parsed, unknown)}. Run \`punchlist --help\` for the commands.`);
   }
-  const scoped = ['deal', 'base', 'file'].find((name) => flag(parsed, name) !== undefined);
+  const scoped = scopeFlag((name) => flag(parsed, name));
   if (receipt !== undefined && !asked && scoped) {
     return report.usage('', `--approve takes only the receipt: ${flagWord(parsed, scoped)} does not apply to it`);
   }
@@ -480,7 +480,7 @@ async function execute(deps: Deps, command: Command, report: Reporter): Promise<
   if (!connected.ok) return report.show(command.row.name, null, connected);
   const context: Context = { ...command, deps, report, client: connected.value };
   const { args } = command;
-  const given = [command.deal, command.base, command.file].some((value) => value !== undefined);
+  const given = hasScope(command);
   const loginSwitches = [...args.booleans].filter((name) => !['sso', 'callback', 'status', 'logout'].includes(name));
   if (command.row.name === 'login' && (args.words.length + args.flags.size + loginSwitches.length > 0 || given)) {
     return report.usage('login', 'Pass the key or sign-in address through the prompt or stdin, not as an argument.');

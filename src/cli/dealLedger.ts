@@ -11,7 +11,7 @@ export interface LedgerFolder {
 }
 
 const NAME = /^ledger-(\d{8})\.json$/;
-const nameOf = (generation: number) => `ledger-${String(generation).padStart(8, '0')}.json`;
+export const ledgerName = (generation: number) => `ledger-${String(generation).padStart(8, '0')}.json`;
 
 interface Ledger { generation: number; ids: string[] }
 
@@ -25,7 +25,7 @@ function latest(folder: LedgerFolder): Result<Ledger> {
   const generations = folder.list().flatMap((name) => (NAME.test(name) ? [Number(NAME.exec(name)?.[1])] : []));
   const generation = maxOf(generations, (found) => found, 0);
   if (generation === 0) return ok({ generation, ids: [] });
-  const name = nameOf(generation);
+  const name = ledgerName(generation);
   const text = folder.read(name);
   let ids: unknown;
   try {
@@ -56,7 +56,7 @@ export function numberDeals(folder: LedgerFolder, listed: readonly NumberedDeal[
     const order = [...ledger.value.ids, ...added];
     if (added.length > 0) {
       try {
-        folder.publishExclusive(nameOf(ledger.value.generation + 1), JSON.stringify(order));
+        folder.publishExclusive(ledgerName(ledger.value.generation + 1), JSON.stringify(order));
       } catch (error) {
         if (isKind(error, 'EEXIST')) {
           expected(error, 'EEXIST');

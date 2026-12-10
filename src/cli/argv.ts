@@ -1,14 +1,13 @@
 import { fail, invalid, ok, type Result } from '../domain/result';
 
+type ScopeFlag = 'deal' | 'base' | 'file';
+
 /** Empty text and revision zero are supplied values. Validation belongs to the command. */
-const isSupplied = <T>(value: T | undefined): value is T => value !== undefined;
+export const scopeFlag = (read: (name: ScopeFlag) => unknown): ScopeFlag | undefined =>
+  (['deal', 'base', 'file'] as const).find((name) => read(name) !== undefined);
 
-type Scope = { deal?: string; base?: number | string; file?: string };
-
-const scopeFlag = (scope: Scope): keyof Scope | undefined =>
-  (['deal', 'base', 'file'] as const).find((name) => isSupplied(scope[name]));
-
-export const hasScope = (scope: Scope): boolean => scopeFlag(scope) !== undefined;
+export const hasScope = (scope: Partial<Record<ScopeFlag, string | number>>): boolean =>
+  scopeFlag((name) => scope[name]) !== undefined;
 
 interface ArgvOptions {
   /** Long names of the flags that take no value. */

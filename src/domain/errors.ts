@@ -84,7 +84,7 @@ export function secretSpellings(secrets: string[]): string[] {
 }
 
 /** What a service said, with the credential removed in case the service echoed the request back. */
-export function withoutSecrets(text: string, secrets: string[]): string {
+export function withoutSecrets(text: string, secrets: string[], mask = '***'): string {
   // Mask each covered stretch once, joining adjacent stretches. An empty secret covers nothing.
   const covered: [number, number][] = [];
   const shapes = secretSpellings(secrets);
@@ -99,7 +99,7 @@ export function withoutSecrets(text: string, secrets: string[]): string {
   for (const [start, end] of covered) {
     if (start > from) shown += text.slice(from, start);
     if (end > from) {
-      if (start >= from) shown += '***';
+      if (start >= from) shown += mask;
       from = end;
     }
   }
