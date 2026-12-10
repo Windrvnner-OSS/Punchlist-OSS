@@ -1,4 +1,6 @@
-import { withoutSecrets } from '../domain/errors';
+import { isUtf8 } from 'node:buffer';
+import { inspect, types } from 'node:util';
+import { secretSpellings, withoutSecrets } from '../domain/errors';
 import { errorText } from '../domain/result';
 import { noted } from '../ports/errorNotes';
 
@@ -7,7 +9,7 @@ export interface RequestIdentity {
   model?: string;
 }
 
-type DiagnosticNode = { source: object; copy: object };
+type DiagnosticNode = { source: object; copy: object; native?: object };
 type CopyGraph = {
   secrets: string[];
   seen: WeakMap<object, object>;
@@ -37,18 +39,19 @@ function enqueueValue(value: unknown, graph: CopyGraph): unknown {
   if (typeof value !== 'object' || value === null) return value;
   const prior = graph.seen.get(value);
   if (prior !== undefined) return prior;
-  const copy = diagnosticCopy(value, graph.secrets);
+  const native = nativeDiagnostic(value, graph.secrets);
+  const copy: object = native ? Object.create(null) : diagnosticCopy(value, graph.secrets);
   graph.seen.set(value, copy);
-  graph.pending.push({ source: value, copy });
+  graph.pending.push({ source: value, copy, native });
   return copy;
 }
 
-function copyFields({ source, copy }: DiagnosticNode, graph: CopyGraph, identity?: RequestIdentity): void {
-  const keys = new Set(Reflect.ownKeys(source));
-  for (const key of diagnosticFields) {
-    if (key in source) keys.add(key);
-  }
+function copyFields(node: DiagnosticNode, graph: CopyGraph, identity?: RequestIdentity): void {
+  const { source, copy, native } = node;
+  const keys = diagnosticKeys(source);
+  if (native) addNativeState(copy, native, graph, keys);
   for (const key of keys) {
+    if (native && isNativeField(source, key)) continue;
     // Install note tags separately so an original non-configurable tag cannot block the override.
     if (identityTag(identity, key) !== undefined) continue;
     const field = diagnosticField(source, key);
@@ -60,6 +63,20 @@ function copyFields({ source, copy }: DiagnosticNode, graph: CopyGraph, identity
     const tag = identityTag(identity, key);
     if (tag !== undefined) Object.defineProperty(copy, key, { value: withoutSecrets(tag, graph.secrets) });
   }
+}
+
+function diagnosticKeys(source: object): Set<string | symbol> {
+  const keys = new Set(Reflect.ownKeys(source));
+  for (const key of diagnosticFields) {
+    if (key in source) keys.add(key);
+  }
+  return keys;
+}
+
+function addNativeState(copy: object, native: object, graph: CopyGraph, keys: Set<string | symbol>): void {
+  let name = 'native';
+  while (keys.has(name)) name += '_';
+  Object.defineProperty(copy, name, { value: enqueueValue(native, graph), enumerable: true });
 }
 
 function identityTag(identity: RequestIdentity | undefined, key: PropertyKey): string | undefined {
@@ -89,6 +106,45 @@ function diagnosticField(value: object, key: string | symbol): PropertyDescripto
   return own;
 }
 
+/** Decision: No error is thrown away. Snapshot native state before copying fields onto a plain record. */
+function nativeDiagnostic(value: object, secrets: string[]): object | undefined {
+  if (Array.isArray(value) || value instanceof Error || value instanceof DOMException || types.isDate(value)) {
+    return undefined;
+  }
+  const type = Buffer.isBuffer(value) ? 'Buffer' : Object.prototype.toString.call(value).slice(8, -1);
+  if (type === 'Object') return undefined;
+  if (ArrayBuffer.isView(value) || types.isAnyArrayBuffer(value)) return binaryDiagnostic(value, type, secrets);
+  // Keep collection members in the iterative graph, where their own credentials and cycles are handled.
+  if (types.isMap(value)) return { type, entries: Array.from(Map.prototype.entries.call(value)) };
+  if (types.isSet(value)) return { type, values: Array.from(Set.prototype.values.call(value)) };
+  if (value instanceof URL) return { type, text: value.href };
+  const text = inspect(value, { customInspect: false, depth: 0, maxArrayLength: null, maxStringLength: null });
+  return { type, text };
+}
+
+/** Redact before displaying bytes as numbers or hex, where the credential would no longer match as text. */
+function binaryDiagnostic(value: ArrayBufferView | ArrayBufferLike, type: string, secrets: string[]): object {
+  const bytes = ArrayBuffer.isView(value)
+    ? Buffer.from(value.buffer, value.byteOffset, value.byteLength)
+    : Buffer.from(value);
+  const utf8 = isUtf8(bytes);
+  const text = bytes.toString(utf8 ? 'utf8' : 'latin1');
+  const clean = withoutSecrets(text, utf8 ? secrets : byteSecrets(secrets));
+  if (type === 'Buffer' || type === 'Uint8Array' || clean !== text) {
+    return utf8 ? { type, text: clean } : { type, hex: Buffer.from(clean, 'latin1').toString('hex') };
+  }
+  return { type, text: inspect(value, { customInspect: false, depth: 0, maxArrayLength: null }) };
+}
+
+function byteSecrets(secrets: string[]): string[] {
+  return secretSpellings(secrets).map((shape) => Buffer.from(shape).toString('latin1'));
+}
+
+function isNativeField(source: object, key: PropertyKey): boolean {
+  // Native JSON hooks may require internal slots. Indexed elements are already represented by the snapshot.
+  return key === 'toJSON' || (ArrayBuffer.isView(source) && typeof key === 'string' && /^(0|[1-9]\d*)$/.test(key));
+}
+
 /** Keep native error behavior and the subclass without calling a provider-specific constructor. */
 function diagnosticCopy(value: object, secrets: string[]): object {
   const prototype: object | null = Object.getPrototypeOf(value);
@@ -97,7 +153,7 @@ function diagnosticCopy(value: object, secrets: string[]): object {
       withoutSecrets(value.name, secrets)), prototype);
   }
   if (value instanceof Error) return Object.setPrototypeOf(new Error(), prototype);
-  if (value instanceof Date) return Object.setPrototypeOf(new Date(Date.prototype.getTime.call(value)), prototype);
+  if (types.isDate(value)) return Object.setPrototypeOf(new Date(Date.prototype.getTime.call(value)), prototype);
   if (Array.isArray(value)) return Object.setPrototypeOf([], prototype);
   return Object.create(prototype);
 }
