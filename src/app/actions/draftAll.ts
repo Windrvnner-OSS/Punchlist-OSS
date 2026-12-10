@@ -1,9 +1,9 @@
-import { plainCited } from '../../domain/citedValue';
 /**
  * Draft all: request a draft for every eligible open question, four in flight, stoppable, and say how each ended
  * (#1626). Progress lives in UI state; every change to a question still goes through RequestDraft/ApplyDraft, so a
  * stopping or restarting leaves no write half-done.
  */
+import { plainCited } from '../../domain/citedValue';
 import { z } from 'zod';
 import { dealMissing, defineAction } from '../action';
 import { RequestDraft, canRequestDraft } from '../commands/drafts';

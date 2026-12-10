@@ -257,13 +257,14 @@ export const SetResponse = define({
     const linked = q.linkedFinding ? state.findings[q.linkedFinding] : undefined;
     if (linked && linked.dealId !== input.dealId) return fail(notFound('Finding not found', linked.id));
     const text = responseText(input.response);
-    if (keepsStoredResponse(q, text)) return ok({ upserts: [], audit: [], message: 'Response unchanged' });
-    if (!text && q.status === 'answered') {
-      return fail(rejected('This question is marked Answered. Change its status before clearing the response'));
-    }
+    if (keepsStoredResponse(q, text)) return ok({ upserts: [], audit: [] });
     const edit = typedResponseEdit(q, text, ctx);
     const r = setResponse(q, edit.response, edit.provenance, linked, ctx);
     if (!r.ok) return r;
+    const checked = checkQuestion(
+      r.value.question.record, 'This question is marked Answered. Change its status before clearing the response',
+    );
+    if (!checked.ok) return checked;
     const upserts: Plan['upserts'] = [{ kind: 'question', record: r.value.question.record, expectedRev: q.rev }];
     const audit: any[] = r.value.question.audit.map((a) => ({ ...a, recordId: q.id, dealId: q.dealId }));
     const changedFinding = r.value.finding && linked ? linked : null;

@@ -238,7 +238,7 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   is prose and is sent back when it is the sentence's only citation (#1482, #9).
 - Decision: a numeric marker that names no source is invalid in a model draft and is sent back. A marker in a
   person's typed text is literal, not a source reference (#1482, #2062).
-- Decision: Anything sent to a counterparty carries no citation markers.
+- Decision: Anything sent to a counterparty omits attached citations.
 - Decision: Q&A log cells and exports leave out attached citations, retaining literal text. An import compares the
   cell with that plain form (#288, #2062).
 - Decision: finding detail stores citations as explicit pieces apart from literal text. A plain replacement carries no
@@ -246,8 +246,8 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   history and Undo (#2062).
 - Decision: a based change with numeric finding citations requires the observed sources as an exact ordered prefix
   of the current list. It binds citations only to that prefix. A plain-only edit can omit the observation (#2062).
-- Decision: finding exports omit attached citation markers but keep literal text. Memos use footnotes for present
-  sources. If all finding sources are gone, the memo keeps the finding's prose without those references (#2062).
+- Decision: memos use footnotes for present sources. If all finding sources are gone, the memo keeps the finding's
+  prose without those references (#2062).
 - Decision: Q&A drafts and responses store citations as pieces apart from literal text. A new draft quotes earlier
   responses with credit and exact plain words and spacing. Old atoms stay with the original response and its sources.
   A source-free draft only quotes earlier responses (#287, #288, #2062).

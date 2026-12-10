@@ -211,3 +211,14 @@ it('rejects an out-of-range question atom through a kept choice or nested restor
     expect([...shared.files.entries()]).toEqual(before);
   }
 });
+
+it('restores an answered question snapshot with an empty response', async () => {
+  const repo = new LogRepository({
+    shared: new Mem(), local: new Mem(), label: 'writer', user: () => 'writer', clock: () => at,
+    newId: () => 'writer',
+  });
+  const snapshot = { dealId: 'd1', status: 'answered', response: '' };
+  const restore = { kind: 'question' as const, id: 'q1', expectedRev: null, data: snapshot, beside: true };
+  expect(await repo.transaction({ writes: [restore] })).toMatchObject({ ok: true });
+  expect(resultValue(await repo.get('question', 'q1'))?.envelope.data).toEqual(snapshot);
+});

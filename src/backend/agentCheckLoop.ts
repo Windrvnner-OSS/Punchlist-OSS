@@ -1,4 +1,3 @@
-import { prepareSources, sourceKey, type Preparation } from './presentSources';
 /**
  * The check agent: the chat agent's loop (agent.ts), turned to a batch of checklist items. A model works in turns with
  * `open_folder`, `find` and `read` (agentCheckTools.ts) and answers each item as satisfied (`ok`), a `finding` or a
@@ -7,6 +6,7 @@ import { prepareSources, sourceKey, type Preparation } from './presentSources';
  * answer came; the caller (agentCheck.ts) turns each into what the person sees, and an item with no answer is never
  * dropped. A conversation is kept on the model service where it keeps one (agentTalk.ts), one run to a batch.
  */
+import { prepareSources, sourceKey, type Preparation } from './presentSources';
 import { toolCall } from './agentLedger';
 import { expected } from '../domain/errors';
 import { keepsSourcePlaces } from '../domain/cite';

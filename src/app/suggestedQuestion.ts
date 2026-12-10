@@ -1,9 +1,9 @@
-import { plainCited } from '../domain/citedValue';
 /**
  * The suggested open question under a chat answer (#1120): once an answer finishes, the model proposes the open
  * question it may address, and the card under the answer shows it until a person uses it or puts it away.
  * `answered` is the texts of the conversation's answers, as they leave it (`answerText`).
  */
+import { plainCited } from '../domain/citedValue';
 import { samePerson } from '../domain/names';
 import { settled } from './settled';
 import type { Question } from '../domain/model';

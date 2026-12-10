@@ -12,7 +12,7 @@ import { TEXT_MAX } from '../../domain/importExport';
 import { z } from 'zod';
 import { define, type AuditDraft, type Plan, type PlanCtx } from '../command';
 import { Draft, Question, QuestionId, DealId, Source, wordingHash, localYmd, Finding } from '../../domain/model';
-import { setResponse, checkQuestion, setQuestionStatus, isDraftStale } from '../../domain/transitions';
+import { setResponse, setQuestionStatus, isDraftStale } from '../../domain/transitions';
 import { errorText, failureText, ok, fail, notFound, rejected } from '../../domain/result';
 import { changedElsewhere } from '../changedElsewhere';
 import { DRAFT_ENDED, endedError } from '../draftEnded';
@@ -322,8 +322,6 @@ export const RestoreQuestionSnapshot = define({
     const q = liveQuestion(state, input);
     if (!q) return fail(notFound('Question not found', input.questionId));
     const snap = input.snapshot;
-    const checked = checkQuestion(snap);
-    if (!checked.ok) return checked;
     if (snap.id !== q.id || snap.dealId !== q.dealId) return fail(rejected('Snapshot does not match this question'));
     const record = { ...snap, rev: q.rev, updatedAt: ctx.at };
     const upserts: Plan['upserts'] = [{ kind: 'question', record, expectedRev: q.rev }];

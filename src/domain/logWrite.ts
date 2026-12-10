@@ -1,4 +1,3 @@
-import { isNameField, namesMatch } from './names';
 /**
  * What the app writes back into the deal's Q&A log. The log stays the person's own file, in its own
  * format, columns and look, and is kept up to date as an IB Q&A log is: every column it has is filled in
@@ -6,10 +5,12 @@ import { isNameField, namesMatch } from './names';
  * it last wrote it is updated, but not one someone else changed in the log since: theirs stands, and any difference
  * in the text counts as a change. Questions the log lacks get rows of their own at the end. The app adds no columns.
  */
+import { plainCited } from './citedValue';
+import { isNameField, namesMatch } from './names';
 import type { Question, UnreadLogRow } from './model';
 import type { ReadTable, SheetEdit } from './sheets';
 import {
-  prepareImport, IMPORT_FIELDS, mappedCell, loggedResponse, sameText, STATUS_LABEL, type Mapping, type ImportField,
+  prepareImport, IMPORT_FIELDS, mappedCell, sameText, STATUS_LABEL, type Mapping, type ImportField,
 } from './importExport';
 import { matchQuestions } from './qaMatch';
 import { numberParts } from './questionNumber';
@@ -22,7 +23,7 @@ export const FIELDS: ImportField[] = [
 const dated = (k: ImportField) => (k === 'received' || k === 'responded' ? { date: true as const } : {});
 /** a question's value for a field, as the app writes it */
 export function cellValue(q: Question, k: ImportField): string {
-  if (k === 'response') return loggedResponse(q);
+  if (k === 'response') return plainCited(q.response);
   if (k === 'status') return STATUS_LABEL[q.status] ?? '';
   if (k === 'n') return String(q.n);
   return String(q[k] ?? '');
@@ -293,7 +294,7 @@ export function readLogCells(q: Question, cells: Record<string, string>, today?:
 }
 /** whether a question's field already says `value` (in the app's terms, as readLogCells gives it); the words exactly as written */
 export function holds(q: Question, k: string, value: string): boolean {
-  const app = k === 'response' ? loggedResponse(q) : String((q as unknown as Record<string, unknown>)[k] ?? '');
+  const app = k === 'response' ? plainCited(q.response) : String((q as unknown as Record<string, unknown>)[k] ?? '');
   return k === 'status' || k === 'priority' || k === 'received' || k === 'responded'
     ? app.toLowerCase() === value.trim().toLowerCase()
     : sameCellText(k, app, value);

@@ -336,14 +336,9 @@ export const sameWords = (a: string, b: string) => oneLine(a) === oneLine(b);
 const longDate = (iso: string) => iso.slice(0, 10); // UTC calendar date, written YYYY-MM-DD
 export const STATUS_LABEL: Record<QuestionStatus, string> = { open: 'Open', answered: 'Answered', closed: 'Closed' };
 
-/** The response as written to the person's log, preserving literal wording (#2062). */
-export function loggedResponse({ response }: Pick<Question, 'response'>): string {
-  return plainCited(response);
-}
-
 export function responseOrigin(question: Question): string {
   const provenance = question.provenance;
-  if (!provenance || !loggedResponse(question).trim()) return '';
+  if (!provenance || !plainCited(question.response).trim()) return '';
   if (provenance.origin === 'ai') return `${AI_LABEL} draft, accepted on ${longDate(provenance.at)}`;
   if (provenance.origin === 'chat') return 'From conversation';
   return '';
@@ -361,7 +356,7 @@ export function questionsSheet(rows: Question[]): (string | number)[][] {
   ];
   return [header,
     ...rows.map((q) => {
-      const response = loggedResponse(q);
+      const response = plainCited(q.response);
       return [q.n, q.workstream, q.priority, q.askedBy, q.text, q.received, STATUS_LABEL[q.status],
         response, q.respondedBy, q.responded, responseOrigin(q)];
     })];
@@ -396,7 +391,7 @@ export function overLimit(kind: string, r: Record<string, unknown>): string | nu
     if (typeof value === 'string' && value.length > TEXT_MAX) return key;
   }
   if (kind === 'question' && responseExceedsCell(r.response)) return 'response';
-  const hasFindingDetail = kind === 'finding' && Object.hasOwn(r, 'body');
+  const hasFindingDetail = kind === 'finding' && r.body !== undefined;
   if (hasFindingDetail) {
     const detail = CitedBody.safeParse(r.body);
     if (!detail.success) throw chained('Cannot check the Excel cell limit for invalid finding detail', detail.error);

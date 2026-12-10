@@ -4,6 +4,7 @@
  * SpreadsheetCodec port and handing the file over through the FileSystem port.
  * Exports change nothing. Imports change records only through ImportQuestions.
  */
+import { plainCited } from '../domain/citedValue';
 import { questionsToExport, type QuestionExportFilter } from './exportRows';
 import type { Store } from './store';
 import { recordFailure } from './failureLog';
@@ -14,7 +15,7 @@ import { IMPORT_FIELDS } from '../domain/importExport';
 import { type State, dealQuestions } from './state';
 import type { Question } from '../domain/model';
 import {
-  loggedResponse, questionsSheet, bareDateColumns, fitCells, suggestMapping, sameText, sameWords,
+  questionsSheet, bareDateColumns, fitCells, suggestMapping, sameText, sameWords,
   type Mapping, type ImportRow,
 } from '../domain/importExport';
 import { ImportQuestions, type ImportInput, type ImportPlan } from './commands/importQuestions';
@@ -233,8 +234,8 @@ function previewRow(
 
 function importChanges(was: Question, next: Question): ImportChange[] {
   return PREVIEW_FIELDS.flatMap(([key, field]) => {
-    const from = key === 'response' ? loggedResponse(was) : String(was[key] ?? '');
-    const to = key === 'response' ? loggedResponse(next) : String(next[key] ?? '');
+    const from = key === 'response' ? plainCited(was.response) : String(was[key] ?? '');
+    const to = key === 'response' ? plainCited(next.response) : String(next[key] ?? '');
     return from === to ? [] : [{ n: next.n, field, from, to, ...(sameWords(from, to) ? { spacing: true } : {}) }];
   });
 }

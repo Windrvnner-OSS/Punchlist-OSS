@@ -11,11 +11,11 @@ it('carries duplicates on a spacing-only response', () => {
 });
 
 it('does not carry on changed response words', () => {
-  expect(carryCites(stored, 'A C')).toBe('A C');
+  expect(carryCites(stored, 'A C')).toBeUndefined();
 });
 
-it('leaves typed bracket syntax literal', () => {
-  expect(carryCites(stored, 'A [^1] B')).toBe('A [^1] B');
+it('does not treat newly typed bracket syntax as attached evidence', () => {
+  expect(carryCites(stored, 'A [^1] B')).toBeUndefined();
 });
 
 it('maps points within words and in the leading gap without consuming typed whitespace', () => {
@@ -35,4 +35,8 @@ it('keeps each citation across 2,000 response respaces', () => {
       `Answer ${index}   one.`, primary, '\nAnswer two', secondary, '   end.',
     ]);
   }
+});
+
+it.each([undefined, null])('projects an absent raw response (%s) as empty', (response) => {
+  expect(plainCited(response)).toBe('');
 });

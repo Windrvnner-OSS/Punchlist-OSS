@@ -1,5 +1,5 @@
-import type { Preparation } from './presentSources';
 /** What the chat agent (agent.ts) is given: the AI runners it works through, its options and the question. */
+import type { Preparation } from './presentSources';
 import type { Result } from '../domain/result';
 import type { ModelThread, ResearchStep } from '../ports';
 import type { Source } from '../domain/model';

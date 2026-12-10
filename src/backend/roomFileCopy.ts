@@ -1,11 +1,11 @@
-import { checkFileStat } from './stableHash';
-import { statKey, type FileStat } from './statKey';
-import type { Fingerprint } from './fingerprintFile';
 /**
  * Brings one file of an index run across from the data room (see `run` in documents.ts): copied into this PC's
  * working folder where there is one, or read where it is, with its fingerprint worked out from the bytes as they
  * arrive. What it needs from the document service comes in as a `RoomCopyPort`.
  */
+import { checkFileStat } from './stableHash';
+import { statKey, type FileStat } from './statKey';
+import type { Fingerprint } from './fingerprintFile';
 import fs from 'node:fs';
 import path from 'node:path';
 import { createHash } from 'node:crypto';

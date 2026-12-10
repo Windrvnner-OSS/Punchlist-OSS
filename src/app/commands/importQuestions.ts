@@ -8,6 +8,7 @@
  * was before the batch — once, however many rows named it — and removes the
  * ones the batch created.
  */
+import { plainCited } from '../../domain/citedValue';
 import { isNameField, namesMatch, partyIdPart } from '../../domain/names';
 import { z } from 'zod';
 import { define, type Upsert, type AuditDraft, type Plan, type PlanCtx } from '../command';
@@ -20,7 +21,7 @@ import {
 import { numbering } from './questions';
 import { lineOf, matchQuestions, withAccepted, AcceptedMatch } from '../../domain/qaMatch';
 import {
-  loggedResponse, sameText, STATUS_LABEL, unreadImportCell, type ImportRow,
+  sameText, STATUS_LABEL, unreadImportCell, type ImportRow,
 } from '../../domain/importExport';
 import { ok, fail, notFound, rejected, type Result } from '../../domain/result';
 import { conflictFor } from '../recordBuckets';
@@ -140,7 +141,7 @@ function importStatus(
   question: Question, row: ImportRow, line: number, answerResponded: boolean,
   unread: string[], ctx: Pick<PlanCtx, 'at' | 'actor'>,
 ): Result<Question> {
-  if (row.status === 'answered' && !loggedResponse(question).trim()) {
+  if (row.status === 'answered' && !plainCited(question.response).trim()) {
     unread.push(unreadImportCell(line, 'status', row.cells?.status ?? STATUS_LABEL.answered));
     return ok(question);
   }
@@ -243,7 +244,7 @@ export const ImportQuestions = define({
         q = withImportedCells(q, row);
         numbers.set(n, id); created.push(id); audit.push({ kind: 'created', recordId: id, dealId: d.id, text: 'Imported' });
       }
-      const beforeResponse = loggedResponse(q);
+      const beforeResponse = plainCited(q.response);
       const responseChanged = row.response.trim() && !sameText(row.response, beforeResponse);
       if (responseChanged) {
         const linked = linkedOf(q);

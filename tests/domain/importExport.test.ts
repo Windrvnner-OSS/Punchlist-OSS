@@ -282,3 +282,7 @@ it('keeps the validation error when finding detail cannot be checked against the
     cause: expect.objectContaining({ name: 'ZodError' }),
   }));
 });
+
+it('does not apply a cell limit to absent finding detail on a reopened version', () => {
+  expect(overLimit('finding', { body: undefined })).toBeNull();
+});

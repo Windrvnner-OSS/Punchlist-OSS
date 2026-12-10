@@ -1,6 +1,5 @@
 import { it, expect } from 'vitest';
 import { plainCited } from '../../src/domain/citedValue';
-import { loggedResponse } from '../../src/domain/importExport';
 import { ok, resultValue } from '../../src/domain/result';
 import { History } from '../../src/app/actions/readAudit';
 import { prepareDraftAcceptance } from '../../src/app/confirmationPolicy';
@@ -27,7 +26,7 @@ it.each([
   expect(history.items.find((entry) => entry.kind === 'response')?.to).toBe(expected);
   const audit = resultValue(await store.loadAudit(qid));
   expect(audit.find((entry) => entry.kind === 'response')?.to).toEqual(store.get().questions[qid].response);
-  expect(loggedResponse(store.get().questions[qid])).toBe(expected);
+  expect(plainCited(store.get().questions[qid].response)).toBe(expected);
 });
 
 it('stores a respaced typed edit of a marked response as typed with its markers and sources (#1215)', async () => {
@@ -43,7 +42,7 @@ it('stores a respaced typed edit of a marked response as typed with its markers 
   expect(edit.ok).toBe(true);
   const after = store.get().questions[qid];
   expect(after.response).toEqual(['Terms  agreed.', { cite: 1, before: ' ' }]);
-  expect(loggedResponse(after)).toBe('Terms  agreed.');
+  expect(plainCited(after.response)).toBe('Terms  agreed.');
   expect(after.provenance?.sources).toEqual(sources);
 });
 
@@ -59,14 +58,14 @@ it('imports its own plain cell unchanged and a spacing-only cell as the file has
     n: stored.n, text: stored.text, askedBy: stored.askedBy, received: '', workstream: '', priority: '',
     response, respondedBy: '', responded: '', status: '',
   } as const];
-  const plain = await store.dispatch(ImportQuestions, { dealId, rows: row(loggedResponse(stored)) });
+  const plain = await store.dispatch(ImportQuestions, { dealId, rows: row(plainCited(stored.response)) });
   expect(plain.ok && plain.value.unchanged).toBe(true);
   expect(store.get().questions[qid]).toEqual(stored);
   const spaced = await store.dispatch(ImportQuestions, { dealId, rows: row('Terms  agreed.') });
   expect(spaced.ok).toBe(true);
   const after = store.get().questions[qid];
   expect(after.response).toEqual(['Terms  agreed.', { cite: 1, before: ' ' }]);
-  expect(loggedResponse(after)).toBe('Terms  agreed.');
+  expect(plainCited(after.response)).toBe('Terms  agreed.');
   expect(after.provenance?.origin).toBe(stored.provenance?.origin);
   expect(after.provenance?.sources).toEqual(sources);
 });
@@ -158,6 +157,7 @@ it('exact plain response is unchanged but typing a printed marker is not', async
   const { store, target, qid } = await questionWithEvidence();
   const noChange = resultValue(await store.dispatch(SetResponse, { ...target, response: 'A' }));
   expect(noChange.unchanged).toBe(true);
+  expect(noChange).not.toHaveProperty('message');
   const changed = resultValue(await store.dispatch(SetResponse, { ...target, response: 'A [^1]' }));
   expect(changed.unchanged).not.toBe(true);
   expect(store.get().questions[qid]).toMatchObject({
@@ -169,7 +169,7 @@ it('chat accepts only valid source markers as atoms', async () => {
   const { store, target, qid } = await questionWithEvidence();
   resultValue(await store.dispatch(UseAsResponse, { ...target, text: 'A [^1] [^2]', sources: [draftSource] }));
   expect(store.get().questions[qid].response).toEqual(['A', { cite: 1, before: ' ' }, ' [^2]']);
-  expect(loggedResponse(store.get().questions[qid])).toBe('A [^2]');
+  expect(plainCited(store.get().questions[qid].response)).toBe('A [^2]');
 });
 
 it('changed response keeps old points in history and snapshot', async () => {
@@ -279,4 +279,23 @@ it('materialized confirmation checks the saved response', async () => {
   } finally {
     unsubscribe();
   }
+});
+
+it('reports an invalid draft citation as such when setting a response', async () => {
+  const { store, target, qid } = await questionWithEvidence();
+  const state = store.get();
+  const question = state.questions[qid];
+  const draft = { status: 'found' as const, forWording: '', text: ['Draft', { cite: 1 }], sources: [] };
+  const withInvalidDraft = { ...state, questions: { ...state.questions, [qid]: { ...question, draft } } };
+  const result = SetResponse.plan(withInvalidDraft, { ...target, response: 'New answer' }, store.planContext(''));
+  expect(result).toMatchObject({
+    ok: false, error: { message: 'A citation does not name a source on this draft' },
+  });
+});
+
+it('restores an answered snapshot with an empty response through Undo’s restore command', async () => {
+  const { store, target, qid } = await questionWithEvidence();
+  const snapshot = { ...store.get().questions[qid], status: 'answered' as const, response: '' };
+  expect(await store.dispatch(RestoreQuestionSnapshot, { ...target, snapshot })).toMatchObject({ ok: true });
+  expect(store.get().questions[qid]).toMatchObject({ status: 'answered', response: '' });
 });

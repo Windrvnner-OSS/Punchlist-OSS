@@ -13,6 +13,7 @@ import { ok, fail, failedAs, notFound, rejected, type Result } from '../../domai
 import { keepDisplacedQuestion } from './keptVersions';
 import { holds } from '../../domain/logWrite';
 import { windowsPath } from '../../domain/sheets';
+import { noted } from '../../ports/errorNotes';
 import { qaLogFolderKey } from '../../domain/qaLogPath';
 
 /** the fields a version may set besides Response and Status (as EditQuestionField takes them) */
@@ -315,7 +316,8 @@ export const TakeFromQaLog = define({
         return fail({ kind: 'conflict', recordId: id, message: 'A question changed during the log update' });
       }
       const recorded = recordLogTake(state, question, set, input.displaced[id], ctx, changes);
-      if (!recorded.ok) return recorded;
+      // #1932: Leave the unusable row in the workbook and still take the other rows.
+      if (!recorded.ok) noted(recorded.error, `Taking Q${question.n} from the Q&A log`);
     }
     const { upserts, snapshots, responseEvents, entries, findingEdits } = changes;
     const findings: Finding[] = [];

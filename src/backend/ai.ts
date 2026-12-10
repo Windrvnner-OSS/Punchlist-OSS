@@ -38,7 +38,6 @@
  * Nothing here asks the person a question part-way: every call and every run ends with a result or a failure.
  */
 import { plainCited } from '../domain/citedValue';
-import { loggedResponse } from '../domain/importExport';
 import { estimateTokens } from './agentBudget';
 import { checklistWorkstream, workstreamOf } from '../domain/workstreams';
 import { foldWhitespace, oneLine } from '../domain/whitespace';
@@ -146,7 +145,7 @@ import { isSheetName } from '../domain/sheets';
 import { validatedLayout, type LayoutReply } from './layoutReply';
 import type { SpeakerNote } from './officeMarginalia';
 import { chatAgent, type AgentKit, type Sent, type Cited } from './agent';
-import { questionIdsIn, questionsForIds, promptResponse, responseHeader } from './qaRow';
+import { questionIdsIn, questionsForIds, responseHeader } from './qaRow';
 import {
   docHandle, docsUnusable, idsNotGiven, namesOnlyShown, notGivenNote, promptIdsIn, sentAs,
   unknownInPairs, unknownValuesReason, unshownIdsReason, unshownPairsReason,
@@ -2853,7 +2852,7 @@ export function nodeAi(o: AiOptions) {
     const rows = resultValue(await o.repo.list('question', dealId));
     const questions = rows.map((row) => row.envelope.data as AlikeQuestion);
     return questions.filter((q): q is Reusable =>
-      q.id !== questionId && !!q.text?.trim() && !!plainCited(q.response ?? '').trim() && typeof q.n === 'number'
+      q.id !== questionId && !!q.text?.trim() && !!plainCited(q.response).trim() && typeof q.n === 'number'
       && (q.status === 'answered' || q.status === 'closed'));
   }
   /**
@@ -2876,7 +2875,7 @@ export function nodeAi(o: AiOptions) {
       id: q.id,
       n: q.n,
       text: q.text,
-      response: loggedResponse(q),
+      response: plainCited(q.response),
       by: (q.askedBy ?? '').trim(),
       ai: q.provenance?.origin === 'ai',
     })));
@@ -3514,16 +3513,16 @@ export function nodeAi(o: AiOptions) {
     Pick<Question, 'n' | 'text' | 'response' | 'respondedBy' | 'responded' | 'linkedFinding'>
   >;
   const saidOf = (q: Asked) =>
-    createHash('sha256').update(oneLine(promptResponse(q))).digest('hex').slice(0, 16);
+    createHash('sha256').update(oneLine(plainCited(q.response))).digest('hex').slice(0, 16);
   /** the questions with their responses, each labeled by its id, never its number (#1105) */
   const responseLines = (qs: Asked[]) => asRecords(qs.map((q) => ({
-    id: q.id, text: `${oneLine(String(q.text ?? ''))}\n${responseHeader(q)}: ${oneLine(promptResponse(q))}`,
+    id: q.id, text: `${oneLine(String(q.text ?? ''))}\n${responseHeader(q)}: ${oneLine(plainCited(q.response))}`,
   })));
   /** A deal's answered questions, by number, for a deal whose findings were already read. */
   async function answered(dealId: string): Promise<Asked[]> {
     const rows = resultValue(await o.repo.list('question', dealId));
     return rows.map((row) => ({ ...(row.envelope.data as Omit<Asked, 'id'>), id: row.id }))
-      .filter((question) => !!promptResponse(question).trim()).sort((a, b) => (a.n ?? 0) - (b.n ?? 0));
+      .filter((question) => !!plainCited(question.response).trim()).sort((a, b) => (a.n ?? 0) - (b.n ?? 0));
   }
   /**
    * What has been said in answer to the questions that bear on a finding, for the prompt: the questions linked to it,

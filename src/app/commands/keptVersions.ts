@@ -1,4 +1,3 @@
-import { plainCited } from '../../domain/citedValue';
 /**
  * No choice between versions throws a version away (no design may lose or hide typed work). A version of a
  * question or finding that a choice did not keep, and the copy in a second deletion note when two PCs deleted different
@@ -8,11 +7,12 @@ import { plainCited } from '../../domain/citedValue';
  * same words make the same id on every PC, so two PCs setting the same version aside make one entry. An entry that says
  * the same as the version kept is never made, and one already there is taken away when its words are kept.
  */
+import { plainCited } from '../../domain/citedValue';
 import { z } from 'zod';
 import { define, type Upsert, type Remove } from '../command';
 import { DealId, Question, Finding, Tombstone } from '../../domain/model';
 import { snapshotTitle } from '../../domain/tombstoneTitle';
-import { loggedResponse, sameWords } from '../../domain/importExport';
+import { sameWords } from '../../domain/importExport';
 import { contentMark, sameContent } from '../../domain/versions';
 import { ok, fail, notFound, rejected } from '../../domain/result';
 import type { State } from '../state';
@@ -82,7 +82,7 @@ export function displacedResponses(
   return before.flatMap((previous) => {
     const next = after.get(previous.id)!;
     if (!plainCited(previous.response).trim()) return [];
-    if (sameWords(loggedResponse(previous), loggedResponse(next))) return [];
+    if (sameWords(plainCited(previous.response), plainCited(next.response))) return [];
     const aside = keepDisplacedQuestion(previous, next, actor, state.tombstones);
     // An entry already in Deleted was not created by this import and does not belong to its Undo.
     return aside.upserts.filter(({ record }) => !state.tombstones[record.id])

@@ -58,7 +58,8 @@ export function canonicalCited(value: Cited): Cited {
 export const CitedValue = CitedInput.transform(canonicalCited);
 export const CitedBody = z.array(CitedValue);
 
-export function plainCited(value: Cited): string {
+export function plainCited(value: Cited | null | undefined): string {
+  if (value == null) return '';
   return typeof value === 'string' ? value : value.filter((part) => typeof part === 'string').join('');
 }
 

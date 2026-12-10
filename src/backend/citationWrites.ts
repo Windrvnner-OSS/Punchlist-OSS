@@ -1,5 +1,5 @@
 /** Validate citation placement before any durable write, including recovered and restored copies (#2062). */
-import { CitedBody, CitedValue, findingPiecesFitSources, piecesFitSources, plainCited } from '../domain/citedValue';
+import { CitedBody, CitedValue, findingPiecesFitSources, piecesFitSources } from '../domain/citedValue';
 import { fail, failedAs, ok, rejected, type Result } from '../domain/result';
 import type { Write } from '../ports';
 import { isObject } from './lenient';
@@ -76,10 +76,6 @@ function checkedQuestion(data: unknown): Result<unknown> {
   const provenance = isObject(data.provenance) ? data.provenance : {};
   const response = checkedResponse(data.response, provenance.sources, 'response');
   if (!response.ok) return response;
-  const answeredWithoutWords = data.status === 'answered' && !plainCited(response.value ?? '').trim();
-  if (answeredWithoutWords) {
-    return fail(rejected('An answered question must have a response'));
-  }
   const record = response.value === data.response ? data : { ...data, response: response.value };
   if (!isObject(data.draft)) return ok(record);
   const text = checkedResponse(data.draft.text, data.draft.sources, 'draft');

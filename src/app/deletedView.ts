@@ -1,4 +1,3 @@
-import { loggedResponse } from '../domain/importExport';
 import { plainCited } from '../domain/citedValue';
 import type { Finding, Question } from '../domain/model';
 import { fmtDateTime, formatDateTime } from '../domain/dateTime';
@@ -64,7 +63,7 @@ export interface DeletedRow {
 export function deletedVersionText(row: DeletedRow): string {
   if (row.t.kind === 'question') {
     const question = row.snapshot as Question | undefined;
-    return question?.response === undefined ? '' : loggedResponse(question);
+    return plainCited(question?.response);
   }
   const finding = row.snapshot as Finding | undefined;
   return finding ? (finding.body ?? []).map(plainCited).join('\n\n') : '';

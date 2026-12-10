@@ -2,7 +2,6 @@
  * A question of the Q&A log as a model is shown it: the full row, every field the app keeps for a log row, with the
  * response credited to who gave it, or marked as drafted by AI (#1102).
  */
-import { plainCited } from '../domain/citedValue';
 import { cellValue, FIELDS } from '../domain/logWrite';
 import { ULID, type Question } from '../domain/model';
 import { oneLine } from '../domain/whitespace';
@@ -16,13 +15,8 @@ export type QaRecord = Partial<Pick<Question, (typeof FIELDS)[number]>>
 const DETAILS = [['askedBy', 'asked by'], ['received', 'received'], ['workstream', 'workstream'],
   ['priority', 'priority']] as const;
 
-/** a field as the log writes it, as one line */
-export function promptResponse(q: Pick<QaRecord, 'response'>): string {
-  return plainCited(q.response ?? '');
-}
-
-const cell = (q: QaRecord, k: (typeof FIELDS)[number]) =>
-  oneLine(k === 'response' ? promptResponse(q) : cellValue(q as Question, k));
+/** A field as the log writes it, as one line. */
+const cell = (q: QaRecord, k: (typeof FIELDS)[number]) => oneLine(cellValue(q as Question, k));
 
 /** what a response drafted by AI is marked with, so that it is never taken for one received */
 export const AI_DRAFTED = ' (drafted by AI from the data room, not received from anyone)';

@@ -1,12 +1,13 @@
+import { sameWords } from './importExport';
 import { type Cited, cited, type Piece, plainCited } from './citedValue';
 
-/** Move attached evidence with its preceding word without treating typed characters as citations (#1215). */
-export function carryCites(stored: Cited, typed: string): Cited {
+/** Move evidence with its preceding word on a spacing-only edit, or return undefined for new words (#1215). */
+export function carryCites(stored: Cited, typed: string): Cited | undefined {
+  const plain = plainCited(stored);
+  if (!sameWords(plain, typed)) return undefined;
   if (typeof stored === 'string') return typed;
-  const originalWords = [...plainCited(stored).matchAll(/\S+/g)];
+  const originalWords = [...plain.matchAll(/\S+/g)];
   const typedWords = [...typed.matchAll(/\S+/g)];
-  if (originalWords.length !== typedWords.length) return typed;
-  if (originalWords.some((word, index) => word[0] !== typedWords[index][0])) return typed;
 
   const pieces: Piece[] = [];
   let originalOffset = 0;

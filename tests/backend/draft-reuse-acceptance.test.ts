@@ -16,7 +16,7 @@ import { CreateDeal } from '../../src/app/commands/deals';
 import {
   CreateQuestion, DeleteQuestion, RestoreQuestion, SetResponse, SetQuestionStatus,
 } from '../../src/app/commands/questions';
-import { loggedResponse, prepareImport, questionsSheet, suggestMapping } from '../../src/domain/importExport';
+import { prepareImport, questionsSheet, suggestMapping } from '../../src/domain/importExport';
 import { ImportQuestions } from '../../src/app/commands/importQuestions';
 import { AcceptDraft, RequestDraft } from '../../src/app/commands/drafts';
 import type { AiService, Repository } from '../../src/ports';
@@ -145,7 +145,7 @@ it('reimports a sourced draft from its own exported row without changing the res
   const after = store.get().questions[second.questionId];
   expect(after.response).toEqual(before.response);
   expect(after.provenance).toEqual(before.provenance);
-  val(await store.dispatch(SetResponse, { ...second, response: loggedResponse(before) }));
+  val(await store.dispatch(SetResponse, { ...second, response: plainCited(before.response) }));
   expect(store.get().questions[second.questionId]).toEqual(after);
 });
 
@@ -153,7 +153,7 @@ it('stores typed brackets literally after a cited response', async () => {
   const { accept, second, store } = await mixedDraft();
   await accept();
   const before = store.get().questions[second.questionId];
-  const response = loggedResponse(before) + ' [^3]';
+  const response = plainCited(before.response) + ' [^3]';
   const result = await store.dispatch(SetResponse, { ...second, response });
   expect(result.ok).toBe(true);
   expect(store.get().questions[second.questionId]).toMatchObject({ response, provenance: { sources: [] } });
@@ -186,7 +186,7 @@ it.each(['response edit', 'merge import'])('keeps quoted brackets after a whites
   await accept();
   const previous = store.get().questions[second.questionId];
   const extraLines = `Annex${'\n'.repeat(40)}[^1]`;
-  const response = loggedResponse(previous).replace('Annex [^1]', extraLines);
+  const response = plainCited(previous.response).replace('Annex [^1]', extraLines);
   if (path === 'response edit') {
     val(await store.dispatch(SetResponse, { ...second, response }));
   } else {
@@ -198,10 +198,10 @@ it.each(['response edit', 'merge import'])('keeps quoted brackets after a whites
   }
   const saved = store.get().questions[second.questionId];
   // the respacing is stored as given (#1215) and every marker stays on its words (#288)
-  expect(loggedResponse(saved)).toBe(response);
+  expect(plainCited(saved.response)).toBe(response);
   expect(saved.response).toEqual([response, { cite: 1, before: ' ' }]);
   expect(saved.provenance).toEqual(previous.provenance);
-  await checkReuse(world, loggedResponse(saved).slice(0, -`\n\n${documentText}`.length));
+  await checkReuse(world, plainCited(saved.response).slice(0, -`\n\n${documentText}`.length));
 });
 
 it('protects mixed drafts and their saved and deleted versions with the schema-6 gate (#2062)', async () => {

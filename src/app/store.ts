@@ -9,6 +9,7 @@
  * while pending) are dropped. Every successful operation keeps its inverse so
  * Undo is itself an ordinary operation.
  */
+import { plainCited } from '../domain/citedValue';
 import { samePerson } from '../domain/names';
 import { heldExpects } from './heldExpects';
 import { AuditHistory } from './auditHistory';
@@ -33,7 +34,7 @@ import {
   pendingInLiveWindow, readJournalOperation, writeDiscard,
 } from './operationControls';
 import { planContextOf } from './planContext';
-import { loggedResponse, overLimit, TOO_LONG } from '../domain/importExport';
+import { overLimit, TOO_LONG } from '../domain/importExport';
 import { commandParseFailure, receiptOf, type Command, type CommandReceipt, type Plan, type PlanCtx } from './command';
 import { OperationRetry } from './operationRetry';
 import { operationFailureNotices } from './operationNotice';
@@ -647,7 +648,7 @@ export class Store {
     }
     // The backend checks whether an unlinked response is new and which findings it could change.
     const unlinked = plan.upserts.some(({ kind, record }) => kind === 'question'
-      && !(record as Question).linkedFinding && !!loggedResponse(record as Question).trim());
+      && !(record as Question).linkedFinding && !!plainCited((record as Question).response).trim());
     if (plan.dealId && unlinked) this.refreshResponses(plan.dealId);
   }
 

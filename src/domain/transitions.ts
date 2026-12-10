@@ -68,7 +68,8 @@ export function typedResponseEdit(
 ): { response: Cited; provenance: Provenance | undefined } {
   const before = plainCited(q.response);
   if (text === before) return { response: q.response, provenance: q.provenance };
-  if (sameWords(before, text)) return { response: carryCites(q.response, text), provenance: q.provenance };
+  const carried = carryCites(q.response, text);
+  if (carried !== undefined) return { response: carried, provenance: q.provenance };
   const provenance = text.trim() ? { origin: 'human' as const, sources: [], actor: ctx.actor, at: ctx.at } : undefined;
   return { response: text, provenance };
 }
@@ -134,10 +135,12 @@ export function reviewFinding(f: Finding, reviewed: boolean, ctx: Ctx): Result<C
   });
 }
 
-/** Invariants that must hold for any question about to be written. */
-export function checkQuestion(q: Question): Result<Question> {
+/** Invariants for a question edit, not for restoring a saved version. */
+export function checkQuestion(
+  q: Question, missingResponse = 'An answered question must have a response',
+): Result<Question> {
   const answeredWithoutWords = q.status === 'answered' && !plainCited(q.response).trim();
-  if (answeredWithoutWords) return fail(rejected('An answered question must have a response'));
+  if (answeredWithoutWords) return fail(rejected(missingResponse));
   if (!piecesFitSources(q.response, q.provenance?.sources.length ?? 0)) {
     return fail(rejected('A citation does not name a source on this response'));
   }

@@ -676,9 +676,8 @@ recorded for a later command.
 - **Citations are checked against the documents sent.** Code checks that each sentence of a cited answer ends in
   a citation with a document, an existing page or a spreadsheet cell, and a quote, or in `[^absent]`
   (`sentenceProblems`). The parser recognizes `[^n]` and `[^absent]` except before a colon.
-  Writes validate source numbers. Plain-text readers strip markers only from AI- or chat-written text with sources,
-  after any quoted draft prefix. A detached source can leave a dangling marker in storage. Exports omit it,
-  while the citation-parts display leaves it literal. The quote check (`quoteCheck.ts`) matches Word
+  Writes validate attached citation pieces against their own source lists. Plain-text readers omit those pieces,
+  preserving literal marker text and quoted response wording. The quote check (`quoteCheck.ts`) matches Word
   (.docx, .docm, .doc, .rtf) quotes word for word against the file's own text, or against the shown page
   when the control-file switch `quotes.wordText` is `pdf`.
   For .doc and .rtf, the converter supplies the document text and omits headers, footers, and footnotes. These formats

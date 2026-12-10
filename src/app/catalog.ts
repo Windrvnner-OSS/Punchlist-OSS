@@ -1,7 +1,6 @@
+/** Everything a caller can ask the app to do: the commands that change records and the actions that return data. */
 import { CitedValue } from '../domain/citedValue';
 import { z } from 'zod';
-
-/** Everything a caller can ask the app to do: the commands that change records and the actions that return data. */
 import type { Action } from './action';
 import { HostedQaApplyInput, HostedQaPreviewInput } from './actions/qaImport';
 import { ACTIONS } from './actions/all';

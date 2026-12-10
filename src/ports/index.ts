@@ -1,11 +1,11 @@
-import type { AnswerEnding } from '../domain/answerEnding';
-import type { IndexProgress } from './indexProgress';
 /**
  * Ports: the seams between the application and the outside world. The demo
  * uses test adapters and the production Node backend
  * adapters for the same interfaces. Nothing above this file knows which is
  * in use. Every method returns a Result rather than throwing.
  */
+import type { AnswerEnding } from '../domain/answerEnding';
+import type { IndexProgress } from './indexProgress';
 import type { SheetPreviewOptions, SheetReadResult } from './sheetRead';
 import type { MeaningIndexStatus } from '../domain/meaningSearch';
 import type { Result } from '../domain/result';

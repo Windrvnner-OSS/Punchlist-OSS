@@ -3,6 +3,7 @@
  * a page of documents read by the search helper on the fast model, and the deal's findings and Q&A log, the records
  * the app holds, with no model call.
  */
+import { plainCited } from '../domain/citedValue';
 import { noted } from '../ports/errorNotes';
 import { STOPPED_TOOL, stoppedBy } from './agentStop';
 import { int, prose } from './lenient';
@@ -13,7 +14,7 @@ import { interleave } from './meaningRanking';
 import { orderRecordMeaning, type RecordKind, type RecordScores } from './meaningRecords';
 import { rankRecords } from './recordSearch';
 import { findPage } from './agentBatches';
-import { promptResponse, qaRow, qaText } from './qaRow';
+import { qaRow, qaText } from './qaRow';
 import type { AgentRun } from './agentRun';
 import { foundAt, withPlaces } from './agentRun';
 import type { ChatDocumentRanking, Cited, DealDoc } from './agentKit';
@@ -243,7 +244,7 @@ async function searchFindings(run: AgentRun, asked: Asked, report: Report): Prom
 async function searchQuestions(run: AgentRun, asked: Asked, report: Report): Promise<void> {
   const deals = run.question.deals;
   const { all, missed } = await gather(run, async (dealId) => byNumber(await run.kit.questions(dealId)));
-  const text = (q: (typeof all)[number]) => [q.text ?? '', promptResponse(q)].join('\n');
+  const text = (q: (typeof all)[number]) => [q.text ?? '', plainCited(q.response)].join('\n');
   const ranked = await rankFound(run, asked, report, 'qa', all, run.kit.gapSearch ? text : qaText, text);
   const row = (x: (typeof all)[number]) => qaRow(x, x.deal);
   const shown = pageOfList(ranked, asked.page, run.pages.searchPage, run.pages.chars, row);
@@ -253,8 +254,8 @@ async function searchQuestions(run: AgentRun, asked: Asked, report: Report): Pro
   report.out.push(listing + await unread(run, 'Questions', missed));
   for (const x of shown.items) {
     report.questions.push(x.id);
-    const where = `Q${x.n}${promptResponse(x).trim() ? ' · response received' : ''}`;
-    report.found.push({ where, quote: shorten(oneLine(promptResponse(x).trim() || x.text || ''), 160) });
+    const where = `Q${x.n}${plainCited(x.response).trim() ? ' · response received' : ''}`;
+    report.found.push({ where, quote: shorten(oneLine(plainCited(x.response).trim() || x.text || ''), 160) });
   }
   const got = shown.items;
   const more = got.length > 4 ? ` and ${got.length - 4} more` : '';
