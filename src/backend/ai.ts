@@ -99,7 +99,7 @@ import { appendOwn, dealFiles, healOwn, wholeLines } from './ownFile';
 import { createHash } from 'node:crypto';
 import { expected, whenSettled, chained } from '../domain/errors';
 import { noted, notedUnless } from '../ports/errorNotes';
-import { noteSecondary } from '../ports/secondaryErrors';
+import { inWorkers } from './workerFanIn';
 import { key } from '../domain/checklist';
 import {
   checkedRecords, headsOf, itemWords, readDealContext, readDealItems, UnreadCheckRecords, type DealAbout,
@@ -654,26 +654,6 @@ async function allAsked<T>(most: number, parts: T[], ask: (part: T) => Promise<b
   });
   return whole;
 }
-/** `most` workers (or fewer, when there are fewer `parts`) each run `work` until it has nothing left to take */
-async function inWorkers(most: number, parts: number, work: () => Promise<void>) {
-  const failures: unknown[] = [];
-  const workers = Array.from({ length: Math.min(most, parts) }, async () => {
-    try {
-      await work();
-    } catch (error) {
-      // Keep the first rejection in completion order, as Promise.all did.
-      failures.push(error);
-      throw error;
-    }
-  });
-  await Promise.allSettled(workers);
-  if (failures.length) {
-    const [primary, ...secondary] = failures;
-    noteSecondary(secondary, 'finishing parallel model workers');
-    throw primary;
-  }
-}
-
 /** what a description holds, as the model is asked for it */
 const describeFields = () => '"summary": two or three sentences: what it is, the parties, its date, what it covers.\n'
   + '"keywords": the terms someone would search for to find it. Include the other '
