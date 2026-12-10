@@ -390,8 +390,8 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   missing folders without a notice action. `LocateDealFolder` finds local copies and `UseLocatedFolders` applies
   the chosen nonempty copies. The typed name for discovery is `locate folders` (#1739).
 - A document's id is the SHA-256 hash of its bytes, so identical copies are one document.
-- Decision: Explicit evidence is never filtered by a standing sighting or by the number of documents that fit in one
-  call. An unavailable explicit source that has not departed withholds the dependent judgment and is named (#417).
+- Decision: An explicit read ignores standing sightings and width. Nondeparted loss is named and bars dependent judgment
+  except in narrow unrouted Standard placement with surviving own evidence and no unresolved named input (#417).
 - Decision: A confirmed departure ends the dependency and is named. A judgment with no explicit evidence left is
   not settled. A document in a removed folder is no longer needed for a new judgment and is named (#417).
 - Decision: A document that is not in the data room at the time of indexing or at the time of use cannot be cited.

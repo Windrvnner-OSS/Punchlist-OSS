@@ -622,10 +622,14 @@ The code is in `src/backend/documents.ts`, `convert.ts`, `libreOfficeConverter.t
     folders. A named folder read covers the folder, including files sighted only on another PC.
   - A preparation token carries deal and source identities even when file IDs are copied or a conversation is reused.
     Dispatch and citation acceptance check the live files through `confirmPresent`, sharing folder walks within the
-    same deal. An unavailable explicit source withholds the dependent judgment and is named. A departed source ends
-    the dependency and is named in the verdict, the reassessment notice, or the memo summary. Chat can answer
-    from a subset, with its explicit omissions named. The memo checks the required evidence for all ratings in
-    one batch per deal before sending findings for rating.
+    same deal. An unavailable explicit source that has not departed is named and generally withholds the dependent
+    judgment. Narrow, unrouted Standard placement may settle on surviving own evidence if no named input is
+    unresolved. An existing required selection hold is not bypassed with no surviving own evidence, a wide
+    selection, or an unresolved named ID, including a departure alongside a separate loss. A routed replacement
+    waives only the exact IDs already routed and still holds for a new nondeparted loss. Live dispatch and
+    acceptance checks still apply. A departed source ends the dependency and is named in the verdict, the
+    reassessment notice, or the memo summary. Chat can answer from a subset, with its explicit omissions named.
+    The memo checks the required evidence for all ratings in one batch per deal before sending findings for rating.
   - Verification carries the previous conclusion into the next batch and uses the final conclusion. A comparison
     and its identified clean draft travel together. Provider failures retain their original error.
   - Quote reads locate the file before using cached text. Conversion reads a snapshot of the verified bytes.
