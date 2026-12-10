@@ -7,7 +7,8 @@ vi.mock('../../src/control', async (importOriginal) => {
   const debug = { ...real.control.debug, get failureLogBytes() { return cap.bytes; } };
   return { ...real, control: { ...real.control, debug } };
 });
-import { failureLog, writeFailureLine } from '../../src/backend/failureLog';
+import { failureLog } from '../../src/backend/failureLog';
+import { writeFailureLine } from '../../src/backend/failureLine';
 import { memoryFolder } from '../adapters/memoryFolder';
 
 const entry = (n: number, cause = `HTTP 429 number ${n}`) => (
