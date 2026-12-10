@@ -17,6 +17,9 @@ import { fakeApi } from '../backend/claudeStandIn';
 import { fakeServer } from '../backend/openaiStandIn';
 import { aiCheck } from './aiCheck';
 import { DATA_RULE } from '../../src/backend/documentData';
+import { processTimeout } from '../deadlines';
+
+vi.setConfig({ testTimeout: processTimeout });
 
 const WORD = 'proseware-test';
 const codeWord = (text: string) => /code word is (\S+)\./.exec(text)?.[1] ?? 'none';

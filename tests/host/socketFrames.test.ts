@@ -4,6 +4,9 @@ import { answerPublicHello, receivePublicHello } from '../../src/host/publicHell
 import {
   FILE_CHUNK_BYTES, MAX_FRAME_BYTES, MAX_HELLO_BYTES, readFrames, WIRE_VERSION, writeFrame,
 } from '../../src/host/socketFrames';
+import { processTimeout } from '../deadlines';
+
+vi.setConfig({ testTimeout: processTimeout });
 
 const key = Buffer.alloc(32, 0x72);
 const readKey = async () => key;

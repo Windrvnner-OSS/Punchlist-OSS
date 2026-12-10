@@ -1,6 +1,7 @@
 // @vitest-environment node
 // The import review matches every item to a workstream, on every path: here the worksheet layout No./Section/Request,
 // which no model reads, at 2,400 items.
+import { chained } from '../../src/domain/errors';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -39,7 +40,7 @@ async function previewFile(store: Awaited<ReturnType<typeof appWithModel>>, name
   const bytes = new Uint8Array(fs.readFileSync(file));
   attachIntake(parsed, { name, arrayBuffer: async () => bytes.buffer });
   const preview = await PreviewChecklistImport.runParsed(store, parsed);
-  if (!preview.ok) throw new Error(preview.error.message);
+  if (!preview.ok) throw chained(preview.error.message, preview.error);
   return preview.value;
 }
 
@@ -111,7 +112,7 @@ it('fills the deal items imported while matching was unavailable, and undo takes
   store.services.ai.matchWorkstreams = stand();
   const again = await previewFile(store, 'two.csv', rows.slice(0, 30));
   const applied = await ApplyChecklistImport.run(store, input(again));
-  if (!applied.ok) throw new Error(applied.error.message);
+  if (!applied.ok) throw chained(applied.error.message, applied.error);
   expect(workstreamsOnDeal(store)).toContainEqual(['Lease 0 is signed', 'Real Estate']);
   expect(workstreamsOnDeal(store)).toContainEqual(['Item 1 is in place', 'Other']);
   const undone = await UndoChecklistImport.run(store, { handle: applied.value.handle });

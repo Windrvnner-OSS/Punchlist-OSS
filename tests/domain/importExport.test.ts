@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { describe, it, expect, vi } from 'vitest';
 import {
-  bareDateColumns, prepareImport, suggestMapping, questionsSheet,
+  bareDateColumns, prepareImport, suggestMapping, questionsSheet, overLimit,
 } from '../../src/domain/importExport';
 import { csvCodec } from '../../src/adapters/spreadsheet';
 import { readCsv } from '../../src/domain/sheets';
@@ -163,9 +163,9 @@ describe('prepareImport', () => {
     expect(sheet[1]).toContain('Sponsor counsel'); expect(sheet[1].at(-1)).toBe('AI draft, accepted on 2026-11-09');
   });
   it.each([
-    ['', undefined],
-    ['Schedule [absent] applies. ', 24],
-  ] as const)('omits generated absence annotations from a Q&A export with prefix %j', (prefix, prefixLength) => {
+    '',
+    'Schedule [^absent] applies. ',
+  ])('memo and export distinguish evidence tags from literal words (%j)', (prefix) => {
     const at = '2026-11-09T10:00:00.000Z';
     const q = Question.parse({
       id: 'q_01HZZZZZZZZZZZZZZZZZZZZZZB',
@@ -176,16 +176,19 @@ describe('prepareImport', () => {
       n: 2,
       text: 'What is the ratio and reset date?',
       status: 'answered',
-      response: prefix + 'The ratio is 1.35x. [1] The reset date is unknown. [absent]',
+      response: [
+        prefix + 'The ratio is 1.35x.', { cite: 1, before: ' ' },
+        ' The reset date is unknown.', { absent: true, before: ' ' },
+      ],
       provenance: {
         origin: 'ai', actor: 'adoe', at,
         sources: [{
-          doc: 'Credit Agreement.pdf', docId: 'credit', loc: 'p. 14', draftCitationPrefixLength: prefixLength,
+          doc: 'Credit Agreement.pdf', docId: 'credit', loc: 'p. 14',
         }],
       },
     });
     const [headings, row] = questionsSheet([q]);
-    expect(row[headings.indexOf('Response')]).toBe(prefix + 'The ratio is 1.35x. [1] The reset date is unknown.');
+    expect(row[headings.indexOf('Response')]).toBe(prefix + 'The ratio is 1.35x. The reset date is unknown.');
   });
   it('exports response origin in UTC in both local time zones', () => {
     const at = '2026-11-09T00:30:00.000Z';
@@ -321,4 +324,17 @@ it('settles ambiguous spreadsheet dates only when the existing context distingui
   const contextual = prepareImport([['Question', '11.02.95', '1995-02-12']],
     mapping, undefined, { today: '2026-12-31' });
   expect(contextual.rows[0]).toMatchObject({ received: '1995-02-11', responded: '1995-02-12' });
+});
+
+it('keeps the validation error when finding detail cannot be checked against the cell limit', () => {
+  const body = [['Earlier text', { cite: 'invalid' }]];
+  expect(() => overLimit('finding', { body })).toThrow(expect.objectContaining({
+    message: 'Cannot check the Excel cell limit for invalid finding detail',
+    cause: expect.objectContaining({ name: 'ZodError' }),
+  }));
+});
+
+it('does not apply a cell limit to null or absent finding detail on a reopened version', () => {
+  expect(overLimit('finding', { body: null })).toBeNull();
+  expect(overLimit('finding', {})).toBeNull();
 });

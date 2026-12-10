@@ -4,7 +4,7 @@
 import { describe, expect, it } from 'vitest';
 import { tokenHolder } from '../../src/backend/signInToken';
 import { control, SERVICE } from '../../src/control';
-import { errorChainText, ok } from '../../src/domain/result';
+import { errorText, ok } from '../../src/domain/result';
 import { accountHost, RefreshUnavailable, type AccountFlow } from '../../src/host/accountHost';
 import { hostSignIn } from '../../src/host/hostSignIn';
 import { parsedReply, refusedRequest } from '../../src/host/oauth';
@@ -43,7 +43,7 @@ it('removes the secrets the request sent when the provider echoes them', () => {
 it('keeps the network error that made a renewal unavailable', () => {
   const refused = Object.assign(new Error('connect ECONNREFUSED 127.0.0.1:9'), { code: 'ECONNREFUSED' });
   const unavailable = new RefreshUnavailable(new TypeError('fetch failed', { cause: refused }));
-  expect(errorChainText(unavailable)).toBe(
+  expect(errorText(unavailable)).toBe(
     'The account sign-in service could not be reached.: fetch failed: connect ECONNREFUSED 127.0.0.1:9',
   );
 });
@@ -97,7 +97,7 @@ describe('a sign-in refusal keeps credentials out of every field', () => {
     try {
       parsedReply(`oops ${secret} oops`, 'The account sign-in', [secret]);
     } catch (error) {
-      expect(errorChainText(error)).not.toContain(secret);
+      expect(errorText(error)).not.toContain(secret);
     }
   });
 });

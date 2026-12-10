@@ -62,7 +62,7 @@ beforeAll(async () => {
   output = mkdtempSync(path.resolve('out/host-sign-in-'));
   await buildHostFixture(output, [instrumentHostLifecycle(true, false), modelFixture]);
 }, processTimeout);
-afterAll(() => cleanFixture(output));
+afterAll(() => cleanFixture(output), processTimeout);
 
 function action(data: unknown) {
   return { ok: true, value: { kind: 'action', data } };

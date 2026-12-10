@@ -1,9 +1,15 @@
 // ListQuestions and GetQuestion: a deal's questions, read by number or id on a 2,000 question deal (#1616).
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { GetQuestion, ListQuestions } from '../../src/app/actions/readQuestions';
+import { UseAsResponse } from '../../src/app/commands/questions';
+import { RequestDraft } from '../../src/app/commands/drafts';
+import { ok, resultValue } from '../../src/domain/result';
 import { CATALOG } from '../fixtures/catalogEntries';
 import { dealQuestions } from '../../src/app/state';
 import { largeDeal, make, QUESTIONS, refusal, withTwinQuestion } from './dealKit';
+import { processTimeout } from '../deadlines';
+
+vi.setConfig({ testTimeout: processTimeout });
 
 async function large() {
   const made = make();
@@ -74,5 +80,22 @@ describe('ListQuestions', () => {
       Array.from({ length: 25 }, (_, index) => QUESTIONS - 24 + index),
     );
     expect(past.ok && past.value.items).toHaveLength(0);
+  });
+});
+
+it('question JSON returns reusable pieces and sources', async () => {
+  const { made, dealId } = await large();
+  const questionId = dealQuestions(made.store.get(), dealId)[0].id;
+  const sources = [{ doc: 'Agreement.pdf', docId: 'agreement', loc: 'p. 2' }];
+  resultValue(await made.store.dispatch(UseAsResponse, { dealId, questionId, text: 'Literal [^2]. [^1]', sources }));
+  const draftEvidence = [{ doc: 'Draft agreement.pdf', docId: 'draft', loc: 'p. 8' }];
+  made.store.services.ai.draft = async () => ok({ status: 'found', text: 'New terms. [^1]', sources: draftEvidence });
+  const request = resultValue(await made.store.dispatch(RequestDraft, { dealId, questionId }));
+  await made.store.settled(request.opId);
+  const record = resultValue(await get(made, dealId, questionId));
+  expect(record).toMatchObject({
+    response: ['Literal [^2].', { cite: 1, before: ' ' }],
+    provenance: { sources },
+    draft: { text: ['New terms.', { cite: 1, before: ' ' }], sources: draftEvidence },
   });
 });

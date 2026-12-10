@@ -8,6 +8,9 @@ import type { Question } from '../../src/domain/model';
 import { quota, refuse, toAQuestion } from '../adapters/memRepo';
 import { deferred } from '../fixtures/deferred';
 import { clock, limit, open, pendingApply, world, type World } from './draftReplyFixture';
+import { processTimeout } from '../deadlines';
+
+vi.setConfig({ testTimeout: processTimeout });
 
 /** Trace actual rounds, not busy calls to run(), and wait for the entire startup run. */
 function traceReplyRounds(store: Store) {

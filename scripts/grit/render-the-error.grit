@@ -1,0 +1,48 @@
+// This is a syntax guard, not a type or alias analysis. The Result owner handles the raw fields.
+or {
+  JsStaticMemberExpression(object = $object, member = $field) as $read where {
+    $object <: r"(?s).*(?:\.\s*error|\[\s*['\"]error['\"]\s*\])$",
+    $field <: r"^(?:message|cause)$",
+    register_diagnostic(
+      span = $read, message = "Use a checked diagnostic helper for Result fields.", severity = "error"
+    )
+  },
+  JsComputedMemberExpression(object = $object, member = $field) as $read where {
+    $object <: r"(?s).*(?:\.\s*error|\[\s*['\"]error['\"]\s*\])$",
+    $field <: r"^['\"](?:message|cause)['\"]$",
+    register_diagnostic(
+      span = $read, message = "Use a checked diagnostic helper for Result fields.", severity = "error"
+    )
+  },
+  JsObjectBindingPatternProperty(member = $key) as $read where {
+    $key <: r"^['\"]?error['\"]?$",
+    $read <: contains JsObjectBindingPattern(properties = [..., $property where {
+      $property <: or {
+        JsObjectBindingPatternShorthandProperty(identifier = $field),
+        JsObjectBindingPatternProperty(member = $field)
+      },
+      $field <: r"^['\"]?(?:message|cause)['\"]?$"
+    }, ...]) until JsObjectBindingPattern(),
+    register_diagnostic(
+      span = $read, message = "Use a checked diagnostic helper for Result fields.", severity = "error"
+    )
+  },
+  JsStaticMemberExpression(member = $name) as $old where {
+    $name <: r"^errorChainText(?:WithModel)?$",
+    register_diagnostic(span = $old, message = "Use errorText for a thrown diagnostic.", severity = "error")
+  },
+  JsComputedMemberExpression(member = $name) as $old where {
+    $name <: r"^['\"]errorChainText(?:WithModel)?['\"]$",
+    register_diagnostic(span = $old, message = "Use errorText for a thrown diagnostic.", severity = "error")
+  },
+  or {
+    JsNamedImportSpecifier(),
+    JsShorthandNamedImportSpecifier(),
+    JsExportNamedShorthandSpecifier(),
+    JsExportNamedSpecifier(),
+    JsExportNamedFromSpecifier()
+  } as $old where {
+    $old <: r"^(?:type\s+)?errorChainText(?:WithModel)?(?:\s+as\s+.*)?$",
+    register_diagnostic(span = $old, message = "Use errorText for a thrown diagnostic.", severity = "error")
+  }
+}

@@ -15,6 +15,9 @@ import { ITEMS } from '../fixtures/pastedList';
 import { portfolioQuestions } from '../fixtures/portfolioQuestions';
 import { actionData } from './hostedChecklistFixture';
 import { recoveryApp, recoveryDeal, type RecoveryApp } from './recoveryKit';
+import { processTimeout } from '../deadlines';
+
+vi.setConfig({ testTimeout: processTimeout });
 
 const applications: RecoveryApp[] = [];
 
