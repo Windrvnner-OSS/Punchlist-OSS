@@ -33,7 +33,8 @@ class Mem extends BaseMem {
 function carry(...fs: Mem[]) { for (const a of fs) for (const b of fs) if (a !== b) for (const [n, t] of a.files) { const have = b.files.get(n) ?? ''; if (t.length > have.length) b.files.set(n, t); } }
 let idn = 0;
 function pc(label: string, user: string, shared = new Mem()) {
-  const local = new Mem(); let tick = 0;
+  const local = new Mem();
+  let tick = 0;
   const now = () => new Date(Date.UTC(2026, 10, 14, 9, 0, 0, 0) + (tick++) * 1000).toISOString();
   const repo = new LogRepository({ shared, local, label, user: () => user, clock: now, newId: () => label.replace(/\W/g, '').toLowerCase() });
   const opts = { latency: [0, 0] as [number, number] };
