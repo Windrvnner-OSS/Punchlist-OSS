@@ -2,6 +2,7 @@
 // #2009: only a caller's disconnect and `stop host` stop work. A folder switch lets the requests in flight and the
 // work the old folder already started (a draft's model call) finish, as the folder keeper's change wait expects, and
 // `stop host` still ends them, also on a folder whose backend is still opening.
+import { waitForStep } from '../deadlines';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { expect, it } from 'vitest';
@@ -97,8 +98,8 @@ async function heldDraft({ host, draft, vdr }: Awaited<ReturnType<typeof hostWit
   resultValue(await store.dispatch(CreateQuestion, { dealId, text: 'Which conditions remain?' }));
   const questionId = Object.keys(store.get().questions)[0];
   resultValue(await store.dispatch(RequestDraft, { dealId, questionId }));
-  // the draft starts after real-disk work (the deal, the index): wait for the start; the test deadline bounds it
-  await draft.started;
+  // The draft starts after the deal and index are saved to disk.
+  await waitForStep(draft.started, 'the held draft to start', 25_000);
   return { store, questionId };
 }
 
@@ -109,7 +110,7 @@ it('a folder switch lets a request in flight and a started draft finish, unstopp
   const request = heldWork();
   const caller = new AbortController();
   const waiting = host.accept((runtime) => waitingAction(request).run(runtime.store, {}, 'hosted'), caller.signal);
-  await request.started;
+  await waitForStep(request.started, 'the live request to start', 25_000);
   const switching = host.changeFolder(other);
   await new Promise((done) => setTimeout(done, 50));
   expect(request.seen.stopped).toBe(false);
@@ -130,7 +131,7 @@ it('stop host still ends a request in flight and a started draft', async () => {
   const request = heldWork();
   const waiting = host.accept((runtime) => waitingAction(request).run(runtime.store, {}, 'hosted'),
     new AbortController().signal);
-  await request.started;
+  await waitForStep(request.started, 'the stoppable request to start', 25_000);
   await host.close();
   expect(await waiting).toMatchObject({ ok: false, error: { message: HOST_STOPPING } });
   expect(draft.seen.stopped).toBe(true);
@@ -141,7 +142,7 @@ it('stop host stops the backend of a folder still opening in a switch', async ()
   const hold = deferred<void>();
   opening.hold = hold.promise;
   const switching = host.changeFolder(other);
-  await secondOpened;
+  await waitForStep(secondOpened, 'the replacement backend to open');
   host.stop();
   expect(backends[1].stopping.aborted).toBe(true);
   hold.resolve();

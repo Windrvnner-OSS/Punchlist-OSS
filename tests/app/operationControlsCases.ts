@@ -1,4 +1,6 @@
 import { diskOperation, refuseUndoReceipts } from './operationJournalFaults';
+import { waitForStep } from '../deadlines';
+import fs from 'node:fs';
 import path from 'node:path';
 import { expect, test, vi } from 'vitest';
 import { ulidIds } from '../adapters/mocks';
@@ -44,7 +46,7 @@ test('Discard serializes approvals and preserves the journal on a refused transa
     });
     try {
       const pending = peer.confirm(left.receipt, { kind: 'approve' });
-      await held.promise;
+      await waitForStep(held.promise, 'the competing Discard transaction to start');
       await expect(other.confirm(right.receipt, { kind: 'approve' })).resolves.toMatchObject({
         ok: false, error: { kind: 'rejected', reason: 'busy' },
       });
@@ -188,7 +190,7 @@ test('Discard checks a competing Retry under the shared operation lock', async (
     });
     try {
       const retry = store.retryOp(operation.id);
-      await held.promise;
+      await waitForStep(held.promise, 'the competing Retry transaction to start');
       await expect(internal.confirm(left.receipt, { kind: 'approve' })).resolves.toMatchObject({
         ok: false, error: { kind: 'rejected', reason: 'busy' },
       });
@@ -452,10 +454,10 @@ test('Retry checks a durable confirmation flag added while waiting for its recor
     });
     const blocking = store.dispatch(edit, { ...input, value: 'First in queue' });
     try {
-      await held.promise;
+      await waitForStep(held.promise, 'the blocking record write to start', 25_000);
       const peer = createCatalogSession(store);
       const retry = peer.dispatch({ name: 'Retry', input: { opId } });
-      await queued.promise;
+      await waitForStep(queued.promise, 'the Retry to join the record queue', 25_000);
       const previous = resultValue(await repo.get('op', opId))!;
       resultValue(await writeOp({ ...operation, input: { ...input, confirmationRequired: true } }, previous.rev));
       release.resolve();
