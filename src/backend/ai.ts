@@ -212,7 +212,7 @@ import {
   type CandidateCompanions, itemsWithChecklistEvidence, checklistReplySettler, mergeChecklist,
   cutRowsRefused, guardChecklistAsk, makeIsolateAwayItems,
 } from './checklistEvidence';
-import { makeSettleReply, makePlaceChecklistBatch, makeChecklistKeep } from './checklistSettlement';
+import { makeSettleReply, makePlaceChecklistBatch, makeChecklistKeep, makeRecordAgentGap } from './checklistSettlement';
 import { lookResult, lookSame, lookBefore } from './roundsLook';
 import {
   citedByLooks, checklistLook, finishChecklistRows, usesChecklistBaseline,
@@ -4161,16 +4161,10 @@ export function nodeAi(o: AiOptions) {
         ? { where: line.where } : {}),
       unsettled: (it, why) => note(it, 'unsettled', undefined, { why }),
     });
-    /** a gap held back: a search could not look in a closed folder, or a document could not be read just now */
-    const heldWhy = (r: { closed?: string[]; unread?: string[] }) =>
-      r.closed ? closedWhy(r.closed) : r.unread ? awayWhy(dealId, r.unread) : '';
-    const recordAgentGap = async (it: ChecklistItem, reply: Extract<BatchResult, { kind: 'gap' }>) => {
-      readFor.set(it.id, new Set(reply.read));
-      if (reply.need) needOf.set(it.id, reply.need);
-      const why = heldWhy(reply);
-      if (why) await note(it, 'unsettled', undefined, { why });
-      else await note(it, 'gap');
-    };
+    const recordAgentGap = makeRecordAgentGap({
+      readFor, needOf, closedWhy, awayWhy: (ids) => awayWhy(dealId, ids),
+      write: (it, outcome, why) => note(it, outcome, undefined, why ? { why } : undefined),
+    });
     const requiredCheckIds = (ids: string[]) => {
       const all = o.docs.all(dealId);
       return ids.filter((id) => checkPairs.get(id) || all.get(id)?.folder === ATTACHED);

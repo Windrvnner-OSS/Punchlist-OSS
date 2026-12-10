@@ -2,7 +2,9 @@
 import { expect, it, vi } from 'vitest';
 import type { BatchResult } from '../../src/backend/agentCheck';
 import type { CheckLine } from '../../src/backend/ai';
-import { makeChecklistKeep, makeSettleReply, makePlaceChecklistBatch } from '../../src/backend/checklistSettlement';
+import {
+  makeChecklistKeep, makeRecordAgentGap, makeSettleReply, makePlaceChecklistBatch,
+} from '../../src/backend/checklistSettlement';
 
 const item = { id: 'agreement', text: 'Confirm the signed agreement' };
 const need = 'The signed copy';
@@ -60,6 +62,23 @@ it.each(['same', 'changed', 'rejected', 'absent'] as const)('keeps prior support
     expect(readFor.has(item.id)).toBe(false);
     expect(needOf.has(item.id)).toBe(false);
   }
+});
+
+it('records agent reads and need while a closed folder takes priority over unread files', async () => {
+  const readFor = new Map<string, Set<string>>();
+  const needOf = new Map<string, string>();
+  const write = vi.fn(async () => {});
+  const awayWhy = vi.fn(() => 'Could not read the amendment');
+  const gap = makeRecordAgentGap({
+    readFor, needOf, write, awayWhy, closedWhy: (ids) => `Could not open ${ids.join(', ')}`,
+  });
+  await gap(item, {
+    kind: 'gap', read: ['contract'], need, trail: [], closed: ['Legal'], unread: ['amendment'],
+  });
+  expect(write).toHaveBeenCalledExactlyOnceWith(item, 'unsettled', 'Could not open Legal');
+  expect(awayWhy).not.toHaveBeenCalled();
+  expect(readFor.get(item.id)).toEqual(new Set(['contract']));
+  expect(needOf.get(item.id)).toBe(need);
 });
 
 it('places weak and gap rows and settles selected rows in their original order', async () => {

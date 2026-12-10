@@ -95,3 +95,23 @@ export function makeChecklistKeep({
     await restore(it, line);
   };
 }
+
+type ChecklistAgentGapDependencies = {
+  readFor: Map<string, Set<string>>;
+  needOf: Map<string, string>;
+  closedWhy: (ids: string[]) => string;
+  awayWhy: (ids: string[]) => string;
+  write: (it: ChecklistItem, outcome: 'gap' | 'unsettled', why?: string) => Promise<void>;
+};
+
+export function makeRecordAgentGap({
+  readFor, needOf, closedWhy, awayWhy, write,
+}: ChecklistAgentGapDependencies): ChecklistPlacementDependencies['gap'] {
+  return async (it, reply) => {
+    readFor.set(it.id, new Set(reply.read));
+    if (reply.need) needOf.set(it.id, reply.need);
+    const why = reply.closed ? closedWhy(reply.closed) : reply.unread ? awayWhy(reply.unread) : '';
+    if (why) await write(it, 'unsettled', why);
+    else await write(it, 'gap');
+  };
+}
