@@ -59,6 +59,7 @@ async function searchedQuestion(
   // failure that lands as the stop fires is logged, and its point goes out too
   if (cutByStop(result)) return;
   const cause = result.ok ? 'The search named a question outside the eligible pool'
+    // biome-ignore lint/plugin: render-error allowance, area PR 8
     : ('cause' in result.error && result.error.cause) || result.error.message;
   const id = point.itemId ?? point.findingId ?? point.key;
   recordFailure(store.services.failures, { at: store.services.clock.now(), what: 'asked', id, cause });

@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { expect, it, vi } from 'vitest';
-import { errorChainText } from '../../src/domain/result';
+import { errorText } from '../../src/domain/result';
 import { classifyPlacement, SharedFolderAdapter } from '../../src/backend/sharedFolderAdapter';
 import { PendingSaves } from '../../src/backend/pendingSaves';
 import { sealSave, publishedName } from '../../src/backend/sealedSave';
@@ -142,7 +142,7 @@ it('recovers exact placement after the committed receipt write fails', () => {
   });
   const outcome = adapter.save(sealed);
   expect(outcome.status).toBe('pending');
-  expect(errorChainText(outcome.error)).toContain('ENOSPC');
+  expect(errorText(outcome.error)).toContain('ENOSPC');
   expect(folder.readPublishedBytes(publishedName(sealed))).toEqual(sealed.bytes);
   expect(pending.get(sealed.saveId)?.status).toBe('pending');
   vi.restoreAllMocks();
@@ -192,7 +192,7 @@ it('holds a flush failure until the next successful barrier check', () => {
   const adapter = new SharedFolderAdapter({ ...folder, publishExclusiveBytes: publish }, pending);
   const outcome = adapter.save(sealed);
   expect(outcome.status).toBe('pending');
-  expect(errorChainText(outcome.error)).toContain('EIO');
+  expect(errorText(outcome.error)).toContain('EIO');
   expect(adapter.checkNow(sealed.saveId).status).toBe('committed');
 });
 

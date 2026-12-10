@@ -1,6 +1,7 @@
 // @vitest-environment node
 // Two PCs sharing one deal's checks, end to end on the real backend (docs/architecture.md, Checks, and how PCs share them): each PC indexes
 // its own copy of the data room and syncs its own folder; a link stands in for OneDrive; the model is a stand-in.
+import { chained } from '../../src/domain/errors';
 import { describe, it, expect, afterAll } from 'vitest';
 import { control, SERVICE } from '../../src/control';
 import fs from 'node:fs';
@@ -19,7 +20,10 @@ import { noted } from '../../src/ports/errorNotes';
 const SAMPLE = { percent: control.limits.samplePercent, least: control.limits.sampleLeast };
 
 afterAll(() => { for (const r of roots) fs.rmSync(r, { recursive: true, force: true }); });
-const val = <T>(r: { ok: true; value: T } | { ok: false; error: { message: string } }): T => { if (!r.ok) throw new Error(r.error.message); return r.value; };
+const val = <T>(r: { ok: true; value: T } | { ok: false; error: { message: string } }): T => {
+  if (!r.ok) throw chained(r.error.message, r.error);
+  return r.value;
+};
 /** every item checked by the standard model, across both PCs, with how many times */
 const tally = (p: Pair) => { const all = [...checks(p.svcA), ...checks(p.svcB)].filter(([m]) => m !== 'fast').flatMap(([, ns]) => ns); const out = new Map<number, number>(); for (const n of all) out.set(n, (out.get(n) ?? 0) + 1); return out; };
 /**

@@ -11,7 +11,8 @@ import { currentStopSignal } from '../../backend/signInToken';
 import { onStop } from '../../backend/stopped';
 import { dealQuestions } from '../state';
 import { isDraftStale } from '../../domain/transitions';
-import { fail, notFound, ok, rejected, type Result } from '../../domain/result';
+import { fail, notFound, ok, rejected, type Result, failureText } from '../../domain/result';
+import { noteSecondary } from '../../ports/secondaryErrors';
 import type { Question } from '../../domain/model';
 import type { Store } from '../store';
 import { loadedDeal } from './loadedDeal';
@@ -97,7 +98,7 @@ async function askOne(
   } else if (requested.error === worklistChanged) {
     tally.skipped.add(question.id);
   } else {
-    tally.refused.set(question.id, requested.error.message);   // refused (a paused deal, say): failed, with why
+    tally.refused.set(question.id, failureText(requested.error));   // refused (a paused deal, say): failed, with why
   }
   return true;
 }
@@ -201,8 +202,11 @@ async function draftBatch(
     });
     const workers = Array.from({ length: WORKERS }, runWorker);
     const finished = await Promise.allSettled(workers);
-    const failed = finished.find((worker) => worker.status === 'rejected');
-    if (failed) throw failed.reason;
+    const [failed, ...secondary] = finished.filter((worker) => worker.status === 'rejected');
+    if (failed) {
+      noteSecondary(secondary.map((worker) => worker.reason), 'finishing other draft workers');
+      throw failed.reason;
+    }
     return ok(entriesOf(store, todo, tally));
   } finally {
     release();

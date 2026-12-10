@@ -246,12 +246,15 @@ pairs once: the pairs inside the items brought in, and the pairs between them an
 call asks for alone (`splitCompare` in `src/backend/sameSplit.ts`). A call showing as many tokens as one already
 refused is cut without being sent. A pair too long even alone leaves its item listed as missed, to be asked about again.
 Every model call goes through the outer quiet retry policy (`src/backend/retry.ts`). It asks twice more by default
-for empty or unusable replies and for failures that resending can fix. A successful HTTP reply that is not JSON
-follows this path, with its exact body kept. The connectors classify provider response codes before length wording
-and report failures as `ModelError`. Fetch-based connectors use one inner retry loop (`src/backend/requestRetry.ts`).
-It honors Retry-After in seconds or as an HTTP date, capped at 60 seconds, and applies jitter only to its own
-backoff. The direct SDK route keeps the SDK's inner loop. A spend or usage cap skips inner retries and uses the
-outage schedule, showing the provider's own message while the service is unavailable.
+for empty or unusable replies and for failures that resending can fix. Exceptions that trigger a retry are recorded
+quietly in the failure log. An exception that ends the call is passed to the caller. A successful HTTP reply that
+is not JSON follows this path, with its exact body kept. The connectors classify provider response codes before
+length wording and report failures as `ModelError`. Fetch-based connectors share the inner retry loop
+(`src/backend/requestRetry.ts`). It also records failed attempts quietly in the failure log before retrying,
+and redacts credentials before reporting the terminal error. It caps Retry-After (seconds or HTTP date) at 60 seconds
+and applies jitter only to its own backoff. The direct SDK route keeps the SDK's inner loop. A spend or
+usage cap skips inner retries and uses the outage schedule, showing the provider's own message while the service
+is unavailable.
 Every call gets these retries, however many calls before it failed. A reply still unusable when its tries run out,
 or a JSON repair of one that names such an id, is a failed reply and is never used: a draft or a reassessment then
 goes on to its next try where it has one (once more, then once to the thorough model) and fails after the last; a
@@ -726,7 +729,8 @@ recorded for a later command.
   each ask (the caller does its own work, so the usage log and sign-in stores stay attributed), and places each result one
   at a time in the original order. What is written is what one run at a time would have written: results are placed in order up to the first run that
   failed, whose error is thrown, and nothing after it is placed; a failed run starts no new run; a `place` that throws (a
-  stale batch) throws at once. Each connector reports a busy reply
+  stale batch) also stops new asks. Started asks finish before the original failure is returned, and any other failures
+  go to the existing error notes. Each connector reports a busy reply
   to the gate (`modelGate.throttled`), which halves its limit once per burst and holds new starts for the retry wait; 25 runs
   with no busy reply raise it by one, at most once a minute. A run whose request's stop fires while it waits for a
   permit leaves the queue at once, even during that hold, takes no slot and fails with the stop's cut (#2009).
@@ -953,7 +957,9 @@ A deal's checklist is made up of its own item records, linked to the findings an
   that reading with the chosen omissions or mapped columns and checks for repeats and rewordings. The same
   review, on every import path, asks the fast model which workstream each item belongs to (`matchWorkstreams`,
   `src/backend/workstreamMatchAi.ts`, `src/app/checklistWorkstreams.ts`); the preview shows each item's workstream.
-  Apply uses the same reviewed rows through `--preview-handle`. The list and each affected deal have separate operations.
+  Apply uses the same reviewed rows through `--preview-handle`. A typed rejection for a choice outside the held
+  preview gives the valid position range and explains when suggested wording can be used. Other refusals keep their
+  own diagnostics. The list and each affected deal have separate operations.
   `undo imports --checklist` takes back the list and unchanged deal operations using the returned handle.
 - **An issues list** is read through `src/app/issuesList.ts`. The model reads the whole file, then sorts points by
   workstream and checks for matches (`issuesList` in `src/backend/ai.ts`). The reply handlers in
@@ -1016,13 +1022,24 @@ dismissing suggestions. Checking keeps the verdict for that wording and dismissi
 ### Handling a caught error
 
 `src/domain/errors.ts` holds the only ways to handle a caught error. `chained(what, cause)` builds an error that says
-what was being done and keeps the caught one as its `cause`, with its `code`, `status`, `model` and `stopCut`.
+what was being done and keeps the caught one as its `cause`. It copies `code`, `status`, `provider`, `model` and
+`stopCut`.
 `expected(error, ...kinds)` returns for a named code or error class and throws any other error again.
 `noted(error, what)` (`src/ports/errorNotes.ts`) records an error ignored on purpose: the runtime installs the failure
-log, and with none installed the note is a line on stderr. `errorChainText` prints every error in the chain, and
-`failedAs` and `failedWith` use it, so a failed result carries what the service said. `scripts/grit/keep-the-error.grit`
-is a Biome plugin that fails lint on a catch that names no error or never uses it, a new error thrown from a catch
-without the caught one as its cause, and a `.catch` that ignores its error. `biome.json` turns it on for `src`, `tests` and `scripts`, apart from the files listed there that wait on other work.
+log, and with none installed the note goes to stderr. The default `settled` mapper, `failedAs` (including
+`failedWith`), `noted`, and the CLI's unexpected-error handler share `errorText` in `src/domain/result.ts`.
+It shows the first provider/model tag on each cause spine and each aggregate branch in order, without following
+ancestor cycles or showing refused replies. Use `failureText` for a complete Failure diagnostic and
+`failureParts` to keep the headline and cause separate, as ordinary CLI output does.
+
+`scripts/grit/keep-the-error.grit` rejects unnamed or unused caught errors and replacement errors without a cause.
+A separate production plugin, `scripts/grit/render-the-error.grit`, rejects direct Result message and cause reads
+including optional and literal bracket access, nested destructuring, and references to the removed formatters.
+It does not infer types or follow aliases. Tests and the Result owner are exempt only from the rendering plugin.
+Each remaining raw read has a narrow marker and an exact path, matched source and count in
+`scripts/render-error-allowance.json`. The static check verifies that the markers still suppress those reads
+without also hiding a catch diagnostic. The manifest starts from the audited pre-change source and only shrinks.
+Remove the marker and lower the allowance together when migrating a read.
 
 ## The command line
 

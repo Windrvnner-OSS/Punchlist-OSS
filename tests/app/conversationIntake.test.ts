@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { chained } from '../../src/domain/errors';
 import { ask } from './conversationFixtures';
 import { expect, it, vi } from 'vitest';
 import { gate } from '../fixtures/gate';
@@ -104,7 +105,7 @@ async function replaceSignedInPerson(
 ) {
   const session = store.services.session;
   const original = await session.load();
-  if (!original.ok) throw new Error(original.error.message);
+  if (!original.ok) throw chained(original.error.message, original.error);
   vi.spyOn(session, 'load').mockResolvedValue(ok({
     ...original.value, user: { ...original.value.user, name },
   }));

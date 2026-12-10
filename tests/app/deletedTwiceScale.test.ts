@@ -4,6 +4,7 @@
 // both PCs as it was, a question each PC answered differently and then deleted, and a question deleted on one PC
 // while answered on the other. Every response anyone typed must end up either on a live question or under
 // Deleted, on every PC, and a PC that starts afresh must read the same.
+import { chained } from '../../src/domain/errors';
 import { describe, it, expect } from 'vitest';
 import { Mem, carry, pc, syncAll, row, okd, settle, type PC } from './pcs';
 import { dealList } from '../backend/dealList';
@@ -33,7 +34,7 @@ async function allPages<Item>(read: (page: number) => Promise<Result<Page<Item>>
   let total = 0;
   for (let page = 1; page <= pages; page++) {
     const result = await read(page);
-    if (!result.ok) throw new Error(result.error.message);
+    if (!result.ok) throw chained(result.error.message, result.error);
     items.push(...result.value.items);
     pages = result.value.pages;
     total = result.value.total;

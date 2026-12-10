@@ -1,4 +1,5 @@
 import { MemoryJournal } from '../adapters/memoryJournal';
+import { chained } from '../../src/domain/errors';
 /** Two (or three) PCs on stand-in folders, each with its own Store and clock, and a sync client that carries files across by hand. */
 import { LogRepository, type Folder } from '../../src/backend/logRepository';
 import { Store } from '../../src/app/store';
@@ -51,5 +52,8 @@ export async function twoPcs(skewB = 0) {
 }
 /** one row of a Q&A import */
 export const row = (n: number, text: string, response = ''): ImportRow => ({ n, text, askedBy: '', received: '', workstream: '', priority: '', response, respondedBy: '', responded: '', status: '' }) as ImportRow;
-export const okd = (r: { ok: boolean; error?: { message: string } }) => { if (!r.ok) throw new Error(r.error?.message ?? 'refused'); return r as any; };
+export const okd = (r: { ok: boolean; error?: { message: string } }) => {
+  if (!r.ok) throw chained(r.error?.message ?? 'refused', r.error);
+  return r as any;
+};
 
