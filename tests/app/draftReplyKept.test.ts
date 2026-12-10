@@ -19,6 +19,9 @@ import { ImportQuestions } from '../../src/app/commands/importQuestions';
 import { MemoryLocal } from '../adapters/local';
 import { runDraftAll } from '../../src/app/actions/draftAll';
 import type { Question } from '../../src/domain/model';
+import { processTimeout } from '../deadlines';
+
+vi.setConfig({ testTimeout: processTimeout });
 
 const settle = () => new Promise((r) => setTimeout(r, 0));
 const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));

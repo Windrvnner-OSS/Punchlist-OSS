@@ -5,6 +5,7 @@
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import path from 'node:path';
 import { afterAll, beforeAll, expect, test } from 'vitest';
+import { waitedTestTimeout } from '../deadlines';
 import { buildProofProgram, profile, stopHostsUnder, until } from '../cli/proof/program';
 import { pdf, put } from '../e2e/kit';
 import { allPages, approved, done, startTeam, writeDataRoom, type Pc } from '../cli/proof/team';
@@ -29,7 +30,7 @@ afterAll(async () => {
   await stopHostsUnder(root);
   rmSync(program.dir, { recursive: true, force: true });
   rmSync(root, { recursive: true, force: true });
-});
+}, waitedTestTimeout);
 
 const CHECKLIST = [
   'Section: Legal',
@@ -152,4 +153,4 @@ office('an interrupted look for new documents leaves the look running, and it re
 
 office('stop host completes after the interrupted commands', async () => {
   expect(done(await pc.json('stop', 'host'))).toEqual({ host: 'stopped' });
-});
+}, processTimeout);

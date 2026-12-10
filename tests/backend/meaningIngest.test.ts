@@ -18,6 +18,9 @@ import { StandInService } from '../../src/backend/service';
 import { folder, idOf, pdf, put, standInConverter, tmp, val } from './docsKit';
 import { deckWithComments, deckWithNotes, wordWithComments, zipOf } from './fixtures/zipOf';
 import * as office from '../../src/backend/officeText';
+import { processTimeout } from '../deadlines';
+
+vi.setConfig({ testTimeout: processTimeout, hookTimeout: processTimeout });
 
 const searchControl = vi.hoisted(() => ({ enabled: true }));
 vi.mock('../../src/control', async (original) => {

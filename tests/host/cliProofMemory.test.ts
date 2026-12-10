@@ -6,7 +6,7 @@ import { expect, test } from 'vitest';
 import { buildProofProgram, profile, stopHostsUnder, until } from '../cli/proof/program';
 import { done, startTeam } from '../cli/proof/team';
 import { pdf, put } from '../e2e/kit';
-import { processTimeout } from './hostLifecycleHarness';
+import { waitedTestTimeout } from '../deadlines';
 
 test('deal memory is written and party lines are added, edited and removed', async () => {
   const program = await buildProofProgram();
@@ -48,7 +48,7 @@ test('deal memory is written and party lines are added, edited and removed', asy
     rmSync(program.dir, { recursive: true, force: true });
     rmSync(root, { recursive: true, force: true });
   }
-}, processTimeout);
+}, waitedTestTimeout);
 
 test('first ingestion writes a sourced party to deal memory', async () => {
   const program = await buildProofProgram();
@@ -71,4 +71,4 @@ test('first ingestion writes a sourced party to deal memory', async () => {
     rmSync(program.dir, { recursive: true, force: true });
     rmSync(root, { recursive: true, force: true });
   }
-}, processTimeout);
+}, waitedTestTimeout);
