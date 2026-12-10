@@ -305,12 +305,6 @@ export class SharedFolderAdapter {
     return true;
   }
 
-  dispatch(
-    id: string, effect: string, run: () => void | Promise<void>,
-  ): boolean | Promise<boolean> {
-    return this.effects.dispatch(id, effect, run);
-  }
-
   dispatchFollowUp(id: string, effect: string, run: () => Promise<FollowUpOutcome>, ready: () => boolean) {
     return this.effects.dispatchFollowUp(id, effect, run, ready);
   }

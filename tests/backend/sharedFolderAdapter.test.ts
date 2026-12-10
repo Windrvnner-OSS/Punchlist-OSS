@@ -30,6 +30,10 @@ it.each([
   expect(classifyPlacement(failure('EEXIST'), phase, readback)).toBe(outcome);
 });
 
+const applied = async () => ({ kind: 'applied' as const });
+const dispatchEffect = (adapter: SharedFolderAdapter, id: string, run: () => Promise<{ kind: 'applied' }>) =>
+  adapter.dispatchFollowUp(id, 'projection', run, () => true);
+
 it('publishes exact binary bytes and never replaces an exclusive winner', () => {
   const { folder } = fixture();
   folder.publishExclusiveBytes('binary', Buffer.from([0, 255, 128]));
@@ -109,13 +113,13 @@ it('keeps verified records through a listing blip and rechecks equal-size change
   });
 });
 
-it('does not dispatch an effect from an existing exact claim', () => {
+it('does not dispatch an effect from an existing exact claim', async () => {
   const { folder, pending, adapter } = fixture();
   const sealed = save();
   expect(adapter.save(sealed).status).toBe('committed');
-  const dispatch = vi.fn();
-  adapter.dispatch(sealed.saveId, 'projection', dispatch);
-  new SharedFolderAdapter(folder, pending, () => true).dispatch(sealed.saveId, 'projection', dispatch);
+  const dispatch = vi.fn(applied);
+  await dispatchEffect(adapter, sealed.saveId, dispatch);
+  await dispatchEffect(new SharedFolderAdapter(folder, pending, () => true), sealed.saveId, dispatch);
   expect(dispatch).toHaveBeenCalledTimes(1);
 });
 
@@ -290,13 +294,13 @@ it('retires recovery only with a durable receipt and an exact local replica', ()
   expect(folder.readPublishedBytes(publishedName(sealed))).toEqual(sealed.bytes);
 });
 
-it('holds an unclaimed effect when the install cannot prove authority', () => {
+it('holds an unclaimed effect when the install cannot prove authority', async () => {
   const { folder, pending, adapter } = fixture();
   const sealed = save();
   expect(adapter.save(sealed).status).toBe('committed');
-  const dispatch = vi.fn();
+  const dispatch = vi.fn(applied);
   const copied = new SharedFolderAdapter(folder, pending, () => false);
-  expect(copied.dispatch(sealed.saveId, 'projection', dispatch)).toBe(false);
+  expect(await dispatchEffect(copied, sealed.saveId, dispatch)).toBe(false);
   expect(dispatch).not.toHaveBeenCalled();
   expect(folder.list()).toEqual([publishedName(sealed)]);
 });
@@ -409,16 +413,16 @@ it('reports verified digest variants of the same event without hiding either rec
   }]);
 });
 
-it('cannot dispatch again after an issued effect claim disappears from the team view', () => {
+it('cannot dispatch again after an issued effect claim disappears from the team view', async () => {
   const { folder, pending, adapter } = fixture();
   const sealed = save();
   expect(adapter.save(sealed).status).toBe('committed');
-  const dispatch = vi.fn();
-  expect(adapter.dispatch(sealed.saveId, 'projection', dispatch)).toBe(true);
+  const dispatch = vi.fn(applied);
+  expect(await dispatchEffect(adapter, sealed.saveId, dispatch)).toBe(true);
   const claim = folder.list().find((name) => name.startsWith('effect.'));
   expect(claim).toBeDefined();
   folder.remove(claim!);
-  expect(new SharedFolderAdapter(folder, pending, () => true).dispatch(sealed.saveId, 'projection', dispatch))
+  expect(await dispatchEffect(new SharedFolderAdapter(folder, pending, () => true), sealed.saveId, dispatch))
     .toBe(false);
   expect(dispatch).toHaveBeenCalledTimes(1);
 });
@@ -460,15 +464,15 @@ it('keeps a damaged recovery file without hiding other committed local work', ()
   expect(privateFolder.read('pending-save.damaged.json')).toBe('{"bytes":');
 });
 
-it('can retry an effect after a proved prepublication refusal', () => {
+it('can retry an effect after a proved prepublication refusal', async () => {
   const { folder, pending, adapter, shared } = fixture();
   const sealed = save();
   expect(adapter.save(sealed).status).toBe('committed');
   holdSharedStage(shared, 'EACCES');
-  const dispatch = vi.fn();
-  expect(() => adapter.dispatch(sealed.saveId, 'projection', dispatch)).toThrow(/Claiming effect/);
+  const dispatch = vi.fn(applied);
+  await expect(dispatchEffect(adapter, sealed.saveId, dispatch)).rejects.toThrow(/Claiming effect/);
   vi.restoreAllMocks();
-  expect(new SharedFolderAdapter(folder, pending, () => true).dispatch(sealed.saveId, 'projection', dispatch))
+  expect(await dispatchEffect(new SharedFolderAdapter(folder, pending, () => true), sealed.saveId, dispatch))
     .toBe(true);
   expect(dispatch).toHaveBeenCalledTimes(1);
 });
@@ -478,8 +482,8 @@ it('returns an async effect failure and never dispatches that effect again', asy
   const sealed = save();
   expect(adapter.save(sealed).status).toBe('committed');
   const dispatch = vi.fn(async () => { throw failure('EIO'); });
-  await expect(adapter.dispatch(sealed.saveId, 'projection', dispatch)).rejects.toThrow('EIO');
-  expect(adapter.dispatch(sealed.saveId, 'projection', dispatch)).toBe(false);
+  await expect(dispatchEffect(adapter, sealed.saveId, dispatch)).rejects.toThrow('EIO');
+  expect(await dispatchEffect(adapter, sealed.saveId, dispatch)).toBe(false);
   expect(dispatch).toHaveBeenCalledTimes(1);
 });
 

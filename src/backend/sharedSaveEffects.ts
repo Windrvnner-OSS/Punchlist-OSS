@@ -1,7 +1,7 @@
 import { chained, expected, isKind } from '../domain/errors';
 import { errorChainTextWithModel } from '../domain/result';
 import type { FollowUpOutcome, FollowUpStatus } from '../ports/conversations';
-import { effectCause, effectClaim } from './pendingEffectAttempts';
+import { effectCause } from './pendingEffectAttempts';
 import type { PendingSave, PendingSaves } from './pendingSaves';
 import { bytePlacementPhase } from './publishedBytes';
 import { publishedName, type SealedSave } from './sealedSave';
@@ -17,17 +17,6 @@ export class SharedSaveEffects {
   ) {}
 
   /** Only this successful exclusive creator may dispatch. Reading an old claim cannot authorize dispatch. */
-  dispatch(
-    id: string, effect: string, run: () => void | Promise<void>,
-  ): boolean | Promise<boolean> {
-    const saved = this.verifiedSave(id);
-    if (!saved) return false;
-    const claim = effectClaim(saved.sealed, effect);
-    if (!this.grant(claim, id, effect)) return false;
-    const result = run();
-    return result ? result.then(() => true) : true;
-  }
-
   async dispatchFollowUp(id: string, effect: string, run: () => Promise<FollowUpOutcome>, ready: () => boolean) {
     const saved = this.verifiedSave(id);
     if (!saved) return false;

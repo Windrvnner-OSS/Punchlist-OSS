@@ -13,7 +13,7 @@ const work = new WeakMap<Store, Promise<void>>();
 const activeJobs = new WeakMap<Store, Map<string, Promise<void>>>();
 const notices = new WeakMap<Store, Map<string, { id: number; text: string }>>();
 
-export function showHeldFollowUps(store: Store, _held: false) {
+export function showHeldFollowUps(store: Store) {
   for (const notice of notices.get(store)?.values() ?? []) store.hideToast(notice.id);
   notices.delete(store);
 }

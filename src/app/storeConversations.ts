@@ -336,7 +336,7 @@ export class ConversationThreads {
 
   clearRetries() {
     this.clearDeliveryNotices();
-    showHeldFollowUps(this.store, false);
+    showHeldFollowUps(this.store);
     this.unsavedSuggestions.clear();
     this.interruptedReplies.clear();
   }
