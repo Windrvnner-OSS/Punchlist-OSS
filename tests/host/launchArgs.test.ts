@@ -2,17 +2,20 @@
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { afterEach, expect, test } from 'vitest';
+import { afterEach, expect, test, vi } from 'vitest';
+import { processTimeout } from '../deadlines';
 import { installErrorNotes, type ErrorNote } from '../../src/ports/errorNotes';
 import { saveSharedFolder } from '../../src/host/folderKeeper';
 import { launchArgs } from '../../src/host/connect';
 import { resolveInstall } from '../../src/host/install';
 
+vi.setConfig({ testTimeout: processTimeout, hookTimeout: processTimeout });
+
 const homes: string[] = [];
 afterEach(() => {
   installErrorNotes(undefined);
   for (const home of homes.splice(0)) rmSync(home, { recursive: true, force: true });
-});
+}, processTimeout);
 
 function profile() {
   const home = mkdtempSync(path.join(tmpdir(), 'punchlist-launch-'));

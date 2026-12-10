@@ -6,7 +6,7 @@
 import type { z } from 'zod';
 import type { State } from './state';
 import { fail, invalid, type Result } from '../domain/result';
-import type { RecordKind, AuditKind } from '../domain/model';
+import type { RecordKind, AuditEntry } from '../domain/model';
 import type { Seen, Services, Transaction } from '../ports';
 import type { Store } from './store';
 import { closestIssues } from './parseIssues';
@@ -31,10 +31,10 @@ export interface Upsert { kind: RecordKind; record: { id: string } & Record<stri
 /** `undoesImport`: takes back a question an import made (see Delete in the ports) */
 export interface Remove { kind: RecordKind; id: string; rev: number | null; resolves?: string[]; undoesImport?: true }
 
-export interface AuditDraft { kind: AuditKind; recordId: string; dealId: string; field?: string; from?: unknown; to?: unknown; text?: string; ref?: { questionId?: string; findingId?: string; doc?: string }; undoes?: string }
+export type AuditDraft = Omit<AuditEntry, 'at' | 'actor' | 'opId'>;
 
 type CreatedRecord = { id: string; number?: number };
-export type CommandReceipt = { opId: string; unchanged?: boolean; created?: CreatedRecord };
+export type CommandReceipt = { opId: string; unchanged?: boolean; message?: string; created?: CreatedRecord };
 
 /** Describe the successful command without another read of mutable records. */
 export function receiptOf(opId: string, created: CreatedRecord | undefined): CommandReceipt {

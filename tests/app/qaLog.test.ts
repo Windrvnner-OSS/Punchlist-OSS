@@ -1,11 +1,6 @@
 // The deal's Q&A log as the team's own file where it lives, read and updated there; the app keeps no copy.
-import { expectOk } from '../expectOk';
+import { chained } from '../../src/domain/errors';
 import { describe, it, expect } from 'vitest';
-import { Store } from '../../src/app/store';
-import { memRepo, disk } from '../adapters/memRepo';
-import { MemoryLocal } from '../adapters/local';
-import { csvCodec } from '../../src/adapters/spreadsheet';
-import { mockAi, mockDocuments, mockSession } from '../adapters/mocks';
 import { CreateDeal } from '../../src/app/commands/deals';
 import { CreateQuestion, SetResponse, EditQuestionField, SetQuestionStatus } from '../../src/app/commands/questions';
 import { KeepQaLog, MoveQaLogFolder, RestoreQaLogs } from '../../src/app/commands/qaLogs';
@@ -17,42 +12,9 @@ import {
 } from '../../src/app/qaLog';
 import { suggestMapping } from '../../src/domain/importExport';
 import { ok, fail } from '../../src/domain/result';
-import type { QaLogFiles } from '../../src/ports';
 import {
-  columns, files, headers, importedLog, LOG, originalStamp, PATH,
+  columns, files, headers, importedLog, LOG, makeLogStore as make, originalStamp, PATH,
 } from './qaLogFixture';
-
-let t = 0; const clock = { now: () => new Date(Date.UTC(2026, 10, 15, 10, 0, 0, t++)).toISOString() };
-let seq = 0; const ids = { next: (p: string) => `${p}_01HZZZZZZZZZZZZZZZZ${String(seq++).padStart(7, '0')}` };
-
-async function make(qaLogs: QaLogFiles, path: string | null = PATH, rows = LOG) {
-  const opts = { latency: [0, 0] as [number, number] }; const repo = memRepo(clock.now, disk());
-  const store = new Store({
-    repo,
-    ai: mockAi(opts, repo),
-    docs: mockDocuments(opts),
-    fs: {
-
-
-    },
-    sheets: csvCodec,
-    session: mockSession(opts),
-    local: new MemoryLocal(),
-    qaLogs,
-    clock,
-    ids,
-  });
-  await store.boot(); await store.dispatch(CreateDeal, { name: 'Proseware', folders: [] }); const dealId = Object.keys(store.get().deals)[0]; await store.loadDeal(dealId);
-  await store.dispatch(CreateQuestion, { dealId, text: 'What is the DSCR?' }); await store.dispatch(CreateQuestion, { dealId, text: 'Who is the EPC contractor?' });
-  const [q1, q2] = dealQuestions(store.get(), dealId);
-  for (const q of [q1, q2]) await store.dispatch(EditQuestionField, { dealId, questionId: q.id, field: 'askedBy', value: 'Lender A' });
-  await store.dispatch(SetResponse, { dealId, questionId: q2.id, response: 'Fabrikam' });
-  expectOk(await keepImportedLog(store, dealId, {
-    path, sheet: 'Log', headerRow: 1, columns,
-    mapping: suggestMapping(columns), make: true, rows,
-  }));
-  return { store, dealId };
-}
 
 describe('a deal\'s Q&A log', () => {
   it('is named after its file, without the extension or " - vCurrent"', () => {
@@ -282,7 +244,7 @@ describe('a deal\'s Q&A log', () => {
       rows: [LOG[0], [...LOG[1], respondent]],
     }));
     const stamp = await f.stamp(location);
-    if (!stamp.ok) throw new Error(stamp.error.message);
+    if (!stamp.ok) throw chained(stamp.error.message, stamp.error);
     await f.save({
       ...location, stamp: stamp.value, steps: [{ kind: 'cell', row: 2, col: 3, value: 'Workbook editor' }],
     });

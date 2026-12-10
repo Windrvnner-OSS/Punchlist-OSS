@@ -50,6 +50,10 @@
       ]
     },
     {
+      "includes": ["src/**", "!src/domain/result.ts"],
+      "plugins": ["./scripts/grit/render-the-error.grit"]
+    },
+    {
       "includes": [
         "scripts/**/*.mjs",
         "tests/**/*.mjs"

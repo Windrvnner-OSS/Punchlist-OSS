@@ -5,7 +5,8 @@ import fs from 'node:fs';
 import { zipOf } from './fixtures/zipOf';
 import os from 'node:os';
 import path from 'node:path';
-import { afterAll } from 'vitest';
+import { afterAll, expect } from 'vitest';
+import { processTimeout } from '../deadlines';
 import type { Sheet } from '../../src/domain/sheets';
 import { nodeDocuments, docIdFor } from '../../src/backend/documents';
 import { sha256 } from '../../src/domain/sha256';
@@ -20,7 +21,7 @@ import { SPREADSHEET } from '../../src/backend/ooxmlNames';
 export const made: string[] = [];
 afterAll(() => {
   for (const dir of made) fs.rmSync(dir, { recursive: true, force: true });
-});
+}, processTimeout);
 export const tmp = () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dil-docs-'));
   made.push(dir);

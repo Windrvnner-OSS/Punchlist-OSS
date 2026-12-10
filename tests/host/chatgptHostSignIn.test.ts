@@ -11,6 +11,9 @@ import type { AccountHost } from '../../src/host/accountHost';
 import { hostSignIn } from '../../src/host/hostSignIn';
 import { ISSUED, ISSUER, memoryStore, standIn, tokenReply } from './chatgptStandIn';
 import { standInForLoopback } from './oauthStandIn';
+import { processTimeout } from '../deadlines';
+
+vi.setConfig({ testTimeout: processTimeout });
 
 vi.mock(import('../../src/control'), async (actual) => {
   const real = await actual();

@@ -51,11 +51,11 @@ it('retries a draft that prints the question fence code as a source', async () =
   const fixture = setup((call, attempt) => {
     const code = fenced(questionText).exec(call.prompt)![1];
     return { status: 'found',
-      text: attempt === 1 ? `[Document ${code}] ${first} [1]` : `${first} [1]`,
+      text: attempt === 1 ? `[Document ${code}] ${first} [^1]` : `${first} [^1]`,
       sources: [quoted({ doc: tag(call, FA), page: 1 })] };
   }, { d1: [FA] });
   const draft = val(await fixture.ai.draft({ dealId: 'd1', questionId: 'q_1', questionText }));
-  expect(draft.text).toBe(`${first} [1]`);
+  expect(draft.text).toBe(`${first} [^1]`);
   expect(fixture.calls[1].prompt).toContain('not a name or a source');
 });
 
@@ -67,14 +67,14 @@ it.each(['new', 'kept', 'cut', 'repeated'])('handles a fence echo in a %s chat t
   const turn = (call: { prompt: string }) => {
     if (!leaked && call.prompt.includes(text)) {
       leaked = fenced(text).exec(call.prompt)![1];
-      const reply = `filecite\uE200${leaked}\uE202 [absent]`;
+      const reply = `filecite\uE200${leaked}\uE202 [^absent]`;
       if (mode === 'cut') throw cutOff('Reply cut off.', reply);
       return { text: reply, sources: [] };
     }
     if (mode === 'repeated' && call.prompt.includes('not a name or a source')) {
-      return { text: `[Document ${leaked}] [absent]`, sources: [] };
+      return { text: `[Document ${leaked}] [^absent]`, sources: [] };
     }
-    return { text: 'The approval is not shown. [absent]', sources: [] };
+    return { text: 'The approval is not shown. [^absent]', sources: [] };
   };
   const fixture = setup(() => ({}), { d1: [FA] }, { talks: true, turn, failures });
   await deal(fixture.repo);
@@ -144,12 +144,12 @@ it('gives both the fence echo and an unshown document ID in one retry', async ()
     const code = fenced(questionText).exec(call.prompt)![1];
     return {
       status: 'found',
-      text: attempt === 1 ? `[Document ${code}] Approval is pending. [1]` : 'Approval is pending. [1]',
+      text: attempt === 1 ? `[Document ${code}] Approval is pending. [^1]` : 'Approval is pending. [^1]',
       sources: [quoted({ doc: attempt === 1 ? unshown : tag(call, FA), page: 1 })],
     };
   }, { d1: [FA] });
   expect(val(await fixture.ai.draft({ dealId: 'd1', questionId: 'q_1', questionText })).text)
-    .toBe('Approval is pending. [1]');
+    .toBe('Approval is pending. [^1]');
   expect(fixture.calls[1].prompt).toContain('not a name or a source');
   expect(fixture.calls[1].prompt).toContain(`named "${unshown}", which you were not given`);
 });

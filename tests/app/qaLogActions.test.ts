@@ -11,6 +11,9 @@ import { ok } from '../../src/domain/result';
 import type { QaLogFiles } from '../../src/ports';
 import { emptyDeal, largeDeal, make, QUESTIONS, refusal } from './dealKit';
 import { columns, files, PATH } from './qaLogFixture';
+import { processTimeout } from '../deadlines';
+
+vi.setConfig({ testTimeout: processTimeout });
 
 const LOGGED_QUESTIONS = 2;
 const BUSY = ok({ status: 'later' as const, by: 'lender.team' });

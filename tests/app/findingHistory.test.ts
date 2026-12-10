@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { chained } from '../../src/domain/errors';
 import { expect, it } from 'vitest';
 import { CreateDeal } from '../../src/app/commands/deals';
 import { CreateFinding } from '../../src/app/commands/findings';
@@ -57,7 +58,10 @@ it('pairs the cleared review with the last reassessment that changed the words',
   const state = initialState();
   dealRecords(state, deal.id);
   state.findings[finding.id] = finding;
-  const from = ['The term sheet [2] gives a 1.30x lock-up test.', 'Clause [draft] applies.'];
+  const from = [
+    ['The term sheet gives a 1.30x lock-up test.', { cite: 2 }],
+    'Clause [draft] applies.',
+  ];
   const to = ['The executed agreement sets the lock-up test at 1.25x.'];
   const previous = audit('reassessed', 'update-from-documents', { from, to });
   const previousReview = { by: 'sroe', at: '2026-11-16T10:00:00.000Z' };
@@ -76,7 +80,7 @@ it('looks up the exact deal, question and two same-title findings after the crea
   const { store } = make();
   await store.boot();
   const madeDeal = await store.dispatch(CreateDeal, { name: 'Southridge', folders: [] });
-  if (!madeDeal.ok) throw new Error(madeDeal.error.message);
+  if (!madeDeal.ok) throw chained(madeDeal.error.message, madeDeal.error);
   const [dealId] = Object.keys(store.get().ops[madeDeal.value.opId].resultRevs ?? {});
   expect(store.get().deals[dealId]).toMatchObject({ name: deal.name });
   dealRecords(store.get(), dealId);
@@ -98,4 +102,17 @@ it('looks up the exact deal, question and two same-title findings after the crea
   expect(state.findings[firstId]).toMatchObject({ title: funding, body: firstBody });
   expect(state.findings[secondId]).toMatchObject({ title: funding, body: secondBody });
   expect(state.questions[questionId]).toMatchObject({ dealId, text, n: questions.length + 1 });
+});
+
+it('history plain text does not depend on live provenance', () => {
+  const from = [['Original [^2].', { cite: 1, before: ' ' }]];
+  const to = [['Replacement.', { cite: 1, before: ' ' }]];
+  const entry = audit('reassessed', 'changed-map', { from, to });
+  const state = initialState();
+  state.findings[finding.id] = { ...finding, origin: 'human', sources: [], body: ['Replacement.'] };
+  state.audit[finding.id] = [entry];
+  const shown = findingHistory(state, finding.id);
+  expect(shown.last).toMatchObject({ from: ['Original [^2].'], to: ['Replacement.'] });
+  expect(shown.previous?.text).toBe('Original [^2].');
+  expect(state.audit[finding.id][0]).toMatchObject({ from, to });
 });

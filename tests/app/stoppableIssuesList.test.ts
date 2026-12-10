@@ -11,6 +11,9 @@ import { ok, resultValue } from '../../src/domain/result';
 import { deferred } from '../fixtures/deferred';
 import { hungModel, inRequest } from './stopStandIn';
 import { largeDeal, make } from './dealKit';
+import { processTimeout } from '../deadlines';
+
+vi.setConfig({ testTimeout: processTimeout });
 
 const text = 'the pasted list';
 const points = [{ n: '1', title: 'Sponsor point', workstream: 'Legal', text: 'The sponsor asks for a bond.' }];

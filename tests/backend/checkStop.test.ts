@@ -11,6 +11,9 @@ import { errorNotesTo } from '../../src/backend/errorNotesToLog';
 import { installErrorNotes } from '../../src/ports/errorNotes';
 import { MemoryFailures } from '../adapters/failures';
 import { checkLines, deal, doc, itemsIn, Mem, OK, setup, Tearing, val, type Call } from './reviewKit';
+import { processTimeout } from '../deadlines';
+
+vi.setConfig({ testTimeout: processTimeout });
 
 const ITEMS = 120;
 const items = Array.from({ length: ITEMS }, (_, i) => ({

@@ -3,6 +3,7 @@
 // npm run e2e:live, and is skipped otherwise.
 // Light: every call goes to Haiku (unless PUNCHLIST_LIVE_ROUTING=1), with a cap on calls per PC.
 //   npm run e2e:live -- tests/e2e/live-split.test.ts
+import { chained } from '../../src/domain/errors';
 import { describe, it, expect, afterAll } from 'vitest';
 import fs from 'node:fs';
 import { pair, aiOf, roots, allEnded, logOf } from './splitKit';
@@ -34,7 +35,11 @@ describe.skipIf(!KEY)('two PCs sharing a first pass on Claude (live)', () => {
     try {
       await Promise.all([aiOf(p.A).firstPass(p.dealId), aiOf(p.B).firstPass(p.dealId)]); await allEnded(p, 120_000);
       await p.A.backend.repo.sync!(); await p.B.backend.repo.sync!();
-      const rows = async (P: typeof p.A) => { const r = await P.backend.ai.checklist!(p.dealId); if (!r.ok) throw new Error(r.error.message); return r.value; };
+      const rows = async (pc: typeof p.A) => {
+        const result = await pc.backend.ai.checklist!(p.dealId);
+        if (!result.ok) throw chained(result.error.message, result.error);
+        return result.value;
+      };
       const ra = await rows(p.A), rb = await rows(p.B);
       console.log('live split rows: ' + JSON.stringify(ra.map((r) => ({ id: r.id, result: r.result, need: r.need }))));
       expect(ra.map((r) => `${r.id}:${r.result}`)).toEqual(rb.map((r) => `${r.id}:${r.result}`));

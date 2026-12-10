@@ -1,4 +1,5 @@
 // Writing into a person's own Q&A log through LibreOffice: the values change, and everything else in the file stays as it was.
+import { chained } from '../../src/domain/errors';
 import { describe, it, expect } from 'vitest';
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
 import { execFileSync } from 'node:child_process';
@@ -375,7 +376,8 @@ describe.skipIf(!has)('updating a log where it is', () => {
   const steps = [{ kind: 'cell' as const, row: 4, col: 2, value: 'Fabrikam' }];
   it('reads the file as it is, writes into it in place, archives the version it replaced, and checks the new file reads as meant', async () => {
     const { folder, logs } = setup(); const at = { folder, file: 'Lender A Q&A.xlsx' }; const before = fs.readFileSync(path.join(folder, at.file));
-    const t = await logs.read(at, { sheet: 'Lender Q&A', headerRow: 3 }); if (!t.ok) throw new Error(t.error.message);
+    const t = await logs.read(at, { sheet: 'Lender Q&A', headerRow: 3 });
+    if (!t.ok) throw chained(t.error.message, t.error);
     expect(await logs.stamp(at)).toEqual({ ok: true, value: t.value.stamp });
     const r = await logs.save({ ...at, sheet: 'Lender Q&A', steps, stamp: t.value.stamp });
     expect(r).toEqual({ ok: true, value: {
@@ -405,14 +407,14 @@ describe.skipIf(!has)('updating a log where it is', () => {
       ({ id: `q${i + 1}`, n: i + 1, text: `Question ${i + 1}`, askedBy: 'Lender A', response });
     const questions = given.map((response, i) => asked(response, i) as unknown as Question);
     const first = await logs.read(at, opts);
-    if (!first.ok) throw new Error(first.error.message);
+    if (!first.ok) throw chained(first.error.message, first.error);
     expect(await logs.stamp(at)).toEqual({ ok: true, value: first.value.stamp });
     const plan = logWrite(first.value, map, questions);
     const saved = await logs.save({ ...at, sheet: 'Sheet1', steps: plan.steps, stamp: first.value.stamp });
     expect(saved).toMatchObject({ ok: true, value: { status: 'written' } });
     expect(fs.readFileSync(path.join(folder, file), 'utf8')).toBe(csv((i) => given[i]));
     const second = await logs.read(at, opts);
-    if (!second.ok) throw new Error(second.error.message);
+    if (!second.ok) throw chained(second.error.message, second.error);
     expect(saved).toMatchObject({ ok: true, value: { stamp: second.value.stamp } });
     expect(await logs.stamp(at)).toEqual({ ok: true, value: second.value.stamp });
     expect(second.value.rows.map((r) => r[2])).toEqual(given);

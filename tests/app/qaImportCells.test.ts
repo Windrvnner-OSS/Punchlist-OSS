@@ -1,4 +1,4 @@
-import { expectOk } from '../expectOk';
+import { chained } from '../../src/domain/errors';
 import { expect, it } from 'vitest';
 import { csvCodec } from '../../src/adapters/spreadsheet';
 import { prepareQaImport } from '../../src/app/qaImport';
@@ -29,7 +29,7 @@ function importFile(urgency = 'Urgent') {
 
 async function apply(store: Store, dealId: string, rows: ImportRow[]) {
   const result = await store.dispatch(ImportQuestions, { dealId, rows });
-  if (!result.ok) throw new Error(result.error.message);
+  if (!result.ok) throw chained(result.error.message, result.error);
   if (result.value.unchanged) return 0;
   return Object.keys(store.get().ops[result.value.opId].results ?? {}).length;
 }
@@ -38,7 +38,7 @@ function plannedQuestions(store: Store, dealId: string, rows: ImportRow[]) {
   const state = store.get();
   const input = ImportQuestions.input.parse({ dealId, rows });
   const result = ImportQuestions.plan(state, input, store.planContext(''));
-  if (!result.ok) throw new Error(result.error.message);
+  if (!result.ok) throw chained(result.error.message, result.error);
   return { ...state.questions, ...Object.fromEntries(result.value.upserts.map(({ record }) => [record.id, record])) };
 }
 
@@ -106,9 +106,9 @@ it('keeps cells for a repeated row according to existing matching and undoes its
 
 async function csvRows(store: Store, cells: string[][]) {
   const csv = await csvCodec.write('Q&A log', cells);
-  if (!csv.ok) throw new Error(csv.error.message);
+  if (!csv.ok) throw chained(csv.error.message, csv.error);
   const table = await readImportBytes(store, 'qa.csv', csv.value.bytes);
-  if (!table.ok) throw new Error(table.error.message);
+  if (!table.ok) throw chained(table.error.message, table.error);
   return prepareQaImport(table.value, table.value.mapping).rows;
 }
 
@@ -166,7 +166,7 @@ it('uses the file position for a heading-less cell on a skipped row', async () =
   const { store } = make();
   const csv = new TextEncoder().encode('Number,Question,,,  \n1,Confirm maturities,,,\n2,,,unheaded,spaced\n');
   const table = await readImportBytes(store, 'qa.csv', csv);
-  if (!table.ok) throw new Error(table.error.message);
+  if (!table.ok) throw chained(table.error.message, table.error);
   const prepared = prepareQaImport(table.value, table.value.mapping);
   expect(prepared.unread).toEqual(['Row 3 (no question) Number: 2; 4: unheaded;   : spaced']);
 });
@@ -204,10 +204,10 @@ async function exportRows(store: Store, dealId: string) {
     return { ok: true, value: { path } };
   };
   const exported = await exportQuestions(store, dealId, { to: '/log.csv', from: 'Lender' });
-  if (!exported.ok) throw new Error(exported.error.message);
+  if (!exported.ok) throw chained(exported.error.message, exported.error);
   expect(exported.value.rows).toBe(2000);
   const table = await readImportBytes(store, exported.value.path, bytes);
-  if (!table.ok) throw new Error(table.error.message);
+  if (!table.ok) throw chained(table.error.message, table.error);
   return prepareQaImport(table.value, table.value.mapping).rows;
 }
 
@@ -216,7 +216,7 @@ it('leaves a 2,000-question export unchanged and applies only 150 real cell chan
   const dealId = await deal(store);
   for (let n = 1; n <= 2000; n++) {
     const result = await store.dispatch(CreateQuestion, { dealId, text: textFor(n), askedBy: 'Lender' });
-    if (!result.ok) throw new Error(result.error.message);
+    if (!result.ok) throw chained(result.error.message, result.error);
   }
   const rows = await exportRows(store, dealId);
   const before = store.get().questions;

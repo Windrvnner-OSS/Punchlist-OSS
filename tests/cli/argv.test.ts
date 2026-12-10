@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { chained } from '../../src/domain/errors';
 import { expect, test } from 'vitest';
 import { expectOk } from '../expectOk';
 import { asksVersion, flagWord, parseArgv } from '../../src/cli/argv';
@@ -6,7 +7,7 @@ import { asksVersion, flagWord, parseArgv } from '../../src/cli/argv';
 const options = { booleans: new Set(['preview', 'all-deals']), short: { m: 'model', f: 'file', c: 'continue' } };
 const parse = (...argv: string[]) => {
   const result = parseArgv(argv, options);
-  if (!result.ok) throw new Error(result.error.message);
+  if (!result.ok) throw chained(result.error.message, result.error);
   return result.value;
 };
 

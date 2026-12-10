@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs'
 import path from 'node:path';
 import { afterAll, beforeAll, expect, test } from 'vitest';
 import manifest from '../../package.json';
+import { processTimeout } from '../deadlines';
 // @ts-expect-error The builder is a standalone JavaScript script.
 import { buildCli } from '../../scripts/cli-build.mjs';
 
@@ -14,7 +15,7 @@ beforeAll(async () => {
   await buildCli(program, { realModel: false });
 }, 120_000);
 
-afterAll(() => rmSync(program, { recursive: true, force: true }));
+afterAll(() => rmSync(program, { recursive: true, force: true }), processTimeout);
 
 test('package.json bin names the built program as the punchlist command', () => {
   expect(manifest.bin).toEqual({ punchlist: 'dist-cli/punchlist.mjs' });

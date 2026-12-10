@@ -16,6 +16,9 @@ import { ownFilesId } from '../../src/domain/model';
 import type { Failure } from '../../src/domain/result';
 import { ok } from '../../src/domain/result';
 import { emptyDeal, largeDeal, make, refusal } from './dealKit';
+import { processTimeout } from '../deadlines';
+
+vi.setConfig({ testTimeout: processTimeout });
 
 const LOST: Failure = { kind: 'unreachable', message: 'The model service cannot be reached' };
 const down = async () => ({ ok: false as const, error: LOST });

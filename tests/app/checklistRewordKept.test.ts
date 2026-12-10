@@ -1,7 +1,7 @@
 // @vitest-environment node
 // A reworded checklist item keeps both wordings, so importing the original wording again finds the stored item and
 // never adds a second one (decision: reworded items are not duplicated by a re-import).
-import { expectOk } from '../expectOk';
+import { chained } from '../../src/domain/errors';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -48,14 +48,14 @@ type Preview = Awaited<ReturnType<typeof PreviewChecklistImport.run>>;
 
 /** Brings in what the preview returned, taking no rewording of its own, and returns the deal's wordings after. */
 async function applyPreview(store: Awaited<ReturnType<typeof dealWithRewordedItems>>, preview: Preview) {
-  if (!preview.ok) throw new Error(preview.error.message);
+  if (!preview.ok) throw chained(preview.error.message, preview.error);
   expect(preview.value.rewords.map(({ at, earlier }) => ({ at, earlier })))
     .toEqual(tenth.map((at) => ({ at, earlier: true })));
   const applied = await ApplyChecklistImport.run(store, {
     layer: 'broad', items: preview.value.items, rewords: preview.value.rewords,
     useReword: [], file: '', revisions: preview.value.revisions,
   } as never);
-  if (!applied.ok) throw new Error(applied.error.message);
+  if (!applied.ok) throw chained(applied.error.message, applied.error);
   return dealTexts(store);
 }
 

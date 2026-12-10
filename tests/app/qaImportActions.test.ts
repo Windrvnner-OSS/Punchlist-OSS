@@ -1,7 +1,8 @@
 // @vitest-environment node
 // Previewing and applying a Q&A import are actions: the preview writes nothing, the apply reports what it did (#1627).
-import { expectOk } from '../expectOk';
+import { chained } from '../../src/domain/errors';
 import { describe, expect, it } from 'vitest';
+import type { Question } from '../../src/domain/model';
 import { CATALOG } from '../fixtures/catalogEntries';
 import { ApplyQaImport, PreviewQaImport } from '../../src/app/actions/qaImport';
 import { createCatalogSession } from '../../src/app/dispatchCatalog';
@@ -52,7 +53,7 @@ async function dealWithDeleted() {
 }
 
 /** A question the import gave a response to. */
-const imported = (question: { response: string }) => question.response === 'Sent.';
+const imported = (question: Question) => question.response === 'Sent.';
 
 const input = (dealId: string, rows = mixedRows()) => ({ dealId, rows });
 
@@ -81,7 +82,7 @@ describe('the Q&A import actions on a deal of 2,000 questions', { timeout: 120_0
     rows[0] = { ...rows[0], line: 11, workstream: 'Legal' };
     rows[1000] = { ...rows[1000], text: rows[1000].text.toUpperCase() };
     const preview = previewImport(store, dealId, rows);
-    if (!preview.ok) throw new Error(preview.error.message);
+    if (!preview.ok) throw chained(preview.error.message, preview.error);
     expect(preview.value.rows).toHaveLength(2000);
     expect(preview.value.rows[0]).toMatchObject({
       line: 11, outcome: 'updated', n: 1,
@@ -133,7 +134,7 @@ describe('the Q&A import actions on a deal of 2,000 questions', { timeout: 120_0
     rows[0] = { ...rows[0], line: 41, text: rows[0].text.toUpperCase() };
     rows[1] = { ...rows[1], line: 41, text: 'Does the waiver cover hedging obligations?' };
     const preview = previewImport(store, dealId, rows);
-    if (!preview.ok) throw new Error(preview.error.message);
+    if (!preview.ok) throw chained(preview.error.message, preview.error);
     expect(preview.value.suggestions).toHaveLength(1);
     expect(preview.value.rows[0]).toMatchObject({
       line: 41, outcome: 'unmatched-with-suggestion', suggestion: { n: 1 },

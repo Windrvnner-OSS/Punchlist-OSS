@@ -1,7 +1,7 @@
 // @vitest-environment node
 // An issues list imported on two PCs before either has the other's import, on the real record store: each
 // point's finding has the same id on both, so the deal holds it once.
-import { expectOk } from '../expectOk';
+import { chained } from '../../src/domain/errors';
 import { describe, it, expect } from 'vitest';
 import { LogRepository, type Folder } from '../../src/backend/logRepository';
 import { Store } from '../../src/app/store';
@@ -69,7 +69,7 @@ async function removedOnA() {
   await a.store.dispatch(ImportIssuesList, { dealId, doc: DOC, list: LIST, points: points() });
   await syncAll(a, b);
   const removal = await a.store.dispatch(RemoveIssuesList, { dealId, doc: DOC });
-  if (!removal.ok) throw new Error(removal.error.message);
+  if (!removal.ok) throw chained(removal.error.message, removal.error);
   await syncAll(a, b);
   const id = Object.values(b.store.get().tombstones).find((t) => t.kind === 'finding' && t.dealId === dealId)!.id;
   const undo = () => a.store.dispatch(Undo, { opId: removal.value.opId });

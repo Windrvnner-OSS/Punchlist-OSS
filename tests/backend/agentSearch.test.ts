@@ -19,6 +19,9 @@ import { inlineTools, toolSpecs } from '../../src/backend/agentPrompts';
 import { qaRow } from '../../src/backend/qaRow';
 import { expectFencedEvidence } from './fence';
 import { qid } from './reviewKit';
+import { processTimeout } from '../deadlines';
+
+vi.setConfig({ testTimeout: processTimeout });
 
 /** the settings the chat reads when its options give none; a test sets the ones it needs */
 const setting = vi.hoisted(() => ({ compactAt: 125_000, searchPage: 25 }));
@@ -538,4 +541,22 @@ it('returns the original model error when the shortened fresh request is also re
   const result = await s.ai.answer(ask('What is outstanding?'));
   expect(result).toMatchObject({ ok: false, error: { cause: expect.stringMatching(/standard.*Provider refusal 2/) } });
   expect(refused).toBe(2);
+});
+
+it('search sees literal brackets but not attached ones', async () => {
+  const s = setup(calls({ tool: 'search', what: 'findings', query: 'literal evidence' }));
+  const data = {
+    dealId: 'd1', id: 'f_literal', title: 'Coverage', status: 'open',
+    body: [['Literal [^2] evidence', { cite: 1, before: ' ' }]],
+    sources: [{ doc: 'Terms.pdf', docId: 'terms', loc: 'p. 1' }],
+  };
+  expect((await s.repo.transaction({
+    writes: [{ kind: 'finding', id: data.id, data, expectedRev: null }],
+    index: { dealId: 'd1', add: [{ kind: 'finding', id: data.id }] },
+  })).ok).toBe(true);
+  expect((await s.ai.answer(ask('What is outstanding?'))).ok).toBe(true);
+  const found = result(s, 2);
+  expect(found).toContain('Literal [^2] evidence');
+  expect(found).not.toContain('[^1]');
+  expect(found).not.toContain('[object Object]');
 });

@@ -12,7 +12,7 @@
 import { withoutSecrets } from '../domain/errors';
 import Anthropic, { toFile, type Middleware } from '@anthropic-ai/sdk';
 import { withJoinedShared, type ModelService, type ReportUse } from './service';
-import { callSignal, currentStopSignal, type SignInToken } from './signInToken';
+import { currentStopSignal, type SignInToken } from './signInToken';
 import { stopCut, untilStopped } from './stopped';
 import type { Converter } from './convert';
 import { SERVICE, control } from '../control';
@@ -20,8 +20,11 @@ import { classify, errorEnvelope, ModelError, quotaFailure } from './modelError'
 import { cutOff, limitsOf } from './limits';
 import { modelGate } from './modelGate';
 import {
-  busy, readJsonBody, requestAborted, retryDelayMs, retryDroppedRequest, shouldRetry, unreachableError, unreadBody,
+  busy, readDiagnosticText, readJsonBody, requestAborted, retryDelayMs, retryDroppedRequest, shouldRetry,
+  unreachableError, unreadBody,
 } from './requestRetry';
+import { requestSecrets, withClaudeRetryNotes } from './claudeRetryNotes';
+import { noteRequestRetry } from './requestDiagnostics';
 import { storable } from './modelDocuments';
 
 /** the current Claude models for the three tiers (the control file can pass others in `models`) */
@@ -83,34 +86,28 @@ class RequestEnded extends Error {
 /** Undici reports a lost response body as a terminated stream. */
 const replyDropped = (error: unknown) => error instanceof TypeError && error.message === 'terminated';
 
-function requestRetries(timeoutMs: number): Middleware {
-  return async (request, next, { options }) => {
+function requestRetries(timeoutMs: number, maxRetries: number): Middleware {
+  return withClaudeRetryNotes(async (request, next, { options }, signal) => {
     const method = request.method ?? 'GET';
-    const deadline = callSignal(timeoutMs, method);
-    const signal = request.signal ? AbortSignal.any([request.signal, deadline]) : deadline;
     const inference = method === 'POST' && options?.path === '/v1/messages';
     try {
-      return await untilAbort(signal, async () => {
+      const secrets = requestSecrets(request.headers);
+      const received = await untilAbort(signal, async () => {
         const received = await next({ ...request, signal });
-        const secrets = requestSecrets(request.headers);
-        const response = await sdkReply(received, secrets, method === 'POST' && options?.path === '/v1/files');
-        if (response.status !== 409 && busy(response.status) && shouldRetry(response.status, response.headers)) {
-          modelGate.throttled(retryDelayMs(response.headers));
-        }
-        if (response.status === 200 && response.body) return finishRead(response, secrets);
-        return response;
+        if (received.status === 200 && received.body) return finishRead(received, secrets);
+        return received;
       });
+      const response = await sdkReply(received, secrets, method === 'POST' && options?.path === '/v1/files', signal);
+      if (response.status !== 409 && busy(response.status) && shouldRetry(response.status, response.headers)) {
+        modelGate.throttled(retryDelayMs(response.headers));
+      }
+      return response;
     } catch (error) {
       if (error instanceof RequestEnded) throw error;
       if (!signal.aborted && retryDroppedRequest(error, method, inference)) throw error;
       throw requestEnded(error);
     }
-  };
-}
-
-function requestSecrets(headers: HeadersInit | undefined): string[] {
-  const requestHeaders = new Headers(headers);
-  return [requestHeaders.get('x-api-key') ?? '', requestHeaders.get('authorization')?.slice(7) ?? ''];
+  }, maxRetries, timeoutMs);
 }
 
 /** A refused credential goes through the SDK's normal authentication error path, without an HTTP retry. */
@@ -121,17 +118,24 @@ function keepCredentialRefusal(response: Response): Response {
 }
 
 /** Explicit caps and refusals do not go through the SDK's transport retry path. */
-async function sdkReply(response: Response, secrets: string[], upload: boolean): Promise<Response> {
+async function sdkReply(
+  response: Response, secrets: string[], upload: boolean, signal: AbortSignal,
+): Promise<Response> {
   const { status } = response;
   const directed = response.headers.get('x-should-retry') === 'true';
   if (status === 401 && directed) return keepCredentialRefusal(response);
   const inspectRefusal = (status === 400 || status === 403 || status === 413 || status === 422 || upload)
     && !response.ok && directed;
   if (status !== 429 && status !== 402 && !inspectRefusal) return response;
+  const retryable = shouldRetry(status, response.headers);
   let raw: string;
   try {
-    raw = await response.clone().text();
+    // A retryable status survives expiry of its optional diagnostic read (#1886).
+    raw = retryable
+      ? await readDiagnosticText(response, signal)
+      : await untilAbort(signal, () => response.clone().text());
   } catch (error) {
+    if (signal.aborted) throw error;
     // A received status still counts when reading the optional details fails (#1886).
     raw = withoutSecrets(unreadBody(error), secrets);
     if (!inspectRefusal) return new Response(raw, response);
@@ -145,7 +149,7 @@ async function sdkReply(response: Response, secrets: string[], upload: boolean):
     const refusal = classify({ provider: 'claude', status, headers: response.headers, providerCode, text, upload });
     if (refusal && refusal.code !== 'unreachable') throw requestEnded(refusal);
   }
-  return response;
+  return retryable ? new Response(raw, response) : response;
 }
 
 /** Read successful bodies inside the SDK attempt when they can be retried after a drop. The SDK can still parse
@@ -225,6 +229,7 @@ export function claudeService(o: ClaudeOptions): ModelService & { use: ClaudeUse
   // the client's timeout is the control file's, as on the other connectors; set, it also lets the SDK send any limits.outputTokens
   // without streaming (unset, it refuses a reply that could take longer than ten minutes)
   const timeout = o.timeoutMs ?? control.timings.modelCall;
+  const maxRetries = o.maxRetries ?? control.limits.aiRetries;
   let client: Anthropic | null = null, clientKey = '';
   // A caller's stop ends the whole SDK call, including the SDK's own sleeps between attempts (#2009). The abandoned
   // attempt is refused by the middleware's deadline signal, so it sends nothing more. A DELETE is cleanup and is not
@@ -237,26 +242,27 @@ export function claudeService(o: ClaudeOptions): ModelService & { use: ClaudeUse
   function clientFor(key: string): Anthropic {
     if (!client || key !== clientKey) {
       client = new Anthropic({
-        apiKey: key, authToken: null, maxRetries: o.maxRetries ?? control.limits.aiRetries, timeout,
-        middleware: [requestRetries(timeout)], ...(o.fetch ? { fetch: o.fetch } : {}),
+        apiKey: key, authToken: null, maxRetries, timeout,
+        middleware: [requestRetries(timeout, maxRetries)], ...(o.fetch ? { fetch: o.fetch } : {}),
       });
       clientKey = key;
     }
     return client;
   }
-  async function call<T>(run: (c: Anthropic) => Promise<T>, stoppable = true): Promise<T> {
+  async function call<T>(run: (c: Anthropic) => Promise<T>, stoppable = true, model?: string): Promise<T> {
     for (;;) {
       const key = typeof o.key === 'string' ? o.key : await o.key.get();
       try {
         return await raceStop(run(clientFor(key)), stoppable);
       } catch (e) {
         if (!(typeof o.key !== 'string' && e instanceof Anthropic.AuthenticationError)) throw e;
+        noteRequestRetry(e, { provider: 'claude', model }, [key]);
         o.key.refused(key);
       }
     }
   }
   const send = (input: Anthropic.MessageCreateParamsNonStreaming) =>
-    o.transport ? o.transport.messages(input) : call((client) => client.messages.create(input));
+    o.transport ? o.transport.messages(input) : call((client) => client.messages.create(input), true, input.model);
   const documents = (files?: string[]) => o.transport?.parts(files)
     ?? (files ?? []).map((id) => ({
       type: 'document', source: { type: 'file', file_id: id }, ...(names.has(id) ? { title: names.get(id) } : {}),

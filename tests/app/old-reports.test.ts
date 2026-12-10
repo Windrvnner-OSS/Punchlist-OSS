@@ -2,9 +2,7 @@
  * Reported data-integrity bugs. Each test sets up its situation with the app's own commands and says how in its
  * first comment.
  */
-import { expectOk } from '../expectOk';
-import type { Result } from '../../src/domain/result';
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { Store } from '../../src/app/store';
 import { memRepo, disk, refuse, quota, toAQuestion, type Disk } from '../adapters/memRepo';
 import { mockAi, mockDocuments, mockSession } from '../adapters/mocks';
@@ -20,6 +18,9 @@ import { prepareImport, suggestMapping } from '../../src/domain/importExport';
 import { dealQuestions, dealFindings } from '../../src/app/state';
 import type { AiService, Repository } from '../../src/ports';
 import { ok } from '../../src/domain/result';
+import { processTimeout } from '../deadlines';
+
+vi.setConfig({ testTimeout: processTimeout });
 
 let t = 0; const clock = { now: () => new Date(Date.UTC(2026, 10, 10, 10, 0, 0, t++)).toISOString() };
 let seq = 0; const ids = { next: (p: string) => `${p}_01HZZZZZZZZZZZZZZZZ${String(seq++).padStart(7, '0')}` };

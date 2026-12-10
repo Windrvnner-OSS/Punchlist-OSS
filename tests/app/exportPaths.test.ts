@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { expectOk } from '../expectOk';
+import { chained } from '../../src/domain/errors';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -23,7 +23,7 @@ afterEach(() => fs.rmSync(root, { recursive: true, force: true }));
 
 function savedRows(file: string) {
   const result = readCsv(fs.readFileSync(file));
-  if (!result.ok) throw new Error(result.error.message);
+  if (!result.ok) throw chained(result.error.message, result.error);
   return result.value.rows;
 }
 

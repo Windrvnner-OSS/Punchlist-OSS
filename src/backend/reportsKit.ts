@@ -1,9 +1,11 @@
+import { chained } from '../domain/errors';
 /**
  * What the backend gives the third-party reports sweep (reports.ts): the deal's findings as the sweep compares a report
  * with them, the writes it makes to them, the documents it may read, and when it runs.
  */
+import { citedParagraphsFromModel } from '../domain/cite';
 import { settled } from '../domain/result';
-import { checkPlacedSources, presentPlacedText } from './presentCitations';
+import { checkPlacedSources, presentPlacedModelText } from './presentCitations';
 import {
   extendPreparation, familyPresencePart, preparedPresent, type ConfirmPresent, type MissingSource, type Preparation,
 } from './presentSources';
@@ -27,14 +29,14 @@ interface FindingWrites {
   announce?: (kind: 'finding', id: string) => void;
 }
 
-const failed = (r: { ok: false; error: { message: string } }) => new Error(r.error.message);
-
 /** The deal's findings, open, closed and deleted, as a report's issues are compared with them. Throws when unread. */
 export async function knownFindings(repo: Repository, dealId: string): Promise<Known[]> {
   const held = await settled(() => repo.list('finding', dealId));
-  if (!held.ok) throw failed(held);
+  // biome-ignore lint/plugin: render-error allowance, area PR 16
+  if (!held.ok) throw chained(held.error.message, held.error);
   const notes = await settled(() => repo.list('tombstone', dealId));
-  if (!notes.ok) throw failed(notes);
+  // biome-ignore lint/plugin: render-error allowance, area PR 16
+  if (!notes.ok) throw chained(notes.error.message, notes.error);
   type Finding = { id: string; title?: unknown; status?: string; report?: unknown };
   const reportOf = (d: { report?: unknown }) => (typeof d.report === 'string' ? { report: d.report } : {});
   const live: Known[] = [];
@@ -67,7 +69,7 @@ export async function raiseFinding(w: FindingWrites, dealId: string, id: string,
   const data = {
     id, dealId, rev: 0, createdAt: now, updatedAt: now,
     title: f.title, workstream: f.workstream, aiWorkstream: true, status: 'open', raisedAt: now,
-    body: f.body, sources: f.sources, report: f.report,
+    body: citedParagraphsFromModel(f.body, f.sources.length), sources: f.sources, report: f.report,
     origin: 'ai', note: '', reviewed: null, updated: false,
     ...(f.earlier ? { earlier: f.earlier } : {}),
   };
@@ -86,7 +88,7 @@ const placeOf = (x: Source) => `${x.docId ?? x.doc}|${String(x.loc).replace(/\$/
 const unconfirmedPlace = (source: Source) => JSON.stringify([placeOf(source), source.quote]);
 
 /**
- * Add a report's places to a finding's sources, after its own, so the [n] markers in its detail still point where they
+ * Add a report's places to a finding's sources, after its own, so the [^n] markers in its detail still point where they
  * did (an advisor's report is always a source). The record is written as it is stored, with only the
  * sources added, as a mark is. True when they are there, or the finding is gone; false when they cannot be added now
  * (a finding in two versions waits for a person, a store that failed): the sweep owes them and adds them later.
@@ -247,7 +249,7 @@ export async function citePresentFinding(
   confirm: ConfirmPresent | undefined, missing: MissingSource,
 ): Promise<boolean> {
   const gone = await checkPlacedSources(confirm, dealId, add, missing);
-  const { sources } = presentPlacedText(dealId, [], add, gone);
+  const { sources } = presentPlacedModelText(dealId, [], add, gone);
   return !sources.length || citeFinding(writes, id, sources);
 }
 

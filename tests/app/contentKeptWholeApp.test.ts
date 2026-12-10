@@ -54,6 +54,12 @@ describe('commands keep content as given', () => {
     expect(typedParagraphs(['same', 'same'], [' same ', 'other'])).toEqual([' same ', 'same']);
   });
 
+  it('keeps spacing matches for plain paragraphs only', () => {
+    const held = [['same', { cite: 1 }], ' same '];
+    expect(typedParagraphs(['same', 'same'], held)).toEqual([' same ', 'same']);
+    expect(typedParagraphs(['same', ' same '], held)).toEqual(['same', ' same ']);
+  });
+
   it('a model answer used as a response is stored as the answer has it', async () => {
     const { store } = make();
     const dealId = await deal(store);

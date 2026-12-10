@@ -354,7 +354,7 @@ export const LOCKUP = (c: Call) => ({
   result: 'finding',
   title: 'Lock-up ratio differs between the credit agreement and the term sheet',
   workstream: 'Legal',
-  body: ['The draft sets it at 1.25x. [1]', 'The term sheet has 1.30x. [2]'],
+  body: ['The draft sets it at 1.25x. [^1]', 'The term sheet has 1.30x. [^2]'],
   next: 'Confirm with counsel which was agreed.',
   sources: [quoted({ doc: tag(c, FA), page: 14 }), quoted({ doc: tag(c, TS), page: 3 })],
 });
@@ -381,7 +381,7 @@ export const twelve = (say: (n: number, c: Call) => object | undefined = () => u
 });
 
 export const longFindingDetail = 'It is set at 1.25x. '.repeat(2_000);
-export const fittingFindingBody = ['The draft sets it at 1.25x. [1]'];
+export const fittingFindingBody = ['The draft sets it at 1.25x. [^1]'];
 export const lockupChecklist: Checklist = {
   broad: [{ id: 'x1', text: 'The lock-up ratio is agreed' }],
   product: [],

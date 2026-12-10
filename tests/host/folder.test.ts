@@ -13,7 +13,10 @@ import { processTimeout } from './hostLifecycleHarness';
 import { noted } from '../../src/ports/errorNotes';
 
 const dirs: string[] = []; const keepers: { backend(): Backend | null }[] = [];
-afterEach(async () => { for (const k of keepers.splice(0)) await k.backend()?.close(); for (const d of dirs.splice(0)) fs.rmSync(d, { recursive: true, force: true }); });
+afterEach(async () => {
+  for (const keeper of keepers.splice(0)) await keeper.backend()?.close();
+  for (const dir of dirs.splice(0)) fs.rmSync(dir, { recursive: true, force: true });
+}, processTimeout);
 const tmp = () => { const d = fs.mkdtempSync(path.join(os.tmpdir(), 'dil-folder-')); dirs.push(d); return d; };
 
 function withDeniedAccess(folder: string, denied: 'list' | 'create', check: () => void) {

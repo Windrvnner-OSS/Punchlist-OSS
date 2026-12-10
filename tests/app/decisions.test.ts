@@ -29,7 +29,7 @@ import { previewImport, proposeLayout, readImportBytes } from '../../src/app/tra
 import { wordStartMatcher } from '../../src/domain/words';
 import { allHits } from '../../src/app/search';
 import { prepareImport, suggestMapping } from '../../src/domain/importExport';
-import { withoutMarkers, splitCited } from '../../src/domain/cite';
+import { stripMarkers, splitCited } from '../../src/domain/cite';
 import { deal, make, opId } from './decisionsKit';
 
 const rowsFrom = (csv: string) => { const tb = readCsv(new TextEncoder().encode(csv)); if (!tb.ok) throw new Error('csv'); return prepareImport(tb.value.rows, suggestMapping(tb.value.columns)).rows; };
@@ -204,10 +204,10 @@ describe('a finding’s own words can be corrected after it exists', () => {
     await m.store.dispatch(ReviewFinding, { dealId: a, findingId: f.id, reviewed: true });
     const was = m.store.get().findings[f.id];
     const r = await m.store.dispatch(EditFinding, { dealId: a, findingId: f.id, title: 'Corrected title',
-      workstream: 'Tax', body: ['First point. [1]', 'Second point. [2]'] });
+      workstream: 'Tax', body: ['First point. [^1]', 'Second point. [^2]'] });
     const now = m.store.get().findings[f.id];
-    expect(now).toMatchObject({ title: 'Corrected title', workstream: 'Tax', body: ['First point. [1]',
-      'Second point. [2]'] });
+    expect(now).toMatchObject({ title: 'Corrected title', workstream: 'Tax', body: ['First point. [^1]',
+      'Second point. [^2]'] });
     expect({ status: now.status, reviewed: now.reviewed, sources: now.sources, origin: now.origin }).toEqual({ status: was.status, reviewed: was.reviewed, sources: was.sources, origin: was.origin });
     expect(m.store.get().ui.toasts.at(-1)).toMatchObject({ text: 'Finding edited', action: { label: 'Undo' } });
     await m.store.undo(opId(r));
@@ -549,8 +549,9 @@ describe('decisions, second batch', () => {
     const parts = splitCited(ans.value.text, ans.value.sources.length).filter((p) => p.refs.length);
     expect(parts.length).toBeGreaterThanOrEqual(2);                             // each sentence carries its own source
     expect(parts.map((p) => p.refs)).toEqual([[1], [2]]);
-    expect(withoutMarkers(ans.value.text, ans.value.sources.length)).not.toMatch(/\[\d+\]/);
-    expect(withoutMarkers('Clause [4] of the 2019 deed applies. [1]', 1)).toBe('Clause [4] of the 2019 deed applies.');   // only real markers go
+    expect(stripMarkers(ans.value.text)).not.toMatch(/\[\d+\]/);
+    // only real markers go
+    expect(stripMarkers('Clause [4] of the 2019 deed applies. [^1]')).toBe('Clause [4] of the 2019 deed applies.');
   });
 });
 

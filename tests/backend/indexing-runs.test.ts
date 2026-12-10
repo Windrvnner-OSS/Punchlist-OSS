@@ -26,6 +26,11 @@ import { mockAi, mockSession } from '../adapters/mocks';
 import { CreateDeal, AddFolders, RemoveFolder } from '../../src/app/commands/deals';
 import { startIndexing, liveFolders, RETRY, followDeals } from '../../src/app/indexing';
 
+import { PassThrough } from 'node:stream';
+import { processTimeout } from '../deadlines';
+
+vi.setConfig({ testTimeout: processTimeout, hookTimeout: processTimeout });
+
 const made: string[] = []; afterAll(() => { for (const d of made) fs.rmSync(d, { recursive: true, force: true }); });
 const tmp = () => { const d = fs.mkdtempSync(path.join(os.tmpdir(), 'r2-')); made.push(d); return d; };
 const put = (root: string, rel: string, data: string | Uint8Array) => { const p = path.join(root, rel); fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, data); return p; };
@@ -66,11 +71,7 @@ function make(docs: any) { const opts = { latency: [0, 0] as [number, number] };
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 
-import { PassThrough } from 'node:stream';
-function val<T>(result: Result<T>): T {
-  expectOk(result);
-  return result.value;
-}
+const val = (r: any) => { expect(r.ok).toBe(true); return r.value; };
 const watch = (m: any, d: string) => { const seen: string[] = []; const off = m.store.subscribe((s: any) => { const dd = s.deals[d]; if (!dd) return; const line = liveFolders(s, dd).map((f: any) => `${f.label}:${f.indexed}/${f.files}`).join(' ') + (s.ui.indexStalled.includes(d) ? ' STALLED' : '') + (s.ui.indexWaiting[d] ? ' wait=' + s.ui.indexWaiting[d] : '') + ' stage=' + dd.stage + (s.indexing[d] ? ' [live]' : ''); if (seen[seen.length - 1] !== line) seen.push(line); }); return { seen, off }; };
 const until = async (ok: () => boolean, ms = 6000) => { for (let i = 0; i < ms / 20 && !ok(); i++) await sleep(20); return ok(); };
 

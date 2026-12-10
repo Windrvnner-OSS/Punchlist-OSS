@@ -28,6 +28,9 @@ import {
 import { ResolveConflict } from '../../src/app/commands/conflicts';
 import { dealQuestions, dealFindings } from '../../src/app/state';
 import type { Repository } from '../../src/ports';
+import { processTimeout } from '../deadlines';
+
+vi.setConfig({ testTimeout: processTimeout });
 
 // the real-folder test below took 6.9 s on a loaded CI runner against vitest's 5 s default:
 // it flushes each write to disk

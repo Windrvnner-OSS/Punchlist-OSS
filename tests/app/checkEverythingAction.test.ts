@@ -1,7 +1,6 @@
 // @vitest-environment node
 // Check everything is an action: it runs through the one catalog and returns the check's summary as data (#1624).
-import { expectOk } from '../expectOk';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { CATALOG } from '../fixtures/catalogEntries';
 import { CheckEverything, CHECK_RUNNING } from '../../src/app/actions/checkEverything';
 import { CreateFinding } from '../../src/app/commands/findings';
@@ -15,6 +14,9 @@ import { memRepo } from '../adapters/memRepo';
 import { dealFindings } from '../../src/app/state';
 import type { Failure, Result } from '../../src/domain/result';
 import type { CheckSummary } from '../../src/ports';
+import { processTimeout } from '../deadlines';
+
+vi.setConfig({ testTimeout: processTimeout });
 
 let tick = 0;
 const clock = { now: () => new Date(Date.UTC(2026, 10, 9, 16, 0, 0, tick++)).toISOString() };

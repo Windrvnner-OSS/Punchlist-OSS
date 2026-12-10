@@ -4,10 +4,12 @@ import { expect, it, vi } from 'vitest';
 import { CreateFinding, DeleteFinding, EditFinding } from '../../src/app/commands/findings';
 import { CreateDeal } from '../../src/app/commands/deals';
 import { CreateQuestion } from '../../src/app/commands/questions';
+import { installErrorNotes, type ErrorNote } from '../../src/ports/errorNotes';
 import { fail } from '../../src/domain/result';
 import type { LogRepository } from '../../src/backend/logRepository';
 import { followDeals } from '../../src/app/indexing';
 import { ready, change } from './peerReloadKit';
+import { auditScale } from '../fixtures/auditScale';
 
 function readGate() {
   let start!: () => void;
@@ -301,3 +303,53 @@ it('refreshes the loaded deal’s gaps after a peer deletes its finding', async 
   expect(store.get().findings[findingId]).toBeUndefined();
   expect(refresh).toHaveBeenCalledExactlyOnceWith(dealId);
 });
+
+it('refreshes 2,400 peer findings while two failed reads keep their predecessors', async ({ onTestFinished }) => {
+  const app = await withFinding();
+  const { store, dealId, findingId } = app;
+  const repo = app.backend.repo as LogRepository;
+  const finding = store.get().findings[findingId];
+  const writes = auditScale((index) => {
+    const id = `f_${String(index + 1).padStart(26, '0')}`;
+    const data = { ...finding, id, dealId, title: `Original peer finding ${index}` };
+    return { kind: 'finding' as const, id, data, expectedRev: null };
+  });
+  const refresh = async () => {
+    for (const { id } of writes) repo.announce('finding', id);
+    await store.refreshSync();
+  };
+  expect((await repo.transaction({ writes })).ok).toBe(true);
+  await refresh();
+  const updated = writes.map(({ id, data, kind }, index) => ({
+    id, kind, data: { ...data, title: `Revised peer finding ${index}` }, expectedRev: store.get().findings[id].rev,
+  }));
+  expect((await repo.transaction({ writes: updated })).ok).toBe(true);
+
+  const [first, middle, last] = [writes[0].id, writes[1199].id, writes[2399].id];
+  const notes: ErrorNote[] = [];
+  installErrorNotes((note) => notes.push(note));
+  onTestFinished(() => installErrorNotes(undefined));
+  const read = store.services.repo.get.bind(store.services.repo);
+  const reads = vi.spyOn(store.services.repo, 'get').mockImplementation(async (kind, id) => {
+    if (id === first) return fail({ kind: 'failed', message: 'First record denied', cause: 'Share unavailable' });
+    if (id === last) throw new Error('Last record denied', { cause: new Error('Share unavailable') });
+    return read(kind, id);
+  });
+  await refresh();
+  expect(store.get().findings[first].title).toBe('Original peer finding 0');
+  expect(store.get().findings[middle].title).toBe('Revised peer finding 1199');
+  expect(store.get().findings[last].title).toBe('Original peer finding 2399');
+  expect(writes.filter(({ id }) => store.get().findings[id].title.startsWith('Revised'))).toHaveLength(2398);
+  const diagnostic = notes.filter(({ what }) => what === 'reading a record another PC changed');
+  expect(diagnostic.map(({ text }) => text).sort()).toEqual([
+    'First record denied: Share unavailable', 'Last record denied: Share unavailable',
+  ]);
+
+  reads.mockRestore();
+  const retry = vi.spyOn(store.services.repo, 'get');
+  repo.announce('finding', first);
+  repo.announce('finding', last);
+  await store.refreshSync();
+  expect(retry.mock.calls.filter(([kind]) => kind === 'finding')).toEqual([['finding', first], ['finding', last]]);
+  expect(writes.map(({ id }) => store.get().findings[id].title)).toEqual(updated.map(({ data }) => data.title));
+}, 20_000);

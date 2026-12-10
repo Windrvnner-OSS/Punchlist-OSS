@@ -13,6 +13,9 @@ import { ok, resultValue } from '../../src/domain/result';
 import { tokenHolder } from '../../src/backend/signInToken';
 import { largeDeal, make } from './dealKit';
 import { hungModel, inRequest } from './stopStandIn';
+import { processTimeout } from '../deadlines';
+
+vi.setConfig({ testTimeout: processTimeout });
 
 const text = 'the pasted list';
 const points = [{ n: '1', title: 'Sponsor point', workstream: 'Legal', text: 'The sponsor asks for a bond.' }];

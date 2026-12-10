@@ -131,7 +131,7 @@ export async function world(o: { questions?: number; findings?: number } = {}) {
   if (o.questions) await run(A, ImportQuestions, { dealId, rows: rows(o.questions) });
   for (let i = 0; i < (o.findings ?? 0); i++) {
     const topic = TOPICS[i % TOPICS.length];
-    const body = [`The ${topic} needs a closer look. [1]`];
+    const body = [`The ${topic} needs a closer look. [^1]`];
     const title = `${topic} ${i + 1}`;
     await run(A, CreateFinding, { dealId, title, workstream: 'Legal', body, sources: [EPC], origin: 'chat' });
   }

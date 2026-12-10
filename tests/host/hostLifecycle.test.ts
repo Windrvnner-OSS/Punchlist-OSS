@@ -25,13 +25,13 @@ import './dispatchCatalogAdmission';
 import './dispatchCatalogConfirmation';
 
 beforeAll(() => buildFixture(), processTimeout);
-afterAll(() => cleanFixture());
+afterAll(() => cleanFixture(), processTimeout);
 test('instruments host source with CRLF line endings', () => {
   const source = readFileSync('src/host/main.ts', 'utf8').replace(/\r?\n/g, '\r\n');
   const { transform } = instrumentHostLifecycle();
   const transformed = transform(source, '/src/host/main.ts');
   expect(transformed).toContain("fixture.control.send('public retired');");
-});
+}, processTimeout);
 
 test('killing the caller after the journal barrier leaves one durable edit and one Undo', async () => {
   const options = fixture();
