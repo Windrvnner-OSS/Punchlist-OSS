@@ -1,5 +1,5 @@
 import { expect, expectTypeOf, it } from 'vitest';
-import { expectOk, failedResultMessage } from './expectOk';
+import { expectOk, failedResultMessage } from '../expectOk';
 
 function checkValue(result: { ok: true; value: number } | { ok: false; error: unknown }): void {
   expectOk(result);
