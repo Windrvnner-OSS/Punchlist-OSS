@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { expect, it } from 'vitest';
 import { ask, deal, finding, searchFor, setup } from './aiKit';
-import { distributionRisk, setupMemoReplies } from './aiMemoKit';
+import { distributionRisk, setupMemoReplies } from './aiCitationFixtures';
 
 const message = 'Spend limit reached. Resets at 00:00 UTC.';
 const spendCap = () => Object.assign(new Error(message), { code: 'unreachable', reason: 'quota' });

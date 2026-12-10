@@ -195,6 +195,10 @@ export const memoFindings = scaleMemoInput.findings.map((record) => memoEvidence
 
 export const openMemoFindings = memoFindings.filter(({ status }) => status === 'open');
 
+export const closedFinding = memoFindings.find(({ status }) => status === 'closed')!;
+
+export const unratedFinding = openMemoFindings.at(-1)!;
+
 export const distributionRisk = {
   title: 'Distribution terms differ from the term sheet',
   findings: [lockUp.id, testPeriod.id],

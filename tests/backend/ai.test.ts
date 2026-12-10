@@ -72,6 +72,7 @@ import {
   USUAL_FLAGS,
   citeAll,
   citedRiskReply,
+  closedFinding,
   distributionRisk,
   draftOf,
   finding,
@@ -81,7 +82,6 @@ import {
   idOf,
   itemReply,
   lockUp,
-  memoFindings,
   memoWrite,
   openMemoFindings,
   overlong,
@@ -92,6 +92,7 @@ import {
   testPeriod,
   tomb,
   twoTurns,
+  unratedFinding,
   usual,
   usualFor,
 } from './aiCitationFixtures';
@@ -1130,9 +1131,6 @@ describe('drafts, reassessments, the brief, the import layout and whether an ans
     expect(!checked.ok && checked.error.kind).toBe('unreachable');
   });
 });
-const closedFinding = memoFindings.find(({ status }) => status === 'closed')!;
-const unratedFinding = openMemoFindings.at(-1)!;
-
 describe('deal memo model replies', () => {
   it('keeps valid risk groups beside malformed entries and leaves every open finding in exactly one risk', async () => {
     const offtake = openMemoFindings.find(({ title }) => title.startsWith('Offtake contract'))!;
