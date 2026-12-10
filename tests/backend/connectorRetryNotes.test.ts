@@ -6,6 +6,7 @@ import { northService } from '../../src/backend/north';
 import { openAiService } from '../../src/backend/openai';
 import * as signInToken from '../../src/backend/signInToken';
 import { tokenHolder } from '../../src/backend/signInToken';
+import { errorText } from '../../src/domain/result';
 import { installErrorNotes, type ErrorNote } from '../../src/ports/errorNotes';
 import { auditScale } from '../fixtures/auditScale';
 import { planServer } from './chatgptStandIn';
@@ -165,6 +166,55 @@ it('redacts the credential in nested transport causes and aggregate members with
     expect(note.text).toContain(text);
   }
 }, 20_000);
+
+const sharedRetryRoutes = [
+  ...connectors.filter(({ provider }) => provider !== 'claude'),
+  ...(['azure', 'gateway'] as const).map((provider) => ({
+    provider,
+    service: (fetch: typeof globalThis.fetch) =>
+      openAiService({ base: address, key: credential, models: MODELS, fetch, route: provider }),
+  })),
+];
+
+function failedTransport(secret: string): TypeError {
+  const nested = new Error(`TLS alert for ${secret} during handshake.`);
+  const peer = new Error(`Peer echoed ${secret} before disconnecting.`, { cause: nested });
+  const socket = Object.assign(new Error(`Socket closed for ${secret} before connecting.`), { code: 'ECONNREFUSED' });
+  return new TypeError('Fetch failed.', {
+    cause: new AggregateError([peer], 'Both peers failed.', { cause: socket }),
+  });
+}
+
+it.each(sharedRetryRoutes)('$provider redacts exhausted transport failures at deal scale', async (route) => {
+  let attempts = 0;
+  vi.useFakeTimers();
+  try {
+    const service = route.service(async (_url, init) => {
+      attempts++;
+      const headers = new Headers(init?.headers);
+      const secret = headers.get('api-key') ?? headers.get('x-goog-api-key')
+        ?? headers.get('authorization')?.replace(/^Bearer /, '');
+      expect(secret).toBe(credential);
+      throw failedTransport(credential);
+    });
+    const failures = Promise.all(auditScale((index) => service.complete({
+      model: 'fast', prompt: `Question ${index}`,
+    }).then(() => '', errorText)));
+    await vi.runAllTimersAsync();
+    const rendered = await failures;
+    expect(attempts).toBe(rendered.length * 3);
+    expect(rendered.filter((text) => text.includes(credential)).length).toBe(0);
+    for (const text of rendered) {
+      expect(text).toContain('Fetch failed.');
+      expect(text).toContain('Both peers failed.');
+      expect(text).toContain('Socket closed for *** before connecting.');
+      expect(text).toContain('Peer echoed *** before disconnecting.');
+      expect(text).toContain('TLS alert for *** during handshake.');
+    }
+  } finally {
+    vi.useRealTimers();
+  }
+}, 30_000);
 
 const renewingRoutes = [
   {
