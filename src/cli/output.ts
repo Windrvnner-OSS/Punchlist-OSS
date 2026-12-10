@@ -41,19 +41,24 @@ function validationHint(error: Failure): string | undefined {
   return `--${flag}${detail}: ${error.fields[path]}`;
 }
 
-function failureBody(error: Failure, command: string, fix?: string) {
+function failureBody(error: Failure, command: string, fix?: string, code?: number) {
   const { kind, ...detail } = error;
-  return { code: kind, ...detail, fix: fix ?? fixFor(error, command) };
+  const hint = code === EXIT.usage ? undefined : validationHint(error);
+  return {
+    code: kind,
+    ...detail,
+    hint: hint === detail.message ? undefined : hint,
+    fix: fix ?? fixFor(error, command),
+  };
 }
 
 function failureLines(error: Failure, command: string, fix?: string, code?: number): string[] {
-  const body = failureBody(error, command, fix);
-  const { message, fix: next, cause, ...details } = { cause: undefined, ...body };
-  const hint = code === EXIT.usage ? undefined : validationHint(error);
+  const body = failureBody(error, command, fix, code);
+  const { message, fix: next, cause, hint, ...details } = { cause: undefined, ...body };
   return [
-    ...(hint && hint !== message ? [singleLineDisplayText(hint)] : []),
+    ...(hint ? [singleLineDisplayText(hint)] : []),
     singleLineDisplayText(message),
-    ...(cause === undefined ? [] : [singleLineDisplayText(`Cause: ${cause}`)]),
+    ...(cause ? [singleLineDisplayText(`Cause: ${cause}`)] : []),
     ...Object.entries(details).flatMap(([name, value]) => {
       if (value === undefined) return [];
       const shown = typeof value === 'string' ? singleLineDisplayText(value) : textJson(value);
@@ -151,7 +156,7 @@ export function render(
   if (format === 'json') {
     const body = outcome.ok
       ? { ok: true, command, deal, data: dataOf(outcome.value, undoable) }
-      : { ok: false, command, deal, error: failureBody(outcome.error, command, fix) };
+      : { ok: false, command, deal, error: failureBody(outcome.error, command, fix, failureCode) };
     return { text: JSON.stringify(body), code };
   }
   const head = deal ? [singleLineDisplayText(`Deal ${deal.number ?? '-'}: ${deal.name}`)] : [];

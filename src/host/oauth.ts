@@ -1,4 +1,3 @@
-import { parseSignInAddress } from '../domain/signInAddress';
 /** Native OAuth uses the system browser and a one-use loopback callback (RFC 8252). */
 import { randomBytes } from 'node:crypto';
 import { sha256 } from '../domain/sha256';
@@ -8,6 +7,7 @@ import type { AddressInfo } from 'node:net';
 import { control } from '../control';
 import { chained, expected, whenSettled, withoutSecrets } from '../domain/errors';
 import { errorText } from '../domain/result';
+import { parseSignInAddress } from '../domain/signInAddress';
 import { accessToken } from './accessToken';
 import type { Credential } from '../backend/signInToken';
 
