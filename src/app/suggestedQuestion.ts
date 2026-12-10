@@ -6,8 +6,8 @@ import { selectMessage } from './conversationMessage';
  */
 import { conversationVersion } from '../domain/conversationEvent';
 import { samePerson } from '../domain/names';
-import { resultValue } from '../domain/result';
-import type { ConversationEvent } from '../ports/conversations';
+import { resultValue, type Result } from '../domain/result';
+import type { ConversationEvent, FollowUpOutcome } from '../ports/conversations';
 import { settled } from './settled';
 import type { Question } from '../domain/model';
 import type { SuggestedEntry } from '../domain/suggested';
@@ -25,48 +25,83 @@ export async function proposeQuestion(
   store: Store, key: string, dealId: string, message: Message,
   answered: ReadonlySet<string>,
   frozen?: { id: string; text: string }[],
-) {
+  current?: () => boolean,
+): Promise<FollowUpOutcome> {
+  const durable = frozen !== undefined;
   const event = message.event;
-  if (event && !finishedAnswer(store.get(), key, message.id, event)) return;
-  const ai = store.services.ai;
   const state = store.get();
   const person = state.user?.name;
+  const ai = store.services.ai;
+  const suggest = ai.suggestQuestion;
   const questions = frozen ?? questionsForSuggestion(state, dealId, message.id, answered);
-  if (!ai.suggestQuestion || !questions.length) return;
   const answer = answerText(message);
-  const r = await settled(() => ai.suggestQuestion!({ dealId, answer, questions }));
-  if (!r.ok) {
-    if (frozen) resultValue(r);
-    return;
+  const fresh = () => (!current || current()) && acceptsProposal(store.get(), key, message, answer, person);
+  const stale = () => new Error('The original account or exact finished answer is no longer current.');
+  if ((event || durable) && !fresh()) return proposalRefusal(durable, stale());
+  if (!suggest || !questions.length) {
+    return proposalRefusal(durable, new Error('The suggestion service or frozen questions are unavailable.'));
   }
-  return saveProposals(store, { key, message, answer, person, questions, ids: r.value, event, durable: !!frozen });
+
+  // No write precedes the frozen model call. Keep a thrown provider error intact, including its tags.
+  const model = () => suggest.call(ai, { dealId, answer, questions });
+  const result = durable ? await frozenSuggestion(model) : await settled(model);
+  if (!result.ok) return proposalRefusal(durable, result.error);
+  if (durable && !fresh()) return proposalRefusal(durable, stale());
+  const serviceCurrent = () => store.services.ai.suggestQuestion === suggest;
+  if (durable && !serviceCurrent()) {
+    return proposalRefusal(durable, new Error('The suggestion service changed during the model call.'));
+  }
+  await saveProposals(store, {
+    key, message, answer, fresh, serviceCurrent, questions, ids: result.value, event, durable,
+  });
+  return { kind: 'applied' };
+}
+
+function proposalRefusal(durable: boolean, cause: unknown): FollowUpOutcome {
+  return durable ? { kind: 'refused', cause } : { kind: 'applied' };
+}
+
+async function frozenSuggestion(call: () => Promise<Result<string[]>>) {
+  try {
+    return await call();
+  } catch (error) {
+    return { ok: false as const, error };
+  }
 }
 
 type Proposed = {
   key: string;
   message: Message;
   answer: string;
-  person: string | undefined;
+  fresh: () => boolean;
+  serviceCurrent: () => boolean;
   questions: { id: string; text: string }[];
   ids: string[];
   event?: ConversationEvent;
   durable: boolean;
 };
 
-async function saveProposals(store: Store, { key, message, answer, person, questions, ids, event, durable }: Proposed) {
+async function saveProposals(
+  store: Store, { key, message, answer, fresh, serviceCurrent, questions, ids, event, durable }: Proposed,
+) {
   const offered = new Map(questions.map((question) => [question.id, question]));
   for (const [order, id] of [...new Set(ids)].entries()) {
-    const current = store.get();
-    // A retry can replace the text under the same message id.
-    if (!acceptsProposal(current, key, message, answer, person)) return;
+    if (!fresh()) return;
     const asked = offered.get(id);
-    if (asked && stillAsks(current, asked)) {
-      const saved = await keepProposal(store, {
-        conversation: key, answerId: message.id, answer, questionId: id, text: asked.text, order, event,
-      });
-      if (durable) resultValue(saved);
-    }
+    if (!asked || !stillAsks(store.get(), asked)) continue;
+    const saved = await keepProposal(store, {
+      conversation: key, answerId: message.id, answer, questionId: id, text: asked.text, order, event,
+    });
+    if (!durable) continue;
+    resultValue(saved);
+    requireCurrentProposal(fresh, serviceCurrent);
   }
+}
+
+// #2128: After a proposal write starts, staleness is not permission to release the claim.
+function requireCurrentProposal(fresh: () => boolean, serviceCurrent: () => boolean) {
+  if (!fresh()) throw new Error('The account or finished answer changed after a proposal write started.');
+  if (!serviceCurrent()) throw new Error('The suggestion service changed after a proposal write started.');
 }
 
 function acceptsProposal(state: State, key: string, message: Message, text: string, person: string | undefined) {
