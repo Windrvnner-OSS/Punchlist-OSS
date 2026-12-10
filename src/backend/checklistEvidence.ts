@@ -223,7 +223,7 @@ export function poolNarrowChecklistWork(
   for (const item of items) {
     const docs = own.get(item.id) ?? optional.get(item.id);
     if (docs && docs.length > width) finish();
-    else if (docs?.length && eligible(item)) pooled.set(item.id, docs);
+    else if (docs && eligible(item)) pooled.set(item.id, docs);
   }
   finish();
   return cohorts;

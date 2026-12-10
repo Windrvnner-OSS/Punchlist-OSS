@@ -3981,7 +3981,8 @@ export function nodeAi(o: AiOptions) {
       const notices = uploadNotices(losses, dealId, selected ?? new Set<string>());
       if (losses) notices.push(...oversizedNotices(losses, dealId, it.id, readFor.get(it.id)));
       const extra = notices.filter((notice) => !more.why?.includes(notice));
-      const why = [...new Set([more.why, departedOwn.get(it.id)?.notice, ...extra])].filter(Boolean).join(' ');
+      const departure = departedOwn.get(it.id)?.notice;
+      const why = [...new Set([more.why, departure, ...extra])].filter(Boolean).join(' ');
       const line = {
         item: it.id,
         text: it.text,
@@ -4108,9 +4109,10 @@ export function nodeAi(o: AiOptions) {
     const settleReplies = checklistReplySettler({
       ask, readFor, standard: m.standard, thorough: m.thorough, standardRoom: () => room.get(m.standard),
     });
+    const namedLossIds = (id: string, read?: ReadonlySet<string>) =>
+      unreadSelectedChecklistLosses(sourceLosses(), dealId, id, named.get(id) ?? [], read, departedOwn.get(id)?.ids);
     const settleReply = makeSettleReply({
-      unreadNamedLossIds: ({ id }) => unreadSelectedChecklistLosses(
-        sourceLosses(), dealId, id, named.get(id) ?? [], readFor.get(id), departedOwn.get(id)?.ids),
+      unreadNamedLossIds: ({ id }) => namedLossIds(id, readFor.get(id)),
       accept: async (reply, it, policy) => acceptChecklistSources(o.docs.confirmPresent, missingSource, dealId,
         policy?.attempt.onReplyLoss === 'withhold' ? await footprint.accept(it.id, reply, readFor) : reply),
       missingArrival: (it) => missingArrival(it, readFor.get(it.id)),
@@ -4162,11 +4164,12 @@ export function nodeAi(o: AiOptions) {
       const selected = selectComparisonEvidence(o.docs, dealId, required, [], checkPairs, Infinity);
       const { held, departed } = checklistSelectionNotices(
         dealId, selected.unresolved, missingSource, standard ? sourceLosses() : undefined);
-      if (held.length || (departed.length && !selected.records.length)) {
-        heldOwn.set(it.id, [...held, ...departed].join(' '));
-      } else if (departed.length) {
+      if (departed.length) {
         const ids = selected.unresolved.filter(({ kind }) => kind === 'departed').map(({ docId }) => docId);
         departedOwn.set(it.id, { ids: new Set(ids), notice: departed.join(' ') });
+      }
+      if (held.length || (departed.length && !selected.records.length)) {
+        heldOwn.set(it.id, (held.length ? held : departed).join(' '));
       }
       return plan(it, selected.records,
         standard ? [...required, ...selected.unresolved.map(({ docId }) => docId)] : undefined);
@@ -4261,7 +4264,7 @@ export function nodeAi(o: AiOptions) {
     const work = makeChecklistWork({
       narrow: { ...widePlacePolicy, requireComplete: true },
       width,
-      eligible: (it) => !heldOwn.has(it.id) && !departedOwn.has(it.id),
+      eligible: ({ id }) => heldOwn.has(id) ? namedLossIds(id).size > 0 : !departedOwn.has(id),
       chooseChecklistEvidence,
       settleOwn,
       rejected,

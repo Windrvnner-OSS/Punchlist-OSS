@@ -165,6 +165,17 @@ type SettleOwnDependencies = {
     policy: ChecklistReadPolicy, extra?: CandidateCompanions, queue?: ArrivalQueue) => Promise<ChecklistItem[]>;
 };
 
+/** #417: Route empty selections without putting them on another owner's model request. */
+function packChecklistSettlement(items: ChecklistItem[], own: ChosenRecords, width: number, queue?: ArrivalQueue) {
+  const packed = itemsWithChecklistEvidence(items, own);
+  if (!queue) return packOwn(packed, own, width);
+  const empty = packed.filter(({ id }) => !own.get(id)?.length);
+  const ready = packed.filter(({ id }) => !!own.get(id)?.length);
+  const groups = packOwn(ready, own, width);
+  if (empty.length) groups.unshift({ items: empty, docs: [] });
+  return groups;
+}
+
 /** Settle wide owners before packed reads and return the rows that still need search. */
 export function makeSettleOwn({
   heldOwn, hold, width, readWide, settleReply, settle,
@@ -172,17 +183,19 @@ export function makeSettleOwn({
   return async (items, own, last, policy, extra, wideOverride, queue) => {
     const widePolicy = wideOverride ?? policy;
     const back: ChecklistItem[] = [];
-    for (const it of items.filter(({ id }) => heldOwn.has(id))) {
+    // Only the narrow Standard lane carries a recovery queue.
+    const held = (id: string) => !queue && heldOwn.has(id);
+    for (const it of items.filter(({ id }) => held(id))) {
       await hold(it, heldOwn.get(it.id));
     }
-    items = items.filter(({ id }) => !heldOwn.has(id));
+    items = items.filter(({ id }) => !held(id));
     const wide = items.filter((it) => isWideOwn(it, own, width));
     const wideReplies = await readWide(wide, own, widePolicy);
     for (const it of wide) {
       if (await settleReply(it, wideReplies.get(it.id) ?? weakOne, last, widePolicy)) back.push(it);
     }
     const recovery = queue ? [queue] as const : [] as const;
-    for (const { items: part, docs } of packOwn(items.filter((it) => own.has(it.id)), own, width)) {
+    for (const { items: part, docs } of packChecklistSettlement(items, own, width, queue)) {
       back.push(...await settle(part, docs, last, own, policy, extra, ...recovery));
     }
     return back;
