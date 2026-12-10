@@ -2,7 +2,6 @@ import { describe, it, expect } from 'vitest';
 import {
   findingListed, groupedFindings, initialState, listedFindings, workstreamHead, type State,
 } from '../../src/app/state';
-import { findingsToExport } from '../../src/app/exportRows';
 import type { Finding } from '../../src/domain/model';
 
 const D = 'd_01HZZZZZZZZZZZZZZZZZZZZZZZ';
@@ -77,19 +76,18 @@ describe('workstream groups and the filter agree on names', () => {
   });
 });
 
-describe('Export holds what the filtered Findings list shows', () => {
-  it('counts the same findings for "No workstream" and for a name with stray spaces, at deal scale', () => {
+describe('Filtered Findings list at deal scale', () => {
+  it('lists open findings for "No workstream" and for a name with stray spaces, at deal scale', () => {
     const names = ['Legal', ' Legal', 'Legal ', '', '  ', 'Tax'];
     const s = state(Array.from({ length: 2000 }, (_, i) => f(i + 10, { workstream: names[i % names.length], status: i % 3 ? 'open' : 'closed' })));
     for (const ws of ['No workstream', 'Legal', 'Tax']) {
       const listed = listedFindings(s, D).filter((x) => findingListed(s, x, FF({ status: 'open', workstream: ws }))).length;
-      expect(findingsToExport(s, D, { status: 'open', workstream: ws }).length).toBe(listed);
       expect(listed).toBeGreaterThan(100);
     }
   });
 });
 
-it('groups 2,100 findings and exports the IDs selected by an older spelling', () => {
+it('groups 2,100 findings and filters by an older spelling', () => {
   const variants = Array.from({ length: 128 }, (_, index) => {
     const spelling = ['Legal', 'Légal', 'Lègal', 'Lêgal'][index % 4];
     return [...spelling].map((letter, bit) => index & (4 << bit)
@@ -110,7 +108,5 @@ it('groups 2,100 findings and exports the IDs selected by an older spelling', ()
   ]);
   expect(new Set(filtered.map(head))).toEqual(new Set(['Legal']));
   expect(filtered).toHaveLength(expected.length);
-  const exported = findingsToExport(s, D, { status: 'all', workstream: 'Légal' });
-  expect(new Set(exported.map((row) => row.id))).toEqual(new Set(filtered.map((finding) => finding.id)));
-  expect(new Set(exported.map((row) => row.id))).toEqual(new Set(expected.map((row) => row.id)));
+  expect(new Set(filtered.map((row) => row.id))).toEqual(new Set(expected.map((row) => row.id)));
 });

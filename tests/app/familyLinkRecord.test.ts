@@ -11,12 +11,6 @@ const kind = 'familyLink' as const;
 const at = ELSEWHERE.at;
 const apps: ReturnType<typeof recoveryApp>[] = [];
 
-function copyFiles(source: ReturnType<typeof disk>['shared']) {
-  const copy = disk().shared;
-  copy.files = new Map(source.files);
-  return copy;
-}
-
 function appOn(saved?: ReturnType<typeof recoveryApp>['saved']) {
   const app = recoveryApp(saved);
   apps.push(app);
@@ -75,7 +69,7 @@ it("goes to the clash path when two PCs write one document's link, and the CLI r
 it('is removed with its deal and kept in a recovered copy under new record ids and the same document ids', async () => {
   const { app, dealId, links } = await dealWithLinks();
   const deal = app.store.get().deals[dealId];
-  const deletingPC = appOn({ ...disk(), shared: copyFiles(app.saved.shared) });
+  const deletingPC = appOn({ ...disk(), shared: app.saved.shared.copy() });
   await deletingPC.store.boot();
   await deletingPC.store.loadDeal(dealId, { gaps: false });
 

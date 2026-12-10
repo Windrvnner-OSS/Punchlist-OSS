@@ -109,7 +109,7 @@ are read and applied in batches, with one state publication per batch.
   `IndexingProgress` (how far a deal's indexing and review have got), `IndexDeal`
   (whether the start of indexing was taken), `LookForNewDocuments` (how the run that a look starts ended),
   `SearchDeal` (a page of one deal's hits),
-  `ExportFindings` and `ExportQuestions` (written path, row count, ordered record IDs and cut cells),
+  `ExportQuestions` (written path, row count, ordered record IDs and cut cells),
   `ExportItems` (written path and item count, excluding the template's padding rows),
   `RetryQaLog` (retry the linked log immediately), and a preview and an apply for each import:
   `PreviewQaImport`/`ApplyQaImport`, `PreviewIssuesList`/`ApplyIssuesList`,
@@ -486,6 +486,12 @@ Revision-only failures keep their existing fields. Planning refusals create no p
 leave the target and its audit history untouched and offer no `undo`. The Store marks the pending operation as failed.
 If that write fails and the journal has no terminal state, the Store keeps the operation interrupted for `retry` or
 `discard`.
+
+`ReplyRound` backs off due draft replies together when a shared write is refused. An explicit Retry Now starts a full
+round at once, after any active round accounts for its tries. A successful probe while already online that overlaps a
+refused round does not retry those backed-off replies before their time. An offline-to-online transition retries all
+waiting replies after the current round accounts for its tries, including replies it just stopped because the folder
+was unreachable.
 
 Each install stores its local preferences and live-operation heartbeat separately from the team's shared records.
 It keeps an ID for each shared folder (`install.json`, with a second copy), and an undo journal (`ops-<id>.json`).

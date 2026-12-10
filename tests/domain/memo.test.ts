@@ -1,5 +1,4 @@
 // @vitest-environment node
-import { findingsSheet } from '../../src/domain/importExport';
 import { citedFromModel } from '../../src/domain/cite';
 import { describe, it, expect } from 'vitest';
 import { GLANCE_ROWS, RISK_WEIGHT, memoContent, stillOpen, longDate, type MemoInput, type Rating } from '../../src/domain/memo';
@@ -79,7 +78,7 @@ describe('the deal memo’s content', () => {
     expect(byTitle('Reassessed').paras[0].map((p) => p.refs)).toEqual([[1]]);
   });
 
-  it('memo and export distinguish evidence tags from literal words', () => {
+  it('memo distinguishes evidence tags from literal words', () => {
     const source = { doc: 'Report.pdf', docId: 'doc_report', loc: 'p. 2' };
     const record = finding('Terms', {
       body: [['See literal [^2].', { cite: 1, before: ' ' }]], sources: [source],
@@ -87,8 +86,6 @@ describe('the deal memo’s content', () => {
     const memo = memoContent(input({ findings: [record], ratings: { [record.id]: 'High' } }));
     expect(memo.refs).toEqual(['Report, p. 2']);
     expect(memo.risks[0].paras).toEqual([[{ text: 'See literal [^2].', refs: [1] }]]);
-    expect(findingsSheet([record])[1]).toContain('See literal [^2].');
-    expect(JSON.stringify(findingsSheet([record]))).not.toContain('[^1]');
   });
 
   it('numbers references once each, in the order first cited, without file extensions or citation markers', () => {

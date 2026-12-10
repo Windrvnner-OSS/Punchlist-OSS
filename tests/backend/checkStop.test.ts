@@ -19,7 +19,11 @@ const timing = { watch: 20, renew: 20, lapse: 1000 };
 const opened: { close(): Promise<void> }[] = [];
 afterEach(async () => {
   installErrorNotes(undefined);
-  await Promise.all(opened.splice(0).map((ai) => ai.close()));
+  try {
+    await Promise.all(opened.splice(0).map((ai) => ai.close()));
+  } finally {
+    vi.useRealTimers();
+  }
 });
 
 /** A model whose calls answer at once until `hold` is set; a held call ends only when its stop aborts. */
@@ -62,6 +66,7 @@ const lines = (shared: Mem) => checkLines(shared);
 const resultsBy = (shared: Mem, pc: string) => lines(shared).filter((l) => l.item && l.result && l.pc === pc).length;
 
 it(`a stopped check of ${ITEMS} items ends its round: calls end, claims are let go, this PC leaves`, async () => {
+  vi.useFakeTimers();
   const shared = new Mem();
   const a = await room('office', shared);
   await deal(a.repo);
@@ -87,14 +92,16 @@ it(`a stopped check of ${ITEMS} items ends its round: calls end, claims are let 
   expect(written).toBeGreaterThan(before);
   expect(resultsBy(shared, 'office')).toBe(written);
   await vi.waitFor(() => expect(lines(shared).some((l) => l.abandoned)).toBe(true));
-  const log = lines(shared);
-  const released = log.filter((l) => l.release).flatMap((l) => l.release.keys);
-  expect(released).toEqual(expect.arrayContaining(claimed));
-  expect(log.filter((l) => l.left).length).toBe(1);
+  await vi.waitFor(() => {
+    const log = lines(shared);
+    const released = log.filter((l) => l.release).flatMap((l) => l.release.keys);
+    expect(released).toEqual(expect.arrayContaining(claimed));
+    expect(log.filter((l) => l.left).length).toBe(1);
+  });
   // nothing carries on: no watcher, no further model call, however long the watch period passes
   const calls = afterTwo;
   a.model.state.hold = false;
-  await new Promise((resolve) => setTimeout(resolve, timing.watch * 10));
+  await vi.advanceTimersByTimeAsync(timing.watch * 10);
   expect(afterTwo).toBe(calls);
   expect(lines(shared).filter((l) => l.done?.round).length).toBe(doneBefore);
   expect(resultsBy(shared, 'office')).toBe(written);
@@ -304,6 +311,7 @@ it('a stop ends a check waiting for its turn in the deal\'s lane; the work ahead
 });
 
 it('a stop ends a check waiting behind another PC\'s round of another kind; it no longer waits', async () => {
+  vi.useFakeTimers();
   const shared = new Mem();
   const a = await room('office', shared);
   const b = await room('home', shared, { repo: a.repo });
@@ -324,9 +332,10 @@ it('a stop ends a check waiting behind another PC\'s round of another kind; it n
   expect(wanted).toHaveLength(1);
   expect(lines(shared).filter((l) => l.unwanted).map((l) => l.unwanted.id)).toEqual(wanted);
   b.model.state.hold = false;
+  await vi.advanceTimersByTimeAsync(timing.watch * 10);
   await quick;
   // nothing runs the withdrawn check once the round it waited behind ends
-  await new Promise((resolve) => setTimeout(resolve, timing.watch * 10));
+  await vi.advanceTimersByTimeAsync(timing.watch * 10);
   expect(lines(shared).filter((l) => l.plan && l.plan.kind === 'deep')).toHaveLength(0);
 });
 
@@ -401,6 +410,7 @@ it('a stop between a round\'s plan and its first member writes the round off, no
 });
 
 it('the host stopping while a command waits on a round does not write the round off', async () => {
+  vi.useFakeTimers();
   const shared = new Mem();
   const stopping = new AbortController();
   const a = await room('office', shared, { stopping: stopping.signal });
@@ -413,7 +423,7 @@ it('the host stopping while a command waits on a round does not write the round 
   stopping.abort(new Error('The host is stopping'));
   expect((await check).ok).toBe(false);
   await a.ai.settled();
-  await new Promise((resolve) => setTimeout(resolve, timing.watch * 5));
+  await vi.advanceTimersByTimeAsync(timing.watch * 5);
   expect(lines(shared).some((l) => l.abandoned)).toBe(false);
 });
 
@@ -430,6 +440,7 @@ class FailsToWriteOff extends Mem {
 }
 
 it('a round whose write-off failed is not taken up again by this PC\'s watcher', async () => {
+  vi.useFakeTimers();
   const shared = new FailsToWriteOff();
   const a = await room('office', shared);
   await deal(a.repo);
@@ -444,7 +455,7 @@ it('a round whose write-off failed is not taken up again by this PC\'s watcher',
   await vi.waitFor(() => expect(shared.failed).toBe(1));
   const held = a.model.state.held;
   a.model.state.hold = false;
-  await new Promise((resolve) => setTimeout(resolve, timing.watch * 15));
+  await vi.advanceTimersByTimeAsync(timing.watch * 15);
   expect(a.model.state.held).toBe(held);
   expect(lines(shared).filter((l) => l.done?.round).length).toBe(1);
 });

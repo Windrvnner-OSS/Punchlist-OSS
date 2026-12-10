@@ -371,8 +371,10 @@ export async function finding(repo: Repository, id: string, title: string, extra
   body: ['As written. [^1]'], sources: [], ...extra }, expectedRev: null }], index: { dealId: 'd1',
   add: [{ kind: 'finding', id }] } })); }
 export async function question(repo: Repository, id: string, n: number, text: string, response: string, extra: object = {}) { val(await repo.transaction({ writes: [{ kind: 'question', id, data: { id, dealId: 'd1', n, text, response, ...extra }, expectedRev: null }], index: { dealId: 'd1', add: [{ kind: 'question', id }] } })); }
-/** what the checks file says, by item */
-export const checkLines = (shared: Mem) => [...shared.files].filter(([n]) => n.startsWith('checks-')).flatMap(([, t]) => t.trim().split('\n').filter(Boolean).map((l) => JSON.parse(l)));
+/** What the checks file says, by item. */
+export const checkLines = (shared: { files: ReadonlyMap<string, string> }) => [...shared.files]
+  .filter(([name]) => name.startsWith('checks-'))
+  .flatMap(([, text]) => text.trim().split('\n').filter(Boolean).map((line) => JSON.parse(line)));
 /** the items a per-item pick was asked about, each by its id (#1162), and what it was asked with */
 export const thingsAsked = (c: Call) => {
   const asked = c.prompt.split('Which of them should be read for each of these?')[1].split('\n\nFor each, choose')[0];
