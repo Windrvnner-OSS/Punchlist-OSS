@@ -89,8 +89,9 @@ import type { LinkRead } from './familyLinks';
 import { findingWithText, issuesListSortPrompt } from './issuesListSortPrompt';
 import { meaningRecords } from './meaningRecords';
 import type { MeaningSearch } from './meaningSearch';
+import { documentNeighbours, neighbourRecords } from './documentNeighbours';
 import { emptyMeaningRanking, rankChatDocuments, rankMeaning, type DocumentRanking } from './meaningRanking';
-import type { DocRecord, Review } from './documents';
+import type { DocPlace, DocRecord, Review } from './documents';
 import { unreadableMark } from './placeTimes';
 import { keepFamiliesTogether, statedOf } from './draftOrder';
 import type { Folder } from './logRepository';
@@ -221,6 +222,8 @@ export interface AiDocs {
   goneRecords?(dealId: string): DocRecord[];
   records(dealId: string): DocRecord[];
   sightedForModel?(dealId: string, docIds: readonly string[]): ReadonlySet<string>;
+  placesOnDeal?(dealId: string): (record: DocRecord) => DocPlace[];
+  closedPlaceOnPc?(dealId: string): (place: DocPlace) => string | null;
   confirmPresent?: ConfirmPresent;
   /** the name the deal's attached folder is shown by, as the listing gives it (one source for list and chat) */
   attachedRoom(dealId: string): string;
@@ -1653,9 +1656,11 @@ export function nodeAi(o: AiOptions) {
   const described = (dealId: string): Promise<void> => waiting.get(dealId)?.run ?? Promise.resolve();
 
   /** Without an index, count the search words matched by the path, name, most-used words, or description. */
-  function score(d: DocRecord, path: string, q: Set<string>, dealId: string): number {
+  function score(
+    d: DocRecord, path: string, q: Set<string>, dealId: string, shorts: ReturnType<typeof shortMap>,
+  ): number {
     const terms = [path, d.name, ...(d.words ?? []), d.summary ?? '', ...(d.keywords ?? [])];
-    const have = search.get(dealId).words('fallback', d.docId, terms, shortMap(dealId));
+    const have = search.get(dealId).words('fallback', d.docId, terms, shorts);
     return distinctWordOverlap(q, have);
   }
   /**
@@ -1663,12 +1668,14 @@ export function nodeAi(o: AiOptions) {
    * path 10, title 4, body by BM25, each word by how rare it is; what the fast model said of a document
    * (summary and search terms) counts as its title does. Without the index, the count of words its record answers to.
    */
-  const scores = (dealId: string, recs: DocRecord[], q: Set<string>): Map<string, number> => {
+  const scores = (
+    dealId: string, recs: DocRecord[], q: Set<string>, usePathShorts = true,
+  ): Map<string, number> => {
     const path = whereIn(dealId);
     const ix = o.docs.wordIndex;
-    if (!ix) return new Map(recs.map((r) => [r.docId, score(r, path(r), q, dealId)]));
+    const shorts = usePathShorts ? shortMap(dealId) : undefined;
+    if (!ix) return new Map(recs.map((r) => [r.docId, score(r, path(r), q, dealId, shorts)]));
     const memo = search.get(dealId).words;
-    const shorts = shortMap(dealId);
     const by = ix.score(dealId, q, recs.map((rec) => ({
       docId: rec.docId, named: memo('named', rec.docId, [path(rec), rec.name], shorts),
     })));
@@ -1678,6 +1685,12 @@ export function nodeAi(o: AiOptions) {
     for (const [id, n] of told) by.set(id, (by.get(id) ?? 0) + (n * 4) / 10);
     return by;
   };
+  const neighbours = documentNeighbours({
+    records: (dealId) => neighbourRecords(o.docs, dealId),
+    pathOf: whereIn,
+    meaning: o.meaning,
+    keywordScores: (dealId, query, records) => scores(dealId, records, words(query), false),
+  });
   const linkReads = (dealId: string): LinkRead[] | null => o.linksNow ? o.linksNow(dealId) : [];
 
   function draftsInOrder(
@@ -6447,5 +6460,6 @@ export function nodeAi(o: AiOptions) {
     usage: costs.totals,
     /** resolves when the documents of a deal that were waiting to be described have been */
     described, describeSoon,
+    ...neighbours,
   };
 }

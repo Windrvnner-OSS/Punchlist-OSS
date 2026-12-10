@@ -541,7 +541,7 @@ export function nodeDocuments(o: DocumentsOptions) {
     const byId = new Map([...live, ...gone].map((record) => [record.docId, record]));
     return { ...applied, byId };
   }
-  const { keptPlaceOf, onDeal, confirmPresent, wanted, sightedForModel } = documentPresence({
+  const { keptPlaceOf, onDeal, placesOnDeal, confirmPresent, wanted, sightedForModel } = documentPresence({
     both, records, matchingSharedCopy, locate, wantedAt, installId: o.installId, foldersNow: o.foldersNow,
   });
   const unpaged = (doc: DocRecord) => !!doc.readError && paged(doc.name) && !doc.words && doc.pages === undefined;
@@ -563,14 +563,9 @@ export function nodeDocuments(o: DocumentsOptions) {
   const known = (dealId: string, docId: string): DocRecord | undefined => { const d = all(dealId).get(docId); return d?.name ? d : undefined; };
 
   // ---- where a document is on this PC
-  /**
-   * Find the closed folder when every data-room place of a document is behind one.
-   * List each folder once without looking at or reading the files.
-   */
-  function shut(dealId: string, docIds: string[]): Map<string, string> {
-    const docs = all(dealId);
+  /** List each folder once while checking the closed parent of a data-room place. */
+  function closedPlaceOnPc(dealId: string) {
     const lists: Lists = new Map();
-    const out = new Map<string, string>();
     const names = (root: string, dir: string) => {
       if (!lists.has(dir)) {
         try {
@@ -582,7 +577,7 @@ export function nodeDocuments(o: DocumentsOptions) {
       }
       return lists.get(dir) ?? null;
     };
-    const closedOn = (place: { folder: string; rel: string }) => {
+    return (place: DocPlace): string | null => {
       const root = physicalFolderRoot(localOf(dealId, place.folder));
       if (root === null) return null;
       let dir = root;
@@ -596,6 +591,13 @@ export function nodeDocuments(o: DocumentsOptions) {
       }
       return names(root, dir) === 'shut' ? on.join('/') : null;
     };
+  }
+
+  /** Find the closed folder when every data-room place of a document is behind one. */
+  function shut(dealId: string, docIds: string[]): Map<string, string> {
+    const docs = all(dealId);
+    const out = new Map<string, string>();
+    const closedOn = closedPlaceOnPc(dealId);
     for (const id of docIds) {
       const doc = docs.get(id);
       if (!doc) continue;
@@ -1813,6 +1815,8 @@ export function nodeDocuments(o: DocumentsOptions) {
     hasLocalSighting: (dealId: string, docId: string) => hasLocalSighting(both(dealId), docId, o.installId),
     confirmPresent,
     sightedForModel,
+    placesOnDeal,
+    closedPlaceOnPc,
     wantedPreview,
     /** the text of a cited page or cell, null when it cannot be read just now (`textAt`) */
     pageText: textAt,

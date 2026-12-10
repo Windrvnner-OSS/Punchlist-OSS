@@ -20,6 +20,10 @@ export function documentPresence({
   both, records, matchingSharedCopy, locate, wantedAt, installId, foldersNow,
 }: Locations) {
   const inDeal = (dealId: string) => onDealPlaces(foldersNow?.(dealId));
+  const placesOnDeal = (dealId: string) => {
+    const kept = inDeal(dealId);
+    return (doc: DocRecord): DocPlace[] => [doc, ...(doc.copies ?? [])].filter(kept);
+  };
   const keptPlaceOf = (dealId: string) => keptDocumentPlace(inDeal(dealId));
   const onDeal = (dealId: string) => {
     const kept = keptPlaceOf(dealId);
@@ -34,10 +38,10 @@ export function documentPresence({
   ) {
     const journal = both(dealId);
     const walks = new Map<string, Promise<Listed[]>>();
-    const kept = inDeal(dealId);
+    const places = placesOnDeal(dealId);
     return confirmDocumentPresence(journal, docIds, async (doc) => {
       if (isGone(journal.sight, doc.docId)) return null;
-      const [first, ...copies] = [doc, ...(doc.copies ?? [])].filter(kept);
+      const [first, ...copies] = places(doc);
       if (!first) return null;
       const retained = { ...doc, ...first, copies };
       const at = hasLocalSighting(journal, doc.docId, installId)
@@ -68,7 +72,7 @@ export function documentPresence({
   }
 
   return {
-    keptPlaceOf, onDeal, confirmPresent, wanted,
+    keptPlaceOf, onDeal, placesOnDeal, confirmPresent, wanted,
     sightedForModel: (dealId: string, docIds: readonly string[]) => sightedForModel(both(dealId), docIds, installId),
   };
 }
