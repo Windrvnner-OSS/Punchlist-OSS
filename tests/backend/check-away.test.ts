@@ -41,7 +41,7 @@ async function kit(items = N_ITEMS) {
   return { s, state };
 }
 
-// #464: Every source is available when first requested and the selected ones drop on the second request.
+// #464: The index contains every source, but selected ones are unreachable at dispatch.
 async function dropOnSend(awayCount: number, itemCount = N_ITEMS) {
   const checklist = list(itemCount);
   const shared = new Mem();
@@ -50,22 +50,20 @@ async function dropOnSend(awayCount: number, itemCount = N_ITEMS) {
   seedCheckBaseline(shared, items, (item) => [sources.get(item.id)!]);
   const selected = DOCS.filter((_, index) => (index + 1) % 6 !== 0).slice(0, awayCount);
   const awayIds = new Set(selected.map((record) => record.docId));
-  const requested = new Set<string>();
   const dropped = new Set<string>();
   const answer = (call: Parameters<typeof OK>[0]) => ({
     items: itemsIn(call).map((item) => ({ id: item.tag, ...OK(call) })),
   });
   const s = setup(answer, { d1: DOCS }, {
     shared, installId: 'pc', checklist,
-    wanted: async (_dealId, ids) => {
+    wanted: async (_dealId, ids, mode) => {
       const available = DOCS.filter((record) => {
         if (!ids.includes(record.docId)) return false;
         if (!awayIds.has(record.docId)) return true;
-        if (requested.has(record.docId)) {
+        if (mode === 'model') {
           dropped.add(record.docId);
           return false;
         }
-        requested.add(record.docId);
         return true;
       });
       return available.map((record) => ({
@@ -97,8 +95,11 @@ describe('a check while part of the data room cannot be reached', () => {
 
   it('documents that drop out of reach after they were chosen, before they are sent, settle nothing, and the model is asked nothing about the rest of them', async () => {
     const { s, state } = await kit(); const n = s.calls.length;
-    // the first time documents are asked for they are all there (the choice); from the second (the sending), those in OUT are out of reach
-    let asked = 0; state.onWanted = () => { if (++asked === 2) state.away = true; };
+    // Selection uses the index. The first dispatch discovers that those in OUT are out of reach.
+    let asked = 0;
+    state.onWanted = () => {
+      if (++asked === 1) state.away = true;
+    };
     const part = val(await s.ai.checkAll({ dealId: 'd1', deep: true }));
     expect(asked).toBeGreaterThan(1);
     // no call was made on a part of what was chosen: Check again starts each item from the documents it was settled on,
@@ -123,7 +124,8 @@ describe('a check while part of the data room cannot be reached', () => {
 
   it('when every document chosen drops out of reach before it is sent, the items say so, and the model is asked nothing', async () => {
     const { s, state } = await kit(); const n = s.calls.length;
-    let asked = 0; state.all = true; state.onWanted = () => { if (++asked === 2) state.away = true; };
+    state.all = true;
+    state.onWanted = () => { state.away = true; };
     const part = val(await s.ai.checkAll({ dealId: 'd1', deep: true }));
     expect(s.calls.length).toBe(n); expect(part.at).toBeNull(); expect(part.unchecked!.items).toBe(N_ITEMS);
     expect((await rows(s)).every((r) => r.result === 'unsettled' && named(r.why))).toBe(true);
@@ -154,6 +156,28 @@ describe('a check while part of the data room cannot be reached', () => {
     expect(s.all).toHaveLength(1);
   });
 
+  it('retries each unaffected item with only its own recorded source', async () => {
+    const { s } = await dropOnSend(1, 3);
+    val(await s.ai.checkAll({ dealId: 'd1', deep: true }));
+    expect(s.calls.map((call) => ({
+      items: itemsIn(call).map(({ tag }) => tag),
+      files: call.files?.map(({ name }) => name.split('__').pop()),
+    }))).toEqual([
+      { items: ['c2'], files: ['Agreement 2.pdf'] },
+      { items: ['c3'], files: ['Agreement 3.pdf'] },
+    ]);
+  });
+
+  it('a first pass never restores a citation to a source missing at dispatch', async () => {
+    const { s, sources } = await dropOnSend(1, 2);
+    val(await s.ai.firstPass('d1'));
+    const fast = s.calls.filter((call) => call.model === 'fast');
+    expect(fast.flatMap(itemsIn).map(({ tag }) => tag)).toEqual(['c2']);
+    const [affected, unaffected] = await rows(s);
+    expect(affected.sources?.map(({ docId }) => docId)).not.toContain(sources.get('c1')!.docId);
+    expect(unaffected.result).toBe('satisfied');
+  });
+
   it('a quick check does not count the unavailable source against the item it checked separately', async () => {
     const { s, sources } = await dropOnSend(1, 2);
     const part = val(await s.ai.checkAll({ dealId: 'd1' }));
@@ -164,10 +188,10 @@ describe('a check while part of the data room cannot be reached', () => {
   });
 
 
-  // #464: Compare with the counts measured on the same fixture before this change.
+  // #464: Pin the cost of keeping isolated retries separate when documents go away.
   it.each([
-    { awayCount: 1, before: 299, extra: 7 },
-    { awayCount: 100, before: 251, extra: 20 },
+    { awayCount: 1, before: 299, extra: 103 },
+    { awayCount: 100, before: 251, extra: 82 },
   ])(
     'counts extra model calls at 2,000 items with $awayCount away documents',
     async ({ awayCount, before, extra }) => {

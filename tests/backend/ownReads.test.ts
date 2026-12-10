@@ -4,13 +4,15 @@ import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { checkUnusable } from '../../src/backend/checklistEvidence';
 import { combineOwnLooks, groupOwnChunks, keepBatchRejection } from '../../src/backend/ownReads';
 import {
-  affectsShown, checkLines, deal, itemsIn, recordsIn, listedIds, Mem, OK, seedCheckBaseline, sentNames, setup, val,
+  affectsShown, checkLines, deal, itemsIn, recordsIn, listedIds, Mem, OK, sentNames, setup, val,
   type Call,
 } from './reviewKit';
 import {
   allNames, arrivals, base, baseline, evidence, evidenceCheck, findings, gapArrival, items,
   namedForFinding, namedForItem, namesOf,
 } from './arrivalEvidenceKit';
+
+import { citedItems, nineSources, quotedPlace, seedBaseline, sourceItem } from './ownReadsKit';
 
 describe('arrival evidence at deal scale', () => {
   let result: Awaited<ReturnType<typeof evidence>>;
@@ -54,16 +56,8 @@ describe('arrival evidence at deal scale', () => {
   });
 });
 
-const nineSources = [base, ...arrivals.slice(0, 8)];
-const sourceItem = items[0];
-/** a page-1 place with a quote the stand-in document is read to hold (#1678's fixtures need quotes to be confirmed) */
-const quotedPlace = (docId: string) => ({ doc: docId, page: 1, quote: 'As the item requires.' });
 const places = nineSources.map((record) => quotedPlace(record.docId));
 const sourceChecklist = () => ({ broad: [sourceItem], product: [], sector: [] });
-
-const seedBaseline = (
-  shared: Mem, settled = [sourceItem], sourcesFor: (item: typeof sourceItem) => typeof nineSources = () => nineSources,
-) => seedCheckBaseline(shared, settled, sourcesFor);
 
 it('sends every baseline file to each item when a shared-document batch rolls over', async () => {
   const shared = new Mem();
@@ -299,12 +293,6 @@ it('shares each of three fast chunks of 21 documents within each round block acr
   }
 });
 
-const citedItems = (call: Call) => ({
-  items: itemsIn(call).map(({ tag }) => ({
-    id: tag, result: 'ok', where: listedIds(call).map(quotedPlace),
-  })),
-});
-
 it('uses code-unit document order for wide chunks under a different collation', async () => {
   const shared = new Mem();
   seedBaseline(shared);
@@ -387,7 +375,7 @@ it.each(['ok', 'halved', 'none', 'unsendable', 'refused'])('combines a wide look
     return;
   }
   if (mode === 'unsendable') {
-    expect(check).toMatchObject({ result: 'unsettled', why: expect.stringMatching(/document.*could not be read/i) });
+    expect(check).toMatchObject({ result: 'unsettled', why: expect.stringContaining(missing.name) });
     return;
   }
   expect(look).toMatchObject({ result: 'ok', same: true });

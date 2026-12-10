@@ -225,15 +225,14 @@ export function collectOwnBatch(
 export async function readOwnChain(
   items: ChecklistItem[], own: Map<string, DocRecord[]>, width: number, clean: Map<string, DocRecord>,
   readFor: Map<string, Set<string>>,
-  sendable: (docs: DocRecord[]) => Promise<DocRecord[] | undefined>, read: OwnReader, explicit = true,
+  read: OwnReader, explicit = true,
 ) {
   const sent = new Map(items.map(({ id }) => [id, new Set<string>()]));
   const seen = new Map<string, Seen>();
   for (const batch of groupOwnChunks(items, own, width, clean)) {
-    const docs = await sendable(batch.docs);
-    if (!docs) break;
+    if (checklistRefusal()) break;
     for (const { id } of batch.items) readFor.delete(id);
-    await readOwnParts({ items: batch.items, docs }, read, readFor, seen, sent);
+    await readOwnParts(batch, read, readFor, seen, sent);
     if (!explicit) continue;
     for (const { id } of batch.items) {
       const missing = batch.docs.filter((doc) => !sent.get(id)?.has(doc.docId));
@@ -318,70 +317,6 @@ export function citedByLooks(on: ChecklistItem[], facts: Map<string, PieceFacts>
     out.set(it.id, { docs, ...(look.result === 'held' ? { held: true } : {}) });
   }
   return out;
-}
-
-/**
- * These items in rounds on their own documents, put in the store. A document that cannot be reached now for another
- * reason (a drive that dropped) holds back only the items whose own include it (`lost`, with them); the rest of its
- * round go in rounds of their own, and if one of those cannot be sent either, its items wait too.
- */
-export function ownEvidenceRounds(
-  width: number, sendable: (docs: DocRecord[], unsent: string[]) => Promise<DocRecord[] | undefined>,
-) {
-  return async (items: ChecklistItem[], own: Map<string, DocRecord[]>, explicit: boolean,
-    place: (group: OwnGroup) => Promise<void>,
-  ) => {
-    const lost: [ChecklistItem, string[]][] = [];
-    for (const r of packOwn(items, own, width)) {
-      const round = await loadOwnEvidence(r, sendable);
-      if (!round) break;
-      const gone = new Set(round.unsent);
-      // A closed folder holds back only the items that depended on it.
-      if (!explicit || !gone.size) {
-        await place(round);
-        continue;
-      }
-      const rest = splitAwayItems(r.items, own, gone, lost);
-      await loadRemainingOwnEvidence(packOwn(rest, own, width), sendable, place, lost);
-    }
-    return lost;
-  };
-}
-
-function splitAwayItems(
-  items: ChecklistItem[], own: Map<string, DocRecord[]>, gone: ReadonlySet<string>,
-  lost: [ChecklistItem, string[]][],
-): ChecklistItem[] {
-  const rest: ChecklistItem[] = [];
-  for (const item of items) {
-    const ids = (own.get(item.id) ?? []).map(({ docId }) => docId).filter((id) => gone.has(id));
-    if (ids.length) lost.push([item, ids]);
-    else rest.push(item);
-  }
-  return rest;
-}
-
-async function loadOwnEvidence(
-  group: OwnGroup, sendable: (docs: DocRecord[], unsent: string[]) => Promise<DocRecord[] | undefined>,
-) {
-  const unsent: string[] = [];
-  const docs = await sendable(group.docs, unsent);
-  return docs && { items: group.items, docs, unsent };
-}
-
-async function loadRemainingOwnEvidence(
-  groups: OwnGroup[], sendable: (docs: DocRecord[], unsent: string[]) => Promise<DocRecord[] | undefined>,
-  place: (group: OwnGroup) => Promise<void>, lost: [ChecklistItem, string[]][],
-): Promise<void> {
-  for (const group of groups) {
-    const next = await loadOwnEvidence(group, sendable);
-    if (!next) return;
-    if (group.docs.length && !next.docs.length) {
-      for (const item of group.items) lost.push([item, next.unsent]);
-    } else {
-      await place(next);
-    }
-  }
 }
 
 /** #417: Reconfirm every explicit source when accepting the final decision, including earlier batches. */

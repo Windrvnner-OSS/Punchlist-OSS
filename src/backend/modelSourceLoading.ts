@@ -26,11 +26,11 @@ export function modelSourceLoading(o: Pick<AiOptions, 'docs' | 'keeper'>, keptFa
     }
   }
 
-  /** The unfitted ids are kept so a check can name the files that were not sent. */
+  /** Finding verification uses unsent ids to identify required files it cannot send. */
   async function sendable(
     dealId: string, docs: DocRecord[], model: string, unsent?: string[],
   ): Promise<DocRecord[]> {
-    // This planning step splits items that depend on closed folders before forming the actual model calls.
+    // Plan the finding read before dispatch so it never judges on partial required evidence.
     const ids = await loadModelSources(dealId, docs, model, 'plan');
     unsent?.push(...docs.filter(({ docId }) => !ids[docId]).map(({ docId }) => docId));
     return docs.filter(({ docId }) => !!ids[docId]);

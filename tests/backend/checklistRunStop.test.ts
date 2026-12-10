@@ -5,10 +5,10 @@ import { control } from '../../src/control';
 import { failureLog } from '../../src/backend/failureLog';
 import { createGate } from '../../src/backend/modelGate';
 import { classify, cutOff, ModelError } from '../../src/backend/modelError';
-import { keepChecklistRefusal, loadWhileChecklistRuns } from '../../src/backend/checklistRunStop';
+import { keepChecklistRefusal } from '../../src/backend/checklistRunStop';
 import { checklistRefusal, checklistRun } from '../../src/backend/checklistRunState';
 import { guardChecklistAsk } from '../../src/backend/checklistEvidence';
-import { readOwnGroup, type Seen } from '../../src/backend/ownReads';
+import { readOwnChain, readOwnGroup, type Seen } from '../../src/backend/ownReads';
 import { rejectedReply } from '../../src/backend/aiFailure';
 import { SOURCE_GONE } from '../../src/backend/presentSources';
 import { StoreKeeper } from '../../src/backend/storeKeeper';
@@ -328,17 +328,18 @@ it('does not read the remaining part after an in-flight partial read returns', a
   expect(prepared).toEqual([docs.map(({ docId }) => docId)]);
 });
 
-it('does not prepare a later evidence group through the shared loader', async () => {
-  await checklistRun.run({ keep: () => undefined }, async () => {
-    keepChecklistRefusal(refusal(), 'standard');
-    let prepared = false;
-    const loaded = await loadWhileChecklistRuns(async () => {
-      prepared = true;
-      return baseline;
-    });
-    expect(loaded).toBeUndefined();
-    expect(prepared).toBe(false);
-  });
+it('does not prepare a later wide evidence group after refusal', async () => {
+  const item = items[0];
+  const docs = baseline.slice(0, 2);
+  const readFor = new Map<string, Set<string>>();
+  const prepared: string[][] = [];
+  await checklistRun.run({ keep: () => undefined }, () =>
+    readOwnChain([item], new Map([[item.id, docs]]), 1, new Map(), readFor, async (_part, using) => {
+      prepared.push(using.map(({ docId }) => docId));
+      keepChecklistRefusal(refusal(), 'standard');
+      return new Map<string, Seen>([[item.id, { kind: 'none', need: 'More evidence' }]]);
+    }));
+  expect(prepared).toEqual([[docs[0].docId]]);
 });
 
 it('does not rebuild evidence for a checklist ask queued after refusal', async () => {

@@ -9,7 +9,8 @@ import type { Sent } from './agentKit';
 import type { DocRecord } from './documents';
 import { readJson } from './lenient';
 import {
-  checklistPlaces, keepBatchRejection, type CheckHow, type HandfulOptions, type LookDocuments, type Seen, weakOne,
+  checklistPlaces, keepBatchRejection, type Checked, type CheckHow, type HandfulOptions,
+  type LookDocuments, type Seen, weakOne,
 } from './ownReads';
 import { overlongText } from './overlongText';
 import { docsUnusable, idsNotGiven, unknownValuesReason, unsentCitations } from './recordIds';
@@ -107,10 +108,40 @@ export function withChecklistCompanions(items: ChecklistItem[], docs: DocRecord[
   });
 }
 
-/** Retain the documents actually sent so a later batch can resolve its carried citations. */
-export function rememberChecklistSources(track: boolean, earlier: Map<string, Sent>, sent: Sent[] = []) {
-  if (!track) return;
-  for (const doc of sent) earlier.set(doc.rec.docId, doc);
+/** #417: Record the selected documents before dispatch. */
+export function planChecklistRecords(
+  planned: Map<string, ReadonlySet<string>>, item: Item, docs: DocRecord[],
+) {
+  planned.set(item.id, new Set(docs.map(({ docId }) => docId)));
+  return docs;
+}
+
+type ChecklistRead = {
+  items: Item[];
+  seen: NonNullable<Checked>;
+  track: boolean;
+  planned: ReadonlyMap<string, ReadonlySet<string>>;
+  readFor: Map<string, Set<string>>;
+  earlier: Map<string, Sent>;
+  named: ReadonlyMap<string, readonly string[]>;
+  awayByItem?: Map<string, ReadonlySet<string>>;
+};
+
+/** #417: Pooled sends count only for the rows that selected them. */
+export function rememberChecklistRead({
+  items, seen, track, planned, readFor, earlier, named, awayByItem,
+}: ChecklistRead) {
+  for (const { id } of items) {
+    if ((!track && !named.get(id)?.length) || !seen.docs || seen.away?.length) continue;
+    // Every dispatched row has selected its evidence before packing, including optional companions.
+    const chosen = planned.get(id)!;
+    const sent = seen.docs.filter((docId) => chosen.has(docId));
+    readFor.set(id, new Set([...(readFor.get(id) ?? []), ...sent]));
+  }
+  if (track) for (const doc of seen.sent ?? []) earlier.set(doc.rec.docId, doc);
+  if (!awayByItem || !seen.away?.length) return;
+  const away = new Set(seen.away);
+  for (const { id } of items) awayByItem.set(id, away);
 }
 
 /** Keep checklist order when dispatching the items assigned to an evidence lane. */
