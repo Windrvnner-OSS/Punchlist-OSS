@@ -5,9 +5,10 @@
 import { processDeadlines } from '../setup/processDeadlines';
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import path from 'node:path';
-import { afterAll, beforeAll, expect, test, vi } from 'vitest';
+import { afterAll, beforeAll, expect, test, TestRunner, vi } from 'vitest';
 import { buildProofProgram, profile, stopHostsUnder } from '../cli/proof/program';
 import { approved, done, startTeam, writeDataRoom, type Pc } from '../cli/proof/team';
+import { portfolioQuestions } from '../fixtures/portfolioQuestions';
 import { qaWorkbook } from '../cli/proof/workbook';
 import { holdsUnder, killCli, noFailures, startCli, type Holds } from './cliProofStopKit';
 import { processTimeout } from './hostLifecycleHarness';
@@ -108,10 +109,14 @@ office('retry keeps both unresolved points after the interrupted preview', async
 let asked: { text: string; chat: { key: string }; messageId: string; suggestions: { questionId: string }[] };
 let question: { text: string };
 office('the deal receives questions and an answer with suggestions', async () => {
-  const { file } = await qaWorkbook(root, 6);
+  const questions = portfolioQuestions();
+  expect(questions.length).toBeGreaterThanOrEqual(2_000);
+  const { file } = await qaWorkbook(root, undefined, questions);
   const preview = done(await pc.json('import', 'questions', '--preview', '-f', file, '--deal', '1'));
   await approved(pc, 'import', 'questions', '-f', file, '--preview-id', preview.previewId, '--deal', '1');
-  [question] = done(await pc.json('questions', '--deal', '1')).items;
+  const imported = done(await pc.json('questions', '--deal', '1'));
+  expect(imported.total).toBe(questions.length);
+  [question] = imported.items;
   asked = done(await pc.json('ask', '--message', 'What is the lock-up?', '--deal', '1'));
 }, processTimeout);
 
@@ -132,8 +137,9 @@ office('an interrupted suggestion check frees the next suggestion check', async 
 }, processTimeout);
 
 office('stop host completes after the interrupted imports and checks', async () => {
+  expect(TestRunner.getCurrentTest()?.timeout).toBe(processTimeout);
   expect(done(await pc.json('stop', 'host'))).toEqual({ host: 'stopped' });
-});
+}, processTimeout);
 
 vi.setConfig(processDeadlines('testTimeout', 'hookTimeout'));
 export const keepDefaultDeadlines = true;

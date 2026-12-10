@@ -35,8 +35,9 @@ verdict, and no criteria in your own words.
 >   check, or a credential left in an error message: read those by hand.
 > - Tests: for a code change, each criterion has a test that fails without the change. A test the diff removes,
 >   skips, weakens, or pads with a longer timeout counts as the regression it hides.
->   The collection runner checks test, beforeAll, beforeEach and around-hook budgets. Review afterAll and afterEach
->   deadlines, inner waits and timer races, child and CI deadlines, and changes to project defaults by hand.
+>   The collection runner checks test and suite hook budgets, including afterAll and afterEach registered through
+>   the Vitest import facade. Review inner waits and timer races, child and CI deadlines, and changes to project
+>   defaults by hand.
 >   A named inner wait must leave time to report its failure before the outer deadline.
 > - Privacy: UI screens name no vendor (the service name and AI label come from the control file), and nothing
 >   names a person, firm, or deployment.

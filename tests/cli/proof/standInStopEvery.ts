@@ -36,7 +36,9 @@ export function observeProofPending(sidecar: string, entries: unknown[]) {
     release();
   `;
   // The test owns the named wait and releases this watcher. Its timeout is only a backstop if the test dies.
-  execFileSync(process.execPath, ['-e', watch, root, sidecar], { timeout: processTimeout, stdio: 'ignore' });
+  execFileSync(process.execPath, ['-e', watch, root, sidecar], {
+    killSignal: 'SIGKILL', timeout: processTimeout, stdio: 'ignore',
+  });
   writeFileSync(`${root}/continued`, '');
 }
 

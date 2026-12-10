@@ -23,7 +23,7 @@ afterEach(async () => {
   await Promise.all(children.splice(0).map(async (child) => {
     if (child.exitCode !== null || child.signalCode !== null) return;
     const closed = once(child, 'close');
-    child.kill();
+    child.kill('SIGKILL');
     await closed;
   }));
   fs.rmSync(root, { recursive: true, force: true });
@@ -93,5 +93,5 @@ it('replaces a file whole when a plain reader has opened the old value', () => {
   expect(fs.readdirSync(root)).toEqual(['shared.data']);
 }, processTimeout);
 
-vi.setConfig(processDeadlines('testTimeout'));
+vi.setConfig(processDeadlines('testTimeout', 'hookTimeout'));
 export const keepDefaultDeadlines = true;

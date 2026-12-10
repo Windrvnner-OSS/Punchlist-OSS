@@ -74,7 +74,7 @@ it('stops and reaps a converter that exceeds timings.convertWait', async () => {
       });
       await exit;
     } finally {
-      if (child.exitCode === null && child.signalCode === null) child.kill();
+      if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL');
       await exit;
     }
   });
@@ -92,7 +92,7 @@ it('keeps what the converter said on its error stream when it fails', async () =
       });
       expect(await exit).toEqual([3, null]);
     } finally {
-      if (child.exitCode === null && child.signalCode === null) child.kill();
+      if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL');
       await exit;
     }
   });

@@ -1,8 +1,9 @@
 import { noted } from '../../src/ports/errorNotes';
 // What the stop proofs share (#2009): a hold file per kind of model ask (tests/cli/proof/standInHold.ts), and the
 // program run as a process that a test can kill the way a person closes the terminal.
-import { spawn, type ChildProcess } from 'node:child_process';
-import { once } from 'node:events';
+import { spawn } from 'node:child_process';
+import { killTree } from '../../src/backend/officeProcess';
+import { childClosed, childDeadline, childGroup } from '../processChild';
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { expect } from 'vitest';
@@ -40,33 +41,27 @@ export type Holds = ReturnType<typeof holdsUnder>;
 
 /** A command started as its own process; `exited` settles with its exit code and output. */
 export function startCli(pc: Pc, file: string, env: Record<string, string>, ...argv: string[]) {
-  const child: ChildProcess = spawn('node', [file, ...argv, '--format', 'json'],
-    { env: { ...process.env, PUNCHLIST_HOME: pc.home, ...env }, stdio: ['ignore', 'pipe', 'pipe'] });
+  const child = spawn(process.execPath, [file, ...argv, '--format', 'json'], {
+    ...childGroup, env: { ...process.env, PUNCHLIST_HOME: pc.home, ...env }, stdio: ['ignore', 'pipe', 'pipe'],
+  });
   let out = '';
-  child.stdout?.on('data', (chunk) => { out += chunk; });
-  child.stderr?.on('data', (chunk) => { out += chunk; });
-  const exit = once(child, 'exit').then(([code, signal]) => ({ code, signal, out }));
-  // The caller may be waiting for a model hold before it starts waiting for the process to exit.
-  void exit.catch((error) => noted(error, 'running a proof CLI command'));
+  child.stdout.setEncoding('utf8').on('data', (chunk: string) => { out += chunk; });
+  child.stderr.setEncoding('utf8').on('data', (chunk: string) => { out += chunk; });
   const what = `the CLI command ${typedNameOf(argv) ?? argv[0]} to exit`;
-  return {
-    child,
-    get exited() {
-      let timer: ReturnType<typeof setTimeout>;
-      const late = new Promise<never>((_resolve, reject) => {
-        timer = setTimeout(() => {
-          child.kill();
-          reject(new Error(`Timed out waiting for ${what}`));
-        }, proofWait(what).timeout);
-      });
-      return Promise.race([exit, late]).finally(() => clearTimeout(timer));
-    },
-  };
+  const exited = childDeadline(child, childClosed(child), what, proofWait(what).timeout)
+    .then(([code, signal]) => ({ code, signal, out }));
+  // The caller may be waiting for a model hold before it starts waiting for the process to exit.
+  void exited.catch((error) => noted(error, 'running a proof CLI command'));
+  return { child, exited };
 }
 
 /** Close the command the way a person's closed terminal does: the process is gone at once. */
 export async function killCli(started: ReturnType<typeof startCli>) {
-  started.child.kill('SIGKILL');
+  const pid = started.child.pid;
+  if (pid !== undefined) {
+    const cause = await killTree(pid);
+    if (cause) throw new Error('Could not interrupt the CLI proof command', { cause });
+  }
   await started.exited;
 }
 

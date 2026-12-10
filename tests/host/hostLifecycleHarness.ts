@@ -314,7 +314,7 @@ export async function processHost(
         await command('close');
         await eof;
       }
-      if (caller.exitCode === null && caller.signalCode === null) caller.kill();
+      if (caller.exitCode === null && caller.signalCode === null) caller.kill('SIGKILL');
       await callerExit;
     },
   };

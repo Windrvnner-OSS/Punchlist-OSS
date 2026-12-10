@@ -1,4 +1,4 @@
-import { execFile, fork, type ChildProcess } from 'node:child_process';
+import { execFile, fork, spawn, type ChildProcess } from 'node:child_process';
 import { once } from 'node:events';
 import { cp, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { request } from 'node:http';
@@ -7,6 +7,8 @@ import type { AddressInfo } from 'node:net';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import type { KeptMessage } from '../../src/ports';
+import { noted } from '../../src/ports/errorNotes';
+import { childClosed, childDeadline, childGroup } from '../processChild';
 import { captureProviderCli } from './providerProcess';
 import { replaceFixtureSource } from '../host/fixtureSource';
 
@@ -91,22 +93,26 @@ async function build(root: string, provider: Provider, address: string, api: Api
 }
 
 function run(root: string, env: NodeJS.ProcessEnv, args: string[], input = '', signal?: AbortSignal) {
-  const child = execFile(process.execPath, [path.join(root, 'dist-cli/punchlist.mjs'), ...args], {
-    env, timeout: 45_000, signal, killSignal: signal ? 'SIGINT' : 'SIGTERM',
+  // Cancellation still exercises the CLI's SIGINT handler. A deadline must not depend on it cooperating.
+  const child = spawn(process.execPath, [path.join(root, 'dist-cli/punchlist.mjs'), ...args], {
+    ...childGroup, env, signal, killSignal: 'SIGINT',
   });
-  const closed = captureProviderCli(child);
+  const closed = childDeadline(child, captureProviderCli(child), 'the provider CLI command to exit', 45_000);
   child.stdin?.end(input);
   return closed;
 }
 
 async function stop(host: ChildProcess) {
   if (host.exitCode !== null || host.signalCode !== null) return;
-  const exited = once(host, 'exit');
+  const closed = childClosed(host);
   if (host.connected) host.send('shutdown', (error) => {
-    if (error && host.exitCode === null) host.kill();
+    if (error) {
+      noted(error, 'asking the provider host to drain');
+      if (host.exitCode === null) host.kill('SIGKILL');
+    }
   });
-  else host.kill();
-  await exited;
+  else host.kill('SIGTERM');
+  await childDeadline(host, closed, 'the provider host to drain', 10_000);
 }
 
 export async function providerHarness(
@@ -137,7 +143,7 @@ export async function providerHarness(
     };
     // All inputs are already PDFs, so the lazy converter is never called.
     host = fork(path.join(root, 'dist-cli/host.mjs'), [home, 'soffice', 'setup'], {
-      env, execArgv: [], stdio: ['ignore', 'ignore', 'inherit', 'ipc'],
+      ...childGroup, env, execArgv: [], stdio: ['ignore', 'ignore', 'inherit', 'ipc'],
     });
     const [hello] = await Promise.race([
       once(host, 'message'),

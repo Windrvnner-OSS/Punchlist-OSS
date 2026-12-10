@@ -8,6 +8,7 @@ import { processTimeout, wholeWaitMs } from '../../deadlines';
 import { TYPED_NAMES } from '../../../src/app/typedNames';
 // @ts-expect-error The builder is a standalone JavaScript script.
 import { buildCli } from '../../../scripts/cli-build.mjs';
+import { childClosed, childDeadline, childGroup } from '../../processChild';
 import { noted } from '../../../src/ports/errorNotes';
 
 // Leave time for child termination and delivery of the named error before Vitest reports a generic timeout.
@@ -47,21 +48,19 @@ type Terminal = { code: number | null; out: string };
 export function profile(
   file: string, home: string, env: Record<string, string> = {},
 ) {
-  const run = (argv: string[], input = ''): Promise<Run> => new Promise((resolve, reject) => {
+  const options = { ...childGroup, env: { ...process.env, PUNCHLIST_HOME: home, ...env } };
+  const run = async (argv: string[], input = ''): Promise<Run> => {
     const what = `the CLI command ${typedNameOf(argv) ?? argv[0]} to exit`;
-    const { timeout } = proofWait(what);
-    const child = execFile('node', [file, ...argv], { env: { ...process.env, PUNCHLIST_HOME: home, ...env },
-      maxBuffer: 1 << 28, timeout, killSignal: 'SIGKILL' },
-      (error, stdout, stderr) => {
-        if (error?.killed) {
-          reject(new Error(`Timed out waiting for ${what}`, { cause: error }));
-          return;
-        }
-        const code = error ? ((error as { code?: number }).code ?? 1) : 0;
-        resolve({ code, stdout, stderr });
-      });
-    child.stdin?.end(input);
-  });
+    const child = spawn(process.execPath, [file, ...argv], options);
+    let stdout = '';
+    let stderr = '';
+    child.stdout.setEncoding('utf8').on('data', (chunk: string) => { stdout += chunk; });
+    child.stderr.setEncoding('utf8').on('data', (chunk: string) => { stderr += chunk; });
+    const result = childDeadline(child, childClosed(child), what, proofWait(what).timeout);
+    child.stdin.end(input);
+    const [code] = await result;
+    return { code: code ?? 1, stdout, stderr };
+  };
   /** Run a command with --format json and return its parsed envelope. */
   const json = async (...argv: string[]) => {
     const result = await run([...argv, '--format', 'json']);
@@ -72,13 +71,12 @@ export function profile(
    * treats a standard input that says it is a terminal as one, so a preload makes the piped input say so (no pty is
    * needed, which also keeps this working on Windows).
    */
-  const terminal = (answers: string[], ...argv: string[]) => new Promise<Terminal>((resolve, reject) => {
+  const terminal = async (answers: string[], ...argv: string[]): Promise<Terminal> => {
     const preload = path.join(path.dirname(file), 'terminal.cjs');
     const says = (stream: string) => `Object.defineProperty(process.${stream}, 'isTTY', { value: true });\n`;
     // questions are asked on stderr, so it must say it is a terminal too
     writeFileSync(preload, says('stdin') + says('stderr'));
-    const options = { env: { ...process.env, PUNCHLIST_HOME: home, ...env } };
-    const child = spawn('node', ['-r', preload, file, ...argv], options);
+    const child = spawn(process.execPath, ['-r', preload, file, ...argv], options);
     const waiting = [...answers];
     let out = '';
     let asked = '';
@@ -91,19 +89,9 @@ export function profile(
       if (/(: |\[y\/N\] )$/.test(asked) && waiting.length > 0) child.stdin.write(`${waiting.shift()}\n`);
     });
     const what = `the terminal command ${typedNameOf(argv) ?? argv[0]} to exit`;
-    const giveUp = setTimeout(() => {
-      child.kill();
-      reject(new Error(`Timed out waiting for ${what}`));
-    }, proofWait(what).timeout);
-    child.once('error', (error) => {
-      clearTimeout(giveUp);
-      reject(error);
-    });
-    child.once('close', (code) => {
-      clearTimeout(giveUp);
-      resolve({ code, out });
-    });
-  });
+    const [code] = await childDeadline(child, childClosed(child), what, proofWait(what).timeout);
+    return { code, out };
+  };
   return { run, json, terminal, home };
 }
 
@@ -112,7 +100,7 @@ export async function stopHostsUnder(folder: string) {
   const run = promisify(execFile);
   const what = `the proof host under ${folder} to stop`;
   const timeout = proofWait(what, 5_000).timeout;
-  const execute = (file: string, args: string[]) => run(file, args, { timeout });
+  const execute = (file: string, args: string[]) => run(file, args, { timeout, killSignal: 'SIGKILL' });
   if (process.platform === 'win32') {
     const match = `$_.CommandLine -like '*${folder}*' -and $_.ProcessId -ne $PID`;
     const kill = 'ForEach-Object { Stop-Process -Id $_.ProcessId -Force }';

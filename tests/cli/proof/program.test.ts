@@ -1,24 +1,35 @@
+import { EventEmitter } from 'node:events';
+import { PassThrough } from 'node:stream';
 import { expect, test, TestRunner, vi } from 'vitest';
 import { processTimeout } from '../../deadlines';
 import { profile, proofWait, until } from './program';
 
+const fakeChild = vi.hoisted(() => ({ kill: () => {} }));
+
+vi.mock('../../../src/backend/officeProcess', () => ({
+  killTree: async () => {
+    fakeChild.kill();
+    return null;
+  },
+}));
+
 vi.mock('node:child_process', async (importOriginal) => ({
   ...await importOriginal<typeof import('node:child_process')>(),
-  // Simulate only the child and its OS timeout, so the 60 s test can run on a virtual clock.
-  execFile: (_file: string, argv: string[], options: { timeout: number; killSignal?: string },
-    callback: (error: Error | null, stdout: string, stderr: string) => void) => {
+  // Keep the 60-second proof on a virtual clock without substituting the deadline logic.
+  spawn: (_file: string, argv: string[]) => {
+    const child = Object.assign(new EventEmitter(), {
+      pid: 1, stdin: new PassThrough(), stdout: new PassThrough(), stderr: new PassThrough(),
+    });
     const runtime = Number(argv[2]);
     const finish = Number.isFinite(runtime) ? setTimeout(() => {
-      clearTimeout(kill);
-      callback(null, 'done', '');
+      child.stdout.write('done');
+      child.emit('close', 0, null);
     }, runtime) : undefined;
-    const kill = setTimeout(() => {
-      // The hung child does not cooperate with a graceful termination signal.
-      if (finish === undefined && options.killSignal !== 'SIGKILL') return;
+    fakeChild.kill = () => {
       clearTimeout(finish);
-      callback(Object.assign(new Error('child killed'), { killed: true }), '', '');
-    }, options.timeout);
-    return { stdin: { end() {} } };
+      child.emit('close', null, 'SIGKILL');
+    };
+    return child;
   },
 }));
 

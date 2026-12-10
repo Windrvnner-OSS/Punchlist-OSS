@@ -165,8 +165,7 @@ The vendor-name test checks TypeScript strings and template text under `src/app`
 A separate assertion checks that model labels use generic tiers and keep the model IDs used for routing.
 
 Vitest uses its configured test and hook deadlines, including CLI overrides. The root custom runner checks
-the effective deadlines of collected tests and beforeAll, beforeEach, aroundAll and aroundEach hooks before any body
-can run.
+the effective deadlines of collected tests and all six suite hook types before any body can run.
 It rejects the offending file and reports its mismatches together. Filtered or skipped registrations are checked
 if Vitest collected them. A file that was not collected is not checked.
 
@@ -182,12 +181,13 @@ if Vitest collected them. A file that was not collected is not checked.
   registration kind, value and count. Use `"processTimeout"` if the registration uses the shared constant.
   An expanded parameterized test counts once per row.
   Remove held entries as #2084, #2086, #2092, #2095 and #2098 are addressed.
-- The runner cannot see afterAll or afterEach deadlines, inner polls and timer races,
-  child process deadlines or CI job limits. Review those by hand, along with changes to the configured defaults.
-  Use named lifecycle polls with `processWait` in process tests and a shorter inner budget in default-deadline tests
-  so they can report what was stuck before the outer deadline.
-  Vitest keeps afterAll and afterEach timeouts inside closures, with no timeout metadata on the callbacks.
-  The shard probe pins that limit and checks the metadata Vitest provides for before and around hooks.
+- Vitest stores teardown deadlines in closures and does not expose them on collected hooks. The Vitest import
+  facade records the effective `afterAll` and `afterEach` deadline at registration, including when the import
+  is aliased. Register teardown hooks through these named imports so the runner can see their deadline.
+  The shard probe checks teardown, before and around hooks and verifies that rejected bodies do not run.
+- Review inner polls and timer races, child process deadlines, CI job limits and configured defaults by hand.
+  Use named lifecycle polls with `processWait` in process tests and a shorter inner budget in default-deadline
+  tests so they can report what was stuck before the outer deadline.
 
 Host-lifecycle tests (`tests/host/`) wait on the event that ends the step: a deferred promise resolved by the code
 under test, `once(child, 'exit')`, or a recorded handoff. They poll with `vi.waitFor(..., { timeout: processTimeout })`

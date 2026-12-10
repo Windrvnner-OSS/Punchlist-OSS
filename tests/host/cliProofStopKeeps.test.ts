@@ -5,7 +5,7 @@
 import { processDeadlines } from '../setup/processDeadlines';
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import path from 'node:path';
-import { afterAll, beforeAll, expect, test, vi } from 'vitest';
+import { afterAll, beforeAll, expect, test, TestRunner, vi } from 'vitest';
 import { buildProofProgram, profile, stopHostsUnder, until } from '../cli/proof/program';
 import { pdf, put } from '../e2e/kit';
 import { done, startTeam, type Pc } from '../cli/proof/team';
@@ -93,8 +93,9 @@ office('lookup can run again after its caller is interrupted', async () => {
 }, processTimeout);
 
 office('stop host completes after the interrupted draft and lookup', async () => {
+  expect(TestRunner.getCurrentTest()?.timeout).toBe(processTimeout);
   expect(done(await pc.json('stop', 'host'))).toEqual({ host: 'stopped' });
-});
+}, processTimeout);
 
 vi.setConfig(processDeadlines('testTimeout', 'hookTimeout'));
 export const keepDefaultDeadlines = true;

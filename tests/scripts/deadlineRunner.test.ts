@@ -1,6 +1,7 @@
 import { spawn } from 'node:child_process';
 import { processDeadlines } from '../setup/processDeadlines';
-import { once } from 'node:events';
+import { proofWait } from '../cli/proof/program';
+import { childClosed, childDeadline, childGroup } from '../processChild';
 import { closeSync, cpSync, mkdtempSync, mkdirSync, openSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { expect, test, vi } from 'vitest';
@@ -10,7 +11,7 @@ import { writeVitestProjectFixture } from './vitestProjectFixture';
 
 vi.setConfig(processDeadlines('testTimeout', 'hookTimeout'));
 
-async function runShard(root: string, gate: string) {
+async function runShard(root: string, gate: string, isolated: boolean) {
   const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('VITEST')));
   env.PUNCHLIST_GATE_DIR = gate;
   env.PUNCHLIST_EXCLUDE_TESTS = '';
@@ -19,10 +20,11 @@ async function runShard(root: string, gate: string) {
   const child = spawn(process.execPath, [
     'node_modules/vitest/vitest.mjs', 'run', '--config', path.resolve('vitest.config.ts'),
     '--project=parallel', '--shard=1/1',
-    '--testTimeout=4999', '--maxWorkers=1', '--no-isolate',
-  ], { cwd: root, env, timeout: processTimeout, stdio: ['ignore', log, log] });
+    '--testTimeout=4999', '--maxWorkers=1', ...(isolated ? [] : ['--no-isolate']),
+  ], { ...childGroup, cwd: root, env, stdio: ['ignore', log, log] });
   closeSync(log);
-  const [status, signal] = await once(child, 'close');
+  const what = 'the deadline shard to exit';
+  const [status, signal] = await childDeadline(child, childClosed(child), what, proofWait(what).timeout);
   const output = readFileSync(logPath, 'utf8');
   expect(signal, output).toBeNull();
   return { status, output };
@@ -36,16 +38,12 @@ function writeHookCases(folder: string) {
     test('padded around hooks', () => {});
   `);
   writeFileSync(path.join(folder, 'teardown.test.ts'), `
-    import { afterAll as finish, afterEach, expect, test, TestRunner } from 'vitest';
+    import { afterAll as finish, afterEach, describe, test } from 'vitest';
     finish(() => console.log('PADDED AFTER ALL RAN'), 33_000);
-    afterEach(() => console.log('PADDED AFTER EACH RAN'), 44_000);
-    test('teardown metadata probe', ({ task }) => {
-      const hooks = TestRunner.getSuiteHooks(task.suite ?? task.file);
-      for (const kind of ['afterAll', 'afterEach']) {
-        expect(hooks[kind]).toHaveLength(1);
-        expect(Object.getOwnPropertySymbols(hooks[kind][0])).toEqual([]);
-      }
-      console.log('TEARDOWN METADATA CHECKED');
+    describe('nested teardown', () => {
+      const teardown = afterEach;
+      teardown(() => console.log('PADDED AFTER EACH RAN'), { valueOf: () => 44_000 }.valueOf());
+      test('teardown metadata probe', () => console.log('PADDED TEARDOWN BODY RAN'));
     });
   `);
 }
@@ -85,11 +83,12 @@ function writeCases(folder: string) {
     test('listed literal', () => { console.log('LISTED LITERAL BODY RAN'); });
   `);
   writeFileSync(path.join(folder, 'deadlineRunner.test.ts'), `
-    import { beforeAll, expect, test, vi } from 'vitest';
+    import { afterAll, beforeAll, expect, test, vi } from 'vitest';
     import { processTimeout } from '../deadlines';
     import { processDeadlines } from '../setup/processDeadlines';
     vi.setConfig(processDeadlines('testTimeout', 'hookTimeout'));
     beforeAll(() => {});
+    afterAll(() => console.log('GOOD TEARDOWN RAN'));
     test('good sibling', ({ task }) => {
       expect(task.timeout).toBe(processTimeout);
       console.log('GOOD SIBLING RAN');
@@ -110,7 +109,7 @@ function writeCases(folder: string) {
   `);
 }
 
-test('the real shard rejects collected deadlines without running the file or rejecting its sibling', async () => {
+test.each([true, false])('the real shard rejects padded deadlines (isolation: %s)', async (isolated) => {
   mkdirSync('out/gate', { recursive: true });
   const root = mkdtempSync(path.resolve('out/gate/deadline-probe-'));
   try {
@@ -122,13 +121,16 @@ test('the real shard rejects collected deadlines without running the file or rej
     writeHookCases(folder);
     const gate = path.join(root, 'out/gate/probe');
     mkdirSync(gate, { recursive: true });
-    const { status, output } = await runShard(root, gate);
+    const { status, output } = await runShard(root, gate, isolated);
     expect(output).toContain('GOOD SIBLING RAN');
+    expect(output).toContain('GOOD TEARDOWN RAN');
     expect(output).toContain('aroundAll #1: hook timeout 33000 ms');
     expect(output).toContain('aroundEach #1: hook timeout 44000 ms');
-    expect(output).toContain('TEARDOWN METADATA CHECKED');
-    expect(output).toContain('PADDED AFTER ALL RAN');
-    expect(output).toContain('PADDED AFTER EACH RAN');
+    expect(output).toContain('afterAll #1: hook timeout 33000 ms');
+    expect(output).toContain('nested teardown > afterEach #1: hook timeout 44000 ms');
+    expect(output).not.toContain('PADDED AFTER ALL RAN');
+    expect(output).not.toContain('PADDED AFTER EACH RAN');
+    expect(output).not.toContain('PADDED TEARDOWN BODY RAN');
     expect(output).toContain('officeCheck.test.ts: unauthorized file-scope testTimeout 60000 ms');
     expect(output).not.toContain('LISTED LITERAL BODY RAN');
     expect(output).not.toContain('PADDED BODY RAN');
@@ -146,7 +148,10 @@ test('the real shard rejects collected deadlines without running the file or rej
     expect(output).toContain('short override: test timeout 1000 ms');
     expect(output).toContain('disabled override: test timeout 0 ms');
     expect(output).toContain('beforeAll #1: hook timeout 31000 ms');
+    expect(output).toContain('afterAll #1: hook timeout 32000 ms');
     expect(output).toContain('beforeEach #1: hook timeout 33000 ms');
+    expect(output).toContain('afterEach #2: hook timeout 35000 ms');
+    expect(output).toContain('suite hooks > afterEach #1: hook timeout 36000 ms');
     expect(output).toContain('suite hooks > beforeAll #1: hook timeout 37000 ms');
     expect(output).toContain('suite hooks > beforeEach #1: hook timeout 38000 ms');
     expect(output).not.toContain('restored: test timeout');

@@ -1,6 +1,7 @@
 import path from 'node:path';
 import { TestRunner, type RunnerTestFile, type RunnerTestSuite } from 'vitest';
 import { processTimeout } from '../deadlines';
+import { readTeardownDefault, teardownTimeout } from './deadlineHooks';
 import { processBudgetKeys } from './processDeadlines';
 import allowances from './deadlineAllowances.json';
 import processFiles from './processDeadlineFiles.json';
@@ -13,10 +14,11 @@ type Allowance = { kind: Kind; timeout: number | 'processTimeout'; count: number
 const processTestFiles = new Set(processFiles);
 const byFile: Readonly<Record<string, readonly Allowance[]>> = allowances as Record<string, Allowance[]>;
 
-// Vitest exposes before/around metadata. After hooks close over their timeout without exposing it.
+// Vitest exposes before/around metadata. The import facade marks teardown deadlines.
 const cleanupTimeout = Symbol.for('VITEST_CLEANUP_TIMEOUT');
 const aroundTimeout = Symbol.for('VITEST_AROUND_TIMEOUT');
 const hookMetadata = {
+  afterAll: teardownTimeout, afterEach: teardownTimeout,
   beforeAll: cleanupTimeout, beforeEach: cleanupTimeout, aroundAll: aroundTimeout, aroundEach: aroundTimeout,
 } as const;
 
@@ -98,6 +100,11 @@ export default class DeadlineRunner extends TestRunner {
   onBeforeCollect() {
     this.baseline = this.budgets();
     this.fileBudget.clear();
+  }
+
+  override onCollectStart(file: RunnerTestFile) {
+    super.onCollectStart(file);
+    readTeardownDefault(() => this.config.hookTimeout);
   }
 
   override async importFile(filepath: string, source: Parameters<TestRunner['importFile']>[1]) {

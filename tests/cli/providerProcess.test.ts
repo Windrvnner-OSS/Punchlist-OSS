@@ -28,7 +28,7 @@ it('reports an aborted provider command only after the child has closed', async 
     await expect(result).rejects.toBe(error);
     expect(child.exitCode).toBe(0);
   } finally {
-    if (child.exitCode === null && child.signalCode === null) child.kill();
+    if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL');
     await exited;
     await watched;
   }

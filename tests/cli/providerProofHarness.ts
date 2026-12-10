@@ -9,7 +9,8 @@ import { pathToFileURL } from 'node:url';
 import { afterAll, beforeAll, expect } from 'vitest';
 // @ts-expect-error The production CLI builder is a standalone JavaScript script.
 import { buildCli } from '../../scripts/cli-build.mjs';
-import { processRunning } from '../../src/backend/processIdentity';
+import { endProcess } from '../../src/host/endProcess';
+import { childDeadline, childGroup } from '../processChild';
 import { noted } from '../../src/ports/errorNotes';
 import { captureProviderCli } from './providerProcess';
 
@@ -48,8 +49,8 @@ afterAll(async () => {
 });
 
 function startCli(env: NodeJS.ProcessEnv, argv: string[], input?: string) {
-  const child = spawn(process.execPath, [path.join(bundle, 'punchlist.mjs'), ...argv], { env, timeout: 15_000 });
-  const closed = captureProviderCli(child);
+  const child = spawn(process.execPath, [path.join(bundle, 'punchlist.mjs'), ...argv], { ...childGroup, env });
+  const closed = childDeadline(child, captureProviderCli(child), 'the provider proof CLI command to exit', 15_000);
   child.stdin.end(input === undefined ? '' : input + '\n');
   return closed;
 }
@@ -80,16 +81,8 @@ function serverFor(local: () => string, provider: Provider, serve: Serve, failur
 }
 
 /** Ask the host to end and wait until it has: it drains on SIGTERM, and the folder must not change under rm. */
-async function endHost(pid: number) {
-  try {
-    process.kill(pid);
-  } catch (error) {
-    noted(error, 'the host has already stopped');
-    return;
-  }
-  for (let waited = 0; waited < 10_000 && processRunning(pid); waited += 50) {
-    await new Promise((resolve) => setTimeout(resolve, 50));
-  }
+function endHost(pid: number) {
+  return endProcess(pid, 10_000);
 }
 
 export async function providerProof(

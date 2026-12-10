@@ -7,6 +7,7 @@ import path from 'node:path';
 import { afterAll, beforeAll, expect, test, vi } from 'vitest';
 import { allPages, approved, done, startTeam, writeDataRoom, type Pc } from '../cli/proof/team';
 import { buildProofProgram, profile, stopHostsUnder, until } from '../cli/proof/program';
+import { portfolioQuestions } from '../fixtures/portfolioQuestions';
 import { qaWorkbook } from '../cli/proof/workbook';
 import { holdsUnder, noFailures, startCli, type Holds } from './cliProofStopKit';
 import { HOST_STOPPING } from '../../src/backend/compose';
@@ -32,7 +33,7 @@ afterAll(async () => {
 
 const CHECKLIST = ['Section: Legal', 'The lock-up ratio is the same in the credit agreement and the term sheet',
   'The term sheet is signed'].join('\n');
-const QUESTIONS = 300;
+const questions = portfolioQuestions();
 /** Draft All's workers (src/app/actions/draftAll.ts). */
 const WORKERS = 4;
 /**
@@ -58,14 +59,16 @@ async function draftsThat(...statuses: string[]) {
 }
 
 office('the deal is checked and receives the Q&A log', async () => {
+  expect(questions.length).toBeGreaterThanOrEqual(2_000);
+  const { file } = await qaWorkbook(root, undefined, questions);
   pc = profile(program.file, path.join(root, 'pc'), holds.env);
   await startTeam(pc, root, writeDataRoom(root));
   const checklist = done(await pc.json('import', 'items', '--preview', '--layer', 'broad', '--text', CHECKLIST));
   done(await pc.json('import', 'items', '--preview-handle', checklist.preview));
   done(await pc.json('check', '--deal', '1'));
-  const { file } = await qaWorkbook(root, QUESTIONS);
   const preview = done(await pc.json('import', 'questions', '--preview', '-f', file, '--deal', '1'));
   await approved(pc, 'import', 'questions', '-f', file, '--preview-id', preview.previewId, '--deal', '1');
+  expect(done(await pc.json('questions', '--deal', '1')).total).toBe(questions.length);
 }, processTimeout);
 
 const finished = 20;
@@ -119,7 +122,7 @@ office('the restarted host can draft the remaining questions', async () => {
   expect((await pc.run(['login'], 'sk-proof\n')).code).toBe(0);
   const rest = await approved(pc, 'draft', 'all', '--deal', '1');
   // the deal is free: Draft All drafts every question without a found response, the ended ones among them
-  expect(rest.data).toHaveLength(QUESTIONS - found.length);
+  expect(rest.data).toHaveLength(questions.length - found.length);
 }, processTimeout);
 
 office('the restarted host can write a new memo and brief and then stop', async () => {

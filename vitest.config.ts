@@ -1,5 +1,6 @@
 import { defineConfig, configDefaults } from 'vitest/config';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { insideGate } from './scripts/gate-dir.mjs';
 import { excludedByEnv, isAiCheck, isLive, liveExclude, releaseTests, testInclude } from './scripts/vitest-files.mjs';
 import { RunningTestFiles } from './scripts/vitest-running-files.ts';
@@ -22,7 +23,15 @@ const serialFiles = [
   'tests/backend/searchRelevance.test.ts', // ranks 2,000 questions, about 90 seconds on its own
   'tests/host/localSocket.test.ts',
 ];
-export default defineConfig({ envDir: false, test: { environment: 'node', runner: './tests/setup/deadlineRunner.ts',
+const deadlineHooksUrl = new URL('./tests/setup/deadlineHooks.ts', import.meta.url);
+const deadlineHooks = fileURLToPath(deadlineHooksUrl).split(path.sep).join('/');
+export default defineConfig({ plugins: [{
+  name: 'punchlist-deadline-hooks',
+  enforce: 'pre',
+  resolveId(source, importer) {
+    if (source === 'vitest' && importer !== deadlineHooks) return deadlineHooks;
+  },
+}], envDir: false, test: { environment: 'node', runner: './tests/setup/deadlineRunner.ts',
   ...(gateDir ? { cache: false, projects: [
     {
       extends: true,

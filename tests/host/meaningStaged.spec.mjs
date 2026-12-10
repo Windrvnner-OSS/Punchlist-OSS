@@ -23,7 +23,9 @@ async function launch(models) {
       await bundle.close();
     }
     const bundled = join(program, 'meaning-models');
-    execFileSync(process.execPath, [runner, bundled, program, scratch], { stdio: 'inherit', timeout: 180_000 });
+    execFileSync(process.execPath, [runner, bundled, program, scratch], {
+      stdio: 'inherit', killSignal: 'SIGKILL', timeout: 180_000,
+    });
   } finally {
     rmSync(scratch, { recursive: true, force: true });
   }

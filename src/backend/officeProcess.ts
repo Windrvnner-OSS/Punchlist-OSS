@@ -32,7 +32,7 @@ function taskkillTree(pid: number): Promise<Error | null> {
 }
 
 /** stops a program and everything it started; resolves to why it could not, null when it has been stopped */
-function killTree(pid: number): Promise<Error | null> {
+export function killTree(pid: number): Promise<Error | null> {
   if (process.platform === 'win32') return taskkillTree(pid);
   try {
     process.kill(-pid, 'SIGKILL');

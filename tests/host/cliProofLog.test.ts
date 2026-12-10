@@ -28,9 +28,11 @@ afterAll(async () => {
 office('a workbook is imported before linking the Q&A log', async () => {
   pc = profile(program.file, path.join(root, 'pc'));
   await startTeam(pc, root, writeDataRoom(root));
-  const { file } = await qaWorkbook(root, 10);
+  const { file, questions } = await qaWorkbook(root);
+  expect(questions.length).toBeGreaterThanOrEqual(2_000);
   const preview = done(await pc.json('import', 'questions', '--preview', '-f', file, '--deal', '1'));
   await approved(pc, 'import', 'questions', '-f', file, '--preview-id', preview.previewId, '--deal', '1');
+  expect(done(await pc.json('questions', '--deal', '1')).total).toBe(questions.length);
 }, processTimeout);
 
 office('the Q&A log is linked, shown and retried', async () => {
