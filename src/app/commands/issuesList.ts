@@ -54,7 +54,8 @@ function pointIdAt(dealId: string, mark: ListPoint, repeat: number): string {
  * words (as checklist wording is compared), and how many findings this point already made. Two PCs that import the same
  * list before either has the other's make the same records, so the deal holds each point once, not twice. The count
  * goes up past any id the deal already holds, live or deleted, or that this import has just made: a point a person
- * keeps as its own finding twice over, or brings in again after deleting its finding, is a new finding.
+ * keeps as its own finding twice over, or brings in again after deleting its finding, is a new finding. It returns
+ * the id and that count, which the finding keeps (madeBy).
  */
 function pointId(
   state: { findings: Record<string, unknown>; tombstones: Record<string, unknown> },
