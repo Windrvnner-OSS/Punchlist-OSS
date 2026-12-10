@@ -75,6 +75,18 @@ export async function readTextKeepingDenial(reply: Response): Promise<string> {
 /** What stands in a refusal's text when its body could not be read: the reason, so the error still carries it. */
 export const unreadBody = (error: unknown): string => `(the reply could not be read: ${errorText(error)})`;
 
+/**
+ * A refused credential, with what the provider's reply said (redacted) as its cause. The call is retried after a new
+ * sign-in, so the words are kept with the refusal, never dropped (#2039). An unreadable body says why.
+ */
+export async function refusedCredential(reply: Response, secrets: string[]): Promise<ModelError> {
+  const text = await reply.text().catch(unreadBody);
+  const said = withoutSecrets(text, secrets).trim();
+  return new ModelError(`HTTP ${reply.status}: credential refused`, said ? new Error(said) : undefined, {
+    status: reply.status,
+  });
+}
+
 type RequestFailure = { name?: unknown; code?: unknown; cause?: unknown };
 
 /** Fetch and the SDK can each wrap the underlying transport error. */
