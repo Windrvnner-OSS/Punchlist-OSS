@@ -4048,10 +4048,11 @@ export function nodeAi(o: AiOptions) {
         inLimit: inLimit(model),
       }));
       const awayByItem = new Map<string, ReadonlySet<string>>();
-      const check = (part: ChecklistItem[], using: DocRecord[]) => checkHandful(part, sentOf(dealId, using), {
-        model, quick, redo, fix, shared, scope, cacheDocuments: part.length < items.length,
-        earlier: options.earlier, earlierSent, explicit: !!options.own,
-      });
+      const check: Parameters<typeof readChecklistHandfuls>[2]['check'] = (part, using, earlier) =>
+        checkHandful(part, sentOf(dealId, using), {
+          model, quick, redo, fix, shared, scope, cacheDocuments: part.length < items.length,
+          earlier, earlierSent, explicit: !!options.own,
+        });
       const remember = (part: ChecklistItem[], seen: NonNullable<Checked>) => {
         rememberChecklistRead({
           items: part, seen, track, planned, readFor, earlier: earlierSent, named,
@@ -4060,6 +4061,7 @@ export function nodeAi(o: AiOptions) {
       };
       return readChecklistHandfuls(items, docs, {
         room: r, clean: checkDrafts, check, remember, sizeOf, explicit: !!options.own, refused,
+        planned, earlier: options.earlier,
         isolate: (part) => isolateAwayItems(part, docs, model, options, awayByItem),
         keepRefusal: (error, what = 'check document refused') => keptFailure(what, dealId, error),
       });

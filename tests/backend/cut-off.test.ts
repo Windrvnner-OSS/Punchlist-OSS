@@ -12,6 +12,38 @@ import { classify, isGenericRefusal } from '../../src/backend/modelError';
 import { quotedPage } from './citedReplyKit';
 import { cutOff, tooLong, TOO_LONG_REPLY, CUT_BEFORE_IT, UNREACHED, UNUSABLE_ON_IT } from '../../src/backend/limits';
 
+import { readChecklistHandfuls, type Seen } from '../../src/backend/ownReads';
+
+it('retains the ordered suffix after splitting a checklist part', async () => {
+  const [finished, continuing] = items(2);
+  const clean = doc(3, 'Agreement.pdf');
+  const pair = doc(4, 'Agreement blackline.pdf');
+  const calls: string[][] = [];
+  const seen = await readChecklistHandfuls([finished, continuing], [FA, clean, pair], {
+    room: { items: Infinity, docs: Infinity, stuck: 0 },
+    clean: new Map([[pair.docId, clean]]),
+    planned: new Map([[finished.id, new Set([FA.docId])], [continuing.id, new Set([FA.docId, pair.docId])]]),
+    explicit: true,
+    refused: new Set(),
+    check: async (rows, using, earlier?: ReadonlyMap<string, Seen>) => {
+      calls.push(using.map(({ name }) => name));
+      if (using.length === 3) throw tooLong('input does not fit');
+      if (using.includes(pair)) {
+        expect(rows).toEqual([continuing]);
+        expect(earlier?.get(continuing.id)).toEqual({ kind: 'none', need: 'Leading evidence' });
+      }
+      const need = using[0] === FA ? 'Leading evidence' : 'Suffix';
+      return new Map(rows.map(({ id }) => [id, { kind: 'none', need }]));
+    },
+    remember: () => {},
+    sizeOf: (rows) => rows.length,
+    isolate: async () => new Map(),
+    keepRefusal: (error) => { throw error; },
+  });
+  expect(calls).toEqual([[FA.name, clean.name, pair.name], [FA.name], [clean.name, pair.name]]);
+  expect(seen.get(continuing.id)).toEqual({ kind: 'none', need: 'Suffix' });
+});
+
 it.each([
   [UNREACHED, `${SERVICE} could not be reached`],
   [CUT_BEFORE_IT, `It was not checked: ${SERVICE}’s replies on the items before it were cut off at the length limit.`],

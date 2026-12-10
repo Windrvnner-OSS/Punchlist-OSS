@@ -1,7 +1,6 @@
 import type { DocRecord } from './documents';
 import { selectEvidence, type EvidenceDocuments } from './evidenceSelection';
 import { cleanDrafts } from './blacklines';
-import { splitBatch } from './agentBatches';
 import { reassessmentBatches } from './reassessReads';
 import type { LinkRead } from './familyLinks';
 
@@ -55,10 +54,4 @@ export function selectComparisonEvidence(
 /** #1430: A smaller request still reads a comparison and its clean draft together. */
 export function firstEvidenceBatch(docs: DocRecord[], clean: Map<string, DocRecord>, width: number) {
   return reassessmentBatches(docs.map((rec) => ({ dealId: '', rec })), clean, width)[0];
-}
-
-export function leadingEvidenceHalf(docs: DocRecord[], clean: Map<string, DocRecord>): DocRecord[] {
-  const batch = firstEvidenceBatch(docs, clean, Infinity);
-  const [first] = batch ? splitBatch(batch) : [];
-  return first?.recs.map(({ rec }) => rec) ?? [];
 }

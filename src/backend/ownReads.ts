@@ -13,7 +13,7 @@ import { isGenericRefusal } from './modelError';
 import { unreachable } from './aiFailure';
 import { firstEvidenceBatch } from './comparisonEvidence';
 import {
-  readHandfulPart, finishStoppedHandfuls, type HandfulRoom, type ReadHandful, type RememberHandful,
+  readHandfulPart, finishStoppedHandfuls, type HandfulCarry, type HandfulRoom, type ReadHandful, type RememberHandful,
 } from './handfulParts';
 import { reassessmentBatches } from './reassessReads';
 import type { ConfirmPresent, MissingSource } from './presentSources';
@@ -338,25 +338,24 @@ export async function recheckOwnEvidence(
   return seen;
 }
 
-type HandfulRead = {
+type HandfulRead = HandfulCarry & {
   room: HandfulRoom;
   clean: Map<string, DocRecord>;
   check: ReadHandful;
   remember: RememberHandful;
   sizeOf: (items: ChecklistItem[]) => number;
   isolate: (items: ChecklistItem[]) => Promise<Map<string, Seen | undefined>>;
-  explicit: boolean;
   refused: Set<string>;
   keepRefusal: (error: unknown, what?: string) => void;
 };
 
 async function readChecklistPart(
-  todo: ChecklistItem[], batch: { docs: DocRecord[] }, read: HandfulRead,
+  todo: ChecklistItem[], batch: Parameters<typeof readHandfulPart>[0], read: HandfulRead,
   out: Map<string, Seen>, open: Map<string, Extract<Seen, { kind: 'none' }>>,
 ) {
-  const { room, clean, check, remember, sizeOf, isolate } = read;
+  const { room, check, remember, sizeOf, isolate } = read;
   const size = sizeOf(todo);
-  const done = await inParts(todo, size, readHandfulPart(batch, clean, room, check, remember), room);
+  const done = await inParts(todo, size, readHandfulPart(batch, room, read, check, remember), room);
   const stop = checklistRefusal();
   // A concurrent outage is still recorded below, but recovery must not reschedule a terminally refused share.
   if (!stop && unreachable(done.stopped)) throw done.stopped;
@@ -378,7 +377,7 @@ export async function readChecklistHandfuls(items: ChecklistItem[], docs: DocRec
   let todo = items;
   let rest = explicit ? docs : docs.filter(({ docId }) => !refused.has(docId));
   while (todo.length && rest.length) {
-    const batch = { docs: firstEvidenceBatch(rest, clean, room.docs)?.recs.map(({ rec }) => rec) ?? [] };
+    const batch: Parameters<typeof readHandfulPart>[0] = { batch: firstEvidenceBatch(rest, clean, room.docs)! };
     const { done, alone, next, refusedAsk } = await readChecklistPart(todo, batch, read, out, open);
     if (refusedAsk) {
       if (!checklistRefusal()) keepRefusal(done.stopped, 'check ask refused');
@@ -387,14 +386,14 @@ export async function readChecklistHandfuls(items: ChecklistItem[], docs: DocRec
     if (alone) {
       keepRefusal(done.stopped);
       if (explicit) return finishStoppedHandfuls(todo, done, true, out, open);
-      for (const { docId } of batch.docs) refused.add(docId);
+      for (const { rec } of batch.failed!.recs) refused.add(rec.docId);
       room.docs = Infinity;
       rest = docs.filter(({ docId }) => !refused.has(docId));
       todo = [...next, ...done.left.map((index) => todo[index])];
       continue;
     }
     if (explicit || done.stopped !== undefined) return finishStoppedHandfuls(todo, done, false, out, open);
-    rest = rest.filter((doc) => !batch.docs.includes(doc));
+    rest = rest.filter((doc) => !batch.batch.recs.some(({ rec }) => rec === doc));
     todo = next;
   }
   return finishHandfuls(items, out, open, docs.filter(({ docId }) => refused.has(docId)).length, docs.length);

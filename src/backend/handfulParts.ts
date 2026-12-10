@@ -1,40 +1,71 @@
 import { chained, expected } from '../domain/errors';
 import type { ChecklistItem } from './ai';
 import { causeOf } from './aiFailure';
-import { leadingEvidenceHalf } from './comparisonEvidence';
+import { splitBatch, type Batch } from './agentBatches';
 import type { DocRecord } from './documents';
 import { isCutOff, isTooLong } from './limits';
-import { finishHandfuls, markCutItems, weakOne, type Checked, type Seen } from './ownReads';
+import { combineOwnLooks, finishHandfuls, markCutItems, weakOne, type Checked, type Seen } from './ownReads';
 import type { PartReply, PartsDone } from './parts';
 
 /** Shared sizing state for a checklist handful. */
 export type HandfulRoom = { docs: number; items: number; stuck: number; whole?: boolean };
 /** Check a single handful of items against its documents. */
-export type ReadHandful = (items: ChecklistItem[], docs: DocRecord[]) => Promise<Checked>;
+export type ReadHandful = (
+  items: ChecklistItem[], docs: DocRecord[], earlier: ReadonlyMap<string, Seen>,
+) => Promise<Checked>;
 /** Keep the reply from a single handful. */
 export type RememberHandful = (items: ChecklistItem[], seen: NonNullable<Checked>) => void;
 
-/** Read a checklist part, shrinking the document batch if it is too long. */
+type HandfulBatch = { batch: Batch; failed?: Batch };
+export type HandfulCarry = {
+  planned: ReadonlyMap<string, ReadonlySet<string>>;
+  earlier?: ReadonlyMap<string, Seen>;
+  explicit: boolean;
+};
+
+/** Read the leading units and their suffix without flattening a comparison. */
 export function readHandfulPart(
-  batch: { docs: DocRecord[] }, clean: Map<string, DocRecord>, size: HandfulRoom,
-  check: ReadHandful, remember: RememberHandful,
+  request: HandfulBatch, size: HandfulRoom, carry: HandfulCarry, check: ReadHandful, remember: RememberHandful,
 ) {
   return async (items: ChecklistItem[]): Promise<PartReply<Seen>> => {
-    for (;;) {
+    const earlier = new Map(carry.earlier);
+    const got = new Map<number, Seen>();
+    const cut = new Set<number>();
+    const queue = [request.batch];
+    for (let batch = queue.shift(); batch; batch = queue.shift()) {
+      const docs = batch.recs.map(({ rec }) => rec);
+      const active = items.filter(({ id }, index) => !cut.has(index) && (!earlier.has(id) || !got.has(index)
+        || docs.some(({ docId }) => carry.planned.get(id)?.has(docId)
+          && (carry.explicit || earlier.get(id)?.kind === 'none'))));
+      if (!active.length) continue;
       try {
-        return collectHandfulPart(items, await check(items, batch.docs), remember);
+        const reply = collectHandfulPart(active, await check(active, docs, earlier), remember);
+        for (const [index, seen] of reply.got) {
+          const item = active[index];
+          const position = items.indexOf(item);
+          const combined = combineOwnLooks(got.get(position), seen);
+          earlier.set(item.id, combined);
+          got.set(position, combined);
+        }
+        for (const index of reply.cut ?? []) {
+          const position = items.indexOf(active[index]);
+          got.delete(position);
+          cut.add(position);
+        }
       } catch (error) {
         if (!isTooLong(error)) throw error;
-        const half = leadingEvidenceHalf(batch.docs, clean);
-        if (!half.length) {
-          const names = batch.docs.map(({ name }) => name).join(', ');
+        const halves = splitBatch(batch);
+        if (!halves.length) {
+          request.failed = batch;
+          const names = docs.map(({ name }) => name).join(', ');
           throw Object.assign(chained(`${names}: too long to send`, error), { code: 'doctoolong' });
         }
         expected(error, 'toolong');
-        batch.docs = half;
-        size.docs = half.length;
+        queue.unshift(...halves);
+        size.docs = halves[0].recs.length;
       }
     }
+    return { got, ...(cut.size ? { cut: [...cut] } : {}) };
   };
 }
 
