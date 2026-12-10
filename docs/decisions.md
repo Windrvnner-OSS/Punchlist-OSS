@@ -533,7 +533,6 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   alone guards refused change lines (#2071, #784, #756, #424).
 - The app carries no compatibility code for builds or data from before its release; the schema version gate stays
   (#1119).
-- Decision: A refused Undo says “Not undone”, names the action and up to three changed records, says the action still stands, and never names who changed them (#560).
 - A damaged undo journal (each PC's record of its actions, used for Undo and to recover interrupted work) is set aside, and its complete entries are still offered.
 - `discard` asks before discarding an interrupted operation and names that operation (#1055).
 - A deal's analysis is split between the PCs that have the deal open, in rounds (a round is one shared run of checks on the deal, split into pieces of work) that any PC can take over. A requested check that an abandoned round doesn't cover writes that round off.
