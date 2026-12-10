@@ -16,6 +16,29 @@ import { Mem, Tearing, recordsIn } from './reviewKit';
 class Refusing extends Mem { refuse = false; append(n: string, t: string) { if (this.refuse) throw Object.assign(new Error('ENOSPC'), { code: 'ENOSPC' }); super.append(n, t); } }
 
 describe('own files', () => {
+  it('heals agreeing copies quickly without missing a later lost line', () => {
+    const shared = new Mem();
+    const local = new Mem();
+    const prefix = Array.from({ length: 19_999 }, (_, index) => `record ${index}\n`).join('');
+    const text = prefix + 'last record\n';
+    shared.write('f', text);
+    local.write('f', text);
+    const append = vi.spyOn(shared, 'append');
+
+    const start = performance.now();
+    for (let attempt = 0; attempt < 2_500; attempt++) {
+      healOwn(shared, local, 'f', { whole: true });
+    }
+    const elapsed = performance.now() - start;
+    expect(append).not.toHaveBeenCalled();
+
+    shared.write('f', prefix);
+    healOwn(shared, local, 'f', { whole: true });
+    expect(append).toHaveBeenCalledExactlyOnceWith('f', 'last record\n');
+    expect(shared.read('f')).toBe(text);
+    expect(elapsed).toBeLessThan(2_000);
+  });
+
   it('a refused shared write in local-first mode is kept and shared once by heal', () => {
     const shared = new Refusing();
     const local = new Refusing();
