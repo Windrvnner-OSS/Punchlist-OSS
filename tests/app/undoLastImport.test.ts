@@ -89,7 +89,9 @@ describe('Undo last import', () => {
     });
     // the notice's Undo refuses, as before: something changed since
     const u = await store.undo(imp.value.opId);
-    expect(!u.ok && u.error.message).toMatch(/^Not undone: .* changed since\.$/);
+    expect(!u.ok && u.error.message).toBe(
+      'Not undone: “Import Q&A log” still stands because “Q3”, “Q250”, “Q2005” changed since.',
+    );
     await run(store, UndoLastImport, { dealId });
     expect(lastToast(store)).toBe('Import undone, except 3 changed since: Q3, Q250, Q2005');
     const actual = qs(store, dealId);
@@ -133,12 +135,14 @@ describe('Undo last import', () => {
 
   it('when everything the import wrote has changed since, nothing is written and the import stays offered', async () => {
     const { store, dealId } = await deal2000();
-    const wrong = rows(2).map((row) => ({ ...row, response: 'From the wrong file' }));
+    const wrong = rows(4).map((row) => ({ ...row, response: 'From the wrong file' }));
     await run(store, ImportQuestions, { dealId, rows: wrong });
-    for (const n of [1, 2]) await run(store, SetResponse, { dealId, questionId: byN(store, dealId, n).id, response: `Typed ${n}` });
+    for (const n of [1, 2, 3, 4]) {
+      await run(store, SetResponse, { dealId, questionId: byN(store, dealId, n).id, response: `Typed ${n}` });
+    }
     const r = await store.dispatch(UndoLastImport, { dealId });
     expect(!r.ok && r.error.message).toBe(
-      'Not undone: “Import Q&A log” still stands because all of the import changed since.',
+      'Not undone: “Import Q&A log” still stands because “Q1”, “Q2”, “Q3” and 1 more changed since.',
     );
     expect(byN(store, dealId, 1).response).toBe('Typed 1');
     expect(lastImport(store.get(), dealId)).toBeDefined();

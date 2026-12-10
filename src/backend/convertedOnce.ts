@@ -4,13 +4,13 @@
  * page, so the same bytes are converted once. Reads that overlap share the one conversion, a failed conversion is not
  * kept, and only the last few are held so a long session does not keep every workbook it read.
  */
-import { createHash } from 'node:crypto';
+import { sha256 } from '../domain/sha256';
 import { noted } from '../ports/errorNotes';
 
 export function convertedOnce<T>(kept: number) {
   const converted = new Map<string, Promise<T>>();
   return (bytes: Uint8Array, kind: string, convert: () => Promise<T>): Promise<T> => {
-    const key = `${kind}:${createHash('sha256').update(bytes).digest('hex')}`;
+    const key = `${kind}:${sha256(bytes)}`;
     const hit = converted.get(key);
     if (hit) return hit;
     const converting = convert();
