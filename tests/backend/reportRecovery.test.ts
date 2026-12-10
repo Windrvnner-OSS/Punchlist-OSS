@@ -8,6 +8,7 @@ import type { Finding } from '../../src/domain/model';
 import { room, readReply, kit, raisedTitles } from './reportsFixtures';
 import { setup, deal, val, recordsIn } from './reviewKit';
 import { asRecord } from '../../src/backend/documentData';
+import { PunchlistFolderFault } from '../../src/backend/punchlistFolderFault';
 
 type Held = Map<string, Known & { issue?: Issue }>;
 type Asked = { kind: string; prompt: string; name: string };
@@ -294,4 +295,21 @@ it('keeps the repository failure as the cause when findings cannot be listed', a
   const refusal = { kind: 'failed', message: 'Could not list findings', cause: 'EIO: read failed' } as const;
   vi.spyOn(repo, 'list').mockResolvedValueOnce({ ok: false, error: refusal });
   await expect(knownFindings(repo, 'd1')).rejects.toMatchObject({ cause: refusal });
+});
+
+it('does not charge a report read attempt when its output cannot be saved', async () => {
+  const docs = room().filter((record) => [
+    'Independent Engineer Report.pdf', 'Insurance Consultant Report.pdf',
+  ].includes(record.name));
+  const { k, log } = kit(docs);
+  const save = k.say;
+  const refused = new PunchlistFolderFault('Team folder is full', {
+    cause: Object.assign(new Error('Team folder is full'), { code: 'ENOSPC' }),
+  });
+  k.say = async (line) => {
+    if (line.read?.doc === docs[0].docId) throw refused;
+    await save(line);
+  };
+  await expect(sweep(k)).rejects.toBe(refused);
+  expect(stateOf(log).tries('read', docs[0].docId)).toBe(0);
 });

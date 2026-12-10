@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { journalFiles, journalText } from './journalFixtures';
 import fs from 'node:fs';
 import path from 'node:path';
 import { expect, it, vi } from 'vitest';
@@ -154,29 +155,29 @@ it('restores an unchanged peer copy after a delayed departure and does not flip-
   val(await home.docs.mapFolder('d1', room, copy, true));
   await index(office, room);
   await index(home, room);
-  const log = (pcName: string) => path.join(root, 'shared', `docs-${pcName}-d1.jsonl`);
-  const before = fs.readFileSync(log('office'));
+  const before = new Set(journalFiles(office.shared).map(({ name }) => name));
   later(31);
   fs.rmSync(file);
   await freshen(office);
-  const after = fs.readFileSync(log('office'));
-  fs.writeFileSync(log('office'), before);
+  const delayed = journalFiles(office.shared).filter(({ name }) => !before.has(name));
+  for (const { name } of delayed) fs.rmSync(path.join(root, 'shared', name));
   expect(home.docs.records('d1')).toHaveLength(2_000);
-  fs.writeFileSync(log('office'), after);
+  for (const { name, save } of delayed) fs.writeFileSync(path.join(root, 'shared', name), save.bytes);
+  const after = journalText(root, 'office');
   expect(home.docs.records('d1')).toHaveLength(1_999);
   expect(home.docs.hasLocalSighting('d1', docId)).toBe(false);
   expect(await freshen(home)).toBe('running');
   expect(office.docs.records('d1')).toHaveLength(2_000);
   expect(home.docs.hasLocalSighting('d1', docId)).toBe(true);
   expect(office.docs.hasLocalSighting('d1', docId)).toBe(false);
-  const homeLog = fs.readFileSync(log('home'));
+  const homeLog = journalText(root, 'home');
   for (let round = 0; round < 10; round++) {
     expect(await freshen(office)).toBe('same');
     expect(await freshen(home)).toBe('same');
     expect(home.docs.records('d1')).toHaveLength(2_000);
   }
-  expect(fs.readFileSync(log('home'))).toEqual(homeLog);
-  expect(fs.readFileSync(log('office'))).toEqual(after);
+  expect(journalText(root, 'home')).toEqual(homeLog);
+  expect(journalText(root, 'office')).toEqual(after);
 }, 120_000);
 
 it('checks shared attachments on either PC without requiring a local data-room sighting', async () => {
@@ -219,10 +220,8 @@ it('checks shared attachments on either PC without requiring a local data-room s
 
   fs.rmSync(path.join(root, 'shared', 'attachments', 'd1', 'office'), { recursive: true });
   const after = new Map(val(await home.docs.list!('d1')).map(({ docId, state }) => [docId, state?.present]));
-  expect(attachmentIds.map((id) => after.get(id))).toEqual(attachmentIds.map(() => false));
-  expect(await home.docs.usableHere('d1', attachmentIds[0])).toBe(false);
-  expect(await home.docs.confirmPresent('d1', ids)).toEqual({
-    present: [],
-    missing: [...attached.map(({ docId, name }) => ({ docId, reason: expect.stringContaining(name) })), remoteMissing],
-  });
+  // Sealed attachment bytes restore the deleted materialized copies, but not an external file.
+  expect(attachmentIds.map((id) => after.get(id))).toEqual(attachmentIds.map(() => true));
+  expect(await home.docs.usableHere('d1', attachmentIds[0])).toBe(true);
+  expect(await home.docs.confirmPresent('d1', ids)).toEqual({ present: attachmentIds, missing: [remoteMissing] });
 }, 120_000);

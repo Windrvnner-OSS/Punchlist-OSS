@@ -1,8 +1,6 @@
 /**
- * A PC's own append-only file in the shared folder (its notes on a deal's documents, its check log, its conversations),
- * kept whole in two copies: one on this PC and one in the shared folder. A write is never undone: it is either not made
- * or it is a whole line, and a part line is never treated as one. Heal compares the copies line by line and restores
- * the lines either copy lacks (the sync client can lose lines from the shared copy).
+ * Helpers for append-only files. An appended record is either not made or is a whole line. A part line is
+ * never treated as a record, even if it parses. Checks, conversations and document observations use sealed saves.
  */
 import type { Folder } from './logRepository';
 import { chained } from '../domain/errors';
@@ -19,76 +17,6 @@ import { noted, notedUnless } from '../ports/errorNotes';
 export function wholeLines(text: string, from = 0, once?: Set<string>, key: (line: string) => string = (l) => l): string[] {
   const lines = text.slice(from, text.lastIndexOf('\n') + 1).split('\n').filter(Boolean);
   return once ? lines.filter((l) => { const k = key(l); if (once.has(k)) return false; once.add(k); return true; }) : lines;
-}
-
-/** Of `names`, a deal's files of one kind (`docs`, `checks`) from every PC, and any copy a sync client set aside in a conflict, whatever it was called: "-COMPUTER", " (1)", " - Copy"; sorted, so every PC reads them in one order. */
-export const dealFiles = (names: string[], kind: string, dealId: string) => { const of = new RegExp(`^${kind}-.+-${dealId.replace(/[^A-Za-z0-9_]/g, '')}([- ][^/]*)?\\.jsonl$`); return names.filter((n) => of.test(n)).sort(); };
-
-type AppendTarget = Pick<Folder, 'append' | 'read'> & Partial<Pick<Folder, 'size' | 'modifiedAt'>>;
-
-type AppendMode = 'shared-first' | 'local-first';
-
-/** Each new record commits in the copy its readers use (#2071). */
-export function appendOwn(
-  shared: AppendTarget, local: Folder | undefined, name: string, text: string, mode: AppendMode = 'shared-first',
-): unknown {
-  if (!local) {
-    shared.append(name, text);
-    return;
-  }
-  if (mode === 'local-first') return appendLocalFirst(shared, local, name, text);
-
-  const mended = mendEnd(shared, local, name);
-  if (mended.error) throw mended.error;
-  try {
-    shareOwn(shared, name, text);
-  } catch (error) {
-    forgetCompared(shared, name);
-    endUnknown(shared, name);
-    throw error;
-  }
-  if (copyLocally(shared, local, name, text)) noteComparedIf(mended.ordered, shared, local, name);
-}
-
-/** Per shared folder, the files whose shared end this run has healed and no shared append has failed on since. */
-const endKnown = new WeakMap<object, Set<string>>();
-
-/** A failed shared append may have left a part line: the end is healed again before the next append. */
-function endUnknown(shared: object, name: string): void {
-  endKnown.get(shared)?.delete(name);
-}
-
-/**
- * Heal before a line is added, so it is not glued to a part line. Only this PC writes its own file, so a part line
- * can only come from an earlier run or from a failed append of this run: one heal per run and file, and one after
- * each failed shared append, not one per line. A failure is returned, not thrown.
- */
-function mendEnd(shared: AppendTarget, local: Folder, name: string): { ordered: boolean; error?: unknown } {
-  const known = endKnown.get(shared) ?? new Set<string>();
-  endKnown.set(shared, known);
-  if (known.has(name)) return { ordered: compareHint(shared, local, name).same };
-  try {
-    const ordered = healOwn(shared, local, name, { beforeAppend: true });
-    known.add(name);
-    return { ordered };
-  } catch (error) {
-    return { ordered: false, error };
-  }
-}
-
-/** The copy this PC's readers use first. A shared refusal is returned; the line stays for a later heal (#2071). */
-function appendLocalFirst(shared: AppendTarget, local: Folder, name: string, text: string): unknown {
-  const mended = mendEnd(shared, local, name);
-  appendLocal(local, name, text);
-  if (mended.error) return mended.error;
-  try {
-    shareOwn(shared, name, text);
-  } catch (error) {
-    forgetCompared(shared, name);
-    endUnknown(shared, name);
-    return error;
-  }
-  noteComparedIf(mended.ordered, shared, local, name);
 }
 
 /** Per local folder, the files whose end has been checked in this run of the app. */
@@ -220,95 +148,4 @@ export function forgetCompared(shared: object, name: string) {
 export function noteComparedIf(clean: boolean, shared: Partial<Seen>, local: Pick<Folder, 'size'>, name: string) {
   const at = compared.get(shared)?.get(name)?.at;
   if (clean && shared.size && at !== undefined) noteCompared(shared, name, statKey(shared as Seen, local, name), at);
-}
-
-/** The complete, unmarked lines of one copy that the other lacks, each with its line end. */
-function linesLost(source: string, target: string): string {
-  if (source === target) return '';
-  const seen = new Set(wholeLines(target));
-  const mark = TORN_MARK.trimEnd();
-  const lost = wholeLines(source).filter((line) => !line.endsWith(mark) && !seen.has(line));
-  return lost.length ? `${lost.join('\n')}\n` : '';
-}
-
-const torn = (text: string) => text !== '' && !text.endsWith('\n');
-
-/** A line already shared stays committed even when its local guard cannot be written (#2071). */
-function copyLocally(shared: AppendTarget, local: Folder, name: string, text: string): boolean {
-  try {
-    appendLocal(local, name, text);
-    return true;
-  } catch (error) {
-    forgetCompared(shared, name);
-    backfillDone.get(local)?.delete(name);
-    noted(error, `copying the shared record to ${name} locally`);
-    return false;
-  }
-}
-
-/** Per local folder, the files whose local copy was found to hold every shared line (not checked again). */
-const backfillDone = new WeakMap<Folder, Set<string>>();
-
-/**
- * Whether the local copy was already checked for shared lines it lacks. That check runs once per run and file, again
- * after a local write failed (`copyLocally` clears it), and always on a whole heal: checking on every call would
- * cost a pass over the file per save (#2071).
- */
-function backfilled(local: Folder, name: string, whole = false): boolean {
-  const done = backfillDone.get(local) ?? new Set<string>();
-  backfillDone.set(local, done);
-  if (whole || !done.has(name)) {
-    done.add(name);
-    return false;
-  }
-  return true;
-}
-
-/** A local read failure does not stop a shared commit, but the copies are not known to agree (#2071). */
-function localText(local: Folder, name: string): string | undefined {
-  try {
-    return local.read(name) ?? '';
-  } catch (error) {
-    noted(error, `reading the local copy of ${name}`);
-    return undefined;
-  }
-}
-
-/** The file is noted as compared only when this look changed nothing and the local copy could be read. */
-function settleHint(shared: AppendTarget, name: string, key: string | null, inOrder: boolean): boolean {
-  if (inOrder) noteCompared(shared, name, key);
-  else forgetCompared(shared, name);
-  return inOrder;
-}
-
-/**
- * Restore complete lines in both directions. End a torn shared tail before restoring any lines (#2071). Returns whether
- * the copies are known to be in order afterwards, so a caller can keep the hint across its own append.
- */
-export function healOwn(
-  shared: AppendTarget, local: Folder | undefined, name: string, how: { whole?: boolean; beforeAppend?: boolean } = {},
-): boolean {
-  if (!local) return false;
-  try {
-    const hint = compareHint(shared, local, name);
-    if (!how.whole && hint.same) return true;
-    const there = shared.read(name) ?? '';
-    const mine = localText(local, name);
-    const restore = (torn(there) ? TORN_MARK : '') + linesLost(mine ?? '', there);
-    if (restore) {
-      forgetCompared(shared, name);
-      shared.append(name, restore);
-    }
-    const backfill = mine === undefined || backfilled(local, name, how.whole) ? '' : linesLost(there, mine);
-    const copied = backfill ? copyLocally(shared, local, name, backfill) : true;
-    // after a backfill the copies agree, under their new sizes
-    const key = backfill ? statKey(shared as Seen, local, name) : hint.key;
-    return settleHint(shared, name, key, !restore && copied && mine !== undefined);
-  } catch (error) {
-    forgetCompared(shared, name);
-    // A new shared line must not be added if the shared end could not be read or mended.
-    if (how.beforeAppend) throw error;
-    noted(error, 'healing the shared file');
-    return false;
-  }
 }

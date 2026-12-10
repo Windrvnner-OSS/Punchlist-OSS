@@ -2,7 +2,7 @@ import path from 'node:path';
 import { sha256 } from '../../src/domain/sha256';
 import { idOf, keepLines, pc, pdf, put, tmp } from './docsKit';
 
-export function roomAtScale(names: string[] = [], count = 2_000) {
+export function roomAtScale(names: string[] = [], count = 2_000, initiallySeen = count) {
   const root = tmp();
   const room = path.join(root, 'vdr');
   const records = Array.from({ length: count }, (_, number) => {
@@ -14,7 +14,7 @@ export function roomAtScale(names: string[] = [], count = 2_000) {
       name: path.basename(name), folder: room, rel: name, size: bytes.length, pages: 1, words: ['contract'],
     };
   });
-  keepLines(root, records);
+  keepLines(root, records.slice(0, initiallySeen));
   const office = pc(root, 'office');
   return { root, room, office, records };
 }

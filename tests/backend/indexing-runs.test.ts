@@ -25,6 +25,7 @@ import { CreateDeal, AddFolders, RemoveFolder } from '../../src/app/commands/dea
 import { startIndexing, liveFolders, RETRY, followDeals } from '../../src/app/indexing';
 
 import { PassThrough } from 'node:stream';
+import { seedJournal } from './journalFixtures';
 import { processTimeout } from '../deadlines';
 
 vi.setConfig({ testTimeout: processTimeout, hookTimeout: processTimeout });
@@ -66,6 +67,20 @@ function make(docs: any) { const opts = { latency: [0, 0] as [number, number] };
     clock: sclock,
     ids,
   }); return { store, repo }; }
+// Slice 4 publishes observations exclusively rather than appending to an open log.
+function interruptedJournal(baseJournalPath: string) {
+  let count = 0;
+  let breakAt = Infinity;
+  const write = fs.writeFileSync.bind(fs);
+  const fault = vi.spyOn(fs, 'writeFileSync').mockImplementation((file, data, options) => {
+    if (typeof file === 'string' && path.basename(file).startsWith('sealed-working.')
+      && path.dirname(file) === baseJournalPath && ++count > breakAt) {
+      throw Object.assign(new Error('share gone'), { code: 'ENOSPC' });
+    }
+    return write(file, data, options);
+  });
+  return { failAfter: (writes: number) => { breakAt = writes; }, restore: () => fault.mockRestore() };
+}
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 
@@ -132,25 +147,28 @@ describe('what the deal is told when runs stop, resume and overlap (the app’s 
   it('a run that broke in the second folder is resumed on that folder only: the first folder keeps what it had, and nothing finished is remembered as stopped', async () => {
     const root = tmp(); const A = path.join(root, 'A'), B = path.join(root, 'B');
     for (let i = 0; i < 3; i++) put(A, `a${i}.pdf`, pdf('alpha ' + i)); for (let i = 0; i < 4; i++) put(B, `b${i}.pdf`, pdf('beta ' + i));
-    const base = nodeFolder(path.join(root, 'shared')); let appended = 0; let breakAt = Infinity;
-    const shared = { ...base, append: (n: string, t: string) => { if (++appended > breakAt) throw new Error('share gone'); return base.append(n, t); } };
+    const shared = nodeFolder(path.join(root, 'shared'));
+    const fault = interruptedJournal(path.join(root, 'shared'));
     const x = pc(root, 'A', { shared, folders: [A, B] }); const m = make(x.docs);
     await m.store.boot(); await m.store.dispatch(CreateDeal, { name: 'Proseware', folders: [{ path: A, label: 'A', files: 3, size: '' }, { path: B, label: 'B', files: 4, size: '' }] });
     const d = Object.values(m.store.get().deals)[0].id; const w = watch(m, d);
     const was = { ...RETRY }; RETRY.first = 300; RETRY.max = 300;
     try {
-      breakAt = 5;                                              // the fifth record cannot be written: the run breaks in B
+      fault.failAfter(5); // The first five observations land. The next write breaks in B.
       await startIndexing(m.store, d, m.store.get().deals[d].folders);
       expect(await until(() => !!m.store.get().ui.indexWaiting[d])).toBe(true);
       const at = liveFolders(m.store.get(), m.store.get().deals[d]).map((f: any) => `${f.label}:${f.indexed}/${f.files}`).join(' ');
       expect(at).toBe('A:3/3 B:2/4');                                                                       // where it stopped
-      breakAt = Infinity;
+      fault.restore();
       expect(await until(() => m.store.get().deals[d].stage === 'ready')).toBe(true); await sleep(100);
-    } finally { Object.assign(RETRY, was); w.off(); }
+    } finally { fault.restore(); Object.assign(RETRY, was); w.off(); }
     expect(w.seen.some((l) => /A:0\/3/.test(l) && !/B:0\/4/.test(l))).toBe(false);                       // A is never shown as not indexed once it has been
     expect(m.store.get().deals[d].folders.map((f: any) => [f.label, f.indexed, f.files])).toEqual([['A', 3, 3], ['B', 4, 4]]);
     expect(x.docs.records(d).length).toBe(7);
-    const y = pc(root, 'A', { shared: base, folders: [A, B] }); const after = val(await y.docs.poll(d)); expect(after.stopped).toBeUndefined(); expect(after.done).toBe(true);   // after a restart nothing says "stopped"
+    const y = pc(root, 'A', { shared, folders: [A, B] });
+    const after = val(await y.docs.poll(d));
+    expect(after.stopped).toBeUndefined(); // After a restart nothing says "stopped".
+    expect(after.done).toBe(true);
   }, 30000);
 
   it('folders added to a deal already indexed, with the start refused: the deal is not written ready with the new folder unindexed; it waits, and is indexed when the folder can be reached', async () => {
@@ -288,9 +306,9 @@ describe('what a run reads and says of itself', () => {
 
   it('a record left with the wrong size is put right by the next run, without the file being read again', async () => {
     const root = tmp(); const vdr = path.join(root, 'vdr'); const a = put(vdr, 'a.pdf', pdf('only version')); const x = pc(root, 'A'); await once(x, vdr);
-    const file = fs.readdirSync(path.join(root, 'shared')).find((n) => /^docs-A-d1/.test(n))!; const at = path.join(root, 'shared', file);
-    const mine = fs.readFileSync(at, 'utf8').trim().split('\n').map((l) => JSON.parse(l)).find((l) => l.name === 'a.pdf'); const real = fs.statSync(a).size;
-    fs.appendFileSync(at, JSON.stringify({ ...mine, at: clock(), size: real - 100 }) + '\n');     // as an earlier version of the app could leave it
+    const [mine] = x.docs.records('d1');
+    const real = fs.statSync(a).size;
+    seedJournal(root, [{ ...mine, v: 1, pc: 'A', at: clock(), size: real - 100 }]);
     const y = pc(root, 'A'); expect(y.docs.records('d1')[0].size).toBe(real - 100);
     const w = opened(vdr); try { await once(y, vdr); expect(w.opens).toEqual([]); } finally { w.undo(); }
     expect(y.docs.records('d1')[0].size).toBe(real);
@@ -363,20 +381,20 @@ describe('a folder taken off the deal part-way through its indexing', () => {
   it('the deal waiting to try again is looked at as soon as the folder is taken off, not when the wait ends', async () => {
     const root = tmp(); const A = path.join(root, 'A'), B = path.join(root, 'B');
     for (let i = 0; i < 3; i++) put(A, `a${i}.pdf`, pdf('alpha ' + i)); for (let i = 0; i < 2; i++) put(B, `b${i}.pdf`, pdf('beta ' + i));
-    const base = nodeFolder(path.join(root, 'shared')); let appended = 0; let breakAt = Infinity;
-    const shared = { ...base, append: (n: string, t: string) => { if (++appended > breakAt) throw new Error('share gone'); return base.append(n, t); } };
+    const shared = nodeFolder(path.join(root, 'shared'));
+    const fault = interruptedJournal(path.join(root, 'shared'));
     const on = [A, B]; const x = pc(root, 'A', { shared, folders: on }); const m = make(x.docs); await m.store.boot(); const stop = followDeals(m.store);
     await m.store.dispatch(CreateDeal, { name: 'Proseware', folders: [{ path: A, label: 'A', files: 3, size: '' }, { path: B, label: 'B', files: 2, size: '' }] });
     const d = Object.values(m.store.get().deals)[0].id;
     const was = { ...RETRY }; RETRY.first = 60000; RETRY.max = 60000;                      // a wait far longer than this test
     try {
-      breakAt = 1;                                                                          // the run breaks in A
+      fault.failAfter(1); // The run breaks in A.
       await startIndexing(m.store, d, m.store.get().deals[d].folders);
       expect(await until(() => !!m.store.get().ui.indexWaiting[d])).toBe(true);
-      breakAt = Infinity;
+      fault.restore();
       on.splice(0, 1); await m.store.dispatch(RemoveFolder, { dealId: d, path: A });
       expect(await until(() => m.store.get().deals[d].stage === 'ready', 5000)).toBe(true);
-    } finally { Object.assign(RETRY, was); stop(); }
+    } finally { fault.restore(); Object.assign(RETRY, was); stop(); }
     expect(m.store.get().deals[d].folders.map((f: any) => [f.label, f.indexed, f.files])).toEqual([['B', 2, 2]]);
   }, 30000);
 });

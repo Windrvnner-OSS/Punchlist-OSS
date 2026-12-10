@@ -1914,7 +1914,7 @@ export class Store {
     const before = this.checkPolling.completion(dealId);
     const checkedResult = await settleResult(() => checked.call(this.services.ai, dealId));
     if (!checkedResult.ok) return;
-    const { ended, checking, ...state } = checkedResult.value;
+    const { ended, checking, ...state } = this.checkPolling.delivery.update(this, dealId, checkedResult.value);
     const was = this.state.checks[dealId];
     this.set({ ...this.state, checks: { ...this.state.checks, [dealId]: { ...(was ?? {}), ...state, checking, ...(was?.busy ? { busy: was.busy } : {}) } } });
     // a check asked for on this PC that ended while it was out of sync with the shared folder: told now, as it would have been then

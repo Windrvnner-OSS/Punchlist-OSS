@@ -1,13 +1,17 @@
-import { compareLines, journalOrder } from './journalOrder';
 /** Shared document sightings, folder reads, and descriptions, replayed in the same order on each PC. */
+import { AsyncLocalStorage } from 'node:async_hooks';
 import path from 'node:path';
 import type { DocLine, DocPlace, DocRecord, DocumentsOptions } from './documents';
-import type { Folder } from './logRepository';
-import { appendOwn, dealFiles, healOwn, wholeLines } from './ownFile';
+import type { ConversationFolders } from './conversationDelivery';
+import { attachmentPayload, type AttachmentJob, JournalAttachments, journalObservation } from './journalAttachment';
+import { SharedFirstStream } from './sharedFirstStream';
+import { parsePublishedName, readSealedSave, type SealedSave } from './sealedSave';
 import { copyPlace, takeDescription, takeSend, takeTimes } from './placeTimes';
-import { ULID } from '../domain/model';
-import { expected } from '../domain/errors';
-import { punchlistJournal } from './punchlistFolderFault';
+import type { CheckDelivery } from '../ports';
+import { deliveryOf, requireCommitted } from './streamDelivery';
+import { errorText } from '../domain/result';
+import { noted } from '../ports/errorNotes';
+import { PunchlistFolderFault } from './punchlistFolderFault';
 
 interface SightedPlace extends DocPlace {
   by: Set<string>;
@@ -26,16 +30,15 @@ interface FolderRead {
 type Shuts = Map<string, Map<string, FolderRead>>;
 
 export interface Journal {
-  sizes: Map<string, number>;
   docs: Map<string, DocRecord>;
   sight: Sight;
   reads: Reads;
   shuts: Shuts;
-  lastOrder: number;
 }
 
 type Observation = Omit<DocLine, 'v' | 'pc' | 'at' | 'order'>;
-type JournalOptions = Pick<DocumentsOptions, 'shared' | 'local' | 'installId'> & { clock: () => string };
+type JournalOptions = Pick<DocumentsOptions, 'shared' | 'local' | 'installId' | 'journalBinding'>
+  & { clock: () => string };
 
 export const placeKey = (folder: string, rel: string) => `${folder}\u0000${rel}`;
 
@@ -151,101 +154,206 @@ function applyObservation(journal: Journal, line: DocLine) {
   journal.docs.set(line.docId, record);
 }
 
-function readLines(shared: Pick<Folder, 'read'>, names: string[]): DocLine[] {
-  const lines: DocLine[] = [];
-  // A line in a file and in its sync conflict copy counts once.
-  const seen = new Set<string>();
-  for (const name of names) {
-    for (const raw of wholeLines(shared.read(name) ?? '', 0, seen)) {
-      try {
-        const line = JSON.parse(raw) as DocLine;
-        if (line?.v === 1 && typeof line.docId === 'string' && typeof line.at === 'string') lines.push(line);
-      } catch (error) { expected(error, SyntaxError); /* a damaged line is left out */ }
+function replay(journal: Journal, saves: SealedSave[], project: (save: SealedSave) => DocLine): Journal {
+  for (const save of saves) {
+    try {
+      applyObservation(journal, project(save));
+    } catch (error) {
+      noted(error, `Reading document observation ${save.saveId}`);
     }
   }
-  return lines.sort(compareLines);
-}
-
-function replay(shared: Pick<Folder, 'read'>, files: string[], sizes: Map<string, number>): Journal {
-  const journal: Journal = {
-    sizes, docs: new Map(), sight: new Map(), reads: new Map(), shuts: new Map(), lastOrder: -Infinity,
-  };
-  const lines = readLines(shared, files);
-  for (const line of lines) applyObservation(journal, line);
-  const last = lines.at(-1);
-  if (last) journal.lastOrder = journalOrder(last);
   return journal;
 }
 
-const JOURNAL_SCOPE = new RegExp(`^docs-.+-(d_${ULID}|me_[a-f0-9]{16})(?:[- ][^/]*)?\\.jsonl$`);
-
-function knownDocumentScopes(shared: Pick<Folder, 'list' | 'size'>): Set<string> | undefined {
+function knownDocumentScopes(shared: ConversationFolders['shared']): Set<string> | undefined {
   const scopes = new Set<string>();
-  for (const file of shared.list()) {
-    if (!file.startsWith('docs-') || !file.endsWith('.jsonl')) continue;
-    const scope = JOURNAL_SCOPE.exec(file)?.[1];
-    // An unknown or unreadable scope is not proof that it lost the document.
-    if (!scope || shared.size(file) < 0) return undefined;
-    scopes.add(scope);
+  for (const name of shared.list()) {
+    const parsed = parsePublishedName(name);
+    if (parsed?.kind !== 'journal') continue;
+    try {
+      const bytes = shared.readPublishedBytes(name);
+      if (!bytes) return undefined;
+      const save = readSealedSave(bytes);
+      // An unknown or unreadable scope is not proof that it lost the document.
+      if (save.kind !== 'journal' || save.sealedDigest !== parsed.digest) return undefined;
+      scopes.add(save.scope);
+    } catch (error) {
+      noted(error, `Reading document scope ${name}`);
+      return undefined;
+    }
   }
   return scopes;
 }
 
-function gatherScopeDepartures(journal: Journal, ids: readonly string[], gone: Set<string>, standing: Set<string>) {
-  for (const id of ids) {
-    if (journal.docs.has(id)) (isGone(journal.sight, id) ? gone : standing).add(id);
-  }
-}
-
 /** Store ids are content ids and can be shared by multiple deals or Home attachments. */
 function goneFromEveryScope(
-  shared: Pick<Folder, 'list' | 'size'>, read: (dealId: string) => Journal, ids: readonly string[],
-): Set<string> {
+  shared: ConversationFolders['shared'], read: (scope: string) => Journal, ids: readonly string[],
+) {
   const scopes = knownDocumentScopes(shared);
-  if (!scopes) return new Set();
+  if (!scopes) return new Set<string>();
   const gone = new Set<string>();
   const standing = new Set<string>();
   for (const scope of scopes) {
-    gatherScopeDepartures(read(scope), ids, gone, standing);
+    const journal = read(scope);
+    for (const id of ids) {
+      if (journal.docs.has(id)) (isGone(journal.sight, id) ? gone : standing).add(id);
+    }
   }
   for (const id of standing) gone.delete(id);
   return gone;
 }
 
+type Replay = { records: SealedSave[]; journal: Journal };
 
-export function documentJournal({ shared: folder, local, installId, clock }: JournalOptions) {
-  const shared = punchlistJournal(folder);
-  const cache = new Map<string, Journal>();
-  const mine = (dealId: string) => `docs-${installId}-${dealId}.jsonl`;
-  const filesOf = (dealId: string) => dealFiles(shared.list(), 'docs', dealId);
-  const sizesOf = (names: string[]) => new Map(names.map((name) => [name, shared.size(name)]));
+class DocumentJournal {
+  private readonly retryProjection = new Set<string>();
+  private readonly indexing = new AsyncLocalStorage<string>();
+  private readonly streams = new Map<string, SharedFirstStream>();
+  private readonly deliveries = new Map<string, CheckDelivery>();
+  private readonly cache = new Map<string, Replay>();
+  private readonly roomHints = new Map<string, { hint: string; journal: Journal }>();
 
-  function read(dealId: string): Journal {
-    healOwn(shared, local, mine(dealId));
-    const files = filesOf(dealId);
-    const sizes = sizesOf(files);
-    const cached = cache.get(dealId);
-    if (cached && cached.sizes.size === sizes.size
-      && [...sizes].every(([name, size]) => cached.sizes.get(name) === size)) return cached;
-    const journal = replay(shared, files, sizes);
-    cache.set(dealId, journal);
+  constructor(private readonly options: JournalOptions, private readonly attachments?: JournalAttachments) {}
+
+  private project(save: SealedSave, log: SharedFirstStream, live?: AttachmentJob) {
+    const { line, bytes } = journalObservation(save);
+    if (!bytes || !this.attachments) return line;
+    try {
+      return this.attachments.project(save, log, line, bytes, live);
+    } catch (error) {
+      this.retryProjection.add(save.scope);
+      noted(error, `Materializing attachment from ${save.saveId}`);
+      return line;
+    }
+  }
+
+  private stream(dealId: string) {
+    const { shared, local, journalBinding } = this.options;
+    let log = this.streams.get(dealId);
+    if (!log) {
+      log = new SharedFirstStream('journal', dealId, { shared, local, binding: journalBinding ?? '' },
+        ({ sealed }) => this.attachments?.owns(sealed) ?? false);
+      this.streams.set(dealId, log);
+    }
+    return log;
+  }
+
+  private refreshed(dealId: string, needFolder: boolean) {
+    const view = this.stream(dealId).refresh();
+    const delivery = deliveryOf(view, 'journal');
+    delivery.incomplete ||= view.readEvidence.length > 0;
+    this.deliveries.set(dealId, delivery);
+    for (const { name, error } of view.readEvidence) {
+      if (!name && (needFolder || !view.records.length)) {
+        throw new PunchlistFolderFault(errorText(error), { cause: error });
+      }
+      noted(error, `Reading document save ${name}`);
+    }
+    return view;
+  }
+
+  read = (dealId: string, refresh = false): Journal => {
+    const cached = this.cache.get(dealId);
+    if (!refresh && cached && this.indexing.getStore() === dealId) return cached.journal;
+    const { records } = this.refreshed(dealId, refresh);
+    this.roomHints.delete(dealId);
+    const retry = this.retryProjection.delete(dealId) || this.attachments?.needsProjection(dealId);
+    const prefix = !retry && cached?.records.every((save, index) => save.sealedDigest === records[index]?.sealedDigest)
+      ? cached : undefined;
+    if (prefix?.records.length === records.length) return prefix.journal;
+    const journal = prefix ? { ...prefix.journal }
+      : { docs: new Map(), sight: new Map(), reads: new Map(), shuts: new Map() };
+    const log = this.stream(dealId);
+    replay(journal, records.slice(prefix?.records.length ?? 0), (save) => this.project(save, log));
+    this.cache.set(dealId, { records, journal });
     return journal;
+  };
+
+  // #1678: A stable directory can reuse the display name, never authorize a write or an effect.
+  roomSnapshot = (dealId: string) => {
+    const cached = this.roomHints.get(dealId);
+    const hint = this.roomHint();
+    if (hint && cached && cached.hint === hint) return cached.journal;
+    const journal = this.read(dealId);
+    if (hint && hint === this.roomHint() && !this.deliveries.get(dealId)?.incomplete) {
+      this.roomHints.set(dealId, { hint, journal });
+    }
+    return journal;
+  };
+
+  private roomHint() {
+    try {
+      return this.options.shared.listingHint?.() ?? null;
+    } catch (error) {
+      noted(error, 'Checking for a changed document journal');
+      return null;
+    }
   }
 
-  function append(dealId: string, observation: Observation) {
-    const journal = read(dealId);
-    const at = clock();
-    const time = Date.parse(at);
-    // A new observation follows those already read, even after a clock correction. Keep the real time for expiry.
-    const order = Math.max(time, journal.lastOrder + 1);
-    const line: DocLine = { ...observation, v: 1, pc: installId, at, ...(order > time ? { order } : {}) };
-    const name = mine(dealId);
-    const text = JSON.stringify(line) + '\n';
-    appendOwn(shared, local, name, text);
-    applyObservation(journal, line);
-    journal.lastOrder = order;
-    journal.sizes.set(name, (journal.sizes.get(name) ?? 0) + Buffer.byteLength(text));
+  append = (dealId: string, observation: Observation, attachment?: Uint8Array, live?: AttachmentJob) => {
+    const log = this.stream(dealId);
+    this.reserveBeforeAppend(dealId, log);
+    // The verified stream orders observations. Keep real time for expiry.
+    const line: DocLine = { ...observation, v: 1, pc: this.options.installId, at: this.options.clock() };
+    try {
+      const payload = attachment ? attachmentPayload(line, attachment) : Buffer.from(JSON.stringify(line));
+      const sealed = requireCommitted(log.save(payload), 'Document');
+      const cached = this.cache.get(dealId);
+      if (cached) {
+        replay(cached.journal, [sealed], (save) => this.project(save, log, live));
+        cached.records.push(sealed);
+        cached.journal = { ...cached.journal };
+        this.roomHints.delete(dealId);
+      }
+    } catch (error) {
+      this.deliveries.delete(dealId);
+      throw new PunchlistFolderFault(errorText(error), { cause: error });
+    }
+  };
+
+  private reserveBeforeAppend(dealId: string, log: SharedFirstStream) {
+    if (!this.cache.has(dealId)) {
+      this.read(dealId);
+      return;
+    }
+    if (this.indexing.getStore() === dealId) return;
+    // Warm writes reserve after newly published peer events without reopening committed recovery history.
+    for (const { name, error } of log.discover().evidence) noted(error, `Reading document save ${name}`);
   }
 
-  return { read, append, goneFromEveryScope: (ids: readonly string[]) => goneFromEveryScope(shared, read, ids) };
+  // Indexing works from a known view plus the observations it commits, then refreshes before departures.
+  withSnapshot = async <T>(dealId: string, run: () => Promise<T>) => {
+    this.read(dealId, true);
+    return this.indexing.run(dealId, run);
+  };
+
+  retry = (dealId: string, saveId: string) => {
+    try {
+      requireCommitted(this.stream(dealId).retry(saveId), 'Document');
+      this.read(dealId, true);
+    } catch (error) {
+      this.deliveries.delete(dealId);
+      throw new PunchlistFolderFault(errorText(error), { cause: error });
+    }
+  };
+
+  delivery = (dealId: string) => {
+    if (!this.deliveries.has(dealId)) {
+      try {
+        this.read(dealId);
+      } catch (error) {
+        noted(error, 'Reading document delivery status');
+      }
+    }
+    const delivery = this.deliveries.get(dealId);
+    const effects = this.attachments?.heldEffects(dealId) ?? [];
+    if (!effects.length) return delivery;
+    return { incomplete: true, saves: [...(delivery?.saves ?? []), ...effects] };
+  };
+
+  goneFromEveryScope = (ids: readonly string[]) => goneFromEveryScope(this.options.shared, this.read, ids);
+}
+
+export function documentJournal(options: JournalOptions, attachments?: JournalAttachments) {
+  return new DocumentJournal(options, attachments);
 }

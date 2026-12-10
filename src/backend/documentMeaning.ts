@@ -148,9 +148,9 @@ export class DocumentMeaning {
     };
   }
 
-  async ingest(dealId: string, docId: string, units?: readonly string[]): Promise<void> {
+  async ingest(dealId: string, docId: string, units?: readonly string[], strict = false): Promise<void> {
     const { search } = this.options;
-    if (search && units) await ingestMeaning(search, dealId, docId, windowsFromUnits(units));
+    if (search && units) await ingestMeaning(search, dealId, docId, windowsFromUnits(units), strict);
   }
 
   async attach<T>(dealId: string, run: () => Promise<T>): Promise<T> {

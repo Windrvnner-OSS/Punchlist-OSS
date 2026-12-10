@@ -156,7 +156,9 @@ export function composeBackend(o: BackendOptions): Backend {
   installErrorNotes(errorNotesTo(failures));
   reportWorkingFilesTo((error) => noted(error, 'removing a working file'));
   const docs = nodeDocuments({
-    index, shared, local, sharedPath: o.sharedPath, installId, keeper, clock, workPath: path.join(o.workPath, 'work'), convert: o.convert, folders, foldersNow,
+    index, shared, local, journalBinding: place, ownsJournalEffects: () => repo.ownsSavedEffects(),
+    sharedPath: o.sharedPath, installId, keeper, clock, workPath: path.join(o.workPath, 'work'),
+    convert: o.convert, folders, foldersNow,
     meaning, settleMs: o.settleMs, linksNow, describeSoon: (dealId, docIds) => ai.describeSoon(dealId, docIds),
     // a deal whose folders have all been indexed has its first pass, as the product does; one a check is about to read waits for it (below)
     onIndexed: (dealId, how) => indexedPass.indexed(dealId, how),
@@ -165,7 +167,8 @@ export function composeBackend(o: BackendOptions): Backend {
   ai = nodeAi({
     failures, service: o.service, linksNow, meaning,
     docs: { ...docs, wordIndex: index },
-    keeper, repo, shared, local, installId, clock, usage: usageLog(local).append,
+    keeper, repo, shared, local, installId, clock, checkBinding: place, usage: usageLog(local).append,
+    checkInstall: { id: installId, owns: () => repo.ownsSavedEffects() },
     // Announce records written here like peer changes so the Store reads them again.
     checklist: o.checklist, label: o.label, person: o.user, announce: (kind, id) => repo.announce(kind, id),
     ...(o.tuning ?? {}), timing: o.timing, inTouch: o.inTouch, now: o.now, retry: o.retry,

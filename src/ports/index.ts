@@ -7,6 +7,7 @@
 import type { AnswerEnding } from '../domain/answerEnding';
 import type { IndexProgress } from './indexProgress';
 import type { CheckSummary } from './checkSummary';
+import type { CheckDelivery, CheckState } from './checkState';
 import type { SheetPreviewOptions, SheetReadResult } from './sheetRead';
 import type { MeaningIndexStatus } from '../domain/meaningSearch';
 import type { Result } from '../domain/result';
@@ -27,6 +28,7 @@ export type { FailureLine, FailureLog } from './failures';
 export type { Delete, Seen, Transaction, Version, Write } from './transactions';
 export type { Loaded } from './loaded';
 export type { CheckSummary, UnreadFolder } from './checkSummary';
+export type { CheckDelivery, CheckState, Someone } from './checkState';
 
 /** What a backend that shares records between PCs can say about the others. */
 export interface SyncState {
@@ -265,6 +267,7 @@ export interface AiService {
   }): Promise<Result<CheckSummary>>;
   /** Optional. When everything on the deal was last checked, and whether that check's sample suggests the deep one. Read-only and cheap: no model call. */
   checked?(dealId: string): Promise<Result<CheckState>>;
+  retryCheckSave?(dealId: string, saveId: string): Promise<Result<void>>;
   /**
    * Optional. Told whenever a response may have been recorded on one of the deal's questions. The backend follows
    * through the responses on questions linked to no finding: it works out which open findings such a response could
@@ -347,40 +350,6 @@ export interface DealProgress {
    */
   alsoIn?: { docs: number; of: number; deals: { dealId: string; docs: number }[] };
 }
-/**
- * `at` is null until everything has been checked once. `offerDeep` is the spot check that overturned more than
- * `limits.deepOfferPercent`, if the last check was a quick one and it did.
- */
-/**
- * Another PC working on a deal, as the person is told of it: the person signed in at it (`who`, as the model service's
- * whoami gives it, such as "jdoe") and the PC's own name (`pc`, its device id). `same` says another PC in the check,
- * this one included, has the same person name, so the device id is needed to tell them apart.
- */
-export interface Someone { who?: string; pc: string; same: boolean }
-export interface CheckState {
-  at: string | null; offerDeep: { size: number; overturned: number } | null;
-  /** what the latest check left out that is still not settled, when it ended, and whether the documents have changed since; null when it left nothing out. A backend that leaves it out is not asked to check only those. */
-  left?: { items: number; findings: number; at: string; changed: boolean } | null;
-  /** a check this PC was asked for that ended while it was out of sync with the shared folder, as it came out; told once */
-  ended?: {
-    summary?: CheckSummary;
-    failed?: string;
-    /** a check asked for while out of sync that no round took up: the host starts it now, as asked */
-    restart?: 'quick' | 'deep' | 'rest';
-  };
-  /** The other PCs in the round and what this PC is waiting for, if anything. */
-  checking?: {
-    with: Someone[];
-    quiet: (Someone & { since: string })[];
-    retryUntil?: string;
-    /** The foreground retry wait has ended. The check carries on by itself. */
-    away?: boolean;
-    waitingFor?: Someone;
-    signIn?: boolean;
-    /** A spend cap, storage fault, or other fault has its own retry wording (#450, #457). */
-    why?: { reason: 'quota' | 'storage' | 'other'; message: string; everyMs: number };
-  };
-}
 /** The first rows of one sheet, cells cut short: enough to see where a table starts. `first` is the sheet row number of rows[0]. */
 export interface SheetPreview { name: string; first: number; rows: string[][] }
 
@@ -398,6 +367,8 @@ export interface IndexTiming { files: number; brought: number; known: number; by
 export type DocumentFileView = { path: string; pages: number; page: number };
 
 export interface DocumentService {
+  journalDelivery?(dealId: string): CheckDelivery | undefined;
+  retryJournalSave?(dealId: string, saveId: string): Promise<Result<void>>;
   /** Refuse paths that are not fully qualified on this PC, before any folder is read or placed. */
   checkFolderPaths?(paths: readonly string[]): Result<void>;
   scanFolder(path: string): Promise<Result<{ files: number; size: string }>>;

@@ -24,10 +24,11 @@ export function expectFirstPassLog(lines: ReturnType<typeof logOf>, sampleSize: 
   // After the plan: a claim, a `looked` line and a release for each block of the agent's looks; a claim and
   // release for the flagged item; and a claim, `sample` lines and a release for the sample (#1553).
   // The last claim and release are for hearing responses, because the round raised a finding.
+  expect(roundLines.find((line) => line.done)?.full?.mode).toBe('first');
   const block = ['claim', 'looked', 'release'];
   expect(kinds).toEqual([
     'opening', 'plan', 'member', ...block, ...block, ...block, 'claim', 'release',
-    'claim', ...Array(sampleSize).fill('sample'), 'release', 'done', 'full', 'claim', 'release',
+    'claim', ...Array(sampleSize).fill('sample'), 'release', 'done', 'claim', 'release',
   ]);
 }
 

@@ -121,6 +121,7 @@ const MODEL_PATHS = {
   stop: [NO_MODEL],
   gaps: [NO_MODEL],
   checked: [NO_MODEL],
+  retryCheckSave: [NO_MODEL],
   progress: [NO_MODEL],
   checklist: [NO_MODEL],
   answer: [{ by: 'a waiting chat', actions: ['Chat'] }],

@@ -2,33 +2,10 @@ import { expect } from 'vitest';
 import { nodeAi, type AiDocs } from '../../src/backend/ai';
 import { StandInService } from '../../src/backend/service';
 import { StoreKeeper } from '../../src/backend/storeKeeper';
-import type { Folder } from '../../src/backend/logRepository';
-import { memRepo, type MemRepo } from '../adapters/memRepo';
+import { Mem, memRepo, type MemRepo } from '../adapters/memRepo';
 import { recordMatches } from './reviewKit';
 
-export class Mem implements Folder {
-  files = new Map<string, string>();
-
-  list() {
-    return [...this.files.keys()];
-  }
-
-  size(name: string) {
-    return this.files.get(name)?.length ?? -1;
-  }
-
-  read(name: string) {
-    return this.files.get(name) ?? null;
-  }
-
-  append(name: string, text: string) {
-    this.write(name, (this.read(name) ?? '') + text);
-  }
-
-  write(name: string, text: string) {
-    this.files.set(name, text);
-  }
-}
+export  { Mem } from '../adapters/memRepo';
 
 export type Call = { model: string; prompt: string };
 let tick = 0;
@@ -59,7 +36,7 @@ export function setup(
   const docs: AiDocs = { attachedRoom: () => 'Attachments', records: () => [], wanted: async () => [] };
   const keeper = new StoreKeeper(svc, new Mem(), { recheckMs: 0, clock });
   const retry = { sleep: async () => {} };
-  const ai = nodeAi({ service: svc, docs, keeper, repo, shared, installId: pc, clock, retry });
+  const ai = nodeAi({ service: svc, docs, keeper, repo, shared, local: new Mem(), installId: pc, clock, retry });
   return { ai, rates, sums, groups, repo, shared, svc };
 }
 

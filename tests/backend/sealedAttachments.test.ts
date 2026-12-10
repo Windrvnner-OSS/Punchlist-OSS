@@ -1,0 +1,268 @@
+// @vitest-environment node
+import fs from 'node:fs';
+import path from 'node:path';
+import { nodeFolder } from '../../src/backend/nodeFolder';
+import { expect, it, vi } from 'vitest';
+import { wordIndex } from '../../src/backend/wordIndex';
+import { FA, folder, idOf, indexAll, pc, pdf, put, room, tmp, val } from './docsKit';
+import { journalFiles } from './journalFixtures';
+import { holdSharedStage } from './sharedFolderAdapterKit';
+
+it('materializes a recovered Home attachment beside conflicting bytes, then sends the exact file', async () => {
+  const root = tmp();
+  const original = pdf('original attachment');
+  const conflict = pdf('different attachment');
+  const scope = 'me_0123456789abcdef';
+  const docId = idOf(original);
+  const office = pc(root, 'office');
+  const read = office.shared.readPublishedBytes;
+  office.shared.readPublishedBytes = (name) => name.startsWith('journal.') ? null : read(name);
+  const attached = await office.docs.attach(scope, { name: 'Agreement.pdf', bytes: original });
+  expect(attached.ok).toBe(false);
+
+  const name = path.join(root, 'shared', 'attachments', scope, 'office', `${docId}.pdf`);
+  expect(fs.existsSync(name)).toBe(false);
+  put(root, path.relative(root, name), conflict);
+  const reopened = pc(root, 'office');
+  expect(reopened.docs.records(scope).map(({ docId }) => docId)).toEqual([docId]);
+  const [wanted] = await reopened.docs.wanted(scope, [docId]);
+  expect(Buffer.from(await wanted.read())).toEqual(Buffer.from(original));
+  expect(fs.readFileSync(name)).toEqual(Buffer.from(conflict));
+  expect(journalFiles(reopened.shared, scope)).toHaveLength(1);
+
+  const peer = pc(root, 'peer');
+  expect(val(await peer.docs.readDocumentFile(scope, { docId, doc: 'Agreement.pdf' })).path).not.toBe(name);
+});
+
+it('recovers attachment indexing once on the saving install after commitment', async () => {
+  const root = tmp();
+  const bytes = pdf('Credit agreement');
+  const docId = idOf(bytes);
+  const options = { index: true };
+  const office = pc(root, 'office', undefined, options);
+  const read = office.shared.readPublishedBytes;
+  office.shared.readPublishedBytes = (name) => name.startsWith('journal.') ? null : read(name);
+  expect((await office.docs.attach('d1', { name: 'Credit.pdf', bytes })).ok).toBe(false);
+  expect(wordIndex(office.local).has('d1', docId)).toBe(false);
+
+  const reopened = pc(root, 'office', undefined, options);
+  expect(reopened.docs.records('d1')).toHaveLength(1);
+  await reopened.docs.settled('d1');
+  expect(wordIndex(reopened.local).has('d1', docId)).toBe(true);
+  const claims = () => reopened.shared.list().filter((name) => name.startsWith('effect.'));
+  expect(claims()).toHaveLength(1);
+  const again = pc(root, 'office', undefined, options);
+  expect(again.docs.records('d1')).toHaveLength(1);
+  await again.docs.settled('d1');
+  expect(claims()).toHaveLength(1);
+});
+
+it('holds the claimed embedding after an interrupted dispatch without replaying it on restart', async () => {
+  const root = tmp();
+  const bytes = pdf('Credit agreement to index');
+  const docId = idOf(bytes);
+  let effects = 0;
+  const options = { index: true, meaning: {
+    async needs() { return true; },
+    async put() {
+      effects++;
+      // A stopped process leaves the claim without an observed return or rejection.
+      await new Promise<void>(() => {});
+    },
+    async cover() {},
+    async rank(): Promise<never> { throw new Error('No search is needed'); },
+    async endIngestion() {},
+    async close() {},
+  } };
+  const office = pc(root, 'office', undefined, options);
+  const attaching = office.docs.attach('d1', { name: 'Credit.pdf', bytes });
+  await vi.waitFor(() => expect(effects).toBe(1));
+  void attaching;
+  expect(office.local.list().some((name) => name.endsWith('.done'))).toBe(false);
+
+  const reopened = pc(root, 'office', undefined, options);
+  expect(reopened.docs.records('d1').map((record) => record.docId)).toEqual([docId]);
+  await reopened.docs.freshen!('d1');
+  await reopened.docs.settled('d1');
+  expect(effects).toBe(1);
+  expect(reopened.docs.journalDelivery!('d1')?.saves).toContainEqual(expect.objectContaining({
+    effect: 'attachment-index', state: 'held',
+  }));
+  expect(reopened.shared.list().filter((name) => name.startsWith('effect.'))).toHaveLength(1);
+});
+
+it('ignores a short attachment save on a peer and reprojects a later path conflict', async () => {
+  const root = tmp();
+  const original = pdf('Original contract');
+  const conflict = pdf('Conflicting contract');
+  const office = pc(root, 'office');
+  const attached = val(await office.docs.attach('d1', { name: 'Contract.pdf', bytes: original }));
+  const [{ name, save }] = journalFiles(office.shared, 'd1');
+  const shared = path.join(root, 'shared');
+  const attachment = path.join(shared, 'attachments', 'd1', 'office', `${attached.docId}.pdf`);
+  fs.rmSync(attachment);
+  fs.writeFileSync(path.join(shared, name), save.bytes.subarray(0, 40));
+
+  const peer = pc(root, 'peer');
+  expect(peer.docs.records('d1')).toEqual([]);
+  expect(fs.existsSync(attachment)).toBe(false);
+  fs.writeFileSync(path.join(shared, name), save.bytes);
+  expect(peer.docs.records('d1')).toHaveLength(1);
+  expect(fs.readFileSync(attachment)).toEqual(Buffer.from(original));
+
+  fs.writeFileSync(attachment, conflict);
+  const occupiedAlias = path.join(path.dirname(attachment), `${save.sealedDigest}.pdf`);
+  fs.writeFileSync(occupiedAlias, conflict);
+  const [wanted] = await peer.docs.wanted('d1', [attached.docId]);
+  expect(wanted).toBeDefined();
+  expect(Buffer.from(await wanted.read())).toEqual(Buffer.from(original));
+  expect(fs.readFileSync(attachment)).toEqual(Buffer.from(conflict));
+  expect(fs.readFileSync(occupiedAlias)).toEqual(Buffer.from(conflict));
+});
+
+it('a recovered deal can materialize its attachment without the source journal on the peer', async () => {
+  const root = tmp();
+  const bytes = pdf('Agreement on recovered deal');
+  const office = pc(root, 'office');
+  const attached = val(await office.docs.attach('d1', { name: 'Contract.pdf', bytes }));
+  expect(val(await office.docs.carryAttached!('d1', 'recovered'))).toEqual({ written: 1, unresolved: 0 });
+  const [{ name }] = journalFiles(office.shared, 'd1');
+  fs.rmSync(path.join(root, 'shared', name));
+  fs.rmSync(path.join(root, 'shared', 'attachments'), { recursive: true });
+  const peer = pc(root, 'peer');
+  const [wanted] = await peer.docs.wanted('recovered', [attached.docId]);
+  expect(wanted).toBeDefined();
+  expect(Buffer.from(await wanted.read())).toEqual(Buffer.from(bytes));
+});
+
+it('retries the exact refused attachment save after restart without another upload', async () => {
+  const root = tmp();
+  const dir = path.join(root, 'shared');
+  const bytes = pdf('Frozen attachment');
+  const office = pc(root, 'office');
+  const refusal = holdSharedStage(dir, 'ENOSPC');
+  try {
+    expect((await office.docs.attach('d1', { name: 'Agreement.pdf', bytes })).ok).toBe(false);
+  } finally {
+    refusal.mockRestore();
+  }
+  const reopened = pc(root, 'office');
+  expect(reopened.docs.records('d1')).toEqual([]);
+  const [draft] = reopened.docs.journalDelivery!('d1')!.saves;
+  expect(draft.state).toBe('refused');
+  val(await reopened.docs.retryJournalSave!('d1', draft.id));
+  const [wanted] = await reopened.docs.wanted('d1', [idOf(bytes)]);
+  expect(Buffer.from(await wanted.read())).toEqual(Buffer.from(bytes));
+  expect(reopened.svc.calls).toEqual([]);
+});
+
+it('a carry restores materialized copies without writing the same observation twice (#744)', async () => {
+  const { root } = room();
+  const office = pc(root, 'office');
+  const attached: { doc: string; docId: string }[] = [];
+  for (let i = 1; i <= 30; i++) {
+    attached.push(val(await office.docs.attach('d1', { name: `Consent ${i}.pdf`, bytes: pdf(`c${i}`, 1) })));
+  }
+  expect(val(await office.docs.carryAttached!('d1', 'd2'))).toEqual({ written: 30, unresolved: 0 });
+  const folder = path.join(root, 'shared', 'attachments', 'd1', 'office');
+  for (const lost of attached.slice(0, 3)) fs.rmSync(path.join(folder, `${lost.docId}.pdf`));
+  const journal = () => office.shared.list().filter((name) => name.startsWith('journal.')).sort();
+  const before = journal();
+  expect(val(await office.docs.carryAttached!('d1', 'd2'))).toEqual({ written: 0, unresolved: 0 });
+  expect(journal()).toEqual(before);
+});
+
+it('reports an attachment unsendable when no exact file or verified save is available (#671)', async () => {
+  const { root } = room();
+  const office = pc(root, 'office');
+  const kept = val(await office.docs.attach('d1', { name: 'Term sheet.pdf', bytes: pdf('term sheet', 2) }));
+  const gone = val(await office.docs.attach('d1', { name: 'Fee letter.pdf', bytes: pdf('fee letter', 1) }));
+  fs.rmSync(path.join(root, 'shared', 'attachments', 'd1', 'office', `${gone.docId}.pdf`));
+  const never = 'doc_000000000000000000000000';
+  expect(val(await office.docs.unsendable!('d1', [kept.docId, gone.docId, never]))).toEqual([never]);
+});
+
+it('uses verified cached reads during an outage but refuses new work that needs the team folder', async () => {
+  const { root, vdr } = room();
+  const dir = path.join(root, 'shared');
+  const real = nodeFolder(dir);
+  let down = false;
+  const shared = {
+    ...real,
+    list() {
+      if (down) throw Object.assign(new Error('EIO'), { code: 'EIO' });
+      return real.list();
+    },
+  };
+  const office = pc(root, 'office', undefined, { shared });
+  await indexAll(office, vdr);
+  const file = { name: 'New.pdf', bytes: pdf('new') };
+  down = true;
+  val(await office.docs.page('d1', { doc: 'Credit Agreement.pdf', docId: idOf(FA) }, 'p. 1'));
+  const peer = pc(root, 'home', undefined, { shared });
+  expect(await peer.docs.page('d1', { doc: 'Credit Agreement.pdf', docId: idOf(FA) }, 'p. 1'))
+    .toMatchObject({ ok: false, error: { kind: 'unreachable' } });
+  for (const result of [await office.docs.index('d1', [folder(vdr)]), await office.docs.attach('d1', file)]) {
+    expect(result).toMatchObject({ ok: false, error: { kind: 'unreachable' } });
+  }
+  down = false;
+  const refusal = holdSharedStage(dir, 'ENOSPC');
+  try {
+    expect(await office.docs.attach('d1', file)).toMatchObject({ ok: false, error: { kind: 'storageFull' } });
+  } finally {
+    refusal.mockRestore();
+  }
+  expect(val(await office.docs.attach('d1', file)).doc).toBe(file.name);
+});
+
+it('freezes the submitted bytes before waiting for the attachment upload', async () => {
+  const root = tmp();
+  const original = pdf('Original agreement');
+  const supplied = Uint8Array.from(original);
+  const office = pc(root, 'office');
+  const upload = office.svc.upload.bind(office.svc);
+  office.svc.upload = async (file) => {
+    const uploaded = await upload(file);
+    supplied.fill(0);
+    return uploaded;
+  };
+  const attached = val(await office.docs.attach('d1', { name: 'Contract.pdf', bytes: supplied }));
+  const [wanted] = await office.docs.wanted('d1', [attached.docId]);
+  expect(Buffer.from(await wanted.read())).toEqual(Buffer.from(original));
+});
+
+it('retries a proved refusal to publish an attachment effect on the next poll', async () => {
+  const root = tmp();
+  const office = pc(root, 'office', undefined, { index: true });
+  const bytes = pdf('Claim retry agreement');
+  const write = fs.writeFileSync;
+  const refused = vi.spyOn(fs, 'writeFileSync').mockImplementation((file, data, options) => {
+    if (typeof file === 'string' && path.dirname(file) === path.join(root, 'shared')
+      && Buffer.isBuffer(data) && data.includes(Buffer.from('"kind":"effect"'))) {
+      throw Object.assign(new Error('Team folder is full'), { code: 'ENOSPC' });
+    }
+    write(file, data, options);
+  });
+  const { docId } = val(await office.docs.attach('d1', { name: 'Contract.pdf', bytes }));
+  refused.mockRestore();
+  expect(wordIndex(office.local).has('d1', docId)).toBe(false);
+
+  expect(office.docs.records('d1')).toHaveLength(1);
+  await office.docs.settled('d1');
+  expect(wordIndex(office.local).has('d1', docId)).toBe(true);
+});
+
+it('does not materialize a peer attachment through a redirected attachment root', async () => {
+  const root = tmp();
+  const office = pc(root, 'office');
+  val(await office.docs.attach('d1', { name: 'Contract.pdf', bytes: pdf('Saved attachment') }));
+  const attachments = path.join(root, 'shared', 'attachments');
+  fs.rmSync(attachments, { recursive: true });
+  const outside = path.join(root, 'outside');
+  fs.mkdirSync(outside);
+  fs.symlinkSync(outside, attachments, 'junction');
+
+  const peer = pc(root, 'peer');
+  expect(peer.docs.records('d1')).toHaveLength(1);
+  expect(fs.readdirSync(outside)).toEqual([]);
+});

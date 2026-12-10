@@ -4,11 +4,14 @@
  * makes several calls reads once after each of them, and writes made between two answers cost no read.
  */
 export function readAfterEachAnswer(read: () => Promise<void>, answers: () => number): () => Promise<void> {
-  let readAt = -1;
-  return async () => {
+  let readAt: number | undefined;
+  let proof: Promise<void>;
+  return () => {
     const now = answers();
-    if (readAt === now) return;
-    readAt = now;
-    await read();
+    if (readAt !== now) {
+      readAt = now;
+      proof = Promise.resolve().then(read);
+    }
+    return proof;
   };
 }

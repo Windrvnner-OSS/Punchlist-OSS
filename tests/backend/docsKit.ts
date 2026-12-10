@@ -9,7 +9,7 @@ import type { Sheet } from '../../src/domain/sheets';
 import { nodeDocuments, docIdFor } from '../../src/backend/documents';
 import { sha256 } from '../../src/domain/sha256';
 import type { Converter } from '../../src/backend/convert';
-import type { Folder } from '../../src/backend/logRepository';
+import { seedJournal } from './journalFixtures';
 import { nodeFolder } from '../../src/backend/nodeFolder';
 import { wordIndex } from '../../src/backend/wordIndex';
 import { StoreKeeper } from '../../src/backend/storeKeeper';
@@ -117,9 +117,10 @@ interface PcOptions {
   folders?: string[];
   foldersNow?: () => string[] | null;
   convert?: Converter | null;
-  shared?: Folder;
+  shared?: Parameters<typeof nodeDocuments>[0]['shared'];
   atOnce?: number;
   index?: boolean;
+  meaning?: Parameters<typeof nodeDocuments>[0]['meaning'];
   onIndexed?: () => void;
   stopping?: AbortSignal;
 }
@@ -134,7 +135,7 @@ export function pc(root: string, name: string, svc = new StandInService(), o: Pc
   // a short settle wait: the default 2 s is slept for real by every look that finds a change (#1441)
   const docs = nodeDocuments({
     settleMs: 50,
-    shared, local, sharedPath, installId: name, keeper, clock, workPath,
+    shared, local, sharedPath, installId: name, ownsJournalEffects: () => true, keeper, clock, workPath,
     ...(o.convert === null ? {} : { convert: o.convert ?? conv.convert }),
     folders: async () => o.folders ?? [path.join(root, 'vdr')],
     ...(o.foldersNow ? { foldersNow: o.foldersNow } : {}),
@@ -144,6 +145,7 @@ export function pc(root: string, name: string, svc = new StandInService(), o: Pc
     },
     ...(o.atOnce ? { atOnce: o.atOnce } : {}),
     ...(o.index ? { index: wordIndex(local) } : {}),
+    ...(o.meaning ? { meaning: o.meaning } : {}),
     ...(o.stopping ? { stopping: o.stopping } : {}),
   });
   const work = () => (fs.existsSync(workPath) ? fs.readdirSync(workPath) : []);
@@ -159,9 +161,5 @@ export async function indexAll(office: ReturnType<typeof pc>, vdr: string, deal 
   await office.docs.settled(deal);
   return val(await office.docs.poll(deal));
 }
-/** the shared log of the PC called office, holding only these lines */
-export const keepLines = (root: string, lines: object[], dealId = 'd1') => {
-  fs.mkdirSync(path.join(root, 'shared'), { recursive: true });
-  const text = lines.map((l) => `${JSON.stringify(l)}\n`).join('');
-  fs.writeFileSync(path.join(root, 'shared', `docs-office-${dealId}.jsonl`), text);
-};
+/** Seed observations directly on the shared boundary. */
+export const keepLines = seedJournal;

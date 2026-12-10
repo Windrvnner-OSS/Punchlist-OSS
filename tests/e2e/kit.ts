@@ -58,7 +58,7 @@ export async function pcApp(root: string, name: string, o: {
     user: () => o.user ?? name, service: o.service, checklist: o.checklist ? () => o.checklist!() : undefined,
     // each PC has a gate of its own: a run a test leaves unanswered must not hold a place for the next test's PCs
     tuning: { width: 4, batch: o.batch ?? 10, gate: createGate({ max: () => control.limits.modelAtOnce }) },
-    timing: o.timing, inTouch: o.inTouch, now: o.now, clock: o.clock,
+    machine: () => name, timing: o.timing, inTouch: o.inTouch, now: o.now, clock: o.clock,
     settleMs: o.settleMs,
   });
   // These scripted services do not answer key-information reads. Hosted lookup tests use that service explicitly.

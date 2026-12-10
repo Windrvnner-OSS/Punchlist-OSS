@@ -327,3 +327,23 @@ it('returns a failure when the repository rejects a deal brief read', async () =
     ok: false, error: { kind: 'failed', message: 'Repository unavailable' },
   });
 });
+
+it.each(['memoGroups', 'memoSummary'])('does not return a memo with an uncommitted %s stage', async (stage) => {
+  const shared = new Mem();
+  const s = setup(by({ f_1: 'High', f_2: 'Low' }), undefined, shared, memRepo(clock), 'pc1',
+    () => ({ risks: [{ title: 'Yield', findings: ['f_1', 'f_2'] }] }));
+  await deal(s.repo);
+  await finding(s.repo, 'f_1', 'Yield');
+  await finding(s.repo, 'f_2', 'Notice');
+  const publish = shared.publishExclusiveBytes.bind(shared);
+  vi.spyOn(shared, 'publishExclusiveBytes').mockImplementation((name, bytes) => {
+    if (Buffer.from(bytes).includes(Buffer.from(`"${stage}":`))) {
+      throw Object.assign(new Error('Team folder is full'), { code: 'ENOSPC' });
+    }
+    publish(name, bytes);
+  });
+  const result = await s.ai.memo!('d1');
+  expect(result.ok).toBe(false);
+  expect(JSON.stringify(result)).toContain('Team folder is full');
+  if (stage === 'memoGroups') expect(s.sums).toHaveLength(0);
+});

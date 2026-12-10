@@ -11,7 +11,7 @@ it('follows a document indexed on a joining PC during the first round', async ()
   let holdLaptopJournal = false;
   const p = await pair({
     items: 40,
-    syncFile: (file, direction) => !(holdLaptopJournal && direction === 'ba' && file.startsWith('docs-')),
+    syncFile: (file, direction) => !(holdLaptopJournal && direction === 'ba' && file.startsWith('journal.')),
   });
   try {
     const laptopDue = () => logOf(p.sync.B, p.dealId).find((line) => line.due?.by === p.B.backend.installId);

@@ -1,4 +1,6 @@
 // @vitest-environment node
+import { holdSharedStage } from './sharedFolderAdapterKit';
+import { plantJournal } from './journalFixtures';
 import path from 'node:path';
 import { expect, it } from 'vitest';
 import { documentJournal, isGone } from '../../src/backend/documentJournal';
@@ -27,10 +29,10 @@ it('does not mark a peer arrival during a local append as already replayed', () 
   const clock = () => '2026-12-09T00:00:00Z';
   const shared = {
     ...disk,
-    append(name: string, text: string) {
-      disk.append(name, text);
+    publishExclusiveBytes(name: string, bytes: Uint8Array) {
+      disk.publishExclusiveBytes(name, bytes);
       const peer = { v: 1, pc: 'home', docId: 'peer', at: clock(), folder: '/deal', rel: 'Peer.pdf' };
-      disk.append('docs-home-deal.jsonl', JSON.stringify(peer) + '\n');
+      plantJournal(disk, 'deal', [peer]);
     },
   };
   const office = documentJournal({ shared, local: nodeFolder(path.join(tmp(), 'local')), installId: 'office', clock });
@@ -38,33 +40,38 @@ it('does not mark a peer arrival during a local append as already replayed', () 
   expect([...office.read('deal').docs.keys()].sort()).toEqual(['local', 'peer']);
 });
 
-it('keeps a shared observation when the local copy fails and restores it on restart', () => {
-  const shared = nodeFolder(path.join(tmp(), 'shared'));
+it('keeps a refused observation as an exact private draft across restart', () => {
+  const dir = path.join(tmp(), 'shared');
+  const disk = nodeFolder(dir);
   const local = nodeFolder(path.join(tmp(), 'local'));
-  const clock = () => '2026-12-09T00:00:00Z';
-  const options = { shared, local, installId: 'office', clock };
-  const office = documentJournal({
-    ...options,
-    local: { ...local, append: () => { throw new Error('ENOSPC'); } },
-  });
-  const doc = { docId: 'agreement', folder: '/deal', rel: 'Agreement.pdf' };
-  expect(() => office.append('deal', doc)).not.toThrow();
-  expect([...office.read('deal').docs.keys()]).toEqual(['agreement']);
-  const restarted = documentJournal(options);
-  expect(restarted.read('deal')).toEqual(office.read('deal'));
-  expect(local.read('docs-office-deal.jsonl')).toBe(shared.read('docs-office-deal.jsonl'));
+  const options = { shared: disk, local, installId: 'office', clock: () => '2026-12-09T00:00:00Z' };
+  const refusal = holdSharedStage(dir, 'ENOSPC');
+  const office = documentJournal(options);
+  const observation = { docId: 'agreement', folder: '/deal', rel: 'Agreement.pdf' };
+  expect(() => office.append('deal', observation)).toThrow('ENOSPC');
+  refusal.mockRestore();
+  expect(local.list().some((name) => name.startsWith('pending-save-'))).toBe(true);
+  expect(documentJournal({ ...options, shared: disk }).read('deal').docs.size).toBe(0);
+  expect(disk.list()).toEqual([]);
 });
 
-it('throws on a shared refusal without keeping the observation locally', () => {
-  const shared = nodeFolder(path.join(tmp(), 'shared'));
+it('replays an exact pending observation after restart without another append', () => {
+  const disk = nodeFolder(path.join(tmp(), 'shared'));
   const local = nodeFolder(path.join(tmp(), 'local'));
-  const office = documentJournal({
-    shared: { ...shared, append: () => { throw new Error('ENOSPC'); } },
-    local,
-    installId: 'office',
-    clock: () => '2026-12-09T00:00:00Z',
-  });
-  expect(() => office.append('deal', { docId: 'agreement', folder: '/deal', rel: 'Agreement.pdf' })).toThrow('ENOSPC');
-  expect(local.read('docs-office-deal.jsonl')).toBeNull();
+  let waiting = true;
+  const shared = {
+    ...disk,
+    readPublishedBytes(name: string) {
+      return waiting && name.startsWith('journal.') ? null : disk.readPublishedBytes(name);
+    },
+  };
+  const options = { shared, local, installId: 'office', clock: () => '2026-12-09T00:00:00Z' };
+  const office = documentJournal(options);
+  const observation = { docId: 'agreement', folder: '/deal', rel: 'Agreement.pdf', name: 'Agreement.pdf' };
+  expect(() => office.append('deal', observation)).toThrow('Checking delivery');
   expect(office.read('deal').docs.size).toBe(0);
+  waiting = false;
+  const recovered = documentJournal(options);
+  expect(recovered.read('deal').docs.get('agreement')).toMatchObject(observation);
+  expect(disk.list().filter((name) => name.startsWith('journal.'))).toHaveLength(1);
 });

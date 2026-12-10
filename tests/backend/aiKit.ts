@@ -156,6 +156,7 @@ function nodeAiFor({ svc, docs, keeper, usage, options }: {
     clock,
     newId: () => `01HZZZZZZZZZZZZZZZZ${String(nextId++).padStart(7, '0')}`,
     retry: { sleep: async () => {} },
+    local: new Mem(),
     ...options,
     repo,
   });
@@ -289,7 +290,7 @@ export function searching(
 }
 
 export function val<T>(result: { ok: boolean; value?: T }): T {
-  expect(result.ok).toBe(true);
+  expect(result.ok, JSON.stringify(result)).toBe(true);
   return result.value as T;
 }
 

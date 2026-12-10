@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { plantChecks } from './checkFixtures';
 // A first pass whose PCs have all gone, on a deal that has gained documents since, is taken over and finished like
 // any other left round, and the new documents are followed by a first pass in the same call.
 // Starting it afresh asked the model again about every item it had settled and could raise a second finding
@@ -41,7 +42,7 @@ function leftFirst(shared: Mem, items: Item[], docList: string[], settled: objec
     lines.push({ ...ghost, n: 9002 + i, run: docs, round: GHOST, docs: [docList[0]], ...line });
   }
   lines.push({ ...ghost, n: 9002 + lines.length, left: { round: GHOST, pc: 'ghost' } });
-  shared.append('checks-ghost-d1.jsonl', lines.map((l) => JSON.stringify(l)).join('\n') + '\n');
+  plantChecks(shared, lines.map((l) => JSON.stringify(l)).join('\n') + '\n');
 }
 
 /** the decommissioning item raises a finding; every other item is settled */

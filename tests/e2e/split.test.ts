@@ -7,7 +7,7 @@ import { control, SERVICE } from '../../src/control';
 import fs from 'node:fs';
 import {
   pair, aiOf, stallFreeClock, linesWritten as linesOf, roots, checks, turns, looked, logOf, roundsOf,
-  allEnded, until, FAST, type Pair,
+  allEnded, seedChecks, seedJoinedCheck, until, FAST, type Pair,
 } from './splitKit';
 import { SetFindingStatus, DeleteFinding } from '../../src/app/commands/findings';
 import { expectFirstPassLog, expectOpenRound } from './splitRoundLog';
@@ -156,6 +156,7 @@ describe('two PCs share a deal\'s checks', () => {
       expect(new Set(settled).size).toBe(settled.length);
       expect(settled).toContain(3);
       expect(r.written.length).toBe(1); expect(checks(p.svcB).length).toBe(0);
+      await p.A.backend.idle();
       expectFirstPassLog(logOf(p.sync.A, p.dealId), sampleOf(24));
     } finally { await p.close(); }
   }, 60000);
@@ -303,7 +304,7 @@ describe('two PCs share a deal\'s checks', () => {
         docList: ['doc_gone'], codeBase: 0, sample: SAMPLE, block: 10,
         pieces: [{ key: 'item:c1', text: 'x', reason: 'settled', stage: 'glance' }],
       };
-      fs.writeFileSync(`${p.sync.A}/checks-ghost-${p.dealId}.jsonl`, [{ ...ghost, n: 1, plan }, { ...ghost, n: 2, member: { round: plan.id, pc: 'ghost', label: 'Old laptop', epoch: 1, ok: true } }].map((l) => JSON.stringify(l)).join('\n') + '\n');
+      seedJoinedCheck(p, plan, ghost, 'Old laptop');
       // first seen now, it is given a lapse; then the PCs with the deal open write it off (that it is written off at once after a restart is pinned in tests/backend/rounds.test.ts)
       await until('the ghost round to be written off', () => { p.net.now(); return roundsOf(p.sync.A, p.dealId).get(plan.id)?.end?.kind === 'abandoned'; }, 10000);
       await new Promise((r) => setTimeout(r, 300));
@@ -554,8 +555,8 @@ describe('two PCs share a deal\'s checks', () => {
           && officeRounds[0].def.id === laptopRounds[0].def.id;
       });
       stuck = true; p.net.pause('ab'); down = true; await b;                                               // the office stops; the laptop's model service is away
-      await new Promise((r) => setTimeout(r, FAST.lapse! + FAST.giveUp!));                                // longer than both: the laptop has given up waiting, and the office has gone
-      expect(val(await p.B.backend.ai.checked!(p.dealId)).checking).toMatchObject({ away: true });
+      await until('the laptop to give up its foreground wait', async () =>
+        val(await p.B.backend.ai.checked!(p.dealId)).checking?.away === true, 30_000);
       const roundId = expectOpenRound(roundsOf(p.sync.B, p.dealId));
       down = false;
       await until('the laptop to finish the round',
@@ -619,7 +620,8 @@ describe('two PCs share a deal\'s checks', () => {
           key: 'item:c1', text: 'Clause 1 of the finance documents is in order', reason: 'new', stage: 'check',
         }],
       };
-      fs.appendFileSync(`${p.sync.A}/checks-${by}-${p.dealId}.jsonl`, [{ v: 1, at: new Date().toISOString(), n: 900, pc: by, plan }, { v: 1, at: new Date().toISOString(), n: 901, pc: by, left: { round: plan.id, pc: by } }].map((l) => JSON.stringify(l)).join('\n') + '\n');
+      const from = { v: 1, at: new Date().toISOString(), pc: by };
+      seedChecks(p, [{ ...from, n: 900, plan }, { ...from, n: 901, left: { round: plan.id, pc: by } }]);
       p.net.now();
       const started = aiOf(p.B).firstPass(p.dealId);
       await until('that round to end', () => { p.net.now(); return roundsOf(p.sync.B, p.dealId).get(plan.id)?.end?.kind === 'abandoned'; }, 30000);
@@ -805,7 +807,8 @@ describe('two PCs share a deal\'s checks', () => {
       let quick: string | undefined;
       await until('the check to be under way', () => { quick = [...roundsOf(p.sync.A, p.dealId).values()].find((x) => x.def.kind === 'quick' && !x.end)?.def.id; return !!quick && checks(p.svcA).length > 0; }, 15000);
       // as when the round stalls and is written off: an `abandoned` line for it
-      fs.writeFileSync(`${p.sync.A}/checks-ghost-${p.dealId}.jsonl`, JSON.stringify({ v: 1, at: new Date().toISOString(), n: 1e9, pc: 'ghost', abandoned: { round: quick } }) + '\n');
+      const from = { v: 1, at: new Date().toISOString(), n: 1e9, pc: 'ghost' };
+      seedChecks(p, [{ ...from, abandoned: { round: quick } }]);
       await until('the round to be written off', () => { p.net.now(); return roundsOf(p.sync.A, p.dealId).get(quick!)?.end?.kind === 'abandoned'; }, 10000); held = false; release();
       const r = await ask; expect(r.ok, r.ok ? '' : r.error.message).toBe(true);
       const ends = [...roundsOf(p.sync.A, p.dealId).values()].filter((x) => x.def.kind === 'quick').map((x) => [x.def.id === quick, x.end?.kind]);
@@ -912,7 +915,7 @@ describe('two PCs share a deal\'s checks', () => {
         docList: [d1], sample: SAMPLE, block: 10,
         pieces: p.list.items.map((it) => ({ key: `item:${it.id}`, text: it.text, reason: 'new', stage: 'check' })),
       };
-      fs.writeFileSync(`${p.sync.A}/checks-ghost-${p.dealId}.jsonl`, [{ ...ghost, n: 1, plan }, { ...ghost, n: 2, member: { round: plan.id, pc: 'ghost', label: 'Old laptop', epoch: 1, ok: true } }].map((l) => JSON.stringify(l)).join('\n') + '\n');
+      seedJoinedCheck(p, plan, ghost, 'Old laptop');
       await until('the left round to be finished', () => { p.net.now(); return roundsOf(p.sync.A, p.dealId).get(plan.id)?.end?.kind === 'done'; }, 15000);
       expect(logOf(p.sync.A, p.dealId).some((l) => l.due?.round === plan.id)).toBe(true);
       await until('a first pass to follow the other document', () => { p.net.now(); return logOf(p.sync.A, p.dealId).some((l) => l.done && (l.done.docs ?? []).length === 2); }, 15000);
@@ -928,7 +931,7 @@ describe('two PCs share a deal\'s checks', () => {
         docList: [d1], sample: SAMPLE, block: 10,
         pieces: p.list.items.map((it) => ({ key: `item:${it.id}`, text: it.text, reason: 'new', stage: 'check' })),
       };
-      fs.appendFileSync(`${p.sync.A}/checks-${me}-${p.dealId}.jsonl`, [{ ...was, n, plan }, { ...was, n: n + 1, member: { round: plan.id, pc: me, label: 'Office', epoch: 1, ok: true } }].map((l) => JSON.stringify(l)).join('\n') + '\n');
+      seedJoinedCheck(p, plan, was, 'Office', n);
       val(await aiOf(p.A).firstPass(p.dealId));
       await until('the round to be finished', () => { p.net.now(); return roundsOf(p.sync.A, p.dealId).get(plan.id)?.end?.kind === 'done'; }, 15000);
       expect(logOf(p.sync.A, p.dealId).some((l) => l.abandoned?.round === plan.id)).toBe(false);
@@ -948,10 +951,7 @@ describe('two PCs share a deal\'s checks', () => {
         id: 'r_00000000000000000000000000_first', kind: 'first', by: 'ghost', label: 'Old laptop', docs: 'x',
         docList: [d1], sample: SAMPLE, block: 10, pieces,
       };
-      const member = { round: plan.id, pc: 'ghost', label: 'Old laptop', epoch: 1, ok: true };
-      const lines = [{ ...ghost, n: 1, plan }, { ...ghost, n: 2, member }];
-      const file = `${p.sync.A}/checks-ghost-${p.dealId}.jsonl`;
-      fs.writeFileSync(file, lines.map((l) => JSON.stringify(l)).join('\n') + '\n');
+      seedJoinedCheck(p, plan, ghost, 'Old laptop');
       const left = () => roundsOf(p.sync.A, p.dealId).get(plan.id);
       await until('the left pass to be finished', () => { p.net.now(); return left()?.end?.kind === 'done'; }, 15000);
       expect(left()?.members.has(p.A.backend.installId)).toBe(true);

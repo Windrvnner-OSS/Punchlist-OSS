@@ -1,11 +1,13 @@
 import { serves, type RoundKind } from '../domain/checkRounds';
 import type { CheckState } from '../ports';
+import { CheckDeliveryNotices } from './checkDelivery';
 import type { Store } from './store';
 
 type ManualKind = Exclude<RoundKind, 'first'>;
 type Completed = { kind: ManualKind };
 
 export class CheckPolling {
+  readonly delivery = new CheckDeliveryNotices();
   private readonly pending = new Map<string, Promise<void>>();
   private readonly running = new Map<string, ManualKind>();
   private readonly completed = new Map<string, Completed>();

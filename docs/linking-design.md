@@ -38,7 +38,10 @@ Built: a copied install is detected and stops writing. A departure reported by a
 earlier sightings of that place. If only an idle PC ever saw a deleted file, it stays listed as only on another
 PC until that PC reads again. It is not usable or citable elsewhere. The rest of this section is not built.
 
-Each PC writes three kinds of file for each deal: `docs-<pc>-<deal>-<nnnn>.jsonl` (the app's notes on the deal's documents), `checks-<pc>-<deal>-<nnnn>.jsonl` (check results, called the check log), and `rooms-<pc>-<deal>-<nnnn>.jsonl` (sets of documents present, section 7). These files hold notes about the documents, not the documents themselves. Records themselves are shared through the separate per-PC change files (`src/backend/logRepository.ts`).
+Document observations and check results live in the deal's sealed journal and check saves, respectively. An attachment
+observation also carries its exact bytes. This design uses those observations together with room records
+(`rooms-<pc>-<deal>-<nnnn>.jsonl`, section 7). Deal records themselves are shared through the separate per-PC change
+files (`src/backend/logRepository.ts`).
 
 - **Identity by content:** a line is known by the sha-256 of its exact text (`key`).
   - The same line seen twice, in a file and a conflict copy, counts once.

@@ -1,12 +1,15 @@
 // @vitest-environment node
 // Looking at an indexed deal's folders again: a listing compared with the last run's, at deal scale, and what a
 // folder that cannot be reached does (nothing).
+import { journalText } from './journalFixtures';
+import { readSealedSave, sealedPayload } from '../../src/backend/sealedSave';
 import { describe, it, expect, afterAll } from 'vitest';
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
 import { nodeDocuments, walk } from '../../src/backend/documents';
 import { nodeFolder } from '../../src/backend/nodeFolder';
 import { StoreKeeper } from '../../src/backend/storeKeeper';
 import { StandInService } from '../../src/backend/service';
+import { putQuarterlyReports } from './folderLookScale';
 import { bar } from './barFolders';
 
 const made: string[] = []; afterAll(() => { for (const d of made) fs.rmSync(d, { recursive: true, force: true }); });
@@ -36,24 +39,6 @@ const folder = (p: string) => ({ path: p, label: path.basename(p), files: 0, siz
 const val = <T,>(r: { ok: boolean; value?: T }) => { expect(r.ok).toBe(true); return r.value as T; };
 const names = (docs: any) => (docs.records('d1') as { rel: string }[]).map((r) => r.rel).sort();
 
-/** Twenty facilities, five report types, and five years of quarterly reports. */
-function putQuarterlyReports(room: string) {
-  const reports = [
-    'Capital Expenditure', 'Liquidity Forecast', 'Maintenance Reserve', 'Insurance Claims', 'Debt Service',
-  ];
-  for (let year = 2022; year <= 2026; year++) {
-    for (let quarter = 1; quarter <= 4; quarter++) {
-      for (let facility = 1; facility <= 20; facility++) {
-        const period = `Q${quarter} ${year}`;
-        for (const report of reports) {
-          const rel = `Finance/Facility ${facility}/${report} - ${period}.csv`;
-          const row = `${report},Facility ${facility},${period},${facility * 12000}\n`;
-          put(room, rel, `Report,Facility,Period,Amount\n${row}`);
-        }
-      }
-    }
-  }
-}
 /** how many files were opened in the data room: listing a folder opens none */
 function opened(vdr: string) {
   const realStream = fs.createReadStream, realOpen = fs.openSync; const n = { count: 0 };
@@ -70,13 +55,13 @@ describe('looking at an indexed deal’s folders again', () => {
     const dayMs = 86_400_000;
     const clockDifference = 20 * 60_000;
     const rel = 'Finance/Facility 1/Liquidity Forecast - Q1 2022.csv';
-    putQuarterlyReports(room);
+    putQuarterlyReports(room, put);
     fs.cpSync(room, copy, { recursive: true });
     const office = pc(root, { id: 'office' });
     const laptop = pc(root, { id: 'laptop' });
     const versions = (computer: ReturnType<typeof pc>) =>
       computer.docs.records('d1').filter((record) => record.rel === rel).map((record) => record.docId);
-    const officeLines = () => (office.shared.read('docs-office-d1.jsonl') ?? '').trimEnd().split('\n').length;
+    const officeLines = () => journalText(root, 'office').trimEnd().split('\n').length;
     // Use exact 24-hour intervals to exercise the folder-read heartbeat boundary.
     freezeClock = true;
     try {
@@ -141,30 +126,31 @@ describe('looking at an indexed deal’s folders again', () => {
     const office = pc(root, { folders: () => [stable, changing] });
     val(await office.docs.index('d1', [folder(stable), folder(changing)]));
     await office.docs.settled('d1');
-    const stableReads = () => (office.shared.read('docs-A-d1.jsonl') ?? '').trimEnd().split('\n')
+    const stableReads = () => journalText(root, 'A').trimEnd().split('\n')
       .filter((line) => JSON.parse(line).read === stable).length;
-    const append = office.shared.append;
+    const publish = office.shared.publishExclusiveBytes;
     try {
       skew = 86_400_001;
       put(changing, 'Receivables.csv', csv('Receivables aging'));
-      office.shared.append = (name, line) => {
-        if (JSON.parse(line).read === stable) {
+      office.shared.publishExclusiveBytes = (name, bytes) => {
+        const line = sealedPayload(readSealedSave(bytes)).toString();
+        if (name.startsWith('journal.') && JSON.parse(line).read === stable) {
           throw Object.assign(new Error('Temporarily locked'), { code: 'EBUSY' });
         }
-        append(name, line);
+        publish(name, bytes);
       };
       expect(val(await office.docs.freshen!('d1'))).toBe('running');
       await office.docs.settled('d1');
       expect(names(office.docs)).toContain('Receivables.csv');
       expect(stableReads()).toBe(1);
 
-      office.shared.append = append;
+      office.shared.publishExclusiveBytes = publish;
       expect(val(await office.docs.freshen!('d1'))).toBe('same');
       expect(stableReads()).toBe(2);
       expect(val(await office.docs.freshen!('d1'))).toBe('same');
       expect(stableReads()).toBe(2);
     } finally {
-      office.shared.append = append;
+      office.shared.publishExclusiveBytes = publish;
       skew = 0;
     }
   });
@@ -177,7 +163,7 @@ describe('looking at an indexed deal’s folders again', () => {
     val(await x.docs.index('d1', [folder(vdr)])); await x.docs.settled('d1');
     expect(names(x.docs)).toHaveLength(3000); expect(x.indexed).toEqual(['d1']);
 
-    const lines = () => x.shared.read('docs-A-d1.jsonl')?.length ?? 0; const before = lines();
+    const lines = () => journalText(root, 'A').length; const before = lines();
     let spy = opened(vdr); const t0 = Date.now();
     try { expect(val(await x.docs.freshen!('d1'))).toBe('same'); } finally { spy.restore(); }
     const ms = Date.now() - t0;
@@ -201,7 +187,7 @@ describe('looking at an indexed deal’s folders again', () => {
   it('a data room that cannot be reached, or only in part, starts nothing and takes nothing away; once it is back, what changed meanwhile is read', async () => {
     const root = tmp(); const vdr = path.join(root, 'vdr'); for (let i = 0; i < 200; i++) put(vdr, `${i % 4}/f${i}.csv`, csv(i));
     const x = pc(root); val(await x.docs.index('d1', [folder(vdr)])); await x.docs.settled('d1');
-    const lines = () => x.shared.read('docs-A-d1.jsonl') ?? ''; const before = lines();
+    const lines = () => journalText(root, 'A'); const before = lines();
     // the drive drops: the folder is not there
     fs.renameSync(vdr, `${vdr}-away`);
     expect(val(await x.docs.freshen!('d1'))).toBe('same'); expect(lines()).toBe(before); expect(names(x.docs)).toHaveLength(200);
@@ -367,7 +353,7 @@ describe('looking at an indexed deal’s folders again', () => {
     try {
       const office = pc(root, { id: 'office' }); val(await office.docs.index('d1', [folder(vdr)])); await office.docs.settled('d1');
       who = 'laptop'; const laptop = pc(root, { id: 'laptop' }); val(await laptop.docs.index('d1', [folder(vdr)])); await laptop.docs.settled('d1');
-      const lines = () => fs.readdirSync(path.join(root, 'shared')).filter((n) => n.startsWith('docs-')).reduce((a, n) => a + fs.readFileSync(path.join(root, 'shared', n), 'utf8').split('\n').length, 0);
+      const lines = () => journalText(root).length;
       // the laptop read after the office said, so took the office's in; the office takes the laptop's in at its next look, once
       who = 'office'; expect(val(await office.docs.freshen!('d1'))).toBe('running'); await office.docs.settled('d1');
       const before = lines();

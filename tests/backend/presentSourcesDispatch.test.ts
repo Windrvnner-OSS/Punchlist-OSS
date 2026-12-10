@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { nodeFolder } from '../../src/backend/nodeFolder';
 import fs from 'node:fs';
 import path from 'node:path';
 import { expect, it } from 'vitest';
@@ -98,13 +99,16 @@ it('keeps a deep-check finding unchecked when the only document disappears on re
     return '{"text":"No other documents.","sources":[]}';
   });
   (svc as { converse?: unknown }).converse = undefined;
-  const { docs, keeper, shared } = pc(root, 'office', svc);
+  const { docs, keeper, local } = pc(root, 'office', svc);
   const repo = memRepo();
   await deal(repo);
   await finding(repo, 'f_1', 'Contract terms differ', {
     sources: [{ docId: record.docId, doc: record.name, loc: 'p. 1' }],
   });
-  const ai = nodeAi({ docs, keeper, shared, service: svc, repo, turns: 1, retry: { sleep: async () => {} } });
+  const ai = nodeAi({
+    docs, keeper, shared: nodeFolder(path.join(root, 'shared')), local,
+    service: svc, repo, turns: 1, retry: { sleep: async () => {} },
+  });
   try {
     const result = val(await ai.checkAll({ dealId: 'd1', deep: true }));
     expect(checkedFiles).toEqual([[expect.stringContaining(record.name)]]);
@@ -182,8 +186,7 @@ it('does not send a draft read again when its evidence disappears during the fir
 }, processTimeout);
 
 it('does not judge an arrival’s impact on a retry with no arrival left', async () => {
-  const { root, room, records: [earlier, arrival] } = roomAtScale(['Earlier.pdf', 'Arrival.pdf'], 2);
-  keepLines(root, [earlier]);
+  const { root, room, records: [earlier, arrival] } = roomAtScale(['Earlier.pdf', 'Arrival.pdf'], 2, 1);
   let arrivals = 0;
   const svc = new StandInService((call) => {
     const { prompt } = call;
@@ -203,17 +206,20 @@ it('does not judge an arrival’s impact on a retry with no arrival left', async
     return '{"summary":"The agreement.","keywords":["terms"]}';
   });
   (svc as { converse?: unknown }).converse = undefined;
-  const { docs, keeper, shared } = pc(root, 'office', svc);
+  const { docs, keeper, local } = pc(root, 'office', svc);
   const repo = memRepo();
   await deal(repo);
   const checklist = () => ({ broad: [{ id: 'c1', text: 'Confirm the contract terms.' }], product: [], sector: [] });
-  const ai = nodeAi({ docs, keeper, shared, service: svc, repo, checklist, retry: { sleep: async () => {} } });
+  const ai = nodeAi({
+    docs, keeper, shared: nodeFolder(path.join(root, 'shared')), local,
+    service: svc, repo, checklist, retry: { sleep: async () => {} },
+  });
   try {
     val(await ai.firstPass('d1'));
     await finding(repo, 'f_1', 'Contract terms differ', {
       sources: [{ docId: earlier.docId, doc: earlier.name, loc: 'p. 1' }],
     });
-    keepLines(root, [earlier, arrival]);
+    keepLines(root, [arrival]);
     const result = val(await ai.firstPass('d1'));
     expect(arrivals).toBe(1);
     expect(result.marked).toEqual([]);
@@ -257,11 +263,14 @@ it('does not settle a checklist item on a retry with no source left', async () =
     return JSON.stringify({ items: items.map(({ tag }) => ({ id: tag, result: 'ok', where: [cite] })) });
   });
   (svc as { converse?: unknown }).converse = undefined;
-  const { docs, keeper, shared } = pc(root, 'office', svc);
+  const { docs, keeper, local } = pc(root, 'office', svc);
   const repo = memRepo();
   await deal(repo);
   const checklist = () => ({ broad: [{ id: 'c1', text: 'Confirm the contract.' }], product: [], sector: [] });
-  const ai = nodeAi({ docs, keeper, shared, service: svc, repo, checklist, retry: { sleep: async () => {} } });
+  const ai = nodeAi({
+    docs, keeper, shared: nodeFolder(path.join(root, 'shared')), local,
+    service: svc, repo, checklist, retry: { sleep: async () => {} },
+  });
   try {
     val(await ai.firstPass('d1'));
     const [item] = val(await ai.checklist('d1'));

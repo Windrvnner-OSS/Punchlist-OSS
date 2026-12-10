@@ -18,8 +18,9 @@ export { classifyPlacement } from './sharedSavePlacement';
 
 type PublishedFolder = Pick<ReturnType<typeof nodeFolder>,
   'list' | 'publishExclusiveBytes' | 'readPublishedBytes' | 'removeDurable' |
-  'retryWriterFlush' | 'releaseWriterFlush'>;
+  'retryWriterFlush' | 'releaseWriterFlush' | 'listingHint'>;
 
+type StreamSelection = Pick<SealedSave, 'kind' | 'scope'>;
 type RecoveryTrigger = 'fresh' | 'explicit' | 'poll';
 type Outcome = { status: 'committed' | 'pending' | 'refused'; save: PendingSave; error?: unknown };
 
@@ -37,11 +38,12 @@ export class SharedFolderAdapter {
     private readonly pending: PendingSaves,
     ownsEffects: (save: PendingSave) => boolean = () => false,
     private readonly cache?: VerifiedSaveCache,
+    private readonly selection?: StreamSelection,
   ) {
     this.effects = new SharedSaveEffects(pending, ownsEffects,
       (name, bytes) => this.folder.publishExclusiveBytes(name, bytes),
       (name, bytes) => this.inspect(name, bytes),
-      (name, bytes) => this.hasExactProof(name, bytes));
+      (save) => this.hasEffectProof(save));
   }
 
   /** Probe only this filesystem boundary. A sync client has not acknowledged peer delivery. */
@@ -84,13 +86,18 @@ export class SharedFolderAdapter {
   save(sealed: SealedSave): Outcome {
     const { save: saved, applied } = this.pending.freezeForAttempt(readSealedSave(sealed.bytes));
     if (saved.retiredDigest) return { status: 'committed', save: saved };
-    return this.resolve(saved, applied ? 'fresh' : 'explicit');
+    return this.trackPlacement(this.resolve(saved, applied ? 'fresh' : 'explicit'));
   }
 
   checkNow(id: string): Outcome {
     const saved = this.pending.get(id);
     if (!saved) throw new Error(`Missing recovery save ${id}`);
-    return this.resolve(saved);
+    return this.trackPlacement(this.resolve(saved));
+  }
+
+  private trackPlacement(outcome: Outcome) {
+    if (outcome.status !== 'committed') this.blockedOnPoll.add(outcome.save.target);
+    return outcome;
   }
 
   private resolve(
@@ -187,19 +194,20 @@ export class SharedFolderAdapter {
       this.evidence.set('', { name: '', error: combineErrors('Listing recovery copies', cause, error) });
       return null;
     }
+    const name = this.exactAlias(saved, names, blocked);
+    return name ? this.commit({ ...saved, proof: name, unflushedTargets: blocked }) : null;
+  }
+
+  private exactAlias(saved: PendingSave, names: string[], blocked: string[]) {
     for (const name of names) {
       const parsed = parsePublishedName(name);
       if (name === saved.target || parsed?.digest !== saved.sealed.sealedDigest || parsed.kind !== saved.sealed.kind) {
         continue;
       }
       if (blocked.includes(publishedName(saved.sealed, parsed.physicalId))) continue;
-      const proof = this.inspect(name, saved.sealed.bytes);
-      if (proof.kind === 'exact') {
-        return this.commit({ ...saved, proof: name, unflushedTargets: blocked });
-      }
-      if (proof.error) this.evidence.set(name, { name, error: proof.error });
+      if (this.hasExactProof(name, saved.sealed.bytes)) return name;
     }
-    return null;
+    return undefined;
   }
 
   private retryFresh(saved: PendingSave, cause: unknown, ambiguous: boolean): Outcome {
@@ -313,6 +321,13 @@ export class SharedFolderAdapter {
     return this.effects.effectStatus(id, effect);
   }
 
+  /** A sync rename can move saved bytes, but only a fresh exact readback can authorize the job. */
+  private hasEffectProof(saved: PendingSave): boolean {
+    if (this.hasExactProof(saved.proof ?? saved.target, saved.sealed.bytes)) return true;
+    const names = this.listNames();
+    return names !== null && this.exactAlias(saved, names, unflushedTargets(saved)) !== undefined;
+  }
+
   private hasExactProof(name: string, wanted: Buffer): boolean {
     const proof = this.inspect(name, wanted);
     if (proof.error) this.evidence.set(name, { name, error: proof.error });
@@ -342,7 +357,9 @@ export class SharedFolderAdapter {
     try {
       this.hydrated = true;
       for (const entry of this.cache.load()) {
-        if ('save' in entry) this.history.remember(entry.save);
+        if ('save' in entry) {
+          if (this.accepts(entry.save)) this.history.remember(entry.save);
+        }
         else {
           this.hydrated = false;
           this.evidence.set(`cache-read:${entry.name}`, entry);
@@ -386,28 +403,37 @@ export class SharedFolderAdapter {
     const recovery = this.recoverPending();
     this.blockedOnPoll = recovery.blocked;
     const names = this.listNames();
-    if (names === null) return this.view(true);
-    const incomplete = this.history.scan(names, {
+    if (names === null) return this.view(true, recovery.drafts);
+    const selection = this.selection;
+    const candidates = selection ? names.filter((name) => name.startsWith(`${selection.kind}.`)) : names;
+    const incomplete = this.history.scan(candidates, {
       blocked: recovery.blocked,
       read: (name) => this.folder.readPublishedBytes(name),
       evidence: this.evidence,
       onVerified: (sealed) => this.remember(sealed),
     });
     this.keepCache();
-    return this.view(incomplete || recovery.incomplete);
+    return this.view(incomplete || recovery.incomplete, recovery.drafts);
   }
 
   private recoverPending() {
     const blocked = new Set<string>();
+    const drafts: PendingSave[] = [];
     let incomplete = false;
     let listed: string[] | undefined;
     const list = () => listed ??= this.folder.list();
     for (const save of this.savesOnPoll()) {
       const result = this.resolveOnPoll(save, list);
       for (const name of unflushedTargets(result.save)) blocked.add(name);
+      if (result.status !== 'committed') {
+        // Recovery owns this path. Do not reinterpret its partial bytes as a separate peer read fault.
+        blocked.add(result.save.target);
+        this.evidence.delete(result.save.target);
+        drafts.push(result.save);
+      }
       incomplete ||= result.status !== 'committed';
     }
-    return { blocked, incomplete };
+    return { blocked, drafts, incomplete };
   }
 
   private resolveOnPoll(save: PendingSave, list: () => string[]): Outcome {
@@ -433,8 +459,14 @@ export class SharedFolderAdapter {
     }
   }
 
+  private accepts(sealed: SealedSave) {
+    return !this.selection || (sealed.kind === this.selection.kind && sealed.scope === this.selection.scope);
+  }
+
   private remember(sealed: SealedSave): void {
-    if (this.history.remember(sealed) && this.cache) this.cacheWrites.set(sealed.sealedDigest, sealed);
+    if (this.accepts(sealed) && this.history.remember(sealed) && this.cache) {
+      this.cacheWrites.set(sealed.sealedDigest, sealed);
+    }
   }
 
   /** A recovery outcome already belongs to the save's delivery status, not the history read. */
@@ -442,7 +474,7 @@ export class SharedFolderAdapter {
     return [...this.evidence].filter(([key]) => !key.startsWith('recovery:')).map(([, evidence]) => evidence);
   }
 
-  private view(incomplete: boolean) {
-    return { ...this.history.project(), evidence: [...this.evidence.values()], incomplete };
+  private view(incomplete: boolean, drafts: PendingSave[]) {
+    return { ...this.history.project(), drafts, evidence: [...this.evidence.values()], incomplete };
   }
 }

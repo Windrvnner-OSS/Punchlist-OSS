@@ -1,3 +1,4 @@
+import { plantChecks } from './checkFixtures';
 // A check whose PCs have all gone is finished by a PC that holds its documents: by Check again, and by the
 // background look over deals once this PC has indexed the deal. Rounds are read back from the shared folder.
 import { describe, it, expect, vi } from 'vitest';
@@ -23,7 +24,13 @@ function leftRound(shared: Mem, kind: 'deep' | 'quick', docList: string[]) {
     id, kind, by: 'ghost', label: 'Old laptop', docs: 'x', docList, sample: SAMPLE, block: 10,
     pieces: LIST.broad.map((it) => ({ key: `item:${it.id}`, text: it.text, reason: 'settled', stage: 'check' })),
   };
-  shared.append('checks-ghost-d1.jsonl', [{ v: 1, at, n: 9000, pc: 'ghost', plan }, { v: 1, at, n: 9001, pc: 'ghost', member: { round: id, pc: 'ghost', epoch: 1, ok: true } }, { v: 1, at, n: 9002, pc: 'ghost', left: { round: id, pc: 'ghost' } }].map((l) => JSON.stringify(l)).join('\n') + '\n');
+  const from = { v: 1, at, pc: 'ghost' };
+  const rows = [
+    { ...from, n: 9000, plan },
+    { ...from, n: 9001, member: { round: id, pc: 'ghost', epoch: 1, ok: true } },
+    { ...from, n: 9002, left: { round: id, pc: 'ghost' } },
+  ];
+  plantChecks(shared, rows.map((row) => JSON.stringify(row)).join('\n'));
   return id;
 }
 

@@ -1,3 +1,4 @@
+import { plantChecks } from './checkFixtures';
 // The stand-ins for the review-*.test.ts files: the same ones ai.test.ts uses, cut down.
 import { quotedCell, quotedPage } from './citedReplyKit';
 import { expect } from 'vitest';
@@ -22,7 +23,7 @@ export function seedCheckBaseline<Item extends { id: string; text: string }>(
     item: item.id, text: item.text, result: 'ok',
     where: sourcesFor(item).map((record) => ({ docId: record.docId, loc: 'p. 1' })),
   }));
-  shared.write('checks-pc-d1.jsonl', rows.map((row) => JSON.stringify(row)).join('\n') + '\n');
+  plantChecks(shared, rows.map((row) => JSON.stringify(row)).join('\n') + '\n');
 }
 
 /** A disk that fills part way through a write: `tear` keeps that many characters of the next append, then throws. */
@@ -345,7 +346,12 @@ export function setup(script: Hook, recs: Record<string, DocRecord[]>, more: Set
     ...(pageText ? { pageText } : {}),
     ...(describes ? { describe: (d: string, id: string, r: { summary: string; keywords: string[] }) => { recs[d] = recs[d].map((x) => (x.docId !== id || x.summary !== undefined ? x : { ...x, ...r })); } } : {}) };
   const repo = options.repo ?? memRepo(clock); let n = 0;
-  const ai = nodeAi({ service: svc, docs, keeper, usage: (e) => usage.push(e), clock, newId: () => `01HZZZZZZZZZZZZZZZZ${String(n++).padStart(7, '0')}`, retry: { sleep: async () => {} }, ...options, repo });
+  const ai = nodeAi({
+    service: svc, docs, keeper, usage: (e) => usage.push(e), clock,
+    newId: () => `01HZZZZZZZZZZZZZZZZ${String(n++).padStart(7, '0')}`,
+    retry: { sleep: async () => {} }, local: new Mem(),
+    checkInstall: { id: options.installId ?? 'local', owns: () => true }, ...options, repo,
+  });
   return {
     ai, svc, all, calls, agentCalls, earlierCalls, fixCalls, affectCalls, verifyCalls, hearCalls,
     describeCalls, usage, repo, recs,
@@ -371,10 +377,7 @@ export async function finding(repo: Repository, id: string, title: string, extra
   body: ['As written. [^1]'], sources: [], ...extra }, expectedRev: null }], index: { dealId: 'd1',
   add: [{ kind: 'finding', id }] } })); }
 export async function question(repo: Repository, id: string, n: number, text: string, response: string, extra: object = {}) { val(await repo.transaction({ writes: [{ kind: 'question', id, data: { id, dealId: 'd1', n, text, response, ...extra }, expectedRev: null }], index: { dealId: 'd1', add: [{ kind: 'question', id }] } })); }
-/** What the checks file says, by item. */
-export const checkLines = (shared: { files: ReadonlyMap<string, string> }) => [...shared.files]
-  .filter(([name]) => name.startsWith('checks-'))
-  .flatMap(([, text]) => text.trim().split('\n').filter(Boolean).map((line) => JSON.parse(line)));
+export { checkLines } from './checkFixtures';
 /** the items a per-item pick was asked about, each by its id (#1162), and what it was asked with */
 export const thingsAsked = (c: Call) => {
   const asked = c.prompt.split('Which of them should be read for each of these?')[1].split('\n\nFor each, choose')[0];

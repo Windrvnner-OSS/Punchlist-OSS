@@ -104,7 +104,9 @@ import type { DocRecord, Review } from './documents';
 import { unreadableMark } from './placeTimes';
 import { keepFamiliesTogether, statedOf } from './draftOrder';
 import type { Folder } from './logRepository';
-import { appendOwn, dealFiles, healOwn, wholeLines } from './ownFile';
+import { checkCompletionEffects, type CheckCompletionJobs } from './checkCompletionEffects';
+import { CheckStreams } from './checkStream';
+import type { ConversationFolders } from './conversationDelivery';
 import { createHash } from 'node:crypto';
 import { expected, whenSettled, chained } from '../domain/errors';
 import { noted, notedUnless } from '../ports/errorNotes';
@@ -182,7 +184,7 @@ import {
 import { KEY_INFORMATION, keyInformationReader, readReplyCheck, readSystem } from './keyInformation';
 import {
   view, openRounds, serves, coversEverything, factsOf, finishedAt, need, undone, blockOf, unitOf, owner,
-  findingIdFor, docsHash, isItem, parseCheckLine, roundsEndedBy,
+  findingIdFor, docsHash, isItem,
   itemOf, findingOf, counts, Observer,
   type View, type RoundState, type RoundKind, type RoundDef, type Piece, type RLine, type PieceFacts, type LookedItem,
 } from './rounds';
@@ -195,7 +197,7 @@ import {
   type LookDocuments, type OwnReader, type Seen,
 } from './ownReads';
 import { awayReason, closedWhy, heldCheckGroup, isAway } from './checkAway';
-import { PunchlistFolderFault, punchlistJournal } from './punchlistFolderFault';
+import { PunchlistFolderFault } from './punchlistFolderFault';
 import { retrier, type RetryOptions } from './retry';
 import { asData, asRecord, asRecords, TRANSCRIPT_PREFIX, withDataRule } from './documentData';
 import { earlierQuestionSearch } from './earlierQuestionSearch';
@@ -226,6 +228,7 @@ export interface Checklist { broad: ChecklistItem[]; product: ChecklistItem[]; s
 
 /** what the runners need of the document service */
 export interface AiDocs {
+  journalDelivery?: import('../ports').DocumentService['journalDelivery'];
   goneRecords?(dealId: string): DocRecord[];
   records(dealId: string): DocRecord[];
   sightedForModel?(dealId: string, docIds: readonly string[]): ReadonlySet<string>;
@@ -278,9 +281,11 @@ export interface AiOptions {
   /** The deal's checklist, in its four layers. Without it the first pass checks nothing and there are no gaps. */
   checklist?: (deal: { id: string; name: string; product: string; sector: string } & Record<string, unknown>) => Checklist | Promise<Checklist>;
   /** where the outcome of each checklist item is kept, so that every PC on the deal shows the same gaps; in memory without it */
-  shared?: Pick<Folder, 'list' | 'read' | 'append'> & Partial<Pick<Folder, 'size'>>;
-  /** this PC's own folder: a copy of its check log is kept there, so lines the sync client loses can be put back */
-  local?: Folder;
+  shared?: ConversationFolders['shared'];
+  checkBinding?: string;
+  checkInstall?: ConversationFolders['install'];
+  /** this PC's own folder for usage and private check recovery */
+  local?: Folder & ConversationFolders['local'];
   installId?: string;
   /** this PC's name as the others see it, said beside the work it has claimed (see `claim`) */
   label?: string;
@@ -421,6 +426,7 @@ type Outcome = 'ok' | 'finding' | 'gap' | 'unsettled';
  * whatever the clock on the PC that wrote it says.
  */
 interface CheckLine extends RLine, MemoLine {
+  completionJobs?: CheckCompletionJobs;
   v: 1;
   at: string;
   item?: string;
@@ -2333,7 +2339,6 @@ export function nodeAi(o: AiOptions) {
   }
 
   // ── the checklist and what the first pass made of each item ──────────────────────────────────────────────────────────
-  const held = new Map<string, string>();                                       // the results, when there is no shared folder to keep them in
   type CheckContext = { deal: DealContext; list: ChecklistItem[] };
   const runContext = new Map<string, CheckContext>();
   /** Keep the starting checklist and its parties together during a foreground check (#1739). */
@@ -2347,87 +2352,36 @@ export function nodeAi(o: AiOptions) {
       else runContext.delete(dealId);
     }
   }
-  const checkLog = o.shared && punchlistJournal(o.shared);
-  const checksName = (dealId: string) => `checks-${o.installId ?? 'local'}-${dealId}.jsonl`;
-  /**
-   * One cached reader per deal (docs/architecture.md, Checks, and how PCs share them): a file whose size has not changed is not read; one that has
-   * grown is parsed only from where the last read stopped. A file that has shrunk, or whose last read did not stop at
-   * the end of a line (as after the sync client put back an older copy and the lines were healed), is read whole again,
-   * and with it the deal's whole log, so nothing is lost or counted twice.
-   */
-  const readers = new Map<string, ReturnType<typeof freshReader>>();
-  /** what a reader keeps of each line it has read: a hash, not the line, which could hold the whole text of the file */
-  const lineKey = (l: string) => createHash('sha256').update(l).digest('base64');
-  const freshReader = () => ({
-    files: new Map<string, { len: number; bytes: number }>(),
-    rows: [] as { l: CheckLine; i: number }[],
-    once: new Set<string>(),
-    ended: new Set<string>(),                      // the rounds a `done` or `abandoned` line has ended
-    next: 0,
+  if (o.shared && !o.local) throw new Error('A shared check stream requires a private recovery folder');
+  const checkFolders = o.shared && o.local
+    ? { shared: o.shared, local: o.local, binding: o.checkBinding ?? '', install: o.checkInstall } : undefined;
+  const checkPc = o.checkInstall?.id ?? o.installId ?? 'local';
+  const completionEffects = checkCompletionEffects({
+    installId: checkPc,
+    later: (work) => later(work),
+    ready: () => !closing && !o.stopping?.aborted,
+    reports: reportsSoon,
+    responses: async (dealId, findings) => {
+      const result = await (findings ? entries.responsesAbout({ dealId, findings }) : entries.responses(dealId));
+      if (!result.ok) throw chained('Completing the round response job', result.error);
+      return { kind: 'applied' };
+    },
   });
-  /** every line written about a deal's checklist, by any PC, oldest first */
-  async function lines(dealId: string): Promise<CheckLine[]> {
-    const r = await readLog(dealId);
-    seen.set(dealId, r.rows.reduce((top, x) => Math.max(top, x.l.n ?? 0), seen.get(dealId) ?? 0));
-    return orderedLines(r);
-  }
-  function orderedLines(reader: ReturnType<typeof freshReader>): CheckLine[] {
-    const byAt = (x: CheckLine, y: CheckLine) => (x.at < y.at ? -1 : x.at > y.at ? 1 : 0);
-    return [...reader.rows]
-      .sort((x, y) => (x.l.n ?? 0) - (y.l.n ?? 0) || byAt(x.l, y.l) || x.i - y.i)
-      .map((x) => x.l);
-  }
-  /** reads what is new in the deal's log files into its reader: the lines in the order they were read */
-  async function readLog(dealId: string) {
-    if (checkLog?.size) healOwn(checkLog as Pick<Folder, 'append' | 'read' | 'size'>, o.local, checksName(dealId));
-    let r = readers.get(dealId) ?? freshReader(); readers.set(dealId, r);
-    // a line in a file and in a conflict copy of it counts once
-    const take = (text: string, from = 0) => {
-      for (const row of wholeLines(text, from, r.once, lineKey)) {
-        if (!row.trim()) continue;
-        const l = parseCheckLine(row) as CheckLine | undefined;
-        if (!l) continue;
-        r.rows.push({ l, i: r.next++ });
-        for (const id of roundsEndedBy(l)) r.ended.add(id);
-      }
-    };
-    if (!checkLog) {
-      // the held log only grows: read what is new in it, not the whole of it again at every read (#2009)
-      const name = checksName(dealId);
-      const text = held.get(name) ?? '';
-      take(text, r.files.get(name)?.len ?? 0);
-      r.files.set(name, { len: text.length, bytes: -1 });
-    }
-    else {
-      // each PC's own, and any conflict copy, whose lines are read like any other
-      const names = dealFiles(await checkLog.list(), 'checks', dealId);
-      for (let pass = 0; pass < 2; pass++) {
-        let whole = [...r.files.keys()].some((n) => !names.includes(n));          // a file gone (a conflict copy cleared away): its lines must go too
-        for (const name of whole ? [] : names) {
-          const had = r.files.get(name); const size = checkLog.size?.(name) ?? -2;
-          if (had && size >= 0 && size === had.bytes) continue;                    // unchanged: not read
-          const text = checkLog.read(name) ?? '';
-          if (had && (text.length < had.len || (had.len > 0 && text.charCodeAt(had.len - 1) !== 10))) { whole = true; break; }
-          const upto = text.lastIndexOf('\n') + 1; take(text, had?.len ?? 0); r.files.set(name, { len: upto, bytes: upto === text.length ? size : -1 });   // with a line still being written, read again next time
-        }
-        if (!whole) break;
-        r = freshReader(); readers.set(dealId, r);                                // read the deal's whole log again
-      }
-    }
-    return r;
-  }
-  const seen = new Map<string, number>();                                       // the highest `n` read or written for each deal
+  const checks = new CheckStreams<CheckLine>(checkFolders, checkPc, clock, completionEffects);
+  const seen = new Map<string, number>();
+  const lines = async (dealId: string) => {
+    const rows = checks.lines(dealId);
+    seen.set(dealId, rows.reduce((top, row) => Math.max(top, row.n ?? 0), seen.get(dealId) ?? 0));
+    return rows;
+  };
   /** while a batch of a round runs: throws if this PC slept or rejoined since it took the batch, so nothing is written from it (see `guard`) */
   const guards = new Map<string, () => Promise<void>>();
   async function say(dealId: string, line: Omit<CheckLine, 'v' | 'at' | 'n'>, unguarded = false) {
     // only what a batch settles is held back when the PC has slept or rejoined: lines that say who is in a round, and what it is, are always written
     const settles = line.item || line.looked || line.verified || line.sample || line.skipped;
     if (!unguarded && settles) await guards.get(dealId)?.();
-    if (!seen.has(dealId)) await lines(dealId);
-    const n = (seen.get(dealId) ?? 0) + 1; seen.set(dealId, n);
-    const at = clock(); const text = JSON.stringify({ v: 1, at, n, pc: o.installId ?? 'local', ...line }) + '\n'; const name = checksName(dealId);
-    if (checkLog) appendOwn(checkLog, o.local, name, text);
-    else held.set(name, (held.get(name) ?? '') + text);
+    const { at, n } = checks.say(dealId, line);
+    seen.set(dealId, n);
     return at;
   }
   /**
@@ -2487,7 +2441,11 @@ export function nodeAi(o: AiOptions) {
       if (l.full) {
         const kept = full && l.full.round && full.round === l.full.round && (fullPc ?? '') <= (l.pc ?? '');
         if (!kept) { full = { ...l.full, at: l.full.done ?? l.at }; fullPc = l.pc; }
-      } else if (l.done) { done = l.done.items; known = l.done.docs ?? known; } else keep(latest, l);
+      }
+      if (l.done) {
+        done = l.done.items;
+        known = l.done.docs ?? known;
+      } else keep(latest, l);
     }
     return { latest, done, known, full };
   }
@@ -4232,13 +4190,6 @@ export function nodeAi(o: AiOptions) {
       /** what a pass writes once its look is on the log (#1553): its result, with the places it rests on */
       return { passed, flagged, looks, write: async () => { for (const w of writes) await w(); } };
     };
-    /** write that the run got to the end, and with `full` that it was a check of everything */
-    const finish = async (full?: FullCheck) => {
-      const ids = list.map((it) => it.id);
-      if (!done || done.join('\n') !== ids.join('\n') || (known ?? []).join(',') !== here.join(',') || written.length || full) await say(dealId, { done: { items: ids, docs: here } });
-      done = ids;
-      return full ? say(dealId, { full }) : undefined;
-    };
     /** settled by an earlier run that never got to the end, against documents that are not the ones there now: to be looked at again, since nothing says what has arrived since */
     const stale = (it: ChecklistItem) => {
       const l = latest.get(it.id);
@@ -4249,7 +4200,7 @@ export function nodeAi(o: AiOptions) {
     const renote = async (it: ChecklistItem) => { const l = latest.get(it.id)!; readFor.set(it.id, new Set(l.docs ?? [])); await note(it, 'finding', l.finding); };
     return ok({
       deal, about, recs, list, m, latest, prior, known, fresh, current, findings, closed, owned, hasFinding, why,
-      stale, written, work, glance, finish, reworded, renote, here, have: have.value, tombs: tombs.value,
+      stale, written, work, glance, reworded, renote, here, have: have.value, tombs: tombs.value,
       gaps: () => gapsOf(latest, done),
       unsettled: () => list.filter((it) => latest.get(it.id)?.result === 'unsettled').map((it) => it.id),
       first: !known, everChecked,
@@ -4792,6 +4743,14 @@ export function nodeAi(o: AiOptions) {
     }),
     /** When everything on the deal was last checked, and whether that check's sample suggests a deeper one. No model is asked. */
     checked: unreadChecks(readCheckStatus),
+    async retryCheckSave(dealId: string, saveId: string) {
+      try {
+        checks.retry(dealId, saveId);
+        return ok(undefined);
+      } catch (error) {
+        return failure(error, 'The check save could not be retried');
+      }
+    },
     /**
      * Follow through the responses received on questions that are linked to no finding. (A response on a question
      * linked to a finding marks that finding in the app, with no model.) Such a response is treated as a new document
@@ -5111,7 +5070,7 @@ export function nodeAi(o: AiOptions) {
   }
   /** a round another PC ended since the batch began writes nothing more, even before this PC's watcher saw it */
   async function roundStillOpen(dealId: string, roundId: string) {
-    if ((await readLog(dealId)).ended.has(roundId)) throw STALE;
+    if (checks.roundEnded(dealId, roundId)) throw STALE;
   }
   /** say this PC is still in the round; after a gap longer than a lapse (it slept) that is a new epoch */
   async function renew(dealId: string, R: RoundState) {
@@ -5232,6 +5191,7 @@ export function nodeAi(o: AiOptions) {
         guards.set(dealId, async () => {
           guard(dealId, st, epoch);
           await stillOpen();
+          guard(dealId, st, epoch);
         });
         await runBatch(dealId, R, ts, x, facts);
         serviceAnswered(st);
@@ -5385,9 +5345,6 @@ export function nodeAi(o: AiOptions) {
     const t = tally(dealId, R2, facts);
     // a recheck of chosen items covers no documents: its `done` line leaves them out (#1739)
     const covered = R2.def.kind === 'items' ? {} : { docs: R2.def.docList };
-    await say(dealId, {
-      done: { items: x.list.map((it) => it.id), ...covered, round: R2.def.id, unchecked: t.unchecked },
-    });
     // a folder in the data room that no PC could open has never been read: a check is not of everything while there is one
     const firstFull: FullCheck | undefined = !x.everChecked && x.list.length && !x.unsettled().length
       ? { mode: 'first', items: x.list.length, findings: x.findings.length } : undefined;
@@ -5397,16 +5354,21 @@ export function nodeAi(o: AiOptions) {
       : t.unchecked.items || t.unchecked.findings ? undefined
       : R2.def.kind === 'rest' ? completes(dealId, v2, R2)
       : { mode: R2.def.kind, items: t.items, findings: t.findings, ...(t.sample ? { sample: t.sample } : {}) };
-    const at = finishedAt(v2, R2); if (full) await say(dealId, { full: { ...full, round: R2.def.id, ...(at ? { done: at } : {}) } });
-    // a finding raised now may already be answered by a response given earlier; a recheck of chosen items hears
-    // about the findings it raised only (#1739)
-    const raisedIds = t.raised.map((p) => findingIdFor(dealId, R2.def.docs, itemOf(p)));
-    if (t.raised.length && R2.def.kind === 'items') {
-      later(() => entries.responsesAbout({ dealId, findings: raisedIds }));
-    } else if (t.raised.length) later(() => entries.responses(dealId));
-    // a recheck of chosen items reads no outside advisor's report: only a finding it raised is answered above
-    // every issue an outside advisor raises is a finding
-    if (R2.def.kind !== 'items') reportsSoon(dealId);
+    const at = finishedAt(v2, R2);
+    // A recovered completion replays its exact summary and follow-up inputs without a second placement.
+    // A chosen-item recheck only hears about findings it raised and never sweeps outside reports (#1739).
+    const chosen = R2.def.kind === 'items';
+    const completionJobs: CheckCompletionJobs = {
+      ...(!chosen ? { reports: true } : {}),
+      ...(t.raised.length ? {
+        responses: chosen ? t.raised.map((piece) => findingIdFor(dealId, R2.def.docs, itemOf(piece))) : true,
+      } : {}),
+    };
+    await say(dealId, {
+      done: { items: x.list.map((it) => it.id), ...covered, round: R2.def.id, unchecked: t.unchecked },
+      completionJobs,
+      ...(full ? { full: { ...full, round: R2.def.id, ...(at ? { done: at } : {}) } } : {}),
+    });
     return true;
   }
   /**
@@ -5715,11 +5677,12 @@ export function nodeAi(o: AiOptions) {
     return ok({ written, gaps: gapsOf(latest, done), unsettled: list.filter((id) => latest.get(id)?.result === 'unsettled'), marked, ...(elsewhere ? { elsewhere } : {}) });
   }
   /** what an earlier round of the same first-pass call wrote */
-  type Earlier = { written: string[]; marked: string[]; elsewhere?: string };
+  type Earlier = { written: string[]; marked: string[]; elsewhere?: string; ranRound?: true };
   type PassResult = Awaited<ReturnType<typeof passResult>>;
   /** keeps what a round joined and finished in a first-pass call wrote, for the pass that follows */
   function keepEarlier(earlier: Earlier, outcome: PassResult, elsewhere: string | undefined) {
     if (!outcome.ok) return;
+    earlier.ranRound = true;
     earlier.written.push(...outcome.value.written);
     earlier.marked.push(...outcome.value.marked);
     earlier.elsewhere ??= elsewhere;
@@ -5747,13 +5710,22 @@ export function nodeAi(o: AiOptions) {
     indexed.add(dealId);
     passing.add(dealId);
     return logged('firstPass', dealId, async () => {
-      const c0 = await open(dealId); if (!c0.ok) return c0; const n0 = seen.get(dealId) ?? 0; if (!c0.value.recs.length || (!c0.value.list.length && !c0.value.findings.length)) return ok({ written: [] as string[], gaps: [] as { title: string }[], unsettled: [] as string[], marked: [] as string[] });
+      const c0 = await open(dealId);
+      if (!c0.ok) return c0;
+      const n0 = seen.get(dealId) ?? 0;
+      if (!c0.value.recs.length || (!c0.value.list.length && !c0.value.findings.length)) {
+        void reportsSoon(dealId);
+        return ok({ written: [] as string[], gaps: [] as { title: string }[],
+          unsettled: [] as string[], marked: [] as string[] });
+      }
       let first = true;                                                          // the state read at the start is used to prepare, unless the pass has had to wait
       await lines(dealId); const since = seen.get(dealId) ?? 0;                    // this call's lines come after this
       // what a round joined and finished in this call wrote, added to the result of the pass that follows it
       const before: Earlier = { written: [], marked: [] };
       const result = async (R: RoundState | undefined, elsewhere?: string) => {
         const outcome = await passResult(dealId, R, elsewhere ?? before.elsewhere, since);
+        // An already checked deal still gets a sweep. A round's own sweep requires its sealed effect claim.
+        if (outcome.ok && !R && !before.ranRound) void reportsSoon(dealId);
         return withEarlier(outcome, before);
       };
       return withCheckContext(dealId, c0.value, async () => { for (;;) {
@@ -6043,7 +6015,12 @@ export function nodeAi(o: AiOptions) {
     const status = await checkStatus(dealId, all, cached);
     // An outage defers the end notice. Consume it only after the rest of the status can be returned.
     const ended = cached ? undefined : await endedNote(dealId, all);
-    return ok({ ...status, ...whatIsOn(ended, checking) });
+    const check = checks.delivery(dealId);
+    const journal = o.docs.journalDelivery?.(dealId);
+    const delivery = check?.incomplete || journal?.incomplete
+      ? { incomplete: true, saves: [...(check?.saves ?? []), ...(journal?.saves ?? [])] }
+      : undefined;
+    return ok({ ...status, ...whatIsOn(ended, checking), ...(delivery ? { delivery } : {}) });
   }
 
   /** The retry status is still useful when the Punchlist folder cannot be read (#457). */
@@ -6053,10 +6030,9 @@ export function nodeAi(o: AiOptions) {
       return { all, checking: await checkingNow(dealId), cached: false };
     } catch (error) {
       const st = mine.get(dealId);
-      const cached = readers.get(dealId);
-      if (st?.lastFault !== 'storage' || !cached) throw error;
+      const all = checks.cached(dealId);
+      if (st?.lastFault !== 'storage' || !all) throw error;
       expected(error, PunchlistFolderFault);
-      const all = orderedLines(cached);
       if (!view(all).rounds.has(st.round)) throw error;
       noted(error, 'reading check status from the Punchlist folder');
       return { all, checking: { with: [], quiet: [], ...shareRetryState(st) }, cached: true };
@@ -6125,13 +6101,7 @@ export function nodeAi(o: AiOptions) {
   const inTurn = <A, R>(go: (a: A) => Promise<R>) => (a: A): Promise<R> => inLane(dealOf(a) ?? '', () => go(a));
   /** the entries other parts of this file call as the app does: hearing responses is claimed across PCs and takes its turn in the lane */
   const entries = {
-    // a first pass is also when a deal's reports are swept, so a deal already checked, or a sweep that never
-    // finished, is taken up
-    firstPass: async (dealId: string) => {
-      const result = await settled(() => withHostStop(o.stopping, () => pass(dealId)));
-      if (result.ok) reportsSoon(dealId);
-      return result;
-    },
+    firstPass: (dealId: string) => settled(() => withHostStop(o.stopping, () => pass(dealId))),
     responses: inTurn(claimed('hear', (_d: string) => ok({ heard: [], marked: [] }), asRun('responses', extras.responses))),
     responsesAbout: inTurn(claimed(
       'hear', (_a: { dealId: string; findings: string[] }) => ok({ heard: [], marked: [] }),

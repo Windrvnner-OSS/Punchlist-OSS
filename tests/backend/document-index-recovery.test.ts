@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { seedJournal } from './journalFixtures';
 import fs from 'node:fs';
 import { PassThrough } from 'node:stream';
 import path from 'node:path';
@@ -87,7 +88,7 @@ it.each([false, true])('replays a restore after clock rollback and restart (inva
   expect(computer.docs.goneRecords('d1').map((record) => record.docId)).toContain(document);
   if (invalid) {
     const damaged = { v: 1, pc: 'other', at: 'invalid time', docId: '', read: vdr };
-    fs.writeFileSync(path.join(root, 'shared', 'docs-other-d1.jsonl'), JSON.stringify(damaged) + '\n');
+    seedJournal(root, [damaged]);
   }
   later(-1 / 24);
   try {
@@ -162,7 +163,7 @@ it('names an empty file even if another folder has an unread file at the same re
   }
 });
 
-it('reports a missing attachment after an indexing run on a deal with no linked folders', async () => {
+it('restores a missing materialized attachment from its sealed bytes on a deal with no linked folders', async () => {
   const { root } = room();
   const computer = pc(root, 'office', undefined, { folders: [] });
   const name = 'Credit Agreement.pdf';
@@ -170,7 +171,9 @@ it('reports a missing attachment after an indexing run on a deal with no linked 
   fs.unlinkSync(path.join(root, 'shared', 'attachments', 'd1', 'office', `${attached.docId}.pdf`));
   val(await computer.docs.index('d1', []));
   await computer.docs.settled('d1');
-  expect(val(await computer.docs.poll('d1')).log).toContain(`1 file could not be read: ${name}`);
+  expect(val(await computer.docs.poll('d1')).log).not.toContain(`1 file could not be read: ${name}`);
+  const [wanted] = await computer.docs.wanted('d1', [attached.docId]);
+  expect(Buffer.from(await wanted.read())).toEqual(Buffer.from(FA));
 });
 
 it('retries an empty placeholder filled between the listing and hashing', async () => {

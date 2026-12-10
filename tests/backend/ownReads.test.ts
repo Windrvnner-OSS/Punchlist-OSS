@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { plantChecks, replaceCheckFixtures } from './checkFixtures';
 import { docsHash } from '../../src/backend/rounds';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { combineOwnLooks, groupOwnChunks } from '../../src/backend/ownReads';
@@ -140,18 +141,20 @@ const retryArrival = arrivals[0];
 async function arrivalRetry(reply: (call: Call) => unknown, available = () => true) {
   const shared = new Mem();
   const recs = { d1: [base] };
-  const s = setup(reply, recs, {
+  const open = (repo?: ReturnType<typeof setup>['repo']) => setup(reply, recs, {
+    repo,
     shared, installId: 'pc', checklist: sourceChecklist,
     affects: () => ({ affected: [`${sourceItem.id} ${retryArrival.docId}`] }),
     wanted: async (_dealId, ids) => recs.d1.filter((record) =>
       ids.includes(record.docId) && (record !== retryArrival || available()))
       .map((record) => ({ docId: record.docId, name: record.name, read: () => Buffer.from(record.name) })),
   });
+  const s = open();
   await deal(s.repo);
   val(await s.ai.firstPass('d1'));
   recs.d1.push(retryArrival);
   s.calls.length = 0;
-  return { ...s, shared };
+  return { ...s, shared, reopen: () => open(s.repo) };
 }
 
 const okItems = (call: Call) => ({ items: itemsIn(call).map(({ tag }) => ({ id: tag, ...OK(call) })) });
@@ -199,18 +202,14 @@ it('sends the named arrival again when checking an item left out', async () => {
   expect(quick.unchecked?.items).toBe(1);
   expect(allNames(s.calls)).toEqual(namesOf([base, retryArrival]));
   // Seed the completed quick plan with a named arrival for the retry.
-  const log = 'checks-pc-d1.jsonl';
-  const lines = s.shared.read(log)!.trimEnd().split('\n').map((line) => {
-    const row = JSON.parse(line);
-    if (row.plan?.kind !== 'quick') return line;
-    row.plan.pieces[0].also = [retryArrival.docId];
-    return JSON.stringify(row);
+  await s.ai.close();
+  replaceCheckFixtures(s.shared, (row) => {
+    if (row.plan?.kind === 'quick') row.plan.pieces[0].also = [retryArrival.docId];
   });
-  s.shared.write(log, lines.join('\n') + '\n');
-  s.calls.length = 0;
+  const reopened = s.reopen();
   reply = okItems;
-  val(await s.ai.checkAll({ dealId: 'd1', only: 'left' }));
-  expect(allNames(s.calls.filter((call) => call.model === 'fast'))).toEqual([retryArrival.name]);
+  val(await reopened.ai.checkAll({ dealId: 'd1', only: 'left' }));
+  expect(allNames(reopened.calls.filter((call) => call.model === 'fast'))).toEqual([retryArrival.name]);
 });
 
 it('does not credit an arrival from an unusable standard reply to a baseline-only retry', async () => {
@@ -241,7 +240,7 @@ it('starts a first-pass piece without a look at the agent despite a wide earlier
   };
   const rows = [{ plan }, { left: { round: id, pc: 'ghost' } }].map((row, index) =>
     JSON.stringify({ v: 1, at: '2026-11-01T09:00:00Z', pc: 'ghost', n: 9000 + index, ...row }));
-  shared.write('checks-ghost-d1.jsonl', rows.join('\n') + '\n');
+  plantChecks(shared, rows.join('\n') + '\n');
   const s = setup(okItems, { d1: nineSources }, { shared, installId: 'pc', checklist: sourceChecklist });
   await deal(s.repo);
   val(await s.ai.firstPass('d1'));
@@ -252,8 +251,7 @@ it('shares each of three fast chunks of 21 documents within each round block acr
   const shared = new Mem();
   const settled = items.slice(0, 105);
   seedBaseline(shared, settled, () => baseline);
-  const log = 'checks-pc-d1.jsonl';
-  shared.append(log, JSON.stringify({
+  plantChecks(shared, JSON.stringify({
     v: 1, at: '2026-01-01T00:00:00Z', n: 106, pc: 'pc',
     done: { items: settled.map((item) => item.id), docs: baseline.map((record) => record.docId) },
   }) + '\n');
@@ -313,7 +311,7 @@ it('keeps narrow own-document calls separated by a wide item', async () => {
     item: item.id, text: item.text, result: 'ok',
     where: [{ docId: nineSources[index].docId, loc: 'p. 1' }],
   }));
-  shared.append('checks-pc-d1.jsonl', narrowRows.map((row) => JSON.stringify(row)).join('\n') + '\n');
+  plantChecks(shared, narrowRows.map((row) => JSON.stringify(row)).join('\n') + '\n');
   const s = setup(citedItems, { d1: nineSources }, {
     shared, installId: 'pc', checklist: () => ({ broad: [before, wide, after], product: [], sector: [] }),
     flags: () => 'gap',

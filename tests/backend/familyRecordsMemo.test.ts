@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { plantJournal } from './journalFixtures';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { type DocLine, nodeDocuments } from '../../src/backend/documents';
 import type { LinkRead } from '../../src/backend/familyLinks';
@@ -26,7 +27,7 @@ function fixture(linksNow?: (dealId: string) => LinkRead[] | null) {
   const root = tmp();
   const append = (dealId: string, data: Omit<DocLine, 'v' | 'pc' | 'at'>) => {
     const line = { v: 1, pc: 'office', at: clock(), ...data };
-    shared.append(`docs-office-${dealId}.jsonl`, JSON.stringify(line) + '\n');
+    plantJournal(shared, dealId, [line]);
   };
   const service = () => {
     const local = new Mem();

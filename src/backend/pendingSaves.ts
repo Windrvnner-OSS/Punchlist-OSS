@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { chained, isKind } from '../domain/errors';
+import { sha256 } from '../domain/sha256';
 import { errorText } from '../domain/result';
 import { noted } from '../ports/errorNotes';
 import { PendingEffectAttempts } from './pendingEffectAttempts';
@@ -22,14 +23,6 @@ export type PendingSave = Omit<State, 'bytes'> & { sealed: SealedSave };
 type PrivateFolder = Pick<ReturnType<typeof nodeFolder>,
   'read' | 'list' | 'publishExclusiveBytes' | 'readPublishedBytes' | 'writeDurable' | 'removeDurable' |
   'publishedHint' | 'sweepWorkingFiles'>;
-
-function draftName(id: string) {
-  if (!/^[A-Za-z0-9_-]+$/.test(id)) throw new Error('Invalid save ID');
-  return `pending-save.${id}.json`;
-}
-
-// Commit evidence cannot be overwritten by a stale attempt writing the draft path.
-const receiptName = (id: string) => `committed-${draftName(id)}`;
 
 function parseState(text: string): State {
   return State.parse(JSON.parse(text));
@@ -65,15 +58,30 @@ function assertIdentity(id: string, state: State, sealed: SealedSave): void {
 
 /** Like the operation journal, private recovery stores exact input and replaces its state atomically. */
 export class PendingSaves {
-  private readonly retired = new Map<string, string>();
+  private readonly committed = new Map<string, { hint: string; entry: PendingSave | null }>();
 
   readonly ready: Promise<void>;
 
   readonly effects: PendingEffectAttempts;
 
-  constructor(private readonly folder: PrivateFolder, private readonly binding: string) {
+  private readonly pattern: RegExp;
+  private readonly prefix: string;
+
+  constructor(private readonly folder: PrivateFolder, private readonly binding: string, namespace?: string) {
+    this.prefix = namespace === undefined ? 'pending-save' : `pending-save-${sha256(namespace)}`;
+    this.pattern = new RegExp(`^(committed-)?${this.prefix}\\.([A-Za-z0-9_-]+)\\.json$`);
     this.effects = new PendingEffectAttempts(folder);
     this.ready = folder.sweepWorkingFiles().catch((error) => noted(error, 'Sweeping private recovery temps'));
+  }
+
+  private draftName(id: string): string {
+    if (!/^[A-Za-z0-9_-]+$/.test(id)) throw new Error('Invalid save ID');
+    return `${this.prefix}.${id}.json`;
+  }
+
+  // Commit evidence cannot be overwritten by a stale attempt writing the draft path.
+  private receiptName(id: string): string {
+    return `committed-${this.draftName(id)}`;
   }
 
   private decode(id: string, text: string, duplicate?: SealedSave): PendingSave | null {
@@ -101,14 +109,14 @@ export class PendingSaves {
   }
 
   private readState(id: string): string | null {
-    return this.folder.read(receiptName(id)) ?? this.folder.read(draftName(id));
+    return this.folder.read(this.receiptName(id)) ?? this.folder.read(this.draftName(id));
   }
 
   list(onError: (name: string, error: unknown) => void = (_name, error) => { throw error; }): PendingSave[] {
     const names = new Set(this.folder.list());
     return [...names].flatMap((name) => {
-      const match = /^(committed-)?pending-save\.([A-Za-z0-9_-]+)\.json$/.exec(name);
-      if (!match || (!match[1] && names.has(receiptName(match[2])))) return [];
+      const match = this.pattern.exec(name);
+      if (!match || (!match[1] && names.has(this.receiptName(match[2])))) return [];
       try {
         const entry = this.readListed(name, match[2], Boolean(match[1]));
         return entry ? [entry] : [];
@@ -121,12 +129,13 @@ export class PendingSaves {
 
   private readListed(name: string, id: string, receipt: boolean): PendingSave | null {
     const hint = receipt ? this.folder.publishedHint(name) : null;
-    if (hint && this.retired.get(name) === hint) return null;
-    this.retired.delete(name);
+    const cached = this.committed.get(name);
+    if (hint && cached?.hint === hint) return cached.entry;
+    this.committed.delete(name);
     const text = this.folder.read(name);
     if (text === null) return null;
     const entry = this.decode(id, text);
-    if (!entry && hint) this.retired.set(name, hint);
+    if (hint && (!entry || entry.status === 'committed')) this.committed.set(name, { hint, entry });
     return entry;
   }
 
@@ -138,14 +147,14 @@ export class PendingSaves {
   freezeForAttempt(sealed: SealedSave): { save: PendingSave; applied: boolean } {
     const frozen = this.freezeState(sealed, 'pending');
     if (!frozen.applied) return frozen;
-    const receipt = this.folder.read(receiptName(sealed.saveId));
+    const receipt = this.folder.read(this.receiptName(sealed.saveId));
     return receipt === null ? frozen : { save: this.requireSameSave(sealed, receipt), applied: false };
   }
 
   private freezeState(sealed: SealedSave, status: 'draft' | 'pending'): { save: PendingSave; applied: boolean } {
     const next: PendingSave = { sealed, binding: this.binding, target: publishedName(sealed), status };
-    const name = draftName(sealed.saveId);
-    const receipt = this.folder.read(receiptName(sealed.saveId));
+    const name = this.draftName(sealed.saveId);
+    const receipt = this.folder.read(this.receiptName(sealed.saveId));
     if (receipt !== null) return { save: this.requireSameSave(sealed, receipt), applied: false };
     try {
       this.folder.publishExclusiveBytes(name, Buffer.from(this.encode(next)));
@@ -155,7 +164,7 @@ export class PendingSaves {
         throw chained(`Keeping recovery bytes for ${sealed.saveId}`, error);
       }
       try {
-        const receipt = this.folder.read(receiptName(sealed.saveId));
+        const receipt = this.folder.read(this.receiptName(sealed.saveId));
         if (receipt !== null) return { save: this.requireSameSave(sealed, receipt), applied: false };
         const exact = this.folder.readPublishedBytes(name);
         if (exact) return { save: this.requireSameSave(sealed, exact.toString('utf8')), applied: false };
@@ -188,7 +197,7 @@ export class PendingSaves {
     saved: PendingSave, status: State['status'], error: unknown, target: string,
   ): { save: PendingSave; applied: boolean } {
     const id = saved.sealed.saveId;
-    const name = status === 'committed' ? receiptName(id) : draftName(id);
+    const name = status === 'committed' ? this.receiptName(id) : this.draftName(id);
     try {
       const text = this.readState(id);
       const current = text === null ? null : this.decode(id, text, saved.sealed);
@@ -205,7 +214,7 @@ export class PendingSaves {
         proof: saved.proof, status, target, cause,
       };
       this.folder.writeDurable(name, this.encode(next));
-      const receipt = status === 'committed' ? null : this.folder.read(receiptName(id));
+      const receipt = status === 'committed' ? null : this.folder.read(this.receiptName(id));
       return receipt === null
         ? { save: next, applied: true }
         : { save: this.requireSameSave(saved.sealed, receipt), applied: false };
@@ -217,12 +226,12 @@ export class PendingSaves {
   retire(saved: PendingSave): void {
     const { sealed, ...state } = saved;
     const receipt = { ...state, retiredDigest: sealed.sealedDigest };
-    this.folder.writeDurable(receiptName(sealed.saveId), JSON.stringify(receipt));
-    this.folder.removeDurable(draftName(sealed.saveId));
+    this.folder.writeDurable(this.receiptName(sealed.saveId), JSON.stringify(receipt));
+    this.folder.removeDurable(this.draftName(sealed.saveId));
   }
 
   remove(id: string): void {
-    this.folder.removeDurable(draftName(id));
+    this.folder.removeDurable(this.draftName(id));
   }
 
   private encode({ sealed, ...state }: PendingSave): string {

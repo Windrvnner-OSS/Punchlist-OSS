@@ -105,7 +105,7 @@ function releaseCause(claim: SealedSave, receipt: Buffer): string {
 }
 
 export function effectCause(effect: string, error: unknown): string {
-  const what = `Conversation follow-up ${effect}`;
+  const what = `Saved follow-up ${effect}`;
   noted(error, what);
   return errorText(error);
 }

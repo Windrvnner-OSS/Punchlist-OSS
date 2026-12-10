@@ -1,15 +1,14 @@
 // @vitest-environment node
 // A finding in two versions that nobody has chosen between cannot take the backend's mark. The run goes on, the
 // mark is owed in the deal's shared check log, and the next run on any PC writes it once a version is chosen.
+import { checkLines as lines } from './checkFixtures';
 import { describe, it, expect } from 'vitest';
 import { nodeAi, type AiDocs } from '../../src/backend/ai';
 import { StandInService } from '../../src/backend/service';
 import { StoreKeeper } from '../../src/backend/storeKeeper';
-import { memRepo } from '../adapters/memRepo';
+import { Mem, memRepo } from '../adapters/memRepo';
 import type { DocRecord } from '../../src/backend/documents';
-import type { Folder } from '../../src/backend/logRepository';
 
-class Mem implements Folder { files = new Map<string, string>(); list() { return [...this.files.keys()]; } size(n: string) { return this.files.get(n)?.length ?? -1; } read(n: string) { return this.files.get(n) ?? null; } append(n: string, t: string) { this.files.set(n, (this.files.get(n) ?? '') + t); } write(n: string, t: string) { this.files.set(n, t); } }
 const doc = (n: number, name: string): DocRecord => ({ docId: `doc_${String(n).padStart(24, '0')}`, hash: 'h', name, folder: 'vdr', rel: name, size: 1, pages: 10 } as DocRecord);
 let t = 0; const clock = () => new Date(Date.UTC(2026, 10, 12, 9, 0, 0, t++)).toISOString();
 const GONE = 'A document it cites is no longer in the data room';
@@ -26,10 +25,13 @@ async function setUp(o: { staleOnce?: boolean } = {}) {
   // `staleOnce`: the first read of a finding in two versions misses its other version, as when it arrives between the read and the write
   let stale = !!o.staleOnce;
   const seen = new Proxy(repo, { get(target, k) { if (k === 'get') return async (kind: any, id: string) => { const r: any = await target.get(kind, id); if (stale && r.ok && r.value?.conflict?.length) { stale = false; const { conflict, ...rest } = r.value; return { ok: true, value: rest }; } return r; }; const v = (target as any)[k]; return typeof v === 'function' ? v.bind(target) : v; } });
-  const make = (installId: string) => nodeAi({ service: svc, docs, keeper: new StoreKeeper(svc, new Mem(), { recheckMs: 0, clock }), repo: seen, shared, installId, clock, checklist: () => ({ broad: [], product: [], sector: [] }) });
+  const make = (installId: string) => nodeAi({
+    service: svc, docs, keeper: new StoreKeeper(svc, new Mem(), { recheckMs: 0, clock }),
+    repo: seen, shared, local: new Mem(), installId, clock, checklist: () => ({ broad: [], product: [], sector: [] }),
+  });
   return { recs, repo, shared, f, onA: make('A'), onB: make('B') };
 }
-const lines = (shared: Mem) => [...shared.files.entries()].filter(([n]) => n.startsWith('checks-')).flatMap(([, t]) => t.split('\n').filter(Boolean).map((l) => JSON.parse(l)));
+
 
 describe('a mark on a finding in two versions', () => {
   it('waits instead of stopping the run, and is written by a later run on another PC once a version is chosen', async () => {

@@ -170,7 +170,7 @@ interface SweepRunner {
  */
 export class ReportSweeps {
   /** a deal being swept now, and whether a sweep was asked for again meanwhile */
-  private sweeping = new Map<string, { again: boolean }>();
+  private sweeping = new Map<string, { again: boolean; done: Promise<void> }>();
   /** a sweep that failed, waiting to be tried again */
   private retry = new Map<string, ReturnType<typeof setTimeout>>();
   /** sweeps of a deal that failed in a row, which space out the next try */
@@ -191,11 +191,14 @@ export class ReportSweeps {
     const now = this.sweeping.get(dealId);
     if (now) {
       now.again = true;
-      return;
+      return now.done;
     }
-    const st = { again: false };
+    let resolve!: () => void;
+    const promise = new Promise<void>((done) => { resolve = done; });
+    const st = { again: false, done: promise };
     this.sweeping.set(dealId, st);
-    this.run.later(() => this.sweepWhileAsked(dealId, st));
+    this.run.later(() => this.sweepWhileAsked(dealId, st).finally(resolve));
+    return promise;
   }
 
   /** sweep a deal once since the app started, so a deal checked before and unchanged since is swept */

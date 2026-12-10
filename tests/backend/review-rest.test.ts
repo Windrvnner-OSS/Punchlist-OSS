@@ -68,7 +68,12 @@ describe('the document service on real folders', () => {
       : 'I cannot say'));
     const keeper = new StoreKeeper(svc, new Mem(), { recheckMs: 0, clock }); const repo = memRepo(clock); const shared = new Mem();
     const root2 = tmp(); const vdr2 = path.join(root2, 'vdr'); put(vdr2, 'Side letter.pdf', pdf('side letter step-in rights')); const b = pc(root2, 'office'); await indexAll(b, vdr2);
-    const ai = nodeAi({ service: svc, docs: b.docs, keeper, repo, shared, installId: 'office', clock, checklist: () => ({ broad: [{ id: 'k1', text: 'The side letter gives step-in rights' }], product: [], sector: [] }) });
+    const ai = nodeAi({
+      service: svc, docs: b.docs, keeper, repo, shared, local: new Mem(), installId: 'office', clock,
+      checklist: () => ({
+        broad: [{ id: 'k1', text: 'The side letter gives step-in rights' }], product: [], sector: [],
+      }),
+    });
     await deal(repo); await finding(repo, 'f_1', 'Side letter limits step-in', { sources: [{ doc: 'Side letter.pdf', loc: 'p. 1', docId: b.docs.records('d1')[0].docId }] });
     val(await ai.firstPass('d1'));
     gone = true;

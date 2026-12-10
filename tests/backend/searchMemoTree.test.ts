@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { plantJournal } from './journalFixtures';
 import { afterEach, expect, it, vi } from 'vitest';
 import { treeKit } from '../../src/backend/agentTreeKit';
 import { Combined, type Line } from '../../src/backend/changeLog';
@@ -261,7 +262,7 @@ it('builds the nodeAi tree from sighted drafts and reuses that grouping on a sec
   const shared = new Mem();
   for (const [pcId, record] of [['office', visible], ['peer', hidden]] as const) {
     const line = { ...record, v: 1, at: clock(), pc: pcId };
-    shared.write(`docs-${pcId}-d1.jsonl`, JSON.stringify(line) + '\n');
+    plantJournal(shared, 'd1', [line]);
   }
   const root = tmp();
   const make = () => setup(() => ({}), {}, {

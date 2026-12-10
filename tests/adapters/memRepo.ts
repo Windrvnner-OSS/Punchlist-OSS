@@ -59,12 +59,12 @@ export class Mem implements Folder {
 
   publishExclusiveBytes(name: string, bytes: Uint8Array) {
     if (this.files.has(name)) throw Object.assign(new Error(name), { code: 'EEXIST' });
-    this.append(name, Buffer.from(bytes).toString(name.startsWith('pending-save.') ? 'utf8' : 'latin1'));
+    this.append(name, Buffer.from(bytes).toString(/^pending-save[.-]/.test(name) ? 'utf8' : 'latin1'));
   }
 
   readPublishedBytes(name: string) {
     const raw = this.read(name);
-    return raw === null ? null : Buffer.from(raw, name.startsWith('pending-save.') ? 'utf8' : 'latin1');
+    return raw === null ? null : Buffer.from(raw, /^pending-save[.-]/.test(name) ? 'utf8' : 'latin1');
   }
 
   writeDurable(name: string, text: string) {
@@ -75,8 +75,8 @@ export class Mem implements Folder {
     this.files.delete(name);
   }
 
-  publishedHint() {
-    return null;
+  publishedHint(name: string) {
+    return this.files.has(name) ? String(this.modifiedAt(name)) : null;
   }
 
   sweepWorkingFiles() {

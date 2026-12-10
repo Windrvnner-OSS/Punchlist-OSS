@@ -60,6 +60,7 @@ type NodeFolder = LockableFolder & Required<Pick<LockableFolder, 'move'>> & {
   writeDurable(name: string, text: string): void;
   removeDurable(name: string): void;
   publishedHint(name: string): string | null;
+  listingHint?(): string | null;
   sweepWorkingFiles(): Promise<void>;
   retryWriterFlush(name: string): boolean;
   releaseWriterFlush(name: string): void;
@@ -211,6 +212,10 @@ export function nodeFolder(dir: string, waits = BUSY_WAITS, access: FolderAccess
     },
     move: (from, to) => whenFree(from, budget(from), () => fs.renameSync(at(from), at(to))),
     list: () => fs.readdirSync(dir),
+    listingHint: () => {
+      const entry = fs.statSync(dir, { bigint: true, throwIfNoEntry: false });
+      return entry?.isDirectory() ? `${entry.dev}:${entry.ino}:${entry.mtimeNs}:${entry.ctimeNs}` : null;
+    },
     size: (name) => {
       try {
         return fs.statSync(at(name)).size;

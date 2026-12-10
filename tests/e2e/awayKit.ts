@@ -102,7 +102,9 @@ export const val = <T,>(r: { ok: boolean; value?: T }) => { expect(r.ok).toBe(tr
 /** the deal's documents as this PC has them (the document service's own list, which the window does not call) */
 export const recs = (A: PcApp, dealId: string) => (A.backend.docs as unknown as { records(d: string): { name: string; docId: string }[] }).records(dealId);
 export const tally = async (A: PcApp, dealId: string) => val(await A.backend.ai.checklist!(dealId)).reduce((a: Record<string, number>, r) => { a[r.result] = (a[r.result] ?? 0) + 1; return a; }, {});
-export const saidLeft = (A: PcApp) => fs.readdirSync(A.dirs.shared).filter((n) => n.startsWith('docs-')).some((n) => /"(left|cleared|missed|gone)"/.test(fs.readFileSync(path.join(A.dirs.shared, n), 'utf8')));
+export const saidLeft = (app: PcApp) => fs.readdirSync(app.dirs.shared)
+  .filter((name) => name.startsWith('journal.'))
+  .some((name) => /"(left|cleared|missed|gone)"/.test(fs.readFileSync(path.join(app.dirs.shared, name), 'utf8')));
 
 /** "Legal D" may not be listed, and nothing in it may be looked at, as for a person the data room's permissions keep out */
 export function close() {

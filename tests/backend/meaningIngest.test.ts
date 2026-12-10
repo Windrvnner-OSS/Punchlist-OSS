@@ -61,7 +61,7 @@ function setup(options: {
     sharedPath: path.join(root, 'shared'), localPath, workPath: path.join(root, 'work'),
     label: 'PC', user: () => 'analyst', service: options.service ?? new StandInService(),
     convert: options.convert,
-    meaning, settleMs: 0,
+    meaning, settleMs: 0, machine: () => 'meaning-test-machine',
   });
   backends.push(backend);
   const docs = backend.docs as ReturnType<typeof nodeDocuments>;
@@ -73,7 +73,6 @@ function setup(options: {
   const windows = () => encode.mock.calls.flatMap(([, kind, texts]) => kind === 'passage' ? texts : []);
   return { backend, docs, room, root, index, encode, dispose, meaning, windows };
 }
-
 it('shares one full PDF extraction and keeps the final page and conversion annotations', async () => {
   const standIn = standInConverter();
   const convert = Object.assign(
@@ -96,7 +95,6 @@ it('shares one full PDF extraction and keeps the final page and conversion annot
     serving: 'small', indexed: 2, total: 2, unembedded: 0,
   });
 });
-
 it('saves words after inference failure', async () => {
   const fixture = setup();
   fixture.encode.mockRejectedValue(new Error('encoder unavailable'));
@@ -107,7 +105,6 @@ it('saves words after inference failure', async () => {
   expect(fixture.encode).toHaveBeenCalledTimes(1);
   expect(await fixture.meaning.needs(dealId, idOf(original))).toBe(true);
 });
-
 it('bypasses the injected meaning index when disabled by control', async () => {
   searchControl.enabled = false;
   try {
@@ -124,7 +121,6 @@ it('bypasses the injected meaning index when disabled by control', async () => {
     searchControl.enabled = true;
   }
 });
-
 it('reads direct Office files once and preserves slide, note and comment units', async () => {
   const fixture = setup();
   const read = vi.spyOn(office, 'officeText');

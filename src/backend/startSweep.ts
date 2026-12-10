@@ -68,7 +68,7 @@ export async function sweepAtStart(o: StartSweepOptions): Promise<void> {
 export async function sweepPrivateSaveTemps(folder: string): Promise<void> {
   await sweepLeftovers(folder, {
     depth: 1,
-    workingPrefix: /^(?:sealed-working|(?:committed-)?pending-save\.[A-Za-z0-9_-]+\.json)\./,
+    workingPrefix: /^(?:sealed-working|(?:committed-)?pending-save(?:-[a-f0-9]{64})?\.[A-Za-z0-9_-]+\.json)\./,
     report: (where, error) => noted(error, `Sweeping private recovery temp ${where}`),
   });
 }

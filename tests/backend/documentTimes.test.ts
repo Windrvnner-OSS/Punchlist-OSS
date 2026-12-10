@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { plantJournal } from './journalFixtures';
 import fs from 'node:fs';
 import path from 'node:path';
 import { beforeAll, expect, it, vi } from 'vitest';
@@ -47,7 +48,7 @@ it('keeps the created and modified time of each place', () => {
     v: 1, pc: 'home', at: clock(), docId: id, folder: vdr, rel: document.rel, name: document.name,
     modified,
   };
-  room.shared.append('docs-home-d1.jsonl', JSON.stringify(homeLine) + '\n');
+  plantJournal(room.shared, 'd1', [homeLine]);
   const fromBoth = pc(root, 'home').docs.records('d1').find((record) => record.docId === id);
   expect(fromBoth?.times?.office).toEqual(document.times?.office);
   expect(fromBoth?.times?.home).toEqual({ modified });

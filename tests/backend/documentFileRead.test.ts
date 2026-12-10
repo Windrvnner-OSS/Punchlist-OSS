@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { journalText } from './journalFixtures';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -67,14 +68,13 @@ it('locates a moved original without updating shared document records', async ()
   const root = tmp();
   const original = source(root, 'Original.pdf', pdf('Moved'));
   keepLines(root, [original]);
-  const { docs, shared } = pc(root, 'office');
-  const log = 'docs-office-d1.jsonl';
-  const before = shared.read(log);
+  const { docs } = pc(root, 'office');
+  const before = journalText(root, 'office');
   const moved = path.join(original.folder, 'Moved.pdf');
   fs.renameSync(path.join(original.folder, original.name), moved);
   const result = resultValue(await docs.readDocumentFile('d1', { doc: original.name, docId: original.docId }));
   expect(result.path).toBe(moved);
-  expect(shared.read(log)).toBe(before);
+  expect(journalText(root, 'office')).toBe(before);
 });
 
 it('refuses a document indexed with a different converter', async () => {
@@ -192,16 +192,15 @@ async function exerciseRetainedFiles(root: string, convert: Converter, sources: 
     (...args: Parameters<Converter>) => (args[4]?.startsWith('Eviction ') ? standIn : convert)(...args),
     { id: convert.id },
   );
-  const { docs, shared } = pc(root, 'office', undefined, { convert: withFillers });
-  const log = 'docs-office-d1.jsonl';
-  const before = shared.read(log);
+  const { docs } = pc(root, 'office', undefined, { convert: withFillers });
+  const before = journalText(root, 'office');
   const views = await Promise.all(sources.map(async ({ name, docId }) => {
     const ref = { doc: name, docId };
     const [first, second] = await Promise.all([docs.readDocumentFile('d1', ref), docs.readDocumentFile('d1', ref)]);
     expect(first).toEqual(second);
     return resultValue(first);
   }));
-  expect(shared.read(log)).toBe(before);
+  expect(journalText(root, 'office')).toBe(before);
   const originalBytes = views.map((view) => fs.readFileSync(view.path));
 
   const pageFiles = [];

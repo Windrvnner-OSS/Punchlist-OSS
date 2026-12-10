@@ -150,7 +150,7 @@ for (const mode of ['successive', 'batch'] as const) {
   });
 }
 
-it('compares a 2,000-document pass with the existing journal on equivalent observations',
+it('compares a 2,000-document pass with journal replay on equivalent observations',
   { timeout: waitedTestTimeout }, () => {
     const { folder, pending, privateFolder, shared } = fixture();
     const measured = measuredFolder(folder);
@@ -159,7 +159,6 @@ it('compares a 2,000-document pass with the existing journal on equivalent obser
     const lines = Array.from({ length: 2_000 }, (_, order) => ({
       v: 1, pc: 'peer', at, docId: `document-${order}`, folder: 'room', rel: `file-${order}.pdf`, order,
     }));
-    folder.write(`docs-peer-${scope}.jsonl`, lines.map((line) => JSON.stringify(line)).join('\n') + '\n');
     for (const line of lines) {
       const sealed = sealSave('journal', scope, line.docId, [line.order], Buffer.from(JSON.stringify(line)));
       fs.writeFileSync(path.join(shared, publishedName(sealed)), sealed.bytes);
@@ -169,18 +168,18 @@ it('compares a 2,000-document pass with the existing journal on equivalent obser
     const baseline = documentJournal({
       shared: {
         ...folder,
-        read: (name) => {
+        readPublishedBytes: (name) => {
           reads++;
-          const text = folder.read(name);
-          bytes += Buffer.byteLength(text ?? '');
-          return text;
+          const data = folder.readPublishedBytes(name);
+          bytes += data?.byteLength ?? 0;
+          return data;
         },
       },
       local: privateFolder, installId: 'local', clock: () => at,
     });
     const started = performance.now();
     const docs = baseline.read(scope).docs;
-    console.info('existing document journal', { ms: performance.now() - started, reads, bytes });
+    console.info('document journal replay', { ms: performance.now() - started, reads, bytes });
     expect(docs.size).toBe(2_000);
     measured.report('document fixture setup');
     const result = new SharedFolderAdapter(measured, pending).poll();

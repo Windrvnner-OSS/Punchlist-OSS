@@ -1,3 +1,5 @@
+import { checkLines, plantChecks } from '../backend/checkFixtures';
+import { nodeFolder } from '../../src/backend/nodeFolder';
 // The kit for the work-splitting tests (docs/architecture.md, Checks, and how PCs share them): two PCs on the real backend, each with its own
 // copy of the data room and its own sync folder, a link between the sync folders that stands in for OneDrive (and can
 // be paused, each way), a stand-in model that is slow enough for the PCs to overlap, and short times for liveness.
@@ -297,20 +299,20 @@ export async function pair(o: PairOptions = {}): Promise<Pair> {
   }
 }
 
+export function seedChecks(pair: Pair, rows: object[]) {
+  plantChecks(nodeFolder(pair.sync.A), rows.map((row) => JSON.stringify(row)).join('\n'), pair.dealId);
+}
+
+export function seedJoinedCheck(
+  pair: Pair, plan: { id: string }, from: { v: number; at: string; pc: string }, label: string, n = 1,
+) {
+  const member = { round: plan.id, pc: from.pc, label, epoch: 1, ok: true };
+  seedChecks(pair, [{ ...from, n, plan }, { ...from, n: n + 1, member }]);
+}
+
 /** every check-log line on the deal, as a PC's sync folder has them */
 export function logOf(dir: string, dealId: string): (RLine & Record<string, any>)[] {
-  const out: (RLine & Record<string, any>)[] = [];
-  for (const f of fs.readdirSync(dir))
-    if (f.startsWith('checks-') && f.includes(dealId))
-      for (const l of fs.readFileSync(path.join(dir, f), 'utf8').split('\n')) {
-        if (!l.trim()) continue;
-        try {
-          out.push(JSON.parse(l));
-        } catch (error) {
-          noted(error, 'a failure this test lets happen'); /* cut short */
-        }
-      }
-  return out.sort((a, b) => (a.n ?? 0) - (b.n ?? 0));
+  return checkLines(nodeFolder(dir), dealId);
 }
 export const roundsOf = (dir: string, dealId: string) => view(logOf(dir, dealId)).rounds;
 /** the lines both PCs have written for the deal: a wait that watches it restarts while either PC makes progress */

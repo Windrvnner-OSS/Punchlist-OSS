@@ -34,6 +34,7 @@ import { unknownValuesReason } from './recordIds';
 import { read } from './reportRead';
 import { withFewerChanges, type ChangeShare } from './limits';
 import { noted } from '../ports/errorNotes';
+import { PunchlistFolderFault } from './punchlistFolderFault';
 import {
   type ReportKit, type ReportLine, type ReadLine,
   isCut, isTooLong, isUnreachable, yes,
@@ -290,7 +291,8 @@ async function readAll(k: ReportKit, count: Count) {
       if (!(await readOne(k, rec, count))) continue;
       for (const f of failed.splice(0)) await k.say({ tried: { doc: f.doc, step: 'read' } });
     } catch (e) {
-      if (isUnreachable(e)) throw e;
+      // A saved read is still owed. A storage fault is not a failed model attempt on this report.
+      if (e instanceof PunchlistFolderFault || isUnreachable(e)) throw e;
       failed.push({ doc: rec.docId, e });
     }
   }

@@ -9,7 +9,7 @@
  * PDF is what the model service is given and what the app shows, so a cited page and the page shown are the same page.
  * A file that will not convert is reported and is not indexed. Local source reads retain their PDFs until startup.
  *
- * Shared folder   docs-<install id>-<deal id>.jsonl          one line per thing learned about a document; every copy reads all of them
+ * Shared folder   journal.<id>.<digest>.sealed               one saved observation; every copy reads all of them
  *                 attachments/<deal id>/<install id>/<id>.<ext> files a person attached in the app, which are in no deal folder;
  *                                                             one attached on Home is under the person's own id (ownFilesId) in place of a deal's
  * Local folder    hashes.json                                 path and stat key → fingerprint
@@ -67,6 +67,9 @@ import type { LinkRead } from './familyLinks';
 import { searchMemo } from './searchMemo';
 import { familyDraftRefs, familyListing } from './familyClues';
 import { timesOf, unreadableMark } from './placeTimes';
+import { attachmentPreparation, type FileRead } from './attachmentPreparation';
+import { JournalAttachments } from './journalAttachment';
+import type { ConversationFolders } from './conversationDelivery';
 import { contentCounts, documentJournal, isGone, placeKey } from './documentJournal';
 import { makePrivateFolder, makeStagingFolder } from './temporaryFile.mjs';
 import { attachmentNeedsWords, wordsIndexed } from './documentWordCoverage';
@@ -171,7 +174,10 @@ interface FolderMatch { folder: string; matched: number; checked: number }
 export interface DocumentsOptions {
   linksNow?: (dealId: string) => LinkRead[] | null;
   describeSoon?: (dealId: string, docIds: string[]) => void;
-  shared: Folder; local: Folder;
+  shared: Folder & ConversationFolders['shared'];
+  local: Folder & ConversationFolders['local'];
+  journalBinding?: string;
+  ownsJournalEffects?: () => boolean;
   /** the shared folder's own path, for the attachments kept inside it */
   sharedPath: string;
   installId: string;
@@ -484,7 +490,13 @@ export function nodeDocuments(o: DocumentsOptions) {
   }
 
   // ---- the shared records
-  const { read: both, append: say, goneFromEveryScope } = documentJournal({ ...o, clock });
+  const attachmentJobs = new JournalAttachments({
+    root: attachments, installId: o.installId, owns: o.ownsJournalEffects ?? (() => false),
+    ready: () => !stoppingNow(), recover: o.index || o.meaning
+      ? (dealId, line, at, bytes) => prepareAttachment.recover(dealId, line, at, bytes) : undefined,
+  });
+  const journal = documentJournal({ ...o, clock }, attachmentJobs);
+  const { read: both, append: say, withSnapshot, goneFromEveryScope } = journal;
   /** whether a folder is one of these or inside one of them */
   const within = (shut: string[], rel: string) => shut.some((s) => s === rel || rel.startsWith(`${s}/`));
   /**
@@ -510,15 +522,16 @@ export function nodeDocuments(o: DocumentsOptions) {
     now !== undefined && (saved === undefined || (now.length > 0 && !sameList(saved, now)));
   const roomIn = roomCache();
   /** the name the deal's attached folder is shown by (#1678) */
-  const roomOf = (dealId: string) => roomIn(both(dealId), () => records(dealId).values());
+  const roomOf = (dealId: string, snapshot = journal.roomSnapshot(dealId)) =>
+    roomIn(snapshot, () => records(dealId, snapshot).values());
   /** every line about a deal's documents, from every copy of the app, put in one order and combined */
   function all(dealId: string): Map<string, DocRecord> { return both(dealId).docs; }
   /** whether this PC has said it sees the document at this place, and still does */
   const seenHereAt = (dealId: string, docId: string, folder: string, rel: string) => !!both(dealId).sight.get(docId)?.places.get(placeKey(folder, rel))?.by.has(o.installId);
   /** the documents of a deal: those whose file is known (a review can arrive before the line that says where its document is) and has not gone */
-  function records(dealId: string): Map<string, DocRecord> {
+  function records(dealId: string, snapshot = both(dealId)): Map<string, DocRecord> {
     // All visibility checks in one collection use the same journal snapshot.
-    const { docs, sight } = both(dealId);
+    const { docs, sight } = snapshot;
     const out = new Map<string, DocRecord>();
     for (const [id, record] of docs) {
       if (record.name && !isGone(sight, id) && !unpaged(record)) out.set(id, record);
@@ -548,7 +561,7 @@ export function nodeDocuments(o: DocumentsOptions) {
   const listOnDeal = (dealId: string, includeGone?: string): DocListing[] => {
     const journal = both(dealId);
     const kept = keptPlaceOf(dealId);
-    const room = roomOf(dealId);
+    const room = roomOf(dealId, journal);
     return [...journal.docs.values()].flatMap((doc) => {
       const place = kept(doc);
       if (!doc.name || !place || (doc.docId !== includeGone && isGone(journal.sight, doc.docId))) return [];
@@ -913,19 +926,6 @@ export function nodeDocuments(o: DocumentsOptions) {
     }
   }
 
-  /** what reading a file gave; `stuck`: it did not turn into pages */
-  interface FileRead {
-    pages?: number;
-    via?: string;
-    tracked?: number;
-    comments?: number;
-    notes?: number;
-    words?: string[];
-    readError?: string;
-    embedSheet?: (at?: string) => Promise<boolean>;
-    stuck: boolean;
-    textUnread: boolean;
-  }
   type ReadingFields = 'pages' | 'via' | 'tracked' | 'comments' | 'notes' | 'words' | 'properties';
   function fileReadingFields(record: Pick<DocRecord, ReadingFields>) {
     const { pages, via, words, properties } = record;
@@ -1060,7 +1060,7 @@ export function nodeDocuments(o: DocumentsOptions) {
       const places = [d, ...(d.copies ?? [])];
       const attached = places.filter((place) => place.folder === ATTACHED);
       const first = attached[0];
-      if (!first) continue;
+      if (!first || attachmentJobs.heldIndex(dealId, d.docId)) continue;
       const missingMeaning = await meaning.needs(dealId, d.docId);
       const unindexed = !!o.index && !o.index.has(dealId, d.docId);
       const unreadSource = { value: false };
@@ -1180,7 +1180,7 @@ export function nodeDocuments(o: DocumentsOptions) {
       if (!isDir(localOf(dealId, f.path))) return fail({ kind: 'notFound', message });
     }
     // if the shared folder cannot be read, say so now rather than part-way
-    all(dealId);
+    both(dealId, true);
     if (stoppingNow()) return fail({ kind: 'failed', message: errorText(o.stopping?.reason) });
     return undefined;
   }
@@ -1286,6 +1286,7 @@ export function nodeDocuments(o: DocumentsOptions) {
       }
     }
     saveHashes(true);
+    both(dealId, true);
     for (const { folder, files, shut } of found) {
       if (!files.length) continue;
       const lists: Lists = new Map();
@@ -1452,9 +1453,9 @@ export function nodeDocuments(o: DocumentsOptions) {
   }
   /**
    * The files attached on a deal that has since been deleted on another PC become its recovered copy's too, so what was
-   * attached there still opens and sends from the copy (#117). The file stays where it was saved in the shared folder;
-   * only its line is written again, under the copy. A document the copy already has is left as it is when its file
-   * can be sent from here. What was written and what still cannot be sent are told (#744): a deal whose lines have not
+   * attached there still opens and sends from the copy (#117). The new scope seals the exact bytes with its own
+   * observation and reuses the existing verified path when it can. A document the copy can already send is left
+   * as it is. What was written and what still cannot be sent are told (#744): a deal whose lines have not
    * synced here yet counts as one unresolved file, so the caller tries again.
    */
   async function carryAttached(fromDealId: string, toDealId: string): Promise<{ written: number; unresolved: number }> {
@@ -1464,21 +1465,35 @@ export function nodeDocuments(o: DocumentsOptions) {
     const sendable = new Set(await sendableAmong(toDealId, attached.map((d) => d.docId)));
     const have = all(toDealId);
     let written = 0;
-    for (const d of attached) {
-      // a known document is left alone unless its file is not sendable and the copy lacks the attached place
-      const known = have.get(d.docId);
-      const placed = [known, ...(known?.copies ?? [])].some((p) => p?.folder === ATTACHED);
-      if (sendable.has(d.docId) || (known?.name && placed)) continue;
-      const place = [d, ...(d.copies ?? [])].find((p) => p.folder === ATTACHED)!;
-      const line = { docId: d.docId, hash: d.hash, name: place.name, folder: ATTACHED, rel: place.rel, size: d.size };
-      // what is known of the file goes with it, so the copy need not read it again
-      say(toDealId, { ...line, ...fileReadingFields(d) });
-      written++;
-    }
+    await withSnapshot(toDealId, async () => {
+      for (const d of attached) {
+        // A known document is left alone unless its file is not sendable and the copy lacks the attached place.
+        const known = have.get(d.docId);
+        const placed = [known, ...(known?.copies ?? [])].some((place) => place?.folder === ATTACHED);
+        if (sendable.has(d.docId) || (known?.name && placed)) continue;
+        if (await copyRecoveredAttachment(fromDealId, toDealId, d)) written++;
+      }
+    });
     // nothing written: the first check still stands, so the files are not checked again
     const ids = attached.map((d) => d.docId);
     const unresolved = written ? (await unsendable(toDealId, ids)).length : ids.length - sendable.size;
     return { written, unresolved };
+  }
+  /** #744: Keep the verified bytes and the recorded reading together in the recovered deal. */
+  async function copyRecoveredAttachment(fromDealId: string, toDealId: string, doc: DocRecord) {
+    const source = findMatchingAttachment([doc, ...(doc.copies ?? [])],
+      (place, failed) => matchingPlace(fromDealId, place, doc.hash, failed));
+    if (!source) return false;
+    const bytes = await readIndexedBytes(source.at, doc);
+    if (!bytes.ok) {
+      noted(bytes.error, 'Reading an attachment for the recovered deal');
+      return false;
+    }
+    const { name, rel } = source.place;
+    const line = { docId: doc.docId, hash: doc.hash, name, folder: ATTACHED, rel, size: doc.size };
+    // What is known of the file goes with it, so the copy need not read it again.
+    say(toDealId, { ...line, ...fileReadingFields(doc) }, bytes.value);
+    return true;
   }
   /** Of these documents of a deal, those whose file this PC can send now. */
   async function sendableAmong(dealId: string, docIds: string[]): Promise<string[]> {
@@ -1490,69 +1505,12 @@ export function nodeDocuments(o: DocumentsOptions) {
     const found = new Set((await wanted(dealId, docIds)).map((w) => w.docId));
     return docIds.filter((id) => !found.has(id));
   }
-  /** #1739: An attachment the service refuses never becomes a deal document. */
-  async function prepareAttachment(
-    dealId: string, doc: DocRecord, bytes: Uint8Array, requireReadable: boolean, reuse: WantedDoc[],
-  ): Promise<Result<void>> {
-    const { docId, name, rel } = doc;
-    const at = path.join(attachments, rel);
-    const { staged, remove } = await stageVerifiedBytes(path.dirname(at), at, bytes, o.installId);
-    const writes: Parameters<WordSink['add']>[] = [];
-    const index: WordSink | undefined = o.index && { add: (...args) => { writes.push(args); } };
-    try {
-      const read: FileRead = { stuck: false, textUnread: false };
-      let units: readonly string[] | undefined;
-      try {
-        if (paged(name)) units = await readAttachmentPages(dealId, docId, name, staged, read, index);
-        else if (requireReadable) await setSheetWords(staged, dealId, docId, read, index);
-        else await readSheetWords(staged, dealId, docId, read, index);
-      } catch (error) {
-        const did = PDF.test(name) || !paged(name) ? 'opened' : 'converted to PDF';
-        return failedAs('rejected', `${name} could not be ${did}, so it was not attached`, error);
-      }
-      if (reuse.length) return await loadAttachment(reuse, name);
-      const properties = await fileProperties(name, () => bytes);
-      const record = { ...doc, ...fileReadingFields({ ...read, properties }) };
-      const loaded = await loadAttachment([wantedAt(dealId, record, () => staged)], name);
-      if (!loaded.ok) return loaded;
-      fs.renameSync(staged, at);
-      try {
-        say(dealId, record);
-      } catch (error) {
-        fs.rmSync(at, { force: true });
-        throw error;
-      }
-      keepAttachmentWords(writes);
-      await meaning.ingest(dealId, docId, units);
-      await read.embedSheet?.(at);
-      return ok(undefined);
-    } finally {
-      remove();
-    }
-  }
-
-  /** The file is already saved. A failed local index write is retried on the next read. */
-  function keepAttachmentWords(writes: Parameters<WordSink['add']>[]) {
-    try {
-      for (const write of writes) o.index?.add(...write);
-    } catch (error) {
-      noted(error, 'adding words to the index');
-      // The attachment remains usable by the model, even without a local word index.
-    }
-  }
-
-  async function loadAttachment(docs: WantedDoc[], name: string): Promise<Result<void>> {
-    try {
-      const loaded = await o.keeper.ensure(docs);
-      if (docs.some(({ docId }) => !loaded[docId])) {
-        return fail({ kind: 'failed', message: `${name} could not be loaded from this PC.` });
-      }
-      return ok(undefined);
-    } catch (error) {
-      return failedAs('failed', (error as Error).message || `${name} could not be loaded`, error);
-    }
-  }
-
+  const prepareAttachment = attachmentPreparation({
+    root: attachments, installId: o.installId, index: o.index, paged, readAttachmentPages,
+    setSheetWords, readSheetWords, fileReadingFields, load: (docs) => o.keeper.ensure(docs),
+    wantedAt, save: say, settled: (dealId) => attachmentJobs.settled(dealId), known,
+    matchingPlace, meaning,
+  });
   const attach = safe(async (
     dealId: string, file: { name: string; bytes: Uint8Array }, options?: { requireReadable?: true },
   ) => {
@@ -1565,9 +1523,10 @@ export function nodeDocuments(o: DocumentsOptions) {
     // A prior copy may have been read in another format. Chat validates the incoming file before reusing it (#1739).
     const requireReadable = options?.requireReadable === true;
     const rel = `${dealId}/${o.installId}/${docId}${shortExt(name)}`;
-    const attached = sent.length && !requireReadable ? await loadAttachment(sent, name) : await prepareAttachment(dealId, {
-      docId, hash, name, folder: ATTACHED, rel, size: bytes.length,
-    }, bytes, requireReadable, sent);
+    const record = { docId, hash, name, folder: ATTACHED, rel, size: bytes.length };
+    const attached = sent.length && !requireReadable
+      ? await prepareAttachment.load(sent, name)
+      : await prepareAttachment.save(dealId, record, bytes, requireReadable, sent);
     return attached.ok ? ok({ doc: known(dealId, docId)?.name ?? name, docId }) : attached;
   });
 
@@ -1598,7 +1557,7 @@ export function nodeDocuments(o: DocumentsOptions) {
       };
       brokeWhy.delete(dealId);
       jobs.set(dealId, job);
-      job.run = withoutSignInRequest(() => run(dealId, job)).catch(async (error) => {
+      job.run = withoutSignInRequest(() => withSnapshot(dealId, () => run(dealId, job))).catch(async (error) => {
         if (!job.done) await meaning.end();
         if (jobs.get(dealId) === job) jobs.delete(dealId);
         if (error instanceof Broken) brokeWhy.set(dealId, error.message);
@@ -1626,6 +1585,11 @@ export function nodeDocuments(o: DocumentsOptions) {
   });
 
   const service: DocumentService = {
+    journalDelivery: journal.delivery,
+    retryJournalSave: safe(async (dealId: string, saveId: string) => {
+      journal.retry(dealId, saveId);
+      return ok(undefined);
+    }),
     checkFolderPaths,
     scanFolder: safe(async (p) => {
       const checked = checkFolderPaths([p]);
@@ -1705,7 +1669,11 @@ export function nodeDocuments(o: DocumentsOptions) {
       return ok({ kind: 'pdf', url: pathToFileURL(shown.value).href, page: pageOf(loc) ?? 1,
         ...(d.pages !== undefined ? { pages: d.pages } : {}) });
     }),
-    attach: (dealId, file, options) => meaning.attach(dealId, () => attach(dealId, file, options)),
+    attach: safe((...args: Parameters<DocumentService['attach']>) => {
+      const [dealId, file, options] = args;
+      const frozen = { name: file.name, bytes: Buffer.from(file.bytes) };
+      return withSnapshot(dealId, () => meaning.attach(dealId, () => attach(dealId, frozen, options)));
+    }),
     carryAttached: safe(async (fromDealId, toDealId) => ok(await carryAttached(fromDealId, toDealId))),
     unsendable: safe(async (dealId, docIds) => ok(await unsendable(dealId, docIds))),
     cached: safe(async () => ok(o.keeper.loaded())),
@@ -1846,7 +1814,10 @@ export function nodeDocuments(o: DocumentsOptions) {
     },
     drainIndexing,
     /** resolves when the deal's indexing job, if there is one, has finished */
-    settled: (dealId: string) => jobs.get(dealId)?.run ?? Promise.resolve(),
+    settled: async (dealId: string) => {
+      await jobs.get(dealId)?.run;
+      await attachmentJobs.settled(dealId);
+    },
     /** whether the deal's folders are being indexed now, or a run is waiting to start */
     indexing: (dealId: string) => { const j = jobs.get(dealId); return (!!j && !j.done) || next.has(dealId); },
     changes: service_changes,

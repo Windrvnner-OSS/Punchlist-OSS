@@ -1,4 +1,7 @@
 // @vitest-environment node
+import { journalObservation } from '../../src/backend/journalAttachment';
+import { journalFiles } from './journalFixtures';
+import { nodeFolder } from '../../src/backend/nodeFolder';
 import fs from 'node:fs';
 import path from 'node:path';
 import { expect, it, vi } from 'vitest';
@@ -206,7 +209,7 @@ it('trims a provider copy only after the document has gone from every known scop
   const dealId = 'd_00000000000000000000000000';
   const other = 'd_00000000000000000000000001';
   const { root, room, office, records: [record] } = roomAtScale();
-  fs.rmSync(path.join(root, 'shared', 'docs-office-d1.jsonl'));
+  for (const { name } of journalFiles(office.shared, 'd1')) fs.rmSync(path.join(root, 'shared', name));
   keepLines(root, [record], dealId);
   keepLines(root, [record], other);
   const ids = await office.keeper.ensure(await office.docs.wanted(dealId, [record.docId]));
@@ -289,10 +292,13 @@ it('does not read or cite a report removed after the report-sort call', async ()
     return JSON.stringify({ advisor: 'Insurance advisor', issues: [] });
   };
   (svc as { converse?: unknown }).converse = undefined;
-  const { docs, keeper, shared } = pc(root, 'office', svc);
+  const { docs, keeper, local } = pc(root, 'office', svc);
   const repo = memRepo();
   await deal(repo);
-  const ai = nodeAi({ docs, keeper, shared, service: svc, repo, retry: { sleep: async () => {} } });
+  const ai = nodeAi({
+    docs, keeper, shared: nodeFolder(path.join(root, 'shared')), local,
+    service: svc, repo, retry: { sleep: async () => {} },
+  });
   val(await ai.firstPass('d1'));
   await ai.settled();
   expect(reported).toContain(kept.name);
@@ -304,7 +310,11 @@ it('hides remote-only meaning hits and unembedded tail entries without erasing t
   const [scored, tail, local] = records;
   const bytes = [scored, tail].map(({ name }) => fs.readFileSync(path.join(room, name)));
   for (const { name } of [scored, tail]) fs.unlinkSync(path.join(room, name));
-  keepLines(root, [{ ...scored, pc: 'remote' }, { ...tail, pc: 'remote' }, ...records.slice(2)]);
+  for (const { name, save } of journalFiles(office.shared, 'd1')) {
+    const { line } = journalObservation(save);
+    if (line.docId === scored.docId || line.docId === tail.docId) fs.rmSync(path.join(root, 'shared', name));
+  }
+  keepLines(root, [{ ...scored, pc: 'remote' }, { ...tail, pc: 'remote' }]);
   const scores = new Map([[scored.docId, 1], [local.docId, 0.5]]);
   const meaning: MeaningSearch = {
     async needs() { return false; },
@@ -327,7 +337,7 @@ it('hides remote-only meaning hits and unembedded tail entries without erasing t
   expect(before.items.some(({ docId }) => docId === scored.docId || docId === tail.docId)).toBe(false);
   for (const [index, { name }] of [scored, tail].entries()) put(room, name, bytes[index]);
   const updated = [scored, tail].map((record) => ({ ...record, at: '2026-11-01T01:00:00.000Z' }));
-  keepLines(root, [{ ...scored, pc: 'remote' }, { ...tail, pc: 'remote' }, ...records.slice(2), ...updated]);
+  keepLines(root, updated);
   const after = val(await ai.rankDocuments!('d1', 'contract'));
   expect(after.items).toHaveLength(2_000);
   expect(after.items[0].docId).toBe(scored.docId);
@@ -364,13 +374,16 @@ it('settles a checklist item only on the source still present when the reply arr
     return JSON.stringify({ items: items.map(({ tag }) => ({ id: tag, result: 'ok', where })) });
   });
   (svc as { converse?: unknown }).converse = undefined;
-  const { docs, keeper, shared } = pc(root, 'office', svc);
+  const { docs, keeper, local } = pc(root, 'office', svc);
   const repo = memRepo();
   await deal(repo);
   const checklist = () => ({
     broad: [{ id: 'c1', text: 'Confirm the contract is included.' }], product: [], sector: [],
   });
-  const ai = nodeAi({ docs, keeper, shared, service: svc, repo, checklist, retry: { sleep: async () => {} } });
+  const ai = nodeAi({
+    docs, keeper, shared: nodeFolder(path.join(root, 'shared')), local,
+    service: svc, repo, checklist, retry: { sleep: async () => {} },
+  });
   val(await ai.firstPass('d1'));
   const [item] = val(await ai.checklist('d1'));
   expect(item.result, JSON.stringify(item)).toBe('satisfied');

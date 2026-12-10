@@ -213,11 +213,12 @@ describe('the attached folder when a data-room folder has the same name (#1678)'
       v: 1, pc: 'office', at: '2026-11-01T00:00:00.000Z', docId, hash: `h${docId}`, name, size: 100,
       words: ['alpha'], ...place,
     });
-    keepLines(root, [
+    const observations = [
       line('doc_1', 'Credit.pdf', { folder: path.join(root, dataRoomName), rel: 'Legal/Credit.pdf' }),
       line('doc_2', 'SPA v1.pdf', { folder: ATTACHED, rel: 'd1/office/doc_2.pdf' }),
       line('doc_3', 'SPA v2.pdf', { folder: ATTACHED, rel: 'd1/office/doc_3.pdf' }),
-    ]);
+    ];
+    keepLines(root, observations.map((row, index) => ({ ...row, order: index + 1 })));
     return pc(root, 'office');
   };
 
@@ -262,10 +263,9 @@ describe('the attached folder when a data-room folder has the same name (#1678)'
     const started = performance.now();
     expect(a.docs.attachedRoom('d1')).toBe(ATTACHED_ROOM);
     expect(performance.now() - started).toBeLessThan(5);
-    const withLowercase = [...lines, place(10000, 'attachments/File.pdf')];
-    keepLines(root, withLowercase);
+    keepLines(root, [place(10000, 'attachments/File.pdf')]);
     expect(a.docs.attachedRoom('d1')).toBe(ATTACHED_ROOM);
-    keepLines(root, [...withLowercase, place(10001, 'Attachments/File.pdf')]);
+    keepLines(root, [place(10001, 'Attachments/File.pdf')]);
     expect(a.docs.attachedRoom('d1')).toBe(IN_APP);
   });
 

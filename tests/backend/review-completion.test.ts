@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { plantChecks } from './checkFixtures';
 import { describe, it, expect } from 'vitest';
 import { setup, doc, val, ask, deal, finding, question, sentNames, itemsIn, recordsIn, Mem, checkLines, agentReads,
   type Call, OK,
@@ -32,7 +33,7 @@ describe('what is recorded and shown as checked', () => {
       v: 1, at: '2026-07-17T12:00:00Z', pc: 'pc', n: 1,
       item: 'c1', result: 'ok', docs: read.map(({ docId }) => docId),
     };
-    shared.append('checks-pc-d1.jsonl', JSON.stringify(result) + '\n');
+    plantChecks(shared, JSON.stringify(result) + '\n');
     expect(val(await s.ai.progress('d1'))).toEqual({
       folders: [
         { folder: 'vdr', files: 300, read: 12 },

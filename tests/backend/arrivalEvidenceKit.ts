@@ -1,3 +1,4 @@
+import { replaceCheckFixtures } from './checkFixtures';
 // Shared deal-scale fixtures for arrival screening and evidence reads.
 import { affectsShown, deal, doc, finding, itemsIn, Mem, OK, sentNames, setup, val, type Call } from './reviewKit';
 
@@ -77,7 +78,8 @@ export function evidenceCheck(call: Call) {
 export async function evidence() {
   const shared = new Mem();
   const recs = { d1: [...baseline] };
-  const s = setup(evidenceCheck, recs, {
+  const open = (repo?: ReturnType<typeof setup>['repo']) => setup(evidenceCheck, recs, {
+    repo,
     shared, installId: 'pc', checklist: () => ({ broad: items, product: [], sector: [] }),
     flags: (item) => item.id === items[1].id ? 'gap' : undefined,
     affects: nameArrivals,
@@ -87,18 +89,20 @@ export async function evidence() {
       .map((record) => ({ docId: record.docId, name: record.name, read: () => Buffer.from(record.name) })),
     away: (_dealId, ids) => ids.filter((id) => id === missingArrival.docId),
   });
+  let s = open();
   s.svc.inputLimit = () => 200_000;
   s.svc.outputLimit = () => 48_000;
   await deal(s.repo);
   val(await s.ai.firstPass('d1'));
-  const log = 'checks-pc-d1.jsonl';
-  const seeded = shared.read(log)!.trimEnd().split('\n').map((line) => {
-    const row = JSON.parse(line);
-    if (row.item !== items[0].id || row.result !== 'ok') return line;
-    row.where = baseline.map((record) => ({ docId: record.docId, loc: 'p. 1' }));
-    return JSON.stringify(row);
+  await s.ai.close();
+  replaceCheckFixtures(shared, (row) => {
+    if (row.item === items[0].id && row.result === 'ok') {
+      row.where = baseline.map((record) => ({ docId: record.docId, loc: 'p. 1' }));
+    }
   });
-  shared.write(log, seeded.join('\n') + '\n');
+  s = open(s.repo);
+  s.svc.inputLimit = () => 200_000;
+  s.svc.outputLimit = () => 48_000;
   for (const [index, id] of findings.entries()) {
     const risk = risks[Math.floor(index / assets.length) % risks.length];
     await finding(s.repo, id, `${assetAt(index)}: ${risk}`, {

@@ -1,0 +1,199 @@
+import type { CheckDelivery } from '../ports';
+import type { FollowUpOutcome } from '../ports/conversations';
+import fs from 'node:fs';
+import path from 'node:path';
+import { expected, isKind } from '../domain/errors';
+import { sha256 } from '../domain/sha256';
+import type { DocLine } from './documents';
+import { insideRoot } from './insideRoot';
+import { nodeFolder } from './nodeFolder';
+import { ATTACHED } from './roomPath';
+import { noted } from '../ports/errorNotes';
+import { sealedPayload, type SealedSave } from './sealedSave';
+
+export function attachmentPayload(line: DocLine, bytes: Uint8Array) {
+  return Buffer.concat([Buffer.from(JSON.stringify(line) + '\n'), bytes]);
+}
+
+export function journalObservation(save: SealedSave) {
+  const payload = sealedPayload(save);
+  const end = payload.indexOf(10);
+  const line = JSON.parse(payload.toString('utf8', 0, end < 0 ? payload.length : end)) as DocLine;
+  if (line?.v !== 1 || typeof line.docId !== 'string' || typeof line.at !== 'string') {
+    throw new Error('Invalid document observation');
+  }
+  return { line, bytes: end < 0 ? undefined : payload.subarray(end + 1) };
+}
+
+function placeAttachment(folder: ReturnType<typeof nodeFolder>, file: string, bytes: Buffer): boolean {
+  const name = path.basename(file);
+  const entry = fs.lstatSync(file, { throwIfNoEntry: false });
+  if (entry && !entry.isFile()) return false;
+  const existing = folder.readPublishedBytes(name);
+  if (existing !== null) {
+    const exact = existing.equals(bytes);
+    if (exact) folder.releaseWriterFlush(name);
+    return exact;
+  }
+  try {
+    folder.publishExclusiveBytes(name, bytes);
+  } catch (error) {
+    if (!isKind(error, 'EEXIST')) throw error;
+    expected(error, 'EEXIST');
+  }
+  const exact = folder.readPublishedBytes(name)?.equals(bytes) === true;
+  if (exact) folder.releaseWriterFlush(name);
+  return exact;
+}
+
+/** Peer-authored locations must not redirect a materialization outside the attachment tree. */
+function assertAttachmentParents(root: string, file: string) {
+  let directory = path.dirname(file);
+  const boundary = path.resolve(root);
+  for (;;) {
+    const entry = fs.lstatSync(directory, { throwIfNoEntry: false });
+    if (entry && !entry.isDirectory()) throw new Error(`Attachment parent is not a directory: ${directory}`);
+    if (directory === boundary) return;
+    directory = path.dirname(directory);
+  }
+}
+
+function locationHint(at: string) {
+  return nodeFolder(path.dirname(at)).publishedHint(path.basename(at));
+}
+
+/** Never overwrite the recorded path. A conflict copy has a stable name across readers and restarts. */
+function materializeAttachment(
+  root: string, save: SealedSave, line: DocLine, bytes: Buffer,
+  folderFor: (directory: string) => ReturnType<typeof nodeFolder>,
+) {
+  if (line.folder !== ATTACHED || !line.rel || sha256(bytes) !== line.hash) {
+    throw new Error('Attachment bytes do not match the document observation');
+  }
+  const target = insideRoot(root, line.rel);
+  if (!target) throw new Error('Attachment path is outside the shared attachments folder');
+  assertAttachmentParents(root, target);
+  const folder = folderFor(path.dirname(target));
+  if (placeAttachment(folder, target, bytes)) return { rel: line.rel, at: target };
+  const suffix = path.extname(target);
+  for (let index = 0; ; index++) {
+    const id = index ? `${save.sealedDigest}-${index}` : save.sealedDigest;
+    const alternate = path.join(path.dirname(target), id + suffix);
+    if (placeAttachment(folder, alternate, bytes)) {
+      return { rel: path.relative(root, alternate).split(path.sep).join('/'), at: alternate };
+    }
+  }
+}
+
+export type AttachmentJob = (line: DocLine, at: string) => Promise<void>;
+type AttachmentJobOptions = {
+  root: string;
+  installId: string;
+  owns: () => boolean;
+  ready: () => boolean;
+  recover?: (dealId: string, line: DocLine, at: string, bytes: Buffer) => Promise<void>;
+};
+type Stream = import('./sharedFirstStream').SharedFirstStream;
+
+/** A rejected idempotent job can be retried. An interrupted claim has no such proof. */
+async function runAttachmentIndex(run: () => Promise<void>): Promise<FollowUpOutcome> {
+  try {
+    await run();
+    return { kind: 'applied' };
+  } catch (cause) {
+    return { kind: 'refused', cause };
+  }
+}
+
+/** Project verified files on any PC, but dispatch an original indexing job only from its saving install. */
+export class JournalAttachments {
+  private readonly folders = new Map<string, ReturnType<typeof nodeFolder>>();
+  private readonly active = new Map<string, { scope: string; work: Promise<unknown> }>();
+  private readonly held = new Map<string, Map<string, { save: SealedSave; log: Stream }>>();
+  private readonly retry = new Set<string>();
+  private readonly locations = new Map<string, Map<string, { at: string; hint: string | null }>>();
+
+  constructor(private readonly options: AttachmentJobOptions) {}
+
+  project(save: SealedSave, log: Stream, line: DocLine, bytes: Buffer, live?: AttachmentJob): DocLine {
+    const { rel, at } = materializeAttachment(this.options.root, save, line, bytes, this.folderFor);
+    const locations = this.locations.get(save.scope) ?? new Map();
+    this.locations.set(save.scope, locations);
+    locations.set(save.saveId, { at, hint: locationHint(at) });
+    const projected = { ...line, rel };
+    this.schedule(save, log, projected, at, bytes, live);
+    return projected;
+  }
+
+  // Keep the writer's flush handle through a retry on Windows, as for the journal save itself.
+  private folderFor = (directory: string) => {
+    const existing = this.folders.get(directory);
+    if (existing) return existing;
+    const folder = nodeFolder(directory, undefined, 'shared');
+    this.folders.set(directory, folder);
+    return folder;
+  };
+
+  private schedule(
+    save: SealedSave, log: Stream, line: DocLine, at: string, bytes: Buffer, live?: AttachmentJob,
+  ) {
+    const { recover, installId, ready } = this.options;
+    if (!recover || line.pc !== installId) return;
+    const effect = 'attachment-index';
+    const tracked = this.held.get(save.scope) ?? new Map();
+    this.held.set(save.scope, tracked);
+    tracked.set(line.docId, { log, save });
+    const status = log.effectStatus(save.saveId, effect);
+    if (status.kind !== 'ready' || this.active.has(save.saveId)) return;
+    if (!ready()) {
+      this.retry.add(save.scope);
+      return;
+    }
+    const run = () => runAttachmentIndex(() => live ? live(line, at) : recover(save.scope, line, at, bytes));
+    const work = log.dispatchEffect(save.saveId, effect, run, ready)
+      .catch((error) => noted(error, 'running the saved attachment index job'))
+      .finally(() => {
+        this.active.delete(save.saveId);
+        const again = log.effectStatus(save.saveId, effect);
+        if (again.kind === 'ready') this.retry.add(save.scope);
+      });
+    this.active.set(save.saveId, { scope: save.scope, work });
+  }
+
+  needsProjection(scope: string) {
+    if (this.retry.delete(scope)) return true;
+    for (const { at, hint } of this.locations.get(scope)?.values() ?? []) {
+      try {
+        if (locationHint(at) !== hint) return true;
+      } catch (error) {
+        noted(error, `Checking for a changed attachment at ${at}`);
+        return true;
+      }
+    }
+    return false;
+  }
+
+  heldIndex(scope: string, docId: string) {
+    const job = this.held.get(scope)?.get(docId);
+    return job !== undefined && job.log.effectStatus(job.save.saveId, 'attachment-index').kind !== 'done';
+  }
+
+  heldEffects(scope: string): CheckDelivery['saves'] {
+    return [...(this.held.get(scope)?.values() ?? [])].flatMap(({ save, log }) => {
+      if (this.active.has(save.saveId)) return [];
+      const effect = 'attachment-index';
+      const status = log.effectStatus(save.saveId, effect);
+      return status.kind === 'held'
+        ? [{ id: save.saveId, stream: 'journal', state: 'held', effect, cause: status.cause }]
+        : [];
+    });
+  }
+
+  async settled(scope: string) {
+    await Promise.all([...this.active.values()].filter((job) => job.scope === scope).map((job) => job.work));
+  }
+
+  owns(save: SealedSave) {
+    return this.options.owns() && journalObservation(save).line.pc === this.options.installId;
+  }
+}

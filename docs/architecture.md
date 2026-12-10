@@ -539,13 +539,13 @@ The local Undo journal and its receipt recovery are in `operationJournal.ts`.
   conflict is open, `deleted` hides only entries or copies whose snapshots match a competing version. When a deal
   is deleted on one PC, another PC keeps changes the deleting PC hadn't seen as a recovered copy
   (`src/domain/recovered.ts`).
-- **A local copy guards against sync loss.** Each PC keeps its own files outside the synced folder, and restores any lines that the shared copy loses, even when the shared folder lost all of them and the PC lost its install files too.
-  The two copies are compared line by line, never by size alone. A file is skipped only when this run compared it
-  within the last minute and neither copy's size or time has changed since. Appending does not renew the hint.
-  Checks and the document journal write to shared storage first. If the local write then fails, heal restores its line
-  from the shared copy. Conversations commit one line at a time locally and heal shares lines that could not be sent.
-  Local fragments are cut by bytes before the next append, and shared fragments are marked before lines are restored
-  (`src/backend/ownFile.ts`). The pending-attempt sidecar guards refused change lines (`src/backend/localChanges.ts`).
+- **A local copy guards against sync loss.** Change files still compare both copies line by line and restore lost
+  lines. The comparison hint expires after a minute, and appending does not renew it. The pending-attempt sidecar
+  guards refused changes (`src/backend/localChanges.ts`).
+  Checks and document observations freeze exact recovery bytes privately before placement. Until shared placement
+  is verified, a saved draft does not advance replay. Conversations are saved locally first. All three replay
+  verified sealed saves and retain previously verified history when a shared listing is partial. Round completion
+  and attachment indexing jobs use a sealed effect claim before dispatch.
 - **The undo journal never leaves the PC.** Its entry is checked before a line is written and settled afterward, so a save that is cut off stays pending. A damaged journal is set aside, and its complete entries are still read.
 - **Files are written safely.** A file that is replaced in full is written beside the old file, flushed, and then moved over it. When a sync client or virus scanner holds a file, the app waits briefly for it.
   `src/backend/temporaryFile.mjs` is the one place that does it, for every file the app keeps for itself (records, state,
@@ -577,9 +577,9 @@ The code is in `src/backend/documents.ts`, `convert.ts`, `libreOfficeConverter.t
 `officeText.ts`, `wordIndex.ts`, `families.ts`, `blacklines.ts`,
 `shortNames.ts`, and `storeKeeper.ts`.
 
-- **Linked data room files are read in place.** The backend shares document records in per-PC
-  `docs-<install>-<deal>.jsonl` files. Files attached directly to a deal can be copied into the shared folder under
-  `attachments/`. Files attached to a chat with no deal are kept with that person's conversations. Each indexed file
+- **Linked data room files are read in place.** The backend shares observations in write-once
+  `journal.<id>.<digest>.sealed` saves. An attachment's save also contains its exact bytes. Replay places a
+  verified copy under `attachments/` without overwriting a different file. Files attached to a chat with no deal are kept with that person's conversations. Each indexed file
   keeps its
   nonzero timestamps per place and PC, and the journal keeps the original Office property parts or PDF metadata (#1800).
 - **A document's ID is derived from the SHA-256 hash of its bytes** (`docIdFor`), so every PC gets the same ID, and a citation opens the document by its content or not at all.
@@ -826,7 +826,8 @@ A finding the recheck raises is set against earlier responses on its own: no
 other finding is marked and no mark owed is paid. Chosen items with nothing left to read (a deleted finding) are
 refused before any line is written.
 
-Results go into per-PC `checks-<install>-<deal>.jsonl` files, ordered by a running number rather than by the clock, so every PC shows the same results. Each check runs as a round (`src/backend/rounds.ts`): one shared run of checks on one deal, which every PC with the deal can take part in. The PC that starts a round writes the list of pieces of work. Each PC works out its own share from the same lines, using rendezvous hashing over the members that are active. Work that costs a model call is claimed first, and a member that is quiet for 15 minutes has its work taken over. If every member leaves a round, any PC that has the deal open and holds its documents finishes it. Rounds never combine. Every look, a PC whose round has an older open round of the same kind (the lower round id, a recheck of chosen items never counting) ends its own with `abandoned` naming the older one, and the commands waiting on it join the older one as its owners; what the ended round wrote stays in the log, and a batch still out in it writes nothing more.
+Results go into write-once `check.<id>.<digest>.sealed` saves. The counter orders them instead of the clock,
+with ties resolved by sealed event identity, so every PC shows the same results. Each check runs as a round (`src/backend/rounds.ts`): one shared run of checks on one deal, which every PC with the deal can take part in. The PC that starts a round writes the list of pieces of work. Each PC works out its own share from the same lines, using rendezvous hashing over the members that are active. Work that costs a model call is claimed first, and a member that is quiet for 15 minutes has its work taken over. If every member leaves a round, any PC that has the deal open and holds its documents finishes it. Rounds never combine. Every look, a PC whose round has an older open round of the same kind (the lower round id, a recheck of chosen items never counting) ends its own with `abandoned` naming the older one, and the commands waiting on it join the older one as its owners; what the ended round wrote stays in the log, and a batch still out in it writes nothing more.
 
 A failed share keeps the cause in the local failure log when the log is on. Only an unreachable model service is
 reported as a service outage. Read failures reported by the Punchlist folder and system errors from its files name

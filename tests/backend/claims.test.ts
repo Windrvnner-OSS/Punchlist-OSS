@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { plantChecks } from './checkFixtures';
 // Sharing a round with another PC, on the check log alone (docs/architecture.md, Checks, and how PCs share them): a PC that finds a round another PC
 // started joins it and works only its own share; inside a round a claim counts while its writer is live, whatever the
 // writer's clock put in `until`.
@@ -8,7 +9,7 @@ import { StandInService } from '../../src/backend/service';
 import { StoreKeeper } from '../../src/backend/storeKeeper';
 import { memRepo } from '../adapters/memRepo';
 import { owner, blockOf, unitOf, view, docsHash, type RoundDef } from '../../src/backend/rounds';
-import { Mem, itemsIn } from './reviewKit';
+import { Mem, checkLines, itemsIn } from './reviewKit';
 import { tokenHolder } from '../../src/backend/signInToken';
 import { deferred } from '../fixtures/deferred';
 
@@ -26,7 +27,11 @@ async function setUp(o: { timing?: Parameters<typeof nodeAi>[0]['timing'] } = {}
     wanted: async (_d, ids) =>
       ids.includes('doc_1') ? [{ docId: 'doc_1', name: 'A.pdf', read: () => new TextEncoder().encode('A') }] : [],
   };
-  const ai = nodeAi({ service: svc, docs, keeper: new StoreKeeper(svc, new Mem(), { recheckMs: 0, clock }), repo, shared, installId: 'laptop', label: 'Laptop', clock, now: () => Date.now(), batch: 1, checklist: () => ({ broad: LIST, product: [], sector: [] }), ...o });
+  const keeper = new StoreKeeper(svc, new Mem(), { recheckMs: 0, clock });
+  const ai = nodeAi({
+    service: svc, docs, keeper, repo, shared, local: new Mem(), installId: 'laptop', label: 'Laptop',
+    clock, now: () => Date.now(), batch: 1, checklist: () => ({ broad: LIST, product: [], sector: [] }), ...o,
+  });
   return { ai, shared, svc };
 }
 /** a first-pass round the office started, one item to a block, with the office in it */
@@ -42,9 +47,10 @@ const checked = (svc: StandInService) =>
 
 describe('a round another PC started', () => {
   it('this PC joins it, says who started it, and works only its own share while the other PC is live', async () => {
-    const { ai, shared, svc } = await setUp(); shared.files.set('checks-office-d1.jsonl', officeLines());
+    const { ai, shared, svc } = await setUp();
+    plantChecks(shared, officeLines());
     const r = await ai.firstPass('d1'); expect(r.ok && (r.value as any).elsewhere).toBe('PC A');
-    const R = view((shared.read('checks-office-d1.jsonl')! + shared.read('checks-laptop-d1.jsonl')!).split('\n').filter(Boolean).map((l) => JSON.parse(l))).rounds.get(ROUND.id)!;
+    const R = view(checkLines(shared)).rounds.get(ROUND.id)!;
     const blocks = blockOf(R); const ours = LIST.filter((it) => owner(unitOf(blocks, R.pieces.find((p) => p.key === `item:${it.id}`)!), ['office', 'laptop']) === 'laptop').map((it) => it.id).sort();
     expect(ours.length).toBeGreaterThan(0); expect(ours.length).toBeLessThan(LIST.length); expect(checked(svc)).toEqual(ours);
     expect(R.members.has('laptop')).toBe(true);
@@ -57,9 +63,10 @@ describe('a round another PC started', () => {
     const R = view([{ at: '', plan: ROUND }]).rounds.get(ROUND.id)!; const blocks = blockOf(R);
     const mineFirst = LIST.find((it) => owner(unitOf(blocks, R.pieces.find((p) => p.key === `item:${it.id}`)!), ['office', 'laptop']) === 'laptop')!;
     const unit = `${ROUND.id}:${unitOf(blocks, R.pieces.find((p) => p.key === `item:${mineFirst.id}`)!)}`;
-    shared.files.set('checks-office-d1.jsonl', officeLines(line({ claim: { keys: [unit], pc: 'office', label: 'PC A', until: '2026-11-12T04:00:00.000Z' } })));
+    const claim = { keys: [unit], pc: 'office', label: 'PC A', until: '2026-11-12T04:00:00.000Z' };
+    plantChecks(shared, officeLines(line({ claim })));
     val(await ai.firstPass('d1')); expect(checked(svc)).not.toContain(mineFirst.id);
-    shared.append('checks-office-d1.jsonl', line({ release: { keys: [unit], pc: 'office' } }));
+    plantChecks(shared, line({ release: { keys: [unit], pc: 'office' } }));
     val(await ai.firstPass('d1')); expect(checked(svc)).toContain(mineFirst.id);
     ai.close();
   });
@@ -73,7 +80,7 @@ describe('a round another PC started', () => {
     const owned = round.pieces.find((piece) => owner(unitOf(blocks, piece)!, ['office', 'laptop']) === 'laptop')!;
     const key = `${ROUND.id}:${unitOf(blocks, owned)!}`;
     const claim = { keys: [key], pc: 'office', label: 'PC A', until: clock() };
-    shared.files.set('checks-office-d1.jsonl', officeLines(line({ claim })));
+    plantChecks(shared, officeLines(line({ claim })));
     try {
       await holder.withRequest(new AbortController().signal, async () => {
         val(await ai.firstPass('d1'));
@@ -84,7 +91,7 @@ describe('a round another PC started', () => {
           await replacement;
           throw new Error('The fixture did not issue a replacement.');
         };
-        shared.append('checks-office-d1.jsonl', line({ release: { keys: [key], pc: 'office' } }));
+        plantChecks(shared, line({ release: { keys: [key], pc: 'office' } }));
         await attempted.promise;
         expect(holder.waiting()).toBe(false);
       });
@@ -96,11 +103,11 @@ describe('a round another PC started', () => {
 
   it('a PC signed out mid-check lets go of the pieces it claimed, so the other PC can finish the check', async () => {
     const { ai, shared, svc } = await setUp({ timing: { giveUp: 50, retryFirst: 10, retryMax: 20, retryEvery: 60_000 } });
-    shared.files.set('checks-office-d1.jsonl', officeLines());
+    plantChecks(shared, officeLines());
     const signedOut = tokenHolder({}); const answer = svc.script;
     svc.script = async (c) => { await signedOut.get(); return answer(c); };            // as North does: every call waits on the sign-in
     const r = await ai.firstPass('d1'); expect(!r.ok && r.error.message).toMatch(/ sign-in\. The check resumes once someone signs in\.$/);   // told why, not that the service is down
-    const mine = shared.read('checks-laptop-d1.jsonl')!.split('\n').filter(Boolean).map((l) => JSON.parse(l));
+    const mine = checkLines(shared).filter((row) => row.pc === 'laptop');
     const claimed = mine.flatMap((l) => l.claim?.keys ?? []); const released = mine.flatMap((l) => l.release?.keys ?? []);
     expect(claimed.length).toBeGreaterThan(0); expect(released).toEqual(expect.arrayContaining(claimed));
     ai.close();

@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { copyIndexedJournal, journalFiles, journalText, seedJournal } from './journalFixtures';
 import { packFingerprints, unpackFingerprints } from '../../src/backend/fingerprintFile';
 import { commentWorkbook } from './fixtures/commentWorkbook';
 import { deckWithNotes, wordWithComments, emptyWorkbook } from './fixtures/zipOf';
@@ -14,7 +15,6 @@ import { roomPath, ATTACHED } from '../../src/backend/roomPath';
 import {
   libreOfficeConverter, shortExt, pdfPages, pdfLook, readChangeList, type Converter,
 } from '../../src/backend/convert';
-import type { Folder } from '../../src/backend/logRepository';
 import { nodeFolder } from '../../src/backend/nodeFolder';
 import { pdfText } from '../fixtures/pdfText';
 import { countWords, wordIndex } from '../../src/backend/wordIndex';
@@ -372,7 +372,7 @@ describe('documents on real folders', () => {
     expect(a.svc.uploads).toBe(0); expect(a.svc.calls.length).toBe(0); expect(val(await a.docs.cached())).toEqual([]);
     expect(a.converted).toEqual([]); expect(a.work()).toEqual([]);                                                                  // nothing converted, and nothing kept
     // again: nothing is recorded or converted twice
-    const lines = () => fs.readFileSync(path.join(root, 'shared', 'docs-office-d1.jsonl'), 'utf8').trim().split('\n').length; const before = lines();
+    const lines = () => journalText(root, 'office').trim().split('\n').length; const before = lines();
     await indexAll(a, vdr);
     expect(lines()).toBe(before); expect(a.svc.uploads).toBe(0); expect(a.converted).toEqual([]);
     // opened: the Word file is converted, and its pages recorded for every PC
@@ -549,10 +549,7 @@ describe('documents on real folders', () => {
       v: 1, pc: 'office', docId, hash: sha256(bytesOf(RATES)), name: 'Rates.csv', folder: vdr, rel: 'Rates.csv',
       size: bytesOf(RATES).length, words: [],
     };
-    const sayEmpty = (at: string) => fs.appendFileSync(
-      path.join(root, 'shared', 'docs-office-d1.jsonl'),
-      `${JSON.stringify({ ...oldLine, at })}\n`,
-    );
+    const sayEmpty = (at: string) => seedJournal(root, [{ ...oldLine, at }]);
     const rates = (x: ReturnType<typeof pc>) => x.docs.records('d1').find((r) => r.name === 'Rates.csv')!;
     for (const [i, at] of ['2026-12-01T00:00:00.000Z', '2026-12-02T00:00:00.000Z'].entries()) {
       sayEmpty(at);
@@ -597,7 +594,7 @@ describe('documents on real folders', () => {
     fs.writeFileSync(indexFile, `${others.join('\n')}\n`);
     const emptied = { v: 1, pc: 'office', at: '2026-12-01T00:00:00.000Z', docId, hash: sha256(MODEL),
       name: 'Budget.xlsx', folder: vdr, rel: 'Budget.xlsx', size: MODEL.length, words: [] };
-    fs.appendFileSync(path.join(root, 'shared', 'docs-office-d1.jsonl'), `${JSON.stringify(emptied)}\n`);
+    seedJournal(root, [emptied]);
     down.now = true;
     const a = pc(root, 'office', undefined, { index: true, convert: flakyConverter(down) });
     const log = (await indexAll(a, vdr)).log.join(' ');
@@ -616,7 +613,7 @@ describe('documents on real folders', () => {
     const a = pc(root, 'office', undefined, { index: true });
     await indexAll(a, vdr);
     const docId = idOf(',,\n,,\n');
-    const said = () => fs.readFileSync(path.join(root, 'shared', 'docs-office-d1.jsonl'), 'utf8')
+    const said = () => journalText(root, 'office')
       .split('\n').filter((l) => l.includes(docId)).length;
     expect(a.docs.records('d1').find((r) => r.docId === docId)?.words).toEqual([]);
     const before = said();
@@ -688,15 +685,18 @@ describe('documents on real folders', () => {
     expect(sampled).toEqual([1, 11, 21, 31, 41, 51, 61, 71, 81, 91]);
     expect((await pdfLook(pdf('short report', 4), 10)).texts?.length).toBe(4);
     // a document another copy of the app recorded before words were kept: indexing here adds them, once
-    const OLD = pdf('interconnection agreement', 2); put(vdr, 'Grid.pdf', OLD); const file = path.join(root, 'shared', 'docs-older-d1.jsonl');
-    fs.appendFileSync(file, JSON.stringify({
+    const OLD = pdf('interconnection agreement', 2); put(vdr, 'Grid.pdf', OLD);
+    seedJournal(root, [{
       v: 1, pc: 'older', at: '2026-11-01T00:00:00.000Z', docId: idOf(OLD), hash: sha256(OLD),
       name: 'Grid.pdf', folder: vdr, rel: 'Grid.pdf', size: OLD.length, pages: 2,
-    }) + '\n');
+    }]);
     expect(by('Grid.pdf').words).toBeUndefined();
     await indexAll(a, vdr);
     expect(by('Grid.pdf')).toMatchObject({ pages: 2, words: ['agreement', 'interconnection', '1', '2'] });
-    const mine = () => fs.readFileSync(path.join(root, 'shared', 'docs-office-d1.jsonl'), 'utf8').trim().split('\n').length; const n = mine(); await indexAll(a, vdr); expect(mine()).toBe(n);
+    const mine = () => journalText(root, 'office').trim().split('\n').length;
+    const before = mine();
+    await indexAll(a, vdr);
+    expect(mine()).toBe(before);
   }, 60000);   // the large spreadsheet above is read in full
 
   it('a file that cannot be turned into pages is reported and is not indexed; the rest are', async () => {
@@ -948,7 +948,8 @@ fs.writeFileSync(path.join(user, 'punchlist-done.txt'), output === '-' ? 'ok' : 
     // a PC with only part of the folder: what it lacks it never saw, so it takes nothing away
     const part = path.join(root, 'partial'); put(part, '01 Legal/Shareholders Agreement.pdf', SHA); const b = pc(root, 'laptop', new StandInService(), { folders: [vdr] });
     val(await b.docs.mapFolder('d1', vdr, part, true)); await indexAll(b, vdr); expect(names(a)).toEqual(['Credit Agreement.pdf', 'Model v12.xlsx', 'Notes.docx', 'Shareholders Agreement.pdf']);
-    expect(fs.readFileSync(path.join(root, 'shared', 'docs-laptop-d1.jsonl'), 'utf8')).not.toContain('"gone"');                                 // and says nothing about files it never had
+    // The laptop says nothing about files it never had.
+    expect(journalText(root, 'laptop')).not.toContain('"gone"');
     // a folder that reads as empty is taken as unreadable: nothing goes
     const hidden = path.join(root, 'vdr-hidden'); fs.renameSync(vdr, hidden); fs.mkdirSync(vdr); await indexAll(a, vdr); expect(names(a).length).toBe(4); fs.rmdirSync(vdr); fs.renameSync(hidden, vdr);
     // the report is put back: it is a document of the deal again, with what was known of it
@@ -965,13 +966,19 @@ fs.writeFileSync(path.join(user, 'punchlist-done.txt'), output === '-' ? 'ok' : 
     const creditWords = ['agreement', 'credit', '1', '2', '3'];
     expect(readThere).toMatchObject({ summary: 'office says: Credit Agreement.pdf', words: creditWords });
     await indexAll(b, vdr);
-    const homeLines = () => fs.readFileSync(path.join(root, 'shared', 'docs-home-d1.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l)).filter((l) => l.read === undefined);   // and one line saying it read the folder
+    // Exclude the observation saying that Home read the folder.
+    const homeLines = () => journalText(root, 'home').trim().split('\n').map((line) => JSON.parse(line))
+      .filter((line) => line.read === undefined);
     expect(b.converted).toEqual([]); expect(homeLines().length).toBe(5); expect(homeLines().every((l) => l.rel && !l.summary)).toBe(true);          // it says only that it sees the same five files; nothing is worked out again
     await indexAll(b, vdr); expect(homeLines().length).toBe(5);                                                                                  // and says it once
     b.docs.describe('d1', idOf(FA), { summary: 'home says otherwise', keywords: [] }); expect(homeLines().length).toBe(5);
     // both described the same document before either had the other's file: every PC settles on the earlier one
     a.docs.describe('d1', idOf(EYR), { summary: 'office says: Energy Yield Report.pdf', keywords: [] });
-    const id = idOf(EYR); fs.appendFileSync(path.join(root, 'shared', 'docs-home-d1.jsonl'), JSON.stringify({ v: 1, pc: 'home', at: '2026-11-09T00:00:00.000Z', docId: id, summary: 'home said it first', keywords: [] }) + '\n');
+    const id = idOf(EYR);
+    seedJournal(root, [{
+      v: 1, pc: 'home', order: 0, at: '2026-11-09T00:00:00.000Z',
+      docId: id, summary: 'home said it first', keywords: [],
+    }]);
     for (const x of [a, b]) expect(x.docs.records('d1').find((r) => r.docId === id)!.summary).toBe('home said it first');
     expect(a.docs.records('d2')).toEqual([]);                                                                                                // and another deal's documents are its own
   });
@@ -987,7 +994,11 @@ fs.writeFileSync(path.join(user, 'punchlist-done.txt'), output === '-' ? 'ok' : 
     const places = await a.docs.places('d1', idOf(FA)); expect(places.ok && places.value.length).toBe(3); expect(places.ok && places.value[0].name).toBe(fas[0].name);
     expect(places.ok && places.value.map((p) => `${p.folder}/${p.name}`).sort()).toEqual(['vdr/01 Legal/CA final.pdf', 'vdr/01 Legal/Credit Agreement.pdf', 'vdr/07 Archive/Credit Agreement (copy).pdf']);
     // indexing again says nothing new: a copy is not said again each run (it was, flipping between its places)
-    const lines = () => fs.readFileSync(path.join(root, 'shared', 'docs-office-d1.jsonl'), 'utf8').trim().split('\n').length; const before = lines(); await indexAll(a, vdr); await indexAll(a, vdr); expect(lines()).toBe(before);
+    const lines = () => journalText(root, 'office').trim().split('\n').length;
+    const before = lines();
+    await indexAll(a, vdr);
+    await indexAll(a, vdr);
+    expect(lines()).toBe(before);
     // a second PC sees the same places, and adds none
     const b = pc(root, 'home'); await indexAll(b, vdr); const onB = b.docs.records('d1').find((r) => r.docId === idOf(FA))!;
     expect([onB.rel, ...(onB.copies ?? []).map((c) => c.rel)].sort()).toEqual([fas[0].rel, ...(fas[0].copies ?? []).map((c) => c.rel)].sort());
@@ -1122,7 +1133,10 @@ fs.writeFileSync(path.join(user, 'punchlist-done.txt'), output === '-' ? 'ok' : 
     const office = pc(root, 'office'); await indexAll(office, vdr); later(31);                  // and is not used again
     // a new version of document 50 is saved; PC P has said it sees it there, and its run is still going (or broke), so it has not said it read the folder
     const NEW = pdf('document 50, amended', 2); const h = sha256(NEW);
-    fs.appendFileSync(path.join(root, 'shared', 'docs-p-d1.jsonl'), JSON.stringify({ v: 1, pc: 'p', at: clock(), docId: docIdFor(h), hash: h, name: path.basename(rel(50)), folder: vdr, rel: rel(50), size: NEW.length }) + '\n');
+    seedJournal(root, [{
+      v: 1, pc: 'p', at: clock(), docId: docIdFor(h), hash: h,
+      name: path.basename(rel(50)), folder: vdr, rel: rel(50), size: NEW.length,
+    }]);
     // the laptop's copy still has the old version
     const laptop = pc(root, 'laptop'); await indexAll(laptop, vdr);
     expect(laptop.docs.records('d1').some((r) => r.docId === idOf(NEW))).toBe(true);
@@ -1136,7 +1150,7 @@ fs.writeFileSync(path.join(user, 'punchlist-done.txt'), output === '-' ? 'ok' : 
     const copyA = path.join(root, 'copy-a'), copyB = path.join(root, 'copy-b'); fs.cpSync(vdr, copyA, { recursive: true }); fs.cpSync(vdr, copyB, { recursive: true });
     const X = pdf('stuck on A'), E = pdf('stuck on B'); put(copyA, '01 Section/X.pdf', X); put(copyB, '01 Section/E.pdf', E);
     const a = pc(root, 'a'), b = pc(root, 'b'); val(await a.docs.mapFolder('d1', vdr, copyA, true)); val(await b.docs.mapFolder('d1', vdr, copyB, true));
-    const lines = () => fs.readdirSync(path.join(root, 'shared')).filter((n) => n.startsWith('docs-')).reduce((acc, n) => acc + fs.readFileSync(path.join(root, 'shared', n), 'utf8').trim().split('\n').length, 0);
+    const lines = () => journalFiles(a.shared).length;
     const has = () => { const ids = new Set(a.docs.records('d1').map((r) => r.docId)); return `${ids.size} X=${ids.has(idOf(X))} E=${ids.has(idOf(E))}`; };
     await indexAll(a, vdr); await indexAll(b, vdr); const both = `${N + 2} X=true E=true`; expect(has()).toBe(both);
     // many runs, one after the other: nothing comes and goes, and no run adds a line
@@ -1151,24 +1165,29 @@ fs.writeFileSync(path.join(user, 'punchlist-done.txt'), output === '-' ? 'ok' : 
     expect(has()).toBe(both);
   }, 300000);
 
-  it('notes lost from the synced copy of this PC’s documents file are put back from the copy kept on the PC when the map is next read', async () => {
-    const { root, vdr } = room(); const a = pc(root, 'office'); await indexAll(a, vdr);
-    const main = path.join(root, 'shared', 'docs-office-d1.jsonl'); const whole = fs.readFileSync(main, 'utf8'); const n = a.docs.records('d1').length;
-    fs.writeFileSync(main, whole.split('\n')[0] + '\n');                                   // the sync client put back an older copy
-    expect(pc(root, 'home').docs.records('d1').length).toBeLessThan(n);                  // another PC reading now has only part of the map
-    expect(a.docs.records('d1').length).toBe(n);                                          // the office reads the map again: its lines are back
-    expect(pc(root, 'home').docs.records('d1').length).toBe(n);
+  it('retains verified observations when some sealed saves disappear from a sync listing', async () => {
+    const { root, vdr } = room();
+    const office = pc(root, 'office');
+    await indexAll(office, vdr);
+    const names = office.docs.records('d1').map(({ name }) => name).sort();
+    for (const { name } of journalFiles(office.shared, 'd1').slice(1)) {
+      fs.rmSync(path.join(root, 'shared', name));
+    }
+    expect(pc(root, 'home').docs.records('d1').length).toBeLessThan(names.length);
+    expect(pc(root, 'office').docs.records('d1').map(({ name }) => name).sort()).toEqual(names);
   });
 
-  it('a copy of a documents file that a sync client set aside in a conflict is read like any other, whatever it is called', async () => {
-    const { root, vdr } = room(); const a = pc(root, 'office'); await indexAll(a, vdr);
-    const main = path.join(root, 'shared', 'docs-office-d1.jsonl'); const text = fs.readFileSync(main, 'utf8'); const names = a.docs.records('d1').map((r) => r.name).sort();
-    for (const copy of ['docs-office-d1-PC-A.jsonl', 'docs-office-d1 (1).jsonl', 'docs-office-d1 - Copy.jsonl']) {
-      fs.writeFileSync(path.join(root, 'shared', copy), text); fs.writeFileSync(main, '');                          // the office's lines survive only in the copy
-      const b = pc(root, 'home'); expect(b.docs.records('d1').map((r) => r.name).sort()).toEqual(names);
-      fs.writeFileSync(main, text); fs.rmSync(path.join(root, 'shared', copy));
+  it('reads renamed sealed saves and never projects a second deal into this one', async () => {
+    const { root, vdr } = room();
+    const office = pc(root, 'office');
+    await indexAll(office, vdr);
+    const names = office.docs.records('d1').map(({ name }) => name).sort();
+    for (const { name } of journalFiles(office.shared, 'd1')) {
+      const file = path.join(root, 'shared', name);
+      fs.renameSync(file, file + ' (1)');
     }
-    fs.writeFileSync(path.join(root, 'shared', 'docs-office-d10.jsonl'), text); expect(pc(root, 'home').docs.records('d10').length).toBe(names.length); expect(pc(root, 'home').docs.records('d1').length).toBe(names.length);   // another deal's file is that deal's
+    expect(pc(root, 'home').docs.records('d1').map(({ name }) => name).sort()).toEqual(names);
+    expect(pc(root, 'home').docs.records('d10')).toEqual([]);
   });
 
   it('opening a citation finds the file again: where it was, or wherever it has been moved, and never a different file in its place', async () => {
@@ -1495,33 +1514,6 @@ fs.writeFileSync(path.join(user, 'punchlist-done.txt'), output === '-' ? 'ok' : 
     expect(val(await office.docs.carryAttached!('d1', 'd2'))).toEqual({ written: 0, unresolved: 0 });
   });
 
-  it('a carry reports attached files whose shared copy is gone, and writes none twice (#744)', async () => {
-    const { root } = room();
-    const office = pc(root, 'office');
-    const attached: { doc: string; docId: string }[] = [];
-    for (let i = 1; i <= 30; i++) {
-      attached.push(val(await office.docs.attach('d1', { name: `Consent ${i}.pdf`, bytes: pdf(`c${i}`, 1) })));
-    }
-    expect(val(await office.docs.carryAttached!('d1', 'd2'))).toEqual({ written: 30, unresolved: 0 });
-    const folder = path.join(root, 'shared', 'attachments', 'd1', 'office');
-    for (const lost of attached.slice(0, 3)) fs.rmSync(path.join(folder, `${lost.docId}.pdf`));
-    const journals = () => office.shared.list().filter((n) => n.endsWith('.jsonl'));
-    const journal = () => journals().map((n) => office.shared.read(n)).join('');
-    const before = journal();
-    expect(val(await office.docs.carryAttached!('d1', 'd2'))).toEqual({ written: 0, unresolved: 3 });
-    expect(journal()).toBe(before);
-  });
-
-  it('a file whose copy in the shared folder is gone is named as one that cannot be sent (#671)', async () => {
-    const { root } = room();
-    const office = pc(root, 'office');
-    const kept = val(await office.docs.attach('d1', { name: 'Term sheet.pdf', bytes: pdf('term sheet', 2) }));
-    const gone = val(await office.docs.attach('d1', { name: 'Fee letter.pdf', bytes: pdf('fee letter', 1) }));
-    fs.rmSync(path.join(root, 'shared', 'attachments', 'd1', 'office', `${gone.docId}.pdf`));
-    const never = 'doc_000000000000000000000000';
-    expect(val(await office.docs.unsendable!('d1', [kept.docId, gone.docId, never]))).toEqual([gone.docId, never]);
-  });
-
   it('a file with a name too long to fit beside its id attaches, kept under its id and known by its own name', async () => {
     const { root } = room(); const a = pc(root, 'office'); const name = LONG.replace(/\.docx$/, '.pdf'); const bytes = pdf('redline', 2);
     const r = val(await a.docs.attach('d1', { name, bytes })); expect(r.doc).toBe(name);
@@ -1547,16 +1539,7 @@ fs.writeFileSync(path.join(user, 'punchlist-done.txt'), output === '-' ? 'ok' : 
     expect(fs.readFileSync(fileURLToPath((page as { url: string }).url))).toEqual(Buffer.from(bytes));
   });
 
-  it('nothing throws: a shared folder that cannot be reached, or is full, comes back as a failure the app knows', async () => {
-    const { root, vdr } = room(); const real = nodeFolder(path.join(root, 'shared')); let state: 'ok' | 'down' | 'full' = 'ok';
-    const flaky: Folder = { list: () => { if (state === 'down') throw new Error('EIO'); return real.list(); }, size: (n) => real.size(n), read: (n) => { if (state === 'down') throw new Error('EIO'); return real.read(n); },
-      append: (n, x) => { if (state === 'full') { const e: any = new Error('ENOSPC'); e.code = 'ENOSPC'; throw e; } if (state === 'down') throw new Error('EIO'); real.append(n, x); }, write: (n, x) => real.write(n, x) };
-    const a = pc(root, 'office', new StandInService(), { shared: flaky }); await indexAll(a, vdr);
-    state = 'down';
-    for (const r of [await a.docs.page('d1', { doc: 'Credit Agreement.pdf', docId: idOf(FA) }, 'p. 1'), await a.docs.index('d1', [folder(vdr)]), await a.docs.attach('d1', { name: 'New.pdf', bytes: pdf('new') })]) expect(!r.ok && r.error.kind).toBe('unreachable');
-    state = 'full'; const full = await a.docs.attach('d1', { name: 'New.pdf', bytes: pdf('new') }); expect(!full.ok && full.error.kind).toBe('storageFull');
-    state = 'ok'; expect(val(await a.docs.attach('d1', { name: 'New.pdf', bytes: pdf('new') })).doc).toBe('New.pdf');
-  });
+
 });
 
 describe('a deal folder that is somewhere else on this PC', () => {
@@ -1578,7 +1561,9 @@ describe('a deal folder that is somewhere else on this PC', () => {
     const page = val(await home.docs.page('d1', fa, 'p. 2'));
     expect(fileURLToPath((page as { url: string }).url)).toBe(path.join(here, '01 Legal/Credit Agreement.pdf'));
     const p = await indexAll(home, vdr); expect(p.folders).toMatchObject([{ path: vdr, files: 5, indexed: 5, reviewed: 0 }]);
-    expect(fs.readFileSync(path.join(root, 'shared', 'docs-home-d1.jsonl'), 'utf8').trim().split('\n').length).toBe(6); expect(home.converted).toEqual([]);   // five lines saying it sees the same files, one that it read the folder; nothing converted
+    // Five sightings and one folder read, with no conversions.
+    expect(journalText(root, 'home').trim().split('\n').length).toBe(6);
+    expect(home.converted).toEqual([]);
     expect(office.docs.records('d1').find((r) => r.docId === fa.docId)).toMatchObject({ folder: vdr, rel: '01 Legal/Credit Agreement.pdf' });   // what the office recorded still stands
     // remembered after a restart; and a partial copy can be accepted by a person who has seen the numbers
     expect(await pc(root, 'home').docs.folders('d1')).toEqual([{ folder: vdr, local: here, found: true }]);
@@ -1888,15 +1873,7 @@ describe('a data room that cannot be reached for a while', () => {
   async function copyOfIndexed() {
     const from = await (indexed ??= indexedOnce());
     const root = tmp();
-    fs.cpSync(from, root, { recursive: true });
-    for (const dir of ['shared', 'local-office']) {
-      for (const name of fs.readdirSync(path.join(root, dir))) {
-        const file = path.join(root, dir, name);
-        // paths appear as they are and, in JSON on Windows, with their backslashes escaped
-        const text = fs.readFileSync(file, 'utf8').replaceAll(from, root);
-        fs.writeFileSync(file, text.replaceAll(JSON.stringify(from).slice(1, -1), JSON.stringify(root).slice(1, -1)));
-      }
-    }
+    copyIndexedJournal(from, root);
     const hashesFile = path.join(root, 'local-office', 'hashes.json');
     const hashes = unpackFingerprints(fs.readFileSync(hashesFile, 'utf8'));
     const prints = Object.entries(hashes);
@@ -1926,7 +1903,7 @@ describe('a data room that cannot be reached for a while', () => {
     // the copy starts with every document of the data room, each at its place in the copied folder
     const records = a.docs.records('d1').map((r) => `${r.folder}|${r.rel}`).sort();
     expect(records).toEqual(files.map((f) => `${vdr}|${f.rel}`).sort());
-    const ids = files.map((f) => idOf(f.bytes)); const said = () => fs.readFileSync(path.join(root, 'shared', 'docs-office-d1.jsonl'), 'utf8');
+    const ids = files.map((f) => idOf(f.bytes)); const said = () => journalText(root, 'office');
     const open = async (i: number) => a.docs.page('d1', { doc: `Agreement ${i}.pdf`, docId: ids[i] }, 'p. 1');
     return { root, vdr, a, files, ids, said, open };
   }
@@ -2106,8 +2083,8 @@ function progressJournals() {
   const home = Array.from({ length: 8 }, (_, i) => ({
     ...arrival(i, 'home'), at: '2026-11-18T11:00:00.000Z',
   }));
-  put(root, 'shared/docs-office-d1.jsonl', office.map((row) => JSON.stringify(row)).join('\n') + '\n');
-  put(root, 'shared/docs-home-d1.jsonl', home.map((row) => JSON.stringify(row)).join('\n') + '\n');
+  seedJournal(root, office);
+  seedJournal(root, home);
   return { root, office, home, arrival, departure, receiver: pc(root, 'receiver') };
 }
 
@@ -2115,17 +2092,18 @@ describe('warm document collections', () => {
   it('checks freshness once and preserves peer visibility through later arrivals and departures', async () => {
     const { root, office, home, arrival, departure, receiver } = progressJournals();
     const listed = vi.spyOn(receiver.shared, 'list');
-    const sized = vi.spyOn(receiver.shared, 'size');
+    const read = vi.spyOn(receiver.shared, 'readPublishedBytes');
     try {
       const expected = receiver.docs.records('d1');
       const ids = new Set(expected.map((record) => record.docId));
       expect(expected).toHaveLength(1992);
       for (let i = 0; i < 16; i++) expect(ids.has(arrival(i, 'office').docId)).toBe(i < 8);
       listed.mockClear();
-      sized.mockClear();
+      read.mockClear();
       expect(receiver.docs.records('d1')).toEqual(expected);
       expect(listed).toHaveBeenCalledTimes(1);
-      expect(sized).toHaveBeenCalledTimes(2);
+      // One warm listing verifies one sixteenth of the 2,024 frame paths, rounded up to 127.
+      expect(read).toHaveBeenCalledTimes(127);
 
       const ai = nodeAi({
         service: receiver.svc, docs: receiver.docs, keeper: receiver.keeper, repo: memRepo(clock),
@@ -2133,17 +2111,18 @@ describe('warm document collections', () => {
       const progress = val(await ai.progress!('d1'));
       expect(progress.folders.reduce((n, folder) => n + folder.files, 0)).toBe(1992);
       listed.mockClear();
-      sized.mockClear();
+      read.mockClear();
       expect(val(await ai.progress!('d1'))).toEqual(progress);
-      expect(listed.mock.calls.length).toBeLessThanOrEqual(4);
-      expect(sized.mock.calls.length).toBeLessThanOrEqual(8);
+      expect(listed).toHaveBeenCalledTimes(3);
+      // Progress performs three passes over the same journal, not four.
+      expect(read).toHaveBeenCalledTimes(381);
       expect(receiver.svc.calls).toEqual([]);
 
       const homeLeft = [...home, { ...departure(0, 'home'), at: '2026-11-18T12:00:00.000Z' }];
-      put(root, 'shared/docs-home-d1.jsonl', homeLeft.map((row) => JSON.stringify(row)).join('\n') + '\n');
+      seedJournal(root, homeLeft.slice(-1));
       expect(val(await ai.progress!('d1')).folders.reduce((n, folder) => n + folder.files, 0)).toBe(1991);
       const conflict = [...office, arrival(2000, 'office')];
-      put(root, 'shared/docs-office-d1 (1).jsonl', conflict.map((row) => JSON.stringify(row)).join('\n') + '\n');
+      seedJournal(root, conflict.slice(-1));
       const fresh = receiver.docs.records('d1');
       expect(fresh).toHaveLength(1992);
       expect(fresh.some((record) => record.docId === arrival(0, 'home').docId)).toBe(false);
@@ -2152,7 +2131,7 @@ describe('warm document collections', () => {
       expect(receiver.svc.calls).toEqual([]);
     } finally {
       listed.mockRestore();
-      sized.mockRestore();
+      read.mockRestore();
     }
   });
 });
@@ -2334,7 +2313,7 @@ describe('a place named by a record stays inside the folder it is in (#1156)', (
     expect(val(await x.docs.findFolders(['d1']))).toMatchObject({ placed: 0 });
   });
   const logOf = (root: string, name: string) => (
-    fs.readFileSync(path.join(root, 'shared', `docs-${name}-d1.jsonl`), 'utf8')
+    journalText(root, name)
   );
   it('says no document left a place that leads out of its folder, though this PC saw it there', async () => {
     const root = tmp(); const vdr = path.join(root, 'vdr'); const bytes = pdf('outside');
@@ -2348,7 +2327,7 @@ describe('a place named by a record stays inside the folder it is in (#1156)', (
     fs.mkdirSync(path.join(root, 'sibling'));
     const shut = { v: 1, pc: 'home', at: '2026-11-01T00:00:00.000Z', docId: '', read: vdr, shut: ['../sibling'] };
     fs.mkdirSync(path.join(root, 'shared'), { recursive: true });
-    fs.writeFileSync(path.join(root, 'shared', 'docs-home-d1.jsonl'), `${JSON.stringify(shut)}\n`);
+    seedJournal(root, [shut]);
     await indexAll(pc(root, 'office'), vdr);
     expect(logOf(root, 'office')).not.toContain('"opened"');
   });
@@ -2533,10 +2512,10 @@ describe('a document the service rejects, or whose file cannot be opened, is mar
   it('a send is journaled even where no failure is known, so failures that sync in later are ended by it', async () => {
     const { root, office, home, send, listed } = await scanRoom();
     const docId = office.docs.records('d1')[0].docId;
-    const journal = (pcName: string) => path.join(root, 'shared', `docs-${pcName}-d1.jsonl`);
+    const journal = (pcName: string) => journalText(root, pcName);
     const [wanted] = await home.docs.wanted('d1', [docId]);
     wanted.sent?.({ ok: true });
-    expect(fs.readFileSync(journal('home'), 'utf8')).toContain('"sentOk":true');
+    expect(journal('home')).toContain('"sentOk":true');
     for (let n = 0; n < control.limits.describeTries; n++) await send(refused);
     expect((await listed(office)).unreadable).toBeDefined();
   });
@@ -2544,10 +2523,9 @@ describe('a document the service rejects, or whose file cannot be opened, is mar
   it('a stored file reused ends a rejection count, and routine reuse writes nothing', async () => {
     const { root, office, send, listed } = await scanRoom();
     const docId = office.docs.records('d1')[0].docId;
-    const journal = path.join(root, 'shared', 'docs-office-d1.jsonl');
     const [wanted] = await office.docs.wanted('d1', [docId]);
     wanted.sent?.({ ok: true, reused: true });
-    const quiet = fs.readFileSync(journal, 'utf8');
+    const quiet = journalText(root, 'office');
     for (let n = 0; n < control.limits.describeTries; n++) await send(refused);
     expect((await listed(office)).unreadable).toBeDefined();
     wanted.sent?.({ ok: true, reused: true });

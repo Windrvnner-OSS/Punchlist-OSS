@@ -43,7 +43,7 @@ async function* sheetWindows(sheets: SheetSource[], comments: string[], at?: str
 export async function indexedSheetText(
   at: string, dealId: string, docId: string, sheetsOf: () => Promise<Sheet[]>,
   index: Pick<WordIndex, 'add'> | undefined, meaning: MeaningSearch | undefined,
-): Promise<{ words: string[]; comments: number; embed?: (at?: string) => Promise<boolean> }> {
+): Promise<{ words: string[]; comments: number; embed?: (at?: string, strict?: boolean) => Promise<boolean> }> {
   const tally = new WordTally();
   const used = new Map<string, number>();
   const take = (text: string) => {
@@ -63,7 +63,7 @@ export async function indexedSheetText(
   index?.add(dealId, docId, tally.words());
   // #1823: Publish the word read first. CSV embedding streams a second pass over the same file.
   // An attachment's CSV is moved from its staging path when the document is published.
-  const embed = meaning && ((source?: string) =>
-    ingestMeaning(meaning, dealId, docId, sheetWindows(sheets, comments, source)));
+  const embed = meaning && ((source?: string, strict?: boolean) =>
+    ingestMeaning(meaning, dealId, docId, sheetWindows(sheets, comments, source), strict));
   return { words: mostUsed(used), comments: comments.length, embed };
 }

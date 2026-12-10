@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { ask, BARE, deal, isFirstTurn, isTurn, searchFor, searching, val, type Call, quoted } from './aiKit';
-import { recordMatches } from './reviewKit';
+import { checkLines, recordMatches } from './reviewKit';
 import { describe, it, expect, vi } from 'vitest';
 import { nodeAi } from '../../src/backend/ai';
 import { processTimeout } from '../deadlines';
@@ -177,6 +177,7 @@ describe('documents and runners together, on a real folder', () => {
         keeper,
         repo,
         shared,
+        local,
         installId: 'office',
         checklist: () => ({
           broad: [{ id: 'b1', text: 'The lock-up ratio is the same in the credit agreement and the term sheet' }],
@@ -210,9 +211,10 @@ describe('documents and runners together, on a real folder', () => {
           page: Number(src.loc.slice(3)),
         });
       expect(val(await ai.gaps('d1'))).toEqual([{ title: 'The model has been audited' }]);
-      expect(fs.readdirSync(path.join(root, 'shared')).filter((n) => n.startsWith('checks-'))).toEqual([
-        'checks-office-d1.jsonl',
-      ]); // beside the deal's other shared files, and a second window on the same folder reads it
+      // Check saves sit beside the deal's other shared files and can be opened by a peer.
+      const rows = checkLines(shared);
+      expect(new Set(rows.map((row) => row.pc))).toEqual(new Set(['office']));
+      expect(shared.list().filter((name) => name.startsWith('check.'))).toHaveLength(rows.length);
       expect(
         val(
           await nodeAi({
@@ -221,6 +223,7 @@ describe('documents and runners together, on a real folder', () => {
             keeper,
             repo,
             shared,
+            local: nodeFolder(path.join(root, 'home')),
             installId: 'home',
           }).gaps('d1'),
         ),

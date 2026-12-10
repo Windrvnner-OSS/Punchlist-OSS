@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { checkLines, plantChecks } from './checkFixtures';
 import { describe, it, expect } from 'vitest';
 import type { Checklist } from '../../src/backend/ai';
 import type { DocRecord } from '../../src/backend/documents';
@@ -169,14 +170,14 @@ describe('descriptions during arrival screening (#1442)', () => {
     const { s, recs } = await settledDeal({ shared, installId: 'office', affects: describesAll('A notice.') });
     const held = arrival(30);
     const claim = { keys: [`describe:${held.docId}`], pc: 'home', until: '2099-01-01T00:00:00.000Z' };
-    shared.append('checks-home-d1.jsonl', `${JSON.stringify({ v: 1, at: '2026-11-10T09:00:00.000Z', claim })}\n`);
+    plantChecks(shared, `${JSON.stringify({ v: 1, at: '2026-11-10T09:00:00.000Z', claim })}\n`);
     recs.d1.push(held, arrival(31));
     val(await s.ai.firstPass('d1'));
     expect(s.affectCalls.map((c) => sentNames(c))).toEqual([['Notice 31.pdf']]);
     expect(summaryOf(recs, 30)).toBeUndefined();
     expect(summaryOf(recs, 31)).toBe('A notice.');
-    const mine = shared.read('checks-office-d1.jsonl') ?? '';
-    expect(mine).toContain(`"release":{"keys":["describe:${arrival(31).docId}"]`);
+    const mine = checkLines(shared).filter((row) => row.pc === 'office');
+    expect(mine.flatMap((row) => row.release?.keys ?? [])).toContain(`describe:${arrival(31).docId}`);
   });
 
   it('describes new documents after a hundred are described, a handful of files to a question', async () => {

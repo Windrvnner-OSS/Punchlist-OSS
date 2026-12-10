@@ -37,7 +37,7 @@ export class PublishedSaveView {
       discovered.push(sealed);
     } };
     for (const name of names) {
-      if (!name.startsWith(`${kind}.`)) continue;
+      if (this.verifiedPaths.has(name) || !name.startsWith(`${kind}.`)) continue;
       const parsed = parsePublishedName(name);
       if (!parsed || known(parsed.digest) || this.records.has(parsed.digest)) continue;
       if (!scan.blocked.has(physicalName(parsed))) this.discover(name, parsed, collect);

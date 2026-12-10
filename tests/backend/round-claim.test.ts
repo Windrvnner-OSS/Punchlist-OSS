@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { plantChecks } from './checkFixtures';
 import { expect, expectTypeOf, it, vi } from 'vitest';
 import { docsHash, type RLine, type RoundDef, view } from '../../src/backend/rounds';
 import { currentStopSignal } from '../../src/backend/signInToken';
@@ -29,7 +30,7 @@ function roundLog(shared: Mem, docList: string[], item: { id: string; text: stri
   const log = (): RLine[] => checkLines(shared);
   const say = (pc: string, line: Omit<RLine, 'at'>) => {
     const n = Math.max(0, ...log().map((entry) => entry.n ?? 0)) + 1;
-    shared.append(`checks-${pc}-d1.jsonl`, `${JSON.stringify({ v: 1, at: AT, pc, n, ...line })}\n`);
+    plantChecks(shared, `${JSON.stringify({ v: 1, at: AT, pc, n, ...line })}\n`);
   };
   return { log, plan, say };
 }
@@ -66,7 +67,7 @@ it('folds, joins and claims the same round with or without an extra core key', a
       const serializedPlan = JSON.stringify({ ...plan, docs: docsHash(snapshot), docList: snapshot });
       const planJson = serializedPlan.slice(0, -1) + extra + '}';
       const line = `{"v":1,"at":"${AT}","pc":"${PEER}","n":1,"plan":${planJson}}`;
-      shared.append(`checks-${PEER}-d1.jsonl`, `${line}\n`);
+      plantChecks(shared, `${line}\n`);
       say(PEER, { member: { round: SOURCE, pc: PEER, epoch: 1, ok: false } });
 
       const round = view(log()).rounds.get(SOURCE);

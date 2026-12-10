@@ -38,7 +38,7 @@ import {
   lockupChecklist as one,
   storedFindings,
 } from './aiKit';
-import { holdUntil, recordMatches } from './reviewKit';
+import { checkLines, holdUntil, recordMatches } from './reviewKit';
 import { roomPath } from '../../src/backend/roomPath';
 import { describe, it, expect, vi } from 'vitest';
 import type { AiDocs, Checklist } from '../../src/backend/ai';
@@ -1633,28 +1633,24 @@ describe('the first pass', () => {
     const both = { flags: USUAL_FLAGS, checklist: () => LIST, shared, repo };
     const office = setup(usual, undefined, { ...both, installId: 'office' });
     const home = setup(usual, undefined, { ...both, installId: 'home' });
-    const r = val(await office.ai.firstPass('d1')); expect(shared.list()).toEqual(['checks-office-d1.jsonl']);
-    expect(val(await home.ai.gaps('d1'))).toEqual(r.gaps); expect(home.calls.length).toBe(0);
-    const again = val(await home.ai.firstPass('d1')); expect(home.calls.map((c) => itemsIn(c).map((it) => idOf(it.text)).join())).toEqual(['s3', 's3', 's3']); expect(again.gaps).toEqual(r.gaps);   // only the item left unsettled
-    expect(shared.list().sort()).toEqual(['checks-home-d1.jsonl', 'checks-office-d1.jsonl']);                                                                 // each PC writes its own file, as with every shared file
-    shared.append('checks-home-d1.jsonl', '{"v":1,"at":"2099-01-01T00:00:00.000Z","item":"s1","text":"The grid conn'); expect(val(await office.ai.gaps('d1'))).toEqual(r.gaps);   // a line cut short by a sync is skipped
+    const r = val(await office.ai.firstPass('d1'));
+    const officeRows = checkLines(shared);
+    expect(new Set(officeRows.map((row) => row.pc))).toEqual(new Set(['office']));
+    expect(shared.list()).toHaveLength(officeRows.length);
+    expect(val(await home.ai.gaps('d1'))).toEqual(r.gaps);
+    expect(home.calls.length).toBe(0);
+    const again = val(await home.ai.firstPass('d1'));
+    expect(home.calls.map((c) => itemsIn(c).map((it) => idOf(it.text)).join())).toEqual(['s3', 's3', 's3']);
+    expect(again.gaps).toEqual(r.gaps);
+    const rows = checkLines(shared);
+    expect(rows.filter((row) => row.pc === 'office')).toEqual(officeRows);
+    expect(new Set(rows.map((row) => row.pc))).toEqual(new Set(['home', 'office']));
+    expect(shared.list()).toHaveLength(rows.length);
+    expect(new Set(rows.map((row) => row.n)).size).toBe(rows.length);
+    const name = shared.list()[0];
+    shared.files.set(name + ' (short copy)', shared.read(name)!.slice(0, 10));
+    expect(val(await office.ai.gaps('d1'))).toEqual(r.gaps);
     expect(val(await office.ai.gaps('d2'))).toEqual([]);
-  });
-
-  it('a copy of a check file that a sync client set aside in a conflict is read like any other, whatever it is called', async () => {
-    const shared = new Mem(); const repo = memRepo(clock); await deal(repo);
-    const both = { flags: USUAL_FLAGS, checklist: () => LIST, shared, repo };
-    const office = setup(usual, undefined, { ...both, installId: 'office' });
-    const home = setup(usual, undefined, { ...both, installId: 'home' });
-    const r = val(await office.ai.firstPass('d1')); expect(r.gaps.length).toBeGreaterThan(0);
-    for (const copy of ['checks-office-d1-PC-A.jsonl', 'checks-office-d1 (1).jsonl', 'checks-office-d1 - Copy.jsonl']) {
-      // the office's lines survive only in the copy: the main file is the cloud's older, empty one
-      const text = shared.read('checks-office-d1.jsonl')!; for (const n of shared.list()) if (n !== 'checks-office-d1.jsonl') shared.files.delete(n);
-      shared.files.set(copy, text); shared.files.set('checks-office-d1.jsonl', '');
-      expect(val(await home.ai.gaps('d1'))).toEqual(r.gaps);
-      shared.files.set('checks-office-d1.jsonl', text); shared.files.delete(copy);
-    }
-    shared.files.set('checks-office-d10.jsonl', shared.read('checks-office-d1.jsonl')!.replace(/s1/g, 'zz')); expect(val(await home.ai.gaps('d1'))).toEqual(r.gaps);   // another deal's file is not read
   });
 
   it('a run always gets to the end; when the service cannot be reached it stops, and the next run carries on from there', async () => {
@@ -2040,8 +2036,7 @@ describe('checking everything again', () => {
     const crossed = val(await repo.get('finding', findingId))!;
     expect(crossed.conflict?.length).toBeGreaterThan(0);
     for (let check = 0; check < 2; check++) val(await ai.checkAll({ dealId: 'd1' }));
-    const entries = () => (shared.read('checks-local-d1.jsonl') ?? '').trim().split('\n')
-      .map((line) => JSON.parse(line));
+    const entries = () => checkLines(shared);
     const pending = entries().flatMap((line) => line.owed?.finding === findingId ? [line.owed.round] : []);
     expect(new Set(pending).size).toBe(2);
     val(await repo.transaction({ writes: [{

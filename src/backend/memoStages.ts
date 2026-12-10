@@ -22,6 +22,7 @@ import { idsNotGiven, unshownIdsReason } from './recordIds';
 import type { ModelService } from './service';
 import { groupingIds, memoGrouping, memoRatings, memoSummary, ratingIds, rejectedMemoRows } from './memoReplies';
 import type { Unusable } from './agentKit';
+import { PunchlistFolderFault } from './punchlistFolderFault';
 
 export interface MemoFinding {
   id: string;
@@ -350,11 +351,7 @@ async function groupFindings(open: MemoFinding[], ratings: Record<string, Rating
       m.standard, deps)
     : { groups: clean, complete: true };
   if (part.complete && groups.complete) {
-    try {
-      await deps.say({ memoGroups: { key, value: groups.groups } }, true);
-    } catch (error) {
-      deps.keptFailure('saving summary groups', error);
-    }
+    await deps.say({ memoGroups: { key, value: groups.groups } }, true);
   }
   return groups.groups;
 }
@@ -384,16 +381,11 @@ async function writeRisks(grouped: Grouped[], byId: Map<string, MemoFinding>, lo
       return { hash, earlier, written: { body, sources } };
     }, async (group, result) => {
       if (!result.written.body?.length) return;
+      if (!result.earlier) await deps.say({ memoRisk: { key: result.hash, value: result.written } }, true);
       written.set(group, result.written);
-      if (result.earlier) return;
-      try {
-        await deps.say({ memoRisk: { key: result.hash, value: result.written } }, true);
-      } catch (error) {
-        deps.keptFailure('saving summary write-up', error);
-      }
     }, deps.gate);
   } catch (error) {
-    if (unreachable(error)) throw error;
+    if (error instanceof PunchlistFolderFault || unreachable(error)) throw error;
     deps.keptFailure('summary write-ups', error);
   }
   return grouped.map((group) => ({ title: group.title, findings: group.findings, ...written.get(group) }));
@@ -417,7 +409,9 @@ export async function memoStages(open: MemoFinding[], deal: MemoDeal | undefined
     grouped = riskGroups(findings, ratings, groups);
     risks = await writeRisks(grouped, byId, log, deps);
   } catch (error) {
-    return failure(error, `${SERVICE} did not answer`);
+    const context = error instanceof PunchlistFolderFault
+      ? 'The memo stage could not be saved' : `${SERVICE} did not answer`;
+    return failure(error, context);
   }
 
   const facts = deal ? [deal.name, deal.counterparty, deal.product, deal.sector, deal.technology]
@@ -438,7 +432,7 @@ export async function memoStages(open: MemoFinding[], deal: MemoDeal | undefined
   try {
     await deps.say({ memoSummary: { key, value: summary.value } }, true);
   } catch (error) {
-    deps.keptFailure('saving memo summary', error);
+    return failure(error, 'The memo summary could not be saved');
   }
   return ok({ summary: summary.value, ratings, risks });
 }

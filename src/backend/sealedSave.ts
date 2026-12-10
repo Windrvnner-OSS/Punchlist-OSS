@@ -66,3 +66,8 @@ export function parsePublishedName(name: string) {
   const kind = Kind.safeParse(match[1]);
   return kind.success ? { kind: kind.data, physicalId: match[2], digest: match[3] } : null;
 }
+
+/** Read the payload of an already verified save. */
+export function sealedPayload(save: SealedSave): Buffer {
+  return save.bytes.subarray(save.bytes.length - save.length);
+}

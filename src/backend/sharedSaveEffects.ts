@@ -12,7 +12,7 @@ export class SharedSaveEffects {
     private readonly ownsEffects: (save: PendingSave) => boolean,
     private readonly publish: (name: string, bytes: Buffer) => void,
     private readonly inspect: (name: string, wanted: Buffer) => { kind: Readback; error?: unknown },
-    private readonly hasExactProof: (name: string, wanted: Buffer) => boolean,
+    private readonly hasExactProof: (save: PendingSave) => boolean,
   ) {}
 
   /** Only this successful exclusive creator may dispatch. Reading an old claim cannot authorize dispatch. */
@@ -52,7 +52,7 @@ export class SharedSaveEffects {
   private verifiedSave(id: string): PendingSave | null {
     const saved = this.pending.get(id);
     if (saved?.status !== 'committed' || !this.ownsEffects(saved)) return null;
-    return this.hasExactProof(saved.proof ?? saved.target, saved.sealed.bytes) ? saved : null;
+    return this.hasExactProof(saved) ? saved : null;
   }
 
   effectStatus(id: string, effect: string): FollowUpStatus {
