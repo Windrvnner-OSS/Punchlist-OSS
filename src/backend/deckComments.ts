@@ -1,3 +1,4 @@
+import { appendAll } from '../domain/appendAll';
 import { annotationText } from './officeBody';
 import { DRAWING, MODERN_COMMENT, PRESENTATION, SLIDE_MONIKER, type Namespace } from './ooxmlNames';
 import type { SlideLink } from './officeMarginalia';
@@ -74,9 +75,9 @@ export function commentsFromParts(parts: ReadonlyMap<string, Buffer>, links: Sli
     if (slide === undefined && !MODERN_PART.test(part)) continue;
     const root = readSmallXml(bytes.toString('utf8'));
     if (namedXml(root, MODERN_COMMENT, 'cmLst')) {
-      comments.push(...modernComments(root, modern, ordinals?.ids, slide));
+      appendAll(comments, modernComments(root, modern, ordinals?.ids, slide));
     } else if (slide !== undefined && namedXml(root, PRESENTATION, 'cmLst')) {
-      comments.push(...legacyComments(root, legacy, slide));
+      appendAll(comments, legacyComments(root, legacy, slide));
     } else {
       throw new Error(`Unknown PowerPoint comments root in ${part}`);
     }
