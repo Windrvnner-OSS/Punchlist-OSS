@@ -11,7 +11,7 @@
 const BOOKKEEPING = new Set(['rev', 'updatedAt', 'createdAt']);
 
 /** Key order must not matter: two PCs may build the same record with its fields in a different order. */
-function canonical(v: unknown): unknown {
+export function canonical(v: unknown): unknown {
   if (Array.isArray(v)) return v.map(canonical);
   if (v && typeof v === 'object') {
     const out: Record<string, unknown> = {};

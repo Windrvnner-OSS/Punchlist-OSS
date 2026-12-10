@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { CreateFinding, EditFinding, FindingBodyInput, FindingEditSnapshot } from '../../src/app/commands/findings';
 import { expect, test } from 'vitest';
 import { describeCatalog } from '../../src/app/catalog';
 import { createCatalogSession } from '../../src/app/dispatchCatalog';
@@ -33,11 +34,12 @@ test.each([
 test('edit finding help lists only its snapshot flag', async () => {
   const { go, out } = runner();
   expect(await go('edit', 'findings', '--help')).toBe(0);
-  const snapshotShape = '{"title": "string", "workstream": "string", "body": ["string"]}';
+  const snapshotShape = '{"title": "string", "workstream": "string", "body": ["string" | [';
   expect(out.join('').match(/^ +--base .*$/gm)).toEqual([
     expect.stringContaining('--base <JSON>'),
   ]);
   expect(out.join('')).toContain(`JSON shape: ${snapshotShape}`);
+  expect(out.join('')).toContain('"sources"?:');
 });
 
 test('a supplied snapshot fills omitted fields without reading a later version', async () => {
@@ -82,4 +84,53 @@ test.each([
   expect(await go('edit', 'findings', ...target, ...args)).toBe(2);
   expect(wrote('GetFinding')).toHaveLength(0);
   expect(wrote('EditFinding')).toHaveLength(0);
+});
+
+test('CLI body flag needs a nested array for an annotated paragraph', async () => {
+  const { go, err, wrote } = runner();
+  const body = ['A', { cite: 1 }];
+  const invalid = FindingBodyInput.safeParse(body);
+  if (invalid.success) throw new Error('Expected a flat citation object to be invalid');
+  expect(await go('edit', 'findings', ...target, '--body', JSON.stringify(body))).toBe(2);
+  expect(err.join('')).toContain(invalid.error.message.replaceAll('\n', ' '));
+  expect(wrote('EditFinding')).toHaveLength(0);
+  expect(await go('edit', 'findings', ...target, '--body', '[["A",{"cite":1}]]')).toBe(0);
+  expect(wrote('EditFinding')).toHaveLength(1);
+});
+
+test('reads and writes back the exact finding pieces', async () => {
+  const { A: { store }, dealId } = await twoPcs();
+  const sources = [{ doc: 'Terms.pdf', docId: 'terms', loc: 'p. 1' }];
+  const created = await store.dispatch(CreateFinding, {
+    dealId, title: 'Terms', workstream: 'Legal', sources, body: [], origin: 'human',
+  });
+  expect(created.ok).toBe(true);
+  const findingId = Object.values(store.get().findings).find((record) => record.title === 'Terms')!.id;
+  const catalog = createCatalogSession(store);
+  const { go, out } = setup({ rows: TYPED_NAMES, descriptions, positionals: POSITIONALS, reply: catalog.dispatch });
+  const pieces = '[["A [^2]",{"cite":1}]]';
+  const prior = store.get().findings[findingId];
+  expect(prior.sources).not.toHaveLength(0);
+  try {
+    expect((await store.dispatch(EditFinding, { ...prior, findingId, body: JSON.parse(pieces) })).ok).toBe(true);
+    const before = store.get().findings[findingId];
+    const read = await catalog.dispatch({ name: 'GetFinding', input: { deal: dealId, finding: findingId } });
+    expect(read).toMatchObject({ ok: true, value: { data: { body: JSON.parse(pieces), sources: before.sources } } });
+    expect(await go('edit', 'findings', '--deal', dealId, '--finding-id', findingId, '--body', pieces)).toBe(0);
+    expect(store.get().findings[findingId]).toEqual(before);
+    expect(out).not.toHaveLength(0);
+  } finally {
+    catalog.dispose();
+  }
+});
+
+test('an invalid snapshot reports the exact validation error', async () => {
+  const { go, out } = runner();
+  const base = { ...snapshot, body: [42] };
+  const invalid = FindingEditSnapshot.safeParse(base);
+  if (invalid.success) throw new Error('Expected the snapshot to be invalid');
+  expect(await go(
+    'edit', 'findings', ...target, '--format', 'json', '--base', JSON.stringify(base), '--title', 'Access',
+  )).toBe(2);
+  expect(JSON.parse(out.join('')).error.message).toContain(invalid.error.message);
 });

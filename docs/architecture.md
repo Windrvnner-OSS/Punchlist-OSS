@@ -40,7 +40,14 @@ outside those interfaces. The design uses no event sourcing, CQRS, or message bu
   documents an "ok" rests on with the party of each, so the same check runs on their answers.
 - Every record has a revision number, `rev`, that only increases. A write must name the `rev` it read, or it is refused as a conflict.
 - Text keeps its line breaks; a spreadsheet cell's line break is stored as one "\n". Dates are `YYYY-MM-DD` or empty, and timestamps are full ISO 8601.
-- Records keep any fields that the current build does not recognize. A record from a newer schema than `CURRENT_SCHEMA` is read-only. A record and the journal line that carries it are marked with the lowest schema that holds their content (`schemaOf`, `lineSchema`), so only records with a newer field, such as a draft's citation boundary or a Q&A log update's operation ID, are read-only to an older build.
+- Records keep fields the current build does not recognize. Records newer than `CURRENT_SCHEMA` are read-only.
+  A record and its journal line are marked with the lowest schema that holds their content (`schemaOf`, `lineSchema`).
+  An older build can still change unrelated records. Retired schema numbers are reserved.
+- Finding detail, drafts, and responses store literal strings and text with attached citation pieces. Model and
+  chat writers bind markers to their fitted source list. Quoted responses contribute only literal plain text.
+  JSON reads preserve pieces and sources. Search, prompts, workbook cells and exports project plain words.
+  Memos use finding sources for footnotes. Stored pieces require schema 6, including in audit and Undo snapshots.
+  History never interprets earlier citations against the current record's sources.
 - The Store leaves unreadable records unchanged and omits them from its view. It records all schema issues for
   each quarantined record and shows an aggregate warning.
 - Status and response changes go only through `src/domain/transitions.ts`, which commands call.
@@ -684,9 +691,12 @@ recorded for a later command.
   A finding's recheck has no per-target document cap and batches its evidence at `limits.docsPerCall`.
 - **The deal is the retrieval boundary.** A question on a deal reads only that deal's documents.
 - **Citations are checked against the documents sent.** Code checks that each sentence of a cited answer ends in
-  a citation with a document, an existing page or a spreadsheet cell, and a quote, or in `[absent]`
-  (`sentenceProblems`). The quote check (`quoteCheck.ts`) matches Word (.docx, .docm, .doc, .rtf) quotes word for word
-  against the file's own text, or against the shown page when the control-file switch `quotes.wordText` is `pdf`.
+  a citation with a document, an existing page or a spreadsheet cell, and a quote, or in `[^absent]`
+  (`sentenceProblems`). The parser recognizes `[^n]` and `[^absent]` except before a colon.
+  Writes validate attached citation pieces against their own source lists. Plain-text readers omit those pieces,
+  preserving literal marker text and quoted response wording. The quote check (`quoteCheck.ts`) matches Word
+  (.docx, .docm, .doc, .rtf) quotes word for word against the file's own text, or against the shown page
+  when the control-file switch `quotes.wordText` is `pdf`.
   For .doc and .rtf, the converter supplies the document text and omits headers, footers, and footnotes. These formats
   are confirm-only. A match gets `quoteConfirmed` and a miss leaves the quote untouched. A page that gives no text
   (the converter cannot supply it, the place is not there, or the read fails) gets `quoteUnchecked`. A read that

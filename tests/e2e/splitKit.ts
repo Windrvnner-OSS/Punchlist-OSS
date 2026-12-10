@@ -131,7 +131,7 @@ export function model(script: Script = {}) {
         result: 'finding',
         title: `Clause ${n} differs between the documents`,
         workstream: 'Legal',
-        body: ['One says this. [1] The other says that. [2]'],
+        body: ['One says this. [^1] The other says that. [^2]'],
         next: 'Ask.',
         // The PDF fixture adds its page label to the text on each page.
         sources: [quotedPage(ref(1), 1, 'page 1'), quotedPage(ref(1), 2, 'page 2')],

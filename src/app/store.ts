@@ -9,6 +9,7 @@
  * while pending) are dropped. Every successful operation keeps its inverse so
  * Undo is itself an ordinary operation.
  */
+import { plainCited } from '../domain/citedValue';
 import { samePerson } from '../domain/names';
 import { heldExpects } from './heldExpects';
 import { AuditHistory } from './auditHistory';
@@ -92,7 +93,7 @@ import { endedByStop } from '../backend/stopped';
 import { detachedRun, effectRun, sharedRun } from './hostStopRuns';
 import { fieldKey, fieldRecord, fieldValue, jumped, type FieldWait } from './fieldSaves';
 import { noted } from '../ports/errorNotes';
-import { noteQuarantined, noteUnreadableVersions } from './storeQuarantine';
+import { noteQuarantined } from './storeQuarantine';
 import { whenSettled } from '../domain/errors';
 
 type Listener = (s: State) => void;
@@ -642,10 +643,9 @@ export class Store {
       this.track(this.refreshGaps(plan.dealId));
     }
     // The backend checks whether an unlinked response is new and which findings it could change.
-    if (plan.dealId && plan.upserts.some((u) =>
-      u.kind === 'question' && !!(u.record as Question).response?.trim() && !(u.record as Question).linkedFinding)) {
-      this.refreshResponses(plan.dealId);
-    }
+    const unlinked = plan.upserts.some(({ kind, record }) => kind === 'question'
+      && !(record as Question).linkedFinding && !!plainCited((record as Question).response).trim());
+    if (plan.dealId && unlinked) this.refreshResponses(plan.dealId);
   }
 
   /** Save Undo results for restart. If refused, keep stamping alive until the journal entry is settled. */
@@ -1470,7 +1470,7 @@ export class Store {
   private async finishUnchanged<I, In>(
     command: Command<I, In>, input: I, plan: Plan, opId: string, opts: ExecuteOptions,
     at: string, previousRev: number | null, targets: string[],
-  ): Promise<Result<{ opId: string; unchanged: true }>> {
+  ): Promise<Result<CommandReceipt>> {
     const expects = plan.expects ?? heldExpects(this.state, targets);
     if (expects.length || plan.expectsMembers) {
       const checked = await settleResult(() => this.services.repo.transaction({
@@ -1494,7 +1494,7 @@ export class Store {
     if (FIELD_SAVES.has(command.name)) await this.settleField(command.name, input);
     if (plan.effect) this.startEffect(plan.effect, opId, opts.onEffect);
     if (plan.message && !opts.quiet) this.toast(plan.message, 'done');
-    return ok({ opId, unchanged: true });
+    return ok({ opId, unchanged: true, ...(plan.message ? { message: plan.message } : {}) });
   }
 
   private readonly journalPending = pendingJournalWriter(this, {
@@ -1614,10 +1614,7 @@ export class Store {
     if (!bucket) return;
     const c = conflictOf(kind, l.id, l.rev, l.conflict);
     const shown = c ? firstReadableVersionData(c.versions) : null;
-    if (c && !shown) {
-      noteUnreadableVersions(kind, l);
-      this.unreadable++;
-    }
+    if (c && !shown) this.unreadable++;
     const rec = c ? shown : this.parse(kind, l);
     if (rec) {
       bucket[(rec as { id: string }).id] = shownLoadedRecord(kind, rec, l, (question) => this.shownQuestion(question));
