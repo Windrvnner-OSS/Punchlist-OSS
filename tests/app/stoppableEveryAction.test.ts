@@ -12,7 +12,7 @@ import { ReadChecklistImport } from '../../src/app/actions/checklistRead';
 import { CheckAnswer } from '../../src/app/actions/checkAnswer';
 import { DealBrief } from '../../src/app/actions/dealBrief';
 import { PreviewUnresolved } from '../../src/app/actions/unresolved';
-import { sha256Bytes } from '../../src/domain/checklist';
+import { sha256 } from '../../src/domain/sha256';
 import { docIdFor } from '../../src/domain/documentId';
 import type { LineRead } from '../../src/domain/listRead';
 import { ok, type Result } from '../../src/domain/result';
@@ -38,7 +38,7 @@ async function dealCase(name: 'dealBrief' | 'addresses' | 'issuesList', answer: 
   const made = make();
   const dealId = await largeDeal(made);
   made.store.services.docs.attach = (async (_id: string, { name: file, bytes }: { name: string; bytes: Uint8Array }) =>
-    ok({ doc: file, docId: docIdFor(sha256Bytes(bytes)) })) as never;
+    ok({ doc: file, docId: docIdFor(sha256(bytes)) })) as never;
   const hung = hungModel();
   const built: Case = {
     run: () => action(made.store as never, dealId),
