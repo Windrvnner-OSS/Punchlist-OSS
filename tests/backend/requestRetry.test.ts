@@ -1,7 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import { ModelError } from '../../src/backend/modelError';
 import {
-  busy, readJsonBody, refusedCredential, retryDelayMs, retryDroppedRequest, retrying, shouldRetry, unreachableError,
+  busy, readJsonBody, refusedCredential, type RetryAttempt, retryDelayMs, retryDroppedRequest, retrying,
+  shouldRetry, unreachableError,
 } from '../../src/backend/requestRetry';
 import { auditScale } from '../fixtures/auditScale';
 import { retrier } from '../../src/backend/retry';
@@ -94,6 +95,141 @@ it('passes the terminal error to the caller without recording it again', async (
       tries: 1, firstMs: 0, wait: async () => undefined,
     })).rejects.toBe(last);
     expect(notes).toEqual([{ what: 'retrying a model request', text: 'first failure' }]);
+  } finally {
+    installErrorNotes(undefined);
+  }
+});
+
+it('preserves specialized terminal errors and their diagnostic fields while redacting', async () => {
+  const secret = 'fixture-request-key';
+  const nested = new TypeError(`TLS rejected ${secret}`);
+  const aggregate = new AggregateError([nested], 'all connections failed', { cause: nested });
+  const terminal = Object.assign(new ModelError(`connection failed for ${secret}`, aggregate, {
+    status: 503, code: 'unreachable', retryAfterMs: 4, retryable: false, providerCode: 'network',
+  }), { provider: 'test-provider', model: 'test-model', diagnostic: `request ${secret} timed out` });
+  const result = retrying(async () => ({ kind: 'drop', error: terminal, secrets: [secret] }), {
+    tries: 1, firstMs: 0, wait: async () => undefined,
+  });
+  await result.then(() => expect.unreachable('expected retries to exhaust'), (error: unknown) => {
+    expect(errorText(error).includes(secret)).toBe(false);
+    expect(errorText(error)).toContain('connection failed for ***');
+    expect(error).toBeInstanceOf(ModelError);
+    expect(error).toMatchObject({
+      status: 503, code: 'unreachable', retryAfterMs: 4, retryable: false, providerCode: 'network',
+      provider: 'test-provider', model: 'test-model', diagnostic: 'request *** timed out',
+    });
+    const cause = (error as ModelError).cause as AggregateError;
+    expect(cause).toBeInstanceOf(AggregateError);
+    expect(cause.cause).toBeInstanceOf(TypeError);
+    expect(cause.errors[0]).toBe(cause.cause);
+  });
+});
+
+it('redacts a deep terminal cause chain and preserves its cycle', async () => {
+  const secret = 'fixture-request-key';
+  const leaf = new Error(`network leaf ${secret}`);
+  let terminal = leaf;
+  for (let depth = 0; depth < 10_000; depth++) terminal = new Error('transport wrapper', { cause: terminal });
+  leaf.cause = terminal;
+  const result = retrying(async () => ({ kind: 'drop', error: terminal, secrets: [secret] }), {
+    tries: 0, firstMs: 0,
+  });
+  await result.then(() => expect.unreachable('expected retries to exhaust'), (error: unknown) => {
+    expect(errorText(error)).toBe('transport wrapper: network leaf ***');
+    let cause = error as Error;
+    for (let depth = 0; depth < 10_000; depth++) cause = cause.cause as Error;
+    expect(cause.cause).toBe(error);
+    expect(leaf.message).toBe(`network leaf ${secret}`);
+  });
+});
+
+it('redacts displayed text from accessor-backed transport causes', async () => {
+  const secret = 'fixture-request-key';
+  class PeerFailure {
+    #quotaReason = 'quota' as const;
+    get reason() {
+      return this.#quotaReason;
+    }
+    get message() {
+      return `peer rejected ${secret} before disconnecting`;
+    }
+  }
+  const peer = new PeerFailure();
+  const nested = Object.defineProperty(new TypeError('TLS failed', { cause: peer }), 'message', {
+    get: () => `TLS rejected ${secret} during handshake`,
+  });
+  const terminal = new AggregateError([nested], 'all connections failed');
+  const result = retrying(async () => ({ kind: 'drop', error: terminal, secrets: [secret] }), {
+    tries: 1, firstMs: 0, wait: async () => undefined,
+  });
+  await result.then(() => expect.unreachable('expected retries to exhaust'), (error: unknown) => {
+    const text = errorText(error);
+    expect(text.includes(secret)).toBe(false);
+    expect(text).toContain('TLS rejected *** during handshake');
+    expect(text).toContain('peer rejected *** before disconnecting');
+    const cause = (error as AggregateError).errors[0].cause as PeerFailure;
+    expect(cause).toBeInstanceOf(PeerFailure);
+    expect(cause.reason).toBe('quota');
+  });
+});
+
+it('redacts credential keys in the rendered text of a structured cause', async () => {
+  const secret = 'fixture-request-key';
+  const cause = { [secret]: 'invalid credential', attempt: 2, '***': 'already masked' };
+  const terminal = new Error('peer refused connection', { cause });
+  const result = retrying(async () => ({ kind: 'drop', error: terminal, secrets: [secret] }), {
+    tries: 1, firstMs: 0, wait: async () => undefined,
+  });
+  await result.then(() => expect.unreachable('expected retries to exhaust'), (error: unknown) => {
+    const text = errorText(error);
+    expect(text.includes(secret)).toBe(false);
+    expect(text).toContain('invalid credential');
+    expect((error as Error).cause).toEqual({ '*** (1)': 'invalid credential', attempt: 2, '***': 'already masked' });
+  });
+});
+
+it('redacts enumerable diagnostic getters in retry notes and terminal errors', async () => {
+  const secret = 'fixture-request-key';
+  const time = new Date('2026-01-01T00:00:00.000Z');
+  const cause = {
+    time,
+    get detail() {
+      return `peer echoed ${secret}`;
+    },
+  };
+  const notes: ErrorNote[] = [];
+  installErrorNotes((note) => notes.push(note));
+  try {
+    const terminal = new Error('socket refused', { cause });
+    const result = retrying(async () => ({ kind: 'drop', error: terminal, secrets: [secret] }), {
+      tries: 1, firstMs: 0, wait: async () => undefined,
+    });
+    const text = 'socket refused: {"time":"2026-01-01T00:00:00.000Z","detail":"peer echoed ***"}';
+    await result.then(() => expect.unreachable('expected retries to exhaust'), (error: unknown) => {
+      expect(errorText(error)).toBe(text);
+      expect(((error as Error).cause as typeof cause).time.toISOString()).toBe(time.toISOString());
+    });
+    expect(notes).toEqual([{ what: 'retrying a model request', text }]);
+  } finally {
+    installErrorNotes(undefined);
+  }
+});
+
+it('tags a retry note even when the underlying provider tag is read-only', async () => {
+  const notes: ErrorNote[] = [];
+  installErrorNotes((note) => notes.push(note));
+  try {
+    const error = new Error('socket refused');
+    Object.defineProperty(error, 'provider', { value: 'transport' });
+    const attempts: RetryAttempt<string>[] = [
+      { kind: 'drop', error, secrets: ['fixture-request-key'] },
+      { kind: 'done', value: 'ready' },
+    ];
+    let index = 0;
+    await expect(retrying(async () => attempts[index++], {
+      provider: 'test-provider', model: 'test-model', tries: 1, firstMs: 0, wait: async () => undefined,
+    })).resolves.toBe('ready');
+    expect(notes).toEqual([{ what: 'retrying a model request', text: 'test-provider (test-model): socket refused' }]);
   } finally {
     installErrorNotes(undefined);
   }
