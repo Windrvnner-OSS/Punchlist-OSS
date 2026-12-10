@@ -12,8 +12,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { control } from '../control';
-import { parseCsv, type Sheet, type SheetEdit } from '../domain/sheets';
+import { parseCsvPaced, type Sheet, type SheetEdit } from '../domain/sheets';
 import type { ChangeList, Converter, ConvertInfo } from './convert';
+import { CSV_TEXT_SLICE, nextTurn } from './csvPacing';
 import { editJob, MACRO, readChangeList } from './officeMacro';
 import { refusal } from './refusal';
 import { endLeftovers, holdFolder, sweepCopies } from './libreOfficeProfile';
@@ -256,13 +257,15 @@ async function readSheetCopies(
     if (!files.length) throw refusal(new Error('it could not be read as a spreadsheet'));
     // finer than milliseconds, so sheets written in one millisecond keep their order
     const at = (f: string) => fs.statSync(path.join(out, f), { bigint: true }).mtimeNs;
-    const grid = (f: string) => {
-      const csv = fs.readFileSync(path.join(out, f), 'utf8').replace(/^\uFEFF/, '');
-      return parseCsv(csv, asShown ? undefined : isoDate, { preserveLineBreaks });
-    };
-    return files
-      .sort((a, b) => (at(a) < at(b) ? -1 : at(a) > at(b) ? 1 : 0))
-      .map((f) => ({ name: f.replace(/^in-/, '').replace(/\.csv$/, ''), grid: grid(f) }));
+    const sheets: Sheet[] = [];
+    for (const name of files.sort((a, b) => (at(a) < at(b) ? -1 : at(a) > at(b) ? 1 : 0))) {
+      const csv = (await fs.promises.readFile(path.join(out, name), 'utf8')).replace(/^\uFEFF/, '');
+      const grid = await parseCsvPaced(csv, CSV_TEXT_SLICE, nextTurn, asShown ? undefined : isoDate, {
+        preserveLineBreaks,
+      });
+      sheets.push({ name: name.replace(/^in-/, '').replace(/\.csv$/, ''), grid });
+    }
+    return sheets;
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

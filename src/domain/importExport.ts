@@ -391,7 +391,8 @@ export function overLimit(kind: string, r: Record<string, unknown>): string | nu
     if (typeof value === 'string' && value.length > TEXT_MAX) return key;
   }
   if (kind === 'question' && responseExceedsCell(r.response)) return 'response';
-  const hasFindingDetail = kind === 'finding' && r.body !== undefined;
+  // A raw version reopened by Undo can have no detail, unlike a parsed Finding (#2062).
+  const hasFindingDetail = kind === 'finding' && r.body != null;
   if (hasFindingDetail) {
     const detail = CitedBody.safeParse(r.body);
     if (!detail.success) throw chained('Cannot check the Excel cell limit for invalid finding detail', detail.error);

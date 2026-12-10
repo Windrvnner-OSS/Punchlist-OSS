@@ -68,8 +68,11 @@ An action that needs approval first describes what would change and returns a re
 `--approve <receipt>` call approves it. Deleting a deal also requires typing the deal name exactly. An approval
 does not allow overwriting changes made after the preview.
 
-A write that can be reversed returns an operation identifier for `undo`. `status` shows pending work. `retry` and
-`discard` take its operation identifier.
+A write that can be reversed returns an operation identifier for `undo`. If records have changed, Undo leaves the
+action in place. The standard refusal starts with “Not undone,” names the action and up to three affected records,
+and counts the rest. It does not say who changed them.
+
+`status` shows pending work. `retry` and `discard` take its operation identifier.
 
 Records and operations are saved before a command reports success. `add deals`, `add questions` and `add findings`
 also return the new record's permanent `id`. `add questions` returns its assigned `number`.

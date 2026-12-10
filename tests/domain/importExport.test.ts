@@ -283,6 +283,7 @@ it('keeps the validation error when finding detail cannot be checked against the
   }));
 });
 
-it('does not apply a cell limit to absent finding detail on a reopened version', () => {
-  expect(overLimit('finding', { body: undefined })).toBeNull();
+it('does not apply a cell limit to null or absent finding detail on a reopened version', () => {
+  expect(overLimit('finding', { body: null })).toBeNull();
+  expect(overLimit('finding', {})).toBeNull();
 });

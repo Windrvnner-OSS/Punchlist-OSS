@@ -144,7 +144,11 @@ export function applyTarget(
     audit: receiptAudit(before.audit, entries),
   };
   if (plan.purgeDeal) purgeDeal(state, plan.purgeDeal);
-  for (const write of plan.upserts) applyUpsert(state, write, revs[write.record.id], projection);
+  for (const write of plan.upserts) {
+    // Reopening restores the original heads. Its upsert is not a new record to show (#2062).
+    if (plan.reopen?.some(({ kind, id }) => kind === write.kind && id === write.record.id)) continue;
+    applyUpsert(state, write, revs[write.record.id], projection);
+  }
   applyConflicts(state, plan, revs, projection);
   for (const remove of plan.removes ?? []) applyRemove(state, remove);
   return state;
