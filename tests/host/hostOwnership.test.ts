@@ -32,7 +32,7 @@ beforeAll(async () => {
   await buildSocketFixture(buildDir);
 }, processTimeout);
 
-afterAll(() => fs.rmSync(buildDir, { recursive: true, force: true }));
+afterAll(() => fs.rmSync(buildDir, { recursive: true, force: true }), processTimeout);
 
 async function exit(child: ChildProcess, kill = false) {
   if (child.exitCode !== null || child.signalCode !== null) return;
@@ -52,7 +52,7 @@ afterEach(async () => {
   }
   endpoints.clear();
   for (const root of profiles.splice(0)) fs.rmSync(root, { recursive: true, force: true });
-});
+}, processTimeout);
 
 it('resolves the platform install home without reading settings', () => {
   const root = temporaryProfile();

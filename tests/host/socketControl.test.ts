@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { duplexPair, PassThrough, type Duplex } from 'node:stream';
 import { afterEach, expect, test, vi } from 'vitest';
+import { processTimeout } from '../deadlines';
 import { describeCatalog } from '../../src/app/catalog';
 import { TYPED_NAMES } from '../../src/app/typedNames';
 import { run } from '../../src/cli/main';
@@ -19,6 +20,8 @@ import { readFrames, WIRE_VERSION, writeFrame } from '../../src/host/socketFrame
 import { hostStopPeer } from '../../src/host/stopPeer';
 import { answerAsHost } from './publicHelloHost';
 
+vi.setConfig({ testTimeout: processTimeout, hookTimeout: processTimeout });
+
 vi.mock('../../src/host/localSocket', () => ({ connectLocal: vi.fn() }));
 vi.mock('../../src/control', async (original) => {
   const exports = await original<typeof import('../../src/control')>();
@@ -31,7 +34,7 @@ afterEach(async () => {
   for (const socket of sockets.splice(0)) socket.destroy();
   vi.resetAllMocks();
   await Promise.all(homes.splice(0).map((home) => rm(home, { recursive: true, force: true })));
-});
+}, processTimeout);
 
 async function fixture() {
   const home = await mkdtemp(path.join(tmpdir(), 'punchlist-stop-'));

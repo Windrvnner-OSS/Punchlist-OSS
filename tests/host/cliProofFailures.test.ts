@@ -10,6 +10,7 @@ import { ownTerminal } from '../../src/cli/terminal';
 import { chained } from '../../src/domain/errors';
 import { buildProofProgram, profile, stopHostsUnder } from '../cli/proof/program';
 import { done, startTeam, writeDataRoom, type Pc } from '../cli/proof/team';
+import { waitedTestTimeout } from '../deadlines';
 import { processTimeout } from './hostLifecycleHarness';
 
 let program: { dir: string; file: string };
@@ -24,7 +25,7 @@ afterAll(async () => {
   await stopHostsUnder(root);
   rmSync(program.dir, { recursive: true, force: true });
   rmSync(root, { recursive: true, force: true });
-});
+}, waitedTestTimeout);
 
 test('a draft that fails is listed by the failures command with its cause', async () => {
   pc = profile(program.file, path.join(root, 'pc'), { PUNCHLIST_PROOF_UNHANDLED: path.join(root, 'unhandled.jsonl') });
@@ -45,8 +46,12 @@ test.each(['text', 'json'])('an unexpected model exception keeps the full diagno
   let stdout = '';
   let stderr = '';
   const terminal = ownTerminal({
-    stdout: new PassThrough().on('data', (chunk) => { stdout += String(chunk); }),
-    stderr: new PassThrough().on('data', (chunk) => { stderr += String(chunk); }),
+    stdout: new PassThrough().on('data', (chunk) => {
+      stdout += String(chunk);
+    }),
+    stderr: new PassThrough().on('data', (chunk) => {
+      stderr += String(chunk);
+    }),
   });
   const body = 'Échec du modèle.\r\n\tRéessayez après la vérification.\u2028Merci.\rDernier essai.\nTerminé.';
   const refusal = Object.assign(new Error(body), { provider: 'Test service', model: 'test-model' });
