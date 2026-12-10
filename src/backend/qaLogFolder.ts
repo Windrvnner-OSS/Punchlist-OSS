@@ -1,7 +1,7 @@
 /**
  * The folder a deal's Q&A log lives in: the log is the team's own file there, edited with or without the
  * app. Before publishing, the app moves the live log to a recoverable name on the share. It files displaced versions
- * under free dated names in the archive. A save only cleans up its own verified working copies.
+ * under free dated names in the archive. A save never removes files from shared recovery names.
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -9,11 +9,12 @@ import { readZip, partText } from './zipParts';
 import { isKind } from '../domain/errors';
 import {
   asideName, checkedLog, createLogCopy, logHash, moveLiveLog, publishMovedLog, recoverAfterArchiveFailure,
-  removeArchivedAside, removeOwnedCopy, restoreWorkingLog, sha256, stageLog, workingId, workingPrefix,
+  removeStagedLog, restoreWorkingLog, sha256, stageLog, workingId, workingPrefix,
   type CreatedCopy, type LogSave, type MovedLog,
 } from './qaLogPublication';
 import { noted, notedUnless } from '../ports/errorNotes';
 import { makeStagingFolder } from './temporaryFile.mjs';
+import { checkLogCopyReceipts, logCopyState, settleLogCopyReceipt } from './qaLogReceipts';
 
 /**
  * a folder name that reads as an archive: "Archive", "02 - Old", "Superseded docs", "Prior versions", "Version history" (a bare "History" may hold anything). Only "Archive" and
@@ -92,7 +93,7 @@ type KeptWorkingFile = { kind: 'old' | 'kept' | 'left'; archiveId: string; baseH
 function keptWork(prefix: string, name: string): KeptWorkingFile | undefined {
   if (!name.startsWith(prefix)) return undefined;
   const suffix = name.slice(prefix.length);
-  const matched = /^[0-9a-f]{8}\.([0-9a-f]{64})\.([0-9a-f]{64})\.(old|kept|left)$/.exec(suffix);
+  const matched = /^(?:[0-9a-f]{8}|[0-9a-f]{32})\.([0-9a-f]{64})\.([0-9a-f]{64})\.(old|kept|left)$/.exec(suffix);
   if (!matched) return undefined;
   return { kind: matched[3] as 'old' | 'kept' | 'left', archiveId: matched[1], baseHash: matched[2] };
 }
@@ -154,7 +155,7 @@ function putBack(folder: string, file: string): boolean {
   if (!newest) return false;
   const now = folderNow(folder);
   if (now === null || now - newest.time < RETAINED_EDIT_AGE) return false;
-  return restoreWorkingLog(newest.source, at);
+  return restoreWorkingLog(newest.source, at, true);
 }
 
 /**
@@ -397,16 +398,11 @@ export function settleKept(folder: string, file: string, kept: { name: string; h
 }
 
 /** Keep a displaced edit at the live name or file it as a retained edit if another PC took that name. */
-function putBackOrFile(at: string, aside: string, claim: fs.BigIntStats, dir: string, saved: Date): void {
-  if (restoreWorkingLog(aside, at)) {
-    const restored = logHash(at);
-    removeArchivedAside(aside, claim, restored);
-    return;
-  }
+function putBackOrFile(at: string, aside: string, dir: string, saved: Date): void {
+  if (restoreWorkingLog(aside, at, true)) return;
   try {
     const bytes = fs.readFileSync(aside);
     const retained = archiveKeptEdit(dir, path.basename(at), aside, bytes, saved);
-    removeArchivedAside(aside, claim, sha256(bytes));
     noted(new Error(`Saved meanwhile at ${path.join(dir, retained)}`), 'retaining a displaced Q&A workbook');
   } catch (error) {
     if (!fs.existsSync(at) || !isKind(error, 'EBUSY', 'EPERM', 'EACCES')) throw error;
@@ -443,8 +439,10 @@ export function saveLog(o: {
   restoreAside(o.folder, o.file);
   const by = whoHasOpen(o.folder, o.file);
   if (by !== null) return { status: 'later', ...(by ? { by } : {}) };
+  const receiptState = logCopyState(o.folder);
   const checked = checkedLog(at, o.was);
   if (!checked) return { status: 'later' };
+  const recovered = checkLogCopyReceipts(o.folder, o.file, receiptState, checked);
   const base = o.baseBytes && sha256(o.baseBytes) === o.was ? o.baseBytes : checked;
   const id = workingId(o.file);
   const tmp = path.join(o.folder, `${id}.tmp`);
@@ -458,8 +456,7 @@ export function saveLog(o: {
     const earlier = fs.readdirSync(o.folder);
     const found = archiveIn(o.folder);
     const existingArchive = found && path.join(o.folder, found);
-    const claim = fs.lstatSync(at, { bigint: true, throwIfNoEntry: false });
-    if (!claim || !moveLiveLog(at, aside)) {
+    if (!moveLiveLog(at, aside)) {
       // A refused move archives nothing unless a peer already displaced the checked bytes.
       if (!checkedLog(at, o.was)) {
         saveCheckedCopy(o.folder, o.file, archiveName, ext, base, true, existingArchive);
@@ -470,20 +467,24 @@ export function saveLog(o: {
       stageNeeded = true;
       noted(error, `the unpublished Q&A update remains at ${stage.file}`);
     };
-    const context = { at, aside, claim, tmp, stage, outputHash, hash: o.was, retainStage };
+    const context = { at, aside, stage, outputHash, hash: o.was, retainStage };
     const result = saveMovedLog(context, () => {
       const displaced = logHash(aside) !== o.was;
       return saveCheckedCopy(o.folder, o.file, archiveName, ext, base, displaced, existingArchive);
     }, o.at);
-    if (result.status === 'written') recordArchivedBaselines(o.folder, o.file, o.was, result.archive, earlier);
+    if (result.status === 'written') {
+      for (const receipt of recovered) settleLogCopyReceipt(receipt);
+      rememberArchive(aside, result.archive);
+      recordArchivedBaselines(o.folder, o.file, o.was, result.archive, earlier);
+    }
     return result;
   } finally {
-    if (!stageNeeded) removeOwnedCopy(stage.file, stage.claim, (bytes) => sha256(bytes) === outputHash);
+    if (!stageNeeded) removeStagedLog(stage.file);
   }
 }
 
 function saveMovedLog(log: MovedLog, fileArchive: () => CreatedCopy, date: Date): LogSave {
-  const { at, aside, claim, hash } = log;
+  const { at, aside, hash } = log;
   let archive: CreatedCopy;
   try {
     archive = fileArchive();
@@ -494,7 +495,7 @@ function saveMovedLog(log: MovedLog, fileArchive: () => CreatedCopy, date: Date)
   }
   if (!checkedLog(aside, hash)) {
     try {
-      putBackOrFile(at, aside, claim, path.dirname(archive.file), date);
+      putBackOrFile(at, aside, path.dirname(archive.file), date);
     } finally {
       if (fs.existsSync(aside)) rememberArchive(aside, archive.name);
     }

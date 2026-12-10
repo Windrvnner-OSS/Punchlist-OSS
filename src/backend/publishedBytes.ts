@@ -117,7 +117,7 @@ function placePublishedBytes(
   } catch (error) {
     if (isKind(error, 'EEXIST')) throw error;
     try {
-      copyWithoutReplacing(temporary, target, { created, keepPartial: true, stoppedShort, mode, retainUnflushed });
+      copyWithoutReplacing(temporary, target, { created, stoppedShort, mode, retainUnflushed });
     } catch (copyError) {
       throw chained(`Exclusive copy after link failed: ${String(error)}`, copyError);
     }

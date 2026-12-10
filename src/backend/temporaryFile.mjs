@@ -52,16 +52,36 @@ export function reportWorkingFilesTo(report = warnAboutWorkingFile) {
   reportWorkingFile = report;
 }
 
+const RETAINED_STAGING_PREFIX = '~punchlist-retained-stage-';
+
+export const isRetainedStagingFolder = (name) => name.startsWith(RETAINED_STAGING_PREFIX);
+
 /** Flush a unique working file beside the target before placing it there (#213, #217). */
 export function replaceFile(target, data, { place = fs.renameSync, attempt = (step) => step(),
-  mode, stage = target } = {}) {
-  const temporary = temporaryFileName(stage);
+  mode, stage = target, retained = false } = {}) {
+  const working = stagingInExistingFolder(path.dirname(stage), '', retained);
+  const temporary = temporaryFileName(path.join(working, path.basename(stage)));
+  let unsettled;
   try {
     attempt(() => fs.writeFileSync(temporary, data, { flush: true, mode }));
-    attempt(() => place(temporary, target));
+    attempt(() => {
+      if (unsettled) throw unsettled;
+      try {
+        place(temporary, target);
+      } catch (error) {
+        if (error?.workingFileKept === true) {
+          unsettled = error;
+          reportWorkingFile(error);
+        }
+        throw error;
+      }
+    });
   } finally {
     try {
-      fs.rmSync(temporary, { force: true });
+      if (!unsettled) {
+        fs.rmSync(temporary, { force: true });
+        fs.rmdirSync(working);
+      }
     } catch (error) {
       // The working file may be held too. The saved result stands, so the failure is reported, not thrown.
       reportWorkingFile(error);
@@ -74,7 +94,7 @@ export function replaceFile(target, data, { place = fs.renameSync, attempt = (st
  * fails for any reason but the name being taken (FAT, exFAT and some network shares cannot link), the name is created
  * exclusively (an existing file fails with EEXIST, so another file is never replaced) and the finished file is
  * written into it and flushed. On such a disk a stop midway can leave a partial file, but never over someone else's
- * file. Only a name this call created is removed again if the write or flush fails. The optional mode
+ * file. Failed copies are isolated before cleanup, never unlinked at the public name. The optional mode
  * applies to the exclusive copy; a link retains the source file's mode.
  */
 export function placeWithoutReplacing(temporary, target, mode, options = {}) {
@@ -87,80 +107,159 @@ export function placeWithoutReplacing(temporary, target, mode, options = {}) {
     linkError = error;
   }
   try {
-    copyWithoutReplacing(temporary, target, { mode, ...options });
+    options.beforeCopy?.();
+    copyWithoutReplacing(temporary, target, { cleanFailure: true, mode, ...options });
   } catch (error) {
-    throw Object.assign(error, { cause: linkError });
+    const message = `${error}; linking first failed: ${linkError}`;
+    const failure = new AggregateError([linkError, error], message, { cause: error });
+    throw Object.assign(failure, {
+      code: error?.code, workingFileKept: error?.workingFileKept, copyUnsettled: error?.copyUnsettled,
+    });
   }
 }
 
-/**
- * Copy a staged file to an exclusive destination. Shared replay keeps a failed copy as evidence.
- * The created callback runs after exclusive creation, before any bytes can become visible.
- * A failedClaim handler verifies the destination's identity before close and receives the attempted bytes for cleanup.
- */
+/** Copy through an exclusive handle. A failure never unlinks a public name. */
 export function copyWithoutReplacing(
   temporary, target,
-  { created, keepPartial, stoppedShort, retainUnflushed, mode, write = fs.writeFileSync, failedClaim } = {},
+  {
+    created, stoppedShort, retainUnflushed, mode, write = fs.writeFileSync, verifyClaim, cleanFailure, restoreDisplaced,
+  } = {},
 ) {
-  const fd = fs.openSync(target, 'wx', mode);
+  const fd = openExclusiveCopy(temporary, target, mode, cleanFailure);
   let claimed;
   let intended = Buffer.alloc(0);
-  const writeSnapshot = failedClaim ? (handle, bytes) => {
+  const writeSnapshot = cleanFailure ? (handle, bytes) => {
     intended = bytes;
     write(handle, bytes);
   } : write;
   try {
-    if (!keepPartial || failedClaim) claimed = measureCopy(fd);
-    writeExclusiveCopy(fd, temporary, created, stoppedShort, writeSnapshot);
+    claimed = measureCopy(fd, created, verifyClaim || cleanFailure);
+    writeExclusiveCopy(fd, temporary, stoppedShort, writeSnapshot);
     flushExclusiveCopy(fd, retainUnflushed);
-    if (failedClaim && claimed) verifyCopyClaim(fd, target, claimed);
     fs.closeSync(fd);
+    if (verifyClaim && claimed) verifyCopyClaim(target, claimed);
   } catch (error) {
-    if (failedClaim && claimed) failedClaim(claimed, intended);
-    if (!keepPartial) {
+    if (cleanFailure) {
       try {
-        if (claimed && fileClaimAt(target, claimed) === 'same') fs.rmSync(target, { force: true });
+        if (!claimed) throw new Error(`Could not verify the copy claimed at ${target}`, { cause: error });
+        const matches = (bytes) => bytes.equals(intended.subarray(0, bytes.length));
+        isolateClaim(target, claimed, matches, mode, restoreDisplaced);
       } catch (cleanup) {
-        throw new AggregateError([error, cleanup], 'Could not copy or clean up the exclusive file', { cause: error });
+        const message = `${error}. The full working copy was kept at ${temporary}. ${cleanup}`;
+        const failure = new AggregateError([error, cleanup], message, { cause: cleanup });
+        throw Object.assign(failure, {
+          code: error?.code, workingFileKept: true, copyUnsettled: cleanup?.targetOccupied !== true,
+        });
       }
     }
     throw error;
   }
 }
 
+/** A share can create an exclusive name and lose the acknowledgment. Do not seal that receipt. */
+function openExclusiveCopy(temporary, target, mode, recover) {
+  try {
+    return fs.openSync(target, 'wx', mode);
+  } catch (error) {
+    if (!recover || error?.code === 'EEXIST') throw error;
+    try {
+      const refusal = ['EBUSY', 'EACCES', 'EPERM', 'ENOENT', 'ENOTDIR'].includes(error?.code);
+      if (refusal && !fs.lstatSync(target, { throwIfNoEntry: false })) throw error;
+    } catch (inspection) {
+      if (inspection === error) throw error;
+      reportWorkingFile(inspection);
+    }
+    const failure = new Error(
+      `${error}. The claim at ${target} is unconfirmed. The full copy remains at ${temporary}`,
+      { cause: error },
+    );
+    throw Object.assign(failure, { code: error?.code, workingFileKept: true, copyUnsettled: true });
+  }
+}
+
+/**
+ * Move to an exclusive directory before testing ownership. A replacement that raced the move is put back
+ * exclusively. If another writer has already taken its place, both versions survive and the retained path is reported.
+ */
+export function isolateClaim(target, claim, matches, mode, restoreDisplaced = true) {
+  const identity = fileClaimAt(target, claim);
+  if (identity === 'other') return;
+  if (identity === 'unknown') throw new Error(`Could not verify the copy at ${target}; it was left untouched`);
+  const directory = fs.mkdtempSync(path.join(path.dirname(target), '~punchlist-recovery-'));
+  const isolated = path.join(directory, `captured${path.extname(target)}`);
+  try {
+    fs.renameSync(target, isolated);
+  } catch (error) {
+    removeEmptyRecovery(directory);
+    if (error?.code === 'ENOENT') return;
+    throw error;
+  }
+  try {
+    if (!matchesIsolatedClaim(isolated, claim, matches)) {
+      if (!restoreDisplaced) throw new Error('Another replacement was caught during recovery');
+      // Isolate a failed rollback as well, but never start a chain of restorations if peers keep taking the name.
+      placeWithoutReplacing(isolated, target, mode, { cleanFailure: true, restoreDisplaced: false });
+      reportWorkingFile(new Error(`A concurrent replacement at ${target} was also kept at ${isolated}`));
+    } else {
+      // A writer that opened this inode at the shared name can still write after the move. Keep the captured file.
+      reportWorkingFile(new Error(`The isolated copy from ${target} remains at ${isolated}`));
+    }
+  } catch (error) {
+    const failure = new Error(`Could not settle ${target}; the moved file was kept at ${isolated}`, { cause: error });
+    throw Object.assign(failure, { targetOccupied: error?.code === 'EEXIST' });
+  }
+}
+
+function matchesIsolatedClaim(isolated, claim, matches) {
+  if (fileClaimAt(isolated, claim) !== 'same') return false;
+  const before = fs.lstatSync(isolated, { bigint: true });
+  if (!matches(fs.readFileSync(isolated))) return false;
+  const after = fs.lstatSync(isolated, { bigint: true });
+  return fileClaimAt(isolated, claim) === 'same' && after.size === before.size
+    && after.ctimeNs === before.ctimeNs && after.mtimeNs === before.mtimeNs;
+}
+
+function removeEmptyRecovery(directory) {
+  try {
+    fs.rmdirSync(directory);
+  } catch (error) {
+    reportWorkingFile(error);
+  }
+}
+
 /** Some shares cannot identify the file at a claimed name. Treat that as unverified. */
 export function fileClaimAt(target, claimed) {
-  if (claimed.ino === 0n || claimed.birthtimeNs === 0n) return 'unknown';
   const now = fs.lstatSync(target, { bigint: true, throwIfNoEntry: false });
+  return claimStatus(now, claimed);
+}
+
+function claimStatus(now, claimed) {
+  if (claimed.ino === 0n || claimed.birthtimeNs === 0n) return 'unknown';
   const same = now?.ino === claimed.ino && now.dev === claimed.dev && now.birthtimeNs === claimed.birthtimeNs;
   return same ? 'same' : 'other';
 }
 
-function verifyCopyClaim(fd, target, claimed) {
-  try {
-    if (fileClaimAt(target, claimed) === 'other') {
-      throw Object.assign(new Error('Another file took the name being written'), { code: 'COPY_CLAIM_LOST' });
-    }
-  } catch (error) {
-    closeCopy(fd, error);
-    throw error;
+function verifyCopyClaim(target, claimed) {
+  const now = fs.lstatSync(target, { bigint: true, throwIfNoEntry: false });
+  // A peer may have already moved the finished bytes into its own save. Only a different live file is a refusal.
+  if (now && claimStatus(now, claimed) === 'other') {
+    throw Object.assign(new Error('Another file took the name being written'), { code: 'COPY_CLAIM_LOST' });
   }
 }
 
-function measureCopy(fd) {
-  try {
-    return fs.fstatSync(fd, { bigint: true });
-  } catch (error) {
-    closeCopy(fd, error);
-    throw error;
-  }
-}
-
-function writeExclusiveCopy(fd, temporary, created, stoppedShort, write) {
-  let shortLength;
+function measureCopy(fd, created, needsClaim) {
   try {
     created?.();
-    shortLength = 0;
+    return needsClaim ? fs.fstatSync(fd, { bigint: true }) : undefined;
+  } catch (error) {
+    closeCopy(fd, error);
+    throw error;
+  }
+}
+
+function writeExclusiveCopy(fd, temporary, stoppedShort, write) {
+  let shortLength = 0;
+  try {
     const bytes = fs.readFileSync(temporary);
     shortLength = undefined;
     try {
@@ -206,10 +305,16 @@ function shortWriteLength(fd, length, failure) {
 /**
  * A folder for working copies, made inside `parent` and named after the process that made it, so that the next
  * start can tell it was left behind by a process that is gone (`leftovers.ts`). `owner` names the install when
- * `parent` is the shared folder, where other PCs' folders are never touched.
+ * `parent` is the shared folder, where other PCs' folders are never touched. Retained stages can hold recovery
+ * work, so their names are outside the startup sweep.
  */
-export function makeStagingFolder(parent, owner = '') {
+export function makeStagingFolder(parent, owner = '', { retained = false } = {}) {
   if (owner) fs.mkdirSync(parent, { recursive: true });
   else makePrivateFolder(parent);
-  return fs.mkdtempSync(path.join(parent, `punchlist-staging-${owner ? `${owner}.` : ''}${process.pid}-`));
+  return stagingInExistingFolder(parent, owner, retained);
+}
+
+function stagingInExistingFolder(parent, owner = '', retained = false) {
+  const prefix = retained ? RETAINED_STAGING_PREFIX : 'punchlist-staging-';
+  return fs.mkdtempSync(path.join(parent, `${prefix}${owner ? `${owner}.` : ''}${process.pid}-`));
 }

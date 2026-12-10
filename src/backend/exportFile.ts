@@ -34,9 +34,9 @@ export const writeFileAtPath: NonNullable<FileSystem['writePath']> = async (path
   const checked = await checkExportPath(path);
   if (!checked.ok) return checked;
   try {
-    // A working file beside the destination is placed without replacing anything, so a stop part way leaves no
-    // half-written file under the final name. A stop can leave the working file itself beside the destination.
-    replaceFile(path, bytes, { place: placeWithoutReplacing, attempt: (step) => retryWhenBusy(step) });
+    // Placement never replaces a destination. If a linkless copy fails and cannot be isolated safely, the error
+    // names the full staged export so it can be recovered without deleting a competing file.
+    replaceFile(path, bytes, { place: placeWithoutReplacing, retained: true, attempt: (step) => retryWhenBusy(step) });
     return ok({ path });
   } catch (error) {
     if (code(error) === 'ENOENT' || code(error) === 'ENOTDIR') return missing();

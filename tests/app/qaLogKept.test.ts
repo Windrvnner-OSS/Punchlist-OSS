@@ -18,6 +18,7 @@ import { dealQuestions, FIRM } from '../../src/app/state';
 import { keepImportedLog, updateQaLog } from '../../src/app/qaLog';
 import type { KeptAsk } from '../../src/domain/keptMerge';
 import { prepareImport, suggestMapping } from '../../src/domain/importExport';
+import { sha256 } from '../../src/backend/qaLogFolder';
 import { nodeQaLogs } from '../../src/backend/qaLogs';
 import { asideFixtureName } from '../backend/qaLogWorkingFiles';
 import { fail } from '../../src/domain/result';
@@ -71,8 +72,14 @@ const edited = (s: string, set: Record<number, string[]>, add: string[][] = []) 
   if (add.length) l.splice(l.length - 1, 0, ...add.map((r) => r.join(',')));
   return l.join('\r\n');
 };
-const kept = (folder: string) => fs.readdirSync(folder).filter((n) => /^~qa-log-.*\.(old|kept|left)$/.test(n));
-const archive = (folder: string) => fs.readdirSync(path.join(folder, ARC)).sort().map((n) => ({ n, s: fs.readFileSync(path.join(folder, ARC, n), 'utf8') }));
+const kept = (folder: string) => fs.readdirSync(folder).filter((name) => {
+  if (!/^~qa-log-.*\.(old|kept|left)$/.test(name)) return false;
+  const hash = name.split('.').at(-2);
+  return hash !== sha256(fs.readFileSync(path.join(folder, name)));
+});
+const archive = (folder: string) => fs.readdirSync(path.join(folder, ARC), { withFileTypes: true })
+  .filter((entry) => entry.isFile()).map((entry) => entry.name).sort()
+  .map((n) => ({ n, s: fs.readFileSync(path.join(folder, ARC, n), 'utf8') }));
 function expectFiledCopy(folder: string, count = 1): void {
   const remaining = kept(folder);
   expect(remaining).toHaveLength(count);
@@ -104,10 +111,11 @@ async function raced(folder: string, store: Store, dealId: string, sroe: (s: str
   vi.spyOn(fs, 'writeFileSync').mockImplementation(((p: fs.PathOrFileDescriptor, data: Uint8Array, o?: fs.WriteFileOptions) => {
     if (where(p).includes('saved meanwhile')) throw Object.assign(new Error('EACCES'), { code: 'EACCES' }); return write(p, data, o);
   }) as typeof fs.writeFileSync);
-  const r = await updateQaLog(store, dealId);
+  const previous = new Set(kept(folder));
+  const result = await updateQaLog(store, dealId);
   vi.restoreAllMocks();
-  expect(r).toMatchObject({ kind: 'retrying' });
-  expect(kept(folder)).toHaveLength(1);
+  expect(result).toMatchObject({ kind: 'retrying' });
+  expect(kept(folder).filter((name) => !previous.has(name))).toHaveLength(1);
 }
 
 describe('an edit kept aside in the log\'s folder', () => {

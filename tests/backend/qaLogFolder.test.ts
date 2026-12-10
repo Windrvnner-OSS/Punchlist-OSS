@@ -1,10 +1,12 @@
 // The Q&A log in its folder: saved over in place, the version it replaces first dated in the archive, nothing ever lost.
+import { isRetainedStagingFolder } from '../../src/backend/temporaryFile.mjs';
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
 import { trackPaths } from './openedPaths';
 import {
   archiveOf, saveLog, createLog, keptEdits, sha256, restoreAside, whoHasOpen,
 } from '../../src/backend/qaLogFolder';
+import { sweepLeftovers } from '../../src/backend/leftovers';
 import { asideFixtureName } from './qaLogWorkingFiles';
 import { noted } from '../../src/ports/errorNotes';
 
@@ -16,10 +18,14 @@ const FILE = 'Lender A Q&A.xlsx';
 /** a folder holding the log, as the team keeps it */
 const withLog = (s = 'theirs', ...dirs: string[]) => { const d = folder(...dirs); fs.writeFileSync(path.join(d, FILE), s); return d; };
 const read = (d: string, f = FILE) => fs.readFileSync(path.join(d, f), 'utf8');
+const asides = (dir: string) => list(dir).filter((name) => name.endsWith('.old')).map((name) => read(dir, name));
+const visibleEntries = (dir: string) => list(dir).filter((name) => !name.startsWith('~qa-'));
+const archiveNames = (dir: string) => fs.readdirSync(dir, { withFileTypes: true }).filter((entry) => entry.isFile())
+  .map((entry) => entry.name).sort();
 const archiveHashes = (folder: string) => {
   const archive = path.join(folder, '01. Archive');
   if (!fs.existsSync(archive)) return [];
-  return list(archive).map((name) => sha256(fs.readFileSync(path.join(archive, name)))).sort();
+  return archiveNames(archive).map((name) => sha256(fs.readFileSync(path.join(archive, name)))).sort();
 };
 /** the folder's clock moves on two minutes: every file made from now on reads as made then, so the ones before are old */
 const later = () => {
@@ -49,17 +55,21 @@ describe('saving the log', () => {
   it('puts the version it replaces in the archive, dated, then saves over the log in place', () => {
     const d = withLog('theirs', 'Archive'); const r = save(d, 'theirs + ours');
     expect(r).toEqual({ status: 'written', archive: 'Lender A Q&A 2026-11-15 1612.xlsx' });
-    expect(read(d)).toBe('theirs + ours'); expect(fs.readFileSync(path.join(d, 'Archive', 'Lender A Q&A 2026-11-15 1612.xlsx'), 'utf8')).toBe('theirs'); expect(list(d)).toEqual(['Archive', FILE]);
+    expect(read(d)).toBe('theirs + ours');
+    expect(read(path.join(d, 'Archive'), 'Lender A Q&A 2026-11-15 1612.xlsx')).toBe('theirs');
+    expect(visibleEntries(d)).toEqual(['Archive', FILE]);
+    const [aside] = list(d).filter((name) => name.endsWith('.old'));
+    expect(asides(d)).toEqual(['theirs']);
+    expect(read(d, `${aside.slice(0, -4)}.archive`)).toBe('Lender A Q&A 2026-11-15 1612.xlsx');
   });
   it('keeps the replaced workbook if a peer changes the archive during cleanup verification', () => {
     const folder = withLog('original workbook');
     const archive = path.join(folder, '01. Archive', 'Lender A Q&A 2026-11-15 1612.xlsx');
-    const where = trackPaths();
     const readFile = fs.readFileSync;
     let replaced = false;
     vi.spyOn(fs, 'readFileSync').mockImplementation(((file: fs.PathOrFileDescriptor) => {
       const bytes = readFile(file);
-      if (!replaced && typeof file === 'number' && where(file) === archive) {
+      if (!replaced && file === archive) {
         replaced = true;
         fs.writeFileSync(archive, 'peer archive content');
       }
@@ -114,7 +124,8 @@ describe('saving the log', () => {
     expect(saveLog({ folder: d, file: FILE, bytes: bytes('ours'), was, at })).toEqual({ status: 'later' }); vi.restoreAllMocks();
     expect(read(d)).toBe('theirs, saved just now');
     expect(archiveHashes(d)).toEqual([sha256(bytes('theirs'))]);
-    expect(list(d)).toEqual(['01. Archive', FILE]);
+    expect(visibleEntries(d)).toEqual(['01. Archive', FILE]);
+    expect(asides(d)).toEqual(['theirs, saved just now']);
   });
   it('archives the checked bytes, not the peer version restored to the live name', () => {
     const folder = withLog();
@@ -184,12 +195,13 @@ describe('saving the log', () => {
     const d = withLog(); const was = sha256(bytes('theirs')); const real = fs.renameSync;
     vi.spyOn(fs, 'renameSync').mockImplementation(((from: fs.PathLike, to: fs.PathLike) => { real(from, to); if (String(from) === path.join(d, FILE)) fs.writeFileSync(from, 'theirs, saved in that moment'); }) as typeof fs.renameSync);
     expect(saveLog({ folder: d, file: FILE, bytes: bytes('ours'), was, at })).toEqual({ status: 'later' }); vi.restoreAllMocks();
-    expect(read(d)).toBe('theirs, saved in that moment'); expect(list(d)).toEqual(['01. Archive', FILE]);
+    expect(read(d)).toBe('theirs, saved in that moment');
+    expect(visibleEntries(d)).toEqual(['01. Archive', FILE]);
+    expect(asides(d)).toEqual(['theirs']);
     expect(list(path.join(d, '01. Archive')).map((f) => fs.readFileSync(path.join(d, '01. Archive', f), 'utf8'))).toEqual(['theirs']);   // nothing anyone wrote is lost
   });
   // an edit saved just before the move, a new file at the log's name meanwhile, and the archive refusing their copy
   describe('keeps the version moved aside whenever the archive does not hold it', () => {
-    const asides = (d: string) => list(d).filter((f) => f.endsWith('.old')).map((f) => read(d, f));
     /** the log's move, where sroe saved over it just before and someone made a new file at its name just after */
     const raced = (d: string) => { const real = fs.renameSync; let n = 0; vi.spyOn(fs, 'renameSync').mockImplementation(((a: fs.PathLike, b: fs.PathLike) => {
       real(a, b); if (++n === 1) { fs.writeFileSync(b, 'theirs + sroe\'s edit'); fs.writeFileSync(path.join(d, FILE), 'someone made a new file'); }
@@ -202,17 +214,19 @@ describe('saving the log', () => {
       const d = withLog(); raced(d); refuse(code);
       expect(save(d, 'ours')).toEqual({ status: 'later' }); vi.restoreAllMocks();
       expect(read(d)).toBe('someone made a new file'); expect(asides(d)).toEqual(['theirs + sroe\'s edit']);
-      expect(list(path.join(d, '01. Archive')).map((f) => fs.readFileSync(path.join(d, '01. Archive', f), 'utf8'))).toEqual(['theirs']);   // the version the new file replaced
+      const archive = path.join(d, '01. Archive');
+      expect(archiveNames(archive).map((name) => read(archive, name))).toEqual(['theirs']);
     });
     it('when the share fails as their copy is written (EIO): their edit stays in the folder', () => {
       const d = withLog(); raced(d); refuse('EIO');
       expect(() => save(d, 'ours')).toThrow(); vi.restoreAllMocks();
       expect(asides(d)).toEqual(['theirs + sroe\'s edit']);
     });
-    it('when their copy reaches the archive, the version moved aside goes as before', () => {
+    it('keeps the moved version even after the archive receives a copy', () => {
       const d = withLog(); raced(d);
       expect(save(d, 'ours')).toEqual({ status: 'later' }); vi.restoreAllMocks();
-      expect(list(d)).toEqual(['01. Archive', FILE]);
+      expect(visibleEntries(d)).toEqual(['01. Archive', FILE]);
+      expect(asides(d)).toHaveLength(1);
       expect(archiveHashes(d)).toEqual(["theirs + sroe's edit", 'theirs'].map((text) => sha256(bytes(text))).sort());
     });
     it('does not remove a held aside left by an earlier save', () => {
@@ -230,7 +244,7 @@ describe('saving the log', () => {
 
       later();
       expect(save(folder, 'Updated log').status).toBe('written');
-      expect(asides(folder)).toEqual(held);
+      expect(asides(folder).sort()).toEqual([...held, 'someone made a new file'].sort());
       const archive = path.join(folder, '01. Archive');
       const filed = list(archive).filter((file) => file.includes('saved meanwhile'));
       expect(filed.map((file) => read(archive, file))).toEqual(held);
@@ -247,7 +261,9 @@ describe('saving the log', () => {
         return open(file, flags, mode);
       });
       expect(save(d, 'ours')).toEqual({ status: 'later' }); vi.restoreAllMocks();
-      expect(read(d)).toBe('someone made a new file'); expect(list(d)).toEqual(['01. Archive', FILE]);
+      expect(read(d)).toBe('someone made a new file');
+      expect(visibleEntries(d)).toEqual(['01. Archive', FILE]);
+      expect(asides(d)).toEqual(['theirs']);
       expect(list(path.join(d, '01. Archive')).map((f) => fs.readFileSync(path.join(d, '01. Archive', f), 'utf8'))).toEqual(['theirs']);
     });
   });
@@ -282,7 +298,9 @@ describe('saving the log', () => {
   it('on a share with no links, still saves', () => {
     const d = withLog(); vi.spyOn(fs, 'linkSync').mockImplementation(() => { throw Object.assign(new Error('ENOTSUP'), { code: 'ENOTSUP' }); });
     expect(saveLog({ folder: d, file: FILE, bytes: bytes('ours'), was: sha256(bytes('theirs')), at }).status).toBe('written'); vi.restoreAllMocks();
-    expect(read(d)).toBe('ours'); expect(list(d)).toEqual(['01. Archive', FILE]);
+    expect(read(d)).toBe('ours');
+    expect(visibleEntries(d)).toEqual(['01. Archive', FILE]);
+    expect(asides(d)).toEqual(['theirs']);
   });
   it.each(['link', 'exclusive copy'])('keeps the next save during %s cleanup (#280)', (method) => {
     const original = 'The reserve covers three months of operating expenses.';
@@ -309,6 +327,7 @@ describe('saving the log', () => {
       });
       vi.spyOn(fs, 'closeSync').mockImplementation((fd) => {
         const claimed = claim === fd;
+        if (claimed) claim = undefined;
         close(fd);
         if (claimed) rename(active, path.join(d, peerAside));
       });
@@ -319,19 +338,23 @@ describe('saving the log', () => {
     expect(fs.existsSync(active)).toBe(false);
     const archive = path.join(d, '01. Archive');
     expect(list(archive).map((file) => read(archive, file))).toEqual([original]);
-    expect(list(d)).toEqual(['01. Archive', peerAside]);
+    expect(visibleEntries(d)).toEqual(['01. Archive', peerAside]);
+    expect(asides(d).sort()).toEqual([original, revised].sort());
   });
   // a working file another program holds as the save tidies up (a sync client uploading the new version)
-  it('saves again without deleting working files left by an earlier call', () => {
+  it('saves again without deleting working files left by an earlier call', async () => {
     const d = withLog(); const rm = fs.rmSync;
     vi.spyOn(fs, 'rmSync').mockImplementation(((f: fs.PathLike, o?: fs.RmOptions) => { if (String(f).startsWith(path.join(d, '~'))) throw Object.assign(new Error('EPERM'), { code: 'EPERM' }); return rm(f, o); }) as typeof fs.rmSync);
     expect(save(d, 'ours')).toMatchObject({ status: 'written' }); expect(read(d)).toBe('ours'); vi.restoreAllMocks();
-    const held = list(d).filter((f) => f.startsWith('~'));
-    expect(held.map((f) => path.extname(f)).sort()).toEqual(['.old', '.tmp']);
-    expect(save(d, 'ours again')).toMatchObject({ status: 'written' }); expect(list(d).filter((f) => f.startsWith('~'))).toHaveLength(2);   // under a minute: another PC's, for all this one knows
+    const stage = list(d).find(isRetainedStagingFolder)!;
+    const [held] = list(path.join(d, stage));
+    expect(await sweepLeftovers(d, { alive: () => false })).toBe(0);
+    expect(read(path.join(d, stage), held)).toBe('ours');
+    expect(save(d, 'ours again')).toMatchObject({ status: 'written' });
     later();
     expect(save(d, 'ours, later')).toMatchObject({ status: 'written' });
-    expect(list(d)).toEqual(['01. Archive', FILE, ...held].sort());
+    expect(read(path.join(d, stage), held)).toBe('ours');
+    expect(asides(d).sort()).toEqual(['ours', 'ours again', 'theirs']);
   });
   it('never takes away an aside file while the log is not in place: it is the log', () => {
     const d = folder();
@@ -357,7 +380,9 @@ describe('saving the log', () => {
     expect(saveLog({ folder: d, file: 'X Q&A log.xlsx', bytes: bytes('xlsx v2'), was: sha256(bytes('xlsx v1')), at }).status).toBe('written');
     const result = saveLog({ folder: d, file: fileA, bytes: bytes('A v2'), was: sha256(bytes('A v1')), at });
     expect(result.status).toBe('written');
-    expect(list(d).filter((f) => f.endsWith('.old'))).toEqual([asideB, csvAside].sort());
+    expect(read(d, asideB)).toBe('B: the only copy here');
+    expect(read(d, csvAside)).toBe('csv: the only copy here');
+    expect(asides(d).sort()).toEqual(['A v1', 'B: the only copy here', 'csv: the only copy here', 'xlsx v1']);
   });
   it('never takes away an aside file holding an edit the archive lacks (saved in the moment before the move)', () => {
     const d = withLog('theirs');
@@ -371,7 +396,7 @@ describe('saving the log', () => {
     fs.writeFileSync(path.join(d, FILE), 'theirs');                                       // someone puts the archived version back under the log's name
     later();
     expect(save(d, 'ours')).toMatchObject({ status: 'written' });
-    expect(list(d).filter((f) => f.endsWith('.old')).map((f) => read(d, f))).toEqual(['theirs + sroe\'s edit']);
+    expect(asides(d).sort()).toEqual(['theirs', "theirs + sroe's edit"]);
   });
   // this PC's clock minutes ahead of the folder's, as Windows sign-in allows
   it('tells a file\'s age by the folder\'s clock: another PC\'s log moved aside a moment ago is neither put back nor taken away', () => {
@@ -439,46 +464,23 @@ describe('saving the log', () => {
     expect(read(folder)).toBe(peerSaved ? 'Peer log' : 'theirs');
     expect(archiveHashes(folder)).toEqual(peerSaved ? [sha256(bytes('theirs'))] : []);
   });
-  it.each([false, true])('keeps checked bytes despite a peer save and archive refusal (%s)', (noLink) => {
+  it('never withdraws an archive after a peer replaces it during a refused publication', () => {
     const folder = withLog();
     const live = path.join(folder, FILE);
-    const rename = fs.renameSync;
-    let peerSaved = false;
-    const archive = (file: fs.PathLike) => String(file).includes('01. Archive');
+    const archive = path.join(folder, '01. Archive', 'Lender A Q&A 2026-11-15 1612.xlsx');
     refusePublication(live, (file, flags) => {
-      if (peerSaved && archive(file) && flags === 'wx') {
-        throw Object.assign(new Error('Archive write refused'), { code: 'ENOSPC' });
-      }
-    }, () => noLink && peerSaved);
-    vi.spyOn(fs, 'renameSync').mockImplementation((from, to) => {
-      if (archive(from)) {
-        fs.writeFileSync(live, 'Peer log');
-        peerSaved = true;
-      }
-      rename(from, to);
+      if (file !== live || flags !== 'wx') return;
+      fs.writeFileSync(archive, 'Peer archive');
     });
-    expect(() => save(folder, 'Updated log')).toThrow('Publication refused');
-    expect(sha256(fs.readFileSync(live))).toBe(sha256(bytes('Peer log')));
-    const asides = list(folder).filter((name) => name.endsWith('.old'));
-    const retained = asides.map((name) => sha256(fs.readFileSync(path.join(folder, name))));
-    expect(archiveHashes(folder)).toEqual(noLink ? [] : [sha256(bytes('theirs'))]);
-    expect(retained).toEqual(noLink ? [sha256(bytes('theirs'))] : []);
-  });
-  it('does not discard another PC’s copy that takes the archive name during withdrawal', () => {
-    const folder = withLog();
-    const live = path.join(folder, FILE);
     const rename = fs.renameSync;
-    refusePublication(live);
     vi.spyOn(fs, 'renameSync').mockImplementation((from, to) => {
-      if (String(from).includes('01. Archive')) {
-        fs.rmSync(from);
-        fs.writeFileSync(from, 'Peer archive');
-      }
+      if (from === archive) throw new Error('An archive must not be moved during a refused publication');
       rename(from, to);
     });
     expect(() => save(folder, 'Updated log')).toThrow('Publication refused');
-    expect(archiveHashes(folder)).toEqual([sha256(bytes('Peer archive'))]);
+    expect(read(path.dirname(archive), path.basename(archive))).toBe('Peer archive');
     expect(read(folder)).toBe('theirs');
+    expect(asides(folder)).toEqual(['theirs']);
   });
   it('retains the checked bytes if a peer displaced them and the archive refuses the copy', () => {
     const folder = withLog();
@@ -497,7 +499,7 @@ describe('saving the log', () => {
     expect(sha256(fs.readFileSync(live))).toBe(sha256(bytes('Peer log')));
     expect(archiveHashes(folder)).toEqual([]);
     const retained = list(folder).filter((name) => name.endsWith('.old'));
-    expect(retained.map((name) => sha256(fs.readFileSync(path.join(folder, name))))).toEqual([sha256(bytes('theirs'))]);
+    expect(retained.map((name) => read(folder, name)).sort()).toEqual(['Peer log', 'theirs']);
   });
   it('retains the checked workbook when archive directory creation is refused during a peer save', () => {
     const folder = withLog();
@@ -515,16 +517,21 @@ describe('saving the log', () => {
     const retained = list(folder).filter((name) => name.endsWith('.old'));
     expect(retained.map((name) => sha256(fs.readFileSync(path.join(folder, name))))).toEqual([sha256(bytes('theirs'))]);
   });
-  it('a share that drops while the archive copy is written leaves the log as it was and no half-written copy', () => {
+  it('a share that drops while the archive copy is written keeps the full original', () => {
     const d = withLog(); const real = fs.writeFileSync; const where = trackPaths();
     vi.spyOn(fs, 'writeFileSync').mockImplementation(((p: fs.PathOrFileDescriptor, data: Uint8Array, o?: fs.WriteFileOptions) => { if (where(p).includes('Archive')) { real(p, data.slice(0, 2), o); throw Object.assign(new Error('EIO'), { code: 'EIO' }); } return real(p, data, o); }) as typeof fs.writeFileSync);
     expect(() => save(d, 'ours')).toThrow(); vi.restoreAllMocks();
-    expect(list(path.join(d, '01. Archive'))).toEqual([]); expect(read(d)).toBe('theirs');
+    expect(archiveHashes(d)).toEqual([]);
+    expect(read(d)).toBe('theirs');
+    expect(asides(d)).toEqual(['theirs']);
   });
   describe('an archive copy that fails never takes away another PC\'s file (#21)', () => {
     const eio = () => Object.assign(new Error('EIO'), { code: 'EIO' });
     const theirs = 'other PC archived this, the only copy';
-    const archived = (d: string) => list(path.join(d, '01. Archive')).map((f) => read(path.join(d, '01. Archive'), f));
+    const archived = (d: string) => {
+      const archive = path.join(d, '01. Archive');
+      return archiveNames(archive).map((file) => read(archive, file));
+    };
     it('when the name is refused after another PC made it (EIO on the claim)', () => {
       const d = withLog(); const real = fs.openSync;
       vi.spyOn(fs, 'openSync').mockImplementation(((p: fs.PathLike, flags: fs.OpenMode, mode?: fs.Mode) => {
@@ -548,7 +555,7 @@ describe('saving the log', () => {
       catch (error) { noted(error, 'a failure this test lets happen'); /* the failing write */ } vi.restoreAllMocks();
       expect(archived(d)).toEqual([theirs]); expect(read(d)).toBe('theirs');   // the save failed: the log is as it was
     });
-    it('a copy whose handle cannot be emptied or closed after a part-way write is still taken away', () => {
+    it('a part-way archive write does not remove the original', () => {
       const d = withLog(); const real = fs.writeFileSync;
       vi.spyOn(fs, 'writeFileSync').mockImplementation(((p: fs.PathOrFileDescriptor, data: Uint8Array) => {
         if (typeof p === 'number') { fs.writeSync(p, data.slice(0, 2)); throw eio(); }
@@ -557,14 +564,19 @@ describe('saving the log', () => {
       vi.spyOn(fs, 'ftruncateSync').mockImplementation(() => { throw eio(); });
       expect(() => save(d, 'ours')).toThrow(); vi.restoreAllMocks();
       expect(archived(d)).toEqual([]);
+      expect(read(d)).toBe('theirs');
+      expect(asides(d)).toEqual(['theirs']);
     });
-    it('a copy whose handle fails to close is not reported written, and is taken away', () => {
+    it('a copy whose handle fails to close does not authorize publication', () => {
       const d = withLog(); const real = fs.closeSync; const where = trackPaths();
       vi.spyOn(fs, 'closeSync').mockImplementation(((fd: number) => {
-        const archive = where(fd).includes('Archive'); real(fd); if (archive) throw eio();
+        const archive = path.basename(path.dirname(where(fd))) === '01. Archive';
+        real(fd);
+        if (archive) throw eio();
       }) as typeof fs.closeSync);
       expect(() => save(d, 'ours')).toThrow(); vi.restoreAllMocks();
-      expect(archived(d)).toEqual([]); expect(read(d)).toBe('theirs');
+      expect(archived(d)).toEqual([]);
+      expect(read(d)).toBe('theirs');
     });
     it('on a share that gives no file numbers, a copy is still written and reported', () => {
       const d = withLog(); const real = fs.fstatSync;
@@ -576,7 +588,7 @@ describe('saving the log', () => {
       expect(save(d, 'ours')).toMatchObject({ status: 'written' }); vi.restoreAllMocks();
       expect(archived(d)).toEqual(['theirs']); expect(read(d)).toBe('ours');
     });
-    it('a copy whose write fails after its name was claimed leaves no empty file', () => {
+    it('a copy whose write fails after its name was claimed does not authorize publication', () => {
       const d = withLog();
       const write = fs.writeFileSync;
       vi.spyOn(fs, 'writeFileSync').mockImplementation((file, data, options) => {

@@ -1,6 +1,7 @@
 // A Q&A log update whose working files are held by another program as it tidies up (a sync client uploading the new
 // version, say) is still a save: it says so, records what it wrote, and a later update leaves those files alone.
 // The app's Store on the real log files code, a CSV log of 2,000 questions in a temporary folder; the lock is a stand-in.
+import { isRetainedStagingFolder } from '../../src/backend/temporaryFile.mjs';
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
 import { Store } from '../../src/app/store';
@@ -63,7 +64,11 @@ const later = () => {
   vi.spyOn(fs, 'statSync').mockImplementation(((f: fs.PathLike, o?: never) => { const s = st(f, o) as fs.Stats; return s && s.ctimeMs >= t0 ? Object.assign(Object.create(Object.getPrototypeOf(s)), s, { ctimeMs: s.ctimeMs + 2 * 60_000 }) : s; }) as never);
 };
 const isWorkingFile = (name: string) => /^~qa-log-.*\.(tmp|old)$/.test(name);
-const leftovers = (folder: string) => fs.readdirSync(folder).filter(isWorkingFile);
+const leftovers = (folder: string) => fs.readdirSync(folder).flatMap((name) => {
+  if (isWorkingFile(name)) return [name];
+  if (!isRetainedStagingFolder(name)) return [];
+  return fs.readdirSync(path.join(folder, name)).map((file) => path.join(name, file));
+});
 
 describe('a Q&A log update whose working files are busy as it tidies up', () => {
   afterEach(() => vi.restoreAllMocks());
@@ -91,7 +96,7 @@ describe('a Q&A log update whose working files are busy as it tidies up', () => 
     const second = await updateQaLog(store, dealId);
     expect(second).toMatchObject({ kind: 'updated', counts: { updated: 1 } });
     expect(row(folder, 5)).toBe('5,Question 5: please confirm item 5.,Answer v2 (corrected)');
-    expect(leftovers(folder)).toEqual(held);
+    expect(leftovers(folder)).toEqual(expect.arrayContaining(held));
     expect(fs.readdirSync(path.join(folder, '01. Archive'))).toHaveLength(2);   // both versions replaced are kept, dated
   }, 60_000);
 

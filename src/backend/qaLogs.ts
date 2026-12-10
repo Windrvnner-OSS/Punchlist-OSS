@@ -26,6 +26,7 @@ import { mergeKept, type KeptAsk, type KeptTable } from '../domain/keptMerge';
 import { keptLogColumns, logLayoutChanged, resolveLogMapping } from '../domain/qaLogLayout';
 import { noted } from '../ports/errorNotes';
 import { makeStagingFolder } from './temporaryFile.mjs';
+import { checkLogCopyReceipts, logCopyState } from './qaLogReceipts';
 
 const EXT = /^\.(xlsx|xlsm|xls|ods|csv)$/i;
 
@@ -285,15 +286,25 @@ export function nodeQaLogs(o: { convert?: Converter; now?: () => Date }): QaLogF
       const file = where(at.folder, at.file);
       if (!file.ok) return file;
       try {
-        return ok(sha256(fs.readFileSync(file.value)));
+        const receiptState = logCopyState(at.folder);
+        const bytes = fs.readFileSync(file.value);
+        checkLogCopyReceipts(at.folder, at.file, receiptState, bytes);
+        return ok(sha256(bytes));
       } catch (error) {
-        return fail({ kind: 'failed', message: `The log could not be read: ${(error as Error).message}` });
+        return failedWith('The log could not be read', error);
       }
     },
     async read(at, opts) {
       const w = where(at.folder, at.file);
       if (!w.ok) return w;
-      const bytes = new Uint8Array(fs.readFileSync(w.value));
+      let bytes: Uint8Array;
+      try {
+        const receiptState = logCopyState(at.folder);
+        bytes = new Uint8Array(fs.readFileSync(w.value));
+        checkLogCopyReceipts(at.folder, at.file, receiptState, bytes);
+      } catch (error) {
+        return failedWith('The Q&A log could not be read', error);
+      }
       const { sheet, headerRow, layout } = opts;
       const choice = { sheet, headerRow, preserveWhitespace: !!layout };
       const r = await readLogTable(libreOfficeSheets(conv), bytes, at.file, choice);
@@ -323,8 +334,10 @@ export function nodeQaLogs(o: { convert?: Converter; now?: () => Date }): QaLogF
       try {
         const ext = path.extname(req.file);
         const base = path.join(work, `base${ext}`);
+        const receiptState = logCopyState(req.folder);
         fs.copyFileSync(logPlace.value, base);
         const baseBytes = fs.readFileSync(base);
+        checkLogCopyReceipts(req.folder, req.file, receiptState, baseBytes);
         if (sha256(baseBytes) !== req.stamp) return ok({ status: 'later' as const });
 
         const edited = await prepareLogEdit(conv, base, req.sheet, req.steps);

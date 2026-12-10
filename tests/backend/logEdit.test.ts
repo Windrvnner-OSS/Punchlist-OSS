@@ -382,8 +382,16 @@ describe.skipIf(!has)('updating a log where it is', () => {
       status: 'written', archive: 'Lender A Q&A 2026-11-15 1612.xlsx',
       stamp: sha256(fs.readFileSync(path.join(folder, at.file))),
     } });
-    expect(fs.readdirSync(folder).sort()).toEqual(['Lender A Q&A.xlsx', 'Old versions']);
-    expect(fs.readFileSync(path.join(folder, 'Old versions', 'Lender A Q&A 2026-11-15 1612.xlsx')).equals(before)).toBe(true);
+    const archive = 'Lender A Q&A 2026-11-15 1612.xlsx';
+    const entries = fs.readdirSync(folder);
+    // An editor can still be writing through an open handle to the displaced workbook.
+    const aside = entries.find((name) => name.endsWith('.old'));
+    if (!aside) throw new Error('Expected the displaced workbook to remain recoverable');
+    const receipt = `${aside.slice(0, -4)}.archive`;
+    expect(entries.sort()).toEqual([at.file, 'Old versions', aside, receipt].sort());
+    expect(fs.readFileSync(path.join(folder, receipt), 'utf8')).toBe(archive);
+    expect(fs.readFileSync(path.join(folder, aside))).toEqual(before);
+    expect(fs.readFileSync(path.join(folder, 'Old versions', archive))).toEqual(before);
     const [log] = await lo.sheets!(path.join(folder, at.file));
     expect(log.grid[4]).toEqual(['2', 'Who is the EPC contractor?', 'Fabrikam', 'Open']);
     // a save from what was read before someone else's save writes nothing
