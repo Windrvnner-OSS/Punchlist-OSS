@@ -192,7 +192,8 @@ so it counts under `findingsInRound`, not `itemsInRound`, and a check of only wh
 ## Host lifecycle
 
 `stop host` stops accepting work, waits for pending writes to be saved, then stops the local host. The next command
-that needs a host starts one.
+that needs a host starts one. If the host's start marks cannot be read, the launcher logs why and does not use them
+to identify a stalled host.
 
 - `stop host --restart` starts the current build right away. If another caller already started a compatible
   replacement, it uses that one.
@@ -224,10 +225,12 @@ apply.
 
 - `login --sso` selects account authorization, for providers that use it.
 - For ChatGPT and configured North accounts, open the link it returns. If loopback cannot reach the host, enter the
-  final browser address with `login --callback`.
+  final browser address with `login --callback`. If a registered callback port cannot bind and paste is available,
+  the host records the bind error without recording callback values.
 - The link and the address work once, within 10 minutes, and only on the host that issued the link. If that host
   stopped, run `login --sso` again.
-- Keys and callback URLs never appear in command results.
+- Keys and callback URLs never appear in command results. A sign-in refusal or browser launch failure keeps its
+  diagnostic with credentials removed.
 - `login --logout` signs out and removes a saved ChatGPT account sign-in.
 
 If a command pauses because its credential was refused or expired, it prints one line on stderr.

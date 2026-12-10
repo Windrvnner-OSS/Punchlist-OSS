@@ -1,4 +1,5 @@
 import type { Credential } from '../backend/signInToken';
+import { redactedCause } from '../backend/requestDiagnostics';
 import { readTextKeepingRefusal } from '../backend/requestRetry';
 import { expected } from '../domain/errors';
 import { accessToken, accountAccessError } from './accessToken';
@@ -50,7 +51,7 @@ export function northSignIn(options: NorthOptions): AccountFlow {
       caller.throwIfAborted();
       if (renewing) throw new RefreshUnavailable(error);
       signal.throwIfAborted();
-      throw error;
+      throw redactedCause(error, tokenRequestSecrets(fields));
     };
     const reply = await exchange(go, tokenUrl, signal, { ...fields, client_id: clientId }).catch(interrupted);
     if (renewing && reply.status >= 500) {
@@ -60,8 +61,8 @@ export function northSignIn(options: NorthOptions): AccountFlow {
       const answered = refusedRequest('The account sign-in service answered', reply.status, outage, secrets);
       throw new RefreshUnavailable(answered);
     }
-    // A body that cannot be read is an outage on a renewal, not an unreadable reply to ignore.
-    const raw = await reply.text().catch((error: unknown) => (renewing || signal.aborted ? interrupted(error) : ''));
+    // A failed body read follows the same path as a failed exchange, not the token parser.
+    const raw = await reply.text().catch(interrupted);
     if (signal.aborted) interrupted();
     const body = parsed(raw);
     if (!reply.ok) return refused(reply.status, raw, fields, renewing && refusalCode(body) === 'invalid_grant');
@@ -81,8 +82,7 @@ export function northSignIn(options: NorthOptions): AccountFlow {
       refreshToken = undefined;
       return undefined;
     }
-    const sent = [fields.code, fields.code_verifier, fields.refresh_token];
-    throw refusedRequest('The account sign-in refused the token request', status, raw, sent);
+    throw refusedRequest('The account sign-in refused the token request', status, raw, tokenRequestSecrets(fields));
   }
 
   async function signIn(io: BrowserSignIn): Promise<Credential> {
@@ -108,4 +108,8 @@ export function northSignIn(options: NorthOptions): AccountFlow {
     hasRefresh: () => !!refreshToken,
     forget() { refreshToken = undefined; },
   };
+}
+
+function tokenRequestSecrets(fields: Record<string, string>): string[] {
+  return [fields.code, fields.code_verifier, fields.refresh_token].filter(Boolean);
 }
