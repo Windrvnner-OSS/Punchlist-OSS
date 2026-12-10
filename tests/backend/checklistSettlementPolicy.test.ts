@@ -29,12 +29,12 @@ it('accepts first, vetoes a missing arrival, and routes only nonfinal none repli
     weak: async () => expect.unreachable(),
   });
   expect(await settle(item, { kind: 'ok', where: [] }, false)).toBe(false);
-  expect(leaveForArrival).toHaveBeenCalledExactlyOnceWith(item);
+  expect(leaveForArrival).toHaveBeenCalledExactlyOnceWith(item, undefined);
   expect(await settle(item, { kind: 'none', need }, false)).toBe(true);
   expect(needs.get(item.id)).toBe(need);
   expect(gap).not.toHaveBeenCalled();
   expect(await settle(item, { kind: 'none', need }, true)).toBe(false);
-  expect(gap).toHaveBeenCalledExactlyOnceWith(item);
+  expect(gap).toHaveBeenCalledExactlyOnceWith(item, undefined);
 });
 
 it.each(['same', 'changed', 'rejected', 'absent'] as const)('keeps prior support only when eligible (%s)', async (

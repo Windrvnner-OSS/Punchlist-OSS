@@ -3962,7 +3962,7 @@ export function nodeAi(o: AiOptions) {
     learn(findingsRows, tombstoneRows);
     const written: string[] = [];
     const readFor = new Map<string, Set<string>>(); const needOf = new Map<string, string>();
-    const trailOf = new Map<string, Trail>();
+    const trailOf = new Map<string, Trail>(); // Each item's search trail in this check.
     const departedOwn = new Map<string, { ids: Set<string>; notice: string }>();
     const sourceLosses = checklistLossesForContext();
     const note = async (
@@ -3975,6 +3975,7 @@ export function nodeAi(o: AiOptions) {
       const places = result === 'ok' ? more.where ?? [] : [];
       const where = places.flatMap((x) => (x.docId ? [{ docId: x.docId, loc: x.loc, ...quoteFields(x) }] : []));
       const trail = trailOf.get(it.id)?.length ? { trail: trailOf.get(it.id)! } : {};
+      // Preparation rewords rows without reading them, so no upload or oversized notices apply.
       const losses = more.rewordOnly ? undefined : sourceLosses();
       const selected = more.standardSelection && losses
         ? selectedChecklistIds(losses, dealId, it.id) : planned.get(it.id);
@@ -4005,9 +4006,9 @@ export function nodeAi(o: AiOptions) {
       const findings = checkedRecords(await settled(() => o.repo.list('finding', dealId)));
       const tombstones = checkedRecords(await settled(() => o.repo.list('tombstone', dealId)));
       learn(findings, tombstones);
-      if (deleted.has(it.id)) return write(); // Do not recreate a deleted finding.
+      if (deleted.has(it.id)) return write(); // A deleted finding is not recreated.
       const same = taken.get(it.id);
-      if (same?.state === 'open') return write(same.id); // Keep the existing open finding.
+      if (same?.state === 'open') return write(same.id); // Name the open finding on this row.
       // In a round the finding's id is fixed by the round, so two PCs that raise it write one record. One
       // already there (raised by another PC, or by this one before a restart) is named, not written again.
       const fixed = round ? findingIdFor(dealId, round.def.docs, it.id) : undefined;
@@ -4159,7 +4160,7 @@ export function nodeAi(o: AiOptions) {
     const plan = checklistPlans(dealId, planned, sourceLosses);
     const candidates = (ids: string[], it: ChecklistItem, standard?: true) =>
       plan(it, withClean(dealId, evidence(dealId, [], ids).records), standard ? ids : undefined);
-    const ownEvidence = (it: ChecklistItem, ids: string[], standard?: true) => {
+    const ownEvidence = (it: ChecklistItem, ids: string[], standard?: true, routed?: ReadonlySet<string>) => {
       const required = [...ids, ...(named.get(it.id) ?? [])];
       const selected = selectComparisonEvidence(o.docs, dealId, required, [], checkPairs, Infinity);
       const { held, departed } = checklistSelectionNotices(
@@ -4168,7 +4169,11 @@ export function nodeAi(o: AiOptions) {
         const ids = selected.unresolved.filter(({ kind }) => kind === 'departed').map(({ docId }) => docId);
         departedOwn.set(it.id, { ids: new Set(ids), notice: departed.join(' ') });
       }
-      if (held.length || (departed.length && !selected.records.length)) {
+      // #417: Re-enter for routed losses without clearing a hold on a new required source.
+      const routedHold = routed && selected.records.length &&
+        selected.unresolved.every(({ kind, docId }) => kind === 'departed' || routed.has(docId));
+      if (routedHold) heldOwn.delete(it.id);
+      else if (held.length || (departed.length && !selected.records.length)) {
         heldOwn.set(it.id, (held.length ? held : departed).join(' '));
       }
       return plan(it, selected.records,
@@ -4227,11 +4232,11 @@ export function nodeAi(o: AiOptions) {
         { why: uploadNotices(sourceLosses(), dealId, ids).join(' '), standardSelection: true }),
       trail: trailOf,
       gap: recordAgentGap,
-      select: (it, ids) => {
+      select: (it, ids, routed) => {
         footprint.reset(it.id);
         const required = new Set([...requiredCheckIds(ids), ...(named.get(it.id) ?? [])]);
         requiredPlaceIds.set(it.id, required);
-        return required.size ? ownEvidence(it, ids, true) : candidates(ids, it, true);
+        return required.size ? ownEvidence(it, ids, true, routed) : candidates(ids, it, true);
       },
       settle: (items, selected) =>
         settleOwn(items, selected, true, narrowChecklistPlace(requiredPlaceIds), undefined, widePlacePolicy),

@@ -95,7 +95,7 @@ it('searches once for a lost named arrival without a replacement', async () => {
   }
 });
 
-it.each(['selection', 'empty', 'departure'] as const)('searches once when a named source is lost at %s selection', async (stage) => {
+it.each(['selection', 'empty', 'departure'] as const)('searches once after named source loss (%s)', async (stage) => {
   const check = knownLossWork(stage);
   try {
     await deal(check.repo);

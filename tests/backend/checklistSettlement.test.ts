@@ -30,7 +30,7 @@ it('holds unavailable owners out of wide and packed reads', async () => {
   expect(hold.mock.calls).toEqual([[heldWide, 'Wide source unavailable'], [heldPacked, 'Packed source unavailable']]);
   expect.soft(readWide).toHaveBeenCalledExactlyOnceWith([wide], own, requiredChecklistRead);
   expect.soft(settle).toHaveBeenCalledExactlyOnceWith(
-    [packed], packedSources, false, own, requiredChecklistRead, undefined,
+    [packed], packedSources, false, own, requiredChecklistRead, undefined, undefined,
   );
 });
 
