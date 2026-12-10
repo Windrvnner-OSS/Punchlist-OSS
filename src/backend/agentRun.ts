@@ -120,6 +120,13 @@ export class AgentRun {
     return this.question.withDeal;
   }
 
+  journalNotice(): string {
+    const count = [...new Set(this.question.deals)].reduce(
+      (total, dealId) => total + (this.kit.rejectedJournalLines?.(dealId) ?? 0), 0,
+    );
+    return count ? `${count} document journal ${noun(count, 'line')} could not be read.\n\n` : '';
+  }
+
   /** the id a document is cited by in this run's prompts */
   idOf(doc: DealDocRef): string {
     return docHandle(doc, this.spansDeals);

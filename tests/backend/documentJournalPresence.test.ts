@@ -4,6 +4,7 @@ import { expect, it } from 'vitest';
 import { documentJournal, isGone } from '../../src/backend/documentJournal';
 import { nodeFolder } from '../../src/backend/nodeFolder';
 import { installErrorNotes, type ErrorNote } from '../../src/ports/errorNotes';
+import { ask, setup } from './aiKit';
 import { tmp } from './docsKit';
 
 const journalAt = (shared: ReturnType<typeof nodeFolder>, installId: string, now: string) =>
@@ -94,4 +95,55 @@ it('Rejected document journal lines stay reachable', () => {
   } finally {
     installErrorNotes(undefined);
   }
+});
+
+
+it('notes 1,000 rejected positions only once when the same journal is replayed', () => {
+  const sharedPath = path.join(tmp(), 'shared');
+  const shared = nodeFolder(sharedPath);
+  const name = 'docs-home-deal.jsonl';
+  const broken = '{"broken":\n';
+  const deep = '{"v":' + '['.repeat(20_000) + '0' + ']'.repeat(20_000) + '}\n';
+  const raw = broken.repeat(500) + '{"v":{"toString":null}}\n' + deep + broken.repeat(498);
+  shared.write(name, raw);
+  const at = '2026-12-09T00:00:00Z';
+  const local = nodeFolder(path.join(tmp(), 'local'));
+  const reopen = () => documentJournal({
+    shared: nodeFolder(sharedPath), sharedPath, local, installId: 'office', clock: () => at,
+  });
+  const notes: ErrorNote[] = [];
+  installErrorNotes((note) => notes.push(note));
+  try {
+    const replayed = reopen().read('deal');
+    expect(replayed.docs.size).toBe(0);
+    expect(replayed.rejectedLines).toBe(1000);
+    expect(notes).toHaveLength(1000);
+    const replayedAgain = reopen().read('deal');
+    expect(replayedAgain.rejectedLines).toBe(1000);
+    expect(notes[500]?.text).toContain('Unsupported document journal version');
+    expect(notes).toHaveLength(1000);
+    expect(shared.read(name)).toBe(raw);
+  } finally {
+    installErrorNotes(undefined);
+  }
+});
+
+
+it('tells the chat model how many document journal lines could not be replayed', async () => {
+  const shared = nodeFolder(path.join(tmp(), 'shared'));
+  shared.write('docs-peer-d1.jsonl', '{"broken":\n'.repeat(1000));
+  const journal = journalAt(shared, 'office', '2026-12-09T00:00:00Z');
+  const answer = () => ({ text: 'Understood.', sources: [] });
+  const fixture = setup(answer, { d1: [] }, {
+    turn: answer,
+    docs: {
+      records: () => [],
+      attachedRoom: () => 'Attachments',
+      wanted: async () => [],
+      rejectedJournalLines: (dealId: string) => journal.read(dealId).rejectedLines,
+    },
+  });
+  expect(await fixture.ai.answer(ask('Is the document listing complete?'))).toMatchObject({ ok: true });
+  expect(fixture.turns[0].prompt).toContain('1000 document journal lines could not be read.');
+  expect(fixture.turns[0].prompt).not.toContain('{"broken":');
 });

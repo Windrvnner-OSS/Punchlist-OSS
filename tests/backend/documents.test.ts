@@ -2641,9 +2641,17 @@ it('Attachment refuses different unregistered occupant', async () => {
   const retryPath = path.join(attachmentFolder, rel(retryBytes));
   const retry = () => office.docs.attach('d1', { name: 'Retry.pdf', bytes: retryBytes });
   refuseJournal = true;
-  expect(await retry()).toMatchObject({ ok: false, error: { kind: 'storageFull' } });
+  expect(await retry()).toMatchObject({
+    ok: false, error: { kind: 'storageFull', message: expect.stringContaining('Journal write refused') },
+  });
   expect.soft(fs.existsSync(retryPath) && fs.readFileSync(retryPath)).toEqual(Buffer.from(retryBytes));
+  expect(office.docs.records('d1')).toHaveLength(500);
   refuseJournal = false;
-  expect(val(await retry()).docId).toBe(idOf(retryBytes));
+  const id = idOf(retryBytes);
+  expect(val(await retry()).docId).toBe(id);
+  expect(office.docs.records('d1').filter(({ docId }) => docId === id)).toEqual([
+    expect.objectContaining({ docId: id, name: 'Retry.pdf', rel: rel(retryBytes) }),
+  ]);
+  expect(office.docs.records('d1')).toHaveLength(501);
   expect(fs.readFileSync(retryPath)).toEqual(Buffer.from(retryBytes));
 });

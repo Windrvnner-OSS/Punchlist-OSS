@@ -2,9 +2,10 @@
 import path from 'node:path';
 import type { DocLine, DocPlace, DocRecord, DocumentsOptions } from './documents';
 import type { Folder } from './logRepository';
-import { appendOwn, dealFiles, healOwn, wholeLines } from './ownFile';
+import { appendOwn, dealFiles, healOwn } from './ownFile';
 import { copyPlace, takeDescription, takeSend, takeTimes } from './placeTimes';
 import { ULID } from '../domain/model';
+import { expected } from '../domain/errors';
 import { noted } from '../ports/errorNotes';
 import { punchlistJournal } from './punchlistFolderFault';
 
@@ -31,10 +32,14 @@ export interface Journal {
   reads: Reads;
   shuts: Shuts;
   lastOrder: number;
+  rejectedLines: number;
 }
 
 type Observation = Omit<DocLine, 'v' | 'pc' | 'at' | 'order'>;
-type JournalOptions = Pick<DocumentsOptions, 'shared' | 'local' | 'installId'> & { clock: () => string };
+type JournalOptions = Pick<DocumentsOptions, 'shared' | 'local' | 'installId'> & {
+  sharedPath?: string;
+  clock: () => string;
+};
 
 export const placeKey = (folder: string, rel: string) => `${folder}\u0000${rel}`;
 
@@ -163,41 +168,78 @@ function applyObservation(journal: Journal, line: DocLine) {
   journal.docs.set(line.docId, record);
 }
 
-function readLines(shared: Pick<Folder, 'read'>, names: string[]): DocLine[] {
+const diskPositions = new Map<string, Set<string>>();
+const folderPositions = new WeakMap<Folder, Set<string>>();
+
+function positionsFor(folder: Folder, sharedPath?: string): Set<string> {
+  if (sharedPath !== undefined) {
+    const directory = path.resolve(sharedPath);
+    const positions = diskPositions.get(directory) ?? new Set<string>();
+    diskPositions.set(directory, positions);
+    return positions;
+  }
+  const positions = folderPositions.get(folder) ?? new Set<string>();
+  folderPositions.set(folder, positions);
+  return positions;
+}
+
+function readLines(shared: Pick<Folder, 'read'>, names: string[], rejected: Set<string>) {
+  let rejectedLines = 0;
   const lines: DocLine[] = [];
   // A line in a file and in its sync conflict copy counts once.
   const seen = new Set<string>();
   for (const name of names) {
-    for (const raw of wholeLines(shared.read(name) ?? '')) {
-      const line = readLine(raw, name);
-      if (line && !seen.has(raw)) {
+    let offset = 0;
+    for (const match of (shared.read(name) ?? '').matchAll(/([^\n]*)\n/gy)) {
+      const raw = match[1];
+      const start = offset;
+      offset += Buffer.byteLength(match[0]);
+      if (!raw) continue;
+      const line = readLine(raw, name, start, rejected);
+      if (!line) {
+        rejectedLines++;
+      } else if (!seen.has(raw)) {
         seen.add(raw);
         lines.push(line);
       }
     }
   }
-  return lines.sort(compareLines);
+  return { lines: lines.sort(compareLines), rejectedLines };
 }
 
+class InvalidObservation extends Error {}
+
 /** Leave rejected observations in their original journal, with the decoder's cause in the failure log. */
-function readLine(raw: string, name: string): DocLine | undefined {
+function readLine(raw: string, name: string, offset: number, rejected: Set<string>): DocLine | undefined {
   try {
     const line = JSON.parse(raw) as DocLine;
-    if (line?.v !== 1) throw new Error(`Unsupported document journal version: ${line?.v}`);
-    if (typeof line.docId !== 'string') throw new Error('The document observation has no text docId');
-    if (typeof line.at !== 'string') throw new Error('The document observation has no text at field');
+    if (line?.v !== 1) {
+      const version = line?.v;
+      const described = typeof version === 'object' && version !== null ? 'non-scalar value' : String(version);
+      throw new InvalidObservation(`Unsupported document journal version: ${described}`);
+    }
+    if (typeof line.docId !== 'string') throw new InvalidObservation('The document observation has no text docId');
+    if (typeof line.at !== 'string') throw new InvalidObservation('The document observation has no text at field');
     return line;
   } catch (error) {
-    noted(error, `reading a document observation in ${name}`);
+    const position = `${name}:${offset}`;
+    if (!rejected.has(position)) {
+      rejected.add(position);
+      noted(error, `reading a document observation in ${name} at offset ${offset}`);
+    } else {
+      expected(error, SyntaxError, InvalidObservation); // This rejected position and its cause were already noted.
+    }
     return undefined;
   }
 }
 
-function replay(shared: Pick<Folder, 'read'>, files: string[], sizes: Map<string, number>): Journal {
+function replay(
+  shared: Pick<Folder, 'read'>, files: string[], sizes: Map<string, number>, rejected: Set<string>,
+): Journal {
+  const { lines, rejectedLines } = readLines(shared, files, rejected);
   const journal: Journal = {
-    sizes, docs: new Map(), sight: new Map(), reads: new Map(), shuts: new Map(), lastOrder: -Infinity,
+    sizes, docs: new Map(), sight: new Map(), reads: new Map(), shuts: new Map(), lastOrder: -Infinity, rejectedLines,
   };
-  const lines = readLines(shared, files);
   for (const line of lines) applyObservation(journal, line);
   const last = lines.at(-1);
   if (last) journal.lastOrder = journalOrder(last);
@@ -240,8 +282,9 @@ function goneFromEveryScope(
 }
 
 
-export function documentJournal({ shared: folder, local, installId, clock }: JournalOptions) {
+export function documentJournal({ shared: folder, sharedPath, local, installId, clock }: JournalOptions) {
   const shared = punchlistJournal(folder);
+  const rejected = positionsFor(folder, sharedPath);
   const cache = new Map<string, Journal>();
   const mine = (dealId: string) => `docs-${installId}-${dealId}.jsonl`;
   const filesOf = (dealId: string) => dealFiles(shared.list(), 'docs', dealId);
@@ -254,7 +297,7 @@ export function documentJournal({ shared: folder, local, installId, clock }: Jou
     const cached = cache.get(dealId);
     if (cached && cached.sizes.size === sizes.size
       && [...sizes].every(([name, size]) => cached.sizes.get(name) === size)) return cached;
-    const journal = replay(shared, files, sizes);
+    const journal = replay(shared, files, sizes, rejected);
     cache.set(dealId, journal);
     return journal;
   }

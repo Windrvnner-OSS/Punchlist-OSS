@@ -1813,6 +1813,7 @@ export function nodeDocuments(o: DocumentsOptions) {
   return Object.assign(service, {
     /** every document known in a deal */
     records: (dealId: string) => [...records(dealId).values()].filter(onDeal(dealId)),
+    rejectedJournalLines: (dealId: string) => both(dealId).rejectedLines,
     /** the name the deal's attached folder is shown by, as `list` gives it (#1678) */
     attachedRoom: roomOf,
     goneRecords,

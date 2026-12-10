@@ -87,6 +87,7 @@ export interface AgentKit {
     input: Ask, keys: string[], shape: string, citations?: CitationCheck, complete?: SendBack['complete'],
   ): Promise<Record<string, unknown> | null>;
   records(dealId: string): DocRecord[];
+  rejectedJournalLines?(dealId: string): number;
   /**
    * the documents in the folder a person named, in the order to read them for `what`; `near` are folders that are
    * there, when none answers to the name

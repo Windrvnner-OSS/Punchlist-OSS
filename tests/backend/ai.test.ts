@@ -742,6 +742,41 @@ describe('the chat agent', () => {
     expect(s.calls).toEqual([]);
   });
 
+  it('can search 501 synced findings and show a non-text body member without changing the saved record', async () => {
+    const turn = (_call: Call, n: number) => n === 1
+      ? searchFor('Lock-up ratio', 'findings') : { text: 'Done.', sources: [] };
+    const s = setup(turn, { d1: [] }, { turn });
+    await deal(s.repo);
+    const rows = Array.from({ length: 500 }, (_, index) => {
+      const { title } = scaleMemoInput.findings[index % scaleMemoInput.findings.length];
+      const id = `f_scale_${index}`;
+      return { id, title, dealId: 'd1', status: 'open', workstream: 'Legal', body: ['Terms reviewed.'], sources: [] };
+    });
+    val(await s.repo.transaction({
+      writes: rows.map((data) => ({ kind: 'finding', id: data.id, data, expectedRev: null })),
+      index: { dealId: 'd1', add: rows.map(({ id }) => ({ kind: 'finding', id })) },
+    }));
+    const body = ['The lock-up ratio is unchanged.', { note: 'Lock-up ratio review is pending' }];
+    await finding(s.repo, 'f_synced', 'Lock-up ratio at signing', { body });
+    val(await s.ai.answer(ask('What is the lock-up ratio at signing?')));
+    expect(s.turns[1].prompt).toContain(JSON.stringify(body[1]));
+    const saved = val(await s.repo.get('finding', 'f_synced'));
+    expect(saved?.envelope.data).toMatchObject({ body });
+  });
+
+  it('retries a kept chat reply whose selected block has a non-text member after 500 entries', async () => {
+    const texts = Array.from({ length: 500 }, (_, index) =>
+      scaleMemoInput.findings[index % scaleMemoInput.findings.length].title);
+    const bad = JSON.stringify({ text: [...texts, { evidence: 'Unreviewed covenant' }], sources: [] });
+    const script = () => ({ text: 'The corrected answer.', sources: [] });
+    const fixture = setup(script, { d1: [] }, {
+      talks: true, turn: (_call, attempt) => attempt === 1 ? `{"aside":true}\n${bad}` : script(),
+    });
+    const result = await fixture.ai.answer(ask('What did the review find?'));
+    expect(result).toMatchObject({ ok: true });
+    expect(fixture.turns).toHaveLength(2);
+  });
+
   it('catches up on a deal with its brief: one model call, links as plain words, no finding id', async () => {
     const briefOrSearch = (c: Call) => (c.prompt.includes('These are the open findings on a deal')
       ? { paragraphs: ['The {lock-up mismatch|f_1} matters most.', 'Nothing else is open.'] }
