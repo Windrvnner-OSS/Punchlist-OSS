@@ -33,6 +33,8 @@ const equalsTrue = '.toBe(true);';
 it.each([
   `expect(result.ok)${equalsTrue}`,
   `expect(result.ok, "context")${equalsTrue}`,
+  `expect(result?.ok)${equalsTrue}`,
+  `expect(result?.ok, "context")${equalsTrue}`,
   `expect((await produce()).ok)${equalsTrue}`,
   `expect(\n  result.ok,\n)${equalsTrue}`,
 ])('rejects %s', (source) => {
@@ -45,7 +47,7 @@ it.each([
 it.each([
   ['tests/sample.ts', 'expect(() => expectOk(result)).not.toThrow();'],
   ['tests/sample.ts', 'expect(result.ok).toBe(false);'],
-  ['tests/sample.ts', 'const responseOk = response.ok;\nexpect(responseOk).toBe(true);'],
+  ['tests/sample.ts', 'const responseOk = new Response().ok;\nexpect(responseOk).toBe(true);'],
   ['src/sample.ts', `expect(result.ok)${equalsTrue}`],
 ])('accepts %s with %s', (file, source) => {
   expect(lintSample(file, source)).toEqual({ status: 0, messages: [] });

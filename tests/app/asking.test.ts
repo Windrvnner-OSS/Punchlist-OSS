@@ -265,8 +265,9 @@ it.each(askCases)('retries the %s ask from Home with its original association', 
     expect(questionsWithText()).toEqual([]);
   }
   reopened.services.ai.checklist = async () => ok([row]);
-  const retrySucceeded = (await reopened.retryOp(operation.id))?.ok;
-  expect(retrySucceeded).toBe(true);
+  const retried = await reopened.retryOp(operation.id);
+  expect(retried, 'retry should return a result').toBeDefined();
+  expectOk(retried!);
   expect(questionsWithText()).toMatchObject([{ linkedFinding: row.findingId }]);
   expect(questionsWithText()[0].linkedItem?.id).toBe(origin.itemId ?? undefined);
 });

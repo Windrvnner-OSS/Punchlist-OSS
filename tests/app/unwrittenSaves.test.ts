@@ -64,8 +64,8 @@ describe('a save the Punchlist folder could not take', () => {
     const offered = next.interruptedOps(); expect(offered.map((o) => [o.command, o.state])).toEqual([['EditQuestionField', 'interrupted']]);
     expect(q(next, dealId, 5).text).toBe('Question 5: please confirm item 5.');
     const done = await next.retryOp(offered[0].id);
-    const retrySucceeded = done?.ok;
-    expect(retrySucceeded).toBe(true);
+    expect(done, 'retry should return a result').toBeDefined();
+    expectOk(done!);
     expect(q(next, dealId, 5).text).toBe('Typed while the folder was away'); expect(next.interruptedOps()).toEqual([]);
     expect((await restart(kv, dealId)).interruptedOps()).toEqual([]);
   });
@@ -188,8 +188,10 @@ describe('a save cut off by the PC stopping', () => {
     const disk2 = { shared: kv.shared, local: Object.assign(new Mem(), { files: new Map([...(kv.local as Mem).files].map(([k, v]) => [k, k === 'ops.json' ? v.replace('"state":"failed"', '"state":"pending"') : v])) }) };
     const next = await restart(disk2, dealId);
     expect(next.interruptedOps().map((o) => [o.command, o.state])).toEqual([['EditQuestionField', 'interrupted']]); expect(q(next, dealId, 5).text).toBe('Question 5: please confirm item 5.');
-    const retrySucceeded = (await next.retryOp(next.interruptedOps()[0].id))?.ok;
-    expect(retrySucceeded).toBe(true); expect(q(next, dealId, 5).text).toBe('Typed as the power went');
+    const retried = await next.retryOp(next.interruptedOps()[0].id);
+    expect(retried, 'retry should return a result').toBeDefined();
+    expectOk(retried!);
+    expect(q(next, dealId, 5).text).toBe('Typed as the power went');
   });
 
   it('an Undo cut off after its line is written is known to be done too: its line names the Undo’s own entry, not the one it undoes', async () => {

@@ -252,8 +252,9 @@ describe('read-only while nobody is signed in', () => {
     const r = await store.retryOp(op.id);
     expect(r?.ok).toBe(false); expect(store.get().ops[op.id].state).toBe('interrupted');
     si.st.signedIn = true; await tick(30);
-    const retrySucceeded = (await store.retryOp(op.id))?.ok;
-    expect(retrySucceeded).toBe(true);
+    const retried = await store.retryOp(op.id);
+    expect(retried, 'retry should return a result').toBeDefined();
+    expectOk(retried!);
     expect(Object.values(store.get().questions).map((q) => q.text)).toEqual(['Is the lease assignable?']);
     stop();
   });

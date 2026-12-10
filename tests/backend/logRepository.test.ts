@@ -1695,8 +1695,8 @@ describe('changes made at the same moment in one window', () => {
       A.repo.transaction({ writes: [{ ...q('q1', 'one, edited'), expectedRev: 1 }, op('op1')] }),
       A.repo.transaction({ writes: [{ ...q('q2', 'two, edited'), expectedRev: 1 }, op('op2')] }),
     ]);
-    const bothSaved = r1.ok && r2.ok;
-    expect(bothSaved).toBe(true);
+    expectOk(r1);
+    expectOk(r2);
     const lines = [...A.shared.files.values()].join('').trim().split('\n').map((l) => JSON.parse(l));
     expect(new Set(lines.map((l) => l.seq)).size).toBe(lines.length);
     const fresh = pc('Office', 'adoe', A.shared, A.local).repo;    // the same install started again reads both

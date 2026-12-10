@@ -182,8 +182,8 @@ describe('the firm’s checklist and each deal’s items', () => {
     const A = pc('PC A', 'adoe'); await A.store.boot();
     const a = await deal(A, 'Proseware'); const b = await deal(A, 'Wingtip');
     const add = (id: string, text: string) => A.store.dispatch(AddDealItems, { dealId: id, items: [{ text, from: [{ layer: 'deal', value: '' }] }] });
-    const addedBoth = (await add(a, 'Executed direct agreement')).ok && (await add(b, 'Insurance is in place')).ok;
-    expect(addedBoth).toBe(true);
+    expectOk(await add(a, 'Executed direct agreement'));
+    expectOk(await add(b, 'Insurance is in place'));
     const mine = itemId(a, 'Executed direct agreement'); const theirs = itemId(b, 'Insurance is in place');
     const r = await A.store.dispatch(CreateQuestion, { dealId: a,
       text: 'Please provide the executed direct agreement.', linkedItem: mine });
