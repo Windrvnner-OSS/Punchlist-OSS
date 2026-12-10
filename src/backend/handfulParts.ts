@@ -4,6 +4,7 @@ import { causeOf } from './aiFailure';
 import { batchOfUnits, splitBatch, type Batch } from './agentBatches';
 import type { DocRecord } from './documents';
 import { isCutOff, isTooLong } from './limits';
+import { isGenericRefusal } from './modelError';
 import { combineOwnLooks, finishHandfuls, markCutItems, weakOne, type Checked, type Seen } from './ownReads';
 import type { PartReply, PartsDone } from './parts';
 
@@ -23,6 +24,7 @@ export type HandfulCarry = {
   oversized: (batch: Batch, error: Error) => void;
   refusal: (records: Batch['recs']) => Error | undefined;
   failed: Map<string, Error>;
+  completedOnStop: Map<ChecklistItem, Seen>;
 };
 
 /** #417: A refusal belongs to the request, not to the clean draft it was sent with. */
@@ -44,6 +46,39 @@ function keepEligibleUnits(batch: Batch, items: ChecklistItem[], carry: HandfulC
   return units.length === batch.units.length ? batch : units.length ? batchOfUnits(units) : undefined;
 }
 
+function wantsMore(item: ChecklistItem, seen: Seen, batch: Batch, carry: HandfulCarry) {
+  const chosen = carry.planned.get(item.id);
+  return (carry.explicit || seen.kind === 'none') && batch.recs.some(({ rec }) => chosen?.has(rec.docId));
+}
+
+/** #417: Preserve completed rows if another row's pending evidence triggers a generic refusal. */
+function keepCompletedOnRefusal(
+  items: ChecklistItem[], got: Map<number, Seen>, pending: Batch[], carry: HandfulCarry,
+) {
+  for (const [at, seen] of got) {
+    const item = items[at];
+    if (!pending.some((batch) => wantsMore(item, seen, batch, carry))) carry.completedOnStop.set(item, seen);
+  }
+}
+
+function mergeHandfulPart(
+  items: ChecklistItem[], active: ChecklistItem[], reply: PartReply<Seen>,
+  earlier: Map<string, Seen>, got: Map<number, Seen>, cut: Set<number>,
+) {
+  for (const [index, seen] of reply.got) {
+    const item = active[index];
+    const position = items.indexOf(item);
+    const combined = combineOwnLooks(got.get(position), seen);
+    earlier.set(item.id, combined);
+    got.set(position, combined);
+  }
+  for (const index of reply.cut ?? []) {
+    const position = items.indexOf(active[index]);
+    got.delete(position);
+    cut.add(position);
+  }
+}
+
 /** Read the leading units and their suffix without flattening a comparison. */
 export function readHandfulPart(
   request: Batch, size: HandfulRoom, carry: HandfulCarry, check: ReadHandful, remember: RememberHandful,
@@ -61,26 +96,19 @@ export function readHandfulPart(
         queue.unshift(...splitBatch(batch));
         continue;
       }
-      const active = items.filter(({ id }, index) => !cut.has(index) && (!earlier.has(id) || !got.has(index)
-        || docs.some(({ docId }) => carry.planned.get(id)?.has(docId)
-          && (carry.explicit || earlier.get(id)?.kind === 'none'))));
+      const active = items.filter((item, index) => {
+        const seen = got.get(index);
+        return !cut.has(index) && (!seen || wantsMore(item, seen, batch, carry));
+      });
       if (!active.length) continue;
       try {
         const reply = collectHandfulPart(active, await check(active, docs, earlier), remember);
-        for (const [index, seen] of reply.got) {
-          const item = active[index];
-          const position = items.indexOf(item);
-          const combined = combineOwnLooks(got.get(position), seen);
-          earlier.set(item.id, combined);
-          got.set(position, combined);
-        }
-        for (const index of reply.cut ?? []) {
-          const position = items.indexOf(active[index]);
-          got.delete(position);
-          cut.add(position);
-        }
+        mergeHandfulPart(items, active, reply, earlier, got, cut);
       } catch (error) {
-        if (!isTooLong(error)) throw error;
+        if (!isTooLong(error)) {
+          if (isGenericRefusal(error)) keepCompletedOnRefusal(items, got, [batch, ...queue], carry);
+          throw error;
+        }
         const halves = splitBatch(batch);
         if (!halves.length) {
           const names = docs.map(({ name }) => name).join(', ');

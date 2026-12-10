@@ -335,7 +335,7 @@ export async function recheckOwnEvidence(
   return seen;
 }
 
-type HandfulRead = Omit<HandfulCarry, 'oversized' | 'refusal' | 'failed'> & {
+type HandfulRead = Pick<HandfulCarry, 'planned' | 'earlier' | 'explicit'> & {
   room: HandfulRoom;
   clean: Map<string, DocRecord>;
   batch?: Batch;
@@ -356,8 +356,9 @@ async function readChecklistPart(
   const size = sizeOf(todo);
   const ledger = checklistRun.getStore()?.losses;
   const refusals = unitRefusals(ledger);
+  const completedOnStop = new Map<ChecklistItem, Seen>();
   const carry: HandfulCarry = {
-    ...read, failed,
+    ...read, failed, completedOnStop,
     oversized: (unit, error) => {
       const model = (error as { model?: string }).model ?? read.model;
       const refused = refusals.get(model) ?? new Map<string, Error>();
@@ -370,6 +371,7 @@ async function readChecklistPart(
     refusal: (records) => refusals.get(read.model)?.get(orderedUnitKey(records)),
   };
   const done = await inParts(todo, size, readHandfulPart(batch, room, carry, check, remember), room);
+  for (const [item, seen] of completedOnStop) done.got.set(todo.indexOf(item), seen);
   const stop = checklistRefusal();
   // A concurrent outage is still recorded below, but recovery must not reschedule a terminally refused share.
   if (!stop && unreachable(done.stopped)) throw done.stopped;

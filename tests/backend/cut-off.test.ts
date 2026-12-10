@@ -147,6 +147,30 @@ it('scopes terminal refusal to the model and ordered comparison unit', async () 
   expect([...unitRefusals(losses).get('standard')!.values()][0]).toBe(logged[0]);
 });
 
+it('keeps completed rows without probing past a generic refusal in the suffix', async () => {
+  const [finished, continuing] = items(2);
+  const generic = classify({ provider: 'claude', status: 403, text: 'Account blocked' });
+  const attempts: number[] = [];
+  const replies = await readChecklistHandfuls([finished, continuing], [FA, TS], {
+    model: 'standard', explicit: true, room: { items: 2, docs: Infinity, stuck: 0 },
+    clean: new Map(),
+    planned: new Map([[finished.id, new Set([FA.docId])], [continuing.id, new Set([FA.docId, TS.docId])]]),
+    sizeOf: (rows) => rows.length,
+    isolate: async () => new Map(),
+    remember: () => {},
+    keepRefusal: () => {},
+    check: async (rows, docs) => {
+      attempts.push(docs.length);
+      if (docs.length > 1) throw tooLong('Provider limit');
+      if (docs.includes(TS)) throw generic;
+      return new Map(rows.map(({ id }) => [id, { kind: 'ok', where: [] }]));
+    },
+  });
+  expect(attempts).toEqual([2, 1, 1]);
+  expect(replies.get(finished.id)?.kind).toBe('ok');
+  expect(replies.get(continuing.id)).toMatchObject({ kind: 'weak', last: true });
+});
+
 it.each([
   [UNREACHED, `${SERVICE} could not be reached`],
   [CUT_BEFORE_IT, `It was not checked: ${SERVICE}’s replies on the items before it were cut off at the length limit.`],
