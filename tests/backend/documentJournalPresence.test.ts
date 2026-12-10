@@ -1,3 +1,4 @@
+import fs from 'node:fs';
 // @vitest-environment node
 import path from 'node:path';
 import { expect, it } from 'vitest';
@@ -108,21 +109,20 @@ it('notes 1,000 rejected positions only once when the same journal is replayed',
   shared.write(name, raw);
   const at = '2026-12-09T00:00:00Z';
   const local = nodeFolder(path.join(tmp(), 'local'));
-  const reopen = () => documentJournal({
-    shared: nodeFolder(sharedPath), sharedPath, local, installId: 'office', clock: () => at,
-  });
+  const journal = documentJournal({ shared, local, installId: 'office', clock: () => at });
   const notes: ErrorNote[] = [];
   installErrorNotes((note) => notes.push(note));
   try {
-    const replayed = reopen().read('deal');
+    const replayed = journal.read('deal');
     expect(replayed.docs.size).toBe(0);
     expect(replayed.rejectedLines).toBe(1000);
     expect(notes).toHaveLength(1000);
-    const replayedAgain = reopen().read('deal');
+    shared.write(name, raw + 'unfinished');
+    const replayedAgain = journal.read('deal');
     expect(replayedAgain.rejectedLines).toBe(1000);
     expect(notes[500]?.text).toContain('Unsupported document journal version');
     expect(notes).toHaveLength(1000);
-    expect(shared.read(name)).toBe(raw);
+    expect(shared.read(name)).toBe(raw + 'unfinished');
   } finally {
     installErrorNotes(undefined);
   }
@@ -146,4 +146,48 @@ it('tells the chat model how many document journal lines could not be replayed',
   expect(await fixture.ai.answer(ask('Is the document listing complete?'))).toMatchObject({ ok: true });
   expect(fixture.turns[0].prompt).toContain('1000 document journal lines could not be read.');
   expect(fixture.turns[0].prompt).not.toContain('{"broken":');
+});
+
+it('counts a damaged observation once per source journal even with a sync conflict copy', () => {
+  const shared = nodeFolder(tmp());
+  const text = '{"broken":\n';
+  shared.write('docs-home-deal.jsonl', text);
+  shared.write('docs-home-deal - Conflict.jsonl', text);
+  shared.write('docs-peer-deal.jsonl', text);
+  const notes: ErrorNote[] = [];
+  installErrorNotes((note) => notes.push(note));
+  try {
+    const journal = journalAt(shared, 'office', '2026-12-09T00:00:00Z');
+    expect(journal.read('deal').rejectedLines).toBe(2);
+    expect(notes).toHaveLength(2);
+    expect(shared.read('docs-home-deal - Conflict.jsonl')).toBe(text);
+  } finally {
+    installErrorNotes(undefined);
+  }
+});
+
+it('notes distinct corruption written at a previously rejected byte offset', () => {
+  const sharedPath = path.join(tmp(), 'shared');
+  const shared = nodeFolder(sharedPath);
+  const name = 'docs-home-deal.jsonl';
+  const at = '2026-12-09T00:00:00Z';
+  const local = nodeFolder(path.join(tmp(), 'local'));
+  const options = { shared, sharedPath, local, installId: 'office', clock: () => at };
+  const journal = documentJournal(options);
+  const notes: ErrorNote[] = [];
+  installErrorNotes((note) => notes.push(note));
+  try {
+    const malformed = '{"v":xx}\n';
+    const future = '{"v":99}\n';
+    expect(Buffer.byteLength(malformed)).toBe(Buffer.byteLength(future));
+    shared.write(name, malformed);
+    expect(journal.read('deal').rejectedLines).toBe(1);
+    shared.write(name, future);
+    fs.utimesSync(path.join(sharedPath, name), 1, 1);
+    expect(journal.read('deal').rejectedLines).toBe(1);
+    expect(notes).toHaveLength(2);
+    expect(notes[1]?.text).toContain('Unsupported document journal version: 99');
+  } finally {
+    installErrorNotes(undefined);
+  }
 });

@@ -1,11 +1,11 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { chained, expected } from '../domain/errors';
+import { chained, expected, isKind } from '../domain/errors';
 import { sha256 } from '../domain/sha256';
 import { windowsPath } from '../domain/sheets';
 import { noted } from '../ports/errorNotes';
-import { replaceFile } from './temporaryFile.mjs';
+import { discardClaim, replaceFile } from './temporaryFile.mjs';
 
 // #278: tie the name to the full original filename, including its extension and Windows case rules.
 export const workingPrefix = (file: string) => `~qa-log-${sha256(windowsPath(file))}.`;
@@ -16,17 +16,24 @@ export function logCopyReceipt(target: string, source: string, full: string, ori
   const folder = path.dirname(target);
   const id = path.join(folder, workingId(path.basename(target)));
   const relativeSource = path.relative(folder, source);
-  let started = false;
+  const pending = `${id}.pending`;
+  const bytes = JSON.stringify({ source: relativeSource, full, original });
+  let claim: fs.BigIntStats | undefined;
   return {
     start() {
       // Do not expose bytes if the share refuses the receipt that would guard them.
-      const bytes = JSON.stringify({ source: relativeSource, full, original });
-      replaceFile(`${id}.pending`, bytes, { place: placeReceipt });
-      started = true;
+      replaceFile(pending, bytes, {
+        place(staged, target) {
+          const stagedClaim = fs.lstatSync(staged, { bigint: true });
+          placeReceipt(staged, target);
+          claim = stagedClaim;
+        },
+      });
     },
     finish(error?: unknown) {
-      if (!started || (error as { copyUnsettled?: boolean } | undefined)?.copyUnsettled) return;
-      settleLogCopyReceipt(`${id}.pending`);
+      if (!claim || (error as { copyUnsettled?: boolean } | undefined)?.copyUnsettled) return;
+      const marker = settleLogCopyReceipt(pending, path.basename(id));
+      if (marker) tidyOwnedReceipt(pending, claim, bytes, marker);
     },
   };
 }
@@ -42,17 +49,72 @@ function placeReceipt(staged: string, pending: string): void {
   }
 }
 
-export function settleLogCopyReceipt(receipt: string): void {
-  const completed = `${receipt.slice(0, -'.pending'.length)}.settled`;
+type ReceiptMarker = { file: string; text: string; claim: fs.BigIntStats };
+
+export function settleLogCopyReceipt(receipt: string, text = ''): ReceiptMarker | undefined {
+  const file = `${receipt.slice(0, -'.pending'.length)}.settled`;
+  let handle: number;
   try {
-    fs.writeFileSync(completed, '', { flag: 'wx', flush: true });
+    handle = fs.openSync(file, 'wx');
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'EEXIST') expected(error, 'EEXIST');
-    else throw chained(`Could not settle the Q&A publication receipt at ${receipt}`, error);
+    if (isKind(error, 'EEXIST')) {
+      expected(error, 'EEXIST');
+      return undefined;
+    }
+    throw chained(`Could not settle the Q&A publication receipt at ${receipt}`, error);
+  }
+  try {
+    return writeReceiptMarker(file, text, handle);
+  } catch (error) {
+    throw chained(`Could not settle the Q&A publication receipt at ${receipt}`, error);
   }
 }
 
-export function logCopyState(folder: string): Set<string> {
+function writeReceiptMarker(file: string, text: string, handle: number): ReceiptMarker {
+  try {
+    const claim = fs.fstatSync(handle, { bigint: true });
+    fs.writeFileSync(handle, text, { flush: true });
+    return { file, text, claim };
+  } finally {
+    fs.closeSync(handle);
+  }
+}
+
+/** #278: Only the publisher can remove its own receipt, with the pending file retired first. */
+function tidyOwnedReceipt(pending: string, claim: fs.BigIntStats, text: string, marker: ReceiptMarker): void {
+  try {
+    discardClaim(pending, claim, (bytes) => bytes.equals(Buffer.from(text)));
+    if (fs.lstatSync(pending, { throwIfNoEntry: false })) return;
+    discardClaim(marker.file, marker.claim, (bytes) => bytes.equals(Buffer.from(marker.text)));
+  } catch (error) {
+    noted(error, `tidying the settled Q&A publication at ${pending}`);
+  }
+}
+
+type LogSnapshot<T> = { bytes: T; receipts: string[] };
+
+/** #278: A linkless publication can start and settle between directory listings. Reject a moving snapshot. */
+export function readLogSnapshot<T extends Uint8Array | undefined>(
+  folder: string, file: string, read: () => T,
+): LogSnapshot<T> {
+  const live = path.join(folder, file);
+  const before = fs.statSync(live, { throwIfNoEntry: false });
+  const state = logCopyState(folder);
+  const bytes = read();
+  if (!bytes) return { bytes, receipts: [] };
+  const current = logCopyState(folder);
+  const { verified, observedComplete } = checkLogCopyReceipts(folder, file, state, current, bytes);
+  const after = fs.statSync(live, { throwIfNoEntry: false });
+  if (!before || !after || before.dev !== after.dev || before.ino !== after.ino
+    || before.size !== after.size || bytes.length !== Number(after.size)
+    || before.mtimeMs !== after.mtimeMs || before.ctimeMs !== after.ctimeMs) {
+    throw new Error(`The Q&A workbook changed while it was being read at ${live}`);
+  }
+  for (const receipt of observedComplete) settleObservedPublication(receipt);
+  return { bytes, receipts: verified };
+}
+
+function logCopyState(folder: string): Set<string> {
   try {
     return new Set(fs.readdirSync(folder));
   } catch (error) {
@@ -62,31 +124,31 @@ export function logCopyState(folder: string): Set<string> {
 }
 
 /** A receipt completed during the read can still have exposed partial bytes before it settled. */
-export function checkLogCopyReceipts(
-  folder: string, file: string, startedWith: Set<string>, bytes?: Uint8Array,
-): string[] {
+function checkLogCopyReceipts(
+  folder: string, file: string, startedWith: Set<string>, current: Set<string>, bytes: Uint8Array,
+) {
   const prefix = workingPrefix(file);
-  const current = logCopyState(folder);
   let stamp: string | undefined;
   const verified: string[] = [];
   const observedComplete: string[] = [];
-  for (const name of new Set([...startedWith, ...current])) {
+  for (const name of current) {
     if (!name.startsWith(prefix) || !name.endsWith('.pending')) continue;
     if (startedWith.has(`${name.slice(0, -'.pending'.length)}.settled`)) continue;
     const receipt = path.join(folder, name);
-    const { source, full, original } = readReceipt(receipt);
-    stamp ??= bytes && sha256(bytes);
+    const record = readReceipt(receipt);
+    if (!record) continue; // The publisher retired it. The live snapshot is checked after this read.
+    const { source, full, original } = record;
+    stamp ??= sha256(bytes);
     const saved = path.resolve(folder, source);
     if (stamp === full && startedWith.has(name)) observedComplete.push(receipt);
-    const known = stamp && (stamp === full || stamp === original);
-    if (known || (bytes && isSeparateEdit(bytes, saved, full, receipt))) {
+    const known = stamp === full || stamp === original;
+    if (known || isSeparateEdit(bytes, saved, full, receipt)) {
       verified.push(receipt);
       continue;
     }
     throw unresolvedPublication(receipt, saved);
   }
-  for (const receipt of observedComplete) settleObservedPublication(receipt);
-  return verified;
+  return { verified, observedComplete };
 }
 
 /** #278: After observing the full result, later deletions must not look like interrupted writes. */
@@ -118,10 +180,14 @@ function unresolvedPublication(receipt: string, source: string): Error {
   return new Error(`A Q&A publication is unresolved. See ${receipt} to recover the full workbook at ${source}`);
 }
 
-function readReceipt(file: string): { source: string; full: string; original?: string } {
+function readReceipt(file: string): { source: string; full: string; original?: string } | undefined {
   try {
     return JSON.parse(fs.readFileSync(file, 'utf8'));
   } catch (error) {
+    if (isKind(error, 'ENOENT')) {
+      expected(error, 'ENOENT');
+      return undefined;
+    }
     throw chained(`The Q&A publication receipt could not be read at ${file}`, error);
   }
 }

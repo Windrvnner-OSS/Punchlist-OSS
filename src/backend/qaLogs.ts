@@ -26,7 +26,15 @@ import { mergeKept, type KeptAsk, type KeptTable } from '../domain/keptMerge';
 import { keptLogColumns, logLayoutChanged, resolveLogMapping } from '../domain/qaLogLayout';
 import { noted } from '../ports/errorNotes';
 import { makeStagingFolder } from './temporaryFile.mjs';
-import { checkLogCopyReceipts, logCopyState } from './qaLogReceipts';
+import { readLogSnapshot } from './qaLogReceipts';
+
+function retainedLogEdits(folder: string, file: string) {
+  let wait: number | undefined;
+  const found = keptEdits(folder, file, (delay) => {
+    wait = Math.max(wait ?? 0, delay);
+  });
+  return { found, wait };
+}
 
 const EXT = /^\.(xlsx|xlsm|xls|ods|csv)$/i;
 
@@ -281,14 +289,27 @@ export function nodeQaLogs(o: { convert?: Converter; now?: () => Date }): QaLogF
     const { columns, cols: positions, rows, lines, lastRow } = table;
     return { columns, cols: positions, rows, lines, lastRow, kept };
   };
+  async function includeRetainedEdits(
+    at: Parameters<QaLogFiles['read']>[0], file: string, bytes: Uint8Array,
+    choice: SheetReadOptions & { sheet: string; headerRow: number },
+    optsKept: ReadOptions['kept'], read: ReturnType<typeof fileSnapshot>,
+  ) {
+    const mapping = read.mapping;
+    const kept = optsKept && mapping ? keptLogColumns(mapping) : optsKept;
+    if (!kept) return ok(read);
+    const { found, wait } = retainedLogEdits(at.folder, at.file);
+    if (!found.length) return ok({ ...read, retainedRetryAfter: wait });
+    const retainedRetryAfter = wait ?? RETAINED_EDIT_AGE;
+    const merged = await bringIn(file, bytes, at.folder, found, choice, kept, read);
+    const after = mappingAfterKept(mapping, read.cols, merged.cols);
+    return after.ok ? ok({ ...read, ...merged, mapping: after.value, retainedRetryAfter }) : after;
+  }
   return {
     async stamp(at) {
       const file = where(at.folder, at.file);
       if (!file.ok) return file;
       try {
-        const receiptState = logCopyState(at.folder);
-        const bytes = fs.readFileSync(file.value);
-        checkLogCopyReceipts(at.folder, at.file, receiptState, bytes);
+        const { bytes } = readLogSnapshot(at.folder, at.file, () => fs.readFileSync(file.value));
         return ok(sha256(bytes));
       } catch (error) {
         return failedWith('The log could not be read', error);
@@ -299,9 +320,7 @@ export function nodeQaLogs(o: { convert?: Converter; now?: () => Date }): QaLogF
       if (!w.ok) return w;
       let bytes: Uint8Array;
       try {
-        const receiptState = logCopyState(at.folder);
-        bytes = new Uint8Array(fs.readFileSync(w.value));
-        checkLogCopyReceipts(at.folder, at.file, receiptState, bytes);
+        bytes = readLogSnapshot(at.folder, at.file, () => fs.readFileSync(w.value)).bytes;
       } catch (error) {
         return failedWith('The Q&A log could not be read', error);
       }
@@ -314,17 +333,7 @@ export function nodeQaLogs(o: { convert?: Converter; now?: () => Date }): QaLogF
       if (!resolved.ok) return resolved;
       const mapping = resolved.value;
       const read = fileSnapshot(t, bytes, mapping);
-      const kept = opts.kept && mapping ? keptLogColumns(mapping) : opts.kept;
-      if (!kept) return ok(read);
-      let retainedRetryAfter: number | undefined;
-      const found = keptEdits(at.folder, at.file, (delay) => {
-        retainedRetryAfter = Math.max(retainedRetryAfter ?? 0, delay);
-      });
-      if (!found.length) return ok({ ...read, retainedRetryAfter });
-      retainedRetryAfter ??= RETAINED_EDIT_AGE;
-      const merged = await bringIn(w.value, bytes, at.folder, found, choice, kept, read);
-      const after = mappingAfterKept(mapping, read.cols, merged.cols);
-      return after.ok ? ok({ ...read, ...merged, mapping: after.value, retainedRetryAfter }) : after;
+      return includeRetainedEdits(at, w.value, bytes, choice, opts.kept, read);
     },
     async settle(req) { try { return ok({ gone: settleKept(req.folder, req.file, req.kept) }); } catch (e) { return fail({ kind: 'failed', message: `The kept edits were not filed: ${(e as Error).message}` }); } },
     async save(req) {
@@ -334,10 +343,10 @@ export function nodeQaLogs(o: { convert?: Converter; now?: () => Date }): QaLogF
       try {
         const ext = path.extname(req.file);
         const base = path.join(work, `base${ext}`);
-        const receiptState = logCopyState(req.folder);
-        fs.copyFileSync(logPlace.value, base);
-        const baseBytes = fs.readFileSync(base);
-        checkLogCopyReceipts(req.folder, req.file, receiptState, baseBytes);
+        const { bytes: baseBytes } = readLogSnapshot(req.folder, req.file, () => {
+          fs.copyFileSync(logPlace.value, base);
+          return fs.readFileSync(base);
+        });
         if (sha256(baseBytes) !== req.stamp) return ok({ status: 'later' as const });
 
         const edited = await prepareLogEdit(conv, base, req.sheet, req.steps);

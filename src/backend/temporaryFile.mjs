@@ -177,16 +177,38 @@ function openExclusiveCopy(temporary, target, mode, recover) {
   }
 }
 
+const RECOVERY_PREFIX = '~punchlist-recovery-';
+
+export function isClaimRecoveryFolder(name) {
+  return name.startsWith(RECOVERY_PREFIX) && /^[A-Za-z0-9]{6}$/.test(name.slice(RECOVERY_PREFIX.length));
+}
+
 /**
  * Move to an exclusive directory before testing ownership. A replacement that raced the move is put back
  * exclusively. If another writer has already taken its place, both versions survive and the retained path is reported.
  */
 export function isolateClaim(target, claim, matches, mode, restoreDisplaced = true) {
+  settleIsolatedClaim(target, claim, matches, { mode, restoreDisplaced });
+}
+
+/** Only call for owned artifacts whose captured bytes are still held elsewhere, or disposable metadata. */
+export function discardClaim(target, claim, matches) {
+  settleIsolatedClaim(target, claim, matches, { discard: true, restoreDisplaced: true });
+}
+
+/** Move a verified original to a private slot without unlinking its inode. */
+export function retainClaimIn(target, claim, matches, folder, name) {
+  settleIsolatedClaim(target, claim, matches, { restoreDisplaced: true, retained: { folder, name } });
+}
+
+function settleIsolatedClaim(target, claim, matches, { mode, restoreDisplaced, discard = false, retained }) {
   const identity = fileClaimAt(target, claim);
   if (identity === 'other') return;
   if (identity === 'unknown') throw new Error(`Could not verify the copy at ${target}; it was left untouched`);
-  const directory = fs.mkdtempSync(path.join(path.dirname(target), '~punchlist-recovery-'));
-  const isolated = path.join(directory, `captured${path.extname(target)}`);
+  const parent = retained?.folder ?? path.dirname(target);
+  const directory = fs.mkdtempSync(path.join(parent, RECOVERY_PREFIX));
+  const name = retained?.name ?? (discard ? path.basename(target) : `captured${path.extname(target)}`);
+  const isolated = path.join(directory, name);
   try {
     fs.renameSync(target, isolated);
   } catch (error) {
@@ -200,7 +222,10 @@ export function isolateClaim(target, claim, matches, mode, restoreDisplaced = tr
       // Isolate a failed rollback as well, but never start a chain of restorations if peers keep taking the name.
       placeWithoutReplacing(isolated, target, mode, { cleanFailure: true, restoreDisplaced: false });
       reportWorkingFile(new Error(`A concurrent replacement at ${target} was also kept at ${isolated}`));
-    } else {
+    } else if (discard) {
+      fs.rmSync(isolated);
+      removeEmptyRecovery(directory);
+    } else if (!retained) {
       // A writer that opened this inode at the shared name can still write after the move. Keep the captured file.
       reportWorkingFile(new Error(`The isolated copy from ${target} remains at ${isolated}`));
     }

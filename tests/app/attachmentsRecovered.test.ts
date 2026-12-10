@@ -213,3 +213,33 @@ it('names the file containing an unreadable saved carry queue without replacing 
     installErrorNotes(undefined);
   }
 });
+
+it('carries a saved slot without a usable timestamp without imposing a grace period', async () => {
+  const { store } = make();
+  const original = 'd_00000000000000000000000001';
+  const copy = 'd_00000000000000000000000002';
+  const key = 'attachment-carries';
+  const { docs, local } = store.services;
+  const row = { original, copy, since: 'unreadable', opaque: { keep: true } };
+  local.write(key, [row]);
+  let unresolved = 1;
+  const received = new Set<string>();
+  docs.carryAttached = async (from, to) => {
+    if (!unresolved) received.add(`${from}:${to}`);
+    return ok({ written: 1 - unresolved, unresolved });
+  };
+  await store.boot();
+  const recovery = new AttachmentRecovery(store);
+  try {
+    expect(recovery.waiting(copy)).toBe(false);
+    await recovery.run(copy);
+    expect(local.read(key)).toEqual([row]);
+    unresolved = 0;
+    await recovery.run(copy);
+    expect(received).toEqual(new Set([`${original}:${copy}`]));
+    expect(local.read(key)).toEqual([]);
+  } finally {
+    recovery.stop();
+    store.closing();
+  }
+});

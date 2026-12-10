@@ -1,7 +1,7 @@
 /**
  * The folder a deal's Q&A log lives in: the log is the team's own file there, edited with or without the
  * app. Before publishing, the app moves the live log to a recoverable name on the share. It files displaced versions
- * under free dated names in the archive. A save never removes files from shared recovery names.
+ * under free dated names in the archive. A save tidies only its own proven redundant work.
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -10,11 +10,12 @@ import { isKind } from '../domain/errors';
 import {
   asideName, checkedLog, createLogCopy, logHash, moveLiveLog, publishMovedLog, recoverAfterArchiveFailure,
   removeStagedLog, restoreWorkingLog, sha256, stageLog, workingId, workingPrefix,
-  type CreatedCopy, type LogSave, type MovedLog,
+  tidyArchivedAside, type CreatedCopy, type LogSave, type MovedLog,
 } from './qaLogPublication';
 import { noted, notedUnless } from '../ports/errorNotes';
 import { makeStagingFolder } from './temporaryFile.mjs';
-import { checkLogCopyReceipts, logCopyState, settleLogCopyReceipt } from './qaLogReceipts';
+import { readLogSnapshot, settleLogCopyReceipt } from './qaLogReceipts';
+import { recoveredWorkbookNames } from './qaLogWorkbookRecovery';
 
 /**
  * a folder name that reads as an archive: "Archive", "02 - Old", "Superseded docs", "Prior versions", "Version history" (a bare "History" may hold anything). Only "Archive" and
@@ -309,10 +310,12 @@ export function keptEdits(
   const ext = path.extname(file);
   const prefix = workingPrefix(file);
   if (!fs.existsSync(path.join(folder, file))) return [];
+  const archive = archiveIn(folder);
   let names: { name: string; work: KeptWorkingFile }[];
   try {
-    names = fs.readdirSync(folder).flatMap((name) => {
-      const work = keptWork(prefix, name);
+    const recovered = archive ? recoveredWorkbookNames(folder, archive, prefix) : [];
+    names = fs.readdirSync(folder).concat(recovered).flatMap((name) => {
+      const work = keptWork(prefix, path.basename(name));
       return work ? [{ name, work }] : [];
     });
   } catch (error) {
@@ -322,7 +325,6 @@ export function keptEdits(
   if (!names.length) return [];
   const now = folderNow(folder);
   if (now === null) return [];
-  const archive = archiveIn(folder);
   const copies = archiveCopies(archive && path.join(folder, archive), ext);
   let liveHash: string | undefined;
   try {
@@ -363,8 +365,12 @@ export function settleKept(folder: string, file: string, kept: { name: string; h
   const ext = path.extname(file);
   const prefix = workingPrefix(file);
   const gone: string[] = [];
+  const recovery = kept.some((item) => path.basename(item.name) !== item.name)
+    ? discoverReviewedRecoveries(folder, prefix)
+    : undefined;
   const mine = kept.flatMap((k) => {
-    const work = path.basename(k.name) === k.name ? keptWork(prefix, k.name) : undefined;
+    const basename = path.basename(k.name);
+    const work = basename === k.name || recovery?.has(k.name) ? keptWork(prefix, basename) : undefined;
     return work ? [{ k, work }] : [];
   });
   if (!mine.length) return gone;
@@ -395,6 +401,11 @@ export function settleKept(folder: string, file: string, kept: { name: string; h
     }
   }
   return gone;
+}
+
+function discoverReviewedRecoveries(folder: string, prefix: string): Set<string> {
+  const archive = archiveIn(folder);
+  return new Set(archive ? recoveredWorkbookNames(folder, archive, prefix) : []);
 }
 
 /** Keep a displaced edit at the live name or file it as a retained edit if another PC took that name. */
@@ -439,10 +450,8 @@ export function saveLog(o: {
   restoreAside(o.folder, o.file);
   const by = whoHasOpen(o.folder, o.file);
   if (by !== null) return { status: 'later', ...(by ? { by } : {}) };
-  const receiptState = logCopyState(o.folder);
-  const checked = checkedLog(at, o.was);
+  const { bytes: checked, receipts: recovered } = readLogSnapshot(o.folder, o.file, () => checkedLog(at, o.was));
   if (!checked) return { status: 'later' };
-  const recovered = checkLogCopyReceipts(o.folder, o.file, receiptState, checked);
   const base = o.baseBytes && sha256(o.baseBytes) === o.was ? o.baseBytes : checked;
   const id = workingId(o.file);
   const tmp = path.join(o.folder, `${id}.tmp`);
@@ -456,6 +465,7 @@ export function saveLog(o: {
     const earlier = fs.readdirSync(o.folder);
     const found = archiveIn(o.folder);
     const existingArchive = found && path.join(o.folder, found);
+    const asideClaim = fs.lstatSync(at, { bigint: true, throwIfNoEntry: false });
     if (!moveLiveLog(at, aside)) {
       // A refused move archives nothing unless a peer already displaced the checked bytes.
       if (!checkedLog(at, o.was)) {
@@ -467,14 +477,13 @@ export function saveLog(o: {
       stageNeeded = true;
       noted(error, `the unpublished Q&A update remains at ${stage.file}`);
     };
-    const context = { at, aside, stage, outputHash, hash: o.was, retainStage };
+    const context = { at, aside, asideClaim, stage, outputHash, hash: o.was, retainStage };
     const result = saveMovedLog(context, () => {
       const displaced = logHash(aside) !== o.was;
       return saveCheckedCopy(o.folder, o.file, archiveName, ext, base, displaced, existingArchive);
     }, o.at);
     if (result.status === 'written') {
       for (const receipt of recovered) settleLogCopyReceipt(receipt);
-      rememberArchive(aside, result.archive);
       recordArchivedBaselines(o.folder, o.file, o.was, result.archive, earlier);
     }
     return result;
@@ -501,7 +510,9 @@ function saveMovedLog(log: MovedLog, fileArchive: () => CreatedCopy, date: Date)
     }
     return { status: 'later' };
   }
-  return publishMovedLog(log, archive);
+  const result = publishMovedLog(log, archive);
+  if (result.status === 'written' && tidyArchivedAside(log, archive)) rememberArchive(aside, archive.name);
+  return result;
 }
 
 /** a new log in `folder`: `file`, or the first free "name (2).ext" when that is taken; never replaces a file */

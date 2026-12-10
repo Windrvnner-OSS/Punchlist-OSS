@@ -1,6 +1,6 @@
-import fs from 'node:fs';
 import path from 'node:path';
-import { makePrivateFolder, placeWithoutReplacing, PRIVATE_FILE_MODE, replaceFile } from '../backend/temporaryFile.mjs';
+import { makePrivateFolder, PRIVATE_FILE_MODE, replaceFile } from '../backend/temporaryFile.mjs';
+import { openNodeFolder } from '../backend/nodeFolder';
 import { readLocalDataFile } from '../backend/localDataFile';
 import { chained, expected, isKind } from '../domain/errors';
 import { noted } from '../ports/errorNotes';
@@ -52,17 +52,9 @@ function optionalText(value: unknown) {
 }
 
 function readSessionFile(file: string): ChatgptSession | undefined {
-  file = path.resolve(file);
-  const folder = {
-    readBytes: (name: string) => fs.readFileSync(name),
-    move: fs.renameSync,
-    placeWithoutReplacing: (from: string, to: string) => placeWithoutReplacing(from, to, PRIVATE_FILE_MODE),
-    list: () => listSessionFiles(file),
-    remove: (name: string) => fs.rmSync(name, { force: true }),
-    pathOf: (name: string) => path.resolve(name),
-  };
+  const folder = openNodeFolder(path.dirname(path.resolve(file)), []);
   try {
-    return readLocalDataFile(folder, file, decodeSession, (message) => {
+    return readLocalDataFile(folder, path.basename(file), decodeSession, (message) => {
       noted(new Error(message), 'recovering the saved sign-in');
     });
   } catch (error) {
@@ -71,16 +63,6 @@ function readSessionFile(file: string): ChatgptSession | undefined {
       : 'Fix its permissions or move it away. If moved away, sign-in starts fresh. '
         + 'login --logout cannot clear an unreadable sign-in file.';
     throw chained(`The saved sign-in could not be read. ${next}`, error);
-  }
-}
-
-function listSessionFiles(file: string): string[] {
-  const dir = path.dirname(file);
-  try {
-    return fs.readdirSync(dir).map((name) => path.join(dir, name));
-  } catch (error) {
-    expected(error, 'ENOENT', 'ENOTDIR');
-    return [];
   }
 }
 

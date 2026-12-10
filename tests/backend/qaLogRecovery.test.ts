@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { keptEdits, restoreAside, saveLog, settleKept, sha256 } from '../../src/backend/qaLogFolder';
 import { nodeQaLogs } from '../../src/backend/qaLogs';
+import { datedWorkbookNames } from './qaLogWorkingFiles';
 
 const folder = () => fs.mkdtempSync(path.join(os.tmpdir(), 'punchlist-log-recovery-'));
 const at = new Date(2026, 10, 15, 16, 12);
@@ -197,15 +198,7 @@ it('Linkless save and restore never replace a peer', () => {
   }
 });
 
-it.each(['EBUSY', 'EPERM', 'EACCES'])('returns later when workbook publication is refused with %s', (code) => {
-  const dir = folder();
-  const prefix = 'Workbook for lender due diligence '.repeat(7);
-  const file = `${prefix}A.xlsx`;
-  const peerFile = `${prefix}B.xlsx`;
-  const target = path.join(dir, file);
-  const original = fs.readFileSync(path.resolve('tests/fixtures/excel-1900.xlsx'));
-  const update = fs.readFileSync(path.resolve('tests/fixtures/excel-1904.xlsx'));
-  fs.writeFileSync(target, original);
+function refuseFiveWorkbookClaims(target: string, code: string): void {
   const link = fs.linkSync;
   const open = fs.openSync;
   let publishing = false;
@@ -226,6 +219,32 @@ it.each(['EBUSY', 'EPERM', 'EACCES'])('returns later when workbook publication i
     }
     return open(name, flags, mode);
   });
+}
+
+function expectDormantArchives(dir: string, file: string, dormant: string[]): void {
+  for (const name of dormant) {
+    const saved = path.join(dir, name);
+    const stat = fs.statSync;
+    vi.spyOn(fs, 'statSync').mockImplementation(((item: fs.PathLike, options?: never) => {
+      const info = stat(item, options) as fs.Stats;
+      if (item === saved) info.ctimeMs -= 120_000;
+      return info;
+    }) as typeof fs.statSync);
+    expect(keptEdits(dir, file)).toEqual([]);
+    vi.mocked(fs.statSync).mockRestore();
+  }
+}
+
+it.each(['EBUSY', 'EPERM', 'EACCES'])('returns later when workbook publication is refused with %s', (code) => {
+  const dir = folder();
+  const prefix = 'Workbook for lender due diligence '.repeat(7);
+  const file = `${prefix}A.xlsx`;
+  const peerFile = `${prefix}B.xlsx`;
+  const target = path.join(dir, file);
+  const original = fs.readFileSync(path.resolve('tests/fixtures/excel-1900.xlsx'));
+  const update = fs.readFileSync(path.resolve('tests/fixtures/excel-1904.xlsx'));
+  fs.writeFileSync(target, original);
+  refuseFiveWorkbookClaims(target, code);
   try {
     const save = () => saveLog({ folder: dir, file, bytes: update, was: sha256(original), at });
     const archive = path.join(dir, '01. Archive');
@@ -246,17 +265,7 @@ it.each(['EBUSY', 'EPERM', 'EACCES'])('returns later when workbook publication i
       .toMatchObject({ status: 'written' });
     expect(fs.readFileSync(target)).toEqual(update);
     for (const name of dormant) expect(fs.readFileSync(path.join(dir, name))).toEqual(original);
-    for (const name of dormant) {
-      const saved = path.join(dir, name);
-      const stat = fs.statSync;
-      vi.spyOn(fs, 'statSync').mockImplementation(((item: fs.PathLike, options?: never) => {
-        const info = stat(item, options) as fs.Stats;
-        if (item === saved) info.ctimeMs -= 120_000;
-        return info;
-      }) as typeof fs.statSync);
-      expect(keptEdits(dir, file)).toEqual([]);
-      vi.mocked(fs.statSync).mockRestore();
-    }
+    expectDormantArchives(dir, file, dormant);
     expect(archiveNames(path.join(dir, '01. Archive'))).toHaveLength(2);
   } finally {
     vi.restoreAllMocks();
@@ -325,7 +334,7 @@ it('keeps both outputs when a peer takes the live name during an exclusive copy'
     expect(fs.readFileSync(live)).toEqual(peer);
     expect(stagedLogs(dir)).toEqual([proposed]);
     const archive = path.join(dir, '01. Archive');
-    expect(fs.readdirSync(archive).map((name) => fs.readFileSync(path.join(archive, name)))).toEqual([original]);
+    expect(datedWorkbookNames(archive).map((name) => fs.readFileSync(path.join(archive, name)))).toEqual([original]);
   } finally {
     vi.restoreAllMocks();
     fs.rmSync(dir, { recursive: true, force: true });

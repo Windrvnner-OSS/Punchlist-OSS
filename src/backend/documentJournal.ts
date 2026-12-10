@@ -2,9 +2,10 @@
 import path from 'node:path';
 import type { DocLine, DocPlace, DocRecord, DocumentsOptions } from './documents';
 import type { Folder } from './logRepository';
-import { appendOwn, dealFiles, healOwn } from './ownFile';
+import { appendOwn, dealFilePattern, dealFiles, healOwn, terminatedLines } from './ownFile';
 import { copyPlace, takeDescription, takeSend, takeTimes } from './placeTimes';
 import { ULID } from '../domain/model';
+import { sha256 } from '../domain/sha256';
 import { expected } from '../domain/errors';
 import { noted } from '../ports/errorNotes';
 import { punchlistJournal } from './punchlistFolderFault';
@@ -26,7 +27,6 @@ interface FolderRead {
 type Shuts = Map<string, Map<string, FolderRead>>;
 
 export interface Journal {
-  sizes: Map<string, number>;
   docs: Map<string, DocRecord>;
   sight: Sight;
   reads: Reads;
@@ -37,7 +37,6 @@ export interface Journal {
 
 type Observation = Omit<DocLine, 'v' | 'pc' | 'at' | 'order'>;
 type JournalOptions = Pick<DocumentsOptions, 'shared' | 'local' | 'installId'> & {
-  sharedPath?: string;
   clock: () => string;
 };
 
@@ -168,82 +167,79 @@ function applyObservation(journal: Journal, line: DocLine) {
   journal.docs.set(line.docId, record);
 }
 
-const diskPositions = new Map<string, Set<string>>();
-const folderPositions = new WeakMap<Folder, Set<string>>();
-
-function positionsFor(folder: Folder, sharedPath?: string): Set<string> {
-  if (sharedPath !== undefined) {
-    const directory = path.resolve(sharedPath);
-    const positions = diskPositions.get(directory) ?? new Set<string>();
-    diskPositions.set(directory, positions);
-    return positions;
-  }
-  const positions = folderPositions.get(folder) ?? new Set<string>();
-  folderPositions.set(folder, positions);
-  return positions;
-}
-
-function readLines(shared: Pick<Folder, 'read'>, names: string[], rejected: Set<string>) {
-  let rejectedLines = 0;
+function readLines(shared: Pick<Folder, 'read'>, names: string[], dealId: string, alreadyNoted: Set<string>) {
   const lines: DocLine[] = [];
-  // A line in a file and in its sync conflict copy counts once.
-  const seen = new Set<string>();
+  const rejected = new Set<string>();
+  const valid = new Set<string>();
+  const invalid = new Map<string, { error: unknown }>();
+  const pattern = dealFilePattern('docs', dealId);
   for (const name of names) {
+    const source = pattern.exec(name)?.[1] ?? name;
+    const occurrences = new Map<string, number>();
     let offset = 0;
-    for (const match of (shared.read(name) ?? '').matchAll(/([^\n]*)\n/gy)) {
-      const raw = match[1];
+    for (const raw of terminatedLines(shared.read(name) ?? '')) {
       const start = offset;
-      offset += Buffer.byteLength(match[0]);
-      if (!raw) continue;
-      const line = readLine(raw, name, start, rejected);
-      if (!line) {
-        rejectedLines++;
-      } else if (!seen.has(raw)) {
-        seen.add(raw);
-        lines.push(line);
+      offset += Buffer.byteLength(raw) + 1;
+      if (!raw || valid.has(raw)) continue;
+      const rejectedLine = invalid.get(raw);
+      if (rejectedLine) {
+        noteRejectedLine({ raw, name, source, offset: start }, rejectedLine.error, occurrences, rejected, alreadyNoted);
+        continue;
+      }
+      try {
+        lines.push(readLine(raw));
+        valid.add(raw);
+      } catch (error) {
+        invalid.set(raw, { error });
+        noteRejectedLine({ raw, name, source, offset: start }, error, occurrences, rejected, alreadyNoted);
       }
     }
   }
-  return { lines: lines.sort(compareLines), rejectedLines };
+  return { lines: lines.sort(compareLines), rejected };
 }
 
 class InvalidObservation extends Error {}
 
-/** Leave rejected observations in their original journal, with the decoder's cause in the failure log. */
-function readLine(raw: string, name: string, offset: number, rejected: Set<string>): DocLine | undefined {
-  try {
-    const line = JSON.parse(raw) as DocLine;
-    if (line?.v !== 1) {
-      const version = line?.v;
-      const described = typeof version === 'object' && version !== null ? 'non-scalar value' : String(version);
-      throw new InvalidObservation(`Unsupported document journal version: ${described}`);
-    }
-    if (typeof line.docId !== 'string') throw new InvalidObservation('The document observation has no text docId');
-    if (typeof line.at !== 'string') throw new InvalidObservation('The document observation has no text at field');
-    return line;
-  } catch (error) {
-    const position = `${name}:${offset}`;
-    if (!rejected.has(position)) {
-      rejected.add(position);
-      noted(error, `reading a document observation in ${name} at offset ${offset}`);
-    } else {
-      expected(error, SyntaxError, InvalidObservation); // This rejected position and its cause were already noted.
-    }
-    return undefined;
+function readLine(raw: string): DocLine {
+  const line = JSON.parse(raw) as DocLine;
+  if (line?.v !== 1) {
+    const version = line?.v;
+    const described = typeof version === 'object' && version !== null ? 'non-scalar value' : String(version);
+    throw new InvalidObservation(`Unsupported document journal version: ${described}`);
   }
+  if (typeof line.docId !== 'string') throw new InvalidObservation('The document observation has no text docId');
+  if (typeof line.at !== 'string') throw new InvalidObservation('The document observation has no text at field');
+  return line;
+}
+
+/** The nth occurrence of identical corrupt bytes in a sync copy is the same rejection, not an extra one. */
+function noteRejectedLine(
+  { raw, name, source, offset }: { raw: string; name: string; source: string; offset: number },
+  error: unknown, occurrences: Map<string, number>, rejected: Set<string>, alreadyNoted: Set<string>,
+): void {
+  const occurrence = (occurrences.get(raw) ?? 0) + 1;
+  occurrences.set(raw, occurrence);
+  const key = `${source}:${sha256(Buffer.from(raw))}:${occurrence}`;
+  if (rejected.has(key) || alreadyNoted.has(key)) {
+    expected(error, SyntaxError, InvalidObservation);
+  } else {
+    noted(error, `reading a document observation in ${name} at offset ${offset}`);
+  }
+  rejected.add(key);
 }
 
 function replay(
-  shared: Pick<Folder, 'read'>, files: string[], sizes: Map<string, number>, rejected: Set<string>,
-): Journal {
-  const { lines, rejectedLines } = readLines(shared, files, rejected);
+  shared: Pick<Folder, 'read'>, files: string[], dealId: string, rejected: Set<string>,
+) {
+  const { lines, rejected: current } = readLines(shared, files, dealId, rejected);
   const journal: Journal = {
-    sizes, docs: new Map(), sight: new Map(), reads: new Map(), shuts: new Map(), lastOrder: -Infinity, rejectedLines,
+    docs: new Map(), sight: new Map(), reads: new Map(), shuts: new Map(), lastOrder: -Infinity,
+    rejectedLines: current.size,
   };
   for (const line of lines) applyObservation(journal, line);
   const last = lines.at(-1);
   if (last) journal.lastOrder = journalOrder(last);
-  return journal;
+  return { journal, rejected: current };
 }
 
 const JOURNAL_SCOPE = new RegExp(`^docs-.+-(d_${ULID}|me_[a-f0-9]{16})(?:[- ][^/]*)?\\.jsonl$`);
@@ -282,24 +278,35 @@ function goneFromEveryScope(
 }
 
 
-export function documentJournal({ shared: folder, sharedPath, local, installId, clock }: JournalOptions) {
+/** Sync can replace a file without changing its length. Reuse the folder's journal time signal (#2071). */
+function journalFileMark(shared: Pick<Folder, 'size' | 'modifiedAt'>, name: string): string {
+  const size = shared.size(name);
+  try {
+    const time = size < 0 ? undefined : shared.modifiedAt?.(name);
+    return `${size}:${time}`;
+  } catch (error) {
+    expected(error, 'ENOENT');
+    return 'missing';
+  }
+}
+
+export function documentJournal({ shared: folder, local, installId, clock }: JournalOptions) {
   const shared = punchlistJournal(folder);
-  const rejected = positionsFor(folder, sharedPath);
-  const cache = new Map<string, Journal>();
+  const cache = new Map<string, ReturnType<typeof replay> & { marks: Map<string, string> }>();
   const mine = (dealId: string) => `docs-${installId}-${dealId}.jsonl`;
   const filesOf = (dealId: string) => dealFiles(shared.list(), 'docs', dealId);
-  const sizesOf = (names: string[]) => new Map(names.map((name) => [name, shared.size(name)]));
+  const mark = (name: string) => journalFileMark(shared, name);
 
   function read(dealId: string): Journal {
     healOwn(shared, local, mine(dealId));
     const files = filesOf(dealId);
-    const sizes = sizesOf(files);
-    const cached = cache.get(dealId);
-    if (cached && cached.sizes.size === sizes.size
-      && [...sizes].every(([name, size]) => cached.sizes.get(name) === size)) return cached;
-    const journal = replay(shared, files, sizes, rejected);
-    cache.set(dealId, journal);
-    return journal;
+    const marks = new Map(files.map((name) => [name, mark(name)]));
+    const previous = cache.get(dealId);
+    if (previous && previous.marks.size === marks.size
+      && [...marks].every(([name, hint]) => previous.marks.get(name) === hint)) return previous.journal;
+    const next = replay(shared, files, dealId, previous?.rejected ?? new Set());
+    cache.set(dealId, { ...next, marks });
+    return next.journal;
   }
 
   function append(dealId: string, observation: Observation) {
@@ -314,7 +321,7 @@ export function documentJournal({ shared: folder, sharedPath, local, installId, 
     appendOwn(shared, local, name, text);
     applyObservation(journal, line);
     journal.lastOrder = order;
-    journal.sizes.set(name, (journal.sizes.get(name) ?? 0) + Buffer.byteLength(text));
+    cache.get(dealId)?.marks.set(name, mark(name));
   }
 
   return { read, append, goneFromEveryScope: (ids: readonly string[]) => goneFromEveryScope(shared, read, ids) };

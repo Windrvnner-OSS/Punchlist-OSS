@@ -42,3 +42,14 @@ export function reportWorkingFilesTo(report?: (error: unknown) => void): void;
 export function isolateClaim(
   target: string, claim: import('node:fs').BigIntStats, matches: (bytes: Buffer) => boolean, mode?: number,
 ): void;
+
+export function discardClaim(
+  target: string, claim: import('node:fs').BigIntStats, matches: (bytes: Buffer) => boolean,
+): void;
+
+export function isClaimRecoveryFolder(name: string): boolean;
+
+export function retainClaimIn(
+  target: string, claim: import('node:fs').BigIntStats, matches: (bytes: Buffer) => boolean,
+  folder: string, name: string,
+): void;

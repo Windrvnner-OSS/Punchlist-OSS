@@ -15,7 +15,7 @@ const RETRY_MS = 30_000;
  */
 const GRACE_MS = 10 * 60_000;
 
-type Carry = { original: string; copy: string; since: number };
+type Carry = { original: string; copy: string; since?: number };
 const carryKey = ({ original, copy }: Carry) => `${original}:${copy}`;
 
 function carryQueueLocation(store: Store): string {
@@ -36,9 +36,9 @@ function carryOf(value: unknown): Carry | undefined {
   const copy = DealId.safeParse(entry?.copy);
   const original = DealId.safeParse(entry?.original);
   const since = entry?.since;
-  if (copy.success && original.success && copy.data !== original.data
-    && typeof since === 'number' && Number.isFinite(since)) {
-    return { copy: copy.data, original: original.data, since };
+  if (copy.success && original.success && copy.data !== original.data) {
+    const time = typeof since === 'number' && Number.isFinite(since) ? { since } : {};
+    return { copy: copy.data, original: original.data, ...time };
   }
 }
 
@@ -124,13 +124,15 @@ export class AttachmentRecovery {
 
   waiting(copy: string) {
     const now = Date.now();
-    return [...this.pending.values()].some((carry) => carry.copy === copy && now - carry.since < GRACE_MS);
+    // The carry still runs without a saved start time, but cannot claim an unproven grace period (#744).
+    return [...this.pending.values()].some(({ copy: target, since }) =>
+      target === copy && since !== undefined && now - since < GRACE_MS);
   }
 
   queue(original: string, copy: string) {
-    const key = carryKey({ original, copy, since: 0 });
+    const key = carryKey({ original, copy });
     // a carry asked for again keeps the time it first waited from, so that asking does not restart the grace
-    const carry = { original, copy, since: this.pending.get(key)?.since ?? Date.now() };
+    const carry = this.pending.get(key) ?? { original, copy, since: Date.now() };
     this.pending.set(key, carry);
     this.save(key, carry);
     return this.runCarry(key);

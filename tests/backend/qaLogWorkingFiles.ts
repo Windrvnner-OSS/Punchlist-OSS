@@ -29,3 +29,9 @@ export const later = () => {
     return Object.assign(Object.create(Object.getPrototypeOf(s)), s, { ctimeMs: s.ctimeMs + 2 * 60_000 });
   }) as never);
 };
+
+/** Direct entries in the dated archive, excluding the separate moved-workbook recovery area. */
+export function datedWorkbookNames(archive: string): string[] {
+  return fs.readdirSync(archive, { withFileTypes: true })
+    .filter((entry) => entry.isFile()).map((entry) => entry.name).sort();
+}

@@ -1,5 +1,6 @@
 import { pdfMetadata } from './convert';
 import { partText, readZip, ZipInputError, type ZipPackage } from './zipParts';
+import { UnzipTooLarge, UnsupportedZipMethod } from './officeZipMember';
 import { noted } from '../ports/errorNotes';
 
 export type FileProperties = Record<string, string>;
@@ -18,7 +19,8 @@ export function propertiesOfOffice(parts: ZipPackage): FileProperties {
     } catch (error) {
       // A complete raw inflate call cannot recover from malformed or truncated input (#1800).
       const code = (error as { code?: string } | null)?.code;
-      if (code !== 'Z_DATA_ERROR' && code !== 'Z_BUF_ERROR') throw error;
+      const inputDefect = error instanceof UnzipTooLarge || error instanceof UnsupportedZipMethod;
+      if (!inputDefect && code !== 'Z_DATA_ERROR' && code !== 'Z_BUF_ERROR') throw error;
       noted(error, 'reading a damaged property part');
     }
   }

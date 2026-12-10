@@ -121,6 +121,14 @@ function inspectMovedFile(
   warn(`Saved app data was damaged. A copy was kept as ${localDataPath(folder, backup)}. ${errorChainText(cause)}`);
 }
 
+/** A matching completed backup makes a stray recovery source harmless, even after a restart. */
+function unsettledRecovery(folder: LocalDataFolder, copy: string, prefix: string): boolean {
+  const bytes = readSavedFile(folder, copy);
+  if (bytes === null) return false;
+  const backup = `${prefix}.damaged-${copy.slice(prefix.length + '.recovered-'.length)}`;
+  return !readSavedFile(folder, backup)?.equals(bytes);
+}
+
 /** A failed rollback must not authorize reads or writes using defaults, including after a restart. */
 export function readLocalDataBytes(folder: LocalDataFolder, name: string): Buffer | null {
   const bytes = readSavedFile(folder, name);
@@ -135,7 +143,9 @@ export function readLocalDataBytes(folder: LocalDataFolder, name: string): Buffe
   if (!retained.length) return null;
   const live = readSavedFile(folder, name);
   if (live !== null) return live;
-  const paths = retained.map((copy) => localDataPath(folder, copy)).join(', ');
+  const unsettled = retained.filter((copy) => unsettledRecovery(folder, copy, name));
+  if (!unsettled.length) return readSavedFile(folder, name);
+  const paths = unsettled.map((copy) => localDataPath(folder, copy)).join(', ');
   const message = `The saved file is not at ${localDataPath(folder, name)}. Recovery copies: ${paths}`;
   throw Object.assign(new Error(message), { code: 'LOCAL_DATA_RECOVERY_PENDING' });
 }

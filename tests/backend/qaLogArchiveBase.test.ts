@@ -9,6 +9,7 @@ import { readZip, partText, setPart, writeZip } from '../../src/backend/zipParts
 import { trackPaths } from './openedPaths';
 import { nodeQaLogs } from '../../src/backend/qaLogs';
 import { processTimeout } from '../deadlines';
+import { datedWorkbookNames } from './qaLogWorkingFiles';
 
 // Real-disk or process tests: a loaded CI shard can pass vitest's 5 s default (docs/development.md).
 vi.setConfig({ testTimeout: processTimeout, hookTimeout: processTimeout });
@@ -210,7 +211,7 @@ it('An archive uses the checked workbook bytes after a peer saves before the arc
   expect(result).toMatchObject({ ok: true, value: { status: 'later' } });
   expect(fs.readFileSync(live)).toEqual(peer);
   const archive = path.join(folder, '01. Archive');
-  const archived = fs.readdirSync(archive).map((name) => sha256(fs.readFileSync(path.join(archive, name))));
+  const archived = datedWorkbookNames(archive).map((name) => sha256(fs.readFileSync(path.join(archive, name))));
   expect(archived).toEqual([sha256(base)]);
 });
 
@@ -277,5 +278,5 @@ it.each(['before the move', 'between move and publication'])('keeps a 2,376-row 
   expect(result).toEqual({ status: 'later' });
   expect(fs.readFileSync(live)).toEqual(peer);
   const archive = path.join(folder, '01. Archive');
-  expect(fs.readdirSync(archive).map((name) => fs.readFileSync(path.join(archive, name)))).toEqual([base]);
+  expect(datedWorkbookNames(archive).map((name) => fs.readFileSync(path.join(archive, name)))).toEqual([base]);
 });

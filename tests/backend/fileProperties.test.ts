@@ -60,3 +60,26 @@ it('does not cache a partial Office property map when an inflater runs out of me
 it.each(['Empty.pdf', 'Empty.xlsx'])('settles properties for the zero-byte file %s', async (name) => {
   expect(await fileProperties(name, () => new Uint8Array())).toEqual({});
 });
+
+it('settles an over-budget property part without dropping the other parts', async () => {
+  const inflate = vi.spyOn(zlib, 'inflateRawSync').mockImplementationOnce(() => {
+    throw Object.assign(new RangeError('Unpacked data exceeds maxOutputLength'), { code: 'ERR_BUFFER_TOO_LARGE' });
+  });
+  try {
+    expect(await fileProperties('Agreement.docx', notesWithProperties)).toEqual({
+      'docProps/app.xml': parts['docProps/app.xml'],
+      'docProps/custom.xml': parts['docProps/custom.xml'],
+    });
+  } finally {
+    inflate.mockRestore();
+  }
+});
+
+it('settles an unsupported property member without dropping the other parts', () => {
+  const zip = readZip(notesWithProperties());
+  zip.entries.find((entry) => entry.name === 'docProps/core.xml')!.method = 99;
+  expect(propertiesOfOffice(zip)).toEqual({
+    'docProps/app.xml': parts['docProps/app.xml'],
+    'docProps/custom.xml': parts['docProps/custom.xml'],
+  });
+});

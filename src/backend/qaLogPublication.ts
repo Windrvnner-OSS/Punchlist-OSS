@@ -5,8 +5,9 @@ import { sha256 as hashBytes } from '../domain/sha256';
 import { logCopyReceipt } from './qaLogReceipts';
 export { workingId, workingPrefix } from './qaLogReceipts';
 import { noted } from '../ports/errorNotes';
+import { movedWorkbooksIn } from './qaLogWorkbookRecovery';
 import {
-  copyWithoutReplacing, fileClaimAt, isolateClaim, makeStagingFolder, placeWithoutReplacing,
+  copyWithoutReplacing, fileClaimAt, isolateClaim, makeStagingFolder, placeWithoutReplacing, retainClaimIn,
 } from './temporaryFile.mjs';
 
 const busyCodes = ['EBUSY', 'EPERM', 'EACCES'] as const;
@@ -197,6 +198,7 @@ export type LogSave = { status: 'written'; archive: string } | { status: 'later'
 export type MovedLog = {
   at: string;
   aside: string;
+  asideClaim?: fs.BigIntStats;
   stage: CreatedCopy;
   outputHash: string;
   retainStage: (error: unknown) => void;
@@ -222,6 +224,45 @@ export function publishMovedLog(log: MovedLog, archive: CreatedCopy): LogSave {
     }
   }
   return published ? { status: 'written', archive: archive.name } : { status: 'later' };
+}
+
+/** #278: Tidy this save's aside only while the dated copy still holds its exact bytes. */
+export function tidyArchivedAside(log: MovedLog, archive: CreatedCopy): boolean {
+  const { aside, asideClaim, hash } = log;
+  const verified = () => verifiedArchive(archive, hash);
+  try {
+    if (!verified()) return false;
+    if (asideClaim && fileClaimAt(aside, asideClaim) === 'same' && checkedLog(aside, hash)) {
+      const name = asideName(log.stage.name, archive.name, hash);
+      retainArchivedWorkbook(aside, asideClaim, archive, name, (bytes) => sha256(bytes) === hash && verified());
+    }
+  } catch (error) {
+    noted(error, `tidying the archived Q&A workbook at ${aside}`);
+  }
+  try {
+    return !!fs.lstatSync(aside, { throwIfNoEntry: false }) && verified();
+  } catch (error) {
+    noted(error, `checking the archive for the retained Q&A workbook at ${aside}`);
+    return false;
+  }
+}
+
+function retainArchivedWorkbook(
+  aside: string, claim: fs.BigIntStats, archive: CreatedCopy, name: string, matches: (bytes: Buffer) => boolean,
+): void {
+  const recovery = movedWorkbooksIn(path.dirname(archive.file));
+  fs.mkdirSync(recovery, { recursive: true });
+  if (!fs.lstatSync(recovery).isDirectory()) throw new Error(`Not a workbook recovery folder: ${recovery}`);
+  // The dated snapshot is independent. A peer with an earlier handle can still write to the original inode.
+  retainClaimIn(aside, claim, matches, recovery, name);
+}
+
+function verifiedArchive(archive: CreatedCopy, hash: string): boolean {
+  const before = fs.lstatSync(archive.file, { bigint: true, throwIfNoEntry: false });
+  if (!before || fileClaimAt(archive.file, archive.claim) !== 'same' || !checkedLog(archive.file, hash)) return false;
+  const after = fs.lstatSync(archive.file, { bigint: true, throwIfNoEntry: false });
+  return after?.isFile() === true && after.ctimeNs === before.ctimeNs && after.mtimeNs === before.mtimeNs
+    && after.size === before.size && fileClaimAt(archive.file, archive.claim) === 'same';
 }
 
 /** #278: If the original is back in place, isolate the unused copy before checking what actually moved. */

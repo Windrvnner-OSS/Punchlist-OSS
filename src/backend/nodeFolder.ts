@@ -188,9 +188,14 @@ function publishedOperations(
 }
 
 export function nodeFolder(dir: string, waits = BUSY_WAITS, access: FolderAccess = 'private'): NodeFolder {
-  const mode = access === 'private' ? PRIVATE_FILE_MODE : undefined;
   if (access === 'private') makePrivateFolder(dir);
   else fs.mkdirSync(dir, { recursive: true });
+  return openNodeFolder(dir, waits, access);
+}
+
+/** The same disk folder operations without creating a directory during an optional read. */
+export function openNodeFolder(dir: string, waits = BUSY_WAITS, access: FolderAccess = 'private'): NodeFolder {
+  const mode = access === 'private' ? PRIVATE_FILE_MODE : undefined;
   const { budget, whenFree } = folderRetry(waits);
   const at = (name: string) => path.join(dir, name);
   const stageAndPlace = folderStaging(at, mode, budget, whenFree);

@@ -143,8 +143,9 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   heading is missing or a moved heading cannot be identified. Retained cells in unnamed columns stay in the archive (#282).
 - Decision: A Q&A log update first archives the file it replaces and never deletes anything else.
   It preserves the original at a recoverable name until a dated archive is verified and publication is attempted.
-  It keeps the moved-aside workbook. A refused save that restores the unchanged live workbook creates no dated
-  archive. Failed copies and unused archives are isolated and retained because a peer can still have them open
+  A successful save moves only its own verified redundant aside into the archive's Moved workbooks recovery area,
+  preserving open handles, and retires its own settled publication receipt. A refused save that restores the unchanged workbook creates no
+  dated archive. Failed copies and unused archives are isolated and retained because a peer can still have them open
   (#278).
   A log open elsewhere is retried every `timings.logRetryEvery` (default 30 seconds), up to `limits.logRetries`
   times (default 40, 20 minutes). A retry reports who has it open only when the lock file does.
@@ -517,7 +518,8 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   stay in the code.
 - The app's own unpacking of a Word, PowerPoint or Excel file stops at `limits.unzippedMB` (default 100 MiB, at least
   1). A file over it is named as unread, is read again on the next run, and is never saved as having no text. The
-  converter's own unpacking is not capped.
+  converter's own unpacking is not capped. Optional Office file properties settle per member. A member exceeding
+  the unpacking limit does not erase other properties or change the document-text retry rule (#1800).
 - The app keeps at most `limits.storedFiles` of its own files per person, a control-file setting (default 500, at
   least 10), in the model service's file store and never touches other files.
 - A file attached in the app shows in the folder Attachments wherever the app names a document's place and in a chat
@@ -583,8 +585,9 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 
 - Decision: Every file the app keeps for itself is replaced whole through one helper (a working file beside it, flushed, moved over it); an export never replaces a file, and where the disk can link, a stop never leaves a half file under the final name (#2040).
 - Decision: Folders the app makes for itself are readable by their owner only (0700, files 0600 on POSIX); the shared team folder keeps default modes (#2040).
-- Decision: When the backend starts, working files and staging folders named for a process that is gone are removed; a name must match the app's own pattern exactly and the process must not be running, and a leftover that cannot be removed goes to the failure log (#2040).
-  Startup cleanup never removes the shared folder, anything inside it, or an ancestor of it (#2156).
+- Decision: At startup, cleanup removes app working files and staging folders in local scratch locations only when
+  their names match the app's pattern and their process is gone. Refusals go to the failure log (#2040).
+  Cleanup never removes the shared folder, its contents (including attachment staging), or its ancestors (#2156).
 
 ## AI and models
 

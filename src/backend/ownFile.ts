@@ -8,6 +8,16 @@ import type { Folder } from './logRepository';
 import { chained } from '../domain/errors';
 import { noted, notedUnless } from '../ports/errorNotes';
 
+/** Raw complete lines, including empty lines so replay can report their exact byte offsets. */
+export function* terminatedLines(text: string, from = 0): Iterable<string> {
+  const end = text.lastIndexOf('\n');
+  for (let start = from; start <= end;) {
+    const next = text.indexOf('\n', start);
+    yield text.slice(start, next);
+    start = next + 1;
+  }
+}
+
 /**
  * The lines of `text` from `from` on that have their line end, without empty ones: a last line with none is still being
  * written or synced, or is what a failed write left, and is not there yet. Given `once`, a line whose key is already in it
@@ -17,12 +27,21 @@ import { noted, notedUnless } from '../ports/errorNotes';
  *. This file is in the browser build too, so the hash comes from the caller.
  */
 export function wholeLines(text: string, from = 0, once?: Set<string>, key: (line: string) => string = (l) => l): string[] {
-  const lines = text.slice(from, text.lastIndexOf('\n') + 1).split('\n').filter(Boolean);
+  const lines = [...terminatedLines(text, from)].filter(Boolean);
   return once ? lines.filter((l) => { const k = key(l); if (once.has(k)) return false; once.add(k); return true; }) : lines;
 }
 
-/** Of `names`, a deal's files of one kind (`docs`, `checks`) from every PC, and any copy a sync client set aside in a conflict, whatever it was called: "-COMPUTER", " (1)", " - Copy"; sorted, so every PC reads them in one order. */
-export const dealFiles = (names: string[], kind: string, dealId: string) => { const of = new RegExp(`^${kind}-.+-${dealId.replace(/[^A-Za-z0-9_]/g, '')}([- ][^/]*)?\\.jsonl$`); return names.filter((n) => of.test(n)).sort(); };
+/** A journal and any copy the sync client set aside after a conflict, whatever suffix it chose. */
+export function dealFilePattern(kind: string, dealId: string): RegExp {
+  const scope = dealId.replace(/[^A-Za-z0-9_]/g, '');
+  return new RegExp(`^(${kind}-.+-${scope})([- ][^/]*)?\\.jsonl$`);
+}
+
+/** Every PC reads the same journal files in the same order. */
+export function dealFiles(names: string[], kind: string, dealId: string): string[] {
+  const pattern = dealFilePattern(kind, dealId);
+  return names.filter((name) => pattern.test(name)).sort();
+}
 
 type AppendTarget = Pick<Folder, 'append' | 'read'> & Partial<Pick<Folder, 'size' | 'modifiedAt'>>;
 

@@ -591,8 +591,9 @@ The code is in `src/backend/documents.ts`, `convert.ts`, `libreOfficeConverter.t
   check with an unchanged listing. A missing local word-index entry also triggers a read.
 - **Document sightings outlast the file.** The document read returns the last recorded place marked gone when no PC
   sees the file. New journal observations replay after those already read even if the PC clock moves back.
-  Rejected complete lines stay in their journal and are noted once per file position per process. Chat and
-  check prompts report the count without including the rejected text.
+  Rejected complete lines stay in their journal. Replay counts identical occurrences only once across sync copies
+  and reuses its last rejection set to avoid repeating failure notes. Chat and check prompts report the count
+  without including the rejected text.
 - **Meaning indexing reuses extraction.** When a meaning index is supplied, it takes three-line windows with a
   two-line step, keeping the final nonblank window of each PDF page and the converter's annotation text in a
   separate unit. Direct Office reads use each slide, the unpaginated Word body and its auxiliary parts, and
@@ -906,15 +907,17 @@ A deal's checklist is made up of its own item records, linked to the findings an
   location and selected columns. An update reads the log as it is, works out the cells to change
   (`src/domain/logWrite.ts`), and writes them into a copy (`src/backend/spreadsheets.ts`). It checks that only those
   cells changed, moves the live file to a recoverable working name, verifies a dated copy of the replaced bytes,
-  and claims the live name without replacing another writer's file (`src/backend/qaLogFolder.ts`). A save removes
-  only files it created in private staging. It keeps the moved-aside workbook with a record of which dated archive
-  holds its bytes. After a refused publication, if the unchanged workbook is restored, the unused archive is
-  moved out of the dated namespace. Files isolated from a shared name are kept because a peer may still be
-  writing through an open handle. A peer replacement caught by isolation is restored without replacing another
+  and claims the live name without replacing another writer's file (`src/backend/qaLogFolder.ts`). Once published,
+  the save moves its own aside into the archive's Moved workbooks recovery area only if the dated snapshot
+  still holds its bytes. The original inode stays there because an already-open handle can still write to it.
+  The next retained-edit read checks these originals alongside the workbooks still beside the live log.
+  After a refused publication, if the unchanged workbook is restored, the unused archive is moved out of the dated
+  namespace. Failed copies and unused archives remain in recovery because a peer may still be writing through an
+  open handle. A peer replacement caught by isolation is restored without replacing another
   file or reported at its retained path. Before a linkless write, a shared receipt records the complete
   workbook hashes. The receipt is placed whole before the write begins. Readers check it against the bytes they
-  read so a partial workbook is not treated as live, even after a restart. If receipt settlement fails, the save
-  reports the error and keeps the full recovery copy. A different live file that cannot be a prefix of that verified
+  read and reject a snapshot that changes across those checks. The publishing call retires its own settled receipt.
+  If receipt settlement fails, the save reports the error and keeps the full recovery copy. A different live file that cannot be a prefix of that verified
   copy remains readable. Reading the complete publication can settle its receipt when the share allows it.
   An edit saved just before the move is merged back cell by cell
   (`src/domain/keptMerge.ts`), with its rows lined up by the import's exact lookup (`src/domain/qaMatch.ts`).

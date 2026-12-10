@@ -771,6 +771,11 @@ export function nodeAi(o: AiOptions) {
     return partial;
   }
 
+  function replyVerdict(fence: string | false, other: string | boolean): string | boolean {
+    if (!fence) return other;
+    return fence + (typeof other === 'string' ? other : '');
+  }
+
   /** a reply that failed, nothing in it or what its caller cannot use (#1105), is asked again (retry.ts) */
   const complete = async (
     { kind, split: _split, unusable, first, why, ...input }: Ask, keys: string[] = [], replyKind = kind,
@@ -803,8 +808,9 @@ export function nodeAi(o: AiOptions) {
       const text = String(r ?? '');
       // one that stops before its end is left to the cut-off handling (`whole`): its last citation may be cut (#1162)
       fence = fenceCodeReason(text);
-      const other = !text.trim() || (!unfinished(text) && await unusableSaid(unusable, text, keys, { kind: replyKind }));
-      const said = fence ? fence + (typeof other === 'string' ? other : '') : other;
+      const other = !text.trim()
+        || (!unfinished(text) && await unusableSaid(unusable, text, keys, { kind: replyKind }));
+      const said = replyVerdict(fence, other);
       const refused = tries.failed(said, unusable && !fence ? text : undefined);
       // the reason `tries` worked out (such as a length said in numbers) is kept, not only the verdict's yes
       if (refused) keptRejection('rejected reply', kind, input.model, text, tries.reason || said);

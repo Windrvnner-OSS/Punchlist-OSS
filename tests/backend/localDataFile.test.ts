@@ -187,3 +187,25 @@ test('does not move saved data when the adapter cannot restore it without replac
   expect(() => readLocalDataFile(folder, file, (text) => JSON.parse(text ?? 'null'), vi.fn())).toThrow();
   expect(files.get(file)).toEqual(original);
 });
+
+test('a busy recovery copy does not block reads after an identical damaged backup is complete', () => {
+  const root = tmp();
+  const folder = nodeFolder(root);
+  const file = 'selection.json';
+  const damaged = '{"deal":';
+  folder.write(file, damaged);
+  const busyFolder = {
+    ...folder,
+    remove() {
+      throw Object.assign(new Error('Recovery copy is held open'), { code: 'EBUSY' });
+    },
+  };
+  const decode = (text: string | null): unknown => JSON.parse(text ?? 'null');
+  const warn = vi.fn();
+
+  expect(readLocalDataFile(busyFolder, file, decode, warn)).toBeNull();
+  expect(readLocalDataFile(nodeFolder(root), file, decode, warn)).toBeNull();
+  const backup = folder.list().find((name) => name.startsWith(file + '.damaged-'))!;
+  expect(folder.read(backup)).toBe(damaged);
+  expect(warn.mock.calls.flat().join(' ')).toContain('Recovery copy is held open');
+});
