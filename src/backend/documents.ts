@@ -38,7 +38,7 @@ import { control } from '../control';
 import { fingerprintStore } from './fingerprintFile';
 import { errorText, failedAs, failedWith, ok, fail, invalid, type Result } from '../domain/result';
 import type {
-  DocumentService, DocumentRef, PageView, IndexTiming, DocListing, UnreadFolder,
+  DocumentService, DocumentRef, PageView, IndexTiming, DocListing,
 } from '../ports';
 import type { Folder as DealFolder } from '../domain/model';
 import type { Folder } from './logRepository';
@@ -50,7 +50,7 @@ import { pageTextReader } from './pageText';
 import { openSheet, selectSheetRectangle } from './sheetRead';
 import { documentFileView, retainDocumentPdf } from './documentFile';
 import {
-  CSV_SHEET, sheetPart, windowsPath, type Sheet,
+  CSV_SHEET, sheetPart, type Sheet,
 } from '../domain/sheets';
 import { nextTurn as tick, pacedCsvGrid } from './csvPacing';
 import { topWords } from './words';
@@ -70,7 +70,8 @@ import { timesOf, unreadableMark } from './placeTimes';
 import { contentCounts, documentJournal, isGone, placeKey } from './documentJournal';
 import { makePrivateFolder, makeStagingFolder } from './temporaryFile.mjs';
 import { attachmentNeedsWords, wordsIndexed } from './documentWordCoverage';
-import { roomCache, roomPath, shownFolder, unreadFolderPath, ATTACHED } from './roomPath';
+import { roomCache, roomPath, shownFolder, ATTACHED } from './roomPath';
+import { collectUnreadFolders } from './unreadFolders';
 import { insideRoot, physicalFolderRoot } from './insideRoot';
 import { checkFolderPaths, folderPlacement, isDir } from './folderPlacement';
 import { bringFile, type RoomCopyPort, type Tally } from './roomFileCopy';
@@ -1836,45 +1837,12 @@ export function nodeDocuments(o: DocumentsOptions) {
       });
     },
     shut,
-    /**
-     * The folders inside the deal's folders that a PC could not open when it last read the deal folder, that no PC in
-     * use took in at its latest reading (`opened`), and in which no document of the deal has been found: what is in them has
-     * never been read, so no check of the deal is complete. A PC not heard from about the folder for
-     * timings.folderIdle neither speaks for it nor counts it as closed. A PC whose reading is older than the folder, or whose copy does not hold
-     * it, did not take it in.
-     * Use the saved deal folder and relative path, independent of local mappings and the other roots in the deal.
-     * Read from what the PCs said alone: nothing is listed.
-     */
-    unread: (dealId: string): UnreadFolder[] => {
-      const now = o.foldersNow?.(dealId);
-      const on = now ? new Set(now.map(windowsPath)) : null;
-      const places = [...records(dealId).values()].flatMap((d) => [d, ...(d.copies ?? [])]);
-      const out: UnreadFolder[] = [];
-      const { shuts, reads } = both(dealId);
-      // a folder taken off the deal is left out
-      const deals = [...shuts.keys()].filter((f) => !on || on.has(windowsPath(f)));
+    unread: (dealId: string) => {
+      const folders = o.foldersNow?.(dealId);
+      const docs = records(dealId);
+      const journal = both(dealId);
       const cutoff = new Date(Date.parse(clock()) - control.timings.folderIdle).toISOString();
-      for (const folder of deals) {
-        // Only PCs still in use can confirm that a folder was read or is no longer there.
-        const inUse = [...shuts.get(folder)!.entries()]
-          .filter(([pc]) => (reads.get(folder)?.get(pc) ?? '') >= cutoff)
-          .map(([, reading]) => reading);
-        for (const rel of new Set(inUse.flatMap((reading) => reading.shut))) {
-          if (inUse.some((reading) => reading.opened.includes(rel))) continue;
-          if (places.some((place) => place.folder === folder && place.rel.startsWith(`${rel}/`))) continue;
-          out.push({
-            id: sha256(placeKey(folder, rel)),
-            path: unreadFolderPath(folder, rel),
-            noticePath: deals.length > 1 ? roomPath({ folder, rel }) : rel,
-          });
-        }
-      }
-      return out.sort((first, second) => {
-        const left = first.noticePath;
-        const right = second.noticePath;
-        if (left === right) return first.id.localeCompare(second.id);
-        return left < right ? -1 : 1;
-      });
+      return collectUnreadFolders(journal, docs.values(), folders, cutoff);
     },
     drainIndexing,
     /** resolves when the deal's indexing job, if there is one, has finished */

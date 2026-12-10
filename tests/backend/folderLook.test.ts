@@ -7,6 +7,7 @@ import { nodeDocuments, walk } from '../../src/backend/documents';
 import { nodeFolder } from '../../src/backend/nodeFolder';
 import { StoreKeeper } from '../../src/backend/storeKeeper';
 import { StandInService } from '../../src/backend/service';
+import { bar } from './barFolders';
 
 const made: string[] = []; afterAll(() => { for (const d of made) fs.rmSync(d, { recursive: true, force: true }); });
 const tmp = () => { const d = fs.mkdtempSync(path.join(os.tmpdir(), 'look-')); made.push(d); return d; };
@@ -52,13 +53,6 @@ function putQuarterlyReports(room: string) {
       }
     }
   }
-}
-/** the folders `set` names may not be listed (EACCES), as for a person the data room's permissions keep out; returns the undo */
-function bar(set: () => string[]) {
-  const realSync = fs.readdirSync, realAsync = fs.promises.readdir; const err = () => Object.assign(new Error('EACCES'), { code: 'EACCES' });
-  (fs as any).readdirSync = (p: any, ...a: any[]) => { if (set().includes(p)) throw err(); return (realSync as any)(p, ...a); };
-  (fs.promises as any).readdir = async (p: any, ...a: any[]) => { if (set().includes(p)) throw err(); return (realAsync as any)(p, ...a); };
-  return () => { (fs as any).readdirSync = realSync; (fs.promises as any).readdir = realAsync; };
 }
 /** how many files were opened in the data room: listing a folder opens none */
 function opened(vdr: string) {
@@ -384,57 +378,6 @@ describe('looking at an indexed deal’s folders again', () => {
       expect(lines()).toBe(before);
     } finally { (fs as any).readdirSync = realSync; (fs.promises as any).readdir = realAsync; }
   }, 60000);
-
-  const closedSections = Array.from({ length: 7 }, (_, index) => `Reports ${index + 1}`);
-
-  function sameNamedRooms(root: string) {
-    const rooms = ['Buyer', 'Seller'].map((side) => path.join(root, side, 'VDR'));
-    for (const room of rooms) {
-      put(room, 'index.csv', csv('index'));
-      for (const section of closedSections) fs.mkdirSync(path.join(room, section));
-    }
-    return rooms;
-  }
-
-  it('returns all unread folders from same-named deal folders', async () => {
-    const root = tmp();
-    const rooms = sameNamedRooms(root);
-    const restore = bar(() => rooms.flatMap((room) => closedSections.map((section) => path.join(room, section))));
-    try {
-      const { docs } = pc(root, { folders: () => rooms });
-      val(await docs.index('d1', rooms.map(folder)));
-      await docs.settled('d1');
-      const unread = docs.unread!('d1');
-      expect(unread).toHaveLength(14);
-      expect(new Set(unread.map(({ id }) => id)).size).toBe(14);
-      const expectedPaths = rooms.flatMap((room) => closedSections.map((section) => path.join(room, section)));
-      expect(unread.map((entry) => entry.path).sort()).toEqual(expectedPaths.sort());
-    } finally {
-      restore();
-    }
-  });
-
-  it('keeps unread folder IDs and paths when another deal folder is added', async () => {
-    const root = tmp();
-    const rooms = sameNamedRooms(root);
-    const saved = rooms.slice(0, 1);
-    const restore = bar(() => rooms.flatMap((room) => closedSections.map((section) => path.join(room, section))));
-    try {
-      const { docs } = pc(root, { folders: () => saved, foldersNow: () => saved });
-      val(await docs.index('d1', saved.map(folder)));
-      await docs.settled('d1');
-      const details = () => docs.unread!('d1').map(({ id, path }) => ({ id, path }));
-      const first = details();
-      expect(first).toHaveLength(7);
-
-      saved.push(rooms[1]);
-      val(await docs.index('d1', saved.map(folder)));
-      await docs.settled('d1');
-      expect(details()).toEqual(expect.arrayContaining(first));
-    } finally {
-      restore();
-    }
-  });
 
   it('a PC whose reading is older than a folder, or whose copy does not hold it, does not speak for it', async () => {
     const root = tmp(); const vdr = path.join(root, 'vdr'); for (let i = 0; i < 20; i++) put(vdr, `0${i % 4} Section/Doc ${i}.csv`, csv(i));
