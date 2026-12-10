@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { northService } from '../../src/backend/north';
 import { openAiService } from '../../src/backend/openai';
 import { tokenHolder } from '../../src/backend/signInToken';
+import { errorChainText } from '../../src/domain/result';
 
 const MODELS = { fast: 'small-model', standard: 'mid-model', thorough: 'large-model' };
 const question = { model: 'fast', prompt: 'q' } as const;
@@ -86,4 +87,15 @@ describe('a permission refusal whose body cannot be read', () => {
       expect((error as Error).message).toContain('unique-reason');
     }
   });
+});
+
+it('keeps the exact 404 body when a stored conversation is gone', async () => {
+  const body = 'The stored response expired.\n古い応答はありません。';
+  const service = openAiService({
+    base: 'https://models.example/v1', key: 'k1', models: MODELS,
+    fetch: async () => new Response(body, { status: 404 }),
+  });
+  const error = await service.converse!({ ...question, conversation: 'expired' }).catch((thrown: unknown) => thrown);
+  expect(error).toMatchObject({ code: 'gone', cause: { status: 404, cause: body } });
+  expect(errorChainText(error)).toContain(body);
 });

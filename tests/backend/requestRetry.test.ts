@@ -1,7 +1,8 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { ModelError } from '../../src/backend/modelError';
 import { busy, readJsonBody, retryDelayMs, retrying, shouldRetry, unreachableError } from '../../src/backend/requestRetry';
 import { retrier } from '../../src/backend/retry';
+import { installErrorNotes } from '../../src/ports/errorNotes';
 
 describe('connector retry policy', () => {
   const now = Date.UTC(2026, 0, 1);
@@ -54,14 +55,20 @@ it('jitter shortens only backoff and preserves separate drop and busy budgets', 
 });
 
 it('keeps a successful HTML response whole and lets the outer policy retry it', async () => {
-  const html = '<html>Proxy error\n</html>';
-  let attempts = 0;
-  const run = retrier({ retries: 2, sleep: async () => undefined });
-  await expect(run(async () => {
-    attempts++;
-    return readJsonBody(html);
-  })).rejects.toMatchObject({ cause: html });
-  expect(attempts).toBe(3);
+  const bodies = ['<html>Proxy error\nFirst</html>', '<html>Still down</html>', '<html>Last error</html>'];
+  const record = vi.fn();
+  installErrorNotes(record);
+  try {
+    let attempts = 0;
+    const run = retrier({ retries: 2, sleep: async () => undefined });
+    await expect(run(async () => readJsonBody(bodies[attempts++]))).rejects.toMatchObject({ cause: bodies[2] });
+    expect(attempts).toBe(3);
+    expect(record).toHaveBeenCalledTimes(2);
+    expect(record.mock.calls[0][0].text).toContain(bodies[0]);
+    expect(record.mock.calls[1][0].text).toContain(bodies[1]);
+  } finally {
+    installErrorNotes(undefined);
+  }
 });
 
 it.each([408, 409, 429, 500, 503, 529])('classifies %i as busy', (status) => {

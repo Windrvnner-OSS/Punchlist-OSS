@@ -17,6 +17,7 @@
  * Every call gets its retries, however many calls before it failed (#1057).
  */
 import { control, TIMER_MAX } from '../control';
+import { noted } from '../ports/errorNotes';
 import { sleepUnlessStopped } from './sleep';
 
 export interface RetryOptions {
@@ -63,6 +64,7 @@ export function retrier(o: RetryOptions = {}) {
       } catch (e) {
         if (!curable(e)) throw e;
         if (i + 1 >= tries) throw e;
+        noted(e, 'retrying a model call');
       }
       // 2, 4, then 8 seconds at most between tries
       await waitFor(doubled(wait, Math.min(i + tried, 2)));

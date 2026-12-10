@@ -1,5 +1,6 @@
 /** Claude Messages on Bedrock Runtime and Vertex publisher models. */
 import { expected, withoutSecrets } from '../domain/errors';
+import { errorText } from '../domain/result';
 import aws4 from 'aws4';
 import type Anthropic from '@anthropic-ai/sdk';
 import { SERVICE, control } from '../control';
@@ -118,7 +119,7 @@ async function readReply(
     if (signal.aborted || !mayReplay || !retryDroppedRequest(error, 'POST', !count)) {
       const ended = unreachableError(
         `${SERVICE} ${reply ? 'stopped answering' : 'could not be reached'}.`,
-        new Error(withoutSecrets(causeOf(error), secrets)),
+        redactedCause(error, secrets),
       );
       throw cutIfStopped(ended, signal);
     }
@@ -126,6 +127,22 @@ async function readReply(
     trouble = error;
   }
   return { reply, raw, trouble };
+}
+
+/** A transport error may echo credentials in any cause. Keep only redacted text and classification. */
+function redactedCause(error: unknown, secrets: string[], seen = new Set<unknown>()): Error {
+  seen.add(error);
+  const fields = error as { cause?: unknown; code?: unknown; status?: unknown; provider?: unknown; model?: unknown };
+  const cause = fields?.cause;
+  const nested = cause !== undefined && !seen.has(cause) ? { cause: redactedCause(cause, secrets, seen) } : undefined;
+  const clean = new Error(withoutSecrets(errorText(error), secrets), nested);
+  const { code, status, provider, model } = fields ?? {};
+  return Object.assign(clean, {
+    ...(typeof code === 'string' ? { code: withoutSecrets(code, secrets) } : {}),
+    ...(typeof status === 'number' ? { status } : {}),
+    ...(typeof provider === 'string' ? { provider: withoutSecrets(provider, secrets) } : {}),
+    ...(typeof model === 'string' ? { model: withoutSecrets(model, secrets) } : {}),
+  });
 }
 
 /** A response's text, and the error that stopped the optional text of a refusal from being read. */
@@ -195,7 +212,9 @@ function secretsOf(credential: Credential): string[] {
 /** A busy reply's text for the error, without waiting longer than a model call may take for a body that stalls. */
 async function busyText(reply: Response): Promise<string> {
   const limit = AbortSignal.timeout(control.timings.modelCall);   // its timer never keeps the process open
-  const stalled = new Promise<string>((resolve) => limit.addEventListener('abort', () => resolve(''), { once: true }));
+  const stalled = new Promise<never>((_, reject) => {
+    limit.addEventListener('abort', () => reject(limit.reason), { once: true });
+  });
   try {
     return await Promise.race([reply.text(), stalled]);
   } catch (error) {

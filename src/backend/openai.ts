@@ -29,7 +29,7 @@ import { inlineDocuments } from './inlineDocuments';
 import type { Converter } from './convert';
 import { isStorableWorkbook, storable } from './modelDocuments';
 import { SERVICE, control } from '../control';
-import { withoutSecrets } from '../domain/errors';
+import { chained, withoutSecrets } from '../domain/errors';
 import { classify, errorEnvelope, ModelError } from './modelError';
 import { cutOff as cutOffError, limitsOf } from './limits';
 import {
@@ -238,8 +238,12 @@ export function openAiService(o: OpenAiOptions): ModelService {
     try {
       const reply = parseReply<Responded>(await request(`/responses/${encodeURIComponent(id)}`));
       return (reply.output ?? []).flatMap((i) => (i.type === 'function_call' && i.call_id ? [i.call_id] : []));
+    } catch (error) {
+      if ((error as { status?: number } | null)?.status !== 404) throw error;
+      const missing = chained(`${SERVICE} no longer has this conversation`, error);
+      missing.code = 'gone';
+      throw missing;
     }
-    catch (e) { if ((e as { status?: number }).status === 404) throw Object.assign(new Error(`${SERVICE} no longer has this conversation`), { code: 'gone' }); throw e; }
   }
   /** the server no longer has the response a turn carries on from (stored responses expire) */
   const gone = (e: unknown) => { const x = e as { status?: number; param?: string; message?: string }; return (x.status === 400 || x.status === 404) && (x.param === 'previous_response_id' || /previous.?response/i.test(x.message ?? '')); };
