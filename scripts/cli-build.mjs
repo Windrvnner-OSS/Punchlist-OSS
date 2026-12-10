@@ -29,10 +29,11 @@ const outsideAccessOn = {
 
 /**
  * A test build's host answers model asks from a scripted module instead of the empty stand-in (#1739). The module
- * exports `standInScript`; the shipped build never has one.
+ * exports `standInScript` and may wrap the host’s private folder for a proof. The shipped build never imports it.
  * @param {string} script
+ * @param {boolean} localFolderFixture
  */
-const scriptedStandIn = (script) => ({
+const scriptedStandIn = (script, localFolderFixture) => ({
   name: 'scripted-stand-in',
   enforce: 'pre',
   /** @param {string} source @param {string} id */
@@ -42,6 +43,12 @@ const scriptedStandIn = (script) => ({
       const anchor = 'meaningSearch: flag(true';
       if (!source.includes(anchor)) throw new Error('control.ts no longer declares meaningSearch as expected');
       return { code: source.replace(anchor, 'meaningSearch: flag(false'), map: null };
+    }
+    if (localFolderFixture && id.endsWith('/src/backend/compose.ts')) {
+      const anchor = 'local = nodeFolder(o.localPath)';
+      if (!source.includes(anchor)) throw new Error('compose.ts no longer opens the expected local folder');
+      const use = `import { localFolderFixture } from ${JSON.stringify(script)};\n`;
+      return { code: use + source.replace(anchor, 'local = localFolderFixture(nodeFolder(o.localPath))'), map: null };
     }
     if (!id.endsWith('/src/host/hostModel.ts')) return;
     const anchor = "new StandInService(() => '', '')";
@@ -58,11 +65,14 @@ const scriptedStandIn = (script) => ({
  * @param {string} outDir
  * The meaning search models are bundled only when `models` is given: `npm run cli:build` passes it, so no test build
  * downloads them.
- * @param {{ realModel?: boolean, standIn?: string, models?: Parameters<typeof bundleMeaningModels>[1] }} options
+ * @param {{ realModel?: boolean, standIn?: string, localFolderFixture?: boolean,
+ *   models?: Parameters<typeof bundleMeaningModels>[1] }} options
  */
-export async function buildCli(outDir = 'dist-cli', { realModel = true, standIn, models } = {}) {
+export async function buildCli(
+  outDir = 'dist-cli', { realModel = true, standIn, localFolderFixture = false, models } = {},
+) {
   if (standIn && realModel) throw new Error('a stand-in script is only for the test build (realModel: false)');
-  const plugins = [outsideAccessOn, ...(standIn ? [scriptedStandIn(standIn)] : [])];
+  const plugins = [outsideAccessOn, ...(standIn ? [scriptedStandIn(standIn, localFolderFixture)] : [])];
   const define = { __REAL_MODEL__: String(realModel) };
   const common = { configFile: false, envDir: false, logLevel: 'warn', publicDir: false, plugins };
   const entry = (ssr, file, emptyOutDir, banner) => build({

@@ -1055,6 +1055,11 @@ export class LogRepository implements Repository {
     if (!(ONLY_IN_DEALS.has(kind) ? this.readScope(GLOBAL) : this.readAll())) return fail(this.miss);
     return ok(this.loadedRecords(kind, this.view.ids(kind)));
   }
+  async draftAnswerCandidates(dealId: string): Promise<Result<Loaded[]>> {
+    if (!this.readScope(this.scopeName(dealId))) return fail(this.miss);
+    return ok(this.loadedRecords('question', this.view.draftAnswerIds(dealId)));
+  }
+
   /** a record's history is written with its changes, in its deal's files; the record is not named by kind here, so every deal is read */
   async audit(recordId: string): Promise<Result<AuditEntry[]>> {
     // a deal that cannot be read just now fails this only when the record may be in it: not for a record of a deal that is read

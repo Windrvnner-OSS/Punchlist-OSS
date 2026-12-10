@@ -57,6 +57,8 @@ export interface Repository {
   get(kind: RecordKind, id: string): Promise<Result<Loaded | null>>;
   /** every record of a kind, optionally limited to one deal's index */
   list(kind: RecordKind, dealId?: string): Promise<Result<Loaded[]>>;
+  /** Optional indexed subset for #1571, in the same order as the full question list. */
+  draftAnswerCandidates?(dealId: string): Promise<Result<Loaded[]>>;
   /** all-or-nothing; rejects with conflict/storageFull/unreachable */
   transaction(tx: Transaction): Promise<Result<Record<string, number> /* id → new rev */>>;
   audit(recordId: string): Promise<Result<AuditEntry[]>>;

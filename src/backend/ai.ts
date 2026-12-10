@@ -2849,7 +2849,7 @@ export function nodeAi(o: AiOptions) {
   type Reusable = AlikeQuestion & Required<Pick<Question, 'n' | 'text' | 'response'>>;
   /** the questions a draft may reuse: others a person marked Answered or Closed, each with its response */
   async function answeredBeforeDraft(dealId: string, questionId: string): Promise<Reusable[]> {
-    const rows = resultValue(await o.repo.list('question', dealId));
+    const rows = resultValue(await (o.repo.draftAnswerCandidates?.(dealId) ?? o.repo.list('question', dealId)));
     const questions = rows.map((row) => row.envelope.data as AlikeQuestion);
     return questions.filter((q): q is Reusable =>
       q.id !== questionId && !!q.text?.trim() && !!q.response?.trim() && typeof q.n === 'number'
@@ -5430,7 +5430,7 @@ export function nodeAi(o: AiOptions) {
     if (mine.get(dealId) !== next) return;
     // a stop that came while this PC was joining left nothing to leave then (`leaveRound`): leave now
     if (ownership.stopped(R.def.id)) { await leaveRound(dealId, R.def.id); return; }
-    const timer = withoutSignInRequest(() => setInterval(() => tick(dealId), T.watch));
+    const timer = withoutSignInRequest(() => setInterval(() => void tick(dealId), T.watch));
     (timer as { unref?: () => void }).unref?.();
     next.timer = timer;
   }

@@ -170,9 +170,9 @@ Vitest uses its default test and hook deadlines. The static check runs
 - Tests that write deal-scale files to disk or start processes use `processTimeout` (`tests/deadlines.ts`,
   60 seconds). If most tests in a file qualify, set it once with
   `vi.setConfig({ testTimeout: processTimeout, hookTimeout: processTimeout })`.
-- An existing lifecycle test with a named wait that needs to report before its outer deadline uses
-  `waitedTestTimeout`. Do not multiply a timeout inline. Provider sign-in's 30-second poll is a wait for a
-  specific result, not a test deadline.
+- Named lifecycle polls use `processWait` so they can report what was stuck before the outer deadline.
+  Do not multiply a timeout inline. Provider sign-in's 30-second poll is a wait for a specific result,
+  not a test deadline.
 - The paid, opt-in live provider proofs and the opt-in full embedding evaluation keep their existing
   deadlines. The gate enumerates their exact sites by file and expression. They are not used in a plain run.
 - `scripts/test-deadline-held-allowance.json` caps legacy declarations in the test files held for
