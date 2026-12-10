@@ -127,14 +127,13 @@ export const ImportIssuesList = define({
       }
       // a new finding. All are raised at the same moment, a millisecond apart, so that the list, newest first, keeps the list's order
       const at = new Date(Date.parse(ctx.at) - k).toISOString();
-      const f = madeFinding(pointId(state, d.id, mark, work), { dealId: d.id, mark, point: p, at, ctx });
-      const fid = f.id;
-      const chk = checkFinding(f);
-      if (!chk.ok) return chk;
-      work.set(fid, f);
-      created.push(fid);
-      of.push(fid);
-      audit.push({ kind: 'created', recordId: fid, dealId: d.id, text: f.title });
+      const finding = madeFinding(pointId(state, d.id, mark, work), { dealId: d.id, mark, point: p, at, ctx });
+      const checked = checkFinding(finding);
+      if (!checked.ok) return checked;
+      work.set(finding.id, finding);
+      created.push(finding.id);
+      of.push(finding.id);
+      audit.push({ kind: 'created', recordId: finding.id, dealId: d.id, text: finding.title });
     }
     const upserts: Upsert[] = []; const marked: { findingId: string; marks: { doc: string; list: string; n: string }[] }[] = [];
     for (const f of work.values()) {
