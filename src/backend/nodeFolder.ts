@@ -99,6 +99,16 @@ function folderRetry(waits: readonly number[]) {
   // The steps of one write share one retry budget.
   // An access that starts during rest can never renew it, even if its first attempt ends after expiry.
   const budget = (name: string) => Date.now() < (resting.get(name) ?? 0) ? undefined : [...waits];
+  function waitForRetry(name: string, left: number[] | undefined, error: unknown): boolean {
+    if (!busy(error)) return false;
+    const ms = left?.shift();
+    if (ms !== undefined) {
+      pause(ms);
+      return true;
+    }
+    if (left) restAfterFullWait(name, waits, resting);
+    return false;
+  }
   // Retry a step only while it has changed nothing.
   const whenFree = <T,>(name: string, left: number[] | undefined, step: () => T): T => {
     for (;;) {
@@ -106,14 +116,8 @@ function folderRetry(waits: readonly number[]) {
         const result = step();
         resting.delete(name);
         return result;
-      } catch (e) {
-        if (!busy(e)) throw e;
-        const ms = left?.shift();
-        if (ms === undefined) {
-          if (left) restAfterFullWait(name, waits, resting);
-          throw e;
-        }
-        pause(ms);
+      } catch (error) {
+        if (!waitForRetry(name, left, error)) throw error;
       }
     }
   };

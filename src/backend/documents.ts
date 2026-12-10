@@ -278,6 +278,19 @@ async function pdfFor(name: string, differs: boolean, make: () => Promise<string
   }
 }
 
+function indexingConcurrency(options: DocumentsOptions): number {
+  let asked = options.atOnce;
+  if (asked === undefined) {
+    try {
+      const saved = JSON.parse(options.local.read('settings.json') ?? '{}').indexAtOnce;
+      if (typeof saved === 'number') asked = saved;
+    } catch (error) {
+      noted(error, 'reading the indexing setting');
+    }
+  }
+  return Math.max(1, Math.min(16, Math.floor(asked ?? 3)));
+}
+
 export function nodeDocuments(o: DocumentsOptions) {
   const clock = o.clock ?? (() => new Date().toISOString());
   const attachments = path.join(o.sharedPath, 'attachments');
@@ -325,17 +338,7 @@ export function nodeDocuments(o: DocumentsOptions) {
   for (const directory of [inbox, sourcePdfs]) {
     if (directory) fs.rmSync(directory, { recursive: true, force: true });
   }
-  let asked = o.atOnce;
-  if (asked === undefined) {
-    try {
-      const n = JSON.parse(o.local.read('settings.json') ?? '{}').indexAtOnce;
-      if (typeof n === 'number') asked = n;
-    } catch (error) {
-      noted(error, 'reading the indexing setting');
-      // not set
-    }
-  }
-  const atOnce = Math.max(1, Math.min(16, Math.floor(asked ?? 3)));
+  const atOnce = indexingConcurrency(o);
   const { checkConverter, verifiedBytes, withVerifiedFile, wantedAt } = documentVerifiedReads({
     converter: o.convert, pdfOf, discard: (docId) => discard(docId), noteSend,
     forget: (at) => {

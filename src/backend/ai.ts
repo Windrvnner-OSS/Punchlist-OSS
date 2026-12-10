@@ -124,7 +124,7 @@ import { matchItems } from './workstreamMatchAi';
 import { issuesListReplies, type PairPart, type SortedIssuePoint } from './issuesListReplies';
 import { cutOff, isCutOff, isTooLong, tokensOf, tooLong, TOO_LONG_ASK, UNREAD_REPLY, UNREACHED,
   UNUSABLE_ON_IT, withFewerChanges, type ChangeShare } from './limits';
-import { inParts, partSize, type PartReply, type PartsDone } from './parts';
+import { initialPartWidths, inParts, partSize, type PartReply, type PartsDone } from './parts';
 import { askAll, askCut, halveForCutOff, LostItems, Refusals, samePrompt, splitCompare } from './sameSplit';
 import type { Compare } from './sameSplit';
 import { comparisonQuota } from './comparisonQuota';
@@ -649,14 +649,12 @@ function unreadChecks<Args extends unknown[], Value>(read: (...args: Args) => Pr
   };
 }
 
-type CachedBrief = { key: string; paragraphs: string[] };
-
 export function nodeAi(o: AiOptions) {
   const where = (rec: DocRecord, dealId: string) => whereIn(dealId)(rec);
   const clock = o.clock ?? (() => new Date().toISOString());
   const L = control.limits;
-  const width = o.width ?? L.docsPerCall;
-  const batch = Math.max(1, o.batch ?? L.itemsPerCall);
+  const { width, batch } = initialPartWidths(o);
+
   let offered: Awaited<ReturnType<ModelService['models']>> | null = null;
   const models = async () => (offered ??= await o.service.models());
   const search = searchMemo();
@@ -2770,7 +2768,7 @@ export function nodeAi(o: AiOptions) {
     must.push(...finding.sources.map((source) => source.docId).filter((id): id is string => !!id));
     return about;
   }
-  const briefs = new Map<string, CachedBrief>();
+  const briefs = new Map<string, { key: string; paragraphs: string[] }>();
   const service: Omit<AiService, 'usageLog'> = {
     rankDocuments: (dealId, query) => settled(
       () => rankedDocuments(dealId, query),
