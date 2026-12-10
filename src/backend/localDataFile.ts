@@ -1,21 +1,24 @@
 import { randomUUID } from 'node:crypto';
+import { chained } from '../domain/errors';
+import { errorChainText } from '../domain/result';
 import type { Folder } from './logRepository';
 
-function setAsideLocalDataFile(folder: Folder, name: string, warn: (message: string) => void) {
-  if (!folder.move) throw new Error(`The damaged file could not be set aside: ${name}`);
+type LocalDataFolder = Pick<Folder, 'read' | 'move'>;
+
+function setAsideLocalDataFile(folder: LocalDataFolder, name: string, cause: unknown): string {
   const backup = `${name}.damaged-${randomUUID()}`;
+  const problem = `The damaged file could not be set aside: ${name}`;
+  if (!folder.move) throw chained(problem, cause);
   try {
     folder.move(name, backup);
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return false;
-    throw error;
+    throw chained(`${problem} (${errorChainText(cause)})`, error);
   }
-  warn(`Saved app data was damaged. A copy was kept as ${backup}.`);
-  return true;
+  return backup;
 }
 
 export function readLocalDataFile<T>(
-  folder: Folder, name: string, decode: (text: string | null) => T, warn: (message: string) => void,
+  folder: LocalDataFolder, name: string, decode: (text: string | null) => T, warn: (message: string) => void,
 ): T {
   for (;;) {
     const text = folder.read(name);
@@ -24,7 +27,9 @@ export function readLocalDataFile<T>(
     } catch (error) {
       if (text === null) throw error;
       if (folder.read(name) !== text) continue;
-      if (setAsideLocalDataFile(folder, name, warn)) return decode(null);
+      const backup = setAsideLocalDataFile(folder, name, error);
+      warn(`Saved app data was damaged. A copy was kept as ${backup}. ${errorChainText(error)}`);
+      return decode(null);
     }
   }
 }

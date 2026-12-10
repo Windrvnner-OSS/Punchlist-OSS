@@ -38,9 +38,9 @@ export function removeWindow(value: unknown, windowId: string) {
 
 export type PrefsChange = Partial<Prefs> | ((current: Prefs) => Partial<Prefs>);
 
-export function updatedPrefs(value: unknown, change: PrefsChange): Prefs {
-  const prefs = prefsFrom(value);
-  return { ...prefs, ...(typeof change === 'function' ? change(prefs) : change) };
+export function updatedPrefs(value: unknown, change: PrefsChange): Record<string, unknown> {
+  const raw = value && typeof value === 'object' && !Array.isArray(value) ? value : {};
+  return { ...raw, ...(typeof change === 'function' ? change(prefsFrom(value)) : change) };
 }
 
 /** Browser adapters already read live values. A bridged snapshot checks for concurrent edits before committing. */

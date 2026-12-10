@@ -1,3 +1,5 @@
+import { Store } from '../../src/app/store';
+import { make } from '../app/dealKit';
 import { expect, test, vi } from 'vitest';
 import { hostPreferences } from '../../src/backend/hostPreferences';
 import { memFolder } from '../adapters/memFolder';
@@ -62,4 +64,42 @@ test('a refused read stops writes without replacing the unreadable file', async 
   expect(await preferences.write('prefs', { model: 'thorough' })).toMatchObject({ ok: false });
   read.mockRestore();
   expect(files.read('preferences.json')).toBe(original);
+});
+
+test('Updating seen state keeps the saved model and opaque preferences', () => {
+  const files = memFolder();
+  const saved = {
+    prefs: { model: { saved: 'fast' }, opaque: Array.from({ length: 500 }, (_, index) => index), qaSeen: {} },
+  };
+  files.write('preferences.json', JSON.stringify(saved));
+  const local = hostPreferences(files, vi.fn());
+  const { store } = make();
+  const reopened = new Store({ ...store.services, local });
+  expect(reopened.savePrefs({ qaSeen: { question: 'seen' } })).toMatchObject({ ok: true });
+  expect(JSON.parse(files.read('preferences.json')!)).toEqual({
+    prefs: { ...saved.prefs, qaSeen: { question: 'seen' } },
+  });
+});
+
+test('A warm preference cache cannot overwrite a file it can no longer read', () => {
+  const files = memFolder();
+  const first = { prefs: { model: 'fast' } };
+  files.write('preferences.json', JSON.stringify(first));
+  const local = hostPreferences(files, vi.fn());
+  expect(local.read('prefs')).toEqual(first.prefs);
+  const original = JSON.stringify({
+    prefs: { model: 'thorough', opaque: Array.from({ length: 500 }, (_, index) => index) },
+  });
+  files.write('preferences.json', original);
+  const read = vi.spyOn(files, 'read').mockImplementationOnce(() => {
+    throw new Error('Preference read refused');
+  });
+  try {
+    expect.soft(local.write('other', true)).toMatchObject({ ok: false });
+  } finally {
+    read.mockRestore();
+  }
+  expect.soft(files.read('preferences.json')).toBe(original);
+  expect(local.write('other', true)).toMatchObject({ ok: true });
+  expect(JSON.parse(files.read('preferences.json')!)).toEqual({ ...JSON.parse(original), other: true });
 });

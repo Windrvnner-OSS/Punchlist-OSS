@@ -21,23 +21,23 @@ export function preferenceFiles(folder: Folder, warn: (message: string) => void)
     return values;
   };
 
-  function save(key: string, value: unknown) {
-    const current = load();
-    if (key === 'alive') {
-      const text = JSON.stringify({ alive: value });
-      const heartbeat = readValues(text);
-      folder.write(ALIVE, text);
-      values = { ...current, alive: heartbeat.alive ?? null };
-      return;
-    }
-    const { alive, ...rest } = current;
-    const next = { ...rest, [key]: value };
-    if (value === null) delete next[key];
+  /** Read the file again before replacing it. A cached read is not authority to overwrite saved bytes. */
+  function update<T>(key: string, edit: (value: unknown) => T): T {
+    const file = key === 'alive' ? ALIVE : FILE;
+    const current = readLocalDataFile(folder, file, readValues, warn);
+    const value = edit(Object.hasOwn(current, key) ? current[key] : null);
+    const next = { ...current, [key]: value };
+    if (value === null && key !== 'alive') delete next[key];
     const text = JSON.stringify(next);
     const written = readValues(text);
-    folder.write(FILE, text);
-    values = alive === undefined ? written : { ...written, alive };
+    folder.write(file, text);
+    if (values) {
+      values = key === 'alive'
+        ? { ...values, alive: written.alive ?? null }
+        : { ...written, alive: values.alive ?? null };
+    }
+    return value;
   }
 
-  return { load, save };
+  return { load, update };
 }

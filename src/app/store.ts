@@ -2053,7 +2053,7 @@ export class Store {
   savePrefs(change: PrefsChange): Result<void> {
     const saved = editLocal(this.services.local, 'prefs', (value) => updatedPrefs(value, change));
     if (!saved.ok) return saved;
-    const prefs = saved.value;
+    const prefs = prefsFrom(saved.value);
     this.set({ ...this.state, prefs, model: prefs.model ?? this.state.model });
     return ok(undefined);
   }
