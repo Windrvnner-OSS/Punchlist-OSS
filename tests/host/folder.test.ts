@@ -1,6 +1,7 @@
 // @vitest-environment node
 // This PC's Punchlist folder (folderKeeper in src/host/folderKeeper.ts) on the real backend and stand-in folders: a folder that
 // cannot be used never costs what a person saved, and never leaves the app unable to save or to start.
+import { waitForStep } from '../deadlines';
 import { describe, it, expect, afterEach, vi } from 'vitest';
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
@@ -417,7 +418,7 @@ it('awaits readiness before publishing and drains a candidate on close', async (
     changed,
   });
   const switching = keeper.use(folder);
-  await started;
+  await waitForStep(started, 'the candidate backend to begin opening');
   expect(changed).not.toHaveBeenCalled();
   expect(fs.existsSync(path.join(root, 'settings.json'))).toBe(false);
   const closing = keeper.drain();
