@@ -1,6 +1,7 @@
 import { samePerson } from '../domain/names';
 import type { Operation } from '../domain/model';
 import { fail, ok, rejected, type Failure, type Result } from '../domain/result';
+import { undoKeepingHeldItems } from './checklistImportUndo';
 import type { Command, CommandReceipt } from './command';
 import { Undo } from './commands/undo';
 import {
@@ -149,6 +150,8 @@ export async function retryCommand(
   if (name === Undo.name && input && typeof input === 'object' && 'originalRevision' in input) {
     return retainedUndo(store, input, actor);
   }
+  // #1739: A retried checklist inverse must keep items held by another list, just like the original attempt.
+  if (name === Undo.name && undoKeepingHeldItems.input.safeParse(input).success) return ok(undoKeepingHeldItems);
   const command = store.commandNamed(name);
   return command ? ok(command) : originalMissing(opId);
 }
