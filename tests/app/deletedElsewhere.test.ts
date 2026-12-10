@@ -3,6 +3,7 @@
 // delete stands, and the other PC keeps everything it had as "<name> (recovered)", with a notice that stays until it is
 // closed, saying who deleted the original. Two Stores on two LogRepository installs, the change files carried across by
 // hand, at deal scale (2,000 questions, 120 findings, the firm's checklist).
+import { expectOk } from '../expectOk';
 import { describe, it, expect } from 'vitest';
 import { DEAL_GONE, DEAL_DELETED } from '../../src/backend/logRepository';
 import { DeleteDeal } from '../../src/app/commands/deals';
@@ -89,13 +90,13 @@ describe('a deal deleted on one PC while another has changes to it that have not
     await run(A, DeleteDeal, { dealId, typedName: 'Project Proseware' });
     carry(A.shared, B.shared); await B.repo.sync();                                // the delete is here; the window may not have caught up
     const r = await B.repo.transaction({ writes: [{ kind: 'question', id: q.id, data: { ...q, response: 'Typed as the delete arrived' }, expectedRev: q.rev }] });
-    expect(r.ok).toBe(true);
+    expectOk(r);
     await B.repo.sync(); await until(() => !!copyOf(B), 'B has the copy');
     await B.store.loadDeal(copyOf(B)!.id, { gaps: false });
     expect(dealQuestions(B.store.get(), copyOf(B)!.id).find((x) => x.n === q.n)!.response).toBe('Typed as the delete arrived');
     // a save still on its way to the deleted deal goes to the copy: only what it changed
     const late = await B.repo.transaction({ writes: [{ kind: 'question', id: q.id, data: { ...q, response: 'Typed after the copy' }, expectedRev: q.rev }] });
-    expect(late.ok).toBe(true);
+    expectOk(late);
     const inCopy = await B.repo.get(
       'question',
       ((await B.repo.recover(dealId, { name: 'x', person: 'bdoe' })) as any).value.ids[q.id],
@@ -222,7 +223,7 @@ describe('a deal deleted on one PC while another has changes to it that have not
     await run(A, DeleteDeal, { dealId, typedName: 'Project Proseware' });
     carry(A.shared, B.shared);
     const r = await B.store.dispatch(EditDeal, { dealId, counterparty: 'Typed counterparty' }, { quiet: true });
-    expect(r.ok).toBe(true);
+    expectOk(r);
     await B.repo.sync(); await until(() => !!copyOf(B), 'B has the copy');
     expect(copyOf(B)!.counterparty).toBe('Typed counterparty');
     // the deal stays deleted where it was deleted
@@ -308,7 +309,7 @@ describe('a deal deleted on one PC while another has changes to it that have not
     expect(first.ok).toBe(false); expect(refused).toBe(1);
     B.shared.append = append;
     const again = await B.repo.recover(dealId, { name: 'Project Proseware (recovered)', person: 'bdoe' });
-    expect(again.ok).toBe(true);
+    expectOk(again);
     const lines = [...B.shared.files].filter(([n]) => n.startsWith('changes-pcb-')).flatMap(([, t]) => t.split('\n').filter(Boolean));
     expect(lines.filter((l) => l.includes('"index":{"dealId":"' + recoveredId(dealId, 'pcb'))).length).toBe(1);   // the records once
     await B.repo.sync(); await settle();
@@ -326,9 +327,10 @@ describe('a deal deleted on one PC while another has changes to it that have not
     B.shared.append = (n, t) => { if (t.includes('(recovered)')) throw new Error('EIO'); append(n, t); };
     expect((await B.repo.recover(dealId, { name: 'Project Proseware (recovered)', person: 'bdoe' })).ok).toBe(false);
     const w = await B.repo.transaction({ writes: [{ kind: 'question', id: q.id, data: { ...q, response: 'Typed between the tries' }, expectedRev: q.rev }] });
-    expect(w.ok).toBe(true);
+    expectOk(w);
     B.shared.append = append;
-    const again = await B.repo.recover(dealId, { name: 'Project Proseware (recovered)', person: 'bdoe' }); expect(again.ok).toBe(true);
+    const again = await B.repo.recover(dealId, { name: 'Project Proseware (recovered)', person: 'bdoe' });
+    expectOk(again);
     const got = await B.repo.get('question', (again as any).value.ids[q.id]);
     expect((got as any).value.envelope.data.response).toBe('Typed between the tries');
   });
