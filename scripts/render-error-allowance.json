@@ -25,8 +25,6 @@
   {"file":"src/app/store.ts","kind":"render","line":"saved.error.message","count":1,"area":7},
   {"file":"src/backend/agentFolderPass.ts","kind":"render","line":"why.error.message","count":1,"area":17},
   {"file":"src/backend/agentSearch.ts","kind":"render","line":"brief.error.message","count":1,"area":17},
-  {"file":"src/backend/ai.ts","kind":"render","line":"found.error.cause","count":1,"area":5},
-  {"file":"src/backend/ai.ts","kind":"render","line":"found.error.message","count":1,"area":5},
   {"file":"src/backend/errorNotesToLog.ts","kind":"render","line":"kept.error.message","count":1,"area":2},
   {"file":"src/backend/meaningRecords.ts","kind":"render","line":"result.error.message","count":1,"area":11},
   {"file":"src/backend/reportsKit.ts","kind":"render","line":"held.error.message","count":1,"area":16},

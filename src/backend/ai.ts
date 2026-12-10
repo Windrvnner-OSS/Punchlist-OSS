@@ -60,7 +60,8 @@ import { rewordPrompt } from './rewordPrompt';
 import { verifyFindingPrompt } from './verifyFindingPrompt';
 import { citedParagraphsFromModel, keepsSourcePlaces } from '../domain/cite';
 import {
-  errorText, failedWith, ok, fail, resultError, resultValue, settled, rejected, signedOut, type Failure, type Result,
+  errorText, failedWith, failureText, ok, fail, resultError, resultValue, settled, rejected, signedOut,
+  type Failure, type Result,
 } from '../domain/result';
 import type {
   AiService, Repository, CheckSummary, CheckState, DealProgress, ChecklistRow, PhraseItem, RankedDocuments,
@@ -107,6 +108,7 @@ import { appendOwn, dealFiles, healOwn, wholeLines } from './ownFile';
 import { createHash } from 'node:crypto';
 import { expected, whenSettled, chained } from '../domain/errors';
 import { noted, notedUnless } from '../ports/errorNotes';
+import { inWorkers } from './workerFanIn';
 import { key } from '../domain/checklist';
 import {
   checkedRecords, headsOf, itemWords, readDealContext, readDealItems, UnreadCheckRecords, type DealAbout,
@@ -570,11 +572,6 @@ async function allAsked<T>(most: number, parts: T[], ask: (part: T) => Promise<b
   });
   return whole;
 }
-/** `most` workers (or fewer, when there are fewer `parts`) each run `work` until it has nothing left to take */
-function inWorkers(most: number, parts: number, work: () => Promise<void>) {
-  return Promise.all(Array.from({ length: Math.min(most, parts) }, work));
-}
-
 /** what a description holds, as the model is asked for it */
 const describeFields = () => '"summary": two or three sentences: what it is, the parties, its date, what it covers.\n'
   + '"keywords": the terms someone would search for to find it. Include the other '
@@ -2712,8 +2709,7 @@ export function nodeAi(o: AiOptions) {
     if (!found.ok) { // Decision: preserve the search failure's own error text as the cause.
       return found.error.kind === 'unreachable' ? found : fail({
         kind: 'failed', message: 'Earlier responses could not be searched',
-        // biome-ignore lint/plugin: render-error allowance, area PR 5
-        cause: ('cause' in found.error && found.error.cause) || found.error.message,
+        cause: failureText(found.error),
       });
     }
     return ok(found.value.flatMap((id) => pool.filter((q) => q.id === id)).map(reusableResponse));
