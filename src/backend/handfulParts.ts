@@ -73,17 +73,24 @@ function keepEligibleUnits(batch: Batch, items: ChecklistItem[], carry: HandfulC
   return projectUnits(batch, units);
 }
 
-function wantsMore(item: ChecklistItem, batch: Batch, carry: HandfulCarry) {
-  return batch.units.some((unit) => wantsUnit(item, unit, carry));
+function wantsMore(item: ChecklistItem, batch: Batch, carry: HandfulCarry, progress: PartProgress) {
+  const chosen = carry.planned.get(item.id);
+  const previous = progress.get(item)?.units ?? [];
+  return batch.units.some((unit) => {
+    if (wantsUnit(item, unit, carry)) return true;
+    if (unit.recs.length !== 2) return false;
+    const clean = unit.recs[0].rec.docId;
+    return chosen?.has(clean) && ![...previous].some(({ recs }) => recs.some(({ rec }) => rec.docId === clean));
+  });
 }
 
 /** #417: Preserve completed rows if another row's pending evidence triggers a generic refusal. */
 function keepCompletedOnRefusal(
-  items: ChecklistItem[], got: Map<number, Seen>, pending: Batch[], carry: HandfulCarry,
+  items: ChecklistItem[], got: Map<number, Seen>, pending: Batch[], carry: HandfulCarry, progress: PartProgress,
 ) {
   for (const [at, seen] of got) {
     const item = items[at];
-    if (!pending.some((batch) => wantsMore(item, batch, carry))) carry.completedOnStop.set(item, seen);
+    if (!pending.some((batch) => wantsMore(item, batch, carry, progress))) carry.completedOnStop.set(item, seen);
   }
 }
 
@@ -114,6 +121,17 @@ function mergeHandfulPart(
   }
 }
 
+function carryPartProgress(items: ChecklistItem[], earlier: Map<string, Seen>, progress: PartProgress) {
+  const got = new Map<number, Seen>();
+  items.forEach((item, index) => {
+    const previous = progress.get(item);
+    if (!previous) return;
+    earlier.set(item.id, previous.seen);
+    got.set(index, previous.seen);
+  });
+  return got;
+}
+
 /** Read the leading units and their suffix without flattening a comparison. */
 export function readHandfulPart(
   request: Batch, size: HandfulRoom, carry: HandfulCarry, check: ReadHandful, remember: RememberHandful,
@@ -122,13 +140,7 @@ export function readHandfulPart(
   const replacements = new Map<Unit, Unit>();
   return async (items: ChecklistItem[]): Promise<PartReply<Seen>> => {
     const earlier = new Map(carry.earlier);
-    const got = new Map<number, Seen>();
-    items.forEach((item, index) => {
-      const previous = progress.get(item);
-      if (!previous) return;
-      earlier.set(item.id, previous.seen);
-      got.set(index, previous.seen);
-    });
+    const got = carryPartProgress(items, earlier, progress);
     const cut = new Set<number>();
     const queue = [request];
     for (let pending = queue.shift(); pending; pending = queue.shift()) {
@@ -144,7 +156,7 @@ export function readHandfulPart(
         const seen = got.get(index);
         const needsUnit = batch.units.some((unit: Unit) => !progress.get(item)?.units.has(unit)
           && (!unit.independentOf || wantsUnit(item, unit, carry)));
-        return needsUnit && !cut.has(index) && (!seen || wantsMore(item, batch, carry));
+        return needsUnit && !cut.has(index) && (!seen || wantsMore(item, batch, carry, progress));
       });
       if (!active.length) continue;
       try {
@@ -152,7 +164,7 @@ export function readHandfulPart(
         mergeHandfulPart(items, active, reply, earlier, got, cut, batch, progress);
       } catch (error) {
         if (!isTooLong(error)) {
-          if (isGenericRefusal(error)) keepCompletedOnRefusal(items, got, [batch, ...queue], carry);
+          if (isGenericRefusal(error)) keepCompletedOnRefusal(items, got, [batch, ...queue], carry, progress);
           throw error;
         }
         const halves = splitBatch(batch);

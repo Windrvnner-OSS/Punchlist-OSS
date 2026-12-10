@@ -182,6 +182,31 @@ it.each([
   expect([...unitRefusals(losses).get('standard')!.values()][0]).toBe(logged[0]);
 });
 
+it('continues a row when its unread clean is usable in the next comparison', async () => {
+  const [standalone, owner] = items(2);
+  const clean = doc(3, 'Agreement.pdf');
+  const blackline = doc(4, 'Agreement blackline.pdf');
+  const suffixRows: string[] = [];
+  await readChecklistHandfuls([standalone, owner], [FA, clean, blackline], {
+    model: 'standard', explicit: true, room: { items: 2, docs: Infinity, stuck: 0 },
+    clean: new Map([[blackline.docId, clean]]),
+    planned: new Map([
+      [standalone.id, new Set([FA.docId, clean.docId])],
+      [owner.id, new Set([FA.docId, clean.docId, blackline.docId])],
+    ]),
+    sizeOf: (rows) => rows.length,
+    isolate: async () => new Map(),
+    remember: () => {},
+    keepRefusal: () => {},
+    check: async (rows, docs) => {
+      if (docs.length === 3) throw tooLong('Provider limit');
+      if (docs.includes(clean)) suffixRows.push(...rows.map(({ id }) => id));
+      return new Map(rows.map(({ id }) => [id, { kind: 'ok', where: [] }]));
+    },
+  });
+  expect(suffixRows).toEqual([standalone.id, owner.id]);
+});
+
 it('still reads an independently chosen clean when its pooled comparison is refused', async () => {
   const [standalone, owner] = items(2);
   const clean = doc(3, 'Agreement.pdf');
