@@ -2,6 +2,7 @@
 import { expect, it, vi } from 'vitest';
 import type { BatchResult } from '../../src/backend/agentCheck';
 import { doc } from './reviewKit';
+import { requiredChecklistRead } from '../../src/backend/checklistReadPolicy';
 import type { CheckLine } from '../../src/backend/ai';
 import {
   makeChecklistKeep, makeRecordAgentGap, makeSettleReply, makePlaceChecklistBatch, makeChecklistWork,
@@ -149,7 +150,7 @@ it('passes optional companion selections into the required lane before its own l
     chooseChecklistEvidence: (row, _look, _recorded, own, candidates) => {
       (row.id === item.id ? own : candidates).set(row.id, [source]);
     },
-    settleOwn, rejected: back, search,
+    settleOwn, rejected: back, search, narrow: requiredChecklistRead, width: 3, eligible: () => false,
   });
   await work([item, optional]);
   expect(settleOwn.mock.calls[0]?.[0]).toEqual([item]);

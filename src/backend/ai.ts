@@ -4232,6 +4232,7 @@ export function nodeAi(o: AiOptions) {
       if (hasNamed || required.length) {
         // Read the full look alongside the baseline or arrivals that make this an own read.
         const docs = ownEvidence(it, [...(hasNamed ? baseline : []), ...required, ...(look?.docs ?? [])]);
+        requiredPlaceIds.set(it.id, new Set([...required, ...(named.get(it.id) ?? [])]));
         keepChecklistRecords(own, it, docs, hasNamed, heldOwn.has(it.id));
       } else {
         const docs = checklistCandidateRecords(look, baseline, recorded, (ids) => candidates(ids, it));
@@ -4239,6 +4240,9 @@ export function nodeAi(o: AiOptions) {
       }
     };
     const work = makeChecklistWork({
+      narrow: { ...widePlacePolicy, requireComplete: true },
+      width,
+      eligible: (it) => !heldOwn.has(it.id) && !departedOwn.has(it.id),
       chooseChecklistEvidence,
       settleOwn,
       rejected,

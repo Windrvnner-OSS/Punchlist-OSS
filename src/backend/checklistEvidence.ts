@@ -182,6 +182,33 @@ export function itemsWithChecklistEvidence(items: ChecklistItem[], records: Chos
   return items.filter(({ id }) => records.has(id));
 }
 
+/** Pool mixed narrow lanes without crossing a row that still takes the wide path. */
+export function poolNarrowChecklistWork(
+  items: ChecklistItem[], own: Map<string, DocRecord[]>, optional: Map<string, DocRecord[]>,
+  eligible: (item: ChecklistItem) => boolean, width: number,
+) {
+  const cohorts: Map<string, DocRecord[]>[] = [];
+  let pooled = new Map<string, DocRecord[]>();
+  const finish = () => {
+    const ids = [...pooled.keys()];
+    if (ids.some((id) => own.has(id)) && ids.some((id) => optional.has(id))) {
+      cohorts.push(pooled);
+      for (const id of ids) {
+        own.delete(id);
+        optional.delete(id);
+      }
+    }
+    pooled = new Map();
+  };
+  for (const item of items) {
+    const docs = own.get(item.id) ?? optional.get(item.id);
+    if (docs && docs.length > width) finish();
+    else if (docs?.length && eligible(item)) pooled.set(item.id, docs);
+  }
+  finish();
+  return cohorts;
+}
+
 type ChecklistRetry = {
   ask: (
     items: ChecklistItem[], docs: DocRecord[], model: string, options: HandfulOptions,

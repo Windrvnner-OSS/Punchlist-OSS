@@ -3,7 +3,7 @@ import {
 } from './checklistReadPolicy';
 import type { Source } from '../domain/model';
 import type { BatchResult } from './agentCheck';
-import { itemsWithChecklistEvidence, type CandidateCompanions } from './checklistEvidence';
+import { itemsWithChecklistEvidence, poolNarrowChecklistWork, type CandidateCompanions } from './checklistEvidence';
 import { checklistRefusal } from './checklistRunState';
 import type { DocRecord } from './documents';
 import type { CheckLine, ChecklistItem } from './ai';
@@ -160,6 +160,9 @@ type ChecklistWork = (
   todo: ChecklistItem[], recorded?: boolean, from?: Map<string, LookDocuments>,
 ) => Promise<void>;
 type ChecklistWorkDependencies = {
+  narrow: ChecklistReadPolicy;
+  eligible: (item: ChecklistItem) => boolean;
+  width: number;
   chooseChecklistEvidence: (it: ChecklistItem, look: LookDocuments | undefined, recorded: boolean,
     own: Map<string, DocRecord[]>, optional: Map<string, DocRecord[]>) => void;
   settleOwn: SettleOwn;
@@ -169,15 +172,21 @@ type ChecklistWorkDependencies = {
 
 /** Search rows without selected evidence and rows that the selected evidence could not settle. */
 export function makeChecklistWork({
-  chooseChecklistEvidence, settleOwn, rejected, search,
+  chooseChecklistEvidence, settleOwn, rejected, search, narrow, eligible, width,
 }: ChecklistWorkDependencies): ChecklistWork {
   return async (todo, recorded = false, from = new Map()) => {
     const own = new Map<string, DocRecord[]>();
     const optional = new Map<string, DocRecord[]>();
     for (const it of todo) chooseChecklistEvidence(it, from.get(it.id), recorded, own, optional);
     const searching = todo.filter((it) => !own.has(it.id) && !optional.has(it.id));
-    const back = await settleOwn(todo.filter((it) => !optional.has(it.id)), own, false, requiredChecklistRead,
-      { items: todo, records: optional });
+    const cohorts = poolNarrowChecklistWork(todo, own, optional, eligible, width);
+    const back: ChecklistItem[] = [];
+    for (const pooled of cohorts) {
+      back.push(...await settleOwn(itemsWithChecklistEvidence(todo, pooled), pooled, false, narrow));
+    }
+    const legacy = todo.filter(({ id }) => !cohorts.some((cohort) => cohort.has(id)));
+    back.push(...await settleOwn(legacy.filter((it) => !optional.has(it.id)), own, false, requiredChecklistRead,
+      { items: legacy, records: optional }));
     back.push(...await settleOwn(itemsWithChecklistEvidence(todo, optional), optional, false, optionalChecklistRead));
     for (const it of back) rejected.add(it.id);
     await search([...searching, ...back]);
