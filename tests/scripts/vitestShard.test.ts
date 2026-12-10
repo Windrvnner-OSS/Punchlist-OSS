@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { processTimeout } from '../deadlines';
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -64,4 +65,4 @@ it('discovers every file exactly once across three time-balanced CI shards', () 
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }
-}, 30_000);
+}, processTimeout);

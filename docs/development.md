@@ -50,7 +50,7 @@ reports it.
 | --- | --- |
 | `npx tsc -p . --noEmit` | Type-check without emitting files. |
 | `npx biome lint --diagnostic-level=error .` | Check blocking lint rules. |
-| `npm run check:static` | Run types, lint, tracked-file checks, readability hints, and test allowance checks. |
+| `npm run check:static` | Run types, lint, tracked-file checks, readability hints, and test policy checks. |
 | `npx vitest run [file]` | Run the Node test suite or one test file. |
 | `npm run e2e` | Run assembled backend tests with stand-in model services. |
 | `npm run check:all` | Verify LibreOffice, run the full local gate, then build the program with the models. |
@@ -164,20 +164,20 @@ The vendor-name test checks TypeScript strings and template text under `src/app`
 
 A separate assertion checks that model labels use generic tiers and keep the model IDs used for routing.
 
-Vitest keeps its default test and hook deadlines, with a few exceptions:
+Vitest uses its default test and hook deadlines. The static check runs
+`node scripts/test-deadline-sites.mjs` over the test sources and Vitest configuration, including in CI.
 
-- The real-folder test in `tests/backend/logRepository.test.ts` sets its own deadline, because it flushes writes to
-  disk.
-- The issues-import undo proof waits up to 150 seconds for the import's follow-up work. That work took over 60
-  seconds on a loaded runner.
-- The provider sign-in polls wait up to 30 seconds for a request to reach the service.
-- Tests that write deal-scale files to disk or start processes pass `processTimeout` (`tests/deadlines.ts`, 60
-  seconds). A file whose tests mostly use the disk or processes sets it once with
-  `vi.setConfig({ testTimeout: processTimeout, hookTimeout: processTimeout })` after its imports; a file with only a
-  few such tests passes it to those tests. Every file with a default-deadline test that took 0.2 seconds or more on an
-  idle CPU was checked, because a CI shard sharing the CPU has stalled such tests past the 5-second default.
-- The 2,100-name pair test in `tests/domain/nameRule.test.ts` sets its own deadline. It makes about 2.2 million
-  comparisons and takes 2.6 seconds on an idle CPU.
+- Tests that write deal-scale files to disk or start processes use `processTimeout` (`tests/deadlines.ts`,
+  60 seconds). If most tests in a file qualify, set it once with
+  `vi.setConfig({ testTimeout: processTimeout, hookTimeout: processTimeout })`.
+- An existing lifecycle test with a named wait that needs to report before its outer deadline uses
+  `waitedTestTimeout`. Do not multiply a timeout inline. Provider sign-in's 30-second poll is a wait for a
+  specific result, not a test deadline.
+- The paid, opt-in live provider proofs and the opt-in full embedding evaluation keep their existing
+  deadlines. The gate enumerates their exact sites by file and expression. They are not used in a plain run.
+- `scripts/test-deadline-held-allowance.json` caps legacy declarations in the test files held for
+  separate work (#2084, #2086, #2092, #2095, #2098). It lists only files with existing violations and only
+  their existing expressions and counts. Remove an entry when its deadline is removed.
 
 Host-lifecycle tests (`tests/host/`) wait on the event that ends the step: a deferred promise resolved by the code
 under test, `once(child, 'exit')`, or a recorded handoff. They poll with `vi.waitFor(..., { timeout: processTimeout })`

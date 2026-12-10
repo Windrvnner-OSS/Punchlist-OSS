@@ -6,6 +6,7 @@ import { mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { processTimeout } from '../deadlines';
 
 const script = path.resolve('scripts/check-readability.mjs');
 
@@ -47,7 +48,7 @@ function flat(name: string, lines: number) {
 }
 
 // Each test builds a Git repository and runs the script, which can take several seconds on a busy machine.
-describe('the readability hints', { timeout: 20_000 }, () => {
+describe('the readability hints', { timeout: processTimeout }, () => {
   it('list a too-complex function the branch grew without touching its first line', () => {
     const result = branch({ 'src/a.ts': complex(8) }, { 'src/a.ts': complex(12) });
     expect(result.status).toBe(0);

@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { processTimeout } from '../deadlines';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -33,7 +34,7 @@ it('puts both verified models and their licenses beside the built program', asyn
   await buildCli(out, { models: { cache: join(root, 'cache'), fetchZip, manifest } });
   await expect(checkMeaningModels(join(out, 'meaning-models'), { manifest })).resolves.toBeUndefined();
   expect(existsSync(join(out, 'meaning-worker.mjs'))).toBe(true);
-}, 120_000);
+}, processTimeout);
 
 it('a build without the models option writes no model folder and needs no network', async () => {
   const { root } = fakeModels();
@@ -41,4 +42,4 @@ it('a build without the models option writes no model folder and needs no networ
   await buildCli(out);
   await buildCli(out, { realModel: false });
   expect(existsSync(join(out, 'meaning-models'))).toBe(false);
-}, 120_000);
+}, processTimeout);

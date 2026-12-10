@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { processTimeout } from '../deadlines';
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -46,4 +47,4 @@ it('leaves out the files PUNCHLIST_EXCLUDE_TESTS names, in a gate run with proje
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }
-}, 30_000); // three child Vitest runs, each with its own start-up
+}, processTimeout); // three child Vitest runs, each with its own start-up

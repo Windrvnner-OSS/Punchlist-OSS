@@ -3,3 +3,5 @@ export function testDeadlineSites(file: string, source: string): {
   expression: string;
   allowed: boolean;
 }[];
+
+export function deadlineViolations(partition?: 'app' | 'backend' | 'other'): string[];

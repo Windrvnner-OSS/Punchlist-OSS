@@ -1,0 +1,33 @@
+{
+  "tests/app/decisions.test.ts": {
+    "60000": 1
+  },
+  "tests/backend/agentSearch.test.ts": {
+    "60_000": 26
+  },
+  "tests/backend/ai.test.ts": {
+    "20000": 2,
+    "120_000": 1
+  },
+  "tests/backend/cloudRetriesSetting.test.ts": {
+    "10_000": 2
+  },
+  "tests/backend/documents.test.ts": {
+    "60000": 4,
+    "120000": 17,
+    "240000": 3,
+    "300000": 1,
+    "INDEXING_DEADLINE_MS": 2,
+    "240_000": 1,
+    "120_000": 3,
+    "60_000": 1
+  },
+  "tests/backend/logEdit.test.ts": {
+    "30_000": 3,
+    "60_000": 7
+  },
+  "tests/backend/searchRelevance.test.ts": {
+    "seedTimeout * (includeArmB ? 1 + 2 * standInCases.length : 1)": 1,
+    "seedTimeout": 1
+  }
+}

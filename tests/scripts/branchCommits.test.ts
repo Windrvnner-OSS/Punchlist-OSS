@@ -4,6 +4,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
+import { processTimeout } from '../deadlines';
 // @ts-expect-error the script is plain JavaScript
 import { addedFiles, addedText, branchRange } from '../../scripts/branch-commits.mjs';
 import { noted } from '../../src/ports/errorNotes';
@@ -31,7 +32,7 @@ afterEach(() => {
 });
 
 // Each test builds a Git repository, which can take several seconds on a busy machine.
-describe('the branch commits', { timeout: 20_000 }, () => {
+describe('the branch commits', { timeout: processTimeout }, () => {
   it('lists the lines a branch commit adds', () => {
     const { dir, git, commit } = repo();
     git('checkout', '-q', '-b', 'feature');
