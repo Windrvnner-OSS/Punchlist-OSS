@@ -1,9 +1,8 @@
 // @vitest-environment node
 import { journalRecords } from '../adapters/journalFixtures';
-import { MemoryJournal } from '../adapters/memoryJournal';
 import { describe, it, expect, vi } from 'vitest';
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
-import { LogRepository, COPIED, type Folder } from '../../src/backend/logRepository';
+import { LogRepository, COPIED } from '../../src/backend/logRepository';
 import { nodeFolder } from '../../src/backend/nodeFolder';
 import { Store } from '../../src/app/store';
 import { mockAi, mockDocuments, mockSession } from '../adapters/mocks';
@@ -29,39 +28,20 @@ import { ResolveConflict } from '../../src/app/commands/conflicts';
 import { dealQuestions, dealFindings } from '../../src/app/state';
 import type { Repository } from '../../src/ports';
 import { processTimeout } from '../deadlines';
+import { clock, laptopEdits, Mem, pc, q, relay, texts, val } from './logRepositoryKit';
 
 vi.setConfig({ testTimeout: processTimeout });
 
 // The real-folder test flushes every write and needs longer than the default on a loaded runner.
 const REAL_FOLDER_DEADLINE_MS = 20_000;
 
-class Mem extends MemoryJournal implements Folder {
-  files = new Map<string, string>(); refuse = 0; reads: string[] = [];
-  list() { return [...this.files.keys()]; }
-  size(n: string) { const t = this.files.get(n); return t == null ? -1 : Buffer.byteLength(t); }
-  read(n: string) { this.reads.push(n); return this.files.get(n) ?? null; }
-  append(n: string, t: string) { if (this.refuse && !--this.refuse) { const e: any = new Error('ENOSPC: no space left on device'); e.code = 'ENOSPC'; throw e; } this.files.set(n, (this.files.get(n) ?? '') + t); }
-  write(n: string, t: string) { this.files.set(n, t); }
-  /** A disk's file time moves when it changes; here it is made from the text, so any change moves it. */
-  modifiedAt(n: string) {
-    let h = 0;
-    for (const c of this.files.get(n) ?? '') h = (h * 31 + c.charCodeAt(0)) | 0;
-    return h;
-  }
-}
 /** Sync: every file ends up, on both sides, as the longer of its two copies. `upTo` cuts what is delivered short, as a sync caught part-way would. */
 function carry(a: Mem, b: Mem, upTo?: (text: string) => string) {
   for (const [from, to] of [[a, b], [b, a]] as const) for (const [n, t] of from.files) { const have = to.files.get(n) ?? ''; if (t.length > have.length) to.files.set(n, upTo ? upTo(t) : t); }
 }
-let clockN = 0; const clock = () => new Date(Date.UTC(2026, 10, 10, 9, 0, 0, clockN++)).toISOString();
-function pc(label: string, user: string, shared = new Mem(), local = new Mem(), segmentBytes?: number) {
-  let n = 0; const repo = new LogRepository({ shared, local, label, user: () => user, clock, segmentBytes, newId: () => `${label.replace(/\W/g, '').toLowerCase()}${n++ || ''}` });
-  return { repo, shared, local };
-}
 const file = (id: string, deal: string, n = 1) => `changes-${id}-${deal}-${String(n).padStart(4, '0')}.jsonl`;
 /** the id of the latest version of a record in a folder's change files (a version's id carries a random part) */
 const verOf = (m: Mem, id: string): string => [...m.files.values()].join('').split('\n').filter(Boolean).map((l) => JSON.parse(l)).flatMap((l) => l.recs).filter((r: any) => r.id === id).at(-1).ver;
-const val = <T,>(r: { ok: boolean; value?: T }) => { expect(r.ok).toBe(true); return r.value as T; };
 const text = async (r: Repository, id: string) => (val(await r.get('question', id))?.envelope.data as any)?.text ?? null;
 
 describe('change files between two PCs', () => {
@@ -2043,36 +2023,7 @@ describe('pending ownership storage failures', () => {
   }
 });
 
-const heldSave = vi.hoisted(() => ({ settle: 15 * 60_000 }));
-
-vi.mock('../../src/control', async (original) => {
-  const actual = await original<typeof import('../../src/control')>();
-  return {
-    ...actual,
-    control: {
-      ...actual.control,
-      timings: { ...actual.control.timings, get heldSaveSettle() { return heldSave.settle; } },
-    },
-  };
-});
-
 describe('changes held back until what they were built on arrives', () => {
-  const q = (id: string, t: string, number = 1) => ({ kind: 'question' as const, id, data: { id, dealId: 'd1', text: t, number } });
-  const copyAll = (from: Mem, to: Mem) => { for (const [n, t] of from.files) to.files.set(n, t); };
-  const copyOwn = (from: { shared: Mem; repo: LogRepository }, to: Mem) => { for (const [n, t] of from.shared.files) if (n.includes(from.repo.id)) to.files.set(n, t); };
-  const texts = async (r: Repository, id: string) => { const g = val(await r.get('question', id)); return g?.conflict ? g.conflict.map((v) => (v.deleted ? '<deleted>' : (v.data as any).text)) : g ? [(g.envelope.data as any).text] : []; };
-  /** The office created q1, home edited it, and the laptop saw that and changed it again. The laptop's line reaches the office before the home one. */
-  async function relay(laptop: (C: ReturnType<typeof pc>) => Promise<void>) {
-    const A = pc('Office', 'adoe'), B = pc('Home', 'sroe'), C = pc('Laptop', 'pdoe');
-    val(await A.repo.transaction({ writes: [{ ...q('q1', 'one'), expectedRev: null }], index: { dealId: 'd1', add: [{ kind: 'question', id: 'q1' }] } }));
-    copyAll(A.shared, B.shared); val(await B.repo.sync());
-    val(await B.repo.transaction({ writes: [{ ...q('q1', 'edited at home'), expectedRev: 1 }] }));
-    copyAll(A.shared, C.shared); copyAll(B.shared, C.shared); val(await C.repo.sync());
-    await laptop(C);
-    copyOwn(C, A.shared); val(await A.repo.sync());
-    return { A, release: async () => { copyOwn(B, A.shared); return val(await A.repo.sync()); } };
-  }
-  const laptopEdits = async (C: ReturnType<typeof pc>) => { val(await C.repo.transaction({ writes: [{ ...q('q1', 'edited again on the laptop'), expectedRev: 2 }] })); };
   const laptopDeletes = async (C: ReturnType<typeof pc>) => { val(await C.repo.transaction({ writes: [], deletes: [{ kind: 'question', id: 'q1', expectedRev: 2 }] })); };
 
   it('the record keeps its older version and can be edited; that edit and the held change become a choice, and nothing is lost', async () => {
@@ -2117,42 +2068,6 @@ describe('changes held back until what they were built on arrives', () => {
     // should the lost change turn up after all, the choice settles as if it had come first
     await release(); const after = val(await D.sync()); expect(after.clashes).toEqual([]); expect(await texts(D, 'q1')).toEqual(['edited again on the laptop']);
     expect((await D.transaction({ writes: [], purgeDeal: 'd1' })).ok).toBe(true);
-  });
-
-  it('releases only a judged old save after configured settle', async ({ onTestFinished }) => {
-    const { A } = await relay(laptopEdits);
-    heldSave.settle = 40;
-    onTestFinished(() => { heldSave.settle = 15 * 60_000; });
-    const day = 24 * 60 * 60_000;
-    let now = Date.parse(clock()) + day / 2;
-    const openDesk = async () => {
-      const repo = new LogRepository({
-        shared: A.shared, local: new Mem(), label: 'Desk', user: () => 'test',
-        clock: () => new Date(now).toISOString(),
-      });
-      onTestFinished(() => repo.close());
-      await repo.ready();
-      return repo;
-    };
-    const young = await openDesk();
-    expect(val(await young.sync()).waiting).toHaveLength(1);
-    now += 40;
-    expect(val(await young.sync()).waiting).toHaveLength(1);
-    now += day;
-    const first = await openDesk();
-    expect(val(await first.sync()).waiting).toHaveLength(1);
-    now += 39;
-    expect(val(await first.sync()).waiting).toHaveLength(1);
-    const restarted = await openDesk();
-    now += 1;
-    expect(val(await restarted.sync()).waiting).toHaveLength(1);
-    now += 38;
-    expect(val(await restarted.sync()).waiting).toHaveLength(1);
-    now += 1;
-    const released = val(await restarted.sync());
-    expect(released.waiting).toEqual([]);
-    expect(released.clashes?.map(({ id }) => id)).toEqual(['q1']);
-    expect((await texts(restarted, 'q1')).sort()).toEqual(['edited again on the laptop', 'one']);
   });
 
   it('a write prepared against the older version is refused once the held change lands, and changes nothing', async () => {
