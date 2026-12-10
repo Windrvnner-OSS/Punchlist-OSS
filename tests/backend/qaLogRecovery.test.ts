@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { keptEdits, restoreAside, saveLog, settleKept, sha256 } from '../../src/backend/qaLogFolder';
 import { nodeQaLogs } from '../../src/backend/qaLogs';
-import { datedWorkbookNames } from './qaLogWorkingFiles';
+import { datedWorkbookNames, expectDormantArchives, refuseFiveWorkbookClaims } from './qaLogWorkingFiles';
 
 const folder = () => fs.mkdtempSync(path.join(os.tmpdir(), 'punchlist-log-recovery-'));
 const at = new Date(2026, 10, 15, 16, 12);
@@ -197,43 +197,6 @@ it('Linkless save and restore never replace a peer', () => {
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
-
-function refuseFiveWorkbookClaims(target: string, code: string): void {
-  const link = fs.linkSync;
-  const open = fs.openSync;
-  let publishing = false;
-  vi.spyOn(fs, 'linkSync').mockImplementation((source, destination) => {
-    if (destination === target && String(source).endsWith('.tmp')) {
-      publishing = true;
-      throw Object.assign(new Error('Workbook link refused'), { code });
-    }
-    link(source, destination);
-  });
-  let refusals = 0;
-  vi.spyOn(fs, 'openSync').mockImplementation((name, flags, mode) => {
-    if (publishing && name === target && flags === 'wx') {
-      publishing = false;
-      if (refusals >= 5) return open(name, flags, mode);
-      refusals++;
-      throw Object.assign(new Error('Workbook copy refused'), { code });
-    }
-    return open(name, flags, mode);
-  });
-}
-
-function expectDormantArchives(dir: string, file: string, dormant: string[]): void {
-  for (const name of dormant) {
-    const saved = path.join(dir, name);
-    const stat = fs.statSync;
-    vi.spyOn(fs, 'statSync').mockImplementation(((item: fs.PathLike, options?: never) => {
-      const info = stat(item, options) as fs.Stats;
-      if (item === saved) info.ctimeMs -= 120_000;
-      return info;
-    }) as typeof fs.statSync);
-    expect(keptEdits(dir, file)).toEqual([]);
-    vi.mocked(fs.statSync).mockRestore();
-  }
-}
 
 it.each(['EBUSY', 'EPERM', 'EACCES'])('returns later when workbook publication is refused with %s', (code) => {
   const dir = folder();

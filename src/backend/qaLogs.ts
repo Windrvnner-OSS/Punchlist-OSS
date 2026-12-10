@@ -10,7 +10,7 @@ import path from 'node:path';
 import type { Converter } from './convert';
 import type { QaLogFiles, SpreadsheetCodec } from '../ports';
 import type { Mapping } from '../domain/importExport';
-import { ok, fail, failedWith, type Result } from '../domain/result';
+import { ok, fail, failedWith, invalid, type Result } from '../domain/result';
 import {
   CSV_SHEET, parseCsvPaced, writtenAsMeant, withSteps, tableFrom, type Sheet, type SheetEdit, type SheetReadOptions,
 } from '../domain/sheets';
@@ -26,6 +26,7 @@ import { mergeKept, type KeptAsk, type KeptTable } from '../domain/keptMerge';
 import { keptLogColumns, logLayoutChanged, resolveLogMapping } from '../domain/qaLogLayout';
 import { noted } from '../ports/errorNotes';
 import { makeStagingFolder } from './temporaryFile.mjs';
+import { folderOverlapProblem } from './cleanupPaths';
 import { readLogSnapshot } from './qaLogReceipts';
 
 function retainedLogEdits(folder: string, file: string) {
@@ -195,7 +196,53 @@ async function prepareLogEdit(conv: Converter, base: string, sheet: string, step
   }
 }
 
-export function nodeQaLogs(o: { convert?: Converter; now?: () => Date }): QaLogFiles {
+type LogFileOptions = { convert?: Converter; now?: () => Date; storageRoots?: readonly string[] };
+
+/** #2108: Reading can restore a displaced copy, so all workbook operations use the same guard. */
+function logStorageProblem(o: LogFileOptions, folder: string, file: string) {
+  const roots = o.storageRoots ?? [];
+  const at = path.join(folder, file);
+  const overlap = folderOverlapProblem('Q&A log folder', folder, roots)
+    ?? folderOverlapProblem('Q&A log file', at, roots);
+  return overlap ? fail(invalid(overlap)) : null;
+}
+
+function settleLogFiles(o: LogFileOptions, req: Parameters<NonNullable<QaLogFiles['settle']>>[0]) {
+  const overlap = logStorageProblem(o, req.folder, req.file);
+  if (overlap) return overlap;
+  try {
+    return ok({ gone: settleKept(req.folder, req.file, req.kept) });
+  } catch (error) {
+    return failedWith('The kept edits were not filed', error);
+  }
+}
+
+function createLogFile(o: LogFileOptions, req: Parameters<NonNullable<QaLogFiles['create']>>[0]) {
+  const overlap = logStorageProblem(o, req.folder, req.file);
+  if (overlap) return overlap;
+  if (!fs.existsSync(req.folder)) {
+    return fail({ kind: 'notFound', message: `The folder can’t be reached: ${req.folder}` });
+  }
+  try {
+    const file = createLog(req.folder, req.file, req.bytes);
+    return ok({ file, stamp: sha256(req.bytes) });
+  } catch (e) {
+    return fail({ kind: 'failed', message: `The log could not be made: ${(e as Error).message}` });
+  }
+}
+
+/** Save only while the destination remains outside app storage after conversion. */
+function publishLogEdit(
+  o: LogFileOptions, req: Parameters<QaLogFiles['save']>[0], bytes: Uint8Array, baseBytes: Uint8Array,
+) {
+  const overlap = logStorageProblem(o, req.folder, req.file);
+  if (overlap) return overlap;
+  const at = o.now?.() ?? new Date();
+  const saved = saveLog({ folder: req.folder, file: req.file, bytes, was: req.stamp, at, baseBytes });
+  return ok(saved.status === 'written' ? { ...saved, stamp: sha256(bytes) } : saved);
+}
+
+export function nodeQaLogs(o: LogFileOptions): QaLogFiles {
   // A CSV log does not need a converter.
   const conv: Converter = o.convert ?? Object.assign(
     () => Promise.reject(new Error('no converter')), { id: 'none' },
@@ -216,6 +263,8 @@ export function nodeQaLogs(o: { convert?: Converter; now?: () => Date }): QaLogF
   };
   /** the log's place, or why it can't be used */
   const where = (folder: string, file: string) => {
+    const overlap = logStorageProblem(o, folder, file);
+    if (overlap) return overlap;
     if (!EXT.test(path.extname(file))) return fail({ kind: 'invalid' as const, message: 'Only .xlsx, .xlsm, .xls, .ods and .csv logs can be updated' });
     const at = path.join(folder, file); restoreAside(folder, file); return fs.existsSync(at) ? ok(at) : fail({ kind: 'notFound' as const, message: `The Q&A log isn’t at ${at} any more` });
   };
@@ -335,7 +384,7 @@ export function nodeQaLogs(o: { convert?: Converter; now?: () => Date }): QaLogF
       const read = fileSnapshot(t, bytes, mapping);
       return includeRetainedEdits(at, w.value, bytes, choice, opts.kept, read);
     },
-    async settle(req) { try { return ok({ gone: settleKept(req.folder, req.file, req.kept) }); } catch (e) { return fail({ kind: 'failed', message: `The kept edits were not filed: ${(e as Error).message}` }); } },
+    settle: async (req) => settleLogFiles(o, req),
     async save(req) {
       const logPlace = where(req.folder, req.file);
       if (!logPlace.ok) return logPlace;
@@ -356,9 +405,7 @@ export function nodeQaLogs(o: { convert?: Converter; now?: () => Date }): QaLogF
         const wrong = await checkConvertedLog(base, out, baseBytes, bytes, req.sheet, req.steps);
         if (wrong) return fail({ kind: 'rejected', message: `The log was not saved: in the new version ${wrong}` });
 
-        const at = o.now?.() ?? new Date();
-        const saved = saveLog({ folder: req.folder, file: req.file, bytes, was: req.stamp, at, baseBytes });
-        return ok(saved.status === 'written' ? { ...saved, stamp: sha256(bytes) } : saved);
+        return publishLogEdit(o, req, bytes, baseBytes);
       } catch (error) {
         return failedWith('The log was not saved', error);
       } finally {
@@ -366,16 +413,6 @@ export function nodeQaLogs(o: { convert?: Converter; now?: () => Date }): QaLogF
         removeLogWorkFolder(work);
       }
     },
-    async create(req) {
-      if (!fs.existsSync(req.folder)) {
-        return fail({ kind: 'notFound', message: `The folder can’t be reached: ${req.folder}` });
-      }
-      try {
-        const file = createLog(req.folder, req.file, req.bytes);
-        return ok({ file, stamp: sha256(req.bytes) });
-      } catch (e) {
-        return fail({ kind: 'failed', message: `The log could not be made: ${(e as Error).message}` });
-      }
-    },
+    create: async (req) => createLogFile(o, req),
   };
 }

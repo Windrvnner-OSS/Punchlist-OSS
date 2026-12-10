@@ -114,6 +114,7 @@ export function placeWithoutReplacing(temporary, target, mode, options = {}) {
     const failure = new AggregateError([linkError, error], message, { cause: error });
     throw Object.assign(failure, {
       code: error?.code, workingFileKept: error?.workingFileKept, copyUnsettled: error?.copyUnsettled,
+      copyClaim: error?.copyClaim,
     });
   }
 }
@@ -145,15 +146,22 @@ export function copyWithoutReplacing(
         const matches = (bytes) => bytes.equals(intended.subarray(0, bytes.length));
         isolateClaim(target, claimed, matches, mode, restoreDisplaced);
       } catch (cleanup) {
-        const message = `${error}. The full working copy was kept at ${temporary}. ${cleanup}`;
-        const failure = new AggregateError([error, cleanup], message, { cause: cleanup });
-        throw Object.assign(failure, {
-          code: error?.code, workingFileKept: true, copyUnsettled: cleanup?.targetOccupied !== true,
-        });
+        throw keepFailedCopy(temporary, claimed, error, cleanup);
       }
     }
     throw error;
   }
+}
+
+/** Report the full source and pass on the exclusive identity only while recovery is unsettled. */
+function keepFailedCopy(temporary, claim, error, cleanup) {
+  const message = `${error}. The full working copy was kept at ${temporary}. ${cleanup}`;
+  const failure = new AggregateError([error, cleanup], message, { cause: cleanup });
+  const copyUnsettled = cleanup?.targetOccupied !== true;
+  return Object.assign(failure, {
+    code: error?.code, workingFileKept: true, copyUnsettled,
+    copyClaim: copyUnsettled ? claim : undefined,
+  });
 }
 
 /** A share can create an exclusive name and lose the acknowledgment. Do not seal that receipt. */

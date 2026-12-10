@@ -75,12 +75,13 @@ export function restoreWorkingLog(aside: string, at: string, live = false): bool
   return true;
 }
 
-function finishLogSave(at: string, aside: string): void {
+function finishLogSave(at: string, aside: string): boolean {
   try {
-    if (!fs.existsSync(at) && fs.existsSync(aside)) restoreWorkingLog(aside, at, true);
+    if (!fs.existsSync(at) && fs.existsSync(aside)) return restoreWorkingLog(aside, at, true);
   } catch (error) {
     noted(error, `restoring the saved log at ${aside}`);
   }
+  return false;
 }
 
 export function moveLiveLog(at: string, aside: string): boolean {
@@ -107,12 +108,25 @@ export function createLogCopy(
     try {
       fd = fs.openSync(at, 'wx');
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === 'EEXIST' && index <= 99) continue;
-      throw error;
+      if (isKind(error, 'EEXIST') && index <= 99) continue;
+      throw archiveOpenFailure(at, error);
     }
     const claim = writeClaimedLog(fd, at, bytes, write);
     return { name, file: at, claim };
   }
+}
+
+/** A failed open that leaves a file may have lost the share's acknowledgment. Never assume it is ours. */
+function archiveOpenFailure(at: string, error: unknown): unknown {
+  if (!isKind(error, ...busyCodes)) return error;
+  try {
+    if (fs.lstatSync(at, { throwIfNoEntry: false })) return error;
+  } catch (inspection) {
+    throw chained(`Could not inspect the refused archive name ${at}: ${inspection}`, error);
+  }
+  return Object.assign(chained(`The exclusive workbook copy could not be opened at ${at}`, error), {
+    exclusiveOpenRefused: true,
+  });
 }
 
 function writeClaimedLog(
@@ -205,8 +219,12 @@ export type MovedLog = {
   hash: string;
 };
 
-export function recoverAfterArchiveFailure({ at, aside }: MovedLog): void {
-  finishLogSave(at, aside);
+export function recoverAfterArchiveFailure({ at, aside }: MovedLog, error: unknown): LogSave {
+  const restored = finishLogSave(at, aside);
+  // Like a refused publication, a busy archive claim can be retried once the original is live again.
+  if (!restored || (error as { exclusiveOpenRefused?: boolean } | null)?.exclusiveOpenRefused !== true) throw error;
+  noted(error, `deferring the Q&A workbook update at ${at}`);
+  return { status: 'later' };
 }
 
 export function publishMovedLog(log: MovedLog, archive: CreatedCopy): LogSave {

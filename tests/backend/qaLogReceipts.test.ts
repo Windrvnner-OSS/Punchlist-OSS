@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { keptEdits, saveLog, settleKept, sha256 } from '../../src/backend/qaLogFolder';
+import { keptEdits, restoreAside, saveLog, settleKept, sha256 } from '../../src/backend/qaLogFolder';
 import { nodeQaLogs } from '../../src/backend/qaLogs';
 import { workingPrefix } from '../../src/backend/qaLogReceipts';
 import { errorChainText } from '../../src/domain/result';
@@ -119,6 +119,8 @@ it('keeps edits through the replaced workbook handle without leaving it beside t
     .map((entry) => fs.readFileSync(path.join(entry.parentPath, entry.name)));
   expect(archived).toEqual(expect.arrayContaining([original, lateEdit]));
   expect(fs.readFileSync(live)).toEqual(proposed);
+  later();
+  expect(keptEdits(folder, file)).toMatchObject([{ hash: sha256(lateEdit), base: { hash: sha256(original) } }]);
 });
 
 it('reads the unchanged workbook when a refused writer retires its receipt during the read', async () => {
@@ -153,8 +155,8 @@ it('rejects a partial snapshot when a linkless write starts and retires between 
   expect(await logs.stamp({ folder, file })).toEqual({ ok: true, value: sha256(proposed) });
 });
 
-it('feeds late edits inside workbook recovery through the ordinary retained-edit workflow', () => {
-  const archive = path.join(folder, '01. Archive');
+it('files a late workbook edit even after another archive becomes preferred', () => {
+  const archive = path.join(folder, 'Old');
   const working = path.join(archive, 'Moved workbooks', '~punchlist-recovery-abcdef');
   fs.mkdirSync(working, { recursive: true });
   const base = path.join(archive, 'Q&A 2026-11-17 1000.csv');
@@ -162,6 +164,7 @@ it('feeds late edits inside workbook recovery through the ordinary retained-edit
   const recovered = path.join(working, asideFixtureName(file, { base: original }));
   const peer = Buffer.from('Question,Response\nPermit issued?,Awaiting countersignature\n');
   fs.writeFileSync(recovered, peer);
+  fs.mkdirSync(path.join(folder, 'Archive'));
   later();
 
   const name = path.relative(folder, recovered);
@@ -170,4 +173,24 @@ it('feeds late edits inside workbook recovery through the ordinary retained-edit
   expect(settleKept(folder, file, kept)).toEqual([name]);
   expect(keptEdits(folder, file)).toEqual([]);
   expect(fs.readFileSync(recovered)).toEqual(peer);
+});
+
+it('does not read a directory named like a retained workbook', () => {
+  const directory = path.join(folder, asideFixtureName(file));
+  fs.mkdirSync(directory);
+  later();
+  const read = vi.spyOn(fs, 'readFileSync');
+  expect(keptEdits(folder, file)).toEqual([]);
+  expect(read.mock.calls.some(([name]) => name === directory)).toBe(false);
+  expect(fs.statSync(directory).isDirectory()).toBe(true);
+});
+
+it('does not read a directory as a candidate for restoring a missing workbook', () => {
+  const directory = path.join(folder, asideFixtureName(file));
+  fs.mkdirSync(directory);
+  fs.unlinkSync(live);
+  const read = vi.spyOn(fs, 'readFileSync');
+  expect(restoreAside(folder, file)).toBe(false);
+  expect(read.mock.calls.some(([name]) => name === directory)).toBe(false);
+  expect(fs.statSync(directory).isDirectory()).toBe(true);
 });

@@ -4,7 +4,7 @@ import { describe, it, expect, vi, afterEach } from 'vitest';
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
 import { trackPaths } from './openedPaths';
 import {
-  archiveOf, saveLog, createLog, keptEdits, sha256, restoreAside, whoHasOpen,
+  saveLog, createLog, keptEdits, sha256, restoreAside, whoHasOpen,
 } from '../../src/backend/qaLogFolder';
 import { sweepLeftovers } from '../../src/backend/leftovers';
 import { datedWorkbookNames, asideFixtureName } from './qaLogWorkingFiles';
@@ -33,21 +33,6 @@ const later = () => {
   const t0 = Date.now() - 10; const st = fs.statSync;   // 10 ms: a file system's clock may lag a little behind
   vi.spyOn(fs, 'statSync').mockImplementation(((f: fs.PathLike, o?: never) => { const s = st(f, o) as fs.Stats; return s && s.ctimeMs >= t0 ? Object.assign(Object.create(Object.getPrototypeOf(s)), s, { ctimeMs: s.ctimeMs + 2 * 60_000 }) : s; }) as never);
 };
-
-describe('the archive folder', () => {
-  it('is the folder\'s own, whatever it is called', () => {
-    for (const name of ['Archive', '02. Archive', 'Old', 'Superseded', 'Prior versions', '9 - Previous versions', 'Archived']) expect(path.basename(archiveOf(folder(name, 'Drafts')))).toBe(name);
-  });
-  it('is "01. Archive", made when there is none; a folder that only starts with the word is not one', () => {
-    const d = folder('Drafts', 'Older site visit');
-    expect(path.basename(archiveOf(d))).toBe('01. Archive');
-    expect(list(d)).toEqual(['01. Archive', 'Drafts', 'Older site visit']);
-  });
-  it('a folder that only starts with History or Old is not the archive', () => {
-    for (const n of ['02 History and Background', 'Old drafts', 'History']) expect(path.basename(archiveOf(folder(n)))).toBe('01. Archive');
-    for (const n of ['Archive - Q&A', 'Version history', 'Old versions']) expect(path.basename(archiveOf(folder(n)))).toBe(n);
-  });
-});
 
 describe('saving the log', () => {
   const save = (d: string, s: string, was = sha256(bytes(read(d)))) => saveLog({ folder: d, file: FILE, bytes: bytes(s), was, at });
