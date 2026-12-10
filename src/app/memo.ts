@@ -1,5 +1,5 @@
 import { outputCitationPresence } from './outputCitationPresence';
-import { presentFindingCopies, presentPlacedText } from '../backend/presentCitations';
+import { presentFindingCopies, presentPlacedModelText } from '../backend/presentCitations';
 import { settled } from './settled';
 import type { Store } from './store';
 import { untilStopped } from '../backend/stopped';
@@ -88,7 +88,7 @@ async function generateMemo(store: Store, dealId: string, signal?: AbortSignal):
     questions: dealQuestions(state, dealId), checklist: memoItems(state, dealId),
     summary: got.value.summary, ratings, keyRisks: control.memo.keyRisks,
     groups: groups?.map((risk) => risk.body && risk.sources
-      ? { ...risk, ...presentPlacedText(dealId, risk.body, risk.sources, gone) } : risk),
+      ? { ...risk, ...presentPlacedModelText(dealId, risk.body, risk.sources, gone) } : risk),
   });
   const { xml, unwritten } = memoDocument(content, AI_LABEL);
   if (xml === null) {

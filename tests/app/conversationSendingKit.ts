@@ -21,7 +21,7 @@ export const instructions = portfolioQuestions();
 export const sources = [{ doc: 'Executed power purchase agreement.pdf', docId: 'doc_ppa', loc: 'p. 18' }];
 export const answer: Message = {
   at, id: 'reply', role: 'ai', state: 'done', sources,
-  text: `The agreement covers the contracted capacity. [1]\n\nReview {the offtake finding|${id('f', 1)}}.`,
+  text: `The agreement covers the contracted capacity. [^1]\n\nReview {the offtake finding|${id('f', 1)}}.`,
 };
 
 export async function start(
