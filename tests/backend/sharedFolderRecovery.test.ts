@@ -7,6 +7,7 @@ import { processTimeout } from '../deadlines';
 import { PendingSaves } from '../../src/backend/pendingSaves';
 import { publishedName } from '../../src/backend/sealedSave';
 import { SharedFolderAdapter } from '../../src/backend/sharedFolderAdapter';
+import { processTimeout } from '../deadlines';
 import { failure, fixture, holdSharedStage, save } from './sharedFolderAdapterKit';
 
 vi.setConfig({ testTimeout: processTimeout, hookTimeout: processTimeout });
