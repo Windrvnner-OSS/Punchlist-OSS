@@ -64,12 +64,15 @@ export function checklistLiveFootprint(sources: FootprintSources) {
         if (held.kind !== 'weak') carried.set(id, new Set([...(carried.get(id) ?? []), ...ids]));
       }
     },
-    accept: async (id: string, reply: Seen, reads: Reads): Promise<Seen> => {
+    accept: async (id: string, reply: Seen, reads: Reads, requireOwnSurvivor?: true): Promise<Seen> => {
       const cited = citedIds(reply);
       const credit = reads.get(id);
+      const own = requireOwnSurvivor ? new Set(credit) : undefined;
       const missing = await confirmFootprint(sources, [...new Set([...(credit ?? []), ...cited])]);
+      const lostOwn = own && [...own].every((id) => missing.some(({ docId }) => docId === id)) ? own : undefined;
       return reconcileFootprint(reply, credit, missing, (docId) =>
-        cited.has(docId) || carried.get(id)?.has(docId) === true || sources.required(id, docId));
+        cited.has(docId) || carried.get(id)?.has(docId) === true || sources.required(id, docId)
+        || lostOwn?.has(docId) === true);
     },
   };
 }

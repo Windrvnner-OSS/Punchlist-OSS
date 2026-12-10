@@ -3,10 +3,12 @@ import type { ChecklistItem } from './ai';
 import type { Cited, Sent } from './agentKit';
 import { checklistSources } from './checklistEvidence';
 import { word } from './lenient';
-import type { ChecklistAttemptPolicy, PlannedIds } from './checklistReadPolicy';
+import type { ActualReads, ChecklistAttemptPolicy, PlannedIds } from './checklistReadPolicy';
 import type { Checked, Seen } from './ownReads';
 import { linkComparisonUploadLoss, recordLiveLoss, uploadNotice, type SourceLossLedger } from './checklistLosses';
-import { keyOf, preparedPresent, SOURCE_GONE, sourceKey, type Preparation, type SourceRef } from './presentSources';
+import {
+  extendPreparation, keyOf, preparedPresent, SOURCE_GONE, sourceKey, type Preparation, type SourceRef,
+} from './presentSources';
 
 /** #417: A dependent notice points to the failed clean upload without recording a second upload failure. */
 function linkDroppedComparisons(preparation: Preparation, ledger: SourceLossLedger): void {
@@ -116,7 +118,7 @@ export function citedChecklistKeys(
 
 function replyDependencies(
   input: ChecklistChoices, snapshot: ChecklistDispatchSnapshot, required: PlannedIds,
-  citations: ChecklistReplyCitations,
+  citations: ChecklistReplyCitations, surviving?: ReadonlySet<string>,
 ): PlannedIds {
   const choices = checklistChoices({ ...input, planned: required });
   const rows = citations.rows().filter((row) => typeof row?.id === 'string' && choices.has(row.id));
@@ -124,6 +126,10 @@ function replyDependencies(
     (id) => checklistSources(snapshot.current, snapshot.carried.get(id) ?? []), citations.resolve);
   for (const [id, keys] of cited) {
     const dependencies = choices.get(id)!;
+    if (surviving && !hasPresentOwnSource(input, id, [], input.priorReads?.get(id))) {
+      const own = checklistOwnKeys(input.planned.get(id), snapshot.current, snapshot.carried.get(id));
+      if (!own.some((key) => surviving.has(key))) for (const key of own) dependencies.add(key);
+    }
     for (const key of keys) {
       if (snapshot.dispatchedKeys.has(key)) dependencies.add(key);
     }
@@ -140,7 +146,8 @@ export function checklistReplyLoss(
   const reasons = input.preparation.missing;
   const projection = attempt.onReplyLoss === 'withhold'
     ? projectChecklistReplyLoss(snapshot.dispatchedKeys, live,
-      replyDependencies(input, snapshot, attempt.requiredPlaceIds ?? new Map(), citations))
+      replyDependencies(input, snapshot, attempt.requiredPlaceIds ?? new Map(), citations,
+        attempt.requireOwnSurvivor ? live : undefined))
     : undefined;
   if (attempt.recordReplyLossNotices) {
     const lost = projection?.lost ?? lostDispatchedKeys(snapshot.dispatchedKeys, live);
@@ -165,13 +172,14 @@ export type DispatchChecklistInput = {
   planned: ReadonlyMap<string, ReadonlySet<string>>;
   using: readonly Sent[];
   carried?: ReadonlyMap<string, readonly Sent[]>;
+  priorReads?: ReadonlyMap<string, readonly Sent[]>;
   preparation: Preparation;
   ledger: SourceLossLedger;
   attempt: ChecklistAttemptPolicy;
   ask: (items: ChecklistItem[], using: readonly Sent[], attempt: ChecklistAttemptPolicy) => Promise<Checked>;
 };
 
-type ChecklistChoices = Pick<DispatchChecklistInput, 'items' | 'planned' | 'carried' | 'preparation'>;
+type ChecklistChoices = Pick<DispatchChecklistInput, 'items' | 'planned' | 'carried' | 'priorReads' | 'preparation'>;
 
 function checklistChoices({ items, planned, carried, preparation }: ChecklistChoices) {
   return new Map(items.map(({ id }) => [id, new Set(preparation.sources.flatMap((doc) => {
@@ -180,6 +188,31 @@ function checklistChoices({ items, planned, carried, preparation }: ChecklistCho
     }
     return [keyOf(doc), ...(doc.requires ? [sourceKey(doc.dealId, doc.requires.docId)] : [])];
   }))]));
+}
+
+/** #417: Own reads can survive an ordered split without appearing in the earlier citations. */
+export function checklistPriorReads(
+  items: readonly { id: string }[], reads: ActualReads | undefined, sent: ReadonlyMap<string, Sent> | undefined,
+) {
+  if (!reads || !sent) return;
+  return new Map(items.map(({ id }) => [id, [...reads.get(id) ?? []].flatMap((docId) => {
+    const source = sent.get(docId);
+    return source ? [source] : [];
+  })]));
+}
+
+/** #417: Peer files can support a verdict but cannot replace the row's entire selection. */
+function checklistOwnKeys(
+  planned: ReadonlySet<string> | undefined, current: readonly Sent[], carried: readonly Sent[] = [],
+) {
+  return [...current, ...carried].filter(({ rec }) => planned?.has(rec.docId)).map(keyOf);
+}
+
+function hasPresentOwnSource(
+  input: ChecklistChoices, id: string, current: readonly Sent[], earlier?: readonly Sent[],
+) {
+  const keys = checklistOwnKeys(input.planned.get(id), current, earlier);
+  return keys.some((key) => !input.preparation.missing.has(key) && !input.preparation.excluded?.has(key));
 }
 
 function activeChecklistRow(keys: ReadonlySet<string>, missing: ReadonlyMap<string, string>, preparation: Preparation) {
@@ -219,12 +252,15 @@ function rememberDispatchLosses(
 export async function dispatchChecklistRows(input: DispatchChecklistInput): Promise<Checked> {
   const { items, using, preparation, ledger, ask, attempt } = input;
   const missing = new Map<string, string>();
+  if (input.priorReads) extendPreparation(preparation, [...input.priorReads.values()].flat(), []);
   const choices = checklistChoices(input);
   const owners = new Set([...choices.values()].flatMap((keys) => [...keys]));
   preparation.checklistMissing = missing;
   for (;;) {
-    const active = items.filter(({ id }) => activeChecklistRow(choices.get(id)!, missing, preparation));
     const viable = using.filter(({ dealId, rec }) => preparedPresent(preparation, dealId, rec.docId));
+    const active = items.filter(({ id }) => attempt.requireOwnSurvivor
+      ? hasPresentOwnSource(input, id, viable, input.priorReads?.get(id))
+      : activeChecklistRow(choices.get(id)!, missing, preparation));
     if (!active.length || !viable.length) return keepLostRows(items, choices, ledger, missing, null);
     preparation.isolateOnMissing = owners;
     try {

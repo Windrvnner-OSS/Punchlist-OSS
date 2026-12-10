@@ -9,6 +9,7 @@ export type PlannedIds = ReadonlyMap<string, ReadonlySet<string>>;
 export type ChecklistAttemptPolicy = {
   holdBeforeAsk: boolean;
   recordReplyLossNotices?: true;
+  requireOwnSurvivor?: true;
   onReplyLoss: 'legacy-group' | 'legacy-empty' | 'withhold';
   requiredPlaceIds?: PlannedIds;
 };

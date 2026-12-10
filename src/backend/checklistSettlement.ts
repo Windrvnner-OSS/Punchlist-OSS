@@ -260,10 +260,11 @@ export function makeChecklistWork({
     const searching = todo.filter((it) => !own.has(it.id) && !optional.has(it.id));
     const cohorts = poolNarrowChecklistWork(todo, own, optional, eligible, width);
     const queue: ArrivalQueue = new Map();
+    const pooledPolicy = { ...narrow, attempt: { ...narrow.attempt, requireOwnSurvivor: true as const } };
     const back: ChecklistItem[] = [];
     for (const pooled of cohorts) {
       const items = itemsWithChecklistEvidence(todo, pooled);
-      back.push(...await settleOwn(items, pooled, false, narrow, undefined, undefined, { queue }));
+      back.push(...await settleOwn(items, pooled, false, pooledPolicy, undefined, undefined, { queue }));
     }
     const legacy = todo.filter(({ id }) => !cohorts.some((cohort) => cohort.has(id)));
     back.push(...await settleOwn(legacy.filter((it) => !optional.has(it.id)), own, false, requiredChecklistRead,

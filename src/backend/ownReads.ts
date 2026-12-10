@@ -1,4 +1,4 @@
-import type { ChecklistAttemptPolicy, ChosenRecords } from './checklistReadPolicy';
+import type { ActualReads, ChecklistAttemptPolicy, ChosenRecords } from './checklistReadPolicy';
 // Group checklist evidence into model calls and combine the replies from those calls.
 import { noted } from '../ports/errorNotes';
 import type { Sent } from './agentKit';
@@ -69,6 +69,7 @@ export type CheckHow = {
   earlier?: ReadonlyMap<string, Seen>;
   attempt: ChecklistAttemptPolicy;
   earlierSent?: ReadonlyMap<string, Sent>;
+  priorReads?: ActualReads;
   fix: boolean;
 };
 export type Checked = (Map<string, Seen> & {

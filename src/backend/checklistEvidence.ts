@@ -108,6 +108,25 @@ export function keepChecklistRecords(
   if (docs.length || named || held) own.set(item.id, docs);
 }
 
+type RequiredChecklistWork = {
+  standardOwn: (item: ChecklistItem, ids: string[]) => { docs: DocRecord[]; hold?: string };
+  requiredPlaceIds: Map<string, ReadonlySet<string>>;
+  legacyStandardHolds: Map<string, string>;
+  own: Map<string, DocRecord[]>;
+};
+
+/** #417: Read the full look alongside the baseline or arrivals that make it required work. */
+export function selectRequiredChecklistWork(
+  item: ChecklistItem, arrivals: readonly string[], baseline: string[], required: string[],
+  look: LookDocuments | undefined, { standardOwn, requiredPlaceIds, legacyStandardHolds, own }: RequiredChecklistWork,
+): void {
+  const { docs, hold } = standardOwn(item, [...(arrivals.length ? baseline : []), ...required, ...(look?.docs ?? [])]);
+  requiredPlaceIds.set(item.id, new Set([...required, ...arrivals]));
+  if (hold) legacyStandardHolds.set(item.id, hold);
+  else legacyStandardHolds.delete(item.id);
+  keepChecklistRecords(own, item, docs, !!arrivals.length, !!hold);
+}
+
 export type CandidateCompanions = { items: ChecklistItem[]; records: Map<string, DocRecord[]> };
 
 export async function foldChecklistReplies(

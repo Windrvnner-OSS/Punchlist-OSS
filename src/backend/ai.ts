@@ -178,7 +178,8 @@ import {
   oversizedNotices, selectedChecklistIds, unreadSelectedChecklistLosses, uploadNotices, type SourceLossLedger,
 } from './checklistLosses';
 import {
-  checklistDispatchSnapshot, checklistReplyLoss, dispatchChecklistRows, type ChecklistDispatchSnapshot,
+  checklistDispatchSnapshot, checklistPriorReads, checklistReplyLoss, dispatchChecklistRows,
+  type ChecklistDispatchSnapshot,
 } from './checklistDispatch';
 import { checklistLiveFootprint } from './checklistLiveFootprint';
 import { createListedSend } from './listedSend';
@@ -213,7 +214,7 @@ import {
 import {
   carryChecklistSources, checklistSources, checklistReplyRows, checklistRejections, checkUnusable,
   checklistCandidateRecords, keepChecklistRecords, rememberChecklistRead, checklistPlans,
-  checklistSelectionHold, checklistSelectionNotices, withChecklistCompanions,
+  checklistSelectionHold, checklistSelectionNotices, selectRequiredChecklistWork, withChecklistCompanions,
   foldChecklistReplies,
   type CandidateCompanions, checklistReplySettler, mergeChecklist,
   cutRowsRefused, guardChecklistAsk, makeIsolateAwayItems,
@@ -2675,10 +2676,11 @@ export function nodeAi(o: AiOptions) {
     if (!got.length) return null;
     const present = () => got.filter(({ dealId, rec }) => preparedPresent(preparation, dealId, rec.docId));
     const carried = carryChecklistSources(items, earlier, earlierSent);
+    const priorReads = checklistPriorReads(items, how.priorReads, earlierSent);
     extendPreparation(preparation, [...carried.values()].flat(), []);
     const earlierFor = (id: string) => (carried.get(id) ?? []).filter(({ dealId, rec }) =>
       preparedPresent(preparation, dealId, rec.docId));
-    return dispatchChecklistRows({ items, planned, carried, preparation, ledger, attempt, using: got,
+    return dispatchChecklistRows({ items, planned, carried, priorReads, preparation, ledger, attempt, using: got,
       ask: async (items, using, replyPolicy) => {
         let snapshot: ChecklistDispatchSnapshot | undefined;
         const listed = () => preparedHandles(listedHandles, preparation, (doc) => docHandle(doc, false));
@@ -2704,7 +2706,8 @@ export function nodeAi(o: AiOptions) {
         const surviveFrom = replyPolicy.recordReplyLossNotices ? [...shown, ...snapshot.prerequisites] : shown;
         const survived = await survivingChecklistSources(surviveFrom, preparation);
         const withheld = checklistReplyLoss(
-          { items, planned, carried: carriedAtDispatch, preparation, ledger }, snapshot, survived, replyPolicy,
+          { items, planned, carried: carriedAtDispatch, priorReads, preparation, ledger },
+          snapshot, survived, replyPolicy,
           { rows: () => checklistReplyRows(answer.reply, answer.cut) ?? [], resolve: resolveShownCitation });
         const current = dispatched.filter((doc) => survived.includes(doc));
         const keepPartial = replyPolicy.onReplyLoss === 'withhold' && shown.some((doc) => survived.includes(doc));
@@ -4038,6 +4041,7 @@ export function nodeAi(o: AiOptions) {
         checkHandful(part, sentOf(dealId, using), {
           model, quick, redo, fix, shared, scope, cacheDocuments: part.length < items.length,
           earlier, earlierSent, attempt: options.attempt,
+          priorReads: options.attempt.requireOwnSurvivor ? readFor : undefined,
         }, planned, sourceLosses());
       const remember = (part: ChecklistItem[], seen: NonNullable<Checked>) => {
         rememberChecklistRead({
@@ -4073,7 +4077,8 @@ export function nodeAi(o: AiOptions) {
     const settleReply = makeSettleReply({
       unreadNamedLossIds: ({ id }) => namedLossIds(id, readFor.get(id)),
       accept: async (reply, it, policy) => acceptChecklistSources(o.docs.confirmPresent, missingSource, dealId,
-        policy?.attempt.onReplyLoss === 'withhold' ? await footprint.accept(it.id, reply, readFor) : reply),
+        policy?.attempt.onReplyLoss === 'withhold'
+          ? await footprint.accept(it.id, reply, readFor, policy.attempt.requireOwnSurvivor) : reply),
       missingArrival: (it, waived) => missingArrival(it, readFor.get(it.id), waived),
       leaveForArrival,
       pass: (it, where, standardSelection) => note(it, 'ok', undefined, { where, standardSelection }),
@@ -4220,23 +4225,19 @@ export function nodeAi(o: AiOptions) {
     const chooseChecklistEvidence = (it: ChecklistItem, look: LookDocuments | undefined, recorded: boolean,
       own: Map<string, DocRecord[]>, optional: Map<string, DocRecord[]>) => {
       const baseline = baselineIds(it);
-      const hasNamed = !!named.get(it.id)?.length;
+      const arrivals = named.get(it.id) ?? [];
       const required = usesChecklistBaseline(baseline, look, recorded, width, round)
         ? baseline : requiredCheckIds(look?.docs ?? []);
-      if (hasNamed || required.length) {
-        // Read the full look alongside the baseline or arrivals that make this an own read.
-        const { docs, hold } = standardOwn(it, [...(hasNamed ? baseline : []), ...required, ...(look?.docs ?? [])]);
-        requiredPlaceIds.set(it.id, new Set([...required, ...(named.get(it.id) ?? [])]));
-        if (hold) legacyStandardHolds.set(it.id, hold);
-        else legacyStandardHolds.delete(it.id);
-        keepChecklistRecords(own, it, docs, hasNamed, !!hold);
+      if (arrivals.length || required.length) {
+        selectRequiredChecklistWork(it, arrivals, baseline, required, look,
+          { standardOwn, requiredPlaceIds, legacyStandardHolds, own });
       } else {
         const docs = checklistCandidateRecords(look, baseline, recorded, (ids) => candidates(ids, it, true));
         keepChecklistRecords(optional, it, docs, false, false);
       }
     };
     const work = makeChecklistWork({
-      narrow: { ...widePlacePolicy, requireComplete: false },
+      narrow: widePlacePolicy,
       width,
       eligible: ({ id }) => !departedOwn.has(id) || namedLossIds(id).size > 0,
       chooseChecklistEvidence,
