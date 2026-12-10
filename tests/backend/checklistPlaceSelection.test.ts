@@ -231,3 +231,23 @@ it('flags a zero-survivor candidate loss without borrowing the peer request', as
   expect(peerLines).toMatchObject([{ result: 'ok', docs: [license.docId], where: [{ docId: license.docId }] }]);
   expect(peerLines[0].why).toBeUndefined();
 });
+
+it('flags a wide candidate loss without changing the ordered chunks', async () => {
+  const { asks, ownerLines, peerLines } = await withCandidateLoss({
+    owner: [agreement, license, permitSource], peer: [license], width: 1,
+    reply: (tag, call) => {
+      if (tag === permit.id) return { result: 'ok', where: [quotedPlace(license.docId)] };
+      if (sentNames(call).includes(license.name)) return { result: 'more', need: 'The permit conditions' };
+      return { result: 'ok', where: [quotedPlace(permitSource.docId)] };
+    },
+  });
+  expect(asks.filter(({ rows }) => rows.includes(terms.id))).toEqual([
+    { rows: [terms.id], names: [license.name] },
+    { rows: [terms.id], names: [permitSource.name] },
+  ]);
+  expect(ownerLines).toMatchObject([{
+    result: 'ok', docs: [license.docId, permitSource.docId], where: [{ docId: permitSource.docId }], why: notice,
+  }]);
+  expect(peerLines).toMatchObject([{ result: 'ok', docs: [license.docId], where: [{ docId: license.docId }] }]);
+  expect(peerLines[0].why).toBeUndefined();
+});
