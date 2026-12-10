@@ -19,11 +19,13 @@ import { readChecklistHandfuls, readOwnGroup, type Seen } from '../../src/backen
 it.each([
   ['retains the ordered suffix after splitting a checklist part', true],
   ['retains the planned candidate suffix even after a leading pass', false],
-])('%s', async (_name, explicit) => {
+  ['retries a cut-off suffix without replaying the completed lead', true, true],
+])('%s', async (_name, explicit, cutOnce = false) => {
   const [finished, continuing] = items(2);
   const clean = doc(3, 'Agreement.pdf');
   const pair = doc(4, 'Agreement blackline.pdf');
   const calls: string[][] = [];
+  let cut = false;
   const leading: Seen = explicit ? { kind: 'none', need: 'Leading evidence' } : { kind: 'ok', where: [] };
   const seen = await readChecklistHandfuls([finished, continuing], [FA, clean, pair], {
     room: { items: Infinity, docs: Infinity, stuck: 0 },
@@ -37,6 +39,10 @@ it.each([
       if (using.includes(pair)) {
         expect(rows).toEqual([continuing]);
         expect(earlier?.get(continuing.id)).toEqual(leading);
+        if (cutOnce && !cut) {
+          cut = true;
+          return Object.assign(new Map(), { cut: [continuing] });
+        }
       }
       const reply: Seen = using[0] === FA ? leading : { kind: 'none', need: 'Suffix' };
       return new Map(rows.map(({ id }) => [id, reply]));
@@ -46,7 +52,10 @@ it.each([
     isolate: async () => new Map(),
     keepRefusal: (error) => { throw error; },
   });
-  expect(calls).toEqual([[FA.name, clean.name, pair.name], [FA.name], [clean.name, pair.name]]);
+  expect(calls).toEqual([
+    [FA.name, clean.name, pair.name], [FA.name], [clean.name, pair.name],
+    ...(cutOnce ? [[clean.name, pair.name]] : []),
+  ]);
   expect(seen.get(continuing.id)).toEqual({ kind: 'none', need: 'Suffix' });
 });
 
@@ -171,6 +180,37 @@ it.each([
   expect(unitRefusals(losses).has('generic')).toBe(false);
   if (requestedModel !== 'standard') expect(unitRefusals(losses).has(requestedModel)).toBe(false);
   expect([...unitRefusals(losses).get('standard')!.values()][0]).toBe(logged[0]);
+});
+
+it('still reads an independently chosen clean when its pooled comparison is refused', async () => {
+  const [standalone, owner] = items(2);
+  const clean = doc(3, 'Agreement.pdf');
+  const blackline = doc(4, 'Agreement blackline.pdf');
+  const calls: string[][] = [];
+  const losses = new Map();
+  const run = () => readChecklistHandfuls([standalone, owner], [clean, blackline], {
+    dealId: 'd1', model: 'standard', explicit: true, room: { items: 2, docs: Infinity, stuck: 0 },
+    clean: new Map([[blackline.docId, clean]]),
+    planned: new Map([[standalone.id, new Set([clean.docId])], [owner.id, new Set([clean.docId, blackline.docId])]]),
+    sizeOf: (rows) => rows.length,
+    isolate: async () => new Map(),
+    remember: () => {},
+    keepRefusal: () => {},
+    check: async (rows, docs) => {
+      calls.push(docs.map(({ name }) => name));
+      if (docs.includes(blackline)) throw tooLong('Provider limit');
+      expect(rows).toEqual([standalone]);
+      return new Map([[standalone.id, { kind: 'ok', where: [] }]]);
+    },
+  });
+  await checklistRun.run({ losses, keep: () => {} }, async () => {
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const replies = await run();
+      expect(replies.get(standalone.id)?.kind).toBe('ok');
+      expect(replies.get(owner.id)?.kind).toBe('weak');
+    }
+  });
+  expect(calls).toEqual([[clean.name, blackline.name], [clean.name], [clean.name]]);
 });
 
 it('keeps completed rows without probing past a generic refusal in the suffix', async () => {
