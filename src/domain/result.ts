@@ -94,15 +94,28 @@ export const notFound = (message: string, recordId?: string): Failure => ({ kind
 export const failureText = (error: { message: string; cause?: string }) =>
   (error.cause ? `${error.message} (${error.cause})` : error.message);
 
-/** an object's fields as JSON, or undefined when it has none to show */
-function jsonOf(value: object): string | undefined {
+/** Only active ancestors are cycles; a sibling can refer to the same object and still show its fields. */
+function diagnosticReplacer() {
+  const ancestors: object[] = [];
+  return function (this: object, _key: string, entry: unknown): unknown {
+    if (typeof entry === 'bigint') return entry.toString();
+    if (typeof entry !== 'object' || entry === null) return entry;
+    while (ancestors.length > 0 && ancestors.at(-1) !== this) ancestors.pop();
+    if (ancestors.includes(entry)) return '[Circular]';
+    ancestors.push(entry);
+    return entry;
+  };
+}
+
+/** An object's fields as JSON, or undefined when it has none to show. */
+function jsonOf(value: object, replacer?: ReturnType<typeof diagnosticReplacer>): string | undefined {
   try {
-    const json = JSON.stringify(value);
+    const json = JSON.stringify(value, replacer);
     return json === '{}' ? undefined : json;
   } catch (error) {
-    // a value that cannot be written as JSON (a cycle, a BigInt) throws a TypeError, and is named by its type instead
+    // Retry cycles and bigints with a diagnostic replacer. Keep the text fallback for other TypeErrors.
     expected(error, TypeError);
-    return undefined;
+    return replacer ? undefined : jsonOf(value, diagnosticReplacer());
   }
 }
 
@@ -161,7 +174,7 @@ export const failedAs = (
   what: string,
   error: unknown,
 ) =>
-  fail({ kind, message: `${what}: ${errorChainText(error)}` });
+  fail({ kind, message: `${what}: ${errorChainTextWithModel(error)}` });
 
 /** A thrown error as a failed result that says what was being done, then the error's own text (#1643). */
 export const failedWith = (what: string, error: unknown) => failedAs('failed', what, error);
@@ -172,7 +185,7 @@ export const failedWith = (what: string, error: unknown) => failedAs('failed', w
  */
 export async function settled<T>(
   call: () => Promise<Result<T>>,
-  onThrow = (error: unknown): Result<T> => fail({ kind: 'failed', message: errorText(error) }),
+  onThrow = (error: unknown): Result<T> => fail({ kind: 'failed', message: errorChainTextWithModel(error) }),
 ): Promise<Result<T>> {
   try {
     return await call();

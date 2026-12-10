@@ -5,8 +5,12 @@
  */
 /** the fields of a thrown value that callers key on, kept on an error that wraps it */
 export const copiedFields = (error: unknown) => {
-  const { code, status, model, stopCut } = (error ?? {}) as {
-    code?: string; status?: number; model?: string; stopCut?: true;
+  const { code, status, model, provider, stopCut } = (error ?? {}) as {
+    code?: string;
+    status?: number;
+    model?: string;
+    provider?: string;
+    stopCut?: true;
   };
   return {
     ...quotaKind(error),
@@ -14,6 +18,7 @@ export const copiedFields = (error: unknown) => {
     ...(stopCut !== undefined ? { stopCut } : {}),
     ...(status !== undefined ? { status } : {}),
     ...(model !== undefined ? { model } : {}),
+    ...(provider !== undefined ? { provider } : {}),
   };
 };
 
@@ -24,7 +29,14 @@ export const quotaKind = (from: unknown) =>
 export const keepKind = <T extends object>(from: unknown, to: T) => Object.assign(to, quotaKind(from));
 
 /** an error with the fields callers key on, which are copied from the error it wraps */
-export type ChainedError = Error & { code?: string; status?: number; model?: string; stopCut?: true; reason?: 'quota' };
+export type ChainedError = Error & {
+  code?: string;
+  status?: number;
+  model?: string;
+  provider?: string;
+  stopCut?: true;
+  reason?: 'quota';
+};
 
 /**
  * An error that says what was being done and keeps the caught error as its cause. `what` never repeats the cause's

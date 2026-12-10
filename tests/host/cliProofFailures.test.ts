@@ -3,7 +3,11 @@
 // what went wrong, read from the failure log's own files.
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import path from 'node:path';
+import { PassThrough } from 'node:stream';
 import { afterAll, beforeAll, expect, test } from 'vitest';
+import { finishRun } from '../../src/cli/entry';
+import { ownTerminal } from '../../src/cli/terminal';
+import { chained } from '../../src/domain/errors';
 import { buildProofProgram, profile, stopHostsUnder } from '../cli/proof/program';
 import { done, startTeam, writeDataRoom, type Pc } from '../cli/proof/team';
 import { processTimeout } from './hostLifecycleHarness';
@@ -36,3 +40,28 @@ test('a draft that fails is listed by the failures command with its cause', asyn
   expect(failures).toContainEqual({ at: expect.any(String), what: 'draft', id: added.id, cause: drafted.error });
   expect(failures.every((line: { cause: string }) => line.cause)).toBe(true);
 }, processTimeout * 4);
+
+test.each(['text', 'json'])('an unexpected model exception keeps the full diagnostic in %s', async (format) => {
+  let stdout = '';
+  let stderr = '';
+  const terminal = ownTerminal({
+    stdout: new PassThrough().on('data', (chunk) => { stdout += String(chunk); }),
+    stderr: new PassThrough().on('data', (chunk) => { stderr += String(chunk); }),
+  });
+  const body = 'Échec du modèle.\r\n\tRéessayez après la vérification.\u2028Merci.';
+  const refusal = Object.assign(new Error(body), { provider: 'Test service', model: 'test-model' });
+  const message = `Unexpected error: Test service (test-model): Drafting failed: ${body}`;
+  const code = await finishRun(terminal, ['deals', '--format', format], async () => {
+    throw chained('Drafting failed', refusal);
+  });
+  expect(code).toBe(1);
+  if (format === 'json') {
+    expect(JSON.parse(stdout)).toMatchObject({
+      ok: false, command: '', deal: null, error: { code: 'failed', message },
+    });
+    expect(stderr).toBe('');
+  } else {
+    expect(stderr).toBe(`${message}\nTry again; if it keeps failing, run \`punchlist status\`.\n`);
+    expect(stdout).toBe('');
+  }
+});
