@@ -18,6 +18,8 @@ const serialFiles = [
   'tests/host/localSocket.test.ts',
 ];
 export default defineConfig({ envDir: false, test: { environment: 'node',
+  // absolute, because the shard test runs this config from another folder
+  setupFiles: [path.join(import.meta.dirname, 'tests/setup/showFailedResult.ts')],
   ...(gateDir ? { cache: false, projects: [
     {
       extends: true,

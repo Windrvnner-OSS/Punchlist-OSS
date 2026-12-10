@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { it, expect } from 'vitest';
 import { sweep } from '../../src/backend/reports';
+import { memoWithPresentSources, presentFindingCopies } from '../../src/backend/presentCitations';
 import { read } from '../../src/backend/reportRead';
 import { confirmPrepared, sourceKey } from '../../src/backend/presentSources';
 import { prepareSources } from '../../src/backend/presentSources';
@@ -79,4 +80,29 @@ it('does not record a family’s selected draft after dispatch withholds it', as
   const result = await read(k, record, [], false);
   expect(result).toMatchObject({ doc: record.docId, issues: [] });
   expect(result).not.toHaveProperty('current');
+});
+
+it('copy renumber leaves literal and stored pieces untouched', () => {
+  const sources = [
+    { docId: 'a', doc: 'A.pdf', loc: 'p. 1' },
+    { docId: 'b', doc: 'B.pdf', loc: 'p. 2' },
+  ];
+  const body = [['Literal [^2] evidence', { cite: 1, before: ' ' }, { cite: 2, before: ' ' }]];
+  const copies = presentFindingCopies('d1', [{ body, sources }], new Set([sourceKey('d1', 'a')]));
+  expect(copies).toEqual([{ body: [['Literal [^2] evidence', { cite: 1, before: ' ' }]], sources: [sources[1]] }]);
+  expect(body[0]).toEqual(['Literal [^2] evidence', { cite: 1, before: ' ' }, { cite: 2, before: ' ' }]);
+  expect(sources).toHaveLength(2);
+});
+
+it('risk write-up renumbers after losing the first source', async () => {
+  const sources = [
+    { docId: 'a', doc: 'A.pdf', loc: 'p. 1' },
+    { docId: 'b', doc: 'B.pdf', loc: 'p. 2' },
+  ];
+  const memo = { risks: [{ title: 'Risk', findings: ['f1'], body: ['X [^2]'], sources }] };
+  const copy = await memoWithPresentSources(async () => ({
+    present: ['b'], missing: [{ docId: 'a', reason: 'Removed' }],
+  }), () => {}, 'd1', memo);
+  expect(copy.risks[0]).toMatchObject({ body: ['X [^1]'], sources: [sources[1]] });
+  expect(memo.risks[0]).toMatchObject({ body: ['X [^2]'], sources });
 });

@@ -1,5 +1,6 @@
 // A reader that fails for a moment (a timeout, LibreOffice not starting) never sets a good kept edit aside as damaged:
 // only a failure typed `refused`, which the file itself causes again, files it as it is. 2,000 questions.
+import { chained } from '../../src/domain/errors';
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
 import { libreOfficeConverter, type Converter } from '../../src/backend/convert';
@@ -61,7 +62,7 @@ describe.skipIf(!has)('a kept edit whose reader fails', () => {
   it.each(passing)('is left for the next update after %s', async (_name, error) => {
     const { folder, keptName } = await keptFolder();
     const r = await nodeQaLogs({ convert: failingOnKept(error) }).read({ folder, file: FILE }, OPTIONS);
-    if (!r.ok) throw new Error(r.error.message);
+    if (!r.ok) throw chained(r.error.message, r.error);
     expect(r.value.kept!.files.map((f) => f.name)).not.toContain(keptName);
     expect(fs.existsSync(path.join(folder, keptName))).toBe(true);
   }, 240_000);
@@ -70,7 +71,7 @@ describe.skipIf(!has)('a kept edit whose reader fails', () => {
     const { folder, keptName } = await keptFolder();
     const error = refusal(new Error('it could not be read as a spreadsheet'));
     const r = await nodeQaLogs({ convert: failingOnKept(error) }).read({ folder, file: FILE }, OPTIONS);
-    if (!r.ok) throw new Error(r.error.message);
+    if (!r.ok) throw chained(r.error.message, r.error);
     expect(r.value.kept!.files.map((f) => f.name)).toEqual([keptName]);
   }, 240_000);
 
@@ -78,7 +79,7 @@ describe.skipIf(!has)('a kept edit whose reader fails', () => {
     const { folder, keptNames } = await keptFolder(100);
     const converter = failingOnKept(refusal(new Error('damaged')), new Error('it took too long'), new Error('boom'));
     const r = await nodeQaLogs({ convert: converter }).read({ folder, file: FILE }, OPTIONS);
-    if (!r.ok) throw new Error(r.error.message);
+    if (!r.ok) throw chained(r.error.message, r.error);
     expect(r.value.kept!.files).toHaveLength(34);                                   // reads 0, 3, 6 … 99 were refused
     expect(r.value.kept!.files.every((f) => keptNames.includes(f.name))).toBe(true);
   }, 600_000);
@@ -87,7 +88,7 @@ describe.skipIf(!has)('a kept edit whose reader fails', () => {
     const { folder, keptName } = await keptFolder();
     fs.rmSync(archivedAt(folder));
     const r = await nodeQaLogs({ convert: lo }).read({ folder, file: FILE }, OPTIONS);
-    if (!r.ok) throw new Error(r.error.message);
+    if (!r.ok) throw chained(r.error.message, r.error);
     expect(r.value.kept!.files.map((f) => f.name)).toEqual([keptName]);
   }, 240_000);
 
@@ -96,7 +97,7 @@ describe.skipIf(!has)('a kept edit whose reader fails', () => {
     const archived = archivedAt(folder);
     fs.writeFileSync(archived, Buffer.concat([fs.readFileSync(archived), Buffer.from('x')]));
     const r = await nodeQaLogs({ convert: lo }).read({ folder, file: FILE }, OPTIONS);
-    if (!r.ok) throw new Error(r.error.message);
+    if (!r.ok) throw chained(r.error.message, r.error);
     expect(r.value.kept!.files.map((f) => f.name)).toEqual([keptName]);
   }, 240_000);
 });

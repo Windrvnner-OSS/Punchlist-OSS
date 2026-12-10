@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { chained, expected, isKind } from '../domain/errors';
 import { noted } from '../ports/errorNotes';
-import { errorChainTextWithModel } from '../domain/result';
+import { errorText } from '../domain/result';
 import { sha256 } from '../domain/sha256';
 import { bytePlacementPhase, needsWriterFlush, stoppedShortLength } from './publishedBytes';
 import type { nodeFolder } from './nodeFolder';
@@ -39,7 +39,7 @@ export function classifyPlacement(
 function combineErrors(context: string, first: unknown, second: unknown): Error {
   return first === undefined
     ? chained(context, second)
-    : chained(`${context} (${errorChainTextWithModel(second)})`, first);
+    : chained(`${context} (${errorText(second)})`, first);
 }
 
 function failedAttemptState(

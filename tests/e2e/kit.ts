@@ -1,6 +1,7 @@
 // The end-to-end kit: the app's store on the real backend, put together by `composeBackend` (the same function the
 // Windows shell uses), on real folders: a data room of real files, one sync folder per PC, and a carry step that stands in
 // for OneDrive between them. Only the model is a stand-in (or Claude, when a key is set: see live.test.ts).
+import { chained } from '../../src/domain/errors';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -103,7 +104,7 @@ export async function untilIndexed(pc: PcApp, dealId: string, ms?: number, what 
   let stoppedLooks = 0;
   await until(what, async () => {
     const progress = await pc.backend.docs.poll(dealId);
-    if (!progress.ok) throw new Error(`indexing progress could not be read: ${progress.error.message}`);
+    if (!progress.ok) throw chained('Indexing progress could not be read', progress.error);
     stoppedLooks = progress.value.stopped ? stoppedLooks + 1 : 0;
     if (stoppedLooks >= 2) throw new Error(`the indexing run stopped: ${progress.value.why ?? 'no reason given'}`);
     return progress.value.done;
@@ -113,7 +114,7 @@ export async function untilIndexed(pc: PcApp, dealId: string, ms?: number, what 
 /** create a deal with one data-room folder on this PC and index it, as the New deal dialog does; resolves when its first pass has ended */
 export async function newDeal(pc: PcApp, name: string, vdr: string, indexingTimeout?: number) {
   const r = await pc.store.dispatch(CreateDeal, { name, folders: [{ path: vdr, label: 'Data room', files: 0, size: '' }] });
-  if (!r.ok) throw new Error(r.error.message);
+  if (!r.ok) throw chained(r.error.message, r.error);
   const id = Object.values(pc.store.get().deals).find((d) => d.name === `Project ${name}` || d.name === name)!.id;
   await startIndexing(pc.store, id, pc.store.get().deals[id].folders);
   await untilIndexed(pc, id, indexingTimeout);

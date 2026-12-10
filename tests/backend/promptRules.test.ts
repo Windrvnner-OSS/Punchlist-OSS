@@ -15,20 +15,23 @@ it.each([
   ['native chat', nativeTools()],
   ['answer tool', JSON.stringify(toolSpecs(8).find((tool) => tool.name === 'answer'))],
 ])('%s requires a quoted citation or absence for every sentence', (_name, prompt) => {
-  expect(prompt).toMatch(/every sentence.*\[n\].*quote.*\[absent\]/i);
+  expect(prompt).toMatch(/each sentence.*\[\^n\].*quote.*\[\^absent\]/i);
 });
 
 it('gives the cited-answer rule to the document reader', async () => {
   const document = doc(1, 'Credit Agreement.pdf');
-  const s = setup(() => ({ text: 'No margin is given. [absent]' }), { d1: [document] });
+  const s = setup(() => ({ text: 'No margin is given. [^absent]' }), { d1: [document] });
   await deal(s.repo);
   await s.ai.answer(ask('What is the margin?', { docIds: [document.docId] }));
-  expect(s.calls[0]?.system).toMatch(/every sentence.*\[n\].*quote.*\[absent\]/i);
+  expect(s.calls[0]?.system).toMatch(/each sentence.*\[\^n\].*quote.*\[\^absent\]/i);
 });
 
 it('omits source and absence markers from findings shown for highlights', () => {
-  const finding = { id: 'f_1', title: 'Margin', workstream: 'Finance', body: ['It is 2%. [1] No cap. [absent]'] };
-  expect(highlightsPrompt([finding])).toMatch(fenced('(Finance): Margin. It is 2%. No cap.'));
+  const finding = {
+    id: 'f_1', title: 'Margin', workstream: 'Finance',
+    body: [['It is [2]%.', { cite: 1 }, ' No cap.', { absent: true as const }]],
+  };
+  expect(highlightsPrompt([finding])).toMatch(fenced('(Finance): Margin. It is [2]%. No cap.'));
 });
 
 it('fences the sentence excerpt in a reply correction', async () => {

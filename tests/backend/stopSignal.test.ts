@@ -10,6 +10,9 @@ import { openAiService } from '../../src/backend/openai';
 import { callSignal, tokenHolder, withoutSignInRequest, withStopSignal } from '../../src/backend/signInToken';
 import { isStopCut } from '../../src/backend/stopped';
 import { deferred } from '../fixtures/deferred';
+import { processTimeout } from '../deadlines';
+
+vi.setConfig({ testTimeout: processTimeout });
 
 const MODELS = { fast: 'small-model', standard: 'mid-model', thorough: 'large-model' };
 const question = { model: 'fast', prompt: 'q' } as const;

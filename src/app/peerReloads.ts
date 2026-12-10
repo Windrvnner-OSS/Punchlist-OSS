@@ -1,3 +1,4 @@
+import { resultValue } from '../domain/result';
 import type { RecordKind } from '../domain/model';
 import type { Loaded, Repository } from '../ports';
 import { bucketKey, conflictFor, type ConflictBuckets } from './recordBuckets';
@@ -99,8 +100,8 @@ export class PeerReloads {
   /** A failed read leaves the existing record in state. */
   private async readRecord(kind: RecordKind, id: string): Promise<RecordRead | null> {
     try {
-      const result = await this.context.read(kind, id);
-      return result.ok ? { kind, id, value: result.value } : null;
+      const value = resultValue(await this.context.read(kind, id));
+      return { kind, id, value };
     } catch (error) {
       noted(error, 'reading a record another PC changed');
       return null;
