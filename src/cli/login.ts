@@ -1,5 +1,6 @@
 import { redactedCause } from '../backend/requestDiagnostics';
-import { fail, invalid } from '../domain/result';
+import { withoutSecrets } from '../domain/errors';
+import { fail, failureParts, invalid, type Failure } from '../domain/result';
 import { signInAddressSecrets } from '../domain/signInAddress';
 import { readSecret } from './prompt';
 import { promptSinkOf } from './terminal';
@@ -43,7 +44,20 @@ async function submitSignInSecret({ deps, client, report, row }: Context, callba
   const result = await client.dispatch({ name: row.entries[0], input });
   if (result.ok) return report.show(row.name, null, result);
   const secrets = callback ? signInAddressSecrets(secret.value) : [secret.value];
-  return report.show(row.name, null, fail(redactedCause(result.error, secrets)));
+  return report.show(row.name, null, fail(redactedSignInFailure(result.error, secrets)));
+}
+
+function redactedSignInFailure(failure: Failure, secrets: string[]): Failure {
+  const { kind, message, cause, ...details } = { ...failure, ...failureParts(failure) };
+  // A credential can match a schema key or classification. Only the details' data needs scrubbing.
+  const cleaned = Object.fromEntries(Object.entries(details).map(([name, value]) =>
+    [name, name === 'reason' ? value : redactedCause(value, secrets)]));
+  return {
+    ...cleaned,
+    kind,
+    message: withoutSecrets(message, secrets),
+    ...(cause === undefined ? {} : { cause: withoutSecrets(cause, secrets) }),
+  };
 }
 
 /** `login --sso`: starts the account sign-in; the link is in the result, the next step is said on stderr (#1739). */

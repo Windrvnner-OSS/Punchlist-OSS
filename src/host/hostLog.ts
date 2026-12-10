@@ -9,6 +9,7 @@ import {
   closeSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, rmSync, statSync, writeFileSync,
 } from 'node:fs';
 import path from 'node:path';
+import { chained, isKind } from '../domain/errors';
 import { errorText, type Result } from '../domain/result';
 import { noted } from '../ports/errorNotes';
 import { processRunning, processStartTime } from '../backend/processIdentity';
@@ -53,8 +54,7 @@ export function hostLogText(file: string): string {
   try {
     return readFileSync(file, 'utf8');
   } catch (error) {
-    const { code } = error as NodeJS.ErrnoException;
-    return code === 'ENOENT' ? '' : `(could not read ${file}: ${errorText(error)})`;
+    return isKind(error, 'ENOENT') ? '' : `(could not read ${file}: ${errorText(error)})`;
   }
 }
 
@@ -204,31 +204,34 @@ interface StartMark {
   start: string | null;
 }
 
-/** The start marks in `folder`; the mark of a host that is gone is deleted as it is found. */
+/** Read all live start marks before acting on the observations. A mark may vanish when its host becomes ready. */
 function liveMarks(folder: string, alive: (pid: number) => boolean): StartMark[] {
   let names: string[];
   try {
     names = readdirSync(folder).filter((name) => name.startsWith(STARTING_PREFIX) && name.endsWith('.json'));
   } catch (error) {
-    noted(error, 'start marks that cannot be listed');
-    return [];
+    if (isKind(error, 'ENOENT')) return [];
+    throw chained(`Listing host start marks in ${folder}`, error);
   }
-  return names.flatMap((name) => {
+  const gone: string[] = [];
+  const marks = names.flatMap((name) => {
     const pid = Number(name.slice(STARTING_PREFIX.length, -'.json'.length));
     if (!Number.isInteger(pid)) return [];
+    const file = path.join(folder, name);
     if (!alive(pid)) {
-      remove(path.join(folder, name));
+      gone.push(file);
       return [];
     }
     try {
-      const text = readFileSync(path.join(folder, name), 'utf8');
-      const marked = JSON.parse(text) as { at?: string; start?: string | null };
+      const marked = JSON.parse(readFileSync(file, 'utf8')) as { at?: string; start?: string | null };
       return [{ pid, at: Date.parse(marked.at ?? ''), start: marked.start ?? null }];
     } catch (error) {
-      noted(error, 'a start mark that is gone or not readable');
-      return [];
+      if (isKind(error, 'ENOENT')) return [];
+      throw chained(`Reading host start mark ${file}`, error);
     }
   });
+  for (const file of gone) remove(file);
+  return marks;
 }
 
 /**
@@ -241,7 +244,14 @@ export function wedgedStart(
   folder: string, now: Date, maxAgeMs: number, alive: (pid: number) => boolean = processRunning,
   startOf: (pid: number) => string | null = processStartTime,
 ): { pid: number; start: string } | null {
-  const old = liveMarks(folder, alive).filter(({ at }) => Number.isFinite(at) && now.getTime() - at > maxAgeMs);
+  let marks: StartMark[];
+  try {
+    marks = liveMarks(folder, alive);
+  } catch (error) {
+    noted(error, 'deferring stale host recovery because the start marks could not be read');
+    return null;
+  }
+  const old = marks.filter(({ at }) => Number.isFinite(at) && now.getTime() - at > maxAgeMs);
   for (const { pid, start } of old) {
     const current = startOf(pid);
     if (current !== null && start !== null && current === start) return { pid, start };
