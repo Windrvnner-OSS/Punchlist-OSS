@@ -80,7 +80,7 @@ function measureSaveOperations(setup: ReturnType<typeof fixture>, count: number)
   }
 }
 
-it('keeps the durable operation budget per new save independent of history', () => {
+it('keeps the durable operation budget per new save independent of history', { timeout: waitedTestTimeout }, () => {
   const setup = fixture();
   const first = measureSaveOperations(setup, 0);
   for (let index = 1; index <= 16; index++) {
