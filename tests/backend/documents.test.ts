@@ -35,7 +35,7 @@ import { hasImpress, hasOffice, soffice } from './officePrerequisites';
 import { noted } from '../../src/ports/errorNotes';
 import {
   tmp, put, bytesOf, idOf, clock, later, pdf, FA, SHA, EYR, NOTES, MODEL_SHEETS, MODEL, room, standInConverter, pc,
-  folder, val, keepLines,
+  folder, val, keepLines, indexAll,
 } from './docsKit';
 import { processTimeout } from '../deadlines';
 
@@ -54,7 +54,6 @@ const olderLine = (vdr: string, bytes: Uint8Array, rel: string, words: string[],
   v: 1, pc: 'office', at: '2026-11-01T00:00:00.000Z', docId: idOf(bytes), hash: hashBytes(bytes),
   name: path.basename(rel), folder: vdr, rel, size: bytes.length, ...(pages !== undefined ? { pages } : {}), words,
 });
-const indexAll = async (x: ReturnType<typeof pc>, vdr: string, deal = 'd1') => { val(await x.docs.index(deal, [folder(vdr)])); await x.docs.settled(deal); return val(await x.docs.poll(deal)); };
 
 // Indexing flushes writes to disk: the 30 files below take about 160 of them, and the test of two PCs' indexes a few
 // more. Each took 0.1 to 0.4 s on a quiet machine and 5.2 s on a loaded CI runner against vitest's 5 s default (#131).

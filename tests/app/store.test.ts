@@ -128,7 +128,7 @@ describe('Store', () => {
     const e2 = await store.dispatch(EditQuestionField, { dealId, questionId: qid, field: 'text', value: 'a' });
     await store.dispatch(EditQuestionField, { dealId, questionId: qid, field: 'text', value: 'b' });
     const u = await store.undo((e2 as any).value.opId);
-    expect(!u.ok && u.error.message).toMatch(/Changed since/);
+    expect(!u.ok && u.error.message).toMatch(/^Not undone: .* changed since\.$/);
     expect(store.get().questions[qid].text).toBe('b');
   });
 
