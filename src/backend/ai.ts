@@ -57,7 +57,7 @@ import type {
   AiService, Repository, CheckSummary, CheckState, DealProgress, ChecklistRow, PhraseItem, RankedDocuments,
   FailureLog,
 } from '../ports';
-import { WORKSTREAMS, CHECK_REASON, type Finding, type Provenance, type Question, type Source } from '../domain/model';
+import { WORKSTREAMS, CHECK_REASON, type Finding, type Provenance, type Source } from '../domain/model';
 import { replyOfCall, type ConverseInput, type Conversed, type ModelService, type TokenUse } from './service';
 import type { ToolMode } from './agent';
 import {
@@ -100,7 +100,8 @@ import { expected, whenSettled } from '../domain/errors';
 import { noted, notedUnless } from '../ports/errorNotes';
 import { key } from '../domain/checklist';
 import {
-  checkedRecords, headsOf, itemWords, readDealContext, readDealItems, UnreadCheckRecords, type DealAbout,
+  answeredBeforeDraft, checkedRecords, headsOf, itemWords, readDealContext, readDealItems, UnreadCheckRecords,
+  type DealAbout, type Reusable,
   type DealContext,
 } from './aiRepositoryReads';
 import { AsyncLocalStorage } from 'node:async_hooks';
@@ -734,12 +735,15 @@ function unreadChecks<Args extends unknown[], Value>(read: (...args: Args) => Pr
   };
 }
 
+function aiBatchSizes({ width, batch }: AiOptions) {
+  const limits = control.limits;
+  return { width: width ?? limits.docsPerCall, batch: Math.max(1, batch ?? limits.itemsPerCall) };
+}
+
 export function nodeAi(o: AiOptions) {
   const where = (rec: DocRecord, dealId: string) => whereIn(dealId)(rec);
   const clock = o.clock ?? (() => new Date().toISOString());
-  const L = control.limits;
-  const width = o.width ?? L.docsPerCall;
-  const batch = Math.max(1, o.batch ?? L.itemsPerCall);
+  const { width, batch } = aiBatchSizes(o);
   let offered: Awaited<ReturnType<ModelService['models']>> | null = null;
   const models = async () => (offered ??= await o.service.models());
   const search = searchMemo();
@@ -2828,9 +2832,6 @@ export function nodeAi(o: AiOptions) {
     return problem ? { ...weak, why: problem, beforeCorrection: item } : item;
   }
 
-  /** a response already given on the deal, to a question that reads like the one being drafted for */
-  type AlikeQuestion = Pick<Question, 'id'> & Partial<Pick<Question,
-    'n' | 'text' | 'response' | 'askedBy' | 'status' | 'provenance'>>;
   /** Only an accepted draft keeps markers for that question's sources (#287). */
   function priorResponse(response: string, provenance?: Provenance): string {
     if (provenance?.origin !== 'ai') return response;
@@ -2845,15 +2846,6 @@ export function nodeAi(o: AiOptions) {
     if (withoutMarkers(quotation, sources.length) === quotation) return sources;
     const draftCitationPrefixLength = quotation.replace(/\s/g, '').length;
     return sources.map((source) => ({ ...source, draftCitationPrefixLength }));
-  }
-  type Reusable = AlikeQuestion & Required<Pick<Question, 'n' | 'text' | 'response'>>;
-  /** the questions a draft may reuse: others a person marked Answered or Closed, each with its response */
-  async function answeredBeforeDraft(dealId: string, questionId: string): Promise<Reusable[]> {
-    const rows = resultValue(await (o.repo.draftAnswerCandidates?.(dealId) ?? o.repo.list('question', dealId)));
-    const questions = rows.map((row) => row.envelope.data as AlikeQuestion);
-    return questions.filter((q): q is Reusable =>
-      q.id !== questionId && !!q.text?.trim() && !!q.response?.trim() && typeof q.n === 'number'
-      && (q.status === 'answered' || q.status === 'closed'));
   }
   /**
    * The responses on a deal to questions that ask what this one asks, in the order the model named them (#1571): the
@@ -4632,7 +4624,7 @@ export function nodeAi(o: AiOptions) {
   /** what a draft is read from (earlier responses, tiers, parties), or null when there is nothing to draft */
   async function draftReady(i: { dealId: string; questionId: string; questionText: string }) {
     // Responses already given to this question, from any party: a model searches the deal's Q&A log for them (#1571)
-    const pool = await answeredBeforeDraft(i.dealId, i.questionId);
+    const pool = await answeredBeforeDraft(o.repo, i.dealId, i.questionId);
     const hasDocs = o.docs.records(i.dealId).length > 0;
     if (!hasDocs && !pool.length) return ok(null);
     const context = await loadDealContext(i.dealId);

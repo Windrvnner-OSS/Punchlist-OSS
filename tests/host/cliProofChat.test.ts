@@ -17,17 +17,20 @@ let root: string;
 let pc: Pc;
 let question: { id: string; text: string };
 beforeAll(async () => {
+  if (!hasHostOffice) return;
   program = await buildProofProgram();
   mkdirSync('out', { recursive: true });
   root = mkdtempSync(path.resolve('out/cli-proof-chat-'));
+  await seedChatDeal();
 }, processTimeout);
 afterAll(async () => {
+  if (!root) return;
   await stopHostsUnder(root);
   rmSync(program.dir, { recursive: true, force: true });
   rmSync(root, { recursive: true, force: true });
 });
 
-office('the full Q&A log leaves one open question eligible for suggestions', async () => {
+async function seedChatDeal() {
   pc = profile(program.file, path.join(root, 'pc'), { PUNCHLIST_PROOF_UNHANDLED: path.join(root, 'unhandled.jsonl') });
   await startTeam(pc, root, writeDataRoom(root));
   const prompt = 'What is the distribution lock-up in the credit agreement?';
@@ -38,7 +41,7 @@ office('the full Q&A log leaves one open question eligible for suggestions', asy
   expect(list.total).toBe(texts.length);
   [question] = list.items;
   expect(question).toMatchObject({ text: prompt, response: '', status: 'open' });
-}, processTimeout);
+}
 
 office('an answer is checked, used for a question and its suggestion is checked and dismissed', async () => {
   const asked = done(await pc.json('ask', '--message', 'What is the lock-up?', '--deal', '1'));

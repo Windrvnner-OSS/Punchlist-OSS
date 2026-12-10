@@ -67,65 +67,98 @@ function vitestCall([head, ...tail], env, seen = new Set(), scope = env.top) {
   return [head, ...tail];
 }
 
-function inspectOptions(node, keys, add, scope, seen = new Set()) {
-  if (node?.type === 'Identifier') {
-    const binding = bindingScope(scope, node.name);
-    const key = `${binding?.id}:${node.name}`;
-    if (!binding || seen.has(key)) return;
-    seen.add(key);
-    inspectOptions(binding.values.get(node.name), keys, add, binding, seen);
+function inspectExportedOptions(env, name, inspect, seen) {
+  const key = `${env.file}:options-export:${name}`;
+  if (seen.has(key)) return;
+  seen.add(key);
+  const reference = env.exports.get(name);
+  if (reference?.from) {
+    const target = env.load(reference.from);
+    if (target) inspectExportedOptions(target, reference.name, inspect, seen);
+  } else if (reference) {
+    inspect(reference.expression ?? { type: 'Identifier', name: reference.name }, env, env.top);
+  } else {
+    for (const from of env.stars) {
+      const target = env.load(from);
+      if (target) inspectExportedOptions(target, name, inspect, seen);
+    }
   }
+}
+
+function inspectNamedOptions(name, env, scope, inspect, seen) {
+  const binding = bindingScope(scope, name);
+  const key = `${env.file}:options:${binding?.id}:${name}`;
+  if (seen.has(key)) return;
+  seen.add(key);
+  if (binding) {
+    inspect(binding.values.get(name), env, binding);
+    return;
+  }
+  const imported = env.imports.get(name);
+  if (!imported?.name) return;
+  const target = env.load(imported.from);
+  if (target) inspectExportedOptions(target, imported.name, inspect, seen);
+}
+
+function inspectOptions(node, keys, add, env, scope, seen = new Set()) {
+  const inspect = (value, from = env, binding = scope) => inspectOptions(value, keys, add, from, binding, seen);
+  if (node?.type === 'Identifier') return inspectNamedOptions(node.name, env, scope, inspect, seen);
   if (node?.type !== 'ObjectExpression') return;
   for (const property of node.properties) {
-    if (property.type === 'SpreadElement') inspectOptions(property.argument, keys, add, scope, seen);
-    if (property.type === 'Property' && keys.has(keyName(property.key))) add(property.value, scope);
+    if (property.type === 'SpreadElement') inspect(property.argument);
+    if (property.type === 'Property' && keys.has(keyName(property.key))) add(property.value, scope, env);
   }
 }
 
 function inDeclaration(call, env, add, scope) {
   const [, optionsOrCallback, callbackOrTimeout] = call.arguments;
   const [name, member] = vitestCall(callPath(call.callee), env, new Set(), scope);
-  if (name === 'vi' && member === 'setConfig') inspectOptions(call.arguments[0], configKeys, add, scope);
+  if (name === 'vi' && member === 'setConfig') inspectOptions(call.arguments[0], configKeys, add, env, scope);
   if (hooks.has(name)) {
     if (call.arguments[1]) add(call.arguments[1], scope);
     return;
   }
   if (!tests.has(name)) return;
-  inspectOptions(optionsOrCallback, timeoutKey, add, scope);
+  inspectOptions(optionsOrCallback, timeoutKey, add, env, scope);
   const hasCallback = optionsOrCallback && (callback(optionsOrCallback)
     || ['Identifier', 'CallExpression', 'MemberExpression'].includes(optionsOrCallback.type));
   if (!hasCallback || !callbackOrTimeout || callback(callbackOrTimeout)) return;
-  if (callbackOrTimeout.type === 'ObjectExpression') inspectOptions(callbackOrTimeout, timeoutKey, add, scope);
+  if (callbackOrTimeout.type === 'ObjectExpression') inspectOptions(callbackOrTimeout, timeoutKey, add, env, scope);
   else add(callbackOrTimeout, scope);
+}
+
+function collectImports(statement, imports) {
+  const from = statement.source.value;
+  for (const specifier of statement.specifiers) {
+    const name = specifier.type === 'ImportSpecifier' ? keyName(specifier.imported)
+      : specifier.type === 'ImportDefaultSpecifier' ? 'default' : undefined;
+    imports.set(specifier.local.name, { from, name });
+  }
+}
+
+function collectNamedExports(statement, exports) {
+  for (const specifier of statement.specifiers) {
+    exports.set(keyName(specifier.exported), {
+      from: statement.source?.value,
+      name: keyName(specifier.local),
+    });
+  }
+  for (const { id } of statement.declaration?.declarations ?? []) {
+    if (id.type === 'Identifier') exports.set(id.name, { name: id.name });
+  }
 }
 
 function collectBindings(program, env) {
   for (const statement of program.body) {
-    if (statement.type === 'ImportDeclaration') {
-      const from = statement.source.value;
-      for (const specifier of statement.specifiers) {
-        const name = specifier.type === 'ImportSpecifier' ? keyName(specifier.imported)
-          : specifier.type === 'ImportDefaultSpecifier' ? 'default' : undefined;
-        env.imports.set(specifier.local.name, { from, name });
-      }
+    if (statement.type === 'ImportDeclaration') collectImports(statement, env.imports);
+    if (statement.type === 'ExportNamedDeclaration') collectNamedExports(statement, env.exports);
+    if (statement.type === 'ExportDefaultDeclaration') {
+      env.exports.set('default', { expression: statement.declaration });
     }
     if (statement.type === 'ExportAllDeclaration') {
       const from = statement.source.value;
       if (statement.exported) env.exports.set(keyName(statement.exported), { from });
       else env.stars.push(from);
-    }
-    if (statement.type === 'ExportDefaultDeclaration') {
-      env.exports.set('default', { expression: statement.declaration });
-    }
-    if (statement.type !== 'ExportNamedDeclaration') continue;
-    for (const specifier of statement.specifiers) {
-      env.exports.set(keyName(specifier.exported), {
-        from: statement.source?.value,
-        name: keyName(specifier.local),
-      });
-    }
-    for (const { id } of statement.declaration?.declarations ?? []) {
-      if (id.type === 'Identifier') env.exports.set(id.name, { name: id.name });
     }
   }
 }
@@ -139,10 +172,25 @@ function bindPattern(pattern, scope, initializer) {
   if (pattern.type === 'AssignmentPattern') bindPattern(pattern.left, scope);
   if (pattern.type === 'RestElement') bindPattern(pattern.argument, scope);
   if (pattern.type === 'ObjectPattern') {
-    for (const property of pattern.properties) bindPattern(property.value ?? property, scope);
+    bindObjectPattern(pattern, scope, initializer);
   }
   if (pattern.type === 'ArrayPattern') {
     for (const element of pattern.elements) if (element) bindPattern(element, scope);
+  }
+}
+
+// Destructuring a named member creates the same alias as assigning that member directly.
+function bindObjectPattern(pattern, scope, initializer) {
+  for (const property of pattern.properties) {
+    if (property.type !== 'Property') {
+      bindPattern(property, scope);
+      continue;
+    }
+    const knownKey = !property.computed || property.key.type === 'Literal';
+    const member = initializer && knownKey
+      ? { type: 'MemberExpression', object: initializer, property: property.key }
+      : undefined;
+    bindPattern(property.value, scope, member);
   }
 }
 
@@ -203,24 +251,25 @@ function parse(file, source) {
 
 const extensions = ['.ts', '.tsx', '.mts', '.cts', '.js', '.jsx', '.mjs', '.cjs'];
 
+function loadLocalImport(file, from, modules, read, load) {
+  if (!from.startsWith('.')) return undefined;
+  const base = localPath(file, from);
+  for (const candidate of [base, posix.join(base, 'index')]) {
+    for (const extension of extensions) {
+      const target = candidate + extension;
+      if (modules.has(target)) return modules.get(target);
+      const contents = read(target);
+      if (contents !== undefined) return load(target, contents);
+    }
+  }
+}
+
 function moduleLoader(read) {
   const modules = new Map();
   function load(file, source) {
     if (!modules.has(file)) {
-      modules.set(file, sourceNames(file, parse(file, source), (from) => {
-        if (!from.startsWith('.')) return undefined;
-        const base = localPath(file, from);
-        const candidates = [base, posix.join(base, 'index')];
-        for (const candidate of candidates) {
-          for (const extension of extensions) {
-            const target = candidate + extension;
-            if (modules.has(target)) return modules.get(target);
-            const contents = read(target);
-            if (contents !== undefined) return load(target, contents);
-          }
-        }
-        return undefined;
-      }));
+      const loadImport = (from) => loadLocalImport(file, from, modules, read, load);
+      modules.set(file, { ...sourceNames(file, parse(file, source), loadImport), source });
     }
     return modules.get(file);
   }
@@ -236,14 +285,15 @@ function inspectSites(file, source, load) {
   const env = load(file, source);
   const suiteWide = /^vitest\.config\./.test(file);
   const sites = new Map();
-  const add = (node, scope) => sites.set(node.start, {
-    line: source.slice(0, node.start).split('\n').length,
-    expression: source.slice(node.start, node.end),
-    allowed: !suiteWide && allowed(node, env, scope),
+  const add = (node, scope, from = env) => sites.set(`${from.file}:${node.start}`, {
+    ...(from.file === file ? {} : { file: from.file }),
+    line: from.source.slice(0, node.start).split('\n').length,
+    expression: from.source.slice(node.start, node.end),
+    allowed: !suiteWide && allowed(node, from, scope),
   });
   for (const { node, scope } of env.nodes) {
     if (node.type === 'CallExpression') inDeclaration(node, env, add, scope);
-    else inspectOptions(node.value, configKeys, add, scope);
+    else inspectOptions(node.value, configKeys, add, env, scope);
   }
   env.nodes.length = 0;
   return [...sites.values()].sort((a, b) => a.line - b.line);
@@ -272,7 +322,7 @@ export function deadlineViolations(slice = 0, slices = 1) {
     return inspectSites(file, source, load).flatMap((site) => {
       if (site.allowed) return [];
       const remaining = allowance.get(site.expression) ?? 0;
-      if (!remaining) return [`${file}:${site.line}: ${site.expression}`];
+      if (!remaining) return [`${site.file ?? file}:${site.line}: ${site.expression}`];
       allowance.set(site.expression, remaining - 1);
       return [];
     });

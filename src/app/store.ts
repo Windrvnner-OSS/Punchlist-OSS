@@ -26,7 +26,7 @@ import { observeServices, projectCapabilities } from './serviceCapabilities';
 import { releaseImportJournal, retireImportOperation, type QaStepAdmission } from './qaImportJournal';
 import { readSignInRevision } from './actions/signIn';
 import { dealRecordSnapshot } from './dealRecordSnapshot';
-import { listDealRecords, settled as settleResult } from './settled';
+import { firstDealReadFailure, listDealRecords, settled as settleResult } from './settled';
 import { changedElsewhere } from './changedElsewhere';
 import { checkRecordAfter } from './checkRecord';
 import {
@@ -1777,10 +1777,8 @@ export class Store {
     this.set({ ...this.state, dealLoad: { ...this.state.dealLoad, [dealId]: 'loading' } });
     const [qs, fs, ts, is, links] = await listDealRecords(this.services.repo, dealId);
     if (!qs.ok || !fs.ok || !ts.ok || !is.ok || !links.ok) {
-      const e = (!qs.ok && qs.error) || (!fs.ok && fs.error) || (!ts.ok && ts.error) || (!is.ok && is.error)
-        || (!links.ok && links.error) as Failure;
       this.set({ ...this.state, dealLoad: { ...this.state.dealLoad, [dealId]: 'failed' } });
-      if (e.kind === 'unreachable') this.netDown();
+      if (firstDealReadFailure([qs, fs, ts, is, links])?.kind === 'unreachable') this.netDown();
       return;
     }
     const into = dealRecordSnapshot(this.state, is.value.length > 0);

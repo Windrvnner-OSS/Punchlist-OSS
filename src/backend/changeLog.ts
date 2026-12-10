@@ -225,14 +225,7 @@ export class Combined {
       if (version) touched.add(recKey(version.kind, version.id));
     }
     if (line.index) this.takeIndex(line.index, stamp, touched);
-    if (line.purge) {
-      this.purged.add(line.purge);
-      this.listings.purgeDraftAnswers(line.purge);
-      for (const key of this.byRec.keys()) touched.add(key);
-      const purges = this.purges.get(line.purge) ?? [];
-      purges.push(line);
-      this.purges.set(line.purge, purges);
-    }
+    if (line.purge) this.takePurge(line, line.purge, touched);
     addTo(this.taken, line.pc, line.seq);
     this.noteWork(line);
     (line.audit ?? []).forEach((e, n) => {
@@ -240,15 +233,27 @@ export class Combined {
       kept.push({ e, stamp, n });
       this.audits.set(e.recordId, kept);
     });
-    // a question that changes can change its Recently deleted entry too (an import's Undo gives way to a question that
-    // stands)
+    this.touchQuestionTombstones(touched);
+    this.invalidateTouched(touched);
+    return [...touched];
+  }
+
+  private takePurge(line: Line, dealId: string, touched: Set<string>) {
+    this.purged.add(dealId);
+    this.listings.purgeDraftAnswers(dealId);
+    for (const key of this.byRec.keys()) touched.add(key);
+    const purges = this.purges.get(dealId) ?? [];
+    purges.push(line);
+    this.purges.set(dealId, purges);
+  }
+
+  // An import's Undo gives way to a question that stands, so revisit its Recently deleted entry too.
+  private touchQuestionTombstones(touched: Set<string>) {
     for (const key of [...touched]) {
       if (!key.startsWith('question/')) continue;
       const tombstone = `tombstone/${key.slice('question/'.length)}`;
       if (this.byRec.has(tombstone)) touched.add(tombstone);
     }
-    this.invalidateTouched(touched);
-    return [...touched];
   }
 
   /** A version arriving after its dependent or its retraction changes that record too. */

@@ -181,21 +181,33 @@ export class StandInService implements ModelService {
   async converse(input: ConverseInput, report?: ReportUse): Promise<Conversed> {
     if (input.tools && this.noTools) throw Object.assign(new Error('this model does not call tools'), { status: 400 });
     if (input.results?.length && this.noToolResults) throw new Error('tool results are not taken');
-    let id = input.conversation; let c = id ? this.conversations.get(id) : undefined;
-    if (id && !c) throw Object.assign(new Error(`no such conversation: ${id}`), { code: 'gone' });
-    if (!c || !id) { id = `conv_${this.conversations.size + 1}`; c = { ...(input.system ? { system: input.system } : {}), said: [] }; this.conversations.set(id, c); }
+    const { id, conversation } = this.standInConversation(input);
     const prompt = [...(input.results ?? []).map((r) => r.text), input.prompt].filter(Boolean).join('\n\n');
-    const system = c.system ? { system: c.system } : {};
+    const system = conversation.system ? { system: conversation.system } : {};
     // Keep the identity on this call while the host waits for its credential between converse and complete.
     const asked = {
       model: input.model, ...system, prompt, conversation: id, ...(input.files ? { files: input.files } : {}),
     };
     const text = await this.complete(asked, report);
-    c.said.push(prompt, text);
-    const tokens = Math.round([c.system ?? '', ...c.said].join('').length * this.tokensPerChar);
-    // the script answers in text: with tools, a reply naming one ({"tool": …}) is that tool called, and an answer ({"text": …}) is "answer" called
+    conversation.said.push(prompt, text);
+    const tokens = Math.round([conversation.system ?? '', ...conversation.said].join('').length * this.tokensPerChar);
+    // Stand-in scripts express tool calls in text.
     const call = input.tools ? callOf(text, input.tools.map((t) => t.name)) : null;
-    return { text: call ? '' : text, conversation: id, tokens, ...(call ? { calls: [{ id: `call_${++this.n}`, ...call }] } : {}) };
+    const calls = call ? { calls: [{ id: `call_${++this.n}`, ...call }] } : {};
+    return { text: call ? '' : text, conversation: id, tokens, ...calls };
+  }
+
+  private standInConversation(input: ConverseInput) {
+    if (input.conversation) {
+      const id = input.conversation;
+      const conversation = this.conversations.get(id);
+      if (!conversation) throw Object.assign(new Error(`no such conversation: ${id}`), { code: 'gone' });
+      return { id, conversation };
+    }
+    const id = `conv_${this.conversations.size + 1}`;
+    const conversation = { ...(input.system ? { system: input.system } : {}), said: [] as string[] };
+    this.conversations.set(id, conversation);
+    return { id, conversation };
   }
 }
 

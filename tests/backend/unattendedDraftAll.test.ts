@@ -4,6 +4,7 @@ import path from 'node:path';
 import { expect, onTestFinished, test, vi } from 'vitest';
 import { memFolder } from '../adapters/memFolder';
 import { nodeFolder } from '../../src/backend/nodeFolder';
+import { RequestDraft } from '../../src/app/commands/drafts';
 import { SetResponse } from '../../src/app/commands/questions';
 import { runDraftAll } from '../../src/app/actions/draftAll';
 import { composeBackend } from '../../src/backend/compose';
@@ -106,9 +107,12 @@ test('draft all protects saved responses and reaches the last eligible portfolio
   }
 }, processTimeout);
 
-test('a Draft All result survives restarting the host on the same disk folder', async () => {
+test('a restarted host reads the final portfolio question and its draft receipts from disk', async () => {
   const options = fixture();
-  const { dealId, questionId } = await seed(options);
+  const { dealId, last, questions } = await portfolio(options);
+  expect(questions).toHaveLength(2376);
+  expect(questions.filter(({ conflict }) => conflict)).toHaveLength(101);
+  const input = { dealId, questionId: last.id };
   const answer = 'The credit agreement states the conditions.';
   const sources = [{ doc: 'Credit agreement.pdf', loc: 'p. 2', docId: 'credit-agreement' }];
   const host = resultValue(await startHost({
@@ -118,19 +122,27 @@ test('a Draft All result survives restarting the host on the same disk folder', 
       return { ...hostServices(backend), ai: { ...backend.ai, draft } };
     },
   }));
+  let opId: string;
   try {
     const { store } = host.active()!;
     await store.loadDeal(dealId, { gaps: false });
-    expect(resultValue(await host.accept(() => runDraftAll(store, dealId))))
-      .toEqual([expect.objectContaining({ questionId, outcome: 'drafted' })]);
+    ({ opId } = resultValue(await host.accept(() => store.dispatch(RequestDraft, input))));
+    await store.settled(opId);
   } finally {
     await host.close();
   }
-
   const restarted = resultValue(await startHost({ ...options, storeServices: hostServices }));
   try {
-    const record = resultValue(await restarted.active()!.backend.repo.get('question', questionId));
-    expect(Question.parse(record?.envelope.data).draft).toMatchObject({ status: 'found', text: answer, sources });
+    const { repo } = restarted.active()!.backend;
+    const record = resultValue(await repo.get('question', last.id));
+    expect(Question.parse(record?.envelope.data).draft).toMatchObject({ opId, status: 'found', text: answer, sources });
+    const request = resultValue(await repo.get('op', opId));
+    expect(request?.envelope.data).toMatchObject({
+      command: 'RequestDraft', state: 'succeeded', resultRevs: { [last.id]: 2 },
+    });
+    expect(resultValue(await repo.list('op')).map(({ envelope }) => envelope.data)).toContainEqual(
+      expect.objectContaining({ command: 'ApplyDraft', state: 'succeeded', resultRevs: { [last.id]: 3 } }),
+    );
   } finally {
     await restarted.close();
   }

@@ -1511,9 +1511,21 @@ describe('the app on change files', () => {
       await store.loadDeal(dealId, { gaps: false });
       await fuzzChange(store, dealId, rnd, step, made);
     }
+    syncFuzzPeers(pcs);
+    await expectFuzzConvergence(pcs, dealId, made, run);
+  }
+
+  function syncFuzzPeers(pcs: ReturnType<typeof pcAt>[]) {
     for (let pass = 0; pass < 2; pass++) {
-      for (const left of pcs) for (const right of pcs) carry(left.shared, right.shared);
+      for (const left of pcs) {
+        for (const right of pcs) carry(left.shared, right.shared);
+      }
     }
+  }
+
+  async function expectFuzzConvergence(
+    pcs: ReturnType<typeof pcAt>[], dealId: string, made: Set<string>, run: number,
+  ) {
     const ends = [];
     for (const pc of pcs) {
       const { repo } = pc.open();

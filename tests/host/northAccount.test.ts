@@ -99,6 +99,15 @@ function firstRefreshFault(scenario: Scenario) {
   };
 }
 
+function tokenFaultOrUnrotatedReply(scenario: Scenario, jwt: string, grant: string) {
+  if (grant === 'authorization_code' ? scenario.refuseCode : scenario.refuseRefresh) {
+    return Response.json({ error: 'invalid_grant', error_description: 'test-code' }, { status: 400 });
+  }
+  if (grant === 'refresh_token' && scenario.omitRotation) {
+    return Response.json({ access_token: jwt, expires_in: scenario.lifetime });
+  }
+}
+
 function tokenEndpoint(scenario: Scenario, jwt: string, authorizationLink: () => URL) {
   const grants: string[] = [];
   let latestRefresh = '';
@@ -123,12 +132,8 @@ function tokenEndpoint(scenario: Scenario, jwt: string, authorizationLink: () =>
         if (failure) return failure;
       }
     }
-    if (grant === 'authorization_code' ? scenario.refuseCode : scenario.refuseRefresh) {
-      return Response.json({ error: 'invalid_grant', error_description: 'test-code' }, { status: 400 });
-    }
-    if (grant === 'refresh_token' && scenario.omitRotation) {
-      return Response.json({ access_token: jwt, expires_in: scenario.lifetime });
-    }
+    const reply = tokenFaultOrUnrotatedReply(scenario, jwt, grant);
+    if (reply) return reply;
     latestRefresh = `refresh-${grants.length}`;
     return Response.json({
       access_token: jwt, refresh_token: latestRefresh, expires_in: scenario.lifetime,

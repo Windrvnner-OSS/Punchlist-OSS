@@ -54,6 +54,37 @@ it('checks explicit deadlines even when a test uses a named callback or a Vitest
   ]);
 });
 
+it('checks deadlines through destructured Vitest declarations and modifiers', () => {
+  const source = [
+    'import * as vitest from "vitest";',
+    'const { test: it2, vi: { setConfig } } = vitest;',
+    'const { skipIf } = it2;',
+    'it2("alias", () => {}, 30_000);',
+    'skipIf(false)("conditional", { timeout: 40_000 }, () => {});',
+    'setConfig({ testTimeout: 50_000 });',
+    'function unrelated({ test: it2 }) { it2("not Vitest", () => {}, 60_000); }',
+  ].join('\n');
+  expect(testDeadlineSites('destructured.test.ts', source)).toEqual([
+    { line: 4, expression: '30_000', allowed: false },
+    { line: 5, expression: '40_000', allowed: false },
+    { line: 6, expression: '50_000', allowed: false },
+  ]);
+});
+
+it('checks deadlines supplied by imported test options', () => {
+  const source = [
+    'import { options } from "./options";',
+    'test("imported options", options, () => {});',
+  ].join('\n');
+  const modules = new Map([
+    ['tests/options.ts', 'export { budget as options } from "./budgets";'],
+    ['tests/budgets.ts', 'export const budget = { timeout: 120_000 };'],
+  ]);
+  expect(testDeadlineSites('tests/sample.test.ts', source, (file: string) => modules.get(file))).toEqual([
+    { line: 1, file: 'tests/budgets.ts', expression: '120_000', allowed: false },
+  ]);
+});
+
 it('rejects suite timeouts inherited by every test in the suite', () => {
   const source = 'describe("group", { timeout: 30_000 }, () => test("example", () => {}));';
   expect(testDeadlineSites('suite.test.ts', source)).toEqual([
