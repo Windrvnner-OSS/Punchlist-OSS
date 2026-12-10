@@ -6,6 +6,7 @@ import { expect, it, vi } from 'vitest';
 import { PendingSaves } from '../../src/backend/pendingSaves';
 import { publishedName } from '../../src/backend/sealedSave';
 import { SharedFolderAdapter } from '../../src/backend/sharedFolderAdapter';
+import { processTimeout } from '../deadlines';
 import { failure, fixture, holdSharedStage, save } from './sharedFolderAdapterKit';
 
 it.each(['EPERM', 'EACCES', 'EIO'])('uses an exclusive copy when linking fails with %s', (code) => {
@@ -297,6 +298,8 @@ it.each(Object.entries(recoveryExits) as [RecoveryCase, (typeof recoveryExits)[R
       replayRead.mockRestore();
     }
   },
+  // Each case writes real files twice (poll and Check now): slower than the default on a loaded Windows disk.
+  processTimeout,
 );
 
 it('requires flush proof if an exact target appears during a Windows pending retry', () => {
