@@ -198,7 +198,8 @@ export function northService(o: NorthOptions): NorthService {
       if (credentialRefused(reply.status)) {
         dropBody(reply);
         o.token.refused(token);
-        return { kind: 'renew' };
+        const error = new ModelError(`HTTP ${reply.status}: credential refused`, undefined, { status: reply.status });
+        return { kind: 'renew', error };
       }
       const e = await failure(reply, init.signal, token);
       const classified = classify({

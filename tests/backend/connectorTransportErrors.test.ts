@@ -65,10 +65,10 @@ describe('cloud transport diagnostics', () => {
 
   it('keeps nested classified causes without keeping echoed credentials or arbitrary fields', async () => {
     const socket = Object.assign(new Error(`socket detail: ${sentinel}\n診断`), {
-      code: 'EIO', provider: 'test-provider', model: 'small-model', token: sentinel,
+      code: 'EIO', provider: 'test-provider', model: sentinel, token: sentinel, stopCut: true,
     });
     const transport = Object.assign(new Error(`transport detail: ${sentinel}`, { cause: socket }), {
-      code: 'ERR_TEST_TRANSPORT', status: 502,
+      code: 'ERR_TEST_TRANSPORT', status: 502, model: { token: sentinel },
     });
     const service = cloud(async () => { throw transport; });
     const error = await service.complete(question).catch((thrown: unknown) => thrown);
@@ -76,10 +76,12 @@ describe('cloud transport diagnostics', () => {
       code: 'unreachable',
       cause: {
         message: 'transport detail: ***', code: 'ERR_TEST_TRANSPORT', status: 502,
-        cause: { message: 'socket detail: ***\n診断', code: 'EIO', provider: 'test-provider', model: 'small-model' },
+        cause: {
+          message: 'socket detail: ***\n診断', code: 'EIO', provider: 'test-provider', model: '***', stopCut: true,
+        },
       },
     });
-    expect(errorChainTextWithModel(error)).toMatch(/^test-provider \(small-model\): /);
+    expect(errorChainTextWithModel(error)).toMatch(/^test-provider \(\*\*\*\): /);
     for (const rendered of [errorChainText(error), errorChainTextWithModel(error), inspect(error, { depth: null })]) {
       expect(rendered).not.toContain(sentinel);
     }

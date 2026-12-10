@@ -1,5 +1,5 @@
 /** Claude Messages on Bedrock Runtime and Vertex publisher models. */
-import { expected, withoutSecrets } from '../domain/errors';
+import { copiedFields, expected, withoutSecrets } from '../domain/errors';
 import { errorText } from '../domain/result';
 import aws4 from 'aws4';
 import type Anthropic from '@anthropic-ai/sdk';
@@ -132,17 +132,15 @@ async function readReply(
 /** A transport error may echo credentials in any cause. Keep only redacted text and classification. */
 function redactedCause(error: unknown, secrets: string[], seen = new Set<unknown>()): Error {
   seen.add(error);
-  const fields = error as { cause?: unknown; code?: unknown; status?: unknown; provider?: unknown; model?: unknown };
-  const cause = fields?.cause;
+  const cause = (error as { cause?: unknown } | null | undefined)?.cause;
   const nested = cause !== undefined && !seen.has(cause) ? { cause: redactedCause(cause, secrets, seen) } : undefined;
   const clean = new Error(withoutSecrets(errorText(error), secrets), nested);
-  const { code, status, provider, model } = fields ?? {};
-  return Object.assign(clean, {
-    ...(typeof code === 'string' ? { code: withoutSecrets(code, secrets) } : {}),
-    ...(typeof status === 'number' ? { status } : {}),
-    ...(typeof provider === 'string' ? { provider: withoutSecrets(provider, secrets) } : {}),
-    ...(typeof model === 'string' ? { model: withoutSecrets(model, secrets) } : {}),
-  });
+  for (const [key, value] of Object.entries(copiedFields(error))) {
+    if (typeof value === 'string') Object.assign(clean, { [key]: withoutSecrets(value, secrets) });
+    // Runtime errors can carry objects even where the known fields are typed as scalars.
+    if (typeof value === 'number' || typeof value === 'boolean') Object.assign(clean, { [key]: value });
+  }
+  return clean;
 }
 
 /** A response's text, and the error that stopped the optional text of a refusal from being read. */
@@ -170,13 +168,14 @@ async function request<T>(o: CloudClaudeOptions, model: string, payload: object,
     const dropped = trouble === undefined ? undefined : withoutSecrets(causeOf(trouble), secrets);
     if (!reply) return { kind: 'drop', error: unreachableError(`${SERVICE} could not be reached.`, dropped) };
     if (reply.ok) return { kind: 'done', value: readJsonBody<T>(raw, secrets) };
-    if (refused(o.route.provider, reply, raw)) {
-      o.key.refused(credential.token);
-      return { kind: 'renew', reset: true };
-    }
     const unread = dropped === undefined ? '' : `(its text could not be read: ${dropped})`;
     const said = withoutSecrets(raw || (reply.headers.get('x-amzn-errortype') ?? '') || unread, secrets);
     const text = `${SERVICE} said ${reply.status}: ${said}`;
+    if (refused(o.route.provider, reply, raw)) {
+      o.key.refused(credential.token);
+      const error = new ModelError(text, said, { status: reply.status });
+      return { kind: 'renew', error, reset: true };
+    }
     const envelope = errorEnvelope(raw);
     const providerCode = o.route.provider === 'bedrock'
       ? bedrockErrorCode(reply.headers.get('x-amzn-errortype') ?? envelope?.__type ?? envelope?.code)

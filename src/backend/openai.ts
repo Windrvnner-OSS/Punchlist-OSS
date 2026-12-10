@@ -75,7 +75,7 @@ type Reply = Pick<Response, 'ok' | 'status'> & {
 };
 type Attempt =
   | { kind: 'reply'; reply: Reply }
-  | { kind: 'signedOut' }
+  | { kind: 'signedOut'; error: Error }
   | {
     kind: 'retry';
     problem: string;
@@ -122,7 +122,7 @@ export function openAiService(o: OpenAiOptions): ModelService {
         }
         case 'signedOut':
           if (typeof o.key !== 'string') o.key.refused(token);
-          return { kind: 'renew' };
+          return { kind: 'renew', error: attempt.error };
         case 'retry': {
           const { status, providerCode, retryAfterMs: after } = attempt;
           const error = unreachableError(attempt.problem, attempt.cause, { status, providerCode, retryAfterMs: after });
@@ -158,7 +158,8 @@ export function openAiService(o: OpenAiOptions): ModelService {
     const { status, ok } = response;
     if (credentialRefused(status) && typeof o.key !== 'string') {
       dropBody(response);
-      return { kind: 'signedOut' };
+      const error = new ModelError(`HTTP ${status}: credential refused`, undefined, { status });
+      return { kind: 'signedOut', error };
     }
     const planned = o.route === 'chatgpt'
       ? await planAttempt(response, path === '/responses', signal, report, token) : undefined;

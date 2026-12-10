@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { ModelError } from '../../src/backend/modelError';
 import { busy, readJsonBody, retryDelayMs, retrying, shouldRetry, unreachableError } from '../../src/backend/requestRetry';
 import { retrier } from '../../src/backend/retry';
-import { installErrorNotes } from '../../src/ports/errorNotes';
+import { installErrorNotes, type ErrorNote } from '../../src/ports/errorNotes';
 
 describe('connector retry policy', () => {
   const now = Date.UTC(2026, 0, 1);
@@ -52,6 +52,47 @@ it('jitter shortens only backoff and preserves separate drop and busy budgets', 
   });
   expect(result).toBe('ready');
   expect(waits).toEqual([875, 1800, 1750]);
+});
+
+it.each([
+  ['busy', 503],
+  ['drop', 529],
+  ['renew', 503],
+] as const)('records a %s attempt with its HTTP %i diagnostic before success', async (kind, status) => {
+  const notes: ErrorNote[] = [];
+  installErrorNotes((note) => notes.push(note));
+  try {
+    const body = 'Provider diagnostic: temporarily unavailable\nPlease try again.';
+    const reply = new Response(body, { status });
+    const error = new ModelError(`HTTP ${reply.status}`, await reply.text(), { status });
+    const outcomes = [{ kind, error }, { kind: 'done', value: 'ready' }] as const;
+    let index = 0;
+    await expect(retrying(async () => outcomes[index++], {
+      tries: 1, firstMs: 0, wait: async () => undefined,
+    })).resolves.toBe('ready');
+    expect(notes).toEqual([
+      { what: 'retrying a model request', text: expect.stringContaining(body) },
+    ]);
+  } finally {
+    installErrorNotes(undefined);
+  }
+});
+
+it('passes the terminal error to the caller without recording it again', async () => {
+  const notes: ErrorNote[] = [];
+  installErrorNotes((note) => notes.push(note));
+  try {
+    const first = new Error('first failure');
+    const last = new Error('last failure');
+    const errors = [first, last];
+    let index = 0;
+    await expect(retrying(async () => ({ kind: 'busy', error: errors[index++] }), {
+      tries: 1, firstMs: 0, wait: async () => undefined,
+    })).rejects.toBe(last);
+    expect(notes).toEqual([{ what: 'retrying a model request', text: 'first failure' }]);
+  } finally {
+    installErrorNotes(undefined);
+  }
 });
 
 it('keeps a successful HTML response whole and lets the outer policy retry it', async () => {
