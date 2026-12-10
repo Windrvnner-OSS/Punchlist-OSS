@@ -228,3 +228,62 @@ describe('a copied install reusing a pending sequence (#112)', () => {
     await restarted.close();
   });
 });
+
+function warmChangeFile() {
+  const local = new Mem();
+  const shared = new Mem();
+  const lines = Array.from({ length: 2000 }, (_, index) => JSON.stringify(recordLine(index + 1)) + '\n');
+  const original = lines.join('');
+  local.write(file, original);
+  shared.write(file, original);
+  const changes = new LocalChanges(local, 'office');
+  const read = vi.spyOn(shared, 'read');
+  changes.heal(shared, file);
+  expect(read).toHaveBeenCalledExactlyOnceWith(file);
+  read.mockClear();
+  changes.heal(shared, file);
+  expect(read).not.toHaveBeenCalled();
+  return { changes, shared, local, lines, original, read };
+}
+
+describe('change file heal with a warm comparison hint', () => {
+  it.each(['same-size replacement', 'lost line', 'torn tail'] as const)('repairs a %s', (fault) => {
+    const { changes, shared, lines, original, read } = warmChangeFile();
+    const missing = lines[999];
+    let repair = missing;
+    if (fault === 'same-size replacement') {
+      lines[999] = missing.replace('Confirm', 'Replace');
+    } else if (fault === 'lost line') {
+      lines.splice(999, 1);
+    } else {
+      repair = ' (incomplete append)\n' + lines[1999];
+      lines[1999] = lines[1999].trimEnd();
+    }
+    const damaged = lines.join('');
+    if (fault === 'same-size replacement') {
+      expect(damaged.length).toBe(original.length);
+    }
+
+    shared.files.set(file, damaged);
+    changes.heal(shared, file);
+    expect(read).toHaveBeenCalledExactlyOnceWith(file);
+    expect(shared.files.get(file)).toBe(damaged + repair);
+  });
+
+  it('does not reread the shared copy to compare after each healthy append', () => {
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.now());
+    try {
+      const { changes, shared, local, original, read } = warmChangeFile();
+      const appended = Array.from({ length: 100 }, (_, index) => JSON.stringify(recordLine(2001 + index)) + '\n');
+      for (const line of appended) {
+        expect(changes.appendShared(shared, file, line, () => false).ok).toBe(true);
+        changes.heal(shared, file);
+      }
+      expect(read).not.toHaveBeenCalled();
+      expect(shared.files.get(file)).toBe(original + appended.join(''));
+      expect(local.files.get(file)).toBe(shared.files.get(file));
+    } finally {
+      clock.mockRestore();
+    }
+  });
+});

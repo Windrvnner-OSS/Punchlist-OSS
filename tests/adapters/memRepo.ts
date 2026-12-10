@@ -3,7 +3,68 @@
 import { LogRepository, type Folder, type LogRepositoryOptions } from '../../src/backend/logRepository';
 import { OtherPC } from './otherPC';
 
-export class Mem implements Folder { files = new Map<string, string>(); list() { return [...this.files.keys()]; } size(n: string) { return this.files.get(n)?.length ?? -1; } read(n: string) { return this.files.get(n) ?? null; } append(n: string, t: string) { this.files.set(n, (this.files.get(n) ?? '') + t); } write(n: string, t: string) { this.files.set(n, t); } }
+class StampedFiles extends Map<string, string> {
+  readonly #stamps = new Map<string, number>();
+  #last = 0;
+
+  modifiedAt(name: string): number {
+    return this.#stamps.get(name) ?? 0;
+  }
+
+  override set(name: string, text: string): this {
+    // Like a disk's sub-millisecond times, successive stamps distinguish writes in the same millisecond.
+    this.#last = Math.max(Date.now(), this.#last + 1);
+    this.#stamps.set(name, this.#last);
+    return super.set(name, text);
+  }
+
+  override delete(name: string): boolean {
+    this.#stamps.delete(name);
+    return super.delete(name);
+  }
+
+  override clear(): void {
+    // Forget the files, not the clock, so recreating a file cannot revive an old comparison hint.
+    this.#stamps.clear();
+    super.clear();
+  }
+}
+
+export class Mem implements Folder {
+  readonly files = new StampedFiles();
+
+  list() {
+    return [...this.files.keys()];
+  }
+
+  size(name: string) {
+    return this.files.get(name)?.length ?? -1;
+  }
+
+  read(name: string) {
+    return this.files.get(name) ?? null;
+  }
+
+  modifiedAt(name: string) {
+    return this.files.modifiedAt(name);
+  }
+
+  append(name: string, text: string) {
+    this.files.set(name, (this.files.get(name) ?? '') + text);
+  }
+
+  write(name: string, text: string) {
+    this.files.set(name, text);
+  }
+
+  copy() {
+    const copy = new Mem();
+    for (const [name, text] of this.files) {
+      copy.files.set(name, text);
+    }
+    return copy;
+  }
+}
 
 /** A PC's store. Give `shared` to put a second PC on the same shared folder, and `shared` and `local` to start the same install again. */
 export function memRepo(clock?: () => string, o: Partial<LogRepositoryOptions> = {}) {
