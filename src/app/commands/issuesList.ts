@@ -71,13 +71,13 @@ function pointId(
 /** The finding a new point makes. It keeps the repeat count behind its id (#1608). */
 function madeFinding(
   made: { id: string; repeat: number },
-  from: { dealId: string; mark: ListPoint; p: { title: string; workstream: string }; at: string;
+  from: { dealId: string; mark: ListPoint; point: { title: string; workstream: string }; at: string;
     ctx: { at: string; actor: string } },
 ) {
-  const { dealId, mark, p, at, ctx } = from;
+  const { dealId, mark, point, at, ctx } = from;
   return Finding.parse({
-    id: made.id, dealId, rev: 0, createdAt: ctx.at, updatedAt: ctx.at, title: p.title,
-    workstream: p.workstream, raisedAt: at, body: [mark.text], origin: 'human', raisedBy: ctx.actor,
+    id: made.id, dealId, rev: 0, createdAt: ctx.at, updatedAt: ctx.at, title: point.title,
+    workstream: point.workstream, raisedAt: at, body: [mark.text], origin: 'human', raisedBy: ctx.actor,
     onLists: [{ ...mark, createdRepeat: made.repeat }], aiTitle: true, aiWorkstream: true,
   });
 }
@@ -127,7 +127,7 @@ export const ImportIssuesList = define({
       }
       // a new finding. All are raised at the same moment, a millisecond apart, so that the list, newest first, keeps the list's order
       const at = new Date(Date.parse(ctx.at) - k).toISOString();
-      const f = madeFinding(pointId(state, d.id, mark, work), { dealId: d.id, mark, p, at, ctx });
+      const f = madeFinding(pointId(state, d.id, mark, work), { dealId: d.id, mark, point: p, at, ctx });
       const fid = f.id;
       const chk = checkFinding(f);
       if (!chk.ok) return chk;
