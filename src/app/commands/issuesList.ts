@@ -336,12 +336,13 @@ export const RestoreIssuesList = define({
  */
 /** whether the finding's id is the one its first point gives: the list made it. Kept per record, as the ids are hashes */
 const madeOf = new WeakMap<Finding, boolean>();
-const madeBy = (f: Finding) => {
-  const cached = madeOf.get(f);
+const madeBy = (finding: Finding) => {
+  const cached = madeOf.get(finding);
   if (cached !== undefined) return cached;
-  const m = f.onLists![0];
-  const own = m.createdRepeat !== undefined && pointIdAt(f.dealId, m, m.createdRepeat) === f.id;
-  madeOf.set(f, own);
+  const mark = finding.onLists![0];
+  const own = mark.createdRepeat !== undefined
+    && pointIdAt(finding.dealId, mark, mark.createdRepeat) === finding.id;
+  madeOf.set(finding, own);
   return own;
 };
 const asMade = (f: Finding) => f.updatedAt === f.createdAt && f.aiTitle === true && f.aiWorkstream === true
