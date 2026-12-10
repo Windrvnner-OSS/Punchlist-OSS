@@ -71,7 +71,7 @@ const xmlEntities: Readonly<Record<string, string>> = {
 
 function embeddedBase64(bytes: Buffer, offset: number): string {
   const aligned = offset === 0 ? bytes : Buffer.concat([Buffer.alloc(offset), bytes]);
-  // Keep only six-bit characters made entirely from secret bits.
+  // Keep only six-bit characters made entirely from secret bits (floor: the last one differs once more bytes follow).
   const first = Math.ceil(offset * 8 / 6);
   const end = Math.floor(aligned.length * 8 / 6);
   return aligned.toString('base64').slice(first, end);
@@ -89,6 +89,7 @@ function secretForms(secret: string): string[] {
     secret,
     encodeURIComponent(secret),
     JSON.stringify(secret).slice(1, -1),
+    // #2140: a form under 4 characters would mask ordinary words, so it is not looked for.
     ...encodedForms.filter((form) => form.length >= 4),
   ];
 }
