@@ -3,6 +3,7 @@ import { ModelError } from '../../src/backend/modelError';
 import {
   busy, readJsonBody, refusedCredential, retryDelayMs, retrying, shouldRetry, unreachableError,
 } from '../../src/backend/requestRetry';
+import { auditScale } from '../fixtures/auditScale';
 import { retrier } from '../../src/backend/retry';
 import { installErrorNotes, type ErrorNote } from '../../src/ports/errorNotes';
 
@@ -123,12 +124,36 @@ it.each([undefined, 200, 400, 401, 403, 407, 428, 430, 499])('does not classify 
 });
 
 describe('a refused credential keeps the provider words', () => {
+  it('records why an open body could not be read when the request is cut', async () => {
+    const stop = new AbortController();
+    const body = new TransformStream<Uint8Array>();
+    let cause: unknown;
+    const reading = refusedCredential(new Response(body.readable, { status: 401 }), [], stop.signal);
+    const recorded = reading.then((error) => { cause = error.cause; });
+    stop.abort(new Error('request deadline'));
+    try {
+      await vi.waitFor(() => expect(cause).toMatchObject({
+        message: '(the reply could not be read: request deadline)',
+      }));
+    } finally {
+      await body.writable.close();
+      await recorded;
+    }
+  });
+
+  it('keeps a whitespace-only body as the cause', async () => {
+    const error = await refusedCredential(new Response(' \n', { status: 401 }), []);
+    expect(error.cause).toMatchObject({ message: ' \n' });
+  });
+
   it('keeps the redacted body as the cause in 2,400 refusals, and says why an unread body is missing', async () => {
-    for (let index = 0; index < 2400; index++) {
-      const body = `Provider says token expired at diagnostic-${index} for secret-${index % 7}`;
+    for (const index of auditScale((index) => index)) {
+      const body = `  Provider says token expired at diagnostic-${index} for secret-${index % 7}\n`;
       const error = await refusedCredential(new Response(body, { status: 401 }), [`secret-${index % 7}`]);
       expect(error.message).toBe('HTTP 401: credential refused');
-      expect((error.cause as Error).message).toBe(`Provider says token expired at diagnostic-${index} for ***`);
+      expect((error.cause as Error).message).toBe(
+        `  Provider says token expired at diagnostic-${index} for ***\n`,
+      );
     }
     const stream = new ReadableStream({ pull: (controller) => controller.error(new Error('socket hung up')) });
     const unreadable = new Response(stream, { status: 403 });

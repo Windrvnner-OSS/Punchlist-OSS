@@ -5,6 +5,7 @@ import { ModelError, type ModelErrorFields } from './modelError';
 import { noteRequestRetry, type RequestIdentity } from './requestDiagnostics';
 import { doubled } from './retry';
 import { retryWaitFor } from './sleep';
+import { untilStopped } from './stopped';
 
 /**
  * A service that could not be reached, or stopped answering: it says so with `code: 'unreachable'` and keeps what the
@@ -63,13 +64,12 @@ export const credentialRefused = (status: number): boolean => status === 401;
 export const permissionDenied = (status: number): boolean => status === 403;
 
 /** A permission denial is known even when its optional details cannot be read (#1886). */
-export async function readTextKeepingDenial(reply: Response): Promise<string> {
-  try {
-    return await reply.text();
-  } catch (error) {
-    if (permissionDenied(reply.status)) return unreadBody(error);
-    throw error;
-  }
+export function readTextKeepingDenial(reply: Response): Promise<string> {
+  return permissionDenied(reply.status) ? readRefusalText(reply) : reply.text();
+}
+
+function readRefusalText(reply: Response, signal?: AbortSignal): Promise<string> {
+  return untilStopped(reply.text().catch(unreadBody), signal, unreadBody);
 }
 
 /** What stands in a refusal's text when its body could not be read: the reason, so the error still carries it. */
@@ -79,9 +79,11 @@ export const unreadBody = (error: unknown): string => `(the reply could not be r
  * A refused credential, with what the provider's reply said (redacted) as its cause. The call is retried after a new
  * sign-in, so the words are kept with the refusal, never dropped (#2039). An unreadable body says why.
  */
-export async function refusedCredential(reply: Response, secrets: string[]): Promise<ModelError> {
-  const text = await reply.text().catch(unreadBody);
-  const said = withoutSecrets(text, secrets).trim();
+export async function refusedCredential(
+  reply: Response, secrets: string[], signal?: AbortSignal,
+): Promise<ModelError> {
+  const text = await readRefusalText(reply, signal);
+  const said = withoutSecrets(text, secrets);
   return new ModelError(`HTTP ${reply.status}: credential refused`, said ? new Error(said) : undefined, {
     status: reply.status,
   });
@@ -124,7 +126,7 @@ export function retryDroppedRequest(error: unknown, method: string, inference = 
 
 export type RetryAttempt<T> =
   | { kind: 'done'; value: T }
-  | { kind: 'renew'; error: Error; reset?: boolean; secrets?: string[] }
+  | { kind: 'renew'; error: Error | Promise<Error>; reset?: boolean; secrets?: string[] }
   | { kind: 'busy' | 'drop'; error: Error; after?: number; secrets?: string[] };
 
 interface RequestRetries extends RequestIdentity {
@@ -147,7 +149,10 @@ export async function retrying<T>(attempt: () => Promise<RetryAttempt<T>>, optio
     const result = await attempt();
     if (result.kind === 'done') return result.value;
     if (result.kind === 'renew') {
-      noteRequestRetry(result.error, options, result.secrets);
+      const record = (error: unknown) => noteRequestRetry(error, options, result.secrets);
+      // A 401 is enough to renew. Reading its diagnostic must not hold up the next attempt (#2039).
+      if (result.error instanceof Promise) void result.error.then(record, record);
+      else record(result.error);
       if (result.reset) tries = 0;
       continue;
     }
