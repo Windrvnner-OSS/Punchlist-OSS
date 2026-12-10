@@ -143,8 +143,9 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   heading is missing or a moved heading cannot be identified. Retained cells in unnamed columns stay in the archive (#282).
 - Decision: A Q&A log update first archives the file it replaces and never deletes anything else.
   It preserves the original at a recoverable name until a dated archive is verified and publication is attempted.
-  A save cleans up only working copies it still owns with bytes it can verify.
-  A refused save that restores the unchanged live workbook creates no dated archive (#278).
+  It keeps the moved-aside workbook. A refused save that restores the unchanged live workbook creates no dated
+  archive. Failed copies and unused archives are isolated and retained because a peer can still have them open
+  (#278).
   A log open elsewhere is retried every `timings.logRetryEvery` (default 30 seconds), up to `limits.logRetries`
   times (default 40, 20 minutes). A retry reports who has it open only when the lock file does.
 - The linked Q&A log is polled and app edits settle on the `timings.logRetryEvery` interval (30 seconds by default).
@@ -539,7 +540,8 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   (#1119).
 - Decision: Damaged local app data is set aside in a named copy. The CLI reports its path and cause on the command's
   stderr. The host reports them through `punchlist failures`, or on stderr if the log is unavailable. A read or
-  set-aside refusal leaves the saved file in place (#1739).
+  set-aside refusal leaves or restores the saved file. If restoration is also refused, its recovery copy
+  is reported and the live name is not treated as missing data (#1739).
 - A damaged undo journal (each PC's record of its actions, used for Undo and to recover interrupted work) is set aside, and its complete entries are still offered.
 - `discard` asks before discarding an interrupted operation and names that operation (#1055).
 - A deal's analysis is split between the PCs that have the deal open, in rounds (a round is one shared run of checks on the deal, split into pieces of work) that any PC can take over. A requested check that an abandoned round doesn't cover writes that round off.

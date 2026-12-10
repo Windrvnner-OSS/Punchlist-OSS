@@ -211,3 +211,18 @@ it('names the folder placements file when saving is refused', () => {
   }));
   expect(files.read('folders.json')).toBeNull();
 });
+
+it('does not fall back to the remote root while the local placement awaits recovery', async () => {
+  const root = tmp();
+  const files = nodeFolder(root);
+  const recovery = 'folders.json.recovered-a6599631-4094-4fd5-9fe9-ffe4309297b1';
+  const remote = path.join(root, 'remote');
+  const local = path.join(root, 'local');
+  files.write(recovery, JSON.stringify({ deal: { [remote]: local } }));
+  const placement = folderPlacement({
+    local: files, folders: async () => [remote], here: () => false, same: () => true,
+  });
+  expect(() => placement.localOf('deal', remote)).toThrow(recovery);
+  await expect(placement.placeFolders([{ dealId: 'deal', folder: remote, local }])).rejects.toThrow(recovery);
+  expect(files.list()).toEqual([recovery]);
+});

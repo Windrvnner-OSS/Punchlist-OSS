@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { atOrInside, cleanupPath, cleanupPaths, overlapsCleanup } from './cleanupPaths';
 import { processRunning } from './processIdentity';
+import { isRetainedStagingFolder } from './temporaryFile.mjs';
 
 /**
  * A working file the app made beside its target: `<name>.<pid>-<uuid>.tmp` or `.part` (`temporaryFile.mjs`). The uuid
@@ -52,7 +53,7 @@ class Sweep {
   }
 
   async visit(folder: string, levels: number): Promise<void> {
-    if (this.skip.some((root) => atOrInside(folder, root))) return;
+    if (isRetainedStagingFolder(path.basename(folder)) || this.skip.some((root) => atOrInside(folder, root))) return;
     let entries: fs.Dirent[];
     try {
       entries = await fs.promises.readdir(folder, { withFileTypes: true });

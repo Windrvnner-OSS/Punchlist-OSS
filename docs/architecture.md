@@ -492,7 +492,9 @@ It keeps an ID for each shared folder (`install.json`, with a second copy), and 
 Saved preferences, folder placements and rules, profile, account sign-in and deal selection use the local-data
 recovery boundary. A damaged file moves to a named copy before defaults can be saved. The CLI reports the copy's
 path and decoder cause on the command's stderr. The host reports them through `punchlist failures`, or on stderr
-if the log is unavailable. A refused read or move does not authorize a default write.
+if the log is unavailable. If inspection or naming the backup fails after the move, recovery restores the
+original name without replacing a peer. If the disk also refuses restoration, later reads report the retained
+copy instead of treating the missing live name as permission to save defaults.
 A confirmed folder placement is saved before its derived search rule. A rule write refusal is reported in the
 failure log, and folder search can learn the rule again from the saved placement.
 
@@ -541,6 +543,7 @@ The local Undo journal and its receipt recovery are in `operationJournal.ts`.
   whole. A working file or staging folder carries the pid of the process that made it, and when the backend starts
   `src/backend/startSweep.ts` removes those whose process is gone from this PC's folders and the temp folder.
   Startup cleanup never removes the team folder, anything inside it, or an ancestor of it (#2156).
+  Staging that can hold the only complete copy of a failed export or Q&A publication is excluded from the sweep.
   A leftover that cannot be removed is written to the failure log.
 - **A copied install is detected**, and it stops writing.
 - At startup, the app reads the list of deals first and each deal's files in the background. A deal that a person opens moves to the front of the queue.
@@ -893,12 +896,18 @@ A deal's checklist is made up of its own item records, linked to the findings an
   location and selected columns. An update reads the log as it is, works out the cells to change
   (`src/domain/logWrite.ts`), and writes them into a copy (`src/backend/spreadsheets.ts`). It checks that only those
   cells changed, moves the live file to a recoverable working name, verifies a dated copy of the replaced bytes,
-  and claims the live name without replacing another writer's file (`src/backend/qaLogFolder.ts`). A save cleans up
-  only its own unchanged working copies. It checks the dated archive again before removing the moved-aside workbook.
-  If the archive changes during that check, the moved-aside workbook stays recoverable. Earlier recovery workbooks
-  and dated archives are never deleted by a later save. A refused publication that restores the original leaves no
-  dated copy. An edit saved just before the move is merged back cell by cell (`src/domain/keptMerge.ts`), with its
-  rows lined up by the import's exact lookup (`src/domain/qaMatch.ts`).
+  and claims the live name without replacing another writer's file (`src/backend/qaLogFolder.ts`). A save removes
+  only files it created in private staging. It keeps the moved-aside workbook with a record of which dated archive
+  holds its bytes. After a refused publication, if the unchanged workbook is restored, the unused archive is
+  moved out of the dated namespace. Files isolated from a shared name are kept because a peer may still be
+  writing through an open handle. A peer replacement caught by isolation is restored without replacing another
+  file or reported at its retained path. Before a linkless write, a shared receipt records the complete
+  workbook hashes. The receipt is placed whole before the write begins. Readers check it against the bytes they
+  read so a partial workbook is not treated as live, even after a restart. If receipt settlement fails, the save
+  reports the error and keeps the full recovery copy. A different live file that cannot be a prefix of that verified
+  copy remains readable. Reading the complete publication can settle its receipt when the share allows it.
+  An edit saved just before the move is merged back cell by cell
+  (`src/domain/keptMerge.ts`), with its rows lined up by the import's exact lookup (`src/domain/qaMatch.ts`).
   The linked-log lookup also recognizes the last-written wording and sender and the workbook's own row number. The
   update and `log` list unmatched workbook rows (excluding spacers) and matched rows with a status, priority, or
   response the app cannot hold.

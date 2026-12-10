@@ -280,6 +280,7 @@ test.each(['next write', 'restart'] as const)('hosted Undo recovers both receipt
     inverseId = undone.opId;
     expect(fault.refusals()).toBeGreaterThan(0);
     if (recovery === 'next write') expect(diskOperation(file, originalId).undoneBy).toBe(inverseId);
+    else expect(diskOperation(file, originalId).undoneBy).toBeUndefined();
   } finally {
     try {
       await host.close();
@@ -306,11 +307,18 @@ function diskOperation(file: string, opId: string) {
   return Operation.parse(JSON.parse(fs.readFileSync(file, 'utf8'))[`dil/1/op/${opId}`].data);
 }
 
+function isUndoJournalWrite(target: string, file: string): boolean {
+  const directory = path.dirname(target);
+  return path.dirname(directory) === path.dirname(file)
+    && path.basename(directory).startsWith('punchlist-staging-')
+    && path.basename(target).startsWith(`${path.basename(file)}.`);
+}
+
 function refuseUndoReceipts(file: string, originalId: string, persistent: boolean) {
   const write = fs.writeFileSync;
   let refused = 0;
   const spy = vi.spyOn(fs, 'writeFileSync').mockImplementation((target, data, options) => {
-    if (typeof target === 'string' && target.startsWith(`${file}.`) && (persistent || !refused)) {
+    if (typeof target === 'string' && isUndoJournalWrite(target, file) && (persistent || !refused)) {
       const records = JSON.parse(String(data)) as Record<string, { data: Operation }>;
       const original = records[`dil/1/op/${originalId}`]?.data;
       const settledUndo = Object.values(records).some(({ data }) =>
