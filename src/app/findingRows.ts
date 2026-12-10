@@ -1,7 +1,7 @@
 /** The Findings list as data: the rows a filter lists in finding order, their marks, and the status counts. */
 import type { Finding } from '../domain/model';
 import { askedLinks, type AskedQuestion } from './asking';
-import { findingItem, findingListed, groupedFindings, type State } from './state';
+import { findingItem, findingListed, listedFindings, type State } from './state';
 
 type FindingFilterState = State['ui']['findingFilter'];
 
@@ -38,7 +38,7 @@ function statusCounts(findings: Finding[]): FindingStatusCounts {
 /** Filtered findings by workstream, with updates first, and the deal's status counts. */
 export function findingRows(state: State, dealId: string, filter: FindingFilter) {
   const { workstream = '', reviewed = '', status = 'all' } = filter;
-  const apart = groupedFindings(state, dealId).findings.filter((finding) => (
+  const apart = listedFindings(state, dealId).filter((finding) => (
     findingListed(state, finding, { status: 'all', workstream, reviewed })
   ));
   const asked = askedLinks(state, dealId);
@@ -48,5 +48,5 @@ export function findingRows(state: State, dealId: string, filter: FindingFilter)
       ...findingWithAsked(state, finding, asked),
       marks: { versions: state.conflicts[finding.id]?.versions.length ?? 0 },
     }));
-  return { rows, counts: statusCounts(groupedFindings(state, dealId).findings) };
+  return { rows, counts: statusCounts(listedFindings(state, dealId)) };
 }

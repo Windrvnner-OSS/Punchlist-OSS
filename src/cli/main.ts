@@ -197,7 +197,7 @@ function unknownToCommand(deps: Deps, row: TypedRow, error: Failure): Result<Par
 
 /**
  * The row the typed words name, reading flags leniently with the given booleans. A flag before the command may be a
- * boolean for one command and a valued filter for another (`--reviewed yes export findings`), so the caller tries
+ * boolean for one command and take a value for another, so the caller tries
  * the booleans of every command first and then none (#1739).
  */
 function findRow(deps: Deps, booleans: ReadonlySet<string>): TypedRow | undefined {
