@@ -296,9 +296,11 @@ export const ApplyReassessment = define({
     const f = live(state, input);
     if (!f) return ok({ upserts: [], audit: [] });
     if ('error' in input.result) return fail({ kind: 'failed', message: input.result.error });
-    // Only an open finding is updated from the documents. One a person closed while the update ran stays as they closed it
+    // Only an open finding is updated from the documents.
+    // One a person closed while the update ran stays as they closed it
     // Its mark stays so it offers Reopen, and Undo on "Finding closed" still works.
-    // Both refusals are said as 'failed': this runs as the update's follow-up, which says only a failure, and the person
+    // Both refusals are said as 'failed': this runs as the update's follow-up,
+    // which says only a failure, and the person
     // requested an update and waited, so the update ending with no word would read as one that did nothing.
     if (f.status !== 'open') return fail({ kind: 'failed', message: 'Not updated: the finding was closed meanwhile' });
     if (reassessmentWorkChanged(f, input.from)) {
