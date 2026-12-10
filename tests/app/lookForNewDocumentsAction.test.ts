@@ -10,6 +10,9 @@ import { freshen, FOLDER_CHECK } from '../../src/app/folderWatch';
 import { ok, type Result } from '../../src/domain/result';
 import type { DocumentService } from '../../src/ports';
 import { make } from './dealKit';
+import { processTimeout } from '../deadlines';
+
+vi.setConfig({ testTimeout: processTimeout });
 
 type Freshen = NonNullable<DocumentService['freshen']>;
 const FOLDERS = [

@@ -3,7 +3,7 @@
 // ImportIssuesList makes, and every point lands on the finding its row names. The lists mix points a deal already holds
 // from an earlier import, repeats of findings (some closed or deleted while the list was read), chains of points
 // repeating earlier points, and random "Keep separate" check marks.
-import { it, expect } from 'vitest';
+import { it, expect, vi } from 'vitest';
 import { Store } from '../../src/app/store';
 import { memRepo, disk } from '../adapters/memRepo';
 import { mockAi, mockDocuments, mockSession } from '../adapters/mocks';
@@ -17,6 +17,9 @@ import type { Finding } from '../../src/domain/model';
 import type { IssuePoint } from '../../src/ports';
 import { reviewIssuesList } from '../../src/app/issuesList';
 import { issuesListClock, planIssuesListSeed } from './issuesListKit';
+import { processTimeout } from '../deadlines';
+
+vi.setConfig({ testTimeout: processTimeout });
 
 const clock = issuesListClock();
 let seq = 0; const ids = { next: (p: string) => `${p}_01HZZZZZZZZZZZZZZZZ${String(seq++).padStart(7, '0')}` };

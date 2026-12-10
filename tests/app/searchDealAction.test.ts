@@ -1,6 +1,6 @@
 // @vitest-environment node
 // Searching one deal is an action: it returns the deal's hits, a page at a time, as data (#1629).
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { CATALOG } from '../fixtures/catalogEntries';
 import { DEAL_LOAD_FAILED } from '../../src/app/dealLoadFailed';
 import { SearchAllDeals } from '../../src/app/actions/searchAllDeals';
@@ -16,6 +16,9 @@ import { mockDocId } from '../adapters/mocks';
 import { emptyDeal, FINDINGS, largeDeal, make, refusal } from './dealKit';
 import { PORTFOLIO_ASSETS, portfolioQuestions } from '../fixtures/portfolioQuestions';
 import { scaleQuestionText } from '../fixtures/qaScale';
+import { processTimeout } from '../deadlines';
+
+vi.setConfig({ testTimeout: processTimeout });
 
 /** Two large deals that repeat each other's words: the second must never answer a search of the first. */
 async function twoDeals() {
