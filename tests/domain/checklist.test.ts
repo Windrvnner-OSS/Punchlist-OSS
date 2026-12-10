@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { describe, it, expect } from 'vitest';
 import { createHash } from 'node:crypto';
-import { norm, key, itemId, sha256Hex, itemsFor, orderItems, dealLayers, Item, firmOf, listId } from '../../src/domain/checklist';
+import { norm, key, itemId, itemsFor, orderItems, dealLayers, Item, firmOf, listId } from '../../src/domain/checklist';
 
 const D = 'd_01HZZZZZZZZZZZZZZZZZZZZZZZ';
 const list = (lists: any[]) => firmOf(lists.map((l) => ({ ...l, id: listId(l.layer, l.name), rev: 1, createdAt: '2026-11-14T10:00:00.000Z', updatedAt: '2026-11-14T10:00:00.000Z', file: '', fileDate: '' })));
@@ -30,10 +30,6 @@ describe('wording', () => {
 });
 
 describe('ids', () => {
-  it('sha256Hex matches Node, including non-Latin text and inputs around a block boundary', () => {
-    for (const s of ['', 'abc', `${D}\0insurance`, 'é中文🙂', 'x'.repeat(55), 'x'.repeat(56), 'x'.repeat(64), 'x'.repeat(1000)])
-      expect(sha256Hex(s)).toBe(createHash('sha256').update(s).digest('hex'));
-  });
   it('an item id is the deal plus the key of its wording', () => {
     expect(itemId(D, 'Insurance is in place.')).toBe(itemId(D, '  insurance IS in place'));
     expect(itemId(D, 'Insurance is in place')).not.toBe(itemId('d_01HYYYYYYYYYYYYYYYYYYYYYYY', 'Insurance is in place'));

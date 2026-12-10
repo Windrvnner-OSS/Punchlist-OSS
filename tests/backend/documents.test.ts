@@ -8,7 +8,8 @@ import fs from 'node:fs'; import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { PassThrough } from 'node:stream';
 import { cellText, sheetPart } from '../../src/domain/sheets';
-import { nodeDocuments, docIdFor, hashBytes, walk } from '../../src/backend/documents';
+import { nodeDocuments, docIdFor, walk } from '../../src/backend/documents';
+import { sha256 } from '../../src/domain/sha256';
 import { roomPath, ATTACHED } from '../../src/backend/roomPath';
 import {
   libreOfficeConverter, shortExt, pdfPages, pdfLook, readChangeList, type Converter,
@@ -51,7 +52,7 @@ const MODEL_WORDS = ['line', '5', '1', '10', '12', '13', '15', '16', '18', '19',
 
 /** a line this PC saved about a document under older rules, with the words they gave */
 const olderLine = (vdr: string, bytes: Uint8Array, rel: string, words: string[], pages?: number) => ({
-  v: 1, pc: 'office', at: '2026-11-01T00:00:00.000Z', docId: idOf(bytes), hash: hashBytes(bytes),
+  v: 1, pc: 'office', at: '2026-11-01T00:00:00.000Z', docId: idOf(bytes), hash: sha256(bytes),
   name: path.basename(rel), folder: vdr, rel, size: bytes.length, ...(pages !== undefined ? { pages } : {}), words,
 });
 
@@ -355,7 +356,7 @@ describe('documents on real folders', () => {
     expect(recs.map((r) => r.name).sort()).toEqual(['Credit Agreement.pdf', 'Energy Yield Report.pdf', 'Model v12.xlsx', 'Notes.docx', 'Shareholders Agreement.pdf']);
     const { birthtimeMs, mtimeMs } = fs.statSync(path.join(vdr, '01 Legal/Credit Agreement.pdf'));
     expect(by('Credit Agreement.pdf')).toEqual({
-      docId: idOf(FA), hash: hashBytes(FA), name: 'Credit Agreement.pdf', folder: vdr,
+      docId: idOf(FA), hash: sha256(FA), name: 'Credit Agreement.pdf', folder: vdr,
       rel: '01 Legal/Credit Agreement.pdf', size: FA.length, pages: 3,
       words: ['agreement', 'credit', '1', '2', '3'],
       times: { office: { ...(birthtimeMs ? { created: birthtimeMs } : {}), modified: mtimeMs } },
@@ -545,7 +546,7 @@ describe('documents on real folders', () => {
     const a = pc(root, 'office', undefined, { index: true });
     await indexAll(a, vdr);
     const oldLine = {
-      v: 1, pc: 'office', docId, hash: hashBytes(bytesOf(RATES)), name: 'Rates.csv', folder: vdr, rel: 'Rates.csv',
+      v: 1, pc: 'office', docId, hash: sha256(bytesOf(RATES)), name: 'Rates.csv', folder: vdr, rel: 'Rates.csv',
       size: bytesOf(RATES).length, words: [],
     };
     const sayEmpty = (at: string) => fs.appendFileSync(
@@ -594,7 +595,7 @@ describe('documents on real folders', () => {
     const indexFile = path.join(root, 'local-office', 'words7-d1.jsonl');
     const others = fs.readFileSync(indexFile, 'utf8').split('\n').filter((l) => l && JSON.parse(l).d !== docId);
     fs.writeFileSync(indexFile, `${others.join('\n')}\n`);
-    const emptied = { v: 1, pc: 'office', at: '2026-12-01T00:00:00.000Z', docId, hash: hashBytes(MODEL),
+    const emptied = { v: 1, pc: 'office', at: '2026-12-01T00:00:00.000Z', docId, hash: sha256(MODEL),
       name: 'Budget.xlsx', folder: vdr, rel: 'Budget.xlsx', size: MODEL.length, words: [] };
     fs.appendFileSync(path.join(root, 'shared', 'docs-office-d1.jsonl'), `${JSON.stringify(emptied)}\n`);
     down.now = true;
@@ -688,7 +689,10 @@ describe('documents on real folders', () => {
     expect((await pdfLook(pdf('short report', 4), 10)).texts?.length).toBe(4);
     // a document another copy of the app recorded before words were kept: indexing here adds them, once
     const OLD = pdf('interconnection agreement', 2); put(vdr, 'Grid.pdf', OLD); const file = path.join(root, 'shared', 'docs-older-d1.jsonl');
-    fs.appendFileSync(file, JSON.stringify({ v: 1, pc: 'older', at: '2026-11-01T00:00:00.000Z', docId: idOf(OLD), hash: hashBytes(OLD), name: 'Grid.pdf', folder: vdr, rel: 'Grid.pdf', size: OLD.length, pages: 2 }) + '\n');
+    fs.appendFileSync(file, JSON.stringify({
+      v: 1, pc: 'older', at: '2026-11-01T00:00:00.000Z', docId: idOf(OLD), hash: sha256(OLD),
+      name: 'Grid.pdf', folder: vdr, rel: 'Grid.pdf', size: OLD.length, pages: 2,
+    }) + '\n');
     expect(by('Grid.pdf').words).toBeUndefined();
     await indexAll(a, vdr);
     expect(by('Grid.pdf')).toMatchObject({ pages: 2, words: ['agreement', 'interconnection', '1', '2'] });
@@ -1117,7 +1121,7 @@ fs.writeFileSync(path.join(user, 'punchlist-done.txt'), output === '-' ? 'ok' : 
     for (let i = 0; i < N; i++) put(vdr, rel(i), pdf(`document ${i}`));
     const office = pc(root, 'office'); await indexAll(office, vdr); later(31);                  // and is not used again
     // a new version of document 50 is saved; PC P has said it sees it there, and its run is still going (or broke), so it has not said it read the folder
-    const NEW = pdf('document 50, amended', 2); const h = hashBytes(NEW);
+    const NEW = pdf('document 50, amended', 2); const h = sha256(NEW);
     fs.appendFileSync(path.join(root, 'shared', 'docs-p-d1.jsonl'), JSON.stringify({ v: 1, pc: 'p', at: clock(), docId: docIdFor(h), hash: h, name: path.basename(rel(50)), folder: vdr, rel: rel(50), size: NEW.length }) + '\n');
     // the laptop's copy still has the old version
     const laptop = pc(root, 'laptop'); await indexAll(laptop, vdr);
@@ -1915,7 +1919,7 @@ describe('a data room that cannot be reached for a while', () => {
     expect(prints.length).toBe(N);
     for (const [file, print] of prints) {
       const copied = fs.statSync(file);
-      expect([copied.size, hashBytes(new Uint8Array(fs.readFileSync(file)))]).toEqual([print.size, print.hash]);
+      expect([copied.size, sha256(new Uint8Array(fs.readFileSync(file)))]).toEqual([print.size, print.hash]);
       print.mtimeMs = copied.mtimeMs;
       print.ctimeMs = copied.ctimeMs;
       print.ino = copied.ino;
