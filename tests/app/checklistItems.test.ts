@@ -1,6 +1,6 @@
 // @vitest-environment node
 // The firm's checklist and each deal's items (linking design, sections 4, 5 and 13), on the real record store, two PCs.
-import { describe, it, expect } from 'vitest';
+import { afterAll, beforeAll, describe, it, expect, vi } from 'vitest';
 import { LogRepository } from '../../src/backend/logRepository';
 import { Mem as BaseMem } from '../adapters/memRepo';
 import { Store } from '../../src/app/store';
@@ -19,8 +19,9 @@ import { Undo } from '../../src/app/commands/undo';
 import { bringIn } from '../../src/app/checklistImport';
 import { undoChecklistImport } from '../../src/app/checklistImportUndo';
 import { conflictLabel } from '../../src/app/recordLabel';
-import { itemId, firmOf, listId, type Layer } from '../../src/domain/checklist';
+import { itemId, firmOf, listId, type Item, type Layer } from '../../src/domain/checklist';
 import { allHits, loadAllForSearch, type HitKind } from '../../src/app/search';
+import * as words from '../../src/domain/words';
 import { ITEMS } from '../fixtures/pastedList';
 
 /** The shared test folder, measuring size in bytes as the disk does. */
@@ -376,26 +377,53 @@ describe('each list of the firm’s is a record of its own', () => {
   const big = (prefix: string, n: number) => Array.from({ length: n }, (_, i) => `${prefix} item ${i + 1}`);
   const lists = (p: PC) => firmOf(p.store.get().firmList).lists.map((l) => [l.layer, l.name, l.items.length]);
 
-  it('two different lists brought in on two PCs at once both stand, with no choice to make, and reach the deals that use them', async () => {
-    const A = pc('PC A', 'adoe'), B = pc('PC B', 'sroe');
-    await A.store.boot(); await bringIn(A.store, list('broad', '', big('General', 2000)));
-    const solar = await deal(A, 'Proseware', {}); await A.store.dispatch(EditDeal, { dealId: solar, sector: 'Solar' });
-    const storage = await deal(A, 'Wingtip', {}); await A.store.dispatch(EditDeal, { dealId: storage, sector: 'Storage' });
-    await syncAll(A, B); await B.store.boot(); for (const d of [solar, storage]) await B.store.loadDeal(d, { gaps: false });
-    expect((await bringIn(A.store, list('sector', 'Solar', big('Solar', 400)))).ok).toBe(true);
-    expect((await bringIn(B.store, list('sector', 'Storage', big('Storage', 400)))).ok).toBe(true);
-    await syncAll(A, B);
-    for (const p of [A, B]) {
-      expect(Object.keys(p.store.get().conflicts)).toEqual([]);
-      expect(lists(p)).toEqual([['broad', '', 2000], ['sector', 'Solar', 400], ['sector', 'Storage', 400]]);
-      await p.store.retryDeal(solar); await p.store.retryDeal(storage);
-      expect(itemsOf(p, solar).filter((i) => !i.off).length).toBe(2400);
-      expect(itemsOf(p, storage).filter((i) => !i.off).length).toBe(2400);
+  describe('two different lists brought in on two PCs at once', { concurrent: false, shuffle: false }, () => {
+    const office = pc('PC A', 'adoe');
+    const home = pc('PC B', 'sroe');
+    let solar: string;
+    let storage: string;
+    afterAll(() => {
+      office.store.dispose();
+      home.store.dispose();
+    });
+
+    it('shares the 2,000 General items on the two deals', async () => {
+      await office.store.boot();
+      await bringIn(office.store, list('broad', '', big('General', 2000)));
+      solar = await deal(office, 'Proseware', {});
+      await office.store.dispatch(EditDeal, { dealId: solar, sector: 'Solar' });
+      storage = await deal(office, 'Wingtip', {});
+      await office.store.dispatch(EditDeal, { dealId: storage, sector: 'Storage' });
+      await syncAll(office, home);
+      await home.store.boot();
+      for (const id of [solar, storage]) await home.store.loadDeal(id, { gaps: false });
+    });
+
+    it('keeps both independently imported sector lists without a conflict', async () => {
+      expect((await bringIn(office.store, list('sector', 'Solar', big('Solar', 400)))).ok).toBe(true);
+      expect((await bringIn(home.store, list('sector', 'Storage', big('Storage', 400)))).ok).toBe(true);
+      await syncAll(office, home);
+      for (const peer of [office, home]) {
+        expect(Object.keys(peer.store.get().conflicts)).toEqual([]);
+        expect(lists(peer)).toEqual([['broad', '', 2000], ['sector', 'Solar', 400], ['sector', 'Storage', 400]]);
+      }
+    });
+
+    for (const peer of [office, home]) {
+      it(`loads 2,400 active items on each matching deal at ${peer.label}`, async () => {
+        for (const id of [solar, storage]) {
+          await peer.store.retryDeal(id);
+          expect(itemsOf(peer, id).filter((item) => !item.off)).toHaveLength(2400);
+        }
+      });
     }
-    // a deal made now starts with the general list and its sector's list
-    const fresh = await deal(B, 'Trey', {}); await B.store.dispatch(EditDeal, { dealId: fresh, sector: 'Storage' });
-    expect(itemsOf(B, fresh).length).toBe(2400);
-  }, 30_000); // 2,800 items on two PCs takes a few seconds
+
+    it('starts a new deal with General and its matching sector items', async () => {
+      const fresh = await deal(home, 'Trey', {});
+      await home.store.dispatch(EditDeal, { dealId: fresh, sector: 'Storage' });
+      expect(itemsOf(home, fresh)).toHaveLength(2400);
+    });
+  });
 
   it('the same items brought in from two files on two PCs at once are one version', async () => {
     const A = pc('PC A', 'adoe'), B = pc('PC B', 'sroe');
@@ -449,19 +477,32 @@ describe('each list of the firm’s is a record of its own', () => {
     expect(A.store.get().conflicts[sid]).toBeUndefined();
   });
 
-  it('2,000 structure, sector and technology names of any length are kept whole, never cut or refused', async () => {
-    const A = pc('PC A', 'adoe'); await A.store.boot();
+  describe('2,000 structure, sector and technology names', { concurrent: false, shuffle: false }, () => {
+    const office = pc('PC A', 'adoe');
     const layers: Layer[] = ['product', 'sector', 'technology'];
-    // each name shares its first 24 characters with all the others, so a cut name would collide
+    // Each name shares its first 24 characters with all the others, so a cut name would collide.
     const prefix = 'Long shared list name prefix '.repeat(3);
-    const names = Array.from({ length: 2000 }, (_, i) => `${prefix}${i} ${'x'.repeat(i % 400)}`);
-    for (const [i, name] of names.entries()) {
-      const r = await A.store.dispatch(BringInList, { list: list(layers[i % 3], name, ['Insurance is in place']) });
-      expect(r.ok, name.slice(0, 40)).toBe(true);
+    const names = Array.from({ length: 2000 }, (_, index) => `${prefix}${index} ${'x'.repeat(index % 400)}`);
+    const perBatch = 250;
+    beforeAll(async () => { await office.store.boot(); });
+    afterAll(() => { office.store.dispose(); });
+
+    for (let start = 0; start < names.length; start += perBatch) {
+      it(`stores lists ${start + 1} through ${start + perBatch} without a refusal`, async () => {
+        for (let index = start; index < start + perBatch; index++) {
+          const name = names[index];
+          const input = { list: list(layers[index % 3], name, ['Insurance is in place']) };
+          const written = await office.store.dispatch(BringInList, input);
+          expect(written.ok, name.slice(0, 40)).toBe(true);
+        }
+      });
     }
-    const kept = firmOf(A.store.get().firmList).lists.filter((l) => l.layer !== 'broad').map((l) => l.name);
-    expect(kept.sort()).toEqual([...names].sort());
-  }, 120_000);
+
+    it('keeps every name whole after all lists are stored', () => {
+      const kept = firmOf(office.store.get().firmList).lists.filter((entry) => entry.layer !== 'broad');
+      expect(kept.map((entry) => entry.name).sort()).toEqual([...names].sort());
+    });
+  });
 
   it('a deal takes a long structure, sector and technology name as given, on a new deal and when edited', async () => {
     const A = pc('PC A', 'adoe'); await A.store.boot();
@@ -568,6 +609,34 @@ describe('each list of the firm’s is a record of its own', () => {
   });
 });
 
+function countedSearchItems(deals: string[], texts: string[]) {
+  let scans = 0;
+  let readTexts = 0;
+  const records: Record<string, Item> = {};
+  for (const dealId of deals) {
+    for (const text of texts) {
+      const id = itemId(dealId, text);
+      records[id] = {
+        id, dealId, off: false,
+        get text() { readTexts++; return text; },
+      } as Item;
+    }
+  }
+  const items = new Proxy(records, {
+    ownKeys(target) {
+      scans++;
+      return Reflect.ownKeys(target);
+    },
+  });
+  return {
+    items, scans: () => scans, texts: () => readTexts,
+    reset() {
+      scans = 0;
+      readTexts = 0;
+    },
+  };
+}
+
 describe('checklist items appear in search (decisions, Checklist; #2)', () => {
   it('an item is found by its wording under Checklist items, after Findings, and opens on its deal’s Checklist with the item open', async () => {
     const A = pc('PC A', 'adoe'); await A.store.boot();
@@ -604,31 +673,49 @@ describe('checklist items appear in search (decisions, Checklist; #2)', () => {
     });
   });
 
-  it('a keystroke across 10 deals of 2,000 items each stays quick', async () => {
+  it('a keystroke across 10 deals of 2,000 items each stays quick', async ({ onTestFinished }) => {
     const A = pc('PC A', 'adoe'); await A.store.boot();
     const deals: string[] = []; for (const n of ['Proseware', 'Wingtip', 'Trey', 'Alpine', 'Lucerne', 'Adventure Works', 'Coho', 'Munson', 'Yonder', 'Fourth Coffee']) deals.push(await deal(A, n));
     // the realistic list's 120 items, each asked of the parts of a project a lender's counsel splits them over
     const parts = ['the array', 'the substation', 'the gen-tie', 'the battery yard', 'the O&M building', 'the access road', 'the laydown area', 'the collection system', 'the met stations', 'the switchyard', 'the inverter pads', 'the fencing', 'the drainage', 'the cable route', 'the water supply', 'the SCADA system', 'the spare parts store'];
     const texts = parts.flatMap((p) => ITEMS.map((x) => `${x.t.replace(/[.;]$/, '')}, for ${p}`)).slice(0, 2000);
-    const s0 = A.store.get(); const items = { ...s0.items };
-    for (const d of deals) for (const t of texts) { const id = itemId(d, t); items[id] = { id, dealId: d, text: t, off: false } as any; }
-    const s = { ...s0, items };
-    expect(Object.keys(items).length).toBe(20000);
-    const time = (q: string) => { const t0 = performance.now(); const n = allHits(s, q).length; return [performance.now() - t0, n] as const; };
-    // This includes grouping the checklist items.
-    const [first] = time('l');
-    expect(first).toBeLessThan(1500);
-    const [ms, n] = time('lease term');
-    expect(n).toBe(10 * parts.length * ITEMS.filter((x) => /lease term/i.test(x.t)).length);
-    expect(ms).toBeLessThan(150);
-    // the broad first letters, which match most of the 20,000 wordings: each keystroke stays quick
-    // (the best of three, so a busy machine's pauses are not counted as search's)
-    const once = (q: string) => {
-      const t0 = performance.now();
-      allHits(s, q);
-      return performance.now() - t0;
+    const before = A.store.get();
+    const counted = countedSearchItems(deals, texts);
+    const searchState = { ...before, items: counted.items };
+    expect(Object.keys(counted.items)).toHaveLength(20000);
+
+    let ranks = 0;
+    const search = words.wordStartSearch;
+    const matcher = vi.spyOn(words, 'wordStartSearch').mockImplementation((query) => {
+      const original = search(query);
+      return {
+        ...original,
+        rankKey: (text) => {
+          ranks++;
+          return original.rankKey(text);
+        },
+      };
+    });
+    onTestFinished(() => { matcher.mockRestore(); });
+
+    // Cold search groups every item and reads its wording once to remember the matching key.
+    counted.reset();
+    const cold = allHits(searchState, 'l').filter((hit) => hit.kind === 'item');
+    expect(counted.scans()).toBe(1);
+    expect(counted.texts()).toBe(20000 + cold.length);
+    expect(ranks).toBe(20000);
+
+    // Later keystrokes never regroup or renormalize the items, even for queries with many hits.
+    const warm = (query: string) => {
+      counted.reset();
+      ranks = 0;
+      const hits = allHits(searchState, query);
+      expect(ranks).toBe(20000);
+      expect(counted.scans()).toBe(0);
+      expect(counted.texts()).toBe(hits.filter((hit) => hit.kind === 'item').length);
+      return hits.length;
     };
-    const broad = ['a', 'the', 'le', 'for'].map((q) => Math.min(...[0, 1, 2].map(() => once(q))));
-    expect(Math.max(...broad)).toBeLessThan(40);
-  }, 60000);
+    expect(warm('lease term')).toBe(10 * parts.length * ITEMS.filter((item) => /lease term/i.test(item.t)).length);
+    for (const query of ['a', 'the', 'le', 'for']) warm(query);
+  });
 });

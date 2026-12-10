@@ -30,4 +30,4 @@ it(`Check again on ${N.toLocaleString('en-US')} items and their findings takes s
   // 1,950 looks and 50 findings passed: a flat 5 are spot-checked
   expect(r.sample).toEqual({ size: 5, overturned: 0 });
   expect(ms).toBeLessThan(BUDGET_MS);
-}, 120_000);
+});

@@ -5,6 +5,7 @@ import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path'
 import { libreOfficeConverter } from '../../src/backend/convert';
 import { libreOfficeSheets } from '../../src/backend/spreadsheets';
 import { hasOffice as has, soffice } from './officePrerequisites';
+import { processTimeout } from '../deadlines';
 
 const lo = libreOfficeConverter({ soffice, profile: fs.mkdtempSync(path.join(os.tmpdir(), 'punchlist-list-test-lo-')) });
 const LIST = ['Proseware Solar checklist', '1. Site', '1.1 Title report for the whole site', '1.2 Leases cover the array', '2. Permits', '2.1 Conditional use permit issued'];
@@ -23,7 +24,7 @@ describe.skipIf(!has)('a list in a document, as lines', () => {
       expect(r.ok).toBe(true); if (!r.ok) return;
       expect(r.value.split('\n').map((l) => l.trim()).filter(Boolean)).toEqual(LIST);
     }
-  }, 240_000);
+  }, processTimeout);
 
   it('says so when the file cannot be read', async () => {
     const codec = libreOfficeSheets(lo);
@@ -31,5 +32,5 @@ describe.skipIf(!has)('a list in a document, as lines', () => {
       const r = await codec.text!(new Uint8Array([1, 2, 3, 4]), name);
       expect(r.ok).toBe(false);
     }
-  }, 120_000);
+  }, processTimeout);
 });

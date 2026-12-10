@@ -30,6 +30,43 @@ function withDeniedAccess(folder: string, denied: 'list' | 'create', check: () =
   }
 }
 
+function checkInjectedDenials(noList: string, noWrite: string, code: string) {
+  // Root bypasses mode bits. Inject the filesystem errors underneath the real folder probe instead.
+  fs.mkdirSync(noList);
+  fs.mkdirSync(noWrite);
+  const denied = Object.assign(new Error(`Permission denied: ${code}`), { code });
+  const list = fs.readdirSync;
+  const write = fs.writeFileSync;
+  const listing = vi.spyOn(fs, 'readdirSync').mockImplementation((folder, options) => {
+    if (folder === noList) throw denied;
+    return Reflect.apply(list, fs, [folder, options]);
+  });
+  const writing = vi.spyOn(fs, 'writeFileSync').mockImplementation((file, data, options) => {
+    if (typeof file === 'string' && path.dirname(file) === noWrite) throw denied;
+    write(file, data, options);
+  });
+  try {
+    expect(unusable(noList)).toBe('you don’t have permission to it');
+    expect(unusable(noWrite)).toBe('you don’t have permission to it');
+  } finally {
+    listing.mockRestore();
+    writing.mockRestore();
+  }
+}
+
+function checkActualDenials(noList: string, noWrite: string) {
+  const permissionDenied = expect.objectContaining({ code: expect.stringMatching(/^(EACCES|EPERM)$/) });
+  withDeniedAccess(noList, 'list', () => {
+    expect(() => fs.readdirSync(noList)).toThrow(permissionDenied);
+    expect(unusable(noList)).toBe('you don’t have permission to it');
+  });
+  withDeniedAccess(noWrite, 'create', () => {
+    expect(fs.readdirSync(noWrite)).toEqual([]);
+    expect(() => fs.writeFileSync(path.join(noWrite, 'probe'), '')).toThrow(permissionDenied);
+    expect(unusable(noWrite)).toBe('you don’t have permission to it');
+  });
+}
+
 it.each(['EACCES', 'EPERM'])('reports %s on list and write without leaving a probe', (code) => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dil-permissions-'));
   onTestFinished(() => fs.rmSync(root, { recursive: true, force: true }));
@@ -37,42 +74,8 @@ it.each(['EACCES', 'EPERM'])('reports %s on list and write without leaving a pro
   const noWrite = path.join(root, 'no write');
   const readable = path.join(root, 'readable');
   fs.mkdirSync(readable);
-  const permissionDenied = expect.objectContaining({ code: expect.stringMatching(/^(EACCES|EPERM)$/) });
-  const checkList = () => {
-    expect(() => fs.readdirSync(noList)).toThrow(permissionDenied);
-    expect(unusable(noList)).toBe('you don’t have permission to it');
-  };
-  const checkWrite = () => {
-    expect(fs.readdirSync(noWrite)).toEqual([]);
-    expect(() => fs.writeFileSync(path.join(noWrite, 'probe'), '')).toThrow(permissionDenied);
-    expect(unusable(noWrite)).toBe('you don’t have permission to it');
-  };
-  if (process.getuid?.() === 0) {
-    fs.mkdirSync(noList);
-    fs.mkdirSync(noWrite);
-    const denied = Object.assign(new Error(`Permission denied: ${code}`), { code });
-    const list = fs.readdirSync;
-    const write = fs.writeFileSync;
-    const listing = vi.spyOn(fs, 'readdirSync').mockImplementation((folder, options) => {
-      if (folder === noList) throw denied;
-      return Reflect.apply(list, fs, [folder, options]);
-    });
-    const writing = vi.spyOn(fs, 'writeFileSync').mockImplementation((file, data, options) => {
-      if (typeof file === 'string' && path.dirname(file) === noWrite) throw denied;
-      write(file, data, options);
-    });
-    try {
-      checkList();
-      checkWrite();
-      expect(unusable(readable)).toBeNull();
-    } finally {
-      listing.mockRestore();
-      writing.mockRestore();
-    }
-  } else {
-    withDeniedAccess(noList, 'list', checkList);
-    withDeniedAccess(noWrite, 'create', checkWrite);
-    expect(unusable(readable)).toBeNull();
-  }
+  if (process.getuid?.() === 0) checkInjectedDenials(noList, noWrite, code);
+  else checkActualDenials(noList, noWrite);
+  expect(unusable(readable)).toBeNull();
   expect([noList, noWrite, readable].map((folder) => fs.readdirSync(folder))).toEqual([[], [], []]);
 }, processTimeout);

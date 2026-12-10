@@ -1,7 +1,7 @@
 // @vitest-environment node
 // A check while some of the deal's documents cannot be reached: an item is never settled on the part of its
 // documents that could be read, and the check is not a complete one. At deal scale: 2,000 items, 120 documents.
-import { describe, it, expect } from 'vitest';
+import { beforeAll, describe, it, expect } from 'vitest';
 import { heldCheckGroup } from '../../src/backend/checkAway';
 import { setup, doc, val, deal, finding, itemsIn, Mem, OK, seedCheckBaseline } from './reviewKit';
 
@@ -27,16 +27,34 @@ const tally = async (s: ReturnType<typeof setup>) => (await rows(s)).reduce((a: 
  * document service say they are out of reach; `state.gone` makes them impossible to send with nothing said (this PC saw
  * them leave its copy). `state.onWanted` is called each time documents are asked for, before they are looked for.
  */
-async function kit(items = N_ITEMS) {
+function checkedRoom(shared: Mem, items: number) {
   const state = { away: false, gone: false, all: false, onWanted: () => {} };
   const out = (id: string) => state.all || OUT.has(id);
-  const s = setup((c) => ({ items: itemsIn(c).map((it) => ({ id: it.tag, ...OK(c) })) }), { d1: DOCS }, {
-    shared: new Mem(), installId: 'pc', checklist: list(items),
-    wanted: async (_d, ids) => { state.onWanted(); return DOCS.filter((r) => ids.includes(r.docId) && !((state.away || state.gone) && out(r.docId))).map((r) => ({ docId: r.docId, name: r.name, read: () => new TextEncoder().encode(r.name) })); },
-    away: (_d, ids) => (state.away ? ids : []),                                 // as the document service answers: every one asked about that has not left
+  const s = setup((c) => {
+    const answer = OK(c);
+    return { items: itemsIn(c).map(({ tag }) => ({ id: tag, ...answer })) };
+  }, { d1: DOCS }, {
+    shared, installId: 'pc', checklist: list(items),
+    wanted: async (_dealId, ids) => {
+      state.onWanted();
+      const want = new Set(ids);
+      return DOCS.filter((record) => want.has(record.docId) && !((state.away || state.gone) && out(record.docId)))
+        .map(({ docId, name }) => ({ docId, name, read: () => new TextEncoder().encode(name) }));
+    },
+    away: (_dealId, ids) => (state.away ? ids : []),
   });
-  await deal(s.repo); val(await s.ai.firstPass('d1')); expect(await tally(s)).toEqual(items ? { satisfied: items } : {});
   return { s, state };
+}
+
+let baseline: Mem;
+
+/** Each outage case opens its own copy of the same real, completed first-pass journal. */
+async function kit(items = N_ITEMS) {
+  const result = checkedRoom(items === N_ITEMS ? baseline.copy() : new Mem(), items);
+  const { s } = result;
+  await deal(s.repo);
+  expect(await tally(s)).toEqual(items ? { satisfied: items } : {});
+  return result;
 }
 
 // #464: Every source is available when first requested and the selected ones drop on the second request.
@@ -77,21 +95,43 @@ async function dropOnSend(awayCount: number, itemCount = N_ITEMS) {
 }
 
 describe('a check while part of the data room cannot be reached', () => {
-  it('an item with a chosen document out of reach is left as could not be checked, never settled on the rest; the check is complete only once they are read', async () => {
-    const { s, state } = await kit();
-    state.away = true;
-    const part = val(await s.ai.checkAll({ dealId: 'd1', deep: true }));
-    expect(part.at).toBeNull(); expect(part.unchecked!.items).toBeGreaterThan(N_ITEMS / 2);     // most items had one of those documents among the ones chosen
-    const open = (await rows(s)).filter((r) => r.result === 'unsettled');
-    expect(open.length).toBe(part.unchecked!.items); expect(open.every((r) => named(r.why))).toBe(true);
-    expect(val(await s.ai.checked('d1')).left).toMatchObject({ items: part.unchecked!.items });
-    state.away = false;
-    const rest = val(await s.ai.checkAll({ dealId: 'd1', only: 'left' }));                    // "Check the N left out"
-    expect(rest.itemsInRound).toBe(part.unchecked!.items);
-    expect(rest.at).not.toBeNull();
-    expect(rest.unchecked).toEqual({ items: 0, findings: 0 });
+  beforeAll(async () => {
+    baseline = new Mem();
+    const { s } = checkedRoom(baseline, N_ITEMS);
+    await deal(s.repo);
+    val(await s.ai.firstPass('d1'));
     expect(await tally(s)).toEqual({ satisfied: N_ITEMS });
-  }, 120000);
+  });
+
+  describe('an item with a chosen document out of reach is left open until it can be read',
+    { concurrent: false, shuffle: false }, () => {
+    let room: Awaited<ReturnType<typeof kit>>;
+    let left: number;
+
+    it('does not settle items based on the documents that remain', async () => {
+      room = await kit();
+      const { s, state } = room;
+      state.away = true;
+      const part = val(await s.ai.checkAll({ dealId: 'd1', deep: true }));
+      left = part.unchecked!.items;
+      expect(part.at).toBeNull();
+      expect(left).toBeGreaterThan(N_ITEMS / 2);
+      const open = (await rows(s)).filter((row) => row.result === 'unsettled');
+      expect(open).toHaveLength(left);
+      expect(open.every((row) => named(row.why))).toBe(true);
+      expect(val(await s.ai.checked('d1')).left).toMatchObject({ items: left });
+    });
+
+    it('checks just the remaining items when the missing documents return', async () => {
+      const { s, state } = room;
+      state.away = false;
+      const rest = val(await s.ai.checkAll({ dealId: 'd1', only: 'left' }));
+      expect(rest.itemsInRound).toBe(left);
+      expect(rest.at).not.toBeNull();
+      expect(rest.unchecked).toEqual({ items: 0, findings: 0 });
+      expect(await tally(s)).toEqual({ satisfied: N_ITEMS });
+    });
+  });
 
   it('documents that drop out of reach after they were chosen, before they are sent, settle nothing, and the model is asked nothing about the rest of them', async () => {
     const { s, state } = await kit(); const n = s.calls.length;
@@ -105,14 +145,14 @@ describe('a check while part of the data room cannot be reached', () => {
     expect(s.calls.slice(n).every((c) => !(c.files ?? []).some((f: { name: string }) => outNames.has(f.name.split('__').pop()!)))).toBe(true);
     expect(part.at).toBeNull(); expect(part.unchecked!.items).toBeGreaterThan(N_ITEMS / 2);
     expect((await rows(s)).filter((r) => r.result === 'unsettled').every((r) => named(r.why))).toBe(true);
-  }, 120000);
+  });
 
   it('a document this PC has seen leave its copy is not out of reach: the check reads the rest and is complete, as before', async () => {
     const { s, state } = await kit();
     state.gone = true;
     const r = val(await s.ai.checkAll({ dealId: 'd1', deep: true }));
     expect(r.at).not.toBeNull(); expect(r.unchecked).toEqual({ items: 0, findings: 0 }); expect(await tally(s)).toEqual({ satisfied: N_ITEMS });
-  }, 120000);
+  });
 
   it('when every document chosen drops out of reach before it is sent, the items say so, and the model is asked nothing', async () => {
     const { s, state } = await kit(); const n = s.calls.length;
@@ -120,7 +160,7 @@ describe('a check while part of the data room cannot be reached', () => {
     const part = val(await s.ai.checkAll({ dealId: 'd1', deep: true }));
     expect(s.calls.length).toBe(n); expect(part.at).toBeNull(); expect(part.unchecked!.items).toBe(N_ITEMS);
     expect((await rows(s)).every((r) => r.result === 'unsettled' && named(r.why))).toBe(true);
-  }, 120000);
+  });
 
   it('a finding is not reassessed, nor judged by a check, on part of its documents while the rest are out of reach', async () => {
     const { s, state } = await kit(0);
@@ -133,7 +173,7 @@ describe('a check while part of the data room cannot be reached', () => {
     const c = val(await s.ai.checkAll({ dealId: 'd1', deep: true }));
     expect(c.at).toBeNull(); expect(c.unchecked).toMatchObject({ findings: 1 });
     expect(s.all.slice(n).filter((x) => /does it still stand as written\?|Reassess this finding/.test(x.prompt))).toEqual([]);
-  }, 120000);
+  });
 
   it('a group held back names only the files that could not be sent, on the items that need them', async () => {
     const { s, sources } = await dropOnSend(1, 2);
@@ -178,7 +218,6 @@ describe('a check while part of the data room cannot be reached', () => {
       }
       expect(s.all.length - before).toBe(extra);
     },
-    120000,
   );
 });
 

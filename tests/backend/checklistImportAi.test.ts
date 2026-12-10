@@ -157,7 +157,7 @@ describe('questions for the counterparty on what is unresolved (#2)', () => {
     const out = val(await t.ai.phrase!({ dealId: 'd', items: points(2000) }));
     expect(out.filter((x) => x === null).length).toBe(200); expect(out[0]).toBe('Q for [finding] Point 1');
   });
-  it('no shape of failing service makes more than 2 x 2,000 - 1 asks in a run (#1109)', async () => {
+  const failingShapes = (() => {
     const isFinding = (l: string) => l.startsWith('[finding]');
     let seed = 7;
     const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
@@ -166,7 +166,6 @@ describe('questions for the counterparty on what is unresolved (#2)', () => {
       const points = lines(c);
       return { items: answer(c).items.filter((_, index) => keep(points[index], index, points.length)) };
     };
-    const most = 2 * 2000 - 1;
     const shapes: [string, (c: Call) => unknown][] = [
       ['findings never phrased, empty', (c) => phrased(c, (l) => !isFinding(l))],
       ['findings never phrased, a findings-only ask cut off',
@@ -182,14 +181,17 @@ describe('questions for the counterparty on what is unresolved (#2)', () => {
       ['the first half of every reply only', (c) => phrased(c, (_, n, total) => n < Math.floor(total / 2))],
       ['the last half of every reply only', (c) => phrased(c, (_, n, total) => n >= Math.floor(total / 2))],
     ];
-    for (const [name, reply] of shapes) {
-      calls = 0;
-      const s = setup((c) => (isPhrase(c) ? reply(c) : {}), {}, { shared: new Mem(), installId: 'pc' });
-      const r = await s.ai.phrase!({ dealId: 'd', items: points(2000) });
-      const n = s.calls.filter(isPhrase).length;
-      expect([name, n <= most]).toEqual([name, true]);
-      if (r.ok) expect(r.value.length).toBe(2000);
-    }
+    return shapes;
+  })();
+
+  it.each(failingShapes)('asks at most 2 x 2,000 - 1 times when %s (#1109)', async (_, reply) => {
+    const s = setup((c) => (isPhrase(c) ? reply(c) : {}), {}, { shared: new Mem(), installId: 'pc' });
+    const r = await s.ai.phrase!({ dealId: 'd', items: points(2000) });
+    expect(s.calls.filter(isPhrase).length).toBeLessThanOrEqual(2 * 2000 - 1);
+    if (r.ok) expect(r.value).toHaveLength(2000);
+  });
+
+  it('bounds asks when the service cuts off based on the length of points (#1109)', async () => {
     // a cut-off that follows the length of what is asked: short points first, then long ones, cut above 15 short points' worth
     const long = points(2000).map((p, k) => (k < 120 ? p : { ...p, what: `${p.what} ${'x'.repeat(200)}` }));
     const asLine = (p: ReturnType<typeof points>[number]) =>
@@ -198,15 +200,20 @@ describe('questions for the counterparty on what is unresolved (#2)', () => {
     let cuts = 0;
     const t = setup((c) => { if (!isPhrase(c)) return {}; if (lines(c).join('').length > room) { cuts++; return cut(); } return { items: lines(c).map((l, n) => ({ id: ids(c)[n], text: `Q ${l.slice(0, 20)}` })) }; }, {}, { shared: new Mem(), installId: 'pc' });
     val(await t.ai.phrase!({ dealId: 'd', items: long }));
-    const asked = t.calls.filter(isPhrase).length; console.log('length-based cut-off', asked, cuts);
-    expect(asked).toBeLessThanOrEqual(2 * 2000 - 1);
-    expect(cuts).toBeLessThan(100);      // parts halve after cut-offs (parts.ts)
-    // a passing outage: the first 7 calls are cut off, then every part answers whole; the size comes back up
-    for (const m of [3, 7]) {
-      let k = 0; const v = setup((c) => (!isPhrase(c) ? {} : ++k <= m ? cut() : answer(c)), {}, { shared: new Mem(), installId: 'pc' });
-      val(await v.ai.phrase!({ dealId: 'd', items: points(2000) })); const went = v.calls.filter(isPhrase).length; console.log('outage', m, went);
-      expect(went).toBeLessThan(80);
-    }
+    expect(t.calls.filter(isPhrase).length).toBeLessThanOrEqual(2 * 2000 - 1);
+    expect(cuts).toBeLessThan(100); // parts halve after cut-offs (parts.ts)
+  });
+
+  it.each([3, 7])('increases the part size once a %i-call outage passes (#1109)', async (outage) => {
+    let calls = 0;
+    const v = setup((c) => (!isPhrase(c) ? {} : ++calls <= outage ? cut() : answer(c)), {}, {
+      shared: new Mem(), installId: 'pc',
+    });
+    val(await v.ai.phrase!({ dealId: 'd', items: points(2000) }));
+    expect(v.calls.filter(isPhrase).length).toBeLessThan(80);
+  });
+
+  it('does not move questions when the reply has a stray item (#1162)', async () => {
     // a stray item with no id moves nothing
     const strays = [{ text: 'Here are the questions' }];
     const stand = { shared: new Mem(), installId: 'pc' };
@@ -283,57 +290,103 @@ describe('questions for the counterparty on what is unresolved (#2)', () => {
       if (!r.ok) { if (runs.length > 1 && !runs.at(-2)!.ok) break; continue; }      // the person presses Retry again after a failure, not after two
       r.value.forEach((t, j) => { if (t !== null) got[ask[j]] = t; }); ask = range(0, n).filter((j) => got[j] === null); runs[run].left = ask.length;
     }
-    got.forEach((t, j) => { if (t !== null) expect(t).toBe(`Q for [${all[j].kind}] ${all[j].what}`); });
+    const expected = all.map((point, index) => got[index] === null ? null : `Q for [${point.kind}] ${point.what}`);
+    expect(got).toEqual(expected);
     return { runs, left: ask };
   };
-  it('failing points are set aside without holding up the rest, each run is bounded, and Retry recovers what a run left', async () => {
-    // 3 to 300 failing points at the top of the list (cut off, or brought back empty; findings come first, and a model
-    // may fail every part holding one): the first run offers most of the rest, Retry the others, and a Retry of only
-    // failing points fails within 2 x m - 1 asks, as each part that brought nothing is halved down to single points
-    const top = (n: number, f: number) => points(n).map((p, j) => ({ ...p, kind: (j < f ? 'finding' : 'gap') as 'gap' | 'finding' }));
-    const ofKind = (c: Call) => lines(c).some((l) => l.startsWith('[finding]'));
-    for (const [n, m, finding] of [[2000, 3, false], [2000, 13, false], [2000, 40, false], [2000, 150, true], [2000, 300, true], [5000, 300, true]] as const) for (const fail of [cut, () => ({ items: [] })]) {
-      const a = await retrying(n, (c) => ((finding ? ofKind(c) : holds(c, (j) => j < m)) ? fail() : answer(c)), 6, finding ? top(n, m) : points(n));
-      const last = a.runs.at(-1)!;
-      const first = [a.runs[0].ok, a.runs[0].left <= m + 40];
-      const want = [n, m, true, true, range(0, m), false, true];
-      expect([n, m, ...first, a.left, last.ok, last.calls <= bound(m)]).toEqual(want);
+  const noItems = () => ({ items: [] });
+  const misses = [
+    [2000, 3, false], [2000, 13, false], [2000, 40, false],
+    [2000, 150, true], [2000, 300, true], [5000, 300, true],
+  ] as const;
+
+  const failingTop = misses.flatMap(([size, count, findings]) => [
+    { size, count, findings, name: 'cut off', fail: cut },
+    { size, count, findings, name: 'empty', fail: noItems },
+  ]);
+  it.each(failingTop)('sets aside $count of $size failing points ($name) and bounds each Retry (#1109)', async ({
+    size, count, findings, fail,
+  }) => {
+    // The first run offers most of the rest, then Retry reaches everything but the permanently failing points.
+    const all = findings
+      ? points(size).map((point, index) => ({ ...point, kind: index < count ? 'finding' as const : 'gap' as const }))
+      : points(size);
+    const fails = (call: Call) => findings ? lines(call).some((line) => line.startsWith('[finding]'))
+      : holds(call, (index) => index < count);
+    const actual = await retrying(size, (call) => fails(call) ? fail() : answer(call), 6, all);
+    const [first] = actual.runs;
+    expect(first.ok).toBe(true);
+    expect(first.left).toBeLessThanOrEqual(count + 40);
+    expect(actual.left).toEqual(range(0, count));
+    expect(actual.runs.at(-1)!.ok).toBe(false);
+    expect(actual.runs.at(-1)!.calls).toBeLessThanOrEqual(bound(count));
+  });
+
+  const spread = [[2000, 1000], [2000, 200], [2000, 100], [5000, 1000], [5000, 200], [5000, 100]] as const;
+  it.each(spread)('retries %i points with a failure every %i points until only those are left (#1109)', async (
+    size, every,
+  ) => {
+    const fails = (index: number) => index % every === 3;
+    const actual = await retrying(size, (call) => holds(call, fails) ? cut() : answer(call), 10);
+    expect(Math.max(...actual.runs.map((run) => run.calls))).toBeLessThanOrEqual(bound(size));
+    expect(actual.left).toEqual(range(0, size).filter(fails));
+    expect(actual.runs.at(-1)!.ok).toBe(false);
+  });
+
+  it('keeps permanently failing points separate when Retry recovers after a passing outage (#1109)', async () => {
+    let seed = 11;
+    const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+    const outages = [
+      [2000, (call: number) => call < 150 && rnd() < 0.5],
+      [5000, (call: number) => call < 300 && rnd() < 0.5],
+      [2000, (call: number) => call >= 20 && call < 50],
+    ] as const;
+    const fails = (index: number) => index % 400 === 17;
+    for (const [size, trouble] of outages) {
+      const script = (call: Call, index: number) => holds(call, fails) || trouble(index) ? cut() : answer(call);
+      const actual = await retrying(size, script, 10);
+      expect(actual.left).toEqual(range(0, size).filter(fails));
+      expect(actual.runs.at(-1)!.ok).toBe(false);
     }
-    // a few points that always fail, spread through 2,000 or 5,000: each run is bounded, and Retry ends with those only
-    for (const [n, every] of [[2000, 1000], [2000, 200], [2000, 100], [5000, 1000], [5000, 200], [5000, 100]]) {
-      const a = await retrying(n, (c) => (holds(c, (j) => j % every === 3) ? cut() : answer(c)), 10);
-      const most = Math.max(...a.runs.map((r) => r.calls));
-      const want = [n, every, true, range(0, n).filter((j) => j % every === 3), false];
-      expect([n, every, most <= bound(n), a.left, a.runs.at(-1)!.ok]).toEqual(want);
-    }
-    // a passing trouble (half of all calls cut off for a while, or an outage of 30 calls) beside a few points that always
-    // fail: good points that failed alone meanwhile are split from the failing ones on Retry, and all come back (they
-    // were once asked only in one part with them, never split, and stayed out for good)
-    let seed = 11; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
-    for (const [n, trouble] of [[2000, (k: number) => k < 150 && rnd() < 0.5], [5000, (k: number) => k < 300 && rnd() < 0.5], [2000, (k: number) => k >= 20 && k < 50]] as const) {
-      const a = await retrying(n, (c, k) => (holds(c, (j) => j % 400 === 17) || trouble(k) ? cut() : answer(c)), 10);
-      expect([n, a.left, a.runs.at(-1)!.ok]).toEqual([n, range(0, n).filter((j) => j % 400 === 17), false]);
-    }
-    // many failing (1 in 20, 1 in 10, every finding): each run is bounded and offers what came back, and each Retry
-    // brings more
-    const cutEvery = (m: number) => (c: Call) => (holds(c, (j) => j % m === 3) ? cut() : answer(c));
-    const noFindings = (c: Call) => (lines(c).some((l) => l.startsWith('[finding]')) ? { items: [] } : answer(c));
-    const shapes = [[2000, cutEvery(20)], [2000, cutEvery(10)], [2000, noFindings], [5000, cutEvery(20)]] as const;
-    for (const [n, f] of shapes) {
-      const a = await retrying(n, f, 4);
-      const more = a.runs.every((r, j) => r.calls <= bound(n) && (!r.ok || r.left < (j ? a.runs[j - 1].left : n)));
-      expect([n, more]).toEqual([n, true]);
-    }
-    // two points a reply, far below what the limits allow, then every call fails after 500: each run is bounded and
-    // brings more, and once the service is down a Retry fails, bounded by the points it asks for
-    for (const fail of [cut, () => ({ items: [] })]) {
-      const c = await retrying(2000, (c, k) => (k >= 500 ? fail() : lines(c).length > 2 ? cut() : answer(c)), 8);
-      const runs = c.runs;
-      const more = runs.every((r, j) => r.calls <= bound(2000) && (!r.ok || r.left < (j ? runs[j - 1].left : 2000)));
-      expect([more, runs.at(-1)!.ok, runs.at(-1)!.calls <= bound(runs.at(-1)!.left), 2000 - c.left.length > 800])
-        .toEqual([true, false, true, true]);
-    }
-  }, 30_000);
+  });
+
+  const cutEvery = (every: number) => (call: Call) =>
+    holds(call, (index) => index % every === 3) ? cut() : answer(call);
+  const noFindings = (call: Call) =>
+    lines(call).some((line) => line.startsWith('[finding]')) ? noItems() : answer(call);
+  const frequentFailures = [
+    { size: 2000, name: 'one in 20', fail: cutEvery(20) },
+    { size: 2000, name: 'one in 10', fail: cutEvery(10) },
+    { size: 2000, name: 'every finding', fail: noFindings },
+    { size: 5000, name: 'one in 20', fail: cutEvery(20) },
+  ];
+  it.each(frequentFailures)('Retry recovers more of $size points with $name failing (#1109)', async (row) => {
+    const { size, fail } = row;
+    const { runs } = await retrying(size, fail, 4);
+    const more = runs.every((run, index) => {
+      const previous = index ? runs[index - 1].left : size;
+      return run.calls <= bound(size) && (!run.ok || run.left < previous);
+    });
+    expect(more).toBe(true);
+  });
+
+  it.each([{ name: 'cut off', fail: cut }, { name: 'empty', fail: noItems }])(
+    'bounds the Retry left when the service mostly answers two points and then goes $name (#1109)',
+    async ({ fail }) => {
+      const size = 2000;
+      const { runs, left } = await retrying(size, (call, index) =>
+        index >= 500 ? fail() : lines(call).length > 2 ? cut() : answer(call), 8);
+      const more = runs.every((run, index) => {
+        const previous = index ? runs[index - 1].left : size;
+        return run.calls <= bound(size) && (!run.ok || run.left < previous);
+      });
+      expect(more).toBe(true);
+      expect(runs.at(-1)!.ok).toBe(false);
+      expect(runs.at(-1)!.calls).toBeLessThanOrEqual(bound(runs.at(-1)!.left));
+      expect(size - left.length).toBeGreaterThan(800);
+    },
+  );
+
   it('on a real checklist, a reply that leaves points out, swaps them or numbers them puts no question on the wrong point; a Retry is bounded as the first run', async () => {
     // the first 2,000 items of a deal-scale list, whose neighbors share most of their words: a question is taken only for
     // an id of its part, so a model that leaves the third (and fourth, or sixth) point out, swaps the third and
@@ -554,7 +607,7 @@ describe('the duplicate check on a list of deal size', () => {
     const none = setup((c) => { if (isSame(c)) throw Object.assign(new Error('down'), { code: 'unreachable' }); return {}; }, {}, { shared: new Mem(), installId: 'pc' });
     const r = await none.ai.sameMeaning!({ items: list, against: [] });
     expect(r.ok).toBe(false); if (!r.ok) expect(r.error.kind).toBe('unreachable');
-  }, 30_000);
+  });
 });
 
 describe('model-written text is kept whole up to one Excel cell (#1104)', () => {
@@ -660,7 +713,7 @@ describe('the duplicate check when the service refuses a call as too long (#452)
     const asked = s.calls.filter(isSame);
     expect(asked.filter((c) => !takes(c)).length).toBeLessThanOrEqual(6);
     expect(asked.filter(takes).length).toBeLessThanOrEqual(30);
-  }, 60_000);
+  });
 
   it('compares each pair once after a cut: 2,000 items and 300 general items, 200 lines to a call', async () => {
     const items = list.slice(0, 2000);
@@ -694,7 +747,7 @@ describe('the duplicate check when the service refuses a call as too long (#452)
     expect(pairs).toBe((2000 * 1999) / 2 + 2000 * 300);
     // the same list took 727 calls when each cut call compared the items brought in with each other again
     expect(answered).toBeLessThanOrEqual(380);
-  }, 120_000);
+  });
 
   it('never sends a call as heavy as one the service refused, and asks the rest at the smaller size', async () => {
     const items = list.slice(0, 200);

@@ -29,7 +29,7 @@ it('gives up on a silent OpenAI-compatible service after timings.modelCall', asy
   const started = Date.now();
   await expect(service.complete({ model: 'fast', prompt: 'q' })).rejects.toMatchObject({ code: 'unreachable' });
   expect(Date.now() - started).toBeLessThan(5000);
-}, 10_000);
+});
 
 it('gives up on a silent North service after timings.modelCall', async () => {
   setting.modelCall = 40;
@@ -38,4 +38,4 @@ it('gives up on a silent North service after timings.modelCall', async () => {
   const started = Date.now();
   await expect(service.complete({ model: 'fast', prompt: 'q' })).rejects.toMatchObject({ code: 'unreachable' });
   expect(Date.now() - started).toBeLessThan(5000);
-}, 10_000);
+});

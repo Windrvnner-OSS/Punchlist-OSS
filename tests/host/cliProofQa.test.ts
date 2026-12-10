@@ -17,7 +17,7 @@ beforeAll(async () => {
   program = await buildProofProgram();
   mkdirSync('out', { recursive: true });
   root = mkdtempSync(path.resolve('out/cli-proof-qa-'));
-}, processTimeout * 3);
+}, processTimeout);
 afterAll(async () => {
   await stopHostsUnder(root);
   rmSync(program.dir, { recursive: true, force: true });

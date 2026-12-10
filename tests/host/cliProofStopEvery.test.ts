@@ -24,7 +24,7 @@ beforeAll(async () => {
   mkdirSync('out', { recursive: true });
   root = mkdtempSync(path.resolve('out/cli-proof-stop-every-'));
   holds = holdsUnder(root);
-}, processTimeout * 3);
+}, processTimeout);
 afterAll(async () => {
   await stopHostsUnder(root);
   rmSync(program.dir, { recursive: true, force: true });

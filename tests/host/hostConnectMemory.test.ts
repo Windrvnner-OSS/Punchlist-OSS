@@ -127,7 +127,7 @@ test('a matching proof admits catalog dispatch and every connection uses a fresh
     expect(accepted.ok).toBe(true);
     if (accepted.ok) await accepted.value.close();
   });
-}, 15_000);
+});
 
 test.each(['missing proof', 'wrong proof', 'changed host epoch', 'missing local record'] as const)(
   'rejects %s before providing a catalog channel',
@@ -146,5 +146,4 @@ test.each(['missing proof', 'wrong proof', 'changed host epoch', 'missing local 
       expect(await attempt.result).toMatchObject({ ok: false, error: { reason: 'unavailable' } });
     }, condition !== 'missing local record');
   },
-  15_000,
 );

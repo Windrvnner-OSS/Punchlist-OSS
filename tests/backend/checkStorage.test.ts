@@ -16,6 +16,7 @@ import { memRepo } from '../adapters/memRepo';
 import {
   agentWalks, checkLines, deal, doc, seedCheckBaseline, isAgentAsk, isDescribeAsk, itemsIn, Mem, OK, setup, val,
 } from './reviewKit';
+import { processTimeout } from '../deadlines';
 
 function storageCheckModel(sharedPath: string, away: string) {
   const agent = agentWalks();
@@ -101,7 +102,7 @@ it.each([
     await backend.close();
     fs.rmSync(root, { recursive: true, force: true });
   }
-}, 30_000);
+}, processTimeout);
 
 it.each([
   new Error('Could not decode the check log'),

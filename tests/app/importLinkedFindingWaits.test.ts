@@ -42,7 +42,7 @@ const rowsFor = (questions: Question[], response: string) =>
     n, text, askedBy, received, workstream, priority, response, respondedBy: '', responded: '', status: '' as const,
   }));
 
-it('waits a row on a linked finding in two versions, and imports the rest', { timeout: 60_000 }, async () => {
+it('waits a row on a linked finding in two versions, and imports the rest', async () => {
   const { store, dealId, questions, waiting } = await linkedDeal();
   const rows = rowsFor(questions, 'Sent.');
   const preview = resultValue(await PreviewQaImport.run(store, { dealId, rows }));
@@ -57,7 +57,7 @@ it('waits a row on a linked finding in two versions, and imports the rest', { ti
   expect(questions.length).toBeGreaterThan(QUESTIONS);
 });
 
-it('does not wait a row with no response on a linked finding in two versions', { timeout: 60_000 }, async () => {
+it('does not wait a row with no response on a linked finding in two versions', async () => {
   const { store, dealId, questions } = await linkedDeal();
   const preview = resultValue(await PreviewQaImport.run(store, { dealId, rows: rowsFor(questions, '') }));
   expect(preview.waiting).toBe(0);

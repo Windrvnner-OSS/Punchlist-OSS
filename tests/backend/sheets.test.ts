@@ -9,6 +9,7 @@ import { questionsSheet, prepareImport, suggestMapping } from '../../src/domain/
 import { Question } from '../../src/domain/model';
 import { hasOffice as has, soffice } from './officePrerequisites';
 import { cachedWorkbook } from './workbookCache';
+import { processTimeout } from '../deadlines';
 
 // a LibreOffice settings folder of its own, so test runs side by side never share one
 const lo = libreOfficeConverter({ soffice, profile: fs.mkdtempSync(path.join(os.tmpdir(), 'punchlist-sheets-test-lo-')) });
@@ -80,12 +81,12 @@ describe.skipIf(!has)('spreadsheets through LibreOffice', () => {
     const t = tableFrom(all)!;
     expect(t.sheet).toBe('Q&A log'); expect(t.columns).toEqual(['No.', 'Question', 'Received']);
     expect(t.rows[0]).toEqual(['1', 'Line one\nline two, with a comma', '11/02/2026']); expect(t.lines).toEqual([2, 3]);
-  }, 60_000);
+  }, processTimeout);
 
   it('reads a .xlsb (LibreOffice reads the format but can\'t write it, so the file is kept with the tests)', async () => {
     const t = tableFrom(await lo.sheets!(path.join(__dirname, '../fixtures/two-sheets.xlsb')))!;
     expect(t.sheets).toEqual(['Notes', 'Q&A log']); expect(t.sheet).toBe('Q&A log'); expect(t.rows).toEqual([['1', 'Line one\nline two, with a comma']]);
-  }, 60_000);
+  }, processTimeout);
 
   it('reads dates from Excel files in either date system (1900 and 1904) as the same day', async () => {
     const codec = libreOfficeSheets(lo);
@@ -96,7 +97,7 @@ describe.skipIf(!has)('spreadsheets through LibreOffice', () => {
       const p = r.ok ? prepareImport(r.value.rows, { ...suggestMapping(r.value.columns), responded: 2 }) : null;
       expect(p?.rows[0]).toMatchObject({ text: 'Q epoch test', received: '2026-11-01', responded: '2026-11-02' });
     }
-  }, 60_000);
+  }, processTimeout);
 
   it('reads a number cell as the file shows it, so a formatted value is not turned into its stored one', async () => {
     const f = handMadeXlsx([
@@ -110,13 +111,13 @@ describe.skipIf(!has)('spreadsheets through LibreOffice', () => {
     if (!r.ok) throw new Error(r.error.message);
     // a real date cell stays YYYY-MM-DD
     expect(r.value.rows.map((row) => row[1])).toEqual(['1234.50', '15%', '2026-11-14']);
-  }, 60_000);
+  }, processTimeout);
   it('reads a date-and-time cell as its date', async () => {
     const f = handMadeXlsx([text('A1', 'Question') + text('B1', 'Received'), text('A2', 'Timed') + '<c r="B2" s="1"><v>46340.5</v></c>']);
     const r = await libreOfficeSheets(lo).read(new Uint8Array(fs.readFileSync(f)), 'book.xlsx'); if (!r.ok) throw new Error(r.error.message);
     const p = prepareImport(r.value.rows, suggestMapping(r.value.columns));
     expect(p.badDates).toBe(0); expect(p.rows[0]).toMatchObject({ text: 'Timed', received: '2026-11-14' });
-  }, 60_000);
+  }, processTimeout);
 
   it('a date typed as text goes through the import\'s context checks; a real date cell is never in doubt', async () => {
     // "02/11/2026" typed as text (Nov 2, day first) above a real date cell for Nov 2: the cell settles the typed date
@@ -130,14 +131,14 @@ describe.skipIf(!has)('spreadsheets through LibreOffice', () => {
     const q = await libreOfficeSheets(lo).read(new Uint8Array(fs.readFileSync(g)), 'book.xlsx'); if (!q.ok) throw new Error(q.error.message);
     const pq = prepareImport(q.value.rows, suggestMapping(q.value.columns), undefined, { today: '2026-11-15' });
     expect(pq.rows[0].received).toBe(''); expect(pq.unread).toEqual(['Row 2 Received: 02/03/2026']);
-  }, 60_000);
+  }, processTimeout);
 
   it('a formula cell with no saved result reads as its value, so its row is not left out (LibreOffice works it out on load)', async () => {
     const f = handMadeXlsx([text('A1', 'Number') + text('B1', 'Question') + text('C1', 'Received'), '<c r="A2"><v>1</v></c><c r="B2" t="str"><f>"What is "&amp;"the DSCR?"</f></c><c r="C2" s="2"><f>DATE(2026,11,2)</f></c>', '<c r="A3"><v>2</v></c><c r="B3"><f>CONCATENATE("No ","type")</f></c>', '<c r="A4"><v>3</v></c><c r="B4" t="str"><f>"Empty "&amp;"result"</f><v></v></c>']);
     const r = await libreOfficeSheets(lo).read(new Uint8Array(fs.readFileSync(f)), 'book.xlsx'); if (!r.ok) throw new Error(r.error.message);
     const p = prepareImport(r.value.rows, suggestMapping(r.value.columns));
     expect(p.skipped).toBe(0); expect(p.rows.map((x) => [x.n, x.text, x.received])).toEqual([[1, 'What is the DSCR?', '2026-11-02'], [2, 'No type', ''], [3, 'Empty result', '']]);
-  }, 60_000);
+  }, processTimeout);
 
   // only a date-formatted cell is a date
   it('a bare number in a date column is not read as a date but counted as not read and reported', async () => {
@@ -145,7 +146,7 @@ describe.skipIf(!has)('spreadsheets through LibreOffice', () => {
     const r = await libreOfficeSheets(lo).read(new Uint8Array(fs.readFileSync(f)), 'book.xlsx'); if (!r.ok) throw new Error(r.error.message);
     expect(r.value.rows[0]).toEqual(['Serial', '46340']);
     const p = prepareImport(r.value.rows, suggestMapping(r.value.columns)); expect(p.badDates).toBe(1); expect(p.rows[0].received).toBe('');
-  }, 60_000);
+  }, processTimeout);
 
   it('a Q&A log the app exports reads back the same: numbers, dates, line breaks, unicode', async () => {
     const codec = libreOfficeSheets(lo); const at = '2026-11-09T10:00:00.000Z';
@@ -155,7 +156,7 @@ describe.skipIf(!has)('spreadsheets through LibreOffice', () => {
     const r = await codec.read(file.value.bytes, 'log.xlsx'); if (!r.ok) throw new Error(r.error.message);
     const p = prepareImport(r.value.rows, suggestMapping(r.value.columns));
     expect(p.badDates).toBe(0); expect(p.rows[0]).toMatchObject({ n: 37, text: q.text, received: '2026-11-01', responded: '2026-11-02', status: 'answered', priority: 'High' });
-  }, 60_000);
+  }, processTimeout);
 
   it('an export keeps leading spaces, trailing line breaks and a question of only spaces through LibreOffice', async () => {
     const codec = libreOfficeSheets(lo); const at = '2026-11-09T10:00:00.000Z';
@@ -165,19 +166,19 @@ describe.skipIf(!has)('spreadsheets through LibreOffice', () => {
     const p = prepareImport(r.value.rows, suggestMapping(r.value.columns));
     expect(p.skipped).toBe(0);
     expect(p.rows.map((x) => [x.n, x.text, x.response])).toEqual([[1, '  Indented, with  two spaces', 'Yes.\n'], [2, '   ', ''], [3, 'Ends in a blank line\n\n', '\nStarts on a new line']]);
-  }, 60_000);
+  }, processTimeout);
 
   it('a line break stored as CR LF or CR goes out as one line break, not two', async () => {
     const codec = libreOfficeSheets(lo);
     const file = await codec.write('Q&A log', [['Question', 'Response'], ['One\r\ntwo', 'Three\rfour\r\n']]); if (!file.ok) throw new Error(file.error.message);
     const r = await codec.read(file.value.bytes, 'log.xlsx'); expect(r.ok && r.value.rows[0]).toEqual(['One\ntwo', 'Three\nfour\n']);
-  }, 60_000);
+  }, processTimeout);
 
   it('a text as long as one Excel cell holds (32,767 characters) goes out and comes back whole', async () => {
     const codec = libreOfficeSheets(lo); const full = Array.from({ length: 900 }, (_, i) => `Clause ${i}: the lender may sweep cash.\n`).join('').slice(0, 32767);
     const file = await codec.write('Q&A log', [['Question', 'Response'], ['Long one', full]]); if (!file.ok) throw new Error(file.error.message);
     const r = await codec.read(file.value.bytes, 'log.xlsx'); expect(r.ok && r.value.rows[0][1]).toBe(full);
-  }, 60_000);
+  }, processTimeout);
 
   it('a file that is not a spreadsheet is refused with a reason', async () => {
     const r = await libreOfficeSheets(lo).read(new Uint8Array([1, 2, 3, 4]), 'x.xlsx'); expect(!r.ok && r.error.message).toBe('That file could not be read as a spreadsheet');
@@ -188,7 +189,7 @@ describe.skipIf(!has)('spreadsheets through LibreOffice', () => {
     const part = sheetPart(await lo.sheets!(f, true), 'Model!C3');
     expect(part?.cell).toBe('C3');
     expect(part?.rows.find((r) => r.r === 3)?.cells.slice(0, 3)).toEqual(['', 'CFADS', '41.2']);
-  }, 60_000);
+  }, processTimeout);
 
   it('an export opens with its text whole, the header bold, cells wrapped and each column sized to its text', async () => {
     const long = 'A question long enough that it needs a wide column and wraps inside it. '.repeat(3);
@@ -201,5 +202,5 @@ describe.skipIf(!has)('spreadsheets through LibreOffice', () => {
     const widths = [...sheet.matchAll(/<col [^>]*width="([\d.]+)"/g)].map((m) => +m[1]);
     expect(widths.length).toBeGreaterThanOrEqual(2); expect(widths[1]).toBeGreaterThan(widths[0] * 3);
     expect(styles).toContain('wrapText="true"'); expect(styles).toMatch(/<b val="true"\/>|<b\/>/);
-  }, 60_000);
+  }, processTimeout);
 });

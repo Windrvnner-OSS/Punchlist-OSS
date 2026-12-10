@@ -9,6 +9,7 @@ import { hashBytes } from '../../src/backend/documents';
 import { resultValue } from '../../src/domain/result';
 import { folder, idOf, keepLines, pc, pdf, put, standInConverter, tmp } from './docsKit';
 import { hasImpress, hasOffice, soffice } from './officePrerequisites';
+import { processTimeout } from '../deadlines';
 
 function source(root: string, name: string, bytes: Uint8Array) {
   const folder = path.join(root, 'vdr');
@@ -243,4 +244,4 @@ it.skipIf(!hasOffice || !hasImpress())('returns styled converted pages that surv
 
   pc(root, 'office', undefined, { convert });
   for (const view of views) expect(fs.existsSync(view.path)).toBe(false);
-}, 120_000);
+}, processTimeout);

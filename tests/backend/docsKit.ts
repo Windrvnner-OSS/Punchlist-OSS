@@ -116,6 +116,7 @@ interface PcOptions {
   foldersNow?: () => string[] | null;
   convert?: Converter | null;
   shared?: Folder;
+  local?: Folder;
   atOnce?: number;
   index?: boolean;
   onIndexed?: () => void;
@@ -124,7 +125,7 @@ interface PcOptions {
 export function pc(root: string, name: string, svc = new StandInService(), o: PcOptions = {}) {
   const sharedPath = path.join(root, 'shared');
   const shared = o.shared ?? nodeFolder(sharedPath);
-  const local = nodeFolder(path.join(root, `local-${name}`));
+  const local = o.local ?? nodeFolder(path.join(root, `local-${name}`));
   const workPath = path.join(root, `work-${name}`);
   const keeper = new StoreKeeper(svc, local, { limit: o.limit ?? 500, clock, recheckMs: 0 });
   const done: string[] = [];

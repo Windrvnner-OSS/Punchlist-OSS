@@ -1,4 +1,5 @@
 import { expect, vi } from 'vitest';
+import { FIRM } from '../../src/app/state';
 import { Store } from '../../src/app/store';
 import { CreateDeal } from '../../src/app/commands/deals';
 import { RequestDraft } from '../../src/app/commands/drafts';
@@ -118,4 +119,22 @@ export function pendingApply({ repo }: Pick<World, 'repo'>): number {
   }>;
   return Object.values(entries).filter(({ data }) =>
     data.command === 'ApplyDraft' && (data.state === 'pending' || data.state === 'interrupted')).length;
+}
+
+/** Seed the same saved questions without charging draft tests for retaining an unrelated import receipt. */
+export async function seedQuestions(store: Store, dealId: string, rows: DraftRows) {
+  const input = ImportQuestions.input.parse({ dealId, rows });
+  const opId = ids.next('op');
+  const at = clock.now();
+  const actor = store.get().user?.name ?? 'Unknown';
+  const context = { at, actor, firm: FIRM, opId, ids, commands: store.commands };
+  const planned = ImportQuestions.plan(store.get(), input, context);
+  if (!planned.ok) throw new Error(planned.error.message);
+  const { upserts, index } = planned.value;
+  const seeded = await store.services.repo.transaction({
+    writes: upserts.map(({ kind, record, expectedRev }) => ({ kind, id: record.id, data: record, expectedRev })),
+    index,
+  });
+  if (!seeded.ok) throw new Error(seeded.error.message);
+  await store.retryDeal(dealId);
 }

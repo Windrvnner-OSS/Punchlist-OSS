@@ -15,7 +15,7 @@ beforeAll(async () => {
   program = await buildProofProgram();
   mkdirSync('out', { recursive: true });
   root = mkdtempSync(path.resolve('out/cli-proof-room-'));
-}, processTimeout * 3);
+}, processTimeout);
 afterAll(async () => {
   await stopHostsUnder(root);
   rmSync(program.dir, { recursive: true, force: true });
@@ -48,7 +48,7 @@ test('draft versions are grouped into a family, linked, unlinked and the current
   done(await pc.json('link', 'docs', '--docs', JSON.stringify([v1.docId, side.docId]), '--deal', '1'));
   const linked = done(await pc.json('families', '--document', side.docId, '--deal', '1')).families[0];
   expect(linked.drafts.map((draft: { docId: string }) => draft.docId).sort()).toEqual([v1.docId, side.docId].sort());
-}, processTimeout * 3);
+}, processTimeout);
 
 test('a file is attached, folders are added, removed, restored and located, and the deal is scanned', async () => {
   const outside = path.join(root, 'outside');
@@ -87,4 +87,4 @@ test('a file is attached, folders are added, removed, restored and located, and 
   expect(located.candidates).toEqual([expect.objectContaining({ folder: second, local: moved })]);
 
   done(await pc.json('scan', 'docs', '--deal', '1'));
-}, processTimeout * 4);
+}, processTimeout);

@@ -9,6 +9,7 @@ import { logWrite } from '../../src/domain/logWrite';
 import { suggestMapping } from '../../src/domain/importExport';
 import type { Question } from '../../src/domain/model';
 import { hasOffice as has, soffice } from './officePrerequisites';
+import { processTimeout } from '../deadlines';
 
 const N = 2000; const COLS = ['No.', 'Question', 'Submitted by', 'Response', 'Status'];
 const text = (i: number) => `Question ${i}: what is the position on item ${i * 7919 % 10007} of the ${['tax', 'legal', 'technical', 'commercial'][i % 4]} review?`;
@@ -57,5 +58,5 @@ describe('a Q&A log of 2,000 questions', () => {
     }
     console.log('2,000-question log, ms:', JSON.stringify(t));
     expect(t.read + t['work out'] + t['write, check and save']).toBeLessThan(60_000);
-  }, 180_000);
+  }, processTimeout);
 });

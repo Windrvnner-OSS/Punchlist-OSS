@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { processTimeout } from '../deadlines';
 import fs from 'node:fs';
 import { afterAll, expect, it } from 'vitest';
 import { aiOf, allEnded, logOf, pair, roots, until } from './splitKit';
@@ -44,4 +45,4 @@ it('follows a document indexed on a joining PC during the first round', async ()
     await allEnded(p);
     expect(logOf(p.sync.A, p.dealId).some((line) => line.due?.by === p.B.backend.installId)).toBe(true);
   } finally { await p.close(); }
-}, 60000);
+}, processTimeout);

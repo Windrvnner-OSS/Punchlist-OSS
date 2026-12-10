@@ -49,6 +49,11 @@ export class Mem implements Folder {
     return this.files.modifiedAt(name);
   }
 
+  hasCompleteTail(name: string): boolean {
+    const text = this.files.get(name);
+    return !text || text.endsWith('\n');
+  }
+
   append(name: string, text: string) {
     this.files.set(name, (this.files.get(name) ?? '') + text);
   }

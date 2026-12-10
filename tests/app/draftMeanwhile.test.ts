@@ -60,12 +60,12 @@ describe('a question closed while its draft is being written', () => {
     expect(w.store.get().ui.toasts.at(-1)!.text).toBe(`Response recorded on Q${w.q.n}`);
     expect((await w.store.undo(a.ok ? a.value.opId : '')).ok).toBe(true);
     expect(w.now()).toMatchObject({ status: 'closed', response: '', draft: before.draft });
-  }, 120000);
+  });
 
   it('an open question is still marked Answered when its draft is used', async () => {
     const w = await world();
     const r = await w.store.dispatch(RequestDraft, { dealId: w.dealId, questionId: w.q.id }); w.answer(); await w.store.settled(r.ok ? r.value.opId : '');
     expect((await w.store.dispatch(AcceptDraft, { dealId: w.dealId, questionId: w.q.id })).ok).toBe(true);
     expect(w.now()).toMatchObject({ status: 'answered', response: 'The cap is 20% of the contract price.' });
-  }, 120000);
+  });
 });

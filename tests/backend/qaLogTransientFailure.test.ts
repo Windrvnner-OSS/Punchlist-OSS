@@ -11,6 +11,7 @@ import { exportDocument } from '../../src/domain/sheets';
 import { hasOffice as has, soffice } from './officePrerequisites';
 import { cachedWorkbook } from './workbookCache';
 import { asideFixtureName, later } from './qaLogWorkingFiles';
+import { processTimeout } from '../deadlines';
 
 const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'punchlist-transient-lo-'));
 const lo = libreOfficeConverter({ soffice, profile });
@@ -64,7 +65,7 @@ describe.skipIf(!has)('a kept edit whose reader fails', () => {
     if (!r.ok) throw new Error(r.error.message);
     expect(r.value.kept!.files.map((f) => f.name)).not.toContain(keptName);
     expect(fs.existsSync(path.join(folder, keptName))).toBe(true);
-  }, 240_000);
+  }, processTimeout);
 
   it('is filed as it is when the file itself refuses to be read', async () => {
     const { folder, keptName } = await keptFolder();
@@ -72,7 +73,7 @@ describe.skipIf(!has)('a kept edit whose reader fails', () => {
     const r = await nodeQaLogs({ convert: failingOnKept(error) }).read({ folder, file: FILE }, OPTIONS);
     if (!r.ok) throw new Error(r.error.message);
     expect(r.value.kept!.files.map((f) => f.name)).toEqual([keptName]);
-  }, 240_000);
+  }, processTimeout);
 
   it('among 100 kept edits, only those refused are filed as they are', async () => {
     const { folder, keptNames } = await keptFolder(100);
@@ -81,7 +82,7 @@ describe.skipIf(!has)('a kept edit whose reader fails', () => {
     if (!r.ok) throw new Error(r.error.message);
     expect(r.value.kept!.files).toHaveLength(34);                                   // reads 0, 3, 6 … 99 were refused
     expect(r.value.kept!.files.every((f) => keptNames.includes(f.name))).toBe(true);
-  }, 600_000);
+  }, processTimeout);
 
   it('is filed as it is when the archive copy it was made from has gone', async () => {
     const { folder, keptName } = await keptFolder();
@@ -89,7 +90,7 @@ describe.skipIf(!has)('a kept edit whose reader fails', () => {
     const r = await nodeQaLogs({ convert: lo }).read({ folder, file: FILE }, OPTIONS);
     if (!r.ok) throw new Error(r.error.message);
     expect(r.value.kept!.files.map((f) => f.name)).toEqual([keptName]);
-  }, 240_000);
+  }, processTimeout);
 
   it('is filed as it is when the archive copy no longer matches', async () => {
     const { folder, keptName } = await keptFolder();
@@ -98,7 +99,7 @@ describe.skipIf(!has)('a kept edit whose reader fails', () => {
     const r = await nodeQaLogs({ convert: lo }).read({ folder, file: FILE }, OPTIONS);
     if (!r.ok) throw new Error(r.error.message);
     expect(r.value.kept!.files.map((f) => f.name)).toEqual([keptName]);
-  }, 240_000);
+  }, processTimeout);
 });
 
 describe('a save whose edit fails', () => {

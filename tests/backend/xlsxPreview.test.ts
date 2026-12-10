@@ -7,6 +7,7 @@ import { selectSheetRectangle } from '../../src/backend/sheetRead';
 import { partText, readZip, setPart, writeZip } from '../../src/backend/zipParts';
 import { displayGridCells, joinDisplayText, readWorkbookSheet } from '../../src/backend/xlsxPreview';
 import { hasOffice, soffice } from './officePrerequisites';
+import { processTimeout } from '../deadlines';
 
 const fixture = (ext: string) => join(__dirname, 'fixtures', `SheetFormatting.${ext}`);
 
@@ -132,7 +133,7 @@ it.skipIf(!hasOffice).each(['xls', 'ods', 'xlsb'])('re-exports legacy workbooks 
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
-}, 60_000);
+}, processTimeout);
 
 it('hides rows by default when the sheet sets zeroHeight, except rows marked visible', () => {
   const zip = readZip(readFileSync(fixture('xlsx')));

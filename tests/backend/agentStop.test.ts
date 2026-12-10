@@ -9,6 +9,7 @@ import { quotedPage } from './citedReplyKit';
 import { ask, clock, doc, Mem } from './folderReadKit';
 import { deal, finding, holdUntil } from './reviewKit';
 import { memRepo } from '../adapters/memRepo';
+import { deferred } from '../fixtures/deferred';
 
 function response(reply: object, id: number): Response {
   return Response.json({
@@ -21,7 +22,7 @@ function stoppableFolder() {
   const records = Array.from({ length: 2_000 }, (_, index) =>
     doc(`Permits/Permit ${index.toString().padStart(4, '0')}.pdf`));
   const quote = 'The permit expires in 2030.';
-  let waiting = 0;
+  const blockedBatch = deferred<void>();
   let blocked = 0;
   let keptId = '';
   let turns = 0;
@@ -40,15 +41,13 @@ function stoppableFolder() {
       keptId = /doc_[0-9a-f]{24}/.exec(text)?.[0] ?? '';
       return response({ text: `${quote} [1]`, sources: [quotedPage(keptId, 1, quote)] }, id);
     }
-    waiting++;
     blocked++;
-    return new Promise((resolve, reject) => {
-      const wait = setTimeout(() => resolve(response({ text: '', sources: [] }, id)), 800);
+    return new Promise((_resolve, reject) => {
       init?.signal?.addEventListener('abort', () => {
-        clearTimeout(wait);
         aborts++;
         reject(init.signal?.reason);
       }, { once: true });
+      if (blocked === 3) blockedBatch.resolve();
     });
   };
   const service = openAiService({
@@ -65,17 +64,18 @@ function stoppableFolder() {
         .map(({ docId, name }) => ({ docId, name, read: () => Buffer.from('%PDF-1.7\n') })),
     },
   });
-  return { ai, quote, result: () => ({ waiting, blocked, keptId, turns, aborts }) };
+  return { ai, quote, blockedBatch: blockedBatch.promise, result: () => ({ blocked, keptId, turns, aborts }) };
 }
 
 test.each(['person', 'host'])('handles a %s stop during a connector folder batch', async (kind) => {
-  const { ai, quote, result: state } = stoppableFolder();
+  const { ai, quote, blockedBatch, result: state } = stoppableFolder();
+  const ambient = new AbortController();
   try {
-    const ambient = new AbortController();
     const input = { ...ask('Check the permits.'), runId: 'stoppable' };
     const result = withStopSignal(ambient.signal, () => ai.answer(input));
     // Three parallel workers are blocked only after the first one has recorded its successful batch.
-    await holdUntil(() => state().waiting >= 3, 5_000);
+    await Promise.race([blockedBatch, result]);
+    expect(state().blocked).toBe(3);
     if (kind === 'person') {
       expect(await ai.stop!('stoppable')).toMatchObject({ ok: true, value: true });
       expect(await result).toMatchObject({
@@ -88,9 +88,10 @@ test.each(['person', 'host'])('handles a %s stop during a connector folder batch
     }
     expect(state().aborts).toBe(state().blocked);
   } finally {
+    ambient.abort();
     await ai.close();
   }
-}, 15_000);
+});
 
 test('a Stop during the final answer leaves that call on the host signal', async () => {
   const records = Array.from({ length: 2_000 }, (_, index) => doc(`Folder/File ${index}.pdf`));

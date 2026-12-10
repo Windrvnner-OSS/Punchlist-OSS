@@ -18,6 +18,7 @@ import * as appState from '../../src/app/state';
 import { fail, ok, type Failure } from '../../src/domain/result';
 import type { AiService } from '../../src/ports';
 import { deferred } from '../host/hostLifecycleHarness';
+import { draftBatch } from './draftBatchFixture';
 import { createCatalogSession } from '../../src/app/dispatchCatalog';
 
 
@@ -164,32 +165,45 @@ describe('the request a draft action', () => {
   });
 });
 
-describe('the draft all action', { timeout: 60_000 }, () => {
-  it('refuses a concurrent batch and calls the model once per question on a 2,000-question deal', async () => {
-    const draft = vi.fn(standIn);
-    const store = make(draft);
+function observeDraftRequests(store: Store) {
+  const requests: { questionId: string; key?: string }[] = [];
+  const dispatch = store.dispatch.bind(store);
+  store.dispatch = async (command, input, options, beforePlanning) => {
+    if (command === RequestDraft) {
+      requests.push({ questionId: (input as { questionId: string }).questionId, key: options?.idempotencyKey });
+    }
+    return dispatch(command, input, options, beforePlanning);
+  };
+  return requests;
+}
+
+describe('the draft all action', () => {
+  draftBatch('refuses a concurrent batch and calls the model once per question', QUESTIONS, async (gate) => {
+    const called: number[] = [];
+    const store = make(async (request) => {
+      called.push(numberOf(request.questionText));
+      return standIn(request);
+    });
     const dealId = await largeDeal(store);
     const input = { dealId };
-    const dispatch = vi.spyOn(store, 'dispatch');
+    const requests = observeDraftRequests(store);
+    gate(store);
     const [first, second] = await Promise.all([DraftAll.run(store, input), DraftAll.run(store, input)]);
     expect(first.ok && first.value).toHaveLength(QUESTIONS);
-    const requests = dispatch.mock.calls.filter(([command]) => command === RequestDraft);
     expect(requests).toHaveLength(QUESTIONS);
-    for (const [, input, options] of requests) {
-      expect(options?.idempotencyKey).toBe('draft-' + (input as { questionId: string }).questionId);
-    }
-    const called = draft.mock.calls.map(([request]) => numberOf(request.questionText));
+    for (const { questionId, key } of requests) expect(key).toBe('draft-' + questionId);
     expect(called.sort((a, b) => a - b)).toEqual(questionRows(QUESTIONS).map((row) => row.n));
     expect(refusal(second)).toEqual({ kind: 'rejected', message: 'A draft batch is already running for this deal' });
   });
 
-  it('returns all 1,900 eligible outcomes among 2,000 questions', async () => {
+  draftBatch('returns all 1,900 eligible outcomes among 2,000 questions', QUESTIONS - ANSWERED, async (gate) => {
     const store = make();
     const dealId = await largeDeal(store);
     const answered = appState.dealQuestions(store.get(), dealId).slice(0, ANSWERED);
     for (const question of answered) {
       await store.dispatch(SetResponse, { dealId, questionId: question.id, response: 'Sent.' }, { quiet: true });
     }
+    gate(store);
     const result = await DraftAll.run(store, { dealId });
     if (!result.ok) throw new Error(result.error.message);
     const entries = result.value;

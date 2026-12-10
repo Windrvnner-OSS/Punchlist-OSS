@@ -88,7 +88,7 @@ test('measures plain Node lockfile recovery and verifies listener ownership', as
   console.info('Plain Node lockfile recovery outcomes:', outcomes);
   await Promise.all(recoverers.map(stop));
   await verifyStaleRecovery(endpoint);
-}, 20_000);
+}, processTimeout);
 
 test('a host survives clients that disconnect the moment they connect', async () => {
   const endpoint = process.platform === 'win32'
@@ -295,7 +295,6 @@ function windowsPowerShellEnv() {
 
 // Allow time to create a local user and start its process on a loaded Windows runner (#1739).
 const WINDOWS_POWERSHELL_TIMEOUT_MS = 100_000;
-const WINDOWS_PIPE_TEST_TIMEOUT_MS = 120_000;
 
 function windowsPipeCheck(script: string) {
   return async () => {
@@ -314,9 +313,9 @@ function windowsPipeCheck(script: string) {
 
 if (process.platform === 'win32') {
   test('live Windows pipe has a protected DACL that denies network logons and allows only the current user',
-    windowsPipeCheck('tests/host/localSocketAcl.ps1'), WINDOWS_PIPE_TEST_TIMEOUT_MS);
+    windowsPipeCheck('tests/host/localSocketAcl.ps1'), processTimeout);
   if (process.env.PUNCHLIST_SOCKET_ALT_USER === '1') {
     test('live Windows pipe denies a different local user',
-      windowsPipeCheck('tests/host/localSocketOtherUser.ps1'), WINDOWS_PIPE_TEST_TIMEOUT_MS);
+      windowsPipeCheck('tests/host/localSocketOtherUser.ps1'), processTimeout);
   }
 }

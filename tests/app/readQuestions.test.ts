@@ -1,6 +1,7 @@
 // ListQuestions and GetQuestion: a deal's questions, read by number or id on a 2,000 question deal (#1616).
 import { describe, expect, it } from 'vitest';
 import { GetQuestion, ListQuestions } from '../../src/app/actions/readQuestions';
+import { SetResponse } from '../../src/app/commands/questions';
 import { CATALOG } from '../fixtures/catalogEntries';
 import { dealQuestions } from '../../src/app/state';
 import { largeDeal, make, QUESTIONS, refusal, withTwinQuestion } from './dealKit';
@@ -68,11 +69,33 @@ describe('ListQuestions', () => {
   it('pages 2,000 questions as 80 pages of 25 and then none', async () => {
     const { made, dealId } = await large();
     const list = (page: number) => ListQuestions.run(made.store, ListQuestions.input.parse({ deal: dealId, page }));
+    const state = made.store.get();
+    const questions = state.questions;
+    let scans = 0;
+    state.questions = new Proxy(questions, {
+      ownKeys(target) {
+        scans++;
+        return Reflect.ownKeys(target);
+      },
+    });
+    const first = await list(1);
+    expect(scans).toBe(1);
+    expect(first.ok && first.value.items.map((question) => question.n))
+      .toEqual(Array.from({ length: 25 }, (_, index) => index + 1));
+    made.store.ui({ toasts: [] }); // UI publication does not change the Q&A projection.
     const last = await list(80);
     const past = await list(81);
+    expect(scans).toBe(1);
     expect(last.ok && last.value.items.map((question) => question.n)).toEqual(
       Array.from({ length: 25 }, (_, index) => QUESTIONS - 24 + index),
     );
     expect(past.ok && past.value.items).toHaveLength(0);
+    if (!first.ok) throw new Error(first.error.message);
+    const changed = await made.store.dispatch(SetResponse, {
+      dealId, questionId: first.value.items[0].id, response: 'Still awaiting the signature.',
+    });
+    expect(changed.ok).toBe(true);
+    const updated = await list(1);
+    expect(updated.ok && updated.value.items[0].response).toBe('Still awaiting the signature.');
   });
 });

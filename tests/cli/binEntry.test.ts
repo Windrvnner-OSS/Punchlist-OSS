@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { processTimeout } from '../deadlines';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { afterAll, beforeAll, expect, test } from 'vitest';
@@ -12,7 +13,7 @@ beforeAll(async () => {
   mkdirSync('out', { recursive: true });
   program = mkdtempSync(path.resolve('out/cli-bin-'));
   await buildCli(program, { realModel: false });
-}, 120_000);
+}, processTimeout);
 
 afterAll(() => rmSync(program, { recursive: true, force: true }));
 
@@ -34,4 +35,4 @@ test('only the command entry carries the shebang', () => {
 test.skipIf(process.platform === 'win32')('a rebuild leaves the command entry executable', async () => {
   await buildCli(program, { realModel: false });
   expect(statSync(path.join(program, 'punchlist.mjs')).mode & 0o111).toBe(0o111);
-}, 120_000);
+}, processTimeout);

@@ -19,7 +19,7 @@ it('ends a process that answers SIGTERM, without waiting out the bound', async (
   await endProcess(child.pid as number, 20_000);
   await exited;
   expect(Date.now() - began).toBeLessThan(10_000);
-}, 30_000);
+}, processTimeout);
 
 // Windows ends the process at SIGTERM without running a handler (Node docs), so there it ends at once.
 it('kills a process that ignores SIGTERM once the bound passes', async () => {
@@ -40,7 +40,7 @@ it('kills a process that ignores SIGTERM once the bound passes', async () => {
     if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL');
     await exited;
   }
-}, 30_000);
+}, processTimeout);
 
 it('returns at once for a process that is already gone', async () => {
   await expect(endProcess(2 ** 22 + 12345, 1_000)).resolves.toBeUndefined();

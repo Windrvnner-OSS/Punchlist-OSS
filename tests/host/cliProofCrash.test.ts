@@ -3,7 +3,7 @@
 // discarded. The state is what a crash in the middle of a write leaves in the install's journal.
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { afterAll, beforeAll, expect, test } from 'vitest';
+import { afterAll, beforeAll, expect, test, vi } from 'vitest';
 import { buildProofProgram, profile, stopHostsUnder } from '../cli/proof/program';
 import { approved, done, startTeam, writeDataRoom } from '../cli/proof/team';
 import { resolveInstall } from '../../src/host/install';
@@ -18,7 +18,7 @@ beforeAll(async () => {
   program = await buildProofProgram();
   mkdirSync('out', { recursive: true });
   root = mkdtempSync(path.resolve('out/cli-proof-crash-'));
-}, processTimeout * 3);
+}, processTimeout);
 afterAll(async () => {
   await stopHostsUnder(root);
   rmSync(program.dir, { recursive: true, force: true });
@@ -42,6 +42,23 @@ function leaveUnfinished(
   };
   journal[entry] = { ...journal[key], data };
   return entry;
+}
+
+/** The detached proof host can outlive the stop command, especially on a busy Windows runner. */
+async function stopProofHost(home: string, pidFile: string, endpoint: string) {
+  const pid = await vi.waitFor(() => {
+    const found = Number(readFileSync(pidFile, 'utf8'));
+    expect(Number.isSafeInteger(found) && found > 0).toBe(true);
+    expect(processRunning(found)).toBe(true);
+    return found;
+  }, { timeout: processTimeout });
+  await stopHostsUnder(home);
+  await vi.waitFor(() => expect(processRunning(pid)).toBe(false), { timeout: processTimeout });
+  await vi.waitFor(async () => {
+    await expect(connectLocal(endpoint).then((socket) => socket.destroy())).rejects.toMatchObject({
+      code: expect.stringMatching(/^(ENOENT|ECONNREFUSED)$/),
+    });
+  }, { timeout: processTimeout });
 }
 
 test('a write cut short is listed as interrupted, then retried, and another is discarded', async () => {
@@ -71,14 +88,7 @@ test('a write cut short is listed as interrupted, then retried, and another is d
   const endpoint = await ownershipEndpoint(install);
   const peer = await connectLocal(endpoint);
   peer.destroy();
-  const pid = Number(readFileSync(pidFile, 'utf8'));
-  expect(pid).toBeGreaterThan(0);
-  expect(processRunning(pid)).toBe(true);
-  await stopHostsUnder(home);
-  expect(processRunning(pid)).toBe(false);
-  await expect(connectLocal(endpoint)).rejects.toMatchObject({
-    code: expect.stringMatching(/^(ENOENT|ECONNREFUSED)$/),
-  });
+  await stopProofHost(home, pidFile, endpoint);
   const opsFile = readdirSync(path.join(home, 'local')).find((name) => name.startsWith('ops-')) as string;
   const file = path.join(home, 'local', opsFile);
   const journal = JSON.parse(readFileSync(file, 'utf8')) as Journal;
@@ -90,7 +100,8 @@ test('a write cut short is listed as interrupted, then retried, and another is d
   ]);
   writeFileSync(file, JSON.stringify(journal));
 
-  expect((await pc.run(['login'], 'sk-proof\n')).code).toBe(0);
+  const login = await pc.run(['login'], 'sk-proof\n');
+  expect(login.code, login.stdout + login.stderr).toBe(0);
   const listed = done(await pc.json('status', '--deal', '1')).interrupted;
   expect(listed.map((row: { id: string }) => row.id).sort()).toEqual([RETRIED, DISCARDED].sort());
   done(await pc.json('retry', RETRIED));
@@ -100,4 +111,4 @@ test('a write cut short is listed as interrupted, then retried, and another is d
   expect(done(await pc.json('status', '--deal', '1')).interrupted).toEqual([]);
   expect(done(await pc.json('questions', '--deal', '1')).items.find((row: { id: string }) => row.id === asked[1].id))
     .toMatchObject({ response: 'Second' });
-}, processTimeout * 4);
+}, processTimeout);

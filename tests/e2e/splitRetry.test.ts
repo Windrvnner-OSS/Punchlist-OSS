@@ -9,6 +9,20 @@ afterAll(() => {
   for (const root of roots) fs.rmSync(root, { recursive: true, force: true });
 });
 
+async function expectCappedBackoff(
+  advance: (ms: number) => Promise<void>, now: () => number, stamps: () => number[],
+) {
+  const expected = [now()];
+  expect(stamps()).toEqual(expected);
+  for (const delay of [100, 200, 400, 800, 800]) {
+    await advance(delay - 1);
+    expect(stamps()).toEqual(expected);
+    await advance(1);
+    expected.push(now());
+    expect(stamps()).toEqual(expected);
+  }
+}
+
 it('11f. a lone check backs off while signed out and resumes as soon as someone signs in', async () => {
   const retryFirst = 100;
   const retryMax = 800;
@@ -50,15 +64,7 @@ it('11f. a lone check backs off while signed out and resumes as soon as someone 
     const roundId = deep[0].def.id;
     const first = now;
     const stamps = () => claims().slice(before).map((line) => Date.parse(line.at));
-    const expected = [first];
-    expect(stamps()).toEqual(expected);
-    for (const delay of [100, 200, 400, 800, 800]) {
-      await advance(delay - 1);
-      expect(stamps()).toEqual(expected);
-      await advance(1);
-      expected.push(now);
-      expect(stamps()).toEqual(expected);
-    }
+    await expectCappedBackoff(advance, () => now, stamps);
     out = false;
     await advance(retryMax);
     expect(now - first).toBeLessThan(retryEvery);

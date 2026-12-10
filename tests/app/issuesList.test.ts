@@ -174,7 +174,7 @@ describe('removal while another PC changes the approved list', () => {
       const removed = await repo.list('tombstone', dealId);
       expect(removed.ok && removed.value.length).toBe(0);
     }
-  }, 120_000);
+  });
 });
 const findingIds = (store: Store, dealId: string) =>
   dealFindings(store.get(), dealId).map((finding) => finding.id).sort();

@@ -5,7 +5,7 @@ import { publishedName, readSealedSave, sealSave } from '../../src/backend/seale
 import { SharedFolderAdapter } from '../../src/backend/sharedFolderAdapter';
 import { documentJournal } from '../../src/backend/documentJournal';
 import { fixture, save } from './sharedFolderAdapterKit';
-import { waitedTestTimeout } from '../deadlines';
+import { processTimeout } from '../deadlines';
 
 function measuredFolder(folder: ReturnType<typeof fixture>['folder']) {
   let reads = 0;
@@ -49,7 +49,7 @@ function populate(shared: string, count: number) {
   }
 }
 
-it.each([2_000, 20_000])('measures real-disk cold and repeat replay of %i entries', { timeout: waitedTestTimeout },
+it.each([2_000, 20_000])('measures real-disk cold and repeat replay of %i entries', { timeout: processTimeout },
   (count) => {
     const { folder, pending, shared } = fixture();
     populate(shared, count);
@@ -67,7 +67,7 @@ it.each([2_000, 20_000])('measures real-disk cold and repeat replay of %i entrie
   },
 );
 
-it.each(['successive', 'batch'])('measures 2,500 real-disk %s saves', { timeout: waitedTestTimeout }, (mode) => {
+it.each(['successive', 'batch'])('measures 2,500 real-disk %s saves', { timeout: processTimeout }, (mode) => {
   const { folder, pending, shared } = fixture();
   populate(shared, 2_000);
   const measured = measuredFolder(folder);
@@ -89,7 +89,7 @@ it.each(['successive', 'batch'])('measures 2,500 real-disk %s saves', { timeout:
 });
 
 it('compares a 2,000-document pass with the existing journal on equivalent observations',
-  { timeout: waitedTestTimeout }, () => {
+  { timeout: processTimeout }, () => {
     const { folder, pending, privateFolder, shared } = fixture();
     const measured = measuredFolder(folder);
     const scope = 'me_0123456789abcdef';

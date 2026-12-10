@@ -24,12 +24,17 @@ const closeFinding = async (repo: Repository, id: string) => {
 const numbersIn = (calls: { prompt: string }[]) =>
   new Set(calls.flatMap((c) => [...c.prompt.matchAll(/point (\d+) about/g)].map((m) => +m[1])));
 
-async function checkedDeal() {
+async function configuredDeal() {
   const s = setup((c: Call) => ({ items: itemsIn(c).map((it) => ({ id: it.tag, ...OK(c) })) }), { d1: [FA] }, {
     flags, agent: agentReads({ d1: [FA] }, flags), shared: new Mem(), installId: 'pc',
     checklist: () => ({ broad: items, product: [], sector: [] }),
   });
   await deal(s.repo);
+  return s;
+}
+
+async function checkedDeal() {
+  const s = await configuredDeal();
   val(await s.ai.firstPass('d1'));
   val(await s.ai.checkAll({ dealId: 'd1' }));
   const rows = val(await s.ai.checklist('d1'));
@@ -59,16 +64,16 @@ it('rechecking 3 chosen items of 2,000 judges only those 3 and changes nothing e
   expect(after.filter((r) => chosen.includes(r.id)).map((r) => r.result)).toEqual(['satisfied', 'gap', 'satisfied']);
   // the last full check and its offer to go deeper are as they were
   expect(val(await s.ai.checked('d1'))).toEqual(stateBefore);
-}, 120_000);
+});
 
 it('refuses an id the deal does not have, and an empty list', async () => {
-  const { s } = await checkedDeal();
+  const s = await configuredDeal();
   const unknown = await s.ai.checkAll({ dealId: 'd1', items: ['nope'] });
   expect(unknown.ok).toBe(false);
   expect(JSON.stringify(unknown)).toContain('nope');
   const empty = await s.ai.checkAll({ dealId: 'd1', items: [] });
   expect(empty.ok).toBe(false);
-}, 120_000);
+});
 
 it('rechecking an item whose finding is open checks that finding, and no other', async () => {
   const find = (it: { text: string }) => (/point (3|9) about/.test(it.text) ? 'finding' as const : undefined);
@@ -93,7 +98,7 @@ it('rechecking an item whose finding is open checks that finding, and no other',
   const asked = s.verifyCalls.slice(before).map((c) => c.prompt).join('\n');
   expect(asked).toContain('point 3 about');
   expect(asked).not.toContain('point 9 about');
-}, 120_000);
+});
 
 it('a recheck of one item changes no unselected finding, even one on a reworded item', async () => {
   const find = (it: { text: string }) => (/point 3 about/.test(it.text) ? 'finding' as const : undefined);
@@ -116,7 +121,7 @@ it('a recheck of one item changes no unselected finding, even one on a reworded 
   const before = await stored(s.repo, raised);
   val(await s.ai.checkAll({ dealId: 'd1', items: [other.id] }));
   expect((await stored(s.repo, raised)) === before).toBe(true);
-}, 120_000);
+});
 
 it('rechecks an item whose finding is closed', async () => {
   const find = (it: { text: string }) => (/point 3 about/.test(it.text) ? 'finding' as const : undefined);
@@ -134,7 +139,7 @@ it('rechecks an item whose finding is closed', async () => {
   await closeFinding(s.repo, three.findingId!);
   const result = await s.ai.checkAll({ dealId: 'd1', items: [three.id] });
   expect(result.ok).toBe(true);
-}, 120_000);
+});
 
 it('a recheck that raises a finding hears responses about that finding only', async () => {
   let raising = false;
@@ -163,7 +168,7 @@ it('a recheck that raises a finding hears responses about that finding only', as
   // the response sweep ran for the raised finding, and its ask never names the unrelated one
   expect(s.hearCalls.length).toBeGreaterThan(0);
   expect(s.hearCalls.every((c) => !c.prompt.includes('Unrelated finding'))).toBe(true);
-}, 120_000);
+});
 
 it('a recheck with nothing left to check says so and writes nothing', async () => {
   const find = (it: { text: string }) => (/point 3 about/.test(it.text) ? 'finding' as const : undefined);
@@ -196,4 +201,4 @@ it('a recheck with nothing left to check says so and writes nothing', async () =
   expect(result.ok).toBe(false);
   expect(JSON.stringify(result)).toContain('nothing left to check again');
   expect(checkLines(shared).length).toBe(linesBefore);
-}, 120_000);
+});

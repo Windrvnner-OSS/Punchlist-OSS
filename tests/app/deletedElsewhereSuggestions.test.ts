@@ -10,8 +10,9 @@ import { dealQuestions } from '../../src/app/state';
 import { recoveredId } from '../../src/domain/recovered';
 import { fail } from '../../src/domain/result';
 import type { SuggestedEntry } from '../../src/domain/suggested';
+import { Mem } from '../adapters/memRepo';
 import { val } from '../backend/reviewKit';
-import { world, run, syncAll, until, copyOf, Mem, type PC } from './deletedElsewhereKit';
+import { world, run, syncAll, until, copyOf, type PC } from './deletedElsewhereKit';
 
 function exchanges(at: string): Message[] {
   return Array.from({ length: 100 }, (_, index): Message[] => {
@@ -86,5 +87,5 @@ describe('a deal deleted on one PC while another has changes to it that have not
     expect(saved[copiedKey].every((entry) => entry.putAway)).toBe(true);
     expect(saved[copiedKey]).toContainEqual({ ...proposal, question: ids.get(question), putAway: true, verdict });
     expect(saved[key]).toContainEqual({ ...proposal, putAway: true, verdict });
-  }, 120000);
+  });
 });

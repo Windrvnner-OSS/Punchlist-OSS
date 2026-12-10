@@ -1,5 +1,5 @@
 /** Two (or three) PCs on stand-in folders, each with its own Store and clock, and a sync client that carries files across by hand. */
-import { LogRepository, type Folder } from '../../src/backend/logRepository';
+import { LogRepository } from '../../src/backend/logRepository';
 import { Store } from '../../src/app/store';
 import { fixedSession, mockAi, mockDocuments } from '../adapters/mocks';
 import { MemoryLocal } from '../adapters/local';
@@ -7,18 +7,15 @@ import { csvCodec } from '../../src/adapters/spreadsheet';
 import { CreateDeal } from '../../src/app/commands/deals';
 import { CreateQuestion } from '../../src/app/commands/questions';
 import { CreateFinding } from '../../src/app/commands/findings';
+import { ImportQuestions } from '../../src/app/commands/importQuestions';
 import { dealQuestions, dealFindings } from '../../src/app/state';
 import { observeStoreWork } from '../fixtures/storeWork';
 import type { ImportRow } from '../../src/domain/importExport';
 
-export class Mem implements Folder {
-  files = new Map<string, string>();
-  list() { return [...this.files.keys()]; }
-  size(n: string) { const t = this.files.get(n); return t == null ? -1 : Buffer.byteLength(t); }
-  read(n: string) { return this.files.get(n) ?? null; }
-  append(n: string, t: string) { this.files.set(n, (this.files.get(n) ?? '') + t); }
-  write(n: string, t: string) { this.files.set(n, t); }
-}
+import { Mem } from '../adapters/memRepo';
+
+export { Mem };
+
 /** the sync client: every PC's copy of the shared folder ends up with every file at its longest */
 export function carry(...fs: Mem[]) { for (const a of fs) for (const b of fs) if (a !== b) for (const [n, t] of a.files) { const have = b.files.get(n) ?? ''; if (t.length > have.length) b.files.set(n, t); } }
 let idn = 0;
@@ -56,3 +53,25 @@ export async function twoPcs(skewB = 0) {
 export const row = (n: number, text: string, response = ''): ImportRow => ({ n, text, askedBy: '', received: '', workstream: '', priority: '', response, respondedBy: '', responded: '', status: '' }) as ImportRow;
 export const okd = (r: { ok: boolean; error?: { message: string } }) => { if (!r.ok) throw new Error(r.error?.message ?? 'refused'); return r as any; };
 
+
+
+/** Start with a real import from a third PC, so undoing that import is not part of either PC's local journal. */
+export async function importedOnPeers(name: string, rows: ImportRow[]) {
+  const seed = pc('Seed PC', 'sponsor');
+  await seed.store.boot();
+  okd(await seed.store.dispatch(CreateDeal, { name, folders: [] }));
+  const [dealId] = Object.keys(seed.store.get().deals);
+  await seed.store.loadDeal(dealId, { gaps: false });
+  okd(await seed.store.dispatch(ImportQuestions, { dealId, rows }));
+  await seed.drain();
+
+  const A = pc('PC A', 'adoe');
+  const B = pc('PC B', 'sroe', -4000);
+  for (const target of [A, B]) {
+    carry(seed.shared, target.shared);
+    await target.store.boot();
+    await target.store.loadDeal(dealId, { gaps: false });
+    await target.drain();
+  }
+  return { A, B, dealId };
+}

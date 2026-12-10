@@ -14,7 +14,7 @@ beforeAll(async () => {
   program = await buildProofProgram();
   mkdirSync('out', { recursive: true });
   root = mkdtempSync(path.resolve('out/cli-proof-run-'));
-}, processTimeout * 3);
+}, processTimeout);
 afterAll(async () => {
   await stopHostsUnder(root);
   rmSync(program.dir, { recursive: true, force: true });
@@ -48,7 +48,7 @@ test('a new team signs in and reads a data room through the program', async () =
       `p. ${page}`, '--deal', '1'));
     expect(cited).toMatchObject({ kind: 'pdf', page, pages: 3 });
   }
-}, processTimeout * 4);
+}, processTimeout);
 
 const CHECKLIST = [
   'Section: Legal',
@@ -89,7 +89,7 @@ test('a checklist is read, previewed and brought in, and a check settles it', as
   expect(sum('inputTokens')).toBe(0);
   // No draft has failed, so the failure log is empty.
   expect(done(await pc.json('failures'))).toEqual([]);
-}, processTimeout * 4);
+}, processTimeout);
 
 test('a finding is read, reviewed, edited, closed, refreshed, deleted and restored, history kept', async () => {
   const [finding] = done(await pc.json('findings', '--deal', '1')).items;
@@ -120,4 +120,4 @@ test('a finding is read, reviewed, edited, closed, refreshed, deleted and restor
   done(await pc.json('restore', 'findings', found.id, '--deal', '1'));
   expect(done(await pc.json('findings', '--deal', '1')).items.map((row: { id: string }) => row.id)).toContain(found.id);
   expect(done(await pc.json('brief', '--deal', '1'))).toBeTruthy();
-}, processTimeout * 4);
+}, processTimeout);

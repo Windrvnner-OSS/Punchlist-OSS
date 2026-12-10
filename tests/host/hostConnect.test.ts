@@ -61,7 +61,7 @@ beforeAll(async () => {
   output = await fs.mkdtemp(path.resolve('out/host-connect-'));
   enabled = await buildPair('enabled', true);
   disabled = await buildPair('disabled', false);
-}, 60_000);
+}, processTimeout);
 
 afterAll(async () => {
   if (output) await fs.rm(output, { recursive: true, force: true });

@@ -5,7 +5,7 @@ import { csvCodec } from '../../src/adapters/spreadsheet';
 import { mockAi, mockDocuments, mockSession } from '../adapters/mocks';
 import { RequestDraft } from '../../src/app/commands/drafts';
 import { CreateDeal } from '../../src/app/commands/deals';
-import { CreateQuestion } from '../../src/app/commands/questions';
+import { ImportQuestions } from '../../src/app/commands/importQuestions';
 import { Store } from '../../src/app/store';
 import { resultValue } from '../../src/domain/result';
 import { memRepo, disk } from '../adapters/memRepo';
@@ -34,22 +34,27 @@ it('keeps each failed draft’s own cause in its reason and in the failure log',
   await store.boot();
   await store.dispatch(CreateDeal, { name: 'Datum', folders: [] });
   const dealId = Object.keys(store.get().deals)[0];
-  for (let n = 0; n < 2000; n++) {
-    await store.dispatch(CreateQuestion, { dealId, text: `Question ${n} about the lock-up test.` });
-  }
-  const questions = Object.values(store.get().questions).filter((q) => /^Question \d+ /.test(q.text)).slice(0, 120);
+  const rows = Array.from({ length: 2000 }, (_, n) => ({
+    n: n + 1, text: `Question ${n} about the lock-up test.`,
+    askedBy: '', received: '', workstream: '', priority: '' as const,
+    response: '', respondedBy: '', responded: '', status: '' as const,
+  }));
+  resultValue(await store.dispatch(ImportQuestions, { dealId, rows }));
+  const questions = Object.values(store.get().questions);
+  expect(questions).toHaveLength(rows.length);
   const requested = [];
-  for (const q of questions) {
+  const drafted = questions.slice(0, 120);
+  for (const q of drafted) {
     requested.push(resultValue(await store.dispatch(RequestDraft, { dealId, questionId: q.id })).opId);
   }
   for (const opId of requested) await store.settled(opId);
   const logged = readFailures(failures);
   expect(logged).toHaveLength(120);
-  for (const q of questions) {
+  for (const q of drafted) {
     const n = Number(q.text.split(' ')[1]);
     const after = store.get().questions[q.id].draft;
     expect(after?.status).toBe('failed');
     expect(after?.error).toContain(causeOf(n));
     expect(logged.find((line) => line.id === q.id)?.cause).toContain(causeOf(n));
   }
-}, 120_000);
+});

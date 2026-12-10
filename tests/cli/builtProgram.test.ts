@@ -22,7 +22,7 @@ beforeAll(async () => {
   mkdirSync('out', { recursive: true });
   program = mkdtempSync(path.resolve('out/cli-program-'));
   await buildCli(program, { realModel: false });
-}, processTimeout * 2);
+}, processTimeout);
 
 afterAll(() => {
   cleanFixture(host);
@@ -166,7 +166,7 @@ test.each([
     await stopHostsStartedIn(appData);
     rmSync(appData, { recursive: true, force: true });
   }
-}, processTimeout * 3);
+}, processTimeout);
 
 function hostBundle(dir: string) {
   return readFileSync(path.join(dir, 'host.mjs'), 'utf8');

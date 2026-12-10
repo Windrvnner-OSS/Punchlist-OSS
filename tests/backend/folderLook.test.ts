@@ -7,6 +7,7 @@ import { nodeDocuments, walk } from '../../src/backend/documents';
 import { nodeFolder } from '../../src/backend/nodeFolder';
 import { StoreKeeper } from '../../src/backend/storeKeeper';
 import { StandInService } from '../../src/backend/service';
+import { processTimeout } from '../deadlines';
 
 const made: string[] = []; afterAll(() => { for (const d of made) fs.rmSync(d, { recursive: true, force: true }); });
 const tmp = () => { const d = fs.mkdtempSync(path.join(os.tmpdir(), 'look-')); made.push(d); return d; };
@@ -136,7 +137,7 @@ describe('looking at an indexed deal’s folders again', () => {
       skew = 0;
       freezeClock = false;
     }
-  }, 120000);
+  }, processTimeout);
 
   it('continues checking folders when the write for an unchanged folder is refused (#33)', async () => {
     const root = tmp();
@@ -202,7 +203,7 @@ describe('looking at an indexed deal’s folders again', () => {
     expect(x.indexed).toEqual(['d1', 'd1']);                                         // the run's end starts the first pass, which looks at what arrived
     expect(val(await x.docs.poll('d1'))).toMatchObject({ done: true, folders: [{ files: 3000, indexed: 3000 }] });
     expect(val(await x.docs.freshen!('d1'))).toBe('same');                          // and the next look finds nothing new
-  }, 120000);
+  }, processTimeout);
 
   it('a data room that cannot be reached, or only in part, starts nothing and takes nothing away; once it is back, what changed meanwhile is read', async () => {
     const root = tmp(); const vdr = path.join(root, 'vdr'); for (let i = 0; i < 200; i++) put(vdr, `${i % 4}/f${i}.csv`, csv(i));
@@ -224,7 +225,7 @@ describe('looking at an indexed deal’s folders again', () => {
     // back whole: the file added meanwhile is read, and nothing else changes
     expect(val(await x.docs.freshen!('d1'))).toBe('running'); await x.docs.settled('d1');
     expect(names(x.docs)).toHaveLength(201); expect(names(x.docs)).toContain('2/new.csv');
-  }, 60000);
+  }, processTimeout);
 
   it('a run that broke part-way is finished by the next look; a folder taken off the deal is not read again; looks asked for at once are one look', async () => {
     const root = tmp(); const vdr = path.join(root, 'vdr'), other = path.join(root, 'other');
@@ -246,7 +247,7 @@ describe('looking at an indexed deal’s folders again', () => {
     expect(val(await x.docs.poll('d1')).stopped).toBe(true); expect(names(x.docs)).not.toContain('a-late.csv');
     expect(val(await x.docs.freshen!('d1'))).toBe('running'); await x.docs.settled('d1');
     expect(names(x.docs)).toContain('a-late.csv'); expect(val(await x.docs.poll('d1')).done).toBe(true);
-  }, 60000);
+  }, processTimeout);
 
   it('a run that finds nothing new and nothing gone (only dates changed) starts no first pass; one that finds a file gone does', async () => {
     const root = tmp(); const vdr = path.join(root, 'vdr'); for (let i = 0; i < 100; i++) put(vdr, `f${i}.csv`, csv(i));
@@ -257,7 +258,7 @@ describe('looking at an indexed deal’s folders again', () => {
     fs.rmSync(path.join(vdr, 'f50.csv'));
     expect(val(await x.docs.freshen!('d1'))).toBe('running'); await x.docs.settled('d1');
     expect(x.indexed).toEqual(['d1', 'd1']); expect(names(x.docs)).toHaveLength(99);
-  }, 60000);
+  }, processTimeout);
 
   it('a file still being copied is deferred while a settled sibling is indexed', async () => {
     const root = tmp(); const vdr = path.join(root, 'vdr'); for (let i = 0; i < 20; i++) put(vdr, `f${i}.csv`, csv(i));
@@ -276,7 +277,7 @@ describe('looking at an indexed deal’s folders again', () => {
     expect(val(await x.docs.poll('d1')).log).toContain('big.csv: still changing, read at the next look');
     expect(val(await x.docs.freshen!('d1'))).toBe('running'); await x.docs.settled('d1');                      // finished copying: read whole
     const rec = (x.docs.records('d1') as any[]).find((r) => r.rel === 'big.csv'); expect(rec.size).toBe(fs.statSync(big).size);
-  }, 60000);
+  }, processTimeout);
 
   it('a new file that is locked when the look reads it is read at a later look, though nothing else changed', async () => {
     const root = tmp(); const vdr = path.join(root, 'vdr'); for (let i = 0; i < 10; i++) put(vdr, `f${i}.csv`, csv(i));
@@ -287,7 +288,7 @@ describe('looking at an indexed deal’s folders again', () => {
     expect(names(x.docs)).not.toContain('locked.csv');
     expect(val(await x.docs.freshen!('d1'))).toBe('running'); await x.docs.settled('d1');                      // closed again: read
     expect(names(x.docs)).toContain('locked.csv'); expect(val(await x.docs.freshen!('d1'))).toBe('same');
-  }, 60000);
+  }, processTimeout);
 
   it('a folder inside the data room that this person may not open: changes elsewhere are still read, and once it opens it is read', async () => {
     const root = tmp(); const vdr = path.join(root, 'vdr'); for (let i = 0; i < 300; i++) put(vdr, `${String(i % 6).padStart(2, '0')} Section/Doc ${i}.csv`, csv(i));
@@ -308,7 +309,7 @@ describe('looking at an indexed deal’s folders again', () => {
       expect(val(await x.docs.freshen!('d1'))).toBe('running'); await x.docs.settled('d1');
       expect(names(x.docs)).toHaveLength(301); expect(val(await x.docs.freshen!('d1'))).toBe('same');
     } finally { (fs as any).readdirSync = realSync; (fs.promises as any).readdir = realAsync; }
-  }, 60000);
+  }, processTimeout);
 
   it('a deal folder written another way still lists its unread folders', async () => {
     const root = tmp();
@@ -323,7 +324,7 @@ describe('looking at an indexed deal’s folders again', () => {
       await office.docs.settled('d1');
       expect(office.docs.unread!('d1')).toEqual(['a/b']);
     } finally { undo(); }
-  }, 60000);
+  }, processTimeout);
 
   it('a folder inside a closed folder stays unread when a PC that cannot open the outer one reads later', async () => {
     const root = tmp(); const vdr = path.join(root, 'vdr'); put(vdr, 'a/x.csv', csv('x')); put(vdr, 'a/b/y.csv', csv('y')); put(vdr, 'c.csv', csv('c'));
@@ -341,7 +342,7 @@ describe('looking at an indexed deal’s folders again', () => {
       closed = ''; val(await laptop.docs.index('d1', [folder(vdr)])); await laptop.docs.settled('d1');            // it opens on the laptop: read
       expect(laptop.docs.unread!('d1')).toEqual([]); expect(office.docs.unread!('d1')).toEqual([]);
     } finally { (fs as any).readdirSync = realSync; (fs.promises as any).readdir = realAsync; }
-  }, 60000);
+  }, processTimeout);
 
   it('a PC that can open a folder another PC could not takes it in at its next look and speaks for it; until then it counts as unread', async () => {
     const root = tmp(); const vdr = path.join(root, 'vdr'); for (let i = 0; i < 20; i++) put(vdr, `0${i % 4} Section/Doc ${i}.csv`, csv(i));
@@ -358,7 +359,7 @@ describe('looking at an indexed deal’s folders again', () => {
       expect(office.docs.unread!('d1')).toEqual([]); expect(laptop.docs.unread!('d1')).toEqual([]);
       expect(val(await office.docs.freshen!('d1'))).toBe('same');                       // and does not read it again for that
     } finally { (fs as any).readdirSync = realSync; (fs.promises as any).readdir = realAsync; }
-  }, 60000);
+  }, processTimeout);
 
   it('two PCs each barred from a different folder: each speaks for the other\'s, so neither counts as unread, and a look writes nothing', async () => {
     const root = tmp(); const vdr = path.join(root, 'vdr'); for (let i = 0; i < 20; i++) put(vdr, `0${i % 4} Section/Doc ${i}.csv`, csv(i));
@@ -381,7 +382,7 @@ describe('looking at an indexed deal’s folders again', () => {
       }
       expect(lines()).toBe(before);
     } finally { (fs as any).readdirSync = realSync; (fs.promises as any).readdir = realAsync; }
-  }, 60000);
+  }, processTimeout);
 
   it('same-named closed folders in two deal folders are told apart', async () => {
     const root = tmp(); const seller = path.join(root, 'Seller VDR'), buyer = path.join(root, 'Buyer VDR');
@@ -394,7 +395,7 @@ describe('looking at an indexed deal’s folders again', () => {
       const x = pc(root, { folders: () => [seller, buyer] }); val(await x.docs.index('d1', [folder(seller), folder(buyer)])); await x.docs.settled('d1');
       expect(x.docs.unread!('d1')).toEqual(['Buyer VDR/03 Legal', 'Seller VDR/03 Legal']);
     } finally { (fs as any).readdirSync = realSync; (fs.promises as any).readdir = realAsync; }
-  }, 60000);
+  }, processTimeout);
 
   it('a PC whose reading is older than a folder, or whose copy does not hold it, does not speak for it', async () => {
     const root = tmp(); const vdr = path.join(root, 'vdr'); for (let i = 0; i < 20; i++) put(vdr, `0${i % 4} Section/Doc ${i}.csv`, csv(i));
@@ -415,7 +416,7 @@ describe('looking at an indexed deal’s folders again', () => {
       hidden = false; expect(val(await office.docs.freshen!('d1'))).toBe('running'); await office.docs.settled('d1');   // it arrives there: read
       expect(laptop.docs.unread!('d1')).toEqual([]); expect(names(office.docs).filter((n) => n.startsWith('09 '))).toHaveLength(5);
     } finally { (fs as any).readdirSync = realSync; (fs.promises as any).readdir = realAsync; (fs as any).statSync = realStat; }
-  }, 60000);
+  }, processTimeout);
   it('a PC that took a folder in and then may no longer open it says so at its next look, so what arrives there counts as unread', async () => {
     const root = tmp(); const vdr = path.join(root, 'vdr'); for (let i = 0; i < 20; i++) put(vdr, `0${i % 4} Section/Doc ${i}.csv`, csv(i));
     const clean = path.join(vdr, '30 Clean team'); fs.mkdirSync(clean);
@@ -430,7 +431,7 @@ describe('looking at an indexed deal’s folders again', () => {
       expect(laptop.docs.unread!('d1')).toEqual(['30 Clean team']); expect(office.docs.unread!('d1')).toEqual(['30 Clean team']);
       expect(val(await office.docs.freshen!('d1'))).toBe('same');                     // said once
     } finally { undo(); }
-  }, 60000);
+  }, processTimeout);
 
   it('a closed folder that is renamed is named by its new name only', async () => {
     const root = tmp(); const vdr = path.join(root, 'vdr'); for (let i = 0; i < 20; i++) put(vdr, `0${i % 4} Section/Doc ${i}.csv`, csv(i));
@@ -444,7 +445,7 @@ describe('looking at an indexed deal’s folders again', () => {
       expect(x.docs.unread!('d1')).toEqual(['30 Clean team (restricted)']);
       expect(val(await x.docs.freshen!('d1'))).toBe('same');
     } finally { undo(); }
-  }, 60000);
+  }, processTimeout);
 
   it('a PC that speaks for a folder another may not open keeps speaking for it while nothing changes for over 30 days', async () => {
     const root = tmp(); const vdr = path.join(root, 'vdr'); for (let i = 0; i < 20; i++) put(vdr, `0${i % 4} Section/Doc ${i}.csv`, csv(i));
@@ -461,7 +462,7 @@ describe('looking at an indexed deal’s folders again', () => {
       }
       who = 'office'; expect(laptop.docs.unread!('d1')).toEqual([]); expect(office.docs.unread!('d1')).toEqual([]);
     } finally { undo(); skew = 0; }
-  }, 120000);
+  }, processTimeout);
   for (const how of ['renamed', 'removed'] as const) it(`a closed folder named only by a PC no longer used does not hold checks back once it is ${how}`, async () => {
     const root = tmp(); const vdr = path.join(root, 'vdr'); for (let i = 0; i < 2000; i++) put(vdr, `${String(i % 20).padStart(2, '0')} Section/Doc ${i}.csv`, csv(i));
     const clean = path.join(vdr, '30 Clean team'); fs.mkdirSync(clean);
@@ -476,7 +477,7 @@ describe('looking at an indexed deal’s folders again', () => {
       // for 30 days the laptop still counts as in use, and the folder as closed to it; after that, not
       for (const day of [0, 1, 2, 31, 32, 60]) { skew = day * 86_400_000; val(await office.docs.freshen!('d1')); await office.docs.settled('d1'); expect(office.docs.unread!('d1')).toEqual(day < 30 ? ['30 Clean team'] : []); }
     } finally { undo(); skew = 0; }
-  }, 120000);
+  }, processTimeout);
 
   it('a PC whose copy no longer holds an empty folder another PC may not open stops speaking for it at its next look', async () => {
     const root = tmp(); const vdr = path.join(root, 'vdr'); for (let i = 0; i < 2000; i++) put(vdr, `${String(i % 20).padStart(2, '0')} Section/Doc ${i}.csv`, csv(i));
@@ -492,7 +493,7 @@ describe('looking at an indexed deal’s folders again', () => {
       expect(laptop.docs.unread!('d1')).toEqual(['30 Clean team']);                 // the laptop, still in use, still may not open it
       expect(val(await office.docs.freshen!('d1'))).toBe('same');
     } finally { undo(); }
-  }, 120000);
+  }, processTimeout);
   it('a PC in use that may not open a folder keeps counting it as closed while nothing changes for over 30 days', async () => {
     const root = tmp(); const vdr = path.join(root, 'vdr'); for (let i = 0; i < 2000; i++) put(vdr, `${String(i % 20).padStart(2, '0')} Section/Doc ${i}.csv`, csv(i));
     const clean = path.join(vdr, '30 Clean team'); for (let i = 0; i < 50; i++) put(vdr, `30 Clean team/C${i}.csv`, csv(`c${i}`));
@@ -501,7 +502,7 @@ describe('looking at an indexed deal’s folders again', () => {
       const x = pc(root); val(await x.docs.index('d1', [folder(vdr)])); await x.docs.settled('d1');
       for (const day of [1, 10, 29, 30, 31, 40, 60]) { skew = day * 86_400_000; expect(val(await x.docs.freshen!('d1'))).toBe('same'); expect(x.docs.unread!('d1')).toEqual(['30 Clean team']); }
     } finally { undo(); skew = 0; }
-  }, 120000);
+  }, processTimeout);
   it('the listing is in a fixed order and holds every file but the housekeeping ones', async () => {
     const root = tmp(); const vdr = path.join(root, 'vdr');
     for (const rel of ['b/2.csv', 'b/10.csv', 'a.csv', 'B/x.csv', 'c/d/e.csv', '.hidden', '~$lock.docx', 'Thumbs.db', 'z/empty.csv']) put(vdr, rel, rel.endsWith('empty.csv') ? '' : csv(rel));

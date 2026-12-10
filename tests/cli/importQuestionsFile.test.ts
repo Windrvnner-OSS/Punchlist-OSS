@@ -1,5 +1,6 @@
 // @vitest-environment node
 // `import questions -f <file>` documented in docs/development.md: the program stages the file and the host reads it.
+import { processTimeout } from '../deadlines';
 import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -64,4 +65,4 @@ test('import questions -f reads the staged file on the host and imports it after
   const sent = dealQuestions(made.store.get(), dealId).filter(({ response }) => response === 'Sent.');
   expect(sent).toHaveLength(QUESTIONS);
   peer.dispose();
-}, 120_000);
+}, processTimeout);

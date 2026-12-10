@@ -62,54 +62,68 @@ function approvalCallback(link: URL) {
   return callback;
 }
 
-function setup(scenario: Scenario = {}) {
-  const { refuseCode, refuseRefresh, expired, requireBasic, deadline, refreshGate } = scenario;
-  const holder = tokenHolder({ waitMs: 0 });
-  const grants: string[] = [];
-  let link: URL;
-  let latestRefresh = '';
+function expectTokenRequest(url: Parameters<typeof fetch>[0], init?: RequestInit) {
+  const body = init?.body as URLSearchParams;
+  expect(url).toBe(`${origin}/api/oauth/token`);
+  expect(init?.method).toBe('POST');
+  expect(body.get('client_id')).toBe('public-client');
+  expect(new Headers(init?.headers).has('authorization')).toBe(false);
+  expect(body.has('client_secret')).toBe(false);
+  return body;
+}
+
+function expectCodeExchange(body: URLSearchParams, link: URL) {
+  expect(body.get('code')).toBe('test-code');
+  expect(body.get('redirect_uri')).toBe(link.searchParams.get('redirect_uri'));
+  const challenge = createHash('sha256').update(body.get('code_verifier')!).digest('base64url');
+  expect(challenge).toBe(link.searchParams.get('code_challenge'));
+}
+
+function firstRefreshFault(scenario: Scenario) {
   let serverErrorsLeft = scenario.serverErrors ?? 0;
   let brokenBodiesLeft = scenario.brokenBodies ?? 0;
   let emptyRepliesLeft = scenario.emptyReplies ?? 0;
-  const exp = Math.floor(Date.now() / 1000) + (expired ? -1 : 3600);
-  const jwt = `eyJhbGciOiJIUzI1NiJ9.${Buffer.from(JSON.stringify({ exp })).toString('base64url')}.signature`;
+  return () => {
+    if (serverErrorsLeft > 0) {
+      serverErrorsLeft--;
+      return new Response('maintenance window', { status: 503 });
+    }
+    if (emptyRepliesLeft > 0) {
+      emptyRepliesLeft--;
+      return new Response('');
+    }
+    if (brokenBodiesLeft > 0) {
+      brokenBodiesLeft--;
+      return new Response(new ReadableStream({ start: (stream) => stream.error(new TypeError('terminated')) }));
+    }
+  };
+}
+
+function tokenEndpoint(scenario: Scenario, jwt: string, authorizationLink: () => URL) {
+  const grants: string[] = [];
+  let latestRefresh = '';
+  const fault = firstRefreshFault(scenario);
   const fetcher: typeof fetch = async (url, init) => {
-    const body = init?.body as URLSearchParams;
-    expect(url).toBe(`${origin}/api/oauth/token`);
-    expect(init?.method).toBe('POST');
-    expect(body.get('client_id')).toBe('public-client');
-    expect(new Headers(init?.headers).has('authorization')).toBe(false);
-    expect(body.has('client_secret')).toBe(false);
+    const body = expectTokenRequest(url, init);
     const grant = body.get('grant_type')!;
     grants.push(grant);
-    if (requireBasic) {
+    if (scenario.requireBasic) {
       return Response.json({ error: 'invalid_client' }, {
         status: 401, headers: { 'www-authenticate': 'Basic' },
       });
     }
     if (grant === 'authorization_code') {
-      expect(body.get('code')).toBe('test-code');
-      expect(body.get('redirect_uri')).toBe(link.searchParams.get('redirect_uri'));
-      const challenge = createHash('sha256').update(body.get('code_verifier')!).digest('base64url');
-      expect(challenge).toBe(link.searchParams.get('code_challenge'));
+      expectCodeExchange(body, authorizationLink());
     } else {
       expect(body.get('refresh_token')).toBe(latestRefresh);
       await scenario.onRefresh?.(grants.length - 1, init!.signal!);
-      if (grants.length === 2) await refreshGate;
-      if (serverErrorsLeft > 0 && grants.length === 2) {
-        serverErrorsLeft--;
-        return new Response('maintenance window', { status: 503 });
-      }
-      if (emptyRepliesLeft > 0 && grants.length === 2) {
-        emptyRepliesLeft--;
-        return new Response('');
-      }
-      if (brokenBodiesLeft > 0 && grants.length === 2) {
-        brokenBodiesLeft--;
-        return new Response(new ReadableStream({ start: (stream) => stream.error(new TypeError('terminated')) }));
+      if (grants.length === 2) {
+        await scenario.refreshGate;
+        const failure = fault();
+        if (failure) return failure;
       }
     }
-    if (grant === 'authorization_code' ? refuseCode : refuseRefresh) {
+    if (grant === 'authorization_code' ? scenario.refuseCode : scenario.refuseRefresh) {
       return Response.json({ error: 'invalid_grant', error_description: 'test-code' }, { status: 400 });
     }
     if (grant === 'refresh_token' && scenario.omitRotation) {
@@ -120,6 +134,16 @@ function setup(scenario: Scenario = {}) {
       access_token: jwt, refresh_token: latestRefresh, expires_in: scenario.lifetime,
     });
   };
+  return { fetcher, grants };
+}
+
+function setup(scenario: Scenario = {}) {
+  const holder = tokenHolder({ waitMs: 0 });
+  let link: URL;
+  const exp = Math.floor(Date.now() / 1000) + (scenario.expired ? -1 : 3600);
+  const jwt = `eyJhbGciOiJIUzI1NiJ9.${Buffer.from(JSON.stringify({ exp })).toString('base64url')}.signature`;
+  const { fetcher, grants } = tokenEndpoint(scenario, jwt, () => link);
+  const deadline = scenario.deadline;
   const account = configuredAccount(true, config, holder, memoryStore().store, { fetch: fetcher, deadline });
   const signin = hostSignIn({ holder, account, apiKey: true, validate: async () => ok(undefined) });
   open.push(signin.close);

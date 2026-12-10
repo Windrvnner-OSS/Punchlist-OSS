@@ -1,6 +1,7 @@
 // A Q&A log update whose working files are held by another program as it tidies up (a sync client uploading the new
 // version, say) is still a save: it says so, records what it wrote, and the files left behind go at a later update.
 // The app's Store on the real log files code, a CSV log of 2,000 questions in a temporary folder; the lock is a stand-in.
+import { processTimeout } from '../deadlines';
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
 import { Store } from '../../src/app/store';
@@ -92,7 +93,7 @@ describe('a Q&A log update whose working files are busy as it tidies up', () => 
     expect(row(folder, 5)).toBe('5,Question 5: please confirm item 5.,Answer v2 (corrected)');
     expect(leftovers(folder)).toEqual([]);
     expect(fs.readdirSync(path.join(folder, '01. Archive'))).toHaveLength(2);   // both versions replaced are kept, dated
-  }, 60_000);
+  }, processTimeout);
 
   it('says it saved, and records what it wrote, when this PC\'s own scratch folder for the update can\'t be removed', async () => {
     const { folder, store, dealId, q5 } = await setup();
@@ -106,7 +107,7 @@ describe('a Q&A log update whose working files are busy as it tidies up', () => 
     expect(r.kind).toBe('updated');
     expect(row(folder, 5)).toBe('5,Question 5: please confirm item 5.,Answer v1');
     expect(logOf(store, dealId)!.last!.sent![q5.id]).toMatchObject({ response: 'Answer v1' });
-  }, 60_000);
+  }, processTimeout);
 
   it('never takes away another PC\'s new version not yet in place, another log\'s file, or a team file named alike', async () => {
     const { folder, store, dealId, q5 } = await setup();
@@ -128,7 +129,7 @@ describe('a Q&A log update whose working files are busy as it tidies up', () => 
     expect(again.kind).toBe('updated');
     expect([fresh, other, theirs, dated, workbook].map((f) => fs.existsSync(f)))
       .toEqual([true, true, true, true, true]);
-  }, 60_000);
+  }, processTimeout);
 });
 
 describe('a Q&A log update while responses are typed in the app (#40)', () => {
@@ -168,5 +169,5 @@ describe('a Q&A log update while responses are typed in the app (#40)', () => {
     ]);
     expect([row(folder, 1), row(folder, 10)])
       .toEqual([`1,${text(1)},Answer 1 revised by the lender`, `10,${text(10)},Answer 10 revised by the lender`]);
-  }, 120_000);
+  }, processTimeout);
 });

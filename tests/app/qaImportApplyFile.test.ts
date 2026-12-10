@@ -47,7 +47,7 @@ it('applies a staged Q&A log without the caller re-sending its rows, and refuses
   const sent = dealQuestions(made.store.get(), dealId).filter(({ response }) => response === 'Sent.');
   expect(sent).toHaveLength(QUESTIONS);
   peer.dispose();
-}, 120_000);
+});
 
 it('refuses a staged apply whose file differs from the preview it names', async () => {
   const app = make();

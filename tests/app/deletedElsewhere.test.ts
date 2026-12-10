@@ -192,7 +192,7 @@ describe('a deal deleted on one PC while another has changes to it that have not
     expect(cq.find((x) => x.n === qs[10].n)!.response).toBe('Arrived by the background look');
     expect(dealFindings(B.store.get(), copy.id)).toHaveLength(120);
     expect(copyOf(A)).toBeUndefined(); expect(A.store.get().deals[dealId]).toBeUndefined();
-  }, 120000);
+  });
 
   it('work the deleting PC had taken in before its person began deleting is seen: nothing is kept', async () => {
     const { A, B, dealId } = await world({ questions: 2000 });
@@ -403,7 +403,7 @@ describe('a deal deleted on one PC while another has changes to it that have not
     const h = await B.repo.audit(qs.find((x) => x.n === q.n)!.id);
     expect(h.ok && h.value.some((e) => e.kind === 'response' && e.dealId === copy.id)).toBe(true);
     expect(took).toBeLessThan(15000);
-  }, 120000);
+  });
 });
 
 describe('the copy, worked out', () => {

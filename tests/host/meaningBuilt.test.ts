@@ -39,7 +39,7 @@ test('the CLI emits a Node worker beside the host that reports missing model fil
   } finally {
     await search.close();
   }
-}, 30_000);
+}, processTimeout);
 
 test('the built CLI reports unavailable local models with the ranked deal’s document coverage', async () => {
   // Keep the built Node program and its external dependencies in the same tree.

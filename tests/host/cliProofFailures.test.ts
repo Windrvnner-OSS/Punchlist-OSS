@@ -15,7 +15,7 @@ beforeAll(async () => {
   program = await buildProofProgram();
   mkdirSync('out', { recursive: true });
   root = mkdtempSync(path.resolve('out/cli-proof-failures-'));
-}, processTimeout * 3);
+}, processTimeout);
 afterAll(async () => {
   await stopHostsUnder(root);
   rmSync(program.dir, { recursive: true, force: true });
@@ -35,4 +35,4 @@ test('a draft that fails is listed by the failures command with its cause', asyn
   // the draft's own line, beside the lines of the replies the model service gave on the way (their text kept whole)
   expect(failures).toContainEqual({ at: expect.any(String), what: 'draft', id: added.id, cause: drafted.error });
   expect(failures.every((line: { cause: string }) => line.cause)).toBe(true);
-}, processTimeout * 4);
+}, processTimeout);

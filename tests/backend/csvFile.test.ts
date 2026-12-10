@@ -96,5 +96,5 @@ describe('a CSV read a piece at a time', () => {
     await eachCsvCell(at, () => count++);
     expect(count).toBe(16_000_000);
     expect(process.memoryUsage().rss - before).toBeLessThan(80 * 1024 * 1024);
-  }, 120_000);
+  });
 });

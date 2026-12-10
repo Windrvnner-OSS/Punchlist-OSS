@@ -5,6 +5,7 @@ import { beforeAll, expect, it, vi } from 'vitest';
 import { clock, folder, idOf, pc, put, tmp, val } from './docsKit';
 import * as metadata from '../../src/backend/fileProperties';
 import { notesWithProperties, parts } from './propertyKit';
+import { processTimeout } from '../deadlines';
 
 const first = 'Finance/Facility 0/Facility agreement v1.docx';
 const copy = 'Copies/Facility agreement v1.docx';
@@ -29,7 +30,7 @@ beforeAll(async () => {
     put(vdr, name, contract);
   }
   await index();
-}, 60_000);
+}, processTimeout);
 
 it('keeps the created and modified time of each place', () => {
   const document = agreement()!;
@@ -94,4 +95,4 @@ it('reads each file once, when it is new or changed, at 2,000 files', async () =
     reads.mockRestore();
     properties.mockRestore();
   }
-}, 60_000);
+}, processTimeout);

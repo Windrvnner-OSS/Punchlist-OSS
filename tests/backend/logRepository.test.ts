@@ -1,9 +1,10 @@
 // @vitest-environment node
 import { describe, it, expect, vi } from 'vitest';
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
-import { LogRepository, COPIED, type Folder } from '../../src/backend/logRepository';
+import { LogRepository, COPIED } from '../../src/backend/logRepository';
 import { nodeFolder } from '../../src/backend/nodeFolder';
 import { Store } from '../../src/app/store';
+import { Mem as MemoryFolder } from '../adapters/memRepo';
 import { mockAi, mockDocuments, mockSession } from '../adapters/mocks';
 import { MemoryLocal } from '../adapters/local';
 import { csvCodec } from '../../src/adapters/spreadsheet';
@@ -26,24 +27,28 @@ import {
 import { ResolveConflict } from '../../src/app/commands/conflicts';
 import { dealQuestions, dealFindings } from '../../src/app/state';
 import type { Repository } from '../../src/ports';
-
-// the real-folder test below took 6.9 s on a loaded CI runner against vitest's 5 s default:
-// it flushes each write to disk
-const REAL_FOLDER_DEADLINE_MS = 20_000;
+import { processTimeout } from '../deadlines';
 
 /** A folder in memory. Each PC has its own copy of the shared folder; `carry` is the sync client. */
-class Mem implements Folder {
-  files = new Map<string, string>(); refuse = 0; reads: string[] = [];
-  list() { return [...this.files.keys()]; }
-  size(n: string) { const t = this.files.get(n); return t == null ? -1 : Buffer.byteLength(t); }
-  read(n: string) { this.reads.push(n); return this.files.get(n) ?? null; }
-  append(n: string, t: string) { if (this.refuse && !--this.refuse) { const e: any = new Error('ENOSPC: no space left on device'); e.code = 'ENOSPC'; throw e; } this.files.set(n, (this.files.get(n) ?? '') + t); }
-  write(n: string, t: string) { this.files.set(n, t); }
-  /** A disk's file time moves when it changes; here it is made from the text, so any change moves it. */
-  modifiedAt(n: string) {
-    let h = 0;
-    for (const c of this.files.get(n) ?? '') h = (h * 31 + c.charCodeAt(0)) | 0;
-    return h;
+class Mem extends MemoryFolder {
+  refuse = 0;
+  reads: string[] = [];
+
+  override size(name: string) {
+    const text = this.files.get(name);
+    return text == null ? -1 : Buffer.byteLength(text);
+  }
+
+  override read(name: string) {
+    this.reads.push(name);
+    return super.read(name);
+  }
+
+  override append(name: string, text: string) {
+    if (this.refuse && !--this.refuse) {
+      throw Object.assign(new Error('ENOSPC: no space left on device'), { code: 'ENOSPC' });
+    }
+    super.append(name, text);
   }
 }
 /** Sync: every file ends up, on both sides, as the longer of its two copies. `upTo` cuts what is delivered short, as a sync caught part-way would. */
@@ -879,7 +884,7 @@ describe('change files on one PC', () => {
     ]);
     expect(Object.keys(JSON.parse(fs.readFileSync(path.join(dir, 'local', 'ops.json'), 'utf8')))).toEqual(['dil/1/op/op1']);   // the journal's one format: each entry under dil/1/op/<id>
     fs.rmSync(dir, { recursive: true, force: true });
-  }, REAL_FOLDER_DEADLINE_MS);
+  }, processTimeout);
 });
 
 describe('change files split by deal and by size', () => {
@@ -1310,7 +1315,7 @@ describe('start-up at deal scale', () => {
     expect(parts()).toEqual(['_', ...deals].sort());
     for (const d of deals) expect(val(await c.repo.list('question', d))).toHaveLength(2000);
     console.log(`start-up ${start.toFixed(0)} ms, opened deal ${open.toFixed(0)} ms, the other 19 in the background ${rest.toFixed(0)} ms`);
-  }, 120_000);
+  });
 });
 
 describe('the app on change files', () => {
@@ -1450,37 +1455,85 @@ describe('the app on change files', () => {
     });
   }
 
-  it('three PCs on clocks minutes apart, creating, editing, deleting and restoring with partial syncs: every question ends up listed or under Deleted, the same on each', async () => {
-    let seed = 544; const rnd = (n: number) => { seed = (seed + 0x6d2b79f5) | 0; let x = Math.imul(seed ^ (seed >>> 15), 1 | seed); x = (x + Math.imul(x ^ (x >>> 7), 61 | x)) ^ x; return ((x ^ (x >>> 14)) >>> 0) % n; };   // mulberry32: the same runs every time
-    for (let run = 0; run < 60; run++) {
-      const P = [pcAt('Office', 'adoe', 0), pcAt('Home', 'sroe', 240_000), pcAt('Laptop', 'kroe', -180_000)];
-      const first = P[0].open(); await first.store.boot(); val(await first.store.dispatch(CreateDeal, { name: 'Proseware', folders: [] })); const dealId = Object.keys(first.store.get().deals)[0];
-      for (let i = 0; i < 3; i++) val(await first.store.dispatch(CreateQuestion, { dealId, text: `Question ${i}` }));
-      for (const o of P.slice(1)) carry(P[0].shared, o.shared);
-      const made = new Set(dealQuestions(first.store.get(), dealId).map((x) => x.id));
-      for (let step = 0; step < 30; step++) {
-        const pc = P[rnd(3)]; pc.tick(rnd(5_000));
-        if (rnd(3) === 0) { carry(pc.shared, P[rnd(3)].shared); continue; }
-        // a refusal (a clash still open, a number taken) is part of ordinary use: the results are not checked, only where things end up
-        const { store } = pc.open(); await store.boot(); await store.loadDeal(dealId, { gaps: false });
-        const qs = dealQuestions(store.get(), dealId), gone = Object.values(store.get().tombstones ?? {}).filter((t: any) => t.kind === 'question');
-        const what = rnd(4);
-        if (what === 0 && gone.length) await store.dispatch(RestoreQuestion, { dealId, questionId: (gone[rnd(gone.length)] as any).id });
-        else if (what === 1 && qs.length) await store.dispatch(DeleteQuestion, { dealId, questionId: qs[rnd(qs.length)].id });
-        else if (what === 2 && qs.length) await store.dispatch(EditQuestionField, { dealId, questionId: qs[rnd(qs.length)].id, field: 'text', value: `Edited at step ${step}` });
-        else { await store.dispatch(CreateQuestion, { dealId, text: `Added at step ${step}` }); for (const x of dealQuestions(store.get(), dealId)) made.add(x.id); }
-      }
-      for (let i = 0; i < 2; i++) for (const a of P) for (const b of P) carry(a.shared, b.shared);
-      const ends: string[] = [];
-      for (const pc of P) {
-        const { repo } = pc.open(); await repo.ready();
-        const here = new Set([...val(await repo.list('question', dealId)), ...val(await repo.list('tombstone', dealId))].map((x) => x.id));
-        expect([...made].filter((id) => !here.has(id)), `run ${run}: questions in neither list`).toEqual([]);
-        ends.push(JSON.stringify([val(await repo.list('question', dealId)).map((x) => x.id), val(await repo.list('tombstone', dealId)).map((x) => x.id)]));
-      }
-      expect(new Set(ends).size, `run ${run}: the PCs differ`).toBe(1);
+  // Checkpoints from the original continuous Mulberry32 sequence. Each group runs ten complete histories.
+  const seedCheckpoints = [544, 2063687539, 272419317, -2022802181, 1304556154, 1408794942];
+
+  function fuzzRandom(seed: number) {
+    return (limit: number) => {
+      seed = (seed + 0x6d2b79f5) | 0;
+      let mixed = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+      mixed = (mixed + Math.imul(mixed ^ (mixed >>> 7), 61 | mixed)) ^ mixed;
+      return ((mixed ^ (mixed >>> 14)) >>> 0) % limit;
+    };
+  }
+
+  async function fuzzChange(
+    store: Store, dealId: string, rnd: ReturnType<typeof fuzzRandom>, step: number, made: Set<string>,
+  ) {
+    const questions = dealQuestions(store.get(), dealId);
+    const gone = Object.values(store.get().tombstones ?? {}).filter((entry) => entry.kind === 'question');
+    const what = rnd(4);
+    // A refusal is ordinary use. Compare final records across PCs instead of checking individual command results.
+    if (what === 0 && gone.length) {
+      await store.dispatch(RestoreQuestion, { dealId, questionId: gone[rnd(gone.length)].id });
+    } else if (what === 1 && questions.length) {
+      await store.dispatch(DeleteQuestion, { dealId, questionId: questions[rnd(questions.length)].id });
+    } else if (what === 2 && questions.length) {
+      await store.dispatch(EditQuestionField, {
+        dealId, questionId: questions[rnd(questions.length)].id, field: 'text', value: `Edited at step ${step}`,
+      });
+    } else {
+      await store.dispatch(CreateQuestion, { dealId, text: `Added at step ${step}` });
+      for (const question of dealQuestions(store.get(), dealId)) made.add(question.id);
     }
-  }, 60_000);
+  }
+
+  async function fuzzHistory(rnd: ReturnType<typeof fuzzRandom>, run: number) {
+    const pcs = [pcAt('Office', 'adoe', 0), pcAt('Home', 'sroe', 240_000), pcAt('Laptop', 'kroe', -180_000)];
+    const first = pcs[0].open();
+    await first.store.boot();
+    val(await first.store.dispatch(CreateDeal, { name: 'Proseware', folders: [] }));
+    const dealId = Object.keys(first.store.get().deals)[0];
+    for (let index = 0; index < 3; index++) {
+      val(await first.store.dispatch(CreateQuestion, { dealId, text: `Question ${index}` }));
+    }
+    for (const other of pcs.slice(1)) carry(pcs[0].shared, other.shared);
+    const made = new Set(dealQuestions(first.store.get(), dealId).map((question) => question.id));
+    for (let step = 0; step < 30; step++) {
+      const pc = pcs[rnd(3)];
+      pc.tick(rnd(5_000));
+      if (rnd(3) === 0) {
+        carry(pc.shared, pcs[rnd(3)].shared);
+        continue;
+      }
+      const { store } = pc.open();
+      await store.boot();
+      await store.loadDeal(dealId, { gaps: false });
+      await fuzzChange(store, dealId, rnd, step, made);
+    }
+    for (let pass = 0; pass < 2; pass++) {
+      for (const left of pcs) for (const right of pcs) carry(left.shared, right.shared);
+    }
+    const ends = [];
+    for (const pc of pcs) {
+      const { repo } = pc.open();
+      await repo.ready();
+      const questions = val(await repo.list('question', dealId));
+      const tombstones = val(await repo.list('tombstone', dealId));
+      const here = new Set([...questions, ...tombstones].map((record) => record.id));
+      expect([...made].filter((id) => !here.has(id)), `run ${run}: questions in neither list`).toEqual([]);
+      ends.push(JSON.stringify([questions.map((record) => record.id), tombstones.map((record) => record.id)]));
+    }
+    expect(new Set(ends).size, `run ${run}: the PCs differ`).toBe(1);
+  }
+
+  it.each(seedCheckpoints.map((seed, group) => ({ seed, start: group * 10 })))(
+    'three PCs on clocks minutes apart converge after partial syncs, histories starting at $start',
+    async ({ seed, start }) => {
+      const rnd = fuzzRandom(seed);
+      for (let run = start; run < start + 10; run++) await fuzzHistory(rnd, run);
+    },
+  );
 
   it('after a restart, Undo of an old edit is refused once the record has changed since, as it is before the restart', async () => {
     const shared = new Mem(),

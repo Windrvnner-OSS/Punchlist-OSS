@@ -81,7 +81,7 @@ describe('marks from one Q&A log update', () => {
     for (const question of [fundingQuestion, balanceQuestion, coverageQuestion]) {
       expect(store.get().questions[question.id].response).toBe(question.response);
     }
-  }, 20_000);
+  });
 
   it.each([false, true])('keeps the new mark when a response is withdrawn (withdrawal first: %s)', async (first) => {
     const { store, repo, dealId, reserveFinding, fundingQuestion, balanceQuestion } = await setup();

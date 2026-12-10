@@ -2,8 +2,10 @@
 // The check agent's runs go together, up to limits.modelAtOnce, and what each found is written in order: the same
 // results as one run at a time, written even when a later run could not be asked (parallel checks, #1996).
 import { rmSync } from 'node:fs';
+import { setImmediate } from 'node:timers/promises';
 import { describe, expect, it, vi } from 'vitest';
-import { checkLines, deal, doc, holdUntil, itemsIn, Mem, OK, setup, val } from './reviewKit';
+import { deferred } from '../fixtures/deferred';
+import { checkLines, deal, doc, itemsIn, Mem, OK, setup, val } from './reviewKit';
 import { dealList } from './dealList';
 import { action, entry, setup as cliSetup } from '../cli/runnerHarness';
 
@@ -38,6 +40,7 @@ async function check(atOnce: number, o: { failRun?: number; noTools?: boolean } 
   }
   let running = 0;
   let peak = 0;
+  const together = deferred<void>();
   let runs = 0;
   let standardRunning = 0;
   let standardPeak = 0;
@@ -47,7 +50,7 @@ async function check(atOnce: number, o: { failRun?: number; noTools?: boolean } 
       // the standard model's reads of the documents a run cited stay one at a time
       standardRunning++;
       standardPeak = Math.max(standardPeak, standardRunning);
-      await new Promise((resolve) => setTimeout(resolve, 1));
+      await setImmediate();
       standardRunning--;
       return answer(input);
     }
@@ -55,9 +58,10 @@ async function check(atOnce: number, o: { failRun?: number; noTools?: boolean } 
     const mine = ++runs;
     running++;
     peak = Math.max(peak, running);
-    // the first runs, as many as may go together, are held until they have all begun
-    if (mine <= atOnce) await holdUntil(() => running >= atOnce);
-    else await new Promise((resolve) => setTimeout(resolve, 2));
+    // The first run negotiates native tools alone. Hold only the first concurrent cohort.
+    if (mine === atOnce + 1) together.resolve();
+    if (mine > 1 && mine <= atOnce + 1) await together.promise;
+    else await setImmediate();
     running--;
     if (down.run === mine) throw Object.assign(new Error('service away'), { code: 'unreachable' });
     return answer(input);
@@ -86,7 +90,7 @@ describe('the check agent\'s runs at deal scale', () => {
     expect(alone.refused()).toBeGreaterThan(0);
     expect(together.refused()).toBe(alone.refused());
     expect(together.s.agentCalls.length).toBe(alone.s.agentCalls.length);
-  }, 120_000);
+  });
 
   it('go together up to the setting, and write the same results as one at a time', async () => {
     const together = await check(4);
@@ -100,7 +104,7 @@ describe('the check agent\'s runs at deal scale', () => {
     expect(together.s.calls.length).toBe(alone.s.calls.length);
     expect(together.standardPeak()).toBe(1);
     expect((await settled(together.s)).length).toBe(MANY.length);
-  }, 120_000);
+  });
 
   it('keep the batches that finished when a run could not be asked, so the next check skips them', async () => {
     const down = await check(4, { failRun: 300 });
@@ -113,7 +117,7 @@ describe('the check agent\'s runs at deal scale', () => {
     expect(asked).toBeLessThanOrEqual(505 - 59 * 5);
     expect(askedBefore).toBeLessThanOrEqual(300 + 3);
     expect((await settled(down.s)).length).toBe(MANY.length);
-  }, 120_000);
+  });
 });
 
 function quotaCheckCli(checkAll: ReturnType<typeof setup>['ai']['checkAll']) {
@@ -188,4 +192,4 @@ it('releases its claims during a spend cap and finishes all 2,000 items once it 
     await check;
     rmSync(cli.home, { recursive: true, force: true });
   }
-}, 45_000);
+});

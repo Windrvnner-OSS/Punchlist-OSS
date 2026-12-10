@@ -8,6 +8,7 @@ import { editXlsx } from '../../src/backend/xlsxEdit';
 import { readZip, partText } from '../../src/backend/zipParts';
 import { writtenAsMeant, type SheetEdit } from '../../src/domain/sheets';
 import { hasOffice as has, soffice } from './officePrerequisites';
+import { processTimeout } from '../deadlines';
 
 const lo = libreOfficeConverter({ soffice, profile: fs.mkdtempSync(path.join(os.tmpdir(), 'punchlist-dates-lo-')) });
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'punchlist-dates-'));
@@ -39,23 +40,23 @@ describe('a date written into an .xlsx log', () => {
   it('is a real date in the cell\'s own date format, and reads back as the date written', async () => {
     const r = await write(book([`<row r="2">${t('A2', '1')}${t('B2', 'DSCR?')}<c r="C2" s="1"/></row>`]), [{ kind: 'cell', row: 1, col: 2, value: '2026-11-12', date: true }]);
     expect(cellOf(r.xml, 'C2')).toBe('<c r="C2" s="1"><v>46338</v></c>'); expect(r.wrong).toBeNull();
-  }, 60_000);
+  }, processTimeout);
   it('in a new row takes the date format of the row above, Excel\'s built-in one too', async () => {
     const r = await write(book([`<row r="2">${t('A2', '1')}${t('B2', 'DSCR?')}${n('C2', 46337, 2)}</row>`]), [{ kind: 'rows', after: 1, count: 1 }, { kind: 'cell', row: 2, col: 1, value: 'EPC?' }, { kind: 'cell', row: 2, col: 2, value: '2026-11-14', date: true }]);
     expect(cellOf(r.xml, 'C3')).toBe('<c r="C3" s="2"><v>46340</v></c>'); expect(r.wrong).toBeNull();
-  }, 60_000);
+  }, processTimeout);
   it('in a cell with no look of its own takes a date format its column uses', async () => {
     const r = await write(book([`<row r="2">${t('A2', '1')}${t('B2', 'DSCR?')}${n('C2', 46337, 1)}</row>`, `<row r="3">${t('A3', '2')}${t('B3', 'EPC?')}</row>`, `<row r="4">${t('A4', '3')}${t('B4', 'O&amp;M?')}</row>`]), [{ kind: 'cell', row: 3, col: 2, value: '2026-11-12', date: true }]);
     expect(cellOf(r.xml, 'C4')).toBe('<c r="C4" s="1"><v>46338</v></c>'); expect(r.wrong).toBeNull();
-  }, 60_000);
+  }, processTimeout);
   it('stays text in a column that shows no dates, and in a cell styled some other way, so neither changes its look', async () => {
     const plain = await write(book([`<row r="2">${t('A2', '1')}${t('B2', 'DSCR?')}</row>`]), [{ kind: 'cell', row: 1, col: 2, value: '2026-11-12', date: true }]);
     expect(cellOf(plain.xml, 'C2')).toContain('t="inlineStr"'); expect(plain.wrong).toBeNull();
     const styled = await write(book([`<row r="2">${t('A2', '1')}${t('B2', 'DSCR?')}<c r="C2" s="3"/></row>`, `<row r="3">${n('C3', 46337, 1)}</row>`]), [{ kind: 'cell', row: 1, col: 2, value: '2026-11-12', date: true }]);
     expect(cellOf(styled.xml, 'C2')).toMatch(/^<c r="C2" s="3" t="inlineStr">/);
-  }, 60_000);
+  }, processTimeout);
   it('counts its days as the workbook does, from 1904 in a workbook that says so', async () => {
     const r = await write(book([`<row r="2">${t('A2', '1')}${t('B2', 'DSCR?')}<c r="C2" s="1"/></row>`], { in1904: true }), [{ kind: 'cell', row: 1, col: 2, value: '2026-11-12', date: true }]);
     expect(cellOf(r.xml, 'C2')).toBe(`<c r="C2" s="1"><v>${46338 - 1462}</v></c>`); expect(r.wrong).toBeNull();
-  }, 60_000);
+  }, processTimeout);
 });

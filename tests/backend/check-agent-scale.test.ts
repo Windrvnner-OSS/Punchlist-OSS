@@ -2,7 +2,9 @@
 // The check agent at the size of a real deal: the repo's 2,400-item checklist against a data room of about 1,000
 // documents in deep folders, some in several drafts, with 100+ planted conflicts and five subjects with no document.
 // The stand-in agent finds each item's subject by name and the stand-in standard model judges what it cites.
-import { it, expect } from 'vitest';
+import { afterAll, beforeAll, describe, it, expect } from 'vitest';
+import { steppedRun } from '../fixtures/steppedRun';
+import { fixedRoom } from './folderReadKit';
 import { setup, doc, val, deal, Mem, LISTED_ID, runState, type Call, recordMatches } from './reviewKit';
 import { dealList } from './dealList';
 import { fencedPattern } from './fence';
@@ -88,14 +90,49 @@ const standard = (c: Call) => ({ items: recordMatches(c.prompt).map((m) => {
     : { id: m[1], result: 'ok', where };
 }) });
 
-it('2,400 items, 1,000 documents: one outcome per item, conflicts are findings, missing subjects gaps', async () => {
-  const s = setup(standard, { d1: room }, {
-    shared: new Mem(), installId: 'pc', agent: agent(), checklist: () => ({ broad: items, product: [], sector: [] }),
-  } as never);
-  await deal(s.repo);
-  const startedAt = performance.now();
-  val(await s.ai.firstPass('d1'));
-  const ms = performance.now() - startedAt;
+const runsPerStage = 50;
+// The 600 initial four-item batches and the follow-up searches advance through the same first pass.
+const stages = 13;
+
+function firstPassScale() {
+  return steppedRun(async (checkpoint) => {
+    const s = setup(standard, { d1: room }, {
+      docs: fixedRoom(room), shared: new Mem(), installId: 'pc', agent: agent(),
+      checklist: () => ({ broad: items, product: [], sector: [] }),
+    });
+    const answer = s.svc.script;
+    let started = 0;
+    s.svc.script = async (input) => {
+      if (input.system?.includes('You are checking a batch of due-diligence')
+        && /This is turn 1 of/.test(input.prompt) && started++ % runsPerStage === 0
+        && started <= stages * runsPerStage) await checkpoint();
+      return answer(input);
+    };
+    await deal(s.repo);
+    const startedAt = performance.now();
+    val(await s.ai.firstPass('d1'));
+    return { s, ms: performance.now() - startedAt };
+  });
+}
+
+describe('2,400 items, 1,000 documents: one outcome per item', { concurrent: false, shuffle: false }, () => {
+  let run: ReturnType<typeof firstPassScale>;
+  beforeAll(() => { run = firstPassScale(); });
+  afterAll(() => run.close());
+  for (let stage = 1; stage <= stages; stage++) {
+    it(`checks batch group ${stage} of ${stages} in the same first pass`, async () => {
+      await run.advance(stage === stages);
+    });
+  }
+
+  it('keeps all outcomes, conflicts, missing subjects and attachment sources', async () => {
+    const { s, ms } = await run.result;
+    await checkScaleOutcomes(s);
+    expect(ms).toBeLessThan(180_000);
+  });
+});
+
+async function checkScaleOutcomes(s: ReturnType<typeof setup>) {
   const rows = val(await s.ai.checklist('d1'));
   const prompts = s.agentCalls.map((call) => call.prompt).join('\n');
   const attachments = room.filter((r) => r.folder === ATTACHED);
@@ -119,8 +156,7 @@ it('2,400 items, 1,000 documents: one outcome per item, conflicts are findings, 
   }
   expect(rows.filter((r) => r.result === 'finding')).toHaveLength(planted.size);
   await expectAttachmentFindings(s.repo, attachments);
-  expect(ms).toBeLessThan(180_000);
-}, 300_000);
+}
 
 async function expectAttachmentFindings(repo: ReturnType<typeof setup>['repo'], attachments: typeof room) {
   const findings = val(await repo.list('finding', 'd1')).map((row) => row.envelope.data as Finding);

@@ -49,12 +49,16 @@ function toLines(vs: V[], clock: () => number): Line[] {
 const summary = (c: Combined) => { const s = c.state('question', 'q1'); return { live: s.live, rev: s.rev, heads: s.heads.map((h) => (h.del ? 'DEL' : JSON.stringify({ ...(h.data as any) }))).sort() }; };
 
 describe('a question\'s draft folded into crossing versions, on random graphs', () => {
-  it('reads the same on any clocks and in any order, and every version with a person\'s change keeps its content', () => {
+  const seedRanges = Array.from({ length: 6 }, (_, index) => ({ first: index * 500 + 1, last: (index + 1) * 500 }));
+  it.each(seedRanges)('preserves clock, order and content invariants for seeds $first to $last', ({ first, last }) => {
     let clockFails = 0, orderFails = 0, lossFails = 0; let firstClock = '', firstLoss = '';
-    for (let seed = 1; seed <= 3000; seed++) {
+    for (let seed = first; seed <= last; seed++) {
       const vs = gen(seed, 4 + (seed % 8));
       const r = rng(seed * 7);
-      const l1 = toLines(vs, r); const base = summary((() => { const c = new Combined(); l1.forEach((l) => { c.add(l); }); return c; })());
+      const l1 = toLines(vs, r);
+      const c = new Combined();
+      for (const line of l1) c.add(line);
+      const base = summary(c);
       // other clocks
       for (let t = 0; t < 4; t++) {
         const r2 = rng(seed * 31 + t);
@@ -68,7 +72,7 @@ describe('a question\'s draft folded into crossing versions, on random graphs', 
         if (JSON.stringify(summary(c)) !== JSON.stringify(base)) { orderFails++; break; }
       }
       // loss: a raw head that made a non-draft change since parting from every other raw head must have its bare content shown
-      const c = new Combined(); l1.forEach((l) => { c.add(l); }); const st = c.state('question', 'q1');
+      const st = c.state('question', 'q1');
       const byVer = new Map(vs.map((v) => [v.ver, v]));
       const used = new Set(vs.flatMap((v) => v.base)); const raw = vs.filter((v) => !used.has(v.ver));
       if (raw.some((v) => v.del)) continue;
@@ -83,5 +87,5 @@ describe('a question\'s draft folded into crossing versions, on random graphs', 
       }
     }
     expect({ clockFails, orderFails, lossFails }, `${firstClock}\n${firstLoss}`).toEqual({ clockFails: 0, orderFails: 0, lossFails: 0 });
-  }, 60000);
+  });
 });

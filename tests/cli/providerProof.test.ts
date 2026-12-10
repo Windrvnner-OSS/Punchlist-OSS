@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { processTimeout } from '../deadlines';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { expect, test, vi } from 'vitest';
@@ -22,7 +23,7 @@ test('built Claude CLI signs in through Models with the API key and version', as
   expect(new URL(seen[0].url).pathname).toBe('/v1/models');
   expect(seen[0].headers.get('authorization')).toBe('Bearer fixture-key');
   expect(seen[0].headers.get('anthropic-version')).toBe('2026-10-21');
-}, 30_000);
+}, processTimeout);
 
 async function prepareDeal(run: (argv: string[]) => Promise<string>, home: string) {
   await mkdir(path.join(home, 'team'));
@@ -92,7 +93,7 @@ test.each(claudeProviders)('built %s CLI returns a cited answer from a PDF', asy
   expect(inference).toMatchObject({ anthropic_version: version });
   expect(inference).not.toHaveProperty('model');
   expect(JSON.stringify(inference)).toContain('"media_type":"application/pdf"');
-}, 30_000);
+}, processTimeout);
 
 test('built ChatGPT account CLI exchanges a callback, refreshes, and reads a cited SSE reply', async () => {
   const account = accountProofServer();
@@ -133,7 +134,7 @@ test('built ChatGPT account CLI exchanges a callback, refreshes, and reads a cit
   expect(requests.at(-1)?.body.input).toContainEqual(expect.objectContaining({
     content: expect.arrayContaining([expect.objectContaining({ type: 'input_file', file_data: inline })]),
   }));
-}, 30_000);
+}, processTimeout);
 
 test.each(claudeProviders)('built %s CLI classifies inference failures', async (provider) => {
   const api = claudeProofServer(provider);
@@ -184,7 +185,7 @@ test.each(claudeProviders)('built %s CLI classifies inference failures', async (
     const retry = api.attempts[1];
     expect(retry.auth).toBe(provider === 'vertex' ? 'replacement-key' : 'Bearer replacement-key');
   });
-}, 60_000);
+}, processTimeout);
 
 test('the provider harness does not follow a redirect even to another loopback path', async () => {
   const requests: string[] = [];
@@ -197,4 +198,4 @@ test('the provider harness does not follow a redirect even to another loopback p
   });
   expect(requests.length).toBeGreaterThan(0);
   expect(new Set(requests)).toEqual(new Set(['/v1/models']));
-}, 30_000);
+}, processTimeout);

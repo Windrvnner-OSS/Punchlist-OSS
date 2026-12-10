@@ -1,12 +1,21 @@
 // @vitest-environment node
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
+import { nodeFolder } from '../../src/backend/nodeFolder';
 import { LocalChanges } from '../../src/backend/localChanges';
 import { COPIED, LogRepository } from '../../src/backend/logRepository';
 import { isLine, type Line } from '../../src/backend/changeLines';
-import * as checklist from '../../src/domain/checklist';
+import { hash } from 'node:crypto';
 import { sha256Hex } from '../../src/domain/checklist';
 import { Question } from '../../src/domain/model';
 import { Mem, quota, refuse } from '../adapters/memRepo';
+
+vi.mock('node:crypto', async (original) => {
+  const actual = await original<typeof import('node:crypto')>();
+  return { ...actual, hash: vi.fn(actual.hash) };
+});
 
 const dealId = 'd_00000000000000000000000001';
 const file = `changes-office-${dealId}-0001.jsonl`;
@@ -61,14 +70,13 @@ describe('compact pending ownership (#503)', () => {
       newId: () => 'office',
     });
     const { id, data } = recordLine(7).recs[0];
-    const hash = vi.spyOn(checklist, 'sha256Hex');
+    vi.mocked(hash).mockClear();
     try {
       expect((await repo.transaction({ writes: [{ kind: 'question', id, data, expectedRev: null }] })).ok)
         .toBe(true);
       expect(hash).toHaveBeenCalledTimes(1);
       expect(local.read(sidecar)).toBe('[]');
     } finally {
-      hash.mockRestore();
       await repo.close();
     }
   });
@@ -286,4 +294,28 @@ describe('change file heal with a warm comparison hint', () => {
       clock.mockRestore();
     }
   });
+});
+
+it('checks only the disk tail for a healthy local append and still keeps a torn tail aside', () => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'punchlist-local-tail-'));
+  try {
+    const local = nodeFolder(dir);
+    const changes = new LocalChanges(local, 'office');
+    const initial = JSON.stringify(recordLine(6)) + '\n';
+    local.write(file, initial);
+    const read = vi.spyOn(local, 'read');
+    const first = changes.append(file, raw + '\n');
+    changes.finish(first);
+    expect(read).not.toHaveBeenCalledWith(file);
+
+    const torn = JSON.stringify(recordLine(8));
+    local.append(file, torn);
+    const next = JSON.stringify(recordLine(9)) + '\n';
+    changes.finish(changes.append(file, next));
+    expect(read).toHaveBeenCalledWith(file);
+    expect(local.read(file)).toBe(initial + raw + '\n' + next);
+    expect(local.read(`torn-${file}`)).toBe(JSON.stringify(torn) + '\n');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

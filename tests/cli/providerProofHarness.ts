@@ -1,3 +1,4 @@
+import { processTimeout } from '../deadlines';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
@@ -40,7 +41,7 @@ beforeAll(async () => {
   await mkdir('out', { recursive: true });
   bundle = await mkdtemp(path.resolve('out/provider-proof-'));
   await buildCli(bundle);
-}, 30_000);
+}, processTimeout);
 
 afterAll(async () => {
   if (bundle) await rm(bundle, { recursive: true, force: true });

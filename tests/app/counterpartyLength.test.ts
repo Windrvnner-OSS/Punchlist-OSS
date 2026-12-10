@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { CreateDeal, EditDeal } from '../../src/app/commands/deals';
 import { pc } from './pcs';
 
@@ -14,16 +14,35 @@ async function fixture() {
 }
 
 describe('a deal’s counterparty is kept exactly as given, whatever its length (#1436)', () => {
-  it('2,000 deals with long counterparties that share their first 100 characters are all created whole', async () => {
-    const store = await fixture();
-    for (let i = 0; i < 2000; i++) {
-      const input = { name: `Deal ${i}`, folders: [], counterparty: counterpartyOf(i) };
-      const made = await store.dispatch(CreateDeal, input);
-      expect(made.ok, `deal ${i}`).toBe(true);
+  describe('2,000 deals with long counterparties sharing their first 100 characters',
+    { concurrent: false, shuffle: false }, () => {
+    const { shared, store } = pc('Counterparty length', 'reviewer');
+    const read = shared.read.bind(shared);
+    let journalReads = 0;
+    shared.read = (name) => {
+      if (name.startsWith('changes-')) journalReads++;
+      return read(name);
+    };
+    beforeAll(() => store.boot());
+    afterAll(() => store.dispose());
+
+    // Count and retain all real CreateDeal calls on the same Store, with a named checkpoint at each batch.
+    for (let start = 0; start < 2_000; start += 500) {
+      it(`creates deals ${start + 1} through ${start + 500}`, async () => {
+        for (let index = start; index < start + 500; index++) {
+          const input = { name: `Deal ${index}`, folders: [], counterparty: counterpartyOf(index) };
+          const made = await store.dispatch(CreateDeal, input);
+          expect(made.ok, `deal ${index}`).toBe(true);
+        }
+      });
     }
-    const kept = Object.values(store.get().deals).map((deal) => deal.counterparty).sort();
-    expect(kept).toEqual(Array.from({ length: 2000 }, (_, i) => counterpartyOf(i)).sort());
-  }, 180_000);
+
+    it('keeps every counterparty whole without repeatedly reading the common journal', () => {
+      expect(journalReads).toBeLessThan(20);
+      const kept = Object.values(store.get().deals).map((deal) => deal.counterparty).sort();
+      expect(kept).toEqual(Array.from({ length: 2_000 }, (_, index) => counterpartyOf(index)).sort());
+    });
+  });
 
   it('a deal’s counterparty can be edited to a name of any length, including 600 characters', async () => {
     const store = await fixture();

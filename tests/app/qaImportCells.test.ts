@@ -1,4 +1,4 @@
-import { expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { csvCodec } from '../../src/adapters/spreadsheet';
 import { prepareQaImport } from '../../src/app/qaImport';
 import { exportQuestions, previewImport, readImportBytes } from '../../src/app/transfer';
@@ -80,7 +80,7 @@ it('keeps 150 odd-cell rows at deal scale, detects cell-only changes, and restor
   expect(undone.ok).toBe(true);
   expect(store.get().questions[firstId].importedCells).toEqual(expected);
   expect(questionFields(store.get().questions)).toEqual(questionFields(first));
-}, 120_000);
+});
 
 it('keeps cells for a repeated row according to existing matching and undoes its new question', async () => {
   const { store } = make();
@@ -159,7 +159,7 @@ it('retains six unmapped columns at deal scale and applies only changes to those
   ]);
   expect(await apply(store, dealId, reordered)).toBe(1);
   expect(store.get().questions[question.id].importedColumns).toEqual([...columns].reverse());
-}, 120_000);
+});
 
 it('uses the file position for a heading-less cell on a skipped row', async () => {
   const { store } = make();
@@ -210,46 +210,70 @@ async function exportRows(store: Store, dealId: string) {
   return prepareQaImport(table.value, table.value.mapping).rows;
 }
 
-it('leaves a 2,000-question export unchanged and applies only 150 real cell changes', async () => {
-  const { store, kv } = make();
-  const dealId = await deal(store);
-  for (let n = 1; n <= 2000; n++) {
-    const result = await store.dispatch(CreateQuestion, { dealId, text: textFor(n), askedBy: 'Lender' });
-    if (!result.ok) throw new Error(result.error.message);
-  }
-  const rows = await exportRows(store, dealId);
-  const before = store.get().questions;
-  const beforeHistory = [...kv.shared.files];
-  expect(previewImport(store, dealId, rows)).toMatchObject({
-    ok: true, value: { created: 0, updated: 0, restored: 0, changes: [] },
-  });
-  expect(await apply(store, dealId, rows)).toBe(0);
-  expect(store.get().questions).toEqual(before);
-  expect([...kv.shared.files]).toEqual(beforeHistory);
+describe('a 2,000-question export stays unchanged and accepts only 150 real cell edits',
+  { concurrent: false, shuffle: false }, () => {
+  let app: ReturnType<typeof make>;
+  let dealId: string;
+  let rows: Awaited<ReturnType<typeof exportRows>>;
+  let before: ReturnType<Store['get']>['questions'];
+  let changed: (typeof before)[string][];
 
-  const edited = await csvRows(store, [
-    ['Number', 'Question', 'Note', 'Response origin'],
-    ...rows.slice(0, 1000).map(({ n, text }, index) => [
-      index < 100 ? `Q${n}` : String(n), text, index > 100 && index < 150 ? 'Revised' : '',
-      index === 100 ? 'From conversation' : '',
-    ]),
-  ]);
-  const preview = previewImport(store, dealId, edited);
-  expect(preview).toMatchObject({ ok: true, value: { created: 0, updated: 150, restored: 0 } });
-  expect(await apply(store, dealId, edited)).toBe(150);
-  const changed = Object.values(store.get().questions).filter((q) => q.rev !== before[q.id].rev);
-  expect(changed.map((q) => q.n).sort((a, b) => a - b)).toEqual(Array.from({ length: 150 }, (_, index) => index + 1));
-  expect(changed.find((q) => q.n === 101)).toMatchObject({
-    importedCells: { number: '101' },
-    importedColumns: [{ heading: 'Response origin', value: 'From conversation' }],
+  it('opens the deal for the original questions', async () => {
+    app = make();
+    dealId = await deal(app.store);
   });
-  expect((await store.dispatch(UndoLastImport, { dealId })).ok).toBe(true);
-  for (const { id } of changed) {
-    expect(store.get().questions[id].importedCells).toEqual(before[id].importedCells);
-    expect(store.get().questions[id].importedColumns).toEqual(before[id].importedColumns);
-  }
-  expect(questionFields(store.get().questions)).toEqual(questionFields(before));
-}, 120_000);
+
+  const questionBatches = Array.from({ length: 8 }, (_, index) => (index + 1) * 250);
+  it.each(questionBatches)('creates the lender questions through %i', async (end) => {
+    for (let number = end - 249; number <= end; number++) {
+      const result = await app.store.dispatch(CreateQuestion, { dealId, text: textFor(number), askedBy: 'Lender' });
+      if (!result.ok) throw new Error(result.error.message);
+    }
+  });
+
+  it('checks an unchanged export does not write a change', async () => {
+    const { store, kv } = app;
+    rows = await exportRows(store, dealId);
+    before = store.get().questions;
+    const beforeHistory = [...kv.shared.files];
+    expect(previewImport(store, dealId, rows)).toMatchObject({
+      ok: true, value: { created: 0, updated: 0, restored: 0, changes: [] },
+    });
+    expect(await apply(store, dealId, rows)).toBe(0);
+    expect(store.get().questions).toEqual(before);
+    expect([...kv.shared.files]).toEqual(beforeHistory);
+  });
+
+  it('applies exactly the changed cells', async () => {
+    const { store } = app;
+    const edited = await csvRows(store, [
+      ['Number', 'Question', 'Note', 'Response origin'],
+      ...rows.slice(0, 1000).map(({ n, text }, index) => [
+        index < 100 ? `Q${n}` : String(n), text, index > 100 && index < 150 ? 'Revised' : '',
+        index === 100 ? 'From conversation' : '',
+      ]),
+    ]);
+    const preview = previewImport(store, dealId, edited);
+    expect(preview).toMatchObject({ ok: true, value: { created: 0, updated: 150, restored: 0 } });
+    expect(await apply(store, dealId, edited)).toBe(150);
+    changed = Object.values(store.get().questions).filter((q) => q.rev !== before[q.id].rev);
+    expect(changed.map((q) => q.n).sort((a, b) => a - b)).toEqual(Array.from({ length: 150 }, (_, index) => index + 1));
+    expect(changed.find((q) => q.n === 101)).toMatchObject({
+      importedCells: { number: '101' },
+      importedColumns: [{ heading: 'Response origin', value: 'From conversation' }],
+    });
+  });
+
+  it('restores all original cells and question fields on Undo', async () => {
+    const { store } = app;
+    expect((await store.dispatch(UndoLastImport, { dealId })).ok).toBe(true);
+    for (const { id } of changed) {
+      expect(store.get().questions[id].importedCells).toEqual(before[id].importedCells);
+      expect(store.get().questions[id].importedColumns).toEqual(before[id].importedColumns);
+    }
+    expect(questionFields(store.get().questions)).toEqual(questionFields(before));
+  });
+});
 
 it('stores a repeated number when a question changes or is created by import', async () => {
   const { store } = make();
@@ -311,4 +335,4 @@ it('preserves readable lender text across a 1,000-row import into a 2,000-questi
   expect(store.get().questions[first!.id].importedCells).toEqual({
     number: '1', priority: 'High', status: 'Open', received: '2026-11-02', responded: '2026-11-03',
   });
-}, 120_000);
+});

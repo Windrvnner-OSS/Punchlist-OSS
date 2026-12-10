@@ -3,7 +3,7 @@
  * draft has reached their PC. A coworker's close never throws drafting work away. The question does
  * not split into two versions; the draft still arrives, and Use as response fills the response and leaves it Closed.
  */
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { Store } from '../../src/app/store';
 import { memRepo, disk } from '../adapters/memRepo';
 import { mockAi, mockDocuments, mockSession } from '../adapters/mocks';
@@ -92,6 +92,7 @@ function pcWriting(shared: Folder, who: { by: string; from: string }) {
   return (q: Question, base: string, data: Question, at: string) => {
     seq++; const line: Line = { v: 1, schema: CURRENT_SCHEMA, pc, seq, at, by: who.by, from: who.from, recs: [{ kind: 'question', id: q.id, ver: `${pc}.${seq}.0`, base: [base], data, schema: CURRENT_SCHEMA }] };
     shared.append(`changes-${pc}-${q.dealId}-0001.jsonl`, JSON.stringify(line) + '\n');
+    return line;
   };
 }
 /** PC B's clock runs a day behind; PC A's a day ahead. */
@@ -187,21 +188,35 @@ describe('a coworker on another PC changes a question while its draft is being w
   it('at deal scale: 150 drafts crossed by 150 closes leave no second versions and every draft usable', async () => {
     const w = await world(); const picked = w.qs().filter((_, i) => i % 13 === 0).slice(0, 150); expect(picked.length).toBe(150);
     const ops: string[] = []; for (const q of picked) ops.push(await w.draft(q));
-    for (const q of picked) { const { draft: _d, ...was } = q; w.repo.peer.edit('question', q.id, { ...was, status: 'closed', updatedAt: THEM.at }, THEM); }
+    const reads = vi.spyOn(w.repo.shared, 'read');
+    const journals = w.repo.shared.list().filter((file) => /^changes-.+\.jsonl$/.test(file)).length;
+    try {
+      const closes = picked.map(({ draft: _draft, ...was }) => ({
+        id: was.id, data: { ...was, status: 'closed', updatedAt: THEM.at },
+      }));
+      w.repo.peer.editMany('question', closes, THEM);
+      expect(reads).toHaveBeenCalledTimes(journals);
+    } finally {
+      reads.mockRestore();
+    }
     await w.store.refreshSync();
     w.answer(); for (const o of ops) await w.store.settled(o);
     expect(Object.keys(w.store.get().conflicts)).toEqual([]);
     expect(picked.every((q) => w.now(q.id).status === 'closed' && w.now(q.id).draft?.status === 'found')).toBe(true);
     for (const q of picked.slice(0, 20)) expect((await w.store.dispatch(AcceptDraft, { dealId: w.dealId, questionId: q.id }, { quiet: true })).ok).toBe(true);
     expect(picked.slice(0, 20).every((q) => w.now(q.id).status === 'closed' && w.now(q.id).response === TEXT)).toBe(true);
-  }, 240000);
+  });
 });
 
 describe('two coworkers close a question while it is being drafted, one before the pending draft reached them and one after', () => {
   /** B closes the question as it was before the draft was asked for; C closes it as it stood with the pending draft. */
-  const bothClose = (w: Awaited<ReturnType<typeof world>>, q: Question, home: ReturnType<typeof pcWriting>, office: ReturnType<typeof pcWriting>) => {
-    const v = folderView(w.repo.shared); const marker = v.state('question', q.id).tips[0]; const asked = v.version(marker)!;
-    const was = v.version(asked.base[0])!.data as Question; const pending = asked.data as Question;
+  const bothClose = (
+    view: Combined, q: Question, home: ReturnType<typeof pcWriting>, office: ReturnType<typeof pcWriting>,
+  ) => {
+    const marker = view.state('question', q.id).tips[0];
+    const asked = view.version(marker)!;
+    const was = view.version(asked.base[0])!.data as Question;
+    const pending = asked.data as Question;
     home(q, asked.base[0], { ...was, status: 'closed', updatedAt: HOME.at }, HOME.at);
     office(q, marker, { ...pending, status: 'closed', updatedAt: OFFICE.at }, OFFICE.at);
   };
@@ -210,7 +225,7 @@ describe('two coworkers close a question while it is being drafted, one before t
     const w = await world(); const q = w.qs()[1499];
     const home = pcWriting(w.repo.shared, HOME), office = pcWriting(w.repo.shared, OFFICE);
     const opId = await w.draft(q); await w.repo.sync();
-    bothClose(w, q, home, office); await w.store.refreshSync();
+    bothClose(folderView(w.repo.shared), q, home, office); await w.store.refreshSync();
     expect(w.store.get().conflicts[q.id]).toBeUndefined();
     expect(w.now(q.id)).toMatchObject({ status: 'closed', draft: { status: 'pending', opId } });
     w.answer(); await w.store.settled(opId);
@@ -225,7 +240,8 @@ describe('two coworkers close a question while it is being drafted, one before t
     const w = await world(); const q = w.qs()[3];
     const home = pcWriting(w.repo.shared, HOME), office = pcWriting(w.repo.shared, OFFICE);
     const opId = await w.draft(q); await w.repo.sync();
-    bothClose(w, q, home, office);                                                            // in the folder; this window has not looked
+    // In the folder, before this window has looked.
+    bothClose(folderView(w.repo.shared), q, home, office);
     w.answer(); await w.store.settled(opId);
     await w.store.refreshSync();
     expect(w.store.get().conflicts[q.id]).toBeUndefined();
@@ -237,7 +253,8 @@ describe('two coworkers close a question while it is being drafted, one before t
     const home = pcWriting(w.repo.shared, HOME), office = pcWriting(w.repo.shared, OFFICE);
     const ops: string[] = []; for (const q of picked) ops.push(await w.draft(q));
     await w.repo.sync();
-    for (const q of picked) bothClose(w, q, home, office);
+    const view = folderView(w.repo.shared);
+    for (const q of picked) bothClose(view, q, home, office);
     await w.store.refreshSync();
     w.answer(); for (const o of ops) await w.store.settled(o);
     expect(Object.keys(w.store.get().conflicts)).toEqual([]);
@@ -285,9 +302,10 @@ describe('a reply held while its question has two versions (#22)', () => {
     for (const [i, q] of picked.entries()) {
       const pending = v.version(markers.get(q.id)!)!.data as Question;
       const closed = { ...pending, status: 'closed' as const, ...(i === 49 ? { response: 'Their words' } : {}) };
-      coworker(q, markers.get(q.id)!, { ...closed, updatedAt: THEM.at }, THEM.at);
+      const close = coworker(q, markers.get(q.id)!, { ...closed, updatedAt: THEM.at }, THEM.at);
+      v.add(close);
       const gaveUp = { ...closed, draft: { ...pending.draft!, status: 'failed' as const }, updatedAt: THEM.at };
-      const tip = folderView(w.repo.shared).state('question', q.id).tips.find((t) => t.startsWith('pc-pc-b'))!;
+      const tip = v.state('question', q.id).tips.find((t) => t.startsWith('pc-pc-b'))!;
       coworker(q, tip, gaveUp, THEM.at);
     }
     await w.store.refreshSync();

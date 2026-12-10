@@ -1,10 +1,11 @@
 // Two PCs on two LogRepository installs with the change files carried across by hand, for the deleted-elsewhere tests.
 import { expect, vi } from 'vitest';
-import { LogRepository, type Folder } from '../../src/backend/logRepository';
+import { LogRepository } from '../../src/backend/logRepository';
 import { conversationLog } from '../../src/backend/conversationLog';
 import { Store } from '../../src/app/store';
 import { fixedSession, mockAi, mockDocuments } from '../adapters/mocks';
 import { MemoryLocal } from '../adapters/local';
+import { Mem } from '../adapters/memRepo';
 import { csvCodec } from '../../src/adapters/spreadsheet';
 import { CreateDeal } from '../../src/app/commands/deals';
 import { AddDealItems } from '../../src/app/commands/checklist';
@@ -26,15 +27,6 @@ vi.mock('../../src/app/recovered', async (original) => {
     return work;
   } };
 });
-
-export class Mem implements Folder {
-  files = new Map<string, string>();
-  list() { return [...this.files.keys()]; }
-  size(n: string) { const t = this.files.get(n); return t == null ? -1 : Buffer.byteLength(t); }
-  read(n: string) { return this.files.get(n) ?? null; }
-  append(n: string, t: string) { this.files.set(n, (this.files.get(n) ?? '') + t); }
-  write(n: string, t: string) { this.files.set(n, t); }
-}
 
 /** OneDrive between the PCs given: each file goes to the others, the longer copy winning (files only grow) */
 export function carry(...folders: Mem[]) {

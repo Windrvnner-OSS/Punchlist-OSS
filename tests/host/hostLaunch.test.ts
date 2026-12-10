@@ -140,7 +140,7 @@ beforeAll(async () => {
     hostConnectFixturePlugin(true), shortStartPlugin(), stuckDrainPlugin(), modelOutagePlugin(),
   ]);
   start = (await import(/* @vite-ignore */ pathToFileURL(path.join(output, 'connect.mjs')).href)).connectOrStart;
-}, 60_000);
+}, processTimeout);
 afterAll(async () => {
   if (output) await fs.rm(output, { recursive: true, force: true });
 });

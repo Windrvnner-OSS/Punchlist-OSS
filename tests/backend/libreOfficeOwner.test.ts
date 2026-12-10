@@ -11,6 +11,7 @@ import { processRunning } from '../../src/backend/processIdentity';
 import { ownedCommand } from '../../src/backend/ownedCommand';
 import { findSoffice } from '../../src/backend/soffice';
 import { noted } from '../../src/ports/errorNotes';
+import { processTimeout } from '../deadlines';
 
 const roots: string[] = [];
 const scratch = () => {
@@ -81,7 +82,7 @@ describe.skipIf(process.platform !== 'linux')('LibreOffice ends with its owner',
     const lines = fs.readFileSync(pids, 'utf8').trim().split('\n').map((line) => line.split(' ').map(Number));
     expect(processesUsing(pathToFileURL(`${profile}-${process.pid}-1`).href)).toEqual([]);
     expect(lines.flat().some(alive)).toBe(false);
-  }, 30000);
+  }, processTimeout);
 
   it('a program that fails is reported with the exit status it gave', async () => {
     const dir = scratch();
@@ -120,7 +121,7 @@ describe.skipIf(process.platform !== 'linux')('LibreOffice ends with its owner',
         try { process.kill(pid, 'SIGKILL'); } catch (error) { noted(error, 'a process that has gone'); /* gone */ }
       }
     }
-  }, 30000);
+  }, processTimeout);
 
   it('an initialization that cannot be stopped ends the work, though its settings files exist', async () => {
     const dir = scratch();
@@ -152,7 +153,7 @@ require('fs').writeFileSync(require('path').join(lib, 'script.xlb'), '<library:l
         try { process.kill(pid, 'SIGKILL'); } catch (error) { noted(error, 'a process that has gone'); /* gone */ }
       }
     }
-  }, 30000);
+  }, processTimeout);
 
   it('a missing setpriv fails with the real error text', async () => {
     const dir = scratch();
@@ -190,7 +191,7 @@ describe.skipIf(!soffice)('real LibreOffice ends with its owner', () => {
     expect(await until(() => binaryUsing(url).length > 0, 30000)).toBe(true);
     running.kill('SIGKILL');
     expect(await until(() => processesUsing(url).length === 0, 15000)).toBe(true);
-  }, 60000);
+  }, processTimeout);
 });
 
 describe('the command that starts LibreOffice', () => {

@@ -76,13 +76,10 @@ it('a deal deleted while its indexing waits to be tried again gets no retry or l
   }
 });
 
-it('indexing left unfinished is picked up once when the host starts offline', async () => {
-  const kv = disk();
-  const d = await deal(make(kv), 'Proseware', [{ ...indexingFolder(0), label: 'Reports' }]);
+function reopenIndexing(kv: ReturnType<typeof disk>, unreachable: () => boolean) {
   // Reopen the same storage while the backend is unreachable. It last reported 17 of 40 files.
-  let down = true;
   let asked = 0;
-  const opts: MockOptions = { latency: [0, 0], unreachable: () => down };
+  const opts: MockOptions = { latency: [0, 0], unreachable };
   const docs: DocumentService = {
     ...mockDocuments({ latency: [0, 0] }),
     index: async () => {
@@ -108,6 +105,14 @@ it('indexing left unfinished is picked up once when the host starts offline', as
     clock,
     ids,
   });
+  return { store, attempts: () => asked };
+}
+
+it('indexing left unfinished is picked up once when the host starts offline', async () => {
+  const kv = disk();
+  const d = await deal(make(kv), 'Proseware', [{ ...indexingFolder(0), label: 'Reports' }]);
+  let down = true;
+  const { store, attempts } = reopenIndexing(kv, () => down);
   const drained = observeStoreWork(store);
   const stop = pickUpIndexing(store);
   const waits: number[] = [];
@@ -128,12 +133,12 @@ it('indexing left unfinished is picked up once when the host starts offline', as
     await store.probeOnce();
     await indexed;
     await drained();
-    expect(asked).toBe(1);
+    expect(attempts()).toBe(1);
     expect(store.get().deals[d].folders[0].indexed).toBe(40);
     const registered = waits.length;
     await store.retryBoot();
     await drained();
-    expect(asked).toBe(1);
+    expect(attempts()).toBe(1);
     expect(waits).toHaveLength(registered);
   } finally {
     store.wait = originalWait;

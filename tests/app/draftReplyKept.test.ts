@@ -3,18 +3,16 @@
  * keep reaching the folder first or the folder cannot be written, it waits and is written as soon as it can be: the draft
  * keeps showing as being written meanwhile, and a restart in between still writes it. Deal of 2,000 questions, three PCs.
  */
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect, onTestFinished, vi } from 'vitest';
 import {
-  advanceClock, clock, draftLines, ids, limit, open, pendingApply, TEXT, world, type DraftRows, type World,
+  advanceClock, clock, draftLines, limit, open, pendingApply, seedQuestions, TEXT, world, type World,
 } from './draftReplyFixture';
 
 import { Store } from '../../src/app/store';
-import { FIRM } from '../../src/app/state';
 import { disk, refuse, toAQuestion, quota } from '../adapters/memRepo';
 import { SetQuestionStatus, SetResponse } from '../../src/app/commands/questions';
 import { DiscardDraft } from '../../src/app/commands/drafts';
 import { ResolveConflict } from '../../src/app/commands/conflicts';
-import { ImportQuestions } from '../../src/app/commands/importQuestions';
 import { MemoryLocal } from '../adapters/local';
 import { runDraftAll } from '../../src/app/actions/draftAll';
 import type { Question } from '../../src/domain/model';
@@ -26,24 +24,6 @@ const WS = ['Legal', 'Financial', 'Tax', 'Commercial', 'HR', 'IT'];
 const PCS = [{ by: 'tdoe', from: 'Tablet' }, { by: 'sroe', from: 'Desk PC' }];
 /** the folder cannot be written, as a network drive that dropped out says so */
 const gone = () => Object.assign(new Error('EIO: i/o error, write'), { code: 'EIO' });
-
-/** Give the draft restart test the same saved questions without a separate import in its journal. */
-async function seedQuestions(store: Store, dealId: string, rows: DraftRows) {
-  const input = ImportQuestions.input.parse({ dealId, rows });
-  const opId = ids.next('op');
-  const at = clock.now();
-  const actor = store.get().user?.name ?? 'Unknown';
-  const context = { at, actor, firm: FIRM, opId, ids, commands: store.commands };
-  const planned = ImportQuestions.plan(store.get(), input, context);
-  if (!planned.ok) throw new Error(planned.error.message);
-  const { upserts, index } = planned.value;
-  const seeded = await store.services.repo.transaction({
-    writes: upserts.map(({ kind, record, expectedRev }) => ({ kind, id: record.id, data: record, expectedRev })),
-    index,
-  });
-  if (!seeded.ok) throw new Error(seeded.error.message);
-  await store.retryDeal(dealId);
-}
 
 /** each time this PC reads the question again, one of the two other PCs (having seen everything) changes it first: `n` times */
 function crossAtReread(w: World, q: Question, n: number) {
@@ -78,7 +58,7 @@ describe('a draft reply that other PCs keep crossing', () => {
   it('plans a crossed reply again at once as many times as limits.replanNow says, before it waits', async () => {
     const readsBeforeWaiting = async (times: number) => {
       limit.replanNow = times;
-      const w = await world(); const q = w.qs()[1600];
+      const w = await world(undefined, seedQuestions); const q = w.qs()[1600];
       const opId = await w.draft(q);
       const fired = crossAtReread(w, q, 40);
       const current = w.repo.peek('question', q.id)!.envelope.data as Question;
@@ -96,7 +76,7 @@ describe('a draft reply that other PCs keep crossing', () => {
     const many = await readsBeforeWaiting(10);
     expect(few).toBeGreaterThan(0);
     expect(many).toBeGreaterThan(few * 2);
-  }, 60_000);
+  });
 });
 
 describe('a draft reply while the folder cannot be written', () => {
@@ -178,7 +158,7 @@ describe('a draft reply while the folder cannot be written', () => {
 describe('at scale: 2,000 questions, three PCs', () => {
   it('Draft all with the folder out of reach does not stall; all 150 replies are written once it is back, crossed by the other PCs', async () => {
     // Draft all works on every question without a response: 150 of the 2,000
-    const w = await world((i) => i % 13 === 5 && i < 13 * 150);
+    const w = await world((i) => i % 13 === 5 && i < 13 * 150, seedQuestions);
     const picked = w.qs().filter((q) => !q.response); expect(picked.length).toBe(150);
     // the folder drops out for the replies: each request is written, and its reply is not
     const stop = refuse(w.repo.shared, (text) => toAQuestion(text) && text.includes('"status":"found"'), gone);
@@ -186,14 +166,20 @@ describe('at scale: 2,000 questions, three PCs', () => {
     await runDraftAll(w.store, w.dealId); // ends, with the replies still waiting
     expect(picked.filter((q) => w.now(q.id).draft?.status === 'pending').length).toBe(150);
     expect(pendingApply(w)).toBe(150);
-    // the other two PCs change half of them meanwhile
-    for (const [i, q] of picked.entries()) if (i % 2) { const cur = w.repo.peek('question', q.id)!.envelope.data as Question; w.repo.peer.change('question', q.id, { ...cur, workstream: WS[i % WS.length], updatedAt: clock.now() }, { ...PCS[i % 2 ? 1 : 0], at: clock.now() }); }
+    // Peers change half the questions in the same journal snapshot.
+    const changed = picked.flatMap((question, index) => {
+      if (index % 2 === 0) return [];
+      const current = w.repo.peek('question', question.id)!.envelope.data as Question;
+      const data = { ...current, workstream: WS[index % WS.length], updatedAt: clock.now() };
+      return [{ id: question.id, data, at: clock.now() }];
+    });
+    w.repo.peer.changeMany('question', changed, { ...PCS[1], at: changed[0].at });
     stop(); await w.store.probeOnce();
     await until(() => picked.every((q) => w.now(q.id).draft?.status === 'found'), 20000);
     expect(Object.keys(w.store.get().conflicts).length).toBe(0);
     for (const [i, q] of picked.entries()) { if (i % 2) expect(w.now(q.id).workstream).toBe(WS[i % WS.length]); expect(draftLines(w, q.id).length).toBe(1); }
     await until(() => pendingApply(w) === 0);
-  }, 120000);
+  });
 });
 
 // Edge cases: each reproduced, then fixed.
@@ -248,16 +234,24 @@ describe('what waiting replies must not do', () => {
     const opId = await w.draft(q);
     const back = refuse(w.repo.shared, toAQuestion, gone);
     w.answer(); await w.store.settled(opId); await pause(50);
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    onTestFinished(() => { vi.useRealTimers(); });
     const b = new Store({ ...w.store.services });
     Object.assign(b.replyWait, { first: 20, max: 80 });
-    await b.boot(); await b.loadDeal(w.dealId);
-    await pause(300);                                                              // window A tries again meanwhile, each try in place of the last
-    const A: any = w.store; A.tryReply = async () => ({ ok: false, error: { kind: 'unreachable', message: 'closed' } }); A.stamp = () => undefined;
-    w.store.closing(); back();
-    await until(() => b.get().questions[q.id]?.draft?.status === 'found', 30_000);
+    const boot = b.boot();
+    await vi.advanceTimersByTimeAsync(0);
+    await boot;
+    await b.loadDeal(w.dealId);
+    await w.store['replyRound'].run(true);
+    expect(pendingApply(w)).toBe(1);
+    w.store.closing();
+    w.store.dispose();
+    back();
+    await vi.advanceTimersByTimeAsync(16 * 60_000);
+    await vi.waitFor(() => expect(b.get().questions[q.id]?.draft?.status).toBe('found'));
     expect(draftLines(w, q.id).length).toBe(1);
-    await until(() => pendingApply(w) === 0);
-  }, 45_000);
+    await vi.waitFor(() => expect(pendingApply(w)).toBe(0));
+  });
 });
 
 // Edge cases: each reproduced, then fixed.
@@ -375,30 +369,43 @@ describe('waiting replies across restarts and windows', () => {
     advanceClock(16 * 60_000);
     await b.retryDeal(w.dealId);
     await until(() => (w.repo.peek('question', q.id)!.envelope.data as Question).draft?.status === 'found');
-  }, 30_000);
+  });
 });
 
 // Edge cases: each reproduced, then fixed.
 describe('waiting replies stay cheap and end when they cannot be written', () => {
-  it('300 replies wait while the folder is out: a round costs one refused try, and the journal does not grow', async () => {
-    const w = await world((i) => i < 300);
-    const stop = refuse(w.repo.shared, (text) => toAQuestion(text) && text.includes('"status":"found"'), gone);
-    Object.assign(w.store.replyWait, { first: 60_000, max: 60_000 });              // rounds only when the test asks for them
-    w.answer(); await runDraftAll(w.store, w.dealId);
-    expect(pendingApply(w)).toBe(300);
-    const entries = () => Object.keys(JSON.parse(w.repo.local.read('ops.json') ?? '{}')).length;
-    const before = entries(); let writes = 0; const wr = w.repo.local.write.bind(w.repo.local);
-    w.repo.local.write = (n: string, t: string) => { if (n === 'ops.json') writes++; wr(n, t); };
-    for (let round = 0; round < 3; round++) {
-      await w.store['replyRound'].run();
-    }
-    expect(entries()).toBe(before);
-    expect(writes).toBeLessThanOrEqual(3 * 4);
-    expect(pendingApply(w)).toBe(300);
-    stop(); await w.store.probeOnce();
-    await until(() => w.qs().filter((q) => !q.response).every((q) => w.now(q.id).draft?.status === 'found'), 20_000);
-    await until(() => pendingApply(w) === 0);
-  }, 120_000);
+  describe('300 replies wait while the folder is out, without growing the journal',
+    { concurrent: false, shuffle: false }, () => {
+    let w: World;
+    let stop: () => void;
+
+    it('runs Draft All and leaves all 300 replies waiting', async () => {
+      w = await world((index) => index < 300, seedQuestions);
+      stop = refuse(w.repo.shared, (text) => toAQuestion(text) && text.includes('"status":"found"'), gone);
+      // Trigger rounds explicitly instead of letting background retries run.
+      Object.assign(w.store.replyWait, { first: 60_000, max: 60_000 });
+      w.answer(); await runDraftAll(w.store, w.dealId);
+      expect(pendingApply(w)).toBe(300);
+    });
+
+    it('writes at most four journal entries per refused round', async () => {
+      const entries = () => Object.keys(JSON.parse(w.repo.local.read('ops.json') ?? '{}')).length;
+      const before = entries(); let writes = 0; const wr = w.repo.local.write.bind(w.repo.local);
+      w.repo.local.write = (n: string, t: string) => { if (n === 'ops.json') writes++; wr(n, t); };
+      for (let round = 0; round < 3; round++) {
+        await w.store['replyRound'].run();
+      }
+      expect(entries()).toBe(before);
+      expect(writes).toBeLessThanOrEqual(3 * 4);
+      expect(pendingApply(w)).toBe(300);
+    });
+
+    it('saves every waiting reply on reconnect', async () => {
+      stop(); await w.store.probeOnce();
+      await until(() => w.qs().filter((q) => !q.response).every((q) => w.now(q.id).draft?.status === 'found'), 20_000);
+      await until(() => pendingApply(w) === 0);
+    });
+  });
 
   it('a write that keeps failing for another reason stops after a few tries: the draft shows as failed with Retry, and the next start tries once more', async () => {
     const w = await world(); const q = w.qs()[300];
@@ -473,7 +480,7 @@ describe('waiting replies stay cheap and end when they cannot be written', () =>
     expect(w.now(q.id).draft?.error).toMatch(/could not be saved: .+/);
     expect(refused).toBe(tries);
     back(); limit.replyTries = 5;
-  }, 30_000);
+  });
 
   it('Draft all over drafts whose tries ran out writes their kept text and asks the model for none of them', async () => {
     const w = await world((i) => i >= 600 && i < 640); let asked = 0;
@@ -486,12 +493,12 @@ describe('waiting replies stay cheap and end when they cannot be written', () =>
     back(); await runDraftAll(w.store, w.dealId);
     await until(() => picked.every((q) => w.now(q.id).draft?.status === 'found'), 10_000);
     expect(asked).toBe(40);
-  }, 60_000);
+  });
 
 
   // Edge cases: each reproduced, then fixed.
   it('a stopped reply\'s journal entry outlives journal pruning, so the next start writes it', async () => {
-    const w = await world(); const q = w.qs()[1100];
+    const w = await world(undefined, seedQuestions); const q = w.qs()[1100];
     const opId = await w.draft(q);
     const back = refuse(w.repo.shared, (text) => toAQuestion(text) && text.includes('"status":"found"'), gone);
     w.answer(); await w.store.settled(opId);
@@ -508,7 +515,7 @@ describe('waiting replies stay cheap and end when they cannot be written', () =>
     const again = open(w.d, w.local); Object.assign(again.store.replyWait, { first: 20, max: 80 });
     await again.store.boot(); await again.store.loadDeal(w.dealId);
     await until(() => again.store.get().questions[q.id]?.draft?.status === 'found');
-  }, 60_000);
+  });
 
   it('another window writes a stopped reply once this one stops stamping, and Retry here does not write it a second time', async () => {
     const w = await world(); const q = w.qs()[1200];
@@ -524,7 +531,7 @@ describe('waiting replies stay cheap and end when they cannot be written', () =>
     await until(() => (w.repo.peek('question', q.id)!.envelope.data as Question).draft?.status === 'found');
     w.store.retryKeptReply(opId); await pause(300);
     expect(draftLines(w, q.id).length).toBe(1);
-  }, 30_000);
+  });
 });
 
 // Edge cases: each reproduced, then fixed.
@@ -555,7 +562,7 @@ describe('every reply gets its own five tries, start-up waits its turn, and two 
     } finally {
       vi.useRealTimers();
     }
-  }, 30_000);
+  });
 
   it('the question gets two versions while the reply waits: the text is kept, and once a version is chosen Retry writes it without asking the model (#22)', async () => {
     const w = await world(); const q = w.qs()[300]; let asked = 0;
@@ -586,41 +593,67 @@ describe('every reply gets its own five tries, start-up waits its turn, and two 
     expect(asked).toBe(1);
     expect(w.now(q.id).response).toBe('Typed here');
     await until(() => pendingApply(w) === 0);
-  }, 30_000);
+  });
 });
 
 // More edge cases.
+async function typeResponsesCrossedByPeer(w: Awaited<ReturnType<typeof world>>, picked: Question[]) {
+  const closes: { id: string; data: Question; at: string }[] = [];
+  for (const question of picked) {
+    const base = w.repo.peek('question', question.id)!.envelope.data as Question;
+    const input = { dealId: w.dealId, questionId: question.id, response: 'Typed here' };
+    expect((await w.store.dispatch(SetResponse, input, { quiet: true })).ok).toBe(true);
+    const data = { ...base, status: 'closed' as const, updatedAt: clock.now() };
+    closes.push({ id: question.id, data, at: clock.now() });
+  }
+  const outcomes = w.repo.peer.editMany('question', closes, { ...PCS[0], at: closes[0].at });
+  expect(outcomes).toEqual(picked.map(() => 'conflict'));
+}
+
 describe('held drafts are said once, by count', () => {
-  it('120 questions get two versions while their drafts wait: one notice with the count, none from Retry now, and Retry on three updates it in place', async () => {
-    const w = await world((i) => i < 120); let asked = 0;
-    const draftFn = w.store.services.ai.draft; w.store.services.ai.draft = (async (i: any) => { asked++; return draftFn(i); }) as any;
-    const back = refuse(w.repo.shared, (t) => toAQuestion(t) && t.includes('"status":"found"'), quota);
-    w.answer(); await runDraftAll(w.store, w.dealId);
-    const picked = w.qs().filter((q) => !q.response); expect(picked.length).toBe(120);
-    for (const q of picked) {                                                       // this PC types a response, and another PC closes the question unseen
-      const base = w.repo.peek('question', q.id)!.envelope.data as Question;
-      expect((await w.store.dispatch(SetResponse, { dealId: w.dealId, questionId: q.id, response: 'Typed here' } as any, { quiet: true })).ok).toBe(true);
-      w.repo.peer.edit('question', q.id, { ...base, status: 'closed', updatedAt: clock.now() }, { ...PCS[0], at: clock.now() });
-    }
-    await (w.store as any).reloadTargets(picked.map((q) => q.id));
-    const said: string[] = [];
-    const toast = (w.store.toast as (...args: unknown[]) => number).bind(w.store);
-    (w.store as any).toast = (text: string, ...rest: any[]) => { said.push(text); return toast(text, ...rest); };
-    back(); await w.store.probeOnce();
-    await until(() => picked.every((q) => w.store.hasKeptReply(q.draft!.opId!)), 20_000);
-    await pause(400);
-    const held = () => said.filter((t) => t.includes('versions to choose between'));
-    expect(held()).toEqual(['Draft not saved: 120 questions have versions to choose between']);
-    (w.store as any).retryNow.run(); await pause(400);
-    expect(held().length).toBe(1);                                                  // Retry now leaves held drafts: only choosing a version helps
-    for (const q of picked.slice(0, 3)) w.store.retryKeptReply(q.draft!.opId!);    // the person presses Retry on three of them
-    await pause(400);
-    // the three are counted in the notice still showing, which already counts them: no new notice
-    expect(held()).toEqual(['Draft not saved: 120 questions have versions to choose between']);
-    expect(w.store.get().ui.toasts.filter((t) => t.text.includes('versions to choose between')).length).toBe(1);
-    expect(asked).toBe(120);
-    expect(picked.every((q) => w.store.hasKeptReply(q.draft!.opId!))).toBe(true);
-  }, 120_000);
+  describe('120 drafts held by conflicting versions share one notice',
+    { concurrent: false, shuffle: false }, () => {
+    let w: World;
+    let back: () => void;
+    let asked = 0;
+    let picked: Question[];
+
+    it('starts Draft All while the folder cannot save replies', async () => {
+      w = await world((index) => index < 120, seedQuestions);
+      const draft = w.store.services.ai.draft!;
+      w.store.services.ai.draft = async (input) => {
+        asked++;
+        return draft(input);
+      };
+      back = refuse(w.repo.shared, (t) => toAQuestion(t) && t.includes('"status":"found"'), quota);
+      w.answer(); await runDraftAll(w.store, w.dealId);
+      picked = w.qs().filter((q) => !q.response); expect(picked.length).toBe(120);
+    });
+
+    it('creates two versions of each waiting question and keeps one notice through both types of Retry', async () => {
+      await typeResponsesCrossedByPeer(w, picked);
+      await (w.store as any).reloadTargets(picked.map((q) => q.id));
+      const said: string[] = [];
+      const toast = (w.store.toast as (...args: unknown[]) => number).bind(w.store);
+      (w.store as any).toast = (text: string, ...rest: any[]) => { said.push(text); return toast(text, ...rest); };
+      back();
+      await w.store.probeOnce();
+      await until(() => picked.every((q) => w.store.hasKeptReply(q.draft!.opId!)));
+      await pause(400);
+      await pause(400);
+      const held = () => said.filter((t) => t.includes('versions to choose between'));
+      expect(held()).toEqual(['Draft not saved: 120 questions have versions to choose between']);
+      (w.store as any).retryNow.run(); await pause(400);
+      expect(held()).toHaveLength(1); // Retry Now leaves held drafts for a version choice.
+      for (const question of picked.slice(0, 3)) w.store.retryKeptReply(question.draft!.opId!);
+      await pause(400);
+      // the three are counted in the notice still showing, which already counts them: no new notice
+      expect(held()).toEqual(['Draft not saved: 120 questions have versions to choose between']);
+      expect(w.store.get().ui.toasts.filter((t) => t.text.includes('versions to choose between')).length).toBe(1);
+      expect(asked).toBe(120);
+      expect(picked.every((q) => w.store.hasKeptReply(q.draft!.opId!))).toBe(true);
+    });
+  });
 });
 
 describe('held drafts answered one after another', () => {
@@ -646,7 +679,7 @@ describe('held drafts answered one after another', () => {
     const shown = w.store.get().ui.toasts.map((t) => t.text);
     expect(shown.filter((t) => t.includes('versions to choose between'))).toEqual(['Draft not saved: 6 questions have versions to choose between']);
     expect(shown).toContain('Q501 marked closed');
-  }, 60_000);
+  });
 });
 
 describe('the held notice counts only drafts still held, and changes in place', () => {
@@ -686,7 +719,7 @@ describe('the held notice counts only drafts still held, and changes in place', 
     await until(() => w.store.hasKeptReply(reqs[3]), 10_000); await pause(400);
     expect(held().map((t) => [t.id, t.text])).toEqual([[id, 'Draft not saved: 3 questions have versions to choose between']]);
     expect(inPlace()).toBe(true);
-  }, 60_000);
+  });
 });
 
 describe('the held notice with a slow journal, and a held draft discarded', () => {
@@ -712,18 +745,26 @@ describe('the held notice with a slow journal, and a held draft discarded', () =
 
   it('this PC\'s journal takes 600 ms to write a held draft\'s entry: the notice still counts it, alone and as a fourth', async () => {
     const { w, gates, picked, reqs, held } = await heldWorld();
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
+    onTestFinished(() => { vi.useRealTimers(); });
     const tx = w.store.services.repo.transaction.bind(w.store.services.repo);
     w.store.services.repo.transaction = (async (t: any) => { if (t.writes?.some((x: any) => x.kind === 'op' && x.data?.command === 'ApplyDraft')) await pause(600); return tx(t); }) as any;
     gates[0]();
-    await until(() => w.store.hasKeptReply(reqs[0]), 10_000); await pause(400);
+    await vi.advanceTimersByTimeAsync(600);
+    await vi.waitFor(() => expect(w.store.hasKeptReply(reqs[0])).toBe(true));
+    await vi.advanceTimersByTimeAsync(400);
     expect(held()).toEqual([`Draft not saved: Q${picked[0].n} has versions to choose between`]);
     gates[1](); gates[2]();
-    await until(() => w.store.hasKeptReply(reqs[1]) && w.store.hasKeptReply(reqs[2]), 10_000); await pause(400);
+    await vi.advanceTimersByTimeAsync(1_200);
+    await vi.waitFor(() => expect([reqs[1], reqs[2]].every((op) => w.store.hasKeptReply(op))).toBe(true));
+    await vi.advanceTimersByTimeAsync(400);
     expect(held()).toEqual(['Draft not saved: 3 questions have versions to choose between']);
     gates[3]();
-    await until(() => w.store.hasKeptReply(reqs[3]), 10_000); await pause(400);
+    await vi.advanceTimersByTimeAsync(1_800);
+    await vi.waitFor(() => expect(w.store.hasKeptReply(reqs[3])).toBe(true));
+    await vi.advanceTimersByTimeAsync(400);
     expect(held()).toEqual(['Draft not saved: 4 questions have versions to choose between']);
-  }, 60_000);
+  });
 
   it('a held draft discarded once its version is chosen is no longer counted', async () => {
     const { w, gates, picked, reqs, held } = await heldWorld();
@@ -735,7 +776,7 @@ describe('the held notice with a slow journal, and a held draft discarded', () =
     expect((await w.store.dispatch(DiscardDraft, { dealId: w.dealId, questionId: picked[0].id })).ok).toBe(true);
     expect(held()).toEqual(['Draft not saved: 2 questions have versions to choose between']);
     expect(w.now(picked[0].id).response).toBe('Typed here');
-  }, 60_000);
+  });
 });
 
 describe('a PC whose clock differs from the drafting PC\'s (#24)', () => {

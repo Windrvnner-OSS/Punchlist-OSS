@@ -18,6 +18,7 @@ import { StandInService } from '../../src/backend/service';
 import { folder, idOf, pdf, put, standInConverter, tmp, val } from './docsKit';
 import { deckWithComments, deckWithNotes, wordWithComments, zipOf } from './fixtures/zipOf';
 import * as office from '../../src/backend/officeText';
+import { processTimeout } from '../deadlines';
 
 const searchControl = vi.hoisted(() => ({ enabled: true }));
 vi.mock('../../src/control', async (original) => {
@@ -292,7 +293,7 @@ it('retries only the missing frame in an unchanged room of 1,000 documents and 1
   expect(val(await fixture.backend.docs.freshen!(dealId))).toBe('same');
   expect(look).toHaveBeenCalledTimes(1001);
   expect(fixture.dispose).toHaveBeenCalledTimes(2);
-}, 60_000);
+}, processTimeout);
 
 it('defers a file that grows during the room copy and waits to publish vectors', async () => {
   const fixture = setup();

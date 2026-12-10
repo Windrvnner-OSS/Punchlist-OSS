@@ -15,7 +15,7 @@ beforeAll(async () => {
   program = await buildProofProgram('tests/cli/proof/standInHold.ts');
   mkdirSync('out', { recursive: true });
   root = mkdtempSync(path.resolve('out/cli-proof-memo-stop-'));
-}, processTimeout * 3);
+}, processTimeout);
 afterAll(async () => {
   await stopHostsUnder(root);
   rmSync(program.dir, { recursive: true, force: true });
@@ -40,4 +40,4 @@ test.skipIf(!hasHostOffice)('an interrupted memo frees the deal for a new memo, 
   expect(second.files.map((file: { format: string }) => file.format)).toEqual(['docx', 'pdf']);
   // the host stops although the first memo's model call is still waiting
   expect(done(await pc.json('stop', 'host'))).toEqual({ host: 'stopped' });
-}, processTimeout * 2);
+}, processTimeout);

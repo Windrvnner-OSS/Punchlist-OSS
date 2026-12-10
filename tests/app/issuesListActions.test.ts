@@ -14,7 +14,8 @@ import type { Store } from '../../src/app/store';
 import { dealFindings } from '../../src/app/state';
 import { fail, notFound, ok, rejected, resultValue } from '../../src/domain/result';
 import type { AiService, DocumentService, IssuePoint } from '../../src/ports';
-import { freshStore, make, largeDeal, operations, refusal } from './dealKit';
+import { freshStore, operations, refusal } from './dealKit';
+import { savedLargeDeal } from './savedDealFixture';
 
 const DOC = { docId: 'doc_sponsorlist14', doc: 'Sponsor issues list.txt' };
 const POINTS = 120;
@@ -38,8 +39,8 @@ const pointsFor = (titles: Map<string, string>): IssuePoint[] => Array.from({ le
 
 /** A large deal whose model service reads the 120 points and whose documents service attaches the list. */
 async function listDeal(overrides: { issuesList?: AiService['issuesList'] } = {}) {
-  const made = make();
-  const dealId = await largeDeal(made);
+  const made = await savedLargeDeal();
+  const { dealId } = made;
   const titles = new Map(dealFindings(made.store.get(), dealId).map(({ id, title }) => [title, id]));
   const points = pointsFor(titles);
   const issuesList = vi.fn<NonNullable<AiService['issuesList']>>(overrides.issuesList ?? (async () => ok({ points })));
@@ -74,7 +75,7 @@ describe('the issues list actions in the catalog', () => {
   });
 });
 
-describe('the issues list actions on a deal of 150 findings and a list of 120 points', { timeout: 120_000 }, () => {
+describe('the issues list actions on a deal of 150 findings and a list of 120 points', () => {
   it('previews which points join a finding and which make one, and writes no operation', async () => {
     const { store, dealId, points, attach } = await listDeal();
     const before = operations(store);

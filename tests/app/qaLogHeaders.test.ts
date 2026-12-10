@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { processTimeout } from '../deadlines';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -109,7 +110,7 @@ it('follows Response past an inserted Notes column in the linked log', async () 
     expect(store.get().questions[id].response).toBe('The final record is with lender counsel.');
   }
   expect(read()).toEqual([shuffled, ...theirs]);
-}, 45_000);
+}, processTimeout);
 
 it.each(['removed', 'duplicated'] as const)('leaves the file and archive alone when Response is %s', async (change) => {
   const rows = portfolio(2);
@@ -199,7 +200,7 @@ it('asks to remap when replacing an unnamed response column leaves the same head
     number, question, notes, index === 0 ? 'Receipt filed' : '',
   ]));
   await expectRemap(store, dealId, file, folder);
-}, 45_000);
+}, processTimeout);
 
 it('asks to remap before a copy of an old answer can redirect updates into an unnamed column', async () => {
   const rows = portfolio(2_000).map((row) => [...row, '']);
@@ -217,7 +218,7 @@ it('asks to remap before a copy of an old answer can redirect updates into an un
   rows[0][2] = 'Counsel corrected the dates in the signed notice.';
   await write(headers, rows);
   await expectRemap(store, dealId, file, folder);
-}, 45_000);
+}, processTimeout);
 
 async function saveKeptFixture(
   folder: string, file: string, rows: string[][], sheets: SpreadsheetCodec, headings = ORIGINAL,
@@ -302,7 +303,7 @@ it('follows exact case-distinct headings when restoring retained responses', asy
   } finally {
     stopAging();
   }
-}, 45_000);
+}, processTimeout);
 
 it('resolves the columns again when a save with kept edits is refused and the file is reread', async () => {
   const [first, second] = portfolio(2);

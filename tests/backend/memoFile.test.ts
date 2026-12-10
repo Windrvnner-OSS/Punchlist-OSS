@@ -8,6 +8,7 @@ import { memoDocument } from '../../src/domain/memoDoc';
 import { sampleMemo } from '../fixtures/memoSample';
 import { scaleMemo } from '../fixtures/memoScale';
 import { hasOffice as has, soffice } from './officePrerequisites';
+import { processTimeout } from '../deadlines';
 
 const lo = libreOfficeConverter({ soffice, profile: fs.mkdtempSync(path.join(os.tmpdir(), 'punchlist-memo-test-lo-')) });
 
@@ -23,7 +24,7 @@ describe.skipIf(!has)('the deal memo through LibreOffice', () => {
     for (const s of ['Diligence coverage', 'Appendix', 'Checklist gaps']) expect(all).not.toContain(s);
     expect(pages[0]).toContain('Risk at a glance'); expect(pages[0]).not.toContain('Key risks');   // the summary page holds the summary alone
     expect(pages[1]).toMatch(/^Key risks/); expect(pages.at(-1)).toMatch(/Disclaimer: .*records\.$/);
-  }, 120_000);
+  }, processTimeout);
 
   it('at 2,000 checklist items and 42 findings grouped into risks, keeps the summary to page 1 and writes each key risk out after it', async () => {
     const r = await libreOfficeSheets(lo).document!(memoDocument(scaleMemo(), 'AI').xml!);
@@ -34,7 +35,7 @@ describe.skipIf(!has)('the deal memo through LibreOffice', () => {
     const all = pages.join('\n');
     expect(all.indexOf('Other risks')).toBeGreaterThan(all.indexOf('Tax equity flip date and credit adder'));
     expect(all).not.toMatch(/\b[A-Z]{2,}(?: [A-Z]{2,})+\b/);   // no line of capitals
-  }, 120_000);
+  }, processTimeout);
 
   it('keeps a very long key risk write-up whole, an unbroken 6,000-character token included (#806)', async () => {
     const memo = sampleMemo();
@@ -45,7 +46,7 @@ describe.skipIf(!has)('the deal memo through LibreOffice', () => {
     const all = (await pdfText(r.value.pdf)).join('').replace(/\s+/g, '');
     expect(all).toContain(`${token}endshere`);
     expect(all).toContain('Disclaimer');
-  }, 120_000);
+  }, processTimeout);
 
   it('says so when LibreOffice cannot make it', async () => {
     const broken = libreOfficeConverter({ soffice: '/nonexistent/soffice', timeoutMs: 5000 });

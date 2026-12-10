@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { processTimeout } from '../deadlines';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -86,7 +87,7 @@ describe.each(codecs)('$ext checklist templates', ({ ext, available, codec }) =>
     expect(readList).not.toHaveBeenCalled();
     expect(await ApplyChecklistImport.run(store, preview.value)).toMatchObject({ ok: true });
     expect(unmatched(store.get().firmList[id].items)).toEqual(items);
-  }, 30_000);
+  }, processTimeout);
 });
 
 it('reads the three-column template, except when worksheet options are explicit', async () => {

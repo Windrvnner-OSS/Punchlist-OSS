@@ -3,6 +3,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { expect, it, vi } from 'vitest';
 import { folder, idOf, later, pc, pdf, put, tmp, val } from './docsKit';
+import { processTimeout } from '../deadlines';
+import { Mem } from '../adapters/memRepo';
 
 async function index(office: ReturnType<typeof pc>, room: string) {
   val(await office.docs.index('d1', [folder(room)]));
@@ -31,7 +33,7 @@ it('rehashes just the same-size and same-mtime replacement among 2,000 files', a
   const progress = await index(office, room);
   expect(office.docs.records('d1').find(({ name }) => name === 'Target.pdf')?.docId).toBe(idOf(replacement));
   expect(progress.timing).toMatchObject({ brought: 1 });
-}, 120_000);
+}, processTimeout);
 
 it('keeps the old sighting when a replacement changes during hashing and retries the replacement', async () => {
   const root = tmp();
@@ -66,7 +68,15 @@ it('keeps the old sighting when a replacement changes during hashing and retries
   expect(val(await office.docs.freshen!('d1'))).toBe('running');
   await office.docs.settled('d1');
   expect(office.docs.records('d1').find(({ name }) => name === 'Target.pdf')?.docId).toBe(idOf(saved));
-}, 120_000);
+}, processTimeout);
+
+/** Keep real data-room paths and files, but do not fsync fixture journals on every sighting. */
+function twoIndexers(root: string) {
+  const shared = new Mem();
+  const office = pc(root, 'office', undefined, { shared, local: new Mem() });
+  const home = pc(root, 'home', undefined, { shared, local: new Mem() });
+  return { office, home };
+}
 
 it('keeps one place per document after moving 40% and renaming a subfolder', async () => {
   const root = tmp();
@@ -74,8 +84,7 @@ it('keeps one place per document after moving 40% and renaming a subfolder', asy
   for (let entry = 0; entry < 2_000; entry++) {
     put(room, `Original/Document ${entry}.pdf`, pdf(`Document ${entry}`));
   }
-  const office = pc(root, 'office');
-  const home = pc(root, 'home');
+  const { office, home } = twoIndexers(root);
   await index(office, room);
   await index(home, room);
   fs.mkdirSync(path.join(room, 'Moved'));
@@ -90,7 +99,7 @@ it('keeps one place per document after moving 40% and renaming a subfolder', asy
   expect(records.filter((record) => record.rel.startsWith('Moved/'))).toHaveLength(800);
   expect(records.filter((record) => record.rel.startsWith('Renamed/'))).toHaveLength(1_200);
   expect(records.some((record) => record.copies?.length)).toBe(false);
-}, 120_000);
+}, processTimeout);
 
 async function freshen(office: ReturnType<typeof pc>) {
   const result = val(await office.docs.freshen!('d1'));
@@ -109,8 +118,7 @@ it('supersedes a deleted subfolder but keeps files only an idle PC ever saw', as
   const remote = put(room, 'Remote.pdf', remoteOnly);
   fs.cpSync(room, copy, { recursive: true });
   fs.rmSync(path.join(copy, 'Remote.pdf'));
-  const office = pc(root, 'office');
-  const home = pc(root, 'home');
+  const { office, home } = twoIndexers(root);
   val(await home.docs.mapFolder('d1', room, copy, true));
   await index(office, room);
   fs.rmSync(remote);
@@ -138,7 +146,7 @@ it('supersedes a deleted subfolder but keeps files only an idle PC ever saw', as
   expect(await home.docs.confirmPresent('d1', [remoteId])).toMatchObject({ present: [] });
   await freshen(office);
   expect(home.docs.records('d1')).toHaveLength(1_998);
-}, 120_000);
+}, processTimeout);
 
 it('restores an unchanged peer copy after a delayed departure and does not flip-flop', async () => {
   const root = tmp();
@@ -177,7 +185,7 @@ it('restores an unchanged peer copy after a delayed departure and does not flip-
   }
   expect(fs.readFileSync(log('home'))).toEqual(homeLog);
   expect(fs.readFileSync(log('office'))).toEqual(after);
-}, 120_000);
+}, processTimeout);
 
 it('checks shared attachments on either PC without requiring a local data-room sighting', async () => {
   const root = tmp();
@@ -225,4 +233,4 @@ it('checks shared attachments on either PC without requiring a local data-room s
     present: [],
     missing: [...attached.map(({ docId, name }) => ({ docId, reason: expect.stringContaining(name) })), remoteMissing],
   });
-}, 120_000);
+}, processTimeout);

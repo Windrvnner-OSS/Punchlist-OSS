@@ -317,7 +317,7 @@ describe('indexing progress is shown, not saved, until it finishes', () => {
       expect(told.length).toBe(1); expect(told[0].action?.label).toBe('Retry Now');
       await m4.store.dispatch(DeleteDeal, { dealId: d4, typedName: 'Project Alpine' });
     } finally { Object.assign(RETRY, was); }
-  }, 20000);
+  });
   it('a deal whose indexing another PC finishes stops showing where this PC had stopped, without a restart', async () => {
     const f = (indexed: number) => ({ path: 'C:/vdr/reports', label: 'reports', files: 40, size: '0.1 GB', indexed, reviewed: 0 });
     const was = { ...RETRY }; RETRY.first = 40; RETRY.max = 40;                  // this PC's own retries come round quickly, and must not put its stop point back
@@ -421,7 +421,7 @@ describe('indexing progress is shown, not saved, until it finishes', () => {
     const done = m.store.get().deals[d];
     expect(done.rev).toBe(rev + 1); expect(done.stage).toBe('ready'); expect(done.folders[0]).toMatchObject({ indexed: 40, reviewed: 40, label: 'Advisor reports' });
     expect(m.store.get().indexing[d]).toBeUndefined();
-  }, 15000);
+  });
 });
 
 describe('the same number given twice', () => {

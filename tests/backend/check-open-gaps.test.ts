@@ -2,7 +2,7 @@
 // Every check searches for every open gap again, however few passes the spot check draws, and even when the
 // documents have not changed since the gap was searched for. The spot check of a flat 5 is drawn from the other
 // passes, and gaps are not counted in it.
-import { it, expect } from 'vitest';
+import { describe, it, expect } from 'vitest';
 import type { AiDocs } from '../../src/backend/ai';
 import { setup, doc, val, deal, Mem, itemsIn, OK, agentReads, type Call, recordMatches } from './reviewKit';
 
@@ -25,28 +25,35 @@ const searching = () => {
   };
 };
 
-it('Check again rechecks all 100 open gaps of 2,000 items on unchanged documents, and samples the oks', async () => {
-  const s = setup((c) => ({ items: itemsIn(c).map((it) => ({ id: it.tag, ...OK(c) })) }), { d1: [FA] }, {
-    flags, agent: searching(), shared: new Mem(), installId: 'pc',
-    checklist: () => ({ broad: items, product: [], sector: [] }),
-  });
-  await deal(s.repo);
-  val(await s.ai.firstPass('d1'));
-  const searchedBefore = s.agentCalls.length;
-  const numbersIn = (c: { prompt: string }) => [...c.prompt.matchAll(/point (\d+) about/g)].map((m) => +m[1]);
+describe('rechecks 100 open gaps of 2,000 items on unchanged documents', { concurrent: false, shuffle: false }, () => {
+  let s: ReturnType<typeof setup>;
+  const numbersIn = (call: { prompt: string }) => [...call.prompt.matchAll(/point (\d+) about/g)].map((m) => +m[1]);
   const gapsIn = (calls: { prompt: string }[]) =>
-    new Set(calls.flatMap(numbersIn).filter((k) => k % 20 === 0)).size;
-  const r = val(await s.ai.checkAll({ dealId: 'd1' }));
-  expect(r.unchecked).toEqual({ items: 0, findings: 0 });
-  // the gaps were searched for again, though nothing in the data room changed
-  expect(gapsIn(s.agentCalls.slice(searchedBefore))).toBe(100);
-  // the spot check is the flat 5 of the oks; the 100 gap rechecks are not in it
-  expect(r.sample).toEqual({ size: 5, overturned: 0 });
-  // a deep check searches for them again too
-  const deepFrom = s.agentCalls.length;
-  val(await s.ai.checkAll({ dealId: 'd1', deep: true }));
-  expect(gapsIn(s.agentCalls.slice(deepFrom))).toBe(100);
-}, 120_000);
+    new Set(calls.flatMap(numbersIn).filter((number) => number % 20 === 0)).size;
+
+  it('checks all 2,000 items in a first pass', async () => {
+    s = setup((c) => ({ items: itemsIn(c).map((it) => ({ id: it.tag, ...OK(c) })) }), { d1: [FA] }, {
+      flags, agent: searching(), shared: new Mem(), installId: 'pc',
+      checklist: () => ({ broad: items, product: [], sector: [] }),
+    });
+    await deal(s.repo);
+    val(await s.ai.firstPass('d1'));
+  });
+
+  it('checks every open gap again and spot-checks only the satisfied items', async () => {
+    const searchedBefore = s.agentCalls.length;
+    const result = val(await s.ai.checkAll({ dealId: 'd1' }));
+    expect(result.unchecked).toEqual({ items: 0, findings: 0 });
+    expect(gapsIn(s.agentCalls.slice(searchedBefore))).toBe(100);
+    expect(result.sample).toEqual({ size: 5, overturned: 0 });
+  });
+
+  it('checks all the open gaps again in a deep check', async () => {
+    const deepFrom = s.agentCalls.length;
+    val(await s.ai.checkAll({ dealId: 'd1', deep: true }));
+    expect(gapsIn(s.agentCalls.slice(deepFrom))).toBe(100);
+  });
+});
 
 it('a gap keeps its search trail when the search for it again cannot be read', async () => {
   let ids: string[] = [];

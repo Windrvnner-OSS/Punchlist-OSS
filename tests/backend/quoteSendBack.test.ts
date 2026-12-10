@@ -1,5 +1,6 @@
 // @vitest-environment node
-import { expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { steppedRun } from '../fixtures/steppedRun';
 import { expectFencedEvidence, fenced } from './fence';
 import { cutOff, tooLong } from '../../src/backend/limits';
 import {
@@ -53,7 +54,24 @@ it.each(['chat', 'draft', 'reassess'] as const)('%s sends back a broken reply an
   if (site === 'reassess') expect(result.sources[1]).toMatchObject({ quote: invented, quoteUnconfirmed: true });
 });
 
-it('sends back satisfied places and findings at checklist scale', async () => {
+const findingWritesPerGroup = 250;
+
+/** Pause at counted finding writes while one real check owns the entire worklist. */
+function gateFindingWrites(repo: ReturnType<typeof setup>['repo'], pause: () => Promise<void>) {
+  const transaction = repo.transaction.bind(repo);
+  let writes = 0;
+  let boundary: Promise<void> | undefined;
+  repo.transaction = async (change) => {
+    if (change.writes.some(({ kind }) => kind === 'finding')) {
+      if (writes++ % findingWritesPerGroup === 0) boundary = pause();
+      await boundary;
+    }
+    return transaction(change);
+  };
+  return () => writes;
+}
+
+async function checkCorrectionsAtScale(pause: () => Promise<void>) {
   const checklist = () => ({
     broad: Array.from({ length: 2_000 }, (_, index) => ({
       id: `c${index}`, text: `Credit covenant for facility ${index}`,
@@ -79,15 +97,37 @@ it('sends back satisfied places and findings at checklist scale', async () => {
           sources: [source(corrected ? exact : invented)] };
     }),
   }), room, { checklist, pageText, agent });
+  const findingWrites = gateFindingWrites(s.repo, pause);
   await deal(s.repo);
   val(await s.ai.firstPass('d1'));
-  const corrections = s.calls.filter((call) => call.prompt.includes('This is a second look'));
-  expect(corrections.some(({ prompt }) => firstSentence.test(prompt))).toBe(true);
-  expect(corrections.some(({ prompt }) => /source 1 \(\n[\s\S]*?\n\) [^\n]*quote/i.test(prompt))).toBe(true);
-  const agentCorrections = s.agentCalls.filter(({ prompt }) => prompt.includes('Put the whole answer right'));
-  expect(agentCorrections.flatMap(({ prompt }) => prompt.match(/c\d+: Source 1/g) ?? [])).toHaveLength(2_000);
-  expect(val(await s.ai.checklist('d1')).filter((row) => row.result === 'satisfied')).toHaveLength(1_000);
-}, 120_000);
+  expect(findingWrites()).toBe(1_000);
+  return s;
+}
+
+describe('sends back satisfied places and findings at checklist scale', {
+  concurrent: false, shuffle: false,
+}, () => {
+  let run: ReturnType<typeof steppedRun<Awaited<ReturnType<typeof checkCorrectionsAtScale>>>>;
+  beforeAll(() => { run = steppedRun(checkCorrectionsAtScale); });
+  afterAll(() => run.close());
+
+  const stages = 1_000 / findingWritesPerGroup;
+  for (let stage = 1; stage <= stages; stage++) {
+    it(`checks finding corrections in group ${stage} of ${stages}`, async () => {
+      await run.advance(stage === stages);
+    });
+  }
+
+  it('checks correction prompts, all 2,000 citations, and the 1,000 satisfied results', async () => {
+    const s = await run.result;
+    const corrections = s.calls.filter((call) => call.prompt.includes('This is a second look'));
+    expect(corrections.some(({ prompt }) => firstSentence.test(prompt))).toBe(true);
+    expect(corrections.some(({ prompt }) => /source 1 \(\n[\s\S]*?\n\) [^\n]*quote/i.test(prompt))).toBe(true);
+    const agentCorrections = s.agentCalls.filter(({ prompt }) => prompt.includes('Put the whole answer right'));
+    expect(agentCorrections.flatMap(({ prompt }) => prompt.match(/c\d+: Source 1/g) ?? [])).toHaveLength(2_000);
+    expect(val(await s.ai.checklist('d1')).filter((row) => row.result === 'satisfied')).toHaveLength(1_000);
+  });
+});
 
 it('records the readable checklist reply for a named arrival after correction fails', async () => {
   const arrival = doc(201, 'Credit Agreement Amendment.docx');
@@ -765,12 +805,10 @@ it('keeps a draft own text backed by a document when the correction keeps only t
   expect(result.sources).toMatchObject([{ quote: invented, quoteUnconfirmed: true }]);
 });
 
-const movedPlaceCases = [2, 2_000].flatMap((count) =>
-  (['ok', 'finding'] as const).map((kind) => ({ count, kind })));
+const correctionKinds = ['ok', 'finding'] as const;
+type CorrectionKind = typeof correctionKinds[number];
 
-it.each(movedPlaceCases)('keeps $count checklist items when a $kind correction moves a citation', async ({
-  count, kind,
-}) => {
+async function movedPlace(count: number, kind: CorrectionKind, pause?: () => Promise<void>) {
   const credit = { ...CREDIT, pages: 2 };
   const broad = Array.from({ length: count }, (_, index) => ({
     id: `c${index + 1}`, text: `Credit covenant for facility ${index + 1}`,
@@ -789,15 +827,54 @@ it.each(movedPlaceCases)('keeps $count checklist items when a $kind correction m
     flags: () => 'finding',
     pageText: async () => `${exact} As the item requires.`,
   });
+  const findingWrites = pause && kind === 'finding' ? gateFindingWrites(s.repo, pause) : undefined;
+  if (pause && kind === 'ok') {
+    const answer = s.svc.script;
+    let runs = 0;
+    let boundary: Promise<void> | undefined;
+    s.svc.script = async (call) => {
+      if (call.system?.includes('You are checking a batch of due-diligence') && /This is turn 1 of/.test(call.prompt)) {
+        if (runs++ % 100 === 0 && runs <= 500) boundary = pause();
+        await boundary;
+      }
+      return answer(call);
+    };
+  }
   await deal(s.repo);
   val(await s.ai.firstPass('d1'));
+  if (findingWrites) expect(findingWrites()).toBe(count);
+  return { s, itemId: broad[0].id };
+}
+
+async function checkMovedPlace(
+  count: number, kind: CorrectionKind, { s, itemId }: Awaited<ReturnType<typeof movedPlace>>,
+) {
   const rows = kind === 'ok' ? val(await s.ai.checklist('d1'))
     : val(await s.repo.list('finding', 'd1')).map(({ envelope }) =>
       envelope.data as { itemId: string; sources: unknown[] });
   expect(rows).toHaveLength(count);
-  const first = rows.find((row) => ('itemId' in row ? row.itemId : row.id) === broad[0].id);
+  const first = rows.find((row) => ('itemId' in row ? row.itemId : row.id) === itemId);
   expect(first?.sources).toMatchObject([{ loc: 'p. 1', quote: invented, quoteUnconfirmed: true }]);
-}, 120_000);
+}
+
+it.each(correctionKinds)('keeps a two-item checklist when a %s correction moves a citation', async (kind) => {
+  await checkMovedPlace(2, kind, await movedPlace(2, kind));
+});
+
+describe.each(correctionKinds)('a %s citation correction at 2,000 items', (kind) => {
+  let run: ReturnType<typeof steppedRun<Awaited<ReturnType<typeof movedPlace>>>>;
+  beforeAll(() => { run = steppedRun((pause) => movedPlace(2_000, kind, pause)); });
+  afterAll(() => run.close());
+
+  const stages = kind === 'finding' ? 2_000 / findingWritesPerGroup : 5;
+  for (let stage = 1; stage <= stages; stage++) {
+    it(`checks batch group ${stage} of ${stages}`, async () => { await run.advance(stage === stages); });
+  }
+
+  it('keeps all 2,000 results and the place of the unconfirmed citation', async () => {
+    await checkMovedPlace(2_000, kind, await run.result);
+  });
+});
 
 it('accepts a thorough checklist correction that keeps the original place after a second look moves it', async () => {
   const credit = { ...CREDIT, pages: 2 };

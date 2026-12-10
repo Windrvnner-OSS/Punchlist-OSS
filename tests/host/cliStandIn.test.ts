@@ -20,4 +20,4 @@ test('a scripted proof build swaps the stand-in and uses keyword search', async 
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
-}, processTimeout * 3);
+}, processTimeout);

@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { processTimeout } from '../deadlines';
 import { expect, test } from 'vitest';
 import { describeCatalog } from '../../src/app/catalog';
 import { TYPED_NAMES } from '../../src/app/typedNames';
@@ -58,7 +59,7 @@ test('answer, close and mark seen accept numbers in a deal with 2,400 questions 
   } finally {
     session.dispose();
   }
-}, 60_000);
+}, processTimeout);
 
 test('an ambiguous number prevents the entire batch from reaching the host', async () => {
   const cli = setup({

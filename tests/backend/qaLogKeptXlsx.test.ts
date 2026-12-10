@@ -12,6 +12,7 @@ import { readZip, partText, setPart, writeZip } from '../../src/backend/zipParts
 import { hasOffice as has, soffice } from './officePrerequisites';
 import { cachedWorkbook } from './workbookCache';
 import { asideFixtureName, later } from './qaLogWorkingFiles';
+import { processTimeout } from '../deadlines';
 
 const lo = libreOfficeConverter({ soffice, profile: fs.mkdtempSync(path.join(os.tmpdir(), 'punchlist-kept-test-lo-')) });
 const N = 2000; const FILE = 'Proseware Q&A log.xlsx'; const SHEET = 'Q&A log';
@@ -53,7 +54,7 @@ describe.skipIf(!has)('an edit kept aside beside a workbook log', () => {
     expect(partText(readZip(new Uint8Array(fs.readFileSync(path.join(folder, FILE)))), 'xl/worksheets/sheet1.xml')).toContain('<f>LEN(B13)</f>');
     expect(fs.readdirSync(folder).filter((n) => n.endsWith('.old'))).toEqual([]);
     expect(fs.readdirSync(path.join(folder, '01. Archive')).filter((n) => n.includes('saved meanwhile'))).toHaveLength(1);
-  }, 240_000);
+  }, processTimeout);
 
   it('a change of theirs to a formula cell is reported, not written, and the formula stays', async () => {
     const rows: (string | number)[][] = [['No.', 'Question', 'Response', 'Notes'], ...Array.from({ length: N }, (_, k) => [k + 1, q(k + 1), '', ''])];
@@ -68,7 +69,7 @@ describe.skipIf(!has)('an edit kept aside beside a workbook log', () => {
     const r = await nodeQaLogs({ convert: lo }).read({ folder, file: FILE }, { sheet: SHEET, headerRow: 1, kept: { text: 1, n: 0 } });
     if (!r.ok) throw new Error(r.error.message);
     expect(r.value.kept).toMatchObject({ steps: [], clashes: [11] });
-  }, 240_000);
+  }, processTimeout);
   it('a formula they typed is not written, and the edit counts as not fully merged', async () => {
     const rows: (string | number)[][] = [['No.', 'Question', 'Response', 'Notes'], ...Array.from({ length: N }, (_, k) => [k + 1, q(k + 1), '', ''])];
     const base = withFormula(await workbook(exportDocument(SHEET, rows)), 12);
@@ -86,7 +87,7 @@ describe.skipIf(!has)('an edit kept aside beside a workbook log', () => {
       clashes: [],
       files: [{ name: asideFixtureName(FILE, { base }), left: true }],
     });
-  }, 240_000);
+  }, processTimeout);
   it('with no number column, an answer for one party never goes into another party\'s row that reads alike', async () => {
     const H = ['Workstream', 'Priority', 'Submitted by', 'Question', 'Status', 'Response'];
     const rows: (string | number)[][] = [H, ...Array.from({ length: N }, (_, k) => ['Finance', 'High', 'Lender A', q(k + 1), 'Open', ''])];
@@ -102,7 +103,7 @@ describe.skipIf(!has)('an edit kept aside beside a workbook log', () => {
     const r = await nodeQaLogs({ convert: lo }).read({ folder, file: FILE }, { sheet: SHEET, headerRow: 1, kept: { text: 3, by: 2 } });
     if (!r.ok) throw new Error(r.error.message);
     expect(r.value.kept).toMatchObject({ steps: [], clashes: [] }); expect(r.value.kept!.ask).toHaveLength(1);   // never written unasked: the person says where it goes
-  }, 240_000);
+  }, processTimeout);
   // a row naming no sender matches any sender, the same sender first (docs/decisions.md)
   for (const [name, change] of [
     ['the log took out the row they answered, and another with no submitter asks it', (rows: string[][]) => { rows[1500] = ['Finance', 'High', '', q(700), 'Open', '']; return { base: rows, lroe: rows.filter((_, i) => i !== 700) }; }],
@@ -131,7 +132,7 @@ describe.skipIf(!has)('an edit kept aside beside a workbook log', () => {
       expect(kept.steps).toEqual([{ kind: 'cell', row: N + 1, col: 5, value: 'sroe: for Lender A only' }]);
       expect(kept.files[0].left).toBeUndefined();
     }
-  }, 240_000);
+  }, processTimeout);
   it('a change to one of two rows that read alike, with no number and no submitter, ' +
     'goes in the row the person picks', async () => {
     const H = ['Question', 'Submitted by', 'Workstream', 'Status', 'Response']; const CAP = 'Provide the cap table.';
@@ -153,7 +154,7 @@ describe.skipIf(!has)('an edit kept aside beside a workbook log', () => {
     const s = await logs.save({ folder, file: FILE, sheet: SHEET, steps: at.steps, stamp: r.value.stamp }); expect(s.ok && s.value.status).toBe('written');
     const now = await logs.read({ folder, file: FILE }, { sheet: SHEET, headerRow: 1 }); if (!now.ok) throw new Error(now.error.message);
     expect([now.value.rows[99][4], now.value.rows[899][4]]).toEqual(['', 'Final answer, sroe']);
-  }, 240_000);
+  }, processTimeout);
   it('a party asks it twice and the log took out the row they answered: ' +
     'never written into the other unasked', async () => {
     const H = ['No.', 'Question', 'Submitted by', 'Workstream', 'Status', 'Response'];
@@ -170,7 +171,7 @@ describe.skipIf(!has)('an edit kept aside beside a workbook log', () => {
     const r = await nodeQaLogs({ convert: lo }).read({ folder, file: FILE }, { sheet: SHEET, headerRow: 1, kept: { text: 1, n: 0, by: 2 } });
     if (!r.ok) throw new Error(r.error.message);
     expect(r.value.kept!.steps).toEqual([]); expect(r.value.kept!.ask?.map((a) => [a.question, a.rows.map((x) => x.line)])).toEqual([['List material contracts.', [1500]]]);
-  }, 240_000);
+  }, processTimeout);
   for (const ext of ['.ods', '.xls']) it(`comes back into a ${ext} log, written through LibreOffice`, async () => {
     const rows: (string | number)[][] = [['No.', 'Question', 'Response', 'Notes'], ...Array.from({ length: N }, (_, k) => [k + 1, q(k + 1), '', ''])];
     const work = fs.mkdtempSync(path.join(os.tmpdir(), 'punchlist-kept-conv-'));
@@ -193,7 +194,7 @@ describe.skipIf(!has)('an edit kept aside beside a workbook log', () => {
     const now = await logs.read({ folder, file }, { sheet: SHEET, headerRow: 1 }); if (!now.ok) throw new Error(now.error.message);
     expect([now.value.rows[6][2], now.value.rows[8][2]]).toEqual(['sroe on 7', 'ldoe on 9']);
     expect(fs.readdirSync(folder).filter((n) => n.endsWith('.old'))).toEqual([]);
-  }, 240_000);
+  }, processTimeout);
   // a formula the team keeps (here the length of each question) gives another value where they reworded one
   for (const ext of ['.ods', '.xls']) it(`never writes over a formula in a ${ext} log, nor takes a formula's new value for their change`, async () => {
     const rows: (string | number)[][] = [['No.', 'Question', 'Response', 'Notes'], ...Array.from({ length: N }, (_, k) => [k + 1, q(k + 1), '', ''])];
@@ -215,7 +216,7 @@ describe.skipIf(!has)('an edit kept aside beside a workbook log', () => {
     const offered = kept.ask?.[0].rows.map((x) => x.steps.map((s) => s.kind === 'cell' && [s.row, s.col]));
     expect(offered).toEqual([[[7, 1], [7, 2]]]);
     expect(kept.clashes).toEqual([]);                                     // D8's new value is the formula's, not theirs
-  }, 240_000);
+  }, processTimeout);
   // a question they put in mid-way moves every formula below it down a row
   it('a question they put in above formula rows makes no formula row below it a clash', async () => {
     const qs = Array.from({ length: N }, (_, k) => (k % 3 ? q(k + 1) : `${q(k + 1)} Longer.`));
@@ -235,7 +236,7 @@ describe.skipIf(!has)('an edit kept aside beside a workbook log', () => {
     const r = await nodeQaLogs({ convert: lo }).read({ folder, file: FILE }, { sheet: SHEET, headerRow: 1, kept: { text: 1 } }); if (!r.ok) throw new Error(r.error.message);
     expect(r.value.kept!.clashes).toEqual([]);
     expect(r.value.kept!.steps.filter((s) => s.kind === 'cell').map((s) => s.kind === 'cell' && [s.col, s.value])).toEqual([[0, 2001], [1, 'sroe put this in: any liens?']]);   // the row, not its formula's value
-  }, 240_000);
+  }, processTimeout);
 });
 
 it('an .xlsx log’s kept edit beside an .ods log of the same name is the .xlsx log’s alone', () => {

@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { entriesOf } from '../../src/app/commands/keptVersions';
-import { afterEach, expect, it, vi, type Mock } from 'vitest';
+import { afterAll, afterEach, describe, expect, it, vi, type Mock } from 'vitest';
 import { RecordIndexingProgress } from '../../src/app/commands/deals';
 import { ImportQuestions } from '../../src/app/commands/importQuestions';
 import { RecordQaLogExport, MoveQaLogFolder } from '../../src/app/commands/qaLogs';
@@ -31,6 +31,7 @@ const QUESTIONS = portfolioQuestions();
 const WRITTEN = ok({ status: 'written' as const, archive: 'Portfolio lender requests 2026-11-19.csv', stamp: 'saved' });
 const BUSY = ok({ status: 'later' as const, by: 'lender.team' });
 const apps: RecoveryApp[] = [];
+let retryScaleRunning = false;
 
 async function fixture(size = 216, baselineResponses = 0) {
   const app = recoveryApp();
@@ -63,13 +64,17 @@ async function fixture(size = 216, baselineResponses = 0) {
   return { store, dealId, read, save, table, questions, response };
 }
 
-afterEach(async () => {
+async function closeFixtures() {
   if (vi.isFakeTimers()) vi.clearAllTimers();
   vi.useRealTimers();
   for (const { store, repo } of apps.splice(0)) {
     store.closing();
     await repo.close();
   }
+}
+
+afterEach(async () => {
+  if (!retryScaleRunning) await closeFixtures();
 });
 
 function holdSave(save: Mock<QaLogFiles['save']>, result: Awaited<ReturnType<QaLogFiles['save']>>) {
@@ -110,7 +115,7 @@ it('takes 150 direct edits and saves the competing app versions in one operation
     expect(state.questions[id].response).toBe('Workbook revision');
     expect(entriesOf(state, id)).toMatchObject([{ snapshot: { response: 'App revision' } }]);
   }
-}, 30_000);
+});
 
 it('finishes an update when a first log response arrives for a question deleted during the save', async () => {
   const { store, dealId, save, table, questions, response } = await fixture(2);
@@ -253,26 +258,51 @@ it('rejects a stale export revision during planning', async () => {
   });
 });
 
-it('stops after 40 retries and offers a fresh manual attempt', async () => {
-  const { store, dealId, save } = await fixture(2_000);
-  save.mockResolvedValue(BUSY);
-  vi.useFakeTimers();
-  await updateQaLog(store, dealId);
-  await vi.advanceTimersByTimeAsync(20 * 60_000 - 1);
-  expect(save).toHaveBeenCalledTimes(40);
-  expect(qaLogStatus(store, dealId).outcome?.kind).toBe('retrying');
-  await vi.advanceTimersByTimeAsync(1);
-  expect(save).toHaveBeenCalledTimes(41);
-  const stopped = qaLogStatus(store, dealId).outcome;
-  expect(stopped).toMatchObject({ kind: 'retryLimit', minutes: 20 });
-  await vi.advanceTimersByTimeAsync(60_000);
-  expect(save).toHaveBeenCalledTimes(41);
-  save.mockResolvedValueOnce(WRITTEN);
-  if (stopped?.kind !== 'retryLimit') throw new Error('Expected a manual retry after the automatic limit');
-  expect(await updateQaLog(store, dealId)).toMatchObject({ kind: 'updated' });
-  expect(save).toHaveBeenCalledTimes(42);
-  // 5.1 seconds on a loaded CI runner, past the 5 second default (2,000 questions, 41 timed saves)
-}, 20_000);
+describe('a busy 2,000-question log stops after 40 retries and permits a manual retry',
+  { concurrent: false, shuffle: false }, () => {
+  let app: Awaited<ReturnType<typeof fixture>>;
+  let writes = 0;
+  let result = BUSY as typeof BUSY | typeof WRITTEN;
+
+  afterAll(async () => {
+    retryScaleRunning = false;
+    await closeFixtures();
+  });
+
+  it('writes the first busy update using the automatic retry schedule', async () => {
+    retryScaleRunning = true;
+    app = await fixture(2_000);
+    // A cumulative count across stages keeps the original retry-count oracle.
+    app.store.services.qaLogs!.save = async () => {
+      writes++;
+      return result;
+    };
+    vi.useFakeTimers();
+    await updateQaLog(app.store, app.dealId);
+    expect(writes).toBe(1);
+  });
+
+  it.each([10, 20, 30, 40])('reaches scheduled write %i before the automatic limit', async (count) => {
+    await vi.advanceTimersByTimeAsync(5 * 60_000 - (count === 40 ? 1 : 0));
+    expect(writes).toBe(count === 40 ? 40 : count + 1);
+    expect(qaLogStatus(app.store, app.dealId).outcome?.kind).toBe('retrying');
+  });
+
+  it('attempts the last retry and performs no further automatic write', async () => {
+    await vi.advanceTimersByTimeAsync(1);
+    expect(writes).toBe(41);
+    expect(qaLogStatus(app.store, app.dealId).outcome).toMatchObject({ kind: 'retryLimit', minutes: 20 });
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(writes).toBe(41);
+  });
+
+  it('writes a fresh manual update after the limit', async () => {
+    result = WRITTEN;
+    expect(qaLogStatus(app.store, app.dealId).outcome?.kind).toBe('retryLimit');
+    expect(await updateQaLog(app.store, app.dealId)).toMatchObject({ kind: 'updated' });
+    expect(writes).toBe(42);
+  });
+});
 
 it('retries a busy log as often and as many times as the control file says', async () => {
   setting.logRetries = 3;

@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { processTimeout } from '../deadlines';
 import { afterEach, expect, it, vi } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -91,7 +92,7 @@ it('fails within seconds, not the window, when a real indexing run loses the dat
     (fs as any).createReadStream = realStream;
     await pc.backend.close();
   }
-}, 60_000);
+}, processTimeout);
 
 it('fails with the error when the indexing progress cannot be read', async () => {
   const pc = pcAnswering([{ ok: false, error: { kind: 'failed', message: 'index gone' } }]);

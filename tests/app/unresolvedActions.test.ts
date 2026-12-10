@@ -13,7 +13,8 @@ import { dealQuestions, unresolvedTargets } from '../../src/app/state';
 import type { Store } from '../../src/app/store';
 import { notFound, ok, rejected } from '../../src/domain/result';
 import type { AiService } from '../../src/ports';
-import { freshStore, make, largeDeal, operations, QUESTIONS, refusal } from './dealKit';
+import { freshStore, operations, QUESTIONS, refusal } from './dealKit';
+import { savedLargeDeal } from './savedDealFixture';
 
 /** The open question the model says covers the Alpha finding, and that finding, as the link tests have them. */
 const COVERING = 'Certificate renewal lender compliance';
@@ -24,8 +25,8 @@ const phrased = (what: string) => `Please provide the evidence for this point: $
 
 /** A large deal with 2,000 questions, 150 findings, the mock checklist’s gaps and a stand-in model. */
 async function unresolvedDeal() {
-  const made = make();
-  const dealId = await largeDeal(made);
+  const made = await savedLargeDeal();
+  const { dealId } = made;
   const phrase = vi.fn<NonNullable<AiService['phrase']>>(async ({ items }) => ok(items.map(({ what }) =>
     (what === UNPHRASED ? null : phrased(what)))));
   const asked = vi.fn<NonNullable<AiService['askedAlready']>>(async ({ point, questions }) =>
@@ -55,7 +56,7 @@ describe('the unresolved actions in the catalog', () => {
   });
 });
 
-describe('the unresolved actions on a deal of 2,000 questions', { timeout: 120_000 }, () => {
+describe('the unresolved actions on a deal of 2,000 questions', () => {
   it('previews every phrased point, the offered link and the point left unphrased, and writes nothing', async () => {
     const { store, dealId, phrase } = await unresolvedDeal();
     const before = operations(store);

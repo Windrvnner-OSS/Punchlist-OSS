@@ -1,5 +1,5 @@
 /** The stand-in model service and the deals the folder-read tests share. */
-import { nodeAi, type AiOptions } from '../../src/backend/ai';
+import { nodeAi, type AiDocs, type AiOptions } from '../../src/backend/ai';
 import { StandInService } from '../../src/backend/service';
 import { StoreKeeper } from '../../src/backend/storeKeeper';
 import { memRepo } from '../adapters/memRepo';
@@ -70,6 +70,22 @@ export const listed = (c: Call) =>
     path: m[2],
   }));
 
+/** A fixture whose data room does not change during the proof. */
+export function fixedRoom(records: DocRecord[]): AiDocs {
+  const room = attachedRoomFor(records);
+  const byId = new Map(records.map((record, position) => [record.docId, { record, position }]));
+  const file = ({ docId, name }: DocRecord) => ({ docId, name, read: () => new TextEncoder().encode(name) });
+  return {
+    attachedRoom: () => room,
+    records: (dealId) => dealId === 'd1' ? records : [],
+    wanted: async (dealId, ids) => {
+      if (dealId !== 'd1') return [];
+      const wanted = [...new Set(ids)].flatMap((id) => byId.get(id) ?? []);
+      return wanted.sort((a, b) => a.position - b.position).map(({ record }) => file(record));
+    },
+  };
+}
+
 export function setup(
   recs: DocRecord[],
   turn: (c: Call, n: number) => unknown,
@@ -98,7 +114,8 @@ export function setup(
   });
   // a service that keeps no conversations, unless `talks`
   if (!talks) (svc as { converse?: unknown }).converse = undefined;
-  const keeper = new StoreKeeper(svc, new Mem(), { recheckMs: 0, clock });
+  // The folder-read tests do not simulate a changing remote store between batches.
+  const keeper = new StoreKeeper(svc, new Mem(), { clock });
   const ai = nodeAi({
     service: svc,
     keeper,
@@ -107,10 +124,13 @@ export function setup(
     docs: {
       attachedRoom: (d) => attachedRoomFor(d === 'd1' ? recs : []),
       records: (d) => (d === 'd1' ? recs : []),
-      wanted: async (_d, ids) =>
-        recs
-          .filter((r) => ids.includes(r.docId))
-          .map((r) => ({ docId: r.docId, name: r.name, read: () => new TextEncoder().encode(r.name) })),
+      wanted: async (_dealId, ids) => {
+        const wanted = new Set(ids);
+        return recs.filter(({ docId }) => wanted.has(docId))
+          .map((record) => ({
+            docId: record.docId, name: record.name, read: () => new TextEncoder().encode(record.name),
+          }));
+      },
     },
     width: 8,
     ...options,

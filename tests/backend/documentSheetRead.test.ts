@@ -178,7 +178,7 @@ it.skipIf(!hasOffice)('reads complete workbooks and caller-selected ranges with 
     }
   }
   expect(covered).toBe(whole.cells.length);
-}, 60_000);
+});
 
 it.skipIf(!hasOffice)('converts a workbook for its display text once, however many rectangles read it', async () => {
   const root = tmp();
@@ -195,7 +195,7 @@ it.skipIf(!hasOffice)('converts a workbook for its display text once, however ma
   const rectangles = [{ first: 1, last: 32 }, { first: 33, last: 64 }].map((rows) => ({ rows, columns }));
   for (const rectangle of rectangles) resultValue(await read(rectangle));
   expect(conversions).toBe(1);
-}, 60_000);
+});
 
 it.skipIf(!hasOffice)('opens sheets by file order, exact name and citation with LibreOffice', async () => {
   const root = tmp();
@@ -209,7 +209,7 @@ it.skipIf(!hasOffice)('opens sheets by file order, exact name and citation with 
   const cited = resultValue(await read({ loc: "'Quarter 1'!$D$3" }));
   expect(cited.cited).toMatchObject({ row: 3, column: 4, text: '123', hidden: true });
   expect(await read({ sheet: 'Missing' })).toMatchObject({ error: { kind: 'invalid' } });
-}, 60_000);
+});
 
 it.skipIf(!hasOffice)('uses the cited sheet of a legacy workbook after re-export with LibreOffice', async () => {
   const root = tmp();
@@ -220,4 +220,4 @@ it.skipIf(!hasOffice)('uses the cited sheet of a legacy workbook after re-export
   const selected = resultValue(await read({ loc: "'Q&A log'!$B$2 · source" }));
   expect(selected.sheet).toBe('Q&A log');
   expect(selected.cited).toMatchObject({ row: 2, column: 2, text: 'Line one\nline two, with a comma' });
-}, 60_000);
+});

@@ -21,7 +21,7 @@ beforeAll(async () => {
   program = await buildProofProgram();
   mkdirSync('out', { recursive: true });
   root = mkdtempSync(path.resolve('out/cli-proof-long-'));
-}, processTimeout * 3);
+}, processTimeout);
 afterAll(async () => {
   await stopHostsUnder(root);
   rmSync(program.dir, { recursive: true, force: true });
@@ -58,7 +58,7 @@ test('a document under a path past 260 characters is read and cited', async () =
   const cited = done(await pc.json('read', 'pages', '--doc', long.doc, '--doc-id', long.docId, '--loc', 'p. 2',
     '--deal', '1'));
   expect(cited).toMatchObject({ kind: 'pdf', page: 2, pages: 2 });
-}, processTimeout * 4);
+}, processTimeout);
 
 office('a workbook in a linked folder under a long path is converted and read by sheet', async () => {
   const vdr = path.join(root, 'vdr-xlsx');

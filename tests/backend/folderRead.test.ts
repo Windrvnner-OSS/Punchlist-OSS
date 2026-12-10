@@ -21,7 +21,7 @@ vi.mock('../../src/control', async (original) => {
 import { tooLong } from '../../src/backend/limits';
 import type { DocRecord } from '../../src/backend/documents';
 import { folderKey, foldersOf, matchFolders } from '../../src/backend/folderList';
-import { type Call, ask, attached, doc, listed, room, setup } from './folderReadKit';
+import { type Call, ask, attached, doc, fixedRoom, listed, room, setup } from './folderReadKit';
 import { expectFencedEvidence, fenced } from './fence';
 
 describe('which folder a name means', () => {
@@ -253,7 +253,7 @@ describe('reading a whole folder from the chat', () => {
     expect(next).toContain('You had all 2000 documents in VDR/Permits read');
     expect(next).toMatch(/Documents \d+–\d+: passages at doc_\w+ p\. 1/);
     expect(next).toMatch(/\d+ more batches found passages, past what fits here/);
-  }, 30_000);
+  });
 
   it('a folder that is not there, named twice, ends the tools', async () => {
     const small = Array.from({ length: 20 }, (_v, i) => doc(`Insurance/Policy ${i + 1}.pdf`));
@@ -517,7 +517,7 @@ describe('a folder read is bounded by the model\'s room (#480)', () => {
     const recs = Array.from({ length: count }, (_v, i) => doc(`Permits/Permit ${String(i + 1).padStart(4, '0')}.pdf`));
     const turn = (_c: Call, k: number) =>
       k === 1 ? { tool: 'folder', folder: 'permits', lookFor: 'expiry' } : { text: 'ok', sources: [] };
-    const s = setup(recs, turn, { folderDocs: 10_000, reads: everyDocumentSays });
+    const s = setup(recs, turn, { folderDocs: 10_000, reads: everyDocumentSays, docs: fixedRoom(recs) });
     expect((await s.ai.answer(ask('Review the permits folder'))).ok).toBe(true);
     const { full, places, over } = handed(s.turns[1].prompt);
     expect(full + places + over).toBe(count / 8);
@@ -533,7 +533,7 @@ describe('a folder read is bounded by the model\'s room (#480)', () => {
     expect(used).toBeLessThanOrEqual(room);
     // fitting it would have shortened the "more batches" line by at most one digit
     expect(used + nextCost - 1).toBeGreaterThan(room);
-  }, 60_000);
+  });
 
   it('a read without room for excerpts keeps evidence from every batch (#480)', async () => {
     const s = everyBatchFinds(40, 'q'.repeat(300), { compactAt: 3_050, searchFirst: true });
@@ -626,7 +626,7 @@ describe('a folder read is bounded by the model\'s room (#480)', () => {
     await halve(zero + 250, zero + 1_700);
     expect(changes.length).toBeGreaterThan(6);
     for (const [compactAt, r] of seen) expect(r.cost, `compactAt ${compactAt}`).toBeLessThanOrEqual(r.room);
-  }, 120_000);
+  });
 
   it('a smaller room lists fewer batches in full (#480)', async () => {
     const fullAt = async (compactAt: number) => {

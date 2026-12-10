@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { processTimeout } from '../deadlines';
 import { chmod, mkdir, mkdtemp, readFile, readdir, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -29,7 +30,7 @@ test('publishes a fresh local record at each start and leaves no temporary file'
   expect(second).not.toEqual(first);
   expect(await readPublicHostKey(install, installId)).toEqual(second);
   expect(await readdir(install.home)).toEqual(['public-host-key']);
-}, 30_000);
+}, processTimeout);
 
 test('a missing record fails closed', async () => {
   await expect(readPublicHostKey(install, installId)).rejects.toMatchObject({ code: 'ENOENT' });
@@ -40,7 +41,7 @@ test('publication failure removes its temporary record', async () => {
   const code = process.platform === 'win32' ? 'EPERM' : 'EISDIR';
   await expect(publishPublicHostKey(install, installId)).rejects.toMatchObject({ code });
   expect(await readdir(install.home)).toEqual(['public-host-key']);
-}, 30_000);
+}, processTimeout);
 
 if (process.platform === 'linux') {
   test('a Linux record remains private under a shared parent and rejects wider permissions', async () => {
@@ -77,5 +78,5 @@ if (process.platform === 'win32') {
     altered[altered.length - 1] ^= 1;
     await writeFile(record, altered);
     await expect(readPublicHostKey(install, installId)).rejects.toThrow(refused);
-  }, 30_000);
+  }, processTimeout);
 }

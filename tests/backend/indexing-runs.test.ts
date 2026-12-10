@@ -65,6 +65,7 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 
 import { PassThrough } from 'node:stream';
+import { processTimeout } from '../deadlines';
 const val = (r: any) => { expect(r.ok).toBe(true); return r.value; };
 const watch = (m: any, d: string) => { const seen: string[] = []; const off = m.store.subscribe((s: any) => { const dd = s.deals[d]; if (!dd) return; const line = liveFolders(s, dd).map((f: any) => `${f.label}:${f.indexed}/${f.files}`).join(' ') + (s.ui.indexStalled.includes(d) ? ' STALLED' : '') + (s.ui.indexWaiting[d] ? ' wait=' + s.ui.indexWaiting[d] : '') + ' stage=' + dd.stage + (s.indexing[d] ? ' [live]' : ''); if (seen[seen.length - 1] !== line) seen.push(line); }); return { seen, off }; };
 const until = async (ok: () => boolean, ms = 6000) => { for (let i = 0; i < ms / 20 && !ok(); i++) await sleep(20); return ok(); };
@@ -83,7 +84,7 @@ describe('a run that loses the data room or the disk is a broken run, not a fini
     val(await x.docs.index('d1', [folder(vdr)])); await x.docs.settled('d1'); const q = val(await x.docs.poll('d1'));
     expect(q.done).toBe(true); expect(q.stopped).toBeUndefined(); expect(q.why).toBeUndefined(); expect(q.folders).toMatchObject([{ path: vdr, files: 8, indexed: 8 }]); expect(q.log[0]).toBe('Indexed 8 files');
     expect(x.done).toEqual(['d1']); expect(x.docs.records('d1').length).toBe(8);
-  }, 30000);
+  }, processTimeout);
 
   it('the folder cannot be listed once the run is under way: the run stops; it does not finish with nothing in it', async () => {
     const root = tmp(); const vdr = path.join(root, 'vdr'); for (let i = 0; i < 4; i++) put(vdr, `f${i}.pdf`, pdf('doc ' + i));
@@ -147,7 +148,7 @@ describe('what the deal is told when runs stop, resume and overlap (the app’s 
     expect(m.store.get().deals[d].folders.map((f: any) => [f.label, f.indexed, f.files])).toEqual([['A', 3, 3], ['B', 4, 4]]);
     expect(x.docs.records(d).length).toBe(7);
     const y = pc(root, 'A', { shared: base, folders: [A, B] }); const after = val(await y.docs.poll(d)); expect(after.stopped).toBeUndefined(); expect(after.done).toBe(true);   // after a restart nothing says "stopped"
-  }, 30000);
+  }, processTimeout);
 
   it('folders added to a deal already indexed, with the start refused: the deal is not written ready with the new folder unindexed; it waits, and is indexed when the folder can be reached', async () => {
     const root = tmp(); const A = path.join(root, 'A'), B = path.join(root, 'B-not-there-yet');
@@ -170,7 +171,7 @@ describe('what the deal is told when runs stop, resume and overlap (the app’s 
     } finally { Object.assign(RETRY, was); }
     expect(m.store.get().deals[d].folders.map((f: any) => [f.label, f.indexed, f.files])).toEqual([['A', 3, 3], ['B', 4, 4]]);
     expect(x.docs.records(d).length).toBe(7);
-  }, 30000);
+  }, processTimeout);
 
   it('folders added while the first folders are still being indexed: both end as indexed on the deal', async () => {
     const root = tmp(); const A = path.join(root, 'A'), B = path.join(root, 'B');
@@ -188,7 +189,7 @@ describe('what the deal is told when runs stop, resume and overlap (the app’s 
     } finally { (fs as any).createReadStream = realStream; }
     expect(m.store.get().deals[d].folders.map((f: any) => [f.label, f.indexed, f.files])).toEqual([['A', 6, 6], ['B', 2, 2]]);
     expect(x.docs.records(d).length).toBe(8);
-  }, 30000);
+  }, processTimeout);
 });
 
 // What a run reads, records and says about itself.
@@ -308,7 +309,7 @@ describe('what a run reads and says of itself', () => {
       const p = val(await x.docs.poll('d1')); expect(p.done).toBe(true); expect(p.folders.map((f: any) => [path.basename(f.path), f.indexed, f.files]).sort()).toEqual([['more', 3, 3], ['vdr', 6, 6]]);
       expect(x.docs.records('d1').length).toBe(9);
     } finally { (fs as any).createReadStream = real; }
-  }, 30000);
+  }, processTimeout);
 
   it('the figures of a run are what their words say', async () => {
     // with no working folder on this PC the files are read where they are: they count as read, not as already known
@@ -333,7 +334,7 @@ describe('what a run reads and says of itself', () => {
     } finally { (fs as any).renameSync = real; }
     // and what is on disk at the end is the whole of it
     expect(JSON.parse(x.local.read('indexing.json')!).d1[vdr]).toMatchObject({ indexed: 40, files: 40, finished: true });
-  }, 30000);
+  }, processTimeout);
 });
 
 describe('a folder taken off the deal part-way through its indexing', () => {
@@ -374,5 +375,5 @@ describe('a folder taken off the deal part-way through its indexing', () => {
       expect(await until(() => m.store.get().deals[d].stage === 'ready', 5000)).toBe(true);
     } finally { Object.assign(RETRY, was); stop(); }
     expect(m.store.get().deals[d].folders.map((f: any) => [f.label, f.indexed, f.files])).toEqual([['B', 2, 2]]);
-  }, 30000);
+  }, processTimeout);
 });

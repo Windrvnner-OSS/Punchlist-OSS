@@ -120,4 +120,4 @@ it('records settled siblings after explicit indexing without stalling or restart
       await store.dispatch(DeleteDeal, { dealId, typedName: 'Project Proseware' }, { quiet: true });
     }
   }
-}, 10_000);
+});
