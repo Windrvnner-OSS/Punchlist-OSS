@@ -1,12 +1,32 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { nodeFolder } from '../../src/backend/nodeFolder';
-import { WriterFlushes } from '../../src/backend/publishedBytes';
 import { expect, it, vi } from 'vitest';
+import { nodeFolder } from '../../src/backend/nodeFolder';
+import { publishExclusiveBytes, WriterFlushes } from '../../src/backend/publishedBytes';
 import { PendingSaves } from '../../src/backend/pendingSaves';
 import { publishedName } from '../../src/backend/sealedSave';
 import { SharedFolderAdapter } from '../../src/backend/sharedFolderAdapter';
 import { failure, fixture, holdSharedStage, save } from './sharedFolderAdapterKit';
+
+it('reports the link cause and retains the copy error code when both placements fail', () => {
+  const { shared } = fixture();
+  const link = new Error('Link failed', { cause: new Error('Link service refused the operation') });
+  vi.spyOn(fs, 'linkSync').mockImplementationOnce(() => { throw link; });
+  const stage = () => publishExclusiveBytes(
+    shared, 'binary', Buffer.from([1]),
+    (name, _data, place) => place?.(path.join(shared, 'absent'), path.join(shared, name)),
+    undefined, new WriterFlushes(),
+  );
+  expect(stage).toThrow(expect.objectContaining({
+    code: 'ENOENT',
+    cause: expect.objectContaining({
+      cause: expect.objectContaining({
+        message: expect.stringContaining('Link failed: Link service refused the operation'),
+        cause: expect.objectContaining({ code: 'ENOENT' }),
+      }),
+    }),
+  }));
+});
 
 it.each(['EPERM', 'EACCES', 'EIO'])('uses an exclusive copy when linking fails with %s', (code) => {
   const { folder, shared } = fixture();

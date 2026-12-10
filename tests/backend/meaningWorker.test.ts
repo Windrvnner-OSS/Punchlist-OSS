@@ -468,10 +468,13 @@ async function checkUnstagedReads(search: MeaningSearch): Promise<void> {
       add({ docId: id, name, folder: RANKING_ROOM, rel: name, hash: id, size: 1, pages: pages.length }, null, deal);
     }
     const catalog = createCatalogSession(made.store);
-    const message = 'The medium meaning search model files are missing.';
+    const message = 'The medium meaning search model files are missing';
     expect(await catalog.dispatch({ name: 'RankDocuments', input: { deal, query: 'credit' } })).toMatchObject({
       ok: false,
-      error: { message, meaningIndex: { serving: null, indexed: 0, total: 1000, unembedded: 1000 } },
+      error: {
+        message: expect.stringContaining(`${message}: ENOENT:`),
+        meaningIndex: { serving: null, indexed: 0, total: 1000, unembedded: 1000 },
+      },
     });
     const reply = vi.fn()
       .mockReturnValueOnce(JSON.stringify({ tool: 'search', what: 'documents', query: 'credit' }))
@@ -494,7 +497,10 @@ async function checkMissingServingModel(search: MeaningSearch): Promise<void> {
   await previous.cover(RANKING_DEAL, { docIds: ['previous'], completeListing: true });
   await previous.close();
   expect(await search.rank(RANKING_DEAL, 'credit', ['previous'])).toMatchObject({
-    result: { ok: false, error: { message: 'The small meaning search model files are missing.' } },
+    result: {
+      ok: false,
+      error: { message: expect.stringContaining('The small meaning search model files are missing: ENOENT:') },
+    },
     status: { serving: 'small', indexed: 0, total: 1, unembedded: 0 },
   });
 }

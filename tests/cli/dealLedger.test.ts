@@ -68,3 +68,31 @@ test('a ledger that cannot be read is an error that does not say it is damaged o
   expect(result).toMatchObject({ ok: false, error: { message: expect.stringContaining('EIO') } });
   expect(JSON.stringify(result)).not.toMatch(/damaged|remove/);
 }, processTimeout);
+
+test('a failed ledger publish keeps the complete I/O cause', () => {
+  const folder = {
+    ...folderIn(),
+    publishExclusive() {
+      throw new Error('write failed', { cause: new Error('disk refused\nexact detail') });
+    },
+  };
+  expect(numberDeals(folder, [row('a')])).toMatchObject({
+    ok: false,
+    error: {
+      kind: 'invalid',
+      message: 'deal numbers could not be saved: write failed: disk refused\nexact detail',
+    },
+  });
+});
+
+test('a null ledger publish rejection does not become a code lookup TypeError', () => {
+  const folder = {
+    ...folderIn(),
+    publishExclusive() {
+      throw null;
+    },
+  };
+  expect(numberDeals(folder, [row('a')])).toMatchObject({
+    ok: false, error: { kind: 'invalid', message: 'deal numbers could not be saved: null' },
+  });
+});

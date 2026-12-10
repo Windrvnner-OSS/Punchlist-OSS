@@ -33,7 +33,10 @@ test('the CLI emits a Node worker beside the host that reports missing model fil
   });
   try {
     expect(await search.rank('deal', 'credit', ['d1'])).toMatchObject({
-      result: { ok: false, error: { message: 'The medium meaning search model files are missing.' } },
+      result: {
+        ok: false,
+        error: { message: expect.stringContaining('The medium meaning search model files are missing: ENOENT:') },
+      },
       status: { serving: null, indexed: 0, total: 1, unembedded: 1 },
     });
   } finally {
@@ -74,7 +77,7 @@ test('the built CLI reports unavailable local models with the ranked deal’s do
     expect(result.code).toBe(1);
     expect(JSON.parse(result.stdout)).toMatchObject({
       ok: false, error: {
-        message: 'The medium meaning search model files are missing.',
+        message: expect.stringContaining('The medium meaning search model files are missing: ENOENT:'),
         meaningIndex: { serving: null, indexed: 0, total: 1, unembedded: 1 },
       },
     });

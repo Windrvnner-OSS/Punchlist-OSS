@@ -16,6 +16,21 @@ it('keeps what the service said beside an unreachable failure and a failed one',
   });
 });
 
+it.each([
+  { code: 'unreachable', reason: 'quota' },
+  { code: 'unreachable', signedOut: true },
+  { code: 'spent' },
+])('preserves nested provider text in the display message for %j', (fields) => {
+  const diagnostic = new Error('HTTP 429: provider diagnostic.');
+  const error = namedFailure(Object.assign(new Error('Request failed', { cause: diagnostic }), fields), 'm-1');
+  expect(failure(error, 'Failed')).toMatchObject({
+    error: {
+      message: 'Request failed: HTTP 429: provider diagnostic.',
+      cause: 'claude (m-1): Request failed: HTTP 429: provider diagnostic.',
+    },
+  });
+});
+
 it('names the provider and model id beside what the service said', () => {
   const error = namedFailure(new Error('HTTP 400: bad request'), 'claude-haiku-5-5');
   expect(failure(error, 'The draft failed')).toMatchObject({

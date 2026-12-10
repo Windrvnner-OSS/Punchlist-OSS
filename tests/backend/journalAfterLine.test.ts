@@ -3,6 +3,7 @@
 import { describe, it, expect } from 'vitest';
 import { memRepo, disk, refuse, Mem } from '../adapters/memRepo';
 import { noted } from '../../src/ports/errorNotes';
+import { Journal } from '../../src/backend/operationJournal';
 
 let t = 0; const clock = () => new Date(Date.UTC(2026, 10, 17, 9, 0, 0, t++)).toISOString();
 const val = <T,>(r: { ok: boolean; value?: T }) => { expect(r.ok).toBe(true); return r.value as T; };
@@ -181,5 +182,20 @@ describe('the journal entry that travels with a change', () => {
     const other = memRepo(clock, { shared: d.shared, local: new Mem() }); val(await other.transaction(pending('op2'))); val(await other.transaction(edit('q7', 'theirs', 'op2', 1)));
     const again = memRepo(clock, d);
     expect(await state(again, 'op1')).toBe('succeeded'); expect(val(await again.get('op', 'op1'))!.rev).toBe(2); expect(await state(again, 'op2')).toBe('pending');
+  });
+});
+
+it('a disk-full journal write keeps its kind and the complete write diagnostic', async () => {
+  const undo = new Journal({
+    read: () => null,
+    write() {
+      throw Object.assign(new Error('atomic write failed', { cause: new Error('ENOSPC: no space\nexact detail') }), {
+        code: 'ENOSPC',
+      });
+    },
+  }, clock);
+  expect(await undo.transaction(pending('new'))).toEqual({
+    ok: false,
+    error: { kind: 'storageFull', message: 'The disk is full: atomic write failed: ENOSPC: no space\nexact detail' },
   });
 });

@@ -42,3 +42,14 @@ it('keeps the launcher\'s own error but never repeats the authorization URL', as
   expect(error.cause).toMatchObject({ message: redacted, code: 'ENOENT' });
   expect(JSON.stringify([error.message, (error.cause as Error).message])).not.toContain(address);
 });
+
+it('keeps nested launcher diagnostics and redacts the authorization URL from the whole chain', async () => {
+  const address = 'https://example.com/authorize?state=example';
+  const failure = new Error('launcher refused', { cause: new Error(`opener could not read ${address}`) });
+  execFile.mockImplementation((_file, _args, _options, done) => done(failure));
+
+  await expect(openSystemBrowser(address)).rejects.toMatchObject({
+    message: 'The system browser could not be opened: launcher refused',
+    cause: { message: 'launcher refused: opener could not read [address]' },
+  });
+});

@@ -17,3 +17,19 @@ test('an interactive JSON login keeps the key prompt off stdout and still signs 
   expect(out.join('')).not.toContain('API key:');
   expect(err.join('')).toContain('API key:');
 });
+
+test.each(['key', 'callback'])('login masks the URI-encoded %s in both failure fields', async (method) => {
+  const secret = 'fake + café';
+  const encoded = encodeURIComponent(secret);
+  const { go, out } = setup({
+    stdin: `${secret}\n`,
+    reply: (request) => method in (request.input as object)
+      ? { ok: false, error: { kind: 'failed', message: `message ${encoded}`, cause: `cause ${encoded}` } }
+      : undefined,
+  });
+  expect(await go('login', '--format', 'json', ...(method === 'callback' ? ['--callback'] : []))).toBe(1);
+  const output = out.join('');
+  expect(output).not.toContain(encoded);
+  expect(output).toContain('message ***');
+  expect(output).toContain('cause ***');
+});
