@@ -150,4 +150,14 @@ describe('whenSettled', () => {
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(order).toEqual(['catch', 'settled']);
   });
+
+  it('walks aggregate members after the cause, once each, through a cycle', () => {
+    const shared = new Error('shared detail');
+    const group = new AggregateError([shared, new Error('second', { cause: shared })], 'group', { cause: shared });
+    group.errors.push(group);
+    const text = errorChainText(group);
+    expect(text).toContain('group');
+    expect(text).toContain('second');
+    expect(text.split('shared detail').length - 1).toBe(1);
+  });
 });

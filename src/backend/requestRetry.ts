@@ -2,6 +2,7 @@ import { expected, withoutSecrets } from '../domain/errors';
 import { errorChainText } from '../domain/result';
 import { noted } from '../ports/errorNotes';
 import { ModelError, type ModelErrorFields } from './modelError';
+import { noteRequestRetry, type RequestIdentity } from './requestDiagnostics';
 import { doubled } from './retry';
 import { retryWaitFor } from './sleep';
 
@@ -111,10 +112,10 @@ export function retryDroppedRequest(error: unknown, method: string, inference = 
 
 export type RetryAttempt<T> =
   | { kind: 'done'; value: T }
-  | { kind: 'renew'; error: Error; reset?: boolean }
-  | { kind: 'busy' | 'drop'; error: Error; after?: number };
+  | { kind: 'renew'; error: Error; reset?: boolean; secrets?: string[] }
+  | { kind: 'busy' | 'drop'; error: Error; after?: number; secrets?: string[] };
 
-interface RequestRetries {
+interface RequestRetries extends RequestIdentity {
   tries: number;
   dropTries?: number;
   firstMs: number;
@@ -134,7 +135,7 @@ export async function retrying<T>(attempt: () => Promise<RetryAttempt<T>>, optio
     const result = await attempt();
     if (result.kind === 'done') return result.value;
     if (result.kind === 'renew') {
-      noted(result.error, 'retrying a model request');
+      noteRequestRetry(result.error, options, result.secrets);
       if (result.reset) tries = 0;
       continue;
     }
@@ -142,7 +143,7 @@ export async function retrying<T>(attempt: () => Promise<RetryAttempt<T>>, optio
     const count = separate ? drops++ : tries++;
     const budget = (separate ? options.dropTries : options.tries) ?? options.tries;
     if (count >= budget) throw result.error;
-    noted(result.error, 'retrying a model request');
+    noteRequestRetry(result.error, options, result.secrets);
     const next = busyWait(count, options.firstMs, result.after);
     const delay = result.kind === 'busy' ? Math.min(next, options.busyCapMs ?? next) : next;
     await wait(result.after === undefined ? delay * (1 - random() / 4) : delay);
