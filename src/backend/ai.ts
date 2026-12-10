@@ -4179,13 +4179,14 @@ export function nodeAi(o: AiOptions) {
       const all = o.docs.all(dealId);
       return ids.filter((id) => checkPairs.get(id) || all.get(id)?.folder === ATTACHED);
     };
+    const widePlacePolicy: ChecklistReadPolicy = optionalChecklistRead;
     const place = makePlaceChecklistBatch({
       keep,
       trail: trailOf,
       gap: recordAgentGap,
       select: (it, ids) => requiredCheckIds(ids).length || named.get(it.id)?.length
         ? ownEvidence(it, ids) : candidates(ids, it),
-      settle: (items, selected) => settleOwn(items, selected, true, optionalChecklistRead),
+      settle: (items, selected) => settleOwn(items, selected, true, optionalChecklistRead, undefined, widePlacePolicy),
     });
     /**
      * items with no documents to start from, put to the agent a few at a time: runs go together, up to

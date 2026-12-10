@@ -121,7 +121,7 @@ export function makeRecordAgentGap({
 
 type SettleOwn = (
   items: ChecklistItem[], own: ChosenRecords, last: boolean, policy: ChecklistReadPolicy,
-  extra?: CandidateCompanions,
+  extra?: CandidateCompanions, wideOverride?: ChecklistReadPolicy,
 ) => Promise<ChecklistItem[]>;
 type SettleOwnDependencies = {
   heldOwn: ReadonlyMap<string, string>;
@@ -137,14 +137,15 @@ type SettleOwnDependencies = {
 export function makeSettleOwn({
   heldOwn, hold, width, readWide, settleReply, settle,
 }: SettleOwnDependencies): SettleOwn {
-  return async (items, own, last, policy, extra) => {
+  return async (items, own, last, policy, extra, wideOverride) => {
+    const widePolicy = wideOverride ?? policy;
     const back: ChecklistItem[] = [];
     for (const it of items.filter(({ id }) => heldOwn.has(id))) {
       await hold(it, heldOwn.get(it.id));
     }
     items = items.filter(({ id }) => !heldOwn.has(id));
     const wide = items.filter((it) => isWideOwn(it, own, width));
-    const wideReplies = await readWide(wide, own, policy);
+    const wideReplies = await readWide(wide, own, widePolicy);
     for (const it of wide) {
       if (await settleReply(it, wideReplies.get(it.id) ?? weakOne, last)) back.push(it);
     }
