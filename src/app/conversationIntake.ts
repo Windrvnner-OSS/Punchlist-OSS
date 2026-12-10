@@ -6,6 +6,7 @@ import type { Message } from './state';
 import type { Store } from './store';
 import { unanswered } from './threads';
 import { whenSettled } from '../domain/errors';
+import { storeMap } from './storeMap';
 
 let seq = 0;
 const mid = () => `m${Date.now().toString(36)}${(seq++).toString(36)}`;
@@ -19,7 +20,7 @@ type ConversationSubmission = {
 };
 type ConversationReceipt = { key: string; messageId: string };
 type Accepted = { receipt: ConversationReceipt; done: Promise<Result<void>> };
-const intakes = new WeakMap<Store, Map<string, Promise<Result<Accepted>>>>();
+const intakes = storeMap<Promise<Result<Accepted>>>();
 
 export async function submitConversation(
   store: Store, input: ConversationSubmission, options?: { checked: true; live: () => boolean },
@@ -35,8 +36,7 @@ export function queueConversation(
   const person = store.get().user?.name;
   const refusal = signInRefusal(store, person);
   if (refusal) return Promise.resolve(fail<Accepted>(refusal));
-  const queue = intakes.get(store) ?? new Map<string, Promise<Result<Accepted>>>();
-  intakes.set(store, queue);
+  const queue = intakes(store);
   const before = queue.get(key);
   const queued = store.track((async () => {
     if (before) await whenSettled(before);

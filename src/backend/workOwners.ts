@@ -102,7 +102,13 @@ const insideWork = new AsyncLocalStorage<true>();
 /** Runs shared work, in which no code is a command: nothing in it asks for an owner (`ownerStop`). */
 const runAsWork = <T,>(work: () => T): T => insideWork.run(true, work);
 
-/** Shared work and its sign-in wait end with the host or the work's owners, not the calling request (#2009). */
+/**
+ * Runs a shared read that later callers join (a preview read, the issues list attachment, the phrasing run) under the
+ * host's stop and the stop of the callers waiting on it (`owned`, from `WorkOwners`): it ends when the host stops, or
+ * when the last caller waiting on it is stopped. Its sign-in wait is the host's, so a refused or expired token still
+ * waits for its replacement, and a caller leaving while another waits cannot end that wait. Work no caller owns (the
+ * issues list attachment, a file write a stop does not touch) passes no `owned`.
+ */
 export function runSharedWork<T>(host: AbortSignal | undefined, work: () => T, owned?: AbortSignal): T {
   const stops = [host, owned].filter((stop) => stop !== undefined);
   const stop = stops.length > 1 ? AbortSignal.any(stops) : stops[0];

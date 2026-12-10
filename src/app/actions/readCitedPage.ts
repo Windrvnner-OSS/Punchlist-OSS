@@ -6,6 +6,7 @@ import { dealMissing, defineAction } from '../action';
 import { pageKeyFor } from '../conversations';
 import { settled } from '../settled';
 import type { Store } from '../store';
+import { storeMap } from '../storeMap';
 
 type PageRef = { doc: string; docId: string; loc: string };
 
@@ -15,7 +16,7 @@ function shownPage(store: Store, key: string): PageView | null {
   const loaded = !!held && held !== 'loading' && held.kind !== 'failed' && held.kind !== 'missing';
   return loaded ? (held as PageView) : null;
 }
-const reading = new WeakMap<Store, Map<string, Promise<Result<PageView>>>>();
+const reading = storeMap<Promise<Result<PageView>>>();
 
 async function readDocumentPage(store: Store, dealId: string, ref: PageRef, key: string): Promise<Result<PageView>> {
   const cited = { doc: ref.doc, docId: ref.docId };
@@ -39,8 +40,7 @@ async function readDocumentPage(store: Store, dealId: string, ref: PageRef, key:
  */
 export function readPage(store: Store, dealId: string, ref: PageRef): Promise<Result<PageView>> {
   const key = pageKeyFor(dealId, ref);
-  const pending = reading.get(store) ?? new Map<string, Promise<Result<PageView>>>();
-  reading.set(store, pending);
+  const pending = reading(store);
   const joined = pending.get(key);
   if (joined) return joined;
   const read = readDocumentPage(store, dealId, ref, key).finally(() => pending.delete(key));

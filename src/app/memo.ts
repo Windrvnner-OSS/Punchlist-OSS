@@ -12,6 +12,7 @@ import { memoDocument } from '../domain/memoDoc';
 import { localYmd } from '../domain/model';
 import { AI_LABEL, control } from '../control';
 import { errorText, invalid, notFound, ok, fail, rejected, type Result } from '../domain/result';
+import { storeMap } from './storeMap';
 
 /**
  * The checklist as the memo counts it: each row under the list it comes from (the first of its lists, general first, as
@@ -56,13 +57,7 @@ const FORMATS: MemoFormat[] = ['docx', 'pdf'];
 
 export const MEMO_RUNNING = 'A deal memo is already being made for this deal';
 const pressed = new Set<string>();
-const pendingByStore = new WeakMap<Store, Map<string, PendingMemo>>();
-
-function pendingMemos(store: Store) {
-  const pending = pendingByStore.get(store) ?? new Map<string, PendingMemo>();
-  pendingByStore.set(store, pending);
-  return pending;
-}
+const pendingMemos = storeMap<PendingMemo>();
 
 async function generateMemo(store: Store, dealId: string, signal?: AbortSignal): Promise<Result<MemoBytes>> {
   const got = await memoSummary(store, dealId, signal);

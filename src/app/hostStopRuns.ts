@@ -1,6 +1,6 @@
 /**
  * How work a request starts runs when it must outlive that request (#2009): it never takes the request's stop, only
- * the host's (`stopping`, aborted when the host stops). The Store runs its detached and shared work through these.
+ * the host's (`stopping`, aborted when the host stops). The Store runs its detached work through this module.
  */
 import { withHostStop, withoutSignInRequest, withStopSignal } from '../backend/signInToken';
 
@@ -12,8 +12,6 @@ import { withHostStop, withoutSignInRequest, withStopSignal } from '../backend/s
 export function detachedRun<T>(stopping: AbortSignal | undefined, run: () => T): T {
   return withoutSignInRequest(() => withStopSignal(stopping, run));
 }
-
-export { runSharedWork as sharedRun } from '../backend/workOwners';
 
 /**
  * Runs a request's effect so that it ends when the host stops, and keeps the stop of the request it runs in. Only

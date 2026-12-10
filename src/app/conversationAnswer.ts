@@ -14,11 +14,12 @@ import type { Store } from './store';
 import { proposeQuestion } from './suggestedQuestion';
 import { answeredTexts, carriedThread } from './threads';
 import { noted } from '../ports/errorNotes';
+import { storeMap } from './storeMap';
 
-const activeAnswers = new WeakMap<Store, Map<string, Promise<Result<void>>>>();
+const activeAnswers = storeMap<Promise<Result<void>>>();
 
 export function answerWork(store: Store, key: string, messageId: string) {
-  return activeAnswers.get(store)?.get(JSON.stringify([key, messageId]));
+  return activeAnswers(store).get(JSON.stringify([key, messageId]));
 }
 
 export function answer(
@@ -27,8 +28,7 @@ export function answer(
   live = () => true,
 ) {
   const key = convKey(scope);
-  const work = activeAnswers.get(store) ?? new Map<string, Promise<Result<void>>>();
-  activeAnswers.set(store, work);
+  const work = activeAnswers(store);
   const token = JSON.stringify([key, messageId]);
   const before = work.get(key);
   const queued = before ? queueConversationTurn(store, key, messageId) : undefined;

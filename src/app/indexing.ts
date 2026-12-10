@@ -6,7 +6,7 @@
 import { indexRunEnded } from '../ports/indexProgress';
 import { indexGeneration, startCommittedIndexing } from './indexStarts';
 import { startAutomaticKeyInformation } from './actions/lookUpKeyInformation';
-import { dealValues } from './dealValues';
+import { storeMap } from './storeMap';
 import { noticeEffect } from './noticeIntents';
 import { settled } from './settled';
 import type { Store } from './store';
@@ -79,7 +79,7 @@ async function sleep(store: Store, dealId: string, ms: number) {
 // only a folder that cannot be opened is the data room; an unreachable service is not, so it is not worded as one
 const away = (kind: string) => kind === 'notFound';
 /** the "Couldn't start indexing" notice showing for each deal, so a second failure replaces it rather than adding another */
-const noticesOf = dealValues<number>();
+const noticesOf = storeMap<number>();
 const stalled = (store: Store, dealId: string, on: boolean) => store.activity(({ indexStalled }) => ({
   indexStalled: on ? [...new Set([...indexStalled, dealId])] : indexStalled.filter((id) => id !== dealId),
 }));

@@ -17,6 +17,7 @@ import { control } from '../control';
 import type { Folder } from '../domain/model';
 import { errorText, type Failure } from '../domain/result';
 import { settled } from './settled';
+import { storeMap } from './storeMap';
 
 /** how often to look; a copy tests may shorten */
 export const FOLDER_CHECK = {
@@ -35,12 +36,12 @@ export const FOLDER_CHECK = {
 type Outcome = 'same' | 'finished' | 'deferred' | 'stopped' | 'gaveUp' | 'notLooked' | { failed: Failure };
 
 interface Look { listed: Promise<void>; done: Promise<Outcome> }
-const looks = new WeakMap<Store, Map<string, Look>>();
+const looks = storeMap<Look>();
 const MAX_FAILED_POLLS = 30;
 
 /** The active folder look records finished indexing before handing off the key-information lookup. */
 export function folderLookRecorded(store: Store, dealId: string): Promise<unknown> | undefined {
-  return looks.get(store)?.get(dealId)?.done;
+  return looks(store).get(dealId)?.done;
 }
 
 /**
@@ -60,8 +61,7 @@ export const freshenOutcome = (store: Store, dealId: string): Promise<Outcome> =
 const listed = (store: Store, dealId: string) => begin(store, dealId, {}).listed;
 
 function begin(store: Store, dealId: string, opts: { forCheckBy?: number }): Look {
-  const map = looks.get(store) ?? new Map<string, Look>();
-  looks.set(store, map);
+  const map = looks(store);
   const had = map.get(dealId);
   if (had) return had;
   let onListed = () => {};

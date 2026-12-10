@@ -1,16 +1,16 @@
 import { expect, it, vi } from 'vitest';
-import { dealValues } from '../../src/app/dealValues';
+import { storeMap } from '../../src/app/storeMap';
 import { startIndexing } from '../../src/app/indexing';
 import { keepUnseen } from '../../src/app/recovered';
 import { fail, ok, rejected } from '../../src/domain/result';
 import type { Store } from '../../src/app/store';
 import { emptyDeal, make } from './dealKit';
 
-it('isolates 300 deal slots across stores and independent maps', () => {
+it('isolates 300 string-keyed slots across stores and independent maps', () => {
   const first = make().store;
   const second = make().store;
-  const timestamps = dealValues<number>();
-  const notices = dealValues<number>();
+  const timestamps = storeMap<number>();
+  const notices = storeMap<number>();
   const slots = timestamps(first);
   const deals = Array.from({ length: 300 }, (_, index) => [`deal-${index + 1}`, index] as const);
   for (const [dealId, index] of deals) {

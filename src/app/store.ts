@@ -89,7 +89,8 @@ import { withdrawRemovedUndo } from './undoNotice';
 import { endedError } from './draftEnded';
 import { unsavedDraftWhy } from './commands/drafts';
 import { endedByStop } from '../backend/stopped';
-import { detachedRun, effectRun, sharedRun } from './hostStopRuns';
+import { runSharedWork } from '../backend/workOwners';
+import { detachedRun, effectRun } from './hostStopRuns';
 import { fieldKey, fieldRecord, fieldValue, jumped, type FieldWait } from './fieldSaves';
 import { noted } from '../ports/errorNotes';
 import { whenSettled } from '../domain/errors';
@@ -243,8 +244,8 @@ export class Store {
   readonly stopping?: AbortSignal;
   /** #2009: runs background work a request starts that must outlive it, under the host's stop only (hostStopRuns.ts) */
   detached<T>(run: () => T): T { return detachedRun(this.stopping, run); }
-  /** #2009: runs a shared read that later callers join, under the host's stop and its callers' (`sharedRun`) */
-  shared<T>(run: () => T, owned?: AbortSignal): T { return sharedRun(this.stopping, run, owned); }
+  /** #2009: runs a shared read that later callers join, under the host's stop and its callers' (`runSharedWork`) */
+  shared<T>(run: () => T, owned?: AbortSignal): T { return runSharedWork(this.stopping, run, owned); }
   constructor(public readonly services: Services, commands: Command<any>[] = COMMANDS,
     options: { time?: Time; stopping?: AbortSignal } = {}) {
     this.auditHistory = new AuditHistory(services.repo, () => this.state.audit, (audit) => {
