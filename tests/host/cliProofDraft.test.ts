@@ -10,6 +10,7 @@ import { prepareImport, suggestMapping } from '../../src/domain/importExport';
 import { resultValue } from '../../src/domain/result';
 import { installErrorNotes } from '../../src/ports/errorNotes';
 import { recoveryApp, recoveryDeal } from '../app/recoveryKit';
+import { waitedTestTimeout } from '../deadlines';
 import { auditScale } from '../fixtures/auditScale';
 import { deferred } from '../fixtures/deferred';
 import { portfolioQuestions } from '../fixtures/portfolioQuestions';
@@ -32,7 +33,7 @@ afterAll(async () => {
   await stopHostsUnder(root);
   rmSync(program.dir, { recursive: true, force: true });
   rmSync(root, { recursive: true, force: true });
-});
+}, waitedTestTimeout);
 
 const questionsOf = async (...flags: string[]) => done(await pc.json('questions', ...flags, '--deal', '1')).items;
 

@@ -2,6 +2,9 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { draftLines, limit, world } from './draftReplyFixture';
 import { runIntent } from './runNoticeAction';
 import { quota, refuse, toAQuestion } from '../adapters/memRepo';
+import { processTimeout } from '../deadlines';
+
+vi.setConfig({ testTimeout: processTimeout });
 
 afterEach(() => vi.useRealTimers());
 

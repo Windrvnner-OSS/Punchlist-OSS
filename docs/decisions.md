@@ -705,6 +705,8 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 
 - The standard checks use the real backend with stand-in model services. Run the opt-in live checks when requested.
 - Use test fixtures and stand-ins for routine verification.
+- A test deadline may add its few lines to a test file already over the size limit; splitting oversized test files
+  is tracked in #2162.
 - `npm run check:all` first proves LibreOffice converts a two-sheet workbook and then requires it: its LibreOffice
   tests fail rather than skip. A plain test run still skips them without LibreOffice (#85).
 - The required GitHub checks (`check`, `cli-windows` and `pr-body-attribution`) and an adversarial review gate merging.

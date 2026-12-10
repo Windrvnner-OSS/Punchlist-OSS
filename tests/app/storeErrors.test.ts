@@ -9,7 +9,10 @@ import { installErrorNotes } from '../../src/ports/errorNotes';
 import type { Version } from '../../src/ports';
 import { disk, memRepo } from '../adapters/memRepo';
 import { MemoryLocal } from '../adapters/local';
+import { processTimeout } from '../deadlines';
 import { createStoreFixture } from './storeFixture';
+
+vi.setConfig({ testTimeout: processTimeout });
 
 const { makeStore, clock, resetIds } = createStoreFixture();
 

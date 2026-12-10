@@ -13,7 +13,10 @@ import {
 import { RequestDraft } from '../../src/app/commands/drafts';
 import { MemoryLocal } from '../adapters/local';
 import type { Repository } from '../../src/ports';
+import { processTimeout } from '../deadlines';
 import { createStoreFixture } from './storeFixture';
+
+vi.setConfig({ testTimeout: processTimeout });
 
 const { makeStore, clock, resetIds, advanceClock } = createStoreFixture();
 

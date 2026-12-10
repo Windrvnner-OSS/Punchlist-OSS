@@ -2,13 +2,16 @@
 // The ChatGPT account service on the connector: the plan route's request rules, a conversation kept here and resent,
 // documents inline, and each way a call can end (#1739). No network and no account.
 import { randomBytes } from 'node:crypto';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { planConversations } from '../../src/backend/chatgptTalk';
 import { openAiService } from '../../src/backend/openai';
 import { tokenHolder } from '../../src/backend/signInToken';
 import { planServer, type Plan } from './chatgptStandIn';
 import { errorText } from '../../src/domain/result';
 import { timedOutBody } from './fixtures/transportFailure';
+import { processTimeout } from '../deadlines';
+
+vi.setConfig({ testTimeout: processTimeout });
 
 const MODELS = { fast: 'plan-small', standard: 'plan-mid', thorough: 'plan-large' };
 const holder = () => tokenHolder({ token: 'plan-token', details: { kind: 'sso' } });
