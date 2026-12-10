@@ -176,6 +176,8 @@ Vitest keeps its default test and hook deadlines, with a few exceptions:
   `vi.setConfig({ testTimeout: processTimeout, hookTimeout: processTimeout })` after its imports; a file with only a
   few such tests passes it to those tests. Every file with a default-deadline test that took 0.2 seconds or more on an
   idle CPU was checked, because a CI shard sharing the CPU has stalled such tests past the 5-second default.
+  The shared-folder scale saves use `flushedWritesTimeout` to size the deadline by write count and the measured
+  Windows cost per save for each mode, with `processTimeout` as the floor.
 - The 2,100-name pair test in `tests/domain/nameRule.test.ts` sets its own deadline. It makes about 2.2 million
   comparisons and takes 2.6 seconds on an idle CPU.
 
