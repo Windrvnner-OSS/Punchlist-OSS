@@ -158,12 +158,12 @@ class CheckLoop {
   /** one turn's reply, the documents read so far attached as `share` leaves them */
   private async reply(turnNumber: number, share: ChangeShare): Promise<Record<string, unknown> | null> {
     const { kit, question, run } = this;
-    const { files, preparation = prepareSources([]), listing, got, listedHandles } =
+    const { files, preparation = prepareSources([]), listing, got } =
       await kit.send(run.whole, false, share, (doc) => run.retryPath(doc), question.model).catch((error) => {
         run.discardPendingReads();
         throw error;
       });
-    run.noteListing(listing, listedHandles);
+    run.noteListing(listing);
     if (got.length < run.whole.length) this.dropUnread(got);
     run.confirmRead(got);
     for (const doc of run.whole) if (!this.attached.includes(doc)) this.attached.push(doc);

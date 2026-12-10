@@ -28,6 +28,6 @@ export function createListedSend<Result extends Awaited<ReturnType<Send>>>(
     );
     const result = await send(sent, spansDeals, share, (doc) => listed(where(doc.rec, doc.dealId), doc),
       model, chatEvidence);
-    return { ...result, listedHandles: [...new Set([...listedHandles, ...(result.listedHandles ?? [])])] };
+    return { ...result, listedHandles: [...new Set(listedHandles)] };
   };
 }

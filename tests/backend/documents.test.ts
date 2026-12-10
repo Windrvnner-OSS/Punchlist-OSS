@@ -1219,30 +1219,35 @@ fs.writeFileSync(path.join(user, 'punchlist-done.txt'), output === '-' ? 'ok' : 
     expect(libreOfficeConverter({ soffice }).id).toBe('libreoffice');
   });
 
-  it("says every draft's folder and clues without choosing a current draft or reading a date from a folder name", async () => {
-    const root = tmp(); const vdr = path.join(root, 'vdr'); const old = pdf('old draft'), mid = pdf('middle draft'), now = pdf('newest draft');
-    put(vdr, 'Drafts/2026-03-01/SPA.pdf', old); put(vdr, 'Drafts/03-20-2026/SPA.pdf', mid); put(vdr, 'Drafts/2026-04-15/SPA.pdf', now); put(vdr, 'Other.pdf', FA);
-    const a = pc(root, 'office'); await indexAll(a, vdr);
-    // the model, not the file names, says these three are drafts of one document
-    const trio = [old, mid, now].map(idOf);
-    for (const id of trio) {
-      a.docs.describe('d1', id, { summary: 'Share purchase agreement draft', keywords: [] });
-      a.docs.relate('d1', id, { same: trio.filter((other) => other !== id), reason: 'Same agreement' });
+  it("says every draft's folder and clues without inferring dates or choosing a current draft", async () => {
+    const root = tmp();
+    const vdr = path.join(root, 'vdr');
+    const draftsInRoom = [
+      { bytes: pdf('first draft'), folder: 'Drafts/2026-03-01' },
+      { bytes: pdf('middle draft'), folder: 'Drafts/03-20-2026' },
+      { bytes: pdf('newest draft'), folder: 'Drafts/2026-04-15' },
+    ];
+    for (const { bytes, folder } of draftsInRoom) put(vdr, `${folder}/Agreement.pdf`, bytes);
+    put(vdr, 'Other.pdf', FA);
+    const reader = pc(root, 'office');
+    await indexAll(reader, vdr);
+    const ids = draftsInRoom.map(({ bytes }) => idOf(bytes));
+    for (const docId of ids) {
+      reader.docs.describe('d1', docId, { summary: 'Supply agreement draft', keywords: [] });
+      reader.docs.relate('d1', docId, { same: ids.filter((other) => other !== docId), reason: 'Same agreement' });
     }
-    const drafts = val(await a.docs.drafts('d1', idOf(old)));
+    const drafts = val(await reader.docs.drafts('d1', ids[0]));
     expect(drafts).toHaveLength(3);
-    expect(drafts).toEqual(expect.arrayContaining([
-      expect.objectContaining({
-        docId: idOf(old), folder: 'vdr/Drafts/2026-03-01', current: false,
-      }),
-      expect.objectContaining({
-        docId: idOf(mid), folder: 'vdr/Drafts/03-20-2026', current: false,
-      }),
-      expect.objectContaining({
-        docId: idOf(now), folder: 'vdr/Drafts/2026-04-15', current: false,
-      }),
-    ]));
-    expect(val(await a.docs.drafts('d1', idOf(FA)))).toEqual([]);
+    for (const { bytes, folder } of draftsInRoom) {
+      expect(drafts).toContainEqual(expect.objectContaining({
+        docId: idOf(bytes), folder: `vdr/${folder}`, current: false, date: null,
+        clues: expect.arrayContaining([
+          { kind: 'File name', text: 'Agreement.pdf' },
+          { kind: 'Folder', text: `vdr/${folder}` },
+        ]),
+      }));
+    }
+    expect(val(await reader.docs.drafts('d1', idOf(FA)))).toEqual([]);
   });
   it('opens monthly reporting periods without a draft family in reading mode (#432)', async () => {
     const root = tmp();

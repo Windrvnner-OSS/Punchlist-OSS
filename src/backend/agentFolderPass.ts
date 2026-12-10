@@ -177,7 +177,7 @@ export class FolderPass {
   private async askBatch(reading: BatchReading, share: ChangeShare) {
     const { kit } = this.run;
     delete reading.attempt;
-    const { files, preparation, listing, got, listedHandles = [], comparisonNotices } = await kit.send(
+    const { files, preparation, listing, got, comparisonNotices } = await kit.send(
       reading.batch.recs, this.run.spansDeals, share, (doc) => this.run.retryPath(doc), this.fast, true,
     );
     if (comparisonNotices?.length) reading.outcome.failures.push(...comparisonNotices);
@@ -195,7 +195,7 @@ export class FolderPass {
     // a reply naming an id, or citing a document, the batch was not given is asked again (#1162, #1665): a batch is
     // given its documents and what its prompt says, which carries what the main model looked for
     const shown = promptIdsIn(body);
-    const listed = [...this.run.handlesInListing(listing), ...listedHandles];
+    const listed = this.run.handlesInListing(listing);
     const unusable = (text: string) => {
       const handles = preparedHandles(listed, preparation, (doc) => this.run.idOf(doc));
       const opened = available.filter(present);

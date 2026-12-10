@@ -211,7 +211,9 @@ function docsFor(
     };
     docs.unrelated = (dealId, id, relationRound) => {
       recs[dealId] = recs[dealId].map((record) => record.docId !== id ? record : {
-        ...record, relationRound, relationAttempt: { tries: (record.relationAttempt?.tries ?? 0) + 1, at: (now ?? clock)() },
+        ...record,
+        relationRound,
+        relationAttempt: { tries: (record.relationAttempt?.tries ?? 0) + 1, at: (now ?? clock)() },
       });
     };
   }

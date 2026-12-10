@@ -346,6 +346,7 @@ export function relationPrompt(subject: string, candidates: readonly string[]): 
     + 'Separate instruments and documents for different parties stay separate even when they share a template. '
     + 'Revisions within one reporting period may be drafts, but reports for different periods are separate. '
     + 'An attachment or amendment is not a draft just because it relates to another document. '
+    + 'Consider the folder path, file name, dates, description and similar documents together. '
     + 'Use all evidence, giving the document itself priority if evidence conflicts. '
     + 'Distinguish a marked comparison from a clean draft. For a marked comparison, identify the clean '
     + 'revised and original documents from these candidates, both when supported, using null for unknown sides. '

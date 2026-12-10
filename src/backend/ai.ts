@@ -60,6 +60,7 @@ import type {
 import { WORKSTREAMS, CHECK_REASON, type Finding, type Provenance, type Question, type Source } from '../domain/model';
 import { replyOfCall, type ConverseInput, type Conversed, type ModelService, type TokenUse } from './service';
 import type { ToolMode } from './agent';
+import { conversationTools } from './agentTalk';
 import {
   currentStopSignal, trackBackground, withHostStop, withoutSignInRequest, withoutStopSignal, withSignInCap,
 } from './signInToken';
@@ -92,7 +93,9 @@ import { findingWithText, issuesListSortPrompt } from './issuesListSortPrompt';
 import { meaningRecords } from './meaningRecords';
 import type { MeaningSearch } from './meaningSearch';
 import { documentNeighbours, neighbourRecords } from './documentNeighbours';
-import { emptyMeaningRanking, rankChatDocuments, rankMeaning, type DocumentRanking } from './meaningRanking';
+import {
+  emptyMeaningRanking, interleave, rankChatDocuments, rankMeaning, type DocumentRanking,
+} from './meaningRanking';
 import type { DocPlace, DocRecord, DocumentRelations, Review } from './documents';
 import { unreadableMark } from './placeTimes';
 import { keepFamiliesTogether, statedOf } from './draftOrder';
@@ -192,7 +195,7 @@ import {
 import { awayReason, closedWhy, heldCheckGroup, isAway } from './checkAway';
 import { PunchlistFolderFault, punchlistJournal } from './punchlistFolderFault';
 import { retrier, type RetryOptions } from './retry';
-import { asData, asRecord, asRecords, DATA_RULE, TRANSCRIPT_PREFIX, withDataRule } from './documentData';
+import { asData, asRecord, asRecords, DATA_RULE, withDataRule } from './documentData';
 import { earlierQuestionSearch } from './earlierQuestionSearch';
 import { scopeRule } from './partyScope';
 import { citedLabels, scopeVerdict, UNLABELED_REASONS } from './partyScopeVerdict';
@@ -740,6 +743,9 @@ function unreadChecks<Args extends unknown[], Value>(read: (...args: Args) => Pr
     }
   };
 }
+
+// Provisional default pending the deal-scale candidate recall test.
+const RELATION_NEIGHBOUR_DEFAULT = 10;
 
 export function nodeAi(o: AiOptions) {
   const where = (rec: DocRecord, dealId: string) => whereIn(dealId)(rec);
@@ -1693,7 +1699,7 @@ export function nodeAi(o: AiOptions) {
     },
     read: documentRelationRead({
       records: relationRecords,
-      candidates: (dealId, doc) => neighbours.candidatesOf(dealId, doc, 10),
+      candidates: (dealId, doc) => neighbours.candidatesOf(dealId, doc, RELATION_NEIGHBOUR_DEFAULT),
       links: linkReads,
       confirmPresent: o.docs.confirmPresent,
       model: async () => (await models()).fast,
@@ -1882,29 +1888,35 @@ export function nodeAi(o: AiOptions) {
    * comparison with a known clean draft is paired at dispatch. `near` are the data room's folders a level
    * or two down, when the name matches none, so that the model can name one that is there.
    */
+  function rankedFolder(dealId: string, all: DocRecord[], includes: (rec: DocRecord) => boolean, q: Set<string>) {
+    const recs = sightedRecords(o.docs, dealId).filter(includes);
+    if (!recs.length) return [];
+    const byId = scores(dealId, recs, q);
+    const path = whereIn(dealId);
+    const scored = recs.map((r) => ({ r, n: byId.get(r.docId) ?? 0, at: path(r) })).sort(byScoreAndPath);
+    return draftsInOrder(dealId, all, scored.map(({ r }) => r)).map((rec) => ({ dealId, rec }));
+  }
+
   async function folderList(deals: string[], said: string, what: string): Promise<FolderFound> {
     const q = words(what);
     const shownAs = new Set<string>();
-    const folders: string[] = []; const per: { dealId: string; rec: DocRecord }[][] = []; const near = new Set<string>();
+    const folders: string[] = [];
+    const per: FolderFound['docs'][] = [];
+    const near = new Set<string>();
     for (const dealId of folderReadDeals(deals, said)) {
       const all = o.docs.records(dealId);
       const room = o.docs.attachedRoom(dealId);
       const { dirs, found, shown, includes } = foldersNamed(all, said, room, dealId);
-      if (!found.length) { for (const d of dirs) if (d.split('/').length <= 2) near.add(d); continue; }
+      if (!found.length) {
+        for (const dir of dirs.filter((name) => name.split('/').length <= 2)) near.add(dir);
+        continue;
+      }
       shownAs.add(shown);
       folders.push(...found);
-      const recs = sightedRecords(o.docs, dealId).filter(includes);
-      if (!recs.length) continue;
-      const s = scores(dealId, recs, q);
-      const path = whereIn(dealId);
-      const scored = recs.map((r) => ({ r, n: s.get(r.docId) ?? 0, at: path(r) })).sort(byScoreAndPath);
-      const order = draftsInOrder(dealId, all, scored.map((x) => x.r));
-      per.push(order.map((rec) => ({ dealId, rec })));                                         // the ranking is the order (#286)
+      per.push(rankedFolder(dealId, all, includes, q));
     }
-    // across deals, in turn: each deal's first, then each deal's second, and so on
-    const docs: { dealId: string; rec: DocRecord }[] = []; for (let i = 0; per.some((p) => i < p.length); i++) for (const p of per) if (i < p.length) docs.push(p[i]);
     const asked = [...shownAs].join('; ') || undefined;
-    return { folders, docs, asked, near: folders.length ? [] : [...near].sort().slice(0, 40) };
+    return { folders, docs: interleave(per), asked, near: folders.length ? [] : [...near].sort().slice(0, 40) };
   }
   /** The agent's search: the top of the ranking by the words the agent chose, only files that answer to them. */
   function top(dealId: string, what: string, not: Set<string>, room: number): DocRecord[] {
@@ -2067,20 +2079,7 @@ export function nodeAi(o: AiOptions) {
       ? askSentBack(input, keys, () => true, '', shape, citations, complete)
       : askJson(input, keys, shape),
     folder: (deals, said, what) => folderList(deals, said, what),
-    // a chat is one conversation on a service that keeps them (decisions: Long conversations); its transcript, at a compaction, is a file of its own, which the store's upkeep never touches (storeKeeper.ts)
-    ...(o.service.converse ? {
-      talk: talkJson,
-      toolMode: (model: string) => stepped.get(model) ?? o.toolCalls ?? control.models.toolCalls,
-      // a refusal that could also be a passing error (a 500 on a turn of tool results) holds for the run only when it comes twice with no tool results taken between
-      steppedDown: (model: string, to: ToolMode, sure = true) => { const k = `${model}\n${to}`; if (sure || doubted.has(k)) stepped.set(model, to); else doubted.add(k); },
-      retries: retried.retries,
-      ...(o.service.upload ? { keepTranscript: (text: string) => o.service.upload!({
-        name: `${TRANSCRIPT_PREFIX}${Date.now().toString(36)}.txt`,
-        bytes: new TextEncoder().encode(text),
-        transcript: true,
-      }) } : {}),
-      ...(o.service.remove ? { drop: (fileId: string) => o.service.remove!(fileId) } : {}),
-    } : {}),
+    ...conversationTools(o.service, talkJson, stepped, doubted, retried.retries, o.toolCalls),
     ranking: searchRanking,
     tree: (dealId) => {
       const gone = o.docs.goneRecords?.(dealId) ?? [];
@@ -6491,6 +6490,5 @@ export function nodeAi(o: AiOptions) {
     usage: costs.totals,
     /** resolves when the documents of a deal that were waiting to be described have been */
     described, describeSoon,
-    ...neighbours,
   };
 }

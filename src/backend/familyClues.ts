@@ -74,13 +74,15 @@ export function familyBlock(
 }
 
 function relationReasons(
-  family: Family, closed: ReadonlyMap<string, string>,
+  family: Family, byId: ReadonlyMap<string, DocRecord>, closed: ReadonlyMap<string, string>,
 ): Map<string, Set<string>> {
   const reasons = new Map<string, Set<string>>();
-  // A free-text rationale can mention any candidate, even one it did not propose as a draft.
-  if (closed.size) return reasons;
+  if (family.drafts.some(({ docId }) => closed.has(docId))) return reasons;
   for (const { from, reason } of family.edges ?? []) {
     if (!reason) continue;
+    // A free-text rationale can mention candidates the model did not propose as drafts.
+    const candidates = byId.get(from)?.relations?.candidates;
+    if (closed.size && (!candidates || candidates.some((id) => closed.has(id)))) continue;
     const visible = reasons.get(from) ?? new Set<string>();
     visible.add(reason);
     reasons.set(from, visible);
@@ -92,7 +94,7 @@ function listedFamily(
   family: Family, byId: ReadonlyMap<string, DocRecord>,
   view: { closed: ReadonlyMap<string, string>; room: string; placeOf: (record: DocRecord) => DocPlace | undefined },
 ): DraftFamily {
-  const reasons = relationReasons(family, view.closed);
+  const reasons = relationReasons(family, byId, view.closed);
   return {
     name: family.name, mode: family.linked ? 'linked' : 'auto',
     drafts: family.drafts.map((draft) => {

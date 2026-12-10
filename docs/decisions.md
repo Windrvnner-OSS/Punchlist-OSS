@@ -142,7 +142,8 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   and a reviewed mapping before a log update writes to the file. An update also asks for review if a saved
   heading is missing or a moved heading cannot be identified. Retained cells in unnamed columns stay in the archive (#282).
 - A Q&A log update first archives the file it replaces in the log folder's `Archive` subfolder,
-  creating it if needed, and never deletes anything else (#282).
+  creating it if needed, and never deletes anything else (#282). The file system's own case rules match
+  `Archive`. Existing folders under other names are not read or reused.
   A log open elsewhere is retried every `timings.logRetryEvery` (default 30 seconds), up to `limits.logRetries`
   times (default 40, 20 minutes). A retry reports who has it open only when the lock file does.
 - The linked Q&A log is polled and app edits settle on the `timings.logRetryEvery` interval (30 seconds by default).

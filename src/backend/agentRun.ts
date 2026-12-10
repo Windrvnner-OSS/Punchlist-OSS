@@ -140,9 +140,8 @@ export class AgentRun {
   }
 
   /** remember only formatted handles that survived into the text the model gets */
-  noteListing(text: string, listedHandles: readonly string[] = []): void {
+  noteListing(text: string): void {
     for (const handle of this.handlesInListing(text)) this.listedHandles.add(handle);
-    for (const handle of listedHandles) this.listedHandles.add(handle);
   }
 
   handlesInListing(text: string): string[] {

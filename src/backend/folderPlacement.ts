@@ -1,10 +1,12 @@
 import fs from 'node:fs';
 import os from 'node:os';
+import path from 'node:path';
 import { fullDataRoomPathMessage, isFullDataRoomPath } from '../domain/dataRoomPath';
 import { candidates, deeper, key, profileCandidate, rewrite, ruleFrom, topsOf } from '../domain/relink';
 import type { DealFolder, Rule } from '../domain/relink';
 import { fail, ok, rejected, type Result } from '../domain/result';
 import type { FolderPlace, FolderSearch } from '../ports';
+import { physicalFolderRoot } from './insideRoot';
 import type { Folder } from './logRepository';
 import { noted, notedUnless } from '../ports/errorNotes';
 
@@ -30,6 +32,46 @@ export function isDir(file: string | null): boolean {
     notedUnless(error, 'checking a folder', 'ENOENT', 'ENOTDIR');
     return false;
   }
+}
+
+/** Errors that say this folder may not be opened, without putting the rest of the data room at fault. */
+export const NO_ENTRY = ['EACCES', 'EPERM'];
+
+function closedFolderLists() {
+  const lists = new Map<string, string[] | 'shut' | null>();
+  return (root: string, dir: string) => {
+    if (!lists.has(dir)) {
+      try {
+        lists.set(dir, fs.readdirSync(dir));
+      } catch (error) {
+        const code = (error as { code?: string })?.code ?? '';
+        lists.set(dir, dir !== root && NO_ENTRY.includes(code) ? 'shut' : null);
+      }
+    }
+    return lists.get(dir) ?? null;
+  };
+}
+
+function closedParent(root: string, rel: string, names: ReturnType<typeof closedFolderLists>): string | null {
+  let dir = root;
+  const on: string[] = [];
+  for (const part of rel.split('/').slice(0, -1)) {
+    const listed = names(root, dir);
+    if (listed === 'shut') return on.join('/');
+    if (listed === null || !listed.includes(part)) return null;
+    dir = path.join(dir, part);
+    on.push(part);
+  }
+  return names(root, dir) === 'shut' ? on.join('/') : null;
+}
+
+/** Reuse directory listings while checking several places for closed parents. */
+export function closedFolderReader() {
+  const names = closedFolderLists();
+  return (folder: string, rel: string) => {
+    const root = physicalFolderRoot(folder);
+    return root === null ? null : closedParent(root, rel, names);
+  };
 }
 
 /** Check the supplied local root before the broader rule it teaches. */

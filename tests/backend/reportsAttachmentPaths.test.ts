@@ -3,8 +3,34 @@ import { markedAgainst } from './comparisonFixture';
 import { describe, it, expect } from 'vitest';
 import { ATTACHED } from '../../src/backend/roomPath';
 import { doc } from './aiKit';
+import type { DocRecord } from '../../src/backend/documents';
 import { deal, val, Mem, namedUngiven } from './reviewKit';
 import { checklist, recs, script, setupReports } from './reportsFixtures';
+
+function reportWithLateComparison(
+  records: DocRecord[], report: DocRecord, clean: DocRecord, unrelated: string, title: string,
+) {
+  return ({ prompt }: { prompt: string }) => {
+    if (!prompt.includes('is a report by an outside advisor')) {
+      const picked = prompt.includes(`${report.docId}:`);
+      // The relation arrives after the sweep has picked the file.
+      if (picked) records[0] = { ...report, relations: markedAgainst(clean) };
+      return { reports: picked ? [report.docId] : [], unsure: [] };
+    }
+    const rejected = namedUngiven(unrelated).test(prompt);
+    const cited = namedUngiven(clean.docId).test(prompt);
+    const body = rejected || cited
+      ? `The permit is still open. [1] The clean draft ${clean.docId} is unavailable.`
+      : `The permit is still open per ${unrelated}. [1]`;
+    return {
+      advisor: 'Independent engineer',
+      issues: [{
+        title, workstream: 'Technical', body: [body],
+        sources: [{ doc: rejected && !cited ? clean.docId : report.docId, page: 1 }],
+      }],
+    };
+  };
+}
 
 describe('third-party reports in the app’s checks', () => {
   it('accepts the listed clean-draft handle in a report reply and rejects unrelated ids in filenames', async () => {
@@ -18,26 +44,7 @@ describe('third-party reports in the app’s checks', () => {
     const title = 'Unconfirmed permit';
     const s = setupReports(script, { d1: records }, {
       shared: new Mem(), installId: 'pc1', checklist,
-      reports: ({ prompt }) => {
-        if (!prompt.includes('is a report by an outside advisor')) {
-          const picked = prompt.includes(`${report.docId}:`);
-          // The relation arrives after the sweep has picked the file.
-          if (picked) records[0] = { ...report, relations: markedAgainst(clean) };
-          return { reports: picked ? [report.docId] : [], unsure: [] };
-        }
-        const rejected = namedUngiven(unrelated).test(prompt);
-        const cited = namedUngiven(clean.docId).test(prompt);
-        const body = rejected || cited
-          ? `The permit is still open. [1] The clean draft ${clean.docId} is unavailable.`
-          : `The permit is still open per ${unrelated}. [1]`;
-        return {
-          advisor: 'Independent engineer',
-          issues: [{
-            title, workstream: 'Technical', body: [body],
-            sources: [{ doc: rejected && !cited ? clean.docId : report.docId, page: 1 }],
-          }],
-        };
-      },
+      reports: reportWithLateComparison(records, report, clean, unrelated, title),
     });
     await deal(s.repo);
     val(await s.ai.firstPass('d1'));

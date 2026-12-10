@@ -25,11 +25,11 @@ export function relationEvidence(record: DocRecord, link?: LinkRead): string {
   }));
 }
 
-function comparisonOf(raw: unknown, shown: ReadonlySet<string>): DocumentRelations['comparison'] | null {
-  if (!isObject(raw)) return null;
+function comparisonOf(raw: unknown, shown: ReadonlySet<string>): DocumentRelations['comparison'] {
+  if (!isObject(raw)) return undefined;
   const { revised, original } = raw;
   const endpoint = (id: unknown) => id === null || typeof id === 'string';
-  if (!endpoint(revised) || !endpoint(original)) return null;
+  if (!endpoint(revised) || !endpoint(original)) return undefined;
   const known = (id: unknown) => typeof id === 'string' && shown.has(id) ? id : null;
   if (revised === original && revised !== null) return undefined;
   const clean = { revised: known(revised), original: known(original) };
@@ -42,10 +42,12 @@ export function checkedRelations(raw: unknown, shown: ReadonlySet<string>): Docu
   if (!raw.same.every((id) => typeof id === 'string')) return null;
   const same = [...new Set<string>(raw.same.filter((id) => shown.has(id)))];
   const comparison = raw.comparison === null ? undefined : comparisonOf(raw.comparison, shown);
-  if (comparison === null) return null;
-  if (!same.length && !comparison && (raw.same.length || raw.comparison !== null)) return null;
+  if (raw.comparison !== null && !comparison) return null;
+  if (!same.length && !comparison && raw.same.length) return null;
   return { same, ...(comparison ? { comparison } : {}), reason: raw.reason };
 }
+
+type Proposal = DocumentRelations & { candidates: string[] };
 
 type Row = { id: string; text: string };
 interface Reader {
@@ -88,14 +90,15 @@ function longestCandidateId(rows: Row[]): string {
 }
 
 /** Like inParts, a refused request is asked again smaller. A single row is never shortened. */
-async function* readPart(part: Row[], reader: Reader): AsyncGenerator<DocumentRelations> {
+async function* readPart(part: Row[], reader: Reader): AsyncGenerator<Proposal> {
   const fresh = reader.refresh(part.map(({ id }) => id));
   if (!fresh || (part.length && !fresh.rows.length)) return;
   const { subject, rows } = fresh;
+  const candidates = rows.map(({ id }) => id);
   let result: DocumentRelations;
   try {
     result = await reader.ask(relationPrompt(subject, rows.map(({ text }) => text)),
-      new Set(rows.map(({ id }) => id)));
+      new Set(candidates));
   } catch (error) {
     if (rows.length < 2 || (!isTooLong(error) && !isCutOff(error))) throw error;
     const middle = Math.ceil(rows.length / 2);
@@ -103,11 +106,11 @@ async function* readPart(part: Row[], reader: Reader): AsyncGenerator<DocumentRe
     yield* readPart(rows.slice(middle), reader);
     return;
   }
-  yield result;
+  yield { ...result, candidates };
 }
 
-export async function readRelations(subject: string, rows: Row[], reader: Reader): Promise<DocumentRelations[]> {
-  const proposals: DocumentRelations[] = [];
+export async function readRelations(subject: string, rows: Row[], reader: Reader): Promise<Proposal[]> {
+  const proposals: Proposal[] = [];
   for (const part of relationParts(subject, rows, reader)) {
     for await (const result of readPart(part, reader)) proposals.push(result);
   }
@@ -117,9 +120,10 @@ export async function readRelations(subject: string, rows: Row[], reader: Reader
   return proposals;
 }
 
-export function mergeRelations(proposals: DocumentRelations[], shown: ReadonlySet<string>) {
+export function mergeRelations(proposals: Proposal[], shown: ReadonlySet<string>) {
   const same = new Set<string>();
   const reasons: string[] = [];
+  const candidates = new Set<string>();
   let comparison: DocumentRelations['comparison'];
   for (const proposal of proposals) {
     const checked = checkedRelations({ ...proposal, comparison: proposal.comparison ?? null }, shown);
@@ -127,12 +131,18 @@ export function mergeRelations(proposals: DocumentRelations[], shown: ReadonlySe
     for (const id of checked.same) same.add(id);
     comparison ??= checked.comparison;
     reasons.push(checked.reason);
+    for (const id of proposal.candidates) candidates.add(id);
   }
-  return reasons.length ? { same: [...same], ...(comparison ? { comparison } : {}), reason: reasons.join('\n') }
-    : undefined;
+  if (!reasons.length) return undefined;
+  return {
+    same: [...same],
+    ...(comparison ? { comparison } : {}),
+    ...(same.size ? { candidates: [...candidates] } : {}),
+    reason: reasons.join('\n'),
+  };
 }
 
-export function relationIds(proposals: DocumentRelations[]): string[] {
+export function relationIds(proposals: Proposal[]): string[] {
   const all = new Set<string>();
   for (const { same, comparison } of proposals) {
     for (const id of same) all.add(id);
@@ -166,7 +176,7 @@ function evidenceNow(port: ReadPort, dealId: string, subject: string, ids: strin
   return { subject: evidence(current), rows };
 }
 
-async function currentProposal(port: ReadPort, dealId: string, subject: string, proposals: DocumentRelations[]) {
+async function currentProposal(port: ReadPort, dealId: string, subject: string, proposals: Proposal[]) {
   const ids = [subject, ...relationIds(proposals)];
   const present = await port.confirmPresent?.(dealId, ids);
   const live = new Set(port.records(dealId).map(({ docId }) => docId));

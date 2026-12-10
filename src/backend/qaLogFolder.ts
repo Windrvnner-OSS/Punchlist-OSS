@@ -353,25 +353,37 @@ export function keptEdits(
   const now = folderNow(folder, file);
   if (now === null) return [];
   const copies = archiveCopies(archivePath(folder), ext);
-  const out: (KeptEdit & { t: number })[] = [];
-  for (const { name: n, work } of names) {
-    try {
-      const file = path.join(folder, n);
-      const { ctimeMs } = fs.statSync(file);
-      if (work.kind === 'old' && now - ctimeMs < RETAINED_EDIT_AGE) {
-        defer?.(RETAINED_EDIT_AGE - (now - ctimeMs));
-        continue;
-      }
-      const bytes = fs.readFileSync(file);
-      if (!sameKind(ext, bytes)) continue;
-      const hash = sha256(bytes);
-      const base = work.kind === 'old' ? copies.get(work.archiveId) : undefined;
-      if (work.kind === 'old' && ownsArchivedEdit(copies, n, work, bytes.length, hash)) continue;
-      const foundBase = base && archiveHash(base) === work.baseHash ? { file: base.file, hash: work.baseHash } : null;
-      out.push({ name: n, hash, base: foundBase, t: ctimeMs });
-    } catch (error) { noted(error, 'reading a kept edit'); /* held, or gone meanwhile: the next update looks again */ }
+  const out = names.flatMap(({ name, work }) => {
+    const edit = readKeptEdit(folder, name, work, { now, defer, ext, copies });
+    return edit ? [edit] : [];
+  });
+  return out.sort((left, right) => left.t - right.t).map(({ t: _time, ...edit }) => edit);
+}
+
+function readKeptEdit(
+  folder: string, name: string, work: KeptWorkingFile,
+  { now, defer, ext, copies }: {
+    now: number; defer?: (delay: number) => void; ext: string; copies: Map<string, ArchiveCopy>;
+  },
+): (KeptEdit & { t: number }) | undefined {
+  try {
+    const file = path.join(folder, name);
+    const { ctimeMs } = fs.statSync(file);
+    if (work.kind === 'old' && now - ctimeMs < RETAINED_EDIT_AGE) {
+      defer?.(RETAINED_EDIT_AGE - (now - ctimeMs));
+      return undefined;
+    }
+    const bytes = fs.readFileSync(file);
+    if (!sameKind(ext, bytes)) return undefined;
+    const hash = sha256(bytes);
+    const base = work.kind === 'old' ? copies.get(work.archiveId) : undefined;
+    if (work.kind === 'old' && ownsArchivedEdit(copies, name, work, bytes.length, hash)) return undefined;
+    const foundBase = base && archiveHash(base) === work.baseHash ? { file: base.file, hash: work.baseHash } : null;
+    return { name, hash, base: foundBase, t: ctimeMs };
+  } catch (error) {
+    noted(error, 'reading a kept edit');
+    return undefined;
   }
-  return out.sort((x, y) => x.t - y.t).map(({ t: _, ...k }) => k);
 }
 
 /**

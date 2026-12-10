@@ -71,7 +71,9 @@ import { makePrivateFolder, makeStagingFolder } from './temporaryFile.mjs';
 import { attachmentNeedsWords, wordsIndexed } from './documentWordCoverage';
 import { roomCache, roomPath, shownFolder, ATTACHED } from './roomPath';
 import { insideRoot, physicalFolderRoot } from './insideRoot';
-import { checkFolderPaths, folderPlacement, isDir } from './folderPlacement';
+import {
+  checkFolderPaths, closedFolderReader, folderPlacement, isDir, NO_ENTRY,
+} from './folderPlacement';
 import { bringFile, type RoomCopyPort, type Tally } from './roomFileCopy';
 import { sameRoomAs, type RoomMatch } from './sameRoom';
 import { evenSample } from './evenSample';
@@ -136,6 +138,8 @@ export interface DocRecord extends DocPlace {
 export interface SendFailure { tries: number; at: string; error: string; service: string }
 export interface DocumentRelations {
   same: string[];
+  /** Include candidates shown for the rationale even if the reply did not name them. */
+  candidates?: string[];
   comparison?: { revised: string | null; original: string | null };
   reason: string;
 }
@@ -225,8 +229,6 @@ async function previewPdf(name: string, bytes: Uint8Array, convert?: Converter):
     fs.rmSync(work, { recursive: true, force: true });
   }
 }
-/** errors that say a folder may not be opened by this person: that folder's trouble, not the data room's */
-const NO_ENTRY = ['EACCES', 'EPERM'];
 /** each folder's names, kept for one pass over many places: a file where a folder was, a folder this person may not open, or one that could not be listed */
 type Lists = Map<string, string[] | 'file' | 'shut' | null>;
 /** errors that are one file's own trouble (it is locked, or may not be opened), not the data room's: as indexing takes them */
@@ -288,6 +290,17 @@ async function pdfFor(name: string, differs: boolean, make: () => Promise<string
   }
 }
 
+/** Sweep indexing files and retained source PDFs left by the previous session. */
+function prepareDocumentWork(workPath: DocumentsOptions['workPath']) {
+  if (!workPath) return { inbox: null, sourcePdfs: null };
+  const inbox = path.join(workPath, 'in');
+  const sourcePdfs = path.join(workPath, 'source-pdfs');
+  for (const directory of [inbox, sourcePdfs]) {
+    fs.rmSync(directory, { recursive: true, force: true });
+  }
+  return { inbox, sourcePdfs };
+}
+
 export function nodeDocuments(o: DocumentsOptions) {
   const clock = o.clock ?? (() => new Date().toISOString());
   const attachments = path.join(o.sharedPath, 'attachments');
@@ -329,12 +342,7 @@ export function nodeDocuments(o: DocumentsOptions) {
     converting = whenSettled(p);
     return p;
   };
-  // Sweep indexing files and retained source PDFs left by the previous session.
-  const inbox = o.workPath ? path.join(o.workPath, 'in') : null;
-  const sourcePdfs = o.workPath ? path.join(o.workPath, 'source-pdfs') : null;
-  for (const directory of [inbox, sourcePdfs]) {
-    if (directory) fs.rmSync(directory, { recursive: true, force: true });
-  }
+  const { inbox, sourcePdfs } = prepareDocumentWork(o.workPath);
   let asked = o.atOnce;
   if (asked === undefined) {
     try {
@@ -575,32 +583,8 @@ export function nodeDocuments(o: DocumentsOptions) {
   // ---- where a document is on this PC
   /** List each folder once while checking the closed parent of a data-room place. */
   function closedPlaceOnPc(dealId: string) {
-    const lists: Lists = new Map();
-    const names = (root: string, dir: string) => {
-      if (!lists.has(dir)) {
-        try {
-          lists.set(dir, fs.readdirSync(dir));
-        } catch (error) {
-          const code = (error as { code?: string })?.code ?? '';
-          lists.set(dir, dir !== root && NO_ENTRY.includes(code) ? 'shut' : null);
-        }
-      }
-      return lists.get(dir) ?? null;
-    };
-    return (place: DocPlace): string | null => {
-      const root = physicalFolderRoot(localOf(dealId, place.folder));
-      if (root === null) return null;
-      let dir = root;
-      const on: string[] = [];
-      for (const part of place.rel.split('/').slice(0, -1)) {
-        const listed = names(root, dir);
-        if (listed === 'shut') return on.join('/');
-        if (!Array.isArray(listed) || !listed.includes(part)) return null;
-        dir = path.join(dir, part);
-        on.push(part);
-      }
-      return names(root, dir) === 'shut' ? on.join('/') : null;
-    };
+    const closed = closedFolderReader();
+    return (place: DocPlace) => closed(localOf(dealId, place.folder), place.rel);
   }
 
   /** Find the closed folder when every data-room place of a document is behind one. */

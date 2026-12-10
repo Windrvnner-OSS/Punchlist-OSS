@@ -115,7 +115,7 @@ export interface AgentKit {
     chatEvidence?: boolean,
   ):
     Promise<{ files: string[]; preparation?: Preparation; listing: string; got: Sent[];
-      listedHandles?: string[]; comparisonNotices?: string[] }>;
+      comparisonNotices?: string[] }>;
   /** keep the citations that can be stood behind, renumbering the markers in the text */
   fit(
     text: string,

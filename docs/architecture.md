@@ -623,7 +623,7 @@ The code is in `src/backend/documents.ts`, `convert.ts`, `libreOfficeConverter.t
     scope.
   - `docs` and `status --deal` use the document read state independently of the latest check.
 - **Relation reads follow descriptions.** `documentNeighbours.ts` uses `MeaningSearch.rank` with the description
-  summary and keywords, or document words if there is no description text. It takes up to 10 nearest peers
+  summary and keywords, or document words if there is no description text. The nearest-peer count defaults to 10,
   with no score cutoff. Ties are by room path then ID. Keyword ranking covers unavailable meaning or an
   unembedded subject, or fills spare slots with unembedded peers. A rank failure is not an empty ranking.
   All visible peers sharing an exact parent are appended without duplicates or a folder cap.
@@ -888,7 +888,8 @@ A deal's checklist is made up of its own item records, linked to the findings an
   `logWrite` (`src/domain/logWrite.ts`) and the import's own row lookup, `matchQuestions` (`src/domain/qaMatch.ts`).
   It writes a copy with `editLog` (`src/backend/spreadsheets.ts`) and checks that only those cells changed.
   It archives the old version in the log folder's `Archive` subfolder and saves the copy over the log
-  (`src/backend/qaLogFolder.ts`). An edit saved just before an update moved the log is merged back cell by cell
+  (`src/backend/qaLogFolder.ts`). The file system's own case rules match `Archive`. Existing folders under
+  other names are not read or reused. An edit saved just before an update moved the log is merged back cell by cell
   (`mergeKept` in `src/domain/keptMerge.ts`), with its rows lined up by the same lookup.
   The linked-log lookup also recognizes the last-written wording and sender and the workbook's own row number. The
   update and `log` list unmatched workbook rows (excluding spacers) and matched rows with a status, priority, or

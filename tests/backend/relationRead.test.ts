@@ -3,13 +3,18 @@ import { expect, it } from 'vitest';
 import { control } from '../../src/control';
 import { ok } from '../../src/domain/result';
 import type { FailureLine } from '../../src/ports/failures';
+import { checkedRelations } from '../../src/backend/relationRead';
+import { draftOf, families } from '../../src/backend/families';
+import { relationPrompt } from '../../src/backend/fencedPrompts';
 import { tokensOf } from '../../src/backend/limits';
 import { currentStopSignal } from '../../src/backend/signInToken';
 import { stopCut } from '../../src/backend/stopCut';
 import { deferred } from '../fixtures/deferred';
 import { clock, keepLines, pc, tmp } from './docsKit';
-import { Mem, setup } from './aiKit';
+import { ask, Mem, sentNames, setup } from './aiKit';
 import { affectedAs, affectsShown, checkLines, deal, doc, itemsIn, OK, val } from './reviewKit';
+
+import { shownIn, subjectIn } from './relationReadFixture';
 
 const isRelation = (prompt: string) => prompt.startsWith('Judge document relations.');
 const none = { same: [], comparison: null, reason: 'Distinct documents.' };
@@ -69,11 +74,6 @@ it('replays a failure without erasing the prior proposal, then resets attempts o
   expect(replay.relationAttempt).toBeUndefined();
 });
 
-function shownIn(prompt: string): string[] {
-  const candidates = prompt.split('\nCandidates:\n')[1] ?? '';
-  return [...candidates.matchAll(/^BEGIN DOCUMENT TEXT (doc_\w+)$/gm)].map((match) => match[1]);
-}
-
 it.each(['input', 'output'])('fits all 500 candidates under the %s budget in stable batches', async (limit) => {
   const subject = doc(1, 'Subject.pdf', { summary: 'Comparison.' });
   const evidence = 'Complete candidate evidence. '.repeat(limit === 'input' ? 50 : 1);
@@ -109,6 +109,12 @@ it.each([
   ['malformed', 'not JSON'],
   ['unknown candidate', { ...none, same: ['doc_unknown'] }],
   ['duplicate comparison sides', { ...none, comparison: { revised: 'peer', original: 'peer' } }],
+  ['unknown comparison sides with a valid draft', {
+    ...none, same: ['peer'], comparison: { revised: 'unshown', original: null },
+  }],
+  ['duplicate comparison sides with a valid draft', {
+    ...none, same: ['peer'], comparison: { revised: 'peer', original: 'peer' },
+  }],
 ])('does not save a negative relation for a %s reply', async (_label, reply) => {
   const subject = doc(1, 'Subject.pdf', { summary: 'Prior description.' });
   const recs = { d1: [subject, doc(2, 'Peer.pdf', { docId: 'peer' })] };
@@ -378,4 +384,73 @@ it('waits for a usable base description even when description attempts are exhau
   await fixture.ai.described('d1');
   expect(recs.d1[0].relations).toEqual({ same: [], reason: none.reason });
   expect(fixture.describeCalls).toHaveLength(0);
+});
+
+it('tells the model to consider the folder path alongside document evidence', () => {
+  const prompt = relationPrompt('Subject evidence', ['Candidate evidence']);
+  expect(prompt).toMatch(/folder path.*file name.*dates.*description.*similar documents/i);
+  expect(prompt).toMatch(/different parties stay separate even when they share a template/i);
+  expect(prompt).toMatch(/reports for different periods are separate/i);
+  expect(prompt).toContain('Subject:\nSubject evidence');
+  expect(prompt).toContain('Candidates:\nCandidate evidence');
+});
+
+it.each([
+  ['empty input', ''],
+  ['malformed JSON', '{broken'],
+  ['unshown draft', { ...none, same: ['outside'] }],
+  ['non-string draft ID', { ...none, same: [3] }],
+  ['unshown comparison', { ...none, same: ['peer'], comparison: { revised: 'outside', original: null } }],
+  ['equal comparison sides', { ...none, same: ['peer'], comparison: { revised: 'peer', original: 'peer' } }],
+])('checkedRelations rejects %s', (_label, raw) => {
+  expect(checkedRelations(raw, new Set(['peer']))).toBeNull();
+});
+
+it('keeps only shown IDs and accepts an explicitly unknown comparison', () => {
+  const shown = new Set(['peer']);
+  const comparison = { revised: null, original: null };
+  expect(checkedRelations({ ...none, same: ['outside', 'peer', 'peer'], comparison }, shown)).toEqual({
+    same: ['peer'], comparison, reason: none.reason,
+  });
+  expect(checkedRelations({ ...none, comparison: { revised: 'peer', original: 'outside' } }, shown))
+    .toMatchObject({ comparison: { revised: 'peer', original: null } });
+});
+
+function agreementRoom() {
+  const folder = 'Supply agreements';
+  return ['A', 'B', 'C', 'D', 'E', 'F', 'G'].map((label, index) => {
+    const name = `${label}.pdf`;
+    return doc(index + 1, name, { rel: `${folder}/${name}`, summary: 'Supply agreement evidence' });
+  });
+}
+
+it('groups separate agreements in one folder and sends the comparison with its clean draft', async () => {
+  const records = agreementRoom();
+  const [first, middle, revised, earlierOther, laterOther, finalOther, comparison] = records;
+  const firstAgreement = [first, middle, revised].map(({ docId }) => docId);
+  const secondAgreement = [earlierOther, laterOther, finalOther].map(({ docId }) => docId);
+  const parent = new Map(records.map(({ docId }, index) => [docId, index < 3 ? firstAgreement : secondAgreement]));
+  const recs = { d1: records };
+  const fixture = setup((call) => {
+    const id = subjectIn(call.prompt);
+    expect(shownIn(call.prompt)).toEqual(records.map(({ docId }) => docId).filter((peer) => peer !== id));
+    if (id === comparison.docId) {
+      return { ...none, comparison: { revised: revised.docId, original: middle.docId } };
+    }
+    return { ...none, same: parent.get(id)!.filter((peer) => peer !== id) };
+  }, recs, {
+    describes: true, relate: true,
+    turn: () => ({ text: 'Read the evidence.', sources: [] }),
+  });
+  await deal(fixture.repo);
+  fixture.ai.describeSoon('d1', records.map(({ docId }) => docId));
+  await fixture.ai.described('d1');
+
+  const groups = families(recs.d1.map((record) => draftOf(record)));
+  expect(groups.map(({ drafts }) => drafts.map(({ docId }) => docId))).toEqual([firstAgreement, secondAgreement]);
+  expect(recs.d1[0].relations?.candidates).toEqual(records.slice(1).map(({ docId }) => docId));
+  val(await fixture.ai.answer(ask('Read the comparison', {
+    attachments: [{ doc: comparison.name, docId: comparison.docId }],
+  })));
+  expect(sentNames(fixture.turns.at(-1)!)).toEqual([revised.name, comparison.name]);
 });

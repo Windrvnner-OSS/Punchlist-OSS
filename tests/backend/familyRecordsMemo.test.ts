@@ -175,7 +175,10 @@ it('refreshes a listed relation reason when only the reason changes', async () =
 });
 
 it('withholds a rationale when a non-family candidate is closed', () => {
-  const firstRecord = { ...first, relations: { same: ['two'], reason: 'Both revise the terms in the closed file' } };
+  const firstRecord = {
+    ...first,
+    relations: { same: ['two'], candidates: ['two', 'closed'], reason: 'The closed file supports this link' },
+  };
   const closedRecord = { ...second, docId: 'closed', stated: { date: { page: 1, quote: 'Restricted date' } } };
   const records = [firstRecord, second, closedRecord];
   const grouped = searchMemo().groupedFamilies('deal', records, []);
@@ -185,6 +188,8 @@ it('withholds a rationale when a non-family candidate is closed', () => {
     familyListing(grouped.families, byId, { closed, room: 'Attachments', placeOf: () => undefined });
   const closed = new Map([['closed', 'Restricted']]);
   expect(listing(closed)[0].drafts[0].clues).not.toContainEqual(reason);
+  expect(listing(new Map([['elsewhere', 'Other folder']]))[0].drafts[0].clues).toContainEqual(reason);
+  expect(listing(new Map([['two', 'Restricted']]))[0].drafts[0].clues).not.toContainEqual(reason);
   expect(listing(new Map())[0].drafts[0].clues).toContainEqual(reason);
 });
 

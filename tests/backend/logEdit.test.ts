@@ -382,8 +382,10 @@ describe.skipIf(!has)('updating a log where it is', () => {
       status: 'written', archive: 'Lender A Q&A 2026-11-15 1612.xlsx',
       stamp: sha256(fs.readFileSync(path.join(folder, at.file))),
     } });
-    expect(fs.readdirSync(folder).sort()).toEqual(['Archive', 'Lender A Q&A.xlsx', 'Old versions']);   // a folder named by words is not an archive
-    expect(fs.readFileSync(path.join(folder, 'Archive', 'Lender A Q&A 2026-11-15 1612.xlsx')).equals(before)).toBe(true);
+    expect(fs.readdirSync(folder).sort()).toEqual(['Archive', 'Lender A Q&A.xlsx', 'Old versions']);
+    expect(fs.readdirSync(path.join(folder, 'Old versions'))).toEqual([]);
+    const archived = path.join(folder, 'Archive', 'Lender A Q&A 2026-11-15 1612.xlsx');
+    expect(fs.readFileSync(archived)).toEqual(before);
     const [log] = await lo.sheets!(path.join(folder, at.file));
     expect(log.grid[4]).toEqual(['2', 'Who is the EPC contractor?', 'Fabrikam', 'Open']);
     // a save from what was read before someone else's save writes nothing

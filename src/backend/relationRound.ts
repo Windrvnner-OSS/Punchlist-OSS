@@ -31,52 +31,68 @@ function state(record: DocRecord): string {
   return JSON.stringify([record.hash, record.relations, record.relationAttempt, record.relationRound]);
 }
 
+function recordMiss(
+  port: RelationPort, dealId: string, before: DocRecord, error: unknown, canWrite: () => boolean, ids: string[],
+): boolean {
+  if (port.stoppedError(error)) throw error;
+  port.failure(before.docId, error);
+  if (port.unreachable(error)) throw error;
+  if (!canWrite()) return false;
+  port.missed(dealId, before.docId, before.relations?.comparison?.revised === null ? ids : undefined);
+  return true;
+}
+
+async function readClaimed(
+  port: RelationPort, dealId: string, before: DocRecord, ids: string[], canWrite: () => boolean,
+) {
+  if (!canWrite()) return false;
+  let proposal: DocumentRelations | undefined;
+  try {
+    proposal = await port.read(dealId, before);
+  } catch (error) {
+    return recordMiss(port, dealId, before, error, canWrite, ids);
+  }
+  if (!proposal || !canWrite()) return false;
+  port.relate(dealId, before.docId, proposal, proposal.comparison?.revised === null ? ids : undefined);
+  return true;
+}
+
 export function relationRounds(port: RelationPort) {
   const pending = new Map<string, Set<string>>();
+
+  function rememberPending(dealId: string, records: DocRecord[], requested: string[]) {
+    const ids = new Set(records.map(({ docId }) => docId));
+    const deferred = pending.get(dealId) ?? new Set<string>();
+    pending.set(dealId, deferred);
+    for (const id of deferred) {
+      if (!ids.has(id)) deferred.delete(id);
+    }
+    const wanted = new Set(requested);
+    for (const record of records) {
+      if (record.relations) deferred.delete(record.docId);
+      else if (wanted.has(record.docId) && record.summary !== undefined) deferred.add(record.docId);
+    }
+    return { deferred, mark: [...ids].sort() };
+  }
 
   async function readOne(dealId: string, before: DocRecord, ids: string[]) {
     const id = before.docId;
     const expected = state(before);
-    const unchanged = () => {
+    const canWrite = () => {
+      if (port.stopped()) return false;
       const current = port.records(dealId).find(({ docId }) => docId === id);
-      return current && state(current) === expected;
+      return !!current && state(current) === expected;
     };
     let settled = false;
     await port.claimed(dealId, id, async () => {
-      if (port.stopped() || !unchanged()) return;
-      let proposal: DocumentRelations | undefined;
-      try {
-        proposal = await port.read(dealId, before);
-      } catch (error) {
-        if (port.stoppedError(error)) throw error;
-        port.failure(id, error);
-        if (port.unreachable(error)) throw error;
-        if (unchanged() && !port.stopped()) {
-          port.missed(dealId, id, before.relations?.comparison?.revised === null ? ids : undefined);
-          settled = true;
-        }
-        return;
-      }
-      if (proposal && unchanged() && !port.stopped()) {
-        port.relate(dealId, id, proposal, proposal.comparison?.revised === null ? ids : undefined);
-        settled = true;
-      }
+      settled = await readClaimed(port, dealId, before, ids, canWrite);
     });
     return settled;
   }
 
   async function round(dealId: string, requested: string[], retried: Set<string>, admitOnly: boolean) {
     const records = port.records(dealId);
-    const ids = new Set(records.map(({ docId }) => docId));
-    const mark = [...ids].sort();
-    const deferred = pending.get(dealId) ?? new Set<string>();
-    pending.set(dealId, deferred);
-    const wanted = new Set(requested);
-    for (const id of deferred) if (!ids.has(id)) deferred.delete(id);
-    for (const record of records) {
-      if (record.relations) deferred.delete(record.docId);
-      else if (wanted.has(record.docId) && record.summary !== undefined) deferred.add(record.docId);
-    }
+    const { deferred, mark } = rememberPending(dealId, records, requested);
     if (admitOnly) return;
     for (const record of records) {
       if (port.stopped()) break;

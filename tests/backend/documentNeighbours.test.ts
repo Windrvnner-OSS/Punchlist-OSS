@@ -4,7 +4,10 @@ import type { MeaningSearch } from '../../src/backend/meaningSearch';
 import { ATTACHED } from '../../src/backend/roomPath';
 import type { MeaningModel } from '../../src/domain/meaningSearch';
 import { fail, ok } from '../../src/domain/result';
-import { setup } from './aiKit';
+import type { AiDocs } from '../../src/backend/ai';
+import { documentNeighbours, neighbourRecords } from '../../src/backend/documentNeighbours';
+import { shownPath } from '../../src/backend/roomPath';
+import { distinctWordOverlap, searchTerms } from '../../src/domain/words';
 
 function record(docId: string, rel = docId, details: Partial<DocRecord> = {}): DocRecord {
   return { docId, rel, folder: '/room', name: rel.split('/').at(-1)!, hash: docId, size: 1, ...details };
@@ -21,20 +24,26 @@ function ranking(
   });
 }
 
-function meaningStandIn(rank: MeaningSearch['rank']): MeaningSearch {
-  return {
-    rank,
-    needs: async () => false,
-    put: async () => {},
-    cover: async () => {},
-    endIngestion: async () => {},
-    close: async () => {},
-  };
+function forDocs(docs: AiDocs, rank?: MeaningSearch['rank']) {
+  return documentNeighbours({
+    records: (dealId) => neighbourRecords(docs, dealId),
+    pathOf: () => (rec) => shownPath(rec, 'Attachments'),
+    meaning: rank && { rank },
+    keywordScores: (_dealId, query, peers) => {
+      const terms = new Set(searchTerms(query));
+      return new Map(peers.map(({ docId, words }) => [docId, distinctWordOverlap(terms, new Set(words))]));
+    },
+  });
 }
 
 function room(records: DocRecord[], rank?: MeaningSearch['rank']) {
-  const roster = { deal: records, other: [record('foreign')] };
-  return { ...setup(() => ({}), roster, { meaning: rank && meaningStandIn(rank) }), roster };
+  const roster: Record<string, DocRecord[]> = { deal: records, other: [record('foreign')] };
+  const docs: AiDocs = {
+    attachedRoom: () => 'Attachments',
+    wanted: async () => [],
+    records: (dealId) => roster[dealId] ?? [],
+  };
+  return { ai: forDocs(docs, rank), roster };
 }
 
 it('ranks across folders by cosine, then room path and ID, keeping negative scores and excluding self', async () => {
@@ -144,19 +153,16 @@ it('rereads scope and visibility after ranking and excludes subjects outside the
   const subject = record('subject', 'subject', { summary: 'Terms' });
   const records = [subject, record('gone'), record('closed'), record('remaining'), record('unsighted')];
   const ranked = ranking([['subject', 1], ['gone', 0.9], ['closed', 0.8], ['remaining', 0.7]]);
-  const { ai } = setup(() => ({}), {}, {
-    docs: {
-      attachedRoom: () => 'Attachments',
-      wanted: async () => [],
-      records: (id) => id === 'deal' ? records : [],
-      sightedForModel: (_id, ids) => new Set(ids.filter((docId) => docId !== 'unsighted')),
-      closedPlaceOnPc: () => ({ rel }) => rel === 'closed' ? 'closed folder' : null,
-    },
-    meaning: meaningStandIn(async (dealId, query, ids) => {
-      expect(ids).toEqual(['subject', 'gone', 'remaining']);
-      records.splice(1, 1);
-      return ranked(dealId, query, ids);
-    }),
+  const ai = forDocs({
+    attachedRoom: () => 'Attachments',
+    wanted: async () => [],
+    records: (id) => id === 'deal' ? records : [],
+    sightedForModel: (_id, ids) => new Set(ids.filter((docId) => docId !== 'unsighted')),
+    closedPlaceOnPc: () => ({ rel }) => rel === 'closed' ? 'closed folder' : null,
+  }, async (dealId, query, ids) => {
+    expect(ids).toEqual(['subject', 'gone', 'remaining']);
+    records.splice(1, 1);
+    return ranked(dealId, query, ids);
   });
   expect(await ai.candidatesOf('deal', subject, 1)).toEqual(['remaining']);
   expect(await ai.candidatesOf('other', subject, 10)).toEqual([]);
@@ -195,13 +201,11 @@ it('keeps an attached copy eligible when its data-room copy is shut', async () =
   const subject = record('subject', 'deal/install/subject', { folder: ATTACHED });
   const attached = { folder: ATTACHED, rel: 'deal/install/peer', name: 'peer' };
   const peer = record('peer', 'closed/peer', { copies: [attached] });
-  const { ai } = setup(() => ({}), {}, {
-    docs: {
-      attachedRoom: () => 'Attachments',
-      wanted: async () => [],
-      records: () => [subject, peer],
-      closedPlaceOnPc: () => ({ rel }) => rel.startsWith('closed/') ? 'closed' : null,
-    },
+  const ai = forDocs({
+    attachedRoom: () => 'Attachments',
+    wanted: async () => [],
+    records: () => [subject, peer],
+    closedPlaceOnPc: () => ({ rel }) => rel.startsWith('closed/') ? 'closed' : null,
   });
   expect(await ai.candidatesOf('deal', subject, 0)).toEqual(['peer']);
 });
@@ -210,13 +214,11 @@ it('collects a peer through its retained place after its primary folder leaves t
   const subject = record('subject', 'drafts/subject');
   const retained = { folder: '/room', rel: 'drafts/peer', name: 'peer' };
   const peer = record('peer', 'removed/peer', { folder: '/removed', copies: [retained] });
-  const { ai } = setup(() => ({}), {}, {
-    docs: {
-      attachedRoom: () => 'Attachments',
-      wanted: async () => [],
-      records: () => [subject, peer],
-      placesOnDeal: () => (record) => record.docId === 'peer' ? [retained] : [record],
-    },
+  const ai = forDocs({
+    attachedRoom: () => 'Attachments',
+    wanted: async () => [],
+    records: () => [subject, peer],
+    placesOnDeal: () => (record) => record.docId === 'peer' ? [retained] : [record],
   });
   expect(await ai.candidatesOf('deal', subject, 0)).toEqual(['peer']);
 });
@@ -225,14 +227,12 @@ it('checks closed folders using only the deal’s retained places', async () => 
   const subject = record('subject', 'subject');
   const retained = { folder: '/room', rel: 'closed/peer', name: 'peer' };
   const peer = record('peer', 'open/peer', { folder: '/removed', copies: [retained] });
-  const { ai } = setup(() => ({}), {}, {
-    docs: {
-      attachedRoom: () => 'Attachments',
-      wanted: async () => [],
-      records: () => [subject, peer],
-      placesOnDeal: () => (record) => record.docId === 'peer' ? [retained] : [record],
-      closedPlaceOnPc: () => ({ rel }) => rel.startsWith('closed/') ? 'closed' : null,
-    },
+  const ai = forDocs({
+    attachedRoom: () => 'Attachments',
+    wanted: async () => [],
+    records: () => [subject, peer],
+    placesOnDeal: () => (record) => record.docId === 'peer' ? [retained] : [record],
+    closedPlaceOnPc: () => ({ rel }) => rel.startsWith('closed/') ? 'closed' : null,
   });
   expect(await ai.neighboursOf('deal', subject, 10)).toEqual([]);
 });
@@ -242,14 +242,12 @@ it('does not use closed copies as a shared parent when both documents also have 
   const peerOpen = { folder: '/room', rel: 'second/peer', name: 'peer' };
   const subject = record('subject', 'closed/subject', { copies: [subjectOpen] });
   const peer = record('peer', 'closed/peer', { copies: [peerOpen] });
-  const { ai } = setup(() => ({}), {}, {
-    docs: {
-      attachedRoom: () => 'Attachments',
-      wanted: async () => [],
-      records: () => [subject, peer],
-      placesOnDeal: () => (record) => [record, ...(record.copies ?? [])],
-      closedPlaceOnPc: () => ({ rel }) => rel.startsWith('closed/') ? 'closed' : null,
-    },
+  const ai = forDocs({
+    attachedRoom: () => 'Attachments',
+    wanted: async () => [],
+    records: () => [subject, peer],
+    placesOnDeal: () => (record) => [record, ...(record.copies ?? [])],
+    closedPlaceOnPc: () => ({ rel }) => rel.startsWith('closed/') ? 'closed' : null,
   });
   expect(await ai.candidatesOf('deal', subject, 0)).toEqual([]);
 });

@@ -70,7 +70,7 @@ export function modelDocumentListing(port: ListingPort) {
     }
     const listing = [...out.lines, ...comparisonNotices].join('\n');
     const preparation = prepareSources(out.sources, listing);
-    return { files: out.files, preparation, listing, got: out.got, listedHandles: [], comparisonNotices };
+    return { files: out.files, preparation, listing, got: out.got, comparisonNotices };
   };
 }
 

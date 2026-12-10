@@ -242,13 +242,13 @@ class Answering {
   private async reply(turnNumber: number, last: boolean, share: ChangeShare): Promise<Record<string, unknown> | null> {
     const { kit, question, run } = this;
     const selected = run.whole;
-    const { files, preparation = prepareSources([]), listing, got, listedHandles } =
+    const { files, preparation = prepareSources([]), listing, got } =
       await kit.send(selected, run.spansDeals, share, (doc) => run.retryPath(doc), question.model, true)
         .catch((error) => {
           run.discardPendingReads();
           throw error;
         });
-    run.noteListing(listing, listedHandles);
+    run.noteListing(listing);
     // a document that cannot be opened on this PC was not read
     run.confirmRead(got);
     const turn = this.turnOf(turnNumber, last, files, listing, preparation);
