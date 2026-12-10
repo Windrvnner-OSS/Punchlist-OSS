@@ -2640,8 +2640,8 @@ export function nodeAi(o: AiOptions) {
   }
 
   /**
-   * Check items against the sent documents, retaining rows held by live source loss.
-   * The reply carries read IDs in `docs` and items unfinished by a cutoff in `cut`.
+   * Keep rows held by live loss. Otherwise return null when no documents reach the store. Throw on service failure.
+   * The reply has read IDs in `docs` and cutoff items in `cut`. With `redo`, send first-reply defects with each item.
    */
   async function check(
     items: ChecklistItem[], sent: Sent[], how: CheckHow,
@@ -3947,6 +3947,7 @@ export function nodeAi(o: AiOptions) {
       const places = result === 'ok' ? more.where ?? [] : [];
       const where = places.flatMap((x) => (x.docId ? [{ docId: x.docId, loc: x.loc, ...quoteFields(x) }] : []));
       const trail = trailOf.get(it.id)?.length ? { trail: trailOf.get(it.id)! } : {};
+      // Preparation rewords rows without reading them this run, so no upload or oversized notices apply.
       const losses = more.rewordOnly ? undefined : sourceLosses();
       const notices = uploadNotices(losses, dealId, planned.get(it.id) ?? new Set<string>());
       if (losses) notices.push(...oversizedNotices(losses, dealId, it.id, readFor.get(it.id)));
@@ -4427,7 +4428,6 @@ export function nodeAi(o: AiOptions) {
       const l = latest.get(it.id);
       return !!l && l.text === it.text && l.result !== 'unsettled' && !hasFinding(it) && l.run !== run;
     };
-    // Keep the finding and record the new wording without reading evidence.
     const reworded = () => list.filter((it) => owned(it) && latest.get(it.id)!.text !== it.text);
     const renote = async (it: ChecklistItem) => {
       const line = latest.get(it.id)!;
