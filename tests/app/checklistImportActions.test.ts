@@ -1,6 +1,7 @@
 // @vitest-environment node
 // Previewing and applying a checklist list import are actions: the preview writes nothing, the apply brings the list
 // in and reports what it wrote (#1627).
+import { expectOk } from '../expectOk';
 import { describe, expect, it, vi } from 'vitest';
 import {
   ApplyChecklistImport, PreviewChecklistImport, UndoChecklistImport,
@@ -114,7 +115,7 @@ describe('the checklist import actions on a general list of 300 items and 3 deal
     expect(applied.value).toMatchObject({ items: kept * DEALS.length, deals: DEALS.length, missed: [] });
     expect(generalItems(app.store)).toHaveLength(kept);
     expect(dealItems(app.store)).toHaveLength(kept * DEALS.length);
-    expect((await UndoChecklistImport.run(app.store, { handle: applied.value.handle })).ok).toBe(true);
+    expectOk(await UndoChecklistImport.run(app.store, { handle: applied.value.handle }));
     expect(firmOf(app.store.get().firmList).lists).toEqual([]);
     expect(dealItems(app.store)).toEqual([]);
   });
@@ -123,7 +124,7 @@ describe('the checklist import actions on a general list of 300 items and 3 deal
     const app = await firmApp();
     const preview = await previewed(app);
     const input = ApplyChecklistImport.input.parse({ ...preview, remove: repeated, useReword: [REWORDS[0].at] });
-    expect((await ApplyChecklistImport.run(app.store, input)).ok).toBe(true);
+    expectOk(await ApplyChecklistImport.run(app.store, input));
     expect(generalItems(app.store)[1]).toMatchObject({
       text: REWORDS[0].text, was: 'Provide the executed agreement for item 1',
     });
@@ -133,7 +134,7 @@ describe('the checklist import actions on a general list of 300 items and 3 deal
     const app = await firmApp();
     const first = await previewed(app);
     const input = ApplyChecklistImport.input.parse({ ...first, remove: repeated });
-    expect((await ApplyChecklistImport.run(app.store, input)).ok).toBe(true);
+    expectOk(await ApplyChecklistImport.run(app.store, input));
     const before = operations(app.store);
     const repeat = await ApplyChecklistImport.run(app.store, input);
     expect(repeat.ok ? null : repeat.error.message).toBe(LIST_CHANGED_SINCE_REVIEW);
@@ -148,7 +149,7 @@ describe('the checklist import actions on a general list of 300 items and 3 deal
     const preview = await previewed(app);
     const items = [{ text: 'Insurance is in place' }];
     const other = { layer: 'broad' as const, name: '', items, file: '', fileDate: '' };
-    expect((await bringIn(app.store, other)).ok).toBe(true);
+    expectOk(await bringIn(app.store, other));
     const before = operations(app.store);
     const applied = await ApplyChecklistImport.run(app.store, ApplyChecklistImport.input.parse(preview));
     expect(applied.ok ? null : applied.error.message).toBe(LIST_CHANGED_SINCE_REVIEW);
@@ -159,14 +160,14 @@ describe('the checklist import actions on a general list of 300 items and 3 deal
     const app = await firmApp();
     const general = { layer: 'broad' as const, name: '', file: '', fileDate: '' };
     const held = [{ text: 'Provide the executed agreement for item 3' }];
-    expect((await bringIn(app.store, { ...general, items: held })).ok).toBe(true);
+    expectOk(await bringIn(app.store, { ...general, items: held }));
     const run = await PreviewChecklistImport.run(app.store, { layer: 'sector', name: 'Solar', text: app.text });
     if (!run.ok) throw new Error(run.error.message);
     const preview = run.value;
     expect(preview.duplicates.filter((pair) => pair.inAgainst).map(({ a }) => a)).toEqual([3, ITEMS - REPEATS + 3]);
     expect(preview.generalTexts).toEqual([held[0].text]);
     expect(preview.revisions.general).toBe(app.store.get().firmList[listId('broad', '')]!.rev);
-    expect((await bringIn(app.store, { ...general, items: [{ text: 'Insurance is in place' }] })).ok).toBe(true);
+    expectOk(await bringIn(app.store, { ...general, items: [{ text: 'Insurance is in place' }] }));
     const applied = await ApplyChecklistImport.run(app.store, ApplyChecklistImport.input.parse(preview));
     expect(applied.ok ? null : applied.error.message).toBe(LIST_CHANGED_SINCE_REVIEW);
   });
@@ -210,7 +211,7 @@ describe('the checklist import preview against what the firm holds and what the 
   it('names the list it replaces and the revision it was previewed against', async () => {
     const app = await firmApp();
     const held = [{ text: 'Insurance is in place' }, { text: 'The model is audited' }];
-    expect((await bringIn(app.store, { layer: 'broad', name: '', items: held, file: '', fileDate: '' })).ok).toBe(true);
+    expectOk(await bringIn(app.store, { layer: 'broad', name: '', items: held, file: '', fileDate: '' }));
     const preview = await previewed(app);
     const { rev } = app.store.get().firmList[listId('broad', '')]!;
     expect(preview.target).toEqual({ id: listId('broad', ''), replaces: held.length });
@@ -324,7 +325,7 @@ describe('the checklist import undo on a general list of 300 items and 3 deals',
     const { handle } = await applied(app);
     const items = [{ text: 'Insurance is in place' }];
     const other = { layer: 'broad' as const, name: '', items, file: '', fileDate: '' };
-    expect((await bringIn(app.store, other)).ok).toBe(true);
+    expectOk(await bringIn(app.store, other));
     const before = operations(app.store);
     const undone = await UndoChecklistImport.run(app.store, { handle });
     expect(refusal(undone)).toEqual(
@@ -338,7 +339,7 @@ describe('the checklist import undo on a general list of 300 items and 3 deals',
     const { handle } = await applied(app);
     const changed = Object.values(app.store.get().deals)[0];
     const item = Object.values(app.store.get().items).find((held) => held.dealId === changed.id)!;
-    expect((await app.store.dispatch(SetItemsOff, { dealId: changed.id, off: [item.id] })).ok).toBe(true);
+    expectOk(await app.store.dispatch(SetItemsOff, { dealId: changed.id, off: [item.id] }));
     const undone = await UndoChecklistImport.run(app.store, { handle });
     expect(undone).toMatchObject({ ok: true, value: {
       reverted: { count: (ITEMS - REPEATS) * (DEALS.length - 1) + 1 }, left: [changed.name],
@@ -391,7 +392,7 @@ it('reviews selected omissions before applying a checklist', async () => {
   app.store.services.ai.reword = wording;
   const held = { text: 'Confirm satisfaction of closing condition 3', was: fixture.explicit[2] };
   const original = { layer: 'broad' as const, name: '', file: '', fileDate: '', items: [held] };
-  expect((await bringIn(app.store, original)).ok).toBe(true);
+  expectOk(await bringIn(app.store, original));
   const activeBefore = dealItems(app.store).map(({ id, text, from }) => ({ id, text, from }));
   const readingResult = await ReadChecklistImport.run(app.store, { text: fixture.text });
   if (!readingResult.ok) throw new Error(readingResult.error.message);
@@ -443,7 +444,7 @@ it('captures General revisions for removals of General matches', async () => {
   const app = await firmApp();
   const held = { layer: 'broad' as const, name: '', file: '', fileDate: '' };
   const item = { text: 'Provide the executed agreement for item 3' };
-  expect((await bringIn(app.store, { ...held, items: [item] })).ok).toBe(true);
+  expectOk(await bringIn(app.store, { ...held, items: [item] }));
   const captured = await ReadChecklistImport.run(app.store, { text: app.text });
   if (!captured.ok) throw new Error(captured.error.message);
   const input = {
@@ -456,7 +457,7 @@ it('captures General revisions for removals of General matches', async () => {
     a: 3, b: 0, inAgainst: true, why: 'Worded the same as in the general list',
   });
   expect(reviewed.revisions).toEqual({ destination: null, general: app.store.get().firmList[listId('broad', '')].rev });
-  expect((await bringIn(app.store, { ...held, items: [{ text: 'Confirm the insurance coverage' }] })).ok).toBe(true);
+  expectOk(await bringIn(app.store, { ...held, items: [{ text: 'Confirm the insurance coverage' }] }));
   const before = operations(app.store);
   const apply = { ...reviewed, items: reviewed.review.items, remove: [3] };
   expect(refusal(await ApplyChecklistImport.run(app.store, apply))?.message).toBe(LIST_CHANGED_SINCE_REVIEW);
@@ -465,7 +466,7 @@ it('captures General revisions for removals of General matches', async () => {
   expect(again.ok && again.value.revisions).toEqual({ destination: null });
   if (!again.ok) throw new Error(again.error.message);
   const sector = { ...held, layer: input.layer, name: input.name, items: [item] };
-  expect((await bringIn(app.store, sector)).ok).toBe(true);
+  expectOk(await bringIn(app.store, sector));
   const stale = { ...again.value, items: again.value.review.items };
   const written = operations(app.store);
   expect(refusal(await ApplyChecklistImport.run(app.store, stale))?.message).toBe(LIST_CHANGED_SINCE_REVIEW);
