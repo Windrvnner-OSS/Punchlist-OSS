@@ -9,7 +9,9 @@ import { CUT_BEFORE_IT, CUT_ON_IT, type ChangeShare } from './limits';
 import type { PieceFacts, RoundState } from './rounds';
 import { inParts, type PartsDone } from './parts';
 import { checklistRefusal, checklistRun } from './checklistRunState';
-import { orderedUnitKey, recordOversizedUnit, unitRefusals } from './checklistLosses';
+import {
+  orderedUnitKey, recordOversizedUnit, recordPooledRefusal, unitRefusals, type SourceLossLedger,
+} from './checklistLosses';
 import { isGenericRefusal } from './modelError';
 import { causeOf, unreachable } from './aiFailure';
 import { firstEvidenceBatch } from './comparisonEvidence';
@@ -345,6 +347,16 @@ type HandfulRead = Pick<HandfulCarry, 'planned' | 'earlier' | 'explicit'> & {
   keepRefusal: (error: unknown, what?: string) => void;
 };
 
+function keepOversizedNotice(
+  ledger: SourceLossLedger, unit: Batch, error: Error, active: ChecklistItem[], read: HandfulRead,
+) {
+  recordOversizedUnit(unit, error, ledger);
+  const { rec, dealId } = unit.recs.at(-1)!;
+  if (!read.explicit && !active.some(({ id }) => read.planned.get(id)?.has(rec.docId))) {
+    recordPooledRefusal(ledger, dealId, active.map(({ id }) => id), error);
+  }
+}
+
 async function readChecklistPart(
   todo: ChecklistItem[], batch: Batch, read: HandfulRead,
   out: Map<string, Seen>, open: Map<string, Extract<Seen, { kind: 'none' }>>, failed: Map<string, Error>,
@@ -356,12 +368,12 @@ async function readChecklistPart(
   const completedOnStop = new Map<ChecklistItem, Seen>();
   const carry: HandfulCarry = {
     ...read, failed, completedOnStop,
-    oversized: (unit, error) => {
+    oversized: (unit, error, active) => {
       const model = (error as { model?: string }).model ?? read.model;
       const refused = refusals.get(model) ?? new Map<string, Error>();
       refused.set(orderedUnitKey(unit.recs), error);
       refusals.set(model, refused);
-      if (ledger) recordOversizedUnit(unit, error, ledger);
+      if (ledger) keepOversizedNotice(ledger, unit, error, active, read);
       read.keepRefusal(error);
       room.docs = Infinity;
     },

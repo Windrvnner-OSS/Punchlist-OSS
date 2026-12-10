@@ -3948,8 +3948,10 @@ export function nodeAi(o: AiOptions) {
       const trail = trailOf.get(it.id)?.length ? { trail: trailOf.get(it.id)! } : {};
       const losses = checklistRun.getStore()?.losses;
       const chosen = planned.get(it.id) ?? new Set<string>();
-      const notices = [...uploadNotices(losses, dealId, chosen), ...oversizedNotices(losses, dealId, chosen)];
-      const why = [more.why, departedOwn.get(it.id)?.notice, ...notices].filter(Boolean).join(' ');
+      const notices = [
+        ...uploadNotices(losses, dealId, chosen), ...oversizedNotices(losses, dealId, chosen, it.id),
+      ];
+      const why = [...new Set([more.why, departedOwn.get(it.id)?.notice, ...notices])].filter(Boolean).join(' ');
       const line = {
         item: it.id,
         text: it.text,

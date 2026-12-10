@@ -1,5 +1,7 @@
 import { expect, it } from 'vitest';
 import type { ChecklistItem } from '../../src/backend/ai';
+import { oversizedNotices, type SourceLossLedger } from '../../src/backend/checklistLosses';
+import { checklistRun } from '../../src/backend/checklistRunState';
 import { tooLong } from '../../src/backend/limits';
 import { readChecklistHandfuls } from '../../src/backend/ownReads';
 import { doc } from './reviewKit';
@@ -23,4 +25,11 @@ function refuseCandidate(planned: ReadonlyMap<string, ReadonlySet<string>>) {
 it('retains the provider error on an unsettled pooled row', async () => {
   const replies = await refuseCandidate(new Map([[row.id, new Set([candidate.docId])]]));
   expect(replies.get(row.id)).toMatchObject({ kind: 'weak', last: true, reason });
+});
+
+it('keeps an unplanned refusal visible to the rows that were sent the candidate', async () => {
+  const losses: SourceLossLedger = new Map();
+  await checklistRun.run({ losses, keep: () => {} }, () => refuseCandidate(new Map()));
+  expect(oversizedNotices(losses, 'd1', new Set(), row.id)).toEqual([reason]);
+  expect(oversizedNotices(losses, 'd1', new Set(), 'another-row')).toEqual([]);
 });
