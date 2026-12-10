@@ -1,7 +1,8 @@
 // @vitest-environment node
 import { expect, it, vi } from 'vitest';
+import * as dispatch from '../../src/backend/checklistDispatch';
 import { dispatchChecklistRows } from '../../src/backend/checklistDispatch';
-import { uploadNotices, type SourceLossLedger } from '../../src/backend/checklistLosses';
+import { excludedSources, recordLiveLoss, uploadNotices, type SourceLossLedger } from '../../src/backend/checklistLosses';
 import { causeOf } from '../../src/backend/aiFailure';
 import { checklistRun } from '../../src/backend/checklistRunState';
 import { createListedSend } from '../../src/backend/listedSend';
@@ -16,7 +17,7 @@ import { StandInService } from '../../src/backend/service';
 import { Mem, memRepo } from '../adapters/memRepo';
 import { pc, val } from './docsKit';
 import { roomAtScale } from './presenceRoom';
-import { deal, itemsIn, seedCheckBaseline } from './reviewKit';
+import { checkLines, deal, itemsIn, seedCheckBaseline } from './reviewKit';
 
 const cutoff = vi.hoisted(() => ({ stuckParts: 3 }));
 vi.mock('../../src/control', async (original) => {
@@ -289,4 +290,92 @@ it('isolates a lost chosen key before asking an independent owner', async () => 
   });
   expect(confirmed).toEqual([[lost.docId, surviving.docId], [surviving.docId]]);
   expect(seen?.get('surviving')).toEqual({ kind: 'none', need: 'Signed terms' });
+});
+
+it('does not exclude a live-only source as an upload failure', () => {
+  const ledger: SourceLossLedger = new Map();
+  const key = sourceKey('d1', 'live');
+  recordLiveLoss(ledger, key, 'Agreement.pdf left this deal.');
+  const excluded = excludedSources(ledger, [key]);
+  expect(excluded.has(key)).toBe(false);
+  expect(excluded.get(key)).toBeUndefined();
+  expect([...excluded.keys()]).toEqual([]);
+});
+
+it('records a recurring live loss once per exact reason', () => {
+  const ledger: SourceLossLedger = new Map();
+  const key = sourceKey('d1', 'live');
+  recordLiveLoss(ledger, key, 'Agreement.pdf left this deal.');
+  recordLiveLoss(ledger, key, 'Agreement.pdf left this deal.');
+  recordLiveLoss(ledger, key, 'Agreement.pdf is unreadable.');
+  expect(uploadNotices(ledger, 'd1', new Set(['live']))).toEqual([
+    'Agreement.pdf left this deal.', 'Agreement.pdf is unreadable.',
+  ]);
+});
+
+async function checklistRetryAfterLiveLoss(names: string[], carriedOnly = false) {
+  const { root, records } = roomAtScale(names, names.length);
+  const [lost, survivor] = records;
+  const shared = new Mem();
+  const item = { id: 'terms', text: 'Confirm the terms' };
+  seedCheckBaseline(shared, [item], () => records);
+  const reason = `${lost.name}: The pages could not  be read.\nCopy unavailable.`;
+  const calls: boolean[] = [];
+  let loseOnConfirm = false;
+  const service = new StandInService((call) => {
+    const rows = itemsIn(call);
+    if (!rows.length) return '{}';
+    const sentLost = call.files.some(({ name }) => name.endsWith(lost.name));
+    calls.push(sentLost);
+    const cited = sentLost ? lost : survivor;
+    return JSON.stringify({ items: rows.map(({ tag }) => ({
+      id: tag, result: 'ok', where: [{ doc: cited.docId, page: 1, quote: sentLost ? 'Contract 0' : 'Contract 1' }],
+    })) });
+  });
+  const upload = service.upload.bind(service);
+  service.upload = async (input) => {
+    const file = await upload(input);
+    if (input.name.endsWith((carriedOnly ? survivor : lost).name)) loseOnConfirm = true;
+    return file;
+  };
+  const { docs, keeper } = pc(root, 'office', service);
+  const confirm = docs.confirmPresent;
+  docs.confirmPresent = async (dealId, ids) => {
+    const found = await confirm(dealId, ids);
+    if (!loseOnConfirm || !ids.includes(lost.docId)) return found;
+    loseOnConfirm = false;
+    return { present: found.present.filter((id) => id !== lost.docId), missing: [{ docId: lost.docId, reason }] };
+  };
+  const repo = memRepo();
+  await deal(repo);
+  const ai = nodeAi({
+    docs, keeper, shared, service, repo, installId: 'pc', width: carriedOnly ? 1 : names.length,
+    checklist: () => ({ broad: [item], sector: [], product: [] }), retry: { sleep: async () => {} },
+  });
+  const route = dispatch.dispatchChecklistRows;
+  // Isolate ownership by an earlier citation from ownership by the current plan.
+  const spy = carriedOnly ? vi.spyOn(dispatch, 'dispatchChecklistRows').mockImplementation((input) => {
+    if (!input.using.some(({ rec }) => rec.docId === survivor.docId)) return route(input);
+    return route({ ...input, planned: new Map([[item.id, new Set([survivor.docId])]]) });
+  }) : undefined;
+  try {
+    val(await ai.checkAll({ dealId: 'd1', deep: true }));
+    const line = checkLines(shared).filter(({ item: id }) => id === item.id).at(-1);
+    return { calls, reason, line, survivor };
+  } finally {
+    spy?.mockRestore();
+    await ai.close();
+  }
+}
+
+it('rebuilds the actual check on the surviving selection and stores the exact live notice', async () => {
+  const { calls, reason, line, survivor } = await checklistRetryAfterLiveLoss(['Agreement.pdf', 'Permit.pdf']);
+  expect(calls).toEqual([false]);
+  expect(line).toMatchObject({ result: 'unsettled', docs: [survivor.docId], why: expect.stringContaining(reason) });
+});
+
+it('logs a live loss owned by a carried-only citation in a later check batch', async () => {
+  const { calls, reason, line } = await checklistRetryAfterLiveLoss(['Agreement.pdf', 'Permit.pdf'], true);
+  expect(calls).toEqual([true, false]);
+  expect(line.why).toBe(reason);
 });
