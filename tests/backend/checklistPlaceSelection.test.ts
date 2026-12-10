@@ -179,7 +179,9 @@ it('holds a selection with a departed named arrival and a separate unreadable at
 });
 
 
-async function withCandidateLoss(options: NonNullable<Parameters<typeof runPlacement>[0]>) {
+async function withCandidateLoss(
+  options: NonNullable<Parameters<typeof runPlacement>[0]>, unknown = false,
+) {
   const records = [...new Set([...(options.owner ?? []), ...(options.peer ?? [])])];
   const survivors = records.filter(({ docId }) => docId !== agreement.docId);
   let placed = false;
@@ -199,7 +201,7 @@ async function withCandidateLoss(options: NonNullable<Parameters<typeof runPlace
       placed: () => { placed = true; },
       docs: {
         records: () => selecting ? survivors : records,
-        all: () => new Map(records.map((record) =>
+        all: () => new Map((selecting && unknown ? survivors : records).map((record) =>
           [record.docId, selecting && record.docId === agreement.docId ? { ...record, readError } : record])),
       },
     });
@@ -247,6 +249,19 @@ it('flags a wide candidate loss without changing the ordered chunks', async () =
   ]);
   expect(ownerLines).toMatchObject([{
     result: 'ok', docs: [license.docId, permitSource.docId], where: [{ docId: permitSource.docId }], why: notice,
+  }]);
+  expect(peerLines).toMatchObject([{ result: 'ok', docs: [license.docId], where: [{ docId: license.docId }] }]);
+  expect(peerLines[0].why).toBeUndefined();
+});
+
+it('flags an unknown candidate ID as unavailable without crediting it', async () => {
+  const { asks, ownerLines, peerLines } = await withCandidateLoss({
+    owner: [agreement, license], peer: [license],
+  }, true);
+  expect(asks).toEqual([{ rows: [terms.id, permit.id], names: [license.name] }]);
+  expect(ownerLines).toMatchObject([{
+    result: 'ok', docs: [license.docId], where: [{ docId: license.docId }],
+    why: `${agreement.docId} left this PC's copy or is not available here.`,
   }]);
   expect(peerLines).toMatchObject([{ result: 'ok', docs: [license.docId], where: [{ docId: license.docId }] }]);
   expect(peerLines[0].why).toBeUndefined();
