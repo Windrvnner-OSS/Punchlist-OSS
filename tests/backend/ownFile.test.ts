@@ -35,6 +35,23 @@ describe('own files', () => {
     expect(shared.files.get('f')).toBe('one\ntwo\n');
   });
 
+  // With no change stamp, every heal compares the copies. Equal copies need only one string comparison.
+  it('quickly heals 20,000-line copies that agree and still restores a lost line', () => {
+    const shared = new Mem();
+    const local = new Mem();
+    const lines = Array.from({ length: 20_000 }, (_, index) => `{"seq":${index},"text":"line ${index}"}\n`).join('');
+    shared.files.set('f', lines);
+    local.files.set('f', lines);
+    const appends = vi.spyOn(shared, 'append');
+    const started = performance.now();
+    for (let heal = 0; heal < 2_500; heal++) healOwn(shared, local, 'f', { whole: true });
+    expect(performance.now() - started).toBeLessThan(2_000);
+    expect(appends).not.toHaveBeenCalled();
+    local.files.set('f', `${lines}{"seq":20000}\n`);
+    healOwn(shared, local, 'f', { whole: true });
+    expect(shared.files.get('f')).toBe(`${lines}{"seq":20000}\n`);
+  });
+
   it('the check log: results lost from the synced copy are back when it is read again, and every PC reads them', async () => {
     const shared = new Mem(), local = new Mem(); const repo = memRepo();
     await repo.transaction({ writes: [{ kind: 'deal', id: 'd1', data: { id: 'd1', name: 'Proseware' }, expectedRev: null }], index: { dealId: '_', add: [{ kind: 'deal', id: 'd1' }] } });
