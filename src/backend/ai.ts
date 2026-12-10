@@ -52,7 +52,7 @@ import { rewordPrompt } from './rewordPrompt';
 import { verifyFindingPrompt } from './verifyFindingPrompt';
 import {
   findingText, invalidMarkers, keepsPlaces, keepsSourcePlaces, markerProblem,
-  parseCited, plainText, renumberMarkers, splitCited,
+  parseCited, stripMarkers, renumberMarkers, splitCited,
 } from '../domain/cite';
 import {
   errorText, failedWith, ok, fail, resultError, resultValue, settled, rejected, signedOut, type Failure, type Result,
@@ -497,7 +497,7 @@ const linkedIds = (text: string) => strings(json(text, 'paragraphs')?.paragraphs
 
 /** Remove citation and absence markers, then unwrap the memo's finding links. */
 const withoutMemoMarks = (text: string) =>
-  replaceFindingLinks(plainText(text), (phrase) => phrase);
+  replaceFindingLinks(stripMarkers(text), (phrase) => phrase);
 const MEMO_RISK_SHAPE = '{"paragraphs": ["one paragraph per string, with [^n] or [^absent]"], "sources": [...]}';
 
 /** Count paragraph breaks inside strings, including the separator used to fit citations across paragraphs (#659). */
@@ -4732,7 +4732,7 @@ export function nodeAi(o: AiOptions) {
       .flatMap((p) => p.split(/\n\s*\n/)).filter((p) => p.trim())
       // a link to a finding that is not there becomes plain words
       .map((p) =>
-        plainText(replaceFindingLinks(p, (phrase, id) =>
+        stripMarkers(replaceFindingLinks(p, (phrase, id) =>
           ids.has(id.trim()) ? `{${phrase}|${id.trim()}}` : phrase,
         )),
       )

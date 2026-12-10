@@ -1261,7 +1261,7 @@ export class LogRepository implements Repository {
       });
     }
     return ok({
-      v: 1, schema: lineSchema(recs), pc: this.id, seq, at: this.clock(),
+      v: 1, schema: lineSchema(recs, tx.audit), pc: this.id, seq, at: this.clock(),
       by: tx.by ?? tx.audit?.[0]?.actor ?? this.o.user(), from: this.o.label, recs,
       ...(tx.audit?.length ? { audit: tx.audit } : {}),
       ...(tx.index ? { index: tx.index } : {}),

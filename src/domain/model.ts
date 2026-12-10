@@ -11,6 +11,7 @@ import { z } from 'zod';
 import { control } from '../control';
 import { partyIdPart } from './names';
 import { foldWhitespace } from './whitespace';
+import { CitationAtom } from './citedValue';
 
 const ISO = z.string().min(20); // full ISO 8601 timestamp
 const YMD = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine(isRealDate, 'not a calendar date');
@@ -440,7 +441,8 @@ export const QUESTION_RESTORE_SCHEMA = 3;
 /** A deal whose Q&A log updates carry an operation ID (#1739): a build without it would write them without one. */
 export const QA_LOG_VERSION_SCHEMA = 4;
 export const QUESTION_ANSWER_ORIGIN_SCHEMA = 5;
-export const CURRENT_SCHEMA = QUESTION_ANSWER_ORIGIN_SCHEMA;
+export const CITED_PIECES_SCHEMA = 6;
+export const CURRENT_SCHEMA = CITED_PIECES_SCHEMA;
 
 /** Drafts, accepted responses, and journal or deletion snapshots can carry the boundary for their citations (#287). */
 function containsDraftCitationBoundary(data: unknown): boolean {
@@ -470,11 +472,21 @@ function containsAnswerOrigin(data: unknown): boolean {
   return Object.values(data).some(containsAnswerOrigin);
 }
 
+const pieceBearingKinds = new Set(['finding', 'question', 'tombstone', 'op', 'audit']);
+
+function containsCitationPieces(data: unknown): boolean {
+  if (!data || typeof data !== 'object') return false;
+  if (Array.isArray(data) && data.some((part) => part && typeof part === 'object')
+    && data.every((part) => typeof part === 'string' || CitationAtom.safeParse(part).success)) return true;
+  return Object.values(data).some(containsCitationPieces);
+}
+
 /**
  * The schema a record's content needs: the lowest that can carry it. A record is marked with this, not with the schema of
  * the build that wrote it, so that an older build is kept off only the records it would get wrong.
  */
 export function schemaOf(kind: string, data: unknown): number {
+  if (pieceBearingKinds.has(kind) && containsCitationPieces(data)) return CITED_PIECES_SCHEMA;
   if ((kind === 'question' || kind === 'tombstone' || kind === 'op') && containsAnswerOrigin(data)) {
     return QUESTION_ANSWER_ORIGIN_SCHEMA;
   }

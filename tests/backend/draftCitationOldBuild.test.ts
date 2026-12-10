@@ -123,3 +123,35 @@ it('a build without explicit restore choices cannot edit a question with a resto
   const edit = await older.transaction({ writes: [write({ ...imported, response: 'Edited' }, folded.rev)] });
   expect(!edit.ok && edit.error).toEqual({ kind: 'rejected', message: newer });
 });
+
+it('schema-5 writer cannot update or delete a schema-6 record', async () => {
+  const shared = new Memory();
+  const data = { ...regular[0], response: ['The ratio is 1.35x.', { cite: 1, before: ' ' }] };
+  const line: Line = {
+    v: 1, pc: 'fixture', seq: 1, at: stamp, by: 'pc', from: 'fixture', schema: 6,
+    recs: [
+      { kind: 'question', id: data.id, ver: 'fixture.1.0', base: [], data, schema: 6 },
+      { kind: 'question', id: regular[1].id, ver: 'fixture.1.1', base: [], data: regular[1], schema: 1 },
+    ],
+  };
+  shared.write('changes-fixture-d1-0001.jsonl', JSON.stringify(line) + '\n');
+
+  build.schema = 5;
+  const older = repository(shared, 'old');
+  const before = [...shared.files];
+  const edit = await older.transaction({ writes: [write({ ...data, response: 'Changed.' }, 1)] });
+  expect(!edit.ok && edit.error).toEqual({ kind: 'rejected', message: newer });
+  const deletes = [{ kind: 'question' as const, id: data.id, expectedRev: 1 }];
+  const deletion = await older.transaction({ writes: [], deletes });
+  expect(!deletion.ok && deletion.error).toEqual({ kind: 'rejected', message: newer });
+  expect([...shared.files]).toEqual(before);
+  resultValue(await older.transaction({ writes: [write({ ...regular[1], response: 'Confirmed.' }, 1)] }));
+  expect(resultValue(await older.get('question', data.id))?.envelope).toMatchObject({ schema: 6, data });
+
+  build.schema = 6;
+  const current = repository(shared, 'current');
+  resultValue(await current.transaction({ writes: [write({ ...data, text: 'Does the lock-up ratio apply?' }, 1)] }));
+  expect(resultValue(await current.get('question', data.id))?.envelope).toMatchObject({
+    schema: 6, data: { response: data.response },
+  });
+});

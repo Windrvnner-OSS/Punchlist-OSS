@@ -1,4 +1,7 @@
 import type { CitationScope, Source } from './model';
+import { cited, type Cited, type Piece } from './citedValue';
+
+export { cited, plainCited, sameCited, type Cited, type Piece } from './citedValue';
 
 interface CitedPart { text: string; refs: number[]; absent?: true }
 
@@ -65,9 +68,36 @@ function renderToken(token: CitedToken): string {
   return 'cite' in token ? `[^${token.spelling ?? token.cite}]` : '[^absent]';
 }
 
+function fitsSource(cite: number, count: number): boolean {
+  return Number.isSafeInteger(cite) && cite >= 1 && cite <= count;
+}
+
+export function citedFromModel(text: string, sourceCount: number): Cited {
+  const pieces: Piece[] = [];
+  let prose = '';
+  for (const token of parseCited(text)) {
+    if (typeof token === 'string' || ('cite' in token && !fitsSource(token.cite, sourceCount))) {
+      prose += renderToken(token);
+      continue;
+    }
+    const words = prose.trimEnd();
+    const before = prose.slice(words.length);
+    if (words) pieces.push(words);
+    pieces.push(before ? { ...token, before } : token);
+    prose = '';
+  }
+  if (prose) pieces.push(prose);
+  return cited(pieces);
+}
+
+export function renderPieces(value: Cited): string {
+  return typeof value === 'string' ? value : value.map((piece) =>
+    typeof piece === 'string' ? piece : (piece.before ?? '') + renderToken(piece)).join('');
+}
+
 export const renderCited = (tokens: readonly CitedToken[]): string => tokens.map(renderToken).join('');
 
-export function plainText(text: string, scope?: { draftPrefix?: number; keepNumeric?: boolean }): string {
+export function stripMarkers(text: string, scope?: { draftPrefix?: number; keepNumeric?: boolean }): string {
   const start = draftCitationStart(text, scope?.draftPrefix);
   const tokens = parseCited(text.slice(start)).map((token) =>
     scope?.keepNumeric && typeof token === 'object' && 'cite' in token ? renderToken(token) : token);
@@ -85,7 +115,7 @@ const WORD = /\S+/g;
  */
 export function carryMarkers(stored: string, file: string, draftPrefix?: number): string {
   const wordsOf = (text: string) => [...text.matchAll(WORD)];
-  const plain = plainText(stored, { draftPrefix });
+  const plain = stripMarkers(stored, { draftPrefix });
   const fileWords = wordsOf(file);
   if (wordsOf(plain).map((word) => word[0]).join(' ') !== fileWords.map((word) => word[0]).join(' ')) return file;
   const start = draftCitationStart(stored, draftPrefix);
@@ -112,7 +142,7 @@ export function carryMarkers(stored: string, file: string, draftPrefix?: number)
 
 function invalidTokens(text: string, sourceCount: number) {
   return parseCited(text).filter((token): token is { cite: number; spelling?: string } =>
-    typeof token === 'object' && 'cite' in token && !(token.cite >= 1 && token.cite <= sourceCount),
+    typeof token === 'object' && 'cite' in token && !fitsSource(token.cite, sourceCount),
   );
 }
 
@@ -170,7 +200,7 @@ export function citationScope(provenance?: CitationProvenance): CitationScope {
 export function textForCitationScope(text: string, scope: CitationScope): string {
   // A source-free draft only quotes earlier responses (#287); none of that text is ours to interpret.
   if (!appWritten(scope.origin) || (scope.quotesEarlierResponses && !scope.sourceCount)) return text;
-  return plainText(text, { draftPrefix: scope.draftPrefix, keepNumeric: !scope.sourceCount });
+  return stripMarkers(text, { draftPrefix: scope.draftPrefix, keepNumeric: !scope.sourceCount });
 }
 
 export function responseTextFor(response: string, provenance?: CitationProvenance): string {
@@ -233,12 +263,15 @@ export function markerPieces(text: string, sourceCount: number, keepAbsence = fa
     }
     if ('absent' in token) return keepAbsence ? [{ text: renderToken(token) }] : [];
     const ref = token.cite;
-    return [{ text: renderToken(token), ...(ref >= 1 && ref <= sourceCount ? { ref } : {}) }];
+    return [{ text: renderToken(token), ...(fitsSource(ref, sourceCount) ? { ref } : {}) }];
   });
 }
 
-/** `sourceCount` is how many sources the text can refer to. */
 export function splitCited(text: string, sourceCount: number): CitedPart[] {
+  return splitPieces(citedFromModel(text, sourceCount));
+}
+
+export function splitPieces(value: Cited): CitedPart[] {
   const out: CitedPart[] = [];
   const push = (text: string, refs: number[] = [], absent = false) => {
     if (!text) return;
@@ -254,12 +287,10 @@ export function splitCited(text: string, sourceCount: number): CitedPart[] {
     push(pending.cited, pending.refs);
     pending = null;
   };
-  const tokens = parseCited(text);
-  for (const [index, token] of tokens.entries()) {
-    const next = tokens[index + 1];
-    if (typeof token === 'string' && !token.trim() && typeof next === 'object'
-      && ('absent' in next || (next.cite >= 1 && next.cite <= sourceCount))) continue;
-    if (typeof token !== 'string' && 'cite' in token && token.cite >= 1 && token.cite <= sourceCount) {
+  const pieces = typeof value === 'string' ? [value] : value;
+  for (const token of pieces) {
+    if (token === '') continue;
+    if (typeof token !== 'string' && 'cite' in token) {
       if (!pending) {
         const [before, cited] = lastSentence(run);
         pending = { before, cited, refs: [] };
@@ -275,7 +306,7 @@ export function splitCited(text: string, sourceCount: number): CitedPart[] {
       push(absent, [], true);
       run = '';
     } else {
-      run += renderToken(token);
+      run += token;
     }
   }
   settle();
@@ -299,7 +330,7 @@ export function sentenceProblems(
     position += 1;
     const problem = sentenceProblem(sentence, sources);
     if (problem) {
-      const firstWords = plainText(sentence).trim().split(/\s+/, 6).join(' ');
+      const firstWords = stripMarkers(sentence).trim().split(/\s+/, 6).join(' ');
       problems.push(`Sentence ${position} (${showExcerpt(firstWords)}) ${problem}`);
     }
   }
@@ -371,7 +402,7 @@ export function renumberMarkers(
       continue;
     }
     const ref = renumber.get(token.cite);
-    if (keepInvalid && !(token.cite >= 1 && token.cite <= count)) {
+    if (keepInvalid && !fitsSource(token.cite, count)) {
       out += renderCited([token]);
       previous = undefined;
     } else {

@@ -4,7 +4,7 @@ import type { Source } from '../../src/domain/model';
 import {
   findQuote, keepsPlaces, keepsSourcePlaces, markerPieces,
   sentenceProblems,
-  splitCited, plainText, carryMarkers,
+  splitCited, stripMarkers, carryMarkers,
 } from '../../src/domain/cite';
 
 const flat = (t: string, n = 3) => splitCited(t, n).map((p) => [p.text, p.refs]);
@@ -87,7 +87,7 @@ describe('citation markers', () => {
 });
 
 it('joins finding paragraphs and removes numeric citation markers', () => {
-  expect(plainText('A 1.3x test [^1]. Schedule [draft] applies.'))
+  expect(stripMarkers('A 1.3x test [^1]. Schedule [draft] applies.'))
     .toBe('A 1.3x test. Schedule [draft] applies.');
 });
 
@@ -132,7 +132,7 @@ describe('required sentence citations', () => {
     const text = 'The reset date is unknown. [^absent]';
     expect(sentenceProblems(text, [])).toEqual([]);
     expect(splitCited(text, 0)).toEqual([{ text: 'The reset date is unknown.', refs: [], absent: true }]);
-    expect(plainText(text)).toBe('The reset date is unknown.');
+    expect(stripMarkers(text)).toBe('The reset date is unknown.');
   });
 
   it('keeps a finding link intact when splitting out an absent sentence', () => {
@@ -179,7 +179,7 @@ describe('required sentence citations', () => {
 });
 
 it('omits absence markers from searchable finding text', () => {
-  expect(plainText('Date unknown. [^absent] Rate agreed. [^1]'))
+  expect(stripMarkers('Date unknown. [^absent] Rate agreed. [^1]'))
     .toBe('Date unknown. Rate agreed.');
 });
 
@@ -220,7 +220,7 @@ describe('carryMarkers', () => {
   it('keeps a leading marker without adding a space and handles an empty file', () => {
     const carried = carryMarkers('[^1] Hello world.', 'Hello   world.');
     expect(carried).toBe('[^1]Hello   world.');
-    expect(plainText(carried)).toBe('Hello   world.');
+    expect(stripMarkers(carried)).toBe('Hello   world.');
     expect(carryMarkers('Hello. [^1]', '')).toBe('');
   });
 
@@ -228,13 +228,13 @@ describe('carryMarkers', () => {
     expect(carryMarkers('Agreed. [^1]', 'Agreed today.')).toBe('Agreed today.');
   });
 
-  it('leaves a quoted draft prefix alone and round trips through plainText', () => {
+  it('leaves a quoted draft prefix alone and round trips through stripMarkers', () => {
     const prefix = 'Earlier said [^1] this. ';
     const stored = `${prefix}New words. [^1]`;
     const file = 'Earlier said [^1] this.  New  words.';
     const carried = carryMarkers(stored, file, prefix.length);
     expect(carried).toBe('Earlier said [^1] this.  New  words. [^1]');
-    expect(plainText(carried, { draftPrefix: prefix.length })).toBe(file);
+    expect(stripMarkers(carried, { draftPrefix: prefix.length })).toBe(file);
   });
 
   it('keeps every marker for 2,000 respaced answers', () => {
@@ -242,7 +242,7 @@ describe('carryMarkers', () => {
       const stored = `Answer ${n} one. [^1] Answer two [^2] end.`;
       const file = `Answer ${n}   one.\nAnswer two   end.`;
       const carried = carryMarkers(stored, file);
-      expect(plainText(carried)).toBe(file);
+      expect(stripMarkers(carried)).toBe(file);
       expect(carried).toContain('[^2]');
     }
   });
