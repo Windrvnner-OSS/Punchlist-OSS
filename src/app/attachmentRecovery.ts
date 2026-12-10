@@ -1,6 +1,7 @@
 import { settled } from './settled';
 import { editLocal } from './localSettings';
 import { DealId } from '../domain/model';
+import { resultError, resultValue } from '../domain/result';
 import { recoveredId } from '../domain/recovered';
 import type { Store } from './store';
 import { noted } from '../ports/errorNotes';
@@ -26,19 +27,44 @@ function savedCarries(store: Store): Map<string, Carry> {
   }
 }
 
+function carryOf(value: unknown): Carry | undefined {
+  const entry = value as Partial<Carry> | null;
+  const copy = DealId.safeParse(entry?.copy);
+  const original = DealId.safeParse(entry?.original);
+  const since = entry?.since;
+  if (copy.success && original.success && copy.data !== original.data
+    && typeof since === 'number' && Number.isFinite(since)) {
+    return { copy: copy.data, original: original.data, since };
+  }
+}
+
+function queueSlots(saved: unknown): unknown[] {
+  if (saved == null) return [];
+  if (!Array.isArray(saved)) throw new Error('The saved attachment carry queue is not a list');
+  return saved;
+}
+
 function carriesFrom(saved: unknown): Map<string, Carry> {
   const carries = new Map<string, Carry>();
-  if (!Array.isArray(saved)) return carries;
-  for (const entry of saved as Partial<Carry>[]) {
-    const copy = DealId.safeParse(entry?.copy);
-    const original = DealId.safeParse(entry?.original);
-    if (copy.success && original.success && copy.data !== original.data) {
-      const since = typeof entry.since === 'number' && Number.isFinite(entry.since) ? entry.since : Date.now();
-      const carry = { copy: copy.data, original: original.data, since };
-      carries.set(carryKey(carry), carry);
-    }
+  for (const entry of queueSlots(saved)) {
+    const carry = carryOf(entry);
+    if (carry) carries.set(carryKey(carry), carry);
+    else noted(new Error('An unreadable entry remains in the saved attachment carry queue'), CARRY_KEY);
   }
   return carries;
+}
+
+/** #744: Change only decoded slots for this carry. Leave opaque slots and fields as saved. */
+function editCarrySlots(saved: unknown, key: string, carry?: Carry): unknown[] {
+  let found = false;
+  const slots = queueSlots(saved).filter((entry) => {
+    const decoded = carryOf(entry);
+    if (!decoded || carryKey(decoded) !== key) return true;
+    found = true;
+    return carry !== undefined;
+  });
+  if (carry && !found) slots.push(carry);
+  return slots;
 }
 
 /** What looking for the deal a recovered copy came from found: it, no such deal, or no answer (#744). */
@@ -84,15 +110,11 @@ export class AttachmentRecovery {
 
   private save(key: string, carry?: Carry) {
     try {
-      editLocal(this.store.services.local, CARRY_KEY, (value) => {
-        const saved = carriesFrom(value);
-        if (carry) saved.set(key, carry);
-        else saved.delete(key);
-        return [...saved.values()];
-      });
+      resultValue(editLocal(this.store.services.local, CARRY_KEY, (value) => editCarrySlots(value, key, carry)));
+      return true;
     } catch (error) {
       noted(error, 'saving the carry queue');
-      // Unavailable storage leaves the carry queued in memory.
+      return false;
     }
   }
 
@@ -133,14 +155,16 @@ export class AttachmentRecovery {
     let succeeded = false;
     try {
       const result = docs.carryAttached && await settled(() => docs.carryAttached!(original, copy));
-      succeeded = !!result?.ok && result.value.unresolved === 0;    // #744: files left unresolved keep the carry queued
+      if (result && !result.ok) noted(resultError(result.error), 'carrying the attachments');
+      // #744: Files left unresolved keep the carry queued.
+      succeeded = !!result?.ok && result.value.unresolved === 0;
     } catch (error) { noted(error, 'carrying the attachments'); /* a refused or failed carry stays pending */ }
     this.running.delete(key);
     if (this.stopped) return;
     if (this.pending.get(key) !== carry) return this.runCarry(key);
     if (succeeded && !this.mayReceiveMore(carry)) {
-      this.pending.delete(key);
-      this.save(key);
+      if (this.save(key)) this.pending.delete(key);
+      else this.schedule();
     } else {
       this.save(key, carry);
       this.schedule();

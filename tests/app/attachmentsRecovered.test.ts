@@ -3,6 +3,9 @@ import { DeleteDeal } from '../../src/app/commands/deals';
 import { EditQuestionField } from '../../src/app/commands/questions';
 import { ImportQuestions } from '../../src/app/commands/importQuestions';
 import { filesSendable, followCopies } from '../../src/app/attachments';
+import { AttachmentRecovery } from '../../src/app/attachmentRecovery';
+import { installErrorNotes, type ErrorNote } from '../../src/ports/errorNotes';
+import { make } from './dealKit';
 import { createCatalogSession } from '../../src/app/dispatchCatalog';
 import { Store } from '../../src/app/store';
 import { dealQuestions } from '../../src/app/state';
@@ -142,5 +145,40 @@ it('keeps every imported question and the offline edit when recovering a deal at
     B.store.closing();
     await A.repo.close();
     await B.repo.close();
+  }
+});
+
+it('Saving a carry keeps its neighbors', async () => {
+  const { store } = make();
+  const { docs, local } = store.services;
+  const deal = (index: number) => `d_${String(index).padStart(26, '0')}`;
+  const key = 'attachment-carries';
+  const rows: unknown[] = Array.from({ length: 1000 }, (_, index) => ({
+    original: deal(index), copy: deal(index + 1001), since: 1, opaque: { original: index },
+  }));
+  rows[500] = { original: deal(500), copy: deal(1501), since: 'unreadable' };
+  local.write(key, rows);
+  await store.boot();
+  const recovery = new AttachmentRecovery(store);
+  const notes: ErrorNote[] = [];
+  const source = deal(3000);
+  const destination = deal(3001);
+  docs.carryAttached = async () => ok({ written: 1, unresolved: 0 });
+  const write = vi.spyOn(local, 'write').mockReturnValueOnce(fail({ kind: 'failed', message: 'Queue write refused' }));
+  installErrorNotes((note) => notes.push(note));
+  try {
+    await recovery.queue(source, destination);
+    expect.soft(notes.map((note) => note.text)).toContain('Queue write refused');
+    expect.soft(local.read(key)).toEqual(rows);
+    await recovery.run(destination);
+    expect.soft(local.read(key)).toEqual(rows);
+    local.write(key, { saved: rows });
+    await recovery.queue(source, destination);
+    expect.soft(local.read(key)).toEqual({ saved: rows });
+  } finally {
+    write.mockRestore();
+    installErrorNotes(undefined);
+    recovery.stop();
+    store.closing();
   }
 });
