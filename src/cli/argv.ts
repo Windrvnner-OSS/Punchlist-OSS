@@ -125,7 +125,7 @@ export function parseArgv(argv: string[], options: ArgvOptions): Result<Parsed> 
   while (at < argv.length) {
     const token = argv[at];
     if (token === '--') {
-      parsed.words.push(...argv.slice(at + 1));
+      for (let index = at + 1; index < argv.length; index++) parsed.words.push(argv[index]);
       break;
     }
     if (!token.startsWith('-') || token === '-') {

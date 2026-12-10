@@ -42,3 +42,18 @@ it('keeps a torn tail left by another process apart from the next run', async ()
   const read = await log.read();
   expect(read.map((e) => ('run' in e ? e.run : 'damaged'))).toEqual(['first', 'damaged', 'second']);
 });
+
+it('reports physical damage positions independently in each file', async () => {
+  const folder = memoryFolder();
+  const runs = Array.from({ length: 400 }, (_, index) => run(`Review ${index}`));
+  const encoded = runs.map((entry) => JSON.stringify(entry)).join('\n');
+  folder.files.set('usage.1.jsonl', `\n${encoded}\n\n bad JSON \n{"run":`);
+  folder.files.set('usage.2.jsonl', `\n \n${JSON.stringify(run('next'))}\n`);
+  expect(await usageLog(folder as never).read()).toEqual([
+    ...runs,
+    { line: 403, raw: ' bad JSON ', error: 'Damaged usage log line (usage.1.jsonl)' },
+    { line: 404, raw: '{"run":', error: 'Damaged usage log line (usage.1.jsonl)' },
+    { line: 2, raw: ' ', error: 'Damaged usage log line' },
+    run('next'),
+  ]);
+});
