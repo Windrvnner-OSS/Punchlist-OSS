@@ -221,6 +221,7 @@ import {
 import {
   makeSettleReply, makePlaceChecklistBatch, makeChecklistKeep,
   makeRecordAgentGap, makeSettleOwn, makeChecklistWork, checklistFirstPass, snapshotChecklistPlacement,
+  type ArrivalRecovery,
 } from './checklistSettlement';
 import { lookResult, lookSame, lookBefore } from './roundsLook';
 import {
@@ -4000,8 +4001,8 @@ export function nodeAi(o: AiOptions) {
     const room = new Map<string, { items: number; docs: number; stuck: number; whole?: boolean }>();
     const earlierSent = new Map<string, Sent>();
     const planned = new Map<string, ReadonlySet<string>>();
-    const missingArrival = (it: ChecklistItem, sent: ReadonlySet<string> | undefined) =>
-      named.get(it.id)?.some((id) => !sent?.has(id) && !departedOwn.get(it.id)?.ids.has(id));
+    const missingArrival = (it: ChecklistItem, sent: ReadonlySet<string> | undefined, waived?: ReadonlySet<string>) =>
+      named.get(it.id)?.some((id) => !sent?.has(id) && !waived?.has(id) && !departedOwn.get(it.id)?.ids.has(id));
     const leaveForArrival = (it: ChecklistItem, standardSelection?: true) =>
       note(it, 'unsettled', undefined, { why: 'A named arrival was not read.', standardSelection });
     const isolateAwayItems = makeIsolateAwayItems({
@@ -4072,7 +4073,7 @@ export function nodeAi(o: AiOptions) {
       unreadNamedLossIds: ({ id }) => namedLossIds(id, readFor.get(id)),
       accept: async (reply, it, policy) => acceptChecklistSources(o.docs.confirmPresent, missingSource, dealId,
         policy?.attempt.onReplyLoss === 'withhold' ? await footprint.accept(it.id, reply, readFor) : reply),
-      missingArrival: (it) => missingArrival(it, readFor.get(it.id)),
+      missingArrival: (it, waived) => missingArrival(it, readFor.get(it.id), waived),
       leaveForArrival,
       pass: (it, where, standardSelection) => note(it, 'ok', undefined, { where, standardSelection }),
       raise,
@@ -4086,14 +4087,14 @@ export function nodeAi(o: AiOptions) {
     });
     const settle = async (
       items: ChecklistItem[], docs: DocRecord[], last: boolean, own: ChosenRecords,
-      policy: ChecklistReadPolicy, extra?: CandidateCompanions, queue?: Map<string, ReadonlySet<string>>,
+      policy: ChecklistReadPolicy, extra?: CandidateCompanions, recovery?: ArrivalRecovery,
     ): Promise<ChecklistItem[]> => {
       const pooled = withChecklistCompanions(items, docs, extra);
       const seen = policy.continueChosen ? await readOwnGroup({ items: pooled, docs }, own, readFor,
         (part, using, earlier) => settleReplies(part, using, true, own, policy, earlier), policy.requireComplete)
         : await settleReplies(pooled, docs, true, own, policy);
       if (policy.requireComplete) await acceptOwn(own, seen);
-      return foldChecklistReplies(pooled, seen, (it, reply) => settleReply(it, reply, last, policy, queue), extra);
+      return foldChecklistReplies(pooled, seen, (it, reply) => settleReply(it, reply, last, policy, recovery), extra);
     };
     const wideOwn = (it: ChecklistItem, own: ChosenRecords) => isWideOwn(it, own, width);
     const checkDrafts = comparisonDrafts(o.docs, dealId, checkPairs);
@@ -4197,8 +4198,8 @@ export function nodeAi(o: AiOptions) {
         requiredPlaceIds.set(it.id, required);
         return required.size ? ownEvidence(it, ids, true, routed) : candidates(ids, it, true);
       },
-      settle: (items, selected) =>
-        settleOwn(items, selected, true, narrowChecklistPlace(requiredPlaceIds), undefined, widePlacePolicy),
+      settle: (items, selected, recovery) =>
+        settleOwn(items, selected, true, narrowChecklistPlace(requiredPlaceIds), undefined, widePlacePolicy, recovery),
     });
     /**
      * items with no documents to start from, put to the agent a few at a time: runs go together, up to

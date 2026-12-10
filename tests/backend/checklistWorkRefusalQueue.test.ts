@@ -22,7 +22,8 @@ it.each([false, true])('stops the search on refusal only when recovery is queued
       if (row.id === item.id) own.set(item.id, [source]);
       if (row.id === peer.id) optional.set(peer.id, [source]);
     },
-    settleOwn: async (_rows, _own, _last, _policy, _extra, _wide, queue) => {
+    settleOwn: async (_rows, _own, _last, _policy, _extra, _wide, recovery) => {
+      const queue = recovery && 'queue' in recovery ? recovery.queue : undefined;
       if (queued) queue?.set(item.id, new Set([source.docId]));
       return queued && queue ? [item] : [];
     },

@@ -57,8 +57,15 @@ it.each([false, true])('evaluates routed evidence without bypassing a new hold (
     expect(asks).toEqual(newLoss ? [[license.name]] : [[license.name], [replacement.name]]);
     const lines = checkLines(shared);
     const owner = lines.find(({ item }) => item === terms.id);
-    expect(owner).toMatchObject({ result: 'unsettled', docs: newLoss ? [] : [replacement.docId] });
-    expect(owner?.why).toContain(newLoss ? `Exhibit.pdf: ${failure}` : 'A named arrival was not read.');
+    if (newLoss) {
+      expect(owner).toMatchObject({ result: 'unsettled', docs: [] });
+      expect(owner?.why).toContain(`Exhibit.pdf: ${failure}`);
+    } else {
+      expect(owner).toMatchObject({
+        result: 'ok', docs: [replacement.docId], where: [{ docId: replacement.docId }],
+      });
+      expect(owner?.why).not.toContain('A named arrival was not read.');
+    }
     expect(owner?.why?.split(`Agreement.pdf: ${failure}`)).toHaveLength(2);
     expect(lines.find(({ item }) => item === permit.id)?.why).toBeUndefined();
   } finally {

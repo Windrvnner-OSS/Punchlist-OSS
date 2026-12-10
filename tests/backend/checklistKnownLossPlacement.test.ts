@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { expect, it, vi } from 'vitest';
 import * as liveFootprint from '../../src/backend/checklistLiveFootprint';
-import { knownLossWork, license, notice, permit, terms } from './checklistKnownLossKit';
+import { knownLossWork, license, notice, permit, survivorLoss, terms } from './checklistKnownLossKit';
 import { checkLines, deal, val } from './reviewKit';
 
 it('searches once for a lost named arrival without a replacement and retains the pre-search reads', async () => {
@@ -36,6 +36,20 @@ it('searches once for a lost named arrival without a replacement and retains the
     expect(lines.find(({ item }) => item === permit.id)).toMatchObject({ result: 'ok', docs: [license.docId] });
   } finally {
     spy.mockRestore();
+    await check.ai.close();
+  }
+});
+
+it('drops a saved read when its source leaves during recovery search', async () => {
+  const check = knownLossWork('upload', undefined, undefined, true);
+  try {
+    await deal(check.repo);
+    val(await check.ai.checkAll({ dealId: 'd1' }));
+    const owner = checkLines(check.shared).find(({ item }) => item === terms.id);
+    expect(owner).toMatchObject({ result: 'unsettled', docs: [] });
+    expect(owner?.why?.split(survivorLoss)).toHaveLength(2);
+    expect(owner?.why?.split(notice)).toHaveLength(2);
+  } finally {
     await check.ai.close();
   }
 });

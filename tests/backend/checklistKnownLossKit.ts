@@ -3,7 +3,7 @@ import * as selection from '../../src/backend/comparisonEvidence';
 import { withEvidenceDocs } from './evidenceDocsKit';
 import { quotedPlace } from './ownReadsKit';
 import { docsHash, type RoundDef } from '../../src/backend/rounds';
-import { doc, itemsIn, Mem, sentNames, setup } from './reviewKit';
+import { agentReads, doc, itemsIn, Mem, sentNames, setup } from './reviewKit';
 
 export const terms = { id: 'terms', text: 'Confirm the agreement terms' };
 export const permit = { id: 'permit', text: 'Confirm the permit terms' };
@@ -53,11 +53,8 @@ function checklistWriteEvents(shared: Mem) {
   return events;
 }
 
-export function knownLossWork(stage: LossStage = 'upload', onSearch?: () => void) {
-  const shared = new Mem();
-  const records = stage === 'departure' ? [agreement, license, departed] : [agreement, license];
-  const named = stage === 'departure' ? [agreement.docId, departed.docId] : [agreement.docId];
-  seedNamedWork(shared, records.map(({ docId }) => docId), stage === 'empty', named);
+export const survivorLoss = 'Permit.pdf: The copy left this PC.';
+function knownLossDocuments(stage: LossStage, records: ReturnType<typeof doc>[], lostSurvivor: () => boolean) {
   let selecting = false;
   const select = selection.selectComparisonEvidence;
   const selectionLoss = stage === 'upload' ? undefined :
@@ -69,29 +66,53 @@ export function knownLossWork(stage: LossStage = 'upload', onSearch?: () => void
         selecting = false;
       }
     });
-  const docs = stage === 'upload' ? undefined : withEvidenceDocs({
+  const docs = withEvidenceDocs({
     records: () => selecting ? [license] : records,
     all: () => new Map(records.map((record) => [record.docId,
       record === agreement ? { ...agreement, readError: uploadError } : record])),
     onDeal: () => (record) => !selecting || record !== departed,
+    confirmPresent: async (_deal: string, ids: readonly string[]) => {
+      const present = ids.filter((id) => id !== license.docId || !lostSurvivor());
+      const missing = ids.filter((id) => !present.includes(id)).map((docId) => ({ docId, reason: survivorLoss }));
+      return { present, missing };
+    },
     attachedRoom: () => 'Attachments',
     wanted: async (_deal, ids) => records.filter(({ docId }) => ids.includes(docId))
       .map(({ docId, name }) => ({ docId, name, read: () => Buffer.from(name) })),
   });
+  return { docs, restoreSelection: () => selectionLoss?.mockRestore() };
+}
+
+export function knownLossWork(
+  stage: LossStage = 'upload', onSearch?: () => void, replacement?: ReturnType<typeof doc>, loseSurvivor = false,
+) {
+  const shared = new Mem();
+  const records = stage === 'departure' ? [agreement, license, departed] : [agreement, license];
+  if (replacement) records.push(replacement);
+  const named = stage === 'departure' ? [agreement.docId, departed.docId] : [agreement.docId];
+  if (loseSurvivor) named.push(license.docId);
+  seedNamedWork(shared, records.map(({ docId }) => docId), stage === 'empty', named);
+  let searching = false;
+  const { docs, restoreSelection } = knownLossDocuments(stage, records, () => searching && loseSurvivor);
   const events = checklistWriteEvents(shared);
+  const recover = replacement && agentReads({ d1: [replacement] });
   const check = setup((call) => {
     const rows = itemsIn(call);
     if (!rows.length) return '{}';
-    events.push(`ask ${rows.map(({ tag }) => tag).join(',')} ${sentNames(call).join(',')}`);
-    return { items: rows.map(({ tag }) => ({ id: tag, result: 'ok', where: [quotedPlace(license.docId)] })) };
+    const names = sentNames(call);
+    events.push(`ask ${rows.map(({ tag }) => tag).join(',')} ${names.join(',')}`);
+    const source = replacement && names.includes(replacement.name) ? replacement : license;
+    return { items: rows.map(({ tag }) => ({ id: tag, result: 'ok', where: [quotedPlace(source.docId)] })) };
   }, { d1: records }, {
-    ...(docs ? { docs } : {}),
+    docs,
     agent: (call) => {
       if (call.prompt.includes('This is turn 1 of')) {
+        searching = true;
         events.push('search terms');
         onSearch?.();
-        return { tool: 'find', query: 'signed agreement' };
+        if (!recover) return { tool: 'find', query: 'signed agreement' };
       }
+      if (recover) return recover(call);
       return { items: [{ id: terms.id, result: 'gap', need: 'Signed agreement' }] };
     },
     shared, width: 3, installId: 'office', checklist: () => ({ broad: [terms, permit], product: [], sector: [] }),
@@ -103,5 +124,5 @@ export function knownLossWork(stage: LossStage = 'upload', onSearch?: () => void
     }
     return upload(input);
   };
-  return { ...check, shared, events, restoreSelection: () => selectionLoss?.mockRestore() };
+  return { ...check, shared, events, restoreSelection };
 }
