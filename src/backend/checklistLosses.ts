@@ -2,7 +2,17 @@ import { causeOf } from './aiFailure';
 import { sourceKey } from './presence';
 /** #417: Keep the original tagged upload failure under the document's deal-scoped identity. */
 export type SourceLoss = { kind: 'upload'; name: string; reason: unknown };
-export type SourceLossLedger = Map<string, SourceLoss[]>;
+type ComparisonLink = { name: string; clean: string };
+const comparisonLinks = Symbol('comparison upload links');
+export type SourceLossLedger = Map<string, SourceLoss[]> & {
+  [comparisonLinks]?: Map<string, ComparisonLink>;
+};
+
+export function linkComparisonUploadLoss(
+  ledger: SourceLossLedger, key: string, name: string, clean: string,
+): void {
+  (ledger[comparisonLinks] ??= new Map()).set(key, { name, clean });
+}
 
 export function recordUploadLoss(ledger: SourceLossLedger, key: string, loss: SourceLoss): void {
   const previous = ledger.get(key) ?? [];
@@ -27,7 +37,14 @@ export function excludedSources(ledger: SourceLossLedger, keys: string[]): Exclu
 }
 
 export function uploadNotices(losses: SourceLossLedger | undefined, dealId: string, ids: ReadonlySet<string>) {
-  return [...ids].flatMap((id) => losses?.get(sourceKey(dealId, id))?.map(uploadNotice) ?? []);
+  if (!losses) return [];
+  return [...ids].flatMap((id) => {
+    const key = sourceKey(dealId, id);
+    const linked = losses[comparisonLinks]?.get(key);
+    const direct = losses.get(key)?.map(uploadNotice) ?? [];
+    const dependent = linked && losses.get(linked.clean)?.map((clean) => `${linked.name}: ${uploadNotice(clean)}`);
+    return [...direct, ...(dependent ?? [])];
+  });
 }
 
 export function uploadNotice({ name, reason }: SourceLoss): string {

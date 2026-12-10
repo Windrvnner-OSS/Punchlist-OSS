@@ -2,11 +2,14 @@
 import { expect, it } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
+import { dispatchSingleChecklistRow } from '../../src/backend/checklistDispatch';
+import { uploadNotices, type SourceLossLedger } from '../../src/backend/checklistLosses';
+import { causeOf } from '../../src/backend/aiFailure';
 import { checklistRun } from '../../src/backend/checklistRunState';
 import { createListedSend } from '../../src/backend/listedSend';
 import { modelDocumentListing } from '../../src/backend/modelDocumentListing';
 import { modelSourceLoading } from '../../src/backend/modelSourceLoading';
-import { sourceKey } from '../../src/backend/presentSources';
+import { confirmPrepared, sourceKey } from '../../src/backend/presentSources';
 import { docHandle } from '../../src/backend/recordIds';
 import { nodeAi } from '../../src/backend/ai';
 import { StandInService } from '../../src/backend/service';
@@ -263,15 +266,16 @@ it.each(['departed', 'unshown'] as const)('rejects later checklist citations to 
   }
 });
 
-function listedChecklistRoom() {
-  const { root, records } = roomAtScale(['Agreement.pdf', 'Permit.pdf'], 2);
+function listedChecklistRoom(names = ['Agreement.pdf', 'Permit.pdf'], paired = false) {
+  const { root, records } = roomAtScale(names, names.length);
+  const pairs = paired ? new Map([[records[1].docId, records[0].docId]]) : new Map();
   const svc = new StandInService();
   const { docs, keeper } = pc(root, 'office', svc);
   const { load } = modelSourceLoading({ docs, keeper }, () => {});
   const send = modelDocumentListing({
     load, records: docs.records, confirm: docs.confirmPresent, describe: () => {}, missing: () => {},
     path: () => (rec) => rec.name, room: () => '', shut: () => new Set(), annotations: async () => [],
-    blackline: () => '', kinds: () => ({ pairs: new Map(), against: new Map(), candidates: new Map() }),
+    blackline: () => '', kinds: () => ({ pairs, against: new Map(), candidates: new Map() }),
   });
   const listed = createListedSend({ records: docs.records, where: (rec) => rec.name, docHandle, send });
   const prepare = (selected = records, model = 'standard') =>
@@ -293,6 +297,33 @@ it('reports a classified upload loss to its first checklist consumer', async () 
   expect(prepared.files).toHaveLength(1);
   expect(docs.records('d1').find(({ docId }) => docId === bad.docId)?.failedSends)
     .toMatchObject({ error: 'Could not read  pages\nInvalid format', tries: 1 });
+});
+
+it('links a dropped comparison to its clean upload error', async () => {
+  const { svc, docs, records, prepare } = listedChecklistRoom(['Clean.pdf', 'Blackline.pdf', 'Agreement.pdf'], true);
+  const [clean, comparison, agreement] = records;
+  const message = 'Could not read  pages\nInvalid format';
+  const error = Object.assign(new Error(message), { status: 415 });
+  const upload = svc.upload.bind(svc);
+  svc.upload = (input) => input.name.endsWith(clean.name) ? Promise.reject(error) : upload(input);
+  const losses: SourceLossLedger = new Map();
+  const checked = await checklistRun.run({ losses, keep: () => {} }, async () => {
+    const { files, listing: prompt, preparation } = await prepare();
+    return dispatchSingleChecklistRow(preparation, records.map((rec) => ({ dealId: 'd1', rec })), () =>
+      confirmPrepared({ files, prompt, preparation }, docs.confirmPresent, () => {}));
+  });
+  expect(checked.files).toHaveLength(1);
+  expect(checked.prompt).toContain(agreement.name);
+  expect(checked.prompt).not.toContain(comparison.name);
+  expect(uploadNotices(losses, 'd1', new Set([comparison.docId]))).toEqual([
+    `${comparison.name}: ${clean.name}: ${causeOf(error)}`,
+  ]);
+  expect(losses.has(sourceKey('d1', comparison.docId))).toBe(false);
+  expect(error).toMatchObject({ provider: expect.any(String), model: 'standard', message });
+  const [loss] = losses.get(sourceKey('d1', clean.docId)) ?? [];
+  expect(loss?.kind === 'upload' && loss.reason).toBe(error);
+  expect(docs.records('d1').find(({ docId }) => docId === clean.docId)?.failedSends)
+    .toMatchObject({ error: message, tries: 1 });
 });
 
 it('does not re-upload an excluded identity in later groups or tiers', async () => {
