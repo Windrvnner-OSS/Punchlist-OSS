@@ -88,7 +88,7 @@ describe('fields this build does not know', () => {
     expect((await old.store.dispatch(SetQuestionStatus, { dealId: d, questionId: q2, status: 'closed' })).ok).toBe(true);
   });
 
-  it('names a finding written by a newer build by its saved title and permanent ID', async () => {
+  it('names a finding written by a newer build by its saved title alone', async () => {
     const current = make();
     await current.store.boot();
     await current.store.dispatch(CreateDeal, { name: 'Proseware', folders: [] });
@@ -106,7 +106,7 @@ describe('fields this build does not know', () => {
     });
     expect(!result.ok && result.error).toMatchObject({
       kind: 'rejected',
-      message: `The finding “${title}” (${findingId}) was last changed on a newer version of Punchlist. `
+      message: `The finding “${title}” was last changed on a newer version of Punchlist. `
         + 'Update this PC to change it.',
     });
   });

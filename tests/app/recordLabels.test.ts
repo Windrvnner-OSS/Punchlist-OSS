@@ -14,18 +14,20 @@ const prefix = 'Insurance coverage and supporting evidence '.repeat(4);
 const titles = [prefix + 'renewal\n\x1b[31m confirmed', prefix + 'expiry\r\u009b31m confirmed'];
 const safeTitles = [prefix + 'renewal [31m confirmed', prefix + 'expiry 31m confirmed'];
 
-it('renders the complete finding conflict label with its permanent record ID', async () => {
+it('distinguishes finding conflicts by their complete titles without displaying record IDs', async () => {
   const { A, dealId, fid } = await twoPcs();
   const state = A.store.get();
   for (const [index, title] of titles.entries()) {
-    const finding = { ...state.findings[fid], title };
+    const id = index === 0 ? fid : 'f_' + '2'.repeat(24);
+    const finding = { ...state.findings[fid], id, title };
     const version = {
       id: 'revision', from: 'PC A', by: 'Reviewer', at: finding.updatedAt, data: finding, raw: finding,
     };
-    const conflict: Conflict = { kind: 'finding', id: fid, dealId, versions: [version] };
+    const conflict: Conflict = { kind: 'finding', id, dealId, versions: [version] };
     const outcome = fail(versionsOpen(conflictLabel(initialState(), conflict), storedConflict(conflict)));
     const shown = render('edit-finding', null, outcome, 'text').text;
-    expect(shown).toContain(`The finding “${safeTitles[index]}” (${fid})`);
+    expect(shown.split('\n')[0]).toBe(`The finding “${safeTitles[index]}”`);
+    expect(shown).not.toContain(id);
     expect(shown).not.toMatch(/[\u001b\u009b]/);
     expect(version.raw.title).toBe(title);
   }

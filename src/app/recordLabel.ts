@@ -18,7 +18,7 @@ export function recordLabel(s: State, kind: RecordKind, id: string, versions?: R
   if (kind === 'question') return `Q${s.questions[id]?.n ?? data?.n ?? ''}`;
   if (kind === 'finding') {
     const title = s.findings[id]?.title ?? data?.title;
-    return `${title ? `The finding “${title}”` : 'This finding'} (${id})`;
+    return title ? `The finding “${title}”` : 'This finding';
   }
   if (kind === 'item') {
     const text = s.items[id]?.text ?? data?.text;
