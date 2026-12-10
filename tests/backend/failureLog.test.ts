@@ -177,3 +177,19 @@ it.each([
     stderr.mockRestore();
   }
 });
+
+it('counts blanks and preserves damage across files with hundreds of records', () => {
+  const folder = memoryFolder();
+  const records = Array.from({ length: 400 }, (_, index) => entry(index));
+  const encoded = records.map((record) => JSON.stringify(record)).join('\n');
+  folder.files.set('failures.1.jsonl', `\n${encoded}\n\n bad JSON \n{"at":`);
+  folder.files.set('failures.2.jsonl', `\n \n${JSON.stringify(entry(400))}\n`);
+  const damaged = (id: string, cause: string) => ({ at: '', what: 'damaged failure log line', id, cause });
+  expect(failureLog(folder as never).read()).toEqual([
+    ...records,
+    damaged('failures.1.jsonl:403', ' bad JSON '),
+    damaged('failures.1.jsonl:404', '{"at":'),
+    damaged('failures.2.jsonl:2', ' '),
+    entry(400),
+  ]);
+});
