@@ -340,7 +340,7 @@ export async function recheckOwnEvidence(
   return seen;
 }
 
-type HandfulRead = Pick<HandfulCarry, 'planned' | 'earlier'> & {
+type HandfulRead = Pick<HandfulCarry, 'planned' | 'earlier' | 'recheckCarry'> & {
   losses: SourceLossLedger;
   room: HandfulRoom;
   clean: Map<string, DocRecord>;

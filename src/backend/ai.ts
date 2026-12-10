@@ -178,6 +178,7 @@ import { oversizedNotices, uploadNotices, type SourceLossLedger } from './checkl
 import {
   checklistDispatchSnapshot, checklistReplyLoss, dispatchChecklistRows, type ChecklistDispatchSnapshot,
 } from './checklistDispatch';
+import { checklistLiveFootprint } from './checklistLiveFootprint';
 import { createListedSend } from './listedSend';
 import type {
   DealDoc, FittedAnswer, FolderFound, Looked, Unusable,
@@ -4037,6 +4038,9 @@ export function nodeAi(o: AiOptions) {
       readFor, holdReason: (ids) => holdReason(dealId, ids),
       ask: (items, docs, model, options) => askHandfuls(items, docs, model, options),
     });
+    const recheckFootprint = (seen: Map<string, Seen>) => checklistLiveFootprint({
+      confirm: o.docs.confirmPresent, note: missingSource, dealId, ledger: sourceLosses(),
+    })(seen, readFor);
     /** #417: An ordered required read carries each row’s unfinished evidence. */
     const askHandfuls = async (
       items: ChecklistItem[], docs: DocRecord[], model: string,
@@ -4066,6 +4070,8 @@ export function nodeAi(o: AiOptions) {
       const read: Parameters<typeof readChecklistHandfuls>[2] = {
         room: r, clean: checkDrafts, check, remember, sizeOf, model, losses: sourceLosses(),
         dealId, planned, earlier: options.earlier, batch: options.batch,
+        recheckCarry: options.continueChosen && options.attempt.onReplyLoss === 'withhold'
+          ? recheckFootprint : undefined,
         isolate: (part) => isolateAwayItems(part, docs, model, options, awayByItem),
         keepRefusal: (error, what = 'check document refused') => keptFailure(what, dealId, error),
       };

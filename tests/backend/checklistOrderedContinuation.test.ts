@@ -4,7 +4,7 @@ import * as evidence from '../../src/backend/checklistEvidence';
 import * as dispatch from '../../src/backend/checklistDispatch';
 import { tooLong } from '../../src/backend/limits';
 import { withEvidenceDocs } from './evidenceDocsKit';
-import { checkLines, deal, doc, itemsIn, Mem, sentNames, setup, val } from './reviewKit';
+import { agentReads, checkLines, deal, doc, itemsIn, Mem, sentNames, setup, val } from './reviewKit';
 import { readOwnGroup, type Seen } from '../../src/backend/ownReads';
 import { items } from './arrivalEvidenceKit';
 import { nineSources, quotedPlace } from './ownReadsKit';
@@ -86,3 +86,64 @@ function orderedRoom(records: ReturnType<typeof doc>[], loss: (id: string) => st
     },
   });
 }
+
+const owner = { id: 'owner', text: 'Confirm the agreement terms' };
+const peer = { id: 'peer', text: 'Confirm the permit terms' };
+const leadLoss = 'Agreement.pdf left the deal.';
+
+function orderedPlacement(width: number, stage: 'carry' | 'acceptance', split = true) {
+  const records = ['Agreement.pdf', 'Permit.pdf', 'Schedule.pdf'].map((name, index) => doc(index, name));
+  const [a, b, c] = records;
+  const shared = new Mem();
+  const usual = agentReads({ d1: records });
+  let leadingAsked = false;
+  let leadChecks = 0;
+  let suffixAsked = false;
+  const docs = orderedRoom(records, (id) => {
+    if (id !== a.docId || !leadingAsked) return;
+    if (++leadChecks > 1 && (stage === 'carry' || suffixAsked)) return leadLoss;
+  });
+  const asks: string[][] = [];
+  const check = setup((call) => {
+    const rows = itemsIn(call);
+    if (!rows.length) return '{}';
+    const names = sentNames(call);
+    if (split && names.length === 3) throw tooLong('These files do not fit together.', 400);
+    asks.push(rows.map(({ tag }) => tag));
+    if (names.includes(a.name)) leadingAsked = true;
+    if (!names.includes(a.name) && names.includes(c.name)) suffixAsked = true;
+    const cited = suffixAsked ? c : b;
+    return { items: rows.map(({ tag }) => ({ id: tag, result: 'ok', where: [quotedPlace(cited.docId)] })) };
+  }, { d1: records }, {
+    agent: (call) => {
+      const reply = usual(call) as { items?: { id: string; where: unknown[] }[] };
+      for (const row of reply.items ?? []) {
+        if (row.id === peer.id) row.where = [quotedPlace(b.docId), quotedPlace(c.docId)];
+      }
+      return reply;
+    },
+    docs, shared, width, installId: 'pc',
+    checklist: () => ({ broad: [owner, peer], product: [], sector: [] }),
+  });
+  return { ...check, asks, shared, records };
+}
+
+it('does not carry an uncited owned source lost between units', async () => {
+  const check = orderedPlacement(3, 'carry');
+  const [lead, survivor, suffix] = check.records;
+  try {
+    await deal(check.repo);
+    val(await check.ai.checkAll({ dealId: 'd1', deep: true }));
+    expect(check.asks).toEqual([[owner.id, peer.id], [peer.id]]);
+    const lines = checkLines(check.shared);
+    const lost = lines.filter(({ item }) => item === owner.id).at(-1);
+    expect(lost).toMatchObject({ result: 'unsettled', why: leadLoss });
+    expect(lost?.docs).not.toContain(lead.docId);
+    expect(lines.filter(({ item }) => item === peer.id).at(-1)).toMatchObject({
+      result: 'ok', docs: [survivor.docId, suffix.docId],
+      where: [{ docId: survivor.docId }, { docId: suffix.docId }],
+    });
+  } finally {
+    await check.ai.close();
+  }
+});

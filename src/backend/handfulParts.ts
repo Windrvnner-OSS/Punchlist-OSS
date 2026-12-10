@@ -26,6 +26,7 @@ export type HandfulCarry = {
   refusal: (records: Batch['recs']) => Error | undefined;
   failed: Map<string, Error>;
   completedOnStop: Map<ChecklistItem, Seen>;
+  recheckCarry?: (seen: Map<string, Seen>) => Promise<void>;
 };
 
 /** #417: A refusal belongs to the request, not to the clean draft it was sent with. */
@@ -149,6 +150,7 @@ function activeRows(batch: Batch, carry: HandfulCarry, state: PartState) {
   return state.items.filter((item, index) => {
     const seen = state.got.get(index);
     if (state.cut.has(index)) return false;
+    if (carry.recheckCarry && seen?.kind === 'weak' && seen.away) return false;
     if (seen && !wantsMore(item, seen, batch, carry, state.progress)) return false;
     return batch.units.some((unit: Unit) => !state.progress.get(item)?.units.has(unit)
       && (!unit.independentClean || wantsUnit(unit, carry.planned.get(item.id))));
@@ -212,6 +214,19 @@ function isolateIndependentUnit(batch: Batch, queue: Batch[]) {
   return true;
 }
 
+/** #417: Invalidate the queued verdict as well as the carried one before using either again. */
+async function reconcileQueuedCarry(carry: HandfulCarry, state: PartState) {
+  if (!carry.recheckCarry) return;
+  await carry.recheckCarry(state.earlier);
+  state.items.forEach((item, index) => {
+    const reply = state.earlier.get(item.id);
+    if (reply?.kind !== 'weak' || !reply.away) return;
+    state.got.set(index, reply);
+    const prior = state.progress.get(item);
+    if (prior) prior.seen = reply;
+  });
+}
+
 async function readQueuedBatch(
   pending: Batch, size: HandfulRoom, carry: HandfulCarry, state: PartState,
   check: ReadHandful, remember: RememberHandful,
@@ -224,6 +239,7 @@ async function readQueuedBatch(
     queue.unshift(...splitBatch(batch));
     return;
   }
+  await reconcileQueuedCarry(carry, state);
   const active = activeRows(batch, carry, state);
   if (!active.length) return;
   carry.sent(batch, active);
