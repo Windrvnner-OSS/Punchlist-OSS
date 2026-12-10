@@ -16,6 +16,29 @@ import { Mem, Tearing, recordsIn } from './reviewKit';
 class Refusing extends Mem { refuse = false; append(n: string, t: string) { if (this.refuse) throw Object.assign(new Error('ENOSPC'), { code: 'ENOSPC' }); super.append(n, t); } }
 
 describe('own files', () => {
+  it('heals agreeing copies quickly without missing a later lost line', () => {
+    const shared = new Mem();
+    const local = new Mem();
+    const prefix = Array.from({ length: 19_999 }, (_, index) => `record ${index}\n`).join('');
+    const text = prefix + 'last record\n';
+    shared.write('f', text);
+    local.write('f', text);
+    const append = vi.spyOn(shared, 'append');
+
+    const start = performance.now();
+    for (let attempt = 0; attempt < 2_500; attempt++) {
+      healOwn(shared, local, 'f', { whole: true });
+    }
+    const elapsed = performance.now() - start;
+    expect(append).not.toHaveBeenCalled();
+
+    shared.write('f', prefix);
+    healOwn(shared, local, 'f', { whole: true });
+    expect(append).toHaveBeenCalledExactlyOnceWith('f', 'last record\n');
+    expect(shared.read('f')).toBe(text);
+    expect(elapsed).toBeLessThan(2_000);
+  });
+
   it('a refused shared write in local-first mode is kept and shared once by heal', () => {
     const shared = new Refusing();
     const local = new Refusing();
@@ -33,23 +56,6 @@ describe('own files', () => {
     local.refuse = true;
     expect(() => appendOwn(shared, local, 'f', 'three\n', 'local-first')).toThrow('ENOSPC');
     expect(shared.files.get('f')).toBe('one\ntwo\n');
-  });
-
-  // With no change stamp, every heal compares the copies. Equal copies need only one string comparison.
-  it('quickly heals 20,000-line copies that agree and still restores a lost line', () => {
-    const shared = new Mem();
-    const local = new Mem();
-    const lines = Array.from({ length: 20_000 }, (_, index) => `{"seq":${index},"text":"line ${index}"}\n`).join('');
-    shared.files.set('f', lines);
-    local.files.set('f', lines);
-    const appends = vi.spyOn(shared, 'append');
-    const started = performance.now();
-    for (let heal = 0; heal < 2_500; heal++) healOwn(shared, local, 'f', { whole: true });
-    expect(performance.now() - started).toBeLessThan(2_000);
-    expect(appends).not.toHaveBeenCalled();
-    local.files.set('f', `${lines}{"seq":20000}\n`);
-    healOwn(shared, local, 'f', { whole: true });
-    expect(shared.files.get('f')).toBe(`${lines}{"seq":20000}\n`);
   });
 
   it('the check log: results lost from the synced copy are back when it is read again, and every PC reads them', async () => {
