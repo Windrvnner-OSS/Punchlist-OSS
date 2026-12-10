@@ -17,6 +17,24 @@ function linkDroppedComparisons(preparation: Preparation, ledger: SourceLossLedg
   }
 }
 
+export type ChecklistDispatchSnapshot = {
+  current: readonly Sent[];
+  carried: ReadonlyMap<string, readonly Sent[]>;
+};
+
+/** #417: Keep only sources still shown after effective request confirmation. */
+export function checklistDispatchSnapshot(
+  items: readonly { id: string }[], current: readonly Sent[],
+  carried: ReadonlyMap<string, readonly Sent[]>, preparation: Preparation,
+): ChecklistDispatchSnapshot {
+  const shown = ({ dealId, rec }: Sent) => preparedPresent(preparation, dealId, rec.docId)
+    && !preparation.checklistMissing?.has(sourceKey(dealId, rec.docId));
+  return {
+    current: current.filter(shown),
+    carried: new Map(items.map(({ id }) => [id, (carried.get(id) ?? []).filter(shown)])),
+  };
+}
+
 export type DispatchChecklistInput = {
   items: ChecklistItem[];
   planned: ReadonlyMap<string, ReadonlySet<string>>;

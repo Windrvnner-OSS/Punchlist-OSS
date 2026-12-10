@@ -31,7 +31,7 @@ export function carryChecklistSources(
   ]));
 }
 
-export function checklistSources(current: Sent[], carried: Sent[]): Sent[] {
+export function checklistSources(current: readonly Sent[], carried: readonly Sent[]): Sent[] {
   return [...new Map([...carried, ...current].map((doc) => [doc.rec.docId, doc])).values()];
 }
 

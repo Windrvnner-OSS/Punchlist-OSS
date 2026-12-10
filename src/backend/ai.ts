@@ -175,7 +175,7 @@ import {
   checklistLossesForContext,
 } from './checklistRunState';
 import { oversizedNotices, uploadNotices, type SourceLossLedger } from './checklistLosses';
-import { dispatchChecklistRows } from './checklistDispatch';
+import { checklistDispatchSnapshot, dispatchChecklistRows, type ChecklistDispatchSnapshot } from './checklistDispatch';
 import { createListedSend } from './listedSend';
 import type {
   DealDoc, FittedAnswer, FolderFound, Looked, Unusable,
@@ -787,6 +787,7 @@ export function nodeAi(o: AiOptions) {
     & {
       kind: string; split?: boolean; unusable?: Unusable; strict?: boolean; why?: Why; first?: string;
       preparation?: Preparation;
+      captureChecklistDispatch?: () => void;
     };
   /** the most tokens one reply from this model may hold, and one call to it may send, as the service says (limits.ts) */
   const outLimit = (model: string) => o.service.outputLimit?.(model) ?? control.limits.outputTokens;
@@ -874,7 +875,9 @@ export function nodeAi(o: AiOptions) {
   }
 
   /** a reply that failed, nothing in it or what its caller cannot use (#1105), is asked again (retry.ts) */
-  const complete = async ({ kind, split: _split, unusable, first, why, ...input }: Ask): Promise<string> => {
+  const complete = async ({
+    kind, split: _split, unusable, first, why, captureChecklistDispatch, ...input
+  }: Ask): Promise<string> => {
     const b = kind === 'describe' ? undefined : budget.getStore();
     // each try is counted in the usage log and against a search's calls, since each is paid for; a search out of calls is not asked again
     // a call whose last reply failed says why when it asks again: ids it was not given, or text over the target (#1665)
@@ -889,6 +892,7 @@ export function nodeAi(o: AiOptions) {
       let reply = '';
       let use: TokenUse | undefined;
       try {
+        captureChecklistDispatch?.();
         reply = await o.service.complete(
           asked, (reported) => { use = addUse(use, reported); }, (chars) => { sentChars = chars; },
         );
@@ -2667,18 +2671,21 @@ export function nodeAi(o: AiOptions) {
       preparedPresent(preparation, dealId, rec.docId));
     return dispatchChecklistRows({ items, planned, carried, preparation, ledger, using: got,
       ask: async (items, using) => {
+        let snapshot: ChecklistDispatchSnapshot | undefined;
         const unusable = checkUnusable(items, present, earlierFor, () =>
           preparedHandles(listedHandles, preparation, (doc) => docHandle(doc, false)), where);
         const asked: Ask = {
           kind: quick ? 'glance' : 'check', split: true, model, system: RULES, files, preparation,
           prompt: checkPrompt(listing, items, quick, redo, scope?.rule, earlier), unusable,
+          captureChecklistDispatch: () => { snapshot = checklistDispatchSnapshot(items, got, carried, preparation); },
           ...(shared ? { shared } : {}),
           ...(cacheDocuments ? { cacheDocuments } : {}),
         };
         const answer = await askChecklistRows(asked, fix && !redo);
         if (codeOf(answer.error) === SOURCE_GONE) throw answer.error;
-        const dispatched = present();
-        const carriedAtDispatch = new Map(items.map(({ id }) => [id, earlierFor(id)]));
+        const how = { model, quick, scope, fix, unusable, ...answer };
+        if (!snapshot) return checkRowsAgainstSources(items, [], () => [], how);
+        const { current: dispatched, carried: carriedAtDispatch } = snapshot;
         const survived = await survivingChecklistSources(
           checklistSources(dispatched, [...carriedAtDispatch.values()].flat()), preparation);
         const current = dispatched.filter((doc) => survived.includes(doc));
@@ -2686,7 +2693,7 @@ export function nodeAi(o: AiOptions) {
         if (blocked) return blocked;
         const sourcesFor = (id: string) =>
           checklistSources(current, (carriedAtDispatch.get(id) ?? []).filter((doc) => survived.includes(doc)));
-        return checkRowsAgainstSources(items, current, sourcesFor, { model, quick, scope, fix, unusable, ...answer });
+        return checkRowsAgainstSources(items, current, sourcesFor, how);
       },
     });
   }
