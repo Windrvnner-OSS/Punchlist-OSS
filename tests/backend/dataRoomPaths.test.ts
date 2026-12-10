@@ -1,8 +1,10 @@
 // @vitest-environment node
 import { readFileSync, symlinkSync, unlinkSync } from 'node:fs';
 import path from 'node:path';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { hashBytes } from '../../src/backend/documents';
+import { folderPlacement } from '../../src/backend/folderPlacement';
+import { memFolder } from '../adapters/memFolder';
 import { isFullDataRoomPath } from '../../src/domain/dataRoomPath';
 import { resultValue } from '../../src/domain/result';
 import { folder, idOf, keepLines, pc, pdf, put, tmp } from './docsKit';
@@ -92,4 +94,41 @@ it('reopens a retained citation in an absolute folder with a parent segment', as
   const { docs } = pc(root, 'office', undefined, { folders: [] });
   const reopened = resultValue(await docs.readDocumentFile('d1', { doc: name, docId }));
   expect(readFileSync(reopened.path)).toEqual(Buffer.from(lease));
+});
+
+it('Placing one folder keeps other saved rules', async () => {
+  const root = tmp();
+  const folder = path.join(root, 'Remote', 'Room');
+  const local = path.join(root, 'Local', 'Room');
+  const files = memFolder();
+  const places = Object.fromEntries(Array.from({ length: 500 }, (_, index) => [
+    `deal-${index}`, { [folder]: index === 1 ? { correction: local } : local },
+  ]));
+  const rules = Array.from({ length: 500 }, (_, index) => ({
+    from: path.join(root, `Former-${index}`), to: index === 1 ? { correction: local } : local,
+  }));
+  files.write('folders.json', JSON.stringify(places));
+  files.write('folder-rules.json', JSON.stringify(rules));
+  const options = { local: files, folders: async () => [folder], here: () => false, same: () => true };
+  const selected = [{ dealId: 'new-deal', folder, local }];
+  expect(await folderPlacement(options).placeFolders(selected)).toMatchObject({ ok: true, value: 1 });
+  expect.soft(JSON.parse(files.read('folders.json')!)).toEqual({ ...places, 'new-deal': { [folder]: local } });
+  expect.soft(JSON.parse(files.read('folder-rules.json')!).slice(0, rules.length)).toEqual(rules);
+
+  const damaged = '{"original":';
+  files.write('folders.json', damaged);
+  const read = files.read;
+  const blocked = vi.spyOn(files, 'read').mockImplementation((name) => {
+    if (name === 'folders.json') throw new Error('Mapping read refused');
+    return read(name);
+  });
+  try {
+    await expect(async () => folderPlacement(options).placeFolders(selected)).rejects.toThrow('Mapping read refused');
+  } finally {
+    blocked.mockRestore();
+  }
+  expect.soft(files.read('folders.json')).toBe(damaged);
+  expect(await folderPlacement(options).placeFolders(selected)).toMatchObject({ ok: true, value: 1 });
+  const backup = files.list().find((name) => name.startsWith('folders.json.damaged-'));
+  expect(backup && files.read(backup)).toBe(damaged);
 });

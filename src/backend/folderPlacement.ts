@@ -6,6 +6,7 @@ import type { DealFolder, Rule } from '../domain/relink';
 import { fail, ok, rejected, type Result } from '../domain/result';
 import type { FolderPlace, FolderSearch } from '../ports';
 import type { Folder } from './logRepository';
+import { readLocalDataFile } from './localDataFile';
 import { noted, notedUnless } from '../ports/errorNotes';
 
 interface FolderPlacementSource {
@@ -66,9 +67,48 @@ async function locateTop(
   return ok([]);
 }
 
-type Placements = Record<string, Record<string, string>>;
+type Placements = Record<string, unknown>;
+const PLACES = 'folders.json';
+const RULES = 'folder-rules.json';
+const objectMap = (value: unknown): value is Record<string, unknown> =>
+  value !== null && typeof value === 'object' && !Array.isArray(value);
+const savedRule = (value: unknown): value is Rule =>
+  objectMap(value) && typeof value.from === 'string' && typeof value.to === 'string';
+
+function decodePlaces(text: string | null): Placements {
+  const raw: unknown = JSON.parse(text ?? '{}');
+  if (!objectMap(raw)) throw new Error('The saved folder placements are not a map');
+  for (const [deal, places] of Object.entries(raw)) {
+    if (!objectMap(places) || Object.values(places).some((place) => typeof place !== 'string')) {
+      noted(new Error(`Unreadable mappings for ${deal} remain in ${PLACES}`), 'reading folder placements');
+    }
+  }
+  return raw;
+}
+
+function decodeRules(text: string | null): unknown[] {
+  const raw: unknown = JSON.parse(text ?? '[]');
+  if (!Array.isArray(raw)) throw new Error('The saved folder rules are not a list');
+  const unreadable = raw.filter((rule) => !savedRule(rule)).length;
+  if (unreadable) noted(new Error(`${unreadable} unreadable rules remain in ${RULES}`), 'reading folder rules');
+  return raw;
+}
+
+function mappedPlace(places: Placements, dealId: string, folder: string): string {
+  const mapping = places[dealId];
+  const at = objectMap(mapping) ? mapping[folder] : undefined;
+  return typeof at === 'string' ? at : folder;
+}
+
+function setPlace(places: Placements, dealId: string, folder: string, at: string) {
+  const prior = Object.hasOwn(places, dealId) ? places[dealId] : {};
+  if (!objectMap(prior)) throw new Error(`The saved folder placements for ${dealId} are unreadable`);
+  const next = { ...prior, [folder]: at };
+  if (at === folder) delete next[folder];
+  Object.defineProperty(places, dealId, { value: next, configurable: true, enumerable: true, writable: true });
+}
 type PlacementOptions = Omit<FolderPlacementSource, 'localOf'> & {
-  local: Pick<Folder, 'read' | 'write'>;
+  local: Pick<Folder, 'read' | 'write' | 'move'>;
   home?: string;
 };
 
@@ -76,7 +116,9 @@ type PlacementOptions = Omit<FolderPlacementSource, 'localOf'> & {
 function rulesHere(rules: Rule[], places: Placements): Rule[] {
   const all = [...rules];
   for (const byFolder of Object.values(places)) {
+    if (!objectMap(byFolder)) continue;
     for (const [folder, local] of Object.entries(byFolder)) {
+      if (typeof local !== 'string') continue;
       const learned = ruleFrom(folder, local, localFolderStyle);
       if (!learned) continue;
       const known = all.some((rule) => key(rule.from) === key(learned.from)
@@ -87,49 +129,47 @@ function rulesHere(rules: Rule[], places: Placements): Rule[] {
   return all;
 }
 
-function readRules(local: PlacementOptions['local']): Rule[] {
-  try {
-    const rules = JSON.parse(local.read('folder-rules.json') ?? '[]');
-    if (!Array.isArray(rules)) return [];
-    return rules.filter((rule) => typeof rule?.from === 'string' && typeof rule?.to === 'string');
-  } catch (error) {
-    noted(error, 'reading the folder rules');
-    return [];
-  }
-}
-
 export function folderPlacement({ local, folders, home, here, same }: PlacementOptions) {
-  let places: Placements = {};
-  try { places = JSON.parse(local.read('folders.json') ?? '{}'); }
-  catch (error) { noted(error, 'reading the folder places'); /* none set */ }
-  let rules = readRules(local);
-  const localOf = (dealId: string, folder: string) => places[dealId]?.[folder] ?? folder;
-  const savePlaces = () => local.write('folders.json', JSON.stringify(places));
-  const setPlace = (dealId: string, folder: string, at: string) => {
-    places = { ...places, [dealId]: { ...places[dealId], [folder]: at } };
+  let places: Placements | undefined;
+  const warn = (message: string) => noted(new Error(message), 'recovering saved folder placements');
+  const readPlaces = () => readLocalDataFile(local, PLACES, decodePlaces, warn);
+  const loadPlaces = () => places ??= readPlaces();
+  const loadRules = () => readLocalDataFile(local, RULES, decodeRules, warn);
+  const localOf = (dealId: string, folder: string) => {
+    try {
+      return mappedPlace(loadPlaces(), dealId, folder);
+    } catch (error) {
+      noted(error, `reading ${PLACES}`);
+      return folder;
+    }
+  };
+  const savePlaces = (next: Placements) => {
+    local.write(PLACES, JSON.stringify(next));
+    places = next;
   };
 
   async function findFolders(dealIds: string[]): Promise<Result<FolderSearch>> {
-    const known = rulesHere(rules, places);
+    const next = { ...readPlaces() };
+    const known = rulesHere(loadRules().filter(savedRule), next);
     const profileHome = home ?? os.homedir();
     const missing: DealFolder[] = [];
     const empty: DealFolder[] = [];
     let placed = 0;
     for (const dealId of dealIds) {
       for (const folder of await folders(dealId)) {
-        const current = localOf(dealId, folder);
+        const current = mappedPlace(next, dealId, folder);
         if (here(dealId, folder, current)) continue;
         const tries = [...candidates(folder, known, localFolderStyle), profileCandidate(folder, profileHome)];
         const at = tries.find((candidate) => candidate && same(dealId, folder, candidate, false));
         if (at) {
-          setPlace(dealId, folder, at);
+          setPlace(next, dealId, folder, at);
           placed++;
         } else {
           (isDir(current) ? empty : missing).push({ dealId, folder });
         }
       }
     }
-    if (placed) savePlaces();
+    if (placed) savePlaces(next);
     const tops = topsOf([...missing, ...empty]);
     return ok({ placed, missing: missing.length, tops, ...(empty.length ? { empty } : {}) });
   }
@@ -137,26 +177,30 @@ export function folderPlacement({ local, folders, home, here, same }: PlacementO
   async function placeFolders(list: FolderPlace[]): Promise<Result<number>> {
     const checked = checkFolderPaths(list.map(({ local }) => local));
     if (!checked.ok) return checked;
+    const next = { ...readPlaces() };
+    let rules = loadRules();
     let saved = 0;
     for (const place of list) {
       const { dealId, folder, local: at } = place;
       if (!(await folders(dealId)).includes(folder) || !same(dealId, folder, at, true)) continue;
-      setPlace(dealId, folder, at);
+      setPlace(next, dealId, folder, at);
       saved++;
       const learned = ruleFrom(folder, at, localFolderStyle);
-      if (learned) rules = [...rules.filter((rule) => key(rule.from) !== key(learned.from)), learned];
+      if (learned) {
+        rules = [...rules.filter((rule) => !savedRule(rule) || key(rule.from) !== key(learned.from)), learned];
+      }
     }
     if (saved) {
-      savePlaces();
-      local.write('folder-rules.json', JSON.stringify(rules));
+      savePlaces(next);
+      local.write(RULES, JSON.stringify(rules));
     }
     return ok(saved);
   }
 
   function saveMapping(dealId: string, folder: string, at: string): void {
-    setPlace(dealId, folder, at);
-    if (at === folder) delete places[dealId][folder];
-    savePlaces();
+    const next = { ...readPlaces() };
+    setPlace(next, dealId, folder, at);
+    savePlaces(next);
   }
 
   return {
