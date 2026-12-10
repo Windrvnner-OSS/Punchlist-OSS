@@ -260,8 +260,8 @@ describe('failures', () => {
     expect(await svc.complete({ model: 'fast', prompt: 'q' })).toBe('ok');
     expect(waits).toHaveLength(2);
     expect(waits[0]).toBe(7000);
-    expect(waits[1]).toBeGreaterThanOrEqual(1500);
-    expect(waits[1]).toBeLessThanOrEqual(2000);
+    expect(waits[1]).toBeGreaterThanOrEqual(3000);
+    expect(waits[1]).toBeLessThanOrEqual(4000);
   });
   it('busy for too long counts as unreachable, so the check carries on later', async () => {
     const { north, svc } = await setUp();
