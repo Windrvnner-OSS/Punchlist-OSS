@@ -13,7 +13,7 @@ import { startHost, type RunningHost } from '../../src/host/lifecycle';
 import { hostServices } from '../../src/host/runtime';
 import type { DocumentService } from '../../src/ports';
 import { pdf } from '../backend/docsKit';
-import { base, fakeTime, fixture, gate, processTimeout, seed, waitedTestTimeout } from './hostLifecycleHarness';
+import { base, fakeTime, fixture, gate, processTimeout, seed, processWait } from './hostLifecycleHarness';
 
 async function seedIndexing(options: ReturnType<typeof fixture>, room: string, unknown: string) {
   const backend = composeBackend(options.backendOptions(options.folder));
@@ -95,7 +95,7 @@ test('unattached host finishes indexing and discovers moved and new documents', 
       expect(runtime.store.get().deals[known.id].stage).toBe('ready');
       expect(runtime.store.get().ui.indexStalled).toContain(newDeal.id);
       expect(readFileSync(path.join(local, 'folders.json'), 'utf8')).toContain(JSON.stringify(moved));
-    }, { timeout: processTimeout });
+    }, processWait);
     await lookupStarted.promise;
     expect(keyInformation).toHaveBeenCalledExactlyOnceWith(known.id);
     expect(runtime.store.get().deals[known.id].keyInfoAt).toBe('');
@@ -113,7 +113,7 @@ test('unattached host finishes indexing and discovers moved and new documents', 
       time.advance(FOLDER_CHECK.poll);
       const row = resultValue(await runtime.backend.repo.get('deal', known.id));
       expect(row?.envelope.data).toMatchObject({ folders: [{ indexed: 2, path: room }] });
-    }, { timeout: processTimeout - 10_000 }); // a slow Windows disk can outlast the 1 s default
+    }, processWait); // a slow Windows disk can outlast the 1 s default
     expect(resultValue(await runtime.backend.docs.list!(known.id)).map((doc) => doc.name).sort())
       .toEqual(['Credit agreement.pdf', 'Side letter.pdf']);
     await runtime.backend.drain();
@@ -123,7 +123,7 @@ test('unattached host finishes indexing and discovers moved and new documents', 
     lookup.resolve();
     await host?.close();
   }
-}, waitedTestTimeout);
+}, processTimeout);
 
 test('unattended registration waits for a successful boot retry and starts once', async () => {
   const options = fixture();

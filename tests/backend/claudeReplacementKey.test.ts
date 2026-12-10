@@ -51,7 +51,9 @@ it('retains the signed-out marker from the real token holder after a credential 
     status: 401,
     body: { type: 'error', error: { type: 'authentication_error', message: 'The credential was refused' } },
   }]);
-  const service = claudeService({ fetch: api.fetch, maxRetries: 0, key: tokenHolder({ token: refusedKey, waitMs: 0 }) });
+  const service = claudeService({
+    fetch: api.fetch, maxRetries: 0, key: tokenHolder({ token: refusedKey, waitMs: 0 }),
+  });
   const thrown: unknown = await service.complete({ model: 'fast', prompt: 'q' }).catch((error) => error);
   expect(thrown).toMatchObject({ code: 'unreachable', signedOut: true, cause: { signedOut: true } });
   expect(errorChainText(thrown)).toContain('401');

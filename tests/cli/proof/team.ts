@@ -48,14 +48,21 @@ export async function approved(pc: Pc, ...argv: string[]) {
 /** Pages read together: each page is a process of the built program, so a long list is read a batch at a time. */
 const pagesTogether = 8;
 
-/** Every page of a paged read: the rows of each page in order, and the page count the first page reported. */
-export async function allPages(pc: Pc, rowsOf: (data: any) => any[], ...argv: string[]) {
-  const readPage = async (page: number) => done(await pc.json(...argv, '--page', String(page)));
-  const first = await readPage(1);
-  const rows = [...rowsOf(first)];
-  for (let from = 2; from <= first.pages; from += pagesTogether) {
-    const numbers = Array.from({ length: Math.min(pagesTogether, first.pages - from + 1) }, (_, at) => from + at);
-    for (const data of await Promise.all(numbers.map(readPage))) rows.push(...rowsOf(data));
+export async function readPageRange(
+  pc: Pc, from: number, to: number, rowsOf: (data: any) => any[], ...argv: string[]
+) {
+  const rows: any[] = [];
+  for (let start = from; start <= to; start += pagesTogether) {
+    const numbers = Array.from({ length: Math.min(pagesTogether, to - start + 1) }, (_, at) => start + at);
+    const pages = await Promise.all(numbers.map(async (page) => done(await pc.json(...argv, '--page', String(page)))));
+    for (const data of pages) rows.push(...rowsOf(data));
   }
-  return { rows, pages: first.pages as number };
+  return rows;
+}
+
+/** Every page of a paged read in order, and the page count the first page reported. */
+export async function allPages(pc: Pc, rowsOf: (data: any) => any[], ...argv: string[]) {
+  const first = done(await pc.json(...argv, '--page', '1'));
+  const rest = await readPageRange(pc, 2, first.pages, rowsOf, ...argv);
+  return { rows: [...rowsOf(first), ...rest], pages: first.pages as number };
 }

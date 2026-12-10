@@ -61,11 +61,7 @@ export function fixture() {
 
 const fixtureModule = path.resolve('tests/host/hostLifecycleProcess.mjs');
 export const base = Date.UTC(2026, 11, 3);
-export { processTimeout, waitedTestTimeout } from '../deadlines';
-// A host test that converts a workbook launches LibreOffice 6 to 8 times; the Windows job measured 0.6 to 1 s for a
-// read and 1.2 to 4.5 s for a workbook write per launch, and 8 to 15 s per test (14 to 22 s on a busier run), against
-// under 4 s on Linux. The deadline is about 2.7 times the slowest of these (22 s).
-export const workbookTimeout = 60_000;
+export { processTimeout, processWait } from '../deadlines';
 export let output: string;
 
 // @ts-expect-error The injected clock runs as standalone JavaScript.

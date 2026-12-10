@@ -13,7 +13,6 @@ import { runDraftAll } from '../../src/app/actions/draftAll';
 import { freshen } from '../../src/app/folderWatch';
 import {
   base, buildFixture, cleanFixture, fixture, gate, fixtureCall, processHost, processTimeout, seed, undo,
-  workbookTimeout,
 } from './hostLifecycleHarness';
 
 import {
@@ -329,7 +328,7 @@ workbookTest('busy log retry after detach saves the original workbook and preser
   } finally {
     await host.close();
   }
-}, workbookTimeout);
+}, processTimeout);
 
 workbookTest('restart finds the pending workbook update without explicit retry', async () => {
   const options = fixture();
@@ -356,7 +355,7 @@ workbookTest('restart finds the pending workbook update without explicit retry',
   } finally {
     await restarted.close();
   }
-}, workbookTimeout);
+}, processTimeout);
 
 test('draft all skips a response saved ahead of its queued request', async () => {
   const options = fixture();

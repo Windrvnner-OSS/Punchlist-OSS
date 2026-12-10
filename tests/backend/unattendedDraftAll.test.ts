@@ -105,3 +105,33 @@ test('draft all protects saved responses and reaches the last eligible portfolio
     await host.close();
   }
 }, processTimeout);
+
+test('a Draft All result survives restarting the host on the same disk folder', async () => {
+  const options = fixture();
+  const { dealId, questionId } = await seed(options);
+  const answer = 'The credit agreement states the conditions.';
+  const sources = [{ doc: 'Credit agreement.pdf', loc: 'p. 2', docId: 'credit-agreement' }];
+  const host = resultValue(await startHost({
+    ...options,
+    storeServices(backend) {
+      const draft = async () => ok({ status: 'found' as const, text: answer, sources });
+      return { ...hostServices(backend), ai: { ...backend.ai, draft } };
+    },
+  }));
+  try {
+    const { store } = host.active()!;
+    await store.loadDeal(dealId, { gaps: false });
+    expect(resultValue(await host.accept(() => runDraftAll(store, dealId))))
+      .toEqual([expect.objectContaining({ questionId, outcome: 'drafted' })]);
+  } finally {
+    await host.close();
+  }
+
+  const restarted = resultValue(await startHost({ ...options, storeServices: hostServices }));
+  try {
+    const record = resultValue(await restarted.active()!.backend.repo.get('question', questionId));
+    expect(Question.parse(record?.envelope.data).draft).toMatchObject({ status: 'found', text: answer, sources });
+  } finally {
+    await restarted.close();
+  }
+}, processTimeout);

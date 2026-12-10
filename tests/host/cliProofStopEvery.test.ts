@@ -2,7 +2,7 @@
 // The proof (#2009), commands that are interrupted: for each long command, its model call is held, the person closes
 // the command's terminal, and then the deal is free for the same command, finished work is kept, the failure log
 // holds no stop, and `stop host` completes.
-import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { afterAll, beforeAll, expect, test } from 'vitest';
 import { buildProofProgram, profile, stopHostsUnder, until } from '../cli/proof/program';
@@ -19,8 +19,9 @@ let program: Awaited<ReturnType<typeof buildProofProgram>>;
 let root: string;
 let pc: Pc;
 let holds: Holds;
+const resumedBatchMarker = () => path.join(root, 'resumed-batch');
 beforeAll(async () => {
-  program = await buildProofProgram('tests/cli/proof/standInHold.ts');
+  program = await buildProofProgram('tests/cli/proof/standInStopEvery.ts', { localFolderFixture: true });
   mkdirSync('out', { recursive: true });
   root = mkdtempSync(path.resolve('out/cli-proof-stop-every-'));
   holds = holdsUnder(root);
@@ -46,18 +47,23 @@ const QUESTIONS = 2000;
 /** Draft All's workers (src/app/actions/draftAll.ts): each holds its next draft once the first ones finished. */
 const WORKERS = 4;
 
-office('a deal with a checklist, a check and a Q&A log', async () => {
-  pc = profile(program.file, path.join(root, 'pc'), holds.env);
+office('a deal is checked against its checklist', async () => {
+  pc = profile(program.file, path.join(root, 'pc'), {
+    ...holds.env, PUNCHLIST_PROOF_RESUMED_BATCH: resumedBatchMarker(),
+  });
   await startTeam(pc, root, writeDataRoom(root));
   const preview = done(await pc.json('import', 'items', '--preview', '--layer', 'broad', '--text', CHECKLIST));
   done(await pc.json('import', 'items', '--preview-handle', preview.preview));
   done(await pc.json('check', '--deal', '1'));
+}, processTimeout);
+
+office('the deal receives the full Q&A log', async () => {
   const { file } = await qaWorkbook(root, QUESTIONS);
   const questions = done(await pc.json('import', 'questions', '--preview', '-f', file, '--deal', '1'));
   await approved(pc, 'import', 'questions', '-f', file, '--preview-id', questions.previewId, '--deal', '1');
   expect(done(await pc.json('questions', '--deal', '1')).total).toBe(QUESTIONS);
   await noFailures(pc);
-}, processTimeout * 6);
+}, processTimeout);
 
 office('an interrupted ask answers from what it found, and the next ask works', async () => {
   holds.hold('CHAT');
@@ -74,7 +80,7 @@ office('an interrupted ask answers from what it found, and the next ask works', 
   const again = done(await pc.json('ask', '--message', 'What is the lock-up now?', '--deal', '1'));
   expect(again.state).toBe('done');
   await noFailures(pc);
-}, processTimeout * 2);
+}, processTimeout);
 
 office('an interrupted check frees the deal for the next check and keeps its findings', async () => {
   holds.hold('CHECK');
@@ -90,7 +96,7 @@ office('an interrupted check frees the deal for the next check and keeps its fin
   expect(done(await pc.json('check', '--deal', '1'))).toMatchObject({ checklistItems: 3 });
   expect(done(await pc.json('findings', '--deal', '1')).items).toHaveLength(1);
   await noFailures(pc);
-}, processTimeout * 2);
+}, processTimeout);
 
 office('an interrupted brief frees the deal for the next brief', async () => {
   holds.hold('BRIEF');
@@ -101,16 +107,18 @@ office('an interrupted brief frees the deal for the next brief', async () => {
   holds.release('BRIEF');
   expect(done(await pc.json('brief', '--deal', '1')).paragraphs).toHaveLength(1);
   await noFailures(pc);
-}, processTimeout * 2);
+}, processTimeout);
 
-/** The ids of the questions whose draft ended as `statuses` say. */
-async function draftsThat(...statuses: string[]) {
+async function drafts() {
   const { rows } = await allPages(pc, (data) => data.items, 'questions', '--deal', '1');
-  return rows.filter((row: { draft?: { status: string } }) => statuses.includes(row.draft?.status ?? ''))
-    .map((row: { id: string }) => row.id);
+  return rows as { id: string; draft?: { status: string } }[];
 }
 
-office('an interrupted Draft All keeps the drafts it finished, and the next one drafts only the rest', async () => {
+const completed = (row: Awaited<ReturnType<typeof drafts>>[number]) =>
+  row.draft?.status === 'found' || row.draft?.status === 'none';
+
+let found: Set<string>;
+office('an interrupted Draft All keeps the drafts it finished', async () => {
   const finished = 37;
   holds.hold('DRAFT', finished);
   const waiting = await pc.json('draft', 'all', '--deal', '1');
@@ -122,17 +130,27 @@ office('an interrupted Draft All keeps the drafts it finished, and the next one 
   await holds.ended('DRAFT', WORKERS);
   holds.release('DRAFT');
   // a draft ends with a response found or none in the documents; the ones in flight ended, not failed as a service's
-  expect(await draftsThat('found', 'none')).toHaveLength(finished);
-  expect(await draftsThat('failed')).toHaveLength(WORKERS);
-  const found = await draftsThat('found');
+  const rows = await drafts();
+  expect(rows.filter(completed)).toHaveLength(finished);
+  expect(rows.filter((row) => row.draft?.status === 'failed')).toHaveLength(WORKERS);
+  found = new Set(rows.filter((row) => row.draft?.status === 'found').map(({ id }) => id));
+}, processTimeout);
+
+office('the next Draft All drafts only the rest', async () => {
   // the deal is free: the next Draft All runs, and drafts every question without a found response (#2009)
-  const rest = await approved(pc, 'draft', 'all', '--deal', '1');
-  const redrafted = rest.data.map((entry: { questionId: string }) => entry.questionId);
-  expect(redrafted).toHaveLength(QUESTIONS - found.length);
-  expect(redrafted.filter((id: string) => found.includes(id))).toEqual([]);
-  expect(await draftsThat('found', 'none')).toHaveLength(QUESTIONS);
+  const marker = resumedBatchMarker();
+  writeFileSync(marker, '');
+  const redrafted = await approved(pc, 'draft', 'all', '--deal', '1')
+    .then((result) => result.data.map((entry: { questionId: string }) => entry.questionId))
+    .finally(() => rmSync(marker, { force: true }));
+  expect(redrafted).toHaveLength(QUESTIONS - found.size);
+  expect(redrafted.filter((id: string) => found.has(id))).toEqual([]);
+}, processTimeout);
+
+office('every question has a completed draft and no stop was logged as a failure', async () => {
+  expect((await drafts()).filter(completed)).toHaveLength(QUESTIONS);
   await noFailures(pc);
-}, processTimeout * 8);
+}, processTimeout);
 
 office('an interrupted look for new documents leaves the look running, and it reads the new document', async () => {
   put(path.join(root, 'vdr'), '02 Legal/Side letter.pdf', pdf('side letter lock-up 1.25x', 2));
@@ -148,7 +166,7 @@ office('an interrupted look for new documents leaves the look running, and it re
     (status) => status.body?.data?.indexing?.files === 4);
   expect(done(await pc.json('scan', 'docs', '--deal', '1'))).toEqual({ outcome: 'same' });
   await noFailures(pc);
-}, processTimeout * 2);
+}, processTimeout);
 
 office('stop host completes after the interrupted commands', async () => {
   expect(done(await pc.json('stop', 'host'))).toEqual({ host: 'stopped' });

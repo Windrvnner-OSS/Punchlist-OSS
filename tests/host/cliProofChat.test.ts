@@ -15,6 +15,7 @@ const office = test.skipIf(!hasHostOffice);
 let program: { dir: string; file: string };
 let root: string;
 let pc: Pc;
+let question: { id: string; text: string };
 beforeAll(async () => {
   program = await buildProofProgram();
   mkdirSync('out', { recursive: true });
@@ -26,7 +27,7 @@ afterAll(async () => {
   rmSync(root, { recursive: true, force: true });
 });
 
-office('an answer is checked, used for a question and its suggestion is checked and dismissed', async () => {
+office('the full Q&A log leaves one open question eligible for suggestions', async () => {
   pc = profile(program.file, path.join(root, 'pc'), { PUNCHLIST_PROOF_UNHANDLED: path.join(root, 'unhandled.jsonl') });
   await startTeam(pc, root, writeDataRoom(root));
   const prompt = 'What is the distribution lock-up in the credit agreement?';
@@ -35,16 +36,18 @@ office('an answer is checked, used for a question and its suggestion is checked 
   await importQaCsv(pc, root, [['No.', 'Question', 'Status'], ['1', prompt, 'open'], ...closed]);
   const list = done(await pc.json('questions', '--deal', '1'));
   expect(list.total).toBe(texts.length);
-  const [question] = list.items;
+  [question] = list.items;
   expect(question).toMatchObject({ text: prompt, response: '', status: 'open' });
+}, processTimeout);
 
+office('an answer is checked, used for a question and its suggestion is checked and dismissed', async () => {
   const asked = done(await pc.json('ask', '--message', 'What is the lock-up?', '--deal', '1'));
   const answer = 'The lock-up is 1.25x in the agreement. [1]';
   expect(asked.text).toBe(answer);
   const key = asked.chat.key;
   const suggestion = {
     answerId: asked.messageId, questionId: question.id, question: question.id, conversation: key,
-    text: prompt, visible: true, putAway: false,
+    text: question.text, visible: true, putAway: false,
   };
   const read = async () => done(await pc.json('suggestions', '--conversation', key));
   expect(asked.suggestions).toEqual([expect.objectContaining(suggestion)]);
@@ -66,7 +69,7 @@ office('an answer is checked, used for a question and its suggestion is checked 
   const questionNow = async () => done(await pc.json('questions', '--deal', '1')).items
     .find((row: { id: string }) => row.id === question.id);
   const used = await questionNow();
-  expect(used).toMatchObject({ id: question.id, text: prompt, response: answer });
+  expect(used).toMatchObject({ id: question.id, text: question.text, response: answer });
   const hidden = {
     ...suggestion, visible: false, status: 'open', proposed: true,
     verdict: { verdict: 'partly', why: 'It gives the ratio only.' },
@@ -81,7 +84,9 @@ office('an answer is checked, used for a question and its suggestion is checked 
   expect(login.code, login.stdout + login.stderr).toBe(0);
   expect(await questionNow()).toEqual(used);
   expect(await read()).toEqual(dismissed);
+}, processTimeout);
 
+office('an attached file is sent with the next ask', async () => {
   // a file is attached to a question on its own, then sent with the next ask
   put(root, 'Memo.pdf', pdf('side memo', 1));
   const attached = done(await pc.json('attach', 'files', '-f', path.join(root, 'Memo.pdf'), '--deal', '1'));
@@ -89,4 +94,4 @@ office('an answer is checked, used for a question and its suggestion is checked 
     JSON.stringify([attached]),
     '--deal', '1'));
   expect(again.state).toBe('done');
-}, processTimeout * 3);
+}, processTimeout);

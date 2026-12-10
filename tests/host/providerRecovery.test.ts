@@ -9,7 +9,7 @@ import { ok, resultValue } from '../../src/domain/result';
 import { createCatalogPeer } from '../../src/host/catalogPeer';
 import { startHost } from '../../src/host/lifecycle';
 import { hostServices } from '../../src/host/runtime';
-import { fixture, processTimeout, waitedTestTimeout } from './hostLifecycleHarness';
+import { fixture, processTimeout, processWait } from './hostLifecycleHarness';
 import { noted } from '../../src/ports/errorNotes';
 
 const PDF = Buffer.from('%PDF-1.7\nsource for this answer');
@@ -181,7 +181,7 @@ it.each(waitEnds)('a refused provider call admitted by the host ends on %s', asy
       expect(await signIn({ status: true })).toMatchObject({
         value: { ok: true, value: { data: { signedIn: false, waiting: true } } },
       });
-    }, { timeout: processTimeout });
+    }, processWait);
     if (end === 'login') {
       expect(await signIn({ key: 'replacement-key' })).toMatchObject({ value: { ok: true } });
       expect(await pending).toEqual(ok('Answer'));
@@ -199,4 +199,4 @@ it.each(waitEnds)('a refused provider call admitted by the host ends on %s', asy
     signin.close();
     await host.close();
   }
-}, waitedTestTimeout);
+}, processTimeout);

@@ -15,6 +15,7 @@ const office = test.skipIf(!hasHostOffice);
 let program: { dir: string; file: string };
 let root: string;
 let pc: Pc;
+const workbookName = 'Diligence request tracker with every open item for the lender group.xlsx';
 const docsOf = async () => done(await pc.json('docs', '--deal', '1')).items as
   { doc: string; docId: string; pages: number }[];
 beforeAll(async () => {
@@ -60,18 +61,21 @@ test('a document under a path past 260 characters is read and cited', async () =
   expect(cited).toMatchObject({ kind: 'pdf', page: 2, pages: 2 });
 }, processTimeout);
 
-office('a workbook in a linked folder under a long path is converted and read by sheet', async () => {
+office('a workbook in a linked folder under a long path is indexed', async () => {
   const vdr = path.join(root, 'vdr-xlsx');
   const deep = deepFolder(vdr);
   mkdirSync(extended(deep), { recursive: true });
   const { file: source } = await qaWorkbook(root, 5);
-  const name = 'Diligence request tracker with every open item for the lender group.xlsx';
-  copyFileSync(source, extended(path.join(deep, name)));
+
+  copyFileSync(source, extended(path.join(deep, workbookName)));
   done(await pc.json('add', 'folders', '--folders', JSON.stringify([{ path: vdr, label: 'Tracker room' }]),
     '--deal', '1'));
-  const tracker = await until('the workbook to be indexed', docsOf, (rows) => rows.some((d) => d.doc === name));
-  const attached = tracker.find((d) => d.doc === name)!;
+  await until('the workbook to be indexed', docsOf, (rows) => rows.some((doc) => doc.doc === workbookName));
+}, processTimeout);
+
+office('the workbook under a long path is converted and read by sheet', async () => {
+  const attached = (await docsOf()).find((doc) => doc.doc === workbookName)!;
   const sheet = done(await pc.json('read', 'sheets', '--doc', attached.doc, '--doc-id', attached.docId, '--sheet',
     'Q&A', '--rows', '{"first":1,"last":3}', '--columns', '{"first":1,"last":3}', '--deal', '1'));
   expect(sheet).toMatchObject({ sheet: 'Q&A', rowCount: 6, columnCount: 3 });
-}, processTimeout * 4);
+}, processTimeout);

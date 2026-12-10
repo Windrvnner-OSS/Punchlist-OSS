@@ -36,19 +36,24 @@ async function parties() {
   return read.code === 0 ? done(read).memory : [];
 }
 
-office('a deal whose first lookup wrote its parties', async () => {
+office('the intake proof starts a team and indexes its agreement', async () => {
   pc = profile(program.file, path.join(root, 'pc'), holds.env);
   // the proof's model names a party only from a room's purchase agreement (tests/cli/proof/standIn.ts)
   const room = path.join(root, 'room');
   put(room, 'Legal/Purchase agreement.pdf', pdf('The target is Proseware Holdings. The lock-up is 1.25x.'));
   await startTeam(pc, root, room, 1);
+}, processTimeout);
+
+office('the first lookup records the parties', async () => {
   await until('the first lookup to write the target', parties,
     (rows) => rows.some(({ text }: { text: string }) => text.includes('Proseware Holdings')));
   await noFailures(pc);
-}, processTimeout * 2);
+}, processTimeout);
 
-office('an interrupted question draft finishes and is kept, and the question drafts again', async () => {
+let questionId: string;
+office('an interrupted question draft finishes and is kept', async () => {
   const added = done(await pc.json('add', 'questions', '--text', 'What is the lock-up ratio?', '--deal', '1'));
+  questionId = added.id;
   holds.hold('DRAFT');
   const first = startCli(pc, program.file, holds.env, 'draft', 'questions', '--question-id', added.id, '--deal', '1');
   await holds.held('DRAFT');
@@ -60,12 +65,16 @@ office('an interrupted question draft finishes and is kept, and the question dra
   const drafted = await until('the draft to finish', async () => done(await pc.json('questions', added.id,
     '--deal', '1')), (question) => question.draft?.status !== 'pending');
   expect(drafted.draft.status).toBe('found');
-  expect(done(await pc.json('draft', 'questions', '--question-id', added.id, '--deal', '1')))
+  await noFailures(pc);
+}, processTimeout);
+
+office('the same question drafts again after the interrupted caller', async () => {
+  expect(done(await pc.json('draft', 'questions', '--question-id', questionId, '--deal', '1')))
     .toMatchObject({ outcome: expect.any(String) });
   await noFailures(pc);
-}, processTimeout * 2);
+}, processTimeout);
 
-office('an interrupted lookup finishes and keeps the parties, and the deal is looked up again', async () => {
+office('an interrupted lookup keeps running and records the parties', async () => {
   holds.hold('KEYINFO');
   const first = startCli(pc, program.file, holds.env, 'look', 'up', '--deal', '1');
   await holds.held('KEYINFO');
@@ -73,12 +82,14 @@ office('an interrupted lookup finishes and keeps the parties, and the deal is lo
   await pause(1500);
   expect(holds.count('KEYINFO', 'ended')).toBe(0);
   holds.release('KEYINFO');
-  // the next lookup waits for the one in flight, then reads the documents itself
+}, processTimeout);
+
+office('lookup can run again after its caller is interrupted', async () => {
   expect(done(await pc.json('look', 'up', '--deal', '1'))).toMatchObject({ sent: expect.any(Number) });
   expect(holds.count('KEYINFO', 'ended')).toBe(0);
   expect(await parties()).toEqual([{ topic: 'parties', text: expect.stringContaining('Proseware Holdings') }]);
   await noFailures(pc);
-}, processTimeout * 2);
+}, processTimeout);
 
 office('stop host completes after the interrupted draft and lookup', async () => {
   expect(done(await pc.json('stop', 'host'))).toEqual({ host: 'stopped' });

@@ -30,7 +30,7 @@ const CHECKLIST = [
   'The financial model has been audited',
 ].join('\n');
 
-office('unresolved points become questions, settled questions close, and the work is exported', async () => {
+office('a checked checklist supports single-item rechecks and search', async () => {
   pc = profile(program.file, path.join(root, 'pc'), { PUNCHLIST_PROOF_UNHANDLED: path.join(root, 'unhandled.jsonl') });
   await startTeam(pc, root, writeDataRoom(root));
   const preview = done(await pc.json('import', 'items', '--preview', '--layer', 'broad', '--text', CHECKLIST));
@@ -50,7 +50,9 @@ office('unresolved points become questions, settled questions close, and the wor
   const found = done(await pc.json('search', 'lock-up', '--deal', '1'));
   expect(found.counts).toMatchObject({ finding: 1, item: 1 });
   expect(found.hits.length).toBe(found.total);
+}, processTimeout);
 
+office('unresolved points become questions and settled questions close', async () => {
   const unresolved = done(await pc.json('add', 'unresolved', '--preview', '--deal', '1'));
   expect(unresolved.points.map((point: { kind: string }) => point.kind)).toEqual(['finding', 'gap']);
   const retried = done(await pc.json('retry', 'unresolved', '--points', JSON.stringify([unresolved.points[0]]),
@@ -71,6 +73,9 @@ office('unresolved points become questions, settled questions close, and the wor
     JSON.stringify(settled.items.map((row: { questionId: string }) => row.questionId)), '--deal', '1');
   expect(closing.data).toBeDefined();
   expect(done(await pc.json('questions', '--status', 'closed', '--deal', '1')).items).toHaveLength(1);
+}, processTimeout);
+
+office('questions export and a memo saves in both formats', async () => {
   const out = path.join(root, 'out');
   mkdirSync(out);
   done(await pc.json('export', 'questions', '--to', path.join(out, 'questions.xlsx'), '--deal', '1'));
@@ -80,7 +85,7 @@ office('unresolved points become questions, settled questions close, and the wor
   for (const name of ['memo.docx', 'memo.pdf']) {
     expect(existsSync(path.join(out, name)) && statSync(path.join(out, name)).size).toBeGreaterThan(1000);
   }
-}, processTimeout * 3);
+}, processTimeout);
 
 office('checklist items are listed, added, grouped, turned off and on, and a firm list is brought in', async () => {
   const list = { layer: 'sector', name: 'Solar', items: [{ text: 'The panels carry a warranty' },
@@ -106,7 +111,7 @@ office('checklist items are listed, added, grouped, turned off and on, and a fir
   expect(done(await pc.json('items', '--standing', '--filter', 'off', '--deal', '1')).items).toHaveLength(1);
   done(await pc.json('enable', 'items', '--on', JSON.stringify([two.id]), '--deal', '1'));
   expect(done(await pc.json('items', '--standing', '--filter', 'off', '--deal', '1')).items).toHaveLength(0);
-}, processTimeout * 3);
+}, processTimeout);
 
 office('an issues list is previewed, brought in and removed, and an import is undone', async () => {
   // Keep this proof separate from the earlier deal's background document checks.
@@ -122,11 +127,11 @@ office('an issues list is previewed, brought in and removed, and an import is un
   expect((await findings()).map((finding) => finding.title).sort()).toEqual(text.split('\n').sort());
   // The import's follow-up writes can delay undo on a loaded runner.
   const undone = await until('the import to be taken back', () => pc.json('undo', brought.undo.handle),
-    (result) => result.code === 0, 150);
+    (result) => result.code === 0, 45);
   done(undone);
   expect(await findings()).toHaveLength(0);
 
   expect(await importIssues()).toMatchObject({ created: 2 });
   await approved(pc, 'remove', 'issues', '--list', '1', '--deal', dealId);
   expect(await findings()).toHaveLength(0);
-}, processTimeout * 3);
+}, processTimeout);

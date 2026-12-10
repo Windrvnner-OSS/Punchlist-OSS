@@ -24,12 +24,15 @@ afterAll(async () => {
   rmSync(root, { recursive: true, force: true });
 });
 
-office('the Q&A log is linked, shown and retried, and the model and the deal list are set', async () => {
+office('a workbook is imported before linking the Q&A log', async () => {
   pc = profile(program.file, path.join(root, 'pc'));
   await startTeam(pc, root, writeDataRoom(root));
   const { file } = await qaWorkbook(root, 10);
   const preview = done(await pc.json('import', 'questions', '--preview', '-f', file, '--deal', '1'));
   await approved(pc, 'import', 'questions', '-f', file, '--preview-id', preview.previewId, '--deal', '1');
+}, processTimeout);
+
+office('the Q&A log is linked, shown and retried', async () => {
   const folder = path.join(root, 'questions');
   mkdirSync(folder);
   const linked = done(await pc.json('log', '--name', 'Proseware Q&A', '--folder', folder, '--deal', '1'));
@@ -39,6 +42,9 @@ office('the Q&A log is linked, shown and retried, and the model and the deal lis
   expect(shown).toMatchObject({ file: 'Project Proseware Q&A log.xlsx', state: 'idle' });
   expect(done(await pc.json('log', '--retry', '--deal', '1'))).toMatchObject({ kind: 'updated' });
   expect(linked.opId).toMatch(/^op_/);
+}, processTimeout);
+
+office('the model is set and the deal can be left, joined and deleted', async () => {
   done(await pc.json('model', '--model', 'fast'));
   expect(done(await pc.json('model'))).toMatchObject({ using: 'fast' });
   const dealId = done(await pc.json('status', '--deal', '1')).deal.id;
@@ -48,4 +54,4 @@ office('the Q&A log is linked, shown and retried, and the model and the deal lis
   const typed = await pc.terminal(['Project Proseware', 'y'], 'delete', 'deals', dealId);
   expect(typed.code, typed.out).toBe(0);
   expect(done(await pc.json('deals')).items).toEqual([]);
-}, processTimeout * 4);
+}, processTimeout);

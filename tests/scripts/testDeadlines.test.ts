@@ -24,7 +24,7 @@ it('finds padded deadlines in nested and parameterized Vitest declarations and c
     '  test.concurrent("process", () => {}, processTimeout);',
     '  test("memory", () => {}, 5000);',
     '  test("ordinary", () => { const fixtureSize = 60_000; });',
-    '  test("padded", () => {}, processTimeout * 2);',
+    '  test("padded", () => {}, processTimeout*2);',
     '  afterEach(() => {}, 10_000);',
     '});',
   ].join('\n');
@@ -35,7 +35,7 @@ it('finds padded deadlines in nested and parameterized Vitest declarations and c
     { line: 5, expression: '25_000', allowed: false },
     { line: 6, expression: 'processTimeout', allowed: true },
     { line: 7, expression: '5000', allowed: true },
-    { line: 9, expression: 'processTimeout * 2', allowed: false },
+    { line: 9, expression: 'processTimeout*2', allowed: false },
     { line: 10, expression: '10_000', allowed: false },
   ]);
 });
@@ -91,9 +91,9 @@ it('runs the deadline check in the static gate', () => {
   expect(staticCommands()).toContain('node scripts/test-deadline-sites.mjs');
 });
 
-const partitions = ['app', 'backend', 'other'] as const;
-it.each(partitions)('has no unapproved deadlines in the real %s test files', (partition) => {
-  expect(deadlineViolations(partition)).toEqual([]);
+const slices = [0, 1, 2, 3];
+it.each(slices)('has no unapproved deadlines in test-tree slice %i', (slice) => {
+  expect(deadlineViolations(slice, slices.length)).toEqual([]);
 });
 
 it('rejects zero because Vitest interprets it as disabling the deadline', () => {
@@ -111,5 +111,71 @@ it('rejects even a shared process budget in repository-wide configuration', () =
   ].join('\n');
   expect(testDeadlineSites('vitest.config.ts', source)).toEqual([
     { line: 2, expression: 'processTimeout', allowed: false },
+  ]);
+});
+
+it('finds deadlines through conditional and parameterized declaration aliases', () => {
+  const source = [
+    "const office = test.skipIf(true); office('x', fn, processTimeout*4)",
+    'const run = test.runIf(true); const alias = run; alias("conditional", fn, 20_000);',
+    'const cases = it.each([1]); cases("parameterized", fn, 30_000);',
+    'const unrelated = () => {}; unrelated("not a test", fn, 40_000);',
+  ].join('\n');
+  expect(testDeadlineSites('tests/sample.test.ts', source)).toEqual([
+    { line: 1, expression: 'processTimeout*4', allowed: false },
+    { line: 2, expression: '20_000', allowed: false },
+    { line: 3, expression: '30_000', allowed: false },
+  ]);
+});
+
+it('follows renamed and star re-exports of a Vitest declaration alias', () => {
+  const modules = new Map([
+    ['tests/barrel.ts', 'export * from "./bridge"; export { default } from "./helpers";'],
+    ['tests/bridge.ts', 'export { conditional as office } from "./helpers";'],
+    ['tests/helpers.ts', [
+      'import * as vitest from "vitest";',
+      'export const conditional = vitest.test.skipIf(true) as typeof vitest.test;',
+      'export default conditional;',
+    ].join('\n')],
+  ]);
+  const source = [
+    'import check, { office as prove } from "./barrel";',
+    'prove("named export", fn, 20_000);',
+    'check("default export", fn, 30_000);',
+  ].join('\n');
+  expect(testDeadlineSites('tests/sample.test.ts', source, (file: string) => modules.get(file))).toEqual([
+    { line: 2, expression: '20_000', allowed: false },
+    { line: 3, expression: '30_000', allowed: false },
+  ]);
+});
+
+it('checks namespace re-exports and recognizes only the canonical shared process budget', () => {
+  const modules = new Map([
+    ['tests/barrel.ts', 'export * as vt from "vitest"; export { processTimeout as budget } from "./deadlines";'],
+  ]);
+  const source = [
+    'import { vt, budget } from "./barrel";',
+    'const cases = vt.it.concurrent.each([1]);',
+    'cases("ordinary process", fn, budget);',
+    'cases("padded process", fn, budget * 2);',
+    'cases("not a process budget", fn, waitedTestTimeout);',
+  ].join('\n');
+  expect(testDeadlineSites('tests/sample.test.ts', source, (file) => modules.get(file))).toEqual([
+    { line: 3, expression: 'budget', allowed: true },
+    { line: 4, expression: 'budget * 2', allowed: false },
+    { line: 5, expression: 'waitedTestTimeout', allowed: false },
+  ]);
+});
+
+it('uses the nearest binding without confusing a shadowing helper for a Vitest declaration', () => {
+  const source = [
+    'import { test } from "vitest";',
+    'const office = test.skipIf(true);',
+    'function helper() { const office = () => {}; office("local", fn, 20_000); }',
+    'function takesOffice(office) { office("parameter", fn, 30_000); }',
+    'describe("nested", () => { const alias = office; alias("test", fn, 40_000); });',
+  ].join('\n');
+  expect(testDeadlineSites('tests/sample.test.ts', source)).toEqual([
+    { line: 5, expression: '40_000', allowed: false },
   ]);
 });
