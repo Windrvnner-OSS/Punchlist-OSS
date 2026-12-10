@@ -28,7 +28,12 @@ export function startConversationRun(store: Store, key: string, pending: Message
 export function liveConversationRun(store: Store, key: string, messageId: string) {
   const run = activeRuns.get(store)?.get(runKey(key, messageId));
   if (!samePerson(run?.actor, store.get().user?.name)) return;
-  if (run && store.get().threads[key]?.includes(run.pending)) return run;
+  if (!run) return;
+  const event = store.services.conversations?.savedEvent?.(run.pending);
+  if (store.get().threads[key]?.some((message) => {
+    const candidate = store.services.conversations?.savedEvent?.(message);
+    return message === run.pending || (event && candidate?.id === event.id && candidate.digest === event.digest);
+  })) return run;
 }
 
 type QueuedTurn = { stop?: { reason: unknown } };

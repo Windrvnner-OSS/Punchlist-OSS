@@ -87,7 +87,8 @@ async function keepConversation(
   const me: Message = { id: mid(), role: 'me', text, state: 'done', at,
     ...(attachments.length ? { attached: attachments } : {}) };
   const pending: Message = { id: mid(), role: 'ai', text: '', state: 'pending', at, replyTo: me.id };
-  const saved = await store.saveConversationIntake(key, [...prior, me, pending]);
+  const messages = store.services.conversations?.savedEvent ? [me, pending] : [...prior, me, pending];
+  const saved = await store.saveConversationIntake(key, messages);
   if (!saved.ok) return saved;
   // #1739: A local save notification may already have published this question.
   const own = new Set([me.id, pending.id, unanswered(me.id)]);
@@ -112,7 +113,7 @@ async function keepConversation(
     }
     return kept();
   }
-  const done = answer(store, scope, pending.id, text, attachments, model, () => {
+  const done = answer(store, scope, pending, text, attachments, model, () => {
     if (!samePerson(store.get().user?.name, person)) return false;
     if (!signInRefusal(store, person) && scopeValid(store.get(), scope) === true) return true;
     const latest = store.get().threads[key] ?? [];
