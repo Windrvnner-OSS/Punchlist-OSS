@@ -1,3 +1,4 @@
+import { plainCited } from '../../src/domain/citedValue';
 // The import's preview finds each row's question exactly as the import does (#1080), so what it says the import will
 // do is what the import does, at deal scale.
 import { describe, it, expect, vi } from 'vitest';
@@ -36,8 +37,8 @@ describe('the preview of a merge', () => {
     expect((await store.dispatch(ImportQuestions, { dealId, rows })).ok).toBe(true);
     const after = dealQuestions(store.get(), dealId);
     expect(after).toHaveLength(1900 + 100 + 400);
-    expect(after.filter((q) => q.response.startsWith('Answer '))).toHaveLength(1500);
-    expect(after.filter((q) => q.response.startsWith('Back '))).toHaveLength(100);
+    expect(after.filter((q) => plainCited(q.response).startsWith('Answer '))).toHaveLength(1500);
+    expect(after.filter((q) => plainCited(q.response).startsWith('Back '))).toHaveLength(100);
   });
   it('suggests nothing for a row that brings back a deleted question', async () => {
     const { store } = make(); const dealId = await deal(store);

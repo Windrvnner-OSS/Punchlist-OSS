@@ -57,8 +57,13 @@ The CLI sends the arguments or file contents you submit to the host.
 `--base <rev>` makes a write notice if a record, including a deal, changed after you read it.
 
 `edit findings` takes only the fields to change. The CLI reads the finding and fills in the rest. Its
-`--base <JSON>` takes a snapshot with `title`, `workstream` and `body` instead of a revision. The host keeps
-changes to untouched fields and refuses conflicting changes to the same field.
+`--base <JSON>` takes a snapshot with `title`, `workstream`, `body` and, for edits with numeric citations, the
+observed `sources` instead of a revision. The host keeps changes to untouched fields and refuses conflicts.
+Use `--body '["A [^1]"]'` for literal text or `--body '[["A",{"cite":1}]]'` for one annotated paragraph.
+The flat array `["A",{"cite":1}]` is two body items, not one paragraph, and a standalone citation object is invalid.
+
+Question JSON keeps the pieces and sources of its response and draft. Typed responses are plain text. Q&A log
+exports and workbook cells omit attached citations and retain literal brackets.
 
 An action that needs approval first describes what would change and returns a receipt. A separate
 `--approve <receipt>` call approves it. Deleting a deal also requires typing the deal name exactly. An approval

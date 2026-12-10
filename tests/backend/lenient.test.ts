@@ -2,7 +2,7 @@
 import { describe, it, expect } from 'vitest';
 import { readJson, list, strings, prose, int, pageOf, word, tagNumber } from '../../src/backend/lenient';
 
-const want = { text: 'It is 1.25x. [1]', sources: [{ doc: 'D1', page: 14 }] };
+const want = { text: 'It is 1.25x. [^1]', sources: [{ doc: 'D1', page: 14 }] };
 const read = (reply: string) => readJson(reply, ['text', 'sources']);
 
 describe('reading a reply that is nearly JSON', () => {
@@ -13,11 +13,11 @@ describe('reading a reply that is nearly JSON', () => {
   });
 
   it('repairs the usual slips: trailing commas, single and curly quotes, bare keys, a line break in a string, True and None, a missing comma', () => {
-    expect(read('{"text": "It is 1.25x. [1]", "sources": [{"doc": "D1", "page": 14,},],}')).toEqual(want);
-    expect(read("{'text': 'It is 1.25x. [1]', 'sources': [{'doc': 'D1', 'page': 14}]}")).toEqual(want);
-    expect(read('{“text”: “It is 1.25x. [1]”, “sources”: [{“doc”: “D1”, “page”: 14}]}')).toEqual(want);
-    expect(read('{text: "It is 1.25x. [1]", sources: [{doc: "D1", page: 14}]}')).toEqual(want);
-    expect(read('{"text": "It is 1.25x. [1]" "sources": [{"doc": "D1" "page": 14}]}')).toEqual(want);
+    expect(read('{"text": "It is 1.25x. [^1]", "sources": [{"doc": "D1", "page": 14,},],}')).toEqual(want);
+    expect(read("{'text': 'It is 1.25x. [^1]', 'sources': [{'doc': 'D1', 'page': 14}]}")).toEqual(want);
+    expect(read('{“text”: “It is 1.25x. [^1]”, “sources”: [{“doc”: “D1”, “page”: 14}]}')).toEqual(want);
+    expect(read('{text: "It is 1.25x. [^1]", sources: [{doc: "D1", page: 14}]}')).toEqual(want);
+    expect(read('{"text": "It is 1.25x. [^1]" "sources": [{"doc": "D1" "page": 14}]}')).toEqual(want);
     expect(read('{"text": "First line.\nSecond line.", "sources": []}')).toEqual({ text: 'First line.\nSecond line.', sources: [] });
     expect(read('{"text": "x", "sources": [], "found": True, "note": None}')).toEqual({ text: 'x', sources: [], found: true, note: null });
     expect(read('{"text": "He said "no" twice.", "sources": []}')).toEqual({ text: 'He said "no" twice.', sources: [] });
@@ -26,20 +26,23 @@ describe('reading a reply that is nearly JSON', () => {
   it('a reply cut off before it closed keeps what was complete', () => {
     const cut = readJson('{"items": [{"id": "I1", "result": "ok"}, {"id": "I2", "result": "finding", "title": "Lock-up dif', ['items'])!;
     expect(cut.items).toEqual([{ id: 'I1', result: 'ok' }]);                                                           // the item that was cut is not guessed at: the caller sees it is missing and asks again
-    expect(read('```json\n{"text": "It is 1.25x. [1]", "sources": [{"doc": "D1", "page": 14}')).toEqual(want);
+    expect(read('```json\n{"text": "It is 1.25x. [^1]", "sources": [{"doc": "D1", "page": 14}')).toEqual(want);
   });
 
   it('of several objects in a reply, the one with a field that was asked for is the answer', () => {
-    expect(read('I considered {"option": "a"} and rejected it.\n{"text": "It is 1.25x. [1]", "sources": [{"doc": "D1", "page": 14}]}')).toEqual(want);
-    expect(read('The set {x} is empty. {"text": "It is 1.25x. [1]", "sources": [{"doc": "D1", "page": 14}]} That is all.')).toEqual(want);
-    expect(read('{"thinking": "the clause says {this}"}\n\n{"text": "It is 1.25x. [1]", "sources": [{"doc": "D1", "page": 14}]}')).toEqual(want);
+    expect(read('I considered {"option": "a"} and rejected it.\n{"text": "It is 1.25x. [^1]", "sources": '
+      + '[{"doc": "D1", "page": 14}]}')).toEqual(want);
+    expect(read('The set {x} is empty. {"text": "It is 1.25x. [^1]", "sources": [{"doc": "D1", "page": 14}]} '
+      + 'That is all.')).toEqual(want);
+    expect(read('{"thinking": "the clause says {this}"}\n\n{"text": "It is 1.25x. [^1]", "sources": [{"doc": '
+      + '"D1", "page": 14}]}')).toEqual(want);
   });
 
   it('a reply that is nothing but a list is the list that was asked for; a list in passing is not', () => {
     expect(readJson('[3, 1, 12]', ['read'])).toEqual({ read: [3, 1, 12] });
     expect(readJson('```json\n[3, 1]\n```', ['read'])).toEqual({ read: [3, 1] });
     expect(readJson('[{"id": "I1", "result": "ok"}]', ['items'])).toEqual({ items: [{ id: 'I1', result: 'ok' }] });
-    expect(readJson('I would read the term sheet [1] first.', ['read'])).toBeNull();
+    expect(readJson('I would read the term sheet [^1] first.', ['read'])).toBeNull();
   });
 
   it('with nothing usable in it, a reply is not read', () => {
