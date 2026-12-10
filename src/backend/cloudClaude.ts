@@ -158,7 +158,7 @@ async function request<T>(o: CloudClaudeOptions, model: string, payload: object,
     const secrets = secretsOf(credential);
     const { reply, raw, trouble } = await readReply(go, url, headers, body, count, o.route.provider, secrets);
     if (!reply) {
-      const error = unreachableError(`${SERVICE} could not be reached.`, redactedCause(trouble, secrets));
+      const error = unreachableError(`${SERVICE} could not be reached.`, trouble);
       return { kind: 'drop', error, secrets };
     }
     if (reply.ok) return { kind: 'done', value: readJsonBody<T>(raw, secrets) };
