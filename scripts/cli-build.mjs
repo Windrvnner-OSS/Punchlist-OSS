@@ -10,7 +10,7 @@ import { buildHost } from './host-build.mjs';
 
 const external = [
   /^node:/, ...builtinModules, 'jsonrepair', 'ulid', 'zod', /^pdfjs-dist/, /^@anthropic-ai\/sdk/,
-  '@huggingface/transformers', 'onnxruntime-node',
+  '@huggingface/transformers', 'onnxruntime-node', 'jose',
 ];
 
 // The program is an outside client of the host, and the control file switches outside access on only at build time
