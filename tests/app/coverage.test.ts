@@ -12,9 +12,9 @@ import type { CoverageRow } from './coverage/types';
 // The number of rows each area has; a row cannot be dropped or added without changing its count.
 const AREAS: Record<string, { rows: CoverageRow[]; count: number }> = {
   conversations: { rows: conversations, count: 27 },
-  dealRecords: { rows: dealRecords, count: 107 },
+  dealRecords: { rows: dealRecords, count: 106 },
   display: { rows: display, count: 68 },
-  files: { rows: files, count: 50 },
+  files: { rows: files, count: 49 },
   shell: { rows: session, count: 48 },
 };
 const all = Object.values(AREAS).flatMap(({ rows }) => rows);

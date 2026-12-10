@@ -19,7 +19,6 @@ import { CheckAnswer } from '../../src/app/actions/checkAnswer';
 import { ChecklistStanding } from '../../src/app/actions/checklistStanding';
 import { DealBrief } from '../../src/app/actions/dealBrief';
 import { DraftAll, StopDraftAll } from '../../src/app/actions/draftAll';
-import { ExportFindings } from '../../src/app/actions/exportFindings';
 import { ExportItems } from '../../src/app/actions/exportItems';
 import { ExportQuestions } from '../../src/app/actions/exportQuestions';
 import { LinkDocuments, SetCurrentDraft, UnlinkDocuments } from '../../src/app/actions/familyLinks';
@@ -347,7 +346,6 @@ const rows = (): Row[] => {
       expect(refused?.message).toBe(LIST_HAS_NO_ITEMS);
       return refused;
     }),
-    noDeal(ExportFindings, { ...gone, to: '/findings.csv' }),
     noDeal(ExportQuestions, { ...gone, to: '/questions.csv' }),
     {
       action: ExportItems, refusal: 'a checklist list that is not there', expected: MISSING,
@@ -363,10 +361,6 @@ const rows = (): Row[] => {
     noDeal(QaLogStatus, { deal: gone.dealId }),
     noDeal(PlaceKeptEdit, { ...gone, choices: [{ file: 'Retained.xlsx', hash: 'saved-edit', row: 'new' }] }),
     noDeal(SetQaLogFolder, { ...gone, dealId: `d_${'0'.repeat(26)}`, folder: 'C:/Deal' }),
-    onDeal(ExportFindings, 'no finding matches the filter', NOT_OFFERED, async ({ made, dealId }) =>
-      refusal(await ExportFindings.run(made.store, {
-        dealId, to: '/findings.csv', workstream: 'No such workstream',
-      }))),
     onDeal(ExportQuestions, 'no question matches the filter', NOT_OFFERED, async ({ made, dealId }) =>
       refusal(await ExportQuestions.run(made.store, { dealId, to: '/questions.csv', from: 'Nobody' }))),
     {

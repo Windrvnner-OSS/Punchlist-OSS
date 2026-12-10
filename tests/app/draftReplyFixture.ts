@@ -110,3 +110,12 @@ export function draftLines(w: World, id: string) {
     .flatMap((name) => (w.repo.shared.read(name) ?? '').split('\n'))
     .filter((line) => line.includes(id) && line.includes('"status":"found"'));
 }
+
+/** Draft replies the local journal still holds as not written. */
+export function pendingApply({ repo }: Pick<World, 'repo'>): number {
+  const entries = JSON.parse(repo.local.read('ops.json') ?? '{}') as Record<string, {
+    data: { command: string; state: string };
+  }>;
+  return Object.values(entries).filter(({ data }) =>
+    data.command === 'ApplyDraft' && (data.state === 'pending' || data.state === 'interrupted')).length;
+}

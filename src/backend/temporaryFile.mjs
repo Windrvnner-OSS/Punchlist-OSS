@@ -53,8 +53,9 @@ export function reportWorkingFilesTo(report = warnAboutWorkingFile) {
 }
 
 /** Flush a unique working file beside the target before placing it there (#213, #217). */
-export function replaceFile(target, data, { place = fs.renameSync, attempt = (step) => step(), mode } = {}) {
-  const temporary = temporaryFileName(target);
+export function replaceFile(target, data, { place = fs.renameSync, attempt = (step) => step(),
+  mode, stage = target } = {}) {
+  const temporary = temporaryFileName(stage);
   try {
     attempt(() => fs.writeFileSync(temporary, data, { flush: true, mode }));
     attempt(() => place(temporary, target));
@@ -84,19 +85,81 @@ export function placeWithoutReplacing(temporary, target) {
     if (error?.code === 'EEXIST') throw error;
     linkError = error;
   }
-  let created;
   try {
-    created = fs.openSync(target, 'wx');
+    copyWithoutReplacing(temporary, target);
   } catch (error) {
     throw Object.assign(error, { cause: linkError });
   }
+}
+
+/**
+ * Copy a staged file to an exclusive destination. Shared replay keeps a failed copy as evidence.
+ * The callback runs only after exclusive creation, before any bytes can become visible.
+ */
+export function copyWithoutReplacing(
+  temporary, target, { created, keepPartial, stoppedShort, retainUnflushed, mode } = {},
+) {
+  const fd = fs.openSync(target, 'wx', mode);
   try {
-    fs.writeFileSync(created, fs.readFileSync(temporary));
-    fs.closeSync(created);
+    writeExclusiveCopy(fd, temporary, created, stoppedShort);
+    if (keepPartial) flushExclusiveCopy(fd, retainUnflushed);
+    fs.closeSync(fd);
   } catch (error) {
-    fs.closeSync(created);
-    fs.rmSync(target, { force: true });
-    throw Object.assign(error, { cause: linkError });
+    if (!keepPartial) {
+      try {
+        fs.rmSync(target, { force: true });
+      } catch (cleanup) {
+        throw new AggregateError([error, cleanup], 'Could not copy or clean up the exclusive file', { cause: error });
+      }
+    }
+    throw error;
+  }
+}
+
+function writeExclusiveCopy(fd, temporary, created, stoppedShort) {
+  let shortLength;
+  try {
+    created?.();
+    shortLength = 0;
+    const bytes = fs.readFileSync(temporary);
+    shortLength = undefined;
+    try {
+      fs.writeFileSync(fd, bytes);
+    } catch (error) {
+      if (stoppedShort) shortLength = shortWriteLength(fd, bytes.length, error);
+      throw error;
+    }
+  } catch (error) {
+    closeCopy(fd, error);
+    if (shortLength !== undefined) stoppedShort?.(shortLength);
+    throw error;
+  }
+}
+
+function flushExclusiveCopy(fd, retainUnflushed) {
+  try {
+    fs.fsyncSync(fd);
+  } catch (error) {
+    if (retainUnflushed) retainUnflushed(fd);
+    else closeCopy(fd, error);
+    throw error;
+  }
+}
+
+function closeCopy(fd, failure) {
+  try {
+    fs.closeSync(fd);
+  } catch (error) {
+    throw new AggregateError([failure, error], 'Could not finish or close the exclusive copy', { cause: failure });
+  }
+}
+
+function shortWriteLength(fd, length, failure) {
+  try {
+    const size = fs.fstatSync(fd).size;
+    return size < length ? size : undefined;
+  } catch (error) {
+    throw new AggregateError([failure, error], 'Could not measure the failed copy', { cause: failure });
   }
 }
 

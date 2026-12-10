@@ -4,11 +4,9 @@
  * SpreadsheetCodec port and handing the file over through the FileSystem port.
  * Exports change nothing. Imports change records only through ImportQuestions.
  */
-import { findingsToExport, questionsToExport, type FindingRowsFilter, type QuestionExportFilter } from './exportRows';
+import { questionsToExport, type QuestionExportFilter } from './exportRows';
 import type { Store } from './store';
 import { recordFailure } from './failureLog';
-import { outputCitationPresence } from './outputCitationPresence';
-import { sourceKey } from '../backend/presentSources';
 import { settled } from './settled';
 import type { SheetPreview } from '../ports';
 import { describeCellChange } from '../domain/importedCells';
@@ -16,7 +14,7 @@ import { IMPORT_FIELDS } from '../domain/importExport';
 import { type State, dealQuestions } from './state';
 import type { Question } from '../domain/model';
 import {
-  questionsSheet, findingsSheet, bareDateColumns, fitCells, suggestMapping, sameText, sameWords,
+  questionsSheet, bareDateColumns, fitCells, suggestMapping, sameText, sameWords,
   type Mapping, type ImportRow,
 } from '../domain/importExport';
 import { ImportQuestions, type ImportInput, type ImportPlan } from './commands/importQuestions';
@@ -52,15 +50,6 @@ export async function exportQuestions(store: Store, dealId: string, input: Desti
   if (!state.deals[dealId]) return fail({ kind: 'notFound', message: 'Deal not found' });
   const rows = questionsToExport(state, dealId, input);
   return saveSheet(store, input, 'Q&A log', questionsSheet(rows), rows.map(({ id }) => id));
-}
-
-export async function exportFindings(store: Store, dealId: string, input: Destination & FindingRowsFilter) {
-  const state = store.get();
-  if (!state.deals[dealId]) return fail({ kind: 'notFound', message: 'Deal not found' });
-  const rows = findingsToExport(state, dealId, input);
-  const gone = await outputCitationPresence(store, dealId, rows.flatMap(({ sources }) => sources));
-  const table = findingsSheet(rows, (source) => !gone.has(sourceKey(source.dealId ?? dealId, source.docId)));
-  return saveSheet(store, input, 'Findings', table, rows.map(({ id }) => id));
 }
 
 export interface ImportTable {
