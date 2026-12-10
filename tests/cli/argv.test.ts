@@ -137,3 +137,13 @@ test('a short flag with "=" is told how to be typed: alone if it takes no value,
     ok: false, error: { message: expect.stringContaining('-f <value>') },
   });
 });
+
+test('keeps 1,100,000 literal words after the flag terminator', () => {
+  const count = 1_100_000;
+  const args = ['ask', '--', ...Array<string>(count - 1).fill('-literal'), '--tail'];
+  const result = parseArgv(args, options);
+  expect(result.ok).toBe(true);
+  if (!result.ok) return;
+  expect(result.value.words).toHaveLength(count + 1);
+  expect(result.value.words.every((word, index) => word === args[index === 0 ? 0 : index + 1])).toBe(true);
+});

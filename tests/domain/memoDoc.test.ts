@@ -112,3 +112,10 @@ it('refuses a lone surrogate, which XML 1.0 cannot carry', () => {
     unwritten: [{ where: 'Summary paragraph 1', character: 'U+D800' }],
   });
 });
+
+it('checks the last of 1,100,000 facts without dropping it', () => {
+  const facts = Array<string>(1_099_999).fill('Financing in place').concat('Invalid\u0000');
+  const result = memoDocument({ ...sampleMemo(), facts }, 'AI');
+  expect(result.xml).toBeNull();
+  expect(result.unwritten).toEqual([{ where: 'Deal heading', character: 'U+0000' }]);
+});

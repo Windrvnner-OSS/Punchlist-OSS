@@ -5,6 +5,7 @@
  * the text color), no text in capitals, on US Letter. Fonts are ones every PC has, since a Word file does not carry its
  * fonts.
  */
+import { appendAll } from './appendAll';
 import { escapeXmlTextAndQuotes as esc } from './xmlEscape';
 import { codePointLabel, unwritableXmlCharacters, visibleControls } from './xmlCharacters';
 import { memoColors } from './memoColors';
@@ -84,7 +85,9 @@ function renderMemoDocument(memo: Memo, aiLabel: string): string {
   const out = [p('Label', 'Deal memo'), heading(memo.deal, 'Title')];
   if (memo.facts.length) out.push(p('Meta', esc(memo.facts.join(' · '))));
   out.push(p('MetaRule', esc([memo.firm, memo.date].filter(Boolean).join(' · '))));
-  out.push(heading('Summary'), ...memo.summary.map((text) => p('Body', esc(text))), p('Body', esc(memo.counts)));
+  out.push(heading('Summary'));
+  for (const text of memo.summary) out.push(p('Body', esc(text)));
+  out.push(p('Body', esc(memo.counts)));
 
   const glance = memo.glance.length ? glanceTable(memo.glance) : undefined;
   if (glance) out.push(heading('Risk at a glance'), glance.body);
@@ -92,14 +95,17 @@ function renderMemoDocument(memo: Memo, aiLabel: string): string {
   // The risk write-up starts on a new page, even if there are only smaller risks.
   if (memo.risks.length) {
     out.push(heading('Key risks', 'HBreak'));
-    for (const risk of memo.risks) out.push(...keyRisk(risk));
+    for (const risk of memo.risks) appendAll(out, keyRisk(risk));
   }
   if (memo.minor.length) {
     out.push(heading('Other risks', memo.risks.length ? 'H' : 'HBreak'));
     for (const risk of memo.minor) out.push(otherRisk(risk));
   }
   if (memo.refs.length) {
-    out.push(heading('References'), ...memo.refs.map((ref, index) => p('Ref', `${index + 1}.<text:tab/>${esc(ref)}`)));
+    out.push(heading('References'));
+    for (const [index, ref] of memo.refs.entries()) {
+      out.push(p('Ref', `${index + 1}.<text:tab/>${esc(ref)}`));
+    }
   }
   out.push(p('Disclaimer', 'Disclaimer: the summary, the risk ratings and the write-ups of the key risks in this memo '
     + `were written by ${esc(aiLabel)} from the deal’s records.`));
@@ -161,30 +167,32 @@ interface UnwrittenMemoCharacter {
 /** Refuse only text that XML cannot carry (#1153). */
 export function memoDocument(memo: Memo, aiLabel: string): { xml: string | null; unwritten: UnwrittenMemoCharacter[] } {
   const unwritten: UnwrittenMemoCharacter[] = [];
-  const check = (where: string, ...parts: string[]) => {
+  const check = (where: string, parts: readonly string[]) => {
     for (const part of parts) {
       for (const character of unwritableXmlCharacters(part)) {
         unwritten.push({ where, character: codePointLabel(character) });
       }
     }
   };
-  check('Deal heading', memo.deal, memo.firm, memo.date, ...memo.facts);
-  for (const [index, text] of memo.summary.entries()) check(`Summary paragraph ${index + 1}`, text);
-  check('Summary counts', memo.counts);
-  for (const [index, { workstream }] of memo.glance.entries()) check(`Risk at a glance row ${index + 1}`, workstream);
+  check('Deal heading', [memo.deal, memo.firm, memo.date, ...memo.facts]);
+  for (const [index, text] of memo.summary.entries()) check(`Summary paragraph ${index + 1}`, [text]);
+  check('Summary counts', [memo.counts]);
+  for (const [index, { workstream }] of memo.glance.entries()) {
+    check(`Risk at a glance row ${index + 1}`, [workstream]);
+  }
   for (const [index, finding] of memo.risks.entries()) {
     const where = `Finding "${visibleControls(finding.title)}"`;
-    check(`Key risk ${index + 1} heading`, finding.title, finding.workstream);
+    check(`Key risk ${index + 1} heading`, [finding.title, finding.workstream]);
     for (const [index, parts] of finding.paras.entries()) {
-      check(`${where}, paragraph ${index + 1}`, ...parts.map((part) => part.text));
+      check(`${where}, paragraph ${index + 1}`, parts.map((part) => part.text));
     }
-    check(`${where}, paragraph ${Math.max(1, finding.paras.length)}`, finding.open);
+    check(`${where}, paragraph ${Math.max(1, finding.paras.length)}`, [finding.open]);
   }
   for (const [index, finding] of memo.minor.entries()) {
-    check(`Other risk ${index + 1} heading`, finding.title, finding.workstream);
-    check(`Finding "${visibleControls(finding.title)}", paragraph 1`, ...finding.detail.map(p => p.text));
+    check(`Other risk ${index + 1} heading`, [finding.title, finding.workstream]);
+    check(`Finding "${visibleControls(finding.title)}", paragraph 1`, finding.detail.map((part) => part.text));
   }
-  for (const [index, text] of memo.refs.entries()) check(`Reference ${index + 1}`, text);
-  check('Disclaimer', aiLabel);
+  for (const [index, text] of memo.refs.entries()) check(`Reference ${index + 1}`, [text]);
+  check('Disclaimer', [aiLabel]);
   return { xml: unwritten.length ? null : renderMemoDocument(memo, aiLabel), unwritten };
 }
