@@ -333,13 +333,16 @@ it('does not prepare a later wide evidence group after refusal', async () => {
   const docs = baseline.slice(0, 2);
   const readFor = new Map<string, Set<string>>();
   const prepared: string[][] = [];
-  await checklistRun.run({ keep: () => undefined }, () =>
+  const seen = await checklistRun.run({ keep: () => undefined }, () =>
     readOwnChain([item], new Map([[item.id, docs]]), 1, new Map(), readFor, async (_part, using) => {
       prepared.push(using.map(({ docId }) => docId));
       keepChecklistRefusal(refusal(), 'standard');
       return new Map<string, Seen>([[item.id, { kind: 'none', need: 'More evidence' }]]);
     }));
   expect(prepared).toEqual([[docs[0].docId]]);
+  expect(seen.get(item.id)).toMatchObject({
+    kind: 'weak', reason: `${docs[0].name}: The documents could not be read.`,
+  });
 });
 
 it('does not rebuild evidence for a checklist ask queued after refusal', async () => {

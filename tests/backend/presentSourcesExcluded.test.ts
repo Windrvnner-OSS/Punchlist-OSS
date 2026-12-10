@@ -63,6 +63,48 @@ it('retains rejected upload snapshot across two confirmations', async () => {
   expect(handles()).toEqual(['here']);
 });
 
+it('projects upload exclusions even without a live presence checker', async () => {
+  const { input, preparation, handles } = projectedUploadLoss();
+  const missing: string[] = [];
+  const checked = await confirmPrepared(input, undefined, ({ rec }) => missing.push(rec.docId));
+  expect(checked.files).toEqual([departed.file, surviving.file]);
+  expect(checked.prompt).toBe(departed.listing + surviving.listing + 'Family: here');
+  expect(handles()).toEqual(['gone', 'here']);
+  expect(missing).toEqual([]);
+  expect(preparation.missing.size).toBe(0);
+});
+
+it('clears a recovered live loss without clearing the upload exclusion', async () => {
+  const { input, preparation, loss, key } = projectedUploadLoss();
+  const first = await confirmPrepared(input, async () => ({
+    present: ['here'], missing: [departure],
+  }), () => {});
+  expect(first.files).toEqual([surviving.file]);
+  expect(preparation.missing.get('d1/gone')).toBe(departure.reason);
+  const second = await confirmPrepared(input, async () => ({
+    present: ['gone', 'here'], missing: [],
+  }), () => {});
+  expect(second.files).toEqual([departed.file, surviving.file]);
+  expect(preparation.missing.size).toBe(0);
+  expect(preparation.excluded?.get(key)?.[0]).toBe(loss);
+});
+
+it('does not confirm a cached attachment that is excluded during presence checking', async () => {
+  const { input, loss, key } = projectedUploadLoss();
+  const [cached, , current] = input.preparation.sources;
+  const ledger = new Map<string, [typeof loss]>();
+  const preparation = prepareSources([cached, current], '', [], excludedSources(ledger, [key]));
+  const checked = await confirmPrepared({
+    prompt: '', files: [cached.file!, current.file!], preparation,
+  }, async (_, ids) => {
+    expect(ids).toEqual(['bad', 'here']);
+    ledger.set(key, [loss]);
+    return { present: [...ids], missing: [] };
+  }, () => {});
+  expect(checked.files).toEqual([surviving.file]);
+  expect(preparation.missing.size).toBe(0);
+});
+
 it('does not confirm or accept a carried source rejected since the last tier', async () => {
   const { input, loss, key } = projectedUploadLoss();
   const [carried, , current] = input.preparation.sources;

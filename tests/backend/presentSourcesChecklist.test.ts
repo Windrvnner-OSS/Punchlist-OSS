@@ -299,6 +299,23 @@ it('reports a classified upload loss to its first checklist consumer', async () 
     .toMatchObject({ error: 'Could not read  pages\nInvalid format', tries: 1 });
 });
 
+it('keeps a previous upload failure out of an independent dispatch', async () => {
+  const { svc, records, prepare } = listedChecklistRoom();
+  const [bad, good] = records;
+  const upload = svc.upload.bind(svc);
+  const error = Object.assign(new Error('Unsupported format'), { status: 415 });
+  svc.upload = (input) => input.name.endsWith(bad.name) ? Promise.reject(error) : upload(input);
+  const key = sourceKey('d1', bad.docId);
+  await checklistRun.run({ losses: new Map(), keep: () => {} }, async () => {
+    const affected = await prepare([bad, good]);
+    expect(affected.preparation.excluded?.get(key)?.[0]?.reason).toBe(error);
+    const independent = await prepare([good]);
+    expect([...independent.preparation.excluded?.keys() ?? []]).toEqual([]);
+    expect(independent.preparation.excluded?.get(key)).toBeUndefined();
+    expect(independent.got.map(({ rec }) => rec.docId)).toEqual([good.docId]);
+  });
+});
+
 it('links a dropped comparison to its clean upload error', async () => {
   const { svc, docs, records, prepare } = listedChecklistRoom(['Clean.pdf', 'Blackline.pdf', 'Agreement.pdf'], true);
   const [clean, comparison, agreement] = records;

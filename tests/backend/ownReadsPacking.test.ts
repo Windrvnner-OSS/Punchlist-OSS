@@ -1,5 +1,6 @@
 // @vitest-environment node
 import { expect, it } from 'vitest';
+import { planChecklistRecords, rememberChecklistRead } from '../../src/backend/checklistEvidence';
 import { items } from './arrivalEvidenceKit';
 import { citedItems, nineSources, seedBaseline, type sourceItem } from './ownReadsKit';
 import { checkLines, deal, itemsIn, listedIds, Mem, setup, val } from './reviewKit';
@@ -67,4 +68,24 @@ it('credits a pooled read only to rows that chose it', async () => {
   expect(looks.map(({ item, docs }) => [item, docs])).toEqual([
     [first.id, [a.docId]], [second.id, [a.docId]], [third.id, [b.docId]],
   ]);
+});
+
+it('keeps an unavailable selection in its row plan but not in its credited reads', () => {
+  const [first, second, third] = items;
+  const [shared, independent, unavailable] = nineSources;
+  const planned = new Map<string, ReadonlySet<string>>();
+  const readFor = new Map<string, Set<string>>();
+  planChecklistRecords(planned, first, [shared, unavailable]);
+  planChecklistRecords(planned, second, [shared]);
+  planChecklistRecords(planned, third, [independent]);
+  rememberChecklistRead({
+    items: [first, second, third], track: true, planned, readFor, earlier: new Map(), named: new Map(),
+    seen: Object.assign(new Map(), { docs: [shared.docId, independent.docId] }),
+  });
+  expect(planned.get(first.id)).toEqual(new Set([shared.docId, unavailable.docId]));
+  expect(readFor).toEqual(new Map([
+    [first.id, new Set([shared.docId])],
+    [second.id, new Set([shared.docId])],
+    [third.id, new Set([independent.docId])],
+  ]));
 });

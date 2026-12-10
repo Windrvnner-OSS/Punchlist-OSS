@@ -51,12 +51,14 @@ async function dropOnSend(awayCount: number, itemCount = N_ITEMS) {
   const selected = DOCS.filter((_, index) => (index + 1) % 6 !== 0).slice(0, awayCount);
   const awayIds = new Set(selected.map((record) => record.docId));
   const dropped = new Set<string>();
+  const plannedUploads: string[] = [];
   const answer = (call: Parameters<typeof OK>[0]) => ({
     items: itemsIn(call).map((item) => ({ id: item.tag, ...OK(call) })),
   });
   const s = setup(answer, { d1: DOCS }, {
     shared, installId: 'pc', checklist,
     wanted: async (_dealId, ids, mode) => {
+      if (mode === 'plan') plannedUploads.push(...ids);
       const available = DOCS.filter((record) => {
         if (!ids.includes(record.docId)) return false;
         if (!awayIds.has(record.docId)) return true;
@@ -73,7 +75,7 @@ async function dropOnSend(awayCount: number, itemCount = N_ITEMS) {
     away: (_dealId, ids) => ids.filter((id) => dropped.has(id)),
   });
   await deal(s.repo);
-  return { s, dropped, sources };
+  return { s, dropped, sources, plannedUploads };
 }
 
 describe('a check while part of the data room cannot be reached', () => {
@@ -157,8 +159,9 @@ describe('a check while part of the data room cannot be reached', () => {
   });
 
   it('retries each unaffected item with only its own recorded source', async () => {
-    const { s } = await dropOnSend(1, 3);
+    const { s, plannedUploads } = await dropOnSend(1, 3);
     val(await s.ai.checkAll({ dealId: 'd1', deep: true }));
+    expect(plannedUploads).toEqual([]);
     expect(s.calls.map((call) => ({
       items: itemsIn(call).map(({ tag }) => tag),
       files: call.files?.map(({ name }) => name.split('__').pop()),

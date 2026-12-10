@@ -5,7 +5,7 @@ import { modelSourceLoading } from '../../src/backend/modelSourceLoading';
 import { StandInService } from '../../src/backend/service';
 import { StoreKeeper, type WantedDoc } from '../../src/backend/storeKeeper';
 
-function setup(stage?: 'read' | 'save' | 'sent') {
+function setup(stage?: 'read' | 'save' | 'sent', limit?: number) {
   const error = Object.assign(new Error('EACCES: local operation denied'), { code: 'EACCES' });
   const fail = () => { throw error; };
   const svc = new StandInService();
@@ -15,7 +15,7 @@ function setup(stage?: 'read' | 'save' | 'sent') {
     size: () => -1,
     append: () => {},
     write: () => { if (stage === 'save' && svc.uploads) fail(); },
-  });
+  }, { limit });
   const wanted: WantedDoc = {
     docId: 'doc_000000000000000000000001',
     name: 'Agreement.pdf',
@@ -26,7 +26,7 @@ function setup(stage?: 'read' | 'save' | 'sent') {
   const { load } = modelSourceLoading({ keeper, docs: { wanted: async () => [wanted] } }, log);
   const run = () => checklistRun.run({ losses: new Map(), keep: () => {} },
     () => load('d1', [wanted], 'standard'));
-  return { error, log, run, svc };
+  return { error, keeper, log, run, svc, wanted };
 }
 
 it.each(['read', 'save', 'sent'] as const)('does not give a local %s failure a provider label', async (stage) => {
@@ -44,4 +44,16 @@ it.each(['upload', 'list'] as const)('keeps the provider, model and exact text o
   const failure = { message, provider: expect.any(String), model: 'standard' };
   await expect(run()).rejects.toMatchObject(failure);
   expect(log.mock.calls).toEqual([['sending documents', 'd1', expect.objectContaining(failure)]]);
+});
+
+it('keeps provider attribution when eviction fails before an upload', async () => {
+  const { keeper, log, run, svc, wanted } = setup(undefined, 1);
+  await keeper.ensure([{ ...wanted, docId: 'doc_000000000000000000000002' }]);
+  const message = 'Could not remove file\n  Try again later.';
+  const error = new Error(message);
+  vi.spyOn(svc, 'remove').mockRejectedValueOnce(error);
+  await expect(run()).rejects.toBe(error);
+  expect(error).toMatchObject({ message, provider: expect.any(String), model: 'standard' });
+  expect(log.mock.calls).toEqual([['sending documents', 'd1', error]]);
+  expect(svc.uploads).toBe(1);
 });
