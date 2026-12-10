@@ -7,7 +7,7 @@ vi.mock('../../src/control', async (importOriginal) => {
   const debug = { ...real.control.debug, get failureLogBytes() { return cap.bytes; } };
   return { ...real, control: { ...real.control, debug } };
 });
-import { failureLog } from '../../src/backend/failureLog';
+import { failureLog, writeFailureLine } from '../../src/backend/failureLog';
 import { memoryFolder } from '../adapters/memoryFolder';
 
 const entry = (n: number, cause = `HTTP 429 number ${n}`) => (
@@ -155,4 +155,24 @@ it('trims the cause too when even the bare line leaves no room for the reply', (
   const [line] = log.read();
   expect(line.cause.startsWith('HTTP 500: x')).toBe(true);
   expect(total(folder)).toBeLessThanOrEqual(cap.bytes);
+});
+
+it.each([
+  { diagnostic: undefined, expected: 'EIO: source read failed' },
+  { diagnostic: 'Provider (model): reply rejected', expected: 'Provider (model): reply rejected' },
+])('reports only the chosen diagnostic when a failure line cannot be written ($diagnostic)', ({
+  diagnostic, expected,
+}) => {
+  const folder = memoryFolder();
+  cap.bytes = 1;
+  const stderr = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+  try {
+    const line = { ...entry(1, 'EIO: source read failed'), reply: 'private reply' };
+    writeFailureLine(failureLog(folder), line, diagnostic);
+    expect(stderr).toHaveBeenCalledExactlyOnceWith(
+      'failure log not written (The failure details do not fit in the log):', 'draft', 'q_1', expected,
+    );
+  } finally {
+    stderr.mockRestore();
+  }
 });

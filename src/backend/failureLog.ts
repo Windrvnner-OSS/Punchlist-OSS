@@ -7,7 +7,7 @@
 import { z } from 'zod';
 import { control } from '../control';
 import { expected } from '../domain/errors';
-import { fail, failedWith, ok, type Result } from '../domain/result';
+import { fail, failedWith, failureText, ok, type Result } from '../domain/result';
 import type { FailureLine, FailureLog } from '../ports/failures';
 import { numberedLog, type NumberedFolder } from './numberedLog';
 
@@ -82,4 +82,14 @@ export function failureLog(local: NumberedFolder): FailureLog {
       });
     },
   };
+}
+
+/** The stderr fallback never writes to the failure log, and model reply details stay in the log only. */
+export function writeFailureLine(log: FailureLog, line: FailureLine, diagnostic?: string): void {
+  const kept = log.record(line);
+  if (!kept.ok) {
+    // Ordinary lines use their cause. Model callers supply a diagnostic without reply-specific details.
+    const shown = diagnostic ?? line.cause;
+    console.error(`failure log not written (${failureText(kept.error)}):`, line.what, line.id, shown);
+  }
 }

@@ -3,7 +3,8 @@ import os from 'node:os';
 import path from 'node:path';
 import type { FailureLog } from '../ports/failures';
 import { noted, notedUnless } from '../ports/errorNotes';
-import { causeOf, writeFailureLine } from './aiFailure';
+import { causeOf } from './aiFailure';
+import { writeFailureLine } from './failureLog';
 import { sweepLeftovers } from './leftovers';
 
 export interface StartSweepOptions {

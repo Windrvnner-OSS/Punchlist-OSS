@@ -1,8 +1,9 @@
 import { control, SERVICE } from '../control';
-import type { FailureLine, FailureLog } from '../ports/failures';
+import type { FailureLog } from '../ports/failures';
 import { chained, quotaKind } from '../domain/errors';
-import { errorChainTextWithModel, errorText, fail, failureText } from '../domain/result';
+import { errorChainTextWithModel, errorText, fail } from '../domain/result';
 import { TOO_LONG_ASK, TOO_LONG_REPLY, UNREAD_REPLY } from './limits';
+import { writeFailureLine } from './failureLog';
 import { isStopCut } from './stopCut';
 
 export const unreachable = (error: unknown) => (error as { code?: string })?.code === 'unreachable';
@@ -105,14 +106,6 @@ export function keepFailure(log: FailureLog | undefined, what: string, id: strin
   const diagnostic = causeOf(error);
   const cause = `${diagnostic}${typeof reason === 'string' && reason !== 'quota' ? reason : ''}`;
   writeFailureLine(log, { at, what, id, cause, ...(typeof reply === 'string' ? { reply } : {}) }, diagnostic);
-}
-
-/** The stderr fallback never writes to the failure log, and model reply details stay in the log only. */
-export function writeFailureLine(log: FailureLog, line: FailureLine, diagnostic = line.cause): void {
-  const kept = log.record(line);
-  if (!kept.ok) {
-    console.error(`failure log not written (${failureText(kept.error)}):`, line.what, line.id, diagnostic);
-  }
 }
 
 /** The failure of a reply that could not be used, with `reason` as its cause (Decision: a failure keeps its reason). */

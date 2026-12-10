@@ -31,11 +31,15 @@ describe('errorNotesTo', () => {
   });
 
   it('throws why a note could not be kept, so noted says so on stderr', () => {
+    const failure = {
+      kind: 'failed', message: 'Could not append the failure log', cause: 'ENOSPC: disk full',
+    } as const;
     const log: FailureLog = {
-      record: () => ({ ok: false, error: { kind: 'failed', message: 'disk full' } }),
+      record: () => ({ ok: false, error: failure }),
       read: () => [],
     };
-    expect(() => errorNotesTo(log, () => 'now')({ what: 'tidying', text: 'boom' })).toThrow('disk full');
+    const keep = errorNotesTo(log, () => 'now');
+    expect(() => keep({ what: 'tidying', text: 'boom' })).toThrow(expect.objectContaining({ cause: failure }));
   });
 
   it('writes the note to stderr when the failure log is switched off', () => {
