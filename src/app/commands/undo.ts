@@ -42,6 +42,28 @@ export const Undo = define({
   },
 });
 
+function undoRecordName(state: State, id: string): string | undefined {
+  const question = state.questions[id];
+  if (question) return `Q${question.n}`;
+  return state.findings[id]?.title || state.deals[id]?.name || state.tombstones[id]?.title
+    || state.items[id]?.text || state.firmList[id]?.name;
+}
+
+// #560: Describe the refused action without exposing record IDs or assigning a change to an actor.
+function undoChangeMessage(state: State, op: Operation, ids: string[]) {
+  const label = commandLabel(op.command, op.input);
+  // A record and its tombstone can both have changed, but they represent one affected record.
+  const records = [...new Set(ids)];
+  const dealName = op.dealId ? state.deals[op.dealId]?.name || state.tombstones[op.dealId]?.title : undefined;
+  const named = records.map((id) => undoRecordName(state, id)).filter(Boolean).slice(0, 3);
+  const remaining = records.length - named.length;
+  const more = remaining ? ` and ${remaining} more` : '';
+  const scope = dealName ? ` in “${dealName}”` : '';
+  const unnamed = records.length === 1 ? 'a record' : `${records.length} records`;
+  const affected = named.length ? named.map((name) => `“${name}”`).join(', ') + more : unnamed + scope;
+  return rejected(`Not undone: “${label}” still stands because ${affected} changed since.`);
+}
+
 // #1739: Name the newer Q&A work that prevents undoing a workbook take.
 function undoChangedRefusal(state: State, op: Operation, moved: string[]) {
   if (op.command === 'TakeFromQaLog') {
@@ -50,7 +72,7 @@ function undoChangedRefusal(state: State, op: Operation, moved: string[]) {
       .filter(Boolean);
     if (questions.length) return rejected(`Changed since, so not undone: ${questions.join(', ')}`);
   }
-  return rejected('Changed since — undo refused');
+  return undoChangeMessage(state, op, moved.map((key) => key.slice(key.indexOf('/') + 1)));
 }
 
 function undoBaseRefusal(state: State, op: Operation) {
@@ -68,7 +90,7 @@ function undoBaseRefusal(state: State, op: Operation) {
     const current = state.questions[id] ?? state.findings[id] ?? state.deals[id];
     const time = op.resultAt?.[id];
     if (current && (current.rev !== rev || (time !== undefined && current.updatedAt !== time))) {
-      return rejected('Changed since — undo refused');
+      return undoChangeMessage(state, op, [id]);
     }
   }
 }

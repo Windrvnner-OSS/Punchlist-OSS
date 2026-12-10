@@ -118,3 +118,20 @@ it('orders rows without item records by standing, keeping check order within eac
   const rows = listedChecklistRows(state, checklist, [...checklist.active]);
   expect(rows.slice(0, 5).map(({ id }) => id)).toEqual([flagged.id, stale.id, deleted.id, legacy.id, gap.id]);
 });
+
+it('keeps section names containing pipes distinct from section and subsection paths at deal scale', () => {
+  const state = checklistDeal();
+  const groups = [
+    [added, 'Security', 'Consents'],
+    [gap, 'Conditions', ''],
+    [flagged, 'Security|Consents', ''],
+  ] as const;
+  for (const [item, section, subsection] of groups) {
+    Object.assign(state.items[item.id], { section, subsection });
+  }
+  const checklist = checklistRows(state, deal.id);
+  const rows = listedChecklistRows(state, checklist, [...checklist.active, ...checklist.offRows]);
+  const ids = groups.map(([{ id }]) => id);
+  expect(rows.length).toBeGreaterThan(2000);
+  expect(rows.filter(({ id }) => ids.includes(id)).map(({ id }) => id)).toEqual(ids);
+});

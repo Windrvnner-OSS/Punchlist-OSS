@@ -58,7 +58,9 @@ describe('Undo across a record and its tombstone', () => {
     expect(A.store.get().questions[qid]).toBeUndefined();
     const u = await A.store.dispatch(Undo, { opId: op1 });
     expect(u.ok).toBe(false);
-    expect(!u.ok && u.error.message).toBe('Changed since — undo refused');
+    expect(!u.ok && u.error.message).toBe(
+      'Not undone: “Delete question” still stands because “Is there a decommissioning bond?” changed since.',
+    );
     expect(A.store.get().questions[qid]).toBeUndefined();                      // sroe's later delete stands
   });
 
@@ -74,7 +76,9 @@ describe('Undo across a record and its tombstone', () => {
     await syncAll(A, B);
     expect(A.store.get().questions[qid]).toBeDefined();
     const u1 = await A.store.dispatch(Undo, { opId: op1 });
-    expect(!u1.ok && u1.error.message).toBe('Changed since — undo refused');     // already back: undoing the delete again would fail or double up
+    expect(!u1.ok && u1.error.message).toBe(
+      'Not undone: “Delete question” still stands because “Q1” changed since.',
+    );
     const u2 = await A.store.dispatch(Undo, { opId: op2 });
     expect(u2.ok).toBe(true); expect(A.store.get().questions[q2]).toBeDefined();
   });
@@ -88,7 +92,9 @@ describe('Undo across a record and its tombstone', () => {
     expect((await B.store.dispatch(DeleteQuestion, { dealId, questionId: qid })).ok).toBe(true);
     await syncAll(A, B);
     const u = await A.store.dispatch(Undo, { opId: op });
-    expect(!u.ok && u.error.message).toBe('Changed since — undo refused');
+    expect(!u.ok && u.error.message).toBe(
+      'Not undone: “Restore” still stands because “Is there a decommissioning bond?” changed since.',
+    );
   });
 
   it('still undoes a delete after the deal is read again from the shared folder', async () => {
