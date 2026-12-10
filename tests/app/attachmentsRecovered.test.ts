@@ -10,6 +10,9 @@ import { fail, ok } from '../../src/domain/result';
 import { MemoryLocal } from '../adapters/local';
 import { gate } from '../fixtures/gate';
 import { okd, syncAll, twoPcs, type PC } from './pcs';
+import { processTimeout } from '../deadlines';
+
+vi.setConfig({ testTimeout: processTimeout });
 
 const ROWS = Array.from({ length: 2000 }, (_, i) => ({
   n: i + 1, text: `Please provide the lender consent for facility ${i + 1}.`, askedBy: 'Lender A', received: '',

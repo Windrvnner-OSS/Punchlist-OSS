@@ -10,6 +10,7 @@ import { afterAll, beforeAll, expect } from 'vitest';
 import { buildCli } from '../../scripts/cli-build.mjs';
 import { processRunning } from '../../src/backend/processIdentity';
 import { noted } from '../../src/ports/errorNotes';
+import { processTimeout } from '../deadlines';
 
 type Provider = 'claude' | 'bedrock' | 'vertex' | 'chatgpt';
 type Run = (argv: string[], input?: string) => Promise<string>;
@@ -43,7 +44,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   if (bundle) await rm(bundle, { recursive: true, force: true });
-});
+}, processTimeout);
 
 function startCli(env: NodeJS.ProcessEnv, argv: string[], input?: string) {
   const child = spawn(process.execPath, [path.join(bundle, 'punchlist.mjs'), ...argv], { env, timeout: 15_000 });

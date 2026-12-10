@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { chained } from '../../src/domain/errors';
 import { readFileSync } from 'node:fs';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { CLAUDE_MODELS, claudeService } from '../../src/backend/claude';
 import { northService } from '../../src/backend/north';
 import { openAiService } from '../../src/backend/openai';
@@ -13,6 +13,9 @@ import { northStandIn } from '../backend/northStandIn';
 import { appVendorProblems, srcSources } from './vendorNamesKit';
 // @ts-expect-error the script is plain JavaScript
 import { decisionEntries } from '../../scripts/allowance.mjs';
+import { processTimeout } from '../deadlines';
+
+vi.setConfig({ testTimeout: processTimeout });
 
 const vendorTiers = { fast: 'gpt-model', standard: 'gpt-plain', thorough: 'gpt-plain' };
 const allTiers = { fast: true, standard: true, thorough: true };

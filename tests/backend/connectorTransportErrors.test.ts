@@ -1,14 +1,17 @@
 // @vitest-environment node
 // A connector that cannot reach its service keeps what the network said: fetch's own message is only "fetch failed",
 // and the real reason (the code and the address) sits in its cause (Decision: No error is thrown away).
+import { inspect } from 'node:util';
 import { describe, expect, it, vi } from 'vitest';
 import { claudeService } from '../../src/backend/claude';
 import { cloudClaudeService } from '../../src/backend/cloudClaude';
 import { northService } from '../../src/backend/north';
 import { openAiService } from '../../src/backend/openai';
 import { tokenHolder } from '../../src/backend/signInToken';
-import { inspect } from 'node:util';
 import { errorText } from '../../src/domain/result';
+import { processTimeout } from '../deadlines';
+
+vi.setConfig({ testTimeout: processTimeout });
 
 vi.mock('../../src/control', async (original) => {
   const actual = await original<typeof import('../../src/control')>();
@@ -22,7 +25,9 @@ const MODELS = { fast: 'small-model', standard: 'mid-model', thorough: 'large-mo
 const question = { model: 'fast', prompt: 'q' } as const;
 
 const refused = Object.assign(new Error('connect ECONNREFUSED 127.0.0.1:9'), { code: 'ECONNREFUSED' });
-const refusing = (async () => { throw new TypeError('fetch failed', { cause: refused }); }) as typeof fetch;
+const refusing = (async () => {
+  throw new TypeError('fetch failed', { cause: refused });
+}) as typeof fetch;
 
 const connectors = {
   claude: () => claudeService({ key: 'k', fetch: refusing, maxRetries: 0 }),
@@ -69,7 +74,10 @@ describe('cloud transport diagnostics', () => {
       new Error('second member'),
     ], 'transport group');
     group.errors.push(group);
-    const error = await cloud(async () => { throw group; }).complete(question).catch((thrown: unknown) => thrown);
+    const service = cloud(async () => {
+      throw group;
+    });
+    const error = await service.complete(question).catch((thrown: unknown) => thrown);
     expect(errorText(error)).toContain('transport group | echo ***: safe nested detail | second member');
     expect(errorText(error).match(/second member/g)).toHaveLength(1);
     expect(inspect(error, { depth: null })).not.toContain(sentinel);
@@ -77,8 +85,13 @@ describe('cloud transport diagnostics', () => {
 
   it('retains the deepest member of a transport aggregate without overflowing the call stack', async () => {
     let group = new Error(`network leaf ${sentinel}`);
-    for (let depth = 0; depth < 15_000; depth += 1) group = new AggregateError([group], 'transport group');
-    const error = await cloud(async () => { throw group; }).complete(question).catch((thrown: unknown) => thrown);
+    for (let depth = 0; depth < 15_000; depth += 1) {
+      group = new AggregateError([group], 'transport group');
+    }
+    const service = cloud(async () => {
+      throw group;
+    });
+    const error = await service.complete(question).catch((thrown: unknown) => thrown);
     expect(error).toMatchObject({ code: 'unreachable' });
     expect(errorText(error).endsWith(' | network leaf ***')).toBe(true);
   });
@@ -90,7 +103,9 @@ describe('cloud transport diagnostics', () => {
     const transport = Object.assign(new Error(`transport detail: ${sentinel}`, { cause: socket }), {
       code: 'ERR_TEST_TRANSPORT', status: 502, model: { token: sentinel },
     });
-    const service = cloud(async () => { throw transport; });
+    const service = cloud(async () => {
+      throw transport;
+    });
     const error = await service.complete(question).catch((thrown: unknown) => thrown);
     expect(error).toMatchObject({
       code: 'unreachable',
