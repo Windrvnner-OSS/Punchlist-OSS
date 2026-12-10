@@ -203,7 +203,9 @@ describe('Store', () => {
     const deal = Object.values(original.get().deals)[0];
     const real = await repo.list('deal');
     const loaded = (real.ok ? real.value : []).find((entry) => entry.id === deal.id)!;
-    const version = (id: string, extra: object) => ({ id, by: 'u', from: 'pc', at: loaded.envelope.updatedAt, ...extra }) as Version;
+    const version = (id: string, extra: object) => ({
+      id, by: 'u', from: 'pc', at: loaded.envelope.updatedAt, ...extra,
+    }) as Version;
     const clash = {
       ...loaded,
       conflict: [
