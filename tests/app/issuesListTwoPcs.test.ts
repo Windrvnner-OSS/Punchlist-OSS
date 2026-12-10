@@ -1,6 +1,7 @@
 // @vitest-environment node
 // An issues list imported on two PCs before either has the other's import, on the real record store: each
 // point's finding has the same id on both, so the deal holds it once.
+import { expectOk } from '../expectOk';
 import { describe, it, expect } from 'vitest';
 import { LogRepository, type Folder } from '../../src/backend/logRepository';
 import { Store } from '../../src/app/store';
@@ -52,7 +53,8 @@ const points = (titled = 'Title', workstream = 'Legal') => Array.from({ length: 
 const findingsOf = (p: PC, dealId: string) => Object.values(p.store.get().findings).filter((f) => f.dealId === dealId);
 async function twoPcs() {
   const a = pc('PC A', 'aroe'), b = pc('PC B', 'broe');
-  const r = await a.store.dispatch(CreateDeal, { name: 'Proseware', folders: [] }); expect(r.ok).toBe(true);
+  const r = await a.store.dispatch(CreateDeal, { name: 'Proseware', folders: [] });
+  expectOk(r);
   await syncAll(a, b);
   const dealId = Object.keys(a.store.get().deals)[0]; expect(b.store.get().deals[dealId]).toBeTruthy();
   return { a, b, dealId };
@@ -77,8 +79,8 @@ async function removedOnA() {
 describe('the same issues list imported on two PCs before they sync', () => {
   it('holds each point once', async () => {
     const { a, b, dealId } = await twoPcs();
-    expect((await a.store.dispatch(ImportIssuesList, { dealId, doc: DOC, list: LIST, points: points() })).ok).toBe(true);
-    expect((await b.store.dispatch(ImportIssuesList, { dealId, doc: DOC, list: LIST, points: points() })).ok).toBe(true);
+    expectOk(await a.store.dispatch(ImportIssuesList, { dealId, doc: DOC, list: LIST, points: points() }));
+    expectOk(await b.store.dispatch(ImportIssuesList, { dealId, doc: DOC, list: LIST, points: points() }));
     await syncAll(a, b);
     for (const p of [a, b]) { expect(findingsOf(p, dealId).length).toBe(40); expect(Object.keys(p.store.get().conflicts).length).toBe(0); }
   });
@@ -104,9 +106,9 @@ describe('the same issues list imported on two PCs before they sync', () => {
   it('the same list imported, taken back and imported again on one PC holds each point once', async () => {
     const { a, dealId } = await twoPcs();
     const r = await a.store.dispatch(ImportIssuesList, { dealId, doc: DOC, list: LIST, points: points() });
-    expect((await a.store.dispatch(Undo, { opId: (r as { value: { opId: string } }).value.opId })).ok).toBe(true);
+    expectOk(await a.store.dispatch(Undo, { opId: (r as { value: { opId: string } }).value.opId }));
     expect(findingsOf(a, dealId).length).toBe(0);
-    expect((await a.store.dispatch(ImportIssuesList, { dealId, doc: DOC, list: LIST, points: points() })).ok).toBe(true);
+    expectOk(await a.store.dispatch(ImportIssuesList, { dealId, doc: DOC, list: LIST, points: points() }));
     expect(findingsOf(a, dealId).length).toBe(40);
   });
   it('a finding closed on one PC before the sync stays closed on both, with nothing to choose', async () => {
@@ -119,9 +121,9 @@ describe('the same issues list imported on two PCs before they sync', () => {
       points: points('broe title', 'Financial'),
     });
     const f = findingsOf(a, dealId)[0];
-    expect((await a.store.dispatch(SetFindingStatus, {
+    expectOk(await a.store.dispatch(SetFindingStatus, {
       dealId, findingId: f.id, status: 'closed', note: 'aroe settled it',
-    })).ok).toBe(true);
+    }));
     const g = findingsOf(b, dealId).find((x) => x.id !== f.id)!;
     await b.store.dispatch(EditFinding, { dealId, findingId: g.id, title: g.title, workstream: g.workstream,
       body: ['broe typed this detail.'] });
@@ -135,7 +137,7 @@ describe('the same issues list imported on two PCs before they sync', () => {
   it('an Undo on one PC before the sync takes back only its own import: the other PC\'s findings stand, and nothing typed is lost', async () => {
     const { a, b, dealId } = await twoPcs();
     const r = await a.store.dispatch(ImportIssuesList, { dealId, doc: DOC, list: LIST, points: points() });
-    expect((await a.store.dispatch(Undo, { opId: (r as { value: { opId: string } }).value.opId })).ok).toBe(true);
+    expectOk(await a.store.dispatch(Undo, { opId: (r as { value: { opId: string } }).value.opId }));
     await b.store.dispatch(ImportIssuesList, { dealId, doc: DOC, list: LIST, points: points() });
     const g = findingsOf(b, dealId)[0];
     await b.store.dispatch(EditFinding, { dealId, findingId: g.id, title: g.title, workstream: g.workstream,
@@ -174,11 +176,13 @@ describe('two issues lists saved under the same file name, on three PCs, at 2,00
 
   it('each import is its own list on every PC, and Remove takes back only the one chosen, with one Undo', async () => {
     const { a, b, dealId } = await twoPcs(); const c = pc('PC C', 'Cat'); await syncAll(a, b, c);
-    expect((await a.store.dispatch(ImportIssuesList, { dealId, doc: FIRST, list: LIST, points: first() })).ok).toBe(true);
+    expectOk(await a.store.dispatch(ImportIssuesList, { dealId, doc: FIRST, list: LIST, points: first() }));
     await syncAll(a, b, c);
     // the revised list, under the same name, imported on B and on C before they sync: one set of findings, nothing to choose
-    expect((await b.store.dispatch(ImportIssuesList, { dealId, doc: REVISED, list: LIST, points: revised(findingsOf(b, dealId)) })).ok).toBe(true);
-    expect((await c.store.dispatch(ImportIssuesList, { dealId, doc: REVISED, list: LIST, points: revised(findingsOf(c, dealId)) })).ok).toBe(true);
+    expectOk(await b.store.dispatch(ImportIssuesList, { dealId, doc: REVISED, list: LIST,
+      points: revised(findingsOf(b, dealId)) }));
+    expectOk(await c.store.dispatch(ImportIssuesList, { dealId, doc: REVISED, list: LIST,
+      points: revised(findingsOf(c, dealId)) }));
     await syncAll(a, b, c); await syncAll(a, b, c);
     const both = [{ doc: FIRST, list: LIST, made: N - JOINED, joined: 0, kept: JOINED, twin: true }, { doc: REVISED, list: LIST, made: N - JOINED, joined: JOINED, kept: 0, twin: true }];
     for (const p of [a, b, c]) { expect(findingsOf(p, dealId).length).toBe(2 * N - JOINED); expect(Object.keys(p.store.get().conflicts)).toEqual([]); expect(lists(p, dealId)).toEqual(both); }
@@ -189,7 +193,8 @@ describe('two issues lists saved under the same file name, on three PCs, at 2,00
     // A removes the revised list: only its own findings go, its marks come off the first list's findings, and the first list is whole
     const before = new Map(findingsOf(a, dealId).filter((f) => f.onLists![0].doc === FIRST).map((f) => [f.id, f]));
     const r = await a.store.dispatch(RemoveIssuesList, { dealId, doc: REVISED });
-    expect(r.ok).toBe(true); expect(a.store.get().ui.toasts.at(-1)?.text).toBe(`Removed ${(N - JOINED).toLocaleString('en-US')} findings`);
+    expectOk(r);
+    expect(a.store.get().ui.toasts.at(-1)?.text).toBe(`Removed ${(N - JOINED).toLocaleString('en-US')} findings`);
     await syncAll(a, b, c); await syncAll(a, b, c);
     for (const p of [a, b, c]) {
       const left = findingsOf(p, dealId);
@@ -201,13 +206,16 @@ describe('two issues lists saved under the same file name, on three PCs, at 2,00
     }
 
     // its Undo, on A, puts the revised list back as it was, on every PC
-    expect((await a.store.dispatch(Undo, { opId: (r as { value: { opId: string } }).value.opId })).ok).toBe(true);
+    expectOk(await a.store.dispatch(Undo, { opId: (r as { value: { opId: string } }).value.opId }));
     await syncAll(a, b, c); await syncAll(a, b, c);
     for (const p of [a, b, c]) { expect(findingsOf(p, dealId).length).toBe(2 * N - JOINED); expect(Object.keys(p.store.get().conflicts)).toEqual([]); expect(lists(p, dealId)).toEqual(both); }
 
     // B now removes the first list. The 500 findings the revised list joined are on both lists: they stay, with both marks
     const r2 = await b.store.dispatch(RemoveIssuesList, { dealId, doc: FIRST });
-    expect(r2.ok).toBe(true); expect(b.store.get().ui.toasts.at(-1)?.text).toBe(`Removed ${(N - JOINED).toLocaleString('en-US')} findings · ${JOINED} findings kept, changed since`);
+    expectOk(r2);
+    expect(b.store.get().ui.toasts.at(-1)?.text).toBe(
+      `Removed ${(N - JOINED).toLocaleString('en-US')} findings · ${JOINED} findings kept, changed since`,
+    );
     await syncAll(a, b, c); await syncAll(a, b, c);
     for (const p of [a, b, c]) {
       const left = findingsOf(p, dealId);
@@ -282,10 +290,11 @@ describe('a revised list under the same name, at deal scale', () => {
     await a.store.dispatch(ImportIssuesList, { dealId, doc: 'doc_v1', list: LIST, points: pts('first wrote') }); await syncAll(a, b);
     // the revised list repeats its first 1,500 points as they were, and the comparison names none of them
     const r = await b.store.dispatch(ImportIssuesList, { dealId, doc: 'doc_v2', list: LIST, points: pts('revised', 1500) });
-    expect(r.ok).toBe(true); expect(b.store.get().ui.toasts.at(-1)?.text).toBe('Imported 500 findings · 1,500 already raised');
+    expectOk(r);
+    expect(b.store.get().ui.toasts.at(-1)?.text).toBe('Imported 500 findings · 1,500 already raised');
     await syncAll(a, b);
     for (const p of [a, b]) { expect(findingsOf(p, dealId).length).toBe(N + 500); expect(Object.keys(p.store.get().conflicts)).toEqual([]); }
-    expect((await a.store.dispatch(RemoveIssuesList, { dealId, doc: 'doc_v2' })).ok).toBe(true);
+    expectOk(await a.store.dispatch(RemoveIssuesList, { dealId, doc: 'doc_v2' }));
     await syncAll(a, b);
     for (const p of [a, b]) { const left = findingsOf(p, dealId); expect(left.length).toBe(N); expect(left.every((f) => f.onLists!.length === 1 && f.onLists![0].doc === 'doc_v1')).toBe(true); }
   }, 120_000);
@@ -297,7 +306,7 @@ describe('a revised list under the same name, at deal scale', () => {
     // without the first list, B could not join the repeats: they are findings of their own on the deal (#405)
     const v1 = (p: PC) => findingsOf(p, dealId).filter((f) => f.onLists!.some((m) => m.doc === 'doc_v1'));
     for (const p of [a, b]) { expect(findingsOf(p, dealId).length).toBe(2 * N); expect(Object.keys(p.store.get().conflicts)).toEqual([]); expect(v1(p).length).toBe(N); }
-    expect((await b.store.dispatch(RemoveIssuesList, { dealId, doc: 'doc_v2' })).ok).toBe(true);
+    expectOk(await b.store.dispatch(RemoveIssuesList, { dealId, doc: 'doc_v2' }));
     await syncAll(a, b);
     for (const p of [a, b]) { expect(findingsOf(p, dealId).length).toBe(N); expect(v1(p).length).toBe(N); }
   }, 120_000);
@@ -306,7 +315,7 @@ describe('a revised list under the same name, at deal scale', () => {
     const small = (how: string) => [{ n: '1', text: 'Reserved.', title: 'Reserved', workstream: 'Legal' }, ...Array.from({ length: 199 }, (_, k) => ({ n: String(k + 2), text: k < 150 ? `Point ${k + 2} as counsel first wrote it.` : `Point ${k + 2} as counsel ${how} it.`, title: 'T', workstream: 'Legal' }))];
     await a.store.dispatch(ImportIssuesList, { dealId, doc: 'doc_x', list: 'Seller issues.pdf', points: small('first wrote') });
     await b.store.dispatch(ImportIssuesList, { dealId, doc: 'doc_y', list: 'Lender issues.pdf', points: small('revised') });
-    expect((await b.store.dispatch(RemoveIssuesList, { dealId, doc: 'doc_y' })).ok).toBe(true);
+    expectOk(await b.store.dispatch(RemoveIssuesList, { dealId, doc: 'doc_y' }));
     await syncAll(a, b); await syncAll(a, b);
     for (const p of [a, b]) { expect(findingsOf(p, dealId).length).toBe(200); expect(findingsOf(p, dealId).every((f) => f.onLists!.map((m) => m.doc).join() === 'doc_x')).toBe(true); }
   }, 120_000);
@@ -357,11 +366,15 @@ describe('an issues list removed on one PC while another changes it', () => {
     const f = findingsOf(b, dealId)[0];
     await b.store.dispatch(EditFinding, { dealId, findingId: f.id, title: 'broe’s title', workstream: f.workstream,
       body: f.body });
-    const r = await a.store.dispatch(RemoveIssuesList, { dealId, doc: DOC }); expect(r.ok).toBe(true);
+    const r = await a.store.dispatch(RemoveIssuesList, { dealId, doc: DOC });
+    expectOk(r);
     await syncAll(a, b);
     expect(a.store.get().conflicts[f.id]).toBeTruthy();
     const u = await a.store.dispatch(Undo, { opId: (r as { value: { opId: string } }).value.opId });
-    expect(u.ok).toBe(true); expect(a.store.get().ui.toasts.at(-1)?.text).toBe('Undone · Restored 39 findings · 1 finding in two versions, to choose first');
+    expectOk(u);
+    expect(a.store.get().ui.toasts.at(-1)?.text).toBe(
+      'Undone · Restored 39 findings · 1 finding in two versions, to choose first',
+    );
     await syncAll(a, b);
     for (const p of [a, b]) { expect(findingsOf(p, dealId).length).toBe(40); expect(Object.keys(p.store.get().conflicts)).toEqual([f.id]); }   // the 39, and the one in two versions
   });
@@ -369,10 +382,10 @@ describe('an issues list removed on one PC while another changes it', () => {
     const { a, b, dealId } = await twoPcs();
     await a.store.dispatch(ImportIssuesList, { dealId, doc: DOC, list: LIST, points: points() }); await syncAll(a, b);
     const r = await a.store.dispatch(RemoveIssuesList, { dealId, doc: DOC });
-    expect((await b.store.dispatch(RemoveIssuesList, { dealId, doc: DOC })).ok).toBe(true);
+    expectOk(await b.store.dispatch(RemoveIssuesList, { dealId, doc: DOC }));
     await syncAll(a, b);
     const u = await a.store.dispatch(Undo, { opId: (r as { value: { opId: string } }).value.opId });
-    expect(u.ok).toBe(true);
+    expectOk(u);
     await syncAll(a, b);
     for (const p of [a, b]) { expect(findingsOf(p, dealId).length).toBe(40); expect(Object.keys(p.store.get().conflicts).length).toBe(0); }
   });
@@ -380,13 +393,13 @@ describe('an issues list removed on one PC while another changes it', () => {
     const { a, b, dealId } = await twoPcs();
     await a.store.dispatch(ImportIssuesList, { dealId, doc: DOC, list: LIST, points: points() }); await syncAll(a, b);
     const first = await a.store.dispatch(RemoveIssuesList, { dealId, doc: DOC });
-    expect((await a.store.dispatch(Undo, { opId: (first as { value: { opId: string } }).value.opId })).ok).toBe(true);
+    expectOk(await a.store.dispatch(Undo, { opId: (first as { value: { opId: string } }).value.opId }));
     await syncAll(a, b);
     const r = await a.store.dispatch(RemoveIssuesList, { dealId, doc: DOC });
-    expect((await b.store.dispatch(RemoveIssuesList, { dealId, doc: DOC })).ok).toBe(true);
+    expectOk(await b.store.dispatch(RemoveIssuesList, { dealId, doc: DOC }));
     await syncAll(a, b);
     const u = await a.store.dispatch(Undo, { opId: (r as { value: { opId: string } }).value.opId });
-    expect(u.ok).toBe(true);
+    expectOk(u);
     await syncAll(a, b);
     for (const p of [a, b]) { expect(findingsOf(p, dealId).length).toBe(40); expect(Object.keys(p.store.get().conflicts).length).toBe(0); }
   });
@@ -394,11 +407,11 @@ describe('an issues list removed on one PC while another changes it', () => {
     + 'with nothing to choose (#401)', async () => {
     for (const order of ['undo first', 'edit first'] as const) {
       const { a, b, dealId, id, undo } = await removedOnA();
-      if (order === 'undo first') expect((await undo()).ok).toBe(true);
-      expect((await b.store.dispatch(RestoreFinding, { dealId, findingId: id })).ok).toBe(true);
+      if (order === 'undo first') expectOk(await undo());
+      expectOk(await b.store.dispatch(RestoreFinding, { dealId, findingId: id }));
       const theirs = { title: 'broe’s title', workstream: 'Legal', body: ['What broe found in the side letter.'] };
-      expect((await b.store.dispatch(EditFinding, { dealId, findingId: id, ...theirs })).ok).toBe(true);
-      if (order === 'edit first') expect((await undo()).ok).toBe(true);
+      expectOk(await b.store.dispatch(EditFinding, { dealId, findingId: id, ...theirs }));
+      if (order === 'edit first') expectOk(await undo());
       await syncAll(a, b);
       await syncAll(a, b);
       for (const p of [a, b]) {
@@ -411,11 +424,11 @@ describe('an issues list removed on one PC while another changes it', () => {
   it('the removal\'s Undo and a change made since on each PC to a finding put back on the other are still two '
     + 'versions (#401)', async () => {
     const { a, b, dealId, id, undo } = await removedOnA();
-    expect((await b.store.dispatch(RestoreFinding, { dealId, findingId: id })).ok).toBe(true);
+    expectOk(await b.store.dispatch(RestoreFinding, { dealId, findingId: id }));
     const was = b.store.get().findings[id];
     await b.store.dispatch(EditFinding, { dealId, findingId: id, title: 'broe’s title', workstream: was.workstream,
       body: was.body });
-    expect((await undo()).ok).toBe(true);
+    expectOk(await undo());
     await a.store.dispatch(EditFinding, { dealId, findingId: id, title: 'aroe’s title', workstream: was.workstream,
       body: was.body });
     await syncAll(a, b);
@@ -424,9 +437,9 @@ describe('an issues list removed on one PC while another changes it', () => {
   it('a finding put back and deleted again on the other PC before the removal\'s Undo reaches it stays in Deleted, '
     + 'with nothing to choose (#401)', async () => {
     const { a, b, dealId, id, undo } = await removedOnA();
-    expect((await b.store.dispatch(RestoreFinding, { dealId, findingId: id })).ok).toBe(true);
-    expect((await b.store.dispatch(DeleteFinding, { dealId, findingId: id })).ok).toBe(true);
-    expect((await undo()).ok).toBe(true);
+    expectOk(await b.store.dispatch(RestoreFinding, { dealId, findingId: id }));
+    expectOk(await b.store.dispatch(DeleteFinding, { dealId, findingId: id }));
+    expectOk(await undo());
     await syncAll(a, b);
     await syncAll(a, b);
     for (const p of [a, b]) {
