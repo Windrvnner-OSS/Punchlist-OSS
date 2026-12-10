@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
-import { chained, expected, isKind } from '../domain/errors';
-import { errorChainText } from '../domain/result';
+import { chained, copiedFields, expected, isKind } from '../domain/errors';
+import { errorText } from '../domain/result';
 import type { Folder } from './folder';
 
 type LocalDataFolder = Pick<Folder, 'readBytes' | 'move' | 'placeWithoutReplacing' | 'remove' | 'pathOf'>
@@ -21,6 +21,14 @@ export function writeLocalDataFile(
   }
 }
 
+const localDataReadRefusal = Symbol('local data read refusal');
+
+/** Callers that supply their own file context can render the underlying diagnostic directly. */
+export function localDataReadDiagnostic(error: unknown): string {
+  const read = error as { [localDataReadRefusal]?: true; cause?: unknown } | null | undefined;
+  return errorText(read?.[localDataReadRefusal] ? read.cause : error);
+}
+
 function readSavedFile(folder: LocalDataFolder, name: string): Buffer | null {
   try {
     const bytes = folder.readBytes ? folder.readBytes(name) : 'read' in folder ? folder.read(name) : null;
@@ -31,7 +39,8 @@ function readSavedFile(folder: LocalDataFolder, name: string): Buffer | null {
       expected(error, 'ENOENT', 'ENOTDIR');
       return null;
     }
-    throw chained(`The saved file could not be read: ${localDataPath(folder, name)}`, error);
+    const refused = chained(`The saved file could not be read: ${localDataPath(folder, name)}`, error);
+    throw Object.assign(refused, { [localDataReadRefusal]: true });
   }
 }
 
@@ -42,7 +51,7 @@ function removeRecoveryCopy(
     if (!folder.remove) throw new Error('The folder cannot remove the recovery copy');
     folder.remove(moved);
   } catch (error) {
-    warn(`A recovery copy remains at ${localDataPath(folder, moved)}. ${errorChainText(error)}`);
+    warn(`A recovery copy remains at ${localDataPath(folder, moved)}. ${errorText(error)}`);
   }
 }
 
@@ -68,13 +77,18 @@ function restoreReplacement(folder: LocalDataFolder, name: string, moved: string
 function restoreOnFailure(
   folder: LocalDataFolder, name: string, moved: string, failure: Error, warn: (message: string) => void,
 ): never {
-  warn(errorChainText(failure));
+  warn(errorText(failure));
   try {
     restoreReplacement(folder, name, moved, warn);
   } catch (error) {
-    throw chained(errorChainText(failure), error);
+    throw recoveryError('The damaged file could not be recovered', failure, error);
   }
   throw failure;
+}
+
+/** Keep the rejected data's diagnostic and the failed recovery step as separate errors. */
+function recoveryError(problem: string, cause: unknown, error: unknown): Error {
+  return Object.assign(new AggregateError([error], problem, { cause }), copiedFields(error));
 }
 
 function inspectMovedFile(
@@ -90,12 +104,13 @@ function inspectMovedFile(
     folder.move(name, moved);
   } catch (error) {
     if (!isKind(error, 'ENOENT', 'ENOTDIR')) {
-      const failure = chained(`${problem} (${errorChainText(cause)})`, error);
+      const failure = recoveryError(problem, cause, error);
       let tookEffect: boolean | undefined;
       try {
         tookEffect = folder.list().includes(moved);
       } catch (inspection) {
-        throw chained(errorChainText(failure), inspection);
+        const at = localDataPath(folder, moved);
+        throw recoveryError(`Could not check the recovery path: ${at}`, failure, inspection);
       }
       if (tookEffect) restoreOnFailure(folder, name, moved, failure, warn);
       throw failure;
@@ -111,22 +126,27 @@ function inspectMovedFile(
     // Keep the rollback source until the backup is complete, even when the placement reports an ambiguous failure.
     if (matches) placeRecoveryCopy(folder, moved, backup);
   } catch (error) {
-    restoreOnFailure(folder, name, moved, chained(`${problem} (${errorChainText(cause)})`, error), warn);
+    restoreOnFailure(folder, name, moved, recoveryError(problem, cause, error), warn);
   }
   if (!matches) {
     restoreReplacement(folder, name, moved, warn);
     return;
   }
   removeRecoveryCopy(folder, moved, warn);
-  warn(`Saved app data was damaged. A copy was kept as ${localDataPath(folder, backup)}. ${errorChainText(cause)}`);
+  warn(`Saved app data was damaged. A copy was kept as ${localDataPath(folder, backup)}. ${errorText(cause)}`);
 }
 
 /** A matching completed backup makes a stray recovery source harmless, even after a restart. */
 function unsettledRecovery(folder: LocalDataFolder, copy: string, prefix: string): boolean {
-  const bytes = readSavedFile(folder, copy);
-  if (bytes === null) return false;
-  const backup = `${prefix}.damaged-${copy.slice(prefix.length + '.recovered-'.length)}`;
-  return !readSavedFile(folder, backup)?.equals(bytes);
+  try {
+    const bytes = readSavedFile(folder, copy);
+    if (bytes === null) return false;
+    const backup = `${prefix}.damaged-${copy.slice(prefix.length + '.recovered-'.length)}`;
+    return !readSavedFile(folder, backup)?.equals(bytes);
+  } catch (error) {
+    const problem = `Could not check the recovery copy at ${localDataPath(folder, copy)}`;
+    throw Object.assign(chained(problem, error), { code: 'LOCAL_DATA_RECOVERY_PENDING' });
+  }
 }
 
 /** A failed rollback must not authorize reads or writes using defaults, including after a restart. */

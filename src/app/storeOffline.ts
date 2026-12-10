@@ -1,3 +1,4 @@
+import { resultError } from '../domain/result';
 import type { AiSignIn, Services, SessionValue } from '../ports';
 import { noted } from '../ports/errorNotes';
 import { readSignInRevision } from './actions/signIn';
@@ -18,7 +19,7 @@ export async function offlineRevision(signin: AiSignIn | undefined): Promise<num
   if (!signin) return undefined;
   const result = await readSignInRevision(signin);
   if (!result.ok) {
-    noted(result.error.message, 'reading the offline sign-in revision');
+    noted(resultError(result.error), 'reading the offline sign-in revision');
     return undefined;
   }
   return result.value.signedIn ? result.value.revision : undefined;

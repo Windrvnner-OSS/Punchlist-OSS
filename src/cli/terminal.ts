@@ -1,5 +1,5 @@
 import type { Writable } from 'node:stream';
-import { errorChainText } from '../domain/result';
+import { errorText } from '../domain/result';
 
 /** Where text goes. A `Writable` fits, so a test can pass a plain stream. */
 export interface TextSink {
@@ -43,7 +43,7 @@ function guarded(stream: Writable & { isTTY?: boolean }, name: WriteFailure['str
     broken = true;
     failure = (error as { code?: string }).code === 'EPIPE'
       ? { stream: name, closed: true }
-      : { stream: name, closed: false, message: errorChainText(error) };
+      : { stream: name, closed: false, message: errorText(error) };
   };
   stream.on('error', keep);
   const sink: DeliverySink = {

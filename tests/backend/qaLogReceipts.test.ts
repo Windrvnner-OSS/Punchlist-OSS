@@ -5,7 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { keptEdits, restoreAside, saveLog, settleKept, sha256 } from '../../src/backend/qaLogFolder';
 import { nodeQaLogs } from '../../src/backend/qaLogs';
 import { workingPrefix } from '../../src/backend/qaLogReceipts';
-import { errorChainText } from '../../src/domain/result';
+import { errorText } from '../../src/domain/result';
 import { asideFixtureName, datedWorkbookNames, later } from './qaLogWorkingFiles';
 
 const file = 'Q&A.csv';
@@ -66,7 +66,7 @@ async function checkPeerEditAfterSettlementFailure(deleteLast: boolean) {
     try {
       save();
     } catch (error) {
-      throw new Error(errorChainText(error), { cause: error });
+      throw new Error(errorText(error), { cause: error });
     }
   }).toThrow('Share refused settlement');
   expect(fs.readFileSync(live)).toEqual(proposed);

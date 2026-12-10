@@ -7,7 +7,7 @@ import { processTimeout } from '../deadlines';
 import { replaceFile } from '../../src/backend/temporaryFile.mjs';
 import { fileSession } from '../../src/host/chatgptSession';
 import { installErrorNotes, type ErrorNote } from '../../src/ports/errorNotes';
-import { errorChainText } from '../../src/domain/result';
+import { errorText } from '../../src/domain/result';
 import { chatgptSignIn } from '../../src/host/chatgptSignIn';
 import { ISSUED, ISSUER, memoryStore, standIn, tokenReply } from './chatgptStandIn';
 import { standInForLoopback } from './oauthStandIn';
@@ -92,7 +92,7 @@ describe('file session', () => {
         unreadable();
         message = '';
       } catch (error) {
-        message = errorChainText(error);
+        message = errorText(error);
       }
     } finally {
       spy.mockRestore();
@@ -119,7 +119,7 @@ describe('file session', () => {
           try {
             store.write(session);
           } catch (error) {
-            throw new Error(errorChainText(error), { cause: error });
+            throw new Error(errorText(error), { cause: error });
           }
         }).toThrow('Move refused');
         expect(fs.readFileSync(file(), 'utf8')).toBe(content);
@@ -165,6 +165,39 @@ describe('file session', () => {
     } finally {
       installErrorNotes(undefined);
       spy.mockRestore();
+    }
+  });
+
+  it('retains the unmodified parser cause when set-aside fails without rendering credential excerpts', () => {
+    const content = '{"hostId":"local","refreshToken":SYNTHETIC_CREDENTIAL}';
+    fs.mkdirSync(path.dirname(file()));
+    fs.writeFileSync(file(), content);
+    const original = new SyntaxError('Unexpected token, "SYNTHETIC_CREDENTIAL" is not valid JSON');
+    const parse = JSON.parse;
+    const parser = vi.spyOn(JSON, 'parse').mockImplementation((text, reviver) => {
+      if (text === content) throw original;
+      return parse(text, reviver);
+    });
+    const move = vi.spyOn(fs, 'renameSync').mockImplementationOnce(() => {
+      throw Object.assign(new Error('Move refused'), { code: 'EPERM' });
+    });
+    try {
+      expect(() => {
+        try {
+          fileSession(file()).read();
+        } catch (error) {
+          const rendered = errorText(error);
+          expect(rendered).toContain('Move refused');
+          expect(rendered).not.toContain('SYNTHETIC_CREDENTIAL');
+          throw error;
+        }
+      }).toThrow(expect.objectContaining({
+        cause: expect.objectContaining({ cause: expect.objectContaining({ cause: original }) }),
+      }));
+      expect(original.message).toContain('SYNTHETIC_CREDENTIAL');
+    } finally {
+      move.mockRestore();
+      parser.mockRestore();
     }
   });
 

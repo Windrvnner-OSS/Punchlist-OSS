@@ -1,7 +1,7 @@
 import type { TokenHolder } from '../backend/signInToken';
 import { accountHost, type AccountHost } from './accountHost';
 import { chatgptSignIn, type ChatgptDeps } from './chatgptSignIn';
-import { errorChainText } from '../domain/result';
+import { errorText } from '../domain/result';
 import { noted } from '../ports/errorNotes';
 import { takeTurn } from './oauth';
 
@@ -13,7 +13,7 @@ export function chatgptHost(deps: ChatgptDeps & { holder: TokenHolder }): Accoun
       readProblem = undefined;
       return !!saved?.refreshToken;
     } catch (error) {
-      const problem = errorChainText(error);
+      const problem = errorText(error);
       if (problem !== readProblem) noted(error, 'reading the saved sign-in');
       readProblem = problem;
       return false;

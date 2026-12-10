@@ -3,6 +3,7 @@ import { makePrivateFolder, PRIVATE_FILE_MODE, replaceFile } from '../backend/te
 import { openNodeFolder } from '../backend/nodeFolder';
 import { readLocalDataFile } from '../backend/localDataFile';
 import { chained, expected, isKind } from '../domain/errors';
+import { keepPrivateErrorText } from '../domain/result';
 import { noted } from '../ports/errorNotes';
 
 export interface ChatgptSession {
@@ -67,11 +68,11 @@ function readSessionFile(file: string): ChatgptSession | undefined {
 }
 
 /** A parser excerpt can include the token. The recovery copy retains the original bytes (#1739). */
-function safeSessionSyntaxError(error: SyntaxError): SyntaxError {
+function privateSessionSyntaxError(error: SyntaxError): Error {
   if (error.message === 'Unexpected end of JSON input') return error;
   const location = / at position \d+ \(line \d+ column \d+\)$/.exec(error.message)?.[0];
-  error.message = location ? `JSON syntax error${location}` : 'JSON syntax error (input excerpt withheld)';
-  return error;
+  const diagnostic = location ? `JSON syntax error${location}` : 'JSON syntax error (input excerpt withheld)';
+  return keepPrivateErrorText(error, diagnostic);
 }
 
 function decodeSession(text: string | null): ChatgptSession | undefined {
@@ -81,7 +82,7 @@ function decodeSession(text: string | null): ChatgptSession | undefined {
     parsed = JSON.parse(text);
   } catch (error) {
     expected(error, SyntaxError);
-    throw chained('The saved sign-in contains invalid JSON', safeSessionSyntaxError(error as SyntaxError));
+    throw chained('The saved sign-in contains invalid JSON', privateSessionSyntaxError(error as SyntaxError));
   }
   if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
     throw new Error('The saved sign-in is not an object');

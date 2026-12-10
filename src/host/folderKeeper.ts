@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { plainReason, sameFolder, unusable } from '../backend/teamFolderFiles';
 import { makePrivateFolder, PRIVATE_FILE_MODE, replaceFile } from '../backend/temporaryFile.mjs';
-import { errorChainText, fail, ok, type Result } from '../domain/result';
+import { errorText, fail, ok, type Result } from '../domain/result';
 import { FOLDER_CHANGE_WAIT_MS, STILL_SAVING } from '../app/folderReplacement';
 import { noted, notedUnless } from '../ports/errorNotes';
 import { expected, whenSettled } from '../domain/errors';
@@ -278,7 +278,7 @@ class FolderKeeper<B extends ClosableBackend> {
       if (made) unmake(next, made);
       this.failed = wasFailed;
       if (before && !await this.open(before)) void this.recover(before);
-      const reason = problem ?? (savingSettings ? errorChainText(error) : plainReason(error));
+      const reason = problem ?? (savingSettings ? errorText(error) : plainReason(error));
       return refusedFolder(this.closed ? 'the app is closing' : reason);
     }
     this.folder = next;

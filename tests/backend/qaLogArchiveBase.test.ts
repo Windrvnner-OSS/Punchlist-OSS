@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { chained } from '../../src/domain/errors';
 import { afterEach, expect, it, vi } from 'vitest';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -129,7 +130,7 @@ it.each(cases)('uses a verified base (%s)', async (change) => {
   expect(settled.ok && settled.value.gone).toHaveLength(1);
   expect(files[0]).toMatchObject(changed ? { left: true } : { clashes: expect.any(Array) });
   const saved = await logs.read({ folder, file }, opts);
-  if (!saved.ok) throw new Error(saved.error.message);
+  if (!saved.ok) throw chained(saved.error.message, saved.error);
   expect(saved.value.rows).toHaveLength(2100);
   expect(saved.value.rows.slice(0, 120).every((row) => row[2] === final)).toBe(true);
   expect(saved.value.rows.slice(120, 240).every((row) => row[2] === currentAnswer)).toBe(true);

@@ -1,11 +1,11 @@
 import path from 'node:path';
 import { dealsMatchingReference } from '../app/dealReference';
-import { readLocalDataBytes, readLocalDataFile } from '../backend/localDataFile';
-import { isKind } from '../domain/errors';
-import { noted } from '../ports/errorNotes';
+import { localDataReadDiagnostic, readLocalDataBytes, readLocalDataFile } from '../backend/localDataFile';
 import { nodeFolder } from '../backend/nodeFolder';
-import { failedAs, fail, invalid, notFound, ok, type Result } from '../domain/result';
+import { isKind } from '../domain/errors';
+import { errorText, fail, failedAs, failedWith, notFound, ok, type Result } from '../domain/result';
 import type { Page } from '../domain/page';
+import { noted } from '../ports/errorNotes';
 import type { DealLabel } from './output';
 import { numberDeals } from './dealLedger';
 
@@ -69,7 +69,8 @@ export function saveOpenedDeal(
     return ok(undefined);
   } catch (error) {
     const file = path.resolve(home, STATE_FILE);
-    return failedAs('invalid', `${file} could not be saved`, error);
+    const message = `${STATE_FILE} could not be saved: ${errorText(error)}`;
+    return fail({ kind: 'failed', message, cause: `File: ${file}` });
   }
 }
 
@@ -78,7 +79,7 @@ export function stableNumbers(home: string, listed: readonly NumberedDeal[]): Re
   try {
     return numberDeals(nodeFolder(path.join(home, LEDGER_FOLDER)), listed);
   } catch (error) {
-    return fail(invalid(`deal numbers could not be saved: ${(error as Error).message}`));
+    return failedWith('deal numbers could not be saved', error);
   }
 }
 
@@ -87,9 +88,13 @@ export function openedDeal(home: string): Result<string | undefined> {
     return ok(decodeState(readLocalDataBytes(nodeFolder(home), STATE_FILE)?.toString('utf8') ?? null).deal);
   } catch (error) {
     const file = path.resolve(home, STATE_FILE);
-    const fix = isKind(error, 'LOCAL_DATA_RECOVERY_PENDING')
-      ? 'Restore the saved selection from its recovery copy, or pass --deal <number or name>.'
-      : 'Pass --deal <number or name> or run `punchlist open <deal>` to replace the saved selection.';
-    return failedAs('invalid', `${file} could not be read. ${fix}`, error);
+    if (isKind(error, 'LOCAL_DATA_RECOVERY_PENDING')) {
+      const fix = 'Restore the saved selection from its recovery copy, or pass --deal <number or name>.';
+      return failedAs('invalid', `${file} could not be read. ${fix}`, error);
+    }
+    const diagnostic = localDataReadDiagnostic(error);
+    const message = `${STATE_FILE} is damaged (${diagnostic}); run \`punchlist open <deal>\` to replace it`;
+    const cause = `File: ${file}. Pass --deal <number or name> to use a deal without replacing it.`;
+    return fail({ kind: 'invalid', message, cause });
   }
 }

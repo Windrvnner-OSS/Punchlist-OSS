@@ -964,8 +964,9 @@ describe('a kept conversation', () => {
     const s = setup(() => { throw quota; }, undefined, { talks: true, turn, toolCalls: 'native' });
     await deal(s.repo);
     await finding(s.repo, 'f_1', 'Lock-up ratio differs from the term sheet');
-    expect(await s.ai.answer(ask('Catch me up on the lock-up ratio'))).toMatchObject({
-      error: { kind: 'unreachable', reason: 'quota', message, cause: expect.stringContaining(message) },
+    const model = tool === 'brief' ? 'standard' : 'fast';
+    expect(await s.ai.answer(ask('Catch me up on the lock-up ratio'))).toEqual({
+      ok: false, error: { kind: 'unreachable', reason: 'quota', message: `claude (${model}): ${message}` },
     });
     expect(s.turns).toHaveLength(1);
   });
@@ -1074,7 +1075,9 @@ describe('a kept conversation', () => {
     };
     const seen = spied(s);
     const refused = await s.ai.answer(ask('What is the lock-up?'));
-    expect(refused).toMatchObject({ error: { kind: 'unreachable', reason: 'quota', message } });
+    expect(refused).toEqual({
+      ok: false, error: { kind: 'unreachable', reason: 'quota', message: `claude (thorough): ${message}` },
+    });
     expect(seen.map((input) => !!input.results)).toEqual([false, true]);
     capped = false;
     expect(val(await s.ai.answer(ask('What is the lock-up?'))).text).toBe(ratioAnswer);
@@ -1262,8 +1265,8 @@ describe('deal memo model replies', () => {
     const message = 'Spend limit reached. Resets at 00:00 UTC.';
     const quota = Object.assign(new Error(message), { code: 'unreachable', reason: 'quota' });
     const s = await setupMemoReplies([distributionRisk], () => { throw quota; });
-    expect(await s.ai.memo!('d1')).toMatchObject({
-      error: { kind: 'unreachable', reason: 'quota', message, cause: expect.stringContaining(message) },
+    expect(await s.ai.memo!('d1')).toEqual({
+      ok: false, error: { kind: 'unreachable', reason: 'quota', message: `claude (standard): ${message}` },
     });
   });
 

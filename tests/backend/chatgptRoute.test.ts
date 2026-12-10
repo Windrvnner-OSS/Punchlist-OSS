@@ -7,7 +7,7 @@ import { planConversations } from '../../src/backend/chatgptTalk';
 import { openAiService } from '../../src/backend/openai';
 import { tokenHolder } from '../../src/backend/signInToken';
 import { planServer, type Plan } from './chatgptStandIn';
-import { errorChainText } from '../../src/domain/result';
+import { errorText } from '../../src/domain/result';
 import { timedOutBody } from './fixtures/transportFailure';
 import { processTimeout } from '../deadlines';
 
@@ -149,7 +149,7 @@ describe('how a call to the ChatGPT account route ends', () => {
     }]);
     const failure = await s.complete({ model: 'standard', prompt: 'q' }).catch((e: Error) => e);
     expect(failure).toMatchObject({ code: 'unreachable', reason: 'quota', message, cause: message });
-    expect(errorChainText(failure)).not.toMatch(/openai|chatgpt/i);
+    expect(errorText(failure)).not.toMatch(/openai|chatgpt/i);
     expect(posts(server)).toHaveLength(1);
     expect(key.signedIn()).toBe(true);
   });

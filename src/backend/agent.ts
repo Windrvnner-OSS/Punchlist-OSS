@@ -478,11 +478,11 @@ class Answering {
 
 /** what the person is told when an answer failed */
 function failure(error: unknown, gapSearch = false): Result<Answered> {
+  const quota = quotaFailure(error);
+  if (quota) return fail(quota);
   const cause = causeOf(error);
   if (error instanceof UnreadQaLog) return fail({ kind: 'failed', message: 'The Q&A log could not be read', cause });
   const code = codeOf(error);
-  const quota = quotaFailure(error);
-  if (quota) return fail({ ...quota, cause });
   if (code === 'unreachable') {
     const stopped = isStopCut(error) ? { reason: 'stopped' as const } : {};
     return fail({ kind: 'unreachable', message: `${SERVICE} could not be reached.`, cause, ...stopped });

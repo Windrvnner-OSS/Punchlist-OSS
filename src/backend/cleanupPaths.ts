@@ -1,7 +1,7 @@
 import { lstatSync, readlinkSync, realpathSync } from 'node:fs';
 import path from 'node:path';
 import { expected } from '../domain/errors';
-import { errorChainText } from '../domain/result';
+import { errorText } from '../domain/result';
 
 /** Resolve existing aliases even when the final component has not appeared yet. */
 export function cleanupPath(at: string): string {
@@ -64,7 +64,7 @@ export function folderOverlapProblem(label: string, folder: string, roots: reado
         return `${label} "${folder}" overlaps Punchlist storage "${root}".`;
       }
     } catch (error) {
-      return `Could not check ${label.toLowerCase()} "${folder}" against "${root}": ${errorChainText(error)}`;
+      return `Could not check ${label.toLowerCase()} "${folder}" against "${root}": ${errorText(error)}`;
     }
   }
   return null;

@@ -1,6 +1,6 @@
 import os from 'node:os';
 import path from 'node:path';
-import { errorChainTextWithModel } from '../domain/result';
+import { errorText } from '../domain/result';
 import { noted } from '../ports/errorNotes';
 import type { FailureLog } from '../ports/failures';
 import { writeFailureLine } from './failureLine';
@@ -19,7 +19,7 @@ export interface StartSweepOptions {
 /** Sweep this PC's scratch locations, excluding the shared folder (#2156). */
 export async function sweepAtStart(o: StartSweepOptions): Promise<void> {
   const note = (where: string, error: unknown) => {
-    const cause = errorChainTextWithModel(error);
+    const cause = errorText(error);
     writeFailureLine(o.failures, { at: o.clock(), what: 'sweep leftovers', id: where, cause });
   };
   const skip = [o.sharedPath];

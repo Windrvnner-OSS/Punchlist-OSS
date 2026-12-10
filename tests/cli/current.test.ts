@@ -72,7 +72,11 @@ test('a save that cannot be written is a result, not an exception, and leaves no
   const home = mkdtempSync(path.join(tmpdir(), 'cli-current-'));
   mkdirSync(path.join(home, 'cli.json'));
   expect(saveOpenedDeal(home, 'd_2')).toMatchObject({
-    ok: false, error: { message: expect.stringContaining('cli.json') },
+    ok: false, error: {
+      kind: 'failed',
+      message: expect.stringMatching(/^cli\.json could not be saved: .+/),
+      cause: `File: ${path.join(home, 'cli.json')}`,
+    },
   });
   expect(readdirSync(home)).toEqual(['cli.json']);
 });
@@ -101,8 +105,10 @@ test('a damaged state file says what was wrong with it', () => {
   const home = mkdtempSync(path.join(tmpdir(), 'punchlist-state-'));
   writeFileSync(path.join(home, 'cli.json'), '{"deal": ');
   const result = openedDeal(home);
-  const message = expect.stringMatching(/cli\.json could not be read.*Unexpected end of JSON input/);
-  expect(result).toMatchObject({ ok: false, error: { message } });
+  const message = 'cli.json is damaged (Unexpected end of JSON input); run `punchlist open <deal>` to replace it';
+  const cause = `File: ${path.join(home, 'cli.json')}.`
+    + ' Pass --deal <number or name> to use a deal without replacing it.';
+  expect(result).toMatchObject({ ok: false, error: { message, cause } });
 });
 
 test('Open keeps damaged selection bytes', () => {
@@ -128,6 +134,24 @@ test('a deal selection retained after a failed restore is not treated as absent'
   const read = openedDeal(home);
   expect(read).toMatchObject({ ok: false, error: { message: expect.stringContaining(recovery) } });
   expect(read).toMatchObject({ ok: false, error: { message: expect.not.stringContaining('punchlist open') } });
+  expect(read).toMatchObject({
+    ok: false, error: { message: expect.stringContaining('Restore the saved selection from its recovery copy') },
+  });
   expect(saveOpenedDeal(home, 'd_3').ok).toBe(false);
   expect(readdirSync(home)).toEqual([recovery]);
+});
+
+test('an unreadable recovery backup names the refused file and keeps the recovery copy', () => {
+  const home = mkdtempSync(path.join(tmpdir(), 'cli-current-'));
+  const suffix = 'a6599631-4094-4fd5-9fe9-ffe4309297b1';
+  const recovery = path.join(home, `cli.json.recovered-${suffix}`);
+  const backup = path.join(home, `cli.json.damaged-${suffix}`);
+  writeFileSync(recovery, '{"deal":"d_2"}');
+  mkdirSync(backup);
+  const result = openedDeal(home);
+  expect(result).toMatchObject({ ok: false, error: { message: expect.stringContaining(backup) } });
+  expect(result).toMatchObject({
+    ok: false, error: { message: expect.stringContaining('Restore the saved selection from its recovery copy') },
+  });
+  expect(readFileSync(recovery, 'utf8')).toBe('{"deal":"d_2"}');
 });

@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { chained, expected, isKind } from '../domain/errors';
-import { errorChainText, fail, ok, type Result } from '../domain/result';
+import { errorText, fail, ok, type Result } from '../domain/result';
 import { sha256 } from '../domain/sha256';
 import { noted } from '../ports/errorNotes';
 import { isolateClaim, isRetainedStagingFolder, placeWithoutReplacing } from './temporaryFile.mjs';
@@ -49,7 +49,7 @@ function matchesAttachment(at: string, bytes: Uint8Array) {
 function acceptExisting(at: string, bytes: Uint8Array, error: unknown): Result<void> {
   expected(error, 'EEXIST');
   if (matchesAttachment(at, bytes)) return ok(undefined);
-  const message = `A different file already occupies the attachment path ${at}: ${errorChainText(error)}`;
+  const message = `A different file already occupies the attachment path ${at}: ${errorText(error)}`;
   return fail({ kind: 'conflict', message });
 }
 

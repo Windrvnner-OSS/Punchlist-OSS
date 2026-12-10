@@ -33,6 +33,7 @@ export const AttachChatFile = defineAction({
       return fail(rejected(`${context} because this conversation is unavailable`));
     }
     const result = await settled(() => store.services.docs.attach(dealId, file.value, { requireReadable: true }));
+    // biome-ignore lint/plugin: render-error allowance, area PR 8
     if (!result.ok) return fail({ ...result.error, message: `${context}: ${result.error.message}` });
     carryPublishedUpload(store, dealId);
     store.touchCached();

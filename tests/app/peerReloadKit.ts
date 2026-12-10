@@ -1,3 +1,4 @@
+import { chained } from '../../src/domain/errors';
 import fs from 'node:fs';
 import { afterEach, expect } from 'vitest';
 import { pcApp, tmp, StandInService, type PcApp } from '../e2e/kit';
@@ -35,7 +36,7 @@ export async function change(
   const saved = await app.backend.repo.transaction({
     writes: [{ kind, id, data: { ...current, ...patch }, expectedRev: current.rev }],
   });
-  if (!saved.ok) throw new Error(saved.error.message);
+  if (!saved.ok) throw chained(saved.error.message, saved.error);
   const observed = new Promise<void>((resolve) => {
     const off = app.store.subscribe((state) => {
       const record = state[bucket][id];

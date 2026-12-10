@@ -43,7 +43,9 @@ async function submitSignInSecret({ deps, client, report, row }: Context, callba
   const hide = (text: string) => text.split(secret.value).join('***');
   const scrubbed = {
     ...result.error,
+    // biome-ignore lint/plugin: render-error allowance, area PR 10
     message: hide(result.error.message),
+    // biome-ignore lint/plugin: render-error allowance, area PR 10
     ...('cause' in result.error && result.error.cause ? { cause: hide(result.error.cause) } : {}),
   };
   return report.show(row.name, null, fail(scrubbed));

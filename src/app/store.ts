@@ -66,7 +66,7 @@ import { conflictLabel, findingName } from './recordLabel';
 import type { Services, SessionValue } from '../ports';
 import type { Loaded, CheckSummary } from '../ports';
 import {
-  ok, fail, errorText, errorChainText, rejected, resultError, versionsOpen, type Result, type Failure,
+  ok, fail, errorText, failureText, rejected, resultError, versionsOpen, type Result, type Failure,
 } from '../domain/result';
 import {
   Operation, type AuditEntry, Question, CURRENT_SCHEMA, CLASH_KINDS,
@@ -93,6 +93,7 @@ import { endedByStop } from '../backend/stopped';
 import { detachedRun, effectRun, sharedRun } from './hostStopRuns';
 import { fieldKey, fieldRecord, fieldValue, jumped, type FieldWait } from './fieldSaves';
 import { noted } from '../ports/errorNotes';
+import { noteQuarantined } from './storeQuarantine';
 import { whenSettled } from '../domain/errors';
 
 type Listener = (s: State) => void;
@@ -571,7 +572,7 @@ export class Store {
     let settled: Operation;
     try {
       const receipt = await settleResult(async () => ok(await this.services.repo.transaction(tx)));
-      if (!receipt.ok) return await this.crashed(receipt.error.message, command.name, opId, targets, opts);
+      if (!receipt.ok) return await this.crashed(resultError(receipt.error), command.name, opId, targets, opts);
       const res = receipt.value;
       if (!res.ok) {
         await this.recordFailedWrite(op, res.error, pendingRev, opts);
@@ -680,7 +681,7 @@ export class Store {
   /** Track every refused write that remains pending in the journal, including a refused failure marker (#565). */
   private async recordFailedWrite(operation: Operation, error: Failure, revision: number, opts: DispatchOptions) {
     const failed: Operation = {
-      ...operation, state: 'failed', settledAt: this.services.clock.now(), error: error.message,
+      ...operation, state: 'failed', settledAt: this.services.clock.now(), error: failureText(error),
     };
     const field = FIELD_SAVES.has(operation.command);
     let settled = failed;
@@ -877,7 +878,8 @@ export class Store {
   private async runEffect(
     effect: NonNullable<Plan['effect']>, opId: string, onEffect?: DispatchOptions['onEffect'],
   ): Promise<boolean> {
-    const follow = await this.effectResult(effect, opId);
+    // A throw reaches startEffect, which notes it (a Stop cut is quiet there) and keeps the parent write.
+    const follow = await effect(this.services, { opId });
     if (!follow) return false;
     const command = this.commands.get(follow.command);
     if (!command) return false;
@@ -887,22 +889,13 @@ export class Store {
     this.showEffectResult(follow, kept, result);
     if (!kept || result.ok) return false;
     if (NOT_YET.has(result.error.kind)) {
-      this.waitReply(opId, command, follow.input, result.error.kind, 1, result.error.message);
+      this.waitReply(opId, command, follow.input, result.error.kind, 1, failureText(result.error));
       return true;
     }
     if (result.error.kind !== 'rejected') return false;
     await this.holdReply(opId, command, follow.input, result.error);
     this.sayHeld(opId, follow.input, result.error); // Said once held, so the notice counts it.
     return true;
-  }
-
-  private async effectResult(effect: NonNullable<Plan['effect']>, opId: string) {
-    try {
-      return await effect(this.services, { opId });
-    } catch (error) {
-      console.warn('effect threw', error);
-      return null;
-    }
   }
 
   private async writeEffect(command: Command<any>, input: unknown, kept: boolean) {
@@ -914,7 +907,7 @@ export class Store {
       return await this.tryReply(command, input, { keep: kept });
     } catch (error) {
       return fail({
-        kind: 'failed', message: 'That didn’t finish. Reload to see what was saved.', cause: errorChainText(error),
+        kind: 'failed', message: 'That didn’t finish. Reload to see what was saved.', cause: errorText(error),
       });
     }
   }
@@ -929,7 +922,7 @@ export class Store {
       return;
     }
     if (result.error.kind !== 'failed') return;
-    const text = kept ? 'Draft not saved ·' : result.error.message;
+    const text = kept ? 'Draft not saved ·' : failureText(result.error);
     this.toast(text, 'warn', kept ? this.keptRetryNotice() : this.reassessmentRetryNotice(follow));
   }
 
@@ -1110,7 +1103,7 @@ export class Store {
    */
   private async holdReply(requestOpId: string, cmd: Command<any>, input: unknown, error: Failure) {
     await this.keepReply(cmd, input);
-    const refusal = { last: error.kind, why: error.message };
+    const refusal = { last: error.kind, why: failureText(error) };
     if (!this.waitingReplies.has(requestOpId)) this.waitingReplies.set(requestOpId, { cmd, input, ...refusal, tries: 0, due: Infinity, gap: 0 });
     else Object.assign(this.waitingReplies.get(requestOpId)!, refusal);
     this.stopReply(requestOpId);
@@ -1274,12 +1267,12 @@ export class Store {
     console.error(`command ${name} threw`, e);
     const op = opId ? this.state.ops[opId] : undefined;
     if (!op) return this.refuse({
-      kind: 'failed', message: 'That didn’t work. Nothing was changed.', cause: errorChainText(e),
+      kind: 'failed', message: 'That didn’t work. Nothing was changed.', cause: errorText(e),
     }, opts);
     if (op.state === 'pending') await this.recordCrashedWrite(op, e, opts.keep);
     const ids = [...new Set([...targets, ...op.targets])];
     const error = {
-      kind: 'failed' as const, message: 'That didn’t finish. Reload to see what was saved.', cause: errorChainText(e),
+      kind: 'failed' as const, message: 'That didn’t finish. Reload to see what was saved.', cause: errorText(e),
     };
     if (!opts.quiet && !opts.quietRefusal?.(error)) {
       this.toast('That didn’t finish ·', 'warn', this.noticeIntents.create('Reload', 'local', async () => {
@@ -1300,7 +1293,7 @@ export class Store {
   private async recordCrashedWrite(operation: Operation, error: unknown, kept?: boolean) {
     const failed: Operation = {
       ...operation, state: 'failed', settledAt: this.services.clock.now(),
-      error: errorChainText(error),
+      error: errorText(error),
     };
     let current = failed;
     if (kept) await this.replaceUnwrittenReply(failed);
@@ -1603,14 +1596,16 @@ export class Store {
     const [record, verb] = n === 1 ? ['', 'is'] : ['s', 'are'];
     this.toast(`${n} stored record${record} could not be read and ${verb} not shown`, 'warn', undefined, true);
   }
-  private parse(kind: RecordKind, env: { rev: number; envelope: { data: unknown } }): any | null {
+  private parse(kind: RecordKind, env: { id: string; rev: number; envelope: { data: unknown } }): any | null {
     const schema = schemaOfKind(kind);
     if (!schema) return null;
     const data = env?.envelope?.data;
-    if (!data || typeof data !== 'object') { console.warn('quarantined', kind, 'no data'); this.unreadable++; return null; }
-    const r = schema.safeParse({ ...(env.envelope.data as object), ...('rev' in (env.envelope.data as any) ? { rev: env.rev } : {}) });
-    if (!r.success) { console.warn('quarantined', kind, r.error.issues[0]); this.unreadable++; return null; }
-    return r.data;
+    const stored = data && typeof data === 'object' ? data : null;
+    const parsed = stored && schema.safeParse({ ...stored, ...('rev' in stored ? { rev: env.rev } : {}) });
+    if (parsed && parsed.success) return parsed.data;
+    noteQuarantined(kind, env.id, env.rev, parsed ? parsed.error : 'no data');
+    this.unreadable++;
+    return null;
   }
 
   /**
@@ -1701,7 +1696,7 @@ export class Store {
     const firstFailure = !saved.ok && !this.heartbeatFailed;
     this.heartbeatFailed = !saved.ok;
     if (firstFailure) {
-      this.toast(`The host heartbeat could not be saved. ${saved.error.message}`, 'warn', undefined, 'stays');
+      this.toast(`The host heartbeat could not be saved. ${failureText(saved.error)}`, 'warn', undefined, 'stays');
     }
   }
   /** Closing stops this Store counting as alive, so the next can resume its work. */
@@ -1890,7 +1885,7 @@ export class Store {
     if (latest !== current) return latest;
     const failures = { ...this.state.checklistFailures };
     if (c.ok) delete failures[dealId];
-    else failures[dealId] = c.error.message;
+    else failures[dealId] = failureText(c.error);
     const checklists = { ...this.state.checklists, [dealId]: c.ok ? c.value : ('failed' as const) };
     this.set({ ...this.state, checklists, checklistFailures: failures });
   }
@@ -1984,7 +1979,7 @@ export class Store {
     this.recordCheckResult(dealId, r, source);
     if (!r.ok) {
       if (r.error.kind === 'unreachable') this.netDown();
-      else this.toast(r.error.kind === 'rejected' ? r.error.message : CHECK_UNFINISHED, 'warn');
+      else this.toast(r.error.kind === 'rejected' ? failureText(r.error) : CHECK_UNFINISHED, 'warn');
       return;
     }
     showCheckSummary(this, r.value);

@@ -1,4 +1,5 @@
 // Reading a list in, whole: one reading, and when it leaves lines unplaced, one whole reading by the thorough model.
+import { chained } from '../../src/domain/errors';
 import { describe, it, expect } from 'vitest';
 import {
   checklistCellRows, checklistPaste, checklistSourceLines, checklistWrittenLines, pastedLines, readList,
@@ -27,7 +28,7 @@ function fake(answers: (ListReply | null)[]) {
 }
 
 const unwrap = <T>(r: Result<T>): T => {
-  if (!r.ok) throw new Error(r.error.message);
+  if (!r.ok) throw chained(r.error.message, r.error);
   return r.value;
 };
 const numbered = (count: number) => Array.from({ length: count }, (_, k) => `${k + 1}. Item ${k + 1} is in place`);
@@ -102,7 +103,8 @@ describe('reading a table whose first reading named no columns', () => {
 describe('the stand-in reading the mock-up list', () => {
   it('reads 120 items in their sections and leaves out the title, the note, the footers and the starred line', async () => {
     const lines = textLines(mockUpLines().join('\n'));
-    const r = await readList(mockAi({ latency: [0, 0] }), lines); if (!r.ok) throw new Error(r.error.message);
+    const r = await readList(mockAi({ latency: [0, 0] }), lines);
+    if (!r.ok) throw chained(r.error.message, r.error);
     const t = tieOut(lines, r.value);
     // the app keeps every line exactly as the file has it, numbering and curly quotes included
     const unnumbered = (text: string) => text.replace(/^\s*(\d+(\.\d+)*[.)]?|[a-z]\))\s+/i, '');
