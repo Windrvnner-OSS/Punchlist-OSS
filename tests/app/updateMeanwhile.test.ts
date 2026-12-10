@@ -13,6 +13,7 @@ import {
   EditFinding,
   SetFindingStatus,
   AttachDocumentToFinding,
+  LINKED_RESPONSE_CHANGED_DURING_UPDATE,
 } from '../../src/app/commands/findings';
 import { reassess } from '../../src/app/findings';
 import { ImportQuestions } from '../../src/app/commands/importQuestions';
@@ -174,7 +175,7 @@ describe('Update from documents while a person works on the finding', () => {
       body: NEW.body,
       sources: NEW.sources,
       updated: true,
-      updatedWhy: 'A linked response changed during the update',
+      updatedWhy: LINKED_RESPONSE_CHANGED_DURING_UPDATE,
     });
     expect(w.f().updatedOn).toBeUndefined();
     expect((await w.store.undo(w.last('ApplyReassessment').id)).ok).toBe(true);
@@ -204,7 +205,7 @@ describe('Update from documents while a person works on the finding', () => {
     w.answer();
     await done;
     expect(w.f()).toMatchObject({
-      body: NEW.body, updated: true, updatedWhy: 'A linked response changed during the update',
+      body: NEW.body, updated: true, updatedWhy: LINKED_RESPONSE_CHANGED_DURING_UPDATE,
     });
     expect(w.f().updatedOn).toBeUndefined();
   }, 120000);

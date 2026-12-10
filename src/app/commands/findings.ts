@@ -299,13 +299,15 @@ const startOf = (state: Parameters<typeof responsesOn>[0], finding: Finding): z.
   responses: responsesOn(state, finding),
 });
 
+export const LINKED_RESPONSE_CHANGED_DURING_UPDATE = 'A linked response changed during the update';
+
 /** A response withdrawn during an update may have cleared its own mark while the reply still used it (#328). */
 function reassessedMark(finding: Finding, news: boolean, before: string | undefined, after: string) {
   if (finding.updated && news) return {};
   if (before && before !== after) {
     const current = new Set(after.split(' '));
     if (before.split(' ').some((response) => !current.has(response))) {
-      return { updated: true, updatedWhy: 'A linked response changed during the update', updatedOn: undefined };
+      return { updated: true, updatedWhy: LINKED_RESPONSE_CHANGED_DURING_UPDATE, updatedOn: undefined };
     }
   }
   return { updated: false, updatedWhy: '', updatedOn: undefined };
