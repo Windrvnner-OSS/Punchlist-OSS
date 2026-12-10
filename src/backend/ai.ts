@@ -2669,8 +2669,8 @@ export function nodeAi(o: AiOptions) {
     extendPreparation(preparation, [...carried.values()].flat(), []);
     const earlierFor = (id: string) => (carried.get(id) ?? []).filter(({ dealId, rec }) =>
       preparedPresent(preparation, dealId, rec.docId));
-    return dispatchChecklistRows({ items, planned, carried, preparation, ledger, using: got,
-      ask: async (items, using) => {
+    return dispatchChecklistRows({ items, planned, carried, preparation, ledger, attempt, using: got,
+      ask: async (items, using, replyPolicy) => {
         let snapshot: ChecklistDispatchSnapshot | undefined;
         const unusable = checkUnusable(items, present, earlierFor, () =>
           preparedHandles(listedHandles, preparation, (doc) => docHandle(doc, false)), where);
@@ -2689,7 +2689,8 @@ export function nodeAi(o: AiOptions) {
         const survived = await survivingChecklistSources(
           checklistSources(dispatched, [...carriedAtDispatch.values()].flat()), preparation);
         const current = dispatched.filter((doc) => survived.includes(doc));
-        const blocked = heldChecklistSources(items, [...using], current, preparation, attempt.holdBeforeAsk);
+        const blocked = heldChecklistSources(
+          items, [...using], current, preparation, replyPolicy.onReplyLoss === 'legacy-group');
         if (blocked) return blocked;
         const sourcesFor = (id: string) =>
           checklistSources(current, (carriedAtDispatch.get(id) ?? []).filter((doc) => survived.includes(doc)));

@@ -1,6 +1,7 @@
 import { expected } from '../domain/errors';
 import type { ChecklistItem } from './ai';
 import type { Sent } from './agentKit';
+import type { ChecklistAttemptPolicy } from './checklistReadPolicy';
 import type { Checked, Seen } from './ownReads';
 import { linkComparisonUploadLoss, recordLiveLoss, uploadNotice, type SourceLossLedger } from './checklistLosses';
 import { keyOf, preparedPresent, SOURCE_GONE, sourceKey, type Preparation } from './presentSources';
@@ -42,7 +43,8 @@ export type DispatchChecklistInput = {
   carried?: ReadonlyMap<string, readonly Sent[]>;
   preparation: Preparation;
   ledger: SourceLossLedger;
-  ask: (items: ChecklistItem[], using: readonly Sent[]) => Promise<Checked>;
+  attempt: ChecklistAttemptPolicy;
+  ask: (items: ChecklistItem[], using: readonly Sent[], attempt: ChecklistAttemptPolicy) => Promise<Checked>;
 };
 
 function checklistChoices({ items, planned, carried, preparation }: DispatchChecklistInput) {
@@ -89,7 +91,7 @@ function rememberDispatchLosses(
 
 /** #417: Rebuild a checklist ask only after a new chosen source is lost. */
 export async function dispatchChecklistRows(input: DispatchChecklistInput): Promise<Checked> {
-  const { items, using, preparation, ledger, ask } = input;
+  const { items, using, preparation, ledger, ask, attempt } = input;
   const missing = new Map<string, string>();
   const choices = checklistChoices(input);
   const owners = new Set([...choices.values()].flatMap((keys) => [...keys]));
@@ -100,7 +102,7 @@ export async function dispatchChecklistRows(input: DispatchChecklistInput): Prom
     if (!active.length || !viable.length) return keepLostRows(items, choices, ledger, missing, null);
     preparation.isolateOnMissing = owners;
     try {
-      const seen = await ask(active, viable);
+      const seen = await ask(active, viable, attempt);
       const held = items.filter((item) => !active.includes(item));
       return keepLostRows(held, choices, ledger, missing, seen);
     } catch (error) {

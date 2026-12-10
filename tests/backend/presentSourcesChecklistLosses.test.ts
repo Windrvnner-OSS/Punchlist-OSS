@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { optionalChecklistRead } from '../../src/backend/checklistReadPolicy';
 import { expect, it, vi } from 'vitest';
 import * as dispatch from '../../src/backend/checklistDispatch';
 import { dispatchChecklistRows } from '../../src/backend/checklistDispatch';
@@ -91,7 +92,7 @@ it('links a dropped comparison to its clean upload error', async () => {
     const item = { id: 'terms', text: 'Review the terms' };
     return dispatchChecklistRows({
       items: [item], planned: new Map([[item.id, new Set(records.map(({ docId }) => docId))]]),
-      preparation, ledger: losses, using: got,
+      preparation, ledger: losses, using: got, attempt: optionalChecklistRead.attempt,
       ask: async () => {
         const sent = await confirmPrepared({ files, prompt, preparation }, docs.confirmPresent, () => {});
         expect(sent.files).toHaveLength(1);
@@ -211,7 +212,7 @@ it('resends surviving owners together when a chosen file vanishes before dispatc
   };
   const calls: string[][] = [];
   await dispatchChecklistRows({
-    items, planned, preparation, ledger, using: got,
+    items, planned, preparation, ledger, using: got, attempt: optionalChecklistRead.attempt,
     ask: async (rows, using) => {
       const sent = await confirmPrepared({ files, prompt, preparation }, confirm, () => {});
       expect(sent.prompt).not.toContain('Shared.pdf');
@@ -240,7 +241,7 @@ it('maps surviving cutoff rows back to their original positions', async () => {
   const reason = 'Second.pdf: The pages could not be read.';
   const reply = { kind: 'none', need: 'Signed contract' } as const;
   const seen = await dispatchChecklistRows({
-    items, planned, preparation, ledger, using: got,
+    items, planned, preparation, ledger, using: got, attempt: optionalChecklistRead.attempt,
     ask: async (rows) => {
       await confirmPrepared({ files, prompt, preparation }, async (_dealId, ids) => {
         trace.push(ids);
@@ -280,7 +281,7 @@ it('isolates a lost chosen key before asking an independent owner', async () => 
   const reason = 'Agreement.pdf left this deal.';
   const confirmed: string[][] = [];
   const seen = await dispatchChecklistRows({
-    items, planned, preparation, using: got, ledger: new Map(),
+    items, planned, preparation, using: got, attempt: optionalChecklistRead.attempt, ledger: new Map(),
     ask: async (rows) => {
       await confirmPrepared({ files, prompt, preparation }, async (_dealId, ids) => {
         confirmed.push([...ids]);
@@ -426,7 +427,7 @@ it('does not assign unrelated live losses when no files survive the grouped disp
   const reason = 'Agreement.pdf left this deal.';
   const ledger: SourceLossLedger = new Map();
   const seen = await dispatchChecklistRows({
-    items, planned, preparation, using: got, ledger,
+    items, planned, preparation, using: got, attempt: optionalChecklistRead.attempt, ledger,
     ask: async () => {
       await confirmPrepared({ files, prompt, preparation }, async () => ({
         present: [],
@@ -455,6 +456,7 @@ it('propagates the original source error when there is no new loss to retry arou
   });
   await expect(dispatchChecklistRows({
     items: [item], planned: new Map([[item.id, new Set([record.docId])]]),
-    preparation, using: got, ledger: new Map(), ask: async () => { throw error; },
+    preparation, using: got, attempt: optionalChecklistRead.attempt, ledger: new Map(),
+    ask: async () => { throw error; },
   })).rejects.toBe(error);
 });

@@ -355,7 +355,7 @@ it('does not rebuild evidence for a checklist ask queued after refusal', async (
   await checklistRun.run({ keep: () => undefined }, async () => {
     keepChecklistRefusal(refusal(), 'standard');
     const replies = await ask([item], baseline, 'thorough', {
-      attempt: { holdBeforeAsk: false }, continueChosen: false,
+      attempt: { holdBeforeAsk: false, onReplyLoss: 'legacy-empty' as const }, continueChosen: false,
     });
     expect(replies.get(item.id)).toMatchObject({
       kind: 'weak', last: true, reason: `${control.models.service} (standard): ${text}`,

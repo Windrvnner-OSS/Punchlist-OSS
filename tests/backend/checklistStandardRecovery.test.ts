@@ -8,7 +8,7 @@ import { nineSources } from './ownReadsKit';
 it('keeps continuation independent of hold across Standard, correction and Thorough', async () => {
   const rows = items.slice(0, 2);
   const chosen = new Map(rows.map(({ id }) => [id, nineSources]));
-  const attempt = { holdBeforeAsk: false };
+  const attempt = { holdBeforeAsk: false, onReplyLoss: 'legacy-empty' as const };
   const policy = { attempt, continueChosen: true, requireComplete: false };
   const asks: { model: string; options: HandfulOptions }[] = [];
   const settle = checklistReplySettler({
