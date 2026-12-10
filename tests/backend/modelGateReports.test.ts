@@ -2,7 +2,7 @@
 // Every connector tells the gate on parallel model work when the service says it is busy (parallel checks), and a
 // busy reply is still asked again as many times as before.
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { modelGate } from '../../src/backend/modelGate';
+import { modelGate, reportBusyResponse } from '../../src/backend/modelGate';
 import { claudeService } from '../../src/backend/claude';
 import { cloudClaudeService } from '../../src/backend/cloudClaude';
 import { northService } from '../../src/backend/north';
@@ -110,4 +110,71 @@ describe('a busy reply is reported to the gate', () => {
     expect(asked).toBe(2);
     expect(throttled).not.toHaveBeenCalled();
   });
+});
+
+it('reports only 408, 429 and 5xx, without reading a delay for other statuses', () => {
+  const throttle = vi.spyOn(modelGate, 'throttled').mockImplementation(() => {});
+  const delay = vi.fn(() => 0);
+  const eligible = new Set([408, 429, ...Array.from({ length: 100 }, (_, index) => index + 500)]);
+  for (let status = 100; status <= 599; status++) {
+    throttle.mockClear();
+    delay.mockClear();
+    reportBusyResponse(status, delay);
+    expect(throttle.mock.calls, `HTTP ${status}`).toEqual(eligible.has(status) ? [[0]] : []);
+    expect(delay).toHaveBeenCalledTimes(eligible.has(status) ? 1 : 0);
+  }
+  throttle.mockClear();
+  reportBusyResponse(429, () => undefined);
+  expect(throttle.mock.calls).toEqual([[undefined]]);
+});
+
+const address = 'https://models.example';
+const question = { model: 'fast', prompt: 'Check the notice period in the supply agreement.' };
+
+const connectors = {
+  azure: (fetch: typeof globalThis.fetch) =>
+    openAiService({ base: address, route: 'azure', key: 'fixture-key', models: MODELS, fetch, maxRetries: 0 }),
+  north: (fetch: typeof globalThis.fetch) =>
+    northService({ address, token: tokenHolder({ token: 'fixture-key' }), models: MODELS, fetch, busyTries: 1 }),
+  cloud: (fetch: typeof globalThis.fetch) =>
+    cloudClaudeService({
+      route: { provider: 'vertex' }, address, key: tokenHolder({ token: 'fixture-key' }),
+      models: MODELS, fetch, retryMs: 1,
+    }),
+};
+
+it.each(Object.entries(connectors))('%s reports 408 but not 409 or a vetoed 503', async (_, connect) => {
+  const throttle = vi.spyOn(modelGate, 'throttled').mockImplementation(() => {});
+  for (const status of [408, 409, 503]) {
+    throttle.mockClear();
+    const headers = { 'retry-after': '0', 'x-should-retry': status === 503 ? 'false' : 'true' };
+    const client = connect(async () => new Response('Model service refusal', { status, headers }));
+    await expect(client.complete(question)).rejects.toMatchObject({ status });
+    if (status === 408) {
+      expect(throttle).toHaveBeenCalledWith(0);
+    } else {
+      expect(throttle).not.toHaveBeenCalled();
+    }
+  }
+});
+
+it.each([
+  ['azure', 12], ['north', 2000], ['cloud', undefined],
+] as const)('%s passes its own retry delay to the gate', async (name, delay) => {
+  const throttle = vi.spyOn(modelGate, 'throttled').mockImplementation(() => {});
+  const client = connectors[name](async () => Response.json({
+    message: 'Service busy', details: { retry_after_seconds: 2 },
+  }, { status: 429, headers: { 'retry-after-ms': '12' } }));
+  await expect(client.complete(question)).rejects.toMatchObject({ status: 429 });
+  expect(throttle).toHaveBeenCalled();
+  expect(throttle.mock.calls.every(([after]) => after === delay)).toBe(true);
+});
+
+it.each(['insufficient_quota', 'context_length_exceeded'])('does not report an OpenAI %s 429', async (code) => {
+  const throttle = vi.spyOn(modelGate, 'throttled').mockImplementation(() => {});
+  const client = connectors.azure(async () => Response.json({
+    error: { code, message: 'Model service refusal' },
+  }, { status: 429 }));
+  await expect(client.complete(question)).rejects.toMatchObject({ status: 429 });
+  expect(throttle).not.toHaveBeenCalled();
 });

@@ -2,7 +2,7 @@
 // #2009: who owns this PC's work on a check round.
 import { expect, it, vi } from 'vitest';
 import { checkOwnership } from '../../src/backend/checkOwnership';
-import { currentStopSignal, withStopSignal } from '../../src/backend/signInToken';
+import { currentStopSignal, tokenHolder, withStopSignal } from '../../src/backend/signInToken';
 
 const command = () => new AbortController();
 
@@ -60,7 +60,6 @@ it('code running a round\'s work is no command, whatever stop it runs under', ()
   expect(seen).toBeUndefined();
 });
 
-
 it('a round that is dropped ends the batch still out on it, owned by a command or by the app', () => {
   for (const owner of [command().signal, undefined]) {
     const ownership = checkOwnership(undefined);
@@ -79,4 +78,43 @@ it('a dropped round is not a stop to leave for', () => {
   ownership.join('A', left, command().signal);
   ownership.drop('A');
   expect(left).not.toHaveBeenCalled();
+});
+
+it('ends a sign-in wait when the round is dropped', async () => {
+  const ownership = checkOwnership(undefined);
+  ownership.join('round', vi.fn());
+  const token = tokenHolder({ token: 'old' });
+  const signIn = new AbortController();
+  await token.withRequest(signIn.signal, async () => {
+    const work = ownership.run('round', async () => {
+      token.refused('old');
+      return token.get();
+    });
+    expect(token.waiting()).toBe(true);
+    ownership.drop('round');
+    await expect(work).rejects.toMatchObject({ stopCut: true });
+  });
+});
+
+it('keeps the shared sign-in wait for a remaining owner and notifies the starting request', async () => {
+  const ownership = checkOwnership(undefined);
+  const first = command();
+  const second = command();
+  const paused = vi.fn();
+  const stopped = vi.fn();
+  const token = tokenHolder({ token: 'old' });
+  ownership.join('round', stopped, first.signal);
+  ownership.join('round', stopped, second.signal);
+  await token.withRequest(first.signal, async () => {
+    const work = ownership.run('round', async () => {
+      token.refused('old');
+      return token.get();
+    });
+    expect(paused).toHaveBeenCalledOnce();
+    first.abort();
+    expect(token.waiting()).toBe(true);
+    expect(stopped).not.toHaveBeenCalled();
+    token.set('replacement');
+    await expect(work).resolves.toBe('replacement');
+  }, paused);
 });
