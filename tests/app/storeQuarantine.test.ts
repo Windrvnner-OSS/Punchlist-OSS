@@ -1,6 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { installErrorNotes } from '../../src/ports/errorNotes';
-import { noteQuarantined, noteUnreadableVersions, effectOutcome } from '../../src/app/storeQuarantine';
+import { noteQuarantined, noteUnreadableVersions } from '../../src/app/storeQuarantine';
 import type { Loaded } from '../../src/ports';
 
 afterEach(() => installErrorNotes(undefined));
@@ -35,11 +35,4 @@ it('notes the schema issues of every unreadable version of a clashing record, am
   const [{ what, text }] = notes.mock.calls[0];
   expect(what).toMatch(/deal-0.*version a/s);
   expect(text).toMatch(/name/);
-});
-
-it('turns an effect that threw into a failed result and lets a stop pass', async () => {
-  const failed = await effectOutcome(async () => { throw new Error('boom'); }, {} as never, 'op');
-  expect(failed.ok).toBe(false);
-  const stop = Object.assign(new Error('stopped'), { stopCut: true });
-  await expect(effectOutcome(async () => { throw stop; }, {} as never, 'op')).rejects.toBe(stop);
 });

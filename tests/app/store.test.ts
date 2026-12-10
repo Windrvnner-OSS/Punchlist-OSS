@@ -19,7 +19,7 @@ import type { Plan } from '../../src/app/command';
 import { markCut } from '../../src/backend/stopCut';
 import { fail, ok, resultValue } from '../../src/domain/result';
 import { installErrorNotes } from '../../src/ports/errorNotes';
-import type { Repository } from '../../src/ports';
+import type { Repository, Version } from '../../src/ports';
 
 
 let t = 0;
@@ -121,7 +121,7 @@ describe('Store', () => {
     if (outcome === 'throw') {
       expect(notes).toHaveBeenCalledExactlyOnceWith({
         what: 'running an effect',
-        text: 'Effect failed: Stand-in (test-model): Reading reply: reply refused ä\nexact detail',
+        text: 'Stand-in (test-model): Reading reply: reply refused ä\nexact detail',
       });
     } else {
       expect(notes).not.toHaveBeenCalled();
@@ -192,6 +192,38 @@ describe('Store', () => {
       what: expect.stringContaining(`${deal.id} (revision`),
       text: expect.stringMatching(/"name"[\s\S]*"counterparty"/),
     }));
+  });
+
+  it('notes the issues of every version of a clashing deal that none can be read, and writes nothing', async () => {
+    const kv = disk();
+    const repo = memRepo(clock.now, kv);
+    const original = makeStore(kv, repo).store;
+    await original.boot();
+    await original.dispatch(CreateDeal, { name: 'Datum', folders: [] });
+    const deal = Object.values(original.get().deals)[0];
+    const real = await repo.list('deal');
+    const loaded = (real.ok ? real.value : []).find((entry) => entry.id === deal.id)!;
+    const version = (id: string, extra: object) => ({ id, by: 'u', from: 'pc', at: loaded.envelope.updatedAt, ...extra }) as Version;
+    const clash = {
+      ...loaded,
+      conflict: [
+        version('a', { data: { ...deal, name: false } }),
+        version('b', { data: null, deleted: true, held: { ...deal, counterparty: 7 } }),
+      ],
+    };
+    const before = [...kv.shared.files];
+    const notes = vi.fn();
+    installErrorNotes(notes);
+    vi.spyOn(repo, 'list').mockImplementation(async (kind) => (kind === 'deal' ? ok([clash]) : ok([])));
+    const { store } = makeStore(kv, repo);
+    await store.boot();
+    expect(store.get().deals[deal.id]).toBeUndefined();
+    expect([...kv.shared.files]).toEqual(before);
+    const [first, second] = notes.mock.calls.map(([note]) => note);
+    expect(first.what).toContain(`${deal.id} (revision ${loaded.rev}) version a`);
+    expect(first.text).toMatch(/"name"/);
+    expect(second.what).toContain('version b');
+    expect(second.text).toMatch(/"counterparty"/);
   });
 
   it('boots, creates a deal and a question, edits, persists, reloads', async () => {

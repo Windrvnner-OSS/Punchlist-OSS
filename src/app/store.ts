@@ -92,7 +92,7 @@ import { endedByStop } from '../backend/stopped';
 import { detachedRun, effectRun, sharedRun } from './hostStopRuns';
 import { fieldKey, fieldRecord, fieldValue, jumped, type FieldWait } from './fieldSaves';
 import { noted } from '../ports/errorNotes';
-import { effectOutcome, noteQuarantined, noteUnreadableVersions } from './storeQuarantine';
+import { noteQuarantined, noteUnreadableVersions } from './storeQuarantine';
 import { whenSettled } from '../domain/errors';
 
 type Listener = (s: State) => void;
@@ -878,12 +878,8 @@ export class Store {
   private async runEffect(
     effect: NonNullable<Plan['effect']>, opId: string, onEffect?: DispatchOptions['onEffect'],
   ): Promise<boolean> {
-    const resultOfEffect = await effectOutcome(effect, this.services, opId);
-    if (!resultOfEffect.ok) {
-      noted(resultError(resultOfEffect.error), 'running an effect');
-      return false;
-    }
-    const follow = resultOfEffect.value;
+    // A throw reaches startEffect, which notes it (a Stop cut is quiet there) and keeps the parent write.
+    const follow = await effect(this.services, { opId });
     if (!follow) return false;
     const command = this.commands.get(follow.command);
     if (!command) return false;
