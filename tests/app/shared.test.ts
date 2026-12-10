@@ -1,4 +1,5 @@
 // Shared work between PCs: a clash stays on the one record it belongs to, a person chooses, and nothing is lost.
+import { expectOk } from '../expectOk';
 import { runNoticeAction } from './runNoticeAction';
 import { describe, it, expect } from 'vitest';
 import { Store } from '../../src/app/store';
@@ -91,7 +92,8 @@ describe('a clash belongs to one record', () => {
     expect(await peer(m, q, {})).toBe('same');
     expect(await peer(m, q, { updatedAt: '2026-11-10T18:00:00.000Z', rev: 99 })).toBe('same');
     expect(m.store.get().conflicts[q]).toBeUndefined();
-    expect((await m.store.dispatch(EditQuestionField, { dealId: d, questionId: q, field: 'text', value: 'Still editable' })).ok).toBe(true);
+    expectOk(await m.store.dispatch(EditQuestionField, { dealId: d, questionId: q, field: 'text',
+      value: 'Still editable' }));
   });
 
   it('a different change marks that question and no other; the others stay fully editable', async () => {
@@ -108,10 +110,11 @@ describe('a clash belongs to one record', () => {
     expect((await m.store.dispatch(DeleteQuestion, { dealId: d, questionId: qs[4] })).ok).toBe(false);
     expect((await m.store.dispatch(SetQuestionStatus, { dealId: d, questionId: qs[4], status: 'closed' })).ok).toBe(false);
     // every other question still takes edits, status changes and deletes
-    for (const id of qs.filter((_, i) => i !== 4)) expect((await m.store.dispatch(EditQuestionField, { dealId: d, questionId: id, field: 'workstream', value: 'Legal' })).ok).toBe(true);
-    expect((await m.store.dispatch(SetQuestionStatus, { dealId: d, questionId: qs[0], status: 'closed' })).ok).toBe(true);
-    expect((await m.store.dispatch(DeleteQuestion, { dealId: d, questionId: qs[1] })).ok).toBe(true);
-    expect((await m.store.dispatch(CreateQuestion, { dealId: d, text: 'A new one' })).ok).toBe(true);
+    for (const id of qs.filter((_, i) => i !== 4)) expectOk(await m.store.dispatch(EditQuestionField, { dealId: d,
+      questionId: id, field: 'workstream', value: 'Legal' }));
+    expectOk(await m.store.dispatch(SetQuestionStatus, { dealId: d, questionId: qs[0], status: 'closed' }));
+    expectOk(await m.store.dispatch(DeleteQuestion, { dealId: d, questionId: qs[1] }));
+    expectOk(await m.store.dispatch(CreateQuestion, { dealId: d, text: 'A new one' }));
     expect(Object.keys(m.store.get().conflicts)).toEqual([qs[4]]);
   });
 
@@ -125,7 +128,7 @@ describe('a clash belongs to one record', () => {
       + '2,Second,\n'
       + '4,A fourth,\n',
     ) });
-    expect(fine.ok).toBe(true);
+    expectOk(fine);
     expect(m.store.get().questions[a].response).toBe('Answered in the file');
     expect(dealQuestions(m.store.get(), d)).toHaveLength(4);
     const waiting = await m.store.dispatch(ImportQuestions, { dealId: d, rows: rowsFrom(
@@ -134,7 +137,7 @@ describe('a clash belongs to one record', () => {
       + '3,Third,Also answered\n',
     ) });
     // Decision (docs/decisions.md): one record in two versions never blocks the others, and takes no edits
-    expect(waiting.ok).toBe(true);
+    expectOk(waiting);
     expect(m.store.get().questions[b].response).toBe('');
     expect(dealQuestions(m.store.get(), d).find((q) => q.n === 3)!.response).toBe('Also answered');
     expect(Object.keys(m.store.get().conflicts)).toEqual([b]);
@@ -147,9 +150,9 @@ describe('a clash belongs to one record', () => {
     await peer(m, f1.id, { title: 'First finding, retitled at home' });
     expect(Object.keys(m.store.get().conflicts)).toEqual([f1.id]);
     expect((await m.store.dispatch(ReviewFinding, { dealId: d, findingId: f1.id, reviewed: true })).ok).toBe(false);
-    expect((await m.store.dispatch(ReviewFinding, { dealId: d, findingId: f2.id, reviewed: true })).ok).toBe(true);
-    expect((await m.store.dispatch(EditQuestionField, { dealId: d, questionId: q, field: 'text', value: 'Edited' })).ok).toBe(true);
-    expect((await m.store.dispatch(EditDeal, { dealId: d, sector: 'Wind' })).ok).toBe(true);
+    expectOk(await m.store.dispatch(ReviewFinding, { dealId: d, findingId: f2.id, reviewed: true }));
+    expectOk(await m.store.dispatch(EditQuestionField, { dealId: d, questionId: q, field: 'text', value: 'Edited' }));
+    expectOk(await m.store.dispatch(EditDeal, { dealId: d, sector: 'Wind' }));
   });
 
   it('a clash on the deal’s own details stops only changes to those details', async () => {
@@ -158,8 +161,9 @@ describe('a clash belongs to one record', () => {
     expect(m.store.get().conflicts[d].kind).toBe('deal');
     const r = await m.store.dispatch(EditDeal, { dealId: d, sector: 'Wind' });
     expect(r.ok).toBe(false); expect(!r.ok && r.error.message).toBe('Project Proseware has two versions. Choose one first');
-    expect((await m.store.dispatch(EditQuestionField, { dealId: d, questionId: q, field: 'text', value: 'Still fine' })).ok).toBe(true);
-    expect((await m.store.dispatch(CreateFinding, { dealId: d, title: 'Raised meanwhile', workstream: 'Legal' })).ok).toBe(true);
+    expectOk(await m.store.dispatch(EditQuestionField, { dealId: d, questionId: q, field: 'text',
+      value: 'Still fine' }));
+    expectOk(await m.store.dispatch(CreateFinding, { dealId: d, title: 'Raised meanwhile', workstream: 'Legal' }));
   });
 
   it('the repository itself refuses a write to a record in a clash unless it is a choice covering every version', async () => {
@@ -174,8 +178,10 @@ describe('a clash belongs to one record', () => {
     const del = await m.repo.transaction({ writes: [], deletes: [{ kind: 'question', id: q, expectedRev: null }] });
     expect(del.ok).toBe(false);
     const o = await m.repo.get('question', other); if (!o.ok || !o.value) throw new Error('get');
-    expect((await m.repo.transaction({ writes: [{ kind: 'question', id: other, data: o.value.envelope.data, expectedRev: o.value.rev }] })).ok).toBe(true);
-    expect((await m.repo.transaction({ writes: [{ kind: 'question', id: q, data: vs[1].data, expectedRev: cur.value.rev, resolves: vs.map((v) => v.id) }] })).ok).toBe(true);
+    expectOk(await m.repo.transaction({ writes: [{ kind: 'question', id: other, data: o.value.envelope.data,
+      expectedRev: o.value.rev }] }));
+    expectOk(await m.repo.transaction({ writes: [{ kind: 'question', id: q, data: vs[1].data,
+      expectedRev: cur.value.rev, resolves: vs.map((v) => v.id) }] }));
     const after = await m.repo.get('question', q); expect(after.ok && after.value && !after.value.conflict).toBe(true);
   });
 });
@@ -188,14 +194,14 @@ describe('a person chooses, and nothing is lost', () => {
     const c = m.store.get().conflicts[q]; const theirs = c.versions.find((v) => v.from === 'PC B')!;
     expect(m.store.get().questions[q].response).toBe('1.25x per the draft');           // shown as the older version until someone chooses
     const r = await m.store.dispatch(ResolveConflict, { dealId: d, recordId: q, keep: theirs.id });
-    expect(r.ok).toBe(true); if (!r.ok) return;
+    expectOk(r);
     expect(m.store.get().conflicts[q]).toBeUndefined();
     expect(m.store.get().questions[q].response).toBe('1.30x per the term sheet'); expect(m.store.get().questions[q].respondedBy).toBe('Sponsor');
     const hist = await m.repo.audit(q); if (!hist.ok) throw new Error('audit');
     const entry = hist.value.find((a) => a.kind === 'resolved')!;
     expect(entry.text).toBe('Kept the version by sroe from PC B');
     expect((entry.from as any[])[0].data.response).toBe('1.25x per the draft');        // the version set aside is still on record
-    expect((await m.store.dispatch(EditQuestionField, { dealId: d, questionId: q, field: 'priority', value: 'High' })).ok).toBe(true);
+    expectOk(await m.store.dispatch(EditQuestionField, { dealId: d, questionId: q, field: 'priority', value: 'High' }));
     // a fresh start over the same storage agrees
     const again = make(m.kv); await again.store.boot(); await again.store.loadDeal(d);
     expect(again.store.get().conflicts[q]).toBeUndefined(); expect(again.store.get().questions[q].response).toBe('1.30x per the term sheet');
@@ -207,7 +213,7 @@ describe('a person chooses, and nothing is lost', () => {
     const before = m.store.get().conflicts[q]; const mine = before.versions[0];
     const r = await m.store.dispatch(ResolveConflict, { dealId: d, recordId: q, keep: mine.id }); if (!r.ok) throw new Error('resolve');
     const u = await m.store.undo(r.value.opId);
-    expect(u.ok).toBe(true);
+    expectOk(u);
     const after = m.store.get().conflicts[q];
     expect(after.versions.map((v) => [v.id, v.from, (v.data as any).text])).toEqual(before.versions.map((v) => [v.id, v.from, (v.data as any).text]));
     expect((await m.store.dispatch(EditQuestionField, { dealId: d, questionId: q, field: 'text', value: 'x' })).ok).toBe(false);
@@ -220,7 +226,8 @@ describe('a person chooses, and nothing is lost', () => {
     await peer(m, a, { text: 'One, at home' });
     const again = make(m.kv); await again.store.boot(); await again.store.loadDeal(d);
     expect(Object.keys(again.store.get().conflicts)).toEqual([a]);
-    expect((await again.store.dispatch(EditQuestionField, { dealId: d, questionId: b, field: 'text', value: 'Two, edited' })).ok).toBe(true);
+    expectOk(await again.store.dispatch(EditQuestionField, { dealId: d, questionId: b, field: 'text',
+      value: 'Two, edited' }));
   });
 
   it('a third PC adds a third version to the same record; a choice must cover all three', async () => {
@@ -229,7 +236,9 @@ describe('a person chooses, and nothing is lost', () => {
     expect(await peer(m, q, { text: 'On the train' }, { by: 'sroe', from: 'Tablet', at: '2026-11-10T18:20:00.000Z' })).toBe('conflict');   // the same content again adds nothing
     const c = m.store.get().conflicts[q]; expect(c.versions).toHaveLength(3);
     const r = await m.store.dispatch(ResolveConflict, { dealId: d, recordId: q, keep: c.versions[2].id });
-    expect(r.ok).toBe(true); expect(m.store.get().questions[q].text).toBe('On the train'); expect(m.store.get().conflicts[q]).toBeUndefined();
+    expectOk(r);
+    expect(m.store.get().questions[q].text).toBe('On the train');
+    expect(m.store.get().conflicts[q]).toBeUndefined();
   });
 
   it('a version that cannot be read is kept and shown as such; it cannot be the one chosen, and the other can', async () => {
@@ -239,7 +248,7 @@ describe('a person chooses, and nothing is lost', () => {
     expect(c.versions.map((v) => !!v.data)).toEqual([true, false]); expect((c.versions[1].raw as any).garbage).toBe(true);
     expect(m.store.get().questions[q].text).toBe('One');
     expect((await m.store.dispatch(ResolveConflict, { dealId: d, recordId: q, keep: c.versions[1].id })).ok).toBe(false);
-    expect((await m.store.dispatch(ResolveConflict, { dealId: d, recordId: q, keep: c.versions[0].id })).ok).toBe(true);
+    expectOk(await m.store.dispatch(ResolveConflict, { dealId: d, recordId: q, keep: c.versions[0].id }));
     const hist = await m.repo.audit(q); expect(hist.ok && (hist.value.find((a) => a.kind === 'resolved')!.from as any[])[0].data.garbage).toBe(true);
   });
 });
@@ -252,8 +261,9 @@ describe('a change from another PC that waits on one that has not arrived', () =
     await settle(); await settle();
     const waiting = m.store.get().sync?.waiting ?? [];
     expect(waiting.map((w) => [w.label, w.from, w.changes])).toEqual([['PC B', ['PC B'], 1]]);
-    expect((await m.store.dispatch(EditQuestionField, { dealId: a, questionId: qa, field: 'text', value: 'Proseware, edited' })).ok).toBe(true);
-    expect((await m.store.dispatch(CreateQuestion, { dealId: a, text: 'New' })).ok).toBe(true);
+    expectOk(await m.store.dispatch(EditQuestionField, { dealId: a, questionId: qa, field: 'text',
+      value: 'Proseware, edited' }));
+    expectOk(await m.store.dispatch(CreateQuestion, { dealId: a, text: 'New' }));
     m.repo.peer.release(a); await m.repo.sync(); await settle(); await settle();     // the change it depends on arrives
     expect(m.store.get().sync?.waiting).toEqual([]);
     expect(m.store.get().questions[qa].text).toBe('Proseware, edited');
@@ -267,7 +277,7 @@ describe('a change from another PC that waits on one that has not arrived', () =
     expect(!r.ok && r.error.message).toBe('Project Proseware can’t be deleted while changes to it from PC B are still arriving'); expect(m.store.get().deals[a]).toBeDefined();
     const direct = await m.repo.transaction({ writes: [], purgeDeal: a }); expect(!direct.ok && direct.error.kind).toBe('rejected');   // the shared store refuses too
     m.repo.peer.release(a); await m.repo.sync(); await settle(); await settle();
-    expect((await m.store.dispatch(DeleteDeal, { dealId: a, typedName: 'Project Proseware' })).ok).toBe(true);
+    expectOk(await m.store.dispatch(DeleteDeal, { dealId: a, typedName: 'Project Proseware' }));
   });
 });
 
@@ -360,7 +370,7 @@ describe('indexing progress is shown, not saved, until it finishes', () => {
       expect(asked).toBe(1); expect(m.store.get().ui.indexWaiting[d]).toBe('away'); expect(m.store.get().ui.indexStalled).toContain(d);
       const retry = m.store.get().ui.toasts.find((x) => x.text === 'Couldn’t start indexing')!;
       // deleted
-      expect((await m.store.dispatch(DeleteDeal, { dealId: d, typedName: 'Project Proseware' })).ok).toBe(true);
+      expectOk(await m.store.dispatch(DeleteDeal, { dealId: d, typedName: 'Project Proseware' }));
       await new Promise((r) => setTimeout(r, 20));
       const ui = m.store.get().ui;
       expect(ui.indexWaiting[d]).toBeUndefined(); expect(ui.indexStalled).not.toContain(d); expect(ui.indexWhy[d]).toBeUndefined(); expect(m.store.get().indexing[d]).toBeUndefined();
@@ -385,7 +395,8 @@ describe('indexing progress is shown, not saved, until it finishes', () => {
       for (let i = 0; i < 100 && !m.store.get().ui.indexStalled.includes(d); i++) await settle();
       expect(m.store.get().indexing[d]?.folders[0].indexed).toBe(12); expect(m.store.get().ui.indexStalled).toContain(d);
       // the other PC finishes and records the deal as indexed; here it arrives as a change to the deal
-      expect((await m.store.dispatch(RecordIndexingProgress, { dealId: d, folders: [f(40)], log: [], done: true }, { quiet: true })).ok).toBe(true);
+      expectOk(await m.store.dispatch(RecordIndexingProgress, { dealId: d, folders: [f(40)], log: [], done: true },
+        { quiet: true }));
       const polled = polls; await new Promise((r) => setTimeout(r, 300));      // several retry waits run out meanwhile
       expect(polls).toBeGreaterThan(polled);                                     // the loop did come round again
       const s = m.store.get();
@@ -524,7 +535,7 @@ describe('the same number given twice', () => {
     expect(dealQuestions(s, d).map((q) => q.n)).toEqual([1, 2, 2]); expect([...sharedNumbers(s, d)]).toEqual([2]);
     expect(Object.keys(s.conflicts)).toEqual([]);                          // two records, not two versions of one
     // each can still be edited; neither is touched until someone decides
-    expect((await m.store.dispatch(EditQuestionField, { dealId: d, questionId: c, field: 'priority', value: 'High' })).ok).toBe(true);
+    expectOk(await m.store.dispatch(EditQuestionField, { dealId: d, questionId: c, field: 'priority', value: 'High' }));
     expect((await m.store.dispatch(RenumberQuestion, { dealId: d, questionId: a })).ok).toBe(false);   // Q1 is not shared
     const r = await m.store.dispatch(RenumberQuestion, { dealId: d, questionId: c }); if (!r.ok) throw new Error('renumber');
     s = m.store.get();
@@ -542,11 +553,11 @@ describe('the same number given twice', () => {
   });
   it('an import row on a number two questions hold, with wording that matches neither, is a question of its own; neither is touched', async () => {
     const m = make(); const d = await deal(m, 'Proseware'); await question(m, d, 'One'); const b = await question(m, d, 'Two'); await twin(m, b, 'Two, added at home');
-    expect((await m.store.dispatch(ImportQuestions, { dealId: d, rows: rowsFrom(
+    expectOk(await m.store.dispatch(ImportQuestions, { dealId: d, rows: rowsFrom(
       '#,Question,Response\n'
       + '1,One,Answered\n'
       + '2,"Two, reworded",Which of them?\n',
-    ) })).ok).toBe(true);
+    ) }));
     expect(dealQuestions(m.store.get(), d).map((q) => `${q.n}: ${q.text} | ${q.response}`)).toEqual(['1: One | Answered', '2: Two | ', '2: Two, added at home | ', '3: Two, reworded | Which of them?']);
   });
   it('the app\'s own export merges back after two questions came to share a number: each row is matched by its wording', async () => {
@@ -555,15 +566,15 @@ describe('the same number given twice', () => {
     const t = readCsv(file.value.bytes); if (!t.ok) throw new Error('csv');
     const rows = prepareImport(t.value.rows, suggestMapping(t.value.columns)).rows; expect(rows.map((r) => r.n)).toEqual([1, 2, 2]);
     const before = JSON.stringify(m.store.get().questions);
-    expect((await m.store.dispatch(ImportQuestions, { dealId: d, rows })).ok).toBe(true);
+    expectOk(await m.store.dispatch(ImportQuestions, { dealId: d, rows }));
     expect(JSON.stringify(m.store.get().questions)).toBe(before);                     // nothing in the file differs
     // a response written in the file against one of them lands on that one only
     const edited = rows.map((r) => (r.text === 'Two, added at home' ? { ...r, response: 'From the file' } : r));
-    expect((await m.store.dispatch(ImportQuestions, { dealId: d, rows: edited })).ok).toBe(true);
+    expectOk(await m.store.dispatch(ImportQuestions, { dealId: d, rows: edited }));
     expect([m.store.get().questions[b].response, m.store.get().questions[c].response]).toEqual(['', 'From the file']);
     // two rows that read as the same one of them: the second becomes a new question with the next free number
     const repeats = [rows[1], { ...rows[1], response: 'Again' }];
-    expect((await m.store.dispatch(ImportQuestions, { dealId: d, rows: repeats })).ok).toBe(true);
+    expectOk(await m.store.dispatch(ImportQuestions, { dealId: d, rows: repeats }));
     expect(dealQuestions(m.store.get(), d).filter(({ n }) => n >= 2).map(({ n, response }) => [n, response]))
       .toEqual([[2, ''], [2, 'From the file'], [3, 'Again']]);
   });

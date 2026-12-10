@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { expectOk } from '../expectOk';
 import { expect, it, vi } from 'vitest';
 import { CreateFinding, DeleteFinding, EditFinding } from '../../src/app/commands/findings';
 import { CreateDeal } from '../../src/app/commands/deals';
@@ -24,9 +25,9 @@ async function withFinding() {
   const app = await ready();
   // Derived replies are independent publications; these controls isolate the record-watch notification.
   vi.spyOn(app.store.services.ai, 'gaps').mockImplementation(() => new Promise(() => {}));
-  expect((await app.store.dispatch(CreateFinding, {
+  expectOk(await app.store.dispatch(CreateFinding, {
     dealId: app.dealId, title: 'Original finding', workstream: 'Legal', body: ['Original detail'],
-  })).ok).toBe(true);
+  }));
   const findingId = Object.keys(app.store.get().findings)[0];
   return { ...app, findingId };
 }
@@ -80,10 +81,10 @@ it('a local finding save starts from the latest applied peer revision', async ()
   await change(app, 'finding', app.findingId, { title: 'Peer wording' });
   const observed: string[] = [];
   app.store.subscribe((state) => observed.push(state.findings[app.findingId].title));
-  expect((await app.store.dispatch(EditFinding, {
+  expectOk(await app.store.dispatch(EditFinding, {
     dealId: app.dealId, findingId: app.findingId, title: 'A newer local title', workstream: 'Legal',
     body: ['Original detail'],
-  })).ok).toBe(true);
+  }));
   expect(observed.at(-1)).toBe('A newer local title');
   expect(app.store.get().findings[app.findingId].rev).toBe(3);
 });
@@ -93,9 +94,9 @@ it('a local finding deletion keeps the latest peer record in its tombstone', asy
   const observed: (string | null)[] = [];
   app.store.subscribe((state) => observed.push(state.findings[app.findingId]?.title ?? null));
   await change(app, 'finding', app.findingId, { title: 'Keep this peer wording in Deleted' });
-  expect((await app.store.dispatch(DeleteFinding, {
+  expectOk(await app.store.dispatch(DeleteFinding, {
     dealId: app.dealId, findingId: app.findingId,
-  })).ok).toBe(true);
+  }));
   expect(app.store.get().findings[app.findingId]).toBeUndefined();
   expect(app.store.get().tombstones[app.findingId].snapshot).toMatchObject({
     title: 'Keep this peer wording in Deleted',
@@ -123,13 +124,13 @@ it('shows the latest revision in a burst and keeps questions whose peer reads fa
   const app = await withFinding();
   const { store, dealId, findingId, questionId } = app;
   const repo = app.backend.repo as LogRepository;
-  expect((await store.dispatch(CreateQuestion, { dealId, text: 'Another question' })).ok).toBe(true);
+  expectOk(await store.dispatch(CreateQuestion, { dealId, text: 'Another question' }));
   const otherId = Object.keys(store.get().questions).find((id) => id !== questionId)!;
   const finding = store.get().findings[findingId];
   for (const [offset, title] of ['First revision', 'Latest revision'].entries()) {
-    expect((await repo.transaction({
+    expectOk(await repo.transaction({
       writes: [{ kind: 'finding', id: findingId, data: { ...finding, title }, expectedRev: finding.rev + offset }],
-    })).ok).toBe(true);
+    }));
   }
   const repoGet = store.services.repo.get.bind(store.services.repo);
   const reads = vi.spyOn(store.services.repo, 'get').mockImplementation(async (kind, id) => {
@@ -166,13 +167,13 @@ it('publishes successive peer batches in order and keeps state changed while a r
   const save = (title: string, expectedRev: number) => repo.transaction({
     writes: [{ kind: 'finding', id: findingId, data: { ...finding, title }, expectedRev }],
   });
-  expect((await save('First batch', finding.rev)).ok).toBe(true);
+  expectOk(await save('First batch', finding.rev));
   repo.announce('finding', findingId);
   await gate.started;
   const observed: string[] = [];
   const stop = store.subscribe((state) => observed.push(state.findings[findingId].title));
   try {
-    expect((await save('Second batch', finding.rev + 1)).ok).toBe(true);
+    expectOk(await save('Second batch', finding.rev + 1));
     repo.announce('finding', findingId);
     store.activity({ reassessing: [findingId] });
     const latestActivity = store.get().activity;
@@ -204,9 +205,9 @@ it('keeps a saved edit and rereads the finding whose older peer read was held', 
   repo.announce('finding', findingId);
   await gate.started;
   try {
-    expect((await store.dispatch(EditFinding, {
+    expectOk(await store.dispatch(EditFinding, {
       dealId, findingId, title: 'Saved locally', body: ['Original detail'], workstream: 'Legal',
-    })).ok).toBe(true);
+    }));
     expect(findingReads).toBe(1);
   } finally {
     gate.release();
@@ -221,12 +222,12 @@ it.each([false, true])('continues after a peer subscriber throws (explicit sync:
   const repo = backend.repo as LogRepository;
   const question = store.get().questions[questionId];
   const deal = store.get().deals[dealId];
-  expect((await repo.transaction({
+  expectOk(await repo.transaction({
     writes: [
       { kind: 'question', id: questionId, data: { ...question, text: 'Peer question' }, expectedRev: question.rev },
       { kind: 'deal', id: dealId, data: { ...deal, name: 'Peer deal' }, expectedRev: deal.rev },
     ],
-  })).ok).toBe(true);
+  }));
   const stop = store.subscribe((state) => {
     if (state.questions[questionId].text !== 'Peer question') return;
     stop();
@@ -247,9 +248,9 @@ it('applies the next queued record when the previous batch fails during filterin
   const { store, backend, dealId, questionId } = await ready();
   const repo = backend.repo as LogRepository;
   const deal = store.get().deals[dealId];
-  expect((await repo.transaction({
+  expectOk(await repo.transaction({
     writes: [{ kind: 'deal', id: dealId, data: { ...deal, name: 'Later peer deal' }, expectedRev: deal.rev }],
-  })).ok).toBe(true);
+  }));
   const filter = vi.spyOn(store as unknown as { peerReadStillCurrent(): boolean }, 'peerReadStillCurrent')
     .mockImplementationOnce(() => {
       repo.announce('deal', dealId);
@@ -266,7 +267,7 @@ it('applies the next queued record when the previous batch fails during filterin
 
 it('refreshes the cache once and gaps once per loaded deal with 120 findings in one deal', async () => {
   const { store, backend, dealId, findingId } = await withFinding();
-  expect((await store.dispatch(CreateDeal, { name: 'Another loaded deal', folders: [] })).ok).toBe(true);
+  expectOk(await store.dispatch(CreateDeal, { name: 'Another loaded deal', folders: [] }));
   const otherDealId = Object.keys(store.get().deals).find((id) => id !== dealId)!;
   await store.loadDeal(otherDealId, { gaps: false });
   const repo = backend.repo as LogRepository;
@@ -276,7 +277,7 @@ it('refreshes the cache once and gaps once per loaded deal with 120 findings in 
     const data = { ...finding, id, title: `Peer finding ${index + 1}`, dealId: index === 120 ? otherDealId : dealId };
     return { kind: 'finding' as const, id, data, expectedRev: null };
   });
-  expect((await repo.transaction({ writes })).ok).toBe(true);
+  expectOk(await repo.transaction({ writes }));
   const refreshGaps = vi.spyOn(store, 'refreshGaps');
   const touchCached = vi.spyOn(store, 'touchCached');
   for (const { id } of writes) repo.announce('finding', id);
@@ -292,9 +293,9 @@ it('refreshes the loaded deal’s gaps after a peer deletes its finding', async 
   const repo = backend.repo as LogRepository;
   const finding = store.get().findings[findingId];
   const refresh = vi.spyOn(store, 'refreshGaps');
-  expect((await repo.transaction({
+  expectOk(await repo.transaction({
     writes: [], deletes: [{ kind: 'finding', id: findingId, expectedRev: finding.rev }],
-  })).ok).toBe(true);
+  }));
   repo.announce('finding', findingId);
   await store.refreshSync();
   expect(store.get().findings[findingId]).toBeUndefined();
