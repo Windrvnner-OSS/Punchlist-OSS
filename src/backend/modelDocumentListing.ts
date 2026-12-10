@@ -1,3 +1,5 @@
+import { checklistRun } from './checklistRunState';
+import { excludedSources } from './checklistLosses';
 import { chatAttachments } from './chatAttachments';
 import { noted } from '../ports/errorNotes';
 import type { DealDoc, Sent } from './agentKit';
@@ -80,7 +82,10 @@ export function modelDocumentListing(port: ListingPort) {
       await listDeal(port, { id, mine, model, chatEvidence, spansDeals, retryPath, share }, out, comparisonNotices);
     }
     const listing = [...out.lines, ...comparisonNotices].join('\n');
-    const preparation = prepareSources(out.sources, listing, out.parts);
+    const losses = checklistRun.getStore()?.losses;
+    const keys = losses ? out.sources.map(({ dealId, rec }) => sourceKey(dealId, rec.docId)) : [];
+    const excluded = losses && excludedSources(losses, keys);
+    const preparation = prepareSources(out.sources, listing, out.parts, excluded);
     return { files: out.files, preparation, listing, got: out.got, listedHandles: [...out.handles], comparisonNotices };
   };
 }

@@ -294,3 +294,84 @@ it('reports a classified upload loss to its first checklist consumer', async () 
   expect(docs.records('d1').find(({ docId }) => docId === bad.docId)?.failedSends)
     .toMatchObject({ error: 'Could not read  pages\nInvalid format', tries: 1 });
 });
+
+it('does not re-upload an excluded identity in later groups or tiers', async () => {
+  const { svc, docs, records, prepare } = listedChecklistRoom();
+  const [bad, good] = records;
+  const key = sourceKey('d1', bad.docId);
+  const message = 'Could not read  pages\nInvalid format';
+  const upload = svc.upload.bind(svc);
+  const refusals: Error[] = [];
+  svc.upload = async (input) => {
+    if (!input.name.endsWith(bad.name)) return upload(input);
+    const error = Object.assign(new Error(message), { status: 415 });
+    refusals.push(error);
+    throw error;
+  };
+  const run = () => ({ losses: new Map(), keep: () => {} });
+  const groups = await checklistRun.run(run(), async () => [
+    await prepare([bad, good]),
+    await prepare([bad]),
+    await prepare([good, bad], 'thorough'),
+  ]);
+  expect(refusals).toHaveLength(1);
+  expect(groups[1].files).toEqual([]);
+  expect(groups[1].preparation.missing.size).toBe(0);
+  for (const group of groups) {
+    const reason = group.preparation.excluded?.get(key)?.[0]?.reason;
+    expect(reason).toBe(refusals[0]);
+    expect(reason).toMatchObject({ message, model: 'standard' });
+  }
+  const failed = () => docs.records('d1').find(({ docId }) => docId === bad.docId)?.failedSends;
+  expect(failed()).toMatchObject({ error: message, tries: 1 });
+  await checklistRun.run(run(), () => prepare());
+  expect(refusals).toHaveLength(2);
+  expect(failed()).toMatchObject({ error: message, tries: 2 });
+});
+
+it('reports the exact upload loss to narrow and wide owners without an empty evidence ask', async () => {
+  const { root, records } = roomAtScale(['Agreement.pdf', 'Permit.pdf', 'Lease.pdf'], 3);
+  const [bad, good, other] = records;
+  const shared = new Mem();
+  const items = [
+    { id: 'narrow', text: 'Review the agreement' },
+    { id: 'wide', text: 'Review the agreement, permit and lease' },
+    { id: 'mixed', text: 'Review the agreement and permit' },
+  ];
+  seedCheckBaseline(shared, items, (item) => item.id === 'wide' ? records : item.id === 'mixed' ? [bad, good] : [bad]);
+  const asked: string[][] = [];
+  const service = new StandInService((call) => {
+    const rows = itemsIn(call);
+    if (rows.length) asked.push(rows.map(({ tag }) => tag));
+    const seen = [good, other].find(({ name }) => call.files.some((file) => file.name.endsWith(name)));
+    return JSON.stringify({ items: seen ? rows.map(({ tag }) => ({
+      id: tag, result: 'ok', where: [{ doc: seen.docId, page: 1, quote: seen === good ? 'Contract 1' : 'Contract 2' }],
+    })) : [] });
+  });
+  const message = 'Could not read  pages\nInvalid format';
+  const upload = service.upload.bind(service);
+  let attempts = 0;
+  service.upload = async (input) => {
+    if (!input.name.endsWith(bad.name)) return upload(input);
+    attempts++;
+    throw Object.assign(new Error(message), { status: 415, provider: 'stand-in', model: 'standard' });
+  };
+  const { docs, keeper } = pc(root, 'office', service);
+  const repo = memRepo();
+  await deal(repo);
+  const ai = nodeAi({
+    docs, keeper, shared, service, repo, installId: 'pc', width: 2,
+    checklist: () => ({ broad: items, sector: [], product: [] }),
+  });
+  try {
+    val(await ai.checkAll({ dealId: 'd1', deep: true }));
+    expect.soft(attempts).toBe(1);
+    expect(asked.flat()).not.toContain('narrow');
+    expect(asked.flat()).toContain('mixed');
+    const checked = val(await ai.checklist('d1'));
+    expect(checked).toHaveLength(3);
+    for (const { why } of checked) expect(why).toContain(`stand-in (standard): ${message}`);
+  } finally {
+    await ai.close();
+  }
+});

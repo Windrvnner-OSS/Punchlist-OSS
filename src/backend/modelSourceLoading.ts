@@ -17,13 +17,16 @@ export function modelSourceLoading(o: Pick<AiOptions, 'docs' | 'keeper'>, keptFa
   ): Promise<Record<string, string>> {
     if (!docs.length) return {};
     try {
-      const wanted = await o.docs.wanted(dealId, docs.map(({ docId }) => docId), mode);
       const losses = mode === 'model' ? checklistRun.getStore()?.losses : undefined;
+      const excluded = (docId: string) => !!losses?.has(sourceKey(dealId, docId));
+      const ids = docs.map(({ docId }) => docId).filter((docId) => !excluded(docId));
+      if (!ids.length) return {};
+      const wanted = await o.docs.wanted(dealId, ids, mode);
       return await o.keeper.ensure(wanted, losses && ((doc, error) => {
         const reason = namedFailure(error, model);
         recordUploadLoss(losses, sourceKey(dealId, doc.docId), { kind: 'upload', name: doc.name, reason });
         keptFailure('sending documents', dealId, reason);
-      }));
+      }), losses && excluded);
     } catch (error) {
       if (isChecklistRefusal(error)) throw error;
       const named = namedFailure(error, model);

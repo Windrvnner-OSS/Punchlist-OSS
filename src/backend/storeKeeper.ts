@@ -170,11 +170,16 @@ export class StoreKeeper {
    * Make sure these documents are in the store, uploading the ones that are not, and mark them all as used now.
    * Returns the store's id for each. Fails, uploading and removing nothing, if they cannot all be in the store at once.
    */
-  ensure(docs: WantedDoc[], onFailure?: HandleUploadFailure): Promise<Record<string, string>> {
+  ensure(
+    docs: WantedDoc[], onFailure?: HandleUploadFailure, excluded?: (docId: string) => boolean,
+  ): Promise<Record<string, string>> {
     return this.serial(async () => {
-      for (const doc of docs) doc.check?.();
+      // An earlier queued checklist upload can have rejected this source while this request waited (#417).
+      const eligible = excluded ? docs.filter(({ docId }) => !excluded(docId)) : docs;
+      if (excluded && !eligible.length) return {};
+      for (const doc of eligible) doc.check?.();
       if (Date.now() - this.lookedAt >= this.recheckMs) await this.look();
-      const present = await presentWanted(docs, (doc) => !doc.confirmAtDispatch || !this.kept.has(doc.docId));
+      const present = await presentWanted(eligible, (doc) => !doc.confirmAtDispatch || !this.kept.has(doc.docId));
       const checkedForUpload = new Set(present.filter((doc) => !this.kept.has(doc.docId)).map((doc) => doc.docId));
       const want = new Map(present.map((d) => [d.docId, d]));
       const keep = new Set(want.keys());

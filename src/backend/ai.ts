@@ -173,6 +173,7 @@ import { checklistWeakWhy, keepChecklistRefusal } from './checklistRunStop';
 import {
   checklistRun, checklistRefusal, requireRunningChecklist, isChecklistRefusal, type ChecklistRunStop,
 } from './checklistRunState';
+import { uploadNotices } from './checklistLosses';
 import { createListedSend } from './listedSend';
 import type {
   DealDoc, FittedAnswer, FolderFound, Looked, Unusable,
@@ -3943,7 +3944,8 @@ export function nodeAi(o: AiOptions) {
       const where = places.flatMap((x) => (x.docId ? [{ docId: x.docId, loc: x.loc, ...quoteFields(x) }] : []));
       // the documents a satisfied item was settled on count among those it was read against, so that one of them going is noticed
       const trail = trailOf.get(it.id)?.length ? { trail: trailOf.get(it.id)! } : {};
-      const why = [more.why, departedOwn.get(it.id)?.notice].filter(Boolean).join(' ');
+      const uploads = uploadNotices(checklistRun.getStore()?.losses, dealId, planned.get(it.id) ?? new Set());
+      const why = [more.why, departedOwn.get(it.id)?.notice, ...uploads].filter(Boolean).join(' ');
       const line = {
         item: it.id,
         text: it.text,
@@ -5388,7 +5390,9 @@ export function nodeAi(o: AiOptions) {
   }
   async function shareRun(dealId: string, roundId: string, foreground: boolean): Promise<'done' | 'ended' | 'out'> {
     let x: Ctx | undefined;
-    const stop: ChecklistRunStop = { losses: new Map(), keep: (error) => keptFailure('check ask refused', dealId, error) };
+    const stop: ChecklistRunStop = {
+      losses: new Map(), keep: (error) => keptFailure('check ask refused', dealId, error),
+    };
     while (!halted()) {
       const { v, ob, touch } = await look(dealId); const R = v.rounds.get(roundId); if (!R || R.end) return 'ended';
       const st = mine.get(dealId); if (!st || st.round !== roundId || st.left) return 'ended';

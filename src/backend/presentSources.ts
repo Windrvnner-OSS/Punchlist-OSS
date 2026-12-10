@@ -91,6 +91,10 @@ export function extendPreparation(
 ): void {
   preparation.sources = [...preparation.sources, ...sources];
   preparation.parts = [...preparation.parts, ...parts];
+  if (preparation.excluded) {
+    const keys = sources.map(({ dealId, rec }) => sourceKey(dealId, rec.docId));
+    preparation.excluded = preparation.excluded.including(keys);
+  }
 }
 
 export function familyPresencePart(
@@ -132,10 +136,15 @@ export async function confirmPrepared<T extends PreparedInput>(
   const prepared = input.preparation;
   if (!prepared || (!confirm && !prepared.excluded)) return input;
   const { gone: lost, surviving } = await confirmPreparation(prepared, confirm, missing);
-  const gone = new Set([...lost, ...prepared.excluded?.keys() ?? []]);
+  const excluded = [...(prepared.excluded?.keys() ?? [])];
+  const gone = new Set([...lost, ...excluded]);
   if (!gone.size) return input;
   const allGone = !surviving.length
     || (prepared.sources.some(({ file }) => file !== undefined) && surviving.every(({ file }) => file === undefined));
+  if (!lost.size && allGone && input.files?.length) {
+    const [loss] = prepared.excluded?.get(excluded[0]) ?? [];
+    if (loss) throw loss.reason;
+  }
   const requiredGone = [...lost].some((key) => prepared.required?.has(key));
   const seenGone = input.conversation && [...lost].some((key) => !alreadyMissing?.has(key));
   if (lost.size && (allGone || requiredGone || seenGone)) {
@@ -175,8 +184,9 @@ async function confirmPreparation(
     missing(doc, reason);
   };
   const keyOf = ({ dealId, rec }: SourceRef) => sourceKey(dealId, rec.docId);
-  const eligible = prepared.sources.filter((doc) => !prepared.excluded?.has(keyOf(doc)));
-  const confirmed = await presentSources(confirm, eligible, reject);
+  const eligible = (doc: SourceRef) => !prepared.excluded?.has(keyOf(doc));
+  const checked = await presentSources(confirm, prepared.sources.filter(eligible), reject);
+  const confirmed = checked.filter(eligible);
   const present = new Set(confirmed.map(keyOf));
   const attached = new Set(confirmed.filter(({ file }) => file !== undefined).map(keyOf));
   const surviving = confirmed.filter((doc) => {

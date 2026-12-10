@@ -75,7 +75,8 @@ export function heldChecklistSources(
 ) {
   if (!explicit && sent.length) return undefined;
   const present = new Set(sent.map(({ rec }) => rec.docId));
-  const omitted = expected.filter(({ rec }) => !present.has(rec.docId));
+  const omitted = expected.filter(({ dealId, rec }) =>
+    !present.has(rec.docId) && !preparation.excluded?.has(sourceKey(dealId, rec.docId)));
   if (!omitted.length) return undefined;
   const reason = omitted.map(({ dealId, rec }) =>
     preparation.missing.get(sourceKey(dealId, rec.docId)) ?? unavailableSource(rec.name)).join(' ');
