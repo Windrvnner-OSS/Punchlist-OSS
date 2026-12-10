@@ -3,7 +3,7 @@ import { expect, expectTypeOf, it, vi } from 'vitest';
 import { docsHash, type RLine, type RoundDef, view } from '../../src/backend/rounds';
 import { currentStopSignal } from '../../src/backend/signInToken';
 import { checkLines, deal, doc, itemsIn, Mem, OK, setup, val } from './reviewKit';
-import { processTimeout, processWait } from '../deadlines';
+import { inMemoryWait } from '../deadlines';
 
 const OFFICE = 'office';
 const PEER = 'peer';
@@ -93,13 +93,16 @@ it('waits for the named attachment before claiming a shared round', async () => 
   const run = ai.firstPass('d1');
   try {
     await vi.waitFor(
-      () => expect(log().find((line) => line.member?.pc === OFFICE)?.member?.ok).toBe(false),
-      processWait,
+      () => expect(log().find((line) => line.member?.pc === OFFICE)?.member?.ok, 'office waits for attachment')
+        .toBe(false),
+      inMemoryWait,
     );
     expect(log().some((line) => line.claim?.keys.some((key) => key.startsWith(`${SOURCE}:`)))).toBe(false);
     recs.d1.push(attachment);
     val(await run);
-    await vi.waitFor(() => expect(log().some((line) => line.done?.round === SOURCE)).toBe(true), processWait);
+    await vi.waitFor(() => {
+      expect(log().some((line) => line.done?.round === SOURCE), 'the shared round finished').toBe(true);
+    }, inMemoryWait);
     expect(log().find((line) => line.member?.ok)?.member?.round).toBe(SOURCE);
     expect(log().some((line) => line.pc === OFFICE && line.claim?.keys.some((key) => key.startsWith(`${SOURCE}:`))))
       .toBe(true);
@@ -107,7 +110,7 @@ it('waits for the named attachment before claiming a shared round', async () => 
     await ai.close();
     await run;
   }
-}, processTimeout);
+});
 
 it('searches again when a peer’s item look cites a document missing locally', async () => {
   const { ai, agentCalls, agreement, attachment, item, log, plan, say } = await sharedRoom();
@@ -352,6 +355,3 @@ it('ends its round for an older round of the same kind; the first pass goes on t
     await close();
   }
 });
-
-vi.setConfig({ testTimeout: processTimeout });
-export const keepDefaultDeadlines = true;

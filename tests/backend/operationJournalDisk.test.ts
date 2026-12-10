@@ -16,7 +16,7 @@ function journal() {
     second: new Journal(nodeFolder(dir), at) };
 }
 
-test('unchanged receipts are not reread at portfolio scale, but another writer’s replacement is visible', async () => {
+test('portfolio reads reuse unchanged receipts and see another writer’s replacement', async () => {
   const { file, first, second } = journal();
   const writes = dealQuestionRows(2000).map(({ number, text }) => ({
     kind: 'op' as const, id: `draft-${number}`, expectedRev: null,
@@ -91,7 +91,8 @@ test('an unchanged snapshot does not let a writer ignore an open refusal', async
 test('rewriting one receipt reuses unchanged serialized entries and keeps them on disk', async () => {
   const { first, second } = journal();
   const untouched = {
-    kind: 'op' as const, id: 'draft-"37"', expectedRev: null, data: { state: 'pending', text: 'Échéance – 予定日' },
+    kind: 'op' as const, id: 'draft-"37"', expectedRev: null,
+    data: { state: 'pending', text: 'Échéance – 予定日' },
   };
   const changed = { kind: 'op' as const, id: 'draft-41', expectedRev: null, data: { state: 'pending' } };
   const removed = { kind: 'op' as const, id: 'draft-42', expectedRev: null, data: { state: 'pending' } };

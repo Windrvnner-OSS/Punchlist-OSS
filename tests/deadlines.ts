@@ -7,3 +7,5 @@
 export const processTimeout = 60_000;
 // Give named polls time on a slow disk and leave room for two sequential polls within a process test.
 export const processWait = { timeout: 25_000 };
+// In-memory lifecycle polls leave room for two waits and their setup under the default test deadline.
+export const inMemoryWait = { timeout: 1_500, interval: 10 };

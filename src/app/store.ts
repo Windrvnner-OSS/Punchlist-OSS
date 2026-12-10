@@ -96,7 +96,8 @@ import { noted } from '../ports/errorNotes';
 import { whenSettled } from '../domain/errors';
 
 export type QuestionPublication = { before: State; questions: readonly string[] };
-type Listener = (s: State, change?: QuestionPublication) => void;
+type Listener = (s: State) => void;
+type QuestionListener = (s: State, change?: QuestionPublication) => void;
 
 export type DispatchOptions = {
   idempotencyKey?: string;
@@ -191,6 +192,7 @@ export class Store {
   private peerReadStillCurrent: PeerReloads['peerReadStillCurrent'] =
     (read, before) => this.peerReloads.peerReadStillCurrent(read, before);
   private readonly listeners = new Set<Listener>();
+  private readonly questionListeners = new Set<QuestionListener>();
   private readonly byName: Map<string, Command<any>>;
   /** every command by name; only the Store adds to it */
   get commands(): ReadonlyMap<string, Command<any>> { return this.byName; }
@@ -237,6 +239,7 @@ export class Store {
   dispose() {
     this.lifetime.dispose();
     this.listeners.clear();
+    this.questionListeners.clear();
   }
   readonly now = () => this.time.now();
 
@@ -307,6 +310,12 @@ export class Store {
     return () => this.listeners.delete(fn);
   }
 
+  /** Observe state publications with receipt hints when available. */
+  subscribeQuestionChanges(fn: QuestionListener): () => void {
+    this.questionListeners.add(fn);
+    return () => this.questionListeners.delete(fn);
+  }
+
   /** Recovery publishes the old and new IDs so published attachments can follow the recovered deal. */
   private renamers = new Set<(ids: Record<string, string>) => void>();
   onRenamed(fn: (ids: Record<string, string>) => void): () => void { this.renamers.add(fn); return () => this.renamers.delete(fn); }
@@ -316,7 +325,8 @@ export class Store {
     if ((this.fieldWrote.size || this.fieldWaits.size)
       && (next.questions !== prev.questions || next.deals !== prev.deals)) this.forgetMoved();
     const change = questions && { before: prev, questions };
-    for (const listener of this.listeners) listener(next, change);
+    for (const listener of this.questionListeners) listener(next, change);
+    for (const listener of this.listeners) listener(next);
   }
 
   activity(patch: Partial<HostActivity> | ((activity: HostActivity) => Partial<HostActivity>)) {

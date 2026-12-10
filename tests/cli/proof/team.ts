@@ -1,9 +1,10 @@
 // A fresh team for the proof: one PC signed in, its folder set, and a deal over a small data room, all by commands.
 import { mkdirSync } from 'node:fs';
 import path from 'node:path';
-import { expect } from 'vitest';
+import { expect, vi } from 'vitest';
+import { processWait } from '../../deadlines';
 import { pdf, put } from '../../e2e/kit';
-import { profile, until, type Run } from './program';
+import { profile, type Run } from './program';
 
 export type Pc = ReturnType<typeof profile>;
 type Json = Run & { body: { ok: boolean; data: any; error?: { code: string; message: string } } };
@@ -31,9 +32,12 @@ export async function startTeam(pc: Pc, root: string, vdr: string, files = 3, de
   expect(login.code, login.stdout + login.stderr).toBe(0);
   done(await pc.json('team', '--folder', shared));
   done(await pc.json('add', 'deals', '--name', dealName, '--folders', JSON.stringify([{ path: vdr }])));
-  const ready = await until('the folders to be read', () => pc.json('status', '--deal', '1'),
-    (r) => r.body?.data?.deal?.stage === 'ready' && r.body.data.indexing?.files === files);
-  return done(ready);
+  return vi.waitFor(async () => {
+    const status = done(await pc.json('status', '--deal', '1'));
+    expect(status.deal?.stage, 'deal folders to finish indexing').toBe('ready');
+    expect(status.indexing?.files, 'number of indexed files').toBe(files);
+    return status;
+  }, { ...processWait, interval: 500, message: 'the data room folders to be read' });
 }
 
 /** Run a big action as a script does: it waits for approval (exit 3 and a receipt), then `--approve` finishes it. */

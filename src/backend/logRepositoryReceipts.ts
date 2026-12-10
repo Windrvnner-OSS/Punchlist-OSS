@@ -1,3 +1,4 @@
+import { resultError } from '../domain/result';
 import type { Operation } from '../domain/model';
 import type { Transaction, Write } from '../ports';
 import { noted } from '../ports/errorNotes';
@@ -12,9 +13,13 @@ export async function noteAppendedOperation(
     noted(error, 'saving a confirmed operation');
     return null;
   });
-  if (saved?.ok) Object.assign(revs, saved.value);
+  if (saved?.ok) {
+    Object.assign(revs, saved.value);
+    return;
+  }
+  if (saved) noted(resultError(saved.error), 'saving a confirmed operation');
   // The Store will try the journal again with its complete result and Undo data.
-  else if (id) journal.landed([id], false);
+  if (id) journal.landed([id], false);
 }
 
 async function saveAppendedReceipt(

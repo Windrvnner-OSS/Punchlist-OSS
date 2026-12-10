@@ -7,7 +7,11 @@ const run = promisify(execFile);
 
 export function writeVitestProjectFixture(root: string, repo: string, files: readonly string[]) {
   fs.mkdirSync(path.join(root, 'tests/setup'), { recursive: true });
-  for (const name of ['tests/setup/deadlineRunner.ts', 'tests/setup/deadlineAllowances.json', 'tests/deadlines.ts']) {
+  const runnerFiles = [
+    'tests/setup/deadlineRunner.ts', 'tests/setup/deadlineAllowances.json',
+    'tests/setup/processDeadlineFiles.json', 'tests/deadlines.ts',
+  ];
+  for (const name of runnerFiles) {
     fs.copyFileSync(path.join(repo, name), path.join(root, name));
   }
   fs.symlinkSync(path.join(repo, 'node_modules'), path.join(root, 'node_modules'), 'junction');

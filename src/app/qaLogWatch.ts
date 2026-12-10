@@ -95,7 +95,7 @@ function watchAppEdits(store: Store, active: () => boolean) {
     previous = state;
   };
 
-  const off = store.subscribe(observe);
+  const off = store.subscribeQuestionChanges(observe);
   observe(store.get());
   return {
     pending,

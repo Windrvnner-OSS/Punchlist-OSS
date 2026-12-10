@@ -36,6 +36,7 @@ after(() => {}, 35_000);
 describe('suite hooks', () => {
   afterEach(() => {}, 36_000);
   beforeAll(() => {}, 37_000);
+  beforeEach(() => {}, 38_000);
 });
 test('default', () => {});
 test('short override', () => {}, 1000);

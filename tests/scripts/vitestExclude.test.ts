@@ -21,9 +21,11 @@ it('leaves out the files PUNCHLIST_EXCLUDE_TESTS names, in a gate run with proje
   try {
     writeVitestProjectFixture(root, repo, files);
     expect(await ranFiles(root, '')).toEqual([...files].sort());
-    expect(await ranFiles(root, 'tests/host/cliProof*,tests/host/hostFiles.test.ts')).toEqual(['tests/app/kept.test.ts']);
-    // the Windows workflow gives one glob per line
-    expect(await ranFiles(root, 'tests/host/cliProof*\ntests/host/hostFiles.test.ts')).toEqual(['tests/app/kept.test.ts']);
+    const globs = ['tests/host/cliProof*', 'tests/host/hostFiles.test.ts'];
+    const kept = ['tests/app/kept.test.ts'];
+    expect(await ranFiles(root, globs.join(','))).toEqual(kept);
+    // The Windows workflow gives one glob per line.
+    expect(await ranFiles(root, globs.join('\n'))).toEqual(kept);
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }

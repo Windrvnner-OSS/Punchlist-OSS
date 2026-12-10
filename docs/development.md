@@ -172,14 +172,18 @@ if Vitest collected them. A file that was not collected is not checked.
 - Tests that write deal-scale files to disk or start processes use the shared `processTimeout` in
   `tests/deadlines.ts`. Set it at file scope using
   `vi.setConfig({ testTimeout: processTimeout, hookTimeout: processTimeout })` for the budgets that need it.
-  In a mixed file with existing explicit process budgets, put this setting at the end and export
-  `keepDefaultDeadlines = true`. That keeps default-budget tests and hooks unchanged, including nested ones.
+  List the root-relative test file in `tests/setup/processDeadlineFiles.json`. The runner accepts a changed file-scope
+  value only for those files and only when it resolves to `processTimeout`. The runner checks the effective numeric
+  value, not how the source spells it. In a mixed file with existing explicit process budgets, put the setting at the
+  end and export `keepDefaultDeadlines = true`. That keeps default-budget tests and hooks unchanged, including nested
+  ones.
 - `tests/setup/deadlineAllowances.json` caps existing held and opt-in budgets by root-relative file,
   registration kind, numeric value and count. An expanded parameterized test counts once per row.
   Remove held entries as #2084, #2086, #2092, #2095 and #2098 are addressed.
 - The runner cannot see afterAll, afterEach or around-hook deadlines, inner polls and timer races,
   child process deadlines or CI job limits. Review those by hand, along with changes to the configured defaults.
-  Use named lifecycle polls with `processWait` so they can report what was stuck before the outer deadline.
+  Use named lifecycle polls with `processWait` in process tests and a shorter inner budget in default-deadline tests
+  so they can report what was stuck before the outer deadline.
   The before-hook deadline uses Vitest's cleanup metadata. The runner probe detects changes to that metadata.
 
 Host-lifecycle tests (`tests/host/`) wait on the event that ends the step: a deferred promise resolved by the code

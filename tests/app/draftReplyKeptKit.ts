@@ -1,4 +1,5 @@
-import { expect } from 'vitest';
+import { expect, vi } from 'vitest';
+import { inMemoryWait } from '../deadlines';
 
 export const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
 export const WS = ['Legal', 'Financial', 'Tax', 'Commercial', 'HR', 'IT'];
@@ -9,4 +10,9 @@ export async function until(condition: () => boolean, ms = 3000) {
   const end = Date.now() + ms;
   while (!condition() && Date.now() < end) await pause(10);
   expect(condition()).toBe(true);
+}
+
+/** An in-memory lifecycle poll must report a stalled step within the default test budget. */
+export function waitForDraftStep(what: string, condition: () => boolean) {
+  return vi.waitFor(() => expect(condition(), what).toBe(true), inMemoryWait);
 }

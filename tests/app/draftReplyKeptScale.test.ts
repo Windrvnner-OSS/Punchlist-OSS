@@ -7,7 +7,7 @@ import { refuse, toAQuestion } from '../adapters/memRepo';
 import { SetQuestionStatus } from '../../src/app/commands/questions';
 import { runDraftAll } from '../../src/app/actions/draftAll';
 import type { Question } from '../../src/domain/model';
-import { gone, WS, PCS, until } from './draftReplyKeptKit';
+import { gone, WS, PCS, until, waitForDraftStep } from './draftReplyKeptKit';
 
 async function savedDrafts(w: World, picked: Question[]) {
   await vi.waitFor(() => {
@@ -171,7 +171,8 @@ describe('waiting replies stay cheap and end when they cannot be written', () =>
       },
     );
     w.answer(); await w.store.settled(opId);
-    await until(() => !w.store.liveRequests.has(opId), 10_000);
+    await waitForDraftStep(`draft request to finish after ${tries} refused writes`,
+      () => !w.store.liveRequests.has(opId));
     expect(w.now(q.id).draft?.status).toBe('failed');
     expect(w.store.hasKeptReply(opId)).toBe(true);
     expect(w.now(q.id).draft?.error).toMatch(/could not be saved: .+/);
@@ -188,10 +189,12 @@ describe('waiting replies stay cheap and end when they cannot be written', () =>
     const back = refuse(w.repo.shared, (text) => toAQuestion(text) && text.includes('"status":"found"'), gone);
     w.answer(); await runDraftAll(w.store, w.dealId);
     const picked = w.qs().filter((q) => !q.response); expect(picked.length).toBe(40);
-    await until(() => picked.every((q) => w.now(q.id).draft?.status === 'failed'));
+    await waitForDraftStep('refused drafts to reach failed status', () =>
+      picked.every((q) => w.now(q.id).draft?.status === 'failed'));
     expect(asked).toBe(40);
     back(); await runDraftAll(w.store, w.dealId);
-    await until(() => picked.every((q) => w.now(q.id).draft?.status === 'found'), 10_000);
+    await waitForDraftStep('kept draft text to be saved on all 40 questions', () =>
+      picked.every((q) => w.now(q.id).draft?.status === 'found'));
     expect(asked).toBe(40);
   });
 

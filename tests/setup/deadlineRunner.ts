@@ -2,11 +2,14 @@ import path from 'node:path';
 import { TestRunner, type RunnerTestFile, type RunnerTestSuite } from 'vitest';
 import { processTimeout } from '../deadlines';
 import allowances from './deadlineAllowances.json';
+import processFiles from './processDeadlineFiles.json';
 
 type Budgets = { testTimeout: number; hookTimeout: number };
+type FileBudget = { allowed: Budgets; errors: string[] };
 type Kind = 'test' | 'beforeAll' | 'beforeEach';
 type Site = { kind: Kind; label: string; timeout: number };
 type Allowance = { kind: Kind; timeout: number; count: number };
+const processTestFiles = new Set(processFiles);
 const byFile: Readonly<Record<string, readonly Allowance[]>> = allowances as Record<string, Allowance[]>;
 
 // Vitest does not expose the before-hook deadline separately from this cleanup metadata.
@@ -28,10 +31,18 @@ function* sites(suite: RunnerTestSuite, name: string): Generator<Site> {
   }
 }
 
-function fileBudgets(baseline: Budgets, before: Budgets, after: Budgets): Budgets {
-  const allowed = (key: keyof Budgets) =>
-    before[key] === baseline[key] && after[key] === processTimeout ? processTimeout : baseline[key];
-  return { testTimeout: allowed('testTimeout'), hookTimeout: allowed('hookTimeout') };
+function fileBudgets(name: string, baseline: Budgets, before: Budgets, after: Budgets): FileBudget {
+  const allowed = { ...baseline };
+  const errors: string[] = [];
+  for (const key of ['testTimeout', 'hookTimeout'] as const) {
+    if (after[key] === baseline[key]) continue;
+    if (before[key] === baseline[key] && after[key] === processTimeout && processTestFiles.has(name)) {
+      allowed[key] = processTimeout;
+    } else {
+      errors.push(`${name}: unauthorized file-scope ${key} ${after[key]} ms`);
+    }
+  }
+  return { allowed, errors };
 }
 
 export function deadlineCredits(name: string) {
@@ -62,11 +73,15 @@ function violations(name: string, file: RunnerTestFile, baseline: Budgets, allow
 
 export default class DeadlineRunner extends TestRunner {
   private baseline = this.budgets();
-  private readonly fileBudget = new Map<string, Budgets>();
+  private readonly fileBudget = new Map<string, FileBudget>();
 
   private budgets(): Budgets {
     const { testTimeout, hookTimeout } = this.config;
     return { testTimeout, hookTimeout };
+  }
+
+  private relativeName(filepath: string): string {
+    return path.relative(this.config.root, filepath).split(path.sep).join('/');
   }
 
   onBeforeCollect() {
@@ -78,7 +93,8 @@ export default class DeadlineRunner extends TestRunner {
     const before = this.budgets();
     const loaded = await super.importFile(filepath, source);
     if (source === 'collect') {
-      this.fileBudget.set(filepath, fileBudgets(this.baseline, before, this.budgets()));
+      const budget = fileBudgets(this.relativeName(filepath), this.baseline, before, this.budgets());
+      this.fileBudget.set(filepath, budget);
       // Mixed files declare their existing explicit process budgets at the end of the module.
       // Their suite callbacks collect later and keep the file's original defaults.
       if ((loaded as { keepDefaultDeadlines?: boolean } | undefined)?.keepDefaultDeadlines === true) {
@@ -90,8 +106,11 @@ export default class DeadlineRunner extends TestRunner {
 
   onCollected(files: RunnerTestFile[]) {
     for (const file of files) {
-      const name = path.relative(this.config.root, file.filepath).split(path.sep).join('/');
-      const errors = violations(name, file, this.baseline, this.fileBudget.get(file.filepath) ?? this.baseline);
+      const budget = this.fileBudget.get(file.filepath);
+      const errors = [
+        ...budget?.errors ?? [],
+        ...violations(this.relativeName(file.filepath), file, this.baseline, budget?.allowed ?? this.baseline),
+      ];
       if (errors.length === 0) continue;
       file.result = {
         state: 'fail',

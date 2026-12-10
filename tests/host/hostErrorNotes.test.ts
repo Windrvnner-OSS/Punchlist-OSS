@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { replaceFile } from '../../src/backend/temporaryFile.mjs';
+import { placeWithoutReplacing, replaceFile } from '../../src/backend/temporaryFile.mjs';
 import { inTouchWith, machineIdentity, startTrim, syncedFolders, teamFolders } from '../../src/host/platform';
 import { installErrorNotes, type ErrorNote } from '../../src/ports/errorNotes';
 
@@ -73,7 +73,7 @@ describe('the host keeps the error behind each fallback it takes', () => {
     const target = path.join(folder, 'saved.txt');
     const warned = vi.spyOn(process, 'emitWarning').mockImplementation(() => undefined);
     vi.spyOn(fs, 'rmSync').mockImplementation(() => { throw new Error('held by another program'); });
-    replaceFile(target, 'kept');
+    replaceFile(target, 'kept', { place: placeWithoutReplacing });
     expect(fs.readFileSync(target, 'utf8')).toBe('kept');
     expect(warned).toHaveBeenCalledWith(expect.objectContaining({ message: 'held by another program' }), {
       code: 'PUNCHLIST_WORKING_FILE_KEPT',
