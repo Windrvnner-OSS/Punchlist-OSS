@@ -1,5 +1,5 @@
 import type { MeaningIndexStatus } from '../domain/meaningSearch';
-import { fail, ok, resultError, type Result } from '../domain/result';
+import { fail, failureParts, ok, resultError, type Result } from '../domain/result';
 import { noted } from '../ports/errorNotes';
 import type { ChatDocumentRanking, DealDoc } from './agentKit';
 import type { DocRecord } from './documents';
@@ -32,9 +32,10 @@ export async function rankMeaning(
   if (!result.ok) {
     // A missing optional model uses the same keyword ranking as meaning search off (#2163).
     if (missingModel) {
-      if (!order.notedMissing?.has(result.error.message)) {
+      const { message } = failureParts(result.error);
+      if (!order.notedMissing?.has(message)) {
         noted(resultError(result.error), 'Document search used keyword ranking');
-        order.notedMissing?.add(result.error.message);
+        order.notedMissing?.add(message);
       }
       return ok(order.keyword());
     }
