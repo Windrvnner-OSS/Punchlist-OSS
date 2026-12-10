@@ -17,8 +17,6 @@ const ISO = z.string().min(20); // full ISO 8601 timestamp
 const YMD = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine(isRealDate, 'not a calendar date');
 const YMDorBlank = z.union([z.literal(''), YMD]);
 
-export { isRealDate };
-
 /** a ULID as an id carries it after its kind prefix: 26 characters of Crockford base32 */
 export const ULID = '[0-9A-HJKMNP-TV-Z]{26}';
 const id = (prefix: string) => z.string().regex(new RegExp(`^${prefix}_${ULID}$`));

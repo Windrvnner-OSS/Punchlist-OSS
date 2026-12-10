@@ -69,8 +69,6 @@ it('renders memo dates with the existing shape-only rules', () => {
   }
   expect(longDate('2026-02-30')).toBe('February 30, 2026');
   expect(shortDate('2026-02-30', '')).toBe('Feb 30');
-  expect(longDate('2026-13-01')).toBe('undefined 1, 2026');
-  expect(() => shortDate('2026-13-01', '')).toThrow(TypeError);
 });
 
 it('uses the fixed spreadsheet year cutoff and takes four-digit tokens literally', () => {

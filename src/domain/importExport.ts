@@ -6,11 +6,9 @@ import type { Question, QuestionStatus } from './model';
 import { localYmd } from './model';
 import { withoutAbsentMarkers } from './cite';
 import { numberParts } from './questionNumber';
-import { isRealDate } from './model';
+import { excelCellYear, formatYmd, isRealDate, monthNumber } from './dates';
 import { AI_LABEL, control } from '../control';
 import { oneLine } from './whitespace';
-
-import { excelCellYear, formatYmd, monthNumber } from './dates';
 
 export const IMPORT_FIELDS = [
   ['n', 'Number'],
@@ -347,13 +345,13 @@ export const sameText = (a: string, b: string) => {
 /** Two texts with the same words, differing at most in their spaces and line breaks. */
 export const sameWords = (a: string, b: string) => oneLine(a) === oneLine(b);
 
-const longDate = (iso: string) => iso.slice(0, 10); // UTC calendar date, written YYYY-MM-DD
+const utcCalendarDate = (iso: string) => iso.slice(0, 10); // UTC calendar date, written YYYY-MM-DD
 export const STATUS_LABEL: Record<QuestionStatus, string> = { open: 'Open', answered: 'Answered', closed: 'Closed' };
 
 export function responseOrigin(question: Question): string {
   const provenance = question.provenance;
   if (!provenance || !question.response) return '';
-  if (provenance.origin === 'ai') return `${AI_LABEL} draft, accepted on ${longDate(provenance.at)}`;
+  if (provenance.origin === 'ai') return `${AI_LABEL} draft, accepted on ${utcCalendarDate(provenance.at)}`;
   if (provenance.origin === 'chat') return 'From conversation';
   return '';
 }
