@@ -4,7 +4,6 @@ import { insideGate } from './scripts/gate-dir.mjs';
 import { excludedByEnv, isAiCheck, isLive, liveExclude, releaseTests, testInclude } from './scripts/vitest-files.mjs';
 import { RunningTestFiles } from './scripts/vitest-running-files.ts';
 import { TimedShards } from './scripts/vitest-shard.ts';
-import { waitedTestTimeout } from './tests/deadlines';
 // check:all sets this folder so the run leaves a machine-readable result (scripts/gate-compare.mjs)
 const gateDir = insideGate(process.env.PUNCHLIST_GATE_DIR);
 // These scale cases miss their existing deadlines when they share the CPU with other test files (#95).
@@ -19,9 +18,6 @@ const serialFiles = [
   'tests/host/localSocket.test.ts',
 ];
 export default defineConfig({ envDir: false, test: { environment: 'node',
-  // A hook that stops hosts or removes a real-disk profile waits like a test does, so it gets a test's deadline.
-  // The Windows job's cleanup after the program proof passed its tests, then ran past the 10 s default.
-  hookTimeout: waitedTestTimeout,
   ...(gateDir ? { cache: false, projects: [
     {
       extends: true,
