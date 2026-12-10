@@ -6,7 +6,7 @@ import {
 import { auditScale } from '../fixtures/auditScale';
 import { retrier } from '../../src/backend/retry';
 import { installErrorNotes, type ErrorNote } from '../../src/ports/errorNotes';
-import { errorChainText } from '../../src/domain/result';
+import { errorText } from '../../src/domain/result';
 
 describe('connector retry policy', () => {
   const now = Date.UTC(2026, 0, 1);
@@ -194,13 +194,13 @@ it('ends at revisited objects and does not read codes from primitive causes', ()
 });
 
 it('keeps primitive error text and defined terminal causes', () => {
-  expect(errorChainText('plain reason')).toBe('plain reason');
-  expect(errorChainText(new Error('outer', { cause: null }))).toBe('outer: null');
-  expect(errorChainText(new Error('outer', { cause: 'provider detail' }))).toBe('outer: provider detail');
+  expect(errorText('plain reason')).toBe('plain reason');
+  expect(errorText(new Error('outer', { cause: null }))).toBe('outer: null');
+  expect(errorText(new Error('outer', { cause: 'provider detail' }))).toBe('outer: provider detail');
 });
 
 it('keeps distinct error text in chain order', () => {
   const detail = new Error('provider detail');
   const inner = new Error('request failed', { cause: detail });
-  expect(errorChainText(new Error('request failed', { cause: inner }))).toBe('request failed: provider detail');
+  expect(errorText(new Error('request failed', { cause: inner }))).toBe('request failed: provider detail');
 });
