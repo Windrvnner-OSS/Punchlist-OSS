@@ -10,7 +10,6 @@
   {"file":"src/backend/agentFolderPass.ts","kind":"render","line":"why.error.message","count":1,"area":17},
   {"file":"src/backend/agentSearch.ts","kind":"render","line":"brief.error.message","count":1,"area":17},
   {"file":"src/backend/errorNotesToLog.ts","kind":"render","line":"kept.error.message","count":1,"area":2},
-  {"file":"src/backend/meaningRecords.ts","kind":"render","line":"result.error.message","count":1,"area":11},
   {"file":"src/backend/reportsKit.ts","kind":"render","line":"held.error.message","count":1,"area":16},
   {"file":"src/backend/reportsKit.ts","kind":"render","line":"notes.error.message","count":1,"area":16},
   {"file":"src/backend/stopped.ts","kind":"render","line":"result.error.cause","count":2,"area":10},
