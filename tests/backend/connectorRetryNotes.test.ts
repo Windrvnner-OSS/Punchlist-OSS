@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { afterEach, expect, it } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
 import { claudeService } from '../../src/backend/claude';
 import { cloudClaudeService } from '../../src/backend/cloudClaude';
 import { northService } from '../../src/backend/north';
@@ -110,3 +110,60 @@ it('redacts the credential in nested transport causes and aggregate members with
     expect(note.text).toContain(text);
   }
 }, 20_000);
+
+const renewingRoutes = [
+  {
+    provider: 'chatgpt', answer: planServer([]).fetch,
+    service: (key: ReturnType<typeof holder>, fetch: typeof globalThis.fetch) =>
+      openAiService({ base: address, key, models: MODELS, fetch, route: 'chatgpt' }),
+  },
+  {
+    provider: 'north', answer: northAnswer,
+    service: (token: ReturnType<typeof holder>, fetch: typeof globalThis.fetch) =>
+      northService({ address, token, models: MODELS, fetch }),
+  },
+];
+
+it.each(renewingRoutes)('$provider keeps the exact redacted 401 text after renewal', async (route) => {
+  installErrorNotes((note) => notes.push(note));
+  const key = tokenHolder({ token: credential, needed: () => key.set('replacement') });
+  let attempts = 0;
+  const service = route.service(key, async (...args) => {
+    if (++attempts === 1201) {
+      return new Response(`  Provider says token expired at diagnostic-1201 for ${credential}\n`, { status: 401 });
+    }
+    return route.answer(...args);
+  });
+  for (const prompt of auditScale((index) => `Question ${index}`)) {
+    expect(await service.complete({ model: 'fast', prompt })).toBe('ok');
+  }
+  expect(notes).toEqual([{
+    what: 'retrying a model request',
+    text: `${route.provider} (audit-fast): HTTP 401: credential refused: ` +
+      '  Provider says token expired at diagnostic-1201 for ***\n',
+  }]);
+}, 20_000);
+
+it.each(renewingRoutes)('$provider retries with the replacement while the 401 body is still open', async (route) => {
+  installErrorNotes((note) => notes.push(note));
+  const key = tokenHolder({ token: credential, needed: () => key.set('replacement') });
+  const body = new TransformStream<Uint8Array>();
+  const writer = body.writable.getWriter();
+  const credentials: (string | null)[] = [];
+  const service = route.service(key, async (url, init) => {
+    credentials.push(new Headers(init?.headers).get('authorization'));
+    if (credentials.length === 1) return new Response(body.readable, { status: 401 });
+    return route.answer(url, init);
+  });
+  const result = service.complete({ model: 'fast', prompt: 'Question' });
+  try {
+    await vi.waitFor(() => expect(credentials).toEqual([`Bearer ${credential}`, 'Bearer replacement']));
+    await expect(result).resolves.toBe('ok');
+  } finally {
+    await writer.write(new TextEncoder().encode('Provider says token expired at diagnostic-held'));
+    await writer.close();
+    await result;
+    await vi.waitFor(() => expect(notes).toHaveLength(1));
+  }
+  expect(notes[0].text).toContain('Provider says token expired at diagnostic-held');
+});
