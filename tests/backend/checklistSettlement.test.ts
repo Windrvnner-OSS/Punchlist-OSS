@@ -28,7 +28,7 @@ it('holds unavailable owners out of wide and packed reads', async () => {
 
   expect(hold.mock.calls).toEqual([[heldWide, 'Wide source unavailable'], [heldPacked, 'Packed source unavailable']]);
   expect.soft(readWide).toHaveBeenCalledExactlyOnceWith([wide], own, true);
-  expect.soft(settle).toHaveBeenCalledExactlyOnceWith([packed], packedSources, false, own, undefined);
+  expect.soft(settle).toHaveBeenCalledExactlyOnceWith([packed], packedSources, false, own, undefined, true);
 });
 
 it('settles wide owners before packed owners even when the packed row comes first', async () => {

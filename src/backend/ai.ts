@@ -4082,12 +4082,13 @@ export function nodeAi(o: AiOptions) {
     });
     const settle = async (
       items: ChecklistItem[], docs: DocRecord[], last: boolean, own?: ChosenRecords,
-      extra?: CandidateCompanions,
+      extra?: CandidateCompanions, requireComplete = true,
     ): Promise<ChecklistItem[]> => {
       const pooled = withChecklistCompanions(items, docs, extra);
-      const seen = own ? await acceptOwn(own, await readOwnGroup({ items: pooled, docs }, own, readFor,
-        (part, using, earlier) => settleReplies(part, using, true, own, earlier)))
+      const seen = own ? await readOwnGroup({ items: pooled, docs }, own, readFor,
+        (part, using, earlier) => settleReplies(part, using, true, own, earlier), requireComplete)
         : await settleReplies(pooled, docs, true);
+      if (own && requireComplete) await acceptOwn(own, seen);
       return foldChecklistReplies(pooled, seen, (it, reply) => settleReply(it, reply, last), extra);
     };
     const wideOwn = (it: ChecklistItem, own: ChosenRecords) => isWideOwn(it, own, width);
@@ -4096,11 +4097,12 @@ export function nodeAi(o: AiOptions) {
     const acceptOwn = (own: ChosenRecords, verdicts: Map<string, Seen>) =>
       recheckOwnEvidence(o.docs.confirmPresent, missingSource, dealId, own, verdicts);
     const readWideOwn = async (
-      items: ChecklistItem[], own: ChosenRecords, read: Parameters<typeof readOwnChain>[5], explicit = true,
+      items: ChecklistItem[], own: ChosenRecords, read: Parameters<typeof readOwnChain>[5],
+      requireComplete = true,
     ) => {
       const seen = await readOwnChain(
-        items, own, width, checkDrafts, readFor, read, explicit, dealId);
-      return explicit ? acceptOwn(own, seen) : seen;
+        items, own, width, checkDrafts, readFor, read, requireComplete, dealId);
+      return requireComplete ? acceptOwn(own, seen) : seen;
     };
     const baselineIds = (it: ChecklistItem) => {
       const line = prior.get(it.id);
@@ -4143,8 +4145,8 @@ export function nodeAi(o: AiOptions) {
       width,
       settleReply,
       settle,
-      readWide: (items, own, explicit) => readWideOwn(items, own, (part, docs, earlier, batch) =>
-        settleReplies(part, docs, true, explicit ? own : undefined, earlier, batch), explicit),
+      readWide: (items, own, requireComplete) => readWideOwn(items, own, (part, docs, earlier, batch) =>
+        settleReplies(part, docs, true, requireComplete ? own : undefined, earlier, batch), requireComplete),
     });
     const rejected = new Set<string>();
     const keep = makeChecklistKeep({

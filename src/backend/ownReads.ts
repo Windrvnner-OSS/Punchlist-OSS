@@ -229,7 +229,7 @@ function collectOwnBatch(
 export async function readOwnChain(
   items: ChecklistItem[], own: ChosenRecords, width: number, clean: Map<string, DocRecord>,
   readFor: Map<string, Set<string>>,
-  read: OwnReader, explicit = true, dealId = '',
+  read: OwnReader, requireComplete = true, dealId = '',
 ) {
   const sent = new Map(items.map(({ id }) => [id, new Set<string>()]));
   const seen = new Map<string, Seen>();
@@ -237,7 +237,7 @@ export async function readOwnChain(
     if (checklistRefusal()) break;
     for (const { id } of batch.items) readFor.delete(id);
     await readOwnParts(batch, read, readFor, seen, sent);
-    if (!explicit) continue;
+    if (!requireComplete) continue;
     for (const { id } of batch.items) {
       const missing = batch.docs.filter((doc) => !sent.get(id)?.has(doc.docId));
       if (!missing.length) continue;
@@ -258,6 +258,7 @@ function incompleteOwnLook(previous: Seen | undefined, missing: DocRecord[]): Se
 /** #417: A refusal can split even a group that fit the configured width. */
 export async function readOwnGroup(
   batch: OwnGroup, own: ChosenRecords, readFor: Map<string, Set<string>>, read: OwnReader,
+  requireComplete = true,
 ) {
   const sent = new Map(batch.items.map(({ id }) => [id, new Set<string>()]));
   const seen = new Map<string, Seen>();
@@ -265,6 +266,7 @@ export async function readOwnGroup(
   await readOwnParts(batch, read, readFor, seen, sent);
   for (const [id, docs] of sent) {
     readFor.set(id, docs);
+    if (!requireComplete) continue;
     const missing = own.get(id)?.filter(({ docId }) => !docs.has(docId)) ?? [];
     const reply = seen.get(id);
     if (!missing.length || (reply?.kind === 'weak' && reply.reason)) continue;

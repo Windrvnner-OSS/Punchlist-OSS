@@ -125,29 +125,29 @@ type SettleOwnDependencies = {
   heldOwn: ReadonlyMap<string, string>;
   hold: (it: ChecklistItem, why?: string) => Promise<void>;
   width: number;
-  readWide: (items: ChecklistItem[], own: ChosenRecords, explicit: boolean) => Promise<Map<string, Seen>>;
+  readWide: (items: ChecklistItem[], own: ChosenRecords, requireComplete: boolean) => Promise<Map<string, Seen>>;
   settleReply: SettleReply;
   settle: (items: ChecklistItem[], docs: DocRecord[], last: boolean, own?: ChosenRecords,
-    extra?: CandidateCompanions) => Promise<ChecklistItem[]>;
+    extra?: CandidateCompanions, requireComplete?: boolean) => Promise<ChecklistItem[]>;
 };
 
 /** Settle wide owners before packed reads and return the rows that still need search. */
 export function makeSettleOwn({
   heldOwn, hold, width, readWide, settleReply, settle,
 }: SettleOwnDependencies): LegacySettleOwn {
-  return async (items, own, last, explicit = true, extra) => {
+  return async (items, own, last, requireComplete = true, extra) => {
     const back: ChecklistItem[] = [];
     for (const it of items.filter(({ id }) => heldOwn.has(id))) {
       await hold(it, heldOwn.get(it.id));
     }
     items = items.filter(({ id }) => !heldOwn.has(id));
     const wide = items.filter((it) => isWideOwn(it, own, width));
-    const wideReplies = await readWide(wide, own, explicit);
+    const wideReplies = await readWide(wide, own, requireComplete);
     for (const it of wide) {
       if (await settleReply(it, wideReplies.get(it.id) ?? weakOne, last)) back.push(it);
     }
     for (const { items: part, docs } of packOwn(items.filter((it) => own.has(it.id)), own, width)) {
-      back.push(...await settle(part, docs, last, explicit ? own : undefined, extra));
+      back.push(...await settle(part, docs, last, requireComplete ? own : undefined, extra, requireComplete));
     }
     return back;
   };
