@@ -1,0 +1,52 @@
+// @vitest-environment node
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { expect, it, vi } from 'vitest';
+import { libreOfficeConverter } from '../../src/backend/libreOfficeConverter';
+import * as officeProcess from '../../src/backend/officeProcess';
+import { processTimeout } from '../deadlines';
+import { observeImmediateTurns } from './immediateTurns';
+
+it('paces LibreOffice CSV output while preserving dates and line breaks (#444)', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'punchlist-office-csv-'));
+  const input = path.join(dir, 'ledger.xlsx');
+  const output = 'in-Ledger.csv';
+  const row = [
+    '11/02/2026', '"11/02/2026"', '"Senior term loan\r\nDrawdown"', '00125000', '"USD"', '"Facility A"',
+    '"Treasury"', '"Approved"', '"Accrued interest"', '"Fixed"', '4.25', '"New York"', '"Quarterly"',
+    '"Current"', '"Secured"', '03/14/2028', '"Principal"', '"Reconciled"', '"Complete"', '"North America"',
+  ].join(',');
+  const csv = '\uFEFF' + (row + '\r\n').repeat(85_000);
+  fs.writeFileSync(input, '');
+  const callTurns = observeImmediateTurns(10);
+  // Stand in only for the external process, leaving staging, reading and parsing in the converter.
+  const run = vi.spyOn(officeProcess, 'run').mockImplementation(async (_command, args) => {
+    const outDir = args[args.indexOf('--outdir') + 1];
+    fs.mkdirSync(outDir);
+    fs.writeFileSync(path.join(outDir, output), csv);
+  });
+  // Also isolate parsing from async file I/O. Older sync readers still use the call's observer.
+  let parseTurns: ReturnType<typeof observeImmediateTurns> | undefined;
+  const readFile = fs.promises.readFile;
+  const reading = vi.spyOn(fs.promises, 'readFile').mockImplementation(async (file, options) => {
+    const content = await readFile(file, options);
+    if (typeof file === 'string' && path.basename(file) === output) parseTurns = observeImmediateTurns(10);
+    return content;
+  });
+  try {
+    const converter = libreOfficeConverter({ soffice: 'stand-in', profile: path.join(dir, 'lo') });
+    const sheets = await converter.sheets!(input, false, false, true);
+    expect((parseTurns ?? callTurns).count()).toBeGreaterThanOrEqual(10);
+    expect(sheets.map(({ name }) => name)).toEqual(['Ledger']);
+    const grid = sheets[0].grid;
+    expect(grid).toHaveLength(85_000);
+    expect(grid.at(-1)).toHaveLength(20);
+    expect(grid.at(-1)?.slice(0, 4)).toEqual(['2026-11-02', '11/02/2026', 'Senior term loan\r\nDrawdown', '00125000']);
+  } finally {
+    reading.mockRestore();
+    run.mockRestore();
+    await Promise.all([callTurns.done, parseTurns?.done]);
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+}, processTimeout);
