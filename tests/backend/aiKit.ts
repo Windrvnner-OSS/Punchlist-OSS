@@ -1,4 +1,3 @@
-import { Mem } from '../adapters/memRepo';
 import path from 'node:path';
 import { expect, vi } from 'vitest';
 import { nodeAi, type AiDocs, type AiOptions, type Checklist } from '../../src/backend/ai';
@@ -9,7 +8,7 @@ import { StoreKeeper, fromStoreName } from '../../src/backend/storeKeeper';
 import type { WordIndex } from '../../src/backend/wordIndex';
 import { Finding } from '../../src/domain/model';
 import type { Repository } from '../../src/ports';
-import { memRepo, type MemRepo } from '../adapters/memRepo';
+import { Mem, memRepo, type MemRepo } from '../adapters/memRepo';
 import { paths as roomPaths } from './fixtures/relecloudRoom';
 import { agentReads, isAgentAsk, itemsIn, LISTED_ID, OK, type Flags } from './reviewKit';
 
@@ -47,8 +46,6 @@ vi.mock('../../src/control', async (original) => {
   };
   return { ...actual, control: { ...actual.control, limits, timings, memo, search } };
 });
-
-export { Mem };
 
 export const doc = (number: number, name: string, extra: Partial<DocRecord> = {}): DocRecord => ({
   docId: `doc_${String(number).padStart(24, '0')}`,

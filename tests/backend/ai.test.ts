@@ -2,7 +2,7 @@
 import { MemoryFailures } from '../adapters/failures';
 import { expectFencedEvidence, fenced, fencedPattern } from './fence';
 import {
-  ask, bare, BARE, clock, deal, describing, doc, FA, IM, isFirstTurn, isTurn, Mem, MINUTES, MODEL, OTHER,
+  ask, bare, BARE, clock, deal, describing, doc, FA, IM, isFirstTurn, isTurn, MINUTES, MODEL, OTHER,
   readOrder, searchFor, searching, searchRoomFiller, sentNames, setup, SIDE, TS, val, type Call,
   flagIds, fixtureQuote, quoted, LOCKUP, LOCKUP_FLAG, numOf, tag, TWELVE, twelve,
   findingsWith, longFindingDetail as long, fittingFindingBody as fits, lockupChecklist as one, storedFindings,
@@ -16,7 +16,7 @@ import { processTimeout } from '../deadlines';
 import type { UsageRun as UsageEntry } from '../../src/ports/usage';
 import { StandInService, type ConverseInput } from '../../src/backend/service';
 import { StoreKeeper, fromStoreName } from '../../src/backend/storeKeeper';
-import { memRepo, refuse, quota } from '../adapters/memRepo';
+import { Mem, memRepo, refuse, quota } from '../adapters/memRepo';
 import type { Repository } from '../../src/ports';
 import { WORKSTREAMS } from '../../src/domain/model';
 import { memoContent } from '../../src/domain/memo';
