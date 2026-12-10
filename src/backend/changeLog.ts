@@ -20,6 +20,7 @@
  */
 import { sameContent } from '../domain/versions';
 import type { AuditEntry, RecordKind } from '../domain/model';
+import { ChangeLogAttention } from './changeLogAttention';
 import { DraftFold } from './changeLogDrafts';
 import { basesForBesideWrite } from './changeLogBases';
 import {
@@ -73,6 +74,7 @@ export class Combined {
   private sortedFamilyLinks = new Map<string, string[]>();
   private audits = new Map<string, AuditKept[]>();
   private cache = new Map<string, RecState>();
+  private readonly changedAttention = new ChangeLogAttention();
   readonly pcs = new Map<string, { label: string; by: string; lastChangeAt: string; stamp: string }>();
   /** lines held back until every version they name has been taken in, with the versions each still waits for */
   private held = new Map<string, HeldLine>();
@@ -247,7 +249,10 @@ export class Combined {
       if (this.byRec.has(tombstone)) touched.add(tombstone);
     }
     // a version that arrives after one based on it (or after its retraction) changes that record too
-    for (const key of touched) this.cache.delete(key);
+    for (const key of touched) {
+      this.cache.delete(key);
+      this.changedAttention.changed(key, this.byRec.get(key)?.length ?? 0);
+    }
     return [...touched];
   }
 
@@ -263,6 +268,7 @@ export class Combined {
     for (const base of r.base) if (!this.vers.has(base)) this.awaited.add(base);
     this.vers.set(r.ver, version);
     const versions = this.byRec.get(key) ?? [];
+    if (!versions.length) this.changedAttention.firstVersion(key);
     versions.push(version);
     this.byRec.set(key, versions);
     touched.add(key);
@@ -511,15 +517,7 @@ export class Combined {
   }
   /** Records with versions nobody has chosen between. */
   attention(): { clashes: RecState[] } {
-    const clashes: RecState[] = [];
-    for (const [key, history] of this.byRec) {
-      // One saved version cannot have competing heads.
-      if (history.length < 2) continue;
-      const slash = key.indexOf('/');
-      const recState = this.state(key.slice(0, slash) as RecordKind, key.slice(slash + 1));
-      if (recState.heads.length > 1) clashes.push(recState);
-    }
-    return { clashes };
+    return { clashes: this.changedAttention.current((kind, id) => this.state(kind, id)) };
   }
   dealsOf(kind: string, id: string): string[] {
     if (kind === 'deal') return [id];

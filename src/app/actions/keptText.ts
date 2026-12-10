@@ -23,8 +23,11 @@ const keptOf = (value: unknown): Kept | undefined =>
  * and a lookup never reaches an inherited property such as `constructor`.
  */
 function keptMap(stored: unknown): KeptMap {
-  const entries = stored && typeof stored === 'object' && !Array.isArray(stored) ? Object.entries(stored) : [];
-  return Object.assign(Object.create(null) as KeptMap, Object.fromEntries(entries));
+  const map = Object.create(null) as KeptMap;
+  if (!stored || typeof stored !== 'object' || Array.isArray(stored)) return map;
+  const source = stored as KeptMap;
+  for (const key of Object.keys(source)) map[key] = source[key];
+  return map;
 }
 
 /** The revision of a record this host has loaded, or null when it is not loaded (or is gone). */

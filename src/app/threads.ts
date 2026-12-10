@@ -19,7 +19,14 @@ export const answerText = (message: Message) =>
   withoutMarkers(withoutFindingLinks(message.text), message.sources?.length ?? 0);
 
 /** The texts of a conversation's answers as they leave it, which a suggested question's response may already be. */
-export const answeredTexts = (list: readonly Message[]) => new Set(list.map(answerText));
+export function answeredTexts(list: readonly Message[]) {
+  const texts = new Set(list.map(answerText));
+  // The CLI can use a finished answer as returned by ask, including its citation markers (#1120, #1739).
+  for (const message of list) {
+    if (message.role === 'ai' && message.state === 'done') texts.add(message.text);
+  }
+  return texts;
+}
 
 /** The id given to the stand-in answer of a question whose answer never arrived (see `paired`). */
 export const unanswered = (questionId: string) => `${questionId}~unanswered`;

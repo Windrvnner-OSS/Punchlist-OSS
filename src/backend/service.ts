@@ -133,8 +133,6 @@ export class StandInService implements ModelService {
    */
   reports?: (input: StandInInput) => string | Promise<string>;
   private n = 0;
-  /** the conversation whose turn `converse` is handing to `complete` */
-  private turnOf?: string;
   constructor(
     public script: (input: StandInInput) => string | Promise<string> = () => '',
     public who = 'adoe',
@@ -155,13 +153,16 @@ export class StandInService implements ModelService {
   async models() { return this.offered; }
   /** set to make the stand-in report token counts for a call, as a connector reports what its service returned */
   usageOf?: (input: CompleteInput) => TokenUse;
-  async complete(input: CompleteInput, report?: ReportUse, recordPromptChars?: (chars: number) => void) {
+  async complete(
+    { conversation, ...input }: CompleteInput & { conversation?: string },
+    report?: ReportUse,
+    recordPromptChars?: (chars: number) => void,
+  ) {
     this.calls.push(input);
     if (this.usageOf) report?.(this.usageOf(input));
     const files = (input.files ?? []).map((id) => { const f = this.files.get(id); if (!f) throw new Error(`no such file in the store: ${id}`); return { id, name: f.name, text: new TextDecoder().decode(f.bytes) }; });
     const { prompt } = withJoinedShared(input, recordPromptChars);
-    const shown: StandInInput = { ...input, prompt, files, ...(this.turnOf ? { conversation: this.turnOf } : {}) };
-    this.turnOf = undefined;
+    const shown: StandInInput = { ...input, prompt, files, ...(conversation ? { conversation } : {}) };
     if (isReportAsk(prompt)) return this.reports ? this.reports(shown) : NO_REPORTS;
     return this.script(shown);
   }
@@ -185,14 +186,11 @@ export class StandInService implements ModelService {
     if (!c || !id) { id = `conv_${this.conversations.size + 1}`; c = { ...(input.system ? { system: input.system } : {}), said: [] }; this.conversations.set(id, c); }
     const prompt = [...(input.results ?? []).map((r) => r.text), input.prompt].filter(Boolean).join('\n\n');
     const system = c.system ? { system: c.system } : {};
-    const asked = { model: input.model, ...system, prompt, ...(input.files ? { files: input.files } : {}) };
-    this.turnOf = id;
-    let text: string;
-    try {
-      text = await this.complete(asked, report);
-    } finally {
-      this.turnOf = undefined;
-    }
+    // Keep the identity on this call while the host waits for its credential between converse and complete.
+    const asked = {
+      model: input.model, ...system, prompt, conversation: id, ...(input.files ? { files: input.files } : {}),
+    };
+    const text = await this.complete(asked, report);
     c.said.push(prompt, text);
     const tokens = Math.round([c.system ?? '', ...c.said].join('').length * this.tokensPerChar);
     // the script answers in text: with tools, a reply naming one ({"tool": …}) is that tool called, and an answer ({"text": …}) is "answer" called

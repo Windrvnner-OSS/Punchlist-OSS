@@ -5430,7 +5430,7 @@ export function nodeAi(o: AiOptions) {
     if (mine.get(dealId) !== next) return;
     // a stop that came while this PC was joining left nothing to leave then (`leaveRound`): leave now
     if (ownership.stopped(R.def.id)) { await leaveRound(dealId, R.def.id); return; }
-    const timer = withoutSignInRequest(() => setInterval(() => void tick(dealId), T.watch));
+    const timer = withoutSignInRequest(() => setInterval(() => tick(dealId), T.watch));
     (timer as { unref?: () => void }).unref?.();
     next.timer = timer;
   }
