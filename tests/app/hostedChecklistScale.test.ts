@@ -2,7 +2,6 @@
 import { expect, it } from 'vitest';
 import { portfolioQuestions } from '../fixtures/portfolioQuestions';
 import { actionData, checklistHost, generalId } from './hostedChecklistFixture';
-import { waitedTestTimeout } from '../deadlines';
 
 type Preview = { preview: string; items: { total: number; pages: number } };
 type Applied = { undo: { handle: string } };
@@ -40,4 +39,4 @@ it('applies and undoes a 2,376-item checklist used by 101 deals', async () => {
   expect(undone.reverted.records).toHaveLength(239876);
   expect(app.store.get().firmList[generalId]).toBeUndefined();
   expect(Object.values(app.store.get().items).filter((item) => !item.off)).toHaveLength(0);
-}, waitedTestTimeout * 3);
+}, 240_000);

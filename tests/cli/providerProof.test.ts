@@ -7,7 +7,6 @@ import { providerProof } from './providerProofHarness';
 import { claudeProofServer, PDF, QUESTION } from './providerProofReplies';
 import { accountProofServer } from './providerProofAccount';
 import { noted } from '../../src/ports/errorNotes';
-import { waitedTestTimeout } from '../deadlines';
 
 test('built Claude CLI signs in through Models with the API key and version', async () => {
   const api = fakeApi();
@@ -22,7 +21,7 @@ test('built Claude CLI signs in through Models with the API key and version', as
   expect(new URL(seen[0].url).pathname).toBe('/v1/models');
   expect(seen[0].headers.get('authorization')).toBe('Bearer fixture-key');
   expect(seen[0].headers.get('anthropic-version')).toBe('2026-10-21');
-}, waitedTestTimeout);
+}, 30_000);
 
 async function prepareDeal(run: (argv: string[]) => Promise<string>, home: string) {
   await mkdir(path.join(home, 'team'));
@@ -92,7 +91,7 @@ test.each(claudeProviders)('built %s CLI returns a cited answer from a PDF', asy
   expect(inference).toMatchObject({ anthropic_version: version });
   expect(inference).not.toHaveProperty('model');
   expect(JSON.stringify(inference)).toContain('"media_type":"application/pdf"');
-}, waitedTestTimeout);
+}, 30_000);
 
 test('built ChatGPT account CLI exchanges a callback, refreshes, and reads a cited SSE reply', async () => {
   const account = accountProofServer();
@@ -133,7 +132,7 @@ test('built ChatGPT account CLI exchanges a callback, refreshes, and reads a cit
   expect(requests.at(-1)?.body.input).toContainEqual(expect.objectContaining({
     content: expect.arrayContaining([expect.objectContaining({ type: 'input_file', file_data: inline })]),
   }));
-}, waitedTestTimeout);
+}, 30_000);
 
 test.each(claudeProviders)('built %s CLI classifies inference failures', async (provider) => {
   const api = claudeProofServer(provider);
@@ -184,7 +183,7 @@ test.each(claudeProviders)('built %s CLI classifies inference failures', async (
     const retry = api.attempts[1];
     expect(retry.auth).toBe(provider === 'vertex' ? 'replacement-key' : 'Bearer replacement-key');
   });
-}, waitedTestTimeout);
+}, 60_000);
 
 test('the provider harness does not follow a redirect even to another loopback path', async () => {
   const requests: string[] = [];
@@ -197,4 +196,4 @@ test('the provider harness does not follow a redirect even to another loopback p
   });
   expect(requests.length).toBeGreaterThan(0);
   expect(new Set(requests)).toEqual(new Set(['/v1/models']));
-}, waitedTestTimeout);
+}, 30_000);

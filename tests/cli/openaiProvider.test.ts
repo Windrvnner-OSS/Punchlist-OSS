@@ -6,7 +6,6 @@ import { pdf } from '../backend/docsKit';
 import { openAiStandIn } from '../backend/openaiStandIn';
 import { goodReply, retrySettings, runProviderFailures } from './providerFailures';
 import { providerHarness } from './providerHarness';
-import { waitedTestTimeout } from '../deadlines';
 
 const quote = 'The approved reserve is 731 units.';
 const filename = 'Reserve.pdf';
@@ -70,7 +69,7 @@ test.each(cases)('$provider $api answers with the document and the configured ro
   } finally {
     await server.close();
   }
-}, waitedTestTimeout);
+}, 90_000);
 
 test.each(cases)('$provider $api handles connector and reply failures through the CLI', async (route) => {
   const replies: ('empty' | 'cutoff')[] = [];
@@ -103,4 +102,4 @@ test.each(cases)('$provider $api handles connector and reply failures through th
   } finally {
     await server.close();
   }
-}, waitedTestTimeout);
+}, 90_000);
