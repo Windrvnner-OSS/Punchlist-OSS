@@ -1,7 +1,7 @@
 /** Preview and apply a Q&A import: the preview writes nothing, the apply reports what it did (#1627). */
 import { z } from 'zod';
 import { sortUnreadImportCells } from '../../domain/importExport';
-import { sha256Hex } from '../../domain/checklist';
+import { sha256 } from '../../domain/sha256';
 import { defineAction } from '../action';
 import { prepareGuardedCommand } from '../actionConfirmation';
 import { sameConfirmationValue } from '../confirmationValues';
@@ -82,7 +82,7 @@ function previewIdOf(input: Pick<Input, 'dealId' | 'rows' | 'skippedRows' | 'ans
   const content = { rows: sent, skippedRows: kept, answerResponded: answer, accepted: chosen };
   const parsed = reviewedContent.safeParse(content);
   const { rows, skippedRows = [], answerResponded = false, accepted = [] } = parsed.success ? parsed.data : content;
-  return sha256Hex(JSON.stringify([dealId, rows, skippedRows, answerResponded, accepted]));
+  return sha256(JSON.stringify([dealId, rows, skippedRows, answerResponded, accepted]));
 }
 
 function reviewedRows(input: Input, read?: PathRead) {
