@@ -1,5 +1,5 @@
 import { samePerson } from '../../domain/names';
-import { fail, rejected } from '../../domain/result';
+import { fail, failureParts, rejected } from '../../domain/result';
 import { carryPublishedUpload } from '../attachments';
 import { defineAction } from '../action';
 import { filesDealOf, scopeValid } from '../conversationScope';
@@ -33,7 +33,10 @@ export const AttachChatFile = defineAction({
       return fail(rejected(`${context} because this conversation is unavailable`));
     }
     const result = await settled(() => store.services.docs.attach(dealId, file.value, { requireReadable: true }));
-    if (!result.ok) return fail({ ...result.error, message: `${context}: ${result.error.message}` });
+    if (!result.ok) {
+      const { message } = failureParts(result.error);
+      return fail({ ...result.error, message: `${context}: ${message}` });
+    }
     carryPublishedUpload(store, dealId);
     store.touchCached();
     return result;

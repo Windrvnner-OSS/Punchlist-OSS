@@ -20,7 +20,7 @@ test('North answers with a citation from the processed native file, not inline d
       if (!file) return '{"text":"No file","sources":[]}';
       const quote = Buffer.from(file.bytes).toString().match(/Td \(([^)]+)\) Tj/)?.[1];
       const doc = file.filename.split('__')[0];
-      return JSON.stringify({ text: `${quote} [1]`, sources: [{ doc, page: 1, quote }] });
+      return JSON.stringify({ text: `${quote} [^1]`, sources: [{ doc, page: 1, quote }] });
     },
   });
   try {

@@ -7,7 +7,7 @@ import { startupFailure } from './startupFailure';
 import { validateKey } from '../backend/keyCheck';
 import { tokenHolder } from '../backend/signInToken';
 import { assertControl, control } from '../control';
-import { errorChainText, failedWith, ok, resultValue, unavailable } from '../domain/result';
+import { errorText, failedWith, ok, resultValue, unavailable } from '../domain/result';
 import { catalogJson, createCatalogPeer, type Request } from './catalogPeer';
 import { fileSession, type SessionStore } from './chatgptSession';
 import { takeTurn } from './oauth';
@@ -216,7 +216,7 @@ function ownLifecycle() {
 function sendHello(local: Hello, log: HostEventLog) {
   if (!process.connected) return;
   process.send?.(local, (error) => {
-    if (error) log.event('helloNotSent', { cause: errorChainText(error) });
+    if (error) log.event('helloNotSent', { cause: errorText(error) });
   });
 }
 

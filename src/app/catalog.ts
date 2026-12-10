@@ -1,6 +1,6 @@
-import { z } from 'zod';
-
 /** Everything a caller can ask the app to do: the commands that change records and the actions that return data. */
+import { CitedValue } from '../domain/citedValue';
+import { z } from 'zod';
 import type { Action } from './action';
 import { HostedQaApplyInput, HostedQaPreviewInput } from './actions/qaImport';
 import { ACTIONS } from './actions/all';
@@ -42,7 +42,7 @@ const internalFields: Record<string, string[]> = {
 };
 
 const replacement = z.strictObject({
-  over: z.string().describe('The saved response before the edit'),
+  over: CitedValue.describe('The saved response before the edit'),
   typed: z.string().describe('The exact response text to replace'),
 }).optional().describe('The saved base and typed response when replacing a response');
 
@@ -124,7 +124,9 @@ export function describeCatalog(): CatalogDescription[] {
     // #1739: The host presents the conflict alternatives before accepting a selection.
     const confirms = entry.confirms || name === 'ResolveConflict';
     const commandOutput = name === 'RemoveIssuesList'
-      ? z.object({ kind: z.literal('command'), opId: z.string(), unchanged: z.boolean().optional() })
+      ? z.object({
+        kind: z.literal('command'), opId: z.string(), unchanged: z.boolean().optional(), message: z.string().optional(),
+      })
       : undefined;
     const output = commandOutput ?? (entry.kind === 'action' && 'output' in entry ? entry.output : undefined);
     return [{ name, kind, description, confirms, mcp: mcpEnabled(name), inputSchema: schema,

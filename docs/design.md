@@ -18,6 +18,7 @@ A terminal and a script use the same command names, inputs and defaults.
 - Command help lists the real actions, required fields and refusals.
 - Results keep document and record wording verbatim.
 - `open` remembers a deal for later invocations. `--deal` selects a deal for the current command only.
+  A failed read of the saved choice reports the cause and leaves the record untouched.
 - A numbered deal never silently points at a different record. If a name is ambiguous, the command returns the
   matches and their identifiers.
 - A paginated read says how much is available and accepts `--page`.
@@ -27,7 +28,7 @@ A terminal and a script use the same command names, inputs and defaults.
   record ID or conflicting versions.
 - Exit status: `0` success, `1` refusal or failure, `2` invalid usage, `3` approval required.
 - Streams: results, and every `--format json` envelope, go to stdout. Failures and refusals in text, and
-  progress lines go to stderr.
+  progress lines go to stderr. Failures reading or saving the local deal records keep the cause in both formats.
 - A command asks a question (a confirmation, a typed deal name) only when stdin is a terminal and a terminal can show
   it: on stderr, or on stdout when only that is a terminal. Otherwise it prints the receipt and exits `3`; deleting a
   deal, which needs the question, is refused.
@@ -58,8 +59,13 @@ The CLI sends the arguments or file contents you submit to the host.
 `--base <rev>` makes a write notice if a record, including a deal, changed after you read it.
 
 `edit findings` takes only the fields to change. The CLI reads the finding and fills in the rest. Its
-`--base <JSON>` takes a snapshot with `title`, `workstream` and `body` instead of a revision. The host keeps
-changes to untouched fields and refuses conflicting changes to the same field.
+`--base <JSON>` takes a snapshot with `title`, `workstream`, `body` and, for edits with numeric citations, the
+observed `sources` instead of a revision. The host keeps changes to untouched fields and refuses conflicts.
+Use `--body '["A [^1]"]'` for literal text or `--body '[["A",{"cite":1}]]'` for one annotated paragraph.
+The flat array `["A",{"cite":1}]` is two body items, not one paragraph, and a standalone citation object is invalid.
+
+Question JSON keeps the pieces and sources of its response and draft. Typed responses are plain text. Q&A log
+exports and workbook cells omit attached citations and retain literal brackets.
 
 An action that needs approval first describes what would change and returns a receipt. A separate
 `--approve <receipt>` call approves it. Deleting a deal also requires typing the deal name exactly. An approval
@@ -110,6 +116,9 @@ A firm holds many checklist lists: one General list, and one list for each struc
 `import items` and `export items` work on one list, chosen by `--layer` and, outside General, `--name`. A deal can
 get items from the General list and from one matching list in each other layer, so from up to four lists. `edit deals`
 sets the matching names with `--product`, `--sector` and `--technology`.
+
+If a checklist review request throws, the preview reports the first thrown failure. The review waits for the other
+requests and records their failures in the failure log.
 
 ## Deal memory
 

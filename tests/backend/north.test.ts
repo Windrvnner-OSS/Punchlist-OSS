@@ -1,7 +1,7 @@
 // @vitest-environment node
 // The North connector against the stand-in North server (tests/backend/northStandIn.ts), which follows North's
 // published API reference. Real North is never reached from here.
-import { describe, it, expect, afterEach } from 'vitest';
+import { describe, it, expect, afterEach, vi } from 'vitest';
 import { northService, latinName } from '../../src/backend/north';
 import { tokenHolder } from '../../src/backend/signInToken';
 import { StoreKeeper } from '../../src/backend/storeKeeper';
@@ -12,6 +12,9 @@ import { Mem } from './reviewKit';
 import type { Converter } from '../../src/backend/convert';
 import { modelService } from '../../src/backend/model';
 import { commentWorkbook } from './fixtures/commentWorkbook';
+import { processTimeout } from '../deadlines';
+
+vi.setConfig({ testTimeout: processTimeout });
 
 const TIERS = { fast: 'model-fast', standard: 'model-standard', thorough: 'model-thorough' };
 const text = (s: string) => new TextEncoder().encode(s);

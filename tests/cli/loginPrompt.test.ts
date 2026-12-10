@@ -38,3 +38,31 @@ test.each(['text', 'json'])('login redacts a key echoed in secondary validation 
   expect(output).toContain('Provider echoed');
   expect(output).not.toContain(secret);
 });
+
+test.each(['text', 'json'])('login redacts a callback echoed in nested failure details in %s', async (format) => {
+  const address = 'http://127.0.0.1/callback?code=fixture-private&state=fixture-state';
+  const { go, out, err } = setup({
+    stdin: `${address}\n`,
+    reply({ input }) {
+      if (!input || typeof input !== 'object' || !('callback' in input)) return undefined;
+      return {
+        ok: false,
+        error: {
+          kind: 'rejected', message: 'Sign-in refused', reason: 'ambiguous',
+          matches: [
+            { id: 'fixture', name: `Provider echoed ${address}` },
+            { id: 'code', name: 'Code fixture-private' },
+            { id: 'state', name: 'State fixture-state' },
+          ],
+        },
+      };
+    },
+  });
+  expect(await go('login', '--callback', '--format', format)).toBe(1);
+  const output = [...out, ...err].join('');
+  expect(output).toContain('Provider echoed ***');
+  expect(output).toContain('Code ***');
+  expect(output).toContain('State ***');
+  expect(output).not.toContain('fixture-private');
+  expect(output).not.toContain('fixture-state');
+});

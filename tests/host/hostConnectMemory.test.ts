@@ -6,12 +6,15 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { duplexPair, type Duplex } from 'node:stream';
 import { expect, test, vi } from 'vitest';
+import { processTimeout } from '../deadlines';
 import { connectOrStart } from '../../src/host/connect';
 import { resolveInstall } from '../../src/host/install';
 import * as localSocket from '../../src/host/localSocket';
 import { installIdentity } from '../../src/host/ownership';
 import { publishPublicHostKey } from '../../src/host/publicHostKey';
 import { readFrames, WIRE_VERSION, writeFrame } from '../../src/host/socketFrames';
+
+vi.setConfig({ testTimeout: processTimeout, hookTimeout: processTimeout });
 
 vi.mock('../../src/control', async (importOriginal) => {
   const module = await importOriginal<typeof import('../../src/control')>();

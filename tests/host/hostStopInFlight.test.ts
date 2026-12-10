@@ -111,4 +111,4 @@ it('the host stop ends a waiting request and the runtime work before the host wa
   expect(await waiting).toMatchObject({ ok: false, error: { message: HOST_STOPPING } });
   expect(runtime.backend.stopping.aborted).toBe(true);
   await host.close();
-});
+}, processTimeout);

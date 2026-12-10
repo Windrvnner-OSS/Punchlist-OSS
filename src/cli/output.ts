@@ -46,10 +46,10 @@ function failureBody(error: Failure, command: string, fix?: string) {
   return { code: kind, ...detail, fix: fix ?? fixFor(error, command) };
 }
 
-function failureLines(error: Failure, command: string, options: RenderOptions): string[] {
-  const body = failureBody(error, command, options.fix);
-  const { message, fix, cause, ...details } = { cause: undefined, ...body };
-  const hint = options.code === EXIT.usage ? undefined : validationHint(error);
+function failureLines(error: Failure, command: string, fix?: string, code?: number): string[] {
+  const body = failureBody(error, command, fix);
+  const { message, fix: next, cause, ...details } = { cause: undefined, ...body };
+  const hint = code === EXIT.usage ? undefined : validationHint(error);
   return [
     ...(hint && hint !== message ? [singleLineDisplayText(hint)] : []),
     singleLineDisplayText(message),
@@ -59,7 +59,7 @@ function failureLines(error: Failure, command: string, options: RenderOptions): 
       const shown = typeof value === 'string' ? singleLineDisplayText(value) : textJson(value);
       return [`${name}: ${shown}`];
     }),
-    singleLineDisplayText(fix),
+    singleLineDisplayText(next),
   ];
 }
 
@@ -70,6 +70,7 @@ function dataOf(outcome: ActionOutcome, undoable: boolean): unknown {
     const data: Record<string, unknown> = { opId: outcome.opId, ...outcome.created };
     if (outcome.workstream !== undefined) data.workstream = outcome.workstream;
     if (outcome.unchanged) data.unchanged = true;
+    if (outcome.message) data.message = outcome.message;
     if (undoable && !outcome.unchanged) data.undo = { command: 'undo', handle: outcome.opId };
     return data;
   }
@@ -155,7 +156,7 @@ export function render(
   }
   const head = deal ? [singleLineDisplayText(`Deal ${deal.number ?? '-'}: ${deal.name}`)] : [];
   if (!outcome.ok) {
-    const lines = failureLines(outcome.error, command, { fix, code: failureCode });
+    const lines = failureLines(outcome.error, command, fix, failureCode);
     return { text: [...head, ...lines].join('\n'), code };
   }
   return { text: [...head, ...commandText(command, outcome.value, undoable)].join('\n'), code };

@@ -9,7 +9,7 @@ import {
   closeSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, rmSync, statSync, writeFileSync,
 } from 'node:fs';
 import path from 'node:path';
-import { errorChainText, type Result } from '../domain/result';
+import { errorText, type Result } from '../domain/result';
 import { noted } from '../ports/errorNotes';
 import { processRunning, processStartTime } from '../backend/processIdentity';
 
@@ -54,7 +54,7 @@ export function hostLogText(file: string): string {
     return readFileSync(file, 'utf8');
   } catch (error) {
     const { code } = error as NodeJS.ErrnoException;
-    return code === 'ENOENT' ? '' : `(could not read ${file}: ${errorChainText(error)})`;
+    return code === 'ENOENT' ? '' : `(could not read ${file}: ${errorText(error)})`;
   }
 }
 
@@ -187,7 +187,7 @@ export function markStarting(
   try {
     start ??= processStartTime(pid);
   } catch (error) {
-    startError = errorChainText(error); // kept in the mark: this host cannot be ended by a later launcher
+    startError = errorText(error); // kept in the mark: this host cannot be ended by a later launcher
   }
   const mark = { pid, at: now.toISOString(), start: start ?? null, startError };
   writeFileSync(startingFile(folder, pid), JSON.stringify(mark));

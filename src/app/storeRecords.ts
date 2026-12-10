@@ -7,6 +7,7 @@ import type { Loaded, Version } from '../ports';
 import type { Plan } from './command';
 import type { DeletedCopy, ShownNote } from './commands/keptVersions';
 import type { RecordConflict } from './state';
+import { readConflictVersions } from './storeVersionRead';
 
 /**
  * The records an operation wrote or removed, as they were right after it, keyed by kind and ID.
@@ -38,18 +39,12 @@ const recordSchemas = new Map<string, z.ZodType>([
 
 export const schemaOfKind = (kind: string) => recordSchemas.get(kind) ?? null;
 
-/** Read the unchosen versions through the record's own schema, keeping unreadable versions marked. */
 export function conflictOf(
   kind: RecordKind, id: string, rev: number, versions: Version[] | undefined,
 ): RecordConflict | null {
   if (!versions || versions.length < 2 || !(CLASH_KINDS as readonly string[]).includes(kind)) return null;
   const schema = schemaOfKind(kind)!;
-  const read = versions.map(({ data: raw, ...metadata }) => {
-    const stored = raw ?? (metadata.deleted ? metadata.held : undefined);
-    const parsed = stored && typeof stored === 'object' ? schema.safeParse({ ...stored, rev }) : null;
-    const data = parsed?.success ? (parsed.data as RecordConflict['versions'][number]['data']) : null;
-    return { ...metadata, data, raw };
-  });
+  const read = readConflictVersions(schema, kind, id, rev, versions);
   const first = firstReadableVersionData(read) as { dealId?: string } | null;
   return {
     kind: kind as RecordConflict['kind'], id, dealId: kind === 'deal' ? id : first?.dealId ?? '', versions: read,

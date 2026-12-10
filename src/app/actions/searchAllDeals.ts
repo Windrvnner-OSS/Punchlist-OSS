@@ -1,6 +1,6 @@
 /** A search of every deal the person has, a page of hits at a time, each hit naming its deal. */
 import { z } from 'zod';
-import { ok } from '../../domain/result';
+import { ok, failureText } from '../../domain/result';
 import { defineAction } from '../action';
 import { myDeals } from '../dealUi';
 import { allHits, GROUP_PAGE, loadAllForSearch, type Hit, type HitKind } from '../search';
@@ -20,7 +20,7 @@ const inCatalogOrder = (hits: Hit[]): Hit[] => (
 function unreadDeals(store: Store) {
   return myDeals(store.get()).flatMap((deal) => {
     const failure = unreadFailure(store, deal.id);
-    return failure ? [{ dealId: deal.id, deal: deal.name, kind: failure.kind, message: failure.message }] : [];
+    return failure ? [{ dealId: deal.id, deal: deal.name, kind: failure.kind, message: failureText(failure) }] : [];
   });
 }
 

@@ -1,3 +1,4 @@
+import { parseSignInAddress } from '../domain/signInAddress';
 /** Native OAuth uses the system browser and a one-use loopback callback (RFC 8252). */
 import { randomBytes } from 'node:crypto';
 import { sha256 } from '../domain/sha256';
@@ -172,7 +173,7 @@ function authorizationCallback(path: string, state: string) {
   }
   function submit(address: string) {
     // A remote browser can display a different host and port, but must return this path and state.
-    const url = parsed(address);
+    const url = parseSignInAddress(address);
     if (!url || settled) return false;
     const outcome = read(url);
     if (outcome === 'foreign' || (outcome === 'declined' && !url.searchParams.has('error'))) return false;
@@ -240,18 +241,6 @@ function authorizationUrl(o: OAuthOptions, redirectUri: string, verifier: string
   };
   for (const [key, value] of Object.entries(parameters)) url.searchParams.set(key, value);
   return url.href;
-}
-
-/** an address as a URL, or undefined for text that is not one; a browser may show it without its `http://` start */
-function parsed(address: string): URL | undefined {
-  const typed = address.trim();
-  try {
-    return new URL(/^[a-z][a-z\d+.-]*:\/\//i.test(typed) ? typed : `http://${typed}`);
-  } catch (error) {
-    // text that is not an address is not a callback
-    expected(error, TypeError);
-    return undefined;
-  }
 }
 
 /** Listens on the preferred port, or on any free one when it is taken. */

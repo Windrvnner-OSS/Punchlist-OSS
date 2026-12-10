@@ -7,6 +7,7 @@ import { expect, test, vi } from 'vitest';
 import { connectIfRunning } from '../../src/host/connect';
 import { resolveInstall } from '../../src/host/install';
 import { connectLocal } from '../../src/host/localSocket';
+import { processTimeout } from '../deadlines';
 import { readFrames, writeFrame } from '../../src/host/socketFrames';
 
 vi.mock('../../src/control', async (load) => {
@@ -63,7 +64,7 @@ test.each([
     host.destroy();
     await rm(home, { recursive: true, force: true });
   }
-});
+}, processTimeout);
 
 function linkedStreams(): [Duplex, Duplex] {
   const client = new Duplex({

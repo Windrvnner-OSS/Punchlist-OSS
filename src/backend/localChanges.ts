@@ -1,4 +1,5 @@
 /** Record-file recovery: an uncertain append proves ownership, never permission to replay. */
+import { appendAll } from '../domain/appendAll';
 import { sha256 } from '../domain/sha256';
 import type { Folder } from './logRepository';
 import { failedAs, failedWith, fail, ok, type Result } from '../domain/result';
@@ -133,7 +134,7 @@ export class LocalChanges {
     try {
       for (const name of this.local.list()) {
         if (!name.startsWith(`changes-${owner}-`) || !/^changes-.+\.jsonl$/.test(name)) continue;
-        lines.push(...wholeLines(this.local.read(name) ?? '').filter((line) => !this.has(line)));
+        appendAll(lines, wholeLines(this.local.read(name) ?? '').filter((line) => !this.has(line)));
       }
     } catch (error) {
       if (error instanceof OwnershipError) throw error;

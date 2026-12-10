@@ -1,7 +1,7 @@
 // @vitest-environment node
 // #2009: a model call ends when the request it serves is stopped, on every connector, instead of running to its
 // own time limit and saving its reply afterwards. The stand-ins never answer; only the stop can end the call.
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { hostModelOptions } from '../../src/host/hostModel';
 import { claudeService } from '../../src/backend/claude';
 import { cloudClaudeService } from '../../src/backend/cloudClaude';
@@ -10,6 +10,9 @@ import { openAiService } from '../../src/backend/openai';
 import { callSignal, tokenHolder, withoutSignInRequest, withStopSignal } from '../../src/backend/signInToken';
 import { isStopCut } from '../../src/backend/stopped';
 import { deferred } from '../fixtures/deferred';
+import { processTimeout } from '../deadlines';
+
+vi.setConfig({ testTimeout: processTimeout });
 
 const MODELS = { fast: 'small-model', standard: 'mid-model', thorough: 'large-model' };
 const question = { model: 'fast', prompt: 'q' } as const;

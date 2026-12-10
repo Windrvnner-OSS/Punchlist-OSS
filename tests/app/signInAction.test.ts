@@ -277,6 +277,7 @@ test('a refused address is a fixed refusal that names no part of it, however it 
   const fails = [
     fail({ kind: 'invalid' as const, message: `bad ${address}` }),
     fail({ kind: 'failed' as const, message: address }),
+    fail({ kind: 'failed' as const, message: 'Code secret-code-9 and state abc were refused' }),
   ];
   for (const result of fails) {
     await withSignIn(accountSignIn({ complete: async () => result }), async (session) => {
@@ -340,17 +341,18 @@ test('a spend cap is shown by the key probe and the public sign-in command witho
   const holder = tokenHolder({ token: 'existing-test-token', waitMs: 0 });
   const validate = (candidate: string) => validateKey(candidate, () => ({
     async checkSignIn() {
-      throw Object.assign(new Error(`Budget reached for ${candidate}. Resets at 00:00 UTC.`), {
+      const cause = new Error(`Resets at 00:00 UTC for ${candidate}.`);
+      throw Object.assign(new Error(`Budget reached for ${candidate}.`, { cause }), {
         code: 'unreachable', reason: 'quota', provider: 'openai', model: 'probe-model',
       });
     },
   }));
   const signin = hostSignIn({ holder, validate });
-  const message = 'Budget reached for ***. Resets at 00:00 UTC.';
-  const expected = refusal('unreachable', message, `openai (probe-model): ${message}`);
+  const message = 'openai (probe-model): Budget reached for ***.: Resets at 00:00 UTC for ***.';
+  const expected = { ok: false, error: { kind: 'unreachable', reason: 'quota', message } };
   await withSignIn(signin, async (session) => {
-    expect(await signin.paste(key)).toMatchObject(expected);
-    expect(await session.dispatch(request({ key }))).toMatchObject(expected);
+    expect(await signin.paste(key)).toEqual(expected);
+    expect(await session.dispatch(request({ key }))).toEqual(expected);
     expect(await holder.get()).toBe('existing-test-token');
   });
 });
