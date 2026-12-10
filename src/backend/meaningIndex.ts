@@ -1,6 +1,7 @@
 import path from 'node:path';
+import { isKind } from '../domain/errors';
 import type { MeaningIndexStatus, MeaningModel } from '../domain/meaningSearch';
-import { errorText, fail, ok } from '../domain/result';
+import { errorChainTextWithModel, fail, ok } from '../domain/result';
 import { type MeaningFile, openMeaningFile } from './meaningFile';
 import { meaningModelSpec } from './meaningModels';
 import { scoreMeaning } from './meaningScores';
@@ -282,9 +283,11 @@ class LocalMeaningIndex implements MeaningSearch {
       const scores = scoreMeaning([...splitRows(vectors, dimensions)], rows, dimensions);
       return { result: ok(scores), status };
     } catch (error) {
-      const missingModel = (error as NodeJS.ErrnoException | null)?.code === 'missingModel';
+      const missingModel = isKind(error, 'missingModel');
       return {
-        result: fail({ kind: 'failed', message: errorText(error) }), status, ...(missingModel && { missingModel }),
+        result: fail({ kind: 'failed', message: errorChainTextWithModel(error) }),
+        status,
+        ...(missingModel && { missingModel }),
       };
     } finally {
       await this.state(() => this.releasePin(dealId));

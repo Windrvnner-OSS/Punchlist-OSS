@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import os from 'node:os';
-import { chained } from '../domain/errors';
+import { isKind, chained } from '../domain/errors';
 import { isSheetName } from '../domain/sheets';
 import type { Converter } from './convert';
 import type { DocRecord } from './documents';
@@ -29,7 +29,7 @@ async function readSourceBytes(at: string, doc: DocRecord, upload: boolean) {
   try {
     return await readIndexedBytes(at, doc);
   } catch (error) {
-    if (upload && ['ENOENT', 'ENOTDIR'].includes((error as NodeJS.ErrnoException).code ?? '')) {
+    if (upload && isKind(error, 'ENOENT', 'ENOTDIR')) {
       throw missingLocalRead(doc.name, error);
     }
     throw error;

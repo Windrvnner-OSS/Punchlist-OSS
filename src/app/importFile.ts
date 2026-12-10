@@ -1,4 +1,4 @@
-import { errorText, fail, failedWith, ok, type Result } from '../domain/result';
+import { errorChainText, fail, failedWith, ok, type Result } from '../domain/result';
 import { settled } from './settled';
 import type { Store } from './store';
 
@@ -22,6 +22,6 @@ export async function openImportFile(store: Store, source: ImportSource, what?: 
   try {
     return ok({ name: source.name, bytes: new Uint8Array(await source.arrayBuffer()) });
   } catch (error) {
-    return what ? failedWith(what, error) : fail({ kind: 'failed', message: errorText(error) });
+    return what ? failedWith(what, error) : fail({ kind: 'failed', message: errorChainText(error) });
   }
 }

@@ -1,5 +1,5 @@
 /** Claude Messages on Bedrock Runtime and Vertex publisher models. */
-import { expected, withoutSecrets } from '../domain/errors';
+import { isKind, expected, withoutSecrets } from '../domain/errors';
 import aws4 from 'aws4';
 import type Anthropic from '@anthropic-ai/sdk';
 import { SERVICE, control } from '../control';
@@ -168,7 +168,7 @@ async function request<T>(o: CloudClaudeOptions, model: string, payload: object,
       provider: o.route.provider, status: reply.status, headers: reply.headers,
       providerCode: typeof providerCode === 'string' ? providerCode : undefined, text, cause: said,
     });
-    if (error?.code !== 'unreachable') throw error ?? new ModelError(text, said, { status: reply.status });
+    if (!error || !isKind(error, 'unreachable')) throw error ?? new ModelError(text, said, { status: reply.status });
     const after = retryDelayMs(reply.headers);
     if (reply.status !== 409 && busy(reply.status) && shouldRetry(reply.status, reply.headers)) {
       modelGate.throttled(after);

@@ -2,7 +2,7 @@ import type { MeaningIndexStatus, MeaningModel } from '../domain/meaningSearch';
 import type { Result } from '../domain/result';
 import { meaningModelSpec } from './meaningModels';
 import { retrier, type RetryOptions } from './retry';
-import { whenSettled } from '../domain/errors';
+import { isKind, whenSettled } from '../domain/errors';
 
 export interface MeaningCoverage {
   docIds: readonly string[];
@@ -59,7 +59,7 @@ export function meaningSession(encoder: MeaningEncoder, retry?: RetryOptions) {
   }
 
   function rememberMissing(model: MeaningModel, error: unknown): void {
-    if ((error as NodeJS.ErrnoException | null)?.code === 'missingModel') missing.set(model, error);
+    if (isKind(error, 'missingModel')) missing.set(model, error);
   }
 
   return {

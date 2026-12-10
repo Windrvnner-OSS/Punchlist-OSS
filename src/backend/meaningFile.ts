@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import { endianness } from 'node:os';
 import path from 'node:path';
+import { isKind } from '../domain/errors';
 import { BLOCK_BYTES, type Frame, readAll, scanFrames, writeAll, writeFrame } from './meaningFrames';
 import { BUSY_WAITS, nodeFolder, pause } from './nodeFolder';
 import { temporaryFileName } from './temporaryFile.mjs';
@@ -38,9 +39,8 @@ function open(file: string, flags: string): number {
     try {
       return fs.openSync(file, flags);
     } catch (error) {
-      const code = (error as NodeJS.ErrnoException).code;
       const wait = BUSY_WAITS[attempt];
-      if (wait === undefined || !['EBUSY', 'EPERM', 'EACCES'].includes(code ?? '')) throw error;
+      if (wait === undefined || !isKind(error, 'EBUSY', 'EPERM', 'EACCES')) throw error;
       pause(wait);
     }
   }

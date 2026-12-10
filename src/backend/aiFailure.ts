@@ -1,30 +1,29 @@
 import { control, SERVICE } from '../control';
 import type { FailureLog } from '../ports/failures';
-import { chained, quotaKind } from '../domain/errors';
-import { errorChainTextWithModel, errorText, fail } from '../domain/result';
+import { isKind, chained, quotaKind } from '../domain/errors';
+import { errorChainText, errorChainTextWithModel, errorText, fail } from '../domain/result';
 import { TOO_LONG_ASK, TOO_LONG_REPLY, UNREAD_REPLY } from './limits';
 import { isStopCut } from './stopCut';
 
-export const unreachable = (error: unknown) => (error as { code?: string })?.code === 'unreachable';
+export const unreachable = (error: unknown) => isKind(error, 'unreachable');
 
 /** A spend cap is an outage for scheduling, but the provider’s own message for display (#450). */
 export function quotaFailure(e: unknown) {
-  if ((e as { code?: string } | null)?.code !== 'unreachable' || quotaKind(e).reason !== 'quota') return undefined;
-  return { kind: 'unreachable' as const, reason: 'quota' as const, message: errorText(e) };
+  if (!isKind(e, 'unreachable') || quotaKind(e).reason !== 'quota') return undefined;
+  return { kind: 'unreachable' as const, reason: 'quota' as const, message: errorChainText(e) };
 }
 
 // a search out of calls says so; signed out, it says that rather than blame the service
 const shortFailure = (e: unknown, what: string) => {
   const quota = quotaFailure(e);
   if (quota) return quota;
-  const code = (e as { code?: string })?.code;
-  if (code === 'unreachable') {
+  if (isKind(e, 'unreachable')) {
     const signedOut = (e as { signedOut?: boolean }).signedOut;
-    const message = signedOut ? (e as Error).message : `${SERVICE} could not be reached.`;
+    const message = signedOut ? errorChainText(e) : `${SERVICE} could not be reached.`;
     return { kind: 'unreachable' as const, message, ...(isStopCut(e) ? { reason: 'stopped' as const } : {}) };
   }
-  const message = code === 'spent' ? (e as Error).message.replace(/\.$/, '')
-    : code === 'cutoff' ? TOO_LONG_REPLY : code === 'toolong' ? TOO_LONG_ASK : what;
+  const message = isKind(e, 'spent') ? errorChainText(e)
+    : isKind(e, 'cutoff') ? TOO_LONG_REPLY : isKind(e, 'toolong') ? TOO_LONG_ASK : what;
   return { kind: 'failed' as const, message };
 };
 

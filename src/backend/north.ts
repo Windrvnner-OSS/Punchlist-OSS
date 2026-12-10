@@ -29,7 +29,7 @@ import {
 } from './service';
 import { callSignal, type SignInToken } from './signInToken';
 import { SERVICE, control } from '../control';
-import { expected, withoutSecrets } from '../domain/errors';
+import { isKind, expected, withoutSecrets } from '../domain/errors';
 import { noted } from '../ports/errorNotes';
 import { classify, ModelError } from './modelError';
 import { cutOff, limitsOf } from './limits';
@@ -205,7 +205,7 @@ export function northService(o: NorthOptions): NorthService {
         provider: 'north', status: e.status, headers: reply.headers, providerCode: e.northCode,
         text: e.message, upload: method === 'POST' && path === '/v1/files', cause: e,
       });
-      if (classified?.code === 'toolong') throw Object.assign(classified, { northCode: e.northCode });
+      if (classified && isKind(classified, 'toolong')) throw Object.assign(classified, { northCode: e.northCode });
       if (!e.retryable) throw e;
       if (e.status !== 409 && busy(e.status)) modelGate.throttled(e.retryAfterMs);
       const error = unreachableError(e.message, e, {

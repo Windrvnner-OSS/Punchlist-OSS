@@ -1,6 +1,6 @@
 import { currentStopSignal, runStoppable } from './signInToken';
 import { endedForStop, markCut, stopCut } from './stopCut';
-import { errorText, fail, type Result } from '../domain/result';
+import { errorChainText, fail, type Result } from '../domain/result';
 
 export { isStopCut, stopCut } from './stopCut';
 
@@ -9,7 +9,7 @@ export { isStopCut, stopCut } from './stopCut';
  * the cut call or any other failure said. Its reason marks it as the stop's, so a caller never reads its words for it.
  */
 export const stoppedFailure = (reason: unknown, cause?: string): Result<never> =>
-  fail({ kind: 'failed', reason: 'stopped', message: errorText(reason), ...(cause ? { cause } : {}) });
+  fail({ kind: 'failed', reason: 'stopped', message: errorChainText(reason), ...(cause ? { cause } : {}) });
 
 /** The stopped failure when the request this code serves has been stopped, else nothing (#2009). */
 export function stoppedNow(): Result<never> | undefined {
