@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { expectOk } from '../expectOk';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 const cap = vi.hoisted(() => ({ bytes: 20_000 }));
@@ -48,7 +49,7 @@ describe('the failure log in its own numbered files', () => {
     const log = failureLog(folder as never);
     log.record(entry(1));
     const result = log.record(entry(2, `HTTP 500: ${'"bad"\n😀'.repeat(4_000)}`));
-    expect(result.ok).toBe(true);
+    expectOk(result);
     const kept = log.read();
     expect(total(folder)).toBeLessThanOrEqual(cap.bytes);
     expect(kept.at(-1)?.cause.startsWith('HTTP 500: "bad"\n😀')).toBe(true);

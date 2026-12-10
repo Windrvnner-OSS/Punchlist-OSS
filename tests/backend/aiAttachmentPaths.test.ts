@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { expectOk } from '../expectOk';
 import { ask, deal, doc, FA, IM, LOCKUP_FLAG, MODEL, searchFor, setup, tag, TS, TWELVE, twelve, val } from './aiKit';
 import { ATTACHED } from '../../src/backend/roomPath';
 import { modelThreadSchema } from '../../src/ports/modelThread';
@@ -77,7 +78,7 @@ describe('answers', () => {
     expect(s.turns[1].prompt).toContain(`Attachments/SPA.pdf (id: ${unread.docId})`);
     expect(s.turns[2].prompt).toContain(`${unread.docId}: Attachments/SPA.pdf`);
     expect(s.turns[2].files).toHaveLength(1);
-    expect(answer.ok).toBe(true);
+    expectOk(answer);
   });
 });
 

@@ -1,6 +1,7 @@
 // @vitest-environment node
 // A build that predates the draft citation boundary (#287) reads a log written by this build. Only the records that
 // carry the boundary are kept from it; the regular questions around them, at deal scale, stay editable.
+import { expectOk } from '../expectOk';
 import { describe, it, expect, vi } from 'vitest';
 import { LogRepository, type Folder } from '../../src/backend/logRepository';
 import type { Line } from '../../src/backend/changeLines';
@@ -80,7 +81,7 @@ describe('a build without the draft citation boundary reading this build\'s log 
     const rev = plain.ok ? plain.value!.rev : 0;
     const edited = { ...regular[7], response: 'Done.' };
     const change = await older.transaction({ writes: [write(edited, rev)] });
-    expect(change.ok).toBe(true);
+    expectOk(change);
     const unchanged = await older.get('question', 'q_mixed');
     expect(unchanged.ok && unchanged.value?.envelope.data).toEqual(mixed);
   });

@@ -1,5 +1,6 @@
 // @vitest-environment node
 // The conversation log's segment size counts UTF-8 bytes, not characters.
+import { expectOk } from '../expectOk';
 import { describe, it, expect } from 'vitest';
 import { conversationLog } from '../../src/backend/conversationLog';
 import type { KeptMessage } from '../../src/ports';
@@ -17,8 +18,8 @@ describe('conversation log segment size', () => {
     const log = conversationLog({ shared, local, installId: 'pc', user: () => 'reader', clock, segmentBytes: 1_000 });
     const first = msg('m1', 'me', 'first', clock());
     const second = msg('m2', 'ai', '界😀'.repeat(110), clock());
-    expect((await log.save('all:c1', [first])).ok).toBe(true);
-    expect((await log.save('all:c1', [first, second])).ok).toBe(true);
+    expectOk(await log.save('all:c1', [first]));
+    expectOk(await log.save('all:c1', [first, second]));
     expect(shared.list()).toEqual(['talk-pc-0.jsonl', 'talk-pc-1.jsonl']);
     for (const file of shared.list()) expect(shared.size(file)).toBeLessThanOrEqual(1_000);
   });
