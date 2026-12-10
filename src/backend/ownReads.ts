@@ -74,6 +74,7 @@ export type CheckHow = {
 };
 export type Checked = (Map<string, Seen> & {
   cut?: ChecklistItem[]; docs?: string[]; sent?: Sent[]; away?: string[];
+  readFor?: ActualReads;
 }) | null;
 
 export type HandfulOptions = {

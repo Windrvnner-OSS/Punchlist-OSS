@@ -256,6 +256,21 @@ function rememberDispatchLosses(
   return missing.size > before;
 }
 
+/** #417: Snapshot owned reads from the live attachments of this reply, not the planned pool. */
+function captureChecklistReads(
+  items: readonly ChecklistItem[], chosen: PlannedIds, seen: Checked,
+): void {
+  if (!seen?.sent) return;
+  const reads = new Map<string, ReadonlySet<string>>();
+  const shown = seen.sent.map(({ rec }) => rec.docId);
+  for (const { id } of items) {
+    const reply = seen.get(id);
+    if (!reply || (reply.kind === 'weak' && (!reply.beforeCorrection || reply.away || reply.unasked))) continue;
+    reads.set(id, new Set(shown.filter((docId) => chosen.get(id)?.has(docId))));
+  }
+  seen.readFor = reads;
+}
+
 /** #417: Rebuild a checklist ask only after a new chosen source is lost. */
 export async function dispatchChecklistRows(input: DispatchChecklistInput): Promise<Checked> {
   const { items, using, preparation, ledger, ask, attempt } = input;
@@ -274,6 +289,7 @@ export async function dispatchChecklistRows(input: DispatchChecklistInput): Prom
     preparation.isolateOnMissing = owners;
     try {
       const seen = await ask(active, viable, attempt);
+      captureChecklistReads(active, input.planned, seen);
       const held = items.filter((item) => !active.includes(item));
       return keepLostRows(held, choices, ledger, missing, seen);
     } catch (error) {
