@@ -1,12 +1,17 @@
 // @vitest-environment node
 import { expect, test, vi } from 'vitest';
+import { SetQuestionsStatus } from '../../src/app/commands/questions';
 import { createCatalogSession } from '../../src/app/dispatchCatalog';
 import { readJournalOperation } from '../../src/app/operationControls';
 import { dealQuestions } from '../../src/app/state';
 import { Question } from '../../src/domain/model';
 import { resultValue } from '../../src/domain/result';
+import { installErrorNotes, type ErrorNote } from '../../src/ports/errorNotes';
 import { seedCatalogPortfolio, withCatalogHost } from '../host/dispatchCatalogFixture';
-import { largeDeal, make, operations } from './dealKit';
+import { emptyDeal, largeDeal, make, operations } from './dealKit';
+import { processTimeout } from '../deadlines';
+
+vi.setConfig({ testTimeout: processTimeout });
 
 const newRows = (count: number) => Array.from({ length: count }, (_, index) => ({
   n: index + 1, text: `Has the lender signed waiver ${index + 1}?`, askedBy: 'Lender A', received: '', workstream: '',
@@ -104,4 +109,34 @@ test('an undo refused after another PC changed the import entry writes nothing a
     ok: false, error: { message: 'This action needs a new confirmation' },
   });
   peer.dispose();
+});
+
+test('preserves the failed Undo plan when all imported questions change after preview', async () => {
+  const fixture = make();
+  const { store } = fixture;
+  const dealId = await emptyDeal(fixture, 'Proseware');
+  const peer = createCatalogSession(store);
+  const importing = resultValue(await peer.dispatch({ name: 'ApplyQaImport', input: { dealId, rows: newRows(2) } }));
+  if (importing.kind !== 'confirmation') throw new Error('Expected import confirmation');
+  resultValue(await peer.confirm(importing.receipt, { kind: 'approve' }));
+  const undoing = resultValue(await peer.dispatch({ name: 'UndoLastImport', input: { dealId } }));
+  if (undoing.kind !== 'confirmation') throw new Error('Expected undo confirmation');
+  const questions = dealQuestions(store.get(), dealId);
+  resultValue(await store.dispatch(SetQuestionsStatus, {
+    dealId, set: questions.map(({ id }) => ({ questionId: id, status: 'closed' as const })),
+  }));
+  const before = dealQuestions(store.get(), dealId);
+  const notes: ErrorNote[] = [];
+  installErrorNotes((note) => notes.push(note));
+  try {
+    const message = 'Not undone: “Import Q&A log” still stands because “Q1”, “Q2” changed since.';
+    expect(await peer.confirm(undoing.receipt, { kind: 'approve' })).toMatchObject({
+      ok: false, error: { kind: 'conflict', message },
+    });
+    expect(notes.map(({ text }) => text)).toContain(message);
+    expect(dealQuestions(store.get(), dealId)).toEqual(before);
+  } finally {
+    installErrorNotes(undefined);
+    peer.dispose();
+  }
 });

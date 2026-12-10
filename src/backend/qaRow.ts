@@ -9,13 +9,13 @@ import { asRecord } from './documentData';
 
 /** a question as it is read from the store, with its permanent record id: any of its other fields may be missing */
 export type QaRecord = Partial<Pick<Question, (typeof FIELDS)[number]>>
-  & { id: string; provenance?: { origin?: string } };
+  & { id: string; provenance?: Pick<NonNullable<Question['provenance']>, 'origin'> };
 
 /** the fields shown on a row's first line after its id and status, each with the words it is shown with */
 const DETAILS = [['askedBy', 'asked by'], ['received', 'received'], ['workstream', 'workstream'],
   ['priority', 'priority']] as const;
 
-/** a field as the log writes it, as one line */
+/** A field as the log writes it, as one line. */
 const cell = (q: QaRecord, k: (typeof FIELDS)[number]) => oneLine(cellValue(q as Question, k));
 
 /** what a response drafted by AI is marked with, so that it is never taken for one received */

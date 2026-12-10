@@ -1,3 +1,4 @@
+import { chained } from '../../src/domain/errors';
 import { expect, test, vi } from 'vitest';
 import { createCatalogSession } from '../../src/app/dispatchCatalog';
 import { latestReply, retryConversation, stopConversation } from '../../src/app/conversationControls';
@@ -11,7 +12,7 @@ test('retries the failed reply in place and refuses stale or finished targets', 
   const { store } = make({ ai: { answer } });
   await store.boot();
   const accepted = await queueConversation(store, { scope: { kind: 'all' }, text: 'Check the terms.' }, true);
-  if (!accepted.ok) throw new Error(accepted.error.message);
+  if (!accepted.ok) throw chained(accepted.error.message, accepted.error);
   await accepted.value.done;
   const { key, messageId } = accepted.value.receipt;
   expect(latestReply(store, key)).toEqual({ messageId, state: 'failed' });
@@ -30,7 +31,7 @@ test('retries a failed reply with the model it was asked with', async () => {
   await store.boot();
   const accepted = await queueConversation(
     store, { scope: { kind: 'all' }, text: 'Check the terms.', model: 'thorough' }, true);
-  if (!accepted.ok) throw new Error(accepted.error.message);
+  if (!accepted.ok) throw chained(accepted.error.message, accepted.error);
   await accepted.value.done;
   const { key, messageId } = accepted.value.receipt;
   await retryConversation(store, key, messageId);

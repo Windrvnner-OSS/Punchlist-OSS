@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { chained } from '../../src/domain/errors';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { CreateDeal } from '../../src/app/commands/deals';
 import { CreateFinding } from '../../src/app/commands/findings';
@@ -55,7 +56,7 @@ describe('marks from one Q&A log update', () => {
       [balanceQuestion.id]: { response: balance },
       [coverageQuestion.id]: { response: coverage },
     } });
-    if (!taken.ok) throw new Error(taken.error.message);
+    if (!taken.ok) throw chained(taken.error.message, taken.error);
 
     const saved = await repo.get('finding', reserveFinding.id);
     expect(saved.ok && saved.value?.conflict).toBeUndefined();

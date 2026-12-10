@@ -336,8 +336,7 @@ export function savedFolder(localPath: string): string | null {
   try {
     chosen = JSON.parse(fs.readFileSync(path.join(localPath, 'settings.json'), 'utf8'))?.sharedFolder;
   } catch (error) {
-    // The install has no readable saved folder.
-    notedUnless(error, 'reading the saved folder', 'ENOENT', SyntaxError);
+    notedUnless(error, 'reading the saved folder settings', 'ENOENT');
   }
   return typeof chosen === 'string' && chosen.trim() ? chosen.trim() : null;
 }

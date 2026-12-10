@@ -2,12 +2,15 @@
 // The fast model's two calls as a checklist is brought in: rewording, and items that ask for the same thing. Rewording
 // asks in parts of 120; the duplicate check asks about a list of deal size in one call, and a longer one in parts. These
 // check that the model's numbers come back as the right places in the whole list, and that what answered is kept.
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { asRecord } from '../../src/backend/documentData';
 import { setup, val, Mem, recordsIn, type Call } from './reviewKit';
 import { dealList } from './dealList';
 import { SERVICE } from '../../src/control';
 import { tooLong } from '../../src/backend/limits';
+import { processTimeout } from '../deadlines';
+
+vi.setConfig({ testTimeout: processTimeout });
 
 const range = (from: number, to: number) => Array.from({ length: to - from }, (_, k) => from + k);
 
@@ -751,5 +754,7 @@ it('shows the provider’s spend-cap message when checklist comparison cannot be
   const error = Object.assign(new Error(message), { code: 'unreachable', reason: 'quota' });
   const s = setup(() => { throw error; }, {});
   const result = await s.ai.sameMeaning!({ items: ['Liquidity tests', 'Minimum cash covenants'], against: [] });
-  expect(result).toMatchObject({ error: { kind: 'unreachable', reason: 'quota', message } });
+  expect(result).toEqual({
+    ok: false, error: { kind: 'unreachable', reason: 'quota', message: `claude (fast): ${message}` },
+  });
 });
