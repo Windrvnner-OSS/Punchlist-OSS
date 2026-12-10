@@ -113,7 +113,7 @@ describe.skipIf(!has)('formula cells in other workbook formats', () => {
         ],
       });
       expect(!saved.ok && saved.error.kind).toBe('rejected');
-      expect(fs.existsSync(path.join(path.dirname(file), 'Archive'))).toBe(false);
+      expect(fs.existsSync(path.join(path.dirname(file), '01. Archive'))).toBe(false);
       expect(fs.readFileSync(file)).toEqual(before);
     }, 30_000);
   }
@@ -142,7 +142,7 @@ describe.skipIf(!has)('inserting rows into other workbook formats', () => {
       expect(values.grid[5].slice(0, 2)).toEqual(had.grid[4].slice(0, 2));
       expect(notes.grid).toEqual([['Internal notes']]);
       if (!saved.ok || saved.value.status !== 'written') throw new Error(JSON.stringify(saved));
-      expect(fs.readFileSync(path.join(path.dirname(file), 'Archive', saved.value.archive))).toEqual(before);
+      expect(fs.readFileSync(path.join(path.dirname(file), '01. Archive', saved.value.archive))).toEqual(before);
     }, 30_000);
   }
 });
@@ -207,7 +207,7 @@ describe('names that also refer to another worksheet', () => {
     expect(saved.ok && saved.value.status).toBe('written');
     if (!saved.ok || saved.value.status !== 'written') throw new Error(JSON.stringify(saved));
     expect(part(fs.readFileSync(file), 'xl/workbook.xml')).toContain(definition.replace('A4:A5', 'A4:A6'));
-    const archive = path.join(path.dirname(file), 'Archive', saved.value.archive);
+    const archive = path.join(path.dirname(file), '01. Archive', saved.value.archive);
     expect(fs.readFileSync(archive)).toEqual(before);
     const [log, notes] = await lo.sheets!(file);
     expect(log.grid[5].slice(0, 2)).toEqual(['3', 'Q three']);
@@ -382,9 +382,9 @@ describe.skipIf(!has)('updating a log where it is', () => {
       status: 'written', archive: 'Lender A Q&A 2026-11-15 1612.xlsx',
       stamp: sha256(fs.readFileSync(path.join(folder, at.file))),
     } });
-    expect(fs.readdirSync(folder).sort()).toEqual(['Archive', 'Lender A Q&A.xlsx', 'Old versions']);
+    expect(fs.readdirSync(folder).sort()).toEqual(['01. Archive', 'Lender A Q&A.xlsx', 'Old versions']);
     expect(fs.readdirSync(path.join(folder, 'Old versions'))).toEqual([]);
-    const archived = path.join(folder, 'Archive', 'Lender A Q&A 2026-11-15 1612.xlsx');
+    const archived = path.join(folder, '01. Archive', 'Lender A Q&A 2026-11-15 1612.xlsx');
     expect(fs.readFileSync(archived)).toEqual(before);
     const [log] = await lo.sheets!(path.join(folder, at.file));
     expect(log.grid[4]).toEqual(['2', 'Who is the EPC contractor?', 'Fabrikam', 'Open']);

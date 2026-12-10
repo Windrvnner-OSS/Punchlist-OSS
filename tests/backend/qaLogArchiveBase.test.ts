@@ -69,8 +69,8 @@ function saveWithArchiveCollision(folder: string, foreignHoldsEdit: boolean) {
   expect(() => saveLog({ folder, file, bytes: base, was: sha256(base), at })).toThrow('Archive copy is unavailable');
   vi.restoreAllMocks();
 
-  const expectedBase = path.join(folder, 'Archive', `${stem} 2026-11-15 1612.csv`);
-  const competingBase = path.join(folder, 'Archive', `${stem} 2026-11-15 1612 (2).csv`);
+  const expectedBase = path.join(folder, '01. Archive', `${stem} 2026-11-15 1612.csv`);
+  const competingBase = path.join(folder, '01. Archive', `${stem} 2026-11-15 1612 (2).csv`);
   expect(sha256(fs.readFileSync(expectedBase))).toBe(sha256(base));
   expect(sha256(fs.readFileSync(competingBase))).toBe(sha256(foreignBase));
   const stat = fs.statSync;
@@ -126,7 +126,7 @@ it.each(cases)('uses a verified base (%s)', async (change) => {
   expect(saved.value.rows.slice(0, 120).every((row) => row[2] === final)).toBe(true);
   expect(saved.value.rows.slice(120, 240).every((row) => row[2] === currentAnswer)).toBe(true);
   expect(saved.value.rows[240][2]).toBe(changed ? '' : addedAnswer);
-  const archive = path.join(folder, 'Archive');
+  const archive = path.join(folder, '01. Archive');
   const filed = fs.readdirSync(archive).find((name) => name.includes(' saved meanwhile'));
   expect(filed && sha256(fs.readFileSync(path.join(archive, filed)))).toBe(sha256(kept));
 });

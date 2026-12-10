@@ -91,7 +91,7 @@ describe('a Q&A log update whose working files are busy as it tidies up', () => 
     expect(second).toMatchObject({ kind: 'updated', counts: { updated: 1 } });
     expect(row(folder, 5)).toBe('5,Question 5: please confirm item 5.,Answer v2 (corrected)');
     expect(leftovers(folder)).toEqual([]);
-    expect(fs.readdirSync(path.join(folder, 'Archive'))).toHaveLength(2);   // both versions replaced are kept, dated
+    expect(fs.readdirSync(path.join(folder, '01. Archive'))).toHaveLength(2);
   }, 60_000);
 
   it('says it saved, and records what it wrote, when this PC\'s own scratch folder for the update can\'t be removed', async () => {

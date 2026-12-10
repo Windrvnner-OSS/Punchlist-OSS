@@ -42,7 +42,7 @@ test('a kept edit on a row that reads like two others is placed where the person
   const [first] = done(await pc.json('questions', '--deal', '1')).items;
   done(await pc.json('answer', 'questions', first.id, 'Done', '--deal', '1'));
   done(await pc.json('log', '--retry', '--deal', '1'));
-  const archive = path.join(folder, readdirSync(folder).find((name) => /archive/i.test(name)) as string);
+  const archive = path.join(folder, '01. Archive');
   const [entry] = readdirSync(archive);
   const base = readFileSync(path.join(archive, entry));
 

@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { FIRST_REVISION, SECOND_REVISION } from './proof/documentScenario';
+import { FIRST_REVISION_ID, SECOND_REVISION, SECOND_REVISION_ID } from './proof/documentScenario';
 import { standInScript } from './proof/standIn';
 
 test('a key-information search does not replace an in-flight checklist search in the proof', () => {
@@ -58,19 +58,17 @@ test('the proof describes only attached arrivals in the combined impact reply', 
 });
 
 test('the proof relates the two fixture revisions by their shown IDs', () => {
-  const first = 'doc_111111111111111111111111';
-  const second = 'doc_222222222222222222222222';
   const unrelated = 'doc_333333333333333333333333';
   const evidence = (id: string, name: string) => `BEGIN DOCUMENT TEXT ${id}\n`
     + JSON.stringify({ places: [{ name }] }) + `\nEND DOCUMENT TEXT ${id}`;
-  const subject = evidence(first, FIRST_REVISION);
-  const other = evidence(second, SECOND_REVISION);
-  const side = evidence(unrelated, 'Side letter (draft).pdf');
+  const subject = evidence(FIRST_REVISION_ID, 'Renamed original.pdf');
+  const other = evidence(SECOND_REVISION_ID, 'Renamed revision.pdf');
+  const side = evidence(unrelated, SECOND_REVISION);
   const prompt = (candidates: string) =>
     `Judge document relations.\n\nSubject:\n${subject}\n\nCandidates:\n${candidates}`;
 
   expect(JSON.parse(standInScript({ prompt: prompt(`${side}\n${other}`) }))).toMatchObject({
-    same: [second], comparison: null,
+    same: [SECOND_REVISION_ID], comparison: null,
   });
   expect(JSON.parse(standInScript({ prompt: prompt(side) }))).toMatchObject({ same: [], comparison: null });
 });

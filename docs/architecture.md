@@ -893,10 +893,9 @@ A deal's checklist is made up of its own item records, linked to the findings an
   location and selected columns. An update reads the log as it is and works out the cells to change using
   `logWrite` (`src/domain/logWrite.ts`) and the import's own row lookup, `matchQuestions` (`src/domain/qaMatch.ts`).
   It writes a copy with `editLog` (`src/backend/spreadsheets.ts`) and checks that only those cells changed.
-  It archives the old version in the log folder's `Archive` subfolder and saves the copy over the log
-  (`src/backend/qaLogFolder.ts`). The file system's own case rules match `Archive`. Existing folders under
-  other names are not read or reused. An edit saved just before an update moved the log is merged back cell by cell
-  (`mergeKept` in `src/domain/keptMerge.ts`), with its rows lined up by the same lookup.
+  It archives the old version in the log folder's `01. Archive` subfolder, creating it if needed, and saves the
+  copy over the log (`src/backend/qaLogFolder.ts`). An edit saved just before an update moved the log is merged back
+  cell by cell (`mergeKept` in `src/domain/keptMerge.ts`), with its rows lined up by the same lookup.
   The linked-log lookup also recognizes the last-written wording and sender and the workbook's own row number. The
   update and `log` list unmatched workbook rows (excluding spacers) and matched rows with a status, priority, or
   response the app cannot hold.

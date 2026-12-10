@@ -34,9 +34,9 @@ describe.skipIf(!has)('an edit kept aside beside a workbook log', () => {
     const sroe = editXlsx(base, SHEET, [{ kind: 'cell', row: 7, col: 2, value: 'sroe on 7' }, { kind: 'cell', row: 1500, col: 3, value: 'sroe: chase' }]);
     const lroe = editXlsx(base, SHEET, [{ kind: 'cell', row: 9, col: 2, value: 'ldoe on 9' }]);
     const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'punchlist-kept-xlsx-'));
-    fs.mkdirSync(path.join(folder, 'Archive'));
+    fs.mkdirSync(path.join(folder, '01. Archive'));
     // as the save that kept it left them: the version it read, dated in the archive, then sroe's moved aside, and ldoe's new file
-    fs.writeFileSync(path.join(folder, 'Archive', 'Proseware Q&A log 2026-11-17 1000.xlsx'), base);
+    fs.writeFileSync(path.join(folder, '01. Archive', 'Proseware Q&A log 2026-11-17 1000.xlsx'), base);
     fs.writeFileSync(path.join(folder, asideFixtureName(FILE, { base })), sroe);
     fs.writeFileSync(path.join(folder, FILE), lroe);
     later();
@@ -53,7 +53,8 @@ describe.skipIf(!has)('an edit kept aside beside a workbook log', () => {
     expect([now.value.rows[6][2], now.value.rows[8][2], now.value.rows[1499][3]]).toEqual(['sroe on 7', 'ldoe on 9', 'sroe: chase']);
     expect(partText(readZip(new Uint8Array(fs.readFileSync(path.join(folder, FILE)))), 'xl/worksheets/sheet1.xml')).toContain('<f>LEN(B13)</f>');
     expect(fs.readdirSync(folder).filter((n) => n.endsWith('.old'))).toEqual([]);
-    expect(fs.readdirSync(path.join(folder, 'Archive')).filter((n) => n.includes('saved meanwhile'))).toHaveLength(1);
+    const archived = fs.readdirSync(path.join(folder, '01. Archive'));
+    expect(archived.filter((name) => name.includes('saved meanwhile'))).toHaveLength(1);
   }, 240_000);
 
   it('a change of theirs to a formula cell is reported, not written, and the formula stays', async () => {
@@ -62,8 +63,8 @@ describe.skipIf(!has)('an edit kept aside beside a workbook log', () => {
     // sroe typed over the formula
     const z = readZip(base); const part = 'xl/worksheets/sheet1.xml'; setPart(z, part, partText(z, part)!.replace(/<c r="D13"><f>[^<]*<\/f><v>[^<]*<\/v><\/c>/, '<c r="D13" t="inlineStr"><is><t>sroe typed over it</t></is></c>')); const sroe = writeZip(z);
     const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'punchlist-kept-xlsx-'));
-    fs.mkdirSync(path.join(folder, 'Archive'));
-    fs.writeFileSync(path.join(folder, 'Archive', 'Proseware Q&A log 2026-11-17 1000.xlsx'), base);
+    fs.mkdirSync(path.join(folder, '01. Archive'));
+    fs.writeFileSync(path.join(folder, '01. Archive', 'Proseware Q&A log 2026-11-17 1000.xlsx'), base);
     fs.writeFileSync(path.join(folder, asideFixtureName(FILE, { base })), sroe);
     fs.writeFileSync(path.join(folder, FILE), base);
     later();
@@ -77,8 +78,8 @@ describe.skipIf(!has)('an edit kept aside beside a workbook log', () => {
     // sroe put =LEN(B21) in D21
     const sroe = withFormula(base, 20);
     const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'punchlist-kept-xlsx-'));
-    fs.mkdirSync(path.join(folder, 'Archive'));
-    fs.writeFileSync(path.join(folder, 'Archive', 'Proseware Q&A log 2026-11-17 1000.xlsx'), base);
+    fs.mkdirSync(path.join(folder, '01. Archive'));
+    fs.writeFileSync(path.join(folder, '01. Archive', 'Proseware Q&A log 2026-11-17 1000.xlsx'), base);
     fs.writeFileSync(path.join(folder, asideFixtureName(FILE, { base })), sroe);
     fs.writeFileSync(path.join(folder, FILE), base);
     later();
@@ -98,8 +99,8 @@ describe.skipIf(!has)('an edit kept aside beside a workbook log', () => {
     const sroe = editXlsx(base, SHEET, [{ kind: 'cell', row: 1200, col: 5, value: 'sroe: for Lender A only' }]);
     const lroe = editXlsx(base, SHEET, [{ kind: 'cell', row: 1200, col: 3, value: 'ldoe put another question here' }]);
     const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'punchlist-kept-xlsx-'));
-    fs.mkdirSync(path.join(folder, 'Archive'));
-    fs.writeFileSync(path.join(folder, 'Archive', 'Proseware Q&A log 2026-11-17 1000.xlsx'), base);
+    fs.mkdirSync(path.join(folder, '01. Archive'));
+    fs.writeFileSync(path.join(folder, '01. Archive', 'Proseware Q&A log 2026-11-17 1000.xlsx'), base);
     fs.writeFileSync(path.join(folder, asideFixtureName(FILE, { base })), sroe);
     fs.writeFileSync(path.join(folder, FILE), lroe);
     later();
@@ -118,8 +119,8 @@ describe.skipIf(!has)('an edit kept aside beside a workbook log', () => {
     const base = await workbook(exportDocument(SHEET, b)); const lroe = await workbook(exportDocument(SHEET, l));
     const sroe = editXlsx(base, SHEET, [{ kind: 'cell', row: 700, col: 5, value: 'sroe: for Lender A only' }]);
     const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'punchlist-kept-xlsx-'));
-    fs.mkdirSync(path.join(folder, 'Archive'));
-    fs.writeFileSync(path.join(folder, 'Archive', 'Proseware Q&A log 2026-11-17 1000.xlsx'), base);
+    fs.mkdirSync(path.join(folder, '01. Archive'));
+    fs.writeFileSync(path.join(folder, '01. Archive', 'Proseware Q&A log 2026-11-17 1000.xlsx'), base);
     fs.writeFileSync(path.join(folder, asideFixtureName(FILE, { base })), sroe);
     fs.writeFileSync(path.join(folder, FILE), lroe);
     later();
@@ -145,8 +146,8 @@ describe.skipIf(!has)('an edit kept aside beside a workbook log', () => {
     const base = await workbook(exportDocument(SHEET, rows));
     const sroe = editXlsx(base, SHEET, [{ kind: 'cell', row: 900, col: 4, value: 'Final answer, sroe' }]);
     const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'punchlist-kept-xlsx-'));
-    fs.mkdirSync(path.join(folder, 'Archive'));
-    fs.writeFileSync(path.join(folder, 'Archive', 'Proseware Q&A log 2026-11-17 1000.xlsx'), base);
+    fs.mkdirSync(path.join(folder, '01. Archive'));
+    fs.writeFileSync(path.join(folder, '01. Archive', 'Proseware Q&A log 2026-11-17 1000.xlsx'), base);
     fs.writeFileSync(path.join(folder, asideFixtureName(FILE, { base })), sroe);
     fs.writeFileSync(path.join(folder, FILE), base);
     later();
@@ -169,8 +170,8 @@ describe.skipIf(!has)('an edit kept aside beside a workbook log', () => {
     const lroe = await workbook(exportDocument(SHEET, rows.filter((_, i) => i !== 700)));
     const sroe = editXlsx(base, SHEET, [{ kind: 'cell', row: 700, col: 5, value: 'sroe: Legal contracts list in 4.2' }]);
     const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'punchlist-kept-xlsx-'));
-    fs.mkdirSync(path.join(folder, 'Archive'));
-    fs.writeFileSync(path.join(folder, 'Archive', 'Proseware Q&A log 2026-11-17 1000.xlsx'), base);
+    fs.mkdirSync(path.join(folder, '01. Archive'));
+    fs.writeFileSync(path.join(folder, '01. Archive', 'Proseware Q&A log 2026-11-17 1000.xlsx'), base);
     fs.writeFileSync(path.join(folder, asideFixtureName(FILE, { base })), sroe);
     fs.writeFileSync(path.join(folder, FILE), lroe);
     later();
@@ -188,8 +189,8 @@ describe.skipIf(!has)('an edit kept aside beside a workbook log', () => {
     const lroe = await lo.edit!(baseFile, SHEET, [{ kind: 'cell', row: 9, col: 2, value: 'ldoe on 9' }]);
     const file = `Proseware Q&A log${ext}`;
     const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'punchlist-kept-conv-'));
-    fs.mkdirSync(path.join(folder, 'Archive'));
-    fs.writeFileSync(path.join(folder, 'Archive', `Proseware Q&A log 2026-11-17 1000${ext}`), base);
+    fs.mkdirSync(path.join(folder, '01. Archive'));
+    fs.writeFileSync(path.join(folder, '01. Archive', `Proseware Q&A log 2026-11-17 1000${ext}`), base);
     fs.writeFileSync(path.join(folder, asideFixtureName(file, { base })), sroe);
     fs.writeFileSync(path.join(folder, file), lroe);
     later();
@@ -212,8 +213,8 @@ describe.skipIf(!has)('an edit kept aside beside a workbook log', () => {
     const sroe = await lo.edit!(baseFile, SHEET, [{ kind: 'cell', row: 7, col: 1, value: 'Question 7, reworded by sroe' }, { kind: 'cell', row: 7, col: 2, value: 'sroe on 7' }]);
     const file = `Proseware Q&A log${ext}`;
     const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'punchlist-kept-conv-'));
-    fs.mkdirSync(path.join(folder, 'Archive'));
-    fs.writeFileSync(path.join(folder, 'Archive', `Proseware Q&A log 2026-11-17 1000${ext}`), base);
+    fs.mkdirSync(path.join(folder, '01. Archive'));
+    fs.writeFileSync(path.join(folder, '01. Archive', `Proseware Q&A log 2026-11-17 1000${ext}`), base);
     fs.writeFileSync(path.join(folder, asideFixtureName(file, { base })), sroe);
     fs.writeFileSync(path.join(folder, file), base);
     later();
@@ -238,8 +239,8 @@ describe.skipIf(!has)('an edit kept aside beside a workbook log', () => {
     };
     const numbered = qs.map((t, k): [number, string] => [k + 1, t]); const base = await book(numbered); const sroe = await book([...numbered.slice(0, 3), [2001, 'sroe put this in: any liens?'], ...numbered.slice(3)]);
     const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'punchlist-kept-xlsx-'));
-    fs.mkdirSync(path.join(folder, 'Archive'));
-    fs.writeFileSync(path.join(folder, 'Archive', 'Proseware Q&A log 2026-11-17 1000.xlsx'), base);
+    fs.mkdirSync(path.join(folder, '01. Archive'));
+    fs.writeFileSync(path.join(folder, '01. Archive', 'Proseware Q&A log 2026-11-17 1000.xlsx'), base);
     fs.writeFileSync(path.join(folder, asideFixtureName(FILE, { base })), sroe);
     fs.writeFileSync(path.join(folder, FILE), base);
     later();

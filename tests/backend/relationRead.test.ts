@@ -395,6 +395,55 @@ it('tells the model to consider the folder path alongside document evidence', ()
   expect(prompt).toContain('Candidates:\nCandidate evidence');
 });
 
+it('keeps look-alike names ordinary without relation evidence', async () => {
+  const names = [
+    'Services Agreement - Doe.pdf', 'Services Agreement - Roe.pdf',
+    'March Budget.pdf', 'March Actual.pdf', 'Peer comparison.pdf', 'Agreement redline.pdf',
+  ];
+  const records = names.map((name, index) => doc(index + 1, name, { summary: 'Document available.' }));
+  const recs = { d1: records };
+  const fixture = setup(() => none, recs, { describes: true, relate: true });
+  await deal(fixture.repo);
+  expect(families(records.map((record) => draftOf(record)))).toEqual([]);
+
+  fixture.ai.describeSoon('d1', records.map(({ docId }) => docId));
+  await fixture.ai.described('d1');
+
+  expect(new Set(fixture.calls.map(({ prompt }) => subjectIn(prompt)))).toEqual(
+    new Set(records.map(({ docId }) => docId)),
+  );
+  expect(recs.d1.map(({ relations }) => relations)).toEqual(
+    names.map(() => ({ same: [], reason: none.reason })),
+  );
+  expect(families(recs.d1.map((record) => draftOf(record)))).toEqual([]);
+});
+
+it('sends both documents’ locations, dates and stated versions as relation evidence', async () => {
+  const places = [
+    { folder: 'Room Alpha', rel: 'Legal/Subject.pdf', name: 'Subject.pdf', times: [{ created: 101, modified: 102 }] },
+    { folder: 'Room Beta', rel: 'Contracts/Peer.pdf', name: 'Peer.pdf', times: [{ created: 201, modified: 202 }] },
+  ];
+  const stated = [
+    { version: { page: 1, quote: 'Revision A' }, date: { page: 1, quote: '2026-01-04' } },
+    { version: { page: 2, quote: 'Revision B' }, date: { page: 2, quote: '2026-02-08' } },
+  ];
+  const records = places.map(({ times: [times], ...place }, index) =>
+    doc(index + 1, place.name, { ...place, times: { pc: times }, stated: stated[index], summary: 'Read' }));
+  const fixture = setup(() => none, { d1: records }, { describes: true, relate: true });
+  await deal(fixture.repo);
+  fixture.ai.describeSoon('d1', [records[0].docId]);
+  await fixture.ai.described('d1');
+
+  const [, subject, candidate] = fixture.calls[0].prompt.split(/\n(?:Subject|Candidates):\n/);
+  for (const [index, block] of [subject, candidate].entries()) {
+    const { docId } = records[index];
+    const [start, json, end] = block.trim().split('\n');
+    expect(start).toBe(`BEGIN DOCUMENT TEXT ${docId}`);
+    expect(end).toBe(`END DOCUMENT TEXT ${docId}`);
+    expect(JSON.parse(json)).toMatchObject({ places: [places[index]], stated: stated[index] });
+  }
+});
+
 it.each([
   ['empty input', ''],
   ['malformed JSON', '{broken'],

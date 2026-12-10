@@ -1,6 +1,6 @@
 /**
  * The folder a deal's Q&A log lives in: the log is the team's own file there, edited with or without the
- * app. Before the app saves over it, the version it replaces goes, dated, to the Archive directory.
+ * app. Before the app saves over it, the version it replaces goes, dated, to the 01. Archive directory.
  * Nothing in the folder is ever deleted except the app's own working files: a copy the log or archive already
  * holds, or a new version the app can make again. An archive file is created only under a free name.
  */
@@ -18,7 +18,7 @@ export const RETAINED_EDIT_AGE = 60_000;
 
 export const sha256 = (b: Uint8Array) => crypto.createHash('sha256').update(b).digest('hex');
 
-const archivePath = (folder: string) => path.join(folder, 'Archive');
+const archivePath = (folder: string) => path.join(folder, '01. Archive');
 
 export function archiveOf(folder: string): string {
   const archive = archivePath(folder);
