@@ -65,11 +65,14 @@ export const permissionDenied = (status: number): boolean => status === 403;
 
 /** A permission denial is known even when its optional details cannot be read (#1886). */
 export function readTextKeepingDenial(reply: Response): Promise<string> {
-  return permissionDenied(reply.status) ? readRefusalText(reply) : reply.text();
+  return permissionDenied(reply.status) ? readDiagnosticText(reply) : reply.text();
 }
 
-function readRefusalText(reply: Response, signal?: AbortSignal): Promise<string> {
-  return untilStopped(reply.text().catch(unreadBody), signal, unreadBody);
+/** Keep the reason a diagnostic read failed or was cut, even if the stream ignores the attempt signal. */
+export function readDiagnosticText(
+  reply: Response, signal?: AbortSignal, onUnread = unreadBody,
+): Promise<string> {
+  return untilStopped(reply.text().catch(onUnread), signal, onUnread);
 }
 
 /** What stands in a refusal's text when its body could not be read: the reason, so the error still carries it. */
@@ -82,7 +85,7 @@ export const unreadBody = (error: unknown): string => `(the reply could not be r
 export async function refusedCredential(
   reply: Response, secrets: string[], signal?: AbortSignal,
 ): Promise<ModelError> {
-  const text = await readRefusalText(reply, signal);
+  const text = await readDiagnosticText(reply, signal);
   const said = withoutSecrets(text, secrets);
   return new ModelError(`HTTP ${reply.status}: credential refused`, said ? new Error(said) : undefined, {
     status: reply.status,
