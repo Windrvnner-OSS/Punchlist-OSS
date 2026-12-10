@@ -35,7 +35,8 @@ verdict, and no criteria in your own words.
 >   check, or a credential left in an error message: read those by hand. The render guard does not track aliases or
 >   infer types. Review raw message and cause reads through aliases and typed Failure parameters by hand.
 > - Tests: for a code change, each criterion has a test that fails without the change. A test the diff removes,
->   skips, weakens, or pads with a longer timeout counts as the regression it hides.
+>   skips, weakens, or pads with a longer timeout counts as the regression it hides. Using `processTimeout`
+>   where `docs/development.md` prescribes it is not padding.
 > - Privacy: UI screens name no vendor (the service name and AI label come from the control file), and nothing
 >   names a person, firm, or deployment.
 >   Never read `.env` or `~/.config/`, and run the live model tests only when asked for.
