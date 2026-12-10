@@ -1,17 +1,12 @@
 /**
  * When this PC first saw each pending draft that another PC asked for, by this PC's own clock (#24). A draft from
- * another PC is given up once this PC has seen it pending for DRAFT_GIVE_UP_MS. Its own `at` was stamped by the other
+ * another PC is given up once this PC has seen it pending for timings.draftGiveUp. Its `at` was stamped by the other
  * PC's clock, and the two clocks can differ by more than that. The times are kept in this PC's local store, so a
  * restart does not start the wait again; a draft not seen before counts as seen now, never as old.
  */
+import { control } from '../control';
 import { editLocal } from './localSettings';
 import type { LocalStore } from '../ports';
-
-/**
- * a draft asked for on another PC is taken as abandoned once this PC has seen it pending this long, by its own clock
- * (`seenSince`, #24): the same 15 minutes after which a quiet PC's round is taken over
- */
-export const DRAFT_GIVE_UP_MS = 15 * 60_000;
 
 /** The stored times for one deal, by request. Absent or malformed stored entries count as never seen. */
 const storedTimes = (value: unknown) =>
@@ -58,7 +53,7 @@ export function seenSince(local: LocalStore, dealId: string, opIds: string[], no
 export function draftWaits(local: LocalStore, dealId: string, opIds: string[], now: number): Map<string, number> {
   const waits = new Map<string, number>();
   for (const [id, at] of seenSince(local, dealId, opIds, now)) {
-    const remaining = DRAFT_GIVE_UP_MS - Math.max(0, now - at);
+    const remaining = control.timings.draftGiveUp - Math.max(0, now - at);
     if (remaining > 0) waits.set(id, remaining);
   }
   return waits;

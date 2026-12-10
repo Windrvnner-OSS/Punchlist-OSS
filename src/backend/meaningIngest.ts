@@ -1,9 +1,7 @@
 import { meaningLines, meaningWindows } from './meaningChunks';
 import type { MeaningSearch } from './meaningSearch';
 import { noted } from '../ports/errorNotes';
-
-// Bound the number of finished Stores sent per acknowledgment (#1823).
-const BATCH_SIZE = 32;
+import { control } from '../control';
 
 export async function ingestMeaning(
   search: MeaningSearch | undefined, dealId: string, docId: string, windows: AsyncIterable<string>,
@@ -29,7 +27,7 @@ async function* windowBatches(windows: AsyncIterable<string>): AsyncIterable<rea
   let batch: string[] = [];
   for await (const passage of windows) {
     batch.push(passage);
-    if (batch.length === BATCH_SIZE) {
+    if (batch.length === control.limits.meaningIngestBatch) {
       yield batch;
       batch = [];
     }

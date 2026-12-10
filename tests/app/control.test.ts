@@ -106,14 +106,17 @@ describe('the control file', () => {
     expect(refused.sort()).toEqual(kept.sort());
   });
 
-  it('keeps a time within what a timer holds, except the one used only as a date', () => {
+  it('keeps a time within what a timer holds, except times used only in date calculations', () => {
     const tooLong = 2 ** 31;
-    const timers = Object.keys(control.timings).filter((key) => key !== 'folderIdle');
-    for (const key of timers) {
+    const dateOnly = new Set(['busyFileRest', 'heldSaveSettle', 'folderWatchStuck', 'attachmentGrace', 'folderIdle']);
+    for (const [key, value] of Object.entries(control.timings)) {
+      if (typeof value !== 'number' || dateOnly.has(key)) continue;
       const problems = checkControl(edited((c) => { c.timings[key] = tooLong; }));
       expect(problems.filter((problem) => problem.startsWith(`timings.${key} must be a time`)), key).toHaveLength(1);
     }
-    expect(checkControl(edited((c) => { c.timings.folderIdle = tooLong; }))).toEqual([]);
+    for (const key of dateOnly) {
+      expect(checkControl(edited((c) => { c.timings[key] = tooLong; })), key).toEqual([]);
+    }
   });
 
   it('ships the unzipped-size guard at 100 MiB, any whole number of MiB from 1 up', () => {
