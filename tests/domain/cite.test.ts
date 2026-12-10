@@ -4,7 +4,7 @@ import type { Source } from '../../src/domain/model';
 import {
   findingTextWithoutNumericMarkers, findQuote, keepsPlaces, keepsSourcePlaces, markerPieces,
   sentenceProblems,
-  splitCited, withoutMarkers,
+  splitCited, withoutAbsentMarkers, withoutMarkers,
 } from '../../src/domain/cite';
 
 const flat = (t: string, n = 3) => splitCited(t, n).map((p) => [p.text, p.refs]);
@@ -195,5 +195,16 @@ describe('keeping places', () => {
   it('treats a cell reference with other $ signs or case as the same place', () => {
     expect(keepsSourcePlaces([cell('Debt!$B$3')], [cell('debt!B3')])).toBe(true);
     expect(keepsSourcePlaces([cell('Debt!B3')], [cell('Debt!B4')])).toBe(false);
+  });
+});
+
+// #417: removing an absence marker never joins the words around it.
+describe('withoutAbsentMarkers keeps words apart', () => {
+  it('keeps a space when text follows the marker directly', () => {
+    expect(withoutAbsentMarkers('It is not [absent]required here.')).toBe('It is not required here.');
+  });
+
+  it('drops the space before a marker that ends a clause or the text', () => {
+    expect(withoutAbsentMarkers('Nothing found [absent]. Next [absent]')).toBe('Nothing found. Next');
   });
 });

@@ -92,7 +92,9 @@ export function draftCitationStart(response: string, prefixLength: number | unde
 export function withoutAbsentMarkers(text: string, draftSources?: readonly Source[]): string {
   if (draftSources?.length === 0) return text;
   const start = draftCitationStart(text, draftSources?.[0]?.draftCitationPrefixLength);
-  return text.slice(0, start) + text.slice(start).replace(/\s*\[absent\]/g, '');
+  // The space before a marker goes only when the marker ends a clause; text glued to it keeps the space.
+  const drop = /\s*\[absent\](?=$|[\s.,;!?])|\[absent\]/g;
+  return text.slice(0, start) + text.slice(start).replace(drop, '');
 }
 
 /** Finding history and search share their marker removal (#1482). */
