@@ -209,14 +209,15 @@ test('an unanswered accepted chat is retryable after the host dies', async () =>
     expect(await fixtureCall(restarted, 'work calls')).toMatchObject({ answers: 0, suggestions: 0 });
     const messageId = restored[1].id;
     restarted.ipc.send('command', {
-      kind: 'retry answer', value: { dealId: input.dealId, messageId }, id: 'retried',
+      kind: 'retry answer', value: { dealId: input.dealId }, id: 'retried',
     });
-    expect(await restarted.control.next('answer started')).toMatchObject({ message: text, runId: messageId });
+    // The fixture sees the model's private run key. Retry preserves the transcript's message ID, not that key.
+    expect(await restarted.control.next('answer started')).toMatchObject({ message: text });
     restarted.control.send('release answer');
     expect(await restarted.ipc.next('retried')).toMatchObject({ ok: true });
     expect(await fixtureCall(restarted, 'thread', key)).toMatchObject([
       { role: 'me', state: 'done', text },
-      { role: 'ai', state: 'done', text: 'The agreement covers operating costs.' },
+      { id: messageId, role: 'ai', state: 'done', text: 'The agreement covers operating costs.' },
     ]);
   } finally {
     await restarted.close();
