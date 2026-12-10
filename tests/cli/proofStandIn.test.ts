@@ -31,3 +31,11 @@ test('the proof read cites the purchase agreement rather than a different listed
     details: '',
   });
 });
+
+test('the proof sorts ordinary PDFs without recording a rejected report reply', () => {
+  const prompt = 'These are files in the data room of a project-finance deal, each by its id and path:\n'
+    + 'doc_111111111111111111111111: Credit Agreement.pdf\n\n'
+    + 'Reply as JSON: {"reports": ["an id", "another id"], "unsure": ["an id"]}';
+
+  expect(JSON.parse(standInScript({ prompt }))).toEqual({ reports: [], unsure: [] });
+});

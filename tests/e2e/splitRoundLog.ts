@@ -9,10 +9,13 @@ export function expectFirstPassLog(lines: ReturnType<typeof logOf>, sampleSize: 
     claimKeys(line)?.every((key) => key.startsWith('describe:'));
   const isReport = (line: { claim?: unknown; release?: unknown; report?: unknown }) =>
     !!line.report || claimKeys(line)?.every((key) => key.startsWith('reports:'));
+  // Relation reads also claim their own work outside the check round (#434).
+  const isRelation = (line: { claim?: unknown; release?: unknown }) =>
+    claimKeys(line)?.every((key) => key.startsWith('relate:'));
   const kindOf = (l: object) => Object.keys(l).find((k) => !['v', 'at', 'n', 'pc'].includes(k));
   const planIndex = lines.findIndex((line) => line.plan);
   expect(lines.findIndex(isDescription)).toBeGreaterThan(planIndex);
-  const roundLines = lines.filter((line) => !isReport(line) && !isDescription(line));
+  const roundLines = lines.filter((line) => !isReport(line) && !isDescription(line) && !isRelation(line));
   // a line for each item, and a later one for each item of the sample, which replaces its pass (#1553)
   expect(roundLines.filter((l) => kindOf(l) === 'item').length).toBe(25 + sampleSize);
   // a slow machine may renew its membership, or its opening while it prepares, on the way: renewals are by the

@@ -2,6 +2,7 @@
 // a real model is told to, so the whole pipeline runs without a service. Asks it has no answer for are appended to the
 // file named by PUNCHLIST_PROOF_UNHANDLED (test runs only), so a gap in this script shows in the run.
 import { appendFileSync } from 'node:fs';
+import { ordinaryDocumentReply } from '../../backend/documentReplies';
 
 type Call = { system?: string; prompt: string };
 const DOC = String.raw`(?:\w+/)?doc_[0-9a-f]{24}`;
@@ -117,8 +118,9 @@ const cited = (c: Call) => {
 
 /** What the model answers, by what it was asked: the first row whose test fits the ask gives the reply. */
 const REPLIES: Reply[] = [
-  [(c) => c.prompt.startsWith('Describe the document '), (c) => ({
-    summary: `This is ${/Describe the document (.*)\.\n/.exec(c.prompt)?.[1] ?? 'it'}.`, keywords: ['lock-up'] })],
+  // The ordinary room documents become eligible for report sorting after their relation reads (#434).
+  [has('These are files in the data room of a project-finance deal, each by its id and path:'),
+    () => ({ reports: [], unsure: [] })],
   // a checklist's quick looks: no item needs rewording and no two ask for the same thing
   [has('so each should say plainly one thing that must be true'), () => ({ items: [] })],
   [has('are being brought in; the others are already listed'), () => ({ pairs: [] })],
@@ -171,6 +173,8 @@ const REPLIES: Reply[] = [
 
 /** the model's reply to one ask, as text (a JSON string for every structured ask) */
 export function standInScript(c: Call): string {
+  const document = ordinaryDocumentReply(c.prompt, ['lock-up']);
+  if (document) return JSON.stringify(document);
   const row = REPLIES.find(([matches]) => matches(c));
   if (row) return JSON.stringify(row[1](c));
   const log = process.env.PUNCHLIST_PROOF_UNHANDLED;
