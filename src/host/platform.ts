@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { control } from '../control';
 import type { Backend } from '../backend/compose';
+import { resolvedHostPathKey } from '../backend/hostPath';
 import { hasTeamRecords } from '../backend/teamFolderFiles';
 
 import { savedFolder } from './folderKeeper';
@@ -87,7 +88,8 @@ export async function teamFolders(synced: string[], env: NodeJS.ProcessEnv = pro
     const isTeamFolder = path.basename(root).toLowerCase() === SHARED_FOLDER.toLowerCase();
     const candidates = isTeamFolder ? [root, child] : [child];
     for (const dir of candidates) {
-      const key = path.resolve(dir).toLowerCase();
+      // OneDrive discovery folds case even on hosts without Windows registry discovery.
+      const key = resolvedHostPathKey(dir, 'win32');
       if (seen.has(key)) continue;
       seen.add(key);
       try {

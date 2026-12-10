@@ -180,8 +180,6 @@ Vitest keeps its default test and hook deadlines, with a few exceptions:
   Windows cost per save for each mode, with `processTimeout` as the floor.
 - The 2,100-name pair test in `tests/domain/nameRule.test.ts` sets its own deadline. It makes about 2.2 million
   comparisons and takes 2.6 seconds on an idle CPU.
-- The 5,000-row by 60-column layout test in `tests/domain/sheets.test.ts` sets its own deadline. It reads 300,000
-  cells and takes about 1 second on an idle CPU.
 
 Host-lifecycle tests (`tests/host/`) wait on the event that ends the step: a deferred promise resolved by the code
 under test, `once(child, 'exit')`, or a recorded handoff. They poll with `vi.waitFor(..., { timeout: processTimeout })`

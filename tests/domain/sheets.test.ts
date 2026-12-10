@@ -88,7 +88,7 @@ describe('what the layout model is shown of a sheet', () => {
     expect(preview.rows[299]).toHaveLength(60);
     expect(preview.rows[299][59]).toBe('H'.repeat(500));
     expect(preview.rows[4999][59]).toBe('r5000c59');
-  }, 30_000); // 300,000 cells take about 1 second on an idle CPU; a loaded CI shard passed the 5-second default
+  });
 });
 
 it('escapes a sheet name and cell paragraph without consuming literal entities', () => {

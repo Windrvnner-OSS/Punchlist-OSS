@@ -44,6 +44,13 @@ it('keys relative and absolute spellings to the expected native path without rea
   }
 });
 
+it('can select case folding independently of native path resolution', () => {
+  const alias = './archive/../Team/Punchlist/';
+  const native = cwd + ['Team', 'Punchlist'].join(separator);
+  expect(resolvedHostPathKey(alias, 'win32')).toBe(native.toLowerCase());
+  expect(resolvedHostPathKey(alias, 'linux')).toBe(native);
+});
+
 it('includes exactly the native paths whose segment list starts with the parent segments', () => {
   const root = windows ? 'C:' : '';
   for (const { upper } of labels) {
