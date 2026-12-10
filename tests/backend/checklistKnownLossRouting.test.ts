@@ -3,7 +3,9 @@ import { expect, it } from 'vitest';
 import {
   linkComparisonUploadLoss, recordSelectedChecklistIds, recordUploadLoss, unreadSelectedChecklistLosses,
 } from '../../src/backend/checklistLosses';
-import { agreement, knownLossWork, license, notice, permit, terms, uploadError } from './checklistKnownLossKit';
+import {
+  agreement, knownLossWork, license, notice, oversizedNotice, permit, terms, uploadError,
+} from './checklistKnownLossKit';
 import { checkLines, deal, doc, val } from './reviewKit';
 
 it('searches once for a lost named arrival without a replacement', async () => {
@@ -58,4 +60,26 @@ it('routes a named comparison when its selected clean upload failed', () => {
   linkComparisonUploadLoss(ledger, `deal/${comparison.docId}`, comparison.name, cleanKey);
   expect(unreadSelectedChecklistLosses(ledger, 'deal', terms.id, [comparison.docId], new Set([license.docId])))
     .toEqual(new Set([comparison.docId]));
+});
+
+it('routes a named arrival refused during Standard without writing an interim verdict', async () => {
+  const check = knownLossWork('oversized');
+  try {
+    await deal(check.repo);
+    val(await check.ai.checkAll({ dealId: 'd1' }));
+    expect(check.events.filter((event) => !event.startsWith('ask '))).toEqual([
+      'write permit ok', 'search terms', 'write terms unsettled',
+    ]);
+    expect(check.events).toContain('ask terms,permit Agreement.pdf,Permit.pdf');
+    expect(check.events).toContain('ask terms,permit Permit.pdf');
+    const lines = checkLines(check.shared);
+    const owner = lines.find(({ item }) => item === terms.id);
+    expect(owner).toMatchObject({
+      result: 'unsettled', docs: [license.docId], why: oversizedNotice, trail: [{ q: 'signed agreement', n: 1 }],
+    });
+    expect(lines.find(({ item }) => item === permit.id)).toMatchObject({ result: 'ok', docs: [license.docId] });
+  } finally {
+    check.restoreSelection();
+    await check.ai.close();
+  }
 });

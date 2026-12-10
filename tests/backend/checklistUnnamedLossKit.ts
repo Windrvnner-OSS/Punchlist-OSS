@@ -1,13 +1,12 @@
 import { vi } from 'vitest';
 import * as selection from '../../src/backend/comparisonEvidence';
-import { tooLong } from '../../src/backend/limits';
 import { ATTACHED } from '../../src/backend/roomPath';
-import { agreement, license, permit, seedNamedWork, terms, uploadError } from './checklistKnownLossKit';
+import {
+  agreement, license, oversizedRefusal, permit, seedNamedWork, terms, uploadError,
+} from './checklistKnownLossKit';
 import { withEvidenceDocs } from './evidenceDocsKit';
 import { quotedPlace } from './ownReadsKit';
 import { doc, itemsIn, Mem, sentNames, setup } from './reviewKit';
-
-export const oversizedNotice = 'stand-in (standard): Agreement.pdf: too long to send: Provider file limit';
 
 export function unnamedLossWork(kind: 'upload' | 'live' | 'oversized', wide = false) {
   const shared = new Mem();
@@ -33,7 +32,7 @@ export function unnamedLossWork(kind: 'upload' | 'live' | 'oversized', wide = fa
     wanted: async (_deal: string, wanted: readonly string[]) => records.filter(({ docId }) => wanted.includes(docId))
       .map(({ docId, name }) => ({ docId, name, read: () => Buffer.from(name) })),
   });
-  const refusal = Object.assign(tooLong('Provider file limit'), { provider: 'stand-in', model: 'standard' });
+  const refusal = oversizedRefusal();
   const check = setup((call) => {
     if (kind === 'oversized' && call.model === 'standard' && sentNames(call).includes(attachment.name)) throw refusal;
     return { items: itemsIn(call).map(({ tag }) => ({ id: tag, result: 'ok', where: [quotedPlace(license.docId)] })) };

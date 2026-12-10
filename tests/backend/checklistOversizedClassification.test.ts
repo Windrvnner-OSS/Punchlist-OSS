@@ -2,8 +2,8 @@
 import { expect, it, vi } from 'vitest';
 import { causeOf } from '../../src/backend/aiFailure';
 import * as losses from '../../src/backend/checklistLosses';
-import { agreement, license, permit, terms } from './checklistKnownLossKit';
-import { oversizedNotice, unnamedLossWork } from './checklistUnnamedLossKit';
+import { agreement, license, oversizedNotice, permit, terms } from './checklistKnownLossKit';
+import { unnamedLossWork } from './checklistUnnamedLossKit';
 import { checkLines, deal, sentNames, val } from './reviewKit';
 
 it('keeps a terminal Standard size refusal as an exact, scoped error rather than upload or live loss', async () => {

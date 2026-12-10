@@ -1,4 +1,5 @@
 import { vi } from 'vitest';
+import { tooLong } from '../../src/backend/limits';
 import * as selection from '../../src/backend/comparisonEvidence';
 import { withEvidenceDocs } from './evidenceDocsKit';
 import { quotedPlace } from './ownReadsKit';
@@ -39,7 +40,11 @@ export function seedNamedWork(
 export const uploadError = 'The pages could not be read.';
 export const notice = `Agreement.pdf: stand-in (standard): ${uploadError}`;
 
-type LossStage = 'upload' | 'selection' | 'empty' | 'departure';
+export const oversizedNotice = 'stand-in (standard): Agreement.pdf: too long to send: Provider file limit';
+export const oversizedRefusal = () =>
+  Object.assign(tooLong('Provider file limit'), { provider: 'stand-in', model: 'standard' });
+
+type LossStage = 'upload' | 'selection' | 'empty' | 'departure' | 'oversized';
 const departed = doc(3, 'Schedule.pdf');
 
 function checklistWriteEvents(shared: Mem) {
@@ -58,7 +63,7 @@ export const survivorLoss = 'Permit.pdf: The copy left this PC.';
 function knownLossDocuments(stage: LossStage, records: ReturnType<typeof doc>[], lostSurvivor: () => boolean) {
   let selecting = false;
   const select = selection.selectComparisonEvidence;
-  const selectionLoss = stage === 'upload' ? undefined :
+  const selectionLoss = stage === 'upload' || stage === 'oversized' ? undefined :
     vi.spyOn(selection, 'selectComparisonEvidence').mockImplementation((...args) => {
       selecting = true;
       try {
@@ -102,6 +107,9 @@ export function knownLossWork(
     if (!rows.length) return '{}';
     const names = sentNames(call);
     events.push(`ask ${rows.map(({ tag }) => tag).join(',')} ${names.join(',')}`);
+    if (stage === 'oversized' && call.model === 'standard' && names.includes(agreement.name)) {
+      throw oversizedRefusal();
+    }
     const source = replacement && names.includes(replacement.name) ? replacement : license;
     return { items: rows.map(({ tag }) => ({ id: tag, result: 'ok', where: [quotedPlace(source.docId)] })) };
   }, { d1: records }, {
@@ -120,7 +128,7 @@ export function knownLossWork(
   });
   const upload = check.svc.upload.bind(check.svc);
   check.svc.upload = async (input) => {
-    if (input.name.endsWith(agreement.name)) {
+    if (stage !== 'oversized' && input.name.endsWith(agreement.name)) {
       throw Object.assign(new Error(uploadError), { status: 415, provider: 'stand-in', model: 'standard' });
     }
     return upload(input);

@@ -61,7 +61,8 @@ export function unreadSelectedChecklistLosses(
   return new Set(named.filter((docId) => {
     if (!selected.has(docId) || read?.has(docId) || departed?.has(docId)) return false;
     const key = sourceKey(dealId, docId);
-    return ledger.has(key) || !!linkedChecklistLoss(ledger, key)?.losses.length;
+    return ledger.has(key) || !!linkedChecklistLoss(ledger, key)?.losses.length
+      || oversizedChecklistErrors(ledger, key).size > 0;
   }));
 }
 

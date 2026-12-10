@@ -1,8 +1,8 @@
 // @vitest-environment node
 import { expect, it, vi } from 'vitest';
 import * as losses from '../../src/backend/checklistLosses';
-import { agreement, license, permit, terms } from './checklistKnownLossKit';
-import { oversizedNotice, unnamedLossWork } from './checklistUnnamedLossKit';
+import { agreement, license, oversizedNotice, permit, terms } from './checklistKnownLossKit';
+import { unnamedLossWork } from './checklistUnnamedLossKit';
 import { checkLines, deal, val } from './reviewKit';
 
 it('reports an exact size refusal once to its owner and not to an incidental peer', async () => {
