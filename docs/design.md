@@ -18,6 +18,7 @@ A terminal and a script use the same command names, inputs and defaults.
 - Command help lists the real actions, required fields and refusals.
 - Results keep document and record wording verbatim.
 - `open` remembers a deal for later invocations. `--deal` selects a deal for the current command only.
+  A failed read of the saved choice reports the cause and leaves the record untouched.
 - A numbered deal never silently points at a different record. If a name is ambiguous, the command returns the
   matches and their identifiers.
 - A paginated read says how much is available and accepts `--page`.
@@ -25,7 +26,7 @@ A terminal and a script use the same command names, inputs and defaults.
   returns them. Scripts should use those, not match text output.
 - Exit status: `0` success, `1` refusal or failure, `2` invalid usage, `3` approval required.
 - Streams: results, and every `--format json` envelope, go to stdout. Failures and refusals in text, and
-  progress lines go to stderr.
+  progress lines go to stderr. Failures reading or saving the local deal records keep the cause in both formats.
 - A command asks a question (a confirmation, a typed deal name) only when stdin is a terminal and a terminal can show
   it: on stderr, or on stdout when only that is a terminal. Otherwise it prints the receipt and exits `3`; deleting a
   deal, which needs the question, is refused.

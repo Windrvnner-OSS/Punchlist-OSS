@@ -2,7 +2,8 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { dealsMatchingReference } from '../app/dealReference';
 import { nodeFolder } from '../backend/nodeFolder';
-import { errorText, fail, invalid, notFound, ok, type Result } from '../domain/result';
+import { isKind } from '../domain/errors';
+import { errorChainTextWithModel, fail, failedWith, invalid, notFound, ok, type Result } from '../domain/result';
 import type { Page } from '../domain/page';
 import type { DealLabel } from './output';
 import { numberDeals } from './dealLedger';
@@ -46,7 +47,8 @@ export function resolveDealArg(
 }
 
 const damaged = (error: unknown) =>
-  fail(invalid(`${STATE_FILE} is damaged (${errorText(error)}); run \`punchlist open <deal>\` to replace it`));
+  fail(invalid(`${STATE_FILE} is damaged (${errorChainTextWithModel(error)}); `
+    + 'run `punchlist open <deal>` to replace it'));
 
 interface State { deal?: string }
 
@@ -55,7 +57,7 @@ function readState(home: string): Result<State> {
   try {
     text = readFileSync(path.join(home, STATE_FILE), 'utf8');
   } catch (error) {
-    return (error as NodeJS.ErrnoException).code === 'ENOENT' ? ok({}) : damaged(error);
+    return isKind(error, 'ENOENT') ? ok({}) : damaged(error);
   }
   try {
     const { deal } = JSON.parse(text) as { deal?: unknown };
@@ -74,7 +76,7 @@ function writeState(home: string, state: State): Result<void> {
     nodeFolder(home).write(STATE_FILE, JSON.stringify(state));
     return ok(undefined);
   } catch (error) {
-    return fail(invalid(`${STATE_FILE} could not be saved: ${(error as Error).message}`));
+    return failedWith(`${STATE_FILE} could not be saved`, error);
   }
 }
 
@@ -88,7 +90,7 @@ export function stableNumbers(home: string, listed: readonly NumberedDeal[]): Re
   try {
     return numberDeals(nodeFolder(path.join(home, LEDGER_FOLDER)), listed);
   } catch (error) {
-    return fail(invalid(`deal numbers could not be saved: ${(error as Error).message}`));
+    return failedWith('deal numbers could not be saved', error);
   }
 }
 
