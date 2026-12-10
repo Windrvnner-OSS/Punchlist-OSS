@@ -4,6 +4,7 @@ import { claudeService } from '../../src/backend/claude';
 import { cloudClaudeService } from '../../src/backend/cloudClaude';
 import { northService } from '../../src/backend/north';
 import { openAiService } from '../../src/backend/openai';
+import * as signInToken from '../../src/backend/signInToken';
 import { tokenHolder } from '../../src/backend/signInToken';
 import { installErrorNotes, type ErrorNote } from '../../src/ports/errorNotes';
 import { auditScale } from '../fixtures/auditScale';
@@ -83,6 +84,60 @@ it.each(connectors)('$provider notes the provider, model and failure text on rec
     expect(note.text).toContain('Capacity temporarily unavailable.');
   }
 }, 20_000);
+
+const openRetryReplies = [
+  ...connectors.filter(({ provider }) => provider !== 'vertex' && provider !== 'bedrock').map((route) => ({
+    route, status: 503,
+  })),
+  ...connectors.filter(({ provider }) => provider === 'claude').map((route) => ({ route, status: 429 })),
+  ...connectors.filter(({ provider }) => provider === 'vertex' || provider === 'bedrock').flatMap((route) =>
+    [418, 401].map((status) => ({ route, status }))),
+  ...connectors.filter(({ provider }) => provider === 'bedrock').map((route) => ({ route, status: 400 })),
+];
+
+it.each(openRetryReplies)('$route.provider retries after its attempt signal cuts an open $status body', async ({
+  route, status,
+}) => {
+  const deadline = new AbortController();
+  const signal = vi.spyOn(signInToken, 'callSignal').mockReturnValueOnce(deadline.signal);
+  installErrorNotes((note) => notes.push(note));
+  const body = new TransformStream<Uint8Array>();
+  const writer = body.writable.getWriter();
+  let attempts = 0;
+  const fetcher: typeof fetch = async (...args) => {
+    if (++attempts > 1) return route.answer(...args);
+    const headers = new Headers({ 'retry-after': '0.001' });
+    if (status === 418) headers.set('x-should-retry', 'true');
+    if (status === 400) headers.set('x-amzn-errortype', 'ExpiredTokenException');
+    return new Response(body.readable, { status, headers });
+  };
+  const renews = status === 400 || status === 401;
+  const service = renews ? renewingCloud(route.provider, fetcher) : route.service(fetcher);
+  const result = service.complete({ model: 'fast', prompt: 'Question' }).then(
+    (answer) => ({ answer }),
+    (error: unknown) => ({ error }),
+  );
+  try {
+    // Writing one chunk confirms the diagnostic read has begun, but leaves it waiting for EOF.
+    await writer.write(new TextEncoder().encode('Incomplete provider response'));
+    deadline.abort(new DOMException('Attempt deadline reached', 'TimeoutError'));
+    await vi.waitFor(() => expect(attempts, 'retry stayed pending after abort').toBe(2));
+    await expect(result).resolves.toEqual({ answer: 'ok' });
+    expect(notes).toHaveLength(1);
+    expect(notes[0].text).toContain(`${route.provider} (audit-fast):`);
+    expect(notes[0].text).toContain('Attempt deadline reached');
+  } finally {
+    signal.mockRestore();
+    await writer.close();
+    await result;
+  }
+});
+
+function renewingCloud(provider: string, fetch: typeof globalThis.fetch) {
+  const key = tokenHolder({ token: credential, needed: () => key.set('replacement') });
+  const route = provider === 'bedrock' ? { provider, region: 'us-east-1' } as const : { provider: 'vertex' } as const;
+  return cloudClaudeService({ route, address, key, models: MODELS, fetch });
+}
 
 it('redacts the credential in nested transport causes and aggregate members without losing their text', async () => {
   installErrorNotes((note) => notes.push(note));
