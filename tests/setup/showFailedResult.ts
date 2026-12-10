@@ -1,3 +1,4 @@
+import { inspect } from 'node:util';
 import { chai } from 'vitest';
 
 type Expected = { ok?: unknown } | null | undefined;
@@ -13,7 +14,7 @@ chai.Assertion.overwriteMethod('toMatchObject', (original: (...args: unknown[]) 
     const expected = args[0] as Expected;
     const negated = chai.util.flag(this, 'negate') === true;
     if (!negated && expected?.ok === true && received?.ok === false) {
-      throw new Error(`expected an ok result but got a failed one: ${JSON.stringify(received.error)}`);
+      throw new Error(`expected an ok result but got a failed one: ${inspect(received.error, { depth: null })}`);
     }
     return original.apply(this, args);
   };
