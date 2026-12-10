@@ -1,3 +1,5 @@
+import path from 'node:path';
+import { isFullDataRoomPath } from '../domain/dataRoomPath';
 import { foldersOf, inside, matchFolders } from './folderList';
 
 /** where a file a person attached in the app is kept (documents.ts): in no deal folder, under its document's id */
@@ -13,6 +15,14 @@ export const roomPath = (r: { folder: string; rel: string; name?: string }) => {
   const rel = r.folder === ATTACHED && attachedName ? r.rel.replace(/[^\\/]*$/, () => attachedName) : r.rel;
   return `${r.folder.split(/[\\/]/).filter(Boolean).pop() ?? ''}/${rel}`.replace(/^\//, '');
 };
+
+/** Keep the recorded root's spelling (#1885), including any parent segments. */
+export function unreadFolderPath(folder: string, rel: string): string {
+  const windows = !isFullDataRoomPath(folder, 'posix') && isFullDataRoomPath(folder, 'win32');
+  const separator = windows ? path.win32.sep : path.posix.sep;
+  const root = windows ? folder.replaceAll('/', separator) : folder;
+  return root + (root.endsWith(separator) ? '' : separator) + rel.replaceAll('/', separator);
+}
 
 /** what the attached folder is shown as when a data-room folder is named exactly Attachments (#1678) */
 const ATTACHED_ROOM_APP = 'Attachments (in the app)';

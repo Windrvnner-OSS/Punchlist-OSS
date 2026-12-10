@@ -343,6 +343,14 @@ export interface DealProgress {
    */
   alsoIn?: { docs: number; of: number; deals: { dealId: string; docs: number }[] };
 }
+/** An unread data-room folder identified by its saved deal root and relative location. */
+export interface UnreadFolder {
+  id: string;
+  path: string;
+  /** Short path for progress notices, never used as an identity. */
+  noticePath: string;
+}
+
 /** What a check of everything did. `sample` is the spot check: how many of the cheap model's passes the standard model looked at, and how many it overturned. */
 /**
  * `unchecked` is what the check could not check: checklist items left unsettled, and findings no model gave a usable
@@ -366,10 +374,10 @@ export interface CheckSummary {
   offerDeep: boolean;
   unchecked?: { items: number; findings: number };
   /**
-   * folders in the data room this PC could not open and no PC has read, as paths inside their deal folder:
+   * folders in the data room this PC could not open and no PC has read:
    * while there are any the check is not complete
    */
-  unread?: string[];
+  unread?: UnreadFolder[];
 }
 /**
  * `at` is null until everything has been checked once. `offerDeep` is the spot check that overturned more than

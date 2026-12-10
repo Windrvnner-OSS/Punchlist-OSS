@@ -38,7 +38,7 @@ import { control } from '../control';
 import { fingerprintStore } from './fingerprintFile';
 import { errorText, failedAs, failedWith, ok, fail, invalid, type Result } from '../domain/result';
 import type {
-  DocumentService, DocumentRef, PageView, IndexTiming, DocListing,
+  DocumentService, DocumentRef, PageView, IndexTiming, DocListing, UnreadFolder,
 } from '../ports';
 import type { Folder as DealFolder } from '../domain/model';
 import type { Folder } from './logRepository';
@@ -70,7 +70,7 @@ import { timesOf, unreadableMark } from './placeTimes';
 import { contentCounts, documentJournal, isGone, placeKey } from './documentJournal';
 import { makePrivateFolder, makeStagingFolder } from './temporaryFile.mjs';
 import { attachmentNeedsWords, wordsIndexed } from './documentWordCoverage';
-import { roomCache, roomPath, shownFolder, ATTACHED } from './roomPath';
+import { roomCache, roomPath, shownFolder, unreadFolderPath, ATTACHED } from './roomPath';
 import { insideRoot, physicalFolderRoot } from './insideRoot';
 import { checkFolderPaths, folderPlacement, isDir } from './folderPlacement';
 import { bringFile, type RoomCopyPort, type Tally } from './roomFileCopy';
@@ -1842,27 +1842,39 @@ export function nodeDocuments(o: DocumentsOptions) {
      * never been read, so no check of the deal is complete. A PC not heard from about the folder for
      * timings.folderIdle neither speaks for it nor counts it as closed. A PC whose reading is older than the folder, or whose copy does not hold
      * it, did not take it in.
-     * Each is a path from its deal folder, with the deal folder's name first when the deal has more than one.
+     * Use the saved deal folder and relative path, independent of local mappings and the other roots in the deal.
      * Read from what the PCs said alone: nothing is listed.
      */
-    unread: (dealId: string): string[] => {
+    unread: (dealId: string): UnreadFolder[] => {
       const now = o.foldersNow?.(dealId);
       const on = now ? new Set(now.map(windowsPath)) : null;
-      const places = [...records(dealId).values()].flatMap((d) => [d, ...(d.copies ?? [])]); const out = new Set<string>();
+      const places = [...records(dealId).values()].flatMap((d) => [d, ...(d.copies ?? [])]);
+      const out: UnreadFolder[] = [];
       const { shuts, reads } = both(dealId);
       // a folder taken off the deal is left out
       const deals = [...shuts.keys()].filter((f) => !on || on.has(windowsPath(f)));
       const cutoff = new Date(Date.parse(clock()) - control.timings.folderIdle).toISOString();
       for (const folder of deals) {
-        // only PCs in use count: one no longer used never looks again, so it could never take back a folder that was since renamed or removed
-        const inUse = [...shuts.get(folder)!.entries()].filter(([pc]) => (reads.get(folder)?.get(pc) ?? '') >= cutoff).map(([, x]) => x);
-        for (const rel of new Set(inUse.flatMap((x) => x.shut))) {
-          if (inUse.some((x) => x.opened.includes(rel))) continue;               // a PC took it in, and recorded what is in it
-          if (places.some((p) => p.folder === folder && p.rel.startsWith(`${rel}/`))) continue;
-          out.add(deals.length > 1 ? `${path.basename(folder.replace(/[\\/]+$/, ''))}/${rel}` : rel);
+        // Only PCs still in use can confirm that a folder was read or is no longer there.
+        const inUse = [...shuts.get(folder)!.entries()]
+          .filter(([pc]) => (reads.get(folder)?.get(pc) ?? '') >= cutoff)
+          .map(([, reading]) => reading);
+        for (const rel of new Set(inUse.flatMap((reading) => reading.shut))) {
+          if (inUse.some((reading) => reading.opened.includes(rel))) continue;
+          if (places.some((place) => place.folder === folder && place.rel.startsWith(`${rel}/`))) continue;
+          out.push({
+            id: sha256(placeKey(folder, rel)),
+            path: unreadFolderPath(folder, rel),
+            noticePath: deals.length > 1 ? roomPath({ folder, rel }) : rel,
+          });
         }
       }
-      return [...out].sort();
+      return out.sort((first, second) => {
+        const left = first.noticePath;
+        const right = second.noticePath;
+        if (left === right) return first.id.localeCompare(second.id);
+        return left < right ? -1 : 1;
+      });
     },
     drainIndexing,
     /** resolves when the deal's indexing job, if there is one, has finished */

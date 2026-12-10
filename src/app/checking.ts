@@ -5,7 +5,7 @@
  * For several peers, the summary gives the count and `who` contains their names.
  */
 import { SERVICE } from '../control';
-import type { CheckState, CheckSummary, Someone } from '../ports';
+import type { CheckState, CheckSummary, Someone, UnreadFolder } from '../ports';
 import type { Store } from './store';
 
 const WORDS = ['no', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine'];
@@ -57,6 +57,18 @@ export function checkingSays(c: CheckState['checking'] | undefined, deep = false
 
 export const CHECK_UNFINISHED = 'The check did not finish. Findings already marked stay marked';
 
+type CheckOutcome = Omit<CheckSummary, 'unread'> & {
+  unread?: string[];
+  unreadFolders?: Pick<UnreadFolder, 'id' | 'path'>[];
+};
+
+export function checkOutcome({ unread, ...summary }: CheckSummary): CheckOutcome {
+  if (!unread) return summary;
+  const paths = unread.map(({ noticePath }) => noticePath);
+  const unreadFolders = unread.map(({ id, path }) => ({ id, path }));
+  return { ...summary, unread: paths, unreadFolders };
+}
+
 export function showCheckSummary(store: Pick<Store, 'toast'>, summary: CheckSummary) {
   const { toReassess, newFindings, unchecked, unread = [] } = summary;
   const bits = [toReassess ? `${toReassess} to update` : 'nothing to update'];
@@ -68,7 +80,7 @@ export function showCheckSummary(store: Pick<Store, 'toast'>, summary: CheckSumm
   }
   const counts = bits.join(', ');
   if (unread.length) {
-    unreadCheckNotice(store, unread, omitted, counts);
+    unreadCheckNotice(store, unread.map(({ noticePath }) => noticePath), omitted, counts);
     return;
   }
   const text = omitted.length
