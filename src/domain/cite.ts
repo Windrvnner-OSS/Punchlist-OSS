@@ -88,12 +88,17 @@ export function draftCitationStart(response: string, prefixLength: number | unde
   return response.length;
 }
 
+/**
+ * What may follow a removed marker without a space before it: whitespace or closing punctuation. Text glued to
+ * the marker keeps the space, so removing it never joins two words (#417).
+ */
+export const CLAUSE_END = /[\s.,;:!?)\]}"'\u201d\u2019]/;
+
 /** A draft's cited text follows any verbatim responses. With no sources the draft only quotes earlier responses. */
 export function withoutAbsentMarkers(text: string, draftSources?: readonly Source[]): string {
   if (draftSources?.length === 0) return text;
   const start = draftCitationStart(text, draftSources?.[0]?.draftCitationPrefixLength);
-  // The space before a marker goes only when the marker ends a clause; text glued to it keeps the space.
-  const drop = /\s*\[absent\](?=$|[\s.,;!?])|\[absent\]/g;
+  const drop = new RegExp(`\\s*\\[absent\\](?=$|${CLAUSE_END.source})|\\[absent\\]`, 'g');
   return text.slice(0, start) + text.slice(start).replace(drop, '');
 }
 

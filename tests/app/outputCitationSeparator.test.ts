@@ -20,4 +20,9 @@ describe('output response citations after a source is gone', () => {
     const out = await outputResponseCitations(store as never, 'd', [ask('It is required [1]. Yes [2].') as never]);
     expect(out.get('q')).toBe('It is required. Yes [1].');
   });
+
+  it('drops the space before a removed marker followed by closing punctuation', async () => {
+    const out = await outputResponseCitations(store as never, 'd', [ask('Yes [1]: see (note [1]) end [2]') as never]);
+    expect(out.get('q')).toBe('Yes: see (note) end [1]');
+  });
 });

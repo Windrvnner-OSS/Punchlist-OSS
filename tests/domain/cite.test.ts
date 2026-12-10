@@ -204,6 +204,10 @@ describe('withoutAbsentMarkers keeps words apart', () => {
     expect(withoutAbsentMarkers('It is not [absent]required here.')).toBe('It is not required here.');
   });
 
+  it('drops the space before a marker followed by closing punctuation', () => {
+    expect(withoutAbsentMarkers('Found [absent]: x (none [absent]) "none [absent]"')).toBe('Found: x (none) "none"');
+  });
+
   it('drops the space before a marker that ends a clause or the text', () => {
     expect(withoutAbsentMarkers('Nothing found [absent]. Next [absent]')).toBe('Nothing found. Next');
   });
