@@ -219,11 +219,14 @@ export function makeSettleOwn({
     const widePolicy = wideOverride ?? policy;
     const back: ChecklistItem[] = [];
     // Only unmigrated required work consumes the Standard selection holds.
-    const held = (id: string) => policy.attempt.onReplyLoss === 'legacy-group' && heldOwn.has(id);
-    for (const it of items.filter(({ id }) => held(id))) {
+    const held = (it: ChecklistItem) => {
+      const readPolicy = isWideOwn(it, own, width) ? widePolicy : policy;
+      return readPolicy.attempt.onReplyLoss === 'legacy-group' && heldOwn.has(it.id);
+    };
+    for (const it of items.filter(held)) {
       await hold(it, heldOwn.get(it.id));
     }
-    items = items.filter(({ id }) => !held(id));
+    items = items.filter((it) => !held(it));
     const wide = items.filter((it) => isWideOwn(it, own, width));
     const wideReplies = await readWide(wide, own, widePolicy);
     for (const it of wide) {
@@ -269,7 +272,7 @@ export function makeChecklistWork({
     }
     const legacy = todo.filter(({ id }) => !cohorts.some((cohort) => cohort.has(id)));
     back.push(...await settleOwn(legacy.filter((it) => !optional.has(it.id)), own, false, requiredChecklistRead,
-      { items: legacy, records: optional }));
+      { items: legacy, records: optional }, { ...pooledPolicy, requireComplete: true }));
     back.push(...await settleOwn(itemsWithChecklistEvidence(todo, optional), optional, false, optionalChecklistRead));
     for (const it of back) rejected.add(it.id);
     if (queue.size && checklistRefusal()) return;
