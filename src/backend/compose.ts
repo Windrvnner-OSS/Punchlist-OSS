@@ -6,10 +6,9 @@
  *
  * One install id is used throughout: the repository's, kept in the PC's local folder (install.json).
  */
-import { hostPathCaseKey } from './hostPath';
 import fs from 'node:fs';
-import { resultValue } from '../domain/result';
 import path from 'node:path';
+import { resultValue } from '../domain/result';
 import { LogRepository } from './logRepository';
 import { nodeDocuments } from './documents';
 import { familyLinksReader } from './searchMemo';
@@ -21,6 +20,7 @@ import { usageLog } from './usageLog';
 import { failureLog } from './failureLog';
 import { nodeFolder } from './nodeFolder';
 import { sweepAtStart } from './startSweep';
+import { hostPathCaseKey } from './hostPath';
 import { StoreKeeper } from './storeKeeper';
 import { conversationLog } from './conversationLog';
 import type { ModelService } from './service';

@@ -1,8 +1,8 @@
-import { resolvedHostPathKey } from './hostPath';
 import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { noted } from '../ports/errorNotes';
+import { resolvedHostPathKey } from './hostPath';
 
 /** A file of the app's records, as logRepository names them. */
 const RECORDS = /^changes-.+\.jsonl$/;

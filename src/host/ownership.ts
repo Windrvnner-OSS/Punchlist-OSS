@@ -1,9 +1,9 @@
-import { hostPathCaseKey } from '../backend/hostPath';
 import { createHash } from 'node:crypto';
 import { realpath } from 'node:fs/promises';
-import { makePrivateFolder } from '../backend/temporaryFile.mjs';
-import { noted } from '../ports/errorNotes';
 import type { Duplex } from 'node:stream';
+import { makePrivateFolder } from '../backend/temporaryFile.mjs';
+import { hostPathCaseKey } from '../backend/hostPath';
+import { noted } from '../ports/errorNotes';
 import type { Install } from './install';
 import { listenLocal, type LocalListener } from './localSocket';
 

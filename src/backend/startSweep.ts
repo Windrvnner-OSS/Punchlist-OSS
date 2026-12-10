@@ -1,10 +1,10 @@
-import { isWithinHostPath } from './hostPath';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { errorText } from '../domain/result';
 import type { FailureLog } from '../ports/failures';
 import { sweepLeftovers } from './leftovers';
+import { isWithinHostPath } from './hostPath';
 import { noted, notedUnless } from '../ports/errorNotes';
 
 export interface StartSweepOptions {
