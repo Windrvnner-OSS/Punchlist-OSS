@@ -108,6 +108,24 @@ function readOpenAiText(
   });
 }
 
+/** Decision: No error is thrown away. Keep the provider's explanation of a failed response. */
+function requireCompletedReply(reply: Responded): void {
+  if (reply.status !== 'failed') return;
+  const refusal = reply.error;
+  const message = refusal?.message;
+  throw new Error(`${SERVICE} did not finish the reply${message ? `: ${message}` : ''}`);
+}
+
+function countUsage(
+  report: ReportUse | undefined, input?: number, output?: number, cacheRead?: number,
+): number | undefined {
+  // a block missing either count is not reported: the call shows as unreported rather than as a part of its cost
+  if (typeof input === 'number' && typeof output === 'number') {
+    report?.({ input, output, ...(typeof cacheRead === 'number' ? { cacheRead } : {}) });
+  }
+  return typeof input === 'number' ? input + (output ?? 0) : undefined;
+}
+
 export function openAiService(o: OpenAiOptions): ModelService {
   const base = o.base.replace(/\/+$/, ''), go = o.fetch ?? fetch;
   // room for a reply, and for a request (control: limits.outputTokens, limits.inputTokens): see claude.ts
@@ -260,16 +278,6 @@ export function openAiService(o: OpenAiOptions): ModelService {
   /** the server no longer has the response a turn carries on from (stored responses expire) */
   const gone = (e: unknown) => { const x = e as { status?: number; param?: string; message?: string }; return (x.status === 400 || x.status === 404) && (x.param === 'previous_response_id' || /previous.?response/i.test(x.message ?? '')); };
 
-  function countUsage(
-    report: ReportUse | undefined, input?: number, output?: number, cacheRead?: number,
-  ): number | undefined {
-    // a block missing either count is not reported: the call shows as unreported rather than as a part of its cost
-    if (typeof input === 'number' && typeof output === 'number') {
-      report?.({ input, output, ...(typeof cacheRead === 'number' ? { cacheRead } : {}) });
-    }
-    return typeof input === 'number' ? input + (output ?? 0) : undefined;
-  }
-
   /** one call to the Responses API: its id, the reply's text, the tools it called and the tokens the conversation now holds */
   type Responding = { id: string; text: string; calls: ToolCall[]; tokens?: number };
   async function respond(payload: Record<string, unknown>, report?: ReportUse): Promise<Responding> {
@@ -280,11 +288,7 @@ export function openAiService(o: OpenAiOptions): ModelService {
       report, usage?.input_tokens, usage?.output_tokens, usage?.input_tokens_details?.cached_tokens,
     );
     rejectTooLong(o.route, r);
-    if (r.status === 'failed') {
-      const refusal = r.error;
-      const message = refusal?.message;
-      throw new Error(`${SERVICE} did not finish the reply${message ? `: ${message}` : ''}`);
-    }
+    requireCompletedReply(r);
     const out = r.output ?? []; const parts = out.flatMap((i) => (i.type === 'message' ? i.content ?? [] : []));
     if (r.status === 'incomplete') throw r.incomplete_details?.reason === 'content_filter' ? declined() : cutOff(parts.map((c) => (c.type === 'output_text' ? c.text ?? '' : '')).join(''));
     if (parts.some((c) => c.type === 'refusal')) throw declined();
