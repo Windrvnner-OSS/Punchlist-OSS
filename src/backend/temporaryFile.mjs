@@ -88,7 +88,10 @@ export function placeWithoutReplacing(temporary, target) {
   try {
     copyWithoutReplacing(temporary, target);
   } catch (error) {
-    throw Object.assign(error, { cause: linkError });
+    const message = error instanceof Error ? error.message : String(error);
+    const failure = new AggregateError([error, linkError], message, { cause: linkError });
+    if (error?.code !== undefined) failure.code = error.code;
+    throw failure;
   }
 }
 

@@ -187,7 +187,10 @@ export function composeBackend(o: BackendOptions): Backend {
     offline: () => rememberPerson(signed.offline()),
     load: async (options) => rememberPerson(await signed.load(options)),
   };
-  const conversations = conversationLog({ shared, local, installId, user: () => person ?? o.user(), clock });
+  const conversations = conversationLog({
+    shared, local, binding: place, user: () => person ?? o.user(), clock,
+    install: { id: installId, owns: () => repo.ownsSavedEffects() },
+  });
   indexedPass.start();
   // what a process that is gone left behind is removed in the background; the sweep never throws
   const sweepEnds = new AbortController();   // also ends when this backend is closed

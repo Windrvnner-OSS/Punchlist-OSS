@@ -1002,11 +1002,13 @@ A deal's checklist is made up of its own item records, linked to the findings an
 
 ## Conversations
 
-A conversation belongs to one person and follows them between PCs. `src/backend/conversationLog.ts` keeps finished
-messages and suggestion facts in per-PC `talk-<install>-<n>.jsonl` files in the shared folder, with a copy on the PC.
-The next append starts a new segment if it would take a nonempty file over 1 MB of UTF-8.
-Each suggestion line records a proposal, a dismissal, or a model verdict for an answer and question ID. The log
-combines facts for each pair. Any dismissal puts the suggestion away. A proposal keeps the newest verdict that
+A conversation belongs to one person and follows them between PCs. `src/backend/conversationLog.ts` commits one
+sealed save on the originating PC, then places the same bytes in the shared folder. Unconfirmed delivery stays
+Pending, and keeps the exact local save for retry. Replay orders events by counter and keeps all visible siblings.
+A correction supersedes only the verified event named by its ID and sealed digest. History shows that link and
+can restore a selected version by publishing a new one.
+Each suggestion line records a proposal, a dismissal, or a model verdict for an exact answer version and question
+ID. The log combines facts for each pair. Any dismissal puts the suggestion away. A proposal keeps the newest verdict that
 matches its wording. `ReadSuggestions` (`suggestions`) and `Chats` return the same kept entries with any live
 check state. Recovery reads conversation history before making a copy of a deleted deal and keeps suggestion facts
 under the copied question IDs.
@@ -1014,11 +1016,26 @@ A suggestion retry saves the same fact to the conversation log. A saved model th
 it opened, using an empty list if it opened none.
 
 The host catalog registers `Chat` (`ask`) and `Chats` (`chats`). `Chat` saves the question and pending reply
-together before the worker runs and waits by default. Answers for one chat run in order. The saved reply names the
-model tier even after a failure, so a retry asks the same model. A pending reply reads live research from host
-activity and carries `waitingForSignIn` while signed out. Host activity also includes `suggestionChecks`, keyed by
-conversation, answer, and question. A check shows `asking` until it ends, or `failed` until retried after a model
-failure. The saved verdict lives in the conversation log, not in host activity.
+together before the worker runs and waits by default. Answers for one chat run in order. A completion links to the
+exact pending version and saves under its original account even after an account change. Taken questions and
+suggestion inputs are frozen with the completion. A follow-up runs only with exact commitment proof and a new
+exclusive claim. Before reserving, dispatch checks that the run is current, the signed-in account owns the
+follow-up, and the deal records are loaded. Only the saving install runs the effects. A typed refusal from the
+frozen suggestion call or before its first proposal write, or from taken-import queue admission, leaves an
+exact private release receipt. The next resume uses the same frozen input and a new deterministic claim
+generation, leaving earlier claims intact. Boot, sign-in, and a new ask can resume released effects. A poll
+reacts to changes in conversation history or delivery and only dispatches effects without a prior release.
+An uncertain dispatch is held without replay. Notices show each effect's release or hold cause, including a
+failed claim read-back in the running process. A waiting `ask` returns its own completion and waits for its own
+ready follow-ups. Stop targets the local run even if a peer has superseded its pending message.
+Once a pending event commits, its turn saves a terminal replacement even if it loses model admission.
+A stopped, superseded, or no-longer-owned turn that has not started is saved as failed without calling the model
+or replacing a peer version.
+
+The saved reply names its model tier even on failure so a retry asks the same model. A pending reply shows live
+research and carries `waitingForSignIn` while signed out. Host activity records `suggestionChecks` by conversation,
+answer version, and question. A check shows `asking` until it ends, or `failed` until retried. Its verdict lives in the
+log.
 
 `Chats` pages saved chats with `limits.searchPage` and reads the full transcript by key or per-scope number. A
 finding or question has one unnumbered chat. On a finding chat, sent attachments carry `canAddToSources`, which
@@ -1043,8 +1060,8 @@ what was being done and keeps the caught one as its `cause`. It copies `code`, `
 `noted(error, what)` (`src/ports/errorNotes.ts`) records an error ignored on purpose: the runtime installs the failure
 log, and with none installed the note goes to stderr. The default `settled` mapper, `failedAs` (including
 `failedWith`), `noted`, and the CLI's unexpected-error handler share `errorText` in `src/domain/result.ts`.
-It shows the first provider/model tag on each cause spine and each aggregate branch in order, without following
-ancestor cycles or showing refused replies. Use `failureText` for a complete Failure diagnostic and
+It shows each distinct provider/model tag along a cause chain and renders aggregate branches in order, without
+following ancestor cycles or showing refused replies. Use `failureText` for a complete Failure diagnostic and
 `failureParts` to keep the headline and cause separate, as ordinary CLI output does.
 
 `scripts/grit/keep-the-error.grit` rejects unnamed or unused caught errors and replacement errors without a cause.

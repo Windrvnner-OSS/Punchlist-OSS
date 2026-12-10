@@ -1,4 +1,8 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { cloudClaudeService } from '../../src/backend/cloudClaude';
+import { northService } from '../../src/backend/north';
+import { openAiService } from '../../src/backend/openai';
+import { tokenHolder } from '../../src/backend/signInToken';
 import { ModelError } from '../../src/backend/modelError';
 import {
   busy, readJsonBody, refusedCredential, type RetryAttempt, retryDelayMs, retryDroppedRequest, retrying,
@@ -8,6 +12,16 @@ import { auditScale } from '../fixtures/auditScale';
 import { retrier } from '../../src/backend/retry';
 import { installErrorNotes, type ErrorNote } from '../../src/ports/errorNotes';
 import { errorText } from '../../src/domain/result';
+
+const setting = vi.hoisted(() => ({ aiRetryWait: undefined as number | undefined }));
+vi.mock('../../src/control', async (original) => {
+  const actual = await original<typeof import('../../src/control')>();
+  const timings = {
+    ...actual.control.timings,
+    get aiRetryWait() { return setting.aiRetryWait ?? actual.control.timings.aiRetryWait; },
+  };
+  return { ...actual, control: { ...actual.control, timings } };
+});
 
 describe('connector retry policy', () => {
   const now = Date.UTC(2026, 0, 1);
@@ -258,6 +272,100 @@ it.each([408, 409, 429, 500, 503, 529])('classifies %i as busy', (status) => {
 
 it.each([undefined, 200, 400, 401, 403, 407, 428, 430, 499])('does not classify %s as busy', (status) => {
   expect(busy(status)).toBe(false);
+});
+
+const address = 'https://models.example';
+const models = { fast: 'fast-model', standard: 'standard-model', thorough: 'thorough-model' };
+const input = { model: 'fast', prompt: 'Question' };
+const openAI = (fetch: typeof globalThis.fetch, retryMs?: number) =>
+  openAiService({ base: address, models, fetch, key: 'test-token', retryMs });
+const key = () => tokenHolder({ waitMs: 100, token: 'test-token' });
+const cloud = (fetch: typeof globalThis.fetch) =>
+  cloudClaudeService({ address, models, fetch, key: key(), route: { provider: 'vertex' } });
+const north = (fetch: typeof globalThis.fetch) => northService({ address, models, fetch, token: key() });
+
+describe('inference waits at the transport boundary', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.spyOn(Math, 'random').mockReturnValue(0.5);
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  const connectors = [
+    { make: cloud, route: 'cloud' },
+    { make: north, route: 'North' },
+    { make: openAI, route: 'OpenAI' },
+    { make: north, route: 'North continuation', continuation: true },
+    { make: openAI, route: 'OpenAI continuation', continuation: true },
+  ];
+
+  it.each(connectors)(
+    '$route makes two retries at the jittered 2s and 4s base waits', async ({ make, continuation }) => {
+      const started = Date.now();
+      const times: number[] = [];
+      const service = make(async (_url, init) => {
+        if (init?.method !== 'POST') return Response.json({ output: [] });
+        times.push(Date.now() - started);
+        return new Response(null, { status: 503 });
+      });
+      const request = continuation ? service.converse!({ ...input, conversation: 'stored-turn' })
+        : service.complete(input);
+      const result = expect(request).rejects.toMatchObject({ code: 'unreachable', status: 503 });
+      await vi.runAllTimersAsync();
+      await result;
+      expect(times).toEqual([0, 1750, 5250]);
+    },
+  );
+
+  it('waits for service guidance untouched before using the explicit local override', async () => {
+    const started = Date.now();
+    const times: number[] = [];
+    const service = openAI(async () => {
+      times.push(Date.now() - started);
+      if (times.length === 1) return new Response(null, { status: 429, headers: { 'retry-after': '3' } });
+      return new Response(null, { status: 503 });
+    }, 800);
+    const result = expect(service.complete(input)).rejects.toMatchObject({ status: 503 });
+    await vi.runAllTimersAsync();
+    await result;
+    expect(times).toEqual([0, 3000, 4400]);
+  });
+
+  it('waits the control file base for a non-inference read too', async () => {
+    const started = Date.now();
+    const times: number[] = [];
+    const service = north(async () => {
+      times.push(Date.now() - started);
+      return times.length === 1 ? new Response(null, { status: 503 }) : Response.json({});
+    });
+    const result = service.checkSignIn!();
+    await vi.runAllTimersAsync();
+    await result;
+    expect(times).toEqual([0, 1750]);
+  });
+
+  it.each(connectors.slice(0, 3))('$route takes its base wait from timings.aiRetryWait', async ({ make }) => {
+    setting.aiRetryWait = 3000;
+    try {
+      const started = Date.now();
+      const times: number[] = [];
+      const service = make(async (_url, init) => {
+        if (init?.method !== 'POST') return Response.json({ output: [] });
+        times.push(Date.now() - started);
+        return new Response(null, { status: 503 });
+      });
+      const result = expect(service.complete(input)).rejects.toMatchObject({ status: 503 });
+      await vi.runAllTimersAsync();
+      await result;
+      expect(times).toEqual([0, 2625, 7875]);
+    } finally {
+      setting.aiRetryWait = undefined;
+    }
+  });
 });
 
 describe('a refused credential keeps the provider words', () => {
