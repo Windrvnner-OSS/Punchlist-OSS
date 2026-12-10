@@ -1,4 +1,6 @@
+import { setImmediate } from 'node:timers/promises';
 import { expect, it, vi } from 'vitest';
+import { Chat } from '../../src/app/actions/chat';
 import { CreateQuestion } from '../../src/app/commands/questions';
 import { convKey } from '../../src/app/conversationScope';
 import { dealQuestions } from '../../src/app/state';
@@ -6,6 +8,7 @@ import { conversationLog } from '../../src/backend/conversationLog';
 import { ok, resultValue } from '../../src/domain/result';
 import type { AiService } from '../../src/ports';
 import { Mem } from '../adapters/memRepo';
+import { gate } from '../fixtures/gate';
 import { ask } from './conversationFixtures';
 import { deal, make } from './conversationsKit';
 
@@ -81,4 +84,43 @@ it('keeps a proposal associated with its own answer when a sibling is on display
   expect(first.store.get().suggested[key][0].answerVersion).toBe(proposal.answerVersion);
   peer.close();
   await first.store.quiesce();
+});
+
+it('waits for its own saved suggestions without waiting for another chat', async () => {
+  const conversations = conversationLog({
+    shared: new Mem(), local: new Mem(), binding: 'fixture', user: () => 'jdoe',
+    install: { id: 'origin', owns: () => true },
+  });
+  const started = gate<void>();
+  const release = gate<void>();
+  const { store } = make({ conversations, ai: {
+    answer: async ({ message }) => ok({ text: message, sources: [] }),
+    suggestQuestion: async ({ answer, questions }) => {
+      if (answer === 'Check the payment date') {
+        started.resolve();
+        await release.promise;
+      }
+      return ok(questions.map(({ id }) => id));
+    },
+  } });
+  const dealId = await deal(store);
+  resultValue(await store.dispatch(CreateQuestion, { dealId, text: 'When is payment due?' }));
+  let returned = false;
+  const first = Chat.run(store, { dealId, message: 'Check the payment date' }).then((result) => {
+    returned = true;
+    return result;
+  });
+  try {
+    await started.promise;
+    await setImmediate();
+    expect(returned).toBe(false);
+    const second = resultValue(await Chat.run(store, { dealId, message: 'Read the payment terms' }));
+    expect(second.suggestions).toEqual([expect.objectContaining({ text: 'When is payment due?' })]);
+  } finally {
+    release.resolve();
+    await first;
+    await store.quiesce();
+    conversations.close();
+  }
+  expect(resultValue(await first).suggestions).toEqual([expect.objectContaining({ text: 'When is payment due?' })]);
 });

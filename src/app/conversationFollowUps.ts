@@ -1,3 +1,4 @@
+import { conversationVersion, type ConversationEvent } from '../domain/conversationEvent';
 import { samePerson } from '../domain/names';
 import { resultValue } from '../domain/result';
 import type { ConversationFollowUp, ConversationStore } from '../ports/conversations';
@@ -9,6 +10,7 @@ import { proposeQuestion } from './suggestedQuestion';
 type FollowUpPort = Required<Pick<ConversationStore, 'followUps' | 'followUpStatus' | 'dispatchFollowUp'>>;
 type Effect = Parameters<FollowUpPort['dispatchFollowUp']>[1];
 const work = new WeakMap<Store, Promise<void>>();
+const activeJobs = new WeakMap<Store, Map<string, Promise<boolean>>>();
 const notices = new WeakMap<Store, number>();
 
 export function showHeldFollowUps(store: Store, held: boolean) {
@@ -33,11 +35,17 @@ function followUpPort(port: ConversationStore | undefined): FollowUpPort | undef
 }
 
 /** Serialize recovery so an answer finished during another follow-up is still processed. */
-export function runConversationFollowUps(store: Store) {
+export function runConversationFollowUps(store: Store, event?: ConversationEvent) {
   const port = followUpPort(store.services.conversations);
   if (!port) return Promise.resolve();
   const person = store.get().user?.name;
   const current = () => samePerson(person, store.get().user?.name) && !store.readOnly() && !store.quiescing;
+  if (event) {
+    const version = conversationVersion(event);
+    const job = port.followUps().find(({ message }) => message.event && conversationVersion(message.event) === version);
+    if (job && current()) return runFollowUp(store, port, job, current).then(() => undefined);
+    return Promise.resolve();
+  }
   const next = (work.get(store) ?? Promise.resolve())
     .then(() => recoverFollowUps(store, port, current))
     .catch((error) => noted(error, 'recovering conversation follow-ups'));
@@ -50,9 +58,27 @@ async function recoverFollowUps(store: Store, port: FollowUpPort, current: () =>
   let held = false;
   for (const job of port.followUps()) {
     if (!current()) return;
-    held = await recoverFollowUp(store, port, job, current) || held;
+    held = await runFollowUp(store, port, job, current) || held;
   }
   if (current()) showHeldFollowUps(store, held);
+}
+
+/** Foreground asks join only their own follow-up, even while background recovery handles another answer. */
+function runFollowUp(
+  store: Store, port: FollowUpPort, job: ConversationFollowUp, current: () => boolean,
+) {
+  const jobs = activeJobs.get(store) ?? new Map<string, Promise<boolean>>();
+  activeJobs.set(store, jobs);
+  let running = jobs.get(job.id);
+  if (!running) {
+    running = Promise.resolve().then(() => recoverFollowUp(store, port, job, current))
+      .catch((error) => {
+        noted(error, 'recovering conversation follow-up');
+        return true;
+      }).finally(() => jobs.delete(job.id));
+    jobs.set(job.id, running);
+  }
+  return running;
 }
 
 async function recoverFollowUp(

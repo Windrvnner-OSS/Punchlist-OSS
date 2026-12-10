@@ -189,6 +189,10 @@ export class ConversationThreads {
   private async complete(key: string, message: Message, origin: ReplyOrigin) {
     const saved = await this.keep(key, [message], false, origin);
     this.publishCommittedThread(key, origin.person);
+    const event = saved.ok && origin.followUp ? this.port.savedEvent?.(message) : undefined;
+    if (event && samePerson(origin.person, this.store.get().user?.name)) {
+      await runConversationFollowUps(this.store, event);
+    }
     return saved;
   }
 
