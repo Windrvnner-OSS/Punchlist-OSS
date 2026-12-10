@@ -1,13 +1,15 @@
 // @vitest-environment node
 // The text of a cited page or cell, for confirming a quote.
-import { describe, it, expect, vi } from 'vitest';
-import { FA, MODEL, NOTES, folder, idOf, pc, put, standInConverter, tmp, val } from './docsKit';
 import fs from 'node:fs';
 import path from 'node:path';
+import { describe, it, expect, vi } from 'vitest';
+import { FA, MODEL, NOTES, folder, idOf, pc, put, standInConverter, tmp, val } from './docsKit';
 import { control } from '../../src/control';
 import { confirmQuotes } from '../../src/backend/quoteCheck';
 import { pageTextReader } from '../../src/backend/pageText';
 import type { Sheet } from '../../src/domain/sheets';
+import { installErrorNotes, type ErrorNote } from '../../src/ports/errorNotes';
+import { deferred } from '../fixtures/deferred';
 
 vi.mock('../../src/control', async (importOriginal) => {
   const original = await importOriginal<typeof import('../../src/control')>();
@@ -287,4 +289,58 @@ describe('Word quote checks through the file reader', () => {
       reads.mockRestore();
     }
   });
+});
+
+function readSheetCells(sheetsOf: () => Promise<Sheet[]>) {
+  return pageTextReader({
+    record: (_dealId, docId) => ({ docId, name: 'Terms.xlsx' }),
+    locate: async () => 'Terms.xlsx',
+    paged: () => false,
+    pdfOf: async () => 'unused.pdf',
+    discard: () => {},
+    sheetsOf,
+  });
+}
+
+it('notes a failed shared page read once and retries it for the next caller', async () => {
+  const started = deferred<void>();
+  const pending = deferred<Sheet[]>();
+  const sheets = [{ name: 'Terms', grid: [['Margin']] }];
+  const sheetsOf = vi.fn(async () => sheets).mockImplementationOnce(() => {
+    started.resolve();
+    return pending.promise;
+  });
+  const read = readSheetCells(sheetsOf);
+  const notes: ErrorNote[] = [];
+  installErrorNotes((note) => notes.push(note));
+  try {
+    const reads = Promise.allSettled([read('deal', 'doc', 'Terms!A1'), read('deal', 'doc', 'Terms!A1')]);
+    await started.promise;
+    const failure = new Error('Workbook temporarily unavailable');
+    pending.reject(failure);
+    expect(await reads).toEqual([
+      { status: 'rejected', reason: failure },
+      { status: 'rejected', reason: failure },
+    ]);
+    expect(notes).toEqual([{ what: 'reading the text of a page', text: failure.message }]);
+    expect(await read('deal', 'doc', 'Terms!A1')).toBe('Margin');
+    expect(sheetsOf).toHaveBeenCalledTimes(2);
+  } finally {
+    installErrorNotes(undefined);
+  }
+});
+
+it('keeps a page read longer after a cache hit', async () => {
+  let loads = 0;
+  const read = readSheetCells(async () => [{ name: 'Terms', grid: [[String(++loads)]] }]);
+  const first = () => read('deal', 'first', 'Terms!A1');
+  expect(await first()).toBe('1');
+  for (let index = 1; index < control.limits.openPdfsKept; index++) {
+    await read('deal', `workbook-${index}`, 'Terms!A1');
+  }
+  expect(await first()).toBe('1');
+  await read('deal', 'new-workbook', 'Terms!A1');
+  expect(await first()).toBe('1');
+  const nextLoad = String(loads + 1);
+  expect(await read('deal', 'workbook-1', 'Terms!A1')).toBe(nextLoad);
 });

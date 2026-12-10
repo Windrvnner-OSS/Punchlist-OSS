@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { ModelError } from '../../src/backend/modelError';
-import { busy, readJsonBody, retryDelayMs, retrying, shouldRetry, unreachableError } from '../../src/backend/requestRetry';
+import {
+  busy, readJsonBody, retryDelayMs, retryDroppedRequest, retrying, shouldRetry, unreachableError,
+} from '../../src/backend/requestRetry';
 import { retrier } from '../../src/backend/retry';
+import { errorChainText } from '../../src/domain/result';
 
 describe('connector retry policy', () => {
   const now = Date.UTC(2026, 0, 1);
@@ -70,4 +73,45 @@ it.each([408, 409, 429, 500, 503, 529])('classifies %i as busy', (status) => {
 
 it.each([undefined, 200, 400, 401, 403, 407, 428, 430, 499])('does not classify %s as busy', (status) => {
   expect(busy(status)).toBe(false);
+});
+
+it('retries a POST that never connected through multiple wrappers', () => {
+  const connect = { code: 'ECONNREFUSED' };
+  expect(retryDroppedRequest({ code: 'unreachable', cause: { cause: connect } }, 'POST')).toBe(true);
+});
+
+it('finds a connect failure through hundreds of causes and an unrelated outer code', () => {
+  const cause = Array.from({ length: 400 }).reduce<unknown>((inner) => ({ cause: inner }), { code: 'ENOTFOUND' });
+  expect(retryDroppedRequest({ code: 'outer', cause }, 'POST')).toBe(true);
+});
+
+it('vetoes a retry when a nested deadline accompanies a connect failure', () => {
+  const error = { code: 'ECONNREFUSED', cause: { cause: { name: 'TimeoutError' } } };
+  expect(retryDroppedRequest(error, 'POST', true)).toBe(false);
+});
+
+it('repeats a disconnected inference POST but not an ordinary POST', () => {
+  const error = { cause: { cause: { code: 'ECONNRESET' } } };
+  expect(retryDroppedRequest(error, 'POST', true)).toBe(true);
+  expect(retryDroppedRequest(error, 'POST')).toBe(false);
+});
+
+it('ends at revisited objects and does not read codes from primitive causes', () => {
+  const error = { code: 'unknown', cause: {} };
+  error.cause = error;
+  expect(retryDroppedRequest(error, 'POST')).toBe(false);
+  expect(retryDroppedRequest({ cause: 'ECONNREFUSED' }, 'POST')).toBe(false);
+  expect(retryDroppedRequest({ code: 'ECONNREFUSED\n' }, 'POST')).toBe(false);
+});
+
+it('keeps primitive error text and defined terminal causes', () => {
+  expect(errorChainText('plain reason')).toBe('plain reason');
+  expect(errorChainText(new Error('outer', { cause: null }))).toBe('outer: null');
+  expect(errorChainText(new Error('outer', { cause: 'provider detail' }))).toBe('outer: provider detail');
+});
+
+it('keeps distinct error text in chain order', () => {
+  const detail = new Error('provider detail');
+  const inner = new Error('request failed', { cause: detail });
+  expect(errorChainText(new Error('request failed', { cause: inner }))).toBe('request failed: provider detail');
 });
