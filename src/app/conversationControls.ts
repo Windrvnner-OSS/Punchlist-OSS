@@ -6,6 +6,7 @@ import { stopAnswer } from './chatResearch';
 import { answer } from './conversationAnswer';
 import { liveConversationRun, stopQueuedTurn } from './conversationRuns';
 import { filesDealOf, scopeOfKey, scopeValid, type Scope } from './conversationScope';
+import type { Message } from './state';
 import type { Store } from './store';
 
 function controlSession(store: Store, scope: Scope, live: () => boolean): Result<() => boolean> {
@@ -29,9 +30,10 @@ const unavailable = () => fail(notFound('This conversation answer is unavailable
 
 function failedReply(store: Store, key: string, messageId: string) {
   const list = store.get().threads[key] ?? [];
-  const index = list.findIndex((message) => message.id === messageId);
-  const reply = list[index];
-  const question = list[index - 1];
+  const reply = [...list].reverse().find((message) => message.id === messageId);
+  const question = reply?.replyTo
+    ? [...list].reverse().find((message) => message.id === reply.replyTo && message.role === 'me')
+    : reply && list[list.indexOf(reply) - 1];
   if (reply?.role === 'ai' && reply.state === 'failed' && question?.role === 'me') {
     return { list, reply, question };
   }
@@ -84,21 +86,38 @@ async function resumeReply(
   const { list, question, reply } = current;
   const pending = { ...reply, state: 'pending' as const };
   const actor = store.get().user?.name;
+  const eventOf = store.services.conversations?.savedEvent;
+  // Claim the retry before its local commit, so another caller cannot start the same failed reply during that await.
   store.publishThread(key, list.map((message) => message === reply ? pending : message));
+  if (eventOf) {
+    const saved = await store.saveConversationIntake(key, [pending]);
+    if (!saved.ok) {
+      if (samePerson(store.get().user?.name, actor)) restoreFailedReply(store, key, pending, reply);
+      return saved;
+    }
+  }
   const stillOwnsReply = () => {
     const latest = store.get().threads[key];
-    if (!latest?.includes(pending)) return false;
+    const version = eventOf?.(pending);
+    const visible = latest?.some((message) => message === pending ||
+      (version && message.event?.id === version.id && message.event.digest === version.digest));
+    if (!visible) return false;
     if (ownsScope()) return true;
-    if (samePerson(store.get().user?.name, actor)) {
-      store.publishThread(key, latest.map((message) => message === pending ? reply : message));
-    }
+    if (samePerson(store.get().user?.name, actor)) restoreFailedReply(store, key, pending, reply);
     return false;
   };
   if (!stillOwnsReply()) return retryUnavailable(store);
-  const done = answer(store, scope, pending.id, question.text, question.attached ?? [], reply.model, stillOwnsReply);
+  const done = answer(store, scope, pending, question.text, question.attached ?? [], reply.model, stillOwnsReply);
   if (!wait) return ok(undefined);
   const result = await stoppingAnswerOnStop(store, key, pending.id, () => done);
   return store.readOnly() ? retryUnavailable(store) : result;
+}
+
+function restoreFailedReply(store: Store, key: string, pending: Message, reply: Message) {
+  const latest = store.get().threads[key];
+  if (latest?.includes(pending)) {
+    store.publishThread(key, latest.map((message) => message === pending ? reply : message));
+  }
 }
 
 function retryUnavailable(store: Store) {

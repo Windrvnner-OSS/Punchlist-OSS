@@ -3,7 +3,10 @@
  * question it may address, and the card under the answer shows it until a person uses it or puts it away.
  * `answered` is the texts of the conversation's answers, as they leave it (`answerText`).
  */
+import { conversationVersion } from '../domain/conversationEvent';
 import { samePerson } from '../domain/names';
+import { resultValue } from '../domain/result';
+import type { ConversationEvent } from '../ports/conversations';
 import { settled } from './settled';
 import type { Question } from '../domain/model';
 import type { SuggestedEntry } from '../domain/suggested';
@@ -20,38 +23,60 @@ import { keepProposal } from './keepProposal';
 export async function proposeQuestion(
   store: Store, key: string, dealId: string, message: Message,
   answered: ReadonlySet<string>,
+  frozen?: { id: string; text: string }[],
 ) {
+  const event = frozen ? message.event : undefined;
+  if (event && !finishedAnswer(store.get(), key, message.id, event)) return;
   const ai = store.services.ai;
   const state = store.get();
   const person = state.user?.name;
-  const open = openToSuggest(state, dealId, answered, message.id);
-  if (!ai.suggestQuestion || !open.length) return;
-  const questions = open.map(({ id, text }) => ({ id, text }));
-  const offered = new Map(questions.map((question) => [question.id, question]));
+  const questions = frozen ?? questionsForSuggestion(state, dealId, message.id, answered);
+  if (!ai.suggestQuestion || !questions.length) return;
   const answer = answerText(message);
   const r = await settled(() => ai.suggestQuestion!({ dealId, answer, questions }));
-  if (!r.ok) return;
-  for (const [order, id] of [...new Set(r.value)].entries()) {
+  if (!r.ok) {
+    if (frozen) resultValue(r);
+    return;
+  }
+  return saveProposals(store, { key, message, answer, person, questions, ids: r.value, event, durable: !!frozen });
+}
+
+type Proposed = {
+  key: string;
+  message: Message;
+  answer: string;
+  person: string | undefined;
+  questions: { id: string; text: string }[];
+  ids: string[];
+  event?: ConversationEvent;
+  durable: boolean;
+};
+
+async function saveProposals(store: Store, { key, message, answer, person, questions, ids, event, durable }: Proposed) {
+  const offered = new Map(questions.map((question) => [question.id, question]));
+  for (const [order, id] of [...new Set(ids)].entries()) {
     const current = store.get();
     // A retry can replace the text under the same message id.
-    if (!samePerson(current.user?.name, person) || !stillAnswered(current, key, message.id, answer)) return;
+    if (!acceptsProposal(current, key, message, answer, person)) return;
     const asked = offered.get(id);
     if (asked && stillAsks(current, asked)) {
-      await keepProposal(store, {
-        conversation: key, answerId: message.id, answer, questionId: id, text: asked.text, order,
+      const saved = await keepProposal(store, {
+        conversation: key, answerId: message.id, answer, questionId: id, text: asked.text, order, event,
       });
+      if (durable) resultValue(saved);
     }
   }
 }
 
-function stillAnswered(state: State, key: string, answerId: string, text: string) {
-  const current = finishedAnswer(state, key, answerId);
+function acceptsProposal(state: State, key: string, message: Message, text: string, person: string | undefined) {
+  if (!samePerson(state.user?.name, person)) return false;
+  const current = finishedAnswer(state, key, message.id, message.event);
   return !!current && answerText(current) === text;
 }
 
-export function finishedAnswer(state: State, key: string, answerId: string) {
-  return state.threads[key]?.find((message) =>
-    message.id === answerId && message.role === 'ai' && message.state === 'done');
+export function finishedAnswer(state: State, key: string, answerId: string, event?: ConversationEvent) {
+  return state.threads[key]?.slice().reverse().find((message) => message.id === answerId && message.role === 'ai' &&
+    message.state === 'done' && (!event || (message.event?.id === event.id && message.event.digest === event.digest)));
 }
 
 
@@ -62,6 +87,21 @@ export function finishedAnswer(state: State, key: string, answerId: string) {
 export function stillAsks(s: State, proposal: { id: string; text: string }) {
   const q = s.questions[proposal.id];
   return !!q && q.status === 'open' && q.text === proposal.text;
+}
+
+export function questionsForSuggestion(state: State, dealId: string, answerId: string, answered: ReadonlySet<string>) {
+  return openToSuggest(state, dealId, answered, answerId).map(({ id, text }) => ({ id, text }));
+}
+
+export function answerForSuggestion(state: State, key: string, id: string, version?: string) {
+  if (!version) return finishedAnswer(state, key, id);
+  return state.threads[key]?.find((message) => message.id === id && message.role === 'ai' && message.state === 'done' &&
+    !!message.event && conversationVersion(message.event) === version);
+}
+
+export function suggestionVersion(store: Store, message: Message, version?: string) {
+  return version ?? (store.services.conversations?.followUps && message.event
+    ? conversationVersion(message.event) : undefined);
 }
 
 /** The open questions a card may suggest: those whose response is not already an answer of this conversation. */
@@ -82,11 +122,16 @@ function suggestedFor(s: State, key: string, dealId: string, answered: ReadonlyS
   const open = new Set(openToSuggest(s, dealId, answered).map((q) => q.id));
   const proposals = proposalsByAnswer(s.suggested[key] ?? []);
   const offered = new Set<string>();
+  const displayed = new Set<string>();
   for (let i = list.length - 1; i >= 0; i--) {
     const message = list[i];
     if (message.role !== 'ai' || message.state !== 'done') continue;
-    const shown = visibleAnswerSuggestions(s, proposals.get(message.id) ?? [], open, offered);
-    if (shown.length) out.set(message.id, shown);
+    const version = message.event && conversationVersion(message.event);
+    const matching = (proposals.get(message.id) ?? []).filter((entry) =>
+      entry.answerVersion ? entry.answerVersion === version : !displayed.has(message.id));
+    displayed.add(message.id);
+    const shown = visibleAnswerSuggestions(s, matching, open, offered);
+    if (shown.length) out.set(message.id, [...(out.get(message.id) ?? []), ...shown]);
   }
   return out;
 }

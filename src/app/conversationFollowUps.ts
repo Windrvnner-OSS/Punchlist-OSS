@@ -1,0 +1,79 @@
+import { samePerson } from '../domain/names';
+import { resultValue } from '../domain/result';
+import type { ConversationFollowUp, ConversationStore } from '../ports/conversations';
+import { noted } from '../ports/errorNotes';
+import { addPasted } from './pastedQuestions';
+import type { Store } from './store';
+import { proposeQuestion } from './suggestedQuestion';
+
+type FollowUpPort = Required<Pick<ConversationStore, 'followUps' | 'followUpStatus' | 'dispatchFollowUp'>>;
+type Effect = Parameters<FollowUpPort['dispatchFollowUp']>[1];
+const work = new WeakMap<Store, Promise<void>>();
+const notices = new WeakMap<Store, number>();
+
+export function showHeldFollowUps(store: Store, held: boolean) {
+  const notice = notices.get(store);
+  if (held && notice === undefined) {
+    const id = store.toast('Conversation follow-up is waiting for a verified save or dispatch record.',
+      'warn', undefined, 'stays');
+    if (id !== undefined) notices.set(store, id);
+  } else if (!held && notice !== undefined) {
+    store.hideToast(notice);
+    notices.delete(store);
+  }
+}
+
+function followUpPort(port: ConversationStore | undefined): FollowUpPort | undefined {
+  if (port?.followUps && port.followUpStatus && port.dispatchFollowUp) {
+    return {
+      followUps: port.followUps.bind(port), followUpStatus: port.followUpStatus.bind(port),
+      dispatchFollowUp: port.dispatchFollowUp.bind(port),
+    };
+  }
+}
+
+/** Serialize recovery so an answer finished during another follow-up is still processed. */
+export function runConversationFollowUps(store: Store) {
+  const port = followUpPort(store.services.conversations);
+  if (!port) return Promise.resolve();
+  const person = store.get().user?.name;
+  const current = () => samePerson(person, store.get().user?.name) && !store.readOnly() && !store.quiescing;
+  const next = (work.get(store) ?? Promise.resolve())
+    .then(() => recoverFollowUps(store, port, current))
+    .catch((error) => noted(error, 'recovering conversation follow-ups'));
+  work.set(store, next);
+  return next;
+}
+
+async function recoverFollowUps(store: Store, port: FollowUpPort, current: () => boolean) {
+  if (!current()) return showHeldFollowUps(store, false);
+  let held = false;
+  for (const job of port.followUps()) {
+    if (!current()) return;
+    held = await recoverFollowUp(store, port, job, current) || held;
+  }
+  if (current()) showHeldFollowUps(store, held);
+}
+
+async function recoverFollowUp(
+  store: Store, port: FollowUpPort, { id, key, message, input }: ConversationFollowUp, current: () => boolean,
+) {
+  const remaining: Effect[] = [];
+  if (input.taken.length && port.followUpStatus(id, 'taken') !== 'done') remaining.push('taken');
+  if (input.suggestions.length && port.followUpStatus(id, 'suggestions') !== 'done') remaining.push('suggestions');
+  if (!remaining.length) return false;
+  if (!remaining.some((effect) => port.followUpStatus(id, effect) === 'ready')) return true;
+  await store.loadDeal(input.dealId, { gaps: false });
+  if (!current() || !store.get().deals[input.dealId]) return true;
+  const run = {
+    taken: async () => { resultValue(await addPasted(store, input.dealId, input.taken, id)); },
+    suggestions: () => proposeQuestion(store, key, input.dealId, message, new Set(), input.suggestions),
+  };
+  for (const effect of remaining) {
+    if (!current()) return true;
+    if (port.followUpStatus(id, effect) !== 'ready') continue;
+    await port.dispatchFollowUp(id, effect, run[effect])
+      .catch((error) => noted(error, `recovering conversation follow-up ${effect}`));
+  }
+  return remaining.some((effect) => port.followUpStatus(id, effect) !== 'done');
+}

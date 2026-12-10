@@ -159,7 +159,7 @@ it('retries the exact refused dismissal after reloading the conversation', async
 it('retains all 2,500 catalog dismissals across a segmented log reload', async () => {
   const { store: base } = make();
   const shared = new Mem();
-  const options = { shared, installId: 'office', user: () => 'reader', segmentBytes: 16_384 };
+  const options = { shared, binding: 'fixture', user: () => 'reader' };
   const port = conversationLog({ ...options, local: new Mem() });
   const store = new Store({ ...base.services, conversations: port });
   const dealId = await deal(store);
@@ -180,7 +180,7 @@ it('retains all 2,500 catalog dismissals across a segmented log reload', async (
   }));
   for (const { answer, question } of entries) val(await dismiss(store, key, answer, question));
   expect(shared.list().length).toBeGreaterThan(1);
-  const reader = conversationLog({ ...options, installId: 'home', local: new Mem() });
+  const reader = conversationLog({ ...options, binding: 'fixture', local: new Mem() });
   const pairs = (facts: SuggestedEntry[]) => facts.map(({ answer, question, putAway }) =>
     JSON.stringify([answer, question, putAway])).sort();
   expect(pairs(val(await reader.loadSuggested())[key])).toEqual(pairs(entries));

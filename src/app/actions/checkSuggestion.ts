@@ -7,7 +7,7 @@ import { scopeOfKey } from '../conversationScope';
 import type { Message } from '../state';
 import type { Store } from '../store';
 import { setSuggestionCheck, suggestionCheckKey } from '../suggestionCheck';
-import { finishedAnswer, stillAsks } from '../suggestedQuestion';
+import { answerForSuggestion, finishedAnswer, stillAsks, suggestionVersion } from '../suggestedQuestion';
 import { answerText } from '../threads';
 import { CheckAnswer } from './checkAnswer';
 import { loadedDeal } from './loadedDeal';
@@ -20,9 +20,10 @@ export const CheckSuggestion = defineAction({
   input: z.strictObject({
     conversation: z.string().min(1).describe('The key of the deal or finding conversation'),
     answerId: z.string().min(1).describe('The id of the finished answer'),
+    answerVersion: z.string().min(1).optional().describe('The exact answer version from chats'),
     questionId: z.string().min(1).describe('The id of the open Q&A question'),
   }),
-  async run(store, { conversation, answerId, questionId }) {
+  async run(store, { conversation, answerId, answerVersion, questionId }) {
     const scope = scopeOfKey(conversation);
     if (scope?.kind !== 'deal' && scope?.kind !== 'finding') {
       return fail(notFound('Deal or finding conversation not found', conversation));
@@ -38,13 +39,15 @@ export const CheckSuggestion = defineAction({
 
     const state = store.get();
     if (!samePerson(state.user?.name, person)) return fail(signedOut('Sign-in changed'));
-    const message = finishedAnswer(state, conversation, answerId);
+    const message = answerForSuggestion(state, conversation, answerId, answerVersion);
     if (!message) return fail(notFound('Conversation answer not found', answerId));
     const question = state.questions[questionId];
     if (question?.dealId !== dealId || question.status !== 'open') {
       return fail(notFound('Open question not found on this deal', questionId));
     }
-    return runCheck(store, { conversation, dealId, person, message, questionId, text: question.text });
+    return runCheck(store, {
+      conversation, dealId, person, message, questionId, version: answerVersion, text: question.text,
+    });
   },
 });
 
@@ -54,10 +57,13 @@ type CheckBasis = {
   person: string | undefined;
   message: Message;
   questionId: string;
+  version?: string;
   text: string;
 };
 
-async function runCheck(store: Store, { conversation, dealId, person, message, questionId, text }: CheckBasis) {
+async function runCheck(
+  store: Store, { conversation, dealId, person, message, questionId, version, text }: CheckBasis,
+) {
   const answerId = message.id;
   const answer = answerText(message);
   const key = suggestionCheckKey(conversation, answerId, questionId);
@@ -71,7 +77,7 @@ async function runCheck(store: Store, { conversation, dealId, person, message, q
     const checked = await CheckAnswer.run(store, { dealId, question: text, answer });
     const current = store.get();
     if (!samePerson(current.user?.name, person)) return fail(signedOut('Sign-in changed'));
-    const latest = finishedAnswer(current, conversation, answerId);
+    const latest = finishedAnswer(current, conversation, answerId, message.event);
     // #1120: A retry can replace the answer under the same id.
     const unchanged = latest?.text === message.text && answerText(latest) === answer;
     if (!unchanged || !stillAsks(current, { id: questionId, text })) {
@@ -84,8 +90,10 @@ async function runCheck(store: Store, { conversation, dealId, person, message, q
       failed = !endedByStop(checked);
       return checked;
     }
+    const answerVersion = suggestionVersion(store, message, version);
     const kept = await store.keepSuggested(conversation, {
       answer: answerId, question: questionId, text, verdict: checked.value,
+      ...(answerVersion ? { answerVersion } : {}),
     });
     // #1120: The conversation notice retries the save, even when the model returned the same verdict.
     return kept.ok ? checked : { ...kept, suggestionSavePending: true as const };

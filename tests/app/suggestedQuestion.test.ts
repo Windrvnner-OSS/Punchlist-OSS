@@ -85,8 +85,8 @@ it('restores the exact proposal under its answer in a new Store', async () => {
 
 it.each(['browser reload', 'two-PC fold'])('keeps the model’s proposal order after a %s', async (mode) => {
   const shared = new Mem();
-  const pc = (installId: string) => conversationLog({
-    shared, local: new Mem(), installId, user: () => 'reader',
+  const pc = (_installId: string) => conversationLog({
+    shared, local: new Mem(), binding: 'fixture', user: () => 'jdoe',
   });
   const onDesktop = mode === 'two-PC fold';
   const model: Suggest = async ({ questions }) => ok(questions.map(({ id }) => id).sort().reverse());
