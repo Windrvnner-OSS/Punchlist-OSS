@@ -230,15 +230,18 @@ function collectOwnBatch(
   }
 }
 
+export type OwnCompleteness = boolean | ((itemId: string) => boolean);
+
 /** #417: Share identical batches, carrying each item's conclusion into its next batch. */
 export async function readOwnChain(
   items: ChecklistItem[], own: ChosenRecords, width: number, clean: Map<string, DocRecord>,
   readFor: Map<string, Set<string>>,
-  read: OwnReader, requireComplete = true, dealId = '',
+  read: OwnReader, requireComplete: OwnCompleteness = true, dealId = '',
   recheck?: (
     seen: Map<string, Seen>, items: readonly ChecklistItem[], reads: Map<string, Set<string>>,
   ) => Promise<void>,
 ) {
+  const needsComplete = typeof requireComplete === 'function' ? requireComplete : () => requireComplete;
   const sent = new Map(items.map(({ id }) => [id, new Set<string>()]));
   const seen = new Map<string, Seen>();
   for (const batch of groupOwnChunks(items, own, width, clean, dealId)) {
@@ -246,8 +249,8 @@ export async function readOwnChain(
     if (recheck) await recheck(seen, batch.items, sent);
     for (const { id } of batch.items) readFor.delete(id);
     await readOwnParts(batch, read, readFor, seen, sent);
-    if (!requireComplete) continue;
     for (const { id } of batch.items) {
+      if (!needsComplete(id)) continue;
       const missing = batch.docs.filter((doc) => !sent.get(id)?.has(doc.docId));
       if (!missing.length) continue;
       seen.set(id, incompleteOwnLook(seen.get(id), missing));
