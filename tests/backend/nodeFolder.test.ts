@@ -90,7 +90,10 @@ describe('a folder on disk, when a file is held by another program', () => {
   });
 
   it('replaces the entire preference file once the rename is allowed', () => {
-    const dir = tmp(); const f = nodeFolder(dir, [1, 1]); f.write('prefs.json', '{"old":1}'); let left = 1;
+    const dir = tmp();
+    const f = nodeFolder(dir, [1, 1]);
+    f.write('prefs.json', '{"old":1}');
+    let left = 1;
     const n = lock('renameSync', 'prefs.json', 'EPERM', () => left-- > 0);
     f.write('prefs.json', '{"new":2}');
     expect(n.refused).toBe(1);
@@ -119,17 +122,22 @@ describe('a folder on disk, when a file is held by another program', () => {
   });
 
   it('a file written whole is forced to the disk before it replaces the old one, so a power cut leaves one or the other', () => {
-    const dir = tmp(); const f = nodeFolder(dir, [1]); f.write('prefs.json', '{"old":1}');
+    const dir = tmp();
+    const f = nodeFolder(dir, [1]);
+    f.write('prefs.json', '{"old":1}');
     // a disk that keeps only what was flushed: at the rename, the new text must already be on it
     const steps: string[] = []; const sync = fs.fsyncSync.bind(fs), rename = fs.renameSync.bind(fs);
     vi.spyOn(fs, 'fsyncSync').mockImplementation((fd) => { steps.push('flush'); return sync(fd); });
     vi.spyOn(fs, 'renameSync').mockImplementation((a, b) => { steps.push('rename'); return rename(a, b); });
     f.write('prefs.json', '{"new":2}');
-    expect(steps).toEqual(['flush', 'rename']); expect(f.read('prefs.json')).toBe('{"new":2}');
+    expect(steps).toEqual(['flush', 'rename']);
+    expect(f.read('prefs.json')).toBe('{"new":2}');
   });
 
   it('a preference file that stays held keeps its old text and removes the working copy (#213)', () => {
-    const dir = tmp(); const f = nodeFolder(dir, [1, 1]); f.write('prefs.json', '{"old":1}');
+    const dir = tmp();
+    const f = nodeFolder(dir, [1, 1]);
+    f.write('prefs.json', '{"old":1}');
     lock('renameSync', 'prefs.json', 'EPERM', () => true);
     expect(() => f.write('prefs.json', '{"new":2}')).toThrow(/EPERM/);
     expect(f.read('prefs.json')).toBe('{"old":1}');
@@ -171,7 +179,8 @@ describe('a folder on disk, when a file is held by another program', () => {
   it('the working copy beside the preference file held (a scanner on the .tmp) is also waited for', () => {
     const dir = tmp(); const f = nodeFolder(dir, [1, 1]); let left = 2;
     lock('writeFileSync', /prefs\.json\..+\.tmp$/, 'EBUSY', () => left-- > 0);
-    f.write('prefs.json', '{"new":2}'); expect(f.read('prefs.json')).toBe('{"new":2}');
+    f.write('prefs.json', '{"new":2}');
+    expect(f.read('prefs.json')).toBe('{"new":2}');
   });
 
   it('a folder that stays refused (read-only for good) is waited for once, then tried once per write for a while', () => {
