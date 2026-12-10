@@ -63,7 +63,7 @@ describe('an answer citing a quote', () => {
       if (!/^This is turn \d+ of at most /m.test(c.prompt)) return { text: 'ok', sources: [] };
       const id = new RegExp(`^(${LISTED_ID}): (?:.*/)?Credit Agreement\\.pdf`, 'm').exec(c.prompt)?.[1] ?? 'doc_?';
       return {
-        text: 'The margin is SOFR + 2.5%. [1] The term sheet agrees. [2]',
+        text: 'The margin is SOFR + 2.5%. [^1] The term sheet agrees. [^2]',
         sources: [{ doc: id, page: 1, quote: 'The margin is SOFR + 2.5%.' }, { doc: id, page: 1, quote: 'not there' }],
       };
     };

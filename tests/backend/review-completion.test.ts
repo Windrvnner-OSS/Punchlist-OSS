@@ -3,6 +3,7 @@ import { describe, it, expect } from 'vitest';
 import { setup, doc, val, ask, deal, finding, question, sentNames, itemsIn, recordsIn, Mem, checkLines, agentReads,
   type Call, OK,
   nth, heardAs } from './reviewKit';
+import type { Finding } from '../../src/domain/model';
 import type { DocRecord } from '../../src/backend/documents';
 import { tokenHolder } from '../../src/backend/signInToken';
 
@@ -117,7 +118,7 @@ describe('what is recorded and shown as checked', () => {
       (c) => {
         if (c.prompt.includes('Check each of these')) return okAll(c);
         if (c.prompt.includes('This is turn 1 of')) return search;
-        return { text: 'The term sheet agrees. [1]', sources: [{ doc: nth(c, 1), page: 3 }] };
+        return { text: 'The term sheet agrees. [^1]', sources: [{ doc: nth(c, 1), page: 3 }] };
       },
       room(),
       {
@@ -176,7 +177,10 @@ describe('what is recorded and shown as checked', () => {
     };
     const s = setup(okAll, recs, { agent, checklist: () => LIST, verify: (c) => ({ stands: c.files.some((f) => f.name.includes('Notice')) }).stands ? { stands: false } : (c.model === 'fast' ? { stands: true } : { stands: true }),
       affects: () => ({ affected: ['f_1'] }) });
-    await deal(s.repo); await finding(s.repo, 'f_1', 'Revenue contract covers less capacity than the base case assumes', { body: ['The offtake contract covers part of the capacity only. [1]'], sources: [{ doc: IM.name, loc: 'p. 2', docId: IM.docId }] });
+    await deal(s.repo);
+    await finding(s.repo, 'f_1', 'Revenue contract covers less capacity than the base case assumes',
+      { body: ['The offtake contract covers part of the capacity only. [^1]'], sources: [{ doc: IM.name, loc: 'p. 2',
+      docId: IM.docId }] });
     val(await s.ai.firstPass('d1'));
     recs.d1.push(doc(11, 'Capacity study.pdf', { words: ['capacity', 'base', 'case'] }), doc(12, 'Revenue forecast.pdf', { words: ['revenue', 'capacity'] }), doc(13, 'Offtake pricing note.pdf', { words: ['offtake', 'contract'] }), doc(14, 'Notice March 14.pdf', { words: [] }));   // the last is a scanned termination notice
     const r = val(await s.ai.firstPass('d1'));
@@ -184,7 +188,12 @@ describe('what is recorded and shown as checked', () => {
     // and when the model names the document, that is the one the check is given and the one the reason names, however little its words say
     const s2 = setup(okAll, recs, { checklist: () => LIST, verify: () => ({ stands: false }),
       affects: () => ({ affected: [`f_1 ${doc(14, '').docId}`] }) });
-    recs.d1 = [FA, TS, IM]; await deal(s2.repo); await finding(s2.repo, 'f_1', 'Revenue contract covers less capacity than the base case assumes', { body: ['The offtake contract covers part of the capacity only. [1]'], sources: [{ doc: IM.name, loc: 'p. 2', docId: IM.docId }] });
+    recs.d1 = [FA, TS, IM];
+    await deal(s2.repo);
+    await finding(s2.repo, 'f_1',
+      'Revenue contract covers less capacity than the base case assumes',
+      { body: ['The offtake contract covers part of the capacity only. [^1]'], sources: [{ doc: IM.name, loc: 'p. 2',
+      docId: IM.docId }] });
     val(await s2.ai.firstPass('d1')); recs.d1.push(doc(11, 'Capacity study.pdf', { words: ['capacity', 'base', 'case'] }), doc(14, 'Notice March 14.pdf', { words: [] }));
     val(await s2.ai.firstPass('d1')); const f = val(await s2.repo.get('finding', 'f_1'))!.envelope.data as any;
     const listed = (n: number,
@@ -241,7 +250,7 @@ describe('what is recorded and shown as checked', () => {
           result: 'finding',
           title: 'The use permit was refused',
           workstream: 'Legal',
-          body: ['The county denied the conditional use permit. [1]'],
+          body: ['The county denied the conditional use permit. [^1]'],
           next: 'Ask the sponsor for the appeal.',
           sources: [{ doc: nth(c, 1), page: 1, quote: 'denied the conditional use permit' }],
         })),
@@ -251,8 +260,12 @@ describe('what is recorded and shown as checked', () => {
     );
     await deal(s.repo); const r = val(await s.ai.firstPass('d1'));
     expect(r.written.length).toBe(1); expect(r.unsettled).toEqual([]); expect(s.calls.length).toBe(1);
-    const f = val(await s.repo.get('finding', r.written[0])) as { envelope: { data: { sources: { loc: string }[]; body: string[] } } };
-    expect(f.envelope.data.sources.map((x) => x.loc)).toEqual(['p. 1']); expect(f.envelope.data.body).toEqual(['The county denied the conditional use permit. [1]']);
+    const held = val(await s.repo.get('finding', r.written[0]));
+    const data = held?.envelope.data as Pick<Finding, 'sources' | 'body'>;
+    expect(data.sources.map((x) => x.loc)).toEqual(['p. 1']);
+    expect(data.body).toEqual([
+      ['The county denied the conditional use permit.', { cite: 1, before: ' ' }],
+    ]);
   });
 
   it('the same page cited twice is one source, with one marker', async () => {
@@ -263,7 +276,7 @@ describe('what is recorded and shown as checked', () => {
           result: 'finding',
           title: 'Margin looks high',
           workstream: 'Legal',
-          body: ['It is high. [1][2]', 'Set in the margin clause. [2]'],
+          body: ['It is high. [^1][^2]', 'Set in the margin clause. [^2]'],
           next: '',
           sources: [
             { doc: nth(c, 1), page: 3 },
@@ -275,9 +288,14 @@ describe('what is recorded and shown as checked', () => {
       { checklist: list(1) },
     );
     await deal(s.repo); const r = val(await s.ai.firstPass('d1')); expect(r.written.length).toBe(1);
-    const f = val(await s.repo.get('finding', r.written[0])) as { envelope: { data: { sources: { loc: string; quote?: string }[]; body: string[] } } };
-    expect(f.envelope.data.sources).toMatchObject([{ loc: 'p. 3', quote: 'margin' }]); expect(f.envelope.data.sources.length).toBe(1);
-    expect(f.envelope.data.body).toEqual(['It is high. [1]', 'Set in the margin clause. [1]']);
+    const held = val(await s.repo.get('finding', r.written[0]));
+    const data = held?.envelope.data as Pick<Finding, 'sources' | 'body'>;
+    expect(data.sources).toMatchObject([{ loc: 'p. 3', quote: 'margin' }]);
+    expect(data.sources).toHaveLength(1);
+    expect(data.body).toEqual([
+      ['It is high.', { cite: 1, before: ' ' }],
+      ['Set in the margin clause.', { cite: 1, before: ' ' }],
+    ]);
   });
 
   it('a cell written two ways is one source, and a quote of only spaces gives way to a real one', async () => {
@@ -291,7 +309,7 @@ describe('what is recorded and shown as checked', () => {
             result: 'finding',
             title: 'Sizing differs',
             workstream: 'Financial',
-            body: ['A. [1] B. [2] C. [3]', 'D. [4] [5]'],
+            body: ['A. [^1] B. [^2] C. [^3]', 'D. [^4] [^5]'],
             next: '',
             sources: [
               { doc: m, cell: 'Debt!$B$2', quote: '   ' },
@@ -307,8 +325,14 @@ describe('what is recorded and shown as checked', () => {
       { checklist: list(1) },
     );
     await deal(s.repo); const r = val(await s.ai.firstPass('d1')); expect(r.written.length).toBe(1);
-    const f = val(await s.repo.get('finding', r.written[0])) as { envelope: { data: { sources: { loc: string; quote?: string }[]; body: string[] } } };
-    expect(f.envelope.data.sources.map((x) => [x.loc, x.quote])).toEqual([['Debt!$B$2', '1.20x'], ['Debt!C3', undefined]]); expect(f.envelope.data.body).toEqual(['A. [1] B. [1] C. [1]', 'D. [2]']);
+    const held = val(await s.repo.get('finding', r.written[0]));
+    const data = held?.envelope.data as Pick<Finding, 'sources' | 'body'>;
+    expect(data.sources.map((x) => [x.loc, x.quote])).toEqual([['Debt!$B$2', '1.20x'], ['Debt!C3',
+      undefined]]);
+    expect(data.body).toEqual([
+      ['A.', { cite: 1, before: ' ' }, ' B.', { cite: 1, before: ' ' }, ' C.', { cite: 1, before: ' ' }],
+      ['D.', { cite: 2, before: ' ' }],
+    ]);
   });
 
   it('a finding with no citation that opens is sent back, and is not raised', async () => {
@@ -319,7 +343,7 @@ describe('what is recorded and shown as checked', () => {
           result: 'finding',
           title: 'Margin looks high',
           workstream: 'Legal',
-          body: ['It is high. [1]'],
+          body: ['It is high. [^1]'],
           next: '',
           sources: [{ doc: nth(c, 1), page: 999 }],
         })),
@@ -344,7 +368,7 @@ describe('what is recorded and shown as checked', () => {
               result: 'finding',
               title: `Problem with ${it.text}`,
               workstream: 'Legal',
-              body: ['Bad. [1] Worse. [2]'],
+              body: ['Bad. [^1] Worse. [^2]'],
               next: '',
               sources: [
                 { doc: nth(c, 1), page: 1 },

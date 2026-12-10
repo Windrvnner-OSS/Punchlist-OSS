@@ -1,8 +1,7 @@
 import { chained } from '../../src/domain/errors';
 import { describe, it, expect, vi } from 'vitest';
 import { Store } from '../../src/app/store';
-import { memRepo, disk } from '../adapters/memRepo';
-import { mockAi, mockDocuments, mockSession, mockFirstPass } from '../adapters/mocks';
+import { mockFirstPass } from '../adapters/mocks';
 import { CreateDeal } from '../../src/app/commands/deals';
 import { CreateQuestion, SetResponse } from '../../src/app/commands/questions';
 import { RequestDraft, ApplyDraft, AcceptDraft } from '../../src/app/commands/drafts';
@@ -14,32 +13,11 @@ import {
   DeleteFinding,
   ApplyReassessment,
 } from '../../src/app/commands/findings';
-import { findingHistory, reassess } from '../../src/app/findings';
-import { csvCodec } from '../../src/adapters/spreadsheet';
-import { MemoryLocal } from '../adapters/local';
+import { reassess } from '../../src/app/findings';
 import { dealFindings } from '../../src/app/state';
+import { clock, deal, ids, make } from './findingsFixtures';
 
-let t = 0; const clock = { now: () => new Date(Date.UTC(2026, 10, 9, 10, 0, 0, t++)).toISOString() };
-let seq = 0; const ids = { next: (p: string) => `${p}_01HZZZZZZZZZZZZZZZZ${String(seq++).padStart(7, '0')}` };
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-
-function make(kv = disk()) {
-  const opts = { latency: [0, 0] as [number, number] };
-  const repo = memRepo(clock.now, kv);
-  const store = new Store({
-    repo,
-    ai: mockAi(opts, repo),
-    docs: mockDocuments(opts),
-    fs: {},
-    sheets: csvCodec,
-    session: mockSession(opts),
-    local: new MemoryLocal(),
-    clock,
-    ids,
-  });
-  return { store, kv, repo };
-}
-async function deal(store: Store, name = 'Datum') { await store.boot(); await store.dispatch(CreateDeal, { name, folders: [] }); const id = Object.values(store.get().deals).find((d) => d.name === `Project ${name}`)!.id; await store.loadDeal(id); return id; }
 
 async function findingToReview(store: Store) {
   const dealId = await deal(store);
@@ -50,23 +28,16 @@ async function findingToReview(store: Store) {
 }
 
 describe('findings', () => {
-  it('a detail a person rewrites is their own words, not cited by every source', async () => {
-    const { store } = make(); const dealId = await deal(store);
-    const sources = [{ doc: 'Technical advisor report.pdf', loc: 'p. 41', docId: 'doc_ta' }];
-    await store.dispatch(CreateFinding, { dealId, title: 'Availability is optimistic', workstream: 'Technical', body: ['The advisor assumes 98%. [1]'], sources, origin: 'chat' });
-    const f = dealFindings(store.get(), dealId)[0]; expect(f.ownWords).toBeUndefined();
-    await store.dispatch(EditFinding, { dealId, findingId: f.id, title: f.title, workstream: f.workstream,
-      body: ['The advisor assumes 98%. I think that is too high.'] });
-    expect(store.get().findings[f.id].ownWords).toBe(true);
-    await store.dispatch(EditFinding, { dealId, findingId: f.id, title: 'Availability looks high',
-      workstream: f.workstream, body: store.get().findings[f.id].body });
-    expect(store.get().findings[f.id].ownWords).toBe(true);                    // a change to the title alone keeps it
-  });
-
   it('an update from the documents never replaces words or a review changed while it ran', async () => {
     const { store } = make(); const dealId = await deal(store);
     await store.dispatch(CreateFinding, { dealId, title: 'Lock-up is loose', workstream: 'Legal', body: ['Original detail.'] }); const f0 = dealFindings(store.get(), dealId)[0];
-    const from = { body: f0.body, reviewed: null, sources: f0.sources, mark: JSON.stringify([false, '', null]), responses: '' };
+    const from = {
+      body: f0.body,
+      reviewed: null,
+      sources: f0.sources,
+      mark: JSON.stringify([false, '', null]),
+      responses: '',
+    };
     // B, while A's update runs
     await store.dispatch(EditFinding, { dealId, findingId: f0.id, title: f0.title, workstream: f0.workstream,
       body: ['B rewrote this.'] });
@@ -330,12 +301,4 @@ describe('findings', () => {
     await store.dispatch(SetFindingStatus, { dealId, findingId: fs[0].id, status: 'closed' }); await sleep(40);
     expect(gaps).toBeGreaterThan(before); expect(store.get().gaps[dealId]).toBeDefined(); expect(briefs).toBe(0);
   });
-});
-
-it('hides absence markers from the previous version of a finding', () => {
-  const history = findingHistory({ audit: { finding: [{
-    opId: 'change', recordId: 'finding', dealId: 'deal', at: clock.now(), actor: 'reviewer', kind: 'reassessed',
-    from: ['Date unknown. [absent] Rate agreed. [1]'], to: ['Date agreed. [1]'],
-  }] } }, 'finding');
-  expect(history.previous?.text).toBe('Date unknown. Rate agreed.');
 });

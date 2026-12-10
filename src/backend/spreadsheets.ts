@@ -1,9 +1,9 @@
-import { firstExcelEscapedCharacter } from '../domain/cellText';
-import { codePointLabel } from '../domain/xmlCharacters';
 /**
  * Spreadsheets through LibreOffice, shipped in the app: any spreadsheet in (.xlsx, .xlsm, .xls, .xlsb, .ods, .csv),
  * .xlsx out, and the deal memo out as Word and PDF. The app has no spreadsheet library of its own.
  */
+import { firstExcelEscapedCharacter } from '../domain/cellText';
+import { codePointLabel } from '../domain/xmlCharacters';
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
 import { type Converter } from './convert';
 import { convertedOnce } from './convertedOnce';
