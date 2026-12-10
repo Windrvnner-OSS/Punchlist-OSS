@@ -5,29 +5,39 @@ import { quotedPlace } from './ownReadsKit';
 import { checkLines, deal, doc, itemsIn, Mem, sentNames, setup, val } from './reviewKit';
 
 export const replacement = doc(3, 'Executed Agreement.pdf');
-const exhibit = doc(4, 'Exhibit.pdf');
+export const exhibit = doc(4, 'Exhibit.pdf');
 export const failure = 'The pages could not be read.';
 
-type Outcome = { asks: string[][]; lines: ReturnType<typeof checkLines> };
+type ReplacementSelection = { records: string[]; unresolved: string[] };
+type Outcome = { asks: string[][]; lines: ReturnType<typeof checkLines>; replacementSelection?: ReplacementSelection };
 
-export async function withHeldReplacement(newLoss: boolean, inspect: (outcome: Outcome) => void) {
+export async function withHeldReplacement(
+  newLoss: boolean, inspect: (outcome: Outcome) => void, recoverNamed = false,
+) {
   const records = [agreement, license, replacement, ...(newLoss ? [exhibit] : [])];
   const shared = new Mem();
   seedNamedWork(shared, records.map(({ docId }) => docId), true);
   let selecting = false;
+  let returned = false;
+  let replacementSelection: ReplacementSelection | undefined;
   const spy = spyChecklistSelection((select) => {
     selecting = true;
     try {
-      return select();
+      const selected = select();
+      if (returned) replacementSelection = {
+        records: selected.records.map(({ docId }) => docId),
+        unresolved: selected.unresolved.map(({ docId }) => docId),
+      };
+      return selected;
     } finally {
       selecting = false;
     }
   });
   const docs = withEvidenceDocs({
-    records: () => selecting ? [license, replacement] : records,
+    records: () => selecting ? [license, replacement, ...(returned ? [agreement] : [])] : records,
     attachedRoom: () => 'Attachments',
     all: () => new Map(records.map((record) => [record.docId,
-      record === agreement || record === exhibit ? { ...record, readError: failure } : record])),
+      (record === agreement && !returned) || record === exhibit ? { ...record, readError: failure } : record])),
     wanted: wantedChecklistDocs(records),
   });
   const asks: string[][] = [];
@@ -46,13 +56,14 @@ export async function withHeldReplacement(newLoss: boolean, inspect: (outcome: O
       if (prompt.includes('This is turn 1 of')) {
         return { tool: 'read', docs: sources.map(({ name }) => `vdr/${name}`) };
       }
+      returned = recoverNamed;
       return { items: [{ id: terms.id, result: 'ok', where: sources.map(({ docId }) => quotedPlace(docId)) }] };
     },
   });
   try {
     await deal(check.repo);
     val(await check.ai.checkAll({ dealId: 'd1' }));
-    inspect({ asks, lines: checkLines(shared) });
+    inspect({ asks, lines: checkLines(shared), replacementSelection });
   } finally {
     spy();
     await check.ai.close();
