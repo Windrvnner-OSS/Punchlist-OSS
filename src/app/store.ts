@@ -95,7 +95,8 @@ import { fieldKey, fieldRecord, fieldValue, jumped, type FieldWait } from './fie
 import { noted } from '../ports/errorNotes';
 import { whenSettled } from '../domain/errors';
 
-type Listener = (s: State) => void;
+export type QuestionPublication = { before: State; questions: readonly string[] };
+type Listener = (s: State, change?: QuestionPublication) => void;
 
 export type DispatchOptions = {
   idempotencyKey?: string;
@@ -309,12 +310,13 @@ export class Store {
   /** Recovery publishes the old and new IDs so published attachments can follow the recovered deal. */
   private renamers = new Set<(ids: Record<string, string>) => void>();
   onRenamed(fn: (ids: Record<string, string>) => void): () => void { this.renamers.add(fn); return () => this.renamers.delete(fn); }
-  private set(next: State) {
+  private set(next: State, questions?: readonly string[]) {
     const prev = this.state;
     this.state = next;
     if ((this.fieldWrote.size || this.fieldWaits.size)
       && (next.questions !== prev.questions || next.deals !== prev.deals)) this.forgetMoved();
-    for (const listener of this.listeners) listener(next);
+    const change = questions && { before: prev, questions };
+    for (const listener of this.listeners) listener(next, change);
   }
 
   activity(patch: Partial<HostActivity> | ((activity: HostActivity) => Partial<HostActivity>)) {
@@ -1255,7 +1257,10 @@ export class Store {
       shownQuestion: (question) => this.shownQuestion(question),
     });
     const itemDeals = itemDealsTouched(this.state, plan);
-    this.set(next);
+    // Deal purges can remove questions not listed in the plan.
+    const questions = plan.purgeDeal ? undefined
+      : plan.upserts.filter((write) => write.kind === 'question').map(({ record }) => record.id);
+    this.set(next, questions);
     for (const dealId of itemDeals) {
       if (!dealId) continue;
       this.track(this.refreshProgress(dealId));

@@ -56,16 +56,24 @@ export function reportWorkingFilesTo(report = warnAboutWorkingFile) {
 export function replaceFile(target, data, { place = fs.renameSync, attempt = (step) => step(),
   mode, stage = target } = {}) {
   const temporary = temporaryFileName(stage);
+  const movesStage = place === fs.renameSync;
+  let moved = false;
   try {
     attempt(() => fs.writeFileSync(temporary, data, { flush: true, mode }));
     attempt(() => place(temporary, target));
+    moved = movesStage;
   } finally {
-    try {
-      fs.rmSync(temporary, { force: true });
-    } catch (error) {
-      // The working file may be held too. The saved result stands, so the failure is reported, not thrown.
-      reportWorkingFile(error);
-    }
+    // A successful rename consumes the working path. Linking, copying and failed saves still need cleanup.
+    if (!moved) removeWorkingFile(temporary);
+  }
+}
+
+function removeWorkingFile(temporary) {
+  try {
+    fs.rmSync(temporary, { force: true });
+  } catch (error) {
+    // The working file may be held too. The saved result stands, so the failure is reported, not thrown.
+    reportWorkingFile(error);
   }
 }
 

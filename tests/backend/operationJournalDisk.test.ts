@@ -113,3 +113,42 @@ test('rewriting one receipt reuses unchanged serialized entries and keeps them o
   expect(resultValue(await first.get(removed.id))).toBeNull();
   expect(resultValue(await second.get(removed.id))).toBeNull();
 });
+
+test('successful receipt replacements flush before rename without removing the already moved path', async () => {
+  const { file, first } = journal();
+  const write = { kind: 'op' as const, id: 'draft-37', data: { state: 'pending' }, expectedRev: null };
+  const removes = vi.spyOn(fs, 'rmSync');
+  const flushes = vi.spyOn(fs, 'fsyncSync');
+  const renames = vi.spyOn(fs, 'renameSync');
+  try {
+    expect(resultValue(await first.transaction({ writes: [write] }))).toEqual({ [write.id]: 1 });
+    expect(flushes).toHaveBeenCalledOnce();
+    expect(renames).toHaveBeenCalledOnce();
+    expect(flushes.mock.invocationCallOrder[0]).toBeLessThan(renames.mock.invocationCallOrder[0]);
+    expect(removes.mock.calls.filter(([name]) => String(name).startsWith(file + '.'))).toEqual([]);
+  } finally {
+    removes.mockRestore();
+    flushes.mockRestore();
+    renames.mockRestore();
+  }
+  const fresh = new Journal(nodeFolder(path.dirname(file)), at);
+  expect(resultValue(await fresh.get(write.id))?.envelope.data).toEqual(write.data);
+});
+
+test('a refused staged flush leaves the old receipt and no published replacement after restart', async () => {
+  const { file, first } = journal();
+  const write = { kind: 'op' as const, id: 'draft-37', data: { state: 'pending' }, expectedRev: null };
+  resultValue(await first.transaction({ writes: [write] }));
+  const flush = vi.spyOn(fs, 'fsyncSync').mockImplementationOnce(() => {
+    throw Object.assign(new Error('Disk full when flushing receipt'), { code: 'ENOSPC' });
+  });
+  try {
+    const done = { ...write, data: { state: 'succeeded' }, expectedRev: 1 };
+    expect(await first.transaction({ writes: [done] })).toMatchObject({ ok: false, error: { kind: 'storageFull' } });
+  } finally {
+    flush.mockRestore();
+  }
+  expect(fs.readdirSync(path.dirname(file))).toEqual(['ops.json']);
+  const fresh = new Journal(nodeFolder(path.dirname(file)), at);
+  expect(resultValue(await fresh.get(write.id))).toMatchObject({ rev: 1, envelope: { data: write.data } });
+});

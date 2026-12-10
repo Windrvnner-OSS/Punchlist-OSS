@@ -410,3 +410,21 @@ it('does not parse the same workbook again after a canceled placement', async ()
   await tick();
   expect(port.read).toHaveBeenCalledTimes(1);
 });
+
+it('sends a committed edit without scanning the whole question bucket', async () => {
+  const { edit, rows, store } = await fixture();
+  const values = Object.values;
+  let scans = 0;
+  const counted = vi.spyOn(Object, 'values').mockImplementation((record) => {
+    if (record === store.get().questions) scans++;
+    return values(record);
+  });
+  try {
+    await edit('Send just this change');
+    expect(scans).toBe(0);
+  } finally {
+    counted.mockRestore();
+  }
+  await tick();
+  expect(rows[0][2]).toBe('Send just this change');
+});
