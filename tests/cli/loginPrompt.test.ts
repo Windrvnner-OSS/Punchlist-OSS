@@ -18,17 +18,21 @@ test('an interactive JSON login keeps the key prompt off stdout and still signs 
   expect(err.join('')).toContain('API key:');
 });
 
-test.each(['key', 'callback'])('login masks the URI-encoded %s in both failure fields', async (method) => {
-  const secret = 'fake + café';
-  const encoded = encodeURIComponent(secret);
+async function rejectedLogin(method: string, secret: string, message: string, cause: string) {
   const { go, out } = setup({
     stdin: `${secret}\n`,
     reply: (request) => method in (request.input as object)
-      ? { ok: false, error: { kind: 'failed', message: `message ${encoded}`, cause: `cause ${encoded}` } }
+      ? { ok: false, error: { kind: 'failed', message, cause } }
       : undefined,
   });
   expect(await go('login', '--format', 'json', ...(method === 'callback' ? ['--callback'] : []))).toBe(1);
-  const output = out.join('');
+  return out.join('');
+}
+
+test.each(['key', 'callback'])('login masks the URI-encoded %s in both failure fields', async (method) => {
+  const secret = 'fake + café';
+  const encoded = encodeURIComponent(secret);
+  const output = await rejectedLogin(method, secret, `message ${encoded}`, `cause ${encoded}`);
   expect(output).not.toContain(encoded);
   expect(output).toContain('message ***');
   expect(output).toContain('cause ***');
@@ -39,17 +43,7 @@ const generatedSecrets = Array.from({ length: 300 }, (_, index) => `fake ${index
 test.each(generatedSecrets)('login masks the URI- and form-encoded spellings of %s', async (secret) => {
   const encoded = encodeURIComponent(secret);
   const form = new URLSearchParams({ secret }).toString().slice('secret='.length);
-  const { go, out } = setup({
-    stdin: `${secret}\n`,
-    reply: (request) => 'key' in (request.input as object)
-      ? {
-        ok: false,
-        error: { kind: 'failed', message: `message ${encoded} ${form}`, cause: `cause ${secret} ${form}` },
-      }
-      : undefined,
-  });
-  expect(await go('login', '--format', 'json')).toBe(1);
-  const output = out.join('');
+  const output = await rejectedLogin('key', secret, `message ${encoded} ${form}`, `cause ${secret} ${form}`);
   expect(output).not.toContain(encoded);
   expect(output).not.toContain(secret);
   expect(output).not.toContain(form);

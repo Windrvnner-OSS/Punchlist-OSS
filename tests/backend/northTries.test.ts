@@ -1,6 +1,7 @@
 // @vitest-environment node
 // Editing the control file's `limits.busyTries`, `limits.dropTries` and `timings.processWait` changes how often
 // North is asked again when it is busy or drops a request, and how long an uploaded file may be processed.
+import { FAST_QUESTION as question } from './connectorAgentKit';
 import { describe, expect, it, vi } from 'vitest';
 import { northService } from '../../src/backend/north';
 import { tokenHolder } from '../../src/backend/signInToken';
@@ -49,7 +50,6 @@ describe('a call North cannot take or loses', () => {
   });
 });
 
-const question = { model: 'fast', prompt: 'q' };
 const answer = () => json({
   conversation_id: 'conv_1', finish_reason: 'COMPLETE', messages: [{ role: 'assistant', content: 'second answer' }],
 });

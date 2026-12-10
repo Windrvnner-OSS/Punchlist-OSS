@@ -1,6 +1,7 @@
 // @vitest-environment node
 // #2009: a model call ends when the request it serves is stopped, on every connector, instead of running to its
 // own time limit and saving its reply afterwards. The stand-ins never answer; only the stop can end the call.
+import { FAST_QUESTION as question } from './connectorAgentKit';
 import { describe, it, expect, vi } from 'vitest';
 import { hostModelOptions } from '../../src/host/hostModel';
 import { claudeService } from '../../src/backend/claude';
@@ -15,8 +16,6 @@ import { processTimeout } from '../deadlines';
 vi.setConfig({ testTimeout: processTimeout });
 
 const MODELS = { fast: 'small-model', standard: 'mid-model', thorough: 'large-model' };
-const question = { model: 'fast', prompt: 'q' } as const;
-
 /** A fetch that never answers and records its signal, so the test can stop the request mid-call. */
 function stalledFetch() {
   const entered = deferred<void>();

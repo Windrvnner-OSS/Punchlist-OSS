@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { expect, test } from 'vitest';
 import { nodeFolder } from '../../src/backend/nodeFolder';
-import { numberDeals, type LedgerFolder } from '../../src/cli/dealLedger';
+import { ledgerName, numberDeals, type LedgerFolder } from '../../src/cli/dealLedger';
 import { processTimeout } from '../host/hostLifecycleHarness';
 
 const row = (id: string) => ({ id, name: id, number: 0 });
@@ -105,7 +105,7 @@ test.each([
 }, processTimeout);
 
 test('a folder holding 300,000 ledger files still finds the newest one', () => {
-  const names = Array.from({ length: 300_000 }, (_, i) => `ledger-${String(i + 1).padStart(8, '0')}.json`);
+  const names = Array.from({ length: 300_000 }, (_, index) => ledgerName(index + 1));
   const published: string[] = [];
   const folder: LedgerFolder = {
     list: () => names,

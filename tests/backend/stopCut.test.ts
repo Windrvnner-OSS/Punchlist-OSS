@@ -1,7 +1,9 @@
 // @vitest-environment node
 // #2009: a failure is its stop's only when the wait or connector that saw the stop says so (`stopCut`). A real outage
 // (a service still busy after its retries) that lands as the stop fires stays an outage, so it is kept and logged.
+import { FAST_QUESTION as question } from './connectorAgentKit';
 import { describe, expect, it } from 'vitest';
+import { claudeErrorBody } from './claudeStandIn';
 import { deferred } from '../fixtures/deferred';
 import { claudeService } from '../../src/backend/claude';
 import { failure } from '../../src/backend/aiFailure';
@@ -10,9 +12,15 @@ import { cutByStop, endedByStop, isStopCut, stopCut, stopNotOutage } from '../..
 
 const busy = () => Object.assign(new Error('The service is busy (503): overloaded'), { code: 'unreachable' });
 
+const stopMessage = 'The caller went away';
+
+function stopCaller(stop: AbortController) {
+  stop.abort(new Error(stopMessage));
+}
+
 function stopped() {
   const stop = new AbortController();
-  stop.abort(new Error('The caller went away'));
+  stopCaller(stop);
   return stop.signal;
 }
 
@@ -34,7 +42,7 @@ describe('a failure that lands as the stop fires', () => {
       expect(stopNotOutage(cut)).toEqual({
         ok: false,
         error: {
-          kind: 'failed', reason: 'stopped', message: 'The caller went away',
+          kind: 'failed', reason: 'stopped', message: stopMessage,
           cause: expect.stringContaining('fetch aborted'),
         },
       });
@@ -42,10 +50,8 @@ describe('a failure that lands as the stop fires', () => {
   });
 });
 
-const question = { model: 'fast', prompt: 'q' } as const;
-
 function busyReply() {
-  return Response.json({ type: 'error', error: { type: 'overloaded_error', message: 'overloaded' } }, { status: 503 });
+  return Response.json(claudeErrorBody('overloaded_error', 'overloaded'), { status: 503 });
 }
 
 describe('a model call that sees the stop', () => {
@@ -60,9 +66,9 @@ describe('a model call that sees the stop', () => {
     const waiting = withStopSignal(stop.signal, () => service.complete(question));
     try {
       await entered.promise;
-      stop.abort(new Error('The caller went away'));
+      stopCaller(stop);
       await expect(waiting).rejects.toMatchObject({
-        code: 'unreachable', stopCut: true, message: expect.stringContaining('The caller went away'),
+        code: 'unreachable', stopCut: true, message: expect.stringContaining(stopMessage),
       });
     } finally {
       reply.resolve(busyReply());
@@ -74,7 +80,7 @@ describe('a model call that sees the stop', () => {
     const service = claudeService({ key: 'k', maxRetries: 0, fetch: async () => busyReply() });
     const waiting = withStopSignal(stop.signal, () => service.complete(question));
     const error = await waiting.catch((error: unknown) => error);
-    stop.abort(new Error('The caller went away'));
+    stopCaller(stop);
     expect(error).toMatchObject({ code: 'unreachable', message: expect.stringContaining('overloaded') });
     expect(isStopCut(error)).toBe(false);
   });
@@ -88,7 +94,7 @@ describe('a sign-in wait that sees the stop', () => {
       holder.refused('old');
       return holder.get();
     })).catch((e: unknown) => e);
-    caller.abort(new Error('The caller went away'));
+    stopCaller(caller);
     const error = await waiting;
     expect(error).toMatchObject({ code: 'unreachable', signedOut: true });
     expect(isStopCut(error)).toBe(true);
