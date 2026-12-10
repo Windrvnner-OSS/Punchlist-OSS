@@ -1,7 +1,7 @@
 import { expect } from 'vitest';
 import type { AiDocs } from '../../src/backend/ai';
 import type { DocRecord } from '../../src/backend/documents';
-import { roomPath } from '../../src/backend/roomPath';
+import { shownPath } from '../../src/backend/roomPath';
 import { license, permit, seedNamedWork, terms } from './checklistKnownLossKit';
 import { wantedChecklistDocs } from './checklistSelectionKit';
 import { withEvidenceDocs } from './evidenceDocsKit';
@@ -47,7 +47,8 @@ export async function runPlacement(options: Placement = {}) {
       if (prompt.includes('This is turn 1 of')) {
         searches++;
         expect(recordsIn(prompt).map(({ tag }) => tag)).toEqual(expect.arrayContaining([terms.id, permit.id]));
-        return { tool: 'read', docs: [...new Set([...owner, ...peer])].map((record) => roomPath(record)) };
+        const paths = [...new Set([...owner, ...peer])].map((record) => shownPath(record, 'Attachments'));
+        return { tool: 'read', docs: paths };
       }
       return { items: ([[terms, owner], [permit, peer]] as const).map(([row, sources]) => ({
         id: row.id, result: 'ok',

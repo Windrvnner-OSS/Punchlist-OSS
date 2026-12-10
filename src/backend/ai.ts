@@ -214,7 +214,8 @@ import {
 import {
   carryChecklistSources, checklistSources, checklistReplyRows, checklistRejections, checkUnusable,
   checklistCandidateRecords, keepChecklistRecords, rememberChecklistRead, checklistPlans,
-  checklistSelectionHold, checklistSelectionNotices, selectRequiredChecklistWork, withChecklistCompanions,
+  canCompleteNarrowPlace, checklistSelectionHold, checklistSelectionNotices, selectRequiredChecklistWork,
+  withChecklistCompanions,
   foldChecklistReplies,
   type CandidateCompanions, checklistReplySettler, mergeChecklist,
   cutRowsRefused, guardChecklistAsk, makeIsolateAwayItems,
@@ -4207,6 +4208,7 @@ export function nodeAi(o: AiOptions) {
         if (!required.size) return candidates(ids, it, true);
         const { docs, hold, unresolved } = standardOwn(it, ids);
         if (!hold || (routed && !docs.length) || !holdChecklistReplacement(unresolved, routed)) return docs;
+        if (canCompleteNarrowPlace(docs, unresolved, named.get(it.id) ?? [], width, routed)) return docs;
         await note(it, 'unsettled', undefined, { why: hold, standardSelection: true });
       },
       settle: (items, selected, recovery) =>

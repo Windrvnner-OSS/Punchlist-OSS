@@ -194,6 +194,15 @@ export function checklistSelectionHold(held: string[], departed: string[], hasRe
   if (!hasRecords && departed.length) return departed.join(' ');
 }
 
+/** #417: A narrow first placement can proceed on its own evidence, but not past a named loss. */
+export function canCompleteNarrowPlace(
+  docs: readonly DocRecord[], unresolved: readonly UnresolvedEvidence[], named: readonly string[],
+  width: number, routed?: ReadonlySet<string>,
+): boolean {
+  const namedLost = unresolved.some(({ docId }) => named.includes(docId));
+  return !routed && !namedLost && docs.length > 0 && docs.length <= width;
+}
+
 type ChecklistRead = {
   items: Item[];
   seen: NonNullable<Checked>;
