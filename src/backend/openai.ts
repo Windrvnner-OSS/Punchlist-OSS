@@ -107,7 +107,6 @@ export function openAiService(o: OpenAiOptions): ModelService {
   const noFileStore = (status: number) => status === 404 && o.api === 'chat';
   /** Receipt includes the response body so eligible drops share the request's retry budget. */
   async function request(path: string, init: RequestInit = {}, options: RequestOptions = {}): Promise<Reply> {
-    const inference = init.method === 'POST' && (path === '/responses' || path === '/chat/completions');
     return retrying<Reply>(async () => {
       const { token, kind } = await credentialFrom(o.key);
       const headers = new Headers(init.headers);
@@ -131,7 +130,7 @@ export function openAiService(o: OpenAiOptions): ModelService {
         }
       }
     }, {
-      tries: maxRetries, firstMs: retryFirstMs(inference, o.retryMs), method: init.method,
+      tries: maxRetries, firstMs: retryFirstMs(o.retryMs), method: init.method,
     });
   }
 

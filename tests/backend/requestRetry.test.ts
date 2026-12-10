@@ -10,6 +10,16 @@ import {
 } from '../../src/backend/requestRetry';
 import { retrier } from '../../src/backend/retry';
 
+const setting = vi.hoisted(() => ({ aiRetryWait: undefined as number | undefined }));
+vi.mock('../../src/control', async (original) => {
+  const actual = await original<typeof import('../../src/control')>();
+  const timings = {
+    ...actual.control.timings,
+    get aiRetryWait() { return setting.aiRetryWait ?? actual.control.timings.aiRetryWait; },
+  };
+  return { ...actual, control: { ...actual.control, timings } };
+});
+
 describe('connector retry policy', () => {
   const now = Date.UTC(2026, 0, 1);
   it.each([
@@ -140,7 +150,7 @@ describe('inference waits at the transport boundary', () => {
     expect(times).toEqual([0, 3000, 4400]);
   });
 
-  it('keeps the old local wait for a non-inference read', async () => {
+  it('waits the control file base for a non-inference read too', async () => {
     const started = Date.now();
     const times: number[] = [];
     const service = north(async () => {
@@ -150,7 +160,26 @@ describe('inference waits at the transport boundary', () => {
     const result = service.checkSignIn!();
     await vi.runAllTimersAsync();
     await result;
-    expect(times).toEqual([0, 875]);
+    expect(times).toEqual([0, 1750]);
+  });
+
+  it.each(connectors.slice(0, 3))('$route takes its base wait from timings.aiRetryWait', async ({ make }) => {
+    setting.aiRetryWait = 3000;
+    try {
+      const started = Date.now();
+      const times: number[] = [];
+      const service = make(async (_url, init) => {
+        if (init?.method !== 'POST') return Response.json({ output: [] });
+        times.push(Date.now() - started);
+        return new Response(null, { status: 503 });
+      });
+      const result = expect(service.complete(input)).rejects.toMatchObject({ status: 503 });
+      await vi.runAllTimersAsync();
+      await result;
+      expect(times).toEqual([0, 2625, 7875]);
+    } finally {
+      setting.aiRetryWait = undefined;
+    }
   });
 });
 

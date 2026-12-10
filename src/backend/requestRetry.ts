@@ -23,11 +23,9 @@ export function dropBody(reply: Response): void {
   reply.body?.cancel().catch((error: unknown) => noted(error, 'canceling a reply body'));
 }
 
-const NON_INFERENCE_RETRY_FIRST_MS = 1000;
-
-/** Inference follows the control's retry pacing; other requests keep their own default. */
-export function retryFirstMs(inference: boolean, override?: number): number {
-  return override ?? (inference ? control.timings.aiRetryWait : NON_INFERENCE_RETRY_FIRST_MS);
+/** Every request retries on the control's retry pacing unless the caller supplies its own wait. */
+export function retryFirstMs(override?: number): number {
+  return override ?? control.timings.aiRetryWait;
 }
 
 export const RETRY_AFTER_MAX_MS = 60_000;

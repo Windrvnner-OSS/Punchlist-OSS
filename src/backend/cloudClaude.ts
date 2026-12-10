@@ -177,7 +177,7 @@ async function request<T>(o: CloudClaudeOptions, model: string, payload: object,
       status: reply.status, providerCode: error.providerCode, retryAfterMs: after,
     });
     return { kind: 'busy', error: exhausted, after };
-  }, { tries: control.limits.aiRetries, firstMs: retryFirstMs(!count, o.retryMs) });
+  }, { tries: control.limits.aiRetries, firstMs: retryFirstMs(o.retryMs) });
 }
 
 /** The secrets of a credential: its token and, for a signed-in role, each of the role's own values. */
