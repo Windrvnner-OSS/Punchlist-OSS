@@ -327,7 +327,9 @@ describe('the checklist import undo on a general list of 300 items and 3 deals',
     expect((await bringIn(app.store, other)).ok).toBe(true);
     const before = operations(app.store);
     const undone = await UndoChecklistImport.run(app.store, { handle });
-    expect(refusal(undone)).toEqual(rejected('The list has changed since, so nothing was undone'));
+    expect(refusal(undone)).toEqual(
+      rejected('Not undone: “Import a checklist” still stands because the list changed since.'),
+    );
     expect(operations(app.store)).toBe(before);
   });
 
