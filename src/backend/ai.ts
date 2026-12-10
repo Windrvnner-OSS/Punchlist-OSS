@@ -210,7 +210,7 @@ import {
   checklistCandidateRecords, keepChecklistRecords, rememberChecklistRead, checklistPlans, withChecklistCompanions,
   foldChecklistReplies,
   type CandidateCompanions, itemsWithChecklistEvidence, checklistReplySettler, mergeChecklist,
-  cutRowsRefused, guardChecklistAsk,
+  cutRowsRefused, guardChecklistAsk, makeIsolateAwayItems,
 } from './checklistEvidence';
 import { lookResult, lookSame, lookBefore } from './roundsLook';
 import {
@@ -4010,32 +4010,10 @@ export function nodeAi(o: AiOptions) {
       named.get(it.id)?.some((id) => !sent?.has(id) && !departedOwn.get(it.id)?.ids.has(id));
     const leaveForArrival = (it: ChecklistItem) =>
       note(it, 'unsettled', undefined, { why: 'A named arrival was not read.' });
-    // Use only the item's recorded candidates within this read, never a new ranking or the pooled evidence (#464).
-    const isolateAwayItems = async (
-      part: ChecklistItem[], docs: DocRecord[], model: string, options: HandfulOptions,
-      awayByItem: Map<string, ReadonlySet<string>>,
-    ) => {
-      const isolated = new Map<string, Seen | undefined>();
-      if (!awayByItem.size) return isolated;
-      const available = new Set(docs.map((doc) => doc.docId));
-      for (const item of part) {
-        const away = awayByItem.get(item.id);
-        if (!away) continue;
-        const own = options.own?.get(item.id)?.filter((doc) => available.has(doc.docId));
-        if (!own?.length) continue;
-        options.isolated?.add(item.id);
-        readFor.delete(item.id);
-        const missing = own.filter((doc) => away.has(doc.docId)).map((doc) => doc.docId);
-        if (missing.length) {
-          const why = holdReason(dealId, missing);
-          isolated.set(item.id, { kind: 'weak', why, reason: why, away: true });
-          continue;
-        }
-        const reply = await askHandfuls([item], own, model, { ...options, batch: undefined, track: true });
-        isolated.set(item.id, reply.get(item.id));
-      }
-      return isolated;
-    };
+    const isolateAwayItems = makeIsolateAwayItems({
+      readFor, holdReason: (ids) => holdReason(dealId, ids),
+      ask: (items, docs, model, options) => askHandfuls(items, docs, model, options),
+    });
     /** #417: An ordered required read carries each row’s unfinished evidence. */
     const askHandfuls = async (
       items: ChecklistItem[], docs: DocRecord[], model: string,

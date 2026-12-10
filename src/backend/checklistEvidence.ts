@@ -294,3 +294,36 @@ export function cutRowsRefused(
   if (said) keep(cutText ?? prefix, said);
   return !!said;
 }
+
+// Use only the item's recorded candidates within this read, never a new ranking or the pooled evidence (#464).
+type IsolateAwayItems = (
+  part: ChecklistItem[], docs: DocRecord[], model: string, options: HandfulOptions,
+  awayByItem: ReadonlyMap<string, ReadonlySet<string>>,
+) => Promise<Map<string, Seen | undefined>>;
+type IsolationDependencies = Pick<ChecklistRetry, 'readFor' | 'ask'> & {
+  holdReason: (ids: string[]) => string;
+};
+export function makeIsolateAwayItems({ readFor, holdReason, ask }: IsolationDependencies): IsolateAwayItems {
+  return async (part, docs, model, options, awayByItem) => {
+    const isolated = new Map<string, Seen | undefined>();
+    if (!awayByItem.size) return isolated;
+    const available = new Set(docs.map((doc) => doc.docId));
+    for (const item of part) {
+      const away = awayByItem.get(item.id);
+      if (!away) continue;
+      const own = options.own?.get(item.id)?.filter((doc) => available.has(doc.docId));
+      if (!own?.length) continue;
+      options.isolated?.add(item.id);
+      readFor.delete(item.id);
+      const missing = own.filter((doc) => away.has(doc.docId)).map((doc) => doc.docId);
+      if (missing.length) {
+        const why = holdReason(missing);
+        isolated.set(item.id, { kind: 'weak', why, reason: why, away: true });
+        continue;
+      }
+      const reply = await ask([item], own, model, { ...options, batch: undefined, track: true });
+      isolated.set(item.id, reply.get(item.id));
+    }
+    return isolated;
+  };
+}
