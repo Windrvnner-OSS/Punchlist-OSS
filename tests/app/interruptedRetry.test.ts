@@ -463,7 +463,8 @@ describe('Retry of interrupted work from Home', () => {
     await app.repo.close();
     const next = await restartWithoutOpening(saved);
     const pending = next.store.interruptedOps().find((operation) => operation.command === command.name)!;
-    expect((await next.store.retryOp(pending.id))?.ok).toBe(true);
+    const retrySucceeded = (await next.store.retryOp(pending.id))?.ok;
+    expect(retrySucceeded).toBe(true);
     await next.store.loadDeal(dealId, { gaps: false });
     expect(kind === 'finding' ? next.store.get().findings[findingId].status : next.store.get().items[itemId].off)
       .toBe(kind === 'finding' ? 'closed' : true);

@@ -2,6 +2,7 @@
  * An update from documents that still fails after the backend's quiet retries says so with Retry on its notice
  * (decisions: Retries), and Retry runs it again. Nothing the person had is changed by the failure. On a deal of 2,000 questions.
  */
+import { expectOk } from '../expectOk';
 import { describe, it, expect } from 'vitest';
 import { Store } from '../../src/app/store';
 import { memRepo, disk } from '../adapters/memRepo';
@@ -41,7 +42,7 @@ describe('Update from documents fails after its retries', () => {
     const csv = ['No.,Question', ...Array.from({ length: 2000 }, (_, i) => `${i + 1},"Question ${i + 1} on item ${i * 7919 % 10007}?"`)].join('\n');
     const table = readCsv(new TextEncoder().encode(csv)); if (!table.ok) throw new Error('csv');
     const { rows } = prepareImport(table.value.rows, suggestMapping(table.value.columns));
-    expect((await store.dispatch(ImportQuestions, { dealId, rows }, { quiet: true })).ok).toBe(true);
+    expectOk(await store.dispatch(ImportQuestions, { dealId, rows }, { quiet: true }));
     await store.dispatch(CreateFinding, { dealId, title: 'Liability cap', workstream: 'Legal', body: ['The cap is not stated.'], origin: 'chat' }, { quiet: true });
     const findingId = Object.values(store.get().findings)[0].id; const f = () => store.get().findings[findingId];
 

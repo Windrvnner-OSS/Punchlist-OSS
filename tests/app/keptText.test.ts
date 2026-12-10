@@ -1,3 +1,4 @@
+import { expectOk } from '../expectOk';
 import { describe, expect, it } from 'vitest';
 import { DiscardKeptText, KeepText, ReadKeptText } from '../../src/app/actions/keptText';
 import { largeDeal, make } from './dealKit';
@@ -67,7 +68,7 @@ describe('unsent text', () => {
     const started = Date.now();
     for (let n = 0; n < 2000; n++) {
       const kept = await keep(made, { target: `question:q${String(n).padStart(4, '0')}:response`, text: `Draft ${n}` });
-      expect(kept.ok).toBe(true);
+      expectOk(kept);
     }
     const listed = await read(made);
     if (!listed.ok) throw new Error('read failed');

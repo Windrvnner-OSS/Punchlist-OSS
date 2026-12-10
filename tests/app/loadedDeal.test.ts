@@ -1,5 +1,6 @@
 // @vitest-environment node
 // loadedDeal loads a deal's records and refuses with the store's own text when they cannot be read (#1627).
+import { expectOk } from '../expectOk';
 import { describe, expect, it } from 'vitest';
 import { loadedDeal } from '../../src/app/actions/loadedDeal';
 import { DEAL_LOAD_FAILED } from '../../src/app/dealLoadFailed';
@@ -10,7 +11,7 @@ import { largeDeal, make, refusal } from './dealKit';
 describe('loadedDeal', () => {
   it('is ok for a deal whose records can be read', async () => {
     const { store, dealId } = await readyDeal();
-    expect((await loadedDeal(store, dealId)).ok).toBe(true);
+    expectOk(await loadedDeal(store, dealId));
   });
 
   it('refuses as unreachable, with the store\'s text, when the records cannot be read', async () => {

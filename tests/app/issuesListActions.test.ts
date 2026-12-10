@@ -1,6 +1,7 @@
 // @vitest-environment node
 // Previewing and applying an issues list are actions: the preview writes no operation, the apply reports what it did
 // (#1627).
+import { expectOk } from '../expectOk';
 import { describe, expect, it, vi } from 'vitest';
 import { NOT_IN_PREVIEW } from '../../src/app/actions/importParts';
 import { ApplyIssuesList, PreviewIssuesList } from '../../src/app/actions/issuesList';
@@ -165,7 +166,7 @@ describe('the issues list actions on a deal of 150 findings and a list of 120 po
 
   it('counts as joined only the marks it wrote, when the list comes again with two new points', async () => {
     const { store, dealId, points } = await listDeal();
-    expect((await ApplyIssuesList.run(store, { dealId, doc: DOC, points })).ok).toBe(true);
+    expectOk(await ApplyIssuesList.run(store, { dealId, doc: DOC, points }));
     const marksBefore = listed(store, dealId).flatMap(({ onLists }) => onLists!).length;
     const added = { n: String(POINTS + 1), title: 'Sponsor point new', workstream: 'Legal', text: 'A new point.' };
     const repeat = { ...added, n: String(POINTS + 2), text: 'The new point again.', same: { point: POINTS } };
