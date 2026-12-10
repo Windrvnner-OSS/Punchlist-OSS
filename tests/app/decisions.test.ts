@@ -1,12 +1,9 @@
 // Ten decisions on records, folders and imports, and the rules that come with them.
 import { describe, it, expect, vi } from 'vitest';
 import { Store } from '../../src/app/store';
-import { memRepo } from '../adapters/memRepo';
 import { MemoryLocal } from '../adapters/local';
-import { csvCodec } from '../../src/adapters/spreadsheet';
 import { readCsv } from '../../src/domain/sheets';
-import { mockAi, mockDocuments, mockSession, mockFirstPass, type MockOptions } from '../adapters/mocks';
-import { CreateDeal, EditDeal, DeleteDeal, withProject } from '../../src/app/commands/deals';
+import { CreateDeal, EditDeal, DeleteDeal } from '../../src/app/commands/deals';
 import { SetDealMember } from '../../src/app/commands/members';
 import { checkedOffer } from '../../src/app/answerOffer';
 import {
@@ -28,44 +25,13 @@ import { ImportQuestions } from '../../src/app/commands/importQuestions';
 import { dealFindings, dealQuestions, itemStanding } from '../../src/app/state';
 import type { ChecklistRow } from '../../src/ports';
 import { previewImport, proposeLayout, readImportBytes } from '../../src/app/transfer';
-import { tableFrom, type Sheet } from '../../src/domain/sheets';
-import type { SpreadsheetCodec } from '../../src/ports';
 import { wordStartMatcher } from '../../src/domain/words';
 import { allHits } from '../../src/app/search';
 import { prepareImport, suggestMapping } from '../../src/domain/importExport';
 import { withoutMarkers, splitCited } from '../../src/domain/cite';
+import { deal, make, opId } from './decisionsKit';
 
-let t = 0; const clock = { now: () => new Date(Date.UTC(2026, 10, 9, 16, 0, 0, t++)).toISOString() };
-let seq = 0; const ids = { next: (p: string) => `${p}_01HYYYYYYYYYYYYYYYV${String(seq++).padStart(7, '0')}` };
-/** a log that doesn't start at A1, on the second sheet, with headings the app's own rules don't know: as LibreOffice reads it */
-const ODD: Sheet[] = [{ name: 'Cover', grid: [['Project Proseware'], ['Confidential']] }, { name: 'Log', grid: [[], ['', 'Queries', 'for', 'the sponsor'], [], [], ['', 'Ref', 'Lender query', 'Sponsor reply'], ['', 'A1', 'Is the EPC wrap fixed price?', 'Yes']] }];
-/** the stand-in's CSV reader, and "odd.xlsx" read as LibreOffice would read it */
-const codec: SpreadsheetCodec = { ...csvCodec, async read(bytes, name, opts) { if (name !== 'odd.xlsx') return csvCodec.read(bytes, name, opts); const t = tableFrom(ODD, opts); return t ? { ok: true, value: t } : { ok: false, error: { kind: 'invalid', message: 'The file has no rows' } }; } };
-function make(local = new MemoryLocal(), ai: Record<string, unknown> = {}) {
-  const opts: MockOptions = { latency: [0, 0] }; const repo = memRepo(clock.now);
-  const store = new Store({
-    repo,
-    ai: { ...mockAi(opts, repo), ...ai } as any,
-    docs: mockDocuments(opts),
-    fs: {},
-    sheets: codec,
-    session: mockSession(opts),
-    local,
-    clock,
-    ids,
-  });
-  return { store, repo, opts, local };
-}
-async function deal(m: ReturnType<typeof make>, name: string, firstPass = false) {
-  if (m.store.get().boot.stage !== 'ready') await m.store.boot();
-  await m.store.dispatch(CreateDeal, { name, folders: [] });
-  const d = Object.values(m.store.get().deals).find((x) => x.name === withProject(name))!;
-  if (firstPass) await mockFirstPass(m.repo, d.id, m.opts);
-  await m.store.loadDeal(d.id);
-  return d.id;
-}
 const rowsFrom = (csv: string) => { const tb = readCsv(new TextEncoder().encode(csv)); if (!tb.ok) throw new Error('csv'); return prepareImport(tb.value.rows, suggestMapping(tb.value.columns)).rows; };
-const opId = (r: any) => r.value.opId as string;
 
 describe('a deal can be renamed, moved between groups, and told which way new questions run', () => {
   it('"Project" is never doubled: on create and on a rename it is added only when missing', async () => {
@@ -627,7 +593,9 @@ describe('Undo of an older action', () => {
     await m.store.dispatch(SetQuestionStatus, { dealId: d, questionId: q.id, status: 'closed' });                 // later work
     expect(m.store.get().questions[q.id].rev).toBeGreaterThan(revAfter + 1);                                         // the delete and the restore count, so the number moves on
     const u = await m.store.undo((older as any).value.opId);
-    expect(!u.ok && u.error.message).toBe('Changed since — undo refused');
+    expect(!u.ok && u.error.message).toBe(
+      'Not undone: “Response” still stands because “Q1” changed since.',
+    );
     expect(m.store.get().questions[q.id]).toMatchObject({ response: 'Yes, issued March 3.', status: 'closed' });   // the later work stands
   });
 });

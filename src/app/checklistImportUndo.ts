@@ -1,12 +1,11 @@
 import { itemId, itemsFor } from '../domain/checklist';
 import type { Deal, Operation } from '../domain/model';
 import { fail, ok, rejected, settled, type Result } from '../domain/result';
-import { SetItemsOff, usableFirm } from './commands/checklist';
-import { Undo } from './commands/undo';
+import { BringInList, SetItemsOff, usableFirm } from './commands/checklist';
+import { Undo, undoRefusal } from './commands/undo';
 import type { Store } from './store';
 
-const undoListRefusal = 'The list has changed since, so nothing was undone';
-const noChecklist = 'Changed since, so not undone: the firm’s checklist';
+const undoListRefusal = () => fail(undoRefusal(BringInList.name, 'the list changed since'));
 
 function revertedRecords(store: Store, opId: string) {
   return Object.keys(store.get().ops[opId]?.results ?? {}).map((key) => key.slice(key.indexOf('/') + 1));
@@ -15,7 +14,7 @@ function revertedRecords(store: Store, opId: string) {
 async function undoList(store: Store, operation: Operation) {
   const [id] = operation.targets;
   const rev = operation.results?.[`firmList/${id}`]?.rev;
-  if (rev === undefined) return fail(rejected(undoListRefusal));
+  if (rev === undefined) return undoListRefusal();
   // Check the shared revision before creating the journal entry for the inverse.
   const checked = await settled(() => store.services.repo.transaction({
     writes: [], expects: [{ kind: 'firmList', id, rev }],
@@ -24,13 +23,15 @@ async function undoList(store: Store, operation: Operation) {
   const got = await settled(() => store.services.repo.get('firmList', id));
   if (!got.ok) return got;
   // Identical concurrent imports appear as one version. Reverting it would also undo the other import.
-  const other = got.value?.alike?.find((version) => !version.here);
-  if (other) return fail(rejected(`${other.by} imported this list too, from ${other.from}, so nothing was undone`));
+  if (got.value?.alike?.some((version) => !version.here)) {
+    return fail(undoRefusal(BringInList.name, 'the same list was also imported elsewhere'));
+  }
   if (!checked.ok || !got.value || got.value.conflict?.length) {
-    return fail(rejected(undoListRefusal));
+    return undoListRefusal();
   }
   const result = await store.dispatch(Undo, { opId: operation.id }, { quiet: true });
-  return result.ok ? ok(revertedRecords(store, result.value.opId)) : fail(rejected(undoListRefusal));
+  if (result.ok) return ok(revertedRecords(store, result.value.opId));
+  return result.error.kind === 'conflict' && result.error.recordId === id ? undoListRefusal() : result;
 }
 
 function itemsStillHeld(store: Store, deal: Deal, inverse: Operation['inverse']) {
@@ -75,7 +76,7 @@ function importOperations(store: Store, handles: string[]) {
   const deals: Operation[] = [];
   for (const handle of new Set(handles)) {
     const operation = store.get().ops[handle];
-    if (!operation) return fail(rejected(noChecklist));
+    if (!operation) return fail(undoRefusal(BringInList.name, 'the firm’s checklist changed since'));
     if (operation.command === 'BringInList') lists.push(operation);
     else if (operation.command === 'AddDealItems' || operation.command === 'RegroupDealItems') deals.push(operation);
     else return fail(rejected('Use only handles returned by the checklist import'));
