@@ -326,8 +326,11 @@ local changes. Status keeps the service error. The connection probe retries the 
 and applies it to the same Store. A newer sign-in revision still makes the app read-only while its session loads.
 An unreadable saved folder still prevents the host from starting.
 
-The local Store saves a heartbeat while it has work to recover. On startup it loads deals with pending operations
-or retained draft replies. If the local first-sighting times for pending drafts from another PC cannot be read,
+The local Store saves a heartbeat while it has work to recover. After acquiring the exclusive install endpoint,
+`main.ts` tells `startHost` to ignore heartbeats left before
+startup. Direct callers of `startHost` honor the saved heartbeat by default. On startup the host loads deals with
+pending operations, retained replies or draft requests that may not have received a reply.
+If the local first-sighting times for pending drafts from another PC cannot be read,
 the Store keeps those drafts pending and uses the existing `STALE_MS` recovery timer to retry the read before
 deciding whether to give them up.
 Attachment recovery reads the saved carry queue when the Store is ready. A temporary read failure leaves the
@@ -479,9 +482,10 @@ New work on that deal from the current install invalidates the approval, includi
 transaction waits. Other installs can still recover their work that arrived after the observation. The journal
 keeps the request without its approval, so an interrupted approved write needs a fresh confirmation.
 Undo rereads the active journal in the queue and checks the original operation's revision in the inverse transaction.
-If the inverse lands before its journal write succeeds, receipt recovery marks the original operation undone at
-that same revision. Discard checks the durable revision under the lock it shares with Retry. Hosted checklist
-additions keep Undo. Hosted draft batches run the approved questions while sign-in and the question bases hold.
+If the inverse lands before its journal write succeeds, receipt recovery checks the original revision and settles
+both receipts together when their persisted bases still match. Discard checks the durable revision under the lock it
+shares with Retry. Hosted checklist additions keep Undo. Hosted draft batches run the approved questions while sign-in
+and the question bases hold.
 
 The host reserves one pending intent per derived target key across callers. Question creation and import use an
 explicit `submissionId` to key a submission, and each deal allows one check at a time. A reservation lasts until
@@ -521,7 +525,9 @@ The shared store is a directory of files. OneDrive syncs those files between PCs
 can select a different folder manually. The Windows sync status still checks for the OneDrive process (#111).
 The code is in `src/backend/logRepository.ts` (files) and `src/backend/changeLog.ts` (turning lines into records),
 with a record's current versions in `changeLogHeads.ts` and the folding of drafts in `changeLogDrafts.ts`.
-The local Undo journal and its receipt recovery are in `operationJournal.ts`.
+The local Undo journal and its receipt recovery are in `operationJournal.ts`, with file replay and maintenance in
+`journalFile.ts`. One host owns the private journal for the active shared folder. Install carry copies the exact
+journal bytes before changing the install metadata.
 
 - **Each PC appends only to its own files**, one line per transaction, in `changes-<install>-<deal>-<n>.jsonl` files
   split per deal. An append that would take a nonempty file over 1 MB of UTF-8 starts a new file. No file is written
@@ -547,7 +553,19 @@ The local Undo journal and its receipt recovery are in `operationJournal.ts`.
   from the shared copy. Conversations commit one line at a time locally and heal shares lines that could not be sent.
   Local fragments are cut by bytes before the next append, and shared fragments are marked before lines are restored
   (`src/backend/ownFile.ts`). The pending-attempt sidecar guards refused change lines (`src/backend/localChanges.ts`).
-- **The undo journal never leaves the PC.** Its entry is checked before a line is written and settled afterward, so a save that is cut off stays pending. A damaged journal is set aside, and its complete entries are still read.
+- **The undo journal never leaves the PC.** One checksummed UTF-8 frame contains each transaction, including both
+  sides of an Undo link when they are written together. First placement is staged and flushed. Later transactions
+  append to the canonical file and sync it before acknowledging success. A failed append is not acknowledged on
+  visibility alone. If its exact frame is present, the owning host must sync that generation before acknowledging it.
+- **Journal reads verify the current generation.** An unchanged file needs no payload read. Verified growth reads
+  only the appended bytes. Replacement, shrinkage, and uncertain reads force replay from the start. An unreadable
+  journal can show its last readable state but cannot authorize a mutation or a mixed shared commit.
+- **Journal damage preserves the evidence.** The exact damaged file is set aside. Reads offer whole verified
+  transactions. A torn tail is removed after archival. Other damage is removed on the next normal write by staging
+  the surviving frames in order. If archival fails, the damaged file is not overwritten.
+- **Obsolete journal bytes pay for compaction.** Once obsolete bytes cover the size of a checkpoint, the host stages
+  one frame per live receipt. Each receipt keeps its revision, input and Undo links. The host reopens the canonical
+  generation after replacement. File flush and atomic rename do not imply directory sync or power-loss guarantees.
 - **Files are written safely.** A file that is replaced in full is written beside the old file, flushed, and then moved over it. When a sync client or virus scanner holds a file, the app waits briefly for it.
   `src/backend/temporaryFile.mjs` is the one place that does it, for every file the app keeps for itself (records, state,
   the saved sign-in, the host key, exports). Folders the app makes for itself are readable by their owner only (0700,
