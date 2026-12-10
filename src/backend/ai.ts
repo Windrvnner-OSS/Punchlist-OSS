@@ -174,7 +174,9 @@ import {
   checklistRun, checklistRefusal, requireRunningChecklist, isChecklistRefusal, type ChecklistRunStop,
   checklistLossesForContext,
 } from './checklistRunState';
-import { oversizedNotices, selectedChecklistIds, uploadNotices, type SourceLossLedger } from './checklistLosses';
+import {
+  oversizedNotices, selectedChecklistIds, unreadSelectedChecklistLosses, uploadNotices, type SourceLossLedger,
+} from './checklistLosses';
 import {
   checklistDispatchSnapshot, checklistReplyLoss, dispatchChecklistRows, type ChecklistDispatchSnapshot,
 } from './checklistDispatch';
@@ -4107,6 +4109,8 @@ export function nodeAi(o: AiOptions) {
       ask, readFor, standard: m.standard, thorough: m.thorough, standardRoom: () => room.get(m.standard),
     });
     const settleReply = makeSettleReply({
+      unreadNamedLossIds: ({ id }) => unreadSelectedChecklistLosses(
+        sourceLosses(), dealId, id, named.get(id) ?? [], readFor.get(id), departedOwn.get(id)?.ids),
       accept: async (reply, it, policy) => acceptChecklistSources(o.docs.confirmPresent, missingSource, dealId,
         policy?.attempt.onReplyLoss === 'withhold' ? await footprint.accept(it.id, reply, readFor) : reply),
       missingArrival: (it) => missingArrival(it, readFor.get(it.id)),
@@ -4123,14 +4127,14 @@ export function nodeAi(o: AiOptions) {
     });
     const settle = async (
       items: ChecklistItem[], docs: DocRecord[], last: boolean, own: ChosenRecords,
-      policy: ChecklistReadPolicy, extra?: CandidateCompanions,
+      policy: ChecklistReadPolicy, extra?: CandidateCompanions, queue?: Map<string, ReadonlySet<string>>,
     ): Promise<ChecklistItem[]> => {
       const pooled = withChecklistCompanions(items, docs, extra);
       const seen = policy.continueChosen ? await readOwnGroup({ items: pooled, docs }, own, readFor,
         (part, using, earlier) => settleReplies(part, using, true, own, policy, earlier), policy.requireComplete)
         : await settleReplies(pooled, docs, true, own, policy);
       if (policy.requireComplete) await acceptOwn(own, seen);
-      return foldChecklistReplies(pooled, seen, (it, reply) => settleReply(it, reply, last, policy), extra);
+      return foldChecklistReplies(pooled, seen, (it, reply) => settleReply(it, reply, last, policy, queue), extra);
     };
     const wideOwn = (it: ChecklistItem, own: ChosenRecords) => isWideOwn(it, own, width);
     const checkDrafts = comparisonDrafts(o.docs, dealId, checkPairs);
@@ -4216,6 +4220,8 @@ export function nodeAi(o: AiOptions) {
     const widePlacePolicy = narrowChecklistPlace(requiredPlaceIds);
     const place = makePlaceChecklistBatch({
       keep,
+      unreplaced: (it, ids) => note(it, 'unsettled', undefined,
+        { why: uploadNotices(sourceLosses(), dealId, ids).join(' '), standardSelection: true }),
       trail: trailOf,
       gap: recordAgentGap,
       select: (it, ids) => {
@@ -4231,9 +4237,10 @@ export function nodeAi(o: AiOptions) {
      * items with no documents to start from, put to the agent a few at a time: runs go together, up to
      * `limits.modelAtOnce`, and what each found is placed in order (askInOrder.ts, #1996)
      */
-    const search = async (items: ChecklistItem[]) => {
+    const search = async (items: ChecklistItem[], routed?: ReadonlyMap<string, ReadonlySet<string>>) => {
       // every open gap is searched for again on every check, even on documents it was searched on before (decisions.md)
-      await askInOrder(batches(items), (part) => checkBatch(agentRun, part), place, o.gate, true);
+      await askInOrder(batches(items), (part) => checkBatch(agentRun, part),
+        (part, out) => place(part, out, routed), o.gate, true);
     };
     const chooseChecklistEvidence = (it: ChecklistItem, look: LookDocuments | undefined, recorded: boolean,
       own: Map<string, DocRecord[]>, optional: Map<string, DocRecord[]>) => {

@@ -21,6 +21,7 @@ it('accepts first, vetoes a missing arrival, and routes only nonfinal none repli
       missing = reply.kind === 'ok';
       return reply;
     },
+    unreadNamedLossIds: () => new Set(),
     missingArrival: () => missing,
     leaveForArrival, gap, needs,
     pass: async () => expect.unreachable(),
@@ -112,6 +113,7 @@ it('places weak and gap rows and settles selected rows in their original order',
   const search = [{ q: 'Permit', n: 1 }];
   const place = makePlaceChecklistBatch({
     trail,
+    unreplaced: async () => expect.unreachable(),
     keep: async ({ id }) => { events.push(id); },
     gap: async ({ id }) => { events.push(id); },
     select: ({ id }, ids) => {

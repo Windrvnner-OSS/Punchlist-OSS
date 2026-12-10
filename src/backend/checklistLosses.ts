@@ -52,6 +52,18 @@ export function selectedChecklistIds(ledger: SourceLossLedger, dealId: string, i
   return new Set([...keys].filter((key) => key.startsWith(prefix)).map((key) => key.slice(prefix.length)));
 }
 
+export function unreadSelectedChecklistLosses(
+  ledger: SourceLossLedger, dealId: string, itemId: string, named: readonly string[],
+  read?: ReadonlySet<string>, departed?: ReadonlySet<string>,
+) {
+  const selected = selectedChecklistIds(ledger, dealId, itemId);
+  return new Set(named.filter((docId) => {
+    if (!selected.has(docId) || read?.has(docId) || departed?.has(docId)) return false;
+    const key = sourceKey(dealId, docId);
+    return ledger.has(key) || !!linkedChecklistLoss(ledger, key)?.losses.length;
+  }));
+}
+
 export function recordChecklistSelectionLoss(
   ledger: SourceLossLedger, dealId: string, docId: string, reason: string,
 ): void {
@@ -116,13 +128,19 @@ export function excludedSources(ledger: SourceLossLedger, keys: string[]): Exclu
   };
 }
 
+function linkedChecklistLoss(ledger: SourceLossLedger, key: string) {
+  const link = ledger[comparisonLinks]?.get(key);
+  if (!link) return;
+  return { name: link.name, losses: ledger.get(link.clean) ?? [] };
+}
+
 export function uploadNotices(losses: SourceLossLedger | undefined, dealId: string, ids: ReadonlySet<string>) {
   if (!losses) return [];
   return [...ids].flatMap((id) => {
     const key = sourceKey(dealId, id);
-    const linked = losses[comparisonLinks]?.get(key);
+    const linked = linkedChecklistLoss(losses, key);
     const direct = losses.get(key)?.map(uploadNotice) ?? [];
-    const dependent = linked && losses.get(linked.clean)?.map((clean) => `${linked.name}: ${uploadNotice(clean)}`);
+    const dependent = linked?.losses.map((clean) => `${linked.name}: ${uploadNotice(clean)}`);
     return [...direct, ...(dependent ?? [])];
   });
 }

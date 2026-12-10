@@ -9,9 +9,21 @@ import type { DocRecord } from './documents';
 import type { CheckLine, ChecklistItem } from './ai';
 import { isWideOwn, packOwn, weakOne, type LookDocuments, type Seen } from './ownReads';
 
-type SettleReply = (it: ChecklistItem, reply: Seen, last: boolean, policy?: ChecklistReadPolicy) => Promise<boolean>;
+export type RoutedArrivals = ReadonlyMap<string, ReadonlySet<string>>;
+type ArrivalQueue = Map<string, ReadonlySet<string>>;
+
+export function markRoutedArrivals(state: ArrivalQueue, itemId: string, ids: ReadonlySet<string>): boolean {
+  if (!ids.size || state.has(itemId)) return false;
+  state.set(itemId, ids);
+  return true;
+}
+
+type SettleReply = (
+  it: ChecklistItem, reply: Seen, last: boolean, policy?: ChecklistReadPolicy, queue?: ArrivalQueue,
+) => Promise<boolean>;
 type ChecklistSettlementDependencies = {
   accept: (reply: Seen, item: ChecklistItem, policy?: ChecklistReadPolicy) => Promise<Seen>;
+  unreadNamedLossIds: (it: ChecklistItem) => ReadonlySet<string>;
   missingArrival: (it: ChecklistItem) => boolean | undefined;
   leaveForArrival: (it: ChecklistItem, standardSelection?: true) => Promise<void>;
   pass: (it: ChecklistItem, where: Source[], standardSelection?: true) => Promise<void>;
@@ -22,51 +34,70 @@ type ChecklistSettlementDependencies = {
 };
 
 export function makeSettleReply(deps: ChecklistSettlementDependencies): SettleReply {
-  return async (it, reply, last, policy) => {
+  return async (it, reply, last, policy, queue) => {
+    if (queue?.has(it.id)) return false;
     reply = await deps.accept(reply, it, policy);
-    const standardSelection = policy?.attempt.onReplyLoss === 'withhold' ? [true] as const : [] as const;
-    if (reply.kind !== 'weak' && deps.missingArrival(it)) {
-      await deps.leaveForArrival(it, ...standardSelection);
-    } else if (reply.kind === 'ok') {
-      await deps.pass(it, reply.where, ...standardSelection);
-    } else if (reply.kind === 'finding') {
-      await deps.raise(it, reply, ...standardSelection);
-    } else if (reply.kind === 'none') {
-      deps.needs.set(it.id, reply.need);
-      if (!last) return true;
-      await deps.gap(it, ...standardSelection);
-    } else {
-      await deps.weak(it, reply, ...standardSelection);
+    if (!last && queue && !checklistRefusal() && markRoutedArrivals(queue, it.id, deps.unreadNamedLossIds(it))) {
+      return true;
     }
-    return false;
+    return writeChecklistReply(deps, it, reply, last, policy);
   };
 }
 
-type PlaceChecklistBatch = (part: ChecklistItem[], out: Map<string, BatchResult>) => Promise<void>;
+async function writeChecklistReply(
+  deps: ChecklistSettlementDependencies, it: ChecklistItem, reply: Seen, last: boolean, policy?: ChecklistReadPolicy,
+): Promise<boolean> {
+  const standardSelection = policy?.attempt.onReplyLoss === 'withhold' ? [true] as const : [] as const;
+  if (reply.kind !== 'weak' && deps.missingArrival(it)) {
+    await deps.leaveForArrival(it, ...standardSelection);
+  } else if (reply.kind === 'ok') {
+    await deps.pass(it, reply.where, ...standardSelection);
+  } else if (reply.kind === 'finding') {
+    await deps.raise(it, reply, ...standardSelection);
+  } else if (reply.kind === 'none') {
+    deps.needs.set(it.id, reply.need);
+    if (!last) return true;
+    await deps.gap(it, ...standardSelection);
+  } else {
+    await deps.weak(it, reply, ...standardSelection);
+  }
+  return false;
+}
+
+type PlaceChecklistBatch = (
+  part: ChecklistItem[], out: Map<string, BatchResult>, routed?: RoutedArrivals,
+) => Promise<void>;
 type ChecklistPlacementDependencies = {
   keep: (it: ChecklistItem, why: string) => Promise<void>;
+  unreplaced: (it: ChecklistItem, ids: ReadonlySet<string>) => Promise<void>;
   trail: Map<string, Exclude<BatchResult, { kind: 'weak' }>['trail']>;
   gap: (it: ChecklistItem, reply: Extract<BatchResult, { kind: 'gap' }>) => Promise<void>;
   select: (it: ChecklistItem, ids: string[]) => DocRecord[];
   settle: (items: ChecklistItem[], selected: Map<string, DocRecord[]>) => Promise<ChecklistItem[]>;
 };
 
+async function placeChecklistRow(
+  deps: ChecklistPlacementDependencies, it: ChecklistItem, reply: BatchResult, ids?: ReadonlySet<string>,
+): Promise<DocRecord[] | undefined> {
+  if (ids && checklistRefusal()) return;
+  if (reply.kind !== 'weak') deps.trail.set(it.id, reply.trail);
+  if (reply.kind === 'weak' || reply.kind === 'gap') {
+    if (ids) await deps.unreplaced(it, ids);
+    else if (reply.kind === 'gap') await deps.gap(it, reply);
+    else if (!checklistRefusal()) await deps.keep(it, reply.why);
+    return;
+  }
+  const docs = deps.select(it, reply.where.map(({ docId }) => docId));
+  if (!ids || docs.length) return docs;
+  await deps.unreplaced(it, ids);
+}
+
 export function makePlaceChecklistBatch(deps: ChecklistPlacementDependencies): PlaceChecklistBatch {
-  return async (part, out) => {
+  return async (part, out, routed) => {
     const selected = new Map<string, DocRecord[]>();
     for (const it of part) {
-      const r = out.get(it.id)!;
-      if (r.kind === 'weak') {
-        if (!checklistRefusal()) await deps.keep(it, r.why);
-        continue;
-      }
-      deps.trail.set(it.id, r.trail);
-      if (r.kind === 'gap') {
-        await deps.gap(it, r);
-        continue;
-      }
-      const ids = r.where.map(({ docId }) => docId);
-      selected.set(it.id, deps.select(it, ids));
+      const docs = await placeChecklistRow(deps, it, out.get(it.id)!, routed?.get(it.id));
+      if (docs) selected.set(it.id, docs);
     }
     await deps.settle(itemsWithChecklistEvidence(part, selected), selected);
   };
@@ -122,7 +153,7 @@ export function makeRecordAgentGap({
 
 type SettleOwn = (
   items: ChecklistItem[], own: ChosenRecords, last: boolean, policy: ChecklistReadPolicy,
-  extra?: CandidateCompanions, wideOverride?: ChecklistReadPolicy,
+  extra?: CandidateCompanions, wideOverride?: ChecklistReadPolicy, queue?: ArrivalQueue,
 ) => Promise<ChecklistItem[]>;
 type SettleOwnDependencies = {
   heldOwn: ReadonlyMap<string, string>;
@@ -131,14 +162,14 @@ type SettleOwnDependencies = {
   readWide: (items: ChecklistItem[], own: ChosenRecords, policy: ChecklistReadPolicy) => Promise<Map<string, Seen>>;
   settleReply: SettleReply;
   settle: (items: ChecklistItem[], docs: DocRecord[], last: boolean, own: ChosenRecords,
-    policy: ChecklistReadPolicy, extra?: CandidateCompanions) => Promise<ChecklistItem[]>;
+    policy: ChecklistReadPolicy, extra?: CandidateCompanions, queue?: ArrivalQueue) => Promise<ChecklistItem[]>;
 };
 
 /** Settle wide owners before packed reads and return the rows that still need search. */
 export function makeSettleOwn({
   heldOwn, hold, width, readWide, settleReply, settle,
 }: SettleOwnDependencies): SettleOwn {
-  return async (items, own, last, policy, extra, wideOverride) => {
+  return async (items, own, last, policy, extra, wideOverride, queue) => {
     const widePolicy = wideOverride ?? policy;
     const back: ChecklistItem[] = [];
     for (const it of items.filter(({ id }) => heldOwn.has(id))) {
@@ -150,8 +181,9 @@ export function makeSettleOwn({
     for (const it of wide) {
       if (await settleReply(it, wideReplies.get(it.id) ?? weakOne, last, widePolicy)) back.push(it);
     }
+    const recovery = queue ? [queue] as const : [] as const;
     for (const { items: part, docs } of packOwn(items.filter((it) => own.has(it.id)), own, width)) {
-      back.push(...await settle(part, docs, last, own, policy, extra));
+      back.push(...await settle(part, docs, last, own, policy, extra, ...recovery));
     }
     return back;
   };
@@ -168,7 +200,7 @@ type ChecklistWorkDependencies = {
     own: Map<string, DocRecord[]>, optional: Map<string, DocRecord[]>) => void;
   settleOwn: SettleOwn;
   rejected: Set<string>;
-  search: (items: ChecklistItem[]) => Promise<void>;
+  search: (items: ChecklistItem[], routed?: RoutedArrivals) => Promise<void>;
 };
 
 /** Search rows without selected evidence and rows that the selected evidence could not settle. */
@@ -181,15 +213,20 @@ export function makeChecklistWork({
     for (const it of todo) chooseChecklistEvidence(it, from.get(it.id), recorded, own, optional);
     const searching = todo.filter((it) => !own.has(it.id) && !optional.has(it.id));
     const cohorts = poolNarrowChecklistWork(todo, own, optional, eligible, width);
+    const queue: ArrivalQueue = new Map();
     const back: ChecklistItem[] = [];
     for (const pooled of cohorts) {
-      back.push(...await settleOwn(itemsWithChecklistEvidence(todo, pooled), pooled, false, narrow));
+      const items = itemsWithChecklistEvidence(todo, pooled);
+      back.push(...await settleOwn(items, pooled, false, narrow, undefined, undefined, queue));
     }
     const legacy = todo.filter(({ id }) => !cohorts.some((cohort) => cohort.has(id)));
     back.push(...await settleOwn(legacy.filter((it) => !optional.has(it.id)), own, false, requiredChecklistRead,
       { items: legacy, records: optional }));
     back.push(...await settleOwn(itemsWithChecklistEvidence(todo, optional), optional, false, optionalChecklistRead));
     for (const it of back) rejected.add(it.id);
-    await search([...searching, ...back]);
+    if (checklistRefusal()) return;
+    const wanted = new Set([...searching, ...back]);
+    if (queue.size) await search(todo.filter((item) => wanted.has(item)), queue);
+    else await search([...wanted]);
   };
 }
