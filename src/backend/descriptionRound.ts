@@ -6,6 +6,7 @@
 import { control } from '../control';
 import type { DocRecord, Review } from './documents';
 import { noted } from '../ports/errorNotes';
+import { noteSecondary } from '../ports/secondaryErrors';
 
 /** the claim that keeps two PCs from describing one document at once */
 export const descriptionClaim = (docId: string) => `describe:${docId}`;
@@ -59,7 +60,8 @@ export async function describeQueue(
 /**
  * Describes one group: the documents no other PC is describing are claimed, described at once, and let go of once
  * every one has settled, described or not, so a failure never leaves this PC's claims behind. Throws the first
- * failure that stops the round (the service cannot be reached, or a description could not be kept).
+ * failure in input order that stops the round (the service cannot be reached, or a description could not be kept).
+ * Other failures are noted, except for Stop cuts, which `noted` skips.
  */
 async function describeGroup(port: DescriptionPort, dealId: string, group: string[]) {
   const at = new Map(port.records(dealId).map((r) => [r.docId, r]));
@@ -72,8 +74,12 @@ async function describeGroup(port: DescriptionPort, dealId: string, group: strin
   if (port.shared()) await port.claim(dealId, todo.map(descriptionClaim));
   try {
     const outcomes = await Promise.allSettled(todo.map((id) => describeOne(port, dealId, at.get(id)!)));
-    const stopped = outcomes.find((outcome) => outcome.status === 'rejected');
-    if (stopped) throw stopped.reason;
+    const failures = outcomes.filter((outcome) => outcome.status === 'rejected');
+    const [primary, ...secondary] = failures;
+    if (primary) {
+      noteSecondary(secondary.map((outcome) => outcome.reason), 'describing other documents in the group');
+      throw primary.reason;
+    }
   } finally {
     if (port.shared())
       await port.release(dealId, todo.map(descriptionClaim))

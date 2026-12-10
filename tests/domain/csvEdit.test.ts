@@ -62,3 +62,17 @@ describe('a CSV log, awkwardly written', () => {
     expect(() => encodeLike('a,≥1.20x', new Uint8Array([0x61, 0xe9]))).toThrow(/“≥”/);
   });
 });
+
+it('retains 1,100,000 records and uses the width of the last one', () => {
+  const records = 'open\n'.repeat(1_099_999) + 'closed,reviewed\n';
+  expect(editCsv(records, [{ kind: 'rows', after: 1_099_999, count: 1 }])).toBe(records + ',\n');
+});
+
+it('adds 1,100,000 independent rows in order', () => {
+  const text = editCsv('Question,Response\n', [
+    { kind: 'rows', after: 0, count: 1_100_000 },
+    { kind: 'cell', row: 1, col: 1, value: 'first' },
+    { kind: 'cell', row: 1_100_000, col: 0, value: 'last' },
+  ]);
+  expect(text).toBe('Question,Response\n,first\n' + ',\n'.repeat(1_099_998) + 'last,\n');
+});

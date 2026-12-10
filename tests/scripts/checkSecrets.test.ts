@@ -1,9 +1,12 @@
 // @vitest-environment node
 // The pre-commit secrets check: it judges what will be committed (the staged content), not the file on disk.
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { execFileSync, spawnSync } from 'node:child_process';
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
 import { noted } from '../../src/ports/errorNotes';
+import { processTimeout } from '../deadlines';
+
+vi.setConfig({ testTimeout: processTimeout });
 
 const script = path.resolve('scripts/check-secrets.mjs');
 // built at run time, so this file itself holds nothing that looks like a key

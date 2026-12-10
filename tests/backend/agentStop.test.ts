@@ -33,12 +33,12 @@ function stoppableFolder() {
     if (body.model !== 'fast') {
       turns++;
       return response(turns === 1 ? { tool: 'folder', folder: 'Permits', lookFor: 'expiry' }
-        : { text: `${quote} [1]`, sources: [quotedPage(keptId, 1, quote)] }, id);
+        : { text: `${quote} [^1]`, sources: [quotedPage(keptId, 1, quote)] }, id);
     }
     if (!keptId) {
       const text = JSON.stringify(body.input);
       keptId = /doc_[0-9a-f]{24}/.exec(text)?.[0] ?? '';
-      return response({ text: `${quote} [1]`, sources: [quotedPage(keptId, 1, quote)] }, id);
+      return response({ text: `${quote} [^1]`, sources: [quotedPage(keptId, 1, quote)] }, id);
     }
     waiting++;
     blocked++;
@@ -79,7 +79,7 @@ test.each(['person', 'host'])('handles a %s stop during a connector folder batch
     if (kind === 'person') {
       expect(await ai.stop!('stoppable')).toMatchObject({ ok: true, value: true });
       expect(await result).toMatchObject({
-        ok: true, value: { ending: 'stopped', text: `${quote} [1]`, sources: [{ docId: state().keptId }] },
+        ok: true, value: { ending: 'stopped', text: `${quote} [^1]`, sources: [{ docId: state().keptId }] },
       });
     } else {
       ambient.abort(new Error('Host is stopping'));

@@ -59,6 +59,7 @@ export function onStop(signal: AbortSignal | undefined, stop: () => void): () =>
 export function cutByStop(result: Result<unknown>): { reason: unknown } | undefined {
   if (result.ok || result.error.kind !== 'unreachable' || result.error.reason !== 'stopped') return undefined;
   const stop = currentStopSignal();
+  // biome-ignore lint/plugin: render-error allowance, area PR 10
   return { reason: stop?.aborted ? stop.reason : (result.error.cause ?? result.error.message) };
 }
 
@@ -69,6 +70,7 @@ export function cutByStop(result: Result<unknown>): { reason: unknown } | undefi
 export function stopNotOutage<T>(result: Result<T>): Result<T> {
   const stop = cutByStop(result);
   if (!stop || result.ok || result.error.kind !== 'unreachable') return result;
+  // biome-ignore lint/plugin: render-error allowance, area PR 10
   return stoppedFailure(stop.reason, result.error.cause ?? result.error.message);
 }
 
