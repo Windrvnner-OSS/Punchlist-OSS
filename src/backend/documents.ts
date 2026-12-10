@@ -35,7 +35,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { control } from '../control';
 import { fingerprintStore } from './fingerprintFile';
-import { errorText, failedAs, failedWith, ok, fail, invalid, type Result } from '../domain/result';
+import { errorChainText, errorText, failedAs, failedWith, ok, fail, invalid, type Result } from '../domain/result';
 import type {
   DocumentService, DocumentRef, PageView, IndexTiming, DocListing,
 } from '../ports';
@@ -67,7 +67,7 @@ import { searchMemo } from './searchMemo';
 import { familyDraftRefs, familyListing } from './familyClues';
 import { timesOf, unreadableMark } from './placeTimes';
 import { contentCounts, documentJournal, isGone, placeKey } from './documentJournal';
-import { makePrivateFolder, makeStagingFolder } from './temporaryFile.mjs';
+import { makePrivateFolder, makeStagingFolder, placeWithoutReplacing } from './temporaryFile.mjs';
 import { attachmentNeedsWords, wordsIndexed } from './documentWordCoverage';
 import { roomCache, roomPath, shownFolder, ATTACHED } from './roomPath';
 import { insideRoot, physicalFolderRoot } from './insideRoot';
@@ -77,7 +77,7 @@ import { sameRoomAs, type RoomMatch } from './sameRoom';
 import { evenSample } from './evenSample';
 import { fileProperties, supportsFileProperties, type FileProperties } from './fileProperties';
 import { noted, notedUnless } from '../ports/errorNotes';
-import { whenSettled } from '../domain/errors';
+import { expected, whenSettled } from '../domain/errors';
 
 /**
  * What is kept about a document. `pages` is set for everything shown as pages, and `via` names the converter that made
@@ -229,6 +229,20 @@ const shutIn = (dir: string, failed: { dir: string; code: string }[]) => {
 export { walk, type Listed } from './roomListing';
 export { hashBytes } from './verifiedDocumentBytes';
 export { docIdFor } from '../domain/documentId';
+
+/** Claim the final name without replacing an unregistered attachment. */
+function placeAttachment(staged: string, at: string, bytes: Uint8Array): Result<void> {
+  try {
+    placeWithoutReplacing(staged, at);
+  } catch (error) {
+    expected(error, 'EEXIST');
+    if (!fs.lstatSync(at).isFile() || !fs.readFileSync(at).equals(bytes)) {
+      const message = `A different file already occupies the attachment path ${at}: ${errorChainText(error)}`;
+      return fail({ kind: 'conflict', message });
+    }
+  }
+  return ok(undefined);
+}
 
 /** A call that threw: the Punchlist folder is full or out of reach, with the text of what was thrown (#1646). */
 const folderFailure = (error: unknown) => ((error as { code?: string }).code === 'ENOSPC'
@@ -1515,13 +1529,10 @@ export function nodeDocuments(o: DocumentsOptions) {
       const record = { ...doc, ...fileReadingFields({ ...read, properties }) };
       const loaded = await loadAttachment([wantedAt(dealId, record, () => staged)], name);
       if (!loaded.ok) return loaded;
-      fs.renameSync(staged, at);
-      try {
-        say(dealId, record);
-      } catch (error) {
-        fs.rmSync(at, { force: true });
-        throw error;
-      }
+      const placed = placeAttachment(staged, at, bytes);
+      if (!placed.ok) return placed;
+      // A journal refusal can be retried against these exact bytes.
+      say(dealId, record);
       keepAttachmentWords(writes);
       await meaning.ingest(dealId, docId, units);
       await read.embedSheet?.(at);
