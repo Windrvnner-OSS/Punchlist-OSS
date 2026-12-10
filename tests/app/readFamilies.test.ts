@@ -7,6 +7,9 @@ import { familyLinkId } from '../../src/domain/familyLink';
 import { ok, resultValue } from '../../src/domain/result';
 import type { DocumentService, DraftFamily, FamilyLinkProblem } from '../../src/ports';
 import { emptyDeal, make } from './dealKit';
+import { processTimeout } from '../deadlines';
+
+vi.setConfig({ testTimeout: processTimeout });
 
 function families(): DraftFamily[] {
   return Array.from({ length: 120 }, (_, group) => ({

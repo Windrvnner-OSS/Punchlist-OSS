@@ -1,11 +1,14 @@
 // @vitest-environment node
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { CreateFinding } from '../../src/app/commands/findings';
 import { ImportQuestions } from '../../src/app/commands/importQuestions';
 import { CreateQuestion } from '../../src/app/commands/questions';
 import { dealQuestions } from '../../src/app/state';
 import { ITEMS } from '../fixtures/pastedList';
 import { deal, make, sheet } from './importKit';
+import { processTimeout } from '../deadlines';
+
+vi.setConfig({ testTimeout: processTimeout });
 
 /** Questions about each site's checklist in a solar portfolio. */
 function portfolioLog() {

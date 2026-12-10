@@ -5,7 +5,7 @@
  * kept, and only the last few are held so a long session does not keep every workbook it read.
  */
 import { sha256 } from '../domain/sha256';
-import { noted } from '../ports/errorNotes';
+import { evictRejected } from './evictRejected';
 
 export function convertedOnce<T>(kept: number) {
   const converted = new Map<string, Promise<T>>();
@@ -15,10 +15,7 @@ export function convertedOnce<T>(kept: number) {
     if (hit) return hit;
     const converting = convert();
     converted.set(key, converting);
-    converting.catch((error) => {
-      converted.delete(key);
-      noted(error, 'a conversion that failed');
-    });
+    evictRejected(converted, key, converting, 'a conversion that failed');
     if (converted.size > kept) converted.delete(converted.keys().next().value as string);
     return converting;
   };

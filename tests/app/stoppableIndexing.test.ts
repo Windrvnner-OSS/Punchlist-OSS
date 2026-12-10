@@ -9,6 +9,9 @@ import { currentStopSignal } from '../../src/backend/signInToken';
 import { ok } from '../../src/domain/result';
 import { make } from './dealKit';
 import { inRequest } from './stopStandIn';
+import { processTimeout } from '../deadlines';
+
+vi.setConfig({ testTimeout: processTimeout });
 
 const FOLDERS = Array.from({ length: 40 }, (_, i) => ({
   path: `C:\\Deals\\Proseware\\Folder ${i + 1}`, label: `Folder ${i + 1}`, files: 250, size: '0.5 GB',

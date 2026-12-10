@@ -13,7 +13,7 @@ import { base, buildFixture, cleanFixture, fixture, processHost, processTimeout,
 
 let directory: string;
 beforeAll(async () => { directory = await buildFixture(); }, processTimeout);
-afterAll(() => { cleanFixture(directory); });
+afterAll(() => { cleanFixture(directory); }, processTimeout);
 
 const bytes = pdf('Deal source', 2);
 

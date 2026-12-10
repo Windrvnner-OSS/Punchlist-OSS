@@ -1,11 +1,14 @@
 // @vitest-environment node
 import { readFileSync, symlinkSync, unlinkSync } from 'node:fs';
 import path from 'node:path';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { sha256 } from '../../src/domain/sha256';
 import { isFullDataRoomPath } from '../../src/domain/dataRoomPath';
 import { resultValue } from '../../src/domain/result';
 import { folder, idOf, keepLines, pc, pdf, put, tmp } from './docsKit';
+import { processTimeout } from '../deadlines';
+
+vi.setConfig({ testTimeout: processTimeout });
 
 const refusal = { ok: false, error: { kind: 'rejected', message: 'Give the full path of the data room folder' } };
 

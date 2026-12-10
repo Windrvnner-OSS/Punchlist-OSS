@@ -3,7 +3,7 @@ import { commandLabel } from '../commandLabels';
 import { define, type Plan, type PlanCtx } from '../command';
 import { OpId, Question, type Operation } from '../../domain/model';
 import { fingerprint } from '../../domain/versions';
-import { ok, fail, notFound, rejected, type Result } from '../../domain/result';
+import { ok, fail, notFound, rejected, type Failure, type Result } from '../../domain/result';
 import type { State } from '../state';
 import { bucketOf } from '../recordBuckets';
 
@@ -65,7 +65,9 @@ export function undoRefusal(command: string, reason: string, input?: unknown) {
   return rejected(`Not undone: “${commandLabel(command, input)}” still stands because ${reason}.`);
 }
 
-function undoChangeMessage(state: State, op: Operation, ids: string[]) {
+type UndoAction = Pick<Operation, 'command' | 'input' | 'dealId'>;
+
+export function undoChangeMessage(state: State, op: UndoAction, ids: string[]) {
   // A record and its tombstone can both have changed, but they represent one affected record.
   const records = [...new Set(ids)];
   const dealName = op.dealId ? state.deals[op.dealId]?.name || state.tombstones[op.dealId]?.title : undefined;
@@ -77,6 +79,16 @@ function undoChangeMessage(state: State, op: Operation, ids: string[]) {
   const unnamed = records.length === 1 ? 'a record' : `${records.length} records`;
   const affected = named.length ? named.map((name) => `“${name}”`).join(', ') + more : unnamed + scope;
   return undoRefusal(op.command, `${affected} changed since`, op.input);
+}
+
+// #560: A revision conflict at commit gets the same wording as one found before writing.
+export function undoWriteRefusal(state: State, plan: Plan, opId: string, error: Failure): Failure {
+  if (error.kind !== 'conflict' || !error.recordId || error.expected === undefined) return error;
+  const original = plan.upserts.find(({ kind, record }) => kind === 'op' && record.undoneBy === opId)?.record;
+  if (!original || original.id === error.recordId || typeof original.command !== 'string') return error;
+  const { command, input, dealId } = original;
+  const action = { command, input, dealId: typeof dealId === 'string' ? dealId : undefined };
+  return { ...error, message: undoChangeMessage(state, action, [error.recordId]).message };
 }
 
 function undoBaseRefusal(state: State, op: Operation) {

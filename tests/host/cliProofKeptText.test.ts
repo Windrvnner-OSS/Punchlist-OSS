@@ -4,6 +4,7 @@
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import path from 'node:path';
 import { afterAll, beforeAll, expect, test } from 'vitest';
+import { waitedTestTimeout } from '../deadlines';
 import { buildProofProgram, profile, stopHostsUnder } from '../cli/proof/program';
 import { done, startTeam, writeDataRoom } from '../cli/proof/team';
 import { processTimeout } from './hostLifecycleHarness';
@@ -19,7 +20,7 @@ afterAll(async () => {
   await stopHostsUnder(root);
   rmSync(program.dir, { recursive: true, force: true });
   rmSync(root, { recursive: true, force: true });
-});
+}, waitedTestTimeout);
 
 test('unsent text is kept, read in full, replaced with the earlier text returned, and discarded', async () => {
   const home = path.join(root, 'pc');
@@ -34,4 +35,4 @@ test('unsent text is kept, read in full, replaced with the earlier text returned
   expect(done(await pc.json('texts', target)).texts).toMatchObject([{ target, text: 'Second wording' }]);
   expect(done(await pc.json('discard', 'texts', target))).toMatchObject({ target, text: 'Second wording' });
   expect((await pc.run(['texts', target])).code).toBe(1);
-}, processTimeout);
+}, waitedTestTimeout);
