@@ -1,12 +1,16 @@
+import { hashBytes } from '../../../src/backend/verifiedDocumentBytes';
+import { docIdFor } from '../../../src/domain/documentId';
 import { sameDocument } from '../../backend/documentReplies';
+import { pdf } from '../../e2e/kit';
 
 export const FIRST_REVISION = 'Credit Agreement v1.pdf';
 export const SECOND_REVISION = 'Credit Agreement v2.pdf';
 export const READ_REVISIONS = 'Read both credit agreement revisions.';
 
-// Content IDs of the two PDFs written by the proof room fixture.
-export const FIRST_REVISION_ID = 'doc_c835127ee53f7dce45629923';
-export const SECOND_REVISION_ID = 'doc_179f50e1c949e3dfa4e8c997';
+export const FIRST_REVISION_BYTES = pdf('credit agreement draft one', 2);
+export const SECOND_REVISION_BYTES = pdf('credit agreement draft two', 2);
+export const FIRST_REVISION_ID = docIdFor(hashBytes(FIRST_REVISION_BYTES));
+export const SECOND_REVISION_ID = docIdFor(hashBytes(SECOND_REVISION_BYTES));
 
 const revisionPeers = new Map([
   [FIRST_REVISION_ID, SECOND_REVISION_ID],

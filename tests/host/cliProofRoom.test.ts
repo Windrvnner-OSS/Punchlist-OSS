@@ -3,7 +3,9 @@
 import { mkdirSync, mkdtempSync, renameSync, rmSync } from 'node:fs';
 import path from 'node:path';
 import { afterAll, beforeAll, expect, test } from 'vitest';
-import { FIRST_REVISION, READ_REVISIONS, SECOND_REVISION } from '../cli/proof/documentScenario';
+import {
+  FIRST_REVISION, FIRST_REVISION_BYTES, READ_REVISIONS, SECOND_REVISION, SECOND_REVISION_BYTES,
+} from '../cli/proof/documentScenario';
 import { buildProofProgram, profile, stopHostsUnder, until } from '../cli/proof/program';
 import { approved, done, startTeam, writeDataRoom, type Pc } from '../cli/proof/team';
 import { pdf, put } from '../e2e/kit';
@@ -27,8 +29,8 @@ const docsOf = async () => done(await pc.json('docs', '--deal', '1')).items as {
 test('draft versions are grouped into a family, linked, unlinked and the current one chosen', async () => {
   pc = profile(program.file, path.join(root, 'pc'));
   const vdr = writeDataRoom(root);
-  put(vdr, `02 Drafts/${FIRST_REVISION}`, pdf('credit agreement draft one', 2));
-  put(vdr, `02 Drafts/${SECOND_REVISION}`, pdf('credit agreement draft two', 2));
+  put(vdr, `02 Drafts/${FIRST_REVISION}`, FIRST_REVISION_BYTES);
+  put(vdr, `02 Drafts/${SECOND_REVISION}`, SECOND_REVISION_BYTES);
   put(vdr, '02 Drafts/Side letter (draft).pdf', pdf('side letter draft', 1));
   await startTeam(pc, root, vdr, 6);
   done(await pc.json('scan', 'docs', '--deal', '1'));
