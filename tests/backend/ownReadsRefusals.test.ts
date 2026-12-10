@@ -6,6 +6,7 @@ import {
 } from '../../src/backend/checklistLosses';
 import { readHandfulPart } from '../../src/backend/handfulParts';
 import { tooLong } from '../../src/backend/limits';
+import { ModelError } from '../../src/backend/modelError';
 import { readChecklistHandfuls } from '../../src/backend/ownReads';
 import { doc } from './reviewKit';
 
@@ -67,6 +68,34 @@ it('does not pool an independent clean with ordinary units sent to other rows', 
     { rows: [row.id], docs: [clean.name] },
     { rows: [owner.id], docs: [candidate.name] },
   ]);
+});
+
+it.each([false, true])('routes recovery only to rows that chose it (chosen: %s)', async (chosen) => {
+  const clean = doc(2, 'Clean.pdf');
+  const comparison = doc(3, 'Blackline.pdf');
+  const other = doc(4, 'Other.pdf');
+  const neighbor = { id: 'neighbor', text: 'Is the other term recorded?' };
+  const [batch] = batchesOf(
+    [candidate, comparison, other].map((rec) => ({ dealId: 'd1', rec })),
+    () => new Map([[comparison.docId, clean]]), 4,
+  );
+  const calls: { rows: string[]; docs: string[] }[] = [];
+  const read = readHandfulPart(batch, { items: 2, docs: Infinity, stuck: 0 }, {
+    planned: new Map([[row.id, new Set(chosen ? [clean.docId] : [candidate.docId])]]),
+    required: new Map([[neighbor.id, new Set([other.docId])]]),
+    refusal: (records) => records.at(-1)?.rec === comparison ? refusal : undefined,
+    sent: () => {}, oversized: () => {}, failed: new Map(), completedOnStop: new Map(),
+  }, async (rows, docs) => {
+    calls.push({ rows: rows.map(({ id }) => id), docs: docs.map(({ name }) => name) });
+    return new Map(rows.map(({ id }) => [id, { kind: 'ok', where: [] }]));
+  }, () => {});
+  await read([row, neighbor]);
+  const both = [row.id, neighbor.id];
+  expect(calls).toEqual(chosen ? [
+    { rows: both, docs: [candidate.name] },
+    { rows: [row.id], docs: [clean.name] },
+    { rows: [neighbor.id], docs: [other.name] },
+  ] : [{ rows: both, docs: [candidate.name, other.name] }]);
 });
 
 it('keeps Big’s exact refusal for a pooled row when another row planned Big', async () => {
@@ -167,4 +196,29 @@ it('continues a settled row on an independently planned clean after its comparis
       { doc: 'Clean.pdf', docId: clean.docId, loc: 'p. 1' },
     ],
   });
+});
+
+it('keeps a settled row on refusal while a different row still needs the recovered clean', async () => {
+  const clean = doc(2, 'Clean.pdf');
+  const comparison = doc(3, 'Blackline.pdf');
+  const pending = doc(4, 'Pending.pdf');
+  const other = { id: 'other', text: 'Is the other term recorded?' };
+  const [batch] = batchesOf(
+    [candidate, pending, comparison].map((rec) => ({ dealId: 'd1', rec })),
+    () => new Map([[comparison.docId, clean]]), 4,
+  );
+  const stopped = new ModelError('Request refused', undefined, { retryable: false });
+  const completedOnStop = new Map();
+  const seen = { kind: 'ok', where: [] } as const;
+  const read = readHandfulPart(batch, { items: 2, docs: 1, stuck: 0 }, {
+    planned: new Map([[row.id, new Set([clean.docId])]]),
+    required: new Map([[row.id, new Set([pending.docId])]]),
+    refusal: (records) => records.at(-1)?.rec === comparison ? refusal : undefined,
+    sent: () => {}, oversized: () => {}, failed: new Map(), completedOnStop,
+  }, async (rows, docs) => {
+    if (docs.includes(pending)) throw stopped;
+    return new Map(rows.map(({ id }) => [id, { ...seen, where: [] }]));
+  }, () => {});
+  await expect(read([row, other])).rejects.toBe(stopped);
+  expect([...completedOnStop]).toEqual([[other, seen]]);
 });

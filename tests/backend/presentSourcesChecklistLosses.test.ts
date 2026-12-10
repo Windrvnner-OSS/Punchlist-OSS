@@ -424,8 +424,9 @@ it('does not assign unrelated live losses when no files survive the grouped disp
   const items = [{ id: 'owner', text: 'Own evidence' }, { id: 'unrelated', text: 'Different evidence' }];
   const planned = new Map([['owner', new Set([lost.docId])]]);
   const reason = 'Agreement.pdf left this deal.';
+  const ledger: SourceLossLedger = new Map();
   const seen = await dispatchChecklistRows({
-    items, planned, preparation, using: got, ledger: new Map(),
+    items, planned, preparation, using: got, ledger,
     ask: async () => {
       await confirmPrepared({ files, prompt, preparation }, async () => ({
         present: [],
@@ -436,6 +437,7 @@ it('does not assign unrelated live losses when no files survive the grouped disp
   });
   expect(seen?.get('owner')).toMatchObject({ kind: 'weak', reason });
   expect(seen?.has('unrelated')).toBe(false);
+  expect([...ledger.keys()]).toEqual([sourceKey('d1', lost.docId)]);
 });
 
 it('stores each exact live reason once when all selected files are lost together', async () => {
