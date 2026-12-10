@@ -80,11 +80,13 @@ describe('saving the log', () => {
     expect(save(d, 'ours', was)).toEqual({ status: 'later' }); expect(read(d)).toBe('theirs, edited a moment ago');
   });
   // Found by the a save by someone else at the moment the app saves
-  it('archives nothing when someone saves just before the app does: their version stays, and no copy claims the app replaced it', () => {
+  it('keeps the dated base when someone saves just before the app does, without replacing their version', () => {
     const d = withLog(); const was = sha256(bytes('theirs')); const real = fs.renameSync;
     vi.spyOn(fs, 'renameSync').mockImplementation(((from: fs.PathLike, to: fs.PathLike) => { if (String(from) === path.join(d, FILE)) fs.writeFileSync(from, 'theirs, saved just now'); return real(from, to); }) as typeof fs.renameSync);
     expect(saveLog({ folder: d, file: FILE, bytes: bytes('ours'), was, at })).toEqual({ status: 'later' }); vi.restoreAllMocks();
-    expect(read(d)).toBe('theirs, saved just now'); expect(list(path.join(d, '01. Archive'))).toEqual([]); expect(list(d)).toEqual(['01. Archive', FILE]);
+    expect(read(d)).toBe('theirs, saved just now');
+    expect(list(path.join(d, '01. Archive'))).toHaveLength(1);
+    expect(list(d)).toEqual(['01. Archive', FILE]);
   });
   it('never replaces a log someone saved in the moment after the app\'s last check: theirs stands, and the version they replaced is kept, dated', () => {
     const d = withLog(); const was = sha256(bytes('theirs')); const real = fs.renameSync;
@@ -119,7 +121,8 @@ describe('saving the log', () => {
       const d = withLog(); raced(d);
       expect(save(d, 'ours')).toEqual({ status: 'later' }); vi.restoreAllMocks();
       expect(list(d)).toEqual(['01. Archive', FILE]);
-      expect(list(path.join(d, '01. Archive')).map((f) => fs.readFileSync(path.join(d, '01. Archive', f), 'utf8'))).toEqual(['theirs + sroe\'s edit']);
+      const archive = path.join(d, '01. Archive');
+      expect(list(archive).map((name) => read(archive, name))).toEqual(["theirs + sroe's edit", 'theirs']);
     });
     it('cleans up a held aside using the archive copy for its own save', () => {
       const folder = withLog();
@@ -142,12 +145,16 @@ describe('saving the log', () => {
       expect(filed.map((file) => read(archive, file))).toEqual(held);
     });
     it('when the save gives up after a new file took the log\'s name: the version they replaced stays in the archive', () => {
-      const d = withLog(); const real = fs.renameSync;
-      vi.spyOn(fs, 'linkSync').mockImplementation(() => { throw Object.assign(new Error('ENOTSUP'), { code: 'ENOTSUP' }); });   // a share with no links
-      vi.spyOn(fs, 'renameSync').mockImplementation(((a: fs.PathLike, b: fs.PathLike) => {
-        if (String(b) !== path.join(d, FILE)) return real(a, b);
-        fs.writeFileSync(b, 'someone made a new file'); throw Object.assign(new Error('EPERM'), { code: 'EPERM' });   // it took the name first, and is open
-      }) as typeof fs.renameSync);
+      const d = withLog();
+      const live = path.join(d, FILE);
+      const open = fs.openSync;
+      vi.spyOn(fs, 'linkSync').mockImplementation(() => {
+        throw Object.assign(new Error('ENOTSUP'), { code: 'ENOTSUP' });
+      });
+      vi.spyOn(fs, 'openSync').mockImplementation((file, flags, mode) => {
+        if (file === live && flags === 'wx') fs.writeFileSync(live, 'someone made a new file');
+        return open(file, flags, mode);
+      });
       expect(save(d, 'ours')).toEqual({ status: 'later' }); vi.restoreAllMocks();
       expect(read(d)).toBe('someone made a new file'); expect(list(d)).toEqual(['01. Archive', FILE]);
       expect(list(path.join(d, '01. Archive')).map((f) => fs.readFileSync(path.join(d, '01. Archive', f), 'utf8'))).toEqual(['theirs']);
@@ -185,7 +192,7 @@ describe('saving the log', () => {
     expect(saveLog({ folder: d, file: FILE, bytes: bytes('ours'), was: sha256(bytes('theirs')), at }).status).toBe('written'); vi.restoreAllMocks();
     expect(read(d)).toBe('ours'); expect(list(d)).toEqual(['01. Archive', FILE]);
   });
-  it.each(['link', 'rename'])('leaves a newly published log with the next save during %s cleanup (#280)', (method) => {
+  it.each(['link', 'exclusive copy'])('keeps the next save during %s cleanup (#280)', (method) => {
     const original = 'The reserve covers three months of operating expenses.';
     const revised = 'The reserve now covers six months of operating expenses.';
     const d = withLog(original);
@@ -195,14 +202,23 @@ describe('saving the log', () => {
     const rename = fs.renameSync;
 
     vi.spyOn(fs, 'linkSync').mockImplementation((from, to) => {
-      if (method === 'rename') throw Object.assign(new Error('No hard links'), { code: 'ENOTSUP' });
+      if (method === 'exclusive copy') throw Object.assign(new Error('No hard links'), { code: 'ENOTSUP' });
       link(from, to);
       if (to === active) rename(active, path.join(d, peerAside));
     });
-    if (method === 'rename') {
-      vi.spyOn(fs, 'renameSync').mockImplementation((from, to) => {
-        rename(from, to);
-        if (to === active && String(from).endsWith('.tmp')) rename(active, path.join(d, peerAside));
+    if (method === 'exclusive copy') {
+      const close = fs.closeSync;
+      const open = fs.openSync;
+      let claim: number | undefined;
+      vi.spyOn(fs, 'openSync').mockImplementation((file, flags, mode) => {
+        const fd = open(file, flags, mode);
+        if (file === active && flags === 'wx') claim = fd;
+        return fd;
+      });
+      vi.spyOn(fs, 'closeSync').mockImplementation((fd) => {
+        const claimed = claim === fd;
+        close(fd);
+        if (claimed) rename(active, path.join(d, peerAside));
       });
     }
 
@@ -228,7 +244,7 @@ describe('saving the log', () => {
     const aside = path.join(d, asideFixtureName(FILE));
     fs.writeFileSync(aside, 'theirs');
     later();
-    vi.spyOn(fs, 'renameSync').mockImplementation(() => { throw Object.assign(new Error('EBUSY'), { code: 'EBUSY' }); });   // it can't be put back just now
+    refuseLiveClaim(path.join(d, FILE));
     expect(saveLog({ folder: d, file: FILE, bytes: bytes('ours'), was: sha256(bytes('theirs')), at })).toEqual({ status: 'later' });
     expect(fs.readFileSync(aside, 'utf8')).toBe('theirs');
   });
@@ -250,11 +266,13 @@ describe('saving the log', () => {
     expect(list(d).filter((f) => f.endsWith('.old'))).toEqual([asideB, csvAside].sort());
   });
   it('never takes away an aside file holding an edit the archive lacks (saved in the moment before the move)', () => {
-    const d = withLog('theirs'); const real = fs.renameSync; let n = 0;
-    vi.spyOn(fs, 'renameSync').mockImplementation(((a: fs.PathLike, b: fs.PathLike) => {
-      if (++n === 1) { real(a, b); fs.writeFileSync(b, 'theirs + sroe\'s edit'); return; }   // sroe saved just before the move
-      throw Object.assign(new Error('EBUSY'), { code: 'EBUSY' });                         // and it can't be put back just now
-    }) as typeof fs.renameSync);
+    const d = withLog('theirs');
+    const real = fs.renameSync;
+    vi.spyOn(fs, 'renameSync').mockImplementationOnce((from, to) => {
+      fs.writeFileSync(from, "theirs + sroe's edit");
+      real(from, to);
+    });
+    refuseLiveClaim(path.join(d, FILE));
     expect(() => save(d, 'ours')).toThrow(); vi.restoreAllMocks();
     fs.writeFileSync(path.join(d, FILE), 'theirs');                                       // someone puts the archived version back under the log's name
     later();
@@ -370,4 +388,81 @@ describe('a new log', () => {
     const d = withLog(); expect(createLog(d, 'Project Proseware Q&A log.xlsx', bytes('new'))).toBe('Project Proseware Q&A log.xlsx');
     expect(createLog(d, FILE, bytes('new'))).toBe('Lender A Q&A (2).xlsx'); expect(read(d)).toBe('theirs');
   });
+});
+
+function refuseLiveClaim(live: string) {
+  const open = fs.openSync;
+  vi.spyOn(fs, 'linkSync').mockImplementation(() => {
+    throw Object.assign(new Error('No hard links'), { code: 'ENOTSUP' });
+  });
+  vi.spyOn(fs, 'openSync').mockImplementation((file, flags, mode) => {
+    if (file === live && flags === 'wx') throw Object.assign(new Error('Busy'), { code: 'EBUSY' });
+    return open(file, flags, mode);
+  });
+}
+
+function installPeerWorkbook(open: typeof fs.openSync, file: fs.PathLike, peer: string) {
+  if (fs.existsSync(file)) return;
+  const fd = open(file, 'wx');
+  try {
+    fs.writeFileSync(fd, peer);
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+
+const linklessAttempts = ['publication', 'finally', 'copy failure'] as const;
+it.each(linklessAttempts)('Linkless save and restore never replace a peer (%s)', (attempt) => {
+  const rows = Array.from({ length: 2376 }, (_, index) => `${index + 1},Original response ${index}`).join('\n');
+  const peer = rows.replace('Original response 1300', 'Peer correction 1300');
+  const folder = withLog(rows);
+  const target = path.join(folder, FILE);
+  const open = fs.openSync;
+  const rename = fs.renameSync;
+  try {
+    vi.spyOn(fs, 'linkSync').mockImplementation(() => {
+      throw Object.assign(new Error('Links unavailable'), { code: 'ENOTSUP' });
+    });
+    let interrupted = false;
+    let claimed: number | undefined;
+    const write = fs.writeFileSync;
+    vi.spyOn(fs, 'writeFileSync').mockImplementation((file, data, options) => {
+      if (attempt === 'copy failure' && file === claimed) {
+        fs.rmSync(target);
+        installPeerWorkbook(open, target, peer);
+        throw new Error('Copy interrupted');
+      }
+      write(file, data, options);
+    });
+    vi.spyOn(fs, 'openSync').mockImplementation((file, flags, mode) => {
+      if (file === target && flags === 'wx') {
+        if (attempt === 'finally' && !interrupted) {
+          interrupted = true;
+          throw new Error('Publication interrupted');
+        }
+        if (attempt === 'copy failure') {
+          claimed = open(file, flags, mode);
+          return claimed;
+        }
+        installPeerWorkbook(open, file, peer);
+      }
+      return open(file, flags, mode);
+    });
+    vi.spyOn(fs, 'renameSync').mockImplementation((from, to) => {
+      if (to === target) {
+        if (attempt === 'finally' && String(from).endsWith('.tmp')) throw new Error('Publication interrupted');
+        installPeerWorkbook(open, to, peer);
+      }
+      return rename(from, to);
+    });
+    const save = () => saveLog({ folder, file: FILE, bytes: bytes('New draft'), was: sha256(bytes(rows)), at });
+    if (attempt === 'finally') expect(save).toThrow('Publication interrupted');
+    else if (attempt === 'copy failure') expect(save).toThrow('Copy interrupted');
+    else expect(save()).toMatchObject({ status: 'later' });
+    expect(read(folder)).toBe(peer);
+    expect(list(path.join(folder, '01. Archive')).map((name) => read(path.join(folder, '01. Archive'), name)))
+      .toEqual([rows]);
+  } finally {
+    vi.restoreAllMocks();
+  }
 });

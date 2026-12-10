@@ -10,6 +10,9 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { readZip, partText } from './zipParts';
 import { windowsPath } from '../domain/sheets';
+import { expected, isKind } from '../domain/errors';
+import { fileClaimAt } from './temporaryFile.mjs';
+import { claimLog, finishLogSave, moveLiveLog, restoreWorkingLog, tidy } from './qaLogPublication';
 import { noted } from '../ports/errorNotes';
 
 /**
@@ -70,7 +73,7 @@ function create(dir: string, base: string, ext: string, bytes: Uint8Array): stri
       const open = fd;
       fd = -1;   // a closed handle's number may be given to another file: it is never used again
       fs.closeSync(open);
-      if (identityOf(at, mine) === 'other') throw new Error('Another file took the name of the copy being written');
+      if (fileClaimAt(at, mine) === 'other') throw new Error('Another file took the name of the copy being written');
       return name;
     } catch (e) {
       takeAway(at, fd, mine);
@@ -81,16 +84,6 @@ function create(dir: string, base: string, ext: string, bytes: Uint8Array): stri
   }
 }
 /**
- * Whether `at` is still the file `claimed`: 'same' or 'other' by device, file number and creation time, or 'unknown'
- * when the share gives no file number or creation time to tell files apart by.
- */
-function identityOf(at: string, claimed: fs.BigIntStats): 'same' | 'other' | 'unknown' {
-  const now = fs.lstatSync(at, { bigint: true });
-  if (claimed.ino === 0n || claimed.birthtimeNs === 0n) return 'unknown';
-  const same = now.ino === claimed.ino && now.dev === claimed.dev && now.birthtimeNs === claimed.birthtimeNs;
-  return same ? 'same' : 'other';
-}
-/**
  * Empties the file claimed as `fd` (if its handle is still open), which only touches that file, then removes `at` if it
  * is still that file. A file another PC put there since (even one given a freed file number) stays. Where a share
  * cannot tell files apart, an empty file stays: the next save moves on to the next name.
@@ -99,7 +92,7 @@ function takeAway(at: string, fd: number, claimed: fs.BigIntStats | undefined): 
   if (fd >= 0) try { fs.ftruncateSync(fd, 0); }
   catch (error) { noted(error, 'truncating a file'); /* the removal below is tried all the same */ }
   try {
-    if (claimed && identityOf(at, claimed) === 'same') fs.rmSync(at);
+    if (claimed && fileClaimAt(at, claimed) === 'same') fs.rmSync(at);
   } catch (error) {
     noted(error, 'removing a claimed file'); /* the share is gone: the next save finds the name taken and moves on */
   }
@@ -199,8 +192,7 @@ function putBack(folder: string, file: string): boolean {
   const old = left[0]; if (!old) return false;
   const now = folderNow(folder, file);
   if (now === null || now - old.t < RETAINED_EDIT_AGE) return false;
-  try { fs.renameSync(path.join(folder, old.n), at); return true; }
-  catch (error) { noted(error, 'renaming a leftover'); return false; }
+  return restoreWorkingLog(path.join(folder, old.n), at);
 }
 
 /**
@@ -243,10 +235,6 @@ function tidyLeftovers(folder: string, file: string, archive: string, now: numbe
     if (logHash === hash || held) tidy(file);
   }
 }
-/** removes a working file, leaving it for the next save's tidyLeftovers when another program holds it: the save itself is done */
-const tidy = (f: string) => { try { fs.rmSync(f, { force: true }); }
-catch (error) { noted(error, 'removing a temporary file'); /* left for the next save */ } };
-
 /**
  * an edit kept aside: the file in the log's folder, its bytes' hash, and the archive file (full path) it was made
  * from, when one is known and it is still to be brought in
@@ -422,7 +410,8 @@ export function settleKept(folder: string, file: string, kept: { name: string; h
         noted(error, 'filing a kept edit');
         // not merged again; filed later
         if (k.name.endsWith('.old')) {
-          fs.renameSync(f, path.join(folder, `${k.name.slice(0, -4)}.${k.left ? 'left' : 'kept'}`));
+          const retained = path.join(folder, `${k.name.slice(0, -4)}.${k.left ? 'left' : 'kept'}`);
+          restoreWorkingLog(f, retained);
         }
       }
     }
@@ -434,74 +423,71 @@ export function settleKept(folder: string, file: string, kept: { name: string; h
   return gone;
 }
 
-/** Someone saved since the read: their version goes back to the log's name, or to the archive when that is taken. */
-function putBackOrFile(at: string, aside: string, dir: string, saved: Date): string {
-  if (!fs.existsSync(at)) {
-    fs.renameSync(aside, at);
-    return '';
+/** Keep a displaced edit at the live name or file it as a retained edit if another PC took that name. */
+function putBackOrFile(at: string, aside: string, dir: string, saved: Date): void {
+  if (restoreWorkingLog(aside, at)) return;
+  try {
+    const retained = archiveKeptEdit(dir, path.basename(at), aside, fs.readFileSync(aside), saved);
+    noted(new Error(`Saved meanwhile at ${path.join(dir, retained)}`), 'retaining a displaced Q&A workbook');
+    tidy(aside);
+  } catch (error) {
+    if (!fs.existsSync(at) || !isKind(error, 'EBUSY', 'EPERM', 'EACCES')) throw error;
+    noted(error, `filing the retained log edit at ${aside}`);
   }
-  return archiveKeptEdit(dir, path.basename(at), aside, fs.readFileSync(aside), saved);
 }
 
-export function saveLog(o: { folder: string; file: string; bytes: Uint8Array; was: string; at: Date }): LogSave {
-  const at = path.join(o.folder, o.file); const ext = path.extname(o.file); const stem = o.file.slice(0, o.file.length - ext.length);
-  const hash = (f: string) => sha256(new Uint8Array(fs.readFileSync(f)));
+const logHash = (file: string) => sha256(fs.readFileSync(file));
+
+function stillCurrent(at: string, was: string): boolean {
+  try {
+    return logHash(at) === was;
+  } catch (error) {
+    expected(error, 'ENOENT');
+    return false;
+  }
+}
+
+export function saveLog(o: {
+  folder: string; file: string; bytes: Uint8Array; was: string; at: Date; baseBytes?: Uint8Array;
+}): LogSave {
+  const at = path.join(o.folder, o.file);
+  const ext = path.extname(o.file);
+  const stem = o.file.slice(0, o.file.length - ext.length);
   restoreAside(o.folder, o.file);
-  const by = whoHasOpen(o.folder, o.file); if (by !== null) return { status: 'later', ...(by ? { by } : {}) };
-  // not there at all: another PC has it moved aside this moment, so this is "in use", not an error
-  try { if (hash(at) !== o.was) return { status: 'later' }; } catch (e) { if ((e as NodeJS.ErrnoException).code === 'ENOENT') return { status: 'later' }; throw e; }
-  const id = workingId(o.file), tmp = path.join(o.folder, `${id}.tmp`);
-  // `holds`: the archive file with the version moved aside, byte for byte, once known: only then may that version go
-  let aside = '', archive = '', holds = '', published = false;
+  const by = whoHasOpen(o.folder, o.file);
+  if (by !== null) return { status: 'later', ...(by ? { by } : {}) };
+  if (!stillCurrent(at, o.was)) return { status: 'later' };
+  const id = workingId(o.file);
+  const tmp = path.join(o.folder, `${id}.tmp`);
   const dir = archiveOf(o.folder);
-  const drop = () => {   // nothing was replaced: no copy may say it was
-    if (archive) { fs.rmSync(path.join(dir, archive), { force: true }); if (holds === archive) holds = ''; }
-    return { status: 'later' as const };
-  };
+  let aside = '';
+  let archived = false;
+  let published = false;
   try {
     fs.writeFileSync(tmp, o.bytes, { flag: 'wx' });
-    try { tidyLeftovers(o.folder, o.file, dir, fs.statSync(tmp).ctimeMs); }
-    catch (error) { noted(error, 'tidying leftovers'); /* tidying never fails a save */ }
-    const old = new Uint8Array(fs.readFileSync(at));                                   // the version being replaced, as it is
-    archive = create(dir, `${fit(stem, ` ${stamp(o.at)}${ext}`)} ${stamp(o.at)}`, ext, old);
-    const baseHash = sha256(old);
+    try {
+      tidyLeftovers(o.folder, o.file, dir, fs.statSync(tmp).ctimeMs);
+    } catch (error) {
+      noted(error, 'tidying leftovers');
+    }
+    // The caller can supply the exact bytes it checked, before a peer saved again.
+    const base = o.baseBytes ?? fs.readFileSync(at);
+    const baseHash = sha256(base);
+    const date = stamp(o.at);
+    const archive = create(dir, `${fit(stem, ` ${date}${ext}`)} ${date}`, ext, base);
     aside = path.join(o.folder, `${id}.${sha256(Buffer.from(archive))}.${baseHash}.old`);
-    // The log is moved aside in one step, so no save can land on it unseen: one made before the move is in the file moved,
-    // and is checked for now; one made after it makes a new file, which the app never replaces (below).
-    fs.renameSync(at, aside);
-    const moved = hash(aside);
-    if (moved !== o.was) {                                                             // someone saved a moment ago: theirs goes back
-      holds = putBackOrFile(at, aside, dir, o.at);
-      return drop();
+    if (!moveLiveLog(at, aside)) return { status: 'later' };
+    const moved = logHash(aside);
+    archived = moved === baseHash && logHash(path.join(dir, archive)) === moved;
+    if (moved !== o.was) {
+      putBackOrFile(at, aside, dir, o.at);
+      return { status: 'later' };
     }
-    if (baseHash === moved) holds = archive;
-    // The new version takes the log's name only if nobody made a file there meanwhile: a link fails on a name in use,
-    // where a rename would replace it. A share that has no links (some NAS) gets a rename after one more look.
-    // When someone did, theirs stands and the version the app read stays in the archive, dated: it was replaced, by them.
-    try { fs.linkSync(tmp, at); } catch (e) {
-      if ((e as NodeJS.ErrnoException).code === 'EEXIST' || fs.existsSync(at)) return { status: 'later' };
-      noted(e, 'linking the new version'); // a share with no links: renamed instead
-      fs.renameSync(tmp, at);
-    }
-    published = true;
-    return { status: 'written', archive };
-  } catch (e) {
-    if (['EBUSY', 'EPERM', 'EACCES'].includes((e as NodeJS.ErrnoException).code ?? '')) {   // open in Excel
-      // a new file took the log's name meanwhile: it stands, and the dated archive copy stays, as when the link finds the name taken
-      if (fs.existsSync(aside) && fs.existsSync(at)) return { status: 'later' };
-      if (fs.existsSync(aside)) fs.renameSync(aside, at);
-      return drop();
-    }
-    throw e;
+    published = claimLog(tmp, at);
+    return published ? { status: 'written', archive } : { status: 'later' };
   } finally {
-    // Tidying up never changes the outcome: once the new version is in place the save is made, and what it wrote is
-    // recorded. A working file another program holds stays until the next save.
     tidy(tmp);
-    // After publication, another PC may already have moved the new log aside for its own save (#280).
-    if (fs.existsSync(aside)) {
-      if (!published && !fs.existsSync(at)) fs.renameSync(aside, at);
-      else if (holds) tidy(aside);
-    }
+    finishLogSave(at, aside, published, archived);
   }
 }
 

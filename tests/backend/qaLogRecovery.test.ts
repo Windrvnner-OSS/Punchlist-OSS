@@ -20,11 +20,21 @@ function interruptAfterMove(dir: string, file: string, original: Uint8Array): st
     }
     throw new Error('Save interrupted after moving the original');
   });
+  const link = vi.spyOn(fs, 'linkSync').mockImplementation(() => {
+    throw new Error('Save interrupted after moving the original');
+  });
+  const open = fs.openSync;
+  const claim = vi.spyOn(fs, 'openSync').mockImplementation((file, flags, mode) => {
+    if (file === source && flags === 'wx') throw new Error('Save interrupted after moving the original');
+    return open(file, flags, mode);
+  });
   try {
     expect(() => saveLog({ folder: dir, file, bytes: Buffer.from('unused update'), was: sha256(original), at }))
       .toThrow('Save interrupted after moving the original');
   } finally {
     move.mockRestore();
+    link.mockRestore();
+    claim.mockRestore();
   }
   expect(fs.existsSync(source)).toBe(false);
   expect(fs.readFileSync(aside)).toEqual(Buffer.from(original));
@@ -113,4 +123,49 @@ describe('recovering interrupted saves (#278)', () => {
       fs.rmSync(dir, { recursive: true, force: true });
     }
   });
+});
+
+it('Linkless save and restore never replace a peer', () => {
+  const dir = folder();
+  const file = 'Q&A.csv';
+  const destination = path.join(dir, file);
+  const original = Buffer.from(Array.from({ length: 2376 }, (_, index) => `${index + 1},Original ${index}\n`).join(''));
+  const peer = Buffer.from(original.toString().replace('Original 1000', 'Peer edit 1000'));
+  try {
+    const saved = interruptAfterMove(dir, file, original);
+    ageAsideFiles(saved, '');
+    const open = fs.openSync;
+    const rename = fs.renameSync;
+    const installPeer = () => {
+      if (fs.existsSync(destination)) return;
+      const fd = open(destination, 'wx');
+      try {
+        fs.writeFileSync(fd, peer);
+      } finally {
+        fs.closeSync(fd);
+      }
+    };
+    vi.spyOn(fs, 'linkSync').mockImplementation(() => {
+      throw Object.assign(new Error('Links unavailable'), { code: 'ENOTSUP' });
+    });
+    vi.spyOn(fs, 'openSync').mockImplementation((file, flags, mode) => {
+      if (file === destination && flags === 'wx') installPeer();
+      return open(file, flags, mode);
+    });
+    vi.spyOn(fs, 'renameSync').mockImplementation((from, to) => {
+      if (to === destination) installPeer();
+      return rename(from, to);
+    });
+    expect.soft(restoreAside(dir, file)).toBe(false);
+    expect.soft(fs.readFileSync(destination)).toEqual(peer);
+    expect.soft(fs.existsSync(saved) && fs.readFileSync(saved)).toEqual(original);
+    fs.rmSync(destination);
+    vi.restoreAllMocks();
+    ageAsideFiles(saved, '');
+    expect(restoreAside(dir, file)).toBe(true);
+    expect(fs.readFileSync(destination)).toEqual(original);
+  } finally {
+    vi.restoreAllMocks();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });

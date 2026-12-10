@@ -100,18 +100,37 @@ export function copyWithoutReplacing(
   temporary, target, { created, keepPartial, stoppedShort, retainUnflushed, mode } = {},
 ) {
   const fd = fs.openSync(target, 'wx', mode);
+  let claimed;
   try {
+    if (!keepPartial) claimed = measureCopy(fd);
     writeExclusiveCopy(fd, temporary, created, stoppedShort);
     if (keepPartial) flushExclusiveCopy(fd, retainUnflushed);
     fs.closeSync(fd);
   } catch (error) {
     if (!keepPartial) {
       try {
-        fs.rmSync(target, { force: true });
+        if (claimed && fileClaimAt(target, claimed) === 'same') fs.rmSync(target, { force: true });
       } catch (cleanup) {
         throw new AggregateError([error, cleanup], 'Could not copy or clean up the exclusive file', { cause: error });
       }
     }
+    throw error;
+  }
+}
+
+/** Some shares cannot identify the file at a claimed name. Treat that as unverified. */
+export function fileClaimAt(target, claimed) {
+  if (claimed.ino === 0n || claimed.birthtimeNs === 0n) return 'unknown';
+  const now = fs.lstatSync(target, { bigint: true, throwIfNoEntry: false });
+  const same = now?.ino === claimed.ino && now.dev === claimed.dev && now.birthtimeNs === claimed.birthtimeNs;
+  return same ? 'same' : 'other';
+}
+
+function measureCopy(fd) {
+  try {
+    return fs.fstatSync(fd, { bigint: true });
+  } catch (error) {
+    closeCopy(fd, error);
     throw error;
   }
 }

@@ -4,6 +4,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { saveLog, sha256 } from '../../src/backend/qaLogFolder';
+import { installErrorNotes, type ErrorNote } from '../../src/ports/errorNotes';
+import { readZip, partText, setPart, writeZip } from '../../src/backend/zipParts';
 import { trackPaths } from './openedPaths';
 import { nodeQaLogs } from '../../src/backend/qaLogs';
 import { processTimeout } from '../deadlines';
@@ -129,4 +131,80 @@ it.each(cases)('uses a verified base (%s)', async (change) => {
   const archive = path.join(folder, '01. Archive');
   const filed = fs.readdirSync(archive).find((name) => name.includes(' saved meanwhile'));
   expect(filed && sha256(fs.readFileSync(path.join(archive, filed)))).toBe(sha256(kept));
+});
+
+function workbookVersion(note: string): Buffer {
+  const zip = readZip(fs.readFileSync(path.resolve('tests/fixtures/excel-1900.xlsx')));
+  const sheet = 'xl/worksheets/sheet1.xml';
+  const xml = partText(zip, sheet)!;
+  const rows = Array.from({ length: 2376 }, (_, index) => {
+    const row = index + 1;
+    return `<row r="${row}"><c r="A${row}"><v>${row}</v></c>` +
+      `<c r="D${row}" t="inlineStr"><is><t>${note} ${row}</t></is></c></row>`;
+  });
+  setPart(zip, sheet, xml.replace(/<sheetData>[\s\S]*?<\/sheetData>/, `<sheetData>${rows.join('')}</sheetData>`));
+  return Buffer.from(writeZip(zip));
+}
+
+it('Deferred save keeps distinct archive and moved workbook', () => {
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'punchlist-log-versions-'));
+  folders.push(folder);
+  const file = 'Q&A.xlsx';
+  const live = path.join(folder, file);
+  const base = workbookVersion('Reviewed workbook');
+  const moved = workbookVersion('Peer notes in unmapped cells');
+  const occupant = workbookVersion('Other peer copy');
+  expect(new Set([base, moved, occupant].map(sha256)).size).toBe(3);
+  fs.writeFileSync(live, base);
+  const rename = fs.renameSync;
+  vi.spyOn(fs, 'renameSync').mockImplementationOnce((from, to) => {
+    expect(from).toBe(live);
+    fs.writeFileSync(live, moved);
+    rename(from, to);
+    fs.writeFileSync(live, occupant);
+  });
+  const notes: ErrorNote[] = [];
+  installErrorNotes((note) => notes.push(note));
+  try {
+    expect(saveLog({ folder, file, bytes: base, was: sha256(base), at })).toMatchObject({ status: 'later' });
+  } finally {
+    installErrorNotes(undefined);
+  }
+  expect(fs.readFileSync(live)).toEqual(occupant);
+  const dir = path.join(folder, '01. Archive');
+  const held = fs.readdirSync(dir).map((name) => sha256(fs.readFileSync(path.join(dir, name))));
+  expect(held.sort()).toEqual([sha256(base), sha256(moved)].sort());
+  const retained = fs.readdirSync(dir).find((name) => name.includes(' saved meanwhile'));
+  expect(notes).toContainEqual(expect.objectContaining({ text: expect.stringContaining(path.join(dir, retained!)) }));
+
+});
+
+it('An archive uses the checked workbook bytes after a peer saves before the archive read', async () => {
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'punchlist-log-checked-base-'));
+  folders.push(folder);
+  const file = 'Q&A.xlsx';
+  const live = path.join(folder, file);
+  const base = workbookVersion('Clause review already checked');
+  const peer = workbookVersion('Peer response entered before archiving');
+  fs.writeFileSync(live, base);
+  const list = fs.readdirSync;
+  let saved = false;
+  vi.spyOn(fs, 'readdirSync').mockImplementation(((dir: fs.PathLike, options?: { withFileTypes?: boolean }) => {
+    if (!saved && dir === folder && options?.withFileTypes) {
+      saved = true;
+      fs.writeFileSync(live, peer);
+    }
+    return Reflect.apply(list, fs, [dir, options]);
+  }) as typeof fs.readdirSync);
+  const logs = nodeQaLogs({ now: () => at });
+  const result = await logs.save({
+    folder, file, sheet: 'Sheet', steps: [{ kind: 'cell', row: 12, col: 2, value: 'Updated response' }],
+    stamp: sha256(base),
+  });
+  expect(saved).toBe(true);
+  expect(result).toMatchObject({ ok: true, value: { status: 'later' } });
+  expect(fs.readFileSync(live)).toEqual(peer);
+  const archive = path.join(folder, '01. Archive');
+  const archived = fs.readdirSync(archive).map((name) => sha256(fs.readFileSync(path.join(archive, name))));
+  expect(archived).toEqual([sha256(base)]);
 });

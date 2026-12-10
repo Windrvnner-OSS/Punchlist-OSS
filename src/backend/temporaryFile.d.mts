@@ -10,6 +10,7 @@ export function replaceFile(target: string, data: string | Uint8Array, options?:
   stage?: string;
 }): void;
 export function placeWithoutReplacing(temporary: string, target: string): void;
+export function fileClaimAt(target: string, claimed: import('node:fs').BigIntStats): 'same' | 'other' | 'unknown';
 export function copyWithoutReplacing(
   temporary: string, target: string, options?: {
     created?: () => void;

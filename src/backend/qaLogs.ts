@@ -10,7 +10,7 @@ import path from 'node:path';
 import type { Converter } from './convert';
 import type { QaLogFiles, SpreadsheetCodec } from '../ports';
 import type { Mapping } from '../domain/importExport';
-import { ok, fail, type Result } from '../domain/result';
+import { ok, fail, failedWith, type Result } from '../domain/result';
 import {
   CSV_SHEET, parseCsv, writtenAsMeant, withSteps, tableFrom, type Sheet, type SheetEdit, type SheetReadOptions,
 } from '../domain/sheets';
@@ -324,10 +324,10 @@ export function nodeQaLogs(o: { convert?: Converter; now?: () => Date }): QaLogF
         if (wrong) return fail({ kind: 'rejected', message: `The log was not saved: in the new version ${wrong}` });
 
         const at = o.now?.() ?? new Date();
-        const saved = saveLog({ folder: req.folder, file: req.file, bytes, was: req.stamp, at });
+        const saved = saveLog({ folder: req.folder, file: req.file, bytes, was: req.stamp, at, baseBytes });
         return ok(saved.status === 'written' ? { ...saved, stamp: sha256(bytes) } : saved);
       } catch (error) {
-        return fail({ kind: 'failed', message: `The log was not saved: ${(error as Error).message}` });
+        return failedWith('The log was not saved', error);
       } finally {
         // A scratch folder held by another program is left in place and does not fail a save.
         removeLogWorkFolder(work);
