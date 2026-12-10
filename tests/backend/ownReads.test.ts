@@ -486,7 +486,7 @@ it('carries an earlier checklist finding into the next batch and accepts the fin
     return {
       items: itemsIn(call).map(({ tag }) => ({
         id: tag, result: 'finding', title: 'Coverage is incomplete', workstream: 'Legal',
-        body: [`${earlier} [1]`], sources: ids.slice(0, 1).map(quotedPlace),
+        body: [`${earlier} [^1]`], sources: ids.slice(0, 1).map(quotedPlace),
       })),
     };
   }, { d1: nineSources }, { shared, installId: 'pc', checklist: sourceChecklist });
@@ -510,7 +510,7 @@ it('carries the first half into the second when a narrow explicit check is refus
     }
     return { items: itemsIn(call).map(({ tag }) => ({
       id: tag, result: 'finding', title: 'Coverage is incomplete', workstream: 'Legal',
-      body: [`${earlier} [1]`], sources: ids.slice(0, 1).map(quotedPlace),
+      body: [`${earlier} [^1]`], sources: ids.slice(0, 1).map(quotedPlace),
     })) };
   }, { d1: pair }, { shared, installId: 'pc', checklist: sourceChecklist });
   await deal(s.repo);

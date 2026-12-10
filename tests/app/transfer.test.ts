@@ -1,3 +1,4 @@
+import { chained } from '../../src/domain/errors';
 import { describe, it, expect } from 'vitest';
 import { Store } from '../../src/app/store';
 import { memRepo, disk } from '../adapters/memRepo';
@@ -108,7 +109,7 @@ describe('export and import through the ports', () => {
     });
     await exportQuestions(store, dealId, { to: '/log.csv', from: before.askedBy });
     const back = await readImportFile(store, fileOf('log.csv', saved[0].bytes));
-    if (!back.ok) throw new Error(back.error.message);
+    if (!back.ok) throw chained(back.error.message, back.error);
     const p = prepareImport(back.value.rows, back.value.mapping, undefined, { headings: back.value.columns });
     expect(previewImport(store, dealId, p.rows)).toEqual(NOTHING_TO_CHANGE);
     expect((await store.dispatch(ImportQuestions, { dealId, rows: p.rows })).ok).toBe(true);
@@ -154,7 +155,8 @@ describe('export and import through the ports', () => {
     await store.dispatch(SetResponse, { dealId, questionId: q1.id, response: '  Yes, as written.\n' });
     const before = JSON.stringify(store.get().questions);
     await exportQuestions(store, dealId, { to: '/log.csv', from: 'Lender A ' });
-    const back = await readImportFile(store, fileOf('log.csv', saved[0].bytes)); if (!back.ok) throw new Error(back.error.message);
+    const back = await readImportFile(store, fileOf('log.csv', saved[0].bytes));
+    if (!back.ok) throw chained(back.error.message, back.error);
     const p = prepareImport(back.value.rows, back.value.mapping);
     expect(p.rows[0]).toMatchObject({
       askedBy: 'Lender A ', respondedBy: ' Sponsor', workstream: 'Legal', response: '  Yes, as written.\n',
@@ -235,7 +237,8 @@ describe('export and import through the ports', () => {
     const filter = { to: '/log.csv', from: q1.askedBy };
     const ex = await exportQuestions(store, dealId, filter);
     expect(ex.ok && ex.value.rows).toBe(1);
-    const back = await readImportFile(store, fileOf('log.csv', saved[0].bytes)); if (!back.ok) throw new Error(back.error.message);
+    const back = await readImportFile(store, fileOf('log.csv', saved[0].bytes));
+    if (!back.ok) throw chained(back.error.message, back.error);
     const p = prepareImport(back.value.rows, back.value.mapping);
     expect(p.rows[0].response.endsWith('[cut: longer than Excel allows in one cell]')).toBe(false);
     // its line breaks are stored as CR LF in the app and come back as LF: that is no change to the response
@@ -263,7 +266,7 @@ describe('files of any size are read (#1060)', () => {
     const bytes = bigLog();
     expect(bytes.length).toBeGreaterThan(20 * 1024 * 1024);
     const back = await readImportFile(store, fileOf('log.csv', bytes));
-    if (!back.ok) throw new Error(back.error.message);
+    if (!back.ok) throw chained(back.error.message, back.error);
     expect(back.value.rows.length).toBe(2500);
   }, 30_000);
 
@@ -272,7 +275,7 @@ describe('files of any size are read (#1060)', () => {
     const bytes = bigLog();
     expect(bytes.length).toBeGreaterThan(20 * 1024 * 1024);
     const back = await loadChecklistSource(store, fileOf('list.txt', bytes));
-    if (!back.ok) throw new Error(back.error.message);
+    if (!back.ok) throw chained(back.error.message, back.error);
     expect(back.value.lines).toHaveLength(2501);
   }, 30_000);
 
@@ -361,28 +364,4 @@ it('matches a sender by canonical spelling and keeps each original cell', async 
   const file = await readImportFile(store, fileOf(saved[0].name, saved[0].bytes));
   expect(file.ok && prepareImport(file.value.rows, file.value.mapping).rows.map((row) => row.askedBy))
     .toEqual(['Müller', 'MULLER']);
-});
-
-it('rechecks exported AI response markers without changing the accepted response', async () => {
-  const { store, saved } = make();
-  await store.boot();
-  await store.dispatch(CreateDeal, { name: 'Datum', folders: [] });
-  const [dealId] = Object.keys(store.get().deals);
-  await store.loadDeal(dealId);
-  await store.dispatch(CreateQuestion, { dealId, text: 'What are the terms?' });
-  const [{ id: questionId }] = dealQuestions(store.get(), dealId);
-  const response = 'The terms differ [1].  The model confirms it [2].';
-  const sources = [{ doc: 'Agreement.pdf', docId: 'gone', loc: 'p. 1' },
-    { doc: 'Model.xlsx', docId: 'kept', loc: 'Model!C3' }];
-  store.services.ai.draft = async () => ok({ status: 'found', text: response, sources });
-  await store.dispatch(RequestDraft, { dealId, questionId });
-  await expect.poll(() => store.get().questions[questionId].draft?.status).toBe('found');
-  expect(await store.dispatch(AcceptDraft, { dealId, questionId })).toMatchObject({ ok: true });
-  store.services.docs.confirmPresent = async (_, ids) => ({
-    present: ids.filter((id) => id !== 'gone'), missing: [{ docId: 'gone', reason: 'Agreement.pdf is unavailable.' }],
-  });
-  expect(await exportQuestions(store, dealId, { to: '/log.csv' })).toMatchObject({ ok: true });
-  const grid = readCsv(saved[0].bytes);
-  expect(grid.ok && grid.value.rows[0][7]).toBe('The terms differ.  The model confirms it [1].');
-  expect(store.get().questions[questionId].response).toBe(response);
 });

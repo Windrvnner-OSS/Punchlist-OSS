@@ -126,14 +126,12 @@ async function placePending(kept: KeptLogEdits | undefined, table: LogTable, pla
 }
 
 /** Write the current file snapshot, or resolve the layout again if a rejected retained edit requires a reread. */
-type OutputResponses = () => Promise<ReadonlyMap<string, string>>;
-
 export async function writeLinkedLog(
   files: QaLogFiles, log: QaLog, current: LinkedRead, questions: Question[], sent: Map<string, Record<string, string>>,
-  responses: OutputResponses, place?: PlaceKept, currentLink: () => boolean = () => true,
+  place?: PlaceKept, currentLink: () => boolean = () => true,
 ): Promise<Result<WrittenTable>> {
   const { table, mapping } = current;
-  const plan = logWrite(table, mapping, questions, sent, await responses());
+  const plan = logWrite(table, mapping, questions, sent);
   const placement = await placePending(table.kept, table, plan, place);
   if (!placement.ok) return placement;
   if (!placement.value || !currentLink()) return ok({ status: 'canceled' });
@@ -145,7 +143,7 @@ export async function writeLinkedLog(
   const saved = await save(steps, table.stamp);
   // Retained edits refused by the workbook are left in the archive and the save is planned again from a fresh read.
   if (!saved.ok && saved.error.kind === 'rejected' && kept?.steps.length && !place) {
-    return writeWithoutKeptEdits(files, log, questions, sent, responses, kept, save, currentLink);
+    return writeWithoutKeptEdits(files, log, questions, sent, kept, save, currentLink);
   }
   // #1739: Picked cells were not in the plan. Leave the saved bytes eligible for the next poll.
   return writtenTable(saved, current, plan, kept, picked.length ? table.stamp : undefined);
@@ -155,12 +153,12 @@ type SaveLog = (steps: SheetEdit[], stamp: string) => ReturnType<QaLogFiles['sav
 
 async function writeWithoutKeptEdits(
   files: QaLogFiles, log: QaLog, questions: Question[], sent: Map<string, Record<string, string>>,
-  responses: OutputResponses, kept: KeptLogEdits, save: SaveLog, currentLink: () => boolean,
+  kept: KeptLogEdits, save: SaveLog, currentLink: () => boolean,
 ): Promise<Result<WrittenTable>> {
   const reread = await readLinkedLog(files, log, false);
   if (!reread.ok) return reread;
   const { table, mapping } = reread.value;
-  const plan = logWrite(table, mapping, questions, sent, await responses());
+  const plan = logWrite(table, mapping, questions, sent);
   const archived = leftInArchive(kept);
   if (!currentLink()) return ok({ status: 'canceled' });
   const saved = plan.steps.length

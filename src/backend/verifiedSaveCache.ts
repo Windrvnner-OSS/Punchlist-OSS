@@ -1,7 +1,7 @@
 import { chained, expected } from '../domain/errors';
 import type { nodeFolder } from './nodeFolder';
 import { readSealedSave, type SealedSave } from './sealedSave';
-import { hashBytes } from './verifiedDocumentBytes';
+import { sha256 } from '../domain/sha256';
 
 type CacheFolder = Pick<ReturnType<typeof nodeFolder>, 'list' | 'readPublishedBytes' | 'publishExclusiveBytes'>;
 type Cached = { save: SealedSave } | { error: Error; name: string };
@@ -12,7 +12,7 @@ export class VerifiedSaveCache {
   private readonly known = new Set<string>();
 
   constructor(private readonly folder: CacheFolder, binding: string) {
-    this.prefix = `verified-save.${hashBytes(Buffer.from(binding))}.`;
+    this.prefix = `verified-save.${sha256(binding)}.`;
   }
 
   *load(): Generator<Cached> {

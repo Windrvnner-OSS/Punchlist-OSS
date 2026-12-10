@@ -175,7 +175,7 @@ it.each([
     const row = changed
       ? { result: 'ok', where: [{ doc: last.docId, page: 1, quote: `Contract ${evidence.indexOf(last)}` }] }
       : {
-        result: 'finding', title: 'The terms differ', workstream: 'Legal', body: ['The contract terms differ. [1]'],
+        result: 'finding', title: 'The terms differ', workstream: 'Legal', body: ['The contract terms differ. [^1]'],
         sources: [{ doc: support.docId, page: 1, quote: `Contract ${evidence.indexOf(support)}` }],
       };
     return JSON.stringify({ items: items.map(({ tag }) => ({ id: tag, ...row })) });
@@ -218,7 +218,7 @@ it.each(['departed', 'unshown'] as const)('rejects later checklist citations to 
     return JSON.stringify({
       items: items.map(({ tag }) => ({
         id: tag, result: 'finding', title: firstBatch ? 'The terms differ' : 'A different problem',
-        workstream: 'Legal', body: ['The terms differ. [1]'],
+        workstream: 'Legal', body: ['The terms differ. [^1]'],
         sources: [{ doc: source.docId, page: 1, quote: `Contract ${records.indexOf(source)}` }],
       })),
     });

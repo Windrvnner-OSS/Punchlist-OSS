@@ -2,6 +2,7 @@
 import childProcess, { type ChildProcess } from 'node:child_process';
 import { EventEmitter, on, once } from 'node:events';
 import fs from 'node:fs/promises';
+import { Socket } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import type { Duplex } from 'node:stream';
@@ -65,7 +66,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   if (output) await fs.rm(output, { recursive: true, force: true });
-});
+}, processTimeout);
 
 async function reap(child: ChildProcess, signal?: NodeJS.Signals) {
   if (child.exitCode !== null || child.signalCode !== null) return;
@@ -88,7 +89,7 @@ afterEach(async () => {
   }
   endpoints.length = 0;
   for (const root of roots.splice(0)) await fs.rm(root, { recursive: true, force: true });
-});
+}, processTimeout);
 
 function observeLaunch() {
   const fork = childProcess.fork;
@@ -276,15 +277,22 @@ test('a spawned contender loses ownership without composing', async () => {
   barrier = true;
   const held = new Promise<ChildProcess>((resolve) => { onHeld = resolve; });
   const attempts = [enabled(install), enabled(install)];
-  await ready;
-  for (const child of contenders) child.send('release');
-  const owner = await held;
-  try {
-    expect(await Promise.race(attempts)).toMatchObject(busy);
-    expect(opened.size).toBe(0);
-  } finally {
-    owner.send('release');
-  }
+  const finished = Promise.race(attempts);
+  const finishedEarly = finished.then((result) => {
+    throw new Error('A launch finished before the contenders were released', {
+      cause: result.ok ? undefined : result.error,
+    });
+  });
+  await Promise.race([ready, finishedEarly]);
+  const [owner, contender] = contenders;
+  owner.send('release');
+  // On Linux the abstract reservation precedes the public listener. A loser probing in that gap can launch again.
+  // The child released first cannot lose, because the other is parked at `before ownership` until it is released.
+  expect(await Promise.race([held, finishedEarly])).toBe(owner);
+  contender.send('release');
+  expect(await finished).toMatchObject(busy);
+  expect(opened.size).toBe(0);
+  owner.send('release');
   const results = await Promise.all(attempts);
   const connections = results.flatMap((result) => result.ok ? [result.value] : []);
   expect(connections).toHaveLength(1);
@@ -307,6 +315,22 @@ test('fatal startup releases ownership for a new start', async () => {
   expect(await enabled(install)).toMatchObject({ ok: false, error: { kind: 'failed' } });
   await fs.rmdir(blocked);
   await resultValue(await enabled(install)).close();
+}, processTimeout);
+
+test('a host disconnect during startup renders the bootstrap error once', async () => {
+  observeLaunch();
+  const { install, shared, localPath } = await fixture();
+  saveSharedFolder(localPath, shared);
+  // This test starts at an absent endpoint and exercises the real child bootstrap, not Unix socket permissions.
+  vi.spyOn(Socket.prototype, 'connect').mockImplementationOnce(function (this: Socket) {
+    queueMicrotask(() => this.destroy(Object.assign(new Error('No host endpoint'), { code: 'ENOENT' })));
+    return this;
+  });
+  beforeOwnership = (child) => { child.disconnect(); };
+  const result = await enabled(install);
+  if (result.ok) throw new Error('Expected a startup failure');
+  expect(result.error.message.match(/Host disconnected during startup/g)).toHaveLength(1);
+  expect(result.error.message).toContain("The host's log files are in");
 }, processTimeout);
 
 function bootstrap(name: 'enabled' | 'disabled', home: string, soffice: string) {

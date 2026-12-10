@@ -19,6 +19,9 @@ import { composeBackend } from '../../src/backend/compose';
 import { fail } from '../../src/domain/result';
 import { StandInService } from '../../src/backend/service';
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
+import { processTimeout } from '../deadlines';
+
+vi.setConfig({ testTimeout: processTimeout });
 
 let t = 0; const clock = () => new Date(Date.UTC(2026, 10, 13, 9, 0, 0, t++)).toISOString();
 const msg = (id: string, role: 'me' | 'ai', text: string, at: string, state: 'done' | 'failed' = 'done'): KeptMessage => ({ id, role, text, state, at });

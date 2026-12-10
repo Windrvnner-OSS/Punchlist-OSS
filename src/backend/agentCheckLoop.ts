@@ -287,7 +287,7 @@ class CheckLoop {
     for (const given of answersIn(reply)) {
       if (seen.has(given.id) || !this.question.items.includes(given.id) || !RESULTS.includes(given.result)) continue;
       seen.add(given.id);
-      const { sources: where, unplaced } = await this.kit.fit('', given.where as Cited[], this.attached, false);
+      const { sources: where, unplaced } = await this.kit.fit('', given.where as Cited[], this.attached);
       if (!last && !this.itemsBeforeCorrection) {
         const problem = await answerProblem('', where, unplaced);
         if (problem) problems.push(`${given.id}: ${problem}`);

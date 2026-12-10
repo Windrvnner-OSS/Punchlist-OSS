@@ -1,4 +1,3 @@
-import { isNameField, namesMatch } from './names';
 /**
  * What the app writes back into the deal's Q&A log. The log stays the person's own file, in its own
  * format, columns and look, and is kept up to date as an IB Q&A log is: every column it has is filled in
@@ -6,6 +5,8 @@ import { isNameField, namesMatch } from './names';
  * it last wrote it is updated, but not one someone else changed in the log since: theirs stands, and any difference
  * in the text counts as a change. Questions the log lacks get rows of their own at the end. The app adds no columns.
  */
+import { plainCited } from './citedValue';
+import { isNameField, namesMatch } from './names';
 import type { Question, UnreadLogRow } from './model';
 import type { ReadTable, SheetEdit } from './sheets';
 import {
@@ -21,7 +22,12 @@ export const FIELDS: ImportField[] = [
 /** a date field's step says so, so a workbook gets a real date in the column's own format */
 const dated = (k: ImportField) => (k === 'received' || k === 'responded' ? { date: true as const } : {});
 /** a question's value for a field, as the app writes it */
-export function cellValue(q: Question, k: ImportField): string { return k === 'status' ? STATUS_LABEL[q.status] ?? '' : k === 'n' ? String(q.n) : String((q as unknown as Record<string, unknown>)[k] ?? ''); }
+export function cellValue(q: Question, k: ImportField): string {
+  if (k === 'response') return plainCited(q.response);
+  if (k === 'status') return STATUS_LABEL[q.status] ?? '';
+  if (k === 'n') return String(q.n);
+  return String(q[k] ?? '');
+}
 
 export type UnreadLogCell = UnreadLogRow['cells'][number];
 
@@ -175,7 +181,6 @@ type PlanRow = {
   before: Readonly<Record<string, string>>;
   col: (field: ImportField) => number | null;
   cell: (source: string[], field: ImportField) => string;
-  response?: string;
 };
 
 type WrittenCell = 'answer' | 'change';
@@ -191,13 +196,11 @@ function planLogCell(
     if (log.trim()) now.n = log;
     return;
   }
-  const app = (field === 'response' ? row.response : undefined) ?? cellValue(question, field);
+  const app = cellValue(question, field);
   const read = row.imported ? String(row.imported[field] ?? '') : undefined;
   const action = logCellAction(field, app, log, row.before[field], read);
   if (action === 'skip') return;
-  if (action === 'take') {
-    noteLogTake(out, question.id, field, cellValue(question, field), log, row.before[field]);
-  }
+  if (action === 'take') noteLogTake(out, question.id, field, app, log, row.before[field]);
   now[field] = action === 'write' ? app : log;
   if (action !== 'write') return;
   out.steps.push({ kind: 'cell', row: row.row, col: column, value: app, ...dated(field) });
@@ -221,34 +224,24 @@ function appendedValue(
   return style?.pre || style?.post ? `${style.pre}${question.n}${style.post}` : question.n;
 }
 
-function appendLogRow(
-  out: LogWrite, table: LogTable, mapping: Mapping, row: number, question: Question,
-  style: NumberStyle | null | undefined, response?: string,
-) {
-  const now: Record<string, string> = {};
-  for (const field of FIELDS) {
-    const column = mapping[field];
-    const col = column == null ? null : table.cols[column];
-    if (col == null) continue;
-    const override = field === 'response' ? response : undefined;
-    const value = override ?? appendedValue(question, field, style);
-    if (value === '') continue;
-    out.steps.push({ kind: 'cell', row, col, value, ...dated(field) });
-    now[field] = String(value);
-  }
-  out.sent[question.id] = now;
-}
-
-function appendLogRows(
-  out: LogWrite, table: LogTable, mapping: Mapping, fresh: Question[], responses?: ReadonlyMap<string, string>,
-) {
+function appendLogRows(out: LogWrite, table: LogTable, mapping: Mapping, fresh: Question[]) {
   if (!fresh.length) return;
   // Keep the workbook's own numbering and append below its last used row.
   const style = table.rows.map((row) => numberParts(mappedCell(mapping, row, 'n'))).find((parts) => parts);
   const last = table.lastRow - 1;
   out.steps.push({ kind: 'rows', after: last, count: fresh.length });
   for (const [index, question] of fresh.sort((a, b) => a.n - b.n).entries()) {
-    appendLogRow(out, table, mapping, last + 1 + index, question, style, responses?.get(question.id));
+    const now: Record<string, string> = {};
+    for (const field of FIELDS) {
+      const column = mapping[field];
+      const col = column == null ? null : table.cols[column];
+      if (col == null) continue;
+      const value = appendedValue(question, field, style);
+      if (value === '') continue;
+      out.steps.push({ kind: 'cell', row: last + 1 + index, col, value, ...dated(field) });
+      now[field] = String(value);
+    }
+    out.sent[question.id] = now;
   }
   out.added = fresh.length;
 }
@@ -256,7 +249,6 @@ function appendLogRows(
 /** Bring questions into the workbook using matchRows, comparing each cell with what the app last sent. */
 export function logWrite(
   table: LogTable, mapping: Mapping, questions: Question[], sent: SentCells = new Map(),
-  responses?: ReadonlyMap<string, string>,
 ): LogWrite {
   const rowOf = matchRows(table, mapping, questions, sent);
   const matchedRows = new Set(rowOf.values());
@@ -281,10 +273,10 @@ export function logWrite(
     if (index === undefined) continue;
     planMatchedRow(out, question, {
       row: table.lines[index] - 1, source: table.rows[index], imported: read.get(index),
-      before: sent.get(question.id) ?? {}, col, cell, response: responses?.get(question.id),
+      before: sent.get(question.id) ?? {}, col, cell,
     });
   }
-  appendLogRows(out, table, mapping, questions.filter((question) => !rowOf.has(question.id)), responses);
+  appendLogRows(out, table, mapping, questions.filter((question) => !rowOf.has(question.id)));
   return out;
 }
 
@@ -302,7 +294,7 @@ export function readLogCells(q: Question, cells: Record<string, string>, today?:
 }
 /** whether a question's field already says `value` (in the app's terms, as readLogCells gives it); the words exactly as written */
 export function holds(q: Question, k: string, value: string): boolean {
-  const app = String((q as unknown as Record<string, unknown>)[k] ?? '');
+  const app = k === 'response' ? plainCited(q.response) : String((q as unknown as Record<string, unknown>)[k] ?? '');
   return k === 'status' || k === 'priority' || k === 'received' || k === 'responded'
     ? app.toLowerCase() === value.trim().toLowerCase()
     : sameCellText(k, app, value);

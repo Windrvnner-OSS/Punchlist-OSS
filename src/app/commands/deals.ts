@@ -456,8 +456,8 @@ function swapItems(state: State, deal: Deal, next: Deal, before: DealHeader) {
   const on: string[] = [];
   for (const layer of checklistLayers) {
     if (!(layer in before)) continue;
-    off.push(...leftBehind(anyVersion, items, deal, layer, next[layer]).map(({ id }) => id));
-    on.push(...turnedOffIn(firm, items, deal, layer, next[layer]).map(({ id }) => id));
+    for (const { id } of leftBehind(anyVersion, items, deal, layer, next[layer])) off.push(id);
+    for (const { id } of turnedOffIn(firm, items, deal, layer, next[layer])) on.push(id);
   }
   return { off, on };
 }

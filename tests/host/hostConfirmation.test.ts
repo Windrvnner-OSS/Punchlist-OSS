@@ -23,7 +23,7 @@ beforeAll(async () => {
 }, processTimeout);
 afterAll(() => {
   cleanFixture(enabled);
-});
+}, processTimeout);
 
 test('public peers share catalog discovery, confirmation receipts and Undo', async () => {
   const options = fixture();
@@ -482,7 +482,11 @@ test('Undo from a second peer takes back an import and refuses after a later edi
       name: 'EditQuestionField', input: { dealId, questionId: target.id, field: 'text', value: 'Changed later' },
     }));
     expect(await undo(opId)).toMatchObject({
-      ok: false, error: { kind: 'rejected', message: 'Changed since — undo refused' },
+      ok: false,
+      error: {
+        kind: 'rejected',
+        message: `Not undone: “Import Q&A log” still stands because “Q${target.n}” changed since.`,
+      },
     });
     const questions = await readPortfolioQuestions(options, dealId);
     expect(questions.find(({ id }) => id === target.id)?.text).toBe('Changed later');

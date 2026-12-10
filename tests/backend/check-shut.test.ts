@@ -11,6 +11,9 @@ import type { DocRecord } from '../../src/backend/documents';
 import type { LinkRead } from '../../src/backend/familyLinks';
 import { roomPath } from '../../src/backend/roomPath';
 import { familyLinkId } from '../../src/domain/familyLink';
+import { processTimeout } from '../deadlines';
+
+vi.setConfig({ testTimeout: processTimeout });
 
 // The control file's `limits.modelAtOnce`: one test below needs the runs of a check to go one after another.
 const setting = vi.hoisted(() => ({ atOnce: 4 }));

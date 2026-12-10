@@ -37,7 +37,7 @@ type Reassessment = {
   shown: string[];
 };
 
-type FitRead = (text: string, cited: Cited[], sent: Sent[], withDeal: boolean) => FittedAnswer;
+type FitRead = (text: string, cited: Cited[], sent: Sent[]) => FittedAnswer;
 
 type ReassessmentReads = {
   fit: FitRead;
@@ -92,7 +92,7 @@ const reassessedParas = (reply: Record<string, unknown>) => prose(reply.body)
 
 /** Fit markers without reading documents again when comparing citation corrections. */
 export function fittedRead(paragraphs: string[], reply: ReadReply, sent: Sent[], fit: FitRead): Fitted {
-  const { text, sources } = fit(paragraphs.join(PARAGRAPH_SEAM), reply.sources as Cited[], sent, false);
+  const { text, sources } = fit(paragraphs.join(PARAGRAPH_SEAM), reply.sources as Cited[], sent);
   return { paragraphs: prose(text.split(PARAGRAPH_SEAM)), sources };
 }
 
@@ -116,7 +116,7 @@ export async function readReassessment(
     },
     wrong: `"body" has no paragraphs in it, or is over ${MODEL_TEXT_MAX.toLocaleString('en-US')} characters`,
   };
-  const shape = '{"body": ["one paragraph per string, with [n] or [absent]"], "sources": [...]}';
+  const shape = '{"body": ["one paragraph per string, with [^n] or [^absent]"], "sources": [...]}';
   const queue = reassessmentBatches(page, clean, width).map((batch) => batch.recs);
   const earlier = new Map<string, Sent>();
   let carried: { text: string; sources: Source[] } = { text: original, sources: [] };

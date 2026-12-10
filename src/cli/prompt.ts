@@ -1,5 +1,5 @@
 import type { Readable } from 'node:stream';
-import { errorChainText, fail, invalid, ok, type Result } from '../domain/result';
+import { errorText, fail, invalid, ok, type Result } from '../domain/result';
 import type { TextSink } from './terminal';
 
 /** Where the prompt goes; a sink that reports delivery lets a prompt nobody saw be canceled. */
@@ -38,13 +38,13 @@ async function showPrompt(input: SecretInput, output: PromptSink, prompt: string
     input.setRawMode?.(true);
   } catch (error) {
     // a terminal that hung up before the prompt began
-    return canceled(`Sign-in canceled: ${errorChainText(error)}`);
+    return canceled(`Sign-in canceled: ${errorText(error)}`);
   }
   let early: Error | undefined;
   let canceledPrompt = false;
   input.on('error', (error: Error) => {
     // after a cancel the answer is already given, so a terminal error from restoring it is said, not dropped
-    if (canceledPrompt) output.write(`Terminal error: ${errorChainText(error)}\n`);
+    if (canceledPrompt) output.write(`Terminal error: ${errorText(error)}\n`);
     else early ??= error;
   });
   output.write(prompt);
@@ -53,7 +53,7 @@ async function showPrompt(input: SecretInput, output: PromptSink, prompt: string
   const closed = input.readableEnded || input.destroyed;
   if (!failed && shown !== false && !closed) return ok(undefined);
   const unshown = shown === false ? 'the prompt could not be shown' : 'the terminal closed';
-  const why = failed ? errorChainText(failed) : unshown;
+  const why = failed ? errorText(failed) : unshown;
   canceledPrompt = true;
   input.setRawMode?.(false);
   return canceled(`Sign-in canceled: ${why}`);
@@ -89,8 +89,8 @@ async function readTerminal(input: SecretInput, output: PromptSink, prompt: stri
     const ended = () => finish(canceled('Sign-in canceled: the terminal closed'));
     const broke = (error: Error) => {
       // after the prompt ended (restoring a hung-up terminal) the error is still said, not dropped
-      if (finished) output.write(`Terminal error: ${errorChainText(error)}\n`);
-      else finish(canceled(`Sign-in canceled: ${errorChainText(error)}`));
+      if (finished) output.write(`Terminal error: ${errorText(error)}\n`);
+      else finish(canceled(`Sign-in canceled: ${errorText(error)}`));
     };
     input.on('data', receive);
     input.on('end', ended);

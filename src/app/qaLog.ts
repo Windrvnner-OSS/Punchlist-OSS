@@ -6,7 +6,6 @@
  * holds (logWrite) and archives the version it replaces. The host watches linked logs for updates. Replying to one
  * party exports the questions filtered by Submitted by and does not write into their file.
  */
-import { outputResponseCitations } from './outputCitationPresence';
 import { control } from '../control';
 import {
   changedLog, finishLogWrite, savedLogWrite, type ExportOutcome, type ExportResult, type SavedLogWrite,
@@ -146,7 +145,7 @@ async function createQaLog(store: Store, dealId: string, folder: string) {
   if (logOf(store, dealId)) return fail(rejected('This deal already has a Q&A log'));
   const name = newLogName(store, deal);
   const questions = dealQuestions(store.get(), dealId);
-  const grid = questionsSheet(questions, await outputResponseCitations(store, dealId, questions));
+  const grid = questionsSheet(questions);
   const workbook = await settled(() => store.services.sheets.write('Q&A log', grid));
   if (!workbook.ok) return workbook;
   const { ext, bytes } = workbook.value;
@@ -224,8 +223,7 @@ async function writeLogFile(
   const held = prior?.sent ?? log.last?.sent ?? {};
   const sent = new Map(Object.entries(held));
   const current = () => sameContent(logOf(store, dealId), log);
-  const responses = () => outputResponseCitations(store, dealId, qs);
-  const written = await writeLinkedLog(files, log, read.value, qs, sent, responses, place, current);
+  const written = await writeLinkedLog(files, log, read.value, qs, sent, place, current);
   const { stamp, retainedRetryAfter } = read.value.table;
   if (!written.ok) return { ...written, stamp, retainedRetryAfter };
   // #1739: A busy save retries the association it used, including one created by this update.

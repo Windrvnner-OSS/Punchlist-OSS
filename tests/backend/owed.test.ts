@@ -26,7 +26,8 @@ async function setUp(o: { staleOnce?: boolean } = {}) {
   });
   const repo = memRepo(clock); const shared = new Mem();
   await repo.transaction({ writes: [{ kind: 'deal', id: 'd1', data: { id: 'd1', name: 'Proseware' }, expectedRev: null }], index: { dealId: '_', add: [{ kind: 'deal', id: 'd1' }] } });
-  const f = { id: 'f_1', dealId: 'd1', title: 'Bond missing', workstream: 'Legal', status: 'open', body: ['x [1]'], sources: [{ doc: 'Bond letter.pdf', loc: 'p. 1', docId: recs[1].docId }], updated: false };
+  const f = { id: 'f_1', dealId: 'd1', title: 'Bond missing', workstream: 'Legal', status: 'open', body: ['x [^1]'],
+    sources: [{ doc: 'Bond letter.pdf', loc: 'p. 1', docId: recs[1].docId }], updated: false };
   await repo.transaction({ writes: [{ kind: 'finding', id: 'f_1', data: f, expectedRev: null }], index: { dealId: 'd1', add: [{ kind: 'finding', id: 'f_1' }] } });
   // `staleOnce`: the first read of a finding in two versions misses its other version, as when it arrives between the read and the write
   let stale = !!o.staleOnce;

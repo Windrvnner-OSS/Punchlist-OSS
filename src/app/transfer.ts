@@ -4,10 +4,10 @@
  * SpreadsheetCodec port and handing the file over through the FileSystem port.
  * Exports change nothing. Imports change records only through ImportQuestions.
  */
+import { plainCited } from '../domain/citedValue';
 import { questionsToExport, type QuestionExportFilter } from './exportRows';
 import type { Store } from './store';
 import { recordFailure } from './failureLog';
-import { outputResponseCitations } from './outputCitationPresence';
 import { settled } from './settled';
 import type { SheetPreview } from '../ports';
 import { describeCellChange } from '../domain/importedCells';
@@ -21,7 +21,7 @@ import {
 import { ImportQuestions, type ImportInput, type ImportPlan } from './commands/importQuestions';
 import { lineOf, suggestMatches, type AcceptedMatch, type Suggestion } from '../domain/qaMatch';
 import { importSourceName, openImportFile, type ImportSource } from './importFile';
-import { ok, fail, type Result } from '../domain/result';
+import { ok, fail, failureText, type Result } from '../domain/result';
 
 type Destination = { to: string };
 type SheetExport = { path: string; rows: number; ids: string[]; cutCells: { id: string; column: string }[] };
@@ -50,8 +50,7 @@ export async function exportQuestions(store: Store, dealId: string, input: Desti
   const state = store.get();
   if (!state.deals[dealId]) return fail({ kind: 'notFound', message: 'Deal not found' });
   const rows = questionsToExport(state, dealId, input);
-  const responses = await outputResponseCitations(store, dealId, rows);
-  return saveSheet(store, input, 'Q&A log', questionsSheet(rows, responses), rows.map(({ id }) => id));
+  return saveSheet(store, input, 'Q&A log', questionsSheet(rows), rows.map(({ id }) => id));
 }
 
 export interface ImportTable {
@@ -235,8 +234,8 @@ function previewRow(
 
 function importChanges(was: Question, next: Question): ImportChange[] {
   return PREVIEW_FIELDS.flatMap(([key, field]) => {
-    const from = String(was[key] ?? '');
-    const to = String(next[key] ?? '');
+    const from = key === 'response' ? plainCited(was.response) : String(was[key] ?? '');
+    const to = key === 'response' ? plainCited(next.response) : String(next[key] ?? '');
     return from === to ? [] : [{ n: next.n, field, from, to, ...(sameWords(from, to) ? { spacing: true } : {}) }];
   });
 }
@@ -299,7 +298,7 @@ export async function settleLayout(store: Store, table: ImportTable): Promise<Re
   if (!needsDateSettled(read)) return ok(read);
   const dates = await settled(() => settleDateColumns(store, read));
   if (dates.ok) return dates;
-  const cause = `Column "Date" was not placed: ${dates.error.message}`;
+  const cause = `Column "Date" was not placed: ${failureText(dates.error)}`;
   recordFailure(store.services.failures, { at: store.services.clock.now(), what: 'date column', id: read.name, cause });
   return ok({ ...read, unplaced: cause });
 }

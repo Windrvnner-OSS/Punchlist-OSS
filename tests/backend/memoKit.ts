@@ -81,7 +81,7 @@ export async function deal(repo: MemRepo) {
 
 export async function finding(repo: MemRepo, id: string, title: string, extra: object = {}, rev: number | null = null) {
   const data = {
-    id, dealId: 'd1', title, workstream: 'Technical', status: 'open', body: ['As written. [1]'], sources: [], ...extra,
+    id, dealId: 'd1', title, workstream: 'Technical', status: 'open', body: ['As written. [^1]'], sources: [], ...extra,
   };
   val(await repo.transaction({
     writes: [{ kind: 'finding', id, data, expectedRev: rev }],

@@ -202,7 +202,7 @@ describe('docsUnusable (#1162)', () => {
   });
   it('refuses one naming an id it was not shown in its words, or citing a document it was not given', () => {
     expect(check(JSON.stringify({ text: `Per ${finding}.`, sources: [] }))).toContain(finding);
-    expect(check(JSON.stringify({ text: 'So. [1]', sources: [{ doc: 'D1', page: 1 }] }))).toContain('"D1"');
+    expect(check(JSON.stringify({ text: 'So. [^1]', sources: [{ doc: 'D1', page: 1 }] }))).toContain('"D1"');
   });
 });
 

@@ -50,7 +50,7 @@ it.each(['unavailable', 'wide', 'departed'])('does not write up a risk from part
     batches.push(attached.map(({ docId }) => docId));
     const cited = attached.at(-1)!;
     return JSON.stringify({
-      paragraphs: ['The agreement covers the contract. [1]'],
+      paragraphs: ['The agreement covers the contract. [^1]'],
       sources: [{ doc: cited.docId, page: 1, quote: `Contract ${own.indexOf(cited)}` }],
     });
   });
@@ -92,7 +92,7 @@ it.each(['unreadable', 'departed'])('names a %s cited document in reassessment',
     if (isAgentAsk(call)) return JSON.stringify(search(call));
     if (call.prompt.includes('Reassess this finding')) judged.push(call.prompt);
     return JSON.stringify({
-      body: ['The agreement covers the contract. [1]'],
+      body: ['The agreement covers the contract. [^1]'],
       sources: [{ doc: agreement.docId, page: 1, quote: 'Contract 0' }],
     });
   });
@@ -174,7 +174,7 @@ it('withholds a memo rating while a cited comparison’s clean draft is unavaila
   const [comparison, clean] = records;
   const { docs } = pc(root, 'office');
   const findings = [{
-    id: 'f_1', title: 'Terms differ', body: [], workstream: 'Legal', status: 'open',
+    id: 'f_1', title: 'Terms differ', body: [], workstream: 'Legal', status: 'open', origin: 'human',
     sources: [{ docId: comparison.docId, doc: comparison.name, loc: 'p. 1' }],
   }];
   expect(await memoEvidenceAvailable(docs, 'd1', findings, () => {}, () => {},

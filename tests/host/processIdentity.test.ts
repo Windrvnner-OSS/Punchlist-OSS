@@ -3,6 +3,7 @@
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { expect, it } from 'vitest';
+import { processTimeout } from '../deadlines';
 import { holdsProcess, parseProcStat, processRunning, processStartTime } from '../../src/backend/processIdentity';
 import { makeZombie } from '../backend/zombieProcess';
 
@@ -10,7 +11,7 @@ it('gives this process the same start time every time', () => {
   const first = processStartTime(process.pid);
   expect(first).toMatch(/\S/);
   expect(processStartTime(process.pid)).toBe(first);
-});
+}, processTimeout);
 
 it('tells two different processes apart', async () => {
   const child = spawn('node', ['-e', 'setInterval(() => undefined, 1000)'], { stdio: 'ignore' });
@@ -21,11 +22,11 @@ it('tells two different processes apart', async () => {
   } finally {
     child.kill('SIGKILL');
   }
-});
+}, processTimeout);
 
 it('has no start time for a pid that does not exist', () => {
   expect(processStartTime(2 ** 22 + 54321)).toBeNull();
-});
+}, processTimeout);
 
 it('reads the start time and state from a stat line whose command name holds parentheses', () => {
   const fields = Array.from({ length: 30 }, (_, index) => String(index));
@@ -78,4 +79,4 @@ it('counts an ended process not yet collected as not running', async () => {
   expect(processRunning(zombie.pid)).toBe(false);
   await zombie.reap();
   expect(processRunning(zombie.pid)).toBe(false);
-});
+}, processTimeout);

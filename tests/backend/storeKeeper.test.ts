@@ -286,7 +286,7 @@ it('continues after a single classified upload rejection', async () => {
   const onFailure = vi.fn();
   const result = await keeper.ensure([{ ...doc(1), sent }, doc(2)], onFailure);
   expect(Object.keys(result)).toEqual([id(2)]);
-  expect(sent.mock.calls).toEqual([[{ ok: false, error: message }]]);
+  expect(sent.mock.calls).toEqual([[{ ok: false, error: `stand-in (standard): ${message}` }]]);
   expect(onFailure).toHaveBeenCalledTimes(1);
   const captured = onFailure.mock.calls[0][1];
   expect(captured).toBe(error);
@@ -302,7 +302,10 @@ it('reports a classified provider error record to the failed-send callback', asy
   const result = await keeper.ensure([{ ...doc(1), sent }, doc(2)], onFailure, undefined, 'standard');
   expect(Object.keys(result)).toEqual([id(2)]);
   expect(sent.mock.calls).toEqual([[{ ok: false, error: expect.any(String) }]]);
-  expect(JSON.parse(sent.mock.calls[0][0].error)).toMatchObject({
+  const rendered = sent.mock.calls[0][0].error;
+  const prefix = 'claude (standard): ';
+  expect(rendered).toContain(prefix);
+  expect(JSON.parse(rendered.slice(prefix.length))).toMatchObject({
     status: 415, detail: 'Could not read  pages\nInvalid format',
   });
   expect(onFailure.mock.calls[0][1]).toBe(error);

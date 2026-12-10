@@ -121,7 +121,7 @@ it('keeps a supported peer finding when a later unshown citation cannot replace 
     const source = lastBatch ? records[3] : support;
     return JSON.stringify({ items: items.map(({ tag }) => ({
       id: tag, result: 'finding', title: lastBatch ? 'Unsupported conclusion' : 'Supported conclusion',
-      workstream: 'Legal', body: ['The terms differ. [1]'],
+      workstream: 'Legal', body: ['The terms differ. [^1]'],
       sources: [{ doc: source.docId, page: 1, quote: `Contract ${records.indexOf(source)}` }],
     })) });
   });

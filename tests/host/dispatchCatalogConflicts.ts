@@ -247,6 +247,7 @@ async function expectPlanning(host: RunningHost, target: Target, deleting: boole
   if (result.kind !== 'command') throw new Error('Expected a resolution operation');
   resultValue(await host.accept(({ store }) => store.undo(result.opId)));
   await check();
+  expect(host.active()!.store.get().questions[questionId].draft).toMatchObject({ text: '', sources: [] });
 }
 
 async function expectRace(
@@ -420,7 +421,7 @@ const draftText = '  Drafted response.  ';
 
 test.each([
   { name: 'UseAsResponse', current: '  Peer response.  ', seen: '  Peer response.  ', kind: 'rejected' },
-  { name: 'UseAsResponse', current: '   ', seen: '', kind: 'rejected' },
+  { name: 'UseAsResponse', current: '   ', seen: '   ', kind: 'rejected' },
   { name: 'AcceptDraft', current: '  Peer response.  ', seen: '  Peer response.  ', kind: 'conflict' },
   { name: 'AcceptDraft', current: '   ', seen: '   ', kind: 'conflict' },
 ])('Store $name returns the stale values it compared against "$current"', async ({ name, current, seen, kind }) => {

@@ -4,7 +4,8 @@
  */
 import type { Question, QuestionStatus } from './model';
 import { localYmd } from './model';
-import { withoutAbsentMarkers } from './cite';
+import { CitedBody, CitedValue, plainCited } from './citedValue';
+import { chained } from './errors';
 import { numberParts } from './questionNumber';
 import { isRealDate } from './model';
 import { AI_LABEL, control } from '../control';
@@ -337,7 +338,7 @@ export const STATUS_LABEL: Record<QuestionStatus, string> = { open: 'Open', answ
 
 export function responseOrigin(question: Question): string {
   const provenance = question.provenance;
-  if (!provenance || !question.response) return '';
+  if (!provenance || !plainCited(question.response).trim()) return '';
   if (provenance.origin === 'ai') return `${AI_LABEL} draft, accepted on ${longDate(provenance.at)}`;
   if (provenance.origin === 'chat') return 'From conversation';
   return '';
@@ -348,16 +349,14 @@ export function responseOrigin(question: Question): string {
  * stays in the app: an accepted draft says when, not by whom. Who responded on the outside (Responded by)
  * is carried as usual.
  */
-export function questionsSheet(rows: Question[], responses?: ReadonlyMap<string, string>): (string | number)[][] {
+export function questionsSheet(rows: Question[]): (string | number)[][] {
   const header = [
     '#', 'Workstream', 'Priority', 'Submitted by', 'Question', 'Received', 'Status', 'Response', 'Responded by',
     'Date responded', 'Response origin',
   ];
   return [header,
     ...rows.map((q) => {
-      const response = responses?.get(q.id) ?? (q.provenance?.origin === 'ai'
-        ? withoutAbsentMarkers(q.response, q.provenance.sources)
-        : q.response);
+      const response = plainCited(q.response);
       return [q.n, q.workstream, q.priority, q.askedBy, q.text, q.received, STATUS_LABEL[q.status],
         response, q.respondedBy, q.responded, responseOrigin(q)];
     })];
@@ -377,11 +376,28 @@ export const MODEL_TEXT_MAX = Math.floor((EXCEL_CELL_MAX * control.limits.textSh
 export const overTarget = (text: string | readonly string[]): boolean =>
   (typeof text === 'string' ? text : text.join('\n\n')).length > MODEL_TEXT_MAX;
 export const TOO_LONG = `Keep it to at most ${TEXT_MAX.toLocaleString('en-US')} characters, the most one Excel cell holds`;
-/** the name of the first text in a question or finding that exceeds the cell-length limit, or null */
+/** Check the plain Excel cell for a response with attached evidence (#2062). */
+function responseExceedsCell(value: unknown): boolean {
+  if (!Array.isArray(value)) return false;
+  const response = CitedValue.safeParse(value);
+  if (!response.success) throw chained('Cannot check the cell limit for invalid response pieces', response.error);
+  return plainCited(response.data).length > TEXT_MAX;
+}
+
+/** the name of the first text in a question or finding that would not fit in its export cell, or null */
 export function overLimit(kind: string, r: Record<string, unknown>): string | null {
   if (kind !== 'question' && kind !== 'finding') return null;
-  for (const [k, v] of Object.entries(r)) if (typeof v === 'string' && v.length > TEXT_MAX) return k;
-  if (kind === 'finding' && Array.isArray(r.body) && r.body.join('\n\n').length > TEXT_MAX) return 'detail';
+  for (const [key, value] of Object.entries(r)) {
+    if (typeof value === 'string' && value.length > TEXT_MAX) return key;
+  }
+  if (kind === 'question' && responseExceedsCell(r.response)) return 'response';
+  // A raw version reopened by Undo can have no detail, unlike a parsed Finding (#2062).
+  const hasFindingDetail = kind === 'finding' && r.body != null;
+  if (hasFindingDetail) {
+    const detail = CitedBody.safeParse(r.body);
+    if (!detail.success) throw chained('Cannot check the Excel cell limit for invalid finding detail', detail.error);
+    if (detail.data.map(plainCited).join('\n\n').length > TEXT_MAX) return 'detail';
+  }
   return null;
 }
 /** the note that ends an export cell cut to fit the file, so a cut is never silent (`fitCells`) */

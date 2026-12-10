@@ -1,5 +1,5 @@
 import path from 'node:path';
-import { hashBytes } from '../../src/backend/documents';
+import { sha256 } from '../../src/domain/sha256';
 import { idOf, keepLines, pc, pdf, put, tmp } from './docsKit';
 
 export function roomAtScale(names: string[] = [], count = 2_000) {
@@ -10,7 +10,7 @@ export function roomAtScale(names: string[] = [], count = 2_000) {
     const bytes = pdf(`Contract ${number}`);
     put(room, name, bytes);
     return {
-      v: 1, pc: 'office', at: '2026-11-01T00:00:00.000Z', docId: idOf(bytes), hash: hashBytes(bytes),
+      v: 1, pc: 'office', at: '2026-11-01T00:00:00.000Z', docId: idOf(bytes), hash: sha256(bytes),
       name: path.basename(name), folder: room, rel: name, size: bytes.length, pages: 1, words: ['contract'],
     };
   });

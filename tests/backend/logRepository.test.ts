@@ -26,6 +26,9 @@ import {
 import { ResolveConflict } from '../../src/app/commands/conflicts';
 import { dealQuestions, dealFindings } from '../../src/app/state';
 import type { Repository } from '../../src/ports';
+import { processTimeout } from '../deadlines';
+
+vi.setConfig({ testTimeout: processTimeout });
 
 // the real-folder test below took 6.9 s on a loaded CI runner against vitest's 5 s default:
 // it flushes each write to disk
@@ -1493,7 +1496,7 @@ describe('the app on change files', () => {
     val(await A.dispatch(EditQuestionField, { dealId, questionId: qid, field: 'text', value: 'Confirm the lock-up ratio from financial close.' }));
     const B = app(pc('Office', 'adoe', shared, local).repo); await B.boot(); await B.loadDeal(dealId, { gaps: false });
     const u = await B.undo(edit);
-    expect(!u.ok && u.error.message).toBe('Changed since — undo refused');
+    expect(!u.ok && u.error.message).toBe('Not undone: “Question” still stands because “Q1” changed since.');
     expect(B.get().questions[qid].text).toBe('Confirm the lock-up ratio from financial close.');
   });
 

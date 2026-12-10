@@ -16,7 +16,7 @@ const tag = (c: Call, name: string) => nth(c, c.files.findIndex((f) => fromStore
 const script = (c: Call) => ({ items: itemsIn(c).flatMap((it) => (it.text.includes('data room') ? [{ id: it.tag, ...OK(c) }]
   : it.text.includes('lock-up') ? [{
     id: it.tag, result: 'finding', title: 'Lock-up ratio differs between the credit agreement and the term sheet',
-    workstream: 'Legal', body: ['The draft sets it at 1.25x. [1]', 'The term sheet has 1.30x. [2]'], next: '',
+    workstream: 'Legal', body: ['The draft sets it at 1.25x. [^1]', 'The term sheet has 1.30x. [^2]'], next: '',
     sources: [quotedPage(tag(c, FA.name), 14, '1.25x'), quotedPage(tag(c, TS.name), 3, '1.30x')],
   }]
   : it.text.includes('decommissioning') ? [{ id: it.tag, result: 'more', need: 'a decommissioning bond' }] : [])) });
@@ -202,7 +202,7 @@ describe('the checklist as it stands', () => {
     const s = setup((c) => ({
       items: itemsIn(c).map((it) => ({
         id: it.tag, result: 'finding', title: `Lock-up ratio differs (${++asked})`, workstream: 'Legal',
-        body: ['The draft sets it at 1.25x. [1]', 'The term sheet has 1.30x. [2]'], next: '',
+        body: ['The draft sets it at 1.25x. [^1]', 'The term sheet has 1.30x. [^2]'], next: '',
         sources: [quotedPage(tag(c, FA.name), 14, '1.25x'), quotedPage(tag(c, TS.name), 3, '1.30x')],
       })),
     }), recs, { shared, installId: 'pc', checklist: list });

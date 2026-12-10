@@ -1,3 +1,5 @@
+/** Model prompts that fence deal records apart from instructions. */
+import { plainCited, type Cited as CitedValue } from '../domain/citedValue';
 import { type Source, WORKSTREAMS } from '../domain/model';
 import { foldWhitespace, oneLine } from '../domain/whitespace';
 import { sharedLists } from './affectsText';
@@ -7,8 +9,6 @@ import type { ChangeList } from './convert';
 import { asData, asRecords, asStableData, ID_ON_MARKERS } from './documentData';
 import { AI_DRAFTED } from './qaRow';
 import { checklistPlaces, type Seen } from './ownReads';
-
-export const withoutMarks = (text: string, space = '') => text.replace(/\s*\[(?:\d+|absent)\]/g, space);
 
 type Redo = Map<string, { why: string; said?: unknown }>;
 /** a second look names each item whose first reply could not be used, with why and what was sent */
@@ -29,7 +29,7 @@ export function earlierSourceListing(sources: Source[]): string {
   if (!sources.length) return '';
   const listed = sources.map((source, index) => {
     const quote = source.quote ? ` — ${source.quote}` : '';
-    return `[${index + 1}] ${source.docId}: ${source.doc}, ${source.loc}${quote}`;
+    return `[^${index + 1}] ${source.docId}: ${source.doc}, ${source.loc}${quote}`;
   });
   return listed.join('\n');
 }
@@ -71,8 +71,8 @@ export function checkPrompt(
   const where = quick ? (scope ? named : '') : places;
   const finding = '"finding" when they do not, or they differ between documents. Write it up: a one-line "title", '
     + `a "workstream" (one of ${WORKSTREAMS.join(' | ')}, or "" when unsure), `
-    + 'a "body" of one or two paragraphs with [n] markers, and "sources" citing each place that shows it '
-    + `(one place is enough when it shows in only one). Number each item’s markers from [1]. ${SENTENCE_CITATIONS}`;
+    + 'a "body" of one or two paragraphs with [^n] markers, and "sources" citing each place that shows it '
+    + `(one place is enough when it shows in only one). Number each item’s markers from [^1]. ${SENTENCE_CITATIONS}`;
   const more = '"more" when these documents do not settle it: none of them deals with it. '
     + 'Add "need": a few words describing the documents that would settle it.';
   // party scoping: with the deal's scope rule, each place also says which party its document is about
@@ -118,12 +118,14 @@ export function riskGroupsPrompt(rows: { id: string; text: string }[], titleWord
 
 /** the memo's write-up of one risk: what is asked of the model, in the words of the control file's limits */
 type RiskDefinitions = { high: string | null; medium: string | null; low: string | null };
-type RiskFinding = { title: string; workstream?: string; body: string[] };
+type RiskFinding = {
+  title: string; workstream?: string; body: CitedValue[];
+};
 export function riskWriteUpPrompt(
   rating: string | null, definitions: RiskDefinitions, findings: RiskFinding[], riskWords: number,
 ): string {
   const evidence = findings.map((f) => {
-    return `- ${f.title} (${f.workstream || 'no workstream'}): ${withoutMarks(f.body.join(' '))}`;
+    return `- ${f.title} (${f.workstream || 'no workstream'}): ${f.body.map(plainCited).join(' ')}`;
   });
   const rated = rating === 'High' ? definitions.high : rating === 'Medium' ? definitions.medium : definitions.low;
   return 'Write up this risk on the deal for a deal memo read by a managing director at an investment bank. '
@@ -208,14 +210,14 @@ export function priorResponses(earlier: PriorResponse[]): string {
   });
   const use = 'If one of them answers this question as it is asked, name it in "reused": it is put in the draft '
     + 'word for word, credited to whoever asked it. Earlier responses are named only by their ids. Do not '
-    + 'repeat or restate one in "text": write there only what the documents add, with [n] markers, or nothing. '
+    + 'repeat or restate one in "text": write there only what the documents add, with [^n] markers, or nothing. '
     + 'Use none that answers a different question, however alike the words.';
   return '\nResponses already given on this deal to questions that read like it:\n'
     + `${ID_ON_MARKERS}\n${asRecords(shown)}\n${use}`;
 }
 
-export function findingAbout(title: string, body: string[]): string {
-  const details = `Title: ${title}\n${body.join(' ')}`;
+export function findingAbout(title: string, body: string): string {
+  const details = `Title: ${title}\n${body}`;
   return `This is about the finding below.\n${asData(details)}`;
 }
 
@@ -237,9 +239,9 @@ export function reassessPrompt(title: string, body: string[], responses: string,
     + `${asData(details)}${sources}${responses ? findingResponsesPrompt(responses) : ''}`;
 }
 
-export function highlightsPrompt(open: { id: string; workstream: string; title: string; body: string[] }[]): string {
+export function highlightsPrompt(open: (RiskFinding & { id: string; workstream: string })[]): string {
   const evidence = open.map((f) => ({
-    id: f.id, text: `(${f.workstream}): ${f.title}. ${withoutMarks(f.body.join(' '))}`,
+    id: f.id, text: `(${f.workstream}): ${f.title}. ${f.body.map(plainCited).join(' ')}`,
   }));
   return `These are the open findings on a deal. ${ID_ON_MARKERS}\n${asRecords(evidence)}\n\n`
     + 'Write two short paragraphs for someone opening the deal: what matters most and why. '
@@ -325,7 +327,7 @@ export function spreadsheetLayoutPrompt(
 export function findingResponsesPrompt(lines: string): string {
   const heading = '\n\nResponses received on the questions asked about this finding:';
   const named = 'A response is not a document: refer to it as "response <id>", with the id its question is shown '
-    + 'by, and give it no [n] marker.';
+    + 'by, and give it no [^n] marker.';
   return `${heading} ${ID_ON_MARKERS}\n${lines}\nTake these into account. ${named}`;
 }
 

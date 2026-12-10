@@ -3,7 +3,7 @@
 // starts ends it with the stopped result and no model call, and a stop after it finished changes nothing and leaves
 // the next run working. Which actions are stoppable is checked against an inventory of the AI port's model paths. The
 // stop in the middle of a call is tested with each action's own fixtures.
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { CATALOG } from '../fixtures/catalogEntries';
 import { ACTIONS } from '../../src/app/actions/all';
 import { ApplyIssuesList, PreviewIssuesList } from '../../src/app/actions/issuesList';
@@ -12,7 +12,7 @@ import { ReadChecklistImport } from '../../src/app/actions/checklistRead';
 import { CheckAnswer } from '../../src/app/actions/checkAnswer';
 import { DealBrief } from '../../src/app/actions/dealBrief';
 import { PreviewUnresolved } from '../../src/app/actions/unresolved';
-import { sha256Bytes } from '../../src/domain/checklist';
+import { sha256 } from '../../src/domain/sha256';
 import { docIdFor } from '../../src/domain/documentId';
 import type { LineRead } from '../../src/domain/listRead';
 import { ok, type Result } from '../../src/domain/result';
@@ -20,6 +20,9 @@ import type { AiService } from '../../src/ports';
 import { largeDeal, make } from './dealKit';
 import { recoveryApp } from './recoveryKit';
 import { hungModel, inRequest } from './stopStandIn';
+import { processTimeout } from '../deadlines';
+
+vi.setConfig({ testTimeout: processTimeout });
 
 type Case = { run(): Promise<Result<unknown>>; model(replies: 'hung' | 'working'): { calls: number } };
 
@@ -38,7 +41,7 @@ async function dealCase(name: 'dealBrief' | 'addresses' | 'issuesList', answer: 
   const made = make();
   const dealId = await largeDeal(made);
   made.store.services.docs.attach = (async (_id: string, { name: file, bytes }: { name: string; bytes: Uint8Array }) =>
-    ok({ doc: file, docId: docIdFor(sha256Bytes(bytes)) })) as never;
+    ok({ doc: file, docId: docIdFor(sha256(bytes)) })) as never;
   const hung = hungModel();
   const built: Case = {
     run: () => action(made.store as never, dealId),

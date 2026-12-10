@@ -59,7 +59,7 @@ it('reports a classified upload loss to its first checklist consumer', async () 
   expect(prepared.got.map(({ rec }) => rec.docId)).toEqual([good.docId]);
   expect(prepared.files).toHaveLength(1);
   expect(docs.records('d1').find(({ docId }) => docId === bad.docId)?.failedSends)
-    .toMatchObject({ error: 'Could not read  pages\nInvalid format', tries: 1 });
+    .toMatchObject({ error: 'claude (standard): Could not read  pages\nInvalid format', tries: 1 });
 });
 
 it('keeps a previous upload failure out of an independent dispatch', async () => {
@@ -111,7 +111,7 @@ it('links a dropped comparison to its clean upload error', async () => {
   const [loss] = losses.get(sourceKey('d1', clean.docId)) ?? [];
   expect(loss?.kind === 'upload' && loss.reason).toBe(error);
   expect(docs.records('d1').find(({ docId }) => docId === clean.docId)?.failedSends)
-    .toMatchObject({ error: message, tries: 1 });
+    .toMatchObject({ error: `claude (standard): ${message}`, tries: 1 });
 });
 
 it('does not re-upload an excluded identity in later groups or tiers', async () => {
@@ -142,10 +142,10 @@ it('does not re-upload an excluded identity in later groups or tiers', async () 
     expect(reason).toMatchObject({ message, model: 'standard' });
   }
   const failed = () => docs.records('d1').find(({ docId }) => docId === bad.docId)?.failedSends;
-  expect(failed()).toMatchObject({ error: message, tries: 1 });
+  expect(failed()).toMatchObject({ error: `claude (standard): ${message}`, tries: 1 });
   await checklistRun.run(run(), () => prepare());
   expect(refusals).toHaveLength(2);
-  expect(failed()).toMatchObject({ error: message, tries: 2 });
+  expect(failed()).toMatchObject({ error: `claude (standard): ${message}`, tries: 2 });
 });
 
 it('reports the exact upload loss to narrow and wide owners without an empty evidence ask', async () => {

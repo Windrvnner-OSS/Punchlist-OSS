@@ -7,7 +7,7 @@ import { treeKit } from '../../src/backend/agentTreeKit';
 import type { nodeAi } from '../../src/backend/ai';
 import { composeBackend } from '../../src/backend/compose';
 import * as blacklines from '../../src/backend/blacklines';
-import { hashBytes } from '../../src/backend/documents';
+import { sha256 } from '../../src/domain/sha256';
 import { docsUnusable } from '../../src/backend/recordIds';
 import type { LinkRead } from '../../src/backend/familyLinks';
 import { reportCandidates } from '../../src/backend/reportsKit';
@@ -315,7 +315,7 @@ it('marks an older-only finding when the chosen current is read first', async ()
       if (prompt.includes(`Documents:\n${fresh.docId}:`)) return { issues: [], current: fresh.docId };
       return { issues: [{
         title: 'Substation timetable',
-        body: ['The substation delivery falls after energization. [1]'],
+        body: ['The substation delivery falls after energization. [^1]'],
         sources: [{ doc: previous.docId, page: 1, quote: 'after energization' }],
         pastOnly: true,
       }], current: fresh.docId };
@@ -402,7 +402,7 @@ it.each([{ copy: false }, { copy: true }])(closedDraftTest,
     const open = { ...first, summary: 'Initial agreement', stated: { version: { page: 1, quote: 'First draft' } } };
     const closed = {
       ...current, rel: `Restricted/${current.name}`, summary: 'Revised agreement',
-      hash: hashBytes(FA), size: FA.length,
+      hash: sha256(FA), size: FA.length,
       stated: { version: { page: 2, quote: 'Confidential execution draft' } },
       properties: { Title: 'Confidential financing terms' },
       created: Date.parse(at),

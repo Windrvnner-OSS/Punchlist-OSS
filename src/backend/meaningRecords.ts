@@ -1,4 +1,5 @@
-import { createHash } from 'node:crypto';
+import { chained } from '../domain/errors';
+import { sha256 } from '../domain/sha256';
 import { ingestMeaning, windowsFromUnits } from './meaningIngest';
 import { orderMeaning } from './meaningRanking';
 import { serialQueue, type MeaningSearch } from './meaningSearch';
@@ -26,7 +27,7 @@ async function rankRecordsInScope(
   if (!records.length) return new Map();
   // Edited text gets a new frame. Coverage can retire old frames without touching the document inventory.
   const frames = records.map(({ id, text }) => ({
-    id, text, frame: createHash('sha256').update(JSON.stringify([id, text])).digest('hex'),
+    id, text, frame: sha256(JSON.stringify([id, text])),
   }));
   const ids = frames.map(({ frame }) => frame);
   const unchanged = scope.indexed?.size === ids.length && ids.every((id) => scope.indexed?.has(id));
@@ -41,7 +42,8 @@ async function rankRecordsInScope(
   }
   const { result, status, missingModel } = await search.rank(name, query, ids);
   if (missingModel) return null;
-  if (!result.ok) throw new Error(result.error.message);
+  // biome-ignore lint/plugin: render-error allowance, area PR 11
+  if (!result.ok) throw chained(result.error.message, result.error);
   if (status?.unembedded) {
     delete scope.indexed;
     if (mustBeComplete) throw new Error('Some eligible questions could not be indexed for meaning search');

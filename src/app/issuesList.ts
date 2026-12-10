@@ -1,9 +1,10 @@
+import { plainCited } from '../domain/citedValue';
 import { WORKSTREAMS } from '../domain/model';
 import { fail, ok, rejected, type Result } from '../domain/result';
 import type { DocumentRef, IssuePoint } from '../ports';
 import { ImportIssuesList } from './commands/issuesList';
 import { issuesListDestinations, issuesListReviewPlan } from './issuesListJoins';
-import { sha256Bytes } from '../domain/checklist';
+import { sha256 } from '../domain/sha256';
 import { docIdFor } from '../domain/documentId';
 import { sameContent } from '../domain/versions';
 import { conflictFor } from './recordBuckets';
@@ -35,7 +36,7 @@ export async function previewIssuesSource(store: Store, dealId: string, source: 
   const opened = await openImportFile(store, source);
   if (!opened.ok) return opened;
   const { bytes, name } = opened.value;
-  const doc = { doc: name, docId: docIdFor(sha256Bytes(bytes)) };
+  const doc = { doc: name, docId: docIdFor(sha256(bytes)) };
   const read = await readPoints(store, dealId, doc, bytes);
   return read.ok ? ok({ ...read.value, file: opened.value }) : read;
 }
@@ -43,8 +44,8 @@ export async function previewIssuesSource(store: Store, dealId: string, source: 
 async function readPoints(store: Store, dealId: string, doc: DocumentRef, bytes?: Uint8Array) {
   const ai = store.services.ai;
   if (!ai.issuesList) return fail(rejected('Issues list reading is unavailable'));
-  const findings = dealFindings(store.get(), dealId).map(({ id, title, body }) => ({
-    id, title, text: body.join('\n\n'),
+  const findings = dealFindings(store.get(), dealId).map((finding) => ({
+    id: finding.id, title: finding.title, text: finding.body.map(plainCited).join('\n\n'),
   }));
   const read = await settled(() => ai.issuesList!({
     dealId, doc, findings, workstreams: WORKSTREAMS, ...(bytes ? { bytes } : {}),

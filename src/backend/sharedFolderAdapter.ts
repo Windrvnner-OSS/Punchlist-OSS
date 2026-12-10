@@ -1,8 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { chained, expected, isKind } from '../domain/errors';
 import { noted } from '../ports/errorNotes';
-import { errorChainTextWithModel } from '../domain/result';
-import { hashBytes } from './verifiedDocumentBytes';
+import { errorText } from '../domain/result';
+import { sha256 } from '../domain/sha256';
 import { bytePlacementPhase, needsWriterFlush, stoppedShortLength } from './publishedBytes';
 import type { nodeFolder } from './nodeFolder';
 import { parsePublishedName, publishedName, readSealedSave, sealSave, type SealedSave } from './sealedSave';
@@ -39,7 +39,7 @@ export function classifyPlacement(
 function combineErrors(context: string, first: unknown, second: unknown): Error {
   return first === undefined
     ? chained(context, second)
-    : chained(`${context} (${errorChainTextWithModel(second)})`, first);
+    : chained(`${context} (${errorText(second)})`, first);
 }
 
 function failedAttemptState(
@@ -337,7 +337,7 @@ export class SharedFolderAdapter {
     const saved = this.pending.get(id);
     if (saved?.status !== 'committed' || !this.ownsEffects(saved)) return null;
     if (!this.hasExactProof(saved.proof ?? saved.target, saved.sealed.bytes)) return null;
-    const claimId = hashBytes(Buffer.from(JSON.stringify([id, effect])));
+    const claimId = sha256(JSON.stringify([id, effect]));
     return sealSave('effect', saved.sealed.scope, claimId, [], Buffer.from(effect));
   }
 

@@ -1,6 +1,7 @@
 // @vitest-environment node
 // Previewing and applying an issues list are actions: the preview writes no operation, the apply reports what it did
 // (#1627).
+import { chained } from '../../src/domain/errors';
 import { describe, expect, it, vi } from 'vitest';
 import { NOT_IN_PREVIEW } from '../../src/app/actions/importParts';
 import { ApplyIssuesList, PreviewIssuesList } from '../../src/app/actions/issuesList';
@@ -8,13 +9,16 @@ import { CATALOG } from '../fixtures/catalogEntries';
 import { NOTHING_TO_IMPORT } from '../../src/app/commands/importQuestions';
 import { DeleteFinding } from '../../src/app/commands/findings';
 import { Undo } from '../../src/app/commands/undo';
-import { sha256Bytes } from '../../src/domain/checklist';
+import { sha256 } from '../../src/domain/sha256';
 import { docIdFor } from '../../src/domain/documentId';
 import type { Store } from '../../src/app/store';
 import { dealFindings } from '../../src/app/state';
 import { fail, notFound, ok, rejected, resultValue } from '../../src/domain/result';
 import type { AiService, DocumentService, IssuePoint } from '../../src/ports';
 import { freshStore, make, largeDeal, operations, refusal } from './dealKit';
+import { processTimeout } from '../deadlines';
+
+vi.setConfig({ testTimeout: processTimeout });
 
 const DOC = { docId: 'doc_sponsorlist14', doc: 'Sponsor issues list.txt' };
 const POINTS = 120;
@@ -45,7 +49,7 @@ async function listDeal(overrides: { issuesList?: AiService['issuesList'] } = {}
   const issuesList = vi.fn<NonNullable<AiService['issuesList']>>(overrides.issuesList ?? (async () => ok({ points })));
   made.store.services.ai.issuesList = issuesList;
   const attach = vi.fn<DocumentService['attach']>(async (_dealId, { name, bytes }) =>
-    ok({ doc: name, docId: docIdFor(sha256Bytes(bytes)) }));
+    ok({ doc: name, docId: docIdFor(sha256(bytes)) }));
   made.store.services.docs.attach = attach;
   made.store.services.docs.places = async (_dealId, id) =>
     ok(id === DOC.docId ? [{ name: DOC.doc, folder: '' }] : []);
@@ -96,7 +100,7 @@ describe('the issues list actions on a deal of 150 findings and a list of 120 po
     issuesList.mockClear();
     const applied = await ApplyIssuesList.run(store, { dealId, doc, points });
     expect(issuesList).not.toHaveBeenCalled();
-    if (!applied.ok) throw new Error(applied.error.message);
+    if (!applied.ok) throw chained(applied.error.message, applied.error);
     expect(applied.value).toMatchObject({ created: fresh, joined });
     expect(store.get().ops[applied.value.opId!]).toBeDefined();
     const made = dealFindings(store.get(), dealId).filter(({ id }) => !findingsBefore.has(id));
@@ -123,7 +127,7 @@ describe('the issues list actions on a deal of 150 findings and a list of 120 po
     const { store, dealId, points } = await listDeal();
     const before = dealFindings(store.get(), dealId).map(({ id, onLists }) => [id, onLists]);
     const applied = await ApplyIssuesList.run(store, { dealId, doc: DOC, points });
-    if (!applied.ok) throw new Error(applied.error.message);
+    if (!applied.ok) throw chained(applied.error.message, applied.error);
     expect(listed(store, dealId).length).toBeGreaterThan(0);
     expect(refusal(await store.dispatch(Undo, { opId: applied.value.opId! }))).toBeNull();
     expect(listed(store, dealId)).toEqual([]);
@@ -139,7 +143,7 @@ describe('the issues list actions on a deal of 150 findings and a list of 120 po
     expect(refusal(await store.dispatch(DeleteFinding, { dealId, findingId: repeated.finding }))).toBeNull();
     const findingsBefore = new Set(dealFindings(store.get(), dealId).map(({ id }) => id));
     const applied = await ApplyIssuesList.run(store, { dealId, doc, points });
-    if (!applied.ok) throw new Error(applied.error.message);
+    if (!applied.ok) throw chained(applied.error.message, applied.error);
     // the review's counts were made with the finding there; the apply's are what it wrote
     expect(applied.value).toMatchObject({ created: fresh + 1, joined: joined - 1 });
     const made = dealFindings(store.get(), dealId).filter(({ id }) => !findingsBefore.has(id));
@@ -154,7 +158,7 @@ describe('the issues list actions on a deal of 150 findings and a list of 120 po
     const { store, dealId, points } = await listDeal();
     const findingsBefore = new Set(dealFindings(store.get(), dealId).map(({ id }) => id));
     const applied = await ApplyIssuesList.run(store, { dealId, doc: DOC, points, separate: [0, 100] });
-    if (!applied.ok) throw new Error(applied.error.message);
+    if (!applied.ok) throw chained(applied.error.message, applied.error);
     const fresh = POINTS - REPEAT_EXISTING - REPEAT_EARLIER;
     expect(applied.value).toMatchObject({ created: fresh + 2, joined: REPEAT_EXISTING + REPEAT_EARLIER - 2 });
     const made = dealFindings(store.get(), dealId).filter(({ id }) => !findingsBefore.has(id));

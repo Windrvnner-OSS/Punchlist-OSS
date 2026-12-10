@@ -202,16 +202,6 @@ export function agentGlanceOutcome(reply: BatchResult, scoped?: Seen) {
   return { result: scoped?.kind ?? reply.kind, docs: where?.map(({ docId }) => docId) ?? [], where };
 }
 
-/** a finding as the checks see it; `closed`: a person closed it, and documents may bring that into question */
-export type Raised = { id: string; rev: number; title: string; body: string[]; sources: Source[]; closed?: true };
-/** the stored fields of a finding that a sweep reads (#1739) */
-export type FindingData = { id: string; title: string; body?: string[]; sources?: Source[]; status?: string };
-
-export function raisedView({ id, rev, title, body, sources, status }: FindingData & { rev: number }): Raised {
-  return {
-    id, rev, title, body: body ?? [], sources: sources ?? [], ...(status === 'closed' ? { closed: true } : {}),
-  };
-}
 function learnedFindingState(status: string | undefined, conflicts: number | undefined) {
   return (status ?? 'open') === 'open' || conflicts ? 'open' : 'closed';
 }
