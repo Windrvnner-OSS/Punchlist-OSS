@@ -4,7 +4,7 @@
 import { expect, it, vi } from 'vitest';
 import { ApplyIssuesList, PreviewIssuesList } from '../../src/app/actions/issuesList';
 import { currentStopSignal } from '../../src/backend/signInToken';
-import { sha256Bytes } from '../../src/domain/checklist';
+import { sha256 } from '../../src/domain/sha256';
 import { docIdFor } from '../../src/domain/documentId';
 import { ok, resultValue } from '../../src/domain/result';
 import { deferred } from '../fixtures/deferred';
@@ -19,7 +19,7 @@ async function listDeal(issuesList: () => Promise<unknown>) {
   const dealId = await largeDeal(made);
   made.store.services.ai.issuesList = issuesList as never;
   made.store.services.docs.attach = (async (_id: string, { name, bytes }: { name: string; bytes: Uint8Array }) =>
-    ok({ doc: name, docId: docIdFor(sha256Bytes(bytes)) })) as never;
+    ok({ doc: name, docId: docIdFor(sha256(bytes)) })) as never;
   return { ...made, dealId };
 }
 
