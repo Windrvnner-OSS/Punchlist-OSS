@@ -219,7 +219,8 @@ describe('a deal\'s Q&A log', () => {
     await store.dispatch(SetResponse, { dealId, questionId: question.id, response: 'Later app edit' });
     const undo = await store.dispatch(Undo, { opId: take.id });
     expect(store.get().questions[question.id].response).toBe('Later app edit');
-    expect(undo).toMatchObject({ ok: false, error: { message: expect.stringContaining(question.text) } });
+    // #560: the refusal names the changed question by its number.
+    expect(undo).toMatchObject({ ok: false, error: { message: expect.stringContaining(`“Q${question.n}”`) } });
   });
 
   it('re-reads after a competing app edit during the workbook save', async () => {

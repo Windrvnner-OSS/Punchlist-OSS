@@ -5,7 +5,8 @@ import { EditDeal } from '../../src/app/commands/deals';
 import { createCatalogSession } from '../../src/app/dispatchCatalog';
 import { resultValue } from '../../src/domain/result';
 import { actionData, checklistHost, generalId } from './hostedChecklistFixture';
-import { recoveryApp } from './recoveryKit';
+import { ELSEWHERE } from '../adapters/memRepo';
+import { failRecoveryWrite, recoveryApp } from './recoveryKit';
 
 type App = Awaited<ReturnType<typeof checklistHost>>;
 type Peer = App['peer'];
@@ -41,7 +42,9 @@ it('refuses the whole undo before writing when the list has changed since the im
   resultValue(await app.changeList());
   const before = app.snapshot();
   expect(await undo(app.peer, handles)).toMatchObject({ ok: false, error: {
-    code: 'rejected', message: 'The list has changed since, so nothing was undone', fix: expect.any(String),
+    code: 'rejected',
+    message: 'Not undone: “Import a checklist” still stands because the list changed since.',
+    fix: expect.any(String),
   } });
   expect(app.snapshot()).toEqual(before);
 });
@@ -52,11 +55,41 @@ it('refuses undo after a list edit from another PC without making a journal entr
   app.changeListElsewhere();
   const { shared, local } = app.snapshot();
   expect(await undo(app.peer, handles)).toMatchObject({ ok: false, error: {
-    code: 'rejected', message: 'The list has changed since, so nothing was undone',
+    code: 'rejected',
+    message: 'Not undone: “Import a checklist” still stands because the list changed since.',
   } });
   expect(app.saved.shared.files).toEqual(shared);
   expect(app.saved.local.files).toEqual(local);
   expect(Object.values(app.store.get().items).map((item) => item.off)).toEqual(Array(6).fill(false));
+});
+
+it('refuses to undo a concurrent identical list import without naming who made it', async () => {
+  const app = await checklistHost(1);
+  const handle = await importChecklist(app);
+  const list = app.store.get().firmList[generalId];
+  expect(app.repo.peer.edit('firmList', generalId, list, ELSEWHERE)).toBe('same');
+  const before = app.snapshot();
+  expect(await undo(app.peer, handle)).toMatchObject({ ok: false, error: {
+    code: 'rejected',
+    message: 'Not undone: “Import a checklist” still stands because the same list was also imported elsewhere.',
+  } });
+  expect(app.saved.shared.files).toEqual(before.shared);
+  expect(app.saved.local.files).toEqual(before.local);
+});
+
+it('reports an inverse write failure without claiming the checklist changed', async () => {
+  const app = await checklistHost(1);
+  const handle = await importChecklist(app);
+  const before = app.store.get().firmList;
+  const failure = 'Checklist storage temporarily unavailable';
+  const restore = failRecoveryWrite(app, ({ deletes }) =>
+    deletes?.some(({ kind }) => kind === 'firmList') === true, failure);
+  try {
+    expect(await undo(app.peer, handle)).toMatchObject({ ok: false, error: { message: failure } });
+    expect(app.store.get().firmList).toEqual(before);
+  } finally {
+    restore();
+  }
 });
 
 it('leaves the edited deal alone and reports exactly what was reverted elsewhere', async () => {
@@ -127,7 +160,8 @@ it('refuses an unknown undo handle without writing', async () => {
   const app = await checklistHost();
   const before = app.snapshot();
   expect(await undo(app.peer, 'op_none')).toMatchObject({ ok: false, error: {
-    code: 'rejected', message: 'Changed since, so not undone: the firm’s checklist',
+    code: 'rejected',
+    message: 'Not undone: “Import a checklist” still stands because the firm’s checklist changed since.',
   } });
   expect(app.snapshot()).toEqual(before);
 });
