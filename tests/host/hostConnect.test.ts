@@ -187,7 +187,7 @@ test('a missing folder, a non-folder or missing Office is refused without launch
   saveSharedFolder(localPath, shared);
   expect(await enabled({ ...install, soffice: () => null })).toMatchObject({
     ok: false,
-    error: { message: 'Install LibreOffice and check that any saved Punchlist folder can be opened.' },
+    error: { message: 'Install LibreOffice.' },
   });
   expect(spawn).not.toHaveBeenCalled();
   expect(opened.size).toBe(0);
