@@ -194,7 +194,7 @@ export function checklistSelectionHold(held: string[], departed: string[], hasRe
   if (!hasRecords && departed.length) return departed.join(' ');
 }
 
-/** #417: A narrow first placement can proceed on its own evidence, but not past a named loss. */
+/** #417: Let unrouted Standard placement use surviving own evidence that fits one ask unless a named input is lost. */
 export function canCompleteNarrowPlace(
   docs: readonly DocRecord[], unresolved: readonly UnresolvedEvidence[], named: readonly string[],
   width: number, routed?: ReadonlySet<string>,

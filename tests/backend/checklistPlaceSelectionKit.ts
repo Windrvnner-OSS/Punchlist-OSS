@@ -1,5 +1,5 @@
 import { expect } from 'vitest';
-import type { AiDocs } from '../../src/backend/ai';
+import type { AiDocs, AiOptions } from '../../src/backend/ai';
 import type { DocRecord } from '../../src/backend/documents';
 import { shownPath } from '../../src/backend/roomPath';
 import { checklistWriteEvents, license, permit, seedNamedWork, terms } from './checklistKnownLossKit';
@@ -16,6 +16,7 @@ type Placement = {
   records?: DocRecord[];
   width?: number;
   docs?: Partial<AiDocs>;
+  failures?: AiOptions['failures'];
   named?: readonly string[];
   events?: string[];
   placed?: () => void;
@@ -49,7 +50,7 @@ export async function runPlacement(options: Placement = {}) {
       records: () => records, attachedRoom: () => 'Attachments', wanted: wantedChecklistDocs(records),
       ...options.docs,
     }),
-    shared, width, installId: 'office',
+    shared, width, installId: 'office', failures: options.failures,
     checklist: () => ({ broad: [terms, permit], product: [], sector: [] }),
     agent: ({ prompt }) => {
       if (prompt.includes('This is turn 1 of')) {
