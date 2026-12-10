@@ -1,4 +1,6 @@
-import { CITATION_MARKER, markerPieces } from '../domain/cite';
+import { CITATION_MARKER, citedFromModel, markerPieces, renderCited } from '../domain/cite';
+import { plainCited } from '../domain/citedValue';
+import { overTarget } from '../domain/importExport';
 import type { Source } from '../domain/model';
 
 /**
@@ -36,7 +38,10 @@ export function withoutDraftCredits(
     return true;
   });
   const renumbered = markerPieces(text, reply.sources.length, true)
-    .map((piece) => (piece.ref === undefined ? piece.text : `[${renumber.get(piece.ref)}]`))
+    .map(({ text, ref }) => {
+      const next = ref === undefined ? undefined : renumber.get(ref);
+      return next === undefined ? text : renderCited([{ cite: next }]);
+    })
     .join('');
   return { text: renumbered, sources };
 }
@@ -53,4 +58,9 @@ function joinSentences(parts: string[], dropped: (part: number) => boolean): str
     out += parts[at] + (parts[at + 1] ?? '');
   }
   return out.trim();
+}
+
+/** Count plain cell characters without charging the text budget for attached draft citations (#2062). */
+export function draftOverTarget(text: string[], sourceCount: number): boolean {
+  return overTarget(plainCited(citedFromModel(text.join('\n\n'), sourceCount)));
 }
