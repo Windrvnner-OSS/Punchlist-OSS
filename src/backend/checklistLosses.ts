@@ -6,6 +6,7 @@ type UploadLoss = { kind: 'upload'; name: string; reason: unknown };
 export type SourceLoss = UploadLoss | { kind: 'live'; reason: string };
 type ComparisonLink = { name: string; clean: string };
 const comparisonLinks = Symbol('comparison upload links');
+const noOversizedErrors: ReadonlySet<Error> = new Set();
 const oversizedUnits = Symbol('oversized comparison units');
 const selectedSources = Symbol('complete selected document keys by row');
 const rowSources = Symbol('planned or sent document keys by row');
@@ -76,6 +77,10 @@ export function recordOversizedUnit(unit: Batch, error: Error, ledger: SourceLos
   addToSet(ledger[oversizedUnits] ??= new Map(), sourceKey(dealId, rec.docId), error);
 }
 
+export function oversizedChecklistErrors(ledger: SourceLossLedger, key: string): ReadonlySet<Error> {
+  return ledger[oversizedUnits]?.get(key) ?? noOversizedErrors;
+}
+
 export function recordRowSources(ledger: SourceLossLedger, records: Batch['recs'], rows: readonly { id: string }[]) {
   const byRow = ledger[rowSources] ??= new Map();
   for (const { dealId, rec } of records) {
@@ -89,13 +94,11 @@ export function oversizedNotices(
   losses: SourceLossLedger, dealId: string, itemId: string,
   read?: ReadonlySet<string>, standardSelection?: true,
 ) {
-  const refused = losses[oversizedUnits];
-  if (!refused) return [];
   const keys = standardSelection
     ? new Set([...selectedChecklistIds(losses, dealId, itemId)].map((id) => sourceKey(dealId, id)))
     : new Set(losses[rowSources]?.get(itemId));
   for (const id of read ?? []) keys.delete(sourceKey(dealId, id));
-  return [...new Set([...keys].flatMap((key) => [...refused.get(key) ?? []]))].map(causeOf);
+  return [...new Set([...keys].flatMap((key) => [...oversizedChecklistErrors(losses, key)]))].map(causeOf);
 }
 
 export function recordUploadLoss(ledger: SourceLossLedger, key: string, loss: UploadLoss): void {
