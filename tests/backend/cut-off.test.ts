@@ -4,6 +4,7 @@
 // here cuts every reply longer than `cap` characters, either flagged as a connector flags it (`code: 'cutoff'`, with the
 // text before the cut) or silently (the text before the cut, as if whole). Nothing cut short is shown or written, what came
 // back whole is kept, and the rest is asked again in smaller parts. Tested at deal scale.
+import { expectOk } from '../expectOk';
 import { SERVICE, control } from '../../src/control';
 import { describe, it, expect } from 'vitest';
 import { setup, doc, deal, finding, itemsIn, OK, Mem, val, type Call, nth, recordMatches } from './reviewKit';
@@ -502,7 +503,8 @@ describe('faults found in the first build', () => {
     const orig = s.svc.converse.bind(s.svc); let refused = 0;
     s.svc.converse = async (input) => { if (input.conversation) { refused++; throw tooLong('too long', 400); } return orig(input); };
     const second = await s.ai.answer({ dealId: 'd1', message: 'And under the term sheet?', history: [{ role: 'me', text: 'What margin applies under the credit agreement?' }, { role: 'ai', text: 'The margin is 2.25%. [1]' }], model: 'standard', thread: first.thread });
-    expect(second.ok).toBe(true); expect(refused).toBe(1);
+    expectOk(second);
+    expect(refused).toBe(1);
   });
 });
 

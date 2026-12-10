@@ -1,5 +1,7 @@
+import { expectOk } from '../expectOk';
+import type { Result } from '../../src/domain/result';
 import path from 'node:path';
-import { expect, vi } from 'vitest';
+import { vi } from 'vitest';
 import { nodeAi, type AiDocs, type AiOptions, type Checklist } from '../../src/backend/ai';
 import type { UsageRun as UsageEntry } from '../../src/ports/usage';
 import type { DocRecord } from '../../src/backend/documents';
@@ -299,9 +301,9 @@ export function searching(
   return fixture;
 }
 
-export function val<T>(result: { ok: boolean; value?: T }): T {
-  expect(result.ok).toBe(true);
-  return result.value as T;
+export function val<T>(result: Result<T>): T {
+  expectOk(result);
+  return result.value;
 }
 
 export const ask = (message: string, extra: object = {}) =>

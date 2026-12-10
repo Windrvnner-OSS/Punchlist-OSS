@@ -1,11 +1,16 @@
 // The journal entry that travels with a change says "succeeded" only once the line is written. A save that fails
 // or is cut off leaves it pending, for the next start to offer; one whose line is found written is marked succeeded.
+import { expectOk } from '../expectOk';
+import type { Result } from '../../src/domain/result';
 import { describe, it, expect } from 'vitest';
 import { memRepo, disk, refuse, Mem } from '../adapters/memRepo';
 import { noted } from '../../src/ports/errorNotes';
 
 let t = 0; const clock = () => new Date(Date.UTC(2026, 10, 17, 9, 0, 0, t++)).toISOString();
-const val = <T,>(r: { ok: boolean; value?: T }) => { expect(r.ok).toBe(true); return r.value as T; };
+const val = <T,>(r: Result<T>) => {
+  expectOk(r);
+  return r.value;
+};
 const pending = (id: string) => ({ writes: [{ kind: 'op' as const, id, data: { state: 'pending' }, expectedRev: null }] });
 /** a change to question `q` with its journal entry, as the Store sends one */
 const edit = (q: string, text: string, op: string, rev: number | null) => ({ writes: [{ kind: 'question' as const, id: q, data: { dealId: 'd1', text }, expectedRev: rev }, { kind: 'op' as const, id: op, data: { state: 'succeeded' }, expectedRev: 1 }], index: { dealId: 'd1', add: [{ kind: 'question' as const, id: q }] } });

@@ -2,6 +2,7 @@
 // A draft finds earlier responses with the chat agent's loop: a model that searches the deal's Q&A log with its own
 // query (#1571): what it is shown, what it may name, and what happens when the search cannot be completed. At the
 // scale of a real log.
+import { expectOk } from '../expectOk';
 import { describe, it, expect } from 'vitest';
 import {
   setup, earlierFinds, doc, val, deal, qid, namedUngiven, questionRowsIn, recordsIn, type Call,
@@ -176,7 +177,7 @@ describe('a draft asks a model to search the Q&A log for earlier responses', () 
     const then = (c: Call) => (c.prompt.includes('You searched Q&A')
       ? { text: rowsIn(c).join('\n') } : { tool: 'search', what: 'qa', query: 'lock-up' });
     const once = await run((c, n) => (n === 1 ? { text: 'None.' } : then(c)));
-    expect(once.r.ok).toBe(true);
+    expectOk(once.r);
     expect(once.s.calls.find(isDraft)!.prompt).toContain(qid(1));
     const always = await run(() => ({ text: 'None.' }));
     expect(always.r.ok).toBe(false);
@@ -273,7 +274,7 @@ describe('a draft asks a model to search the Q&A log for earlier responses', () 
     it('the first turn, which begins the conversation, and a later turn in it, are each asked again', async () => {
       for (const failed of [1, 2]) {
         const { s, r } = await drafted(failing(new Set([failed])));
-        expect(r.ok).toBe(true);
+        expectOk(r);
         expect(s.earlierCalls.length).toBeGreaterThan(2);
         expect(s.calls.find(isDraft)!.prompt).toContain(qid(1));
       }
@@ -308,7 +309,7 @@ describe('a draft asks a model to search the Q&A log for earlier responses', () 
       await deal(s.repo);
       const open = { n: 2, text: 'Is it open?', response: '', status: 'open' };
       await questions(s.repo, [answered(1, 'Which lock-up ratio applies?'), open]);
-      expect((await draftOf(s)).ok).toBe(true);
+      expectOk(await draftOf(s));
       const [first, , again] = s.earlierCalls;
       const block = first.prompt.match(fenced(NEW))?.[0];
       expect(block).toBeDefined();
@@ -321,7 +322,7 @@ describe('a draft asks a model to search the Q&A log for earlier responses', () 
     it('asks again a reply cut off, and fails only when it is cut off again', async () => {
       const cut = () => { throw cutOff('The reply was cut off.'); };
       const once = await drafted((c, n) => (n === 1 ? cut() : search(c)));
-      expect(once.r.ok).toBe(true);
+      expectOk(once.r);
       const always = await drafted(cut);
       expect(always.r.ok).toBe(false);
       expect(always.s.earlierCalls.length).toBeGreaterThan(1);
@@ -330,13 +331,13 @@ describe('a draft asks a model to search the Q&A log for earlier responses', () 
 
     it('asks again a reply with nothing in it', async () => {
       const { s, r } = await drafted((c, n) => (n === 1 ? '' : search(c)));
-      expect(r.ok).toBe(true);
+      expectOk(r);
       expect(s.calls.find(isDraft)!.prompt).toContain(qid(1));
     });
 
     it.each(['inline', 'hybrid', 'native'] as const)('drafts with the earlier response in %s mode', async (mode) => {
       const { s, r } = await drafted(search, { toolCalls: mode });
-      expect(r.ok).toBe(true);
+      expectOk(r);
       expect(s.calls.find(isDraft)!.prompt).toContain(qid(1));
     });
   });

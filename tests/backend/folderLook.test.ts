@@ -1,6 +1,8 @@
 // @vitest-environment node
 // Looking at an indexed deal's folders again: a listing compared with the last run's, at deal scale, and what a
 // folder that cannot be reached does (nothing).
+import { expectOk } from '../expectOk';
+import type { Result } from '../../src/domain/result';
 import { describe, it, expect, afterAll } from 'vitest';
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
 import { nodeDocuments, walk } from '../../src/backend/documents';
@@ -32,7 +34,10 @@ function pc(root: string, o: PcOptions = {}) {
   return { docs, indexed, shared };
 }
 const folder = (p: string) => ({ path: p, label: path.basename(p), files: 0, size: '', indexed: 0, reviewed: 0 });
-const val = <T,>(r: { ok: boolean; value?: T }) => { expect(r.ok).toBe(true); return r.value as T; };
+const val = <T,>(r: Result<T>) => {
+  expectOk(r);
+  return r.value;
+};
 const names = (docs: any) => (docs.records('d1') as { rel: string }[]).map((r) => r.rel).sort();
 
 /** Twenty facilities, five report types, and five years of quarterly reports. */

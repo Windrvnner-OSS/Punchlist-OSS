@@ -1,5 +1,6 @@
 // @vitest-environment node
 // Reassessment reads cited and agent-selected evidence, carrying the revision across batches.
+import { expectOk } from '../expectOk';
 import { describe, it, expect } from 'vitest';
 import { fixtureQuote, quoted } from './aiKit';
 import { reassessPrompt } from '../../src/backend/fencedPrompts';
@@ -124,7 +125,7 @@ describe('a reassessment picks nothing by shared words', () => {
     expect(s.calls.map(attachedNames)).toEqual([
       [own[0].name, own[1].name], [own[2].name, own[3].name], [own[4].name],
     ]);
-    expect(result.ok).toBe(true);
+    expectOk(result);
   });
 
   it('fences the finding and its carried evidence in every reassessment batch', async () => {
@@ -181,7 +182,7 @@ describe('a reassessment picks nothing by shared words', () => {
     expect(s.calls.map(attachedNames)).toEqual(
       Array.from({ length: 6 }, (_, index) => names.slice(index * 8, (index + 1) * 8)),
     );
-    expect(result.ok).toBe(true);
+    expectOk(result);
   });
 
   it('rejects a never-sent citation on a later batch and retries with the same evidence', async () => {
@@ -264,7 +265,7 @@ describe('a reassessment picks nothing by shared words', () => {
     });
     const result = await s.run();
     expect(s.calls.map(attachedNames)).toEqual([[NOTICE.name], [CREDIT.name, blackline.name]]);
-    expect(result.ok).toBe(true);
+    expectOk(result);
   });
 
   it('fails a refused blackline pair without retrying either document alone', async () => {
