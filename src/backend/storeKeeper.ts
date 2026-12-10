@@ -19,6 +19,7 @@ import { noted } from '../ports/errorNotes';
 import { confirmSourceGroups } from './presentSources';
 import { MissingSourceRead, type PresenceCheck } from './presence';
 import { whenSettled } from '../domain/errors';
+import { errorText } from '../domain/result';
 
 const DEFAULT_LIMIT = control.limits.storedFiles;
 const OURS = /^(doc_[0-9a-f]{24})__/;
@@ -168,7 +169,7 @@ export class StoreKeeper {
       requireRunningChecklist();
       const result = await this.upload(storeName(doc.docId, doc.name), bytes, model);
       if (!result.ok) {
-        doc.sent?.({ ok: false, error: (result.error as Error).message });
+        doc.sent?.({ ok: false, error: errorText(result.error) });
         if (!onFailure) throw result.error;
         onFailure(doc, result.error);
         continue;
