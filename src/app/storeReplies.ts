@@ -23,6 +23,8 @@ export type WaitingReply = {
 
 type ReplyHooks = {
   waiting: Map<string, WaitingReply>;
+  stopped: ReadonlyMap<string, Pick<WaitingReply, 'last'>>;
+  retryStopped: (id: string) => void;
   attempt: (reply: WaitingReply) => Promise<Result<unknown>>;
   hold: (id: string, reply: WaitingReply, error: Failure) => Promise<void>;
   end: (id: string) => void;
@@ -36,10 +38,13 @@ function countsInRound(reply: WaitingReply, dueBy: number, open: boolean, blocke
   return (open && !blocked) || reply.due <= dueBy;
 }
 
+type ForcedReplyRound = 'reconnect' | 'retryNow';
+
 export class ReplyRound {
   private timer: (() => void) | null = null;
   private busy = false;
   private soon = false;
+  private afterRound?: ForcedReplyRound;
 
   constructor(private readonly store: Store, private readonly hooks: ReplyHooks) {}
 
@@ -70,35 +75,72 @@ export class ReplyRound {
       return this.run();
     }, true);
   }
+  retryNow(): Promise<void> {
+    return this.run(true, 'retryNow');
+  }
+
+  folderAvailable(reconnected: boolean) {
+    if (reconnected) {
+      this.store.track(this.run(true, 'reconnect'));
+      return;
+    }
+    this.requeueStoppedReplies('reconnect');
+    if (this.hooks.waiting.size) this.store.track(this.run(true));
+  }
+
+  // #22: Held replies still need a version choice. A probe only requeues replies stopped by the outage.
+  private requeueStoppedReplies(reason: ForcedReplyRound) {
+    for (const [requestId, reply] of this.hooks.stopped) {
+      const shouldRetry = reason === 'retryNow' ? reply.last !== 'rejected' : reply.last === 'unreachable';
+      if (shouldRetry) this.hooks.retryStopped(requestId);
+    }
+  }
+
   /**
    * Try due replies in order, or try them all after reconnecting or Retry Now. A folder refusal sends that reply
    * to the back and counts a try for the other due replies without writing them. A successful write opens the round
    * to every waiting reply.
    */
-  async run(all = false): Promise<void> {
+  async run(all = false, forced?: ForcedReplyRound): Promise<void> {
     if (this.store.quiescing) return;
     if (this.busy) {
-      if (all) this.soon = true;
+      this.queueNextRound(all, forced);
       return;
     }
     this.busy = true;
     this.soon = false;
+    this.afterRound = undefined;
     this.cancelReplyTimer();
+    let blocked = false;
     try {
-      const counted = await this.runReplyRound(all);
-      if (!this.store.quiescing) this.scheduleCountedReplies(counted);
+      if (forced) this.requeueStoppedReplies(forced);
+      const outcome = await this.runReplyRound(all);
+      blocked = outcome.blocked;
+      if (!this.store.quiescing) this.scheduleCountedReplies(outcome.counted);
     } finally {
       this.busy = false;
       // #1739: In-flight attempts finish before these replies can be left for the next host.
       if (this.store.quiescing) this.deferWaitingReplies();
     }
     if (this.store.quiescing) return;
+    // #22: Requeue after accounting, including replies that just exhausted their tries.
+    if (this.afterRound) return this.run(true, this.afterRound);
     if (!this.hooks.waiting.size) return;
-    if (this.soon) return this.run(true);
+    // #22: A probe overlapping a refused write does not bypass that round’s backoff.
+    if (this.soon && !blocked) return this.run(true);
     this.schedule();
   }
 
-  private async runReplyRound(all: boolean): Promise<string[]> {
+  // #22: Retry Now already requeues every stopped reply that a reconnect would requeue.
+  private queueNextRound(all: boolean, forced?: ForcedReplyRound) {
+    if (forced) {
+      if (this.afterRound !== 'retryNow') this.afterRound = forced;
+    } else if (all) {
+      this.soon = true;
+    }
+  }
+
+  private async runReplyRound(all: boolean) {
     // Replies due within a moment share this round.
     const dueBy = this.store.now() + this.store.replyWait.first / 5;
     const counted: string[] = [];
@@ -114,7 +156,7 @@ export class ReplyRound {
       if (outcome === 'written') open = true;
       if (outcome === 'blocked') blocked = true;
     }
-    return counted;
+    return { counted, blocked };
   }
 
   private async retryWaitingReply(requestId: string, reply: WaitingReply) {
