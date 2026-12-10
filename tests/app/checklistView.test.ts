@@ -135,3 +135,12 @@ it('keeps section names containing pipes distinct from section and subsection pa
   expect(rows.length).toBeGreaterThan(2000);
   expect(rows.filter(({ id }) => ids.includes(id)).map(({ id }) => id)).toEqual(ids);
 });
+
+it('keeps first-list order when different layers share a display name', () => {
+  const state = checklistDeal();
+  state.items[stale.id].from = [{ layer: 'product', value: 'General' }];
+  state.items[offUnseen.id].from = [{ layer: 'sector', value: 'Infrastructure' }];
+  const checklist = checklistRows(state, deal.id);
+  const rows = listedChecklistRows(state, checklist, [...checklist.active, ...checklist.offRows]);
+  expect(rows.slice(0, 3).map(({ id }) => id)).toEqual([stale.id, offUnseen.id, added.id]);
+});
