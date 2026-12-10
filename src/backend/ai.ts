@@ -77,7 +77,7 @@ import { usageRecorder, usageWhenOn } from './usageRecorder';
 import {
   extendPreparation, modelRequestPresence, preparedHandles, preparedPresent, presentSources,
   prepareSources, sourceKey, SOURCE_GONE, unopenedSources, type Preparation,
-  type ConfirmPresent,
+  type ConfirmPresent, type SourceRef,
 } from './presentSources';
 import { preparedImpact, presentDescriptionIds } from './presentArrivals';
 import { acceptChecklistSources, memoWithPresentSources, presentCitations } from './presentCitations';
@@ -175,7 +175,9 @@ import {
   checklistLossesForContext,
 } from './checklistRunState';
 import { oversizedNotices, uploadNotices, type SourceLossLedger } from './checklistLosses';
-import { checklistDispatchSnapshot, dispatchChecklistRows, type ChecklistDispatchSnapshot } from './checklistDispatch';
+import {
+  checklistDispatchSnapshot, checklistReplyNotices, dispatchChecklistRows, type ChecklistDispatchSnapshot,
+} from './checklistDispatch';
 import { createListedSend } from './listedSend';
 import type {
   DealDoc, FittedAnswer, FolderFound, Looked, Unusable,
@@ -225,7 +227,7 @@ import {
   type LookDocuments, type Seen,
 } from './ownReads';
 import {
-  optionalChecklistRead, requiredChecklistRead, type ChecklistReadPolicy, type ChosenRecords,
+  narrowChecklistPlace, optionalChecklistRead, requiredChecklistRead, type ChecklistReadPolicy, type ChosenRecords,
 } from './checklistReadPolicy';
 import { awayReason, closedWhy } from './checkAway';
 import { PunchlistFolderFault, punchlistJournal } from './punchlistFolderFault';
@@ -2686,8 +2688,11 @@ export function nodeAi(o: AiOptions) {
         const how = { model, quick, scope, fix, unusable, ...answer };
         if (!snapshot) return checkRowsAgainstSources(items, [], () => [], how);
         const { current: dispatched, carried: carriedAtDispatch } = snapshot;
-        const survived = await survivingChecklistSources(
-          checklistSources(dispatched, [...carriedAtDispatch.values()].flat()), preparation);
+        const shown = checklistSources(dispatched, [...carriedAtDispatch.values()].flat());
+        const surviveFrom = replyPolicy.recordReplyLossNotices ? [...shown, ...snapshot.prerequisites] : shown;
+        const survived = await survivingChecklistSources(surviveFrom, preparation);
+        checklistReplyNotices(
+          { items, planned, carried: carriedAtDispatch, preparation, ledger }, snapshot, survived, replyPolicy);
         const current = dispatched.filter((doc) => survived.includes(doc));
         const blocked = heldChecklistSources(
           items, [...using], current, preparation, replyPolicy.onReplyLoss === 'legacy-group');
@@ -2699,7 +2704,7 @@ export function nodeAi(o: AiOptions) {
     });
   }
 
-  function survivingChecklistSources(present: Sent[], preparation: Preparation) {
+  function survivingChecklistSources(present: SourceRef[], preparation: Preparation) {
     return presentSources(o.docs.confirmPresent, present, (doc, reason) => {
       preparation.missing.set(sourceKey(doc.dealId, doc.rec.docId), reason);
       missingSource(doc, reason);
@@ -4187,7 +4192,7 @@ export function nodeAi(o: AiOptions) {
       gap: recordAgentGap,
       select: (it, ids) => requiredCheckIds(ids).length || named.get(it.id)?.length
         ? ownEvidence(it, ids) : candidates(ids, it),
-      settle: (items, selected) => settleOwn(items, selected, true, optionalChecklistRead, undefined, widePlacePolicy),
+      settle: (items, selected) => settleOwn(items, selected, true, narrowChecklistPlace, undefined, widePlacePolicy),
     });
     /**
      * items with no documents to start from, put to the agent a few at a time: runs go together, up to

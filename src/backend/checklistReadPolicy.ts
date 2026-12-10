@@ -4,6 +4,7 @@ export type ChosenRecords = ReadonlyMap<string, readonly DocRecord[]>;
 
 export type ChecklistAttemptPolicy = {
   holdBeforeAsk: boolean;
+  recordReplyLossNotices?: true;
   onReplyLoss: 'legacy-group' | 'legacy-empty';
 };
 export type ChecklistReadPolicy = {
@@ -17,4 +18,9 @@ export const requiredChecklistRead: ChecklistReadPolicy = {
 };
 export const optionalChecklistRead: ChecklistReadPolicy = {
   attempt: { holdBeforeAsk: false, onReplyLoss: 'legacy-empty' }, continueChosen: false, requireComplete: false,
+};
+
+export const narrowChecklistPlace: ChecklistReadPolicy = {
+  ...optionalChecklistRead,
+  attempt: { ...optionalChecklistRead.attempt, recordReplyLossNotices: true },
 };

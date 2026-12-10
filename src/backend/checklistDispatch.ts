@@ -4,7 +4,7 @@ import type { Sent } from './agentKit';
 import type { ChecklistAttemptPolicy } from './checklistReadPolicy';
 import type { Checked, Seen } from './ownReads';
 import { linkComparisonUploadLoss, recordLiveLoss, uploadNotice, type SourceLossLedger } from './checklistLosses';
-import { keyOf, preparedPresent, SOURCE_GONE, sourceKey, type Preparation } from './presentSources';
+import { keyOf, preparedPresent, SOURCE_GONE, sourceKey, type Preparation, type SourceRef } from './presentSources';
 
 /** #417: A dependent notice points to the failed clean upload without recording a second upload failure. */
 function linkDroppedComparisons(preparation: Preparation, ledger: SourceLossLedger): void {
@@ -20,6 +20,8 @@ function linkDroppedComparisons(preparation: Preparation, ledger: SourceLossLedg
 
 export type ChecklistDispatchSnapshot = {
   current: readonly Sent[];
+  dispatchedKeys: ReadonlySet<string>;
+  prerequisites: readonly SourceRef[];
   carried: ReadonlyMap<string, readonly Sent[]>;
 };
 
@@ -30,10 +32,42 @@ export function checklistDispatchSnapshot(
 ): ChecklistDispatchSnapshot {
   const shown = ({ dealId, rec }: Sent) => preparedPresent(preparation, dealId, rec.docId)
     && !preparation.checklistMissing?.has(sourceKey(dealId, rec.docId));
-  return {
-    current: current.filter(shown),
-    carried: new Map(items.map(({ id }) => [id, (carried.get(id) ?? []).filter(shown)])),
-  };
+  const shownCurrent = current.filter(shown);
+  const shownCarry = new Map(items.map(({ id }) => [id, (carried.get(id) ?? []).filter(shown)]));
+  const dispatchedKeys = new Set([...shownCurrent, ...[...shownCarry.values()].flat()].map(keyOf));
+  const prerequisites = shownPrerequisites(preparation, dispatchedKeys);
+  for (const source of prerequisites) dispatchedKeys.add(keyOf(source));
+  return { current: shownCurrent, carried: shownCarry, dispatchedKeys, prerequisites };
+}
+
+/** #417: Keep the clean prerequisite only when its comparison survived dispatch. */
+function shownPrerequisites(preparation: Preparation, shown: ReadonlySet<string>): SourceRef[] {
+  return preparation.sources.flatMap((doc) => {
+    const { dealId, requires } = doc;
+    if (!requires || !shown.has(keyOf(doc)) || !preparedPresent(preparation, dealId, requires.docId)) return [];
+    return [{ dealId, rec: { docId: requires.docId } }];
+  });
+}
+
+export function recordChecklistReplyNotices(
+  ledger: SourceLossLedger, lost: ReadonlySet<string>, reasons: ReadonlyMap<string, string>,
+  selectedKeys: ReadonlySet<string>,
+): void {
+  for (const key of lost) {
+    const reason = reasons.get(key);
+    if (reason !== undefined && selectedKeys.has(key)) recordLiveLoss(ledger, key, reason);
+  }
+}
+
+export function checklistReplyNotices(
+  input: ChecklistChoices & { ledger: SourceLossLedger }, snapshot: ChecklistDispatchSnapshot,
+  surviving: readonly SourceRef[], attempt: ChecklistAttemptPolicy,
+): void {
+  if (!attempt.recordReplyLossNotices) return;
+  const live = new Set(surviving.map(keyOf));
+  const lost = new Set([...snapshot.dispatchedKeys].filter((key) => !live.has(key)));
+  const selected = new Set([...checklistChoices(input).values()].flatMap((keys) => [...keys]));
+  recordChecklistReplyNotices(input.ledger, lost, input.preparation.missing, selected);
 }
 
 export type DispatchChecklistInput = {
@@ -47,7 +81,9 @@ export type DispatchChecklistInput = {
   ask: (items: ChecklistItem[], using: readonly Sent[], attempt: ChecklistAttemptPolicy) => Promise<Checked>;
 };
 
-function checklistChoices({ items, planned, carried, preparation }: DispatchChecklistInput) {
+type ChecklistChoices = Pick<DispatchChecklistInput, 'items' | 'planned' | 'carried' | 'preparation'>;
+
+function checklistChoices({ items, planned, carried, preparation }: ChecklistChoices) {
   return new Map(items.map(({ id }) => [id, new Set(preparation.sources.flatMap((doc) => {
     if (!planned.get(id)?.has(doc.rec.docId) && !carried?.get(id)?.some((source) => keyOf(source) === keyOf(doc))) {
       return [];

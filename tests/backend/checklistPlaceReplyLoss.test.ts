@@ -50,7 +50,7 @@ it.each(['attachment', 'optional'])('keeps surviving Standard support after in-f
       result: 'ok', docs: [survivor.docId], where: [{ docId: survivor.docId }],
     });
     expect(line?.where).toHaveLength(1);
-    expect(line?.why ?? '').not.toContain(reason);
+    expect((line?.why ?? '').split(reason)).toHaveLength(2);
   } finally {
     await check.ai.close();
   }

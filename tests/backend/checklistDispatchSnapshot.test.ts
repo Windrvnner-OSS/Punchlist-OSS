@@ -89,4 +89,5 @@ it('omits an excluded prerequisite and its unshown comparison from current and c
   );
   expect(snapshot.current).toEqual([survivor]);
   expect(snapshot.carried.get('terms')).toEqual([survivor]);
+  expect(snapshot.dispatchedKeys).toEqual(new Set([keyOf(survivor)]));
 });
