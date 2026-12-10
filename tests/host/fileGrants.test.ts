@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { describe, expect, test } from 'vitest';
 import { resultValue } from '../../src/domain/result';
 import { createFileGrants, type FileStageReply } from '../../src/host/fileGrants';
@@ -122,4 +123,24 @@ describe('file grants', () => {
     const file = resultValue(grants.take(grant));
     expect([...new Uint8Array(await file.arrayBuffer())]).toEqual([1, 2, 3, 4]);
   });
+});
+
+test('hashes all 256 staged chunks in order, including a short final chunk', () => {
+  const grants = createFileGrants();
+  const expected = createHash('sha256');
+  const name = 'room.pdf';
+  let offset = 0;
+  for (let index = 0; index < 255; index++) {
+    const bytes = Uint8Array.of(index, index ^ 255, 0);
+    expected.update(bytes);
+    const staged = resultValue(grants.stage({ name, bytes, offset, last: false }));
+    offset += bytes.length;
+    expect(staged).toEqual({ received: offset });
+  }
+  const bytes = Uint8Array.of(255);
+  expected.update(bytes);
+  const file = resultValue(grants.take(fileGrant(resultValue(grants.stage({ name, bytes, offset })))));
+  const digest = expected.digest('hex');
+  expect(file.contentHash).toBe(digest);
+  expect(file.contentHash).toBe(digest);
 });

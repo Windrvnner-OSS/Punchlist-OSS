@@ -4,7 +4,7 @@ import { fail, ok, rejected, type Result } from '../domain/result';
 import type { DocumentRef, IssuePoint } from '../ports';
 import { ImportIssuesList } from './commands/issuesList';
 import { issuesListDestinations, issuesListReviewPlan } from './issuesListJoins';
-import { sha256Bytes } from '../domain/checklist';
+import { sha256 } from '../domain/sha256';
 import { docIdFor } from '../domain/documentId';
 import { sameContent } from '../domain/versions';
 import { conflictFor } from './recordBuckets';
@@ -36,7 +36,7 @@ export async function previewIssuesSource(store: Store, dealId: string, source: 
   const opened = await openImportFile(store, source);
   if (!opened.ok) return opened;
   const { bytes, name } = opened.value;
-  const doc = { doc: name, docId: docIdFor(sha256Bytes(bytes)) };
+  const doc = { doc: name, docId: docIdFor(sha256(bytes)) };
   const read = await readPoints(store, dealId, doc, bytes);
   return read.ok ? ok({ ...read.value, file: opened.value }) : read;
 }

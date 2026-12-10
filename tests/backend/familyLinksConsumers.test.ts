@@ -6,7 +6,7 @@ import { treeKit } from '../../src/backend/agentTreeKit';
 import type { nodeAi } from '../../src/backend/ai';
 import { composeBackend } from '../../src/backend/compose';
 import * as blacklines from '../../src/backend/blacklines';
-import { hashBytes } from '../../src/backend/documents';
+import { sha256 } from '../../src/domain/sha256';
 import { docsUnusable } from '../../src/backend/recordIds';
 import type { LinkRead } from '../../src/backend/familyLinks';
 import { reportCandidates } from '../../src/backend/reportsKit';
@@ -401,7 +401,7 @@ it.each([{ copy: false }, { copy: true }])(closedDraftTest,
     const open = { ...first, summary: 'Initial agreement', stated: { version: { page: 1, quote: 'First draft' } } };
     const closed = {
       ...current, rel: `Restricted/${current.name}`, summary: 'Revised agreement',
-      hash: hashBytes(FA), size: FA.length,
+      hash: sha256(FA), size: FA.length,
       stated: { version: { page: 2, quote: 'Confidential execution draft' } },
       properties: { Title: 'Confidential financing terms' },
       created: Date.parse(at),
