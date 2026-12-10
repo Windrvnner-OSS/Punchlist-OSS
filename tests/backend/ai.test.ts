@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { markedAgainst } from './comparisonFixture';
 import { MemoryFailures } from '../adapters/failures';
 import { expectFencedEvidence, fenced, fencedPattern } from './fence';
 import {
@@ -279,7 +280,7 @@ describe('answers', () => {
     expect(readOrder(s.calls[0])).toEqual(['vdr/Annex A.pdf']);   // equal scores: by path, so A has the page of one
   });
   it("reads a blackline with its clean draft, says which is which, and marks what is cited from the blackline as the model's reading", async () => {
-    const BL = doc(71, 'Credit Agreement (blackline).pdf', { pages: 30 });
+    const BL = doc(71, 'Credit Agreement (blackline).pdf', { pages: 30, relations: markedAgainst(FA) });
     const s = setup(() => ({ text: 'ok', sources: [] }), { d1: [FA, BL] }, {
       turn: (c) => ({
         text: 'It moved to 1.20x. [1] The draft says 1.20x. [2]',
@@ -300,22 +301,10 @@ describe('answers', () => {
     const sees = setup(() => ({ text: 'ok', sources: [] }), { d1: [FA, BL] }, { blackline: 'B' });
     val(await sees.ai.answer(ask('What changed?', { attachments: [{ doc: BL.name, docId: BL.docId }] }))); expect(sees.turns[0].prompt).toContain('Struck-through words are deleted and colored words are inserted.');
   });
-  it('leaves out a blackline whose clean draft is not clear', async () => {
-    const PAIRED = doc(72, 'Side letter blackline.pdf', { summary: 'Side letter step-in changes.' });
-    const UNCLEAR = doc(73, 'Lease redline.pdf', { summary: 'Lease step-in changes.' });
-    const L1 = doc(76, 'Lease.pdf');
-    const L2 = doc(77, 'Lease.docx');
-    const recs = { d1: [SIDE, PAIRED, UNCLEAR, L1, L2] };
-    const s = searching(() => ({ text: 'ok', sources: [] }), 'step-in blacklines', recs);
-    val(await s.ai.answer(ask('What step-in changes do the blacklines make?')));
-    // the side letter's is read with it; the lease has two possible clean drafts beside it
-    expect(sentNames(s.calls[0])).toEqual(['Side letter blackline.pdf', 'Side letter.pdf']);
-    const PEER = doc(75, 'Peer comparison.pdf', { summary: 'Step-in terms of peer projects.' });
-    const r = searching(() => ({ text: 'ok', sources: [] }), 'step-in peers', { d1: [PEER] });
-    val(await r.ai.answer(ask('What step-in terms do peers have?'))); expect(sentNames(r.calls[0])).toEqual(['Peer comparison.pdf']);      // a report named "comparison" is no blackline: it is read
-  });
   it('reads a standalone blackline on its own without treating it as the clean draft', async () => {
-    const comparison = doc(78, 'Lease redline.pdf', { summary: 'Lease step-in changes.' });
+    const comparison = doc(78, 'Lease redline.pdf', {
+      summary: 'Lease step-in changes.', relations: markedAgainst(),
+    });
     const s = searching(() => ({ text: 'No confirmed changes.', sources: [] }), 'lease redline step-in',
       { d1: [comparison] });
     val(await s.ai.answer(ask('What step-in changes does the lease redline show?')));
@@ -325,8 +314,11 @@ describe('answers', () => {
   });
 
   it('names missing evidence when the paired clean draft is unavailable to a document search', async () => {
-    const comparison = doc(78, 'Lease redline.pdf', { summary: 'Lease step-in changes.' });
+    const comparison = doc(78, 'Lease redline.pdf', {
+      summary: 'Lease step-in changes.', relations: markedAgainst(),
+    });
     const clean = doc(79, 'Lease.pdf');
+    comparison.relations = markedAgainst(clean);
     const records = { d1: [comparison, clean] };
     const wanted: AiDocs['wanted'] = async (_deal, ids) => ids.includes(comparison.docId)
       ? [{ docId: comparison.docId, name: comparison.name, read: () => new Uint8Array() }] : [];
@@ -1349,7 +1341,9 @@ describe('drafts, reassessments, the brief, the import layout and whether an ans
     'a draft or a reassessment resting only on a blackline ' +
     'not shown to be against this deal’s draft is not offered';
   it(title, async () => {
-    const BLU = doc(88, 'Credit Agreement (blackline).pdf', { summary: 'Lock-up ratio changes.' });
+    const BLU = doc(88, 'Credit Agreement (blackline).pdf', {
+      summary: 'Lock-up ratio changes.', relations: markedAgainst(FA),
+    });
     const only = setup(
       (c) => ({ status: 'found', text: 'It is 1.10x. [1]', sources: [{ doc: tag(c, BLU), page: 2 }] }),
       { d1: [FA, BLU] },
@@ -2354,7 +2348,10 @@ describe('the first pass', () => {
   });
 
   it('an item a blackline alone supports is never settled; with its clean draft cited too, it is', async () => {
-    const BL = doc(74, 'Credit Agreement (blackline).pdf', { pages: 30, summary: 'The lock-up ratio agreed, as changed.' }); const one = { broad: [{ id: 'k1', text: 'The lock-up ratio is agreed' }], product: [], sector: [] };
+    const BL = doc(74, 'Credit Agreement (blackline).pdf', {
+      pages: 30, summary: 'The lock-up ratio agreed, as changed.', relations: markedAgainst(FA),
+    });
+    const one = { broad: [{ id: 'k1', text: 'The lock-up ratio is agreed' }], product: [], sector: [] };
     const run = async (cite: (c: Call) => object[]) => { const s = setup((c) => ({ items: itemsIn(c).map((it) => ({ id: it.tag, ...(c.prompt.includes('Add "where"') ? { result: 'ok', where: cite(c) } : { result: 'ok' }) })) }), { d1: [FA, BL] }, { checklist: () => one }); await deal(s.repo); return { r: val(await s.ai.firstPass('d1')), s }; };
     const only = await run((c) => [{ doc: tag(c, BL), page: 2 }]);
     expect(only.s.calls.every((c) => sentNames(c).includes(BL.name) && sentNames(c).includes(FA.name))).toBe(true); expect(only.r).toEqual({ written: [], gaps: [{ title: 'The lock-up ratio is agreed' }], unsettled: [], marked: [] });
@@ -2363,7 +2360,9 @@ describe('the first pass', () => {
   });
   it('a blackline not shown to be against this deal’s draft never settles an item or raises a finding by itself; ' +
     'beside one of this deal’s own documents it may', async () => {
-    const PRE = doc(81, 'Credit Agreement (blackline).pdf', { pages: 40, summary: 'The lock-up ratio changes.' });
+    const PRE = doc(81, 'Credit Agreement (blackline).pdf', {
+      pages: 40, summary: 'The lock-up ratio changes.', relations: markedAgainst(FA),
+    });
     const one = { broad: [{ id: 'k1', text: 'The lock-up ratio is agreed' }], product: [], sector: [] };
     const run = async (answer: (c: Call) => object) => { const s = setup((c) => ({ items: itemsIn(c).map((it) => ({ id: it.tag, ...answer(c) })) }), { d1: [FA, PRE] }, { checklist: () => one }); await deal(s.repo); return { r: val(await s.ai.firstPass('d1')), s }; };
     const ok = (cite: (c: Call) => object[]) => (c: Call) => (c.prompt.includes('Add "where"') ? { result: 'ok', where: cite(c) } : { result: 'ok' });
@@ -2384,6 +2383,9 @@ describe('the first pass', () => {
     const LT = doc(85, 'LTSA.pdf');
     const BETA = doc(86, 'Coho LTSA.pdf');
     const OTHER = doc(87, 'LTSA Redline to Coho LTSA.pdf', { pages: 30 });
+    NEW.relations = { same: [OLD.docId], reason: 'Revision' };
+    OWN.relations = markedAgainst(NEW, OLD);
+    OTHER.relations = markedAgainst(LT, BETA);
     const s = setup(
       () => ({ text: 'ok', sources: [] }),
       { d1: [OLD, NEW, OWN, LT, BETA, OTHER] },
@@ -2405,7 +2407,9 @@ describe('the first pass', () => {
   });
   it('more than two sources that are never a main one wait behind this deal’s own documents in a ranking', async () => {
     const pres = [1, 2, 3, 4].map((n) =>
-      doc(90 + n, `Lock-up Memo ${n} blackline.pdf`, { summary: 'Lock-up lock-up lock-up ratio.' }),
+      doc(90 + n, `Lock-up Memo ${n} blackline.pdf`, {
+        summary: 'Lock-up lock-up lock-up ratio.', relations: markedAgainst(),
+      }),
     );
     const s = searching(() => ({ text: 'ok', sources: [] }), 'lock-up ratio', { d1: [...pres, FA] }, {
       width: 3,
@@ -3303,42 +3307,66 @@ const settled = (it: { tag: string; text: string }, d: (name: string) => string 
   }
   : { id: it.tag, result: 'more', need: 'model audit report' });
 
+function realFolderStandIn() {
+  let asked: string[] = [];
+  return new StandInService((c) => {
+    const call = c as Call;
+    const d = (name: string) => new RegExp(`^(${LISTED_ID}): (?:.*/)?${name}`, 'm').exec(call.prompt)?.[1];
+    if (call.prompt.startsWith('Describe the document')) {
+      const name = /Describe the document (.*)\.\n/.exec(call.prompt)![1];
+      return JSON.stringify({ summary: `This is ${name}.`, keywords: ['lock-up'] });
+    }
+    if (isAgentAsk(call)) {   // the agent reads the agreement and the term sheet, and cites both for each item
+      if (/This is turn 1 of/.test(call.prompt)) {
+        // a later turn does not list them again
+        asked = ['b1', 's1'].filter((id) => recordMatches(call.prompt).some((m) => m[1] === id));
+        const docs = ['vdr/01 Finance/Credit Agreement.pdf', 'vdr/01 Finance/Term sheet.pdf'];
+        return JSON.stringify({ tool: 'read', docs });
+      }
+      const quote = 'As the item requires.';
+      const where = [
+        { doc: d('Credit Agreement.pdf'), page: 14, quote },
+        { doc: d('Term sheet.pdf'), page: 3, quote },
+      ];
+      // only the items it was asked about: a gap the standard model sends back to it is searched for alone
+      // the lock-up item is flagged for the standard model to settle; the other passes, and is sampled (all are)
+      return JSON.stringify({ items: asked.map((id) => ({ id, result: id === 'b1' ? 'finding' : 'ok', where })) });
+    }
+    if (call.prompt.startsWith('Judge document relations.')) {
+      return JSON.stringify({ same: [], comparison: null, reason: 'Independent' });
+    }
+    if (itemsIn(call).length) return JSON.stringify({ items: itemsIn(call).map((it) => settled(it, d)) });
+    if (isTurn(call) && isFirstTurn(call)) return JSON.stringify(searchFor('lock-up'));
+    return JSON.stringify({
+      text: 'It is 1.25x in the agreement. [1]',
+      sources: [quoted({ doc: d('Credit Agreement.pdf'), page: 14 })],
+    });
+  });
+}
+
 describe('documents and runners together, on a real folder', () => {
   it('index, first pass, ask: every citation that comes back opens, and only what was read was sent or described', async () => {
     const fs = await import('node:fs'); const os = await import('node:os'); const path = await import('node:path');
     const { nodeDocuments } = await import('../../src/backend/documents'); const { nodeFolder } = await import('../../src/backend/nodeFolder');
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dil-ai-')); const vdr = path.join(root, 'vdr'); fs.mkdirSync(path.join(vdr, '01 Finance'), { recursive: true }); fs.mkdirSync(path.join(vdr, '09 Misc'));
     fs.writeFileSync(path.join(vdr, '01 Finance', 'Credit Agreement.pdf'), pdf('facility', 20)); fs.writeFileSync(path.join(vdr, '01 Finance', 'Term sheet.pdf'), pdf('term sheet', 5)); fs.writeFileSync(path.join(vdr, '09 Misc', 'Lunch menu.pdf'), pdf('menu', 1));
-    let asked: string[] = [];
-    const svc = new StandInService((c) => {
-      const call = c as Call;
-      const d = (name: string) => new RegExp(`^(${LISTED_ID}): (?:.*/)?${name}`, 'm').exec(call.prompt)?.[1];
-      if (call.prompt.startsWith('Describe the document')) { const name = /Describe the document (.*)\.\n/.exec(call.prompt)![1]; return JSON.stringify({ summary: `This is ${name}.`, keywords: ['lock-up'] }); }
-      if (isAgentAsk(call)) {   // the agent reads the agreement and the term sheet, and cites both for each item
-        if (/This is turn 1 of/.test(call.prompt)) {
-          // a later turn does not list them again
-          asked = ['b1', 's1'].filter((id) => recordMatches(call.prompt).some((m) => m[1] === id));
-          return JSON.stringify({ tool: 'read', docs: ['vdr/01 Finance/Credit Agreement.pdf', 'vdr/01 Finance/Term sheet.pdf'] });
-        }
-        const quote = 'As the item requires.';
-        const where = [
-          { doc: d('Credit Agreement.pdf'), page: 14, quote },
-          { doc: d('Term sheet.pdf'), page: 3, quote },
-        ];
-        // only the items it was asked about: a gap the standard model sends back to it is searched for alone
-        // the lock-up item is flagged for the standard model to settle; the other passes, and is sampled (all are)
-        return JSON.stringify({ items: asked.map((id) => ({ id, result: id === 'b1' ? 'finding' : 'ok', where })) });
-      }
-      if (itemsIn(call).length) return JSON.stringify({ items: itemsIn(call).map((it) => settled(it, d)) });
-      if (isTurn(call) && isFirstTurn(call)) return JSON.stringify(searchFor('lock-up'));
-      return JSON.stringify({
-        text: 'It is 1.25x in the agreement. [1]',
-        sources: [quoted({ doc: d('Credit Agreement.pdf'), page: 14 })],
-      });
-    });
+    const svc = realFolderStandIn();
     const shared = nodeFolder(path.join(root, 'shared')), local = nodeFolder(path.join(root, 'local')); const keeper = new StoreKeeper(svc, local, { recheckMs: 0 }); const repo = memRepo(); await deal(repo);
-    const passes: Promise<unknown>[] = []; let ai: ReturnType<typeof nodeAi>;
-    const docs = nodeDocuments({ shared, local, sharedPath: path.join(root, 'shared'), installId: 'office', keeper, folders: async () => [vdr], onIndexed: (d) => { passes.push(ai.firstPass(d)); } });
+    const passes: Promise<unknown>[] = [];
+    let ai: ReturnType<typeof nodeAi>;
+    const docs = nodeDocuments({
+      shared, local, sharedPath: path.join(root, 'shared'), installId: 'office', keeper,
+      folders: async () => [vdr],
+      onIndexed: (dealId) => {
+        passes.push(screenAndCheck(dealId));
+      },
+    });
+    async function screenAndCheck(dealId: string) {
+      const selected = docs.records(dealId).filter((record) => record.rel.startsWith('01 Finance/'));
+      ai.describeSoon(dealId, selected.map(({ docId }) => docId));
+      await ai.described(dealId);
+      return ai.firstPass(dealId);
+    }
     ai = nodeAi({
       service: svc,
       docs: {
@@ -3347,6 +3375,8 @@ describe('documents and runners together, on a real folder', () => {
         wanted: docs.wanted,
         describe: docs.describe,
         undescribed: docs.undescribed,
+        relate: docs.relate,
+        unrelated: docs.unrelated,
       },
       keeper,
       repo,
@@ -3677,8 +3707,8 @@ it('stops a search helper in flight and answers from the earlier evidence', asyn
   expect(s.turns.at(-1)?.prompt).toContain('Stopped before this finished');
 });
 
-it.each(['search', 'read'])('does not send an unpaired comparison through chat %s', async (tool) => {
-  const comparison = doc(71, 'Credit Agreement blackline.pdf');
+it.each(['search', 'read'])('withholds a comparison with unavailable clean evidence in chat %s', async (tool) => {
+  const comparison = doc(71, 'Credit Agreement blackline.pdf', { relations: markedAgainst(FA) });
   const available = [comparison, ...Array.from({ length: 1_998 }, (_, index) => doc(index + 100, `File ${index}.pdf`))];
   const wanted: AiDocs['wanted'] = async (_dealId, ids) => available.filter(({ docId }) => ids.includes(docId))
     .map(({ docId, name }) => ({ docId, name, read: () => new TextEncoder().encode(name) }));

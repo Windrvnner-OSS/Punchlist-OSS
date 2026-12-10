@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { markedAgainst } from './comparisonFixture';
 // A check while a folder of the data room may not be opened by this person: the check agent never sees, finds or cites
 // a document in it, and an item whose search could only have been answered there waits, naming the folder, while the
 // rest are checked. A folder that does not answer (a drive that dropped) holds back only the items that need its file.
@@ -123,6 +124,7 @@ describe('a check while a folder may not be opened by this person', () => {
       OPEN(2, 'PPA blackline to PPA v1.pdf'), OPEN(3, 'Datum.pdf'),
       ...drafts, ...room,
     ];
+    DOCS[2].relations = markedAgainst(current);
     const wants = (t: string) => (t.startsWith('PPA') ? ['PPA blackline to PPA v1.pdf'] : named(t));
     const links = [storedChoice(current.docId, true), ...drafts.slice(0, 150).map((r) => storedChoice(r.docId, false))];
     const s = kit(DOCS, ['PPA is signed', 'Datum is signed'], wants, { links });

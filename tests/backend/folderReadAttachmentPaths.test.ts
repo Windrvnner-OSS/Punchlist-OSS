@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { markedAgainst } from './comparisonFixture';
 import { describe, it, expect } from 'vitest';
 import { ATTACHED } from '../../src/backend/roomPath';
 import { namedUngiven } from './reviewKit';
@@ -9,6 +10,7 @@ describe('a file attached in the app, in a folder read (#1678)', () => {
   it('names an unavailable clean draft by handle in the batch prompt when its path is shared', async () => {
     const marked = doc('d1/office/marked.pdf', { folder: ATTACHED, name: 'SPA (blackline).pdf' });
     const clean = doc('d1/office/clean.pdf', { folder: ATTACHED, name: 'SPA.pdf' });
+    marked.relations = markedAgainst(clean);
     const other = doc('d1/laptop/other.pdf', { folder: ATTACHED, name: 'SPA.pdf' });
     const room = Array.from({ length: 2_000 }, (_, index) => doc(`Permits/Local permit ${index + 1}.pdf`));
     const recs = [marked, clean, other, ...room];
@@ -34,6 +36,7 @@ describe('a file attached in the app, in a folder read (#1678)', () => {
     const name = 'Financing terms '.repeat(home ? 15 : 13).trim();
     const marked = doc('d1/office/marked.pdf', { folder: ATTACHED, name: `${name} (blackline).pdf` });
     const clean = doc('d1/office/clean.pdf', { folder: ATTACHED, name: `${name}.pdf` });
+    marked.relations = markedAgainst(clean);
     const copy = doc('d1/laptop/copy.pdf', { folder: ATTACHED, name: clean.name });
     const notice = doc('d1/office/notice.pdf', { folder: ATTACHED, name: 'Notice.pdf' });
     const records = [marked, clean, copy, notice];

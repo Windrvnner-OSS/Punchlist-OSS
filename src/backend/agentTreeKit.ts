@@ -19,8 +19,8 @@ interface TreeKitInput {
   attachedRoom?: string;
   /** the documents out of reach because a folder they are in may not be opened, each with that folder */
   shut: Map<string, string>;
-  /** each blackline's clean draft's id; null when that is unclear, false when it stands alone (blacklines.ts) */
-  clean: Map<string, string | null | false>;
+  /** each blackline's clean draft's id; false when it stands alone (blacklines.ts) */
+  clean: Map<string, string | false>;
   /** a document's path from the data room's own folder, name last */
   where(rec: DocRecord): string;
   describe?(docIds: string[]): void;

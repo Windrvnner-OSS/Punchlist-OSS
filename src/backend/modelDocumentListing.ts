@@ -3,19 +3,15 @@ import { noted } from '../ports/errorNotes';
 import type { DealDoc, Sent } from './agentKit';
 import type { DocRecord } from './documents';
 import type { ChangeShare } from './limits';
-import type { Family } from './families';
-import type { Against } from './blacklines';
+import type { Against, BlacklinePairs } from './blacklines';
 import { docHandle } from './recordIds';
-import { visibleFamily } from './familyClues';
 import {
-  familyPresencePart, prepareSources, presentSources, sourceKey,
-  type ConfirmPresent, type ListingPart, type MissingSource, type PreparedSource,
+  prepareSources, presentSources, type ConfirmPresent, type MissingSource, type PreparedSource,
 } from './presentSources';
 
 interface Kinds {
-  pairs: ReadonlyMap<string, string | null | false>;
+  pairs: BlacklinePairs;
   against: ReadonlyMap<string, Against>;
-  candidates: ReadonlyMap<string, Family[]>;
 }
 
 type RetryPath = (doc: DealDoc) => string;
@@ -26,23 +22,17 @@ interface ListingPort {
   describe(dealId: string, ids: string[]): void;
   records(dealId: string): DocRecord[];
   path(dealId: string): (doc: DocRecord) => string;
-  room(dealId: string): string;
+  gone?(dealId: string): DocRecord[];
   kinds(dealId: string, docs: DocRecord[]): Kinds;
-  shut(dealId: string): { has(docId: string): boolean };
   annotations(dealId: string, doc: DocRecord, id: string, share: ChangeShare): Promise<string[]>;
-  blackline(
-    doc: Sent, attached: Sent[], cleanId: string | null | false, against: Against,
-    handle: (doc: Sent) => string, retryPath: RetryPath, hasCandidates: boolean,
-  ): string;
+  pipeline: 'A' | 'B';
 }
 
 interface Listing {
   files: string[];
   lines: string[];
   got: Sent[];
-  handles: Set<string>;
   sources: PreparedSource[];
-  parts: ListingPart[];
 }
 
 interface DealListing {
@@ -51,8 +41,7 @@ interface DealListing {
   attached: Sent[];
   records: Map<string, DocRecord>;
   kinds: Kinds;
-  hidden: { has(id: string): boolean };
-  families: Set<Family>;
+  gone: Set<string>;
   handle: (id: string) => string;
   retryPath: RetryPath;
   share: ChangeShare;
@@ -73,15 +62,15 @@ export function modelDocumentListing(port: ListingPort) {
   return async (sent: Sent[], spansDeals: boolean, share: ChangeShare, retryPath: RetryPath, model: string,
     chatEvidence = false) => {
     const comparisonNotices: string[] = [];
-    const out: Listing = { files: [], lines: [], got: [], handles: new Set(), sources: [], parts: [] };
+    const out: Listing = { files: [], lines: [], got: [], sources: [] };
     // The passages this request lists are counted afresh (#1381).
     share.listed = 0;
     for (const [id, mine] of byDeal(sent)) {
       await listDeal(port, { id, mine, model, chatEvidence, spansDeals, retryPath, share }, out, comparisonNotices);
     }
     const listing = [...out.lines, ...comparisonNotices].join('\n');
-    const preparation = prepareSources(out.sources, listing, out.parts);
-    return { files: out.files, preparation, listing, got: out.got, listedHandles: [...out.handles], comparisonNotices };
+    const preparation = prepareSources(out.sources, listing);
+    return { files: out.files, preparation, listing, got: out.got, listedHandles: [], comparisonNotices };
   };
 }
 
@@ -101,18 +90,18 @@ async function listDeal(
   const loaded = mine.filter(({ rec }) => ids[rec.docId]);
   if (loaded.length) port.describe(id, loaded.map(({ rec }) => rec.docId));
   const known = port.records(id);
-  const records = new Map(known.map((rec) => [rec.docId, rec]));
+  const gone = port.gone?.(id) ?? [];
+  const records = new Map([...gone, ...known].map((rec) => [rec.docId, rec]));
   const kinds = port.kinds(id, known);
   const attached = chatEvidence ? chatAttachments(mine, ids, kinds.pairs, retryPath, records, comparisonNotices)
     : loaded;
   if (!attached.length) return;
   const deal: DealListing = {
-    id, ids, attached, records, kinds, hidden: kinds.candidates.size ? port.shut(id) : new Set(),
-    families: new Set(), handle: (docId) => docHandle({ dealId: id, rec: { docId } }, spansDeals),
+    id, ids, attached, records, kinds, gone: new Set(gone.map(({ docId }) => docId)),
+    handle: (docId) => docHandle({ dealId: id, rec: { docId } }, spansDeals),
     retryPath, share, chatEvidence,
   };
   for (const doc of attached) await listDocument(port, deal, doc, out);
-  for (const family of deal.families) listFamily(deal, family, port.room(id), out);
 }
 
 async function listDocument(port: ListingPort, deal: DealListing, doc: Sent, out: Listing) {
@@ -146,8 +135,10 @@ function cleanDependency(deal: DealListing, comparison: DocRecord): PreparedSour
   if (!cleanId) return undefined;
   const sent = deal.attached.find(({ rec }) => rec.docId === cleanId);
   const clean = deal.records.get(cleanId) ?? sent?.rec;
-  if (!clean) return undefined;
-  return { docId: cleanId, name: clean.name, dependent: comparison.name, attach: deal.chatEvidence || !!sent };
+  return {
+    docId: cleanId, name: clean?.name ?? cleanId, dependent: comparison.name,
+    attach: deal.chatEvidence || !!sent || deal.gone.has(cleanId),
+  };
 }
 
 /** The store can reuse a cached file id, but local annotations still need the original document (#417). */
@@ -169,31 +160,46 @@ async function readPresentAnnotations(
 function listBlackline(port: ListingPort, deal: DealListing, doc: Sent, out: Listing): string {
   const { docId } = doc.rec;
   const { kinds } = deal;
-  const families = (kinds.candidates.get(docId) ?? [])
-    .filter(({ drafts }) => drafts.some((draft) => !deal.hidden.has(draft.docId)));
-  for (const family of families) deal.families.add(family);
-  const cleanId = kinds.pairs.get(docId) ?? null;
+  const cleanId = kinds.pairs.get(docId) ?? false;
   const clean = cleanId ? deal.records.get(cleanId) : undefined;
-  const render = (id: typeof cleanId) => port.blackline(
-    doc, deal.attached, id, kinds.against.get(docId) ?? 'own',
-    (sent) => deal.handle(sent.rec.docId), deal.retryPath, families.length > 0,
-  );
-  const text = render(cleanId);
-  if (clean) {
-    out.sources.push({ dealId: deal.id, rec: clean });
-    out.parts.push({
-      text,
-      project: (gone) => gone.has(sourceKey(deal.id, clean.docId)) ? render(null) : text,
-    });
-  }
-  return text;
+  if (clean && !deal.gone.has(clean.docId)) out.sources.push({ dealId: deal.id, rec: clean });
+  return blacklineLine(deal, doc, clean, kinds.against.get(docId) ?? 'unknown', port.pipeline);
 }
 
-function listFamily(deal: DealListing, family: Family, room: string, out: Listing): void {
-  const shown = visibleFamily(family, deal.hidden);
-  const { sources, part } = familyPresencePart(deal.id, shown, deal.records, deal.handle, room);
-  for (const { rec } of sources) out.handles.add(deal.handle(rec.docId));
-  out.sources.push(...sources);
-  out.lines.push(part.text);
-  out.parts.push(part);
+/** The clean draft governs the deal's terms. The marked comparison is cited only as a reading of changes. */
+function blacklineLine(
+  deal: DealListing, doc: Sent, clean: DocRecord | undefined, against: Against, pipeline: ListingPort['pipeline'],
+): string {
+  const id = deal.handle(doc.rec.docId);
+  const of = blacklineSource(deal, clean);
+  const sees = pipeline === 'A'
+    ? ' Its strike-through and colors may not come through to you, so deleted words can read as if they were kept: '
+      + 'be careful which wording is the new one.'
+    : ' Struck-through words are deleted and colored words are inserted.';
+  const provenance = against === 'own' ? '' : unknownProvenance(id, !!clean);
+  const compared = against === 'own' ? 'drafts' : 'documents';
+  return `  ${id} is a blackline: a comparison of two ${compared} with the changes marked, made by a comparison `
+    + `tool; ${of}. Read ${id} only for what changed, and give each change as what ${id} appears to show, citing `
+    + `its page.${sees}${provenance}`;
+}
+
+function blacklineSource(deal: DealListing, clean: DocRecord | undefined): string {
+  if (!clean) {
+    return "no clean draft is available here. What it shows is not confirmed as the deal's terms: "
+      + 'say so wherever you rely on it';
+  }
+  if (!deal.attached.some(({ rec }) => rec.docId === clean.docId)) {
+    const path = deal.retryPath({ dealId: deal.id, rec: clean });
+    return `its clean draft is ${path}, which is not given here. The terms are what that clean draft says`;
+  }
+  const handle = deal.handle(clean.docId);
+  return `its clean draft is ${handle}. ${handle} is what the deal's terms are`;
+}
+
+function unknownProvenance(id: string, paired: boolean): string {
+  const comparison = paired
+    ? ` ${id} compares its clean draft with another document, which may or may not be an earlier draft of this deal.`
+    : ` What ${id} was compared against is not confirmed as an earlier draft of this deal.`;
+  return comparison + ' Do not report a difference as a change made in this deal unless a draft of this deal shows it.'
+    + ' By itself it never shows that a finding is put right or that its problem is back.';
 }

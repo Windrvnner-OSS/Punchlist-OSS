@@ -19,7 +19,7 @@ const records = [
 /** a search that finds a record whose path or summary has the query, minus `not` */
 const rank = (not: Set<string>, query: string) =>
   records.filter((r) => !not.has(r.docId) && `${where(r)} ${r.summary ?? ''}`.includes(query));
-const kit = (shut: Record<string, string>, clean: [string, string | null | false][] = []) =>
+const kit = (shut: Record<string, string>, clean: [string, string | false][] = []) =>
   treeKit({ dealId: 'd1', records, shut: new Map(Object.entries(shut)), clean: new Map(clean), where, rank });
 
 it('lists every document with its summary when nothing is closed', () => {

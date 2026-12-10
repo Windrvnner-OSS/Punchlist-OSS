@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { markedAgainst } from './comparisonFixture';
 import { ask, deal, doc, FA, IM, LOCKUP_FLAG, MODEL, searchFor, setup, tag, TS, TWELVE, twelve, val } from './aiKit';
 import { ATTACHED } from '../../src/backend/roomPath';
 import { modelThreadSchema } from '../../src/ports/modelThread';
@@ -16,6 +17,7 @@ describe('answers', () => {
       doc(id, name, { folder: ATTACHED, rel: `d1/${install}/file-${id}.pdf` });
     const blackline = attachment(220, 'SPA (blackline).pdf', 'office');
     const clean = attachment(221, 'SPA.pdf', 'office');
+    blackline.relations = markedAgainst(clean);
     const recs = [blackline, clean, attachment(222, 'SPA.pdf', 'laptop')];
     let available = false;
     const missing = `The clean draft ${clean.docId} is unavailable.`;
@@ -137,6 +139,7 @@ describe('draft answers', () => {
   ])('$outcome an unavailable clean draft with a shown handle', async ({ citeClean }) => {
     const marked = doc(220, 'SPA (blackline).pdf', { folder: ATTACHED, rel: 'd1/office/marked.pdf' });
     const clean = doc(221, 'SPA.pdf', { folder: ATTACHED, rel: 'd1/office/clean.pdf' });
+    marked.relations = markedAgainst(clean);
     const other = doc(222, 'SPA.pdf', { folder: ATTACHED, rel: 'd1/laptop/other.pdf' });
     const source = doc(223, 'Execution notice.pdf');
     const permits = Array.from({ length: 2_000 }, (_, index) => doc(300 + index, `Local permit ${index + 1}.pdf`));
@@ -170,6 +173,7 @@ describe('direct checklist reads', () => {
   it('accepts a mention of an unavailable clean draft in the standard check', async () => {
     const marked = doc(220, 'SPA (blackline).pdf', { folder: ATTACHED, rel: 'd1/office/marked.pdf' });
     const clean = doc(221, 'SPA.pdf', { folder: ATTACHED, rel: 'd1/office/clean.pdf' });
+    marked.relations = markedAgainst(clean);
     const copy = doc(222, 'SPA.pdf', { folder: ATTACHED, rel: 'd1/laptop/copy.pdf' });
     const notice = doc(223, 'Execution notice.pdf');
     const records = [marked, clean, copy, notice];

@@ -126,12 +126,12 @@ import { DOCUMENT_CITATION_RULE, DOCUMENT_JSON_RULE, SENTENCE_CITATIONS } from '
 import {
   answerProblem, checkPassageCitations, completePassages, confirming, placesNamed, quoteFields, type CitationCheck,
 } from './quoteCheck';
-import type { Family } from './families';
 import { ATTACHED, folderReadDeals, foldersNamed, roomPath, shownFolder } from './roomPath';
 import {
-  cleanRecordsMemo, describedWords, hasMainSource, kindLinks, rememberDeal, sameKindLinks, searchMemo, withCleanRecords,
+  cleanRecordsMemo, describedWords, hasMainSource, kindLinks, rememberDeal, sameKindLinks, sameSnapshot, searchMemo,
+  snapshotOf, withCleanRecords,
 } from './searchMemo';
-import { cleanDrafts, againstOf, type Against } from './blacklines';
+import { cleanDrafts, againstOf, pendingRelations, relationPending, type Against } from './blacklines';
 import { sweep as sweepReports, ADVISOR_REPORTS, NOT_ADVISOR_REPORTS, type ReportLine } from './reports';
 import {
   ReportSweeps, knownFindings, raiseFinding, citePresentFinding, reportCandidates, reportFamilyPresence,
@@ -1535,12 +1535,17 @@ export function nodeAi(o: AiOptions) {
   /** one more failed try to describe a document, counted here and, where it can be, on every PC */
   function missedDescription(dealId: string, id: string, was?: DocRecord) {
     const k = descriptionKey(dealId, id);
-    failed.set(k, { tries: Math.max(failed.get(k)?.tries ?? 0, was?.undescribed?.tries ?? 0) + 1, at: clock() });
+    const previous = Math.max(failed.get(k)?.tries ?? 0, was?.undescribed?.tries ?? 0);
+    failed.set(k, { tries: previous + 1, at: clock() });
     try {
       o.docs.undescribed?.(dealId, id);
     } catch (error) {
       noted(error, 'marking a document as not described');
       // counted here all the same
+    }
+    if (was && relationPending(was, previous) && !relationPending(was, previous + 1)) {
+      kinds.delete(dealId);
+      reportsSoon(dealId);
     }
   }
   /** what a description round's groups use of this backend (descriptionRound.ts) */
@@ -1601,8 +1606,10 @@ export function nodeAi(o: AiOptions) {
       noted(error, 'reading the documents that are shut');
       // none known
     }
+    const room = searchRoom(dealId, all);
+    const { pairs, pending } = kindsForRoom(dealId, room);
     const { docs, earlier, familyOf } = reportCandidates(
-      all, { where: roomPath, shut, blacklines: cleanOf(dealId) }, linkReads(dealId) ?? [],
+      all, { where: roomPath, shut, blacklines: pairs, pending }, room.links ?? [],
     );
     const records = new Map(all.map((record) => [record.docId, record]));
     const m = await models();
@@ -1695,14 +1702,30 @@ export function nodeAi(o: AiOptions) {
       reader: relationReader,
       stopped: () => !!stoppedNow(),
     }),
-    relate: (dealId, id, proposal, round) => o.docs.relate?.(dealId, id, proposal, round),
-    missed: (dealId, id, round) => o.docs.unrelated?.(dealId, id, round),
+    relate: (dealId, id, proposal, round) => recordRelationOutcome(
+      dealId, id, () => o.docs.relate?.(dealId, id, proposal, round),
+    ),
+    missed: (dealId, id, round) => recordRelationOutcome(dealId, id, () => o.docs.unrelated?.(dealId, id, round)),
     now: () => Date.parse(clock()),
     stopped: () => !!stoppedNow(),
     stoppedError: isStopCut,
     unreachable,
     failure: (id, error) => keptFailure('document relation', id, error),
   });
+
+  function recordRelationOutcome(dealId: string, id: string, write: () => void) {
+    const record = () => o.docs.records(dealId).find(({ docId }) => docId === id);
+    const before = record();
+    const pendingBefore = !!(before && o.docs.describe && relationPending(before));
+    const comparisonBefore = !!before?.relations?.comparison;
+    write();
+    const after = record();
+    if (!after) return;
+    const pendingAfter = !!o.docs.describe && relationPending(after);
+    if (pendingBefore !== pendingAfter || comparisonBefore !== !!after.relations?.comparison) {
+      reportsSoon(dealId);
+    }
+  }
 
   function relationReader(model: string) {
     return {
@@ -1728,31 +1751,39 @@ export function nodeAi(o: AiOptions) {
   function searchRoom(dealId: string, records = o.docs.records(dealId)) {
     return { records, snapshot: search.fullSnapshot(dealId, records), links: linkReads(dealId) };
   }
-  /** Each blackline's clean draft id, null when unclear, or false when it stands alone. */
+  /** Each blackline's clean draft id, or false when it stands alone. */
   const kindsOf = (dealId: string, records?: DocRecord[]) => kindsForRoom(dealId, searchRoom(dealId, records));
   const cleanOf = (dealId: string) => kindsOf(dealId).pairs;
   const SECONDARY_AHEAD = 2;
   interface Kinds {
     snapshot: ReturnType<typeof searchRoom>['snapshot'];
     links: ReturnType<typeof kindLinks>;
-    pairs: Map<string, string | null | false>;
+    pairs: Map<string, string | false>;
     against: Map<string, Against>;
     secondary: Set<string>;
-    candidates: Map<string, Family[]>;
+    pending: Set<string>;
+    gone: ReturnType<typeof snapshotOf>;
+    descriptionConfigured: boolean;
     cleanRecords: ReturnType<typeof cleanRecordsMemo>;
   }
   const kinds = new Map<string, Kinds>();
   /** Blackline provenance uses the same document snapshot as draft grouping. */
   function kindsForRoom(dealId: string, { records, snapshot, links }: ReturnType<typeof searchRoom>) {
     const had = kinds.get(dealId);
-    if (links !== null && had?.snapshot === snapshot && sameKindLinks(had.links, links)) return had;
-    const candidates = new Map<string, Family[]>();
-    const pairs = cleanDrafts(records, links ?? [], candidates);
-    const against = againstOf(records, pairs, links ?? []);
-    const secondary = new Set([...against].filter(([, relation]) => relation !== 'own').map(([id]) => id));
+    const gone = o.docs.goneRecords?.(dealId) ?? [];
+    const descriptionConfigured = !!o.docs.describe;
+    if (links !== null && had?.snapshot === snapshot && sameKindLinks(had.links, links)
+      && had.descriptionConfigured === descriptionConfigured && sameSnapshot(had.gone, gone)) return had;
+    const all = [...records, ...gone];
+    const pairs = cleanDrafts(all);
+    const against = againstOf(all, pairs, links ?? [], new Set(gone.map(({ docId }) => docId)));
+    const pending = pendingRelations(records, descriptionConfigured,
+      (id) => failed.get(descriptionKey(dealId, id))?.tries ?? 0);
+    const secondary = new Set(pending);
+    for (const [id, provenance] of against) if (provenance !== 'own') secondary.add(id);
     const current = {
-      snapshot, links: kindLinks(links ?? []), pairs, against, secondary, candidates,
-      cleanRecords: cleanRecordsMemo(pairs),
+      snapshot, links: kindLinks(links ?? []), pairs, against, secondary, pending,
+      gone: snapshotOf(gone), descriptionConfigured, cleanRecords: cleanRecordsMemo(pairs),
     };
     return links === null ? current : rememberDeal(kinds, dealId, current);
   }
@@ -1777,7 +1808,7 @@ export function nodeAi(o: AiOptions) {
     const q = words(what, dealId);
     const kinds = kindsForRoom(dealId, pre);
     const available = sightedRecords(o.docs, dealId, pre.records);
-    const recs = eligibleForSearch(available, kinds.pairs).filter((r) => !not.has(r.docId));
+    const recs = available.filter((r) => !not.has(r.docId));
     const s = scores(dealId, recs, q);
     const path = whereIn(dealId);
     const order = recs.map((r) => ({ r, n: s.get(r.docId) ?? 0, at: path(r) }))
@@ -1798,11 +1829,6 @@ export function nodeAi(o: AiOptions) {
     for (const r of order) (sec.has(r.docId) && n++ >= SECONDARY_AHEAD ? after : ahead).push(r);
     return [...ahead, ...after];
   }
-  /** A blackline with an unclear clean draft is excluded. A standalone one can be read. */
-  function eligibleForSearch(all: DocRecord[], pairs: ReturnType<typeof cleanOf>): DocRecord[] {
-    return all.filter(({ docId }) => pairs.get(docId) !== null);
-  }
-
   function presentSearch(
     dealId: string, order: DocRecord[], context: ReturnType<typeof searchRoom>, kinds: Kinds,
   ): DocRecord[] {
@@ -1815,9 +1841,7 @@ export function nodeAi(o: AiOptions) {
     }
     if (!query.trim()) return ok(emptyMeaningRanking());
     const context = searchRoom(dealId);
-    const eligible = eligibleForSearch(
-      sightedRecords(o.docs, dealId, context.records), kindsForRoom(dealId, context).pairs,
-    );
+    const eligible = sightedRecords(o.docs, dealId, context.records);
     return rankMeaning(o.meaning, dealId, query, eligible, {
       pathOf: whereIn(dealId),
       present: (scored) => {
@@ -1858,7 +1882,7 @@ export function nodeAi(o: AiOptions) {
   /**
    * The documents in a folder a person named, in the order to read them for something, across the deals asked
    * about, ranked by word score and then by path, with a family kept together at its strongest hit (#1802). A
-   * blackline whose clean draft is unclear is left out, as everywhere else. `near` are the data room's folders a level
+   * comparison with a known clean draft is paired at dispatch. `near` are the data room's folders a level
    * or two down, when the name matches none, so that the model can name one that is there.
    */
   async function folderList(deals: string[], said: string, what: string): Promise<FolderFound> {
@@ -1872,8 +1896,7 @@ export function nodeAi(o: AiOptions) {
       if (!found.length) { for (const d of dirs) if (d.split('/').length <= 2) near.add(d); continue; }
       shownAs.add(shown);
       folders.push(...found);
-      const bl = cleanOf(dealId);
-      const recs = sightedRecords(o.docs, dealId).filter((r) => includes(r) && bl.get(r.docId) !== null);
+      const recs = sightedRecords(o.docs, dealId).filter(includes);
       if (!recs.length) continue;
       shortNamesFor(dealId);
       const s = scores(dealId, recs, q);
@@ -1922,44 +1945,12 @@ export function nodeAi(o: AiOptions) {
   function startFrom(dealId: string, must: string[], found: string[], room: number): DocRecord[] {
     return withClean(dealId, recordsFor(dealId, [...must, ...found], room));
   }
-  /**
-   * What the model is told of a blackline: the clean draft is the truth for the deal's terms,
-   * and a change it reports from the blackline is its reading of the markup, cited to the blackline's page. With
-   * pipeline A the markup's strike-through and colors may not reach it, so deleted words can read as kept ones.
-   */
-  function blacklineLine(s: Sent, attached: Sent[], cleanId: string | null | false, against: Against,
-    idOf: (x: Sent) => string, retryPath: (doc: DealDoc) => string, hasCandidates: boolean): string {
-    const id = idOf(s);
-    const clean = cleanId ? attached.find((x) => x.rec.docId === cleanId) : undefined;
-    const rec = cleanId && !clean ? o.docs.records(s.dealId).find((r) => r.docId === cleanId) : undefined;
-    // a standalone blackline: no clean draft is in the data room, so what it shows is never taken as the deal's terms
-    const of = clean
-      ? `its clean draft is ${idOf(clean)}. ${idOf(clean)} is what the deal's terms are`
-      : rec
-        ? `its clean draft is ${retryPath({ dealId: s.dealId, rec })}, which is not given here. `
-          + 'The terms are what that clean draft says'
-      : cleanId === false
-        ? (hasCandidates ? 'its name fits several drafts, listed below with their clues. '
-          : 'no clean draft of it was found by name. ')
-          + 'What it shows is not confirmed as the deal\'s terms: say so wherever you rely on it'
-        : 'which clean draft it goes with is not clear. The terms are what a clean draft says';
-    const sees = (o.blackline ?? control.blackline.pipeline) === 'A' ? ' Its strike-through and colors may not come through to you, so deleted words can read as if they were kept: be careful which wording is the new one.' : ' Struck-through words are deleted and colored words are inserted.';
-    // what it was compared against (docs/blackline-provenance-design.md): only this deal's own earlier draft
-    // makes its changes the deal's
-    const vs = against === 'own' ? ''
-      : ` ${id} compares its clean draft with another document, which may or may not be an earlier draft of this deal. `
-        + 'Do not report a difference as a change made in this deal unless a draft of this deal shows it.';
-    const alone = against === 'own' ? '' : ` By itself it never shows that a finding is put right or that its problem is back.`;
-    const compared = against === 'own' ? 'drafts' : 'documents';
-    return `  ${id} is a blackline: a comparison of two ${compared} with the changes marked, made by a comparison `
-      + `tool; ${of}. Read ${id} only for what changed, and give each change as what ${id} appears to show, citing `
-      + `its page.${sees}${vs}${alone}`;
-  }
   const { load: loadModelSources, sendable } = modelSourceLoading(o, keptFailure);
   const send = modelDocumentListing({
+    gone: (dealId) => o.docs.goneRecords?.(dealId) ?? [],
     load: loadModelSources, describe: describeSoon, records: (dealId) => o.docs.records(dealId),
-    path: whereIn, room: (dealId) => o.docs.attachedRoom(dealId), kinds: kindsOf, shut: shutOf,
-    annotations: annotationLines, blackline: blacklineLine, confirm: o.docs.confirmPresent,
+    path: whereIn, kinds: kindsOf,
+    annotations: annotationLines, pipeline: o.blackline ?? control.blackline.pipeline, confirm: o.docs.confirmPresent,
     missing: missingSource,
   });
   const sendForDeals = createListedSend({ records: (dealId) => o.docs.records(dealId), where, send, docHandle });
@@ -1973,7 +1964,12 @@ export function nodeAi(o: AiOptions) {
   function fit(
     text: string, cited: Cited[] | undefined, sent: Sent[], withDeal: boolean, once = false,
   ): FittedAnswer {
-    const seen = new Map<string, Map<string, string | null | false>>(); const blacklines = (dealId: string) => { let m = seen.get(dealId); if (!m) { m = cleanOf(dealId); seen.set(dealId, m); } return m; };
+    const seen = new Map<string, ReturnType<typeof cleanOf>>();
+    const blacklines = (dealId: string) => {
+      const pairs = seen.get(dealId) ?? cleanOf(dealId);
+      seen.set(dealId, pairs);
+      return pairs;
+    };
     const sources: Source[] = []; const renumber = new Map<number, number>(); const placed = new Map<string, number>();
     const citations = listOf(cited) as Cited[];
     citations.forEach((c, i) => {

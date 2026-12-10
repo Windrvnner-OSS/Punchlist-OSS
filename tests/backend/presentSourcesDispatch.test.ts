@@ -405,18 +405,23 @@ it.each([
   async ({ chat, annotations }) => {
     const cleanName = 'Clean.pdf';
     const { room, office, records: roomRecords } = roomAtScale([cleanName, 'Blackline.pdf', 'Other.pdf']);
-    const records = roomRecords.slice(0, 3).map((record) =>
-      annotations && record.name === cleanName ? { ...record, tracked: 1 } : record);
+    const [cleanRecord, comparisonRecord, other] = roomRecords;
+    const records = [
+      annotations ? { ...cleanRecord, tracked: 1 } : cleanRecord,
+      { ...comparisonRecord, comments: 1 },
+      other,
+    ];
     const [clean, comparison] = records;
     const docs = records.map((rec) => ({ dealId: 'd1', rec }));
     const ids = Object.fromEntries(records.map(({ docId, name }) => [docId, name]));
     const listing = modelDocumentListing({
       load: async () => ids, describe: () => {}, records: () => records, path: () => (doc) => doc.name,
-      missing: () => {}, room: () => '', shut: () => new Set(), annotations: async () => [],
+      missing: () => {},
+      annotations: async (_deal, record) => record.comments ? ['Comparison annotation'] : [],
       confirm: office.docs.confirmPresent,
-      blackline: () => 'Comparison details',
+      pipeline: 'A',
       kinds: () => ({
-        pairs: new Map([[comparison.docId, clean.docId]]), against: new Map(), candidates: new Map(),
+        pairs: new Map([[comparison.docId, clean.docId]]), against: new Map(),
       }),
     });
     const cleanPath = path.join(room, clean.name);
@@ -431,7 +436,9 @@ it.each([
     const checked = await confirmPrepared(
       { files, preparation, prompt }, office.docs.confirmPresent, (_, reason) => missing.push(reason),
     );
+    expect(prompt).toContain('Comparison annotation');
     expect(checked.files).toEqual(['Other.pdf']);
+    expect(checked.prompt).not.toContain('Comparison annotation');
     expect(checked.prompt).not.toContain('Blackline.pdf');
     expect(missing.join(' ')).toContain('Blackline.pdf');
     expect(missing.join(' ')).toContain('Clean.pdf');

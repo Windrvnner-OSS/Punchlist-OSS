@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { markedAgainst } from './comparisonFixture';
 import fs from 'node:fs';
 import path from 'node:path';
 import { expect, it, vi } from 'vitest';
@@ -31,7 +32,9 @@ const baseRoom = () => [
 const shown = (number: number, folder: string, name: string) => doc(number, name, { rel: `${folder}/${name}` });
 const first = shown(1, 'Finance', 'Facility Agreement.pdf');
 const current = shown(2, 'Finance', 'Renegotiated Loan.pdf');
-const comparison = shown(3, 'Finance', 'Facility Agreement blackline.pdf');
+const comparison = {
+  ...shown(3, 'Finance', 'Facility Agreement blackline.pdf'), relations: markedAgainst(current, first),
+};
 const linked = (docId: string, family: string, current: boolean, rev = 1): LinkRead => ({
   inConflict: false,
   link: { id: familyLinkId(DEAL, docId), dealId: DEAL, docId, family, current,
@@ -79,46 +82,6 @@ it('keeps a family’s drafts together in the read order without ranking them', 
   expect(fixture.calls[0].prompt.indexOf(revised.rel)).toBeLessThan(fixture.calls[0].prompt.indexOf(newest.rel));
 });
 
-it('pairs a blackline with the chosen current of a linked family named differently', () => {
-  const docs = [first, current, comparison, ...baseRoom()];
-  expect(blacklines.cleanDrafts(docs, withChoice()).get(comparison.docId)).toBe(current.docId);
-});
-
-const ambiguousBlacklineTest = 'reads a blackline on its own when its name matches several drafts and none is chosen,'
-  + ' and lists the candidates with their clues';
-
-it(ambiguousBlacklineTest, async () => {
-  const left = shown(8, 'Drafts/2026-02-01', first.name);
-  const right = shown(9, 'Drafts/2026-03-01', first.name);
-  right.relations = { same: [left.docId], reason: 'Revision' };
-  right.stated = { version: { page: 1, quote: 'Execution Version' } };
-  const fixture = searching(() => ({ text: 'OK', sources: [] }), 'Facility Agreement blackline',
-    { d1: [comparison, left, right, ...baseRoom()] }, { width: 1, linksNow: backgroundLinks });
-  val(await fixture.ai.answer(ask('What does the facility agreement blackline show?')));
-  const read = fixture.calls.find((call) => sentNames(call).includes(comparison.name))!;
-  expect(sentNames(read)).toEqual([comparison.name]);
-  expect(read.prompt).toContain('its name fits several drafts');
-  expect(read.prompt).toContain('Execution Version');
-  expect(read.prompt).toContain(left.rel);
-});
-
-it('accepts an ambiguous blackline candidate handle as a follow-up read', async () => {
-  const left = shown(8, 'Drafts/2026-02-01', first.name);
-  const right = shown(9, 'Drafts/2026-03-01', first.name);
-  right.relations = { same: [left.docId], reason: 'Revision' };
-  const answer = { text: 'OK', sources: [] };
-  const fixture = chat(() => answer, { d1: [comparison, left, right, ...baseRoom()] }, {
-    linksNow: backgroundLinks,
-    turn: (call) => isFirstTurn(call) ? { tool: 'read', docs: [right.docId] } : answer,
-  });
-  val(await fixture.ai.answer(ask('Read the blackline and its draft', {
-    attachments: [{ doc: comparison.name, docId: comparison.docId }],
-  })));
-  expect(fixture.turns[0].prompt).toContain(`  ${right.docId}: `);
-  expect(sentNames(fixture.turns[1])).toContain(right.name);
-  expect(fixture.turns[1].prompt).toContain(`You asked to read ${right.docId}`);
-});
-
 it('reads every draft of a report family and passes the other drafts’ earlier results', async () => {
   const name = 'Independent Engineer Report.pdf';
   const drafts = [1, 2, 3].map((month) => shown(9 + month, `Reports/2026-0${month}-01`, name));
@@ -145,10 +108,16 @@ it('reads every draft of a report family and passes the other drafts’ earlier 
 
 it('keeps the blackline chain when a family is linked', () => {
   const line = shown(16, 'Finance', 'Facility Agreement Redline to Renegotiated Loan.pdf');
+  line.relations = markedAgainst(first, current);
   const docs = [first, current, line, ...baseRoom()];
   const links = withChoice(first.docId);
-  const pairs = blacklines.cleanDrafts(docs, links);
+  const pairs = blacklines.cleanDrafts(docs);
   expect(blacklines.againstOf(docs, pairs, links).get(line.docId)).toBe('own');
+  const separated = linked(current.docId, '', false);
+  const alone: LinkRead = { ...separated, link: { ...separated.link, mode: 'alone', family: null } };
+  const remaining = links.filter(({ link }) => link.docId !== current.docId);
+  expect(blacklines.againstOf(docs, pairs, [...remaining, alone]).get(line.docId)).toBe('unknown');
+  expect(pairs.get(line.docId)).toBe(first.docId);
 });
 
 async function askAboutComparison(linksNow: () => LinkRead[] | null) {
@@ -177,7 +146,8 @@ it('recomputes blacklines once after a link changes, at 2,000 documents and 150 
     await fixture.run();
     await fixture.run();
     expect(pair.mock.calls.length - before).toBe(1);
-    expect(sentNames(fixture.turns.at(-1)!)).toContain(first.name);
+    expect(sentNames(fixture.turns.at(-1)!)).toContain(current.name);
+    expect(sentNames(fixture.turns.at(-1)!)).not.toContain(first.name);
   } finally {
     pair.mockRestore();
   }
@@ -189,8 +159,8 @@ it('does not cache blacklines computed from an unreadable deal', async () => {
   await fixture.run();
   links = withChoice();
   await fixture.run();
-  expect(sentNames(fixture.turns[0])).toContain(first.name);
-  expect(sentNames(fixture.turns.at(-1)!)).toContain(current.name);
+  expect(fixture.turns[0].prompt).toContain('may or may not be an earlier draft');
+  expect(fixture.turns.at(-1)!.prompt).toContain('a comparison of two drafts');
 });
 
 function backendOn(root: string, label: string) {
@@ -247,42 +217,6 @@ it("reads another PC's link after sync", async () => {
   } finally {
     await Promise.all([peer.close(), backend.close()]);
   }
-});
-
-it('keeps closed draft names out of an ambiguous blackline’s family clues', async () => {
-  const closed = shown(17, 'Restricted', 'Confidential Signed Facility.pdf');
-  const line = shown(18, 'Legal', comparison.name);
-  const records = [first, current, closed, line, ...baseRoom()];
-  const links = [...backgroundLinks(), ...[first, current, closed]
-    .map(({ docId }) => linked(docId, first.docId, false))];
-  const fixture = chat(() => ({ text: 'OK', sources: [] }), { d1: records }, {
-    linksNow: () => links,
-    docs: {
-      records: () => records,
-      attachedRoom: () => 'Attachments',
-      wanted: async (_dealId, ids) => records.filter(({ docId }) => ids.includes(docId)).map(({ docId, name }) => ({
-        docId, name, read: () => new TextEncoder().encode(name),
-      })),
-      shut: () => new Map([[closed.docId, 'vdr/Restricted']]),
-    },
-    turn: () => ({ text: 'OK', sources: [] }),
-  });
-  val(await fixture.ai.answer(ask('Read the blackline', { attachments: [{ doc: line.name, docId: line.docId }] })));
-  const prompt = fixture.turns[0].prompt;
-  expect(prompt).toContain(first.name);
-  expect(prompt).toContain(current.name);
-  expect(prompt).not.toContain(closed.name);
-  expect(prompt).not.toContain(closed.docId);
-});
-
-it('uses the person’s choice when both names of a versus comparison belong to an automatic family', () => {
-  const previous = shown(19, 'Legal', 'Facility Agreement v1.pdf');
-  const selected = shown(20, 'Legal', 'Facility Agreement v2.pdf');
-  selected.relations = { same: [previous.docId], reason: 'Revision' };
-  const line = shown(21, 'Legal', 'Facility Agreement v1 vs Facility Agreement v2.pdf');
-  const choice = linked(selected.docId, '', true);
-  const links = [...backgroundLinks(), { ...choice, link: { ...choice.link, mode: 'auto' as const, family: null } }];
-  expect(blacklines.cleanDrafts([previous, selected, line, ...baseRoom()], links).get(line.docId)).toBe(selected.docId);
 });
 
 it('keeps the link review state when the other selected draft is in a closed folder', () => {
@@ -461,6 +395,7 @@ it('rebuilds document kinds after an existing relation changes in place', async 
   const revised = shown(31, 'Legal', 'Facility Agreement v2.pdf');
   const line = shown(32, 'Legal', 'Facility Agreement v1 vs Facility Agreement v2.pdf');
   revised.relations = { same: [], reason: 'Independent' };
+  line.relations = markedAgainst();
   const selected = linked(revised.docId, '', true);
   const choice = { ...selected, link: { ...selected.link, mode: 'auto' as const, family: null } };
   const records = [previous, revised, line, ...baseRoom()];
@@ -472,7 +407,7 @@ it('rebuilds document kinds after an existing relation changes in place', async 
   }));
   val(await run());
   expect(sentNames(turns.at(-1)!)).not.toContain(revised.name);
-  revised.relations.same.push(previous.docId);
+  line.relations.comparison!.revised = revised.docId;
   val(await run());
   expect(sentNames(turns.at(-1)!)).toContain(revised.name);
 });

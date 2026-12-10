@@ -131,12 +131,13 @@ interface Candidates {
   shut: { has: (docId: string) => boolean };
   /** blacklines: a comparison of two drafts */
   blacklines: { has: (docId: string) => boolean };
+  pending?: ReadonlySet<string>;
 }
 
 /** Every readable draft remains a report candidate and sees the other drafts' prior results (#1802). */
 export function reportCandidates(all: DocRecord[], c: Candidates, links: readonly LinkRead[] = []) {
   const candidates = all.filter((record) => !c.blacklines.has(record.docId));
-  const docs = candidates.filter((record) => !c.shut.has(record.docId));
+  const docs = candidates.filter(({ docId }) => !c.shut.has(docId) && !c.pending?.has(docId));
   const grouped = families(candidates.map((record) => draftOf(record, c.where(record))), links)
     .map((family) => visibleFamily(family, c.shut)).filter((family) => family.drafts.length > 1);
   const familyOf = new Map(grouped.flatMap((family) => family.drafts.map(({ docId }) => [docId, family] as const)));

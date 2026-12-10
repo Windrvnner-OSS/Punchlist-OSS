@@ -82,7 +82,7 @@ export function findPage(
 
 /** Skip a paired comparison if its identified clean draft is unavailable (#1430). */
 export function missingCleanDraft(
-  draft: string | null | false | undefined, available: (id: string) => boolean,
+  draft: string | false | undefined, available: (id: string) => boolean,
 ): draft is string {
   return typeof draft === 'string' && !available(draft);
 }

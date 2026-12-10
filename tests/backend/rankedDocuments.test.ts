@@ -1,6 +1,8 @@
 // @vitest-environment node
+import { markedAgainst } from './comparisonFixture';
 import { expect, it, vi } from 'vitest';
 import type { DocRecord } from '../../src/backend/documents';
+import { control } from '../../src/control';
 import { ok, resultValue } from '../../src/domain/result';
 import { RANKING_DEAL as DEAL, RANKING_ROOM as ROOM, rankingKit } from './rankingKit';
 
@@ -34,15 +36,25 @@ it('orders positive hits by score and path, keeping a family together, with the 
   add(doc('tie-z', 'Zulu.pdf'), ['covenant']);
   add(doc('tie-a', 'Alfa.pdf'), ['covenant']);
   add(doc('strong', 'Covenant register.pdf'), ['covenant']);
-  add(doc('march', 'Drafts/2026-03-01/PPA.docx'), ['covenant']);
+  add({
+    ...doc('march', 'Drafts/2026-03-01/PPA.docx'), relations: { same: ['april'], reason: 'Revision' },
+  }, ['covenant']);
   add(doc('april', 'Drafts/2026-04-15/PPA.docx'), ['covenant']);
   add(doc('sponsor', 'Drafts/From Sponsor/PPA.docx'), ['Introduction']);
-  add(doc('ambiguous', 'Legal/PPA blackline.pdf'), ['covenant']);
-  add(doc('secondary-c', 'Covenant side letter blackline.pdf'), ['covenant']);
-  add(doc('secondary-b', 'Covenant lease blackline.pdf'), ['covenant']);
-  add(doc('secondary-a', 'Covenant guarantee blackline.pdf'), ['covenant']);
+  add({ ...doc('standalone', 'Legal/PPA blackline.pdf'), relations: markedAgainst() }, ['covenant']);
+  add({
+    ...doc('secondary-c', 'Covenant side letter blackline.pdf'), relations: markedAgainst(),
+  }, ['covenant']);
+  add({
+    ...doc('secondary-b', 'Covenant lease blackline.pdf'), relations: markedAgainst(),
+  }, ['covenant']);
+  add({
+    ...doc('secondary-a', 'Covenant guarantee blackline.pdf'), relations: markedAgainst(),
+  }, ['covenant']);
 
-  const expected = ['secondary-a', 'secondary-b', 'strong', 'tie-a', 'march', 'april', 'tie-z', 'secondary-c'];
+  const expected = [
+    'secondary-a', 'secondary-b', 'strong', 'tie-a', 'march', 'april', 'tie-z', 'secondary-c', 'standalone',
+  ];
   const rows = resultValue(await ai.rankDocuments!(DEAL, 'covenant')).items;
   expect(rows.map(({ docId, rank }) => [docId, rank])).toEqual(expected.map((id, index) => [id, index + 1]));
 });
@@ -83,4 +95,23 @@ it('finds a document the index has not read yet by its name, and not by its text
 
   const ranked = resultValue(await ai.rankDocuments!(DEAL, 'covenant')).items;
   expect(ranked.map(({ docId }) => docId)).toEqual(['named', 'textual']);
+});
+
+it('keeps pending PDFs searchable and reorders them when their recorded stage changes', async () => {
+  const { ai, add, docs } = rankingKit();
+  docs.describe = () => {};
+  const pending = [0, 1, 2].map((index) => doc(`pdf-${index}`, `Covenant ${index}.pdf`));
+  for (const record of pending) add(record, ['covenant']);
+  add(doc('clean', 'Zoning.docx'), ['covenant']);
+  const order = async () => resultValue(await ai.rankDocuments!(DEAL, 'covenant')).items.map(({ docId }) => docId);
+  expect(await order()).toEqual(['pdf-0', 'pdf-1', 'clean', 'pdf-2']);
+
+  pending[2].undescribed = { tries: control.limits.describeTries, at: '2026-01-01T00:00:00Z' };
+  expect(await order()).toEqual(['pdf-0', 'pdf-1', 'pdf-2', 'clean']);
+  pending[2].summary = 'Reviewed';
+  expect(await order()).toEqual(['pdf-0', 'pdf-1', 'clean', 'pdf-2']);
+  pending[2].relationAttempt = pending[2].undescribed;
+  expect(await order()).toEqual(['pdf-0', 'pdf-1', 'pdf-2', 'clean']);
+  pending[2].relations = markedAgainst();
+  expect(await order()).toEqual(['pdf-0', 'pdf-1', 'clean', 'pdf-2']);
 });

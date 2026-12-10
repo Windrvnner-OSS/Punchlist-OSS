@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { markedAgainst } from './comparisonFixture';
 import { describe, it, expect } from 'vitest';
 import { ATTACHED } from '../../src/backend/roomPath';
 import { doc } from './aiKit';
@@ -20,8 +21,8 @@ describe('third-party reports in the app’s checks', () => {
       reports: ({ prompt }) => {
         if (!prompt.includes('is a report by an outside advisor')) {
           const picked = prompt.includes(`${report.docId}:`);
-          // The index recognizes the file as a blackline after the sweep has picked it.
-          if (picked) records[0] = { ...report, name: `${name} (blackline).pdf` };
+          // The relation arrives after the sweep has picked the file.
+          if (picked) records[0] = { ...report, relations: markedAgainst(clean) };
           return { reports: picked ? [report.docId] : [], unsure: [] };
         }
         const rejected = namedUngiven(unrelated).test(prompt);

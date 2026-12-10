@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { markedAgainst } from './comparisonFixture';
 // Reassessment reads cited and agent-selected evidence, carrying the revision across batches.
 import { describe, it, expect } from 'vitest';
 import { fixtureQuote, quoted } from './aiKit';
@@ -165,7 +166,7 @@ describe('a reassessment picks nothing by shared words', () => {
   });
 
   it.each([false, true])('attaches a listed clean draft once across calls (clean first: %s)', async (cleanFirst) => {
-    const blackline = doc(71, 'Credit Agreement (blackline).pdf');
+    const blackline = doc(71, 'Credit Agreement (blackline).pdf', { relations: markedAgainst(CREDIT) });
     const other = evidence(100, 39, 'Lender consent');
     const own = cleanFirst
       ? [CREDIT, ...other.slice(0, 7), blackline]
@@ -258,7 +259,7 @@ describe('a reassessment picks nothing by shared words', () => {
   });
 
   it.each([1, 2])('keeps a blackline with its clean draft at width %s', async (width) => {
-    const blackline = doc(71, 'Credit Agreement (blackline).pdf');
+    const blackline = doc(71, 'Credit Agreement (blackline).pdf', { relations: markedAgainst(CREDIT) });
     const s = await reassessment([NOTICE, blackline], () => revision(NOTICE), { width }, {
       d1: [NOTICE, blackline, CREDIT],
     });
@@ -268,7 +269,7 @@ describe('a reassessment picks nothing by shared words', () => {
   });
 
   it('fails a refused blackline pair without retrying either document alone', async () => {
-    const blackline = doc(71, 'Credit Agreement (blackline).pdf');
+    const blackline = doc(71, 'Credit Agreement (blackline).pdf', { relations: markedAgainst(CREDIT) });
     const s = await reassessment([NOTICE, blackline], (call) => {
       if (attachedNames(call).includes(blackline.name)) {
         throw Object.assign(new Error('Too long'), { code: 'toolong' });

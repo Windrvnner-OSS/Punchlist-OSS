@@ -109,7 +109,6 @@ export interface AgentKit {
    * put documents in the store and list them for a prompt, each by its id (`spansDeals`: with its deal), a draft's
    * tracked changes as `share` leaves them (#1381); `got` are those really there. Use `retryPath` to name a clean
    * draft that was not attached, adding its handle when the displayed path is shared (#1685).
-   * The listing also names possible clean drafts of ambiguous blacklines by their handles (#1805).
    */
   send(
     sent: Sent[], spansDeals: boolean, share: ChangeShare, retryPath: (doc: DealDoc) => string, model: string,
