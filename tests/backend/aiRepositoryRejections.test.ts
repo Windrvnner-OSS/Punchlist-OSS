@@ -91,7 +91,8 @@ it.each(['rejected', 'failed result'] as const)('reports a %s read in reassessme
       return list(kind, dealId);
     });
     await expect(ai.reassess({ dealId: 'd1', findingId: 'f_0' })).resolves.toMatchObject({
-      ok: false, error: { message: unavailable },
+      ok: false,
+      error: { message: unavailable, ...(mode === 'failed result' ? { dealId: 'd1' } : {}) },
     });
     const draft = ai.draft({ dealId: 'd1', questionId: 'q_0', questionText: 'What is the ratio?' });
     await expect(draft).resolves.toMatchObject({
@@ -291,7 +292,9 @@ it.each([2, 3])('reports a failed %s repository read during a first pass', async
     let reads = 0;
     vi.spyOn(repo, 'list').mockImplementation((kind, dealId) => kind === 'finding' && ++reads === failedReadNumber
       ? Promise.resolve(refused()) : list(kind, dealId));
-    await expect(ai.firstPass('d1')).resolves.toEqual(refused());
+    await expect(ai.firstPass('d1')).resolves.toEqual({ ok: false, error: {
+      kind: 'failed', message: unavailable, dealId: 'd1',
+    } });
   } finally {
     await ai.close();
   }

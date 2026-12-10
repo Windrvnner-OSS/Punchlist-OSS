@@ -19,23 +19,24 @@ import type { Repository, Transaction, Loaded, Version, SyncState, Recovered, Wr
 import {
   CURRENT_SCHEMA, CLASH_KINDS, schemaOf, type AuditEntry, type ClashKind, type Operation, type RecordKind,
 } from '../domain/model';
-import { errorText, failedAs, ok, fail, versionsOpen, type Result, type Failure } from '../domain/result';
+import { failedAs, serviceWords, ok, fail, rejected, versionsOpen, type Result, type Failure } from '../domain/result';
 import { Combined, isLine, recKey, type Line, type RecChange, type RecState } from './changeLog';
 import { lineSchema, type Ver } from './changeLines';
 import { wholeLines } from './ownFile';
 import { LocalChanges } from './localChanges';
 import { Journal } from './operationJournal';
-import { CHANGED, full, NEWER } from './repositoryFailures';
+import { CHANGED, full, newerRecord } from './repositoryFailures';
 import { loadedSingleHead, recordChangeForWrite } from './logRepositoryRecords';
 import { checkedCitationWrites } from './citationWrites';
-import { recoveredWriteClashes } from './recoveredWrite';
+import { copyWrite, recoveredWriteClashes } from './recoveredWrite';
 import {
-  changedOnto, recoveredDeal, recoveredId, recoveredIds, remap, removedFields, type Had,
+  recoveredDeal, recoveredId, recoveredIds, remap, type Had,
 } from '../domain/recovered';
 
 import type { Folder } from './folder';
 import { noted } from '../ports/errorNotes';
 import { expected, whenSettled } from '../domain/errors';
+import { failureDetails } from '../domain/failureDetails';
 export type { Folder } from './folder';
 
 /** a held change made this long ago whose base has still not come is taken as lost: the day after which a wait no
@@ -198,8 +199,9 @@ const UNREADABLE = {
 const LOCKED = { kind: 'failed' as const, message: 'Part of the Punchlist folder can’t be opened just now. Try again in a moment.' };
 /** The folder could not be listed: the failure that says so, with the text of what was thrown (#1646). */
 const unreadable = (error: unknown): Failure => ({
+  ...failureDetails(error),
   ...UNREADABLE,
-  message: `${UNREADABLE.message}: ${errorText(error)}`,
+  message: `${UNREADABLE.message}: ${serviceWords(error)}`,
 });
 // Reported verbatim to the caller (an Undo's refusal, say), so they name no record id: the failure carries it as
 // `recordId`.
@@ -921,7 +923,9 @@ export class LogRepository implements Repository {
     const copyId = recoveredId(dealId, this.id);
     if (!this.readScope(GLOBAL) || !this.readScope(this.scopeName(dealId)) || !this.readScope(this.scopeName(copyId))) return fail(this.miss);
     const done = this.view.known('deal', copyId);
-    if (!done && !this.view.unseenWork(dealId, this.id)) return fail({ kind: 'rejected', message: 'Nothing of this deal is left to keep' });
+    if (!done && !this.view.unseenWork(dealId, this.id)) {
+      return fail(rejected('Nothing of this deal is left to keep', { recordId: dealId, dealId }));
+    }
     // the deal as this PC had it; versions of it nobody had chosen between come too, as a choice in the copy
     const [deal, ...dealAlongside] = this.view.lastHad('deal', dealId).map((v) => v.data as Record<string, unknown>);
     if (!deal) return fail({ kind: 'notFound', message: 'Deal not found', recordId: dealId });
@@ -1218,7 +1222,7 @@ export class LogRepository implements Repository {
     const { kind, id, expectedRev } = write;
     const current = this.loaded(kind, id, had);
     if (current && current.envelope.schema > CURRENT_SCHEMA && !write.keepsSchema) {
-      return { kind: 'rejected', message: NEWER };
+      return newerRecord(kind, id, this.dealOfChange(kind, id, current.envelope.data));
     }
     const refused = current?.conflict && refusedHeads(write, current.conflict);
     if (refused) return refused;
@@ -1233,7 +1237,9 @@ export class LogRepository implements Repository {
   private changedDeletion(deletion: Delete, had: boolean): Failure | undefined {
     const { kind, id, expectedRev } = deletion;
     const current = this.loaded(kind, id, had);
-    if (current && current.envelope.schema > CURRENT_SCHEMA) return { kind: 'rejected', message: NEWER };
+    if (current && current.envelope.schema > CURRENT_SCHEMA) {
+      return newerRecord(kind, id, this.dealOfChange(kind, id, current.envelope.data));
+    }
     const refused = current?.conflict && refusedHeads(deletion, current.conflict);
     if (refused) return refused;
     if (expectedRev !== null) return revisionRefusal(id, expectedRev, current?.rev ?? 0);
@@ -1385,33 +1391,6 @@ export class LogRepository implements Repository {
     }
   }
 
-  /** Rebase only fields that no direct edit in the copy has touched, including changes later reverted. */
-  private copyWrite(write: Write, to: string, ids: Map<string, string>, reopened: boolean): Result<Write> {
-    const now = this.loaded(write.kind, to);
-    if ((!now && this.view.known(write.kind, to)) || now?.conflict || write.resolves || write.beside || reopened) {
-      return fail({ kind: 'rejected', message: DEAL_DELETED });
-    }
-    const before = this.view.lastHad(write.kind, write.id)[0]?.data;
-    if (this.removesUnseen(write, before)) return fail({ kind: 'rejected', message: DEAL_DELETED });
-    const heads = this.view.state(write.kind, to).tips.map((id) => this.view.version(id)!);
-    if (recoveredWriteClashes({
-      originalId: write.id, had: before, wrote: write.data, heads, version: (id) => this.view.version(id),
-    })) return fail({ kind: 'rejected', message: DEAL_DELETED });
-    return ok({
-      kind: write.kind, id: to, data: changedOnto(before, write.data, now?.envelope.data, ids), expectedRev: 'any',
-    });
-  }
-
-  /**
-   * A save that leaves out a field, prepared on an older version than this PC had: the field may have arrived after
-   * the save was prepared (an AI draft), so its absence is not a person's choice to remove it (#664).
-   */
-  private removesUnseen(write: Write, before: unknown): boolean {
-    if (typeof write.expectedRev !== 'number') return false;
-    const stale = write.expectedRev !== this.view.state(write.kind, write.id, true).rev;
-    return stale && removedFields(before, write.data).length > 0;
-  }
-
   /**
    * A change to a record of a deal another PC deleted. Refused where this PC deleted the deal. Where this PC's copy of the
    * deal holds the record already (or the copy is made, for a record new to it), the change goes to the copy: only the fields
@@ -1419,24 +1398,44 @@ export class LogRepository implements Repository {
    * this PC had it (`asHad`), and the copy, made next, takes it. `moved` is each record's id in the copy, by the id it was asked by.
    */
   private toCopy(tx: Transaction, writes: Write[], deletes: Delete[]): Result<{ tx: Transaction; writes: Write[]; deletes: Delete[]; asHad: Set<string>; moved: Map<string, string> }> {
-    const asHad = new Set<string>(); const moved = new Map<string, string>(); const ids = new Map<string, string>(); const worked = new Set<string>();
+    const asHad = new Set<string>();
+    const moved = new Map<string, string>();
+    const ids = new Map<string, string>();
+    const worked = new Set<string>();
+    const copiedDeals = new Map<string, { dealId: string; copyDealId: string }>();
     for (const r of [...writes, ...deletes]) for (const d of this.view.goneWith(r.kind, r.id, ('data' in r ? r.data as { dealId?: unknown } | null : null)?.dealId)) {
-      if (this.view.deletedBy(d).includes(this.id)) return fail({ kind: 'rejected', message: DEAL_GONE });
+      if (this.view.deletedBy(d).includes(this.id)) return fail(rejected(DEAL_GONE, { recordId: r.id, dealId: d }));
       const copyId = recoveredId(d, this.id);
       if (!this.readScope(this.scopeName(copyId))) return fail(this.miss);
-      if (this.lateWriteDropped(r, copyId)) return fail({ kind: 'rejected', message: DEAL_GONE });
+      if (this.lateWriteDropped(r, copyId)) {
+        const copyDealId = this.view.known('deal', copyId) ? copyId : undefined;
+        return fail(rejected(DEAL_GONE, { recordId: r.id, dealId: d, ...(copyDealId ? { copyDealId } : {}) }));
+      }
       const made = this.view.known('deal', copyId);
       if (!worked.has(d)) { worked.add(d); for (const [was, now] of recoveredIds(d, copyId, this.hadOf(d))) if (was !== d || made) ids.set(was, now); }
       // a record new to the deal takes the id it would have had in the copy
       const to = r.kind === 'deal' ? copyId : ids.get(r.id) ?? recoveredIds(d, copyId, [{ kind: r.kind, id: r.id, versions: ['data' in r ? r.data : null] }]).get(r.id);
-      if (to && (made || this.view.known(r.kind, to))) moved.set(r.id, to); else asHad.add(recKey(r.kind, r.id));
+      if (to && (made || this.view.known(r.kind, to))) {
+        moved.set(r.id, to);
+        copiedDeals.set(r.id, { dealId: d, copyDealId: copyId });
+      } else {
+        asHad.add(recKey(r.kind, r.id));
+      }
     }
     if (!moved.size) return ok({ tx, writes, deletes, asHad, moved });
     const map = new Map([...ids, ...moved]); const reopened = new Set((tx.reopen ?? []).map((r) => recKey(r.kind, r.id)));
-    const w2: Write[] = []; const d2: Delete[] = [];
+    const w2: Write[] = [];
+    const d2: Delete[] = [];
+    const refused = (record: Write | Delete, to: string) => rejected(DEAL_DELETED, {
+      recordId: record.id,
+      ...(this.view.known(record.kind, to) ? { copyRecordId: to } : {}),
+      ...copiedDeals.get(record.id),
+    });
     for (const w of writes) {
       const to = moved.get(w.id); if (!to) { w2.push(w); continue; }
-      const copied = this.copyWrite(w, to, map, reopened.has(recKey(w.kind, w.id)));
+      const copied = copyWrite(
+        this.view, w, to, this.loaded(w.kind, to), map, reopened.has(recKey(w.kind, w.id)), () => refused(w, to),
+      );
       if (!copied.ok) return copied;
       w2.push(copied.value);
     }
@@ -1447,9 +1446,9 @@ export class LogRepository implements Repository {
         originalId: d.id, deleting: true, heads, version: (id) => this.view.version(id),
         // A forwarded delete's companion tombstone already records its original id.
         forwardedDeletion: (version) => this.view.lineMate(version, 'tombstone', to)?.recoveredFrom === d.id,
-      })) return fail({ kind: 'rejected', message: DEAL_DELETED });
+      })) return fail(refused(d, to));
       const now = this.loaded(d.kind, to); if (!now) continue;          // deleted in the copy already
-      if (now.conflict || d.resolves) return fail({ kind: 'rejected', message: DEAL_DELETED });
+      if (now.conflict || d.resolves) return fail(refused(d, to));
       d2.push({ kind: d.kind, id: to, expectedRev: null });
     }
     // what is filed, and the history written, go with the records: under the copy, once it is made

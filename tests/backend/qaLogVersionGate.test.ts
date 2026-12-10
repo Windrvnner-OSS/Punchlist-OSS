@@ -51,7 +51,7 @@ describe('the Q&A log update ID schema gate (#1739)', () => {
     const older = repository(shared, 'old');
     await older.sync();
     const edit = await older.transaction({ writes: [write(deal([{ questionId: 'q_1', last: { at: stamp } }]), 1)] });
-    expect(!edit.ok && edit.error).toEqual({ kind: 'rejected', message: newer });
+    expect(!edit.ok && edit.error).toEqual({ kind: 'rejected', message: newer, recordId: 'd1', dealId: 'd1' });
   });
 });
 

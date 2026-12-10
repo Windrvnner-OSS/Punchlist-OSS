@@ -1,5 +1,8 @@
 /** Late saves and deletes cannot replace work a person did in a recovered copy. */
-import { changedValues } from '../domain/recovered';
+import { changedOnto, changedValues, removedFields } from '../domain/recovered';
+import { fail, ok, type Failure, type Result } from '../domain/result';
+import type { Loaded, Write } from '../ports';
+import type { Combined } from './changeLog';
 import type { Ver } from './changeLines';
 
 interface RecoveryGuard {
@@ -52,4 +55,32 @@ export function recoveredWriteClashes(guard: RecoveryGuard): boolean {
     }
   }
   return false;
+}
+
+type CopyView = Pick<Combined, 'known' | 'lastHad' | 'state' | 'version'>;
+
+/** Rebase only fields that no direct edit in the copy has touched, including changes later reverted. */
+export function copyWrite(
+  view: CopyView, write: Write, to: string, now: Loaded | null | undefined, ids: Map<string, string>,
+  reopened: boolean, refused: () => Failure,
+): Result<Write> {
+  if ((!now && view.known(write.kind, to)) || now?.conflict || write.resolves || write.beside || reopened) {
+    return fail(refused());
+  }
+  const before = view.lastHad(write.kind, write.id)[0]?.data;
+  if (removesUnseen(view, write, before)) return fail(refused());
+  const heads = view.state(write.kind, to).tips.map((id) => view.version(id)!);
+  if (recoveredWriteClashes({
+    originalId: write.id, had: before, wrote: write.data, heads, version: (id) => view.version(id),
+  })) return fail(refused());
+  return ok({
+    kind: write.kind, id: to, data: changedOnto(before, write.data, now?.envelope.data, ids), expectedRev: 'any',
+  });
+}
+
+/** A save that leaves out a field which arrived after the edit was prepared cannot remove that field (#664). */
+function removesUnseen(view: CopyView, write: Write, before: unknown): boolean {
+  if (typeof write.expectedRev !== 'number') return false;
+  const stale = write.expectedRev !== view.state(write.kind, write.id, true).rev;
+  return stale && removedFields(before, write.data).length > 0;
 }

@@ -87,7 +87,7 @@ describe('a deal deleted on one PC while another has changes to it that have not
     expect(copyOf(A)).toBeUndefined(); expect(copyOf(B)).toBeUndefined();
   });
 
-  it('a change saved here just as the delete arrives is kept in the copy, and so is one saved after the copy is made', async () => {
+  it('D5 refusing a guarded record keeps its id (locally deleted deal)', async () => {
     const { A, B, dealId } = await world({ questions: 5 });
     const q = dealQuestions(B.store.get(), dealId)[0];
     await run(A, DeleteDeal, { dealId, typedName: 'Project Proseware' });
@@ -107,10 +107,12 @@ describe('a deal deleted on one PC while another has changes to it that have not
     expect((inCopy as any).value.envelope.data).toMatchObject({ response: 'Typed after the copy', dealId: copyOf(B)!.id });
     // and on the PC that deleted it, nothing more is written to the deal
     const there = await A.repo.transaction({ writes: [{ kind: 'question', id: q.id, data: { ...q, response: 'After my own delete' }, expectedRev: null }] });
-    expect(!there.ok && there.error.message).toBe(DEAL_GONE);
+    expect(there).toMatchObject({
+      ok: false, error: { kind: 'rejected', message: DEAL_GONE, recordId: q.id, dealId },
+    });
   });
 
-  it('a version brought back beside the record, landing after the copy is made, is refused and leaves the copy as it was', async () => {
+  it('D5 refusing a guarded record keeps its id (kept copy)', async () => {
     const { A, B, dealId } = await world({ questions: 5 });
     const q = dealQuestions(B.store.get(), dealId)[0];
     await run(B, SetResponse, { dealId, questionId: q.id, response: 'Current words in B' });
@@ -118,7 +120,14 @@ describe('a deal deleted on one PC while another has changes to it that have not
     carry(A.shared, B.shared); await B.repo.sync(); await until(() => !!copyOf(B), 'B has the copy');
     const had = dealQuestions(B.store.get(), dealId).find((x) => x.id === q.id) ?? q;
     const late = await B.repo.transaction({ writes: [{ kind: 'question', id: q.id, data: { ...had, response: 'Restored old words' }, expectedRev: 'any', beside: true }] });
-    expect(!late.ok && late.error.message).toBe(DEAL_DELETED);
+    const copy = await B.repo.recover(dealId, { name: 'x', person: 'bdoe' });
+    if (!copy.ok) throw new Error('The fixture did not recover a deal', { cause: copy.error });
+    expect(late).toMatchObject({
+      ok: false, error: {
+        kind: 'rejected', message: DEAL_DELETED, recordId: q.id, dealId, copyRecordId: copy.value.ids[q.id],
+        copyDealId: copy.value.dealId,
+      },
+    });
     const inCopy = await B.repo.get(
       'question',
       ((await B.repo.recover(dealId, { name: 'x', person: 'bdoe' })) as any).value.ids[q.id],

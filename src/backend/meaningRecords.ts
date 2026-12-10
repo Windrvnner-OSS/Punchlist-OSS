@@ -16,12 +16,13 @@ export function meaningRecords(search: MeaningSearch) {
     const name = `${dealId}-records-${kind}`;
     const scope = scopes.get(name) ?? { queue: serialQueue() };
     scopes.set(name, scope);
-    return scope.queue(() => rankRecordsInScope(search, scope, name, query, records, kind === 'asked'));
+    return scope.queue(() => rankRecordsInScope(search, scope, { name, dealId }, query, records, kind === 'asked'));
   };
 }
 
 async function rankRecordsInScope(
-  search: MeaningSearch, scope: Scope, name: string, query: string, records: readonly MeaningRecord[],
+  search: MeaningSearch, scope: Scope, { name, dealId }: { name: string; dealId: string },
+  query: string, records: readonly MeaningRecord[],
   mustBeComplete: boolean,
 ): Promise<RecordScores | null> {
   if (!records.length) return new Map();
@@ -42,7 +43,9 @@ async function rankRecordsInScope(
   }
   const { result, status, missingModel } = await search.rank(name, query, ids);
   if (missingModel) return null;
-  if (!result.ok) throw chained(result.error.message, result.error);
+  if (!result.ok) {
+    throw Object.assign(chained(result.error.message, result.error), { dealId: result.error.dealId ?? dealId });
+  }
   if (status?.unembedded) {
     delete scope.indexed;
     if (mustBeComplete) throw new Error('Some eligible questions could not be indexed for meaning search');

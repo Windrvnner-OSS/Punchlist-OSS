@@ -1,3 +1,5 @@
+import { failureClassification, failureDetails } from './failureDetails';
+
 /**
  * The only ways code handles a caught error (Decision: No error is thrown away). An error is wrapped with `chained`,
  * which keeps it as the cause. It is ignored only with `expected`, for the one kind of error the code expects, or with
@@ -13,7 +15,8 @@ export const copiedFields = (error: unknown) => {
     stopCut?: true;
   };
   return {
-    ...quotaKind(error),
+    ...failureDetails(error),
+    ...failureClassification(error),
     ...(code !== undefined ? { code } : {}),
     ...(stopCut !== undefined ? { stopCut } : {}),
     ...(status !== undefined ? { status } : {}),
@@ -29,14 +32,7 @@ export const quotaKind = (from: unknown) =>
 export const keepKind = <T extends object>(from: unknown, to: T) => Object.assign(to, quotaKind(from));
 
 /** an error with the fields callers key on, which are copied from the error it wraps */
-export type ChainedError = Error & {
-  code?: string;
-  status?: number;
-  model?: string;
-  provider?: string;
-  stopCut?: true;
-  reason?: 'quota';
-};
+export type ChainedError = Error & ReturnType<typeof copiedFields>;
 
 /**
  * An error that says what was being done and keeps the caught error as its cause. `what` never repeats the cause's

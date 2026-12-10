@@ -1585,7 +1585,7 @@ describe('the app on change files', () => {
     expect((await b.dispatch(CreateQuestion, { dealId, text: 'Still open for work?' })).ok).toBe(true);
   });
 
-  it('a record last written by a newer build is read here but not changed or deleted; the rest of the deal is not affected', async () => {
+  it('D5 refusing a guarded record keeps its id (newer schema)', async () => {
     const A = pc('PC A', 'adoe');
     val(await A.repo.transaction({ writes: [{ kind: 'question', id: 'q1', data: { id: 'q1', dealId: 'd1', text: 'one' }, expectedRev: null }, { kind: 'question', id: 'q2', data: { id: 'q2', dealId: 'd1', text: 'two' }, expectedRev: null }], index: { dealId: 'd1', add: [{ kind: 'question', id: 'q1' }, { kind: 'question', id: 'q2' }] } }));
     // a newer build on the home PC changes q1, with a field this build does not know
@@ -1594,7 +1594,7 @@ describe('the app on change files', () => {
     expect(st.rev).toBe(1); B.shared.append(file('pcb', 'd1'), JSON.stringify(line) + '\n'); carry(A.shared, B.shared); val(await A.repo.sync());
     const got = val(await A.repo.get('question', 'q1'))!; expect(got.envelope.schema).toBe(99); expect((got.envelope.data as any).outcome).toEqual({ verdict: 'resolved' });
     const w = await A.repo.transaction({ writes: [{ kind: 'question', id: 'q1', data: { id: 'q1', dealId: 'd1', text: 'edited here' }, expectedRev: got.rev }] });
-    expect(!w.ok && w.error).toEqual({ kind: 'rejected', message: 'This was last changed on a newer version of Punchlist. Update this PC to change it.' });
+    expect(w).toMatchObject({ ok: false, error: { kind: 'rejected', recordId: 'q1' } });
     const d = await A.repo.transaction({ writes: [], deletes: [{ kind: 'question', id: 'q1', expectedRev: got.rev }] }); expect(d.ok).toBe(false);
     val(await A.repo.transaction({ writes: [{ kind: 'question', id: 'q2', data: { id: 'q2', dealId: 'd1', text: 'two, edited' }, expectedRev: 1 }] }));
     // what this build writes says which schema it was written with

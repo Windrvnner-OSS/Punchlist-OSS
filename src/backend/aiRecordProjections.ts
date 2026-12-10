@@ -1,9 +1,10 @@
 import { createHash } from 'node:crypto';
 import { plainCited } from '../domain/citedValue';
 import type { Finding, Question } from '../domain/model';
-import { resultValue } from '../domain/result';
+import { resultError, resultValue } from '../domain/result';
 import { oneLine } from '../domain/whitespace';
 import type { Loaded, Repository } from '../ports';
+import { checkedRecords } from './aiRepositoryReads';
 import { asRecords } from './documentData';
 import type { highlightsPrompt } from './fencedPrompts';
 import { responseHeader } from './qaRow';
@@ -37,7 +38,12 @@ export const responseLines = (qs: Asked[]) => asRecords(qs.map((q) => ({
 
 /** A deal's answered questions, by number, for a deal whose findings were already read. */
 export async function answeredQuestions(repo: Repository, dealId: string): Promise<Asked[]> {
-  const rows = resultValue(await repo.list('question', dealId));
+  const result = await repo.list('question', dealId);
+  // A connector outage still carries the code that the response check uses to classify it.
+  if (!result.ok && result.error.kind === 'unreachable') {
+    throw resultError({ ...result.error, dealId: result.error.dealId ?? dealId });
+  }
+  const rows = checkedRecords(result, { dealId });
   return rows.map((row) => ({ ...(row.envelope.data as Omit<Asked, 'id'>), id: row.id }))
     .filter((question) => !!plainCited(question.response).trim()).sort((a, b) => (a.n ?? 0) - (b.n ?? 0));
 }

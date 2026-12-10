@@ -159,7 +159,7 @@ it('classifies an unread repository Result as a Punchlist folder fault (#457)', 
   try {
     await deal(repo);
     expect(await ai.checkAll({ dealId: 'd1', deep: true })).toMatchObject({
-      ok: false, error: { message: "The Punchlist folder can't be reached.", cause: message },
+      ok: false, error: { message: "The Punchlist folder can't be reached.", cause: `${message} [dealId: d1]` },
     });
   } finally {
     vi.restoreAllMocks();
