@@ -15,7 +15,7 @@ import {
   copyRecoveryDisk, expectReleasedImport, failRecoveryWrite, holdRecoveryWrite, operationWrite,
   recoveryApp, recoveryDeal, type RecoveryApp,
 } from './recoveryKit';
-import { processTimeout } from '../deadlines';
+import { processTimeout, waitForStep } from '../deadlines';
 
 vi.setConfig({ testTimeout: processTimeout });
 
@@ -33,7 +33,7 @@ async function interruptedResponse() {
   const questionId = Object.keys(app.store.get().questions)[0];
   const hold = holdRecoveryWrite(app, (transaction) => operationWrite(transaction, 'SetResponse', 'succeeded'));
   const saving = app.store.dispatch(SetResponse, { dealId, questionId, response: 'The agreement is executed.' });
-  await hold.entered;
+  await waitForStep(hold.entered, 'the initial journal write to start', 25_000);
   const saved = copyRecoveryDisk(app.saved);
   hold.release();
   await saving;
@@ -101,7 +101,7 @@ describe('Retry of interrupted work from Home', () => {
     const pending = next.store.interruptedOps()[0];
     const hold = holdRecoveryWrite(next, (transaction) => operationWrite(transaction, 'SetResponse', 'pending'));
     const retrying = next.store.retryOp(pending.id);
-    await hold.entered;
+    await waitForStep(hold.entered, 'the Retry pending write to start', 25_000);
     const crashed = copyRecoveryDisk(next.saved);
     hold.release();
     await retrying;
@@ -266,7 +266,7 @@ describe('Retry of interrupted work from Home', () => {
     }
     const hold = holdRecoveryWrite(app, (transaction) => operationWrite(transaction, 'CreateQuestion', 'succeeded'));
     const writing = app.store.dispatch(CreateQuestion, { dealId, text: 'Recover this question.' });
-    await hold.entered;
+    await waitForStep(hold.entered, 'the unrelated deal write to start');
     const saved = copyRecoveryDisk(app.saved);
     hold.release();
     await writing;
@@ -458,7 +458,7 @@ describe('Retry of interrupted work from Home', () => {
       : { dealId, off: [itemId] };
     const hold = holdRecoveryWrite(app, (transaction) => operationWrite(transaction, command.name, 'succeeded'));
     const saving = app.store.dispatch(command as typeof SetItemsOff, input as { dealId: string; off: string[] });
-    await hold.entered;
+    await waitForStep(hold.entered, 'the retained choice write to start');
     const saved = copyRecoveryDisk(app.saved);
     hold.release();
     await saving;

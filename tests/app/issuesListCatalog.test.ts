@@ -10,7 +10,7 @@ import { ELSEWHERE } from '../adapters/memRepo';
 import { val } from '../backend/reviewKit';
 import { deferred } from '../host/hostLifecycleHarness';
 import { emptyDeal, make, operations } from './dealKit';
-import { processTimeout } from '../deadlines';
+import { processTimeout, waitForStep } from '../deadlines';
 
 vi.setConfig({ testTimeout: processTimeout });
 
@@ -155,7 +155,7 @@ it('refuses an import whose destination disappeared while the command was queued
   const targets = vi.spyOn(ImportIssuesList, 'targets');
   try {
     const deleted = store.dispatch(DeleteFinding, { dealId, findingId: finding.id });
-    await deleting.promise;
+    await waitForStep(deleting.promise, 'the destination deletion to start');
     const importing = dispatch('ApplyIssuesList', { path });
     await vi.waitFor(() => expect(targets).toHaveBeenCalled());
     held.resolve();

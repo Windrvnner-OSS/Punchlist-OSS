@@ -1,3 +1,5 @@
+import { clearTimeout, setTimeout } from 'node:timers';
+
 // Deadlines for tests that do real work, shared by every test folder.
 // The folder flushes each write to disk. The Windows job measured 277 flushes or replacements of 100 ms to 1.9 s in
 // one run (93 s in all, with one busy retry), so a test's time depends on how many writes it makes: real-disk tests
@@ -22,3 +24,17 @@ export function flushedWritesTimeout(writes: number, mode: 'successive' | 'batch
 // A test whose own waits last up to processTimeout needs a deadline above them, so a stuck wait ends with its own
 // message instead of the test's bare timeout.
 export const waitedTestTimeout = processTimeout * 2;
+
+// A wait that never ends fails with the name of the step that stalled, after half the process deadline by default.
+// It uses wall-clock timers even in tests that advance the application's clock by hand.
+export async function waitForStep<T>(pending: Promise<T>, step: string, timeout = processTimeout / 2): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const deadline = new Promise<never>((_resolve, reject) => {
+    timer = setTimeout(() => reject(new Error(`Timed out after ${timeout} ms waiting for ${step}`)), timeout);
+  });
+  try {
+    return await Promise.race([pending, deadline]);
+  } finally {
+    clearTimeout(timer);
+  }
+}

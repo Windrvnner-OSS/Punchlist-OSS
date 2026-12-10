@@ -1,3 +1,4 @@
+import { waitForStep } from '../deadlines';
 import { callHosted } from './hostedCatalogCall';
 import { expect, test, vi } from 'vitest';
 import { stopDraftAll } from '../../src/app/actions/draftAll';
@@ -128,7 +129,7 @@ test('catalog batch lets the host close after sign-out during the batch', async 
       return 'Sign in to make changes';
     });
     try {
-      expect(await Promise.race([batch, poll])).toMatchObject({
+      expect(await waitForStep(Promise.race([batch, poll]), 'the batch reply or another poll')).toMatchObject({
         ok: true, value: { kind: 'action', data: [{ outcome: 'skipped' }] },
       });
       expect(closing).toBeDefined();
