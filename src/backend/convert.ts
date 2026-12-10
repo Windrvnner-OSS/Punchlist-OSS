@@ -83,12 +83,22 @@ async function openPdf(bytes: Uint8Array) {
   }).promise;
 }
 
+function permanentPdfDefect(error: unknown): boolean {
+  if (!(error instanceof Error)) return false;
+  return error.name === 'InvalidPDFException' || error.name === 'PasswordException' || error.name === 'FormatError';
+}
+
 export async function pdfMetadata(bytes: Uint8Array) {
-  const doc = await openPdf(bytes);
+  let doc: Awaited<ReturnType<typeof openPdf>> | undefined;
   try {
+    doc = await openPdf(bytes);
     return await doc.getMetadata();
+  } catch (error) {
+    // Record the read error before cleanup, which can fail independently.
+    noted(error, 'reading PDF properties');
+    return permanentPdfDefect(error) ? null : undefined;
   } finally {
-    await doc.destroy();
+    await doc?.destroy();
   }
 }
 

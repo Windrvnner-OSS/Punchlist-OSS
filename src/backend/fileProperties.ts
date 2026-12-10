@@ -1,5 +1,5 @@
 import { pdfMetadata } from './convert';
-import { partText, readZip, type ZipPackage } from './zipParts';
+import { partText, readZip, ZipInputError, type ZipPackage } from './zipParts';
 import { noted } from '../ports/errorNotes';
 
 export type FileProperties = Record<string, string>;
@@ -16,8 +16,9 @@ export function propertiesOfOffice(parts: ZipPackage): FileProperties {
       const content = partText(parts, part);
       if (content !== null) properties[part] = content;
     } catch (error) {
-      noted(error, 'reading a property part');
-      // An unreadable property part leaves the others available.
+      // Only a confirmed data defect leaves the other parts available as the final result (#1800).
+      if ((error as { code?: string } | null)?.code !== 'Z_DATA_ERROR') throw error;
+      noted(error, 'reading a damaged property part');
     }
   }
   return properties;
@@ -36,7 +37,7 @@ export function propertiesOfPdf(meta: PdfMetadata | null): FileProperties {
 
 export const supportsFileProperties = (name: string): boolean => OFFICE.test(name) || PDF.test(name);
 
-/** A failed read can be retried. Bytes that cannot be decoded carry no properties (#1800). */
+/** Retry failed reads. Empty files and confirmed input defects settle without properties (#1800). */
 export async function fileProperties(name: string, bytes: () => Uint8Array): Promise<FileProperties | undefined> {
   if (!supportsFileProperties(name)) return undefined;
   let content: Uint8Array;
@@ -46,10 +47,13 @@ export async function fileProperties(name: string, bytes: () => Uint8Array): Pro
     noted(error, 'reading a document for its properties');
     return undefined;
   }
+  if (content.length === 0) return {};
   try {
-    return OFFICE.test(name) ? propertiesOfOffice(readZip(content)) : propertiesOfPdf(await pdfMetadata(content));
+    if (OFFICE.test(name)) return propertiesOfOffice(readZip(content));
+    const metadata = await pdfMetadata(content);
+    return metadata === undefined ? undefined : propertiesOfPdf(metadata);
   } catch (error) {
     noted(error, 'reading the properties');
-    return {};
+    return error instanceof ZipInputError ? {} : undefined;
   }
 }

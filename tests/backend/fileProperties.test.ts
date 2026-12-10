@@ -1,5 +1,6 @@
 // @vitest-environment node
-import { expect, it } from 'vitest';
+import zlib from 'node:zlib';
+import { expect, it, vi } from 'vitest';
 import { fileProperties, propertiesOfOffice, propertiesOfPdf } from '../../src/backend/fileProperties';
 import { readZip } from '../../src/backend/zipParts';
 import { notesWithProperties, parts } from './propertyKit';
@@ -38,4 +39,24 @@ it('returns no properties from a damaged Office package or PDF', async () => {
   const bytes = () => new Uint8Array([255, 255, 255]);
   expect(await fileProperties('Agreement.docx', bytes)).toEqual({});
   expect(await fileProperties('Agreement.pdf', bytes)).toEqual({});
+});
+
+it('does not cache a partial Office property map when an inflater runs out of memory', async () => {
+  const bytes = notesWithProperties();
+  const inflate = zlib.inflateRawSync;
+  const spy = vi.spyOn(zlib, 'inflateRawSync')
+    .mockImplementationOnce((...args) => inflate(...args))
+    .mockImplementationOnce(() => {
+      throw Object.assign(new Error('Inflater allocation failed'), { code: 'Z_MEM_ERROR' });
+    });
+  try {
+    expect(await fileProperties('Agreement.docx', () => bytes)).toBeUndefined();
+    expect(await fileProperties('Agreement.docx', () => bytes)).toEqual(parts);
+  } finally {
+    spy.mockRestore();
+  }
+});
+
+it.each(['Empty.pdf', 'Empty.xlsx'])('settles properties for the zero-byte file %s', async (name) => {
+  expect(await fileProperties(name, () => new Uint8Array())).toEqual({});
 });

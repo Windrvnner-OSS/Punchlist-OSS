@@ -40,6 +40,9 @@ export function inflateWithin(raw: Uint8Array, maxBytes: number): Buffer {
   }
 }
 
+/** Fixed input that this ZIP reader cannot parse. Runtime failures are not input defects. */
+export class ZipInputError extends Error {}
+
 const END_OF_DIRECTORY = 0x06054b50;
 
 /**
@@ -57,16 +60,25 @@ export function endOfDirectory(bytes: Buffer): number {
 export function readZip(bytes: Uint8Array): ZipPackage {
   const b = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const end = endOfDirectory(b);
-  if (end < 0) throw new Error('not a zip file');
+  if (end < 0) throw new ZipInputError('not a zip file');
   const count = b.readUInt16LE(end + 10); let at = b.readUInt32LE(end + 16);
-  if (count === 0xffff || at === 0xffffffff) throw new Error('ZIP64 is not supported');
+  if (count === 0xffff || at === 0xffffffff) throw new ZipInputError('ZIP64 is not supported');
   const entries: Entry[] = [];
   for (let k = 0; k < count; k++) {
-    if (b.readUInt32LE(at) !== 0x02014b50) throw new Error('the zip directory is damaged');
-    const flags = b.readUInt16LE(at + 8); if (flags & 1) throw new Error('the file is encrypted');
-    const nl = b.readUInt16LE(at + 28), xl = b.readUInt16LE(at + 30), cl = b.readUInt16LE(at + 32); const local = b.readUInt32LE(at + 42);
+    if (at + 46 > end || b.readUInt32LE(at) !== 0x02014b50) {
+      throw new ZipInputError('the zip directory is damaged');
+    }
+    const flags = b.readUInt16LE(at + 8);
+    if (flags & 1) throw new ZipInputError('the file is encrypted');
+    const nl = b.readUInt16LE(at + 28);
+    const xl = b.readUInt16LE(at + 30);
+    const cl = b.readUInt16LE(at + 32);
+    if (at + 46 + nl + xl + cl > end) throw new ZipInputError('the zip directory is damaged');
+    const local = b.readUInt32LE(at + 42);
     const size = b.readUInt32LE(at + 20);
-    const start = local + 30 + b.readUInt16LE(local + 26) + b.readUInt16LE(local + 28);   // the local header's own name and extra lengths
+    if (local + 30 > end) throw new ZipInputError('the zip local header is damaged');
+    const start = local + 30 + b.readUInt16LE(local + 26) + b.readUInt16LE(local + 28);
+    if (start + size > end) throw new ZipInputError('the zip part is damaged');
     entries.push({
       name: b.toString('utf8', at + 46, at + 46 + nl), made: b.readUInt16LE(at + 4), version: b.readUInt16LE(at + 6), flags: flags & ~8, method: b.readUInt16LE(at + 10),
       time: b.readUInt16LE(at + 12), date: b.readUInt16LE(at + 14), crc: b.readUInt32LE(at + 16), size, usize: b.readUInt32LE(at + 24),
