@@ -275,7 +275,6 @@ it.each(['jdoe', 'other.user'])('offline chat in flight follows the recovered id
     expect(store.get().ui.toasts.filter(({ text }) => text === 'Connected again')).toHaveLength(1);
   } finally {
     release.resolve();
-    release.resolve();
     await store.quiesce();
   }
 });

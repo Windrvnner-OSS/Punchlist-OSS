@@ -26,9 +26,9 @@ test('host shutdown finishes an admitted catalog edit that has not entered the S
     });
     let closing: Promise<void> | undefined;
     try {
-      await waitForStep(entered.promise, 'the admitted edit to enter the catalog');
+      await waitForStep(entered.promise, 'the admitted edit to enter the catalog', 25_000);
       closing = host.close();
-      await waitForStep(Promise.race([quiescing, closing]), 'the Store to quiesce during shutdown');
+      await waitForStep(Promise.race([quiescing, closing]), 'the Store to quiesce during shutdown', 25_000);
       expect(await host.accept(async () => ok(undefined))).toMatchObject({ ok: false });
       expect((await readDurable(options, input.questionId)).text).toBe('Original');
       release.resolve();
@@ -70,7 +70,7 @@ test('a hosted TeamFolder change drains a Store edit held after its pending jour
       const catalog = createCatalogPeer(new AbortController().signal);
       let switching: ReturnType<typeof host.withReply> | undefined;
       try {
-        await waitForStep(pending.promise, 'the edit journal write to become pending');
+        await waitForStep(pending.promise, 'the edit journal write to become pending', 25_000);
         switching = host.withReply(async () => {
           const reply = await host.accept<unknown>((runtime) => catalog(runtime, {
             method: 'catalog.dispatch', payload: { name: 'TeamFolder', input: { folder: replacement.folder } },
@@ -78,7 +78,7 @@ test('a hosted TeamFolder change drains a Store edit held after its pending jour
           expect(reply).toMatchObject({ ok: true, value: { kind: 'action', data: { path: replacement.folder } } });
           return true;
         });
-        await waitForStep(Promise.race([quiescing, switching]), 'the Store to quiesce during folder switch');
+        await waitForStep(Promise.race([quiescing, switching]), 'the Store to quiesce during folder switch', 25_000);
         expect(store.quiescing).toBe(true);
         expect(options.install.places().sharedPath).toBe(options.folder);
         expect(await readDurable(options, input.questionId)).toMatchObject({

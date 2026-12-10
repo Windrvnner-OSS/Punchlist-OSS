@@ -91,13 +91,14 @@ test('unattached host finishes indexing and discovers moved and new documents', 
       backendOptions: (folder) => ({ ...options.backendOptions(folder), settleMs: 0 }),
     }));
     const runtime = host.active()!;
-    // No event covers the Store, stall list and folders file together. The four waits total 100 s of the 120 s test.
+    // No event covers the Store, stall list and folders file together.
+    // The waits allow 40 + 10 + 10 + 40 = 100 s, leaving 20 s of the 120 s test for other work.
     await vi.waitFor(() => {
       expect(runtime.store.get().deals[known.id].stage).toBe('ready');
       expect(runtime.store.get().ui.indexStalled).toContain(newDeal.id);
       expect(readFileSync(path.join(local, 'folders.json'), 'utf8')).toContain(JSON.stringify(moved));
     }, { timeout: 40_000, message: 'Waiting for initial indexing and folder discovery' });
-    await waitForStep(lookupStarted.promise, 'key information lookup to start');
+    await waitForStep(lookupStarted.promise, 'key information lookup to start', 10_000);
     expect(keyInformation).toHaveBeenCalledExactlyOnceWith(known.id);
     expect(runtime.store.get().deals[known.id].keyInfoAt).toBe('');
     const recorded = resultValue(await runtime.backend.repo.get('deal', known.id));
@@ -107,7 +108,7 @@ test('unattached host finishes indexing and discovers moved and new documents', 
     lookup.resolve();
     writeFileSync(sideLetter, pdf('A newly filed side letter.'));
     time.advance(FOLDER_CHECK.every);
-    await waitForStep(looked.promise, 'the folder check to discover the side letter');
+    await waitForStep(looked.promise, 'the folder check to discover the side letter', 10_000);
     // the first pass and the lookup wait for the folder look to record the new counts, so advance time first;
     // the fake clock has to be advanced by this loop, so no event can replace it
     await vi.waitFor(async () => {

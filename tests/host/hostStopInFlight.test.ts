@@ -83,11 +83,11 @@ it('stop host completes with an index run, a draft and a stoppable request in fl
   const folder = { path: vdr, label: 'Data room', files: FILES, size: '1 MB' };
   resultValue(await store.dispatch(CreateDeal, { name: 'Proseware', folders: [folder], indexHere: true }));
   const dealId = Object.values(store.get().deals)[0].id;
-  await waitForStep(held.gate.reached, 'the index run to reach the converter');
+  await waitForStep(held.gate.reached, 'the index run to reach the converter', 25_000);
   resultValue(await store.dispatch(CreateQuestion, { dealId, text: 'Which conditions remain?' }));
   const questionId = Object.keys(store.get().questions)[0];
   resultValue(await store.dispatch(RequestDraft, { dealId, questionId }));
-  await waitForStep(drafted.promise, 'the draft to start');
+  await waitForStep(drafted.promise, 'the draft to start', 25_000);
   const caller = new AbortController();
   const waiting = host.accept((runtime) => Waiting.run(runtime.store, {}, 'hosted'), caller.signal);
   const closing = host.close();

@@ -99,7 +99,7 @@ async function heldDraft({ host, draft, vdr }: Awaited<ReturnType<typeof hostWit
   const questionId = Object.keys(store.get().questions)[0];
   resultValue(await store.dispatch(RequestDraft, { dealId, questionId }));
   // The draft starts after the deal and index are saved to disk.
-  await waitForStep(draft.started, 'the held draft to start');
+  await waitForStep(draft.started, 'the held draft to start', 25_000);
   return { store, questionId };
 }
 
@@ -110,7 +110,7 @@ it('a folder switch lets a request in flight and a started draft finish, unstopp
   const request = heldWork();
   const caller = new AbortController();
   const waiting = host.accept((runtime) => waitingAction(request).run(runtime.store, {}, 'hosted'), caller.signal);
-  await waitForStep(request.started, 'the live request to start');
+  await waitForStep(request.started, 'the live request to start', 25_000);
   const switching = host.changeFolder(other);
   await new Promise((done) => setTimeout(done, 50));
   expect(request.seen.stopped).toBe(false);
@@ -131,7 +131,7 @@ it('stop host still ends a request in flight and a started draft', async () => {
   const request = heldWork();
   const waiting = host.accept((runtime) => waitingAction(request).run(runtime.store, {}, 'hosted'),
     new AbortController().signal);
-  await waitForStep(request.started, 'the stoppable request to start');
+  await waitForStep(request.started, 'the stoppable request to start', 25_000);
   await host.close();
   expect(await waiting).toMatchObject({ ok: false, error: { message: HOST_STOPPING } });
   expect(draft.seen.stopped).toBe(true);

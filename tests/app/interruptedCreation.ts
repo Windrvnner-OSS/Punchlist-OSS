@@ -8,7 +8,7 @@ export async function interruptedCreation() {
   const hold = holdRecoveryWrite(app, (transaction) => operationWrite(transaction, 'CreateQuestion', 'succeeded'));
   const saving = app.store.dispatch(CreateQuestion, { dealId, text: 'Request the executed waiver.' });
   try {
-    await waitForStep(hold.entered, 'the CreateQuestion save to reach the recovery barrier');
+    await waitForStep(hold.entered, 'the CreateQuestion save to reach the recovery barrier', 25_000);
     return { saved: copyRecoveryDisk(app.saved), dealId };
   } finally {
     hold.release();

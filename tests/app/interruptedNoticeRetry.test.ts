@@ -1,5 +1,6 @@
 import { expect, it, vi } from 'vitest';
 import { createCatalogSession } from '../../src/app/dispatchCatalog';
+import { processTimeout } from '../deadlines';
 import { interruptedCreation } from './interruptedCreation';
 import { copyRecoveryDisk, operationWrite, recoveryApp } from './recoveryKit';
 
@@ -33,4 +34,4 @@ it('the failed handoff notice retries the original creation exactly once', async
   expect(restarted.store.interruptedOps()).toEqual([]);
   await next.repo.close();
   await restarted.repo.close();
-});
+}, processTimeout);

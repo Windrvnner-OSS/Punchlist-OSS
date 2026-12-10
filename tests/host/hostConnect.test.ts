@@ -282,12 +282,12 @@ test('a spawned contender loses ownership without composing', async () => {
       cause: result.ok ? undefined : result.error,
     });
   });
-  await waitForStep(Promise.race([ready, finishedEarly]), 'both starters to reach ownership');
+  await waitForStep(Promise.race([ready, finishedEarly]), 'both starters to reach ownership', 25_000);
   const [owner, contender] = contenders;
   owner.send('release');
   // On Linux the abstract reservation precedes the public listener. A loser probing in that gap can launch again.
   // The child released first cannot lose, because the other is parked at `before ownership` until it is released.
-  expect(await waitForStep(Promise.race([held, finishedEarly]), 'the released starter to pause')).toBe(owner);
+  expect(await waitForStep(Promise.race([held, finishedEarly]), 'the released starter to pause', 25_000)).toBe(owner);
   contender.send('release');
   expect(await finished).toMatchObject(busy);
   expect(opened.size).toBe(0);

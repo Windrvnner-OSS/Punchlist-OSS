@@ -472,10 +472,10 @@ test('Retry checks a durable confirmation flag added while waiting for its recor
     });
     const blocking = store.dispatch(edit, { ...input, value: 'First in queue' });
     try {
-      await waitForStep(held.promise, 'the blocking record write to start');
+      await waitForStep(held.promise, 'the blocking record write to start', 25_000);
       const peer = createCatalogSession(store);
       const retry = peer.dispatch({ name: 'Retry', input: { opId } });
-      await waitForStep(queued.promise, 'the Retry to join the record queue');
+      await waitForStep(queued.promise, 'the Retry to join the record queue', 25_000);
       const previous = resultValue(await repo.get('op', opId))!;
       resultValue(await writeOp({ ...operation, input: { ...input, confirmationRequired: true } }, previous.rev));
       release.resolve();

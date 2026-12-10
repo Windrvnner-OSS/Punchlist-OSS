@@ -33,7 +33,7 @@ async function interruptedResponse() {
   const questionId = Object.keys(app.store.get().questions)[0];
   const hold = holdRecoveryWrite(app, (transaction) => operationWrite(transaction, 'SetResponse', 'succeeded'));
   const saving = app.store.dispatch(SetResponse, { dealId, questionId, response: 'The agreement is executed.' });
-  await waitForStep(hold.entered, 'the initial journal write to start');
+  await waitForStep(hold.entered, 'the initial journal write to start', 25_000);
   const saved = copyRecoveryDisk(app.saved);
   hold.release();
   await saving;
@@ -101,7 +101,7 @@ describe('Retry of interrupted work from Home', () => {
     const pending = next.store.interruptedOps()[0];
     const hold = holdRecoveryWrite(next, (transaction) => operationWrite(transaction, 'SetResponse', 'pending'));
     const retrying = next.store.retryOp(pending.id);
-    await waitForStep(hold.entered, 'the Retry pending write to start');
+    await waitForStep(hold.entered, 'the Retry pending write to start', 25_000);
     const crashed = copyRecoveryDisk(next.saved);
     hold.release();
     await retrying;

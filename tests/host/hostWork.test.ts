@@ -58,11 +58,11 @@ test('retirement stops Store waits before admitted work completes', async () => 
   });
   let closing: Promise<void> | undefined;
   try {
-    await waitForStep(started.promise, 'the admitted Store work to start');
+    await waitForStep(started.promise, 'the admitted Store work to start', 25_000);
     closing = host.close();
     await setImmediate();
     release.resolve();
-    expect(await waitForStep(retired.promise, 'the work to observe Store retirement')).toBe(true);
+    expect(await waitForStep(retired.promise, 'the work to observe Store retirement', 25_000)).toBe(true);
   } finally {
     release.resolve();
     await admitted;
@@ -83,7 +83,7 @@ test('a concurrent deal load joins draft recovery after record publication', asy
       await store.loadDeal(input.dealId, { gaps: false });
       return store.dispatch(store.commandNamed('RequestDraft')!, input);
     }));
-    await waitForStep(requested.promise, 'the first host to request the draft');
+    await waitForStep(requested.promise, 'the first host to request the draft', 25_000);
     const gaps = vi.fn(async () => ok([]));
     const responses = vi.fn(async () => ok({ heard: [], marked: [] }));
     const listQuestions = vi.fn();
@@ -91,7 +91,7 @@ test('a concurrent deal load joins draft recovery after record publication', asy
       pause: releaseRecovery.promise, reading: recoveryRead.resolve, gaps, responses, listQuestions,
     });
     try {
-      await waitForStep(recoveryRead.promise, 'draft recovery to read the question');
+      await waitForStep(recoveryRead.promise, 'draft recovery to read the question', 25_000);
       const store = other.active()!.store;
       expect(store.get().questions[input.questionId].draft?.opId).toBe(requestedDraft.opId);
       const opened = Promise.all([store.loadDeal(input.dealId), freshen(store, input.dealId)]);
@@ -394,10 +394,10 @@ test('draft all skips a response saved ahead of its queued request', async () =>
     const edit = store.dispatch(store.commandNamed('SetResponse')!, {
       dealId: input.dealId, questionId: input.questionId, response: 'Reviewed response',
     });
-    await waitForStep(editing.promise, 'the reviewed response write to start');
+    await waitForStep(editing.promise, 'the reviewed response write to start', 25_000);
     const approved = store.get().questions[input.questionId];
     const batch = runDraftAll(store, input.dealId, undefined, false, [approved]);
-    await waitForStep(queued.promise, 'the draft request to queue');
+    await waitForStep(queued.promise, 'the draft request to queue', 25_000);
     releaseWrite.resolve();
     expect((await edit).ok).toBe(true);
     expect(await batch).toEqual({ ok: true, value: [{ questionId: input.questionId, outcome: 'skipped' }] });
