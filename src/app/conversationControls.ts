@@ -84,7 +84,7 @@ async function resumeReply(
   ownsScope: () => boolean, wait: boolean,
 ): Promise<Result<void>> {
   const { list, question, reply } = current;
-  const pending = { ...reply, state: 'pending' as const };
+  const pending = { ...reply, state: 'pending' as const, ...(reply.event ? { replaces: reply.event } : {}) };
   const actor = store.get().user?.name;
   const eventOf = store.services.conversations?.savedEvent;
   // Claim the retry before its local commit, so another caller cannot start the same failed reply during that await.

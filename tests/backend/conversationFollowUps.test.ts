@@ -8,7 +8,7 @@ import type { KeptMessage } from '../../src/ports';
 import { fixture } from './sharedFolderAdapterKit';
 
 it.each(['taken', 'suggestions'] as const)(
-  'recovers an untouched follow-up after a crash during %s without repeating the held claim',
+  'recovers an untouched follow-up after a crash during %s even when the reply text did not change',
   async (interrupted) => {
     const { folder, privateFolder, shared } = fixture();
     const other = interrupted === 'taken' ? 'suggestions' : 'taken';
@@ -23,7 +23,7 @@ it.each(['taken', 'suggestions'] as const)(
     const original = open();
     resultValue(await original.save(key, [pending]));
     const event = original.savedEvent(pending)!;
-    resultValue(await original.save(key, [{ ...pending, state: 'done', text: 'Answer', replaces: event }], 'reader', {
+    resultValue(await original.save(key, [{ ...pending, state: 'done', replaces: event }], 'reader', {
       dealId: 'd1', taken: ['When is payment due?'], suggestions: [{ id: 'q1', text: 'Is the facility committed?' }],
     }));
     original.close();
@@ -31,6 +31,7 @@ it.each(['taken', 'suggestions'] as const)(
     const recovered = open();
     await recovered.load();
     const [job] = recovered.followUps!();
+    expect(job).toMatchObject({ replaces: event, message: { state: 'done', text: '' } });
     expect(job.input).toMatchObject({ dealId: 'd1', taken: ['When is payment due?'] });
     const failed = vi.fn(async () => { throw new Error('interrupted during model call'); });
     await expect(recovered.dispatchFollowUp!(job.id, interrupted, failed)).rejects.toThrow('interrupted');

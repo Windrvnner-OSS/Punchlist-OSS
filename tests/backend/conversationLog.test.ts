@@ -78,6 +78,42 @@ describe('conversations in the synced folder', () => {
     await log.save('all:c1', [question, { ...reply, text: 'Now answered', state: 'done' }]);
     expect(resultValue(await open().load())['all:c1'].map(({ text }) => text)).toEqual(['Q', 'Now answered']);
   });
+
+  it('commits an explicit pending replacement once and skips unchanged snapshot writes', async () => {
+    const log = conversationLog({ shared: new Mem(), local: new Mem(), binding: 'fixture', user: () => 'reader' });
+    const key = 'all:c1';
+    const pending: KeptMessage = { id: 'reply', role: 'ai', state: 'pending', text: '', at: clock() };
+    resultValue(await log.save(key, [pending]));
+    const original = log.savedEvent(pending)!;
+    const retry = { ...pending, replaces: original };
+    resultValue(await log.save(key, [retry]));
+    const active = log.savedEvent(retry);
+    expect(active).toBeDefined();
+    expect(active).not.toEqual(original);
+
+    resultValue(await log.save(key, [retry]));
+    resultValue(await log.save(key, resultValue(await log.load())[key]));
+    expect(resultValue(await log.history(key))).toMatchObject([
+      { event: original, supersededBy: [active] },
+      { event: active, supersededBy: [] },
+    ]);
+    log.close();
+  });
+
+  it('keeps a failed reply that stopped before producing any text', async () => {
+    const log = conversationLog({ shared: new Mem(), local: new Mem(), binding: 'fixture', user: () => 'reader' });
+    const key = 'all:c1';
+    const pending: KeptMessage = { id: 'reply', role: 'ai', state: 'pending', text: '', at: clock() };
+    resultValue(await log.save(key, [pending]));
+    const predecessor = log.savedEvent(pending)!;
+    const stopped = { ...pending, state: 'failed' as const, replaces: predecessor };
+    resultValue(await log.save(key, [stopped]));
+
+    expect(resultValue(await log.load())[key]).toMatchObject([{ state: 'failed', text: '' }]);
+    expect(resultValue(await log.history(key))[0].supersededBy).toEqual([log.savedEvent(stopped)]);
+    log.close();
+  });
+
   it('a local refusal keeps nothing and leaves the next order available', async () => {
     const shared = new Mem();
     const local = new Refusing();

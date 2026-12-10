@@ -1,5 +1,7 @@
 // @vitest-environment node
 import { expect, it, vi } from 'vitest';
+import { Chat } from '../../src/app/actions/chat';
+import { Chats } from '../../src/app/actions/chats';
 import { convKey } from '../../src/app/conversationScope';
 import { queueConversation } from '../../src/app/conversationIntake';
 import { conversationLog } from '../../src/backend/conversationLog';
@@ -129,3 +131,59 @@ it('offers the exact unsaved completion to Retry when its original account retur
   expect(original?.supersededBy).toEqual([answer?.event]);
   await store.quiesce();
 });
+
+it.each(['pending', 'failed'] as const)(
+  'keeps a retry of a saved %s reply running across reads and completes its exact occurrence on Stop',
+  async (state) => {
+    const { folder, privateFolder, shared } = fixture();
+    const open = () => conversationLog({
+      shared: folder, local: privateFolder, binding: shared, user: () => 'jdoe',
+    });
+    const original = open();
+    const at = '2026-01-01T00:00:00.000Z';
+    resultValue(await original.save(key, [
+      { id: 'question', role: 'me', state: 'done', text: 'Original question', at },
+      { id: 'reply', role: 'ai', state, text: '', at, replyTo: 'question', model: 'standard' },
+    ]));
+    const [, interrupted] = resultValue(await original.history(key));
+    original.close();
+
+    const conversations = open();
+    const stopped = gate<void>();
+    const { store } = make({ conversations, ai: {
+      answer: async () => {
+        await stopped.promise;
+        return ok({ text: '', sources: [], ending: 'stopped' });
+      },
+      stop: async () => {
+        stopped.resolve();
+        return ok(true);
+      },
+    } });
+    const readChat = () => Chats.run(store, { chat: key });
+    try {
+      await store.boot();
+      expect(resultValue(await readChat())).toMatchObject({ messages: [{}, { state: 'failed' }] });
+      resultValue(await Chat.run(store, { allDeals: true, chat: key, retry: true, wait: false }));
+
+      expect(resultValue(await readChat())).toMatchObject({ messages: [{}, { state: 'answering' }] });
+      expect(store.get().threads[key][1].state).toBe('pending');
+      const [, old, retry] = resultValue(await conversations.history(key));
+      expect(retry.message).toMatchObject({ id: 'reply', state: 'pending', text: '' });
+      expect(retry.event.id).not.toBe(interrupted.event.id);
+      expect(retry.event.digest).not.toBe(interrupted.event.digest);
+      expect(old).toMatchObject({ event: interrupted.event, supersededBy: [retry.event] });
+
+      expect(resultValue(await Chat.run(store, { allDeals: true, chat: key, stop: true })))
+        .toMatchObject({ state: 'done', text: '', ending: 'stopped' });
+      const [, originalVersion, retryVersion, completion] = resultValue(await conversations.history(key));
+      expect(originalVersion.supersededBy).toEqual([retry.event]);
+      expect(retryVersion.supersededBy).toEqual([completion.event]);
+      expect(completion.message).toMatchObject({ id: 'reply', state: 'done', text: '', ending: 'stopped' });
+    } finally {
+      stopped.resolve();
+      await store.quiesce();
+      conversations.close();
+    }
+  },
+);

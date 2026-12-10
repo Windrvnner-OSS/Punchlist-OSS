@@ -11,6 +11,7 @@ export type { ConversationEvent } from '../domain/conversationEvent';
 export interface KeptMessage {
   /** Exact occurrence returned by replay. An edit sends this occurrence back as its predecessor. */
   event?: ConversationEvent;
+  /** An explicit predecessor. A pending AI replacement starts a new run even when its content is unchanged. */
   replaces?: ConversationEvent;
   id: string;
   role: 'me' | 'ai';

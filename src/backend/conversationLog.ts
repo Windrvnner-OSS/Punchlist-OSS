@@ -151,9 +151,12 @@ class ConversationReplay {
   newMessages(key: string, messages: KeptMessage[]) {
     return messages.flatMap((input) => {
       const { event, replaces, ...message } = input;
-      const target = this.savedObjects.get(input) ?? replaces ?? event;
+      const remembered = this.savedObjects.get(input);
+      const target = remembered ?? replaces ?? event;
       const previous = target && this.messagesByEvent.get(conversationEventKey(target));
-      if (previous?.key === key && isDeepStrictEqual(previous.message, message)) return [];
+      // A retry starts a new run even when the interrupted predecessor was also saved as pending.
+      const retry = !remembered && replaces && message.role === 'ai' && message.state === 'pending';
+      if (!retry && previous?.key === key && isDeepStrictEqual(previous.message, message)) return [];
       return [{ input, message, ...(target ? { replaces: target } : {}) }];
     });
   }
