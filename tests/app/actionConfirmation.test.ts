@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { expectOk } from '../expectOk';
 import './actionConfirmationRaces';
 import './operationControlsCases';
 import './operationRetryCases';
@@ -132,7 +133,7 @@ test('creation previews the matching twin', async () => {
             data: { ...Deal.parse(existing.value.envelope.data), counterparty: 'North' },
           }],
         });
-        expect(saved.ok).toBe(true);
+        expectOk(saved);
       }
     } finally {
       await backend.close();
