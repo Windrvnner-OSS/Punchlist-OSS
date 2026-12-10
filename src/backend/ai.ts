@@ -213,7 +213,7 @@ import {
 import { lookResult, lookSame, lookBefore } from './roundsLook';
 import {
   citedByLooks, checklistLook, finishChecklistRows, usesChecklistBaseline,
-  readChecklistHandfuls, readOwnChain, readOwnGroup,
+  readChecklistHandfuls, readRequiredChecklistHandful, readOwnChain, readOwnGroup,
   recheckOwnEvidence, isWideOwn, packOwn, weakOne,
   type Checked, type CheckHow, type HandfulOptions,
   type LookDocuments, type Seen,
@@ -4034,7 +4034,7 @@ export function nodeAi(o: AiOptions) {
       }
       return isolated;
     };
-    /** #417: A shortened explicit request passes its unread remainder to the evidence chain. */
+    /** #417: An ordered required read carries each row’s unfinished evidence. */
     const askHandfuls = async (
       items: ChecklistItem[], docs: DocRecord[], model: string,
       options: HandfulOptions,
@@ -4060,12 +4060,16 @@ export function nodeAi(o: AiOptions) {
           awayByItem: options.own ? awayByItem : undefined,
         });
       };
-      return readChecklistHandfuls(items, docs, {
-        room: r, clean: checkDrafts, check, remember, sizeOf, explicit: !!options.own, model,
+      const read: Parameters<typeof readChecklistHandfuls>[2] = {
+        room: r, clean: checkDrafts, check, remember, sizeOf, model,
         dealId, planned, earlier: options.earlier, batch: options.batch,
         isolate: (part) => isolateAwayItems(part, docs, model, options, awayByItem),
         keepRefusal: (error, what = 'check document refused') => keptFailure(what, dealId, error),
-      });
+      };
+      const own = options.own;
+      if (!own) return readChecklistHandfuls(items, docs, read);
+      const required = new Map(items.map(({ id }) => [id, new Set(own.get(id)?.map(({ docId }) => docId))]));
+      return readRequiredChecklistHandful(items, docs, read, required);
     };
     const ask = guardChecklistAsk((items, docs, model, options) => {
       // A reply asked again must stand on the files sent in its own attempt (#1162).

@@ -20,7 +20,7 @@ export type RememberHandful = (items: ChecklistItem[], seen: NonNullable<Checked
 export type HandfulCarry = {
   planned: ReadonlyMap<string, ReadonlySet<string>>;
   earlier?: ReadonlyMap<string, Seen>;
-  explicit: boolean;
+  required?: ReadonlyMap<string, ReadonlySet<string>>;
   oversized: (batch: Batch, error: Error, active: ChecklistItem[]) => void;
   refusal: (records: Batch['recs']) => Error | undefined;
   failed: Map<string, Error>;
@@ -39,8 +39,7 @@ function markOversized(
 
 type Unit = Batch['units'][number] & { independentOf?: string };
 
-function wantsUnit(item: ChecklistItem, unit: Unit, carry: HandfulCarry) {
-  const chosen = carry.planned.get(item.id);
+function wantsUnit(unit: Unit, chosen: ReadonlySet<string> | undefined) {
   return chosen?.has(unit.recs.at(-1)!.rec.docId) && (!unit.independentOf || !chosen.has(unit.independentOf));
 }
 
@@ -54,7 +53,7 @@ function independentClean(
     at: unit.at, recs: [clean], independentOf: comparison.rec.docId,
   };
   replacements.set(unit, standalone);
-  return items.some((item) => wantsUnit(item, standalone, carry)) ? standalone : undefined;
+  return items.some((item) => wantsUnit(standalone, carry.planned.get(item.id))) ? standalone : undefined;
 }
 
 function projectUnits(batch: Batch, units: Unit[]) {
@@ -73,11 +72,13 @@ function keepEligibleUnits(batch: Batch, items: ChecklistItem[], carry: HandfulC
   return projectUnits(batch, units);
 }
 
-function wantsMore(item: ChecklistItem, batch: Batch, carry: HandfulCarry, progress: PartProgress) {
-  const chosen = carry.planned.get(item.id);
+function wantsMore(
+  item: ChecklistItem, seen: Seen, batch: Batch, carry: HandfulCarry, progress: PartProgress,
+) {
+  const chosen = seen.kind === 'none' ? carry.planned.get(item.id) : carry.required?.get(item.id);
   const previous = progress.get(item)?.units ?? [];
   return batch.units.some((unit) => {
-    if (wantsUnit(item, unit, carry)) return true;
+    if (wantsUnit(unit, chosen)) return true;
     if (unit.recs.length !== 2) return false;
     const clean = unit.recs[0].rec.docId;
     return chosen?.has(clean) && ![...previous].some(({ recs }) => recs.some(({ rec }) => rec.docId === clean));
@@ -90,7 +91,7 @@ function keepCompletedOnRefusal(
 ) {
   for (const [at, seen] of got) {
     const item = items[at];
-    if (!pending.some((batch) => wantsMore(item, batch, carry, progress))) carry.completedOnStop.set(item, seen);
+    if (!pending.some((batch) => wantsMore(item, seen, batch, carry, progress))) carry.completedOnStop.set(item, seen);
   }
 }
 
@@ -146,10 +147,9 @@ function activeRows(batch: Batch, carry: HandfulCarry, state: PartState) {
   return state.items.filter((item, index) => {
     const seen = state.got.get(index);
     if (state.cut.has(index)) return false;
-    if (seen && !carry.explicit && seen.kind !== 'none') return false;
-    if (seen && !wantsMore(item, batch, carry, state.progress)) return false;
+    if (seen && !wantsMore(item, seen, batch, carry, state.progress)) return false;
     return batch.units.some((unit: Unit) => !state.progress.get(item)?.units.has(unit)
-      && (!unit.independentOf || wantsUnit(item, unit, carry)));
+      && (!unit.independentOf || wantsUnit(unit, carry.planned.get(item.id))));
   });
 }
 
@@ -189,14 +189,25 @@ function handleRequestFailure(
   throw error;
 }
 
-function keepExplicitTail(carry: HandfulCarry, { items, got, cut }: PartState) {
-  if (!carry.explicit) return;
+function keepRequiredTail(carry: HandfulCarry, { items, got, cut }: PartState) {
   items.forEach(({ id }, index) => {
     const error = carry.failed.get(id);
-    if (error && !got.has(index) && !cut.has(index)) {
+    if (error && carry.required?.has(id) && !got.has(index) && !cut.has(index)) {
       got.set(index, { ...weakOne, last: true, reason: causeOf(error) });
     }
   });
+}
+
+/** #417: A recovered independent clean cannot ride in a request sent to other rows. */
+function isolateIndependentUnit(batch: Batch, queue: Batch[]) {
+  if (batch.units.length < 2) return false;
+  const index = batch.units.findIndex((unit: Unit) => unit.independentOf !== undefined);
+  if (index < 0) return false;
+  const before = batch.units.slice(0, index);
+  const separate = batch.units.slice(index, index + 1);
+  const after = batch.units.slice(index + 1);
+  queue.unshift(...[before, separate, after].filter((units) => units.length).map(batchOfUnits));
+  return true;
 }
 
 async function readQueuedBatch(
@@ -206,7 +217,7 @@ async function readQueuedBatch(
   const { items, progress, replacements, queue, earlier, got, cut } = state;
   const unread = pendingFor(pending, items, progress);
   const batch = unread && keepEligibleUnits(unread, items, carry, replacements);
-  if (!batch) return;
+  if (!batch || isolateIndependentUnit(batch, queue)) return;
   if (batch.recs.length > size.docs && batch.units.length > 1) {
     queue.unshift(...splitBatch(batch));
     return;
@@ -237,7 +248,7 @@ export function readHandfulPart(
     for (let pending = queue.shift(); pending; pending = queue.shift()) {
       await readQueuedBatch(pending, size, carry, state, check, remember);
     }
-    keepExplicitTail(carry, state);
+    keepRequiredTail(carry, state);
     return { got, ...(cut.size ? { cut: [...cut] } : {}) };
   };
 }

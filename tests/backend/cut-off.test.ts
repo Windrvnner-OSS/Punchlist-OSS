@@ -14,7 +14,19 @@ import { cutOff, tooLong, TOO_LONG_REPLY, CUT_BEFORE_IT, UNREACHED, UNUSABLE_ON_
 
 import { oversizedNotices, unitRefusals } from '../../src/backend/checklistLosses';
 import { checklistRun } from '../../src/backend/checklistRunState';
-import { readChecklistHandfuls, readOwnGroup, type Seen } from '../../src/backend/ownReads';
+import {
+  readChecklistHandfuls, readRequiredChecklistHandful, readOwnGroup, type Seen,
+} from '../../src/backend/ownReads';
+
+function readHandfuls(
+  rows: Parameters<typeof readChecklistHandfuls>[0],
+  docs: Parameters<typeof readChecklistHandfuls>[1],
+  { explicit, ...read }: Parameters<typeof readChecklistHandfuls>[2] & { explicit: boolean },
+) {
+  return explicit
+    ? readRequiredChecklistHandful(rows, docs, read, read.planned)
+    : readChecklistHandfuls(rows, docs, read);
+}
 
 it.each([
   ['retains the ordered suffix after splitting a checklist part', true],
@@ -27,7 +39,7 @@ it.each([
   const calls: string[][] = [];
   let cut = false;
   const leading: Seen = explicit ? { kind: 'none', need: 'Leading evidence' } : { kind: 'ok', where: [] };
-  const seen = await readChecklistHandfuls([finished, continuing], [FA, clean, pair], {
+  const seen = await readHandfuls([finished, continuing], [FA, clean, pair], {
     room: { items: Infinity, docs: Infinity, stuck: 0 },
     clean: new Map([[pair.docId, clean]]),
     planned: new Map([[finished.id, new Set([FA.docId])], [continuing.id, new Set([FA.docId, pair.docId])]]),
@@ -86,7 +98,7 @@ it.each([
   const failures: unknown[] = [];
   const losses = new Map();
   const seen = await checklistRun.run({ losses, keep: () => {} }, () =>
-    readChecklistHandfuls([finished, ...suffix], [FA, clean, pair, TS], {
+    readHandfuls([finished, ...suffix], [FA, clean, pair, TS], {
       dealId: 'd1',
       room: { items: Infinity, docs: Infinity, stuck: 0 },
       clean: new Map([[pair.docId, clean]]),
@@ -131,7 +143,7 @@ it.each([
 
 it.each([
   ['scopes terminal refusal to the model and ordered comparison unit', 'standard'],
-  ['does not blacklist a clean through another usable pair', 'repair-route'],
+  ['caches a refusal reported by a repair model under the dispatch model', 'repair-route'],
 ])('%s', async (_name, requestedModel) => {
   const [item] = items(1);
   const clean = doc(3, 'Agreement.pdf');
@@ -142,7 +154,7 @@ it.each([
   const logged: unknown[] = [];
   const tooBig = Object.assign(tooLong('provider limit'), { provider: 'claude', model: 'standard' });
   const generic = classify({ provider: 'claude', status: 403, text: 'Account blocked' });
-  const run = (model: string, comparison: typeof first, named = true) => readChecklistHandfuls(
+  const run = (model: string, comparison: typeof first, named = true) => readHandfuls(
     [item], [clean, comparison], {
       model, dealId: 'd1', explicit: named, room: { items: 1, docs: Infinity, stuck: 0 },
       clean: new Map([[comparison.docId, clean]]),
@@ -161,7 +173,8 @@ it.each([
   );
   await checklistRun.run({ losses, keep: () => {} }, async () => {
     const initial = await run(requestedModel, first);
-    expect(await run('standard', first)).toEqual(initial);
+    expect(await run(requestedModel, first)).toEqual(initial);
+    if (requestedModel !== 'standard') expect((await run('standard', first)).get(item.id)?.kind).toBe('ok');
     expect((await run('standard', second, false)).get(item.id)?.kind).toBe('ok');
     expect((await run('thorough', first)).get(item.id)?.kind).toBe('ok');
     if (requestedModel !== 'standard') {
@@ -172,6 +185,7 @@ it.each([
   });
   expect(calls).toEqual([
     [requestedModel, clean.name, first.name],
+    ...(requestedModel === 'standard' ? [] : [['standard', clean.name, first.name]]),
     ['standard', clean.name, second.name],
     ['thorough', clean.name, first.name],
     ...(requestedModel === 'standard' ? [] : [[requestedModel, clean.name, second.name]]),
@@ -179,8 +193,8 @@ it.each([
   ]);
   expect(logged).toEqual([expect.objectContaining({ code: 'doctoolong', cause: tooBig }), generic, generic]);
   expect(unitRefusals(losses).has('generic')).toBe(false);
-  if (requestedModel !== 'standard') expect(unitRefusals(losses).has(requestedModel)).toBe(false);
-  expect([...unitRefusals(losses).get('standard')!.values()][0]).toBe(logged[0]);
+  if (requestedModel !== 'standard') expect(unitRefusals(losses).has('standard')).toBe(false);
+  expect([...unitRefusals(losses).get(requestedModel)!.values()][0]).toBe(logged[0]);
 });
 
 it('continues a row when its unread clean is usable in the next comparison', async () => {
@@ -188,7 +202,7 @@ it('continues a row when its unread clean is usable in the next comparison', asy
   const clean = doc(3, 'Agreement.pdf');
   const blackline = doc(4, 'Agreement blackline.pdf');
   const suffixRows: string[] = [];
-  await readChecklistHandfuls([standalone, owner], [FA, clean, blackline], {
+  await readHandfuls([standalone, owner], [FA, clean, blackline], {
     model: 'standard', explicit: true, room: { items: 2, docs: Infinity, stuck: 0 },
     clean: new Map([[blackline.docId, clean]]),
     planned: new Map([
@@ -208,45 +222,49 @@ it('continues a row when its unread clean is usable in the next comparison', asy
   expect(suffixRows).toEqual([standalone.id, owner.id]);
 });
 
-it('still reads an independently chosen clean when its pooled comparison is refused', async () => {
-  const [standalone, owner] = items(2);
-  const clean = doc(3, 'Agreement.pdf');
-  const blackline = doc(4, 'Agreement blackline.pdf');
-  const calls: string[][] = [];
-  const losses = new Map();
-  const run = () => readChecklistHandfuls([standalone, owner], [clean, blackline], {
-    dealId: 'd1', model: 'standard', explicit: true, room: { items: 2, docs: Infinity, stuck: 0 },
-    clean: new Map([[blackline.docId, clean]]),
-    planned: new Map([[standalone.id, new Set([clean.docId])], [owner.id, new Set([clean.docId, blackline.docId])]]),
-    sizeOf: (rows) => rows.length,
-    isolate: async () => new Map(),
-    remember: () => {},
-    keepRefusal: () => {},
-    check: async (rows, docs) => {
-      calls.push(docs.map(({ name }) => name));
-      if (docs.includes(blackline)) throw tooLong('Provider limit');
-      expect(rows).toEqual([standalone]);
-      return new Map([[standalone.id, { kind: 'ok', where: [] }]]);
-    },
+it.each([false, true])('only sends the independent clean to the row that chose it (explicit: %s)',
+  async (explicit) => {
+    const [standalone, owner] = items(2);
+    const clean = doc(3, 'Agreement.pdf');
+    const blackline = doc(4, 'Agreement blackline.pdf');
+    const calls: string[][] = [];
+    const losses = new Map();
+    const run = () => readHandfuls([standalone, owner], [clean, blackline], {
+      dealId: 'd1', model: 'standard', explicit, room: { items: 2, docs: Infinity, stuck: 0 },
+      clean: new Map([[blackline.docId, clean]]),
+      planned: new Map([[standalone.id, new Set([clean.docId])], [owner.id, new Set([clean.docId, blackline.docId])]]),
+      sizeOf: (rows) => rows.length,
+      isolate: async () => new Map(),
+      remember: () => {},
+      keepRefusal: () => {},
+      check: async (rows, docs) => {
+        calls.push(docs.map(({ name }) => name));
+        if (docs.includes(blackline)) throw tooLong('Provider limit');
+        expect(rows).toEqual([standalone]);
+        return new Map([[standalone.id, { kind: 'ok', where: [] }]]);
+      },
+    });
+    await checklistRun.run({ losses, keep: () => {} }, async () => {
+      for (let attempt = 0; attempt < 2; attempt++) {
+        const replies = await run();
+        expect(replies.get(standalone.id)?.kind).toBe('ok');
+        expect(replies.get(owner.id)?.kind).toBe('weak');
+      }
+    });
+    expect(calls).toEqual([[clean.name, blackline.name], [clean.name], [clean.name]]);
   });
-  await checklistRun.run({ losses, keep: () => {} }, async () => {
-    for (let attempt = 0; attempt < 2; attempt++) {
-      const replies = await run();
-      expect(replies.get(standalone.id)?.kind).toBe('ok');
-      expect(replies.get(owner.id)?.kind).toBe('weak');
-    }
-  });
-  expect(calls).toEqual([[clean.name, blackline.name], [clean.name], [clean.name]]);
-});
 
-it('keeps completed rows without probing past a generic refusal in the suffix', async () => {
+it.each([true, false])('keeps settled rows when a suffix is generically refused (required: %s)', async (explicit) => {
   const [finished, continuing] = items(2);
   const generic = classify({ provider: 'claude', status: 403, text: 'Account blocked' });
   const attempts: number[] = [];
-  const replies = await readChecklistHandfuls([finished, continuing], [FA, TS], {
-    model: 'standard', explicit: true, room: { items: 2, docs: Infinity, stuck: 0 },
+  const replies = await readHandfuls([finished, continuing], [FA, TS], {
+    model: 'standard', explicit, room: { items: 2, docs: Infinity, stuck: 0 },
     clean: new Map(),
-    planned: new Map([[finished.id, new Set([FA.docId])], [continuing.id, new Set([FA.docId, TS.docId])]]),
+    planned: new Map([
+      [finished.id, new Set(explicit ? [FA.docId] : [FA.docId, TS.docId])],
+      [continuing.id, new Set([FA.docId, TS.docId])],
+    ]),
     sizeOf: (rows) => rows.length,
     isolate: async () => new Map(),
     remember: () => {},
@@ -255,7 +273,9 @@ it('keeps completed rows without probing past a generic refusal in the suffix', 
       attempts.push(docs.length);
       if (docs.length > 1) throw tooLong('Provider limit');
       if (docs.includes(TS)) throw generic;
-      return new Map(rows.map(({ id }) => [id, { kind: 'ok', where: [] }]));
+      return new Map(rows.map(({ id }) => [
+        id, id === finished.id || explicit ? { kind: 'ok', where: [] } : { kind: 'none', need: 'Suffix' },
+      ]));
     },
   });
   expect(attempts).toEqual([2, 1, 1]);

@@ -334,7 +334,7 @@ export async function recheckOwnEvidence(
   return seen;
 }
 
-type HandfulRead = Pick<HandfulCarry, 'planned' | 'earlier' | 'explicit'> & {
+type HandfulRead = Pick<HandfulCarry, 'planned' | 'earlier'> & {
   room: HandfulRoom;
   clean: Map<string, DocRecord>;
   batch?: Batch;
@@ -348,11 +348,11 @@ type HandfulRead = Pick<HandfulCarry, 'planned' | 'earlier' | 'explicit'> & {
 };
 
 function keepOversizedNotice(
-  ledger: SourceLossLedger, unit: Batch, error: Error, active: ChecklistItem[], read: HandfulRead,
+  ledger: SourceLossLedger, unit: Batch, error: Error, active: ChecklistItem[], carry: HandfulCarry,
 ) {
   recordOversizedUnit(unit, error, ledger);
   const { rec, dealId } = unit.recs.at(-1)!;
-  if (!read.explicit && !active.some(({ id }) => read.planned.get(id)?.has(rec.docId))) {
+  if (!carry.required && !active.some(({ id }) => carry.planned.get(id)?.has(rec.docId))) {
     recordPooledRefusal(ledger, dealId, active.map(({ id }) => id), error);
   }
 }
@@ -360,6 +360,7 @@ function keepOversizedNotice(
 async function readChecklistPart(
   todo: ChecklistItem[], batch: Batch, read: HandfulRead,
   out: Map<string, Seen>, open: Map<string, Extract<Seen, { kind: 'none' }>>, failed: Map<string, Error>,
+  required?: HandfulCarry['required'],
 ) {
   const { room, check, remember, sizeOf, isolate } = read;
   const size = sizeOf(todo);
@@ -367,13 +368,12 @@ async function readChecklistPart(
   const refusals = unitRefusals(ledger);
   const completedOnStop = new Map<ChecklistItem, Seen>();
   const carry: HandfulCarry = {
-    ...read, failed, completedOnStop,
+    ...read, failed, completedOnStop, required,
     oversized: (unit, error, active) => {
-      const model = (error as { model?: string }).model ?? read.model;
-      const refused = refusals.get(model) ?? new Map<string, Error>();
+      const refused = refusals.get(read.model) ?? new Map<string, Error>();
       refused.set(orderedUnitKey(unit.recs), error);
-      refusals.set(model, refused);
-      if (ledger) keepOversizedNotice(ledger, unit, error, active, read);
+      refusals.set(read.model, refused);
+      if (ledger) keepOversizedNotice(ledger, unit, error, active, carry);
       read.keepRefusal(error);
       room.docs = Infinity;
     },
@@ -393,9 +393,29 @@ async function readChecklistPart(
   return { done, next, refusedAsk };
 }
 
+/** A required read finishes its packed batch. The calling evidence chain owns any other batches. */
+export async function readRequiredChecklistHandful(
+  items: ChecklistItem[], docs: DocRecord[], read: HandfulRead, required: NonNullable<HandfulCarry['required']>,
+) {
+  const out = new Map<string, Seen>();
+  if (!items.length || !docs.length) return out;
+  const open = new Map<string, Extract<Seen, { kind: 'none' }>>();
+  const batch = read.batch ?? firstEvidenceBatch(docs, read.clean, Infinity, read.dealId)!;
+  const { done, refusedAsk } = await readChecklistPart(items, batch, read, out, open, new Map(), required);
+  return finishChecklistPart(items, read, done, refusedAsk, out, open);
+}
+
+function finishChecklistPart(
+  todo: ChecklistItem[], read: HandfulRead, done: PartsDone<Seen>, refusedAsk: boolean,
+  out: Map<string, Seen>, open: Map<string, Seen>,
+) {
+  if (refusedAsk && !checklistRefusal()) read.keepRefusal(done.stopped, 'check ask refused');
+  return finishStoppedHandfuls(todo, done, refusedAsk, out, open);
+}
+
 /** Optional candidates can be left out. Required evidence is continued by the carried chain instead. */
 export async function readChecklistHandfuls(items: ChecklistItem[], docs: DocRecord[], read: HandfulRead) {
-  const { room, clean, explicit, keepRefusal } = read;
+  const { room, clean } = read;
   const failed = new Map<string, Error>();
   const out = new Map<string, Seen>();
   const open = new Map<string, Extract<Seen, { kind: 'none' }>>();
@@ -403,13 +423,11 @@ export async function readChecklistHandfuls(items: ChecklistItem[], docs: DocRec
   let rest = docs;
   while (todo.length && rest.length) {
     const packed = rest.length === docs.length ? read.batch : undefined;
-    const selected = packed ?? firstEvidenceBatch(rest, clean, explicit ? Infinity : room.docs, read.dealId)!;
+    const selected = packed ?? firstEvidenceBatch(rest, clean, room.docs, read.dealId)!;
     const { done, next, refusedAsk } = await readChecklistPart(todo, selected, read, out, open, failed);
-    if (refusedAsk) {
-      if (!checklistRefusal()) keepRefusal(done.stopped, 'check ask refused');
-      return finishStoppedHandfuls(todo, done, true, out, open);
+    if (refusedAsk || done.stopped !== undefined) {
+      return finishChecklistPart(todo, read, done, refusedAsk, out, open);
     }
-    if (explicit || done.stopped !== undefined) return finishStoppedHandfuls(todo, done, false, out, open);
     rest = rest.filter((doc) => !selected.recs.some(({ rec }) => rec === doc));
     const continuing = new Set(next);
     todo = todo.filter((item) => continuing.has(item) || (failed.has(item.id) && !out.has(item.id)));

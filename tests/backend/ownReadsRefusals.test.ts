@@ -7,13 +7,13 @@ import { readChecklistHandfuls } from '../../src/backend/ownReads';
 import { doc } from './reviewKit';
 
 const candidate = doc(1, 'Candidate.pdf');
-const row = { id: 'row', text: 'Is the term recorded?' } as ChecklistItem;
+const row: ChecklistItem = { id: 'row', text: 'Is the term recorded?' };
 const refusal = Object.assign(tooLong('Provider file limit: 100 pages'), { provider: 'claude', model: 'repair' });
 const reason = `claude (repair): ${candidate.name}: too long to send: Provider file limit: 100 pages`;
 
 function refuseCandidate(planned: ReadonlyMap<string, ReadonlySet<string>>) {
   return readChecklistHandfuls([row], [candidate], {
-    dealId: 'd1', model: 'standard', explicit: false,
+    dealId: 'd1', model: 'standard',
     room: { items: 1, docs: Infinity, stuck: 0 },
     clean: new Map(), planned, sizeOf: () => 1, isolate: async () => new Map(),
     check: async () => { throw refusal; },
@@ -32,4 +32,38 @@ it('keeps an unplanned refusal visible to the rows that were sent the candidate'
   await checklistRun.run({ losses, keep: () => {} }, () => refuseCandidate(new Map()));
   expect(oversizedNotices(losses, 'd1', new Set(), row.id)).toEqual([reason]);
   expect(oversizedNotices(losses, 'd1', new Set(), 'another-row')).toEqual([]);
+});
+
+it('does not pool an independent clean with ordinary units sent to other rows', async () => {
+  const clean = doc(2, 'Clean.pdf');
+  const comparison = doc(3, 'Blackline.pdf');
+  const owner = { id: 'comparison-owner', text: 'Is the change recorded?' };
+  const losses: SourceLossLedger = new Map();
+  const calls: { rows: string[]; docs: string[] }[] = [];
+  const run = (docs: typeof clean[]) => readChecklistHandfuls([row, owner], docs, {
+    dealId: 'd1', model: 'standard', room: { items: 2, docs: Infinity, stuck: 0 },
+    clean: new Map([[comparison.docId, clean]]),
+    planned: new Map([
+      [row.id, new Set([clean.docId])],
+      [owner.id, new Set([comparison.docId, candidate.docId])],
+    ]),
+    sizeOf: () => 2,
+    isolate: async () => new Map(),
+    remember: () => {},
+    keepRefusal: () => {},
+    check: async (rows, sent) => {
+      calls.push({ rows: rows.map(({ id }) => id), docs: sent.map(({ name }) => name) });
+      if (sent.includes(comparison)) throw refusal;
+      return new Map(rows.map(({ id }) => [id, { kind: 'ok', where: [] }]));
+    },
+  });
+  await checklistRun.run({ losses, keep: () => {} }, async () => {
+    await run([clean, comparison]);
+    calls.length = 0;
+    await run([clean, comparison, candidate]);
+  });
+  expect(calls).toEqual([
+    { rows: [row.id], docs: [clean.name] },
+    { rows: [owner.id], docs: [candidate.name] },
+  ]);
 });
