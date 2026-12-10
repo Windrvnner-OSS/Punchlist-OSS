@@ -6,10 +6,21 @@ export type SourceLoss = { kind: 'upload'; name: string; reason: unknown };
 type ComparisonLink = { name: string; clean: string };
 const comparisonLinks = Symbol('comparison upload links');
 const oversizedUnits = Symbol('oversized comparison units');
+const cachedRefusals = Symbol('model unit refusals');
+export type UnitRefusals = Map<string, Map<string, Error>>;
 export type SourceLossLedger = Map<string, SourceLoss[]> & {
   [comparisonLinks]?: Map<string, ComparisonLink>;
   [oversizedUnits]?: Map<string, Set<Error>>;
+  [cachedRefusals]?: UnitRefusals;
 };
+
+export function unitRefusals(ledger: SourceLossLedger | undefined): UnitRefusals {
+  return ledger ? (ledger[cachedRefusals] ??= new Map()) : new Map();
+}
+
+export function orderedUnitKey(records: Batch['recs']): string {
+  return JSON.stringify(records.map(({ dealId, rec }) => sourceKey(dealId, rec.docId)));
+}
 
 export function linkComparisonUploadLoss(
   ledger: SourceLossLedger, key: string, name: string, clean: string,

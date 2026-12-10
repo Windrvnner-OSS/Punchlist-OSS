@@ -22,7 +22,18 @@ export type HandfulCarry = {
   explicit: boolean;
   oversized: (batch: Batch, error: Error) => void;
   excluded: (batch: Batch) => boolean;
+  refusal: (batch: Batch) => Error | undefined;
 };
+
+function markFailed(
+  active: ChecklistItem[], items: ChecklistItem[], batch: Batch, error: Error,
+  carry: HandfulCarry, failed: Map<number, Error>,
+) {
+  const requested = batch.recs.at(-1)!.rec.docId;
+  for (const item of active) {
+    if (carry.planned.get(item.id)?.has(requested)) failed.set(items.indexOf(item), error);
+  }
+}
 
 /** Read the leading units and their suffix without flattening a comparison. */
 export function readHandfulPart(
@@ -45,6 +56,11 @@ export function readHandfulPart(
         || docs.some(({ docId }) => carry.planned.get(id)?.has(docId)
           && (carry.explicit || earlier.get(id)?.kind === 'none'))));
       if (!active.length) continue;
+      const cached = carry.refusal(batch);
+      if (cached) {
+        markFailed(active, items, batch, cached, carry, failed);
+        continue;
+      }
       try {
         const reply = collectHandfulPart(active, await check(active, docs, earlier), remember);
         for (const [index, seen] of reply.got) {
@@ -67,10 +83,7 @@ export function readHandfulPart(
           const provider = (error as { provider?: string }).provider;
           const tagged = Object.assign(chained(`${names}: too long to send`, error), { code: 'doctoolong', provider });
           carry.oversized(batch, tagged);
-          const requested = docs.at(-1)!.docId;
-          for (const item of active) {
-            if (carry.planned.get(item.id)?.has(requested)) failed.set(items.indexOf(item), tagged);
-          }
+          markFailed(active, items, batch, tagged, carry, failed);
           continue;
         }
         expected(error, 'toolong');

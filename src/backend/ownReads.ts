@@ -10,7 +10,7 @@ import type { PieceFacts, RoundState } from './rounds';
 import { inParts, type PartsDone } from './parts';
 import { SERVICE } from '../control';
 import { checklistRefusal, checklistRun } from './checklistRunState';
-import { recordOversizedUnit } from './checklistLosses';
+import { orderedUnitKey, recordOversizedUnit, unitRefusals } from './checklistLosses';
 import { isGenericRefusal } from './modelError';
 import { unreachable } from './aiFailure';
 import { firstEvidenceBatch } from './comparisonEvidence';
@@ -335,7 +335,7 @@ export async function recheckOwnEvidence(
   return seen;
 }
 
-type HandfulRead = Omit<HandfulCarry, 'oversized' | 'excluded'> & {
+type HandfulRead = Omit<HandfulCarry, 'oversized' | 'excluded' | 'refusal'> & {
   room: HandfulRoom;
   clean: Map<string, DocRecord>;
   batch?: Batch;
@@ -345,6 +345,7 @@ type HandfulRead = Omit<HandfulCarry, 'oversized' | 'excluded'> & {
   sizeOf: (items: ChecklistItem[]) => number;
   isolate: (items: ChecklistItem[]) => Promise<Map<string, Seen | undefined>>;
   refused: Set<string>;
+  model?: string;
   keepRefusal: (error: unknown, what?: string) => void;
 };
 
@@ -354,15 +355,24 @@ async function readChecklistPart(
 ) {
   const { room, check, remember, sizeOf, isolate } = read;
   const size = sizeOf(todo);
+  const ledger = checklistRun.getStore()?.losses;
+  const refusals = unitRefusals(ledger);
   const carry: HandfulCarry = {
     ...read,
     oversized: (unit, error) => {
-      const ledger = checklistRun.getStore()?.losses;
+      const model = (error as { model?: string }).model ?? read.model;
+      if (model) {
+        const units = refusals.get(model) ?? new Map<string, Error>();
+        units.set(orderedUnitKey(unit.recs), error);
+        refusals.set(model, units);
+      }
       if (ledger) recordOversizedUnit(unit, error, ledger);
       read.keepRefusal(error);
       for (const { rec } of unit.recs) read.refused.add(rec.docId);
       room.docs = Infinity;
     },
+    refusal: (batch) => read.model && batch.units.length === 1
+      ? refusals.get(read.model)?.get(orderedUnitKey(batch.recs)) : undefined,
     excluded: (batch) => !read.explicit && batch.units.length === 1
       && batch.recs.some(({ rec }) => read.refused.has(rec.docId)),
   };

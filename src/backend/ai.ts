@@ -4062,7 +4062,7 @@ export function nodeAi(o: AiOptions) {
         });
       };
       return readChecklistHandfuls(items, docs, {
-        room: r, clean: checkDrafts, check, remember, sizeOf, explicit: !!options.own, refused,
+        room: r, clean: checkDrafts, check, remember, sizeOf, explicit: !!options.own, refused, model,
         dealId, planned, earlier: options.earlier, batch: options.batch,
         isolate: (part) => isolateAwayItems(part, docs, model, options, awayByItem),
         keepRefusal: (error, what = 'check document refused') => keptFailure(what, dealId, error),

@@ -103,6 +103,42 @@ it('continues a viable suffix after a terminal oversized comparison', async () =
   })]);
 });
 
+it('does not resend an oversized explicit comparison to the same model', async () => {
+  const [item] = items(1);
+  const clean = doc(3, 'Agreement.pdf');
+  const first = doc(4, 'Agreement blackline.pdf');
+  const losses = new Map();
+  const refused = new Set<string>();
+  const calls: string[][] = [];
+  const logged: unknown[] = [];
+  const tooBig = Object.assign(tooLong('provider limit'), { provider: 'claude', model: 'standard' });
+  const run = (model: string, comparison: typeof first) => readChecklistHandfuls(
+    [item], [clean, comparison], {
+      model, refused, dealId: 'd1', explicit: true, room: { items: 1, docs: Infinity, stuck: 0 },
+      clean: new Map([[comparison.docId, clean]]),
+      planned: new Map([[item.id, new Set([clean.docId, comparison.docId])]]),
+      sizeOf: () => 1,
+      isolate: async () => new Map(),
+      remember: () => {},
+      keepRefusal: (error) => logged.push(error),
+      check: async (_rows, using) => {
+        calls.push([model, ...using.map(({ name }) => name)]);
+        if (model === 'standard' && comparison === first) throw tooBig;
+        return new Map([[item.id, { kind: 'ok', where: [] }]]);
+      },
+    },
+  );
+  await checklistRun.run({ losses, keep: () => {} }, async () => {
+    const initial = await run('standard', first);
+    expect(await run('standard', first)).toEqual(initial);
+    expect((await run('thorough', first)).get(item.id)?.kind).toBe('ok');
+  });
+  expect(calls).toEqual([
+    ['standard', clean.name, first.name], ['thorough', clean.name, first.name],
+  ]);
+  expect(logged).toEqual([expect.objectContaining({ code: 'doctoolong', cause: tooBig })]);
+});
+
 it.each([
   [UNREACHED, `${SERVICE} could not be reached`],
   [CUT_BEFORE_IT, `It was not checked: ${SERVICE}’s replies on the items before it were cut off at the length limit.`],
