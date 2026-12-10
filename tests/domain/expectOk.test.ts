@@ -25,9 +25,8 @@ it('shows the same full diagnostic as toMatchObject', () => {
   };
   error.self = error;
   const result = { ok: false, error } as const;
-  const message = expect(() => expectOk(result));
   for (const detail of ['deep marker', 'Error: inner failure', '42n', '[Circular']) {
-    message.toThrow(detail);
+    expect(() => expectOk(result)).toThrow(detail);
   }
   expect(() => expectOk(result)).toThrow('expected an ok result but got a failed one:');
   expect(() => expect(result).toMatchObject({ ok: true })).toThrow(new Error(failedResultMessage(error)));
