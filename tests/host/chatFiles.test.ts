@@ -2,7 +2,7 @@
 import { mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
 import type { ActionOutcome } from '../../src/app/dispatchCatalog';
 import { resultValue, type Result } from '../../src/domain/result';
 import { docIdFor } from '../../src/backend/documents';
@@ -13,6 +13,10 @@ import type { FolderRuntime } from '../../src/host/runtime';
 import { stageFileAtPath } from '../../src/host/stageFile';
 import { deal, make } from '../app/conversationsKit';
 import { pc } from '../backend/docsKit';
+import { processTimeout } from '../deadlines';
+
+// Real-disk tests: the Windows job took 5.5 s for the first one, past vitest's 5 s default (docs/development.md).
+vi.setConfig({ testTimeout: processTimeout, hookTimeout: processTimeout });
 
 function hostedFiles(root: string, service?: StandInService) {
   const { docs } = pc(root, 'office', service, { folders: [] });
