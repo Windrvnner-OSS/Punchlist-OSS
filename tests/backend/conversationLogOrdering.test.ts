@@ -10,9 +10,9 @@ const clock = () => '2026-11-13T09:00:00.000Z';
 const msg = (id: string, role: KeptMessage['role'], text: string, at: string): KeptMessage =>
   ({ id, role, text, state: 'done', at });
 
-it('groups equal-time answers after the second question on load and merge', async () => {
+it('replays equal-time saves in event order', async () => {
   const at = clock();
-  const store = conversationLog({ shared: new Mem(), local: new Mem(), installId: 'pc', user: () => 'test', clock });
+  const store = conversationLog({ shared: new Mem(), local: new Mem(), binding: 'fixture', user: () => 'test', clock });
   const key = 'all:c1';
   const first = msg('m1', 'me', 'First question', at);
   const second = msg('m3', 'me', 'Second question', at);
@@ -20,9 +20,19 @@ it('groups equal-time answers after the second question on load and merge', asyn
   const secondAnswer = msg('m4', 'ai', 'Second answer', at);
   expect(await store.save(key, [first, firstAnswer, second, secondAnswer])).toEqual({ ok: true, value: undefined });
   const loaded = resultValue(await store.load())[key];
-  expect(loaded).toEqual([first, second, firstAnswer, secondAnswer]);
+  expect(loaded).toMatchObject([first, firstAnswer, second, secondAnswer]);
   expect(merged([], [first, firstAnswer, second, secondAnswer]).list).toEqual([
     first, { id: unanswered(first.id), role: 'ai', at, state: 'failed', text: '' }, second, secondAnswer,
   ]);
-  expect(merged(loaded, []).list).toEqual(merged([], [first, firstAnswer, second, secondAnswer]).list);
+});
+
+it('keeps separate same-ID saves visible without an explicit replacement link', async () => {
+  const shared = new Mem();
+  const key = 'all:siblings';
+  const open = (_installId: string) =>
+    conversationLog({ shared, local: new Mem(), binding: 'fixture', user: () => 'test', clock });
+  await open('first').save(key, [msg('reply', 'ai', 'First version', clock())]);
+  await open('second').save(key, [msg('reply', 'ai', 'Second version', clock())]);
+  expect(resultValue(await open('reader').load())[key].map((message) => message.text))
+    .toEqual(['First version', 'Second version']);
 });

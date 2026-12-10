@@ -1,9 +1,9 @@
+import { Mem } from '../adapters/memRepo';
 import path from 'node:path';
 import { expect, vi } from 'vitest';
 import { nodeAi, type AiDocs, type AiOptions, type Checklist } from '../../src/backend/ai';
 import type { UsageRun as UsageEntry } from '../../src/ports/usage';
 import type { DocRecord } from '../../src/backend/documents';
-import type { Folder } from '../../src/backend/logRepository';
 import { StandInService } from '../../src/backend/service';
 import { StoreKeeper, fromStoreName } from '../../src/backend/storeKeeper';
 import type { WordIndex } from '../../src/backend/wordIndex';
@@ -48,15 +48,7 @@ vi.mock('../../src/control', async (original) => {
   return { ...actual, control: { ...actual.control, limits, timings, memo, search } };
 });
 
-export class Mem implements Folder {
-  files = new Map<string, string>();
-
-  list() { return [...this.files.keys()]; }
-  size(name: string) { return this.files.get(name)?.length ?? -1; }
-  read(name: string) { return this.files.get(name) ?? null; }
-  append(name: string, text: string) { this.files.set(name, (this.files.get(name) ?? '') + text); }
-  write(name: string, text: string) { this.files.set(name, text); }
-}
+export { Mem };
 
 export const doc = (number: number, name: string, extra: Partial<DocRecord> = {}): DocRecord => ({
   docId: `doc_${String(number).padStart(24, '0')}`,

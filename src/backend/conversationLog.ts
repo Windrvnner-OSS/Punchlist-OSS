@@ -1,133 +1,165 @@
-/**
- * Conversations kept in the synced folder, so a person who starts one at the office picks it up at home.
- *
- *   shared (synced) folder   talk-<install id>-<number>.jsonl   this PC's finished messages and suggestion facts
- *   local folder             talk-<install id>-<number>.jsonl   a full copy of the same, put back if the sync loses lines
- *
- * A line is { v: 1, pc, seq, at, by, key, m }: `by` is the person, `key` the conversation (`deal:<id>:<conv>`, `f:…`, …)
- * and `m` the message. A message is never edited in place: an answer retried is written again under the same id, and the
- * newest line for an id wins. Messages and pending replies are kept for the next host session.
- * A suggestion line has `s` in place of `m` and records one fact about a question suggested for an answer.
- * Every PC reads every `talk-*.jsonl` file, and returns only the conversations of the person signed in. The files are
- * readable by anyone with the folder, as the deal records are (nothing in them is privileged).
- *
- * Kept apart from the record files on purpose: a conversation is one person's, never a shared record, and never needs a
- * person to choose between versions. Two PCs adding to the same conversation each keep their messages.
- */
-import type { Folder } from './logRepository';
+import { isDeepStrictEqual } from 'node:util';
+import { chained, isKind } from '../domain/errors';
 import { samePerson } from '../domain/names';
-import type { ConversationStore, KeptMessage } from '../ports';
-import { errorText, failedAs, ok, fail, type Failure, type Result } from '../domain/result';
+import { errorChainTextWithModel, failedAs, ok, fail, type Result } from '../domain/result';
 import { decodeSuggested, type SuggestedEntry } from '../domain/suggested';
 import { missingCopiedFact } from '../domain/suggestionPair';
-import { suggestionLog, type SuggestionLine } from './conversationLogSuggestions';
-import { appendLocal, appendOwn, healOwn, wholeLines } from './ownFile';
+import type { ConversationStore, KeptMessage } from '../ports';
+import type { ConversationEvent, ConversationFollowUp, ConversationFollowUpInput } from '../ports/conversations';
 import { noted } from '../ports/errorNotes';
+import { ConversationDeliveryLog, type ConversationFolders } from './conversationDelivery';
+import { suggestionLog } from './conversationLogSuggestions';
+import { conversationRows, sealConversation, type LineHeader, type MessageLine } from './conversationSave';
+import {
+  compareConversationVersions, conversationEventKey, nextConversationOrder, projectConversation,
+} from './conversationReplay';
+import { compareLines } from './journalOrder';
+import type { SealedSave } from './sealedSave';
 
-interface ConversationLogOptions {
-  shared: Folder; local: Folder;
-  /** this install's id (the repository's) */
-  installId: string;
-  /** the person signed in */
-  user: () => string;
-  clock?: () => string;
-  /** a file this big is finished with and the next one started (default 1 MB) */
-  segmentBytes?: number;
-  /** how often another PC's lines are looked for while something is watching (default 5 s) */
-  pollMs?: number;
+type ConversationLogOptions = ConversationFolders & { user: () => string; clock?: () => string; pollMs?: number };
+
+function later(left: LineHeader, right: LineHeader): boolean {
+  const order = (row: LineHeader) => ({
+    order: Number.isSafeInteger(row.order) && row.order >= 0 ? row.order : -Infinity, at: row.at, pc: row.event.id,
+  });
+  return (compareLines(order(left), order(right)) || left.event.digest.localeCompare(right.event.digest)) > 0;
 }
 
-export interface LineHeader {
-  v: 1 | 2;
-  pc: string;
-  seq: number;
-  at: string;
-  by: string;
-  key: string;
-}
-type MessageLine = LineHeader & { m: KeptMessage };
-type Line = MessageLine | SuggestionLine;
-
-const FILE = /^talk-(.+)-(\d+)\.jsonl$/;
-const later = (a: LineHeader, b: LineHeader) =>
-  a.at !== b.at ? a.at > b.at : a.pc !== b.pc ? a.pc > b.pc : a.seq > b.seq;
-
-function parseLine(raw: string): Line | null {
-  const line = JSON.parse(raw);
-  if (!line || (line.v !== 1 && line.v !== 2) || typeof line.pc !== 'string' || !Number.isInteger(line.seq)
-      || typeof line.at !== 'string' || typeof line.by !== 'string' || typeof line.key !== 'string') return null;
-  if ('s' in line) {
-    const entry = decodeSuggested(line.s);
-    if (line.v !== 1 || !entry || 'm' in line || (line.copy !== undefined && line.copy !== true)) return null;
-    return { ...line, s: entry };
-  }
-  const message = line.m;
-  if (!message || typeof message.id !== 'string' || typeof message.text !== 'string'
-      || (message.role !== 'me' && message.role !== 'ai')
-      || (message.state !== 'done' && message.state !== 'failed')) return null;
-  if (line.v !== messageVersion(message)) return null;
-  return line;
-}
-
-/** Older readers must not treat unfinished replies or the new thread layout as ordinary messages. */
-function messageVersion(message: KeptMessage): 1 | 2 {
-  return message.ending !== undefined || message.thread !== undefined ? 2 : 1;
-}
-
-function parse(text: string): Line[] {
-  const out: Line[] = [];
-  // A line cut short by a crash or a partial sync does not have its ending yet.
-  for (const raw of wholeLines(text)) {
-    try {
-      const line = parseLine(raw);
-      if (line) out.push(line);
-    } catch (error) {
-      noted(error, 'reading a conversation line');
-      // A damaged line does not cost the others in its file.
-    }
-  }
-  return out;
-}
-
-/** the same message, whatever order its fields come in (a reader may have reordered them) */
-const canon = (v: unknown): string => JSON.stringify(v, (_k, x) => (x && typeof x === 'object' && !Array.isArray(x) ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) : x));
-const same = (a: KeptMessage, b: KeptMessage) => canon(a) === canon(b);
-
-/** The shared folder refused a line: full, or out of reach with the text of what was thrown (#1646). */
-function notShared(error: unknown) {
-  if ((error as { code?: string } | null)?.code === 'ENOSPC') {
-    return fail({ kind: 'storageFull' as const, message: 'The disk is full' });
-  }
-  return failedAs('unreachable', 'The Punchlist folder could not be written', error);
-}
-
-/** Brings the log up to date and reads from it; a throw is the folder not being read, with its thrown text kept. */
-function loaded<Value>(refresh: () => void, read: () => Value): Result<Value> {
+function loaded<Value>(read: () => Value): Result<Value> {
   try {
-    refresh();
     return ok(read());
   } catch (error) {
     return failedAs('unreachable', 'The Punchlist folder could not be read', error);
   }
 }
 
-/** this PC's copy could not be written: for want of room (`reason: 'diskFull'`, said as that) or for another cause */
-function copyNotWritten(error: unknown): Failure {
-  if ((error as { code?: string } | null)?.code === 'ENOSPC') {
-    return { kind: 'failed', message: 'The disk is full', reason: 'diskFull' };
+class ConversationReplay {
+  private person?: string;
+  private readonly saves = new Set<string>();
+  private readonly messages = new Map<string, MessageLine[]>();
+  private readonly projections = new Map<string, ReturnType<typeof projectConversation>>();
+  private readonly missing = new Set<string>();
+  private readonly messagesByEvent = new Map<string, MessageLine>();
+  private readonly savedObjects = new WeakMap<KeptMessage, ConversationEvent>();
+  private readonly floor = new Map<string, number>();
+  readonly suggestions = suggestionLog(later);
+  changed = false;
+
+  matchesPerson(person: string): boolean {
+    return samePerson(person, this.person);
   }
-  return { kind: 'failed', message: `This PC’s copy of the conversation could not be written: ${errorText(error)}` };
+
+  forPerson(person: string): boolean {
+    if (samePerson(person, this.person)) return false;
+    this.person = person;
+    this.saves.clear();
+    this.messages.clear();
+    this.projections.clear();
+    this.messagesByEvent.clear();
+    this.missing.clear();
+    this.floor.clear();
+    this.suggestions.clear();
+    this.changed = true;
+    return true;
+  }
+
+  knows(digest: string) {
+    return this.saves.has(digest);
+  }
+
+  take(save: SealedSave, person: string) {
+    if (this.saves.has(save.sealedDigest)) return;
+    this.saves.add(save.sealedDigest);
+    for (const row of conversationRows(save, person)) {
+      if (Number.isSafeInteger(row.order) && row.order >= 0) {
+        this.floor.set(row.key, Math.max(this.floor.get(row.key) ?? 0, row.order));
+      }
+      if ('s' in row) this.suggestions.take(row);
+      else this.takeMessage(row);
+      this.changed = true;
+    }
+  }
+
+  private takeMessage(row: MessageLine) {
+    const messages = this.messages.get(row.key) ?? [];
+    messages.push(row);
+    this.messages.set(row.key, messages);
+    this.projections.delete(row.key);
+    const key = conversationEventKey(row.event);
+    this.messagesByEvent.set(key, row);
+    this.missing.delete(key);
+    if (row.replaces && Number.isSafeInteger(row.order) && row.order >= 0) {
+      const target = conversationEventKey(row.replaces);
+      if (!this.messagesByEvent.has(target)) this.missing.add(target);
+    }
+  }
+
+  private projection(key: string) {
+    const cached = this.projections.get(key);
+    if (cached) return cached;
+    const projected = projectConversation(this.messages.get(key) ?? []);
+    this.projections.set(key, projected);
+    return projected;
+  }
+
+  thread(key: string) {
+    const { visible } = this.projection(key);
+    return visible.map(({ message, event }) => ({ ...message, event }));
+  }
+
+  threads() {
+    return Object.fromEntries([...this.messages.keys()].map((key) => [key, this.thread(key)]));
+  }
+
+  provesFollowUp(job: ConversationFollowUp) {
+    const predecessor = this.messagesByEvent.get(conversationEventKey(job.replaces));
+    if (predecessor?.key !== job.key || predecessor.message.state !== 'pending' || predecessor.message.role !== 'ai') {
+      return false;
+    }
+    const event = job.message.event;
+    const successors = this.projection(job.key).superseded.get(predecessor);
+    return !!event && !!successors?.some((row) => row.event.id === event.id && row.event.digest === event.digest);
+  }
+
+  history(key: string) {
+    const { visible, superseded } = this.projection(key);
+    return [...visible, ...superseded.keys()].sort(compareConversationVersions).map((version) => ({
+      message: version.message, event: version.event,
+      supersededBy: superseded.get(version)?.map((row) => row.event) ?? [],
+    }));
+  }
+
+  incomplete() {
+    return this.missing.size > 0;
+  }
+
+  nextOrder(key: string) {
+    return nextConversationOrder([], this.floor.get(key));
+  }
+
+  newMessages(key: string, messages: KeptMessage[]) {
+    return messages.flatMap((input) => {
+      const { event, replaces, ...message } = input;
+      const target = this.savedObjects.get(input) ?? replaces ?? event;
+      const previous = target && this.messagesByEvent.get(conversationEventKey(target));
+      if (previous?.key === key && isDeepStrictEqual(previous.message, message)) return [];
+      return [{ input, message, ...(target ? { replaces: target } : {}) }];
+    });
+  }
+  savedEvent(message: KeptMessage) {
+    return this.savedObjects.get(message) ?? message.event;
+  }
+
+  rememberInputs(save: SealedSave, inputs: KeptMessage[]) {
+    for (const [index, input] of inputs.entries()) {
+      this.savedObjects.set(input, { id: save.events[index].id, digest: save.sealedDigest });
+    }
+  }
+
 }
 
-function freshMessages(messages: KeptMessage[], have: Map<string, MessageLine> | undefined) {
-  return messages.flatMap((message) => {
-    const saved = have?.get(message.id)?.m;
-    const finished = message.state === 'done' || message.state === 'failed';
-    return finished && (!saved || !same(saved, message)) ? [{ m: message }] : [];
-  });
-}
-
-function watchLog(watchers: Set<() => void>, changed: () => boolean, pollMs: number) {
+function watchLog(poll: () => boolean, pollMs: number) {
+  const watchers = new Set<() => void>();
   let timer: ReturnType<typeof setInterval> | undefined;
   function stop() {
     if (timer) clearInterval(timer);
@@ -138,10 +170,9 @@ function watchLog(watchers: Set<() => void>, changed: () => boolean, pollMs: num
       watchers.add(onChange);
       timer ??= setInterval(() => {
         try {
-          if (changed()) for (const notify of watchers) notify();
+          if (poll()) for (const notify of watchers) notify();
         } catch (error) {
           noted(error, 'checking the conversation files');
-          // Look again at the next tick.
         }
       }, pollMs);
       return () => {
@@ -156,229 +187,156 @@ function watchLog(watchers: Set<() => void>, changed: () => boolean, pollMs: num
   };
 }
 
-type Readable = Pick<Folder, 'size' | 'read'>;
-
-/** An unchanged file is already folded. */
-function readChanged(folder: Readable, sizes: Map<string, number>, name: string, each: (line: Line) => void) {
-  const size = folder.size(name);
-  if (size < 0 || sizes.get(name) === size) return;
-  for (const line of parse(folder.read(name) ?? '')) each(line);
-  sizes.set(name, size);
-}
-
-/** An unavailable shared folder still leaves this PC's local copy readable. */
-function readPeers(shared: Folder, sizes: Map<string, number>, each: (line: Line) => void) {
-  let names: string[];
-  try {
-    names = shared.list();
-  } catch (error) {
-    noted(error, 'listing the conversation files');
-    return;
-  }
-  for (const name of names) {
-    if (!FILE.test(name)) continue;
+function take(replay: ConversationReplay, saves: SealedSave[], person: string) {
+  for (const save of saves) {
     try {
-      readChanged(shared, sizes, name, each);
+      replay.take(save, person);
     } catch (error) {
-      noted(error, 'reading a conversation file');
-      // Read this file again next time.
+      noted(error, `replaying conversation save ${save.saveId}`);
     }
   }
 }
 
-/** Messages sort in the order they were said, with the question before the answer at the same time. */
-function messageThreads(conversations: Map<string, Map<string, MessageLine>> | undefined) {
-  function order(left: MessageLine, right: MessageLine) {
-    if (left.m.at !== right.m.at) return left.m.at < right.m.at ? -1 : 1;
-    if (left.m.role !== right.m.role) return left.m.role === 'me' ? -1 : 1;
-    if (left.at !== right.at) return left.at < right.at ? -1 : 1;
-    return left.seq - right.seq;
-  }
-  return Object.fromEntries(Array.from(conversations ?? [], ([key, messages]) =>
-    [key, [...messages.values()].sort(order).map((line) => line.m)]));
+function readyFollowUps(replay: ConversationReplay, delivery: ConversationDeliveryLog, person: string) {
+  return delivery.followUps(person).some((job) => replay.provesFollowUp(job) && (
+    (job.input.taken.length > 0 && delivery.followUpStatus(job.id, 'taken') === 'ready') ||
+    (job.input.suggestions.length > 0 && delivery.followUpStatus(job.id, 'suggestions') === 'ready')
+  ));
 }
 
-type MessageLines = Map<string, Map<string, MessageLine>>;
-type Position = { seq: number; file: number };
-type Payload = { m: KeptMessage } | Pick<SuggestionLine, 's' | 'copy'>;
+function conversationSession(options: ConversationLogOptions) {
+  const clock = options.clock ?? (() => new Date().toISOString());
+  const delivery = new ConversationDeliveryLog(options);
+  const replay = new ConversationReplay();
+  let lastStatus = '';
 
-function takeMessage(conversations: MessageLines, line: MessageLine) {
-  let messages = conversations.get(line.key);
-  if (!messages) conversations.set(line.key, messages = new Map());
-  const current = messages.get(line.m.id);
-  if (current && !later(line, current)) return false;
-  messages.set(line.m.id, line);
-  return true;
-}
-
-/** This PC's own segments: those on this PC and those only in the shared folder, so a lost local one is backfilled. */
-function ownNames(o: ConversationLogOptions): string[] {
-  let shared: string[] = [];
-  try {
-    shared = o.shared.list();
-  } catch (error) {
-    noted(error, 'listing the shared conversation files');
-  }
-  return [...new Set([...o.local.list(), ...shared])].sort();
-}
-
-/** Restore this PC's own lines if sync lost them, and find its last segment. */
-function healCopies(o: ConversationLogOptions, position: Position) {
-  for (const name of ownNames(o)) {
-    const match = FILE.exec(name);
-    if (match && match[1] === o.installId) {
-      healOwn(o.shared, o.local, name);
-      position.file = Math.max(position.file, +match[2]);
-    }
-  }
-}
-
-/** The PC copy also holds lines the shared folder may lack. Skip a failed append's partial tail. */
-function readCopies(o: ConversationLogOptions, seen: Map<string, number>, take: (line: Line) => void) {
-  for (const name of o.local.list()) {
-    const match = FILE.exec(name);
-    if (match && match[1] === o.installId) readChanged(o.local, seen, name, take);
-  }
-}
-
-function readLog(o: ConversationLogOptions, position: Position, watchers: ReadonlySet<() => void>) {
-  // An unchanged shared or local file is left unopened.
-  const seen = new Map<string, number>();
-  const seenLocal = new Map<string, number>();
-  // Only the line IDs of other people's conversations are kept in memory.
-  const ids = new Set<string>();
-  const messages: MessageLines = new Map();
-  const suggestions = suggestionLog(later);
-  let heldFor: string | undefined;
-  let peerChanged = false;
-
-  function take(line: Line) {
-    const id = `${line.pc}.${line.seq}`;
-    if (ids.has(id)) return false;
-    ids.add(id);
-    if (line.pc === o.installId) {
-      position.seq = Math.max(position.seq, line.seq);
-    }
-    if (!samePerson(line.by, heldFor)) return false;
-    return 's' in line ? suggestions.take(line) : takeMessage(messages, line);
+  function refresh(explicit = false, person = options.user()) {
+    replay.forPerson(person);
+    take(replay, delivery.refresh(explicit), person);
+    const status = JSON.stringify(deliveryStatus());
+    if (status !== lastStatus) replay.changed = true;
+    lastStatus = status;
   }
 
-  function refresh() {
-    const me = o.user();
-    // When another person signs in, read everything again and keep only their lines.
-    if (!samePerson(me, heldFor)) {
-      ids.clear();
-      messages.clear();
-      suggestions.clear();
-      seen.clear();
-      seenLocal.clear();
-      peerChanged = false;
-      heldFor = me;
-    }
-    healCopies(o, position);
-    readPeers(o.shared, seen, (line) => {
-      // A load or a no-op save can see a peer's lines before the watcher polls.
-      if (take(line) && watchers.size) peerChanged = true;
-    });
-    readCopies(o, seenLocal, take);
+  function refreshNewPeers() {
+    const person = options.user();
+    take(replay, delivery.discoverPeerSaves((digest) => replay.knows(digest)), person);
+  }
+
+  function deliveryStatus() {
+    const status = delivery.status(options.user());
+    return { ...status, incomplete: status.incomplete || replay.incomplete() };
   }
 
   function poll() {
     refresh();
-    const changed = peerChanged;
-    peerChanged = false;
+    const changed = replay.changed || readyFollowUps(replay, delivery, options.user());
+    replay.changed = false;
     return changed;
   }
 
-  return { refresh, poll, take, messages, suggestions, seen, seenLocal };
-}
-
-/** A failed size check after a commit must not turn a saved line into a reported failure (#2071). */
-function rememberSize(folder: Readable, seen: Map<string, number>, name: string): void {
-  try {
-    seen.set(name, folder.size(name));
-  } catch (error) {
-    seen.delete(name);
-    noted(error, `checking the size of ${name}`);
-  }
-}
-
-function logWriter(o: ConversationLogOptions, position: Position, log: ReturnType<typeof readLog>) {
-  const clock = o.clock ?? (() => new Date().toISOString());
-  const limit = o.segmentBytes ?? 1_000_000;
-  const own = () => `talk-${o.installId}-${position.file}.jsonl`;
-
-  function appendLine(line: Line, alreadyRefused?: unknown): unknown {
-    const text = JSON.stringify(line) + '\n';
-    const size = o.local.size(own());
-    if (size > 0 && size + Buffer.byteLength(text) > limit) position.file++;
-    const name = own();
-    let refused: unknown = alreadyRefused;
+  const save = (key: string, rows: () => Parameters<typeof sealConversation>[3],
+    committed?: (sealed: SealedSave) => void, person = options.user(), followUp?: ConversationFollowUpInput) => {
     try {
-      // once the folder refused a line, no more tries this save: nothing is glued onto a part line
-      if (alreadyRefused) appendLocal(o.local, name, text);
-      else refused = appendOwn(o.shared, o.local, name, text, 'local-first');
-    } catch (error) {
-      log.seenLocal.delete(name);
-      throw error;
-    }
-    log.take(line);
-    rememberSize(o.local, log.seenLocal, name);
-    if (!refused) rememberSize(o.shared, log.seen, name);
-    return refused;
-  }
-
-  return function save(key: string, fresh: () => Payload[]) {
-    let refused: unknown;
-    try {
-      log.refresh();
-      const by = o.user();
-      const payloads = fresh();
-      if (!payloads.length) return ok(undefined);
-      const at = clock();
-      for (const payload of payloads) {
-        const v = 'm' in payload ? messageVersion(payload.m) : 1;
-        const line = { v, pc: o.installId, seq: position.seq + 1, at, by, key, ...payload } as Line;
-        refused = appendLine(line, refused);
+      if (replay.forPerson(person)) refresh(false, person);
+      const payload = rows();
+      if (payload.length) {
+        const input = followUp && options.install ? { ...followUp, install: options.install.id } : undefined;
+        const sealed = sealConversation(person, key, clock(), payload, replay.nextOrder(key), input);
+        delivery.commit(sealed, person);
+        replay.take(sealed, person);
+        committed?.(sealed);
       }
-      return refused ? { ...notShared(refused), keptLocally: true as const } : ok(undefined);
+      return ok(undefined);
     } catch (error) {
-      if (refused) noted(refused, 'sharing a conversation line before a local failure');
-      return fail(copyNotWritten(error));
+      const cause = chained('This PC’s copy of the conversation could not be written', error);
+      return fail({ kind: 'failed' as const, message: errorChainTextWithModel(cause),
+        ...(isKind(cause, 'ENOSPC') ? { reason: 'diskFull' as const } : {}) });
     }
+  };
+
+  return { refresh, refreshNewPeers, deliveryStatus, poll, save, replay, delivery };
+}
+
+type FollowUpPort = Pick<ConversationStore, 'followUps' | 'followUpStatus' | 'dispatchFollowUp'>;
+type ConversationLog = Required<Omit<ConversationStore, keyof FollowUpPort>> & FollowUpPort & { close(): void };
+
+function followUpPort(
+  options: ConversationLogOptions,
+  { refresh, replay, delivery }: Pick<ReturnType<typeof conversationSession>, 'refresh' | 'replay' | 'delivery'>,
+): FollowUpPort {
+  if (!options.install) return {};
+  return {
+    followUps: () => delivery.followUps(options.user()),
+    followUpStatus(id, effect) {
+      const job = delivery.followUps(options.user()).find((item) => item.id === id);
+      return job && replay.provesFollowUp(job) ? delivery.followUpStatus(id, effect) : 'held';
+    },
+    async dispatchFollowUp(id, effect, run) {
+      const person = options.user();
+      if (replay.forPerson(person)) refresh();
+      const job = delivery.followUps(person).find((item) => item.id === id);
+      return !!job && replay.provesFollowUp(job) && delivery.dispatchFollowUp(person, id, effect, run);
+    },
   };
 }
 
-export function conversationLog(o: ConversationLogOptions): Required<ConversationStore> & { close(): void } {
-  const watchers = new Set<() => void>();
-  const position = { seq: -1, file: 0 };
-  const log = readLog(o, position, watchers);
-  const save = logWriter(o, position, log);
+export function conversationLog(options: ConversationLogOptions): ConversationLog {
+  const { refresh, refreshNewPeers, deliveryStatus, poll, save, replay, delivery } = conversationSession(options);
+
+  async function saveSuggested(key: string, entry: SuggestedEntry, mode?: 'copy') {
+    const suggestion = decodeSuggested(entry);
+    if (!suggestion) return fail({ kind: 'failed', message: 'The conversation suggestion could not be read.' });
+    let existing: SuggestedEntry | undefined;
+    const result = save(key, () => {
+      if (mode === 'copy') refreshNewPeers();
+      const previous = mode === 'copy' ? replay.suggestions.pair(key, suggestion) : undefined;
+      if (previous && !missingCopiedFact(previous, suggestion)) {
+        existing = previous;
+        return [];
+      }
+      return [mode === 'copy' ? { s: suggestion, copy: true } : { s: suggestion }];
+    });
+    return result.ok && existing ? { ...result, existing } : result;
+  }
 
   return {
+    ...followUpPort(options, { refresh, replay, delivery }),
+    async history(key) {
+      return loaded(() => {
+        refresh();
+        return replay.history(key);
+      });
+    },
     async load() {
-      return loaded(log.refresh, () => messageThreads(log.messages));
+      return loaded(() => {
+        refresh();
+        return replay.threads();
+      });
     },
     async loadSuggested() {
-      return loaded(log.refresh, () => log.suggestions.read());
-    },
-    async save(key, messages) {
-      return save(key, () => freshMessages(messages, log.messages.get(key)));
-    },
-    async saveSuggested(key, entry, mode) {
-      const suggestion = decodeSuggested(entry);
-      if (!suggestion) return fail({ kind: 'failed', message: 'The conversation suggestion could not be read.' });
-      let existing: SuggestedEntry | undefined;
-      const result = save(key, () => {
-        const saved = mode === 'copy' ? log.suggestions.pair(key, suggestion) : undefined;
-        if (saved && !missingCopiedFact(saved, suggestion)) {
-          existing = saved;
-          return [];
-        }
-        return [mode === 'copy' ? { s: suggestion, copy: true } : { s: suggestion }];
+      return loaded(() => {
+        refresh();
+        return replay.suggestions.read();
       });
-      return result.ok && existing ? { ...result, existing } : result;
     },
-    ...watchLog(watchers, log.poll, o.pollMs ?? 5000),
+    committedThread: (key) => replay.matchesPerson(options.user()) ? replay.thread(key) : undefined,
+    savedEvent: (message) => replay.savedEvent(message),
+    async save(key, messages, person, followUp) {
+      const inputs: KeptMessage[] = [];
+      return save(key, () => replay.newMessages(key, messages).map(({ input, ...row }) => {
+        inputs.push(input);
+        return row;
+      }), (sealed) => replay.rememberInputs(sealed, inputs), person, followUp);
+    },
+    saveSuggested,
+    delivery: deliveryStatus,
+    async checkDelivery() {
+      return loaded(() => {
+        refresh(true);
+        return deliveryStatus();
+      });
+    },
+    ...watchLog(poll, options.pollMs ?? 5000),
   };
 }

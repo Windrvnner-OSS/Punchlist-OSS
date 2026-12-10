@@ -1,0 +1,77 @@
+// @vitest-environment node
+import { expect, it, vi } from 'vitest';
+import { conversationLog } from '../../src/backend/conversationLog';
+import { sealConversation } from '../../src/backend/conversationSave';
+import { publishedName } from '../../src/backend/sealedSave';
+import { resultValue } from '../../src/domain/result';
+import type { KeptMessage } from '../../src/ports';
+import { fixture } from './sharedFolderAdapterKit';
+
+it.each(['taken', 'suggestions'] as const)(
+  'recovers an untouched follow-up after a crash during %s without repeating the held claim',
+  async (interrupted) => {
+    const { folder, privateFolder, shared } = fixture();
+    const other = interrupted === 'taken' ? 'suggestions' : 'taken';
+    const open = () => conversationLog({
+      shared: folder, local: privateFolder, binding: shared, user: () => 'reader',
+      install: { id: 'writer', owns: () => true },
+    });
+    const key = 'deal:d1:c1';
+    const pending: KeptMessage = {
+      id: 'reply', role: 'ai', state: 'pending', text: '', at: '2026-01-01',
+    };
+    const original = open();
+    resultValue(await original.save(key, [pending]));
+    const event = original.savedEvent(pending)!;
+    resultValue(await original.save(key, [{ ...pending, state: 'done', text: 'Answer', replaces: event }], 'reader', {
+      dealId: 'd1', taken: ['When is payment due?'], suggestions: [{ id: 'q1', text: 'Is the facility committed?' }],
+    }));
+    original.close();
+
+    const recovered = open();
+    await recovered.load();
+    const [job] = recovered.followUps!();
+    expect(job.input).toMatchObject({ dealId: 'd1', taken: ['When is payment due?'] });
+    const failed = vi.fn(async () => { throw new Error('interrupted during model call'); });
+    await expect(recovered.dispatchFollowUp!(job.id, interrupted, failed)).rejects.toThrow('interrupted');
+    recovered.close();
+
+    const restarted = open();
+    await restarted.load();
+    const untouched = vi.fn(async () => {});
+    expect(await restarted.dispatchFollowUp!(job.id, other, untouched)).toBe(true);
+    expect(await restarted.dispatchFollowUp!(job.id, interrupted, failed)).toBe(false);
+    expect(await restarted.dispatchFollowUp!(job.id, other, untouched)).toBe(false);
+    expect(untouched).toHaveBeenCalledTimes(1);
+    expect(failed).toHaveBeenCalledTimes(1);
+    restarted.close();
+  },
+);
+
+it('keeps a completion visible but holds its follow-up until the exact pending version verifies', async () => {
+  const { folder, privateFolder, shared } = fixture();
+  const options = { shared: folder, local: privateFolder, binding: shared, user: () => 'reader' };
+  const writer = conversationLog({ ...options, install: { id: 'writer', owns: () => true } });
+  const key = 'deal:d1:c1';
+  const pending: KeptMessage = { id: 'reply', role: 'ai', state: 'pending', text: '', at: '2026-01-01' };
+  const predecessor = sealConversation('reader', key, pending.at, [{ message: pending }], 1);
+  const replaces = { id: predecessor.events[0].id, digest: predecessor.sealedDigest };
+  resultValue(await writer.save(key, [{ ...pending, state: 'done', text: 'Answer', replaces }], 'reader', {
+    dealId: 'd1', taken: ['When is payment due?'], suggestions: [],
+  }));
+  const [job] = writer.followUps!();
+  const tookQuestions = vi.fn(async () => {});
+  expect(resultValue(await writer.load())[key].map(({ text }) => text)).toEqual(['Answer']);
+  expect(writer.followUpStatus!(job.id, 'taken')).toBe('held');
+  expect(await writer.dispatchFollowUp!(job.id, 'taken', tookQuestions)).toBe(false);
+
+  folder.publishExclusiveBytes(publishedName(predecessor), predecessor.bytes);
+  await writer.load();
+  const copy = conversationLog({ ...options, install: { id: 'copy', owns: () => true } });
+  await copy.load();
+  expect(await copy.dispatchFollowUp!(job.id, 'taken', tookQuestions)).toBe(false);
+  expect(await writer.dispatchFollowUp!(job.id, 'taken', tookQuestions)).toBe(true);
+  expect(tookQuestions).toHaveBeenCalledTimes(1);
+  writer.close();
+  copy.close();
+});

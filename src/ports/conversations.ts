@@ -1,3 +1,4 @@
+import type { ConversationEvent } from '../domain/conversationEvent';
 import type { AnswerEnding } from '../domain/answerEnding';
 import type { Source } from '../domain/model';
 import type { Result } from '../domain/result';
@@ -5,11 +6,12 @@ import type { SuggestedEntry } from '../domain/suggested';
 import type { Research } from './index';
 import type { ModelThread } from './modelThread';
 
-/**
- * One message of a conversation, as it is kept. An answer still waiting (`pending`) is kept only in the Store's
- * local store, so another Store shows it waiting.
- */
+export type { ConversationEvent } from '../domain/conversationEvent';
+
 export interface KeptMessage {
+  /** Exact occurrence returned by replay. An edit sends this occurrence back as its predecessor. */
+  event?: ConversationEvent;
+  replaces?: ConversationEvent;
   id: string;
   role: 'me' | 'ai';
   text: string;
@@ -23,6 +25,8 @@ export interface KeptMessage {
   research?: Research;
   /** the model service's conversation as this answer left it */
   thread?: ModelThread;
+  /** The exact transcript and prompt used to build the retained model thread. */
+  contextEvents?: ConversationEvent[];
   model?: string;
   /** The question message this reply answers, even when timestamps tie. */
   replyTo?: string;
@@ -45,14 +49,44 @@ export type AnswerOffer =
  * (`conversationLog.ts`). Without this port, the Store keeps them in local storage
  * (`localConversations` in `app/threads.ts`). Each read returns the signed-in person's history.
  */
+export type ConversationDelivery = { pending: { id: string; cause?: string }[]; incomplete: boolean };
+
+export type ConversationHistory = {
+  message: KeptMessage;
+  event: ConversationEvent;
+  supersededBy: ConversationEvent[];
+};
+
+export type ConversationFollowUpInput = {
+  dealId: string;
+  taken: string[];
+  suggestions: { id: string; text: string }[];
+};
+export type ConversationFollowUp = {
+  id: string;
+  key: string;
+  message: KeptMessage;
+  input: ConversationFollowUpInput;
+  replaces: ConversationEvent;
+};
+
 export interface ConversationStore {
+  followUps?(): ConversationFollowUp[];
+  followUpStatus?(id: string, effect: 'taken' | 'suggestions'): 'done' | 'held' | 'ready';
+  dispatchFollowUp?(id: string, effect: 'taken' | 'suggestions', run: () => Promise<void>): Promise<boolean>;
+  history?(key: string): Promise<Result<ConversationHistory[]>>;
+  delivery?(): ConversationDelivery;
+  checkDelivery?(): Promise<Result<ConversationDelivery>>;
   /** every conversation of the person signed in, by conversation key, oldest message first */
   load(): Promise<Result<Record<string, KeptMessage[]>>>;
   /**
-   * Keep new or changed messages. The synced folder leaves out any still waiting.
+   * Keep new or changed messages, including pending replies. An answer may finish under its original account.
    * A shared-folder refusal carries `keptLocally` when every line committed in the PC copy.
    */
-  save(key: string, messages: KeptMessage[]): Promise<Result<void> & { keptLocally?: true }>;
+  committedThread?(key: string): KeptMessage[] | undefined;
+  savedEvent?(message: KeptMessage): ConversationEvent | undefined;
+  save(key: string, messages: KeptMessage[], person?: string, followUp?: ConversationFollowUpInput):
+    Promise<Result<void> & { keptLocally?: true }>;
   /** Keep one suggestion fact. Recovery copies only missing facts and returns the current pair if skipped. */
   saveSuggested(key: string, entry: SuggestedEntry, mode?: 'copy'): Promise<Result<void> & {
     keptLocally?: true;

@@ -3,7 +3,28 @@
 import { LogRepository, type Folder, type LogRepositoryOptions } from '../../src/backend/logRepository';
 import { OtherPC } from './otherPC';
 
-export class Mem implements Folder { files = new Map<string, string>(); list() { return [...this.files.keys()]; } size(n: string) { return this.files.get(n)?.length ?? -1; } read(n: string) { return this.files.get(n) ?? null; } append(n: string, t: string) { this.files.set(n, (this.files.get(n) ?? '') + t); } write(n: string, t: string) { this.files.set(n, t); } }
+export class Mem implements Folder {
+  files = new Map<string, string>();
+  list() { return [...this.files.keys()]; }
+  size(name: string) { return this.files.get(name)?.length ?? -1; }
+  read(name: string) { return this.files.get(name) ?? null; }
+  append(name: string, text: string) { this.files.set(name, (this.files.get(name) ?? '') + text); }
+  write(name: string, text: string) { this.files.set(name, text); }
+  publishExclusiveBytes(name: string, bytes: Uint8Array) {
+    if (this.files.has(name)) throw Object.assign(new Error(name), { code: 'EEXIST' });
+    this.append(name, Buffer.from(bytes).toString(name.startsWith('pending-save.') ? 'utf8' : 'latin1'));
+  }
+  readPublishedBytes(name: string) {
+    const raw = this.read(name);
+    return raw === null ? null : Buffer.from(raw, name.startsWith('pending-save.') ? 'utf8' : 'latin1');
+  }
+  writeDurable(name: string, text: string) { this.write(name, text); }
+  removeDurable(name: string) { this.files.delete(name); }
+  publishedHint() { return null; }
+  sweepWorkingFiles() { return Promise.resolve(); }
+  retryWriterFlush() { return true; }
+  releaseWriterFlush() {}
+}
 
 /** A PC's store. Give `shared` to put a second PC on the same shared folder, and `shared` and `local` to start the same install again. */
 export function memRepo(clock?: () => string, o: Partial<LogRepositoryOptions> = {}) {
