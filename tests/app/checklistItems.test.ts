@@ -1,7 +1,8 @@
 // @vitest-environment node
 // The firm's checklist and each deal's items (linking design, sections 4, 5 and 13), on the real record store, two PCs.
 import { describe, it, expect } from 'vitest';
-import { LogRepository, type Folder } from '../../src/backend/logRepository';
+import { LogRepository } from '../../src/backend/logRepository';
+import { Mem as BaseMem } from '../adapters/memRepo';
 import { Store } from '../../src/app/store';
 import { fixedSession, mockAi, mockDocuments } from '../adapters/mocks';
 import { MemoryLocal } from '../adapters/local';
@@ -22,18 +23,18 @@ import { itemId, firmOf, listId, type Layer } from '../../src/domain/checklist';
 import { allHits, loadAllForSearch, type HitKind } from '../../src/app/search';
 import { ITEMS } from '../fixtures/pastedList';
 
-class Mem implements Folder {
-  files = new Map<string, string>();
-  list() { return [...this.files.keys()]; }
-  size(n: string) { const t = this.files.get(n); return t == null ? -1 : Buffer.byteLength(t); }
-  read(n: string) { return this.files.get(n) ?? null; }
-  append(n: string, t: string) { this.files.set(n, (this.files.get(n) ?? '') + t); }
-  write(n: string, t: string) { this.files.set(n, t); }
+/** The shared test folder, measuring size in bytes as the disk does. */
+class Mem extends BaseMem {
+  override size(name: string) {
+    const text = this.files.get(name);
+    return text == null ? -1 : Buffer.byteLength(text);
+  }
 }
 function carry(...fs: Mem[]) { for (const a of fs) for (const b of fs) if (a !== b) for (const [n, t] of a.files) { const have = b.files.get(n) ?? ''; if (t.length > have.length) b.files.set(n, t); } }
 let idn = 0;
-function pc(label: string, user: string) {
-  const shared = new Mem(), local = new Mem(); let tick = 0;
+function pc(label: string, user: string, shared = new Mem()) {
+  const local = new Mem();
+  let tick = 0;
   const now = () => new Date(Date.UTC(2026, 10, 14, 9, 0, 0, 0) + (tick++) * 1000).toISOString();
   const repo = new LogRepository({ shared, local, label, user: () => user, clock: now, newId: () => label.replace(/\W/g, '').toLowerCase() });
   const opts = { latency: [0, 0] as [number, number] };
@@ -183,8 +184,7 @@ describe('the firm’s checklist and each deal’s items', () => {
     for (const id of [theirs, 'i_000000000000000000000000']) expect((await A.store.dispatch(CreateQuestion, { dealId: a, text: 'Wrong item', linkedItem: id })).ok).toBe(false);
     expect(Object.values(A.store.get().questions).filter((x) => x.dealId === a).length).toBe(1);
     // the link is kept as the record is written and read back on another PC
-    const B = pc('Laptop', 'adoe');
-    B.shared.files = A.shared.files;
+    const B = pc('Laptop', 'adoe', A.shared);
     await B.store.boot();
     await B.store.loadDeal(a, { gaps: false });
     expect(B.store.get().questions[q.id]?.linkedItem).toEqual({ id: mine });

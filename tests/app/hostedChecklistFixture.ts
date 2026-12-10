@@ -43,7 +43,7 @@ export async function checklistHost(deals = 0, lines = sampleItems) {
     ...store.get().firmList[generalId], items: [{ text: 'A list edited elsewhere' }], updatedAt: ELSEWHERE.at,
   }, ELSEWHERE);
   const snapshot = () => ({
-    state: store.get(), shared: new Map(saved.shared.files), local: new Map(saved.local.files),
+    state: store.get(), shared: saved.shared.copy().files, local: saved.local.copy().files,
   });
   return { ...app, peer, preview, apply, read, changeList, changeListElsewhere, snapshot };
 }
