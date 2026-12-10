@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { sha256 } from '../domain/sha256';
 import { decodeCellText } from '../domain/cellText';
 import { inNamespace, SPREADSHEET } from './ooxmlNames';
 import { WORKBOOK_PART } from './ooxmlPackage';
@@ -76,8 +76,6 @@ export function xlsxCells(bytes: Uint8Array, sheet: string, wanted: ReadonlySet<
   }));
 }
 
-const hash = (bytes: Uint8Array): string => createHash('sha256').update(bytes).digest('hex');
-
 /** Check the serialized cells and compressed bytes of every part not edited (#1152). */
 export function verifyXlsxEdit(
   original: ZipPackage, bytes: Uint8Array, changed: ReadonlySet<string>, sheet: string, wanted: Map<string, string>,
@@ -87,7 +85,7 @@ export function verifyXlsxEdit(
   for (const entry of original.entries) {
     if (changed.has(entry.name)) continue;
     const found = after.get(entry.name);
-    if (!found || hash(found.data) !== hash(entry.data)) throw new Error(`Workbook part ${entry.name} changed`);
+    if (!found || sha256(found.data) !== sha256(entry.data)) throw new Error(`Workbook part ${entry.name} changed`);
   }
   const cells = xlsxCells(bytes, sheet, new Set(wanted.keys()));
   for (const [ref, value] of wanted) {
