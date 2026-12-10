@@ -2,14 +2,14 @@
  * The text used to check a citation: Word's own text when selected, a converted page, or a spreadsheet cell.
  * Recent reads are kept so repeated citations share the same text. A failed read is tried again.
  */
+import fs from 'node:fs';
 import { pageOf } from '../domain/cite';
 import { cellPlace, cellText, CSV_SHEET, sameSheetName, type Sheet } from '../domain/sheets';
 import { control } from '../control';
 import { pdfPageTexts } from './pdfText';
 import { csvCellAt } from './csvFile';
 import { officeText, usesWordQuoteText, WORD_OLD } from './officeText';
-import fs from 'node:fs';
-import { noted } from '../ports/errorNotes';
+import { evictRejected } from './evictRejected';
 
 /** what the reader needs of the document service: where a document is, and how to read it */
 interface PageTextSource<Doc extends { docId: string; name: string }> {
@@ -34,13 +34,11 @@ interface PageTextSource<Doc extends { docId: string; name: string }> {
  * concurrent callers share one read; a read that throws is dropped, and tried again by the next caller.
  */
 function keptRead<T>(kept: Map<string, Promise<T>>, key: string, read: () => Promise<T>): Promise<T> {
-  const made = kept.get(key) ?? read();
-  kept.delete(key);
+  const hit = kept.get(key);
+  const made = hit ?? read();
+  if (hit) kept.delete(key);
   kept.set(key, made);
-  made.catch((error) => {
-    noted(error, 'reading the text of a page');
-    if (kept.get(key) === made) kept.delete(key);
-  });
+  if (!hit) evictRejected(kept, key, made, 'reading the text of a page');
   while (kept.size > control.limits.openPdfsKept) kept.delete(kept.keys().next().value as string);
   return made;
 }

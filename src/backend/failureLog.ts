@@ -9,7 +9,7 @@ import { control } from '../control';
 import { expected } from '../domain/errors';
 import { fail, failedWith, ok, type Result } from '../domain/result';
 import type { FailureLine, FailureLog } from '../ports/failures';
-import { numberedLog, type NumberedFolder } from './numberedLog';
+import { numberedLines, numberedLog, type NumberedFolder } from './numberedLog';
 
 const lineSchema = z.object({
   at: z.string(), what: z.string(), id: z.string(), cause: z.string(), reply: z.string().optional(),
@@ -48,7 +48,7 @@ function fitted(line: FailureLine, room: number): FailureLine | null {
   return longestFit(line, 'reply', room);
 }
 
-function readLine(raw: string, name: string, index: number): FailureLine {
+function readLine(raw: string, name: string, line: number): FailureLine {
   try {
     const parsed = lineSchema.safeParse(JSON.parse(raw));
     if (parsed.success) return parsed.data;
@@ -56,7 +56,7 @@ function readLine(raw: string, name: string, index: number): FailureLine {
     // a damaged line does not cost the other lines in the file: it is returned as it is
     expected(error, SyntaxError);
   }
-  return { at: '', what: 'damaged failure log line', id: `${name}:${index + 1}`, cause: raw };
+  return { at: '', what: 'damaged failure log line', id: `${name}:${line}`, cause: raw };
 }
 
 export function failureLog(local: NumberedFolder): FailureLog {
@@ -78,7 +78,7 @@ export function failureLog(local: NumberedFolder): FailureLog {
         if (unreadable !== undefined) {
           return [{ at: '', what: 'unreadable failure log file', id: name, cause: unreadable }];
         }
-        return text.split('\n').flatMap((raw, index) => (raw === '' ? [] : [readLine(raw, name, index)]));
+        return Array.from(numberedLines(text), ({ raw, line }) => readLine(raw, name, line));
       });
     },
   };
