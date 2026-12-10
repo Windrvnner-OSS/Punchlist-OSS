@@ -259,7 +259,12 @@ export function nodeQaLogs(o: { convert?: Converter; now?: () => Date }): QaLogF
           // only a typed refusal (the file itself causes it: damaged, or its archive copy gone) is filed as it
           // is, or it would be tried at every update; any other failure (a timeout, a file held for a moment)
           // is left for the next
-          if (isRefusal(e)) { if (files.at(-1) !== k) files.push(k); } else if (files.at(-1) === k) files.pop();
+          if (isRefusal(e)) {
+            if (files.at(-1) !== k) files.push(k);
+          } else {
+            noted(e, `filing the kept edit ${k.name}`);
+            if (files.at(-1) === k) files.pop();
+          }
         }
       }
     }
