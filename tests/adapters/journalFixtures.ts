@@ -6,8 +6,11 @@ export function journalRecords(bytes: Uint8Array | null): Record<string, Envelop
   if (bytes) {
     for (const { mutations } of scanJournalFrames(bytes).frames) {
       for (const mutation of mutations) {
-        if ('put' in mutation) records.set(mutation.put.id, mutation.put.env);
-        else records.delete(mutation.delete);
+        if ('put' in mutation) {
+          records.set(mutation.put.id, mutation.put.env);
+        } else {
+          records.delete(mutation.delete);
+        }
       }
     }
   }
@@ -22,7 +25,9 @@ export function trackJournalAppends(folder: Pick<import('../../src/backend/folde
   const append = folder.append.bind(folder);
   let count = 0;
   folder.append = (name, text) => {
-    if (name === 'ops.json') count++;
+    if (name === 'ops.json') {
+      count++;
+    }
     append(name, text);
   };
   return () => count;

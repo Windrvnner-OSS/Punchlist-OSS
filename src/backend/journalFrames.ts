@@ -54,28 +54,46 @@ function parsePayload(text: string): unknown {
 
 function decode(bytes: Uint8Array): JournalMutation[] | undefined {
   const digest = headerPattern.exec(header(bytes))?.[1];
-  if (!digest) return;
+  if (!digest) {
+    return;
+  }
   const payload = bytes.subarray(headerLength);
-  if (sha256(payload) !== digest) return;
+  if (sha256(payload) !== digest) {
+    return;
+  }
   const text = decodedPayload(payload);
-  if (text === undefined) return;
+  if (text === undefined) {
+    return;
+  }
   const parsed = batch.safeParse(parsePayload(text));
-  if (parsed.success) return parsed.data;
+  if (parsed.success) {
+    return parsed.data;
+  }
 }
 
 function isTorn(bytes: Uint8Array): boolean {
   const start = header(bytes);
-  if (bytes.length < prefix.length) return prefix.startsWith(start);
-  if (bytes.length < headerLength) return /^\nJ1:[a-f0-9]{0,64}$/.test(start);
-  if (!headerPattern.test(start)) return false;
-  if (decode(bytes)) return true;
+  if (bytes.length < prefix.length) {
+    return prefix.startsWith(start);
+  }
+  if (bytes.length < headerLength) {
+    return /^\nJ1:[a-f0-9]{0,64}$/.test(start);
+  }
+  if (!headerPattern.test(start)) {
+    return false;
+  }
+  if (decode(bytes)) {
+    return true;
+  }
   const text = decodedPayload(bytes.subarray(headerLength));
   return text === undefined || parsePayload(text) === undefined;
 }
 
 // When one separator was lost, leave the remaining LF to the later complete frame.
 function opensFreshFrame(bytes: Uint8Array, start: number): boolean {
-  if (!headerPattern.test(header(bytes.subarray(start)))) return false;
+  if (!headerPattern.test(header(bytes.subarray(start)))) {
+    return false;
+  }
   const end = bytes.indexOf(LF, start + 1);
   return end !== -1 && !!decode(bytes.subarray(start, end));
 }
@@ -86,10 +104,14 @@ export function scanJournalFrames(bytes: Uint8Array): JournalScan {
   let start = bytes.indexOf(LF);
   while (start !== -1) {
     const close = bytes.indexOf(LF, start + 1);
-    if (close === -1) break;
+    if (close === -1) {
+      break;
+    }
     const mutations = opensFreshFrame(bytes, close) ? undefined : decode(bytes.subarray(start, close));
     if (mutations) {
-      if (start > covered) result.damage.push({ start: covered, end: start, reason: 'invalid frame' });
+      if (start > covered) {
+        result.damage.push({ start: covered, end: start, reason: 'invalid frame' });
+      }
       covered = close + 1;
       result.frames.push({ start, end: covered, mutations });
       start = bytes.indexOf(LF, covered);

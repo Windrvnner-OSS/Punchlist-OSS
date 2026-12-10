@@ -24,7 +24,9 @@ beforeAll(async () => {
 });
 
 afterAll(() => {
-  if (root) fs.rmSync(root, { recursive: true, force: true });
+  if (root) {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
 });
 
 function fixture() {
@@ -89,13 +91,19 @@ test.each(appendBoundaries)('append survives process death at %s', async (at) =>
 test.each([...stageBoundaries, ...appendBoundaries])('replacement and next append survive death at %s', async (at) => {
   const { dir, open } = fixture();
   const before = open();
-  for (const mutation of related(1)) before.commit([mutation]);
+  for (const mutation of related(1)) {
+    before.commit([mutation]);
+  }
   await killAt(dir, 'compact', at);
   const journal = open();
   const expected = related(2).map(({ put }) => [put.id, put.env] as const);
-  for (const [id, env] of expected) expect(journal.get(id)).toEqual(env);
+  for (const [id, env] of expected) {
+    expect(journal.get(id)).toEqual(env);
+  }
   const complete = at === 'before-sync' || at === 'synced' || at === 'acknowledged';
   expect(journal.get('two')).toEqual(complete ? put('two').put.env : undefined);
-  if (!complete) await killAt(dir, 'append', 'acknowledged');
+  if (!complete) {
+    await killAt(dir, 'append', 'acknowledged');
+  }
   expect([...open().entries()]).toEqual([...expected, ['two', put('two').put.env]]);
 }, 15_000);

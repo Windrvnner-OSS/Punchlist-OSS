@@ -50,11 +50,14 @@ describe('the journal entry that travels with a change', () => {
     const { repo, d } = await filled(); val(await repo.transaction(pending('op1')));
     const write = d.local.append.bind(d.local);
     d.local.append = (name, text) => {
-      if (name === 'ops.json') throw Object.assign(new Error('EPERM: operation not permitted'), { code: 'EPERM' });
+      if (name === 'ops.json') {
+        throw Object.assign(new Error('EPERM: operation not permitted'), { code: 'EPERM' });
+      }
       write(name, text);
     };
     val(await repo.transaction(edit('q5', 'changed', 'op1', 1)));
-    expect(await text(repo, 'q5')).toBe('changed'); expect(journal(d.local).op1.data?.state).toBe('pending');
+    expect(await text(repo, 'q5')).toBe('changed');
+    expect(journal(d.local).op1.data?.state).toBe('pending');
     d.local.append = write;
     const again = memRepo(clock, d);
     expect(await state(again, 'op1')).toBe('succeeded');
@@ -64,7 +67,8 @@ describe('the journal entry that travels with a change', () => {
 
   it('a journal still busy at the next start: the entry reads as succeeded meanwhile (no Retry that would make it twice), and is written once the journal opens', async () => {
     const { repo, d } = await filled(); val(await repo.transaction(pending('op1')));
-    const write = d.local.append.bind(d.local); let busy = true;
+    const write = d.local.append.bind(d.local);
+    let busy = true;
     d.local.append = (name, text) => {
       if (name === 'ops.json' && busy) {
         throw Object.assign(new Error('EBUSY: resource busy or locked'), { code: 'EBUSY' });
@@ -73,7 +77,8 @@ describe('the journal entry that travels with a change', () => {
     };
     val(await repo.transaction(edit('q5', 'changed', 'op1', 1)));
     const again = memRepo(clock, d);
-    expect(await state(again, 'op1')).toBe('succeeded'); expect(journal(d.local).op1.data?.state).toBe('pending');
+    expect(await state(again, 'op1')).toBe('succeeded');
+    expect(journal(d.local).op1.data?.state).toBe('pending');
     busy = false; val(await again.transaction(pending('op2')));
     expect(journal(d.local).op1).toMatchObject({ rev: 2, data: { state: 'succeeded' } });
     expect(await state(memRepo(clock, d), 'op1')).toBe('succeeded');
@@ -108,7 +113,8 @@ describe('the journal entry that travels with a change', () => {
 
   it('a journal written over in part: every whole entry around the damage is kept, and it is not written over while no copy can be kept aside', async () => {
     const { repo, d } = await filled(); for (const id of ['a', 'b', 'c', 'd']) val(await repo.transaction(pending(id)));
-    const was = d.local.files.get('ops.json')!; const b = was.indexOf('"b"');
+    const was = d.local.files.get('ops.json')!;
+    const b = was.indexOf('"b"');
     const damaged = was.slice(0, b + 2) + '\0' + was.slice(b + 3);
     d.local.files.set('ops.json', damaged);
     const write = d.local.write.bind(d.local); let full = true;
@@ -211,7 +217,9 @@ it('cached unread view cannot authorize an unconditional journal write', async (
   expect((await repo.transaction({ writes })).ok).toBe(true);
   const read = storage.local.read.bind(storage.local);
   storage.local.read = (name) => {
-    if (name === 'ops.json') throw new Error('Journal unavailable');
+    if (name === 'ops.json') {
+      throw new Error('Journal unavailable');
+    }
     return read(name);
   };
   expect((await repo.transaction({ writes })).ok).toBe(false);
@@ -224,7 +232,9 @@ it('cached unread journal refuses mixed work and deletes before touching shared 
   const raw = d.local.files.get('ops.json');
   const read = d.local.readJournalBytes.bind(d.local);
   d.local.readJournalBytes = (name) => {
-    if (name === 'ops.json') throw new Error('Journal unavailable');
+    if (name === 'ops.json') {
+      throw new Error('Journal unavailable');
+    }
     return read(name);
   };
   expect((await repo.transaction(edit('q5', 'changed', 'op1', 1))).ok).toBe(false);

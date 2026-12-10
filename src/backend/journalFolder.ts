@@ -38,12 +38,18 @@ export function rememberJournalIds(
   folder: JournalFolder, ids: Record<string, string>, lastIds: Record<string, string>,
 ): void {
   for (const [place, id] of Object.entries(ids)) {
-    if (!lastIds[place] || folder.readJournalBytes(nameOf(id)).kind !== 'missing') lastIds[place] = id;
+    if (!lastIds[place] || folder.readJournalBytes(nameOf(id)).kind !== 'missing') {
+      lastIds[place] = id;
+    }
   }
 }
 
 export function carryJournal(folder: JournalFolder, from: string, to: string): void {
-  if (folder.readJournalBytes(nameOf(to)).kind !== 'missing') return;
+  if (folder.readJournalBytes(nameOf(to)).kind !== 'missing') {
+    return;
+  }
   const source = folder.readJournalBytes(nameOf(from));
-  if (source.kind === 'whole') folder.writeJournalBytes(nameOf(to), source.bytes);
+  if (source.kind === 'whole') {
+    folder.writeJournalBytes(nameOf(to), source.bytes);
+  }
 }

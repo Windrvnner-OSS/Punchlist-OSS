@@ -40,7 +40,9 @@ test('damaged separators do not swallow intact neighbors', () => {
     [[first.length + 75], ['first', 'last']],
   ] as const) {
     const bytes = Buffer.concat([first, second, last]);
-    for (const offset of offsets) bytes[offset] = 0;
+    for (const offset of offsets) {
+      bytes[offset] = 0;
+    }
     const result = scan(bytes);
     expect(result.frames.flatMap(({ mutations }) => mutations)).toEqual(ids.map(put));
     expect(result.tornTail).toBe(false);

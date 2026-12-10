@@ -9,7 +9,9 @@ const name = 'ops.json';
 const file = path.join(directory, name);
 const journal = new JournalFile(nodeFolder(directory, []), name, clock);
 const stop = (at: string) => {
-  if (at !== boundary) return;
+  if (at !== boundary) {
+    return;
+  }
   process.send?.(at);
   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0);
 };
@@ -31,9 +33,13 @@ function watchStage() {
     write(target, data, options);
   };
   fs.renameSync = (from, to) => {
-    if (to === file) stop('flushed-stage');
+    if (to === file) {
+      stop('flushed-stage');
+    }
     rename(from, to);
-    if (to === file) stop('placed');
+    if (to === file) {
+      stop('placed');
+    }
   };
 }
 
@@ -59,15 +65,21 @@ function watchAppend() {
     return Reflect.apply(write, fs, args);
   };
   fs.fsyncSync = (fd) => {
-    if (fd === appendFd) stop('before-sync');
+    if (fd === appendFd) {
+      stop('before-sync');
+    }
     sync(fd);
-    if (fd === appendFd) stop('synced');
+    if (fd === appendFd) {
+      stop('synced');
+    }
   };
 }
 
 watchStage();
 if (mode === 'compact') {
-  for (const mutation of related(2)) journal.commit([mutation]);
+  for (const mutation of related(2)) {
+    journal.commit([mutation]);
+  }
   watchAppend();
   journal.commit([put('two')]);
 } else {

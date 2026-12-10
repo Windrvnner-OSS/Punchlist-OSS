@@ -188,7 +188,9 @@ describe('a save cut off by the PC stopping', () => {
     const { store, kv } = start(); const dealId = await deal(store);
     const append = kv.local.append.bind(kv.local);
     kv.local.append = (name, text) => {
-      if (name === 'ops.json') return append(name, text);
+      if (name === 'ops.json') {
+        return append(name, text);
+      }
       append(name, text.slice(0, Math.floor(text.length / 2)));
       throw new Error('power lost');
     };
@@ -199,7 +201,9 @@ describe('a save cut off by the PC stopping', () => {
     const records = journalRecords(Buffer.from(disk2.local.read('ops.json') ?? ''));
     for (const receipt of Object.values(records)) {
       const data = receipt.data as { state: string };
-      if (data.state === 'failed') data.state = 'pending';
+      if (data.state === 'failed') {
+        data.state = 'pending';
+      }
     }
     disk2.local.write('ops.json', journalSeed(records));
     const next = await restart(disk2, dealId);
@@ -213,9 +217,13 @@ describe('a save cut off by the PC stopping', () => {
     const append = kv.local.append.bind(kv.local);
     let cut = false;
     kv.local.append = (name, text) => {
-      if (name === 'ops.json' && cut) throw new Error('power lost');
+      if (name === 'ops.json' && cut) {
+        throw new Error('power lost');
+      }
       append(name, text);
-      if (name.startsWith('changes-')) cut = true;
+      if (name.startsWith('changes-')) {
+        cut = true;
+      }
     };
     await store.undo((r as { value: { opId: string } }).value.opId);
     kv.local.append = append;
@@ -234,7 +242,8 @@ describe('a save cut off by the PC stopping', () => {
       write(n, x);
     };
     await edit(store, dealId, 5, 'Typed as the power went');
-    kv.local.append = write; expect(onDisk(kv).filter((o) => o.state === 'pending')).toHaveLength(1);
+    kv.local.append = write;
+    expect(onDisk(kv).filter((o) => o.state === 'pending')).toHaveLength(1);
     const next = await restart(kv, dealId);
     expect(next.interruptedOps()).toEqual([]); expect(q(next, dealId, 5).text).toBe('Typed as the power went'); expect(onDisk(kv).filter((o) => o.state === 'pending')).toEqual([]);
   });

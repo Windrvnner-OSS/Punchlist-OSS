@@ -73,11 +73,17 @@ export function liveHostPids(pc: Pc): number[] {
   const local = localOf(pc);
   const pids = new Set<number>();
   for (const name of readdirSync(local)) {
-    if (!/^host\..+\.log$/.test(name)) continue;
+    if (!/^host\..+\.log$/.test(name)) {
+      continue;
+    }
     const [line] = readFileSync(path.join(local, name), 'utf8').split('\n');
-    if (!line) continue;
+    if (!line) {
+      continue;
+    }
     const { event, pid } = JSON.parse(line);
-    if (event === 'start' && Number.isSafeInteger(pid) && processRunning(pid)) pids.add(pid);
+    if (event === 'start' && Number.isSafeInteger(pid) && processRunning(pid)) {
+      pids.add(pid);
+    }
   }
   return [...pids];
 }

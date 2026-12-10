@@ -26,7 +26,9 @@ function fixture() {
 
 afterEach(() => {
   vi.restoreAllMocks();
-  for (const dir of directories.splice(0)) fs.rmSync(dir, { recursive: true, force: true });
+  for (const dir of directories.splice(0)) {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 async function oweUndo(journal: Journal) {
@@ -120,7 +122,9 @@ test('damaged superseding mutations expose earlier receipts without applying hal
   folder.writeJournalBytes(name, damaged);
   const stage = folder.writeJournalBytes.bind(folder);
   const blocked = vi.spyOn(folder, 'writeJournalBytes').mockImplementation((target, bytes) => {
-    if (target.includes('.damaged-')) throw Object.assign(new Error('no space'), { code: 'ENOSPC' });
+    if (target.includes('.damaged-')) {
+      throw Object.assign(new Error('no space'), { code: 'ENOSPC' });
+    }
     stage(target, bytes);
   });
   expect(resultValue(await journal.list()).map(({ id, rev }) => [id, rev])).toEqual([
@@ -160,7 +164,9 @@ test.each([1, 'any'] as const)('delayed sync returns the attempted revision on r
   let time = 0;
   const journal = new Journal(folder, () => new Date(++time).toISOString());
   resultValue(await journal.transaction({ writes: [write('receipt', { state: 'pending' })] }));
-  const sync = vi.spyOn(fs, 'fsyncSync').mockImplementation(() => { throw new Error('sync refused'); });
+  const sync = vi.spyOn(fs, 'fsyncSync').mockImplementation(() => {
+    throw new Error('sync refused');
+  });
   const writes = [write('receipt', { ...succeeded, result: 'A durable reply' }, rev)];
   expect(await journal.transaction({ writes })).toMatchObject({ ok: false });
   const visible = fs.readFileSync(file);

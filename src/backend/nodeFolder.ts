@@ -196,11 +196,15 @@ function journalStat(fd: number): JournalCursor {
 
 function readJournal(file: string, previous?: JournalCursor): JournalRead {
   const fd = readIfPresent(file, (target) => fs.openSync(target, 'r'));
-  if (fd === null) return { kind: 'missing' };
+  if (fd === null) {
+    return { kind: 'missing' };
+  }
   try {
     const cursor = journalStat(fd);
     const same = previous && sameJournalIdentity(cursor, previous);
-    if (same && sameJournalMetadata(cursor, previous)) return { kind: 'unchanged', cursor };
+    if (same && sameJournalMetadata(cursor, previous)) {
+      return { kind: 'unchanged', cursor };
+    }
     const offset = same && cursor.size > previous.size ? previous.size : 0;
     const bytes = Buffer.alloc(cursor.size - offset);
     const count = bytes.length ? fs.readSync(fd, bytes, 0, bytes.length, offset) : 0;

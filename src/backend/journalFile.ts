@@ -46,7 +46,9 @@ export class JournalFile {
   refresh(): void {
     this.reconcile();
     const read = this.read(this.cursor);
-    if (read.kind === 'unchanged') return;
+    if (read.kind === 'unchanged') {
+      return;
+    }
     if (read.kind === 'missing') {
       this.replay(read);
       return;
@@ -54,9 +56,13 @@ export class JournalFile {
     const scan = scanJournalFrames(read.bytes);
     if (read.kind === 'suffix' && scan.damage.length) {
       const whole = this.read();
-      if (whole.kind === 'missing') this.replay(whole);
-      else if (whole.kind === 'whole') this.replay(whole, scanJournalFrames(whole.bytes));
-      else throw new Error('Could not reopen the damaged journal');
+      if (whole.kind === 'missing') {
+        this.replay(whole);
+      } else if (whole.kind === 'whole') {
+        this.replay(whole, scanJournalFrames(whole.bytes));
+      } else {
+        throw new Error('Could not reopen the damaged journal');
+      }
       return;
     }
     this.replay(read, scan);
@@ -77,8 +83,12 @@ export class JournalFile {
       this.damage = undefined;
       return;
     }
-    if (!scan) return;
-    for (const frame of scan.frames) this.apply(frame.mutations);
+    if (!scan) {
+      return;
+    }
+    for (const frame of scan.frames) {
+      this.apply(frame.mutations);
+    }
     this.cursor = read.cursor;
     if (!scan.damage.length) {
       this.damage = undefined;
@@ -92,7 +102,9 @@ export class JournalFile {
     this.damage = { cursor: read.cursor, original, verified, archived };
     try {
       this.archive();
-      if (scan.tornTail) this.repair();
+      if (scan.tornTail) {
+        this.repair();
+      }
     } catch (error) {
       noted(error, 'preserving the damaged journal');
     }
@@ -112,15 +124,20 @@ export class JournalFile {
         this.singletonSizes.set(id, size);
         this.records.set(id, env);
         const state = (env.data as { state?: unknown } | null)?.state;
-        if (state === 'pending' || state === 'interrupted') this.waiting.add(id);
-        else this.waiting.delete(id);
+        if (state === 'pending' || state === 'interrupted') {
+          this.waiting.add(id);
+        } else {
+          this.waiting.delete(id);
+        }
       }
     }
   }
 
   private archive(): void {
     const damage = this.damage;
-    if (!damage || damage.archived) return;
+    if (!damage || damage.archived) {
+      return;
+    }
     const stem = `${this.name.replace(/\.json$/, '')}.damaged-${this.clock().replace(/[:.]/g, '-')}`;
     let name = `${stem}.json`;
     for (let suffix = 2; this.folder.readJournalBytes(name).kind !== 'missing'; suffix++) {
@@ -137,7 +154,9 @@ export class JournalFile {
   }
 
   private repair(): void {
-    if (this.damage) this.replace(this.damage.verified);
+    if (this.damage) {
+      this.replace(this.damage.verified);
+    }
   }
 
   prepareWrite(): void {
@@ -147,7 +166,9 @@ export class JournalFile {
 
   private reconcile(): void {
     const attempt = this.attempt;
-    if (!attempt) return;
+    if (!attempt) {
+      return;
+    }
     const read = this.read();
     if (read.kind !== 'whole' || !matchesAttempt(read, attempt)) {
       this.attempt = undefined;
@@ -167,10 +188,14 @@ export class JournalFile {
 
   commit(mutations: readonly JournalMutation[]): void {
     this.prepareWrite();
-    if (!mutations.length) return;
+    if (!mutations.length) {
+      return;
+    }
     const text = encodeJournalFrame(mutations);
     const frame = Buffer.from(text);
-    if (this.takeReconciled(frame)) return;
+    if (this.takeReconciled(frame)) {
+      return;
+    }
     this.repair();
     const base = this.cursor;
     if (!base) {
@@ -189,7 +214,9 @@ export class JournalFile {
       this.attempt = { base, frame, bases };
       try {
         this.refresh();
-        if (this.takeReconciled(frame)) return;
+        if (this.takeReconciled(frame)) {
+          return;
+        }
       } catch (reconcileError) {
         noted(reconcileError, 'reconciling the failed journal append');
       }
@@ -210,7 +237,9 @@ export class JournalFile {
   private compact(): void {
     const total = this.cursor?.size ?? 0;
     const live = this.compactBytes;
-    if (this.damage || total <= live || total - live < live) return;
+    if (this.damage || total <= live || total - live < live) {
+      return;
+    }
     const frames = Array.from(this.records, ([id, env]) => encodeJournalFrame([{ put: { id, env } }]));
     this.replace(Buffer.from(frames.join('')));
   }
@@ -219,9 +248,13 @@ export class JournalFile {
 function matchesAttempt(read: Extract<JournalRead, { bytes: Uint8Array }>, attempt: AppendAttempt): boolean {
   const { base, frame, bases } = attempt;
   if (!sameJournalFileFields(base, read.cursor) || read.bytes.length !== base.size + frame.length
-    || !frame.equals(read.bytes.subarray(base.size))) return false;
+    || !frame.equals(read.bytes.subarray(base.size))) {
+    return false;
+  }
   const scan = scanJournalFrames(read.bytes);
-  if (scan.damage.length || scan.frames.at(-1)?.start !== base.size) return false;
+  if (scan.damage.length || scan.frames.at(-1)?.start !== base.size) {
+    return false;
+  }
   const persisted = replayAttemptBases(scan.frames, bases);
   return [...bases].every(([id, env]) => JSON.stringify(persisted.get(id)) === JSON.stringify(env));
 }
@@ -231,7 +264,9 @@ function replayAttemptBases(frames: JournalScan['frames'], bases: AppendAttempt[
   for (let index = 0; index < frames.length - 1; index++) {
     for (const mutation of frames[index].mutations) {
       if ('delete' in mutation) {
-        if (bases.has(mutation.delete)) persisted.delete(mutation.delete);
+        if (bases.has(mutation.delete)) {
+          persisted.delete(mutation.delete);
+        }
       } else if (bases.has(mutation.put.id)) {
         persisted.set(mutation.put.id, mutation.put.env);
       }

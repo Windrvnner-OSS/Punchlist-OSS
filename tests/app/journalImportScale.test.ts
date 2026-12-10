@@ -89,7 +89,9 @@ function varyReceipts(local: ReturnType<typeof nodeFolder>) {
         journal.commit([{ delete: deleted }]);
         expected.delete(deleted);
       }
-      if (index === 1023) journal = open();
+      if (index === 1023) {
+        journal = open();
+      }
     }
     expect(replace.mock.calls.length).toBeGreaterThan(1);
     expect([...open().entries()]).toEqual([...expected]);

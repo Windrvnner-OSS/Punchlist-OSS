@@ -87,9 +87,13 @@ function held(file: string, call: Call): Promise<string> {
 // The model gets question text, not question identifiers. The proof maps the exact text back to CLI IDs.
 function recordDraftSubmission(call: Call): void {
   const trace = process.env.PUNCHLIST_PROOF_DRAFT_SUBMISSIONS;
-  if (!trace || !KINDS.DRAFT(call)) return;
+  if (!trace || !KINDS.DRAFT(call)) {
+    return;
+  }
   const request = /^BEGIN DOCUMENT TEXT read\n([\s\S]*?)\nEND DOCUMENT TEXT read$/m.exec(call.prompt)?.[1];
-  if (!request) throw new Error('The first draft call did not contain its question');
+  if (!request) {
+    throw new Error('The first draft call did not contain its question');
+  }
   appendFileSync(trace, `${JSON.stringify(request)}\n`);
 }
 

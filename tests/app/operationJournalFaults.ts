@@ -15,7 +15,9 @@ export function refuseUndoReceipts(file: string, originalId: string, persistent:
   let refused = 0;
   const opening = vi.spyOn(fs, 'openSync').mockImplementation((target, flags, mode) => {
     const fd = open(target, flags, mode);
-    if (target === file && flags === 'a') descriptors.add(fd);
+    if (target === file && flags === 'a') {
+      descriptors.add(fd);
+    }
     return fd;
   });
   const closing = vi.spyOn(fs, 'closeSync').mockImplementation((fd) => {

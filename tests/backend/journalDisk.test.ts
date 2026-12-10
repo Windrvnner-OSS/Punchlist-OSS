@@ -21,7 +21,9 @@ function fixture() {
 
 afterEach(() => {
   vi.restoreAllMocks();
-  for (const dir of directories.splice(0)) fs.rmSync(dir, { recursive: true, force: true });
+  for (const dir of directories.splice(0)) {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test('unchanged and grown canonical generations read only required bytes', () => {
@@ -58,7 +60,9 @@ test('unchanged and grown canonical generations read only required bytes', () =>
 test('visible bytes after failed fsync are reconciled only after a successful sync', () => {
   const { journal, file } = fixture();
   journal.commit([put('one')]);
-  const sync = vi.spyOn(fs, 'fsyncSync').mockImplementation(() => { throw new Error('sync refused'); });
+  const sync = vi.spyOn(fs, 'fsyncSync').mockImplementation(() => {
+    throw new Error('sync refused');
+  });
   expect(() => journal.commit([put('two')])).toThrow('sync refused');
   const visible = fs.readFileSync(file);
   expect(() => journal.commit([put('two')])).toThrow('sync refused');
@@ -110,7 +114,9 @@ test('an unreliable inode never enables an unchanged shortcut', () => {
   const realStat = fs.fstatSync;
   vi.spyOn(fs, 'fstatSync').mockImplementation((...args) => {
     const stat = Reflect.apply(realStat, fs, args);
-    if (typeof stat.ino === 'bigint') stat.ino = 0n;
+    if (typeof stat.ino === 'bigint') {
+      stat.ino = 0n;
+    }
     return stat;
   });
   const read = vi.spyOn(fs, 'readSync');
@@ -130,7 +136,9 @@ test('a short write followed by no progress is never acknowledged', () => {
   const faults = vi.spyOn(fs, 'writeSync');
   faults.mockImplementationOnce((...args: unknown[]) => {
     const [fd, bytes] = args;
-    if (typeof fd !== 'number' || !Buffer.isBuffer(bytes)) throw new Error('Expected the journal append buffer');
+    if (typeof fd !== 'number' || !Buffer.isBuffer(bytes)) {
+      throw new Error('Expected the journal append buffer');
+    }
     return write(fd, bytes, 0, 80);
   }).mockReturnValueOnce(0);
   expect(() => journal.commit([put('two')])).toThrow('ENOSPC');
@@ -165,11 +173,15 @@ test('a complete failed append on an unreliable inode still requires reconciliat
   const realStat = fs.fstatSync;
   vi.spyOn(fs, 'fstatSync').mockImplementation((...args) => {
     const stat = Reflect.apply(realStat, fs, args);
-    if (typeof stat.ino === 'bigint') stat.ino = 0n;
+    if (typeof stat.ino === 'bigint') {
+      stat.ino = 0n;
+    }
     return stat;
   });
   journal.commit([put('one')]);
-  const sync = vi.spyOn(fs, 'fsyncSync').mockImplementation(() => { throw new Error('sync refused'); });
+  const sync = vi.spyOn(fs, 'fsyncSync').mockImplementation(() => {
+    throw new Error('sync refused');
+  });
   expect(() => journal.commit([put('two')])).toThrow('sync refused');
   expect(() => journal.refresh()).toThrow('sync refused');
   expect(journal.get('two')).toBeUndefined();

@@ -55,7 +55,9 @@ function refuseJournalWrites(app: RecoveryApp) {
     if (name === 'ops.json') throw new Error('Journal locked');
     write(name, content);
   };
-  return () => { app.saved.local.append = write; };
+  return () => {
+    app.saved.local.append = write;
+  };
 }
 
 function interruptQuestionRetry(app: RecoveryApp, when: string) {
@@ -348,7 +350,9 @@ describe('Retry of interrupted work from Home', () => {
       write(name, text);
     };
     app.saved.local.append = (name, text) => {
-      if (name === 'ops.json' && text.includes('"state":"failed"')) throw new Error('Journal locked');
+      if (name === 'ops.json' && text.includes('"state":"failed"')) {
+        throw new Error('Journal locked');
+      }
       append(name, text);
     };
     const marks = vi.spyOn(app.store.services.local, 'write');

@@ -26,7 +26,9 @@ function fixture() {
 
 afterEach(() => {
   vi.restoreAllMocks();
-  for (const dir of directories.splice(0)) fs.rmSync(dir, { recursive: true, force: true });
+  for (const dir of directories.splice(0)) {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test('obsolete bytes fund exact compaction at equality', () => {
@@ -73,7 +75,9 @@ function fixedStride(count: number): number {
   const traffic = appended.mock.calls.map(([, frame]) => Buffer.byteLength(frame));
   expect(traffic).toEqual([complete, ...Array.from({ length: count - 1 }, () => [initial, complete]).flat()]);
   expect(read.mock.results.map(({ value }) => value)).toEqual([initial, ...traffic]);
-  for (const scan of scans) expect(scan).not.toHaveBeenCalled();
+  for (const scan of scans) {
+    expect(scan).not.toHaveBeenCalled();
+  }
   read.mockClear();
   journal.refresh();
   expect(read).not.toHaveBeenCalled();
@@ -107,7 +111,9 @@ test('varied retained receipts and links survive replacement and restart at deal
       journal.commit([{ delete: deleted }]);
       records.delete(deleted);
     }
-    if (index === 1023) journal = openAndRefresh(open);
+    if (index === 1023) {
+      journal = openAndRefresh(open);
+    }
   }
   expect([...openAndRefresh(open).entries()]).toEqual([...records]);
   const [placement, ...rewrites] = staged.mock.calls.map(([, bytes]) => bytes.length);

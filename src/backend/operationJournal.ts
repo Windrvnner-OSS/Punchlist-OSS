@@ -20,7 +20,9 @@ const writeKey = (tx: JournalChanges) => JSON.stringify([tx.writes, tx.deletes ?
 const same = (left: Envelope | undefined, right: Envelope | undefined) =>
   left === right || JSON.stringify(left) === JSON.stringify(right);
 function storageFailure(error: unknown): Failure {
-  if (!full(error)) return { kind: 'failed', message: errorText(error) };
+  if (!full(error)) {
+    return { kind: 'failed', message: errorText(error) };
+  }
   noted(error, 'writing the journal');
   return { kind: 'storageFull', message: 'The disk is full' };
 }
@@ -47,32 +49,48 @@ export class Journal {
     }
     this.readOnce = true;
     this.clearChangedInvalidations();
-    for (const group of this.debts) this.checkDebt(group);
-    if (this.confirmed.size) this.oweConfirmed();
+    for (const group of this.debts) {
+      this.checkDebt(group);
+    }
+    if (this.confirmed.size) {
+      this.oweConfirmed();
+    }
     return true;
   }
 
   private checkDebt(group: Debt[]): void {
     const satisfied = group.every(({ id, proposed }) => same(this.file.get(id), proposed));
-    if (!satisfied && group.every(({ id, base }) => same(this.file.get(id), base))) return;
+    if (!satisfied && group.every(({ id, base }) => same(this.file.get(id), base))) {
+      return;
+    }
     this.debts.delete(group);
-    for (const { id } of group) this.owed.delete(id);
-    if (satisfied || group.length === 1) return;
+    for (const { id } of group) {
+      this.owed.delete(id);
+    }
+    if (satisfied || group.length === 1) {
+      return;
+    }
     const stale = group.find(({ id, base }) => !same(this.file.get(id), base));
-    if (!stale) return;
+    if (!stale) {
+      return;
+    }
     const failure = {
       kind: 'conflict' as const, message: CHANGED, recordId: stale.id,
       expected: stale.base.rev, actual: this.file.get(stale.id)?.rev ?? 0,
     };
     const records = group.map(({ id }) => ({ id, envelope: this.file.get(id) }));
     const invalidation = { failure, records };
-    for (const { id } of group) this.invalidated.set(id, invalidation);
+    for (const { id } of group) {
+      this.invalidated.set(id, invalidation);
+    }
   }
 
   // An Undo conflict describes the durable pair observed at invalidation, not later journal records.
   private clearChangedInvalidations(): void {
     for (const [id, { records }] of this.invalidated) {
-      if (records.some((record) => !same(this.file.get(record.id), record.envelope))) this.invalidated.delete(id);
+      if (records.some((record) => !same(this.file.get(record.id), record.envelope))) {
+        this.invalidated.delete(id);
+      }
     }
   }
 
@@ -87,28 +105,42 @@ export class Journal {
 
   // An unreadable journal is reported by readable() and never means the journal is empty.
   pending(): string[] {
-    if (!this.refresh()) return [];
+    if (!this.refresh()) {
+      return [];
+    }
     return [...this.file.pending()];
   }
 
   /** Settle a pending operation once this PC's change line is confirmed. */
   landed(ids: string[], writeNow = true): void {
-    for (const id of ids) this.confirmed.add(id);
-    if (this.refresh() && writeNow && this.debts.size) void this.transaction({ writes: [] });
+    for (const id of ids) {
+      this.confirmed.add(id);
+    }
+    if (this.refresh() && writeNow && this.debts.size) {
+      void this.transaction({ writes: [] });
+    }
   }
 
   private oweConfirmed(): void {
     const now = this.clock();
     for (const id of this.confirmed) {
-      if (this.owed.has(id) || this.invalidated.has(id)) continue;
+      if (this.owed.has(id) || this.invalidated.has(id)) {
+        continue;
+      }
       const base = this.file.get(id);
-      if (!base || !Journal.needsReceipt(base.data)) continue;
+      if (!base || !Journal.needsReceipt(base.data)) {
+        continue;
+      }
       const data = { ...(base.data as object), state: 'succeeded', settledAt: now };
       const group = [debtOf(id, base, data, now)];
       const link = this.undoLink(id, base.data as Operation, now);
-      if (link) group.push(link);
+      if (link) {
+        group.push(link);
+      }
       this.debts.add(group);
-      for (const debt of group) this.owed.set(debt.id, group);
+      for (const debt of group) {
+        this.owed.set(debt.id, group);
+      }
     }
     this.confirmed.clear();
   }
@@ -117,9 +149,13 @@ export class Journal {
   private undoLink(inverseId: string, operation: Operation, at: string): Debt | undefined {
     if (operation.command !== 'Undo') return;
     const input = operation.input as { opId?: string; originalRevision?: number } | undefined;
-    if (!input?.opId || typeof input.originalRevision !== 'number' || this.owed.has(input.opId)) return;
+    if (!input?.opId || typeof input.originalRevision !== 'number' || this.owed.has(input.opId)) {
+      return;
+    }
     const base = this.file.get(input.opId);
-    if (!base || base.rev !== input.originalRevision || base.schema > CURRENT_SCHEMA) return;
+    if (!base || base.rev !== input.originalRevision || base.schema > CURRENT_SCHEMA) {
+      return;
+    }
     const data = base.data as Operation | null;
     if (data?.state !== 'succeeded' || data.undoneBy) return;
     return debtOf(input.opId, base, { ...data, undoneBy: inverseId }, at);
@@ -131,14 +167,18 @@ export class Journal {
 
   async get(id: string): Promise<Result<Loaded | null>> {
     this.refresh();
-    if (!this.readOnce) return fail(UNOPENED);
+    if (!this.readOnce) {
+      return fail(UNOPENED);
+    }
     const env = this.effective(id);
     return ok(env ? loaded(id, env) : null);
   }
 
   async list(): Promise<Result<Loaded[]>> {
     this.refresh();
-    if (!this.readOnce) return fail(UNOPENED);
+    if (!this.readOnce) {
+      return fail(UNOPENED);
+    }
     return ok([...this.file.entries()].map(([id, env]) => loaded(id, this.effective(id) ?? env)));
   }
 
@@ -159,7 +199,9 @@ export class Journal {
     }
     for (const { id, expectedRev } of tx.deletes ?? []) {
       const overlap = this.overlap(id);
-      if (overlap) return overlap;
+      if (overlap) {
+        return overlap;
+      }
       const current = this.effective(id);
       if (current && current.schema > CURRENT_SCHEMA) return { kind: 'rejected', message: NEWER };
       const refused = changedRevision(id, expectedRev, current?.rev ?? 0);
@@ -177,7 +219,9 @@ export class Journal {
   }
 
   async transaction(tx: JournalChanges): Promise<Result<Record<string, number>>> {
-    if (!this.refresh()) return fail(UNOPENED);
+    if (!this.refresh()) {
+      return fail(UNOPENED);
+    }
     const previous = this.failedWrite;
     if (previous && previous.key === writeKey(tx) && this.file.takeReconciled(previous.frame)) {
       this.failedWrite = undefined;
@@ -204,7 +248,9 @@ export class Journal {
     const touched = new Map<string, Envelope>();
     const updatedAt = this.clock();
     for (const group of this.debts) {
-      for (const { id, proposed } of group) mutations.push({ put: { id, env: proposed } });
+      for (const { id, proposed } of group) {
+        mutations.push({ put: { id, env: proposed } });
+      }
     }
     for (const { id, data, keepsSchema } of tx.writes) {
       const current = touched.get(id) ?? this.effective(id);
@@ -215,7 +261,9 @@ export class Journal {
       touched.set(id, env);
       mutations.push({ put: { id, env } });
     }
-    for (const { id } of tx.deletes ?? []) mutations.push({ delete: id });
+    for (const { id } of tx.deletes ?? []) {
+      mutations.push({ delete: id });
+    }
     return { mutations, revs };
   }
 }

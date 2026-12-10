@@ -20,7 +20,9 @@ export abstract class MemoryJournal {
     }
     const known = this.generations.get(name);
     if (known?.text === text && previous && sameJournalIdentity(known.cursor, previous)
-      && sameJournalMetadata(known.cursor, previous)) return { kind: 'unchanged', cursor: known.cursor };
+      && sameJournalMetadata(known.cursor, previous)) {
+      return { kind: 'unchanged', cursor: known.cursor };
+    }
     const canReadSuffix = known && previous && known.cursor === previous
       && !text.startsWith(raw) && text.startsWith(known.text) && text.length > known.text.length;
     if (canReadSuffix) {
