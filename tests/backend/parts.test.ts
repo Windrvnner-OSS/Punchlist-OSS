@@ -151,3 +151,23 @@ describe('a whole reply with words around it', () => {
     expect(unfinished('[{"n": 1}, {"n": 2')).toBe(true);                          // a reply that is nothing but a list, cut
   });
 });
+
+it('keeps all 1,100,000 positions when the first request fails', async () => {
+  const failure = new Error('Service stopped');
+  const result = await inParts(range(1_100_000), 100, async () => { throw failure; });
+  expect(result.stopped).toBe(failure);
+  expect(result.left).toHaveLength(1_100_000);
+  expect(result.left.every((position, index) => position === index)).toBe(true);
+});
+
+it('keeps all 1,100,000 unasked positions when a wary probe returns nothing whole', async () => {
+  const items = range(1_100_000);
+  const state = { stuck: setting.stuckParts, whole: false };
+  const result = await inParts(items, 200, capped(0, []), state);
+  expect(result.got.size).toBe(0);
+  expect(result.left).toHaveLength(0);
+  expect(result.unasked).toHaveLength(items.length);
+  expect(result.unasked.every((position, index) => position === index)).toBe(true);
+  expect(result.stopped).toMatchObject({ code: 'cutoff' });
+  expect(state).toEqual({ stuck: setting.stuckParts, whole: false });
+});
