@@ -8,7 +8,7 @@ import type { AnswerEnding } from '../domain/answerEnding';
 import type { IndexProgress } from './indexProgress';
 import type { SheetPreviewOptions, SheetReadResult } from './sheetRead';
 import type { MeaningIndexStatus } from '../domain/meaningSearch';
-import type { Result } from '../domain/result';
+import type { Failure, Result } from '../domain/result';
 import type { ConversationStore } from './conversations';
 import type { RecordKind, Source, Folder, AuditEntry } from '../domain/model';
 import type { SheetReadOptions } from '../domain/sheets';
@@ -88,6 +88,12 @@ export type KeyInformationResult = {
 };
 
 export type DraftReply = { status: 'found' | 'none'; text: string; quotation?: string; sources: Source[] };
+
+/** Unanswered rows with the same diagnostics a complete refusal would return. */
+export type ReviewMiss = (
+  | Omit<Extract<Failure, { kind: 'failed' }>, 'message'>
+  | Omit<Extract<Failure, { kind: 'unreachable' }>, 'message'>
+) & { at: number[] };
 
 export interface AiService {
   usageLog(filter?: UsageFilter): Promise<UsageEntry[]>;
@@ -200,7 +206,7 @@ export interface AiService {
   }): Promise<Result<{
     matches: { at: number; workstream: string }[];
     /** the places of the items no reply answered, and why; the call fails when none was answered */
-    missed?: { kind: 'unreachable' | 'failed'; at: number[]; cause?: string };
+    missed?: ReviewMiss;
   }>>;
   /**
    * Optional. What each line of a list is, as a firm's list is brought in, read whole in one call: a section or
@@ -230,7 +236,10 @@ export interface AiService {
    * some parts could not be asked and others were, the pairs found are kept and `missed` lists the items that were not
    * compared (`at`), and why. `only` asks about just those items again, so that no pair is left unasked.
    */
-  sameMeaning?(input: { items: string[]; against: string[]; only?: number[] }): Promise<Result<{ pairs: { a: number; b: number; inAgainst: boolean; why: string }[]; missed?: { kind: 'unreachable' | 'failed'; at: number[] } }>>;
+  sameMeaning?(input: { items: string[]; against: string[]; only?: number[] }): Promise<Result<{
+    pairs: { a: number; b: number; inAgainst: boolean; why: string }[];
+    missed?: ReviewMiss;
+  }>>;
   /**
    * Optional. The points of an issues list, read from a file a person attached to the deal (`doc`): a PDF, a Word
    * file or an email. Each point keeps its own number on the list (`n`, as the list writes it, or its place when the list

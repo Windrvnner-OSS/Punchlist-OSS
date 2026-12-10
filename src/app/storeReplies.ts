@@ -1,6 +1,6 @@
 import { control } from '../control';
 import type { Operation } from '../domain/model';
-import { errorChainText, failureText, fail, type Failure, type Result } from '../domain/result';
+import { failureFrom, failureText, fail, type Failure, type Result } from '../domain/result';
 import type { Command } from './command';
 import { settled } from './settled';
 import type { Store } from './store';
@@ -161,7 +161,7 @@ export class ReplyRound {
 
   private async retryWaitingReply(requestId: string, reply: WaitingReply) {
     const result = await this.hooks.attempt(reply)
-      .catch((error) => fail({ kind: 'failed' as const, message: 'threw', cause: errorChainText(error) }));
+      .catch((error) => fail(failureFrom(error, 'threw')));
     if (result.ok) {
       this.hooks.end(requestId);
       return 'written';

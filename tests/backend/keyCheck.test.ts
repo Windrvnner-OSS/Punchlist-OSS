@@ -65,3 +65,18 @@ it('keeps what the check said as the failure’s cause, without the key', async 
   const cause = (result as { error: { cause?: string } }).error.cause;
   expect(cause).toBe('Incorrect API key provided: ***');
 });
+
+it('keeps probe diagnostics without returning the key in validation fields', async () => {
+  const key = 'fixture-key-2039';
+  const result = await validateKey(key, () => ({
+    async checkSignIn() {
+      throw Object.assign(new Error('Spend cap reached'), {
+        code: 'unreachable', reason: 'quota', requestId: 'probe-2039', fields: { credential: key },
+      });
+    },
+  }));
+  expect(result).toMatchObject({
+    ok: false, error: { requestId: 'probe-2039', fields: { credential: '***' } },
+  });
+  expect(JSON.stringify(result)).not.toContain(key);
+});

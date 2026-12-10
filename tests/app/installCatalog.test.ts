@@ -17,7 +17,7 @@ test.each(contexts)('SignIn keeps credentials out of $kind replies and diagnosti
   const key = 'sk-test-CANARY';
   const request = { name: 'SignIn', input: { key } };
   const failures = [
-    { kind: 'invalid', message: `${SERVICE} didn’t accept that key.`, cause: '***' },
+    { kind: 'invalid', message: `${SERVICE} didn’t accept that key.`, cause: '***', fields: { key: '***' } },
     { kind: 'unreachable', message: `${SERVICE} can’t be reached.`, cause: '***' },
     { kind: 'failed', message: `${SERVICE} couldn’t check that key.`, cause: '***' },
   ];

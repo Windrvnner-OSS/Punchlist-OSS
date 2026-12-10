@@ -73,7 +73,8 @@ it('refuses undo after a list edit from another PC without making a journal entr
   } });
   expect(notes).toContainEqual({
     what: 'checking a checklist import before Undo',
-    text: 'Changed on another PC since it was read, so nothing was changed',
+    text: 'Changed on another PC since it was read, so nothing was changed'
+      + ` [recordId: ${generalId}; expected: 1; actual: 2]`,
   });
   expect(app.saved.shared.files).toEqual(shared);
   expect(app.saved.local.files).toEqual(local);
@@ -163,7 +164,7 @@ it('keeps the original conflict when the checklist Undo write replaces it with a
     expect(result).toMatchObject({ ok: false, error: {
       message: 'Not undone: “Import a checklist” still stands because the list changed since.',
     } });
-    expect(notes).toContainEqual({ what: 'undoing a checklist import', text: failure });
+    expect(notes).toContainEqual({ what: 'undoing a checklist import', text: `${failure} [recordId: ${generalId}]` });
   } finally {
     write.mockRestore();
   }

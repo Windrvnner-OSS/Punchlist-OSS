@@ -16,7 +16,7 @@ import {
 } from '../domain/checklist';
 import { sameWording, earlierRewordings } from '../domain/checklistImport';
 import { WORKSTREAMS } from '../domain/model';
-import type { AiService } from '../ports';
+import type { AiService, ReviewMiss } from '../ports';
 import type { Capabilities } from './capabilities';
 import {
   askedItems, planWorkstreams, withWorkstreams, type WorkstreamPlan, type WorkstreamReply,
@@ -135,7 +135,7 @@ export interface Review {
   rewords: Rewording[];
   pairs: Pair[];
   asked: { reword: Asked; same: Asked; workstream: Asked };
-  sameMissed?: { kind: 'unreachable' | 'failed'; at: number[]; cause?: string };
+  sameMissed?: ReviewMiss;
   /** rows offered no rewording: a later copy of the same wording, or one worded as in the general list */
   noReword?: number[];
 }
@@ -316,8 +316,9 @@ export async function reviewChecklistPlan(store: Store, plan: ReviewPlan) {
   } });
 }
 /** The failure for items no reply answered, with what the service said (Decision: No error is thrown away). */
-const missedFailure = (missed: { kind: 'unreachable' | 'failed'; cause?: string }, message: string): Failure =>
-  ({ kind: missed.kind, message, ...(missed.cause ? { cause: missed.cause } : {}) });
+function missedFailure({ at: _at, ...missed }: ReviewMiss, message: string): Failure {
+  return { ...missed, message };
+}
 
 /**
  * The items a review brings in, less the rows removed and with the rewordings taken. A rewording a person took when the

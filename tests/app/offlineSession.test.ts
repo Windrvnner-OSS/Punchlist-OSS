@@ -6,6 +6,7 @@ import { createCatalogSession } from '../../src/app/dispatchCatalog';
 import { CreateDeal } from '../../src/app/commands/deals';
 import { ImportQuestions } from '../../src/app/commands/importQuestions';
 import { fail, ok, resultValue, signedOut } from '../../src/domain/result';
+import { installErrorNotes, type ErrorNote } from '../../src/ports/errorNotes';
 import type { AiSignIn, Session } from '../../src/ports';
 import { refuse, toAQuestion } from '../adapters/memRepo';
 import { mockSession } from '../adapters/mocks';
@@ -116,6 +117,32 @@ it('a reload scheduled before the sign-in revision was known is superseded when 
     expect(await internals.reloadSession(undefined)).toBe(false);
     expect(store.get().models).toEqual([]);
   } finally {
+    await store.quiesce();
+  }
+});
+
+it('D1 thrown Failure keeps fields (noted superseded session)', async () => {
+  const { store, load } = setup();
+  const notes: ErrorNote[] = [];
+  try {
+    await store.boot();
+    installErrorNotes((note) => notes.push(note));
+    load.mockResolvedValueOnce(fail({
+      kind: 'conflict', message: 'Session replaced', recordId: 'model-session-record',
+      expected: 4, actual: 7, cause: 'Service (model): exact refusal',
+    }));
+    const internals = store as unknown as {
+      latestRevision: number | undefined; reloadSession(revision: number | undefined): Promise<boolean>;
+    };
+    internals.latestRevision = 1;
+    expect(await internals.reloadSession(undefined)).toBe(false);
+    expect(notes).toHaveLength(1);
+    expect(notes[0].what).toBe('loading a superseded model session');
+    expect(notes[0].text).toContain('model-session-record');
+    expect(notes[0].text).toContain('actual: 7');
+    expect(notes[0].text).toContain('Service (model): exact refusal');
+  } finally {
+    installErrorNotes(undefined);
     await store.quiesce();
   }
 });

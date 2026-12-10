@@ -4,7 +4,7 @@
 import { expect, it, vi } from 'vitest';
 import { PreviewChecklistImport } from '../../src/app/actions/checklistImport';
 import { ReadChecklistImport } from '../../src/app/actions/checklistRead';
-import { ok } from '../../src/domain/result';
+import { fail, ok } from '../../src/domain/result';
 import type { LineRead } from '../../src/domain/listRead';
 import { recoveryApp } from './recoveryKit';
 import { failingAtStop, hungModel, inRequest } from './stopStandIn';
@@ -68,4 +68,36 @@ it('keeps a comparison\'s provider failure that lands as the caller stops in the
   caller.abort(new Error('The connection closed'));
   const result = await preview;
   expect(result).toMatchObject({ ok: true, value: { errors: { same: { message: said } } } });
+});
+
+
+it('D2 failure text carries cause and identity (checklist review)', async () => {
+  const store = await listApp();
+  store.services.ai.sameMeaning = async () => fail({
+    kind: 'unreachable', reason: 'stopped', message: 'Comparison stopped',
+    recordId: 'comparison-record-id', cause: 'Service (model): exact refusal',
+    ...{ expected: 4, actual: 7 },
+  });
+  const result = await inRequest(new AbortController(), () =>
+    PreviewChecklistImport.run(store, { layer: 'broad', text }));
+  expect(result).toMatchObject({ ok: false, error: { kind: 'failed', reason: 'stopped' } });
+  const cause = !result.ok && result.error.cause;
+  expect(cause).toContain('comparison-record-id');
+  expect(cause).toContain('actual: 7');
+  expect(cause).toContain('Service (model): exact refusal');
+});
+
+it('keeps the diagnostic fields of a partial comparison refusal', async () => {
+  const store = await listApp();
+  store.services.ai.sameMeaning = async () => ok({
+    pairs: [],
+    missed: { kind: 'unreachable', reason: 'quota', at: [1], requestId: 'comparison-request', cause: 'Spend cap' },
+  });
+  const result = await PreviewChecklistImport.run(store, { layer: 'broad', text });
+  expect(result).toMatchObject({
+    ok: true, value: { errors: { same: {
+      kind: 'unreachable', reason: 'quota', requestId: 'comparison-request', cause: 'Spend cap',
+    } } },
+  });
+  if (result.ok) expect(result.value.errors.same).not.toHaveProperty('at');
 });

@@ -36,7 +36,9 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { control } from '../control';
 import { fingerprintStore } from './fingerprintFile';
-import { errorText, failedAs, failedWith, ok, fail, invalid, type Result } from '../domain/result';
+import {
+  errorChainTextWithModel, failureFrom, failedAs, failedWith, ok, fail, invalid, type Result,
+} from '../domain/result';
 import type {
   DocumentService, DocumentRef, PageView, IndexTiming, DocListing,
 } from '../ports';
@@ -78,7 +80,7 @@ import { sameRoomAs, type RoomMatch } from './sameRoom';
 import { evenSample } from './evenSample';
 import { fileProperties, supportsFileProperties, type FileProperties } from './fileProperties';
 import { noted, notedUnless } from '../ports/errorNotes';
-import { whenSettled } from '../domain/errors';
+import { copiedFields, whenSettled } from '../domain/errors';
 
 /**
  * What is kept about a document. `pages` is set for everything shown as pages, and `via` names the converter that made
@@ -851,7 +853,7 @@ export function nodeDocuments(o: DocumentsOptions) {
       noted(error, 'reading the words of a sheet');
       read.words = undefined;
       read.textUnread = true;
-      read.readError = errorText(error);
+      read.readError = errorChainTextWithModel(error);
     }
   }
 
@@ -1032,7 +1034,7 @@ export function nodeDocuments(o: DocumentsOptions) {
       } catch (error) {
         noted(error, 'reading the pages of a document');
         r.stuck = true;
-        r.readError = errorText(error);
+        r.readError = errorChainTextWithModel(error);
       }
     } else if (!paged(name) && unread) {
       // a failed read leaves no words, whatever the record held: it is named, not counted as no text (#1023)
@@ -1117,7 +1119,10 @@ export function nodeDocuments(o: DocumentsOptions) {
   const stoppingNow = () => !!o.stopping?.aborted;
   /** #2009: a run ends between two files once the host is stopping */
   const stopIfStopping = () => {
-    if (stoppingNow()) throw new Stopped(errorText(o.stopping?.reason));
+    if (stoppingNow()) {
+      const reason: unknown = o.stopping?.reason;
+      throw Object.assign(new Stopped(errorChainTextWithModel(reason), { cause: reason }), copiedFields(reason));
+    }
   };
   const jobs = new Map<string, Job>();
   /** starts that wait for the run under way: together they make one run, of every folder any of them asked for */
@@ -1180,7 +1185,7 @@ export function nodeDocuments(o: DocumentsOptions) {
     }
     // if the shared folder cannot be read, say so now rather than part-way
     all(dealId);
-    if (stoppingNow()) return fail({ kind: 'failed', message: errorText(o.stopping?.reason) });
+    if (stoppingNow()) return fail(failureFrom(o.stopping?.reason));
     return undefined;
   }
   async function run(dealId: string, job: Job) {

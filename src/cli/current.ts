@@ -2,7 +2,8 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { dealsMatchingReference } from '../app/dealReference';
 import { nodeFolder } from '../backend/nodeFolder';
-import { errorText, fail, invalid, notFound, ok, type Result } from '../domain/result';
+import { failureDetails } from '../domain/failureDetails';
+import { serviceWords, fail, invalid, notFound, ok, type Result } from '../domain/result';
 import type { Page } from '../domain/page';
 import type { DealLabel } from './output';
 import { numberDeals } from './dealLedger';
@@ -45,8 +46,10 @@ export function resolveDealArg(
   return ok({ id: arg, label: known ? { number: known.number, name: known.name, id: known.id } : null });
 }
 
-const damaged = (error: unknown) =>
-  fail(invalid(`${STATE_FILE} is damaged (${errorText(error)}); run \`punchlist open <deal>\` to replace it`));
+const damaged = (error: unknown) => fail({
+  ...failureDetails(error), kind: 'invalid',
+  message: `${STATE_FILE} is damaged (${serviceWords(error)}); run \`punchlist open <deal>\` to replace it`,
+});
 
 interface State { deal?: string }
 

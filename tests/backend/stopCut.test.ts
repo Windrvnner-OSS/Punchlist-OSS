@@ -26,14 +26,15 @@ describe('a failure that lands as the stop fires', () => {
 
   it('reads a call the stop cut as the stop\'s, with the stop\'s reason and what was said', () => {
     const stop = stopped();
-    const cut = failure(stopCut(new Error('fetch aborted'), stop.reason), 'The check could not finish');
+    const error = Object.assign(stopCut(new Error('fetch aborted'), stop.reason), { requestId: 'cut-request' });
+    const cut = failure(error, 'The check could not finish');
     withStopSignal(stop, () => {
       expect(endedByStop(cut)).toBe(true);
       expect(stopNotOutage(cut)).toEqual({
         ok: false,
         error: {
           kind: 'failed', reason: 'stopped', message: 'The caller went away',
-          cause: expect.stringContaining('fetch aborted'),
+          cause: expect.stringContaining('fetch aborted'), requestId: 'cut-request', stopCut: true,
         },
       });
     });

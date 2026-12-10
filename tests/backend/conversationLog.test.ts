@@ -614,12 +614,14 @@ describe('a failure underneath keeps its text (#1646)', () => {
   });
 
   it('says this PC’s copy could not be written, then what was thrown', async () => {
-    const local = new Refusing();
+    const local = new Mem();
     const log = conversationLog({ shared: new Mem(), local, installId: 'pc', user: () => 'adoe', clock });
-    local.refuse = true;
+    local.append = () => {
+      throw Object.assign(new Error('EACCES'), { code: 'EACCES', requestId: 'write-request' });
+    };
     const result = await log.save('all:c1', [msg('m1', 'me', 'Q', clock())]);
     const message = 'This PC’s copy of the conversation could not be written: EACCES';
-    expect(!result.ok && result.error).toEqual({ kind: 'failed', message });
+    expect(!result.ok && result.error).toEqual({ kind: 'failed', message, requestId: 'write-request' });
   });
 });
 

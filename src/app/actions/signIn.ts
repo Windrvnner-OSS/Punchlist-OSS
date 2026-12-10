@@ -1,9 +1,10 @@
 import { z } from 'zod';
 import { control } from '../../control';
 import { withoutSecrets } from '../../domain/errors';
+import { redactedCause } from '../../backend/requestDiagnostics';
 import { keyFailureMessage } from '../../domain/keyFailure';
 import {
-  errorChainText, fail, failureText, invalid, notFound, ok, rejected, settled, unavailable, type Failure, type Result,
+  fail, failureFrom, failureText, invalid, notFound, ok, rejected, settled, unavailable, type Failure, type Result,
 } from '../../domain/result';
 import type { AiSignIn, SignInStatus } from '../../ports';
 import { defineAction } from '../action';
@@ -16,7 +17,7 @@ function safeSignIn<T>(run: () => Promise<Result<T>>, refusal: (error: Failure) 
   return settled(async () => {
     const result = await run();
     return result.ok ? result : refusal(result.error);
-  }, (error) => refusal({ kind: 'failed', message: errorChainText(error) }));
+  }, (error) => refusal(failureFrom(error)));
 }
 
 /** the problem the host reports for the last sign-in, with a hint when a key can be used instead */
@@ -27,7 +28,7 @@ function statusProblem(problem: string, sso: boolean, apiKey: boolean) {
 }
 
 /** a failure's words with what the service said beside them, or the fixed words when it said nothing */
-const saying = (error: Failure, fixed: string) => (error.message ? failureText(error as never) : fixed);
+const saying = (error: Failure, fixed: string) => (error.message ? failureText(error) : fixed);
 
 // #1739: Validate the public flags without returning unexpected fields or data in a parse error.
 const signInFlags = z.object({
@@ -40,8 +41,12 @@ const signInFlags = z.object({
   link: z.url({ protocol: /^https$/ }).optional().catch(undefined),
 });
 
+function signInDiagnostic(error: Failure, fixed: string) {
+  return fail({ ...error, message: saying(error, fixed) });
+}
+
 function unreadableStatus(error: Failure) {
-  return fail({ kind: error.kind, message: saying(error, 'Sign-in status could not be read.') });
+  return signInDiagnostic(error, 'Sign-in status could not be read.');
 }
 
 /** Sign-in status for the app itself: as `readSignIn`, plus the revision that tells it a key was replaced. */
@@ -66,16 +71,17 @@ export async function readSignIn(signin: AiSignIn | undefined): Promise<Result<S
 }
 
 /** A key failure in fixed words, with what the service said beside them and the key removed from it. */
-const safeKeyFailure = (key: string) => (error: Failure) => {
+const safeKeyFailure = (key: string) => (failure: Failure) => {
+  const error = redactedCause(failure, [key]);
   const { kind } = error;
   const reason = 'reason' in error ? error.reason : undefined;
   if (error.kind === 'unreachable' && error.reason === 'quota') {
-    const message = keyFailureMessage(kind, reason, withoutSecrets(error.message, [key]));
-    return fail({ ...error, message, ...(error.cause ? { cause: withoutSecrets(error.cause, [key]) } : {}) });
+    const message = keyFailureMessage(kind, reason, error.message);
+    return fail({ ...error, message });
   }
   const message = keyFailureMessage(kind, reason);
   const said = 'cause' in error && error.cause ? error.cause : error.message === message ? '' : error.message;
-  return fail({ kind, message, ...(said ? { cause: withoutSecrets(said, [key]) } : {}) } as Failure);
+  return fail({ ...error, message, ...(said ? { cause: said } : {}) });
 };
 
 async function pasteSignInKey(signin: AiSignIn | undefined, key: string): Promise<Result<void>> {
@@ -89,7 +95,7 @@ function ssoFailure(error: Failure) {
   if (error.kind === 'rejected' && error.reason === 'unavailable') {
     return unavailable('Single sign-on is not configured for this host.');
   }
-  return fail({ kind: error.kind, message: saying(error, 'Single sign-on did not work.') });
+  return signInDiagnostic(error, 'Single sign-on did not work.');
 }
 
 async function startSignInSso(signin: AiSignIn | undefined, connection?: AbortSignal): Promise<Result<void>> {
@@ -113,9 +119,7 @@ async function finishSignIn(signin: AiSignIn | undefined, address: string): Prom
 async function signOutOfService(signin: AiSignIn | undefined): Promise<Result<void>> {
   if (!signin?.signOut) return missingSignIn();
   const signOut = signin.signOut.bind(signin);
-  const result = await safeSignIn(signOut, (error) => fail({
-    kind: error.kind, message: saying(error, 'Signing out did not work.'),
-  }));
+  const result = await safeSignIn(signOut, (error) => signInDiagnostic(error, 'Signing out did not work.'));
   return result.ok ? ok(undefined) : result;
 }
 

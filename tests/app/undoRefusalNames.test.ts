@@ -127,7 +127,9 @@ it('names the record rejected by the repository during Undo', async () => {
     expect(failed).toBeDefined();
     const saved = resultValue(await repo.get('op', failed!.id));
     expect(saved?.envelope.data).toMatchObject({
-      command: 'Undo', state: 'failed', error: 'Changed on another PC since it was read, so nothing was changed',
+      command: 'Undo', state: 'failed',
+      error: 'Changed on another PC since it was read, so nothing was changed'
+        + ` [recordId: ${question.id}; expected: 1; actual: 2]`,
     });
     const current = resultValue(await repo.get('question', question.id));
     expect(current?.envelope.data).toMatchObject({ text: concurrentText });

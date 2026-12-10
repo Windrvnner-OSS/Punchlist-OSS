@@ -17,7 +17,7 @@
 import type { Folder } from './logRepository';
 import { samePerson } from '../domain/names';
 import type { ConversationStore, KeptMessage } from '../ports';
-import { errorText, failedAs, ok, fail, type Failure, type Result } from '../domain/result';
+import { failureFrom, failedAs, ok, fail, type Failure, type Result } from '../domain/result';
 import { decodeSuggested, type SuggestedEntry } from '../domain/suggested';
 import { missingCopiedFact } from '../domain/suggestionPair';
 import { suggestionLog, type SuggestionLine } from './conversationLogSuggestions';
@@ -114,9 +114,10 @@ function loaded<Value>(refresh: () => void, read: () => Value): Result<Value> {
 /** this PC's copy could not be written: for want of room (`reason: 'diskFull'`, said as that) or for another cause */
 function copyNotWritten(error: unknown): Failure {
   if ((error as { code?: string } | null)?.code === 'ENOSPC') {
-    return { kind: 'failed', message: 'The disk is full', reason: 'diskFull' };
+    return { ...failureFrom(error, 'The disk is full'), reason: 'diskFull' };
   }
-  return { kind: 'failed', message: `This PC’s copy of the conversation could not be written: ${errorText(error)}` };
+  const failure = failureFrom(error);
+  return { ...failure, message: `This PC’s copy of the conversation could not be written: ${failure.message}` };
 }
 
 function freshMessages(messages: KeptMessage[], have: Map<string, MessageLine> | undefined) {

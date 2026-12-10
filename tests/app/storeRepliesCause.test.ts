@@ -27,3 +27,15 @@ it('keeps the error a retry threw as the reason, not a fixed word', async () => 
   await round.run(true);
   expect(reply.why).toBe('threw (disk diagnostic)');
 });
+
+it('D2 failure text carries cause and identity (operation reply)', async () => {
+  const refused = async () => fail({
+    kind: 'conflict', message: 'The write failed', expected: 4, actual: 7,
+    recordId: 'operation-record-id', cause: 'Service (model): exact refusal',
+  });
+  const { reply, round } = roundOver(refused);
+  await round.run(true);
+  expect(reply.why).toContain('operation-record-id');
+  expect(reply.why).toContain('actual: 7');
+  expect(reply.why).toContain('Service (model): exact refusal');
+});

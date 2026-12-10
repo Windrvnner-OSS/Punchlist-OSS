@@ -87,7 +87,9 @@ test.each(['', ' \t ', 'sk-clé'])('refuses a malformed key before probing, case
   const signin = hostSignIn({ holder: tokenHolder({ waitMs: 0 }), validate });
   await withSignIn(signin, async (session) => {
     expect(await signin.paste(candidate)).toMatchObject(refusal('invalid', 'That is not an API key.'));
-    expect(await session.dispatch(request({ key: candidate }))).toEqual(refusal('invalid', 'That is not an API key.'));
+    expect(await session.dispatch(request({ key: candidate }))).toEqual(fail({
+      kind: 'invalid', message: 'That is not an API key.', reason: 'malformedKey',
+    }));
   });
   expect(validate).not.toHaveBeenCalled();
 });
@@ -105,7 +107,9 @@ test('a failed probe uses the host wording and keeps the active key', async () =
     const said = 'Unexpected service response for ***';
     const expected = refusal('unreachable', `${SERVICE} couldn’t check that key.`, said);
     expect(await signin.paste(key)).toMatchObject(expected);
-    expect(await session.dispatch(request({ key }))).toEqual(expected);
+    expect(await session.dispatch(request({ key }))).toEqual(fail({
+      kind: 'unreachable', reason: 'keyUnchecked', message: `${SERVICE} couldn’t check that key.`, cause: said,
+    }));
     expect(await holder.get()).toBe(current);
   });
 });
@@ -200,7 +204,12 @@ test('the public entry neither echoes nor retains the key', async () => {
       const results = [await session.dispatch(submission)];
       expect(results[0]).toEqual(action(status));
       results.push(await session.dispatch(submission));
-      expect(results[1]).toEqual(refusal('invalid', `${SERVICE} didn’t accept that key.`, '***'));
+      expect(results[1]).toEqual({
+        ...refusal('invalid', `${SERVICE} didn’t accept that key.`, '***'),
+        error: {
+          kind: 'invalid', message: `${SERVICE} didn’t accept that key.`, cause: '***', fields: { key: '***' },
+        },
+      });
       results.push(await session.dispatch(submission));
       expect(results[2]).toEqual(refusal('unreachable', `${SERVICE} can’t be reached.`, '***'));
       results.push(await session.dispatch(submission));
@@ -352,5 +361,22 @@ test('a spend cap is shown by the key probe and the public sign-in command witho
     expect(await signin.paste(key)).toMatchObject(expected);
     expect(await session.dispatch(request({ key }))).toMatchObject(expected);
     expect(await holder.get()).toBe('existing-test-token');
+  });
+});
+
+test('D2 failure text carries cause and identity (sign-in status)', async () => {
+  const signin = accountSignIn({ status: async () => fail({
+    kind: 'conflict', recordId: 'sign-in-record-id', expected: 4, actual: 7,
+    message: 'Status read refused', cause: 'Service (model): exact refusal',
+  }) });
+  await withSignIn(signin, async (session) => {
+    const outcome = await session.dispatch(request({ status: true }));
+    expect(outcome).toMatchObject({ ok: false, error: {
+      kind: 'conflict', recordId: 'sign-in-record-id', expected: 4, actual: 7,
+      message: expect.stringContaining('sign-in-record-id'),
+    } });
+    const message = !outcome.ok && outcome.error.message;
+    expect(message).toContain('actual: 7');
+    expect(message).toContain('Service (model): exact refusal');
   });
 });

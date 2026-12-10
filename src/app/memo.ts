@@ -11,7 +11,7 @@ import { memoContent, type MemoItem, type Rating } from '../domain/memo';
 import { memoDocument } from '../domain/memoDoc';
 import { localYmd } from '../domain/model';
 import { AI_LABEL, control } from '../control';
-import { errorText, invalid, notFound, ok, fail, rejected, type Result } from '../domain/result';
+import { failureFrom, invalid, notFound, ok, fail, rejected, type Result } from '../domain/result';
 
 /**
  * The checklist as the memo counts it: each row under the list it comes from (the first of its lists, general first, as
@@ -199,7 +199,7 @@ export async function makeMemo(
   try {
     return await saveMemo(store, dealId, base, signal);
   } catch (error) {
-    return fail({ kind: 'failed', message: errorText(error) });
+    return fail(failureFrom(error));
   } finally {
     pressed.delete(dealId);
     store.activity((activity) => ({ memoBusy: activity.memoBusy.filter((id) => id !== dealId) }));

@@ -13,7 +13,7 @@ import { z } from 'zod';
 import { define, type AuditDraft, type Plan, type PlanCtx } from '../command';
 import { Draft, Question, QuestionId, DealId, Source, wordingHash, localYmd, Finding } from '../../domain/model';
 import { setResponse, setQuestionStatus, isDraftStale } from '../../domain/transitions';
-import { errorText, failureText, ok, fail, notFound, rejected } from '../../domain/result';
+import { errorChainTextWithModel, failureText, ok, fail, notFound, rejected } from '../../domain/result';
 import { changedElsewhere } from '../changedElsewhere';
 import { DRAFT_ENDED, endedError } from '../draftEnded';
 import { recordFailure } from '../failureLog';
@@ -48,7 +48,7 @@ export function unsavedDraftWhy(services: Services, reply: { cmd: { name: string
  * it again.
  */
 const endedByStop = (input: { dealId: string; questionId: string; requestOpId: string }, reason: unknown) => {
-  const error = `${DRAFT_ENDED}: ${errorText(reason)}`;
+  const error = `${DRAFT_ENDED}: ${errorChainTextWithModel(reason)}`;
   return { command: 'ApplyDraft', input: { ...input, result: { status: 'failed' as const, error } } };
 };
 
@@ -94,7 +94,7 @@ export const RequestDraft = define({
         if (stop) return endedByStop({ dealId, questionId, requestOpId }, stop.reason);
         const cause = r.ok ? null : failureText(r.error);
         const logUnwritten = cause ? logDraftFailure(services, questionId, cause) : '';
-        const result = r.ok ? r.value : { status: 'failed' as const, error: failureText(r.error) + logUnwritten };
+        const result = r.ok ? r.value : { status: 'failed' as const, error: (cause ?? '') + logUnwritten };
         return { command: 'ApplyDraft', input: { dealId, questionId, requestOpId, result } };
       },
     });

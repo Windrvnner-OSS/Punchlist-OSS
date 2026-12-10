@@ -15,7 +15,7 @@ import { withProgress } from './indexing';
 import { lookAgain } from './relink';
 import { control } from '../control';
 import type { Folder } from '../domain/model';
-import { errorText, type Failure } from '../domain/result';
+import { failureFrom, type Failure } from '../domain/result';
 import { settled } from './settled';
 
 /** how often to look; a copy tests may shorten */
@@ -68,7 +68,7 @@ function begin(store: Store, dealId: string, opts: { forCheckBy?: number }): Loo
   const lst = new Promise<void>((r) => { onListed = r; });
   // #2009: callers join this look: it never takes the stop of the caller that started it, only the host's
   const done = store.track(store.detached(() => look(store, dealId, opts, onListed))
-    .catch((e): Outcome => ({ failed: { kind: 'failed', message: errorText(e) } }))
+    .catch((e): Outcome => ({ failed: failureFrom(e) }))
     .finally(() => {
       onListed();
       map.delete(dealId);
