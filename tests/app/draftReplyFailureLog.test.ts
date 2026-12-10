@@ -45,10 +45,14 @@ describe('a draft reply refused until its tries run out, with the failure log on
   }, 30_000);
 
   it('says so on the draft when the failure log itself cannot be written', async () => {
-    const full = { ok: false, error: { kind: 'storageFull', message: 'The disk is full' } };
+    const full = {
+      ok: false, error: { kind: 'failed', message: 'Could not append the failure log', cause: 'EIO: disk write' },
+    } as const;
     const { fixture, question } = await draftRefusedUntilTriesRunOut((failures) => {
-      failures.refuse = full as never;
+      failures.refuse = full;
     });
-    expect(fixture.now(question.id).draft?.error).toContain('failure log could not be written: The disk is full');
+    expect(fixture.now(question.id).draft?.error).toContain(
+      'failure log could not be written: Could not append the failure log (EIO: disk write)',
+    );
   }, 30_000);
 });

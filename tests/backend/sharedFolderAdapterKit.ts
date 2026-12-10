@@ -2,14 +2,14 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, vi } from 'vitest';
-import { waitedTestTimeout } from '../deadlines';
 import { nodeFolder } from '../../src/backend/nodeFolder';
 import { PendingSaves } from '../../src/backend/pendingSaves';
 import { sealSave } from '../../src/backend/sealedSave';
 import { SharedFolderAdapter } from '../../src/backend/sharedFolderAdapter';
+import { waitedTestTimeout } from '../deadlines';
 
 const roots: string[] = [];
-// The scale fixture deletes up to 20,000 sealed files from real disk.
+// Deleting up to 20,000 sealed files from real disk took longer than Vitest's default 10 s hook deadline on Windows.
 afterEach(() => {
   vi.restoreAllMocks();
   vi.unstubAllGlobals();

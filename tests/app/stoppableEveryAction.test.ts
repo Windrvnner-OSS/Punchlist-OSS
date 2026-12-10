@@ -3,7 +3,7 @@
 // starts ends it with the stopped result and no model call, and a stop after it finished changes nothing and leaves
 // the next run working. Which actions are stoppable is checked against an inventory of the AI port's model paths. The
 // stop in the middle of a call is tested with each action's own fixtures.
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { CATALOG } from '../fixtures/catalogEntries';
 import { ACTIONS } from '../../src/app/actions/all';
 import { ApplyIssuesList, PreviewIssuesList } from '../../src/app/actions/issuesList';
@@ -20,6 +20,9 @@ import type { AiService } from '../../src/ports';
 import { largeDeal, make } from './dealKit';
 import { recoveryApp } from './recoveryKit';
 import { hungModel, inRequest } from './stopStandIn';
+import { processTimeout } from '../deadlines';
+
+vi.setConfig({ testTimeout: processTimeout });
 
 type Case = { run(): Promise<Result<unknown>>; model(replies: 'hung' | 'working'): { calls: number } };
 

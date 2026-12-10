@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { findingAskTarget } from '../../src/app/asking';
 import { AddDealItems } from '../../src/app/commands/checklist';
 import { CloseSettledQuestions } from '../../src/app/commands/closeSettled';
@@ -19,6 +19,9 @@ import { scaleMemoInput } from '../fixtures/memoScale';
 import { portfolioQuestions } from '../fixtures/portfolioQuestions';
 import { make } from './importKit';
 import { copyRecoveryDisk, holdRecoveryWrite, recoveryApp } from './recoveryKit';
+import { processTimeout } from '../deadlines';
+
+vi.setConfig({ testTimeout: processTimeout });
 
 const { deal, findings: [sampleFinding] } = scaleMemoInput;
 const agreement: ChecklistRow = { id: 'direct', text: 'Executed direct agreement with lender consents',

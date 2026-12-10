@@ -2,7 +2,10 @@
 import { z } from 'zod';
 import { fail, notFound, ok, type Result } from '../../domain/result';
 import { defineAction } from '../action';
-import { findingHistory } from '../findings';
+import { findingAuditText, findingHistory } from '../findings';
+import { CitedValue, plainCited } from '../../domain/citedValue';
+import { chained } from '../../domain/errors';
+import type { AuditEntry } from '../../domain/model';
 import { dealFindings, dealQuestions } from '../state';
 import type { Store } from '../store';
 import { pickQuestion } from './readQuestions';
@@ -24,6 +27,20 @@ function recordIdOf(store: Store, dealId: string, kind: RecordKind, record: stri
   return own.some((row) => row.id === record) ? ok(record) : fail(notFound(`The ${kind} was not found`, record));
 }
 
+function responseWords(value: unknown): string | undefined {
+  if (value === undefined) return undefined;
+  const parsed = CitedValue.safeParse(value);
+  if (!parsed.success) throw chained('Question history contains invalid response pieces', parsed.error);
+  return plainCited(parsed.data);
+}
+
+function auditText(kind: RecordKind, entry: AuditEntry): AuditEntry {
+  if (kind === 'finding') return findingAuditText(entry);
+  if (kind !== 'question') return entry;
+  if (entry.kind !== 'response' && entry.kind !== 'responseWithdrawn') return entry;
+  return { ...entry, from: responseWords(entry.from), to: responseWords(entry.to) };
+}
+
 export const History = defineAction({
   name: 'History',
   description: "Read a question's, finding's or item's history, newest first, with the person who changed it last; "
@@ -43,7 +60,7 @@ export const History = defineAction({
     const read = await store.loadAudit(id.value, true);
     if (!read.ok) return read;
     // every field of each entry, the document or record it refers to (`ref`) included
-    const newestFirst = [...read.value].reverse();
+    const newestFirst = [...read.value].reverse().map((entry) => auditText(input.kind, entry));
     // a finding's page also shows its latest change, who closed it and its earlier words (#1739)
     const standing = input.kind === 'finding' ? findingHistory(store.get(), id.value) : null;
     return ok({ ...paged(newestFirst, input.page), lastEditor: read.value.at(-1)?.actor ?? '', standing });

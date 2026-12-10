@@ -1,7 +1,7 @@
 import { noted } from '../ports/errorNotes';
 import { STOPPED_TOOL, stoppedBy } from './agentStop';
 import { checkPassageCitations, completePassages } from './quoteCheck';
-import { withoutAbsentMarkers } from '../domain/cite';
+import { markerPieces } from '../domain/cite';
 import { control } from '../control';
 import { PARAGRAPH_SEAM, prose } from './lenient';
 import { fitFolderPresentation, type FolderFinding } from './agentFolderResult';
@@ -205,13 +205,14 @@ export class FolderPass {
     const why: { error?: Error } = {};
     const ask = { kind: 'folder', model: this.fast, system: kit.rules, files, preparation, prompt, unusable, why };
     const fitted = (reply: Record<string, unknown>) =>
-      kit.fit(prose(reply.text).join(PARAGRAPH_SEAM), reply.sources as Cited[], available, true);
+      kit.fit(prose(reply.text).join(PARAGRAPH_SEAM), reply.sources as Cited[], available, { withDeal: true });
     const citations = async (reply: Record<string, unknown>) => checkPassageCitations(reply, await fitted(reply));
     const complete = completePassages(fitted);
     try {
       const reply = await kit.askJson(ask, BATCH_KEYS, '{"text": "…", "sources": […]}', citations, complete);
       const stillPresent = got.filter(present);
       const reason = why.error && codeOf(why.error) === SOURCE_GONE
+        // biome-ignore lint/plugin: render-error allowance, area PR 17
         ? why.error.message : undefined;
       return { got: stillPresent, reply, why: reason };
     } finally {
@@ -233,9 +234,11 @@ export class FolderPass {
   /** Complete the live research step, and keep its verified reply for the folder read to apply. */
   private async accept(reading: BatchReading, got: Sent[], reply: Record<string, unknown>): Promise<void> {
     const { kit } = this.run;
-    const fitted = await kit.fit(prose(reply.text).join(' '), reply.sources as Cited[], got, true);
+    const fitted = await kit.fit(
+      prose(reply.text).join(' '), reply.sources as Cited[], got, { withDeal: true, keepInvalid: true },
+    );
     const { sources } = fitted;
-    const text = withoutAbsentMarkers(fitted.text);
+    const text = markerPieces(fitted.text, fitted.sources.length).map((piece) => piece.text).join('');
     reading.outcome.answers.push({ at: reading.at, got, text, sources });
     if (sources.length) reading.step.found = sources.map(foundAt);
     const result = sources.length ? `${sources.length} ${noun(sources.length, 'passage')}` : text;

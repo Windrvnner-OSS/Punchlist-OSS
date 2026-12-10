@@ -1,11 +1,11 @@
-import type { AnswerEnding } from '../domain/answerEnding';
-import type { IndexProgress } from './indexProgress';
 /**
  * Ports: the seams between the application and the outside world. The demo
  * uses test adapters and the production Node backend
  * adapters for the same interfaces. Nothing above this file knows which is
  * in use. Every method returns a Result rather than throwing.
  */
+import type { AnswerEnding } from '../domain/answerEnding';
+import type { IndexProgress } from './indexProgress';
 import type { SheetPreviewOptions, SheetReadResult } from './sheetRead';
 import type { MeaningIndexStatus } from '../domain/meaningSearch';
 import type { Result } from '../domain/result';
@@ -87,6 +87,8 @@ export type KeyInformationResult = {
   details: string;
 };
 
+export type DraftReply = { status: 'found' | 'none'; text: string; quotation?: string; sources: Source[] };
+
 export interface AiService {
   usageLog(filter?: UsageFilter): Promise<UsageEntry[]>;
   /** One deal's document ranking before chat batching, with one-based positions and index coverage. */
@@ -142,7 +144,7 @@ export interface AiService {
   stop?(runId: string): Promise<Result<boolean>>;
   /** Propose deal parties and details from indexed documents, retaining parties that could not be cited. */
   keyInformation?(dealId: string): Promise<Result<KeyInformationResult>>;
-  draft(input: { dealId: string; questionId: string; questionText: string }): Promise<Result<{ status: 'found' | 'none'; text: string; sources: Source[] }>>;
+  draft(input: { dealId: string; questionId: string; questionText: string }): Promise<Result<DraftReply>>;
   reassess(input: { dealId: string; findingId: string }): Promise<Result<{ body: string[]; sources: Source[] }>>;
   /** Two short paragraphs on a deal's findings. A phrase may be marked {phrase|findingId} to link it. */
   dealBrief(dealId: string): Promise<Result<{ paragraphs: string[] }>>;

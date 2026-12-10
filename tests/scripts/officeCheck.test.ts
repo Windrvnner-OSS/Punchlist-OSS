@@ -1,6 +1,6 @@
 // @vitest-environment node
 // The LibreOffice check check:all runs first (#85): it names the converter it used and refuses one that cannot convert.
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -9,6 +9,9 @@ import { spawn, spawnSync } from 'node:child_process';
 // @ts-expect-error: a plain script, with no type declarations
 import { endLeftovers, SOFFICE, usableOffice } from '../../scripts/office-check.mjs';
 import { hasOffice, soffice } from '../backend/officePrerequisites';
+import { processTimeout } from '../deadlines';
+
+vi.setConfig({ testTimeout: processTimeout });
 
 describe('the LibreOffice check', () => {
   it('checks the converter the tests use', () => {

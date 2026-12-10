@@ -15,6 +15,9 @@ import { ok } from '../../src/domain/result';
 import type { QaLogFiles } from '../../src/ports';
 import { portfolioQuestions } from '../fixtures/portfolioQuestions';
 import { recoveryApp, recoveryDeal, type RecoveryApp } from './recoveryKit';
+import { processTimeout } from '../deadlines';
+
+vi.setConfig({ testTimeout: processTimeout });
 
 const setting = vi.hoisted(() => ({ logRetries: 40, logRetryEvery: 30_000 }));
 vi.mock('../../src/control', async (original) => {

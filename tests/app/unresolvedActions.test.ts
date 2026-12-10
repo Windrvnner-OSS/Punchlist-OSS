@@ -1,6 +1,7 @@
 // @vitest-environment node
 // Previewing and applying "add all unresolved to Q&A" are actions: the preview phrases the points and writes no
 // operation; the apply takes the preview's data back, asks the model nothing, and reports what it wrote (#1627).
+import { chained } from '../../src/domain/errors';
 import { describe, expect, it, vi } from 'vitest';
 import { ApplyUnresolved, PreviewUnresolved, prepareHostedUnresolved } from '../../src/app/actions/unresolved';
 import { changedSinceShown } from '../../src/app/addUnresolved';
@@ -41,7 +42,7 @@ async function unresolvedDeal() {
 /** The preview's data, as a caller holds it between the two actions. */
 async function previewOf(store: Store, dealId: string) {
   const preview = await PreviewUnresolved.run(store, { dealId });
-  if (!preview.ok) throw new Error(preview.error.message);
+  if (!preview.ok) throw chained(preview.error.message, preview.error);
   return preview.value;
 }
 
@@ -82,7 +83,7 @@ describe('the unresolved actions on a deal of 2,000 questions', { timeout: 120_0
     const { store, dealId } = await unresolvedDeal();
     const preview = await previewOf(store, dealId);
     const prepared = await prepareHostedUnresolved(store, { dealId, ...preview });
-    if (!prepared.ok) throw new Error(prepared.error.message);
+    if (!prepared.ok) throw chained(prepared.error.message, prepared.error);
     const state = store.get();
     vi.spyOn(store, 'get').mockReturnValue({ ...state, user: { ...state.user!, name: 'Second analyst' } });
     expect(await prepared.value.run()).toMatchObject({ ok: false, error: { message: 'Sign-in changed' } });
@@ -102,7 +103,7 @@ describe('the unresolved actions on a deal of 2,000 questions', { timeout: 120_0
     const firstNumber = nextQuestionNumber(store.get(), dealId);
     const targets = new Map(unresolvedTargets(store.get(), dealId).map((point) => [point.key, point]));
     const applied = await ApplyUnresolved.run(fresh, { dealId, ...preview });
-    if (!applied.ok) throw new Error(applied.error.message);
+    if (!applied.ok) throw chained(applied.error.message, applied.error);
     // the linked point is linked, not asked again: every other phrased point is a new question
     expect(applied.value).toMatchObject({ added: preview.points.length, linked: 1 });
     expect([phrase.mock.calls.length, asked.mock.calls.length]).toEqual(beforeCalls);

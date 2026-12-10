@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { control } from '../control';
 import type { UsageEntry, UsageFilter, UsageLine, UsageRun } from '../ports/usage';
-import { numberedLog, type NumberedFolder } from './numberedLog';
+import { numberedLines, numberedLog, type NumberedFolder } from './numberedLog';
 import { expected } from '../domain/errors';
 
 const count = z.number().int().nonnegative();
@@ -26,25 +26,17 @@ function encodedRun(entry: UsageRun): string {
   return JSON.stringify({ ...entry, calls });
 }
 
-function wholeFileLines(text: string): string[] {
-  const lines = text.split('\n');
-  if (lines.at(-1) === '') lines.pop();
-  return lines;
-}
-
-/** Each line of one file, with its number in that file; a damaged one names its file when more than one is read. */
+/** Damaged lines use physical positions. Blank lines count, and numbering restarts in each file. */
 function entriesOf(text: string, where: string): UsageEntry[] {
-  return wholeFileLines(text)
-    .filter((raw) => raw !== '')
-    .map((raw, index) => readEntry(raw, index, where));
+  return Array.from(numberedLines(text), ({ raw, line }) => readEntry(raw, line, where));
 }
 
-function readEntry(raw: string, index: number, where: string): UsageEntry {
+function readEntry(raw: string, line: number, where: string): UsageEntry {
   try {
     const result = runSchema.safeParse(JSON.parse(raw));
     if (result.success) return result.data;
   } catch (error) { expected(error, SyntaxError); /* a damaged line does not cost the other lines in the file */ }
-  return { line: index + 1, raw, error: `Damaged usage log line${where}` };
+  return { line, raw, error: `Damaged usage log line${where}` };
 }
 
 export function matchesUsage(entry: UsageRun, filter?: UsageFilter): boolean {

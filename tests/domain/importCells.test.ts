@@ -1,3 +1,4 @@
+import { chained } from '../../src/domain/errors';
 import { expect, it } from 'vitest';
 import { ImportRowSchema } from '../../src/app/commands/importQuestions';
 import { prepareImport, suggestMapping } from '../../src/domain/importExport';
@@ -11,7 +12,7 @@ it('keeps verbatim number and mapped cells from the CSV through row validation',
     + '   ,Fourth,,,,   \n'
     + ',Fifth,constructor,__proto__,,\n';
   const file = readCsv(new TextEncoder().encode(csv));
-  if (!file.ok) throw new Error(file.error.message);
+  if (!file.ok) throw chained(file.error.message, file.error);
   const { columns, rows } = file.value;
   const prepared = prepareImport(rows, suggestMapping(columns), undefined, { today: '2026-12-04' });
   const expected = [
@@ -30,7 +31,7 @@ it('keeps non-blank unmapped cells in file order through row validation', () => 
     + '1,First,Firm,2026-12-01, first ,second, no heading \n'
     + '2,Second,Firm,,   ,,\n';
   const file = readCsv(new TextEncoder().encode(csv));
-  if (!file.ok) throw new Error(file.error.message);
+  if (!file.ok) throw chained(file.error.message, file.error);
   const { columns, rows } = file.value;
   const prepared = prepareImport(rows, suggestMapping(columns), undefined, { headings: columns });
   expect(prepared.rows.map((row) => ImportRowSchema.parse(row).columns)).toEqual([

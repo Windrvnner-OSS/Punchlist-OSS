@@ -465,7 +465,7 @@ test.each([
   { name: 'DraftAll' },
 ])('catalog $name loads a cold deal and awaits the private ApplyDraft write', async ({ name }) => {
   let input!: Awaited<ReturnType<typeof seedWithDocument>>;
-  const text = 'The credit agreement applies. [1]';
+  const text = 'The credit agreement applies. [^1]';
   await withCatalogHost(async (host, _options, service) => {
     const { questionId, ref } = input;
     const doc = `Attachments/${ref.doc}`;
@@ -484,7 +484,11 @@ test.each([
     expect(draft).toEqual(ok({ kind: 'action', data }));
     const { repo } = host.active()!.backend;
     expect(resultValue(await repo.get('question', questionId))?.envelope.data).toMatchObject({
-      draft: { text, status: 'found', sources: [{ docId: ref.docId }] },
+      draft: {
+        text: ['The credit agreement applies.', { cite: 1, before: ' ' }],
+        status: 'found',
+        sources: [{ docId: ref.docId }],
+      },
     });
     expect(resultValue(await repo.list('op')).map(({ envelope }) => envelope.data))
       .toContainEqual(expect.objectContaining({ command: 'ApplyDraft', state: 'succeeded' }));

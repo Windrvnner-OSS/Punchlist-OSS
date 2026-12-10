@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { chained } from '../../src/domain/errors';
 import { expect, test } from 'vitest';
 import { describeCatalog } from '../../src/app/catalog';
 import { POSITIONALS } from '../../src/cli/positionals';
@@ -22,7 +23,7 @@ const names = new Set(['preview']);
 
 function build(schema: object, argv: string[], spec: InputSpec = {}, deal?: string) {
   const parsed = parseArgv(argv, { booleans: names, short: {} });
-  if (!parsed.ok) throw new Error(parsed.error.message);
+  if (!parsed.ok) throw chained(parsed.error.message, parsed.error);
   return buildInput(schema, parsed.value, spec, deal);
 }
 
@@ -87,7 +88,7 @@ const positionals = { GetQuestion: ['question'] };
 
 function choose(argv: string[]) {
   const parsed = parseArgv(argv, { booleans: names, short: {} });
-  if (!parsed.ok) throw new Error(parsed.error.message);
+  if (!parsed.ok) throw chained(parsed.error.message, parsed.error);
   return chooseRequest(listAndGet, parsed.value, positionals, {}, 'd_1');
 }
 
