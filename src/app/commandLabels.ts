@@ -14,7 +14,7 @@ const LABELS: Record<string, string> = {
   CreateDeal: 'New deal',
   CreateFinding: 'New finding',
   CreateQuestion: 'New question',
-  SetQuestionsStatus: 'Close settled questions',
+  SetQuestionsStatus: 'Mark questions',
   CloseSettledQuestions: 'Close settled questions',
   AddUnresolved: 'Add all unresolved to Q&A',
   DeleteDeal: 'Delete deal',
