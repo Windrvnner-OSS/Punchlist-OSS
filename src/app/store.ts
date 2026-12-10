@@ -93,7 +93,7 @@ import { endedByStop } from '../backend/stopped';
 import { detachedRun, effectRun, sharedRun } from './hostStopRuns';
 import { fieldKey, fieldRecord, fieldValue, jumped, type FieldWait } from './fieldSaves';
 import { noted } from '../ports/errorNotes';
-import { noteQuarantined, noteUnreadableVersions } from './storeQuarantine';
+import { noteQuarantined } from './storeQuarantine';
 import { whenSettled } from '../domain/errors';
 
 type Listener = (s: State) => void;
@@ -1619,10 +1619,7 @@ export class Store {
     if (!bucket) return;
     const c = conflictOf(kind, l.id, l.rev, l.conflict);
     const shown = c ? firstReadableVersionData(c.versions) : null;
-    if (c && !shown) {
-      noteUnreadableVersions(kind, l);
-      this.unreadable++;
-    }
+    if (c && !shown) this.unreadable++;
     const rec = c ? shown : this.parse(kind, l);
     if (rec) {
       bucket[(rec as { id: string }).id] = shownLoadedRecord(kind, rec, l, (question) => this.shownQuestion(question));
