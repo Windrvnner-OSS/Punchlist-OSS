@@ -4,11 +4,8 @@ import { expect, it, vi } from 'vitest';
 import { publishedName, readSealedSave, sealSave } from '../../src/backend/sealedSave';
 import { SharedFolderAdapter } from '../../src/backend/sharedFolderAdapter';
 import { documentJournal } from '../../src/backend/documentJournal';
-import { processTimeout, waitedTestTimeout } from '../deadlines';
-
-// Set the deal-scale cleanup deadline before the kit registers its hook and captures the timeout.
-vi.setConfig({ hookTimeout: processTimeout });
-const { fixture, save } = await import('./sharedFolderAdapterKit');
+import { fixture, save } from './sharedFolderAdapterKit';
+import { flushedWritesTimeout, waitedTestTimeout } from '../deadlines';
 
 function measuredFolder(folder: ReturnType<typeof fixture>['folder']) {
   let reads = 0;
@@ -125,26 +122,33 @@ it.each([2_000, 20_000])('measures real-disk cold and repeat replay of %i entrie
   },
 );
 
-it.each(['successive', 'batch'])('measures 2,500 real-disk %s saves', { timeout: waitedTestTimeout }, (mode) => {
-  const { folder, pending, shared } = fixture();
-  populate(shared, 2_000);
-  const measured = measuredFolder(folder);
-  const adapter = new SharedFolderAdapter(measured, pending);
-  adapter.poll();
-  measured.report('existing history');
-  let savedBytes = 0;
-  for (let index = 2_000; index < 4_500; index++) {
-    const sealed = save(index);
-    savedBytes += sealed.bytes.length;
-    if (mode === 'batch') folder.publishExclusiveBytes(publishedName(sealed), sealed.bytes);
-    else expect(adapter.save(sealed).status).toBe('committed');
-  }
-  expect(measured.report(mode)).toMatchObject({
-    reads: mode === 'batch' ? 0 : 2_500, bytes: mode === 'batch' ? 0 : savedBytes, hints: 0, listings: 0,
+const existingCount = 2_000;
+const saveCount = 2_500;
+for (const mode of ['successive', 'batch'] as const) {
+  it(`measures 2,500 real-disk ${mode} saves`, { timeout: flushedWritesTimeout(saveCount, mode) }, () => {
+    const { folder, pending, shared } = fixture();
+    populate(shared, existingCount);
+    const measured = measuredFolder(folder);
+    const adapter = new SharedFolderAdapter(measured, pending);
+    adapter.poll();
+    measured.report('existing history');
+    let savedBytes = 0;
+    for (let index = existingCount; index < existingCount + saveCount; index++) {
+      const sealed = save(index);
+      savedBytes += sealed.bytes.length;
+      if (mode === 'batch') folder.publishExclusiveBytes(publishedName(sealed), sealed.bytes);
+      else expect(adapter.save(sealed).status).toBe('committed');
+    }
+    expect(measured.report(mode)).toMatchObject({
+      reads: mode === 'batch' ? 0 : saveCount,
+      bytes: mode === 'batch' ? 0 : savedBytes,
+      hints: 0,
+      listings: 0,
+    });
+    expect(adapter.poll().records).toHaveLength(existingCount + saveCount);
+    measured.report('after saves');
   });
-  expect(adapter.poll().records).toHaveLength(4_500);
-  measured.report('after saves');
-});
+}
 
 it('compares a 2,000-document pass with the existing journal on equivalent observations',
   { timeout: waitedTestTimeout }, () => {
