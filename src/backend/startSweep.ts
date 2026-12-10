@@ -4,7 +4,7 @@ import path from 'node:path';
 import { errorText } from '../domain/result';
 import type { FailureLog } from '../ports/failures';
 import { sweepLeftovers } from './leftovers';
-import { notedUnless } from '../ports/errorNotes';
+import { noted, notedUnless } from '../ports/errorNotes';
 
 export interface StartSweepOptions {
   localPath: string;
@@ -60,4 +60,13 @@ export async function sweepAtStart(o: StartSweepOptions): Promise<void> {
       note(folder, error);
     }
   }
+}
+
+/** This entry point is only for the private recovery folder, not shared replay. */
+export async function sweepPrivateSaveTemps(folder: string): Promise<void> {
+  await sweepLeftovers(folder, {
+    depth: 1,
+    workingPrefix: /^(?:sealed-working|(?:committed-)?pending-save\.[A-Za-z0-9_-]+\.json)\./,
+    report: (where, error) => noted(error, `Sweeping private recovery temp ${where}`),
+  });
 }
