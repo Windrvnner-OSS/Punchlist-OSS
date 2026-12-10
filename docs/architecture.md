@@ -972,8 +972,11 @@ together before the worker runs and waits by default. Answers for one chat run i
 exact pending version and saves under its original account even after an account change. Taken questions and
 suggestion inputs are frozen with the completion. A follow-up runs only with exact commitment proof and a new
 exclusive claim. Before reserving, dispatch checks that the run is current, the signed-in account owns the
-follow-up, and the deal records are loaded. If the effect cannot start, it stays ready for the next resume.
-An uncertain dispatch is held. A waiting `ask` returns its own completion and waits for its own ready follow-ups.
+follow-up, and the deal records are loaded. Only the saving install runs the effects. A typed refusal from the
+frozen suggestion call or before its first proposal write, or from taken-import queue admission, leaves an
+exact private release receipt. The next resume uses the same frozen input and a new deterministic claim
+generation, leaving earlier claims intact. An uncertain dispatch is held without replay. Notices show each
+effect's release or hold cause. A waiting `ask` returns its own completion and waits for its own ready follow-ups.
 Stop targets the local run even if a peer has superseded its pending message.
 A queued reply superseded before it starts is saved as failed beside the peer version, without another model call.
 

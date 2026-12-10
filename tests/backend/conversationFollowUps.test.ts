@@ -37,11 +37,17 @@ it.each(['taken', 'suggestions'] as const)(
     expect(job.input).toMatchObject({ dealId: 'd1', taken: ['When is payment due?'] });
     const failed = vi.fn(async () => { throw new Error('interrupted during model call'); });
     await expect(recovered.dispatchFollowUp!(job.id, interrupted, failed, ready)).rejects.toThrow('interrupted');
+    expect(recovered.followUpStatus!(job.id, interrupted)).toEqual({
+      kind: 'held', cause: 'interrupted during model call',
+    });
     recovered.close();
 
     const restarted = open();
     await restarted.load();
-    const untouched = vi.fn(async () => {});
+    expect(restarted.followUpStatus!(job.id, interrupted)).toEqual({
+      kind: 'held', cause: 'An earlier run failed after starting and its outcome was not verified.',
+    });
+    const untouched = vi.fn(async () => ({ kind: 'applied' as const }));
     expect(await restarted.dispatchFollowUp!(job.id, other, untouched, ready)).toBe(true);
     expect(await restarted.dispatchFollowUp!(job.id, interrupted, failed, ready)).toBe(false);
     expect(await restarted.dispatchFollowUp!(job.id, other, untouched, ready)).toBe(false);
@@ -63,9 +69,9 @@ it('keeps a completion visible but holds its follow-up until the exact pending v
     dealId: 'd1', taken: ['When is payment due?'], suggestions: [],
   }));
   const [job] = writer.followUps!();
-  const tookQuestions = vi.fn(async () => {});
+  const tookQuestions = vi.fn(async () => ({ kind: 'applied' as const }));
   expect(resultValue(await writer.load())[key].map(({ text }) => text)).toEqual(['Answer']);
-  expect(writer.followUpStatus!(job.id, 'taken')).toBe('held');
+  expect(writer.followUpStatus!(job.id, 'taken').kind).toBe('held');
   expect(await writer.dispatchFollowUp!(job.id, 'taken', tookQuestions, ready)).toBe(false);
 
   folder.publishExclusiveBytes(publishedName(predecessor), predecessor.bytes);
@@ -93,8 +99,8 @@ it('holds a follow-up when the exact predecessor is an already completed AI repl
   }));
   const [job] = writer.followUps!();
   expect(resultValue(await writer.history(key))[0].supersededBy).toEqual([job.message.event]);
-  expect(writer.followUpStatus!(job.id, 'taken')).toBe('held');
-  const dispatch = vi.fn(async () => {});
+  expect(writer.followUpStatus!(job.id, 'taken').kind).toBe('held');
+  const dispatch = vi.fn(async () => ({ kind: 'applied' as const }));
   expect(await writer.dispatchFollowUp!(job.id, 'taken', dispatch, ready)).toBe(false);
   expect(dispatch).not.toHaveBeenCalled();
 });
@@ -118,7 +124,7 @@ it('does not claim when the account changes during dispatch proof checks', async
     dealId: 'd1', taken: ['When is payment due?'], suggestions: [],
   }));
   const [job] = writer.followUps!();
-  const dispatch = vi.fn(async () => {});
+  const dispatch = vi.fn(async () => ({ kind: 'applied' as const }));
   switchOnProof = true;
   const claimed = await writer.dispatchFollowUp!(job.id, 'taken', dispatch, ready);
 
@@ -127,8 +133,100 @@ it('does not claim when the account changes during dispatch proof checks', async
   expect(dispatch).not.toHaveBeenCalled();
   switchOnProof = false;
   person = 'reader';
-  expect(writer.followUpStatus!(job.id, 'taken')).toBe('ready');
+  expect(writer.followUpStatus!(job.id, 'taken').kind).toBe('ready');
   expect(await writer.dispatchFollowUp!(job.id, 'taken', dispatch, ready)).toBe(true);
   expect(dispatch).toHaveBeenCalledTimes(1);
   writer.close();
+});
+
+async function releasedJob() {
+  const { folder, privateFolder, shared } = fixture();
+  const open = () => conversationLog({
+    shared: folder, local: privateFolder, binding: shared, user: () => 'reader',
+    install: { id: 'writer', owns: () => true },
+  });
+  const writer = open();
+  const key = 'deal:d1:c1';
+  const pending: KeptMessage = { id: 'reply', role: 'ai', state: 'pending', text: '', at: '2026-01-01' };
+  resultValue(await writer.save(key, [pending]));
+  resultValue(await writer.save(key, [{ ...pending, state: 'done', replaces: writer.savedEvent(pending)! }], 'reader', {
+    dealId: 'd1', taken: ['When is payment due?'], suggestions: [],
+  }));
+  return { writer, open, folder, privateFolder, id: writer.followUps!()[0].id };
+}
+
+const refuse = async () => ({ kind: 'refused' as const, cause: new Error('Account changed') });
+
+it('keeps old claims and attempts across reopen and gives one contender the next generation', async () => {
+  const { writer, open, folder, privateFolder, id } = await releasedJob();
+  const sharedWrites = vi.spyOn(folder, 'publishExclusiveBytes');
+  const localWrites = vi.spyOn(privateFolder, 'publishExclusiveBytes');
+  await writer.dispatchFollowUp!(id, 'taken', refuse, ready);
+  expect(writer.followUpStatus!(id, 'taken')).toEqual({
+    kind: 'ready', cause: expect.stringContaining('Account changed'),
+  });
+  const [claim, claimBytes] = sharedWrites.mock.calls[0];
+  const [attempt, attemptBytes] = localWrites.mock.calls[0];
+  writer.close();
+  const left = open();
+  const right = open();
+  try {
+    await left.load();
+    await right.load();
+    const run = vi.fn(async () => ({ kind: 'applied' as const }));
+    const results = await Promise.all([
+      left.dispatchFollowUp!(id, 'taken', run, ready),
+      right.dispatchFollowUp!(id, 'taken', run, ready),
+    ]);
+    expect(results.sort()).toEqual([false, true]);
+    expect(run).toHaveBeenCalledTimes(1);
+    expect(folder.readPublishedBytes(claim)).toEqual(claimBytes);
+    expect(privateFolder.readPublishedBytes(attempt)).toEqual(attemptBytes);
+    expect(left.followUpStatus!(id, 'taken')).toEqual({ kind: 'done' });
+  } finally {
+    left.close();
+    right.close();
+  }
+});
+
+it.each([false, true])('holds with both causes if the receipt write throws (placed: %s)', async (placed) => {
+  const { writer, privateFolder, id } = await releasedJob();
+  const publish = privateFolder.publishExclusiveBytes.bind(privateFolder);
+  vi.spyOn(privateFolder, 'publishExclusiveBytes').mockImplementation((name, bytes) => {
+    if (name.endsWith('.released')) {
+      if (placed) publish(name, bytes);
+      throw new Error('Receipt storage failed');
+    }
+    return publish(name, bytes);
+  });
+  try {
+    await expect(writer.dispatchFollowUp!(id, 'taken', refuse, ready)).rejects.toThrow();
+    expect(writer.followUpStatus!(id, 'taken')).toEqual({
+      kind: 'held', cause: expect.stringMatching(/(?=.*Account changed)(?=.*Receipt storage failed)/),
+    });
+    expect(await writer.dispatchFollowUp!(id, 'taken', refuse, ready)).toBe(false);
+  } finally {
+    writer.close();
+  }
+});
+
+it('does not use a release receipt itself to trigger a fresh model run on every poll', async () => {
+  const { writer, id } = await releasedJob();
+  vi.useFakeTimers();
+  const notify = vi.fn();
+  const unwatch = writer.watch(notify);
+  try {
+    await vi.advanceTimersToNextTimerAsync();
+    expect(notify).toHaveBeenCalled();
+    await writer.dispatchFollowUp!(id, 'taken', refuse, ready);
+    notify.mockClear();
+    await vi.advanceTimersToNextTimerAsync();
+    await vi.advanceTimersToNextTimerAsync();
+    expect(notify).not.toHaveBeenCalled();
+    expect(writer.followUpStatus!(id, 'taken').kind).toBe('ready');
+  } finally {
+    unwatch();
+    writer.close();
+    vi.useRealTimers();
+  }
 });

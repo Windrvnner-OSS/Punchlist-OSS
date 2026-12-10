@@ -1,27 +1,36 @@
 import { conversationVersion, type ConversationEvent } from '../domain/conversationEvent';
 import { samePerson } from '../domain/names';
-import { resultValue } from '../domain/result';
-import type { ConversationFollowUp, ConversationStore } from '../ports/conversations';
+import { errorChainTextWithModel } from '../domain/result';
+import type { ConversationFollowUp, ConversationStore, FollowUpStatus } from '../ports/conversations';
 import { noted } from '../ports/errorNotes';
-import { addPasted } from './pastedQuestions';
+import { addTakenFollowUp } from './pastedQuestions';
 import type { Store } from './store';
 import { finishedAnswer, proposeQuestion } from './suggestedQuestion';
 
 type FollowUpPort = Required<Pick<ConversationStore, 'followUps' | 'followUpStatus' | 'dispatchFollowUp'>>;
 type Effect = Parameters<FollowUpPort['dispatchFollowUp']>[1];
 const work = new WeakMap<Store, Promise<void>>();
-const activeJobs = new WeakMap<Store, Map<string, Promise<boolean>>>();
-const notices = new WeakMap<Store, number>();
+const activeJobs = new WeakMap<Store, Map<string, Promise<void>>>();
+const notices = new WeakMap<Store, Map<string, { id: number; text: string }>>();
 
-export function showHeldFollowUps(store: Store, held: boolean) {
-  const notice = notices.get(store);
-  if (held && notice === undefined) {
-    const id = store.toast('Conversation follow-up is waiting for a verified save or dispatch record.',
-      'warn', undefined, 'stays');
-    if (id !== undefined) notices.set(store, id);
-  } else if (!held && notice !== undefined) {
-    store.hideToast(notice);
-    notices.delete(store);
+export function showHeldFollowUps(store: Store, _held: false) {
+  for (const notice of notices.get(store)?.values() ?? []) store.hideToast(notice.id);
+  notices.delete(store);
+}
+
+function showFollowUp(store: Store, id: string, effect: Effect, status: FollowUpStatus) {
+  const key = JSON.stringify([id, effect]);
+  const shown = notices.get(store) ?? new Map<string, { id: number; text: string }>();
+  notices.set(store, shown);
+  const old = shown.get(key);
+  const text = status.kind !== 'done' && status.cause
+    ? `Conversation follow-up ${effect} is ${status.kind}: ${status.cause} (save ${id})` : undefined;
+  if (old?.text === text) return;
+  if (old) store.hideToast(old.id);
+  shown.delete(key);
+  if (text) {
+    const toast = store.toast(text, 'warn', undefined, 'stays');
+    if (toast !== undefined) shown.set(key, { id: toast, text });
   }
 }
 
@@ -43,7 +52,7 @@ export function runConversationFollowUps(store: Store, event?: ConversationEvent
   if (event) {
     const version = conversationVersion(event);
     const job = port.followUps().find(({ message }) => message.event && conversationVersion(message.event) === version);
-    if (job && current()) return runFollowUp(store, port, job, current).then(() => undefined);
+    if (job && current()) return runFollowUp(store, port, job, current);
     return Promise.resolve();
   }
   const next = (work.get(store) ?? Promise.resolve())
@@ -54,27 +63,23 @@ export function runConversationFollowUps(store: Store, event?: ConversationEvent
 }
 
 async function recoverFollowUps(store: Store, port: FollowUpPort, current: () => boolean) {
-  if (!current()) return showHeldFollowUps(store, false);
-  let held = false;
   for (const job of port.followUps()) {
     if (!current()) return;
-    held = await runFollowUp(store, port, job, current) || held;
+    await runFollowUp(store, port, job, current);
   }
-  if (current()) showHeldFollowUps(store, held);
 }
 
 /** Foreground asks join only their own follow-up, even while background recovery handles another answer. */
 function runFollowUp(
   store: Store, port: FollowUpPort, job: ConversationFollowUp, current: () => boolean,
 ) {
-  const jobs = activeJobs.get(store) ?? new Map<string, Promise<boolean>>();
+  const jobs = activeJobs.get(store) ?? new Map<string, Promise<void>>();
   activeJobs.set(store, jobs);
   let running = jobs.get(job.id);
   if (!running) {
     running = Promise.resolve().then(() => recoverFollowUp(store, port, job, current))
       .catch((error) => {
         noted(error, 'recovering conversation follow-up');
-        return true;
       }).finally(() => jobs.delete(job.id));
     jobs.set(job.id, running);
   }
@@ -84,12 +89,12 @@ function runFollowUp(
 async function recoverFollowUp(
   store: Store, port: FollowUpPort, { id, key, message, input }: ConversationFollowUp, current: () => boolean,
 ) {
-  const remaining: Effect[] = [];
-  if (input.taken.length && port.followUpStatus(id, 'taken') !== 'done') remaining.push('taken');
-  if (input.suggestions.length && port.followUpStatus(id, 'suggestions') !== 'done') remaining.push('suggestions');
-  if (!remaining.length) return false;
-  if (!remaining.some((effect) => port.followUpStatus(id, effect) === 'ready')) return true;
-  await store.loadDeal(input.dealId, { gaps: false });
+  const effects: Effect[] = [];
+  if (input.taken.length) effects.push('taken');
+  if (input.suggestions.length) effects.push('suggestions');
+  if (effects.some((effect) => port.followUpStatus(id, effect).kind === 'ready')) {
+    await store.loadDeal(input.dealId, { gaps: false });
+  }
   const ready = (effect: Effect) => {
     const state = store.get();
     if (!current() || !state.deals[input.dealId] || state.dealLoad[input.dealId] !== 'loaded') return false;
@@ -97,15 +102,30 @@ async function recoverFollowUp(
     return !!store.services.ai.suggestQuestion && !!finishedAnswer(state, key, message.id, message.event);
   };
   const run = {
-    taken: async () => { resultValue(await addPasted(store, input.dealId, input.taken, id)); },
-    suggestions: () => proposeQuestion(store, key, input.dealId, message, new Set(), input.suggestions),
+    taken: () => addTakenFollowUp(store, input.dealId, input.taken, id, current),
+    suggestions: () => proposeQuestion(store, key, input.dealId, message, new Set(), input.suggestions, current),
   };
-  for (const effect of remaining) {
-    if (port.followUpStatus(id, effect) !== 'ready') continue;
-    const canDispatch = () => ready(effect);
-    if (!canDispatch()) continue;
-    await port.dispatchFollowUp(id, effect, run[effect], canDispatch)
-      .catch((error) => noted(error, `recovering conversation follow-up ${effect}`));
+  for (const effect of effects) {
+    if (!current()) return;
+    await recoverEffect(store, port, id, effect, run[effect], () => ready(effect), current);
   }
-  return remaining.some((effect) => port.followUpStatus(id, effect) !== 'done');
+}
+
+async function recoverEffect(
+  store: Store, port: FollowUpPort, id: string, effect: Effect,
+  run: Parameters<FollowUpPort['dispatchFollowUp']>[2], ready: () => boolean, current: () => boolean,
+) {
+  let failure: string | undefined;
+  try {
+    if (port.followUpStatus(id, effect).kind === 'ready' && ready()) {
+      await port.dispatchFollowUp(id, effect, run, ready);
+    }
+  } catch (error) {
+    noted(error, `recovering conversation follow-up ${effect}`);
+    failure = errorChainTextWithModel(error);
+  }
+  if (!current()) return;
+  const status = port.followUpStatus(id, effect);
+  showFollowUp(store, id, effect, status.kind === 'ready' && failure && !status.cause
+    ? { kind: 'ready', cause: failure } : status);
 }
