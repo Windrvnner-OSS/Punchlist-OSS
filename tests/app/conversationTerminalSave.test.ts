@@ -9,7 +9,8 @@ import { conversationLog } from '../../src/backend/conversationLog';
 import { sealConversation } from '../../src/backend/conversationSave';
 import { publishedName } from '../../src/backend/sealedSave';
 import type { ConversationHistory } from '../../src/ports/conversations';
-import { fail, ok, resultValue } from '../../src/domain/result';
+import { fail, failureText, ok, resultValue } from '../../src/domain/result';
+import { installErrorNotes, type ErrorNote } from '../../src/ports/errorNotes';
 import { Mem } from '../adapters/memRepo';
 import { gate } from '../fixtures/gate';
 import { deal, make } from './conversationsKit';
@@ -20,6 +21,10 @@ const exits = ['intake save', 'intake publication', 'queued intake', 'retry save
 
 type Exit = typeof exits[number];
 
+const providerFailure = {
+  kind: 'failed', message: 'Answer provider (answer-model): The provider refused this exact request.',
+} as const;
+
 async function terminalFixture(exit: Exit) {
   const shared = new Mem();
   const local = new Mem();
@@ -28,7 +33,7 @@ async function terminalFixture(exit: Exit) {
   const earlier = gate<void>();
   const answer = vi.fn(async ({ message }: { message: string }) => {
     if (message === 'Earlier') await earlier.promise;
-    return exit === 'model failure' ? fail({ kind: 'failed', message: 'Model failed' })
+    return exit === 'model failure' ? fail(providerFailure)
       : ok({ text: 'Completed', sources: [] });
   });
   const { store, kv, repo } = make({ conversations, ai: { answer } });
@@ -111,6 +116,55 @@ it.each(exits)('settles the exact committed reply on exit through %s', async (ex
   }
 });
 
+it('notes the model failure and keeps the saved reply blank', async () => {
+  const { store, conversations, scope, key, ids } = await terminalFixture('model failure');
+  const notes: ErrorNote[] = [];
+  installErrorNotes((note) => notes.push(note));
+  try {
+    const accepted = resultValue(await queueConversation(store, { scope, text: 'Target' }, true));
+    const receipt = resultValue(await accepted.done);
+    const failedReply = { state: 'failed', text: '' };
+    expect(receipt?.snapshot).toMatchObject(failedReply);
+    const history = resultValue(await conversations.history(key));
+    expect(history.at(-1)?.message).toMatchObject(failedReply);
+    expect(notes).toContainEqual({ what: 'answering the conversation', text: providerFailure.message });
+  } finally {
+    installErrorNotes(undefined);
+    await store.quiesce();
+    conversations.close();
+    ids.mockRestore();
+  }
+});
+
+it.each(['throw', 'return'] as const)('keeps both failures when the model uses %s and the terminal save is refused',
+  async (mode) => {
+    const { store, conversations, local, scope, ids, answer } = await terminalFixture('model failure');
+    const refusal = 'The save service refused this exact write.';
+    answer.mockImplementationOnce(async () => {
+      vi.spyOn(local, 'publishExclusiveBytes').mockImplementationOnce(() => {
+        throw Object.assign(new Error(refusal), { code: 'EACCES', provider: 'Save provider', model: 'save-model' });
+      });
+      if (mode === 'throw') {
+        throw Object.assign(new Error('The provider refused this exact request.'), {
+          provider: 'Answer provider', model: 'answer-model',
+        });
+      }
+      return fail(providerFailure);
+    });
+    try {
+      const accepted = resultValue(await queueConversation(store, { scope, text: 'Target' }, true));
+      const result = await accepted.done;
+      expect(result.ok).toBe(false);
+      if (result.ok) return;
+      const message = failureText(result.error);
+      expect(message).toContain(providerFailure.message);
+      expect(message).toContain(`Save provider (save-model): ${refusal}`);
+    } finally {
+      await store.quiesce();
+      conversations.close();
+      ids.mockRestore();
+    }
+  });
 
 it('keeps the exact refused terminal save for Retry after the original account returns', async () => {
   const env = await terminalFixture('intake save');

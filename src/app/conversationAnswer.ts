@@ -1,7 +1,10 @@
+import { combineErrors } from '../backend/sharedSavePlacement';
 import { withStopSignal } from '../backend/signInToken';
 import { stoppedFailure } from '../backend/stopped';
 import { samePerson } from '../domain/names';
-import { failedWith, ok, type Result } from '../domain/result';
+import {
+  errorChainText, fail, failedWith, ok, resultError, type Failure, type Result,
+} from '../domain/result';
 import { Ask, modelTier } from './actions/ask';
 import { checkedOffer } from './answerOffer';
 import { followResearch, setResearchSteps } from './chatResearch';
@@ -74,13 +77,24 @@ async function settleTurn(
   if (!origin.event && outcome.ok && outcome.value === undefined) return ok(undefined);
   const reply = completed?.reply ?? { ...pending, model: tier, state: 'failed' as const };
   const saved = await saveReply(store, key, pending, reply, { ...origin, followUp: completed?.followUp });
-  if (!saved.ok) return saved;
+  const failure = outcome.ok ? completed?.failure : outcome.error;
+  if (!saved.ok) return failure ? combineReplyFailures(failure, saved.error) : saved;
+  // The connectivity watcher may also note a rejected call. A duplicate is better than a missing note.
+  if (failure) noted(resultError(failure), 'answering the conversation');
   if (!outcome.ok) return outcome;
   if (stop) return stoppedFailure(stop.reason);
   if (completed?.unversioned && saved.value && samePerson(store.get().user?.name, origin.person)) {
     await followUnversionedReply(store, scope, saved.value.target, completed.unversioned);
   }
   return saved;
+}
+
+// Decision: No error is thrown away. Keep the save refusal's kind and render both causes once.
+function combineReplyFailures(answer: Failure, save: Failure) {
+  const combined = combineErrors('Answering and saving the conversation reply', resultError(answer), resultError(save));
+  const failure = { ...save, message: errorChainText(combined) };
+  if ('cause' in failure) delete failure.cause;
+  return fail(failure);
 }
 
 async function requestReply(
@@ -122,7 +136,10 @@ async function requestReply(
   const durableEffects = !!origin.event && !!store.services.conversations?.followUps;
   const followUp = r.ok && durableEffects ? replyFollowUp(originalState, scope, messages, reply, r.value.questions)
     : undefined;
-  return { reply, followUp, unversioned: r.ok && !durableEffects ? r.value : undefined };
+  return {
+    reply, followUp, unversioned: r.ok && !durableEffects ? r.value : undefined,
+    failure: r.ok ? undefined : r.error,
+  };
 }
 
 function answerContext(store: Store, key: string, pending: Message, prompt: Message, event?: ConversationEvent) {
