@@ -3,7 +3,6 @@
 // No network and no key; the real API is tried by the live tests (tests/e2e/live.test.ts).
 import { describe, it, expect, vi } from 'vitest';
 import type Anthropic from '@anthropic-ai/sdk';
-import { SERVICE } from '../../src/control';
 import { claudeService } from '../../src/backend/claude';
 import { claudeTiers } from '../fixtures/claudeTiers';
 import { StoreKeeper, fromStoreName } from '../../src/backend/storeKeeper';
@@ -12,6 +11,7 @@ import { tokenHolder } from '../../src/backend/signInToken';
 import { commentWorkbook } from './fixtures/commentWorkbook';
 import { zipOf } from './fixtures/zipOf';
 import { fakeApi } from './claudeStandIn';
+import { claudeTestService as svc } from './claudeTestService';
 import { agentReply, answerOn, AGENT_ANSWER, HYBRID_RESULT, SEARCH_RESULT } from './connectorAgentKit';
 import { retryDroppedRequest } from '../../src/backend/requestRetry';
 import { DROP_PHASES, dropReply } from './fixtures/transportFailure';
@@ -19,43 +19,8 @@ import { processTimeout } from '../deadlines';
 
 vi.setConfig({ testTimeout: processTimeout });
 
-const svc = (api: ReturnType<typeof fakeApi>, more: Partial<Parameters<typeof claudeService>[0]> = {}) =>
-  claudeService({ key: 'test', models: claudeTiers, fetch: api.fetch, maxRetries: 0, ...more });
 const text = (s: string) => new TextEncoder().encode(s);
 const PDF = text('%PDF-1.7 a page');
-
-describe('the models on offer', () => {
-  it('sends each tier to its own model, and the standard one is preselected', async () => {
-    const api = fakeApi();
-    const service = svc(api, { models: claudeTiers });
-    const { fast, standard, thorough } = claudeTiers;
-    const listing = await service.models();
-    expect(listing.models).toEqual([fast, standard, thorough].map((id) => ({ id, name: id })));
-    expect(listing.default).toBe(standard);
-    for (const model of ['fast', 'standard', 'thorough', thorough]) {
-      await service.complete({ model, prompt: 'q' });
-    }
-    expect(api.sent.map((request) => request.model)).toEqual([fast, standard, thorough, thorough]);
-    expect(service.use.byModel).toEqual({ [fast]: 1, [standard]: 1, [thorough]: 2 });
-  });
-
-  it('routes custom IDs unchanged and lists a shared tier ID only once', async () => {
-    const api = fakeApi();
-    const shared = 'custom-shared-id';
-    const thorough = 'custom-thorough-id';
-    const service = svc(api, { models: { fast: shared, standard: shared, thorough } });
-    const explicit = 'custom-explicit-id';
-    await service.complete({ model: explicit, prompt: 'q' });
-    await service.complete({ model: 'standard', prompt: 'q' });
-    expect(api.sent.map((request) => request.model)).toEqual([explicit, shared]);
-    expect((await service.models()).models).toEqual([shared, thorough].map((id) => ({ id, name: id })));
-  });
-
-  it('whoami names the person given, and fails without one so the PC user is used', async () => {
-    await expect(svc(fakeApi(), { who: 'adoe' }).whoami()).resolves.toEqual({ name: 'adoe' });
-    await expect(svc(fakeApi()).whoami()).rejects.toThrow(`${SERVICE} does not say who is signed in`);
-  });
-});
 
 describe('signing in with an API key', () => {
   it('waits for a key, sends it, and after a refused key waits for the next one', async () => {
