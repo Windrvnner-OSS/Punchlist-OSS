@@ -220,6 +220,7 @@ jobs:
         run: >-
           npx vitest run tests/host tests/app/actionConfirmation.test.ts tests/cli/dealLedger.test.ts
           tests/backend/sharedFolderAdapter.test.ts tests/backend/sharedFolderRecovery.test.ts
+          tests/backend/convertWait.test.ts
       - if: matrix.kind == 'host'
         run: npx vitest run --reporter=default tests/backend/sharedFolderAdapterScale.test.ts
       - if: matrix.kind == 'guard'
@@ -227,6 +228,8 @@ jobs:
           npx vitest run tests/host/hostConfirmation.test.ts
           tests/host/hostLifecycle.test.ts tests/host/hostFiles.test.ts
       - run: node scripts/check-skipped-tests.mjs --scope platform
+      - if: matrix.kind == 'host'
+        run: node scripts/check-host-confirmation-tests.mjs --windows-acl
       - if: matrix.kind == 'guard'
         run: node scripts/check-host-confirmation-tests.mjs
 

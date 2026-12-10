@@ -1,7 +1,7 @@
 // @vitest-environment node
 import fs from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { guardFiles } from '../../scripts/host-confirmation-tests.mjs';
+import { guardFiles, missingPassingTests, windowsAcl } from '../../scripts/host-confirmation-tests.mjs';
 import { excludedByEnv } from '../../scripts/vitest-files.mjs';
 
 const workflow = fs.readFileSync(new URL('../../.github/workflows/ci.yml', import.meta.url), 'utf8');
@@ -67,6 +67,22 @@ describe('the Windows parts', () => {
     const excluded = excludedByEnv({ PUNCHLIST_EXCLUDE_TESTS: block });
     expect(excluded).toEqual(['tests/host/cliProof*', 'tests/host/cliStandIn*', ...(guardFiles as string[])]);
     expect(host).toContain('vitest run tests/host tests/app/actionConfirmation.test.ts tests/cli/dealLedger.test.ts');
+    expect(host).toContain('tests/backend/convertWait.test.ts');
+  });
+
+  it('requires both real ACL outcomes in the Windows host report', () => {
+    expect(part).toContain("PUNCHLIST_SOCKET_ALT_USER: '1'");
+    const guard = steps(part).find((step) => step.includes('check-host-confirmation-tests.mjs --windows-acl'));
+    expect(guard).toContain("matrix.kind == 'host'");
+  });
+
+  it('does not count a failed, skipped or absent Windows ACL proof', () => {
+    const report = windowsAcl.map(([file, fullName]) => ({ file, fullName, status: 'passed' }));
+    expect(missingPassingTests(windowsAcl, report)).toEqual([]);
+    for (const status of ['skipped', 'failed']) {
+      expect(missingPassingTests(windowsAcl, [report[0], { ...report[1], status }])).toEqual([windowsAcl[1]]);
+    }
+    expect(missingPassingTests(windowsAcl, report.slice(1))).toEqual([windowsAcl[0]]);
   });
 
   it('run the confirmation files together, then the check that reads their report', () => {

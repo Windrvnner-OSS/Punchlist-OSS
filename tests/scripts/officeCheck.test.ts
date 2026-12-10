@@ -5,6 +5,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { once } from 'node:events';
+import { processTimeout } from '../deadlines';
 import { spawn, spawnSync } from 'node:child_process';
 // @ts-expect-error: a plain script, with no type declarations
 import { endLeftovers, SOFFICE, usableOffice } from '../../scripts/office-check.mjs';
@@ -30,24 +32,28 @@ describe('the LibreOffice check', () => {
     // a dot and a plus in the name are regex characters the process match must treat as plain text
     const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'office.check+'));
     const argument = `-env:UserInstallation=${pathToFileURL(profile).href}`;
-    const idle = ['-e', 'setInterval(() => {}, 1000)', '--'];
-    const leftover = spawn(process.execPath, [...idle, argument], { stdio: 'ignore' });
-    const longer = spawn(process.execPath, [...idle, `${argument}-2`], { stdio: 'ignore' });
-    const gone = new Promise((done) => leftover.once('exit', done));
-    // both are running once their command line is the one given
-    const started = (pid?: number) => fs.readFileSync(`/proc/${pid}/cmdline`, 'utf8').includes('setInterval');
-    while (!started(leftover.pid) || !started(longer.pid)) {
-      await new Promise((resolve) => setTimeout(resolve, 20));
-    }
+    const idle = ['-e', "process.on('disconnect', () => {}); process.send('ready');", '--'];
+    const stdio = ['ignore', 'ignore', 'ignore', 'ipc'] as const;
+    const leftover = spawn(process.execPath, [...idle, argument], { stdio: [...stdio] });
+    const longer = spawn(process.execPath, [...idle, `${argument}-2`], { stdio: [...stdio] });
+    const gone = once(leftover, 'exit');
+    const longerGone = once(longer, 'exit');
     try {
+      const ready = await Promise.all([once(leftover, 'message'), once(longer, 'message')]);
+      expect(ready.map(([message]) => message)).toEqual(['ready', 'ready']);
       expect(endLeftovers(profile)).toBe('');
-      await gone;
+      expect(await gone).toEqual([null, 'SIGKILL']);
       expect(longer.exitCode).toBeNull();
+      expect(longer.signalCode).toBeNull();
+      expect(longer.connected).toBe(true);
     } finally {
-      leftover.kill('SIGKILL');
+      if (leftover.exitCode === null && leftover.signalCode === null) leftover.kill('SIGKILL');
       longer.kill('SIGKILL');
+      await gone;
+      expect(await longerGone).toEqual([null, 'SIGKILL']);
+      fs.rmSync(profile, { recursive: true, force: true });
     }
-  });
+  }, processTimeout);
 
   it.skipIf(process.platform !== 'linux')('says so when it cannot look for what is left', () => {
     const bin = fs.mkdtempSync(path.join(os.tmpdir(), 'office-check-bin-'));
