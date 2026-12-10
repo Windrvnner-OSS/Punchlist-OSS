@@ -77,7 +77,7 @@ import { Undo, changedSince, undoWriteRefusal } from './commands/undo';
 import { COMMANDS } from './commands/all';
 import { lastImport } from './commands/importQuestions';
 import { ConversationThreads } from './storeConversations';
-import { seenSince } from './draftsSeen';
+import { draftWaits, DRAFT_GIVE_UP_MS } from './draftsSeen';
 import { CheckPolling } from './checkPolling';
 import { CHECK_UNFINISHED, showCheckSummary } from './checking';
 import { runCheck } from './actions/checkEverything';
@@ -93,6 +93,7 @@ import { endedByStop } from '../backend/stopped';
 import { detachedRun, effectRun, sharedRun } from './hostStopRuns';
 import { fieldKey, fieldRecord, fieldValue, jumped, type FieldWait } from './fieldSaves';
 import { noted } from '../ports/errorNotes';
+import { noteQuarantined } from './storeQuarantine';
 import { whenSettled } from '../domain/errors';
 
 type Listener = (s: State) => void;
@@ -145,12 +146,7 @@ const FIELD_SAVES = new Set(['EditQuestionField', 'SetResponse', 'EditDeal', 'Ed
  * interrupted.
  */
 export const ALIVE_MS = 5_000, STALE_MS = 20_000;
-/**
- * a draft asked for on another PC is taken as abandoned once this PC has seen it pending this long, by its own clock
- * (`seenSince`, #24): the same 15 minutes after which a quiet PC's round is taken over
- */
-export const DRAFT_GIVE_UP_MS = 15 * 60_000;
-
+export { DRAFT_GIVE_UP_MS } from './draftsSeen';
 /** the journal may hold this many more settled operations than `limits.undoKept` before the older ones are pruned */
 const JOURNAL_SLACK = 50;
 
@@ -571,7 +567,7 @@ export class Store {
     let settled: Operation;
     try {
       const receipt = await settleResult(async () => ok(await this.services.repo.transaction(tx)));
-      if (!receipt.ok) return await this.crashed(failureText(receipt.error), command.name, opId, targets, opts);
+      if (!receipt.ok) return await this.crashed(resultError(receipt.error), command.name, opId, targets, opts);
       const res = receipt.value;
       if (!res.ok) {
         await this.recordFailedWrite(op, res.error, pendingRev, opts);
@@ -877,7 +873,8 @@ export class Store {
   private async runEffect(
     effect: NonNullable<Plan['effect']>, opId: string, onEffect?: DispatchOptions['onEffect'],
   ): Promise<boolean> {
-    const follow = await this.effectResult(effect, opId);
+    // A throw reaches startEffect, which notes it (a Stop cut is quiet there) and keeps the parent write.
+    const follow = await effect(this.services, { opId });
     if (!follow) return false;
     const command = this.commands.get(follow.command);
     if (!command) return false;
@@ -894,15 +891,6 @@ export class Store {
     await this.holdReply(opId, command, follow.input, result.error);
     this.sayHeld(opId, follow.input, result.error); // Said once held, so the notice counts it.
     return true;
-  }
-
-  private async effectResult(effect: NonNullable<Plan['effect']>, opId: string) {
-    try {
-      return await effect(this.services, { opId });
-    } catch (error) {
-      console.warn('effect threw', error);
-      return null;
-    }
   }
 
   private async writeEffect(command: Command<any>, input: unknown, kept: boolean) {
@@ -929,8 +917,7 @@ export class Store {
       return;
     }
     if (result.error.kind !== 'failed') return;
-    // biome-ignore lint/plugin: render-error allowance, area PR 7
-    const text = kept ? 'Draft not saved ·' : result.error.message;
+    const text = kept ? 'Draft not saved ·' : failureText(result.error);
     this.toast(text, 'warn', kept ? this.keptRetryNotice() : this.reassessmentRetryNotice(follow));
   }
 
@@ -1604,14 +1591,16 @@ export class Store {
     const [record, verb] = n === 1 ? ['', 'is'] : ['s', 'are'];
     this.toast(`${n} stored record${record} could not be read and ${verb} not shown`, 'warn', undefined, true);
   }
-  private parse(kind: RecordKind, env: { rev: number; envelope: { data: unknown } }): any | null {
+  private parse(kind: RecordKind, env: { id: string; rev: number; envelope: { data: unknown } }): any | null {
     const schema = schemaOfKind(kind);
     if (!schema) return null;
     const data = env?.envelope?.data;
-    if (!data || typeof data !== 'object') { console.warn('quarantined', kind, 'no data'); this.unreadable++; return null; }
-    const r = schema.safeParse({ ...(env.envelope.data as object), ...('rev' in (env.envelope.data as any) ? { rev: env.rev } : {}) });
-    if (!r.success) { console.warn('quarantined', kind, r.error.issues[0]); this.unreadable++; return null; }
-    return r.data;
+    const stored = data && typeof data === 'object' ? data : null;
+    const parsed = stored && schema.safeParse({ ...stored, ...('rev' in stored ? { rev: env.rev } : {}) });
+    if (parsed && parsed.success) return parsed.data;
+    noteQuarantined(kind, env.id, env.rev, parsed ? parsed.error : 'no data');
+    this.unreadable++;
+    return null;
   }
 
   /**
@@ -1702,8 +1691,7 @@ export class Store {
     const firstFailure = !saved.ok && !this.heartbeatFailed;
     this.heartbeatFailed = !saved.ok;
     if (firstFailure) {
-      // biome-ignore lint/plugin: render-error allowance, area PR 7
-      this.toast(`The host heartbeat could not be saved. ${saved.error.message}`, 'warn', undefined, 'stays');
+      this.toast(`The host heartbeat could not be saved. ${failureText(saved.error)}`, 'warn', undefined, 'stays');
     }
   }
   /** Closing stops this Store counting as alive, so the next can resume its work. */
@@ -1846,21 +1834,29 @@ export class Store {
     const pending = Object.values(this.state.questions).flatMap((q) =>
       q.dealId === dealId && q.draft?.status === 'pending' && q.draft.opId ? [q.draft.opId] : []);
     const otherPc = pending.filter((id) => !this.liveRequests.has(id) && !this.state.ops[id]);
-    const now = Date.parse(this.services.clock.now());
-    // a deal not loaded here holds no questions to judge: its stored times are left as they are
-    const loaded = this.state.dealLoad[dealId] === 'loaded';
-    const seen = loaded
-      ? seenSince(this.services.local, dealId, otherPc, now)
-      : new Map(otherPc.map((id) => [id, now]));
-    const seenFor = (id: string) => Math.max(0, now - seen.get(id)!);     // a clock put back counts as no time
-    const waits = otherPc.map((id) => DRAFT_GIVE_UP_MS - seenFor(id)).filter((ms) => ms > 0);
+    const waits = this.otherPcDraftWaits(dealId, otherPc);
     const ids = pending.filter((id) => {
       if (this.liveRequests.has(id)) return true;
       const op = this.state.ops[id];
-      if (op) { const alive = op.window !== this.windowId && this.isLive(op); otherWindow ||= alive; return alive; }
-      return seenFor(id) < DRAFT_GIVE_UP_MS;
+      if (!op) return waits.has(id);
+      const alive = op.window !== this.windowId && this.isLive(op);
+      otherWindow ||= alive;
+      return alive;
     });
-    return { ids, otherWindow, ...(waits.length ? { otherPcDue: Math.min(...waits) } : {}) };
+    return { ids, otherWindow, ...(waits.size ? { otherPcDue: Math.min(...waits.values()) } : {}) };
+  }
+
+  /** #24: An unavailable first sighting is not an expired draft. Use the existing recovery timer to reread it. */
+  private otherPcDraftWaits(dealId: string, ids: string[]): Map<string, number> {
+    // a deal not loaded here holds no questions to judge: its stored times are left as they are
+    if (this.state.dealLoad[dealId] !== 'loaded') return new Map(ids.map((id) => [id, DRAFT_GIVE_UP_MS]));
+    const now = Date.parse(this.services.clock.now());
+    try {
+      return draftWaits(this.services.local, dealId, ids, now);
+    } catch (error) {
+      noted(error, 'reading the times drafts were seen');
+      return new Map(ids.map((id) => [id, STALE_MS]));
+    }
   }
   private gapsSeq = new Map<string, number>();
   /** The deal's document gaps, and with them when it was last checked and how far it has been read. Read-only; a newer
@@ -1986,8 +1982,7 @@ export class Store {
     this.recordCheckResult(dealId, r, source);
     if (!r.ok) {
       if (r.error.kind === 'unreachable') this.netDown();
-      // biome-ignore lint/plugin: render-error allowance, area PR 7
-      else this.toast(r.error.kind === 'rejected' ? r.error.message : CHECK_UNFINISHED, 'warn');
+      else this.toast(r.error.kind === 'rejected' ? failureText(r.error) : CHECK_UNFINISHED, 'warn');
       return;
     }
     showCheckSummary(this, r.value);

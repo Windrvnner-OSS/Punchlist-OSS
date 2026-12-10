@@ -48,6 +48,8 @@ outside those interfaces. The design uses no event sourcing, CQRS, or message bu
   JSON reads preserve pieces and sources. Search, prompts, workbook cells and exports project plain words.
   Memos use finding sources for footnotes. Stored pieces require schema 6, including in audit and Undo snapshots.
   History never interprets earlier citations against the current record's sources.
+- The Store leaves unreadable records unchanged and omits them from its view. It records all schema issues for
+  each quarantined record and shows an aggregate warning.
 - Status and response changes go only through `src/domain/transitions.ts`, which commands call.
   A person's changes go through commands.
   A person decides anything that resolves or closes a record, and anything that changes their own edits or reviews.
@@ -84,7 +86,11 @@ A command has:
 There is no optimistic state. The Store only applies a change once the repository accepts it. Peer notifications
 are read and applied in batches, with one state publication per batch.
 
-- Work that needs a service after the commit, such as an AI call, is an effect whose only output is a follow-up command, for example `RequestDraft` followed by `ApplyDraft`. A late result is dropped when it is planned, because it names the request it answers. A draft that can't be written yet is kept and retried, never dropped (`Store.waitReply`).
+- Work that needs a service after the commit, such as an AI call, is an effect. It may return a follow-up
+  command, for example `RequestDraft` followed by `ApplyDraft`, or finish successfully without one. An effect
+  failure is recorded without undoing the parent write. An effect ended by Stop is not a failure. A late
+  result is dropped when it is planned, because it names the request it answers. A draft that can't be
+  written yet is kept and retried, never dropped (`Store.waitReply`).
 - `undo` runs the stored inverse command as a normal operation, and is refused if the records have changed since.
 - Startup moves through stages (`session`, `deals`, `journal`, `ready`), and recovery re-enters at the stage that
   failed. Operations that a crash left pending are offered with `retry` and `discard`. `retry` waits for other
@@ -319,12 +325,16 @@ local changes. Status keeps the service error. The connection probe retries the 
 and applies it to the same Store. A newer sign-in revision still makes the app read-only while its session loads.
 An unreadable saved folder still prevents the host from starting.
 
-The local Store saves a heartbeat while it has work to recover. After acquiring the exclusive install endpoint,
-`main.ts` tells `startHost` to ignore heartbeats left before startup. Direct callers of `startHost` honor the saved
-heartbeat by default. On startup the host loads deals with pending operations, retained replies or draft
-requests that may not have received a reply. Unattended workers continue indexing, folder discovery, document refresh
-and Q&A log updates without an attached CLI. Shutdown stops intake, drains pending writes and effects, and releases
-ownership.
+The local Store saves a heartbeat while it has work to recover. After acquiring the exclusive install endpoint, `main.ts` tells `startHost` to ignore heartbeats left before
+startup. Direct callers of `startHost` honor the saved heartbeat by default. On startup the host loads deals with
+pending operations, retained replies or draft requests that may not have received a reply. If the local first-sighting times for pending drafts from another PC cannot be read,
+the Store keeps those drafts pending and uses the existing `STALE_MS` recovery timer to retry the read before
+deciding whether to give them up.
+Attachment recovery reads the saved carry queue when the Store is ready. A temporary read failure leaves the
+saved queue and newer in-memory carries intact, and the existing recovery timer retries the read. New carries
+also wait for the saved queue to load before running.
+Unattended workers continue indexing, folder discovery, document refresh and Q&A log updates without an attached CLI.
+Shutdown stops intake, drains pending writes and effects, and releases ownership.
 
 `SignIn` accepts exactly one of `status`, `key`, `sso`, or `callback`. The CLI reads keys and pasted callback URLs
 from hidden input or stdin. The host shares one token holder with the model connector across folder changes. A refused
@@ -367,8 +377,10 @@ stopped command's model calls end instead of running to their limit.
   background watchers are created under the host's stop alone (`store.detached`), so only `stop host` ends them.
   They run outside the request's sign-in wait: background work never waits for sign-in, so a refused or expired token
   fails it as the service not reached. A chat answer outlives its request under the host's stop too, but keeps its
-  caller's sign-in wait. The issues list attachment is a file write that a stop does not touch, so it is shared under
-  the host's stop alone. The Store tracks all of it through its cleanup, so the host's drain waits for it.
+  caller's sign-in wait. A disconnected caller does not wait for its conversation Stop to finish. A failed Stop
+  is recorded with its full diagnostic. The issues list attachment is a file write that a stop does not touch,
+  so it is shared under the host's stop alone. The Store tracks all of it through its cleanup, so the host's drain
+  waits for it.
 - **Order of `stop host`.** The host fires its stopping signal before it waits for replies in flight, quiesces the
   Store, drains work or drains the backend, so a command still connected ends and the drain completes.
 
