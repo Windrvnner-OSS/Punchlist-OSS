@@ -60,7 +60,8 @@ export async function describeQueue(
 /**
  * Describes one group: the documents no other PC is describing are claimed, described at once, and let go of once
  * every one has settled, described or not, so a failure never leaves this PC's claims behind. Throws the first
- * failure that stops the round (the service cannot be reached, or a description could not be kept).
+ * failure in input order that stops the round (the service cannot be reached, or a description could not be kept).
+ * Other failures are noted, except for Stop cuts, which `noted` skips.
  */
 async function describeGroup(port: DescriptionPort, dealId: string, group: string[]) {
   const at = new Map(port.records(dealId).map((r) => [r.docId, r]));

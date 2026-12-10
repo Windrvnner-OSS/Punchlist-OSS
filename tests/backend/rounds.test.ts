@@ -2,6 +2,8 @@
 // Rounds, worked out from the check log's lines alone (src/backend/rounds.ts): the state of each round, what each piece
 // still needs, the sample, who owns what, fixed finding ids and codes, and liveness by this PC's own clock.
 import { deferred } from '../fixtures/deferred';
+import { auditScale } from '../fixtures/auditScale';
+import { control } from '../../src/control';
 import { describeQueue, type DescriptionPort } from '../../src/backend/descriptionRound';
 import { installErrorNotes, type ErrorNote } from '../../src/ports/errorNotes';
 import { doc } from './reviewKit';
@@ -364,14 +366,17 @@ describe('liveness, by this PC\'s own clock', () => {
 });
 
 
-it('keeps both description failures in input order and releases claims after the last read', async () => {
-  const records = [doc(1, 'A.pdf', { summary: undefined }), doc(2, 'B.pdf', { summary: undefined }),
-    doc(3, 'C.pdf', { summary: undefined })];
+it('keeps both description failures in input order and drains the final group of 2,400 documents', async () => {
+  const records = auditScale((index) => doc(index + 1, `Document ${index + 1}.pdf`));
   const ids = records.map((record) => record.docId);
-  const pending = records.map(() => deferred<string>());
+  const group = ids.slice(-control.limits.describeAtOnce);
+  const [first, second] = group;
+  const last = group.at(-1)!;
+  const pending = new Map([first, second, last].map((id) => [id, deferred<string>()]));
   const started = deferred<void>();
   const notes: ErrorNote[] = [];
   const events: string[] = [];
+  const settled: string[] = [];
   const port: DescriptionPort = {
     records: () => records,
     shared: () => true,
@@ -379,9 +384,8 @@ it('keeps both description failures in input order and releases claims after the
     claim: async () => {},
     release: async () => { events.push('release'); },
     send: async (_deal, id) => {
-      const index = ids.indexOf(id);
-      if (index === 2) started.resolve();
-      return pending[index].promise;
+      if (id === last) started.resolve();
+      return pending.get(id)?.promise ?? id;
     },
     review: async () => ({ summary: 'read', keywords: [] }),
     describe: (_deal, id) => { events.push(id); },
@@ -391,15 +395,21 @@ it('keeps both description failures in input order and releases claims after the
   };
   installErrorNotes((note) => notes.push(note));
   try {
-    const run = describeQueue(port, 'd1', [...ids], (id) => events.push(`settled ${id}`));
+    const run = describeQueue(port, 'd1', [...ids], (id) => {
+      settled.push(id);
+      if (group.includes(id)) events.push(`settled ${id}`);
+    });
     await started.promise;
-    pending[1].reject(new Error('later input failed first'));
-    pending[0].reject(new Error('first input failed last'));
+    pending.get(second)!.reject(new Error('later input failed first'));
+    pending.get(first)!.reject(new Error('first input failed last'));
     await new Promise<void>((resolve) => setImmediate(resolve));
-    expect(events).toEqual([]);
-    pending[2].resolve('file-c');
+    const settledBeforeLastRead = [...settled];
+    const eventsBeforeLastRead = events.length;
+    pending.get(last)!.resolve(last);
     await run;
-    expect(events).toEqual([ids[2], 'release', ...ids.map((id) => `settled ${id}`)]);
+    expect(settledBeforeLastRead).toEqual(ids.slice(0, -group.length));
+    expect(events.slice(eventsBeforeLastRead)).toEqual([last, 'release', ...group.map((id) => `settled ${id}`)]);
+    expect(settled).toEqual(ids);
     expect(notes.map((note) => note.text)).toEqual(['later input failed first', 'first input failed last']);
   } finally {
     installErrorNotes(undefined);

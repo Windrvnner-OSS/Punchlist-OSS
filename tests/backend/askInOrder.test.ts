@@ -194,6 +194,29 @@ describe('askInOrder', () => {
     }
   });
 
+  it('does not note a Stop cut from a secondary ask', async () => {
+    const gate = createGate({ max: () => 2 });
+    const asks = [hand(), hand()];
+    const started = deferred<void>();
+    const notes: ErrorNote[] = [];
+    const primary = new Error('first ask failed');
+    installErrorNotes((note) => notes.push(note));
+    try {
+      const run = askInOrder([0, 1], (part) => {
+        if (part === 1) started.resolve();
+        return asks[part].done;
+      }, async () => {}, gate);
+      const outcome = expect(run).rejects.toBe(primary);
+      await started.promise;
+      asks[0].fail(primary);
+      asks[1].fail(Object.assign(new Error('second ask stopped'), { stopCut: true }));
+      await outcome;
+      expect(notes).toEqual([]);
+    } finally {
+      installErrorNotes(undefined);
+    }
+  });
+
   it('places nothing after a failed part, as asking one at a time would not have asked them', async () => {
     const gate = createGate({ max: () => 3 });
     const asks = Array.from({ length: 3 }, hand);

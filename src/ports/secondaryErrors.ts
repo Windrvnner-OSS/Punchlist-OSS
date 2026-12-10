@@ -1,6 +1,6 @@
 import { noted } from './errorNotes';
 
-/** Keep the failures that did not become the fan-in's primary error. */
+/** Note the other failures in the fan-in. Stop cuts are skipped by `noted`. */
 export function noteSecondary(errors: readonly unknown[], what: string): void {
   for (const error of errors) noted(error, what);
 }
