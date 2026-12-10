@@ -137,7 +137,13 @@ interface Candidates {
 /** Every readable draft remains a report candidate and sees the other drafts' prior results (#1802). */
 export function reportCandidates(all: DocRecord[], c: Candidates, links: readonly LinkRead[] = []) {
   const candidates = all.filter((record) => !c.blacklines.has(record.docId));
-  const docs = candidates.filter(({ docId }) => !c.shut.has(docId) && !c.pending?.has(docId));
+  const docs: DocRecord[] = [];
+  const deferred: string[] = [];
+  for (const record of candidates) {
+    if (c.shut.has(record.docId)) continue;
+    if (c.pending?.has(record.docId)) deferred.push(record.docId);
+    else docs.push(record);
+  }
   const grouped = families(candidates.map((record) => draftOf(record, c.where(record))), links)
     .map((family) => visibleFamily(family, c.shut)).filter((family) => family.drafts.length > 1);
   const familyOf = new Map(grouped.flatMap((family) => family.drafts.map(({ docId }) => [docId, family] as const)));
@@ -146,7 +152,7 @@ export function reportCandidates(all: DocRecord[], c: Candidates, links: readonl
     const ids = family.drafts.map(({ docId }) => docId);
     for (const id of ids) earlier.set(id, ids.filter((other) => other !== id));
   }
-  return { docs, earlier, familyOf };
+  return { docs, deferred, earlier, familyOf };
 }
 
 /** what running sweeps in the background needs */

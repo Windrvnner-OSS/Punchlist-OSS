@@ -373,23 +373,28 @@ describe('which way a log is written', () => {
 describe.skipIf(!has)('updating a log where it is', () => {
   const setup = () => { const folder = tmp(); fs.mkdirSync(path.join(folder, 'Old versions')); fs.copyFileSync(counterpartyLog({ table: true }), path.join(folder, 'Lender A Q&A.xlsx')); return { folder, logs: nodeQaLogs({ convert: lo, now: () => new Date(2026, 10, 15, 16, 12) }) }; };
   const steps = [{ kind: 'cell' as const, row: 4, col: 2, value: 'Fabrikam' }];
-  it('reads the file as it is, writes into it in place, archives the version it replaced, and checks the new file reads as meant', async () => {
-    const { folder, logs } = setup(); const at = { folder, file: 'Lender A Q&A.xlsx' }; const before = fs.readFileSync(path.join(folder, at.file));
-    const t = await logs.read(at, { sheet: 'Lender Q&A', headerRow: 3 }); if (!t.ok) throw new Error(t.error.message);
-    expect(await logs.stamp(at)).toEqual({ ok: true, value: t.value.stamp });
-    const r = await logs.save({ ...at, sheet: 'Lender Q&A', steps, stamp: t.value.stamp });
-    expect(r).toEqual({ ok: true, value: {
-      status: 'written', archive: 'Lender A Q&A 2026-11-15 1612.xlsx',
-      stamp: sha256(fs.readFileSync(path.join(folder, at.file))),
+  it('updates a log in place and archives the original bytes without using Old versions', async () => {
+    const { folder, logs } = setup();
+    const at = { folder, file: 'Lender A Q&A.xlsx' };
+    const logPath = path.join(folder, at.file);
+    const originalBytes = fs.readFileSync(logPath);
+    const archiveName = 'Lender A Q&A 2026-11-15 1612.xlsx';
+    const sheet = 'Lender Q&A';
+    const opened = await logs.read(at, { sheet, headerRow: 3 });
+    if (!opened.ok) throw new Error(opened.error.message);
+    const { stamp } = opened.value;
+    expect(await logs.stamp(at)).toEqual({ ok: true, value: stamp });
+
+    const request = { ...at, sheet, steps, stamp };
+    expect(await logs.save(request)).toEqual({ ok: true, value: {
+      status: 'written', archive: archiveName, stamp: sha256(fs.readFileSync(logPath)),
     } });
-    expect(fs.readdirSync(folder).sort()).toEqual(['01. Archive', 'Lender A Q&A.xlsx', 'Old versions']);
     expect(fs.readdirSync(path.join(folder, 'Old versions'))).toEqual([]);
-    const archived = path.join(folder, '01. Archive', 'Lender A Q&A 2026-11-15 1612.xlsx');
-    expect(fs.readFileSync(archived)).toEqual(before);
-    const [log] = await lo.sheets!(path.join(folder, at.file));
+    expect(fs.readdirSync(folder).sort()).toEqual(['01. Archive', at.file, 'Old versions']);
+    expect(fs.readFileSync(path.join(folder, '01. Archive', archiveName))).toEqual(originalBytes);
+    const [log] = await lo.sheets!(logPath);
     expect(log.grid[4]).toEqual(['2', 'Who is the EPC contractor?', 'Fabrikam', 'Open']);
-    // a save from what was read before someone else's save writes nothing
-    expect(await logs.save({ ...at, sheet: 'Lender Q&A', steps, stamp: t.value.stamp })).toEqual({ ok: true, value: { status: 'later' } });
+    expect(await logs.save(request)).toEqual({ ok: true, value: { status: 'later' } });
   }, 60_000);
   // #1107: a CSV cell is written exactly as given, so what the next update reads back is not a change
   it('writes a CSV log\'s cells exactly as given and reads them back as unchanged', async () => {

@@ -17,7 +17,8 @@ import { affectedAs, affectsShown, checkLines, deal, doc, itemsIn, OK, val } fro
 import { shownIn, subjectIn } from './relationReadFixture';
 
 const isRelation = (prompt: string) => prompt.startsWith('Judge document relations.');
-const none = { same: [], comparison: null, reason: 'Distinct documents.' };
+const independent = { same: [], reason: 'Distinct documents.' };
+const none = { ...independent, comparison: null };
 
 it('fences undescribed candidate evidence after the background description', async () => {
   const subject = doc(1, 'A.pdf');
@@ -50,6 +51,7 @@ it('keeps a negative relation read after the arrival description without describ
   });
   await deal(fixture.repo);
   val(await fixture.ai.firstPass('d1'));
+  await fixture.ai.settled();
   recs.d1.push(doc(2, 'B.pdf'));
   val(await fixture.ai.firstPass('d1'));
   await fixture.ai.described('d1');
@@ -78,7 +80,7 @@ it.each(['input', 'output'])('fits all 500 candidates under the %s budget in sta
   const subject = doc(1, 'Subject.pdf', { summary: 'Comparison.' });
   const evidence = 'Complete candidate evidence. '.repeat(limit === 'input' ? 50 : 1);
   const peers = Array.from({ length: 500 }, (_, index) =>
-    doc(index + 2, `Evidence ${index}.pdf`, { summary: evidence }));
+    doc(index + 2, `Evidence ${index}.pdf`, { summary: evidence, relations: independent }));
   const recs = { d1: [subject, ...peers] };
   const output = limit === 'output' ? 1_000 : control.limits.outputTokens;
   const fixture = setup((call, index) => {
@@ -162,7 +164,7 @@ it('does not commit a partial replacement when a later batch fails', async () =>
 it('discards a candidate that leaves before the reply commits', async () => {
   const subject = doc(1, 'Subject.pdf', { summary: 'Draft' });
   const peer = doc(2, 'Peer.pdf');
-  const kept = doc(3, 'Kept.pdf');
+  const kept = doc(3, 'Kept.pdf', { relations: independent });
   const recs = { d1: [subject, peer, kept] };
   const fixture = setup(() => {
     recs.d1 = [subject, kept];
@@ -176,7 +178,7 @@ it('discards a candidate that leaves before the reply commits', async () => {
 
 it('does not dispatch evidence that becomes shut after the first batch', async () => {
   const subject = doc(1, 'Subject.pdf', { summary: 'Read' });
-  const first = doc(2, 'A.pdf', { summary: 'First batch.' });
+  const first = doc(2, 'A.pdf', { summary: 'First batch.', relations: independent });
   const later = doc(3, 'B.pdf', { summary: 'Metadata before closure. '.repeat(50_000) });
   const recs = { d1: [subject, first, later] };
   const fixture = setup((call) => {
@@ -225,7 +227,7 @@ it('keeps an outage pending for the next eligible run without charging a failed 
 
 it('splits a provider refusal into smaller batches without losing a candidate', async () => {
   const subject = doc(1, 'Subject.pdf', { summary: 'Agreement' });
-  const peers = [doc(2, 'A.pdf'), doc(3, 'B.pdf')];
+  const peers = [doc(2, 'A.pdf', { relations: independent }), doc(3, 'B.pdf', { relations: independent })];
   const recs = { d1: [subject, ...peers] };
   const fixture = setup((call) => {
     const same = shownIn(call.prompt);

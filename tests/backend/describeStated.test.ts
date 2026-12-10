@@ -17,10 +17,11 @@ const settled = (call: Parameters<typeof itemsIn>[0]) => ({
   items: itemsIn(call).map((item) => ({ id: item.tag, ...OK(call) })),
 });
 
-function room() {
+function room(unreadDrafts = 1) {
   const families = Array.from({ length: 120 }, (_, index) => [1, 2].map((draft) => {
     const name = `Credit Agreement ${index} v${draft}.pdf`;
-    return doc(2 * index + draft, name, { rel: `Finance/Facility ${index}/${name}` });
+    const relations = 2 * index + draft > unreadDrafts ? { same: [], reason: 'Already checked' } : undefined;
+    return doc(2 * index + draft, name, { rel: `Finance/Facility ${index}/${name}`, relations });
   }));
   const unrelated = Array.from({ length: 1_760 }, (_, index) =>
     doc(1_000 + index, `Customer contract territory ${index}.pdf`, { summary: 'Customer contract.' }));
@@ -79,6 +80,7 @@ it('does the same through the batched description path', async () => {
   });
   await deal(fixture.repo);
   val(await fixture.ai.firstPass('d1'));
+  await fixture.ai.settled();
   const arrival = doc(4_000, 'Amendment Notice.pdf');
   recs.d1.push(arrival);
   val(await fixture.ai.firstPass('d1'));
@@ -107,7 +109,7 @@ it.each(['Execution Version', 'Final'])(
 );
 
 it('queues the unread drafts of a listed family', async () => {
-  const recs = room();
+  const recs = room(2);
   const listed = 'vdr/Finance/Facility 0/2026-01-14';
   const paths = ['2026-01-14', '2026-02-14'];
   const name = 'Credit Agreement.pdf';

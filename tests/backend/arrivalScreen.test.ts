@@ -34,6 +34,7 @@ async function settledDeal(more: Parameters<typeof setup>[2] = {}, count = 3) {
   const s = setup(settled, recs, { checklist: () => LIST, describes: true, ...more });
   await deal(s.repo);
   val(await s.ai.firstPass('d1'));
+  await s.ai.settled();
   return { s, recs };
 }
 

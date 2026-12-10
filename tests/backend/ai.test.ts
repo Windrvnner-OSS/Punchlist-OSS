@@ -1936,8 +1936,10 @@ describe('what a document is', () => {
   it.each(['check', 'chat search'] as const)('describes only documents read in a %s', async (workflow) => {
     const target = bare(FA, 'subordination');
     const room = () => ({
-      d1: [{ ...target }, ...Array.from({ length: 119 }, (_, index) =>
-        doc(1000 + index, `Credit Agreement ${index + 1}.pdf`)), ...searchRoomFiller(480)],
+      d1: [{ ...target }, ...[
+        ...Array.from({ length: 119 }, (_, index) => doc(1000 + index, `Credit Agreement ${index + 1}.pdf`)),
+        ...searchRoomFiller(480),
+      ].map((record) => ({ ...record, relations: { same: [], reason: 'Already checked' } }))],
     });
     const reply = () => ({ text: 'ok', sources: [] });
     let descriptionsBeforeRead: number | undefined;
@@ -2432,7 +2434,8 @@ describe('the first pass', () => {
   });
 
   it('reports the cost of descriptions of documents read by the check agent as one run', async () => {
-    const standIn = setup((call) => ({ items: itemsIn(call).map((item) => ({ id: item.tag, ...OK(call) })) }), BARE(), {
+    const recs = { d1: [bare(FA), bare(TS)] };
+    const standIn = setup((call) => ({ items: itemsIn(call).map((item) => ({ id: item.tag, ...OK(call) })) }), recs, {
       describes: true,
       checklist: () => ({ broad: [LIST.broad[0]], product: [], sector: [] }),
       agent: (call) => isFirstTurn(call)

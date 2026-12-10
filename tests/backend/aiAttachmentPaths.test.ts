@@ -212,6 +212,7 @@ describe('when something changes', () => {
     });
     await deal(s.repo);
     val(await s.ai.firstPass('d1'));
+    await s.ai.settled();
     const rec = doc(52, 'Side letter.pdf', { folder: ATTACHED, rel: 'd1/arrivals-install/letter.pdf' });
     recs.d1.push(rec);
     val(await s.ai.firstPass('d1'));

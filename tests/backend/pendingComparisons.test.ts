@@ -62,6 +62,31 @@ it('describes a pending PDF and retries its exhausted relation on a following ru
   }
 });
 
+it('discovers an unread advisor report without checklist items or findings', async () => {
+  const subject = doc(12, 'Engineering review.pdf');
+  const recs = { d1: [subject] };
+  const fixture = setup(() => ({ same: [], comparison: null, reason: 'Independent report' }),
+    recs, { describes: true, relate: true, describe: () => ({ summary: 'Independent engineering advisor report' }) });
+  const sorted: string[] = [];
+  fixture.svc.reports = ({ prompt }) => {
+    sorted.push(prompt);
+    return JSON.stringify({ reports: [], unsure: [] });
+  };
+  try {
+    await deal(fixture.repo);
+    expect(val(await fixture.repo.list('item', 'd1'))).toEqual([]);
+    expect(val(await fixture.repo.list('finding', 'd1'))).toEqual([]);
+    for (let sweep = 0; sweep < 3; sweep++) {
+      val(await fixture.ai.firstPass('d1'));
+      await fixture.ai.settled();
+    }
+    expect(recs.d1[0].summary).toBe('Independent engineering advisor report');
+    expect(sorted.some((prompt) => prompt.includes(subject.docId))).toBe(true);
+  } finally {
+    await fixture.ai.close();
+  }
+});
+
 it('lets a PDF support a draft on its own and reschedules reports after relation exhaustion', async () => {
   const subject = doc(12, 'Engineering review.pdf', { summary: 'Engineering review' });
   const recs = { d1: [subject] };

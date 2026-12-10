@@ -1221,30 +1221,35 @@ fs.writeFileSync(path.join(user, 'punchlist-done.txt'), output === '-' ? 'ok' : 
   it("says every draft's folder and clues without inferring dates or choosing a current draft", async () => {
     const root = tmp();
     const vdr = path.join(root, 'vdr');
-    const draftsInRoom = [
-      { bytes: pdf('first draft'), folder: 'Drafts/2026-03-01' },
-      { bytes: pdf('middle draft'), folder: 'Drafts/03-20-2026' },
-      { bytes: pdf('newest draft'), folder: 'Drafts/2026-04-15' },
+    const versions = [
+      { file: pdf('initial terms'), folder: 'Drafts/2026-03-01' },
+      { file: pdf('revised terms'), folder: 'Drafts/03-20-2026' },
+      { file: pdf('further revisions'), folder: 'Drafts/2026-04-15' },
     ];
-    for (const { bytes, folder } of draftsInRoom) put(vdr, `${folder}/Agreement.pdf`, bytes);
+    for (const { file, folder } of versions) put(vdr, `${folder}/Agreement.pdf`, file);
     put(vdr, 'Other.pdf', FA);
     const reader = pc(root, 'office');
     await indexAll(reader, vdr);
-    const ids = draftsInRoom.map(({ bytes }) => idOf(bytes));
+    const ids = versions.map(({ file }) => idOf(file));
     for (const docId of ids) {
-      reader.docs.describe('d1', docId, { summary: 'Supply agreement draft', keywords: [] });
-      reader.docs.relate('d1', docId, { same: ids.filter((other) => other !== docId), reason: 'Same agreement' });
+      reader.docs.describe('d1', docId, { summary: 'Draft of the supply agreement', keywords: [] });
+      const same = ids.filter((otherId) => otherId !== docId);
+      reader.docs.relate('d1', docId, { same, reason: 'Revisions of one supply agreement' });
     }
     const drafts = val(await reader.docs.drafts('d1', ids[0]));
     expect(drafts).toHaveLength(3);
-    for (const { bytes, folder } of draftsInRoom) {
-      expect(drafts).toContainEqual(expect.objectContaining({
-        docId: idOf(bytes), folder: `vdr/${folder}`, current: false, date: null,
+    for (const { file, folder } of versions) {
+      const roomFolder = `vdr/${folder}`;
+      const draft = drafts.find(({ docId }) => docId === idOf(file));
+      expect(draft).toMatchObject({
+        folder: roomFolder,
+        date: null,
+        current: false,
         clues: expect.arrayContaining([
           { kind: 'File name', text: 'Agreement.pdf' },
-          { kind: 'Folder', text: `vdr/${folder}` },
+          { kind: 'Folder', text: roomFolder },
         ]),
-      }));
+      });
     }
     expect(val(await reader.docs.drafts('d1', idOf(FA)))).toEqual([]);
   });

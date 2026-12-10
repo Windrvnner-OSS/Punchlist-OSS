@@ -1612,9 +1612,11 @@ export function nodeAi(o: AiOptions) {
     }
     const room = searchRoom(dealId, all);
     const { pairs, pending } = kindsForRoom(dealId, room);
-    const { docs, earlier, familyOf } = reportCandidates(
+    const { docs, deferred, earlier, familyOf } = reportCandidates(
       all, { where: roomPath, shut, blacklines: pairs, pending }, room.links ?? [],
     );
+    // A PDF deferred under #434 will not reach the normal read path that queues its description.
+    if (deferred.length) describeSoon(dealId, deferred);
     const records = new Map(all.map((record) => [record.docId, record]));
     const m = await models();
     await sweepReports({
