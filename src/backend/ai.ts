@@ -83,7 +83,7 @@ import { preparedImpact, presentDescriptionIds } from './presentArrivals';
 import { acceptChecklistSources, memoWithPresentSources, presentCitations } from './presentCitations';
 import {
   affectedResponses, agentGlanceOutcome, checklistRow, earlierResponses, recordVerdict, responseLook,
-  deletedFindingItem, learnedFindingState, raisedView, judgeAffectedResponses, unmoored, verifyOrNull,
+  checklistFindingHistory, raisedView, judgeAffectedResponses, unmoored, verifyOrNull,
   type FindingData, type Heard, type Raised,
 } from './presentChecks';
 import { folderEvidenceInventory, rankableEvidence, selectEvidence, type EvidenceDocuments } from './evidenceSelection';
@@ -3937,29 +3937,7 @@ export function nodeAi(o: AiOptions) {
       if (l.result !== 'gap' && (l.docs ?? []).some((id) => !current.has(id))) return 'gone';   // a document going cannot fill a gap, but it can undo what was satisfied
       return null;
     };
-    /**
-     * The findings each checklist item has raised, and what a new problem from that item does. A finding is matched
-     * by the item it was raised on (`itemId`), never by its title: the model words a title differently from run to run, and
-     * two different problems can be worded alike.
-     *   open (or in two versions): it is the same finding, and the item's line names it;
-     *   closed only: a person settled that one; a new problem is a new finding, which names the earlier one;
-     *   deleted: a person said it is not a finding, so that item does not raise one again.
-     * Another item's problem is always its own finding, however it is worded.
-     */
-    const taken = new Map<string, { id: string; state: 'open' | 'closed' }>(); const deleted = new Set<string>();
-    const rank = { open: 2, closed: 1 } as const;
-    const know = (item: unknown, id: string, state: 'open' | 'closed') => { if (typeof item !== 'string' || !item) return; const had = taken.get(item); if (!had || rank[state] > rank[had.state]) taken.set(item, { id, state }); };
-    const learn = (findings: typeof findingsRows, tombstones: typeof tombstoneRows) => {
-      for (const { envelope, conflict } of findings) {
-        const data = envelope.data as { id: string; itemId?: string; status?: string };
-        know(data.itemId, data.id, learnedFindingState(data.status, conflict?.length));
-      }
-      for (const { envelope } of tombstones) {
-        const item = deletedFindingItem(envelope.data);
-        if (item !== undefined) deleted.add(item);
-      }
-    };
-    learn(findingsRows, tombstoneRows);
+    const { taken, deleted, know, learn } = checklistFindingHistory(findingsRows, tombstoneRows);
     const written: string[] = [];
     const readFor = new Map<string, Set<string>>(); const needOf = new Map<string, string>();
     const trailOf = new Map<string, Trail>(); // Each item's search trail in this check.

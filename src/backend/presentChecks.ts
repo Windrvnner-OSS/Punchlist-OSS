@@ -212,12 +212,38 @@ export function raisedView({ id, rev, title, body, sources, status }: FindingDat
     id, rev, title, body: body ?? [], sources: sources ?? [], ...(status === 'closed' ? { closed: true } : {}),
   };
 }
-export function learnedFindingState(status: string | undefined, conflicts: number | undefined) {
+function learnedFindingState(status: string | undefined, conflicts: number | undefined) {
   return (status ?? 'open') === 'open' || conflicts ? 'open' : 'closed';
 }
 
-export function deletedFindingItem(data: unknown) {
+function deletedFindingItem(data: unknown) {
   const { kind, snapshot } = data as { kind?: string; snapshot?: { itemId?: unknown } };
   if ((kind ?? 'finding') !== 'finding') return undefined;
   return typeof snapshot?.itemId === 'string' ? snapshot.itemId : undefined;
+}
+
+type FindingHistoryRow = { envelope: { data: unknown }; conflict?: readonly unknown[] };
+
+/** Match findings to their checklist item, never their title. Open or conflicted findings take precedence. */
+export function checklistFindingHistory(findings: FindingHistoryRow[], tombstones: FindingHistoryRow[]) {
+  const taken = new Map<string, { id: string; state: 'open' | 'closed' }>();
+  const deleted = new Set<string>();
+  const rank = { open: 2, closed: 1 } as const;
+  const know = (item: unknown, id: string, state: 'open' | 'closed') => {
+    if (typeof item !== 'string' || !item) return;
+    const had = taken.get(item);
+    if (!had || rank[state] > rank[had.state]) taken.set(item, { id, state });
+  };
+  const learn = (findings: FindingHistoryRow[], tombstones: FindingHistoryRow[]) => {
+    for (const { envelope, conflict } of findings) {
+      const data = envelope.data as { id: string; itemId?: string; status?: string };
+      know(data.itemId, data.id, learnedFindingState(data.status, conflict?.length));
+    }
+    for (const { envelope } of tombstones) {
+      const item = deletedFindingItem(envelope.data);
+      if (item !== undefined) deleted.add(item);
+    }
+  };
+  learn(findings, tombstones);
+  return { taken, deleted, know, learn };
 }
