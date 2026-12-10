@@ -147,3 +147,23 @@ it('does not carry an uncited owned source lost between units', async () => {
     await check.ai.close();
   }
 });
+
+it('rechecks the uncited read at acceptance', async () => {
+  const check = orderedPlacement(3, 'acceptance');
+  const [lead, survivor, suffix] = check.records;
+  try {
+    await deal(check.repo);
+    val(await check.ai.checkAll({ dealId: 'd1', deep: true }));
+    expect(check.asks).toEqual([[owner.id, peer.id], [owner.id, peer.id]]);
+    const lines = checkLines(check.shared);
+    const lost = lines.filter(({ item }) => item === owner.id).at(-1);
+    expect(lost).toMatchObject({ result: 'unsettled', why: leadLoss });
+    expect(lost?.docs).not.toContain(lead.docId);
+    expect(lost?.where).toBeUndefined();
+    expect(lines.filter(({ item }) => item === peer.id).at(-1)).toMatchObject({
+      result: 'ok', docs: [survivor.docId, suffix.docId],
+    });
+  } finally {
+    await check.ai.close();
+  }
+});

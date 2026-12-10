@@ -4113,6 +4113,7 @@ export function nodeAi(o: AiOptions) {
         (part, using, earlier) => settleReplies(part, using, true, own, policy, earlier), policy.requireComplete)
         : await settleReplies(pooled, docs, true, own, policy);
       if (policy.requireComplete) await acceptOwn(own, seen);
+      if (policy.attempt.onReplyLoss === 'withhold') await recheckFootprint(seen);
       return foldChecklistReplies(pooled, seen, (it, reply) => settleReply(it, reply, last), extra);
     };
     const wideOwn = (it: ChecklistItem, own: ChosenRecords) => isWideOwn(it, own, width);
