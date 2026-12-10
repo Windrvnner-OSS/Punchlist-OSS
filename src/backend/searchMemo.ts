@@ -6,17 +6,25 @@ import { fold, searchTerms, tokens } from '../domain/words';
 import type { Sent } from './agent';
 import type { DocRecord } from './documents';
 import { applyFamilyLinks, type LinkRead } from './familyLinks';
-import { automaticFamilies, type Draft } from './families';
-import { ATTACHED, roomPath, shownPath } from './roomPath';
+import { draftOf } from './families';
+import { ATTACHED, shownPath } from './roomPath';
 import { shortNamesIn } from './shortNames';
 
 type PathInputs = Pick<DocRecord, 'docId' | 'folder' | 'rel' | 'name'>;
 type Place = Pick<PathInputs, 'folder' | 'rel'>;
-type Snapshot = (PathInputs & { copies: Place[] })[];
+type Snapshot = (PathInputs & { copies: Place[]; evidence: string })[];
+
+// Journal records and their nested proposals can change in place.
+function familyEvidence(record: DocRecord): string {
+  const { relations, stated, properties, times, copies } = record;
+  return JSON.stringify([relations, stated, properties, times, copies?.map((copy) => copy.times)]);
+}
 
 export function snapshotOf(records: DocRecord[]): Snapshot {
-  return records.map(({ docId, folder, rel, name, copies }) => ({
-    docId, folder, rel, name, copies: (copies ?? []).map(({ folder, rel }) => ({ folder, rel })),
+  return records.map((record) => ({
+    docId: record.docId, folder: record.folder, rel: record.rel, name: record.name,
+    copies: (record.copies ?? []).map(({ folder, rel }) => ({ folder, rel })),
+    evidence: familyEvidence(record),
   }));
 }
 
@@ -30,7 +38,8 @@ export function sameSnapshot(previous: Snapshot, records: DocRecord[]): boolean 
     const copies = record.copies;
     return saved.docId === record.docId && saved.name === record.name && samePlace(saved, record)
       && saved.copies.length === (copies?.length ?? 0)
-      && saved.copies.every((copy, position) => samePlace(copy, copies![position]));
+      && saved.copies.every((copy, position) => samePlace(copy, copies![position]))
+      && saved.evidence === familyEvidence(record);
   });
 }
 
@@ -86,57 +95,29 @@ export function describedWords(
   });
 }
 
-type KindLink = { id: string; rev: number; inConflict: boolean; read?: LinkRead };
-type DraftLink = KindLink & Pick<LinkRead['link'], 'docId' | 'mode' | 'family' | 'current'>;
+type KindLink = LinkRead['link'] & { inConflict: boolean; read?: LinkRead };
 
 export function kindLinks(reads: LinkRead[]): KindLink[] {
-  return reads.map(kindLink);
-}
-
-function kindLink(read: LinkRead): KindLink {
-  const { link, inConflict } = read;
-  const frozen = Object.isFrozen(read) && Object.isFrozen(link);
-  return { id: link.id, rev: link.rev, inConflict, read: frozen ? read : undefined };
-}
-
-function sameKindLink(saved: KindLink, read: LinkRead): boolean {
-  if (saved.read === read) return true;
-  const { link, inConflict } = read;
-  return saved.id === link.id && saved.rev === link.rev && saved.inConflict === inConflict;
+  return reads.map((read) => {
+    const { link, inConflict } = read;
+    const frozen = Object.isFrozen(read) && Object.isFrozen(link);
+    return { ...link, inConflict, read: frozen ? read : undefined };
+  });
 }
 
 export function sameKindLinks(saved: KindLink[], links: LinkRead[]): boolean {
-  return saved.length === links.length && saved.every((entry, index) => sameKindLink(entry, links[index]));
-}
-
-function sameDraftLinks(saved: DraftLink[], links: LinkRead[]): boolean {
   return saved.length === links.length && saved.every((entry, index) => {
     const read = links[index];
     if (entry.read === read) return true;
-    const { docId, mode, family, current } = read.link;
-    return sameKindLink(entry, read) && entry.docId === docId && entry.mode === mode
-      && entry.family === family && entry.current === current;
+    const { id, rev, docId, mode, family, current } = read.link;
+    return entry.id === id && entry.rev === rev && entry.inConflict === read.inConflict
+      && entry.docId === docId && entry.mode === mode && entry.family === family && entry.current === current;
   });
 }
 
-type GoneDraft = Pick<Draft, 'docId' | 'path'>;
-
-function draftPath(record: DocRecord): GoneDraft {
-  return { docId: record.docId, path: roomPath(record) };
-}
-
-function sameGone(saved: GoneDraft[], gone: DocRecord[]): boolean {
-  return saved.length === gone.length && saved.every(({ docId, path }, index) => {
-    const record = gone[index];
-    return docId === record.docId && path === roomPath(record);
-  });
-}
-
-// Grouping reads the live snapshot (docId, folder, rel, name), gone docId and path,
-// and the links' docId, mode, family, current, id, rev and inConflict.
 function draftsMemo() {
   type Entry = {
-    snapshot: Snapshot; gone: GoneDraft[]; links: DraftLink[]; value: ReturnType<typeof applyFamilyLinks>;
+    snapshot: Snapshot; gone: Snapshot; links: KindLink[]; value: ReturnType<typeof applyFamilyLinks>;
   };
   // Search passes the deal's full snapshot (kept by identity). A tree lists only the documents this PC has sighted,
   // plus gone drafts, so it keeps its own entry and compares its records by value; neither evicts the other.
@@ -145,12 +126,15 @@ function draftsMemo() {
     const slot = snapshot ? 'search' : 'tree';
     const saved = entries.get(slot);
     const sameRecords = saved && (snapshot ? saved.snapshot === snapshot : sameSnapshot(saved.snapshot, records));
-    if (sameRecords && sameGone(saved.gone, gone) && sameDraftLinks(saved.links, links)) return saved.value;
-    const gonePaths = gone.map(draftPath);
-    const drafts = [...records.map(draftPath), ...gonePaths.map((draft) => ({ ...draft, gone: true }))];
-    const value = applyFamilyLinks(automaticFamilies(drafts), drafts, links);
-    const inputs = links.map((read) => ({ ...read.link, ...kindLink(read) }));
-    entries.set(slot, { snapshot: snapshot ?? snapshotOf(records), gone: gonePaths, links: inputs, value });
+    if (sameRecords && sameSnapshot(saved.gone, gone) && sameKindLinks(saved.links, links)) return saved.value;
+    const drafts = [
+      ...records.map((record) => draftOf(record)),
+      ...gone.map((record) => draftOf(record, undefined, true)),
+    ];
+    const value = applyFamilyLinks(drafts, links);
+    entries.set(slot, {
+      snapshot: snapshot ?? snapshotOf(records), gone: snapshotOf(gone), links: kindLinks(links), value,
+    });
     return value;
   };
 }

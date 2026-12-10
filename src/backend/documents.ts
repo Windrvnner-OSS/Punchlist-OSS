@@ -1730,7 +1730,7 @@ export function nodeDocuments(o: DocumentsOptions) {
     }),
     families: safe(async (dealId) => {
       const { families, problems, byId } = familyRecords(dealId);
-      const closed = closedFamilyDrafts(dealId, families.flatMap(({ drafts }) => drafts.map(({ docId }) => docId)));
+      const closed = closedFamilyDrafts(dealId, [...byId.keys()]);
       const view = { closed, room: roomOf(dealId), placeOf: keptPlaceOf(dealId) };
       return ok({ families: familyListing(families, byId, view), problems });
     }),

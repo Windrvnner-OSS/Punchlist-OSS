@@ -1,6 +1,6 @@
 import type { FamilyLink } from '../domain/familyLink';
 import type { FamilyLinkProblem } from '../ports';
-import { type Draft, type Family, familyDraft, type FamilyDraft } from './families';
+import { automaticFamilies, type Draft, type Family, familyDraft, type FamilyDraft, familyName } from './families';
 
 export interface LinkRead { link: FamilyLink; inConflict: boolean }
 export type LinkProblem = FamilyLinkProblem;
@@ -25,7 +25,7 @@ function chooseCurrent(family: Family, selectedDocId: string | null): Family {
   const drafts = family.drafts.map((draft) => ({
     ...draft, current: draft.docId === selectedDocId && !draft.gone,
   }));
-  return { ...family, drafts, selectedDocId, chosen: drafts.some(({ current }) => current) };
+  return { ...family, name: familyName(drafts), drafts, selectedDocId, chosen: drafts.some(({ current }) => current) };
 }
 
 function selectedDrafts(
@@ -46,7 +46,7 @@ function competingSelections(selected: string[], problems: LinkProblem[]): boole
 
 /** #1801: Valid explicit families take their members from the automatic groups. */
 function linkedFamilies(
-  docs: readonly Draft[], autoDrafts: ReadonlyMap<string, FamilyDraft>,
+  docs: readonly Draft[],
   links: ReadonlyMap<string, FamilyLink>, problems: LinkProblem[],
 ): Family[] {
   const groups = new Map<string, FamilyDraft[]>();
@@ -54,22 +54,19 @@ function linkedFamilies(
     const link = links.get(doc.docId);
     if (link?.mode !== 'linked' || link.family === null) continue;
     const drafts = groups.get(link.family) ?? [];
-    drafts.push(autoDrafts.get(doc.docId) ?? familyDraft(doc));
+    drafts.push(familyDraft(doc));
     groups.set(link.family, drafts);
   }
   const families: Family[] = [];
-  for (const drafts of groups.values()) {
+  for (const [key, drafts] of groups) {
     const selected = selectedDrafts(drafts, links, 'linked');
     if (competingSelections(selected, problems) || !isFamily(drafts)) continue;
-    const first = { name: '', drafts, linked: true, chosen: false, selectedDocId: null };
-    const family = chooseCurrent(first, selected[0] ?? null);
-    family.name = family.drafts.find(({ current }) => current)?.name ?? drafts.map(({ name }) => name).join(' / ');
-    families.push(family);
+    const family = { key, name: familyName(drafts), drafts, linked: true, chosen: false, selectedDocId: null };
+    families.push(chooseCurrent(family, selected[0] ?? null));
   }
   return families;
 }
 
-/** #1801: Alone and successfully linked documents leave their automatic groups. */
 // A stable order for paging: name, then the smallest document id when names tie. It orders families, not drafts.
 function byNameThenSmallestDocId(a: Family, b: Family): number {
   if (a.name !== b.name) return a.name < b.name ? -1 : 1;
@@ -80,20 +77,17 @@ function smallestDocId(family: Family): string {
   return family.drafts.map(({ docId }) => docId).reduce((low, id) => (id < low ? id : low));
 }
 
-export function applyFamilyLinks(auto: readonly Family[], docs: readonly Draft[], reads: readonly LinkRead[]) {
+export function applyFamilyLinks(docs: readonly Draft[], reads: readonly LinkRead[]) {
   const problems: LinkProblem[] = [];
   const links = usableLinks(reads, problems);
-  const autoDrafts = new Map(auto.flatMap(({ drafts }) => drafts.map((draft) => [draft.docId, draft] as const)));
-  const linked = linkedFamilies(docs, autoDrafts, links, problems);
+  const linked = linkedFamilies(docs, links, problems);
   const moved = new Set(linked.flatMap(({ drafts }) => drafts.map(({ docId }) => docId)));
-  const automatic: Family[] = [];
-  for (const family of auto) {
-    const drafts = family.drafts.filter(({ docId }) => !moved.has(docId) && links.get(docId)?.mode !== 'alone');
-    const selected = selectedDrafts(drafts, links, 'auto');
-    const competing = competingSelections(selected, problems);
-    if (!isFamily(drafts)) continue;
-    automatic.push(chooseCurrent({ ...family, drafts }, competing ? null : selected[0] ?? null));
-  }
+  // #1801: Remove both directions of each incident edge before grouping the remaining drafts.
+  const remaining = docs.filter(({ docId }) => !moved.has(docId) && links.get(docId)?.mode !== 'alone');
+  const automatic = automaticFamilies(remaining).map((family) => {
+    const selected = selectedDrafts(family.drafts, links, 'auto');
+    return chooseCurrent(family, competingSelections(selected, problems) ? null : selected[0] ?? null);
+  });
   const families = [...automatic, ...linked].sort(byNameThenSmallestDocId);
   return { families, problems };
 }

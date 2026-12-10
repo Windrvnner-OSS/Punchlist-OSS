@@ -42,7 +42,16 @@ const documents = [
   { docId: 'duplicate_a', folder: 'Diligence', name: 'Same.pdf' },
   { docId: 'duplicate_b', folder: 'Diligence', name: 'Same.pdf' },
 ];
-const drafts = documents.map(({ docId, folder, name }) => ({ docId, path: `${folder}/${name}` }));
+const drafts = documents.map(({ docId, folder, name }, index) => {
+  const draftIndex = index - 1_820;
+  const first = draftIndex - draftIndex % 3;
+  const same = Array.from({ length: 3 }, (_, offset) => first + offset)
+    .filter((other) => other !== draftIndex).map((other) => `draft_${other}`);
+  return {
+    docId, path: `${folder}/${name}`,
+    ...(draftIndex >= 0 && draftIndex < 360 ? { relations: { same, reason: 'Revision' } } : {}),
+  };
+});
 const automatic = automaticFamilies(drafts);
 const background = Array.from({ length: 150 }, (_, index) => alone(numbered(index)));
 
@@ -77,7 +86,7 @@ function familyServices(store: Store, omit?: string) {
     families: async (dealId: string) => {
       const listed = resultValue(await store.services.repo.list(kind, dealId));
       const links = listed.map((entry) => ({ link: entry.envelope.data as FamilyLink, inConflict: !!entry.conflict }));
-      const { families, problems } = applyFamilyLinks(omit ? automaticFamilies(here) : automatic, here, links);
+      const { families, problems } = applyFamilyLinks(here, links);
       return ok({
         families: families.map(({ linked, name, drafts }) => ({
           name,
@@ -147,9 +156,9 @@ it('UnlinkDocuments takes a document out of an automatic family and Undo puts it
   const { store, dealId } = await setup(auto('draft_0', true));
   const result = resultValue(await run(store, 'UnlinkDocuments', dealId, 'draft_0'));
   expectLink(store, dealId, alone('draft_0'));
-  const families = familyServices(store).families;
-  expect(resultValue(await families(dealId)).families.find(({ name }) => name === 'agreement 0')?.drafts)
-    .toMatchObject([{ docId: 'draft_1' }, { docId: 'draft_2' }]);
+  const families = resultValue(await familyServices(store).families(dealId)).families;
+  const remaining = families.find(({ name }) => name === 'Agreement 0 v2.docx / Agreement 0 v3.docx');
+  expect(remaining?.drafts).toMatchObject([{ docId: 'draft_1' }, { docId: 'draft_2' }]);
   resultValue(await store.undo(result.opId));
   expectLink(store, dealId, auto('draft_0', true));
 });
@@ -270,7 +279,7 @@ it('LinkDocuments keeps the chosen current draft of an automatic family when its
 it('LinkDocuments refuses documents from two automatic families and names both', async () => {
   const { store, dealId } = await setup();
   expect(refusal(await run(store, 'LinkDocuments', dealId, 'draft_0', 'draft_4'))).toMatchObject({
-    kind: 'rejected', message: expect.stringMatching(/agreement 0.*agreement 1.*Unlink/),
+    kind: 'rejected', message: expect.stringMatching(/Agreement 0 v1.*Agreement 1 v1.*Unlink/),
   });
 });
 

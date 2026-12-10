@@ -245,10 +245,12 @@ export const recs = () => {
     name: rel.split('/').pop()!,
     rel,
   });
+  const first = extra(1, '06 Reports/IE/2025-01-10/Independent Engineer Report.pdf');
+  const second = extra(2, '06 Reports/IE/2025-03-02/Independent Engineer Report.pdf');
   return [
     ...base,
-    extra(1, '06 Reports/IE/2025-01-10/Independent Engineer Report.pdf'),
-    extra(2, '06 Reports/IE/2025-03-02/Independent Engineer Report.pdf'),
+    { ...first, relations: { same: [second.docId], reason: 'Revision' } },
+    second,
     extra(3, '06 Reports/IE/2025-03-02/Independent Engineer Report (blackline).pdf'),
     extra(4, '05 Financing/Precedents/Project Coho Independent Engineer Report.pdf'),
   ];

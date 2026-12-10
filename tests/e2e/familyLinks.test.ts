@@ -36,13 +36,16 @@ function record(folder: string, rel: string, indexed: boolean): DocRecord {
   const hash = hashBytes(bytes);
   return {
     docId: docIdFor(hash), hash, folder, rel, name, size: bytes.length, pages: 1,
-    ...(indexed ? { summary: name, keywords: [] } : {}),
+    ...(indexed ? { summary: name, keywords: [], relations: { same: [], reason: 'Independent record' } } : {}),
   };
 }
 
 function fixtures(folder: string) {
   const families = Array.from({ length: 120 }, (_, index) => [1, 2].map((version) =>
     record(folder, `Collateral/Parcel ${index}/Facility ${index} v${version}.pdf`, true))).flat();
+  for (let index = 0; index < families.length; index += 2) {
+    families[index].relations = { same: [families[index + 1].docId], reason: 'Revision' };
+  }
   const independent = Array.from({ length: 1_760 }, (_, index) =>
     record(folder, `Index/Parcel ${index}.pdf`, true));
   return {
@@ -57,6 +60,9 @@ function mockModel(listings: string[]) {
     if (isDescribeAsk(call)) {
       const reading = call.prompt.includes(changed) ? { version: { page: 1, quote: stated } } : {};
       return JSON.stringify({ summary: 'Facility terms.', keywords: ['facility'], ...reading });
+    }
+    if (call.prompt.startsWith('Judge document relations.')) {
+      return JSON.stringify({ same: [], comparison: null, reason: 'Independent agreement' });
     }
     if (!isAgentAsk(call)) return '{}';
     if (/^This is turn 1 of at most /m.test(call.prompt)) {
@@ -138,7 +144,8 @@ it(task, async () => {
     const linked = await link();
     const page = await run('ListFamilies', {});
     expect(page.total).toBe(121);
-    expect(page.families).toContainEqual(expect.objectContaining({ mode: 'linked' }));
+    const linkedPage = await run('ListFamilies', { document: second.docId });
+    expect(linkedPage.families).toContainEqual(expect.objectContaining({ mode: 'linked' }));
     // Opening Focus queues these drafts even if they were not on the ListFamilies page.
     expect(focused(await listing())).toHaveLength(2);
     await until('the focused draft to be described', async () => {

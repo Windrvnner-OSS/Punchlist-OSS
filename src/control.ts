@@ -79,7 +79,7 @@ const words = (value: string[], note: string, min: number, max: number, also?: (
 });
 /**
  * single words too ordinary to stand for a thing in the synonyms library (they may sit inside a phrase). 'licence' here
- * and in instrumentWords is the UK spelling on purpose: other parties' documents use it, and they must still match.
+ * is the UK spelling, retained alongside 'license' for matching.
  */
 const ORDINARY = ['consent', 'letter', 'policy', 'model', 'case', 'rights', 'security', 'charge', 'approval', 'memorandum', 'account', 'sheet', 'agreement', 'contract', 'report', 'lease', 'permit', 'license', 'licence', 'certificate', 'opinion', 'insurance', 'notice', 'schedule'];
 /**
@@ -689,24 +689,6 @@ page pages www http https com`.split(/\s+/),
       ['insurance due diligence report', 'insurance report'],
     ], 'The synonyms and abbreviations library: each group names one thing. ' +
       'Unless search.builtInSynonyms is off, a search expands abbreviations to their long forms.', ORDINARY, AMBIGUOUS),
-    relationWords: words(['schedule', 'sch', 'sched', 'exhibit', 'exh', 'ex', 'annex', 'annexure', 'appendix', 'app', 'attachment', 'att', 'amendment', 'amend', 'amdt', 'supplement', 'supp',
-      'supplemental indenture', 'side letter', 'joinder', 'waiver', 'novation', 'addendum', 'rider', 'change order', 'co', 'pco', 'variation order', 'variation', 'vo', 'signature page',
-      'omnibus amendment', 'waiver and amendment', 'deed of amendment', 'deed of variation', 'amendment agreement', 'amendment and restatement agreement', 'supplemental agreement',
-      'supplemental deed', 'deed of novation', 'novation agreement', 'joinder agreement'],
-      'Words that name a part of an agreement or a change to it (lower case, singular), ' +
-      'used to tell agreement names from related document names in draft grouping.', 1, 200),
-    instrumentWords: words(['agreement', 'contract', 'lease', 'deed', 'guarantee', 'guaranty', 'policy', 'permit', 'license', 'licence', 'bond', 'opinion', 'easement', 'mortgage', 'indenture',
-      'debenture', 'charge', 'note', 'fee letter', 'letter of credit', 'confirmation', 'certificate of incorporation', 'certificate of formation', 'estoppel', 'consent', 'notice to proceed'],
-      'Words that name an instrument (lower case, singular), used to distinguish instrument titles ' +
-      'from periodic record titles in draft grouping.', 1, 200),
-    seriesWords: words(['report', 'minutes', 'log', 'statement', 'accounts', 'invoice', 'notice of borrowing', 'borrowing request', 'drawdown request', 'request for information', 'rfi', 'letter',
-      'correspondence', 'return', 'certificate of insurance', 'newsletter', 'update', 'sheet', 'photo', 'photograph', 'drawing'],
-      'Kinds of periodic or running records (lower case, singular), used to identify report titles ' +
-      'in draft grouping.', 1, 200),
-    partWords: words(['phase', 'parcel', 'tract', 'lot', 'unit', 'site', 'block', 'wtg', 'turbine', 'holdco', 'project', 'plant', 'investor', 'title', 'register', 'account', 'pad', 'building',
-      'area', 'zone', 'trade', 'landowner', 'lender', 'bank', 'spv'],
-      'Words after which a number names a part (lower case), used to keep labels such as Parcel 12 and WTG 07 ' +
-      'with their reports in draft grouping.', 1, 200),
   },
   colors: {
     neutral: color('#606469', 'Base hue and chroma for the deal memo’s paper and neutral ink.'),

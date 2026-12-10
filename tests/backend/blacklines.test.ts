@@ -99,7 +99,7 @@ describe('blacklines', () => {
   });
   it('leaves the family fallback unclear when a same-name undated sibling remains plausible', () => {
     const docs = [
-      doc('march', 'Drafts/2026-03-01/PPA.docx'),
+      doc('march', 'Drafts/2026-03-01/PPA.docx', { relations: { same: ['april'], reason: 'Revision' } }),
       doc('april', 'Drafts/2026-04-15/PPA.docx'),
       doc('b', 'Legal/PPA blackline.pdf'),
     ];
@@ -109,7 +109,11 @@ describe('blacklines', () => {
   });
   it('leaves the clean draft unclear when it matches two families', () => {
     const m = cleanDrafts([
-      doc('b3', 'Legal/Lease (redline).pdf'), doc('l1', 'One/Drafts/2026-01-01/Lease.pdf'), doc('l2', 'One/Drafts/2026-02-01/Lease.pdf'), doc('l3', 'Two/Drafts/2026-01-01/Lease.pdf'), doc('l4', 'Two/Drafts/2026-02-01/Lease.pdf'),
+      doc('b3', 'Legal/Lease (redline).pdf'),
+      doc('l1', 'One/Drafts/2026-01-01/Lease.pdf', { relations: { same: ['l2'], reason: 'Revision' } }),
+      doc('l2', 'One/Drafts/2026-02-01/Lease.pdf'),
+      doc('l3', 'Two/Drafts/2026-01-01/Lease.pdf', { relations: { same: ['l4'], reason: 'Revision' } }),
+      doc('l4', 'Two/Drafts/2026-02-01/Lease.pdf'),
     ]);
     expect(Object.fromEntries(m)).toEqual({ b3: null });
   });
@@ -122,8 +126,11 @@ describe('blacklines', () => {
         mode: 'auto', family: null, current: true },
     });
     const docs = [
-      doc('b3', 'Legal/Lease redline.pdf'), doc('l1', 'One/Lease v1.pdf'), doc('l2', 'One/Lease v2.pdf'),
-      doc('l3', 'Two/Lease v1.pdf'), doc('l4', 'Two/Lease v2.pdf'),
+      doc('b3', 'Legal/Lease redline.pdf'),
+      doc('l1', 'One/Lease v1.pdf', { relations: { same: ['l2'], reason: 'Revision' } }),
+      doc('l2', 'One/Lease v2.pdf'),
+      doc('l3', 'Two/Lease v1.pdf', { relations: { same: ['l4'], reason: 'Revision' } }),
+      doc('l4', 'Two/Lease v2.pdf'),
     ];
     expect(cleanDrafts(docs).get('b3')).toBeNull();
     expect(cleanDrafts(docs, [chosen('l2')]).get('b3')).toBeNull();

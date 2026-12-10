@@ -6,7 +6,8 @@
  * Its clean draft is an exact match or a person’s choice in a matching family.
  * If more than one file would do, the clean draft is unclear. With no match, the blackline stands alone.
  */
-import { automaticFamilies, families, familyDraft, versionOf, type Family } from './families';
+import { draftOf, families, familyDraft, type Family } from './families';
+import type { Draft } from './families';
 import type { LinkRead } from './familyLinks';
 import { roomPath } from './roomPath';
 import { indexWords } from './words';
@@ -49,6 +50,7 @@ export interface BlacklineDoc {
   name: string;
   folder: string;
   rel: string;
+  relations?: Draft['relations'];
   /** the other places the same file is in */
   copies?: { folder: string; rel: string; name?: string }[];
 }
@@ -68,15 +70,14 @@ function byName(docs: BlacklineDoc[]): Map<string, BlacklineDoc[]> {
 }
 
 /**
- * A family answers to its own name, its drafts' names, and the name each draft's automatic family had, so that linking
- * versioned drafts keeps the base name a blackline is matched by (#1802).
+ * The existing comparison matcher also checks versioned drafts' base names (#1802).
  */
-function byFamilyName(groups: Family[], automaticName: Map<string, string>): Map<string, Set<Family>> {
+function byFamilyName(groups: Family[]): Map<string, Set<Family>> {
   const names = new Map<string, Set<Family>>();
   for (const family of groups) {
-    const paths = [family.name, ...family.drafts.flatMap(({ name, docId }) => {
-      const automatic = automaticName.get(docId);
-      return automatic ? [name, automatic] : [name];
+    const paths = [family.name, ...family.drafts.flatMap(({ name }) => {
+      const version = versionOf(name);
+      return version ? [name, version.base] : [name];
     })];
     for (const path of paths) {
       const key = base(path);
@@ -118,7 +119,7 @@ function chooseClean(
     return clean;
   }
   if (nearby.length > 1 && onlyNearby) {
-    const drafts = nearby.map((doc) => familyDraft({ docId: doc.docId, path: roomPath(doc) }));
+    const drafts = nearby.map((doc) => familyDraft(draftOf(doc)));
     candidates.set(line.docId, [{
       name: nearby.map(({ name }) => name).join(' / '), drafts, linked: false, chosen: false, selectedDocId: null,
     }]);
@@ -143,10 +144,8 @@ export function cleanDrafts(
   if (!lines.length) return pairs;
   const clean = docs.filter((doc) => !isBlackline(doc));
   const names = byName(clean);
-  const drafts = clean.map((doc) => ({ docId: doc.docId, path: roomPath(doc) }));
-  const automaticName = new Map(automaticFamilies(drafts).flatMap((family) =>
-    family.drafts.map(({ docId }) => [docId, family.name] as const)));
-  const groups = byFamilyName(families(drafts, links), automaticName);
+  const drafts = clean.map((doc) => draftOf(doc));
+  const groups = byFamilyName(families(drafts, links));
   const dirs = new Map<BlacklineDoc, string>();
   const dir = (doc: BlacklineDoc) => {
     if (!dirs.has(doc)) dirs.set(doc, roomPath(doc).split('/').slice(0, -1).join('/'));
@@ -180,6 +179,33 @@ const STATUS = new RegExp(
   '(?:^|\\s)(?:executed|black ?lines?|blacklined|red ?lines?|redlined|comparison|compared|marked up|markup)'
     + '(?=\\s|$)', 'g',
 );
+/** An explicit version mark in a file name, such as v3, v.3, v3.1, version 3, draft 3, rev 3 or Rev A. */
+const MARK_START = /(?:^|[\s_(\[-])/;
+const MARK_NUMBERED = /(v|ver|version|draft|rev|revision)\.?[\s_-]?(\d+(?:\.\d+)*)/;
+const MARK_LETTERED = /(rev|revision)\.?[\s_-]?([A-Z])/;
+const MARK_END = /(?=$|[\s_)\].-])/;
+const MARK = new RegExp(
+  `${MARK_START.source}(?:${MARK_NUMBERED.source}|${MARK_LETTERED.source})${MARK_END.source}`,
+);
+/**
+ * The base name with its last explicit version mark removed, or null when it has none.
+ */
+function versionOf(name: string): { base: string } | null {
+  const stem = name.replace(/\.[a-z0-9]{1,5}$/i, '');
+  const pattern = new RegExp(MARK.source, 'gi');
+  let mark: RegExpExecArray | undefined;
+  for (let match = pattern.exec(stem); match; match = pattern.exec(stem)) {
+    pattern.lastIndex = match.index + 1;
+    // A revision letter must be uppercase. Three or more leading digits can be a model number or a year.
+    if ((match[4] && !/^[A-Z]$/.test(match[4])) || (match[2] && match[2].split('.')[0].length > 2)) continue;
+    mark = match;
+  }
+  if (!mark) return null;
+  const base = `${stem.slice(0, mark.index)} ${stem.slice(mark.index + mark[0].length)}`
+    .replace(/[\s_()[\].-]+/g, ' ').trim().toLowerCase();
+  return base ? { base } : null;
+}
+
 /** a draft's name as compared with another draft's: no extension, version mark, date, status word or bracket
  * character (the words inside stay) */
 const draftKey = (name: string) => {
@@ -206,7 +232,7 @@ export function againstOf(docs: BlacklineDoc[], pairs: Pairs, links: readonly Li
   const out = new Map<string, Against>(); if (!pairs.size) return out;
   const byId = new Map(docs.map((d) => [d.docId, d]));
   const own = docs.filter((d) => !pairs.has(d.docId));
-  const fams = families(own.map((d) => ({ docId: d.docId, path: roomPath(d) })), links);
+  const fams = families(own.map((doc) => draftOf(doc)), links);
   const famOf = new Map<string, string[]>(); for (const f of fams) for (const x of f.drafts) famOf.set(x.docId, f.drafts.map((y) => y.docId));
   /** this deal's documents that are not blacklines, by their folded name, so an original is looked up once */
   const byBase = new Map<string, BlacklineDoc[]>(); for (const d of docs) if (!pairs.has(d.docId)) { const k = base(d.name); const l = byBase.get(k) ?? []; l.push(d); byBase.set(k, l); }

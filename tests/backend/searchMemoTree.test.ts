@@ -44,8 +44,10 @@ function deepFreeze<T>(value: T): T {
 }
 
 function room() {
+  const first = doc('one', 'SPA v1.pdf');
+  first.relations = { same: ['two'], reason: 'Revision' };
   return {
-    dealId, records: [doc('one', 'SPA v1.pdf'), doc('two', 'SPA v2.pdf')],
+    dealId, records: [first, doc('two', 'SPA v2.pdf')],
     gone: [] as DocRecord[], links: [link()], shut: new Map<string, string>(),
     clean: new Map<string, string | null | false>(), where: roomPath, rank: (_not: Set<string>): DocRecord[] => [],
   };
@@ -290,4 +292,34 @@ it('builds the nodeAi tree from sighted drafts and reuses that grouping on a sec
   expect(await listing(cached)).toEqual(first);
   expect(build).not.toHaveBeenCalled();
   expect(await listing(fresh)).toEqual(first);
+});
+
+it.each([false, true])('invalidates both grouping slots for in-place relation and date edits (gone: %s)', (gone) => {
+  const input = room();
+  const search = searchMemo();
+  const record = input.records[0];
+  record.relations = { same: ['two'], reason: 'Earlier text' };
+  record.stated = { date: { page: 1, quote: 'January 2026' } };
+  record.times = { office: { modified: 1 } };
+  if (gone) input.gone.push(input.records.shift()!);
+  const tree = () => search.groupedFamilies(dealId, input.records, input.links, input.gone);
+  const live = () => {
+    const snapshot = search.fullSnapshot(dealId, input.records);
+    return search.groupedFamilies(dealId, input.records, input.links, input.gone, snapshot);
+  };
+  const edits = [
+    () => { record.relations!.reason = 'Later text'; },
+    () => { record.stated!.date!.quote = 'February 2026'; },
+    () => { record.times!.office.modified = 2; },
+    () => { record.relations!.comparison = { revised: 'two', original: null }; },
+    () => { record.relations!.comparison!.original = 'another'; },
+    () => { record.relations!.same.splice(0); },
+  ];
+  for (const edit of edits) {
+    const beforeTree = tree();
+    const beforeLive = live();
+    edit();
+    expect.soft(tree()).not.toBe(beforeTree);
+    expect.soft(live()).not.toBe(beforeLive);
+  }
 });

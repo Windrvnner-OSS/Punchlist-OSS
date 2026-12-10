@@ -15,8 +15,10 @@ const doc = (docId: string, rel: string): BlacklineDoc => ({
 const dated = (folder: string, date: string, id: string) => ({ docId: id, path: `${folder}/${date}/PPA.docx` });
 
 describe('no rule reads words in a file or folder name', () => {
-  it('a folder called Precedents is an ordinary folder: its dated drafts form a family', () => {
-    const fams = families([dated('Precedents', '2026-03-01', 'a'), dated('Precedents', '2026-04-15', 'b')]);
+  it('groups related drafts regardless of the folder name', () => {
+    const first = dated('Precedents', '2026-03-01', 'a');
+    const second = dated('Precedents', '2026-04-15', 'b');
+    const fams = families([{ ...first, relations: { same: ['b'], reason: 'Revision' } }, second]);
     expect(fams.map((f) => f.drafts.map((d) => d.docId).sort())).toEqual([['a', 'b']]);
   });
   it('a document in a Precedents folder is a clean draft and no blackline is told apart by it', () => {

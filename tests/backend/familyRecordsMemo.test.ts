@@ -3,6 +3,7 @@ import { beforeEach, expect, it, vi } from 'vitest';
 import { type DocLine, nodeDocuments } from '../../src/backend/documents';
 import type { LinkRead } from '../../src/backend/familyLinks';
 import { automaticFamilies } from '../../src/backend/families';
+import { familyDraftRefs, familyListing } from '../../src/backend/familyClues';
 import { StandInService } from '../../src/backend/service';
 import { StoreKeeper } from '../../src/backend/storeKeeper';
 import { Mem } from '../adapters/memRepo';
@@ -18,7 +19,10 @@ beforeEach(() => {
 });
 
 const folder = '/Room';
-const first = { docId: 'one', folder, name: 'SPA v1.pdf', rel: 'SPA v1.pdf', hash: 'first', size: 1 };
+const first = {
+  docId: 'one', folder, name: 'SPA v1.pdf', rel: 'SPA v1.pdf', hash: 'first', size: 1,
+  relations: { same: ['two'], reason: 'Revision' },
+};
 const second = { docId: 'two', folder, name: 'SPA v2.pdf', rel: 'SPA v2.pdf', hash: 'second', size: 1 };
 
 function fixture(linksNow?: (dealId: string) => LinkRead[] | null) {
@@ -132,6 +136,7 @@ it('regroups when an attached document is renamed', () => {
   const attached = (docId: string, name: string) =>
     ({ docId, folder: ATTACHED, name, rel: `${docId}.pdf` }) as DocRecord;
   const records = [attached('a1', 'Side Letter v1.pdf'), attached('a2', 'Side Letter v2.pdf')];
+  records[0].relations = { same: ['a2'], reason: 'Revision' };
   const paths = (list: DocRecord[]) => grouping.groupedFamilies('d1', list, [], []).families
     .flatMap(({ drafts }) => drafts.map(({ path }) => path));
   const before = paths(records);
@@ -151,4 +156,43 @@ it('regroups when a gone document keeps its name but its recorded place changes'
   append('d1', { ...second, rel: 'Moved/SPA v2.pdf', left: { folder, rel: 'Moved/SPA v2.pdf' } });
   const after = await read(docs, 'd1');
   expect(after).toEqual(await read(service(), 'd1'));
+});
+
+it('refreshes a listed relation reason when only the reason changes', async () => {
+  const { append, service } = fixture();
+  const docs = service();
+  const reason = (text: string) => ({ kind: 'Draft relation', text });
+  const relate = (text: string) => append('d1', {
+    docId: first.docId, relations: { same: [second.docId], reason: text },
+  });
+  relate('Same party and scope');
+  const before = await read(docs, 'd1');
+  expect(before.families.families[0].drafts[0].clues).toContainEqual(reason('Same party and scope'));
+  relate('Same party, scope, and asset');
+  const after = await read(docs, 'd1');
+  expect(after.families.families[0].drafts[0].clues).toContainEqual(reason('Same party, scope, and asset'));
+  expect(after.families.families[0].drafts[0].clues).not.toContainEqual(reason('Same party and scope'));
+});
+
+it('withholds a rationale when a non-family candidate is closed', () => {
+  const firstRecord = { ...first, relations: { same: ['two'], reason: 'Both revise the terms in the closed file' } };
+  const closedRecord = { ...second, docId: 'closed', stated: { date: { page: 1, quote: 'Restricted date' } } };
+  const records = [firstRecord, second, closedRecord];
+  const grouped = searchMemo().groupedFamilies('deal', records, []);
+  const byId = new Map(records.map((record) => [record.docId, record]));
+  const reason = { kind: 'Draft relation', text: firstRecord.relations.reason };
+  const listing = (closed: ReadonlyMap<string, string>) =>
+    familyListing(grouped.families, byId, { closed, room: 'Attachments', placeOf: () => undefined });
+  const closed = new Map([['closed', 'Restricted']]);
+  expect(listing(closed)[0].drafts[0].clues).not.toContainEqual(reason);
+  expect(listing(new Map())[0].drafts[0].clues).toContainEqual(reason);
+});
+
+it('omits a closed draft’s stated date', () => {
+  const firstRecord = { ...first, stated: { date: { page: 1, quote: 'Restricted date' } } };
+  const records = [firstRecord, second];
+  const grouped = searchMemo().groupedFamilies('deal', records, []);
+  const byId = new Map(records.map((record) => [record.docId, record]));
+  const closed = new Map([['one', 'Restricted']]);
+  expect(familyDraftRefs(grouped.families[0], byId, { closed, room: 'Attachments' })[0].date).toBeNull();
 });

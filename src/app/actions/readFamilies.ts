@@ -30,7 +30,7 @@ async function knownDrafts(store: Store, dealId: string, family: DraftFamily) {
   return ok([]);
 }
 
-/** Each draft of the families with its date (read from its folder's name, if any) and its folder in the data room. */
+/** Each draft of the families with its stated date, when available and its folder in the data room. */
 async function datedFamilies(store: Store, dealId: string, families: DraftFamily[]) {
   const dated = [];
   for (const family of families) {

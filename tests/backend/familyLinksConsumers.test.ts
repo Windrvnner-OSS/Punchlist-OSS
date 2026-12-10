@@ -70,6 +70,7 @@ it('keeps a family’s drafts together in the read order without ranking them', 
   const old = shown(4, 'Drafts/2026-02-01', name);
   const revised = shown(5, 'Drafts/2026-03-01', name);
   const newest = shown(6, 'Drafts/2026-04-01', name);
+  old.relations = { same: [revised.docId, newest.docId], reason: 'Revision' };
   const guarantee = shown(7, 'Other', 'EPC guarantee.pdf');
   const fixture = searching(() => ({ text: 'OK', sources: [] }), 'EPC contract guarantee',
     { d1: [newest, revised, guarantee, old, ...baseRoom()] }, { width: 4, linksNow: backgroundLinks });
@@ -89,6 +90,7 @@ const ambiguousBlacklineTest = 'reads a blackline on its own when its name match
 it(ambiguousBlacklineTest, async () => {
   const left = shown(8, 'Drafts/2026-02-01', first.name);
   const right = shown(9, 'Drafts/2026-03-01', first.name);
+  right.relations = { same: [left.docId], reason: 'Revision' };
   right.stated = { version: { page: 1, quote: 'Execution Version' } };
   const fixture = searching(() => ({ text: 'OK', sources: [] }), 'Facility Agreement blackline',
     { d1: [comparison, left, right, ...baseRoom()] }, { width: 1, linksNow: backgroundLinks });
@@ -103,6 +105,7 @@ it(ambiguousBlacklineTest, async () => {
 it('accepts an ambiguous blackline candidate handle as a follow-up read', async () => {
   const left = shown(8, 'Drafts/2026-02-01', first.name);
   const right = shown(9, 'Drafts/2026-03-01', first.name);
+  right.relations = { same: [left.docId], reason: 'Revision' };
   const answer = { text: 'OK', sources: [] };
   const fixture = chat(() => answer, { d1: [comparison, left, right, ...baseRoom()] }, {
     linksNow: backgroundLinks,
@@ -119,6 +122,7 @@ it('accepts an ambiguous blackline candidate handle as a follow-up read', async 
 it('reads every draft of a report family and passes the other drafts’ earlier results', async () => {
   const name = 'Independent Engineer Report.pdf';
   const drafts = [1, 2, 3].map((month) => shown(9 + month, `Reports/2026-0${month}-01`, name));
+  drafts[0].relations = { same: [drafts[1].docId, drafts[2].docId], reason: 'Revision' };
   const all = [...drafts, ...baseRoom()];
   const candidates = reportCandidates(all, { where: roomPath, shut: new Map(), blacklines: new Map() });
   expect(candidates.docs.map(({ docId }) => docId)).toEqual(all.map(({ docId }) => docId));
@@ -274,6 +278,7 @@ it('keeps closed draft names out of an ambiguous blackline’s family clues', as
 it('uses the person’s choice when both names of a versus comparison belong to an automatic family', () => {
   const previous = shown(19, 'Legal', 'Facility Agreement v1.pdf');
   const selected = shown(20, 'Legal', 'Facility Agreement v2.pdf');
+  selected.relations = { same: [previous.docId], reason: 'Revision' };
   const line = shown(21, 'Legal', 'Facility Agreement v1 vs Facility Agreement v2.pdf');
   const choice = linked(selected.docId, '', true);
   const links = [...backgroundLinks(), { ...choice, link: { ...choice.link, mode: 'auto' as const, family: null } }];
@@ -450,3 +455,24 @@ it.each([{ copy: false }, { copy: true }])(closedDraftTest,
       await backend.close();
     }
   });
+
+it('rebuilds document kinds after an existing relation changes in place', async () => {
+  const previous = shown(30, 'Legal', 'Facility Agreement v1.pdf');
+  const revised = shown(31, 'Legal', 'Facility Agreement v2.pdf');
+  const line = shown(32, 'Legal', 'Facility Agreement v1 vs Facility Agreement v2.pdf');
+  revised.relations = { same: [], reason: 'Independent' };
+  const selected = linked(revised.docId, '', true);
+  const choice = { ...selected, link: { ...selected.link, mode: 'auto' as const, family: null } };
+  const records = [previous, revised, line, ...baseRoom()];
+  const { ai, turns } = chat(() => ({ text: 'OK', sources: [] }), { d1: records }, {
+    linksNow: () => [choice], turn: () => ({ text: 'OK', sources: [] }),
+  });
+  const run = () => ai.answer(ask('Read the comparison', {
+    attachments: [{ doc: line.name, docId: line.docId }],
+  }));
+  val(await run());
+  expect(sentNames(turns.at(-1)!)).not.toContain(revised.name);
+  revised.relations.same.push(previous.docId);
+  val(await run());
+  expect(sentNames(turns.at(-1)!)).toContain(revised.name);
+});

@@ -1,14 +1,18 @@
 // @vitest-environment node
 import { expect, it } from 'vitest';
-import { automaticFamilies, families, type Draft } from '../../src/backend/families';
+import { families, type Draft } from '../../src/backend/families';
 import { applyFamilyLinks, type LinkRead } from '../../src/backend/familyLinks';
 import { familyLinkId, type FamilyLink } from '../../src/domain/familyLink';
 
 const dealId = 'd_00000000000000000000000000';
 const at = '2026-01-01T00:00:00.000Z';
-const agreement = { docId: 'a', path: 'Legal/2026-01-01/SPA.pdf' };
+const agreement = {
+  docId: 'a', path: 'Legal/2026-01-01/SPA.pdf', relations: { same: ['b'], reason: 'Same terms' },
+};
 const revision = { docId: 'b', path: 'Legal/2026-02-01/SPA.pdf' };
-const arrival = { docId: 'c', path: 'Legal/2026-03-01/SPA.pdf' };
+const arrival = {
+  docId: 'c', path: 'Legal/2026-03-01/SPA.pdf', relations: { same: ['b'], reason: 'Same terms' },
+};
 const attachment = { docId: 'x', path: 'Other/Redraft.pdf' };
 
 function read(docId: string, mode: FamilyLink['mode'], family: string | null = null, current = false) {
@@ -19,6 +23,7 @@ function read(docId: string, mode: FamilyLink['mode'], family: string | null = n
 
 const roomDocs = Array.from({ length: 2000 }, (_, index) => ({
   docId: `d${index}`,
+  ...(index < 240 && index % 2 === 0 ? { relations: { same: [`d${index + 1}`], reason: 'Revision' } } : {}),
   path: index < 240
     ? `Finance/2026-0${index % 2 + 1}-01/Agreement ${Math.floor(index / 2)}.pdf`
     : `Other/Document ${index}.pdf`,
@@ -34,7 +39,7 @@ function targetFamilies(docs: Draft[], links: LinkRead[] = []) {
 
 function roomProblems(docs: Draft[], links: LinkRead[]) {
   const all = [...roomDocs, ...docs];
-  return applyFamilyLinks(automaticFamilies(all), all, [...roomLinks, ...links]).problems;
+  return applyFamilyLinks(all, [...roomLinks, ...links]).problems;
 }
 
 it('removes an alone document and dissolves a family of one', () => {
@@ -64,7 +69,7 @@ it('marks the chosen current', () => {
     ]) });
 });
 
-it('lets a new same-name draft join an auto family whose current was chosen', () => {
+it('lets a proposed draft join an auto family whose current was chosen', () => {
   const [family] = targetFamilies([agreement, revision, arrival], [read('a', 'auto', null, true)]);
   expect(family).toMatchObject({ name: 'SPA.pdf', linked: false, chosen: true, drafts: expect.arrayContaining([
     expect.objectContaining({ docId: 'a', current: true }),
@@ -100,7 +105,7 @@ it('keeps a gone chosen current unmarked and marks it again when the file return
   const [family] = targetFamilies(gone, links);
   expect(family.drafts).toContainEqual({
     docId: 'a', path: agreement.path, name: 'SPA.pdf', folder: 'Legal/2026-01-01',
-    date: '2026-01-01', gone: true, current: false,
+    date: null, gone: true, current: false,
   });
   expect(family.selectedDocId).toBe('a');
   expect(family.drafts.filter(({ current }) => current)).toEqual([]);
@@ -120,7 +125,7 @@ it('keeps a linked family with one live draft and one gone draft', () => {
   expect(restored.drafts.filter(({ current }) => current).map(({ docId }) => docId)).toEqual(['x']);
 });
 
-it('keeps the gone versions when a dated family gets a replacement at the same path', () => {
+it('keeps the gone versions when a related family gets a replacement at the same path', () => {
   const prior = { ...agreement, docId: 'prior', gone: true };
   const replacement = { ...agreement, docId: 'replacement' };
   const docs = [{ ...agreement, gone: true }, prior, replacement, revision];
@@ -134,19 +139,15 @@ it('keeps the gone versions when a dated family gets a replacement at the same p
   expect(family.drafts.some(({ current }) => current)).toBe(false);
 });
 
-it('leaves distinct paths in the same dated folder independent', () => {
-  const other = { docId: 'other', path: 'Legal/2026-01-01/spa.pdf', gone: true };
-  expect(targetFamilies([agreement, other, revision])).toEqual([]);
-});
-
-it('leaves two live versions of the same dated path independent', () => {
-  const other = { ...agreement, docId: 'other' };
-  expect(targetFamilies([agreement, other, revision])).toEqual([]);
+it('does not group files at the exact same path without a relation', () => {
+  const other = { ...revision, docId: 'other' };
+  const [family] = targetFamilies([agreement, other, revision]);
+  expect(family.drafts.map(({ docId }) => docId).sort()).toEqual(['a', 'b']);
 });
 
 it('returns a document from a dissolved linked family to its automatic family', () => {
   const [family] = targetFamilies([agreement, revision], [read('a', 'linked', 'x')]);
-  expect(family).toMatchObject({ name: 'SPA.pdf', linked: false, chosen: false });
+  expect(family).toMatchObject({ name: 'SPA.pdf / SPA.pdf', linked: false, chosen: false });
   expect(family.drafts.map(({ docId }) => docId).sort()).toEqual(['a', 'b']);
 });
 
@@ -166,7 +167,10 @@ it('groups 2,000 documents, 120 automatic families and 150 links in under a seco
 
 it('lists families with the same name in the same order whatever order the documents arrive in', () => {
   const same = Array.from({ length: 120 }, (_, index) => [
-    { docId: `s${index}a`, path: `Group ${index}/2026-01-01/SPA.pdf` },
+    {
+      docId: `s${index}a`, path: `Group ${index}/2026-01-01/SPA.pdf`,
+      relations: { same: [`s${index}b`], reason: 'Revision' },
+    },
     { docId: `s${index}b`, path: `Group ${index}/2026-02-01/SPA.pdf` },
   ]).flat();
   const forward = families(same, []).map(({ drafts }) => drafts.map(({ docId }) => docId).sort());

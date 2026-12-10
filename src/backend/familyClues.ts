@@ -1,6 +1,6 @@
 import type { DocPlace, DocRecord } from './documents';
 import type { DraftFamily, DraftRef } from '../ports';
-import type { Family, FamilyDraft } from './families';
+import { type Family, type FamilyDraft, familyName } from './families';
 import { shownFolder, shownPath } from './roomPath';
 
 interface DraftClue { kind: string; text: string }
@@ -23,7 +23,8 @@ export function visibleFamily(family: Family, hidden: { has(docId: string): bool
   const selectedDocId = drafts.some(({ docId }) => docId === family.selectedDocId) ? family.selectedDocId : null;
   return {
     ...family, drafts, selectedDocId, chosen: !!chosen,
-    name: chosen?.name ?? drafts.map(({ name }) => name).join(' / '),
+    name: familyName(drafts),
+    edges: family.edges?.filter(({ from, to }) => !hidden.has(from) && !hidden.has(to)),
   };
 }
 
@@ -73,22 +74,46 @@ export function familyBlock(
   return heading.join('\n');
 }
 
+function relationReasons(
+  family: Family, closed: ReadonlyMap<string, string>,
+): Map<string, Set<string>> {
+  const reasons = new Map<string, Set<string>>();
+  // A free-text rationale can mention any candidate, even one it did not propose as a draft.
+  if (closed.size) return reasons;
+  for (const { from, reason } of family.edges ?? []) {
+    if (!reason) continue;
+    const visible = reasons.get(from) ?? new Set<string>();
+    visible.add(reason);
+    reasons.set(from, visible);
+  }
+  return reasons;
+}
+
+function listedFamily(
+  family: Family, byId: ReadonlyMap<string, DocRecord>,
+  view: { closed: ReadonlyMap<string, string>; room: string; placeOf: (record: DocRecord) => DocPlace | undefined },
+): DraftFamily {
+  const reasons = relationReasons(family, view.closed);
+  return {
+    name: family.name, mode: family.linked ? 'linked' : 'auto',
+    drafts: family.drafts.map((draft) => {
+      const record = byId.get(draft.docId)!;
+      const clues = draftClues(draft, view.closed.has(draft.docId) ? undefined : record, view.room);
+      for (const text of reasons.get(draft.docId) ?? []) clues.push({ kind: 'Draft relation', text });
+      return {
+        docId: draft.docId, path: shownPath(view.placeOf(record) ?? record, view.room),
+        current: draft.current, gone: draft.gone, clues,
+      };
+    }),
+  };
+}
+
 /** The family listing the catalog returns: each draft with its path as the deal shows it, flags and clues (#1804). */
 export function familyListing(
   families: readonly Family[], byId: ReadonlyMap<string, DocRecord>,
   view: { closed: ReadonlyMap<string, string>; room: string; placeOf: (record: DocRecord) => DocPlace | undefined },
 ): DraftFamily[] {
-  return families.map(({ name, linked, drafts }) => ({
-    name, mode: linked ? 'linked' : 'auto',
-    drafts: drafts.map((draft) => {
-      const record = byId.get(draft.docId)!;
-      return {
-        docId: draft.docId, path: shownPath(view.placeOf(record) ?? record, view.room),
-        current: draft.current, gone: draft.gone,
-        clues: draftClues(draft, view.closed.has(draft.docId) ? undefined : record, view.room),
-      };
-    }),
-  }));
+  return families.map((family) => listedFamily(family, byId, view));
 }
 
 /** The drafts of one family as reading mode lists them (#1802). */
@@ -99,7 +124,8 @@ export function familyDraftRefs(
   return family.drafts.map((draft) => {
     const record = byId.get(draft.docId)!;
     return {
-      doc: record.name, docId: draft.docId, date: draft.date, folder: shownFolder(record, view.room),
+      doc: record.name, docId: draft.docId, folder: shownFolder(record, view.room),
+      date: view.closed.has(draft.docId) ? null : draft.date,
       current: draft.current, gone: draft.gone,
       clues: draftClues(draft, view.closed.has(draft.docId) ? undefined : record, view.room),
     };

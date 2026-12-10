@@ -67,7 +67,10 @@ it('opens only the exact path when two folders share a name under different pare
 
 it('shows every draft of a family without inferring a current draft', () => {
   const drafts = ['01', '02', '03'].map((month, i) => doc(i + 1, `Room/2025-${month}-10/SPA.docx`));
-  const out = withFamilies(drafts, families(drafts.map((d) => ({ docId: d.docId, path: d.path }))));
+  const offered = drafts.map((draft, index) => ({
+    ...draft, relations: { same: drafts.slice(index + 1).map(({ docId }) => docId), reason: 'Revision' },
+  }));
+  const out = withFamilies(drafts, families(offered));
   expect(out.map((d) => d.family?.drafts)).toEqual([3, 3, 3]);
   expect(out.every((line) => line.family?.chosen === false)).toBe(true);
   expect(out[0].family?.details.drafts.map(({ path }) => path)).toEqual(drafts.map(({ path }) => path));

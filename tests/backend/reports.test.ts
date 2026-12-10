@@ -37,10 +37,15 @@ import type { Finding } from '../../src/domain/model';
 
 describe('reported periods in the findings sweep (#432)', () => {
   const dates = ['2025-01-31', '2025-02-28'];
-  function candidates(names: string | string[], folders: string[], parent = 'Operations/Monthly Reports') {
+  function candidates(
+    names: string | string[], folders: string[], parent = 'Operations/Monthly Reports', related = false,
+  ) {
     const docs = folders.map((folder, i) => {
       const name = typeof names === 'string' ? names : names[i];
-      return { docId: String(i), hash: String(i), name, folder: 'VDR', rel: `${parent}/${folder}/${name}`, size: 1 };
+      return {
+        docId: String(i), hash: String(i), name, folder: 'VDR', rel: `${parent}/${folder}/${name}`, size: 1,
+        ...(related && i === 1 ? { relations: { same: ['0'], reason: 'Same report and period' } } : {}),
+      };
     });
     return reportCandidates(docs, { where, shut: new Set(), blacklines: new Set() });
   }
@@ -111,7 +116,7 @@ describe('reported periods in the findings sweep (#432)', () => {
   it('sweeps each period under a folder named Monthly Reports, and reads no cadence from "Reporting"', () => {
     expect(candidates('Operating Report.pdf', dates, 'Operations/Monthly Reports').docs.map((d) => d.docId))
       .toEqual(['0', '1']);
-    const grouped = candidates('Operating Report.pdf', dates, 'Operations/Monthly Reporting');
+    const grouped = candidates('Operating Report.pdf', dates, 'Operations/Monthly Reporting', true);
     expect(grouped.docs.map(({ docId }) => docId)).toEqual(['0', '1']);
     expect(grouped.earlier.get('0')).toEqual(['1']);
     expect(grouped.earlier.get('1')).toEqual(['0']);
@@ -172,7 +177,7 @@ describe('reported periods in the findings sweep (#432)', () => {
     ['Quarterly Operating Report_Q1_2025.pdf', ['2025-03-31', '2025-04-02']],
     ['Monthly Report - Project-2024 - January 2025.pdf', ['2025-01-31', '2025-02-03']],
   ])('sweeps every revision of %s', (name, folders) => {
-    const result = candidates(name, folders);
+    const result = candidates(name, folders, undefined, true);
     expect(result.docs.map((d) => d.docId)).toEqual(['0', '1']);
     expect(result.earlier.get('1')).toEqual(['0']);
   });
@@ -188,14 +193,14 @@ describe('reported periods in the findings sweep (#432)', () => {
   it('sweeps the current report when its labeled issuance date changed', () => {
     const names = ['2025-01-31', '2025-02-03']
       .map((date) => `Monthly Operating Report - January 2025 (Issued ${date}).pdf`);
-    const result = candidates(names, ['2025-01-31', '2025-02-03']);
+    const result = candidates(names, ['2025-01-31', '2025-02-03'], undefined, true);
     expect(result.docs.map((d) => d.docId)).toEqual(['0', '1']);
     expect(result.earlier.get('1')).toEqual(['0']);
   });
   it('sweeps the current report when an issuance date in brackets changed', () => {
     const folders = ['2025-01-31', '2025-02-03'];
     const names = folders.map((date) => `Monthly Operating Report - January 2025 [Issued ${date}].pdf`);
-    const result = candidates(names, folders);
+    const result = candidates(names, folders, undefined, true);
     expect(result.docs.map((d) => d.docId)).toEqual(['0', '1']);
     expect(result.earlier.get('1')).toEqual(['0']);
   });
@@ -209,37 +214,38 @@ describe('reported periods in the findings sweep (#432)', () => {
   it.each(['reviewed', 'published'])('keeps one current period when a title is also %s', (status) => {
     const names = ['April 30, 2025', 'May 1, 2025'].map((date) =>
       `Monthly Operating Report (period ending 2025-03-31 Issued ${date} ${status} May 3, 2025).pdf`);
-    const result = candidates(names, ['2025-04-30', '2025-05-01']);
+    const result = candidates(names, ['2025-04-30', '2025-05-01'], undefined, true);
     expect(result.docs.map((d) => d.docId)).toEqual(['0', '1']);
     expect(result.earlier.get('1')).toEqual(['0']);
   });
   it('sweeps one current report when only the spelling of the same period changed', () => {
     const names = ['January 2025', '2025-01'].map((period) => `Monthly Operating Report - ${period}.pdf`);
-    const result = candidates(names, ['2025-04-01', '2025-04-02']);
+    const result = candidates(names, ['2025-04-01', '2025-04-02'], undefined, true);
     expect(result.docs.map((d) => d.docId)).toEqual(['0', '1']);
     expect(result.earlier.get('1')).toEqual(['0']);
   });
   it('keeps the ordinary draft family in a folder named Monthly Archive', () => {
-    const result = candidates('Technical Due Diligence Report.pdf', dates, 'Operations/Monthly Archive');
+    const result = candidates('Technical Due Diligence Report.pdf', dates, 'Operations/Monthly Archive', true);
     expect(result.docs.map((d) => d.docId)).toEqual(['0', '1']);
     expect(result.earlier.get('1')).toEqual(['0']);
   });
   it('sweeps one current report when both labeled issue dates are in its filing month', () => {
     const folders = ['2025-01-23', '2025-01-31'];
     const names = folders.map((date) => `Monthly Operating Report (Issued ${date}).pdf`);
-    const result = candidates(names, folders);
+    const result = candidates(names, folders, undefined, true);
     expect(result.docs.map((d) => d.docId)).toEqual(['0', '1']);
     expect(result.earlier.get('1')).toEqual(['0']);
   });
   it.each(['Filed', 'Filed for Review'])('sweeps the current report with a %s date after its period', (label) => {
     const names = ['2025-01-31', '2025-02-03']
       .map((date) => `Monthly Operating Report for January 2025 ${label} - ${date}.pdf`);
-    const result = candidates(names, ['2025-01-31', '2025-02-03']);
+    const result = candidates(names, ['2025-01-31', '2025-02-03'], undefined, true);
     expect(result.docs.map((d) => d.docId)).toEqual(['0', '1']);
     expect(result.earlier.get('1')).toEqual(['0']);
   });
   it('sweeps the current January revision along with February and March', () => {
-    const result = candidates('Monthly Report.pdf', ['2025-01-10', '2025-01-25', '2025-02-18', '2025-03-15']);
+    const folders = ['2025-01-10', '2025-01-25', '2025-02-18', '2025-03-15'];
+    const result = candidates('Monthly Report.pdf', folders, undefined, true);
     expect(result.docs.map((d) => d.docId)).toEqual(['0', '1', '2', '3']);
     expect([...result.earlier]).toEqual([['0', ['1']], ['1', ['0']]]);
   });
@@ -1171,4 +1177,22 @@ describe('a report read names the deal\'s findings by their ids (#1162)', () => 
       // and the words of the reply are held to the same ids (docsUnusable's `shown`)
       expect(shownTo.at(-1)).toEqual(['f_open', 'f_closed']);
     });
+});
+
+it('passes only related drafts to a mixed-folder report read and keeps the manual current selection', () => {
+  const names = ['January report.pdf', 'Revised operating results.pdf', 'February report.pdf', 'January report.pdf'];
+  const docs = names.map((name, index) => ({
+    docId: String(index), hash: String(index), name, folder: 'Room', rel: `Operations/${name}`, size: 1,
+    ...(index === 1 ? { relations: { same: ['0'], reason: 'Same party and reporting period' } } : {}),
+  }));
+  const choice = {
+    id: 'current', rev: 1, dealId: 'deal', docId: '0', mode: 'auto' as const, family: null, current: true,
+    createdAt: '', updatedAt: '',
+  };
+  const result = reportCandidates(docs, { where, shut: new Set(), blacklines: new Set() }, [
+    { link: choice, inConflict: false },
+  ]);
+  expect(result.docs.map(({ docId }) => docId)).toEqual(['0', '1', '2', '3']);
+  expect([...result.earlier]).toEqual([['0', ['1']], ['1', ['0']]]);
+  expect(result.familyOf.get('1')).toMatchObject({ name: 'January report.pdf', selectedDocId: '0' });
 });

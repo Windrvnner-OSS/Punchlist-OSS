@@ -13,7 +13,7 @@ import type { ReportKit, SentDoc } from './reportTypes';
 import type { Repository } from '../ports';
 import type { Source } from '../domain/model';
 import type { DocRecord } from './documents';
-import { families, type Family } from './families';
+import { draftOf, families, type Family } from './families';
 import { familyBlock, visibleFamily } from './familyClues';
 import type { LinkRead } from './familyLinks';
 import { doubled } from './retry';
@@ -137,7 +137,7 @@ interface Candidates {
 export function reportCandidates(all: DocRecord[], c: Candidates, links: readonly LinkRead[] = []) {
   const candidates = all.filter((record) => !c.blacklines.has(record.docId));
   const docs = candidates.filter((record) => !c.shut.has(record.docId));
-  const grouped = families(candidates.map((record) => ({ docId: record.docId, path: c.where(record) })), links)
+  const grouped = families(candidates.map((record) => draftOf(record, c.where(record))), links)
     .map((family) => visibleFamily(family, c.shut)).filter((family) => family.drafts.length > 1);
   const familyOf = new Map(grouped.flatMap((family) => family.drafts.map(({ docId }) => [docId, family] as const)));
   const earlier = new Map<string, string[]>();
