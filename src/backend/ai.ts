@@ -221,8 +221,8 @@ import {
 } from './rounds';
 import {
   carryChecklistSources, checklistSources, checklistReplyRows, checklistRejections, checkUnusable,
-  checklistCandidateRecords, keepChecklistRecords, rememberChecklistRead, checklistPlans,
-  canCompleteNarrowPlace, checklistSelectionHold, checklistSelectionNotices, selectRequiredChecklistWork,
+  chooseChecklistEvidence, rememberChecklistRead, checklistPlans,
+  canCompleteNarrowPlace, checklistSelectionHold, checklistSelectionNotices,
   withChecklistCompanions,
   foldChecklistReplies,
   type CandidateCompanions, checklistReplySettler, mergeChecklist,
@@ -235,11 +235,11 @@ import {
 } from './checklistSettlement';
 import { lookResult, lookSame, lookBefore } from './roundsLook';
 import {
-  citedByLooks, checklistLook, finishChecklistRows, usesChecklistBaseline,
+  citedByLooks, checklistLook, finishChecklistRows,
   readChecklistHandfuls, readRequiredChecklistHandful, readOwnChain, readOwnGroup,
   recheckOwnEvidence, isWideOwn, packOwn, weakOne,
   type Checked, type CheckHow, type HandfulOptions,
-  type LookDocuments, type Seen,
+  type Seen,
 } from './ownReads';
 import {
   narrowChecklistPlace, requiredChecklistRead, withOwnSurvivor, type ChecklistReadPolicy, type ChosenRecords,
@@ -4011,25 +4011,16 @@ export function nodeAi(o: AiOptions) {
       await askInOrder(batches(items), (part) => checkBatch(agentRun, part),
         (part, out) => place(part, out, recovery), o.gate, true);
     };
-    const chooseChecklistEvidence = (it: ChecklistItem, look: LookDocuments | undefined, recorded: boolean,
-      own: Map<string, DocRecord[]>, optional: Map<string, DocRecord[]>) => {
-      const baseline = baselineIds(it);
-      const arrivals = named.get(it.id) ?? [];
-      const required = usesChecklistBaseline(baseline, look, recorded, width, round)
-        ? baseline : requiredCheckIds(look?.docs ?? []);
-      if (arrivals.length || required.length) {
-        selectRequiredChecklistWork(it, arrivals, baseline, required, look,
-          { standardOwn, requiredPlaceIds, legacyStandardHolds, own });
-      } else {
-        const docs = checklistCandidateRecords(look, baseline, recorded, (ids) => candidates(ids, it, true));
-        keepChecklistRecords(optional, it, docs, false, false);
-      }
+    const selection = {
+      named, baselineIds, standardOwn, requiredPlaceIds, legacyStandardHolds, requiredCheckIds, width, round,
+      candidates: (ids: string[], it: ChecklistItem) => candidates(ids, it, true),
     };
     const work = makeChecklistWork({
       narrow: widePlacePolicy,
       width,
       eligible: ({ id }) => !departedOwn.has(id) || namedLossIds(id).size > 0,
-      chooseChecklistEvidence,
+      chooseChecklistEvidence: (it, look, recorded, own, optional) =>
+        chooseChecklistEvidence(selection, it, look, recorded, own, optional),
       settleOwn,
       rejected,
       search,

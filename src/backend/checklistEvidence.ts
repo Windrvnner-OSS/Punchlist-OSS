@@ -11,6 +11,7 @@ import type { MissingSource } from './presentSources';
 import { checklistRefusal } from './checklistRunState';
 import { headsOf } from './aiRepositoryReads';
 import type { Checklist, ChecklistItem } from './ai';
+import type { RoundState } from './rounds';
 import type { Sent } from './agentKit';
 import type { DocRecord } from './documents';
 import { readJson } from './lenient';
@@ -108,6 +109,15 @@ export function keepChecklistRecords(
   if (docs.length || named || held) own.set(item.id, docs);
 }
 
+/** #1553: An earlier pass is a baseline, but a first-pass or peer-look list is not itself required. */
+export function usesChecklistBaseline(
+  baseline: string[], look: LookDocuments | undefined, recorded: boolean, width: number, round?: RoundState,
+) {
+  if (round?.def.kind === 'first' || !baseline.length) return false;
+  if (!look?.docs) return recorded || !!look?.held || (!!look && baseline.length > width);
+  return baseline.length > width || look.docs.every((id) => baseline.includes(id));
+}
+
 type RequiredChecklistWork = {
   standardOwn: (item: ChecklistItem, ids: string[]) => { docs: DocRecord[]; hold?: string };
   requiredPlaceIds: Map<string, ReadonlySet<string>>;
@@ -116,7 +126,7 @@ type RequiredChecklistWork = {
 };
 
 /** #417: Read the full look alongside the baseline or arrivals that make it required work. */
-export function selectRequiredChecklistWork(
+function selectRequiredChecklistWork(
   item: ChecklistItem, arrivals: readonly string[], baseline: string[], required: string[],
   look: LookDocuments | undefined, { standardOwn, requiredPlaceIds, legacyStandardHolds, own }: RequiredChecklistWork,
 ): void {
@@ -125,6 +135,31 @@ export function selectRequiredChecklistWork(
   if (hold) legacyStandardHolds.set(item.id, hold);
   else legacyStandardHolds.delete(item.id);
   keepChecklistRecords(own, item, docs, !!arrivals.length, !!hold);
+}
+
+type StandardSelectionDependencies = Omit<RequiredChecklistWork, 'own'> & {
+  named: ReadonlyMap<string, readonly string[]>;
+  baselineIds: (item: ChecklistItem) => string[];
+  candidates: (ids: string[], item: ChecklistItem) => DocRecord[];
+  requiredCheckIds: (ids: string[]) => string[];
+  width: number;
+  round?: RoundState;
+};
+
+export function chooseChecklistEvidence(
+  deps: StandardSelectionDependencies, item: ChecklistItem, look: LookDocuments | undefined, recorded: boolean,
+  own: Map<string, DocRecord[]>, optional: Map<string, DocRecord[]>,
+): void {
+  const baseline = deps.baselineIds(item);
+  const arrivals = deps.named.get(item.id) ?? [];
+  const required = usesChecklistBaseline(baseline, look, recorded, deps.width, deps.round)
+    ? baseline : deps.requiredCheckIds(look?.docs ?? []);
+  if (arrivals.length || required.length) {
+    selectRequiredChecklistWork(item, arrivals, baseline, required, look, { ...deps, own });
+  } else {
+    const docs = checklistCandidateRecords(look, baseline, recorded, (ids) => deps.candidates(ids, item));
+    keepChecklistRecords(optional, item, docs, false, false);
+  }
 }
 
 export type CandidateCompanions = { items: ChecklistItem[]; records: Map<string, DocRecord[]> };

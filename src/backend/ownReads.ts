@@ -304,15 +304,6 @@ function docsFromLook(look: NonNullable<PieceFacts['look']>, round: RoundState, 
 
 export type LookDocuments = { docs?: string[]; held?: true };
 
-/** #1553: An earlier pass is a baseline, but a first-pass or peer-look list is not itself required. */
-export function usesChecklistBaseline(
-  baseline: string[], look: LookDocuments | undefined, recorded: boolean, width: number, round?: RoundState,
-) {
-  if (round?.def.kind === 'first' || !baseline.length) return false;
-  if (!look?.docs) return recorded || !!look?.held || (!!look && baseline.length > width);
-  return baseline.length > width || look.docs.every((id) => baseline.includes(id));
-}
-
 /** Documents from the fast look and named arrivals held for Standard (#1162, #1553, #464). */
 export function citedByLooks(on: ChecklistItem[], facts: Map<string, PieceFacts>, round: RoundState) {
   const out = new Map<string, LookDocuments>();
