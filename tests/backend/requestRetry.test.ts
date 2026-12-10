@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import { ModelError } from '../../src/backend/modelError';
-import { busy, readJsonBody, retryDelayMs, retrying, shouldRetry, unreachableError } from '../../src/backend/requestRetry';
+import {
+  busy, readJsonBody, refusedCredential, retryDelayMs, retrying, shouldRetry, unreachableError,
+} from '../../src/backend/requestRetry';
 import { retrier } from '../../src/backend/retry';
 import { installErrorNotes, type ErrorNote } from '../../src/ports/errorNotes';
 
@@ -118,4 +120,20 @@ it.each([408, 409, 429, 500, 503, 529])('classifies %i as busy', (status) => {
 
 it.each([undefined, 200, 400, 401, 403, 407, 428, 430, 499])('does not classify %s as busy', (status) => {
   expect(busy(status)).toBe(false);
+});
+
+describe('a refused credential keeps the provider words', () => {
+  it('keeps the redacted body as the cause in 2,400 refusals, and says why an unread body is missing', async () => {
+    for (let index = 0; index < 2400; index++) {
+      const body = `Provider says token expired at diagnostic-${index} for secret-${index % 7}`;
+      const error = await refusedCredential(new Response(body, { status: 401 }), [`secret-${index % 7}`]);
+      expect(error.message).toBe('HTTP 401: credential refused');
+      expect((error.cause as Error).message).toBe(`Provider says token expired at diagnostic-${index} for ***`);
+    }
+    const stream = new ReadableStream({ pull: (controller) => controller.error(new Error('socket hung up')) });
+    const unreadable = new Response(stream, { status: 403 });
+    const error = await refusedCredential(unreadable, ['x']);
+    expect((error.cause as Error).message).toContain('socket hung up');
+    expect((await refusedCredential(new Response('', { status: 401 }), [])).cause).toBeUndefined();
+  });
 });
