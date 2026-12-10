@@ -31,10 +31,27 @@ describe('a folder after one file stayed refused', () => {
     expect(err).toBeNull();
   });
   it('two folders keep their own waits', () => {
-    const a = nodeFolder(tmp(), [5]); const b = nodeFolder(tmp(), [5]);
-    const realOpen = fs.openSync.bind(fs); let n = 0;
-    vi.spyOn(fs, 'openSync').mockImplementation(((p: any, ...r: any[]) => { if (String(p).includes('x.jsonl')) { n++; if (n <= 2 || n === 3) throw Object.assign(new Error('EBUSY'), { code: 'EBUSY' }); } return (realOpen as any)(p, ...r); }) as any);
-    expect(() => a.append('x.jsonl', '1')).toThrow();                  // 2 tries, a rests
-    expect(() => b.append('x.jsonl', '1')).not.toThrow();              // b: third try refused, waits, fourth ok
+    const dirA = tmp();
+    const dirB = tmp();
+    const a = nodeFolder(dirA, [5]);
+    const b = nodeFolder(dirB, [5]);
+    const pathA = path.join(dirA, 'x.jsonl');
+    const pathB = path.join(dirB, 'x.jsonl');
+    const attempts = new Map<string, number>();
+    const open = fs.openSync;
+    vi.spyOn(fs, 'openSync').mockImplementation((file, flags, mode) => {
+      const name = String(file);
+      if (name === pathA || name === pathB) {
+        const attempt = (attempts.get(name) ?? 0) + 1;
+        attempts.set(name, attempt);
+        if (name === pathA || attempt === 1) throw Object.assign(new Error(`Busy: ${name}`), { code: 'EBUSY' });
+      }
+      return open(file, flags, mode);
+    });
+    expect(() => a.append('x.jsonl', 'Office change\n')).toThrow(expect.objectContaining({ code: 'EBUSY' }));
+    b.append('x.jsonl', 'Laptop change\n');
+    expect(attempts).toEqual(new Map([[pathA, 2], [pathB, 2]]));
+    expect(fs.existsSync(pathA)).toBe(false);
+    expect(fs.readFileSync(pathB, 'utf8')).toBe('Laptop change\n');
   });
 });

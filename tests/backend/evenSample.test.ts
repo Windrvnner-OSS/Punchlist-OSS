@@ -26,7 +26,15 @@ describe('a sample spread evenly over a list', () => {
   it('is the first item for a sample of one', () => {
     expect(evenSample(numbers(9), 1)).toEqual([0]);
   });
-  it('picks the same ones from the same list every time', () => {
-    expect(evenSample(numbers(74), 25)).toEqual(evenSample(numbers(74), 25));
+  it('picks the independently calculated start of every interval in a 2,376-document room', () => {
+    const room = numbers(2376);
+    // 25 intervals of 95 documents, with the one-document remainder after the last sample.
+    const expected = numbers(25).map((interval) => interval * 95);
+    expect(expected.at(-1)).toBe(2280);
+    expect(new Set(expected).size).toBe(25);
+    for (const run of [1, 2]) {
+      expect(evenSample(room, 25), `run ${run}`).toEqual(expected);
+      expect(room).toEqual(numbers(2376));
+    }
   });
 });

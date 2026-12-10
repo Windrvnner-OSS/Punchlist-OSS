@@ -1,42 +1,98 @@
 // @vitest-environment node
-// Editing the control file's `timings.convertWait` changes how long one document conversion may take.
-import { expect, it, vi } from 'vitest';
+// Editing the control file's convertWait changes how long a conversion can take.
+import { type ChildProcess, type SpawnOptions } from 'node:child_process';
+import { once } from 'node:events';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { expect, it, vi } from 'vitest';
 import { libreOfficeConverter } from '../../src/backend/convert';
+import { processTimeout } from '../deadlines';
+import { deferred } from '../fixtures/deferred';
+
+const convertWait = vi.hoisted(() => 400);
+const fixture = vi.hoisted(() => ({
+  started: undefined as ((child: ChildProcess) => void) | undefined,
+  script: '',
+}));
 
 vi.mock('../../src/control', async (original) => {
   const actual = await original<typeof import('../../src/control')>();
-  const timings = { ...actual.control.timings, convertWait: 400 };
+  const timings = { ...actual.control.timings, convertWait };
   return { ...actual, control: { ...actual.control, timings } };
 });
 
-it('stops a conversion that takes longer than timings.convertWait', async () => {
-  if (process.platform === 'win32') return;
+vi.mock('node:child_process', async (original) => {
+  const actual = await original<typeof import('node:child_process')>();
+  return {
+    ...actual,
+    spawn(file: string, args: string[], options: SpawnOptions) {
+      if (!args.some((arg) => arg.startsWith('-env:UserInstallation='))) return actual.spawn(file, args, options);
+      const child = actual.spawn(process.execPath, ['-e', fixture.script], {
+        ...options, stdio: [...(options.stdio as ('ignore' | number)[]), 'ipc'],
+      });
+      fixture.started?.(child);
+      return child;
+    },
+  };
+});
+
+async function withConverter(script: string, test: (run: Promise<unknown>, child: ChildProcess) => Promise<void>) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'convert-wait-'));
-  const slow = path.join(dir, 'slow-office');
-  fs.writeFileSync(slow, '#!/bin/sh\nexec sleep 60\n', { mode: 0o755 });
-  const convert = libreOfficeConverter({ soffice: slow, profile: path.join(dir, 'profile') });
-  const doc = path.join(dir, 'Notes.docx');
-  fs.copyFileSync(path.join(__dirname, 'fixtures', 'Notes.docx'), doc);
-  const started = Date.now();
-  await expect(convert(doc, dir, 'Notes.pdf')).rejects.toThrow();
-  expect(Date.now() - started).toBeLessThan(4000);
-  fs.rmSync(dir, { recursive: true, force: true });
-}, 10_000);
+  const doc = path.join(__dirname, 'fixtures', 'Notes.docx');
+  const started = deferred<ChildProcess>();
+  fixture.started = started.resolve;
+  fixture.script = script;
+  const convert = libreOfficeConverter({ soffice: 'test-office', profile: path.join(dir, 'profile') });
+  const run = convert(doc, dir, 'Notes.pdf').then(
+    (value) => ({ value }),
+    (error: unknown) => ({ error }),
+  );
+  try {
+    await test(run, await started.promise);
+  } finally {
+    fixture.started = undefined;
+    vi.useRealTimers();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+it('stops and reaps a converter that exceeds timings.convertWait', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  await withConverter("process.on('disconnect', () => {}); process.send('ready');", async (run, child) => {
+    const exit = once(child, 'exit');
+    try {
+      const [message] = await once(child, 'message');
+      expect(message).toBe('ready');
+      await vi.advanceTimersByTimeAsync(convertWait - 1);
+      expect(child.exitCode).toBeNull();
+      expect(child.signalCode).toBeNull();
+      await vi.advanceTimersByTimeAsync(1);
+      expect(await run).toMatchObject({
+        error: { message: 'LibreOffice did not start', cause: { message: 'it took too long' } },
+      });
+      await exit;
+    } finally {
+      if (child.exitCode === null && child.signalCode === null) child.kill();
+      await exit;
+    }
+  });
+}, processTimeout);
 
 it('keeps what the converter said on its error stream when it fails', async () => {
-  if (process.platform === 'win32') return;
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'convert-error-'));
-  const broken = path.join(dir, 'broken-office');
-  fs.writeFileSync(broken, '#!/bin/sh\necho "javaldx failed: no usable profile" >&2\nexit 3\n', { mode: 0o755 });
-  const convert = libreOfficeConverter({ soffice: broken, profile: path.join(dir, 'profile') });
-  const doc = path.join(dir, 'Notes.docx');
-  fs.copyFileSync(path.join(__dirname, 'fixtures', 'Notes.docx'), doc);
-  const failed = await convert(doc, dir, 'Notes.pdf').catch((error: Error) => error);
-  expect(failed).toBeInstanceOf(Error);
-  expect((failed as Error).message).toBe('LibreOffice did not start');
-  expect(((failed as Error).cause as Error).message).toMatch(/exit 3: javaldx failed: no usable profile/);
-  fs.rmSync(dir, { recursive: true, force: true });
-}, 10_000);
+  const script = "console.error('javaldx failed: no usable profile'); process.exitCode = 3;";
+  await withConverter(script, async (run, child) => {
+    const exit = once(child, 'exit');
+    try {
+      expect(await run).toMatchObject({
+        error: {
+          message: 'LibreOffice did not start', cause: { message: 'exit 3: javaldx failed: no usable profile' },
+        },
+      });
+      expect(await exit).toEqual([3, null]);
+    } finally {
+      if (child.exitCode === null && child.signalCode === null) child.kill();
+      await exit;
+    }
+  });
+}, processTimeout);

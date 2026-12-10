@@ -44,13 +44,24 @@ describe('the file store is kept within its limit', () => {
   });
 
   it('when room is needed, the document used longest ago goes, and using a document counts', async () => {
-    const { svc, keeper } = setup(3);
-    await keeper.ensure([doc(1)]); await keeper.ensure([doc(2)]); await keeper.ensure([doc(3)]);
-    await keeper.ensure([doc(1)]);                                             // 1 is used again, so 2 is now the oldest
-    await keeper.ensure([doc(4)]);
-    expect(await inStore(svc)).toEqual([id(1), id(3), id(4)]); expect(svc.removed.length).toBe(1);
-    await keeper.ensure([doc(2)]);                                             // needed again: uploaded again, and 3 makes way
-    expect(await inStore(svc)).toEqual([id(1), id(2), id(4)]); expect(svc.uploads).toBe(5);
+    const limit = 2100;
+    const { svc, keeper } = setup(limit);
+    const initial = Array.from({ length: limit }, (_, index) => doc(index + 1));
+    const saved = await keeper.ensure(initial);
+    expect(await inStore(svc)).toEqual(initial.map(({ docId }) => docId));
+    const touched = await keeper.ensure([doc(1)]);
+    expect(touched[id(1)]).toBe(saved[id(1)]);
+    await keeper.ensure([doc(2101), doc(2102), doc(2103)]);
+    const fromFive = Array.from({ length: 2099 }, (_, index) => id(index + 5));
+    expect(await inStore(svc)).toEqual([id(1), ...fromFive]);
+    expect(svc.removed).toEqual([saved[id(2)], saved[id(3)], saved[id(4)]]);
+    expect(svc.uploads).toBe(2103);
+
+    const reloaded = await keeper.ensure([doc(2)]);
+    expect(reloaded[id(2)]).not.toBe(saved[id(2)]);
+    expect(await inStore(svc)).toEqual([id(1), id(2), ...fromFive.slice(1)]);
+    expect(svc.removed).toEqual([saved[id(2)], saved[id(3)], saved[id(4)], saved[id(5)]]);
+    expect(svc.uploads).toBe(2104);
   });
 
   it('the store never holds more than the limit, however many documents pass through', async () => {

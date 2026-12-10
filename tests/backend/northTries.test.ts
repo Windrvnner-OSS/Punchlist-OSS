@@ -301,11 +301,32 @@ describe('North inference transport', () => {
 });
 
 it('gives up on a file still processing after timings.processWait', async () => {
+  vi.useFakeTimers();
+  const previous = setting.processWait;
   setting.processWait = 30;
-  const processing = (async () => json({ id: 'file_1', status: 'processing' })) as typeof globalThis.fetch;
-  const started = Date.now();
-  await expect(service(processing).upload({ name: 'Memo.pdf', bytes: new Uint8Array([1, 2, 3]) }))
-    .rejects.toThrow(/still processing Memo.pdf/);
-  expect(Date.now() - started).toBeLessThan(5000);
-  setting.processWait = 5 * 60_000;
-}, 10_000);
+  const requests: string[] = [];
+  const processing: typeof fetch = async (url, init) => {
+    requests.push(`${init?.method} ${new URL(String(url)).pathname}`);
+    if (init?.method === 'DELETE') return json({});
+    return json({ id: 'file_1', status: 'processing' });
+  };
+  const delay = 10;
+  const north = service(processing, {
+    pollMs: delay, sleep: (ms) => new Promise<void>((resolve) => setTimeout(resolve, ms)),
+  });
+  const pending = north.upload({ name: 'Memo.pdf', bytes: new Uint8Array([1, 2, 3]) });
+  const completion = Promise.allSettled([pending]);
+  try {
+    await vi.advanceTimersByTimeAsync(2 * delay);
+    const poll = 'GET /api/v1/files/file_1';
+    expect(requests).toEqual(['POST /api/v1/files', poll, poll]);
+    await vi.advanceTimersByTimeAsync(delay);
+    await expect(pending).rejects.toThrow(/was still processing Memo.pdf after 0 seconds/);
+    expect(requests).toEqual(['POST /api/v1/files', poll, poll, poll, 'DELETE /api/v1/files/file_1']);
+  } finally {
+    setting.processWait = previous;
+    await vi.runOnlyPendingTimersAsync();
+    vi.useRealTimers();
+    await completion;
+  }
+});

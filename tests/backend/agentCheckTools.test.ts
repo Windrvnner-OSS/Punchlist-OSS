@@ -210,13 +210,18 @@ describe('a check run', () => {
   });
 
   it('ends “failed” when the service fails, and throws when it cannot be reached', async () => {
-    const broken = (code: string) => kitWith(() => null, {
-      askJson: async () => { throw Object.assign(new Error('x'), { code }); },
+    const broken = (error: Error) => kitWith(() => null, {
+      askJson: async () => { throw error; },
     }).kit;
-    const failed = await agent(broken('cutoff')).check(question());
+    const cutoff = Object.assign(new Error('The reply reached its output limit'), { code: 'cutoff' });
+    const failed = await agent(broken(cutoff)).check(question());
     expect(failed.outcome).toBe('failed');
-    expect(failed.cause).toBe('x');
-    await expect(agent(broken('unreachable')).check(question())).rejects.toThrow();
+    expect(failed.cause).toBe(cutoff.message);
+    const cause = new Error('Connection dropped while researching the question');
+    const outage = Object.assign(cause, { code: 'unreachable' });
+    const pending = agent(broken(outage)).check(question());
+    await expect(pending).rejects.toBe(outage);
+    await expect(pending).rejects.toMatchObject({ code: 'unreachable', message: outage.message });
   });
 
   it('refuses a reply that names an item or a document it was not given, so it is asked again', async () => {

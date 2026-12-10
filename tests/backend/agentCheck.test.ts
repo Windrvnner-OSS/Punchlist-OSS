@@ -119,8 +119,11 @@ describe('one batch of checklist items', () => {
   });
 
   it('lets an unreachable service through', async () => {
-    const agent = { check: async () => { throw Object.assign(new Error('x'), { code: 'unreachable' }); } };
-    await expect(checkBatch({ agent, model: 'fast', dealId: 'd1' }, items)).rejects.toThrow();
+    const outage = Object.assign(new Error('Connection dropped while checking the batch'), { code: 'unreachable' });
+    const agent = { check: async () => { throw outage; } };
+    const pending = checkBatch({ agent, model: 'fast', dealId: 'd1' }, items);
+    await expect(pending).rejects.toBe(outage);
+    await expect(pending).rejects.toMatchObject({ code: 'unreachable' });
   });
 });
 

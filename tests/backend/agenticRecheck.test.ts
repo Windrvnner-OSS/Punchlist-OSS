@@ -5,10 +5,11 @@ import { describe, it, expect } from 'vitest';
 import type { Checklist } from '../../src/backend/ai';
 import {
   setup, deal, finding, question, val, doc, agentReads, itemsIn, OK, sentNames, Mem, checkLines, type Call,
-    recordMatches, recordsIn } from './reviewKit';
+    recordMatches, recordsIn, affectsShown } from './reviewKit';
 import { roomPath } from '../../src/backend/roomPath';
 import { agentThatReads, CREDIT, isRecheck, NOTICE, SOURCES, TITLE, WORDY } from './recheckFixtures';
 import { noted } from '../../src/ports/errorNotes';
+import { portfolioQuestions } from '../fixtures/portfolioQuestions';
 
 describe('a recheck of a finding picks nothing by shared words', () => {
   it('after a response: the agent chooses, and a document that only shares words is not read', async () => {
@@ -214,15 +215,62 @@ describe('what a recheck reads, in order and across tries', () => {
   });
 
   it('does not let the finding stand when any call over its sources says it does not', async () => {
-    const own = Array.from({ length: 5 }, (_, i) => doc(100 + i, `Cited ${i}.pdf`));
+    const own = Array.from({ length: 5 }, (_, index) => doc(100 + index, `Cited agreement ${index + 1}.pdf`));
+    const vetoSource = own[4].name;
     const recs = { d1: [CREDIT, ...own] };
-    const sources = own.map((r) => ({ doc: r.name, loc: 'p. 1', docId: r.docId }));
-    const s = await roundDeal(recs, {
-      width: 2, agent: agentThatReadsNow(recs, () => []),
-      verify: (c: Call) => ({ stands: !sentNames(c).includes('Cited 4.pdf') }),
-    }, 1, sources);
-    recs.d1.push(arrival(900));
-    expect(val(await s.ai.firstPass('d1')).marked.length).toBeGreaterThan(0);
+    const sources = own.map(({ name, docId }) => ({ doc: name, loc: 'p. 1', docId }));
+    const fixture = portfolioQuestions().map((text, index) => ({ id: `f_${index + 1}`, title: text }));
+    const veto = fixture[2138];
+    const control = fixture[2139];
+    const selected = new Set(fixture.filter((_, index) => index % 19 === 0).map(({ id }) => id));
+    selected.add(veto.id);
+    selected.add(control.id);
+    const recent = arrival(900);
+    const shared = new Mem();
+    const s = setup(settled, recs, {
+      checklist: () => LIST, shared, installId: 'pc', width: 2,
+      agent: agentThatReadsNow(recs, () => []),
+      affects: (call) => {
+        const shown = affectsShown(call);
+        return { affected: shown.findings.filter((id) => selected.has(id)).map((id) => `${id} ${recent.docId}`) };
+      },
+      verify: (call) => ({ stands: !(call.prompt.includes(`Title: ${veto.title}\n`)
+        && sentNames(call).includes(vetoSource)) }),
+    });
+    await deal(s.repo);
+    val(await s.ai.firstPass('d1'));
+    const writes = fixture.map(({ id, title }) => ({
+      kind: 'finding' as const, id, expectedRev: null,
+      data: { id, dealId: 'd1', title, workstream: 'Legal', status: 'open', body: ['As written.'], sources },
+    }));
+    val(await s.repo.transaction({
+      writes, index: { dealId: 'd1', add: writes.map(({ kind, id }) => ({ kind, id })) },
+    }));
+    const before = val(await s.repo.get('finding', control.id));
+    recs.d1.push(recent);
+    expect(val(await s.ai.firstPass('d1')).marked).toEqual([veto.id]);
+    expect(val(await s.repo.get('finding', control.id))).toEqual(before);
+    expect(s.affectCalls.length).toBeGreaterThan(1);
+    const screened = s.affectCalls.flatMap((call) => affectsShown(call).findings);
+    expect(screened.sort()).toEqual(fixture.map(({ id }) => id).sort());
+
+    const byTitle = new Map(fixture.map(({ id, title }) => [title, id]));
+    const seen = new Map<string, string[][]>();
+    for (const call of s.verifyCalls) {
+      const id = byTitle.get(/^Title: (.+)$/m.exec(call.prompt)?.[1] ?? '');
+      expect(id, call.prompt).toBeDefined();
+      const batches = seen.get(id!) ?? [];
+      batches.push(sentNames(call));
+      seen.set(id!, batches);
+    }
+    const expected = [
+      [recent.name, own[0].name].sort(), [own[1].name, own[2].name], [own[3].name, vetoSource],
+    ];
+    // A fast veto is confirmed by the standard model over the same source batches.
+    const expectedById = new Map([...selected].map((id) => [
+      id, id === veto.id ? [...expected, ...expected] : expected,
+    ]));
+    expect(seen).toEqual(expectedById);
   });
 
   it('does not let the finding stand when a call’s documents could not be sent at all', async () => {

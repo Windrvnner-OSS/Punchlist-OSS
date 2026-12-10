@@ -18,6 +18,30 @@ describe('the stand-in issues list reader', () => {
     expect(out.points[0].text).toBe('Debt service reserve letter of credit issuer rating must be A- or better.');
     expect(out.points[0].workstream).toBe('Financial');
   });
+  it('keeps every numbered point and distinguishes more than 100 repeats from lookalikes', async () => {
+    const fixture = Array.from({ length: 2130 }, (_, index) => ({
+      n: String(index + 1),
+      text: index % 2 === 0
+        ? `Debt service reserve for asset ${index + 1000} omits the letter of credit.`
+        : `Property lease for asset ${index + 1000} omits the extension option.`,
+      workstream: index % 2 === 0 ? 'Financial' : 'Legal',
+    }));
+    const repeats = fixture.slice(17, 77).map((point, index) => ({
+      ...point, n: `2200.${index + 1}`, same: { point: index + 17 },
+    }));
+    const findings = Array.from({ length: 60 }, (_, index) => ({
+      id: `finding-${index + 1}`, title: `Insurance for asset ${4000 + index} excludes flood losses.`, text: '',
+    }));
+    const againstFindings = findings.map(({ id, title }, index) => ({
+      n: `2300.${index + 1}`, text: title, workstream: 'Insurance', same: { finding: id },
+    }));
+    const expected = [...fixture, ...repeats, ...againstFindings];
+    const lines = expected.map(({ n, text }, index) =>
+      `${n}. ${index % 17 === 0 ? text.replace(' omits ', '\n   omits ') : text}`);
+    const actual = val(await read(lines.join('\r\n'), findings)).points;
+    expect(actual).toEqual(expected.map((point) => ({ ...point, title: point.text })));
+  });
+
   it('a file with no numbered lines is no issues list', async () => {
     const r = await read('Nothing numbered here.'); expect(r.ok).toBe(false);
   });

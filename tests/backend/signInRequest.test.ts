@@ -9,24 +9,24 @@ import { deferred } from '../fixtures/deferred';
 import { noted } from '../../src/ports/errorNotes';
 
 function session() {
+  const waiting = deferred<void>();
   const holder = tokenHolder({ waitMs: 0, token: 'initial-key' });
   const signin = hostSignIn({ holder, apiKey: true, validate: async () => ok(undefined) });
   const request = (peer: AbortController, refuse = true) => holder.withRequest(peer.signal, async () => {
     const credential = await holder.get();
     if (refuse) holder.refused(credential);
     return holder.get();
-  });
-  return { holder, signin, request };
+  }, waiting.resolve);
+  return { holder, signin, request, waiting: waiting.promise };
 }
 
 it('resumes two refused callers on replacement and exposes only a waiting flag', async () => {
-  const { holder, signin, request } = session();
+  const { holder, signin, request, waiting } = session();
   const first = request(new AbortController());
   const second = request(new AbortController());
   const completions = Promise.allSettled([first, second]);
   try {
-    await Promise.resolve();
-    await Promise.resolve();
+    await waiting;
     expect(await readSignIn(signin)).toMatchObject({ value: { signedIn: false, waiting: true } });
     await expect(holder.get()).rejects.toMatchObject({ signedOut: true });
     await expect(request(new AbortController(), false)).rejects.toMatchObject({ signedOut: true });
@@ -41,12 +41,11 @@ it('resumes two refused callers on replacement and exposes only a waiting flag',
 });
 
 it.each(['disconnect', 'shutdown', 'sign-out'] as const)('releases a refused caller on %s', async (end) => {
-  const { holder, request } = session();
+  const { holder, request, waiting } = session();
   const peer = new AbortController();
-  const result = expect(request(peer)).rejects.toMatchObject({ signedOut: true });
+  const result = expect(request(peer)).rejects.toMatchObject({ code: 'unreachable', signedOut: true });
   try {
-    await Promise.resolve();
-    await Promise.resolve();
+    await waiting;
     expect(holder.waiting()).toBe(true);
   } finally {
     if (end === 'disconnect') peer.abort();

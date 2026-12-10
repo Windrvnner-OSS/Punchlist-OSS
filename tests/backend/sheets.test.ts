@@ -54,8 +54,20 @@ function handMadeXlsx(rows: string[]): string {
 const text = (ref: string, t: string) => `<c r="${ref}" t="inlineStr"><is><t>${t}</t></is></c>`;
 
 describe('CSV', () => {
-  it('reads quoted commas, quotes, line breaks and empty fields', () => {
-    expect(parseCsv('a,"b, c","say ""hi""",\r\n1,"two\nlines",,x\n')).toEqual([['a', 'b, c', 'say "hi"', ''], ['1', 'two\nlines', '', 'x']]);
+  it('reads a long CRLF log including quoted commas, escaped quotes, multiline cells and blanks', () => {
+    const rows = Array.from({ length: 2376 }, (_, index) => [
+      String(index + 1),
+      `Confirm the "as-built" drawings, permit register and notices for asset ${index + 1}.`,
+      index % 173 === 3 || index === 2375 ? 'Accepted\r\nSee the signed inspection record.' : '',
+      index % 6 === 0 ? 'Technical' : '',
+    ]);
+    const header = ['No.', 'Question', 'Response', 'Workstream'];
+    const csv = [header, ...rows].map(([number, question, response, workstream]) =>
+      [number, `"${question.replaceAll('"', '""')}"`, `"${response}"`, workstream].join(',')).join('\r\n');
+    expect(parseCsv(`${csv}\r\n`, undefined, { preserveLineBreaks: true })).toEqual([header, ...rows]);
+    const normalized = rows.map(([number, question, response, workstream]) =>
+      [number, question, response.replaceAll('\r\n', '\n'), workstream]);
+    expect(parseCsv(`${csv}\r\n`)).toEqual([header, ...normalized]);
   });
 });
 

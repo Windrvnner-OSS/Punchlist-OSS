@@ -1,17 +1,26 @@
 /**
  * What any storage behind the app must do. Each adapter runs these same checks.
  * `make` gives a fresh store, a way to open a second writer on the same storage (another tab, or another PC),
- * and, where the adapter can simulate it, a way to make storage refuse the second write of the next transaction.
+ * and a way to refuse shared storage after the local copy of the next transaction was written.
  */
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import type { Repository } from '../../src/ports';
+import { resultValue } from '../../src/domain/result';
+import { portfolioQuestions } from '../fixtures/portfolioQuestions';
 
-export interface Made { repo: Repository; other: () => Repository; refuseSecondWrite?: () => void }
+export interface Made {
+  repo: Repository;
+  other: () => Repository;
+  reopen: () => Repository;
+  refuseSecondWrite: () => { reached: () => readonly string[]; restore: () => void };
+  close: () => Promise<void>;
+}
 
 export function contract(name: string, make: () => Made) {
   describe(`Repository contract · ${name}`, () => {
     let repo: Repository; let m: Made;
     beforeEach(() => { m = make(); repo = m.repo; });
+    afterEach(() => m.close());
     it('creates with rev 1 and refuses a second create', async () => {
       const r = await repo.transaction({ writes: [{ kind: 'question', id: 'q1', data: { a: 1 }, expectedRev: null }] });
       expect(r.ok && r.value.q1).toBe(1);
@@ -28,17 +37,45 @@ export function contract(name: string, make: () => Made) {
       expect(g.ok && g.value!.rev).toBe(2);
     });
     it('is all-or-nothing when storage refuses part-way through a transaction', async () => {
-      await repo.transaction({ writes: [{ kind: 'question', id: 'q1', data: { a: 1 }, expectedRev: null }] });
-      if (!m.refuseSecondWrite) return;
-      m.refuseSecondWrite();
-      const r = await repo.transaction({ writes: [{ kind: 'question', id: 'q1', data: { a: 2 }, expectedRev: 1 }, { kind: 'question', id: 'q2', data: { b: 1 }, expectedRev: null }] });
-      expect(!r.ok && r.error.kind).toBe('storageFull');
-      const g1 = await repo.get('question', 'q1'); const g2 = await repo.get('question', 'q2');
-      expect(g1.ok && (g1.value!.envelope.data as any).a).toBe(1); expect(g1.ok && g1.value!.rev).toBe(1);
-      expect(g2.ok && g2.value).toBeNull();
-      // and storage that works again takes the same transaction
-      const again = await repo.transaction({ writes: [{ kind: 'question', id: 'q1', data: { a: 2 }, expectedRev: 1 }, { kind: 'question', id: 'q2', data: { b: 1 }, expectedRev: null }] });
-      expect(again.ok && again.value).toEqual({ q1: 2, q2: 1 });
+      const dealId = 'rollback-deal';
+      const kind = 'question' as const;
+      const saved = portfolioQuestions().map((text, index) => ({ id: `qa-${index + 1}`, dealId, text }));
+      const index = { dealId, add: saved.map(({ id }) => ({ kind, id })) };
+      resultValue(await repo.transaction({
+        writes: saved.map((data) => ({ kind, id: data.id, data, expectedRev: null })), index,
+      }));
+      const snapshot = async (reader: Repository) => resultValue(await reader.list(kind, dealId))
+        .map(({ id, rev, envelope }) => ({ id, rev, data: envelope.data }));
+      const original = saved.map((data) => ({ id: data.id, rev: 1, data }));
+      expect(await snapshot(repo)).toEqual(original);
+      const changed = { ...saved[0], text: 'An edited retained question.' };
+      const added = { id: 'qa-new', dealId, text: 'An additional question.' };
+      const transaction = {
+        writes: [
+          { kind, id: changed.id, data: changed, expectedRev: 1 },
+          { kind, id: added.id, data: added, expectedRev: null },
+        ],
+        index: { dealId, add: [{ kind, id: added.id }] },
+      };
+      const fault = m.refuseSecondWrite();
+      try {
+        expect(await repo.transaction(transaction)).toMatchObject({ ok: false, error: { kind: 'storageFull' } });
+        expect(fault.reached()).toEqual(['local', 'shared']);
+      } finally {
+        fault.restore();
+      }
+      const reopened = m.reopen();
+      const peer = m.other();
+      for (const reader of [repo, reopened, peer]) {
+        resultValue(await reader.sync!());
+        expect(await snapshot(reader)).toEqual(original);
+        expect(resultValue(await reader.get(kind, added.id))).toBeNull();
+      }
+      expect(resultValue(await reopened.transaction(transaction))).toEqual({ [changed.id]: 2, [added.id]: 1 });
+      resultValue(await peer.sync!());
+      expect(await snapshot(peer)).toEqual([
+        { id: changed.id, rev: 2, data: changed }, ...original.slice(1), { id: added.id, rev: 1, data: added },
+      ]);
     });
     it('maintains a per-deal index and lists through it', async () => {
       await repo.transaction({ writes: [{ kind: 'question', id: 'q1', data: {}, expectedRev: null }], index: { dealId: 'd1', add: [{ kind: 'question', id: 'q1' }] } });

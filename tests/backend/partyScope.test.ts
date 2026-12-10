@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
 import { itemSubjects, labelProblem, outOfScope, outOfScopeNeed, scopeRule } from '../../src/backend/partyScope';
+import { portfolioQuestions } from '../fixtures/portfolioQuestions';
 
 /** made-up deals with different parties, roles and topics: nothing here depends on one deal */
 const DEALS = [
@@ -124,4 +125,30 @@ describe('a party that holds several roles on one line', () => {
     expect(itemSubjects(parties, 'The sponsor’s constitutional documents')).toBeUndefined();
     expect(itemSubjects(parties, 'Insurance cover')).toEqual(['Bluefin Marine Ltd']);
   });
+});
+
+it('classifies every question and its evidence across a portfolio-sized diligence log', () => {
+  const asks = portfolioQuestions();
+  const fixture = asks.map((ask, index) => {
+    const deal = DEALS[index % DEALS.length];
+    const group = Math.floor(index / DEALS.length) % 6;
+    const subjects = group === 1 || group === 2 ? undefined : [deal.target];
+    const text = [
+      ask,
+      `The ${deal.role.toLowerCase()}’s view on ${ask}`,
+      `${deal.other.toUpperCase()} comments on ${ask}`,
+      `${deal.target}: ${ask}`,
+      `${deal.role.toLowerCase()}s' standard terms: ${ask}`,
+      ask,
+    ][group];
+    const about = group === 3 ? deal.target : group === 5 ? `${deal.other} II` : deal.other;
+    const evidence = { doc: `review-${index + 1}.pdf`, about };
+    const outside = group === 0 || group === 4 ? [{ doc: evidence.doc, party: deal.other }] : undefined;
+    const parties = `- Target: ${deal.target}\n- ${deal.role}: ${deal.other}\n- ${deal.thirdRole}: ${deal.third}`;
+    return { id: index + 1, text, parties, evidence, subjects, outside };
+  });
+  const actual = fixture.map(({ id, parties, text, evidence }) => ({
+    id, subjects: itemSubjects(parties, text), outside: outOfScope(parties, text, [evidence]),
+  }));
+  expect(actual).toEqual(fixture.map(({ id, subjects, outside }) => ({ id, subjects, outside })));
 });

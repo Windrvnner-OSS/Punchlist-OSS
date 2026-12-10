@@ -17,17 +17,16 @@ describe('the stand-in documents list', () => {
   });
 
   it('lists each placed document once, in its first place', async () => {
-    places({
-      'A.pdf': [{ folder: 'VDR/Legal', name: 'A.pdf' }, { folder: 'VDR/Copy', name: 'A.pdf' }],
-      'B.xlsx': [{ folder: 'VDR/Finance', name: 'B.xlsx' }],
+    const folders = ['VDR/Legal', 'VDR/Financial', 'VDR/Insurance', 'VDR/Permits'];
+    const expected = Array.from({ length: 2376 }, (_, index) => {
+      const name = `Asset ${index + 1} diligence record.${index % 4 === 1 ? 'xlsx' : 'pdf'}`;
+      return { docId: mockDocId('d1', name), name, folder: folders[index % folders.length] };
     });
-    expect(await docs.list!('d1')).toEqual({
-      ok: true,
-      value: [
-        { docId: mockDocId('d1', 'A.pdf'), name: 'A.pdf', folder: 'VDR/Legal' },
-        { docId: mockDocId('d1', 'B.xlsx'), name: 'B.xlsx', folder: 'VDR/Finance' },
-      ],
-    });
+    places(Object.fromEntries(expected.map(({ name, folder }, index) => [
+      name,
+      [{ name, folder }, ...(index % 7 === 0 || index === 2375 ? [{ name, folder: 'VDR/Archive' }] : [])],
+    ])));
+    expect(await docs.list!('d1')).toEqual({ ok: true, value: expected });
   });
 
   describe('files attached in the app', () => {

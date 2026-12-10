@@ -6,6 +6,8 @@ import { expect, it, vi } from 'vitest';
 import { PendingSaves } from '../../src/backend/pendingSaves';
 import { publishedName } from '../../src/backend/sealedSave';
 import { SharedFolderAdapter } from '../../src/backend/sharedFolderAdapter';
+import { errorChainText } from '../../src/domain/result';
+import { processTimeout } from '../deadlines';
 import { failure, fixture, holdSharedStage, save } from './sharedFolderAdapterKit';
 
 it.each(['EPERM', 'EACCES', 'EIO'])('uses an exclusive copy when linking fails with %s', (code) => {
@@ -298,6 +300,40 @@ it.each(Object.entries(recoveryExits) as [RecoveryCase, (typeof recoveryExits)[R
     }
   },
 );
+
+it('retains the same 2,001 frozen recovery targets under blocked poll and Check now', () => {
+  const { adapter, pending, folder, shared } = fixture();
+  const saves = Array.from({ length: 2001 }, (_, index) => save(index + 1));
+  const targets = saves.map((sealed) => {
+    const { target } = pending.freeze(sealed);
+    expect(target).toBe(publishedName(sealed));
+    return target;
+  });
+  const held = holdSharedStage(shared, 'EACCES');
+  try {
+    const polled = adapter.poll();
+    expect(polled).toMatchObject({ records: [], incomplete: true });
+    expect(polled.evidence.map(({ name }) => name).sort()).toEqual([...targets].sort());
+    expect(polled.evidence.map(({ error }) => errorChainText(error))).toEqual(
+      targets.map(() => expect.stringContaining('EACCES')),
+    );
+    for (const [index, sealed] of saves.entries()) {
+      const retained = pending.get(sealed.saveId);
+      expect(retained).toMatchObject({ target: targets[index], status: 'refused', sealed: { bytes: sealed.bytes } });
+      const checked = adapter.checkNow(sealed.saveId);
+      expect(checked).toMatchObject({ status: 'refused', save: retained });
+    }
+    expect(folder.list()).toEqual([]);
+  } finally {
+    held.mockRestore();
+  }
+  for (const sealed of saves) expect(adapter.checkNow(sealed.saveId).status).toBe('committed');
+  const recovered = adapter.poll();
+  expect(recovered).toMatchObject({ incomplete: false, evidence: [] });
+  expect(new Map(recovered.records.map(({ saveId, bytes }) => [saveId, bytes]))).toEqual(
+    new Map(saves.map(({ saveId, bytes }) => [saveId, bytes])),
+  );
+}, processTimeout);
 
 it('requires flush proof if an exact target appears during a Windows pending retry', () => {
   const setup = fixture();

@@ -358,7 +358,7 @@ it('resumes an attachment-only inventory and closes the injected index with the 
     serving: 'small', indexed: 1, total: 1, unembedded: 0,
   });
   await fixture.backend.close();
-  await expect(fixture.meaning.needs(dealId, id)).rejects.toThrow();
+  await expect(fixture.meaning.needs(dealId, id)).rejects.toThrow('Meaning search is closed.');
 });
 
 it('resumes from a synced attachment copy when the first place is missing', async () => {

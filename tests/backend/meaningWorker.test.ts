@@ -16,6 +16,7 @@ import { buildEnglishRoom } from './searchRelevance/englishRoom';
 import { createCatalogSession } from '../../src/app/dispatchCatalog';
 import { resultValue } from '../../src/domain/result';
 import { emptyDeal, make } from '../app/dealKit';
+import { waitForAtomics } from '../fixtures/atomics';
 import { deferred } from '../fixtures/deferred';
 import { noted } from '../../src/ports/errorNotes';
 import { processTimeout } from '../deadlines';
@@ -65,13 +66,10 @@ async function* batches(...texts: string[]) {
 }
 
 async function waitForEncode(gate: Int32Array): Promise<void> {
-  // The fixture runs on a real thread and notifies gate[0] when its encode starts; the test deadline bounds the wait.
-  // Node 22 has `Atomics.waitAsync`; the compiler's library target does not list it yet
-  const { waitAsync } = Atomics as unknown as {
-    waitAsync(array: Int32Array, index: number, value: number): { async: boolean; value: unknown };
-  };
-  const waiting = waitAsync.call(Atomics, gate, 0, 0);
-  if (waiting.async) await waiting.value;
+  // The real worker signals its first encode before it waits for release.
+  const result = await waitForAtomics(gate, 0, 0, processTimeout);
+  expect(result, 'The meaning worker did not reach encode').not.toBe('timed-out');
+  expect(Atomics.load(gate, 0)).toBe(1);
 }
 
 function releaseEncode(gate: Int32Array): void {
@@ -91,19 +89,22 @@ test('acknowledges encoded batches and serves a waiting rank between batches', a
     yield ['final page'];
   }
   const pending = search.put('deal', 'pending', input());
-  await waitForEncode(gate);
-  expect(yielded).not.toHaveBeenCalled();
-  const rank = search.rank('deal', 'credit', ['prior', 'pending']);
-  // A main-thread task runs while the worker is blocked inside inference.
-  await new Promise<void>((resolve) => setImmediate(resolve));
-  releaseEncode(gate);
+  const completion = Promise.allSettled([pending]);
   try {
+    await waitForEncode(gate);
+    expect(yielded).not.toHaveBeenCalled();
+    const rank = search.rank('deal', 'credit', ['prior', 'pending']);
+    // The host can request a rank before acknowledging the worker's next batch.
+    releaseEncode(gate);
     expect(await rank).toMatchObject({ result: { ok: true, value: new Map([['prior', 1]]) } });
+    finalBatch.resolve();
+    await pending;
+    expect(await search.needs('deal', 'pending')).toBe(false);
   } finally {
-    finalBatch.resolve(undefined);
+    releaseEncode(gate);
+    finalBatch.resolve();
+    await completion;
   }
-  await pending;
-  expect(await search.needs('deal', 'pending')).toBe(false);
 });
 
 test('settles waiting requests after worker exit and restarts on the next request', async () => {

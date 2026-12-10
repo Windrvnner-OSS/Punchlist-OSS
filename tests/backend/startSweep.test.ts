@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import * as startup from '../../src/backend/startSweep';
 import { composeBackend } from '../../src/backend/compose';
 import { StandInService } from '../../src/backend/service';
 import { temporaryFileName } from '../../src/backend/temporaryFile.mjs';
@@ -109,31 +110,22 @@ describe('starting the backend', () => {
     }
   });
 
-  it('never sweeps inside the team folder, even when the install home holds it', async () => {
-    const theirs = put(gone(home('shared', 'journal.jsonl')));
-    const backend = start();
-    try {
-      await new Promise((resolve) => setTimeout(resolve, 300));
-      expect(fs.existsSync(theirs)).toBe(true);
-    } finally {
-      await backend.close();
-    }
-  });
-
-  it('never sweeps the team folder when it is reached through a link inside the install home', async () => {
-    const theirs = put(gone(home('real-team', 'journal.jsonl')));
-    fs.symlinkSync(home('real-team'), home('team-link'));
+  it.each(['shared', 'team-link'])('preserves a stale team journal through a completed sweep (%s)', async (binding) => {
+    const team = binding === 'team-link' ? 'real-team' : binding;
+    const bytes = 'An older team journal is not this install’s to clean up.';
+    const theirs = put(gone(home(team, 'journal.jsonl')), bytes);
+    const ours = put(gone(home('local', 'journal.jsonl')), 'A local abandoned staging journal.');
+    if (binding === 'team-link') fs.symlinkSync(home(team), home(binding), 'junction');
+    const sweep = vi.spyOn(startup, 'sweepAtStart');
     const backend = composeBackend({
-      sharedPath: home('team-link'),
-      localPath: home('local'),
-      workPath: home('work'),
-      label: 'This PC',
-      user: () => 'adoe',
-      service: new StandInService(),
+      sharedPath: home(binding), localPath: home('local'), workPath: home('work'),
+      label: 'This PC', user: () => 'adoe', service: new StandInService(),
     });
     try {
-      await new Promise((resolve) => setTimeout(resolve, 300));
-      expect(fs.existsSync(theirs)).toBe(true);
+      expect(sweep).toHaveBeenCalledTimes(1);
+      await sweep.mock.results[0].value;
+      expect(fs.existsSync(ours)).toBe(false);
+      expect(fs.readFileSync(theirs, 'utf8')).toBe(bytes);
     } finally {
       await backend.close();
     }

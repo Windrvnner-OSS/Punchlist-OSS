@@ -6,6 +6,8 @@ import { libreOfficeSheets } from '../../src/backend/spreadsheets';
 import type { Converter } from '../../src/backend/convert';
 import { resultValue } from '../../src/domain/result';
 
+import { deferred } from '../fixtures/deferred';
+
 const workbook = (marker: number) => new Uint8Array([0x50, 0x4b, marker]);
 const sheet = { name: 'Q&A', grid: [['No.', 'Question'], ['1', 'Who owns the plant?']] };
 
@@ -36,18 +38,34 @@ it('converts again when the bytes are different', async () => {
 });
 
 it('shares one conversion between reads that overlap, and does not keep a failed one', async () => {
-  let converted = 0;
+  const entered = deferred<void>();
+  const release = deferred<void>();
+  const calls: boolean[] = [];
   let failing = true;
-  const convert = { sheets: async () => {
-    converted += 1;
-    await new Promise((resolve) => setTimeout(resolve, 5));
+  const convert = { sheets: async (_file: string, asShown?: boolean) => {
+    calls.push(!!asShown);
+    entered.resolve();
+    await release.promise;
     if (failing) throw new Error('converter crashed');
     return [sheet];
   } } as unknown as Converter;
   const codec = libreOfficeSheets(convert);
-  const together = await Promise.all([1, 2, 3].map(() => codec.read(workbook(1), 'log.xlsx')));
-  expect(together.map((read) => read.ok)).toEqual([false, false, false]);
-  expect(converted).toBe(1);
+  const first = codec.read(workbook(1), 'log.xlsx');
+  await entered.promise;
+  const overlapping = [first, codec.read(workbook(1), 'log.xlsx'), codec.read(workbook(1), 'log.xlsx')];
+  const completion = Promise.all(overlapping);
+  try {
+    expect(calls).toEqual([false]);
+  } finally {
+    release.resolve();
+    await completion;
+  }
+  const failed = await completion;
+  expect(failed).toEqual([failed[0], failed[0], failed[0]]);
+  expect(failed[0]).toMatchObject({ ok: false, error: { message: expect.stringContaining('converter crashed') } });
+  expect(calls).toEqual([false]);
   failing = false;
-  expect((await codec.read(workbook(1), 'log.xlsx')).ok).toBe(true);
+  const retry = resultValue(await codec.read(workbook(1), 'log.xlsx'));
+  expect(retry.rows).toEqual([['1', 'Who owns the plant?']]);
+  expect(calls).toEqual([false, false, true]);
 });
