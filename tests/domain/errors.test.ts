@@ -104,8 +104,10 @@ describe('errorText', () => {
     expect(errorText(error).endsWith(' | deep detail')).toBe(true);
   });
 
-  it('omits a plain-record reason even when there is no reply field', () => {
-    expect(errorText({ code: 'EIO', reason: 'refused ID sentinel' })).toBe('{"code":"EIO"}');
+  it('keeps a plain driver record reason that is not refused-reply metadata', () => {
+    expect(errorText({ code: 'ECONNRESET', reason: 'upstream closed the connection' })).toBe(
+      '{"code":"ECONNRESET","reason":"upstream closed the connection"}',
+    );
   });
 
   it('keeps nested driver data whose reply and stack fields are not error metadata', () => {
