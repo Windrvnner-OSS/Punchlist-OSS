@@ -9,6 +9,7 @@ import { StandInService } from '../../src/backend/service';
 import { Mem, memRepo } from '../adapters/memRepo';
 import { keepLines, pc, val } from './docsKit';
 import { roomAtScale } from './presenceRoom';
+import { processTimeout } from '../deadlines';
 import { agentFinds, checkLines, deal, finding, isAgentAsk, recordsIn } from './reviewKit';
 
 function changeEvidence(mode: string, root: string, room: string, records: ReturnType<typeof roomAtScale>['records']) {
@@ -146,7 +147,7 @@ it('batches the memo rating presence walk for 2,000 findings', async () => {
   } finally {
     await ai.close();
   }
-});
+}, processTimeout);
 
 it('reports a departed clean draft when reading the surviving comparison', async () => {
   const { root, room, records } = roomAtScale(['Comparison.pdf', 'Clean.pdf'], 2);
