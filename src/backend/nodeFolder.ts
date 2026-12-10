@@ -1,18 +1,24 @@
-/** A folder on disk. An append is forced to the disk before it returns, so a line the app was told is saved is saved. */
-import fs from 'node:fs'; import path from 'node:path';
+/** A folder on disk. An append is forced to disk before it returns. */
+import fs from 'node:fs';
+import path from 'node:path';
 import type { LockableFolder } from './folder';
+import { expected } from '../domain/errors';
+import {
+  flushDirectory, flushPublishedDirectory, publishExclusiveBytes, readAndFlushPublished, WriterFlushes,
+  type StageAndPlace,
+} from './publishedBytes';
+import { sweepPrivateSaveTemps } from './startSweep';
 import { notedUnless } from '../ports/errorNotes';
 import { makePrivateFolder, PRIVATE_FILE_MODE, replaceFile } from './temporaryFile.mjs';
 
 /**
- * A file another program holds for a moment (a sync client uploading the line just written, a virus scanner on the journal)
- * refuses to be opened or replaced: Windows answers EBUSY, EPERM or EACCES. The write is tried again after each of these
- * waits, a second or so in all, before it is reported as failed.
+ * A sync client or virus scanner can briefly hold a file open on Windows. Retry EBUSY, EPERM and EACCES
+ * within the shared wait budget before reporting failure.
  */
 export const BUSY_WAITS = [25, 50, 100, 200, 300, 400];
 /**
- * A file that refused for the whole wait may be read-only for good, which Windows also answers with EPERM or EACCES. The
- * next reads or writes of that file try once each for this long before waiting again. Other files wait as usual.
+ * A file that refused for the whole wait may be read-only for good. Windows also answers with EPERM or EACCES.
+ * Reads or writes of that file try once each during this rest. Other files wait as usual.
  */
 export const REST_MS = 10_000;
 const busy = (e: any) => e?.code === 'EBUSY' || e?.code === 'EPERM' || e?.code === 'EACCES';
@@ -49,6 +55,14 @@ function writeAll(fd: number, text: string) {
 /** What `nodeFolder` adds to a lockable folder: a move, and a whole file published once under a name. */
 type NodeFolder = LockableFolder & Required<Pick<LockableFolder, 'move'>> & {
   publishExclusive(name: string, text: string): void;
+  publishExclusiveBytes(name: string, bytes: Uint8Array): void;
+  readPublishedBytes(name: string): Buffer | null;
+  writeDurable(name: string, text: string): void;
+  removeDurable(name: string): void;
+  publishedHint(name: string): string | null;
+  sweepWorkingFiles(): Promise<void>;
+  retryWriterFlush(name: string): boolean;
+  releaseWriterFlush(name: string): void;
 };
 
 /**
@@ -57,10 +71,9 @@ type NodeFolder = LockableFolder & Required<Pick<LockableFolder, 'move'>> & {
  */
 function syncFolder(dir: string) {
   try {
-    const fd = fs.openSync(dir, 'r');
-    try { fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
-  } catch (e: any) {
-    if (!busy(e) && e?.code !== 'EISDIR') throw e;
+    flushDirectory(dir);
+  } catch (error) {
+    expected(error, 'EBUSY', 'EPERM', 'EACCES', 'EISDIR');
   }
 }
 
@@ -70,37 +83,125 @@ function syncFolder(dir: string) {
  */
 export type FolderAccess = 'private' | 'shared';
 
-export function nodeFolder(dir: string, waits = BUSY_WAITS, access: FolderAccess = 'private'): NodeFolder {
-  const mode = access === 'private' ? PRIVATE_FILE_MODE : undefined;
-  if (access === 'private') makePrivateFolder(dir);
-  else fs.mkdirSync(dir, { recursive: true });
-  const resting = new Map<string, number>();                                // file name → until when it is tried once per write
-  /** The waits one write may use: its steps share them, so a write holds the process for one wait in all, not one per step. */
+function truncateFile(file: string, size: number, mode?: number): void {
+  const fd = fs.openSync(file, 'r+', mode);
+  try {
+    fs.ftruncateSync(fd, size);
+    fs.fsyncSync(fd);
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+
+function restAfterFullWait(name: string, waits: number[], resting: Map<string, number>): void {
+  if (Date.now() >= (resting.get(name) ?? 0) && waits.length) resting.set(name, Date.now() + REST_MS);
+}
+
+function folderRetry(waits: number[]) {
+  const resting = new Map<string, number>(); // File name to the end of its retry rest.
+  // The steps of one write share one retry budget.
   const budget = (name: string) => (Date.now() < (resting.get(name) ?? 0) ? [] : [...waits]);
-  /** Do `step` on file `name`, using up `left`; `step` must have changed nothing when it throws. A busy file is tried again after each wait. */
+  // Retry a step only while it has changed nothing.
   const whenFree = <T,>(name: string, left: number[], step: () => T): T => {
     for (;;) {
-      try { const r = step(); resting.delete(name); return r; }
-      catch (e) {
+      try {
+        const result = step();
+        resting.delete(name);
+        return result;
+      } catch (e) {
         if (!busy(e)) throw e;
         const ms = left.shift();
-        if (ms === undefined) { if (Date.now() >= (resting.get(name) ?? 0) && waits.length) resting.set(name, Date.now() + REST_MS); throw e; }   // the rest starts after a full wait, not again during it
+        if (ms === undefined) {
+          // Do not extend an existing rest.
+          restAfterFullWait(name, waits, resting);
+          throw e;
+        }
         pause(ms);
       }
     }
   };
-  const at = (name: string) => path.join(dir, name);
-  /** The file as read by `read`, null when it is absent; a busy file is waited for. */
-  const readWhenFree = <T,>(name: string, read: (file: string) => T): T | null => whenFree(name, budget(name), () => {
-    try { return read(at(name)); } catch (e: any) { if (e?.code === 'ENOENT') return null; throw e; }
-  });
+  return { budget, whenFree };
+}
 
-  const stageAndPlace = (name: string, text: string, place?: (temporary: string, target: string) => void) => {
+function readIfPresent<T>(file: string, read: (file: string) => T): T | null {
+  try {
+    return read(file);
+  } catch (error) {
+    expected(error, 'ENOENT');
+    return null;
+  }
+}
+
+function folderStaging(
+  at: (name: string) => string, mode: number | undefined,
+  budget: ReturnType<typeof folderRetry>['budget'], whenFree: ReturnType<typeof folderRetry>['whenFree'],
+): StageAndPlace {
+  return (name, data, place, stage, canRetry = () => true) => {
     const left = budget(name);
-    replaceFile(at(name), text, { place, attempt: (step) => whenFree(name, left, step), mode });
+    replaceFile(at(name), data, {
+      place, stage, mode,
+      attempt: (step) => whenFree(name, left, () => {
+        try {
+          step();
+        } catch (error) {
+          if (!canRetry()) left.length = 0;
+          throw error;
+        }
+      }),
+    });
   };
+}
+
+function publishedOperations(
+  dir: string, access: FolderAccess, mode: number | undefined, stageAndPlace: StageAndPlace,
+  readWhenFree: <T>(name: string, read: (file: string) => T) => T | null,
+): Pick<NodeFolder, 'publishExclusiveBytes' | 'sweepWorkingFiles' | 'publishedHint' |
+  'retryWriterFlush' | 'releaseWriterFlush' | 'readPublishedBytes' | 'writeDurable' | 'removeDurable'> {
+  const at = (name: string) => path.join(dir, name);
+  const flushes = new WriterFlushes();
   return {
-    publishExclusive: (name, text) => { stageAndPlace(name, text, fs.linkSync); syncFolder(dir); },
+    publishExclusiveBytes: (name, bytes) => publishExclusiveBytes(dir, name, bytes, stageAndPlace, mode, flushes),
+    sweepWorkingFiles: async () => {
+      if (access === 'private') await sweepPrivateSaveTemps(dir);
+    },
+    publishedHint: (name) => {
+      const entry = fs.lstatSync(at(name), { bigint: true, throwIfNoEntry: false });
+      if (!entry?.isFile()) return null;
+      return `${entry.dev}:${entry.ino}:${entry.size}:${entry.mtimeNs}:${entry.ctimeNs}`;
+    },
+    retryWriterFlush: (name) => flushes.retry(at(name)),
+    releaseWriterFlush: (name) => flushes.release(at(name)),
+    readPublishedBytes: (name) => readWhenFree(name, (file) => {
+      flushes.retry(file);
+      return readAndFlushPublished(file);
+    }),
+    writeDurable: (name, text) => {
+      stageAndPlace(name, text);
+      flushPublishedDirectory(dir);
+    },
+    removeDurable: (name) => {
+      flushes.release(at(name));
+      fs.rmSync(at(name), { force: true });
+      flushPublishedDirectory(dir);
+    },
+  };
+}
+
+export function nodeFolder(dir: string, waits = BUSY_WAITS, access: FolderAccess = 'private'): NodeFolder {
+  const mode = access === 'private' ? PRIVATE_FILE_MODE : undefined;
+  if (access === 'private') makePrivateFolder(dir);
+  else fs.mkdirSync(dir, { recursive: true });
+  const { budget, whenFree } = folderRetry(waits);
+  const at = (name: string) => path.join(dir, name);
+  const stageAndPlace = folderStaging(at, mode, budget, whenFree);
+  const readWhenFree = <T,>(name: string, read: (file: string) => T): T | null =>
+    whenFree(name, budget(name), () => readIfPresent(at(name), read));
+  return {
+    ...publishedOperations(dir, access, mode, stageAndPlace, readWhenFree),
+    publishExclusive: (name, text) => {
+      stageAndPlace(name, text, fs.linkSync);
+      syncFolder(dir);
+    },
     modifiedAt: (name) => fs.statSync(at(name)).mtimeMs,
     createExclusive: (name) => fs.writeFileSync(at(name), '', { flag: 'wx', mode }),
     remove: (name, retryBusy = false) => {
@@ -110,21 +211,19 @@ export function nodeFolder(dir: string, waits = BUSY_WAITS, access: FolderAccess
     },
     move: (from, to) => whenFree(from, budget(from), () => fs.renameSync(at(from), at(to))),
     list: () => fs.readdirSync(dir),
-    size: (name) => { try { return fs.statSync(at(name)).size; }
-    catch (error) { notedUnless(error, 'measuring a file', 'ENOENT'); return -1; } },
+    size: (name) => {
+      try {
+        return fs.statSync(at(name)).size;
+      } catch (error) {
+        notedUnless(error, 'measuring a file', 'ENOENT');
+        return -1;
+      }
+    },
     // a file held for a moment (a sync client, a virus scanner) is waited for, as an append or a write waits (#424)
     read: (name) => readWhenFree(name, (file) => fs.readFileSync(file, 'utf8')),
     readBytes: (name) => readWhenFree(name, (file) => fs.readFileSync(file)),
-    truncate: (name, size) => whenFree(name, budget(name), () => {
-      const fd = fs.openSync(at(name), 'r+', mode);
-      try {
-        fs.ftruncateSync(fd, size);
-        fs.fsyncSync(fd);
-      } finally {
-        fs.closeSync(fd);
-      }
-    }),
-    // only the opening is tried again: a write that fails part way may have left part of the line, which the caller deals with
+    truncate: (name, size) => whenFree(name, budget(name), () => truncateFile(at(name), size, mode)),
+    // Retry only opening. The caller handles an append that may have written part of the line.
     append: (name, text) => {
       const fd = whenFree(name, budget(name), () => fs.openSync(at(name), 'a', mode));
       try {
@@ -134,8 +233,8 @@ export function nodeFolder(dir: string, waits = BUSY_WAITS, access: FolderAccess
         fs.closeSync(fd);
       }
     },
-    // written beside the file, forced to the disk, and moved over it, so a crash or a power cut leaves the old file or the
-    // new one, never half of one: without the flush, Windows may put the move on disk before the new text
+    // Write beside the file, flush, then move over it. A crash leaves the old file or the new one, never half.
+    // Without the flush, Windows may put the move on disk before the new text.
     write: (name, text) => stageAndPlace(name, text),
   };
 }
