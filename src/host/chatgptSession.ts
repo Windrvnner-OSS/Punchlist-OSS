@@ -1,6 +1,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { makePrivateFolder, replaceFile } from '../backend/temporaryFile.mjs';
+import { readLocalDataFile } from '../backend/localDataFile';
+import { expected } from '../domain/errors';
 import { noted } from '../ports/errorNotes';
 
 export interface ChatgptSession {
@@ -21,7 +23,7 @@ export interface SessionStore {
  * The session saved in this PC's own app folder, readable by its owner only (file mode 0600; on Windows the
  * folder's own access rules apply), so a restart signs in again without the browser and each PC signs in once
  * (#1739). The last good session is also kept in memory: a rotated refresh token
- * whose save failed still serves the running host. An unusable file reads as signed out and the next write replaces it.
+ * whose save failed still serves the running host. Damaged bytes are set aside before the session is replaced.
  */
 export function fileSession(file: string, save: typeof replaceFile = replaceFile): SessionStore {
   let kept: ChatgptSession | undefined;
@@ -31,6 +33,7 @@ export function fileSession(file: string, save: typeof replaceFile = replaceFile
       const before = kept;
       kept = structuredClone(session);
       try {
+        readSessionFile(file);
         makePrivateFolder(path.dirname(file));
         save(file, JSON.stringify(session), { mode: 0o600 });
       } catch (error) {
@@ -49,16 +52,40 @@ function optionalText(value: unknown) {
 }
 
 function readSessionFile(file: string): ChatgptSession | undefined {
+  const folder = {
+    read(name: string) {
+      try {
+        return fs.readFileSync(name, 'utf8');
+      } catch (error) {
+        expected(error, 'ENOENT');
+        return null;
+      }
+    },
+    move: fs.renameSync,
+  };
+  return readLocalDataFile(folder, file, decodeSession, (message) => {
+    noted(new Error(message), 'recovering the saved sign-in');
+  });
+}
+
+function decodeSession(text: string | null): ChatgptSession | undefined {
+  if (text === null) return undefined;
+  let parsed: unknown;
   try {
-    const saved = JSON.parse(fs.readFileSync(file, 'utf8')) as Record<string, unknown>;
-    const clientId = optionalText(saved.clientId);
-    const refreshToken = optionalText(saved.refreshToken);
-    if (typeof saved.hostId !== 'string' || !saved.hostId) return undefined;
-    if (clientId === null || refreshToken === null) return undefined;
-    return { hostId: saved.hostId, ...(clientId ? { clientId } : {}), ...(refreshToken ? { refreshToken } : {}) };
+    parsed = JSON.parse(text);
   } catch (error) {
-    // no saved file is a first run; a file that cannot be read or parsed is recorded
-    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') noted(error, 'The saved sign-in file could not be read');
-    return undefined;
+    expected(error, SyntaxError);
+    // Node's parse error can quote the credential itself.
+    throw Object.assign(error as SyntaxError, { message: 'The saved sign-in contains invalid JSON' });
   }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    throw new Error('The saved sign-in is not an object');
+  }
+  const saved = parsed as Record<string, unknown>;
+  const clientId = optionalText(saved.clientId);
+  const refreshToken = optionalText(saved.refreshToken);
+  if (typeof saved.hostId !== 'string' || !saved.hostId || clientId === null || refreshToken === null) {
+    throw new Error('The saved sign-in fields are unreadable');
+  }
+  return { hostId: saved.hostId, ...(clientId ? { clientId } : {}), ...(refreshToken ? { refreshToken } : {}) };
 }

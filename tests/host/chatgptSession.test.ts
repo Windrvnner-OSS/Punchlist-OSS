@@ -5,6 +5,7 @@ import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { replaceFile } from '../../src/backend/temporaryFile.mjs';
 import { fileSession } from '../../src/host/chatgptSession';
+import { errorChainText } from '../../src/domain/result';
 import { chatgptSignIn } from '../../src/host/chatgptSignIn';
 import { ISSUED, ISSUER, memoryStore, standIn, tokenReply } from './chatgptStandIn';
 import { standInForLoopback } from './oauthStandIn';
@@ -39,7 +40,7 @@ describe('file session', () => {
   });
 
   it.each(['', 'not json', '{}', '{"hostId":5}', '{"hostId":""}', '{"hostId":"urn:uuid:x","refreshToken":7}'])(
-    'treats an unusable file (%j) as signed out and replaces it on the next write', (content) => {
+    'treats an unusable file (%j) as signed out and sets it aside before replacement', (content) => {
       fs.mkdirSync(path.dirname(file()));
       fs.writeFileSync(file(), content);
       const store = fileSession(file());
@@ -47,6 +48,42 @@ describe('file session', () => {
       store.write(session);
       expect(fileSession(file()).read()).toEqual(session);
     });
+
+  it('Unreadable sign-in is not replaced', () => {
+    fs.mkdirSync(path.dirname(file()));
+    for (const content of ['{"hostId":', '{"hostId":5}']) {
+      fs.writeFileSync(file(), content, { mode: 0o600 });
+      const store = fileSession(file());
+      const move = vi.spyOn(fs, 'renameSync').mockImplementationOnce(() => {
+        throw Object.assign(new Error('Move refused'), { code: 'EPERM' });
+      });
+      try {
+        expect(() => {
+          try {
+            store.write(session);
+          } catch (error) {
+            throw new Error(errorChainText(error), { cause: error });
+          }
+        }).toThrow('Move refused');
+        expect(fs.readFileSync(file(), 'utf8')).toBe(content);
+      } finally {
+        move.mockRestore();
+      }
+      store.write(session);
+      const backups = fs.readdirSync(path.dirname(file())).filter((name) => name.includes('.damaged-'));
+      expect(backups.some((name) => fs.readFileSync(path.join(path.dirname(file()), name), 'utf8') === content))
+        .toBe(true);
+    }
+    const read = vi.spyOn(fs, 'readFileSync').mockImplementationOnce(() => {
+      throw Object.assign(new Error('Read refused'), { code: 'EIO' });
+    });
+    try {
+      expect(() => fileSession(file()).write({ ...session, refreshToken: 'next' })).toThrow('Read refused');
+    } finally {
+      read.mockRestore();
+    }
+    expect(fileSession(file()).read()).toEqual(session);
+  });
 
   it('keeps only the three session fields', () => {
     fs.mkdirSync(path.dirname(file()));
@@ -59,7 +96,7 @@ describe('file session', () => {
     const store = fileSession(file());
     expect(() => store.write(session)).toThrow();
     expect(store.read()).toEqual(session);
-    expect(fileSession(file()).read()).toBeUndefined();
+    expect(() => fileSession(file()).read()).toThrow();
   });
 
   it('still has the saved token after a removal that failed to save, so a retry saves it again', () => {
