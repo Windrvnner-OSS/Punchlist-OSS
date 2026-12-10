@@ -1,4 +1,5 @@
 import { isKind } from '../domain/errors';
+import { maxOf } from '../domain/extrema';
 import { failedAs, fail, invalid, ok, type Result } from '../domain/result';
 import type { NumberedDeal } from './current';
 
@@ -22,7 +23,7 @@ const damaged = (name: string, reason?: unknown) => reason === undefined
 /** The newest published ledger: files are only ever added, so the highest generation is the current record. */
 function latest(folder: LedgerFolder): Result<Ledger> {
   const generations = folder.list().flatMap((name) => (NAME.test(name) ? [Number(NAME.exec(name)?.[1])] : []));
-  const generation = Math.max(0, ...generations);
+  const generation = maxOf(generations, (found) => found, 0);
   if (generation === 0) return ok({ generation, ids: [] });
   const name = nameOf(generation);
   const text = folder.read(name);

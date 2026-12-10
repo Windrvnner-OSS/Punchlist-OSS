@@ -96,3 +96,15 @@ test('a null ledger publish rejection does not become a code lookup TypeError', 
     ok: false, error: { kind: 'invalid', message: 'deal numbers could not be saved: null' },
   });
 });
+
+test('a folder holding 300,000 ledger files still finds the newest one', () => {
+  const names = Array.from({ length: 300_000 }, (_, i) => `ledger-${String(i + 1).padStart(8, '0')}.json`);
+  const published: string[] = [];
+  const folder: LedgerFolder = {
+    list: () => names,
+    read: (name) => (name === names.at(-1) ? '["a"]' : null),
+    publishExclusive: (name) => published.push(name),
+  };
+  expect(numbers(numberDeals(folder, [row('a'), row('b')]))).toEqual({ a: 1, b: 2 });
+  expect(published).toEqual(['ledger-00300001.json']);
+});
