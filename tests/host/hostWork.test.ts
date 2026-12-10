@@ -1,3 +1,4 @@
+import { expectOk } from '../expectOk';
 import { rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { setImmediate } from 'node:timers/promises';
@@ -396,7 +397,7 @@ test('draft all skips a response saved ahead of its queued request', async () =>
     const batch = runDraftAll(store, input.dealId, undefined, false, [approved]);
     await queued.promise;
     releaseWrite.resolve();
-    expect((await edit).ok).toBe(true);
+    expectOk(await edit);
     expect(await batch).toEqual({ ok: true, value: [{ questionId: input.questionId, outcome: 'skipped' }] });
     expect(draft).not.toHaveBeenCalled();
     expect(store.get().questions[input.questionId].response).toBe('Reviewed response');
