@@ -335,7 +335,7 @@ export async function recheckOwnEvidence(
   return seen;
 }
 
-type HandfulRead = HandfulCarry & {
+type HandfulRead = Omit<HandfulCarry, 'oversized' | 'excluded'> & {
   room: HandfulRoom;
   clean: Map<string, DocRecord>;
   batch?: Batch;
@@ -349,23 +349,34 @@ type HandfulRead = HandfulCarry & {
 };
 
 async function readChecklistPart(
-  todo: ChecklistItem[], batch: Parameters<typeof readHandfulPart>[0], read: HandfulRead,
+  todo: ChecklistItem[], batch: Batch, read: HandfulRead,
   out: Map<string, Seen>, open: Map<string, Extract<Seen, { kind: 'none' }>>,
 ) {
   const { room, check, remember, sizeOf, isolate } = read;
   const size = sizeOf(todo);
-  const done = await inParts(todo, size, readHandfulPart(batch, room, read, check, remember), room);
+  const carry: HandfulCarry = {
+    ...read,
+    oversized: (unit, error) => {
+      const ledger = checklistRun.getStore()?.losses;
+      if (ledger) recordOversizedUnit(unit, error, ledger);
+      read.keepRefusal(error);
+      for (const { rec } of unit.recs) read.refused.add(rec.docId);
+      room.docs = Infinity;
+    },
+    excluded: (batch) => !read.explicit && batch.units.length === 1
+      && batch.recs.some(({ rec }) => read.refused.has(rec.docId)),
+  };
+  const done = await inParts(todo, size, readHandfulPart(batch, room, carry, check, remember), room);
   const stop = checklistRefusal();
   // A concurrent outage is still recorded below, but recovery must not reschedule a terminally refused share.
   if (!stop && unreachable(done.stopped)) throw done.stopped;
-  const alone = (done.stopped as { code?: string } | undefined)?.code === 'doctoolong';
-  if (done.size < size && !alone) room.items = done.size;
+  if (done.size < size) room.items = done.size;
   // D3: Keep completed replies, but don't start isolation calls once the ask has been refused.
   if (stop && done.stopped && done.stopped !== stop) noted(done.stopped, 'in-flight checklist part');
   if (stop) done.stopped = stop;
   const refusedAsk = !!stop || isGenericRefusal(done.stopped);
   const next = collectHandfulReplies(todo, done, refusedAsk ? new Map() : await isolate(todo), out, open);
-  return { done, alone, next, refusedAsk };
+  return { done, next, refusedAsk };
 }
 
 /** Optional candidates can be left out. Required evidence is continued by the carried chain instead. */
@@ -378,25 +389,13 @@ export async function readChecklistHandfuls(items: ChecklistItem[], docs: DocRec
   while (todo.length && rest.length) {
     const packed = rest.length === docs.length ? read.batch : undefined;
     const selected = packed ?? firstEvidenceBatch(rest, clean, explicit ? Infinity : room.docs, read.dealId)!;
-    const batch: Parameters<typeof readHandfulPart>[0] = { batch: selected };
-    const { done, alone, next, refusedAsk } = await readChecklistPart(todo, batch, read, out, open);
+    const { done, next, refusedAsk } = await readChecklistPart(todo, selected, read, out, open);
     if (refusedAsk) {
       if (!checklistRefusal()) keepRefusal(done.stopped, 'check ask refused');
       return finishStoppedHandfuls(todo, done, true, out, open);
     }
-    if (alone) {
-      const ledger = checklistRun.getStore()?.losses;
-      if (ledger && done.stopped instanceof Error) recordOversizedUnit(batch.failed!, done.stopped, ledger);
-      keepRefusal(done.stopped);
-      if (explicit) return finishStoppedHandfuls(todo, done, true, out, open);
-      for (const { rec } of batch.failed!.recs) refused.add(rec.docId);
-      room.docs = Infinity;
-      rest = docs.filter(({ docId }) => !refused.has(docId));
-      todo = [...next, ...done.left.map((index) => todo[index])];
-      continue;
-    }
     if (explicit || done.stopped !== undefined) return finishStoppedHandfuls(todo, done, false, out, open);
-    rest = rest.filter((doc) => !batch.batch.recs.some(({ rec }) => rec === doc));
+    rest = rest.filter((doc) => !selected.recs.some(({ rec }) => rec === doc));
     todo = next;
   }
   return finishHandfuls(items, out, open, docs.filter(({ docId }) => refused.has(docId)).length, docs.length);

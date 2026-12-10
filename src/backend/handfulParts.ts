@@ -16,23 +16,26 @@ export type ReadHandful = (
 /** Keep the reply from a single handful. */
 export type RememberHandful = (items: ChecklistItem[], seen: NonNullable<Checked>) => void;
 
-type HandfulBatch = { batch: Batch; failed?: Batch };
 export type HandfulCarry = {
   planned: ReadonlyMap<string, ReadonlySet<string>>;
   earlier?: ReadonlyMap<string, Seen>;
   explicit: boolean;
+  oversized: (batch: Batch, error: Error) => void;
+  excluded: (batch: Batch) => boolean;
 };
 
 /** Read the leading units and their suffix without flattening a comparison. */
 export function readHandfulPart(
-  request: HandfulBatch, size: HandfulRoom, carry: HandfulCarry, check: ReadHandful, remember: RememberHandful,
+  request: Batch, size: HandfulRoom, carry: HandfulCarry, check: ReadHandful, remember: RememberHandful,
 ) {
   return async (items: ChecklistItem[]): Promise<PartReply<Seen>> => {
     const earlier = new Map(carry.earlier);
     const got = new Map<number, Seen>();
     const cut = new Set<number>();
-    const queue = [request.batch];
+    const failed = new Map<number, Error>();
+    const queue = [request];
     for (let batch = queue.shift(); batch; batch = queue.shift()) {
+      if (carry.excluded(batch)) continue;
       const docs = batch.recs.map(({ rec }) => rec);
       if (docs.length > size.docs && batch.units.length > 1) {
         queue.unshift(...splitBatch(batch));
@@ -60,15 +63,23 @@ export function readHandfulPart(
         if (!isTooLong(error)) throw error;
         const halves = splitBatch(batch);
         if (!halves.length) {
-          request.failed = batch;
           const names = docs.map(({ name }) => name).join(', ');
           const provider = (error as { provider?: string }).provider;
-          throw Object.assign(chained(`${names}: too long to send`, error), { code: 'doctoolong', provider });
+          const tagged = Object.assign(chained(`${names}: too long to send`, error), { code: 'doctoolong', provider });
+          carry.oversized(batch, tagged);
+          const requested = docs.at(-1)!.docId;
+          for (const item of active) {
+            if (carry.planned.get(item.id)?.has(requested)) failed.set(items.indexOf(item), tagged);
+          }
+          continue;
         }
         expected(error, 'toolong');
         queue.unshift(...halves);
         size.docs = halves[0].recs.length;
       }
+    }
+    if (carry.explicit) for (const [index, error] of failed) {
+      if (!got.has(index) && !cut.has(index)) got.set(index, { ...weakOne, last: true, reason: causeOf(error) });
     }
     return { got, ...(cut.size ? { cut: [...cut] } : {}) };
   };
