@@ -11,7 +11,7 @@ import { scopeOfKey } from './conversationScope';
 import { settled } from './settled';
 import type { Message, State } from './state';
 import type { Store } from './store';
-import { localConversations, merged, sameMessageContent, versionedMessages } from './threads';
+import { localConversations, merged, readConversationParts, sameMessageContent, versionedMessages } from './threads';
 import { noted } from '../ports/errorNotes';
 import { whenSettled } from '../domain/errors';
 
@@ -364,8 +364,8 @@ export class ConversationThreads {
     if (!status) return;
     if (!status.pending.length || status.incomplete === false) this.clearResolvedNotices(status);
     if (status.pending.length && this.deliveryNotice === undefined) this.showPendingDelivery(status);
-    if (status.incomplete && !status.pending.length && this.historyNotice === undefined) {
-      this.historyNotice = this.store.toast(HISTORY_ARRIVING, 'warn', undefined, 'stays');
+    if (status.incomplete && (!status.pending.length || status.causes?.length) && this.historyNotice === undefined) {
+      this.historyNotice = this.store.toast(HISTORY_ARRIVING, 'warn', undefined, 'stays', status.causes?.join('\n'));
     }
   }
 
@@ -428,9 +428,7 @@ export class ConversationThreads {
   }
 
   private async loadThreads(person: string | undefined, resume: boolean): Promise<Result<void>> {
-    const [result, suggested] = await Promise.all([
-      settled(() => this.port.load()), settled(() => this.port.loadSuggested()),
-    ]);
+    const [result, suggested] = await readConversationParts(this.port);
     if (!result.ok) return result;
     // #1739: A read under the previous identity cannot publish into the active session.
     if (!samePerson(person, this.store.get().user?.name)) return fail(signedOut('Sign in to load conversations'));

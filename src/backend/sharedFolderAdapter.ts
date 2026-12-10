@@ -433,6 +433,11 @@ export class SharedFolderAdapter {
     if (this.history.remember(sealed) && this.cache) this.cacheWrites.set(sealed.sealedDigest, sealed);
   }
 
+  /** A recovery outcome already belongs to the save's delivery status, not the history read. */
+  readEvidence() {
+    return [...this.evidence].filter(([key]) => !key.startsWith('recovery:')).map(([, evidence]) => evidence);
+  }
+
   private view(incomplete: boolean) {
     return { ...this.history.project(), evidence: [...this.evidence.values()], incomplete };
   }

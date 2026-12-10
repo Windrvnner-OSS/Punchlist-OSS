@@ -28,6 +28,7 @@ export class ConversationDeliveryLog {
   private readonly localSaves = new Map<string, PendingSave>();
   private readonly unsettled = new Map<string, { id: string; by: string; cause?: string }>();
   private incomplete = false;
+  private readonly readFailures = new Set<string>();
 
   private readonly checkedFollowUps = new Set<string>();
   private readonly finishedFollowUps = new Set<string>();
@@ -62,20 +63,30 @@ export class ConversationDeliveryLog {
   }
 
   discoverPeerSaves(known: (digest: string) => boolean) {
-    return this.adapter.discoverPublished('conversation', known);
+    const saves = this.adapter.discoverPublished('conversation', known);
+    for (const { error, name } of this.adapter.readEvidence()) noted(error, `discovering conversation save ${name}`);
+    return saves;
   }
 
   refresh(explicit = false): SealedSave[] {
     const view = this.adapter.poll();
     this.incomplete = view.incomplete || view.evidence.length > 0;
-    for (const evidence of view.evidence) noted(evidence.error, `checking conversation delivery ${evidence.name}`);
-    for (const save of this.pending.list((name, error) => noted(error, `opening conversation save ${name}`))) {
+    this.readFailures.clear();
+    for (const { error, name } of view.evidence) noted(error, `checking conversation delivery ${name}`);
+    for (const save of this.readLocalSaves()) {
       if (save.sealed.kind !== 'conversation') continue;
       this.localSaves.set(save.sealed.saveId, save);
       this.rememberFollowUp(save);
       this.rememberDelivery(save, explicit);
     }
     return [...view.records, ...[...this.localSaves.values()].map((save) => save.sealed)];
+  }
+
+  private readLocalSaves() {
+    return this.pending.list((name, error) => {
+      this.readFailures.add(errorChainTextWithModel(error));
+      noted(error, `opening conversation save ${name}`);
+    });
   }
 
   private rememberDelivery(save: PendingSave, explicit: boolean) {
@@ -86,8 +97,8 @@ export class ConversationDeliveryLog {
     }
     try {
       const { by } = readConversation(save.sealed);
-      // The adapter avoids retrying a proved refusal on its own. Chat has already committed locally.
-      if (explicit || save.status === 'refused') this.place(save, by);
+      // Poll already recovered retryable saves. A proved refusal needs Check now.
+      if (explicit) this.place(save, by);
       else this.unsettled.set(id, { id, by, cause: save.cause });
     } catch (error) {
       noted(error, `reading delivery for conversation save ${id}`);
@@ -136,6 +147,11 @@ export class ConversationDeliveryLog {
   status(person: string): ConversationDelivery {
     const pending = [...this.unsettled.values()].filter(({ by }) => samePerson(by, person))
       .map(({ id, cause }) => ({ id, cause }));
-    return { pending, incomplete: this.incomplete };
+    const shared = this.adapter.readEvidence().map(({ error }) => errorChainTextWithModel(error));
+    const causes = [...new Set([...shared, ...this.readFailures])];
+    return {
+      pending, incomplete: this.incomplete || causes.length > 0,
+      ...(causes.length ? { causes } : {}),
+    };
   }
 }

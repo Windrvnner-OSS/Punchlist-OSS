@@ -11,9 +11,22 @@ import type { ConversationStore, KeptMessage, LocalStore } from '../ports';
 import { isDeepStrictEqual } from 'node:util';
 import type { ConversationEvent } from '../ports/conversations';
 import { modelThreadSchema } from '../ports/modelThread';
-import { fail, ok } from '../domain/result';
+import { fail, ok, settled } from '../domain/result';
 import { decodeSuggested, type SuggestedEntry } from '../domain/suggested';
 import { groupSuggestionPairs, missingCopiedFact, sameSuggestionPair, suggestionPair } from '../domain/suggestionPair';
+
+export async function readConversationParts(port: ConversationStore) {
+  const loadSnapshot = port.loadSnapshot?.bind(port);
+  if (loadSnapshot) {
+    const snapshot = await settled(loadSnapshot);
+    if (!snapshot.ok) return [snapshot, snapshot] as const;
+    return [ok(snapshot.value.threads), ok(snapshot.value.suggestions)] as const;
+  }
+  return Promise.all([
+    settled(() => port.load()), settled(() => port.loadSuggested()),
+  ]);
+}
+
 
 /** Answer text for a response or question, with finding links as words and citation markers removed. */
 export const withoutFindingLinks = (text: string) => text.replace(FINDING_LINKS, '$1');
