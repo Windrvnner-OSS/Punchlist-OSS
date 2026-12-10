@@ -14,6 +14,8 @@ import { noted } from '../ports/errorNotes';
 
 interface HostOptions {
   install: Install;
+  /** #2175: Only an exclusive install owner can ignore heartbeats left before startup. */
+  ownsInstall?: boolean;
   backendOptions(folder: string, person: string | null): BackendOptions;
   storeServices(backend: Backend): StoreServices;
   signin?: AiSignIn;
@@ -104,10 +106,9 @@ function stopAware(stop: AbortSignal, backend: Backend) {
 }
 
 export async function startHost(options: HostOptions): Promise<Result<RunningHost>> {
-  const { install, backendOptions, storeServices, signin, time, allowNoFolder } = options;
-  // #2175: The exclusive install endpoint is ours. Only runtimes created by this host can still be alive.
+  const { install, backendOptions, storeServices, signin, time, allowNoFolder, ownsInstall = false } = options;
   const local = hostPreferences(
-    nodeFolder(install.preferencesPath), (message) => process.stderr.write(`${message}\n`), true,
+    nodeFolder(install.preferencesPath), (message) => process.stderr.write(`${message}\n`), ownsInstall,
   );
   let startupError: unknown;
   let stopping = false;

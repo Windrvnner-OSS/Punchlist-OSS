@@ -365,7 +365,7 @@ test('host shares one heartbeat adapter through a failed candidate and rollback 
     expect(writes.mock.calls.map(([, data]) => Object.keys(JSON.parse(data as string).alive).length))
       .toEqual([1, 1, 0, 0, 1, 1, 0]);
     expect(readFileSync(localFile, 'utf8')).toBe(localData);
-    expect(adapter).toHaveBeenCalledExactlyOnceWith(files, expect.any(Function), true);
+    expect(adapter).toHaveBeenCalledExactlyOnceWith(files, expect.any(Function), false);
   } finally {
     await running?.close();
     adapter.mockRestore();

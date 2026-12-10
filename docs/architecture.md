@@ -319,8 +319,9 @@ local changes. Status keeps the service error. The connection probe retries the 
 and applies it to the same Store. A newer sign-in revision still makes the app read-only while its session loads.
 An unreadable saved folder still prevents the host from starting.
 
-The local Store saves a heartbeat while it has work to recover. Once the host owns the install endpoint, it ignores
-heartbeats from the previous process. On startup it loads deals with pending operations, retained replies or draft
+The local Store saves a heartbeat while it has work to recover. After acquiring the exclusive install endpoint,
+`main.ts` tells `startHost` to ignore heartbeats left before startup. Direct callers of `startHost` honor the saved
+heartbeat by default. On startup the host loads deals with pending operations, retained replies or draft
 requests that may not have received a reply. Unattended workers continue indexing, folder discovery, document refresh
 and Q&A log updates without an attached CLI. Shutdown stops intake, drains pending writes and effects, and releases
 ownership.

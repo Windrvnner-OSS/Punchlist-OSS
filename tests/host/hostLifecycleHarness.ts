@@ -113,6 +113,8 @@ function instrumentRequests(source: string) {
     fixture.control.send('public retired');
   }
   }`);
+  // The fixture exercises heartbeat expiry on its controlled clock, even after it replaces the process.
+  source = replace(source, 'ownsInstall: true,', 'ownsInstall: false,');
   source = replace(source, 'backendOptions: (sharedPath, person) => ({', `
     backendOptions(sharedPath, person) {
       fixture.folder = sharedPath;
