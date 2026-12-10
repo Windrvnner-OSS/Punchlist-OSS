@@ -200,8 +200,8 @@ export function northService(o: NorthOptions): NorthService {
       }
       if (raw !== undefined) return { kind: 'done', value: readJsonBody<T>(raw, [token]) };
       if (credentialRefused(reply.status)) {
-        const error = await refusedCredential(reply, [token]);
         o.token.refused(token);
+        const error = refusedCredential(reply, [token], init.signal);
         return { kind: 'renew', error, secrets: [token] };
       }
       const e = await failure(reply, init.signal, token);
