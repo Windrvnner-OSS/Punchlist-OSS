@@ -5,6 +5,7 @@ import * as dispatch from '../../src/backend/checklistDispatch';
 import { tooLong } from '../../src/backend/limits';
 import { withEvidenceDocs } from './evidenceDocsKit';
 import { agentReads, checkLines, deal, doc, itemsIn, Mem, sentNames, setup, val } from './reviewKit';
+import { ATTACHED } from '../../src/backend/roomPath';
 import { readOwnGroup, type Seen } from '../../src/backend/ownReads';
 import { items } from './arrivalEvidenceKit';
 import { nineSources, quotedPlace } from './ownReadsKit';
@@ -91,9 +92,10 @@ const owner = { id: 'owner', text: 'Confirm the agreement terms' };
 const peer = { id: 'peer', text: 'Confirm the permit terms' };
 const leadLoss = 'Agreement.pdf left the deal.';
 
-function orderedPlacement(width: number, stage: 'carry' | 'acceptance', split = true) {
+function orderedPlacement(width: number, stage: 'carry' | 'acceptance' | 'reply', split = true) {
   const records = ['Agreement.pdf', 'Permit.pdf', 'Schedule.pdf'].map((name, index) => doc(index, name));
   const [a, b, c] = records;
+  if (stage === 'reply') a.folder = ATTACHED;
   const shared = new Mem();
   const usual = agentReads({ d1: records });
   let leadingAsked = false;
@@ -101,6 +103,7 @@ function orderedPlacement(width: number, stage: 'carry' | 'acceptance', split = 
   let suffixAsked = false;
   const docs = orderedRoom(records, (id) => {
     if (id !== a.docId || !leadingAsked) return;
+    if (stage === 'reply') return leadLoss;
     if (++leadChecks > 1 && (stage === 'carry' || suffixAsked)) return leadLoss;
   });
   const asks: string[][] = [];
@@ -116,6 +119,7 @@ function orderedPlacement(width: number, stage: 'carry' | 'acceptance', split = 
     return { items: rows.map(({ tag }) => ({ id: tag, result: 'ok', where: [quotedPlace(cited.docId)] })) };
   }, { d1: records }, {
     agent: (call) => {
+      if (width === 2) return widePlacementAgent(call.prompt, records, stage === 'reply');
       const reply = usual(call) as { items?: { id: string; where: unknown[] }[] };
       for (const row of reply.items ?? []) {
         if (row.id === peer.id) row.where = [quotedPlace(b.docId), quotedPlace(c.docId)];
@@ -164,6 +168,50 @@ it('rechecks the uncited read at acceptance', async () => {
       result: 'ok', docs: [survivor.docId, suffix.docId],
     });
   } finally {
+    await check.ai.close();
+  }
+});
+
+function widePlacementAgent(prompt: string, [lead, survivor, suffix]: ReturnType<typeof doc>[], attached: boolean) {
+  if (prompt.includes('This is turn 1 of')) {
+    const folder = attached ? 'Attachments' : 'vdr';
+    return { tool: 'read', docs: [`${folder}/${lead.name}`, `vdr/${survivor.name}`] };
+  }
+  if (prompt.includes('This is turn 2 of')) return { tool: 'read', docs: [`vdr/${suffix.name}`] };
+  return { items: [
+    { id: owner.id, result: 'ok', where: [lead, survivor, suffix].map(({ docId }) => quotedPlace(docId)) },
+    { id: peer.id, result: 'ok', where: [survivor, suffix].map(({ docId }) => quotedPlace(docId)) },
+  ] };
+}
+
+it('does not let a wide place suffix mask reply loss', async () => {
+  const check = orderedPlacement(2, 'reply', false);
+  const [lead, survivor, suffix] = check.records;
+  const sends: { current: string[]; carried: string[] }[] = [];
+  const send = dispatch.dispatchChecklistRows;
+  const trace = vi.spyOn(dispatch, 'dispatchChecklistRows').mockImplementation((input) => {
+    if (input.items.some(({ id }) => id === owner.id)) {
+      sends.push({
+        current: input.using.map(({ rec }) => rec.docId),
+        carried: (input.carried?.get(owner.id) ?? []).map(({ rec }) => rec.docId),
+      });
+    }
+    return send(input);
+  });
+  try {
+    await deal(check.repo);
+    val(await check.ai.checkAll({ dealId: 'd1', deep: true }));
+    expect(sends).toEqual([
+      { current: [lead.docId, survivor.docId], carried: [] },
+      { current: [suffix.docId], carried: [] },
+    ]);
+    const lines = checkLines(check.shared);
+    const lost = lines.filter(({ item }) => item === owner.id).at(-1);
+    expect(lost).toMatchObject({ result: 'unsettled', why: leadLoss });
+    expect(lost?.docs).not.toContain(lead.docId);
+    expect(lines.filter(({ item }) => item === peer.id).at(-1)?.result).toBe('ok');
+  } finally {
+    trace.mockRestore();
     await check.ai.close();
   }
 });

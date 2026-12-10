@@ -228,7 +228,7 @@ import {
   type LookDocuments, type Seen,
 } from './ownReads';
 import {
-  narrowChecklistPlace, optionalChecklistRead, requiredChecklistRead, type ChecklistReadPolicy, type ChosenRecords,
+  narrowChecklistPlace, requiredChecklistRead, type ChecklistReadPolicy, type ChosenRecords,
 } from './checklistReadPolicy';
 import { awayReason, closedWhy } from './checkAway';
 import { PunchlistFolderFault, punchlistJournal } from './punchlistFolderFault';
@@ -4038,9 +4038,9 @@ export function nodeAi(o: AiOptions) {
       readFor, holdReason: (ids) => holdReason(dealId, ids),
       ask: (items, docs, model, options) => askHandfuls(items, docs, model, options),
     });
-    const recheckFootprint = (seen: Map<string, Seen>) => checklistLiveFootprint({
+    const recheckFootprint = (seen: Map<string, Seen>, reads = readFor) => checklistLiveFootprint({
       confirm: o.docs.confirmPresent, note: missingSource, dealId, ledger: sourceLosses(),
-    })(seen, readFor);
+    })(seen, reads);
     /** #417: An ordered required read carries each row’s unfinished evidence. */
     const askHandfuls = async (
       items: ChecklistItem[], docs: DocRecord[], model: string,
@@ -4123,10 +4123,10 @@ export function nodeAi(o: AiOptions) {
       recheckOwnEvidence(o.docs.confirmPresent, missingSource, dealId, own, verdicts);
     const readWideOwn = async (
       items: ChecklistItem[], own: ChosenRecords, read: Parameters<typeof readOwnChain>[5],
-      requireComplete = true,
+      requireComplete = true, recheck?: typeof recheckFootprint,
     ) => {
       const seen = await readOwnChain(
-        items, own, width, checkDrafts, readFor, read, requireComplete, dealId);
+        items, own, width, checkDrafts, readFor, read, requireComplete, dealId, recheck);
       return requireComplete ? acceptOwn(own, seen) : seen;
     };
     const baselineIds = (it: ChecklistItem) => {
@@ -4171,7 +4171,8 @@ export function nodeAi(o: AiOptions) {
       settleReply,
       settle,
       readWide: (items, own, policy) => readWideOwn(items, own, (part, docs, earlier, batch) =>
-        settleReplies(part, docs, true, own, policy, earlier, batch), policy.requireComplete),
+        settleReplies(part, docs, true, own, policy, earlier, batch), policy.requireComplete,
+      policy.attempt.onReplyLoss === 'withhold' ? recheckFootprint : undefined),
     });
     const rejected = new Set<string>();
     const keep = makeChecklistKeep({
@@ -4195,8 +4196,8 @@ export function nodeAi(o: AiOptions) {
       const all = o.docs.all(dealId);
       return ids.filter((id) => checkPairs.get(id) || all.get(id)?.folder === ATTACHED);
     };
-    const widePlacePolicy: ChecklistReadPolicy = optionalChecklistRead;
     const requiredPlaceIds = new Map<string, ReadonlySet<string>>();
+    const widePlacePolicy = { ...narrowChecklistPlace(requiredPlaceIds), continueChosen: false };
     const place = makePlaceChecklistBatch({
       keep,
       trail: trailOf,
