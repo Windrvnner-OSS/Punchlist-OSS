@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { chained } from '../domain/errors';
 import { CURRENT_SCHEMA } from '../domain/model';
-import { hashBytes } from './verifiedDocumentBytes';
+import { sha256 } from '../domain/sha256';
 
 const Kind = z.enum(['conversation', 'check', 'journal', 'change', 'effect']);
 type RecordKind = z.infer<typeof Kind>;
@@ -24,7 +24,7 @@ export function sealSave(kind: RecordKind, scope: string, saveId: string, orders
     schema: CURRENT_SCHEMA, kind, scope, saveId,
     events: orders.map((order, ordinal) => ({ id: `${saveId}:${ordinal}`, ordinal, order })),
     length: payload.length,
-    digest: hashBytes(payload),
+    digest: sha256(payload),
   };
   const header = Buffer.from(JSON.stringify(body));
   const size = Buffer.alloc(4);
@@ -48,10 +48,10 @@ export function readSealedSave(input: Uint8Array): SealedSave {
     throw new Error('Invalid sealed event identity');
   }
   const payload = bytes.subarray(end);
-  if (payload.length !== header.length || hashBytes(payload) !== header.digest) {
+  if (payload.length !== header.length || sha256(payload) !== header.digest) {
     throw new Error('Sealed payload length or digest does not match');
   }
-  return { ...header, bytes, sealedDigest: hashBytes(bytes) };
+  return { ...header, bytes, sealedDigest: sha256(bytes) };
 }
 
 export function publishedName(save: SealedSave, physicalId = save.saveId): string {
