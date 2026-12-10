@@ -17,3 +17,24 @@ test('an interactive JSON login keeps the key prompt off stdout and still signs 
   expect(out.join('')).not.toContain('API key:');
   expect(err.join('')).toContain('API key:');
 });
+
+test.each(['text', 'json'])('login redacts a key echoed in secondary validation detail in %s', async (format) => {
+  const secret = 'sk-fixture-private';
+  const { go, out, err } = setup({
+    stdin: `${secret}\n`,
+    reply({ input }) {
+      if (!input || typeof input !== 'object' || !('key' in input) || input.key !== secret) return undefined;
+      return {
+        ok: false,
+        error: {
+          kind: 'invalid', message: 'The provider refused the key',
+          fields: { key: 'Refused', [`echoed-${secret}`]: `Provider echoed ${secret}` },
+        },
+      };
+    },
+  });
+  expect(await go('login', '--format', format)).toBe(1);
+  const output = [...out, ...err].join('');
+  expect(output).toContain('Provider echoed');
+  expect(output).not.toContain(secret);
+});

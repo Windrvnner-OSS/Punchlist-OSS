@@ -23,6 +23,8 @@ A terminal and a script use the same command names, inputs and defaults.
 - A paginated read says how much is available and accepts `--page`.
 - `--format json` writes the structured result. It includes permanent identifiers and revisions where the command
   returns them. Scripts should use those, not match text output.
+- In both text and JSON, a failure includes its code, message, fix and every detail field it carries, such as the
+  record ID or conflicting versions.
 - Exit status: `0` success, `1` refusal or failure, `2` invalid usage, `3` approval required.
 - Streams: results, and every `--format json` envelope, go to stdout. Failures and refusals in text, and
   progress lines go to stderr.

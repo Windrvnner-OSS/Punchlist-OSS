@@ -9,7 +9,7 @@ import {
   closeSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, rmSync, statSync, writeFileSync,
 } from 'node:fs';
 import path from 'node:path';
-import { errorChainText } from '../domain/result';
+import { errorChainText, type Result } from '../domain/result';
 import { noted } from '../ports/errorNotes';
 import { processRunning, processStartTime } from '../backend/processIdentity';
 
@@ -30,6 +30,11 @@ export function hostEventLog({ stderr, now }: EventLogOptions): HostEventLog {
       stderr(`${JSON.stringify({ at: now(), event: name, ...detail })}\n`);
     },
   };
+}
+
+/** A deferred folder switch can fail after its caller has received a reply. */
+export function reportFolderSwitch(log: HostEventLog, result: Result<void>): void {
+  if (!result.ok) log.event('folderSwitchFailed', { error: result.error });
 }
 
 const LOG_PREFIX = 'host.';

@@ -43,7 +43,7 @@ export async function runStopHost(
   }
   const entries = [{ name: StopHost.name, inputSchema }];
   const built = chooseRequest(entries, args, {}, preset);
-  if (!built.ok) return report.usage(row.name, built.error.message);
+  if (!built.ok) return report.usage(row.name, built.error);
   const parsed = StopHost.input.safeParse(built.value.input);
   if (!parsed.success) return report.usage(row.name, 'Invalid stop host input.');
   const result = await changeHost?.(parsed.data.restart === true) ?? unavailable('Host control is unavailable.');

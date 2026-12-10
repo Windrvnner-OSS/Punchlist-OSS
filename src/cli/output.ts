@@ -31,10 +31,10 @@ function fixFor(error: Failure, command: string): string {
 }
 
 /** Hosted validation preserves the schema path, including the row and field inside a JSON flag. */
-function failureMessage(error: Failure): string {
-  if (error.kind !== 'invalid' || !error.fields) return error.message;
+function validationHint(error: Failure): string | undefined {
+  if (error.kind !== 'invalid' || !error.fields) return undefined;
   const path = Object.keys(error.fields).find(Boolean);
-  if (!path) return error.message;
+  if (!path) return undefined;
   const [name, ...nested] = path.split('.');
   const flag = name === 'dealId' ? 'deal' : kebab(name);
   const detail = nested.length ? ` (${nested.join('.')})` : '';
@@ -42,13 +42,25 @@ function failureMessage(error: Failure): string {
 }
 
 function failureBody(error: Failure, command: string, fix?: string) {
-  const message = failureMessage(error);
-  const body: Record<string, unknown> = { code: error.kind, message, fix: fix ?? fixFor(error, command) };
-  if ('cause' in error && error.cause) body.cause = error.cause;
-  if ('reason' in error && error.reason) body.reason = error.reason;
-  if ('matches' in error && error.matches) body.matches = error.matches;
-  if ('meaningIndex' in error && error.meaningIndex) body.meaningIndex = error.meaningIndex;
-  return body;
+  const { kind, ...detail } = error;
+  return { code: kind, ...detail, fix: fix ?? fixFor(error, command) };
+}
+
+function failureLines(error: Failure, command: string, options: RenderOptions): string[] {
+  const body = failureBody(error, command, options.fix);
+  const { message, fix, cause, ...details } = { cause: undefined, ...body };
+  const hint = options.code === EXIT.usage ? undefined : validationHint(error);
+  return [
+    ...(hint && hint !== message ? [singleLineDisplayText(hint)] : []),
+    singleLineDisplayText(message),
+    ...(cause === undefined ? [] : [singleLineDisplayText(`Cause: ${cause}`)]),
+    ...Object.entries(details).flatMap(([name, value]) => {
+      if (value === undefined) return [];
+      const shown = typeof value === 'string' ? singleLineDisplayText(value) : textJson(value);
+      return [`${name}: ${shown}`];
+    }),
+    singleLineDisplayText(fix),
+  ];
 }
 
 /** The value a caller reads: a write carries its Undo handle when it has one, a confirmation says how to approve. */
@@ -143,10 +155,7 @@ export function render(
   }
   const head = deal ? [singleLineDisplayText(`Deal ${deal.number ?? '-'}: ${deal.name}`)] : [];
   if (!outcome.ok) {
-    const body = failureBody(outcome.error, command, fix) as { message: string; fix: string; cause?: string };
-    // Decision: a failure keeps its reason: the service's own words, with the provider and model id, are shown
-    const cause = body.cause ? [`Cause: ${body.cause}`] : [];
-    const lines = [body.message, ...cause, body.fix].map(singleLineDisplayText);
+    const lines = failureLines(outcome.error, command, { fix, code: failureCode });
     return { text: [...head, ...lines].join('\n'), code };
   }
   return { text: [...head, ...commandText(command, outcome.value, undoable)].join('\n'), code };

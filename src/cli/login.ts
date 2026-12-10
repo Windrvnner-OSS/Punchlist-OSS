@@ -1,4 +1,5 @@
-import { fail, invalid } from '../domain/result';
+import { withoutSecrets } from '../domain/errors';
+import { fail, invalid, type Failure } from '../domain/result';
 import { readSecret } from './prompt';
 import { promptSinkOf } from './terminal';
 import type { Context } from './main';
@@ -40,13 +41,20 @@ async function submitSignInSecret({ deps, client, report, row }: Context, callba
   const input = callback ? { callback: secret.value } : { key: secret.value };
   const result = await client.dispatch({ name: row.entries[0], input });
   if (result.ok) return report.show(row.name, null, result);
-  const hide = (text: string) => text.split(secret.value).join('***');
-  const scrubbed = {
-    ...result.error,
-    message: hide(result.error.message),
-    ...('cause' in result.error && result.error.cause ? { cause: hide(result.error.cause) } : {}),
-  };
-  return report.show(row.name, null, fail(scrubbed));
+  return report.show(row.name, null, fail(redactSignInFailure(result.error, secret.value)));
+}
+
+/** Sign-in may echo a credential in diagnostic text, but the CLI never prints the submitted secret (#1739). */
+function redactSignInFailure(error: Failure, secret: string): Failure {
+  const hide = (text: string) => withoutSecrets(text, [secret]);
+  const message = hide(error.message);
+  const cause = 'cause' in error && error.cause !== undefined ? { cause: hide(error.cause) } : {};
+  if (error.kind === 'invalid' && error.fields) {
+    const entries = Object.entries(error.fields).map(([name, detail]) => [hide(name), hide(detail)]);
+    const fields = Object.fromEntries(entries);
+    return { ...error, message, ...cause, fields };
+  }
+  return { ...error, message, ...cause };
 }
 
 /** `login --sso`: starts the account sign-in; the link is in the result, the next step is said on stderr (#1739). */
