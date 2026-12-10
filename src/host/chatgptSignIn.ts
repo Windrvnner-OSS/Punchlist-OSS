@@ -196,5 +196,3 @@ function readRefusal(body: string): unknown {
 }
 
 const text = (value: unknown) => (typeof value === 'string' && value ? value : undefined);
-
-export { RefreshUnavailable };
