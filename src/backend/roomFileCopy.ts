@@ -8,7 +8,7 @@ import type { Fingerprint } from './fingerprintFile';
  */
 import fs from 'node:fs';
 import path from 'node:path';
-import { createHash } from 'node:crypto';
+import { beginSha256 } from '../domain/sha256';
 import { Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { docIdFor } from '../domain/documentId';
@@ -107,7 +107,7 @@ async function copyAcross(
       side = 'pc';
       throw e;
     }
-    const h = createHash('sha256');
+    const digest = beginSha256();
     let n = 0;
     const from = fs.createReadStream(f.abs, { highWaterMark: 1 << 20 });
     // written under a working name and moved into place when whole: a stop part way leaves no half copy under the
@@ -118,7 +118,7 @@ async function copyAcross(
     to.once('error', () => { side ??= 'pc'; });
     const fingerprint = new Transform({
       transform(chunk, _enc, cb) {
-        h.update(chunk);
+        digest.update(chunk);
         n += chunk.length;
         cb(null, chunk);
       },
@@ -131,13 +131,13 @@ async function copyAcross(
       side = 'pc';                       // the copy was read whole: it is this PC that could not keep it
       throw e;
     }
-    const got = h.digest('hex');
+    const copiedHash = digest.digest();
     tally.bytes += n;
     tally.brought++;
     // remembered under the size and date of the listing only if that is what came across: a file replaced since the
     // listing is read again next time
-    if (n === f.size) port.learned(f.abs, f, got);
-    return { hash: got, local, size: n, read: true };
+    if (n === f.size) port.learned(f.abs, f, copiedHash);
+    return { hash: copiedHash, local, size: n, read: true };
   } catch (e) {
     noted(e, 'copying a room file');
     fs.rmSync(path.dirname(local), { recursive: true, force: true });

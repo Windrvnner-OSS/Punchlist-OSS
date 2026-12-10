@@ -5,7 +5,8 @@ import { MemoryLocal } from '../adapters/local';
 import { CATALOG } from '../fixtures/catalogEntries';
 import { Undo } from '../../src/app/commands/undo';
 import { composeBackend } from '../../src/backend/compose';
-import { docIdFor, hashBytes, type DocRecord } from '../../src/backend/documents';
+import { docIdFor, type DocRecord } from '../../src/backend/documents';
+import { sha256 } from '../../src/domain/sha256';
 import { StandInService } from '../../src/backend/service';
 import { familyLinkId } from '../../src/domain/familyLink';
 import { resultValue } from '../../src/domain/result';
@@ -33,7 +34,7 @@ function record(folder: string, rel: string, indexed: boolean): DocRecord {
   const name = path.posix.basename(rel);
   const bytes = pdf(name === changed ? stated : rel);
   put(folder, rel, bytes);
-  const hash = hashBytes(bytes);
+  const hash = sha256(bytes);
   return {
     docId: docIdFor(hash), hash, folder, rel, name, size: bytes.length, pages: 1,
     ...(indexed ? { summary: name, keywords: [] } : {}),
