@@ -66,9 +66,12 @@ export function withoutSecrets(text: string, secrets: string[]): string {
   // every stretch of the text that any secret covers is masked once, and stretches that run into each other are joined
   const covered: [number, number][] = [];
   // an empty secret covers nothing, and would otherwise match at every position. A secret also hides in the forms a
-  // request or a reply carries it in: percent-encoded (a form body) and escaped (JSON).
+  // request or reply carries it in: URI-encoded, form-encoded, and JSON-escaped.
   const shapes = secrets.filter(Boolean).flatMap((secret) => [
-    secret, encodeURIComponent(secret), JSON.stringify(secret).slice(1, -1),
+    secret,
+    encodeURIComponent(secret),
+    new URLSearchParams({ secret }).toString().slice('secret='.length),
+    JSON.stringify(secret).slice(1, -1),
   ]);
   for (const secret of new Set(shapes)) {
     for (let at = text.indexOf(secret); at >= 0; at = text.indexOf(secret, at + 1)) {

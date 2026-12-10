@@ -36,16 +36,21 @@ test.each(['key', 'callback'])('login masks the URI-encoded %s in both failure f
 
 const generatedSecrets = Array.from({ length: 300 }, (_, index) => `fake ${index} + café/${index % 7}&=?`);
 
-test.each(generatedSecrets)('login masks the percent-encoded form of %s', async (secret) => {
+test.each(generatedSecrets)('login masks the URI- and form-encoded spellings of %s', async (secret) => {
   const encoded = encodeURIComponent(secret);
+  const form = new URLSearchParams({ secret }).toString().slice('secret='.length);
   const { go, out } = setup({
     stdin: `${secret}\n`,
     reply: (request) => 'key' in (request.input as object)
-      ? { ok: false, error: { kind: 'failed', message: `message ${encoded}`, cause: `cause ${secret}` } }
+      ? {
+        ok: false,
+        error: { kind: 'failed', message: `message ${encoded} ${form}`, cause: `cause ${secret} ${form}` },
+      }
       : undefined,
   });
   expect(await go('login', '--format', 'json')).toBe(1);
   const output = out.join('');
   expect(output).not.toContain(encoded);
   expect(output).not.toContain(secret);
+  expect(output).not.toContain(form);
 });
