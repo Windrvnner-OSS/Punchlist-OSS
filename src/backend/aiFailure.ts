@@ -118,5 +118,7 @@ export const unreadBecause = (reason: string): Error =>
 /** A failed read kept as a failure of the model call's own kind, with its message and what the service said (#1017). */
 export const keptAsFailed = (error: Failure) =>
   fail<never>({
-    kind: 'failed', message: error.message, ...('cause' in error && error.cause !== undefined ? { cause: error.cause } : {}),
+    kind: 'failed',
+    message: error.message,
+    ...('cause' in error && error.cause !== undefined ? { cause: error.cause } : {}),
   });
