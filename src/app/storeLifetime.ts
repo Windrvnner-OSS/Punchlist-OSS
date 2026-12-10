@@ -1,3 +1,4 @@
+import { noted } from '../ports/errorNotes';
 import type { Time } from './storeTime';
 
 /** Own the Store's callback sources and the work they have already started (#1739). */
@@ -32,7 +33,7 @@ export class StoreLifetime {
   }
 
   run(work: () => Promise<unknown>) {
-    if (!this.stopping) this.track(work());
+    if (!this.stopping) this.track(work().catch((error) => noted(error, 'running detached Store work')));
   }
 
   after(ms: number, callback: () => unknown, unref = false): () => void {

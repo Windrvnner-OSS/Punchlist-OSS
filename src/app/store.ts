@@ -65,7 +65,7 @@ import { conflictLabel, findingName } from './recordLabel';
 import type { Services, SessionValue } from '../ports';
 import type { Loaded, CheckSummary } from '../ports';
 import {
-  ok, fail, errorText, failureText, rejected, resultError, versionsOpen, type Result, type Failure,
+  ok, fail, failedWith, errorText, failureText, rejected, resultError, versionsOpen, type Result, type Failure,
 } from '../domain/result';
 import {
   Operation, type AuditEntry, Question, CURRENT_SCHEMA, CLASH_KINDS,
@@ -88,7 +88,7 @@ import { noticeIntentsFor, type NoticeIntents } from './noticeIntents';
 import { withdrawRemovedUndo } from './undoNotice';
 import { endedError } from './draftEnded';
 import { unsavedDraftWhy } from './commands/drafts';
-import { endedByStop } from '../backend/stopped';
+import { endedByStop, isStopCut } from '../backend/stopped';
 import { detachedRun, effectRun, sharedRun } from './hostStopRuns';
 import { fieldKey, fieldRecord, fieldValue, jumped, type FieldWait } from './fieldSaves';
 import { noted } from '../ports/errorNotes';
@@ -571,7 +571,7 @@ export class Store {
     let settled: Operation;
     try {
       const receipt = await settleResult(async () => ok(await this.services.repo.transaction(tx)));
-      if (!receipt.ok) return await this.crashed(failureText(receipt.error), command.name, opId, targets, opts);
+      if (!receipt.ok) return await this.crashed(resultError(receipt.error), command.name, opId, targets, opts);
       const res = receipt.value;
       if (!res.ok) {
         await this.recordFailedWrite(op, res.error, pendingRev, opts);
@@ -877,7 +877,12 @@ export class Store {
   private async runEffect(
     effect: NonNullable<Plan['effect']>, opId: string, onEffect?: DispatchOptions['onEffect'],
   ): Promise<boolean> {
-    const follow = await this.effectResult(effect, opId);
+    const resultOfEffect = await this.effectResult(effect, opId);
+    if (!resultOfEffect.ok) {
+      noted(resultError(resultOfEffect.error), 'running an effect');
+      return false;
+    }
+    const follow = resultOfEffect.value;
     if (!follow) return false;
     const command = this.commands.get(follow.command);
     if (!command) return false;
@@ -896,12 +901,15 @@ export class Store {
     return true;
   }
 
-  private async effectResult(effect: NonNullable<Plan['effect']>, opId: string) {
+  private async effectResult(
+    effect: NonNullable<Plan['effect']>, opId: string,
+  ): Promise<Result<Awaited<ReturnType<NonNullable<Plan['effect']>>>>> {
     try {
-      return await effect(this.services, { opId });
+      return ok(await effect(this.services, { opId }));
     } catch (error) {
-      console.warn('effect threw', error);
-      return null;
+      // #2009: let the outer effect owner see the Stop marker so it stays quiet.
+      if (isStopCut(error)) throw error;
+      return failedWith('Effect failed', error);
     }
   }
 
@@ -929,8 +937,7 @@ export class Store {
       return;
     }
     if (result.error.kind !== 'failed') return;
-    // biome-ignore lint/plugin: render-error allowance, area PR 7
-    const text = kept ? 'Draft not saved ·' : result.error.message;
+    const text = kept ? 'Draft not saved ·' : failureText(result.error);
     this.toast(text, 'warn', kept ? this.keptRetryNotice() : this.reassessmentRetryNotice(follow));
   }
 
@@ -1608,10 +1615,15 @@ export class Store {
     const schema = schemaOfKind(kind);
     if (!schema) return null;
     const data = env?.envelope?.data;
-    if (!data || typeof data !== 'object') { console.warn('quarantined', kind, 'no data'); this.unreadable++; return null; }
-    const r = schema.safeParse({ ...(env.envelope.data as object), ...('rev' in (env.envelope.data as any) ? { rev: env.rev } : {}) });
-    if (!r.success) { console.warn('quarantined', kind, r.error.issues[0]); this.unreadable++; return null; }
-    return r.data;
+    if (!data || typeof data !== 'object') return this.quarantine(kind, 'no data');
+    const parsed = schema.safeParse({ ...data, ...('rev' in data ? { rev: env.rev } : {}) });
+    return parsed.success ? parsed.data : this.quarantine(kind, parsed.error);
+  }
+
+  private quarantine(kind: RecordKind, error: unknown): null {
+    noted(error, `quarantining a stored ${kind} record`);
+    this.unreadable++;
+    return null;
   }
 
   /**
@@ -1702,8 +1714,7 @@ export class Store {
     const firstFailure = !saved.ok && !this.heartbeatFailed;
     this.heartbeatFailed = !saved.ok;
     if (firstFailure) {
-      // biome-ignore lint/plugin: render-error allowance, area PR 7
-      this.toast(`The host heartbeat could not be saved. ${saved.error.message}`, 'warn', undefined, 'stays');
+      this.toast(`The host heartbeat could not be saved. ${failureText(saved.error)}`, 'warn', undefined, 'stays');
     }
   }
   /** Closing stops this Store counting as alive, so the next can resume its work. */
@@ -1986,8 +1997,7 @@ export class Store {
     this.recordCheckResult(dealId, r, source);
     if (!r.ok) {
       if (r.error.kind === 'unreachable') this.netDown();
-      // biome-ignore lint/plugin: render-error allowance, area PR 7
-      else this.toast(r.error.kind === 'rejected' ? r.error.message : CHECK_UNFINISHED, 'warn');
+      else this.toast(r.error.kind === 'rejected' ? failureText(r.error) : CHECK_UNFINISHED, 'warn');
       return;
     }
     showCheckSummary(this, r.value);

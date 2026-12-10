@@ -1,6 +1,6 @@
 import type { ListRecord } from '../domain/checklist';
 import type { Deal, Member, Operation } from '../domain/model';
-import { errorText, type Failure } from '../domain/result';
+import { errorText, failureText, type Failure } from '../domain/result';
 import { noted } from '../ports/errorNotes';
 import type { Loaded, Services, SessionValue } from '../ports';
 import { planBootJournal } from './operationJournal';
@@ -162,12 +162,11 @@ export class StoreBoot {
   }
 
   private bootFailed(err: Failure) {
+    this.host.set({ ...this.state, boot: { stage: this.state.boot.stage, error: failureText(err) } });
     if (err.kind === 'unreachable') {
-      this.host.set({ ...this.state, boot: { stage: this.state.boot.stage, error: err.message } });
       this.host.netDown();
       return;
     }
-    this.host.set({ ...this.state, boot: { stage: this.state.boot.stage, error: err.message } });
     // Retry a failed read of the deals or journal at the offline check's pace.
     // Keep the error visible during automatic retries so the startup status does not flicker.
     const waits = this.state.boot.stage === 'deals' || this.state.boot.stage === 'journal';
