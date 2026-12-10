@@ -7,6 +7,7 @@ import { folderPlacement } from '../../src/backend/folderPlacement';
 import { memFolder } from '../adapters/memFolder';
 import { isFullDataRoomPath } from '../../src/domain/dataRoomPath';
 import { resultValue } from '../../src/domain/result';
+import { installErrorNotes, type ErrorNote } from '../../src/ports/errorNotes';
 import { folder, idOf, keepLines, pc, pdf, put, tmp } from './docsKit';
 
 const refusal = { ok: false, error: { kind: 'rejected', message: 'Give the full path of the data room folder' } };
@@ -131,4 +132,44 @@ it('Placing one folder keeps other saved rules', async () => {
   expect(await folderPlacement(options).placeFolders(selected)).toMatchObject({ ok: true, value: 1 });
   const backup = files.list().find((name) => name.startsWith('folders.json.damaged-'));
   expect(backup && files.read(backup)).toBe(damaged);
+});
+
+
+it('reports a saved placement as placed even when writing its derived rule is refused', async () => {
+  const root = tmp();
+  const remoteRoot = path.join(root, 'Remote');
+  const localRoot = path.join(root, 'Local');
+  const folder = path.join(remoteRoot, 'Room');
+  const local = path.join(localRoot, 'Room');
+  const other = path.join(remoteRoot, 'Other Room');
+  const otherLocal = path.join(localRoot, 'Other Room');
+  const files = memFolder();
+  const oldRules = JSON.stringify([{ from: path.join(root, 'Former'), to: localRoot }]);
+  files.write('folder-rules.json', oldRules);
+  const originalWrite = files.write;
+  const blocked = vi.spyOn(files, 'write').mockImplementation((name, bytes) => {
+    if (name === 'folder-rules.json') throw new Error('Rule write refused');
+    originalWrite(name, bytes);
+  });
+  const options = {
+    local: files,
+    folders: async (id: string) => [id === 'chosen' ? folder : other],
+    here: () => false,
+    same: (id: string, _folder: string, candidate: string) => candidate === (id === 'chosen' ? local : otherLocal),
+  };
+  const notes: ErrorNote[] = [];
+  installErrorNotes((note) => notes.push(note));
+  try {
+    const placed = await folderPlacement(options).placeFolders([{ dealId: 'chosen', folder, local }]);
+    expect(placed).toMatchObject({ ok: true, value: 1 });
+    expect(notes).toContainEqual(expect.objectContaining({ text: expect.stringContaining('Rule write refused') }));
+  } finally {
+    installErrorNotes(undefined);
+    blocked.mockRestore();
+  }
+  expect(files.read('folder-rules.json')).toBe(oldRules);
+  const reopened = folderPlacement(options);
+  expect(reopened.localOf('chosen', folder)).toBe(local);
+  expect(await reopened.findFolders(['other'])).toMatchObject({ ok: true, value: { placed: 1, missing: 0 } });
+  expect(reopened.localOf('other', other)).toBe(otherLocal);
 });

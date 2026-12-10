@@ -178,7 +178,8 @@ export function folderPlacement({ local, folders, home, here, same }: PlacementO
     const checked = checkFolderPaths(list.map(({ local }) => local));
     if (!checked.ok) return checked;
     const next = { ...readPlaces() };
-    let rules = loadRules();
+    const priorRules = loadRules();
+    let rules = priorRules;
     let saved = 0;
     for (const place of list) {
       const { dealId, folder, local: at } = place;
@@ -190,9 +191,15 @@ export function folderPlacement({ local, folders, home, here, same }: PlacementO
         rules = [...rules.filter((rule) => !savedRule(rule) || key(rule.from) !== key(learned.from)), learned];
       }
     }
-    if (saved) {
-      savePlaces(next);
-      local.write(RULES, JSON.stringify(rules));
+    if (!saved) return ok(0);
+    savePlaces(next);
+    if (rules !== priorRules) {
+      try {
+        local.write(RULES, JSON.stringify(rules));
+      } catch (error) {
+        // The confirmed placements are already saved. rulesHere can derive their rules on the next search.
+        noted(error, 'saving derived folder rules');
+      }
     }
     return ok(saved);
   }
