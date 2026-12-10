@@ -122,7 +122,7 @@ async function searchAll(run: AgentRun, asked: Asked, report: Report): Promise<v
 }
 
 function unreachableRead(error: Extract<Failure, { kind: 'unreachable' }>): Error {
-  return Object.assign(resultError(error), { stopCut: error.reason === 'stopped' });
+  return Object.assign(resultError(error), { stopCut: error.stopCut === true || error.reason === 'stopped' });
 }
 
 /** the query's words as each deal's documents are searched by them: its short names given their long form too */

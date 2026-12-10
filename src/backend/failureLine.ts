@@ -5,11 +5,9 @@ import type { FailureLine, FailureLog } from '../ports/failures';
 // failure log's file handling (zod, the numbered folder), which the built meaning worker must stay free of.
 
 /** The stderr fallback never writes to the failure log, and model reply details stay in the log only. */
-export function writeFailureLine(log: FailureLog, line: FailureLine, diagnostic?: string): void {
+export function writeFailureLine(log: FailureLog, line: FailureLine): void {
   const kept = log.record(line);
   if (!kept.ok) {
-    // Ordinary lines use their cause. Model callers supply a diagnostic without reply-specific details.
-    const shown = diagnostic ?? line.cause;
-    console.error(`failure log not written (${failureText(kept.error)}):`, line.what, line.id, shown);
+    console.error(`failure log not written (${failureText(kept.error)}):`, line.what, line.id, line.cause);
   }
 }

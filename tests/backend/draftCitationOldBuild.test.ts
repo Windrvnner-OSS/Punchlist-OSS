@@ -75,7 +75,7 @@ describe('a build without citation pieces reading this build\'s log (#287)', () 
     const kept = await older.get('question', 'q_mixed');
     expect(kept.ok && kept.value?.envelope.schema).toBe(6);
     const edit = await older.transaction({ writes: [write({ ...mixed, response: 'edited' }, 1)] });
-    expect(!edit.ok && edit.error).toEqual({ kind: 'rejected', message: newer });
+    expect(!edit.ok && edit.error).toEqual({ kind: 'rejected', message: newer, recordId: 'q_mixed', dealId: 'd1' });
     const deletes = [{ kind: 'question' as const, id: 'q_mixed', expectedRev: 1 }];
     const removal = await older.transaction({ writes: [], deletes });
     expect(removal.ok).toBe(false);
@@ -124,7 +124,7 @@ it('a build without explicit restore choices cannot edit a question with a resto
   expect(folded.conflict).toBeUndefined();
   expect(folded.envelope).toMatchObject({ schema: 3, data: imported });
   const edit = await older.transaction({ writes: [write({ ...imported, response: 'Edited' }, folded.rev)] });
-  expect(!edit.ok && edit.error).toEqual({ kind: 'rejected', message: newer });
+  expect(!edit.ok && edit.error).toEqual({ kind: 'rejected', message: newer, recordId: original.id, dealId: 'd1' });
 });
 
 it('schema-5 writer cannot update or delete a schema-6 record', async () => {
@@ -145,10 +145,12 @@ it('schema-5 writer cannot update or delete a schema-6 record', async () => {
   const older = repository(shared, 'old');
   const before = [...shared.files];
   const edit = await older.transaction({ writes: [write({ ...data, response: 'Changed.' }, 1)] });
-  expect(!edit.ok && edit.error).toEqual({ kind: 'rejected', message: newer });
+  expect(!edit.ok && edit.error).toEqual({ kind: 'rejected', message: newer, recordId: data.id, dealId: 'd1' });
   const deletes = [{ kind: 'question' as const, id: data.id, expectedRev: 1 }];
   const deletion = await older.transaction({ writes: [], deletes });
-  expect(!deletion.ok && deletion.error).toEqual({ kind: 'rejected', message: newer });
+  expect(!deletion.ok && deletion.error).toEqual({
+    kind: 'rejected', message: newer, recordId: data.id, dealId: 'd1',
+  });
   expect([...shared.files]).toEqual(before);
   resultValue(await older.transaction({ writes: [write({ ...regular[1], response: 'Confirmed.' }, 1)] }));
   expect(resultValue(await older.get('question', data.id))?.envelope).toMatchObject({ schema: 6, data });

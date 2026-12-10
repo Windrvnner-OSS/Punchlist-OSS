@@ -1,7 +1,10 @@
 import { control, SERVICE } from '../control';
 import type { FailureLog } from '../ports/failures';
 import { chained, quotaKind } from '../domain/errors';
-import { errorChainTextWithModel, errorText, fail, type Failure } from '../domain/result';
+import { failureDetails } from '../domain/failureDetails';
+import {
+  errorCauseWithModel, errorChainTextWithModel, errorText, serviceWords, fail, type Failure,
+} from '../domain/result';
 import { TOO_LONG_ASK, TOO_LONG_REPLY, UNREAD_REPLY } from './limits';
 import { writeFailureLine } from './failureLine';
 import { isStopCut } from './stopCut';
@@ -11,7 +14,12 @@ export const unreachable = (error: unknown) => (error as { code?: string })?.cod
 /** A spend cap is an outage for scheduling, but the provider’s own message for display (#450). */
 export function quotaFailure(e: unknown) {
   if ((e as { code?: string } | null)?.code !== 'unreachable' || quotaKind(e).reason !== 'quota') return undefined;
-  return { kind: 'unreachable' as const, reason: 'quota' as const, message: errorText(e) };
+  const message = errorText(e);
+  const cause = serviceWords(e);
+  return {
+    ...failureDetails(e), kind: 'unreachable' as const, reason: 'quota' as const, message,
+    ...(cause === message ? {} : { cause }),
+  };
 }
 
 // a search out of calls says so; signed out, it says that rather than blame the service
@@ -54,31 +62,35 @@ const definable = (value: object, field: string) =>
 
 /** What the service said, with the provider and model id of the call when it was tagged. */
 export function causeOf(e: unknown): string {
-  return errorChainTextWithModel(e);
+  return errorCauseWithModel(e);
 }
 
 /** The short failure above, with what the service itself said kept beside it: a failure is never blind. */
 export const failure = (e: unknown, what: string) => {
   const short = shortFailure(e, what);
-  const cause = causeOf(e);
-  return fail<never>(cause === short.message ? short : { ...short, cause });
+  const cause = serviceWords(e);
+  return fail<never>({
+    ...failureDetails(e), ...short, ...(cause === short.message ? {} : { cause }),
+  });
 };
 
-/**
- * A model reply the app refused, with why: the provider and model id it came from, `reason` (what the retry tells the
- * model, such as the ids it named without being given them) and `reply`, the text refused. `reply` is a field, not
- * part of the message, so a cause, a check's `why` and the CLI output never carry a whole reply (Decision: a failure
- * keeps its reason). `said` is what the call's `Unusable` answered; `why` says in words what was wrong when `said`
- * has no reason. A thrown copy leaves `reply` out, so the reply is kept once, on the line of the try it came from.
- */
+// Replies belong to the local failure log, not to an exception that may become another error's cause.
+const refusedReplies = new WeakMap<Error, string>();
+
+function withRefusedReply(error: Error, model: string, reply: string | undefined): Error {
+  const tagged = namedFailure(error, model) as Error;
+  if (reply !== undefined) refusedReplies.set(tagged, reply);
+  return tagged;
+}
+
+/** The provider, model and retry reason stay on the refusal; only the failure log reads the raw reply. */
 export function rejectedReply(model: string, reply: string | undefined, said: boolean | string, why = ''): Error {
   const reason = typeof said === 'string' ? said : '';
-  const held = reply === undefined ? {} : { reply };
-  // `why` is plain words for a refusal the retry does not describe to the model; `reason` can quote what the reply
-  // named, so it stays off the message (and every cause made from it) and goes to the failure log by `keepFailure`
+  // The retry reason can quote identifiers. It stays separate from the message and the cause.
   const words = why ? ` ${why}` : '';
-  const error = Object.assign(new Error(`The reply could not be used.${words}`), held, reason ? { reason } : {});
-  return namedFailure(error, model) as Error;
+  const details = reason ? { reason, refusalReason: reason } : {};
+  const error = Object.assign(new Error(`The reply could not be used.${words}`), details);
+  return withRefusedReply(error, model, reply);
 }
 
 export function emptyReply(model: string): Error {
@@ -90,8 +102,7 @@ export const isEmptyReply = (error: unknown): boolean =>
 
 /** A reply that is not the JSON asked for, even after repair: tagged with the model, holding the text as it came. */
 export function unreadReply(model: string, reply?: string): Error {
-  const held = reply === undefined ? {} : { reply };
-  return namedFailure(Object.assign(new Error('The reply could not be read as JSON.'), held), model) as Error;
+  return withRefusedReply(new Error('The reply could not be read as JSON.'), model, reply);
 }
 
 /**
@@ -100,12 +111,9 @@ export function unreadReply(model: string, reply?: string): Error {
  */
 export function keepFailure(log: FailureLog | undefined, what: string, id: string, error: unknown, at: string): void {
   if (!control.debug.failureLog || !log) return;
-  const reply = (error as { reply?: unknown } | null)?.reply;
-  // what the retry told the model (the ids its reply named) is kept here with the cause, never in the thrown message
-  const reason = (error as { reason?: unknown } | null)?.reason;
-  const diagnostic = causeOf(error);
-  const cause = `${diagnostic}${typeof reason === 'string' && reason !== 'quota' ? reason : ''}`;
-  writeFailureLine(log, { at, what, id, cause, ...(typeof reply === 'string' ? { reply } : {}) }, diagnostic);
+  const reply = error instanceof Error ? refusedReplies.get(error) : undefined;
+  const cause = errorChainTextWithModel(error);
+  writeFailureLine(log, { at, what, id, cause, ...(typeof reply === 'string' ? { reply } : {}) });
 }
 
 /** The failure of a reply that could not be used, with `reason` as its cause (Decision: a failure keeps its reason). */
@@ -118,6 +126,7 @@ export const unreadBecause = (reason: string): Error =>
 /** A failed read kept as a failure of the model call's own kind, with its message and what the service said (#1017). */
 export const keptAsFailed = (error: Failure) =>
   fail<never>({
+    ...failureDetails(error),
     kind: 'failed',
     message: error.message,
     ...('cause' in error && error.cause !== undefined ? { cause: error.cause } : {}),

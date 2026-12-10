@@ -60,7 +60,7 @@ import { rewordPrompt } from './rewordPrompt';
 import { verifyFindingPrompt } from './verifyFindingPrompt';
 import { citedParagraphsFromModel, keepsSourcePlaces } from '../domain/cite';
 import {
-  errorText, failedWith, ok, fail, resultError, resultValue, settled, rejected, signedOut, type Failure, type Result,
+  failedWith, ok, fail, resultError, resultValue, settled, rejected, signedOut, type Failure, type Result,
 } from '../domain/result';
 import type {
   AiService, Repository, CheckSummary, CheckState, DealProgress, ChecklistRow, PhraseItem, RankedDocuments,
@@ -106,11 +106,13 @@ import type { Folder } from './logRepository';
 import { appendOwn, dealFiles, healOwn, wholeLines } from './ownFile';
 import { createHash } from 'node:crypto';
 import { expected, whenSettled, chained } from '../domain/errors';
+import { failureDetails } from '../domain/failureDetails';
 import { noted, notedUnless } from '../ports/errorNotes';
 import { key } from '../domain/checklist';
+import { markFindingsWithMissingSources, markReworded } from './checkFindingMarks';
 import {
-  checkedRecords, headsOf, itemWords, readDealContext, readDealItems, UnreadCheckRecords, type DealAbout,
-  type DealContext,
+  checkedRecords, findingMarkError, headsOf, itemWords, readDealContext, readDealItems, unreadFindingResponses,
+  UnreadCheckRecords, type DealAbout, type DealContext,
 } from './aiRepositoryReads';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { ulid } from 'ulid';
@@ -534,8 +536,9 @@ function shareFault(error: unknown): ShareFault {
   return unreachable(error) || signedOutErr(error) ? 'service' : 'other';
 }
 
-function localShareFailure(kind: 'storage' | 'other', cause: string): Result<never> {
-  return fail({ kind: 'failed', message: kind === 'storage' ? STORAGE_AWAY : PART_FAILED, cause });
+function localShareFailure(kind: 'storage' | 'other', cause: string, error?: unknown): Result<never> {
+  const message = kind === 'storage' ? STORAGE_AWAY : PART_FAILED;
+  return fail({ ...failureDetails(error), kind: 'failed', message, cause });
 }
 
 /** what a check asked for ends with when this PC is signed out: never that the service cannot be reached */
@@ -1562,7 +1565,7 @@ export function nodeAi(o: AiOptions) {
       findings: () => knownFindings(o.repo, dealId),
       raise: (id, issue) => raiseFinding(writes, dealId, id, issue),
       cite: (id, add) => citePresentFinding(writes, id, dealId, add, o.docs.confirmPresent, missingSource),
-      mark: async (id, why) => { await mark(id, why); },
+      mark: async (id, why) => { await mark(dealId, id, why); },
       newId: () => `f_${(o.newId ?? ulid)()}`,
     });
   }
@@ -3061,7 +3064,8 @@ export function nodeAi(o: AiOptions) {
       // what the parts that answered gave is kept, with the items of the rest listed as missed
       if (!answered) return stoppedOn(stopped);
       const kind = unreachable(stopped) ? 'unreachable' : 'failed';
-      return ok({ matches: found, missed: { kind, at: missed, cause: causeOf(stopped) } });
+      const detail = failureDetails(stopped);
+      return ok({ matches: found, missed: { ...detail, kind, at: missed, cause: causeOf(stopped) } });
     },
     async readList(i) {
       // What each line of a list is, read whole in one call (#1227): the standard model, or the thorough one when
@@ -3152,7 +3156,7 @@ export function nodeAi(o: AiOptions) {
           if (!isCutOff(e)) {
             const why = unreachable(e) ? 'unreachable' : 'failed';
             stop ??= why;
-            lost.lose(mine, why, causeOf(e), quotaFailure(e));
+            lost.lose(mine, why, causeOf(e), quotaFailure(e), e);
             return;
           }
           cut = true; const partial = listOf((e as { partial?: { pairs?: unknown } | null }).partial?.pairs).slice(0, -1); if (partial.length) answered = true; take(partial);
@@ -3189,12 +3193,12 @@ export function nodeAi(o: AiOptions) {
       if (items && !answered) {
         if (lost.quota) return fail({ ...lost.quota, cause: lost.cause });
         const message = kind === 'unreachable' ? `${SERVICE} could not be reached.` : UNREAD_REPLY;
-        return fail({ kind, message, ...(lost.cause ? { cause: lost.cause } : {}) });
+        return fail({ ...lost.details, kind, message, ...(lost.cause ? { cause: lost.cause } : {}) });
       }
       // parts answer in any order: the pairs come back in the order of the list, whatever it was
       out.sort((p, q) => p.a - q.a || Number(p.inAgainst) - Number(q.inAgainst) || p.b - q.b);
       const cause = lost.cause ? { cause: lost.cause } : {};
-      return ok({ pairs: out, ...(items ? { missed: { kind, at: lost.places(), ...cause } } : {}) });
+      return ok({ pairs: out, ...(items ? { missed: { ...lost.details, kind, at: lost.places(), ...cause } } : {}) });
     },
     async issuesList(i) {
       // Two steps. The list is read from its file in one call, each point in the list's own words. Then the points
@@ -3324,8 +3328,7 @@ export function nodeAi(o: AiOptions) {
     try {
       return responsesText(await respondedOn(dealId, finding.id, also));
     } catch (error) {
-      if (unreachable(error)) throw error;
-      throw new UnreadCheckRecords({ kind: 'failed', message: errorText(error) }, { cause: error });
+      unreadFindingResponses(error, dealId, finding.id);
     }
   }
   /** responses for the prompt, each named by its question's id, which code puts back as its number (questionsForIds) */
@@ -3458,13 +3461,10 @@ export function nodeAi(o: AiOptions) {
    * Mark an open finding as one to reassess, with the reason in a few plain words. This is the one thing the backend
    * writes on a finding a person may have touched: it changes no word of the finding and nothing a person set.
    */
-  /** A checklist item has been reworded since its finding was raised: the finding, if it is open, is marked for a person to look at; nothing is checked and nothing new is raised. */
-  const REWORDED = 'The checklist item it was raised on has been reworded';
-  async function markReworded(x: { reworded: () => ChecklistItem[]; latest: Map<string, CheckLine>; renote: (it: ChecklistItem) => Promise<void> }, marked: string[]) {
-    for (const it of x.reworded()) { const id = x.latest.get(it.id)!.finding!; if (await mark(id, REWORDED) && !marked.includes(id)) marked.push(id); await x.renote(it); }
-  }
-  async function mark(id: string, why: string, evidence: MarkEvidence = {}, closedToo = false): Promise<boolean> {
-    const r = await tryMark(id, why, evidence, true, closedToo);
+  async function mark(
+    dealId: string, id: string, why: string, evidence: MarkEvidence = {}, closedToo = false,
+  ): Promise<boolean> {
+    const r = await tryMark(dealId, id, why, evidence, true, closedToo);
     if (r.kind === 'waits') {
       await owe(r.dealId, { finding: id, why, ...evidence });
       return false;
@@ -3498,7 +3498,7 @@ export function nodeAi(o: AiOptions) {
   async function payOwed(dealId: string, marked: string[]) {
     for (const owed of owedOf(await lines(dealId))) {
       const { finding, why, round } = owed;
-      const result = await tryMark(finding, why, owed);
+      const result = await tryMark(dealId, finding, why, owed);
       if (result.kind === 'waits') continue;
       if (result.kind === 'marked' && !marked.includes(finding)) marked.push(finding);
       await say(dealId, { paid: { finding, why, ...(round ? { round } : {}) } });
@@ -3542,17 +3542,17 @@ export function nodeAi(o: AiOptions) {
       const current = await o.repo.get('finding', id);
       if (current.ok && current.value?.conflict?.length) return { kind: 'waits', dealId };
     }
-    // A failed write must leave the check unfinished so it can retry.
-    throw Object.assign(chained('The finding could not be marked', error), { kind: error.kind });
+    throw findingMarkError(error, id, dealId);
   }
   /** A closed finding is marked only by a check of it, as one that may need reopening. */
   const canMark = (status: unknown, closedToo: boolean) => (status ?? 'open') === 'open'
     || (closedToo && status === 'closed');
   /** `waits`: the finding has versions nobody has chosen between, so no mark can go on it yet. */
   async function tryMark(
-    id: string, why: string, evidence: MarkEvidence, again = true, closedToo = false,
+    scopeDealId: string, id: string, why: string, evidence: MarkEvidence, again = true, closedToo = false,
   ): Promise<MarkResult> {
-    const stored = checkedRecords(await settled(() => o.repo.get('finding', id)));
+    const scope = { dealId: scopeDealId, recordId: id, findingId: id };
+    const stored = checkedRecords(await settled(() => o.repo.get('finding', id)), scope);
     if (!stored) return { kind: 'nothing' };
     const { conflict, rev, envelope } = stored;
     const finding = envelope.data as MarkableFinding;
@@ -3568,7 +3568,9 @@ export function nodeAi(o: AiOptions) {
       o.announce?.('finding', id);
       return { kind: 'marked' };
     }
-    if (result.error.kind === 'conflict' && again) return tryMark(id, why, evidence, false, closedToo);
+    if (result.error.kind === 'conflict' && again) {
+      return tryMark(scopeDealId, id, why, evidence, false, closedToo);
+    }
     return markFailure(result.error, id, dealId);
   }
 
@@ -3703,8 +3705,8 @@ export function nodeAi(o: AiOptions) {
     };
     const raise = async (it: ChecklistItem, f: Extract<Seen, { kind: 'finding' }>) => {
       // Another PC may have deleted or raised this finding while the model was checking it.
-      const findings = checkedRecords(await settled(() => o.repo.list('finding', dealId)));
-      const tombstones = checkedRecords(await settled(() => o.repo.list('tombstone', dealId)));
+      const findings = checkedRecords(await settled(() => o.repo.list('finding', dealId)), { dealId });
+      const tombstones = checkedRecords(await settled(() => o.repo.list('tombstone', dealId)), { dealId });
       learn(findings, tombstones);
       if (deleted.has(it.id)) return note(it, 'finding');                          // this item's finding was deleted by a person: not written again
       const same = taken.get(it.id);
@@ -3717,7 +3719,7 @@ export function nodeAi(o: AiOptions) {
         if (mine?.result === 'finding' && mine.finding && mine.round && round!.def.id === mine.round) {
           return note(it, 'finding', mine.finding);
         }
-        const had = checkedRecords(await settled(() => o.repo.get('finding', fixed)));
+        const had = checkedRecords(await settled(() => o.repo.get('finding', fixed)), { dealId, recordId: fixed });
         if (had) return note(it, 'finding', fixed);
       }
       await guards.get(dealId)?.();
@@ -4869,7 +4871,7 @@ export function nodeAi(o: AiOptions) {
           const ns = qs.map((q) => `Q${q.n}`);
           const more = ns.length > 3 ? ` and ${ns.length - 3} more` : '';
           const why = `Response received on ${ns.slice(0, 3).join(', ')}${more}`;
-          if (await mark(id, why, { questions: qs.map((q) => q.id) })) marked.push(id);
+          if (await mark(dealId, id, why, { questions: qs.map((q) => q.id) })) marked.push(id);
         }
       }
       for (const q of fresh) {
@@ -5100,7 +5102,7 @@ export function nodeAi(o: AiOptions) {
       const arrived = named.length && R.def.kind === 'first' ? `${arrivedName} arrived` : CHECK_REASON;
       await guards.get(dealId)?.();
       // a closed one is marked as one that may need reopening
-      marked = await mark(f.id, arrived, { round: R.def.id }, !!f.closed);
+      marked = await mark(dealId, f.id, arrived, { round: R.def.id }, !!f.closed);
     }
     await recordVerdict(say, dealId, R.def.id, { finding: f.id, stage: nd === 'fast' ? 'fast' : 'standard',
       stands: v?.stands ?? null, marked, why });
@@ -5229,7 +5231,7 @@ export function nodeAi(o: AiOptions) {
       const epoch = st.epoch;
       try {
         if (!x) {
-          x = checkedRecords(await settled(() => open(dealId, R, foreground)));
+          x = checkedRecords(await settled(() => open(dealId, R, foreground)), { dealId });
         }
         // the log is read after each model answer, when the batch next writes (the call is the wait)
         const stillOpen = readAfterEachAnswer(() => roundStillOpen(dealId, roundId), () => modelAnswers);
@@ -5267,7 +5269,7 @@ export function nodeAi(o: AiOptions) {
         return fail(Object.assign({}, e.refusal, { cause: causeOf(e) }));
       }
       if (kind === 'service') return failure(e, '');
-      return localShareFailure(kind, causeOf(e));
+      return localShareFailure(kind, causeOf(e), e);
     }
     return halted() ? refusedClosing() : undefined;
   }
@@ -5385,7 +5387,7 @@ export function nodeAi(o: AiOptions) {
     if (R.end) return true; if (undone(R, factsOf(v, R)).length) return false;
     const v2 = view(await lines(dealId)); const R2 = v2.rounds.get(R.def.id); if (!R2 || R2.end) return true;
     const facts = factsOf(v2, R2); if (undone(R2, facts).length) return false;
-    const x = checkedRecords(await settled(() => open(dealId, R2, foreground)));
+    const x = checkedRecords(await settled(() => open(dealId, R2, foreground)), { dealId });
     const t = tally(dealId, R2, facts);
     // a recheck of chosen items covers no documents: its `done` line leaves them out (#1739)
     const covered = R2.def.kind === 'items' ? {} : { docs: R2.def.docList };
@@ -5575,15 +5577,15 @@ export function nodeAi(o: AiOptions) {
     const item = (it: ChecklistItem, stage: Piece['stage'], reason: string): Piece => ({ key: `item:${it.id}`, text: it.text, reason, stage });
     // a recheck of chosen items touches nothing else: no fee owed, no finding marked for a reworded item (#1739)
     if (kind === 'items') return chosenPieces(x, chosen ?? [], (it) => item(it, 'check', 'recheck'));
-    await payOwed(dealId, marked); await markReworded(x, marked);
+    await payOwed(dealId, marked);
+    await markReworded(dealId, x, marked, mark);
     if (kind === 'first') {
       if (!x.recs.length || (!x.list.length && !x.findings.length)) return [];
       const must = x.list.filter((it) => x.why(it) === 'new'); let revisit: ChecklistItem[] = []; let look: { f: Raised; also: DocRecord[] }[] = [];
       let namedItems = new Map<string, DocRecord[]>();
       if (x.first) revisit = x.list.filter(x.stale);                                                      // an earlier run stopped part-way, and the documents have changed since
       else {
-        // a finding whose document has gone: no model is needed to see that
-        for (const f of x.findings) if (f.sources.some((src) => src.docId && !x.current.has(src.docId)) && await mark(f.id, 'A document it cites is no longer in the data room')) marked.push(f.id);
+        await markFindingsWithMissingSources(dealId, x, marked, mark);
         revisit = x.list.filter((it) => x.why(it) === 'gone');
         if (x.fresh.length) {
           const affected = await affectedPieces(dealId, x, marked);
@@ -5661,7 +5663,7 @@ export function nodeAi(o: AiOptions) {
       const c = given ? ok(given.x) : await open(dealId);
       if (!c.ok) {
         const code = c.error.kind === 'unreachable' ? 'unreachable' : undefined;
-        throw Object.assign(resultError(c.error), { code, kind: c.error.kind });
+        throw Object.assign(resultError(c.error), { code });
       }
       const x = c.value; const marked: string[] = [];
       const pieces = await prepare(dealId, kind, x, marked, chosen);

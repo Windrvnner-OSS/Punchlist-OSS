@@ -1,10 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
-  causeOf, failure, keepFailure, namedFailure, notRead, rejectedReply, unreadBecause,
+  causeOf, failure, keepFailure, namedFailure, notRead, quotaFailure, rejectedReply, unreadBecause, unreadReply,
 } from '../../src/backend/aiFailure';
 import { UNREAD_REPLY } from '../../src/backend/limits';
 import { MemoryFailures } from '../adapters/failures';
-import { errorText, fail, resultValue } from '../../src/domain/result';
+import { errorChainText, errorText, fail, resultError, resultValue } from '../../src/domain/result';
 
 it('keeps what the service said beside an unreachable failure and a failed one', () => {
   const unreachable = Object.assign(new Error('HTTP 529: overloaded'), { code: 'unreachable' });
@@ -131,10 +131,12 @@ it('names a value whose formatting keeps throwing itself, without overflowing th
   expect(errorText(loop)).toMatch(/\[object Object\] \(it could not be turned into text: \[object Object\]\)$/);
 });
 
-it('keeps the reason a reply was refused, its text and the model, and puts neither in the cause', () => {
+it('D4 keeps the refused reply off the original exception, including when it is a cause', () => {
   const reason = ' It named ids it was not given: q_X.';
   const error = rejectedReply('m-1', '{"text":"See q_X"}', reason);
-  expect(error).toMatchObject({ reason, reply: '{"text":"See q_X"}', model: 'm-1' });
+  expect(error).toMatchObject({ reason, model: 'm-1' });
+  expect(error).not.toHaveProperty('reply');
+  expect(unreadReply('m-1', 'unread reply text')).not.toHaveProperty('reply');
   expect(causeOf(error)).toMatch(/\(m-1\): The reply could not be used\.$/);
   expect(causeOf(error)).not.toContain('q_X');
   expect(rejectedReply('m-1', 'x', true)).not.toHaveProperty('reason');
@@ -168,6 +170,15 @@ describe('notRead and unreadBecause', () => {
   });
 });
 
+it('keeps request identity when converting a quota exception directly', () => {
+  const error = Object.assign(new Error('Budget reached'), {
+    code: 'unreachable', reason: 'quota', requestId: 'quota-request',
+  });
+  expect(quotaFailure(error)).toEqual({
+    kind: 'unreachable', reason: 'quota', message: 'Budget reached', requestId: 'quota-request',
+  });
+});
+
 it('retains the exact spend-cap message and model through a failed read rebuilt as an exception', () => {
   const message = 'Budget reached. Resets at 00:00 UTC.';
   const original = Object.freeze(Object.assign(new Error(message), { code: 'unreachable', reason: 'quota' }));
@@ -176,4 +187,40 @@ it('retains the exact spend-cap message and model through a failed read rebuilt 
     cause: expect.stringContaining(`(fast-model): ${message}`),
   } });
   expect(() => resultValue(result)).toThrow(expect.objectContaining({ message, reason: 'quota' }));
+});
+
+it('D4 keeps refused reply text only in the log and exposes its reason in diagnostic text', () => {
+  const reply = 'Raw refused reply sentinel';
+  const reason = 'The reply named question-id-sentinel.';
+  const original = rejectedReply('m-1', reply, reason);
+  const result = failure(original, 'Draft failed');
+  if (result.ok) throw new Error('A refused reply unexpectedly succeeded');
+  const thrown = resultError(result.error);
+  const log = new MemoryFailures();
+  keepFailure(log, 'draft', 'question-id', original, '2026-12-10T00:00:00Z');
+  expect(log.read()[0]).toMatchObject({ reply, cause: expect.stringContaining(reason) });
+  expect(thrown).toMatchObject({ refusalReason: reason });
+  expect(thrown).not.toHaveProperty('reply');
+  expect(errorChainText(thrown)).toContain(reason);
+  expect(errorChainText(thrown)).not.toContain(reply);
+});
+
+it('D2 failure text carries cause and identity (stderr fallback)', () => {
+  const reply = 'Raw refused reply sentinel';
+  const reason = 'The reply named question-id-sentinel.';
+  const record = () => fail({
+    kind: 'conflict', message: 'Write refused', recordId: 'failure-log-record',
+    expected: 4, actual: 7, cause: 'Filesystem refused write',
+  });
+  const stderr = vi.spyOn(console, 'error').mockImplementation(() => {});
+  try {
+    keepFailure({ record, read: () => [] }, 'draft', 'question-id', rejectedReply('m-1', reply, reason), 'now');
+    expect(stderr.mock.calls.flat().join(' ')).toContain('failure-log-record');
+    expect(stderr.mock.calls.flat().join(' ')).toContain('actual: 7');
+    expect(stderr.mock.calls.flat().join(' ')).toContain('Filesystem refused write');
+    expect(stderr.mock.calls.flat().join(' ')).toContain(reason);
+    expect(stderr.mock.calls.flat().join(' ')).not.toContain(reply);
+  } finally {
+    stderr.mockRestore();
+  }
 });

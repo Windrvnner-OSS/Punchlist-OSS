@@ -14,8 +14,10 @@ import { mockAi, mockDocuments, mockSession } from '../adapters/mocks';
 import { RequestDraft } from '../../src/app/commands/drafts';
 import { CreateDeal } from '../../src/app/commands/deals';
 import { CreateQuestion } from '../../src/app/commands/questions';
+import { createCatalogSession } from '../../src/app/dispatchCatalog';
+import { render } from '../../src/cli/output';
 import { Store } from '../../src/app/store';
-import { resultValue } from '../../src/domain/result';
+import { fail, resultValue } from '../../src/domain/result';
 import { memRepo, disk } from '../adapters/memRepo';
 import { ListFailures } from '../../src/app/actions/readFailures';
 import { readFailures, recordFailure } from '../../src/app/failureLog';
@@ -94,6 +96,46 @@ describe('the failure log', () => {
     expect(listed).toMatchObject({
       ok: true, value: [{ what: 'draft', id: questionId, cause: 'The service did not answer (HTTP 429: rate limit)' }],
     });
+  });
+
+  it('D2 failure text carries cause and identity (stored draft and failure log)', async () => {
+    const draft = async () => fail({
+      kind: 'conflict', message: 'Draft failed', recordId: 'draft-source-id',
+      expected: 4, actual: 7, cause: 'Service (model): exact refusal',
+    });
+    const { store, questionId } = await draftFailing(new MemoryLocal(), new MemoryFailures(), draft);
+    const logged = resultValue(await ListFailures.run(store, {}));
+    const stored = store.get().questions[questionId].draft;
+    expect(stored?.status).toBe('failed');
+    expect(logged).toHaveLength(1);
+    for (const text of [stored?.error, logged[0].cause]) {
+      expect(text).toContain('draft-source-id');
+      expect(text).toContain('actual: 7');
+      expect(text).toContain('Service (model): exact refusal');
+    }
+  });
+
+  it('D4 failures readback keeps all stored replies in text and JSON', async () => {
+    const failures = new MemoryFailures();
+    const { store } = await draftFailing(new MemoryLocal(), failures);
+    const saved = failures.read().slice();
+    const refused = Array.from({ length: 300 }, (_, index) => ({
+      ...entry(index), cause: 'Reply rejected', reply: `Exact refused reply ${index}\n`,
+    }));
+    for (const line of refused) resultValue(recordFailure(failures, line));
+    const expected = [...saved, ...refused];
+    const catalog = createCatalogSession(store);
+    try {
+      const outcome = await catalog.dispatch({ name: 'ListFailures', input: {} });
+      const text = render('failures', null, outcome, 'text');
+      const json = render('failures', null, outcome, 'json');
+      expect(text.code).toBe(0);
+      expect(json.code).toBe(0);
+      expect(JSON.parse(text.text)).toEqual(expected);
+      expect(JSON.parse(json.text)).toEqual({ ok: true, command: 'failures', deal: null, data: expected });
+    } finally {
+      catalog.dispose();
+    }
   });
 
   it('logs a draft the service returned but that is too long to keep', async () => {

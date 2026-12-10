@@ -158,20 +158,15 @@ it('trims the cause too when even the bare line leaves no room for the reply', (
   expect(total(folder)).toBeLessThanOrEqual(cap.bytes);
 });
 
-it.each([
-  { diagnostic: undefined, expected: 'EIO: source read failed' },
-  { diagnostic: 'Provider (model): reply rejected', expected: 'Provider (model): reply rejected' },
-])('reports only the chosen diagnostic when a failure line cannot be written ($diagnostic)', ({
-  diagnostic, expected,
-}) => {
+it('reports the diagnostic without the raw reply when a failure line cannot be written', () => {
   const folder = memoryFolder();
   cap.bytes = 1;
   const stderr = vi.spyOn(console, 'error').mockImplementation(() => undefined);
   try {
-    const line = { ...entry(1, 'EIO: source read failed'), reply: 'private reply' };
-    writeFailureLine(failureLog(folder), line, diagnostic);
+    const cause = 'Provider (model): reply rejected. It named question-id-sentinel.';
+    writeFailureLine(failureLog(folder), { ...entry(1, cause), reply: 'private reply' });
     expect(stderr).toHaveBeenCalledExactlyOnceWith(
-      'failure log not written (The failure details do not fit in the log):', 'draft', 'q_1', expected,
+      'failure log not written (The failure details do not fit in the log):', 'draft', 'q_1', cause,
     );
   } finally {
     stderr.mockRestore();
