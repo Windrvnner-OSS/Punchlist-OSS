@@ -86,7 +86,7 @@ type Attempt =
   };
 type SkipBody = (status: number) => boolean;
 
-type RequestOptions = { skipBody?: SkipBody; inference?: boolean; report?: ReportUse };
+type RequestOptions = { skipBody?: SkipBody; inference?: boolean; report?: ReportUse; model?: string };
 
 function canRetryConnection(
   error: unknown, method: string, signal: AbortSignal, inference = false, reply?: Response,
@@ -122,14 +122,17 @@ export function openAiService(o: OpenAiOptions): ModelService {
         }
         case 'signedOut':
           if (typeof o.key !== 'string') o.key.refused(token);
-          return { kind: 'renew', error: attempt.error };
+          return { kind: 'renew', error: attempt.error, secrets: [token] };
         case 'retry': {
           const { status, providerCode, retryAfterMs: after } = attempt;
           const error = unreachableError(attempt.problem, attempt.cause, { status, providerCode, retryAfterMs: after });
-          return { kind: status ? 'busy' : 'drop', error, after };
+          return { kind: status ? 'busy' : 'drop', error, after, secrets: [token] };
         }
       }
-    }, { tries: maxRetries, firstMs: o.retryMs ?? REQUEST_RETRY_FIRST_MS, method: init.method });
+    }, {
+      provider: o.route ?? 'openai', model: options.model,
+      tries: maxRetries, firstMs: o.retryMs ?? REQUEST_RETRY_FIRST_MS, method: init.method,
+    });
   }
 
   /** Send one HTTP attempt and read its body with the same deadline as the headers. */
@@ -210,7 +213,9 @@ export function openAiService(o: OpenAiOptions): ModelService {
   const post = <T>(path: string, payload: Record<string, unknown>, options: RequestOptions = { inference: true }) =>
     request(path, {
       method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(payload),
-    }, options).then((r) => parseReply<T>(r));
+    }, {
+      ...options, model: typeof payload.model === 'string' ? payload.model : undefined,
+    }).then((r) => parseReply<T>(r));
   const declined = () => new Error(`${SERVICE} declined to answer this`);
   const cutOff = (text?: string) => cutOffError(`${SERVICE}'s reply was cut off at ${MAX_TOKENS} tokens`, text);   // see claude.ts
   // a message's documents and question, as each API writes them
