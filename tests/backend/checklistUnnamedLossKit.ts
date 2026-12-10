@@ -6,7 +6,7 @@ import { withEvidenceDocs } from './evidenceDocsKit';
 import { quotedPlace } from './ownReadsKit';
 import { doc, itemsIn, Mem, setup } from './reviewKit';
 
-export function unnamedLossWork(wide = false) {
+export function unnamedLossWork(kind: 'upload' | 'live', wide = false) {
   const shared = new Mem();
   const attachment = { ...agreement, folder: ATTACHED };
   const records = [attachment, license, ...(wide ? [doc(9, 'Other.pdf')] : [])];
@@ -15,7 +15,7 @@ export function unnamedLossWork(wide = false) {
   let selecting = false;
   const select = selection.selectComparisonEvidence;
   const selectionLoss = vi.spyOn(selection, 'selectComparisonEvidence').mockImplementation((...args) => {
-    selecting = true;
+    selecting = kind === 'live';
     try {
       return select(...args);
     } finally {
@@ -36,5 +36,12 @@ export function unnamedLossWork(wide = false) {
     docs, shared, width: wide ? 1 : 3, installId: 'office',
     checklist: () => ({ broad: [terms, permit], product: [], sector: [] }),
   });
+  const upload = check.svc.upload.bind(check.svc);
+  check.svc.upload = async (input) => {
+    if (kind === 'upload' && input.name.endsWith(attachment.name)) {
+      throw Object.assign(new Error(uploadError), { status: 415, provider: 'stand-in', model: 'standard' });
+    }
+    return upload(input);
+  };
   return { ...check, shared, restoreSelection: () => selectionLoss.mockRestore() };
 }

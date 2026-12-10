@@ -5,7 +5,7 @@ import { unnamedLossWork } from './checklistUnnamedLossKit';
 import { checkLines, deal, itemsIn, val } from './reviewKit';
 
 it('reads the survivor of a Standard selection loss before search', async () => {
-  const check = unnamedLossWork();
+  const check = unnamedLossWork('live');
   try {
     await deal(check.repo);
     val(await check.ai.checkAll({ dealId: 'd1' }));
@@ -19,7 +19,7 @@ it('reads the survivor of a Standard selection loss before search', async () => 
 });
 
 it('preserves the exact selection hold for wide Standard work', async () => {
-  const check = unnamedLossWork(true);
+  const check = unnamedLossWork('live', true);
   try {
     await deal(check.repo);
     val(await check.ai.checkAll({ dealId: 'd1' }));
