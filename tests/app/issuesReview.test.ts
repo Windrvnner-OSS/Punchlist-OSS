@@ -3,6 +3,7 @@
 // ImportIssuesList makes, and every point lands on the finding its row names. The lists mix points a deal already holds
 // from an earlier import, repeats of findings (some closed or deleted while the list was read), chains of points
 // repeating earlier points, and random "Keep separate" check marks.
+import { expectOk } from '../expectOk';
 import { chained } from '../../src/domain/errors';
 import { it, expect, vi } from 'vitest';
 import { Store } from '../../src/app/store';

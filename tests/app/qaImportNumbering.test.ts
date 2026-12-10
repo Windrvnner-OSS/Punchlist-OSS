@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { expectOk } from '../expectOk';
 import { expect, it, vi } from 'vitest';
 import { ApplyQaImport } from '../../src/app/actions/qaImport';
 import { CreateDeal } from '../../src/app/commands/deals';

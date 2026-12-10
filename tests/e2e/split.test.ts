@@ -1,6 +1,7 @@
 // @vitest-environment node
 // Two PCs sharing one deal's checks, end to end on the real backend (docs/architecture.md, Checks, and how PCs share them): each PC indexes
 // its own copy of the data room and syncs its own folder; a link stands in for OneDrive; the model is a stand-in.
+import { expectOk } from '../expectOk';
 import { chained } from '../../src/domain/errors';
 import { describe, it, expect, afterAll } from 'vitest';
 import { control, SERVICE } from '../../src/control';

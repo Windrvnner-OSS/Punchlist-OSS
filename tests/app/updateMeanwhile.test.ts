@@ -133,7 +133,7 @@ describe('Update from documents while a person works on the finding', () => {
     expect(w.f().sources[0].loc).toBe('p. 82');                                   // [1] in the new words still points at the place the reply cited
     expect(w.f()).toMatchObject({ updated: true, updatedWhy: 'EPC amendment 3.pdf attached' });
     // Undo of the update gives up only the new words: the source and the mark stay
-    expect((await w.store.undo(w.last('ApplyReassessment').id)).ok).toBe(true);
+    expectOk(await w.store.undo(w.last('ApplyReassessment').id));
     expect(w.f().body).toEqual(originalBody);
     expect(w.f().sources.map((x) => x.doc)).toEqual(['EPC contract.pdf', 'EPC amendment 3.pdf']); expect(w.f().updated).toBe(true);
   }, 120000);
@@ -225,7 +225,7 @@ describe('Update from documents while a person works on the finding', () => {
     w.answer(); await done;
     expect(w.f()).toEqual(closed);                                                // the closed finding is exactly as the person left it
     expect(w.store.get().ui.toasts.at(-1)!.text).toMatch(/^Not updated: the finding was closed meanwhile$/);
-    expect((await w.store.undo(close.id)).ok).toBe(true);
+    expectOk(await w.store.undo(close.id));
     expect(w.f()).toMatchObject({ status: 'open', note: '', body: originalBody });
   }, 120000);
 

@@ -1,6 +1,7 @@
 // Importing an issues list, at deal scale: a 164-point list into a deal with 126 findings. Each point becomes a
 // finding unless it joins one: 23 join a finding already raised and 4 join an earlier point's. Every finding a point is on
 // is marked with it. Undo takes the import back exactly: its findings go and only its marks come off.
+import { expectOk } from '../expectOk';
 import { chained } from '../../src/domain/errors';
 import { describe, it, expect, vi } from 'vitest';
 import { Store } from '../../src/app/store';

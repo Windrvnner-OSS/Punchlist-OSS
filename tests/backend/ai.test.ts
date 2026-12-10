@@ -506,7 +506,8 @@ describe('the chat agent', () => {
   });
 
   it('the window can follow the steps while it works', async () => {
-    let asked: Promise<unknown> | null = null; let ai: ReturnType<typeof setup>['ai'];
+    let asked: ReturnType<NonNullable<ReturnType<typeof setup>['ai']['research']>> | null = null;
+    let ai: ReturnType<typeof setup>['ai'];
     const s = setup(citedSearchReply, undefined, { turn: (_c, n) => {
       if (n === 1) return searchFor('lock-up');
       asked = ai.research!('r2');

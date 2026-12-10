@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { expectOk } from '../expectOk';
 import { describe, it, expect, vi } from 'vitest';
 import { ATTACHED } from '../../src/backend/roomPath';
 import { namedUngiven } from './reviewKit';

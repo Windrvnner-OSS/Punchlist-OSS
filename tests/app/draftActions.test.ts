@@ -1,5 +1,6 @@
 // @vitest-environment node
 // Request a draft and draft all open questions are actions: they return how each question ended as data (#1626).
+import { expectOk } from '../expectOk';
 import { chained } from '../../src/domain/errors';
 import { describe, expect, it, vi } from 'vitest';
 import { CATALOG } from '../fixtures/catalogEntries';

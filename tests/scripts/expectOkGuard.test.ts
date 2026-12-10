@@ -19,6 +19,7 @@ function lintSample(file: string, source: string) {
   mkdirSync(path.join(dir, 'scripts/grit'), { recursive: true });
   copyFileSync('scripts/grit/keep-the-error.grit', path.join(dir, 'scripts/grit/keep-the-error.grit'));
   copyFileSync('scripts/grit/require-expect-ok.grit', path.join(dir, 'scripts/grit/require-expect-ok.grit'));
+  copyFileSync('scripts/grit/render-the-error.grit', path.join(dir, 'scripts/grit/render-the-error.grit'));
   spawnSync('git', ['init', '-q'], { cwd: dir });
   mkdirSync(path.dirname(path.join(dir, file)), { recursive: true });
   writeFileSync(path.join(dir, file), `import { expect } from 'vitest';\n${source}\n`);

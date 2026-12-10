@@ -1,3 +1,4 @@
+import { expectOk } from '../expectOk';
 import { chained } from '../../src/domain/errors';
 import { expect, it } from 'vitest';
 import { csvCodec } from '../../src/adapters/spreadsheet';

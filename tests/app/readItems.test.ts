@@ -1,4 +1,5 @@
 // ListChecklistItems and GetChecklistItem: a deal's checklist, in the app's order, read by id (#1616).
+import { expectOk } from '../expectOk';
 import { describe, expect, it, vi } from 'vitest';
 import { GetChecklistItem, ListChecklistItems } from '../../src/app/actions/readItems';
 import { CATALOG } from '../fixtures/catalogEntries';

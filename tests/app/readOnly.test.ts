@@ -1,6 +1,7 @@
 // Read-only while nobody is signed in to Intelligence (decisions: "Intelligence sign-in"): the store watches
 // the sign-in, refuses new changes while signed out (the app's own record keeping goes on), and loads the session again
 // once someone signs in after the app opened signed out.
+import { expectOk } from '../expectOk';
 import { chained } from '../../src/domain/errors';
 import { describe, it, expect, vi } from 'vitest';
 import fs from 'node:fs';

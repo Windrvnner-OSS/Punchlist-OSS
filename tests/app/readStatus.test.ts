@@ -1,4 +1,5 @@
 // DealStatus and AppStatus: what the screens' status areas show, as data (step 3 of the CLI plan).
+import { expectOk } from '../expectOk';
 import { chained } from '../../src/domain/errors';
 import { describe, expect, it, vi } from 'vitest';
 import { APP_VERSION } from '../../src/app/appVersion';

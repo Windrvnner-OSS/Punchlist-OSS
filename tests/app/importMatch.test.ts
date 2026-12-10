@@ -1,6 +1,7 @@
 // Import matching works like an XLOOKUP on the question as written: a row is the question with the same number and
 // exact text, failing that the one with the exact text alone; a row that matches neither is a new question. A deleted
 // question a row matches is brought back, not copied. Nothing is matched by similar words.
+import { expectOk } from '../expectOk';
 import { chained } from '../../src/domain/errors';
 import { describe, it, expect, vi } from 'vitest';
 import type { Store } from '../../src/app/store';

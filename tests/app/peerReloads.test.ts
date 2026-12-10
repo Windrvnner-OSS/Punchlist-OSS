@@ -318,12 +318,12 @@ it('refreshes 2,400 peer findings while two failed reads keep their predecessors
     for (const { id } of writes) repo.announce('finding', id);
     await store.refreshSync();
   };
-  expect((await repo.transaction({ writes })).ok).toBe(true);
+  expectOk(await repo.transaction({ writes }));
   await refresh();
   const updated = writes.map(({ id, data, kind }, index) => ({
     id, kind, data: { ...data, title: `Revised peer finding ${index}` }, expectedRev: store.get().findings[id].rev,
   }));
-  expect((await repo.transaction({ writes: updated })).ok).toBe(true);
+  expectOk(await repo.transaction({ writes: updated }));
 
   const [first, middle, last] = [writes[0].id, writes[1199].id, writes[2399].id];
   const notes: ErrorNote[] = [];

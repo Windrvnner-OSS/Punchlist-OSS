@@ -1,4 +1,5 @@
 // ListQuestions filters, row marks and counts, on a 2,000 question deal (step 3 of the CLI plan).
+import { expectOk } from '../expectOk';
 import { chained } from '../../src/domain/errors';
 import { describe, expect, it, vi } from 'vitest';
 import { ListQuestions } from '../../src/app/actions/readQuestions';

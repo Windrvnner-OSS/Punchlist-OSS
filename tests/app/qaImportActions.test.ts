@@ -1,5 +1,6 @@
 // @vitest-environment node
 // Previewing and applying a Q&A import are actions: the preview writes nothing, the apply reports what it did (#1627).
+import { expectOk } from '../expectOk';
 import { chained } from '../../src/domain/errors';
 import { describe, expect, it } from 'vitest';
 import type { Question } from '../../src/domain/model';

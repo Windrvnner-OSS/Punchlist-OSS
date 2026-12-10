@@ -1,3 +1,4 @@
+import { expectOk } from '../expectOk';
 import { chained } from '../../src/domain/errors';
 import { expect, test, vi } from 'vitest';
 import { CreateFinding, DeleteFinding } from '../../src/app/commands/findings';

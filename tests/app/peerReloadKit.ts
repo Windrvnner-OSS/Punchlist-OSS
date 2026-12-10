@@ -1,3 +1,4 @@
+import { expectOk } from '../expectOk';
 import { chained } from '../../src/domain/errors';
 import fs from 'node:fs';
 import { afterEach } from 'vitest';

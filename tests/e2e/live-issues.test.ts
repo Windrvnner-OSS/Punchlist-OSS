@@ -4,6 +4,7 @@
 // A two-page PDF list of seven points: one repeats a finding already
 // raised, one repeats an earlier point, the rest are new, and a heading and a closing note raise nothing.
 //   npm run e2e:live -- tests/e2e/live-issues.test.ts
+import { expectOk } from '../expectOk';
 import { plainCited } from '../../src/domain/citedValue';
 import { chained } from '../../src/domain/errors';
 import { describe, it, expect, afterAll } from 'vitest';

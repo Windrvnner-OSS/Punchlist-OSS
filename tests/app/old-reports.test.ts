@@ -2,6 +2,8 @@
  * Reported data-integrity bugs. Each test sets up its situation with the app's own commands and says how in its
  * first comment.
  */
+import { expectOk } from '../expectOk';
+import type { Result } from '../../src/domain/result';
 import { describe, it, expect, vi } from 'vitest';
 import { Store } from '../../src/app/store';
 import { memRepo, disk, refuse, quota, toAQuestion, type Disk } from '../adapters/memRepo';

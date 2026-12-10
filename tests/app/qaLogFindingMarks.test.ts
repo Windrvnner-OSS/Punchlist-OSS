@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { expectOk } from '../expectOk';
 import { chained } from '../../src/domain/errors';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { CreateDeal } from '../../src/app/commands/deals';

@@ -1,6 +1,7 @@
 // @vitest-environment node
 // Previewing and applying an issues list are actions: the preview writes no operation, the apply reports what it did
 // (#1627).
+import { expectOk } from '../expectOk';
 import { chained } from '../../src/domain/errors';
 import { describe, expect, it, vi } from 'vitest';
 import { NOT_IN_PREVIEW } from '../../src/app/actions/importParts';

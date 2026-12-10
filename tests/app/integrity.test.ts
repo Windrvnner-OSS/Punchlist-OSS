@@ -1,4 +1,5 @@
 // Regressions for data-integrity defects.
+import { expectOk } from '../expectOk';
 import { chained } from '../../src/domain/errors';
 import { ask } from './conversationFixtures';
 import { describe, it, expect, vi } from 'vitest';

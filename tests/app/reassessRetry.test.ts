@@ -2,6 +2,7 @@
  * An update from documents that still fails after the backend's quiet retries says so with Retry on its notice
  * (decisions: Retries), and Retry runs it again. Nothing the person had is changed by the failure. On a deal of 2,000 questions.
  */
+import { expectOk } from '../expectOk';
 import { describe, it, expect, vi } from 'vitest';
 import { Store } from '../../src/app/store';
 import { memRepo, disk } from '../adapters/memRepo';

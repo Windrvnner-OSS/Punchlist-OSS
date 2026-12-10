@@ -1,6 +1,7 @@
 // @vitest-environment node
 // The questions the chat model took from a paste are added as one import with one Undo, to a log that already holds
 // 2,000+ questions.
+import { expectOk } from '../expectOk';
 import { expect, it, vi } from 'vitest';
 import { nestedCause, nestedFailure } from '../fixtures/nestedFailure';
 import { fail } from '../../src/domain/result';

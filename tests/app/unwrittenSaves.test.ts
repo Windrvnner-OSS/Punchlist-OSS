@@ -1,5 +1,6 @@
 // A save that could not be written is not lost: it is offered after a restart, and one that failed only because the
 // Punchlist folder was out of reach is made by the app once the folder is back. Stand-in folders, at a deal's size.
+import { expectOk } from '../expectOk';
 import { describe, it, expect, vi } from 'vitest';
 import { runIntent } from './runNoticeAction';
 import { Store } from '../../src/app/store';

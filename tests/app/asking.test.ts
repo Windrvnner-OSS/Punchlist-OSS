@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { expectOk } from '../expectOk';
 import { expect, it, vi } from 'vitest';
 import { findingAskTarget } from '../../src/app/asking';
 import { AddDealItems } from '../../src/app/commands/checklist';

@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import { zipOf } from './fixtures/zipOf';
 import os from 'node:os';
 import path from 'node:path';
-import { afterAll, expect } from 'vitest';
+import { afterAll } from 'vitest';
 import { processTimeout } from '../deadlines';
 import type { Sheet } from '../../src/domain/sheets';
 import { nodeDocuments, docIdFor } from '../../src/backend/documents';

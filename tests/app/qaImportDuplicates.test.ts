@@ -1,5 +1,6 @@
 // @vitest-environment node
 // The Q&A importer matches rows by the existing wording and sender lookup.
+import { expectOk } from '../expectOk';
 import { chained } from '../../src/domain/errors';
 import { describe, expect, it, vi } from 'vitest';
 import { ImportQuestions, lastImport } from '../../src/app/commands/importQuestions';

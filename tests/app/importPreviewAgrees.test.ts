@@ -1,3 +1,4 @@
+import { expectOk } from '../expectOk';
 import { plainCited } from '../../src/domain/citedValue';
 // The import's preview finds each row's question exactly as the import does (#1080), so what it says the import will
 // do is what the import does, at deal scale.

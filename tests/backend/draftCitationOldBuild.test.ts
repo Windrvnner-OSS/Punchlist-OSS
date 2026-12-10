@@ -1,6 +1,7 @@
 // @vitest-environment node
 // A build that predates the draft citation boundary (#287) reads a log written by this build. Only the records that
 // carry pieces are kept from it; the regular questions around them, at deal scale, stay editable.
+import { expectOk } from '../expectOk';
 import { describe, it, expect, vi } from 'vitest';
 import { LogRepository, type Folder } from '../../src/backend/logRepository';
 import type { Line } from '../../src/backend/changeLines';

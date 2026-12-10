@@ -1,4 +1,5 @@
 // The deal's Q&A log as the team's own file where it lives, read and updated there; the app keeps no copy.
+import { expectOk } from '../expectOk';
 import { chained } from '../../src/domain/errors';
 import { describe, it, expect } from 'vitest';
 import { CreateDeal } from '../../src/app/commands/deals';

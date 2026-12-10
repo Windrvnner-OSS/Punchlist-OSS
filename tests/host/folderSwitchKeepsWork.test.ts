@@ -118,7 +118,7 @@ it('a folder switch lets a request in flight and a started draft finish, unstopp
   request.gate.resolve();
   draft.gate.resolve();
   expect(await waiting).toEqual(ok('finished'));
-  expect((await switching).ok).toBe(true);
+  expectOk(await switching);
   expect(savedFolder(localPath)).toBe(other);
   expect(store.get().questions[questionId].draft?.status).not.toMatch(/failed|pending/);
   await host.close();

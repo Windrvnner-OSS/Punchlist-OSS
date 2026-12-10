@@ -550,11 +550,11 @@ it('search sees literal brackets but not attached ones', async () => {
     body: [['Literal [^2] evidence', { cite: 1, before: ' ' }]],
     sources: [{ doc: 'Terms.pdf', docId: 'terms', loc: 'p. 1' }],
   };
-  expect((await s.repo.transaction({
+  expectOk(await s.repo.transaction({
     writes: [{ kind: 'finding', id: data.id, data, expectedRev: null }],
     index: { dealId: 'd1', add: [{ kind: 'finding', id: data.id }] },
-  })).ok).toBe(true);
-  expect((await s.ai.answer(ask('What is outstanding?'))).ok).toBe(true);
+  }));
+  expectOk(await s.ai.answer(ask('What is outstanding?')));
   const found = result(s, 2);
   expect(found).toContain('Literal [^2] evidence');
   expect(found).not.toContain('[^1]');
