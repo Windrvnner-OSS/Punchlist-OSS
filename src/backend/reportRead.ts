@@ -13,7 +13,7 @@ import { asData, asRecords, ID_ON_MARKERS } from './documentData';
 import { noted } from '../ports/errorNotes';
 import { unusableTextLists } from './retryReason';
 import { overlongText } from './overlongText';
-import { list as listOf, isObject, strings, tagNumber, prose, PARAGRAPH_SEAM } from './lenient';
+import { list as listOf, isObject, modelStrings, tagNumber, modelProse, PARAGRAPH_SEAM } from './lenient';
 import { withFewerChanges } from './limits';
 import {
   type ReportKit, type ReadLine, type ReadIssue, type Known, type Issue, type SentDoc,
@@ -208,7 +208,7 @@ class ReportRead {
     if (covering?.closed && !covering.deleted && !title) return { kind: 'unplaced' } as const;
     if (covering && !(covering.closed && title)) return { kind: 'covered', finding: covering } as const;
     if (!title) return { kind: 'unplaced' } as const;
-    const body = prose(row.body).join(PARAGRAPH_SEAM);
+    const body = modelProse(row, 'body').join(PARAGRAPH_SEAM);
     if (!body) return { kind: 'unplaced' } as const;
     return { kind: 'written', title, body, covering } as const;
   }
@@ -286,7 +286,7 @@ class ReportRead {
       typeof id === 'string' && (id === this.rec.docId || accepted.includes(id)));
     this.current = current ?? null;
     if (family && this.current !== this.rec.docId) return;
-    for (const e of strings(reply.dropped)) {
+    for (const e of modelStrings(reply, 'dropped')) {
       const f = this.prior[(tagNumber(e, 'E') ?? 0) - 1]?.finding;
       if (f) this.dropped.add(f);
     }

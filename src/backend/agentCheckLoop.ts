@@ -14,7 +14,7 @@ import { answerProblem } from './quoteCheck';
 import { asData } from './documentData';
 import type { Source } from '../domain/model';
 import type { Research } from '../ports';
-import { strings, list as listOf } from './lenient';
+import { modelStrings, list as listOf } from './lenient';
 import { withFewerChanges, type ChangeShare } from './limits';
 import { control } from '../control';
 import { codeOf, type AgentKit, type AgentQuestion, type Cited, type Run, type Sent } from './agentKit';
@@ -131,7 +131,7 @@ class CheckLoop {
     // why the last turn could not be read, when the service or the repair said (a failure keeps its reason)
     const why = this.conversation.unreadWhy;
     if (!reply) return this.afterFailedCorrection('failed', why ? causeOf(why) : NO_USABLE_REPLY);
-    if (strings(reply.notes).length) this.run.notes = strings(reply.notes).join(' ');
+    if (modelStrings(reply, 'notes').length) this.run.notes = modelStrings(reply, 'notes').join(' ');
     const tool = typeof reply.tool === 'string' ? reply.tool.trim().toLowerCase() : '';
     if (!tool) return this.answered(reply, this.isLast(turnNumber));
     if (this.itemsBeforeCorrection || this.isLast(turnNumber)) return this.afterFailedCorrection('capped');
@@ -228,6 +228,7 @@ class CheckLoop {
     const done = run.ledger.numbered();
     return [
       `${question.message}\n\n`,
+      run.journalNotice(),
       shown.length ? `Documents opened so far (cite them by id):\n${shown.map(docLine).join('\n')}\n\n` : '',
       run.whole.length ? `Given to you whole with this message:\n${listing}\n\n` : '',
       done ? `What you have done so far:\n${done}` : '',
@@ -253,11 +254,11 @@ class CheckLoop {
     const { run, tree, limits } = this;
     if (tool === UNREADABLE_CALL) return run.refuse(unreadableCall(reply.called));
     if (tool === 'open_folder') {
-      const path = strings(reply.folder ?? reply.path).join(' ');
+      const path = modelStrings(reply, 'folder', 'path').join(' ');
       return openFolderTool(run, tree, path, pageNumber(reply.page));
     }
     if (tool === 'find') {
-      const query = strings(reply.query).join(' ');
+      const query = modelStrings(reply, 'query').join(' ');
       if (!query) return run.refuse('You asked to find without words: give "query".');
       return findTool(run, tree, query, pageNumber(reply.page));
     }
@@ -333,6 +334,6 @@ function answersIn(reply: unknown): { id: string; result: string; where: unknown
     const item = x as { id?: unknown; result?: unknown; where?: unknown; need?: unknown } | null;
     if (!item || typeof item.id !== 'string') return [];
     const result = typeof item.result === 'string' ? item.result.trim().toLowerCase() : '';
-    return [{ id: item.id, result, where: listOf(item.where), need: strings(item.need).join(' ') }];
+    return [{ id: item.id, result, where: listOf(item.where), need: modelStrings(item, 'need').join(' ') }];
   });
 }

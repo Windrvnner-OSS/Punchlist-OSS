@@ -5,7 +5,7 @@
  */
 import { noted } from '../ports/errorNotes';
 import { STOPPED_TOOL, stoppedBy } from './agentStop';
-import { int, prose } from './lenient';
+import { int, modelProse } from './lenient';
 import { asData } from './documentData';
 import { pageOfList, type Page } from '../domain/page';
 import { resultError, type Failure } from '../domain/result';
@@ -177,7 +177,7 @@ async function searchDocuments(run: AgentRun, asked: Asked, report: Report): Pro
   }
   const { reply, sent, comparisonNotices } = looked.value;
   if (comparisonNotices?.length) report.out.push(...comparisonNotices);
-  const { text, sources } = await kit.fit(prose(reply.text).join(' '), reply.sources as Cited[], sent, true);
+  const { text, sources } = await kit.fit(modelProse(reply, 'text').join(' '), reply.sources as Cited[], sent, true);
   // what the helper opened was read by a model: it may be cited
   for (const s of sent) run.open(s.dealId, s.rec);
   const ids = run.idsOf(sources);

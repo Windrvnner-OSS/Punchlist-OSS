@@ -111,15 +111,44 @@ export function invalidTextMember(value: unknown): number {
   return list(value).findIndex((member) => typeof member !== 'string') + 1;
 }
 
-/** The nonblank strings as written. A list that is only partly text is not a successful read. */
-export function prose(value: unknown): string[] {
-  const invalid = invalidTextMember(value);
-  if (invalid) throw new TypeError(`Text list member ${invalid} is not a string`);
-  return (list(value) as string[]).filter((text) => !!text.trim());
+/** The nonblank strings as written. Callers with untrusted replies use modelProse or a schema. */
+export function prose(value: string | readonly string[] | null | undefined): string[] {
+  const texts = typeof value === 'string' ? [value] : value ?? [];
+  return texts.filter((text) => !!text.trim());
 }
 
-/** Trim search words and handles, keeping the same validation as stored prose. */
-export const strings = (value: unknown): string[] => prose(value).map((text) => text.trim());
+export const textMemberProblem = (position: number) => `Text list member ${position} is not a string`;
+
+export class InvalidTextList extends Error {}
+
+// Model text readers and the retry check share these field names.
+export const MODEL_TEXT_FIELDS = [
+  'affected', 'body', 'dropped', 'keywords', 'need', 'notes', 'paragraphs', 'query', 'text', 'why',
+] as const;
+export const FOLDER_TEXT_FIELDS = ['folder', 'path', 'name', 'lookFor', 'lookfor', 'query', 'focus'] as const;
+export const RISK_TITLE_FIELD = 'title';
+
+type TextField = typeof MODEL_TEXT_FIELDS[number] | typeof FOLDER_TEXT_FIELDS[number];
+
+export function modelProse(reply: object | null | undefined, ...fields: TextField[]): string[] {
+  const record = reply as Record<string, unknown> | null | undefined;
+  let value: unknown;
+  for (const field of fields) {
+    value = record?.[field];
+    if (value !== null && value !== undefined) break;
+  }
+  const invalid = invalidTextMember(value);
+  if (invalid) throw new InvalidTextList(textMemberProblem(invalid));
+  return prose(list(value) as string[]);
+}
+
+export const modelStrings = (...args: Parameters<typeof modelProse>): string[] =>
+  modelProse(...args).map((text) => text.trim());
+
+/** Keep non-text members of a saved JSON list visible without editing the record. */
+export const storedProse = (value: unknown): string[] => prose(list(value)
+  .map((member) => typeof member === 'string' ? member : JSON.stringify(member) ?? String(member)));
+
 /** a whole number given as a number or as its digits ("3", " 12 ", "3*"); null for anything else */
 export function int(x: unknown): number | null {
   if (typeof x === 'number') return Number.isInteger(x) ? x : null;

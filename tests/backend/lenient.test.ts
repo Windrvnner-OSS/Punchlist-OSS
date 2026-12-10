@@ -1,6 +1,8 @@
 // @vitest-environment node
 import { describe, it, expect } from 'vitest';
-import { readJson, list, strings, prose, int, pageOf, word, tagNumber } from '../../src/backend/lenient';
+import {
+  readJson, list, modelStrings, modelProse, prose, int, pageOf, word, tagNumber,
+} from '../../src/backend/lenient';
 
 const want = { text: 'It is 1.25x. [1]', sources: [{ doc: 'D1', page: 14 }] };
 const read = (reply: string) => readJson(reply, ['text', 'sources']);
@@ -50,7 +52,8 @@ describe('reading a reply that is nearly JSON', () => {
 describe('reading a field that is nearly the shape asked for', () => {
   it('a list, strings, whole numbers and a chosen word', () => {
     expect([list([1, 2]), list('a'), list(null), list(undefined), list({ a: 1 })]).toEqual([[1, 2], ['a'], [], [], [{ a: 1 }]]);
-    expect([strings([' a ', '', 'b']), strings(' one '), strings(undefined)]).toEqual([['a', 'b'], ['one'], []]);
+    expect([modelStrings({ text: [' a ', '', 'b'] }, 'text'),
+      modelStrings({ text: ' one ' }, 'text'), modelStrings({}, 'text')]).toEqual([['a', 'b'], ['one'], []]);
     expect([int(3), int('3'), int(' 12 '), int('3*'), int(1.5), int('x'), int('1.5'), int(null), int('3 and 4')]).toEqual([3, 3, 12, 3, null, null, null, null, null]);
     expect([word(' OK '), word('Finding'), word(1), word(undefined)]).toEqual(['ok', 'finding', '', '']);
   });
@@ -75,7 +78,7 @@ describe('reading a field that is nearly the shape asked for', () => {
 it('Text lists report an unusable member without returning partial text', () => {
   const wording = Array.from({ length: 500 }, (_, index) => `Saved term ${index}`);
   const members = [...wording, { text: 'Lease copy' }];
-  for (const read of [strings, prose]) {
-    expect.soft(() => read(members)).toThrow(/501/);
+  for (const read of [modelStrings, modelProse]) {
+    expect.soft(() => read({ text: members }, 'text')).toThrow(/501/);
   }
 });

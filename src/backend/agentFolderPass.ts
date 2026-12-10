@@ -3,7 +3,7 @@ import { STOPPED_TOOL, stoppedBy } from './agentStop';
 import { checkPassageCitations, completePassages } from './quoteCheck';
 import { withoutAbsentMarkers } from '../domain/cite';
 import { control } from '../control';
-import { PARAGRAPH_SEAM, prose } from './lenient';
+import { PARAGRAPH_SEAM, modelProse } from './lenient';
 import { fitCountedEntries } from './countedPresentation';
 import { fitFolderPresentation, type FolderFinding } from './agentFolderResult';
 import { cites, dealDocKey, foundAt, withPlaces, type AgentRun } from './agentRun';
@@ -206,7 +206,7 @@ export class FolderPass {
     const why: { error?: Error } = {};
     const ask = { kind: 'folder', model: this.fast, system: kit.rules, files, preparation, prompt, unusable, why };
     const fitted = (reply: Record<string, unknown>) =>
-      kit.fit(prose(reply.text).join(PARAGRAPH_SEAM), reply.sources as Cited[], available, true);
+      kit.fit(modelProse(reply, 'text').join(PARAGRAPH_SEAM), reply.sources as Cited[], available, true);
     const citations = async (reply: Record<string, unknown>) => checkPassageCitations(reply, await fitted(reply));
     const complete = completePassages(fitted);
     try {
@@ -234,7 +234,7 @@ export class FolderPass {
   /** Complete the live research step, and keep its verified reply for the folder read to apply. */
   private async accept(reading: BatchReading, got: Sent[], reply: Record<string, unknown>): Promise<void> {
     const { kit } = this.run;
-    const fitted = await kit.fit(prose(reply.text).join(' '), reply.sources as Cited[], got, true);
+    const fitted = await kit.fit(modelProse(reply, 'text').join(' '), reply.sources as Cited[], got, true);
     const { sources } = fitted;
     const text = withoutAbsentMarkers(fitted.text);
     reading.outcome.answers.push({ at: reading.at, got, text, sources });
