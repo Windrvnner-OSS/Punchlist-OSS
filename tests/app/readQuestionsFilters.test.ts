@@ -131,6 +131,20 @@ describe('ListQuestions filters', () => {
     expect([(await marks(first.id))?.changed, (await marks(first.id))?.was]).toEqual([[], {}]);
   });
 
+  it('refreshes question marks when the deal record changes without changing local seen marks', async () => {
+    const { made, dealId } = await deal();
+    const state = made.store.get();
+    const [first] = dealQuestions(state, dealId);
+    const marks = async () => (await list(made, dealId)).items.find((row) => row.id === first.id)?.marks;
+    expect((await marks())?.was).toEqual({});
+
+    const changed = { [first.id]: { response: 'Awaiting agreement' } };
+    const log = { last: { at: '2026-11-03', version: 'op_later', changed } } as never;
+    state.deals[dealId] = { ...state.deals[dealId], qaLogs: [log] };
+
+    expect(await marks()).toMatchObject({ changed: ['response'], was: { response: 'Awaiting agreement' } });
+  });
+
   it('returns the workstream choices and how many listed questions each sender asked', async () => {
     const { made, dealId } = await deal();
     const result = await ListQuestions.run(made.store, ListQuestions.input.parse({ deal: dealId, from: 'COUNSEL' }));

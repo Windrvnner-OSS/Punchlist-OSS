@@ -210,3 +210,102 @@ it('uses the nearest binding without confusing a shadowing helper for a Vitest d
     { line: 5, expression: '40_000', allowed: false },
   ]);
 });
+
+it('finds deadlines in tagged, wrapped and indirect declarations', () => {
+  const source = [
+    "test.each`a`('tagged', () => {}, 98_000);",
+    "it.each`a`('tagged options', { timeout: 98_001 }, fn);",
+    "test('assertion', { timeout: 98_002 } as const, fn);",
+    "test('constraint', fn, ({ timeout: 98_003 } satisfies Options));",
+    "test('factory', makeOptions(), fn);",
+    "test('assigned', fn, Object.assign({}, { timeout: 98_004 }));",
+    "Reflect.apply(test, undefined, ['reflect', fn, 98_005]);",
+    "const declarations = [it];",
+    "declarations[0]('indexed', fn, 98_006);",
+    "vi.setConfig(makeConfig());",
+  ].join('\n');
+  expect(testDeadlineSites('tests/sample.test.ts', source)).toEqual([
+    { line: 1, expression: '98_000', allowed: false },
+    { line: 2, expression: '98_001', allowed: false },
+    { line: 3, expression: '98_002', allowed: false },
+    { line: 4, expression: '98_003', allowed: false },
+    { line: 5, expression: 'makeOptions()', allowed: false },
+    { line: 6, expression: 'Object.assign({}, { timeout: 98_004 })', allowed: false },
+    { line: 7, expression: '98_005', allowed: false },
+    { line: 9, expression: '98_006', allowed: false },
+    { line: 10, expression: 'makeConfig()', allowed: false },
+  ]);
+});
+
+it('reports unresolved options even when named or spread into a literal', () => {
+  const source = [
+    'function run() {}',
+    'const budget = makeOptions();',
+    'test("named options", budget, run);',
+    'test("spread options", { ...spreadOptions() }, run);',
+    'test("conditional options", enabled ? conditionalOptions() : {}, run);',
+    'vi.setConfig(({ testTimeout: 98_007 } as const));',
+    'Reflect.apply(it, undefined, unknownArguments);',
+    'test.todo("unresolved without callback", deferredOptions());',
+  ].join('\n');
+  expect(testDeadlineSites('tests/sample.test.ts', source)).toEqual([
+    { line: 2, expression: 'makeOptions()', allowed: false },
+    { line: 4, expression: 'spreadOptions()', allowed: false },
+    { line: 5, expression: 'conditionalOptions()', allowed: false },
+    { line: 6, expression: '98_007', allowed: false },
+    { line: 7, expression: 'unknownArguments', allowed: false },
+    { line: 8, expression: 'deferredOptions()', allowed: false },
+  ]);
+});
+
+it('checks aliased suite configuration', () => {
+  const configSource = 'const options = { testTimeout: 98_008 }; export default defineConfig({ test: options });';
+  expect(testDeadlineSites('vitest.config.ts', configSource)).toEqual([
+    { line: 1, expression: '98_008', allowed: false },
+  ]);
+});
+
+it('checks deadlines passed through a spread tuple', () => {
+  const testsSource = [
+    'const args = ["spread", () => {}, 98_009] as const;',
+    'test(...args);',
+    'test("unknown spread", ...unknownArguments);',
+  ].join('\n');
+  expect(testDeadlineSites('tests/sample.test.ts', testsSource)).toEqual([
+    { line: 1, expression: '98_009', allowed: false },
+    { line: 3, expression: '...unknownArguments', allowed: false },
+  ]);
+});
+
+it('does not mistake locally imported callbacks for unresolved options', () => {
+  const source = 'import { run } from "./run"; test("no deadline", run);';
+  const read = (file: string) => file === 'tests/run.ts' ? 'export function run() {}' : undefined;
+  expect(testDeadlineSites('tests/sample.test.ts', source, read)).toEqual([]);
+});
+
+it('distinguishes a conditional callback and callback members from test options', () => {
+  const source = [
+    'import * as fixture from "./run";',
+    'const callbacks = { run: () => {} };',
+    'test("member", callbacks.run);',
+    'test("namespace member", fixture.run);',
+    'test("conditional", flag ? callbacks.run : fixture.run, 98_010);',
+  ].join('\n');
+  const read = (file: string) => file === 'tests/run.ts' ? 'export function run() {}' : undefined;
+  expect(testDeadlineSites('tests/sample.test.ts', source, read)).toEqual([
+    { line: 5, expression: '98_010', allowed: false },
+  ]);
+});
+
+it('resolves array-index declarations where the array was defined', () => {
+  const source = [
+    'const declarations = [test];',
+    'function run() {',
+    '  const test = () => {};',
+    '  declarations[0]("lexical alias", () => {}, 98_011);',
+    '}',
+  ].join('\n');
+  expect(testDeadlineSites('tests/sample.test.ts', source)).toEqual([
+    { line: 4, expression: '98_011', allowed: false },
+  ]);
+});

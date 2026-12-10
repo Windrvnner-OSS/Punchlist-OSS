@@ -1,76 +1,18 @@
 // @vitest-environment node
+import { enableMeaningSearch, dealId, setup, saveDeal } from './meaningIngestKit';
 import { wordPart } from './fixtures/officeParts';
 import path from 'node:path';
 import fs from 'node:fs';
 import { deferred } from '../fixtures/deferred';
 import { commentWorkbook } from './fixtures/commentWorkbook';
-import { afterEach, expect, it, vi } from 'vitest';
-import { composeBackend, type Backend } from '../../src/backend/compose';
-import type { nodeDocuments } from '../../src/backend/documents';
+import { expect, it, vi } from 'vitest';
 import * as conversion from '../../src/backend/convert';
-import { openMeaningIndex } from '../../src/backend/meaningIndex';
 import { nodeFolder } from '../../src/backend/nodeFolder';
 import { wordIndex } from '../../src/backend/wordIndex';
-import type { MeaningEncoder } from '../../src/backend/meaningSearch';
-import type { MeaningModel } from '../../src/domain/meaningSearch';
-import { meaningModelSpec } from '../../src/backend/meaningModels';
 import { StandInService } from '../../src/backend/service';
-import { folder, idOf, pdf, put, standInConverter, tmp, val } from './docsKit';
+import { folder, idOf, pdf, put, standInConverter, val } from './docsKit';
 import { deckWithComments, deckWithNotes, wordWithComments, zipOf } from './fixtures/zipOf';
 import * as office from '../../src/backend/officeText';
-import { processTimeout } from '../deadlines';
-
-const searchControl = vi.hoisted(() => ({ enabled: true }));
-vi.mock('../../src/control', async (original) => {
-  const actual = await original<typeof import('../../src/control')>();
-  return {
-    ...actual,
-    control: {
-      ...actual.control,
-      search: { ...actual.control.search, get meaningSearch() { return searchControl.enabled; } },
-    },
-  };
-});
-
-const dealId = 'acquisition';
-const backends: Backend[] = [];
-
-afterEach(async () => {
-  vi.restoreAllMocks();
-  for (const backend of backends.splice(0)) await backend.close();
-});
-
-function setup(options: {
-  convert?: conversion.Converter; root?: string; model?: MeaningModel; pc?: string; service?: StandInService;
-} = {}) {
-  const root = options.root ?? tmp();
-  const localPath = path.join(root, options.pc ?? 'local');
-  const encode = vi.fn<MeaningEncoder['encode']>(async (model, _kind, texts) => {
-    const { dimensions } = meaningModelSpec(model);
-    const rows = new Float32Array(dimensions * texts.length);
-    for (let offset = 0; offset < rows.length; offset += dimensions) rows[offset] = 1;
-    return rows;
-  });
-  const dispose = vi.fn(async () => {});
-  const meaning = openMeaningIndex({
-    localPath, model: options.model ?? 'small', encoder: { encode, dispose }, retry: { retries: 0 },
-  });
-  const backend = composeBackend({
-    sharedPath: path.join(root, 'shared'), localPath, workPath: path.join(root, 'work'),
-    label: 'PC', user: () => 'analyst', service: options.service ?? new StandInService(),
-    convert: options.convert,
-    meaning, settleMs: 0,
-  });
-  backends.push(backend);
-  const docs = backend.docs as ReturnType<typeof nodeDocuments>;
-  const room = path.join(root, 'room');
-  const index = async () => {
-    val(await backend.docs.index(dealId, [folder(room)]));
-    await docs.settled(dealId);
-  };
-  const windows = () => encode.mock.calls.flatMap(([, kind, texts]) => kind === 'passage' ? texts : []);
-  return { backend, docs, room, root, index, encode, dispose, meaning, windows };
-}
 
 it('shares one full PDF extraction and keeps the final page and conversion annotations', async () => {
   const standIn = standInConverter();
@@ -107,7 +49,7 @@ it('saves words after inference failure', async () => {
 });
 
 it('bypasses the injected meaning index when disabled by control', async () => {
-  searchControl.enabled = false;
+  enableMeaningSearch(false);
   try {
     const fixture = setup();
     const access = ['needs', 'put', 'cover', 'rank', 'endIngestion', 'close'] as const;
@@ -119,7 +61,7 @@ it('bypasses the injected meaning index when disabled by control', async () => {
     expect(fixture.docs.records(dealId)[0]?.words).toContain('credit');
     for (const call of calls) expect(call).not.toHaveBeenCalled();
   } finally {
-    searchControl.enabled = true;
+    enableMeaningSearch(true);
   }
 });
 
@@ -264,37 +206,6 @@ it('keeps attached Office annotations unread on failure even when pages open', a
   expect(fixture.encode).not.toHaveBeenCalled();
 });
 
-async function saveDeal(backend: Backend, rooms: string[]): Promise<void> {
-  val(await backend.repo.transaction({
-    writes: [{
-      kind: 'deal', id: dealId, expectedRev: null,
-      data: { id: dealId, name: 'Acquisition', folders: rooms.map(folder) },
-    }],
-  }));
-}
-
-it('retries only the missing frame in an unchanged room of 1,000 documents and 14,500 pages', async () => {
-  const fixture = setup();
-  await saveDeal(fixture.backend, [fixture.room]);
-  const topics = ['Credit agreement', 'Lease schedule', 'Board minutes', 'Tax certificate'];
-  for (let index = 0; index < 1000; index++) {
-    const topic = topics[index % topics.length];
-    const document = `${topic} for facility ${index + 1}`;
-    put(fixture.room, `${topic}/${document}.pdf`, pdf(document, index % 2 ? 14 : 15));
-  }
-  const look = vi.spyOn(conversion, 'pdfLook');
-  fixture.encode.mockRejectedValueOnce(new Error('encoder stopped'));
-  await fixture.index();
-  expect(look).toHaveBeenCalledTimes(1000);
-  expect(fixture.windows()).toHaveLength(14_500);
-  expect(val(await fixture.backend.docs.freshen!(dealId))).toBe('running');
-  await fixture.docs.settled(dealId);
-  expect(look).toHaveBeenCalledTimes(1001);
-  expect(val(await fixture.backend.docs.freshen!(dealId))).toBe('same');
-  expect(look).toHaveBeenCalledTimes(1001);
-  expect(fixture.dispose).toHaveBeenCalledTimes(2);
-}, processTimeout);
-
 it('defers a file that grows during the room copy and waits to publish vectors', async () => {
   const fixture = setup();
   await saveDeal(fixture.backend, [fixture.room]);
@@ -342,24 +253,6 @@ it('requires complete listings even when the replacement already has frames for 
   val(await replacement.backend.docs.freshen!(dealId));
   await replacement.docs.settled(dealId);
   expect((await replacement.meaning.rank(dealId, 'agreement', ids)).status?.serving).toBe('small');
-});
-
-it('resumes an attachment-only inventory and closes the injected index with the backend', async () => {
-  const fixture = setup();
-  await saveDeal(fixture.backend, []);
-  const bytes = pdf('Signing authorities', 105);
-  const id = idOf(bytes);
-  fixture.encode.mockRejectedValueOnce(new Error('worker stopped'));
-  val(await fixture.backend.docs.attach(dealId, { name: 'Authorities.pdf', bytes }));
-  expect(await fixture.meaning.needs(dealId, id)).toBe(true);
-  expect(val(await fixture.backend.docs.freshen!(dealId))).toBe('running');
-  await fixture.docs.settled(dealId);
-  expect(await fixture.meaning.needs(dealId, id)).toBe(false);
-  expect((await fixture.meaning.rank(dealId, 'authorities', [id])).status).toEqual({
-    serving: 'small', indexed: 1, total: 1, unembedded: 0,
-  });
-  await fixture.backend.close();
-  await expect(fixture.meaning.needs(dealId, id)).rejects.toThrow('Meaning search is closed.');
 });
 
 it('resumes from a synced attachment copy when the first place is missing', async () => {

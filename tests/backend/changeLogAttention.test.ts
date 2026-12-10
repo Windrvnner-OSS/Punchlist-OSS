@@ -63,3 +63,15 @@ it('shows an older record first even when it clashes after the other records', (
   addClashes(combined, [oldest], 3);
   expect(combined.attention().clashes.map(({ id }) => id)).toEqual([oldest, ...newerClashes]);
 });
+
+it('keeps a clash between two concurrent first versions in attention', () => {
+  const combined = populatedJournal();
+  const id = 'new-question';
+  combined.add(journal('office', 2, [revision(id, 'office', 'Office wording')]));
+  expect(combined.attention().clashes).toEqual([]);
+  combined.add(journal('home', 2, [revision(id, 'home', 'Home wording')]));
+  expect(combined.attention().clashes.map(({ id, heads }) => [id, heads.length])).toEqual([
+    ['new-question', 2],
+  ]);
+  expect(combined.attention().clashes.map(({ id }) => id)).toEqual(['new-question']);
+});

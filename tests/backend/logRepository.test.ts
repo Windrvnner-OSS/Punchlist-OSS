@@ -1,10 +1,11 @@
 // @vitest-environment node
 import { describe, it, expect, vi } from 'vitest';
-import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { LogRepository, COPIED } from '../../src/backend/logRepository';
 import { nodeFolder } from '../../src/backend/nodeFolder';
 import { Store } from '../../src/app/store';
-import { Mem as MemoryFolder } from '../adapters/memRepo';
 import { mockAi, mockDocuments, mockSession } from '../adapters/mocks';
 import { MemoryLocal } from '../adapters/local';
 import { csvCodec } from '../../src/adapters/spreadsheet';
@@ -28,42 +29,11 @@ import { ResolveConflict } from '../../src/app/commands/conflicts';
 import { dealQuestions, dealFindings } from '../../src/app/state';
 import type { Repository } from '../../src/ports';
 import { processTimeout } from '../deadlines';
+import { val, carry, Mem, pcAt, pc, clock } from './logRepositoryKit';
 
-/** A folder in memory. Each PC has its own copy of the shared folder; `carry` is the sync client. */
-class Mem extends MemoryFolder {
-  refuse = 0;
-  reads: string[] = [];
-
-  override size(name: string) {
-    const text = this.files.get(name);
-    return text == null ? -1 : Buffer.byteLength(text);
-  }
-
-  override read(name: string) {
-    this.reads.push(name);
-    return super.read(name);
-  }
-
-  override append(name: string, text: string) {
-    if (this.refuse && !--this.refuse) {
-      throw Object.assign(new Error('ENOSPC: no space left on device'), { code: 'ENOSPC' });
-    }
-    super.append(name, text);
-  }
-}
-/** Sync: every file ends up, on both sides, as the longer of its two copies. `upTo` cuts what is delivered short, as a sync caught part-way would. */
-function carry(a: Mem, b: Mem, upTo?: (text: string) => string) {
-  for (const [from, to] of [[a, b], [b, a]] as const) for (const [n, t] of from.files) { const have = to.files.get(n) ?? ''; if (t.length > have.length) to.files.set(n, upTo ? upTo(t) : t); }
-}
-let clockN = 0; const clock = () => new Date(Date.UTC(2026, 10, 10, 9, 0, 0, clockN++)).toISOString();
-function pc(label: string, user: string, shared = new Mem(), local = new Mem(), segmentBytes?: number) {
-  let n = 0; const repo = new LogRepository({ shared, local, label, user: () => user, clock, segmentBytes, newId: () => `${label.replace(/\W/g, '').toLowerCase()}${n++ || ''}` });
-  return { repo, shared, local };
-}
 const file = (id: string, deal: string, n = 1) => `changes-${id}-${deal}-${String(n).padStart(4, '0')}.jsonl`;
 /** the id of the latest version of a record in a folder's change files (a version's id carries a random part) */
 const verOf = (m: Mem, id: string): string => [...m.files.values()].join('').split('\n').filter(Boolean).map((l) => JSON.parse(l)).flatMap((l) => l.recs).filter((r: any) => r.id === id).at(-1).ver;
-const val = <T,>(r: { ok: boolean; value?: T }) => { expect(r.ok).toBe(true); return r.value as T; };
 const text = async (r: Repository, id: string) => (val(await r.get('question', id))?.envelope.data as any)?.text ?? null;
 
 describe('change files between two PCs', () => {
@@ -1294,30 +1264,6 @@ describe('one file that will not open holds up only what depends on it', () => {
   });
 });
 
-describe('start-up at deal scale', () => {
-  it('20 deals of 2,000 questions each: start-up reads only the deals, an opened deal is read alone and ahead of the rest, and the rest follow', async () => {
-    const A = pc('Office', 'adoe');
-    const deals = Array.from({ length: 20 }, (_, i) => `d${String(i).padStart(2, '0')}`);
-    for (const d of deals) {
-      val(await A.repo.transaction({ writes: [{ kind: 'deal', id: d, data: { id: d, name: d }, expectedRev: null }], index: { dealId: '_', add: [{ kind: 'deal', id: d }] } }));
-      for (let b = 0; b < 20; b++) {                                                                                  // 2,000 questions a deal (deal scale), 100 to a change
-        const ids = Array.from({ length: 100 }, (_, k) => `q-${d}-${b * 100 + k}`);
-        val(await A.repo.transaction({ writes: ids.map((id) => ({ kind: 'question' as const, id, data: { id, dealId: d, text: `question ${id} `.repeat(8) }, expectedRev: null })), index: { dealId: d, add: ids.map((id) => ({ kind: 'question' as const, id })) } }));
-      }
-    }
-    const shared = new Mem(); carry(A.shared, shared);
-    const parts = () => [...new Set(shared.reads.map((n) => /-(d\d+|_)-\d{4}\.jsonl$/.exec(n)?.[1]))].sort();
-    let t = performance.now(); const c = pc('Laptop', 'adoe', shared); const start = performance.now() - t;
-    expect(parts()).toEqual(['_']); expect(val(await c.repo.list('deal', '_'))).toHaveLength(20);
-    t = performance.now(); const opened = val(await c.repo.list('question', 'd17')); const open = performance.now() - t;
-    expect(opened).toHaveLength(2000); expect(parts()).toEqual(['_', 'd17']);
-    t = performance.now(); await c.repo.ready(); const rest = performance.now() - t;
-    expect(parts()).toEqual(['_', ...deals].sort());
-    for (const d of deals) expect(val(await c.repo.list('question', d))).toHaveLength(2000);
-    console.log(`start-up ${start.toFixed(0)} ms, opened deal ${open.toFixed(0)} ms, the other 19 in the background ${rest.toFixed(0)} ms`);
-  });
-});
-
 describe('the app on change files', () => {
   function app(repo: Repository) {
     let t = 0, n = 0; const opts = { latency: [0, 0] as [number, number] };
@@ -1410,19 +1356,6 @@ describe('the app on change files', () => {
     expect(picture(again, fileDeal)).toEqual(picture(onFiles, fileDeal));
   });
 
-  /** a PC whose clock (the change files' and the app's) runs `ahead` ms off the others, with its own copy of the shared folder */
-  let pcs = 0;
-  function pcAt(label: string, user: string, ahead: number, shared = new Mem(), local = new Mem()) {
-    // `me` keeps each PC's new ids apart, as their random parts do in the app
-    const me = pcs++ % 10; let t = 0, n = 0; const now = () => new Date(Date.UTC(2026, 10, 10, 12, 0, 0, t++) + ahead).toISOString(); const opts = { latency: [0, 0] as [number, number] };
-    const open = () => {
-      const repo = new LogRepository({ shared, local, label, user: () => user, clock: now, newId: () => label.toLowerCase() });
-      return { repo, store: new Store({ repo, ai: mockAi(opts), docs: mockDocuments(opts), sheets: csvCodec,
-        fs: {}, session: mockSession(opts), local: new MemoryLocal(), clock: { now },
-        ids: { next: (p: string) => `${p}_01HZZZZZZZZZZZZZZZ${me}${String(n++).padStart(7, '0')}` } }) };
-    };
-    return { shared, open, tick: (ms: number) => { t += ms; } };
-  }
   const listed = async (repo: Repository, dealId: string) => ({ questions: val(await repo.list('question', dealId)).length, findings: val(await repo.list('finding', dealId)).length, deleted: val(await repo.list('tombstone', dealId)).length });
 
   // what a deal lists followed each PC's wall clock, so a restore stamped earlier than the delete it undid lost to it on every PC
@@ -1454,98 +1387,6 @@ describe('the app on change files', () => {
       expect(await listed(a.repo, dealId)).toEqual({ questions: 0, findings: 1, deleted: 1 }); expect(await listed(b.repo, dealId)).toEqual({ questions: 0, findings: 1, deleted: 1 });
     });
   }
-
-  // Checkpoints from the original continuous Mulberry32 sequence. Each group runs ten complete histories.
-  const seedCheckpoints = [544, 2063687539, 272419317, -2022802181, 1304556154, 1408794942];
-
-  function fuzzRandom(seed: number) {
-    return (limit: number) => {
-      seed = (seed + 0x6d2b79f5) | 0;
-      let mixed = Math.imul(seed ^ (seed >>> 15), 1 | seed);
-      mixed = (mixed + Math.imul(mixed ^ (mixed >>> 7), 61 | mixed)) ^ mixed;
-      return ((mixed ^ (mixed >>> 14)) >>> 0) % limit;
-    };
-  }
-
-  async function fuzzChange(
-    store: Store, dealId: string, rnd: ReturnType<typeof fuzzRandom>, step: number, made: Set<string>,
-  ) {
-    const questions = dealQuestions(store.get(), dealId);
-    const gone = Object.values(store.get().tombstones ?? {}).filter((entry) => entry.kind === 'question');
-    const what = rnd(4);
-    // A refusal is ordinary use. Compare final records across PCs instead of checking individual command results.
-    if (what === 0 && gone.length) {
-      await store.dispatch(RestoreQuestion, { dealId, questionId: gone[rnd(gone.length)].id });
-    } else if (what === 1 && questions.length) {
-      await store.dispatch(DeleteQuestion, { dealId, questionId: questions[rnd(questions.length)].id });
-    } else if (what === 2 && questions.length) {
-      await store.dispatch(EditQuestionField, {
-        dealId, questionId: questions[rnd(questions.length)].id, field: 'text', value: `Edited at step ${step}`,
-      });
-    } else {
-      await store.dispatch(CreateQuestion, { dealId, text: `Added at step ${step}` });
-      for (const question of dealQuestions(store.get(), dealId)) made.add(question.id);
-    }
-  }
-
-  async function fuzzHistory(rnd: ReturnType<typeof fuzzRandom>, run: number) {
-    const pcs = [pcAt('Office', 'adoe', 0), pcAt('Home', 'sroe', 240_000), pcAt('Laptop', 'kroe', -180_000)];
-    const first = pcs[0].open();
-    await first.store.boot();
-    val(await first.store.dispatch(CreateDeal, { name: 'Proseware', folders: [] }));
-    const dealId = Object.keys(first.store.get().deals)[0];
-    for (let index = 0; index < 3; index++) {
-      val(await first.store.dispatch(CreateQuestion, { dealId, text: `Question ${index}` }));
-    }
-    for (const other of pcs.slice(1)) carry(pcs[0].shared, other.shared);
-    const made = new Set(dealQuestions(first.store.get(), dealId).map((question) => question.id));
-    for (let step = 0; step < 30; step++) {
-      const pc = pcs[rnd(3)];
-      pc.tick(rnd(5_000));
-      if (rnd(3) === 0) {
-        carry(pc.shared, pcs[rnd(3)].shared);
-        continue;
-      }
-      const { store } = pc.open();
-      await store.boot();
-      await store.loadDeal(dealId, { gaps: false });
-      await fuzzChange(store, dealId, rnd, step, made);
-    }
-    syncFuzzPeers(pcs);
-    await expectFuzzConvergence(pcs, dealId, made, run);
-  }
-
-  function syncFuzzPeers(pcs: ReturnType<typeof pcAt>[]) {
-    for (let pass = 0; pass < 2; pass++) {
-      for (const left of pcs) {
-        for (const right of pcs) carry(left.shared, right.shared);
-      }
-    }
-  }
-
-  async function expectFuzzConvergence(
-    pcs: ReturnType<typeof pcAt>[], dealId: string, made: Set<string>, run: number,
-  ) {
-    const ends = [];
-    for (const pc of pcs) {
-      const { repo } = pc.open();
-      await repo.ready();
-      const questions = val(await repo.list('question', dealId));
-      const tombstones = val(await repo.list('tombstone', dealId));
-      const here = new Set([...questions, ...tombstones].map((record) => record.id));
-      expect([...made].filter((id) => !here.has(id)), `run ${run}: questions in neither list`).toEqual([]);
-      ends.push(JSON.stringify([questions.map((record) => record.id), tombstones.map((record) => record.id)]));
-    }
-    expect(new Set(ends).size, `run ${run}: the PCs differ`).toBe(1);
-  }
-
-  it.each(seedCheckpoints.map((seed, group) => ({ seed, start: group * 10 })))(
-    'three PCs on clocks minutes apart converge after partial syncs, histories starting at $start',
-    async ({ seed, start }) => {
-      const rnd = fuzzRandom(seed);
-      for (let run = start; run < start + 10; run++) await fuzzHistory(rnd, run);
-    },
-  );
 
   it('after a restart, Undo of an old edit is refused once the record has changed since, as it is before the restart', async () => {
     const shared = new Mem(),

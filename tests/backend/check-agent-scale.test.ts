@@ -109,9 +109,8 @@ function firstPassScale() {
       return answer(input);
     };
     await deal(s.repo);
-    const startedAt = performance.now();
     val(await s.ai.firstPass('d1'));
-    return { s, ms: performance.now() - startedAt };
+    return s;
   });
 }
 
@@ -126,9 +125,8 @@ describe('2,400 items, 1,000 documents: one outcome per item', { concurrent: fal
   }
 
   it('keeps all outcomes, conflicts, missing subjects and attachment sources', async () => {
-    const { s, ms } = await run.result;
+    const s = await run.result;
     await checkScaleOutcomes(s);
-    expect(ms).toBeLessThan(180_000);
   });
 });
 

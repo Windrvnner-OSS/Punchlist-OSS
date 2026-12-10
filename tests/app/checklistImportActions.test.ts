@@ -1,7 +1,5 @@
 // @vitest-environment node
-// Previewing and applying a checklist list import are actions: the preview writes nothing, the apply brings the list
-// in and reports what it wrote (#1627).
-import { afterAll, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   ApplyChecklistImport, PreviewChecklistImport, UndoChecklistImport,
 } from '../../src/app/actions/checklistImport';
@@ -10,65 +8,15 @@ import { ReviewChecklistImport } from '../../src/app/actions/checklistReview';
 import { NOT_IN_PREVIEW } from '../../src/app/actions/importParts';
 import { CATALOG } from '../fixtures/catalogEntries';
 import { bringIn } from '../../src/app/checklistImport';
-import { CreateDeal } from '../../src/app/commands/deals';
 import { LIST_CHANGED_SINCE_REVIEW, LIST_HAS_NO_ITEMS, SetItemsOff } from '../../src/app/commands/checklist';
 import { firmOf, listId } from '../../src/domain/checklist';
-import { WORKSTREAMS } from '../../src/domain/model';
 import type { LineRead } from '../../src/domain/listRead';
-import { fail, ok, rejected, resultValue } from '../../src/domain/result';
-import type { AiService } from '../../src/ports';
+import { fail, ok, rejected } from '../../src/domain/result';
 import { operations, refusal } from './dealKit';
-import { recoveryApp } from './recoveryKit';
 import { checklistOmissions } from '../fixtures/checklistOmissions';
 import { LEFT_OUT, pastedLines } from '../fixtures/pastedList';
+import { firmApp, dealItems, generalItems, DEALS, pastedList, modelReading, REWORDS, ITEMS, REPEATS, HEADING, NOTE, UNPLACED } from './checklistImportActionsKit';
 
-const ITEMS = 300;
-const REPEATS = 20;
-const DEALS = ['Proseware', 'Wingtip', 'Fabrikam'];
-const HEADING = 'Project diligence';
-const NOTE = 'Cover note for counsel';
-const UNPLACED = 'A line the model never names';
-const REWORDS = [{ at: 1, text: 'Confirm the executed agreement for item 1' }];
-
-/** 300 items, the last 20 worded as the first 20, under a heading, then a note and a line the model never names. */
-function pastedList() {
-  const fresh = Array.from(
-    { length: ITEMS - REPEATS }, (_, index) => `Provide the executed agreement for item ${index}`);
-  const lines = [HEADING, ...fresh, ...fresh.slice(0, REPEATS), NOTE, UNPLACED];
-  return { text: lines.join('\n'), lines };
-}
-
-/** The model's reading: the heading, every item, the note left out, and the last line never named. */
-function modelReading(lines: string[]): LineRead[] {
-  return lines.flatMap((line, index): LineRead[] => {
-    const n = index + 1;
-    if (line === HEADING) return [{ n, k: 'section' }];
-    if (line === NOTE) return [{ n, k: 'left' }];
-    if (line === UNPLACED) return [];
-    return [{ n, k: 'item' }];
-  });
-}
-
-/** A firm of three open deals whose model service reads, rewords and compares as the stand-ins say. */
-type StandIns = Pick<AiService, 'readList' | 'sameMeaning'>;
-async function firmApp(overrides: Partial<StandIns> = {}) {
-  const app = recoveryApp();
-  const { store } = app;
-  await store.boot();
-  for (const name of DEALS) await store.dispatch(CreateDeal, { name, folders: [] });
-  const { text, lines } = pastedList();
-  const readList = vi.fn<NonNullable<AiService['readList']>>(
-    overrides.readList ?? (async () => ok({ lines: modelReading(lines) })));
-  store.services.ai.readList = readList;
-  store.services.ai.reword = async () => ok(REWORDS);
-  store.services.ai.sameMeaning = overrides.sameMeaning ?? (async () => ok({ pairs: [] }));
-  return { ...app, text, readList };
-}
-
-const generalItems = (store: ReturnType<typeof recoveryApp>['store']) =>
-  store.get().firmList[listId('broad', '')]?.items ?? [];
-const dealItems = (store: ReturnType<typeof recoveryApp>['store']) =>
-  Object.values(store.get().items).filter((item) => !item.off);
 const repeated = Array.from({ length: REPEATS }, (_, index) => ITEMS - REPEATS + index);
 
 async function previewed(app: Awaited<ReturnType<typeof firmApp>>) {
@@ -363,98 +311,6 @@ it('round-trips a checklist read without writing', async () => {
   expect(JSON.parse(JSON.stringify(result))).toEqual(result);
   expect(app.readList.mock.calls.map(([request]) => request.thorough)).toEqual([undefined, true]);
   expect(operations(app.store)).toBe(before);
-});
-
-/** The items the review must hold once 120 explicit and 30 unclassified omissions are brought in. */
-/** where the stand-in model places a wording: the workstream its words name, else Other */
-const placed = (text: string) => WORKSTREAMS.filter((name) => name !== 'Other')
-  .find((name) => text.toLowerCase().includes(name.toLowerCase())) ?? 'Other';
-
-function expectedItems(fixture: ReturnType<typeof checklistOmissions>) {
-  return [
-    ...[...fixture.questions, ...fixture.explicit.slice(0, 120)]
-      .map((text) => ({ text, section: 'Diligence', workstream: placed(text) })),
-    ...fixture.unclassified.slice(0, 30).map((text) => ({ text, section: 'Follow-up', workstream: placed(text) })),
-  ];
-}
-
-describe('reviews selected omissions before applying a checklist', { concurrent: false, shuffle: false }, () => {
-  const fixture = checklistOmissions();
-  const expected = expectedItems(fixture);
-  const repeat = { a: 9, b: 2000, inAgainst: false, why: 'Asks for the same record' };
-  const reword = { at: 2001, text: 'Confirm satisfaction of closing condition 2' };
-  const held = { text: 'Confirm satisfaction of closing condition 3', was: fixture.explicit[2] };
-  let app: Awaited<ReturnType<typeof firmApp>>;
-  const marks = ({ id, text, from }: ReturnType<typeof dealItems>[number]) => ({ id, text, from });
-  let activeBefore: ReturnType<typeof marks>[];
-  let input: Parameters<typeof ReviewChecklistImport.run>[1];
-  let reviewed: Extract<Awaited<ReturnType<typeof ReviewChecklistImport.run>>, { ok: true }>['value'];
-  let undoHandle: string;
-  let reads = 0;
-  afterAll(() => { app?.store.dispose(); });
-
-  it('reviews the 150 chosen omissions and keeps the original checklist unchanged', async () => {
-    const compare = vi.fn<NonNullable<AiService['sameMeaning']>>(async () => ok({ pairs: [repeat] }));
-    app = await firmApp({
-      readList: async () => {
-        reads++;
-        return ok({ lines: fixture.classifications });
-      },
-      sameMeaning: compare,
-    });
-    const wording = vi.fn<NonNullable<AiService['reword']>>(async () => ok([reword]));
-    app.store.services.ai.reword = wording;
-    const original = { layer: 'broad' as const, name: '', file: '', fileDate: '', items: [held] };
-    expect((await bringIn(app.store, original)).ok).toBe(true);
-    activeBefore = dealItems(app.store).map(marks);
-    const read = resultValue(await ReadChecklistImport.run(app.store, { text: fixture.text }));
-    const reading = JSON.parse(JSON.stringify(read.reading));
-    const before = operations(app.store);
-    const selected = [...fixture.left.slice(0, 120), ...fixture.left.slice(240, 270)];
-    const bringInLines = selected.map(({ line }) => line);
-    input = { layer: 'broad', reading, askReword: true, askSame: true };
-    const action = CATALOG.find((entry) => entry.name === 'ReviewChecklistImport');
-    if (action?.kind !== 'action') throw new Error('Review action is missing');
-    const reviewInput = { ...input, bringIn: [...bringInLines.reverse(), 2002] };
-    const result: Awaited<ReturnType<typeof ReviewChecklistImport.run>> = await action.run(app.store, reviewInput);
-    reviewed = resultValue(result);
-    expect(reviewed.left).toEqual([...fixture.left.slice(120, 240), ...fixture.left.slice(270)]);
-    expect(reviewed.review.items).toEqual(expected);
-    expect(compare.mock.calls[0][0].items).toEqual(expected.map(({ text }) => text));
-    expect(wording.mock.calls[0][0].items).toEqual(expected.map(({ text }) => text));
-    expect(reviewed.review.pairs).toContainEqual(repeat);
-    expect(reviewed.review.rewords).toContainEqual(reword);
-    expect(reviewed.review.rewords).toContainEqual({ at: 2002, text: held.text, earlier: true });
-    expect(reviewed.useReword).toEqual([2002]);
-    expect(JSON.parse(JSON.stringify(reviewed))).toEqual(reviewed);
-    expect(operations(app.store)).toBe(before);
-  });
-
-  it('applies the chosen wording on all three deals without the removed row', async () => {
-    const applied = resultValue(await ApplyChecklistImport.run(app.store, {
-      ...reviewed, items: reviewed.review.items, rewords: reviewed.review.rewords,
-      remove: [2000], useReword: [2001, ...reviewed.useReword],
-    }));
-    undoHandle = applied.handle;
-    const saved = [
-      ...expected.slice(0, 2000),
-      { ...expected[2001], text: reword.text, was: expected[2001].text },
-      { ...expected[2002], ...held },
-      ...expected.slice(2003),
-    ];
-    expect(generalItems(app.store)).toEqual(saved);
-    expect(dealItems(app.store)).toHaveLength(saved.length * DEALS.length);
-  });
-
-  it('undoes that import and can review a different omission from the held reading', async () => {
-    expect(await UndoChecklistImport.run(app.store, { handle: undoHandle }))
-      .toMatchObject({ ok: true, value: { left: [] } });
-    expect(generalItems(app.store)).toEqual([held]);
-    expect(dealItems(app.store).map(marks)).toEqual(activeBefore);
-    const again = await ReviewChecklistImport.run(app.store, { ...input, bringIn: [2244] });
-    expect(again.ok && again.value.review.items.at(-1)).toEqual(expected[2120]);
-    expect(reads).toBe(2);
-  });
 });
 
 it('captures General revisions for removals of General matches', async () => {

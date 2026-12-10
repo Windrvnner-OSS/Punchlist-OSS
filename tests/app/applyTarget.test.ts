@@ -35,3 +35,32 @@ it('applies a finding receipt without enumerating the 2,000 questions in its sta
   expect(next.questions).toBe(before.questions);
   expect(enumerated).toBe(0);
 });
+
+it('keeps previous conflict, Deleted and live buckets intact when resolving and purging', () => {
+  const before = initialState();
+  before.conflicts.q = { id: 'q', dealId: 'deal' } as typeof before.conflicts[string];
+  before.tombstones.deleted = { id: 'deleted', dealId: 'deal' } as typeof before.tombstones[string];
+  before.questions.q = { id: 'q', dealId: 'deal' } as typeof before.questions[string];
+  before.findings.other = { id: 'other', dealId: 'another' } as Finding;
+  const original = structuredClone(before);
+  const op: Operation = {
+    id: 'op_2', command: 'DeleteDeal', input: {}, targets: ['deal'],
+    state: 'succeeded', startedAt: '2026-11-12T09:00:00.000Z',
+  };
+  const plan: Plan = {
+    upserts: [], audit: [], purgeDeal: 'deal', removes: [{ id: 'q', kind: 'question', rev: 1, resolves: ['version'] }],
+  };
+  const next = applyTarget(before, plan, {}, op, [], {
+    conflictOf: () => null,
+    shownQuestion: (question) => question,
+  });
+
+  expect(next.conflicts).toEqual({});
+  expect(next.tombstones).toEqual({});
+  expect(next.questions).toEqual({});
+  expect(next.findings.other).toBe(before.findings.other);
+  expect(before).toEqual(original);
+  expect(next.deals).toBe(before.deals);
+  expect(next.members).toBe(before.members);
+  expect(next.firmList).toBe(before.firmList);
+});
