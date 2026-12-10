@@ -14,6 +14,7 @@ const serialFiles = [
   'tests/backend/check-agent-scale.test.ts',
   'tests/backend/checklistImportAi.test.ts',
   'tests/backend/cut-off.test.ts',
+  'tests/backend/relationReadScale.test.ts', // 2,000 relation reads, about 30 seconds on its own
   'tests/backend/searchRelevance.test.ts', // ranks 2,000 questions, about 90 seconds on its own
   'tests/host/localSocket.test.ts',
 ];
