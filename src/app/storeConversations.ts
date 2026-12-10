@@ -199,7 +199,7 @@ export class ConversationThreads {
 
   private publishCommittedThread(key: string, person: string | undefined) {
     if (!samePerson(person, this.store.get().user?.name)) return;
-    const saved = this.port.committedThread?.(key);
+    const saved = this.port.committedThread?.(key)?.map((message) => this.displayMessage(message, false));
     if (!saved) return;
     this.store.publishThread(key, versionedMessages(saved, this.unkeptMessages(key, person), this.port.savedEvent));
     this.resumeFollowUps('passive');

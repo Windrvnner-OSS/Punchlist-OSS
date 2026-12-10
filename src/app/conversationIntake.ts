@@ -110,6 +110,7 @@ async function keepConversation(
   }
   // A synchronous Store listener may retire the session while the pending message is being published.
   const admitted = admitsIntake() && canAsk();
+  // #2100: A new ask explicitly resumes released follow-ups from earlier answers.
   if (admitted) store.track(runConversationFollowUps(store));
   const done = answer(store, scope, pending, me, attachments, { person, model, live: () => admitted && canAsk() });
   if (!admitted && !target.version) await done;
