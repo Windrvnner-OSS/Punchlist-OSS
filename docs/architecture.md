@@ -149,7 +149,8 @@ are read and applied in batches, with one state publication per batch.
   Every page includes `meaningIndex` for the full eligible inventory, including empty and out-of-range pages.
   `indexed/total` tracks the requested model, and `unembedded` counts documents without vectors for the serving model.
   Keyword ranking returns null status.
-  A failed meaning read carries its error and available status through the catalog. The catalog and
+  A missing model falls back to keyword ranking and records the error in the failure log. Other meaning failures
+  carry their error and available status through the catalog. The catalog and
   chat share the per-deal order: exact best-passage cosine, path and id ties, then the existing secondary-document
   and draft-family presentation for scored rows. Documents without vectors follow in path and id order.
   `ListFamilies` returns every draft of each listed family with its clues, current and missing flags, and any links
@@ -736,8 +737,9 @@ recorded for a later command.
   `ask` and `chats` for submitting questions, reading replies and research, and listing saved conversations.
   With meaning enabled, chat interleaves each deal's scored segment and then each deal's unembedded tail. Its
   research step and both model-facing texts report full-query ranked and unranked counts before paging. The
-  page reader keeps whole documents, clean-draft context and existing citation assembly. A failed meaning rank
-  reports a read error. The backend takes the meaning index through an optional composition dependency.
+  page reader keeps whole documents, clean-draft context and existing citation assembly. A missing model uses keyword
+  ranking instead. Other meaning rank failures report a read error. The backend takes the meaning index through an
+  optional composition dependency.
   The folder tool reconciles all batch outcomes before it records successful reads and counts each requested
   document once. A later citation can bring a previously quiet document into the model's visible listing.
   A batch the service refuses as too long, after `withFewerChanges`, is read in halves by document (a blackline stays
