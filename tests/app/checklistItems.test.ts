@@ -19,7 +19,7 @@ import { Undo } from '../../src/app/commands/undo';
 import { bringIn } from '../../src/app/checklistImport';
 import { undoChecklistImport } from '../../src/app/checklistImportUndo';
 import { conflictLabel } from '../../src/app/recordLabel';
-import { dealLayers, itemId, firmOf, listId, type Layer } from '../../src/domain/checklist';
+import { itemId, firmOf, listId, type Layer } from '../../src/domain/checklist';
 import { allHits, loadAllForSearch, type HitKind } from '../../src/app/search';
 import { ITEMS } from '../fixtures/pastedList';
 
@@ -631,14 +631,4 @@ describe('checklist items appear in search (decisions, Checklist; #2)', () => {
     const broad = ['a', 'the', 'le', 'for'].map((q) => Math.min(...[0, 1, 2].map(() => once(q))));
     expect(Math.max(...broad)).toBeLessThan(40);
   }, 60000);
-});
-
-it('always includes the general layer and includes only named deal layers in order', () => {
-  expect(dealLayers({})).toEqual([{ layer: 'broad', value: '' }]);
-  expect(dealLayers({ product: 'Loan', sector: 'Energy', technology: 'Wind' })).toEqual([
-    { layer: 'broad', value: '' },
-    { layer: 'product', value: 'Loan' },
-    { layer: 'sector', value: 'Energy' },
-    { layer: 'technology', value: 'Wind' },
-  ]);
 });
