@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { expect, it } from 'vitest';
 import { control } from '../../src/control';
 import { libreOfficeConverter, pdfLook, type Converter } from '../../src/backend/convert';
-import { hashBytes } from '../../src/backend/documents';
+import { sha256 } from '../../src/domain/sha256';
 import { resultValue } from '../../src/domain/result';
 import { folder, idOf, keepLines, pc, pdf, put, standInConverter, tmp } from './docsKit';
 import { hasImpress, hasOffice, soffice } from './officePrerequisites';
@@ -15,7 +15,7 @@ function source(root: string, name: string, bytes: Uint8Array) {
   put(folder, name, bytes);
   return {
     v: 1, pc: 'office', at: '2026-12-04T00:00:00.000Z', folder, name, rel: name,
-    docId: idOf(bytes), hash: hashBytes(bytes), size: bytes.length,
+    docId: idOf(bytes), hash: sha256(bytes), size: bytes.length,
   };
 }
 
@@ -55,7 +55,7 @@ it('refuses an indexed PDF replaced with different bytes of the same size and mt
 
   const replacement = pdf('Replaced');
   expect(replacement.length).toBe(bytes.length);
-  expect(hashBytes(replacement)).not.toBe(original.hash);
+  expect(sha256(replacement)).not.toBe(original.hash);
   fs.writeFileSync(file, replacement);
   fs.utimesSync(file, time, time);
   expect(await docs.readDocumentFile('d1', ref)).toEqual({
