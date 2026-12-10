@@ -5,7 +5,9 @@ import { define, type Plan } from '../command';
 import {
   Question, QuestionId, DealId, FindingId, QuestionStatus, Priority, Tombstone, Source, isRealDate, type Finding,
 } from '../../domain/model';
-import { editQuestionField, setQuestionStatus, setResponse, typedResponseEdit, checkQuestion, type QuestionField } from '../../domain/transitions';
+import {
+  editQuestionField, setQuestionStatus, setResponse, typedResponseEdit, checkQuestion, type QuestionField,
+} from '../../domain/transitions';
 import { ok, fail, notFound, rejected } from '../../domain/result';
 import { nextQuestionNumber, sharedNumbers, type State } from '../state';
 import { snapshotTitle } from '../../domain/tombstoneTitle';

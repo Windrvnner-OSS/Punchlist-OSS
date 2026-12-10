@@ -372,7 +372,10 @@ it('writes generated answers without markers and uses those same words as the ba
     actor: '',
     at: '2026-01-01',
   };
-  const question = q(2, table.rows[1][1], { response: ['See [2], [2019], and $[250].', { cite: 1, before: ' ' }], provenance });
+  const question = q(2, table.rows[1][1], {
+    response: ['See [2], [2019], and $[250].', { cite: 1, before: ' ' }],
+    provenance,
+  });
   const plan = logWrite(table, map, [question]);
   expect(plan.steps).toContainEqual({ kind: 'cell', row: 4, col: 3, value: 'See [2], [2019], and $[250].' });
   expect(plan.sent.q2.response).toBe('See [2], [2019], and $[250].');

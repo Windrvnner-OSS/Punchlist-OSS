@@ -3,7 +3,8 @@
  * and what the last update wrote. The file itself is the team's, on their drive (QaLogFiles).
  */
 import { z } from 'zod';
-import { define, type AuditDraft, type Plan, type Upsert } from '../command';
+import type { State } from '../state';
+import { define, type AuditDraft, type Plan, type PlanCtx, type Upsert } from '../command';
 import { DealId, QaLog, Question, QuestionId, QuestionStatus, Priority, Finding, type Deal } from '../../domain/model';
 import {
   setResponse, typedResponseEdit, workbookResponseAudit, editQuestionField, checkQuestion,
@@ -249,6 +250,34 @@ function logDisplacementEntries(entries: string[]) {
   return entries.map((id) => ({ kind: 'tombstone' as const, id }));
 }
 
+interface LogTakeChanges {
+  upserts: Upsert[];
+  entries: string[];
+  snapshots: Question[];
+  responseEvents: AuditDraft[];
+  findingEdits: Map<string, { original: Finding; latest: Finding }>;
+}
+
+/** Record one workbook row and its response history as part of the same update (#2062). */
+function recordLogTake(
+  state: Pick<State, 'findings' | 'tombstones'>, question: Question, set: Record<string, string>,
+  displaced: Record<string, string> | undefined, ctx: PlanCtx, changes: LogTakeChanges,
+) {
+  if (!Object.keys(set).length) return ok(undefined);
+  const original = findingForLogTake(question, state.findings);
+  const linked = original && (changes.findingEdits.get(original.id)?.latest ?? original);
+  const applied = applyLogCells(question, set, ctx, linked);
+  if (!applied.ok) return applied;
+  const { next, finding } = applied.value;
+  if (next === question) return ok(undefined);
+  changes.upserts.push({ kind: 'question', record: next, expectedRev: question.rev });
+  changes.snapshots.push(question);
+  changes.responseEvents.push(...workbookResponseAudit(question, next));
+  recordLogDisplacement(question, next, ctx.actor, state.tombstones, set, displaced, changes);
+  if (finding && original) changes.findingEdits.set(original.id, { original, latest: finding });
+  return ok(undefined);
+}
+
 export const TakeFromQaLog = define({
   name: 'TakeFromQaLog',
   description: 'Take in the cells that were changed only in the Q&A log\'s file, as an update finds them',
@@ -274,12 +303,10 @@ export const TakeFromQaLog = define({
     if (logTakeLinkChanged(state.deals[input.dealId]?.rev, input.dealRev)) {
       return fail(rejected('The linked Q&A log changed'));
     }
-    const upserts: Upsert[] = [];
-    const snapshots: Question[] = [];
-    const responseEvents: AuditDraft[] = [];
-    const entries: string[] = [];
     // Apply responses to the same finding in order, then write one revision for the entire update (#336).
-    const findingEdits = new Map<string, { original: Finding; latest: Finding }>();
+    const changes: LogTakeChanges = {
+      upserts: [], snapshots: [], responseEvents: [], entries: [], findingEdits: new Map(),
+    };
     for (const [id, set] of Object.entries(input.set)) {
       const question = state.questions[id];
       if (!question || question.dealId !== input.dealId) continue;
@@ -287,20 +314,10 @@ export const TakeFromQaLog = define({
       if (compared !== undefined && compared !== question.rev) {
         return fail({ kind: 'conflict', recordId: id, message: 'A question changed during the log update' });
       }
-      if (!Object.keys(set).length) continue;
-      const original = findingForLogTake(question, state.findings);
-      const linked = original && (findingEdits.get(original.id)?.latest ?? original);
-      const applied = applyLogCells(question, set, ctx, linked);
-      if (!applied.ok) return applied;
-      if (applied.value.next === question) continue;
-      upserts.push({ kind: 'question', record: applied.value.next, expectedRev: question.rev });
-      snapshots.push(question);
-      responseEvents.push(...workbookResponseAudit(question, applied.value.next));
-      recordLogDisplacement(question, applied.value.next, ctx.actor, state.tombstones, set, input.displaced[id],
-        { upserts, entries });
-      const { finding } = applied.value;
-      if (finding && original) findingEdits.set(original.id, { original, latest: finding });
+      const recorded = recordLogTake(state, question, set, input.displaced[id], ctx, changes);
+      if (!recorded.ok) return recorded;
     }
+    const { upserts, snapshots, responseEvents, entries, findingEdits } = changes;
     const findings: Finding[] = [];
     for (const { original, latest } of findingEdits.values()) {
       upserts.push({ kind: 'finding', record: latest, expectedRev: original.rev });

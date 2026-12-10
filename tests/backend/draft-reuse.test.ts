@@ -81,7 +81,10 @@ describe('earlier responses keep literal brackets when quoted (#287)', () => {
     },
     {
       label: 'a conversation response with source metadata',
-      row: { response: [legalReferences, { cite: 2, before: ' ' }], provenance: { ...previousDraft, origin: 'chat' as const } },
+      row: {
+        response: [legalReferences, { cite: 2, before: ' ' }],
+        provenance: { ...previousDraft, origin: 'chat' as const },
+      },
       expected: legalReferences,
     },
     {

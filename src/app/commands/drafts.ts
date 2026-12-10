@@ -10,7 +10,7 @@ import { type Cited, cited, CitedValue, plainCited, sameCited } from '../../doma
 import { settled } from '../settled';
 import { TEXT_MAX } from '../../domain/importExport';
 import { z } from 'zod';
-import { define, type Plan } from '../command';
+import { define, type AuditDraft, type Plan, type PlanCtx } from '../command';
 import { Draft, Question, QuestionId, DealId, Source, wordingHash, localYmd, Finding } from '../../domain/model';
 import { setResponse, checkQuestion, setQuestionStatus, isDraftStale } from '../../domain/transitions';
 import { errorText, failureText, ok, fail, notFound, rejected } from '../../domain/result';
@@ -279,6 +279,34 @@ export const AcceptDraft = define({
     },
 });
 
+/** Restore an observed mark, or derive it only when the snapshot adds or withdraws a response (#2062). */
+function restoreFindingMark(
+  question: Question, snapshot: Question, linked: Finding | undefined, observed: Finding | null | undefined,
+  ctx: PlanCtx, changes: Pick<Plan, 'upserts' | 'audit'>,
+) {
+  if (!linked) return ok(undefined);
+  const ref = { questionId: question.id };
+  if (observed !== undefined) {
+    if (!observed) return ok(undefined);
+    const record = { ...observed, rev: linked.rev, updatedAt: ctx.at };
+    changes.upserts.push({ kind: 'finding', record, expectedRev: linked.rev });
+    changes.audit.push({ kind: 'edited', recordId: linked.id, dealId: question.dealId, text: 'Restored', ref });
+    return ok(undefined);
+  }
+  const hadResponse = !!plainCited(question.response).trim();
+  const restoresResponse = !!plainCited(snapshot.response).trim();
+  if (hadResponse === restoresResponse) return ok(undefined);
+  const changed = setResponse(question, snapshot.response, snapshot.provenance, linked, ctx);
+  if (!changed.ok) return changed;
+  const finding = changed.value.finding;
+  if (!finding) return ok(undefined);
+  changes.upserts.push({ kind: 'finding', record: finding.record, expectedRev: linked.rev });
+  changes.audit.push(...finding.audit.map((entry) => ({
+    ...entry, kind: entry.kind as AuditDraft['kind'], recordId: linked.id, dealId: question.dealId, ref,
+  })));
+  return ok(undefined);
+}
+
 /** Generic inverse: put a question back exactly as it was, reversing the linked finding's mark if the response changed. */
 export const RestoreQuestionSnapshot = define({
   name: 'RestoreQuestionSnapshot',
@@ -297,26 +325,15 @@ export const RestoreQuestionSnapshot = define({
     const checked = checkQuestion(snap);
     if (!checked.ok) return checked;
     if (snap.id !== q.id || snap.dealId !== q.dealId) return fail(rejected('Snapshot does not match this question'));
-    const upserts: any[] = [{ kind: 'question', record: { ...snap, rev: q.rev, updatedAt: ctx.at }, expectedRev: q.rev }];
-    const audit: any[] = [{ kind: 'edited', recordId: q.id, dealId: q.dealId, text: 'Restored' }];
+    const record = { ...snap, rev: q.rev, updatedAt: ctx.at };
+    const upserts: Plan['upserts'] = [{ kind: 'question', record, expectedRev: q.rev }];
+    const audit: AuditDraft[] = [{ kind: 'edited', recordId: q.id, dealId: q.dealId, text: 'Restored' }];
     const linked = q.linkedFinding ? state.findings[q.linkedFinding] : undefined;
-    if (input.finding !== undefined) {
-      if (input.finding && linked) { upserts.push({ kind: 'finding', record: { ...input.finding, rev: linked.rev, updatedAt: ctx.at }, expectedRev: linked.rev }); audit.push({ kind: 'edited', recordId: linked.id, dealId: q.dealId, text: 'Restored', ref: { questionId: q.id } }); }
-    } else if (linked) {
-      const hadResponse = !!plainCited(q.response).trim();
-      const restoresResponse = !!plainCited(snap.response).trim();
-      if (hadResponse !== restoresResponse) {
-        const changed = setResponse(q, snap.response, snap.provenance, linked, ctx);
-        if (!changed.ok) return changed;
-        const finding = changed.value.finding;
-        if (finding) {
-          upserts.push({ kind: 'finding', record: finding.record, expectedRev: linked.rev });
-          audit.push(...finding.audit.map((entry) => ({
-            ...entry, recordId: linked.id, dealId: q.dealId, ref: { questionId: q.id },
-          })));
-        }
-      }
-    }
-    return ok({ dealId: q.dealId, upserts, audit, inverse: { command: 'RestoreQuestionSnapshot', input: { dealId: q.dealId, questionId: q.id, snapshot: q } } });
+    const restored = restoreFindingMark(q, snap, linked, input.finding, ctx, { upserts, audit });
+    if (!restored.ok) return restored;
+    return ok({
+      dealId: q.dealId, upserts, audit,
+      inverse: { command: 'RestoreQuestionSnapshot', input: { dealId: q.dealId, questionId: q.id, snapshot: q } },
+    });
   },
 });

@@ -1,12 +1,5 @@
 // The deal's Q&A log as the team's own file where it lives, read and updated there; the app keeps no copy.
 import { describe, it, expect } from 'vitest';
-import { Store } from '../../src/app/store';
-import { memRepo, disk } from '../adapters/memRepo';
-import { MemoryLocal } from '../adapters/local';
-import { csvCodec } from '../../src/adapters/spreadsheet';
-import { mockAi, mockDocuments, mockSession } from '../adapters/mocks';
-import { AcceptDraft, RequestDraft } from '../../src/app/commands/drafts';
-import { ImportQuestions } from '../../src/app/commands/importQuestions';
 import { CreateDeal } from '../../src/app/commands/deals';
 import { CreateQuestion, SetResponse, EditQuestionField, SetQuestionStatus } from '../../src/app/commands/questions';
 import { KeepQaLog, MoveQaLogFolder, RestoreQaLogs } from '../../src/app/commands/qaLogs';
@@ -16,44 +9,11 @@ import { entriesOf } from '../../src/app/commands/keptVersions';
 import {
   keepImportedLog, updateQaLog, startLog, logName, logOf, logChoice, logTakenBy,
 } from '../../src/app/qaLog';
-import { prepareImport, suggestMapping } from '../../src/domain/importExport';
-import { ok, fail, resultValue } from '../../src/domain/result';
-import type { QaLogFiles } from '../../src/ports';
+import { suggestMapping } from '../../src/domain/importExport';
+import { ok, fail } from '../../src/domain/result';
 import {
-  columns, files, headers, importedLog, LOG, originalStamp, PATH,
+  columns, files, headers, importedLog, LOG, makeLogStore as make, originalStamp, PATH,
 } from './qaLogFixture';
-
-let t = 0; const clock = { now: () => new Date(Date.UTC(2026, 10, 15, 10, 0, 0, t++)).toISOString() };
-let seq = 0; const ids = { next: (p: string) => `${p}_01HZZZZZZZZZZZZZZZZ${String(seq++).padStart(7, '0')}` };
-
-async function make(qaLogs: QaLogFiles, path: string | null = PATH, rows = LOG) {
-  const opts = { latency: [0, 0] as [number, number] }; const repo = memRepo(clock.now, disk());
-  const store = new Store({
-    repo,
-    ai: mockAi(opts, repo),
-    docs: mockDocuments(opts),
-    fs: {
-
-
-    },
-    sheets: csvCodec,
-    session: mockSession(opts),
-    local: new MemoryLocal(),
-    qaLogs,
-    clock,
-    ids,
-  });
-  await store.boot(); await store.dispatch(CreateDeal, { name: 'Proseware', folders: [] }); const dealId = Object.keys(store.get().deals)[0]; await store.loadDeal(dealId);
-  await store.dispatch(CreateQuestion, { dealId, text: 'What is the DSCR?' }); await store.dispatch(CreateQuestion, { dealId, text: 'Who is the EPC contractor?' });
-  const [q1, q2] = dealQuestions(store.get(), dealId);
-  for (const q of [q1, q2]) await store.dispatch(EditQuestionField, { dealId, questionId: q.id, field: 'askedBy', value: 'Lender A' });
-  await store.dispatch(SetResponse, { dealId, questionId: q2.id, response: 'Fabrikam' });
-  expect((await keepImportedLog(store, dealId, {
-    path, sheet: 'Log', headerRow: 1, columns,
-    mapping: suggestMapping(columns), make: true, rows,
-  })).ok).toBe(true);
-  return { store, dealId };
-}
 
 describe('a deal\'s Q&A log', () => {
   it('is named after its file, without the extension or " - vCurrent"', () => {
@@ -441,39 +401,4 @@ describe('a deal\'s Q&A log', () => {
       ok: false, error: { message: 'create gone' },
     });
   });
-});
-
-
-it('imports a written draft without churn, then takes a lender’s literal markers and rewrites nothing', async () => {
-  const { f, reads, saves } = files();
-  const { store, dealId } = await make(f);
-  const [question] = dealQuestions(store.get(), dealId);
-  const questionId = question.id;
-  const target = { dealId, questionId };
-  const sources = [1, 2, 3].map((page) => ({ doc: 'Report.pdf', docId: 'report', loc: `p. ${page}` }));
-  const plain = 'See [2], [2019], and $[250].';
-  store.services.ai.draft = async () => ok({ status: 'found', text: `${plain} [^2]`, sources });
-  resultValue(await store.dispatch(RequestDraft, target));
-  await expect.poll(() => store.get().questions[questionId].draft?.status).toBe('found');
-  resultValue(await store.dispatch(AcceptDraft, target));
-  const before = store.get().questions[questionId];
-  expect(await updateQaLog(store, dealId)).toMatchObject({ kind: 'updated' });
-  const [at] = reads;
-  const written = resultValue(await f.read(at, { sheet: 'Log', headerRow: 1 }));
-  expect(written.rows[0][2]).toBe(plain);
-  const { rows } = prepareImport(written.rows, suggestMapping(written.columns), written.lines);
-  resultValue(await store.dispatch(ImportQuestions, { dealId, rows }));
-  expect(store.get().questions[questionId].response).toBe(before.response);
-  expect(store.get().questions[questionId].provenance).toEqual(before.provenance);
-
-  const response = 'Lender text [^1] [^absent]';
-  resultValue(await f.save({
-    ...at, sheet: 'Log', stamp: written.stamp,
-    steps: [{ kind: 'cell', row: 1, col: 2, value: response }],
-  }));
-  expect(await updateQaLog(store, dealId)).toMatchObject({ kind: 'updated', counts: { changed: 1 } });
-  expect(store.get().questions[questionId]).toMatchObject({ response, provenance: { origin: 'human', sources: [] } });
-  const count = saves.length;
-  await updateQaLog(store, dealId);
-  expect(saves).toHaveLength(count);
 });

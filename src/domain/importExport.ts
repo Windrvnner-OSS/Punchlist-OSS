@@ -403,16 +403,21 @@ export const MODEL_TEXT_MAX = Math.floor((EXCEL_CELL_MAX * control.limits.textSh
 export const overTarget = (text: string | readonly string[]): boolean =>
   (typeof text === 'string' ? text : text.join('\n\n')).length > MODEL_TEXT_MAX;
 export const TOO_LONG = `Keep it to at most ${TEXT_MAX.toLocaleString('en-US')} characters, the most one Excel cell holds`;
+/** Check the plain Excel cell for a response with attached evidence (#2062). */
+function responseExceedsCell(value: unknown): boolean {
+  if (!Array.isArray(value)) return false;
+  const response = CitedValue.safeParse(value);
+  if (!response.success) throw chained('Cannot check the cell limit for invalid response pieces', response.error);
+  return plainCited(response.data).length > TEXT_MAX;
+}
+
 /** the name of the first text in a question or finding that would not fit in its export cell, or null */
 export function overLimit(kind: string, r: Record<string, unknown>): string | null {
   if (kind !== 'question' && kind !== 'finding') return null;
-  for (const [k, v] of Object.entries(r)) if (typeof v === 'string' && v.length > TEXT_MAX) return k;
-  const hasResponsePieces = kind === 'question' && Array.isArray(r.response);
-  if (hasResponsePieces) {
-    const response = CitedValue.safeParse(r.response);
-    if (!response.success) throw chained('Cannot check the cell limit for invalid response pieces', response.error);
-    if (plainCited(response.data).length > TEXT_MAX) return 'response';
+  for (const [key, value] of Object.entries(r)) {
+    if (typeof value === 'string' && value.length > TEXT_MAX) return key;
   }
+  if (kind === 'question' && responseExceedsCell(r.response)) return 'response';
   const hasFindingDetail = kind === 'finding' && Object.hasOwn(r, 'body');
   if (hasFindingDetail) {
     const detail = CitedBody.safeParse(r.body);
