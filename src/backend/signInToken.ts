@@ -13,6 +13,7 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { SERVICE } from '../control';
 import { expected } from '../domain/errors';
+import { mergeStopSignals } from '../domain/stopSignals';
 import { noted } from '../ports/errorNotes';
 import { endedForStop, markCut } from './stopCut';
 
@@ -171,9 +172,9 @@ export const currentRequestSignal = (): AbortSignal | undefined => requests.getS
  * hands its own. Outside any request and without a connection it runs as it is (#2009).
  */
 export function runStoppable<T>(run: () => T, connection?: AbortSignal): T {
-  const signals = [connection, currentRequestSignal()].filter((signal) => signal !== undefined);
-  if (signals.length === 0) return run();
-  return withStopSignal(signals.length === 1 ? signals[0] : AbortSignal.any(signals), run);
+  const signal = mergeStopSignals(connection, currentRequestSignal());
+  if (!signal) return run();
+  return withStopSignal(signal, run);
 }
 
 /**
@@ -189,7 +190,7 @@ export const withoutStopSignal = <T,>(run: () => T): T => stopScope.run(undefine
 export function withHostStop<T>(host: AbortSignal | undefined, run: () => T): T {
   const current = currentStopSignal();
   if (!host || current === host) return run();
-  return withStopSignal(current ? AbortSignal.any([current, host]) : host, run);
+  return withStopSignal(mergeStopSignals(current, host), run);
 }
 
 /**
@@ -198,8 +199,8 @@ export function withHostStop<T>(host: AbortSignal | undefined, run: () => T): T 
  */
 export function callSignal(timeoutMs: number, method = 'POST'): AbortSignal {
   const limit = AbortSignal.timeout(timeoutMs);
-  const stop = currentStopSignal();
-  return stop && method !== 'DELETE' ? AbortSignal.any([stop, limit]) : limit;
+  if (method === 'DELETE') return limit;
+  return mergeStopSignals(currentStopSignal(), limit) ?? limit;
 }
 
 /**

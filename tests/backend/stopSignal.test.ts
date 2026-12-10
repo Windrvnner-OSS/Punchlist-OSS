@@ -1,7 +1,7 @@
 // @vitest-environment node
 // #2009: a model call ends when the request it serves is stopped, on every connector, instead of running to its
 // own time limit and saving its reply afterwards. The stand-ins never answer; only the stop can end the call.
-import { describe, it, expect } from 'vitest';
+import { afterEach, describe, it, expect, vi } from 'vitest';
 import { hostModelOptions } from '../../src/host/hostModel';
 import { claudeService } from '../../src/backend/claude';
 import { cloudClaudeService } from '../../src/backend/cloudClaude';
@@ -146,5 +146,37 @@ describe('what must still happen after a stop', () => {
     expect(error).toMatchObject({ code: 'unreachable' });
     expect(isStopCut(error)).toBe(true);
     expect(Date.now() - started).toBeLessThan(4000);
+  });
+});
+
+describe('model call deadlines', () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it.each(['stop', 'timeout'] as const)('ends a POST on %s', (first) => {
+    const stop = new AbortController();
+    const timeout = new AbortController();
+    vi.spyOn(AbortSignal, 'timeout').mockReturnValue(timeout.signal);
+    const signal = withStopSignal(stop.signal, () => callSignal(60_000, 'POST'));
+    const reason = new Error('Model call ended');
+    (first === 'stop' ? stop : timeout).abort(reason);
+    expect(signal.reason).toBe(reason);
+  });
+
+  it('uses only the timeout for DELETE even after a stop', () => {
+    const stop = AbortSignal.abort(new Error('Request stopped'));
+    const timeout = new AbortController();
+    vi.spyOn(AbortSignal, 'timeout').mockReturnValue(timeout.signal);
+    const signal = withStopSignal(stop, () => callSignal(60_000, 'DELETE'));
+    expect(signal).toBe(timeout.signal);
+    expect(signal.aborted).toBe(false);
+    const reason = new Error('Cleanup timed out');
+    timeout.abort(reason);
+    expect(signal.reason).toBe(reason);
+  });
+
+  it('uses only the timeout outside a stop scope', () => {
+    const timeout = new AbortController();
+    vi.spyOn(AbortSignal, 'timeout').mockReturnValue(timeout.signal);
+    expect(callSignal(60_000)).toBe(timeout.signal);
   });
 });
