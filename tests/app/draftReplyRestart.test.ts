@@ -1,12 +1,13 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { expect, it, vi } from 'vitest';
 import { runDraftAll } from '../../src/app/actions/draftAll';
+import { SetResponse } from '../../src/app/commands/questions';
 import type { Store } from '../../src/app/store';
 import type { Line } from '../../src/backend/changeLog';
 import type { Question } from '../../src/domain/model';
 import { quota, refuse, toAQuestion } from '../adapters/memRepo';
 import { deferred } from '../fixtures/deferred';
-import { limit, open, pendingApply, world, type World } from './draftReplyFixture';
+import { clock, limit, open, pendingApply, world, type World } from './draftReplyFixture';
 
 /** Trace actual rounds, not busy calls to run(), and wait for the entire startup run. */
 function traceReplyRounds(store: Store) {
@@ -218,6 +219,42 @@ it('a reconnect during the last refused try retries the reply immediately', asyn
     await retireDraftStore(again.store);
     await again.repo.close();
     vi.useRealTimers();
+    limit.replyTries = 5;
+  }
+});
+
+it('Retry Now requeues a stopped reply but leaves a held reply stopped', async () => {
+  const w = await world((index) => index < 2);
+  const [held, retryable] = w.qs();
+  const stop = refuse(w.repo.shared, writesFoundQuestion, quota);
+  limit.replyTries = 1;
+  try {
+    const heldOp = await w.draft(held);
+    const retryableOp = await w.draft(retryable);
+    const base = w.repo.peek('question', held.id)!.envelope.data as Question;
+    const response = { dealId: w.dealId, questionId: held.id, response: 'Typed here' };
+    expect((await w.store.dispatch(SetResponse, response, { quiet: true })).ok).toBe(true);
+    const peer = { by: 'tdoe', from: 'Tablet', at: clock.now() };
+    expect(w.repo.peer.edit('question', held.id, { ...base, status: 'closed', updatedAt: peer.at }, peer))
+      .toBe('conflict');
+    await w.store['reloadTargets']([held.id]);
+    w.answer();
+    await Promise.all([w.store.settled(heldOp), w.store.settled(retryableOp)]);
+    expect(w.store.hasKeptReply(heldOp)).toBe(true);
+    expect(w.store.hasKeptReply(retryableOp)).toBe(true);
+
+    stop();
+    const retry = w.store['retryNow'].run();
+    expect(w.now(held.id).draft?.status).toBe('failed');
+    await retry;
+    expect(w.now(retryable.id).draft?.status).toBe('found');
+    expect(w.store.hasKeptReply(heldOp)).toBe(true);
+    expect(pendingApply(w)).toBe(1);
+  } finally {
+    stop();
+    w.answer();
+    await retireDraftStore(w.store);
+    await w.repo.close();
     limit.replyTries = 5;
   }
 });

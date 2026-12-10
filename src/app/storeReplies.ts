@@ -23,6 +23,8 @@ export type WaitingReply = {
 
 type ReplyHooks = {
   waiting: Map<string, WaitingReply>;
+  stopped: ReadonlyMap<string, Pick<WaitingReply, 'last'>>;
+  retryStopped: (id: string) => void;
   attempt: (reply: WaitingReply) => Promise<Result<unknown>>;
   hold: (id: string, reply: WaitingReply, error: Failure) => Promise<void>;
   end: (id: string) => void;
@@ -36,10 +38,7 @@ function countsInRound(reply: WaitingReply, dueBy: number, open: boolean, blocke
   return (open && !blocked) || reply.due <= dueBy;
 }
 
-type ForcedReplyRound = {
-  reason: 'reconnect' | 'retryNow';
-  requeue: () => void;
-};
+type ForcedReplyRound = 'reconnect' | 'retryNow';
 
 export class ReplyRound {
   private timer: (() => void) | null = null;
@@ -76,6 +75,27 @@ export class ReplyRound {
       return this.run();
     }, true);
   }
+  retryNow(): Promise<void> {
+    return this.run(true, 'retryNow');
+  }
+
+  folderAvailable(reconnected: boolean) {
+    if (reconnected) {
+      this.store.track(this.run(true, 'reconnect'));
+      return;
+    }
+    this.requeueStoppedReplies('reconnect');
+    if (this.hooks.waiting.size) this.store.track(this.run(true));
+  }
+
+  // #22: Held replies still need a version choice. A probe only requeues replies stopped by the outage.
+  private requeueStoppedReplies(reason: ForcedReplyRound) {
+    for (const [requestId, reply] of this.hooks.stopped) {
+      const shouldRetry = reason === 'retryNow' ? reply.last !== 'rejected' : reply.last === 'unreachable';
+      if (shouldRetry) this.hooks.retryStopped(requestId);
+    }
+  }
+
   /**
    * Try due replies in order, or try them all after reconnecting or Retry Now. A folder refusal sends that reply
    * to the back and counts a try for the other due replies without writing them. A successful write opens the round
@@ -93,7 +113,7 @@ export class ReplyRound {
     this.cancelReplyTimer();
     let blocked = false;
     try {
-      forced?.requeue();
+      if (forced) this.requeueStoppedReplies(forced);
       const outcome = await this.runReplyRound(all);
       blocked = outcome.blocked;
       if (!this.store.quiescing) this.scheduleCountedReplies(outcome.counted);
@@ -114,7 +134,7 @@ export class ReplyRound {
   // #22: Retry Now already requeues every stopped reply that a reconnect would requeue.
   private queueNextRound(all: boolean, forced?: ForcedReplyRound) {
     if (forced) {
-      if (this.afterRound?.reason !== 'retryNow') this.afterRound = forced;
+      if (this.afterRound !== 'retryNow') this.afterRound = forced;
     } else if (all) {
       this.soon = true;
     }

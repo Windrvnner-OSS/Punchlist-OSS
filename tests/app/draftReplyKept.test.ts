@@ -389,7 +389,9 @@ describe('waiting replies stay cheap and end when they cannot be written', () =>
     const entries = () => Object.keys(JSON.parse(w.repo.local.read('ops.json') ?? '{}')).length;
     const before = entries(); let writes = 0; const wr = w.repo.local.write.bind(w.repo.local);
     w.repo.local.write = (n: string, t: string) => { if (n === 'ops.json') writes++; wr(n, t); };
-    for (let c = 0; c < 3; c++) await (w.store as any).tryWaiting();
+    for (let round = 0; round < 3; round++) {
+      await w.store['replyRound'].run();
+    }
     expect(entries()).toBe(before);
     expect(writes).toBeLessThanOrEqual(3 * 4);
     expect(pendingApply(w)).toBe(300);
