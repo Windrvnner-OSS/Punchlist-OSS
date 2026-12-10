@@ -1095,7 +1095,10 @@ fs.writeFileSync(path.join(user, 'punchlist-done.txt'), output === '-' ? 'ok' : 
       // gives the same errors): that is taken as the data room not answering too.
       for (const [dirs, code] of [[/05 Section$/, 'EIO'], [/[\\/]vdr$/, 'EACCES'], [/[\\/]vdr[\\/]\d\d Section$/, 'EPERM']] as const) {
         spy = closing(dirs, code); later(31); val(await office.docs.index('d1', [folder(vdr)])); await office.docs.settled('d1');
-        expect(val(await office.docs.poll('d1'))).toMatchObject({ done: false, stopped: true, why: 'The data room stopped answering.' }); expect(count(office)).toBe(N + 1);
+        expect(val(await office.docs.poll('d1'))).toMatchObject({
+          done: false, stopped: true, why: expect.stringContaining(code),
+        });
+        expect(count(office)).toBe(N + 1);
         spy.mockRestore();
       }
     } finally { opened(); }

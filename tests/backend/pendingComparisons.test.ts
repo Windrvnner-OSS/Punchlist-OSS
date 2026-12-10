@@ -63,7 +63,7 @@ it('describes a pending PDF and retries its exhausted relation on a following ru
     await deal(fixture.repo);
     val(await fixture.ai.firstPass('d1'));
     await fixture.ai.described('d1');
-    expect(recs.d1[0].relationAttempt?.tries).toBe(control.limits.describeTries + 1);
+    expect(recs.d1[0].relationAttempt?.tries).toBe(control.limits.describeTries);
     expect(fixture.calls.filter(isRelation)).toHaveLength(2 * triesPerRead);
     expect(recs.d1[0].relations).toBeUndefined();
   } finally {

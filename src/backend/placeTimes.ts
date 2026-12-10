@@ -13,13 +13,14 @@ export function takeDescription(record: DocRecord, line: DocLine): void {
 
 /** A failed relation read does not replace the last successful proposal. */
 export function takeRelations(record: DocRecord, line: DocLine): void {
-  if (line.relationRound !== undefined) record.relationRound = line.relationRound;
   if (line.relations) {
+    if (line.relationRound !== undefined) record.relationRound = line.relationRound;
     record.relations = line.relations;
     if (line.relations.comparison?.revised !== null) delete record.relationRound;
     delete record.relationAttempt;
-  } else if (line.relationFailed) {
-    record.relationAttempt = { tries: (record.relationAttempt?.tries ?? 0) + 1, at: line.at };
+  } else if (line.relationTried !== undefined && (!record.relations || record.relations.comparison?.revised === null)
+    && line.relationTried >= (record.relationAttempt?.tries ?? 0)) {
+    record.relationAttempt = { tries: line.relationTried, at: line.at };
   }
 }
 

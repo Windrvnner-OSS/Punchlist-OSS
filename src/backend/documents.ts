@@ -1,3 +1,4 @@
+import { isDocumentAccessFailure, readDocumentAccess, readDocumentAccessAsync } from './documentAccess';
 import { documentPresence } from './documentPresence';
 import { documentVerifiedReads, paged, PDF, pdfName } from './documentVerifiedReads';
 import type { IndexProgress } from '../ports/indexProgress';
@@ -6,7 +7,7 @@ import { allSighted, hasLocalSighting, recordDepartures } from './presence';
 import { deferChangingFile, deferredFiles } from './settleFiles';
 import { stableHash } from './stableHash';
 import { statKey, type FileStat } from './statKey';
-import { housekeeping, listingPrint, walk, type Listed } from './roomListing';
+import { housekeeping, listingPrint, walk, type Listed, type ListingFailure } from './roomListing';
 import { sha256 } from '../domain/sha256';
 import { readIndexedBytes, stageVerifiedBytes } from './verifiedDocumentBytes';
 /**
@@ -36,7 +37,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { control } from '../control';
 import { fingerprintStore } from './fingerprintFile';
-import { errorText, failedAs, failedWith, ok, fail, invalid, type Result } from '../domain/result';
+import { errorText, errorChainText, failedAs, failedWith, ok, fail, invalid, type Result } from '../domain/result';
 import type {
   DocumentService, DocumentRef, PageView, IndexTiming, DocListing,
 } from '../ports';
@@ -73,7 +74,7 @@ import { attachmentNeedsWords, wordsIndexed } from './documentWordCoverage';
 import { roomCache, roomPath, shownFolder, ATTACHED } from './roomPath';
 import { insideRoot, physicalFolderRoot } from './insideRoot';
 import {
-  checkFolderPaths, closedFolderReader, folderPlacement, isDir, NO_ENTRY,
+  checkFolderPaths, closedFolderReader, folderExistsForRead, folderPlacement, isDir, NO_ENTRY,
 } from './folderPlacement';
 import { bringFile, type RoomCopyPort, type Tally } from './roomFileCopy';
 import { sameRoomAs, type RoomMatch } from './sameRoom';
@@ -161,7 +162,7 @@ export interface DocLine extends Partial<Pick<DocRecord,
   at: string;
   docId: string;
   tried?: number;
-  relationFailed?: true;
+  relationTried?: number;
   /** one more send of this document the service rejected, on this PC (#1661) */
   failedSend?: Pick<SendFailure, 'error' | 'service'>;
   /** this PC sent the document, so earlier failed sends no longer count (#1661) */
@@ -235,16 +236,19 @@ type Lists = Map<string, string[] | 'file' | 'shut' | null>;
 const ONE_FILE = ['EACCES', 'EPERM', 'EBUSY'];
 
 /** the folders of `failed` inside `dir` that this person may not open: that folder's trouble, not the data room's */
-const shutIn = (dir: string, failed: { dir: string; code: string }[]) => {
+const shutIn = (dir: string, failed: ListingFailure[]) => {
   return failed.filter((x) => x.dir !== dir && NO_ENTRY.includes(x.code));
 };
 export { walk, type Listed } from './roomListing';
 export { docIdFor } from '../domain/documentId';
 
 /** A call that threw: the Punchlist folder is full or out of reach, with the text of what was thrown (#1646). */
-const folderFailure = (error: unknown) => ((error as { code?: string }).code === 'ENOSPC'
-  ? failedAs('storageFull', 'The Punchlist folder is full', error)
-  : failedAs('unreachable', 'The Punchlist folder could not be reached', error));
+function folderFailure(error: unknown) {
+  if (isDocumentAccessFailure(error)) return failedAs('failed', 'The document folders could not be read', error);
+  return (error as { code?: string })?.code === 'ENOSPC'
+    ? failedAs('storageFull', 'The Punchlist folder is full', error)
+    : failedAs('unreachable', 'The Punchlist folder could not be reached', error);
+}
 
 type Serially = <T>(run: () => Promise<T>) => Promise<T>;
 
@@ -309,22 +313,31 @@ export function nodeDocuments(o: DocumentsOptions) {
    * which cannot be told apart. As `spot` takes a deal folder, only its own names count. Read only up to the first
    * name that counts, so a folder of thousands of files on a slow drive costs one read of its start.
    */
-  const readsEmpty = (p: string) => {
-    let dir: fs.Dir | undefined;
+  function readsEmpty(folder: string): boolean {
+    return readDocumentAccess(`Reading ${folder} for presence`, () => folderIsEmpty(folder));
+  }
+
+  function folderIsEmpty(folder: string): boolean {
+    const dir = fs.opendirSync(folder);
     try {
-      dir = fs.opendirSync(p);
       for (let entry = dir.readSync(); entry; entry = dir.readSync()) {
-        if (!housekeeping(p, entry.name)) return false;
+        if (!housekeeping(folder, entry.name)) return false;
       }
       return true;
+    } finally {
+      try {
+        dir.closeSync();
+      } catch (error) {
+        noted(error, 'closing a folder');
+      }
     }
-    catch (error) { noted(error, 'reading a folder'); return false; }
-    finally { try { dir?.closeSync(); } catch (error) { noted(error, 'closing a folder'); /* already closed */ } }
-  };
+  }
+
   /** whether a deal has documents recorded in one of its folders: only then can that folder reading as empty hold any back */
   const holds = (dealId: string, folder: string) => { for (const d of records(dealId).values()) if (d.folder === folder) return true; return false; };
   /** a deal folder that is here to read: it opens, and holds something or had nothing recorded in it to hold */
-  const here = (dealId: string, folder: string, p: string) => isDir(p) && (!holds(dealId, folder) || !readsEmpty(p));
+  const here = (dealId: string, folder: string, p: string) =>
+    folderExistsForRead(p) && (!holds(dealId, folder) || !readsEmpty(p));
   const placements = folderPlacement({
     local: o.local, folders: (dealId) => o.folders(dealId), home: o.home, here, same,
   });
@@ -700,6 +713,11 @@ export function nodeDocuments(o: DocumentsOptions) {
       say(dealId, { docId: d.docId, left: { folder: d.folder, rel: d.rel } });
     } catch (error) { noted(error, 'saying a document left'); /* said at the next indexing */ }
   }
+  /** A genuinely missing root is still handled by the away check. Other listing faults are not absence. */
+  function listForMovedSource(root: string): Promise<Listed[]> {
+    return folderExistsForRead(root) ? walk(root) : Promise.resolve([]);
+  }
+
   async function locate(
     dealId: string, d: DocRecord, updateRecord = true, walks = new Map<string, Promise<Listed[]>>(),
   ): Promise<string | null> {
@@ -721,15 +739,9 @@ export function nodeDocuments(o: DocumentsOptions) {
     // it, which would list every folder and look at every file on each ask for one of its documents.
     if (shut) return null;
     // moved or renamed: look through the deal's folders for the same contents
-    let folders: string[] = [];
-    try {
-      folders = await o.folders(dealId);
-    } catch (error) {
-      noted(error, 'listing the deal folders');
-      // none to look in
-    }
+    const folders = await readDocumentAccessAsync('Listing deal folders for a moved source', () => o.folders(dealId));
     for (const folder of folders) {
-      const work = walks.get(folder) ?? walk(localOf(dealId, folder));
+      const work = walks.get(folder) ?? listForMovedSource(localOf(dealId, folder));
       walks.set(folder, work);
       for (const f of await work) {
         if (f.unreadable || f.size !== d.size || hashOf(f.abs) !== d.hash) continue;
@@ -1092,7 +1104,7 @@ export function nodeDocuments(o: DocumentsOptions) {
   }
 
   // ---- indexing
-  type RoomListing = { files: Listed[]; failed: { dir: string; code: string }[] };
+  type RoomListing = { files: Listed[]; failed: ListingFailure[] };
   type IndexLook = { listings: ReadonlyMap<string, RoomListing>; deferred: Set<string>; quietUntil?: number };
   interface Job {
     folders: DealFolder[];
@@ -1135,10 +1147,11 @@ export function nodeDocuments(o: DocumentsOptions) {
       const failed = prior?.failed ?? [];
       const files = prior?.files ?? await walk(top, failed);
       const shut = shutIn(top, failed);
-      if (shut.length < failed.length) throw new Broken(AWAY);
+      const unavailable = failed.find((failure) => !shut.includes(failure));
+      if (unavailable) throw new Broken(AWAY, { cause: unavailable.error });
       // Folders closed to this person while the deal's folder still lists. If it no longer does (a sign-in to the share that
       // lapsed part-way gives the same errors), or nothing at all could be listed, it is the data room not answering.
-      if (shut.length && !files.length) throw new Broken(AWAY);
+      if (shut.length && !files.length) throw new Broken(AWAY, { cause: shut[0].error });
       if (shut.length) {
         try {
           fs.readdirSync(top);
@@ -1396,14 +1409,14 @@ export function nodeDocuments(o: DocumentsOptions) {
    * Has anything changed in the folders this PC has indexed for a deal since a run last read them? Each folder is
    * listed (names, sizes and dates; nothing is opened) and the listing compared with the last run's. A folder that changed,
    * or whose last run did not finish, is indexed again, and the run decides what is new, changed or gone, as it always does.
-   * A folder that cannot be listed whole, or reads as empty, is not reachable now: nothing is started or said for it.
+   * An absent or empty folder is not taken as emptied. An unexpected listing failure leaves the check unfinished.
    * 'unknown' for a deal this PC was never asked to index (indexing it is a person's to start); 'running' when a run is under way.
    */
   async function lookAgain(dealId: string, quietUntil?: number): Promise<Result<'same' | 'running' | 'unknown'>> {
     const kept = stoppedAt[dealId] ?? {};
     if (!o.meaning && !o.index && !Object.keys(kept).length) return ok('unknown');
     if (busy(dealId)) return ok('running');
-    const on = new Set(await o.folders(dealId));
+    const on = new Set(await readDocumentAccessAsync('Listing the deal folders', () => o.folders(dealId)));
     const check = await meaning.recheck(dealId, on, !!Object.keys(kept).length);
     const again: DealFolder[] = [];
     const listings = new Map<string, RoomListing>();
@@ -1412,11 +1425,16 @@ export function nodeDocuments(o: DocumentsOptions) {
     if (!check.known && !attachedNeedsRead) return ok('unknown');
     for (const [p, f] of Object.entries(kept)) {
       if (!on.has(p)) continue;                                            // taken off the deal: never read again
-      const at = localOf(dealId, p); if (!isDir(at)) continue;
+      const at = localOf(dealId, p);
+      if (!folderExistsForRead(at)) continue;
       // a folder inside it that this person may not open is left out, as the run left it out, so the listing compares
-      const failed: { dir: string; code: string }[] = []; const files = await walk(at, failed);
-      const closed = shutIn(at, failed).map((x) => x.dir);
-      if (failed.length > closed.length || !files.length) continue;
+      const failed: ListingFailure[] = [];
+      const files = await walk(at, failed);
+      const shut = shutIn(at, failed);
+      const unavailable = failed.find((failure) => !shut.includes(failure));
+      if (unavailable) throw unavailable.error;
+      const closed = shut.map(({ dir }) => dir);
+      if (!files.length) continue;
       // read again too when the folders another PC said it may not open that this PC can are not the ones it last said (one
       // to take in, or one its copy no longer holds), and
       // when the folders this PC may not open are not the ones it last said (it lost access to one, or one was renamed)
@@ -1596,7 +1614,8 @@ export function nodeDocuments(o: DocumentsOptions) {
       job.run = withoutSignInRequest(() => run(dealId, job)).catch(async (error) => {
         if (!job.done) await meaning.end();
         if (jobs.get(dealId) === job) jobs.delete(dealId);
-        if (error instanceof Broken) brokeWhy.set(dealId, error.message);
+        if (error instanceof Broken) brokeWhy.set(dealId, errorChainText(error));
+        else noted(error, 'indexing the deal folders');
       });
     };
     const cur = jobs.get(dealId);
@@ -1822,10 +1841,12 @@ export function nodeDocuments(o: DocumentsOptions) {
       const record = records(dealId).get(docId);
       if (record?.summary !== undefined && onDeal(dealId)(record)) say(dealId, { docId, relations, relationRound });
     },
-    unrelated(dealId: string, docId: string, relationRound?: string[]) {
+    unrelated(dealId: string, docId: string) {
       const record = records(dealId).get(docId);
       if (record?.summary !== undefined && onDeal(dealId)(record)) {
-        say(dealId, { docId, relationFailed: true, relationRound });
+        const tries = record.relationAttempt?.tries ?? 0;
+        const relationTried = tries >= control.limits.describeTries ? tries : tries + 1;
+        say(dealId, { docId, relationTried });
       }
     },
     /** Note that the model was asked what a document is and gave nothing usable: one more try, counted on every PC. Nothing for a document that has a summary. */

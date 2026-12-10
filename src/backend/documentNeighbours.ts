@@ -18,8 +18,8 @@ const idOf = ({ docId }: DocRecord) => docId;
 
 type DocumentOrder = (left: DocRecord, right: DocRecord) => number;
 
-export function neighbourRecords(docs: AiDocs, dealId: string): DocRecord[] {
-  const records = sightedRecords(docs, dealId);
+export function neighbourRecords(docs: AiDocs, dealId: string, known?: DocRecord[]): DocRecord[] {
+  const records = sightedRecords(docs, dealId, known);
   const places = docs.placesOnDeal?.(dealId) ?? recordedPlaces;
   const closed = docs.closedPlaceOnPc?.(dealId);
   return records.flatMap((record) => {

@@ -1,4 +1,4 @@
-import { control } from '../control';
+import type { ReadRetryDecision } from './documentReadRetry';
 import type { DocRecord, DocumentRelations } from './documents';
 
 interface RelationPort {
@@ -6,29 +6,20 @@ interface RelationPort {
   claimed(dealId: string, id: string, run: () => Promise<void>): Promise<void>;
   read(dealId: string, subject: DocRecord): Promise<DocumentRelations | undefined>;
   relate(dealId: string, id: string, result: DocumentRelations, mark?: string[]): void;
-  missed(dealId: string, id: string, mark?: string[]): void;
-  now(): number;
-  stopped(): boolean;
+  missed(dealId: string, id: string): void;
+  decision(dealId: string, record: DocRecord): ReadRetryDecision;
+  stopped(dealId: string): boolean;
   stoppedError(error: unknown): boolean;
   unreachable(error: unknown): boolean;
   failure(id: string, error: unknown): void;
 }
 
-export function documentReadRetryAt({ at, tries }: { at: string; tries: number }): number {
-  return Date.parse(at) + control.timings.describeRest * 5 ** (tries - 1);
-}
-
-function due(record: DocRecord, now: number, ids: string[]): boolean {
-  if (record.summary === undefined) return false;
-  const comparison = record.relations?.comparison;
-  if (record.relations) {
-    if (!comparison || comparison.revised !== null) return false;
-    const previous = new Set(record.relationRound);
-    return ids.some((id) => !previous.has(id));
-  }
-  const failure = record.relationAttempt;
-  return !failure || failure.tries >= control.limits.describeTries
-    || now >= documentReadRetryAt(failure);
+/** #434: A removal alone is not new comparison evidence. */
+export function hasNewRelationEvidence(record: DocRecord, visible: ReadonlySet<string>): boolean {
+  const previous = new Set(record.relationRound);
+  if (previous.size < visible.size) return true;
+  for (const id of visible) if (!previous.has(id)) return true;
+  return false;
 }
 
 function state(record: DocRecord): string {
@@ -36,25 +27,24 @@ function state(record: DocRecord): string {
 }
 
 function recordMiss(
-  port: RelationPort, dealId: string, before: DocRecord, error: unknown, canWrite: () => boolean, ids: string[],
+  port: RelationPort, dealId: string, before: DocRecord, error: unknown, canWrite: () => boolean,
 ): boolean {
   if (port.stoppedError(error)) throw error;
   port.failure(before.docId, error);
   if (port.unreachable(error)) throw error;
   if (!canWrite()) return false;
-  port.missed(dealId, before.docId, before.relations?.comparison?.revised === null ? ids : undefined);
+  port.missed(dealId, before.docId);
   return true;
 }
 
 async function readClaimed(
   port: RelationPort, dealId: string, before: DocRecord, ids: string[], canWrite: () => boolean,
 ) {
-  if (!canWrite()) return false;
   let proposal: DocumentRelations | undefined;
   try {
     proposal = await port.read(dealId, before);
   } catch (error) {
-    return recordMiss(port, dealId, before, error, canWrite, ids);
+    return recordMiss(port, dealId, before, error, canWrite);
   }
   if (!proposal || !canWrite()) return false;
   port.relate(dealId, before.docId, proposal, proposal.comparison?.revised === null ? ids : undefined);
@@ -62,51 +52,35 @@ async function readClaimed(
 }
 
 export function relationRounds(port: RelationPort) {
-  const pending = new Map<string, Set<string>>();
-
-  function rememberPending(dealId: string, records: DocRecord[], requested: string[]) {
-    const ids = new Set(records.map(({ docId }) => docId));
-    const deferred = pending.get(dealId) ?? new Set<string>();
-    pending.set(dealId, deferred);
-    for (const id of deferred) {
-      if (!ids.has(id)) deferred.delete(id);
-    }
-    const wanted = new Set(requested);
-    for (const record of records) {
-      if (record.relations) deferred.delete(record.docId);
-      else if (wanted.has(record.docId) && record.summary !== undefined) deferred.add(record.docId);
-    }
-    return { deferred, mark: [...ids].sort() };
-  }
-
-  async function readOne(dealId: string, before: DocRecord, ids: string[]) {
+  async function readOne(dealId: string, before: DocRecord, probe: boolean) {
     const id = before.docId;
     const expected = state(before);
-    const canWrite = () => {
-      if (port.stopped()) return false;
-      const current = port.records(dealId).find(({ docId }) => docId === id);
-      return !!current && state(current) === expected;
+    const currentRecords = () => port.records(dealId);
+    const canWrite = (records = currentRecords()) => {
+      if (port.stopped(dealId)) return false;
+      const current = records.find(({ docId }) => docId === id);
+      if (!current || current.summary === undefined || state(current) !== expected) return false;
+      const due = port.decision(dealId, current);
+      return due.state === (probe ? 'exhausted' : 'ready');
     };
-    let settled = false;
     await port.claimed(dealId, id, async () => {
-      settled = await readClaimed(port, dealId, before, ids, canWrite);
+      if (port.stopped(dealId)) return;
+      const records = currentRecords();
+      if (!canWrite(records)) return;
+      const visible = new Set(records.map(({ docId }) => docId));
+      if (before.relations && (!before.relationAttempt || probe) && !hasNewRelationEvidence(before, visible)) return;
+      await readClaimed(port, dealId, before, [...visible].sort(), canWrite);
     });
-    return settled;
   }
 
-  async function round(dealId: string, requested: string[], retried: Set<string>, admitOnly: boolean) {
+  return async (dealId: string, requested: string[], probes: ReadonlySet<string>) => {
     const records = port.records(dealId);
-    const { deferred, mark } = rememberPending(dealId, records, requested);
-    if (admitOnly) return;
-    for (const record of records) {
-      if (port.stopped()) break;
-      const { docId, relations } = record;
-      const eligible = relations || deferred.has(docId) || record.relationAttempt !== undefined;
-      if (!eligible || retried.has(docId) || !due(record, port.now(), mark)) continue;
-      retried.add(docId);
-      if (await readOne(dealId, record, mark)) deferred.delete(docId);
+    const byId = new Map(records.map((record) => [record.docId, record]));
+    for (const id of requested) {
+      if (port.stopped(dealId)) break;
+      const record = byId.get(id);
+      if (!record || (record.relations && record.relations.comparison?.revised !== null)) continue;
+      await readOne(dealId, record, probes.has(id));
     }
-  }
-
-  return round;
+  };
 }

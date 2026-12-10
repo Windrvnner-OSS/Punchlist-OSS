@@ -1,3 +1,4 @@
+import { isDocumentAccessFailure } from './documentAccess';
 import { prepareSources, type Preparation } from './presentSources';
 /**
  * The chat agent calls search, read, folder and brief until the selected model answers or the run ends.
@@ -175,6 +176,7 @@ class Answering {
       }
       return notRead('The conversation ended without an answer.');      // not reached: the last turn always ends above
     } catch (e) {
+      if (isDocumentAccessFailure(e)) return failure(e, this.kit.gapSearch);
       return this.answerBeforeCorrection?.finish() ?? failure(e, this.kit.gapSearch);
     }
   }

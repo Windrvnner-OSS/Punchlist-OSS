@@ -1,4 +1,4 @@
-import { control } from '../control';
+import { readRetryPolicy, retryDue, type ReadAttempt } from './documentReadRetry';
 import type { DocRecord } from './documents';
 import { draftOf, families, type Family } from './families';
 import type { LinkRead } from './familyLinks';
@@ -47,20 +47,19 @@ export function againstOf(
 }
 
 /** PDFs are secondary until the relation succeeds or the active description/relation stage is exhausted. */
-export function relationPending(doc: BlacklineDoc, localTries = 0): boolean {
+export function relationPending(doc: BlacklineDoc, descriptionAttempt: ReadAttempt | undefined, now: number): boolean {
   if (doc.relations || !/\.pdf$/i.test(doc.name)) return false;
-  const tries = doc.summary === undefined
-    ? Math.max(doc.undescribed?.tries ?? 0, localTries)
-    : doc.relationAttempt?.tries ?? 0;
-  return tries < control.limits.describeTries;
+  const attempt = doc.summary === undefined ? descriptionAttempt : doc.relationAttempt;
+  return retryDue(attempt, readRetryPolicy, now, now).state !== 'exhausted';
 }
 
-export function pendingRelations(
-  docs: readonly BlacklineDoc[], configured: boolean, localTries: (id: string) => number = () => 0,
+export function pendingRelations<T extends BlacklineDoc>(
+  docs: readonly T[], configured: boolean, now = Date.now(),
+  descriptionAttempt: (doc: T) => ReadAttempt | undefined = (doc) => doc.undescribed,
 ): Set<string> {
   const pending = new Set<string>();
   if (configured) {
-    for (const doc of docs) if (relationPending(doc, localTries(doc.docId))) pending.add(doc.docId);
+    for (const doc of docs) if (relationPending(doc, descriptionAttempt(doc), now)) pending.add(doc.docId);
   }
   return pending;
 }

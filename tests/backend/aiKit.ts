@@ -1,6 +1,7 @@
 import path from 'node:path';
 import { expect, vi } from 'vitest';
 import { nodeAi, type AiDocs, type AiOptions, type Checklist } from '../../src/backend/ai';
+import { control } from '../../src/control';
 import type { UsageRun as UsageEntry } from '../../src/ports/usage';
 import type { DocRecord } from '../../src/backend/documents';
 import type { Folder } from '../../src/backend/logRepository';
@@ -209,11 +210,14 @@ function docsFor(
         return { ...rest, relations, relationRound };
       });
     };
-    docs.unrelated = (dealId, id, relationRound) => {
+    docs.unrelated = (dealId, id) => {
       recs[dealId] = recs[dealId].map((record) => record.docId !== id ? record : {
         ...record,
-        relationRound,
-        relationAttempt: { tries: (record.relationAttempt?.tries ?? 0) + 1, at: (now ?? clock)() },
+        relationAttempt: {
+          tries: Math.max(record.relationAttempt?.tries ?? 0,
+            Math.min(control.limits.describeTries, (record.relationAttempt?.tries ?? 0) + 1)),
+          at: (now ?? clock)(),
+        },
       });
     };
   }

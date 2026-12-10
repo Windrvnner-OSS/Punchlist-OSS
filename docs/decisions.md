@@ -462,14 +462,15 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   comparison side, filling missing sides from later batches and noting conflicts (#434, #1415).
 - A comparison pairs only with its identified clean revised draft, never with a substitute. It is against the
   deal's own draft only when both distinct clean sides are in the same effective family (#434).
-- A comparison with no identified clean revised draft stands alone as secondary evidence. A comparison with no
-  revised ID is read again on an eligible round with new documents (#1018, #434).
+- A comparison with no identified clean revised draft stands alone as secondary evidence (#1018, #434).
+- Decision: An unresolved comparison reads again on an eligible round with new visible IDs. A failed read retries
+  after its rest even with unchanged visible IDs and keeps the last successful proposal and roster (#434).
 - Decision: Chat skips a comparison when its identified clean draft is unavailable on this PC, and names the
   missing evidence. (#1430)
 - With descriptions configured, a PDF without a successful relation read is secondary and not a report candidate
   until the active description or relation stage reaches `limits.describeTries`. It stays searchable (#434).
-- Exhaustion lifts pending treatment. Exhausted relation reads remain eligible on later runs and failed reads
-  keep any saved proposal. A failed read is not a successful read with no relations (#434).
+- Decision: Exhaustion lifts pending treatment. Each later eligible relation round allows one probe per exhausted
+  document without renewing its budget. A successful relation clears its attempt count (#434).
 - A deleted or replaced document leaves the deal under the rules in architecture.md; nothing linked to it is deleted (#413).
 - A folder that this person may not open doesn't stop indexing, and a check that couldn't read it says "Not complete".
 - The app never deletes documents.
@@ -486,6 +487,12 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   supplied by the model. The description keeps every search term the model gives (#1587).
 - Only documents that are read get a description, which is tried at most `limits.describeTries` times (default 3, at
   least 1), resting `timings.describeRest` (default 1 minute) before the first retry; later rests grow fivefold.
+- Decision: The earliest waiting description or relation retry wakes each deal. Recovery includes already attempted
+  non-PDFs and attached arrivals (#434).
+- Decision: Back-off ends at the earlier of the remote and locally first-seen deadlines. A remote attempt time more
+  than one rest behind first sighting is ignored (#434).
+- Decision: Dispatch without progress is suppressed until the next watcher tick. A new attempt, success or removal
+  clears the stamp, and completion does not stamp again (#434).
 - Reading a document or listing its draft family queues the existing description, with the page and exact quote for
   any version or date the model reads inside it (#1799).
 - A file's nonzero creation and modification times are kept for each place and PC. Office property parts and PDF

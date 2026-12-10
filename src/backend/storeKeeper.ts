@@ -68,6 +68,7 @@ export class StoreKeeper {
   private lookedAt = -Infinity;                              // when the store itself was last looked at
   private recheckMs: number;
   private queue: Promise<unknown> = Promise.resolve();
+  private dirty = false;
   private limit: number;
   private clock: () => string;
   /** `recheckMs`: how long what this PC remembers of the store is trusted before the store is asked again (another PC may have changed it) */
@@ -90,7 +91,17 @@ export class StoreKeeper {
   }
   /** one thing at a time: two answers running together must not both count the same free place */
   private serial<T>(run: () => Promise<T>): Promise<T> {
-    const next = this.queue.then(run, run);
+    const persist = async () => {
+      try {
+        return await run();
+      } finally {
+        if (this.dirty) {
+          this.save();
+          this.dirty = false;
+        }
+      }
+    };
+    const next = this.queue.then(persist, persist);
     this.queue = whenSettled(next);
     return next;
   }
@@ -98,21 +109,30 @@ export class StoreKeeper {
   /** Look at what is really in the store: forget what has gone, take note of what another PC uploaded, count the rest. */
   private async look() {
     const listed = await this.svc.list(); const there = new Map(listed.map((f) => [f.id, f.name]));
-    for (const [docId, k] of this.kept) if (!there.has(k.fileId)) this.kept.delete(docId);
+    for (const [docId, k] of this.kept) {
+      if (!there.has(k.fileId) && this.kept.delete(docId)) this.dirty = true;
+    }
     const known = new Set([...this.kept.values()].map((k) => k.fileId));
     for (const f of listed) {
       if (known.has(f.id)) continue;
       const ours = fromStoreName(f.name);
       if (!ours) continue;                                                  // someone else's: left alone, and not counted
       const have = this.kept.get(ours.docId);
-      if (!have) { this.kept.set(ours.docId, { fileId: f.id, usedAt: '' }); known.add(f.id); continue; }   // uploaded from another PC: when it was last used is not known here, so it goes first
+      if (!have) {
+        // Another PC uploaded it, so its last use is unknown here and it goes first.
+        this.kept.set(ours.docId, { fileId: f.id, usedAt: '' });
+        this.dirty = true;
+        known.add(f.id);
+        continue;
+      }
       // two copies of one document (two PCs uploaded it at once): every PC keeps the same one, so they do not undo each other
       const [stay, go] = have.fileId < f.id ? [have.fileId, f.id] : [f.id, have.fileId];
+      if (have.fileId !== stay) this.dirty = true;
       have.fileId = stay;
       known.add(stay);
       await this.svc.remove(go).catch((error) => noted(error, 'removing a surplus store file'));
     }
-    this.lookedAt = Date.now(); this.save();
+    this.lookedAt = Date.now();
   }
   /** Take out the documents used longest ago until `room` more will fit. Returns how many were taken out. */
   private async free(room: number, keep: Set<string>): Promise<number> {
@@ -120,9 +140,11 @@ export class StoreKeeper {
     const oldest = () => [...this.kept.entries()].filter(([docId]) => !keep.has(docId)).sort((a, b) => (a[1].usedAt < b[1].usedAt ? -1 : a[1].usedAt > b[1].usedAt ? 1 : a[0] < b[0] ? -1 : 1));
     for (const [docId, k] of oldest()) {
       if (this.kept.size + room <= this.limit) break;
-      await this.svc.remove(k.fileId); this.kept.delete(docId); out++;
+      await this.svc.remove(k.fileId);
+      this.kept.delete(docId);
+      this.dirty = true;
+      out++;
     }
-    if (out) this.save();
     return out;
   }
 
@@ -146,7 +168,7 @@ export class StoreKeeper {
         const fileId = await this.upload(d);
         uploaded.add(d.docId);
         this.kept.set(d.docId, { fileId, usedAt: this.clock() });
-        this.save();
+        this.dirty = true;
       } catch (error) {
         if (error instanceof MissingSourceRead) {
           noted(error, 'reading a document for the model store');
@@ -199,10 +221,10 @@ export class StoreKeeper {
       const kept = this.kept.get(doc.docId);
       if (!kept) continue;
       if (!uploaded.has(doc.docId)) doc.sent?.({ ok: true, reused: true });
+      if (kept.usedAt !== now) this.dirty = true;
       kept.usedAt = now;
       ids[doc.docId] = kept.fileId;
     }
-    this.save();
     return ids;
   }
 
@@ -216,7 +238,7 @@ export class StoreKeeper {
         if (!file) continue;
         await this.svc.remove(file.fileId);
         this.kept.delete(id);
-        this.save();
+        this.dirty = true;
         removed++;
       }
       return removed + await this.free(0, new Set());

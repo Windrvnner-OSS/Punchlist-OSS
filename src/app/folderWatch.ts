@@ -15,7 +15,7 @@ import { withProgress } from './indexing';
 import { lookAgain } from './relink';
 import { control } from '../control';
 import type { Folder } from '../domain/model';
-import { errorText, type Failure } from '../domain/result';
+import { errorChainText, type Failure } from '../domain/result';
 import { settled } from './settled';
 
 /** how often to look; a copy tests may shorten */
@@ -33,8 +33,9 @@ export const FOLDER_CHECK = {
  * `failed`: the service failed or threw, with its own text.
  */
 type Outcome = 'same' | 'finished' | 'deferred' | 'stopped' | 'gaveUp' | 'notLooked' | { failed: Failure };
+type FolderLookOutcome = Outcome | { ended: 'stopped' | 'gaveUp'; failed: Failure };
 
-interface Look { listed: Promise<void>; done: Promise<Outcome> }
+interface Look { listed: Promise<void>; done: Promise<FolderLookOutcome> }
 const looks = new WeakMap<Store, Map<string, Look>>();
 const MAX_FAILED_POLLS = 30;
 
@@ -45,16 +46,19 @@ export function folderLookRecorded(store: Store, dealId: string): Promise<unknow
 
 /**
  * Look at a deal's folders again and, when that starts a run, follow it to its end and write the new counts to the
- * deal. Resolves when there is nothing more to wait for, whatever the outcome. One look a deal at a time: a second
+ * deal. Returns the outcome when there is nothing more to wait for. One look a deal at a time: a second
  * call joins the first. `forCheckBy`: a check will start by then at the latest; a run that ends well before it
  * leaves its documents to that check.
  */
-export async function freshen(store: Store, dealId: string, opts: { forCheckBy?: number } = {}): Promise<void> {
-  await begin(store, dealId, opts).done;
+export function freshen(store: Store, dealId: string, opts: { forCheckBy?: number } = {}): Promise<FolderLookOutcome> {
+  return begin(store, dealId, opts).done;
 }
 
 /** the same look, resolving with how it ended */
-export const freshenOutcome = (store: Store, dealId: string): Promise<Outcome> => begin(store, dealId, {}).done;
+export async function freshenOutcome(store: Store, dealId: string): Promise<Outcome> {
+  const outcome = await begin(store, dealId, {}).done;
+  return typeof outcome === 'object' && 'ended' in outcome ? outcome.ended : outcome;
+}
 
 /** the same look, resolving once the folders have been listed: the run it starts, if any, is followed on its own */
 const listed = (store: Store, dealId: string) => begin(store, dealId, {}).listed;
@@ -68,7 +72,7 @@ function begin(store: Store, dealId: string, opts: { forCheckBy?: number }): Loo
   const lst = new Promise<void>((r) => { onListed = r; });
   // #2009: callers join this look: it never takes the stop of the caller that started it, only the host's
   const done = store.track(store.detached(() => look(store, dealId, opts, onListed))
-    .catch((e): Outcome => ({ failed: { kind: 'failed', message: errorText(e) } }))
+    .catch((e): Outcome => ({ failed: { kind: 'failed', message: errorChainText(e) } }))
     .finally(() => {
       onListed();
       map.delete(dealId);
@@ -89,7 +93,7 @@ async function look(
   dealId: string,
   opts: { forCheckBy?: number },
   onListed: () => void,
-): Promise<Outcome> {
+): Promise<FolderLookOutcome> {
   const docs = store.services.docs;
   const d0 = store.get().deals[dealId];
   // a folder said to have no files on this PC may have its files again, a network drive connected late:
@@ -111,7 +115,7 @@ async function look(
  * A run followed until it ends. Whatever the look found, the deal's counts are then set to what this PC has indexed,
  * so counts a look before could not write (it gave up, or the write was refused) are put right by the next one.
  */
-async function followRun(store: Store, dealId: string, startedRun: boolean): Promise<Outcome> {
+async function followRun(store: Store, dealId: string, startedRun: boolean): Promise<FolderLookOutcome> {
   const docs = store.services.docs;
   const progress = { last: -1, since: store.now() };
   let failures = 0;
@@ -120,13 +124,16 @@ async function followRun(store: Store, dealId: string, startedRun: boolean): Pro
     if (store.quiescing || !d || d.stage !== 'ready') return 'notLooked';
     const p = await settled(() => docs.poll(dealId));
     if (!p.ok) {
-      if (++failures >= MAX_FAILED_POLLS) return 'gaveUp';
+      if (++failures >= MAX_FAILED_POLLS) return { ended: 'gaveUp', failed: p.error };
       await store.wait(FOLDER_CHECK.poll);
       continue;
     }
     failures = 0;
     // the data room stopped answering: the next look reads it again
-    if (p.value.stopped) return 'stopped';
+    if (p.value.stopped) {
+      const message = p.value.why;
+      return message ? { ended: 'stopped', failed: { kind: 'failed', message } } : 'stopped';
+    }
     if (indexRunEnded(p.value)) return finished(store, dealId, p.value, startedRun);
     if (isStuck(progress, p.value.folders, store.now())) return 'gaveUp';
     await store.wait(FOLDER_CHECK.poll);

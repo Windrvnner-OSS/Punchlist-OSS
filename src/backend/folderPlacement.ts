@@ -6,9 +6,11 @@ import { candidates, deeper, key, profileCandidate, rewrite, ruleFrom, topsOf } 
 import type { DealFolder, Rule } from '../domain/relink';
 import { fail, ok, rejected, type Result } from '../domain/result';
 import type { FolderPlace, FolderSearch } from '../ports';
-import { physicalFolderRoot } from './insideRoot';
+import { needsNativeParentTraversal } from './insideRoot';
 import type { Folder } from './logRepository';
 import { noted, notedUnless } from '../ports/errorNotes';
+import { expected, isKind } from '../domain/errors';
+import { readDocumentAccess } from './documentAccess';
 
 interface FolderPlacementSource {
   folders(dealId: string): Promise<string[]>;
@@ -34,20 +36,36 @@ export function isDir(file: string | null): boolean {
   }
 }
 
+/** An absent folder is distinct from a failed inventory access probe. */
+export function folderExistsForRead(folder: string): boolean {
+  return readDocumentAccess(`Checking ${folder}`, () => {
+    try {
+      return fs.statSync(folder).isDirectory();
+    } catch (error) {
+      expected(error, 'ENOENT', 'ENOTDIR');
+      return false;
+    }
+  });
+}
+
 /** Errors that say this folder may not be opened, without putting the rest of the data room at fault. */
 export const NO_ENTRY = ['EACCES', 'EPERM'];
 
 function closedFolderLists() {
   const lists = new Map<string, string[] | 'shut' | null>();
   return (root: string, dir: string) => {
-    if (!lists.has(dir)) {
+    if (!lists.has(dir)) lists.set(dir, readDocumentAccess('Listing a document parent folder', () => {
       try {
-        lists.set(dir, fs.readdirSync(dir));
+        return fs.readdirSync(dir);
       } catch (error) {
-        const code = (error as { code?: string })?.code ?? '';
-        lists.set(dir, dir !== root && NO_ENTRY.includes(code) ? 'shut' : null);
+        if (dir !== root && isKind(error, ...NO_ENTRY)) {
+          expected(error, ...NO_ENTRY);
+          return 'shut';
+        }
+        expected(error, 'ENOENT', 'ENOTDIR');
+        return null;
       }
-    }
+    }));
     return lists.get(dir) ?? null;
   };
 }
@@ -65,11 +83,22 @@ function closedParent(root: string, rel: string, names: ReturnType<typeof closed
   return names(root, dir) === 'shut' ? on.join('/') : null;
 }
 
+function resolveDocumentRoot(folder: string): string | null {
+  try {
+    return fs.realpathSync.native(folder);
+  } catch (error) {
+    expected(error, 'ENOENT', 'ENOTDIR');
+    return null;
+  }
+}
+
 /** Reuse directory listings while checking several places for closed parents. */
 export function closedFolderReader() {
   const names = closedFolderLists();
   return (folder: string, rel: string) => {
-    const root = physicalFolderRoot(folder);
+    const root = needsNativeParentTraversal(folder)
+      ? readDocumentAccess('Resolving the document root', () => resolveDocumentRoot(folder))
+      : folder;
     return root === null ? null : closedParent(root, rel, names);
   };
 }
@@ -141,18 +170,19 @@ function readRules(local: PlacementOptions['local']): Rule[] {
 }
 
 export function folderPlacement({ local, folders, home, here, same }: PlacementOptions) {
-  let places: Placements = {};
-  try { places = JSON.parse(local.read('folders.json') ?? '{}'); }
-  catch (error) { noted(error, 'reading the folder places'); /* none set */ }
+  let places: Placements | undefined;
+  const placesOf = () => places ??= readDocumentAccess('Reading saved folder placements', () =>
+    JSON.parse(local.read('folders.json') ?? '{}') as Placements);
   let rules = readRules(local);
-  const localOf = (dealId: string, folder: string) => places[dealId]?.[folder] ?? folder;
-  const savePlaces = () => local.write('folders.json', JSON.stringify(places));
+  const localOf = (dealId: string, folder: string) => placesOf()[dealId]?.[folder] ?? folder;
+  const savePlaces = () => local.write('folders.json', JSON.stringify(placesOf()));
   const setPlace = (dealId: string, folder: string, at: string) => {
-    places = { ...places, [dealId]: { ...places[dealId], [folder]: at } };
+    const current = placesOf();
+    places = { ...current, [dealId]: { ...current[dealId], [folder]: at } };
   };
 
   async function findFolders(dealIds: string[]): Promise<Result<FolderSearch>> {
-    const known = rulesHere(rules, places);
+    const known = rulesHere(rules, placesOf());
     const profileHome = home ?? os.homedir();
     const missing: DealFolder[] = [];
     const empty: DealFolder[] = [];
@@ -197,7 +227,7 @@ export function folderPlacement({ local, folders, home, here, same }: PlacementO
 
   function saveMapping(dealId: string, folder: string, at: string): void {
     setPlace(dealId, folder, at);
-    if (at === folder) delete places[dealId][folder];
+    if (at === folder) delete placesOf()[dealId][folder];
     savePlaces();
   }
 

@@ -1,3 +1,4 @@
+import { isDocumentAccessFailure } from './documentAccess';
 import { prepareSources, sourceKey, type Preparation } from './presentSources';
 /**
  * The check agent: the chat agent's loop (agent.ts), turned to a batch of checklist items. A model works in turns with
@@ -120,6 +121,7 @@ class CheckLoop {
       }
       return this.ended('capped');
     } catch (e) {
+      if (isDocumentAccessFailure(e)) throw e;
       if (codeOf(e) === 'unreachable' && !this.itemsBeforeCorrection) throw e;
       return this.afterFailedCorrection('failed', causeOf(e));
     }

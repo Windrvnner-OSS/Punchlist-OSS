@@ -66,8 +66,10 @@ it('replays a failure without erasing the prior proposal, then resets attempts o
   const subject = doc(1, 'A.pdf', { summary: 'Kept' });
   keepLines(root, [{ ...subject, v: 1, pc: 'office', at: clock() }]);
   const { docs } = pc(root, 'office');
-  docs.relate?.('d1', subject.docId, { same: [], comparison: { revised: null, original: null }, reason: 'Marked' });
-  docs.unrelated?.('d1', subject.docId, ['arrival']);
+  docs.relate?.('d1', subject.docId, {
+    same: [], comparison: { revised: null, original: null }, reason: 'Marked',
+  }, ['arrival']);
+  docs.unrelated?.('d1', subject.docId);
   expect(pc(root, 'home').docs.records('d1')[0]).toMatchObject({
     summary: 'Kept', relations: { reason: 'Marked' }, relationAttempt: { tries: 1 }, relationRound: ['arrival'],
   });
@@ -223,7 +225,11 @@ it('keeps an outage pending for the next eligible run without charging a failed 
   online = true;
   val(await fixture.ai.firstPass('d1'));
   await fixture.ai.described('d1');
+  expect(recs.d1[0].relations).toBeUndefined();
+  fixture.ai.watchDeals();
+  await fixture.ai.settled();
   expect(recs.d1[0].relations).toEqual({ same: [], reason: none.reason });
+  await fixture.ai.close();
 });
 
 it('splits a provider refusal into smaller batches without losing a candidate', async () => {
@@ -300,7 +306,12 @@ it('a competing PC skips a held read, while host stop releases the claim without
   expect(checkLines(shared).some((line) => line.release?.keys.includes(`relate:${subject.docId}`))).toBe(true);
   second.ai.describeSoon('d1', [subject.docId]);
   await second.ai.described('d1');
+  expect(second.calls).toHaveLength(0);
+  second.ai.watchDeals();
+  await second.ai.settled();
   expect(recs.d1[0].relations).toEqual({ same: [], reason: none.reason });
+  await second.ai.close();
+  await first.ai.close();
 });
 
 it('retries an unresolved comparison on another host only when the roster gained an ID', async () => {

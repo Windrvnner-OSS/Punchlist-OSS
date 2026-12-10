@@ -15,6 +15,53 @@ function setup(limit = 3, svc = new StandInService(), local = new Mem()) { let t
 const inStore = async (svc: StandInService) => (await svc.list()).map((f) => fromStoreName(f.name)?.docId ?? f.name).sort();
 
 describe('the file store is kept within its limit', () => {
+  it('persists one store snapshot for a mixed ensure, including progress before an error', async () => {
+    const { svc, local, keeper } = setup();
+    await keeper.ensure([doc(1), doc(2)]);
+    const write = vi.spyOn(local, 'write');
+    const broken = { ...doc(4), read: () => { throw new Error('locked'); } };
+    await expect(keeper.ensure([doc(1), doc(3), broken])).rejects.toThrow('locked');
+    expect(write).toHaveBeenCalledTimes(1);
+    const restarted = new StoreKeeper(svc, local);
+    expect(restarted.loaded().sort()).toEqual([id(1), id(3)]);
+    await restarted.ensure([doc(3)]);
+    expect(svc.uploads).toBe(3);
+    write.mockClear();
+    await keeper.ensure([]);
+    expect(write).not.toHaveBeenCalled();
+  });
+
+  it('does not lose uploaded IDs when one file in a group is rejected', async () => {
+    const { svc, local, keeper } = setup();
+    const upload = svc.upload.bind(svc);
+    svc.upload = async (file) => {
+      if (file.name.startsWith(id(2))) throw Object.assign(new Error('Provider refused PDF'), { status: 422 });
+      return upload(file);
+    };
+    const sent = vi.fn();
+    const write = vi.spyOn(local, 'write');
+    const ids = await keeper.ensure([doc(1), { ...doc(2), sent }, doc(3)], () => {});
+    expect(Object.keys(ids)).toEqual([id(1), id(3)]);
+    expect(sent).toHaveBeenCalledExactlyOnceWith({ ok: false, error: 'Provider refused PDF' });
+    expect(write).toHaveBeenCalledTimes(1);
+    expect(new StoreKeeper(svc, local).loaded()).toEqual([id(1), id(3)]);
+  });
+
+  it('rechecks cached presence after another group member uploads', async () => {
+    const { local, keeper } = setup();
+    await keeper.ensure([doc(1)]);
+    let present = true;
+    const cached = {
+      ...doc(1),
+      confirm: async () => ({ present: present ? [id(1)] : [], missing: [] }),
+    };
+    const incoming = { ...doc(2), sent: () => { present = false; } };
+    const write = vi.spyOn(local, 'write');
+    const ids = await keeper.ensure([cached, incoming]);
+    expect(Object.keys(ids)).toEqual([id(2)]);
+    expect(write).toHaveBeenCalledTimes(1);
+  });
+
   it('uses the shared control-file limit when constructed without an override', async () => {
     vi.resetModules();
     vi.doMock('../../src/control', async (original) => {

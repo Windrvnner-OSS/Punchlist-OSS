@@ -1,3 +1,4 @@
+import { readDocumentAccess } from './documentAccess';
 import type { AiDocs, ChecklistItem } from './ai';
 import type { Checked, Seen } from './ownReads';
 
@@ -27,13 +28,23 @@ export function awayReason(docs: Documents, dealId: string, missing: string[]): 
   return reasonFor(docs, dealId, awayIds(docs, dealId, missing), AWAY);
 }
 
+export function awayDocuments(docs: Pick<Documents, 'away'>, dealId: string, ids: string[]): string[] {
+  if (!ids.length || !docs.away) return [];
+  return readDocumentAccess('Reading document availability', () => docs.away!(dealId, ids));
+}
+
+export function closedDocuments(docs: Pick<Documents, 'shut'>, dealId: string, ids: string[]): Map<string, string> {
+  if (!ids.length || !docs.shut) return new Map();
+  return readDocumentAccess('Reading closed folders', () => docs.shut!(dealId, ids));
+}
+
 function awayIds(docs: Documents, dealId: string, missing: string[]): string[] {
-  return missing.length ? [...new Set(docs.away?.(dealId, [...new Set(missing)]) ?? [])] : [];
+  return [...new Set(awayDocuments(docs, dealId, [...new Set(missing)]))];
 }
 
 function reasonFor(docs: Documents, dealId: string, ids: string[], reason: string): string {
   if (!ids.length) return reason;
-  const shut = docs.shut?.(dealId, ids) ?? new Map<string, string>();
+  const shut = closedDocuments(docs, dealId, ids);
   const folders = [...new Set(shut.values())].filter(Boolean);
   if (folders.length && shut.size === ids.length) return closedWhy(folders, reason === GROUP_AWAY);
   const names = new Map(docs.records(dealId).map((record) => [record.docId, record.name]));

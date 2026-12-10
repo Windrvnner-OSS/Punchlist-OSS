@@ -60,14 +60,15 @@ without being dropped. A known clean draft is read with or before its comparison
 
 With descriptions configured, a PDF without a successful relation read is temporarily secondary until the active
 description or relation stage exhausts `limits.describeTries`. It is still searchable and eligible for description.
-Exhaustion lifts the pending treatment. Exhausted relation reads can retry in later eligible runs, while base
-description keeps its ordinary retry limit. A successful relation read replaces pending treatment with the
-recorded result.
+Decision: Exhaustion lifts pending treatment. A later eligible relation round can probe each exhausted document
+once without renewing its budget. A successful relation read replaces pending treatment with the recorded result.
+An unresolved comparison retries after a failure even when visible IDs have not changed. The failure leaves the
+last successful proposal and roster intact (#434).
 
 The report sweep excludes confirmed comparisons. For pending PDFs it excludes only the document from the sweep's
 read candidates, not from family membership or earlier-draft sets. A change in pending status or comparison
-recognition can cause the scheduler to reconsider the document without deleting findings or edits. While a deferred
-PDF still has tries left, the sweep wakes after the active stage's back-off.
+recognition causes the scheduler to reconsider the document without deleting findings or edits. The deal's
+document-read timer wakes the active stage after its back-off (#434).
 
 ## Verification
 

@@ -636,7 +636,11 @@ The code is in `src/backend/documents.ts`, `convert.ts`, `libreOfficeConverter.t
 - **Relation proposals are checked before saving.** The read shows permanent IDs and available document,
   path, date and link evidence. It batches to the model's limits, unions validated same-draft IDs and keeps
   the first validated endpoint for each comparison side, filling missing sides from later batches and noting
-  conflicts. A failed batch cannot replace saved relations with partial results.
+  conflicts. A failed batch cannot replace saved relations or an unresolved comparison's last successful roster.
+- **Decision: Document reads share a retry policy.** The active description or relation stage supplies its absolute
+  attempt count. One timer per deal tracks the earliest waiting retry. The watcher rebuilds this deadline from saved
+  attempts, and a deal's deletion clears it. A dispatch without progress waits for a watcher tick unless the attempt
+  or stage changes. Only a later eligible relation round can probe exhaustion (#434).
 - **Drafts form families** (`families.ts`) from same-document relations, not name or folder rules. Reports from
   distinct periods stay separate. A person's links override automatic grouping. Missing drafts stay listed
   with their clues, and a person's current choice is marked while its draft is present.

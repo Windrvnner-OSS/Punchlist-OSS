@@ -1,7 +1,7 @@
 // @vitest-environment node
 // Looking at an indexed deal's folders again: a listing compared with the last run's, at deal scale, and what a
 // folder that cannot be reached does (nothing).
-import { describe, it, expect, afterAll } from 'vitest';
+import { describe, it, expect, afterAll, vi } from 'vitest';
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
 import { nodeDocuments, walk } from '../../src/backend/documents';
 import { nodeFolder } from '../../src/backend/nodeFolder';
@@ -204,6 +204,71 @@ describe('looking at an indexed deal’s folders again', () => {
     expect(val(await x.docs.freshen!('d1'))).toBe('same');                          // and the next look finds nothing new
   }, 120000);
 
+  it('keeps a failed folder registry read when looking for a moved source', async () => {
+    const root = tmp();
+    const vdr = path.join(root, 'vdr');
+    const source = put(vdr, 'source.csv', csv('source'));
+    put(vdr, 'another.csv', csv('another'));
+    let fail = false;
+    const x = pc(root, { folders: () => {
+      if (fail) throw new Error('The deal folder registry is locked');
+      return [vdr];
+    } });
+    val(await x.docs.index('d1', [folder(vdr)]));
+    await x.docs.settled('d1');
+    const record = x.docs.records('d1').find(({ name }) => name === 'source.csv')!;
+    fs.renameSync(source, path.join(vdr, 'moved.csv'));
+    fail = true;
+    const result = await x.docs.readSheet('d1', { docId: record.docId, doc: record.name }, {});
+    expect(result).toMatchObject({
+      ok: false, error: { message: expect.stringContaining('The deal folder registry is locked') },
+    });
+  });
+
+  it('does not report an unchanged room when checking the root failed', async () => {
+    const root = tmp();
+    const vdr = path.join(root, 'vdr');
+    put(vdr, 'source.csv', csv('source'));
+    const x = pc(root);
+    val(await x.docs.index('d1', [folder(vdr)]));
+    await x.docs.settled('d1');
+    const stat = fs.statSync;
+    const fault = vi.spyOn(fs, 'statSync').mockImplementation((file, options) => {
+      if (file === vdr) throw Object.assign(new Error('The room root did not answer'), { code: 'EIO' });
+      return stat(file, options);
+    });
+    try {
+      expect(await x.docs.freshen!('d1')).toMatchObject({
+        ok: false, error: { message: expect.stringContaining('The room root did not answer') },
+      });
+      expect(fault.mock.calls.filter(([file]) => file === vdr).length).toBeGreaterThan(1);
+    } finally {
+      fault.mockRestore();
+    }
+  });
+
+  it('does not accept a folder placement when its presence probe fails', async () => {
+    const root = tmp();
+    const vdr = path.join(root, 'vdr');
+    put(vdr, 'source.csv', csv('source'));
+    const x = pc(root);
+    val(await x.docs.index('d1', [folder(vdr)]));
+    await x.docs.settled('d1');
+    const openDir = fs.opendirSync;
+    const probe = vi.spyOn(fs, 'opendirSync').mockImplementation((file, options) => {
+      if (file === vdr) throw new Error('The room presence probe failed');
+      return openDir(file, options);
+    });
+    try {
+      expect(await x.docs.findFolders!(['d1'])).toMatchObject({
+        ok: false, error: { message: expect.stringContaining('The room presence probe failed') },
+      });
+      expect(probe.mock.calls.filter(([file]) => file === vdr).length).toBeGreaterThan(1);
+    } finally {
+      probe.mockRestore();
+    }
+  });
+
   it('a data room that cannot be reached, or only in part, starts nothing and takes nothing away; once it is back, what changed meanwhile is read', async () => {
     const root = tmp(); const vdr = path.join(root, 'vdr'); for (let i = 0; i < 200; i++) put(vdr, `${i % 4}/f${i}.csv`, csv(i));
     const x = pc(root); val(await x.docs.index('d1', [folder(vdr)])); await x.docs.settled('d1');
@@ -215,7 +280,13 @@ describe('looking at an indexed deal’s folders again', () => {
     // a subfolder cannot be listed: the listing is not the whole folder, so nothing starts
     put(vdr, '2/new.csv', csv('new'));
     const real = fs.promises.readdir; (fs.promises as any).readdir = (d: any, ...a: any[]) => (String(d) === path.join(vdr, '1') ? Promise.reject(Object.assign(new Error('EIO'), { code: 'EIO' })) : (real as any)(d, ...a));
-    try { expect(val(await x.docs.freshen!('d1'))).toBe('same'); } finally { (fs.promises as any).readdir = real; }
+    try {
+      expect(await x.docs.freshen!('d1')).toMatchObject({
+        ok: false, error: { message: expect.stringContaining('EIO') },
+      });
+    } finally {
+      (fs.promises as any).readdir = real;
+    }
     expect(lines()).toBe(before); expect(x.indexed).toEqual(['d1']);
     // an empty folder (a drive that answers with nothing) is not taken as emptied
     const away = `${vdr}-full`; fs.renameSync(vdr, away); fs.mkdirSync(vdr);

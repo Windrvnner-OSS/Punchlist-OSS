@@ -1,3 +1,4 @@
+import { noted } from '../ports/errorNotes';
 /**
  * What the backend gives the third-party reports sweep (reports.ts): the deal's findings as the sweep compares a report
  * with them, the writes it makes to them, the documents it may read, and when it runs.
@@ -166,6 +167,8 @@ interface SweepRunner {
   unreachable: (e: unknown) => boolean;
   /** the first wait before a failed sweep is tried again */
   retryEvery: () => number;
+  now: () => number;
+  readDue: (dealId: string) => void;
 }
 
 /**
@@ -179,8 +182,8 @@ export class ReportSweeps {
   private sweeping = new Map<string, { again: boolean }>();
   /** a sweep that failed, waiting to be tried again */
   private retry = new Map<string, ReturnType<typeof setTimeout>>();
-  /** the earliest back-off deadline among a deal's deferred report descriptions and relation reads */
-  private deferred = new Map<string, { at: number; timer: ReturnType<typeof setTimeout> }>();
+  /** the earliest waiting document read for each deal */
+  private deadlines = new Map<string, { at: number; timer: ReturnType<typeof setTimeout> }>();
   /** sweeps of a deal that failed in a row, which space out the next try */
   private fails = new Map<string, number>();
   /** the deals swept once since the app started */
@@ -191,6 +194,7 @@ export class ReportSweeps {
 
   /** sweep a deal's reports soon */
   soon(dealId: string) {
+    if (this.closed) return;
     const waiting = this.retry.get(dealId);
     if (waiting) {
       clearTimeout(waiting);
@@ -206,18 +210,35 @@ export class ReportSweeps {
     this.run.later(() => this.sweepWhileAsked(dealId, st));
   }
 
-  /** Wake at the first deferred deadline. That sweep will schedule any later deadlines still pending. */
-  wakeAt(dealId: string, at: number, now: number) {
+  setReadDeadline(dealId: string, at: number | undefined) {
     if (this.closed) return;
-    const waiting = this.deferred.get(dealId);
-    if (waiting && waiting.at <= at) return;
+    const waiting = this.deadlines.get(dealId);
+    if (waiting?.at === at) return;
     if (waiting) clearTimeout(waiting.timer);
+    this.deadlines.delete(dealId);
+    if (at === undefined) return;
+    const now = this.run.now();
+    if (at <= now) {
+      this.run.readDue(dealId);
+      return;
+    }
     const timer = setTimeout(() => {
-      this.deferred.delete(dealId);
-      this.soon(dealId);
-    }, Math.min(at - now, TIMER_MAX));
-    (timer as { unref?: () => void }).unref?.();
-    this.deferred.set(dealId, { at, timer });
+      if (this.deadlines.get(dealId)?.timer !== timer) return;
+      this.deadlines.delete(dealId);
+      const current = this.run.now();
+      if (current >= at || current > now) this.run.readDue(dealId);
+    }, Math.min(Math.max(1, at - now), TIMER_MAX));
+    timer.unref?.();
+    this.deadlines.set(dealId, { at, timer });
+  }
+
+  forget(dealId: string) {
+    this.setReadDeadline(dealId, undefined);
+    clearTimeout(this.retry.get(dealId));
+    this.retry.delete(dealId);
+    this.sweeping.delete(dealId);
+    this.fails.delete(dealId);
+    this.sweptOnce.delete(dealId);
   }
 
   /** sweep a deal once since the app started, so a deal checked before and unchanged since is swept */
@@ -230,26 +251,27 @@ export class ReportSweeps {
   /** stop waiting for failed sweeps and deferred reports */
   close() {
     this.closed = true;
+    this.sweeping.clear();
     for (const t of this.retry.values()) clearTimeout(t);
     this.retry.clear();
-    for (const { timer } of this.deferred.values()) clearTimeout(timer);
-    this.deferred.clear();
+    for (const { timer } of this.deadlines.values()) clearTimeout(timer);
+    this.deadlines.clear();
   }
 
   private async sweepWhileAsked(dealId: string, st: { again: boolean }) {
     let failure: { away: boolean } | undefined;
-    try {
-      do {
-        st.again = false;
-        try {
-          await this.run.sweep(dealId);
-        } catch (e) {
-          failure = { away: this.run.unreachable(e) };
-        }
-      } while (st.again && !failure);
-    } finally {
-      this.sweeping.delete(dealId);
+    while (this.sweeping.get(dealId) === st) {
+      st.again = false;
+      try {
+        await this.run.sweep(dealId);
+      } catch (e) {
+        noted(e, 'sweeping advisor reports');
+        failure = { away: this.run.unreachable(e) };
+      }
+      if (!st.again || failure || this.closed) break;
     }
+    if (this.sweeping.get(dealId) !== st) return;
+    this.sweeping.delete(dealId);
     if (!failure) this.fails.delete(dealId);
     else if (!this.closed) this.tryAgain(dealId, failure.away);
   }

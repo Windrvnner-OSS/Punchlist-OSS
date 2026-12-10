@@ -12,7 +12,7 @@ import {
 } from './aiKit';
 import { holdUntil, recordMatches } from './reviewKit';
 import { roomPath } from '../../src/backend/roomPath';
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 
 import { nodeAi, type AiDocs, type Checklist } from '../../src/backend/ai';
 import { processTimeout } from '../deadlines';
@@ -35,7 +35,7 @@ import type { DocRecord } from '../../src/backend/documents';
 import { asRecord } from '../../src/backend/documentData';
 import { currentStopSignal, signedOut } from '../../src/backend/signInToken';
 import { stopCut } from '../../src/backend/stopCut';
-import { SERVICE } from '../../src/control';
+import { control, SERVICE } from '../../src/control';
 import {
   qid, LISTED_ID, listedIds, itemsIn, affectedAs, affectedMatching, clauseChanges, wasLines,
   agentReads, agentFinds, isAgentAsk, OK,
@@ -1998,7 +1998,7 @@ describe('what a document is', () => {
     val(await s.ai.answer(ask('Who is the sponsor?'))); expect(sentNames(s.calls[1])).toEqual(['Information memorandum.pdf']);
   });
 
-  it('reads a description loosely and retries it on the next read if the service is unreachable', async () => {
+  it('reads a description loosely and retries after a watcher tick if the service is unreachable', async () => {
     const bareTwo = { d1: [bare(FA, 'lender'), bare(SIDE, 'step-in')] };
     const s = searching(() => ({ text: 'ok', sources: [] }), 'lender step-in', bareTwo, { describes: true,
       describe: () => ({ summary: ' A senior credit agreement. ', keywords: ['lock-up', ' covenant ', 7, '', ...Array.from({ length: 40 }, (_, i) => `k${i}`)], type: 'Credit agreement' }) });
@@ -2008,7 +2008,6 @@ describe('what a document is', () => {
     expect(fa.keywords!.slice(0, 3)).toEqual(['lock-up', 'covenant', 'k0']);
     expect(fa.keywords).toHaveLength(42);
     expect(s.describeCalls[0].prompt).toContain('Include the other words people use for the same things');
-    // the service down while describing: nothing is kept, no try is counted against the document, the answer is not held up, and the next read asks again
     let down = true;
     const describe = () => {
       if (down) throw Object.assign(new Error('offline'), { code: 'unreachable' });
@@ -2017,18 +2016,29 @@ describe('what a document is', () => {
     const u = searching(() => ({ text: 'ok', sources: [] }), 'lender', { d1: [bare(FA, 'lender')] }, {
       describes: true, describe,
     });
-    val(await u.ai.answer(ask('Lender?')));
-    await u.ai.described('d1');
-    expect(u.recs.d1[0].summary).toBeUndefined();
-    expect(u.recs.d1[0].undescribed).toBeUndefined();
-    // The next read can retry a description interrupted by an unreachable service.
-    const asked = u.describeCalls.length;
-    expect(asked).toBeGreaterThan(0);
-    down = false;
-    val(await u.ai.answer(ask('Lender?')));
-    await u.ai.described('d1');
-    expect(u.recs.d1[0].summary).toBe('Back.');
-    expect(u.describeCalls.length).toBe(asked + 1);
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    try {
+      await deal(u.repo);
+      u.ai.watchDeals();
+      await u.ai.settled();
+      val(await u.ai.answer(ask('Lender?')));
+      await u.ai.described('d1');
+      expect(u.recs.d1[0].summary).toBeUndefined();
+      expect(u.recs.d1[0].undescribed).toBeUndefined();
+      const asked = u.describeCalls.length;
+      expect(asked).toBeGreaterThan(0);
+      down = false;
+      val(await u.ai.answer(ask('Lender?')));
+      await u.ai.described('d1');
+      expect(u.describeCalls).toHaveLength(asked);
+      await vi.advanceTimersByTimeAsync(control.timings.roundWatch);
+      await u.ai.settled();
+      expect(u.recs.d1[0].summary).toBe('Back.');
+      expect(u.describeCalls).toHaveLength(asked + 1);
+    } finally {
+      await u.ai.close();
+      vi.useRealTimers();
+    }
   });
 
   it.each([1, 3, 8])('describes %i documents at the same time, as limits.describeAtOnce says', async (atOnce) => {

@@ -1,3 +1,4 @@
+import type { ListingFailure } from './roomListing';
 import fs from 'node:fs';
 import type { DocRecord, Listed } from './documents';
 import { insideRoot } from './insideRoot';
@@ -19,7 +20,7 @@ interface Options {
   foldersNow?(dealId: string): readonly string[] | null;
   print(dealId: string, folder: string): string | undefined;
   fingerprint(files: Listed[]): string;
-  list(dealId: string, folder: string, errors: { dir: string; code: string }[]): Promise<Listed[]>;
+  list(dealId: string, folder: string, errors: ListingFailure[]): Promise<Listed[]>;
 }
 
 // #1823: One content id can have several copies. A readable copy wins over another copy's read failure.
@@ -98,7 +99,7 @@ export class DocumentMeaning {
 
   private async confirmFolder(dealId: string, folder: string, expected?: string): Promise<Set<string> | undefined> {
     if (!expected) return;
-    const errors: { dir: string; code: string }[] = [];
+    const errors: ListingFailure[] = [];
     const files = await this.options.list(dealId, folder, errors);
     if (!errors.length && files.length && this.options.fingerprint(files) === expected) {
       return new Set(files.map((file) => file.rel));

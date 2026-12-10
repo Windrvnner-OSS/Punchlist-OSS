@@ -8,6 +8,10 @@ export function sameDocument(...same: string[]): DocumentRelations {
   return { same, reason: 'Revisions of the same document.' };
 }
 
+export function unrelatedDocumentReply(): DocumentRelations {
+  return { same: [], reason: 'The documents are unrelated.' };
+}
+
 /** Script the reads that make an ordinary PDF eligible as a main source under decision #434. */
 export function ordinaryDocumentReply(
   prompt: string, keywords: string[] = [], summary?: string, relate?: (prompt: string) => DocumentRelations | undefined,
@@ -19,7 +23,7 @@ export function ordinaryDocumentReply(
   if (prompt.startsWith('Judge document relations.')) {
     const relation = relate?.(prompt);
     return relation ? { ...relation, comparison: relation.comparison ?? null }
-      : { same: [], comparison: null, reason: 'The documents are unrelated.' };
+      : { ...unrelatedDocumentReply(), comparison: null };
   }
   return undefined;
 }
