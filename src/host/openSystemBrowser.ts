@@ -34,9 +34,10 @@ function safeLauncherCause(value: unknown, clean: (text: string) => string, seen
   if (value === null || typeof value !== 'object') return new Error(clean(String(value)));
   const prior = seen.get(value);
   if (prior) return prior;
-  const { cause, code, errno, syscall, provider, model } = value as NodeJS.ErrnoException & {
+  const { cause, code, errno, syscall, provider, model, stderr } = value as NodeJS.ErrnoException & {
     provider?: string;
     model?: string;
+    stderr?: unknown;
   };
   const text = clean(launcherMessage(value));
   const copy = value instanceof AggregateError ? new AggregateError([], text) : new Error(text);
@@ -51,16 +52,11 @@ function safeLauncherCause(value: unknown, clean: (text: string) => string, seen
     ...(typeof syscall === 'string' ? { syscall: clean(syscall) } : {}),
     ...(typeof provider === 'string' ? { provider: clean(provider) } : {}),
     ...(typeof model === 'string' ? { model: clean(model) } : {}),
+    ...(typeof stderr === 'string' ? { stderr: clean(stderr) } : {}),
   });
 }
 
-/** execFile puts stderr in both a field and the generated nonzero-exit message. Keep neither raw copy. */
 function launcherMessage(value: object): string {
-  const { message, cmd, stderr } = value as { message?: unknown; cmd?: unknown; stderr?: unknown };
-  if (typeof message !== 'string') return Object.prototype.toString.call(value);
-  if (typeof cmd === 'string' && typeof stderr === 'string') {
-    const command = `Command failed: ${cmd}`;
-    if (message === `${command}\n${stderr}`) return command;
-  }
-  return message;
+  const { message } = value as { message?: unknown };
+  return typeof message === 'string' ? message : Object.prototype.toString.call(value);
 }
