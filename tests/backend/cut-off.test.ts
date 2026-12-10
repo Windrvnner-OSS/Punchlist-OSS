@@ -59,8 +59,12 @@ it('does not replay an unread suffix already attempted by the checklist queue', 
   expect(calls).toEqual([[FA.docId, TS.docId]]);
 });
 
-it('continues a viable suffix after a terminal oversized comparison', async () => {
-  const [finished, continuing] = items(2);
+it.each([
+  ['continues a viable suffix after a terminal oversized comparison', false],
+  ['continues both origins on usable units after an attributed oversized pair', true],
+])('%s', async (_name, mixed) => {
+  const [finished, continuing, candidate] = items(3);
+  const suffix = mixed ? [continuing, candidate] : [continuing];
   const clean = doc(3, 'Agreement.pdf');
   const pair = doc(4, 'Agreement blackline.pdf');
   const original = Object.assign(tooLong('provider input limit'), { provider: 'claude', model: 'standard' });
@@ -68,12 +72,14 @@ it('continues a viable suffix after a terminal oversized comparison', async () =
   const failures: unknown[] = [];
   const losses = new Map();
   const seen = await checklistRun.run({ losses, keep: () => {} }, () =>
-    readChecklistHandfuls([finished, continuing], [FA, clean, pair, TS], {
+    readChecklistHandfuls([finished, ...suffix], [FA, clean, pair, TS], {
       dealId: 'd1',
       room: { items: Infinity, docs: Infinity, stuck: 0 },
       clean: new Map([[pair.docId, clean]]),
       planned: new Map([
-        [finished.id, new Set([FA.docId])], [continuing.id, new Set([FA.docId, pair.docId, TS.docId])],
+        [finished.id, new Set([FA.docId])],
+        [continuing.id, new Set([FA.docId, pair.docId, TS.docId])],
+        [candidate.id, new Set([FA.docId, TS.docId])],
       ]),
       explicit: true,
       model: 'standard',
@@ -81,19 +87,25 @@ it('continues a viable suffix after a terminal oversized comparison', async () =
         calls.push(using.map(({ name }) => name));
         if (using.includes(pair)) throw original;
         if (using.includes(TS)) {
-          expect(rows).toEqual([continuing]);
-          expect(earlier.get(continuing.id)).toEqual({ kind: 'none', need: 'Leading evidence' });
+          expect(rows).toEqual(suffix);
+          for (const { id } of rows) expect(earlier.get(id)).toEqual({ kind: 'none', need: 'Leading evidence' });
         }
         const need = using.includes(TS) ? 'Suffix evidence' : 'Leading evidence';
-        return new Map(rows.map(({ id }) => [id, { kind: 'none', need }]));
+        return new Map(rows.map(({ id }) => [
+          id, id === finished.id ? { kind: 'ok', where: [] } : { kind: 'none', need },
+        ]));
       },
       remember: () => {},
       sizeOf: (rows) => rows.length,
       isolate: async () => new Map(),
       keepRefusal: (error) => failures.push(error),
     }));
-  expect(calls.at(-1)).toEqual([TS.name]);
-  expect(seen.get(continuing.id)).toEqual({ kind: 'none', need: 'Suffix evidence' });
+  expect(calls).toEqual([
+    [FA.name, clean.name, pair.name, TS.name], [FA.name, clean.name, pair.name],
+    [FA.name], [clean.name, pair.name], [TS.name],
+  ]);
+  expect(seen.get(finished.id)?.kind).toBe('ok');
+  for (const { id } of suffix) expect(seen.get(id)).toEqual({ kind: 'none', need: 'Suffix evidence' });
   expect(oversizedNotices(losses, 'd1', new Set([clean.docId, FA.docId]))).toEqual([]);
   expect(oversizedNotices(losses, 'd1', new Set([pair.docId]))).toEqual([
     `claude (standard): ${clean.name}, ${pair.name}: too long to send: provider input limit`,
