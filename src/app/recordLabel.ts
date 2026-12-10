@@ -10,19 +10,22 @@ function firmListLabel(state: State, id: string, data: VersionData): string {
   return list?.layer === 'broad' || !list?.name ? 'The general list' : `The ${list.name} list`;
 }
 
-/** Name a saved record, falling back to a readable alternative when it is in a clash. */
+function titledRecordLabel(kind: 'finding' | 'checklist item', title: string | undefined, id: string): string {
+  const label = title ? `The ${kind} “${title}”` : `This ${kind}`;
+  return `${label} (${id})`;
+}
+
+/** Name a record in a refusal, falling back to a readable alternative when it is in a clash. */
 export function recordLabel(state: State, kind: RecordKind, id: string, versions?: RecordConflict['versions']): string {
   const data = versions ? firstReadableVersionData(versions) as VersionData : null;
   if (kind === 'familyLink') return 'This document family link';
   if (kind === 'firmList') return firmListLabel(state, id, data);
   if (kind === 'question') return `Q${state.questions[id]?.n ?? data?.n ?? ''}`;
   if (kind === 'finding') {
-    const title = state.findings[id]?.title ?? data?.title;
-    return title ? `The finding “${title}”` : 'This finding';
+    return titledRecordLabel('finding', state.findings[id]?.title ?? data?.title, id);
   }
   if (kind === 'item') {
-    const text = state.items[id]?.text ?? data?.text;
-    return `${text ? `The checklist item “${text}”` : 'This checklist item'} (${id})`;
+    return titledRecordLabel('checklist item', state.items[id]?.text ?? data?.text, id);
   }
   return state.deals[id]?.name ?? data?.name ?? 'This deal';
 }

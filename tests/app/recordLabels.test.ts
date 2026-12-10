@@ -1,36 +1,52 @@
 import { expect, it } from 'vitest';
+import { ListFindings } from '../../src/app/actions/readFindings';
 import { Conflicts, Deleted } from '../../src/app/actions/readRecordVersions';
 import { keepAside } from '../../src/app/commands/keptVersions';
 import { SetItemsOff } from '../../src/app/commands/checklist';
+import { EditFinding } from '../../src/app/commands/findings';
 import { conflictLabel } from '../../src/app/recordLabel';
-import { initialState, storedConflict, type Conflict } from '../../src/app/state';
+import { initialState, type Conflict } from '../../src/app/state';
 import { render } from '../../src/cli/output';
 import { Item } from '../../src/domain/checklist';
 import { Tombstone } from '../../src/domain/model';
-import { fail, ok, versionsOpen } from '../../src/domain/result';
+import { fail, ok } from '../../src/domain/result';
 import { twoPcs } from './pcs';
 
 const prefix = 'Insurance coverage and supporting evidence '.repeat(4);
 const titles = [prefix + 'renewal\n\x1b[31m confirmed', prefix + 'expiry\r\u009b31m confirmed'];
 const safeTitles = [prefix + 'renewal [31m confirmed', prefix + 'expiry 31m confirmed'];
 
-it('distinguishes finding conflicts by their complete titles without displaying record IDs', async () => {
+it('distinguishes same-titled finding conflicts by record ID without shortening the title', async () => {
   const { A: firstPc, dealId, fid } = await twoPcs();
   const state = firstPc.store.get();
-  for (const [index, title] of titles.entries()) {
-    const id = index === 0 ? fid : 'f_' + '2'.repeat(24);
+  const [title] = titles;
+  for (const id of [fid, 'f_' + '2'.repeat(26)]) {
     const finding = { ...state.findings[fid], id, title };
     const version = {
       id: 'revision', from: 'PC A', by: 'Reviewer', at: finding.updatedAt, data: finding, raw: finding,
     };
-    const conflict: Conflict = { kind: 'finding', id, dealId, versions: [version] };
-    const outcome = fail(versionsOpen(conflictLabel(initialState(), conflict), storedConflict(conflict)));
-    const shown = render('edit-finding', null, outcome, 'text').text;
-    expect(shown.split('\n')[0]).toBe(`The finding “${safeTitles[index]}”`);
-    expect(shown).not.toContain(id);
+    const other = { ...finding, body: ['Another version'] };
+    const otherVersion = { ...version, id: 'other-revision', data: other, raw: other };
+    const conflict: Conflict = { kind: 'finding', id, dealId, versions: [version, otherVersion] };
+    expect(conflictLabel(initialState(), conflict)).toBe(`The finding “${title}” (${id})`);
+    state.findings[id] = finding;
+    state.conflicts[id] = conflict;
+    const refused = await firstPc.store.dispatch(EditFinding, {
+      dealId, findingId: id, title: 'Revised finding', workstream: finding.workstream, body: [],
+    });
+    expect(refused.ok).toBe(false);
+    if (refused.ok) return;
+    const shown = render('edit-finding', null, fail(refused.error), 'text').text;
+    expect(shown.split('\n')[0]).toBe(`The finding “${safeTitles[0]}” (${id}) has two versions. Choose one first`);
     expect(shown).not.toMatch(/[\u001b\u009b]/);
     expect(version.raw.title).toBe(title);
   }
+});
+
+it('preserves the saved title in the structured finding list', async () => {
+  const { A: firstPc, dealId } = await twoPcs();
+  const result = await ListFindings.run(firstPc.store, { deal: dealId });
+  expect(result.ok && result.value.items.map(({ title }) => title)).toEqual(['Lock-up ratio below covenant']);
 });
 
 it('keeps complete checklist labels and renders each conflict with its record ID', async () => {

@@ -88,27 +88,34 @@ describe('fields this build does not know', () => {
     expect((await old.store.dispatch(SetQuestionStatus, { dealId: d, questionId: q2, status: 'closed' })).ok).toBe(true);
   });
 
-  it('names a finding written by a newer build by its saved title alone', async () => {
+  it('distinguishes same-titled findings in newer-version refusals', async () => {
     const current = make();
     await current.store.boot();
     await current.store.dispatch(CreateDeal, { name: 'Proseware', folders: [] });
     const dealId = Object.keys(current.store.get().deals)[0];
     const title = 'No bond';
-    await current.store.dispatch(CreateFinding, { dealId, title, workstream: 'Legal' });
-    const [{ id: findingId }] = dealFindings(current.store.get(), dealId);
-    await newer(current, 'finding', findingId, EXTRA, CURRENT_SCHEMA + 1);
+    for (const workstream of ['Legal', 'Finance']) {
+      expect((await current.store.dispatch(CreateFinding, { dealId, title, workstream })).ok).toBe(true);
+    }
+    const findingIds = dealFindings(current.store.get(), dealId).map(({ id }) => id);
+    expect(new Set(findingIds).size).toBe(2);
+    for (const findingId of findingIds) {
+      await newer(current, 'finding', findingId, EXTRA, CURRENT_SCHEMA + 1);
+    }
 
     const old = make(current.kv);
     await old.store.boot();
     await old.store.loadDeal(dealId);
-    const result = await old.store.dispatch(EditFinding, {
-      dealId, findingId, title: 'Bond missing', workstream: 'Legal', body: [],
-    });
-    expect(!result.ok && result.error).toMatchObject({
-      kind: 'rejected',
-      message: `The finding “${title}” was last changed on a newer version of Punchlist. `
-        + 'Update this PC to change it.',
-    });
+    for (const findingId of findingIds) {
+      const result = await old.store.dispatch(EditFinding, {
+        dealId, findingId, title: 'Bond missing', workstream: 'Legal', body: [],
+      });
+      expect(!result.ok && result.error).toMatchObject({
+        kind: 'rejected',
+        message: `The finding “${title}” (${findingId}) was last changed on a newer version of Punchlist. `
+          + 'Update this PC to change it.',
+      });
+    }
   });
 
   it('names a checklist item written by a newer build by its saved text and permanent ID', async () => {

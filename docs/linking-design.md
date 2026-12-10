@@ -25,7 +25,9 @@ This file covers only the parts that are not built yet. The built parts are desc
    the backend puts an `updated` mark, with a reason, on an open finding.
 2. The app never overstates what has been read, checked, reviewed, or resolved.
 3. Identities are never guessed. Wording is compared only for an exact match, after the normalization in section 5.
-4. Each thing has one name. A finding is named by its title; its id is never cited.
+4. Error, refusal and conflict messages and error logs keep full detail, naming a record with its id next to its
+   title, for findings and checklist items alike; what a person sees on screen is a sanitized message with no ids.
+   Leaving ids off the screen is a display choice only: ids stay in all data, CLI output and logs.
 5. Nothing is lost silently. Tombstones (deleted records kept so they can be restored), Undo, and a person's choice between two versions make sure of it.
 6. Citations include their document and location. Use `read pages` to read the cited source.
 7. Every PC shows the same thing in the same order, once it has the same files.
