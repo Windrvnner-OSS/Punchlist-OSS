@@ -1,3 +1,4 @@
+import { nestedCause } from '../fixtures/nestedFailure';
 import { expect, test, vi } from 'vitest';
 import { createCatalogSession } from '../../src/app/dispatchCatalog';
 import { ownFilesId } from '../../src/domain/model';
@@ -90,4 +91,16 @@ test('rejects extra attachment fields before saving a turn', async () => {
     name: 'Chat', input: { allDeals: true, message: 'Read the terms.', attachments: [{ ...attachment, path: 'file' }] },
   })).toMatchObject({ ok: false, error: { kind: 'invalid' } });
   expect(store.get().threads).toEqual({});
+});
+
+test('keeps the attach failure cause separate when naming the staged file', async () => {
+  const failure = { kind: 'failed', message: 'Could not publish the file', cause: nestedCause } as const;
+  const { store } = make({ docs: { attach: async () => fail(failure) } });
+  await store.boot();
+  const { dispatch } = createCatalogSession(store);
+  const request = { name: 'AttachChatFile', input: { allDeals: true }, fileGrant: 'selection' };
+  const stage = () => ok({ name: attachment.doc, arrayBuffer: async () => new ArrayBuffer(1) });
+  expect(await dispatch(request, stage)).toEqual(fail({
+    ...failure, message: `Couldn’t attach ${attachment.doc}: ${failure.message}`,
+  }));
 });

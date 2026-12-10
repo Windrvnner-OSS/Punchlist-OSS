@@ -55,7 +55,7 @@ export function northSignIn(options: NorthOptions): AccountFlow {
     const reply = await exchange(go, tokenUrl, signal, { ...fields, client_id: clientId }).catch(interrupted);
     if (renewing && reply.status >= 500) {
       // an outage's own words (its code and explanation) are kept for the failure log
-      const outage = await readTextKeepingRefusal(reply);
+      const outage = await readTextKeepingRefusal(reply, !reply.ok, signal);
       const secrets = [fields.refresh_token];
       const answered = refusedRequest('The account sign-in service answered', reply.status, outage, secrets);
       throw new RefreshUnavailable(answered);

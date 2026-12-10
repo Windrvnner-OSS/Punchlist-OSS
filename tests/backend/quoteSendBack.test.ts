@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { citedFromModel } from '../../src/domain/cite';
 import { expect, it } from 'vitest';
 import { expectFencedEvidence, fenced } from './fence';
 import { cutOff, tooLong } from '../../src/backend/limits';
@@ -14,10 +15,10 @@ const room = { d1: documents };
 const exact = 'Interest accrues at three percent.';
 const invented = 'Interest accrues at five percent.';
 const uncited = 'The rate changes on completion.';
-const missing = 'The consent date is unavailable. [absent]';
+const missing = 'The consent date is unavailable. [^absent]';
 const source = (quote: string) => ({ doc: CREDIT.docId, page: 1, quote });
-const bad = `${uncited} ${invented} [1] ${missing}`;
-const good = `${exact} [1] ${missing}`;
+const bad = `${uncited} ${invented} [^1] ${missing}`;
+const good = `${exact} [^1] ${missing}`;
 const firstSentence = new RegExp(`Sentence 1 \\(\\n${fenced(uncited).source}`);
 const message = 'What margin does the credit agreement state?';
 const pageText = async () => exact;
@@ -28,7 +29,7 @@ it.each(['chat', 'draft', 'reassess'] as const)('%s sends back a broken reply an
     calls.push(call);
     const last = calls.length > 1;
     if (site === 'reassess') {
-      const text = last ? `${exact} [1] ${invented} [2]` : `${uncited} ${exact} [1] ${invented} [2] ${missing}`;
+      const text = last ? `${exact} [^1] ${invented} [^2]` : `${uncited} ${exact} [^1] ${invented} [^2] ${missing}`;
       return { body: [text], sources: [source(exact), { ...source(invented), page: 2 }] };
     }
     const text = last ? good : bad;
@@ -47,10 +48,42 @@ it.each(['chat', 'draft', 'reassess'] as const)('%s sends back a broken reply an
   expect(calls[1].prompt).toContain('quote that could not be matched');
   expect(calls[1].prompt).not.toContain(site === 'reassess' ? 'Sentence 4' : 'Sentence 3');
   expect('text' in result ? result.text : result.body[0]).toBe(
-    site === 'reassess' ? `${exact} [1] ${invented} [2]` : good,
+    site === 'reassess' ? `${exact} [^1] ${invented} [^2]` : good,
   );
   expect(result.sources[0]).toMatchObject({ quote: exact, quoteConfirmed: true });
   if (site === 'reassess') expect(result.sources[1]).toMatchObject({ quote: invented, quoteUnconfirmed: true });
+});
+
+it.each([
+  ['[^3]', 'names no source'],
+  ['[2]', 'needs an end citation'],
+  ['[^1]: definition', 'needs an end citation'],
+  ['[^1^]', 'needs an end citation'],
+])('sends back an answer with %s as its only citation', async (marker, reason) => {
+  const calls: Call[] = [];
+  const s = setup((call) => {
+    calls.push(call);
+    return { text: calls.length === 1 ? `${exact} ${marker}` : good, sources: [source(exact)] };
+  }, room, { pageText });
+  await deal(s.repo);
+  const attachments = [{ docId: CREDIT.docId, doc: CREDIT.name }];
+  const result = val(await s.ai.answer(ask(message, { attachments })));
+  expect(calls).toHaveLength(2);
+  expect(calls[1].prompt).toContain(reason);
+  expect(result.text).toBe(good);
+});
+
+it('fits three sources without treating bracketed source prose as references', async () => {
+  const text = 'See [2], [2019], and $[250]. [^1] [^2] [^3]';
+  const s = setup(() => ({
+    text,
+    sources: [1, 2, 3].map((page) => ({ ...source(exact), page })),
+  }), room, { pageText });
+  await deal(s.repo);
+  const attachments = [{ docId: CREDIT.docId, doc: CREDIT.name }];
+  const result = val(await s.ai.answer(ask(message, { attachments })));
+  expect(result.text).toBe(text);
+  expect(result.sources.map((held) => held.loc)).toEqual(['p. 1', 'p. 2', 'p. 3']);
 });
 
 it('sends back satisfied places and findings at checklist scale', async () => {
@@ -159,15 +192,15 @@ it.each(helperCorrections)('$site keeps $count passages after a correction with 
   site, count, change,
 }) => {
   const folder = { ...CREDIT, rel: 'Debt/Credit Agreement.docx' };
-  const text = Array.from({ length: count }, (_, index) => `Passage ${index + 1} describes the margin. [1]`);
-  text[1] = `${invented} [1] [2]`;
+  const text = Array.from({ length: count }, (_, index) => `Passage ${index + 1} describes the margin. [^1]`);
+  text[1] = `${invented} [^1] [^2]`;
   const original = {
     text: text.join('\n\n'),
     sources: [source(invented), { ...source(exact), page: 2 }],
   };
   const correctedText = [...text];
   if (change === 'omitted passage') correctedText.shift();
-  else correctedText[1] = `${invented} [1]`;
+  else correctedText[1] = `${invented} [^1]`;
   const corrected = {
     text: correctedText.join('\n\n'),
     sources: change === 'omitted passage' ? [source(exact), { ...source(exact), page: 2 }] : [source(exact)],
@@ -233,7 +266,7 @@ it.each([
   ...listCorrections.map(([size, path]) => ['memo', size, path] as const),
   ...listCorrections.map(([size, path]) => ['reassess', size, path] as const),
 ])('%s paragraphs handle a citation correction with %s content on %s', async (site, size, path) => {
-  const retained = 'The facility matures in 2030. [2]';
+  const retained = 'The facility matures in 2030. [^2]';
   const field = site === 'memo' ? 'paragraphs' : 'body';
   const reads: Call[] = [];
   const s = setup((call) => {
@@ -249,7 +282,7 @@ it.each([
     }
     if (size === 'marker-only duplicate' || size === 'marker-only duplicate at another place') {
       const second = size === 'marker-only duplicate' ? sources[1] : { ...sources[1], page: 3 };
-      return { [field]: [good, good.replace('[1]', '[2]')], sources: [sources[0], second] };
+      return { [field]: [good, good.replace('[^1]', '[^2]')], sources: [sources[0], second] };
     }
     if (size === 'duplicate paragraph') {
       return { [field]: [good, ` ${good} `], sources: sources.slice(0, 1) };
@@ -266,7 +299,7 @@ it.each([
     : val(await s.ai.reassess({ dealId: 'd1', findingId: 'f_1' }));
   const accepted = size === 'complete' || size === 'marker-only duplicate';
   expect(result).toMatchObject({
-    body: [accepted ? good : bad, size === 'marker-only duplicate' ? good.replace('[1]', '[2]') : retained],
+    body: [accepted ? good : bad, size === 'marker-only duplicate' ? good.replace('[^1]', '[^2]') : retained],
     sources: [
       accepted ? { quote: exact, quoteConfirmed: true } : { quote: invented, quoteUnconfirmed: true },
       { loc: 'p. 2', quote: exact, quoteConfirmed: true },
@@ -313,7 +346,10 @@ it.each([
     path === 'escalation' ? ['standard', 'standard', 'thorough'] : ['standard', 'standard'],
   );
   expect(s.calls[1].prompt).toContain('Send the whole reply again');
-  for (const response of written) expect(result.text.split(response)).toHaveLength(2);
+  const quotation = result.quotation ?? '';
+  for (const response of written) expect(quotation.split(response)).toHaveLength(2);
+  expect(quotation).not.toContain('The margin ratchets down.');
+  expect(result.text).toBe(size === 'complete' ? good : bad);
   expect(result.sources).toMatchObject([
     size === 'complete' ? { quote: exact, quoteConfirmed: true } : { quote: invented, quoteUnconfirmed: true },
   ]);
@@ -330,7 +366,7 @@ it.each([
     if (call.prompt.includes('Find what ')) {
       return call.prompt.includes('Send the whole reply again')
         ? { sources: [{ ...source(exact), page: 999 }] }
-        : { text: sources.length ? `${invented} [1]` : invented, sources };
+        : { text: sources.length ? `${invented} [^1]` : invented, sources };
     }
     if (call.prompt.includes('This is turn 1 of')) {
       return site === 'search' ? { tool: 'search', what: 'documents', query: 'margin' }
@@ -353,7 +389,7 @@ it.each(['no issues list', 'no supported issue', 'no issue body'] as const)(
     const advisor = 'Independent engineer';
     const issue = {
       title: 'Unresolved construction consent',
-      body: ['The independent engineer flagged an unresolved construction consent. [1]'],
+      body: ['The independent engineer flagged an unresolved construction consent. [^1]'],
       sources: [{ doc: report.docId, page: 1 }],
     };
     const s = setup(() => ({}), { d1: [report] }, {
@@ -380,7 +416,7 @@ it.each(['no issues list', 'no supported issue', 'no issue body'] as const)(
     const rows = val(await s.repo.list('finding', 'd1'));
     expect(rows.map((row) => row.envelope.data)).toMatchObject([{
       title: issue.title,
-      body: issue.body,
+      body: issue.body.map((paragraph) => citedFromModel(paragraph, 1)),
       sources: [{ docId: report.docId, loc: 'p. 1', quoteUnconfirmed: true }],
     }]);
     expect(corrections).toHaveLength(1);
@@ -444,7 +480,10 @@ it.each([
     ] });
     return;
   }
-  expect(rows.filter((row) => (row.envelope.data as { body: string[] }).body[0] === good)).toHaveLength(count);
+  const expectedBody = JSON.stringify([citedFromModel(good, 1)]);
+  const corrected = rows.filter(({ envelope }) => JSON.stringify((envelope.data as { body: unknown }).body)
+    === expectedBody);
+  expect(corrected).toHaveLength(count);
   if (coveredRow === 'retained') {
     expect(calls[1].prompt).toContain('Issue 121: Source 1');
     expect(calls[1].prompt).toContain('Source 2 needs a valid document and page or cell.');
@@ -504,20 +543,20 @@ it('keeps a checklist finding when its citation corrections cannot be read', asy
   expect(result.written).toHaveLength(1);
   const found = val(await s.repo.get('finding', result.written[0]));
   expect(found?.envelope.data).toMatchObject({
-    body: [bad], sources: [{ quote: invented, quoteUnconfirmed: true }],
+    body: [citedFromModel(bad, 1)], sources: [{ quote: invented, quoteUnconfirmed: true }],
   });
 });
 
 it('keeps a cited draft when the same-model correction is unusable', async () => {
   const s = setup((_call, attempt) => attempt === 1
-    ? { status: 'found', text: `${invented} [1]`, sources: [source(invented)] }
+    ? { status: 'found', text: `${invented} [^1]`, sources: [source(invented)] }
     : { status: 'found', text: '', sources: [], reused: ['unshown'] }, room, { pageText });
   s.svc.offered.thorough = s.svc.offered.standard;
   await deal(s.repo);
   const draft = val(await s.ai.draft({ dealId: 'd1', questionId: 'q_1', questionText: message }));
   expect(s.calls).toHaveLength(2);
   expect(draft).toMatchObject({
-    status: 'found', text: `${invented} [1]`, sources: [{ quote: invented, quoteUnconfirmed: true }],
+    status: 'found', text: `${invented} [^1]`, sources: [{ quote: invented, quoteUnconfirmed: true }],
   });
 });
 
@@ -526,13 +565,13 @@ it.each([
   ['drops document support', { status: 'found', text: missing, sources: [] }],
 ] as const)('keeps a cited draft when the thorough model %s', async (_fault, unusableReply) => {
   const s = setup((_call, attempt) => attempt === 1
-    ? { status: 'found', text: `${invented} [1]`, sources: [source(invented)] }
+    ? { status: 'found', text: `${invented} [^1]`, sources: [source(invented)] }
     : unusableReply, room, { pageText });
   await deal(s.repo);
   const draft = val(await s.ai.draft({ dealId: 'd1', questionId: 'q_1', questionText: message }));
   expect(s.calls.map(({ model }) => model)).toEqual(['standard', 'standard', 'thorough']);
   expect(draft).toMatchObject({
-    status: 'found', text: `${invented} [1]`, sources: [{ quote: invented, quoteUnconfirmed: true }],
+    status: 'found', text: `${invented} [^1]`, sources: [{ quote: invented, quoteUnconfirmed: true }],
   });
 });
 
@@ -542,7 +581,7 @@ it.each([
   ['blank found', 'send-back'],
   ['blank found', 'escalation'],
 ] as const)('keeps a cited draft after a %s reply on %s', async (fault, path) => {
-  const text = `${invented} [1]`;
+  const text = `${invented} [^1]`;
   const unusableReply = fault === 'none' ? { status: 'none', text: '', sources: [] }
     : { status: 'found', text: ' ', sources: [source(exact)] };
   const s = setup((_call, attempt) => attempt === 1
@@ -570,14 +609,14 @@ it('rejects a source-free reassessment', async () => {
 
 it('keeps a cited draft when its same-model correction loses the document support', async () => {
   const s = setup((_call, attempt) => attempt === 1
-    ? { status: 'found', text: `${invented} [1]`, sources: [source(invented)] }
+    ? { status: 'found', text: `${invented} [^1]`, sources: [source(invented)] }
     : { status: 'found', text: missing, sources: [] }, room, { pageText });
   s.svc.offered.thorough = s.svc.offered.standard;
   await deal(s.repo);
   const draft = val(await s.ai.draft({ dealId: 'd1', questionId: 'q_1', questionText: message }));
   expect(s.calls).toHaveLength(2);
   expect(draft).toMatchObject({
-    status: 'found', text: `${invented} [1]`, sources: [{ quote: invented, quoteUnconfirmed: true }],
+    status: 'found', text: `${invented} [^1]`, sources: [{ quote: invented, quoteUnconfirmed: true }],
   });
 });
 
@@ -587,7 +626,7 @@ it.each([
   ['draft', 'too-long', tooLong],
   ['reassess', 'too-long', tooLong],
 ] as const)('%s keeps its readable reply after a %s escalation failure', async (site, _limit, limitError) => {
-  const text = `${invented} [1]`;
+  const text = `${invented} [^1]`;
   const s = setup((call, attempt) => {
     if (call.model === 'thorough') throw limitError('Model limit');
     const sources = attempt === 1 ? [source(invented)] : [];
@@ -614,7 +653,7 @@ it.each([
   ['cut-off', cutOff],
   ['too-long', tooLong],
 ] as const)('reassess keeps a readable correction of an empty reply after a %s escalation failure', async (_l, limit) => {
-  const text = `${invented} [1]`;
+  const text = `${invented} [^1]`;
   const s = setup((call, attempt) => {
     if (call.model === 'thorough') throw limit('Model limit');
     return attempt === 1 ? { body: [], sources: [] } : { body: [text], sources: [source(invented)] };
@@ -631,7 +670,7 @@ it.each([
 });
 
 it('reassess keeps a readable correction of an empty reply when the escalation comes back empty', async () => {
-  const text = `${invented} [1]`;
+  const text = `${invented} [^1]`;
   const s = setup((call, attempt) => {
     if (call.model === 'thorough') return { body: [], sources: [] };
     return attempt === 1 ? { body: [], sources: [] } : { body: [text], sources: [source(invented)] };
@@ -648,8 +687,8 @@ it('reassess keeps a readable correction of an empty reply when the escalation c
 });
 
 it('reassess keeps the places of a readable correction of an empty reply when the escalation drops one', async () => {
-  const interest = `${invented} [1]`;
-  const maturity = 'The loan matures in 2031. [2]';
+  const interest = `${invented} [^1]`;
+  const maturity = 'The loan matures in 2031. [^2]';
   const page2 = { doc: CREDIT.docId, page: 2, quote: 'The loan matures in 2031.' };
   const s = setup((call, attempt) => {
     if (call.model === 'thorough') return { body: [interest], sources: [source(invented)] };
@@ -753,8 +792,8 @@ it('keeps a draft own text backed by a document when the correction keeps only t
   const ids = [qid(1), qid(2)];
   const own = 'The margin is five percent.';
   const s = setup((_call, attempt) => attempt > 1
-    ? { status: 'found', text: 'Nothing else applies. [absent]', sources: [], reused: ids }
-    : { status: 'found', text: `${own} [1]`, sources: [source(invented)], reused: ids },
+    ? { status: 'found', text: 'Nothing else applies. [^absent]', sources: [], reused: ids }
+    : { status: 'found', text: `${own} [^1]`, sources: [source(invented)], reused: ids },
   { d1: [CREDIT] }, { pageText, earlier: earlierFinds('credit margin', /Credit margin/) });
   await deal(s.repo);
   for (const [index, id] of ids.entries()) {
@@ -782,7 +821,7 @@ it.each(movedPlaceCases)('keeps $count checklist items when a $kind correction m
       const places = [{ ...source(moving && !correcting ? invented : exact), page: moving && correcting ? 2 : 1 }];
       return kind === 'ok'
         ? { id: tag, result: 'ok', where: places }
-        : { id: tag, result: 'finding', title: text, body: [`${exact} [1]`], sources: places };
+        : { id: tag, result: 'finding', title: text, body: [`${exact} [^1]`], sources: places };
     }),
   }), { d1: [credit] }, {
     checklist: () => ({ broad, product: [], sector: [] }),

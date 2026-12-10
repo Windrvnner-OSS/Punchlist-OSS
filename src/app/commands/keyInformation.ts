@@ -92,10 +92,12 @@ function applyRead(
 ): Result<Plan> {
   const { id: dealId } = deal;
   if (!outcome.ok) {
+    // biome-ignore lint/plugin: render-error allowance, area PR 10
     if (deal.keyInfoError === outcome.error.message) return noWrite();
     return ok({
       dealId,
       expects: [currentDeal(deal)],
+      // biome-ignore lint/plugin: render-error allowance, area PR 10
       upserts: [{ kind: 'deal', record: { ...deal, keyInfoError: outcome.error.message, updatedAt: ctx.at },
         expectedRev: deal.rev }],
       audit: [],

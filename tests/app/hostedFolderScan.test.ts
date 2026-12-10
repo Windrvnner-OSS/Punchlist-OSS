@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { chained } from '../../src/domain/errors';
 import { mkdirSync, symlinkSync } from 'node:fs';
 import path from 'node:path';
 import { expect, it, vi } from 'vitest';
@@ -16,7 +17,7 @@ async function fixture() {
   const { store } = pc('Folder preview', 'reviewer');
   await store.boot();
   const existing = await store.dispatch(CreateDeal, { name: 'Atlas', folders: [] });
-  if (!existing.ok) throw new Error(existing.error.message);
+  if (!existing.ok) throw chained(existing.error.message, existing.error);
   const dealId = Object.keys(store.get().deals)[0];
   return { store, dealId, session: createCatalogSession(store) };
 }

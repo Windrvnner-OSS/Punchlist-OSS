@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { errorChainText } from '../../src/domain/result';
+import { errorText } from '../../src/domain/result';
 import { bedrockSignIn } from '../../src/host/bedrockSignIn';
 import { standInForDevice } from './oauthStandIn';
 
@@ -125,7 +125,7 @@ it.each([
     () => { throw new Error('Expected sign-in refusal'); },
     (error: unknown) => {
       expect(error).toMatchObject({ status, cause: { status } });
-      const message = errorChainText(error);
+      const message = errorText(error);
       expect(message).toContain('bedrock');
       expect(message).toContain(`HTTP ${status}`);
       expect(message).toContain(detail);
@@ -145,8 +145,8 @@ it('preserves HTTP status when a refused response body cannot be read', async ()
     () => { throw new Error('Expected sign-in refusal'); },
     (error: unknown) => {
       expect(error).toMatchObject({ status: 502 });
-      expect(errorChainText(error)).toContain('Provider reply disconnected: ***');
-      expect(errorChainText(error)).not.toContain(accessToken);
+      expect(errorText(error)).toContain('Provider reply disconnected: ***');
+      expect(errorText(error)).not.toContain(accessToken);
     },
   );
   await Promise.all([check, vi.advanceTimersByTimeAsync(5000)]);

@@ -1,3 +1,4 @@
+import { chained } from '../../src/domain/errors';
 import { describe, it, expect } from 'vitest';
 import { Store } from '../../src/app/store';
 import { draftRequestKey } from '../../src/app/actions/requestQuestionDraft';
@@ -13,36 +14,7 @@ import { runDraftAll, eligibleForDraft } from '../../src/app/actions/draftAll';
 import type { AiService } from '../../src/ports';
 import { ok, fail, resultValue } from '../../src/domain/result';
 
-let t = 0; const clock = { now: () => new Date(Date.UTC(2026, 10, 9, 10, 0, 0, t++)).toISOString() };
-let seq = 0; const ids = { next: (p: string) => `${p}_01HZZZZZZZZZZZZZZZZ${String(seq++).padStart(7, '0')}` };
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-
-// These tests are about what the app does with a draft, so the draft itself is a fixed stand-in: found, with two sources.
-const foundDraft: AiService['draft'] = async (i) => ok({ status: 'found', text: `The documents bear on this: ${i.questionText}`, sources: [{ doc: 'Information memorandum.pdf', loc: 'p. 22', docId: 'doc_im' }, { doc: 'Credit agreement (draft 1).pdf', loc: 'p. 142', docId: 'doc_fa' }] });
-function make(ai?: Partial<AiService>, kv = disk()) {
-  const opts = { latency: [0, 0] as [number, number] };
-  const store = new Store({
-    repo: memRepo(clock.now, kv),
-    ai: { ...mockAi(opts), draft: foundDraft, ...ai },
-    docs: mockDocuments(opts),
-    fs: {},
-    sheets: csvCodec,
-    session: mockSession(opts),
-    local: new MemoryLocal(),
-    clock,
-    ids,
-  });
-  return { store, kv };
-}
-async function dealWithQuestion(store: Store, text = 'Please confirm the lock-up test.') {
-  await store.boot();
-  await store.dispatch(CreateDeal, { name: 'Datum', folders: [] });
-  const dealId = Object.keys(store.get().deals)[0];
-  await store.dispatch(CreateQuestion, { dealId, text });
-  const qid = Object.keys(store.get().questions)[0];
-  return { dealId, qid };
-}
-const settle = async (store: Store, qid: string, status: string, tries = 50) => { for (let i = 0; i < tries; i++) { if (store.get().questions[qid]?.draft?.status === status) return; await sleep(10); } };
+import { clock, ids, foundDraft, make, dealWithQuestion, settle, sleep } from './draftsFixture';
 
 describe('drafts', () => {
   it('request → pending → found, then accept records response, provenance, responder, date and status in one operation; undo reverses all of it', async () => {
@@ -347,7 +319,7 @@ describe('the firm name', () => {
     const { dealId } = await dealWithQuestion(store, 'Please confirm the lock-up test.');
     await store.dispatch(CreateQuestion, { dealId, text: 'Provide the operating budget.' });
     const result = await runDraftAll(store, dealId);
-    if (!result.ok) throw new Error(result.error.message);
+    if (!result.ok) throw chained(result.error.message, result.error);
     expect(result.value.map(({ outcome }) => outcome)).toEqual(['failed', 'failed']);
     expect(Object.values(store.get().questions).map((q) => q.draft?.status)).toEqual(['failed', 'failed']);
   });
@@ -394,4 +366,3 @@ describe('a check asked for while this PC was out of sync', () => {
     expect(asked).toEqual([{ deep: true }]);
   });
 });
-

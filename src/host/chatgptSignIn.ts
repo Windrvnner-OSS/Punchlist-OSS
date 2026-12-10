@@ -170,7 +170,7 @@ async function refreshExchange(
       .catch((error: unknown) => { throw new RefreshUnavailable(error); });
     if (reply.status >= 500 && reply.status < 600) {
       // an outage's own words (its code and explanation) are kept for the failure log
-      const outage = await readTextKeepingRefusal(reply);
+      const outage = await readTextKeepingRefusal(reply, !reply.ok, either);
       const secrets = [form.refresh_token];
       const answered = refusedRequest('The account sign-in service answered', reply.status, outage, secrets);
       throw new RefreshUnavailable(answered);

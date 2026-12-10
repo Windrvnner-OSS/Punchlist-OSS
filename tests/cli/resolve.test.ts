@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { chained } from '../../src/domain/errors';
 import { expect, test } from 'vitest';
 import { indexRows, resolveWords, type TypedRow } from '../../src/cli/resolve';
 
@@ -13,7 +14,7 @@ const rows: TypedRow[] = [
 const index = indexRows(rows);
 const resolved = (...words: string[]) => {
   const result = resolveWords(index, words);
-  if (!result.ok) throw new Error(result.error.message);
+  if (!result.ok) throw chained(result.error.message, result.error);
   return result.value;
 };
 

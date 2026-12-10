@@ -3,6 +3,7 @@
 // ImportIssuesList makes, and every point lands on the finding its row names. The lists mix points a deal already holds
 // from an earlier import, repeats of findings (some closed or deleted while the list was read), chains of points
 // repeating earlier points, and random "Keep separate" check marks.
+import { chained } from '../../src/domain/errors';
 import { it, expect, vi } from 'vitest';
 import { Store } from '../../src/app/store';
 import { memRepo, disk } from '../adapters/memRepo';
@@ -43,7 +44,7 @@ async function seedFindings(store: Store, dealId: string) {
   }));
   const { writes, index } = planIssuesListSeed(store, dealId, clock, inputs);
   const saved = await store.services.repo.transaction({ writes, index });
-  if (!saved.ok) throw new Error(saved.error.message);
+  if (!saved.ok) throw chained(saved.error.message, saved.error);
 }
 
 async function changeFindings(store: Store, dealId: string, findings: Finding[], random: () => number) {

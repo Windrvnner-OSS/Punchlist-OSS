@@ -1,5 +1,6 @@
 // @vitest-environment node
 // The Q&A importer matches rows by the existing wording and sender lookup.
+import { chained } from '../../src/domain/errors';
 import { describe, expect, it, vi } from 'vitest';
 import { ImportQuestions, lastImport } from '../../src/app/commands/importQuestions';
 import { dealQuestions } from '../../src/app/state';
@@ -35,7 +36,7 @@ describe('repeated rows in a 1,000-row lender import', () => {
     const rows = [...original.map((row, index) => ({ ...row, response: index < 125 ? 'Sent.' : '' })),
       original[0]];
     const result = previewImport(store, dealId, rows);
-    if (!result.ok) throw new Error(result.error.message);
+    if (!result.ok) throw chained(result.error.message, result.error);
     expect(result.value).toMatchObject({ created: 1, updated: 125 });
     expect(result.value.rows[0]).toMatchObject({ n: 2001, outcome: 'updated', match: 'same-text-and-blank-sender' });
     expect(result.value.rows[999]).toMatchObject({ n: 3000, outcome: 'new' });
