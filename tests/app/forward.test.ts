@@ -39,17 +39,17 @@ function make(kv = disk()) {
 }
 /** what a newer build on another PC put on a record: fields this build does not know, in an ordinary change to it */
 async function newer(
-  m: ReturnType<typeof make>,
+  peer: ReturnType<typeof make>,
   kind: 'question' | 'finding' | 'item',
   id: string,
   extra: object,
   schema = CURRENT_SCHEMA,
 ) {
-  const cur = await m.repo.get(kind, id);
+  const cur = await peer.repo.get(kind, id);
   if (!cur.ok) throw new Error(cur.error.message, { cause: cur.error });
   if (!cur.value) throw new Error('no such record');
   const data = { ...(cur.value.envelope.data as object), ...extra };
-  m.repo.peer.change(kind, id, data, { by: 'sroe', from: 'PC B', at: clock.now() }, schema);
+  peer.repo.peer.change(kind, id, data, { by: 'sroe', from: 'PC B', at: clock.now() }, schema);
 }
 /** a record as stored now */
 const stored = async (m: ReturnType<typeof make>, kind: 'question' | 'finding', id: string) => { const r = await m.repo.get(kind, id); return r.ok ? r.value?.envelope.data : undefined; };

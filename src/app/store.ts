@@ -825,10 +825,10 @@ export class Store {
    * in a clash never stops work on another.
    */
   private blockedBy(plan: Plan): Failure | null {
-    const s = this.state;
-    const waits = plan.purgeDeal ? deleteWaits(s, plan.purgeDeal) : null;
+    const state = this.state;
+    const waits = plan.purgeDeal ? deleteWaits(state, plan.purgeDeal) : null;
     if (waits) return rejected(waits);
-    const reopened = new Set((plan.reopen ?? []).map((r) => r.id));
+    const reopened = new Set((plan.reopen ?? []).map(({ id }) => id));
     // A tombstone shares its record's ID, but writing one is not editing the record.
     const kinds = new Set<RecordKind>(CLASH_KINDS);
     const touched = [
@@ -839,12 +839,13 @@ export class Store {
     ];
     const late = touched.find(({ id }) => this.newer.has(id));
     if (late) {
-      const label = recordLabel(s, late.kind, late.id);
+      const label = recordLabel(state, late.kind, late.id);
       return rejected(`${label} was last changed on a newer version of Punchlist. Update this PC to change it.`);
     }
-    const hit = touched.map(({ id }) => conflictFor(s, id)).find(Boolean);
+    const hit = touched.map(({ id }) => conflictFor(state, id)).find(Boolean);
     if (!hit) return null;
-    const message = `${conflictLabel(s, hit)} has ${versionsWord(hit.versions.length).toLowerCase()}. Choose one first`;
+    const versionCount = versionsWord(hit.versions.length).toLowerCase();
+    const message = `${conflictLabel(state, hit)} has ${versionCount}. Choose one first`;
     return versionsOpen(message, storedConflict(hit));
   }
 

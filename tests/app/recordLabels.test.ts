@@ -15,8 +15,8 @@ const titles = [prefix + 'renewal\n\x1b[31m confirmed', prefix + 'expiry\r\u009b
 const safeTitles = [prefix + 'renewal [31m confirmed', prefix + 'expiry 31m confirmed'];
 
 it('distinguishes finding conflicts by their complete titles without displaying record IDs', async () => {
-  const { A, dealId, fid } = await twoPcs();
-  const state = A.store.get();
+  const { A: firstPc, dealId, fid } = await twoPcs();
+  const state = firstPc.store.get();
   for (const [index, title] of titles.entries()) {
     const id = index === 0 ? fid : 'f_' + '2'.repeat(24);
     const finding = { ...state.findings[fid], id, title };
@@ -34,8 +34,8 @@ it('distinguishes finding conflicts by their complete titles without displaying 
 });
 
 it('keeps complete checklist labels and renders each conflict with its record ID', async () => {
-  const { A, dealId, fid } = await twoPcs();
-  const state = A.store.get();
+  const { A: firstPc, dealId, fid } = await twoPcs();
+  const state = firstPc.store.get();
   const at = state.findings[fid].updatedAt;
   const ids = ['i_' + '1'.repeat(24), 'i_' + '2'.repeat(24)];
   for (const [index, title] of titles.entries()) {
@@ -47,11 +47,11 @@ it('keeps complete checklist labels and renders each conflict with its record ID
     const conflict: Conflict = { kind: 'item', id, dealId, versions: [version, otherVersion] };
     state.items[id] = item;
     state.conflicts[id] = conflict;
-    const refused = await A.store.dispatch(SetItemsOff, { dealId, off: [id] });
+    const refused = await firstPc.store.dispatch(SetItemsOff, { dealId, off: [id] });
     expect(!refused.ok && refused.error.message)
       .toBe(`The checklist item “${title}” (${id}) has two versions. Choose one first`);
   }
-  const result = await Conflicts.run(A.store, { deal: dealId, kind: 'item' });
+  const result = await Conflicts.run(firstPc.store, { deal: dealId, kind: 'item' });
   expect(result.ok).toBe(true);
   if (!result.ok) return;
   const shown = render('conflicts', null, ok({ kind: 'action', data: result.value }), 'text').text;
@@ -61,8 +61,8 @@ it('keeps complete checklist labels and renders each conflict with its record ID
 });
 
 it('renders full kept-version titles with distinct entry IDs without changing the snapshots', async () => {
-  const { A, dealId, fid } = await twoPcs();
-  const state = A.store.get();
+  const { A: firstPc, dealId, fid } = await twoPcs();
+  const state = firstPc.store.get();
   const finding = state.findings[fid];
   const snapshots = titles.map((title) => ({ ...finding, title }));
   const aside = snapshots.map((snapshot) => ({
@@ -76,7 +76,7 @@ it('renders full kept-version titles with distinct entry IDs without changing th
     const note = Tombstone.parse(record);
     state.tombstones[note.id] = note;
   }
-  const deleted = await Deleted.run(A.store, { deal: dealId });
+  const deleted = await Deleted.run(firstPc.store, { deal: dealId });
   expect(deleted.ok).toBe(true);
   if (!deleted.ok) return;
   const shown = render('deleted', null, ok({ kind: 'action', data: deleted.value }), 'text').text;

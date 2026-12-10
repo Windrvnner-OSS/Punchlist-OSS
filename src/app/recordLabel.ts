@@ -5,28 +5,28 @@ import type { RecordConflict, State } from './state';
 /** The fields a version of a record may carry, read only for naming it. */
 type VersionData = { text?: string; name?: string; layer?: string; n?: number; title?: string } | null;
 
-function firmListLabel(s: State, id: string, data: VersionData): string {
-  const list = s.firmList[id] ?? data;
+function firmListLabel(state: State, id: string, data: VersionData): string {
+  const list = state.firmList[id] ?? data;
   return list?.layer === 'broad' || !list?.name ? 'The general list' : `The ${list.name} list`;
 }
 
 /** Name a saved record, falling back to a readable alternative when it is in a clash. */
-export function recordLabel(s: State, kind: RecordKind, id: string, versions?: RecordConflict['versions']): string {
+export function recordLabel(state: State, kind: RecordKind, id: string, versions?: RecordConflict['versions']): string {
   const data = versions ? firstReadableVersionData(versions) as VersionData : null;
   if (kind === 'familyLink') return 'This document family link';
-  if (kind === 'firmList') return firmListLabel(s, id, data);
-  if (kind === 'question') return `Q${s.questions[id]?.n ?? data?.n ?? ''}`;
+  if (kind === 'firmList') return firmListLabel(state, id, data);
+  if (kind === 'question') return `Q${state.questions[id]?.n ?? data?.n ?? ''}`;
   if (kind === 'finding') {
-    const title = s.findings[id]?.title ?? data?.title;
+    const title = state.findings[id]?.title ?? data?.title;
     return title ? `The finding “${title}”` : 'This finding';
   }
   if (kind === 'item') {
-    const text = s.items[id]?.text ?? data?.text;
+    const text = state.items[id]?.text ?? data?.text;
     return `${text ? `The checklist item “${text}”` : 'This checklist item'} (${id})`;
   }
-  return s.deals[id]?.name ?? data?.name ?? 'This deal';
+  return state.deals[id]?.name ?? data?.name ?? 'This deal';
 }
 
-export function conflictLabel(s: State, conflict: RecordConflict): string {
-  return recordLabel(s, conflict.kind, conflict.id, conflict.versions);
+export function conflictLabel(state: State, conflict: RecordConflict): string {
+  return recordLabel(state, conflict.kind, conflict.id, conflict.versions);
 }
