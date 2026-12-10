@@ -49,9 +49,10 @@ import { pageTextReader } from './pageText';
 import { openSheet, selectSheetRectangle } from './sheetRead';
 import { documentFileView, retainDocumentPdf } from './documentFile';
 import {
-  CSV_SHEET, parseCsv, sheetPart, windowsPath, type Sheet,
+  CSV_SHEET, parseCsvPaced, sheetPart, windowsPath, type Sheet,
 } from '../domain/sheets';
 import { decodeText } from '../domain/textEncoding';
+import { CSV_TEXT_SLICE, nextTurn } from './csvPacing';
 import { topWords } from './words';
 import { countPages, type WordIndex } from './wordIndex';
 import { indexedSheetText } from './indexedSheetText';
@@ -784,7 +785,10 @@ export function nodeDocuments(o: DocumentsOptions) {
 
   /** a spreadsheet's sheets: a .csv is text already; any other is read through LibreOffice */
   async function sheetsOf(at: string, asShown = false): Promise<Sheet[]> {
-    if (/\.csv$/i.test(at)) return [{ name: CSV_SHEET, grid: parseCsv(decodeText(fs.readFileSync(at))) }];
+    if (/\.csv$/i.test(at)) {
+      const text = decodeText(await fs.promises.readFile(at));
+      return [{ name: CSV_SHEET, grid: await parseCsvPaced(text, CSV_TEXT_SLICE, nextTurn) }];
+    }
     if (!o.convert?.sheets) throw new Error('no converter');
     return o.convert.sheets(at, asShown);
   }
