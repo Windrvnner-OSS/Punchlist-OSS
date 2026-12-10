@@ -999,13 +999,17 @@ dismissing suggestions. Checking keeps the verdict for that wording and dismissi
 ### Handling a caught error
 
 `src/domain/errors.ts` holds the only ways to handle a caught error. `chained(what, cause)` builds an error that says
-what was being done and keeps the caught one as its `cause`, with its `code`, `status`, `model` and `stopCut`.
+what was being done and keeps the caught one as its `cause`. It copies `code`, `status`, `provider`, `model` and
+`stopCut`.
 `expected(error, ...kinds)` returns for a named code or error class and throws any other error again.
 `noted(error, what)` (`src/ports/errorNotes.ts`) records an error ignored on purpose: the runtime installs the failure
-log, and with none installed the note is a line on stderr. `errorChainText` prints every error in the chain, and
-`failedAs` and `failedWith` use it, so a failed result carries what the service said. `scripts/grit/keep-the-error.grit`
-is a Biome plugin that fails lint on a catch that names no error or never uses it, a new error thrown from a catch
-without the caught one as its cause, and a `.catch` that ignores its error. `biome.json` turns it on for `src`, `tests` and `scripts`, apart from the files listed there that wait on other work.
+log, and with none installed the note is a line on stderr. `errorChainText` prints every error in the chain.
+`errorChainTextWithModel` also prints the provider, model, or both from the first tagged error in the cause chain.
+The default `settled` mapper, `failedAs` (including `failedWith`), and the CLI's unexpected-error handler use it to
+keep the service text and tags.
+`scripts/grit/keep-the-error.grit` is a Biome plugin that fails lint on a catch that names no error or never uses it,
+a new error thrown from a catch without the caught one as its cause, and a `.catch` that ignores its error.
+`biome.json` turns it on for `src`, `tests` and `scripts`, apart from the files listed there that wait on other work.
 
 ## The command line
 

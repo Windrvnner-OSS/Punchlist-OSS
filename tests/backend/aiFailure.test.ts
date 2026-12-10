@@ -79,7 +79,7 @@ it('says on stderr why the failure log could not be written, beside what failed'
   const refusing = { record: () => refused, read: () => [] };
   keepFailure(refusing as never, 'draft', 'q_1', new Error('HTTP 500'), '2026-12-07T10:00:00Z');
   spy.mockRestore();
-  expect(written.join('\n')).toContain('Log write failed / EIO: log diagnostic');
+  expect(written.join('\n')).toContain('Log write failed (EIO: log diagnostic)');
   expect(written.join('\n')).toContain('HTTP 500');
 });
 
