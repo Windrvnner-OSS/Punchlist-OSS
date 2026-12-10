@@ -75,6 +75,19 @@ export async function syncedFolders(
   }
 }
 
+// Only missing candidates are skipped. Other discovery failures keep their cause.
+async function candidateHasTeamRecords(dir: string): Promise<boolean> {
+  try {
+    return hasTeamRecords(await fs.promises.readdir(dir, { withFileTypes: true }));
+  } catch (error) {
+    if (!isKind(error, 'ENOENT', 'ENOTDIR')) {
+      throw chained(`Could not read the Punchlist folder candidate ${dir}`, error);
+    }
+    expected(error, 'ENOENT', 'ENOTDIR');
+    return false;
+  }
+}
+
 /**
  * The Punchlist folders on this PC that already hold the team's records: the one in each OneDrive folder (where a
  * shortcut added with "Add shortcut to My files" shows up), in each synced library, or a synced Punchlist folder itself.
@@ -91,15 +104,7 @@ export async function teamFolders(synced: string[], env: NodeJS.ProcessEnv = pro
       const key = path.resolve(dir).toLowerCase();
       if (seen.has(key)) continue;
       seen.add(key);
-      try {
-        const entries = await fs.promises.readdir(dir, { withFileTypes: true });
-        if (hasTeamRecords(entries)) out.push(dir);
-      } catch (error) {
-        if (!isKind(error, 'ENOENT', 'ENOTDIR')) {
-          throw chained(`Could not read the Punchlist folder candidate ${dir}`, error);
-        }
-        expected(error, 'ENOENT', 'ENOTDIR');
-      }
+      if (await candidateHasTeamRecords(dir)) out.push(dir);
     }
   }
   return out;

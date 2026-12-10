@@ -188,7 +188,7 @@ function catalogConnection(
         return endedUnconfirmed(logFolder());
       }
       // A connection that closed with no answer is a host that ended mid-stop, not an unreachable one.
-      if (!answered.ok && answered.error.kind === 'unreachable') {
+      if (answered === lost?.failure && !answered.ok) {
         return endedUnconfirmed(logFolder(), failureText(answered.error));
       }
       // On Windows the last pipe handle must close before a new first instance can bind: a host that answered but
@@ -378,16 +378,16 @@ async function launchPastLingeringName(
   const giveUp = Date.now() + control.timings.hostHello;
   for (;;) {
     const result = await launch(args, endpoint, install, local, onSignInWait);
-    if (result !== null) return result;
-    if (Date.now() >= giveUp) return busy();
+    if (!('lingeringCause' in result)) return result;
+    if (Date.now() >= giveUp) return busy(result.lingeringCause);
     await sleep(LINGERING_NAME_PAUSE_MS);
   }
 }
 
-/** The new host's connection or failure; null when its endpoint name is held and nothing answers on it. */
+/** The new host's connection or failure, or the bind diagnostic when nothing answers on its held endpoint. */
 async function launch(
   args: string[], endpoint: string, install: Install, local: Hello, onSignInWait?: () => void,
-): Promise<Result<HostConnection> | null> {
+): Promise<Result<HostConnection> | { lingeringCause: string }> {
   const entry = fileURLToPath(new URL('./host.mjs', import.meta.url));
   // What the host writes from its first instruction is kept in its own log file, so a start that fails shows why.
   const started = beginHostLog(install.places().localPath, control.debug.hostLogBytes, startingMs());
@@ -415,7 +415,8 @@ async function launch(
     if (message.kind === 'startupFailed') {
       // #1739: Only the child's ownership failure authorizes a single contender probe.
       if (message.code === 'EADDRINUSE') {
-        return await probe(endpoint, install, local.installId, { onSignInWait });
+        const owner = await probe(endpoint, install, local.installId, { onSignInWait });
+        return owner ?? { lingeringCause: message.message ?? message.code };
       }
       const reason = message.message ?? 'The Punchlist host failed during startup.';
       return fail({ kind: 'failed', message: startFailureText(started, reason) });

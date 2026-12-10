@@ -13,7 +13,5 @@
   {"file":"src/backend/reportsKit.ts","kind":"render","line":"held.error.message","count":1,"area":16},
   {"file":"src/backend/reportsKit.ts","kind":"render","line":"notes.error.message","count":1,"area":16},
   {"file":"src/backend/stopped.ts","kind":"render","line":"result.error.cause","count":2,"area":10},
-  {"file":"src/backend/stopped.ts","kind":"render","line":"result.error.message","count":2,"area":10},
-  {"file":"src/cli/login.ts","kind":"render","line":"result.error.cause","count":2,"area":10},
-  {"file":"src/cli/login.ts","kind":"render","line":"result.error.message","count":1,"area":10}
+  {"file":"src/backend/stopped.ts","kind":"render","line":"result.error.message","count":2,"area":10}
 ]

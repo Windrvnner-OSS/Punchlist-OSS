@@ -81,7 +81,8 @@ test.each(['text', 'json'])('an unexpected model exception keeps the full diagno
     expect(stderr).toBe('');
   } else {
     const displayedMessage = message.replace('\rDernier', ' Dernier');
-    expect(stderr).toBe(`${displayedMessage}\nTry again; if it keeps failing, run \`punchlist status\`.\n`);
+    const retryAdvice = 'Try again; if it keeps failing, run `punchlist status`.';
+    expect(stderr).toBe(`${displayedMessage}\ncode: failed\n${retryAdvice}\n`);
     expect(stdout).toBe('');
   }
 });
@@ -132,32 +133,40 @@ function expectFolderDiagnostic(format: string, cli: ReturnType<typeof setup>, s
   expect(output).not.toContain('the records in it can’t be read');
 }
 
-test.each(['text', 'json'].flatMap((format) =>
-  ['review', 'write probe', 'start', 'save'].map((step) => [format, step] as const),
-))('team in %s keeps the exact %s diagnostic and the original runtime', async (format, step) => {
-  const home = mkdtempSync(path.join(tmpdir(), 'punchlist-team-errors-'));
-  const { install, keeper, target, before } = folderScenario(home, step);
-  try {
-    expect(await keeper.openReady()).toBe(true);
-    const place = hostPlace(install, () => keeper.state(), (folder) => keeper.use(folder));
-    const store = { services: { place } } as Store;
-    const cli = setup({
-      rows: TYPED_NAMES, descriptions: describeCatalog(), positionals: POSITIONALS,
-      async reply({ name, input }) {
-        expect(name).toBe('TeamFolder');
-        const result = await TeamFolder.run(store, input as { folder?: string });
-        return result.ok ? action(result.value) : result;
-      },
-    });
-    expect(await cli.go('team', '--folder', target, '--format', format)).not.toBe(0);
-    expectFolderDiagnostic(format, cli, step);
-    expect(keeper.backend()?.folder).toBe(before);
-    expect(install.places().sharedPath).toBe(before);
-    expect(await cli.go('team', '--format', format)).toBe(0);
-  } finally {
-    vi.restoreAllMocks();
-    vi.mocked(readdirSync).mockClear();
-    await keeper.drain();
-    rmSync(home, { recursive: true, force: true });
-  }
-});
+const folderDiagnosticCases = [
+  { scope: 'CLI', step: 'review' },
+  { scope: 'CLI', step: 'write probe' },
+  { scope: 'keeper', step: 'start' },
+  { scope: 'keeper', step: 'save' },
+].flatMap((scenario) => ['text', 'json'].map((format) => ({ ...scenario, format })));
+
+test.each(folderDiagnosticCases)(
+  '$scope keeps the exact $step diagnostic and the original runtime ($format)',
+  async ({ format, step }) => {
+    const home = mkdtempSync(path.join(tmpdir(), 'punchlist-team-errors-'));
+    const { install, keeper, target, before } = folderScenario(home, step);
+    try {
+      expect(await keeper.openReady()).toBe(true);
+      const place = hostPlace(install, () => keeper.state(), (folder) => keeper.use(folder));
+      const store = { services: { place } } as Store;
+      const cli = setup({
+        rows: TYPED_NAMES, descriptions: describeCatalog(), positionals: POSITIONALS,
+        async reply({ name, input }) {
+          expect(name).toBe('TeamFolder');
+          const result = await TeamFolder.run(store, input as { folder?: string });
+          return result.ok ? action(result.value) : result;
+        },
+      });
+      expect(await cli.go('team', '--folder', target, '--format', format)).not.toBe(0);
+      expectFolderDiagnostic(format, cli, step);
+      expect(keeper.backend()?.folder).toBe(before);
+      expect(install.places().sharedPath).toBe(before);
+      expect(await cli.go('team', '--format', format)).toBe(0);
+    } finally {
+      vi.restoreAllMocks();
+      vi.mocked(readdirSync).mockClear();
+      await keeper.drain();
+      rmSync(home, { recursive: true, force: true });
+    }
+  },
+);

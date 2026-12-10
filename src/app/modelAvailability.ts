@@ -21,16 +21,24 @@ export function watchModel(ai: AiService, status: (down: boolean) => void): AiSe
     const error = 'error' in result ? result.error as Failure | undefined : undefined;
     status(!ok && error?.kind === 'unreachable');
   };
+  // Keep method identity stable until the service actually replaces the method.
+  type Call = (...args: unknown[]) => unknown;
+  const wrappers = new Map<PropertyKey, { method: Call; wrapped: Call }>();
   return new Proxy(ai, {
     get(target, key) {
       const method = Reflect.get(target, key);
       if (typeof method !== 'function' || !MODEL_CALLS.has(key)) return method;
-      return (...args: unknown[]) => {
+      const previous = wrappers.get(key);
+      if (previous && previous.method === method) return previous.wrapped;
+      const wrapped = (...args: unknown[]) => {
         const result = method.apply(target, args);
-        if (result instanceof Promise)
+        if (result instanceof Promise) {
           void result.then(seen(++asked), (error) => noted(error, 'watching a model call that failed'));
+        }
         return result;
       };
+      wrappers.set(key, { method, wrapped });
+      return wrapped;
     },
   });
 }
