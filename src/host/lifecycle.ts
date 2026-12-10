@@ -10,12 +10,13 @@ import { hostFolderRequests, hostPlace, teamFolderProblem } from './hostPlace';
 import type { Install } from './install';
 import { createFolderRuntime, type FolderRuntime, type StoreServices } from './runtime';
 import { onStop } from '../backend/stopped';
+import { otherPrivateRoots, savedSharedFolderProblem } from './platform';
 import { noted } from '../ports/errorNotes';
 
 interface HostOptions {
   install: Install;
   backendOptions(folder: string, person: string | null): BackendOptions;
-  storeServices(backend: Backend): StoreServices;
+  storeServices(backend: Backend, storageRoots: readonly string[]): StoreServices;
   signin?: AiSignIn;
   holder?: TokenHolder;
   time?: Time;
@@ -105,6 +106,10 @@ function stopAware(stop: AbortSignal, backend: Backend) {
 
 export async function startHost(options: HostOptions): Promise<Result<RunningHost>> {
   const { install, backendOptions, storeServices, signin, time, allowNoFolder } = options;
+  const places = install.places();
+  const overlap = savedSharedFolderProblem(places, install.preferencesPath);
+  if (overlap) return failedWith('Could not start the Punchlist host', overlap);
+  const privateRoots = otherPrivateRoots(places, install.preferencesPath);
   const local = hostPreferences(nodeFolder(install.preferencesPath), (message) => {
     noted(new Error(message), 'recovering saved preferences');
   });
@@ -128,12 +133,15 @@ export async function startHost(options: HostOptions): Promise<Result<RunningHos
   // #2009: the host's stop: requests end, and so does the long work of every folder backend open or opening
   const closing = new AbortController();
   const keeper = folderKeeper<FolderRuntime>({
-    localPath: install.places().localPath,
+    localPath: places.localPath,
+    privateRoots,
     async startReady(folder, from) {
-      const backend = composeBackend(backendOptions(folder, from?.backend.person() ?? null));
+      const config = backendOptions(folder, from?.backend.person() ?? null);
+      const backend = composeBackend({ ...config, privateRoots });
       const { release, opened } = stopAware(closing.signal, backend);
       try {
-        const services = { ...storeServices(backend), ...(signin ? { signin } : {}), local, place };
+        const storageRoots = [config.localPath, config.workPath, config.sharedPath, ...privateRoots];
+        const services = { ...storeServices(backend, storageRoots), ...(signin ? { signin } : {}), local, place };
         return releasedOnClose(opened(createFolderRuntime(folder, backend, services, time)), release);
       } catch (error) {
         release();

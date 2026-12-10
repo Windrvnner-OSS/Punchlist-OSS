@@ -2,10 +2,11 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { plainReason, sameFolder, unusable } from '../backend/teamFolderFiles';
 import { makePrivateFolder, PRIVATE_FILE_MODE, replaceFile } from '../backend/temporaryFile.mjs';
-import { fail, ok, type Result } from '../domain/result';
+import { errorChainText, fail, ok, type Result } from '../domain/result';
 import { FOLDER_CHANGE_WAIT_MS, STILL_SAVING } from '../app/folderReplacement';
 import { noted, notedUnless } from '../ports/errorNotes';
 import { expected, whenSettled } from '../domain/errors';
+import { folderOverlapProblem } from '../backend/cleanupPaths';
 
 /** Close a backend, waiting at most `ms`; resolves true when it closed in time, false when the wait ran out. */
 export function closeWithin(backend: { close(): Promise<void> }, ms: number): Promise<boolean> {
@@ -59,8 +60,13 @@ export function settingsProblem(localPath: string): string | null {
   }
 }
 
+export const sharedFolderProblem = (folder: string, privateRoots: readonly string[]) =>
+  folderOverlapProblem('Punchlist folder', folder, privateRoots);
+
 /** Keep the shared folder a person connected in this PC's settings.json, leaving its other settings as they are. */
-export function saveSharedFolder(localPath: string, folder: string) {
+export function saveSharedFolder(localPath: string, folder: string, privateRoots: readonly string[] = []) {
+  const overlap = sharedFolderProblem(folder, [localPath, ...privateRoots]);
+  if (overlap) throw new Error(overlap);
   const file = path.join(localPath, 'settings.json');
   const now = readSettings(file);
   makePrivateFolder(localPath);
@@ -78,6 +84,7 @@ type FolderCheck = (folder: string) => string | null;
 type FolderSelection = { check: FolderCheck; create?: true };
 type KeeperOptions<B> = {
   localPath: string;
+  privateRoots?: readonly string[];
   committed?: () => void;
   changed?: (backend: B | null) => void;
   ready?: (backend: B) => Promise<void>;
@@ -167,8 +174,17 @@ class FolderKeeper<B extends ClosableBackend> {
     }
   }
 
+  // #2108: Recheck the paths when opening, including when restoring the previous runtime.
+  private overlap = (folder: string) =>
+    sharedFolderProblem(folder, [this.options.localPath, ...(this.options.privateRoots ?? [])]);
+
   private async open(from: B | null): Promise<boolean> {
     if (!this.folder || this.closed) return false;
+    const overlap = this.overlap(this.folder);
+    if (overlap) {
+      this.failed = { message: overlap, at: this.now() };
+      return false;
+    }
     try {
       const candidate = await this.prepare(this.folder, from);
       if (this.closed) {
@@ -248,19 +264,22 @@ class FolderKeeper<B extends ClosableBackend> {
   ) {
     let candidate: B | null = null;
     // #1739: A host target must still be a team folder after the old runtime has drained.
-    const problem = existing?.(next);
+    const problem = this.overlap(next) ?? existing?.(next);
+    let savingSettings = false;
     try {
       if (this.closed) throw new Error('The app is closing');
       if (problem) throw new Error(problem);
       candidate = await this.prepare(next, before);
       if (this.closed) throw new Error('The app is closing');
-      saveSharedFolder(this.options.localPath, next);
+      savingSettings = true;
+      saveSharedFolder(this.options.localPath, next, this.options.privateRoots);
     } catch (error) {
       await candidate?.close().catch((error) => noted(error, 'closing a candidate'));
       if (made) unmake(next, made);
       this.failed = wasFailed;
       if (before && !await this.open(before)) void this.recover(before);
-      return refusedFolder(this.closed ? 'the app is closing' : problem ?? plainReason(error));
+      const reason = problem ?? (savingSettings ? errorChainText(error) : plainReason(error));
+      return refusedFolder(this.closed ? 'the app is closing' : reason);
     }
     this.folder = next;
     this.options.committed?.();
@@ -276,6 +295,8 @@ class FolderKeeper<B extends ClosableBackend> {
     if (this.closed || this.busy) {
       return fail({ kind: 'failed', message: 'The Punchlist folder is already being changed.' });
     }
+    const overlap = this.overlap(next);
+    if (overlap) return refusedFolder(overlap);
     const same = this.folder !== null && sameFolder(next, this.folder);
     if (same && this.current) return ok(undefined);
     // #1739: Let rollback restore the original backend and its document tokens.

@@ -14,6 +14,7 @@ import type { CatalogDescription } from '../app/catalog';
 import type { CatalogRequest, ActionOutcome } from '../app/dispatchCatalog';
 import type { FileGrant, FileStageReply } from './fileGrants';
 import type { Install } from './install';
+import { savedSharedFolderProblem } from './platform';
 import type { StopResult } from './stopPeer';
 import { connectLocal } from './localSocket';
 import {
@@ -245,7 +246,19 @@ async function probe(
  */
 export async function launchArgs(install: Install): Promise<string[] | null> {
   try {
-    const { sharedPath } = install.places();
+    return await checkedLaunchArgs(install);
+  } catch (error) {
+    noted(error, 'working out the host launch arguments');
+    return null;
+  }
+}
+
+async function checkedLaunchArgs(install: Install): Promise<string[] | null> {
+  const places = install.places();
+  const overlap = savedSharedFolderProblem(places, install.preferencesPath);
+  if (overlap) throw new Error(overlap);
+  const { sharedPath } = places;
+  try {
     if (sharedPath) await (await opendir(sharedPath)).close();
     const soffice = install.soffice();
     if (!soffice) return null;
@@ -459,7 +472,7 @@ export async function connectOrStart(
       attached = await probeSettled(endpoint, install, local.installId, { onSignInWait });
     }
     if (attached) return attached;
-    const args = await launchArgs(install);
+    const args = await checkedLaunchArgs(install);
     if (!args) return unavailable('Install LibreOffice and check that any saved Punchlist folder can be opened.');
     return await launchPastLingeringName(args, endpoint, install, local, onSignInWait);
   } catch (error) {

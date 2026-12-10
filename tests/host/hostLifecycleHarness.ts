@@ -121,9 +121,9 @@ function instrumentRequests(source: string) {
   `);
   source = replace(source, 'storeServices: hostServices,', `
     time: fixture.time,
-    storeServices(backend) {
+    storeServices(backend, storageRoots) {
       const clock = instrumentBackend(fixture, backend, (error) => ({ ok: false, error }));
-      return { ...hostServices(backend), clock };
+      return { ...hostServices(backend, storageRoots), clock };
     },
   `);
   const accept = 'await host.accept(dispatch, peer.signal, pause)';
@@ -187,7 +187,7 @@ function instrumentShutdown(source: string) {
 }
 
 function instrumentConnector(source: string) {
-  return replace(source, 'child.unref();', `
+  return `export { resolveInstall } from './install';\n` + replace(source, 'child.unref();', `
     child.unref();
     if (process.env.PUNCHLIST_FIXTURE_PORT && process.send) {
       process.send({ kind: 'host pid', value: child.pid });
@@ -249,7 +249,7 @@ async function launchFixtureCaller(
     serialization: 'advanced',
     env: {
       ...process.env, PUNCHLIST_FIXTURE_PORT: String(port), PUNCHLIST_FIXTURE_TIME: String(time),
-      PUNCHLIST_FIXTURE_SHARED: options.folder, ...extra,
+      ...extra,
     },
   });
   const ipc = messages(caller, (message: object) => caller.send(message));

@@ -5,6 +5,8 @@ import { hasTeamRecords, plainReason, sameFolder, unusable } from '../backend/te
 import { fail, invalid, ok, rejected, unavailable, type Result } from '../domain/result';
 import type { SharedPlace, SharedFolderStatus } from '../ports';
 import type { Install } from './install';
+import { sharedFolderProblem } from './folderKeeper';
+import { otherPrivateRoots } from './platform';
 import type { FolderRuntime } from './runtime';
 
 type ChangeFolder = (folder: string) => Promise<Result<void>>;
@@ -29,6 +31,11 @@ export function hostPlace(
     },
     async use(folder) {
       if (!path.isAbsolute(folder)) return fail(invalid('Choose a folder on this PC.'));
+      // #2108: Reject before a write probe or an acknowledged, deferred switch.
+      const places = install.places();
+      const roots = [places.localPath, ...otherPrivateRoots(places, install.preferencesPath)];
+      const overlap = sharedFolderProblem(folder, roots);
+      if (overlap) return fail(invalid(overlap));
       const current = status().path;
       if (current === null) return use(folder);
       if (sameFolder(current, folder)) return ok(undefined);

@@ -775,7 +775,6 @@ export function nodeAi(o: AiOptions) {
     if (!fence) return other;
     return fence + (typeof other === 'string' ? other : '');
   }
-
   /** a reply that failed, nothing in it or what its caller cannot use (#1105), is asked again (retry.ts) */
   const complete = async (
     { kind, split: _split, unusable, first, why, ...input }: Ask, keys: string[] = [], replyKind = kind,

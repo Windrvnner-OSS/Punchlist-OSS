@@ -66,6 +66,14 @@ function readSessionFile(file: string): ChatgptSession | undefined {
   }
 }
 
+/** A parser excerpt can include the token. The recovery copy retains the original bytes (#1739). */
+function safeSessionSyntaxError(error: SyntaxError): SyntaxError {
+  if (error.message === 'Unexpected end of JSON input') return error;
+  const location = / at position \d+ \(line \d+ column \d+\)$/.exec(error.message)?.[0];
+  error.message = location ? `JSON syntax error${location}` : 'JSON syntax error (input excerpt withheld)';
+  return error;
+}
+
 function decodeSession(text: string | null): ChatgptSession | undefined {
   if (text === null) return undefined;
   let parsed: unknown;
@@ -73,8 +81,7 @@ function decodeSession(text: string | null): ChatgptSession | undefined {
     parsed = JSON.parse(text);
   } catch (error) {
     expected(error, SyntaxError);
-    // Node's parse error can quote the credential itself.
-    throw Object.assign(error as SyntaxError, { message: 'The saved sign-in contains invalid JSON' });
+    throw chained('The saved sign-in contains invalid JSON', safeSessionSyntaxError(error as SyntaxError));
   }
   if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
     throw new Error('The saved sign-in is not an object');

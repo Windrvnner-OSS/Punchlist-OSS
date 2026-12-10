@@ -6,7 +6,7 @@ import { control } from '../control';
 import type { Backend } from '../backend/compose';
 import { hasTeamRecords } from '../backend/teamFolderFiles';
 
-import { savedFolder } from './folderKeeper';
+import { savedFolder, sharedFolderProblem } from './folderKeeper';
 import { noted, notedUnless } from '../ports/errorNotes';
 /** The folder inside a person's OneDrive that holds the team's shared records. */
 export const SHARED_FOLDER = control.host.sharedFolder;
@@ -44,6 +44,16 @@ export function placesFor(
     sharedPath: savedFolder(localPath),
     suggested: oneDrive ? path.join(oneDrive, SHARED_FOLDER) : null,
   };
+}
+
+/** The install's private folders, including the parents of temporary and staged work. */
+export const otherPrivateRoots = (places: Places, preferencesPath: string) =>
+  [places.workPath, places.libreOfficeProfile, preferencesPath];
+
+export function savedSharedFolderProblem(places: Places, preferencesPath: string): string | null {
+  return places.sharedPath === null ? null : sharedFolderProblem(
+    places.sharedPath, [places.localPath, ...otherPrivateRoots(places, preferencesPath)],
+  );
 }
 
 /** the person's OneDrive folders as Windows names them, the work account's first */

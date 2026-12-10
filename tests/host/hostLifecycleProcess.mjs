@@ -216,11 +216,9 @@ async function caller() {
   const [, , connector, home] = process.argv;
   const channel = messages(process, (message) => process.send(message));
   process.on('message', (message) => channel.receive(message));
-  const { connectOrStart } = await import(pathToFileURL(connector).href);
+  const { connectOrStart, resolveInstall } = await import(pathToFileURL(connector).href);
   const install = {
-    home,
-    platform: process.platform,
-    places: () => ({ sharedPath: process.env.PUNCHLIST_FIXTURE_SHARED, localPath: path.join(home, 'local') }),
+    ...resolveInstall({ appData: home, env: { PUNCHLIST_HOME: home } }),
     soffice: () => process.env.PUNCHLIST_FIXTURE_SOFFICE ?? process.execPath,
   };
   const connected = await connectOrStart(install);

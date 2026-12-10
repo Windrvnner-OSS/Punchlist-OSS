@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, renameSync, rmSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, expect, test, vi } from 'vitest';
@@ -41,6 +41,23 @@ test('a saved folder starts a normal host, and one that cannot be opened starts 
   expect(await launchArgs(install)).toBeNull();
 });
 
+test.each(['chosen elsewhere', 'suggested OneDrive'])('a saved %s folder launches normally', async (location) => {
+  const { home: root } = profile();
+  const home = path.join(root, 'install');
+  const oneDrive = path.join(root, 'OneDrive');
+  mkdirSync(oneDrive);
+  const install = {
+    ...resolveInstall({ appData: root, env: { PUNCHLIST_HOME: home, OneDrive: oneDrive } }),
+    soffice: () => path.join(root, 'soffice'),
+  };
+  const { localPath, suggested } = install.places();
+  expect(suggested).not.toBeNull();
+  const folder = location === 'suggested OneDrive' ? suggested! : path.join(root, 'team');
+  mkdirSync(folder);
+  saveSharedFolder(localPath, folder);
+  expect(await launchArgs(install)).toEqual([home, install.soffice()]);
+});
+
 test('a saved folder that cannot be opened is recorded with the error behind it', async () => {
   const { home, install } = profile();
   const folder = path.join(home, 'shared');
@@ -52,6 +69,22 @@ test('a saved folder that cannot be opened is recorded with the error behind it'
   expect(await launchArgs(install)).toBeNull();
   expect(notes.map((note) => note.what)).toEqual(['working out the host launch arguments']);
   expect(notes[0].text).toContain('ENOENT');
+});
+
+test('a saved overlap refuses launch and reports the selected path and private folder', async () => {
+  const { home, install } = profile();
+  const folder = path.join(home, 'shared');
+  const { localPath } = install.places();
+  mkdirSync(folder);
+  saveSharedFolder(localPath, folder);
+  const occupied = path.join(localPath, 'retargeted');
+  renameSync(folder, occupied);
+  symlinkSync(occupied, folder, 'junction');
+  const notes: ErrorNote[] = [];
+  installErrorNotes((note) => notes.push(note));
+  expect(await launchArgs(install)).toBeNull();
+  expect(notes[0]?.text).toContain(folder);
+  expect(notes[0]?.text).toContain(localPath);
 });
 
 test('no LibreOffice starts nothing', async () => {

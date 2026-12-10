@@ -144,8 +144,8 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - Decision: A Q&A log update first archives the file it replaces and never deletes anything else.
   It preserves the original at a recoverable name until a dated archive is verified and publication is attempted.
   A successful save moves only its own verified redundant aside into the archive's Moved workbooks recovery area,
-  preserving open handles, and retires its own settled publication receipt. A refused save that restores the unchanged workbook creates no
-  dated archive. Failed copies and unused archives are isolated and retained because a peer can still have them open
+  preserving open handles, and retires its own settled publication receipt. A refused save that restores the
+  unchanged workbook creates no dated archive. Failed copies and unused archives are isolated and retained because a peer can still have them open
   (#278).
   A log open elsewhere is retried every `timings.logRetryEvery` (default 30 seconds), up to `limits.logRetries`
   times (default 40, 20 minutes). A retry reports who has it open only when the lock file does.
@@ -585,6 +585,8 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 
 - Decision: Every file the app keeps for itself is replaced whole through one helper (a working file beside it, flushed, moved over it); an export never replaces a file, and where the disk can link, a stop never leaves a half file under the final name (#2040).
 - Decision: Folders the app makes for itself are readable by their owner only (0700, files 0600 on POSIX); the shared team folder keeps default modes (#2040).
+- Decision: A shared folder cannot overlap this PC’s local, preference or working folders, including through links.
+  Startup reports a saved overlap without relocating or deleting files. Exports and Q&A logs stay outside app storage (#2108).
 - Decision: At startup, cleanup removes app working files and staging folders in local scratch locations only when
   their names match the app's pattern and their process is gone. Refusals go to the failure log (#2040).
   Cleanup never removes the shared folder, its contents (including attachment staging), or its ancestors (#2156).
@@ -700,6 +702,7 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   work. Only an unreachable failure lets it open offline (#1739, #450).
 - Decision: The offline host uses the last service name or the PC user, offers no models, permits local work, and
   shows the provider's text in status while retrying. A different service name restores that person's chats (#1739).
+- Decision: A damaged sign-in keeps its original bytes privately and logs the parse error without any input excerpt (#1739).
 - Decision: A saved sign-in is already loaded at offline open. A later sign-in revision change, or a revision that
   could not be read at open, still makes the app read-only until its session loads. A service that lists no models
   counts as an outage (#1739).

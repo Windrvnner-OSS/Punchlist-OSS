@@ -549,6 +549,9 @@ The local Undo journal and its receipt recovery are in `operationJournal.ts`.
   copies come from `makeStagingFolder`, and a data room copy is written under a working name and moved into place
   whole. A working file or staging folder carries the pid of the process that made it, and when the backend starts
   `src/backend/startSweep.ts` removes those whose process is gone from this PC's folders and the temp folder.
+  A shared folder cannot be inside, equal to, or contain a local, preference, or working folder, including through
+  links. Selection and startup refuse the overlap without relocating or deleting files. Exports and Q&A logs stay
+  outside app storage (#2108).
   Startup cleanup never removes the team folder, anything inside it, or an ancestor of it (#2156).
   Staging that can hold the only complete copy of a failed export or Q&A publication is excluded from the sweep.
   A leftover that cannot be removed is written to the failure log.
@@ -910,7 +913,7 @@ A deal's checklist is made up of its own item records, linked to the findings an
   and claims the live name without replacing another writer's file (`src/backend/qaLogFolder.ts`). Once published,
   the save moves its own aside into the archive's Moved workbooks recovery area only if the dated snapshot
   still holds its bytes. The original inode stays there because an already-open handle can still write to it.
-  The next retained-edit read checks these originals alongside the workbooks still beside the live log.
+  Retained-edit reads check every recognized archive for these originals, as well as workbooks beside the live log.
   After a refused publication, if the unchanged workbook is restored, the unused archive is moved out of the dated
   namespace. Failed copies and unused archives remain in recovery because a peer may still be writing through an
   open handle. A peer replacement caught by isolation is restored without replacing another

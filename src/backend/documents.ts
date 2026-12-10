@@ -36,7 +36,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { control } from '../control';
 import { fingerprintStore } from './fingerprintFile';
-import { errorChainText, errorText, failedAs, failedWith, ok, fail, invalid, type Result } from '../domain/result';
+import { errorText, failedAs, failedWith, ok, fail, invalid, type Result } from '../domain/result';
 import type {
   DocumentService, DocumentRef, PageView, IndexTiming, DocListing,
 } from '../ports';
@@ -68,18 +68,19 @@ import { searchMemo } from './searchMemo';
 import { familyDraftRefs, familyListing } from './familyClues';
 import { timesOf, unreadableMark } from './placeTimes';
 import { contentCounts, documentJournal, isGone, placeKey } from './documentJournal';
-import { makePrivateFolder, makeStagingFolder, placeWithoutReplacing } from './temporaryFile.mjs';
+import { makePrivateFolder, makeStagingFolder } from './temporaryFile.mjs';
 import { attachmentNeedsWords, wordsIndexed } from './documentWordCoverage';
 import { roomCache, roomPath, shownFolder, ATTACHED } from './roomPath';
 import { insideRoot, physicalFolderRoot } from './insideRoot';
 import { checkFolderPaths, folderPlacement, isDir } from './folderPlacement';
-import { cleanupPaths, overlapsCleanup } from './cleanupPaths';
+import { documentWorkFiles } from './documentWorkFiles';
+import { attachmentFiles } from './attachmentFiles';
 import { bringFile, type RoomCopyPort, type Tally } from './roomFileCopy';
 import { sameRoomAs, type RoomMatch } from './sameRoom';
 import { evenSample } from './evenSample';
 import { fileProperties, supportsFileProperties, type FileProperties } from './fileProperties';
 import { noted, notedUnless } from '../ports/errorNotes';
-import { expected, whenSettled } from '../domain/errors';
+import { whenSettled } from '../domain/errors';
 
 /**
  * What is kept about a document. `pages` is set for everything shown as pages, and `via` names the converter that made
@@ -230,20 +231,6 @@ const shutIn = (dir: string, failed: { dir: string; code: string }[]) => {
 export { walk, type Listed } from './roomListing';
 export { docIdFor } from '../domain/documentId';
 
-/** Claim the final name without replacing an unregistered attachment. */
-function placeAttachment(staged: string, at: string, bytes: Uint8Array): Result<void> {
-  try {
-    placeWithoutReplacing(staged, at);
-  } catch (error) {
-    expected(error, 'EEXIST');
-    if (!fs.lstatSync(at).isFile() || !fs.readFileSync(at).equals(bytes)) {
-      const message = `A different file already occupies the attachment path ${at}: ${errorChainText(error)}`;
-      return fail({ kind: 'conflict', message });
-    }
-  }
-  return ok(undefined);
-}
-
 /** A call that threw: the Punchlist folder is full or out of reach, with the text of what was thrown (#1646). */
 const folderFailure = (error: unknown) => ((error as { code?: string }).code === 'ENOSPC'
   ? failedAs('storageFull', 'The Punchlist folder is full', error)
@@ -336,20 +323,10 @@ export function nodeDocuments(o: DocumentsOptions) {
   // Sweep indexing files and retained source PDFs left by the previous session.
   const inbox = o.workPath ? path.join(o.workPath, 'in') : null;
   const sourcePdfs = o.workPath ? path.join(o.workPath, 'source-pdfs') : null;
-  const overlapsShared = (candidate: string) => {
-    try {
-      return overlapsCleanup(candidate, cleanupPaths(o.sharedPath));
-    } catch (error) {
-      noted(error, `checking whether document cleanup can remove ${candidate}`);
-      return true;
-    }
-  };
-  const clearWorkDirectory = (directory: string) => {
-    if (!overlapsShared(directory)) fs.rmSync(directory, { recursive: true, force: true });
-  };
-  for (const directory of [inbox, sourcePdfs]) {
-    if (directory) clearWorkDirectory(directory);
-  }
+  const workFiles = documentWorkFiles(o.sharedPath);
+  const attachmentStage = attachmentFiles(o.installId);
+  workFiles.clearDirectory(inbox);
+  workFiles.clearDirectory(sourcePdfs);
   let asked = o.atOnce;
   if (asked === undefined) {
     try {
@@ -1240,9 +1217,7 @@ export function nodeDocuments(o: DocumentsOptions) {
     const tally: Tally = { reading: 0, readFrom: 0, readMs: 0, bytes: 0, brought: 0 };
     const meaningReads: MeaningReads = new Map();
     let listingChanged = false;
-    const dealInbox = inbox ? path.join(inbox, dealId) : null;
-    const dir = dealInbox && !overlapsShared(dealInbox) ? dealInbox : null;
-    if (dir) clearWorkDirectory(dir);
+    const dir = workFiles.clearDirectory(inbox && path.join(inbox, dealId));
     const bring = (i: number) => bringFile(roomCopy, dealId, list[i], dir && path.join(dir, String(i)), tally);
     const coming: ReturnType<typeof bring>[] = [];
     const unreadAt = new Set(deferredPlaces.map(({ folder, f }) => placeKey(folder.path, f.rel)));
@@ -1293,26 +1268,15 @@ export function nodeDocuments(o: DocumentsOptions) {
             }
           }
         } finally {
-          if (local && !overlapsShared(local)) fs.rmSync(local, { force: true });
+          workFiles.removeFile(local);
         }
         folder.indexed++; saveHashes(); (stoppedAt[dealId] ??= {})[folder.path] = { ...folder }; if (read || Date.now() - savedAt >= 250) { saveStopped(); savedAt = Date.now(); } await tick();
       }
     } finally {
       saveStopped();                                                         // however the run ends, where it got to is on disk
       await Promise.allSettled(coming);                                      // anything still on its way arrives before it is cleared
-      if (dir) clearWorkDirectory(dir);
-      if (inbox && !overlapsShared(inbox)) {
-        try {
-          fs.rmdirSync(inbox);
-        } catch (error) {
-          notedUnless(
-            error,
-            'removing the inbox folder',
-            'ENOENT',
-            'ENOTEMPTY',
-          ); /* another deal is being indexed, or it was never made */
-        }
-      }
+      workFiles.clearDirectory(dir);
+      workFiles.removeInbox(inbox);
     }
     saveHashes(true);
     for (const { folder, files, shut } of found) {
@@ -1525,7 +1489,7 @@ export function nodeDocuments(o: DocumentsOptions) {
   ): Promise<Result<void>> {
     const { docId, name, rel } = doc;
     const at = path.join(attachments, rel);
-    const { staged, remove } = await stageVerifiedBytes(path.dirname(at), at, bytes, o.installId);
+    const { staged, place, remove } = await attachmentStage.stage(at, bytes);
     const writes: Parameters<WordSink['add']>[] = [];
     const index: WordSink | undefined = o.index && { add: (...args) => { writes.push(args); } };
     try {
@@ -1544,7 +1508,7 @@ export function nodeDocuments(o: DocumentsOptions) {
       const record = { ...doc, ...fileReadingFields({ ...read, properties }) };
       const loaded = await loadAttachment([wantedAt(dealId, record, () => staged)], name);
       if (!loaded.ok) return loaded;
-      const placed = placeAttachment(staged, at, bytes);
+      const placed = place();
       if (!placed.ok) return placed;
       // A journal refusal can be retried against these exact bytes.
       say(dealId, record);

@@ -19,7 +19,7 @@ import { whenSettled } from '../domain/errors';
 
 export type StoreServices = Omit<Services, 'local'>;
 
-export function hostServices(backend: Backend): StoreServices {
+export function hostServices(backend: Backend, storageRoots: readonly string[] = []): StoreServices {
   return {
     repo: backend.repo,
     ai: backend.ai,
@@ -30,8 +30,8 @@ export function hostServices(backend: Backend): StoreServices {
     session: backend.session,
     conversations: backend.conversations,
     fs: {
-      checkPath: checkExportPath,
-      writePath: writeFileAtPath,
+      checkPath: (path) => checkExportPath(path, storageRoots),
+      writePath: (path, bytes) => writeFileAtPath(path, bytes, storageRoots),
     },
     clock: systemClock,
     ids: ulidIds,

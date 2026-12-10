@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { processTimeout } from '../deadlines';
 import { replaceFile } from '../../src/backend/temporaryFile.mjs';
 import { fileSession } from '../../src/host/chatgptSession';
+import { installErrorNotes, type ErrorNote } from '../../src/ports/errorNotes';
 import { errorChainText } from '../../src/domain/result';
 import { chatgptSignIn } from '../../src/host/chatgptSignIn';
 import { ISSUED, ISSUER, memoryStore, standIn, tokenReply } from './chatgptStandIn';
@@ -143,6 +144,47 @@ describe('file session', () => {
       read.mockRestore();
     }
     expect(fileSession(file()).read()).toEqual(session);
+  });
+
+  it('logs the original syntax error without changing it', () => {
+    const content = '{"hostId":';
+    fs.mkdirSync(path.dirname(file()));
+    fs.writeFileSync(file(), content);
+    const original = new SyntaxError('Unexpected end of JSON input');
+    const parse = JSON.parse;
+    const spy = vi.spyOn(JSON, 'parse').mockImplementation((text, reviver) => {
+      if (text === content) throw original;
+      return parse(text, reviver);
+    });
+    const notes: ErrorNote[] = [];
+    installErrorNotes((note) => notes.push(note));
+    try {
+      expect(fileSession(file()).read()).toBeUndefined();
+      expect.soft(notes.map(({ text }) => text).join('\n')).toContain('Unexpected end of JSON input');
+      expect(original.message).toBe('Unexpected end of JSON input');
+    } finally {
+      installErrorNotes(undefined);
+      spy.mockRestore();
+    }
+  });
+
+  it('backs up malformed sign-in bytes without printing credential excerpts in the recovery note', () => {
+    const content = '{"hostId":"local","refreshToken":SYNTHETIC_CREDENTIAL}';
+    fs.mkdirSync(path.dirname(file()));
+    fs.writeFileSync(file(), content);
+    const notes: ErrorNote[] = [];
+    installErrorNotes((note) => notes.push(note));
+    try {
+      expect(fileSession(file()).read()).toBeUndefined();
+      const logged = notes.map(({ text }) => text).join('\n');
+      expect(logged).toContain('invalid JSON');
+      expect(logged).not.toContain('SYNTHETIC');
+      const directory = path.dirname(file());
+      const copies = fs.readdirSync(directory).filter((name) => name !== path.basename(file()));
+      expect(copies.some((name) => fs.readFileSync(path.join(directory, name), 'utf8') === content)).toBe(true);
+    } finally {
+      installErrorNotes(undefined);
+    }
   });
 
   it('keeps only the three session fields', () => {
