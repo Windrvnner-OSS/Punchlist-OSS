@@ -1,12 +1,14 @@
 // @vitest-environment node
 // Check everything is an action: it runs through the one catalog and returns the check's summary as data (#1624).
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { render } from '../../src/cli/output';
 import { CATALOG } from '../fixtures/catalogEntries';
 import { CheckEverything, CHECK_RUNNING } from '../../src/app/actions/checkEverything';
 import { CreateFinding } from '../../src/app/commands/findings';
 import { ImportQuestions } from '../../src/app/commands/importQuestions';
 import { CreateDeal } from '../../src/app/commands/deals';
 import { Store } from '../../src/app/store';
+import { showCheckSummary } from '../../src/app/checking';
 import { MemoryLocal } from '../adapters/local';
 import { csvCodec } from '../../src/adapters/spreadsheet';
 import { mockAi, mockDocuments, mockSession, mockFirstPass, type MockOptions } from '../adapters/mocks';
@@ -88,6 +90,21 @@ const SUMMARY: CheckSummary = {
   offerDeep: false,
 };
 
+const UNREAD_PATHS = [
+  'Room/Reports',
+  'Room/Reports 1',
+  'Room/Reports 10',
+  'Room/Reports 100',
+  'Room/Reports 101',
+  'Room/Reports 102',
+  'Annex/Reports 102',
+];
+const UNREAD_FOLDERS = UNREAD_PATHS.map((path, index) => ({
+  id: `folder-${index + 1}`,
+  path: `/saved/deal/${path}`,
+}));
+const UNREAD_SUMMARY = UNREAD_FOLDERS.map((entry, index) => ({ ...entry, noticePath: UNREAD_PATHS[index] }));
+
 /**
  * A stand-in check that counts what the deal holds: the rows of its checklist and its open findings. It does not read
  * the 2,000 questions (a check of everything works from the checklist and the findings); the deal holds them
@@ -120,6 +137,46 @@ describe('the check everything action', () => {
     const found = CATALOG.find((entry) => entry.name === 'CheckEverything');
     expect(found).toBe(CheckEverything);
     expect(found).toMatchObject({ kind: 'action', confirms: false });
+  });
+
+  it('returns exact unread folder paths and IDs from the check without a second store read', async () => {
+    const made = make();
+    await made.store.boot();
+    await made.store.dispatch(CreateDeal, { name: 'Data room check', folders: [] });
+    const dealId = Object.values(made.store.get().deals)[0].id;
+    const get = vi.spyOn(made.store, 'get');
+    made.store.services.ai.checkAll = async () => {
+      get.mockClear();
+      return { ok: true, value: { ...SUMMARY, at: null, unread: UNREAD_SUMMARY } };
+    };
+
+    const result = await CheckEverything.run(made.store, { dealId });
+
+    expect(get).not.toHaveBeenCalled();
+    expect(result.ok && result.value).toMatchObject({
+      at: null,
+      unread: UNREAD_PATHS,
+      unreadFolders: UNREAD_FOLDERS,
+    });
+    if (!result.ok) throw new Error('Expected check success', { cause: result.error });
+    const outcome = { ok: true, value: { kind: 'action', data: result.value } } as const;
+    for (const format of ['text', 'json'] as const) {
+      const rendered = render('check', null, outcome, format);
+      const body = JSON.parse(rendered.text);
+      const data = format === 'json' ? body.data : body;
+      expect(data.unreadFolders).toEqual(UNREAD_FOLDERS);
+    }
+  });
+
+  it('keeps the unread folder progress notice compact', () => {
+    const { store } = make();
+    showCheckSummary(store, { ...SUMMARY, at: null, unread: UNREAD_SUMMARY });
+
+    expect(store.get().ui.toasts.at(-1)).toMatchObject({
+      text: 'Not complete · 7 folders could not be opened',
+      more: expect.stringContaining('Room/Reports 101 and 2 more could not be opened'),
+    });
+    expect(store.get().ui.toasts.at(-1)?.more).not.toContain('/saved/deal/');
   });
 
   it('returns the summary as data for a deal with 2,000 questions, a checklist and 150 more findings', async () => {
