@@ -2,7 +2,8 @@ import type { Batch } from './agentBatches';
 import { causeOf } from './aiFailure';
 import { sourceKey } from './presence';
 /** #417: Keep the original tagged upload failure under the document's deal-scoped identity. */
-export type SourceLoss = { kind: 'upload'; name: string; reason: unknown };
+type UploadLoss = { kind: 'upload'; name: string; reason: unknown };
+export type SourceLoss = UploadLoss | { kind: 'live'; reason: string };
 type ComparisonLink = { name: string; clean: string };
 const comparisonLinks = Symbol('comparison upload links');
 const oversizedUnits = Symbol('oversized comparison units');
@@ -62,13 +63,19 @@ export function oversizedNotices(
   return [...new Set([...keys].flatMap((key) => [...refused.get(key) ?? []]))].map(causeOf);
 }
 
-export function recordUploadLoss(ledger: SourceLossLedger, key: string, loss: SourceLoss): void {
+export function recordUploadLoss(ledger: SourceLossLedger, key: string, loss: UploadLoss): void {
   const previous = ledger.get(key) ?? [];
   ledger.set(key, [...previous, loss]);
 }
 
+export function recordLiveLoss(ledger: SourceLossLedger, key: string, reason: string): void {
+  const previous = ledger.get(key) ?? [];
+  if (previous.some((loss) => loss.kind === 'live' && loss.reason === reason)) return;
+  ledger.set(key, [...previous, { kind: 'live', reason }]);
+}
+
 export type ExcludedSources = {
-  get(key: string): readonly SourceLoss[] | undefined;
+  get(key: string): readonly UploadLoss[] | undefined;
   has(key: string): boolean;
   keys(): Iterable<string>;
   including(keys: string[]): ExcludedSources;
@@ -76,10 +83,14 @@ export type ExcludedSources = {
 
 export function excludedSources(ledger: SourceLossLedger, keys: string[]): ExcludedSources {
   const selected = new Set(keys);
+  const get = (key: string) => {
+    const uploads = selected.has(key) ? ledger.get(key)?.filter((loss) => loss.kind === 'upload') : undefined;
+    return uploads?.length ? uploads : undefined;
+  };
   return {
-    get: (key) => selected.has(key) ? ledger.get(key) : undefined,
-    has: (key) => selected.has(key) && ledger.has(key),
-    keys: () => [...selected].filter((key) => ledger.has(key)),
+    get,
+    has: (key) => !!get(key),
+    keys: () => [...selected].filter(get),
     including: (more) => excludedSources(ledger, [...selected, ...more]),
   };
 }
@@ -95,6 +106,6 @@ export function uploadNotices(losses: SourceLossLedger | undefined, dealId: stri
   });
 }
 
-export function uploadNotice({ name, reason }: SourceLoss): string {
-  return `${name}: ${causeOf(reason)}`;
+export function uploadNotice(loss: SourceLoss): string {
+  return loss.kind === 'live' ? loss.reason : `${loss.name}: ${causeOf(loss.reason)}`;
 }

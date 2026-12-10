@@ -779,8 +779,9 @@ the documents it was settled on when they can be sent. The fast model reads name
 documents, including for an item with no baseline. An item's evidence has no per-target cap. Each checklist read
 call carries at most `limits.docsPerCall` documents. Items with identical chunks share calls, and the item's
 replies are combined in code.
-If a document drops out of reach while sending a group, items with all their own documents are checked
-separately. Held items name only their unavailable documents, or the group's when no per-item list exists (#464).
+If a document drops out of reach while sending a group, checklist dispatch records the exact reason for the
+items that chose it. It rebuilds the shared request from the surviving evidence and confirms those documents
+again before sending. Items that lost all their evidence are left out of the resend (#417).
 The check agent can search for items with no baseline or whose settled documents cannot be sent.
 A look is a `looked` line in the round (`rounds.ts`) with the documents it cited or was sent directly, so any PC
 can settle a flagged item from the log alone. The round plan starts

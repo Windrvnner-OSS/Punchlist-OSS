@@ -2,7 +2,7 @@
 import { expect, it } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
-import { dispatchSingleChecklistRow } from '../../src/backend/checklistDispatch';
+import { dispatchChecklistRows, dispatchSingleChecklistRow } from '../../src/backend/checklistDispatch';
 import { uploadNotices, type SourceLossLedger } from '../../src/backend/checklistLosses';
 import { causeOf } from '../../src/backend/aiFailure';
 import { checklistRun } from '../../src/backend/checklistRunState';
@@ -422,4 +422,37 @@ it('reports the exact upload loss to narrow and wide owners without an empty evi
   } finally {
     await ai.close();
   }
+});
+
+it('resends surviving owners together when a chosen file vanishes before dispatch', async () => {
+  const { docs, records, prepare } = listedChecklistRoom(['Shared.pdf', 'Named.pdf', 'Candidate.pdf', 'Other.pdf']);
+  const [lost, named, candidate, incidental] = records.map(({ docId }) => docId);
+  const items = ['named', 'candidate', 'all-lost', 'incidental-only'].map((id) => ({ id, text: id }));
+  const planned = new Map(items.map((item, index) => [
+    item.id, new Set([[lost, named], [lost, candidate], [lost], [incidental]][index]),
+  ]));
+  const { files, listing: prompt, preparation, got } = await prepare();
+  const ledger: SourceLossLedger = new Map();
+  const trace: (readonly string[])[] = [];
+  const reason = 'Shared.pdf: The file is only on another PC.';
+  const confirm: typeof docs.confirmPresent = async (_dealId, ids) => {
+    trace.push(ids);
+    return { present: ids.filter((id) => id !== lost), missing: ids.includes(lost) ? [{ docId: lost, reason }] : [] };
+  };
+  const calls: string[][] = [];
+  await dispatchChecklistRows({
+    items, planned, preparation, ledger, using: got,
+    ask: async (rows, using) => {
+      const sent = await confirmPrepared({ files, prompt, preparation }, confirm, () => {});
+      expect(sent.prompt).not.toContain('Shared.pdf');
+      expect(sent.files).toHaveLength(3);
+      calls.push(rows.map(({ id }) => id), using.map(({ rec }) => rec.docId));
+      return new Map();
+    },
+  });
+  expect(calls).toEqual([['named', 'candidate', 'incidental-only'], [named, candidate, incidental]]);
+  expect(trace).toEqual([[lost, named, candidate, incidental], [named, candidate, incidental]]);
+  for (const row of items.slice(0, 3)) expect(uploadNotices(ledger, 'd1', planned.get(row.id)!)).toEqual([reason]);
+  expect(uploadNotices(ledger, 'd1', planned.get('incidental-only')!)).toEqual([]);
+  expect(preparation.excluded?.has(sourceKey('d1', lost))).toBeFalsy();
 });

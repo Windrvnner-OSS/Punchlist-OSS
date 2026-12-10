@@ -63,6 +63,7 @@ export type Preparation = {
   listing: string;
   parts: ListingPart[];
   missing: Map<string, string>;
+  checklistMissing?: ReadonlyMap<string, string>;
   required?: ReadonlySet<string>;
   isolateOnMissing?: ReadonlySet<string>;
   excluded?: ExcludedSources;
@@ -205,8 +206,10 @@ async function confirmPreparation(
   };
   const keyOf = ({ dealId, rec }: SourceRef) => sourceKey(dealId, rec.docId);
   const eligible = (doc: SourceRef) => !prepared.excluded?.has(keyOf(doc));
-  const checked = await presentSources(confirm, prepared.sources.filter(eligible), reject);
+  const checked = await presentSources(confirm, prepared.sources.filter((doc) =>
+    eligible(doc) && !prepared.checklistMissing?.has(keyOf(doc))), reject);
   const liveLost = [...prepared.missing.keys()];
+  for (const [key, reason] of prepared.checklistMissing ?? []) prepared.missing.set(key, reason);
   const confirmed = checked.filter(eligible);
   const present = new Set(confirmed.map(keyOf));
   const attached = new Set(confirmed.filter(({ file }) => file !== undefined).map(keyOf));

@@ -174,8 +174,8 @@ import {
   checklistRun, checklistRefusal, requireRunningChecklist, isChecklistRefusal, type ChecklistRunStop,
   checklistLossesForContext,
 } from './checklistRunState';
-import { oversizedNotices, uploadNotices } from './checklistLosses';
-import { dispatchSingleChecklistRow } from './checklistDispatch';
+import { oversizedNotices, uploadNotices, type SourceLossLedger } from './checklistLosses';
+import { dispatchChecklistRows } from './checklistDispatch';
 import { createListedSend } from './listedSend';
 import type {
   DealDoc, FittedAnswer, FolderFound, Looked, Unusable,
@@ -2624,7 +2624,8 @@ export function nodeAi(o: AiOptions) {
   /** `check`, listing fewer tracked changes while a refusal as too long can be met that way (#1381) */
   const checkHandful = (
     items: ChecklistItem[], sent: Sent[], options: Omit<CheckHow, 'share'>,
-  ) => withFewerChanges((share) => check(items, sent, { ...options, share }));
+    planned: ReadonlyMap<string, ReadonlySet<string>>, ledger: SourceLossLedger,
+  ) => withFewerChanges((share) => check(items, sent, { ...options, share }, planned, ledger));
   /** Keep complete rows from a cut so the caller can ask for the rest in smaller parts. */
   async function askChecklistRows(asked: Ask, fix: boolean) {
     const why: Why = {};
@@ -2650,37 +2651,42 @@ export function nodeAi(o: AiOptions) {
    */
   async function check(
     items: ChecklistItem[], sent: Sent[], how: CheckHow,
+    planned: ReadonlyMap<string, ReadonlySet<string>>, ledger: SourceLossLedger,
   ): Promise<Checked> {
     const { model, share, quick, redo, fix, shared, scope, cacheDocuments, earlier, earlierSent, explicit } = how;
     const { files, preparation, listing, got, listedHandles } = await sendForDeals(sent, false, share, model);
     const held = heldChecklistSources(items, sent, got, preparation, !!explicit);
     if (held) return held;
     if (!got.length) return null;
-    if (explicit && items.length !== 1) requirePreparedEvidence(preparation, new Set(got.map(({ rec }) => rec.docId)));
     const present = () => got.filter(({ dealId, rec }) => preparedPresent(preparation, dealId, rec.docId));
     const carried = carryChecklistSources(items, earlier, earlierSent);
     extendPreparation(preparation, [...carried.values()].flat(), []);
     const earlierFor = (id: string) => (carried.get(id) ?? []).filter(({ dealId, rec }) =>
       preparedPresent(preparation, dealId, rec.docId));
-    const unusable = checkUnusable(items, present, earlierFor, () =>
-      preparedHandles(listedHandles, preparation, (doc) => docHandle(doc, false)), where);
-    const asked: Ask = {
-      kind: quick ? 'glance' : 'check', split: true, model, system: RULES, files, preparation,
-      prompt: checkPrompt(listing, items, quick, redo, scope?.rule, earlier), unusable, ...(shared ? { shared } : {}),
-      ...(cacheDocuments ? { cacheDocuments } : {}),
-    };
-    const dispatch = () => askChecklistRows(asked, fix && !redo);
-    const answer = await (items.length === 1 ? dispatchSingleChecklistRow(preparation, sent, dispatch) : dispatch());
-    const dispatched = present();
-    const carriedAtDispatch = new Map(items.map(({ id }) => [id, earlierFor(id)]));
-    const survived = await survivingChecklistSources(
-      checklistSources(dispatched, [...carriedAtDispatch.values()].flat()), preparation);
-    const current = dispatched.filter((doc) => survived.includes(doc));
-    const blocked = heldChecklistSources(items, sent, current, preparation, !!explicit);
-    if (blocked) return blocked;
-    const sourcesFor = (id: string) =>
-      checklistSources(current, (carriedAtDispatch.get(id) ?? []).filter((doc) => survived.includes(doc)));
-    return checkRowsAgainstSources(items, current, sourcesFor, { model, quick, scope, fix, unusable, ...answer });
+    return dispatchChecklistRows({ items, planned, carried, preparation, ledger, using: got,
+      ask: async (items, using) => {
+        const unusable = checkUnusable(items, present, earlierFor, () =>
+          preparedHandles(listedHandles, preparation, (doc) => docHandle(doc, false)), where);
+        const asked: Ask = {
+          kind: quick ? 'glance' : 'check', split: true, model, system: RULES, files, preparation,
+          prompt: checkPrompt(listing, items, quick, redo, scope?.rule, earlier), unusable,
+          ...(shared ? { shared } : {}),
+          ...(cacheDocuments ? { cacheDocuments } : {}),
+        };
+        const answer = await askChecklistRows(asked, fix && !redo);
+        if (codeOf(answer.error) === SOURCE_GONE) throw answer.error;
+        const dispatched = present();
+        const carriedAtDispatch = new Map(items.map(({ id }) => [id, earlierFor(id)]));
+        const survived = await survivingChecklistSources(
+          checklistSources(dispatched, [...carriedAtDispatch.values()].flat()), preparation);
+        const current = dispatched.filter((doc) => survived.includes(doc));
+        const blocked = heldChecklistSources(items, [...using], current, preparation, !!explicit);
+        if (blocked) return blocked;
+        const sourcesFor = (id: string) =>
+          checklistSources(current, (carriedAtDispatch.get(id) ?? []).filter((doc) => survived.includes(doc)));
+        return checkRowsAgainstSources(items, current, sourcesFor, { model, quick, scope, fix, unusable, ...answer });
+      },
+    });
   }
 
   function survivingChecklistSources(present: Sent[], preparation: Preparation) {
@@ -4053,7 +4059,7 @@ export function nodeAi(o: AiOptions) {
         checkHandful(part, sentOf(dealId, using), {
           model, quick, redo, fix, shared, scope, cacheDocuments: part.length < items.length,
           earlier, earlierSent, explicit: !!options.own,
-        });
+        }, planned, sourceLosses());
       const remember = (part: ChecklistItem[], seen: NonNullable<Checked>) => {
         rememberChecklistRead({
           items: part, seen, track, planned, readFor, earlier: earlierSent, named,
