@@ -100,9 +100,9 @@ export function failureParts(error: Failure): { message: string; cause?: string 
   return { message: error.message, ...(cause === undefined ? {} : { cause }) };
 }
 
-/** #2039: Reasons may quote refused IDs even without a reply. Keep nested driver data that is not error text. */
+/** #2039: A refused reply's `reason` (on an Error, or beside its `reply`) may quote refused IDs; a plain driver record's `reason` is error text. */
 function omitDiagnosticField(root: object, owner: object, key: string, entry: unknown): boolean {
-  if (key === 'reason') return true;
+  if (key === 'reason') return owner instanceof Error || typeof (owner as { reply?: unknown }).reply === 'string';
   if (key === 'cause') return owner === root;
   if (key !== 'reply' && key !== 'stack') return false;
   return owner === root || owner instanceof Error || typeof entry === 'string';
