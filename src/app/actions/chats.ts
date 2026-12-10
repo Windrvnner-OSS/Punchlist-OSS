@@ -60,11 +60,12 @@ export function chatSuggestions(state: State, key: string) {
 async function chatHistory(store: Store, key: string, person: string | undefined, restore?: string, replace?: string) {
   const port = store.services.conversations;
   if (!port?.history) return fail(rejected('Conversation version history is unavailable'));
-  const history = await port.history(key);
+  const history = await port.history(key, !port.loadSnapshot);
   if (!history.ok) return history;
   if (!samePerson(store.get().user?.name, person)) return fail(signedOut('Sign-in changed. Run login.'));
   if (!restore) return history;
   if (store.readOnly()) return fail(signedOut('Sign in to restore a conversation version. Run login.'));
+  if (restore === replace) return fail(rejected('--restore and --replace must name different versions'));
   const source = history.value.find(({ event }) => conversationVersion(event) === restore);
   const target = history.value.find(({ event }) => conversationVersion(event) === replace);
   if (!source || !target || source.message.id !== target.message.id || source.message.role !== target.message.role) {
@@ -73,12 +74,13 @@ async function chatHistory(store: Store, key: string, person: string | undefined
   const saved = await store.saveConversationReply(key, { ...source.message, replaces: target.event }, person);
   if (!saved.ok) return saved;
   const loaded = await store.loadConversations();
-  return loaded.ok ? port.history(key) : loaded;
+  return loaded.ok ? port.history(key, !port.loadSnapshot) : loaded;
 }
 
 function conversationNotice(store: Store) {
   const delivery = store.services.conversations?.delivery?.();
   if (!delivery) return {};
+  if (delivery.causes?.length) return { delivery, notice: HISTORY_ARRIVING };
   if (delivery.pending.length) return { delivery, notice: CHECKING_DELIVERY };
   if (delivery.incomplete) return { delivery, notice: HISTORY_ARRIVING };
   return {};
@@ -132,7 +134,18 @@ async function listChatRows(
     if (!ready.ok) return ready;
   }
   if (!samePerson(store.get().user?.name, person)) return fail(signedOut('Sign-in changed. Run login.'));
-  return ok(paged(chatRows(store.get(), { dealId, allDeals, text }), page));
+  return ok({ ...paged(chatRows(store.get(), { dealId, allDeals, text }), page), ...conversationNotice(store) });
+}
+
+async function resolveAndReadChat(store: Store, dealId: string | undefined, chat: string,
+  person: string | undefined, options: ChatOptions,
+) {
+  const key = resolveChat(store.get(), dealId ? { dealId } : 'home', chat);
+  if (key.ok) return readChat(store, key.value, person, options);
+  const delivery = store.services.conversations?.delivery?.();
+  if (!delivery?.incomplete) return key;
+  const cause = delivery.causes?.join('\n');
+  return fail({ kind: 'unreachable', message: HISTORY_ARRIVING, ...(cause ? { cause } : {}) });
 }
 
 export const Chats = defineAction({
@@ -158,14 +171,15 @@ export const Chats = defineAction({
     const person = store.get().user?.name;
     const restored = await store.conversationsRestored();
     if (!restored.ok) return restored;
+    if (store.services.conversations?.delivery) {
+      const loaded = await store.loadConversations();
+      if (!loaded.ok) return loaded;
+    }
     if (!samePerson(store.get().user?.name, person)) return fail(signedOut('Sign-in changed. Run login.'));
     const resolved = deal === undefined ? undefined : resolveDeal(store, deal);
     if (resolved && !resolved.ok) return resolved;
     const dealId = resolved?.value.id;
-    if (chat) {
-      const key = resolveChat(store.get(), dealId ? { dealId } : 'home', chat);
-      return key.ok ? readChat(store, key.value, person, input) : key;
-    }
+    if (chat) return resolveAndReadChat(store, dealId, chat, person, input);
     return listChatRows(store, person, { dealId, allDeals: allDeals ?? false, text }, page);
   },
 });
