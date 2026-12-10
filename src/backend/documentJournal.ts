@@ -5,7 +5,7 @@ import type { Folder } from './logRepository';
 import { appendOwn, dealFiles, healOwn, wholeLines } from './ownFile';
 import { copyPlace, takeDescription, takeSend, takeTimes } from './placeTimes';
 import { ULID } from '../domain/model';
-import { expected } from '../domain/errors';
+import { noted } from '../ports/errorNotes';
 import { punchlistJournal } from './punchlistFolderFault';
 
 interface SightedPlace extends DocPlace {
@@ -168,14 +168,29 @@ function readLines(shared: Pick<Folder, 'read'>, names: string[]): DocLine[] {
   // A line in a file and in its sync conflict copy counts once.
   const seen = new Set<string>();
   for (const name of names) {
-    for (const raw of wholeLines(shared.read(name) ?? '', 0, seen)) {
-      try {
-        const line = JSON.parse(raw) as DocLine;
-        if (line?.v === 1 && typeof line.docId === 'string' && typeof line.at === 'string') lines.push(line);
-      } catch (error) { expected(error, SyntaxError); /* a damaged line is left out */ }
+    for (const raw of wholeLines(shared.read(name) ?? '')) {
+      const line = readLine(raw, name);
+      if (line && !seen.has(raw)) {
+        seen.add(raw);
+        lines.push(line);
+      }
     }
   }
   return lines.sort(compareLines);
+}
+
+/** Leave rejected observations in their original journal, with the decoder's cause in the failure log. */
+function readLine(raw: string, name: string): DocLine | undefined {
+  try {
+    const line = JSON.parse(raw) as DocLine;
+    if (line?.v !== 1) throw new Error(`Unsupported document journal version: ${line?.v}`);
+    if (typeof line.docId !== 'string') throw new Error('The document observation has no text docId');
+    if (typeof line.at !== 'string') throw new Error('The document observation has no text at field');
+    return line;
+  } catch (error) {
+    noted(error, `reading a document observation in ${name}`);
+    return undefined;
+  }
 }
 
 function replay(shared: Pick<Folder, 'read'>, files: string[], sizes: Map<string, number>): Journal {

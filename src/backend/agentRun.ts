@@ -15,11 +15,13 @@ import { batchesOf, sameDoc } from './agentBatches';
 import { asData } from './documentData';
 import { isObject, readJson } from './lenient';
 import { familyNoteFor } from './agentTree';
-import type { TreeKit } from './agentTreeKit';
+import { familyCandidates, type TreeKit } from './agentTreeKit';
 import {
-  documentListingPart, extendPreparation, familyPresencePart, preparedHandles, sourceKey, type Preparation,
+  documentListingPart, extendPreparation, type familyPresencePart, preparedHandles, sourceKey, type Preparation,
 } from './presentSources';
 import { RunLedger, type Entry } from './agentLedger';
+import { fitCountedEntries } from './countedPresentation';
+import { noun } from './agentPrompts';
 import type { Family } from './families';
 
 type DealDocRef = { dealId: string; rec: { docId: string } };
@@ -216,26 +218,29 @@ export class AgentRun {
 
   /** Put the complete set of authorized clues for each represented family in the tool result (#1805). */
   familyBlocks(docs: Iterable<DealDocRef>, room = Infinity): string {
-    const shown = new Set<Family>();
-    const blocks: string[] = [];
-    for (const { dealId, rec } of docs) {
-      const tree = this.treeFor(dealId);
-      const family = tree?.docsById.get(rec.docId)?.family?.details;
-      if (!tree || !family || shown.has(family)) continue;
-      shown.add(family);
-      const handle = (docId: string) => this.idOf({ dealId, rec: { docId } });
-      const prepared = familyPresencePart(dealId, family, tree.clueRecords, handle, tree.attachedRoom);
-      const block = `\n${prepared.part.text}`;
-      if (block.length > room) continue;
-      room -= block.length;
-      blocks.push(block);
+    const fitted = this.fitFamilyBlocks(docs, room);
+    fitted.keep();
+    return fitted.text;
+  }
+
+  fitFamilyBlocks(docs: Iterable<DealDocRef>, room: number) {
+    const candidates = familyCandidates(docs, (dealId) => this.treeFor(dealId), (doc) => this.idOf(doc));
+    const { shown, omitted } = fitCountedEntries(candidates, room, ({ block }) => block.length,
+      (count) => `\n${count} more ${noun(count, 'family', 'families')} not shown.`);
+    return {
+      text: shown.map(({ block }) => block).join('') + omitted,
+      keep: () => this.keepFamilies(shown),
+    };
+  }
+
+  private keepFamilies(shown: ReturnType<typeof familyCandidates>) {
+    for (const { prepared, family, tree, handle } of shown) {
       this.familyParts.set(prepared.part.text, prepared);
       this.shownFamilies.add(family);
       for (const draft of family.drafts) {
         if (tree.docsById.has(draft.docId)) this.formattedHandles.add(handle(draft.docId));
       }
     }
-    return blocks.join('');
   }
 
   /** Keep the source identities of earlier opens and family clues carried into a turn. */

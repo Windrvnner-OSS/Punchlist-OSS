@@ -71,3 +71,20 @@ it('keeps all existing citation lines and the retry path when counting overflow 
   expect(fitted.found.over).toEqual([]);
   expect(fitted.names).toBe(names);
 });
+
+it('The family omission notice shares the folder result budget', () => {
+  const docs = Array.from({ length: 240 }, (_, index) => ({
+    dealId: 'd1', rec: doc(index + 10, `Lease consent ${index}.pdf`),
+  }));
+  const findings = docs.map((sent) => ({
+    full: `Reviewed ${sent.rec.name} for the signed consent. The date is recorded on p. 2.`,
+    short: `Relevant passage in ${sent.rec.name}, p. 2.`,
+    cited: [sent],
+  }));
+  const budget = findings.reduce((total, finding) => total + finding.short.length + 1, 0);
+  const familyNotice = '\n240 more families not shown.';
+  const fitted = fitFolderPresentation(findings, [], { ...listing, before: new Set(docs) }, budget,
+    () => ({ text: familyNotice, keep() {} }));
+  expect(fitted.families).toBe(familyNotice);
+  expect(fitted.found.used + fitted.families.length).toBeLessThanOrEqual(budget);
+});

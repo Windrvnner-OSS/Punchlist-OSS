@@ -4,6 +4,7 @@ import { checkPassageCitations, completePassages } from './quoteCheck';
 import { withoutAbsentMarkers } from '../domain/cite';
 import { control } from '../control';
 import { PARAGRAPH_SEAM, prose } from './lenient';
+import { fitCountedEntries } from './countedPresentation';
 import { fitFolderPresentation, type FolderFinding } from './agentFolderResult';
 import { cites, dealDocKey, foundAt, withPlaces, type AgentRun } from './agentRun';
 import { asData } from './documentData';
@@ -301,20 +302,24 @@ export class FolderPass {
     const findings = this.findings;
     const paths = [...missing.values()].map((doc) => this.run.retryPath(doc));
     const listing = { before: this.before, line: (doc: Sent) => this.run.docLine(doc, true) };
+    const reasons = this.notReadReasons(missing, failures);
+    const reserve = reasonsFloor(reasons);
     const { names, families, found } = fitFolderPresentation(
-      findings, paths, listing, room, (docs, spare) => this.run.familyBlocks(docs, spare),
+      findings, paths, listing, room - reserve, (docs, spare) => this.run.fitFamilyBlocks(docs, spare),
     );
     this.run.noteExcerptHandles(found.lines.join('\n'));
     for (const doc of found.over.flat()) if (!found.shown.has(doc)) this.run.quiet.add(doc);
+    const details = fitReasons(reasons, room - names.length - families.length - found.used);
+    const passages = found.lines.map((x) => `\n${x}`).join('');
+    return `${said}${passages}${notes}${names}${details}${families}`;
+  }
+
+  private notReadReasons(missing: ReadonlyMap<string, DealDoc>, failures: string[]): string[] {
     const omitted = [...missing.keys()].flatMap((key) => {
       const reason = this.omissions.get(key);
       return reason && !failures.some((failure) => failure.includes(reason)) ? [reason] : [];
     });
-    failures.push(...omitted);
-    const reasons = failures.length ? `\nNot read: ${failures.join('; ')}.` : '';
-    const details = reasons.length <= room - names.length - families.length - found.used ? reasons : '';
-    const passages = found.lines.map((x) => `\n${x}`).join('');
-    return `${said}${passages}${notes}${names}${details}${families}`;
+    return [...failures, ...omitted];
   }
 
   /** Only batches that resolved their attachments know which files were unavailable. */
@@ -326,6 +331,22 @@ export class FolderPass {
     return new Map(unavailable.map((doc) => [dealDocKey(doc), doc]));
   }
 
+}
+
+const reasonsHeading = '\nNot read: ';
+const reasonsNotice = (count: number) => `\n${count} more ${noun(count, 'reason')} not shown.`;
+const fullReasons = (reasons: string[]) => reasons.length ? `${reasonsHeading}${reasons.join('; ')}.` : '';
+
+function reasonsFloor(reasons: string[]): number {
+  return reasons.length ? Math.min(fullReasons(reasons).length, reasonsNotice(reasons.length).length) : 0;
+}
+
+function fitReasons(reasons: string[], room: number): string {
+  const full = fullReasons(reasons);
+  if (full.length <= room) return full;
+  const { shown, omitted } = fitCountedEntries(reasons, room - reasonsHeading.length + 1,
+    (reason) => reason.length + 2, reasonsNotice);
+  return fullReasons(shown) + omitted;
 }
 
 /** why a part is not read: the service's refusal or cut-off, or the read itself failing */

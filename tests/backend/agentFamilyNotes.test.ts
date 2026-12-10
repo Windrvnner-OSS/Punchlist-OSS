@@ -1,6 +1,8 @@
 // @vitest-environment node
 import { expect, it } from 'vitest';
 import type { AiDocs } from '../../src/backend/ai';
+import { AgentRun } from '../../src/backend/agentRun';
+import { treeKit } from '../../src/backend/agentTreeKit';
 import type { DocRecord } from '../../src/backend/documents';
 import type { LinkRead } from '../../src/backend/familyLinks';
 import { familyLinkId } from '../../src/domain/familyLink';
@@ -285,4 +287,29 @@ it('lists 120 families of up to 20 drafts in a 2,000-document room', async () =>
   const sizes = blocks.map((block) => [...block.matchAll(/^  doc_[0-9a-f]{24}: /gm)].length);
   expect(sizes.filter((size) => size === 20)).toHaveLength(1);
   expect(sizes.filter((size) => size === 2)).toHaveLength(119);
+});
+
+it('Room-limited family listing counts omissions', () => {
+  const two = drafts.filter((record) => /^Collateral Schedule 1 v/.test(record.name));
+  const three = drafts.filter((record) => /^Collateral Schedule 2 v/.test(record.name))
+    .map((record) => ({ ...record, properties: { Description: 'Long version note '.repeat(500) } }));
+  const records = [...room, ...three];
+  const unique = [...new Map(records.map((record) => [record.docId, record])).values()];
+  const tree = treeKit({
+    dealId: DEAL, records: unique, shut: new Map(), clean: new Map(), where: (record) => record.rel,
+    rank: () => [],
+    links: three.map(({ docId }) => link(docId, three[0].docId)),
+  });
+  const run = () => new AgentRun({ tree: () => tree } as never, { withDeal: false } as never, {} as never,
+    { width: 8, searchPage: 25, chars: 10000, limit: 20000 });
+  const ref = (rec: DocRecord) => ({ dealId: DEAL, rec });
+  const small = two.map(ref);
+  const note = '\n2 more families not shown.';
+  const budget = run().familyBlocks(small).length + note.length;
+  const result = run().familyBlocks([ref(drafts[0]), ref(drafts[1]), ...three.map(ref), ...small, ...small], budget);
+  expect(result).toContain(note);
+  expect(headings(result)).toHaveLength(1);
+  expect(result).toContain(two[1].docId);
+  expect(result).not.toContain(drafts[0].docId);
+  expect(result.length).toBeLessThanOrEqual(budget);
 });

@@ -3,6 +3,7 @@ import path from 'node:path';
 import { expect, it } from 'vitest';
 import { documentJournal, isGone } from '../../src/backend/documentJournal';
 import { nodeFolder } from '../../src/backend/nodeFolder';
+import { installErrorNotes, type ErrorNote } from '../../src/ports/errorNotes';
 import { tmp } from './docsKit';
 
 const journalAt = (shared: ReturnType<typeof nodeFolder>, installId: string, now: string) =>
@@ -67,4 +68,30 @@ it('throws on a shared refusal without keeping the observation locally', () => {
   expect(() => office.append('deal', { docId: 'agreement', folder: '/deal', rel: 'Agreement.pdf' })).toThrow('ENOSPC');
   expect(local.read('docs-office-deal.jsonl')).toBeNull();
   expect(office.read('deal').docs.size).toBe(0);
+});
+
+it('Rejected document journal lines stay reachable', () => {
+  const shared = nodeFolder(path.join(tmp(), 'shared'));
+  const name = 'docs-home-deal.jsonl';
+  const at = '2026-12-09T00:00:00Z';
+  const valid = Array.from({ length: 1000 }, (_, index) => (
+    JSON.stringify({ v: 1, pc: 'home', docId: `doc-${index}`, at })
+  ));
+  const raw = [...valid.slice(0, 500), '{"broken":', '{"v":2,"docId":"future"}',
+    JSON.stringify({ v: 1, at }), JSON.stringify({ v: 1, docId: 'no-time' }), ...valid.slice(500)].join('\n') + '\n';
+  shared.write(name, raw);
+  const notes: ErrorNote[] = [];
+  installErrorNotes((note) => notes.push(note));
+  try {
+    expect(journalAt(shared, 'office', at).read('deal').docs.size).toBe(1000);
+    expect(shared.read(name)).toBe(raw);
+    expect(notes).toHaveLength(4);
+    expect(notes.every(({ what }) => what.includes(name))).toBe(true);
+    expect(notes.map(({ text }) => text)).toEqual([
+      expect.stringMatching(/JSON/), expect.stringMatching(/version/),
+      expect.stringMatching(/docId/), expect.stringMatching(/\bat\b/),
+    ]);
+  } finally {
+    installErrorNotes(undefined);
+  }
 });
