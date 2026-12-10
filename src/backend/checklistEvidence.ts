@@ -92,16 +92,6 @@ export function checklistRejections<T extends Map<string, Seen>>(out: T, items: 
   return out;
 }
 
-/** #1553: A peer's candidate list is reused as a whole, or the item is searched again on this PC. */
-export function checklistCandidateRecords(
-  look: LookDocuments | undefined, baseline: string[], recorded: boolean, resolve: (ids: string[]) => DocRecord[],
-): DocRecord[] {
-  if (!look?.docs) return recorded ? resolve(baseline) : [];
-  const records = resolve(look.docs);
-  const ids = new Set(records.map(({ docId }) => docId));
-  return look.docs.every((id) => ids.has(id)) ? records : [];
-}
-
 /** Keep empty required entries so the caller can report why the item was held. */
 export function keepChecklistRecords(
   own: Map<string, DocRecord[]>, item: Item, docs: DocRecord[], named: boolean, held: boolean,
@@ -140,7 +130,6 @@ function selectRequiredChecklistWork(
 type StandardSelectionDependencies = Omit<RequiredChecklistWork, 'own'> & {
   named: ReadonlyMap<string, readonly string[]>;
   baselineIds: (item: ChecklistItem) => string[];
-  candidates: (ids: string[], item: ChecklistItem) => DocRecord[];
   requiredCheckIds: (ids: string[]) => string[];
   width: number;
   round?: RoundState;
@@ -157,7 +146,9 @@ export function chooseChecklistEvidence(
   if (arrivals.length || required.length) {
     selectRequiredChecklistWork(item, arrivals, baseline, required, look, { ...deps, own });
   } else {
-    const docs = checklistCandidateRecords(look, baseline, recorded, (ids) => deps.candidates(ids, item));
+    const ids = look?.docs ?? (recorded ? baseline : []);
+    if (!ids.length) return;
+    const { docs } = deps.standardOwn(item, ids);
     keepChecklistRecords(optional, item, docs, false, false);
   }
 }

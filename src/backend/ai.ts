@@ -4013,7 +4013,6 @@ export function nodeAi(o: AiOptions) {
     };
     const selection = {
       named, baselineIds, standardOwn, requiredPlaceIds, legacyStandardHolds, requiredCheckIds, width, round,
-      candidates: (ids: string[], it: ChecklistItem) => candidates(ids, it, true),
     };
     const work = makeChecklistWork({
       narrow: widePlacePolicy,

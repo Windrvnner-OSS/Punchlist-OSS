@@ -28,8 +28,8 @@ it('keeps baseline and candidate selection unchanged at the selector boundary', 
     baselineIds: () => [blackline.docId],
     standardOwn: (_item: typeof row, ids: string[]) => ids.includes(blackline.docId)
       ? { docs: [clean, blackline, ...(ids.includes(attachment.docId) ? [attachment] : [])] }
+      : ids.includes(peer.docId) ? { docs: [peer] }
       : { docs: [], hold: 'Cannot open the named source' },
-    candidates: (ids: string[]) => ids.includes(peer.docId) ? [peer] : [],
     requiredCheckIds: (ids: string[]) => ids.filter((id) => id === attachment.docId),
     width: 3,
     requiredPlaceIds: new Map<string, ReadonlySet<string>>(),
