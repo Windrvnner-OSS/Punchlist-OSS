@@ -292,6 +292,7 @@ export const ListPoint = z.object({
   n: z.string().describe('The point\'s number in the list, as the list writes it'),
   text: z.string().describe('The point\'s words'),
   at: ISO.optional().describe('When the list was brought in'),
+  createdRepeat: z.number().int().nonnegative().optional().describe('The repeat ordinal that created the finding'),
 }).loose();
 export type ListPoint = z.infer<typeof ListPoint>;
 

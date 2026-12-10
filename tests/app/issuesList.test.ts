@@ -44,6 +44,39 @@ function approvedRemoval(store: Store, dealId: string) {
 }
 
 describe('confirmed issues list removal', () => {
+  it('removes the untouched finding after 25 reimports and restores its ownership on Undo', async () => {
+    const { store, dealId, had } = await dealWith(126);
+    const list = { dealId, doc: DOC, list: LIST };
+    const point = { n: '1', text: 'The reserve is not defined.', title: 'Reserve definition', workstream: 'Legal' };
+    const seen = new Set<string>();
+    for (let repeat = 0; repeat <= 25; repeat++) {
+      const imported = await store.dispatch(ImportIssuesList, { ...list, points: [point] });
+      expect(imported.ok).toBe(true);
+      const finding = dealFindings(store.get(), dealId).find(({ id }) => !had.includes(id))!;
+      seen.add(finding.id);
+      if (repeat < 25) {
+        expect((await store.dispatch(DeleteFinding, { dealId, findingId: finding.id })).ok).toBe(true);
+      }
+    }
+    expect(seen.size).toBe(26);
+    const findingId = [...seen].at(-1)!;
+    const joined = addMark(had[0], 'The hedge covenant lacks a minimum term.', '2');
+    expect((await store.dispatch(ImportIssuesList, { ...list, points: [joined] })).ok).toBe(true);
+    const impact = removable(store.get(), dealId, DOC);
+    expect(impact.made.map(({ id }) => id)).toEqual([findingId]);
+    expect(impact.joined.map(({ id }) => id)).toEqual([had[0]]);
+    expect(store.get().findings[findingId].onLists?.[0].createdRepeat).toBe(25);
+    expect(store.get().findings[had[0]].onLists?.[0].createdRepeat).toBeUndefined();
+
+    const removal = await store.dispatch(RemoveIssuesList, approvedRemoval(store, dealId));
+    if (!removal.ok) throw new Error(removal.error.message);
+    expect(store.get().tombstones[findingId]).toMatchObject({ kind: 'finding' });
+    expect(store.get().findings[had[0]].onLists).toBeUndefined();
+    expect((await store.dispatch(Undo, { opId: removal.value.opId })).ok).toBe(true);
+    expect(store.get().tombstones[findingId]).toBeUndefined();
+    expect(removable(store.get(), dealId, DOC).made.map(({ id }) => id)).toEqual([findingId]);
+  }, 30_000);
+
   it('refuses a queued removal when another mark has joined the same finding', async () => {
     const { store, dealId, had } = await dealWith(1);
     const first = addMark(had[0], 'Distributions are permitted before the debt service test.', '1');
