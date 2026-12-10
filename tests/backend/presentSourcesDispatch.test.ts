@@ -516,3 +516,24 @@ it('does not project an upload-excluded handle after live confirmation', async (
   expect(missing).toEqual(['gone']);
   expect([...preparation.missing.keys()]).toEqual(['d1/gone']);
 });
+
+it('retains rejected upload snapshot across two confirmations', async () => {
+  const { input, preparation, loss, key, handles } = projectedUploadLoss();
+  const missing: string[] = [];
+  const note = ({ rec }: { rec: { docId: string } }) => missing.push(rec.docId);
+  const first = await confirmPrepared(input, async () => ({
+    present: ['bad', 'gone', 'here'], missing: [],
+  }), note);
+  expect(first.files).toEqual([departed.file, surviving.file]);
+  expect(preparation.excluded?.get(key)?.[0]).toBe(loss);
+  expect(preparation.missing.size).toBe(0);
+  const second = await confirmPrepared(input, async () => ({
+    present: ['here'], missing: [departure],
+  }), note);
+  expect(preparation.excluded?.get(key)?.[0]).toBe(loss);
+  expect([...preparation.missing]).toEqual([['d1/gone', departure.reason]]);
+  expect(missing).toEqual(['gone']);
+  expect(second.files).toEqual([surviving.file]);
+  expect(second.prompt).toBe(surviving.listing + 'Family: here');
+  expect(handles()).toEqual(['here']);
+});
