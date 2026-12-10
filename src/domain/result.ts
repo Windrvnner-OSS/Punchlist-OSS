@@ -80,7 +80,9 @@ export const fail = <T = never>(error: Failure): Result<T> => ({ ok: false, erro
 export const unavailable = (message: string) => ({
   ok: false, error: { kind: 'rejected', reason: 'unavailable', message },
 } as const);
-export const invalid = (message: string, fields?: Record<string, string>): Failure => ({ kind: 'invalid', message, fields });
+export const invalid = (message: string, fields?: Record<string, string>): Failure => ({
+  kind: 'invalid', message, fields,
+});
 export const rejected = (message: string): Failure => ({ kind: 'rejected', message });
 /** a write refused for versions nobody has chosen between: typed, so a caller never reads the words */
 export const versionsOpen = (message: string, versionConflict: VersionConflict): Failure => ({
