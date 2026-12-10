@@ -1,5 +1,6 @@
-import { sha256 } from '../domain/sha256';
+import { chained } from '../domain/errors';
 import { resultError } from '../domain/result';
+import { sha256 } from '../domain/sha256';
 import { noted } from '../ports/errorNotes';
 import { ingestMeaningFrame, windowsFromUnits } from './meaningIngest';
 import { orderMeaning } from './meaningRanking';
@@ -38,7 +39,8 @@ async function rankRecordsInScope(
   }
   const { result, status, missingModel, missingReplacement } = await search.rank(name, query, ids);
   if (!result.ok) {
-    if (!missingModel) throw new Error(result.error.message);
+    // biome-ignore lint/plugin: render-error allowance, area PR 11
+    if (!missingModel) throw chained(result.error.message, result.error);
     noted(resultError(result.error), 'Record search used keyword ranking');
     return null;
   }

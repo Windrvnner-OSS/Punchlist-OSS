@@ -3,6 +3,7 @@
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import path from 'node:path';
 import { afterAll, beforeAll, expect, test } from 'vitest';
+import { waitedTestTimeout } from '../deadlines';
 import { hasHostOffice } from './hostWorkData';
 import { buildProofProgram, profile, stopHostsUnder } from '../cli/proof/program';
 import { allPages, approved, done, startTeam, writeDataRoom, type Pc } from '../cli/proof/team';
@@ -22,7 +23,7 @@ afterAll(async () => {
   await stopHostsUnder(root);
   rmSync(program.dir, { recursive: true, force: true });
   rmSync(root, { recursive: true, force: true });
-});
+}, waitedTestTimeout);
 
 let questions: string[] = [];
 

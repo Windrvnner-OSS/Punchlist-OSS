@@ -2,8 +2,9 @@
 import path from 'node:path';
 import { expect, test, vi } from 'vitest';
 import { localMeaningEncoder } from '../../src/backend/meaningEncoder';
-import { sha256 } from '../../src/domain/sha256';
 import { meaningRecords } from '../../src/backend/meaningRecords';
+import type { MeaningSearch } from '../../src/backend/meaningSearch';
+import { sha256 } from '../../src/domain/sha256';
 import { installErrorNotes, type ErrorNote } from '../../src/ports/errorNotes';
 import { dealId, fakeEncoder, localPath, passages, start } from './meaningIndexKit';
 
@@ -102,4 +103,22 @@ test('missing model does not report readable questions as unreadable in meaning 
   for (const [, coverage] of cover.mock.calls) {
     expect(coverage.unreadableIds ?? []).toEqual([]);
   }
+});
+
+test('keeps the ranking failure as the cause when records cannot be ranked', async () => {
+  const refusal = {
+    kind: 'failed',
+    message: 'Could not rank records',
+    cause: 'Encoder: model refused input',
+  } as const;
+  const search: MeaningSearch = {
+    needs: async () => false,
+    put: async () => undefined,
+    cover: async () => undefined,
+    rank: async () => ({ result: { ok: false, error: refusal }, status: null }),
+    endIngestion: async () => undefined,
+    close: async () => undefined,
+  };
+  const ranked = meaningRecords(search)('d1', 'qa', 'insurance', [{ id: 'q1', text: 'Insurance coverage' }]);
+  await expect(ranked).rejects.toMatchObject({ cause: refusal });
 });

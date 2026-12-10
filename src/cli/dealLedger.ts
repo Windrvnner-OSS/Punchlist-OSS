@@ -1,4 +1,5 @@
-import { failedAs, fail, invalid, ok, type Result } from '../domain/result';
+import { isKind } from '../domain/errors';
+import { failedAs, fail, failedWith, invalid, ok, type Result } from '../domain/result';
 import type { NumberedDeal } from './current';
 
 /** The part of the app's `nodeFolder` the ledger uses: list, read, and publish a whole file once under a name. */
@@ -34,8 +35,6 @@ function latest(folder: LedgerFolder): Result<Ledger> {
   return Array.isArray(ids) && ids.every((id) => typeof id === 'string') ? ok({ generation, ids }) : damaged(name);
 }
 
-const isTaken = (error: unknown) => (error as NodeJS.ErrnoException).code === 'EEXIST';
-
 /**
  * Decision (#1739): a deal's number is its place in the install's append-only record of deals seen. A new deal
  * takes the next number and a deleted deal's number stays unused, so a number never names another deal later.
@@ -49,7 +48,7 @@ export function numberDeals(folder: LedgerFolder, listed: readonly NumberedDeal[
     try {
       ledger = latest(folder);
     } catch (error) {
-      return fail(invalid(`deal numbers could not be read: ${(error as Error).message}`));
+      return failedWith('deal numbers could not be read', error);
     }
     if (!ledger.ok) return ledger;
     const added = listed.filter((deal) => !ledger.value.ids.includes(deal.id)).map((deal) => deal.id);
@@ -58,8 +57,8 @@ export function numberDeals(folder: LedgerFolder, listed: readonly NumberedDeal[
       try {
         folder.publishExclusive(nameOf(ledger.value.generation + 1), JSON.stringify(order));
       } catch (error) {
-        if (isTaken(error)) continue;
-        return fail(invalid(`deal numbers could not be saved: ${(error as Error).message}`));
+        if (isKind(error, 'EEXIST')) continue;
+        return failedWith('deal numbers could not be saved', error);
       }
     }
     const numbered = listed.map((deal) => ({ ...deal, number: order.indexOf(deal.id) + 1 }));

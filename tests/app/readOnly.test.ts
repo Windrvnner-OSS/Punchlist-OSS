@@ -1,6 +1,7 @@
 // Read-only while nobody is signed in to Intelligence (decisions: "Intelligence sign-in"): the store watches
 // the sign-in, refuses new changes while signed out (the app's own record keeping goes on), and loads the session again
 // once someone signs in after the app opened signed out.
+import { chained } from '../../src/domain/errors';
 import { describe, it, expect, vi } from 'vitest';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -375,7 +376,7 @@ describe('read-only while nobody is signed in', () => {
     const held = store.get().ui.batch; expect(held).not.toBeNull(); expect(held!.done).toBeLessThan(60);
     si.st.signedIn = true;
     const result = await run;
-    if (!result.ok) throw new Error(result.error.message);
+    if (!result.ok) throw chained(result.error.message, result.error);
     expect(result.value.map(({ outcome }) => outcome)).toEqual(Array(60).fill('drafted'));
     stop();
   });
@@ -394,7 +395,7 @@ describe('read-only while nobody is signed in', () => {
     (store as unknown as { set: (x: unknown) => void }).set({ ...s, questions });
     si.st.signedIn = true;
     const result = await run;
-    if (!result.ok) throw new Error(result.error.message);
+    if (!result.ok) throw chained(result.error.message, result.error);
     expect(drafted).toEqual([]);
     expect(result.value.map(({ outcome }) => outcome)).toEqual(Array(12).fill('skipped'));
     stop();

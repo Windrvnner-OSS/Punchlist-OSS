@@ -40,7 +40,10 @@ function model() {
     if (isAgentAsk(c as any)) return JSON.stringify(agent(c as any));
     const items = itemsIn(c as any);
     if (items.length) return JSON.stringify({ items: items.map((it) =>
-      /lock-up/.test(it.text) ? { id: it.tag, result: 'finding', title: 'Lock-up differs between the credit agreement and the term sheet', workstream: 'Legal', body: ['The agreement says 1.25x. [1] The term sheet says 1.30x. [2]'], next: 'Ask counsel which is right.', sources: [{ doc: ref('Credit Agreement.pdf'), page: 1 }, { doc: ref('Term sheet (signed).pdf'), page: 1 }] }
+      /lock-up/.test(it.text) ? { id: it.tag, result: 'finding',
+        title: 'Lock-up differs between the credit agreement and the term sheet', workstream: 'Legal',
+        body: ['The agreement says 1.25x. [^1] The term sheet says 1.30x. [^2]'], next: 'Ask counsel which is right.',
+        sources: [{ doc: ref('Credit Agreement.pdf'), page: 1 }, { doc: ref('Term sheet (signed).pdf'), page: 1 }] }
       : /signed/.test(it.text) ? (c.prompt.includes('Add "where"') ? { id: it.tag, result: 'ok', where: [{ doc: ref('Term sheet (signed).pdf'), page: 1, quote: 'term sheet' }] } : { id: it.tag, result: 'ok' })
       : { id: it.tag, result: 'more', need: 'The model audit report' }) });
     if (isAffectsAsk(c as any)) return JSON.stringify({ items: [], findings: [] });
@@ -50,7 +53,7 @@ function model() {
     }
     if (isVerifyAsk(c as any)) return JSON.stringify({ stands: false });
     return JSON.stringify({
-      text: 'The lock-up is 1.25x in the agreement. [1]',
+      text: 'The lock-up is 1.25x in the agreement. [^1]',
       sources: [{ doc: ref('Credit Agreement.pdf') ?? nth(c, 1), page: 1 }],
     });
   });

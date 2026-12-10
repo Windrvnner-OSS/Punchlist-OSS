@@ -2,10 +2,13 @@
 import { chmod, mkdir, mkdtemp, readFile, readdir, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, beforeEach, expect, test } from 'vitest';
+import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { processTimeout } from '../deadlines';
 import { resolveInstall, type Install } from '../../src/host/install';
 import { installIdentity } from '../../src/host/ownership';
 import { publishPublicHostKey, readPublicHostKey } from '../../src/host/publicHostKey';
+
+vi.setConfig({ testTimeout: processTimeout, hookTimeout: processTimeout });
 
 let root: string;
 let install: Install;
@@ -17,9 +20,9 @@ beforeEach(async () => {
   install = resolveInstall({ appData: root, env: {} });
   installId = await installIdentity(install);
   record = join(install.home, 'public-host-key');
-});
+}, processTimeout);
 
-afterEach(async () => { await rm(root, { recursive: true, force: true }); });
+afterEach(async () => { await rm(root, { recursive: true, force: true }); }, processTimeout);
 
 test('publishes a fresh local record at each start and leaves no temporary file', async () => {
   const first = await publishPublicHostKey(install, installId);

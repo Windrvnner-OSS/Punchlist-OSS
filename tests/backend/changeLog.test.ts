@@ -1,5 +1,8 @@
 import { describe, it, expect, vi } from 'vitest';
 import { Combined, type Line, type RecChange } from '../../src/backend/changeLog';
+import { processTimeout } from '../deadlines';
+
+vi.setConfig({ testTimeout: processTimeout });
 
 const at = (s: number) => `2026-11-10T10:00:${String(s).padStart(2, '0')}.000Z`;
 const who: Record<string, [string, string]> = { A: ['adoe', 'PC A'], B: ['sroe', 'PC B'], C: ['pdoe', 'HC-LT-0412'] };

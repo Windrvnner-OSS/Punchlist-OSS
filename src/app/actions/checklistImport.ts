@@ -107,7 +107,9 @@ export const PreviewChecklistImport = defineAction({
 
 /** A hosted apply uses the retained review, and admission is checked when its list write leaves the queue. */
 export function applyChecklist(store: Store, input: z.infer<typeof ApplyInput>, live?: () => boolean) {
-  if (!inPreview(input)) return Promise.resolve(fail(rejected(NOT_IN_PREVIEW)));
+  if (!inPreview(input)) {
+    return Promise.resolve(fail({ kind: 'rejected', reason: 'notInPreview', message: NOT_IN_PREVIEW }));
+  }
   const review = { items: input.items, rewords: input.rewords ?? [] };
   const { items } = checklistSelection(review, new Set(input.remove), new Set(input.useReword));
   const target = { layer: input.layer, name: input.name ?? '' };

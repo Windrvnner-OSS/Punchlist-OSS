@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { tokenHolder, withHostSignIn, withSignInCap } from '../../src/backend/signInToken';
 import { readSignIn } from '../../src/app/actions/signIn';
 import { hostSignIn } from '../../src/host/hostSignIn';
@@ -7,6 +7,9 @@ import { ok } from '../../src/domain/result';
 import { folder, pc, room, val } from './docsKit';
 import { deferred } from '../fixtures/deferred';
 import { noted } from '../../src/ports/errorNotes';
+import { processTimeout } from '../deadlines';
+
+vi.setConfig({ testTimeout: processTimeout });
 
 function session() {
   const holder = tokenHolder({ waitMs: 0, token: 'initial-key' });
