@@ -40,6 +40,7 @@ import {
 } from './reviewKit';
 
 import { wordIndex as makeIndex, countWords } from '../../src/backend/wordIndex';
+import { expectOk } from '../expectOk';
 /** the citations of documents the call listed: one it did not list would fail the reply (#1162) */
 const listedOnly = <T extends { doc: string }>(sources: T[]) => sources.filter((x) => x.doc !== 'doc_?');
 
@@ -709,7 +710,8 @@ describe('the chat agent', () => {
   });
 
   it('the window can follow the steps while it works', async () => {
-    let asked: Promise<unknown> | null = null; let ai: ReturnType<typeof setup>['ai'];
+    let asked: ReturnType<NonNullable<ReturnType<typeof setup>['ai']['research']>> | null = null;
+    let ai: ReturnType<typeof setup>['ai'];
     const s = setup(helper, undefined, { turn: (_c, n) => {
       if (n === 1) return searchFor('lock-up');
       asked = ai.research!('r2');
@@ -717,7 +719,7 @@ describe('the chat agent', () => {
     } });
     ai = s.ai;
     val(await s.ai.answer({ ...ask('lock-up'), runId: 'r2' }));
-    const seen = val(await asked! as { ok: boolean; value?: { steps: { text: string; done: boolean }[] } });
+    const seen = val(await asked!)!;
     expect(seen.steps.map((x) => [x.text, x.done])).toEqual([['Searched documents for “lock-up”', true]]);
   });
 
@@ -1898,7 +1900,7 @@ describe('deal memo model replies', () => {
       const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'punchlist-memo-ai-lo-'));
       const exported = await libreOfficeSheets(libreOfficeConverter({ soffice, profile })).document!(
         memoDocument(content, 'AI').xml!);
-      expect(exported.ok, exported.ok ? undefined : exported.error.message).toBe(true);
+      expectOk(exported);
     }, 120_000);
 
   it('sends a long deal memo key risk write-up back to shorten and uses the shorter reply (#806)', async () => {
