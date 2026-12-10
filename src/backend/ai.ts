@@ -212,6 +212,7 @@ import {
   type CandidateCompanions, itemsWithChecklistEvidence, checklistReplySettler, mergeChecklist,
   cutRowsRefused, guardChecklistAsk, makeIsolateAwayItems,
 } from './checklistEvidence';
+import { makeSettleReply } from './checklistSettlement';
 import { lookResult, lookSame, lookBefore } from './roundsLook';
 import {
   citedByLooks, checklistLook, finishChecklistRows, usesChecklistBaseline,
@@ -4061,25 +4062,16 @@ export function nodeAi(o: AiOptions) {
     const settleReplies = checklistReplySettler({
       ask, readFor, standard: m.standard, thorough: m.thorough, standardRoom: () => room.get(m.standard),
     });
-    const settleReply = async (it: ChecklistItem, reply: Seen, last: boolean): Promise<boolean> => {
-      reply = await acceptChecklistSources(o.docs.confirmPresent, missingSource, dealId, reply);
-      if (reply.kind !== 'weak' && missingArrival(it, readFor.get(it.id))) {
-        await leaveForArrival(it);
-      } else if (reply.kind === 'ok') {
-        await note(it, 'ok', undefined, { where: reply.where });
-      } else if (reply.kind === 'finding') {
-        await raise(it, reply);
-      } else if (reply.kind === 'none') {
-        needOf.set(it.id, reply.need);
-        if (!last) return true;
-        await note(it, 'gap');
-      } else {
+    const settleReply = makeSettleReply({
+      accept: (reply) => acceptChecklistSources(o.docs.confirmPresent, missingSource, dealId, reply),
+      missingArrival: (it) => missingArrival(it, readFor.get(it.id)), leaveForArrival,
+      pass: (it, where) => note(it, 'ok', undefined, { where }), raise, needs: needOf, gap: (it) => note(it, 'gap'),
+      weak: async (it, reply) => {
         const stop = checklistRefusal();
         const why = stop ? checklistWeakWhy(stop, reply) : reply.reason ?? UNUSABLE_ON_IT;
         await note(it, 'unsettled', undefined, { why });
-      }
-      return false;
-    };
+      },
+    });
     const settle = async (
       items: ChecklistItem[], docs: DocRecord[], last: boolean, own?: Map<string, DocRecord[]>,
       extra?: CandidateCompanions,
