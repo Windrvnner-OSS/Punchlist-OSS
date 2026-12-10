@@ -9,7 +9,7 @@ import { SharedFolderAdapter } from '../../src/backend/sharedFolderAdapter';
 import { waitedTestTimeout } from '../deadlines';
 
 const roots: string[] = [];
-// Deleting up to 20,000 sealed files from real disk on Windows took much longer than processTimeout.
+// Deleting up to 20,000 sealed files from real disk took longer than Vitest's default 10 s hook deadline on Windows.
 afterEach(() => {
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
