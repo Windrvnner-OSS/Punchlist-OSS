@@ -116,6 +116,17 @@ export function citedChecklistKeys(
   return byRow;
 }
 
+/** #417: A verdict depends on the lost selection only when no own read survives. */
+function addLostOwnDependencies(
+  input: ChecklistChoices, snapshot: ChecklistDispatchSnapshot, id: string,
+  dependencies: Set<string>, surviving?: ReadonlySet<string>,
+) {
+  if (!surviving || hasPresentOwnSource(input, id, [], input.priorReads?.get(id))) return;
+  const own = checklistOwnKeys(input.planned.get(id), snapshot.current, snapshot.carried.get(id));
+  if (own.some((key) => surviving.has(key))) return;
+  for (const key of own) dependencies.add(key);
+}
+
 function replyDependencies(
   input: ChecklistChoices, snapshot: ChecklistDispatchSnapshot, required: PlannedIds,
   citations: ChecklistReplyCitations, surviving?: ReadonlySet<string>,
@@ -126,10 +137,7 @@ function replyDependencies(
     (id) => checklistSources(snapshot.current, snapshot.carried.get(id) ?? []), citations.resolve);
   for (const [id, keys] of cited) {
     const dependencies = choices.get(id)!;
-    if (surviving && !hasPresentOwnSource(input, id, [], input.priorReads?.get(id))) {
-      const own = checklistOwnKeys(input.planned.get(id), snapshot.current, snapshot.carried.get(id));
-      if (!own.some((key) => surviving.has(key))) for (const key of own) dependencies.add(key);
-    }
+    addLostOwnDependencies(input, snapshot, id, dependencies, surviving);
     for (const key of keys) {
       if (snapshot.dispatchedKeys.has(key)) dependencies.add(key);
     }

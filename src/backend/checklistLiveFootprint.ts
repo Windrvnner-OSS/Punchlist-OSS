@@ -69,7 +69,7 @@ export function checklistLiveFootprint(sources: FootprintSources) {
       const credit = reads.get(id);
       const own = requireOwnSurvivor ? new Set(credit) : undefined;
       const missing = await confirmFootprint(sources, [...new Set([...(credit ?? []), ...cited])]);
-      const lostOwn = own && [...own].every((id) => missing.some(({ docId }) => docId === id)) ? own : undefined;
+      const lostOwn = own && [...own].every((ownId) => missing.some(({ docId }) => docId === ownId)) ? own : undefined;
       return reconcileFootprint(reply, credit, missing, (docId) =>
         cited.has(docId) || carried.get(id)?.has(docId) === true || sources.required(id, docId)
         || lostOwn?.has(docId) === true);
