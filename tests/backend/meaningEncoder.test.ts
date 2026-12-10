@@ -111,3 +111,21 @@ test('reports missing files for the requested size', async () => {
     'The small meaning search model files are missing.',
   );
 });
+
+test('builds the model inputs at the widest of 1.1 million token rows', async () => {
+  const count = 1_100_000;
+  const checked = new Error('Model inputs checked');
+  runtime.tokenize.mockReturnValue([101, 102]);
+  runtime.tokenize.mockReturnValueOnce([101, 123, 102]);
+  runtime.load.mockImplementationOnce(async () => Object.assign((inputs: HiddenInput) => {
+    expect(inputs.input_ids.dims).toEqual([count, 3]);
+    throw checked;
+  }, { dispose: () => {} }));
+  const encoder = localMeaningEncoder(root);
+  try {
+    await expect(encoder.encode('small', 'passage', Array<string>(count).fill('Agreement'))).rejects.toBe(checked);
+  } finally {
+    await encoder.dispose();
+    runtime.tokenize.mockReset();
+  }
+}, 30_000);

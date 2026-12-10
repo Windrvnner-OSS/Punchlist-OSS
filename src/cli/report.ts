@@ -49,7 +49,7 @@ export function reporter(io: { stdout: TextSink; stderr: TextSink }, format: For
     show,
     usage,
     inputFailure: (command, label, error) => error.kind === 'invalid'
-      ? usage(command, error.message)
+      ? show(command, null, fail(error), { code: EXIT.usage, fix: usageFix(command) })
       : show(command, label, fail(error)),
   };
 }

@@ -4,6 +4,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { PassThrough } from 'node:stream';
 import { StandInService, newDeal, pcApp, pdf, put, tmp, until, untilIndexed, type PcApp } from './kit';
+import { processTimeout } from '../deadlines';
+
+vi.setConfig({ testTimeout: processTimeout });
 
 afterEach(() => vi.useRealTimers());
 
@@ -95,7 +98,9 @@ it('fails within seconds, not the window, when a real indexing run loses the dat
 
 it('fails with the error when the indexing progress cannot be read', async () => {
   const pc = pcAnswering([{ ok: false, error: { kind: 'failed', message: 'index gone' } }]);
-  await expect(untilIndexed(pc, 'deal', 5000)).rejects.toThrow('indexing progress could not be read: index gone');
+  const failed = (await untilIndexed(pc, 'deal', 5000).catch((error: unknown) => error)) as Error;
+  expect(failed.message).toBe('Indexing progress could not be read');
+  expect(String((failed.cause as Error).message)).toContain('index gone');
 });
 
 it('names the wait it was given when it times out', async () => {

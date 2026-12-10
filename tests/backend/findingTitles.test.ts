@@ -14,7 +14,7 @@ const reply = (c: any) => ({
     result: 'finding',
     title: SAME,
     workstream: 'Legal',
-    body: ['They differ. [1]'],
+    body: ['They differ. [^1]'],
     next: 'Ask.',
     sources: [
       { doc: nth(c, 1), page: 1 },

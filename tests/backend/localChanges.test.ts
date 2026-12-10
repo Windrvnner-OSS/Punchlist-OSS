@@ -7,6 +7,9 @@ import * as hashing from '../../src/domain/sha256';
 import { sha256 } from '../../src/domain/sha256';
 import { Question } from '../../src/domain/model';
 import { Mem, quota, refuse } from '../adapters/memRepo';
+import { processTimeout } from '../deadlines';
+
+vi.setConfig({ testTimeout: processTimeout });
 
 const dealId = 'd_00000000000000000000000001';
 const file = `changes-office-${dealId}-0001.jsonl`;
@@ -287,3 +290,14 @@ describe('change file heal with a warm comparison hint', () => {
     }
   });
 });
+
+it('keeps all 1.1 million confirmed lines in journal order', () => {
+  const count = 1_100_000;
+  const local = new Mem();
+  const confirmed = (index: number) => JSON.stringify({ pc: 'office', seq: index + 1 });
+  const journal = Array.from({ length: count }, (_, index) => confirmed(index));
+  local.write(file, journal.join('\n') + '\n');
+  const lines = new LocalChanges(local, 'office').ownLines('office');
+  expect(lines).toHaveLength(count);
+  expect(lines.every((entry, index) => entry === journal[index])).toBe(true);
+}, 30_000);

@@ -94,7 +94,7 @@ export function readReply(prompt: string, name: string, issues = ISSUES[name] ??
           : {
               title: t,
               workstream: 'Technical',
-              body: [`The advisor raises that ${t.toLowerCase()}. [1]`],
+              body: [`The advisor raises that ${t.toLowerCase()}. [^1]`],
               next: 'Ask the sponsor to address it.',
               sources: [{ doc: reportId(prompt), page: 10 + (i % 60), quote: t }],
             };
@@ -176,6 +176,7 @@ export function kit(
       listedHandles: [],
     }),
     fit: async (text, cited: Cited[] | undefined, sent) => ({
+      invalid: [],
       text,
       sources: (cited ?? [])
         .filter((c) => c.doc === sent[0].rec.docId && typeof c.page === 'number' && c.page <= (sent[0].rec.pages ?? 0))
