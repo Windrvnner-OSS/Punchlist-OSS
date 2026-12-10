@@ -208,6 +208,7 @@ import {
 import {
   carryChecklistSources, checklistSources, checkRows, checklistRejections, checkUnusable,
   checklistCandidateRecords, keepChecklistRecords, rememberChecklistRead, checklistPlans, withChecklistCompanions,
+  foldChecklistReplies,
   type CandidateCompanions, itemsWithChecklistEvidence, checklistReplySettler, mergeChecklist,
   cutRowsRefused, guardChecklistAsk,
 } from './checklistEvidence';
@@ -4109,14 +4110,7 @@ export function nodeAi(o: AiOptions) {
       const seen = own ? await acceptOwn(own, await readOwnGroup({ items: pooled, docs }, own, readFor,
         (part, using, earlier) => settleReplies(part, using, true, own, earlier)))
         : await settleReplies(pooled, docs, true);
-      const wanting: ChecklistItem[] = [];
-      for (const it of pooled) {
-        const reply = seen.get(it.id) ?? weakOne;
-        if (extra?.records.has(it.id) && reply.kind === 'weak') continue;
-        extra?.records.delete(it.id);
-        if (await settleReply(it, reply, last)) wanting.push(it);
-      }
-      return wanting;
+      return foldChecklistReplies(pooled, seen, (it, reply) => settleReply(it, reply, last), extra);
     };
     const wideOwn = (it: ChecklistItem, own: Map<string, DocRecord[]>) => isWideOwn(it, own, width);
     const checkPairs = retainedPairs(dealId);

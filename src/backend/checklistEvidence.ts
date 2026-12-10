@@ -98,6 +98,20 @@ export function keepChecklistRecords(
 
 export type CandidateCompanions = { items: ChecklistItem[]; records: Map<string, DocRecord[]> };
 
+export async function foldChecklistReplies(
+  items: ChecklistItem[], seen: ReadonlyMap<string, Seen>,
+  settle: (item: ChecklistItem, reply: Seen) => Promise<boolean>, extra?: CandidateCompanions,
+): Promise<ChecklistItem[]> {
+  const wanting: ChecklistItem[] = [];
+  for (const item of items) {
+    const reply = seen.get(item.id) ?? weakOne;
+    if (extra?.records.has(item.id) && reply.kind === 'weak') continue;
+    extra?.records.delete(item.id);
+    if (await settle(item, reply)) wanting.push(item);
+  }
+  return wanting;
+}
+
 /** Share a call only on the same inputs. A held required read does not consume an optional look. */
 export function withChecklistCompanions(items: ChecklistItem[], docs: DocRecord[], extra?: CandidateCompanions) {
   if (!extra) return items;

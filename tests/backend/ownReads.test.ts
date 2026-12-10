@@ -59,6 +59,30 @@ describe('arrival evidence at deal scale', () => {
 const places = nineSources.map((record) => quotedPlace(record.docId));
 const sourceChecklist = () => ({ broad: [sourceItem], product: [], sector: [] });
 
+it('folds checklist replies in item order', async () => {
+  const shared = new Mem();
+  const selected = items.slice(0, 3);
+  const [first, second, third] = selected.map(({ id }) => id);
+  seedBaseline(shared, selected, () => [base]);
+  const s = setup((call) => ({
+    items: citedItems(call).items.reverse().map((row) =>
+      row.id === second ? { id: second, result: 'more', need: 'The executed schedule' } : row),
+  }), { d1: [base] }, {
+    shared, installId: 'pc', checklist: () => ({ broad: selected, product: [], sector: [] }),
+  });
+  try {
+    await deal(s.repo);
+    val(await s.ai.checkAll({ dealId: 'd1', deep: true }));
+    const nextLookIds = s.agentCalls.filter(({ prompt }) => prompt.includes('This is turn 1 of'))
+      .flatMap(({ prompt }) => recordsIn(prompt).map(({ tag }) => tag));
+    const foldedIds = checkLines(shared).slice(selected.length).flatMap(({ item }) => item ? [item] : []);
+    expect(foldedIds).toEqual([first, third, second]);
+    expect(nextLookIds).toEqual([second]);
+  } finally {
+    await s.ai.close();
+  }
+});
+
 it('sends every baseline file to each item when a shared-document batch rolls over', async () => {
   const shared = new Mem();
   const settled = items.slice(0, 105);
