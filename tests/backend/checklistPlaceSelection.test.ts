@@ -62,7 +62,9 @@ it('withholds a peer citation when the final own place read disappears at accept
 
 const attachment = { ...agreement, folder: ATTACHED };
 
-async function withRequiredLoss(options: NonNullable<Parameters<typeof runPlacement>[0]>) {
+async function withRequiredLoss(
+  options: NonNullable<Parameters<typeof runPlacement>[0]>, departed?: typeof permitSource,
+) {
   let selecting = false;
   let placed = false;
   const restore = spyChecklistSelection((select) => {
@@ -74,14 +76,17 @@ async function withRequiredLoss(options: NonNullable<Parameters<typeof runPlacem
     }
   });
   const records = options.records ?? [...new Set([...(options.owner ?? []), ...(options.peer ?? [])])];
+
   const losing = () => selecting && (!options.named?.length || placed);
+  const survivors = records.filter(({ docId }) => docId !== agreement.docId && docId !== departed?.docId);
   try {
     return await runPlacement({
       ...options, records,
       placed: () => { placed = true; },
       docs: {
         ...options.docs,
-        records: () => losing() ? records.filter(({ docId }) => docId !== agreement.docId) : records,
+        records: () => losing() ? survivors : records,
+        goneRecords: () => losing() && departed ? [departed] : [],
         all: () => new Map(records.map((record) => [
           record.docId, !losing() || record.docId !== agreement.docId ? record : {
             ...record, readError: 'stand-in (standard): The pages could not be read.',
@@ -153,3 +158,23 @@ it('holds an unrouted narrow placement when only a named arrival is lost', async
 });
 
 it('withholds at acceptance after an earlier required selection loss', () => expectAcceptanceLoss(true));
+
+it('holds a selection with a departed named arrival and a separate unreadable attachment', async () => {
+  const { asks, searches, ownerLines, peerLines } = await withRequiredLoss({
+    owner: [attachment, license], peer: [license], width: 1, named: [permitSource.docId],
+    records: [attachment, license, permitSource],
+    reply: (_tag, call) => sentNames(call).includes(permitSource.name)
+      ? { result: 'more', need: 'The executed agreement' }
+      : { result: 'ok', where: [quotedPlace(license.docId)] },
+  }, permitSource);
+  expect(searches).toBe(1);
+  expect(asks).toEqual([
+    { rows: [terms.id], names: [permitSource.name] },
+    { rows: [permit.id], names: [license.name] },
+  ]);
+  expect(ownerLines).toMatchObject([{ result: 'unsettled', why: expect.stringContaining(notice) }]);
+  expect(ownerLines[0].docs).not.toContain(license.docId);
+  expect(peerLines).toMatchObject([{ result: 'ok', docs: [license.docId] }]);
+  expect(peerLines[0].why).toBeUndefined();
+});
+
