@@ -319,8 +319,12 @@ and applies it to the same Store. A newer sign-in revision still makes the app r
 An unreadable saved folder still prevents the host from starting.
 
 The local Store saves a heartbeat while it has work to recover. On startup it loads deals with pending operations
-or retained draft replies. Unattended workers continue indexing, folder discovery, document refresh and Q&A log
-updates without an attached CLI. Shutdown stops intake, drains pending writes and effects, and releases ownership.
+or retained draft replies. If the local first-sighting times for pending drafts from another PC cannot be read,
+the Store keeps those drafts pending and retries reading the times before deciding whether to give them up.
+Attachment recovery reads the saved carry queue when the Store is ready. A temporary read failure leaves the
+saved queue and newer in-memory carries intact, and the existing recovery timer retries the read.
+Unattended workers continue indexing, folder discovery, document refresh and Q&A log updates without an attached CLI.
+Shutdown stops intake, drains pending writes and effects, and releases ownership.
 
 `SignIn` accepts exactly one of `status`, `key`, `sso`, or `callback`. The CLI reads keys and pasted callback URLs
 from hidden input or stdin. The host shares one token holder with the model connector across folder changes. A refused
@@ -363,8 +367,10 @@ stopped command's model calls end instead of running to their limit.
   background watchers are created under the host's stop alone (`store.detached`), so only `stop host` ends them.
   They run outside the request's sign-in wait: background work never waits for sign-in, so a refused or expired token
   fails it as the service not reached. A chat answer outlives its request under the host's stop too, but keeps its
-  caller's sign-in wait. The issues list attachment is a file write that a stop does not touch, so it is shared under
-  the host's stop alone. The Store tracks all of it through its cleanup, so the host's drain waits for it.
+  caller's sign-in wait. A disconnected caller does not wait for its conversation Stop to finish. A failed Stop
+  is recorded with its full diagnostic. The issues list attachment is a file write that a stop does not touch,
+  so it is shared under the host's stop alone. The Store tracks all of it through its cleanup, so the host's drain
+  waits for it.
 - **Order of `stop host`.** The host fires its stopping signal before it waits for replies in flight, quiesces the
   Store, drains work or drains the backend, so a command still connected ends and the drain completes.
 

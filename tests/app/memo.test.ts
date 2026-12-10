@@ -6,7 +6,8 @@ import { DeleteDeal } from '../../src/app/commands/deals';
 import { MEMO_RUNNING, MEMO_STOPPED } from '../../src/app/memo';
 import { callSignal } from '../../src/backend/signInToken';
 import type { SpreadsheetCodec } from '../../src/ports';
-import { fail, ok } from '../../src/domain/result';
+import { chained } from '../../src/domain/errors';
+import { errorText, fail, failureText, ok } from '../../src/domain/result';
 import { deferred } from '../fixtures/deferred';
 import { emptyDeal, make } from './dealKit';
 
@@ -60,11 +61,14 @@ it('names the saved Word file when the PDF write fails and retries only the PDF 
   const { store, dealId, memo, document, checkPath, writePath, pdf } = await setup();
   const input = { dealId, to: '/memo.pdf' };
   writePath.mockImplementationOnce(async (path: string) => ok({ path }));
-  writePath.mockImplementationOnce(async () => fail({ kind: 'failed', message: 'Write failed' }));
+  const driver = Object.assign(new Error('Disk unavailable\nTry later'), { provider: 'Stand-in', model: 'test-model' });
+  const cause = errorText(chained('PDF export', driver));
+  writePath.mockImplementationOnce(async () => fail({ kind: 'failed', message: 'Write failed', cause }));
   const first = await MakeDealMemo.run(store, input);
   expect(first).toMatchObject({ ok: false, error: { kind: 'failed' } });
-  expect(!first.ok && first.error.message).toContain('Write failed');
-  expect(!first.ok && first.error.message).toContain('/memo.docx');
+  expect(!first.ok && failureText(first.error)).toBe(
+    'Write failed (Stand-in (test-model): PDF export: Disk unavailable\nTry later) (already saved: /memo.docx)',
+  );
   checkPath.mockClear();
   writePath.mockClear();
   expect(await MakeDealMemo.run(store, input)).toEqual(ok({ files: files('/memo') }));
@@ -339,5 +343,14 @@ it('reports an unwritable memo character before converting or saving either outp
     error: { kind: 'rejected', message: expect.stringContaining('Summary paragraph 1 contains U+000B') },
   });
   expect(document).not.toHaveBeenCalled();
+  expect(writePath).not.toHaveBeenCalled();
+});
+
+it('keeps the complete error when memo setup throws before saving', async () => {
+  const { store, dealId, writePath } = await setup();
+  const driver = Object.assign(new Error('Unavailable'), { provider: 'Stand-in', model: 'test-model' });
+  Object.defineProperty(store.services.fs, 'checkPath', { get: () => { throw chained('Open output', driver); } });
+  const result = await MakeDealMemo.run(store, { dealId, to: '/memo.pdf' });
+  expect(!result.ok && failureText(result.error)).toContain('Stand-in (test-model): Open output: Unavailable');
   expect(writePath).not.toHaveBeenCalled();
 });

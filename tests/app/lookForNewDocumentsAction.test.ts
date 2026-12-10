@@ -1,13 +1,16 @@
 // @vitest-environment node
 // Looking for new documents is an action: it waits for the run it starts and records its counts.
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { createCatalogSession } from '../../src/app/dispatchCatalog';
 import { CATALOG } from '../fixtures/catalogEntries';
 import { IndexDeal } from '../../src/app/actions/indexDeal';
 import { LookForNewDocuments } from '../../src/app/actions/lookForNewDocuments';
 import { CreateDeal, RecordIndexingProgress } from '../../src/app/commands/deals';
 import { freshen, FOLDER_CHECK } from '../../src/app/folderWatch';
-import { ok, type Result } from '../../src/domain/result';
+import { beginIndexing } from '../../src/app/indexing';
+import { chained } from '../../src/domain/errors';
+import { installErrorNotes, type ErrorNote } from '../../src/ports/errorNotes';
+import { fail, failureText, ok, type Result } from '../../src/domain/result';
 import type { DocumentService } from '../../src/ports';
 import { make } from './dealKit';
 
@@ -171,4 +174,30 @@ describe('the look for new documents action', () => {
     expect(await LookForNewDocuments.run(store, { dealId: 'missing' }))
       .toEqual({ ok: false, error: { kind: 'notFound', message: 'Deal not found', recordId: 'missing' } });
   });
+});
+
+it('keeps the complete watcher exception without marking the folder look finished', async () => {
+  const { store, dealId } = await readyDeal(() => running);
+  const driver = Object.assign(new Error('Share disconnected'), { provider: 'Stand-in', model: 'test-model' });
+  store.services.docs.poll = async () => fail({ kind: 'unreachable', message: 'Poll refused' });
+  vi.spyOn(store, 'wait').mockRejectedValueOnce(chained('Wait for poll', driver));
+  const result = await LookForNewDocuments.run(store, { dealId });
+  expect(!result.ok && failureText(result.error)).toContain('Stand-in (test-model): Wait for poll: Share disconnected');
+});
+
+it.each([true, false])('records a detached indexing watcher exception once (started: %s)', async (started) => {
+  const { store, dealId } = await readyDeal();
+  const notes: ErrorNote[] = [];
+  installErrorNotes((note) => notes.push(note));
+  onTestFinished(() => installErrorNotes(undefined));
+  const driver = Object.assign(new Error('Share disconnected'), { provider: 'Stand-in', model: 'test-model' });
+  store.services.docs.index = async () => started
+    ? ok(undefined)
+    : fail({ kind: 'unreachable', message: 'Start refused' });
+  store.services.docs.poll = async () => fail({ kind: 'unreachable', message: 'Poll refused' });
+  vi.spyOn(store, 'wait').mockRejectedValueOnce(chained('Wait for index poll', driver));
+  const result = await beginIndexing(store, dealId, store.get().deals[dealId].folders);
+  expect(result?.ok).toBe(started);
+  const errors = () => notes.filter(({ text }) => text.includes('Wait for index poll')).map(({ text }) => text);
+  await expect.poll(errors).toEqual(['Stand-in (test-model): Wait for index poll: Share disconnected']);
 });
