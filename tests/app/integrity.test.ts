@@ -1,4 +1,5 @@
 // Regressions for data-integrity defects.
+import { chained } from '../../src/domain/errors';
 import { ask } from './conversationFixtures';
 import { describe, it, expect, vi } from 'vitest';
 const kept = vi.hoisted(() => ({ undoKept: 200, auditEntries: 200 }));
@@ -202,7 +203,7 @@ describe('data integrity follow-ups', () => {
     const dealId = await deal(made, 'Proseware');
     const csv = 'Number,Question,Status\n20,Fine,Open\n,,\n,,\n21,Answered without a response,Answered\n';
     const table = readCsv(new TextEncoder().encode(csv));
-    if (!table.ok) throw new Error(table.error.message);
+    if (!table.ok) throw chained(table.error.message, table.error);
     const { columns, lines, rows } = table.value;
     const prepared = prepareImport(rows, suggestMapping(columns), lines);
     expect(previewImport(made.store, dealId, prepared.rows)).toMatchObject({

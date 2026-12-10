@@ -105,7 +105,7 @@ import { keepFamiliesTogether, statedOf } from './draftOrder';
 import type { Folder } from './logRepository';
 import { appendOwn, dealFiles, healOwn, wholeLines } from './ownFile';
 import { createHash } from 'node:crypto';
-import { expected, whenSettled } from '../domain/errors';
+import { expected, whenSettled, chained } from '../domain/errors';
 import { noted, notedUnless } from '../ports/errorNotes';
 import { key } from '../domain/checklist';
 import {
@@ -174,9 +174,8 @@ import { memoStages, memoUnusable, plain, unid, type MemoFinding, type MemoLine 
 export { unid } from './memoStages';
 import { SERVICE, control } from '../control';
 import {
-  causeOf, emptyReply, failure, keepFailure, namedFailure, notRead, quotaFailure, rejectedReply, unreachable,
-  unreadBecause,
-  unreadReply,
+  causeOf, emptyReply, failure, keepFailure, keptAsFailed, namedFailure, notRead, quotaFailure, rejectedReply,
+  unreachable, unreadBecause, unreadReply,
 } from './aiFailure';
 import { KEY_INFORMATION, keyInformationReader, readReplyCheck, readSystem } from './keyInformation';
 import {
@@ -705,7 +704,7 @@ export function nodeAi(o: AiOptions) {
     // Keep filesystem error codes out of the model service's retry decisions.
     const result = await settled(read);
     if (result.ok) return result.value;
-    throw new Error(`${name}: ${result.error.message}`);
+    throw chained(name, result.error);
   });
 
   /**
@@ -719,8 +718,8 @@ export function nodeAi(o: AiOptions) {
       const comments = await retried(async () => {
         const result = await o.docs.deckComments?.(dealId, rec.docId);
         if (result?.ok && result.value.length >= commentCount) return result.value;
-        const message = result?.ok === false ? result.error.message : 'Comments could not be read';
-        throw new Error(`${rec.name}: ${message}`);
+        if (result?.ok === false) throw chained(rec.name, result.error);
+        throw new Error(`${rec.name}: Comments could not be read`);
       });
       lines.push(...deckCommentLines(id, comments, share));
     } else if ((rec.tracked || rec.comments) && !isSheetName(rec.name)) {
@@ -2869,7 +2868,7 @@ export function nodeAi(o: AiOptions) {
       const all = await o.repo.list('finding', dealId);
       // findings that cannot be read are not an outage of the model service: the chat's catch-up goes on (#1017)
       // kept as "failed", whatever its kind: unreadable findings are not an outage (#1017)
-      if (!all.ok) return fail({ kind: 'failed', message: all.error.message });
+      if (!all.ok) return keptAsFailed(all.error);
       const open = openHighlights(all.value);
       if (!open.length) return ok({ paragraphs: [] });
       const key = open.map((f) => `${f.id}:${f.rev}`).join('|'); const had = briefs.get(dealId); if (had?.key === key) return ok({ paragraphs: had.paragraphs });       // nothing changed: not asked again
@@ -3544,7 +3543,7 @@ export function nodeAi(o: AiOptions) {
       if (current.ok && current.value?.conflict?.length) return { kind: 'waits', dealId };
     }
     // A failed write must leave the check unfinished so it can retry.
-    throw Object.assign(new Error(`The finding could not be marked: ${error.message}`), { kind: error.kind });
+    throw Object.assign(chained('The finding could not be marked', error), { kind: error.kind });
   }
   /** A closed finding is marked only by a check of it, as one that may need reopening. */
   const canMark = (status: unknown, closedToo: boolean) => (status ?? 'open') === 'open'

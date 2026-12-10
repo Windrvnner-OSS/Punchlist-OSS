@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { chained } from '../../src/domain/errors';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -26,7 +27,7 @@ beforeEach(() => { root = fs.mkdtempSync(path.join(os.tmpdir(), 'punchlist-impor
 afterEach(() => fs.rmSync(root, { recursive: true, force: true }));
 
 function value<T>(result: Result<T>): T {
-  if (!result.ok) throw new Error(result.error.message);
+  if (!result.ok) throw chained(result.error.message, result.error);
   return result.value;
 }
 

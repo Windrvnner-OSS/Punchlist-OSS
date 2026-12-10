@@ -1,4 +1,5 @@
 // The deal's Q&A log as the team's own file where it lives, read and updated there; the app keeps no copy.
+import { chained } from '../../src/domain/errors';
 import { describe, it, expect } from 'vitest';
 import { CreateDeal } from '../../src/app/commands/deals';
 import { CreateQuestion, SetResponse, EditQuestionField, SetQuestionStatus } from '../../src/app/commands/questions';
@@ -243,7 +244,7 @@ describe('a deal\'s Q&A log', () => {
       rows: [LOG[0], [...LOG[1], respondent]],
     })).ok).toBe(true);
     const stamp = await f.stamp(location);
-    if (!stamp.ok) throw new Error(stamp.error.message);
+    if (!stamp.ok) throw chained(stamp.error.message, stamp.error);
     await f.save({
       ...location, stamp: stamp.value, steps: [{ kind: 'cell', row: 2, col: 3, value: 'Workbook editor' }],
     });
