@@ -4,13 +4,13 @@ import path from 'node:path';
 import { sameJournalFileFields, sameJournalIdentity, sameJournalMetadata } from './journalFolder';
 import type { JournalCursor, JournalFolder, JournalRead } from './journalFolder';
 import type { LockableFolder } from './folder';
-import { expected } from '../domain/errors';
+import { chained, expected } from '../domain/errors';
 import {
   flushDirectory, flushPublishedDirectory, publishExclusiveBytes, readAndFlushPublished, WriterFlushes,
   type StageAndPlace,
 } from './publishedBytes';
 import { sweepPrivateSaveTemps } from './startSweep';
-import { notedUnless } from '../ports/errorNotes';
+import { noted, notedUnless } from '../ports/errorNotes';
 import { makePrivateFolder, PRIVATE_FILE_MODE, replaceFile } from './temporaryFile.mjs';
 
 /**
@@ -189,46 +189,92 @@ function publishedOperations(
   };
 }
 
-function journalStat(fd: number): JournalCursor {
-  const { dev, ino, size, mtimeNs, ctimeNs } = fs.fstatSync(fd, { bigint: true });
+function regularFileStat(fd: number, file: string): fs.BigIntStats {
+  let stat: fs.BigIntStats;
+  try {
+    stat = fs.fstatSync(fd, { bigint: true });
+  } catch (error) {
+    throw chained(`Inspecting opened file: ${file}`, error);
+  }
+  if (!stat.isFile()) throw new Error(`Not a regular file: ${file}`);
+  return stat;
+}
+
+function withOpenFile<T>(fd: number, file: string, use: () => T): T {
+  let result: T;
+  try {
+    result = use();
+  } catch (error) {
+    try {
+      fs.closeSync(fd);
+    } catch (closeError) {
+      noted(closeError, `Closing ${file} after a failure`);
+    }
+    throw error;
+  }
+  fs.closeSync(fd);
+  return result;
+}
+
+function journalStat(fd: number, file: string): JournalCursor {
+  const { dev, ino, size, mtimeNs, ctimeNs } = regularFileStat(fd, file);
   return { dev, ino, size: Number(size), mtimeNs, ctimeNs };
 }
 
+// A dangling link can refuse an open with ENOENT even though the journal path is occupied.
+function openJournalForRead(file: string): number | null {
+  try {
+    return fs.openSync(file, 'r');
+  } catch (error) {
+    expected(error, 'ENOENT');
+    let entry: fs.Stats | undefined;
+    try {
+      entry = fs.lstatSync(file, { throwIfNoEntry: false });
+    } catch (inspectError) {
+      noted(error, `Opening journal: ${file}`);
+      throw chained(`Checking whether the journal is missing: ${file}`, inspectError);
+    }
+    if (entry) throw chained(`Opening journal: ${file}`, error);
+    return null;
+  }
+}
+
 function readJournal(file: string, previous?: JournalCursor): JournalRead {
-  const fd = readIfPresent(file, (target) => fs.openSync(target, 'r'));
+  const fd = openJournalForRead(file);
   if (fd === null) {
     return { kind: 'missing' };
   }
-  try {
-    const cursor = journalStat(fd);
+  return withOpenFile(fd, file, () => {
+    const cursor = journalStat(fd, file);
     const same = previous && sameJournalIdentity(cursor, previous);
     if (same && sameJournalMetadata(cursor, previous)) {
       return { kind: 'unchanged', cursor };
     }
     const offset = same && cursor.size > previous.size ? previous.size : 0;
     const bytes = Buffer.alloc(cursor.size - offset);
-    const count = bytes.length ? fs.readSync(fd, bytes, 0, bytes.length, offset) : 0;
-    const after = journalStat(fd);
+    let count: number;
+    try {
+      count = bytes.length ? fs.readSync(fd, bytes, 0, bytes.length, offset) : 0;
+    } catch (error) {
+      throw chained(`Reading journal: ${file}`, error);
+    }
+    const after = journalStat(fd, file);
     if (count !== bytes.length || !sameJournalMetadata(cursor, after)) {
-      throw new Error('The journal changed during its read');
+      throw new Error(`The journal changed during its read: ${file}`);
     }
     return { kind: offset ? 'suffix' : 'whole', cursor, bytes };
-  } finally {
-    fs.closeSync(fd);
-  }
+  });
 }
 
 function syncJournal(file: string, cursor: JournalCursor): void {
   const fd = fs.openSync(file, 'r+');
-  try {
-    const current = journalStat(fd);
+  withOpenFile(fd, file, () => {
+    const current = journalStat(fd, file);
     if (!sameJournalFileFields(current, cursor) || !sameJournalMetadata(current, cursor)) {
-      throw new Error('The journal changed before its sync');
+      throw new Error(`The journal changed before its sync: ${file}`);
     }
     fs.fsyncSync(fd);
-  } finally {
-    fs.closeSync(fd);
-  }
+  });
 }
 
 export function nodeFolder(dir: string, waits = BUSY_WAITS, access: FolderAccess = 'private'): NodeFolder {
@@ -273,13 +319,13 @@ export function nodeFolder(dir: string, waits = BUSY_WAITS, access: FolderAccess
     truncate: (name, size) => whenFree(name, budget(name), () => truncateFile(at(name), size, mode)),
     // Retry only opening. The caller handles an append that may have written part of the line.
     append: (name, text) => {
-      const fd = whenFree(name, budget(name), () => fs.openSync(at(name), 'a', mode));
-      try {
+      const file = at(name);
+      const fd = whenFree(name, budget(name), () => fs.openSync(file, 'a', mode));
+      withOpenFile(fd, file, () => {
+        regularFileStat(fd, file);
         writeAll(fd, text);
         fs.fsyncSync(fd);
-      } finally {
-        fs.closeSync(fd);
-      }
+      });
     },
     // Write beside the file, flush, then move over it. A crash leaves the old file or the new one, never half.
     // Without the flush, Windows may put the move on disk before the new text.

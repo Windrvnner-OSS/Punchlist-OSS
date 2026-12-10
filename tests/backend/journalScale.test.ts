@@ -3,8 +3,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, expect, test, vi } from 'vitest';
 import { JournalFile } from '../../src/backend/journalFile';
-import { encodeJournalFrame, scanJournalFrames } from '../../src/backend/journalFrames';
+import { encodeJournalFrame, type JournalMutation, scanJournalFrames } from '../../src/backend/journalFrames';
 import { nodeFolder } from '../../src/backend/nodeFolder';
+import { processTimeout } from '../deadlines';
 
 const directories: string[] = [];
 const clock = () => '2026-01-01T00:00:00Z';
@@ -93,29 +94,39 @@ function fixedStride(count: number): number {
   return size;
 }
 
+// Keep one durable commit per mutation to check every suffix read and catch any full-map iteration.
+// Windows CI took 74 s for the 12,288 flushes.
 test('fixed-stride I/O grows linearly', () => {
   expect(fixedStride(4096)).toBe(2 * fixedStride(2048));
-}, 30_000);
+}, processTimeout * 4);
 
 test('varied retained receipts and links survive replacement and restart at deal scale', () => {
   const { open, appended, staged, file } = fixture();
   let journal = open();
   const records = new Map();
+  const batch: JournalMutation[] = [];
+  const batchSize = 16;
   for (let index = 0; index < 2048; index++) {
     const id = String(index % 128);
     const state = put(id, index + 1, '契約'.repeat((index % 19) + 1), index % 5 ? undefined : 'absent');
-    journal.commit([state]);
+    batch.push(state);
     records.set(id, state.put.env);
     if (index % 7 === 0) {
       const deleted = String((index + 40) % 128);
-      journal.commit([{ delete: deleted }]);
+      batch.push({ delete: deleted });
       records.delete(deleted);
+    }
+    // Compaction funding and replay depend on mutation order, not on a sync between each mutation.
+    if ((index + 1) % batchSize === 0) {
+      journal.commit(batch);
+      batch.length = 0;
     }
     if (index === 1023) {
       journal = openAndRefresh(open);
     }
   }
   expect([...openAndRefresh(open).entries()]).toEqual([...records]);
+  expect(appended).toHaveBeenCalledTimes(2048 / batchSize - 1);
   const [placement, ...rewrites] = staged.mock.calls.map(([, bytes]) => bytes.length);
   expect(rewrites.length).toBeGreaterThan(1);
   const appends = appended.mock.calls.reduce((total, [, text]) => total + Buffer.byteLength(text), 0);

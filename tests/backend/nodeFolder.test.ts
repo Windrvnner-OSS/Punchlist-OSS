@@ -223,3 +223,45 @@ describe('a folder on disk, when the disk takes only part of a write (#126)', ()
     expect(fs.readFileSync(path.join(dir, 'f'), 'utf8')).toBe('tw');
   });
 });
+
+describe('journal descriptors', () => {
+  const name = 'ops-install.json';
+
+  it('rejects a directory at the journal path', () => {
+    const dir = tmp();
+    const file = path.join(dir, name);
+    fs.mkdirSync(file);
+    expect(() => nodeFolder(dir, []).readJournalBytes(name)).toThrow(file);
+  });
+
+  it('does not report an existing journal entry as missing when its open returns ENOENT', () => {
+    const dir = tmp();
+    const folder = nodeFolder(dir, []);
+    fs.writeFileSync(path.join(dir, name), '');
+    // A dangling link exists at the journal path, but opening its target reports ENOENT.
+    lock('openSync', name, 'ENOENT', () => true);
+    const read = () => folder.readJournalBytes(name);
+    expect(read).toThrow(path.join(dir, name));
+    expect(read).toThrow(expect.objectContaining({ cause: expect.objectContaining({ code: 'ENOENT' }) }));
+    expect(folder.readJournalBytes('absent.json')).toEqual({ kind: 'missing' });
+  });
+
+  it.each(['read', 'sync', 'append'] as const)('rejects a zero-size non-file on journal %s', (operation) => {
+    const dir = tmp();
+    const folder = nodeFolder(dir, []);
+    const file = path.join(dir, name);
+    fs.writeFileSync(file, '');
+    const read = folder.readJournalBytes(name);
+    if (read.kind !== 'whole') throw new Error('Expected a regular empty journal');
+    // Model Windows opening a directory and reporting a zero size instead of refusing the open.
+    const stat = fs.statSync(file, { bigint: true });
+    vi.spyOn(fs, 'fstatSync').mockReturnValue(Object.assign(stat, { isFile: () => false }));
+    const run = {
+      read: () => folder.readJournalBytes(name),
+      sync: () => folder.syncJournalFile(name, read.cursor),
+      append: () => folder.append(name, 'frame'),
+    }[operation];
+    expect(run).toThrow(`Not a regular file: ${file}`);
+    expect(fs.readFileSync(file)).toHaveLength(0);
+  });
+});

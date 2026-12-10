@@ -50,8 +50,14 @@ export class Mem extends MemoryJournal implements Folder {
     return this.files.modifiedAt(name);
   }
 
+  protected journalStamp(name: string): number {
+    return this.files.modifiedAt(name);
+  }
+
   append(name: string, text: string) {
+    const before = this.journalStamp(name);
     this.files.set(name, (this.files.get(name) ?? '') + text);
+    this.journalAppended(name, text, before);
   }
 
   write(name: string, text: string) {
