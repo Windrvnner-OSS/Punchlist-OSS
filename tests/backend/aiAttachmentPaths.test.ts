@@ -35,7 +35,8 @@ describe('answers', () => {
           const handle = /Attachments\/SPA\.pdf \(id: ([^)]+)\)/.exec(notice ?? '')?.[1];
           return { tool: 'read', docs: [handle ?? 'Attachments/SPA.pdf'] };
         }
-        return { text: 'The clean draft confirms signing. [1]', sources: [quotedPage(clean.docId, 1, 'Signed and dated.')] };
+        return { text: 'The clean draft confirms signing. [^1]', sources: [quotedPage(clean.docId, 1,
+          'Signed and dated.')] };
       },
     });
     const answer = await s.ai.answer(ask('Read the marked changes', {
@@ -110,7 +111,7 @@ describe('a kept conversation', () => {
             return absentReply(`The attachment ${handle} remains unread.`);
           }
           if (handle && call.prompt.includes(`${handle}: Attachments/SPA.pdf`)) {
-            return { text: 'I read the other attachment. [1]', sources: [quotedPage(handle, 1, 'Signed and dated.')] };
+            return { text: 'I read the other attachment. [^1]', sources: [quotedPage(handle, 1, 'Signed and dated.')] };
           }
           return { tool: 'read', docs: [handle] };
         },
@@ -118,7 +119,7 @@ describe('a kept conversation', () => {
       const one = val(await s.ai.answer(ask('What does the SPA say?')));
       expect(s.calls.slice(0, 2).map((call) => call.files.length)).toEqual([2, 1]);
       expect(handle).toMatch(/^doc_/);
-      expect(one.text).toBe(`The attachment ${handle} remains unread. [absent]`);
+      expect(one.text).toBe(`The attachment ${handle} remains unread. [^absent]`);
       expect(one.thread?.listedHandles).toEqual([handle]);
       const thread = modelThreadSchema.parse(one.thread);
       expect(thread.opened.map((doc) => doc.docId)).not.toContain(handle);
@@ -141,7 +142,8 @@ describe('draft answers', () => {
     const source = doc(223, 'Execution notice.pdf');
     const permits = Array.from({ length: 2_000 }, (_, index) => doc(300 + index, `Local permit ${index + 1}.pdf`));
     const records = [marked, clean, other, source, ...permits];
-    const text = `The execution notice confirms signing. [1] The clean draft ${clean.docId} was unavailable. [absent]`;
+    const text = `The execution notice confirms signing. [^1] The clean draft ${clean
+      .docId} was unavailable. [^absent]`;
     const s = setup(() => ({
       status: 'found', text, sources: [quotedPage(citeClean ? clean.docId : source.docId, 1, 'Signed and dated.')],
     }), { d1: records }, {

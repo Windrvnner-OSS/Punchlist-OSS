@@ -29,11 +29,11 @@ import { inlineDocuments } from './inlineDocuments';
 import type { Converter } from './convert';
 import { isStorableWorkbook, storable } from './modelDocuments';
 import { SERVICE, control } from '../control';
-import { withoutSecrets } from '../domain/errors';
+import { chained, withoutSecrets } from '../domain/errors';
 import { classify, errorEnvelope, ModelError } from './modelError';
 import { cutOff as cutOffError, limitsOf } from './limits';
 import {
-  busy, credentialRefused, dropBody, readJsonBody, readTextKeepingDenial,
+  busy, credentialRefused, dropBody, readDiagnosticText, readJsonBody, readTextKeepingDenial, refusedCredential,
   retryDelayMs, retryFirstMs, retrying, shouldRetry, unreadBody,
   retryDroppedRequest, unreachableError,
 } from './requestRetry';
@@ -75,7 +75,7 @@ type Reply = Pick<Response, 'ok' | 'status'> & {
 };
 type Attempt =
   | { kind: 'reply'; reply: Reply }
-  | { kind: 'signedOut' }
+  | { kind: 'signedOut'; error: Promise<ModelError> }
   | {
     kind: 'retry';
     problem: string;
@@ -86,7 +86,7 @@ type Attempt =
   };
 type SkipBody = (status: number) => boolean;
 
-type RequestOptions = { skipBody?: SkipBody; inference?: boolean; report?: ReportUse };
+type RequestOptions = { skipBody?: SkipBody; inference?: boolean; report?: ReportUse; model?: string };
 
 function canRetryConnection(
   error: unknown, method: string, signal: AbortSignal, inference = false, reply?: Response,
@@ -95,6 +95,34 @@ function canRetryConnection(
   // Headers confirm that a file creation or remote conversation turn reached the server.
   if (reply && !inference && method !== 'GET' && method !== 'DELETE') return false;
   return retryDroppedRequest(error, method, inference);
+}
+
+function readOpenAiText(
+  response: Response, signal: AbortSignal, mayRetry: boolean, vetoed: boolean,
+): Promise<string> {
+  if (mayRetry) return readDiagnosticText(response, signal);
+  return readTextKeepingDenial(response).catch((error: unknown) => {
+    if (response.ok || !vetoed) throw error;
+    return unreadBody(error);
+  });
+}
+
+/** Decision: No error is thrown away. Keep the provider's explanation of a failed response. */
+function requireCompletedReply(reply: Responded): void {
+  if (reply.status !== 'failed') return;
+  const refusal = reply.error;
+  const message = refusal?.message;
+  throw new Error(`${SERVICE} did not finish the reply${message ? `: ${message}` : ''}`);
+}
+
+function countUsage(
+  report: ReportUse | undefined, input?: number, output?: number, cacheRead?: number,
+): number | undefined {
+  // a block missing either count is not reported: the call shows as unreported rather than as a part of its cost
+  if (typeof input === 'number' && typeof output === 'number') {
+    report?.({ input, output, ...(typeof cacheRead === 'number' ? { cacheRead } : {}) });
+  }
+  return typeof input === 'number' ? input + (output ?? 0) : undefined;
 }
 
 export function openAiService(o: OpenAiOptions): ModelService {
@@ -121,15 +149,15 @@ export function openAiService(o: OpenAiOptions): ModelService {
           return { kind: 'done', value };
         }
         case 'signedOut':
-          if (typeof o.key !== 'string') o.key.refused(token);
-          return { kind: 'renew' };
+          return { kind: 'renew', error: attempt.error, secrets: [token] };
         case 'retry': {
           const { status, providerCode, retryAfterMs: after } = attempt;
           const error = unreachableError(attempt.problem, attempt.cause, { status, providerCode, retryAfterMs: after });
-          return { kind: status ? 'busy' : 'drop', error, after };
+          return { kind: status ? 'busy' : 'drop', error, after, secrets: [token] };
         }
       }
     }, {
+      provider: o.route ?? 'openai', model: options.model,
       tries: maxRetries, firstMs: retryFirstMs(o.retryMs), method: init.method,
     });
   }
@@ -159,8 +187,8 @@ export function openAiService(o: OpenAiOptions): ModelService {
   ): Promise<Attempt> {
     const { status, ok } = response;
     if (credentialRefused(status) && typeof o.key !== 'string') {
-      dropBody(response);
-      return { kind: 'signedOut' };
+      o.key.refused(token);
+      return { kind: 'signedOut', error: refusedCredential(response, [token], signal) };
     }
     const planned = o.route === 'chatgpt'
       ? await planAttempt(response, path === '/responses', signal, report, token) : undefined;
@@ -169,10 +197,7 @@ export function openAiService(o: OpenAiOptions): ModelService {
     const vetoed = response.headers.get('x-should-retry') === 'false';
     const skip = skipBody?.(status) && (ok || (!mayRetry && status !== 402 && status !== 429));
     if (skip) dropBody(response);
-    const text = skip ? '' : await readTextKeepingDenial(response).catch((error: unknown) => {
-      if (ok || (!mayRetry && !vetoed)) throw error;
-      return unreadBody(error);
-    });
+    const text = skip ? '' : await readOpenAiText(response, signal, mayRetry, vetoed);
     if (ok) return { kind: 'reply', reply: { ok, status, text } };
     const clean = withoutSecrets(text, [token]);
     const err = errorEnvelope(clean);
@@ -211,7 +236,9 @@ export function openAiService(o: OpenAiOptions): ModelService {
   const post = <T>(path: string, payload: Record<string, unknown>, options: RequestOptions = { inference: true }) =>
     request(path, {
       method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(payload),
-    }, options).then((r) => parseReply<T>(r));
+    }, {
+      ...options, model: typeof payload.model === 'string' ? payload.model : undefined,
+    }).then((r) => parseReply<T>(r));
   const declined = () => new Error(`${SERVICE} declined to answer this`);
   const cutOff = (text?: string) => cutOffError(`${SERVICE}'s reply was cut off at ${MAX_TOKENS} tokens`, text);   // see claude.ts
   // a message's documents and question, as each API writes them
@@ -240,21 +267,15 @@ export function openAiService(o: OpenAiOptions): ModelService {
     try {
       const reply = parseReply<Responded>(await request(`/responses/${encodeURIComponent(id)}`));
       return (reply.output ?? []).flatMap((i) => (i.type === 'function_call' && i.call_id ? [i.call_id] : []));
+    } catch (error) {
+      if ((error as { status?: number } | null)?.status !== 404) throw error;
+      const missing = chained(`${SERVICE} no longer has this conversation`, error);
+      missing.code = 'gone';
+      throw missing;
     }
-    catch (e) { if ((e as { status?: number }).status === 404) throw Object.assign(new Error(`${SERVICE} no longer has this conversation`), { code: 'gone' }); throw e; }
   }
   /** the server no longer has the response a turn carries on from (stored responses expire) */
   const gone = (e: unknown) => { const x = e as { status?: number; param?: string; message?: string }; return (x.status === 400 || x.status === 404) && (x.param === 'previous_response_id' || /previous.?response/i.test(x.message ?? '')); };
-
-  function countUsage(
-    report: ReportUse | undefined, input?: number, output?: number, cacheRead?: number,
-  ): number | undefined {
-    // a block missing either count is not reported: the call shows as unreported rather than as a part of its cost
-    if (typeof input === 'number' && typeof output === 'number') {
-      report?.({ input, output, ...(typeof cacheRead === 'number' ? { cacheRead } : {}) });
-    }
-    return typeof input === 'number' ? input + (output ?? 0) : undefined;
-  }
 
   /** one call to the Responses API: its id, the reply's text, the tools it called and the tokens the conversation now holds */
   type Responding = { id: string; text: string; calls: ToolCall[]; tokens?: number };
@@ -266,7 +287,7 @@ export function openAiService(o: OpenAiOptions): ModelService {
       report, usage?.input_tokens, usage?.output_tokens, usage?.input_tokens_details?.cached_tokens,
     );
     rejectTooLong(o.route, r);
-    if (r.status === 'failed') throw new Error(`${SERVICE} did not finish the reply${r.error?.message ? `: ${r.error.message}` : ''}`);
+    requireCompletedReply(r);
     const out = r.output ?? []; const parts = out.flatMap((i) => (i.type === 'message' ? i.content ?? [] : []));
     if (r.status === 'incomplete') throw r.incomplete_details?.reason === 'content_filter' ? declined() : cutOff(parts.map((c) => (c.type === 'output_text' ? c.text ?? '' : '')).join(''));
     if (parts.some((c) => c.type === 'refusal')) throw declined();

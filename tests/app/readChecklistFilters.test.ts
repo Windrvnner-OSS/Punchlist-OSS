@@ -1,4 +1,5 @@
 // ChecklistStanding: the screen's filters, standing kinds, order and counts, paged (step 3 of the CLI plan).
+import { chained } from '../../src/domain/errors';
 import { describe, expect, it } from 'vitest';
 import { ChecklistStanding } from '../../src/app/actions/checklistStanding';
 import { ListOfferedItems } from '../../src/app/actions/readItems';
@@ -40,7 +41,7 @@ async function collect(made: ReturnType<typeof make>, dealId: string, filter?: s
   const read = (page: number) =>
     ChecklistStanding.run(made.store, ChecklistStanding.input.parse({ dealId, filter, page }));
   const first = await read(1);
-  if (!first.ok) throw new Error(first.error.message);
+  if (!first.ok) throw chained(first.error.message, first.error);
   const items = [...first.value.items];
   for (let page = 2; page <= first.value.pages; page++) {
     const next = await read(page);

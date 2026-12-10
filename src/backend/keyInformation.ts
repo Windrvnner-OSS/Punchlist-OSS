@@ -54,7 +54,7 @@ function keyInformationUnusable(text: string): string | false {
 
 async function proposedParty(party: Proposal, sent: Sent[], fit: FitConfirmed) {
   const cited = Array.isArray(party.sources) ? party.sources : [];
-  const fitted = await fit('', cited, sent, false);
+  const fitted = await fit('', cited, sent);
   const sources = fitted.sources.filter((source) => !source.quoteUnconfirmed);
   const { role, name } = party;
   return sources.length ? { role, name, sources } : { role, name, sources, reason: 'No verified source was found.' };
