@@ -42,6 +42,7 @@ import type {
 } from '../ports';
 import type { Folder as DealFolder } from '../domain/model';
 import type { Folder } from './logRepository';
+import { makeHashWaiting } from './busyHash';
 import { sleep } from './sleep';
 import type { SendOutcome, StoreKeeper, WantedDoc } from './storeKeeper';
 import { pdfLook, pdfPages, shortExt, type Converter, type ConvertInfo, type ChangeList } from './convert';
@@ -674,28 +675,7 @@ export function nodeDocuments(o: DocumentsOptions) {
     const failed: { code?: string } = {}; const h = hashOf(at, st, failed);
     return h === null ? why(failed) : h === hash ? 'there' : 'left';
   }
-  /** files that stayed locked for a whole wait, and until when they are not waited for again */
-  const resting = new Map<string, number>();
-  /** a file's fingerprint; a file that is locked or may not be opened (a save, a sync or a virus scan holding it) is waited for a moment first */
-  async function hashWaiting(abs: string): Promise<string | null> {
-    const failed: { code?: string } = {};
-    let h = hashOf(abs, undefined, failed);
-    if (h !== null || !ONE_FILE.includes(failed.code ?? '') || Date.now() < (resting.get(abs) ?? 0)) return h;
-    const waits = control.timings.busyFileWaits;
-    for (const ms of waits) {
-      await sleep(ms);
-      failed.code = undefined;
-      h = hashOf(abs, undefined, failed);
-      if (h !== null) {
-        resting.delete(abs);
-        return h;
-      }
-      if (!ONE_FILE.includes(failed.code ?? '')) return null;
-    }
-    // Busy-file rest decision: no retry budget was exhausted when the schedule is empty.
-    if (waits.length) resting.set(abs, Date.now() + control.timings.busyFileRest);
-    return null;
-  }
+  const hashWaiting = makeHashWaiting(hashOf, ONE_FILE, (ms) => sleep(ms), control.timings);
   async function recordMove(dealId: string, d: DocRecord, folder: string, file: Listed, updateRecord: boolean) {
     if (!updateRecord) return;
     try {
