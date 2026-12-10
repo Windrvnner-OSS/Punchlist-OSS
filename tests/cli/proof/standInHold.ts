@@ -18,8 +18,9 @@ const KINDS: Record<string, (call: Call) => boolean> = {
   BRIEF: (call) => call.prompt.includes('These are the open findings on a deal.'),
   CHAT: (call) => Boolean(call.system?.includes('You are researching a question about a project-finance deal')),
   CHECK: (call) => call.prompt.includes('Check each of these checklist items against the documents.'),
-  // a draft first has the check agent find the documents that answer its question
-  DRAFT: (call) => call.prompt.includes('Find the documents that answer the request below'),
+  // Only the first search turn counts as a draft submission. Later turns repeat the same request.
+  DRAFT: (call) => call.prompt.includes('Find the documents that answer the request below')
+    && /This is turn 1 of/.test(call.prompt) && !call.prompt.includes('What has been read does not settle it.'),
   // new documents in a deal are weighed against its open findings
   AFFECTS: (call) => call.prompt.includes('Which of them could the new documents change?'),
   CHECKLIST: (call) => call.prompt.includes('due diligence checklist for project-finance deals was pasted or imported'),
@@ -83,7 +84,17 @@ function held(file: string, call: Call): Promise<string> {
   });
 }
 
+// The model gets question text, not question identifiers. The proof maps the exact text back to CLI IDs.
+function recordDraftSubmission(call: Call): void {
+  const trace = process.env.PUNCHLIST_PROOF_DRAFT_SUBMISSIONS;
+  if (!trace || !KINDS.DRAFT(call)) return;
+  const request = /^BEGIN DOCUMENT TEXT read\n([\s\S]*?)\nEND DOCUMENT TEXT read$/m.exec(call.prompt)?.[1];
+  if (!request) throw new Error('The first draft call did not contain its question');
+  appendFileSync(trace, `${JSON.stringify(request)}\n`);
+}
+
 export function standInScript(call: Call): string | Promise<string> {
+  recordDraftSubmission(call);
   const file = holdFor(call);
   if (!file || passes(file)) return scripted(call);
   return held(file, call);
