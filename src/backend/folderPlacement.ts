@@ -6,7 +6,7 @@ import type { DealFolder, Rule } from '../domain/relink';
 import { fail, ok, rejected, type Result } from '../domain/result';
 import type { FolderPlace, FolderSearch } from '../ports';
 import type { Folder } from './logRepository';
-import { readLocalDataFile } from './localDataFile';
+import { localDataPath, readLocalDataFile, writeLocalDataFile } from './localDataFile';
 import { noted, notedUnless } from '../ports/errorNotes';
 
 interface FolderPlacementSource {
@@ -108,7 +108,7 @@ function setPlace(places: Placements, dealId: string, folder: string, at: string
   Object.defineProperty(places, dealId, { value: next, configurable: true, enumerable: true, writable: true });
 }
 type PlacementOptions = Omit<FolderPlacementSource, 'localOf'> & {
-  local: Pick<Folder, 'read' | 'write' | 'move'>;
+  local: Pick<Folder, 'read' | 'write' | 'move' | 'pathOf'>;
   home?: string;
 };
 
@@ -144,7 +144,7 @@ export function folderPlacement({ local, folders, home, here, same }: PlacementO
     }
   };
   const savePlaces = (next: Placements) => {
-    local.write(PLACES, JSON.stringify(next));
+    writeLocalDataFile(local, PLACES, JSON.stringify(next));
     places = next;
   };
 
@@ -198,7 +198,7 @@ export function folderPlacement({ local, folders, home, here, same }: PlacementO
         local.write(RULES, JSON.stringify(rules));
       } catch (error) {
         // The confirmed placements are already saved. rulesHere can derive their rules on the next search.
-        noted(error, 'saving derived folder rules');
+        noted(error, `saving derived folder rules in ${localDataPath(local, RULES)}`);
       }
     }
     return ok(saved);

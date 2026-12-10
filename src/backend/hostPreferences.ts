@@ -41,6 +41,7 @@ export function hostPreferences(folder: Folder, warn: (message: string) => void)
       return saved.ok ? ok(undefined) : saved;
     },
     update,
+    pathOf: dataFiles.pathOf,
     watch(watcher) {
       watchers.add(watcher);
       return () => { watchers.delete(watcher); };

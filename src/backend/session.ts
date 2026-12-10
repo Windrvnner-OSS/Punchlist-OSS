@@ -15,7 +15,7 @@ import type { Folder } from './logRepository';
 import { SERVICE, control } from '../control';
 import { noted } from '../ports/errorNotes';
 import { isObject } from './lenient';
-import { readLocalDataFile } from './localDataFile';
+import { readLocalDataFile, writeLocalDataFile } from './localDataFile';
 import { causeOf, failure, quotaFailure } from './aiFailure';
 
 const TIERS = [['fast', 'Fast'], ['standard', 'Standard'], ['thorough', 'Thorough']] as const;
@@ -68,7 +68,7 @@ export function nodeSession(o: {
   };
   const save = (profile: Profile, what: string) => {
     try {
-      o.local.write(PROFILE, JSON.stringify(profile));
+      writeLocalDataFile(o.local, PROFILE, JSON.stringify(profile));
     } catch (error) {
       noted(error, what);
     }

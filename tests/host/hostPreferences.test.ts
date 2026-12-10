@@ -1,3 +1,6 @@
+import path from 'node:path';
+import { nodeFolder } from '../../src/backend/nodeFolder';
+import { tmp } from '../backend/docsKit';
 import { Store } from '../../src/app/store';
 import { make } from '../app/dealKit';
 import { expect, test, vi } from 'vitest';
@@ -102,4 +105,21 @@ test('A warm preference cache cannot overwrite a file it can no longer read', ()
   expect.soft(files.read('preferences.json')).toBe(original);
   expect(local.write('other', true)).toMatchObject({ ok: true });
   expect(JSON.parse(files.read('preferences.json')!)).toEqual({ ...JSON.parse(original), other: true });
+});
+
+test.each(['prefs', 'attachment-carries'])('a refused %s update names its saved file', (key) => {
+  const root = tmp();
+  const files = nodeFolder(root);
+  const original = '{"prefs":{},"attachment-carries":[]}';
+  files.write('preferences.json', original);
+  const preferences = hostPreferences(files, vi.fn());
+  const result = preferences.update!(key, () => {
+    throw new Error('Saved entry cannot be edited');
+  });
+  expect(result).toMatchObject({
+    ok: false,
+    error: { message: expect.stringContaining(path.join(root, 'preferences.json')) },
+  });
+  expect(JSON.stringify(result)).toContain('Saved entry cannot be edited');
+  expect(files.read('preferences.json')).toBe(original);
 });

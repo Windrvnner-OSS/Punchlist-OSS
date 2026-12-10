@@ -1,3 +1,4 @@
+import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { nodeSession } from '../../src/backend/session';
 import { UnreadCheckRecords } from '../../src/backend/aiRepositoryReads';
@@ -75,7 +76,8 @@ it('sets a damaged profile aside with its display name and decoder cause before 
 
 
 it('does not write a default profile when setting the damaged file aside fails', () => {
-  const disk = nodeFolder(tmp());
+  const root = tmp();
+  const disk = nodeFolder(root);
   const damaged = '{"name":"Saved Display Name","lastSeen":';
   disk.write('profile.json', damaged);
   const refusal = new Error('Profile move refused');
@@ -90,7 +92,27 @@ it('does not write a default profile when setting the damaged file aside fails',
     expect(nodeSession({ service, local, signedIn: () => 'pc.user' }).offline().ok).toBe(true);
     expect(disk.read('profile.json')).toBe(damaged);
     expect(notes[0]?.text).toContain(refusal.message);
+    expect(notes[0]?.text).toContain(path.join(root, 'profile.json'));
     expect(notes[0]?.text).toContain('JSON');
+  } finally {
+    installErrorNotes(undefined);
+  }
+});
+
+it('names the profile file when saving last seen is refused', () => {
+  const root = tmp();
+  const disk = nodeFolder(root);
+  const original = '{"name":"Saved Display Name","lastSeen":"2026-12-01T00:00:00.000Z"}';
+  disk.write('profile.json', original);
+  const local = { ...disk, write: () => { throw new Error('ENOSPC: no space left on device, write'); } };
+  const service = {} as ModelService;
+  const notes: ErrorNote[] = [];
+  installErrorNotes((note) => notes.push(note));
+  try {
+    expect(nodeSession({ service, local }).offline().ok).toBe(true);
+    expect(notes[0]?.text).toContain(path.join(root, 'profile.json'));
+    expect(notes[0]?.text).toContain('ENOSPC: no space left on device, write');
+    expect(disk.read('profile.json')).toBe(original);
   } finally {
     installErrorNotes(undefined);
   }

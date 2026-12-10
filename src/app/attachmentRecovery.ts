@@ -18,11 +18,15 @@ const GRACE_MS = 10 * 60_000;
 type Carry = { original: string; copy: string; since: number };
 const carryKey = ({ original, copy }: Carry) => `${original}:${copy}`;
 
+function carryQueueLocation(store: Store): string {
+  return store.services.local.pathOf?.(CARRY_KEY) ?? CARRY_KEY;
+}
+
 function savedCarries(store: Store): Map<string, Carry> {
   try {
-    return carriesFrom(store.services.local.read(CARRY_KEY));
+    return carriesFrom(store.services.local.read(CARRY_KEY), carryQueueLocation(store));
   } catch (error) {
-    noted(error, 'reading the carry queue');
+    noted(error, `reading the carry queue in ${carryQueueLocation(store)}`);
     return new Map();
   }
 }
@@ -44,12 +48,12 @@ function queueSlots(saved: unknown): unknown[] {
   return saved;
 }
 
-function carriesFrom(saved: unknown): Map<string, Carry> {
+function carriesFrom(saved: unknown, location: string): Map<string, Carry> {
   const carries = new Map<string, Carry>();
   for (const entry of queueSlots(saved)) {
     const carry = carryOf(entry);
     if (carry) carries.set(carryKey(carry), carry);
-    else noted(new Error('An unreadable entry remains in the saved attachment carry queue'), CARRY_KEY);
+    else noted(new Error('An unreadable entry remains in the saved attachment carry queue'), location);
   }
   return carries;
 }
@@ -113,7 +117,7 @@ export class AttachmentRecovery {
       resultValue(editLocal(this.store.services.local, CARRY_KEY, (value) => editCarrySlots(value, key, carry)));
       return true;
     } catch (error) {
-      noted(error, 'saving the carry queue');
+      noted(error, `saving the carry queue in ${carryQueueLocation(this.store)}`);
       return false;
     }
   }

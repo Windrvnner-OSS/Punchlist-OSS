@@ -1,3 +1,7 @@
+import path from 'node:path';
+import { nodeFolder } from '../../src/backend/nodeFolder';
+import { hostPreferences } from '../../src/backend/hostPreferences';
+import { tmp } from '../backend/docsKit';
 import { describe, it, expect, vi } from 'vitest';
 import { DeleteDeal } from '../../src/app/commands/deals';
 import { EditQuestionField } from '../../src/app/commands/questions';
@@ -180,5 +184,29 @@ it('Saving a carry keeps its neighbors', async () => {
     installErrorNotes(undefined);
     recovery.stop();
     store.closing();
+  }
+});
+
+it('names the file containing an unreadable saved carry queue without replacing it', () => {
+  const root = tmp();
+  const files = nodeFolder(root);
+  const original = '{"attachment-carries":{}}';
+  files.write('preferences.json', original);
+  const local = hostPreferences(files, vi.fn());
+  const { store } = make();
+  const opened = new Store({ ...store.services, local });
+  const notes: ErrorNote[] = [];
+  installErrorNotes((note) => notes.push(note));
+  const recovery = new AttachmentRecovery(opened);
+  try {
+    expect(notes).toContainEqual({
+      what: expect.stringContaining(path.join(root, 'preferences.json')),
+      text: 'The saved attachment carry queue is not a list',
+    });
+    expect(files.read('preferences.json')).toBe(original);
+  } finally {
+    recovery.stop();
+    opened.closing();
+    installErrorNotes(undefined);
   }
 });

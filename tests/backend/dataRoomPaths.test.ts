@@ -4,6 +4,7 @@ import path from 'node:path';
 import { expect, it, vi } from 'vitest';
 import { hashBytes } from '../../src/backend/documents';
 import { folderPlacement } from '../../src/backend/folderPlacement';
+import { nodeFolder } from '../../src/backend/nodeFolder';
 import { memFolder } from '../adapters/memFolder';
 import { isFullDataRoomPath } from '../../src/domain/dataRoomPath';
 import { resultValue } from '../../src/domain/result';
@@ -124,7 +125,10 @@ it('Placing one folder keeps other saved rules', async () => {
     return read(name);
   });
   try {
-    await expect(async () => folderPlacement(options).placeFolders(selected)).rejects.toThrow('Mapping read refused');
+    await expect(folderPlacement(options).placeFolders(selected)).rejects.toMatchObject({
+      message: expect.stringContaining('folders.json'),
+      cause: expect.objectContaining({ message: 'Mapping read refused' }),
+    });
   } finally {
     blocked.mockRestore();
   }
@@ -162,7 +166,9 @@ it('reports a saved placement as placed even when writing its derived rule is re
   try {
     const placed = await folderPlacement(options).placeFolders([{ dealId: 'chosen', folder, local }]);
     expect(placed).toMatchObject({ ok: true, value: 1 });
-    expect(notes).toContainEqual(expect.objectContaining({ text: expect.stringContaining('Rule write refused') }));
+    expect(notes).toContainEqual(expect.objectContaining({
+      what: expect.stringContaining('folder-rules.json'), text: expect.stringContaining('Rule write refused'),
+    }));
   } finally {
     installErrorNotes(undefined);
     blocked.mockRestore();
@@ -172,4 +178,33 @@ it('reports a saved placement as placed even when writing its derived rule is re
   expect(reopened.localOf('chosen', folder)).toBe(local);
   expect(await reopened.findFolders(['other'])).toMatchObject({ ok: true, value: { placed: 1, missing: 0 } });
   expect(reopened.localOf('other', other)).toBe(otherLocal);
+});
+
+it.each(['folders.json', 'folder-rules.json'])('names %s when its saved data cannot be read', async (name) => {
+  const root = tmp();
+  const files = nodeFolder(root);
+  const read = files.read;
+  files.write(name, 'Saved data');
+  const local = { ...files, read: (file: string) => {
+    if (file === name) throw new Error('EIO: input/output error, read');
+    return read(file);
+  } };
+  const placements = folderPlacement({ local, folders: async () => [], here: () => false, same: () => false });
+  await expect(placements.findFolders([])).rejects.toMatchObject({
+    message: expect.stringContaining(path.join(root, name)),
+    cause: expect.objectContaining({ message: 'EIO: input/output error, read' }),
+  });
+  expect(read(name)).toBe('Saved data');
+});
+
+it('names the folder placements file when saving is refused', () => {
+  const root = tmp();
+  const files = nodeFolder(root);
+  const local = { ...files, write: () => { throw new Error('ENOSPC: no space left on device, write'); } };
+  const placements = folderPlacement({ local, folders: async () => [], here: () => false, same: () => false });
+  expect(() => placements.saveMapping('deal', '/old', '/new')).toThrow(expect.objectContaining({
+    message: expect.stringContaining(path.join(root, 'folders.json')),
+    cause: expect.objectContaining({ message: 'ENOSPC: no space left on device, write' }),
+  }));
+  expect(files.read('folders.json')).toBeNull();
 });

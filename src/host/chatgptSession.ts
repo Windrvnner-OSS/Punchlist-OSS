@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { makePrivateFolder, replaceFile } from '../backend/temporaryFile.mjs';
 import { readLocalDataFile } from '../backend/localDataFile';
-import { expected } from '../domain/errors';
+import { chained, expected } from '../domain/errors';
 import { noted } from '../ports/errorNotes';
 
 export interface ChatgptSession {
@@ -62,10 +62,16 @@ function readSessionFile(file: string): ChatgptSession | undefined {
       }
     },
     move: fs.renameSync,
+    pathOf: (name: string) => path.resolve(name),
   };
-  return readLocalDataFile(folder, file, decodeSession, (message) => {
-    noted(new Error(message), 'recovering the saved sign-in');
-  });
+  try {
+    return readLocalDataFile(folder, file, decodeSession, (message) => {
+      noted(new Error(message), 'recovering the saved sign-in');
+    });
+  } catch (error) {
+    const next = 'Fix its permissions or move it away. If moved away, sign-in starts fresh.';
+    throw chained(`The saved sign-in was kept in place. ${next}`, error);
+  }
 }
 
 function decodeSession(text: string | null): ChatgptSession | undefined {

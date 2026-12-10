@@ -198,6 +198,7 @@ export function nodeFolder(dir: string, waits = BUSY_WAITS, access: FolderAccess
     whenFree(name, budget(name), () => readIfPresent(at(name), read));
   return {
     ...publishedOperations(dir, access, mode, stageAndPlace, readWhenFree),
+    pathOf: (name) => path.resolve(dir, name),
     publishExclusive: (name, text) => {
       stageAndPlace(name, text, fs.linkSync);
       syncFolder(dir);

@@ -1,6 +1,8 @@
 /** A folder on disk. Size is in bytes and is -1 when absent. A full disk throws ENOSPC. */
 export interface Folder {
   list(): string[];
+  /** Resolve a file name for messages when the folder is backed by disk. */
+  pathOf?(name: string): string;
   size(name: string): number;
   modifiedAt?(name: string): number;
   read(name: string): string | null;

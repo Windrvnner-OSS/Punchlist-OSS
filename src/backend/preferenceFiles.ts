@@ -1,8 +1,10 @@
 import type { Folder } from './logRepository';
-import { readLocalDataFile } from './localDataFile';
+import { localDataPath, readLocalDataFile } from './localDataFile';
+import { chained } from '../domain/errors';
 
 const FILE = 'preferences.json';
 const ALIVE = 'heartbeat.json';
+const fileFor = (key: string) => key === 'alive' ? ALIVE : FILE;
 
 function readValues(text: string | null): Record<string, unknown> {
   const raw: unknown = JSON.parse(text ?? '{}');
@@ -23,8 +25,16 @@ export function preferenceFiles(folder: Folder, warn: (message: string) => void)
 
   /** Read the file again before replacing it. A cached read is not authority to overwrite saved bytes. */
   function update<T>(key: string, edit: (value: unknown) => T): T {
-    const file = key === 'alive' ? ALIVE : FILE;
+    const file = fileFor(key);
     const current = readLocalDataFile(folder, file, readValues, warn);
+    try {
+      return saveUpdate(file, current, key, edit);
+    } catch (error) {
+      throw chained(`The saved file could not be updated: ${localDataPath(folder, file)}`, error);
+    }
+  }
+
+  function saveUpdate<T>(file: string, current: Record<string, unknown>, key: string, edit: (value: unknown) => T): T {
     const value = edit(Object.hasOwn(current, key) ? current[key] : null);
     const next = { ...current, [key]: value };
     if (value === null && key !== 'alive') delete next[key];
@@ -39,5 +49,5 @@ export function preferenceFiles(folder: Folder, warn: (message: string) => void)
     return value;
   }
 
-  return { load, update };
+  return { load, update, pathOf: (key: string) => localDataPath(folder, fileFor(key)) };
 }

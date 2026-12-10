@@ -49,6 +49,38 @@ describe('file session', () => {
       expect(fileSession(file()).read()).toEqual(session);
     });
 
+  it.each([
+    ['read', 'EACCES: permission denied, read'],
+    ['move', 'EPERM: operation not permitted, rename'],
+  ])('names the saved sign-in and what to do after a refused %s', (step, osError) => {
+    fs.mkdirSync(path.dirname(file()));
+    const original = '{"hostId":';
+    fs.writeFileSync(file(), original);
+    const refused = () => {
+      throw Object.assign(new Error(osError), { code: osError.split(':')[0] });
+    };
+    const spy = step === 'read' ? vi.spyOn(fs, 'readFileSync') : vi.spyOn(fs, 'renameSync');
+    const unreadable = () => step === 'read' ? fileSession(file()).read() : fileSession(file()).write(session);
+    let message: string;
+    try {
+      spy.mockImplementationOnce(refused);
+      try {
+        unreadable();
+        message = '';
+      } catch (error) {
+        message = errorChainText(error);
+      }
+    } finally {
+      spy.mockRestore();
+    }
+    expect.soft(message).toContain(file());
+    expect.soft(message).toContain(osError);
+    expect.soft(message).toContain('kept in place');
+    expect.soft(message).toContain('permissions or move it away');
+    expect.soft(message).toContain('sign-in starts fresh');
+    expect(fs.readFileSync(file(), 'utf8')).toBe(original);
+  });
+
   it('Unreadable sign-in is not replaced', () => {
     fs.mkdirSync(path.dirname(file()));
     for (const content of ['{"hostId":', '{"hostId":5}']) {
@@ -78,7 +110,11 @@ describe('file session', () => {
       throw Object.assign(new Error('Read refused'), { code: 'EIO' });
     });
     try {
-      expect(() => fileSession(file()).write({ ...session, refreshToken: 'next' })).toThrow('Read refused');
+      expect(() => fileSession(file()).write({ ...session, refreshToken: 'next' })).toThrow(
+        expect.objectContaining({ cause: expect.objectContaining({
+          cause: expect.objectContaining({ message: 'Read refused' }),
+        }) }),
+      );
     } finally {
       read.mockRestore();
     }
