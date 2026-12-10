@@ -100,7 +100,10 @@ export function failureParts(error: Failure): { message: string; cause?: string 
   return { message: error.message, ...(cause === undefined ? {} : { cause }) };
 }
 
-/** #2039: A refused reply's `reason` (on an Error, or beside its `reply`) may quote refused IDs; a plain driver record's `reason` is error text. */
+/**
+ * #2039: A refused reply's `reason` (on an Error, or beside its `reply`) may quote refused IDs, so it stays out of the
+ * text. A plain driver record's `reason` is error text and stays in.
+ */
 function omitDiagnosticField(root: object, owner: object, key: string, entry: unknown): boolean {
   if (key === 'reason') return owner instanceof Error || typeof (owner as { reply?: unknown }).reply === 'string';
   if (key === 'cause') return owner === root;
