@@ -294,8 +294,7 @@ const SPEC = {
     ),
     builtInSynonyms: flag(
       true,
-      'Expand searches with the synonyms library and initials learned from file names. ' +
-      'Off searches only the words given.',
+      'Expand searches with the built-in synonym library. Off stops that expansion.',
     ),
   },
   debug: {

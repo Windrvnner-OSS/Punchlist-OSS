@@ -489,7 +489,7 @@ export interface DocumentService {
   queueFamilyDescriptions?(dealId: string, docIds: string[]): Promise<Result<void>>;
   /**
    * The unranked drafts of the document's family, the document itself among them; empty when it is
-   * in no family. `date` is the one read from its folder's name, if any; `folder` is its folder inside the data room.
+   * in no family. `date` is the date read from the document, if present. `folder` is its folder inside the data room.
    */
   drafts(dealId: string, docId: string): Promise<Result<DraftRef[]>>;
   /**

@@ -544,8 +544,8 @@ Some things are left out on purpose: a coordinator, edit leases, host handover, 
 ## Documents and indexing
 
 The code is in `src/backend/documents.ts`, `convert.ts`, `libreOfficeConverter.ts`, `officeMacro.ts`,
-`officeText.ts`, `wordIndex.ts`, `families.ts`, `blacklines.ts`,
-`shortNames.ts`, and `storeKeeper.ts`.
+`officeText.ts`, `wordIndex.ts`, `documentNeighbours.ts`, `relationRead.ts`, `relationRound.ts`, `families.ts`,
+`blacklines.ts`, and `storeKeeper.ts`.
 
 - **Linked data room files are read in place.** The backend shares document records in per-PC
   `docs-<install>-<deal>.jsonl` files. Files attached directly to a deal can be copied into the shared folder under
@@ -622,15 +622,23 @@ The code is in `src/backend/documents.ts`, `convert.ts`, `libreOfficeConverter.t
   - Provider store upkeep removes known copies whose shared journals no longer record a standing sighting in any
     scope.
   - `docs` and `status --deal` use the document read state independently of the latest check.
-- **Drafts form families** (`families.ts`), grouped by name across dated sibling folders or by explicit version marks.
-  Reports from distinct periods stay separate. A person's links override automatic grouping. Missing drafts stay
-  listed with their clues, and a person's current choice is marked while its draft is present.
-- **Blacklines** (`blacklines.ts`) pair with an exact clean draft or a family's chosen current. When several drafts
-  in a family fit without a choice, the blackline is read on its own with their clues. An independent same-name file
-  makes a family-based fallback unclear. Blackline citations are marked as the model's reading.
-- **Search covers all indexed documents.** Unless `search.builtInSynonyms` is switched off (it is on by default),
-  searches expand abbreviations from the control file's synonym library and those learned from document paths
-  (`shortNames.ts`).
+- **Relation reads follow descriptions.** `documentNeighbours.ts` uses `MeaningSearch.rank` with the description
+  summary and keywords, or document words if there is no description text. It takes up to 10 nearest peers
+  with no score cutoff. Ties are by room path then ID. Keyword ranking covers unavailable meaning or an
+  unembedded subject, or fills spare slots with unembedded peers. A rank failure is not an empty ranking.
+  All visible peers sharing an exact parent are appended without duplicates or a folder cap.
+- **Relation proposals are checked before saving.** The read shows permanent IDs and available document,
+  path, date and link evidence. It batches to the model's limits, unions validated same-draft IDs and keeps
+  the first accepted comparison. A failed batch cannot replace saved relations with partial results.
+- **Drafts form families** (`families.ts`) from same-document relations, not name or folder rules. Reports from
+  distinct periods stay separate. A person's links override automatic grouping. Missing drafts stay listed
+  with their clues, and a person's current choice is marked while its draft is present.
+- **Blacklines** (`blacklines.ts`) come from relation proposals and pair only with the identified clean revised
+  draft. Unless both distinct clean sides are in the same effective family, the comparison is secondary. The
+  [provenance rules](blackline-provenance-design.md) cover pending PDFs, missing sources and report treatment.
+- **Search covers indexed documents.** Search uses the document's description keywords as evidence, including
+  any defined abbreviations and their long forms. The built-in synonym library expands queries unless
+  `search.builtInSynonyms` is off. Names and paths are searchable but do not supply new synonyms.
 - **Descriptions are queued when documents are read or their family is listed.** The existing description
   stores the model's exact quotes and pages for the version and date written inside the document when present.
   A check or search can continue while descriptions run in the background (#1799).
@@ -875,7 +883,13 @@ A deal's checklist is made up of its own item records, linked to the findings an
 
 ## Q&A log, imports, and the memo
 
-- **The Q&A log** (`src/app/qaLog.ts`, `src/backend/qaLogs.ts`) is the team's own spreadsheet; the deal records its location and selected columns. An update reads the log as it is, works out the cells to change (`logWrite` in `src/domain/logWrite.ts`, which finds each question's row with the import's own lookup, `matchQuestions` in `src/domain/qaMatch.ts`), and writes them into a copy (`editLog` in `src/backend/spreadsheets.ts`). It then checks that only those cells changed, archives the old version, and saves the copy over the log (`src/backend/qaLogFolder.ts`). An edit saved to the log just before an update moved it is merged back in cell by cell (`mergeKept` in `src/domain/keptMerge.ts`), with its rows lined up by the same lookup.
+- **The Q&A log** (`src/app/qaLog.ts`, `src/backend/qaLogs.ts`) is the team's own spreadsheet. The deal records its
+  location and selected columns. An update reads the log as it is and works out the cells to change using
+  `logWrite` (`src/domain/logWrite.ts`) and the import's own row lookup, `matchQuestions` (`src/domain/qaMatch.ts`).
+  It writes a copy with `editLog` (`src/backend/spreadsheets.ts`) and checks that only those cells changed.
+  It archives the old version in the log folder's `Archive` subfolder and saves the copy over the log
+  (`src/backend/qaLogFolder.ts`). An edit saved just before an update moved the log is merged back cell by cell
+  (`mergeKept` in `src/domain/keptMerge.ts`), with its rows lined up by the same lookup.
   The linked-log lookup also recognizes the last-written wording and sender and the workbook's own row number. The
   update and `log` list unmatched workbook rows (excluding spacers) and matched rows with a status, priority, or
   response the app cannot hold.

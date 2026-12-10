@@ -1,85 +1,75 @@
 # Blackline provenance
 
-Status: built.
+## Recognition and pairing
 
-## The rule
+A blackline, also called a redline, is a document that shows changes from one document to another. The relation
+read recognizes comparisons from the document's description and other available evidence, including the original
+path, file name, and dates. Code does not classify documents by name words or date patterns. The index does not
+store extracted cover text.
 
-A redline (also called a blackline: a document that shows the changes from one document to another) is read, but it is a main source for findings and Q&A drafts only when it is shown to be against this deal's own earlier draft. Otherwise it is hard to tell apart from this deal's own terms, because its deleted wording may belong to some other document.
+The relation read uses meaning-ranked neighbours and all visible folder mates, as described in
+[Documents and indexing](architecture.md#documents-and-indexing). It checks comparison side IDs against the
+candidates shown in that batch and rechecks scope before saving the proposal. A failed read is not a negative
+result and does not erase a saved proposal.
 
-No rule here reads words in a folder name. A document's folder and file name are compared as written; only dates in folder names place dated drafts.
+[`cleanDrafts`](../src/backend/blacklines.ts) pairs a comparison only with its identified clean revised draft. It
+never substitutes the family's current draft. Without an identified clean revised draft it is a standalone
+comparison and can be read as secondary evidence. A comparison with no revised ID is eligible for another read
+when a later round sees new documents.
 
-## What was already built
+## Own or unknown provenance
 
-Much of this was already built for every blackline (see "Tracked changes and blacklines" in [decisions.md](decisions.md#documents-and-indexing)). A blackline recognized from its name and the files around it is:
-- read only together with, or after, its clean draft, which is the truth for the deal's terms ([`withClean`](../src/backend/ai.ts));
-- told to the model as the model's reading, never as fact ([`blacklineLine`](../src/backend/ai.ts));
-- cited with the "reading" tag ([`fit`](../src/backend/ai.ts)), and a checklist item whose only citations carry it is never settled ([`check`](../src/backend/ai.ts)); it never closes a finding by itself (same decision).
+- **Own** means the revised and original IDs identify distinct clean drafts in the same effective family, after
+  applying explicit links.
+- **Unknown** means the comparison lacks that evidence. The comparison is secondary even if it has a clean
+  revised draft and can be read with it.
 
-## Rules not used, and why
+An identified dependency does not become a standalone comparison just because the clean draft is missing on this
+PC. Chat skips it and names the missing evidence (#1430). Closed places do not supply candidate metadata, and
+normal source visibility and presence checks still apply.
 
-- **Capitalized names after "compared to" or "vs"** would flag this deal's own blacklines.
-- **"A vs B" with different first words** would make "Budget vs Actual Q3.pdf" and "Doe vs Roe judgment.pdf" into blacklines, against the cases in [`blacklines.test.ts`](../tests/backend/blacklines.test.ts).
-- **Words in folder names** are not read: a blackline's original is compared with its clean draft by name and path as written.
+## Source treatment
 
-## Reused
+Word tracked changes and pipelines A and B are unchanged. The clean draft remains the source of truth for the
+deal's terms. A blackline is described to the model as a reading and cited with the reading tag. It cannot settle
+an item or close a finding by itself, even when provenance is own. Unknown provenance does not establish that a
+marked difference was a change made in this deal.
 
-- `blacklines.ts`: `isBlackline`, `cleanDrafts` (clean, unclear or standalone), and the name forms "A Redline to B" and "A vs B" (`wants`, `VS`). A blackline whose name finds no clean draft stands alone; a file that only shares a word of its name no longer makes it unclear.
-- `families.ts`: drafts in sibling dated folders and versions in one folder with an explicit mark; `roomPath`.
-- The "reading" citation tag and its validation in [`check`](../src/backend/ai.ts).
-- [`blacklineLine`](../src/backend/ai.ts) and the listing lines in [`send`](../src/backend/ai.ts).
-- The parent design's cap of two places in any pick for a source that is never a main one.
+- **Checklist item:** a full check cannot settle an item from blackline citations alone. Quick checks do not
+  apply this citation gate.
+- **Finding raised by a check:** without a main source, the finding is not raised and the item needs evidence
+  from a document of this deal.
+- **Finding reassessed:** without a main source, the reassessment is not offered. The finding stays as written
+  and the failure line gives the reason.
+- **Finding re-checked:** the reply carries no citations and can only mark the finding for review. The model
+  instructions explain the provenance rule.
+- **Q&A draft:** a draft resting only on secondary sources is not offered. A reused earlier response still
+  counts, but the model's addition needs a main source.
+- **Chat answers:** comparisons are described as readings. Chat can still answer from secondary sources when
+  the person asks about them and any identified clean dependency is available.
 
-## New
+Where a main source is required, one qualifying citation passes that gate. The code does not judge whether it
+supports every point.
 
-### A. What a blackline was compared against
+Search ordering gives secondary sources at most two places ahead of ordinary documents. The rest follow
+without being dropped. A known clean draft is read with or before its comparison where available.
 
-`againstOf` uses names and folders. The original is B in "A Redline to B", "A blackline against B" or "A vs B".
-When the filename gives no original, its provenance is unknown. Extracted cover text is not saved or used (#434).
+## Pending PDFs and reports
 
-It returns one of two answers:
-- **Own:** it has a clean draft, and the original is a draft of the same document: in the clean draft's family, or its name is the clean draft's once version marks, dates, "executed", blackline words and bracket characters (never the words inside them) are taken off. "SPA v3 Redline to SPA v2" beside "SPA v3.docx": own.
-- **Not known:** anything else, including "SPA redline.pdf" without a named original, a standalone or unclear blackline, and an original named differently from the clean draft.
+With descriptions configured, a PDF without a successful relation read is temporarily secondary until the active
+description or relation stage exhausts `limits.describeTries`. It is still searchable and eligible for description.
+Exhaustion lifts the pending treatment. Exhausted relation reads can retry in later eligible runs, while base
+description keeps its ordinary retry limit. A successful relation read replaces pending treatment with the
+recorded result.
 
-### B. Never a main source
+The report sweep excludes confirmed comparisons. For pending PDFs it excludes only the document from the sweep's
+read candidates, not from family membership or earlier-draft sets. A change in pending status or comparison
+recognition can cause the scheduler to reconsider the document without deleting findings or edits.
 
-A **secondary source** is a blackline that is not known to be against this deal's own draft. An own blackline keeps the existing blackline rules exactly ("Tracked changes and blacklines" in decisions.md). A citation of a blackline keeps "reading".
-- **Checklist item:** settled only with at least one citation of a document of this deal that is not a blackline (the rule in [`check`](../src/backend/ai.ts)). Quick checks, which skip that rule, are unchanged.
-- **Finding raised by a check:** one with no citation of this deal's own documents is not raised; the item is left "more", needing "a document of this deal that shows it", as a blackline-only item already is.
-- **Finding reassessed:** a reassessment with no citation of this deal's own documents is not offered; the finding stays as written, with the reason in the failure line reassess already shows ([`reassess`](../src/backend/ai.ts)).
-- **Finding re-checked:** its reply carries no citations, and it only marks the finding for a person to look at ([`verify`](../src/backend/ai.ts), [`mark`](../src/backend/ai.ts)). The rule goes in what the model is told (C).
-- **Q&A draft:** secondary citations do not count toward "a draft rests on a document it cites"; a draft resting only on them is "none". A reused earlier response still counts, but the model's own paragraph after it is added only when it cites a document of this deal that is not secondary ([`draft`](../src/backend/ai.ts)).
-- **Chat answers:** secondary sources are tagged and the model is told, but it still answers from them, since a person may ask about a comparison on purpose.
+## Verification
 
-One citation of this deal's own documents is enough to pass; the app does not check that it backs each point, which would take a model's judgment.
-
-Every secondary source takes at most two places in any pick (the parent design's cap), after the clean documents of its family where it has one, so 100 or more blacklines never crowd this deal's documents out of a call.
-
-### C. What the model is told
-
-`blacklineLine` gains the result of (A). Each document is named by its id (its docId, #1162), written `<id>` here:
-- **Own:** "a comparison of two drafts".
-- **Not known:** "<id> compares its clean draft with another document, which may or may not be an earlier draft of this deal. Do not report a difference as a change made in this deal unless a draft of this deal shows it."
-
-### D. Unclear blacklines
-
-A blackline whose name finds more than one possible clean draft, even with its folder path, stays out of every choice, as before ([`ranked`](../src/backend/ai.ts)). A blackline misread is a far greater risk than one missed.
-
-### E. Speed
-
-[`cleanOf`](../src/backend/ai.ts) and `againstOf` are kept per deal and worked out again only when the deal's documents change.
-
-## Acceptance criteria
-
-Tested on the repo's realistic names and the generated 1,779-file data room, with blacklines placed as a deal team would place them:
-- **Own:** "SPA v3 Redline to SPA v2.pdf" beside "SPA v3.docx", or "Project Datum SPA v4 vs Project Datum SPA v3.pdf" beside the v4 file.
-- **Unknown:** "PPA redline.pdf", a blackline in a dated draft folder whose filename does not identify the original, and a blackline whose original carries a status word other than "executed" ("CA Redline to CA signed").
-- **This deal's own, not blacklines:** "Budget vs Actual Q3.pdf" beside "Budget.xlsx", "Landlord vs Tenant dispute summary.pdf" beside "Landlord.pdf".
-- A document in a folder called Precedents is an ordinary document: it can be a family member and a blackline's clean draft.
-- A checklist item, a raised finding, a reassessment and a Q&A draft citing only a secondary source are not settled, raised, offered or drafted; with one of this deal's documents cited beside it, they are. An own blackline behaves exactly as before.
-- Same inputs give the same results on every PC.
-- At 2,000+ documents with 100+ blacklines, `cleanDrafts` with `againstOf` take under a second once per change of the deal's documents, and nothing per pick.
-
-## Decided
-
-- In the chat, secondary sources are tagged and the model is told, but it still answers from them.
-- Unclear blacklines stay unread (D).
+[Blackline tests](../tests/backend/blacklines.test.ts) cover confirmed comparisons, standalone results and pending
+states. [Provenance tests](../tests/backend/blacklineAgainst.test.ts) exercise effective families and deal-scale
+projection. [Name-invariance tests](../tests/backend/nameRules.test.ts) guard against reviving filename rules.
+[Relation read tests](../tests/backend/relationRead.test.ts) exercise checked IDs, batching and retained failures
+with model-service stand-ins. They verify the handling of a proposal, not model accuracy.

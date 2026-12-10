@@ -141,7 +141,8 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - A linked Q&A log follows the exact selected headings when columns move. A selected unnamed column needs a heading
   and a reviewed mapping before a log update writes to the file. An update also asks for review if a saved
   heading is missing or a moved heading cannot be identified. Retained cells in unnamed columns stay in the archive (#282).
-- A Q&A log update first archives the file it replaces and never deletes anything else.
+- A Q&A log update first archives the file it replaces in the log folder's `Archive` subfolder,
+  creating it if needed, and never deletes anything else (#282).
   A log open elsewhere is retried every `timings.logRetryEvery` (default 30 seconds), up to `limits.logRetries`
   times (default 40, 20 minutes). A retry reports who has it open only when the lock file does.
 - The linked Q&A log is polled and app edits settle on the `timings.logRetryEvery` interval (30 seconds by default).
@@ -447,29 +448,40 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - For tracked changes and blacklines, a Word file's own tracked changes are fact, and the clean draft is the source of
   truth for the deal's terms. A blackline is the model's reading and never settles an item or closes a finding by itself.
   A control-file switch selects pipeline A (the default) or pipeline B.
-  Blackline recognition, clean-draft pairing and original identification use file names and folders (#434).
   The index stores no extracted cover text (docs/blackline-provenance-design.md).
-- A blackline whose name finds no clean draft stands alone and is read on its own. A shared word alone does not
-  make the clean draft unclear (#1018).
-- Decision: Chat skips a comparison when its identified clean draft is unavailable on this PC, and names the missing
-  evidence. (#1430)
-- A blackline pairs with an exact clean draft or a family's chosen current. A name that fits several drafts
-  in one family without a choice is read on its own with the candidates' clues (#1802). An independent file
-  of the same name makes a family-based fallback unclear (#433).
-- An "A vs B" blackline pairs only when both names share their first index word: numbers and short tokens count, filler words and plural endings follow the index split, and names with no index word share none (#1224).
+- A relation read uses the folder path, file name, dates and document evidence to identify drafts, comparisons and
+  their sides. Code validates candidate IDs and does not classify by words in a file or folder name (#434, #1415).
+- The relation read reuses the local meaning ranking of the description summary and keywords (document words if
+  absent). It takes the nearest peers without a score cutoff, breaking ties by room path and ID. A smaller room
+  contributes all its peers (#1415).
+- Keyword ranking supplies the nearest candidates if meaning is unavailable or the subject is unembedded, and fills
+  spare slots from unembedded peers otherwise. An index failure keeps its error and retry behavior (#1415).
+- The read also includes all visible documents in the same folder, without a cap, and batches to the model's
+  input and output limits. It unions checked draft IDs and uses the first accepted comparison (#434, #1415).
+- A comparison pairs only with its identified clean revised draft, never with a substitute. It is against the
+  deal's own draft only when both distinct clean sides are in the same effective family (#434).
+- A comparison with no identified clean revised draft stands alone as secondary evidence. A comparison with no
+  revised ID is read again on an eligible round with new documents (#1018, #434).
+- Decision: Chat skips a comparison when its identified clean draft is unavailable on this PC, and names the
+  missing evidence. (#1430)
+- With descriptions configured, a PDF without a successful relation read is secondary and not a report candidate
+  until the active description or relation stage reaches `limits.describeTries`. It stays searchable (#434).
+- Exhaustion lifts pending treatment. Exhausted relation reads remain eligible on later runs and failed reads
+  keep any saved proposal. A failed read is not a successful read with no relations (#434).
 - A deleted or replaced document leaves the deal under the rules in architecture.md; nothing linked to it is deleted (#413).
 - A folder that this person may not open doesn't stop indexing, and a check that couldn't read it says "Not complete".
-- The app never deletes documents. Drafts group by name across dated sibling folders or by explicit version marks.
-  Undated siblings stay independent of dated families. A person can link or unlink drafts and choose the current one
-  (#1415, #1807).
+- The app never deletes documents.
+- Draft families follow validated same-document links from relation reads. A person's links and current-draft
+  choice take precedence. Comparisons do not join or bridge automatic draft families (#1415, #1807).
 - `GetDocument` and `ListFamilies` return a draft's date and its family's drafts. Chat can compare the files named in the request (#1415).
 - The check agent sees every draft with its file name, folder, and the model's reading of the version and date inside
   it, followed by supporting file dates and properties. The clues are unranked and missing drafts are named (#1807).
 - A document-page error and its **Retry** use the paper text color. **Retry** is always underlined (#439).
 - "Read" means given to the model in a check that came to a result.
-- Built-in synonyms (`lists.synonyms`) and initials learned from file names expand a search. Decision: built-in
-  synonyms are on by default; `search.builtInSynonyms` switches them off (#1587).
-- A document's description keeps every search term the model gives (#1587).
+- Built-in synonyms (`lists.synonyms`) expand a search. They are on by default and `search.builtInSynonyms`
+  switches them off (#1587).
+- Search uses the description's keywords, which include defined abbreviations and their expanded forms when
+  supplied by the model. The description keeps every search term the model gives (#1587).
 - Only documents that are read get a description, which is tried at most `limits.describeTries` times (default 3, at
   least 1), resting `timings.describeRest` (default 1 minute) before the first retry; later rests grow fivefold.
 - Reading a document or listing its draft family queues the existing description, with the page and exact quote for
@@ -863,13 +875,9 @@ These decisions are built and wait to be confirmed:
 
 - Once two PCs' imports of one list have synced, the second PC's Undo of its import is refused.
 - The recovered copy of a deal deleted elsewhere is built, including who sees it, what it holds, and its notice's wording (#220).
-- Reports with a named cadence in their title or folder stay independent across periods. Dated revisions of
-  the same report within a period still group. A report title can state its period with a full date, an expression
-  for the stated cadence, or an explicitly labeled running period. Skip dates labeled as filing or issuance and
-  dates in an agreement the report discusses. A reporting period after a filing date in the same phrase needs
-  a reporting label.
-  Without a named period, use the filing month for monthly reports and the exact filing date for other cadences.
-  The sweep considers each period's current report (#432).
+- Reports from different periods stay independent. Revisions of the same report within a period can group based
+  on relation evidence. The sweep considers each period's current report (#432).
+- Separate instruments and documents for different parties stay separate even when they share a template (#1415).
 - An issues list or an advisor report is read like the app's other documents: the model reads the whole file once and returns each issues-list point in the list's own words, never reworded, with its spacing and line breaks as written (#1059), and each advisor-report issue with its place in the file. There is no paging and no stop rule (#1026).
 - A document's word index and a search no longer drop a word or number for its length, and a Word file is indexed from
   its body and all its header, footer, footnote and endnote parts (#1025).

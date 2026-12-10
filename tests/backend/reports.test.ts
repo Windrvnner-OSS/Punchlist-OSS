@@ -108,12 +108,12 @@ describe('reported periods in the findings sweep (#432)', () => {
     ['Operating Report (Prepared Monthly).pdf', dates],
     ['Environmental Compliance Statement (Quarterly Filing).pdf', ['2025-03-31', '2025-06-30']],
   ])(
-    'sweeps each period of %s with the cadence in the title', (name, folders) => {
+    'sweeps independent reports regardless of the period wording in %s', (name, folders) => {
       expect(candidates(name, folders, 'Operations').docs.map((d) => d.docId)).toEqual(['0', '1']);
     },
   );
 
-  it('sweeps each period under a folder named Monthly Reports, and reads no cadence from "Reporting"', () => {
+  it('uses relations rather than the folder label to identify earlier reports', () => {
     expect(candidates('Operating Report.pdf', dates, 'Operations/Monthly Reports').docs.map((d) => d.docId))
       .toEqual(['0', '1']);
     const grouped = candidates('Operating Report.pdf', dates, 'Operations/Monthly Reporting', true);

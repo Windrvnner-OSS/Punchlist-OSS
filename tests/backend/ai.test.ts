@@ -290,8 +290,7 @@ describe('answers', () => {
     const r = val(await s.ai.answer(ask('What changed in the lock-up?', { attachments: [{ doc: BL.name, docId: BL.docId }] })));
     expect(sentNames(s.turns[0])).toEqual(['Credit Agreement (blackline).pdf', 'Credit Agreement.pdf']);                       // the clean draft goes with it
     const [b, f] = [tag(s.turns[0], BL), tag(s.turns[0], FA)];
-    // its name says nothing of what it was compared against, so the model is told it may not be an earlier draft
-    // of this deal (docs/blackline-provenance-design.md)
+    // The relation identifies the revised draft but does not identify the original.
     expect(s.turns[0].prompt).toContain(`${b} is a blackline: a comparison of two documents with the changes marked, made by a comparison tool; its clean draft is ${f}. ${f} is what the deal's terms are.`);
     expect(s.turns[0].prompt).toContain(
       `${b} compares its clean draft with another document, which may or may not be an earlier draft of this deal.`,
