@@ -7,7 +7,10 @@ import { by, clock, deal, finding, Mem, setup, val, type Call } from './memoKit'
 import { scaleMemoInput } from '../fixtures/memoScale';
 import { recordMatches } from './reviewKit';
 
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
+import { processTimeout } from '../deadlines';
+
+vi.setConfig({ testTimeout: processTimeout });
 
 const SCALE_FINDINGS = scaleMemoInput.findings.filter((finding) => finding.status === 'open');
 

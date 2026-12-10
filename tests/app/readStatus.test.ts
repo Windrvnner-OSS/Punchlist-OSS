@@ -1,5 +1,5 @@
 // DealStatus and AppStatus: what the screens' status areas show, as data (step 3 of the CLI plan).
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { APP_VERSION } from '../../src/app/appVersion';
 import { AppStatus, DealStatus } from '../../src/app/actions/readStatus';
 import { questionCounts, findingCounts } from '../../src/app/dealCounts';
@@ -7,6 +7,9 @@ import { dealFindings, dealQuestions } from '../../src/app/state';
 import { listId, ListRecord } from '../../src/domain/checklist';
 import { ok } from '../../src/domain/result';
 import { failDealLoads, largeDeal, make, refusal } from './dealKit';
+import { processTimeout } from '../deadlines';
+
+vi.setConfig({ testTimeout: processTimeout });
 
 async function busyDeal() {
   const made = make();

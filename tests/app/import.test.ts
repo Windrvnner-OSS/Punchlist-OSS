@@ -153,7 +153,9 @@ describe('ImportQuestions', () => {
     const q = dealQuestions(store.get(), dealId)[0];
     await store.dispatch(EditQuestionField, { dealId, questionId: q.id, field: 'text', value: 'One, edited' });
     const u = await store.undo((r as any).value.opId);
-    expect(!u.ok && u.error.message).toMatch(/^Not undone: .* changed since\.$/);
+    expect(!u.ok && u.error.message).toBe(
+      'Not undone: “Import Q&A log” still stands because “Q1” changed since.',
+    );
     expect(dealQuestions(store.get(), dealId)[0].text).toBe('One, edited');
   });
   it('merge: a cell of only spaces overwrites nothing; text with spaces around it is another question', async () => {

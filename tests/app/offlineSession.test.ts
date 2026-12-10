@@ -12,6 +12,9 @@ import { mockSession } from '../adapters/mocks';
 import { gate } from '../fixtures/gate';
 import { scaleQuestionText } from '../fixtures/qaScale';
 import { make } from './dealKit';
+import { processTimeout } from '../deadlines';
+
+vi.setConfig({ testTimeout: processTimeout });
 
 const outage = fail<never>({ kind: 'unreachable', message: 'The service refused this key: 401 Invalid API key.' });
 

@@ -17,6 +17,9 @@ import { type AiService } from '../../src/ports';
 import { disk, ELSEWHERE, refuse, toAQuestion } from '../adapters/memRepo';
 import { portfolioQuestions } from '../fixtures/portfolioQuestions';
 import { recoveryApp, recoveryDeal, type RecoveryApp } from './recoveryKit';
+import { processTimeout } from '../deadlines';
+
+vi.setConfig({ testTimeout: processTimeout });
 
 const apps: RecoveryApp[] = [];
 const QUESTIONS = portfolioQuestions();

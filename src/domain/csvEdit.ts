@@ -3,6 +3,7 @@
  * quoting; every other line, the line endings and the byte-order mark stay as they were. The text encoding is kept by
  * the caller. Commas only, as the reader (parseCsv) reads them.
  */
+import { maxOf } from './extrema';
 import { parseCsv, type SheetEdit } from './sheets';
 
 /** each record's text as it is in the file, and the line ending after it ('' for a last line with none) */
@@ -26,19 +27,24 @@ function rawFields(raw: string): string[] {
 
 /** `text` with the steps made; `text` is the file decoded, without its byte-order mark */
 export function editCsv(text: string, steps: SheetEdit[]): string {
-  const recs = records(text);
+  let recs = records(text);
   const eol = recs.find((r) => r.end)?.end ?? '\r\n';
   const all = recs.every((r) => !r.raw || /^".*"$/s.test(r.raw));                       // a file that quotes every field keeps doing so
   const quote = (v: string) => (all || /[",\n\r]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v);
-  const width = Math.max(1, ...recs.map((r) => parseCsv(r.raw)[0]?.length ?? 0));
-  const rows: (string[] | null)[] = recs.map(() => null);                                  // null: the line is left as it is
+  const width = maxOf(recs, (record) => parseCsv(record.raw)[0]?.length ?? 0, 1);
+  // Null means the original record is left as written.
+  let rows: (string[] | null)[] = recs.map(() => null);
   // a line given a value keeps every other field exactly as the file writes it; only the fields set are written anew
   const fields = (i: number) => { rows[i] ??= rawFields(recs[i].raw); return rows[i]!; };
   for (const s of steps) {
     if (s.kind === 'rows') {
-      if (recs.slice(s.after + 1).some((r) => r.raw.replace(/[",\s]/g, ''))) throw new Error(`row ${s.after + 2} of the file is not empty`);
-      if (recs[s.after] && !recs[s.after].end) recs[s.after].end = eol;                   // the last line had no line ending: it gets one before the new rows
-      recs.splice(s.after + 1, recs.length, ...Array.from({ length: s.count }, () => ({ raw: '', end: eol }))); rows.splice(s.after + 1, rows.length, ...Array.from({ length: s.count }, () => Array(width).fill('')));
+      if (recs.slice(s.after + 1).some((record) => record.raw.replace(/[",\s]/g, ''))) {
+        throw new Error(`row ${s.after + 2} of the file is not empty`);
+      }
+      // Give the preceding record a line ending before replacing the empty tail.
+      if (recs[s.after] && !recs[s.after].end) recs[s.after].end = eol;
+      recs = recs.slice(0, s.after + 1).concat(Array.from({ length: s.count }, () => ({ raw: '', end: eol })));
+      rows = rows.slice(0, s.after + 1).concat(Array.from({ length: s.count }, () => Array<string>(width).fill('')));
     } else {
       while (recs.length <= s.row) { recs.push({ raw: '', end: eol }); rows.push(null); }
       const f = fields(s.row); while (f.length <= s.col) f.push(''); f[s.col] = quote(String(s.value));

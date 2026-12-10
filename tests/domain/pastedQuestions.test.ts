@@ -3,6 +3,7 @@
 import { expect, it } from 'vitest';
 import { Claims, PastedQuestions } from '../../src/domain/pastedQuestions';
 import { dealList } from '../backend/dealList';
+import { processTimeout } from '../deadlines';
 
 const { items } = dealList();
 const pasted = items.slice(0, 250);                      // what a person pastes: a couple of hundred
@@ -106,3 +107,13 @@ it('takes a text from the latest message that holds it, so an earlier repeat nev
   expect(claims.claim(pasted[0])).toBe(true);
   expect(claims.left()).toBe(pasted[1].replace(/\s/g, '').length);
 });
+
+it('keeps a batch of 1,100,000 accepted entries in order', () => {
+  const question = 'Why?';
+  const tail = 'Where is the signed copy?';
+  const questions = Array<string>(1_099_999).fill(question).concat(tail);
+  const adder = new PastedQuestions([questions.join('\n')], []);
+  expect(adder.add({ questions })).toContain('accepted 1100000');
+  expect(adder.taken).toHaveLength(1_100_000);
+  expect(adder.taken.every((text, index) => text === questions[index])).toBe(true);
+}, processTimeout);
