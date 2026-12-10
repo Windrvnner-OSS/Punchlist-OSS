@@ -6,18 +6,18 @@ export type SourceLoss = { kind: 'upload'; name: string; reason: unknown };
 type ComparisonLink = { name: string; clean: string };
 const comparisonLinks = Symbol('comparison upload links');
 const oversizedUnits = Symbol('oversized comparison units');
-const sentSources = Symbol('sent document keys by row');
+const rowSources = Symbol('planned or sent document keys by row');
 const cachedRefusals = Symbol('model unit refusals');
 export type UnitRefusals = Map<string, Map<string, Error>>;
 export type SourceLossLedger = Map<string, SourceLoss[]> & {
   [comparisonLinks]?: Map<string, ComparisonLink>;
   [oversizedUnits]?: Map<string, Set<Error>>;
-  [sentSources]?: Map<string, Set<string>>;
+  [rowSources]?: Map<string, Set<string>>;
   [cachedRefusals]?: UnitRefusals;
 };
 
-export function unitRefusals(ledger: SourceLossLedger | undefined): UnitRefusals {
-  return ledger ? (ledger[cachedRefusals] ??= new Map()) : new Map();
+export function unitRefusals(ledger: SourceLossLedger): UnitRefusals {
+  return ledger[cachedRefusals] ??= new Map();
 }
 
 export function orderedUnitKey(records: Batch['recs']): string {
@@ -30,36 +30,34 @@ export function linkComparisonUploadLoss(
   (ledger[comparisonLinks] ??= new Map()).set(key, { name, clean });
 }
 
+function addToSet<Key, Value>(sets: Map<Key, Set<Value>>, key: Key, value: Value): void {
+  const values = sets.get(key) ?? new Set<Value>();
+  values.add(value);
+  sets.set(key, values);
+}
+
 /** #417: Attribute the unit to its request, not to the companion clean draft. */
 export function recordOversizedUnit(unit: Batch, error: Error, ledger: SourceLossLedger): void {
   const { dealId, rec } = unit.recs.at(-1)!;
-  const byRequest = ledger[oversizedUnits] ??= new Map();
-  const key = sourceKey(dealId, rec.docId);
-  const failures = byRequest.get(key) ?? new Set<Error>();
-  failures.add(error);
-  byRequest.set(key, failures);
+  addToSet(ledger[oversizedUnits] ??= new Map(), sourceKey(dealId, rec.docId), error);
 }
 
-/** #417: A split can stop sending a row before the oversized request is isolated. */
-export function recordSentSources(ledger: SourceLossLedger, batch: Batch, rows: readonly { id: string }[]): void {
-  const byRow = ledger[sentSources] ??= new Map();
-  const keys = batch.recs.map(({ dealId, rec }) => sourceKey(dealId, rec.docId));
-  for (const { id } of rows) {
-    const sent = byRow.get(id) ?? new Set<string>();
-    for (const key of keys) sent.add(key);
-    byRow.set(id, sent);
+export function recordRowSources(ledger: SourceLossLedger, records: Batch['recs'], rows: readonly { id: string }[]) {
+  const byRow = ledger[rowSources] ??= new Map();
+  for (const { dealId, rec } of records) {
+    const key = sourceKey(dealId, rec.docId);
+    for (const { id } of rows) addToSet(byRow, id, key);
   }
 }
 
 /** #417: A row sees refusals for its planned or sent documents unless it actually read them. */
 export function oversizedNotices(
-  losses: SourceLossLedger | undefined, dealId: string, planned: ReadonlySet<string>, itemId: string,
+  losses: SourceLossLedger, dealId: string, itemId: string,
   read?: ReadonlySet<string>,
 ) {
-  const refused = losses?.[oversizedUnits];
+  const refused = losses[oversizedUnits];
   if (!refused) return [];
-  const keys = new Set(losses[sentSources]?.get(itemId));
-  for (const id of planned) keys.add(sourceKey(dealId, id));
+  const keys = new Set(losses[rowSources]?.get(itemId));
   for (const id of read ?? []) keys.delete(sourceKey(dealId, id));
   return [...new Set([...keys].flatMap((key) => [...refused.get(key) ?? []]))].map(causeOf);
 }

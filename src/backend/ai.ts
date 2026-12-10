@@ -172,6 +172,7 @@ import { fittedRead, readReassessment, readReassessmentRound, type ReadAgain } f
 import { checklistWeakWhy, keepChecklistRefusal } from './checklistRunStop';
 import {
   checklistRun, checklistRefusal, requireRunningChecklist, isChecklistRefusal, type ChecklistRunStop,
+  checklistLossesForContext,
 } from './checklistRunState';
 import { oversizedNotices, uploadNotices } from './checklistLosses';
 import { dispatchSingleChecklistRow } from './checklistDispatch';
@@ -206,7 +207,7 @@ import {
 } from './rounds';
 import {
   carryChecklistSources, checklistSources, checkRows, checklistRejections, checkUnusable,
-  checklistCandidateRecords, keepChecklistRecords, rememberChecklistRead, planChecklistRecords, withChecklistCompanions,
+  checklistCandidateRecords, keepChecklistRecords, rememberChecklistRead, checklistPlans, withChecklistCompanions,
   type CandidateCompanions, itemsWithChecklistEvidence, checklistReplySettler, mergeChecklist,
   cutRowsRefused, guardChecklistAsk,
 } from './checklistEvidence';
@@ -3936,6 +3937,7 @@ export function nodeAi(o: AiOptions) {
     /** each item's search trail in this check */
     const trailOf = new Map<string, Trail>();
     const departedOwn = new Map<string, { ids: Set<string>; notice: string }>();
+    const sourceLosses = checklistLossesForContext();
     const note = async (
       it: ChecklistItem,
       result: Outcome,
@@ -3946,12 +3948,9 @@ export function nodeAi(o: AiOptions) {
       const where = places.flatMap((x) => (x.docId ? [{ docId: x.docId, loc: x.loc, ...quoteFields(x) }] : []));
       // the documents a satisfied item was settled on count among those it was read against, so that one of them going is noticed
       const trail = trailOf.get(it.id)?.length ? { trail: trailOf.get(it.id)! } : {};
-      const losses = checklistRun.getStore()?.losses;
-      const chosen = planned.get(it.id) ?? new Set<string>();
-      const notices = [
-        ...uploadNotices(losses, dealId, chosen),
-        ...oversizedNotices(losses, dealId, chosen, it.id, readFor.get(it.id)),
-      ];
+      const losses = sourceLosses();
+      const notices = uploadNotices(losses, dealId, planned.get(it.id) ?? new Set<string>());
+      notices.push(...oversizedNotices(losses, dealId, it.id, readFor.get(it.id)));
       const why = [...new Set([more.why, departedOwn.get(it.id)?.notice, ...notices])].filter(Boolean).join(' ');
       const line = {
         item: it.id,
@@ -4062,7 +4061,7 @@ export function nodeAi(o: AiOptions) {
         });
       };
       const read: Parameters<typeof readChecklistHandfuls>[2] = {
-        room: r, clean: checkDrafts, check, remember, sizeOf, model,
+        room: r, clean: checkDrafts, check, remember, sizeOf, model, losses: sourceLosses(),
         dealId, planned, earlier: options.earlier, batch: options.batch,
         isolate: (part) => isolateAwayItems(part, docs, model, options, awayByItem),
         keepRefusal: (error, what = 'check document refused') => keptFailure(what, dealId, error),
@@ -4136,8 +4135,9 @@ export function nodeAi(o: AiOptions) {
     };
     const named = new Map(round?.pieces.filter(isItem).map((piece) => [itemOf(piece), piece.also ?? []]));
     const heldOwn = new Map<string, string>();
+    const plan = checklistPlans(dealId, planned, sourceLosses);
     const candidates = (ids: string[], it: ChecklistItem) =>
-      planChecklistRecords(planned, it, withClean(dealId, evidence(dealId, [], ids).records));
+      plan(it, withClean(dealId, evidence(dealId, [], ids).records));
     const ownEvidence = (it: ChecklistItem, ids: string[]) => {
       const required = [...ids, ...(named.get(it.id) ?? [])];
       const selected = selectComparisonEvidence(o.docs, dealId, required, [], checkPairs, Infinity);
@@ -4148,7 +4148,7 @@ export function nodeAi(o: AiOptions) {
         const ids = selected.unresolved.filter(({ kind }) => kind === 'departed').map(({ docId }) => docId);
         departedOwn.set(it.id, { ids: new Set(ids), notice: departed.join(' ') });
       }
-      return planChecklistRecords(planned, it, selected.records);
+      return plan(it, selected.records);
     };
     /**
      * The check agent (agentCheck.ts) finds the documents for items that have none recorded: it opens folders, searches
@@ -5430,10 +5430,7 @@ export function nodeAi(o: AiOptions) {
         const ctx = x;
         const run = () => runBatch(dealId, R, ts, ctx, facts);
         await (isItem(ts[0].p) ? checklistRun.run(stop, run) : run());
-        if (stop.refusal) {
-          const why = causeOf(stop.refusal);
-          await checklistRun.run(stop, () => stopChecklistRows(dealId, roundId, ctx, why));
-        }
+        if (stop.refusal) await stopChecklistRows(dealId, roundId, ctx, causeOf(stop.refusal));
         serviceAnswered(st);
       } catch (e) { if (e !== STALE) throw e; }
       finally {

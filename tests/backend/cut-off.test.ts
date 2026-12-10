@@ -21,11 +21,13 @@ import {
 function readHandfuls(
   rows: Parameters<typeof readChecklistHandfuls>[0],
   docs: Parameters<typeof readChecklistHandfuls>[1],
-  { explicit, ...read }: Parameters<typeof readChecklistHandfuls>[2] & { explicit: boolean },
+  { explicit, losses = new Map(), ...read }:
+    Omit<Parameters<typeof readChecklistHandfuls>[2], 'losses'>
+    & { explicit: boolean; losses?: Parameters<typeof readChecklistHandfuls>[2]['losses'] },
 ) {
   return explicit
-    ? readRequiredChecklistHandful(rows, docs, read, read.planned)
-    : readChecklistHandfuls(rows, docs, read);
+    ? readRequiredChecklistHandful(rows, docs, { ...read, losses }, read.planned)
+    : readChecklistHandfuls(rows, docs, { ...read, losses });
 }
 
 it.each([
@@ -99,7 +101,7 @@ it.each([
   const losses = new Map();
   const seen = await checklistRun.run({ losses, keep: () => {} }, () =>
     readHandfuls([finished, ...suffix], [FA, clean, pair, TS], {
-      dealId: 'd1',
+      dealId: 'd1', losses,
       room: { items: Infinity, docs: Infinity, stuck: 0 },
       clean: new Map([[pair.docId, clean]]),
       planned: new Map([
@@ -132,8 +134,8 @@ it.each([
   ]);
   expect(seen.get(finished.id)?.kind).toBe('ok');
   for (const { id } of suffix) expect(seen.get(id)).toEqual({ kind: 'none', need: 'Suffix evidence' });
-  expect(oversizedNotices(losses, 'd1', new Set([clean.docId, FA.docId]), 'unsent-row')).toEqual([]);
-  expect(oversizedNotices(losses, 'd1', new Set([pair.docId]), continuing.id)).toEqual([
+  expect(oversizedNotices(losses, 'd1', 'unsent-row')).toEqual([]);
+  expect(oversizedNotices(losses, 'd1', continuing.id)).toEqual([
     `claude (standard): ${clean.name}, ${pair.name}: too long to send: provider input limit`,
   ]);
   expect(failures).toEqual([expect.objectContaining({
@@ -156,7 +158,7 @@ it.each([
   const generic = classify({ provider: 'claude', status: 403, text: 'Account blocked' });
   const run = (model: string, comparison: typeof first, named = true) => readHandfuls(
     [item], [clean, comparison], {
-      model, dealId: 'd1', explicit: named, room: { items: 1, docs: Infinity, stuck: 0 },
+      model, dealId: 'd1', losses, explicit: named, room: { items: 1, docs: Infinity, stuck: 0 },
       clean: new Map([[comparison.docId, clean]]),
       planned: new Map([[item.id, new Set([comparison.docId])]]),
       sizeOf: () => 1,
@@ -230,7 +232,7 @@ it.each([false, true])('sends the recovered clean to every row that chose it (ex
     const calls: string[][] = [];
     const losses = new Map();
     const run = () => readHandfuls([standalone, owner], [clean, blackline], {
-      dealId: 'd1', model: 'standard', explicit, room: { items: 2, docs: Infinity, stuck: 0 },
+      dealId: 'd1', model: 'standard', losses, explicit, room: { items: 2, docs: Infinity, stuck: 0 },
       clean: new Map([[blackline.docId, clean]]),
       planned: new Map([[standalone.id, new Set([clean.docId])], [owner.id, new Set([clean.docId, blackline.docId])]]),
       sizeOf: (rows) => rows.length,

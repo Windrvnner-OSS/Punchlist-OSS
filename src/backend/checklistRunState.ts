@@ -10,6 +10,12 @@ export interface ChecklistRunStop {
 
 export const checklistRun = new AsyncLocalStorage<ChecklistRunStop>();
 
+/** #417: Pending rows can be written after leaving the share's dispatch scope. */
+export function checklistLossesForContext(): () => SourceLossLedger {
+  let ledger: SourceLossLedger | undefined;
+  return () => ledger ??= checklistRun.getStore()?.losses ?? new Map();
+}
+
 export const checklistRefusal = () => checklistRun.getStore()?.refusal;
 
 /** Only the recorded refusal may pass unchanged through catches that normally classify or log failures. */

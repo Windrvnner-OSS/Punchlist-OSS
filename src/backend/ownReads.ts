@@ -8,9 +8,9 @@ import type { DocRecord } from './documents';
 import { CUT_BEFORE_IT, CUT_ON_IT, type ChangeShare } from './limits';
 import type { PieceFacts, RoundState } from './rounds';
 import { inParts, type PartsDone } from './parts';
-import { checklistRefusal, checklistRun } from './checklistRunState';
+import { checklistRefusal } from './checklistRunState';
 import {
-  orderedUnitKey, recordOversizedUnit, recordSentSources, unitRefusals,
+  orderedUnitKey, recordOversizedUnit, recordRowSources, unitRefusals, type SourceLossLedger,
 } from './checklistLosses';
 import { isGenericRefusal } from './modelError';
 import { causeOf, unreachable } from './aiFailure';
@@ -335,6 +335,7 @@ export async function recheckOwnEvidence(
 }
 
 type HandfulRead = Pick<HandfulCarry, 'planned' | 'earlier'> & {
+  losses: SourceLossLedger;
   room: HandfulRoom;
   clean: Map<string, DocRecord>;
   batch?: Batch;
@@ -352,21 +353,18 @@ async function readChecklistPart(
   out: Map<string, Seen>, open: Map<string, Extract<Seen, { kind: 'none' }>>, failed: Map<string, Error>,
   required?: HandfulCarry['required'],
 ) {
-  const { room, check, remember, sizeOf, isolate } = read;
+  const { room, check, remember, sizeOf, isolate, losses } = read;
   const size = sizeOf(todo);
-  const ledger = checklistRun.getStore()?.losses;
-  const refusals = unitRefusals(ledger);
+  const refusals = unitRefusals(losses);
   const completedOnStop = new Map<ChecklistItem, Seen>();
   const carry: HandfulCarry = {
     ...read, failed, completedOnStop, required,
-    sent: (batch, active) => {
-      if (ledger) recordSentSources(ledger, batch, active);
-    },
+    sent: (batch, active) => recordRowSources(losses, batch.recs, active),
     oversized: (unit, error) => {
       const refused = refusals.get(read.model) ?? new Map<string, Error>();
       refused.set(orderedUnitKey(unit.recs), error);
       refusals.set(read.model, refused);
-      if (ledger) recordOversizedUnit(unit, error, ledger);
+      recordOversizedUnit(unit, error, losses);
       read.keepRefusal(error);
       room.docs = Infinity;
     },

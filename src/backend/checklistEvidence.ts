@@ -2,6 +2,7 @@
 import { keepsSourcePlaces } from '../domain/cite';
 import { key } from '../domain/checklist';
 import { causeOf } from './aiFailure';
+import { recordRowSources, type SourceLossLedger } from './checklistLosses';
 import { checklistRefusal } from './checklistRunState';
 import { headsOf } from './aiRepositoryReads';
 import type { Checklist, ChecklistItem } from './ai';
@@ -114,6 +115,16 @@ export function planChecklistRecords(
 ) {
   planned.set(item.id, new Set(docs.map(({ docId }) => docId)));
   return docs;
+}
+
+/** #417: Keep earlier plans for notices when a later tier selects different evidence. */
+export function checklistPlans(
+  dealId: string, planned: Map<string, ReadonlySet<string>>, losses: () => SourceLossLedger,
+) {
+  return (item: Item, docs: DocRecord[]) => {
+    recordRowSources(losses(), docs.map((rec) => ({ dealId, rec })), [item]);
+    return planChecklistRecords(planned, item, docs);
+  };
 }
 
 type ChecklistRead = {
