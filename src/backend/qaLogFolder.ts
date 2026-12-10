@@ -1,22 +1,19 @@
 /**
  * The folder a deal's Q&A log lives in: the log is the team's own file there, edited with or without the
- * app. Before the app saves over it, the version it replaces goes, dated, to the folder's archive: the folder's own when it
- * has one ("Archive", "Old", "Superseded", "Prior versions", with or without a number in front); otherwise "01. Archive" is
- * made. Nothing in the folder is ever deleted except the app's own working files: a copy the log or its archive already
- * holds, or a new version the app can make again. An archive file is created only under a free name.
+ * app. Before publishing, the app moves the live log to a recoverable name on the share. It files displaced versions
+ * under free dated names in the archive. A save only cleans up its own verified working copies.
  */
 import fs from 'node:fs';
 import path from 'node:path';
-import crypto from 'node:crypto';
 import { readZip, partText } from './zipParts';
-import { windowsPath } from '../domain/sheets';
 import { isKind } from '../domain/errors';
 import {
-  asideName, checkedLog, claimLog, createLogCopy, finishLogSave, logHash, moveLiveLog, restoreWorkingLog,
-  retireUnchangedArchive, sha256, tidy,
-  type CreatedCopy,
+  asideName, checkedLog, createLogCopy, logHash, moveLiveLog, publishMovedLog, recoverAfterArchiveFailure,
+  removeArchivedAside, removeOwnedCopy, restoreWorkingLog, sha256, stageLog, workingId, workingPrefix,
+  type CreatedCopy, type LogSave, type MovedLog,
 } from './qaLogPublication';
 import { noted, notedUnless } from '../ports/errorNotes';
+import { makeStagingFolder } from './temporaryFile.mjs';
 
 /**
  * a folder name that reads as an archive: "Archive", "02 - Old", "Superseded docs", "Prior versions", "Version history" (a bare "History" may hold anything). Only "Archive" and
@@ -53,7 +50,6 @@ function fit(name: string, rest: string): string {
   let n = name; while (n && Buffer.byteLength(n + rest) > MAX_NAME - 6) n = n.slice(0, -1);   // 6: room for " (99)"
   return n.trimEnd();
 }
-type LogSave = { status: 'written'; archive: string } | { status: 'later'; by?: string };
 
 /**
  * Who has the log open, from the lock file their program leaves beside it: null when it is not open, '' when it is but the
@@ -92,23 +88,10 @@ const clean = (s: string) => {
   return t && /\p{L}/u.test(t) && !/[\x00-\x1F\x7F-\x9F\uFFFD\u200E\u200F\u202A-\u202E\u2066-\u2069]|[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/u.test(t) ? t.slice(0, 80) : '';
 };
 
-/**
- * Save `bytes` over the log `file` in `folder`, which must still hold `was` (the version the new one was made from): that
- * version goes to the folder's archive first, dated, so nothing anyone wrote is lost. "later": the file is open somewhere, or
- * changed since it was read (someone saved a moment ago); nothing was written, and the next update starts from their version.
- */
-// Tie each working file to the full original filename, extension included, the way the app tells two files apart
-// (case does not matter on Windows), while keeping the name byte-bounded (#278).
-const workingPrefix = (file: string) => `~qa-log-${sha256(Buffer.from(windowsPath(file)))}.`;
-const workingId = (file: string) => `${workingPrefix(file)}${crypto.randomBytes(4).toString('hex')}`;
-
 type KeptWorkingFile = { kind: 'old' | 'kept' | 'left'; archiveId: string; baseHash: string };
-type WorkingFile = { kind: 'tmp' } | KeptWorkingFile;
-
-function workingFile(prefix: string, name: string): WorkingFile | undefined {
+function keptWork(prefix: string, name: string): KeptWorkingFile | undefined {
   if (!name.startsWith(prefix)) return undefined;
   const suffix = name.slice(prefix.length);
-  if (/^[0-9a-f]{8}\.tmp$/.test(suffix)) return { kind: 'tmp' };
   const matched = /^[0-9a-f]{8}\.([0-9a-f]{64})\.([0-9a-f]{64})\.(old|kept|left)$/.exec(suffix);
   if (!matched) return undefined;
   return { kind: matched[3] as 'old' | 'kept' | 'left', archiveId: matched[1], baseHash: matched[2] };
@@ -120,7 +103,6 @@ function workingFile(prefix: string, name: string): WorkingFile | undefined {
  * in the last minute is left alone: another PC may be saving it this moment. A minute by the folder's own clock, which
  * stamps the file, not this PC's, which may differ from it by minutes. True when the log is back.
  */
-// another PC may remove its aside file between the steps: nothing to put back then
 export function restoreAside(folder: string, file: string): boolean {
   try {
     return putBack(folder, file);
@@ -130,67 +112,51 @@ export function restoreAside(folder: string, file: string): boolean {
   }
 }
 /**
- * The time by the folder's own clock: the change time of an empty file made there and taken away again, or null when none can
- * be made. A file's age is told against this, never against this PC's clock.
+ * Use the shared folder clock measured by an empty directory, not this PC's clock.
  */
-function folderNow(folder: string, file: string): number | null {
-  const probe = path.join(folder, `${workingId(file)}.tmp`);
-  try { fs.writeFileSync(probe, new Uint8Array(0), { flag: 'wx' }); return fs.statSync(probe).ctimeMs; }
-  catch (error) { noted(error, 'probing the folder clock'); return null; } finally { tidy(probe); }
-}
-function putBack(folder: string, file: string): boolean {
-  const at = path.join(folder, file); if (fs.existsSync(at)) return false;
-  const prefix = workingPrefix(file);
-  let names: string[]; try { names = fs.readdirSync(folder); }
-  catch (error) { noted(error, 'listing the folder'); return false; }
-  const left = names.filter((name) => workingFile(prefix, name)?.kind === 'old')
-    .map((n) => ({ n, t: fs.statSync(path.join(folder, n)).ctimeMs })).sort((a, b) => b.t - a.t);   // ctime: when it was moved aside
-  const old = left[0]; if (!old) return false;
-  const now = folderNow(folder, file);
-  if (now === null || now - old.t < RETAINED_EDIT_AGE) return false;
-  return restoreWorkingLog(path.join(folder, old.n), at);
+function folderNow(folder: string): number | null {
+  let probe: string | undefined;
+  try {
+    probe = makeStagingFolder(folder);
+    return fs.statSync(probe).ctimeMs;
+  } catch (error) {
+    noted(error, 'probing the folder clock');
+    return null;
+  } finally {
+    // rmdir never removes a file or a directory that contains a peer's workbook.
+    if (probe) {
+      try {
+        fs.rmdirSync(probe);
+      } catch (error) {
+        noted(error, 'removing an empty folder clock probe');
+      }
+    }
+  }
 }
 
-/**
- * Takes away this log's own working files (".tmp" and ".old") that an earlier save could not remove because
- * another program held them for a moment (a sync client uploading the new version). Only those over a minute old by
- * the folder's clock (`now`: when this save's own working file was made; another PC may be saving this moment), only while
- * this log is in place. A moved-aside file goes when a verified archive for that attempt holds its bytes.
- * A temporary output goes when its bytes are already held or when it is an empty clock probe. A file whose original
- * name cannot be verified stays in the folder.
- */
-function tidyLeftovers(folder: string, file: string, archive: string | undefined, now: number): void {
-  const ext = path.extname(file);
+function putBack(folder: string, file: string): boolean {
+  const at = path.join(folder, file);
+  if (fs.existsSync(at)) return false;
   const prefix = workingPrefix(file);
-  if (!fs.existsSync(path.join(folder, file))) return;
-  let names: string[]; try { names = fs.readdirSync(folder); }
-  catch (error) { noted(error, 'listing the folder'); return; }
-  // the leftovers first, by size and hash, so the archive is walked once and only files of a leftover's size are read
-  const left: { name: string; file: string; work: WorkingFile; size: number; hash: string }[] = [];
-  for (const name of names) {
-    const work = workingFile(prefix, name);
-    if (work?.kind !== 'tmp' && work?.kind !== 'old') continue;
-    try {
-      const file = path.join(folder, name);
-      if (now - fs.statSync(file).ctimeMs < RETAINED_EDIT_AGE) continue;
-      const bytes = fs.readFileSync(file);
-      left.push({ name, file, work, size: bytes.length, hash: sha256(bytes) });
-    }
-    catch (error) { noted(error, 'reading a leftover'); /* still held, or gone meanwhile: the next save tries again */ }
-  }
-  if (!left.length) return;
-  const active = path.join(folder, file);
-  const size = fs.statSync(active).size;
-  const liveHash = left.some((entry) => entry.size === size) ? sha256(fs.readFileSync(active)) : undefined;
-  const copies = archiveCopies(archive, ext);
-  const archived = [...copies.values()];
-  for (const { name, file, work, size, hash } of left) {
-    const held = work.kind === 'tmp'
-      ? size === 0 || archived.some((copy) => copy.size === size && archiveHash(copy) === hash)
-      : ownsArchivedEdit(copies, name, work, size, hash);
-    if (held || (work.kind === 'tmp' && liveHash === hash)) tidy(file);
-  }
+  const names = fs.readdirSync(folder);
+  const archive = archiveIn(folder);
+  const copies = archiveCopies(archive && path.join(folder, archive), path.extname(file));
+  const candidates = names.flatMap((name) => {
+    const work = keptWork(prefix, name);
+    if (work?.kind !== 'old') return [];
+    const source = path.join(folder, name);
+    const stat = fs.statSync(source);
+    const hash = logHash(source);
+    return alreadyArchived(copies, name, source, work, stat.size, hash) ? [] : [{ source, time: stat.ctimeMs }];
+  });
+  candidates.sort((a, b) => b.time - a.time);
+  const newest = candidates[0];
+  if (!newest) return false;
+  const now = folderNow(folder);
+  if (now === null || now - newest.time < RETAINED_EDIT_AGE) return false;
+  return restoreWorkingLog(newest.source, at);
 }
+
 /**
  * an edit kept aside: the file in the log's folder, its bytes' hash, and the archive file (full path) it was made
  * from, when one is known and it is still to be brought in
@@ -201,11 +167,6 @@ export type KeptEdit = { name: string; hash: string; base: { file: string; hash:
  * archive refused (settleKept): it is never merged again, only filed in the archive when it takes it; ".left" is the same,
  * with some of its changes not in the log, so that the update that files it says so
  */
-function keptWork(prefix: string, name: string): KeptWorkingFile | undefined {
-  const work = workingFile(prefix, name);
-  return work && work.kind !== 'tmp' ? work : undefined;
-}
-
 type ArchiveCopy = { name: string; file: string; size: number; hash?: string };
 
 function archiveCopies(archive: string | undefined, ext: string): Map<string, ArchiveCopy> {
@@ -282,6 +243,58 @@ const sameKind = (ext: string, b: Uint8Array) => {
   }
   catch (error) { noted(error, 'reading the file as a zip'); return true; }
 };
+function archiveRecord(aside: string): string {
+  return `${aside.slice(0, -4)}.archive`;
+}
+
+function rememberArchive(aside: string, name: string): void {
+  try {
+    fs.writeFileSync(archiveRecord(aside), name, { flag: 'wx' });
+  } catch (error) {
+    notedUnless(error, 'recording the dated Q&A archive', 'EEXIST');
+  }
+}
+
+/** #278: A verified dated copy can account for older identical recovery files without removing any of them. */
+function recordArchivedBaselines(
+  folder: string, file: string, hash: string, archiveName: string, earlier: string[],
+): void {
+  const prefix = workingPrefix(file);
+  try {
+    for (const name of earlier) {
+      const work = keptWork(prefix, name);
+      if (work?.kind !== 'old' || work.baseHash !== hash) continue;
+      // The reader verifies the actual recovery bytes. A peer edit at this name will not match the receipt.
+      rememberArchive(path.join(folder, name), archiveName);
+    }
+  } catch (error) {
+    noted(error, 'recording archived Q&A recovery versions');
+  }
+}
+
+function recordedArchive(aside: string, copies: Map<string, ArchiveCopy>): ArchiveCopy | undefined {
+  try {
+    const name = fs.readFileSync(archiveRecord(aside));
+    return copies.get(sha256(name));
+  } catch (error) {
+    notedUnless(error, 'reading the dated Q&A archive record', 'ENOENT');
+    return undefined;
+  }
+}
+
+function alreadyArchived(
+  copies: Map<string, ArchiveCopy>, name: string, source: string, work: KeptWorkingFile, size: number, hash: string,
+): boolean {
+  const recorded = recordedArchive(source, copies);
+  return (recorded !== undefined && archiveHash(recorded) === hash)
+    || ownsArchivedEdit(copies, name, work, size, hash);
+}
+
+function settledSibling(file: string, hash: string): boolean {
+  const stem = file.slice(0, -4);
+  return !!(checkedLog(`${stem}.kept`, hash) || checkedLog(`${stem}.left`, hash));
+}
+
 /**
  * The edits a save kept aside under its working name because the archive did not take a copy of them: a version of
  * the log moved aside, over a minute old by the folder's clock (another PC may be saving this moment), while the log is in
@@ -306,7 +319,7 @@ export function keptEdits(
     return [];
   }
   if (!names.length) return [];
-  const now = folderNow(folder, file);
+  const now = folderNow(folder);
   if (now === null) return [];
   const archive = archiveIn(folder);
   const copies = archiveCopies(archive && path.join(folder, archive), ext);
@@ -329,10 +342,11 @@ export function keptEdits(
       if (!sameKind(ext, bytes)) continue;
       const hash = sha256(bytes);
       // A restored copy is dormant, not a separate edit, until the live bytes change.
-      if (work.kind === 'old' && hash === work.baseHash && hash === liveHash) continue;
-      const base = work.kind === 'old' ? copies.get(work.archiveId) : undefined;
-      if (work.kind === 'old' && ownsArchivedEdit(copies, n, work, bytes.length, hash)) continue;
-      const foundBase = base && archiveHash(base) === work.baseHash ? { file: base.file, hash: work.baseHash } : null;
+      if (work.kind === 'old' && (hash === liveHash || settledSibling(file, hash))) continue;
+      if (alreadyArchived(copies, n, file, work, bytes.length, hash)) continue;
+      const original = recordedArchive(file, copies) ?? copies.get(work.archiveId);
+      const foundBase = original && archiveHash(original) === work.baseHash
+        ? { file: original.file, hash: work.baseHash } : null;
       out.push({ name: n, hash, base: foundBase, t: ctimeMs });
     } catch (error) { noted(error, 'reading a kept edit'); /* held, or gone meanwhile: the next update looks again */ }
   }
@@ -340,12 +354,9 @@ export function keptEdits(
 }
 
 /**
- * After an update has brought kept edits into the log (or found nothing to bring in), each goes: first to the archive as
- * a dated "saved meanwhile" copy for that attempt, unless a verified archive already holds it. Only then is it removed
- * from the folder. One changed since it was read stays as it is. One the archive
- * refuses now is renamed ".kept" (".left" when `left`: some of its changes are not in the log): it is in the log already, as far as it could be, so no later update merges it again (a
- * cell someone changes back afterwards stays as they set it), and a later update files it once the archive takes it. Gives
- * the names that went.
+ * File the reviewed bytes under a dated "saved meanwhile" name. Keep the shared source in place. If the archive
+ * refuses the copy, an exclusive .kept or .left sibling marks those bytes as reviewed so they are not merged again.
+ * Return the names that were filed.
  */
 export function settleKept(folder: string, file: string, kept: { name: string; hash: string; left?: boolean }[]): string[] {
   const ext = path.extname(file);
@@ -367,7 +378,6 @@ export function settleKept(folder: string, file: string, kept: { name: string; h
         if (!ownsArchivedEdit(archiveCopies(dir, ext), k.name, work, b.length, k.hash)) {
           archiveKeptEdit(dir, file, k.name, b, saved);
         }
-        fs.rmSync(f);
         gone.push(k.name);
       }
       catch (error) {
@@ -380,20 +390,24 @@ export function settleKept(folder: string, file: string, kept: { name: string; h
       }
     }
     catch (error) {
-      noted(error, 'moving a kept edit aside');
-      // not even renamed: it stays as it is, and the next update merges it again
+      noted(error, 'reading or recording a kept edit');
     }
   }
   return gone;
 }
 
 /** Keep a displaced edit at the live name or file it as a retained edit if another PC took that name. */
-function putBackOrFile(at: string, aside: string, dir: string, saved: Date): void {
-  if (restoreWorkingLog(aside, at)) return;
+function putBackOrFile(at: string, aside: string, claim: fs.BigIntStats, dir: string, saved: Date): void {
+  if (restoreWorkingLog(aside, at)) {
+    const restored = logHash(at);
+    removeArchivedAside(aside, claim, restored);
+    return;
+  }
   try {
-    const retained = archiveKeptEdit(dir, path.basename(at), aside, fs.readFileSync(aside), saved);
+    const bytes = fs.readFileSync(aside);
+    const retained = archiveKeptEdit(dir, path.basename(at), aside, bytes, saved);
+    removeArchivedAside(aside, claim, sha256(bytes));
     noted(new Error(`Saved meanwhile at ${path.join(dir, retained)}`), 'retaining a displaced Q&A workbook');
-    tidy(aside);
   } catch (error) {
     if (!fs.existsSync(at) || !isKind(error, 'EBUSY', 'EPERM', 'EACCES')) throw error;
     noted(error, `filing the retained log edit at ${aside}`);
@@ -402,20 +416,19 @@ function putBackOrFile(at: string, aside: string, dir: string, saved: Date): voi
 
 /** #278: A peer-displaced snapshot stays recoverable even if the archive directory refuses a new copy. */
 function saveCheckedCopy(
-  folder: string, file: string, name: string, ext: string, base: Uint8Array, displaced: boolean,
+  folder: string, file: string, name: string, ext: string, base: Uint8Array, displaced: boolean, dir?: string,
 ): CreatedCopy {
   try {
-    return createLogCopy(archiveOf(folder), name, ext, base);
+    return createLogCopy(dir ?? archiveOf(folder), name, ext, base);
   } catch (error) {
-    if (displaced) {
-      const id = workingId(file);
-      const recovery = asideName(`${id}.tmp`, id, sha256(base));
-      try {
-        const kept = createLogCopy(folder, recovery.slice(0, -4), '.old', base);
-        noted(new Error(`The checked workbook remains at ${kept.file}`), 'retaining a displaced Q&A workbook');
-      } catch (refusal) {
-        noted(refusal, 'keeping the checked Q&A workbook after an archive refusal');
-      }
+    if (!displaced) throw error;
+    const id = workingId(file);
+    const recovery = asideName(`${id}.tmp`, id, sha256(base));
+    try {
+      const kept = createLogCopy(folder, recovery.slice(0, -4), '.old', base);
+      noted(new Error(`The checked workbook remains at ${kept.file}`), 'retaining a displaced Q&A workbook');
+    } catch (refusal) {
+      noted(refusal, 'keeping the checked Q&A workbook after an archive refusal');
     }
     throw error;
   }
@@ -435,42 +448,59 @@ export function saveLog(o: {
   const base = o.baseBytes && sha256(o.baseBytes) === o.was ? o.baseBytes : checked;
   const id = workingId(o.file);
   const tmp = path.join(o.folder, `${id}.tmp`);
-  let aside = asideName(tmp, id, o.was);
-  let archive: CreatedCopy | undefined;
-  let archived = false;
-  let published = false;
+  const aside = asideName(tmp, id, o.was);
   const date = stamp(o.at);
   const archiveName = `${fit(stem, ` ${date}${ext}`)} ${date}`;
+  const outputHash = sha256(o.bytes);
+  const stage = stageLog(o.folder, id, o.bytes);
+  let stageNeeded = false;
   try {
-    fs.writeFileSync(tmp, o.bytes, { flag: 'wx' });
-    try {
-      const archiveFolder = archiveIn(o.folder);
-      tidyLeftovers(o.folder, o.file, archiveFolder && path.join(o.folder, archiveFolder), fs.statSync(tmp).ctimeMs);
-    } catch (error) {
-      noted(error, 'tidying leftovers');
-    }
-    if (!moveLiveLog(at, aside)) {
+    const earlier = fs.readdirSync(o.folder);
+    const found = archiveIn(o.folder);
+    const existingArchive = found && path.join(o.folder, found);
+    const claim = fs.lstatSync(at, { bigint: true, throwIfNoEntry: false });
+    if (!claim || !moveLiveLog(at, aside)) {
       // A refused move archives nothing unless a peer already displaced the checked bytes.
-      if (!checkedLog(at, o.was)) saveCheckedCopy(o.folder, o.file, archiveName, ext, base, true);
+      if (!checkedLog(at, o.was)) {
+        saveCheckedCopy(o.folder, o.file, archiveName, ext, base, true, existingArchive);
+      }
       return { status: 'later' };
     }
-    const moved = logHash(aside);
-    archive = saveCheckedCopy(o.folder, o.file, archiveName, ext, base, moved !== o.was);
-    const namedAside = asideName(tmp, archive.name, o.was);
-    fs.renameSync(aside, namedAside);
-    aside = namedAside;
-    archived = moved === o.was && logHash(archive.file) === moved;
-    if (moved !== o.was) {
-      putBackOrFile(at, aside, path.dirname(archive.file), o.at);
-      return { status: 'later' };
-    }
-    published = claimLog(tmp, at);
-    return published ? { status: 'written', archive: archive.name } : { status: 'later' };
+    const retainStage = (error: unknown) => {
+      stageNeeded = true;
+      noted(error, `the unpublished Q&A update remains at ${stage.file}`);
+    };
+    const context = { at, aside, claim, tmp, stage, outputHash, hash: o.was, retainStage };
+    const result = saveMovedLog(context, () => {
+      const displaced = logHash(aside) !== o.was;
+      return saveCheckedCopy(o.folder, o.file, archiveName, ext, base, displaced, existingArchive);
+    }, o.at);
+    if (result.status === 'written') recordArchivedBaselines(o.folder, o.file, o.was, result.archive, earlier);
+    return result;
   } finally {
-    tidy(tmp);
-    finishLogSave(at, aside, published, archived);
-    if (!published && archive) retireUnchangedArchive(at, archive, o.was, aside);
+    if (!stageNeeded) removeOwnedCopy(stage.file, stage.claim, (bytes) => sha256(bytes) === outputHash);
   }
+}
+
+function saveMovedLog(log: MovedLog, fileArchive: () => CreatedCopy, date: Date): LogSave {
+  const { at, aside, claim, hash } = log;
+  let archive: CreatedCopy;
+  try {
+    archive = fileArchive();
+    if (logHash(archive.file) !== hash) throw new Error('the archive copy differs');
+  } catch (error) {
+    recoverAfterArchiveFailure(log);
+    throw error;
+  }
+  if (!checkedLog(aside, hash)) {
+    try {
+      putBackOrFile(at, aside, claim, path.dirname(archive.file), date);
+    } finally {
+      if (fs.existsSync(aside)) rememberArchive(aside, archive.name);
+    }
+    return { status: 'later' };
+  }
+  return publishMovedLog(log, archive);
 }
 
 /** a new log in `folder`: `file`, or the first free "name (2).ext" when that is taken; never replaces a file */

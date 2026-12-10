@@ -125,6 +125,22 @@ describe('recovering interrupted saves (#278)', () => {
   });
 });
 
+it('does not rewrite retained bytes when a peer edits the restored live workbook in place', () => {
+  const dir = folder();
+  const file = 'Q&A.csv';
+  const original = Buffer.from('Question,Response\nList the permits.,Schedule 2\n');
+  try {
+    const aside = interruptAfterMove(dir, file, original);
+    ageAsideFiles(aside, '');
+    expect(restoreAside(dir, file)).toBe(true);
+    fs.writeFileSync(path.join(dir, file), 'Question,Response\nList the permits.,Revised Schedule 3\n');
+    expect(fs.readFileSync(aside)).toEqual(original);
+  } finally {
+    vi.restoreAllMocks();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 it('Linkless save and restore never replace a peer', () => {
   const dir = folder();
   const file = 'Q&A.csv';
@@ -164,6 +180,172 @@ it('Linkless save and restore never replace a peer', () => {
     ageAsideFiles(saved, '');
     expect(restoreAside(dir, file)).toBe(true);
     expect(fs.readFileSync(destination)).toEqual(original);
+  } finally {
+    vi.restoreAllMocks();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+it.each(['EBUSY', 'EPERM', 'EACCES'])('returns later when workbook publication is refused with %s', (code) => {
+  const dir = folder();
+  const prefix = 'Workbook for lender due diligence '.repeat(7);
+  const file = `${prefix}A.xlsx`;
+  const peerFile = `${prefix}B.xlsx`;
+  const target = path.join(dir, file);
+  const original = fs.readFileSync(path.resolve('tests/fixtures/excel-1900.xlsx'));
+  const update = fs.readFileSync(path.resolve('tests/fixtures/excel-1904.xlsx'));
+  fs.writeFileSync(target, original);
+  const link = fs.linkSync;
+  const open = fs.openSync;
+  let publishing = false;
+  vi.spyOn(fs, 'linkSync').mockImplementation((source, destination) => {
+    if (destination === target && String(source).endsWith('.tmp')) {
+      publishing = true;
+      throw Object.assign(new Error('Workbook link refused'), { code });
+    }
+    link(source, destination);
+  });
+  let refusals = 0;
+  vi.spyOn(fs, 'openSync').mockImplementation((name, flags, mode) => {
+    if (publishing && name === target && flags === 'wx') {
+      publishing = false;
+      if (refusals >= 5) return open(name, flags, mode);
+      refusals++;
+      throw Object.assign(new Error('Workbook copy refused'), { code });
+    }
+    return open(name, flags, mode);
+  });
+  try {
+    const save = () => saveLog({ folder: dir, file, bytes: update, was: sha256(original), at });
+    const archive = path.join(dir, '01. Archive');
+    for (let attempt = 0; attempt < 5; attempt++) {
+      expect(save()).toEqual({ status: 'later' });
+      expect(fs.readFileSync(target)).toEqual(original);
+      expect(fs.existsSync(archive) ? fs.readdirSync(archive) : []).toEqual([]);
+    }
+    const dormant = fs.readdirSync(dir).filter((name) => name.endsWith('.old'));
+    expect(dormant).toHaveLength(5);
+    const peerAt = new Date(at.getTime() + 2 * 60_000);
+    fs.writeFileSync(path.join(dir, peerFile), original);
+    expect(saveLog({ folder: dir, file: peerFile, bytes: update, was: sha256(original), at: peerAt }))
+      .toMatchObject({ status: 'written' });
+    for (const name of dormant) expect(fs.readFileSync(path.join(dir, name))).toEqual(original);
+    const retryAt = new Date(at.getTime() + 4 * 60_000);
+    expect(saveLog({ folder: dir, file, bytes: update, was: sha256(original), at: retryAt }))
+      .toMatchObject({ status: 'written' });
+    expect(fs.readFileSync(target)).toEqual(update);
+    for (const name of dormant) expect(fs.readFileSync(path.join(dir, name))).toEqual(original);
+    for (const name of dormant) {
+      const saved = path.join(dir, name);
+      const stat = fs.statSync;
+      vi.spyOn(fs, 'statSync').mockImplementation(((item: fs.PathLike, options?: never) => {
+        const info = stat(item, options) as fs.Stats;
+        if (item === saved) info.ctimeMs -= 120_000;
+        return info;
+      }) as typeof fs.statSync);
+      expect(keptEdits(dir, file)).toEqual([]);
+      vi.mocked(fs.statSync).mockRestore();
+    }
+    expect(fs.readdirSync(path.join(dir, '01. Archive'))).toHaveLength(2);
+  } finally {
+    vi.restoreAllMocks();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+it('recovers the live workbook after publication and immediate restoration are both refused', () => {
+  const dir = folder();
+  const file = 'Q&A.csv';
+  const live = path.join(dir, file);
+  const original = Buffer.from('Question,Response\nList the permits.,Schedule 2\n');
+  fs.writeFileSync(live, original);
+  const link = fs.linkSync;
+  const open = fs.openSync;
+  const unavailable = Object.assign(new Error('Share disconnected'), { code: 'EIO' });
+  try {
+    vi.spyOn(fs, 'linkSync').mockImplementation((source, destination) => {
+      if (destination === live) throw unavailable;
+      link(source, destination);
+    });
+    vi.spyOn(fs, 'openSync').mockImplementation((name, flags, mode) => {
+      if (name === live && flags === 'wx') throw unavailable;
+      return open(name, flags, mode);
+    });
+    expect(() => saveLog({ folder: dir, file, bytes: Buffer.from('Update'), was: sha256(original), at }))
+      .toThrow('Share disconnected');
+    vi.restoreAllMocks();
+    expect(fs.existsSync(live)).toBe(false);
+    const aside = fs.readdirSync(dir).find((name) => name.endsWith('.old'));
+    expect(aside).toBeDefined();
+    ageAsideFiles(path.join(dir, aside!), '');
+    expect(restoreAside(dir, file)).toBe(true);
+    expect(fs.readFileSync(live)).toEqual(original);
+  } finally {
+    vi.restoreAllMocks();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+it('keeps both outputs when a peer takes the live name during an exclusive copy', () => {
+  const dir = folder();
+  const file = 'Q&A.csv';
+  const live = path.join(dir, file);
+  const original = Buffer.from('Question,Response\nWhen did the acquisition close?,June\n');
+  const proposed = Buffer.from('Question,Response\nWhen did the acquisition close?,July\n');
+  const peer = Buffer.from('Question,Response\nWhen did the acquisition close?,August\n');
+  fs.writeFileSync(live, original);
+  const link = fs.linkSync;
+  const open = fs.openSync;
+  try {
+    vi.spyOn(fs, 'linkSync').mockImplementation((source, destination) => {
+      if (destination === live) throw Object.assign(new Error('No hard links'), { code: 'ENOTSUP' });
+      link(source, destination);
+    });
+    vi.spyOn(fs, 'openSync').mockImplementation((name, flags, mode) => {
+      const fd = open(name, flags, mode);
+      if (name === live && flags === 'wx') {
+        fs.rmSync(live);
+        fs.writeFileSync(live, peer);
+      }
+      return fd;
+    });
+    const result = saveLog({ folder: dir, file, bytes: proposed, was: sha256(original), at });
+    expect(result).toEqual({ status: 'later' });
+    expect(fs.readFileSync(live)).toEqual(peer);
+    const staged = fs.readdirSync(dir).filter((name) => name.endsWith('.tmp'));
+    expect(staged.map((name) => fs.readFileSync(path.join(dir, name)))).toEqual([proposed]);
+    const archive = path.join(dir, '01. Archive');
+    expect(fs.readdirSync(archive).map((name) => fs.readFileSync(path.join(archive, name)))).toEqual([original]);
+  } finally {
+    vi.restoreAllMocks();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+it('restores the original if an exclusive publication writes only part of the new workbook', () => {
+  const dir = folder();
+  const file = 'Q&A.csv';
+  const live = path.join(dir, file);
+  const original = Buffer.from('Question,Response\nPermit status,Approved\nRenewal date,August\n');
+  const proposed = Buffer.from('Question,Response\nPermit status,Pending\nRenewal date,September\n');
+  fs.writeFileSync(live, original);
+  const link = fs.linkSync;
+  const write = fs.writeFileSync;
+  try {
+    vi.spyOn(fs, 'linkSync').mockImplementation((source, destination) => {
+      if (destination === live) throw Object.assign(new Error('No hard links'), { code: 'ENOTSUP' });
+      link(source, destination);
+    });
+    vi.spyOn(fs, 'writeFileSync').mockImplementation((target, data, options) => {
+      if (typeof target === 'number' && Buffer.from(data as Buffer).equals(proposed)) {
+        write(target, proposed.subarray(0, 39), options);
+        throw Object.assign(new Error('Copy interrupted'), { code: 'EIO' });
+      }
+      write(target, data, options);
+    });
+    expect(() => saveLog({ folder: dir, file, bytes: proposed, was: sha256(original), at }))
+      .toThrow('Copy interrupted');
+    expect(fs.readFileSync(live)).toEqual(original);
   } finally {
     vi.restoreAllMocks();
     fs.rmSync(dir, { recursive: true, force: true });

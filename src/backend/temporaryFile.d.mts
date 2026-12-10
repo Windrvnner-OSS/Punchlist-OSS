@@ -9,13 +9,21 @@ export function replaceFile(target: string, data: string | Uint8Array, options?:
   mode?: number;
   stage?: string;
 }): void;
-export function placeWithoutReplacing(temporary: string, target: string, mode?: number): void;
+export function placeWithoutReplacing(
+  temporary: string, target: string, mode?: number, options?: {
+    keepPartial?: boolean;
+    created?: () => void;
+    failedClaim?: (claim: import('node:fs').BigIntStats, intended: Uint8Array) => void;
+  },
+): void;
 export function fileClaimAt(target: string, claimed: import('node:fs').BigIntStats): 'same' | 'other' | 'unknown';
 export function copyWithoutReplacing(
   temporary: string, target: string, options?: {
     created?: () => void;
     keepPartial?: boolean;
     stoppedShort?: (length: number) => void;
+    failedClaim?: (claim: import('node:fs').BigIntStats, intended: Uint8Array) => void;
+    write?: (fd: number, bytes: Uint8Array) => void;
     retainUnflushed?: (fd: number) => void;
     mode?: number;
   },

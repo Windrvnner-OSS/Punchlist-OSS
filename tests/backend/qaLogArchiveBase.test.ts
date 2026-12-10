@@ -213,3 +213,69 @@ it('An archive uses the checked workbook bytes after a peer saves before the arc
   const archived = fs.readdirSync(archive).map((name) => sha256(fs.readFileSync(path.join(archive, name))));
   expect(archived).toEqual([sha256(base)]);
 });
+
+it('keeps the peer workbook that takes an earlier retry baseline at cleanup', () => {
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'punchlist-log-cleanup-peer-'));
+  folders.push(folder);
+  const file = 'Q&A.xlsx';
+  const live = path.join(folder, file);
+  const base = workbookVersion('Checked workbook');
+  const peer = workbookVersion('Peer edit at cleanup');
+  const update = workbookVersion('App update');
+  fs.writeFileSync(live, base);
+  const link = fs.linkSync;
+  const open = fs.openSync;
+  const busy = Object.assign(new Error('Workbook busy'), { code: 'EBUSY' });
+  vi.spyOn(fs, 'linkSync').mockImplementation((from, to) => {
+    if (to === live && String(from).endsWith('.tmp')) throw busy;
+    link(from, to);
+  });
+  let refused = false;
+  vi.spyOn(fs, 'openSync').mockImplementation((name, flags, mode) => {
+    if (!refused && name === live && flags === 'wx') {
+      refused = true;
+      throw busy;
+    }
+    return open(name, flags, mode);
+  });
+  const save = () => saveLog({ folder, file, bytes: update, was: sha256(base), at });
+  expect(save()).toEqual({ status: 'later' });
+  vi.restoreAllMocks();
+
+  const baseline = fs.readdirSync(folder).find((name) => name.endsWith('.old'));
+  expect(baseline).toBeDefined();
+  const recovery = path.join(folder, baseline!);
+  const remove = fs.rmSync;
+  let peerSaved = false;
+  vi.spyOn(fs, 'rmSync').mockImplementation((name, options) => {
+    if (!peerSaved && (String(name).endsWith('.tmp') || String(name).includes('punchlist-staging-'))) {
+      peerSaved = true;
+      fs.writeFileSync(recovery, peer);
+    }
+    remove(name, options);
+  });
+  expect(save().status).toBe('written');
+  expect(peerSaved).toBe(true);
+  expect(fs.readFileSync(recovery)).toEqual(peer);
+});
+
+it.each(['before the move', 'between move and publication'])('keeps a 2,376-row peer workbook %s', (when) => {
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'punchlist-log-peer-'));
+  folders.push(folder);
+  const file = 'Q&A.xlsx';
+  const live = path.join(folder, file);
+  const base = workbookVersion('Checked workbook');
+  const peer = workbookVersion('Peer edit in unmapped cells');
+  fs.writeFileSync(live, base);
+  const rename = fs.renameSync;
+  vi.spyOn(fs, 'renameSync').mockImplementation((from, to) => {
+    if (from === live && when === 'before the move') fs.writeFileSync(live, peer);
+    rename(from, to);
+    if (from === live && when === 'between move and publication') fs.writeFileSync(live, peer);
+  });
+  const result = saveLog({ folder, file, bytes: workbookVersion('App update'), was: sha256(base), at });
+  expect(result).toEqual({ status: 'later' });
+  expect(fs.readFileSync(live)).toEqual(peer);
+  const archive = path.join(folder, '01. Archive');
+  expect(fs.readdirSync(archive).map((name) => fs.readFileSync(path.join(archive, name)))).toEqual([base]);
+});

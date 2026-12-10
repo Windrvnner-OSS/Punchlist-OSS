@@ -125,7 +125,10 @@ describe('saving the log', () => {
     });
     vi.spyOn(fs, 'openSync').mockImplementation((file, flags, mode) => {
       refusal(file, flags);
-      if (publishing && file === live && flags === 'wx') throw new Error('Publication refused');
+      if (publishing && file === live && flags === 'wx') {
+        publishing = false;
+        throw new Error('Publication refused');
+      }
       return open(file, flags, mode);
     });
   }
@@ -191,7 +194,7 @@ describe('saving the log', () => {
       expect(list(d)).toEqual(['01. Archive', FILE]);
       expect(archiveHashes(d)).toEqual(["theirs + sroe's edit", 'theirs'].map((text) => sha256(bytes(text))).sort());
     });
-    it('cleans up a held aside using the archive copy for its own save', () => {
+    it('does not remove a held aside left by an earlier save', () => {
       const folder = withLog();
       raced(folder);
       const remove = fs.rmSync;
@@ -206,7 +209,7 @@ describe('saving the log', () => {
 
       later();
       expect(save(folder, 'Updated log').status).toBe('written');
-      expect(asides(folder)).toEqual([]);
+      expect(asides(folder)).toEqual(held);
       const archive = path.join(folder, '01. Archive');
       const filed = list(archive).filter((file) => file.includes('saved meanwhile'));
       expect(filed.map((file) => read(archive, file))).toEqual(held);
@@ -239,7 +242,8 @@ describe('saving the log', () => {
     expect(list(d)).toEqual([path.basename(aside)]);
     later();
     expect(saveLog({ folder: d, file: FILE, bytes: bytes('ours'), was: sha256(bytes('theirs')), at }).status).toBe('written');
-    expect(read(d)).toBe('ours'); expect(list(d)).toEqual(['01. Archive', FILE]);
+    expect(read(d)).toBe('ours');
+    expect(fs.readFileSync(aside, 'utf8')).toBe('theirs');
   });
   it('says "in use" when the log is not there because another PC has it moved aside this moment', () => {
     const d = folder();
@@ -297,14 +301,16 @@ describe('saving the log', () => {
     expect(list(d)).toEqual(['01. Archive', peerAside]);
   });
   // a working file another program holds as the save tidies up (a sync client uploading the new version)
-  it('is saved when its working files can\'t be removed yet, and they go at a save a minute later or more', () => {
+  it('saves again without deleting working files left by an earlier call', () => {
     const d = withLog(); const rm = fs.rmSync;
     vi.spyOn(fs, 'rmSync').mockImplementation(((f: fs.PathLike, o?: fs.RmOptions) => { if (String(f).startsWith(path.join(d, '~'))) throw Object.assign(new Error('EPERM'), { code: 'EPERM' }); return rm(f, o); }) as typeof fs.rmSync);
     expect(save(d, 'ours')).toMatchObject({ status: 'written' }); expect(read(d)).toBe('ours'); vi.restoreAllMocks();
-    expect(list(d).filter((f) => f.startsWith('~')).map((f) => path.extname(f)).sort()).toEqual(['.old', '.tmp']);
+    const held = list(d).filter((f) => f.startsWith('~'));
+    expect(held.map((f) => path.extname(f)).sort()).toEqual(['.old', '.tmp']);
     expect(save(d, 'ours again')).toMatchObject({ status: 'written' }); expect(list(d).filter((f) => f.startsWith('~'))).toHaveLength(2);   // under a minute: another PC's, for all this one knows
     later();
-    expect(save(d, 'ours, later')).toMatchObject({ status: 'written' }); expect(list(d)).toEqual(['01. Archive', FILE]);
+    expect(save(d, 'ours, later')).toMatchObject({ status: 'written' });
+    expect(list(d)).toEqual(['01. Archive', FILE, ...held].sort());
   });
   it('never takes away an aside file while the log is not in place: it is the log', () => {
     const d = folder();
@@ -616,12 +622,17 @@ it.each(linklessAttempts)('Linkless save and restore never replace a peer (%s)',
     let claimed: number | undefined;
     const write = fs.writeFileSync;
     vi.spyOn(fs, 'writeFileSync').mockImplementation((file, data, options) => {
-      if (attempt === 'copy failure' && file === claimed) {
-        fs.rmSync(target);
-        installPeerWorkbook(open, target, peer);
-        throw new Error('Copy interrupted');
-      }
+      if (attempt === 'copy failure' && file === claimed) throw new Error('Copy interrupted');
       write(file, data, options);
+    });
+    const close = fs.closeSync;
+    vi.spyOn(fs, 'closeSync').mockImplementation((fd) => {
+      close(fd);
+      if (fd !== claimed) return;
+      claimed = undefined;
+      // Windows may refuse to remove the failed copy until its handle closes.
+      fs.rmSync(target);
+      installPeerWorkbook(open, target, peer);
     });
     vi.spyOn(fs, 'openSync').mockImplementation((file, flags, mode) => {
       if (file === target && flags === 'wx') {

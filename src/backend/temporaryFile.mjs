@@ -77,7 +77,7 @@ export function replaceFile(target, data, { place = fs.renameSync, attempt = (st
  * file. Only a name this call created is removed again if the write or flush fails. The optional mode
  * applies to the exclusive copy; a link retains the source file's mode.
  */
-export function placeWithoutReplacing(temporary, target, mode) {
+export function placeWithoutReplacing(temporary, target, mode, options = {}) {
   let linkError;
   try {
     fs.linkSync(temporary, target);
@@ -87,7 +87,7 @@ export function placeWithoutReplacing(temporary, target, mode) {
     linkError = error;
   }
   try {
-    copyWithoutReplacing(temporary, target, { mode });
+    copyWithoutReplacing(temporary, target, { mode, ...options });
   } catch (error) {
     throw Object.assign(error, { cause: linkError });
   }
@@ -95,19 +95,28 @@ export function placeWithoutReplacing(temporary, target, mode) {
 
 /**
  * Copy a staged file to an exclusive destination. Shared replay keeps a failed copy as evidence.
- * The callback runs only after exclusive creation, before any bytes can become visible.
+ * The created callback runs after exclusive creation, before any bytes can become visible.
+ * A failedClaim handler verifies the destination's identity before close and receives the attempted bytes for cleanup.
  */
 export function copyWithoutReplacing(
-  temporary, target, { created, keepPartial, stoppedShort, retainUnflushed, mode } = {},
+  temporary, target,
+  { created, keepPartial, stoppedShort, retainUnflushed, mode, write = fs.writeFileSync, failedClaim } = {},
 ) {
   const fd = fs.openSync(target, 'wx', mode);
   let claimed;
+  let intended = Buffer.alloc(0);
+  const writeSnapshot = failedClaim ? (handle, bytes) => {
+    intended = bytes;
+    write(handle, bytes);
+  } : write;
   try {
-    if (!keepPartial) claimed = measureCopy(fd);
-    writeExclusiveCopy(fd, temporary, created, stoppedShort);
+    if (!keepPartial || failedClaim) claimed = measureCopy(fd);
+    writeExclusiveCopy(fd, temporary, created, stoppedShort, writeSnapshot);
     flushExclusiveCopy(fd, retainUnflushed);
+    if (failedClaim && claimed) verifyCopyClaim(fd, target, claimed);
     fs.closeSync(fd);
   } catch (error) {
+    if (failedClaim && claimed) failedClaim(claimed, intended);
     if (!keepPartial) {
       try {
         if (claimed && fileClaimAt(target, claimed) === 'same') fs.rmSync(target, { force: true });
@@ -127,6 +136,17 @@ export function fileClaimAt(target, claimed) {
   return same ? 'same' : 'other';
 }
 
+function verifyCopyClaim(fd, target, claimed) {
+  try {
+    if (fileClaimAt(target, claimed) === 'other') {
+      throw Object.assign(new Error('Another file took the name being written'), { code: 'COPY_CLAIM_LOST' });
+    }
+  } catch (error) {
+    closeCopy(fd, error);
+    throw error;
+  }
+}
+
 function measureCopy(fd) {
   try {
     return fs.fstatSync(fd, { bigint: true });
@@ -136,7 +156,7 @@ function measureCopy(fd) {
   }
 }
 
-function writeExclusiveCopy(fd, temporary, created, stoppedShort) {
+function writeExclusiveCopy(fd, temporary, created, stoppedShort, write) {
   let shortLength;
   try {
     created?.();
@@ -144,7 +164,7 @@ function writeExclusiveCopy(fd, temporary, created, stoppedShort) {
     const bytes = fs.readFileSync(temporary);
     shortLength = undefined;
     try {
-      fs.writeFileSync(fd, bytes);
+      write(fd, bytes);
     } catch (error) {
       if (stoppedShort) shortLength = shortWriteLength(fd, bytes.length, error);
       throw error;
