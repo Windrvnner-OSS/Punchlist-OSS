@@ -6,7 +6,7 @@ import { northService } from '../../src/backend/north';
 import { openAiService } from '../../src/backend/openai';
 import * as signInToken from '../../src/backend/signInToken';
 import { tokenHolder } from '../../src/backend/signInToken';
-import { errorChainText } from '../../src/domain/result';
+import { errorText } from '../../src/domain/result';
 import { installErrorNotes, type ErrorNote } from '../../src/ports/errorNotes';
 import { auditScale } from '../fixtures/auditScale';
 import { planServer } from './chatgptStandIn';
@@ -199,7 +199,7 @@ it.each(sharedRetryRoutes)('$provider redacts exhausted transport failures at de
     });
     const failures = Promise.all(auditScale((index) => service.complete({
       model: 'fast', prompt: `Question ${index}`,
-    }).then(() => '', errorChainText)));
+    }).then(() => '', errorText)));
     await vi.runAllTimersAsync();
     const rendered = await failures;
     expect(attempts).toBe(rendered.length * 3);

@@ -1006,13 +1006,20 @@ what was being done and keeps the caught one as its `cause`. It copies `code`, `
 `stopCut`.
 `expected(error, ...kinds)` returns for a named code or error class and throws any other error again.
 `noted(error, what)` (`src/ports/errorNotes.ts`) records an error ignored on purpose: the runtime installs the failure
-log, and with none installed the note is a line on stderr. `errorChainText` prints every error in the chain.
-`errorChainTextWithModel` also prints the provider, model, or both from the first tagged error in the cause chain.
-The default `settled` mapper, `failedAs` (including `failedWith`), and the CLI's unexpected-error handler use it to
-keep the service text and tags.
-`scripts/grit/keep-the-error.grit` is a Biome plugin that fails lint on a catch that names no error or never uses it,
-a new error thrown from a catch without the caught one as its cause, and a `.catch` that ignores its error.
-`biome.json` turns it on for `src`, `tests` and `scripts`, apart from the files listed there that wait on other work.
+log, and with none installed the note goes to stderr. The default `settled` mapper, `failedAs` (including
+`failedWith`), `noted`, and the CLI's unexpected-error handler share `errorText` in `src/domain/result.ts`.
+It shows the first provider/model tag on each cause spine and each aggregate branch in order, without following
+ancestor cycles or showing refused replies. Use `failureText` for a complete Failure diagnostic and
+`failureParts` to keep the headline and cause separate, as ordinary CLI output does.
+
+`scripts/grit/keep-the-error.grit` rejects unnamed or unused caught errors and replacement errors without a cause.
+A separate production plugin, `scripts/grit/render-the-error.grit`, rejects direct Result message and cause reads
+including optional and literal bracket access, nested destructuring, and references to the removed formatters.
+It does not infer types or follow aliases. Tests and the Result owner are exempt only from the rendering plugin.
+Each remaining raw read has a narrow marker and an exact path, matched source and count in
+`scripts/render-error-allowance.json`. The static check verifies that the markers still suppress those reads
+without also hiding a catch diagnostic. The manifest starts from the audited pre-change source and only shrinks.
+Remove the marker and lower the allowance together when migrating a read.
 
 ## The command line
 

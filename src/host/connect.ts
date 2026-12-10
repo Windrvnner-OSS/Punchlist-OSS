@@ -5,7 +5,7 @@ import { opendir } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { control } from '../control';
-import { errorChainText, fail, failedWith, invalid, ok, unavailable, type Result, failureText } from '../domain/result';
+import { errorText, fail, failedWith, invalid, ok, unavailable, type Result, failureText } from '../domain/result';
 import { chained } from '../domain/errors';
 import { noted } from '../ports/errorNotes';
 import { sleep } from '../backend/sleep';
@@ -207,7 +207,7 @@ async function probe(
   } catch (error) {
     const code = (error as NodeJS.ErrnoException).code;
     if (code === 'ENOENT' || code === 'ECONNREFUSED') return null;
-    return unavailable(`The host endpoint could not be accessed: ${errorChainText(error)}`);
+    return unavailable(`The host endpoint could not be accessed: ${errorText(error)}`);
   }
 
   const closed = new Promise<void>((resolve) => { peer.once('close', resolve); });
@@ -235,7 +235,7 @@ async function probe(
       return closed;
     }
     // The host's own words say why the hello was refused (Decision: No error is thrown away).
-    return unavailable(`The host did not provide a compatible hello: ${errorChainText(error)}`);
+    return unavailable(`The host did not provide a compatible hello: ${errorText(error)}`);
   }
 }
 
@@ -265,7 +265,7 @@ async function endChild(child: ChildProcess): Promise<string> {
     await endProcess(child.pid, stopWaitMs(), () => child.exitCode === null && child.signalCode === null);
     return '';
   } catch (error) {
-    return `; it could not be ended: ${errorChainText(error)}`;
+    return `; it could not be ended: ${errorText(error)}`;
   }
 }
 
@@ -323,7 +323,7 @@ async function startedWithin(child: ChildProcess, started: HostLogFile) {
   try {
     return await bootstrap(child) as { kind: string; code?: string; message?: string };
   } catch (error) {
-    throw chained(startFailureText(started, errorChainText(error)), error);
+    throw chained(startFailureText(started, 'Waiting for the Punchlist host to say hello failed.'), error);
   }
 }
 
@@ -400,7 +400,7 @@ async function launch(
       validateHello(message, local);
     } catch (error) {
       await stopIncompatibleChild(child);
-      return unavailable(`The started host did not provide a compatible hello: ${errorChainText(error)}`);
+      return unavailable(`The started host did not provide a compatible hello: ${errorText(error)}`);
     }
     const connected = await probe(endpoint, install, local.installId, { onSignInWait });
     return connected ?? unavailable('The started host is no longer available.');

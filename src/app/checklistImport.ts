@@ -88,12 +88,14 @@ async function bringInDeal(store: Store, dealId: string, result: BringInResult) 
   if (groups.length) {
     const grouped = await store.dispatch(RegroupDealItems, { dealId, groups }, { quiet: true });
     if (grouped.ok) result.opIds.push(grouped.value.opId);
+    // biome-ignore lint/plugin: render-error allowance, area PR 6
     else miss(grouped.error.message);
   }
   const wanted = missingItems(store.get(), deal);
   if (!wanted.length) return;
   const added = await store.dispatch(AddDealItems, { dealId, items: wanted }, { quiet: true });
   if (!added.ok) {
+    // biome-ignore lint/plugin: render-error allowance, area PR 6
     miss(added.error.message);
     return;
   }

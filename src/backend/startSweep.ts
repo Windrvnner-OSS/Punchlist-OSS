@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { errorChainTextWithModel } from '../domain/result';
+import { errorText } from '../domain/result';
 import type { FailureLog } from '../ports/failures';
 import { noted, notedUnless } from '../ports/errorNotes';
 import { writeFailureLine } from './failureLine';
@@ -43,7 +43,7 @@ const inside = (folder: string, parent: string) => {
 
 export async function sweepAtStart(o: StartSweepOptions): Promise<void> {
   const note = (where: string, error: unknown) => {
-    const cause = errorChainTextWithModel(error);
+    const cause = errorText(error);
     writeFailureLine(o.failures, { at: o.clock(), what: 'sweep leftovers', id: where, cause });
   };
   // the team folder holds other PCs' files: only this install's staging folders there are ever removed. Every path is

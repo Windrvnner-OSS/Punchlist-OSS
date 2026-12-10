@@ -3,7 +3,7 @@ import path from 'node:path';
 import { dealsMatchingReference } from '../app/dealReference';
 import { nodeFolder } from '../backend/nodeFolder';
 import { isKind } from '../domain/errors';
-import { errorChainTextWithModel, fail, failedWith, invalid, notFound, ok, type Result } from '../domain/result';
+import { errorText, fail, failedWith, invalid, notFound, ok, type Result } from '../domain/result';
 import type { Page } from '../domain/page';
 import type { DealLabel } from './output';
 import { numberDeals } from './dealLedger';
@@ -47,7 +47,7 @@ export function resolveDealArg(
 }
 
 const damaged = (error: unknown) =>
-  fail(invalid(`${STATE_FILE} is damaged (${errorChainTextWithModel(error)}); `
+  fail(invalid(`${STATE_FILE} is damaged (${errorText(error)}); `
     + 'run `punchlist open <deal>` to replace it'));
 
 interface State { deal?: string }

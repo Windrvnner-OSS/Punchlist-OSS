@@ -7,7 +7,7 @@ import {
 import { auditScale } from '../fixtures/auditScale';
 import { retrier } from '../../src/backend/retry';
 import { installErrorNotes, type ErrorNote } from '../../src/ports/errorNotes';
-import { errorChainText } from '../../src/domain/result';
+import { errorText } from '../../src/domain/result';
 
 describe('connector retry policy', () => {
   const now = Date.UTC(2026, 0, 1);
@@ -111,8 +111,8 @@ it('preserves specialized terminal errors and their diagnostic fields while reda
     tries: 1, firstMs: 0, wait: async () => undefined,
   });
   await result.then(() => expect.unreachable('expected retries to exhaust'), (error: unknown) => {
-    expect(errorChainText(error).includes(secret)).toBe(false);
-    expect(errorChainText(error)).toContain('connection failed for ***');
+    expect(errorText(error).includes(secret)).toBe(false);
+    expect(errorText(error)).toContain('connection failed for ***');
     expect(error).toBeInstanceOf(ModelError);
     expect(error).toMatchObject({
       status: 503, code: 'unreachable', retryAfterMs: 4, retryable: false, providerCode: 'network',
@@ -125,9 +125,31 @@ it('preserves specialized terminal errors and their diagnostic fields while reda
   });
 });
 
+it('redacts a deep terminal cause chain and preserves its cycle', async () => {
+  const secret = 'fixture-request-key';
+  const leaf = new Error(`network leaf ${secret}`);
+  let terminal = leaf;
+  for (let depth = 0; depth < 10_000; depth++) terminal = new Error('transport wrapper', { cause: terminal });
+  leaf.cause = terminal;
+  const result = retrying(async () => ({ kind: 'drop', error: terminal, secrets: [secret] }), {
+    tries: 0, firstMs: 0,
+  });
+  await result.then(() => expect.unreachable('expected retries to exhaust'), (error: unknown) => {
+    expect(errorText(error)).toBe('transport wrapper: network leaf ***');
+    let cause = error as Error;
+    for (let depth = 0; depth < 10_000; depth++) cause = cause.cause as Error;
+    expect(cause.cause).toBe(error);
+    expect(leaf.message).toBe(`network leaf ${secret}`);
+  });
+});
+
 it('redacts displayed text from accessor-backed transport causes', async () => {
   const secret = 'fixture-request-key';
   class PeerFailure {
+    #quotaReason = 'quota' as const;
+    get reason() {
+      return this.#quotaReason;
+    }
     get message() {
       return `peer rejected ${secret} before disconnecting`;
     }
@@ -141,11 +163,13 @@ it('redacts displayed text from accessor-backed transport causes', async () => {
     tries: 1, firstMs: 0, wait: async () => undefined,
   });
   await result.then(() => expect.unreachable('expected retries to exhaust'), (error: unknown) => {
-    const text = errorChainText(error);
+    const text = errorText(error);
     expect(text.includes(secret)).toBe(false);
     expect(text).toContain('TLS rejected *** during handshake');
     expect(text).toContain('peer rejected *** before disconnecting');
-    expect((error as AggregateError).errors[0].cause).toBeInstanceOf(PeerFailure);
+    const cause = (error as AggregateError).errors[0].cause as PeerFailure;
+    expect(cause).toBeInstanceOf(PeerFailure);
+    expect(cause.reason).toBe('quota');
   });
 });
 
@@ -157,11 +181,38 @@ it('redacts credential keys in the rendered text of a structured cause', async (
     tries: 1, firstMs: 0, wait: async () => undefined,
   });
   await result.then(() => expect.unreachable('expected retries to exhaust'), (error: unknown) => {
-    const text = errorChainText(error);
+    const text = errorText(error);
     expect(text.includes(secret)).toBe(false);
     expect(text).toContain('invalid credential');
     expect((error as Error).cause).toEqual({ '*** (1)': 'invalid credential', attempt: 2, '***': 'already masked' });
   });
+});
+
+it('redacts enumerable diagnostic getters in retry notes and terminal errors', async () => {
+  const secret = 'fixture-request-key';
+  const time = new Date('2026-01-01T00:00:00.000Z');
+  const cause = {
+    time,
+    get detail() {
+      return `peer echoed ${secret}`;
+    },
+  };
+  const notes: ErrorNote[] = [];
+  installErrorNotes((note) => notes.push(note));
+  try {
+    const terminal = new Error('socket refused', { cause });
+    const result = retrying(async () => ({ kind: 'drop', error: terminal, secrets: [secret] }), {
+      tries: 1, firstMs: 0, wait: async () => undefined,
+    });
+    const text = 'socket refused: {"time":"2026-01-01T00:00:00.000Z","detail":"peer echoed ***"}';
+    await result.then(() => expect.unreachable('expected retries to exhaust'), (error: unknown) => {
+      expect(errorText(error)).toBe(text);
+      expect(((error as Error).cause as typeof cause).time.toISOString()).toBe(time.toISOString());
+    });
+    expect(notes).toEqual([{ what: 'retrying a model request', text }]);
+  } finally {
+    installErrorNotes(undefined);
+  }
 });
 
 it('tags a retry note even when the underlying provider tag is read-only', async () => {
@@ -279,13 +330,13 @@ it('ends at revisited objects and does not read codes from primitive causes', ()
 });
 
 it('keeps primitive error text and defined terminal causes', () => {
-  expect(errorChainText('plain reason')).toBe('plain reason');
-  expect(errorChainText(new Error('outer', { cause: null }))).toBe('outer: null');
-  expect(errorChainText(new Error('outer', { cause: 'provider detail' }))).toBe('outer: provider detail');
+  expect(errorText('plain reason')).toBe('plain reason');
+  expect(errorText(new Error('outer', { cause: null }))).toBe('outer: null');
+  expect(errorText(new Error('outer', { cause: 'provider detail' }))).toBe('outer: provider detail');
 });
 
 it('keeps distinct error text in chain order', () => {
   const detail = new Error('provider detail');
   const inner = new Error('request failed', { cause: detail });
-  expect(errorChainText(new Error('request failed', { cause: inner }))).toBe('request failed: provider detail');
+  expect(errorText(new Error('request failed', { cause: inner }))).toBe('request failed: provider detail');
 });

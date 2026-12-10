@@ -120,12 +120,12 @@ import {
 import { listReadPrompt, listReply, readListInParts } from './listReadAi';
 import { matchItems, WORKSTREAM_REPLY_TOKENS } from './workstreamMatchAi';
 import { issuesListReplies, type PairPart, type SortedIssuePoint } from './issuesListReplies';
-import { cutOff, isCutOff, isTooLong, tokensOf, tooLong, TOO_LONG_ASK,
-  withFewerChanges, type ChangeShare } from './limits';
-import { UNREAD_REPLY, UNREACHED, UNUSABLE_ON_IT } from './limits';
+import { cutOff, isCutOff, isTooLong, tokensOf, tooLong, TOO_LONG_ASK, UNREAD_REPLY, UNREACHED,
+  UNUSABLE_ON_IT, withFewerChanges, type ChangeShare } from './limits';
 import { inParts, partSize, type PartReply, type PartsDone } from './parts';
 import { askAll, askCut, halveForCutOff, LostItems, Refusals, samePrompt, splitCompare } from './sameSplit';
 import type { Compare } from './sameSplit';
+import { comparisonQuota } from './comparisonQuota';
 import { distinctWordOverlap } from '../domain/words';
 import type { WordIndex } from './wordIndex';
 import { DOCUMENT_CITATION_RULE, DOCUMENT_JSON_RULE, SENTENCE_CITATIONS } from './agentPrompts';
@@ -2709,10 +2709,10 @@ export function nodeAi(o: AiOptions) {
   async function earlierOn(dealId: string, text: string, pool: Reusable[], model: string): Promise<Result<Alike[]>> {
     if (!pool.length) return ok([]);
     const found = await earlierSearch.responses(dealId, text, pool, model);
-    if (!found.ok) {
-      // Decision: a failure keeps its reason: the search's own error text rides along as the cause
+    if (!found.ok) { // Decision: preserve the search failure's own error text as the cause.
       return found.error.kind === 'unreachable' ? found : fail({
         kind: 'failed', message: 'Earlier responses could not be searched',
+        // biome-ignore lint/plugin: render-error allowance, area PR 5
         cause: ('cause' in found.error && found.error.cause) || found.error.message,
       });
     }
@@ -3187,7 +3187,7 @@ export function nodeAi(o: AiOptions) {
       const items = lost.size;
       const kind = lost.kind();
       if (items && !answered) {
-        if (lost.quota) return fail({ ...lost.quota, cause: lost.cause });
+        if (lost.quota) return comparisonQuota(lost.quota, lost.cause);
         const message = kind === 'unreachable' ? `${SERVICE} could not be reached.` : UNREAD_REPLY;
         return fail({ kind, message, ...(lost.cause ? { cause: lost.cause } : {}) });
       }
@@ -5959,7 +5959,7 @@ export function nodeAi(o: AiOptions) {
 
   /** #457: the foreground retry window ended; report the recorded fault, not a generic model outage. */
   function waitingFailure(st: Mine): Result<never> {
-    if (st.lastQuota) return fail({ ...st.lastQuota, kind: 'rejected', cause: st.lastCause });
+    if (st.lastQuota) return fail({ ...st.lastQuota, kind: 'rejected' });
     if (st.lastFault === 'storage' || st.lastFault === 'other') {
       return localShareFailure(st.lastFault, st.lastCause!);
     }

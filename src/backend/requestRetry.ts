@@ -1,5 +1,5 @@
 import { expected, withoutSecrets } from '../domain/errors';
-import { errorChainText } from '../domain/result';
+import { errorText } from '../domain/result';
 import { noted } from '../ports/errorNotes';
 import { ModelError, type ModelErrorFields } from './modelError';
 import { noteRequestRetry, redactedCause, type RequestIdentity } from './requestDiagnostics';
@@ -76,7 +76,7 @@ export function readDiagnosticText(
 }
 
 /** What stands in a refusal's text when its body could not be read: the reason, so the error still carries it. */
-export const unreadBody = (error: unknown): string => `(the reply could not be read: ${errorChainText(error)})`;
+export const unreadBody = (error: unknown): string => `(the reply could not be read: ${errorText(error)})`;
 
 /**
  * A refused credential, with what the provider's reply said (redacted) as its cause. The call is retried after a new

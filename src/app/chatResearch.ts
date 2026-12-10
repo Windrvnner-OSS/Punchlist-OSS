@@ -37,6 +37,7 @@ export async function stopAnswer(store: Store, messageId: string, current = () =
   const ai = store.services.ai;
   if (!ai.stop) return;
   const result = await settled(() => ai.stop!(messageId));
+  // biome-ignore lint/plugin: render-error allowance, area PR 8
   if (!result.ok && current()) store.toast(result.error.message, 'warn');
   return result;
 }

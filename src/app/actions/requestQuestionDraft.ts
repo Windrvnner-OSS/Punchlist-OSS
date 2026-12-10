@@ -63,6 +63,7 @@ export function startQuestionDraft(
     const loaded = cold ? await loadedDeal(store, dealId) : ok(undefined);
     const refused = admit?.();
     if (refused) return refused;
+    // biome-ignore lint/plugin: render-error allowance, area PR 8
     if (admit && !loaded.ok) store.toast(loaded.error.message, 'warn');
     return loaded;
   } : undefined;

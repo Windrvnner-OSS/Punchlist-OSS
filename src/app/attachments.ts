@@ -77,6 +77,7 @@ export async function filesSendable(
   const readiness = await unsendableOf(store, dealId, checked);
   if (!current()) return false;
   if (!readiness.ok) {
+    // biome-ignore lint/plugin: render-error allowance, area PR 8
     store.toast(readiness.error.message, 'warn');
     return false;
   }

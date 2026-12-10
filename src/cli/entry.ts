@@ -1,5 +1,5 @@
 import { singleLineDisplayText } from '../domain/displayText';
-import { fail, errorChainText, errorChainTextWithModel, type Failure } from '../domain/result';
+import { fail, errorText, type Failure } from '../domain/result';
 import { EXIT, render } from './output';
 import { wantsJson } from './report';
 import type { Terminal } from './terminal';
@@ -13,7 +13,7 @@ function displayDiagnostic(message: string): string {
 
 /** An exception nobody expected: one error with the real message and its causes, never a stack on the terminal. */
 function reportUnexpected(terminal: Terminal, argv: string[], error: unknown): number {
-  const failure: Failure = { kind: 'failed', message: `Unexpected error: ${errorChainTextWithModel(error)}` };
+  const failure: Failure = { kind: 'failed', message: `Unexpected error: ${errorText(error)}` };
   if (wantsJson(argv)) {
     const { text, code } = render('', null, fail(failure), 'json');
     terminal.out.write(`${text}\n`);
@@ -56,7 +56,7 @@ export function interruptHandler(deps: {
     // no wait for the writes, and a connection that will not close cleanly is said, not waited on:
     // neither may keep the person's Ctrl-C from ending the program
     await deps.close().catch((error) => {
-      deps.terminal.err.write(`Could not close the connection to the host: ${errorChainText(error)}\n`);
+      deps.terminal.err.write(`Could not close the connection to the host: ${errorText(error)}\n`);
     });
     deps.exit(128 + signalNumber);
   };
