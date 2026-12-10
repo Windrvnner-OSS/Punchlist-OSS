@@ -132,6 +132,96 @@ function carryPartProgress(items: ChecklistItem[], earlier: Map<string, Seen>, p
   return got;
 }
 
+type PartState = {
+  items: ChecklistItem[];
+  earlier: Map<string, Seen>;
+  got: Map<number, Seen>;
+  cut: Set<number>;
+  progress: PartProgress;
+  replacements: Map<Unit, Unit>;
+  queue: Batch[];
+};
+
+function activeRows(batch: Batch, carry: HandfulCarry, state: PartState) {
+  return state.items.filter((item, index) => {
+    const seen = state.got.get(index);
+    if (state.cut.has(index)) return false;
+    if (seen && !carry.explicit && seen.kind !== 'none') return false;
+    if (seen && !wantsMore(item, batch, carry, state.progress)) return false;
+    return batch.units.some((unit: Unit) => !state.progress.get(item)?.units.has(unit)
+      && (!unit.independentOf || wantsUnit(item, unit, carry)));
+  });
+}
+
+/** #417: Retry a refused request in ordered halves without breaking a comparison unit. */
+function splitRequest(batch: Batch, size: HandfulRoom, queue: Batch[], error: unknown) {
+  const halves = splitBatch(batch);
+  if (!halves.length) return false;
+  expected(error, 'toolong');
+  queue.unshift(...halves);
+  size.docs = halves[0].recs.length;
+  return true;
+}
+
+/** #417: A terminal comparison refusal can leave an independently chosen clean draft to read. */
+function keepOversizedRequest(
+  batch: Batch, error: unknown, active: ChecklistItem[], carry: HandfulCarry, state: PartState,
+) {
+  const names = batch.recs.map(({ rec }) => rec.name).join(', ');
+  const provider = (error as { provider?: string }).provider;
+  const tagged = Object.assign(chained(`${names}: too long to send`, error), { code: 'doctoolong', provider });
+  carry.oversized(batch, tagged);
+  markOversized(batch.recs, tagged, active, carry);
+  const clean = independentClean(batch.units[0], state.items, carry, state.replacements);
+  if (clean) state.queue.unshift(batchOfUnits([clean]));
+}
+
+function handleRequestFailure(
+  error: unknown, batch: Batch, active: ChecklistItem[], size: HandfulRoom, carry: HandfulCarry, state: PartState,
+) {
+  if (isTooLong(error)) {
+    if (!splitRequest(batch, size, state.queue, error)) keepOversizedRequest(batch, error, active, carry, state);
+    return;
+  }
+  if (isGenericRefusal(error)) {
+    keepCompletedOnRefusal(state.items, state.got, [batch, ...state.queue], carry, state.progress);
+  }
+  throw error;
+}
+
+function keepExplicitTail(carry: HandfulCarry, { items, got, cut }: PartState) {
+  if (!carry.explicit) return;
+  items.forEach(({ id }, index) => {
+    const error = carry.failed.get(id);
+    if (error && !got.has(index) && !cut.has(index)) {
+      got.set(index, { ...weakOne, last: true, reason: causeOf(error) });
+    }
+  });
+}
+
+async function readQueuedBatch(
+  pending: Batch, size: HandfulRoom, carry: HandfulCarry, state: PartState,
+  check: ReadHandful, remember: RememberHandful,
+) {
+  const { items, progress, replacements, queue, earlier, got, cut } = state;
+  const unread = pendingFor(pending, items, progress);
+  const batch = unread && keepEligibleUnits(unread, items, carry, replacements);
+  if (!batch) return;
+  if (batch.recs.length > size.docs && batch.units.length > 1) {
+    queue.unshift(...splitBatch(batch));
+    return;
+  }
+  const active = activeRows(batch, carry, state);
+  if (!active.length) return;
+  try {
+    const docs = batch.recs.map(({ rec }) => rec);
+    const reply = collectHandfulPart(active, await check(active, docs, earlier), remember);
+    mergeHandfulPart(items, active, reply, earlier, got, cut, batch, progress);
+  } catch (error) {
+    handleRequestFailure(error, batch, active, size, carry, state);
+  }
+}
+
 /** Read the leading units and their suffix without flattening a comparison. */
 export function readHandfulPart(
   request: Batch, size: HandfulRoom, carry: HandfulCarry, check: ReadHandful, remember: RememberHandful,
@@ -143,52 +233,11 @@ export function readHandfulPart(
     const got = carryPartProgress(items, earlier, progress);
     const cut = new Set<number>();
     const queue = [request];
+    const state: PartState = { items, earlier, got, cut, progress, replacements, queue };
     for (let pending = queue.shift(); pending; pending = queue.shift()) {
-      const unread = pendingFor(pending, items, progress);
-      const batch = unread && keepEligibleUnits(unread, items, carry, replacements);
-      if (!batch) continue;
-      const docs = batch.recs.map(({ rec }) => rec);
-      if (docs.length > size.docs && batch.units.length > 1) {
-        queue.unshift(...splitBatch(batch));
-        continue;
-      }
-      const active = items.filter((item, index) => {
-        const seen = got.get(index);
-        const needsUnit = batch.units.some((unit: Unit) => !progress.get(item)?.units.has(unit)
-          && (!unit.independentOf || wantsUnit(item, unit, carry)));
-        return needsUnit && !cut.has(index) && (!seen || ((carry.explicit || seen.kind === 'none') && wantsMore(item, batch, carry, progress)));
-      });
-      if (!active.length) continue;
-      try {
-        const reply = collectHandfulPart(active, await check(active, docs, earlier), remember);
-        mergeHandfulPart(items, active, reply, earlier, got, cut, batch, progress);
-      } catch (error) {
-        if (!isTooLong(error)) {
-          if (isGenericRefusal(error)) keepCompletedOnRefusal(items, got, [batch, ...queue], carry, progress);
-          throw error;
-        }
-        const halves = splitBatch(batch);
-        if (!halves.length) {
-          const names = docs.map(({ name }) => name).join(', ');
-          const provider = (error as { provider?: string }).provider;
-          const tagged = Object.assign(chained(`${names}: too long to send`, error), { code: 'doctoolong', provider });
-          carry.oversized(batch, tagged);
-          markOversized(batch.recs, tagged, active, carry);
-          const clean = independentClean(batch.units[0], items, carry, replacements);
-          if (clean) queue.unshift(batchOfUnits([clean]));
-          continue;
-        }
-        expected(error, 'toolong');
-        queue.unshift(...halves);
-        size.docs = halves[0].recs.length;
-      }
+      await readQueuedBatch(pending, size, carry, state, check, remember);
     }
-    if (carry.explicit) items.forEach(({ id }, index) => {
-      const error = carry.failed.get(id);
-      if (error && !got.has(index) && !cut.has(index)) {
-        got.set(index, { ...weakOne, last: true, reason: causeOf(error) });
-      }
-    });
+    keepExplicitTail(carry, state);
     return { got, ...(cut.size ? { cut: [...cut] } : {}) };
   };
 }
