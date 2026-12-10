@@ -13,7 +13,7 @@ import { samePerson } from '../domain/names';
 import { heldExpects } from './heldExpects';
 import { AuditHistory } from './auditHistory';
 import {
-  applyTarget, itemDealsTouched, settledTarget, targetTransaction,
+  applyTarget, draftReceipt, itemDealsTouched, settledTarget, targetTransaction,
 } from './applyTarget';
 import { activityKeys, type HostActivity } from './hostActivity';
 import { preferredModel } from './preferredModel';
@@ -567,8 +567,11 @@ export class Store {
     if (!pending.ok) return pending;
     const { operation: op, baseRevs, pendingRev } = pending.value;
     const tx = targetTransaction(plan, op, at, actor, pendingRev, (kind, id) => this.seenOf(kind, id));
+    const draft = draftReceipt(plan, op, () => this.services.clock.now());
+    if (draft) tx.completeReceipt = draft.complete;
     const finishAudit = this.auditHistory.holdReceipt(opId, tx.audit);
     let settled: Operation;
+    let durable = false;
     try {
       const receipt = await settleResult(async () => ok(await this.services.repo.transaction(tx)));
       if (!receipt.ok) return await this.crashed(receipt.error.message, command.name, opId, targets, opts);
@@ -578,12 +581,15 @@ export class Store {
         this.onFailure(res.error, command, input, opId, opts, baseRevs);
         return res;
       }
-      settled = this.applyReceipt(plan, res.value, op, tx.audit ?? []);
+      const saved = draft?.saved(res.value);
+      durable = saved !== undefined;
+      settled = saved ?? settledTarget(plan, res.value, op, this.services.clock.now());
+      this.applyReceipt(plan, res.value, settled, tx.audit ?? []);
       if (key) this.noteFieldReceipt(key, command.name, input);
     } finally {
       finishAudit?.();
     }
-    await this.finishTarget(plan, settled, command.name, input, opts);
+    await this.finishTarget(plan, settled, command.name, input, opts, durable);
     return ok(receiptOf(opId, plan.created));
   }
 
@@ -598,13 +604,16 @@ export class Store {
     return now !== undefined && now !== own && (since || moved || now !== opts.over);
   }
 
-  private async finishTarget(plan: Plan, settled: Operation, command: string, input: unknown, opts: ExecuteOptions) {
+  private async finishTarget(
+    plan: Plan, settled: Operation, command: string, input: unknown, opts: ExecuteOptions, durable: boolean,
+  ) {
     const opId = settled.id;
     // An upsert brought back beside the record's own version is reloaded to show both.
     for (const write of plan.upserts) {
       if (write.beside) await this.reloadRecord(write.kind, write.record.id);
     }
-    await this.writeCompletedOperation(opId, settled);
+    if (!durable) await this.writeCompletedOperation(opId, settled);
+    else if (this.unsettledHere.size) await this.settleLeftovers();
     if (FIELD_SAVES.has(command)) await this.settleField(command, input);
     await this.dropDuplicateReply(command, input, opts.idempotencyKey);
     this.scheduleRefreshesAfterCommit(plan);
@@ -1241,8 +1250,7 @@ export class Store {
     return kind === 'op' || (CLASH_KINDS as readonly string[]).includes(kind) ? {} : { seen: this.versionsRead.get(`${kind}/${id}`) ?? [] };
   }
 
-  private applyReceipt(plan: Plan, revs: Record<string, number>, op: Operation, audit: AuditEntry[]): Operation {
-    const settled = settledTarget(plan, revs, op, this.services.clock.now());
+  private applyReceipt(plan: Plan, revs: Record<string, number>, settled: Operation, audit: AuditEntry[]): void {
     this.releaseDiscardedDraft(settled);
     const next = applyTarget(this.state, plan, revs, settled, audit, {
       conflictOf,
@@ -1255,7 +1263,6 @@ export class Store {
       this.track(this.refreshProgress(dealId));
       this.refreshOpenChecklist(dealId);
     }
-    return settled;
   }
 
   private noteFieldReceipt(key: string, command: string, input: unknown) {
@@ -1783,7 +1790,8 @@ export class Store {
       questions: { ...this.state.questions },
       findings: { ...this.state.findings },
       tombstones: { ...this.state.tombstones },
-      items: { ...this.state.items },
+      // Opening an empty deal does not copy the checklists already loaded for other deals.
+      items: is.value.length ? { ...this.state.items } : this.state.items,
       familyLinks: { ...this.state.familyLinks },
       familyLinkConflicts: { ...this.state.familyLinkConflicts },
       conflicts: { ...this.state.conflicts },

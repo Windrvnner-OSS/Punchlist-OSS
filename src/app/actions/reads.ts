@@ -2,7 +2,7 @@
 import { z } from 'zod';
 import { control } from '../../control';
 import type { Deal } from '../../domain/model';
-import { type Page, pageOfList } from '../../domain/page';
+import type { Page } from '../../domain/page';
 import { fail, notFound, ok, type Result } from '../../domain/result';
 import { blankDealReferenceMessage, nonblankDealReference } from '../dealReference';
 import { DEAL_LOAD_FAILED } from '../dealLoadFailed';
@@ -31,5 +31,7 @@ export async function readDeal(store: Store, dealId: string): Promise<Result<Dea
 }
 
 /** A page of rows (from 1), with no character limit and the configured search size by default. */
-export const paged = <T>(rows: T[], page: number | undefined, size = control.limits.searchPage): Page<T> =>
-  pageOfList(rows, page ?? 1, size, Infinity, () => '');
+export function paged<T>(rows: T[], page = 1, size = control.limits.searchPage): Page<T> {
+  const offset = (page - 1) * size;
+  return { items: rows.slice(offset, offset + size), page, pages: Math.ceil(rows.length / size), total: rows.length };
+}

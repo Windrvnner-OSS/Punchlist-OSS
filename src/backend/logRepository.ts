@@ -1170,7 +1170,7 @@ export class LogRepository implements Repository {
     if (!appended.ok) return appended;
 
     const revs = this.committedRevs(writes, change.moved, had);
-    if (local) await this.noteAppendedOperation(opTx, line.op, revs);
+    if (local) await this.noteAppendedOperation(opTx, line.op, revs, asked.completeReceipt);
     this.lastSync = JSON.stringify(this.syncNow());
     this.tellForwarded(change);
     return ok(revs);
@@ -1347,15 +1347,26 @@ export class LogRepository implements Repository {
   }
 
   /** Use the confirmed change line if the journal cannot take its receipt yet (#565). */
-  private async noteAppendedOperation(tx: Transaction, id: string | undefined, revs: Record<string, number>) {
-    const writes = tx.writes.map((write) => this.withImportResultRevisions(write, id, revs));
-    const saved = await this.ops.transaction({ ...tx, writes }).catch((error) => {
+  private async noteAppendedOperation(
+    tx: Transaction, id: string | undefined, revs: Record<string, number>, complete: Transaction['completeReceipt'],
+  ) {
+    const saved = await this.saveAppendedReceipt(tx, id, revs, complete).catch((error) => {
       noted(error, 'saving a confirmed operation');
       return null;
     });
     if (saved?.ok) Object.assign(revs, saved.value);
     // The Store will try the journal again with its complete result and Undo data.
     else if (id) this.ops.landed([id], false);
+  }
+
+  private async saveAppendedReceipt(
+    tx: Transaction, id: string | undefined, revs: Record<string, number>, complete: Transaction['completeReceipt'],
+  ) {
+    const writes = tx.writes.map((write) => {
+      if (write.id === id && complete) return { ...write, data: complete(revs) };
+      return this.withImportResultRevisions(write, id, revs);
+    });
+    return this.ops.transaction({ ...tx, writes });
   }
 
   /** The commit assigns revisions before the caller can receive its receipt. */

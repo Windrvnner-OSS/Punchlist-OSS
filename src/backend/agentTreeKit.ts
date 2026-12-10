@@ -84,6 +84,7 @@ export function treeKit(input: TreeKitInput, search = searchMemo()): TreeKit {
     records: open.map((rec) => ({ dealId: input.dealId, rec })),
     find: (query) => input.rank(hidden, query).map((rec) => ({ dealId: input.dealId, rec })),
     closed: (query) => {
+      if (!input.shut.size) return [];
       const matched = input.rank(everythingOpen, query).map((r) => input.shut.get(r.docId));
       return [...new Set(matched.filter((folder): folder is string => !!folder))];
     },

@@ -29,13 +29,18 @@ const Wanted = z.object({
   from: z.array(ItemFrom).min(1).describe('The firm lists the item came from'),
 });
 type Wanted = z.infer<typeof Wanted>;
+type ItemUpsert = Upsert & { kind: 'item'; record: Item };
 
 /**
  * The writes that add items to one deal: each wanted item the deal does not hold yet, as a new record filed under the deal.
  * An item it holds already is left exactly as it is, turned off or not.
  */
-export function addItems(state: Pick<State, 'items'>, dealId: string, wanted: Wanted[], ctx: Pick<PlanCtx, 'at'>): { upserts: Upsert[]; ids: string[] } {
-  const upserts: Upsert[] = []; const ids: string[] = []; const seen = new Set<string>();
+export function addItems(
+  state: Pick<State, 'items'>, dealId: string, wanted: Wanted[], ctx: Pick<PlanCtx, 'at'>,
+) {
+  const upserts: ItemUpsert[] = [];
+  const ids: string[] = [];
+  const seen = new Set<string>();
   for (const w of wanted) {
     const text = w.text; if (!key(text)) continue;
     const id = itemId(dealId, text); if (seen.has(id) || state.items[id]) continue; seen.add(id);
@@ -99,7 +104,9 @@ export const AddDealItems = define({
     return ok({
       dealId: input.dealId, upserts,
       index: { dealId: input.dealId, add: ids.map((id) => ({ kind: 'item' as const, id })) },
-      audit: ids.map((id) => ({ kind: 'created' as const, recordId: id, dealId: input.dealId, text: (upserts.find((u) => u.record.id === id)!.record as Item).text })),
+      audit: upserts.map(({ record }) => ({
+        kind: 'created', recordId: record.id, dealId: input.dealId, text: record.text,
+      })),
       // the items a new deal starts with are part of creating it, which has no Undo either
       ...(input.fresh ? {} : {
         inverse: { command: 'SetItemsOff', input: { dealId: input.dealId, off: ids } },
@@ -262,17 +269,17 @@ export const BringInList = define({
     reviewed: ListReviewRevisions.optional()
       .describe('The revisions the person reviewed; refused if they changed since'),
   }),
-  targets(state, { list }) {
-    const current = findList(firmOf(state.firmList), list.layer, list.name);
-    return [current?.id ?? listId(list.layer, list.name)];
+  targets(_state, { list }) {
+    return [listId(list.layer, list.name)];
   },
   plan(state, input, ctx) {
     const l = input.list; const name = l.layer === 'broad' ? '' : l.name;
     if (l.layer !== 'broad' && !key(name)) return fail(rejected(`Give the ${LAYER_NAMES[l.layer].one.toLowerCase()} list a name`));
     const items = l.items.filter((it) => key(it.text));
     if (!items.length) return fail(rejected(LIST_HAS_NO_ITEMS));
-    const cur = findList(firmOf(state.firmList), l.layer, name);
-    const id = cur?.id ?? listId(l.layer, name);
+    // Checklist lists are filed by their layer and name ID, including spelling variants.
+    const id = listId(l.layer, name);
+    const cur = state.firmList[id];
     // refused even when nothing would be written, so a list in two versions is never taken as brought in
     const split = state.conflicts[id]; if (split) return fail(rejected(`${conflictLabel(state, split)} has ${versionsWord(split.versions.length).toLowerCase()}. Choose one first`));
     if (reviewedListChanged(state, cur, input.reviewed)) return fail(rejected(LIST_CHANGED_SINCE_REVIEW));

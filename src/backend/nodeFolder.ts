@@ -123,6 +123,18 @@ function folderRetry(waits: number[]) {
   return { budget, whenFree };
 }
 
+function hasCompleteTail(file: string): boolean {
+  const fd = fs.openSync(file, 'r');
+  try {
+    const size = fs.fstatSync(fd).size;
+    if (size === 0) return true;
+    const last = Buffer.alloc(1);
+    return fs.readSync(fd, last, 0, 1, size - 1) === 1 && last[0] === 10;
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+
 function readIfPresent<T>(file: string, read: (file: string) => T): T | null {
   try {
     return read(file);
@@ -221,6 +233,7 @@ export function nodeFolder(dir: string, waits = BUSY_WAITS, access: FolderAccess
     },
     // a file held for a moment (a sync client, a virus scanner) is waited for, as an append or a write waits (#424)
     read: (name) => readWhenFree(name, (file) => fs.readFileSync(file, 'utf8')),
+    hasCompleteTail: (name) => readWhenFree(name, hasCompleteTail) ?? true,
     readBytes: (name) => readWhenFree(name, (file) => fs.readFileSync(file)),
     truncate: (name, size) => whenFree(name, budget(name), () => truncateFile(at(name), size, mode)),
     // Retry only opening. The caller handles an append that may have written part of the line.

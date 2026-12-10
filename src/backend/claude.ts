@@ -9,7 +9,7 @@
  * The key is given by the caller and never written anywhere. Each tier goes to its own model (`models`); the
  * live tests alone send every tier to the fast model (liveModels in src/backend/model.ts).
  */
-import { withoutSecrets } from '../domain/errors';
+import { chained, withoutSecrets } from '../domain/errors';
 import Anthropic, { toFile, type Middleware } from '@anthropic-ai/sdk';
 import { withJoinedShared, type ModelService, type ReportUse } from './service';
 import { callSignal, currentStopSignal, type SignInToken } from './signInToken';
@@ -60,13 +60,8 @@ async function replacementKey(
   try {
     return await source.get();
   } catch (error) {
-    const diagnostic = Object.assign(new Error(withoutSecrets(refusal.message, [refusedKey])), {
-      name: refusal.name, status: refusal.status, type: refusal.type,
-    });
-    if (error instanceof Error && error.cause === undefined) {
-      throw Object.assign(error, { cause: diagnostic });
-    }
-    throw error;
+    const diagnostic = withoutSecrets(refusal.message, [refusedKey]);
+    throw chained(diagnostic, error);
   }
 }
 

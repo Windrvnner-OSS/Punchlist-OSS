@@ -20,6 +20,7 @@ import { standingParents, type VersionGraph } from './changeLogHeads';
 const bare = (version: Ver) => ({ ...(version.data as object), draft: undefined });
 const draftOf = (version: Ver) => (version.data as { draft?: unknown }).draft;
 const sameDraft = (a: Ver, b: Ver) => sameContent({ draft: draftOf(a) }, { draft: draftOf(b) });
+const draftDiffersFromBase = (version: Ver, bases: Ver[]) => bases.some((base) => !sameDraft(base, version));
 /** each step back along a path: [the version, the one it was based on] */
 const steps = (path: Ver[]) => path.slice(1).map((parent, i) => [path[i], parent] as const);
 /** every step along the path changed the draft alone, or nothing */
@@ -147,7 +148,9 @@ export class DraftFold {
     if (hit !== undefined) return hit;
     const parents = this.liveBases(version);
     let call = false;
-    if (parents.length) {
+    // A fold can only carry a draft from one of its heads. When all bases already carry this draft,
+    // no fold can show an earlier draft to compare with, even if these bases were a choice.
+    if (draftDiffersFromBase(version, parents)) {
       const shown = this.shownBefore(version, parents);
       call = shown
         ? !sameContent(bare(shown), bare(version)) && !sameDraft(shown, version)
@@ -241,7 +244,9 @@ export class DraftFold {
       const [x, finished] = todo.pop()!;
       if (finished) {
         state.set(x.ver, DONE);
-        if (x.base.length > 1 && !x.del && !this.shown.has(x.ver)) order.push(x);
+        if (x.base.length > 1 && !x.del && !this.shown.has(x.ver) && draftDiffersFromBase(x, this.liveBases(x))) {
+          order.push(x);
+        }
         continue;
       }
       const seen = state.get(x.ver);

@@ -248,12 +248,16 @@ export class Combined {
       const tombstone = `tombstone/${key.slice('question/'.length)}`;
       if (this.byRec.has(tombstone)) touched.add(tombstone);
     }
-    // a version that arrives after one based on it (or after its retraction) changes that record too
+    this.invalidateTouched(touched);
+    return [...touched];
+  }
+
+  /** A version arriving after its dependent or its retraction changes that record too. */
+  private invalidateTouched(touched: Set<string>) {
     for (const key of touched) {
       this.cache.delete(key);
       this.changedAttention.changed(key, this.byRec.get(key)?.length ?? 0);
     }
-    return [...touched];
   }
 
   private takeVersion(line: Line, r: RecChange, stamp: string, touched: Set<string>) {

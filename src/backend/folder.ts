@@ -4,6 +4,8 @@ export interface Folder {
   size(name: string): number;
   modifiedAt?(name: string): number;
   read(name: string): string | null;
+  /** Whether the file is absent, empty, or ends with a newline, without reading its earlier bytes. */
+  hasCompleteTail?(name: string): boolean;
   append(name: string, text: string): void;
   write(name: string, text: string): void;
   /** The file's bytes as they are on disk, or null when absent. A folder that holds only text may leave this out. */

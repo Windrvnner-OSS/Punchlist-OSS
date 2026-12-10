@@ -175,8 +175,14 @@ export class Journal {
   }
 
   private writeEntries(map: JournalEntries): Result<void> {
-    // Reuse the serialized text for entries that did not change.
-    const text = `{${[...map].map(([id, entry]) => `${JSON.stringify(OP + id)}:${entry.json}`).join(',')}}`;
+    // Keep the already serialized entries as string parts until the folder consumes them.
+    let text = '{';
+    let separator = '';
+    for (const [id, entry] of map) {
+      text += `${separator}${JSON.stringify(OP + id)}:${entry.json}`;
+      separator = ',';
+    }
+    text += '}';
     try {
       this.folder.write(this.file, text);
     } catch (error) {
