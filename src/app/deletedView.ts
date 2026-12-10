@@ -1,4 +1,4 @@
-import { withoutAbsentMarkers } from '../domain/cite';
+import { plainCited } from '../domain/citedValue';
 import type { Finding, Question } from '../domain/model';
 import { fmtDateTime, formatDateTime } from '../domain/dateTime';
 import { sameContent } from '../domain/versions';
@@ -61,8 +61,12 @@ export interface DeletedRow {
 
 /** The response or detail shown to distinguish versions of a deleted record. */
 export function deletedVersionText(row: DeletedRow): string {
-  if (row.t.kind === 'question') return (row.snapshot as Question | undefined)?.response ?? '';
-  return withoutAbsentMarkers(((row.snapshot as Finding | undefined)?.body ?? []).join('\n\n'));
+  if (row.t.kind === 'question') {
+    const question = row.snapshot as Question | undefined;
+    return plainCited(question?.response);
+  }
+  const finding = row.snapshot as Finding | undefined;
+  return finding ? (finding.body ?? []).map(plainCited).join('\n\n') : '';
 }
 
 /** Only an actual competing snapshot can make an individual Deleted row redundant (#1928). */

@@ -1,3 +1,4 @@
+import { chained } from '../../src/domain/errors';
 import { expect, test, vi } from 'vitest';
 import { CreateFinding, DeleteFinding } from '../../src/app/commands/findings';
 import { CreateQuestion } from '../../src/app/commands/questions';
@@ -7,6 +8,9 @@ import { queueConversation } from '../../src/app/conversationIntake';
 import { createCatalogSession } from '../../src/app/dispatchCatalog';
 import { ok, resultValue } from '../../src/domain/result';
 import { deal, make } from './conversationsKit';
+import { processTimeout } from '../deadlines';
+
+vi.setConfig({ testTimeout: processTimeout });
 
 test('lists and reads saved conversations through the host catalog, including after restart', async () => {
   const sources = [{ doc: 'Lease.pdf', docId: 'lease', loc: 'p. 2', quote: 'The lease term is ten years.' }];
@@ -14,7 +18,7 @@ test('lists and reads saved conversations through the host catalog, including af
   const dealId = await deal(store);
   for (const [conv, text] of [['c0001', 'Check the loan'], ['c0002', 'Check the lease']]) {
     const accepted = await queueConversation(store, { scope: { kind: 'deal', dealId, conv }, text }, true);
-    if (!accepted.ok) throw new Error(accepted.error.message);
+    if (!accepted.ok) throw chained(accepted.error.message, accepted.error);
     await accepted.value.done;
   }
   const session = createCatalogSession(store);

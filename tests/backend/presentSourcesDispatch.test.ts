@@ -132,7 +132,7 @@ it.each([
         return '';
       }
       return JSON.stringify({
-        text: 'The remaining permit was checked. [1]',
+        text: 'The remaining permit was checked. [^1]',
         sources: [{ doc: other?.docId, page: 1, quote: 'Contract 1' }],
       });
     }
@@ -312,7 +312,7 @@ it.each(['before listing', 'during annotations'])(
       if (!conversation) return '{}';
       if (prompt.includes('This is turn 1 of')) return '{"tool":"read","docs":["vdr/Approval.pptx","vdr/Terms.pdf"]}';
       readFiles.push(files.map(({ name }) => path.basename(name)));
-      return '{"text":"The terms are in the PDF. [absent]","sources":[]}';
+      return '{"text":"The terms are in the PDF. [^absent]","sources":[]}';
     });
     const { docs, keeper } = pc(root, 'office', svc);
     const cached = await keeper.ensure(await docs.wanted('d1', [deck.docId], 'model'));
@@ -347,7 +347,7 @@ it('does not reassess a finding on a partial batch when a document goes missing 
   const svc = new StandInService(({ prompt }) => {
     if (!prompt.includes('Title: Contract terms differ')) return '{}';
     return JSON.stringify({
-      body: ['The original agreement still applies. [1]'],
+      body: ['The original agreement still applies. [^1]'],
       sources: [{ doc: here.docId, page: 1, quote: 'Contract 0' }],
     });
   });

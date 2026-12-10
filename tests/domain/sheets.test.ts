@@ -1,8 +1,11 @@
 // @vitest-environment node
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import {
   cellsAsShown, citedCellPlace, readCsv, sheetPart, spreadsheetDocument, tableFrom,
 } from '../../src/domain/sheets';
+import { processTimeout } from '../deadlines';
+
+vi.setConfig({ testTimeout: processTimeout });
 
 describe('cellsAsShown', () => {
   const plain = [{ name: 'Log', grid: [['1234.5', '2026-11-02', '2026-11-02 09:30:00', '0.15', '']] }];

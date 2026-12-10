@@ -1,6 +1,6 @@
 import { fenced } from './fence';
 import { describe, expect, it } from 'vitest';
-import { AgentRun } from '../../src/backend/agentRun';
+import { AgentRun, withPlaces } from '../../src/backend/agentRun';
 import { KeptConversation } from '../../src/backend/agentTalk';
 import type { AgentKit, Run } from '../../src/backend/agentKit';
 import type { DocRecord } from '../../src/backend/documents';
@@ -57,7 +57,7 @@ describe('the read tool finds a document by the name it has', () => {
     const retry = (name: string) => check(run.textForIdCheck(JSON.stringify({ tool: 'read', docs: [name] }), keys));
     expect(run.ledger.entries[0].text).toContain(handle(selected));
     expect(retry(handle(selected))).toBe(false);
-    const citation = JSON.stringify({ text: 'See [1]', sources: [{ doc: handle(selected), page: 1 }] });
+    const citation = JSON.stringify({ text: 'See [^1]', sources: [{ doc: handle(selected), page: 1 }] });
     expect(check(run.textForIdCheck(citation, keys))).toMatch(NOT_GIVEN);
 
     run.addToolResult('Read', run.read([handle(selected), deferred.name], 1));
@@ -269,4 +269,11 @@ it('keeps literal wrappers and rejects ambiguous full labels among hundreds of d
   run.read([bracketed, quoted, `'${selected.toUpperCase()}'`,
     selected.replace('Zürich', 'Zurich'), selected.replace('  ', ' ')], 8);
   expect(run.whole.map(({ rec }) => rec.name)).toEqual([quoted, selected]);
+});
+
+it('translates placed citations but leaves bracketed prose and invalid references as written', () => {
+  const sources = [1, 2, 3].map((page) => ({ docId: 'document', doc: 'Agreement.pdf', loc: `p. ${page}` }));
+  const text = 'Literal [2], [2019], $[250], and [^2]: definition. Source [^2]. Invalid [^4].';
+  expect(withPlaces(text, ['document', 'document', 'document'], sources))
+    .toBe('Literal [2], [2019], $[250], and [^2]: definition. Source [document p. 2]. Invalid [^4].');
 });

@@ -1,11 +1,11 @@
-import { escapeXmlTextAndQuotes as esc } from './xmlEscape';
-import { excelEscapedCharacters } from './cellText';
-import { codePointLabel, visibleControls } from './xmlCharacters';
 /**
  * Spreadsheets as the app sees them: each sheet a grid of text, cell A1 at [0][0]. LibreOffice turns any spreadsheet
  * (.xlsx, .xlsm, .xls, .xlsb, .ods) into one CSV per sheet, values as the file shows them; a .csv is read as it is.
  * Everything here is pure: which sheet and heading row an import uses, and the workbook an export is written as.
  */
+import { excelEscapedCharacters } from './cellText';
+import { codePointLabel, visibleControls } from './xmlCharacters';
+import { escapeXmlTextAndQuotes as esc } from './xmlEscape';
 import { firstCitationPlace } from './cite';
 import { CsvCells } from './csvCells';
 import { findHeaderRow, suggestMapping } from './importExport';

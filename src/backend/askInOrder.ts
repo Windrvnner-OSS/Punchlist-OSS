@@ -9,12 +9,15 @@
  * that throws (a stale batch, say) starts no new ask either, and its error is thrown at once; asks still out are
  * awaited first, so their usage is logged, and their results are dropped.
  */
+import { noteSecondary } from '../ports/secondaryErrors';
 import { modelGate, type ModelGate } from './modelGate';
 import { currentStopSignal } from './signInToken';
 
+type FailedAsk = { kind: 'failed'; error: unknown };
+
 type Outcome<R> =
   | { kind: 'done'; value: R; release: (ran: boolean) => void }
-  | { kind: 'failed'; error: unknown }
+  | FailedAsk
   | { kind: 'skipped' };
 
 export async function askInOrder<P, R>(
@@ -58,17 +61,24 @@ export async function askInOrder<P, R>(
       if (at === 0) firstEnded();
     }
   });
+  let primary: FailedAsk | undefined;
   try {
-    await placeInOrder(parts, runs, place, () => {
+    await placeInOrder(parts, runs, place, (failed) => {
       stopped = true;
+      primary = failed;
     });
   } finally {
     // Parts never placed still hold their permits, and a part waiting for one must be able to skip: give each back
     // as its ask ends, then wait for every ask to have ended.
     stopped = true;
     for (const run of runs) void run.then((outcome) => outcome.kind === 'done' && outcome.release(true));
-    await Promise.all(runs);
+    const outcomes = await Promise.all(runs);
+    noteSecondary(otherFailures(outcomes, primary), 'finishing other ordered model asks');
   }
+}
+
+function otherFailures<R>(outcomes: Outcome<R>[], primary: FailedAsk | undefined): unknown[] {
+  return outcomes.flatMap((outcome) => outcome.kind === 'failed' && outcome !== primary ? [outcome.error] : []);
 }
 
 function once(release: (ran: boolean) => void): (ran: boolean) => void {
@@ -84,11 +94,14 @@ async function placeInOrder<P, R>(
   parts: readonly P[],
   runs: Promise<Outcome<R>>[],
   place: (part: P, result: R) => Promise<void>,
-  stop: () => void,
+  stop: (failed?: FailedAsk) => void,
 ): Promise<void> {
   for (let at = 0; at < parts.length; at++) {
     const outcome = await runs[at];
-    if (outcome.kind === 'failed') throw outcome.error;
+    if (outcome.kind === 'failed') {
+      stop(outcome);
+      throw outcome.error;
+    }
     if (outcome.kind === 'skipped') continue;
     try {
       await place(parts[at], outcome.value);

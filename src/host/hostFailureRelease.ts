@@ -1,4 +1,4 @@
-import { errorChainText } from '../domain/result';
+import { errorText } from '../domain/result';
 import { clearStarting, markStarting, type HostEventLog } from './hostLog';
 
 interface FailureRelease {
@@ -15,7 +15,7 @@ interface FailureRelease {
  * start a second one.
  */
 export async function releaseAfterFailure({ localFolder, lifecycle, log, error }: FailureRelease) {
-  log.event('startFailed', { cause: errorChainText(error) });
+  log.event('startFailed', { cause: errorText(error) });
   // A shutdown already draining (a signal raced this failure) releases the endpoint itself and ends the host, and a
   // signal that arrives during the release ends the host at once, as a second signal does. The mark stays when the
   // release stalls (the deadline ends the host), so the next launcher can recover it; a release that throws has logged
@@ -42,7 +42,7 @@ export async function markedStart<T>({ localFolder, start, log, lifecycle }: Mar
   try {
     return await start();
   } catch (error) {
-    log.event('startFailed', { cause: errorChainText(error) });
+    log.event('startFailed', { cause: errorText(error) });
     lifecycle.arm();
     clearStarting(localFolder, process.pid);
     throw error;
