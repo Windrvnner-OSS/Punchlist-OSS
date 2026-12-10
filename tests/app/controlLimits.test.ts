@@ -151,8 +151,13 @@ it.each([
   expect(notes[path]).toMatch(/\S/);
 });
 
-it('rejects a busy-file wait that cannot be used as a timer delay', () => {
+it.each([
+  ['a wait above the timer limit', [25, 2 ** 31]],
+  ['a non-list value', 25],
+])('rejects a busy-file retry schedule with %s', (_case, busyFileWaits) => {
   const changed = structuredClone(control);
-  Object.assign(changed.timings, { busyFileWaits: [25, 2 ** 31] });
-  expect(checkControl(changed)).toEqual([expect.stringMatching(/^timings\.busyFileWaits must /)]);
+  Object.assign(changed.timings, { busyFileWaits });
+  expect(checkControl(changed)).toEqual([
+    'timings.busyFileWaits must list whole millisecond delays from 1 to 2,147,483,647.',
+  ]);
 });
