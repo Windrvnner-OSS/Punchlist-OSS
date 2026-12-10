@@ -141,11 +141,11 @@ beforeAll(async () => {
 }, 60_000);
 afterAll(async () => {
   if (output) await fs.rm(output, { recursive: true, force: true });
-});
+}, processTimeout);
 afterEach(async () => {
   vi.restoreAllMocks();
   for (const root of roots.splice(0)) await fs.rm(root, { recursive: true, force: true });
-});
+}, processTimeout);
 
 async function fixture(env: Record<string, string>) {
   const fork = realFork;

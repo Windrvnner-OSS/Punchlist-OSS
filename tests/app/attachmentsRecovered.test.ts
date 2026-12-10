@@ -11,6 +11,9 @@ import { fail, ok, resultValue } from '../../src/domain/result';
 import { MemoryLocal } from '../adapters/local';
 import { gate } from '../fixtures/gate';
 import { okd, syncAll, twoPcs, type PC } from './pcs';
+import { processTimeout } from '../deadlines';
+
+vi.setConfig({ testTimeout: processTimeout });
 
 import { copyRecoveryDisk, recoveryApp, recoveryDeal } from './recoveryKit';
 

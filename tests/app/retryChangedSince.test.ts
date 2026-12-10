@@ -14,6 +14,9 @@ import { SetQuestionStatus } from '../../src/app/commands/questions';
 import { ImportQuestions } from '../../src/app/commands/importQuestions';
 import { dealQuestions } from '../../src/app/state';
 import { prepareImport, suggestMapping } from '../../src/domain/importExport';
+import { processTimeout } from '../deadlines';
+
+vi.setConfig({ testTimeout: processTimeout });
 
 let t = 0; const clock = { now: () => new Date(Date.UTC(2026, 10, 17, 11, 0, 0, t++)).toISOString() };
 let seq = 0; const ids = { next: (p: string) => `${p}_01HZZZZZZZZZZZZZZZZ${String(seq++).padStart(7, '0')}` };

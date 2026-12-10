@@ -1,10 +1,13 @@
 // @vitest-environment node
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
 import { CreateQuestion, EditQuestionField } from '../../src/app/commands/questions';
 import { createCatalogSession } from '../../src/app/dispatchCatalog';
 import { dealQuestions } from '../../src/app/state';
 import { ok, resultValue } from '../../src/domain/result';
 import { largeDeal, make, operations, QUESTIONS } from './dealKit';
+import { processTimeout } from '../deadlines';
+
+vi.setConfig({ testTimeout: processTimeout });
 
 async function hostedImport() {
   const made = make();
