@@ -115,7 +115,10 @@ it.each([
   })]);
 });
 
-it('scopes terminal refusal to the model and ordered comparison unit', async () => {
+it.each([
+  ['scopes terminal refusal to the model and ordered comparison unit', 'standard'],
+  ['does not blacklist a clean through another usable pair', 'repair-route'],
+])('%s', async (_name, requestedModel) => {
   const [item] = items(1);
   const clean = doc(3, 'Agreement.pdf');
   const first = doc(4, 'Agreement blackline.pdf');
@@ -136,26 +139,33 @@ it('scopes terminal refusal to the model and ordered comparison unit', async () 
       keepRefusal: (error) => logged.push(error),
       check: async (_rows, using) => {
         calls.push([model, ...using.map(({ name }) => name)]);
-        if (model === 'standard' && comparison === first) throw tooBig;
+        if (model === requestedModel && comparison === first) throw tooBig;
         if (model === 'generic') throw generic;
         return new Map([[item.id, { kind: 'ok', where: [] }]]);
       },
     },
   );
   await checklistRun.run({ losses, keep: () => {} }, async () => {
-    const initial = await run('standard', first);
+    const initial = await run(requestedModel, first);
     expect(await run('standard', first)).toEqual(initial);
     expect((await run('standard', second, false)).get(item.id)?.kind).toBe('ok');
     expect((await run('thorough', first)).get(item.id)?.kind).toBe('ok');
+    if (requestedModel !== 'standard') {
+      expect((await run(requestedModel, second)).get(item.id)?.kind).toBe('ok');
+    }
     await run('generic', second);
     await run('generic', second);
   });
   expect(calls).toEqual([
-    ['standard', clean.name, first.name], ['standard', clean.name, second.name], ['thorough', clean.name, first.name],
+    [requestedModel, clean.name, first.name],
+    ['standard', clean.name, second.name],
+    ['thorough', clean.name, first.name],
+    ...(requestedModel === 'standard' ? [] : [[requestedModel, clean.name, second.name]]),
     ['generic', clean.name, second.name], ['generic', clean.name, second.name],
   ]);
   expect(logged).toEqual([expect.objectContaining({ code: 'doctoolong', cause: tooBig }), generic, generic]);
   expect(unitRefusals(losses).has('generic')).toBe(false);
+  if (requestedModel !== 'standard') expect(unitRefusals(losses).has(requestedModel)).toBe(false);
   expect([...unitRefusals(losses).get('standard')!.values()][0]).toBe(logged[0]);
 });
 
