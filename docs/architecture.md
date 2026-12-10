@@ -959,8 +959,8 @@ sealed save on the originating PC, then places the same bytes in the shared fold
 Pending, and keeps the exact local save for retry. Replay orders events by counter and keeps all visible siblings.
 A correction supersedes only the verified event named by its ID and sealed digest. History shows that link and
 can restore a selected version by publishing a new one.
-Each suggestion line records a proposal, a dismissal, or a model verdict for an answer and question ID. The log
-combines facts for each pair. Any dismissal puts the suggestion away. A proposal keeps the newest verdict that
+Each suggestion line records a proposal, a dismissal, or a model verdict for an exact answer version and question
+ID. The log combines facts for each pair. Any dismissal puts the suggestion away. A proposal keeps the newest verdict that
 matches its wording. `ReadSuggestions` (`suggestions`) and `Chats` return the same kept entries with any live
 check state. Recovery reads conversation history before making a copy of a deleted deal and keeps suggestion facts
 under the copied question IDs.
@@ -975,10 +975,14 @@ exclusive claim. Before reserving, dispatch checks that the run is current, the 
 follow-up, and the deal records are loaded. Only the saving install runs the effects. A typed refusal from the
 frozen suggestion call or before its first proposal write, or from taken-import queue admission, leaves an
 exact private release receipt. The next resume uses the same frozen input and a new deterministic claim
-generation, leaving earlier claims intact. An uncertain dispatch is held without replay. Notices show each
-effect's release or hold cause. A waiting `ask` returns its own completion and waits for its own ready follow-ups.
-Stop targets the local run even if a peer has superseded its pending message.
-A queued reply superseded before it starts is saved as failed beside the peer version, without another model call.
+generation, leaving earlier claims intact. Boot, sign-in, and a new ask can resume released effects. A poll
+reacts to changes in conversation history or delivery and only dispatches effects without a prior release.
+An uncertain dispatch is held without replay. Notices show each effect's release or hold cause, including a
+failed claim read-back in the running process. A waiting `ask` returns its own completion and waits for its own
+ready follow-ups. Stop targets the local run even if a peer has superseded its pending message.
+Once a pending event commits, its turn saves a terminal replacement even if it loses model admission.
+A stopped, superseded, or no-longer-owned turn that has not started is saved as failed without calling the model
+or replacing a peer version.
 
 The saved reply names its model tier even on failure so a retry asks the same model. A pending reply shows live
 research and carries `waitingForSignIn` while signed out. Host activity records `suggestionChecks` by conversation,

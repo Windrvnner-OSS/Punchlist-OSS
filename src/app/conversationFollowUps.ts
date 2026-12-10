@@ -1,6 +1,6 @@
 import { conversationVersion, type ConversationEvent } from '../domain/conversationEvent';
 import { samePerson } from '../domain/names';
-import { errorChainTextWithModel } from '../domain/result';
+import { errorChainText } from '../domain/result';
 import type { ConversationFollowUp, ConversationStore, FollowUpStatus } from '../ports/conversations';
 import { noted } from '../ports/errorNotes';
 import { addTakenFollowUp } from './pastedQuestions';
@@ -9,6 +9,7 @@ import { finishedAnswer, proposeQuestion } from './suggestedQuestion';
 
 type FollowUpPort = Required<Pick<ConversationStore, 'followUps' | 'followUpStatus' | 'dispatchFollowUp'>>;
 type Effect = Parameters<FollowUpPort['dispatchFollowUp']>[1];
+export type FollowUpResume = 'explicit' | 'passive';
 const work = new WeakMap<Store, Promise<void>>();
 const activeJobs = new WeakMap<Store, Map<string, Promise<void>>>();
 const notices = new WeakMap<Store, Map<string, { id: number; text: string }>>();
@@ -44,7 +45,9 @@ function followUpPort(port: ConversationStore | undefined): FollowUpPort | undef
 }
 
 /** Serialize recovery so an answer finished during another follow-up is still processed. */
-export function runConversationFollowUps(store: Store, event?: ConversationEvent) {
+export function runConversationFollowUps(
+  store: Store, event?: ConversationEvent, resume: FollowUpResume = 'explicit',
+) {
   const port = followUpPort(store.services.conversations);
   if (!port) return Promise.resolve();
   const person = store.get().user?.name;
@@ -55,29 +58,34 @@ export function runConversationFollowUps(store: Store, event?: ConversationEvent
     if (job && current()) return runFollowUp(store, port, job, current);
     return Promise.resolve();
   }
+  // Freeze the jobs at resume so a new ask cannot retry a release from its own answer.
+  const jobs = port.followUps();
   const next = (work.get(store) ?? Promise.resolve())
-    .then(() => recoverFollowUps(store, port, current))
+    .then(() => recoverFollowUps(store, port, jobs, current, resume))
     .catch((error) => noted(error, 'recovering conversation follow-ups'));
   work.set(store, next);
   return next;
 }
 
-async function recoverFollowUps(store: Store, port: FollowUpPort, current: () => boolean) {
-  for (const job of port.followUps()) {
+async function recoverFollowUps(
+  store: Store, port: FollowUpPort, jobs: ConversationFollowUp[], current: () => boolean, resume: FollowUpResume,
+) {
+  for (const job of jobs) {
     if (!current()) return;
-    await runFollowUp(store, port, job, current);
+    await runFollowUp(store, port, job, current, resume);
   }
 }
 
 /** Foreground asks join only their own follow-up, even while background recovery handles another answer. */
 function runFollowUp(
-  store: Store, port: FollowUpPort, job: ConversationFollowUp, current: () => boolean,
+  store: Store, port: FollowUpPort, job: ConversationFollowUp,
+  current: () => boolean, resume: FollowUpResume = 'explicit',
 ) {
   const jobs = activeJobs.get(store) ?? new Map<string, Promise<void>>();
   activeJobs.set(store, jobs);
   let running = jobs.get(job.id);
   if (!running) {
-    running = Promise.resolve().then(() => recoverFollowUp(store, port, job, current))
+    running = Promise.resolve().then(() => recoverFollowUp(store, port, job, current, resume))
       .catch((error) => {
         noted(error, 'recovering conversation follow-up');
       }).finally(() => jobs.delete(job.id));
@@ -87,12 +95,17 @@ function runFollowUp(
 }
 
 async function recoverFollowUp(
-  store: Store, port: FollowUpPort, { id, key, message, input }: ConversationFollowUp, current: () => boolean,
+  store: Store, port: FollowUpPort, { id, key, message, input }: ConversationFollowUp,
+  current: () => boolean, resume: FollowUpResume,
 ) {
   const effects: Effect[] = [];
   if (input.taken.length) effects.push('taken');
   if (input.suggestions.length) effects.push('suggestions');
-  if (effects.some((effect) => port.followUpStatus(id, effect).kind === 'ready')) {
+  const eligible = (effect: Effect) => {
+    const status = port.followUpStatus(id, effect);
+    return status.kind === 'ready' && (resume === 'explicit' || status.cause === undefined);
+  };
+  if (effects.some(eligible)) {
     await store.loadDeal(input.dealId, { gaps: false });
   }
   const ready = (effect: Effect) => {
@@ -107,7 +120,7 @@ async function recoverFollowUp(
   };
   for (const effect of effects) {
     if (!current()) return;
-    await recoverEffect(store, port, id, effect, run[effect], () => ready(effect), current);
+    await recoverEffect(store, port, id, effect, run[effect], () => eligible(effect) && ready(effect), current);
   }
 }
 
@@ -122,7 +135,7 @@ async function recoverEffect(
     }
   } catch (error) {
     noted(error, `recovering conversation follow-up ${effect}`);
-    failure = errorChainTextWithModel(error);
+    failure = errorChainText(error);
   }
   if (!current()) return;
   const status = port.followUpStatus(id, effect);

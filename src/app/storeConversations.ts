@@ -6,7 +6,7 @@ import type { SuggestedEntry } from '../domain/suggested';
 import { missingCopiedFact, sameSuggestionPair, suggestionPair } from '../domain/suggestionPair';
 import type { ConversationStore } from '../ports';
 import type { ConversationDelivery, ConversationFollowUpInput } from '../ports/conversations';
-import { runConversationFollowUps, showHeldFollowUps } from './conversationFollowUps';
+import { type FollowUpResume, runConversationFollowUps, showHeldFollowUps } from './conversationFollowUps';
 import { scopeOfKey } from './conversationScope';
 import { settled } from './settled';
 import type { Message, State } from './state';
@@ -202,13 +202,17 @@ export class ConversationThreads {
     const saved = this.port.committedThread?.(key);
     if (!saved) return;
     this.store.publishThread(key, versionedMessages(saved, this.unkeptMessages(key, person), this.port.savedEvent));
-    this.resumeFollowUps();
+    this.resumeFollowUps('passive');
   }
 
-  resumeFollowUps() {
+  resumeAfterRestore() {
+    this.store.track(this.restored().then(() => this.resumeFollowUps()));
+  }
+
+  resumeFollowUps(resume: FollowUpResume = 'explicit') {
     const store = this.store;
     if (store.get().boot.stage === 'ready' && this.port.followUps?.().length) {
-      store.track(runConversationFollowUps(store).catch((error) => noted(error, 'recovering conversation follow-ups')));
+      store.track(runConversationFollowUps(store, undefined, resume));
     }
   }
 
@@ -419,7 +423,7 @@ export class ConversationThreads {
     const loading = this.inSuggestionOrder(() => this.loadThreads(person, resume));
     if (!resume) this.waitForReload(loading);
     void loading.then((result) => {
-      if (result.ok) this.resumeFollowUps();
+      if (result.ok) this.resumeFollowUps('passive');
     }).catch((error) => noted(error, 'recovering conversation follow-ups'));
     return loading;
   }

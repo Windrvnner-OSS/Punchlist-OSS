@@ -1,7 +1,7 @@
 import { isDeepStrictEqual } from 'node:util';
 import { chained, isKind } from '../domain/errors';
 import { samePerson } from '../domain/names';
-import { errorChainTextWithModel, failedAs, ok, fail, type Result } from '../domain/result';
+import { errorChainText, failedAs, ok, fail, type Result } from '../domain/result';
 import { decodeSuggested, type SuggestedEntry } from '../domain/suggested';
 import { missingCopiedFact } from '../domain/suggestionPair';
 import type { ConversationStore, KeptMessage } from '../ports';
@@ -74,7 +74,7 @@ class ConversationReplay {
 
   private recordReadFailure(save: SealedSave, error: unknown) {
     const cause = chained(`Replaying conversation save ${save.saveId}`, error);
-    this.readFailures.add(errorChainTextWithModel(cause));
+    this.readFailures.add(errorChainText(cause));
     noted(cause, 'reading conversation history');
     this.changed = true;
   }
@@ -201,18 +201,6 @@ function watchLog(poll: () => boolean, pollMs: number) {
   };
 }
 
-function readyFollowUps(replay: ConversationReplay, delivery: ConversationDeliveryLog, person: string) {
-  // A release permits the next resume. It isn't itself a reason to run a failed model again on every idle poll.
-  const newlyReady = (id: string, effect: string) => {
-    const status = delivery.followUpStatus(id, effect);
-    return status.kind === 'ready' && status.cause === undefined;
-  };
-  return delivery.followUps(person).some((job) => replay.provesFollowUp(job) && (
-    (job.input.taken.length > 0 && newlyReady(job.id, 'taken')) ||
-    (job.input.suggestions.length > 0 && newlyReady(job.id, 'suggestions'))
-  ));
-}
-
 function conversationSession(options: ConversationLogOptions) {
   const clock = options.clock ?? (() => new Date().toISOString());
   const delivery = new ConversationDeliveryLog(options);
@@ -243,7 +231,7 @@ function conversationSession(options: ConversationLogOptions) {
 
   function poll() {
     refresh();
-    const changed = replay.changed || readyFollowUps(replay, delivery, options.user());
+    const changed = replay.changed;
     replay.changed = false;
     return changed;
   }
@@ -263,7 +251,7 @@ function conversationSession(options: ConversationLogOptions) {
       return ok(undefined);
     } catch (error) {
       const cause = chained('This PC’s copy of the conversation could not be written', error);
-      return fail({ kind: 'failed' as const, message: errorChainTextWithModel(cause),
+      return fail({ kind: 'failed' as const, message: errorChainText(cause),
         ...(isKind(cause, 'ENOSPC') ? { reason: 'diskFull' as const } : {}) });
     }
   };

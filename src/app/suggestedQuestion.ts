@@ -161,14 +161,11 @@ function suggestedFor(s: State, key: string, dealId: string, answered: ReadonlyS
   const open = new Set(openToSuggest(s, dealId, answered).map((q) => q.id));
   const proposals = proposalsByAnswer(s.suggested[key] ?? []);
   const offered = new Set<string>();
-  const displayed = new Set<string>();
   for (let i = list.length - 1; i >= 0; i--) {
     const message = list[i];
     if (message.role !== 'ai' || message.state !== 'done') continue;
     const version = message.event && conversationVersion(message.event);
-    const matching = (proposals.get(message.id) ?? []).filter((entry) =>
-      entry.answerVersion ? entry.answerVersion === version : !displayed.has(message.id));
-    displayed.add(message.id);
+    const matching = (proposals.get(message.id) ?? []).filter((entry) => entry.answerVersion === version);
     const shown = visibleAnswerSuggestions(s, matching, open, offered);
     if (shown.length) out.set(message.id, [...(out.get(message.id) ?? []), ...shown]);
   }

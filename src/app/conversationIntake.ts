@@ -1,6 +1,7 @@
 import { samePerson } from '../domain/names';
 import { fail, ok, rejected, signedOut, type Result } from '../domain/result';
 import { answer } from './conversationAnswer';
+import { runConversationFollowUps } from './conversationFollowUps';
 import { selectIn, targetIn, type ReplySelection } from './conversationMessage';
 import { convKey, filesDealOf, scopeValid, type Scope } from './conversationScope';
 import type { Message } from './state';
@@ -34,7 +35,7 @@ export async function submitConversation(
 }
 
 export function queueConversation(
-  store: Store, input: ConversationSubmission, checked: boolean, live = () => !store.quiescing,
+  store: Store, input: ConversationSubmission, checked: boolean, live?: () => boolean,
 ) {
   const key = convKey(input.scope);
   const person = store.get().user?.name;
@@ -57,7 +58,7 @@ export function queueConversation(
 
 async function acceptConversation(
   store: Store, key: string, input: ConversationSubmission, checked: boolean, person: string | undefined,
-  live: () => boolean,
+  live?: () => boolean,
 ): Promise<Result<Accepted>> {
   const { scope, attachments = [] } = input;
   const text = input.text.trim();
@@ -76,7 +77,7 @@ async function acceptConversation(
   // #1739: Attachment validation can outlast the signed-in session that submitted it.
   const signedOutWhileChecking = signInRefusal(store, person);
   if (signedOutWhileChecking) return fail(signedOutWhileChecking);
-  if (!live() || scopeValid(store.get(), scope) !== true) {
+  if (!(live?.() ?? !store.quiescing) || scopeValid(store.get(), scope) !== true) {
     return fail(rejected('This conversation is unavailable'));
   }
   return keepConversation(store, key, { ...input, text }, person, live);
@@ -84,7 +85,7 @@ async function acceptConversation(
 
 async function keepConversation(
   store: Store, key: string, input: ConversationSubmission, person: string | undefined,
-  live: () => boolean,
+  live?: () => boolean,
 ): Promise<Result<Accepted>> {
   const { scope, text, attachments = [], model } = input;
   const prior = store.get().threads[key] ?? [];
@@ -102,34 +103,16 @@ async function keepConversation(
     !published.has(message) && (target.version || message.id !== unanswered(me.id)));
   const receipt = { key, messageId: pending.id };
   const reply = { target, snapshot: pending };
-  const kept = () => ok({ receipt, reply, done: Promise.resolve(ok(undefined)) });
-  const ownsRuntime = () => live() && samePerson(store.get().user?.name, person);
-  const canAsk = () => ownsRuntime() && !signInRefusal(store, person) && scopeValid(store.get(), scope) === true;
-  // #1739: The saved turn belongs to its original runtime, even if it has already retired.
-  if (!ownsRuntime()) return kept();
-  if (!canAsk()) {
-    store.publishThread(key, [...current, me, { ...pending, state: 'failed' }]);
-    return kept();
+  const admitsIntake = () => live?.() ?? !store.quiescing;
+  const canAsk = () => (live?.() ?? true) && !signInRefusal(store, person) && scopeValid(store.get(), scope) === true;
+  if (admitsIntake() && samePerson(store.get().user?.name, person)) {
+    store.publishThread(key, [...current, me, pending]);
   }
-  store.publishThread(key, [...current, me, pending]);
   // A synchronous Store listener may retire the session while the pending message is being published.
-  if (!canAsk()) {
-    const latest = store.get().threads[key];
-    if (ownsRuntime() && latest?.includes(pending)) {
-      const failed = { ...pending, state: 'failed' as const };
-      store.publishThread(key, latest.map((message) => message === pending ? failed : message));
-    }
-    return kept();
-  }
-  const done = answer(store, scope, pending, me, attachments, model, () => {
-    if (!samePerson(store.get().user?.name, person)) return false;
-    if (!signInRefusal(store, person) && scopeValid(store.get(), scope) === true) return true;
-    const latest = store.get().threads[key] ?? [];
-    if (latest.includes(pending)) {
-      store.setThread(key, latest.map((message) => message === pending ? { ...pending, state: 'failed' } : message));
-    }
-    return false;
-  });
+  const admitted = admitsIntake() && canAsk();
+  if (admitted) store.track(runConversationFollowUps(store));
+  const done = answer(store, scope, pending, me, attachments, { person, model, live: () => admitted && canAsk() });
+  if (!admitted && !target.version) await done;
   return ok({ receipt, reply, done });
 }
 

@@ -100,17 +100,17 @@ async function resumeReply(
       return saved;
     }
   }
-  // #2100: only session and scope ownership end a retry silently. A pending version a peer superseded is settled
-  // beside the peer by the answer itself, so it reaches a terminal save instead of vanishing.
-  const stillOwnsReply = () => {
-    if (ownsScope()) return true;
-    if (samePerson(store.get().user?.name, actor)) restoreFailedReply(store, key, pending, reply);
-    return false;
-  };
-  if (!stillOwnsReply()) return retryUnavailable(store);
-  const done = answer(store, scope, pending, question, question.attached ?? [], reply.model, stillOwnsReply);
+  const admitted = ownsScope();
+  const done = answer(store, scope, pending, question, question.attached ?? [], {
+    person: actor, model: reply.model, live: () => admitted && ownsScope(),
+  });
   const target = targetIn(store, pending);
-  if (!wait) return ok({ target, snapshot: pending });
+  // #2100: A committed retry has a receipt even if its handed-off turn cannot start the model.
+  if (!wait && (admitted || target.version)) return ok({ target, snapshot: pending });
+  if (!admitted) {
+    const result = await done;
+    return result.ok ? retryUnavailable(store) : result;
+  }
   const result = await stoppingAnswerOnStop(store, key, target, () => done);
   return store.readOnly() ? retryUnavailable(store) : result;
 }

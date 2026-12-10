@@ -1,5 +1,4 @@
 import { chained, expected, isKind } from '../domain/errors';
-import { errorChainTextWithModel } from '../domain/result';
 import type { FollowUpOutcome, FollowUpStatus } from '../ports/conversations';
 import { effectCause } from './pendingEffectAttempts';
 import type { PendingSave, PendingSaves } from './pendingSaves';
@@ -42,8 +41,7 @@ export class SharedSaveEffects {
     try {
       this.pending.effects.release(claim, refusal);
     } catch (error) {
-      throw chained(`Keeping the follow-up release receipt failed after refusal: ${refusal}`,
-        new AggregateError([error, cause], errorChainTextWithModel(error), { cause: error }));
+      throw combineErrors('Keeping the follow-up release receipt failed after refusal', cause, error);
     }
   }
 
@@ -86,6 +84,9 @@ export class SharedSaveEffects {
       }
       throw chained(context, failure);
     }
-    return this.hasExactProof(name, claim.bytes);
+    const proof = this.inspect(name, claim.bytes);
+    if (proof.kind === 'exact') return true;
+    throw chained(`Verifying claim for effect ${effect} for ${id}`,
+      proof.error ?? new Error(`Shared claim read-back was ${proof.kind}`));
   }
 }

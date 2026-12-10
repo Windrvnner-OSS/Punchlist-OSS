@@ -1,7 +1,7 @@
 import { withStopSignal } from '../backend/signInToken';
 import { stoppedFailure } from '../backend/stopped';
 import { samePerson } from '../domain/names';
-import { ok, type Result } from '../domain/result';
+import { failedWith, ok, type Result } from '../domain/result';
 import { Ask, modelTier } from './actions/ask';
 import { checkedOffer } from './answerOffer';
 import { followResearch, setResearchSteps } from './chatResearch';
@@ -19,6 +19,9 @@ import { proposeQuestion, questionsForSuggestion } from './suggestedQuestion';
 import { answeredTexts, carriedThread, transcriptEvents, versionedModelThread } from './threads';
 import { noted } from '../ports/errorNotes';
 
+type Origin = { person: string | undefined; event: ConversationEvent | undefined };
+type AnswerOptions = { person: string | undefined; model?: string; live: () => boolean };
+
 const activeAnswers = new WeakMap<Store, Map<string, Promise<Result<ReplySelection | undefined>>>>();
 
 export function answerWork(store: Store, key: string, target: MessageTarget) {
@@ -27,11 +30,10 @@ export function answerWork(store: Store, key: string, target: MessageTarget) {
 
 export function answer(
   store: Store, scope: Scope, pending: Message, prompt: Message,
-  attachments: { doc: string; docId: string }[], model?: string,
-  live = () => true,
+  attachments: { doc: string; docId: string }[], options: AnswerOptions,
 ) {
   const key = convKey(scope);
-  const person = store.get().user?.name;
+  const { person } = options;
   const event = store.services.conversations?.savedEvent?.(pending);
   const work = activeAnswers.get(store) ?? new Map<string, Promise<Result<ReplySelection | undefined>>>();
   activeAnswers.set(store, work);
@@ -46,11 +48,8 @@ export function answer(
   const done = store.track(withStopSignal(store.stopping, async () => {
     if (before) await before.catch((error) => noted(error, 'waiting for the earlier answer'));
     queued?.leave();
-    if (!live()) return ok(undefined);
-    if (queued?.turn.stop) {
-      return stoppedInQueue(store, scope, pending, { person, event }, queued.turn.stop.reason, model);
-    }
-    return answerTurn(store, scope, pending, prompt, attachments, model, { person, event });
+    return settleTurn(store, scope, pending, { person, event }, options, queued?.turn.stop,
+      (tier) => requestReply(store, scope, pending, prompt, attachments, tier, { person, event }));
   }));
   work.set(key, done);
   work.set(token, done);
@@ -62,37 +61,36 @@ export function answer(
   return done;
 }
 
-/**
- * #2009: an answer whose caller stopped while it waited for its turn asks no model. Its reply fails, as an answer that
- * cannot be asked does, so the person's question stays and Retry asks it again with the model chosen.
- */
-async function stoppedInQueue(
-  store: Store, scope: Scope, pending: Message,
-  origin: { person: string | undefined; event: ConversationEvent | undefined }, reason: unknown, model?: string,
+// #2100: model admission can end, but the exact pending event still needs one terminal save.
+async function settleTurn(
+  store: Store, scope: Scope, pending: Message, origin: Origin, options: AnswerOptions,
+  stop: { reason: unknown } | undefined, request: (tier: string) => ReturnType<typeof requestReply>,
 ) {
-  const saved = await saveUnstartedReply(store, scope, pending, origin, model);
-  return saved.ok ? stoppedFailure(reason) : saved;
+  const tier = modelTier(store.get(), options.model);
+  const key = convKey(scope);
+  const outcome = await settled(async () => ok(options.live() && !stop ? await request(tier) : null),
+    (error) => failedWith('Running the conversation answer', error));
+  const completed = outcome.ok ? outcome.value : undefined;
+  if (!origin.event && outcome.ok && outcome.value === undefined) return ok(undefined);
+  const reply = completed?.reply ?? { ...pending, model: tier, state: 'failed' as const };
+  const saved = await saveReply(store, key, pending, reply, { ...origin, followUp: completed?.followUp });
+  if (!saved.ok) return saved;
+  if (!outcome.ok) return outcome;
+  if (stop) return stoppedFailure(stop.reason);
+  if (completed?.unversioned && saved.value && samePerson(store.get().user?.name, origin.person)) {
+    await followUnversionedReply(store, scope, saved.value.target, completed.unversioned);
+  }
+  return saved;
 }
 
-// #2100: settle an unstarted reply beside its peer, without replacing the peer or calling the model twice.
-function saveUnstartedReply(
-  store: Store, scope: Scope, pending: Message,
-  origin: { person: string | undefined; event: ConversationEvent | undefined }, model?: string,
-) {
-  const tier = modelTier(store.get(), model);
-  const reply = { ...pending, model: tier, state: 'failed' as const };
-  return saveReply(store, convKey(scope), pending, reply, origin);
-}
-
-async function answerTurn(
+async function requestReply(
   store: Store, scope: Scope, pending: Message, prompt: Message,
-  attachments: { doc: string; docId: string }[], model: string | undefined,
-  origin: { person: string | undefined; event: ConversationEvent | undefined },
+  attachments: { doc: string; docId: string }[], tier: string, origin: Origin,
 ) {
   const key = convKey(scope);
   const messageId = pending.id;
   const context = answerContext(store, key, pending, prompt, origin.event);
-  if (!context) return origin.event ? saveUnstartedReply(store, scope, pending, origin, model) : ok(undefined);
+  if (!context) return;
   const { messages, prior, modelThread, contextEvents } = context;
   const originalState = store.get();
   const run = startConversationRun(store, key, pending);
@@ -104,7 +102,6 @@ async function answerTurn(
     store.track(followResearch(store, (id) => ai.research!(id), runId, () => following && run.current(),
       (research) => setResearchSteps(store, runId, research)));
   }
-  const tier = modelTier(store.get(), model);
   const r = await settled(() => Ask.run(store, {
     dealId: dealIdOf(scope),
     findingId: scope.kind === 'finding' ? scope.findingId : undefined,
@@ -120,15 +117,12 @@ async function answerTurn(
   });
   const current = run.current();
   run.finish();
-  if (!origin.event && (!current || !hasActivePending(store, key, messageId, origin.person))) return ok(undefined);
+  if (!origin.event && (!current || !hasActivePending(store, key, messageId, origin.person))) return;
   const reply = answered(originalState, scope, pending, r, tier, contextEvents);
   const durableEffects = !!origin.event && !!store.services.conversations?.followUps;
   const followUp = r.ok && durableEffects ? replyFollowUp(originalState, scope, messages, reply, r.value.questions)
     : undefined;
-  const saved = await saveReply(store, key, pending, reply, { ...origin, followUp });
-  if (durableEffects || !saved.ok || !samePerson(store.get().user?.name, origin.person)) return saved;
-  if (r.ok && saved.value) await followUnversionedReply(store, scope, saved.value.target, r.value);
-  return saved;
+  return { reply, followUp, unversioned: r.ok && !durableEffects ? r.value : undefined };
 }
 
 function answerContext(store: Store, key: string, pending: Message, prompt: Message, event?: ConversationEvent) {

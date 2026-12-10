@@ -2214,7 +2214,6 @@ export class Store {
     this.reloadingSession = this.track(work);
     return work;
   }
-
   /**
    * A reload ended. A newer key seen meanwhile means loading again; the app stays read-only until the latest key's
    * session has loaded.
@@ -2226,6 +2225,7 @@ export class Store {
       return;
     }
     if (this.loadedRevision === revision) this.setSessionStale(false);
+    this.conversationThreads.resumeAfterRestore();
   }
   /** a new sign-in's session has not loaded yet (or has): read-only meanwhile; reflected in status */
   private setSessionStale(stale: boolean) {

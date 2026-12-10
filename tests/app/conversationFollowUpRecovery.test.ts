@@ -8,10 +8,10 @@ import { convKey } from '../../src/app/conversationScope';
 import { dealQuestions } from '../../src/app/state';
 import { conversationLog } from '../../src/backend/conversationLog';
 import { fail, ok, resultValue } from '../../src/domain/result';
-import type { AiService, KeptMessage } from '../../src/ports';
+import type { AiService } from '../../src/ports';
 import { Mem } from '../adapters/memRepo';
 import { gate } from '../fixtures/gate';
-import { ask } from './conversationFixtures';
+import { ask, saveTakenFollowUp } from './conversationFixtures';
 import { deal, make } from './conversationsKit';
 
 it('recovers taken questions and frozen suggestions once after local commit and a restart', async () => {
@@ -127,19 +127,6 @@ it('waits for its own saved suggestions without waiting for another chat', async
   expect(resultValue(await first).suggestions).toEqual([expect.objectContaining({ text: 'When is payment due?' })]);
 });
 
-
-async function saveTakenFollowUp(
-  conversations: ReturnType<typeof conversationLog>, dealId: string, ...questions: string[]
-) {
-  const key = convKey({ kind: 'deal', dealId });
-  const pending: KeptMessage = { id: 'reply', role: 'ai', state: 'pending', text: '', at: '2026-01-01' };
-  resultValue(await conversations.save(key, [pending]));
-  const replaces = conversations.savedEvent(pending)!;
-  resultValue(await conversations.save(key, [{ ...pending, state: 'done', text: 'Answer', replaces }], 'jdoe', {
-    dealId, taken: questions, suggestions: [],
-  }));
-  return conversations.followUps!()[0];
-}
 
 it('checks whether recovery is still current after reading dispatch proof', async () => {
   const shared = new Mem();

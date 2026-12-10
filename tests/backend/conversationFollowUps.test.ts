@@ -230,3 +230,30 @@ it('does not use a release receipt itself to trigger a fresh model run on every 
     vi.useRealTimers();
   }
 });
+
+it('holds a reserved follow-up with the exact shared claim read-back denial', async () => {
+  const { writer, folder, id } = await releasedJob();
+  const read = folder.readPublishedBytes.bind(folder);
+  const publish = folder.publishExclusiveBytes.bind(folder);
+  let claim: string | undefined;
+  vi.spyOn(folder, 'publishExclusiveBytes').mockImplementation((name, bytes) => {
+    publish(name, bytes);
+    claim = name;
+  });
+  vi.spyOn(folder, 'readPublishedBytes').mockImplementation((name) => {
+    if (name === claim) throw Object.assign(new Error('Exact shared read denial'), {
+      code: 'EACCES', provider: 'Example provider', model: 'example-model',
+    });
+    return read(name);
+  });
+  const run = vi.fn(async () => ({ kind: 'applied' as const }));
+  try {
+    await writer.dispatchFollowUp!(id, 'taken', run, ready).catch((error) => expect(error).toBeInstanceOf(Error));
+    expect(run).not.toHaveBeenCalled();
+    expect(writer.followUpStatus!(id, 'taken')).toEqual({
+      kind: 'held', cause: expect.stringContaining('Example provider (example-model): Exact shared read denial'),
+    });
+  } finally {
+    writer.close();
+  }
+});

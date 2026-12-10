@@ -379,3 +379,23 @@ it('supplies no cards when the conversation has no deal available', async () => 
   expect(suggestedCards(withoutDeal, convKey(env.scope)).cards.size).toBe(0);
   expect(suggestedCards(state, 'all').cards.size).toBe(0);
 });
+
+it('does not attach a versionless suggestion to a versioned answer', async () => {
+  const env = await fixture(async () => ok([]), () => conversationLog({
+    shared: new Mem(), local: new Mem(), binding: 'suggestions', user: () => 'jdoe',
+  }));
+  try {
+    await ask(env.store, env.scope, 'What does the base case assume?');
+    const [answer] = env.answers();
+    expect(answer.event).toBeDefined();
+    const question = env.byText(OPERATING);
+    const key = convKey(env.scope);
+    const state = env.store.get();
+    env.store.publishThreads(state.threads, { [key]: [
+      { answer: answer.id, question: question.id, text: question.text, proposed: true, order: 0 },
+    ] });
+    expect(env.cards().size).toBe(0);
+  } finally {
+    await env.store.quiesce();
+  }
+});

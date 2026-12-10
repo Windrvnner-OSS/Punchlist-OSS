@@ -1,6 +1,6 @@
 import type { ListRecord } from '../domain/checklist';
 import type { Deal, Member, Operation } from '../domain/model';
-import { errorChainTextWithModel, type Failure } from '../domain/result';
+import { errorChainText, type Failure } from '../domain/result';
 import { noted } from '../ports/errorNotes';
 import type { Loaded, Services, SessionValue } from '../ports';
 import { planBootJournal } from './operationJournal';
@@ -64,7 +64,7 @@ export class StoreBoot {
         await work();
       } catch (error) {
         noted(error, 'starting the Store');
-        this.bootFailed({ kind: 'failed', message: errorChainTextWithModel(error) });
+        this.bootFailed({ kind: 'failed', message: errorChainText(error) });
       }
     }).finally(() => {
       this.booting = undefined;
