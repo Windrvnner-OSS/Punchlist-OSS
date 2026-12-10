@@ -11,18 +11,13 @@ import { z } from 'zod';
 import { control } from '../control';
 import { partyIdPart } from './names';
 import { foldWhitespace } from './whitespace';
+import { formatYmd, isRealDate } from './dates';
 
 const ISO = z.string().min(20); // full ISO 8601 timestamp
 const YMD = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine(isRealDate, 'not a calendar date');
 const YMDorBlank = z.union([z.literal(''), YMD]);
 
-export function isRealDate(s: string): boolean {
-  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s);
-  if (!m) return false;
-  const [y, mo, d] = [+m[1], +m[2], +m[3]];
-  const t = new Date(Date.UTC(y, mo - 1, d));
-  return t.getUTCFullYear() === y && t.getUTCMonth() === mo - 1 && t.getUTCDate() === d;
-}
+export { isRealDate };
 
 /** a ULID as an id carries it after its kind prefix: 26 characters of Crockford base32 */
 export const ULID = '[0-9A-HJKMNP-TV-Z]{26}';
@@ -493,6 +488,7 @@ export function wordingHash(text: string): string {
  * stored in UTC; cutting the first ten characters off one gives tomorrow's date on a North American evening.
  */
 export function localYmd(iso: string): string {
-  const d = new Date(iso); if (isNaN(+d)) return '';
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  const date = new Date(iso);
+  if (isNaN(+date)) return '';
+  return formatYmd(date.getFullYear(), date.getMonth() + 1, date.getDate());
 }

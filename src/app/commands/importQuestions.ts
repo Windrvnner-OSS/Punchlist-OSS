@@ -12,8 +12,9 @@ import { isNameField, namesMatch, partyIdPart } from '../../domain/names';
 import { z } from 'zod';
 import { define, type Upsert, type AuditDraft, type Plan, type PlanCtx } from '../command';
 import {
-  Question, Finding, Tombstone, DealId, QuestionId, QuestionStatus, ImportedColumn, isRealDate,
+  Question, Finding, Tombstone, DealId, QuestionId, QuestionStatus, ImportedColumn,
 } from '../../domain/model';
+import { isRealDate } from '../../domain/dates';
 import { setResponse, setQuestionStatus, checkQuestion } from '../../domain/transitions';
 import { numbering } from './questions';
 import { lineOf, matchQuestions, withAccepted, AcceptedMatch } from '../../domain/qaMatch';

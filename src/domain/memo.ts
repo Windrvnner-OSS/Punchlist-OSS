@@ -12,6 +12,7 @@ import type { Deal, Finding, Question, Source } from './model';
 import { byName, byWorkstream, workstreamGrouper } from './order';
 import { splitCited } from './cite';
 import { num, plural } from './counts';
+import { longDate, parseYmdParts, shortDate } from './dates';
 
 export type Rating = 'High' | 'Medium' | 'Low';
 export const RATINGS: readonly Rating[] = ['High', 'Medium', 'Low'];
@@ -85,13 +86,13 @@ export interface Memo {
   refs: string[];
 }
 
-const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
-const parts = (ymd: string) => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(ymd); return m ? { y: +m[1], m: +m[2], d: +m[3] } : null; };
-/** "November 15, 2026" */
-export const longDate = (ymd: string) => { const p = parts(ymd); return p ? `${MONTHS[p.m - 1]} ${p.d}, ${p.y}` : ymd; };
-/** "Nov 15", or "Nov 15, 2025" in another year than `today`'s */
-const shortDate = (ymd: string, today: string) => { const p = parts(ymd); const t = parts(today); return p ? `${MONTHS[p.m - 1].slice(0, 3)} ${p.d}${t && t.y !== p.y ? `, ${p.y}` : ''}` : ymd; };
-const days = (from: string, to: string) => { const a = parts(from); const b = parts(to); return a && b ? Math.round((Date.UTC(b.y, b.m - 1, b.d) - Date.UTC(a.y, a.m - 1, a.d)) / 86_400_000) : null; };
+function days(from: string, to: string): number | null {
+  const start = parseYmdParts(from);
+  const end = parseYmdParts(to);
+  if (!start || !end) return null;
+  const utc = ({ year, month, day }: NonNullable<ReturnType<typeof parseYmdParts>>) => Date.UTC(year, month - 1, day);
+  return Math.round((utc(end) - utc(start)) / 86_400_000);
+}
 /** what one open risk of each rating adds to its workstream's place in the risk-at-a-glance table */
 export const RISK_WEIGHT = { High: 9, Medium: 3, Low: 1 } as const;
 const weight = (g: { High: number; Medium: number; Low: number }) => g.High * RISK_WEIGHT.High + g.Medium * RISK_WEIGHT.Medium + g.Low * RISK_WEIGHT.Low;
