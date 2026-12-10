@@ -1,4 +1,4 @@
-import { realpathSync } from 'node:fs';
+import { lstatSync, readlinkSync, realpathSync } from 'node:fs';
 import path from 'node:path';
 import { expected } from '../domain/errors';
 
@@ -18,8 +18,35 @@ export function atOrInside(at: string, root: string): boolean {
   return relative !== '..' && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative);
 }
 
+/** #2156: Expand one alias so the next hop still names every folder the shared path depends on. */
+function expandCleanupAlias(absolute: string): string | undefined {
+  const root = path.parse(absolute).root;
+  const parts = absolute.slice(root.length).split(path.sep).filter(Boolean);
+  let parent = root;
+  for (const [index, part] of parts.entries()) {
+    const prefix = path.join(parent, part);
+    try {
+      if (lstatSync(prefix).isSymbolicLink()) {
+        return path.resolve(parent, readlinkSync(prefix), ...parts.slice(index + 1));
+      }
+    } catch (error) {
+      expected(error, 'ENOENT');
+      return undefined;
+    }
+    parent = prefix;
+  }
+  return undefined;
+}
+
 export function cleanupPaths(at: string): string[] {
-  return [path.resolve(at), cleanupPath(at)];
+  const physical = cleanupPath(at);
+  const spellings = new Set<string>();
+  for (let hop: string | undefined = path.resolve(at); hop !== undefined && !spellings.has(hop);) {
+    spellings.add(hop);
+    hop = expandCleanupAlias(hop);
+  }
+  spellings.add(physical);
+  return [...spellings];
 }
 
 /** #2156: A recursive removal affects both its root and all descendants. */

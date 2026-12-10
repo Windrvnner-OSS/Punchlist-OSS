@@ -1,4 +1,5 @@
 // An error ignored on purpose is kept in the failure log, so a person can read what it said.
+import fs from 'node:fs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 const debug = vi.hoisted(() => ({ failureLog: true }));
 
@@ -8,6 +9,7 @@ vi.mock('../../src/control', async (original) => {
 });
 
 import { errorNotesTo } from '../../src/backend/errorNotesToLog';
+import { sweepAtStart } from '../../src/backend/startSweep';
 import { ok } from '../../src/domain/result';
 import { installErrorNotes, noted } from '../../src/ports/errorNotes';
 import type { FailureLine, FailureLog } from '../../src/ports';
@@ -29,11 +31,15 @@ describe('errorNotesTo', () => {
   });
 
   it('throws why a note could not be kept, so noted says so on stderr', () => {
+    const failure = {
+      kind: 'failed', message: 'Could not append the failure log', cause: 'ENOSPC: disk full',
+    } as const;
     const log: FailureLog = {
-      record: () => ({ ok: false, error: { kind: 'failed', message: 'disk full' } }),
+      record: () => ({ ok: false, error: failure }),
       read: () => [],
     };
-    expect(() => errorNotesTo(log, () => 'now')({ what: 'tidying', text: 'boom' })).toThrow('disk full');
+    const keep = errorNotesTo(log, () => 'now');
+    expect(() => keep({ what: 'tidying', text: 'boom' })).toThrow(expect.objectContaining({ cause: failure }));
   });
 
   it('writes the note to stderr when the failure log is switched off', () => {
@@ -59,4 +65,30 @@ describe('errorNotesTo', () => {
     const closed = Object.assign(new Error('write EPIPE'), { code: 'EPIPE' });
     expect(() => process.stderr.emit('error', closed)).not.toThrow();
   });
+});
+
+it('keeps the startup sweep failure when model failure logging is off', async () => {
+  debug.failureLog = false;
+  const where = fs.realpathSync.native(process.cwd());
+  const error = new Error('Cannot inspect leftovers', { cause: new Error('EIO: read failed') });
+  const readdir = vi.spyOn(fs.promises, 'readdir').mockRejectedValueOnce(error).mockResolvedValue([]);
+  const lines: FailureLine[] = [];
+  try {
+    await sweepAtStart({
+      localPath: where, workPath: where, sharedPath: `${where}.team`,
+      failures: {
+        record: (line) => {
+          lines.push(line);
+          return ok(undefined);
+        },
+        read: () => lines,
+      },
+      clock: () => 'now', stop: new AbortController().signal,
+    });
+    expect(lines).toEqual([
+      { at: 'now', what: 'sweep leftovers', id: where, cause: 'Cannot inspect leftovers: EIO: read failed' },
+    ]);
+  } finally {
+    readdir.mockRestore();
+  }
 });

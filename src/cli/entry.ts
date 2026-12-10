@@ -1,14 +1,27 @@
-import { fail, errorChainText, type Failure } from '../domain/result';
+import { singleLineDisplayText } from '../domain/displayText';
+import { fail, errorChainText, errorChainTextWithModel, type Failure } from '../domain/result';
 import { EXIT, render } from './output';
 import { wantsJson } from './report';
 import type { Terminal } from './terminal';
 
+/** Preserve line breaks and tabs while neutralizing other terminal controls (Decision: No error is thrown away). */
+function displayDiagnostic(message: string): string {
+  return message.split(/(\r?\n|[\t\u2028\u2029])/).map((part, index) =>
+    index % 2 === 0 ? singleLineDisplayText(part) : part,
+  ).join('');
+}
+
 /** An exception nobody expected: one error with the real message and its causes, never a stack on the terminal. */
 function reportUnexpected(terminal: Terminal, argv: string[], error: unknown): number {
-  const failure: Failure = { kind: 'failed', message: `Unexpected error: ${errorChainText(error)}` };
-  const json = wantsJson(argv);
-  const { text, code } = render('', null, fail(failure), json ? 'json' : 'text');
-  (json ? terminal.out : terminal.err).write(`${text}\n`);
+  const failure: Failure = { kind: 'failed', message: `Unexpected error: ${errorChainTextWithModel(error)}` };
+  if (wantsJson(argv)) {
+    const { text, code } = render('', null, fail(failure), 'json');
+    terminal.out.write(`${text}\n`);
+    return code;
+  }
+  // Let the renderer supply the separator, remediation and exit code without flattening the diagnostic.
+  const { text, code } = render('', null, fail({ ...failure, message: '' }), 'text');
+  terminal.err.write(`${displayDiagnostic(failure.message)}${text}\n`);
   return code;
 }
 

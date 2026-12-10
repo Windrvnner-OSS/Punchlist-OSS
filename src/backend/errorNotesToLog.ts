@@ -1,3 +1,4 @@
+import { chained } from '../domain/errors';
 import { control } from '../control';
 import type { FailureLog } from '../ports';
 import { toStderr, type ErrorNote } from '../ports/errorNotes';
@@ -14,6 +15,6 @@ export function errorNotesTo(log: FailureLog, now: () => string = () => new Date
       return;
     }
     const kept = log.record({ at: now(), what, id: 'ignored', cause: text });
-    if (!kept.ok) throw new Error(kept.error.message);
+    if (!kept.ok) throw chained(kept.error.message, kept.error);
   };
 }

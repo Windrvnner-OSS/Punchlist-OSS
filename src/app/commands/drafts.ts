@@ -28,7 +28,7 @@ function logDraftFailure(services: Services, questionId: string, cause: string):
   const kept = recordFailure(services.failures, { at: services.clock.now(), what: 'draft', id: questionId, cause });
   if (kept.ok) return '';
   noted(kept.error, 'writing the draft failure log');
-  return ` (the failure log could not be written: ${kept.error.message})`;
+  return ` (the failure log could not be written: ${failureText(kept.error)})`;
 }
 
 /**

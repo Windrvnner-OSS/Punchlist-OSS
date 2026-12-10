@@ -94,15 +94,28 @@ export const notFound = (message: string, recordId?: string): Failure => ({ kind
 export const failureText = (error: { message: string; cause?: string }) =>
   (error.cause ? `${error.message} (${error.cause})` : error.message);
 
-/** an object's fields as JSON, or undefined when it has none to show */
-function jsonOf(value: object): string | undefined {
+/** Only active ancestors are cycles; a sibling can refer to the same object and still show its fields. */
+function diagnosticReplacer() {
+  const ancestors: object[] = [];
+  return function (this: object, _key: string, entry: unknown): unknown {
+    if (typeof entry === 'bigint') return entry.toString();
+    if (typeof entry !== 'object' || entry === null) return entry;
+    while (ancestors.length > 0 && ancestors.at(-1) !== this) ancestors.pop();
+    if (ancestors.includes(entry)) return '[Circular]';
+    ancestors.push(entry);
+    return entry;
+  };
+}
+
+/** An object's fields as JSON, or undefined when it has none to show. */
+function jsonOf(value: object, replacer?: ReturnType<typeof diagnosticReplacer>): string | undefined {
   try {
-    const json = JSON.stringify(value);
+    const json = JSON.stringify(value, replacer);
     return json === '{}' ? undefined : json;
   } catch (error) {
-    // a value that cannot be written as JSON (a cycle, a BigInt) throws a TypeError, and is named by its type instead
+    // Retry cycles and bigints with a diagnostic replacer. Keep the text fallback for other TypeErrors.
     expected(error, TypeError);
-    return undefined;
+    return replacer ? undefined : jsonOf(value, diagnosticReplacer());
   }
 }
 
@@ -121,25 +134,44 @@ export const errorText = (error: unknown): string => {
   }
 };
 
-/** An error's words, then the words of each error it names as its cause (Decision: No error is thrown away). */
-export function errorChainText(error: unknown): string {
-  const words = [errorText(error)];
+function* errorChain(error: unknown): Generator<unknown> {
   const seen = new Set<unknown>([error]);
+  yield error;
   let inner = (error as { cause?: unknown } | null)?.cause;
   while (inner !== undefined && !seen.has(inner)) {
     seen.add(inner);
-    const text = errorText(inner);
-    if (text !== words.at(-1)) words.push(text);
+    yield inner;
     inner = (inner as { cause?: unknown } | null)?.cause;
   }
-  return words.join(': ');
 }
 
-/** What the service said, with the provider and model id of the call when the error was tagged with them. */
+function modelTag(error: unknown): string | undefined {
+  const tagged = error as { provider?: unknown; model?: unknown } | null;
+  const provider = typeof tagged?.provider === 'string' ? tagged.provider : undefined;
+  const model = typeof tagged?.model === 'string' ? tagged.model : undefined;
+  return provider !== undefined && model !== undefined ? `${provider} (${model})` : provider ?? model;
+}
+
+function formatErrorChain(error: unknown, includeModel: boolean): string {
+  const words: string[] = [];
+  let tag: string | undefined;
+  for (const entry of errorChain(error)) {
+    const text = errorText(entry);
+    if (text !== words.at(-1)) words.push(text);
+    if (includeModel) tag ??= modelTag(entry);
+  }
+  const text = words.join(': ');
+  return tag === undefined ? text : `${tag}: ${text}`;
+}
+
+/** An error's words, then the words of each error it names as its cause (Decision: No error is thrown away). */
+export function errorChainText(error: unknown): string {
+  return formatErrorChain(error, false);
+}
+
+/** What the service said, prefixed with the provider and/or model id from the first tagged error. */
 export function errorChainTextWithModel(error: unknown): string {
-  const text = errorChainText(error);
-  const tagged = error as { provider?: string; model?: string } | null;
-  return tagged?.provider ? `${tagged.provider} (${tagged.model}): ${text}` : text;
+  return formatErrorChain(error, true);
 }
 
 /** Keep a failed read on the exception path of a workflow that already handles throws. */
@@ -161,7 +193,7 @@ export const failedAs = (
   what: string,
   error: unknown,
 ) =>
-  fail({ kind, message: `${what}: ${errorChainText(error)}` });
+  fail({ kind, message: `${what}: ${errorChainTextWithModel(error)}` });
 
 /** A thrown error as a failed result that says what was being done, then the error's own text (#1643). */
 export const failedWith = (what: string, error: unknown) => failedAs('failed', what, error);
@@ -172,7 +204,7 @@ export const failedWith = (what: string, error: unknown) => failedAs('failed', w
  */
 export async function settled<T>(
   call: () => Promise<Result<T>>,
-  onThrow = (error: unknown): Result<T> => fail({ kind: 'failed', message: errorText(error) }),
+  onThrow = (error: unknown): Result<T> => fail({ kind: 'failed', message: errorChainTextWithModel(error) }),
 ): Promise<Result<T>> {
   try {
     return await call();

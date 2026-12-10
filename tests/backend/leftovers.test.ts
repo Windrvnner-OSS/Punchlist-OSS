@@ -136,6 +136,23 @@ describe('sweeping what a run that ended left behind', () => {
     expect(fs.readFileSync(journal, 'utf8')).toBe('data');
   });
 
+  it.each(['prefix', 'target'])('keeps an ancestor introduced by a directory alias %s', async (kind) => {
+    const staging = `punchlist-staging-${DEAD}-abc123`;
+    const scratch = here('scratch');
+    fs.mkdirSync(path.join(scratch, staging), { recursive: true });
+    put('real-team/changes-team.jsonl');
+    fs.symlinkSync(scratch, here('alias'), 'junction');
+    fs.symlinkSync(here('real-team'), path.join(scratch, staging, 'team'), 'junction');
+    const throughPrefix = here(`alias/${staging}/team`);
+    const throughTarget = here('configured');
+    fs.symlinkSync(path.join(scratch, staging, 'team'), throughTarget, 'junction');
+    const shared = kind === 'prefix' ? throughPrefix : throughTarget;
+    put(`scratch/${left('local.json')}`);
+
+    expect.soft(await sweepLeftovers(here('alias'), { alive, skip: [shared] })).toBe(1);
+    expect(fs.readFileSync(path.join(shared, 'changes-team.jsonl'), 'utf8')).toBe('data');
+  });
+
   it('protects a shared folder whose alias changes during a sweep', async () => {
     const staging = `temp/punchlist-staging-${DEAD}-abc123`;
     const journal = put(`${staging}/team/changes-team.jsonl`);

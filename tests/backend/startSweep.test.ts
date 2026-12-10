@@ -118,15 +118,21 @@ describe('starting the backend', () => {
 
   it('writes down a leftover it cannot remove, with the real error, and still starts', async () => {
     const stuck = put(gone(home('local', 'index.json')));
+    const cause = Object.assign(new Error('EBUSY: resource busy or locked'), {
+      provider: 'test-provider', model: 'test-model',
+    });
+    const failure = new Error('Removing the working file', { cause });
     const real = fs.promises.rm;
     vi.spyOn(fs.promises, 'rm').mockImplementation((async (file: fs.PathLike, options?: fs.RmOptions) => {
-      if (String(file) === stuck) throw Object.assign(new Error('EBUSY: resource busy or locked'), { code: 'EBUSY' });
+      if (String(file) === stuck) throw failure;
       return real(file, options);
     }) as typeof fs.promises.rm);
     const backend = start();
     try {
       const causes = () => backend.failures.read().map((line) => line.cause).join('\n');
-      await vi.waitFor(() => expect(causes()).toContain('EBUSY: resource busy or locked'));
+      await vi.waitFor(() => expect(causes()).toContain(
+        'test-provider (test-model): Removing the working file: EBUSY: resource busy or locked',
+      ));
       expect(fs.existsSync(stuck)).toBe(true);
     } finally {
       await backend.close();
