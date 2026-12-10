@@ -108,7 +108,7 @@ function omitDiagnosticField(root: object, owner: object, key: string, entry: un
   if (key === 'reason') return owner instanceof Error || typeof (owner as { reply?: unknown }).reply === 'string';
   if (key === 'cause') return owner === root;
   if (key !== 'reply' && key !== 'stack') return false;
-  return owner === root || owner instanceof Error || typeof entry === 'string';
+  return owner instanceof Error || typeof entry === 'string';
 }
 
 /** Only active ancestors are cycles; a sibling can refer to the same object and still show its fields. */
