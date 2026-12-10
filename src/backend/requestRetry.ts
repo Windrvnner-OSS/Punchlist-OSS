@@ -76,7 +76,7 @@ export const unreadBody = (error: unknown): string => `(the reply could not be r
 
 type RequestFailure = { name?: unknown; code?: unknown; cause?: unknown };
 
-/** Fetch and the SDK can each wrap the underlying transport error. */
+/** Fetch and SDK wrappers can stack. A non-object cause ends transport matching and has no code. */
 function failureChainMatches(error: unknown, matches: (failure: RequestFailure) => boolean): boolean {
   const seen = new Set<object>();
   while (typeof error === 'object' && error !== null && !seen.has(error)) {
@@ -104,10 +104,12 @@ export function retryDroppedRequest(error: unknown, method: string, inference = 
     code === 'ECONNRESET' || code === 'EPIPE' || code === 'UND_ERR_SOCKET')) {
     return true;
   }
-  const failure = error as RequestFailure | null | undefined;
-  const code = (failure?.cause as RequestFailure | null | undefined)?.code ?? failure?.code;
-  return /^(ECONNREFUSED|ENOTFOUND|EAI_AGAIN|EHOSTUNREACH|ENETUNREACH|UND_ERR_CONNECT_TIMEOUT)$/.test(String(code));
+  return failureChainMatches(error, ({ code }) => typeof code === 'string' && connectCodes.has(code));
 }
+
+const connectCodes = new Set([
+  'ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN', 'EHOSTUNREACH', 'ENETUNREACH', 'UND_ERR_CONNECT_TIMEOUT',
+]);
 
 export type RetryAttempt<T> =
   | { kind: 'done'; value: T }

@@ -286,7 +286,9 @@ describe('findings', () => {
     await repo.sync();
     await vi.waitFor(() => expect(store.get().findings[finding.id].title).toBe(title));
     const undone = await store.undo(cleared.value.opId);
-    expect(undone.ok ? '' : undone.error.message).toMatch(/changed since/i);
+    expect(undone.ok ? '' : undone.error.message).toBe(
+      `Not undone: “Review” still stands because “${title}” changed since.`,
+    );
     expect(store.get().findings[finding.id]).toMatchObject({ title, reviewed: null });
   });
 

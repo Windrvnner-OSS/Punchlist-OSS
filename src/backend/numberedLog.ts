@@ -10,6 +10,13 @@ export type NumberedFolder = Pick<Folder, 'append' | 'read' | 'list' | 'size'>
 // `unreadable` is why the file could not be read; the other files are still returned.
 export interface NumberedText { name: string; text: string; where: string; unreadable?: string }
 
+/** Count physical lines before skipping empty framing. Whitespace in damaged records stays as written. */
+export function* numberedLines(text: string): IterableIterator<{ raw: string; line: number }> {
+  for (const [index, raw] of text.split('\n').entries()) {
+    if (raw !== '') yield { raw, line: index + 1 };
+  }
+}
+
 /** Where a line goes, and what to do once it has been added. */
 interface Placement { target: string; afterAdding?: () => void }
 

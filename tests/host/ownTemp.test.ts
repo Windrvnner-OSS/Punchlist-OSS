@@ -2,8 +2,11 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { processTimeout } from '../deadlines';
 import { useOwnTempFolder } from '../../src/host/ownTemp';
+
+vi.setConfig({ testTimeout: processTimeout, hookTimeout: processTimeout });
 
 const saved = { TMPDIR: process.env.TMPDIR, TMP: process.env.TMP, TEMP: process.env.TEMP };
 const roots: string[] = [];
@@ -13,7 +16,7 @@ afterEach(() => {
     else process.env[name] = value;
   }
   for (const dir of roots.splice(0)) fs.rmSync(dir, { recursive: true, force: true });
-});
+}, processTimeout);
 
 describe('the program\'s own temporary folder', () => {
   it('is made, private to its owner, and is what the system temp folder then is', () => {
