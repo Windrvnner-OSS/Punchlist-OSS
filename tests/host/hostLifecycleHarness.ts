@@ -99,6 +99,11 @@ const fixtureImports = `
 
 function instrumentRequests(source: string) {
   source = replace(source, 'assertControl();', 'assertControl(); fixture = await setup();');
+  const request = "void stop.request(socket, frame).catch((error) => "
+    + "endPeer(socket, error, 'answering a stop request'));";
+  source = replace(source, request, `${request}
+    if (stop.holds(socket)) fixture.control.send('stop registered', frame.id);
+  `);
   source = replace(source, 'await writeFrame(socket, { kind:', `
     if (fixture.holdPublic) {
       fixture.holdPublic = false;

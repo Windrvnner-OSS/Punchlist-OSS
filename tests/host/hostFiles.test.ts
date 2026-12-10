@@ -237,7 +237,9 @@ test('a 450 MiB file stages over the socket and attaches with the exact bytes', 
   try {
     // A valid PDF followed by padding after its end marker, so the attach reads it as a real document.
     const pdf = readFileSync('tests/fixtures/data-room-away/e2e/Legal A/Agreement 0.pdf');
-    const bytes = Buffer.concat([pdf, Buffer.alloc(450 * 1024 * 1024, 0x5a)]);
+    const bytes = Buffer.allocUnsafe(pdf.length + 450 * 1024 * 1024);
+    pdf.copy(bytes);
+    bytes.fill(0x5a, pdf.length);
     // Distinct boundary bytes distinguish reordered chunks from an exact copy.
     for (let index = pdf.length, mark = 0; index + 4 <= bytes.length; index += 1024 * 1024, mark += 1) {
       bytes.writeUInt32BE(mark, index);
@@ -258,4 +260,4 @@ test('a 450 MiB file stages over the socket and attaches with the exact bytes', 
     await outside.close();
     await host.close();
   }
-}, 300_000);
+}, processTimeout);

@@ -23,14 +23,23 @@ it('ends a process that answers SIGTERM, without waiting out the bound', async (
 
 // Windows ends the process at SIGTERM without running a handler (Node docs), so there it ends at once.
 it('kills a process that ignores SIGTERM once the bound passes', async () => {
-  const child = spawn('node', ['-e', "process.on('SIGTERM', () => undefined); setInterval(() => undefined, 1000)"],
-    { stdio: 'ignore' });
+  const script = "process.on('SIGTERM', () => {}); process.on('disconnect', () => {}); process.send('ready');";
+  const child = spawn(process.execPath, ['-e', script], { stdio: ['ignore', 'ignore', 'ignore', 'ipc'] });
   const exited = once(child, 'exit');
-  await new Promise((resolve) => setTimeout(resolve, 500));
-  await endProcess(child.pid as number, 1_000);
-  const [, signal] = await exited;
-  if (process.platform !== 'win32') expect(signal).toBe('SIGKILL');
-  expect(alive(child.pid as number)).toBe(false);
+  try {
+    const [ready] = await once(child, 'message');
+    expect(ready).toBe('ready');
+    const pid = child.pid!;
+    expect(alive(pid)).toBe(true);
+    await endProcess(pid, 1_000);
+    const [code, signal] = await exited;
+    if (process.platform === 'win32') expect(code ?? signal).not.toBeNull();
+    else expect([code, signal]).toEqual([null, 'SIGKILL']);
+    expect(alive(pid)).toBe(false);
+  } finally {
+    if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL');
+    await exited;
+  }
 }, 30_000);
 
 it('returns at once for a process that is already gone', async () => {

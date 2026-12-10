@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { fork, type ChildProcess } from 'node:child_process';
 import { on, once } from 'node:events';
+import { PassThrough } from 'node:stream';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -272,6 +273,47 @@ it('preserves the startup error if closing the listener also fails', async () =>
     listen.mockRestore();
   }
 }, processTimeout);
+
+it('the default accept handler closes its peer without closing the owner', async () => {
+  const install = resolveInstall({ appData: temporaryProfile(), env: {} });
+  const tracked = new Set<PassThrough>();
+  const close = vi.fn(async () => {});
+  const listen = vi.spyOn(localSocket, 'listenLocal');
+  let deliver: ((peer: PassThrough) => void) | undefined;
+  listen.mockImplementation(async (_endpoint, accept) => {
+    deliver = (peer) => {
+      tracked.add(peer);
+      peer.once('close', () => tracked.delete(peer));
+      accept(peer);
+    };
+    return { close };
+  });
+  const peer = new PassThrough();
+  const control = new PassThrough();
+  try {
+    const { owner } = await startOwned(install, () => 'ready');
+    const disconnected = once(peer, 'close');
+    deliver!(peer);
+    expect(peer.destroyed).toBe(true);
+    await disconnected;
+    expect(tracked.size).toBe(0);
+    expect(close).not.toHaveBeenCalled();
+
+    const accept = vi.fn();
+    const held = await startOwned(install, () => 'ready', accept);
+    deliver!(control);
+    expect(accept).toHaveBeenCalledExactlyOnceWith(control);
+    expect(control.destroyed).toBe(false);
+    expect(tracked).toEqual(new Set([control]));
+    expect(close).not.toHaveBeenCalled();
+    await held.owner.close();
+    await owner.close();
+  } finally {
+    peer.destroy();
+    control.destroy();
+    listen.mockRestore();
+  }
+});
 
 it('startOwned destroys peers by default', async () => {
   const install = resolveInstall({ appData: temporaryProfile(), env: {} });

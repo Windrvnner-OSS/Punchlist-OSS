@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { execFile, spawn } from 'node:child_process';
-import { closeSync, existsSync, mkdirSync, openSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { closeSync, existsSync, mkdirSync, openSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import { afterAll, beforeAll, expect, test } from 'vitest';
@@ -245,14 +245,33 @@ test.skipIf(process.platform === 'win32')('Ctrl-C says Interrupted and exits 130
   const appData = mkdtempSync(path.resolve('out/cli-interrupt-'));
   try {
     const home = path.join(appData, 'Punchlist');
-    const child = spawnProgram(home, ['pipe', 'pipe', 'pipe'], 'login');
+    const terminal = path.join(appData, 'terminal.cjs');
+    writeFileSync(terminal, 'process.stdin.isTTY = process.stderr.isTTY = true; process.stdin.setRawMode = () => {};');
+    const file = path.join(program!, 'punchlist.mjs');
+    const child = spawn(process.execPath, ['-r', terminal, file, 'login'], {
+      env: { ...process.env, PUNCHLIST_HOME: home }, stdio: ['pipe', 'pipe', 'pipe'],
+    });
+    // The preloaded terminal makes the real login prompt visible even with piped stdio.
     const done = exited(child);
-    // the key is never typed, so the program is waiting on stdin or still reaching its host
-    await new Promise((resolve) => setTimeout(resolve, 1500));
-    child.kill('SIGINT');
-    const result = await done;
-    expect(result.stderr).toContain('Interrupted.');
-    expect(result.code).toBe(130);
+    let seen = '';
+    const prompt = 'API key: ';
+    const waiting = new Promise<boolean>((resolve) => {
+      child.stderr?.on('data', (chunk) => {
+        seen += String(chunk);
+        if (seen.includes(prompt)) resolve(true);
+      });
+      void done.then(() => resolve(false));
+    });
+    try {
+      expect(await waiting).toBe(true);
+      child.kill('SIGINT');
+      const result = await done;
+      expect(result.stderr).toContain('Interrupted.');
+      expect(result.code).toBe(130);
+    } finally {
+      if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL');
+      await done;
+    }
   } finally {
     await stopHostsStartedIn(appData);
     rmSync(appData, { recursive: true, force: true });

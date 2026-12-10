@@ -46,7 +46,7 @@ interface Scenario {
   brokenBodies?: number;
   emptyReplies?: number;
   omitRotation?: boolean;
-  hangRefresh?: boolean;
+  onRefresh?: (number: number, signal: AbortSignal) => void | Promise<void>;
 }
 
 function approvalCallback(link: URL) {
@@ -94,7 +94,7 @@ function setup(scenario: Scenario = {}) {
       expect(challenge).toBe(link.searchParams.get('code_challenge'));
     } else {
       expect(body.get('refresh_token')).toBe(latestRefresh);
-      if (scenario.hangRefresh) await once(init!.signal!, 'abort');
+      await scenario.onRefresh?.(grants.length - 1, init!.signal!);
       if (grants.length === 2) await refreshGate;
       if (serverErrorsLeft > 0 && grants.length === 2) {
         serverErrorsLeft--;
@@ -365,23 +365,48 @@ it('keeps the refresh token when a renewal returns none', async () => {
 
 it('bounds a hung refresh without waiting for the browser deadline', async () => {
   const browser = new AbortController();
-  const timeout = AbortSignal.timeout.bind(AbortSignal);
-  vi.spyOn(AbortSignal, 'timeout').mockImplementation((ms) => timeout(ms === control.timings.modelWait ? 1 : ms));
-  const { signin, start, grants } = setup({ hangRefresh: true, deadline: () => browser.signal });
+  const modelDeadline = new AbortController();
+  const first = deferred<AbortSignal>();
+  const retry = deferred<void>();
+  const { signin, start, grants } = setup({
+    deadline: () => browser.signal,
+    async onRefresh(number, signal) {
+      if (number === 1) {
+        const aborted = once(signal, 'abort');
+        first.resolve(signal);
+        await aborted;
+        signal.throwIfAborted();
+      } else {
+        retry.resolve();
+      }
+    },
+  });
   expect((await signin.complete!((await start()).href)).ok).toBe(true);
-  const finished = deferred<void>();
-  const login = signin.signIn().finally(() => finished.resolve());
+  const timeout = AbortSignal.timeout.bind(AbortSignal);
+  let deadlines = 0;
+  vi.spyOn(AbortSignal, 'timeout').mockImplementation((ms) => {
+    if (ms === control.timings.modelWait && ++deadlines === 1) return modelDeadline.signal;
+    return timeout(ms);
+  });
+  const login = signin.signIn();
   try {
-    await expect.poll(() => grants).toEqual(['authorization_code', 'refresh_token']);
-    let settled = false;
-    void finished.promise.then(() => { settled = true; });
-    await expect.poll(() => settled, { timeout: 300 }).toBe(true);
-    expect((await login).ok).toBe(false);
+    const entered = await Promise.race([first.promise, login]);
+    expect(entered).toBeInstanceOf(AbortSignal);
+    expect(grants).toEqual(['authorization_code', 'refresh_token']);
+    expect(deadlines).toBe(1);
+    const reason = new DOMException('Controlled model deadline', 'TimeoutError');
+    modelDeadline.abort(reason);
+    expect((entered as AbortSignal).reason).toBe(reason);
+    expect(await login).toMatchObject({ ok: false, error: { kind: 'failed' } });
     expect(browser.signal.aborted).toBe(false);
-    // A renewal that outlasts its deadline is tried again after the retry wait, without a new approval.
-    await expect.poll(() => grants.filter((grant) => grant === 'refresh_token').length).toBeGreaterThan(1);
+    await retry.promise;
+    expect(grants).toEqual(['authorization_code', 'refresh_token', 'refresh_token']);
+    expect(deadlines).toBe(2);
+    expect(browser.signal.aborted).toBe(false);
   } finally {
+    modelDeadline.abort();
     browser.abort();
     await login;
+    signin.close();
   }
 });

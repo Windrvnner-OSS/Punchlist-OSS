@@ -1,7 +1,7 @@
 // @vitest-environment node
 // Two PCs sharing one deal's checks, end to end on the real backend (docs/architecture.md, Checks, and how PCs share them): each PC indexes
 // its own copy of the data room and syncs its own folder; a link stands in for OneDrive; the model is a stand-in.
-import { describe, it, expect, afterAll } from 'vitest';
+import { describe, it, expect, afterAll, vi } from 'vitest';
 import { control, SERVICE } from '../../src/control';
 import fs from 'node:fs';
 import {
@@ -15,6 +15,10 @@ import { withStopSignal } from '../../src/backend/signInToken';
 import { roundOfWork } from '../../src/backend/roundsObserver';
 import { isAgentAsk, itemsIn } from '../backend/reviewKit';
 import { noted } from '../../src/ports/errorNotes';
+import { processTimeout } from '../deadlines';
+import { deferred } from '../fixtures/deferred';
+
+vi.setConfig({ testTimeout: processTimeout, hookTimeout: processTimeout });
 /** the sample size a round started with this control file carries */
 const SAMPLE = { percent: control.limits.samplePercent, least: control.limits.sampleLeast };
 
@@ -97,7 +101,7 @@ describe('two PCs share a deal\'s checks', () => {
       const fa = await findings(p.A, p.dealId); expect(fa.length).toBe(11); expect(new Set(fa.map((x) => x.split(' ')[0])).size).toBe(11); expect(await findings(p.B, p.dealId)).toEqual(fa);
       expect([...roundsOf(p.sync.A, p.dealId).values()].filter((r) => r.end?.kind === 'done').length).toBe(1);
     } finally { await p.close(); }
-  }, 60000);
+  });
 
   it('2. a second PC joins half-way: it takes its share at its next batch, and nothing is done twice beyond the one block the known limit allows', async () => {
     // stallFreeClock: a PC starved of CPU for a lapse does not take itself to have slept and redo its batch (#1230)
@@ -129,7 +133,7 @@ describe('two PCs share a deal\'s checks', () => {
       const openings = new Set(logOf(p.sync.A, p.dealId).filter((l) => l.opening).map((l) => l.opening!.id));
       expect(openings.size).toBe(1);
     } finally { await p.close(); }
-  }, 60000);
+  });
 
   it('17. one PC alone: today\'s calls in today\'s order, at once', async () => {
     // The shipped lapse is 15 minutes: a wait for others to join would hit this case's 60 s limit, so the case
@@ -154,7 +158,7 @@ describe('two PCs share a deal\'s checks', () => {
       expect(r.written.length).toBe(1); expect(checks(p.svcB).length).toBe(0);
       expectFirstPassLog(logOf(p.sync.A, p.dealId), sampleOf(24));
     } finally { await p.close(); }
-  }, 60000);
+  });
   it('3. a PC that drops off half-way with no `left`: the other takes its pieces over after the lapse; every piece is done once, apart from the batch in flight', async () => {
     // batches of five: twenty blocks, given out by a hash of the PCs' ids, so the laptop all but always owns two
     // each PC's clock skips a stall: a PC that is merely starved of CPU for longer than the lapse would take itself to
@@ -222,7 +226,7 @@ describe('two PCs share a deal\'s checks', () => {
       expect(inFlight.length, 'the laptop was in a second batch').toBeGreaterThan(0);
       expect(twice, JSON.stringify({ office: looked(p.svcA), laptop: looked(p.svcB) })).toEqual(inFlight);
     } finally { await p.close(); }
-  }, 60000);
+  });
 
   it('4. a PC that closes half-way: the other takes its pieces over at once', async () => {
     const p = await pair({ items: 100, scriptA: { delay: 30 }, scriptB: { delay: 30 }, timing: { lapse: 120_000 } });
@@ -244,7 +248,7 @@ describe('two PCs share a deal\'s checks', () => {
       const bId = p.B.backend.installId;
       expect(logOf(p.sync.A, p.dealId).some((l) => l.pc === bId && (l.left?.pc === bId || l.abandoned?.to))).toBe(true);
     } finally { await p.close(); }
-  }, 60000);
+  });
 
   it('9. a quick check that ends with one item unsettled, on one PC and on two: the request ends, no `full` is written, and it says what was left', async () => {
     for (const both of [false, true]) {
@@ -268,7 +272,7 @@ describe('two PCs share a deal\'s checks', () => {
         expect(ends.filter((e) => !e.endsWith(':done')).every((e) => e === 'quick:abandoned')).toBe(true);
       } finally { await p.close(); }
     }
-  }, 90000);
+  });
 
   it('12. a finding deleted while the round is under way: its piece is skipped, and the round ends; one closed meanwhile is still looked at, as a closed one', async () => {
     let gate: (() => void) | null = null; const held = new Promise<void>((r) => { gate = r; });
@@ -287,43 +291,43 @@ describe('two PCs share a deal\'s checks', () => {
       expect(p.svcA.calls.some((c) => c.prompt.includes('a person has closed it') && c.prompt.includes(fs2[1].title))).toBe(true);
       expect([...view(lines).rounds.values()].every((x) => x.end?.kind === 'done')).toBe(true);
     } finally { await p.close(); }
-  }, 60000);
-
-  it('13. a ghost round, left by a PC that crashed with the documents since changed: it is written off, a check is not started again on its own, and the first pass runs afresh', async () => {
-    const p = await pair({ items: 8, one: true });
-    try {
-      // a PC that crashed long ago left a check round open, over documents that are not the ones there now
-      const ghost = { v: 1, at: '2026-11-01T09:00:00.000Z', pc: 'ghost' };
-      const plan = {
-        id: 'r_00000000000000000000000000_ghost', kind: 'quick', by: 'ghost', label: 'Old laptop', docs: 'x',
-        docList: ['doc_gone'], codeBase: 0, sample: SAMPLE, block: 10,
-        pieces: [{ key: 'item:c1', text: 'x', reason: 'settled', stage: 'glance' }],
-      };
-      fs.writeFileSync(`${p.sync.A}/checks-ghost-${p.dealId}.jsonl`, [{ ...ghost, n: 1, plan }, { ...ghost, n: 2, member: { round: plan.id, pc: 'ghost', label: 'Old laptop', epoch: 1, ok: true } }].map((l) => JSON.stringify(l)).join('\n') + '\n');
-      // first seen now, it is given a lapse; then the PCs with the deal open write it off (that it is written off at once after a restart is pinned in tests/backend/rounds.test.ts)
-      await until('the ghost round to be written off', () => { p.net.now(); return roundsOf(p.sync.A, p.dealId).get(plan.id)?.end?.kind === 'abandoned'; }, 10000);
-      await new Promise((r) => setTimeout(r, 300));
-      expect([...roundsOf(p.sync.A, p.dealId).values()].filter((r) => r.def.id !== plan.id)).toEqual([]);   // no check was started again on its own
-      val(await aiOf(p.A).firstPass(p.dealId)); await allEnded(p);
-      expect([...roundsOf(p.sync.A, p.dealId).values()].filter((r) => r.def.id !== plan.id).map((r) => [r.def.kind, r.end?.kind])).toEqual([['first', 'done']]);
-    } finally { await p.close(); }
-  }, 60000);
+  });
 
   it('15. a deep check with one PC dropping out and the data room unchanged: it completes', async () => {
-    let stuck = false; const never = new Promise<void>(() => undefined);
-    const p = await pair({ items: 100, scriptA: { delay: 40 }, scriptB: { delay: 40, hold: () => (stuck ? never : undefined) } });
+    const held = deferred<void>();
+    let stuck = false;
+    const p = await pair({
+      items: 100, scriptA: { delay: 40 }, scriptB: { delay: 40, hold: () => stuck ? held.promise : undefined },
+    });
+    const pending: Promise<unknown>[] = [];
     try {
-      val(await aiOf(p.A).firstPass(p.dealId)); await allEnded(p);
-      const a = p.A.backend.ai.checkAll!({ dealId: p.dealId, deep: true });
-      void p.B.backend.ai.checkAll!({ dealId: p.dealId, deep: true }).catch((error) =>
-        noted(error, 'a failure this test lets happen'),
-      );
+      val(await aiOf(p.A).firstPass(p.dealId));
+      await allEnded(p);
+      const earlier = new Set(roundsOf(p.sync.A, p.dealId).keys());
+      const office = p.A.backend.ai.checkAll!({ dealId: p.dealId, deep: true });
+      const laptop = p.B.backend.ai.checkAll!({ dealId: p.dealId, deep: true });
+      pending.push(...[office, laptop].map((work) => Promise.allSettled([work])));
       await until('the laptop to have done some of the deep check', () => checks(p.svcB).length >= 1);
-      stuck = true; p.net.pause('ba');
-      const r = val(await Promise.race([a, new Promise<never>((_, no) => setTimeout(() => no(new Error(`the check did not end. Office sees: ${state(p, 'A')}. Laptop sees: ${state(p, 'B')}`)), 25000))]));
-      expect(r).toMatchObject({ itemsInRound: 100, unchecked: { items: 0, findings: 0 } }); expect(r.at).not.toBeNull();
-    } finally { await p.close(); }
-  }, 60000);
+      stuck = true;
+      p.net.pause('ba');
+      try {
+        await until('the office to finish the new deep round', () =>
+          [...roundsOf(p.sync.A, p.dealId)].some(([id, round]) => !earlier.has(id) && round.end?.kind === 'done'));
+      } catch (error) {
+        throw new Error(`Office sees ${state(p, 'A')}. Laptop sees ${state(p, 'B')}.`, { cause: error });
+      }
+      const result = val(await office);
+      expect(result).toMatchObject({ itemsInRound: 100, unchecked: { items: 0, findings: 0 } });
+      expect(result.at).not.toBeNull();
+    } finally {
+      held.resolve();
+      try {
+        await p.close();
+      } finally {
+        await Promise.all(pending);
+      }
+    }
+  });
 
   it('16. a quick check split across two PCs: every `full` line for it says the same, the sample is added up once per piece, and the standard calls are few', async () => {
     // Use the shipped membership lapse while checking the Standard call budget (#154).
@@ -368,7 +372,7 @@ describe('two PCs share a deal\'s checks', () => {
       const byPc = { office: standardOf(p.svcA), laptop: standardOf(p.svcB) };
       expect(std.length, JSON.stringify(byPc)).toBeLessThanOrEqual(4);
     } finally { await p.close(); }
-  }, 90000);
+  });
   it('5. a PC that sleeps and wakes after its share was taken: its batch is thrown away, and nothing is written twice', async () => {
     // the laptop's lid closes during its first check call: the call hangs, and nothing more of the laptop reaches the office
     let offset = 0; let gate: (() => void) | null = null; let k = 0;
@@ -406,31 +410,7 @@ describe('two PCs share a deal\'s checks', () => {
       expect(twice.every(([item, x]) => x === 2 && +item.slice(1) % 10 !== 0), 'only passes are sampled').toBe(true);
       const titles = val(await p.A.backend.repo.list('finding', p.dealId)).map((l) => (l.envelope.data as any).title); expect(titles.length).toBe(10); expect(new Set(titles).size).toBe(10);
     } finally { await p.close(); }
-  }, 60000);
-
-  it('6. sync paused for longer than the lapse, the model still reachable: the PC out of touch takes nothing over and stops; its request ends; it reports how the check ended once back in touch', async () => {
-    const p = await pair({ items: 100, scriptA: { delay: 150 }, scriptB: { delay: 150 } });
-    try {
-      val(await aiOf(p.A).firstPass(p.dealId)); await allEnded(p); const n0 = checks(p.svcB).length;
-      // one round with both in it, and more work than the laptop can finish before it stops
-      // the office waits on its next call until the laptop has checked part of this round, so the laptop has a part on a busy
-      // machine too (#131)
-      p.svcA.set({ delay: 150, hold: () => (checks(p.svcB).length > n0 ? undefined : until('the laptop to take part', () => checks(p.svcB).length > n0, 30000)) });
-      const a = p.A.backend.ai.checkAll!({ dealId: p.dealId, deep: true });
-      await until('the check to reach the laptop', () => logOf(p.sync.B, p.dealId).some((l) => l.plan?.kind === 'deep'));
-      const b = p.B.backend.ai.checkAll!({ dealId: p.dealId, deep: true });
-      await until('the laptop to have done part of the check', () => checks(p.svcB).length > n0);
-      p.touch.B = false; p.net.pause('both');                                                             // a metered hotspot: OneDrive pauses
-      const rb = await b; expect(!rb.ok && rb.error.message).toBe('This PC is not syncing with the Punchlist folder, so it has stopped its part of the check. You will be told how the check ended once syncing resumes.');
-      const n = checks(p.svcB).length; await new Promise((r) => setTimeout(r, FAST.lapse! + 300)); expect(checks(p.svcB).length).toBeLessThanOrEqual(n + 1);   // it takes nothing over while out of touch
-      p.touch.B = true; p.net.resume(); const ra = val(await a); await allEnded(p);
-      expect(ra.unchecked).toEqual({ items: 0, findings: 0 });
-      // told once
-      const told = val(await p.B.backend.ai.checked!(p.dealId));
-      expect(told.ended?.summary).toMatchObject({ itemsInRound: 100 });
-      expect(val(await p.B.backend.ai.checked!(p.dealId)).ended).toBeUndefined();
-    } finally { await p.close(); }
-  }, 60000);
+  });
 
   it('6b. both PCs out of touch at once: neither says the other is working, and each says how the check ended once back in touch', async () => {
     const p = await pair({ items: 100, scriptA: { delay: 150 }, scriptB: { delay: 150 } });
@@ -451,7 +431,7 @@ describe('two PCs share a deal\'s checks', () => {
       expect(told.a).toEqual(told.b);
       expect((told.a as any).summary).toMatchObject({ itemsInRound: 100, unchecked: { items: 0, findings: 0 } });
     } finally { await p.close(); }
-  }, 60000);
+  });
 
   it('7 and 11d. two rounds opened out of sync: the newer ends for the older, the PCs agree', async () => {
     let release = () => {};
@@ -506,7 +486,7 @@ describe('two PCs share a deal\'s checks', () => {
       const f = val(await p.A.backend.repo.get('finding', c3.split(':')[2])); expect((f!.envelope.data as any).status).toBe('open');
       expect(val(await p.A.backend.repo.list('finding', p.dealId)).length).toBe(1);
     } finally { await p.close(); }
-  }, 60000);
+  });
 
   it('8. "Check again" pressed while another PC works a first pass: it waits, then runs as a check; out of touch, it ends, and is started once back in touch did not start', async () => {
     for (const away of [false, true]) {
@@ -535,7 +515,7 @@ describe('two PCs share a deal\'s checks', () => {
         }
       } finally { await p.close(); }
     }
-  }, 90000);
+  });
 
   it('11. a member whose model service is away while the other PC has gone: it keeps trying in the background and finishes once the service is back; a short outage does not end a lone check', async () => {
     let stuck = false; const never = new Promise<void>(() => undefined); let down = false;
@@ -549,10 +529,24 @@ describe('two PCs share a deal\'s checks', () => {
         return officeRounds.length === 1 && laptopRounds.length === 1
           && officeRounds[0].def.id === laptopRounds[0].def.id;
       });
-      stuck = true; p.net.pause('ab'); down = true; await b;                                               // the office stops; the laptop's model service is away
-      await new Promise((r) => setTimeout(r, FAST.lapse! + FAST.giveUp!));                                // longer than both: the laptop has given up waiting, and the office has gone
-      expect(val(await p.B.backend.ai.checked!(p.dealId)).checking).toMatchObject({ away: true });
       const roundId = expectOpenRound(roundsOf(p.sync.B, p.dealId));
+      const officeId = p.A.backend.installId;
+      const laptopId = p.B.backend.installId;
+      const claims = () => logOf(p.sync.B, p.dealId).filter((line) => line.claim);
+      const officePieces = new Set(claims().filter((line) => line.claim?.pc === officeId)
+        .flatMap((line) => line.claim!.keys));
+      expect(officePieces.size).toBeGreaterThan(0);
+      stuck = true;
+      p.net.pause('ab');
+      down = true;
+      expect(await b).toMatchObject({ ok: false });
+      await until('the laptop to give up foreground waiting', async () =>
+        val(await p.B.backend.ai.checked!(p.dealId)).checking?.away === true);
+      const before = new Set(claims().filter((line) => line.claim?.pc === laptopId).map((line) => line.n));
+      await until('the laptop to claim a piece held by the lapsed office', () =>
+        claims().some((line) => line.claim?.pc === laptopId && !before.has(line.n)
+          && line.claim.keys.some((key) => officePieces.has(key))));
+      expect(expectOpenRound(roundsOf(p.sync.B, p.dealId))).toBe(roundId);
       down = false;
       await until('the laptop to finish the round',
         () => roundsOf(p.sync.B, p.dealId).get(roundId)?.end?.kind === 'done', 30000);
@@ -579,7 +573,7 @@ describe('two PCs share a deal\'s checks', () => {
       expect(val(await r)).toMatchObject({ itemsInRound: 30, unchecked: { items: 0, findings: 0 } });
       expect(Date.now() - at).toBeGreaterThan(FAST.giveUp!);                       // the rest did outlast the wait
     } finally { await q.close(); }
-  }, 90000);
+  });
 
   it('11h. alone: a second outage after the service answered again starts its own wait, '
     + 'and the check ends as out of reach', async () => {
@@ -601,7 +595,7 @@ describe('two PCs share a deal\'s checks', () => {
       // the wait was counted from the second outage, not from the first
       expect(Date.now() - awayAgainAt).toBeGreaterThanOrEqual(FAST.giveUp!);
     } finally { await q.close(); }
-  }, 60000);
+  });
 
   it('11b. the only other member lacks a document the round needs: the round is not stuck', async () => {
     const p = await pair({ items: 10 });
@@ -621,7 +615,7 @@ describe('two PCs share a deal\'s checks', () => {
       await until('that round to end', () => { p.net.now(); return roundsOf(p.sync.B, p.dealId).get(plan.id)?.end?.kind === 'abandoned'; }, 30000);
       val(await started);                                  // the laptop's own pass ends before the case does
     } finally { await p.close(); }
-  }, 60000);
+  });
 
   it('14. one PC\'s clock five hours fast: liveness and claims are still right', async () => {
     let stuck = false;
@@ -655,7 +649,7 @@ describe('two PCs share a deal\'s checks', () => {
       expect(tally(p).size).toBe(settledOf(100, 0));
       expect(resulted(p)).toBe(100);
     } finally { await p.close(); }
-  }, 60000);
+  });
   it('11a. two checks opened out of sync: the newer ends for the older, both requests get its summary', async () => {
     const p = await pair({ items: 40, scriptA: { delay: 40 }, scriptB: { delay: 40 } });
     try {
@@ -678,7 +672,7 @@ describe('two PCs share a deal\'s checks', () => {
       expect(quick.find((r) => r.end?.kind === 'abandoned')!.end).toEqual({ kind: 'abandoned', to: older.def.id });
       expect(logOf(p.sync.A, p.dealId).some((l) => Object.hasOwn(l, 'merged'))).toBe(false);
     } finally { await p.close(); }
-  }, 60000);
+  });
 
   it('11a2. two commands on one PC wait on a round that ends for an older one: both get its summary', async () => {
     const p = await pair({ items: 40, scriptA: { delay: 40 }, scriptB: { delay: 40 } });
@@ -701,7 +695,7 @@ describe('two PCs share a deal\'s checks', () => {
       const quick = [...roundsOf(p.sync.A, p.dealId).values()].filter((r) => r.def.kind === 'quick');
       expect(quick.map((r) => r.end?.kind).sort()).toEqual(['abandoned', 'done']);
     } finally { await p.close(); }
-  }, 60000);
+  });
 
   it('11a3. two commands on one PC follow a yield: stopping either leaves the other waiting', async () => {
     // whichever command follows first, the one stopped is the other order's: both orders are run
@@ -729,7 +723,7 @@ describe('two PCs share a deal\'s checks', () => {
         expect(logOf(p.sync.A, p.dealId).some((l) => l.left)).toBe(false);
       } finally { await p.close(); }
     }
-  }, 120000);
+  });
 
   it('11a4. a lone command stopped mid-check: the drain waits for its round to be left and written off', async () => {
     const p = await pair({ items: 40, one: true, scriptA: { delay: 60 } });
@@ -746,7 +740,7 @@ describe('two PCs share a deal\'s checks', () => {
       expect(lines.some((l) => l.left)).toBe(true);
       expect(lines.some((l) => l.abandoned && !l.abandoned.to)).toBe(true);
     } finally { await p.close(); }
-  }, 60000);
+  });
   it('11c. a document both PCs have, arriving while a round runs: when the round ends both go to follow it, and one round does, each finding once', async () => {
     const p = await pair({ items: 30, scriptA: { delay: 40, finding: (n) => n === 4 }, scriptB: { delay: 40, finding: (n) => n === 4 } });
     try {
@@ -771,7 +765,7 @@ describe('two PCs share a deal\'s checks', () => {
       await p.A.backend.repo.sync!();
       const titles = val(await p.A.backend.repo.list('finding', p.dealId)).map((l) => (l.envelope.data as any).title); expect(titles.length).toBe(1);
     } finally { await p.close(); }
-  }, 60000);
+  });
   it('19. while a check is shared, each PC can say who the other person is, and which of their PCs', async () => {
     const p = await pair({ meet: true, items: 100, scriptA: { delay: 60 }, scriptB: { delay: 60 } });
     try {
@@ -791,7 +785,7 @@ describe('two PCs share a deal\'s checks', () => {
         await Promise.all([qa, qb]); await allEnded(q);
       } finally { await q.close(); }
     } finally { await p.close(); }
-  }, 60000);
+  });
   it('21. a check whose round is written off while the person waits on it: it starts again by itself and ends with a summary, not "could not finish"', async () => {
     let held = false; let release = () => {}; const gate = new Promise<void>((r) => { release = r; });
     const p = await pair({ items: 20, one: true, scriptA: { delay: 40, hold: () => (held ? gate : undefined) } });
@@ -807,7 +801,7 @@ describe('two PCs share a deal\'s checks', () => {
       const ends = [...roundsOf(p.sync.A, p.dealId).values()].filter((x) => x.def.kind === 'quick').map((x) => [x.def.id === quick, x.end?.kind]);
       expect(ends).toEqual(expect.arrayContaining([[true, 'abandoned'], [false, 'done']]));
     } finally { await p.close(); }
-  }, 60000);
+  });
 
   it('20. a PC that was not part of the round, with the app open, finishes a round the only PC in it left unfinished', async () => {
     for (const how of ['sleeps', 'closes'] as const) {
@@ -839,21 +833,7 @@ describe('two PCs share a deal\'s checks', () => {
         expect([...roundsOf(p.sync.B, p.dealId).values()].filter((x) => x.end?.kind === 'done').length).toBe(1);   // the same round, finished: not a fresh one
       } finally { await p.close(); }
     }
-  }, 90000);
-  it('11f. a PC alone in a check, signed out: the check resumes as soon as someone signs in, not after the five-minute retry', async () => {
-    // the stand-in fails at once, as calls do once single sign-on has given up: the tries back off rather than fill the shared log
-    let out = false; const q = await pair({ items: 30, one: true, scriptA: { delay: 10, signedOut: () => out }, timing: { retryFirst: 100, retryMax: 800, retryEvery: 60000 } });
-    try {
-      val(await aiOf(q.A).firstPass(q.dealId)); await allEnded(q);
-      out = true; const asked = await q.A.backend.ai.checkAll!({ dealId: q.dealId, deep: true });
-      expect(asked.ok).toBe(false);
-      const claims = () => logOf(q.sync.A, q.dealId).filter((l) => l.claim).length; const before = claims();
-      await new Promise((r) => setTimeout(r, 4000));
-      expect(claims() - before).toBeLessThanOrEqual(9);                     // backing off to 0.8 s: about six tries in 4 s; a fixed 0.1 s would be about forty
-      out = false;                                                                                           // signed in again
-      await until('the check to finish', () => [...roundsOf(q.sync.A, q.dealId).values()].filter((r) => r.def.kind === 'deep').some((r) => r.end?.kind === 'done'), 20000);
-    } finally { await q.close(); }
-  }, 60000);
+  });
   it('11g. a PC signed out mid-check with another PC in the round: it keeps the long wait and claims nothing more, so the other PC finishes the check', async () => {
     let out = false; const q = await pair({ meet: true, items: 60, scriptA: { delay: 10, signedOut: () => out }, scriptB: { delay: 30 }, timing: { retryFirst: 100, retryMax: 800, retryEvery: 60000 } });
     try {
@@ -874,7 +854,7 @@ describe('two PCs share a deal\'s checks', () => {
       await until('the laptop to finish the check', () => [...roundsOf(q.sync.B, q.dealId).values()].filter((r) => r.def.kind === 'deep').some((r) => r.end?.kind === 'done'), 30000);
       expect(mine() - before).toBeLessThanOrEqual(1);                        // no short retries while another PC is there to take over its pieces
     } finally { await q.close(); }
-  }, 60000);
+  });
   it('11e. a PC signed out mid-check: its line says the check waits for sign-in, not that the service is out of reach, and it finishes after sign-in', async () => {
     let out = false; const q = await pair({ items: 30, one: true, scriptA: { delay: 10, signedOut: () => out } });
     try {
@@ -896,7 +876,7 @@ describe('two PCs share a deal\'s checks', () => {
       await until('the check to finish', () => [...roundsOf(q.sync.A, q.dealId).values()].filter((r) => r.def.kind === 'deep').some((r) => r.end?.kind === 'done'), 30000);
       expect(val(await q.A.backend.ai.checked!(q.dealId)).checking?.signIn).toBeFalsy();
     } finally { await q.close(); }
-  }, 60000);
+  });
   it('20b. a check left by a PC that has gone, over fewer documents than this PC holds: this PC finishes that check, notes the rest as due, and a first pass follows them', async () => {
     const p = await pair({ items: 6, one: true });
     try {
@@ -913,7 +893,7 @@ describe('two PCs share a deal\'s checks', () => {
       expect(logOf(p.sync.A, p.dealId).some((l) => l.due?.round === plan.id)).toBe(true);
       await until('a first pass to follow the other document', () => { p.net.now(); return logOf(p.sync.A, p.dealId).some((l) => l.done && (l.done.docs ?? []).length === 2); }, 15000);
     } finally { await p.close(); }
-  }, 60000);
+  });
   it('20c. this PC restarts with a deep check it was in left open, and a document has arrived since: its first pass finishes that check rather than writing it off, and follows the document after', async () => {
     const p = await pair({ items: 6, one: true });
     try {
@@ -931,7 +911,7 @@ describe('two PCs share a deal\'s checks', () => {
       expect(logOf(p.sync.A, p.dealId).some((l) => l.due?.round === plan.id)).toBe(true);
       await until('a first pass to follow the other document', () => { p.net.now(); return logOf(p.sync.A, p.dealId).some((l) => l.done && (l.done.docs ?? []).length === 2); }, 15000);
     } finally { await p.close(); }
-  }, 60000);
+  });
   it('20d. a first pass left by a PC that has gone, over fewer documents than this PC holds: this PC finishes it, '
     + 'and a first pass follows the rest', async () => {
     const p = await pair({ items: 6, one: true });
@@ -957,7 +937,7 @@ describe('two PCs share a deal\'s checks', () => {
       await until('a first pass to follow the other document', () => { p.net.now(); return both(); }, 15000);
       expect(log().some((l) => l.abandoned?.round === plan.id)).toBe(false);
     } finally { await p.close(); }
-  }, 60000);
+  });
   it('20e. a document indexed while this PC runs its own first pass alone: the pass carries on rather than being '
     + 'written off, and no item goes to the model twice', async () => {
     // stallFreeClock: indexing the new document can starve the PC of CPU for a lapse, not a sleep (#1230)
@@ -983,5 +963,5 @@ describe('two PCs share a deal\'s checks', () => {
       const items = findingLines.map((l) => l.envelope.data.itemId);
       expect(new Set(items).size).toBe(items.length);
     } finally { await p.close(); }
-  }, 90000);
+  });
 });

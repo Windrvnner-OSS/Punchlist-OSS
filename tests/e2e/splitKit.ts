@@ -184,6 +184,7 @@ interface PairOptions {
   syncFile?: SyncFile;
   nowA?: () => number;
   nowB?: () => number;
+  clockA?: () => string;
   clockB?: () => string;
   one?: boolean;
 }
@@ -267,7 +268,7 @@ export async function pair(o: PairOptions = {}): Promise<Pair> {
     const common = { batch: o.batch, checklist, timing: { ...FAST, ...o.timing } };
     const A = await pcApp(root, 'Office', {
       ...common, service: o.serviceA ?? svcA, user: o.users?.[0] ?? 'adoe',
-      shared: sync.A, inTouch: () => touch.A, now: o.nowA,
+      shared: sync.A, inTouch: () => touch.A, now: o.nowA, clock: o.clockA,
     });
     office = A;
     const result = await A.store.dispatch(CreateDeal, {

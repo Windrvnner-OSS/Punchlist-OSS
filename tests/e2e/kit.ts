@@ -15,6 +15,7 @@ import { ulidIds } from '../adapters/mocks';
 import { csvCodec } from '../../src/adapters/spreadsheet';
 import { startIndexing } from '../../src/app/indexing';
 import type { Checklist, Timing } from '../../src/backend/ai';
+import type { RetryOptions } from '../../src/backend/retry';
 
 export const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'dil-e2e-'));
 export function put(dir: string, rel: string, bytes: Uint8Array | string) { const p = path.join(dir, rel); fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, bytes); }
@@ -49,11 +50,13 @@ export async function pcApp(root: string, name: string, o: {
   timing?: Partial<Timing>; inTouch?: () => boolean; now?: () => number; clock?: () => string; batch?: number;
   /** how long a changed folder must stay the same before it is read; the product's 2 s unless set */
   settleMs?: number;
+  retrySleep?: RetryOptions['sleep'];
 }): Promise<PcApp> {
   const dirs = { shared: o.shared ?? path.join(root, `sync-${name}`), local: path.join(root, `local-${name}`), work: path.join(root, `work-${name}`) };
   for (const d of Object.values(dirs)) fs.mkdirSync(d, { recursive: true });
   const backend = composeBackend({
-    retry: { sleep: async () => {} }, sharedPath: dirs.shared, localPath: dirs.local, workPath: dirs.work, label: name,
+    retry: { sleep: o.retrySleep ?? (async () => {}) },
+    sharedPath: dirs.shared, localPath: dirs.local, workPath: dirs.work, label: name,
     user: () => o.user ?? name, service: o.service, checklist: o.checklist ? () => o.checklist!() : undefined,
     // each PC has a gate of its own: a run a test leaves unanswered must not hold a place for the next test's PCs
     tuning: { width: 4, batch: o.batch ?? 10, gate: createGate({ max: () => control.limits.modelAtOnce }) },

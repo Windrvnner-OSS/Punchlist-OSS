@@ -69,10 +69,14 @@ function setup(expiresIn = 3600, gate?: Promise<void>) {
 
 describe('the host signing in with the account', () => {
   it('does not start a sign-in by itself when there is nothing to renew', async () => {
-    const { holder, status } = setup();
-    await expect(holder.get()).rejects.toThrow();
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    const { holder, host, status, s, writes } = setup();
+    await host.renew();
+    await expect(holder.get()).rejects.toMatchObject({ code: 'unreachable', signedOut: true });
+    await host.renew();
+    expect(await status()).toMatchObject({ signedIn: false, sso: true });
     expect((await status()).link).toBeUndefined();
+    expect(s.tokenBodies).toEqual([]);
+    expect(writes).toEqual([]);
   });
 
   it('offers single sign-on and gives the link in the status once started', async () => {

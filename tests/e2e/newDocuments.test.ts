@@ -1,6 +1,7 @@
 // @vitest-environment node
 // Documents that arrive in a data room after the deal was indexed, end to end on the composed backend with real
 // folders and the stand-in model: a check finds them, a scan finds them, and the timer finds them.
+import { processTimeout } from '../deadlines';
 import { describe, it, expect, afterAll } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -82,22 +83,52 @@ describe('documents added to a data room after it was indexed', () => {
     } finally {
       await A.backend.close();
     }
-  }, 120000);
+  }, processTimeout);
 
   it('Check again reads them first: the gap they fill is satisfied, a document removed is gone, and the deal’s counts follow', async () => {
-    const { root, vdr } = dataRoom(); const A = await officePc(root);
-    const dealId = await indexed(A, 'Proseware', vdr);
-    const s1 = Object.entries(await rowsOf(A, dealId)).find(([, v]) => v !== 'satisfied'); expect(s1).toBeTruthy();   // the audit is a gap
-    put(vdr, '01 Finance/Model audit report.pdf', pdf('the financial model has been audited', 4));            // the sponsor uploads it
-    fs.rmSync(path.join(vdr, '09 Misc/Note 3.pdf')); fs.rmSync(path.join(vdr, '09 Misc/Note 4.pdf'));          // and withdraws two notes
-    await A.store.checkEverything(dealId); await A.backend.idle();
-    expect(has(A, dealId, 'Model audit report.pdf')).toBe(true); expect(has(A, dealId, 'Note 3.pdf')).toBe(false);
-    expect(Object.values(await rowsOf(A, dealId)).every((v) => v === 'satisfied')).toBe(true);
-    expect(A.store.get().checks[dealId]?.at).toBeTruthy();
-    await until('the deal’s counts', () => A.store.get().deals[dealId].folders[0].files === 40);
-    expect(A.store.get().deals[dealId].stage).toBe('ready');
-    await A.backend.close();
-  }, 120000);
+    const { root, vdr } = dataRoom();
+    const A = await officePc(root);
+    const ai = A.backend.ai;
+    const checkAll = ai.checkAll!;
+    const completions: Awaited<ReturnType<typeof checkAll>>[] = [];
+    ai.checkAll = async (input) => {
+      const result = await checkAll(input);
+      completions.push(result);
+      return result;
+    };
+    try {
+      const dealId = await indexed(A, 'Proseware', vdr);
+      const prior = await ai.checked!(dealId);
+      expect(prior).toMatchObject({ ok: true, value: { at: expect.any(String) } });
+      if (!prior.ok) throw new Error(prior.error.message);
+      expect(await rowsOf(A, dealId)).toEqual({ p1: 'satisfied', s1: 'gap' });
+
+      put(vdr, '01 Finance/Model audit report.pdf', pdf('the financial model has been audited', 4));
+      fs.rmSync(path.join(vdr, '09 Misc/Note 3.pdf'));
+      fs.rmSync(path.join(vdr, '09 Misc/Note 4.pdf'));
+      await A.store.checkEverything(dealId);
+      await A.backend.idle();
+
+      expect(completions).toHaveLength(1);
+      const [completed] = completions;
+      expect(completed).toMatchObject({ ok: true, value: { at: expect.any(String) } });
+      if (!completed.ok) throw new Error(completed.error.message);
+      expect(completed.value.at).not.toBe(prior.value.at);
+      const record = A.store.get().checks[dealId];
+      expect(record).toMatchObject({ at: completed.value.at, failedAt: null });
+      expect(record.busy).toBeUndefined();
+      expect(await rowsOf(A, dealId)).toEqual({ p1: 'satisfied', s1: 'satisfied' });
+      const listed = await A.backend.docs.list!(dealId);
+      const notes = Array.from({ length: 40 }, (_, i) => i).filter((i) => i !== 3 && i !== 4);
+      const expected = ['Term sheet (signed).pdf', 'Model audit report.pdf', ...notes.map((i) => `Note ${i}.pdf`)];
+      expect(listed.ok && listed.value.map((doc) => doc.name).sort()).toEqual(expected.sort());
+      await until('the deal’s counts', () => A.store.get().deals[dealId].folders[0].files === 40);
+      expect(A.store.get().deals[dealId].stage).toBe('ready');
+    } finally {
+      ai.checkAll = checkAll;
+      await A.backend.close();
+    }
+  }, processTimeout);
 
   it('a catalog scan after restart and the unattended timer find newly arrived documents', async () => {
     const { root, vdr } = dataRoom(); const A = await officePc(root);
@@ -122,7 +153,7 @@ describe('documents added to a data room after it was indexed', () => {
       await B.backend.idle();
       await B.backend.close();
     }
-  }, 120000);
+  }, processTimeout);
 
   it('a folder added to the deal while a look is ending is not marked as indexed; a run that never ends holds a check up for checkFolderWait only', async () => {
     const { root, vdr } = dataRoom(); const A = await officePc(root);
@@ -133,7 +164,7 @@ describe('documents added to a data room after it was indexed', () => {
     try { await freshen(A.store, dealId); } finally { docs.poll = realPoll; }
     expect(fired).toBe(true); expect(A.store.get().deals[dealId].stage).toBe('indexing');      // watchIndexing writes it once the new folder is read
     await A.backend.idle(); await A.backend.close();
-  }, 120000);
+  }, processTimeout);
 
   it('a run that never ends holds a check up for checkFolderWait only', async () => {
     const { root, vdr } = dataRoom(); const A = await officePc(root);
@@ -146,7 +177,7 @@ describe('documents added to a data room after it was indexed', () => {
       expect(A.store.get().checks[dealId]?.busy).toBeFalsy();
       expect(A.store.get().checks[dealId]?.at).toBeTruthy();
     } finally { docs.freshen = realF; docs.poll = realPoll; FOLDER_CHECK.checkWait = was; await A.backend.idle(); await A.backend.close(); }
-  }, 120000);
+  }, processTimeout);
 
   it('Check again that finds a new document reads it once: its first pass waits for the check and then has nothing to ask', async () => {
     const { root, vdr } = dataRoom(); const A = await officePc(root);
@@ -160,7 +191,7 @@ describe('documents added to a data room after it was indexed', () => {
       expect(log).toEqual(['check', 'first pass', 'check ended', 'its calls: 0']);       // the first pass starts as the check ends (its own wrapper is inside this one), and asks nothing
       expect(Object.values(await rowsOf(A, dealId)).every((v) => v === 'satisfied')).toBe(true);
     } finally { ai.firstPass = real; ai.checkAll = check; await A.backend.idle(); await A.backend.close(); }
-  }, 120000);
+  }, processTimeout);
 
   it('Check again that does not finish, or a "Check the N left out" that is refused, leaves the new document to its first pass', async () => {
     const { root, vdr } = dataRoom();
@@ -200,7 +231,7 @@ describe('documents added to a data room after it was indexed', () => {
       try { await A.store.checkEverything(dealId, false, true); await A.backend.idle(); } finally { ai.firstPass = real; }
       expect(passes).toBe(1); expect(has(A, dealId, 'Model audit report v2.pdf')).toBe(true);
     } finally { ai.checkAll = check; seen.down = false; await A.backend.idle(); await A.backend.close(); }
-  }, 120000);
+  }, processTimeout);
 
   it('an app closed before the check ends runs the first pass it owes when it opens again', async () => {
     const { root, vdr } = dataRoom(); const A = await officePc(root);
@@ -221,7 +252,7 @@ describe('documents added to a data room after it was indexed', () => {
     } finally {
       await B.backend.close();
     }
-  }, 120000);
+  }, processTimeout);
 
   it('a run that never ends on one deal holds up no other deal’s look; counts a look could not write are put right by the next', async () => {
     const root = tmp(); roots.push(root); const one = path.join(root, 'one'), two = path.join(root, 'two');
@@ -241,5 +272,5 @@ describe('documents added to a data room after it was indexed', () => {
       docs.poll = realPoll; FOLDER_CHECK.stuck = 200;
       await until('One’s counts', () => A.store.get().deals[d1].folders[0].files === 6);
     } finally { stop(); docs.poll = realPoll; Object.assign(FOLDER_CHECK, was); await A.backend.idle(); await A.backend.close(); }
-  }, 120000);
+  }, processTimeout);
 });

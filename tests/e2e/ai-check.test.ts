@@ -61,10 +61,30 @@ it('openai: the same check on an OpenAI-compatible server, reading the file it w
 });
 
 it('a refused key fails at the first step, before anything is uploaded', async () => {
-  const api = fakeApi(); const real = api.fetch;
-  const refusing = (async (url: string | URL | Request, init?: RequestInit) => new URL(new Request(url, init).url).pathname === '/v1/models' ? new Response(JSON.stringify({ type: 'error', error: { type: 'authentication_error', message: 'invalid x-api-key' } }), { status: 401, headers: { 'content-type': 'application/json' } }) : real(url, init)) as typeof fetch;
-  const { service } = modelService({ service: 'claude', token: tokenHolder({ waitMs: 50, token: 'bad-key' }), fetch: refusing, env: {} });
-  await expect(aiCheck(service, () => {}, WORD)).rejects.toThrow(); expect(api.files.size).toBe(0);
+  const api = fakeApi();
+  const requests: string[] = [];
+  const refusing: typeof fetch = async (url, init) => {
+    const request = new Request(url, init);
+    const path = new URL(request.url).pathname;
+    requests.push(`${request.method} ${path}`);
+    if (path !== '/v1/models') return api.fetch(url, init);
+    return Response.json({
+      type: 'error',
+      error: { type: 'authentication_error', message: 'invalid x-api-key' },
+    }, { status: 401 });
+  };
+  const { service } = modelService({
+    service: 'claude', token: tokenHolder({ waitMs: 50, token: 'bad-key' }), fetch: refusing, env: {},
+  });
+  await expect(aiCheck(service, () => {}, WORD)).rejects.toMatchObject({
+    code: 'unreachable', signedOut: true,
+    cause: {
+      status: 401, type: 'authentication_error',
+      message: expect.stringContaining('invalid x-api-key'),
+    },
+  });
+  expect(requests).toEqual(['GET /v1/models']);
+  expect(api.files.size).toBe(0);
 });
 
 it('a wrong answer is reported, not passed', async () => {

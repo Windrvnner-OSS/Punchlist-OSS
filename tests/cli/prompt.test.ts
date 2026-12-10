@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { deferred } from '../fixtures/deferred';
 import { PassThrough } from 'node:stream';
 import { expect, test } from 'vitest';
 import { readSecret } from '../../src/cli/prompt';
@@ -88,17 +89,21 @@ test('Ctrl-C cancels with the same reason', async () => {
 
 test('a terminal that hangs up while raw mode is restored cancels once, with no unhandled error', async () => {
   const input = Object.assign(new PassThrough(), { isTTY: true });
+  const restored = deferred<void>();
   // restoring a hung-up terminal fails the way a real tty does: an error event, not a throw
   Object.assign(input, {
     setRawMode: (raw: boolean) => {
-      if (!raw) setImmediate(() => input.emit('error', new Error('setRawMode EIO')));
+      if (!raw) setImmediate(() => {
+        input.emit('error', new Error('setRawMode EIO'));
+        restored.resolve();
+      });
       return input;
     },
   });
   const reading = readSecret(input, new PassThrough(), 'Key: ');
   input.end();
   expect(await reading).toMatchObject({ ok: false, error: { reason: 'canceled' } });
-  await new Promise((resolve) => setTimeout(resolve, 20));
+  await restored.promise;
 });
 
 test('a terminal that cannot enter raw mode cancels the prompt with the real error text', async () => {
@@ -115,9 +120,13 @@ test('a terminal that cannot enter raw mode cancels the prompt with the real err
 
 test('an error restoring the terminal after the prompt ended is written out, not dropped', async () => {
   const input = Object.assign(new PassThrough(), { isTTY: true });
+  const restored = deferred<void>();
   Object.assign(input, {
     setRawMode: (raw: boolean) => {
-      if (!raw) setImmediate(() => input.emit('error', new Error('setRawMode EIO while restoring terminal')));
+      if (!raw) setImmediate(() => {
+        input.emit('error', new Error('setRawMode EIO while restoring terminal'));
+        restored.resolve();
+      });
       return input;
     },
   });
@@ -127,7 +136,7 @@ test('an error restoring the terminal after the prompt ended is written out, not
   const reading = readSecret(input, output, 'Key: ');
   input.end();
   await reading;
-  await new Promise((resolve) => setTimeout(resolve, 20));
+  await restored.promise;
   expect(written.join('')).toContain('setRawMode EIO while restoring terminal');
 });
 
@@ -199,16 +208,20 @@ test('the terminal goes back to normal when the prompt could not be shown', asyn
 
 test('an error restoring the terminal after a prompt that could not be shown is written out', async () => {
   const input = Object.assign(new PassThrough(), { isTTY: true });
+  const restored = deferred<void>();
   Object.assign(input, {
     setRawMode: (raw: boolean) => {
-      if (!raw) setImmediate(() => input.emit('error', new Error('setRawMode EIO while restoring terminal')));
+      if (!raw) setImmediate(() => {
+        input.emit('error', new Error('setRawMode EIO while restoring terminal'));
+        restored.resolve();
+      });
       return input;
     },
   });
   const written: string[] = [];
   const output = { write: (text: string) => void written.push(text), delivered: async () => false };
   await readSecret(input, output, 'Key: ');
-  await new Promise((resolve) => setTimeout(resolve, 20));
+  await restored.promise;
   expect(written.join('')).toContain('setRawMode EIO while restoring terminal');
 });
 

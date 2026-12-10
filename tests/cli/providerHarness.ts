@@ -7,6 +7,7 @@ import type { AddressInfo } from 'node:net';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import type { KeptMessage } from '../../src/ports';
+import { captureProviderCli } from './providerProcess';
 import { replaceFixtureSource } from '../host/fixtureSource';
 
 const execute = promisify(execFile);
@@ -93,15 +94,9 @@ function run(root: string, env: NodeJS.ProcessEnv, args: string[], input = '', s
   const child = execFile(process.execPath, [path.join(root, 'dist-cli/punchlist.mjs'), ...args], {
     env, timeout: 45_000, signal, killSignal: signal ? 'SIGINT' : 'SIGTERM',
   });
+  const closed = captureProviderCli(child);
   child.stdin?.end(input);
-  return new Promise<{ code: number; stdout: string; stderr: string }>((resolve, reject) => {
-    child.on('error', reject);
-    let stdout = '';
-    let stderr = '';
-    child.stdout?.on('data', (chunk) => { stdout += chunk; });
-    child.stderr?.on('data', (chunk) => { stderr += chunk; });
-    child.once('close', (code) => resolve({ code: code ?? 1, stdout, stderr }));
-  });
+  return closed;
 }
 
 async function stop(host: ChildProcess) {

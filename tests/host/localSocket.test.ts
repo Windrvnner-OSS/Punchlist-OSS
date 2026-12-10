@@ -7,12 +7,11 @@ import { tmpdir } from 'node:os';
 import { join, win32 } from 'node:path';
 import { afterAll, beforeAll, expect, test, vi } from 'vitest';
 import { connectLocal, listenLocal } from '../../src/host/localSocket';
-import { receivePublicHello } from '../../src/host/publicHello';
+import { answerPublicHello, receivePublicHello } from '../../src/host/publicHello';
 import { readFrames } from '../../src/host/socketFrames';
 import { processTimeout } from './hostLifecycleHarness';
 // @ts-expect-error The fixture builder is a standalone JavaScript script.
 import { buildSocketFixture } from '../../scripts/socket-test-build.mjs';
-import { noted } from '../../src/ports/errorNotes';
 
 let root: string;
 const children = new Set<ChildProcess>();
@@ -113,17 +112,44 @@ test('a client survives a host that drops it while the handshake is written', as
   const endpoint = process.platform === 'win32'
     ? `\\\\.\\pipe\\punchlist-dropping-${randomUUID()}`
     : join(root, 'dropping.sock');
-  const dropping = createServer((peer) => peer.destroy());
+  const host = { installId: 'fixture', epoch: 'following-hello', key: Buffer.alloc(32) };
+  const exchanges: Promise<unknown>[] = [];
+  let healthy = false;
+  const dropping = createServer((peer) => {
+    const frames = readFrames(peer);
+    const exchange = healthy
+      ? answerPublicHello(peer, frames, host)
+      : frames.next().then(({ value }) => {
+        peer.end();
+        return value?.kind;
+      });
+    exchanges.push(exchange);
+  });
   await once(dropping.listen(endpoint), 'listening');
   try {
     for (let attempt = 0; attempt < 300; attempt += 1) {
       const peer = await connectLocal(endpoint);
-      await receivePublicHello(peer, readFrames(peer), 'fixture', async () => Buffer.alloc(32))
-        .catch((error) => noted(error, 'a failure this test lets happen'));
+      try {
+        await expect(receivePublicHello(peer, readFrames(peer), host.installId, async () => host.key))
+          .rejects.toMatchObject({ code: 'EOF', message: 'Peer closed before hello' });
+      } finally {
+        peer.destroy();
+      }
+    }
+    expect(await Promise.all(exchanges)).toEqual(Array(300).fill('publicClientHello'));
+    healthy = true;
+    const peer = await connectLocal(endpoint);
+    try {
+      await expect(receivePublicHello(peer, readFrames(peer), host.installId, async () => host.key))
+        .resolves.toMatchObject({ installId: host.installId, epoch: host.epoch });
+      await exchanges.at(-1);
+    } finally {
       peer.destroy();
     }
   } finally {
+    const closed = once(dropping, 'close');
     dropping.close();
+    await closed;
   }
 }, processTimeout);
 

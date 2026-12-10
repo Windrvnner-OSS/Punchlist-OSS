@@ -1,6 +1,7 @@
 // @vitest-environment node
 // A folder in the data room that this person may not open: nothing in it leaves the deal, and only the items whose own documents are in it wait, naming the folder. The real backend on real folders, one PC, at deal
 // scale; only the model is a stand-in. The tests run with every right, so the folder is closed by making the calls fail.
+import { processTimeout } from '../deadlines';
 import { describe, it, expect } from 'vitest';
 import { pcApp, newDeal } from './kit';
 import { N_ITEMS, N_DOCS, LIST, model, room, val, recs, saidLeft, close } from './awayKit';
@@ -8,7 +9,7 @@ import { N_ITEMS, N_DOCS, LIST, model, room, val, recs, saidLeft, close } from '
 describe('a folder in the data room that this person may not open', () => {
   it('a check holds back only the items whose own documents are in it, naming the folder; once it opens they are checked', async () => {
     const { root, vdr } = room(); const A = await pcApp(root, 'Office', { service: model(), checklist: LIST });
-    const dealId = await newDeal(A, 'Proseware', vdr, 150_000);
+    const dealId = await newDeal(A, 'Proseware', vdr, processTimeout);
     let open = () => {};
     try {
       open = close();
@@ -27,6 +28,6 @@ describe('a folder in the data room that this person may not open', () => {
     const r2 = val(await A.backend.ai.checkAll!({ dealId, only: 'left' })); await A.backend.idle();
     expect(r2.unchecked).toEqual({ items: 0, findings: 0 }); expect(val(await A.backend.ai.checklist!(dealId)).every((x) => x.result === 'satisfied')).toBe(true);
     await A.backend.close();
-  }, 900000);
+  }, processTimeout);
 
 });

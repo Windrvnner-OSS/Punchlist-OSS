@@ -2,7 +2,7 @@
 // What the program that starts the host shows when the start goes wrong (the host process lifecycle): the host's own
 // output is kept in a start file and quoted, and a host that never becomes ready ends itself.
 import childProcess from 'node:child_process';
-import { closeSync, existsSync, openSync, readdirSync, readFileSync } from 'node:fs';
+import { closeSync, existsSync, openSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -10,6 +10,8 @@ import { createServer } from 'node:net';
 import { pathToFileURL } from 'node:url';
 import { afterAll, afterEach, beforeAll, expect, test, vi } from 'vitest';
 import { render } from '../../src/cli/output';
+import { once } from 'node:events';
+import { wedgedStart } from '../../src/host/hostLog';
 import { processRunning } from '../../src/backend/processIdentity';
 import type { Plugin } from 'vite';
 import { resultValue } from '../../src/domain/result';
@@ -242,14 +244,34 @@ test('a launcher ends a host whose start never finished and starts a working one
     execArgv: [], stdio: ['ignore', 'ignore', 'ignore', 'ipc'], detached: true,
     env: { ...process.env, PUNCHLIST_TEST_HANG_OWNED: '1' },
   });
-  wedged.unref();
-  await until(() => startMarks(localPath).length === 1);
-  // Past its start time (five seconds plus the hello wait, five on Windows) and still silent
-  await new Promise((resolve) => setTimeout(resolve, 12_000));
-  const connection = resultValue(await start(install));
-  await connection.close();
-  expect(processAlive(wedged.pid as number)).toBe(false);
-  expect(startMarks(localPath)).toEqual([]);
+  const exited = once(wedged, 'exit');
+  try {
+    await Promise.race([
+      until(() => startMarks(localPath).length === 1),
+      exited.then(([code, signal]) => {
+        throw new Error('The wedged host exited before writing its start marker: ' + JSON.stringify({ code, signal }));
+      }),
+    ]);
+    const file = path.join(localPath, startMarks(localPath)[0]);
+    const mark = JSON.parse(readFileSync(file, 'utf8')) as { pid: number; start: string; at: string };
+    const markedAt = Date.parse(mark.at);
+    const least = process.platform === 'win32' ? 10_000 : 5_000;
+    expect(mark.pid).toBe(wedged.pid);
+    expect(wedgedStart(localPath, new Date(markedAt + least - 1), least)).toBeNull();
+    expect(processAlive(mark.pid)).toBe(true);
+    expect(wedgedStart(localPath, new Date(markedAt + least + 1), least)).toEqual({ pid: mark.pid, start: mark.start });
+    // Give the bundled launcher the same old mark without waiting for real time to pass.
+    const aged = { ...mark, at: new Date(Date.now() - processTimeout).toISOString() };
+    writeFileSync(file, JSON.stringify(aged));
+    const connection = resultValue(await start(install));
+    await connection.close();
+    await exited;
+    expect(processAlive(mark.pid)).toBe(false);
+    expect(startMarks(localPath)).toEqual([]);
+  } finally {
+    if (wedged.exitCode === null && wedged.signalCode === null) wedged.kill('SIGKILL');
+    await exited;
+  }
 }, processTimeout);
 
 test('a second host that loses the endpoint leaves the wedged host\'s start mark alone', async () => {

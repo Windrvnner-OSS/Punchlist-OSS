@@ -2,6 +2,7 @@
 // Two PCs working on one data room at the same time, on the real backend: they never pay twice for the same work.
 // Each indexes its own copy of the data room; the documents map on the sync folder makes one document of each file; the
 // checks and the descriptions are claimed there, so only one PC does each.
+import { processTimeout } from '../deadlines';
 import { describe, it, expect, afterAll } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -55,7 +56,14 @@ describe('two PCs on one data room at once', () => {
     // on the laptop the deal's folder sits somewhere else: the laptop is told where (the folder pointer kept on that PC)
     fs.mkdirSync(path.join(root, 'local-Laptop'), { recursive: true }); fs.writeFileSync(path.join(root, 'local-Laptop', 'folders.json'), JSON.stringify({ [dealId]: { [vdrA]: vdrB } }));
     const B = await pcApp(root, 'Laptop', { service: svcB, checklist: LIST, user: 'sroe', shared: sync });
-    await B.backend.repo.sync!(); await B.store.boot(); expect(B.store.get().deals[dealId]).toBeTruthy();
+    await B.backend.repo.sync!();
+    await B.store.boot();
+    expect(B.store.get().deals[dealId]).toMatchObject({
+      id: dealId, name: 'Project Wingtip',
+      folders: [{ path: vdrA, label: 'Data room', files: 0, size: '' }],
+    });
+    expect(JSON.parse(fs.readFileSync(path.join(B.dirs.local, 'folders.json'), 'utf8')))
+      .toEqual({ [dealId]: { [vdrA]: vdrB } });
     for (const [name, pc] of [['Office', A], ['Laptop', B]] as const) {
       const ai = pc.backend.ai as unknown as { firstPass: (dealId: string) => Promise<unknown> };
       const firstPass = ai.firstPass;
@@ -79,6 +87,8 @@ describe('two PCs on one data room at once', () => {
     const map = (A.backend.docs as any).records(dealId) as { docId: string; name: string; copies?: unknown[] }[];
     expect(map.length).toBe(2); expect(map.find((d) => d.name === 'Term sheet.pdf' || d.name === 'Term sheet copy.pdf')!.copies?.length).toBe(1);
     expect(((B.backend.docs as any).records(dealId) as unknown[]).length).toBe(2);
+    const sharedIds = map.map((document) => document.docId);
+    expect(await B.backend.docs.confirmPresent!(dealId, sharedIds)).toEqual({ present: sharedIds, missing: [] });
     // the checklist was checked once, by one PC; each document read was described once
     const settles = (svc: typeof svcA) => svc.calls.filter((c) => itemsIn(c as any).length).length;
     const checks = settles(svcA) + settles(svcB);
@@ -94,6 +104,6 @@ describe('two PCs on one data room at once', () => {
     await A.store.refreshChecklist(dealId); await B.store.refreshChecklist(dealId);
     const rowsOf = (P: typeof A) => { const r = P.store.get().checklists[dealId]; return Array.isArray(r) ? r.map((x) => `${x.id}:${x.result}`).sort() : r; };
     expect(rowsOf(A)).toEqual(['b1:satisfied', 'p1:gap']); expect(rowsOf(B)).toEqual(rowsOf(A));
-    A.backend.close(); B.backend.close();
-  }, 60000);
+    await Promise.all([A.backend.close(), B.backend.close()]);
+  }, processTimeout);
 });

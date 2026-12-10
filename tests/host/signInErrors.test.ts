@@ -93,11 +93,14 @@ describe('a sign-in refusal keeps credentials out of every field', () => {
 
   it('keeps a secret out of the parse error of a reply that is not JSON', () => {
     const secret = 'rt-very-secret';
-    expect(() => parsedReply(`oops ${secret} oops`, 'The account sign-in', [secret])).toThrow(/not JSON/);
-    try {
-      parsedReply(`oops ${secret} oops`, 'The account sign-in', [secret]);
-    } catch (error) {
-      expect(errorChainText(error)).not.toContain(secret);
-    }
+    const error = (() => {
+      try {
+        parsedReply(`oops ${secret} oops`, 'The account sign-in', [secret]);
+      } catch (error) {
+        return error;
+      }
+    })();
+    expect(error).toMatchObject({ message: expect.stringContaining('not JSON') });
+    expect(errorChainText(error)).not.toContain(secret);
   });
 });

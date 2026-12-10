@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { processTimeout } from '../deadlines';
 import { writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { expect, test } from 'vitest';
@@ -69,7 +70,7 @@ test.each(cases)('$provider $api answers with the document and the configured ro
   } finally {
     await server.close();
   }
-}, 90_000);
+}, processTimeout);
 
 test.each(cases)('$provider $api handles connector and reply failures through the CLI', async (route) => {
   const replies: ('empty' | 'cutoff')[] = [];
@@ -102,4 +103,4 @@ test.each(cases)('$provider $api handles connector and reply failures through th
   } finally {
     await server.close();
   }
-}, 90_000);
+}, processTimeout);

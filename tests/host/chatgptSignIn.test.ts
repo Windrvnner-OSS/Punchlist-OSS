@@ -57,15 +57,18 @@ describe('signing in with a ChatGPT account', () => {
   });
 
   it.each([
-    ['a registration whose callback carries no issued client id', () => ({}), {}],
-    ['a token reply without the plan permission', undefined, { scope: 'openid profile email offline_access' }],
-    ['an ID token for another audience', undefined, { audience: 'someone-else' }],
-    ['an ID token signed with another key', undefined, { key: wrongKey }],
-    ['an expired ID token', undefined, { exp: 1 }],
-  ])('saves nothing for %s', async (_name, callback, over) => {
-    const { writes, run } = setup(over);
-    await expect(run(callback)).rejects.toThrow();
-    expect(writes.every((w) => !w.refreshToken)).toBe(true);
+    ['missing client', () => ({}), {}, /did not name this app's client/],
+    ['missing plan permission', undefined, { scope: 'openid profile email offline_access' }, /did not allow/],
+    ['wrong audience', undefined, { audience: 'someone-else' }, /ID token was refused: another audience/],
+    ['wrong signature', undefined, { key: wrongKey }, /ID token was refused: its signature does not match/],
+    ['expired ID token', undefined, { exp: 1 }, /ID token was refused: it has expired/],
+  ] as const)('saves no credentials for %s', async (_name, callback, over, reason) => {
+    const { seen, store, writes, run } = setup(over);
+    await expect(run(callback)).rejects.toThrow(reason);
+    const hostId = seen.url!.searchParams.get('ext_agent_host_id');
+    expect(hostId).toMatch(/^urn:uuid:[0-9a-f-]{36}$/);
+    expect(writes).toEqual([{ hostId }]);
+    expect(store.read()).toEqual({ hostId });
   });
 
   it('refuses a malformed ID token without echoing any of it', async () => {
@@ -75,23 +78,32 @@ describe('signing in with a ChatGPT account', () => {
   });
 
   it('rejects a callback that names a different client than the one saved', async () => {
-    const { run } = setup({}, { hostId: 'urn:uuid:11111111-1111-4111-8111-111111111111', clientId: ISSUED });
-    await expect(run(() => ({ client_id: 'oaiapp_other' }))).rejects.toThrow();
+    const saved = { hostId: 'urn:uuid:11111111-1111-4111-8111-111111111111', clientId: ISSUED };
+    const { run, store, writes } = setup({}, saved);
+    await expect(run(() => ({ client_id: 'oaiapp_other' }))).rejects.toThrow("did not name this app's client");
+    expect(writes).toEqual([]);
+    expect(store.read()).toEqual(saved);
   });
 
   it('rejects a nonce the ID token does not repeat', async () => {
     const s = standIn();
     s.tokenReplies.push(() => ({ body: tokenReply({ nonce: 'not-the-one' }) }));
-    const { store } = memoryStore();
+    const { store, writes } = memoryStore();
     const seen: { url?: URL } = {};
     await expect(chatgptSignIn({ store, fetch: s.fetch, issuer: ISSUER, port: 0 },
-      { signal: AbortSignal.timeout(5000), openBrowser: browserThat(seen) })).rejects.toThrow();
+      { signal: AbortSignal.timeout(5000), openBrowser: browserThat(seen) }))
+      .rejects.toThrow('ID token was refused: another nonce');
+    expect(writes).toEqual([{ hostId: seen.url!.searchParams.get('ext_agent_host_id') }]);
   });
 
   it('fails the sign-in when it cannot be saved, instead of using it unsaved', async () => {
-    const { store, run } = setup();
+    const { seen, store, writes, run } = setup();
     const original = store.write;
-    store.write = (session) => { if (session.refreshToken) throw new Error('disk full'); original(session); };
-    await expect(run()).rejects.toThrow();
+    store.write = (session) => {
+      if (session.refreshToken) throw new Error('disk full');
+      original(session);
+    };
+    await expect(run()).rejects.toThrow('disk full');
+    expect(writes).toEqual([{ hostId: seen.url!.searchParams.get('ext_agent_host_id') }]);
   });
 });

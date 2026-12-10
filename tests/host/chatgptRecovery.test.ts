@@ -117,7 +117,7 @@ it('recovers the host at expiry and does not let model calls bypass the schedule
   expect(testHost.deps.store.read()?.refreshToken).toBe('next-refresh');
   testHost.mode('ready');
   testHost.lifetime(3600);
-  await expect(testHost.holder.get()).rejects.toThrow();
+  await expect(testHost.holder.get()).rejects.toMatchObject({ code: 'unreachable', signedOut: true });
   await vi.advanceTimersByTimeAsync(99);
   expect(testHost.forms).toHaveLength(2);
   await vi.advanceTimersByTimeAsync(1);

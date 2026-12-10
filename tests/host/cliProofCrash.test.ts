@@ -6,6 +6,10 @@ import path from 'node:path';
 import { afterAll, beforeAll, expect, test } from 'vitest';
 import { buildProofProgram, profile, stopHostsUnder } from '../cli/proof/program';
 import { approved, done, startTeam, writeDataRoom } from '../cli/proof/team';
+import { resolveInstall } from '../../src/host/install';
+import { connectLocal } from '../../src/host/localSocket';
+import { ownershipEndpoint } from '../../src/host/ownership';
+import { processRunning } from '../../src/backend/processIdentity';
 import { processTimeout } from './hostLifecycleHarness';
 
 let program: { dir: string; file: string };
@@ -31,13 +35,29 @@ function leaveUnfinished(
 ) {
   const key = Object.keys(journal).find((name) => name.endsWith(template)) as string;
   const { results: _r, resultRevs: _v, resultAt: _a, settledAt: _s, ...rest } = journal[key].data;
-  journal[key.replace(template, id)] = { ...journal[key], data: { ...rest, id, state: 'pending', window: 'gone',
-    input: { ...rest.input, response: text }, targets: [question.id], baseRevs: { [question.id]: question.rev } } };
+  const entry = key.replace(template, id);
+  const data = {
+    ...rest, id, state: 'pending', window: 'gone', input: { ...rest.input, response: text },
+    targets: [question.id], baseRevs: { [question.id]: question.rev },
+  };
+  journal[entry] = { ...journal[key], data };
+  return entry;
 }
 
 test('a write cut short is listed as interrupted, then retried, and another is discarded', async () => {
   const home = path.join(root, 'pc');
-  const pc = profile(program.file, home);
+  const pidFile = path.join(root, 'host.pid');
+  const preload = path.join(root, 'host-pid.cjs');
+  writeFileSync(preload, [
+    "const { basename } = require('node:path');",
+    "const { writeFileSync } = require('node:fs');",
+    "if (basename(process.argv[1] || '') === 'host.mjs') {",
+    "  writeFileSync(process.env.PUNCHLIST_PROOF_PID_FILE, String(process.pid));",
+    "}",
+  ].join('\n'));
+  const pc = profile(program.file, home, {
+    NODE_OPTIONS: '--require=' + JSON.stringify(preload), PUNCHLIST_PROOF_PID_FILE: pidFile,
+  });
   await startTeam(pc, root, writeDataRoom(root));
   done(await pc.json('add', 'questions', '--text', 'Who holds the permits?', '--deal', '1'));
   done(await pc.json('add', 'questions', '--text', 'Where is the site?', '--deal', '1'));
@@ -47,13 +67,27 @@ test('a write cut short is listed as interrupted, then retried, and another is d
   const now = done(await pc.json('questions', '--deal', '1')).items;
 
   // the host dies; what it left in the journal is two writes that never landed
+  const install = resolveInstall({ appData: path.dirname(home), env: { PUNCHLIST_HOME: home } });
+  const endpoint = await ownershipEndpoint(install);
+  const peer = await connectLocal(endpoint);
+  peer.destroy();
+  const pid = Number(readFileSync(pidFile, 'utf8'));
+  expect(pid).toBeGreaterThan(0);
+  expect(processRunning(pid)).toBe(true);
   await stopHostsUnder(home);
-  await new Promise((resolve) => setTimeout(resolve, 1500));
+  expect(processRunning(pid)).toBe(false);
+  await expect(connectLocal(endpoint)).rejects.toMatchObject({
+    code: expect.stringMatching(/^(ENOENT|ECONNREFUSED)$/),
+  });
   const opsFile = readdirSync(path.join(home, 'local')).find((name) => name.startsWith('ops-')) as string;
   const file = path.join(home, 'local', opsFile);
   const journal = JSON.parse(readFileSync(file, 'utf8')) as Journal;
-  leaveUnfinished(journal, first, now[0], 'Late first', RETRIED);
-  leaveUnfinished(journal, second, now[1], 'Late second', DISCARDED);
+  const retryEntry = leaveUnfinished(journal, first, now[0], 'Late first', RETRIED);
+  const discardEntry = leaveUnfinished(journal, second, now[1], 'Late second', DISCARDED);
+  expect([retryEntry, discardEntry].map((key) => journal[key].data)).toEqual([
+    expect.objectContaining({ id: RETRIED, state: 'pending', targets: [now[0].id] }),
+    expect.objectContaining({ id: DISCARDED, state: 'pending', targets: [now[1].id] }),
+  ]);
   writeFileSync(file, JSON.stringify(journal));
 
   expect((await pc.run(['login'], 'sk-proof\n')).code).toBe(0);

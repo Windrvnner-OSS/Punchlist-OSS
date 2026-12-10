@@ -191,7 +191,7 @@ it('keeps a deal deleted on another PC as a recovered copy, at deal scale', asyn
   const laptopDeals = resultValue(await ListDeals.run(B, {}));
   expect(officeDeals.items.map(({ id }) => id)).not.toContain(copy.id);
   expect(laptopDeals.items.map(({ id }) => id)).toContain(copy.id);
-}, 120000);
+}, processTimeout);
 
 it('reads the Q&A log stamp and settles its kept edits', async () => {
   const { qaLogs } = backendAt(tmp());

@@ -10,6 +10,7 @@ import { afterAll, beforeAll, expect } from 'vitest';
 import { buildCli } from '../../scripts/cli-build.mjs';
 import { processRunning } from '../../src/backend/processIdentity';
 import { noted } from '../../src/ports/errorNotes';
+import { captureProviderCli } from './providerProcess';
 
 type Provider = 'claude' | 'bedrock' | 'vertex' | 'chatgpt';
 type Run = (argv: string[], input?: string) => Promise<string>;
@@ -47,14 +48,9 @@ afterAll(async () => {
 
 function startCli(env: NodeJS.ProcessEnv, argv: string[], input?: string) {
   const child = spawn(process.execPath, [path.join(bundle, 'punchlist.mjs'), ...argv], { env, timeout: 15_000 });
-  const stdout: Buffer[] = [];
-  const stderr: Buffer[] = [];
-  child.stdout.on('data', (chunk: Buffer) => stdout.push(chunk));
-  child.stderr.on('data', (chunk: Buffer) => stderr.push(chunk));
+  const closed = captureProviderCli(child);
   child.stdin.end(input === undefined ? '' : input + '\n');
-  return once(child, 'close').then(([code]) => ({
-    code, stdout: Buffer.concat(stdout).toString(), stderr: Buffer.concat(stderr).toString(),
-  }));
+  return closed;
 }
 
 function serverFor(local: () => string, provider: Provider, serve: Serve, failures: unknown[]) {
