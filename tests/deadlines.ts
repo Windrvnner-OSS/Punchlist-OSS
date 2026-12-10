@@ -7,12 +7,13 @@
 export const processTimeout = 60_000;
 
 const diskDeadlineMultiplier = 2.7;
-// In Windows CI, 2,500 successive saves with read-back took up to 141 seconds.
-const successiveSaveMsPerWrite = 141_000 / 2_500;
-// In Windows CI, 2,500 batch saves without read-back took 36 seconds.
-const batchSaveMsPerWrite = 36_000 / 2_500;
+// In Windows CI run 48499722594, 2,500 successive saves with read-back took 141.5 seconds.
+const successiveSaveMsPerWrite = 141_500 / 2_500;
+// In Windows CI run 48504208023, 2,500 batch saves without read-back took 55.7 seconds.
+const batchSaveMsPerWrite = 55_700 / 2_500;
 
-// Scale the measured Windows cost with the workload, keeping the usual process deadline as a floor.
+// The same test ran in 5.6 s on some runs and took up to 141 s on others because Windows disk flush times vary.
+// Scale the slowest measured run, rather than a typical run, with the workload and keep the process deadline as a floor.
 export function flushedWritesTimeout(writes: number, mode: 'successive' | 'batch' = 'successive'): number {
   const msPerWrite = mode === 'batch' ? batchSaveMsPerWrite : successiveSaveMsPerWrite;
   return Math.max(processTimeout, Math.ceil(writes * msPerWrite * diskDeadlineMultiplier));

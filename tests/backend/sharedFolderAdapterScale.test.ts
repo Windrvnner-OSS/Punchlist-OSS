@@ -91,6 +91,7 @@ for (const mode of ['successive', 'batch'] as const) {
       listings: 0,
     });
     expect(adapter.poll().records).toHaveLength(existingCount + saveCount);
+    measured.report('after saves');
   });
 }
 
