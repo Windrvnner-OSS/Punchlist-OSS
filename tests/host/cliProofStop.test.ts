@@ -2,6 +2,7 @@
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { afterAll, beforeAll, expect, test } from 'vitest';
+import { waitedTestTimeout } from '../deadlines';
 import { buildProofProgram, profile, stopHostsUnder } from '../cli/proof/program';
 import { done } from '../cli/proof/team';
 import { processTimeout } from './hostLifecycleHarness';
@@ -17,7 +18,7 @@ afterAll(async () => {
   if (root) await stopHostsUnder(root);
   if (root) rmSync(root, { recursive: true, force: true });
   if (program) rmSync(program.dir, { recursive: true, force: true });
-});
+}, waitedTestTimeout);
 
 test('stopping without a running host is a successful no-op', async () => {
   const pc = profile(program.file, path.join(root, 'absent'));

@@ -4,6 +4,7 @@
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import path from 'node:path';
 import { afterAll, beforeAll, expect, test } from 'vitest';
+import { waitedTestTimeout } from '../deadlines';
 import { buildProofProgram, profile, stopHostsUnder } from '../cli/proof/program';
 import { done, startTeam, writeDataRoom, type Pc } from '../cli/proof/team';
 import { processTimeout } from './hostLifecycleHarness';
@@ -20,7 +21,7 @@ afterAll(async () => {
   await stopHostsUnder(root);
   rmSync(program.dir, { recursive: true, force: true });
   rmSync(root, { recursive: true, force: true });
-});
+}, waitedTestTimeout);
 
 test('a draft that fails is listed by the failures command with its cause', async () => {
   pc = profile(program.file, path.join(root, 'pc'), { PUNCHLIST_PROOF_UNHANDLED: path.join(root, 'unhandled.jsonl') });

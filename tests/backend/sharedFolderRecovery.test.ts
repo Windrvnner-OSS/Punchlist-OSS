@@ -3,10 +3,13 @@ import path from 'node:path';
 import { nodeFolder } from '../../src/backend/nodeFolder';
 import { WriterFlushes } from '../../src/backend/publishedBytes';
 import { expect, it, vi } from 'vitest';
+import { processTimeout } from '../deadlines';
 import { PendingSaves } from '../../src/backend/pendingSaves';
 import { publishedName } from '../../src/backend/sealedSave';
 import { SharedFolderAdapter } from '../../src/backend/sharedFolderAdapter';
 import { failure, fixture, holdSharedStage, save } from './sharedFolderAdapterKit';
+
+vi.setConfig({ testTimeout: processTimeout, hookTimeout: processTimeout });
 
 it.each(['EPERM', 'EACCES', 'EIO'])('uses an exclusive copy when linking fails with %s', (code) => {
   const { folder, shared } = fixture();
