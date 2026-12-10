@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { expect, it, vi } from 'vitest';
-import { makeSettleReply } from '../../src/backend/checklistSettlement';
+import type { BatchResult } from '../../src/backend/agentCheck';
+import { makeSettleReply, makePlaceChecklistBatch } from '../../src/backend/checklistSettlement';
 
 const item = { id: 'agreement', text: 'Confirm the signed agreement' };
 const need = 'The signed copy';
@@ -28,4 +29,34 @@ it('accepts first, vetoes a missing arrival, and routes only nonfinal none repli
   expect(gap).not.toHaveBeenCalled();
   expect(await settle(item, { kind: 'none', need }, true)).toBe(false);
   expect(gap).toHaveBeenCalledExactlyOnceWith(item);
+});
+
+it('places weak and gap rows and settles selected rows in their original order', async () => {
+  const rows = [item, ...['weak', 'gap', 'permit'].map((id) => ({ id, text: id }))];
+  const [agreement, weak, gap, permit] = rows;
+  const events: string[] = [];
+  const trail = new Map();
+  const search = [{ q: 'Permit', n: 1 }];
+  const place = makePlaceChecklistBatch({
+    trail,
+    keep: async ({ id }) => { events.push(id); },
+    gap: async ({ id }) => { events.push(id); },
+    select: ({ id }, ids) => {
+      expect(ids).toEqual([id]);
+      return [];
+    },
+    settle: async (selected) => {
+      events.push(...selected.map(({ id }) => id));
+      return [];
+    },
+  });
+  const found = (id: string): BatchResult => ({
+    kind: 'ok', where: [{ doc: 'Evidence.pdf', docId: id, loc: 'p. 1' }], trail: search,
+  });
+  await place(rows, new Map<string, BatchResult>([
+    [permit.id, found(permit.id)], [gap.id, { kind: 'gap', trail: search, read: [] }],
+    [weak.id, { kind: 'weak', why: 'Search unavailable' }], [agreement.id, found(agreement.id)],
+  ]));
+  expect(events).toEqual([weak.id, gap.id, agreement.id, permit.id]);
+  expect([...trail.keys()]).toEqual([agreement.id, gap.id, permit.id]);
 });

@@ -212,7 +212,7 @@ import {
   type CandidateCompanions, itemsWithChecklistEvidence, checklistReplySettler, mergeChecklist,
   cutRowsRefused, guardChecklistAsk, makeIsolateAwayItems,
 } from './checklistEvidence';
-import { makeSettleReply } from './checklistSettlement';
+import { makeSettleReply, makePlaceChecklistBatch } from './checklistSettlement';
 import { lookResult, lookSame, lookBefore } from './roundsLook';
 import {
   citedByLooks, checklistLook, finishChecklistRows, usesChecklistBaseline,
@@ -4191,25 +4191,12 @@ export function nodeAi(o: AiOptions) {
       const all = o.docs.all(dealId);
       return ids.filter((id) => checkPairs.get(id) || all.get(id)?.folder === ATTACHED);
     };
-    const place = async (part: ChecklistItem[], out: Map<string, BatchResult>) => {
-      const selected = new Map<string, DocRecord[]>();
-      for (const it of part) {
-        const r = out.get(it.id)!;
-        if (r.kind === 'weak') {
-          if (!checklistRefusal()) await keep(it, r.why);
-          continue;
-        }
-        trailOf.set(it.id, r.trail);
-        if (r.kind === 'gap') {
-          await recordAgentGap(it, r);
-          continue;
-        }
-        const ids = r.where.map(({ docId }) => docId);
-        const required = requiredCheckIds(ids).length || named.get(it.id)?.length;
-        selected.set(it.id, required ? ownEvidence(it, ids) : candidates(ids, it));
-      }
-      await settleOwn(itemsWithChecklistEvidence(part, selected), selected, true, false);
-    };
+    const place = makePlaceChecklistBatch({
+      keep, trail: trailOf, gap: recordAgentGap,
+      select: (it, ids) => requiredCheckIds(ids).length || named.get(it.id)?.length
+        ? ownEvidence(it, ids) : candidates(ids, it),
+      settle: (items, selected) => settleOwn(items, selected, true, false),
+    });
     /**
      * items with no documents to start from, put to the agent a few at a time: runs go together, up to
      * `limits.modelAtOnce`, and what each found is placed in order (askInOrder.ts, #1996)
