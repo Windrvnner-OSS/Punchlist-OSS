@@ -489,9 +489,10 @@ was unreachable.
 
 Each install stores its local preferences and live-operation heartbeat separately from the team's shared records.
 It keeps an ID for each shared folder (`install.json`, with a second copy), and an undo journal (`ops-<id>.json`).
-The saved preferences, profile and account sign-in use the local-data read boundary. A damaged file moves to a
-named copy before defaults can be saved. `punchlist failures` reports the copy and decoder cause. A refused read or
-move does not authorize a default write.
+Saved preferences, folder placements and rules, profile, account sign-in and deal selection use the local-data
+recovery boundary. A damaged file moves to a named copy before defaults can be saved. The CLI reports the copy's
+path and decoder cause on the command's stderr. The host reports them through `punchlist failures`, or on stderr
+if the log is unavailable. A refused read or move does not authorize a default write.
 A confirmed folder placement is saved before its derived search rule. A rule write refusal is reported in the
 failure log, and folder search can learn the rule again from the saved placement.
 
