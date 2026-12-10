@@ -10,8 +10,8 @@ import type { Converter } from './convert';
 import { type InlineDocument, inlineDocuments } from './inlineDocuments';
 import { classify, ModelError } from './modelError';
 import {
-  busy, credentialRefused, dropBody, permissionDenied, readJsonBody, REQUEST_RETRY_FIRST_MS,
-  retryDelayMs, retrying, shouldRetry,
+  busy, credentialRefused, dropBody, permissionDenied, readJsonBody,
+  retryDelayMs, retryFirstMs, retrying, shouldRetry,
   retryDroppedRequest, unreachableError,
 } from './requestRetry';
 import { modelGate } from './modelGate';
@@ -177,7 +177,7 @@ async function request<T>(o: CloudClaudeOptions, model: string, payload: object,
       status: reply.status, providerCode: error.providerCode, retryAfterMs: after,
     });
     return { kind: 'busy', error: exhausted, after };
-  }, { tries: control.limits.aiRetries, firstMs: o.retryMs ?? REQUEST_RETRY_FIRST_MS });
+  }, { tries: control.limits.aiRetries, firstMs: retryFirstMs(!count, o.retryMs) });
 }
 
 /** The secrets of a credential: its token and, for a signed-in role, each of the role's own values. */

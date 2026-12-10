@@ -17,6 +17,25 @@ vi.mock('../../src/control', async (original) => {
 
 const fail = (extra: object = {}) => Object.assign(new Error('said 500: internal'), extra);
 
+it.each([false, true])('retries on the default clock for empty=%s', async (empty) => {
+  vi.useFakeTimers();
+  try {
+    const started = Date.now();
+    const times: number[] = [];
+    const result = retrier()(async () => {
+      times.push(Date.now() - started);
+      if (times.length === 3) return 'ok';
+      if (empty) return ' ';
+      throw fail();
+    }, (reply) => !reply.trim());
+    await vi.runAllTimersAsync();
+    await expect(result).resolves.toBe('ok');
+    expect(times).toEqual([0, 2000, 6000]);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 describe('the retry policy', () => {
   it.each([[0, 1], [4, 5]])('uses %i retries from the control file for %i attempts', async (retries, attempts) => {
     const previous = setting.aiRetries;

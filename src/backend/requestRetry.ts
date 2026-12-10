@@ -1,3 +1,4 @@
+import { control } from '../control';
 import { expected, withoutSecrets } from '../domain/errors';
 import { errorChainText } from '../domain/result';
 import { noted } from '../ports/errorNotes';
@@ -22,7 +23,13 @@ export function dropBody(reply: Response): void {
   reply.body?.cancel().catch((error: unknown) => noted(error, 'canceling a reply body'));
 }
 
-export const REQUEST_RETRY_FIRST_MS = 1000;
+const NON_INFERENCE_RETRY_FIRST_MS = 1000;
+
+/** Inference follows the control's retry pacing; other requests keep their own default. */
+export function retryFirstMs(inference: boolean, override?: number): number {
+  return override ?? (inference ? control.timings.aiRetryWait : NON_INFERENCE_RETRY_FIRST_MS);
+}
+
 export const RETRY_AFTER_MAX_MS = 60_000;
 
 /** Numeric guidance uses seconds. HTTP dates name the next retry time. */

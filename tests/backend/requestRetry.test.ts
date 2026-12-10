@@ -1,6 +1,13 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { cloudClaudeService } from '../../src/backend/cloudClaude';
+import { northService } from '../../src/backend/north';
+import { openAiService } from '../../src/backend/openai';
+import { tokenHolder } from '../../src/backend/signInToken';
+import { dropReply } from './fixtures/transportFailure';
 import { ModelError } from '../../src/backend/modelError';
-import { busy, readJsonBody, retryDelayMs, retrying, shouldRetry, unreachableError } from '../../src/backend/requestRetry';
+import {
+  busy, readJsonBody, retryDelayMs, retrying, shouldRetry, unreachableError,
+} from '../../src/backend/requestRetry';
 import { retrier } from '../../src/backend/retry';
 
 describe('connector retry policy', () => {
@@ -70,4 +77,89 @@ it.each([408, 409, 429, 500, 503, 529])('classifies %i as busy', (status) => {
 
 it.each([undefined, 200, 400, 401, 403, 407, 428, 430, 499])('does not classify %s as busy', (status) => {
   expect(busy(status)).toBe(false);
+});
+
+const address = 'https://models.example';
+const models = { fast: 'fast-model', standard: 'standard-model', thorough: 'thorough-model' };
+const input = { model: 'fast', prompt: 'Question' };
+const openAI = (fetch: typeof globalThis.fetch, retryMs?: number) =>
+  openAiService({ base: address, models, fetch, key: 'test-token', retryMs });
+const key = () => tokenHolder({ waitMs: 100, token: 'test-token' });
+const cloud = (fetch: typeof globalThis.fetch) =>
+  cloudClaudeService({ address, models, fetch, key: key(), route: { provider: 'vertex' } });
+const north = (fetch: typeof globalThis.fetch) => northService({ address, models, fetch, token: key() });
+
+describe('inference waits at the transport boundary', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.spyOn(Math, 'random').mockReturnValue(0.5);
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  const connectors = [
+    { make: cloud, route: 'cloud' },
+    { make: north, route: 'North' },
+    { make: openAI, route: 'OpenAI' },
+    { make: north, route: 'North continuation', continuation: true },
+    { make: openAI, route: 'OpenAI continuation', continuation: true },
+  ];
+
+  it.each(connectors)(
+    '$route makes two retries at the jittered 2s and 4s base waits', async ({ make, continuation }) => {
+      const started = Date.now();
+      const times: number[] = [];
+      const service = make(async (_url, init) => {
+        if (init?.method !== 'POST') return Response.json({ output: [] });
+        times.push(Date.now() - started);
+        return new Response(null, { status: 503 });
+      });
+      const request = continuation ? service.converse!({ ...input, conversation: 'stored-turn' })
+        : service.complete(input);
+      const result = expect(request).rejects.toMatchObject({ code: 'unreachable', status: 503 });
+      await vi.runAllTimersAsync();
+      await result;
+      expect(times).toEqual([0, 1750, 5250]);
+    },
+  );
+
+  it('waits for service guidance untouched before using the explicit local override', async () => {
+    const started = Date.now();
+    const times: number[] = [];
+    const service = openAI(async () => {
+      times.push(Date.now() - started);
+      if (times.length === 1) return new Response(null, { status: 429, headers: { 'retry-after': '3' } });
+      return new Response(null, { status: 503 });
+    }, 800);
+    const result = expect(service.complete(input)).rejects.toMatchObject({ status: 503 });
+    await vi.runAllTimersAsync();
+    await result;
+    expect(times).toEqual([0, 3000, 4400]);
+  });
+
+  it('keeps the old local wait for a non-inference read', async () => {
+    const started = Date.now();
+    const times: number[] = [];
+    const service = north(async () => {
+      times.push(Date.now() - started);
+      return times.length === 1 ? new Response(null, { status: 503 }) : Response.json({});
+    });
+    const result = service.checkSignIn!();
+    await vi.runAllTimersAsync();
+    await result;
+    expect(times).toEqual([0, 875]);
+  });
+});
+
+it('does not replay a remote conversation turn whose response disconnects', async () => {
+  const fetch = vi.fn(async (_url: unknown, init?: RequestInit) => {
+    if (init?.method !== 'POST') return Response.json({ output: [] });
+    return dropReply('in the body', Response.json({}));
+  });
+  await expect(openAI(fetch, 1).converse!({ ...input, conversation: 'stored-turn' }))
+    .rejects.toMatchObject({ code: 'unreachable' });
+  expect(fetch.mock.calls.filter(([, init]) => init?.method === 'POST')).toHaveLength(1);
 });

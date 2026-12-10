@@ -34,8 +34,8 @@ import { noted } from '../ports/errorNotes';
 import { classify, ModelError } from './modelError';
 import { cutOff, limitsOf } from './limits';
 import {
-  busy, credentialRefused, dropBody, permissionDenied, readJsonBody, REQUEST_RETRY_FIRST_MS, requestAborted,
-  RETRY_AFTER_MAX_MS, retryAfterMs, retryDelayMs, retryDroppedRequest, retrying, shouldRetry,
+  busy, credentialRefused, dropBody, permissionDenied, readJsonBody, requestAborted,
+  RETRY_AFTER_MAX_MS, retryAfterMs, retryDelayMs, retryDroppedRequest, retryFirstMs, retrying, shouldRetry,
   unreachableError, unreadBody,
 } from './requestRetry';
 import { modelGate } from './modelGate';
@@ -180,7 +180,8 @@ export function northService(o: NorthOptions): NorthService {
   async function call<T>(
     method: string, path: string, body?: BodyInit, { json = true, continuation = false } = {},
   ): Promise<T> {
-    const inference = path === '/v1/chat' && !continuation;
+    const inference = path === '/v1/chat';
+    const replayInference = inference && !continuation;
     return retrying<T>(async () => {
       const token = await o.token.get();
       const init = requestInit(o, token, method, json, body);
@@ -191,7 +192,7 @@ export function northService(o: NorthOptions): NorthService {
         if (reply.ok) raw = await reply.text();
       } catch (error) {
         const ended = cutIfStopped(unreachable(error), init.signal);
-        if (retriesDrop(error, init, inference, reply !== undefined)) return { kind: 'drop', error: ended };
+        if (retriesDrop(error, init, replayInference, reply !== undefined)) return { kind: 'drop', error: ended };
         throw ended;
       }
       if (raw !== undefined) return { kind: 'done', value: readJsonBody<T>(raw, [token]) };
@@ -214,7 +215,7 @@ export function northService(o: NorthOptions): NorthService {
       return { kind: 'busy', error: Object.assign(error, { northCode: e.northCode }), after: e.retryAfterMs };
     }, {
       tries: (o.busyTries ?? control.limits.busyTries) - 1, dropTries: o.dropTries ?? control.limits.dropTries,
-      firstMs: REQUEST_RETRY_FIRST_MS, busyCapMs: RETRY_AFTER_MAX_MS, method, wait: o.sleep,
+      firstMs: retryFirstMs(inference), busyCapMs: RETRY_AFTER_MAX_MS, method, wait: o.sleep,
     });
   }
   return {

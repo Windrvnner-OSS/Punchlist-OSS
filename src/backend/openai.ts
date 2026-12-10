@@ -33,8 +33,8 @@ import { withoutSecrets } from '../domain/errors';
 import { classify, errorEnvelope, ModelError } from './modelError';
 import { cutOff as cutOffError, limitsOf } from './limits';
 import {
-  busy, credentialRefused, dropBody, readJsonBody, readTextKeepingDenial, REQUEST_RETRY_FIRST_MS,
-  retryDelayMs, retrying, shouldRetry, unreadBody,
+  busy, credentialRefused, dropBody, readJsonBody, readTextKeepingDenial,
+  retryDelayMs, retryFirstMs, retrying, shouldRetry, unreadBody,
   retryDroppedRequest, unreachableError,
 } from './requestRetry';
 import { modelGate } from './modelGate';
@@ -107,6 +107,7 @@ export function openAiService(o: OpenAiOptions): ModelService {
   const noFileStore = (status: number) => status === 404 && o.api === 'chat';
   /** Receipt includes the response body so eligible drops share the request's retry budget. */
   async function request(path: string, init: RequestInit = {}, options: RequestOptions = {}): Promise<Reply> {
+    const inference = init.method === 'POST' && (path === '/responses' || path === '/chat/completions');
     return retrying<Reply>(async () => {
       const { token, kind } = await credentialFrom(o.key);
       const headers = new Headers(init.headers);
@@ -129,7 +130,9 @@ export function openAiService(o: OpenAiOptions): ModelService {
           return { kind: status ? 'busy' : 'drop', error, after };
         }
       }
-    }, { tries: maxRetries, firstMs: o.retryMs ?? REQUEST_RETRY_FIRST_MS, method: init.method });
+    }, {
+      tries: maxRetries, firstMs: retryFirstMs(inference, o.retryMs), method: init.method,
+    });
   }
 
   /** Send one HTTP attempt and read its body with the same deadline as the headers. */
