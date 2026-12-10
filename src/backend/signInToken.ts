@@ -200,7 +200,7 @@ export function withHostStop<T>(host: AbortSignal | undefined, run: () => T): T 
 export function callSignal(timeoutMs: number, method = 'POST'): AbortSignal {
   const limit = AbortSignal.timeout(timeoutMs);
   if (method === 'DELETE') return limit;
-  return mergeStopSignals(currentStopSignal(), limit) ?? limit;
+  return mergeStopSignals(currentStopSignal(), limit);
 }
 
 /**
