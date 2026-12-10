@@ -273,7 +273,9 @@ describe('the checklist import apply refuses positions the preview did not retur
     const preview = await previewed(app);
     const before = operations(app.store);
     const applied = await ApplyChecklistImport.run(app.store, { ...preview, ...choices });
-    expect(applied.ok ? null : applied.error).toEqual({ kind: 'rejected', message: NOT_IN_PREVIEW });
+    expect(applied.ok ? null : applied.error).toEqual({
+      kind: 'rejected', reason: 'notInPreview', message: NOT_IN_PREVIEW,
+    });
     expect(operations(app.store)).toBe(before);
   });
 });
