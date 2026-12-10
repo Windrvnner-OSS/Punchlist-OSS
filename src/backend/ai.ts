@@ -4067,8 +4067,12 @@ export function nodeAi(o: AiOptions) {
     });
     const settleReply = makeSettleReply({
       accept: (reply) => acceptChecklistSources(o.docs.confirmPresent, missingSource, dealId, reply),
-      missingArrival: (it) => missingArrival(it, readFor.get(it.id)), leaveForArrival,
-      pass: (it, where) => note(it, 'ok', undefined, { where }), raise, needs: needOf, gap: (it) => note(it, 'gap'),
+      missingArrival: (it) => missingArrival(it, readFor.get(it.id)),
+      leaveForArrival,
+      pass: (it, where) => note(it, 'ok', undefined, { where }),
+      raise,
+      needs: needOf,
+      gap: (it) => note(it, 'gap'),
       weak: async (it, reply) => {
         const stop = checklistRefusal();
         const why = stop ? checklistWeakWhy(stop, reply) : reply.reason ?? UNUSABLE_ON_IT;
@@ -4133,19 +4137,30 @@ export function nodeAi(o: AiOptions) {
       return Array.from({ length: Math.ceil(items.length / size) }, (_x, k) => items.slice(k * size, (k + 1) * size));
     };
     const settleOwn = makeSettleOwn({
-      heldOwn, hold: (it, why) => note(it, 'unsettled', undefined, { why }), width, settleReply, settle,
+      heldOwn,
+      hold: (it, why) => note(it, 'unsettled', undefined, { why }),
+      width,
+      settleReply,
+      settle,
       readWide: (items, own, explicit) => readWideOwn(items, own, (part, docs, earlier, batch) =>
         settleReplies(part, docs, true, explicit ? own : undefined, earlier, batch), explicit),
     });
     const rejected = new Set<string>();
     const keep = makeChecklistKeep({
-      prior, readFor, needOf, trailOf, rejected,
+      prior,
+      readFor,
+      needOf,
+      trailOf,
+      rejected,
       restore: (it, line) => note(it, line.result as Outcome, line.finding, line.result === 'ok'
         ? { where: line.where } : {}),
       unsettled: (it, why) => note(it, 'unsettled', undefined, { why }),
     });
     const recordAgentGap = makeRecordAgentGap({
-      readFor, needOf, closedWhy, awayWhy: (ids) => awayWhy(dealId, ids),
+      readFor,
+      needOf,
+      closedWhy,
+      awayWhy: (ids) => awayWhy(dealId, ids),
       write: (it, outcome, why) => note(it, outcome, undefined, why ? { why } : undefined),
     });
     const requiredCheckIds = (ids: string[]) => {
@@ -4153,7 +4168,9 @@ export function nodeAi(o: AiOptions) {
       return ids.filter((id) => checkPairs.get(id) || all.get(id)?.folder === ATTACHED);
     };
     const place = makePlaceChecklistBatch({
-      keep, trail: trailOf, gap: recordAgentGap,
+      keep,
+      trail: trailOf,
+      gap: recordAgentGap,
       select: (it, ids) => requiredCheckIds(ids).length || named.get(it.id)?.length
         ? ownEvidence(it, ids) : candidates(ids, it),
       settle: (items, selected) => settleOwn(items, selected, true, false),
@@ -4181,7 +4198,12 @@ export function nodeAi(o: AiOptions) {
         keepChecklistRecords(optional, it, docs, false, false);
       }
     };
-    const work = makeChecklistWork({ chooseChecklistEvidence, settleOwn, rejected, search });
+    const work = makeChecklistWork({
+      chooseChecklistEvidence,
+      settleOwn,
+      rejected,
+      search,
+    });
     /** the result a look is compared with: an ok or a gap, worded as it was, every document it rests on still here */
     const baselineOf = (it: ChecklistItem) => {
       const l = prior.get(it.id);

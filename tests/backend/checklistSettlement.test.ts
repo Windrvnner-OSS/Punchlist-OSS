@@ -1,8 +1,35 @@
 // @vitest-environment node
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
+import { makeSettleOwn } from '../../src/backend/checklistSettlement';
 import { items } from './arrivalEvidenceKit';
 import { citedItems, nineSources, seedBaseline } from './ownReadsKit';
 import { deal, itemsIn, Mem, recordsIn, setup, val } from './reviewKit';
+
+it('holds unavailable owners out of wide and packed reads', async () => {
+  const [heldWide, heldPacked, wide, packed] = items;
+  const packedSources = nineSources.slice(0, 1);
+  const own = new Map([
+    [heldWide.id, nineSources], [heldPacked.id, packedSources],
+    [wide.id, nineSources], [packed.id, packedSources],
+  ]);
+  const hold = vi.fn(async () => {});
+  const readWide = vi.fn(async () => new Map());
+  const settle = vi.fn(async () => []);
+  const settleOwn = makeSettleOwn({
+    heldOwn: new Map([[heldWide.id, 'Wide source unavailable'], [heldPacked.id, 'Packed source unavailable']]),
+    hold,
+    width: 2,
+    readWide,
+    settleReply: async () => false,
+    settle,
+  });
+
+  await settleOwn([heldWide, heldPacked, wide, packed], own, false);
+
+  expect(hold.mock.calls).toEqual([[heldWide, 'Wide source unavailable'], [heldPacked, 'Packed source unavailable']]);
+  expect.soft(readWide).toHaveBeenCalledExactlyOnceWith([wide], own, true);
+  expect.soft(settle).toHaveBeenCalledExactlyOnceWith([packed], packedSources, false, own, undefined);
+});
 
 it('settles wide owners before packed owners even when the packed row comes first', async () => {
   const [packed, wide] = items;

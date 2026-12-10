@@ -65,6 +65,27 @@ it.each(['same', 'changed', 'rejected', 'absent'] as const)('keeps prior support
   }
 });
 
+it('restores the prior gap search trail when the current check has none', async () => {
+  const trail = [{ q: 'Executed agreement', n: 0 }];
+  const line: CheckLine = { v: 1, at: '2026-01-01', result: 'gap', text: item.text, trail };
+  const trailOf = new Map<string, typeof trail>();
+  let restoredTrail: typeof trail | undefined;
+  const keep = makeChecklistKeep({
+    prior: new Map([[item.id, line]]),
+    readFor: new Map(),
+    needOf: new Map(),
+    trailOf,
+    rejected: new Set(),
+    restore: async () => {
+      restoredTrail = trailOf.get(item.id);
+    },
+    unsettled: async () => expect.unreachable(),
+  });
+
+  await keep(item, 'Search could not finish');
+  expect(restoredTrail).toEqual(trail);
+});
+
 it('records agent reads and need while a closed folder takes priority over unread files', async () => {
   const readFor = new Map<string, Set<string>>();
   const needOf = new Map<string, string>();
