@@ -38,6 +38,10 @@ import {
   fittingFindingBody as fits,
   lockupChecklist as one,
   storedFindings,
+  finding,
+  lockUpFindingTitle,
+  spendCap,
+  spendCapMessage,
 } from './aiKit';
 import { holdUntil, recordMatches } from './reviewKit';
 import { roomPath } from '../../src/backend/roomPath';
@@ -75,7 +79,6 @@ import {
   closedFinding,
   distributionRisk,
   draftOf,
-  finding,
   findingData,
   has,
   citedSearchReply,
@@ -523,7 +526,9 @@ describe('the chat agent', () => {
     const s = setup(citedSearchReply, { d1: [FA] }, { turn: (_c, n) => n === 1
       ? searchFor('lock-up ratio', 'findings')
       : n === 2 ? searchFor('lock-up ratio', 'qa') : { text: 'Q2 says it will be conformed.', sources: [] } });
-    await deal(s.repo); await finding(s.repo, 'f_1', 'Lock-up ratio differs from the term sheet', { body: ['The draft has 1.25x.'] }); await finding(s.repo, 'f_2', 'Insurance gap');
+    await deal(s.repo);
+    await finding(s.repo, 'f_1', lockUpFindingTitle, { body: ['The draft has 1.25x.'] });
+    await finding(s.repo, 'f_2', 'Insurance gap');
     val(await s.repo.transaction({ writes: [{ kind: 'question', id: 'q_2', data: { id: 'q_2', dealId: 'd1', n: 2, text: 'Confirm the lock-up ratio', response: 'It will be conformed to 1.30x.', status: 'answered' }, expectedRev: null }], index: { dealId: 'd1', add: [{ kind: 'question', id: 'q_2' }] } }));
     const r = val(await s.ai.answer(ask('What about the lock-up ratio?')));
     const hit = 'Finding “Lock-up ratio differs from the term sheet” (open): The draft has 1.25x.';
@@ -548,7 +553,7 @@ describe('the chat agent', () => {
     const catchUp = (c: Call) => (isFirstTurn(c) ? { tool: 'brief' } : answered);
     const s = setup(briefOrSearch, { d1: [FA] }, { turn: catchUp });
     await deal(s.repo);
-    await finding(s.repo, 'f_1', 'Lock-up ratio differs from the term sheet');
+    await finding(s.repo, 'f_1', lockUpFindingTitle);
     const r = val(await s.ai.answer(ask('Catch me up on the deal')));
     expect(r.text).toBe('The lock-up matters most.');
     const told = s.turns[1].prompt;
@@ -575,7 +580,7 @@ describe('the chat agent', () => {
     const two = setup(lockUpFirst, undefined, { turn: catchUp });
     await deal(two.repo);
     await deal(two.repo, 'd2', 'Project Wingtip');
-    await finding(two.repo, 'f_1', 'Lock-up ratio differs from the term sheet');
+    await finding(two.repo, 'f_1', lockUpFindingTitle);
     const acrossDeals = { message: 'Catch me up', history: [], model: 'thorough', dealIds: ['d1', 'd2'] };
     const both = val(await two.ai.answer(acrossDeals));
     const briefs = /Project Proseware:\nBEGIN DOCUMENT TEXT \S+\nLock-up first\.\nEND DOCUMENT TEXT \S+\n\n/;
@@ -597,7 +602,7 @@ describe('the chat agent', () => {
     // a brief the model cannot write is said so, and the answer still comes
     const unread = setup((c) => (isBrief(c) ? 'no' : citedSearchReply(c)), { d1: [FA] }, { turn: catchUp });
     await deal(unread.repo);
-    await finding(unread.repo, 'f_1', 'Lock-up ratio differs from the term sheet');
+    await finding(unread.repo, 'f_1', lockUpFindingTitle);
     const failed = val(await unread.ai.answer(ask('Catch me up')));
     expect(unread.turns[1].prompt).toContain(
       `the catch-up could not be written: ${SERVICE}’s reply could not be read.`,
@@ -624,7 +629,7 @@ describe('the chat agent', () => {
       : flakyList(kind, dealId));
     const dropped = setup(citedSearchReply, { d1: [FA] }, { repo: flaky, turn: catchUp });
     await deal(dropped.repo);
-    await finding(dropped.repo, 'f_1', 'Lock-up ratio differs from the term sheet');
+    await finding(dropped.repo, 'f_1', lockUpFindingTitle);
     findingReads = 0;
     expect(val(await dropped.ai.answer(ask('Catch me up'))).text).toBe('Done.');
     const folderDown = 'the catch-up could not be written: The Punchlist folder cannot be read.';
@@ -635,7 +640,7 @@ describe('the chat agent', () => {
       throw Object.assign(new Error('ECONNREFUSED'), { code: 'unreachable' });
     }, { d1: [FA] }, { turn: catchUp });
     await deal(down.repo);
-    await finding(down.repo, 'f_1', 'Lock-up ratio differs from the term sheet');
+    await finding(down.repo, 'f_1', lockUpFindingTitle);
     const r = await down.ai.answer(ask('Catch me up'));
     expect(!r.ok && r.error.kind).toBe('unreachable');
   });
@@ -644,7 +649,8 @@ describe('the chat agent', () => {
     const repo = memRepo(clock); const list = repo.list.bind(repo); let down = true;
     repo.list = async (kind, dealId) => (down && dealId === 'd1' && (kind === 'finding' || kind === 'question') ? { ok: false as const, error: { kind: 'unreachable' as const, message: 'The Punchlist folder cannot be read' } } : list(kind, dealId));
     const s = setup(citedSearchReply, { d1: [FA] }, { repo, turn: (_c, n) => n === 1 ? { tool: 'search', what: 'all', query: 'lock-up ratio' } : { text: 'Done.', sources: [] } });
-    await deal(s.repo); await finding(s.repo, 'f_1', 'Lock-up ratio differs from the term sheet');
+    await deal(s.repo);
+    await finding(s.repo, 'f_1', lockUpFindingTitle);
     const r = val(await s.ai.answer(ask('What about the lock-up ratio?')));
     expect(s.turns[1].prompt).toContain('Findings in Project Proseware could not be read just now.'); expect(s.turns[1].prompt).toContain('Questions in Project Proseware could not be read just now.');
     expect(s.turns[1].prompt).not.toContain('none answers'); expect(s.turns[1].prompt).not.toContain('no question answers');
@@ -907,7 +913,7 @@ describe('a kept conversation', () => {
       { talks: true, turn: catchUp, toolCalls });
     const seen = spied(s);
     await deal(s.repo);
-    await finding(s.repo, 'f_1', 'Lock-up ratio differs from the term sheet');
+    await finding(s.repo, 'f_1', lockUpFindingTitle);
     expect(val(await s.ai.answer(ask('Catch me up'))).text).toBe('Done.');
     // native: as the call's result; hybrid: in the next message
     const told = toolCalls === 'native' ? seen[1].results![0].text : seen[1].prompt;
@@ -1006,19 +1012,18 @@ describe('a kept conversation', () => {
   });
 
   it.each([402, 429, 500])('keeps native tool mode when a spend cap arrives with status %d', async (status) => {
-    const message = 'Spend limit reached. Resets at 00:00 UTC.';
     const s = setup(citedSearchReply, undefined, { talks: true, toolCalls: 'native', turn: twoTurns });
     let capped = true;
     const converse = s.svc.converse.bind(s.svc);
     s.svc.converse = async (input, report) => {
       if (input.results?.length && capped) {
-        throw Object.assign(new Error(message), { code: 'unreachable', reason: 'quota', status });
+        throw spendCap(status);
       }
       return converse(input, report);
     };
     const seen = spied(s);
     const refused = await s.ai.answer(ask('What is the lock-up?'));
-    const diagnostic = `claude (thorough): ${message}`;
+    const diagnostic = `claude (thorough): ${spendCapMessage}`;
     expect(refused).toEqual({
       ok: false, error: { kind: 'unreachable', reason: 'quota', message: diagnostic, cause: diagnostic },
     });
@@ -2124,7 +2129,7 @@ describe('text the model writes is kept as given, edge spaces and tabs included'
     const catchUp = (_c: Call, n: number) => (n === 1 ? { tool: 'brief' } : { text: 'Done.', sources: [] });
     const s = setup(briefOrSearch, { d1: [FA] }, { turn: catchUp });
     await deal(s.repo);
-    await finding(s.repo, 'f_1', 'Lock-up ratio differs from the term sheet');
+    await finding(s.repo, 'f_1', lockUpFindingTitle);
     val(await s.ai.answer(ask('Catch me up on the deal')));
     const brief = ' The lock-up mismatch matters most.\n\tNothing else is open.';
     expect(s.turns[1].prompt).toContain(`\n${brief}\nEND DOCUMENT TEXT `);

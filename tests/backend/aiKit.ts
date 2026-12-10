@@ -314,15 +314,14 @@ export async function deal(repo: Repository, id = 'd1', name = 'Project Prosewar
   }));
 }
 
-export async function finding(repo: Repository, id: string, title: string, extra: object = {}) {
-  const data = {
-    id, dealId: 'd1', title, workstream: 'Legal', status: 'open', body: ['As written. [1]'], sources: [], ...extra,
-  };
-  val(await repo.transaction({
-    writes: [{ kind: 'finding', id, data, expectedRev: null }],
-    index: { dealId: 'd1', add: [{ kind: 'finding', id }] },
-  }));
-}
+export { finding } from './findingFixture';
+
+export const lockUpFindingTitle = 'Lock-up ratio differs from the term sheet';
+
+export const spendCapMessage = 'Spend limit reached. Resets at 00:00 UTC.';
+
+export const spendCap = (status?: number) =>
+  Object.assign(new Error(spendCapMessage), { code: 'unreachable', reason: 'quota', status });
 
 export function searchRoomFiller(count: number): DocRecord[] {
   const searchTerms = /permit|expiry|ELT|equipment|lease|transfer|export|license|terms|PPA|power|purchase/i;

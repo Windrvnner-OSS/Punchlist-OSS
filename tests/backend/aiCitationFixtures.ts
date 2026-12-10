@@ -1,5 +1,6 @@
 import {
   deal,
+  finding,
   FA,
   IM,
   MINUTES,
@@ -19,31 +20,6 @@ import type { Repository } from '../../src/ports';
 import { scaleMemoInput } from '../fixtures/memoScale';
 import type { DocRecord } from '../../src/backend/documents';
 import { listedIds, itemsIn, OK, recordMatches } from './reviewKit';
-
-export async function finding(repo: Repository, id: string, title: string, extra: object = {}) {
-  val(
-    await repo.transaction({
-      writes: [
-        {
-          kind: 'finding',
-          id,
-          data: {
-            id,
-            dealId: 'd1',
-            title,
-            workstream: 'Legal',
-            status: 'open',
-            body: ['As written. [^1]'],
-            sources: [],
-            ...extra,
-          },
-          expectedRev: null,
-        },
-      ],
-      index: { dealId: 'd1', add: [{ kind: 'finding', id }] },
-    }),
-  );
-}
 
 /** the search helper's reading: what the script says the documents it was given say, citing each of them on page 1 */
 export const citedSearchReply = (c: Call) => ({

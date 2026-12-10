@@ -16,13 +16,13 @@ import {
   tag,
   TWELVE,
   twelve,
+  finding,
 } from './aiKit';
 import { describe, it, expect, vi } from 'vitest';
 import { processTimeout } from '../deadlines';
 import { asRecord } from '../../src/backend/documentData';
 import { qid, LISTED_ID, itemsIn, affectedAs, expectAskedAgainNaming } from './reviewKit';
 import {
-  finding,
   findingData,
   question,
 } from './aiCitationFixtures';
