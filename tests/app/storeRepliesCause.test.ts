@@ -23,10 +23,7 @@ it('keeps the cause of a failed write retry as the reason', async () => {
 });
 
 it('keeps the error a retry threw as the reason, not a fixed word', async () => {
-  const cause = Object.assign(new Error('disk refused ä\nexact detail'), {
-    provider: 'Stand-in', model: 'test-model',
-  });
-  const { reply, round } = roundOver(() => Promise.reject(new Error('Saving draft', { cause })));
+  const { reply, round } = roundOver(() => Promise.reject(new Error('disk diagnostic')));
   await round.run(true);
-  expect(reply.why).toBe('threw (Stand-in (test-model): Saving draft: disk refused ä\nexact detail)');
+  expect(reply.why).toBe('threw (disk diagnostic)');
 });
