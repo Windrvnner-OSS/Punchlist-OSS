@@ -352,22 +352,25 @@ it('releases an older failed writer handle and does not keep an unbounded histor
   const firstFd = fs.openSync(first, 'wx');
   const secondFd = fs.openSync(second, 'wx');
   const thirdFd = fs.openSync(third, 'wx');
+  // Tests share one process and its descriptor numbers: a closed number may already belong to another test's
+  // file, so a descriptor counts as released when the writer closed it, not when fstat fails.
+  const closed: number[] = [];
+  const realClose = fs.closeSync;
+  const closing = vi.spyOn(fs, 'closeSync').mockImplementation((fd) => {
+    closed.push(fd);
+    return realClose(fd);
+  });
   try {
     flushes.retain(first, firstFd);
     flushes.retain(second, secondFd);
-    expect(() => fs.fstatSync(firstFd)).toThrow(expect.objectContaining({ code: 'EBADF' }));
+    expect(closed).toEqual([firstFd]);
     expect(flushes.retry(second)).toBe(true);
     flushes.retain(third, thirdFd);
     expect(flushes.retry(third)).toBe(true);
     expect(flushes.retry(second)).toBe(false);
   } finally {
-    for (const fd of [firstFd, secondFd, thirdFd]) {
-      try {
-        fs.closeSync(fd);
-      } catch (error) {
-        expect(error).toMatchObject({ code: 'EBADF' });
-      }
-    }
+    closing.mockRestore();
+    for (const fd of [firstFd, secondFd, thirdFd].filter((fd) => !closed.includes(fd))) fs.closeSync(fd);
   }
 });
 
