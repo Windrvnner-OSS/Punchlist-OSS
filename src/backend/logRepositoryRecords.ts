@@ -24,7 +24,8 @@ export function loadedSingleHead(
 export function recordChangeForWrite(write: Write, ver: string, base: string[], priorSchema?: number): RecChange {
   const { kind, id, data } = write;
   // #1931: An older build can fold away this explicit choice, so it must not edit it.
-  const minimum = write.beside && kind === 'question' ? QUESTION_RESTORE_SCHEMA : schemaOf(kind, data);
+  const restore = write.beside && kind === 'question' ? QUESTION_RESTORE_SCHEMA : 1;
+  const minimum = Math.max(restore, schemaOf(kind, data));
   return {
     kind, id, ver, base, data, schema: Math.max(priorSchema ?? 0, minimum),
     ...(write.beside ? { beside: true } : {}),

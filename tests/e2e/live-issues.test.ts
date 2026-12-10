@@ -4,6 +4,7 @@
 // A two-page PDF list of seven points: one repeats a finding already
 // raised, one repeats an earlier point, the rest are new, and a heading and a closing note raise nothing.
 //   npm run e2e:live -- tests/e2e/live-issues.test.ts
+import { plainCited } from '../../src/domain/citedValue';
 import { describe, it, expect, afterAll } from 'vitest';
 import fs from 'node:fs';
 import { tmp, pdf, pcApp } from './kit';
@@ -32,7 +33,8 @@ describe.skipIf(!KEY)('an issues list on Claude (live)', () => {
       ]);
       const doc = await A.store.services.docs.attach(dealId, { name: 'Issues List - Sponsor counsel (Nov 14).pdf', bytes: list }); if (!doc.ok) throw new Error(doc.error.message);
       const open = dealFindings(A.store.get(), dealId);
-      const r = await A.store.services.ai.issuesList!({ dealId, doc: doc.value, findings: open.map((f) => ({ id: f.id, title: f.title, text: f.body[0] ?? '' })), workstreams: WORKSTREAMS });
+      const findings = open.map((f) => ({ id: f.id, title: f.title, text: plainCited(f.body[0] ?? '') }));
+      const r = await A.store.services.ai.issuesList!({ dealId, doc: doc.value, findings, workstreams: WORKSTREAMS });
       if (!r.ok) throw new Error(r.error.message);
       const ps = r.value.points;
       console.log(JSON.stringify(ps.map((p) => ({ n: p.n, title: p.title, ws: p.workstream, same: p.same })), null, 1));

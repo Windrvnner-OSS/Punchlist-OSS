@@ -334,7 +334,7 @@ it('seeds last-written tracking with the log number and cells the app already ho
 
 it('tracks imported whitespace as a shared response only if the app already holds it', () => {
   const question = q(1, 'What is the minimum DSCR covenant?', { response: ' \t ' });
-  const matching = { ...table, rows: [['Q1', question.text, question.response, '']] };
+  const matching = { ...table, rows: [['Q1', question.text, ' \t ', '']] };
   expect(logHolds(matching, map, [question])[question.id]?.response).toBe(question.response);
 
   const plan = logWrite(table, map, [question]);
@@ -363,4 +363,41 @@ it('names the lost control even if a different control still reads back', () => 
   expect(refusal).toContain('Log!A1 did not preserve U+000B');
   expect(refusal).toContain('aU+000DbU+000Bc');
   expect(refusal).not.toMatch(/[\r\u000b]/);
+});
+
+it('writes generated answers without markers and uses those same words as the baseline', () => {
+  const provenance = {
+    origin: 'ai' as const,
+    sources: [{ doc: 'Agreement', docId: 'agreement', loc: 'p. 1' }],
+    actor: '',
+    at: '2026-01-01',
+  };
+  const question = q(2, table.rows[1][1], {
+    response: ['See [2], [2019], and $[250].', { cite: 1, before: ' ' }],
+    provenance,
+  });
+  const plan = logWrite(table, map, [question]);
+  expect(plan.steps).toContainEqual({ kind: 'cell', row: 4, col: 3, value: 'See [2], [2019], and $[250].' });
+  expect(plan.sent.q2.response).toBe('See [2], [2019], and $[250].');
+  const updated = { ...table, rows: table.rows.map((row, index) =>
+    index === 1 ? [row[0], row[1], 'See [2], [2019], and $[250].', row[3]] : row) };
+  const repeat = logWrite(updated, map, [question], new Map(Object.entries(plan.sent)));
+  expect(repeat.steps).toEqual([]);
+  expect(repeat.taken).toEqual({});
+
+});
+
+it.each([
+  { origin: undefined, expected: 'Lender text [^1] [^absent]' },
+  { origin: 'human' as const, expected: 'Lender text [^1] [^absent]' },
+  { origin: 'ai' as const, literal: true, expected: 'Lender text [^1] [^absent]' },
+  { origin: 'ai' as const, expected: 'Lender text [^1]' },
+])('writes a source-free response as $expected ($origin)', ({ origin, literal, expected }) => {
+  const response = origin !== 'ai' || literal
+    ? 'Lender text [^1] [^absent]' : ['Lender text [^1]', { absent: true as const, before: ' ' }];
+  const provenance = origin && { origin, sources: [], actor: '', at: '2026-01-01' };
+  const question = q(2, table.rows[1][1], { response, provenance });
+  const plan = logWrite(table, map, [question]);
+  expect(plan.steps).toContainEqual({ kind: 'cell', row: 4, col: 3, value: expected });
+  expect(plan.sent.q2.response).toBe(expected);
 });

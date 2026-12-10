@@ -1,6 +1,7 @@
 // @vitest-environment node
 // Previewing and applying a Q&A import are actions: the preview writes nothing, the apply reports what it did (#1627).
 import { describe, expect, it } from 'vitest';
+import type { Question } from '../../src/domain/model';
 import { CATALOG } from '../fixtures/catalogEntries';
 import { ApplyQaImport, PreviewQaImport } from '../../src/app/actions/qaImport';
 import { createCatalogSession } from '../../src/app/dispatchCatalog';
@@ -51,7 +52,7 @@ async function dealWithDeleted() {
 }
 
 /** A question the import gave a response to. */
-const imported = (question: { response: string }) => question.response === 'Sent.';
+const imported = (question: Question) => question.response === 'Sent.';
 
 const input = (dealId: string, rows = mixedRows()) => ({ dealId, rows });
 
