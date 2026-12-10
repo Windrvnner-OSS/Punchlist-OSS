@@ -156,8 +156,11 @@ describe.each(['question', 'finding'] as const)('Undo of a %s conflict choice', 
 
     if (order === 'before') {
       await deliver(B, A);
+      const record = kind === 'question' ? 'Q1' : 'Lock-up ratio below covenant';
       expect(await undoChoice(A, choice)).toMatchObject({
-        ok: false, error: { message: /^Not undone: .* changed since\.$/ },
+        ok: false, error: {
+          message: `Not undone: “Keep this version” still stands because “${record}” and 1 more changed since.`,
+        },
       });
     } else {
       okd(await undoChoice(A, choice));

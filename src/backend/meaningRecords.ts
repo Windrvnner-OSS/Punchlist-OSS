@@ -1,5 +1,5 @@
 import { chained } from '../domain/errors';
-import { createHash } from 'node:crypto';
+import { sha256 } from '../domain/sha256';
 import { ingestMeaning, windowsFromUnits } from './meaningIngest';
 import { orderMeaning } from './meaningRanking';
 import { serialQueue, type MeaningSearch } from './meaningSearch';
@@ -27,7 +27,7 @@ async function rankRecordsInScope(
   if (!records.length) return new Map();
   // Edited text gets a new frame. Coverage can retire old frames without touching the document inventory.
   const frames = records.map(({ id, text }) => ({
-    id, text, frame: createHash('sha256').update(JSON.stringify([id, text])).digest('hex'),
+    id, text, frame: sha256(JSON.stringify([id, text])),
   }));
   const ids = frames.map(({ frame }) => frame);
   const unchanged = scope.indexed?.size === ids.length && ids.every((id) => scope.indexed?.has(id));

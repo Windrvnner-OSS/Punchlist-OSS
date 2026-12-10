@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { sha256 } from '../domain/sha256';
 import { chmod, lstat, mkdir, realpath, unlink } from 'node:fs/promises';
 import { createConnection, createServer, type Server } from 'node:net';
 import { basename, dirname, join } from 'node:path';
@@ -102,7 +102,7 @@ export async function listenLocal(endpoint: string, accept: (peer: Duplex) => vo
   // Another local user can reserve the name first and deny host startup.
   const ownership = createServer((peer) => peer.destroy());
   const path = join(await realpath(dirname(endpoint)), basename(endpoint));
-  const key = createHash('sha256').update(path).digest('hex');
+  const key = sha256(path);
   await openServer(ownership, `\0punchlist-${key}`);
   try {
     await removeStaleSocket(path);
