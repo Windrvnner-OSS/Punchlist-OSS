@@ -5,26 +5,30 @@
  * so a late or superseded response can never land on a question that moved on. A draft remembers
  * the wording it answered; once the wording changes it is stale and can only be redrafted or discarded.
  */
-import { draftCitationStart, markerPieces } from '../../domain/cite';
+import { citedFromModel } from '../../domain/cite';
+import { type Cited, cited, CitedValue, plainCited, sameCited } from '../../domain/citedValue';
 import { settled } from '../settled';
 import { TEXT_MAX } from '../../domain/importExport';
 import { z } from 'zod';
-import { define } from '../command';
-import { Question, QuestionId, DealId, Source, wordingHash , localYmd, Finding } from '../../domain/model';
-import { setResponse, setQuestionStatus, isDraftStale } from '../../domain/transitions';
+import { define, type Plan } from '../command';
+import { Draft, Question, QuestionId, DealId, Source, wordingHash, localYmd, Finding } from '../../domain/model';
+import { setResponse, checkQuestion, setQuestionStatus, isDraftStale } from '../../domain/transitions';
 import { errorText, failureText, ok, fail, notFound, rejected } from '../../domain/result';
 import { changedElsewhere } from '../changedElsewhere';
 import { DRAFT_ENDED, endedError } from '../draftEnded';
 import { recordFailure } from '../failureLog';
+import { noted } from '../../ports/errorNotes';
 import { cutByStop } from '../../backend/stopped';
-import type { Services } from '../../ports';
+import type { DraftReply, Services } from '../../ports';
 
 const TOO_LONG = 'The drafted response is longer than one cell holds, so it was not kept';
 
 /** Keep a failed draft's cause in the failure log (when on); says so if the log itself could not be written. */
 function logDraftFailure(services: Services, questionId: string, cause: string): string {
   const kept = recordFailure(services.failures, { at: services.clock.now(), what: 'draft', id: questionId, cause });
-  return kept.ok ? '' : ` (the failure log could not be written: ${kept.error.message})`;
+  if (kept.ok) return '';
+  noted(kept.error, 'writing the draft failure log');
+  return ` (the failure log could not be written: ${kept.error.message})`;
 }
 
 /**
@@ -73,7 +77,9 @@ export const RequestDraft = define({
   plan(state, input, ctx) {
     const q = liveQuestion(state, input);
     if (!q) return fail(notFound('Question not found', input.questionId));
-    if (input.empty && q.response.trim()) return fail(rejected('This question already has a response'));
+    const hasResponse = !!plainCited(q.response).trim();
+    const skipsAnswered = input.empty && hasResponse;
+    if (skipsAnswered) return fail(rejected('This question already has a response'));
     if (!canRequestDraft(q)) return fail(rejected(q.status !== 'open' ? 'Only an open question can be drafted'
       : 'Write the question first'));
     const next: Question = { ...q, draft: { status: 'pending', text: '', sources: [], forWording: wordingHash(q.text), opId: ctx.opId, at: ctx.at }, updatedAt: ctx.at };
@@ -86,8 +92,7 @@ export const RequestDraft = define({
         const r = await settled(() => services.ai.draft({ dealId, questionId, questionText: text }));
         const stop = cutByStop(r);
         if (stop) return endedByStop({ dealId, questionId, requestOpId }, stop.reason);
-        const cause = r.ok ? (r.value.text.length > TEXT_MAX ? TOO_LONG : null)
-          : failureText(r.error);
+        const cause = r.ok ? null : failureText(r.error);
         const logUnwritten = cause ? logDraftFailure(services, questionId, cause) : '';
         const result = r.ok ? r.value : { status: 'failed' as const, error: failureText(r.error) + logUnwritten };
         return { command: 'ApplyDraft', input: { dealId, questionId, requestOpId, result } };
@@ -95,6 +100,14 @@ export const RequestDraft = define({
     });
   },
 });
+
+export function composeDraftText(reply: DraftReply): Cited {
+  const own = citedFromModel(reply.text, reply.sources.length);
+  if (!reply.quotation) return own;
+  if (!reply.text) return reply.quotation;
+  const pieces = typeof own === 'string' ? [own] : own;
+  return cited([reply.quotation + '\n\n', ...pieces]);
+}
 
 export const ApplyDraft = define({
   name: 'ApplyDraft',
@@ -105,7 +118,8 @@ export const ApplyDraft = define({
     result: z.union([
       z.object({
         status: z.enum(['found', 'none']).describe('Whether the documents answered the question'),
-        text: z.string().describe('The drafted response'),
+        text: z.string().describe('The fitted model response'),
+        quotation: z.string().optional().describe('Literal quotations from earlier responses'),
         sources: z.array(Source).describe('The documents the draft cites'),
       }),
       z.object({
@@ -125,10 +139,20 @@ export const ApplyDraft = define({
     }
     const r = input.result;
     // a draft longer than one cell holds is a failed draft, to try again: it is never cut
-    const draft = r.status === 'failed' || r.text.length > TEXT_MAX
+    const text = r.status === 'failed' ? '' : composeDraftText(r);
+    const tooLong = plainCited(text).length > TEXT_MAX;
+    const draft = r.status === 'failed' || tooLong
       ? { ...q.draft, status: 'failed' as const, error: r.status === 'failed' ? r.error : TOO_LONG }
-      : { status: r.status, text: r.text, sources: r.sources, forWording: q.draft.forWording, opId: q.draft.opId };
-    return ok({ dealId: q.dealId, upserts: [{ kind: 'question', record: { ...q, draft, updatedAt: ctx.at }, expectedRev: q.rev }], audit: [] });
+      : { status: r.status, text, sources: r.sources, forWording: q.draft.forWording, opId: q.draft.opId };
+    return ok({
+      dealId: q.dealId,
+      upserts: [{ kind: 'question', record: { ...q, draft, updatedAt: ctx.at }, expectedRev: q.rev }],
+      audit: [],
+      ...(tooLong ? { effect: async (services: Services) => {
+        logDraftFailure(services, q.id, TOO_LONG);
+        return null;
+      } } : {}),
+    });
   },
 });
 
@@ -178,14 +202,12 @@ export const DiscardDraft = define({
 });
 
 /**
- * A person uses the draft as the response (in place of the one there, once they confirm): the question is answered from what we have. Response, provenance,
- * responder, date, status (answered, unless a person closed it meanwhile) and the linked finding's mark change in one transaction, and Undo puts the
- * whole question back. A question the documents do not answer stays open, to go to whoever can answer it.
+ * Keep the original draft for Undo. Only the accepted copy drops absence evidence when the draft has sources (#2062).
  */
-function acceptedDraftText(text: string, sources: NonNullable<Question['draft']>['sources']): string {
-  if (!sources.length) return text;
-  const start = draftCitationStart(text, sources[0]?.draftCitationPrefixLength);
-  return text.slice(0, start) + markerPieces(text.slice(start), sources.length).map((piece) => piece.text).join('');
+function acceptedDraftText(draft: Draft): Cited {
+  if (typeof draft.text === 'string') return draft.text;
+  if (!draft.sources.length) return draft.text;
+  return cited(draft.text.filter((part) => typeof part === 'string' || !('absent' in part)));
 }
 
 export const AcceptDraft = define({
@@ -198,7 +220,7 @@ export const AcceptDraft = define({
     input: Target.extend({
       replace: z.boolean().optional()
         .describe('True when the person agreed that the draft replaces the response there'),
-      over: z.string().optional()
+      over: CitedValue.optional()
         .describe('The response the person agreed to replace; refused if it has changed since'),
     }),
     targets: (s, i) => { const q = (s.questions as Record<string, Question>)[i.questionId]; return q?.linkedFinding ? [i.questionId, q.linkedFinding] : [i.questionId]; },
@@ -207,37 +229,51 @@ export const AcceptDraft = define({
       if (!q) return fail(notFound('Question not found', input.questionId));
       if (!q.draft || q.draft.status !== 'found') return fail(rejected('There is no draft to take'));
       if (isDraftStale(q)) return fail(rejected('The question changed since this was drafted; draft it again'));
-      if (q.response.trim() && !input.replace) return fail(rejected('This question already has a response'));
-      if (input.over !== undefined && input.over !== q.response) {
+      const hasResponse = !!plainCited(q.response).trim();
+      const needsReplacement = hasResponse && !input.replace;
+      if (needsReplacement) return fail(rejected('This question already has a response'));
+      const over = input.over ?? q.response;
+      if (!sameCited(over, q.response)) {
         return fail(changedElsewhere('conflict', {
-          recordId: q.id, intent: q.draft.text, base: input.over, current: q.response,
+          recordId: q.id, intent: plainCited(q.draft.text), base: plainCited(over),
+          current: plainCited(q.response),
         }));
       }
       const linked = q.linkedFinding ? state.findings[q.linkedFinding] : undefined;
       const prov = {
         origin: 'ai' as const, sources: q.draft.sources, actor: ctx.actor, at: ctx.at,
-        ...(!q.draft.sources.length ? { quotesEarlierResponses: true as const } : {}),
       };
-      const response = acceptedDraftText(q.draft.text, prov.sources);
+      const response = acceptedDraftText(q.draft);
       const r1 = setResponse(q, response, prov, linked, { at: ctx.at, actor: ctx.actor });
       if (!r1.ok) return r1;
       const withResp: Question = { ...r1.value.question.record, respondedBy: ctx.firm, responded: localYmd(ctx.at) };
       // Only an open question is marked Answered. One a person closed while it was being drafted keeps the status they
       // set, and the draft is still theirs to take: a coworker's close never throws the work away.
-      const r2 = q.status === 'open' ? setQuestionStatus(withResp, 'answered', { at: ctx.at, actor: ctx.actor }) : ok({ record: withResp, audit: [] });
+      const r2 = q.status === 'open'
+        ? setQuestionStatus(withResp, 'answered', ctx) : ok({ record: withResp, audit: [] });
       if (!r2.ok) return r2;
       const { draft: _d, ...final } = r2.value.record;
-      const upserts: any[] = [{ kind: 'question', record: final, expectedRev: q.rev }];
-      const audit: any[] = [...r1.value.question.audit, ...r2.value.audit].map((a) => ({ ...a, recordId: q.id, dealId: q.dealId }));
-      if (r1.value.finding && linked) {
-        upserts.push({ kind: 'finding', record: r1.value.finding.record, expectedRev: linked.rev });
-        audit.push(...r1.value.finding.audit.map((a) => ({ ...a, recordId: linked.id, dealId: q.dealId, ref: { questionId: q.id } })));
+      const upserts: Plan['upserts'] = [{ kind: 'question', record: final, expectedRev: q.rev }];
+      const audit = [...r1.value.question.audit, ...r2.value.audit].map((entry) => ({
+        ...entry, recordId: q.id, dealId: q.dealId,
+      }));
+      const linkedChange = r1.value.finding;
+      const finding = linkedChange ? linked : undefined;
+      const updatesFinding = linkedChange && finding;
+      if (updatesFinding) {
+        upserts.push({ kind: 'finding', record: linkedChange.record, expectedRev: finding.rev });
+        audit.push(...linkedChange.audit.map((entry) => ({
+          ...entry, recordId: finding.id, dealId: q.dealId, ref: { questionId: q.id },
+        })));
       }
       return ok({
         dealId: q.dealId, upserts, audit,
         // the linked finding as it was, so Undo of a draft used in place of a response puts its mark back too
-        inverse: { command: 'RestoreQuestionSnapshot', input: { dealId: q.dealId, questionId: q.id, snapshot: q, finding: r1.value.finding && linked ? linked : null } },
-        message: q.response.trim() ? `Response to Q${q.n} replaced` : `Response recorded on Q${q.n}`,
+        inverse: {
+          command: 'RestoreQuestionSnapshot',
+          input: { dealId: q.dealId, questionId: q.id, snapshot: q, finding: finding ?? null },
+        },
+        message: hasResponse ? `Response to Q${q.n} replaced` : `Response recorded on Q${q.n}`,
         alwaysSay: !!input.replace,   // A replacement reports its own refusal and still offers Undo.
       });
     },
@@ -258,15 +294,28 @@ export const RestoreQuestionSnapshot = define({
     const q = liveQuestion(state, input);
     if (!q) return fail(notFound('Question not found', input.questionId));
     const snap = input.snapshot;
+    const checked = checkQuestion(snap);
+    if (!checked.ok) return checked;
     if (snap.id !== q.id || snap.dealId !== q.dealId) return fail(rejected('Snapshot does not match this question'));
     const upserts: any[] = [{ kind: 'question', record: { ...snap, rev: q.rev, updatedAt: ctx.at }, expectedRev: q.rev }];
     const audit: any[] = [{ kind: 'edited', recordId: q.id, dealId: q.dealId, text: 'Restored' }];
     const linked = q.linkedFinding ? state.findings[q.linkedFinding] : undefined;
     if (input.finding !== undefined) {
       if (input.finding && linked) { upserts.push({ kind: 'finding', record: { ...input.finding, rev: linked.rev, updatedAt: ctx.at }, expectedRev: linked.rev }); audit.push({ kind: 'edited', recordId: linked.id, dealId: q.dealId, text: 'Restored', ref: { questionId: q.id } }); }
-    } else if (linked && !!q.response.trim() !== !!snap.response.trim()) {
-      const r = setResponse(q, snap.response, snap.provenance, linked, { at: ctx.at, actor: ctx.actor });
-      if (r.ok && r.value.finding) { upserts.push({ kind: 'finding', record: r.value.finding.record, expectedRev: linked.rev }); audit.push(...r.value.finding.audit.map((a) => ({ ...a, recordId: linked.id, dealId: q.dealId, ref: { questionId: q.id } }))); }
+    } else if (linked) {
+      const hadResponse = !!plainCited(q.response).trim();
+      const restoresResponse = !!plainCited(snap.response).trim();
+      if (hadResponse !== restoresResponse) {
+        const changed = setResponse(q, snap.response, snap.provenance, linked, ctx);
+        if (!changed.ok) return changed;
+        const finding = changed.value.finding;
+        if (finding) {
+          upserts.push({ kind: 'finding', record: finding.record, expectedRev: linked.rev });
+          audit.push(...finding.audit.map((entry) => ({
+            ...entry, recordId: linked.id, dealId: q.dealId, ref: { questionId: q.id },
+          })));
+        }
+      }
     }
     return ok({ dealId: q.dealId, upserts, audit, inverse: { command: 'RestoreQuestionSnapshot', input: { dealId: q.dealId, questionId: q.id, snapshot: q } } });
   },

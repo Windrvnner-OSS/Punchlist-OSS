@@ -11,7 +11,7 @@ import { z } from 'zod';
 import { control } from '../control';
 import { partyIdPart } from './names';
 import { foldWhitespace } from './whitespace';
-import { CitationAtom, CitedBody } from './citedValue';
+import { CitationAtom, CitedBody, CitedValue } from './citedValue';
 
 const ISO = z.string().min(20); // full ISO 8601 timestamp
 const YMD = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine(isRealDate, 'not a calendar date');
@@ -54,8 +54,6 @@ const Record = z.object({
  * read, so it was neither matched nor missed. `dealId` is needed only on answers that
  * range across deals, so the page can be fetched from the right one. `reading` marks a page of a blackline: what it
  * shows of a change is the model's reading, to be checked on the page.
- * `draftCitationPrefixLength` counts the non-whitespace characters of a Q&A draft's quoted responses.
- * The draft's own source markers follow that prefix.
  */
 export const Source = z.object({
   doc: z.string().min(1).describe('The name of the cited document'),
@@ -68,8 +66,6 @@ export const Source = z.object({
   quoteUnchecked: z.literal(true).optional().describe('True when the cited page could not be read to check the quote'),
   dealId: z.string().optional().describe('The deal the document is in, when the answer ranges across deals'),
   reading: z.literal(true).optional().describe('True when the page is a blackline and the text is a reading of it'),
-  draftCitationPrefixLength: z.number().int().nonnegative().optional()
-    .describe('For a Q&A draft: how many non-space characters of quoted responses come before its own source markers'),
 }); // A source's other keys are dropped, including on a record from a newer build.
 export type Source = z.infer<typeof Source>;
 /** What identifies a cited document: its id. */
@@ -227,7 +223,7 @@ export const Priority = z.enum(['', 'High', 'Medium', 'Low']);
 const DraftStatus = z.enum(['pending', 'found', 'none', 'failed']);
 export const Draft = z.object({
   status: DraftStatus.describe('Whether the draft is being written, found, found nothing, or failed'),
-  text: z.string().default('').describe('The drafted response'),
+  text: CitedValue.default('').describe('The drafted response'),
   sources: z.array(Source).default([]).describe('The documents the draft cites'),
   /** hash of the question text the draft was produced for; a mismatch makes it stale */
   forWording: z.string().describe('A hash of the question\'s text when the draft was made, to tell a stale draft'),
@@ -242,8 +238,6 @@ export type Draft = z.infer<typeof Draft>;
 export const Provenance = z.object({
   origin: z.enum(['ai', 'chat', 'human']).describe('Who wrote the response: a draft, a chat answer, or a person'),
   sources: z.array(Source).default([]).describe('The documents the response cites'),
-  quotesEarlierResponses: z.literal(true).optional()
-    .describe('True when a source-free draft contains only quotations of earlier responses'),
   actor: z.string().describe('The person who put the response in'),
   at: ISO.describe('When the response was put in'),
 }).loose();
@@ -264,7 +258,7 @@ export const Question = Record.extend({
   workstream: z.string().default('').describe('The workstream it belongs to'),
   priority: Priority.default('').describe('Its priority: High, Medium, Low, or blank'),
   status: QuestionStatus.default('open').describe('Whether it is open, answered or closed'),
-  response: z.string().default('').describe('The response to it'),
+  response: CitedValue.default('').describe('The response to it'),
   respondedBy: z.string().default('').describe('Who responded'),
   responded: YMDorBlank.default('').describe('The date of the response, as YYYY-MM-DD, or blank'),
   provenance: Provenance.optional().describe('Where the response came from'),
@@ -368,14 +362,6 @@ export const AuditKind = z.enum([
   'resolved', // a person chose between versions written on different PCs
 ]);
 export type AuditKind = z.infer<typeof AuditKind>;
-const CitationScope = z.object({
-  origin: z.string().optional(),
-  sourceCount: z.number().int().nonnegative(),
-  draftPrefix: z.number().int().nonnegative().optional(),
-  quotesEarlierResponses: z.literal(true).optional(),
-});
-export type CitationScope = z.infer<typeof CitationScope>;
-
 export const AuditEntry = z.object({
   at: ISO,
   actor: z.string(),
@@ -386,8 +372,6 @@ export const AuditEntry = z.object({
   field: z.string().optional(),
   from: z.unknown().optional(),
   to: z.unknown().optional(),
-  fromCitation: CitationScope.optional(),
-  toCitation: CitationScope.optional(),
   ref: z.object({ questionId: QuestionId.optional(), findingId: FindingId.optional(), doc: z.string().optional() }).optional(),
   text: z.string().optional(),
   /** set on entries written by Undo: the operation they reverse */
@@ -439,15 +423,6 @@ export const QUESTION_ANSWER_ORIGIN_SCHEMA = 5;
 export const CITED_PIECES_SCHEMA = 6;
 export const CURRENT_SCHEMA = CITED_PIECES_SCHEMA;
 
-/** Drafts, accepted responses, and journal or deletion snapshots can carry the boundary for their citations (#287). */
-function containsDraftCitationBoundary(data: unknown): boolean {
-  if (!data || typeof data !== 'object') return false;
-  if ('docId' in data && 'draftCitationPrefixLength' in data && typeof data.draftCitationPrefixLength === 'number') {
-    return true;
-  }
-  return Object.values(data).some(containsDraftCitationBoundary);
-}
-
 /** A deal, or a journal or deletion snapshot of one, with a Q&A log update that carries its operation ID (#1739). */
 function containsQaLogVersion(data: unknown): boolean {
   if (!data || typeof data !== 'object') return false;
@@ -495,8 +470,7 @@ export function schemaOf(kind: string, data: unknown): number {
   if (kind === 'deal' || kind === 'tombstone' || kind === 'op') {
     if (containsQaLogVersion(data)) return QA_LOG_VERSION_SCHEMA;
   }
-  if (kind !== 'question' && kind !== 'tombstone' && kind !== 'op') return 1;
-  return containsDraftCitationBoundary(data) ? 2 : 1;
+  return 1;
 }
 
 /** `item`: one checklist item of a deal; `firmList`: the firm's checklist, one record (src/domain/checklist.ts); `member`: a person's place on a deal */

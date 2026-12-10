@@ -40,11 +40,14 @@ outside those interfaces. The design uses no event sourcing, CQRS, or message bu
   documents an "ok" rests on with the party of each, so the same check runs on their answers.
 - Every record has a revision number, `rev`, that only increases. A write must name the `rev` it read, or it is refused as a conflict.
 - Text keeps its line breaks; a spreadsheet cell's line break is stored as one "\n". Dates are `YYYY-MM-DD` or empty, and timestamps are full ISO 8601.
-- Records keep any fields that the current build does not recognize. A record from a newer schema than `CURRENT_SCHEMA` is read-only. A record and the journal line that carries it are marked with the lowest schema that holds their content (`schemaOf`, `lineSchema`), so only records with a newer field, such as a draft's citation boundary or a Q&A log update's operation ID, are read-only to an older build.
-- Finding detail stores literal strings and paragraphs with attached citation pieces. Model and chat writers bind
-  markers only after fitting their source list. JSON reads preserve the pieces. Search, prompts, and spreadsheet
-  exports project plain words, while memos use the source objects for footnotes. Stored citation pieces require
-  schema 6. Undo and history retain the original detail rather than interpreting it against the latest sources.
+- Records keep fields the current build does not recognize. Records newer than `CURRENT_SCHEMA` are read-only.
+  A record and its journal line are marked with the lowest schema that holds their content (`schemaOf`, `lineSchema`).
+  An older build can still change unrelated records. Retired schema numbers are reserved.
+- Finding detail, drafts, and responses store literal strings and text with attached citation pieces. Model and
+  chat writers bind markers to their fitted source list. Quoted responses contribute only literal plain text.
+  JSON reads preserve pieces and sources. Search, prompts, workbook cells and exports project plain words.
+  Memos use finding sources for footnotes. Stored pieces require schema 6, including in audit and Undo snapshots.
+  History never interprets earlier citations against the current record's sources.
 - Status and response changes go only through `src/domain/transitions.ts`, which commands call.
   A person's changes go through commands.
   A person decides anything that resolves or closes a record, and anything that changes their own edits or reviews.

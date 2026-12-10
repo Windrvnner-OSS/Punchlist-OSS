@@ -163,9 +163,9 @@ describe('prepareImport', () => {
     expect(sheet[1]).toContain('Sponsor counsel'); expect(sheet[1].at(-1)).toBe('AI draft, accepted on 2026-11-09');
   });
   it.each([
-    ['', undefined],
-    ['Schedule [^absent] applies. ', 24],
-  ] as const)('omits generated absence annotations from a Q&A export with prefix %j', (prefix, prefixLength) => {
+    '',
+    'Schedule [^absent] applies. ',
+  ])('memo and export distinguish evidence tags from literal words (%j)', (prefix) => {
     const at = '2026-11-09T10:00:00.000Z';
     const q = Question.parse({
       id: 'q_01HZZZZZZZZZZZZZZZZZZZZZZB',
@@ -176,11 +176,14 @@ describe('prepareImport', () => {
       n: 2,
       text: 'What is the ratio and reset date?',
       status: 'answered',
-      response: prefix + 'The ratio is 1.35x. [^1] The reset date is unknown. [^absent]',
+      response: [
+        prefix + 'The ratio is 1.35x.', { cite: 1, before: ' ' },
+        ' The reset date is unknown.', { absent: true, before: ' ' },
+      ],
       provenance: {
         origin: 'ai', actor: 'adoe', at,
         sources: [{
-          doc: 'Credit Agreement.pdf', docId: 'credit', loc: 'p. 14', draftCitationPrefixLength: prefixLength,
+          doc: 'Credit Agreement.pdf', docId: 'credit', loc: 'p. 14',
         }],
       },
     });

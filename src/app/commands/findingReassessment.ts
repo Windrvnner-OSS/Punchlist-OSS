@@ -1,3 +1,4 @@
+import { plainCited } from '../../domain/citedValue';
 import { z } from 'zod';
 import { citedParagraphsFromModel } from '../../domain/cite';
 import { canonicalCited } from '../../domain/citedValue';
@@ -26,8 +27,8 @@ const markOf = (f: Finding) => JSON.stringify([f.updated, f.updatedWhy, f.update
 function responsesOn(state: Pick<State, 'questions'>, finding: Finding): string {
   return Object.values(state.questions)
     .filter((question) => question.dealId === finding.dealId && question.linkedFinding === finding.id)
-    .filter((question) => question.response.trim())
-    .map((question) => `${question.id}:${wordingHash(question.response)}`)
+    .filter((question) => plainCited(question.response).trim())
+    .map((question) => `${question.id}:${wordingHash(plainCited(question.response))}`)
     .sort()
     .join(' ');
 }

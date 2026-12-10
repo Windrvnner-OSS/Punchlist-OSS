@@ -346,7 +346,10 @@ it.each([
     path === 'escalation' ? ['standard', 'standard', 'thorough'] : ['standard', 'standard'],
   );
   expect(s.calls[1].prompt).toContain('Send the whole reply again');
-  for (const response of written) expect(result.text.split(response)).toHaveLength(2);
+  const quotation = result.quotation ?? '';
+  for (const response of written) expect(quotation.split(response)).toHaveLength(2);
+  expect(quotation).not.toContain('The margin ratchets down.');
+  expect(result.text).toBe(size === 'complete' ? good : bad);
   expect(result.sources).toMatchObject([
     size === 'complete' ? { quote: exact, quoteConfirmed: true } : { quote: invented, quoteUnconfirmed: true },
   ]);

@@ -8,18 +8,19 @@
  * was before the batch — once, however many rows named it — and removes the
  * ones the batch created.
  */
-import { carryMarkers } from '../../domain/cite';
 import { isNameField, namesMatch, partyIdPart } from '../../domain/names';
 import { z } from 'zod';
 import { define, type Upsert, type AuditDraft, type Plan, type PlanCtx } from '../command';
 import {
   Question, Finding, Tombstone, DealId, QuestionId, QuestionStatus, ImportedColumn, isRealDate,
 } from '../../domain/model';
-import { setResponse, setQuestionStatus, checkQuestion } from '../../domain/transitions';
+import {
+  setResponse, typedResponseEdit, workbookResponseAudit, setQuestionStatus, checkQuestion,
+} from '../../domain/transitions';
 import { numbering } from './questions';
 import { lineOf, matchQuestions, withAccepted, AcceptedMatch } from '../../domain/qaMatch';
 import {
-  loggedResponse, sameText, sameWords, STATUS_LABEL, unreadImportCell, type ImportRow,
+  loggedResponse, sameText, STATUS_LABEL, unreadImportCell, type ImportRow,
 } from '../../domain/importExport';
 import { ok, fail, notFound, rejected, type Result } from '../../domain/result';
 import { conflictFor } from '../recordBuckets';
@@ -139,7 +140,7 @@ function importStatus(
   question: Question, row: ImportRow, line: number, answerResponded: boolean,
   unread: string[], ctx: Pick<PlanCtx, 'at' | 'actor'>,
 ): Result<Question> {
-  if (row.status === 'answered' && !question.response.trim()) {
+  if (row.status === 'answered' && !loggedResponse(question).trim()) {
     unread.push(unreadImportCell(line, 'status', row.cells?.status ?? STATUS_LABEL.answered));
     return ok(question);
   }
@@ -246,21 +247,21 @@ export const ImportQuestions = define({
       const responseChanged = row.response.trim() && !sameText(row.response, beforeResponse);
       if (responseChanged) {
         const linked = linkedOf(q);
-        // the response was written by whoever the file says responded, not by the person running the import (who is in the history entry); a row that names nobody claims no author.
-        // The same words with other spaces or line breaks are still the words the response came with: its origin and
-        // sources stay, and the file's text is what is stored (#1215).
-        // a responder spelled like the stored one only by capitals or accents is the stored spelling (#262)
+        // Attribute the response to the worksheet's responder, not the importer (#1215, #262).
         const responder = row.respondedBy.trim() ? q.respondedBy : row.respondedBy;
-        const prov = q.provenance && sameWords(row.response, beforeResponse)
-          ? q.provenance
-          : { origin: 'human' as const, sources: [], actor: responder, at: ctx.at };
-        // the file's spacing is kept and the stored citation markers return to the words they followed
-        const text = prov === q.provenance
-          ? carryMarkers(q.response, row.response, prov?.sources[0]?.draftCitationPrefixLength) : row.response;
-        const r = setResponse(q, text, prov, linked, c);
+        const edit = typedResponseEdit(q, row.response, { ...c, actor: responder });
+        const r = setResponse(q, edit.response, edit.provenance, linked, c);
         if (!r.ok) return r;
+        audit.push(...workbookResponseAudit(q, r.value.question.record));
         q = { ...r.value.question.record, text: q.text };
-        if (r.value.finding) { findings.set(r.value.finding.record.id, r.value.finding.record); audit.push(...r.value.finding.audit.map((a) => ({ ...a, kind: a.kind as any, recordId: r.value.finding!.record.id, dealId: d.id, ref: { questionId: q.id } }))); }
+        const change = r.value.finding;
+        if (change) {
+          findings.set(change.record.id, change.record);
+          audit.push(...change.audit.map((entry) => ({
+            ...entry, kind: entry.kind as AuditDraft['kind'],
+            recordId: change.record.id, dealId: d.id, ref: { questionId: q.id },
+          })));
+        }
       }
       const status = importStatus(q, row, line, input.answerResponded, unreadStatus, c);
       if (!status.ok) return fail(rejected(`Row ${line}: ${status.error.message}`));

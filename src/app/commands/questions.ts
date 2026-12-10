@@ -1,14 +1,14 @@
-import { appWritten, carryMarkers, draftCitationStart, markerProblem, newInvalidMarker } from '../../domain/cite';
+import { citedFromModel } from '../../domain/cite';
+import { CitedValue, plainCited, sameCited } from '../../domain/citedValue';
 import { z } from 'zod';
 import { define, type Plan } from '../command';
 import {
   Question, QuestionId, DealId, FindingId, QuestionStatus, Priority, Tombstone, Source, isRealDate, type Finding,
 } from '../../domain/model';
-import { editQuestionField, setQuestionStatus, setResponse, checkQuestion, type QuestionField } from '../../domain/transitions';
+import { editQuestionField, setQuestionStatus, setResponse, typedResponseEdit, checkQuestion, type QuestionField } from '../../domain/transitions';
 import { ok, fail, notFound, rejected } from '../../domain/result';
 import { nextQuestionNumber, sharedNumbers, type State } from '../state';
 import { snapshotTitle } from '../../domain/tombstoneTitle';
-import { loggedResponse, sameWords } from '../../domain/importExport';
 import { keepAside, otherCopies, type ShownNote } from './keptVersions';
 import { AskOrigin, linksForAsk } from '../askSubmission';
 import { changedElsewhere } from '../changedElsewhere';
@@ -234,38 +234,8 @@ export const SetQuestionsStatus = define({
 /** Use the existing response field's empty-value rule while keeping exact nonblank text (#1739). */
 export const responseText = (text: string): string => text.trim() ? text : '';
 
-/** #287: Edits of a sourced draft can keep its annotations, but never reinterpret its quoted prefix. */
-function editedDraftResponse(question: Question, text: string, before: string) {
-  const provenance = question.provenance;
-  const sources = provenance?.sources ?? [];
-  const sourcedDraft = appWritten(provenance?.origin) && sources.length > 0;
-  if (sourcedDraft) {
-    const introduced = newInvalidMarker(question.response, text, sources.length);
-    if (introduced !== undefined) return fail(rejected(markerProblem(introduced)));
-    const after = loggedResponse({ response: text, provenance });
-    const keepsDraftWords = after !== text && sameWords(after, before);
-    if (keepsDraftWords) {
-      // A literal moved out of the quote becomes a citation if the edit keeps draft provenance (#287).
-      const prefix = sources[0]?.draftCitationPrefixLength;
-      const start = draftCitationStart(text, prefix);
-      const oldStart = draftCitationStart(question.response, prefix);
-      const bad = prefix
-        ? newInvalidMarker(question.response.slice(oldStart), text.slice(start), sources.length) : undefined;
-      return bad === undefined ? ok({ text, provenance }) : fail(rejected(markerProblem(bad)));
-    }
-  }
-  const keepsEarlierWords = provenance && provenance.origin !== 'human' && sameWords(text, before);
-  if (keepsEarlierWords) {
-    // The typed spacing is kept and the citation markers stay where they were (#1215, #288).
-    const kept = carryMarkers(question.response, text, sources[0]?.draftCitationPrefixLength);
-    return ok({ text: kept, provenance });
-  }
-  return ok(undefined);
-}
-
-/** #288: typing the stored response, or its marker-free form as a Q&A cell shows it, changes nothing. */
-function keepsStoredResponse(q: Question, text: string, plain: string): boolean {
-  return q.response === text || plain === text;
+function keepsStoredResponse(q: Question, text: string): boolean {
+  return plainCited(q.response) === text;
 }
 
 /** A person types or clears a response. Linked finding is marked/unmarked in the same transaction. */
@@ -285,17 +255,13 @@ export const SetResponse = define({
     const linked = q.linkedFinding ? state.findings[q.linkedFinding] : undefined;
     if (linked && linked.dealId !== input.dealId) return fail(notFound('Finding not found', linked.id));
     const text = responseText(input.response);
-    const before = loggedResponse(q);
-    if (keepsStoredResponse(q, text, before)) return ok({ upserts: [], audit: [], message: 'Response unchanged' });
-    const edit = editedDraftResponse(q, text, before);
-    if (!edit.ok) return edit;
-    const human = { origin: 'human' as const, sources: [], actor: ctx.actor, at: ctx.at };
-    const prov = text ? (edit.value?.provenance ?? human) : undefined;
-    const r = setResponse(q, edit.value?.text ?? text, prov, linked, { at: ctx.at, actor: ctx.actor });
-    if (!r.ok) return r;
-    if (!checkQuestion(r.value.question.record).ok) {
+    if (keepsStoredResponse(q, text)) return ok({ upserts: [], audit: [], message: 'Response unchanged' });
+    if (!text && q.status === 'answered') {
       return fail(rejected('This question is marked Answered. Change its status before clearing the response'));
     }
+    const edit = typedResponseEdit(q, text, ctx);
+    const r = setResponse(q, edit.response, edit.provenance, linked, ctx);
+    if (!r.ok) return r;
     const upserts: Plan['upserts'] = [{ kind: 'question', record: r.value.question.record, expectedRev: q.rev }];
     const audit: any[] = r.value.question.audit.map((a) => ({ ...a, recordId: q.id, dealId: q.dealId }));
     const changedFinding = r.value.finding && linked ? linked : null;
@@ -305,7 +271,7 @@ export const SetResponse = define({
         ...a, recordId: linked.id, dealId: q.dealId, ref: { questionId: q.id },
       })));
     }
-    const undo = responseUndo(q, r.value.question.record.response, changedFinding, !!edit.value);
+    const undo = responseUndo(q, text, changedFinding, edit.provenance === q.provenance);
     return ok({ dealId: q.dealId, upserts, audit, ...undo });
   },
 });
@@ -316,7 +282,7 @@ function responseUndo(
   const { dealId, id: questionId, response, provenance, n } = question;
   const lostOrigin = provenance && provenance.origin !== 'human' && !keptOrigin;
   // Undo restores the whole snapshot when removing a response, changing a mark, or dropping a draft's origin.
-  const inverse = !text || finding || lostOrigin
+  const inverse = !text || finding || lostOrigin || typeof response !== 'string'
     ? { command: 'RestoreQuestionSnapshot', input: { dealId, questionId, snapshot: question, finding } }
     : { command: 'SetResponse', input: { dealId, questionId, response } };
   return text ? { inverse } : { inverse, message: `Response removed from Q${n}`, alwaysSay: true };
@@ -385,7 +351,7 @@ const useAsResponseInput = z.object({
   sources: z.array(Source).default([]).describe('The documents the answer cites'),
   text: z.string().refine((v) => v.trim() !== '', 'Nothing written')   // kept as given, edge spaces included
     .describe('The answer\'s text'),
-  over: z.string().optional().describe('The response the person agreed to replace; refused if it has changed since'),
+  over: CitedValue.optional().describe('The response the person agreed to replace; refused if it has changed since'),
 });
 
 /** An answer from a conversation becomes the question's response. Status stays as it is: a person sets that. */
@@ -399,20 +365,33 @@ export const UseAsResponse = define({
   plan(state, input, ctx) {
     const q = state.questions[input.questionId];
     if (!q || q.dealId !== input.dealId) return fail(notFound('Question not found', input.questionId));
+    const response = citedFromModel(input.text, input.sources.length);
+    if (!plainCited(response).trim()) return fail(rejected('Nothing written'));
     // A response changed after the confirmation is a different response, including on Retry.
-    const current = responseText(q.response);
-    if (input.over !== undefined && input.over !== current) {
+    const current = q.response;
+    const over = input.over ?? current;
+    if (!sameCited(over, current)) {
       return fail(changedElsewhere('rejected', {
-        recordId: q.id, intent: input.text, base: input.over, current,
+        recordId: q.id, intent: plainCited(response), base: plainCited(over), current: plainCited(current),
       }));
     }
     const linked = q.linkedFinding ? state.findings[q.linkedFinding] : undefined;
-    const r = setResponse(q, input.text, { origin: 'chat', sources: input.sources, actor: ctx.actor, at: ctx.at }, linked, { at: ctx.at, actor: ctx.actor });
+    const provenance = { origin: 'chat' as const, sources: input.sources, actor: ctx.actor, at: ctx.at };
+    const r = setResponse(q, response, provenance, linked, ctx);
     if (!r.ok) return r;
     const { draft: _d, ...rec } = r.value.question.record;
     const upserts: any[] = [{ kind: 'question', record: rec, expectedRev: q.rev }];
     const audit: any[] = r.value.question.audit.map((a) => ({ ...a, recordId: q.id, dealId: q.dealId }));
     if (r.value.finding && linked) { upserts.push({ kind: 'finding', record: r.value.finding.record, expectedRev: linked.rev }); audit.push(...r.value.finding.audit.map((a) => ({ ...a, recordId: linked.id, dealId: q.dealId, ref: { questionId: q.id } }))); }
-    return ok({ dealId: q.dealId, upserts, audit, inverse: { command: 'RestoreQuestionSnapshot', input: { dealId: q.dealId, questionId: q.id, snapshot: q, finding: r.value.finding && linked ? linked : null } }, message: q.response.trim() ? `Response to Q${q.n} replaced` : `Response recorded on Q${q.n}` });
+    return ok({
+      dealId: q.dealId,
+      upserts,
+      audit,
+      inverse: {
+        command: 'RestoreQuestionSnapshot',
+        input: { dealId: q.dealId, questionId: q.id, snapshot: q, finding: r.value.finding ? linked ?? null : null },
+      },
+      message: plainCited(q.response).trim() ? `Response to Q${q.n} replaced` : `Response recorded on Q${q.n}`,
+    });
   },
 });

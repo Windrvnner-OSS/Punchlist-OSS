@@ -111,59 +111,103 @@ it('rejects an out-of-range finding atom through restore or conflict choice', as
   }
 });
 
-it('converges for canonical equals and clashes for different points', async () => {
-  const shared = [new Mem(), new Mem()];
-  const connect = (index: number) => new LogRepository({
-    shared: shared[index], local: new Mem(), label: String(index), user: () => 'writer',
-    clock: () => at, newId: () => String(index),
-  });
-  const [left, right] = [connect(0), connect(1)];
-  const source = { doc: 'Terms.pdf', docId: 'doc1', loc: 'p. 1' };
-  const write = { kind: 'finding' as const, id: 'f1', expectedRev: null };
-  const put = (repo: LogRepository, body: unknown[], expectedRev: number | null) =>
-    repo.transaction({ writes: [{ ...write, expectedRev, data: { dealId: 'd1', body, sources: [source] } }] });
-  function carry() {
-    const both = [...shared[0].files, ...shared[1].files];
-    for (const folder of shared) for (const [name, file] of both) folder.files.set(name, file);
-  }
-  resultValue(await put(left, [['A', ' B ', { cite: 1 }]], null));
-  resultValue(await put(right, [['A B', { before: ' ', cite: 1 }]], null));
-  carry();
-  resultValue(await left.sync());
-  resultValue(await right.sync());
-  const unified = resultValue(await left.get('finding', 'f1'))!;
-  expect(unified.conflict).toBeUndefined();
-  expect(unified.envelope.data).toMatchObject({ body: [['A B', { cite: 1, before: ' ' }]] });
+it.each(['finding', 'question'] as const)('%s converges for canonical equals and clashes for different points',
+  async (kind) => {
+    const shared = [new Mem(), new Mem()];
+    const connect = (index: number) => new LogRepository({
+      shared: shared[index], local: new Mem(), label: String(index), user: () => 'writer',
+      clock: () => at, newId: () => String(index),
+    });
+    const [left, right] = [connect(0), connect(1)];
+    const source = { doc: 'Terms.pdf', docId: 'doc1', loc: 'p. 1' };
+    const write = { kind, id: 'record', expectedRev: null };
+    const data = (text: unknown) => kind === 'finding'
+      ? { dealId: 'd1', body: [text], sources: [source] }
+      : { dealId: 'd1', response: text, provenance: { sources: [source] } };
+    const put = (repo: LogRepository, text: unknown, expectedRev: number | null) =>
+      repo.transaction({ writes: [{ ...write, expectedRev, data: data(text) }] });
+    function carry() {
+      const both = [...shared[0].files, ...shared[1].files];
+      for (const folder of shared) for (const [name, file] of both) folder.files.set(name, file);
+    }
+    resultValue(await put(left, ['A', ' B ', { cite: 1 }], null));
+    resultValue(await put(right, ['A B', { before: ' ', cite: 1 }], null));
+    carry();
+    resultValue(await left.sync());
+    resultValue(await right.sync());
+    const unified = resultValue(await left.get(kind, write.id))!;
+    expect(unified.conflict).toBeUndefined();
+    expect(unified.envelope.data).toMatchObject(data(['A B', { cite: 1, before: ' ' }]));
 
-  const rightHead = resultValue(await right.get('finding', 'f1'))!;
-  resultValue(await put(left, [['Changed text', { cite: 1, before: ' ' }]], unified.rev));
-  resultValue(await put(right, ['Changed text [^1]'], rightHead.rev));
-  carry();
-  resultValue(await left.sync());
-  expect(resultValue(await left.get('finding', 'f1'))?.conflict).toHaveLength(2);
-});
+    const rightHead = resultValue(await right.get(kind, write.id))!;
+    resultValue(await put(left, ['Changed text', { cite: 1, before: ' ' }], unified.rev));
+    resultValue(await put(right, 'Changed text [^1]', rightHead.rev));
+    carry();
+    resultValue(await left.sync());
+    expect(resultValue(await left.get(kind, write.id))?.conflict).toHaveLength(2);
+  },
+);
 
-it('undo and recovery keep the old local source mapping', async () => {
+it.each(['finding', 'question'] as const)('%s undo and recovery keep the old local source mapping', async (kind) => {
   const shared = new Mem();
   const local = new Mem();
   const open = () => new LogRepository({
     shared, local, label: 'writer', user: () => 'writer', clock: () => at, newId: () => 'writer',
   });
   const repo = open();
-  const snapshot = { dealId: 'd1', body: [pieces], sources: [{ doc: 'Terms.pdf', docId: 'doc1', loc: 'p. 1' }] };
-  const write = { kind: 'finding' as const, id: 'f1', expectedRev: null, data: snapshot };
+  const sources = [{ doc: 'Terms.pdf', docId: 'doc1', loc: 'p. 1' }];
+  const snapshot = kind === 'finding'
+    ? { dealId: 'd1', body: [pieces], sources }
+    : { dealId: 'd1', response: pieces, provenance: { sources }, draft: {
+      text: ['Draft text', { cite: 1 }], sources: [{ doc: 'Draft terms.pdf', docId: 'doc2', loc: 'p. 3' }],
+    } };
+  const command = kind === 'finding' ? 'RestoreFindingSnapshot' : 'RestoreQuestionSnapshot';
+  const write = { kind, id: 'record', expectedRev: null, data: snapshot };
   resultValue(await repo.transaction({ writes: [write] }));
   resultValue(await repo.transaction({
-    writes: [{ kind: 'tombstone', id: 'f1', expectedRev: null, data: { dealId: 'd1', kind: 'finding', snapshot } }],
-    deletes: [{ kind: 'finding', id: 'f1', expectedRev: 1 }],
+    writes: [{ kind: 'tombstone', id: write.id, expectedRev: null, data: { dealId: 'd1', kind, snapshot } }],
+    deletes: [{ kind, id: write.id, expectedRev: 1 }],
   }));
-  const op = { dealId: 'd1', state: 'pending', inverse: { command: 'RestoreFindingSnapshot', input: { snapshot } } };
+  const op = { dealId: 'd1', state: 'pending', inverse: { command, input: { snapshot } } };
   resultValue(await repo.transaction({ writes: [{ kind: 'op', id: 'op1', expectedRev: null, data: op }] }));
   await repo.close();
 
   const reopened = open();
   expect(resultValue(await reopened.get('op', 'op1'))?.envelope).toMatchObject({ schema: 6, data: op });
-  expect(resultValue(await reopened.get('tombstone', 'f1'))?.envelope).toMatchObject({ schema: 6, data: { snapshot } });
+  expect(resultValue(await reopened.get('tombstone', write.id))?.envelope)
+    .toMatchObject({ schema: 6, data: { snapshot } });
   resultValue(await reopened.transaction({ writes: [write] }));
-  expect(resultValue(await reopened.get('finding', 'f1'))?.envelope).toMatchObject({ schema: 6, data: snapshot });
+  expect(resultValue(await reopened.get(kind, write.id))?.envelope).toMatchObject({ schema: 6, data: snapshot });
+});
+
+it('rejects an out-of-range question atom through a kept choice or nested restore', async () => {
+  const shared = new Mem();
+  const repo = new LogRepository({
+    shared, local: new Mem(), label: 'writer', user: () => 'writer', clock: () => at, newId: () => 'writer',
+  });
+  const responseSources = [{ doc: 'Terms.pdf', docId: 'terms', loc: 'p. 1' }];
+  const proposedSources = [{ doc: 'Draft terms.pdf', docId: 'draft-terms', loc: 'p. 3' }];
+  const data = {
+    dealId: 'd1', status: 'answered', response: pieces, provenance: { sources: responseSources },
+    draft: { text: ['Draft', { cite: 1 }], sources: proposedSources },
+  };
+  const write = { kind: 'question' as const, id: 'q1', expectedRev: null, data };
+  resultValue(await repo.transaction({ writes: [write] }));
+  const head = resultValue(await repo.get('question', 'q1'));
+  expect(head?.envelope.data).toEqual(data);
+  const before = [...shared.files.entries()];
+  const outOfRange = ['Unaffected wording', { cite: 2 }];
+  const badResponse = { ...data, response: outOfRange };
+  const badDraft = { ...data, draft: { ...data.draft, text: outOfRange } };
+  const note = { dealId: 'd1', kind: 'question', snapshot: data, copies: [{ snapshot: badDraft }] };
+  const invalid = [
+    { ...write, expectedRev: 1, beside: true, data: badDraft },
+    { ...write, expectedRev: 1, alongside: [badResponse] },
+    { kind: 'tombstone' as const, id: 'q1', expectedRev: null, data: note },
+  ];
+  for (const attempt of invalid) {
+    expect(await repo.transaction({ writes: [attempt] }))
+      .toMatchObject({ ok: false, error: { message: expect.stringContaining('source') } });
+    expect([...shared.files.entries()]).toEqual(before);
+  }
 });

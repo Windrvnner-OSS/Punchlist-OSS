@@ -8,6 +8,7 @@ import {
 } from './reviewKit';
 import type { Repository } from '../../src/ports';
 import { control } from '../../src/control';
+import { MODEL_TEXT_MAX } from '../../src/domain/importExport';
 import { ATTACHED } from '../../src/backend/roomPath';
 import { expectFencedEvidence, fenced } from './fence';
 import { cutOff } from '../../src/backend/limits';
@@ -340,4 +341,48 @@ describe('a draft asks a model to search the Q&A log for earlier responses', () 
       expect(s.calls.find(isDraft)!.prompt).toContain(qid(1));
     });
   });
+});
+
+it('reused answer keeps its words and leaves its atoms and sources on the original', async () => {
+  const s = setup((call) => isDraft(call) ? { status: 'found', text: '', reused: [qid(1)] } : {}, { d1: [FA] },
+    { earlier: earlierFinds('lock-up ratio', /lock-up ratio/) });
+  await deal(s.repo);
+  const words = 'Ratio  as agreed [^1].\n  Next line. ';
+  const response = ['Ratio', { cite: 1, before: ' ' }, '  as agreed [^1].\n  Next line. '];
+  const sources = [{ doc: 'Earlier terms.pdf', loc: 'p. 3' }];
+  const provenance = { origin: 'ai', sources, actor: 'local', at: '2026-01-01T00:00:00.000Z' };
+  await questions(s.repo, [answered(1, 'Which lock-up ratio applies?')], { 1: { response, provenance } });
+  const reply = val(await draftOf(s));
+  expect(reply).toEqual({
+    status: 'found', text: '', quotation: 'As answered to Lender B (Q1): ' + words, sources: [],
+  });
+  expect(val(await s.repo.get('question', qid(1)))?.envelope.data).toMatchObject({ response, provenance });
+});
+
+it('measures the draft model target in plain cell characters', async () => {
+  const words = 'A'.repeat(MODEL_TEXT_MAX - 1) + '.';
+  const s = setup((call) => isDraft(call)
+    ? { status: 'found', text: words + ' [^1]', sources: [{ doc: FA.docId, page: 14 }] }
+    : {}, { d1: [FA] });
+  await deal(s.repo);
+  const reply = val(await draftOf(s));
+  expect(reply.text.length).toBe(words.length + ' [^1]'.length);
+  expect(reply.sources).toHaveLength(1);
+});
+
+it('Q&A search sees literal brackets but not attached ones', async () => {
+  const s = setup(() => ({ status: 'none' }), { d1: [FA] }, {
+    earlier: earlierFinds('lock-up ratio', /lock-up ratio/),
+  });
+  await deal(s.repo);
+  const sources = [{ doc: 'Terms.pdf', docId: 'terms', loc: 'p. 1' }];
+  const response = ['Literal [^2] evidence', { cite: 1, before: ' ' }];
+  await questions(s.repo, [answered(1, 'Which lock-up ratio applies?')], {
+    1: { response, provenance: { origin: 'chat', sources } },
+  });
+  val(await draftOf(s));
+  const search = s.earlierCalls.find((call) => rowsIn(call).includes(qid(1)));
+  expect(search?.prompt).toContain('Literal [^2] evidence');
+  expect(search?.prompt).not.toContain('[^1]');
+  expect(search?.prompt).not.toContain('[object Object]');
 });

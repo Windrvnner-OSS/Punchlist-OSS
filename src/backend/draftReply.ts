@@ -1,4 +1,6 @@
-import { CITATION_MARKER, markerPieces, renderCited } from '../domain/cite';
+import { CITATION_MARKER, citedFromModel, markerPieces, renderCited } from '../domain/cite';
+import { plainCited } from '../domain/citedValue';
+import { overTarget } from '../domain/importExport';
 import type { Source } from '../domain/model';
 
 /**
@@ -56,4 +58,9 @@ function joinSentences(parts: string[], dropped: (part: number) => boolean): str
     out += parts[at] + (parts[at + 1] ?? '');
   }
   return out.trim();
+}
+
+/** Count plain cell characters without charging the text budget for attached draft citations (#2062). */
+export function draftOverTarget(text: string[], sourceCount: number): boolean {
+  return overTarget(plainCited(citedFromModel(text.join('\n\n'), sourceCount)));
 }

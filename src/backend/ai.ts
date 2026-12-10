@@ -44,7 +44,7 @@ import { checklistWorkstream, workstreamOf } from '../domain/workstreams';
 import { foldWhitespace, oneLine } from '../domain/whitespace';
 import { sleep as wait, sleepUnlessStopped } from './sleep';
 import { personWrote } from '../domain/pastedQuestions';
-import { withoutDraftCredits } from './draftReply';
+import { draftOverTarget, withoutDraftCredits } from './draftReply';
 import { MODEL_TEXT_MAX, overTarget } from '../domain/importExport';
 import { overlongText } from './overlongText';
 import { reasonedTries, unusableSaid } from './retryReason';
@@ -53,13 +53,13 @@ import { rewordPrompt } from './rewordPrompt';
 import { verifyFindingPrompt } from './verifyFindingPrompt';
 import {
   citedParagraphsFromModel, invalidMarkers, keepsPlaces, keepsSourcePlaces, markerProblem,
-  parseCited, stripMarkers, renumberMarkers, splitCited,
+  stripMarkers, renumberMarkers, splitCited,
 } from '../domain/cite';
 import {
   errorText, failedWith, ok, fail, resultError, resultValue, settled, rejected, signedOut, type Failure, type Result,
 } from '../domain/result';
 import type {
-  AiService, Repository, CheckSummary, CheckState, DealProgress, ChecklistRow, PhraseItem, RankedDocuments,
+  AiService, DraftReply, Repository, CheckSummary, CheckState, DealProgress, ChecklistRow, PhraseItem, RankedDocuments,
   FailureLog,
 } from '../ports';
 import { WORKSTREAMS, CHECK_REASON, type Finding, type Question, type Source } from '../domain/model';
@@ -2847,19 +2847,13 @@ export function nodeAi(o: AiOptions) {
   /** a response already given on the deal, to a question that reads like the one being drafted for */
   type AlikeQuestion = Pick<Question, 'id'> & Partial<Pick<Question,
     'n' | 'text' | 'response' | 'askedBy' | 'status' | 'provenance'>>;
-  /** A draft's own markers can share numbers with literal brackets in the earlier responses (#287). */
-  function draftSources(sources: Source[], quotation: string): Source[] {
-    if (parseCited(quotation).every((token) => typeof token === 'string')) return sources;
-    const draftCitationPrefixLength = quotation.replace(/\s/g, '').length;
-    return sources.map((source) => ({ ...source, draftCitationPrefixLength }));
-  }
   type Reusable = AlikeQuestion & Required<Pick<Question, 'n' | 'text' | 'response'>>;
   /** the questions a draft may reuse: others a person marked Answered or Closed, each with its response */
   async function answeredBeforeDraft(dealId: string, questionId: string): Promise<Reusable[]> {
     const rows = resultValue(await o.repo.list('question', dealId));
     const questions = rows.map((row) => row.envelope.data as AlikeQuestion);
     return questions.filter((q): q is Reusable =>
-      q.id !== questionId && !!q.text?.trim() && !!q.response?.trim() && typeof q.n === 'number'
+      q.id !== questionId && !!q.text?.trim() && !!plainCited(q.response ?? '').trim() && typeof q.n === 'number'
       && (q.status === 'answered' || q.status === 'closed'));
   }
   /**
@@ -2889,8 +2883,11 @@ export function nodeAi(o: AiOptions) {
   }
   /** A draft's own text comes from documents, with credits to earlier responses removed (#286). */
   function draftOwnReply(out: FittedAnswer, sent: Sent[], credited: string[]): { text: string; sources: Source[] } {
-    if (!out.sources.some((source) => mainIn(sent, source))) return { text: '', sources: [] };
-    return withoutDraftCredits(out, credited);
+    const none = { text: '', sources: [] };
+    if (!out.sources.some((source) => mainIn(sent, source))) return none;
+    const own = withoutDraftCredits(out, credited);
+    // After removing credits, a source-free draft can only quote earlier responses (#2062).
+    return own.sources.length ? own : none;
   }
 
   /** A draft correction keeps its own paragraphs' places and the earlier responses it reused. */
@@ -2919,7 +2916,7 @@ export function nodeAi(o: AiOptions) {
       listOf(reply.reused).filter((x) => !ids.includes(String(x).trim()));
     const reusedShown = (reply: Record<string, unknown>) => unshownReused(reply).length === 0;
     const usable = (reply: Record<string, unknown>) =>
-      prose(reply.text).join('\n\n').length <= MODEL_TEXT_MAX && reusedShown(reply);
+      !draftOverTarget(prose(reply.text), listOf(reply.sources).length) && reusedShown(reply);
     const wrong = (reply: Record<string, unknown>) => `"text" must be under ${modelTextCells()} characters, `
       + 'and "reused" may name only the earlier responses above, by the ids on the lines that open and close each'
       + `${notGivenNote(unshownReused(reply))}: put it right`;
@@ -3026,7 +3023,8 @@ export function nodeAi(o: AiOptions) {
       const r = await readDraft(i.dealId, i.questionText, earlier, tiers, parties);
       if (!r.ok) return r;
       // sent back once and then to the thorough model; a response still over the target is never kept, cut or whole
-      if (overTarget(prose(r.value.reply.text))) {
+      const reply = r.value.reply;
+      if (draftOverTarget(prose(reply.text), listOf(reply.sources).length)) {
         return notRead('The drafted response was over its length target, even after being asked again.');
       }
       return ok(await draftedResponse(r.value, earlier));
@@ -3525,7 +3523,7 @@ export function nodeAi(o: AiOptions) {
   async function answered(dealId: string): Promise<Asked[]> {
     const rows = resultValue(await o.repo.list('question', dealId));
     return rows.map((row) => ({ ...(row.envelope.data as Omit<Asked, 'id'>), id: row.id }))
-      .filter((question) => !!question.response?.trim()).sort((a, b) => (a.n ?? 0) - (b.n ?? 0));
+      .filter((question) => !!promptResponse(question).trim()).sort((a, b) => (a.n ?? 0) - (b.n ?? 0));
   }
   /**
    * What has been said in answer to the questions that bear on a finding, for the prompt: the questions linked to it,
@@ -4708,7 +4706,7 @@ export function nodeAi(o: AiOptions) {
    */
   async function draftedResponse(
     read: { reply: Record<string, unknown>; sent: Sent[] }, earlier: Alike[],
-  ): Promise<{ status: 'found' | 'none'; text: string; sources: Source[] }> {
+  ): Promise<DraftReply> {
     const { reply, sent } = read;
     const none = { status: 'none' as const, text: '', sources: [] };
     const out = await fitConfirmed(
@@ -4724,8 +4722,9 @@ export function nodeAi(o: AiOptions) {
     const quotation = quoted.join('\n\n');
     return {
       status: 'found',
-      text: [quotation, own].filter(Boolean).join('\n\n'),
-      sources: own ? draftSources(ownReply.sources, quotation) : [],
+      text: own,
+      ...(quotation ? { quotation } : {}),
+      sources: own ? ownReply.sources : [],
     };
   }
   /** the paragraphs of the deal's brief, asked again when a reply has none; throws what the service throws */

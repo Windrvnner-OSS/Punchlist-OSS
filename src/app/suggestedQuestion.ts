@@ -1,3 +1,4 @@
+import { plainCited } from '../domain/citedValue';
 /**
  * The suggested open question under a chat answer (#1120): once an answer finishes, the model proposes the open
  * question it may address, and the card under the answer shows it until a person uses it or puts it away.
@@ -66,7 +67,7 @@ export function stillAsks(s: State, proposal: { id: string; text: string }) {
 
 /** The open questions a card may suggest: those whose response is not already an answer of this conversation. */
 function openToSuggest(s: State, dealId: string, answered: ReadonlySet<string>, answerId?: string) {
-  return dealQuestions(s, dealId).filter((q) => q.status === 'open' && !answered.has(q.response)
+  return dealQuestions(s, dealId).filter((q) => q.status === 'open' && !answered.has(plainCited(q.response))
     && (!answerId || q.answerOrigin !== answerId));
 }
 

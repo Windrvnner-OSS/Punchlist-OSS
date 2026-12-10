@@ -1,3 +1,4 @@
+import { CitedValue } from '../domain/citedValue';
 import { z } from 'zod';
 
 /** Everything a caller can ask the app to do: the commands that change records and the actions that return data. */
@@ -42,7 +43,7 @@ const internalFields: Record<string, string[]> = {
 };
 
 const replacement = z.strictObject({
-  over: z.string().describe('The saved response before the edit'),
+  over: CitedValue.describe('The saved response before the edit'),
   typed: z.string().describe('The exact response text to replace'),
 }).optional().describe('The saved base and typed response when replacing a response');
 

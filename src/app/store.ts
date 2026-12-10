@@ -33,7 +33,7 @@ import {
   pendingInLiveWindow, readJournalOperation, writeDiscard,
 } from './operationControls';
 import { planContextOf } from './planContext';
-import { overLimit, TOO_LONG } from '../domain/importExport';
+import { loggedResponse, overLimit, TOO_LONG } from '../domain/importExport';
 import { commandParseFailure, receiptOf, type Command, type CommandReceipt, type Plan, type PlanCtx } from './command';
 import { OperationRetry } from './operationRetry';
 import { operationFailureNotices } from './operationNotice';
@@ -646,10 +646,9 @@ export class Store {
       this.track(this.refreshGaps(plan.dealId));
     }
     // The backend checks whether an unlinked response is new and which findings it could change.
-    if (plan.dealId && plan.upserts.some((u) =>
-      u.kind === 'question' && !!(u.record as Question).response?.trim() && !(u.record as Question).linkedFinding)) {
-      this.refreshResponses(plan.dealId);
-    }
+    const unlinked = plan.upserts.some(({ kind, record }) => kind === 'question'
+      && !(record as Question).linkedFinding && !!loggedResponse(record as Question).trim());
+    if (plan.dealId && unlinked) this.refreshResponses(plan.dealId);
   }
 
   /** Save Undo results for restart. If refused, keep stamping alive until the journal entry is settled. */

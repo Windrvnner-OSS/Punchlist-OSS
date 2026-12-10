@@ -27,7 +27,7 @@ import { LocalChanges } from './localChanges';
 import { Journal } from './operationJournal';
 import { CHANGED, full, NEWER } from './repositoryFailures';
 import { loadedSingleHead, recordChangeForWrite } from './logRepositoryRecords';
-import { checkedFindingWrites } from './findingWrites';
+import { checkedCitationWrites } from './citationWrites';
 import { recoveredWriteClashes } from './recoveredWrite';
 import {
   changedOnto, recoveredDeal, recoveredId, recoveredIds, remap, removedFields, type Had,
@@ -1188,7 +1188,7 @@ export class LogRepository implements Repository {
     // Work that arrived after a peer deleted the deal belongs in this PC's recovered copy.
     const copied = this.toCopy(tx, writes, deletes);
     if (!copied.ok) return copied;
-    const checked = checkedFindingWrites(copied.value.writes);
+    const checked = checkedCitationWrites(copied.value.writes);
     if (!checked.ok) return checked;
     const prepared = { ...copied.value, writes: checked.value };
     const refused = this.changedCommit(prepared);

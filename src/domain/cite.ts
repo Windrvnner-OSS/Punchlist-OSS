@@ -1,4 +1,4 @@
-import type { CitationScope, Source } from './model';
+import type { Source } from './model';
 import { cited, type Cited, type Piece } from './citedValue';
 
 export { cited, plainCited, sameCited, type Cited, type Piece } from './citedValue';
@@ -107,47 +107,11 @@ export function renderPieces(value: Cited): string {
 
 export const renderCited = (tokens: readonly CitedToken[]): string => tokens.map(renderToken).join('');
 
-export function stripMarkers(text: string, scope?: { draftPrefix?: number; keepNumeric?: boolean }): string {
-  const start = draftCitationStart(text, scope?.draftPrefix);
-  const tokens = parseCited(text.slice(start)).map((token) =>
-    scope?.keepNumeric && typeof token === 'object' && 'cite' in token ? renderToken(token) : token);
-  return text.slice(0, start) + tokens.map((token, index) =>
+export function stripMarkers(text: string): string {
+  const tokens = parseCited(text);
+  return tokens.map((token, index) =>
     typeof token !== 'string' ? '' : typeof tokens[index + 1] === 'object' ? token.trimEnd() : token,
   ).join('');
-}
-
-const WORD = /\S+/g;
-
-/**
- * A file text that differs from `stored` only in spacing (and has no markers, like a Q&A cell) gets the stored
- * citation markers back, each after the same word it followed, so respacing loses no citation position (#1215, #288).
- * A text whose words differ is returned as given.
- */
-export function carryMarkers(stored: string, file: string, draftPrefix?: number): string {
-  const wordsOf = (text: string) => [...text.matchAll(WORD)];
-  const plain = stripMarkers(stored, { draftPrefix });
-  const fileWords = wordsOf(file);
-  if (wordsOf(plain).map((word) => word[0]).join(' ') !== fileWords.map((word) => word[0]).join(' ')) return file;
-  const start = draftCitationStart(stored, draftPrefix);
-  const tokens = parseCited(stored.slice(start));
-  const afterWord = new Map<number, string[]>();
-  let seen = stored.slice(0, start);
-  tokens.forEach((token, index) => {
-    if (typeof token === 'string') {
-      seen += typeof tokens[index + 1] === 'object' ? token.trimEnd() : token;
-      return;
-    }
-    const at = wordsOf(seen).length;
-    afterWord.set(at, [...(afterWord.get(at) ?? []), renderToken(token)]);
-  });
-  let out = (afterWord.get(0) ?? []).join('');
-  let end = 0;
-  fileWords.forEach((word, index) => {
-    const wordEnd = word.index + word[0].length;
-    out += file.slice(end, wordEnd) + (afterWord.get(index + 1) ?? []).map((marker) => ` ${marker}`).join('');
-    end = wordEnd;
-  });
-  return out + file.slice(end);
 }
 
 function invalidTokens(text: string, sourceCount: number) {
@@ -163,48 +127,6 @@ export function invalidMarkers(text: string, sourceCount: number): number[] {
 export function markerProblem(ref: number | string): string {
   const marker = typeof ref === 'number' ? renderToken({ cite: ref }) : ref;
   return `Marker ${marker} names no source.`;
-}
-
-export const appWritten = (origin: string | undefined): boolean => origin === 'ai' || origin === 'chat';
-
-export function newInvalidMarker(before: string, after: string, sourceCount: number): string | undefined {
-  const existing = new Map<string, number>();
-  for (const token of invalidTokens(before, sourceCount)) {
-    const marker = renderToken(token);
-    existing.set(marker, (existing.get(marker) ?? 0) + 1);
-  }
-  for (const token of invalidTokens(after, sourceCount)) {
-    const marker = renderToken(token);
-    const count = existing.get(marker);
-    if (!count) return marker;
-    existing.set(marker, count - 1);
-  }
-}
-
-export type CitationProvenance = { origin?: string; sources?: readonly Source[]; quotesEarlierResponses?: boolean };
-
-/** The subject's citation context, without copying its sources into an audit entry. */
-export function citationScope(provenance?: CitationProvenance): CitationScope {
-  const sources = provenance?.sources ?? [];
-  const quoted = sources[0]?.draftCitationPrefixLength;
-  return {
-    ...(provenance?.origin ? { origin: provenance.origin } : {}),
-    sourceCount: sources.length,
-    ...(quoted !== undefined ? { draftPrefix: quoted } : {}),
-    ...(provenance?.quotesEarlierResponses ? { quotesEarlierResponses: true } : {}),
-  };
-}
-
-export function textForCitationScope(text: string, scope: CitationScope): string {
-  // A source-free draft only quotes earlier responses (#287); none of that text is ours to interpret.
-  const quotedOnly = scope.quotesEarlierResponses && !scope.sourceCount;
-  if (!appWritten(scope.origin)) return text;
-  if (quotedOnly) return text;
-  return stripMarkers(text, { draftPrefix: scope.draftPrefix, keepNumeric: !scope.sourceCount });
-}
-
-export function responseTextFor(response: string, provenance?: CitationProvenance): string {
-  return textForCitationScope(response, citationScope(provenance));
 }
 
 export type Fitted = { paragraphs: string[]; sources: Source[] };
@@ -225,17 +147,6 @@ export function keepsPlaces(original: Fitted, corrected: Fitted): boolean {
     && original.paragraphs.every((paragraph, index) => keepsSourcePlaces(
       sourcesIn(paragraph, original.sources), sourcesIn(corrected.paragraphs[index], corrected.sources),
     ));
-}
-
-/** A spacing-only edit can move the boundary without changing the quoted characters (#287). */
-export function draftCitationStart(response: string, prefixLength: number | undefined): number {
-  if (!prefixLength) return 0;
-  let left = prefixLength;
-  for (const token of response.matchAll(/\S+/g)) {
-    if (left < token[0].length) return token.index + left;
-    left -= token[0].length;
-  }
-  return response.length;
 }
 
 /** A marker with its valid source number, or literal text. */

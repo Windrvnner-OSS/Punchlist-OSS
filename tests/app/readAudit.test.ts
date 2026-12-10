@@ -1,8 +1,10 @@
 // History: a record's audit entries, newest first, with its last editor (step 3 of the CLI plan).
 import { describe, expect, it, vi } from 'vitest';
+import { resultValue } from '../../src/domain/result';
+import { make as makeDraftStore, dealWithQuestion } from './draftsFixture';
 import type { AuditEntry } from '../../src/domain/model';
 import { History } from '../../src/app/actions/readAudit';
-import { EditQuestionField, SetQuestionStatus } from '../../src/app/commands/questions';
+import { EditQuestionField, SetQuestionStatus, SetResponse, UseAsResponse } from '../../src/app/commands/questions';
 import { AttachDocumentToFinding, SetFindingStatus } from '../../src/app/commands/findings';
 import { dealFindings, dealQuestions } from '../../src/app/state';
 import { largeDeal, make, refusal } from './dealKit';
@@ -148,12 +150,29 @@ it.each(['finding', 'question'] as const)('shows plain %s audit text while keepi
     recordId, dealId, actor: 'user', at: question.updatedAt, opId: 'edit',
     ...(kind === 'finding'
       ? { kind: 'edited', field: 'body', from: [['Before.', { cite: 1 }]], to: [['After.', { cite: 1 }]] }
-      : { kind: 'response', field: 'response', to: 'After. [^1]' }),
+      : { kind: 'response', field: 'response', to: ['After.', { cite: 1, before: ' ' }] }),
   };
   made.repo.audit = async () => ({ ok: true, value: [entry] });
   const history = await read(made, dealId, kind, recordId);
   const expected = kind === 'finding' ? { from: ['Before.'], to: ['After.'] } : { to: 'After.' };
   expect(history.ok && history.value.items[0]).toMatchObject(expected);
   const stored = await made.store.loadAudit(recordId);
-  expect(stored.ok && stored.value[0].to).toEqual(kind === 'finding' ? [['After.', { cite: 1 }]] : 'After. [^1]');
+  expect(stored.ok && stored.value[0].to).toEqual(entry.to);
+});
+
+it('withdrawn response projects historical pieces', async () => {
+  const { store } = makeDraftStore();
+  const { dealId, qid } = await dealWithQuestion(store);
+  const target = { dealId, questionId: qid };
+  const sources = [{ doc: 'Terms.pdf', docId: 'terms', loc: 'p. 1' }];
+  resultValue(await store.dispatch(UseAsResponse, { ...target, text: 'Literal [^2]. [^1]', sources }));
+  resultValue(await store.dispatch(SetResponse, { ...target, response: '' }));
+  expect(store.get().questions[qid].provenance).toBeUndefined();
+  const raw = resultValue(await store.loadAudit(qid));
+  expect(raw).toContainEqual(expect.objectContaining({
+    kind: 'responseWithdrawn', from: ['Literal [^2].', { cite: 1, before: ' ' }],
+  }));
+  const input = History.input.parse({ deal: dealId, kind: 'question', record: qid });
+  const history = resultValue(await History.run(store, input));
+  expect(history.items).toContainEqual(expect.objectContaining({ kind: 'responseWithdrawn', from: 'Literal [^2].' }));
 });

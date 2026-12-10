@@ -1,3 +1,4 @@
+import { plainCited } from '../../domain/citedValue';
 /**
  * Draft all: request a draft for every eligible open question, four in flight, stoppable, and say how each ended
  * (#1626). Progress lives in UI state; every change to a question still goes through RequestDraft/ApplyDraft, so a
@@ -25,7 +26,7 @@ const SIGN_IN_POLL_MS = 500;
  * A draft that found nothing (`none`) is asked again by every Draft all, as the documents may have changed since:
  * Decision: new documents reopen every no-answer question. A found draft is kept until its question changes.
  */
-export const eligibleForDraft = (q: Question) => canRequestDraft(q) && !q.response.trim()
+export const eligibleForDraft = (q: Question) => canRequestDraft(q) && !plainCited(q.response).trim()
   && (!q.draft || q.draft.status === 'failed' || q.draft.status === 'none' || isDraftStale(q));
 
 const batchStops = new WeakMap<Store, Map<string, boolean>>();

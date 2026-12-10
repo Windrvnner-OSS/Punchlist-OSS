@@ -4,8 +4,7 @@
  */
 import type { Question, Finding, QuestionStatus, Source } from './model';
 import { localYmd } from './model';
-import { responseTextFor } from './cite';
-import { CitedBody, plainCited } from './citedValue';
+import { CitedBody, CitedValue, plainCited } from './citedValue';
 import { chained } from './errors';
 import { numberParts } from './questionNumber';
 import { isRealDate } from './model';
@@ -337,14 +336,14 @@ export const sameWords = (a: string, b: string) => oneLine(a) === oneLine(b);
 const longDate = (iso: string) => iso.slice(0, 10); // UTC calendar date, written YYYY-MM-DD
 export const STATUS_LABEL: Record<QuestionStatus, string> = { open: 'Open', answered: 'Answered', closed: 'Closed' };
 
-/** The response as written to the person's log, protecting quoted earlier responses (#287). */
-export function loggedResponse({ response, provenance }: Pick<Question, 'response' | 'provenance'>): string {
-  return responseTextFor(response, provenance);
+/** The response as written to the person's log, preserving literal wording (#2062). */
+export function loggedResponse({ response }: Pick<Question, 'response'>): string {
+  return plainCited(response);
 }
 
 export function responseOrigin(question: Question): string {
   const provenance = question.provenance;
-  if (!provenance || !question.response) return '';
+  if (!provenance || !loggedResponse(question).trim()) return '';
   if (provenance.origin === 'ai') return `${AI_LABEL} draft, accepted on ${longDate(provenance.at)}`;
   if (provenance.origin === 'chat') return 'From conversation';
   return '';
@@ -408,6 +407,12 @@ export const TOO_LONG = `Keep it to at most ${TEXT_MAX.toLocaleString('en-US')} 
 export function overLimit(kind: string, r: Record<string, unknown>): string | null {
   if (kind !== 'question' && kind !== 'finding') return null;
   for (const [k, v] of Object.entries(r)) if (typeof v === 'string' && v.length > TEXT_MAX) return k;
+  const hasResponsePieces = kind === 'question' && Array.isArray(r.response);
+  if (hasResponsePieces) {
+    const response = CitedValue.safeParse(r.response);
+    if (!response.success) throw chained('Cannot check the cell limit for invalid response pieces', response.error);
+    if (plainCited(response.data).length > TEXT_MAX) return 'response';
+  }
   const hasFindingDetail = kind === 'finding' && Object.hasOwn(r, 'body');
   if (hasFindingDetail) {
     const detail = CitedBody.safeParse(r.body);

@@ -1,3 +1,5 @@
+import { plainCited } from '../../src/domain/citedValue';
+import { renderPieces } from '../../src/domain/cite';
 // @vitest-environment node
 import { expect, it } from 'vitest';
 import { setup as kitSetup, earlierFinds, doc, val, nth, recordsIn } from './reviewKit';
@@ -95,7 +97,7 @@ async function mixedDraft(earlierResponse = savedResponse, documentAnswer = `${d
     return store.get().questions[target.questionId].draft;
   };
   const firstDraft = await draft(second);
-  expect(firstDraft?.text).toContain(`${earlierResponse}\n\n${documentAnswer}`);
+  expect(renderPieces(firstDraft?.text ?? '')).toContain(`${earlierResponse}\n\n${documentAnswer}`);
   expect(firstDraft?.sources.map((source) => source.loc)).toEqual(['p. 14']);
   const accept = async () => {
     const action = val(await store.dispatch(AcceptDraft, second));
@@ -109,7 +111,7 @@ async function checkReuse(world: Awaited<ReturnType<typeof mixedDraft>>, expecte
   const { backend, third, draft } = world;
   const repeatedDraft = await draft(third);
   expect(repeatedDraft?.text).toContain(`${expected}\n\n${documentText}`);
-  expect(repeatedDraft?.text.match(/\[\^1\]/g)).toHaveLength(2);
+  expect(plainCited(repeatedDraft?.text ?? '').match(/\[\^1\]/g)).toHaveLength(2);
   expect(repeatedDraft?.sources).toEqual([]);
   const lastPrompt = backend.calls.filter((call) => call.prompt.includes('Draft a response to this question')).at(-1);
   const reusedDraft = (line: string) => line.startsWith('Response (drafted by AI');
@@ -141,27 +143,30 @@ it('reimports a sourced draft from its own exported row without changing the res
   const { rows } = prepareImport([row.map(String)], suggestMapping(headings.map(String)));
   val(await store.dispatch(ImportQuestions, { dealId, rows }));
   const after = store.get().questions[second.questionId];
-  expect(after.response).toBe(before.response);
+  expect(after.response).toEqual(before.response);
   expect(after.provenance).toEqual(before.provenance);
   val(await store.dispatch(SetResponse, { ...second, response: loggedResponse(before) }));
   expect(store.get().questions[second.questionId]).toEqual(after);
 });
 
-it('refuses a draft edit that names a source the draft does not have', async () => {
+it('stores typed brackets literally after a cited response', async () => {
   const { accept, second, store } = await mixedDraft();
   await accept();
   const before = store.get().questions[second.questionId];
-  const response = before.response.replace(`${documentText} [^1]`, `${documentText} [^3]`);
+  const response = loggedResponse(before) + ' [^3]';
   const result = await store.dispatch(SetResponse, { ...second, response });
-  expect(result).toMatchObject({ ok: false, error: { message: 'Marker [^3] names no source.' } });
-  expect(store.get().questions[second.questionId]).toEqual(before);
+  expect(result.ok).toBe(true);
+  expect(store.get().questions[second.questionId]).toMatchObject({ response, provenance: { sources: [] } });
 });
 
 it('removes an absence annotation when a draft becomes the saved response', async () => {
   const world = await mixedDraft(savedResponse, `${documentText} [^1] The reset date is unknown. [^absent]`);
   await world.accept();
   expect(world.store.get().questions[world.second.questionId].response)
-    .toBe(`As answered to [firm name] (Q1): ${savedResponse}\n\n${documentText} [^1] The reset date is unknown.`);
+    .toEqual([
+      `As answered to [firm name] (Q1): ${savedResponse}\n\n${documentText}`,
+      { cite: 1, before: ' ' }, ' The reset date is unknown.',
+    ]);
 });
 
 it('keeps literal absence brackets in the earlier response quoted in an accepted draft', async () => {
@@ -169,7 +174,10 @@ it('keeps literal absence brackets in the earlier response quoted in an accepted
   const world = await mixedDraft(earlierResponse, `${documentText} [^1] The reset date is unknown. [^absent]`);
   await world.accept();
   expect(world.store.get().questions[world.second.questionId].response)
-    .toBe(`As answered to [firm name] (Q1): ${earlierResponse}\n\n${documentText} [^1] The reset date is unknown.`);
+    .toEqual([
+      `As answered to [firm name] (Q1): ${earlierResponse}\n\n${documentText}`,
+      { cite: 1, before: ' ' }, ' The reset date is unknown.',
+    ]);
 });
 
 it.each(['response edit', 'merge import'])('keeps quoted brackets after a whitespace-only %s (#287)', async (path) => {
@@ -178,9 +186,7 @@ it.each(['response edit', 'merge import'])('keeps quoted brackets after a whites
   await accept();
   const previous = store.get().questions[second.questionId];
   const extraLines = `Annex${'\n'.repeat(40)}[^1]`;
-  const response = path === 'response edit'
-    ? previous.response.replace('Annex [^1]', extraLines).replace('ratio. [^1]', 'ratio.\t[^1]')
-    : loggedResponse(previous).replace('Annex [^1]', extraLines);
+  const response = loggedResponse(previous).replace('Annex [^1]', extraLines);
   if (path === 'response edit') {
     val(await store.dispatch(SetResponse, { ...second, response }));
   } else {
@@ -192,35 +198,34 @@ it.each(['response edit', 'merge import'])('keeps quoted brackets after a whites
   }
   const saved = store.get().questions[second.questionId];
   // the respacing is stored as given (#1215) and every marker stays on its words (#288)
-  if (path === 'response edit') expect(saved.response).toBe(response);
-  expect(loggedResponse(saved)).toBe(loggedResponse({ ...previous, response: saved.response }));
-  expect(saved.response.match(/\[\^\d+\]/g)).toEqual(previous.response.match(/\[\^\d+\]/g));
+  expect(loggedResponse(saved)).toBe(response);
+  expect(saved.response).toEqual([response, { cite: 1, before: ' ' }]);
   expect(saved.provenance).toEqual(previous.provenance);
   await checkReuse(world, loggedResponse(saved).slice(0, -`\n\n${documentText}`.length));
 });
 
-it('protects mixed drafts and their saved and deleted versions from writes by schema 1 (#287)', async () => {
+it('protects mixed drafts and their saved and deleted versions with the schema-6 gate (#2062)', async () => {
   const world = await mixedDraft();
   const { backend, store, first, second, accept } = world;
   const recordSchema = async (kind: 'question' | 'tombstone', id: string) =>
     val(await backend.repo.get(kind, id))?.envelope.schema;
   expect(await recordSchema('question', first.questionId)).toBe(1);
-  expect(await recordSchema('question', second.questionId)).toBe(2);
+  expect(await recordSchema('question', second.questionId)).toBe(6);
   const acceptOp = await accept();
-  expect(await recordSchema('question', second.questionId)).toBe(2);
-  expect(val(await backend.repo.get('op', acceptOp))?.envelope.schema).toBe(2);
+  expect(await recordSchema('question', second.questionId)).toBe(6);
+  expect(val(await backend.repo.get('op', acceptOp))?.envelope.schema).toBe(6);
   val(await store.dispatch(SetQuestionStatus, { ...second, status: 'closed' }));
-  expect(await recordSchema('question', second.questionId)).toBe(2);
+  expect(await recordSchema('question', second.questionId)).toBe(6);
   val(await store.dispatch(DeleteQuestion, second));
-  expect(await recordSchema('tombstone', second.questionId)).toBe(2);
+  expect(await recordSchema('tombstone', second.questionId)).toBe(6);
   val(await store.dispatch(RestoreQuestion, second));
-  expect(await recordSchema('question', second.questionId)).toBe(2);
+  expect(await recordSchema('question', second.questionId)).toBe(6);
   await checkReuse(world);
 });
 
-it('keeps schema 1 when none of the quoted brackets shares a citation number', async () => {
+it('requires schema 6 even when quoted brackets share no citation number', async () => {
   const { backend, second, accept } = await mixedDraft(savedResponse.replaceAll('[^1]', '[14]'));
-  expect(val(await backend.repo.get('question', second.questionId))?.envelope.schema).toBe(1);
+  expect(val(await backend.repo.get('question', second.questionId))?.envelope.schema).toBe(6);
   await accept();
-  expect(val(await backend.repo.get('question', second.questionId))?.envelope.schema).toBe(1);
+  expect(val(await backend.repo.get('question', second.questionId))?.envelope.schema).toBe(6);
 });

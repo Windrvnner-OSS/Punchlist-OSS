@@ -1,12 +1,9 @@
 import { describe, it, expect } from 'vitest';
-import { History } from '../../src/app/actions/readAudit';
-import { loggedResponse } from '../../src/domain/importExport';
 import { Store } from '../../src/app/store';
 import { draftRequestKey } from '../../src/app/actions/requestQuestionDraft';
 import { memRepo, disk, refuseNext, refuse, quota, toAQuestion, ELSEWHERE, type MemRepo } from '../adapters/memRepo';
 import { mockAi, mockDocuments, mockSession } from '../adapters/mocks';
 import { CreateDeal } from '../../src/app/commands/deals';
-import { ImportQuestions } from '../../src/app/commands/importQuestions';
 import { CreateQuestion, EditQuestionField, SetResponse, DeleteQuestion } from '../../src/app/commands/questions';
 import { RequestDraft, DiscardDraft, AcceptDraft } from '../../src/app/commands/drafts';
 import { csvCodec } from '../../src/adapters/spreadsheet';
@@ -16,36 +13,7 @@ import { runDraftAll, eligibleForDraft } from '../../src/app/actions/draftAll';
 import type { AiService } from '../../src/ports';
 import { ok, fail, resultValue } from '../../src/domain/result';
 
-let t = 0; const clock = { now: () => new Date(Date.UTC(2026, 10, 9, 10, 0, 0, t++)).toISOString() };
-let seq = 0; const ids = { next: (p: string) => `${p}_01HZZZZZZZZZZZZZZZZ${String(seq++).padStart(7, '0')}` };
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-
-// These tests are about what the app does with a draft, so the draft itself is a fixed stand-in: found, with two sources.
-const foundDraft: AiService['draft'] = async (i) => ok({ status: 'found', text: `The documents bear on this: ${i.questionText}`, sources: [{ doc: 'Information memorandum.pdf', loc: 'p. 22', docId: 'doc_im' }, { doc: 'Credit agreement (draft 1).pdf', loc: 'p. 142', docId: 'doc_fa' }] });
-function make(ai?: Partial<AiService>, kv = disk()) {
-  const opts = { latency: [0, 0] as [number, number] };
-  const store = new Store({
-    repo: memRepo(clock.now, kv),
-    ai: { ...mockAi(opts), draft: foundDraft, ...ai },
-    docs: mockDocuments(opts),
-    fs: {},
-    sheets: csvCodec,
-    session: mockSession(opts),
-    local: new MemoryLocal(),
-    clock,
-    ids,
-  });
-  return { store, kv };
-}
-async function dealWithQuestion(store: Store, text = 'Please confirm the lock-up test.') {
-  await store.boot();
-  await store.dispatch(CreateDeal, { name: 'Datum', folders: [] });
-  const dealId = Object.keys(store.get().deals)[0];
-  await store.dispatch(CreateQuestion, { dealId, text });
-  const qid = Object.keys(store.get().questions)[0];
-  return { dealId, qid };
-}
-const settle = async (store: Store, qid: string, status: string, tries = 50) => { for (let i = 0; i < tries; i++) { if (store.get().questions[qid]?.draft?.status === status) return; await sleep(10); } };
+import { clock, ids, foundDraft, make, dealWithQuestion, settle, sleep } from './draftsFixture';
 
 describe('drafts', () => {
   it('request → pending → found, then accept records response, provenance, responder, date and status in one operation; undo reverses all of it', async () => {
@@ -396,98 +364,4 @@ describe('a check asked for while this PC was out of sync', () => {
     await store.refreshChecked(dealId); await sleep(10);
     expect(asked).toEqual([{ deep: true }]);
   });
-});
-
-
-it.each([
-  { text: 'Old text [^5]. [^absent]', sources: [], expected: 'Old text [^5]. [^absent]' },
-  { text: 'Old [^5]. New. [^1]', sources: [
-    { doc: 'Terms.pdf', docId: 'terms', loc: 'p. 1', draftCitationPrefixLength: 8 },
-  ], expected: 'Old [^5]. New.' },
-])('shows draft history as $expected without changing the stored entry', async ({ text, sources, expected }) => {
-  const { store } = make({ draft: async () => ok({ status: 'found', text, sources }) });
-  const { dealId, qid } = await dealWithQuestion(store);
-  await store.dispatch(RequestDraft, { dealId, questionId: qid });
-  await settle(store, qid, 'found');
-  expect((await store.dispatch(AcceptDraft, { dealId, questionId: qid })).ok).toBe(true);
-  const historyInput = History.input.parse({ deal: dealId, kind: 'question', record: qid });
-  const history = resultValue(await History.run(store, historyInput));
-  expect(history.items.find((entry) => entry.kind === 'response')?.to).toBe(expected);
-  const audit = resultValue(await store.loadAudit(qid));
-  expect(audit.find((entry) => entry.kind === 'response')?.to).toBe(text);
-  expect(loggedResponse(store.get().questions[qid])).toBe(expected);
-});
-
-it('stores a respaced typed edit of a marked response as typed with its markers and sources (#1215)', async () => {
-  const sources = [{ doc: 'Terms.pdf', docId: 'terms', loc: 'p. 1' }];
-  const { store } = make({ draft: async () => ok({ status: 'found', text: 'Terms agreed. [^1]', sources }) });
-  const { dealId, qid } = await dealWithQuestion(store);
-  await store.dispatch(RequestDraft, { dealId, questionId: qid });
-  await settle(store, qid, 'found');
-  expect((await store.dispatch(AcceptDraft, { dealId, questionId: qid })).ok).toBe(true);
-  const same = await store.dispatch(SetResponse, { dealId, questionId: qid, response: 'Terms agreed.' });
-  expect(same).toMatchObject({ ok: true, value: { unchanged: true } });
-  const edit = await store.dispatch(SetResponse, { dealId, questionId: qid, response: 'Terms  agreed.' });
-  expect(edit.ok).toBe(true);
-  const after = store.get().questions[qid];
-  expect(after.response).toBe('Terms  agreed. [^1]');
-  expect(loggedResponse(after)).toBe('Terms  agreed.');
-  expect(after.provenance?.sources).toEqual(sources);
-});
-
-it('imports its own plain cell unchanged and a spacing-only cell as the file has it (#1215, #288)', async () => {
-  const sources = [{ doc: 'Terms.pdf', docId: 'terms', loc: 'p. 1' }];
-  const { store } = make({ draft: async () => ok({ status: 'found', text: 'Terms agreed. [^1]', sources }) });
-  const { dealId, qid } = await dealWithQuestion(store);
-  await store.dispatch(RequestDraft, { dealId, questionId: qid });
-  await settle(store, qid, 'found');
-  expect((await store.dispatch(AcceptDraft, { dealId, questionId: qid })).ok).toBe(true);
-  const stored = store.get().questions[qid];
-  const row = (response: string) => [{
-    n: stored.n, text: stored.text, askedBy: stored.askedBy, received: '', workstream: '', priority: '',
-    response, respondedBy: '', responded: '', status: '',
-  } as const];
-  const plain = await store.dispatch(ImportQuestions, { dealId, rows: row(loggedResponse(stored)) });
-  expect(plain.ok && plain.value.unchanged).toBe(true);
-  expect(store.get().questions[qid]).toEqual(stored);
-  const spaced = await store.dispatch(ImportQuestions, { dealId, rows: row('Terms  agreed.') });
-  expect(spaced.ok).toBe(true);
-  const after = store.get().questions[qid];
-  expect(after.response).toBe('Terms  agreed. [^1]');
-  expect(loggedResponse(after)).toBe('Terms  agreed.');
-  expect(after.provenance?.origin).toBe(stored.provenance?.origin);
-  expect(after.provenance?.sources).toEqual(sources);
-});
-
-it('keeps the literal markers of a historical human response after taking a sourced draft', async () => {
-  const sources = [{ doc: 'Terms.pdf', docId: 'terms', loc: 'p. 1' }];
-  const { store } = make({ draft: async () => ok({ status: 'found', text: 'Terms agreed. [^1]', sources }) });
-  const { dealId, qid } = await dealWithQuestion(store);
-  const target = { dealId, questionId: qid };
-  const response = 'The seller wrote [^1] and [^absent].';
-  expect((await store.dispatch(SetResponse, { ...target, response })).ok).toBe(true);
-  expect((await store.dispatch(RequestDraft, target)).ok).toBe(true);
-  await settle(store, qid, 'found');
-  expect((await store.dispatch(AcceptDraft, { ...target, replace: true })).ok).toBe(true);
-  const input = History.input.parse({ deal: dealId, kind: 'question', record: qid });
-  const history = resultValue(await History.run(store, input));
-  expect(history.items.filter((entry) => entry.kind === 'response').map((entry) => entry.to))
-    .toEqual(['Terms agreed.', response]);
-});
-
-it.each([
-  { text: 'Terms agreed. [^1]', response: 'Terms changed. [^2]', prefix: undefined },
-  { text: 'Former answer. Terms agreed. [^1]', response: 'Former [^2] answer. Terms agreed. [^1]', prefix: 13 },
-])('refuses a new invalid marker when a sourced draft changes to $response', async ({ text, response, prefix }) => {
-  const sources = [{ doc: 'Terms.pdf', docId: 'terms', loc: 'p. 1', draftCitationPrefixLength: prefix }];
-  const { store } = make({ draft: async () => ok({ status: 'found', text, sources }) });
-  const { dealId, qid } = await dealWithQuestion(store);
-  const target = { dealId, questionId: qid };
-  await store.dispatch(RequestDraft, target);
-  await settle(store, qid, 'found');
-  expect((await store.dispatch(AcceptDraft, target)).ok).toBe(true);
-  const before = store.get().questions[qid];
-  const edit = await store.dispatch(SetResponse, { ...target, response });
-  expect(edit).toMatchObject({ ok: false, error: { message: 'Marker [^2] names no source.' } });
-  expect(store.get().questions[qid]).toEqual(before);
 });

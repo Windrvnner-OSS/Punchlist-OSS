@@ -1,3 +1,4 @@
+import type { Cited } from '../../src/domain/citedValue';
 // @vitest-environment node
 // Reusing answers across parties: "Draft response" first searches the deal's Q&A log for questions that read like
 // this one and, where an earlier response suits, the draft uses it and names it ("As answered to Lender B (Q12)"),
@@ -28,7 +29,7 @@ function log(n = 2500) {
 type QuestionRow = {
   n: number;
   text: string;
-  response: string;
+  response: Cited;
   askedBy: string;
   respondedBy?: string;
   provenance?: Provenance;
@@ -80,26 +81,29 @@ describe('earlier responses keep literal brackets when quoted (#287)', () => {
     },
     {
       label: 'a conversation response with source metadata',
-      row: { response: `${legalReferences} [^2]`, provenance: { ...previousDraft, origin: 'chat' as const } },
+      row: { response: [legalReferences, { cite: 2, before: ' ' }], provenance: { ...previousDraft, origin: 'chat' as const } },
       expected: legalReferences,
     },
     {
       label: 'an accepted draft with no sources',
-      row: { response: legalReferences, provenance: { ...previousDraft, sources: [], quotesEarlierResponses: true } },
+      row: { response: legalReferences, provenance: { ...previousDraft, sources: [] } },
       expected: legalReferences,
     },
     {
       label: 'an accepted draft that only quoted an earlier response with literal absence brackets',
       row: {
         response: 'See Schedule [^absent].',
-        provenance: { ...previousDraft, sources: [], quotesEarlierResponses: true },
+        provenance: { ...previousDraft, sources: [] },
       },
       expected: 'See Schedule [^absent].',
     },
     {
       label: 'an accepted draft with markers and an out-of-range bracket',
-      row: { response: 'The lock-up ratio is 1.20x. [^1] See Schedule [14]. [^2]', provenance: previousDraft },
-      expected: 'The lock-up ratio is 1.20x. See Schedule [14].',
+      row: {
+        response: ['The lock-up ratio is 1.20x.', { cite: 1, before: ' ' }, ' See Schedule [14]. [^3]'],
+        provenance: previousDraft,
+      },
+      expected: 'The lock-up ratio is 1.20x. See Schedule [14]. [^3]',
     },
   ])('prepares $label for the model and quotes it word for word', async ({ row, expected, large }) => {
     const s = setup(() => ({ status: 'found', text: '', sources: [], reused: [qid(5)] }), { d1: [] });
@@ -114,7 +118,7 @@ describe('earlier responses keep literal brackets when quoted (#287)', () => {
     const draft = val(await s.ai.draft({ dealId: 'd1', questionId: 'q_new', questionText: NEW }));
     expect(draft).toEqual({
       status: 'found',
-      text: `As answered to Lender B (Q5): ${expected}`,
+      text: '', quotation: `As answered to Lender B (Q5): ${expected}`,
       sources: [],
     });
     const call = s.calls.find(isDraft)!;
@@ -137,9 +141,9 @@ describe('a draft reuses an answer already given to another party', () => {
     expect(c.prompt).toContain('name it in "reused": it is put in the draft word for word, credited to whoever asked it');
     // the model's own credit is taken out: the quoted response carries it
     expect(r).toMatchObject({ status: 'found',
-      text: 'As answered to Lender B (Q12): The lock-up ratio is 1.20x from financial close; the credit '
-        + 'agreement prevails over the term sheet.\n\nThe lock-up ratio is 1.20x from financial close, '
-        + 'and the credit agreement prevails. [^1]' });
+      quotation: AS_ANSWERED_12,
+      text: own,
+    });
     expect(r.sources.map((x) => x.doc)).toEqual(['Credit Agreement.pdf']);
     expect(ms).toBeLessThan(1500);
   });
@@ -156,13 +160,13 @@ describe('a draft reuses an answer already given to another party', () => {
       [FA]);
     await deal(named.repo); await questions(named.repo, [Q12]);
     const r = val(await named.ai.draft({ dealId: 'd1', questionId: 'q_new', questionText: NEW }));
-    expect(r.text).toBe(`${AS_ANSWERED_12}\n\nThe ratio is 1.20x. [^1]`);
+    expect(r).toMatchObject({ quotation: AS_ANSWERED_12, text: 'The ratio is 1.20x. [^1]' });
     // the credit is never put on the model's wording: a figure that differs from the response stays beside it, in sight
     const credit = `As answered to Lender B (${ID12}). The lock-up ratio is 1.35x. [^1]`;
     const differs = drafting({ status: 'found', text: credit, sources: page14, reused: [ID12] }, [FA]);
     await deal(differs.repo); await questions(differs.repo, [Q12]);
     const d = val(await differs.ai.draft({ dealId: 'd1', questionId: 'q_new', questionText: NEW }));
-    expect(d.text).toBe(`${AS_ANSWERED_12}\n\nThe lock-up ratio is 1.35x. [^1]`);
+    expect(d).toMatchObject({ quotation: AS_ANSWERED_12, text: 'The lock-up ratio is 1.35x. [^1]' });
     const credits = [
       `Lender B was told in ${ID12} that the ratio is 1.35x. [^1] The credit agreement sets 1.35x. [^1]`,
       `the credit agreement sets 1.35x. [^1] This is as previously answered in ${ID12}.`,
@@ -172,7 +176,7 @@ describe('a draft reuses an answer already given to another party', () => {
       await deal(w.repo); await questions(w.repo, [Q12]);
       const drafted = val(await w.ai.draft({ dealId: 'd1', questionId: 'q_new', questionText: NEW }));
       // a credit in other words is dropped too
-      expect(drafted.text).toBe(`${AS_ANSWERED_12}\n\nThe credit agreement sets 1.35x. [^1]`);
+      expect(drafted).toMatchObject({ quotation: AS_ANSWERED_12, text: 'The credit agreement sets 1.35x. [^1]' });
     }
     const plain = setup((c) => (isDraft(c)
       ? { status: 'found', text: 'The ratio is 1.20x. [^1]', sources: [{ doc: nth(c, 1), page: 14 }] } : {}),
@@ -244,7 +248,9 @@ describe('a draft reuses an answer already given to another party', () => {
     const credit = `As answered to Lender B (${ID12}): the ratio is 1.20x.`;
     const s = drafting({ status: 'found', text: credit, sources: [], reused: [ID12] }, []);
     await deal(s.repo); await questions(s.repo, [Q12]);
-    expect(val(await s.ai.draft({ dealId: 'd1', questionId: 'q_new', questionText: NEW }))).toEqual({ status: 'found', text: 'As answered to Lender B (Q12): The lock-up ratio is 1.20x from financial close; the credit agreement prevails over the term sheet.', sources: [] });   // the response itself, not the model's wording
+    expect(val(await s.ai.draft({ dealId: 'd1', questionId: 'q_new', questionText: NEW }))).toEqual({
+      status: 'found', text: '', quotation: AS_ANSWERED_12, sources: [],
+    });   // the response itself, not the model's wording
     expect(s.calls.find(isDraft)!.prompt).toContain('No document in the data room was found to bear on this.');
     const none = setup((c) => (isDraft(c) ? { status: 'found', text: 'The ratio is probably 1.20x.', sources: [] } : {}), { d1: [FA] });
     await deal(none.repo); await questions(none.repo, [Q12]); expect(val(await none.ai.draft({ dealId: 'd1', questionId: 'q_new', questionText: NEW })).status).toBe('none');
@@ -264,7 +270,10 @@ describe('a draft reuses an answer already given to another party', () => {
     await deal(s.repo);
     await questions(s.repo, [{
       ...Q12,
-      response: 'The lock-up ratio is 1.20x from financial close. [^1] The credit agreement prevails. [^2]',
+      response: [
+        'The lock-up ratio is 1.20x from financial close.', { cite: 1, before: ' ' },
+        ' The credit agreement prevails.', { cite: 2, before: ' ' },
+      ],
       provenance: previousDraft,
     }]);
     val(await s.repo.transaction({ writes: [{ kind: 'question', id: 'q_20', data: { id: 'q_20', dealId: 'd1', n: 20, text: Q12.text, response: 'Half-typed: 1.2', askedBy: 'Lender C', status: 'open' }, expectedRev: null }], index: { dealId: 'd1', add: [{ kind: 'question', id: 'q_20' }] } }));
@@ -281,7 +290,9 @@ describe('a draft reuses an answer already given to another party', () => {
     for (const said of ['', 'The sponsor has agreed to a 2.5x lock-up and a $40m equity cure.', 'The lock-up ratio is not 1.20x; the term sheet prevails over the credit agreement.', 'The lock-up ratio is 1.20x from financial close, and the sponsor has waived the lock-up test.']) {
       const s = drafting({ status: 'found', text: said, sources: [], reused: [ID12] }, []);
       await deal(s.repo); await questions(s.repo, [Q12]);
-      expect(val(await s.ai.draft({ dealId: 'd1', questionId: 'q_new', questionText: NEW }))).toEqual({ status: 'found', text: 'As answered to Lender B (Q12): The lock-up ratio is 1.20x from financial close; the credit agreement prevails over the term sheet.', sources: [] });
+      expect(val(await s.ai.draft({ dealId: 'd1', questionId: 'q_new', questionText: NEW }))).toEqual({
+      status: 'found', text: '', quotation: AS_ANSWERED_12, sources: [],
+    });
       const c = s.calls.find(isDraft)!; expect(c.system).toContain('Answer only from the earlier responses you are given'); expect(c.system).not.toContain('Answer only from the documents');
     }
   });
@@ -335,8 +346,37 @@ describe('a draft reuses an answer already given to another party', () => {
       const text = `${credit} Commercial operation is expected in Q3 2027. [^2]`;
       const { reply } = await draftWith(text, [qid(3)]);
       const quoted = 'As answered to Lender B (Q3): The lock-up ratio is 1.20x from financial close; the credit agreement prevails over the term sheet.';
-      expect(reply.text).toBe(`${quoted}\n\nCommercial operation is expected in Q3 2027. [^1]`);
+      expect(reply).toMatchObject({ quotation: quoted, text: 'Commercial operation is expected in Q3 2027. [^1]' });
       expect(reply.sources).toEqual([expect.objectContaining({ loc: 'p. 16' })]);
     });
   });
+});
+
+it('keeps only the quotation when removing a model credit removes the only draft source', async () => {
+  const text = `As answered in ${ID12}. [^1] The reset date was not available. [^absent]`;
+  const reply = { status: 'found', text, sources: [{ doc: FA.docId, page: 14 }], reused: [ID12] };
+  const s = drafting(reply, [FA]);
+  await deal(s.repo);
+  await questions(s.repo, [Q12]);
+  const result = val(await s.ai.draft({ dealId: 'd1', questionId: 'q_new', questionText: NEW }));
+  expect(result).toEqual({ status: 'found', quotation: AS_ANSWERED_12, text: '', sources: [] });
+});
+
+it('asks the model to anchor a leading citation before composing a quotation', async () => {
+  let draftCalls = 0;
+  const s = setup((call) => {
+    if (!isDraft(call)) return {};
+    draftCalls++;
+    return {
+      status: 'found',
+      text: draftCalls === 1 ? '[^1] The ratio is 1.20x. [^1]' : 'The ratio is 1.20x. [^1]',
+      sources: [{ doc: FA.docId, page: 14 }],
+      reused: [ID12],
+    };
+  }, { d1: [FA] });
+  await deal(s.repo);
+  await questions(s.repo, [Q12]);
+  const result = val(await s.ai.draft({ dealId: 'd1', questionId: 'q_new', questionText: NEW }));
+  expect(result).toMatchObject({ text: 'The ratio is 1.20x. [^1]', quotation: AS_ANSWERED_12 });
+  expect(draftCalls).toBeGreaterThan(1);
 });

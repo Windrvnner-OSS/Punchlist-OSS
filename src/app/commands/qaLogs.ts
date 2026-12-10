@@ -3,10 +3,12 @@
  * and what the last update wrote. The file itself is the team's, on their drive (QaLogFiles).
  */
 import { z } from 'zod';
-import { define, type Plan, type Upsert } from '../command';
+import { define, type AuditDraft, type Plan, type Upsert } from '../command';
 import { DealId, QaLog, Question, QuestionId, QuestionStatus, Priority, Finding, type Deal } from '../../domain/model';
-import { setResponse, editQuestionField, checkQuestion } from '../../domain/transitions';
-import { ok, fail, notFound, rejected, type Result } from '../../domain/result';
+import {
+  setResponse, typedResponseEdit, workbookResponseAudit, editQuestionField, checkQuestion,
+} from '../../domain/transitions';
+import { ok, fail, failedAs, notFound, rejected, type Result } from '../../domain/result';
 import { keepDisplacedQuestion } from './keptVersions';
 import { holds } from '../../domain/logWrite';
 import { windowsPath } from '../../domain/sheets';
@@ -192,9 +194,8 @@ function applyLogCells(
   let next = question;
   let finding: Finding | undefined;
   if (set.response !== undefined && canTakeLogResponse(question, set.response, set.status)) {
-    const provenance = set.response.trim()
-      ? { origin: 'human' as const, sources: [], actor: ctx.actor, at: ctx.at } : undefined;
-    const response = setResponse(next, set.response, provenance, linked, ctx);
+    const edit = typedResponseEdit(next, set.response, ctx);
+    const response = setResponse(next, edit.response, edit.provenance, linked, ctx);
     if (!response.ok) return response;
     next = response.value.question.record;
     finding = response.value.finding?.record;
@@ -206,9 +207,8 @@ function applyLogCells(
     next = edited.value;
   }
   next = applyLogStatus(next, set.status, ctx.at);
-  if (!Question.safeParse(next).success) {
-    return fail(rejected(`Q${question.n}: the log’s changes cannot be used as they are`));
-  }
+  const parsed = Question.safeParse(next);
+  if (!parsed.success) return failedAs('rejected', `Q${question.n}: the log’s changes cannot be used`, parsed.error);
   const checked = checkQuestion(next); if (!checked.ok) return checked;
   return ok({ next, ...(finding ? { finding } : {}) });
 }
@@ -276,6 +276,7 @@ export const TakeFromQaLog = define({
     }
     const upserts: Upsert[] = [];
     const snapshots: Question[] = [];
+    const responseEvents: AuditDraft[] = [];
     const entries: string[] = [];
     // Apply responses to the same finding in order, then write one revision for the entire update (#336).
     const findingEdits = new Map<string, { original: Finding; latest: Finding }>();
@@ -290,9 +291,11 @@ export const TakeFromQaLog = define({
       const original = findingForLogTake(question, state.findings);
       const linked = original && (findingEdits.get(original.id)?.latest ?? original);
       const applied = applyLogCells(question, set, ctx, linked);
-      if (!applied.ok || applied.value.next === question) continue;
+      if (!applied.ok) return applied;
+      if (applied.value.next === question) continue;
       upserts.push({ kind: 'question', record: applied.value.next, expectedRev: question.rev });
       snapshots.push(question);
+      responseEvents.push(...workbookResponseAudit(question, applied.value.next));
       recordLogDisplacement(question, applied.value.next, ctx.actor, state.tombstones, set, input.displaced[id],
         { upserts, entries });
       const { finding } = applied.value;
@@ -309,9 +312,12 @@ export const TakeFromQaLog = define({
       upserts,
       expects: logTakeRevisions(input.dealId, input.dealRev, input.source?.questions ?? {}),
       index: { dealId: input.dealId, add: logDisplacementEntries(entries) },
-      audit: snapshots.map((q) => ({
-        kind: 'edited', recordId: q.id, dealId: input.dealId, text: 'Changed in the Q&A log',
-      })),
+      audit: [
+        ...snapshots.map((q) => ({
+          kind: 'edited' as const, recordId: q.id, dealId: input.dealId, text: 'Changed in the Q&A log',
+        })),
+        ...responseEvents,
+      ],
       inverse: { command: 'RestoreQuestionSnapshots', input: { dealId: input.dealId, snapshots, findings, entries } },
     });
   },
