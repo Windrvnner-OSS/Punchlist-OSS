@@ -3,6 +3,7 @@ import { samePerson } from '../domain/names';
 import { sameConfirmationValue } from './confirmationValues';
 import { z } from 'zod';
 import { fail, invalid, notFound, ok, type Result } from '../domain/result';
+import { noted } from '../ports/errorNotes';
 import type { AffectedRecord } from './confirmationPolicy';
 import type { Command, Plan } from './command';
 import { bucketOf } from './recordBuckets';
@@ -245,6 +246,7 @@ export function prepareGuardedCommand<I>(store: Store, request: GuardedRequest<I
       if (refused) return refused;
       if (!samePerson(current.user?.name, actor)) return fail({ kind: 'conflict', message: 'Sign-in changed' });
       const latest = observe(current);
+      if (!latest.ok) noted(latest.error, `rechecking approval for ${command.name}`);
       if (!latest.ok || !sameConfirmationValue(latest.value, observed)) {
         return observedConflict(
           current, observed, preview.value, latest.ok ? latest.value : undefined, request.staleMessage,

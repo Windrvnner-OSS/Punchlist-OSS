@@ -1,9 +1,11 @@
 import { describe, it, expect, vi } from 'vitest';
 import { CreateFinding, EditFinding } from '../../src/app/commands/findings';
+import { ImportQuestions } from '../../src/app/commands/importQuestions';
 import { CreateQuestion, SetQuestionStatus, SetQuestionsStatus } from '../../src/app/commands/questions';
 import { createCatalogSession } from '../../src/app/dispatchCatalog';
 import { resultValue } from '../../src/domain/result';
 import { dealFindings, dealQuestions } from '../../src/app/state';
+import { portfolioQuestions } from '../fixtures/portfolioQuestions';
 import { deal, make, opId } from './decisionsKit';
 
 describe('Undo of an older action', () => {
@@ -58,7 +60,43 @@ describe('Undo of an older action', () => {
     });
     expect(dealQuestions(store.get(), dealId)).toEqual(before);
   });
+
+  it('names only three of 350 changed questions when refusing a 2,000-question bulk Undo', async () => {
+    const { store, dealId } = await importedPortfolio();
+    const questions = dealQuestions(store.get(), dealId);
+    expect(questions).toHaveLength(2000);
+    const marked = resultValue(await store.dispatch(SetQuestionsStatus, {
+      dealId, set: questions.map(({ id }) => ({ questionId: id, status: 'closed' as const })),
+    }));
+    resultValue(await store.dispatch(SetQuestionsStatus, {
+      dealId, set: questions.slice(1, 351).map(({ id }) => ({ questionId: id, status: 'open' as const })),
+    }));
+    const before = dealQuestions(store.get(), dealId);
+    const started = performance.now();
+    const result = await store.undo(marked.opId);
+    expect(performance.now() - started).toBeLessThan(1000);
+    expect(result).toMatchObject({
+      ok: false,
+      error: {
+        message: 'Not undone: “Mark questions” still stands because '
+          + '“Q2”, “Q3”, “Q4” and 347 more changed since.',
+      },
+    });
+    expect(dealQuestions(store.get(), dealId)).toEqual(before);
+  }, 30_000);
 });
+
+async function importedPortfolio() {
+  const fixture = make();
+  const dealId = await deal(fixture, 'Proseware');
+  const { store } = fixture;
+  const rows = portfolioQuestions().slice(0, 2000).map((text, index) => ({
+    n: index + 1, text, askedBy: 'Lender counsel', received: '2026-11-02',
+    workstream: '', priority: '' as const, response: '', respondedBy: '', responded: '', status: '' as const,
+  }));
+  resultValue(await store.dispatch(ImportQuestions, { dealId, rows }));
+  return { store, dealId };
+}
 
 it('names the record rejected by the repository during Undo', async () => {
   const fixture = make();
@@ -83,6 +121,13 @@ it('names the record rejected by the repository during Undo', async () => {
         kind: 'conflict', recordId: question.id,
         message: 'Not undone: “New question” still stands because “Q1” changed since.',
       },
+    });
+    const failed = Object.values(store.get().ops).find(({ command, state }) =>
+      command === 'Undo' && state === 'failed');
+    expect(failed).toBeDefined();
+    const saved = resultValue(await repo.get('op', failed!.id));
+    expect(saved?.envelope.data).toMatchObject({
+      command: 'Undo', state: 'failed', error: 'Changed on another PC since it was read, so nothing was changed',
     });
     const current = resultValue(await repo.get('question', question.id));
     expect(current?.envelope.data).toMatchObject({ text: concurrentText });
