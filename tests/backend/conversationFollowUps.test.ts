@@ -7,6 +7,8 @@ import { resultValue } from '../../src/domain/result';
 import type { KeptMessage } from '../../src/ports';
 import { fixture } from './sharedFolderAdapterKit';
 
+const ready = () => true;
+
 it.each(['taken', 'suggestions'] as const)(
   'recovers an untouched follow-up after a crash during %s even when the reply text did not change',
   async (interrupted) => {
@@ -34,15 +36,15 @@ it.each(['taken', 'suggestions'] as const)(
     expect(job).toMatchObject({ replaces: event, message: { state: 'done', text: '' } });
     expect(job.input).toMatchObject({ dealId: 'd1', taken: ['When is payment due?'] });
     const failed = vi.fn(async () => { throw new Error('interrupted during model call'); });
-    await expect(recovered.dispatchFollowUp!(job.id, interrupted, failed)).rejects.toThrow('interrupted');
+    await expect(recovered.dispatchFollowUp!(job.id, interrupted, failed, ready)).rejects.toThrow('interrupted');
     recovered.close();
 
     const restarted = open();
     await restarted.load();
     const untouched = vi.fn(async () => {});
-    expect(await restarted.dispatchFollowUp!(job.id, other, untouched)).toBe(true);
-    expect(await restarted.dispatchFollowUp!(job.id, interrupted, failed)).toBe(false);
-    expect(await restarted.dispatchFollowUp!(job.id, other, untouched)).toBe(false);
+    expect(await restarted.dispatchFollowUp!(job.id, other, untouched, ready)).toBe(true);
+    expect(await restarted.dispatchFollowUp!(job.id, interrupted, failed, ready)).toBe(false);
+    expect(await restarted.dispatchFollowUp!(job.id, other, untouched, ready)).toBe(false);
     expect(untouched).toHaveBeenCalledTimes(1);
     expect(failed).toHaveBeenCalledTimes(1);
     restarted.close();
@@ -64,14 +66,14 @@ it('keeps a completion visible but holds its follow-up until the exact pending v
   const tookQuestions = vi.fn(async () => {});
   expect(resultValue(await writer.load())[key].map(({ text }) => text)).toEqual(['Answer']);
   expect(writer.followUpStatus!(job.id, 'taken')).toBe('held');
-  expect(await writer.dispatchFollowUp!(job.id, 'taken', tookQuestions)).toBe(false);
+  expect(await writer.dispatchFollowUp!(job.id, 'taken', tookQuestions, ready)).toBe(false);
 
   folder.publishExclusiveBytes(publishedName(predecessor), predecessor.bytes);
   await writer.load();
   const copy = conversationLog({ ...options, install: { id: 'copy', owns: () => true } });
   await copy.load();
-  expect(await copy.dispatchFollowUp!(job.id, 'taken', tookQuestions)).toBe(false);
-  expect(await writer.dispatchFollowUp!(job.id, 'taken', tookQuestions)).toBe(true);
+  expect(await copy.dispatchFollowUp!(job.id, 'taken', tookQuestions, ready)).toBe(false);
+  expect(await writer.dispatchFollowUp!(job.id, 'taken', tookQuestions, ready)).toBe(true);
   expect(tookQuestions).toHaveBeenCalledTimes(1);
   writer.close();
   copy.close();
@@ -93,6 +95,40 @@ it('holds a follow-up when the exact predecessor is an already completed AI repl
   expect(resultValue(await writer.history(key))[0].supersededBy).toEqual([job.message.event]);
   expect(writer.followUpStatus!(job.id, 'taken')).toBe('held');
   const dispatch = vi.fn(async () => {});
-  expect(await writer.dispatchFollowUp!(job.id, 'taken', dispatch)).toBe(false);
+  expect(await writer.dispatchFollowUp!(job.id, 'taken', dispatch, ready)).toBe(false);
   expect(dispatch).not.toHaveBeenCalled();
+});
+
+it('does not claim when the account changes during dispatch proof checks', async () => {
+  const { folder, privateFolder, shared } = fixture();
+  let person = 'reader';
+  let switchOnProof = false;
+  const writer = conversationLog({
+    shared: folder, local: privateFolder, binding: shared, user: () => person,
+    install: { id: 'writer', owns: () => {
+      if (switchOnProof) person = 'other';
+      return true;
+    } },
+  });
+  const key = 'deal:d1:c1';
+  const pending: KeptMessage = { id: 'reply', role: 'ai', state: 'pending', text: '', at: '2026-01-01' };
+  resultValue(await writer.save(key, [pending]));
+  const replaces = writer.savedEvent(pending)!;
+  resultValue(await writer.save(key, [{ ...pending, state: 'done', text: 'Answer', replaces }], 'reader', {
+    dealId: 'd1', taken: ['When is payment due?'], suggestions: [],
+  }));
+  const [job] = writer.followUps!();
+  const dispatch = vi.fn(async () => {});
+  switchOnProof = true;
+  const claimed = await writer.dispatchFollowUp!(job.id, 'taken', dispatch, ready);
+
+  expect(person).toBe('other');
+  expect(claimed).toBe(false);
+  expect(dispatch).not.toHaveBeenCalled();
+  switchOnProof = false;
+  person = 'reader';
+  expect(writer.followUpStatus!(job.id, 'taken')).toBe('ready');
+  expect(await writer.dispatchFollowUp!(job.id, 'taken', dispatch, ready)).toBe(true);
+  expect(dispatch).toHaveBeenCalledTimes(1);
+  writer.close();
 });

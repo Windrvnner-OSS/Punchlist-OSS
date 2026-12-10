@@ -2,11 +2,12 @@ import { setImmediate } from 'node:timers/promises';
 import { expect, it, vi } from 'vitest';
 import { Chat } from '../../src/app/actions/chat';
 import { CreateQuestion } from '../../src/app/commands/questions';
+import { runConversationFollowUps } from '../../src/app/conversationFollowUps';
 import { convKey } from '../../src/app/conversationScope';
 import { dealQuestions } from '../../src/app/state';
 import { conversationLog } from '../../src/backend/conversationLog';
-import { ok, resultValue } from '../../src/domain/result';
-import type { AiService } from '../../src/ports';
+import { fail, ok, resultValue } from '../../src/domain/result';
+import type { AiService, KeptMessage } from '../../src/ports';
 import { Mem } from '../adapters/memRepo';
 import { gate } from '../fixtures/gate';
 import { ask } from './conversationFixtures';
@@ -123,4 +124,97 @@ it('waits for its own saved suggestions without waiting for another chat', async
     conversations.close();
   }
   expect(resultValue(await first).suggestions).toEqual([expect.objectContaining({ text: 'When is payment due?' })]);
+});
+
+
+async function saveTakenFollowUp(conversations: ReturnType<typeof conversationLog>, dealId: string, question: string) {
+  const key = convKey({ kind: 'deal', dealId });
+  const pending: KeptMessage = { id: 'reply', role: 'ai', state: 'pending', text: '', at: '2026-01-01' };
+  resultValue(await conversations.save(key, [pending]));
+  const replaces = conversations.savedEvent(pending)!;
+  resultValue(await conversations.save(key, [{ ...pending, state: 'done', text: 'Answer', replaces }], 'jdoe', {
+    dealId, taken: [question], suggestions: [],
+  }));
+  return conversations.followUps!()[0];
+}
+
+it('checks whether recovery is still current after reading dispatch proof', async () => {
+  const shared = new Mem();
+  const conversations = conversationLog({
+    shared, local: new Mem(), binding: 'fixture', user: () => 'jdoe',
+    install: { id: 'origin', owns: () => true },
+  });
+  const { store } = make({ conversations });
+  const dealId = await deal(store);
+  const job = await saveTakenFollowUp(conversations, dealId, 'When is payment due?');
+  const readProof = shared.readPublishedBytes.bind(shared);
+  const proof = vi.spyOn(shared, 'readPublishedBytes').mockImplementation((name) => {
+    readOnly.mockReturnValue('Sign in to make changes');
+    return readProof(name);
+  });
+  const readOnly = vi.spyOn(store, 'readOnly');
+  try {
+    await runConversationFollowUps(store);
+    expect(proof).toHaveBeenCalled();
+    expect(conversations.followUpStatus!(job.id, 'taken')).toBe('ready');
+    expect(dealQuestions(store.get(), dealId)).toEqual([]);
+  } finally {
+    proof.mockRestore();
+    readOnly.mockRestore();
+    await store.quiesce();
+    conversations.close();
+  }
+});
+
+it('keeps the claim ready after a failed deal load and imports once after storage recovers', async () => {
+  const conversations = conversationLog({
+    shared: new Mem(), local: new Mem(), binding: 'fixture', user: () => 'jdoe',
+    install: { id: 'origin', owns: () => true },
+  });
+  const first = make();
+  const dealId = await deal(first.store);
+  await first.store.quiesce();
+  const { store, repo } = make({ kv: first.kv, conversations });
+  await store.boot();
+  const question = 'When is payment due?';
+  const job = await saveTakenFollowUp(conversations, dealId, question);
+  const list = vi.spyOn(repo, 'list').mockResolvedValue(fail({ kind: 'failed', message: 'Storage read failed' }));
+  try {
+    await runConversationFollowUps(store);
+    expect(store.get().deals[dealId]).toBeDefined();
+    expect(store.get().dealLoad[dealId]).toBe('failed');
+    expect(conversations.followUpStatus!(job.id, 'taken')).toBe('ready');
+    expect(dealQuestions(store.get(), dealId)).toEqual([]);
+
+    list.mockRestore();
+    await runConversationFollowUps(store);
+    expect(conversations.followUpStatus!(job.id, 'taken')).toBe('done');
+    await runConversationFollowUps(store);
+    expect(dealQuestions(store.get(), dealId).map(({ text }) => text)).toEqual([question]);
+  } finally {
+    list.mockRestore();
+    await store.quiesce();
+    conversations.close();
+  }
+});
+
+it('keeps frozen suggestions ready while the suggestion service is unavailable', async () => {
+  const conversations = conversationLog({
+    shared: new Mem(), local: new Mem(), binding: 'fixture', user: () => 'jdoe',
+    install: { id: 'origin', owns: () => true },
+  });
+  const { store } = make({ conversations, ai: {
+    answer: async () => ok({ text: 'Payment is due on signing.', sources: [] }),
+    suggestQuestion: undefined,
+  } });
+  try {
+    const dealId = await deal(store);
+    resultValue(await store.dispatch(CreateQuestion, { dealId, text: 'When is payment due?' }));
+    await ask(store, { kind: 'deal', dealId }, 'Review the payment terms');
+    const [job] = conversations.followUps!();
+    expect(conversations.followUpStatus!(job.id, 'suggestions')).toBe('ready');
+  } finally {
+    await store.quiesce();
+    conversations.close();
+  }
 });

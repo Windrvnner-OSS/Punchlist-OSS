@@ -280,11 +280,13 @@ function followUpPort(
       const job = delivery.followUps(options.user()).find((item) => item.id === id);
       return job && replay.provesFollowUp(job) ? delivery.followUpStatus(id, effect) : 'held';
     },
-    async dispatchFollowUp(id, effect, run) {
+    async dispatchFollowUp(id, effect, run, ready) {
       const person = options.user();
-      if (replay.forPerson(person)) refresh();
+      if (replay.forPerson(person)) refresh(false, person);
       const job = delivery.followUps(person).find((item) => item.id === id);
-      return !!job && replay.provesFollowUp(job) && delivery.dispatchFollowUp(person, id, effect, run);
+      if (!job || !replay.provesFollowUp(job)) return false;
+      return delivery.dispatchFollowUp(person, id, effect, run,
+        () => samePerson(job.by, options.user()) && ready());
     },
   };
 }

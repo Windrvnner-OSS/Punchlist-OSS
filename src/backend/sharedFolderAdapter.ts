@@ -304,8 +304,10 @@ export class SharedFolderAdapter {
     return true;
   }
 
-  dispatch(id: string, effect: string, run: () => void | Promise<void>, receipt = false): boolean | Promise<boolean> {
-    return this.effects.dispatch(id, effect, run, receipt);
+  dispatch(
+    id: string, effect: string, run: () => void | Promise<void>, receipt = false, ready?: () => boolean,
+  ): boolean | Promise<boolean> {
+    return this.effects.dispatch(id, effect, run, receipt, ready);
   }
 
   effectStatus(id: string, effect: string): 'done' | 'held' | 'ready' {

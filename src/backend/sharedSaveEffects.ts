@@ -21,9 +21,13 @@ export class SharedSaveEffects {
   ) {}
 
   /** Only this successful exclusive creator may dispatch. Reading an old claim cannot authorize dispatch. */
-  dispatch(id: string, effect: string, run: () => void | Promise<void>, receipt = false): boolean | Promise<boolean> {
+  dispatch(
+    id: string, effect: string, run: () => void | Promise<void>, receipt = false, ready?: () => boolean,
+  ): boolean | Promise<boolean> {
     const claim = this.claimFor(id, effect);
-    if (!claim || !this.pending.reserveEffect(claim) || !this.publishClaim(claim, id, effect)) return false;
+    // Check live dispatch preconditions after proof and immediately before consuming the claim.
+    if (!claim || ready?.() === false) return false;
+    if (!this.pending.reserveEffect(claim) || !this.publishClaim(claim, id, effect)) return false;
     const result = run();
     const finished = () => {
       if (receipt) this.pending.finishEffect(claim);

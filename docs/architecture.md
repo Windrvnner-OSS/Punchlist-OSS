@@ -971,8 +971,10 @@ The host catalog registers `Chat` (`ask`) and `Chats` (`chats`). `Chat` saves th
 together before the worker runs and waits by default. Answers for one chat run in order. A completion links to the
 exact pending version and saves under its original account even after an account change. Taken questions and
 suggestion inputs are frozen with the completion. A follow-up runs only with exact commitment proof and a new
-exclusive claim. An uncertain dispatch is held. A waiting `ask` returns its own completion and waits
-for its own ready follow-ups. Stop targets the local run even if a peer has superseded its pending message.
+exclusive claim. Before reserving, dispatch checks that the run is current, the signed-in account owns the
+follow-up, and the deal records are loaded. If the effect cannot start, it stays ready for the next resume.
+An uncertain dispatch is held. A waiting `ask` returns its own completion and waits for its own ready follow-ups.
+Stop targets the local run even if a peer has superseded its pending message.
 A queued reply superseded before it starts is saved as failed beside the peer version, without another model call.
 
 The saved reply names its model tier even on failure so a retry asks the same model. A pending reply shows live

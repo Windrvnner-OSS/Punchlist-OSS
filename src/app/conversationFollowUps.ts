@@ -5,7 +5,7 @@ import type { ConversationFollowUp, ConversationStore } from '../ports/conversat
 import { noted } from '../ports/errorNotes';
 import { addPasted } from './pastedQuestions';
 import type { Store } from './store';
-import { proposeQuestion } from './suggestedQuestion';
+import { finishedAnswer, proposeQuestion } from './suggestedQuestion';
 
 type FollowUpPort = Required<Pick<ConversationStore, 'followUps' | 'followUpStatus' | 'dispatchFollowUp'>>;
 type Effect = Parameters<FollowUpPort['dispatchFollowUp']>[1];
@@ -90,15 +90,21 @@ async function recoverFollowUp(
   if (!remaining.length) return false;
   if (!remaining.some((effect) => port.followUpStatus(id, effect) === 'ready')) return true;
   await store.loadDeal(input.dealId, { gaps: false });
-  if (!current() || !store.get().deals[input.dealId]) return true;
+  const ready = (effect: Effect) => {
+    const state = store.get();
+    if (!current() || !state.deals[input.dealId] || state.dealLoad[input.dealId] !== 'loaded') return false;
+    if (effect === 'taken') return !store.sessionLoadPending();
+    return !!store.services.ai.suggestQuestion && !!finishedAnswer(state, key, message.id, message.event);
+  };
   const run = {
     taken: async () => { resultValue(await addPasted(store, input.dealId, input.taken, id)); },
     suggestions: () => proposeQuestion(store, key, input.dealId, message, new Set(), input.suggestions),
   };
   for (const effect of remaining) {
-    if (!current()) return true;
     if (port.followUpStatus(id, effect) !== 'ready') continue;
-    await port.dispatchFollowUp(id, effect, run[effect])
+    const canDispatch = () => ready(effect);
+    if (!canDispatch()) continue;
+    await port.dispatchFollowUp(id, effect, run[effect], canDispatch)
       .catch((error) => noted(error, `recovering conversation follow-up ${effect}`));
   }
   return remaining.some((effect) => port.followUpStatus(id, effect) !== 'done');

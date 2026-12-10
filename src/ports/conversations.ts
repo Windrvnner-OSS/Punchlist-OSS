@@ -81,7 +81,9 @@ type ConversationSuggestions = Record<string, SuggestedEntry[]>;
 export interface ConversationStore {
   followUps?(): ConversationFollowUp[];
   followUpStatus?(id: string, effect: 'taken' | 'suggestions'): 'done' | 'held' | 'ready';
-  dispatchFollowUp?(id: string, effect: 'taken' | 'suggestions', run: () => Promise<void>): Promise<boolean>;
+  dispatchFollowUp?(
+    id: string, effect: 'taken' | 'suggestions', run: () => Promise<void>, ready: () => boolean,
+  ): Promise<boolean>;
   history?(key: string, refresh?: boolean): Promise<Result<ConversationHistory[]>>;
   delivery?(): ConversationDelivery;
   checkDelivery?(): Promise<Result<ConversationDelivery>>;

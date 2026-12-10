@@ -139,9 +139,9 @@ export class ConversationDeliveryLog {
     return status;
   }
 
-  async dispatchFollowUp(person: string, id: string, effect: string, run: () => Promise<void>) {
+  async dispatchFollowUp(person: string, id: string, effect: string, run: () => Promise<void>, ready: () => boolean) {
     const job = this.followUpsBySave.get(id);
-    return !!job && samePerson(job.by, person) && this.adapter.dispatch(id, effect, run, true);
+    return !!job && samePerson(job.by, person) && this.adapter.dispatch(id, effect, run, true, ready);
   }
 
   status(person: string): ConversationDelivery {
