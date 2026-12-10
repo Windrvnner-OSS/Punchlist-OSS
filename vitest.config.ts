@@ -18,6 +18,7 @@ const serialFiles = [
   'tests/host/localSocket.test.ts',
 ];
 export default defineConfig({ envDir: false, test: { environment: 'node',
+  setupFiles: ['tests/setup/showFailedResult.ts'],
   ...(gateDir ? { cache: false, projects: [
     {
       extends: true,
