@@ -1,5 +1,7 @@
 // @vitest-environment node
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
+import * as dispatch from '../../src/backend/checklistDispatch';
+import { collectHandfulPart } from '../../src/backend/handfulParts';
 import { ATTACHED } from '../../src/backend/roomPath';
 import { withEvidenceDocs } from './evidenceDocsKit';
 import { agentReads, checkLines, deal, doc, itemsIn, Mem, sentNames, setup, val } from './reviewKit';
@@ -50,6 +52,38 @@ function expectPlacementAsks(kind: typeof cases[number], asks: string[][], itemI
   expect(asks).toEqual(kind === 'cited-cut' ? [[itemId, ...peers], [peers[1]]] : [[itemId, ...peers]]);
 }
 
+function trackPlacementCuts() {
+  const cuts: number[][] = [];
+  const run = dispatch.dispatchChecklistRows;
+  const spy = vi.spyOn(dispatch, 'dispatchChecklistRows').mockImplementation(async (input) => {
+    const seen = await run(input);
+    if (seen?.cut?.length) cuts.push(collectHandfulPart(input.items, seen, () => {}).cut ?? []);
+    return seen;
+  });
+  return { cuts, restore: () => spy.mockRestore() };
+}
+
+function citeOnlySurvivor(reply: unknown, peerIds: readonly string[], survivorId: string) {
+  const answer = reply as { items?: { id: string; where: unknown[] }[] };
+  for (const row of answer.items ?? []) {
+    if (peerIds.includes(row.id)) row.where = [quotedPlace(survivorId)];
+  }
+}
+
+function placementAgentReply(
+  check: ReturnType<typeof setup>, reply: unknown, prompt: string, kind: typeof cases[number],
+  peerIds: string[], [survivor, departing]: ReturnType<typeof doc>[],
+) {
+  if (kind === 'cited-cut') citeOnlySurvivor(reply, peerIds, survivor.docId);
+  if (kind === 'unsent' && reply && typeof reply === 'object' && 'items' in reply) {
+    for (const [id, file] of check.svc.files) {
+      if (file.name.endsWith(departing.name)) check.svc.files.delete(id);
+    }
+  }
+  return kind === 'attachment' && prompt.includes('This is turn 1 of')
+    ? { tool: 'read', docs: ['vdr/Agreement.pdf', 'Attachments/Amendment.pdf'] } : reply;
+}
+
 it.each(cases)('settles Standard according to in-flight %s dependency', async (kind) => {
   const survivor = doc(1, 'Agreement.pdf');
   const departing = doc(2, 'Amendment.pdf', { folder: kind === 'attachment' ? ATTACHED : 'vdr' });
@@ -91,19 +125,13 @@ it.each(cases)('settles Standard according to in-flight %s dependency', async (k
     return { items: results };
   }, { d1: records }, {
     agent: (call) => {
-      const reply = usual(call);
-      if (kind === 'unsent' && reply && typeof reply === 'object' && 'items' in reply) {
-        for (const [id, file] of check.svc.files) {
-          if (file.name.endsWith(departing.name)) check.svc.files.delete(id);
-        }
-      }
-      return kind === 'attachment' && call.prompt.includes('This is turn 1 of')
-        ? { tool: 'read', docs: ['vdr/Agreement.pdf', 'Attachments/Amendment.pdf'] } : reply;
+      return placementAgentReply(check, usual(call), call.prompt, kind, peers.map(({ id }) => id), records);
     },
     docs, shared, width: 2, installId: 'pc',
     checklist: () => ({ broad: [item, ...peers], product: [], sector: [] }),
   });
   if (kind === 'unsent') failPlacementUpload(check, departing.name, uploadError);
+  const trace = kind === 'cited-cut' ? trackPlacementCuts() : undefined;
   try {
     await deal(check.repo);
     val(await check.ai.checkAll({ dealId: 'd1', deep: true }));
@@ -111,10 +139,16 @@ it.each(cases)('settles Standard according to in-flight %s dependency', async (k
     expectPlacementAsks(kind, asks, item.id, peers.map(({ id }) => id));
     expectPlacement(shared, kind === 'shared-loss' ? 'optional' : kind, item.id, survivor.docId, reason);
     if (kind === 'shared-loss') expectPlacement(shared, kind, citingPeer.id, survivor.docId, reason);
-    for (const { id } of kind === 'cited-cut' ? peers : []) {
-      expect(checkLines(shared).filter(({ item }) => item === id).at(-1)?.result).toBe('ok');
+    if (kind === 'cited-cut') {
+      expect(trace?.cuts).toEqual([[2]]);
+      for (const { id } of peers) {
+        const line = checkLines(shared).filter(({ item }) => item === id).at(-1);
+        expect(line?.result).toBe('ok');
+        expect(line?.why ?? '').not.toContain(reason);
+      }
     }
   } finally {
+    trace?.restore();
     await check.ai.close();
   }
 });
