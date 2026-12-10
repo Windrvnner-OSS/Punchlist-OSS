@@ -90,10 +90,11 @@ test('keeps the moved replacement if the exclusive copy cannot be flushed', () =
   try {
     expect(() => readLocalDataFile(racingFolder, file, (text) => JSON.parse(text ?? 'null'), vi.fn()))
       .toThrow('Could not restore the replacement');
-    const names = folder.list();
-    expect(names).toHaveLength(1);
-    expect(names[0]).toMatch(/^selection\.json\.recovered-/);
-    expect(folder.read(names[0]!)).toBe('"new selection"');
+    const copies = folder.list().filter((name) => name.startsWith(file + '.recovered-'));
+    expect(copies).toHaveLength(1);
+    expect(copies[0]).toMatch(/^selection\.json\.recovered-/);
+    expect(folder.read(copies[0]!)).toBe('"new selection"');
+    expect(folder.read(file)).toBeNull();
   } finally {
     flush.mockRestore();
     link.mockRestore();
@@ -109,4 +110,80 @@ test.each(['ENOENT', 'ENOTDIR'])('a saved file with an unavailable parent is abs
   const warn = vi.fn();
   expect(readLocalDataFile(folder, 'selection.json', (text) => text, warn)).toBeNull();
   expect(warn).not.toHaveBeenCalled();
+});
+
+test.each(['read', 'name the backup'])('puts the saved bytes back when the damage set-aside fails to %s', (step) => {
+  const folder = nodeFolder(tmp());
+  const file = 'selection.json';
+  const original = '{"deal":';
+  folder.write(file, original);
+  const blocked = new Error('Storage refused the set-aside');
+  const refusing = {
+    ...folder,
+    readBytes(name: string) {
+      if (step === 'read' && name.includes('.recovered-')) throw blocked;
+      return folder.readBytes!(name);
+    },
+    placeWithoutReplacing(from: string, to: string) {
+      if (step === 'name the backup' && to.includes('.damaged-')) throw blocked;
+      folder.placeWithoutReplacing!(from, to);
+    },
+  };
+  const warn = vi.fn();
+  expect(() => readLocalDataFile(refusing, file, (text) => JSON.parse(text ?? 'null'), warn)).toThrow();
+  expect(readLocalDataFile(folder, file, (text) => text, warn)).toBe(original);
+  expect(warn).toHaveBeenCalledWith(expect.stringContaining(blocked.message));
+});
+
+test('puts the original back if naming the damage backup succeeded but reported a failure', () => {
+  const folder = nodeFolder(tmp());
+  const file = 'selection.json';
+  const original = '{"deal":';
+  folder.write(file, original);
+  const refusing = {
+    ...folder,
+    placeWithoutReplacing(from: string, to: string) {
+      folder.placeWithoutReplacing!(from, to);
+      if (to.includes('.damaged-')) throw new Error('Storage disconnected after naming the backup');
+    },
+  };
+  const warn = vi.fn();
+  expect(() => readLocalDataFile(refusing, file, (text) => JSON.parse(text ?? 'null'), warn)).toThrow();
+  expect(folder.read(file)).toBe(original);
+  expect(warn).toHaveBeenCalledWith(expect.stringContaining('Storage disconnected after naming the backup'));
+});
+
+test('puts the original back if the first move succeeded but reported a failure', () => {
+  const folder = nodeFolder(tmp());
+  const file = 'selection.json';
+  const original = '{"deal":';
+  folder.write(file, original);
+  const refusing = {
+    ...folder,
+    move(from: string, to: string) {
+      folder.move(from, to);
+      throw new Error('Storage disconnected after the first rename');
+    },
+  };
+  const warn = vi.fn();
+  expect(() => readLocalDataFile(refusing, file, (text) => JSON.parse(text ?? 'null'), warn)).toThrow();
+  expect(folder.read(file)).toBe(original);
+  expect(warn).toHaveBeenCalledWith(expect.stringContaining('Storage disconnected after the first rename'));
+});
+
+test('does not move saved data when the adapter cannot restore it without replacing a peer', () => {
+  const original = Buffer.from('{"deal":');
+  const file = 'selection.json';
+  const files = new Map([[file, original]]);
+  const folder = {
+    readBytes: (name: string) => files.get(name) ?? null,
+    move(from: string, to: string) {
+      const bytes = files.get(from);
+      if (!bytes) throw new Error('The source does not exist');
+      files.set(to, bytes);
+      files.delete(from);
+    },
+  };
+  expect(() => readLocalDataFile(folder, file, (text) => JSON.parse(text ?? 'null'), vi.fn())).toThrow();
+  expect(files.get(file)).toEqual(original);
 });

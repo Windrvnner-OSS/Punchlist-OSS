@@ -120,3 +120,14 @@ test('Open keeps damaged selection bytes', () => {
   expect(result).toMatchObject({ ok: true });
   expect(openedDeal(home)).toMatchObject({ ok: true, value: 'd_2' });
 });
+
+test('a deal selection retained after a failed restore is not treated as absent', () => {
+  const home = mkdtempSync(path.join(tmpdir(), 'cli-current-'));
+  const recovery = 'cli.json.recovered-a6599631-4094-4fd5-9fe9-ffe4309297b1';
+  writeFileSync(path.join(home, recovery), '{"deal":"d_2"}');
+  const read = openedDeal(home);
+  expect(read).toMatchObject({ ok: false, error: { message: expect.stringContaining(recovery) } });
+  expect(read).toMatchObject({ ok: false, error: { message: expect.not.stringContaining('punchlist open') } });
+  expect(saveOpenedDeal(home, 'd_3').ok).toBe(false);
+  expect(readdirSync(home)).toEqual([recovery]);
+});

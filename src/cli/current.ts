@@ -1,6 +1,7 @@
 import path from 'node:path';
 import { dealsMatchingReference } from '../app/dealReference';
-import { readLocalDataFile } from '../backend/localDataFile';
+import { readLocalDataBytes, readLocalDataFile } from '../backend/localDataFile';
+import { isKind } from '../domain/errors';
 import { noted } from '../ports/errorNotes';
 import { nodeFolder } from '../backend/nodeFolder';
 import { failedAs, fail, invalid, notFound, ok, type Result } from '../domain/result';
@@ -83,10 +84,12 @@ export function stableNumbers(home: string, listed: readonly NumberedDeal[]): Re
 
 export function openedDeal(home: string): Result<string | undefined> {
   try {
-    return ok(decodeState(nodeFolder(home).read(STATE_FILE)).deal);
+    return ok(decodeState(readLocalDataBytes(nodeFolder(home), STATE_FILE)?.toString('utf8') ?? null).deal);
   } catch (error) {
     const file = path.resolve(home, STATE_FILE);
-    const fix = 'Pass --deal <number or name> or run `punchlist open <deal>` to replace the saved selection.';
+    const fix = isKind(error, 'LOCAL_DATA_RECOVERY_PENDING')
+      ? 'Restore the saved selection from its recovery copy, or pass --deal <number or name>.'
+      : 'Pass --deal <number or name> or run `punchlist open <deal>` to replace the saved selection.';
     return failedAs('invalid', `${file} could not be read. ${fix}`, error);
   }
 }

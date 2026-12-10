@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import os from 'node:os';
+import { isKind } from '../domain/errors';
 import { fullDataRoomPathMessage, isFullDataRoomPath } from '../domain/dataRoomPath';
 import { candidates, deeper, key, profileCandidate, rewrite, ruleFrom, topsOf } from '../domain/relink';
 import type { DealFolder, Rule } from '../domain/relink';
@@ -139,6 +140,7 @@ export function folderPlacement({ local, folders, home, here, same }: PlacementO
     try {
       return mappedPlace(loadPlaces(), dealId, folder);
     } catch (error) {
+      if (isKind(error, 'LOCAL_DATA_RECOVERY_PENDING')) throw error;
       noted(error, `reading ${PLACES}`);
       return folder;
     }
