@@ -1,0 +1,11 @@
+// Successful Result assertions must show the full error when they fail (#2153).
+or {
+  `expect($result.ok).toBe(true)` as $assertion,
+  `expect($result.ok, $context).toBe(true)` as $assertion
+} where {
+  register_diagnostic(
+    span = $assertion,
+    message = "Use expectOk(result) to show the full failure.",
+    severity = "error"
+  )
+}

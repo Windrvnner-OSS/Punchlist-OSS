@@ -43,7 +43,6 @@
     {
       "includes": [
         "src/**",
-        "tests/**",
         "scripts/**"
       ],
       "plugins": [
@@ -65,6 +64,15 @@
           }
         }
       }
+    },
+    {
+      "includes": [
+        "tests/**"
+      ],
+      "plugins": [
+        "./scripts/grit/keep-the-error.grit",
+        "./scripts/grit/require-expect-ok.grit"
+      ]
     },
     {
       "includes": [
