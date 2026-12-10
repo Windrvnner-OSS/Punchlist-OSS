@@ -11,7 +11,6 @@ import {
   FA,
   IM,
   isFirstTurn,
-  Mem,
   MINUTES,
   MODEL,
   OTHER,
@@ -46,7 +45,7 @@ import type { AiDocs, Checklist } from '../../src/backend/ai';
 import { processTimeout } from '../deadlines';
 import type { ConverseInput } from '../../src/backend/service';
 import { fromStoreName } from '../../src/backend/storeKeeper';
-import { memRepo, refuse, quota } from '../adapters/memRepo';
+import { Mem, memRepo, refuse, quota } from '../adapters/memRepo';
 import { deckComments, officeNotes } from '../../src/backend/officeText';
 import { deckWithComments, deckWithNotes } from './fixtures/zipOf';
 import { asRecord } from '../../src/backend/documentData';

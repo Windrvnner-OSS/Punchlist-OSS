@@ -1,4 +1,6 @@
+import { redactedCause } from '../backend/requestDiagnostics';
 import { fail, invalid } from '../domain/result';
+import { signInAddressSecrets } from '../domain/signInAddress';
 import { readSecret } from './prompt';
 import { promptSinkOf } from './terminal';
 import type { Context } from './main';
@@ -40,15 +42,8 @@ async function submitSignInSecret({ deps, client, report, row }: Context, callba
   const input = callback ? { callback: secret.value } : { key: secret.value };
   const result = await client.dispatch({ name: row.entries[0], input });
   if (result.ok) return report.show(row.name, null, result);
-  const hide = (text: string) => text.split(secret.value).join('***');
-  const scrubbed = {
-    ...result.error,
-    // biome-ignore lint/plugin: render-error allowance, area PR 10
-    message: hide(result.error.message),
-    // biome-ignore lint/plugin: render-error allowance, area PR 10
-    ...('cause' in result.error && result.error.cause ? { cause: hide(result.error.cause) } : {}),
-  };
-  return report.show(row.name, null, fail(scrubbed));
+  const secrets = callback ? signInAddressSecrets(secret.value) : [secret.value];
+  return report.show(row.name, null, fail(redactedCause(result.error, secrets)));
 }
 
 /** `login --sso`: starts the account sign-in; the link is in the result, the next step is said on stderr (#1739). */

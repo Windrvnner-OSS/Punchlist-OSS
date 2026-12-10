@@ -5,7 +5,7 @@ import type { ActionOutcome, CatalogRequest } from '../app/dispatchCatalog';
 import type { HostConnection } from '../host/connect';
 import type { Page } from '../domain/page';
 import { entryFor, type Use } from '../app/typedNames';
-import { fail, invalid, ok, rejected, type Failure, type Result, failureText } from '../domain/result';
+import { fail, invalid, ok, rejected, type Failure, type Result } from '../domain/result';
 import { resolveQuestionInput } from './questionReferences';
 import { flagWord, parseArgv, type Parsed } from './argv';
 import { chatWithFiles } from './chatFiles';
@@ -188,11 +188,12 @@ function parseFor(deps: Deps): Result<Parsed> {
 
 /** A flag with no value that the typed command does not take is unknown to it, even if another command takes it. */
 function unknownToCommand(deps: Deps, row: TypedRow, error: Failure): Result<Parsed> {
-  const name = error.kind === 'invalid' ? error.fields?.flag : undefined;
+  if (error.kind !== 'invalid') return fail(error);
+  const name = error.fields?.flag;
   if (name === undefined || takesFlag(deps, row, name)) return fail(error);
-  const typed = error.kind === 'invalid' ? error.fields?.typed ?? `--${name}` : `--${name}`;
+  const typed = error.fields?.typed ?? `--${name}`;
   const message = `Unknown flag ${typed}. Run \`punchlist ${row.name} --help\` for its flags.`;
-  return fail(invalid(message, { command: row.name }));
+  return fail({ ...error, message, fields: { ...error.fields, command: row.name } });
 }
 
 /**
@@ -247,7 +248,7 @@ function understand(deps: Deps, report: Reporter): Understood | number {
   const read = parseFor(deps);
   if (!read.ok) {
     const named = read.error.kind === 'invalid' ? read.error.fields?.command : undefined;
-    return report.usage(named ?? '', failureText(read.error));
+    return report.usage(named ?? '', read.error);
   }
   const parsed = { ok: true as const, value: withoutOffSelectors(deps, read.value) };
   const given = flag(parsed.value, 'format');
@@ -259,7 +260,7 @@ function understand(deps: Deps, report: Reporter): Understood | number {
   const bare = withoutCommand(parsed.value, words, asked, report);
   if (bare !== undefined) return bare;
   const resolved = resolveWords(indexRows(deps.rows), words);
-  if (!resolved.ok) return report.usage(words[0], failureText(resolved.error));
+  if (!resolved.ok) return report.usage(words[0], resolved.error);
   const { row, rest, preset } = resolved.value;
   const stray = unknownFlag(deps, row, parsed.value);
   if (stray) return report.usage(row.name, unknownFlagMessage(row, parsed.value, stray));
@@ -273,7 +274,7 @@ function understand(deps: Deps, report: Reporter): Understood | number {
   };
   const { value } = parsed;
   const base = readBase(ownsBase ? undefined : flag(value, 'base'));
-  if (!base.ok) return report.usage(row.name, failureText(base.error));
+  if (!base.ok) return report.usage(row.name, base.error);
   const command = {
     row,
     args,
@@ -395,7 +396,7 @@ async function runEntry(context: Context): Promise<number> {
   const schemas = entries.map(({ inputSchema }) => inputSchema);
   const typed = withFilePath(withoutSelectors(deps, row, args), context.file, schemas);
   const built = chooseRequest(entries, typed, deps.positionals, context.preset, chosen.value.id);
-  if (!built.ok) return report.usage(row.name, failureText(built.error));
+  if (!built.ok) return report.usage(row.name, built.error);
   const { name, input } = built.value;
   let shown = chosen.value.label;
   const word = wordOf(name);

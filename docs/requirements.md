@@ -109,7 +109,8 @@ server.
   - A refusal or `content_filter` counts as a decline.
 - **Retries:**
   - A busy response (408, 429, or 500 and up) is retried `limits.aiRetries` times (default 2).
-  - Each retry waits for a numeric `Retry-After` of up to a minute. Without one, it waits one second, then two.
+  - Each retry waits for a numeric `Retry-After` of up to a minute. Without one, it waits `timings.aiRetryWait`
+    (2 seconds by default), then twice that.
   - Reads, deletes, and inference requests that do not continue a stored response use the same retry budget when
     the connection drops, even while a successful reply is arriving.
   - Creating a file, or continuing a stored response, is retried after a connection failure only if the request
@@ -310,8 +311,8 @@ The gateway uses the OpenAI-compatible connector.
   - The host registers itself, then signs in with authorization code and PKCE (S256).
   - It asks for the scopes `openid profile email offline_access resource.invoke chatgpt.tokens.use.direct`.
   - The callback is `http://127.0.0.1:1455/auth/callback`, or another free port.
-  - It checks the ID token's signature, issuer, audience, expiry and nonce. It requires that the person allowed plan
-    usage.
+  - It checks the ID token's signature, issuer, audience, expiry, not-before time and nonce. It requires that the
+    person allowed plan usage.
   - Run `punchlist login --sso` and open the link it prints.
   - If the loopback callback cannot reach the host, paste the browser's final address into
     `punchlist login --callback`.
@@ -380,7 +381,8 @@ The gateway uses the OpenAI-compatible connector.
   - North's busy responses (408, 429, and 5xx) are tried up to `limits.busyTries` times in all (default 3).
     A reply marked `is_retryable` is retried the same way.
   - The app honors a numeric `Retry-After`, or North's reported wait, up to a minute.
-  - With no guidance, it waits one second, and doubles the wait after each retry, up to a minute.
+  - With no guidance, it waits `timings.aiRetryWait` (2 seconds by default), and doubles the wait after each retry,
+    up to a minute.
   - A dropped read, delete, or inference request that does not continue a stored conversation is retried up to
     `limits.dropTries` more times.
 - **Control file:**

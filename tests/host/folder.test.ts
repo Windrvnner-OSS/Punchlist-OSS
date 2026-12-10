@@ -1,10 +1,12 @@
 // @vitest-environment node
 // This PC's Punchlist folder (folderKeeper in src/host/folderKeeper.ts) on the real backend and stand-in folders: a folder that
 // cannot be used never costs what a person saved, and never leaves the app unable to save or to start.
+import { waitForStep } from '../deadlines';
 import { describe, it, expect, afterEach, vi } from 'vitest';
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
 import { composeBackend, type Backend } from '../../src/backend/compose';
+import { resultValue } from '../../src/domain/result';
 import { StandInService } from '../../src/backend/service';
 import { plainReason, unusable } from '../../src/backend/teamFolderFiles';
 import { folderKeeper, saveSharedFolder, REOPEN_EVERY_MS } from '../../src/host/folderKeeper';
@@ -168,13 +170,18 @@ describe('the Punchlist folder', () => {
     const p = pc(root, { bad: () => [bad] });
     expect((await p.keeper.use(good)).ok).toBe(true);
     await p.keeper.backend()!.session.load();                                          // as the host does at startup
-    const msg = (id: string) => ({ id, role: 'me', text: id, state: 'done', at: '2026-11-17T00:00:00.000Z' });
-    expect((await p.keeper.backend()!.conversations.save('deal:d1', [msg('m1')] as never)).ok).toBe(true);
+    const msg = (id: string) => ({
+      id, role: 'me' as const, text: id, state: 'done' as const, at: '2026-11-17T00:00:00.000Z',
+    });
+    expect((await p.keeper.backend()!.conversations.save('deal:d1', [msg('m1')])).ok).toBe(true);
     expect((await p.keeper.use(bad)).ok).toBe(false);
     const back = p.keeper.backend()!;
     expect(back.person()).toBe('jroe');
-    expect(Object.keys((await back.conversations.load() as { ok: true; value: object }).value)).toEqual(['deal:d1']);
-    expect((await back.conversations.save('deal:d1', [msg('m1'), msg('m2')] as never)).ok).toBe(true);
+    const restored = resultValue(await back.conversations.load());
+    expect(Object.keys(restored)).toEqual(['deal:d1']);
+    expect(restored['deal:d1']).toMatchObject([{ id: 'm1', text: 'm1' }]);
+    // Sealed saves append new events, not snapshots reconciled by message ID.
+    expect((await back.conversations.save('deal:d1', [msg('m2')])).ok).toBe(true);
     await back.close();
     // the next start, signed in as the same person, has both messages
     const again = pc(root); expect(await again.keeper.openReady()).toBe(true); await again.keeper.backend()!.session.load();
@@ -417,7 +424,7 @@ it('awaits readiness before publishing and drains a candidate on close', async (
     changed,
   });
   const switching = keeper.use(folder);
-  await started;
+  await waitForStep(started, 'the candidate backend to begin opening');
   expect(changed).not.toHaveBeenCalled();
   expect(fs.existsSync(path.join(root, 'settings.json'))).toBe(false);
   const closing = keeper.drain();

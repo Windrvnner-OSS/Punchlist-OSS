@@ -87,7 +87,7 @@ test('records a detached conversation Stop refusal without holding the original 
   const signal = new AbortController();
   const answer = gate<string>();
   const wait = tokenHolder({}).withRequest(signal.signal, () =>
-    stoppingAnswerOnStop(store, 'all', reply.id, () => answer.promise));
+    stoppingAnswerOnStop(store, 'all', { id: reply.id }, () => answer.promise));
   signal.abort();
   await entered.promise;
   answer.resolve('Still waiting on Stop is not required');

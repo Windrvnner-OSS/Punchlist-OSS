@@ -2,6 +2,7 @@ import { chained } from '../../src/domain/errors';
 import { expect, it, vi } from 'vitest';
 import { createCatalogSession } from '../../src/app/dispatchCatalog';
 import { CreateQuestion } from '../../src/app/commands/questions';
+import { waitForStep } from '../deadlines';
 import { Operation } from '../../src/domain/model';
 import { failRecoveryWrite, holdRecoveryWrite, operationWrite, recoveryApp, recoveryDeal } from './recoveryKit';
 
@@ -47,7 +48,7 @@ it('does not overwrite a confirmation flag added during unchanged Retry settleme
   const window = createCatalogSession(app.store);
   const retry = window.dispatch({ name: 'Retry', input: { opId: operation.id } });
   try {
-    await held.entered;
+    await waitForStep(held.entered, 'the operation write to reach the recovery barrier');
     const input = { ...operation.input as object, confirmationRequired: true };
     expect(await transact({
       writes: [{ kind: 'op', id: operation.id, data: { ...operation, input }, expectedRev: rev }],
@@ -129,7 +130,7 @@ it('keeps a failure notice usable when its underlying Retry is busy', async () =
   const held = holdRecoveryWrite(app, pendingWrite);
   const busy = app.store.retryOp(operation.id, { quietRefusal: () => true });
   try {
-    await held.entered;
+    await waitForStep(held.entered, 'the operation write to reach the recovery barrier');
     expect(await window.dispatch(request)).toMatchObject({ ok: false, error: { reason: 'busy' } });
     held.release();
     expect(await busy).toMatchObject({ ok: false, error: { message: 'Journal unavailable' } });

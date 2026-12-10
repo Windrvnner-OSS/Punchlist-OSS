@@ -7,6 +7,7 @@ import type { AddressInfo } from 'node:net';
 import { control } from '../control';
 import { chained, expected, whenSettled, withoutSecrets } from '../domain/errors';
 import { errorText } from '../domain/result';
+import { parseSignInAddress } from '../domain/signInAddress';
 import { accessToken } from './accessToken';
 import type { Credential } from '../backend/signInToken';
 
@@ -69,7 +70,7 @@ export function parsedReply<T>(text: string, what: string, secrets: (string | un
 }
 
 /** a reply's text as the JSON it holds, or as the text itself when it is not JSON (a proxy's page) */
-function jsonOrText(text: string): unknown {
+export function jsonOrText(text: string): unknown {
   try {
     return JSON.parse(text) as unknown;
   } catch (error) {
@@ -172,7 +173,7 @@ function authorizationCallback(path: string, state: string) {
   }
   function submit(address: string) {
     // A remote browser can display a different host and port, but must return this path and state.
-    const url = parsed(address);
+    const url = parseSignInAddress(address);
     if (!url || settled) return false;
     const outcome = read(url);
     if (outcome === 'foreign' || (outcome === 'declined' && !url.searchParams.has('error'))) return false;
@@ -240,18 +241,6 @@ function authorizationUrl(o: OAuthOptions, redirectUri: string, verifier: string
   };
   for (const [key, value] of Object.entries(parameters)) url.searchParams.set(key, value);
   return url.href;
-}
-
-/** an address as a URL, or undefined for text that is not one; a browser may show it without its `http://` start */
-function parsed(address: string): URL | undefined {
-  const typed = address.trim();
-  try {
-    return new URL(/^[a-z][a-z\d+.-]*:\/\//i.test(typed) ? typed : `http://${typed}`);
-  } catch (error) {
-    // text that is not an address is not a callback
-    expected(error, TypeError);
-    return undefined;
-  }
 }
 
 /** Listens on the preferred port, or on any free one when it is taken. */

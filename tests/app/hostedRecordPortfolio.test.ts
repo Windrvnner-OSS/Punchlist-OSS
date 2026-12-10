@@ -1,3 +1,4 @@
+import { waitForStep } from '../deadlines';
 import { expect, test, vi } from 'vitest';
 import { CreateQuestion, DeleteQuestion } from '../../src/app/commands/questions';
 import { CreateFinding, DeleteFinding } from '../../src/app/commands/findings';
@@ -74,7 +75,7 @@ test('a pending hosted Reassess runs once and a model failure keeps the original
     try {
       const submitted = resultValue(await first);
       if (submitted.kind !== 'command') throw new Error('Expected a reassessment operation');
-      await started.promise;
+      await waitForStep(started.promise, 'the pending Reassess model call to start');
       expect(await session.dispatch(request)).toMatchObject({ ok: false, error: { reason: 'busy' } });
     } finally {
       release.resolve();

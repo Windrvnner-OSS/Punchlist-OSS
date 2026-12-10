@@ -17,6 +17,8 @@ import { oneLine } from './whitespace';
 /** The layers in the order the checks and the Checklist page take them. `broad` is the general list, `product` the structure. */
 export const LAYERS = ['broad', 'product', 'sector', 'technology'] as const;
 export type Layer = typeof LAYERS[number];
+/** The checklist layers a deal can name or change. The general list always applies. */
+export const DEAL_LAYERS = LAYERS.filter((layer) => layer !== 'broad');
 /** The singular and plural labels for each checklist layer. */
 export const LAYER_NAMES: Record<Layer, { one: string; many: string }> = {
   broad: { one: 'General', many: 'General' }, product: { one: 'Structure', many: 'Structures' },
@@ -159,9 +161,13 @@ export const Item = z.object({
 export type Item = z.infer<typeof Item>;
 
 /** A deal's layers: which list of each layer applies to it. The general list always does. */
-export function dealLayers(d: { product?: string; sector?: string; technology?: string }): { layer: Layer; value: string }[] {
-  return [{ layer: 'broad', value: '' }, { layer: 'product', value: d.product ?? '' }, { layer: 'sector', value: d.sector ?? '' }, { layer: 'technology', value: d.technology ?? '' }]
-    .filter((l) => l.layer === 'broad' || key(l.value) !== '') as { layer: Layer; value: string }[];
+export function dealLayers(d: Partial<Record<typeof DEAL_LAYERS[number], string>>): { layer: Layer; value: string }[] {
+  const layers: { layer: Layer; value: string }[] = [];
+  for (const layer of LAYERS) {
+    const value = layer === 'broad' ? '' : d[layer] ?? '';
+    if (layer === 'broad' || key(value) !== '') layers.push({ layer, value });
+  }
+  return layers;
 }
 
 /** Find the firm's list by layer and the app's name rule (#262). */

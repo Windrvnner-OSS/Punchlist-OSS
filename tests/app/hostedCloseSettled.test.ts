@@ -6,7 +6,7 @@ import { gate } from '../fixtures/gate';
 import { ok, resultValue } from '../../src/domain/result';
 import type { ChecklistRow } from '../../src/ports';
 import { seedCatalogPortfolio, withCatalogHost } from '../host/dispatchCatalogFixture';
-import { processTimeout } from '../deadlines';
+import { processTimeout, waitForStep } from '../deadlines';
 
 vi.setConfig({ testTimeout: processTimeout });
 
@@ -83,13 +83,16 @@ async function refuseDeferredCloses(
     };
     const before = store.get().questions;
     const close = catalog.dispatch(request);
-    await entered.promise;
-    if (retire) catalog.dispose();
-    release.resolve();
-    expect(await close).toMatchObject({
-      ok: false, error: retire ? { kind: 'notFound' } : { kind: 'rejected', closeBlocked: { kind: 'changed', count: 1 } },
-    });
-    expect(store.get().questions).toEqual(before);
-    catalog.dispose();
+    try {
+      await waitForStep(entered.promise, 'the close-settled checklist call to start', 25_000);
+      if (retire) catalog.dispose();
+      release.resolve();
+      const error = retire ? { kind: 'notFound' } : { kind: 'rejected', closeBlocked: { kind: 'changed', count: 1 } };
+      expect(await close).toMatchObject({ ok: false, error });
+      expect(store.get().questions).toEqual(before);
+    } finally {
+      release.resolve();
+      catalog.dispose();
+    }
   }
 }
