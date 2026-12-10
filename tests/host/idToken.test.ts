@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { expect, it } from 'vitest';
-import { errorChainText } from '../../src/domain/result';
+import { errorText } from '../../src/domain/result';
 import { verifyIdToken } from '../../src/host/idToken';
 import { ISSUED, ISSUER, signedToken, standIn, wrongKey } from './chatgptStandIn';
 
@@ -37,7 +37,7 @@ it.each([
 ])('refuses a signed token %s', async (_reason, overrides, expectedReason) => {
   const token = signedToken({ ...claims, ...overrides });
   const refused = await verifyIdToken(token, check()).catch((error: unknown) => error);
-  expect(errorChainText(refused)).toContain(expectedReason);
+  expect(errorText(refused)).toContain(expectedReason);
 });
 
 it('refuses an invalid signature and keeps the verification error as its cause', async () => {
@@ -60,7 +60,7 @@ it('keeps signed identity claims out of the reported error chain', async () => {
   const refused = verifyIdToken(token, check());
   await expect(refused).rejects.toHaveProperty('cause');
   await expect(refused).rejects.toSatisfy((error: unknown) => {
-    const message = errorChainText(error);
+    const message = errorText(error);
     return message.includes('"iss" claim') && !message.includes('private-account');
   });
 });
