@@ -116,8 +116,19 @@ it.each(exits)('settles the exact committed reply on exit through %s', async (ex
   }
 });
 
-it('notes the model failure and keeps the saved reply blank', async () => {
-  const { store, conversations, scope, key, ids } = await terminalFixture('model failure');
+const hostClosing = 'The host is closing this Punchlist folder';
+const stoppedModel = {
+  kind: 'unreachable', reason: 'stopped', message: 'Intelligence could not be reached.',
+  cause: `claude (standard): The stand-in could not be reached: ${hostClosing}`,
+} as const;
+
+it.each([
+  ['notes the model failure', providerFailure, [{ what: 'answering the conversation', text: providerFailure.message }]],
+  ['does not note a model call cut by host close', stoppedModel, []],
+  ['does not note a stopped command', { kind: 'failed', reason: 'stopped', message: hostClosing }, []],
+] as const)('%s and keeps the saved reply blank', async (_name, failure, expectedNotes) => {
+  const { store, conversations, scope, key, ids, answer } = await terminalFixture('model failure');
+  answer.mockResolvedValueOnce(fail(failure));
   const notes: ErrorNote[] = [];
   installErrorNotes((note) => notes.push(note));
   try {
@@ -127,7 +138,7 @@ it('notes the model failure and keeps the saved reply blank', async () => {
     expect(receipt?.snapshot).toMatchObject(failedReply);
     const history = resultValue(await conversations.history(key));
     expect(history.at(-1)?.message).toMatchObject(failedReply);
-    expect(notes).toContainEqual({ what: 'answering the conversation', text: providerFailure.message });
+    expect(notes.filter(({ what }) => what === 'answering the conversation')).toEqual(expectedNotes);
   } finally {
     installErrorNotes(undefined);
     await store.quiesce();

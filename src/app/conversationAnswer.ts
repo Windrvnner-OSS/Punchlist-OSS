@@ -1,6 +1,6 @@
 import { combineErrors } from '../backend/sharedSavePlacement';
 import { withStopSignal } from '../backend/signInToken';
-import { stoppedFailure } from '../backend/stopped';
+import { endedByStop, stoppedFailure } from '../backend/stopped';
 import { samePerson } from '../domain/names';
 import {
   errorChainText, fail, failedWith, ok, resultError, type Failure, type Result,
@@ -79,8 +79,8 @@ async function settleTurn(
   const saved = await saveReply(store, key, pending, reply, { ...origin, followUp: completed?.followUp });
   const failure = outcome.ok ? completed?.failure : outcome.error;
   if (!saved.ok) return failure ? combineReplyFailures(failure, saved.error) : saved;
-  // The connectivity watcher may also note a rejected call. A duplicate is better than a missing note.
-  if (failure) noted(resultError(failure), 'answering the conversation');
+  // #2009: the result carries the stop marker, but the exception rebuilt for the note does not.
+  if (failure && !endedByStop(fail(failure))) noted(resultError(failure), 'answering the conversation');
   if (!outcome.ok) return outcome;
   if (stop) return stoppedFailure(stop.reason);
   if (completed?.unversioned && saved.value && samePerson(store.get().user?.name, origin.person)) {
