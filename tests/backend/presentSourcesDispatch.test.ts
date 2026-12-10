@@ -2,6 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { expect, it } from 'vitest';
+import { dispatchSingleChecklistRow } from '../../src/backend/checklistDispatch';
 import { nodeAi } from '../../src/backend/ai';
 import { modelDocumentListing } from '../../src/backend/modelDocumentListing';
 import {
@@ -43,6 +44,19 @@ it('refuses dispatch when every prepared source is gone', async () => {
     { files, preparation, prompt: 'Verify the finding' },
     async () => ({ present: [], missing: [departure] }), () => {},
   )).rejects.toMatchObject({ code: 'source-gone', message: expect.stringContaining(departure.reason) });
+});
+
+it('isolates a newly lost chosen key even when another file survives', async () => {
+  const files = [departed.file, surviving.file];
+  const preparation = prepareSources([departed, surviving]);
+  const confirm = async () => ({ present: ['here'], missing: [departure] });
+  const input = { files, preparation, prompt: 'Check both files' };
+  const dispatch = () => confirmPrepared(input, confirm, () => {});
+  await expect(dispatchSingleChecklistRow(preparation, [departed], dispatch)).rejects.toMatchObject({
+    code: 'source-gone', allGone: false, message: expect.stringContaining(departure.reason),
+  });
+  await expect(dispatchSingleChecklistRow(preparation, [surviving], dispatch))
+    .resolves.toMatchObject({ files: [surviving.file] });
 });
 
 it('rechecks sources when a caller copies the files array', async () => {

@@ -174,6 +174,7 @@ import {
   checklistRun, checklistRefusal, requireRunningChecklist, isChecklistRefusal, type ChecklistRunStop,
 } from './checklistRunState';
 import { uploadNotices } from './checklistLosses';
+import { dispatchSingleChecklistRow } from './checklistDispatch';
 import { createListedSend } from './listedSend';
 import type {
   DealDoc, FittedAnswer, FolderFound, Looked, Unusable,
@@ -2654,7 +2655,7 @@ export function nodeAi(o: AiOptions) {
     const held = heldChecklistSources(items, sent, got, preparation, !!explicit);
     if (held) return held;
     if (!got.length) return null;
-    if (explicit) requirePreparedEvidence(preparation, new Set(got.map(({ rec }) => rec.docId)));
+    if (explicit && items.length !== 1) requirePreparedEvidence(preparation, new Set(got.map(({ rec }) => rec.docId)));
     const present = () => got.filter(({ dealId, rec }) => preparedPresent(preparation, dealId, rec.docId));
     const carried = carryChecklistSources(items, earlier, earlierSent);
     extendPreparation(preparation, [...carried.values()].flat(), []);
@@ -2667,7 +2668,8 @@ export function nodeAi(o: AiOptions) {
       prompt: checkPrompt(listing, items, quick, redo, scope?.rule, earlier), unusable, ...(shared ? { shared } : {}),
       ...(cacheDocuments ? { cacheDocuments } : {}),
     };
-    const answer = await askChecklistRows(asked, fix && !redo);
+    const dispatch = () => askChecklistRows(asked, fix && !redo);
+    const answer = await (items.length === 1 ? dispatchSingleChecklistRow(preparation, sent, dispatch) : dispatch());
     const dispatched = present();
     const carriedAtDispatch = new Map(items.map(({ id }) => [id, earlierFor(id)]));
     const survived = await survivingChecklistSources(

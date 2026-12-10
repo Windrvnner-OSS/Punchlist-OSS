@@ -64,6 +64,7 @@ export type Preparation = {
   parts: ListingPart[];
   missing: Map<string, string>;
   required?: ReadonlySet<string>;
+  isolateOnMissing?: ReadonlySet<string>;
   excluded?: ExcludedSources;
 };
 /** Use the same dispatch result for files, handles, and reply acceptance. */
@@ -136,11 +137,12 @@ export async function confirmPrepared<T extends PreparedInput>(
 ): Promise<T> {
   const prepared = input.preparation;
   if (!prepared || (!confirm && !prepared.excluded)) return input;
-  const { gone: lost, surviving } = await confirmPreparation(prepared, confirm, missing);
+  const { gone: lost, liveLost, surviving } = await confirmPreparation(prepared, confirm, missing);
   const excluded = [...(prepared.excluded?.keys() ?? [])];
   const gone = new Set([...lost, ...excluded]);
   if (!gone.size) return input;
-  refuseIncompleteDispatch(input, prepared, lost, surviving, excluded, alreadyMissing);
+  const isolate = liveLost.some((key) => prepared.isolateOnMissing?.has(key) && !alreadyMissing?.has(key));
+  refuseIncompleteDispatch(input, prepared, lost, surviving, excluded, alreadyMissing, isolate);
   const left = new Set(surviving.map(({ file }) => file));
   const goneFiles = new Set(prepared.sources
     .filter(({ dealId, rec }) => gone.has(sourceKey(dealId, rec.docId))).map(({ file }) => file));
@@ -164,7 +166,7 @@ export async function confirmPrepared<T extends PreparedInput>(
 
 function refuseIncompleteDispatch(
   input: PreparedInput, prepared: Preparation, lost: ReadonlySet<string>, surviving: PreparedSource[],
-  excluded: string[], alreadyMissing?: ReadonlySet<string>,
+  excluded: string[], alreadyMissing: ReadonlySet<string> | undefined, isolate: boolean,
 ): void {
   const allGone = !surviving.length
     || (prepared.sources.some(({ file }) => file !== undefined) && surviving.every(({ file }) => file === undefined));
@@ -172,7 +174,7 @@ function refuseIncompleteDispatch(
   if (!lost.size && allGone && input.files?.length) refuseExcludedSources(losses);
   const requiredGone = [...lost].some((key) => prepared.required?.has(key));
   const seenGone = input.conversation && [...lost].some((key) => !alreadyMissing?.has(key));
-  if (lost.size && (allGone || requiredGone || seenGone)) {
+  if (lost.size && (allGone || requiredGone || seenGone || isolate)) {
     const missing = [...new Set(prepared.missing.values())];
     throw Object.assign(unavailableEvidenceError(losses, missing), {
       code: SOURCE_GONE, retryable: false, allGone,
@@ -204,6 +206,7 @@ async function confirmPreparation(
   const keyOf = ({ dealId, rec }: SourceRef) => sourceKey(dealId, rec.docId);
   const eligible = (doc: SourceRef) => !prepared.excluded?.has(keyOf(doc));
   const checked = await presentSources(confirm, prepared.sources.filter(eligible), reject);
+  const liveLost = [...prepared.missing.keys()];
   const confirmed = checked.filter(eligible);
   const present = new Set(confirmed.map(keyOf));
   const attached = new Set(confirmed.filter(({ file }) => file !== undefined).map(keyOf));
@@ -214,7 +217,7 @@ async function confirmPreparation(
       `Comparison ${required.dependent} was not read because its clean draft ${required.name} is unavailable.`);
     return false;
   });
-  return { gone: new Set(prepared.missing.keys()), surviving };
+  return { gone: new Set(prepared.missing.keys()), surviving, liveLost };
 }
 
 export function modelRequestPresence(
