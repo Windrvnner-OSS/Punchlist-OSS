@@ -1,6 +1,8 @@
 import { expected } from '../domain/errors';
 import type { ChecklistItem } from './ai';
-import type { Sent } from './agentKit';
+import type { Cited, Sent } from './agentKit';
+import { checklistSources } from './checklistEvidence';
+import { word } from './lenient';
 import type { ChecklistAttemptPolicy, PlannedIds } from './checklistReadPolicy';
 import type { Checked, Seen } from './ownReads';
 import { linkComparisonUploadLoss, recordLiveLoss, uploadNotice, type SourceLossLedger } from './checklistLosses';
@@ -81,16 +83,60 @@ export function projectChecklistReplyLoss(
   return { lost, affected };
 }
 
+type ChecklistReplyCitations = {
+  rows: () => readonly Record<string, unknown>[];
+  resolve: (citation: Cited, shown: Sent[]) => Sent | undefined;
+};
+
+/** #417: Decode reply dependencies against only the handles the row could cite. */
+export function citedChecklistKeys(
+  rows: readonly Record<string, unknown>[], dispatchedFor: (id: string) => Sent[],
+  resolve: ChecklistReplyCitations['resolve'],
+): PlannedIds {
+  const byRow = new Map<string, ReadonlySet<string>>();
+  for (const row of rows) {
+    if (typeof row?.id !== 'string' || byRow.has(row.id)) continue;
+    const result = word(row.result);
+    const citations = result === 'ok' ? row.where : result === 'finding' ? row.sources : undefined;
+    const shown = dispatchedFor(row.id);
+    const keys = new Set<string>();
+    if (Array.isArray(citations)) {
+      for (const citation of citations) {
+        if (!citation || typeof citation !== 'object') continue;
+        const doc = resolve(citation, shown);
+        if (doc) keys.add(keyOf(doc));
+      }
+    }
+    byRow.set(row.id, keys);
+  }
+  return byRow;
+}
+
+function replyDependencies(
+  input: ChecklistChoices, snapshot: ChecklistDispatchSnapshot, required: PlannedIds,
+  citations: ChecklistReplyCitations,
+): PlannedIds {
+  const choices = checklistChoices({ ...input, planned: required });
+  const rows = citations.rows().filter((row) => typeof row?.id === 'string' && choices.has(row.id));
+  const cited = citedChecklistKeys(rows,
+    (id) => checklistSources(snapshot.current, snapshot.carried.get(id) ?? []), citations.resolve);
+  for (const [id, keys] of cited) {
+    const dependencies = choices.get(id)!;
+    for (const key of keys) if (snapshot.dispatchedKeys.has(key)) dependencies.add(key);
+  }
+  return choices;
+}
+
 export function checklistReplyLoss(
   input: ChecklistChoices & { ledger: SourceLossLedger }, snapshot: ChecklistDispatchSnapshot,
-  surviving: readonly SourceRef[], attempt: ChecklistAttemptPolicy,
+  surviving: readonly SourceRef[], attempt: ChecklistAttemptPolicy, citations: ChecklistReplyCitations,
 ): Map<string, Seen> | undefined {
   if (!attempt.recordReplyLossNotices && attempt.onReplyLoss !== 'withhold') return;
   const live = new Set(surviving.map(keyOf));
   const reasons = input.preparation.missing;
   const projection = attempt.onReplyLoss === 'withhold'
     ? projectChecklistReplyLoss(snapshot.dispatchedKeys, live,
-      checklistChoices({ ...input, planned: attempt.requiredPlaceIds ?? new Map() }))
+      replyDependencies(input, snapshot, attempt.requiredPlaceIds ?? new Map(), citations))
     : undefined;
   if (attempt.recordReplyLossNotices) {
     const lost = projection?.lost ?? lostDispatchedKeys(snapshot.dispatchedKeys, live);

@@ -208,7 +208,7 @@ import {
   type View, type RoundState, type RoundKind, type RoundDef, type Piece, type RLine, type PieceFacts, type LookedItem,
 } from './rounds';
 import {
-  carryChecklistSources, checklistSources, checkRows, checklistRejections, checkUnusable,
+  carryChecklistSources, checklistSources, checklistReplyRows, checklistRejections, checkUnusable,
   checklistCandidateRecords, keepChecklistRecords, rememberChecklistRead, checklistPlans, withChecklistCompanions,
   foldChecklistReplies,
   type CandidateCompanions, checklistReplySettler, mergeChecklist,
@@ -2007,8 +2007,10 @@ export function nodeAi(o: AiOptions) {
     return { text: out, sources, unplaced };
   }
   const fitQuotes = confirming(fit, o.docs.pageText, (s, e) => keptFailure('quote check', s.docId, e));
+  const resolveShownCitation = (citation: Cited, sent: Sent[]) =>
+    sentAs(citation.doc ?? citation.document, sent, where);
   const fitConfirmed = presentCitations({
-    fit, quotes: fitQuotes, resolve: (citation, sent) => sentAs(citation.doc ?? citation.document, sent, where),
+    fit, quotes: fitQuotes, resolve: resolveShownCitation,
     confirm: o.docs.confirmPresent, missing: missingSource,
   });
   const dealIds = async (): Promise<string[]> => resultValue(await o.repo.list('deal', '_')).map(({ id }) => id);
@@ -2674,8 +2676,8 @@ export function nodeAi(o: AiOptions) {
     return dispatchChecklistRows({ items, planned, carried, preparation, ledger, attempt, using: got,
       ask: async (items, using, replyPolicy) => {
         let snapshot: ChecklistDispatchSnapshot | undefined;
-        const unusable = checkUnusable(items, present, earlierFor, () =>
-          preparedHandles(listedHandles, preparation, (doc) => docHandle(doc, false)), where);
+        const listed = () => preparedHandles(listedHandles, preparation, (doc) => docHandle(doc, false));
+        const unusable = checkUnusable(items, present, earlierFor, listed, where);
         const asked: Ask = {
           kind: quick ? 'glance' : 'check', split: true, model, system: RULES, files, preparation,
           prompt: checkPrompt(listing, items, quick, redo, scope?.rule, earlier), unusable,
@@ -2688,11 +2690,17 @@ export function nodeAi(o: AiOptions) {
         const how = { model, quick, scope, fix, unusable, ...answer };
         if (!snapshot) return checkRowsAgainstSources(items, [], () => [], how);
         const { current: dispatched, carried: carriedAtDispatch } = snapshot;
+        if (answer.cut && replyPolicy.onReplyLoss === 'withhold') {
+          const shownHandles = listed();
+          how.unusable = checkUnusable(
+            items, () => [...dispatched], (id) => [...(carriedAtDispatch.get(id) ?? [])], () => shownHandles, where);
+        }
         const shown = checklistSources(dispatched, [...carriedAtDispatch.values()].flat());
         const surviveFrom = replyPolicy.recordReplyLossNotices ? [...shown, ...snapshot.prerequisites] : shown;
         const survived = await survivingChecklistSources(surviveFrom, preparation);
         const withheld = checklistReplyLoss(
-          { items, planned, carried: carriedAtDispatch, preparation, ledger }, snapshot, survived, replyPolicy);
+          { items, planned, carried: carriedAtDispatch, preparation, ledger }, snapshot, survived, replyPolicy,
+          { rows: () => checklistReplyRows(answer.reply, answer.cut) ?? [], resolve: resolveShownCitation });
         const current = dispatched.filter((doc) => survived.includes(doc));
         const keepPartial = replyPolicy.onReplyLoss === 'withhold' && shown.some((doc) => survived.includes(doc));
         const blocked = keepPartial ? undefined
@@ -2733,13 +2741,6 @@ export function nodeAi(o: AiOptions) {
       out.set(item.id, await acceptedChecklistRow(item, row, sourcesFor(item.id), { quick, scope, fix }));
     }
     return finishChecklistRows(out, items, cut);
-  }
-
-  function checklistReplyRows(reply: { items?: unknown } | null, cut: boolean) {
-    if (!reply?.items || typeof reply.items !== 'object') return null;
-    const rows = checkRows(reply.items);
-    // The last item before a cut may itself be incomplete.
-    return cut ? rows.slice(0, -1) : rows;
   }
 
   async function acceptedChecklistRow(

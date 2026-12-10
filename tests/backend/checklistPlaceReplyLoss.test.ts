@@ -5,7 +5,7 @@ import { withEvidenceDocs } from './evidenceDocsKit';
 import { agentReads, checkLines, deal, doc, itemsIn, Mem, sentNames, setup, val } from './reviewKit';
 import { quotedPlace } from './ownReadsKit';
 
-const cases = ['attachment', 'optional', 'empty'] as const;
+const cases = ['attachment', 'optional', 'cited', 'cited-cut', 'empty'] as const;
 
 function expectPlacement(shared: Mem, kind: typeof cases[number], itemId: string, survivorId: string, reason: string) {
   const line = checkLines(shared).filter(({ item }) => item === itemId).at(-1);
@@ -37,6 +37,10 @@ it.each(cases)('settles Standard according to in-flight %s dependency', async (k
   const departing = doc(2, 'Amendment.pdf', { folder: kind === 'attachment' ? ATTACHED : 'vdr' });
   const records = kind === 'empty' ? [departing] : [survivor, departing];
   const item = { id: 'terms', text: 'Confirm the agreement terms' };
+  const peers = kind === 'cited-cut' ? [
+    { id: 'signatures', text: 'Confirm the agreement signatures' },
+    { id: 'date', text: 'Confirm the agreement date' },
+  ] : [];
   const asks: string[][] = [];
   const shared = new Mem();
   const reason = 'Amendment.pdf: The pages could not be read.';
@@ -53,8 +57,14 @@ it.each(cases)('settles Standard according to in-flight %s dependency', async (k
       lost = true;
       return { items: rows.map(({ tag }) => ({ id: tag, result: 'more', need: 'Signed agreement' })) };
     }
+    const results = rows.map(({ tag }, index) => {
+      const where = [quotedPlace(survivor.docId)];
+      if (index === 0 && !lost && kind.startsWith('cited')) where.push(quotedPlace(departing.docId));
+      return { id: tag, result: 'ok', where };
+    });
     lost = true;
-    return { items: rows.map(({ tag }) => ({ id: tag, result: 'ok', where: [quotedPlace(survivor.docId)] })) };
+    if (kind === 'cited-cut' && asks.length === 1) return JSON.stringify({ items: results }).slice(0, -4);
+    return { items: results };
   }, { d1: records }, {
     agent: (call) => {
       const reply = usual(call);
@@ -62,14 +72,19 @@ it.each(cases)('settles Standard according to in-flight %s dependency', async (k
         ? { tool: 'read', docs: ['vdr/Agreement.pdf', 'Attachments/Amendment.pdf'] } : reply;
     },
     docs, shared, width: 2, installId: 'pc',
-    checklist: () => ({ broad: [item], product: [], sector: [] }),
+    checklist: () => ({ broad: [item, ...peers], product: [], sector: [] }),
   });
   try {
     await deal(check.repo);
     val(await check.ai.checkAll({ dealId: 'd1', deep: true }));
     expect(check.agentCalls.length).toBeGreaterThan(0);
-    expect(asks).toEqual([[item.id]]);
+    expect(asks).toEqual(kind === 'cited-cut' ? [
+      [item.id, ...peers.map(({ id }) => id)], [peers[1].id],
+    ] : [[item.id]]);
     expectPlacement(shared, kind, item.id, survivor.docId, reason);
+    for (const { id } of peers) {
+      expect(checkLines(shared).filter(({ item }) => item === id).at(-1)?.result).toBe('ok');
+    }
   } finally {
     await check.ai.close();
   }

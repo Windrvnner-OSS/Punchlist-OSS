@@ -36,9 +36,17 @@ export function checklistSources(current: readonly Sent[], carried: readonly Sen
 }
 
 /** A check reply has a list of rows, or the same rows keyed by item ID. */
-export const checkRows = (items: unknown): Record<string, unknown>[] => (Array.isArray(items) ? items
+const checkRows = (items: unknown): Record<string, unknown>[] => (Array.isArray(items) ? items
   : Object.entries(items as Record<string, unknown>)
     .map(([id, v]) => (v && typeof v === 'object' ? { id, ...(v as object) } : { id, result: v })));
+
+export function checklistReplyRows(reply: { items?: unknown } | null, cut: boolean) {
+  if (!reply?.items || typeof reply.items !== 'object') return null;
+  const rows = checkRows(reply.items);
+  // The last item before a cut may itself be incomplete.
+  return cut ? rows.slice(0, -1) : rows;
+}
+
 
 export function checkUnusable(
   items: Item[], sent: () => Sent[], carried: (id: string) => Sent[], listed: () => string[], where: Where,
