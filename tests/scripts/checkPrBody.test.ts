@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { processTimeout } from '../deadlines';
 import { spawnSync } from 'node:child_process';
 import { closeSync, openSync } from 'node:fs';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
@@ -55,7 +56,7 @@ async function runCli(files: Record<string, string>, extra: (directory: string) 
     const output = openSync(log, 'w');
     let status: number | null;
     try {
-      const result = spawnSync(process.execPath, [script], {
+      const result = spawnSync(process.execPath, [script], { timeout: processTimeout,
         env: {
           ...env,
           PATH: `${directory}${delimiter}${env.PATH}`,

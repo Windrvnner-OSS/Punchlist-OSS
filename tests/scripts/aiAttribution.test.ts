@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { processTimeout } from '../deadlines';
 // The shared attribution patterns behave the same as JavaScript expressions and as `git grep -E` patterns, catch the
 // realistic spellings, and leave vendor documentation links and a coding tool's plain footer alone (#729).
 // Refused texts are built at run time.
@@ -113,6 +114,7 @@ function grepPatternGroup(cwd: string, ignoreCase: boolean): boolean {
     .flatMap(({ pattern }) => ['-e', pattern]);
   const caseFlags = ignoreCase ? ['-i'] : [];
   const result = spawnSync('git', ['grep', '--no-index', '-E', '-q', ...caseFlags, ...patterns, 'f.txt'], {
+    timeout: processTimeout,
     cwd,
     stdio: 'ignore',
   });
@@ -126,7 +128,7 @@ function grepMatches(text: string): boolean {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ai-grep-'));
   try {
     fs.writeFileSync(path.join(dir, 'f.txt'), `${text}\n`);
-    execFileSync('git', ['init', '-q'], { cwd: dir, stdio: 'ignore' });
+    execFileSync('git', ['init', '-q'], { timeout: processTimeout, cwd: dir, stdio: 'ignore' });
     return grepPatternGroup(dir, true) || grepPatternGroup(dir, false);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });

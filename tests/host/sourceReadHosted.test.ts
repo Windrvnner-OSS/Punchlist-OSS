@@ -10,7 +10,9 @@ import type { connectOrStart } from '../../src/host/connect';
 import type { DocumentFileView } from '../../src/ports';
 import type { SheetReadResult } from '../../src/ports/sheetRead';
 import { pdf } from '../backend/docsKit';
-import { base, buildFixture, cleanFixture, fixture, processHost, processTimeout, seed } from './hostLifecycleHarness';
+import {
+  base, buildFixture, cleanFixture, fixture, processHost, processTimeout, seed, registerLifecycleHostCleanup,
+} from './hostLifecycleHarness';
 
 let directory: string;
 beforeAll(async () => { directory = await buildFixture(); }, processTimeout);
@@ -75,5 +77,6 @@ test('discovers and dispatches spreadsheet and PDF reads through the outside hos
   }
 }, processTimeout);
 
+registerLifecycleHostCleanup();
 vi.setConfig(processDeadlines('testTimeout', 'hookTimeout'));
 export const keepDefaultDeadlines = true;

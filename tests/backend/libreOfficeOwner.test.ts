@@ -4,14 +4,15 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { spawn } from 'node:child_process';
+import { runChild, startChild } from '../processChild';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { libreOfficeConverter } from '../../src/backend/libreOfficeConverter';
 import { processesUsing } from '../../src/backend/libreOfficeProfile';
-import { processRunning } from '../../src/backend/processIdentity';
+import { holdsProcess, processRunning, processStartTime } from '../../src/backend/processIdentity';
 import { ownedCommand } from '../../src/backend/ownedCommand';
 import { findSoffice } from '../../src/backend/soffice';
 import { noted } from '../../src/ports/errorNotes';
+import { expected } from '../../src/domain/errors';
 import { processTimeout } from '../deadlines';
 
 const roots: string[] = [];
@@ -54,6 +55,22 @@ const convertA = async (soffice: string, dir: string, timeoutMs: number) => {
   return { profile, result: lo.changes!(file) };
 };
 
+function cleanOfficeProbe(directory: string) {
+  for (const slot of [1, 2]) {
+    const profile = pathToFileURL(path.join(directory, `lo-${process.pid}-${slot}`)).href;
+    for (const pid of processesUsing(profile)) {
+      const start = processStartTime(pid);
+      // The exact fixture argument and the captured start time must both still match.
+      if (!processesUsing(profile).includes(pid) || !holdsProcess(pid, start)) continue;
+      try {
+        process.kill(pid, 'SIGKILL');
+      } catch (error) {
+        expected(error, 'ESRCH');
+      }
+    }
+  }
+}
+
 describe.skipIf(process.platform !== 'linux')('LibreOffice ends with its owner', () => {
   it('a program that starts more programs is ended whole when its owner is killed', async () => {
     const dir = scratch();
@@ -64,13 +81,15 @@ describe.skipIf(process.platform !== 'linux')('LibreOffice ends with its owner',
     // an owner that starts it the way the converter does, then waits
     const owner = path.join(dir, 'owner.js');
     fs.writeFileSync(owner, ownerScript(file, args, detached));
-    const running = spawn(process.execPath, [owner], { stdio: 'ignore' });
+    const running = startChild({
+      name: 'the LibreOffice process owner', file: process.execPath, args: [owner], options: { stdio: 'ignore' },
+    });
     expect(await until(() => fs.existsSync(pids))).toBe(true);
     const [launcher, kid] = fs.readFileSync(pids, 'utf8').trim().split(' ').map(Number);
     expect(alive(launcher) && alive(kid)).toBe(true);
-    running.kill('SIGKILL');
+    await running.stop('hard');
     expect(await until(() => !alive(launcher) && !alive(kid))).toBe(true);
-  });
+  }, processTimeout);
 
   it('an overrun fails only once everything the program started is gone, even in a group of its own', async () => {
     const dir = scratch();
@@ -118,9 +137,7 @@ describe.skipIf(process.platform !== 'linux')('LibreOffice ends with its owner',
       expect(profile).toBe(path.join(dir, 'lo'));
     } finally {
       refuse.mockRestore();
-      for (const pid of fs.readFileSync(pids, 'utf8').split(/\s+/).filter(Boolean).map(Number)) {
-        try { process.kill(pid, 'SIGKILL'); } catch (error) { noted(error, 'a process that has gone'); /* gone */ }
-      }
+      cleanOfficeProbe(dir);
     }
   }, processTimeout);
 
@@ -150,9 +167,7 @@ require('fs').writeFileSync(require('path').join(lib, 'script.xlb'), '<library:l
       expect(fs.readFileSync(pids, 'utf8').trim().split('\n')).toHaveLength(1);
     } finally {
       refuse.mockRestore();
-      for (const pid of fs.readFileSync(pids, 'utf8').split(/\s+/).filter(Boolean).map(Number)) {
-        try { process.kill(pid, 'SIGKILL'); } catch (error) { noted(error, 'a process that has gone'); /* gone */ }
-      }
+      cleanOfficeProbe(dir);
     }
   }, processTimeout);
 
@@ -188,9 +203,11 @@ describe.skipIf(!soffice)('real LibreOffice ends with its owner', () => {
     const { file, args, detached } = ownedCommand(soffice as string, arguments_);
     const owner = path.join(path.dirname(profile), 'owner.js');
     fs.writeFileSync(owner, ownerScript(file, args, detached));
-    const running = spawn(process.execPath, [owner], { stdio: 'ignore' });
+    const running = startChild({
+      name: 'the LibreOffice process owner', file: process.execPath, args: [owner], options: { stdio: 'ignore' },
+    });
     expect(await until(() => binaryUsing(url).length > 0, 30000)).toBe(true);
-    running.kill('SIGKILL');
+    await running.stop('hard');
     expect(await until(() => processesUsing(url).length === 0, 15000)).toBe(true);
   }, processTimeout);
 });
@@ -212,17 +229,17 @@ describe('the command that starts LibreOffice', () => {
   it('does not start the program when its owner is already gone', async () => {
     const dir = scratch();
     const marker = path.join(dir, 'ran.txt');
-    const started = (owner: number) => {
-      const { file, args, detached } = ownedCommand('/bin/sh', ['-c', `echo ran > ${marker}`], 'linux', owner);
-      const child = spawn(file, args, { detached, stdio: 'ignore' });
-      return new Promise<number | null>((done) => child.once('exit', done));
+    const started = async (owner: number) => {
+      const { file, args } = ownedCommand('/bin/sh', ['-c', `echo ran > ${marker}`], 'linux', owner);
+      const result = await runChild({ name: 'the production owner check', file, args, options: { stdio: 'ignore' } });
+      return result.code;
     };
     // a pid that is not this process's: the wrapper's parent is not who it was told it belongs to
     expect(await started(process.pid + 1)).not.toBe(0);
     expect(fs.existsSync(marker)).toBe(false);
     expect(await started(process.pid)).toBe(0);
     expect(fs.existsSync(marker)).toBe(true);
-  });
+  }, processTimeout);
 });
 
 vi.setConfig(processDeadlines('testTimeout'));

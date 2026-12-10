@@ -5,7 +5,8 @@ import { processTimeout } from '../../deadlines';
 import { runChild, startChild } from '../../processChild';
 import { withProcessWorkClockForTest } from '../../processChildLadder';
 import { processDeadlines } from '../../setup/processDeadlines';
-import { proofWait, until } from './program';
+import { profile, proofWait, until } from './program';
+import { startCli } from '../../host/cliProofStopKit';
 
 const fakeChild = vi.hoisted(() => ({
   kill: () => {}, disposed: false, launches: 0, status: undefined as number | 'stall' | undefined,
@@ -129,6 +130,31 @@ test('a second command cannot spawn once the inherited work interval is exhauste
     await vi.advanceTimersByTimeAsync(58_500);
     const launches = fakeChild.launches;
     expect(() => startChild(approval('never'))).toThrow('No process work time remains for approval command');
+    expect(fakeChild.launches).toBe(launches);
+  });
+}, processTimeout);
+
+test('the profile denies exhausted work before starting another CLI command', async () => {
+  await onWorkClock(async () => {
+    await vi.advanceTimersByTimeAsync(59_500);
+    const launches = fakeChild.launches;
+    const result = profile('punchlist.mjs', 'unused').run(['--approve', '1000'])
+      .catch((error: unknown) => error);
+    await vi.advanceTimersByTimeAsync(1_010);
+    expect(fakeChild.launches).toBe(launches);
+    expect(await result).toMatchObject({
+      message: 'No process work time remains for the CLI command --approve to exit',
+    });
+  });
+}, processTimeout);
+
+test('the stop kit denies exhausted work before starting another CLI command', async () => {
+  await onWorkClock(async () => {
+    await vi.advanceTimersByTimeAsync(59_500);
+    const launches = fakeChild.launches;
+    expect(() => startCli({ home: 'unused' }, 'punchlist.mjs', {}, '--approve')).toThrow(
+      'No process work time remains for the CLI command --approve to exit',
+    );
     expect(fakeChild.launches).toBe(launches);
   });
 }, processTimeout);

@@ -9,6 +9,7 @@ import { readFrames, writeFrame } from '../../src/host/socketFrames';
 import {
   beginEdit, buildFixture, cleanFixture, fixture, fixtureConnector, output, processHost,
   processTimeout, readDurable, seed,
+  registerLifecycleHostCleanup,
 } from './hostLifecycleHarness';
 import { resultValue } from '../../src/domain/result';
 
@@ -123,5 +124,6 @@ test('a stop saves a folder choice whose successful reply was still being sent',
   }
 }, processTimeout);
 
+registerLifecycleHostCleanup();
 vi.setConfig(processDeadlines('testTimeout', 'hookTimeout'));
 export const keepDefaultDeadlines = true;

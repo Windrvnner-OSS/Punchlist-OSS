@@ -28,7 +28,9 @@ function book(rows: string[], o: { in1904?: boolean } = {}): string {
   put('xl/_rels/workbook.xml.rels', `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="${rel}/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId3" Type="${rel}/styles" Target="styles.xml"/></Relationships>`);
   put('xl/styles.xml', styles);
   put('xl/worksheets/sheet1.xml', `<worksheet xmlns="${main}" xmlns:r="${rel}"><sheetData>${[header, ...rows].join('')}</sheetData></worksheet>`);
-  execFileSync('zip', ['-q', '-X', '-r', path.join(dir, 'log.xlsx'), '.'], { cwd: path.join(dir, 'x') });
+  execFileSync('zip', ['-q', '-X', '-r', path.join(dir, 'log.xlsx'), '.'], {
+    timeout: processTimeout, cwd: path.join(dir, 'x'),
+  });
   return path.join(dir, 'log.xlsx');
 }
 async function write(file: string, steps: SheetEdit[]) {

@@ -15,7 +15,7 @@ const directories: string[] = [];
 function repo() {
   const dir = mkdtempSync(path.join(tmpdir(), 'branch-commits-'));
   directories.push(dir);
-  const git = (...args: string[]) => execFileSync('git', args, { cwd: dir, encoding: 'utf8' });
+  const git = (...args: string[]) => execFileSync('git', args, { timeout: processTimeout, cwd: dir, encoding: 'utf8' });
   git('init', '-q', '-b', 'main');
   git('config', 'user.email', 't@example.com');
   git('config', 'user.name', 't');

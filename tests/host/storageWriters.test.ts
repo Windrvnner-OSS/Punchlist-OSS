@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { processDeadlines } from '../setup/processDeadlines';
-import { fork, type ChildProcess } from 'node:child_process';
-import { once } from 'node:events';
+import { startChildChannel } from '../childMessage';
+import type { startChild } from '../processChild';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -12,7 +12,7 @@ import { processTimeout } from './hostLifecycleHarness';
 
 const fixture = path.resolve('tests/host/storageWriter.mjs');
 const busy = ['EBUSY', 'EPERM', 'EACCES'];
-const children: ChildProcess[] = [];
+const children: ReturnType<typeof startChild>[] = [];
 let root: string;
 
 beforeEach(() => {
@@ -20,12 +20,7 @@ beforeEach(() => {
 });
 
 afterEach(async () => {
-  await Promise.all(children.splice(0).map(async (child) => {
-    if (child.exitCode !== null || child.signalCode !== null) return;
-    const closed = once(child, 'close');
-    child.kill('SIGKILL');
-    await closed;
-  }));
+  await Promise.all(children.splice(0).map((child) => child.stop('hard')));
   fs.rmSync(root, { recursive: true, force: true });
 }, processTimeout);
 
@@ -44,15 +39,16 @@ async function startWriters() {
 }
 
 async function startWriter(entry: string) {
-  const child = fork(fixture, [entry, root], { execArgv: [], stdio: ['pipe', 'inherit', 'inherit', 'ipc'] });
+  const { child, receive } = startChildChannel({
+    name: 'storage writer', kind: 'fork', file: fixture, args: [entry, root],
+    options: { execArgv: [], stdio: ['pipe', 'inherit', 'inherit', 'ipc'] },
+  }, 'Storage writer exited before replying');
   children.push(child);
-  const [ready] = await once(child, 'message');
-  expect(ready).toBe('ready');
-  const write = async (letter: string): Promise<unknown> => {
-    const response = once(child, 'message');
+  expect(await receive()).toBe('ready');
+  const write = (letter: string) => {
+    const response = receive();
     child.send(letter);
-    const [result] = await response;
-    return result;
+    return response;
   };
   return { child, write };
 }

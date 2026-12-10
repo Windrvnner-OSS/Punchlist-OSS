@@ -1,15 +1,11 @@
 import { noted } from '../../src/ports/errorNotes';
 // What the stop proofs share (#2009): a hold file per kind of model ask (tests/cli/proof/standInHold.ts), and the
 // program run as a process that a test can kill the way a person closes the terminal.
-import { spawn } from 'node:child_process';
-import { killTree } from '../../src/backend/officeProcess';
-import { LATE, settledWithin } from '../../src/host/boundedWait';
-import { processWait } from '../deadlines';
-import { childClosed, childDeadline, childGroup } from '../processChild';
+import { startChild } from '../processChild';
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { expect } from 'vitest';
-import { proofWait, typedNameOf, until } from '../cli/proof/program';
+import { typedNameOf, until } from '../cli/proof/program';
 import { HOLD_KINDS } from '../cli/proof/standInHold';
 import { done, type Pc } from '../cli/proof/team';
 
@@ -42,38 +38,24 @@ export function holdsUnder(root: string) {
 export type Holds = ReturnType<typeof holdsUnder>;
 
 /** A command started as its own process; `exited` settles with its exit code and output. */
-export function startCli(pc: Pc, file: string, env: Record<string, string>, ...argv: string[]) {
-  const child = spawn(process.execPath, [file, ...argv, '--format', 'json'], {
-    ...childGroup, env: { ...process.env, PUNCHLIST_HOME: pc.home, ...env }, stdio: ['ignore', 'pipe', 'pipe'],
-  });
+export function startCli(pc: Pick<Pc, 'home'>, file: string, env: Record<string, string>, ...argv: string[]) {
   let out = '';
-  child.stdout.setEncoding('utf8').on('data', (chunk: string) => { out += chunk; });
-  child.stderr.setEncoding('utf8').on('data', (chunk: string) => { out += chunk; });
-  const what = `the CLI command ${typedNameOf(argv) ?? argv[0]} to exit`;
-  const exited = childDeadline(child, childClosed(child), what, proofWait(what).timeout)
-    .then(([code, signal]) => ({ code, signal, out }));
+  const child = startChild({
+    name: `the CLI command ${typedNameOf(argv) ?? argv[0]} to exit`,
+    file: process.execPath, args: [file, ...argv, '--format', 'json'],
+    options: { env: { ...process.env, PUNCHLIST_HOME: pc.home, ...env }, stdio: ['ignore', 'pipe', 'pipe'] },
+    onOutput: (_stream, chunk) => { out += chunk; },
+  });
+  const exited = child.result.then(({ code, signal }) => ({ code, signal, out }));
   // The caller may be waiting for a model hold before it starts waiting for the process to exit.
   void exited.catch((error) => noted(error, 'running a proof CLI command'));
   return { child, exited };
 }
 
-async function waitForInterruption<T>(what: string, pending: Promise<T>): Promise<T> {
-  const result = await settledWithin(pending, proofWait(what, processWait.timeout).timeout);
-  if (result === LATE) throw new Error(`Timed out waiting for ${what}`);
-  return result;
-}
-
 /** Close the command the way a person's closed terminal does: the process is gone at once. */
-export async function killCli(started: {
-  child: { pid?: number };
-  exited: ReturnType<typeof startCli>['exited'];
-}) {
-  const pid = started.child.pid;
-  if (pid !== undefined) {
-    const cause = await waitForInterruption('the CLI proof command to be interrupted', killTree(pid));
-    if (cause) throw new Error('Could not interrupt the CLI proof command', { cause });
-  }
-  await waitForInterruption('the interrupted CLI proof command to exit', started.exited);
+export async function killCli(started: ReturnType<typeof startCli>) {
+  await started.child.stop('hard', 'the CLI proof command to be interrupted');
+  await started.exited;
 }
 
 /** The failure log holds nothing: no stop was kept as a model service's failure. */

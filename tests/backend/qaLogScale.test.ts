@@ -32,7 +32,8 @@ function bigLog(dir: string): string {
     rows.push(`<row r="${i + 1}">${[String(i), text(i), i % 2 ? 'Lender A' : 'Bidder C', theirs, theirs ? 'Answered' : 'Open'].map((v, j) => c(j, i + 1, v)).join('')}</row>`);
   }
   put('xl/worksheets/sheet1.xml', `<worksheet xmlns="${main}"><sheetData>${rows.join('')}</sheetData></worksheet>`);
-  execFileSync('zip', ['-q', '-r', path.join(dir, 'Proseware Q&A.xlsx'), '.'], { cwd: x }); return dir;
+  execFileSync('zip', ['-q', '-r', path.join(dir, 'Proseware Q&A.xlsx'), '.'], { timeout: processTimeout, cwd: x });
+  return dir;
 }
 
 describe('a Q&A log of 2,000 questions', () => {

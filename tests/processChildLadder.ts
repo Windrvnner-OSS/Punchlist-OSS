@@ -24,6 +24,7 @@ type Budget = { entry: ProcessEntry; phases: ChildPhases };
 const scope = new AsyncLocalStorage<Budget>();
 const reportingMs = 250;
 const hardMs = 750;
+const closeGraceMs = 250;
 
 function phases(clock: Clock, outerBy: number): ChildPhases {
   const hardBy = outerBy - reportingMs;
@@ -131,6 +132,8 @@ class ChildLadder<T> {
   private cancelWork = () => {};
   private cancelCutoff = () => {};
   private cancelForce = () => {};
+  private cancelCloseGrace?: () => void;
+  private exited = false;
   private resolve!: (value: T) => void;
   private reject!: (error: unknown) => void;
   private stopResult?: Promise<void>;
@@ -155,6 +158,11 @@ class ChildLadder<T> {
     if (!this.state.done && !this.state.shutdown && this.phases.clock.now() >= this.phases.workBy) {
       this.state.shutdown = { mode: 'hard', name: this.name, expired: true };
     }
+    this.maybeFinish();
+  }
+
+  launcherExited() {
+    this.exited = true;
     this.maybeFinish();
   }
 
@@ -241,6 +249,10 @@ class ChildLadder<T> {
       this.finish(startup);
     } else if (value !== undefined && (!shutdown || delivered || !this.state.forcing)) {
       this.finish(this.primary());
+    } else if (shutdown && this.exited && delivered && !this.cancelCloseGrace) {
+      // Hard delivery finished. Allow tail output only within the remaining hard phase.
+      const { clock, hardBy } = this.phases;
+      this.cancelCloseGrace = at(clock, Math.min(hardBy, clock.now() + closeGraceMs), () => this.cutoff());
     }
   }
 
@@ -271,6 +283,7 @@ class ChildLadder<T> {
     this.cancelWork();
     this.cancelCutoff();
     this.cancelForce();
+    this.cancelCloseGrace?.();
     this.actions.dispose();
     if (error !== undefined) this.reject(error);
     else this.resolve(this.state.value!);

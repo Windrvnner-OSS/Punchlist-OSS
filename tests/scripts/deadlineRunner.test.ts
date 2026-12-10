@@ -1,12 +1,10 @@
-import { spawn } from 'node:child_process';
 import { processDeadlines } from '../setup/processDeadlines';
-import { proofWait } from '../cli/proof/program';
-import { childClosed, childDeadline, childGroup } from '../processChild';
+import { startChild } from '../processChild';
 import {
   closeSync, cpSync, existsSync, mkdtempSync, mkdirSync, openSync, readFileSync, rmSync, symlinkSync, writeFileSync,
 } from 'node:fs';
 import path from 'node:path';
-import { expect, test, vi } from 'vitest';
+import { expect, test, TestRunner, vi } from 'vitest';
 import { processTimeout } from '../deadlines';
 import { deadlineCredits } from '../setup/deadlineRunner';
 import { writeVitestProjectFixture } from './vitestProjectFixture';
@@ -14,20 +12,30 @@ import { writeVitestProjectFixture } from './vitestProjectFixture';
 vi.setConfig(processDeadlines('testTimeout', 'hookTimeout'));
 
 async function runShard(root: string, gate: string, isolated: boolean, override = true) {
+  expect(TestRunner.getCurrentTest()?.timeout).toBe(processTimeout);
   const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('VITEST')));
   env.PUNCHLIST_GATE_DIR = gate;
   env.PUNCHLIST_EXCLUDE_TESTS = '';
   const logPath = path.join(gate, 'child.log');
-  const log = openSync(logPath, 'w');
   const config = override ? path.resolve('vitest.config.ts') : entryProjectConfig(root);
-  const child = spawn(process.execPath, [
-    'node_modules/vitest/vitest.mjs', 'run', '--config', config,
-    '--project=parallel', '--shard=1/1',
-    ...(override ? ['--testTimeout=4999'] : []), '--maxWorkers=1', ...(isolated ? [] : ['--no-isolate']),
-  ], { ...childGroup, cwd: root, env, stdio: ['ignore', log, log] });
-  closeSync(log);
-  const what = 'the deadline shard to exit';
-  const [status, signal] = await childDeadline(child, childClosed(child), what, proofWait(what).timeout);
+  const log = openSync(logPath, 'w');
+  const child = (() => {
+    try {
+      return startChild({
+        name: 'the deadline shard to exit',
+        file: process.execPath,
+        args: [
+          'node_modules/vitest/vitest.mjs', 'run', '--config', config,
+          '--project=parallel', '--shard=1/1',
+          ...(override ? ['--testTimeout=4999'] : []), '--maxWorkers=1', ...(isolated ? [] : ['--no-isolate']),
+        ],
+        options: { cwd: root, env, stdio: ['ignore', log, log] },
+      });
+    } finally {
+      closeSync(log);
+    }
+  })();
+  const { code: status, signal } = await child.result;
   const output = readFileSync(logPath, 'utf8');
   expect(signal, output).toBeNull();
   return { status, output };

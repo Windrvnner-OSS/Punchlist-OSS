@@ -1,0 +1,92 @@
+// @vitest-environment node
+import { spawn } from 'node:child_process';
+import { EventEmitter } from 'node:events';
+import { PassThrough } from 'node:stream';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { run, StillRunning } from '../../src/backend/officeProcess';
+import { installErrorNotes } from '../../src/ports/errorNotes';
+
+vi.mock('node:child_process', () => ({ spawn: vi.fn() }));
+vi.mock('../../src/backend/ownedCommand', () => ({
+  ownedCommand: (file: string, args: string[]) => ({ file, args, detached: true }),
+}));
+
+const taskkill = 'C:\\Windows\\System32\\taskkill.exe /pid 123 /T /F';
+const platform = Object.getOwnPropertyDescriptor(process, 'platform')!;
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  Object.defineProperty(process, 'platform', { ...platform, value: 'win32' });
+  vi.stubEnv('SystemRoot', 'C:\\Windows');
+});
+afterEach(() => {
+  installErrorNotes(undefined);
+  Object.defineProperty(process, 'platform', platform);
+  vi.unstubAllEnvs();
+  vi.resetAllMocks();
+  vi.useRealTimers();
+});
+
+async function startOffice() {
+  const launcher = Object.assign(new EventEmitter(), { pid: 123, kill: vi.fn(() => true) });
+  const helper = Object.assign(new EventEmitter(), {
+    stderr: new PassThrough(),
+    kill: vi.fn(() => true),
+    unref: vi.fn(),
+  });
+  vi.mocked(spawn)
+    .mockReturnValueOnce(launcher as unknown as ReturnType<typeof spawn>)
+    .mockReturnValueOnce(helper as unknown as ReturnType<typeof spawn>);
+  const log = vi.fn();
+  installErrorNotes(log);
+  const failure = vi.fn();
+  const completion = run('office', [], 10).catch(failure);
+  await vi.advanceTimersByTimeAsync(10);
+  return { launcher, helper, log, failure, completion };
+}
+
+it('quarantines the profile without waiting for a stuck helper when the launcher exits', async () => {
+  const { launcher, helper, log, failure, completion } = await startOffice();
+  expect(failure).not.toHaveBeenCalled();
+  launcher.emit('exit', 0, null);
+  await vi.advanceTimersByTimeAsync(0);
+  expect(failure).toHaveBeenCalledWith(expect.any(StillRunning));
+  await completion;
+  expect(helper.kill).not.toHaveBeenCalled();
+  helper.emit('error', new Error('late taskkill error'));
+  await vi.advanceTimersByTimeAsync(0);
+  expect(log).toHaveBeenCalledWith(expect.objectContaining({
+    text: expect.stringContaining(`${taskkill}: late taskkill error`),
+  }));
+  expect(launcher.kill).not.toHaveBeenCalled();
+});
+
+it.each(['start', 'exit'])('falls back to the launcher and logs the exact helper %s failure', async (kind) => {
+  const { launcher, helper, log, failure, completion } = await startOffice();
+  const stderr = '  Access denied, été\r\n';
+  if (kind === 'start') {
+    helper.emit('error', new Error('spawn ENOENT'));
+  } else {
+    helper.stderr.write(stderr);
+    helper.emit('close', 5, null);
+  }
+  await vi.advanceTimersByTimeAsync(0);
+  expect(launcher.kill).toHaveBeenCalledExactlyOnceWith('SIGKILL');
+  const diagnostic = kind === 'start' ? `${taskkill}: spawn ENOENT` : `${taskkill} exit 5: ${stderr}`;
+  expect(log).toHaveBeenCalledWith(expect.objectContaining({ text: expect.stringContaining(diagnostic) }));
+  expect(failure).not.toHaveBeenCalled();
+  launcher.emit('exit', null, 'SIGKILL');
+  await completion;
+  expect(failure).toHaveBeenCalledWith(expect.any(StillRunning));
+});
+
+it('requires launcher exit even after successful tree delivery', async () => {
+  const { launcher, helper, failure, completion } = await startOffice();
+  helper.emit('close', 0, null);
+  await vi.advanceTimersByTimeAsync(0);
+  expect(failure).not.toHaveBeenCalled();
+  launcher.emit('exit', null, 'SIGKILL');
+  await completion;
+  expect(failure).toHaveBeenCalledWith(expect.objectContaining({ message: 'it took too long' }));
+  expect(failure.mock.calls[0][0]).not.toBeInstanceOf(StillRunning);
+});

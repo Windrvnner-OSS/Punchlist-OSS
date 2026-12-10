@@ -4,6 +4,7 @@ import { expect, test, vi } from 'vitest';
 import { resultValue } from '../../src/domain/result';
 import {
   buildFixture, cleanFixture, fixture, fixtureConnector, processHost, processTimeout, seed,
+  registerLifecycleHostCleanup,
 } from './hostLifecycleHarness';
 
 test('an edit made from an old read is refused through the socket, and the current read lands', async () => {
@@ -37,5 +38,6 @@ test('an edit made from an old read is refused through the socket, and the curre
   }
 }, processTimeout);
 
-vi.setConfig(processDeadlines('testTimeout'));
+registerLifecycleHostCleanup();
+vi.setConfig(processDeadlines('testTimeout', 'hookTimeout'));
 export const keepDefaultDeadlines = true;

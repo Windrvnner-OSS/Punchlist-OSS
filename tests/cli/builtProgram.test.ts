@@ -1,20 +1,18 @@
 // @vitest-environment node
 import { processDeadlines } from '../setup/processDeadlines';
-import { execFile, spawn } from 'node:child_process';
+import { runChild, startChild } from '../processChild';
 import { closeSync, existsSync, mkdirSync, openSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { promisify } from 'node:util';
 import { afterAll, beforeAll, expect, test, vi } from 'vitest';
 import manifest from '../../package.json';
 // @ts-expect-error The builder is a standalone JavaScript script.
 import { buildCli } from '../../scripts/cli-build.mjs';
-import { noted } from '../../src/ports/errorNotes';
-import { waitForHostsToExit } from './proof/program';
+import { stopHostsUnder } from './proof/program';
 import {
   buildFixture, cleanFixture, fixture, processHost, processTimeout, seed,
+  registerLifecycleHostCleanup,
 } from '../host/hostLifecycleHarness';
 
-const execute = promisify(execFile);
 let host: string;
 let program: string | undefined;
 
@@ -32,9 +30,10 @@ afterAll(() => {
 
 function punchlist(home: string, ...argv: string[]) {
   const file = path.join(program as string, 'punchlist.mjs');
-  return execute('node', [file, ...argv], { env: { ...process.env, PUNCHLIST_HOME: home } })
-    .then(({ stdout, stderr }) => ({ code: 0, stdout, stderr }))
-    .catch((error: { code: number; stdout: string; stderr: string }) => error);
+  return runChild({
+    name: `the built CLI command ${argv[0]}`, file: process.execPath, args: [file, ...argv],
+    options: { env: { ...process.env, PUNCHLIST_HOME: home } },
+  });
 }
 
 test.each(['number', 'name', 'id'] as const)('open by %s selects the deal for later commands', async (selector) => {
@@ -102,33 +101,13 @@ test('a receipt printed by one run is approved by the next, a separate process',
 /** Run the built program with a hidden-prompt answer on stdin, in a profile that has never been used. */
 function punchlistWithInput(appData: string, input: string, ...argv: string[]) {
   const file = path.join(program as string, 'punchlist.mjs');
-  return new Promise<{ code: number | null; stdout: string; stderr: string }>((resolve) => {
-    // every place the program could look for an install points into the fresh profile, never the person's own
-    const home = path.join(appData, 'Punchlist');
-    const env = { ...process.env, APPDATA: appData, LOCALAPPDATA: appData, PUNCHLIST_HOME: home };
-    const child = spawn('node', [file, ...argv], { env });
-    let stdout = '';
-    let stderr = '';
-    child.stdout.on('data', (chunk) => { stdout += chunk; });
-    child.stderr.on('data', (chunk) => { stderr += chunk; });
-    child.on('close', (code) => resolve({ code, stdout, stderr }));
-    child.stdin.end(input);
+  // Point every install lookup into the fresh profile.
+  const home = path.join(appData, 'Punchlist');
+  const env = { ...process.env, APPDATA: appData, LOCALAPPDATA: appData, PUNCHLIST_HOME: home };
+  return runChild({
+    name: `the built CLI command ${argv[0]}`, file: process.execPath, args: [file, ...argv],
+    options: { env }, input,
   });
-}
-
-/** The program starts its host and leaves it running, so a test that started one stops it by its profile folder. */
-async function stopHostsStartedIn(profile: string) {
-  if (process.platform === 'win32') {
-    const match = `$_.CommandLine -like '*${profile}*' -and $_.ProcessId -ne $PID`;
-    const stop = 'ForEach-Object { Stop-Process -Id $_.ProcessId -Force }';
-    const command = `Get-CimInstance Win32_Process | Where-Object { ${match} } | ${stop}`;
-    await execute('powershell', ['-NoProfile', '-Command', command]).catch((error) =>
-      noted(error, 'a failure this test lets happen'),
-    );
-    return;
-  }
-  await execute('pkill', ['-f', profile]).catch((error) => noted(error, 'a failure this test lets happen'));
-  await waitForHostsToExit(execute, profile);
 }
 
 async function seededTeamFolder() {
@@ -164,7 +143,7 @@ test.each([
     expect(deals.code, deals.stderr).toBe(0);
     expect(JSON.parse(deals.stdout)).toMatchObject({ ok: true, command: 'deals', data: { total } });
   } finally {
-    await stopHostsStartedIn(appData);
+    await stopHostsUnder(appData);
     rmSync(appData, { recursive: true, force: true });
   }
 }, processTimeout);
@@ -200,26 +179,15 @@ test('version prints the build version without connecting to a host', async () =
   expect(result).toMatchObject({ code: 0, stdout: `${manifest.version}\n`, stderr: '' });
 }, processTimeout);
 
-/** Spawn the built program, giving the test the child's real stdio. */
-function spawnProgram(home: string, stdio: Parameters<typeof spawn>[2]['stdio'], ...argv: string[]) {
-  const file = path.join(program as string, 'punchlist.mjs');
-  return spawn('node', [file, ...argv], { env: { ...process.env, PUNCHLIST_HOME: home }, stdio });
-}
-
-function exited(child: ReturnType<typeof spawn>) {
-  return new Promise<{ code: number | null; stderr: string }>((resolve) => {
-    let stderr = '';
-    child.stderr?.on('data', (chunk) => { stderr += chunk; });
-    child.on('close', (code) => resolve({ code, stderr }));
-  });
-}
-
 /** Run the built program with its output piped into `reader`, reporting the program's own exit status. */
 function throughPipe(reader: string, ...argv: string[]) {
   const file = path.join(program as string, 'punchlist.mjs');
   const script = `set -o pipefail; node "$0" "$@" | ${reader}`;
   const env = { ...process.env, PUNCHLIST_HOME: fixture().home };
-  return exited(spawn('bash', ['-c', script, file, ...argv], { env, stdio: ['ignore', 'ignore', 'pipe'] }));
+  return runChild({
+    name: 'the built CLI through a pipe', file: 'bash', args: ['-c', script, file, ...argv],
+    options: { env, stdio: ['ignore', 'ignore', 'pipe'] },
+  }).then(({ code, stderr }) => ({ code, stderr }));
 }
 
 test.skipIf(process.platform === 'win32')('a reader that closed the pipe ends the program with exit 0', async () => {
@@ -232,7 +200,11 @@ test.skipIf(process.platform === 'win32')('a reader that closed the pipe ends th
 test.skipIf(process.platform === 'win32')('a full disk is one error line with the real cause and exit 1', async () => {
   const full = openSync('/dev/full', 'w');
   try {
-    const result = await exited(spawnProgram(fixture().home, ['ignore', full, 'pipe'], '--version'));
+    const result = await runChild({
+      name: 'the built CLI writing to a full disk', file: process.execPath,
+      args: [path.join(program!, 'punchlist.mjs'), '--version'],
+      options: { env: { ...process.env, PUNCHLIST_HOME: fixture().home }, stdio: ['ignore', full, 'pipe'] },
+    });
     expect(result.code).toBe(1);
     expect(result.stderr).toContain('Could not write the result to standard output: ');
     expect(result.stderr).toContain('ENOSPC');
@@ -249,32 +221,31 @@ test.skipIf(process.platform === 'win32')('Ctrl-C says Interrupted and exits 130
     const terminal = path.join(appData, 'terminal.cjs');
     writeFileSync(terminal, 'process.stdin.isTTY = process.stderr.isTTY = true; process.stdin.setRawMode = () => {};');
     const file = path.join(program!, 'punchlist.mjs');
-    const child = spawn(process.execPath, ['-r', terminal, file, 'login'], {
-      env: { ...process.env, PUNCHLIST_HOME: home }, stdio: ['pipe', 'pipe', 'pipe'],
-    });
-    // The preloaded terminal makes the real login prompt visible even with piped stdio.
-    const done = exited(child);
     let seen = '';
-    const prompt = 'API key: ';
-    const waiting = new Promise<boolean>((resolve) => {
-      child.stderr?.on('data', (chunk) => {
-        seen += String(chunk);
-        if (seen.includes(prompt)) resolve(true);
-      });
-      void done.then(() => resolve(false));
+    let ready!: () => void;
+    const prompt = new Promise<void>((resolve) => { ready = resolve; });
+    // The preloaded terminal makes the real login prompt visible even with piped stdio.
+    const child = startChild({
+      name: 'the built CLI waiting for login input', file: process.execPath, args: ['-r', terminal, file, 'login'],
+      options: { env: { ...process.env, PUNCHLIST_HOME: home }, stdio: ['pipe', 'pipe', 'pipe'] },
+      onOutput(stream, chunk) {
+        if (stream !== 'stderr') return;
+        seen += chunk;
+        if (seen.includes('API key: ')) ready();
+      },
     });
     try {
-      expect(await waiting).toBe(true);
-      child.kill('SIGINT');
-      const result = await done;
+      const waiting = await Promise.race([prompt.then(() => true), child.result.then(() => false)]);
+      expect(waiting).toBe(true);
+      await child.stop('sigint');
+      const result = await child.result;
       expect(result.stderr).toContain('Interrupted.');
       expect(result.code).toBe(130);
     } finally {
-      if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL');
-      await done;
+      await child.stop('hard');
     }
   } finally {
-    await stopHostsStartedIn(appData);
+    await stopHostsUnder(appData);
     rmSync(appData, { recursive: true, force: true });
   }
 }, processTimeout);
@@ -284,5 +255,6 @@ test('--version works beside other words and flags', async () => {
   expect(result).toMatchObject({ code: 0, stdout: `${manifest.version}\n`, stderr: '' });
 }, processTimeout);
 
+registerLifecycleHostCleanup();
 vi.setConfig(processDeadlines('testTimeout', 'hookTimeout'));
 export const keepDefaultDeadlines = true;

@@ -15,7 +15,7 @@ const script = path.resolve('scripts/check-readability.mjs');
 function branch(before: Record<string, string>, after: Record<string, string>, removed: string[] = []) {
   const dir = mkdtempSync(path.join(tmpdir(), 'readability-'));
   const identity = ['-c', 'user.name=t', '-c', 'user.email=t@example.com'];
-  const git = (...args: string[]) => execFileSync('git', [...identity, ...args], { cwd: dir });
+  const git = (...args: string[]) => execFileSync('git', [...identity, ...args], { timeout: processTimeout, cwd: dir });
   const write = (files: Record<string, string>) => {
     for (const [file, text] of Object.entries(files)) {
       mkdirSync(path.dirname(path.join(dir, file)), { recursive: true });
@@ -33,7 +33,7 @@ function branch(before: Record<string, string>, after: Record<string, string>, r
   write(after);
   git('add', '.');
   git('commit', '-qm', 'After');
-  return spawnSync(process.execPath, [script], { cwd: dir, encoding: 'utf8' });
+  return spawnSync(process.execPath, [script], { timeout: processTimeout, cwd: dir, encoding: 'utf8' });
 }
 
 /** A function with `branches` nested decisions, well past Biome's complexity limit of 15. */

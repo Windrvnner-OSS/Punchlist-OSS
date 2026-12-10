@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { processTimeout } from '../deadlines';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -149,7 +150,7 @@ describe('committedJson', () => {
   const directories: string[] = [];
   const git = (dir: string, ...args: string[]) => execFileSync('git', [
     '-c', 'user.name=test', '-c', 'user.email=test@example.com', ...args,
-  ], { cwd: dir, encoding: 'utf8' });
+  ], { timeout: processTimeout, cwd: dir, encoding: 'utf8' });
   function repository() {
     const dir = mkdtempSync(path.join(tmpdir(), 'allowance-'));
     directories.push(dir);
@@ -227,7 +228,9 @@ describe('git failures', () => {
     const module = pathToFileURL(path.resolve('scripts/allowance.mjs')).href;
     const code = `import { git } from ${JSON.stringify(module)};
       try { git('.', 'rev-parse', '--verify', 'no-such-revision'); } catch (e) { console.log(e.message); }`;
-    const child = spawnSync(process.execPath, ['--input-type=module', '-e', code], { encoding: 'utf8' });
+    const child = spawnSync(process.execPath, ['--input-type=module', '-e', code], {
+      timeout: processTimeout, encoding: 'utf8',
+    });
     expect(child.stderr).toBe('');
     expect(child.stdout).toBe('git rev-parse failed (exit 128): fatal: Needed a single revision\n');
   });

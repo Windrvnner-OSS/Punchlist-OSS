@@ -11,6 +11,7 @@ import { replaceFixtureSource } from './fixtureSource';
 import {
   base, cleanFixture, fixture, fixtureConnector, instrumentHostLifecycle, processHost, processTimeout, seed,
   processWait,
+  registerLifecycleHostCleanup,
 } from './hostLifecycleHarness';
 
 const canary = 'sk-test-CANARY';
@@ -188,5 +189,6 @@ test.each(['login', 'disconnect', 'shutdown'] as const)('a refused socket reques
   });
 }, processTimeout);
 
+registerLifecycleHostCleanup();
 vi.setConfig(processDeadlines('testTimeout', 'hookTimeout'));
 export const keepDefaultDeadlines = true;

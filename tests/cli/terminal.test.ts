@@ -1,9 +1,11 @@
 // @vitest-environment node
-import { spawn } from 'node:child_process';
+import { startChild } from '../processChild';
+import { processDeadlines } from '../setup/processDeadlines';
 import { PassThrough, Writable } from 'node:stream';
-import { expect, test } from 'vitest';
+import { expect, test, TestRunner, vi } from 'vitest';
 import { finishRun, interruptHandler } from '../../src/cli/entry';
 import { ownTerminal } from '../../src/cli/terminal';
+import { processTimeout } from '../deadlines';
 
 /** A stream whose every write fails the way a closed pipe or a full disk does. */
 function failing(code: string, message: string) {
@@ -152,18 +154,25 @@ test('an interrupt exits even when both stdout and stderr readers stopped readin
 });
 
 test('a real pipe whose reader leaves early ends quietly after megabytes of rows', async () => {
-  const reader = spawn(process.execPath, ['-e', "process.stdin.once('data', () => process.exit(0))"], {
-    stdio: ['pipe', 'ignore', 'ignore'],
+  expect(TestRunner.getCurrentTest()?.timeout).toBe(processTimeout);
+  const reader = startChild({
+    name: 'the early pipe reader', file: process.execPath,
+    args: ['-e', "process.stdin.once('data', () => process.exit(0))"],
+    options: { stdio: ['pipe', 'ignore', 'ignore'] },
   });
-  const terminal = ownTerminal({ stdout: reader.stdin as Writable, stderr: new PassThrough() });
-  const row = `${'question text '.repeat(70)}\n`;
-  for (let at = 0; at < 3000; at += 1) {
-    terminal.out.write(row);
-    // give the reader's exit a chance to arrive between rows, as it would while a page is rendered
-    if (at % 50 === 0) await new Promise((resolve) => setImmediate(resolve));
+  try {
+    const terminal = ownTerminal({ stdout: reader.input!, stderr: new PassThrough() });
+    const row = `${'question text '.repeat(70)}\n`;
+    for (let at = 0; at < 3000; at += 1) {
+      terminal.out.write(row);
+      // give the reader's exit a chance to arrive between rows, as it would while a page is rendered
+      if (at % 50 === 0) await new Promise((resolve) => setImmediate(resolve));
+    }
+    expect(await terminal.settle()).toMatchObject({ stream: 'stdout', closed: true });
+  } finally {
+    await reader.stop('hard');
   }
-  expect(await terminal.settle()).toMatchObject({ stream: 'stdout', closed: true });
-});
+}, processTimeout);
 
 test('delivered tells whether everything written so far reached the reader', async () => {
   const open = ownTerminal({ stdout: new PassThrough(), stderr: new PassThrough() });
@@ -185,3 +194,6 @@ test('an interrupt says when the connection would not close, and still exits', a
   expect(exits).toEqual([143]);
   expect(stderr.lines.join('')).toContain('socket close EIO');
 });
+
+vi.setConfig(processDeadlines('testTimeout'));
+export const keepDefaultDeadlines = true;

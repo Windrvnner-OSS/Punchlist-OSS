@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { processTimeout } from '../deadlines';
 // The skipped-test gate: a test that skips in CI is listed with a reason, and a test file Vitest never runs fails.
 import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -126,7 +127,7 @@ describe('test files Vitest never runs', () => {
   });
 
   it('finds none among the tracked test files', () => {
-    const tracked = spawnSync('node', [script, '--files'], { encoding: 'utf8' });
+    const tracked = spawnSync('node', [script, '--files'], { timeout: processTimeout, encoding: 'utf8' });
     expect(tracked.stderr).toBe('');
     expect(tracked.status).toBe(0);
   });
@@ -141,7 +142,9 @@ describe('the live switches', () => {
 });
 
 describe('the command', () => {
-  const run = (...args: string[]) => spawnSync('node', [script, ...args], { encoding: 'utf8' });
+  const run = (...args: string[]) => spawnSync('node', [script, ...args], {
+    timeout: processTimeout, encoding: 'utf8',
+  });
   const write = (content: string) => {
     const reportPath = path.join(gateRoot, `report-${Math.random()}.json`);
     writeFileSync(reportPath, content);
@@ -164,7 +167,7 @@ describe('the command', () => {
     (dir) => {
       const env = { ...process.env, PUNCHLIST_GATE_DIR: dir };
       if (dir === undefined) delete env.PUNCHLIST_GATE_DIR;
-      const result = spawnSync('node', [script], { encoding: 'utf8', env });
+      const result = spawnSync('node', [script], { timeout: processTimeout, encoding: 'utf8', env });
       expect(result.status).toBe(1);
       expect(result.stderr).toContain('No Vitest report at');
     },
@@ -187,7 +190,7 @@ describe('the command', () => {
     writeFileSync(path.join(cwd, 'scripts/skipped-tests-allowance.json'), JSON.stringify(allowance));
     const check = (reported: string) => spawnSync(process.execPath, [
       script, write(JSON.stringify(report(['passed'], `/checkout/${reported}`))), '--scope', 'platform',
-    ], { cwd, encoding: 'utf8' });
+    ], { timeout: processTimeout, cwd, encoding: 'utf8' });
     const other = check('tests/app/b.test.ts');
     expect(other.status, other.stderr).toBe(0);
     expect(check(file).status).toBe(1);

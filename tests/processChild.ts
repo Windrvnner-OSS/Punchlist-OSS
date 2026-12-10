@@ -1,4 +1,3 @@
-import { once } from 'node:events';
 import { type ChildProcess, fork, type ForkOptions, spawn, type SpawnOptions } from 'node:child_process';
 import { chained, expected, isKind } from '../src/domain/errors';
 import { noted } from '../src/ports/errorNotes';
@@ -8,61 +7,7 @@ import {
 import { childOutput, type OutputObserver } from './processChildOutput';
 import { linuxStat, startTimeCommand, startTimeOutput } from '../src/backend/processIdentity';
 import { type InvokeTaskkill, killTree } from '../src/backend/officeProcess';
-
-export const childGroup = { detached: process.platform !== 'win32', windowsHide: true };
-
-/** Start watching at spawn time. A closed process is not done until all of its output has arrived. */
-export function childClosed(child: ChildProcess): Promise<[number | null, NodeJS.Signals | null]> {
-  return once(child, 'close') as Promise<[number | null, NodeJS.Signals | null]>;
-}
-
-// Leave most of the outer proof's reporting margin intact even if the hard stop cannot be confirmed.
-const closeGraceMs = 250;
-
-function destroyChildPipes(child: ChildProcess) {
-  for (const stream of child.stdio) stream?.destroy();
-}
-
-async function stopChild(child: ChildProcess, closed: Promise<unknown>, what: string): Promise<Error> {
-  const message = `Timed out waiting for ${what}`;
-  let timer: ReturnType<typeof setTimeout>;
-  const unconfirmed = new Promise<Error>((resolve) => {
-    timer = setTimeout(() => {
-      destroyChildPipes(child);
-      resolve(new Error(`${message}; a descendant may still hold the pipes`));
-    }, closeGraceMs);
-  });
-  const stopped = (async () => {
-    const cause = child.pid === undefined ? null : await killTree(child.pid);
-    if (cause) {
-      child.kill('SIGKILL');
-      destroyChildPipes(child);
-      return new Error(message, { cause });
-    }
-    await closed;
-    return new Error(message);
-  })();
-  return Promise.race([stopped, unconfirmed]).finally(() => clearTimeout(timer));
-}
-
-/** A deadline is a hard stop, even if the launcher already exited and its descendants still hold the pipes. */
-export function childDeadline<T>(child: ChildProcess, closed: Promise<T>, what: string, timeout: number): Promise<T> {
-  let stop: Promise<Error> | undefined;
-  let timer: ReturnType<typeof setTimeout>;
-  const expired = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => {
-      stop = stopChild(child, closed, what);
-      void stop.then(reject, reject);
-    }, timeout);
-  });
-  return Promise.race([
-    closed.then(async (result) => {
-      if (stop) throw await stop;
-      return result;
-    }),
-    expired,
-  ]).finally(() => clearTimeout(timer));
-}
+import { onTestFinished } from 'vitest';
 
 type Launch = {
   name: string;
@@ -155,7 +100,13 @@ function killActions(child: ChildProcess, name: string, phases: ChildPhases, tre
 }
 
 function ownChild(spec: ChildSpec, phases: ChildPhases, tree: boolean) {
-  const child = launch(spec, tree);
+  return observeChild(launch(spec, tree), spec, phases, tree, true);
+}
+
+function observeChild(
+  child: ChildProcess, spec: Pick<ChildSpec, 'name' | 'onOutput' | 'onMessage'>,
+  phases: ChildPhases, tree: boolean, arm: boolean, confirm: 'close' | 'exit' = 'close',
+) {
   const output = childOutput(child.stdout, child.stderr, spec.onOutput);
   const actions = killActions(child, spec.name, phases, tree);
   const message = (value: unknown) => spec.onMessage?.(value);
@@ -169,7 +120,7 @@ function ownChild(spec: ChildSpec, phases: ChildPhases, tree: boolean) {
       actions.disposeHelper();
       output.detach();
       child.off('message', message);
-      child.off('exit', actions.exited);
+      child.off('exit', exited);
       child.off('close', closed);
       if (child.connected) captureError(`disconnecting ${spec.name}`, () => child.disconnect());
       for (const stream of child.stdio) stream?.destroy();
@@ -179,18 +130,28 @@ function ownChild(spec: ChildSpec, phases: ChildPhases, tree: boolean) {
   function closed(code: number | null, signal: NodeJS.Signals | null) {
     ladder.close({ code, signal, ...output.read() });
   }
+  function exited(code: number | null, signal: NodeJS.Signals | null) {
+    actions.exited();
+    if (confirm === 'exit') closed(code, signal);
+    else ladder.launcherExited();
+  }
   child.on('error', (error) => {
     if (child.pid === undefined) ladder.error(error);
     else noted(error, `a process error from ${spec.name}`);
   });
   child.stdin?.on('error', (error) => noted(error, `writing to ${spec.name}`));
-  child.once('exit', actions.exited);
+  child.once('exit', exited);
   child.once('close', closed);
   child.on('message', message);
-  ladder.arm();
+  if (arm) ladder.arm();
   const handle = {
     pid: child.pid,
     result: ladder.result,
+    input: child.stdin,
+    get connected() { return child.connected; },
+    get exitCode() { return child.exitCode; },
+    get signalCode() { return child.signalCode; },
+    get pipesDestroyed() { return child.stdio.every((stream) => !stream || stream.destroyed); },
     write: (text: string) => child.stdin?.write(text),
     end(text?: string) { child.stdin?.end(text); },
     send: (value: Parameters<ChildProcess['send']>[0]) => send(child, spec.name, value),
@@ -203,6 +164,14 @@ function ownChild(spec: ChildSpec, phases: ChildPhases, tree: boolean) {
 export function startChild(spec: ChildSpec) {
   const phases = admitChild(spec.name);
   return ownChild(spec, phases, true).handle;
+}
+
+/** Emergency cleanup on the original production handle, only after the test has observed production behavior. */
+export function reapAtTestEnd(child: ChildProcess, name: string, confirm: 'close' | 'exit' = 'close'): void {
+  const phases = approvedChildPhases(name);
+  // The spy does not establish ownership of a process group. Signal only the original handle.
+  const { handle } = observeChild(child, { name }, phases, false, false, confirm);
+  onTestFinished(() => handle.stop('hard'));
 }
 
 export function runChild(spec: ChildSpec & { input?: string }): Promise<ChildResult> {
@@ -248,6 +217,12 @@ function hostIdentityLookup(name: string, phases: ChildPhases, pid: number) {
     return inFlight;
   }
   return { start, dispose: () => pending?.cutOff() };
+}
+
+/** Capture an identity during bounded discovery, before the fixture registers a stop obligation. */
+export async function proofHostStart(pid: number, name: string) {
+  const phases = admitChild(name);
+  return hostIdentityLookup(name, phases, pid).start(phases.workBy);
 }
 
 function signalProofHost(pid: number, signal: NodeJS.Signals): Error | null {
@@ -315,7 +290,16 @@ function checkedHostSignals(
 }
 
 /** Stop only the detached host that provided this fixture's handoff. A verified PID is not a verified group. */
-export async function stopDetachedProofHost(handoff: ProofHostHandoff, name: string) {
+export const stopDetachedProofHost = (handoff: ProofHostHandoff, name: string) =>
+  stopDetachedHost(handoff, name, 'proof-host');
+
+export const stopDetachedProviderHost = (handoff: ProofHostHandoff, name: string) =>
+  stopDetachedHost(handoff, name, 'provider-host');
+
+export const stopLifecycleHost = (handoff: ProofHostHandoff, name: string) =>
+  stopDetachedHost(handoff, name, 'hard');
+
+async function stopDetachedHost(handoff: ProofHostHandoff, name: string, mode: Exclude<StopMode, 'sigint'>) {
   if (!Number.isSafeInteger(handoff.pid) || handoff.pid <= 0 || !handoff.start) {
     throw new Error(`Invalid process identity for ${name}`);
   }
@@ -339,7 +323,7 @@ export async function stopDetachedProofHost(handoff: ProofHostHandoff, name: str
   function confirmExit() {
     void checkExit().catch((error) => noted(error, `confirming exit of ${name}`));
   }
-  const stop = ladder.stop('proof-host', name);
+  const stop = ladder.stop(mode, name);
   confirmExit();
   await stop;
 }

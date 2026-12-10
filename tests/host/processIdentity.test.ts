@@ -1,8 +1,9 @@
 // @vitest-environment node
 // A process's start time tells a pid's current owner from an earlier process that had the same pid.
-import { spawn } from 'node:child_process';
-import { once } from 'node:events';
-import { expect, it } from 'vitest';
+import { startChild } from '../processChild';
+import { processTimeout } from '../deadlines';
+import { processDeadlines } from '../setup/processDeadlines';
+import { expect, it, vi } from 'vitest';
 import { holdsProcess, parseProcStat, processRunning, processStartTime } from '../../src/backend/processIdentity';
 import { makeZombie } from '../backend/zombieProcess';
 
@@ -13,15 +14,17 @@ it('gives this process the same start time every time', () => {
 });
 
 it('tells two different processes apart', async () => {
-  const child = spawn('node', ['-e', 'setInterval(() => undefined, 1000)'], { stdio: 'ignore' });
-  await once(child, 'spawn');
+  const child = startChild({
+    name: 'the process identity fixture', file: process.execPath, args: ['-e', 'setInterval(() => {}, 1000)'],
+    options: { stdio: 'ignore' },
+  });
   try {
     expect(processStartTime(child.pid as number)).toMatch(/\S/);
     expect(processStartTime(child.pid as number)).not.toBe(processStartTime(process.pid));
   } finally {
-    child.kill('SIGKILL');
+    await child.stop('hard');
   }
-});
+}, processTimeout);
 
 it('has no start time for a pid that does not exist', () => {
   expect(processStartTime(2 ** 22 + 54321)).toBeNull();
@@ -79,3 +82,6 @@ it('counts an ended process not yet collected as not running', async () => {
   await zombie.reap();
   expect(processRunning(zombie.pid)).toBe(false);
 });
+
+vi.setConfig(processDeadlines('testTimeout'));
+export const keepDefaultDeadlines = true;

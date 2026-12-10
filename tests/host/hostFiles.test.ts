@@ -16,6 +16,7 @@ import { stageFileAtPath } from '../../src/host/stageFile';
 import { resultValue } from '../../src/domain/result';
 import {
   buildFixture, cleanFixture, fixture, fixtureConnector, processHost, processTimeout, seed,
+  registerLifecycleHostCleanup,
 } from './hostLifecycleHarness';
 
 let enabled: string;
@@ -263,5 +264,6 @@ test('a 450 MiB file stages over the socket and attaches with the exact bytes', 
   }
 }, processTimeout);
 
+registerLifecycleHostCleanup();
 vi.setConfig(processDeadlines('testTimeout', 'hookTimeout'));
 export const keepDefaultDeadlines = true;

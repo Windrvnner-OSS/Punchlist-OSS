@@ -177,7 +177,10 @@ describe.skipIf(!has)('an edit kept aside beside a workbook log', () => {
     const rows: (string | number)[][] = [['No.', 'Question', 'Response', 'Notes'], ...Array.from({ length: N }, (_, k) => [k + 1, q(k + 1), '', ''])];
     const work = fs.mkdtempSync(path.join(os.tmpdir(), 'punchlist-kept-conv-'));
     fs.writeFileSync(path.join(work, 'log.xlsx'), await workbook(exportDocument(SHEET, rows)));
-    execFileSync(soffice, [`-env:UserInstallation=file://${work}/profile`, '--headless', '--convert-to', ext.slice(1), '--outdir', work, path.join(work, 'log.xlsx')], { stdio: 'ignore' });
+    execFileSync(soffice, [
+      `-env:UserInstallation=file://${work}/profile`, '--headless', '--convert-to', ext.slice(1),
+      '--outdir', work, path.join(work, 'log.xlsx'),
+    ], { timeout: processTimeout, stdio: 'ignore' });
     const baseFile = path.join(work, `log${ext}`); const base = fs.readFileSync(baseFile);
     const sroe = await lo.edit!(baseFile, SHEET, [{ kind: 'cell', row: 7, col: 2, value: 'sroe on 7' }, { kind: 'cell', row: 9, col: 2, value: 'sroe on 9' }]);
     const lroe = await lo.edit!(baseFile, SHEET, [{ kind: 'cell', row: 9, col: 2, value: 'ldoe on 9' }]);
@@ -201,7 +204,10 @@ describe.skipIf(!has)('an edit kept aside beside a workbook log', () => {
     const rows: (string | number)[][] = [['No.', 'Question', 'Response', 'Notes'], ...Array.from({ length: N }, (_, k) => [k + 1, q(k + 1), '', ''])];
     let x = await workbook(exportDocument(SHEET, rows)); for (const r of [7, 8, 9]) x = withFormula(x, r);
     const work = fs.mkdtempSync(path.join(os.tmpdir(), 'punchlist-kept-conv-')); fs.writeFileSync(path.join(work, 'log.xlsx'), x);
-    execFileSync(soffice, [`-env:UserInstallation=file://${work}/profile`, '--headless', '--convert-to', ext.slice(1), '--outdir', work, path.join(work, 'log.xlsx')], { stdio: 'ignore' });
+    execFileSync(soffice, [
+      `-env:UserInstallation=file://${work}/profile`, '--headless', '--convert-to', ext.slice(1),
+      '--outdir', work, path.join(work, 'log.xlsx'),
+    ], { timeout: processTimeout, stdio: 'ignore' });
     const baseFile = path.join(work, `log${ext}`); const base = fs.readFileSync(baseFile);
     const sroe = await lo.edit!(baseFile, SHEET, [{ kind: 'cell', row: 7, col: 1, value: 'Question 7, reworded by sroe' }, { kind: 'cell', row: 7, col: 2, value: 'sroe on 7' }]);
     const file = `Proseware Q&A log${ext}`; const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'punchlist-kept-conv-')); fs.mkdirSync(path.join(folder, 'Archive'));

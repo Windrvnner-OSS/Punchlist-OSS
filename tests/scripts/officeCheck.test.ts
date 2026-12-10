@@ -6,9 +6,9 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { once } from 'node:events';
+import { startChildAwaitingMessage } from '../childMessage';
 import { processTimeout } from '../deadlines';
-import { spawn, spawnSync } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 // @ts-expect-error: a plain script, with no type declarations
 import { endLeftovers, SOFFICE, usableOffice } from '../../scripts/office-check.mjs';
 import { hasOffice, soffice } from '../backend/officePrerequisites';
@@ -35,30 +35,30 @@ describe('the LibreOffice check', () => {
     const argument = `-env:UserInstallation=${pathToFileURL(profile).href}`;
     const idle = ['-e', "process.on('disconnect', () => {}); process.send('ready');", '--'];
     const stdio = ['ignore', 'ignore', 'ignore', 'ipc'] as const;
-    const leftover = spawn(process.execPath, [...idle, argument], { stdio: [...stdio] });
-    const longer = spawn(process.execPath, [...idle, `${argument}-2`], { stdio: [...stdio] });
-    const gone = once(leftover, 'exit');
-    const longerGone = once(longer, 'exit');
+    const launch = (name: string, profileArg: string) => startChildAwaitingMessage({
+      name, file: process.execPath, args: [...idle, profileArg], options: { stdio: [...stdio] },
+    }, 'Office leftover fixture did not report ready');
+    const leftover = launch('the Office leftover', argument);
+    const longer = launch('the unrelated Office argument', `${argument}-2`);
     try {
-      const ready = await Promise.all([once(leftover, 'message'), once(longer, 'message')]);
-      expect(ready.map(([message]) => message)).toEqual(['ready', 'ready']);
+      expect(await Promise.all([leftover.message, longer.message])).toEqual(['ready', 'ready']);
       expect(endLeftovers(profile)).toBe('');
-      expect(await gone).toEqual([null, 'SIGKILL']);
-      expect(longer.exitCode).toBeNull();
-      expect(longer.signalCode).toBeNull();
-      expect(longer.connected).toBe(true);
+      expect(await leftover.child.result).toMatchObject({ code: null, signal: 'SIGKILL' });
+      expect(longer.child.exitCode).toBeNull();
+      expect(longer.child.signalCode).toBeNull();
+      expect(longer.child.connected).toBe(true);
     } finally {
-      if (leftover.exitCode === null && leftover.signalCode === null) leftover.kill('SIGKILL');
-      longer.kill('SIGKILL');
-      await gone;
-      expect(await longerGone).toEqual([null, 'SIGKILL']);
+      await Promise.all([leftover.child.stop('hard'), longer.child.stop('hard')]);
+      expect(await longer.child.result).toMatchObject({ code: null, signal: 'SIGKILL' });
       fs.rmSync(profile, { recursive: true, force: true });
     }
   }, processTimeout);
 
   it.skipIf(process.platform !== 'linux')('says so when it cannot look for what is left', () => {
     const bin = fs.mkdtempSync(path.join(os.tmpdir(), 'office-check-bin-'));
-    fs.symlinkSync(spawnSync('which', ['pkill'], { encoding: 'utf8' }).stdout.trim(), path.join(bin, 'pkill'));
+    const located = spawnSync('which', ['pkill'], { encoding: 'utf8', timeout: 5_000 });
+    if (located.error) throw located.error;
+    fs.symlinkSync(located.stdout.trim(), path.join(bin, 'pkill'));
     const original = process.env.PATH;
     process.env.PATH = bin; // pkill is found, pgrep is not
     try {

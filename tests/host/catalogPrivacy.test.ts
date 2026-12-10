@@ -5,6 +5,7 @@ import type { CatalogRequest } from '../../src/app/dispatchCatalog';
 import { resultValue } from '../../src/domain/result';
 import {
   buildFixture, cleanFixture, fixture, fixtureConnector, processHost, processTimeout, seed,
+  registerLifecycleHostCleanup,
 } from './hostLifecycleHarness';
 
 test('the public catalog refuses private requests and request fields', async () => {
@@ -50,5 +51,6 @@ test('the public catalog refuses private requests and request fields', async () 
   }
 }, processTimeout);
 
-vi.setConfig(processDeadlines('testTimeout'));
+registerLifecycleHostCleanup();
+vi.setConfig(processDeadlines('testTimeout', 'hookTimeout'));
 export const keepDefaultDeadlines = true;

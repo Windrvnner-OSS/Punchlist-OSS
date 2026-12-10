@@ -9,7 +9,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { createServer } from 'node:net';
 import { pathToFileURL } from 'node:url';
-import { afterAll, afterEach, beforeAll, expect, test, vi } from 'vitest';
+import { afterAll, beforeAll, beforeEach, expect, onTestFinished, test, vi } from 'vitest';
 import { render } from '../../src/cli/output';
 import { once } from 'node:events';
 import { wedgedStart } from '../../src/host/hostLog';
@@ -24,6 +24,7 @@ import { buildHostFixture } from './buildHostFixture';
 import { hostConnectFixturePlugin } from './hostConnectBuildFixture';
 import { normalizeFixtureSource, replaceFixtureSource as replace } from './fixtureSource';
 import { processTimeout } from './hostLifecycleHarness';
+import { reapAtTestEnd, startChild } from '../processChild';
 
 /** The start time is its five-second least here, as the hello time is in the other launch tests. */
 function shortStartPlugin(): Plugin {
@@ -103,9 +104,9 @@ function stuckDrainPlugin(): Plugin {
       if (process.env.PUNCHLIST_TEST_LINGER) {
         // A dead host's name that is not free for one more start (Windows pipe names), then free
         const marker = process.env.PUNCHLIST_TEST_LINGER;
-        const fs = process.getBuiltinModule('node:fs');
-        if (fs.existsSync(marker)) {
-          fs.unlinkSync(marker);
+        const { existsSync, unlinkSync } = await import('node:fs');
+        if (existsSync(marker)) {
+          unlinkSync(marker);
           throw Object.assign(new Error('The pipe name is still held'), { code: 'EADDRINUSE' });
         }
       }
@@ -145,15 +146,20 @@ beforeAll(async () => {
 afterAll(async () => {
   if (output) await fs.rm(output, { recursive: true, force: true });
 });
-afterEach(async () => {
+beforeEach(() => onTestFinished(async () => {
   vi.restoreAllMocks();
   for (const root of roots.splice(0)) await fs.rm(root, { recursive: true, force: true });
-});
+}));
 
-async function fixture(env: Record<string, string>) {
+async function fixture(env: Record<string, string>, observe?: (child: childProcess.ChildProcess) => void) {
   const fork = realFork;
-  vi.spyOn(childProcess, 'fork').mockImplementation((file, args, options) =>
-    fork(file, args, { ...options, env: { ...process.env, ...env } }));
+  vi.spyOn(childProcess, 'fork').mockImplementation((file, args, options) => {
+    const child = fork(file, args, { ...options, env: { ...process.env, ...env } });
+    // This spy owns the fork handle, not handles inherited by detached host work.
+    reapAtTestEnd(child, 'the observed launcher fork', 'exit');
+    observe?.(child);
+    return child;
+  });
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'punchlist-launch-'));
   roots.push(root);
   const soffice = path.join(root, 'soffice');
@@ -245,34 +251,30 @@ test('a launcher ends a host whose start never finished and starts a working one
     execArgv: [], stdio: ['ignore', 'ignore', 'ignore', 'ipc'], detached: true,
     env: { ...process.env, PUNCHLIST_TEST_HANG_OWNED: '1' },
   });
+  reapAtTestEnd(wedged, 'the wedged direct host');
   const exited = once(wedged, 'exit');
-  try {
-    await Promise.race([
-      until(() => startMarks(localPath).length === 1),
-      exited.then(([code, signal]) => {
-        throw new Error('The wedged host exited before writing its start marker: ' + JSON.stringify({ code, signal }));
-      }),
-    ]);
-    const file = path.join(localPath, startMarks(localPath)[0]);
-    const mark = JSON.parse(readFileSync(file, 'utf8')) as { pid: number; start: string; at: string };
-    const markedAt = Date.parse(mark.at);
-    const least = process.platform === 'win32' ? 10_000 : 5_000;
-    expect(mark.pid).toBe(wedged.pid);
-    expect(wedgedStart(localPath, new Date(markedAt + least - 1), least)).toBeNull();
-    expect(processAlive(mark.pid)).toBe(true);
-    expect(wedgedStart(localPath, new Date(markedAt + least + 1), least)).toEqual({ pid: mark.pid, start: mark.start });
-    // Give the bundled launcher the same old mark without waiting for real time to pass.
-    const aged = { ...mark, at: new Date(Date.now() - processTimeout).toISOString() };
-    writeFileSync(file, JSON.stringify(aged));
-    const connection = resultValue(await start(install));
-    await connection.close();
-    await exited;
-    expect(processAlive(mark.pid)).toBe(false);
-    expect(startMarks(localPath)).toEqual([]);
-  } finally {
-    if (wedged.exitCode === null && wedged.signalCode === null) wedged.kill('SIGKILL');
-    await exited;
-  }
+  await Promise.race([
+    until(() => startMarks(localPath).length === 1),
+    exited.then(([code, signal]) => {
+      throw new Error('The wedged host exited before writing its start marker: ' + JSON.stringify({ code, signal }));
+    }),
+  ]);
+  const file = path.join(localPath, startMarks(localPath)[0]);
+  const mark = JSON.parse(readFileSync(file, 'utf8')) as { pid: number; start: string; at: string };
+  const markedAt = Date.parse(mark.at);
+  const least = process.platform === 'win32' ? 10_000 : 5_000;
+  expect(mark.pid).toBe(wedged.pid);
+  expect(wedgedStart(localPath, new Date(markedAt + least - 1), least)).toBeNull();
+  expect(processAlive(mark.pid)).toBe(true);
+  expect(wedgedStart(localPath, new Date(markedAt + least + 1), least)).toEqual({ pid: mark.pid, start: mark.start });
+  // Give the bundled launcher the same old mark without waiting for real time to pass.
+  const aged = { ...mark, at: new Date(Date.now() - processTimeout).toISOString() };
+  writeFileSync(file, JSON.stringify(aged));
+  const connection = resultValue(await start(install));
+  await connection.close();
+  await exited;
+  expect(processAlive(mark.pid)).toBe(false);
+  expect(startMarks(localPath)).toEqual([]);
 }, processTimeout);
 
 test('a second host that loses the endpoint leaves the wedged host\'s start mark alone', async () => {
@@ -283,15 +285,17 @@ test('a second host that loses the endpoint leaves the wedged host\'s start mark
     { execArgv: [], stdio: ['ignore', 'ignore', 'ignore', 'ipc'], detached: true, env: { ...process.env, ...extra } },
   );
   const wedged = spawn({ PUNCHLIST_TEST_HANG_OWNED: '1' });
+  reapAtTestEnd(wedged, 'the wedged first contender');
   wedged.unref();
   await until(() => startMarks(localPath).length === 1);
   const mark = path.join(localPath, startMarks(localPath)[0]);
   const before = readFileSync(mark, 'utf8');
   const loser = spawn({});
+  reapAtTestEnd(loser, 'the losing contender');
   await new Promise((resolve) => loser.once('exit', resolve));
   expect(readFileSync(mark, 'utf8')).toBe(before);
   expect(JSON.parse(before).pid).toBe(wedged.pid);
-  process.kill(wedged.pid as number, 'SIGKILL');
+  wedged.kill('SIGKILL');
 }, processTimeout);
 
 /** A host forked straight to a log file, as the launcher forks it, for tests that signal it themselves. */
@@ -303,6 +307,7 @@ function forkLogged(install: ReturnType<typeof resolveInstall>, env: Record<stri
     execArgv: [], stdio: ['ignore', fd, fd, 'ipc'], detached: true, env: { ...process.env, ...env },
   });
   closeSync(fd);
+  reapAtTestEnd(child, 'the direct host writing to the fixture log');
   child.unref();
   return { child, text: () => readFileSync(file, 'utf8') };
 }
@@ -327,12 +332,14 @@ test('SIGTERM to a host held in its start ends it at the stop bound, the step in
 }, processTimeout);
 
 test('SIGTERM to a ready host ends it, and the endpoint is free for the next host', async () => {
-  const install = await fixture({});
+  let launched: childProcess.ChildProcess | undefined;
+  const install = await fixture({}, (child) => { launched = child; });
   const first = resultValue(await start(install));
   const { localPath } = install.places();
   const [log] = hostLogs(localPath);
   const pid = JSON.parse(readFileSync(path.join(localPath, log), 'utf8').split('\n')[0]).pid;
-  process.kill(pid, 'SIGTERM');
+  expect(launched?.pid).toBe(pid);
+  launched!.kill('SIGTERM');
   await until(() => !processAlive(pid));
   if (signalDrains) expect(readFileSync(path.join(localPath, log), 'utf8')).toContain('"event":"stopped"');
   await first.close();
@@ -356,14 +363,20 @@ test('an unhandled rejection in a ready host is logged with its text and drained
 test('a stale start mark naming an unrelated live process never gets that process ended', async () => {
   const install = await fixture({});
   const { localPath } = install.places();
-  const bystander = childProcess.spawn('node', ['-e', 'setInterval(() => undefined, 1000)'], { stdio: 'ignore' });
-  await fs.mkdir(localPath, { recursive: true });
-  await fs.writeFile(startMark(localPath, bystander.pid),
-    JSON.stringify({ pid: bystander.pid, at: new Date(Date.now() - 3_600_000).toISOString() }));
-  const connection = resultValue(await start(install));
-  await connection.stop();
-  expect(processAlive(bystander.pid as number)).toBe(true);
-  bystander.kill('SIGKILL');
+  const bystander = startChild({
+    name: 'the unrelated live process', file: process.execPath,
+    args: ['-e', 'setInterval(() => undefined, 1000)'], options: { stdio: 'ignore' },
+  });
+  try {
+    await fs.mkdir(localPath, { recursive: true });
+    await fs.writeFile(startMark(localPath, bystander.pid),
+      JSON.stringify({ pid: bystander.pid, at: new Date(Date.now() - 3_600_000).toISOString() }));
+    const connection = resultValue(await start(install));
+    await connection.stop();
+    expect(processAlive(bystander.pid as number)).toBe(true);
+  } finally {
+    await bystander.stop('hard');
+  }
 }, processTimeout);
 
 

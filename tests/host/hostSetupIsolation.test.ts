@@ -10,6 +10,7 @@ import { hostServices } from '../../src/host/runtime';
 import { withCatalogHost } from './dispatchCatalogFixture';
 import {
   buildFixture, cleanFixture, fixture, fixtureConnector, processHost, processTimeout, seed,
+  registerLifecycleHostCleanup,
 } from './hostLifecycleHarness';
 
 let enabled: string;
@@ -92,5 +93,6 @@ test('outside transport exposes public settings but rejects private setup names 
   }
 }, processTimeout);
 
+registerLifecycleHostCleanup();
 vi.setConfig(processDeadlines('testTimeout', 'hookTimeout'));
 export const keepDefaultDeadlines = true;

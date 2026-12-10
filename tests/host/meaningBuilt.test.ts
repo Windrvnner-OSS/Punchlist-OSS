@@ -1,11 +1,10 @@
 // @vitest-environment node
 import { processDeadlines } from '../setup/processDeadlines';
-import { execFile, fork } from 'node:child_process';
-import { once } from 'node:events';
+import { runChild } from '../processChild';
+import { startChildAwaitingMessage } from '../childMessage';
 import { mkdir, mkdtemp, stat, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { promisify } from 'node:util';
 import { expect, test, onTestFinished, vi } from 'vitest';
 // @ts-expect-error The builder is a standalone JavaScript script.
 import { buildCli } from '../../scripts/cli-build.mjs';
@@ -14,8 +13,6 @@ import { composeBackend } from '../../src/backend/compose';
 import { resultValue } from '../../src/domain/result';
 import { pdf } from '../backend/docsKit';
 import { fixture, processTimeout, seed } from './hostLifecycleHarness';
-
-const execute = promisify(execFile);
 
 test('the CLI emits a Node worker beside the host that reports missing model files', async () => {
   const root = await mkdtemp(path.join(tmpdir(), 'punchlist-built-meaning-'));
@@ -58,20 +55,18 @@ test('the built CLI reports unavailable local models with the ranked deal’s do
     await backend.close();
   }
   const home = { ...process.env, APPDATA: options.home, LOCALAPPDATA: options.home, PUNCHLIST_HOME: options.home };
-  const host = fork(path.join(program, 'host.mjs'), [options.home, ''], {
-    cwd: root, env: home, stdio: ['ignore', 'ignore', 'inherit', 'ipc'], execArgv: [],
-  });
-  const exited = new Promise<void>((resolve) => host.once('close', () => resolve()));
+  const { child: host, message } = startChildAwaitingMessage({
+    name: 'the built meaning host', kind: 'fork', file: path.join(program, 'host.mjs'), args: [options.home, ''],
+    options: { cwd: root, env: home, stdio: ['ignore', 'ignore', 'inherit', 'ipc'], execArgv: [] },
+  }, 'The built host stopped before issuing its boot reply.');
   try {
-    const ready = await Promise.race([
-      once(host, 'message').then(([message]) => message),
-      exited.then(() => { throw new Error('The built host stopped before issuing its boot reply.'); }),
-    ]);
+    const ready = await message;
     expect(ready, JSON.stringify(ready)).toMatchObject({ kind: 'hello' });
-    const invoke = execute(process.execPath, [
-      path.join(program, 'punchlist.mjs'), 'docs', '--deal', dealId, '--query', 'credit', '--format', 'json',
-    ], { env: home, cwd: root });
-    const result = await invoke.then(({ stdout }) => ({ code: 0, stdout }), (error) => error);
+    const result = await runChild({
+      name: 'the built CLI meaning search', file: process.execPath,
+      args: [path.join(program, 'punchlist.mjs'), 'docs', '--deal', dealId, '--query', 'credit', '--format', 'json'],
+      options: { env: home, cwd: root },
+    });
     expect(result.code).toBe(1);
     expect(JSON.parse(result.stdout)).toMatchObject({
       ok: false, error: {
@@ -80,8 +75,7 @@ test('the built CLI reports unavailable local models with the ranked deal’s do
       },
     });
   } finally {
-    if (host.connected) host.send('shutdown', () => undefined);
-    await exited;
+    await host.stop('provider-host', 'the built meaning host to drain');
   }
 }, processTimeout);
 

@@ -2,6 +2,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'no
 import os from 'node:os';
 import path from 'node:path';
 import { withDetachedProofHostCleanup } from '../cli/proof/detachedHostCleanup';
+import { stopHostsUnder } from '../cli/proof/program';
 import { expect, test, vi } from 'vitest';
 import { holdsProcess, processRunning, processStartTime } from '../../src/backend/processIdentity';
 import { LATE, settledWithin } from '../../src/host/boundedWait';
@@ -91,5 +92,24 @@ test('failed fixture work still stops its detached host before removal', async (
     if (identity && holdsProcess(identity.pid, identity.start)) process.kill(identity.pid, 'SIGKILL');
     rmSync(folder, { recursive: true, force: true });
     rmSync(stopWitness, { force: true });
+  }
+});
+
+test('proof host cleanup stops only the host whose profile is under the named folder', async () => {
+  const base = mkdtempSync(path.join(os.tmpdir(), 'proof-host-profile-'));
+  const script = path.join(base, 'host.mjs');
+  writeFileSync(script, "setInterval(() => {}, 1000);");
+  const folder = path.join(base, 'target');
+  const target = startChild({ name: 'target proof host', file: process.execPath, args: [script, folder] });
+  const other = startChild({
+    name: 'neighboring proof host', file: process.execPath, args: [script, folder + '-other'],
+  });
+  try {
+    await stopHostsUnder(folder);
+    expect(processRunning(target.pid!), 'the matching profile survived cleanup').toBe(false);
+    expect(processRunning(other.pid!), 'the neighboring profile was also stopped').toBe(true);
+  } finally {
+    await Promise.all([target.stop('hard'), other.stop('hard')]);
+    rmSync(base, { recursive: true, force: true });
   }
 });

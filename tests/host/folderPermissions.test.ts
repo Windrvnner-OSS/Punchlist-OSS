@@ -15,7 +15,7 @@ function withDeniedAccess(folder: string, denied: 'list' | 'create', check: () =
   try {
     if (windows) {
       const right = denied === 'list' ? 'RD' : 'WD';
-      execFileSync('icacls.exe', [folder, '/deny', `${everyone}:(${right})`], {
+      execFileSync('icacls.exe', [folder, '/deny', `${everyone}:(${right})`], { timeout: processTimeout,
         stdio: ['ignore', 'pipe', 'pipe'],
       });
     } else {
@@ -24,7 +24,9 @@ function withDeniedAccess(folder: string, denied: 'list' | 'create', check: () =
     check();
   } finally {
     if (windows) {
-      execFileSync('icacls.exe', [folder, '/remove:d', everyone], { stdio: ['ignore', 'pipe', 'pipe'] });
+      execFileSync('icacls.exe', [folder, '/remove:d', everyone], {
+        timeout: processTimeout, stdio: ['ignore', 'pipe', 'pipe'],
+      });
     } else {
       fs.chmodSync(folder, 0o700);
     }

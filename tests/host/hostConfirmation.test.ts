@@ -13,7 +13,7 @@ import { readFrames, WIRE_VERSION, writeFrame } from '../../src/host/socketFrame
 import { rawPublicHello } from './publicHelloFixture';
 import {
   base, buildFixture, cleanFixture, fixture, fixtureCall, fixtureConnector,
-  processHost, processTimeout, readDurable, seed,
+  processHost, processTimeout, readDurable, seed, registerLifecycleHostCleanup,
 } from './hostLifecycleHarness';
 import { checkUndoPortfolio, pastedRows, seedUndoPortfolio } from './hostConfirmationPortfolio';
 let enabled: string;
@@ -495,6 +495,6 @@ test('Undo from a second peer takes back an import and refuses after a later edi
     await host.close();
   }
 }, processTimeout);
-
+registerLifecycleHostCleanup();
 vi.setConfig(processDeadlines('testTimeout', 'hookTimeout'));
 export const keepDefaultDeadlines = true;

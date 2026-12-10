@@ -1,3 +1,4 @@
+import { processTimeout } from '../deadlines';
 // Writing into a person's own Q&A log through LibreOffice: the values change, and everything else in the file stays as it was.
 import { describe, it, expect } from 'vitest';
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
@@ -45,13 +46,15 @@ function counterpartyLog(o: { table?: boolean } = {}): string {
     put('xl/worksheets/_rels/sheet1.xml.rels', `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="${rel}/table" Target="../tables/table1.xml"/></Relationships>`);
     const sheet = path.join(dir, 'x', 'xl/worksheets/sheet1.xml'); fs.writeFileSync(sheet, fs.readFileSync(sheet, 'utf8').replace('</worksheet>', `<tableParts count="1"><tablePart xmlns:r="${rel}" r:id="rId1"/></tableParts></worksheet>`));
   }
-  execFileSync('zip', ['-q', '-r', path.join(dir, 'log.xlsx'), '.'], { cwd: path.join(dir, 'x') });
+  execFileSync('zip', ['-q', '-r', path.join(dir, 'log.xlsx'), '.'], {
+    timeout: processTimeout, cwd: path.join(dir, 'x'),
+  });
   return path.join(dir, 'log.xlsx');
 }
 /** the XML of one part of an .xlsx */
 function part(bytes: Uint8Array, name: string): string {
   const dir = tmp(); const f = path.join(dir, 'out.xlsx'); fs.writeFileSync(f, bytes);
-  return execFileSync('unzip', ['-p', f, name], { encoding: 'utf8' });
+  return execFileSync('unzip', ['-p', f, name], { timeout: processTimeout, encoding: 'utf8' });
 }
 /** the style index of one cell in a sheet's XML */
 const styleOf = (xml: string, ref: string) => xml.match(new RegExp(`<c r="${ref}"[^>]*?s="(\\d+)"`))?.[1];
@@ -301,7 +304,8 @@ describe.skipIf(!has)('writing into a Q&A log', () => {
 describe.skipIf(!has)('writing into a Q&A log of another kind', () => {
   for (const ext of ['xls', 'ods', 'xlsm']) it(`keeps a .${ext} a .${ext}, with the new values and its other sheet`, async () => {
     const x = counterpartyLog(); const dir = path.dirname(x);
-    execFileSync(soffice, [`-env:UserInstallation=file://${dir}/p`, '--headless', '--convert-to', ext, '--outdir', dir, x], { stdio: 'ignore' });
+    const args = [`-env:UserInstallation=file://${dir}/p`, '--headless', '--convert-to', ext, '--outdir', dir, x];
+    execFileSync(soffice, args, { timeout: processTimeout, stdio: 'ignore' });
     const f = path.join(dir, `log.${ext}`);
     const bytes = await lo.edit!(f, 'Lender Q&A', [
       { kind: 'cell', row: 4, col: 2, value: 'Fabrikam' },
@@ -310,7 +314,9 @@ describe.skipIf(!has)('writing into a Q&A log of another kind', () => {
       { kind: 'cell', row: 5, col: 1, value: 'Is there a tax equity investor?' },
     ]);
     const out = path.join(tmp(), `out.${ext}`); fs.writeFileSync(out, bytes);
-    expect(execFileSync('file', ['-b', out], { encoding: 'utf8' })).toMatch(ext === 'xls' ? /Excel|Composite Document/ : ext === 'ods' ? /OpenDocument/ : /Zip|Excel|OOXML/);
+    const format = ext === 'xls' ? /Excel|Composite Document/ : ext === 'ods' ? /OpenDocument/ : /Zip|Excel|OOXML/;
+    const description = execFileSync('file', ['-b', out], { timeout: processTimeout, encoding: 'utf8' });
+    expect(description).toMatch(format);
     const [log, notes] = await lo.sheets!(out);
     expect(notes.name).toBe('Notes');
     expect(log.grid.slice(3)).toEqual([

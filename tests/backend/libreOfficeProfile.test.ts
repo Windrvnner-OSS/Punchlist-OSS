@@ -4,7 +4,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
+import { startChild } from '../processChild';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { endLeftovers, holdFolder, processesUsing } from '../../src/backend/libreOfficeProfile';
 import { makeZombie } from './zombieProcess';
@@ -13,7 +14,7 @@ import { makeZombie } from './zombieProcess';
 vi.setConfig(processDeadlines('testTimeout', 'hookTimeout'));
 
 const roots: string[] = [];
-const children: ChildProcess[] = [];
+const children: ReturnType<typeof startChild>[] = [];
 const scratch = () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'profile-test-'));
   roots.push(dir);
@@ -21,7 +22,7 @@ const scratch = () => {
 };
 /** a pid that belonged to a process that has ended */
 const deadPid = (): number => {
-  const result = spawnSync(process.execPath, ['-e', 'process.stdout.write(String(process.pid))']);
+  const result = spawnSync(process.execPath, ['-e', 'process.stdout.write(String(process.pid))'], { timeout: 5_000 });
   if (result.error) throw result.error;
   const pid = Number(result.stdout);
   if (!(pid > 0)) throw new Error(`no process number came back: ${result.stderr}`);
@@ -36,13 +37,16 @@ const running = async (url: string, count: number) => {
   expect(processesUsing(url)).toHaveLength(count);
 };
 /** a process whose command line carries `argument`, as LibreOffice's carries its profile */
-function carrying(argument: string): ChildProcess {
-  const child = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)', '--', argument], { stdio: 'ignore' });
+function carrying(argument: string) {
+  const child = startChild({
+    name: 'the fixture carrying a LibreOffice profile', file: process.execPath,
+    args: ['-e', 'setInterval(() => {}, 1000)', '--', argument], options: { stdio: 'ignore' },
+  });
   children.push(child);
   return child;
 }
-afterEach(() => {
-  for (const child of children.splice(0)) child.kill('SIGKILL');
+afterEach(async () => {
+  await Promise.all(children.splice(0).map((child) => child.stop('hard')));
   for (const dir of roots.splice(0)) fs.rmSync(dir, { recursive: true, force: true });
 });
 const named = (profile: string, pid: number, slot: number) => `${profile}-${pid}-${slot}`;
@@ -157,7 +161,7 @@ describe.skipIf(process.platform !== 'linux')('leftover LibreOffice processes of
     fs.mkdirSync(earlier, { recursive: true });
     carrying(`-env:UserInstallation=${pathToFileURL(earlier).href}`);
     await running(pathToFileURL(earlier).href, 1);
-    let replacement: ChildProcess | undefined;
+    let replacement: ReturnType<typeof startChild> | undefined;
     const cleaning = holdFolder(profile);
     const other = holdFolder(profile).then((held) => {
       replacement = carrying(`-env:UserInstallation=${pathToFileURL(held.folder).href}`);

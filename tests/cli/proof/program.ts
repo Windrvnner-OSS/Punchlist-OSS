@@ -1,14 +1,12 @@
 // The built `punchlist` program, run as separate processes in a fresh profile (#1739).
-import { execFile, spawn } from 'node:child_process';
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { promisify } from 'node:util';
 import { TestRunner } from 'vitest';
 import { processTimeout, wholeWaitMs } from '../../deadlines';
 import { TYPED_NAMES } from '../../../src/app/typedNames';
 // @ts-expect-error The builder is a standalone JavaScript script.
 import { buildCli } from '../../../scripts/cli-build.mjs';
-import { childClosed, childDeadline, childGroup } from '../../processChild';
+import { runChild, startChild } from '../../processChild';
 import { processPollDeadline, processWorkRemaining } from '../../processChildLadder';
 import { noted } from '../../../src/ports/errorNotes';
 
@@ -52,17 +50,12 @@ type Terminal = { code: number | null; out: string };
 export function profile(
   file: string, home: string, env: Record<string, string> = {},
 ) {
-  const options = { ...childGroup, env: { ...process.env, PUNCHLIST_HOME: home, ...env } };
+  const options = { env: { ...process.env, PUNCHLIST_HOME: home, ...env } };
   const run = async (argv: string[], input = ''): Promise<Run> => {
     const what = `the CLI command ${typedNameOf(argv) ?? argv[0]} to exit`;
-    const child = spawn(process.execPath, [file, ...argv], options);
-    let stdout = '';
-    let stderr = '';
-    child.stdout.setEncoding('utf8').on('data', (chunk: string) => { stdout += chunk; });
-    child.stderr.setEncoding('utf8').on('data', (chunk: string) => { stderr += chunk; });
-    const result = childDeadline(child, childClosed(child), what, proofWait(what).timeout);
-    child.stdin.end(input);
-    const [code] = await result;
+    const { code, stdout, stderr } = await runChild({
+      name: what, file: process.execPath, args: [file, ...argv], options, input,
+    });
     return { code: code ?? 1, stdout, stderr };
   };
   /** Run a command with --format json and return its parsed envelope. */
@@ -80,60 +73,27 @@ export function profile(
     const says = (stream: string) => `Object.defineProperty(process.${stream}, 'isTTY', { value: true });\n`;
     // questions are asked on stderr, so it must say it is a terminal too
     writeFileSync(preload, says('stdin') + says('stderr'));
-    const child = spawn(process.execPath, ['-r', preload, file, ...argv], options);
     const waiting = [...answers];
     let out = '';
     let asked = '';
-    child.stdout.on('data', (chunk) => { out += chunk; });
-    // questions are written to stderr, so a redirected stdout cannot hide them
-    child.stderr.on('data', (chunk) => {
-      out += chunk;
-      asked += chunk;
-      // a question ends in a colon or a choice, then waits for the line
-      if (/(: |\[y\/N\] )$/.test(asked) && waiting.length > 0) child.stdin.write(`${waiting.shift()}\n`);
+    const child = startChild({
+      name: `the terminal command ${typedNameOf(argv) ?? argv[0]} to exit`,
+      file: process.execPath, args: ['-r', preload, file, ...argv], options,
+      onOutput(stream, chunk) {
+        out += chunk;
+        // Questions are written to stderr, so a redirected stdout cannot hide them.
+        if (stream !== 'stderr') return;
+        asked += chunk;
+        if (/(: |\[y\/N\] )$/.test(asked) && waiting.length > 0) child.write(`${waiting.shift()}\n`);
+      },
     });
-    const what = `the terminal command ${typedNameOf(argv) ?? argv[0]} to exit`;
-    const [code] = await childDeadline(child, childClosed(child), what, proofWait(what).timeout);
+    const { code } = await child.result;
     return { code, out };
   };
   return { run, json, terminal, home };
 }
 
-/** The program starts its host and leaves it running, so a test stops the hosts started under its folder. */
-export async function stopHostsUnder(folder: string) {
-  const run = promisify(execFile);
-  const what = `the proof host under ${folder} to stop`;
-  const timeout = proofWait(what, 5_000).timeout;
-  const execute = (file: string, args: string[]) => run(file, args, { timeout, killSignal: 'SIGKILL' });
-  if (process.platform === 'win32') {
-    const match = `$_.CommandLine -like '*${folder}*' -and $_.ProcessId -ne $PID`;
-    const kill = 'ForEach-Object { Stop-Process -Id $_.ProcessId -Force }';
-    const command = `Get-CimInstance Win32_Process | Where-Object { ${match} } | ${kill}`;
-    await execute('powershell', ['-NoProfile', '-Command', command]).catch((error) =>
-      noted(error, 'a failure this test lets happen'),
-    );
-    return;
-  }
-  await execute('pkill', ['-f', folder]).catch((error) => noted(error, 'a failure this test lets happen'));
-  await waitForHostsToExit(execute, folder);
-}
-
-/** A host now drains on SIGTERM, so wait for its exit before the folder is removed; end it hard past 20 s. */
-export async function waitForHostsToExit(execute: (file: string, args: string[]) => Promise<unknown>, folder: string) {
-  const end = Date.now() + proofWait('proof hosts to drain', 20_000).timeout;
-  while (Date.now() < end) {
-    const running = await execute('pgrep', ['-f', folder]).then(
-      () => true,
-      (error) => {
-        noted(error, 'pgrep finds no host');
-        return false;
-      },
-    );
-    if (!running) return;
-    await new Promise((resolve) => setTimeout(resolve, 100));
-  }
-  await execute('pkill', ['-9', '-f', folder]).catch((error) => noted(error, 'a failure this test lets happen'));
-}
+export { stopHostsUnder } from './discoverProofHosts';
 
 function proofPollTiming(what: string) {
   const managed = processPollDeadline();

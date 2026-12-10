@@ -116,3 +116,27 @@ test('late delivery and child errors are noted without replacing the original ab
     vi.useRealTimers();
   }
 });
+
+test('an exited launcher with open pipes gets only a short close grace after hard delivery', async () => {
+  vi.useFakeTimers();
+  vi.setSystemTime(0);
+  try {
+    const dispose = vi.fn();
+    const ladder = watchChild('pipe holder', fakePhases(), {
+      hard: async () => null, fallback: vi.fn(), request: vi.fn(), dispose, captured: () => '\npartial output',
+    });
+    ladder.arm();
+    // The result must settle even though the inherited pipe never produces a close event.
+    ladder.launcherExited();
+    const outcome = ladder.stop('hard', 'pipe holder').catch((error: unknown) => error);
+    await vi.advanceTimersByTimeAsync(249);
+    expect(dispose).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(dispose).toHaveBeenCalledOnce();
+    expect(await outcome).toMatchObject({
+      message: expect.stringMatching(/pipe holder.*descendant may still hold the pipes/),
+    });
+  } finally {
+    vi.useRealTimers();
+  }
+});

@@ -15,7 +15,7 @@ import { ownershipEndpoint } from '../../src/host/ownership';
 import {
   base, beginEdit, buildFixture, cleanFixture, deferred, fixture, fixtureCall, gate, instrumentHostLifecycle,
   output, processHost,
-  processTimeout, readDurable, seed, undo,
+  processTimeout, readDurable, seed, undo, registerLifecycleHostCleanup,
 } from './hostLifecycleHarness';
 import { seedPortfolio } from './hostLifecyclePortfolio';
 import './hostLifecycleStore';
@@ -40,8 +40,7 @@ test('killing the caller after the journal barrier leaves one durable edit and o
     const pending = await readDurable(options, input.questionId);
     const heartbeat = path.join(options.install.preferencesPath, 'heartbeat.json');
     expect(readFileSync(heartbeat, 'utf8')).toContain(pending.operation.window!);
-    host.caller.kill('SIGKILL');
-    await host.callerExit;
+    await host.caller.stop('hard');
     await host.control.next('public detach');
     expect(await readDurable(options, input.questionId)).toEqual(pending);
     const { connectOrStart } = await import(pathToFileURL(path.join(output, 'connect.mjs')).href);
@@ -72,6 +71,7 @@ test.each(['hold', 'refuse'])('interrupted journal work stays retryable after %s
   try {
     await beginEdit(host, input, mode);
     if (mode === 'hold') {
+      expect(await host.isCurrent()).toBe(true);
       process.kill(host.pid, 'SIGKILL');
       await host.hostExit;
       await host.eof;
@@ -142,8 +142,7 @@ test('peer loss while a request is held before accept leaves the repository unch
     await fixtureCall(host, 'load', input.dealId);
     host.ipc.send('command', { kind: 'edit', value: input, id: 'preaccept' });
     await host.control.next('catalog preaccept');
-    host.caller.kill('SIGKILL');
-    await host.callerExit;
+    await host.caller.stop('hard');
     await host.control.next('public detach');
     host.control.send('release catalog');
     expect(await host.control.next('catalog preaccept finished')).toMatchObject({ ok: false });
@@ -525,5 +524,6 @@ test.each(['shutdown', 'switch', 'rollback'] as const)(
   },
   processTimeout,
 );
+registerLifecycleHostCleanup();
 vi.setConfig(processDeadlines('testTimeout', 'hookTimeout'));
 export const keepDefaultDeadlines = true;

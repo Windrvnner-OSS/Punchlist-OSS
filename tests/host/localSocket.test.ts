@@ -1,4 +1,5 @@
-import { execFileSync, fork, type ChildProcess } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
+import { startChildChannel } from '../childMessage';
 import { processDeadlines } from '../setup/processDeadlines';
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
@@ -15,9 +16,8 @@ import { processTimeout } from './hostLifecycleHarness';
 import { buildSocketFixture } from '../../scripts/socket-test-build.mjs';
 
 let root: string;
-const children = new Set<ChildProcess>();
-// A fixture's standard error, so a failed process explains itself in the test report.
-const errors = new WeakMap<ChildProcess, string>();
+type SocketFixture = ReturnType<typeof startChildChannel>;
+const children = new Set<SocketFixture>();
 
 beforeAll(async () => {
   root = await mkdtemp(join(tmpdir(), 'pl-socket-'));
@@ -31,37 +31,24 @@ afterAll(async () => {
 
 function start(role: string, endpoint: string, barrier?: string) {
   const args = barrier ? [role, endpoint, barrier] : [role, endpoint];
-  const child = fork(join(root, 'build', 'localSocketProcess.mjs'), args, { execArgv: [], silent: true });
-  errors.set(child, '');
-  child.stderr?.on('data', (chunk) => errors.set(child, errors.get(child) + String(chunk)));
-  children.add(child);
-  child.once('exit', () => children.delete(child));
-  return child;
+  const fixture = startChildChannel({
+    name: `the socket fixture ${role}`, kind: 'fork', file: join(root, 'build', 'localSocketProcess.mjs'), args,
+    options: { execArgv: [], silent: true },
+  }, 'Socket fixture exited');
+  children.add(fixture);
+  return fixture;
 }
 
-function message(child: ChildProcess): Promise<unknown> {
-  return new Promise((resolve, reject) => {
-    const exited = (code: number | null) => {
-      reject(new Error(`Socket fixture exited: ${code}\n${errors.get(child) ?? ''}`));
-    };
-    child.once('exit', exited);
-    child.once('message', (value: unknown) => {
-      child.off('exit', exited);
-      resolve(value);
-    });
-  });
+const message = (fixture: SocketFixture) => fixture.receive();
+
+async function stop(fixture: SocketFixture) {
+  await fixture.child.stop('hard');
+  children.delete(fixture);
 }
 
-async function stop(child: ChildProcess) {
-  if (child.exitCode !== null || child.signalCode !== null) return;
-  const exited = once(child, 'exit');
-  child.kill('SIGKILL');
-  await exited;
-}
-
-function resume(child: ChildProcess): Promise<unknown> {
-  const next = message(child);
-  child.send('go');
+function resume(fixture: SocketFixture): Promise<unknown> {
+  const next = fixture.receive();
+  fixture.child.send('go');
   return next;
 }
 
@@ -104,7 +91,7 @@ test('a host survives clients that disconnect the moment they connect', async ()
   }
   const survivor = start('client', endpoint);
   expect(await message(survivor)).toBe('exchanged');
-  expect(host.exitCode).toBeNull();
+  expect(host.child.exitCode).toBeNull();
   await stop(survivor);
   await stop(host);
 }, processTimeout);

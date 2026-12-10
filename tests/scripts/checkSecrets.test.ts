@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { processTimeout } from '../deadlines';
 // The pre-commit secrets check: it judges what will be committed (the staged content), not the file on disk.
 import { describe, it, expect } from 'vitest';
 import { execFileSync, spawnSync } from 'node:child_process';
@@ -15,12 +16,14 @@ const fake = { anthropic: 'sk-' + 'ant-' + 'a1B2'.repeat(6), openaiProject: 'sk-
 
 function repo() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'secrets-'));
-  const git = (...a: string[]) => execFileSync('git', a, { cwd: dir });
+  const git = (...a: string[]) => execFileSync('git', a, { timeout: processTimeout, cwd: dir });
   git('init', '-q', '-b', 'main');
   git('config', 'user.email', 't@example.com');
   git('config', 'user.name', 't');
   git('commit', '-q', '--allow-empty', '-m', 'start');
-  const check = (...a: string[]) => spawnSync('node', [script, ...a], { cwd: dir, encoding: 'utf8' });
+  const check = (...args: string[]) => spawnSync('node', [script, ...args], {
+    timeout: processTimeout, cwd: dir, encoding: 'utf8',
+  });
   return { dir, git, check, write: (f: string, t: string) => fs.writeFileSync(path.join(dir, f), t) };
 }
 
@@ -177,7 +180,7 @@ describe('the secrets check over a branch', () => {
   });
   it('names the git command and its error when run outside a repository', () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'secrets-nogit-'));
-    const out = spawnSync('node', [script, '--all'], { cwd: dir, encoding: 'utf8' });
+    const out = spawnSync('node', [script, '--all'], { timeout: processTimeout, cwd: dir, encoding: 'utf8' });
     expect(out.status).toBe(1);
     expect(out.stderr).toContain('git ls-files failed (exit 128): fatal: not a git repository');
     expect(out.stderr).not.toContain('node:internal');

@@ -14,6 +14,7 @@ import { runDraftAll } from '../../src/app/actions/draftAll';
 import { freshen } from '../../src/app/folderWatch';
 import {
   base, buildFixture, cleanFixture, fixture, gate, fixtureCall, processHost, processTimeout, seed, undo,
+  registerLifecycleHostCleanup,
 } from './hostLifecycleHarness';
 
 import {
@@ -140,8 +141,7 @@ test('accepted chat persists the answer and suggestions after all clients detach
     const { chat, messageId } = accepted.value.data;
     key = chat.key;
     expect(await host.control.next('answer started')).toMatchObject({ attachments: [attachment] });
-    host.caller.kill('SIGKILL');
-    await host.callerExit;
+    await host.caller.stop('hard');
     await host.control.next('public detach');
     host.control.send('release answer');
     expect(await host.control.next('suggestion')).toContain(input.questionId);
@@ -162,6 +162,7 @@ test('accepted chat persists the answer and suggestions after all clients detach
     await undo(host, imports[0].id);
     expect(Object.keys(await fixtureCall(host, 'questions') as Record<string, Question>)).toHaveLength(2);
     expect(await fixtureCall(host, 'work calls')).toMatchObject({ answers: 1, suggestions: 1 });
+    expect(await host.isCurrent()).toBe(true);
     process.kill(host.pid, 'SIGKILL');
     await host.eof;
   } finally {
@@ -192,6 +193,7 @@ test('an unanswered accepted chat is retryable after the host dies', async () =>
     expect(accepted).toMatchObject({ ok: true, value: { kind: 'action', data: { chat: { key: expect.any(String) } } } });
     key = accepted.value.data.chat.key;
     await host.control.next('answer started');
+    expect(await host.isCurrent()).toBe(true);
     process.kill(host.pid, 'SIGKILL');
     await host.hostExit;
     await host.eof;
@@ -230,8 +232,7 @@ test('accepted draft-all work finishes after the caller detaches', async () => {
   try {
     host.ipc.send('command', { kind: 'draft all', value: input.dealId, id: 'batch' });
     expect(await host.control.next('draft started')).toBe(input.questionId);
-    host.caller.kill('SIGKILL');
-    await host.callerExit;
+    await host.caller.stop('hard');
     await host.control.next('public detach');
     host.control.send('release draft');
     expect(await host.control.next('public result')).toMatchObject({
@@ -262,6 +263,7 @@ test('restart exposes Retry for an orphaned draft request without opening its de
     for (let index = 0; index < 5; index++) started.push(await host.control.next('draft started'));
     expect(new Set(started).size).toBe(5);
     expect(started).toContain(input.questionId);
+    expect(await host.isCurrent()).toBe(true);
     process.kill(host.pid, 'SIGKILL');
     await host.hostExit;
     await host.eof;
@@ -307,8 +309,7 @@ workbookTest('busy log retry after detach saves the original workbook and preser
   try {
     host.ipc.send('command', { kind: 'update log', value: input.dealId, id: 'update' });
     expect(await host.control.next('log save')).toMatchObject({ result: { ok: true, value: { status: 'later' } } });
-    host.caller.kill('SIGKILL');
-    await host.callerExit;
+    await host.caller.stop('hard');
     await host.control.next('public detach');
     host.control.send('release busy log');
     expect(await host.control.next('public result')).toMatchObject({
@@ -339,6 +340,7 @@ workbookTest('restart finds the pending workbook update without explicit retry',
   const host = await processHost(options, base, env);
   try {
     expect(await fixtureCall(host, 'update log', input.dealId)).toMatchObject({ kind: 'retrying' });
+    expect(await host.isCurrent()).toBe(true);
     process.kill(host.pid, 'SIGKILL');
     await host.hostExit;
     await host.eof;
@@ -406,5 +408,6 @@ test('draft all skips a response saved ahead of its queued request', async () =>
   }
 }, processTimeout);
 
+registerLifecycleHostCleanup();
 vi.setConfig(processDeadlines('testTimeout', 'hookTimeout'));
 export const keepDefaultDeadlines = true;

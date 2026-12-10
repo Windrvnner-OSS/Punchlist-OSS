@@ -1,0 +1,108 @@
+// @vitest-environment node
+import fs from 'node:fs';
+import path from 'node:path';
+import { expect, it, vi } from 'vitest';
+import { processTimeout } from '../deadlines';
+import { processDeadlines } from '../setup/processDeadlines';
+import { scanChildOwnership } from './testChildOwnershipScan';
+
+function sources(dir: string): string[] {
+  return fs.readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+    const file = path.join(dir, entry.name);
+    if (entry.isDirectory()) return sources(file);
+    return /\.[cm]?[jt]sx?$/.test(entry.name) ? [file] : [];
+  });
+}
+
+it('routes test subprocess launches through the child owner', () => {
+  const root = path.resolve(__dirname, '../..');
+  const problems = sources(path.join(root, 'tests')).flatMap((file) => {
+    const relative = path.relative(root, file).split(path.sep).join('/');
+    return scanChildOwnership(relative, fs.readFileSync(file, 'utf8')).map((problem) => `${relative}: ${problem}`);
+  });
+  expect(problems.sort()).toEqual([]);
+}, processTimeout);
+
+it.each([
+  "import { execFile as exec } from 'node:child_process'; promisify(exec);",
+  "const { spawn } = require('child_process');",
+  "await import('node:child_process');",
+  "const builtin = 'child_process'; await import(builtin);",
+  "export { execa } from 'execa';",
+  "require('tinyexec/subpath');",
+  "const load = createRequire(import.meta.url); load(name);",
+  "process.getBuiltinModule('child_process');",
+  "import { killTree as kill } from '../../src/backend/officeProcess'; kill(23);",
+  "process.kill(23, 'SIGKILL');",
+])('rejects an unmanaged launch bypass %s', (fixture) => {
+  expect(scanChildOwnership('tests/new.test.ts', fixture)).not.toEqual([]);
+});
+
+const readTest = (file: string) => fs.readFileSync(path.resolve(__dirname, '../..', file), 'utf8');
+
+it('rejects a second raw launch in a synchronous-leaf file', () => {
+  const file = 'tests/scripts/officeCheck.test.ts';
+  const mutated = readTest(file) + "\nimport { fork as launch } from 'child_process'; launch('fixture.cjs');";
+  expect(scanChildOwnership(file, mutated)).toEqual(expect.arrayContaining([
+    expect.stringContaining('import: fork as launch'),
+    expect.stringContaining('raw call: launch'),
+  ]));
+});
+
+it.each(['0', 'Infinity', 'missing', '1.5', '750, ...override', '750, timeout: 0'])(
+  'rejects an allowlisted sync call with an unprovable timeout %s', (timeout) => {
+    const file = 'tests/scripts/officeCheck.test.ts';
+    const mutated = readTest(file).replace('timeout: 5_000', `timeout: ${timeout}`);
+    expect(scanChildOwnership(file, mutated)).toEqual(expect.arrayContaining([
+      expect.stringContaining('unbounded sync call'),
+    ]));
+  },
+);
+
+it('rejects a bare builtin even when a path import was approved at the exact binding', () => {
+  const file = 'tests/app/commandList.test.ts';
+  const mutated = readTest(file).replace(
+    'const module = await import(path.resolve(file));',
+    "const builtin = 'child_process'; const module = await import(builtin);",
+  );
+  expect(scanChildOwnership(file, mutated)).toContain('unproven import: module at 27');
+});
+
+it('rejects a second blind PID signal in a fault-injection fixture', () => {
+  const file = 'tests/host/hostWork.test.ts';
+  const mutated = readTest(file) + "\nconst proc = process; const kill = proc.kill; kill(123, 'SIGKILL');";
+  expect(scanChildOwnership(file, mutated)).toEqual(expect.arrayContaining([
+    expect.stringContaining("PID signal: kill(123, 'SIGKILL')"),
+  ]));
+});
+
+it.each([
+  "import { createRequire as loader } from 'node:module'; const load = loader(import.meta.url); load('fs');",
+  "import processAlias from 'node:process'; const { getBuiltinModule: get } = processAlias; get('fs');",
+  "import * as cp from 'node:child_process'; const launch = cp['spawn']; launch('node');",
+  "import { killTree as stop } from '../../src/backend/officeProcess'; stop(123);",
+  "import { execa } from 'execa/node';",
+  "export * from 'tinyexec';",
+  "spawn('node', ['-e', `require(${JSON.stringify('child_process')})`]);",
+])('rejects module and binding bypass %s', (fixture) => {
+  expect(scanChildOwnership('tests/new.test.ts', fixture)).not.toEqual([]);
+});
+
+it.each([
+  "import { Worker } from 'node:worker_threads'; new Worker('worker');",
+  "const harmless = 'node:child_process'; expect(harmless).toBeTruthy();",
+])('does not confuse permitted code with a launch bypass %s', (fixture) => {
+  expect(scanChildOwnership('tests/allowed.test.ts', fixture)).toEqual([]);
+});
+
+it.each([
+  'tests/processChild.ts',
+  'tests/scripts/officeCheck.test.ts',
+  'tests/backend/convertWait.test.ts',
+  'tests/host/hostConnect.test.ts',
+])('accepts only the existing owner, bounded leaf, mock and production-spy bindings in %s', (file) => {
+  expect(scanChildOwnership(file, readTest(file))).toEqual([]);
+});
+
+vi.setConfig(processDeadlines('testTimeout'));
+export const keepDefaultDeadlines = true;

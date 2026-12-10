@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { processTimeout } from '../deadlines';
 // A test the diff skips counts as the regression it hides (docs/review-prompt.md), so lint refuses `.skip` in a test
 // file. A test skipped on a stated condition (`skipIf`) is allowed.
 import { spawnSync } from 'node:child_process';
@@ -22,13 +23,13 @@ function lint(files: Record<string, string>) {
   // the repository's Biome settings name the keep-the-error plugin by its path
   mkdirSync(path.join(dir, 'scripts/grit'), { recursive: true });
   copyFileSync('scripts/grit/keep-the-error.grit', path.join(dir, 'scripts/grit/keep-the-error.grit'));
-  spawnSync('git', ['init', '-q'], { cwd: dir });
+  spawnSync('git', ['init', '-q'], { timeout: processTimeout, cwd: dir });
   for (const [file, source] of Object.entries(files)) {
     mkdirSync(path.dirname(path.join(dir, file)), { recursive: true });
     writeFileSync(path.join(dir, file), source);
   }
   const args = [biome, 'lint', '--diagnostic-level=error', 'tests'];
-  return spawnSync(process.execPath, args, { cwd: dir, encoding: 'utf8' });
+  return spawnSync(process.execPath, args, { timeout: processTimeout, cwd: dir, encoding: 'utf8' });
 }
 
 const header = "import { describe, it } from 'vitest';\n";

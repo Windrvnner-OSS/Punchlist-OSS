@@ -31,7 +31,9 @@ function book(o: { rows: string[]; before?: string; after?: string; table?: stri
     put('xl/tables/table1.xml', o.table);
     put('xl/worksheets/_rels/sheet1.xml.rels', `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="${rel}/table" Target="../tables/table1.xml"/></Relationships>`);
   }
-  execFileSync('zip', ['-q', '-X', '-r', path.join(dir, 'log.xlsx'), '.'], { cwd: path.join(dir, 'x') });
+  execFileSync('zip', ['-q', '-X', '-r', path.join(dir, 'log.xlsx'), '.'], {
+    timeout: processTimeout, cwd: path.join(dir, 'x'),
+  });
   return path.join(dir, 'log.xlsx');
 }
 
@@ -120,7 +122,8 @@ describe.skipIf(!has)('the LibreOffice path (.xls, .ods)', () => {
     it(`.${ext}: a new row below a hidden last row is visible, and quotes, tabs and newlines survive`, async () => {
       const x = book({ name: 'Lender&apos;s &quot;Q&amp;A&quot;', rows: [`<row r="2">${n('A2', 1)}${t('B2', 'DSCR?')}</row>`, `<row r="3" hidden="1">${n('A3', 2)}${t('B3', 'EPC?')}</row>`] });
       const dir = path.dirname(x);
-      execFileSync(soffice, [`-env:UserInstallation=file://${dir}/p`, '--headless', '--convert-to', ext, '--outdir', dir, x], { stdio: 'ignore' });
+      const args = [`-env:UserInstallation=file://${dir}/p`, '--headless', '--convert-to', ext, '--outdir', dir, x];
+      execFileSync(soffice, args, { timeout: processTimeout, stdio: 'ignore' });
       const f = path.join(dir, `log.${ext}`);
       // the log as sent is read once: its sheet name and what the written log is checked against (#102)
       const before = await lo.sheets!(f);
@@ -128,7 +131,11 @@ describe.skipIf(!has)('the LibreOffice path (.xls, .ods)', () => {
       const steps = add(2, [0, 3], [1, 'a\tb\nc \\n =1+1']);
       const bytes = await lo.edit!(f, sheet, steps); const out = path.join(tmp(), `out.${ext}`); fs.writeFileSync(out, bytes);
       expect(writtenAsMeant(before, await lo.sheets!(out), sheet, steps)).toBeNull();
-      const xlsx = path.join(tmp(), 'o'); execFileSync(soffice, [`-env:UserInstallation=file://${dir}/p`, '--headless', '--convert-to', 'xlsx', '--outdir', xlsx, out], { stdio: 'ignore' });
+      const xlsx = path.join(tmp(), 'o');
+      const xlsxArgs = [
+        `-env:UserInstallation=file://${dir}/p`, '--headless', '--convert-to', 'xlsx', '--outdir', xlsx, out,
+      ];
+      execFileSync(soffice, xlsxArgs, { timeout: processTimeout, stdio: 'ignore' });
       const xml = partText(readZip(fs.readFileSync(path.join(xlsx, 'out.xlsx'))), 'xl/worksheets/sheet1.xml')!;
       expect(xml.match(/<row r="4"[^>]*>/)![0]).not.toMatch(/hidden="1"|hidden="true"/);
     }, processTimeout);
@@ -144,17 +151,22 @@ describe.skipIf(!has)('more .xlsx shapes', () => {
   }, processTimeout);
   it('a print area still covers the new rows', async () => {
     const f = book({ rows: [`<row r="2">${n('A2', 1)}${t('B2', 'DSCR?')}</row>`] });
-    const dir = tmp(); execFileSync('unzip', ['-q', f, '-d', dir]);
+    const dir = tmp();
+    execFileSync('unzip', ['-q', f, '-d', dir], { timeout: processTimeout });
     const w = path.join(dir, 'xl/workbook.xml'); fs.writeFileSync(w, fs.readFileSync(w, 'utf8').replace('</sheets>', '</sheets><definedNames><definedName name="_xlnm.Print_Area" localSheetId="0">Log!$A$1:$D$2</definedName></definedNames>'));
-    const g = path.join(tmp(), 'log.xlsx'); execFileSync('zip', ['-q', '-X', '-r', g, '.'], { cwd: dir });
+    const g = path.join(tmp(), 'log.xlsx');
+    execFileSync('zip', ['-q', '-X', '-r', g, '.'], { timeout: processTimeout, cwd: dir });
     const bytes = editXlsx(fs.readFileSync(g), 'Log', add(1, [0, 2], [1, 'EPC?']));
     expect(partText(readZip(bytes), 'xl/workbook.xml')).not.toContain('$A$1:$D$2');
   });
   it('a zip streamed with data descriptors, and an x: prefixed sheet with CRLF, are edited', async () => {
     const f = book({ rows: [`<row r="2">${n('A2', 1)}${t('B2', 'DSCR?')}</row>`] });
-    const dir = tmp(); execFileSync('unzip', ['-q', f, '-d', dir]);
+    const dir = tmp();
+    execFileSync('unzip', ['-q', f, '-d', dir], { timeout: processTimeout });
     const s = path.join(dir, 'xl/worksheets/sheet1.xml'); fs.writeFileSync(s, fs.readFileSync(s, 'utf8').replace(/<(\/?)(worksheet|sheetData|row|c|is|t|tableParts|tablePart)\b/g, '<$1x:$2').replace(`xmlns="${main}"`, `xmlns:x="${main}"`).replace(/\n/g, '\r\n'));
-    const streamed = path.join(tmp(), 'log.xlsx'); fs.writeFileSync(streamed, execFileSync('zip', ['-q', '-r', '-fd', '-', '.'], { cwd: dir }));
+    const streamed = path.join(tmp(), 'log.xlsx');
+    const zip = execFileSync('zip', ['-q', '-r', '-fd', '-', '.'], { timeout: processTimeout, cwd: dir });
+    fs.writeFileSync(streamed, zip);
     const r = await write(streamed, add(1, [0, 2], [1, 'EPC?']));
     expect(r.wrong).toBeNull(); expect(r.xml).toContain('<x:row r="3"');
   }, processTimeout);
