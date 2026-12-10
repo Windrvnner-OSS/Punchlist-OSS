@@ -110,6 +110,23 @@ describe('errorText', () => {
     );
   });
 
+  it('keeps structured reply and stack data in a root driver record', () => {
+    const error = {
+      code: 'EIO',
+      reply: { status: 503, message: 'upstream refused request' },
+      stack: ['driver', 'transport'],
+    };
+    expect(errorText(error)).toBe(
+      '{"code":"EIO","reply":{"status":503,"message":"upstream refused request"},"stack":["driver","transport"]}',
+    );
+  });
+
+  it('omits the stack string of a root Error', () => {
+    const error = new Error('transport failed');
+    expect(typeof error.stack).toBe('string');
+    expect(errorText(error)).toBe('transport failed');
+  });
+
   it('keeps nested driver data whose reply and stack fields are not error metadata', () => {
     const details = { reply: { status: 503 }, stack: ['driver', 'transport'] };
     expect(errorText({ code: 'EIO', details })).toBe(

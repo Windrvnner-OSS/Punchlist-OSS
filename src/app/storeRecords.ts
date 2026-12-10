@@ -58,7 +58,9 @@ export function conflictOf(
   if (!versions || versions.length < 2 || !(CLASH_KINDS as readonly string[]).includes(kind)) return null;
   const schema = schemaOfKind(kind)!;
   const read = versions.map(({ data: raw, ...metadata }) => {
-    const data = versionRead(schema, rev, { ...metadata, data: raw }).data as RecordConflict['versions'][number]['data'];
+    const data = versionRead(schema, rev, {
+      ...metadata, data: raw,
+    }).data as RecordConflict['versions'][number]['data'];
     return { ...metadata, data, raw };
   });
   const first = firstReadableVersionData(read) as { dealId?: string } | null;
