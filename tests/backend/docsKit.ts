@@ -5,7 +5,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterAll, expect } from 'vitest';
 import type { Sheet } from '../../src/domain/sheets';
-import { nodeDocuments, docIdFor, hashBytes } from '../../src/backend/documents';
+import { nodeDocuments, docIdFor } from '../../src/backend/documents';
+import { sha256 } from '../../src/domain/sha256';
 import type { Converter } from '../../src/backend/convert';
 import type { Folder } from '../../src/backend/logRepository';
 import { nodeFolder } from '../../src/backend/nodeFolder';
@@ -30,7 +31,7 @@ export const put = (root: string, rel: string, data: string | Uint8Array) => {
   return file;
 };
 export const bytesOf = (x: string | Uint8Array) => (typeof x === 'string' ? new TextEncoder().encode(x) : x);
-export const idOf = (x: string | Uint8Array) => docIdFor(hashBytes(bytesOf(x)));
+export const idOf = (x: string | Uint8Array) => docIdFor(sha256(bytesOf(x)));
 let ticks = 0;
 export const clock = () => new Date(Date.UTC(2026, 10, 10, 9, 0, 0, ticks++)).toISOString();
 /** the clock moves on this many days, as if no PC had run meanwhile */
@@ -152,6 +153,11 @@ export const val = <T,>(r: { ok: boolean; value?: T }) => {
   expect(r.ok).toBe(true);
   return r.value as T;
 };
+export async function indexAll(office: ReturnType<typeof pc>, vdr: string, deal = 'd1') {
+  val(await office.docs.index(deal, [folder(vdr)]));
+  await office.docs.settled(deal);
+  return val(await office.docs.poll(deal));
+}
 /** the shared log of the PC called office, holding only these lines */
 export const keepLines = (root: string, lines: object[], dealId = 'd1') => {
   fs.mkdirSync(path.join(root, 'shared'), { recursive: true });

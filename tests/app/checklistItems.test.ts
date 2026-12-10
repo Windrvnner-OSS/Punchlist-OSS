@@ -553,7 +553,6 @@ describe('each list of the firm’s is a record of its own', () => {
     expect((await A.store.dispatch(EditDeal, { dealId: d, sector: 'Solar', swap: true })).ok).toBe(true);
     expect(itemsOf(A, d).map((i) => [i.text, i.off])).toEqual([['Augmentation plan', true], ['Battery warranty', true], ['Module warranty', false], ['Round-trip efficiency', true]]);
   });
-
   it('Undo all leaves an identical concurrent list import without naming who imported it', async () => {
     const A = pc('PC A', 'adoe'), B = pc('PC B', 'sroe');
     await A.store.boot(); await syncAll(A, B); await B.store.boot();
@@ -562,7 +561,8 @@ describe('each list of the firm’s is a record of its own', () => {
     await syncAll(A, B);
     expect(Object.keys(A.store.get().conflicts)).toEqual([]);
     const u = await undoChecklistImport(A.store, (a as any).value.opIds);
-    expect(!u.ok && u.error.message).toMatch(/^Not undone: “Import a checklist” .*imported elsewhere\.$/);
+    const refusal = 'Not undone: “Import a checklist” still stands because the same list was also imported elsewhere.';
+    expect(!u.ok && u.error.message).toBe(refusal);
     await syncAll(A, B);
     for (const p of [A, B]) expect(lists(p)).toEqual([['sector', 'Storage', 1]]);
   });

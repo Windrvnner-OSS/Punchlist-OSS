@@ -7,7 +7,8 @@ import { deferChangingFile, deferredFiles } from './settleFiles';
 import { stableHash } from './stableHash';
 import { statKey, type FileStat } from './statKey';
 import { housekeeping, listingPrint, walk, type Listed } from './roomListing';
-import { hashBytes, readIndexedBytes, stageVerifiedBytes } from './verifiedDocumentBytes';
+import { sha256 } from '../domain/sha256';
+import { readIndexedBytes, stageVerifiedBytes } from './verifiedDocumentBytes';
 /**
  * The document service on real folders.
  *
@@ -49,9 +50,9 @@ import { pageTextReader } from './pageText';
 import { openSheet, selectSheetRectangle } from './sheetRead';
 import { documentFileView, retainDocumentPdf } from './documentFile';
 import {
-  CSV_SHEET, parseCsv, sheetPart, windowsPath, type Sheet,
+  CSV_SHEET, sheetPart, windowsPath, type Sheet,
 } from '../domain/sheets';
-import { decodeText } from '../domain/textEncoding';
+import { nextTurn as tick, pacedCsvGrid } from './csvPacing';
 import { topWords } from './words';
 import { countPages, type WordIndex } from './wordIndex';
 import { indexedSheetText } from './indexedSheetText';
@@ -202,7 +203,6 @@ export interface DocumentsOptions {
 /** a day in milliseconds: a PC says it read a folder at most once a day when nothing is new */
 const DAY = 24 * 60 * 60 * 1000;
 const size = (bytes: number) => (!bytes ? '0 KB' : bytes >= 1e9 ? (bytes / 1e9).toFixed(1) + ' GB' : bytes >= 1e6 ? (bytes / 1e6).toFixed(1) + ' MB' : Math.max(1, Math.round(bytes / 1e3)) + ' KB');
-const tick = () => new Promise<void>((r) => setImmediate(r));
 async function previewPdf(name: string, bytes: Uint8Array, convert?: Converter): Promise<Uint8Array> {
   if (!convert) throw new Error('No document converter is available');
   const work = makeStagingFolder(os.tmpdir());
@@ -227,7 +227,6 @@ const shutIn = (dir: string, failed: { dir: string; code: string }[]) => {
   return failed.filter((x) => x.dir !== dir && NO_ENTRY.includes(x.code));
 };
 export { walk, type Listed } from './roomListing';
-export { hashBytes } from './verifiedDocumentBytes';
 export { docIdFor } from '../domain/documentId';
 
 /** A call that threw: the Punchlist folder is full or out of reach, with the text of what was thrown (#1646). */
@@ -784,7 +783,7 @@ export function nodeDocuments(o: DocumentsOptions) {
 
   /** a spreadsheet's sheets: a .csv is text already; any other is read through LibreOffice */
   async function sheetsOf(at: string, asShown = false): Promise<Sheet[]> {
-    if (/\.csv$/i.test(at)) return [{ name: CSV_SHEET, grid: parseCsv(decodeText(fs.readFileSync(at))) }];
+    if (/\.csv$/i.test(at)) return [{ name: CSV_SHEET, grid: await pacedCsvGrid(at) }];
     if (!o.convert?.sheets) throw new Error('no converter');
     return o.convert.sheets(at, asShown);
   }
@@ -1557,7 +1556,7 @@ export function nodeDocuments(o: DocumentsOptions) {
     dealId: string, file: { name: string; bytes: Uint8Array }, options?: { requireReadable?: true },
   ) => {
     const { name, bytes } = file;
-    const hash = hashBytes(bytes);
+    const hash = sha256(bytes);
     const docId = docIdFor(hash);
     // A copy this PC can still find is reused. A missing copy is saved again (#34).
     const { present } = await confirmPresent(dealId, [docId]);
