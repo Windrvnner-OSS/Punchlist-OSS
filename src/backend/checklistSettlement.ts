@@ -4,7 +4,7 @@ import { itemsWithChecklistEvidence, type CandidateCompanions } from './checklis
 import { checklistRefusal } from './checklistRunState';
 import type { DocRecord } from './documents';
 import type { CheckLine, ChecklistItem } from './ai';
-import { isWideOwn, packOwn, weakOne, type Seen } from './ownReads';
+import { isWideOwn, packOwn, weakOne, type LookDocuments, type Seen } from './ownReads';
 
 type SettleReply = (it: ChecklistItem, reply: Seen, last: boolean) => Promise<boolean>;
 type ChecklistSettlementDependencies = {
@@ -149,5 +149,33 @@ export function makeSettleOwn({
       back.push(...await settle(part, docs, last, explicit ? own : undefined, extra));
     }
     return back;
+  };
+}
+
+type ChecklistWork = (
+  todo: ChecklistItem[], recorded?: boolean, from?: Map<string, LookDocuments>,
+) => Promise<void>;
+type ChecklistWorkDependencies = {
+  chooseChecklistEvidence: (it: ChecklistItem, look: LookDocuments | undefined, recorded: boolean,
+    own: Map<string, DocRecord[]>, optional: Map<string, DocRecord[]>) => void;
+  settleOwn: LegacySettleOwn;
+  rejected: Set<string>;
+  search: (items: ChecklistItem[]) => Promise<void>;
+};
+
+/** Search rows without selected evidence and rows that the selected evidence could not settle. */
+export function makeChecklistWork({
+  chooseChecklistEvidence, settleOwn, rejected, search,
+}: ChecklistWorkDependencies): ChecklistWork {
+  return async (todo, recorded = false, from = new Map()) => {
+    const own = new Map<string, DocRecord[]>();
+    const optional = new Map<string, DocRecord[]>();
+    for (const it of todo) chooseChecklistEvidence(it, from.get(it.id), recorded, own, optional);
+    const searching = todo.filter((it) => !own.has(it.id) && !optional.has(it.id));
+    const back = await settleOwn(todo.filter((it) => !optional.has(it.id)), own, false, true,
+      { items: todo, records: optional });
+    back.push(...await settleOwn(itemsWithChecklistEvidence(todo, optional), optional, false, false));
+    for (const it of back) rejected.add(it.id);
+    await search([...searching, ...back]);
   };
 }

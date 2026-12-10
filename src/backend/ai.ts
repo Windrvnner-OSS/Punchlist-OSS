@@ -209,12 +209,12 @@ import {
   carryChecklistSources, checklistSources, checkRows, checklistRejections, checkUnusable,
   checklistCandidateRecords, keepChecklistRecords, rememberChecklistRead, checklistPlans, withChecklistCompanions,
   foldChecklistReplies,
-  type CandidateCompanions, itemsWithChecklistEvidence, checklistReplySettler, mergeChecklist,
+  type CandidateCompanions, checklistReplySettler, mergeChecklist,
   cutRowsRefused, guardChecklistAsk, makeIsolateAwayItems,
 } from './checklistEvidence';
 import {
   makeSettleReply, makePlaceChecklistBatch, makeChecklistKeep,
-  makeRecordAgentGap, makeSettleOwn,
+  makeRecordAgentGap, makeSettleOwn, makeChecklistWork,
 } from './checklistSettlement';
 import { lookResult, lookSame, lookBefore } from './roundsLook';
 import {
@@ -4181,22 +4181,7 @@ export function nodeAi(o: AiOptions) {
         keepChecklistRecords(optional, it, docs, false, false);
       }
     };
-    /**
-     * The full check of some items: those with documents they were settled on start from those; the rest, and those
-     * the settled-on documents leave open, are searched for by the agent. An item with nothing left to read it against
-     * is left unsettled: it is not satisfied and it is not a gap.
-     */
-    const work = async (todo: ChecklistItem[], recorded = false, from = new Map<string, LookDocuments>()) => {
-      const own = new Map<string, DocRecord[]>();
-      const optional = new Map<string, DocRecord[]>();
-      for (const it of todo) chooseChecklistEvidence(it, from.get(it.id), recorded, own, optional);
-      const searching = todo.filter((it) => !own.has(it.id) && !optional.has(it.id));
-      const back = await settleOwn(todo.filter((it) => !optional.has(it.id)), own, false, true,
-        { items: todo, records: optional });
-      back.push(...await settleOwn(itemsWithChecklistEvidence(todo, optional), optional, false, false));
-      for (const it of back) rejected.add(it.id);
-      await search([...searching, ...back]);
-    };
+    const work = makeChecklistWork({ chooseChecklistEvidence, settleOwn, rejected, search });
     /** the result a look is compared with: an ok or a gap, worded as it was, every document it rests on still here */
     const baselineOf = (it: ChecklistItem) => {
       const l = prior.get(it.id);

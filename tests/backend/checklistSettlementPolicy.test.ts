@@ -1,9 +1,10 @@
 // @vitest-environment node
 import { expect, it, vi } from 'vitest';
 import type { BatchResult } from '../../src/backend/agentCheck';
+import { doc } from './reviewKit';
 import type { CheckLine } from '../../src/backend/ai';
 import {
-  makeChecklistKeep, makeRecordAgentGap, makeSettleReply, makePlaceChecklistBatch,
+  makeChecklistKeep, makeRecordAgentGap, makeSettleReply, makePlaceChecklistBatch, makeChecklistWork,
 } from '../../src/backend/checklistSettlement';
 
 const item = { id: 'agreement', text: 'Confirm the signed agreement' };
@@ -109,4 +110,29 @@ it('places weak and gap rows and settles selected rows in their original order',
   ]));
   expect(events).toEqual([weak.id, gap.id, agreement.id, permit.id]);
   expect([...trail.keys()]).toEqual([agreement.id, gap.id, permit.id]);
+});
+
+it('passes optional companion selections into the required lane before its own lane', async () => {
+  const optional = { id: 'permit', text: 'Confirm the issued permit' };
+  const source = doc(1, 'Agreement.pdf');
+  const back = new Set<string>();
+  type SettleOwn = Parameters<typeof makeChecklistWork>[0]['settleOwn'];
+  const settleOwn = vi.fn<SettleOwn>(async (_rows, _own, _last, _, extra) => {
+    if (!extra) return [];
+    expect(extra.records.get(optional.id)).toEqual([source]);
+    extra.records.delete(optional.id);
+    return [item];
+  });
+  const search = vi.fn(async () => {});
+  const work = makeChecklistWork({
+    chooseChecklistEvidence: (row, _look, _recorded, own, candidates) => {
+      (row.id === item.id ? own : candidates).set(row.id, [source]);
+    },
+    settleOwn, rejected: back, search,
+  });
+  await work([item, optional]);
+  expect(settleOwn.mock.calls[0]?.[0]).toEqual([item]);
+  expect(settleOwn.mock.calls[1]?.[0]).toEqual([]);
+  expect(back).toEqual(new Set([item.id]));
+  expect(search).toHaveBeenCalledExactlyOnceWith([item]);
 });

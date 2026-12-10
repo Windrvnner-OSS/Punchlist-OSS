@@ -2,7 +2,7 @@
 import { expect, it } from 'vitest';
 import { items } from './arrivalEvidenceKit';
 import { citedItems, nineSources, seedBaseline } from './ownReadsKit';
-import { deal, itemsIn, Mem, setup, val } from './reviewKit';
+import { deal, itemsIn, Mem, recordsIn, setup, val } from './reviewKit';
 
 it('settles wide owners before packed owners even when the packed row comes first', async () => {
   const [packed, wide] = items;
@@ -17,6 +17,28 @@ it('settles wide owners before packed owners even when the packed row comes firs
     const standardItems = check.calls.filter(({ model }) => model === 'standard')
       .flatMap((call) => itemsIn(call).map(({ tag }) => tag));
     expect(standardItems).toEqual([wide.id, wide.id, packed.id]);
+  } finally {
+    await check.ai.close();
+  }
+});
+
+it('searches unassigned rows in order before rows returned by Standard', async () => {
+  const [back, firstEmpty, secondEmpty] = items;
+  const shared = new Mem();
+  const records = nineSources.slice(0, 1);
+  seedBaseline(shared, [back], () => records);
+  const check = setup((call) => ({
+    items: itemsIn(call).map(({ tag }) => ({ id: tag, result: 'more', need: 'The executed schedule' })),
+  }), { d1: records }, {
+    shared, installId: 'pc', checklist: () => ({ broad: [back, firstEmpty, secondEmpty], product: [], sector: [] }),
+    agent: ({ prompt }) => ({ items: recordsIn(prompt).map(({ tag }) => ({ id: tag, result: 'gap' })) }),
+  });
+  try {
+    await deal(check.repo);
+    val(await check.ai.checkAll({ dealId: 'd1', deep: true }));
+    const searched = check.agentCalls.filter(({ prompt }) => prompt.includes('This is turn 1 of'))
+      .flatMap(({ prompt }) => recordsIn(prompt).map(({ tag }) => tag));
+    expect(searched).toEqual([firstEmpty.id, secondEmpty.id, back.id]);
   } finally {
     await check.ai.close();
   }
