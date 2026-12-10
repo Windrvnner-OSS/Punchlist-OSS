@@ -176,7 +176,7 @@ import {
 } from './checklistRunState';
 import { oversizedNotices, uploadNotices, type SourceLossLedger } from './checklistLosses';
 import {
-  checklistDispatchSnapshot, checklistReplyNotices, dispatchChecklistRows, type ChecklistDispatchSnapshot,
+  checklistDispatchSnapshot, checklistReplyLoss, dispatchChecklistRows, type ChecklistDispatchSnapshot,
 } from './checklistDispatch';
 import { createListedSend } from './listedSend';
 import type {
@@ -2691,15 +2691,16 @@ export function nodeAi(o: AiOptions) {
         const shown = checklistSources(dispatched, [...carriedAtDispatch.values()].flat());
         const surviveFrom = replyPolicy.recordReplyLossNotices ? [...shown, ...snapshot.prerequisites] : shown;
         const survived = await survivingChecklistSources(surviveFrom, preparation);
-        checklistReplyNotices(
+        const withheld = checklistReplyLoss(
           { items, planned, carried: carriedAtDispatch, preparation, ledger }, snapshot, survived, replyPolicy);
         const current = dispatched.filter((doc) => survived.includes(doc));
-        const blocked = heldChecklistSources(
-          items, [...using], current, preparation, replyPolicy.onReplyLoss === 'legacy-group');
+        const keepPartial = replyPolicy.onReplyLoss === 'withhold' && shown.some((doc) => survived.includes(doc));
+        const blocked = keepPartial ? undefined
+          : heldChecklistSources(items, [...using], current, preparation, replyPolicy.onReplyLoss === 'legacy-group');
         if (blocked) return blocked;
         const sourcesFor = (id: string) =>
           checklistSources(current, (carriedAtDispatch.get(id) ?? []).filter((doc) => survived.includes(doc)));
-        return checkRowsAgainstSources(items, current, sourcesFor, how);
+        return checkRowsAgainstSources(items, current, sourcesFor, how, withheld);
       },
     });
   }
@@ -2716,11 +2717,12 @@ export function nodeAi(o: AiOptions) {
     { model, quick, scope, fix, unusable, reply, cut, cutText, error }:
       Pick<CheckHow, 'model' | 'quick' | 'scope' | 'fix'> & { unusable: ReturnType<typeof checkUnusable> }
       & Awaited<ReturnType<typeof askChecklistRows>>,
+    withheld?: Map<string, Seen>,
   ): Promise<Checked> {
-    const out: NonNullable<Checked> = Object.assign(new Map<string, Seen>(), {
+    const out: NonNullable<Checked> = Object.assign(withheld ?? new Map<string, Seen>(), {
       sent, docs: sent.map(({ rec }) => rec.docId),
     });
-    if (cut && !reply) return Object.assign(out, { cut: items });
+    if (cut && !reply) return finishChecklistRows(out, items, true);
     const rows = checklistReplyRows(reply, cut);
     if (!rows) return checklistRejections(out, items, unusable.rejectedItems(error));
     if (cut && cutRowsRefused(unusable, rows, cutText, (text, said) =>
@@ -4186,13 +4188,18 @@ export function nodeAi(o: AiOptions) {
       return ids.filter((id) => checkPairs.get(id) || all.get(id)?.folder === ATTACHED);
     };
     const widePlacePolicy: ChecklistReadPolicy = optionalChecklistRead;
+    const requiredPlaceIds = new Map<string, ReadonlySet<string>>();
     const place = makePlaceChecklistBatch({
       keep,
       trail: trailOf,
       gap: recordAgentGap,
-      select: (it, ids) => requiredCheckIds(ids).length || named.get(it.id)?.length
-        ? ownEvidence(it, ids) : candidates(ids, it),
-      settle: (items, selected) => settleOwn(items, selected, true, narrowChecklistPlace, undefined, widePlacePolicy),
+      select: (it, ids) => {
+        const required = new Set([...requiredCheckIds(ids), ...(named.get(it.id) ?? [])]);
+        requiredPlaceIds.set(it.id, required);
+        return required.size ? ownEvidence(it, ids) : candidates(ids, it);
+      },
+      settle: (items, selected) =>
+        settleOwn(items, selected, true, narrowChecklistPlace(requiredPlaceIds), undefined, widePlacePolicy),
     });
     /**
      * items with no documents to start from, put to the agent a few at a time: runs go together, up to

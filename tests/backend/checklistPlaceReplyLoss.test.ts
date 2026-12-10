@@ -5,30 +5,54 @@ import { withEvidenceDocs } from './evidenceDocsKit';
 import { agentReads, checkLines, deal, doc, itemsIn, Mem, sentNames, setup, val } from './reviewKit';
 import { quotedPlace } from './ownReadsKit';
 
-it.each(['attachment', 'optional'])('keeps surviving Standard support after in-flight %s loss', async (kind) => {
-  const survivor = doc(1, 'Agreement.pdf');
-  const departing = doc(2, 'Amendment.pdf', { folder: kind === 'attachment' ? ATTACHED : 'vdr' });
-  const records = [survivor, departing];
-  const item = { id: 'terms', text: 'Confirm the agreement terms' };
-  const shared = new Mem();
-  const reason = 'Amendment.pdf: The pages could not be read.';
-  let lost = false;
-  const docs = withEvidenceDocs({
+const cases = ['attachment', 'optional', 'empty'] as const;
+
+function expectPlacement(shared: Mem, kind: typeof cases[number], itemId: string, survivorId: string, reason: string) {
+  const line = checkLines(shared).filter(({ item }) => item === itemId).at(-1);
+  if (kind !== 'optional') {
+    expect(line?.result).toBe('unsettled');
+    expect(line?.where).toBeUndefined();
+  } else {
+    expect(line).toMatchObject({ result: 'ok', docs: [survivorId], where: [{ docId: survivorId }] });
+    expect(line?.where).toHaveLength(1);
+  }
+  expect((line?.why ?? '').split(reason)).toHaveLength(2);
+}
+
+function departingRoom(records: ReturnType<typeof doc>[], departingId: string, lost: () => boolean, reason: string) {
+  return withEvidenceDocs({
     records: () => records,
     attachedRoom: () => 'Attachments',
     wanted: async (_dealId: string, ids: string[]) => records.filter(({ docId }) => ids.includes(docId))
       .map(({ name, docId }) => ({ docId, name, read: () => new TextEncoder().encode(name) })),
     confirmPresent: async (_dealId: string, ids: readonly string[]) => {
-      const missing = lost && ids.includes(departing.docId) ? [{ docId: departing.docId, reason }] : [];
+      const missing = lost() && ids.includes(departingId) ? [{ docId: departingId, reason }] : [];
       return { present: ids.filter((id) => !missing.some(({ docId }) => docId === id)), missing };
     },
   });
+}
+
+it.each(cases)('settles Standard according to in-flight %s dependency', async (kind) => {
+  const survivor = doc(1, 'Agreement.pdf');
+  const departing = doc(2, 'Amendment.pdf', { folder: kind === 'attachment' ? ATTACHED : 'vdr' });
+  const records = kind === 'empty' ? [departing] : [survivor, departing];
+  const item = { id: 'terms', text: 'Confirm the agreement terms' };
+  const asks: string[][] = [];
+  const shared = new Mem();
+  const reason = 'Amendment.pdf: The pages could not be read.';
+  let lost = false;
+  const docs = departingRoom(records, departing.docId, () => lost, reason);
   const usual = agentReads({ d1: records });
   const check = setup((call) => {
     const rows = itemsIn(call);
     if (!rows.length) return '{}';
     expect(call.model).toBe('standard');
-    expect(sentNames(call)).toEqual(['Agreement.pdf', 'Amendment.pdf']);
+    if (!lost) expect(sentNames(call)).toEqual(records.map(({ name }) => name));
+    asks.push(rows.map(({ tag }) => tag));
+    if (kind === 'empty') {
+      lost = true;
+      return { items: rows.map(({ tag }) => ({ id: tag, result: 'more', need: 'Signed agreement' })) };
+    }
     lost = true;
     return { items: rows.map(({ tag }) => ({ id: tag, result: 'ok', where: [quotedPlace(survivor.docId)] })) };
   }, { d1: records }, {
@@ -44,13 +68,8 @@ it.each(['attachment', 'optional'])('keeps surviving Standard support after in-f
     await deal(check.repo);
     val(await check.ai.checkAll({ dealId: 'd1', deep: true }));
     expect(check.agentCalls.length).toBeGreaterThan(0);
-    expect(check.calls.filter((call) => itemsIn(call).length)).toHaveLength(1);
-    const line = checkLines(shared).filter(({ item: id }) => id === item.id).at(-1);
-    expect(line).toMatchObject({
-      result: 'ok', docs: [survivor.docId], where: [{ docId: survivor.docId }],
-    });
-    expect(line?.where).toHaveLength(1);
-    expect((line?.why ?? '').split(reason)).toHaveLength(2);
+    expect(asks).toEqual([[item.id]]);
+    expectPlacement(shared, kind, item.id, survivor.docId, reason);
   } finally {
     await check.ai.close();
   }

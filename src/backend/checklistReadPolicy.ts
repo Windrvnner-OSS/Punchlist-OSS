@@ -2,10 +2,13 @@ import type { DocRecord } from './documents';
 
 export type ChosenRecords = ReadonlyMap<string, readonly DocRecord[]>;
 
+export type PlannedIds = ReadonlyMap<string, ReadonlySet<string>>;
+
 export type ChecklistAttemptPolicy = {
   holdBeforeAsk: boolean;
   recordReplyLossNotices?: true;
-  onReplyLoss: 'legacy-group' | 'legacy-empty';
+  onReplyLoss: 'legacy-group' | 'legacy-empty' | 'withhold';
+  requiredPlaceIds?: PlannedIds;
 };
 export type ChecklistReadPolicy = {
   attempt: ChecklistAttemptPolicy;
@@ -20,7 +23,7 @@ export const optionalChecklistRead: ChecklistReadPolicy = {
   attempt: { holdBeforeAsk: false, onReplyLoss: 'legacy-empty' }, continueChosen: false, requireComplete: false,
 };
 
-export const narrowChecklistPlace: ChecklistReadPolicy = {
+export const narrowChecklistPlace = (requiredPlaceIds: PlannedIds): ChecklistReadPolicy => ({
   ...optionalChecklistRead,
-  attempt: { ...optionalChecklistRead.attempt, recordReplyLossNotices: true },
-};
+  attempt: { holdBeforeAsk: false, onReplyLoss: 'withhold', recordReplyLossNotices: true, requiredPlaceIds },
+});

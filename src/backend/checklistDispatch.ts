@@ -1,7 +1,7 @@
 import { expected } from '../domain/errors';
 import type { ChecklistItem } from './ai';
 import type { Sent } from './agentKit';
-import type { ChecklistAttemptPolicy } from './checklistReadPolicy';
+import type { ChecklistAttemptPolicy, PlannedIds } from './checklistReadPolicy';
 import type { Checked, Seen } from './ownReads';
 import { linkComparisonUploadLoss, recordLiveLoss, uploadNotice, type SourceLossLedger } from './checklistLosses';
 import { keyOf, preparedPresent, SOURCE_GONE, sourceKey, type Preparation, type SourceRef } from './presentSources';
@@ -59,15 +59,55 @@ export function recordChecklistReplyNotices(
   }
 }
 
-export function checklistReplyNotices(
+type ReplyLossProjection = {
+  lost: ReadonlySet<string>;
+  affected: ReadonlyMap<string, ReadonlySet<string>>;
+};
+
+function lostDispatchedKeys(dispatched: ReadonlySet<string>, surviving: ReadonlySet<string>) {
+  return new Set([...dispatched].filter((key) => !surviving.has(key)));
+}
+
+/** #417: Losing an optional, uncited source does not invalidate a surviving verdict. */
+export function projectChecklistReplyLoss(
+  dispatched: ReadonlySet<string>, surviving: ReadonlySet<string>, rowKeys: PlannedIds,
+): ReplyLossProjection {
+  const lost = lostDispatchedKeys(dispatched, surviving);
+  const affected = new Map<string, ReadonlySet<string>>();
+  for (const [id, keys] of rowKeys) {
+    const missing = new Set([...keys].filter((key) => lost.has(key)));
+    if (missing.size) affected.set(id, missing);
+  }
+  return { lost, affected };
+}
+
+export function checklistReplyLoss(
   input: ChecklistChoices & { ledger: SourceLossLedger }, snapshot: ChecklistDispatchSnapshot,
   surviving: readonly SourceRef[], attempt: ChecklistAttemptPolicy,
-): void {
-  if (!attempt.recordReplyLossNotices) return;
+): Map<string, Seen> | undefined {
+  if (!attempt.recordReplyLossNotices && attempt.onReplyLoss !== 'withhold') return;
   const live = new Set(surviving.map(keyOf));
-  const lost = new Set([...snapshot.dispatchedKeys].filter((key) => !live.has(key)));
-  const selected = new Set([...checklistChoices(input).values()].flatMap((keys) => [...keys]));
-  recordChecklistReplyNotices(input.ledger, lost, input.preparation.missing, selected);
+  const reasons = input.preparation.missing;
+  const projection = attempt.onReplyLoss === 'withhold'
+    ? projectChecklistReplyLoss(snapshot.dispatchedKeys, live,
+      checklistChoices({ ...input, planned: attempt.requiredPlaceIds ?? new Map() }))
+    : undefined;
+  if (attempt.recordReplyLossNotices) {
+    const lost = projection?.lost ?? lostDispatchedKeys(snapshot.dispatchedKeys, live);
+    const selected = new Set([...checklistChoices(input).values()].flatMap((keys) => [...keys]));
+    recordChecklistReplyNotices(input.ledger, lost, reasons, selected);
+  }
+  return projection && withheldChecklistRows(projection, reasons);
+}
+
+/** #417: Seed affected verdicts before validation, so they cannot be accepted or replayed as cut. */
+function withheldChecklistRows(projection: ReplyLossProjection, reasons: ReadonlyMap<string, string>) {
+  const held = new Map<string, Seen>();
+  for (const [id, keys] of projection.affected) {
+    const reason = [...new Set([...keys].map((key) => reasons.get(key)))].filter(Boolean).join(' ');
+    held.set(id, { kind: 'weak', away: true, why: reason, reason });
+  }
+  return held;
 }
 
 export type DispatchChecklistInput = {
