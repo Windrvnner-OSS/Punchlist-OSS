@@ -34,7 +34,8 @@ import { noted } from '../ports/errorNotes';
 import { classify, ModelError } from './modelError';
 import { cutOff, limitsOf } from './limits';
 import {
-  busy, credentialRefused, permissionDenied, readJsonBody, refusedCredential, REQUEST_RETRY_FIRST_MS, requestAborted,
+  busy, credentialRefused, permissionDenied, readDiagnosticText, readJsonBody, refusedCredential,
+  REQUEST_RETRY_FIRST_MS, requestAborted,
   RETRY_AFTER_MAX_MS, retryAfterMs, retryDelayMs, retryDroppedRequest, retrying, shouldRetry,
   unreachableError, unreadBody,
 } from './requestRetry';
@@ -378,23 +379,21 @@ async function failure(r: Response, signal: AbortSignal, token: string): Promise
   const { status } = r;
   const isBusy = busy(status);
   const denied = permissionDenied(status);
-  let raw = '';
-  try {
-    raw = await r.text();
-  } catch (error) {
+  const canRetry = status !== 400 && status !== 413 && shouldRetry(status, r.headers);
+  const raw = await readDiagnosticText(r, signal, (error) => {
     // A busy status or permission refusal is already known even when its error body times out (#1886).
-    if (!isBusy && !denied && (signal.aborted || requestAborted(error))) {
+    if (!isBusy && !denied && !canRetry && (signal.aborted || requestAborted(error))) {
       throw cutIfStopped(unreachable(error), signal);
     }
     // The body could not be read: the status says what it can, and the error says why the rest is missing.
-    raw = unreadBody(error);
-  }
+    return unreadBody(error);
+  });
   const b = northBody(raw);
   const code = b.error_code ?? r.headers.get('x-north-error-code') ?? '';
   const after = retryDelayMs(r.headers) ?? retryAfterMs(b.details?.retry_after_seconds);
   const directive = r.headers.get('x-should-retry');
   const retryable = !denied && directive !== 'false' && (
-    isBusy || b.is_retryable === true || (status !== 400 && status !== 413 && shouldRetry(status, r.headers))
+    isBusy || b.is_retryable === true || canRetry
   );
   // a service may echo the request back: the credential it carried is removed
   const said = withoutSecrets(`${b.message ?? (raw.trim() || r.statusText)}`, [token]);

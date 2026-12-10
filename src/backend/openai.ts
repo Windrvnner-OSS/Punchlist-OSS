@@ -33,7 +33,8 @@ import { chained, withoutSecrets } from '../domain/errors';
 import { classify, errorEnvelope, ModelError } from './modelError';
 import { cutOff as cutOffError, limitsOf } from './limits';
 import {
-  busy, credentialRefused, dropBody, readJsonBody, readTextKeepingDenial, refusedCredential, REQUEST_RETRY_FIRST_MS,
+  busy, credentialRefused, dropBody, readDiagnosticText, readJsonBody, readTextKeepingDenial, refusedCredential,
+  REQUEST_RETRY_FIRST_MS,
   retryDelayMs, retrying, shouldRetry, unreadBody,
   retryDroppedRequest, unreachableError,
 } from './requestRetry';
@@ -95,6 +96,16 @@ function canRetryConnection(
   // Headers confirm that a file creation or remote conversation turn reached the server.
   if (reply && !inference && method !== 'GET' && method !== 'DELETE') return false;
   return retryDroppedRequest(error, method, inference);
+}
+
+function readOpenAiText(
+  response: Response, signal: AbortSignal, mayRetry: boolean, vetoed: boolean,
+): Promise<string> {
+  if (mayRetry) return readDiagnosticText(response, signal);
+  return readTextKeepingDenial(response).catch((error: unknown) => {
+    if (response.ok || !vetoed) throw error;
+    return unreadBody(error);
+  });
 }
 
 export function openAiService(o: OpenAiOptions): ModelService {
@@ -169,10 +180,7 @@ export function openAiService(o: OpenAiOptions): ModelService {
     const vetoed = response.headers.get('x-should-retry') === 'false';
     const skip = skipBody?.(status) && (ok || (!mayRetry && status !== 402 && status !== 429));
     if (skip) dropBody(response);
-    const text = skip ? '' : await readTextKeepingDenial(response).catch((error: unknown) => {
-      if (ok || (!mayRetry && !vetoed)) throw error;
-      return unreadBody(error);
-    });
+    const text = skip ? '' : await readOpenAiText(response, signal, mayRetry, vetoed);
     if (ok) return { kind: 'reply', reply: { ok, status, text } };
     const clean = withoutSecrets(text, [token]);
     const err = errorEnvelope(clean);
