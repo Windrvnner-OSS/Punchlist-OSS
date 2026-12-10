@@ -169,6 +169,12 @@ export function checklistSelectionNotices(
   });
 }
 
+/** #417: Keep the existing hold reason for callers that still require the original selection. */
+export function checklistSelectionHold(held: string[], departed: string[], hasRecords: boolean): string | undefined {
+  if (held.length) return held.join(' ');
+  if (!hasRecords && departed.length) return departed.join(' ');
+}
+
 type ChecklistRead = {
   items: Item[];
   seen: NonNullable<Checked>;

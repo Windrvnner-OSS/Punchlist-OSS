@@ -6,6 +6,7 @@ import type { BatchResult } from './agentCheck';
 import { itemsWithChecklistEvidence, poolNarrowChecklistWork, type CandidateCompanions } from './checklistEvidence';
 import { checklistRefusal } from './checklistRunState';
 import type { DocRecord } from './documents';
+import type { UnresolvedEvidence } from './evidenceSelection';
 import type { CheckLine, ChecklistItem } from './ai';
 import { isWideOwn, packOwn, weakOne, type LookDocuments, type Seen } from './ownReads';
 
@@ -83,6 +84,13 @@ async function writeChecklistReply(
   return false;
 }
 
+/** #417: Recovery waives only the losses already routed, not losses introduced by the replacement. */
+export function holdChecklistReplacement(
+  unresolved: readonly UnresolvedEvidence[], routed?: ReadonlySet<string>,
+): boolean {
+  return !routed || unresolved.some(({ kind, docId }) => kind !== 'departed' && !routed.has(docId));
+}
+
 type PlaceChecklistBatch = (
   part: ChecklistItem[], out: Map<string, BatchResult>, recovery?: ChecklistPlacementRecovery,
 ) => Promise<void>;
@@ -91,7 +99,8 @@ type ChecklistPlacementDependencies = {
   unreplaced: (it: ChecklistItem, ids: ReadonlySet<string>, saved?: ReadonlySet<string>) => Promise<void>;
   trail: Map<string, Exclude<BatchResult, { kind: 'weak' }>['trail']>;
   gap: (it: ChecklistItem, reply: Extract<BatchResult, { kind: 'gap' }>) => Promise<void>;
-  select: (it: ChecklistItem, ids: string[], routed?: ReadonlySet<string>) => DocRecord[];
+  select: (it: ChecklistItem, ids: string[], routed?: ReadonlySet<string>)
+    => DocRecord[] | Promise<DocRecord[] | undefined>;
   settle: (items: ChecklistItem[], selected: Map<string, DocRecord[]>, recovery?: ArrivalRecovery)
     => Promise<ChecklistItem[]>;
 };
@@ -109,8 +118,8 @@ async function placeChecklistRow(
     else if (!checklistRefusal()) await deps.keep(it, reply.why);
     return;
   }
-  const docs = deps.select(it, reply.where.map(({ docId }) => docId), ids);
-  if (!ids || docs.length) return docs;
+  const docs = await deps.select(it, reply.where.map(({ docId }) => docId), ids);
+  if (!docs || !ids || docs.length) return docs;
   await deps.unreplaced(it, ids, saved);
 }
 
@@ -208,8 +217,8 @@ export function makeSettleOwn({
     const queue = arrivalQueue(recovery);
     const widePolicy = wideOverride ?? policy;
     const back: ChecklistItem[] = [];
-    // Only the narrow Standard lane carries a recovery queue.
-    const held = (id: string) => !queue && heldOwn.has(id);
+    // Only unmigrated required work consumes the Standard selection holds.
+    const held = (id: string) => policy.attempt.onReplyLoss === 'legacy-group' && heldOwn.has(id);
     for (const it of items.filter(({ id }) => held(id))) {
       await hold(it, heldOwn.get(it.id));
     }

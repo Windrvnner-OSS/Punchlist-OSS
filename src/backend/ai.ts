@@ -213,13 +213,13 @@ import {
 import {
   carryChecklistSources, checklistSources, checklistReplyRows, checklistRejections, checkUnusable,
   checklistCandidateRecords, keepChecklistRecords, rememberChecklistRead, checklistPlans,
-  checklistSelectionNotices, withChecklistCompanions,
+  checklistSelectionHold, checklistSelectionNotices, withChecklistCompanions,
   foldChecklistReplies,
   type CandidateCompanions, checklistReplySettler, mergeChecklist,
   cutRowsRefused, guardChecklistAsk, makeIsolateAwayItems,
 } from './checklistEvidence';
 import {
-  makeSettleReply, makePlaceChecklistBatch, makeChecklistKeep,
+  makeSettleReply, makePlaceChecklistBatch, makeChecklistKeep, holdChecklistReplacement,
   makeRecordAgentGap, makeSettleOwn, makeChecklistWork, checklistFirstPass, snapshotChecklistPlacement,
   type ArrivalRecovery,
 } from './checklistSettlement';
@@ -4114,10 +4114,11 @@ export function nodeAi(o: AiOptions) {
     };
     const named = new Map(round?.pieces.filter(isItem).map((piece) => [itemOf(piece), piece.also ?? []]));
     const heldOwn = new Map<string, string>();
+    const legacyStandardHolds = new Map<string, string>();
     const plan = checklistPlans(dealId, planned, sourceLosses);
     const candidates = (ids: string[], it: ChecklistItem, standard?: true) =>
       plan(it, withClean(dealId, evidence(dealId, [], ids).records), standard ? ids : undefined);
-    const ownEvidence = (it: ChecklistItem, ids: string[], standard?: true, routed?: ReadonlySet<string>) => {
+    const selectOwnEvidence = (it: ChecklistItem, ids: string[], standard?: true) => {
       const required = [...ids, ...(named.get(it.id) ?? [])];
       const selected = selectComparisonEvidence(o.docs, dealId, required, [], checkPairs, Infinity);
       const { held, departed } = checklistSelectionNotices(
@@ -4126,15 +4127,16 @@ export function nodeAi(o: AiOptions) {
         const ids = selected.unresolved.filter(({ kind }) => kind === 'departed').map(({ docId }) => docId);
         departedOwn.set(it.id, { ids: new Set(ids), notice: departed.join(' ') });
       }
-      // #417: Re-enter for routed losses without clearing a hold on a new required source.
-      const routedHold = routed && selected.records.length &&
-        selected.unresolved.every(({ kind, docId }) => kind === 'departed' || routed.has(docId));
-      if (routedHold) heldOwn.delete(it.id);
-      else if (held.length || (departed.length && !selected.records.length)) {
-        heldOwn.set(it.id, (held.length ? held : departed).join(' '));
-      }
-      return plan(it, selected.records,
-        standard ? [...required, ...selected.unresolved.map(({ docId }) => docId)] : undefined);
+      return { required, selected, hold: checklistSelectionHold(held, departed, !!selected.records.length) };
+    };
+    const ownEvidence = (it: ChecklistItem, ids: string[]) => {
+      const { selected, hold } = selectOwnEvidence(it, ids);
+      if (hold) heldOwn.set(it.id, hold);
+      return plan(it, selected.records);
+    };
+    const standardOwn = (it: ChecklistItem, ids: string[]) => {
+      const { required, selected: { records, unresolved }, hold } = selectOwnEvidence(it, ids, true);
+      return { docs: plan(it, records, [...required, ...unresolved.map(({ docId }) => docId)]), hold, unresolved };
     };
     /**
      * The check agent (agentCheck.ts) finds the documents for items that have none recorded: it opens folders, searches
@@ -4151,7 +4153,7 @@ export function nodeAi(o: AiOptions) {
       return Array.from({ length: Math.ceil(items.length / size) }, (_x, k) => items.slice(k * size, (k + 1) * size));
     };
     const settleOwn = makeSettleOwn({
-      heldOwn,
+      heldOwn: legacyStandardHolds,
       hold: (it, why) => note(it, 'unsettled', undefined, { why }),
       width,
       settleReply,
@@ -4192,11 +4194,14 @@ export function nodeAi(o: AiOptions) {
       },
       trail: trailOf,
       gap: recordAgentGap,
-      select: (it, ids, routed) => {
+      select: async (it, ids, routed) => {
         footprint.reset(it.id);
         const required = new Set([...requiredCheckIds(ids), ...(named.get(it.id) ?? [])]);
         requiredPlaceIds.set(it.id, required);
-        return required.size ? ownEvidence(it, ids, true, routed) : candidates(ids, it, true);
+        if (!required.size) return candidates(ids, it, true);
+        const { docs, hold, unresolved } = standardOwn(it, ids);
+        if (!hold || (routed && !docs.length) || !holdChecklistReplacement(unresolved, routed)) return docs;
+        await note(it, 'unsettled', undefined, { why: hold, standardSelection: true });
       },
       settle: (items, selected, recovery) =>
         settleOwn(items, selected, true, narrowChecklistPlace(requiredPlaceIds), undefined, widePlacePolicy, recovery),
@@ -4219,9 +4224,11 @@ export function nodeAi(o: AiOptions) {
         ? baseline : requiredCheckIds(look?.docs ?? []);
       if (hasNamed || required.length) {
         // Read the full look alongside the baseline or arrivals that make this an own read.
-        const docs = ownEvidence(it, [...(hasNamed ? baseline : []), ...required, ...(look?.docs ?? [])], true);
+        const { docs, hold } = standardOwn(it, [...(hasNamed ? baseline : []), ...required, ...(look?.docs ?? [])]);
         requiredPlaceIds.set(it.id, new Set([...required, ...(named.get(it.id) ?? [])]));
-        keepChecklistRecords(own, it, docs, hasNamed, heldOwn.has(it.id));
+        if (hold) legacyStandardHolds.set(it.id, hold);
+        else legacyStandardHolds.delete(it.id);
+        keepChecklistRecords(own, it, docs, hasNamed, !!hold);
       } else {
         const docs = checklistCandidateRecords(look, baseline, recorded, (ids) => candidates(ids, it, true));
         keepChecklistRecords(optional, it, docs, false, false);
@@ -4230,7 +4237,7 @@ export function nodeAi(o: AiOptions) {
     const work = makeChecklistWork({
       narrow: { ...widePlacePolicy, requireComplete: true },
       width,
-      eligible: ({ id }) => heldOwn.has(id) ? namedLossIds(id).size > 0 : !departedOwn.has(id),
+      eligible: ({ id }) => !departedOwn.has(id) || namedLossIds(id).size > 0,
       chooseChecklistEvidence,
       settleOwn,
       rejected,
