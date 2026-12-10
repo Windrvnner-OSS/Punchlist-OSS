@@ -1,11 +1,14 @@
 // ListFindings and GetFinding: a deal's findings, paged and read by id (#1616).
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { GetFinding, ListFindings } from '../../src/app/actions/readFindings';
 import { CATALOG } from '../fixtures/catalogEntries';
 import { CreateDeal } from '../../src/app/commands/deals';
 import { CreateFinding } from '../../src/app/commands/findings';
 import { dealFindings, groupedFindings } from '../../src/app/state';
 import { FINDINGS, largeDeal, make, refusal } from './dealKit';
+import { processTimeout } from '../deadlines';
+
+vi.setConfig({ testTimeout: processTimeout });
 
 const get = (made: ReturnType<typeof make>, deal: string, finding: string) =>
   GetFinding.run(made.store, GetFinding.input.parse({ deal, finding }));

@@ -18,6 +18,7 @@ export const TeamFolder = defineAction({
       const result = await settled(() => place.use(folder));
       if (!result.ok) {
         if (result.error.kind !== 'invalid') return result;
+        // biome-ignore lint/plugin: render-error allowance, area PR 9
         return fail({ ...result.error, message: `${result.error.message} Pass the path of a Punchlist folder.` });
       }
       if (result.value) return ok(result.value);

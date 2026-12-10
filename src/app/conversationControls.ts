@@ -1,7 +1,9 @@
 import { currentRequestSignal } from '../backend/signInToken';
 import { onStop } from '../backend/stopped';
 import { samePerson } from '../domain/names';
-import { fail, notFound, ok, rejected, signedOut, type Result } from '../domain/result';
+import { fail, notFound, ok, rejected, resultError, signedOut, type Result } from '../domain/result';
+import { noted } from '../ports/errorNotes';
+import { settled } from './settled';
 import { stopAnswer } from './chatResearch';
 import { answer } from './conversationAnswer';
 import { selectIn, targetIn, targetKey, type MessageTarget, type ReplySelection } from './conversationMessage';
@@ -134,10 +136,16 @@ function retryUnavailable(store: Store) {
 export function stoppingAnswerOnStop<T>(store: Store, key: string, target: MessageTarget, wait: () => Promise<T>) {
   const signal = currentRequestSignal();
   const stop = () => {
-    if (!stopQueuedTurn(store, key, target, signal?.reason)) void stopConversation(store, key, target);
+    if (!stopQueuedTurn(store, key, target, signal?.reason)) void stopWaitingAnswer(store, key, target);
   };
   const release = onStop(signal, stop);
   return wait().finally(release);
+}
+
+/** #2009: A disconnected caller does not wait for Stop, but a refusal still has a diagnostic owner. */
+async function stopWaitingAnswer(store: Store, key: string, target: MessageTarget) {
+  const result = await settled(() => stopConversation(store, key, target));
+  if (!result.ok) noted(resultError(result.error), 'stopping a disconnected conversation answer');
 }
 
 export async function stopConversation(

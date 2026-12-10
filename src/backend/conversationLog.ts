@@ -1,7 +1,7 @@
 import { isDeepStrictEqual } from 'node:util';
 import { chained, isKind } from '../domain/errors';
 import { samePerson } from '../domain/names';
-import { errorChainText, failedAs, ok, fail, type Result } from '../domain/result';
+import { errorText, failedAs, ok, fail, type Result } from '../domain/result';
 import { decodeSuggested, type SuggestedEntry } from '../domain/suggested';
 import { missingCopiedFact } from '../domain/suggestionPair';
 import type { ConversationStore, KeptMessage } from '../ports';
@@ -74,7 +74,7 @@ class ConversationReplay {
 
   private recordReadFailure(save: SealedSave, error: unknown) {
     const cause = chained(`Replaying conversation save ${save.saveId}`, error);
-    this.readFailures.add(errorChainText(cause));
+    this.readFailures.add(errorText(cause));
     noted(cause, 'reading conversation history');
     this.changed = true;
   }
@@ -251,7 +251,7 @@ function conversationSession(options: ConversationLogOptions) {
       return ok(undefined);
     } catch (error) {
       const cause = chained('This PC’s copy of the conversation could not be written', error);
-      return fail({ kind: 'failed' as const, message: errorChainText(cause),
+      return fail({ kind: 'failed' as const, message: errorText(cause),
         ...(isKind(cause, 'ENOSPC') ? { reason: 'diskFull' as const } : {}) });
     }
   };

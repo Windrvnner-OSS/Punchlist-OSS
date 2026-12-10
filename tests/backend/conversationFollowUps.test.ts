@@ -251,7 +251,7 @@ it('holds a reserved follow-up with the exact shared claim read-back denial', as
     await writer.dispatchFollowUp!(id, 'taken', run, ready).catch((error) => expect(error).toBeInstanceOf(Error));
     expect(run).not.toHaveBeenCalled();
     expect(writer.followUpStatus!(id, 'taken')).toEqual({
-      kind: 'held', cause: expect.stringContaining('Example provider (example-model): Exact shared read denial'),
+      kind: 'held', cause: expect.stringMatching(/^Example provider \(example-model\): .*: Exact shared read denial$/),
     });
   } finally {
     writer.close();

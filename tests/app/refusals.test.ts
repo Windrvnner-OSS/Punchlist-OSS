@@ -89,6 +89,7 @@ const CANNOT_REFUSE = ['ListDeals', 'AppStatus', 'ListAvailableDeals', 'SearchAl
 
 const MISSING = { kind: 'notFound' } as const;
 const NOT_OFFERED = { kind: 'rejected' } as const;
+const NOT_IN_PREVIEW_REFUSAL = { kind: 'rejected', reason: 'notInPreview' } as const;
 /** a document service that cannot list the data room */
 const NO_LIST = { list: undefined };
 const NO_RANK = { rankDocuments: undefined };
@@ -330,7 +331,7 @@ const rows = (): Row[] => {
         layer: 'broad', reading: { source: { kind: 'paste', text: 'Audited accounts' }, reads: [{ n: 1, k: 'item' }] },
         bringIn: [1], askSame: true, askReword: true,
       }))),
-    onDeal(ApplyChecklistImport, 'a position the preview did not return', NOT_OFFERED, async ({ made }) => {
+    onDeal(ApplyChecklistImport, 'a position the preview did not return', NOT_IN_PREVIEW_REFUSAL, async ({ made }) => {
       const refused = refusal(await ApplyChecklistImport.run(made.store, {
         layer: 'broad', items: [{ text: 'Audited accounts' }], file: '', remove: [3], revisions: REVIEWED,
       }));

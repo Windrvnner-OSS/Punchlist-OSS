@@ -28,6 +28,7 @@ import { LocalChanges } from './localChanges';
 import { Journal } from './operationJournal';
 import { CHANGED, full, NEWER } from './repositoryFailures';
 import { loadedSingleHead, recordChangeForWrite } from './logRepositoryRecords';
+import { checkedCitationWrites } from './citationWrites';
 import { recoveredWriteClashes } from './recoveredWrite';
 import {
   changedOnto, recoveredDeal, recoveredId, recoveredIds, remap, removedFields, type Had,
@@ -1170,8 +1171,11 @@ export class LogRepository implements Repository {
     // Work that arrived after a peer deleted the deal belongs in this PC's recovered copy.
     const copied = this.toCopy(tx, writes, deletes);
     if (!copied.ok) return copied;
-    const refused = this.changedCommit(copied.value);
-    return refused ? fail(refused) : copied;
+    const checked = checkedCitationWrites(copied.value.writes);
+    if (!checked.ok) return checked;
+    const prepared = { ...copied.value, writes: checked.value };
+    const refused = this.changedCommit(prepared);
+    return refused ? fail(refused) : ok(prepared);
   }
 
   private changedCommit({ writes, deletes, tx, asHad }: PreparedChange): Failure | undefined {
@@ -1244,7 +1248,7 @@ export class LogRepository implements Repository {
       });
     }
     return ok({
-      v: 1, schema: lineSchema(recs), pc: this.id, seq, at: this.clock(),
+      v: 1, schema: lineSchema(recs, tx.audit), pc: this.id, seq, at: this.clock(),
       by: tx.by ?? tx.audit?.[0]?.actor ?? this.o.user(), from: this.o.label, recs,
       ...(tx.audit?.length ? { audit: tx.audit } : {}),
       ...(tx.index ? { index: tx.index } : {}),

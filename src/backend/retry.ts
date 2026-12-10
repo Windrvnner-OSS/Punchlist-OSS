@@ -17,6 +17,7 @@
  * Every call gets its retries, however many calls before it failed (#1057).
  */
 import { control, TIMER_MAX } from '../control';
+import { noted } from '../ports/errorNotes';
 import { sleepUnlessStopped } from './sleep';
 
 export interface RetryOptions {
@@ -40,6 +41,12 @@ export function curable(e: unknown): boolean {
   return true;
 }
 
+/** Record only exceptions this loop will retry. The caller gets the terminal error. */
+function recordRetry(error: unknown, last: boolean): void {
+  if (!curable(error) || last) throw error;
+  noted(error, 'retrying a model call');
+}
+
 /**
  * The retry policy. `go` makes one try. `empty` says whether a reply has nothing in it, or nothing its caller can use;
  * after the last try such a reply is returned as it is, for the caller to treat as it always has.
@@ -60,9 +67,8 @@ export function retrier(o: RetryOptions = {}) {
       try {
         const reply = await go();
         if (!(await empty(reply)) || i + 1 >= tries) return reply;
-      } catch (e) {
-        if (!curable(e)) throw e;
-        if (i + 1 >= tries) throw e;
+      } catch (error) {
+        recordRetry(error, i + 1 >= tries);
       }
       // 2, 4, then 8 seconds at most between tries
       await waitFor(doubled(wait, Math.min(i + tried, 2)));

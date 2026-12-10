@@ -18,6 +18,9 @@ import { val } from '../backend/reviewKit';
 import { deferred } from '../fixtures/deferred';
 import { largeDeal, make as makeLarge, QUESTIONS } from './dealKit';
 import { deal, make } from './importKit';
+import { processTimeout } from '../deadlines';
+
+vi.setConfig({ testTimeout: processTimeout });
 
 const answer = (id: string): Message => ({
   id, role: 'ai', state: 'done', text: `Answer ${id}.`, at: '2026-11-01T00:00:01Z',

@@ -4,6 +4,7 @@ import { selectMessage } from './conversationMessage';
  * question it may address, and the card under the answer shows it until a person uses it or puts it away.
  * `answered` is the texts of the conversation's answers, as they leave it (`answerText`).
  */
+import { plainCited } from '../domain/citedValue';
 import { conversationVersion } from '../domain/conversationEvent';
 import { samePerson } from '../domain/names';
 import { resultValue, type Result } from '../domain/result';
@@ -145,7 +146,7 @@ export function suggestionVersion(message: Message, version?: string) {
 
 /** The open questions a card may suggest: those whose response is not already an answer of this conversation. */
 function openToSuggest(s: State, dealId: string, answered: ReadonlySet<string>, answerId?: string) {
-  return dealQuestions(s, dealId).filter((q) => q.status === 'open' && !answered.has(q.response)
+  return dealQuestions(s, dealId).filter((q) => q.status === 'open' && !answered.has(plainCited(q.response))
     && (!answerId || q.answerOrigin !== answerId));
 }
 

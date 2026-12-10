@@ -1,9 +1,13 @@
 // ListQuestions filters, row marks and counts, on a 2,000 question deal (step 3 of the CLI plan).
-import { describe, expect, it } from 'vitest';
+import { chained } from '../../src/domain/errors';
+import { describe, expect, it, vi } from 'vitest';
 import { ListQuestions } from '../../src/app/actions/readQuestions';
 import { ImportQuestions } from '../../src/app/commands/importQuestions';
 import { dealQuestions, qaWorkstreamChoices } from '../../src/app/state';
 import { emptyDeal, make, QUESTIONS } from './dealKit';
+import { processTimeout } from '../deadlines';
+
+vi.setConfig({ testTimeout: processTimeout });
 
 const SENDERS = ['Lender A', 'LENDER B', 'Counsel', 'Lender  A'];
 const WORKSTREAMS = ['Tax', 'Légal', 'Financing', 'Commercial', ''];
@@ -31,7 +35,7 @@ async function deal() {
 
 async function list(made: ReturnType<typeof make>, dealId: string, filter: object = {}, page = 1) {
   const result = await ListQuestions.run(made.store, ListQuestions.input.parse({ deal: dealId, page, ...filter }));
-  if (!result.ok) throw new Error(result.error.message);
+  if (!result.ok) throw chained(result.error.message, result.error);
   return result.value;
 }
 

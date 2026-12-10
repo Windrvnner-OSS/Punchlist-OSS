@@ -1,5 +1,6 @@
 // @vitest-environment node
 // A model-read worksheet lists its omitted lines by the worksheet's own row numbers, and `bringIn` takes those rows.
+import { chained } from '../../src/domain/errors';
 import { describe, expect, it } from 'vitest';
 import { PreviewChecklistImport } from '../../src/app/actions/checklistImport';
 import { ReviewChecklistImport } from '../../src/app/actions/checklistReview';
@@ -40,7 +41,7 @@ const FOUND = ITEMS - (LEFT_POSITIONS.length - 1);
 describe('omitted lines of a model-read worksheet', () => {
   it('are listed by worksheet row, the heading row included, not by position in the read', async () => {
     const result = await review();
-    if (!result.ok) throw new Error(result.error.message);
+    if (!result.ok) throw chained(result.error.message, result.error);
     expect(leftRows).toEqual([HEADER_ROW, 6, 154, 305]);
     expect(result.value.left).toEqual(shown);
     expect(result.value.omissions).toEqual(shown.map((row) => ({ ...row, included: false })));
@@ -49,7 +50,7 @@ describe('omitted lines of a model-read worksheet', () => {
 
   it.each([1, 2])('are brought in by the worksheet row that the review showed (omitted line %i)', async (which) => {
     const result = await review([leftRows[which]]);
-    if (!result.ok) throw new Error(result.error.message);
+    if (!result.ok) throw chained(result.error.message, result.error);
     expect(result.value.review.items).toHaveLength(FOUND + 1);
     expect(result.value.omissions.map(({ line, included }) => [line, included]))
       .toEqual(leftRows.map((line) => [line, line === leftRows[which]]));

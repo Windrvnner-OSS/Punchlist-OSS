@@ -169,7 +169,9 @@ it.each(['throw', 'return'] as const)('keeps both failures when the model uses %
       if (result.ok) return;
       const message = failureText(result.error);
       expect(message).toContain(providerFailure.message);
-      expect(message).toContain(`Save provider (save-model): ${refusal}`);
+      const saveBranch = message.split(' | ').at(-1);
+      expect(saveBranch).toMatch(/^Save provider \(save-model\): /);
+      expect(saveBranch?.endsWith(refusal)).toBe(true);
     } finally {
       await store.quiesce();
       conversations.close();

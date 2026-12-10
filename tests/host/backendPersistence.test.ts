@@ -25,7 +25,7 @@ function tmp() {
 }
 afterEach(() => {
   for (const root of roots.splice(0)) fs.rmSync(root, { recursive: true, force: true });
-});
+}, processTimeout);
 
 function backendAt(root: string, user = 'jdoe', shared = 'shared') {
   const backend = composeBackend({

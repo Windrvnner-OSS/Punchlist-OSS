@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import fs from 'node:fs';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
-import { errorChainText } from '../../src/domain/result';
+import { errorText } from '../../src/domain/result';
 import { placeWithoutReplacing } from '../../src/backend/temporaryFile.mjs';
 import { checkExportPath, writeFileAtPath } from '../../src/backend/exportFile';
 
@@ -190,9 +190,9 @@ test('preserves the link failure and both the copy and cleanup failures', () => 
       cause: link,
       errors: [expect.objectContaining({ cause: copy, errors: [copy, cleanup] }), link],
     });
-    expect(errorChainText(failure)).toContain(link.message);
-    expect(errorChainText(failure)).toContain(copy.message);
-    expect(errorChainText(failure)).toContain(cleanup.message);
+    expect(errorText(failure)).toContain(link.message);
+    expect(errorText(failure)).toContain(copy.message);
+    expect(errorText(failure)).toContain(cleanup.message);
   } finally {
     vi.restoreAllMocks();
   }

@@ -1,6 +1,6 @@
 import { conversationVersion, type ConversationEvent } from '../domain/conversationEvent';
 import { samePerson } from '../domain/names';
-import { errorChainText } from '../domain/result';
+import { errorText } from '../domain/result';
 import type { ConversationFollowUp, ConversationStore, FollowUpStatus } from '../ports/conversations';
 import { noted } from '../ports/errorNotes';
 import { addTakenFollowUp } from './pastedQuestions';
@@ -135,7 +135,7 @@ async function recoverEffect(
     }
   } catch (error) {
     noted(error, `recovering conversation follow-up ${effect}`);
-    failure = errorChainText(error);
+    failure = errorText(error);
   }
   if (!current()) return;
   const status = port.followUpStatus(id, effect);

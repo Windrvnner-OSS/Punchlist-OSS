@@ -1,6 +1,6 @@
 import { chained } from '../domain/errors';
 import { samePerson } from '../domain/names';
-import { errorChainText } from '../domain/result';
+import { errorText } from '../domain/result';
 import { noted } from '../ports/errorNotes';
 import type {
   ConversationDelivery, ConversationFollowUp, FollowUpOutcome, FollowUpStatus,
@@ -56,10 +56,10 @@ export class ConversationDeliveryLog {
       const result = this.adapter.checkNow(id);
       this.localSaves.set(id, result.save);
       if (deliveryConfirmed(result)) this.unsettled.delete(id);
-      else this.unsettled.set(id, { id, by, cause: errorChainText(result.error) });
+      else this.unsettled.set(id, { id, by, cause: errorText(result.error) });
     } catch (error) {
       const cause = chained(`Checking delivery for ${id}`, error);
-      this.unsettled.set(id, { id, by, cause: errorChainText(cause) });
+      this.unsettled.set(id, { id, by, cause: errorText(cause) });
       noted(cause, 'sharing a locally committed conversation');
     }
   }
@@ -86,7 +86,7 @@ export class ConversationDeliveryLog {
 
   private readLocalSaves() {
     return this.pending.list((name, error) => {
-      this.readFailures.add(errorChainText(error));
+      this.readFailures.add(errorText(error));
       noted(error, `opening conversation save ${name}`);
     });
   }
@@ -151,7 +151,7 @@ export class ConversationDeliveryLog {
   status(person: string): ConversationDelivery {
     const pending = [...this.unsettled.values()].filter(({ by }) => samePerson(by, person))
       .map(({ id, cause }) => ({ id, cause }));
-    const shared = this.adapter.readEvidence().map(({ error }) => errorChainText(error));
+    const shared = this.adapter.readEvidence().map(({ error }) => errorText(error));
     const causes = [...new Set([...shared, ...this.readFailures])];
     return {
       pending, incomplete: this.incomplete || causes.length > 0,

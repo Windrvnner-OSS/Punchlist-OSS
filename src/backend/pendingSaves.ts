@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { chained, isKind } from '../domain/errors';
-import { errorChainText } from '../domain/result';
+import { errorText } from '../domain/result';
 import { noted } from '../ports/errorNotes';
 import { PendingEffectAttempts } from './pendingEffectAttempts';
 import type { nodeFolder } from './nodeFolder';
@@ -161,7 +161,7 @@ export class PendingSaves {
         if (exact) return { save: this.requireSameSave(sealed, exact.toString('utf8')), applied: false };
         throw chained('Recovery file is not readable', error);
       } catch (failure) {
-        throw chained(`Recovery already exists for ${sealed.saveId}: ${errorChainText(failure)}`, error);
+        throw chained(`Recovery already exists for ${sealed.saveId}: ${errorText(failure)}`, error);
       }
     }
   }
@@ -199,7 +199,7 @@ export class PendingSaves {
       const changed = current.status !== saved.status || current.target !== saved.target;
       if (status !== 'committed' && changed) return { save: current, applied: false };
       const cause = status === 'committed' ? undefined : error === undefined
-        ? current.cause : errorChainText(error);
+        ? current.cause : errorText(error);
       const next = {
         ...current, shortLength: saved.shortLength, unflushedTargets: saved.unflushedTargets,
         proof: saved.proof, status, target, cause,

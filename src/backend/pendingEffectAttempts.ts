@@ -1,5 +1,5 @@
 import { expected } from '../domain/errors';
-import { errorChainText } from '../domain/result';
+import { errorText } from '../domain/result';
 import { sha256 } from '../domain/sha256';
 import { noted } from '../ports/errorNotes';
 import type { FollowUpStatus } from '../ports/conversations';
@@ -107,5 +107,5 @@ function releaseCause(claim: SealedSave, receipt: Buffer): string {
 export function effectCause(effect: string, error: unknown): string {
   const what = `Conversation follow-up ${effect}`;
   noted(error, what);
-  return errorChainText(error);
+  return errorText(error);
 }

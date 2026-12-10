@@ -5,6 +5,9 @@ import type { SuggestedEntry } from '../../src/domain/suggested';
 import { publishedName, sealSave } from '../../src/backend/sealedSave';
 import { Mem } from './reviewKit';
 import { portfolioQuestions } from '../fixtures/portfolioQuestions';
+import { processTimeout } from '../deadlines';
+
+vi.setConfig({ testTimeout: processTimeout });
 
 const key = 'deal:d1:c1';
 const pair = { answer: 'a1', question: 'q1' };

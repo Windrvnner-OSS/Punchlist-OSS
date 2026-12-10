@@ -69,12 +69,16 @@ describe('a Q&A log with a column headed only "Date"', () => {
   });
 
   it('goes on without the date, keeping the service\'s own error as unread, when the model fails', async () => {
-    const failing: Layout = async () => fail({ kind: 'failed', message: 'provider says: overloaded' });
+    const failing: Layout = async () => fail({
+      kind: 'failed', message: 'Could not place the date', cause: 'provider says: overloaded',
+    });
     const rows = await preview(failing);
     expect(rows).toMatchObject({ ok: true, value: { data: { total: QUESTIONS } } });
     expect((rows as any).value.data.items[0].input).toMatchObject({ received: '', responded: '' });
     const unread = await preview(failing, { list: 'unread' });
-    expect((unread as any).value.data.items).toContain('Column "Date" was not placed: provider says: overloaded');
+    expect((unread as any).value.data.items).toContain(
+      'Column "Date" was not placed: Could not place the date (provider says: overloaded)',
+    );
   });
 
   it('ignores an answer about another table of the sheet', async () => {

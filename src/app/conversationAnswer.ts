@@ -3,7 +3,7 @@ import { withStopSignal } from '../backend/signInToken';
 import { endedByStop, stoppedFailure } from '../backend/stopped';
 import { samePerson } from '../domain/names';
 import {
-  errorChainText, fail, failedWith, ok, resultError, type Failure, type Result,
+  errorText, fail, failedWith, ok, resultError, type Failure, type Result,
 } from '../domain/result';
 import { Ask, modelTier } from './actions/ask';
 import { checkedOffer } from './answerOffer';
@@ -92,7 +92,7 @@ async function settleTurn(
 // Decision: No error is thrown away. Keep the save refusal's kind and render both causes once.
 function combineReplyFailures(answer: Failure, save: Failure) {
   const combined = combineErrors('Answering and saving the conversation reply', resultError(answer), resultError(save));
-  const failure = { ...save, message: errorChainText(combined) };
+  const failure = { ...save, message: errorText(combined) };
   if ('cause' in failure) delete failure.cause;
   return fail(failure);
 }

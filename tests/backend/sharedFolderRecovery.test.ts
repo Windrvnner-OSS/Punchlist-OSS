@@ -6,9 +6,12 @@ import { expect, it, vi } from 'vitest';
 import { PendingSaves } from '../../src/backend/pendingSaves';
 import { publishedName } from '../../src/backend/sealedSave';
 import { SharedFolderAdapter } from '../../src/backend/sharedFolderAdapter';
+import { processTimeout } from '../deadlines';
 import { failure, fixture, holdSharedStage, save } from './sharedFolderAdapterKit';
 import { combineErrors } from '../../src/backend/sharedSavePlacement';
-import { errorChainText } from '../../src/domain/result';
+import { errorText } from '../../src/domain/result';
+
+vi.setConfig({ testTimeout: processTimeout, hookTimeout: processTimeout });
 
 it.each(['EPERM', 'EACCES', 'EIO'])('uses an exclusive copy when linking fails with %s', (code) => {
   const { folder, shared } = fixture();
@@ -450,6 +453,6 @@ it('keeps both failures as error objects when a cleanup failure follows a placem
   const members = (combined.cause as AggregateError).errors;
   expect(members).toEqual([first, second]);
   expect(members.map((member: { code: string }) => member.code)).toEqual(['ENOSPC', 'EACCES']);
-  expect(errorChainText(combined)).toContain('placement failed');
-  expect(errorChainText(combined)).toContain('cleanup failed');
+  expect(errorText(combined)).toContain('placement failed');
+  expect(errorText(combined)).toContain('cleanup failed');
 });

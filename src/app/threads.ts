@@ -1,12 +1,13 @@
-import { ANSWER_ENDINGS } from '../domain/answerEnding';
 /**
  * Merge stored and in-memory conversations. If no conversation port is supplied, keep them in local storage.
  */
+import { ANSWER_ENDINGS } from '../domain/answerEnding';
 import { editLocal } from './localSettings';
 import { z } from 'zod';
 import type { Message } from './state';
 import { Source } from '../domain/model';
-import { FINDING_LINKS, withoutMarkers } from '../domain/cite';
+import { citedFromModel, FINDING_LINKS } from '../domain/cite';
+import { plainCited } from '../domain/citedValue';
 import type { ConversationStore, KeptMessage, LocalStore } from '../ports';
 import { isDeepStrictEqual } from 'node:util';
 import type { ConversationEvent } from '../ports/conversations';
@@ -30,8 +31,10 @@ export async function readConversationParts(port: ConversationStore) {
 
 /** Answer text for a response or question, with finding links as words and citation markers removed. */
 export const withoutFindingLinks = (text: string) => text.replace(FINDING_LINKS, '$1');
-export const answerText = (message: Message) =>
-  withoutMarkers(withoutFindingLinks(message.text), message.sources?.length ?? 0);
+export function answerText(message: Message): string {
+  const text = withoutFindingLinks(message.text);
+  return message.role === 'ai' ? plainCited(citedFromModel(text, message.sources?.length ?? 0)) : text;
+}
 
 /** The texts of a conversation's answers as they leave it, which a suggested question's response may already be. */
 export const answeredTexts = (list: readonly Message[]) =>

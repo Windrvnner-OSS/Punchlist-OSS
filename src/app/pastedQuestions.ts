@@ -4,7 +4,7 @@
  */
 import { ImportQuestions } from './commands/importQuestions';
 import { questionRow } from '../domain/pastedQuestions';
-import { fail, ok, rejected, resultValue, type Failure } from '../domain/result';
+import { fail, failureText, ok, rejected, resultValue, type Failure } from '../domain/result';
 import { settled } from './settled';
 import type { FollowUpOutcome } from '../ports/conversations';
 import type { DispatchOptions, Store } from './store';
@@ -22,8 +22,10 @@ export async function addPasted(
 /** The questions the model took from a paste are added now that its answer is good: one import, one Undo. */
 export async function addTaken(store: Store, dealId: string, texts: string[], messageId: string) {
   const result = await settled(async () => ok(await addPasted(store, dealId, texts, messageId)));
-  if (!result.ok) store.toast(result.error.message, 'warn');
-  else if (!result.value.ok && result.value.error.kind === 'invalid') store.toast(result.value.error.message, 'warn');
+  if (!result.ok) store.toast(failureText(result.error), 'warn');
+  else if (!result.value.ok && result.value.error.kind === 'invalid') {
+    store.toast(failureText(result.value.error), 'warn');
+  }
 }
 
 /** #2128: Only this invocation's queue admission proves the import never reached its write path. */
