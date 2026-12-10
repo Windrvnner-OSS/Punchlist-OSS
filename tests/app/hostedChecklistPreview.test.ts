@@ -35,8 +35,8 @@ async function previewFixture() {
     return peer.dispatch({ ...request, fileGrant: 'staged' }, () => ok(staged));
   };
   const before = store.get();
-  const shared = new Map(saved.shared.files);
-  const local = new Map(saved.local.files);
+  const shared = saved.shared.copy().files;
+  const local = saved.local.copy().files;
   const unchanged = () => {
     expect(store.get()).toBe(before);
     expect(saved.shared.files).toEqual(shared);
