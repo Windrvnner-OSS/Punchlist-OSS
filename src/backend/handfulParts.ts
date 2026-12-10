@@ -1,7 +1,7 @@
 import { chained, expected } from '../domain/errors';
 import type { ChecklistItem } from './ai';
 import { causeOf } from './aiFailure';
-import { splitBatch, type Batch } from './agentBatches';
+import { batchOfUnits, splitBatch, type Batch } from './agentBatches';
 import type { DocRecord } from './documents';
 import { isCutOff, isTooLong } from './limits';
 import { combineOwnLooks, finishHandfuls, markCutItems, weakOne, type Checked, type Seen } from './ownReads';
@@ -21,18 +21,27 @@ export type HandfulCarry = {
   earlier?: ReadonlyMap<string, Seen>;
   explicit: boolean;
   oversized: (batch: Batch, error: Error) => void;
-  excluded: (batch: Batch) => boolean;
-  refusal: (batch: Batch) => Error | undefined;
+  refusal: (records: Batch['recs']) => Error | undefined;
+  failed: Map<string, Error>;
 };
 
-function markFailed(
-  active: ChecklistItem[], items: ChecklistItem[], batch: Batch, error: Error,
-  carry: HandfulCarry, failed: Map<number, Error>,
+/** #417: A refusal belongs to the request, not to the clean draft it was sent with. */
+function markOversized(
+  records: Batch['recs'], error: Error, items: ChecklistItem[], carry: HandfulCarry,
 ) {
-  const requested = batch.recs.at(-1)!.rec.docId;
-  for (const item of active) {
-    if (carry.planned.get(item.id)?.has(requested)) failed.set(items.indexOf(item), error);
+  const requested = records.at(-1)!.rec.docId;
+  for (const { id } of items) {
+    if (carry.planned.get(id)?.has(requested)) carry.failed.set(id, error);
   }
+}
+
+function keepEligibleUnits(batch: Batch, items: ChecklistItem[], carry: HandfulCarry) {
+  const units = batch.units.filter(({ recs }) => {
+    const error = carry.refusal(recs);
+    if (error) markOversized(recs, error, items, carry);
+    return !error;
+  });
+  return units.length === batch.units.length ? batch : units.length ? batchOfUnits(units) : undefined;
 }
 
 /** Read the leading units and their suffix without flattening a comparison. */
@@ -43,10 +52,10 @@ export function readHandfulPart(
     const earlier = new Map(carry.earlier);
     const got = new Map<number, Seen>();
     const cut = new Set<number>();
-    const failed = new Map<number, Error>();
     const queue = [request];
-    for (let batch = queue.shift(); batch; batch = queue.shift()) {
-      if (carry.excluded(batch)) continue;
+    for (let pending = queue.shift(); pending; pending = queue.shift()) {
+      const batch = keepEligibleUnits(pending, items, carry);
+      if (!batch) continue;
       const docs = batch.recs.map(({ rec }) => rec);
       if (docs.length > size.docs && batch.units.length > 1) {
         queue.unshift(...splitBatch(batch));
@@ -56,11 +65,6 @@ export function readHandfulPart(
         || docs.some(({ docId }) => carry.planned.get(id)?.has(docId)
           && (carry.explicit || earlier.get(id)?.kind === 'none'))));
       if (!active.length) continue;
-      const cached = carry.refusal(batch);
-      if (cached) {
-        markFailed(active, items, batch, cached, carry, failed);
-        continue;
-      }
       try {
         const reply = collectHandfulPart(active, await check(active, docs, earlier), remember);
         for (const [index, seen] of reply.got) {
@@ -83,7 +87,7 @@ export function readHandfulPart(
           const provider = (error as { provider?: string }).provider;
           const tagged = Object.assign(chained(`${names}: too long to send`, error), { code: 'doctoolong', provider });
           carry.oversized(batch, tagged);
-          markFailed(active, items, batch, tagged, carry, failed);
+          markOversized(batch.recs, tagged, active, carry);
           continue;
         }
         expected(error, 'toolong');
@@ -91,9 +95,12 @@ export function readHandfulPart(
         size.docs = halves[0].recs.length;
       }
     }
-    if (carry.explicit) for (const [index, error] of failed) {
-      if (!got.has(index) && !cut.has(index)) got.set(index, { ...weakOne, last: true, reason: causeOf(error) });
-    }
+    if (carry.explicit) items.forEach(({ id }, index) => {
+      const error = carry.failed.get(id);
+      if (error && !got.has(index) && !cut.has(index)) {
+        got.set(index, { ...weakOne, last: true, reason: causeOf(error) });
+      }
+    });
     return { got, ...(cut.size ? { cut: [...cut] } : {}) };
   };
 }

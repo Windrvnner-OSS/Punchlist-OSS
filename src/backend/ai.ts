@@ -4032,7 +4032,6 @@ export function nodeAi(o: AiOptions) {
       }
       return isolated;
     };
-    const refusedByModel = new Map<string, Set<string>>();
     /** #417: A shortened explicit request passes its unread remainder to the evidence chain. */
     const askHandfuls = async (
       items: ChecklistItem[], docs: DocRecord[], model: string,
@@ -4041,8 +4040,6 @@ export function nodeAi(o: AiOptions) {
       const { redo, fix = true, quick = false, track = false } = options;
       const r = room.get(model) ?? { items: Infinity, docs: Infinity, stuck: 0 };
       room.set(model, r);
-      const refused = refusedByModel.get(model) ?? new Set<string>();
-      refusedByModel.set(model, refused);
       const replyRoom = { out: quick ? control.limits.glanceReplyTokens : control.limits.checkReplyTokens,
         outLimit: outLimit(model) };
       const sizeOf = (part: ChecklistItem[]) => Math.min(r.items, partSize({
@@ -4062,7 +4059,7 @@ export function nodeAi(o: AiOptions) {
         });
       };
       return readChecklistHandfuls(items, docs, {
-        room: r, clean: checkDrafts, check, remember, sizeOf, explicit: !!options.own, refused, model,
+        room: r, clean: checkDrafts, check, remember, sizeOf, explicit: !!options.own, model,
         dealId, planned, earlier: options.earlier, batch: options.batch,
         isolate: (part) => isolateAwayItems(part, docs, model, options, awayByItem),
         keepRefusal: (error, what = 'check document refused') => keptFailure(what, dealId, error),

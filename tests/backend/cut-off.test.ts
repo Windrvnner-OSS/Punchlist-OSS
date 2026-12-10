@@ -12,7 +12,7 @@ import { classify, isGenericRefusal } from '../../src/backend/modelError';
 import { quotedPage } from './citedReplyKit';
 import { cutOff, tooLong, TOO_LONG_REPLY, CUT_BEFORE_IT, UNREACHED, UNUSABLE_ON_IT } from '../../src/backend/limits';
 
-import { oversizedNotices } from '../../src/backend/checklistLosses';
+import { oversizedNotices, unitRefusals } from '../../src/backend/checklistLosses';
 import { checklistRun } from '../../src/backend/checklistRunState';
 import { readChecklistHandfuls, readOwnGroup, type Seen } from '../../src/backend/ownReads';
 
@@ -26,7 +26,7 @@ it('retains the ordered suffix after splitting a checklist part', async () => {
     clean: new Map([[pair.docId, clean]]),
     planned: new Map([[finished.id, new Set([FA.docId])], [continuing.id, new Set([FA.docId, pair.docId])]]),
     explicit: true,
-    refused: new Set(),
+    model: 'standard',
     check: async (rows, using, earlier?: ReadonlyMap<string, Seen>) => {
       calls.push(using.map(({ name }) => name));
       if (using.length === 3) throw tooLong('input does not fit');
@@ -76,7 +76,7 @@ it('continues a viable suffix after a terminal oversized comparison', async () =
         [finished.id, new Set([FA.docId])], [continuing.id, new Set([FA.docId, pair.docId, TS.docId])],
       ]),
       explicit: true,
-      refused: new Set(),
+      model: 'standard',
       check: async (rows, using, earlier) => {
         calls.push(using.map(({ name }) => name));
         if (using.includes(pair)) throw original;
@@ -103,18 +103,19 @@ it('continues a viable suffix after a terminal oversized comparison', async () =
   })]);
 });
 
-it('does not resend an oversized explicit comparison to the same model', async () => {
+it('scopes terminal refusal to the model and ordered comparison unit', async () => {
   const [item] = items(1);
   const clean = doc(3, 'Agreement.pdf');
   const first = doc(4, 'Agreement blackline.pdf');
+  const second = doc(5, 'Alternative blackline.pdf');
   const losses = new Map();
-  const refused = new Set<string>();
   const calls: string[][] = [];
   const logged: unknown[] = [];
   const tooBig = Object.assign(tooLong('provider limit'), { provider: 'claude', model: 'standard' });
-  const run = (model: string, comparison: typeof first) => readChecklistHandfuls(
+  const generic = classify({ provider: 'claude', status: 403, text: 'Account blocked' });
+  const run = (model: string, comparison: typeof first, named = true) => readChecklistHandfuls(
     [item], [clean, comparison], {
-      model, refused, dealId: 'd1', explicit: true, room: { items: 1, docs: Infinity, stuck: 0 },
+      model, dealId: 'd1', explicit: named, room: { items: 1, docs: Infinity, stuck: 0 },
       clean: new Map([[comparison.docId, clean]]),
       planned: new Map([[item.id, new Set([clean.docId, comparison.docId])]]),
       sizeOf: () => 1,
@@ -124,6 +125,7 @@ it('does not resend an oversized explicit comparison to the same model', async (
       check: async (_rows, using) => {
         calls.push([model, ...using.map(({ name }) => name)]);
         if (model === 'standard' && comparison === first) throw tooBig;
+        if (model === 'generic') throw generic;
         return new Map([[item.id, { kind: 'ok', where: [] }]]);
       },
     },
@@ -131,12 +133,18 @@ it('does not resend an oversized explicit comparison to the same model', async (
   await checklistRun.run({ losses, keep: () => {} }, async () => {
     const initial = await run('standard', first);
     expect(await run('standard', first)).toEqual(initial);
+    expect((await run('standard', second, false)).get(item.id)?.kind).toBe('ok');
     expect((await run('thorough', first)).get(item.id)?.kind).toBe('ok');
+    await run('generic', second);
+    await run('generic', second);
   });
   expect(calls).toEqual([
-    ['standard', clean.name, first.name], ['thorough', clean.name, first.name],
+    ['standard', clean.name, first.name], ['standard', clean.name, second.name], ['thorough', clean.name, first.name],
+    ['generic', clean.name, second.name], ['generic', clean.name, second.name],
   ]);
-  expect(logged).toEqual([expect.objectContaining({ code: 'doctoolong', cause: tooBig })]);
+  expect(logged).toEqual([expect.objectContaining({ code: 'doctoolong', cause: tooBig }), generic, generic]);
+  expect(unitRefusals(losses).has('generic')).toBe(false);
+  expect([...unitRefusals(losses).get('standard')!.values()][0]).toBe(logged[0]);
 });
 
 it.each([
