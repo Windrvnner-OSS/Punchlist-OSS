@@ -74,7 +74,21 @@ it('keeps a comparison\'s provider failure that lands as the caller stops in the
   expect(result).toMatchObject({ ok: true, value: { errors: { same: { message: said } } } });
 });
 
-it('drains a throwing review and records the other throw and returned refusal', async () => {
+it.each([
+  {
+    kind: 'returned refusal',
+    reply: fail({ kind: 'rejected', message: 'Workstream matching refused',
+      cause: 'FixtureProvider fixture-fast-v2: réponse refusée\nsecond line' }),
+  },
+  {
+    kind: 'partial success',
+    reply: ok({
+      matches: [{ at: 0, workstream: 'Other' }],
+      missed: { kind: 'failed' as const, at: [2399],
+        cause: 'FixtureProvider fixture-fast-v2: réponse incomplète\nsecond line' },
+    }),
+  },
+])('drains a throwing review and records the other throw and workstream $kind', async ({ kind, reply }) => {
   const store = await listApp();
   const portfolio = portfolioQuestions();
   const requests = auditScale((index) => portfolio[index]
@@ -90,9 +104,7 @@ it('drains a throwing review and records the other throw and returned refusal', 
     seen(input.items);
     return later.promise;
   };
-  store.services.ai.matchWorkstreams = async () => fail({
-    kind: 'rejected', message: 'Workstream matching refused', cause: 'Fixture model: réponse refusée\nsecond line',
-  });
+  store.services.ai.matchWorkstreams = async () => reply;
   const notes: string[] = [];
   installErrorNotes(({ what, text: note }) => {
     if (what !== 'watching a model call that failed') notes.push(note);
@@ -120,7 +132,9 @@ it('drains a throwing review and records the other throw and returned refusal', 
     });
     expect(notes).toEqual([
       'Rewording failed: Fixture model: texte invalide\nsecond line',
-      'Workstream matching refused: Fixture model: réponse refusée\nsecond line',
+      kind === 'returned refusal'
+        ? 'Workstream matching refused: FixtureProvider fixture-fast-v2: réponse refusée\nsecond line'
+        : 'Some items could not be matched: FixtureProvider fixture-fast-v2: réponse incomplète\nsecond line',
     ]);
   } finally {
     installErrorNotes(undefined);

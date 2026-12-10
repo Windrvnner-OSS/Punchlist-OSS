@@ -184,7 +184,7 @@ function rewordAsked({ askReword, can, rewordReply }: ReviewInput): Asked {
 
 function workstreamAsked({ workstreams, can, workstreamReply }: ReviewInput): Asked {
   if (!workstreams.ask.length || !can.matchWorkstreams) return 'off';
-  if (workstreamReply?.ok) return workstreamReply.value.missed ? 'failed' : 'done';
+  if (workstreamReply?.ok) return reviewMissed(workstreamReply) ? 'failed' : 'done';
   return failedAs(workstreamReply);
 }
 
@@ -199,6 +199,7 @@ function sameAsked({ askSame, can, sameReply }: ReviewInput): Asked {
  */
 function makeReview(input: ReviewInput): { review: Review; checked: Set<number> } {
   const { rewordReply, sameReply, target } = input;
+  const sameMissed = reviewMissed(sameReply);
   const items = withWorkstreams(input.items, input.workstreams, input.workstreamReply);
   const worded = input.askSame
     ? pairsWordedTheSame(items, target.generalTexts)
@@ -223,7 +224,7 @@ function makeReview(input: ReviewInput): { review: Review; checked: Set<number> 
     pairs: [...worded.same, ...worded.inGeneral, ...model],
     noReword: items.flatMap((_, at) => (offered(at) ? [] : [at])),
     asked: { reword: rewordAsked(input), same: sameAsked(input), workstream: workstreamAsked(input) },
-    ...(sameReply?.ok && sameReply.value.missed ? { sameMissed: sameReply.value.missed } : {}),
+    ...(sameMissed ? { sameMissed } : {}),
   };
   return { review, checked };
 }
@@ -282,13 +283,39 @@ async function requestChecklistReview(store: Store, plan: ReviewPlan) {
   }
 }
 
+type ReviewReply = RewordReply | SameMeaningReply | WorkstreamReply | null;
+
+const MISSED_REVIEW = [
+  'Some items could not be reworded', 'Some items could not be compared', 'Some items could not be matched',
+] as const;
+
+function reviewMissed(reply: ReviewReply): Review['sameMissed'] {
+  return reply?.ok && 'missed' in reply.value ? reply.value.missed : undefined;
+}
+
+/** The failure for items no reply answered, with what the service said (Decision: No error is thrown away). */
+function reviewFailure(reply: ReviewReply, message: string): Failure | undefined {
+  if (reply?.ok === false) return reply.error;
+  const missed = reviewMissed(reply);
+  if (missed) return { kind: missed.kind, message, ...(missed.cause ? { cause: missed.cause } : {}) };
+}
+
 /** The thrown failure stays with the caller. Stop cuts are not additional failures (#2009). */
-function otherReviewFailures(outcomes: PromiseSettledResult<Result<unknown> | null>[], primary: unknown) {
+function otherReviewFailures(
+  outcomes: readonly [
+    PromiseSettledResult<RewordReply | null>,
+    PromiseSettledResult<SameMeaningReply | null>,
+    PromiseSettledResult<WorkstreamReply | null>,
+  ],
+  primary: unknown,
+) {
   const first = outcomes.findIndex((outcome) => outcome.status === 'rejected' && Object.is(outcome.reason, primary));
   return outcomes.flatMap((outcome, index) => {
     if (outcome.status === 'rejected') return index === first ? [] : [outcome.reason];
     const reply = outcome.value;
-    return reply && !reply.ok && !cutByStop(reply) ? [resultError(reply.error)] : [];
+    if (reply && cutByStop(reply)) return [];
+    const failure = reviewFailure(reply, MISSED_REVIEW[index]);
+    return failure ? [resultError(failure)] : [];
   });
 }
 
@@ -317,19 +344,15 @@ export async function reviewChecklistPlan(store: Store, plan: ReviewPlan) {
   if (stopped) return stopped;
   const [rewordReply, sameReply, workstreamReply] = replies.value;
   const reviewed = makeReview({ ...plan, ...options, rewordReply, sameReply, workstreamReply });
-  const missed = reviewed.review.sameMissed;
+  const reword = reviewFailure(rewordReply, MISSED_REVIEW[0]);
+  const same = reviewFailure(sameReply, MISSED_REVIEW[1]);
+  const workstream = reviewFailure(workstreamReply, MISSED_REVIEW[2]);
   return ok({ ...reviewed, errors: {
-    ...(rewordReply?.ok === false ? { reword: rewordReply.error } : {}),
-    ...(workstreamReply?.ok === false ? { workstream: workstreamReply.error } : {}),
-    ...(workstreamReply?.ok && workstreamReply.value.missed
-      ? { workstream: missedFailure(workstreamReply.value.missed, 'Some items could not be matched') } : {}),
-    ...(sameReply?.ok === false ? { same: sameReply.error }
-      : missed ? { same: missedFailure(missed, 'Some items could not be compared') } : {}),
+    ...(reword ? { reword } : {}),
+    ...(workstream ? { workstream } : {}),
+    ...(same ? { same } : {}),
   } });
 }
-/** The failure for items no reply answered, with what the service said (Decision: No error is thrown away). */
-const missedFailure = (missed: { kind: 'unreachable' | 'failed'; cause?: string }, message: string): Failure =>
-  ({ kind: missed.kind, message, ...(missed.cause ? { cause: missed.cause } : {}) });
 
 /**
  * The items a review brings in, less the rows removed and with the rewordings taken. A rewording a person took when the
