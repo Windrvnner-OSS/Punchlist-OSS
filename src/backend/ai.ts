@@ -45,7 +45,10 @@ import { personWrote } from '../domain/pastedQuestions';
 import { withoutDraftCredits } from './draftReply';
 import { MODEL_TEXT_MAX, overTarget } from '../domain/importExport';
 import { overlongText } from './overlongText';
-import { reasonedTries, unusableSaid, unusableTextLists } from './retryReason';
+import { reasonedTries, unusableSaid } from './retryReason';
+import {
+  affectedBeforeCut, combinedAffectsLists, cutRowsRefused, samePairsBeforeCut, usableJson,
+} from './aiReplyValidation';
 import { fencedCommand, fenceCodeReason, withFenceCodes } from './fenceCodes';
 import { rewordPrompt } from './rewordPrompt';
 import { verifyFindingPrompt } from './verifyFindingPrompt';
@@ -852,7 +855,7 @@ export function nodeAi(o: AiOptions) {
 
   /** a reply that failed, nothing in it or what its caller cannot use (#1105), is asked again (retry.ts) */
   const complete = async (
-    { kind, split: _split, unusable, first, why, ...input }: Ask, keys: string[] = [],
+    { kind, split: _split, unusable, first, why, ...input }: Ask, keys: string[] = [], replyKind = kind,
   ): Promise<string> => {
     const b = kind === 'describe' ? undefined : budget.getStore();
     // each try is counted in the usage log and against a search's calls, since each is paid for; a search out of calls is not asked again
@@ -882,7 +885,7 @@ export function nodeAi(o: AiOptions) {
       const text = String(r ?? '');
       // one that stops before its end is left to the cut-off handling (`whole`): its last citation may be cut (#1162)
       fence = fenceCodeReason(text);
-      const other = !text.trim() || (!unfinished(text) && await unusableSaid(unusable, text, keys));
+      const other = !text.trim() || (!unfinished(text) && await unusableSaid(unusable, text, keys, { kind: replyKind }));
       const said = fence ? fence + (typeof other === 'string' ? other : '') : other;
       const refused = tries.failed(said, unusable && !fence ? text : undefined);
       // the reason `tries` worked out (such as a length said in numbers) is kept, not only the verdict's yes
@@ -1135,14 +1138,9 @@ export function nodeAi(o: AiOptions) {
       return failure(e, 'The file could not be read');
     }
   }
-  /** a reply read as JSON, or none (`unusable`) when its caller cannot use it once its tries ran out (#1105) */
-  async function usableJson<T>(text: string, keys: string[], unusable?: Unusable) {
-    const said = await unusableSaid(unusable, text, keys);
-    if (said) return { got: null, unusable: said };
-    return { got: json<T>(text, ...keys), unusable: false as const };
-  }
-  const repairJson = ({ model, preparation }: Ask, raw: string, keys: string[], shape?: string) =>
-    complete({ kind: 'fix', model, preparation, system: JSON_ONLY, prompt: jsonRepairPrompt(raw, keys, shape) }, keys);
+  const repairJson = ({ kind, model, preparation }: Ask, raw: string, keys: string[], shape?: string) =>
+    complete({ kind: 'fix', model, preparation, system: JSON_ONLY, prompt: jsonRepairPrompt(raw, keys, shape) },
+      keys, kind);
 
   /** Memo post-fit checks can refuse a parsed reply; keep its original text and the model that actually wrote it. */
   const memoOriginal = Symbol('memo reply as received');
@@ -1183,7 +1181,7 @@ export function nodeAi(o: AiOptions) {
       return '';
     });
     if (why.error) return null;
-    const read = await usableJson<T>(raw, keys, input.unusable);
+    const read = await usableJson<T>(raw, keys, input);
     // an unusable reply was kept by `complete`, try by try; one that is not JSON is kept here, with what repair gave
     if (read.got) return trackMemoReply(input, read.got, raw);
     if (read.unusable) return unread(why, rejectedReply(input.model, undefined, read.unusable));
@@ -1223,7 +1221,7 @@ export function nodeAi(o: AiOptions) {
   async function readRepaired<T>(
     input: Ask, keys: string[], raw: string, fixed: string, why: Why,
   ): Promise<T | null> {
-    const again = await usableJson<T>(fixed, keys, input.unusable);
+    const again = await usableJson<T>(fixed, keys, input);
     if (again.got) {
       keptUnread(input, raw, undefined, 'unreadable reply (repaired)');   // the first reply, though the repair worked
       return trackMemoReply(input, again.got, fixed);
@@ -1287,7 +1285,7 @@ export function nodeAi(o: AiOptions) {
   async function refuseUnusable(
     r: Conversed, input: Pick<Talk, 'unusable' | 'model' | 'kind' | 'conversation'>, keys: string[],
   ) {
-    const said = await unusableSaid(input.unusable, checkedText(r), keys, replyOf(r, keys));
+    const said = await unusableSaid(input.unusable, checkedText(r), keys, { reply: replyOf(r, keys) });
     if (!said) return;
     // a turn inside a kept conversation is not asked again here, so its refusal is kept now; any other was kept
     // try by try in `converse`
@@ -1333,7 +1331,7 @@ export function nodeAi(o: AiOptions) {
     const result = await retried(() => once(tries.prompted(input)), async (r) => {
       const empty = !String(r.text ?? '').trim() && !r.calls?.length;
       const fence = conversationFenceReason(r);
-      const said = fence || empty || await unusableSaid(unusable, checkedText(r), keys, replyOf(r, keys));
+      const said = fence || empty || await unusableSaid(unusable, checkedText(r), keys, { reply: replyOf(r, keys) });
       const refused = tries.failed(said);
       if (refused) {
         const raw = fence ? conversationReply(r) : checkedText(r);
@@ -2695,16 +2693,6 @@ export function nodeAi(o: AiOptions) {
    * Throws when the service fails. With `redo`, send each item back with what was wrong with its first reply.
    * The caller says whether this is the fast model's quick look (#43).
    */
-  /** whether the whole rows before a cut must be refused, as a whole response would be; kept with why (#1162) */
-  function cutRowsRefused(
-    unusable: (text: string) => boolean | string, rows: unknown[], cutText: string | undefined,
-    kind: string, model: string,
-  ): boolean {
-    const prefix = JSON.stringify({ items: rows });
-    const said = unusableTextLists({ items: rows }) || unusable(prefix);
-    if (said) keptRejection('rejected reply (cut off)', kind, model, cutText ?? prefix, said);
-    return !!said;
-  }
   /** Keep complete rows from a cut so the caller can ask for the rest in smaller parts. */
   async function askChecklistRows(asked: Ask, fix: boolean) {
     try {
@@ -2743,7 +2731,7 @@ export function nodeAi(o: AiOptions) {
     if (!reply || !reply.items || typeof reply.items !== 'object') return out;
     const all = checkRows(reply.items);
     const rows = cut ? all.slice(0, -1) : all;                                     // the last item before a cut may itself be cut short
-    if (cut && cutRowsRefused(unusable, rows, cutText, quick ? 'glance' : 'check', model)) return out;
+    if (cut && cutRowsRefused(unusable, rows, cutText, quick ? 'glance' : 'check', model, keptRejection)) return out;
     for (const r of rows) {
       const it = items.find((x) => x.id === r?.id);
       if (!it || out.has(it.id)) continue;
@@ -2986,14 +2974,6 @@ export function nodeAi(o: AiOptions) {
     must.push(...finding.sources.map((source) => source.docId).filter((id): id is string => !!id));
     return about;
   }
-  function samePairsBeforeCut(error: unknown, model: string): unknown[] {
-    const { text, partial } = error as { text?: string; partial?: { pairs?: unknown } | null };
-    const pairs = listOf(partial?.pairs).slice(0, -1);
-    if (!unusableTextLists({ pairs })) return pairs;
-    keptRejection('rejected reply (cut off)', 'sameMeaning', model, text ?? JSON.stringify({ pairs }), true);
-    return [];
-  }
-
   let briefs = new Map<string, { key: string; paragraphs: string[] }>();
   const service: Omit<AiService, 'usageLog'> = {
     rankDocuments: (dealId, query) => settled(
@@ -3378,7 +3358,7 @@ export function nodeAi(o: AiOptions) {
           }
           if (!model) throw e;
           cut = true;
-          const partial = samePairsBeforeCut(e, model);
+          const partial = samePairsBeforeCut(e, model, keptRejection);
           if (partial.length) answered = true;
           take(partial);
         }
@@ -4613,10 +4593,7 @@ export function nodeAi(o: AiOptions) {
     if (!reply || !('affected' in reply)) {
       throw unreadBecause(why.error ? causeOf(why.error) : 'The reply had no "affected" list.');
     }
-    const pairs = listOf(reply.affected);
-    const whole = { affected: cut ? pairs.slice(0, -1) : pairs };
-    const prefix = JSON.stringify(whole);
-    const said = cut && (unusableTextLists(whole) || await unusable(prefix));
+    const { whole, prefix, said } = await affectedBeforeCut(reply, cut, unusable);
     if (said) {
       keptRejection('rejected reply (cut off)', 'affects', model, cutText ?? prefix, said);
       throw unreadBecause('The part of the reply that came back before it was cut off could not be used.');
@@ -4811,16 +4788,9 @@ export function nodeAi(o: AiOptions) {
     const { reply, cut } = asked;
     // a reply cut off is kept as it was cut, not as the reader rebuilt it
     const arrived = asked.text ?? lastReply;
-    const described = listOf(reply.descriptions);
-    const descriptions = cut ? described.slice(0, -1) : described;
-    // The impact came whole when the cut fell in the descriptions after it.
-    const impactCut = cut && !('descriptions' in reply);
-    const pairs = listOf(reply.affected);
-    const affected = impactCut ? pairs.slice(0, -1) : pairs;
-    if (unusableTextLists({ descriptions, affected })) {
-      keptRejection('rejected reply', 'affects', model, arrived ?? JSON.stringify(reply), true);
-      return undefined;
-    }
+    const lists = combinedAffectsLists(reply, cut, model, arrived, keptRejection);
+    if (!lists) return undefined;
+    const { descriptions, affected, impactCut } = lists;
     await saveDescriptions(attached, text.preparation, descriptions);
     if (!('affected' in reply)) return undefined;
     const whole = modelStrings({ affected }, 'affected');

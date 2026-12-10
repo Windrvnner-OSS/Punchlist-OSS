@@ -141,9 +141,10 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - A linked Q&A log follows the exact selected headings when columns move. A selected unnamed column needs a heading
   and a reviewed mapping before a log update writes to the file. An update also asks for review if a saved
   heading is missing or a moved heading cannot be identified. Retained cells in unnamed columns stay in the archive (#282).
-- Decision: A displaced Q&A log version stays archived, and the app never replaces a log another PC saved during
-  the update. A refused move creates no archive while the checked workbook is still live. If a different version
-  displaced it and the archive refuses the copy, the checked bytes stay with retained workbook edits (#278).
+- Decision: A Q&A log update first archives the file it replaces and never deletes anything else.
+  It preserves the original at a recoverable name until a dated archive is verified and publication is attempted.
+  A save cleans up only working copies it still owns with bytes it can verify.
+  A refused save that restores the unchanged live workbook creates no dated archive (#278).
   A log open elsewhere is retried every `timings.logRetryEvery` (default 30 seconds), up to `limits.logRetries`
   times (default 40, 20 minutes). A retry reports who has it open only when the lock file does.
 - The linked Q&A log is polled and app edits settle on the `timings.logRetryEvery` interval (30 seconds by default).
@@ -592,7 +593,8 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   reply and is asked again with the first request, and the new request quotes what it named and tells it to name only
   the ids on the lines that open and close each item, whatever the number of items (#1105, #1162, #1665). In a chat, the
   documents it opened and the questions its searches showed, kept with the conversation, are the ones given.
-- Decision: A model reply with a non-text member in a text list is unusable and is asked again (#1105).
+- Decision: A model reply with a non-text member in a text list is unusable and is asked again (#1105). In memo grouping,
+  a malformed risk title rejects only its row, and the rejected row is kept in the failure log.
 - Decision: Omitted families and not-read reasons are counted in model tool results. Chat and check turns count
   rejected document journal lines. Their originals stay in place and their causes are in the failure log (#1805, #2071).
 - A reply cut off at the output limit keeps the entries before its last; one of those entries naming an id the call

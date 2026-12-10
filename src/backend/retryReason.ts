@@ -31,26 +31,33 @@ export function reasonedTries(first = '') {
 
 const textFields = new Set<string>(MODEL_TEXT_FIELDS);
 
-export function unusableTextLists(reply: unknown, parent?: string): boolean {
-  if (Array.isArray(reply)) return reply.some((row) => unusableTextLists(row, parent));
+export function unusableTextLists(reply: unknown, kind?: string): boolean {
+  return scanTextLists(reply, undefined, kind === 'memoGroups' ? 'memo' : undefined);
+}
+
+function scanTextLists(reply: unknown, parent?: string, scope?: 'memo' | 'riskRows'): boolean {
+  if (Array.isArray(reply)) return reply.some((row) => scanTextLists(row, parent, scope));
   if (!isObject(reply)) return false;
   const tool = word(reply.tool);
   if (tool === 'folder' || tool === 'open_folder') {
     if (FOLDER_TEXT_FIELDS.some((field) => invalidTextMember(reply[field]))) return true;
   }
   return Object.entries(reply).some(([field, value]) => {
+    // The memo keeps usable risk groups. Its row reader validates and logs rejected titles.
+    if (scope === 'riskRows' && field === RISK_TITLE_FIELD) return false;
     if (textFields.has(field) || (parent === 'risks' && field === RISK_TITLE_FIELD)) {
       return invalidTextMember(value) !== 0;
     }
-    return unusableTextLists(value, field);
+    return scanTextLists(value, field, scope === 'memo' && field === 'risks' ? 'riskRows' : undefined);
   });
 }
 
 /* Validate the same selected reply that the caller projects into its records. */
 export async function unusableSaid(
-  unusable: Unusable | undefined, text: string, keys: string[] = [], reply: unknown = readJson(text, keys),
+  unusable: Unusable | undefined, text: string, keys: string[] = [],
+  { kind, reply = readJson(text, keys) }: { kind?: string; reply?: unknown } = {},
 ) {
-  if (unusableTextLists(reply)) return true;
+  if (unusableTextLists(reply, kind)) return true;
   try {
     return unusable ? await unusable(text) : false;
   } catch (error) {

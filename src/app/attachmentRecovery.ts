@@ -48,12 +48,12 @@ function queueSlots(saved: unknown): unknown[] {
   return saved;
 }
 
-function carriesFrom(saved: unknown, location: string): Map<string, Carry> {
+function carriesFrom(saved: unknown, file: string): Map<string, Carry> {
   const carries = new Map<string, Carry>();
   for (const entry of queueSlots(saved)) {
     const carry = carryOf(entry);
     if (carry) carries.set(carryKey(carry), carry);
-    else noted(new Error('An unreadable entry remains in the saved attachment carry queue'), location);
+    else noted(new Error('An unreadable entry remains in the saved attachment carry queue'), file);
   }
   return carries;
 }

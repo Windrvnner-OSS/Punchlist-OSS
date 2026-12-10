@@ -25,6 +25,11 @@ function readSavedFile(folder: LocalDataFolder, name: string): Buffer | null {
     const bytes = folder.readBytes ? folder.readBytes(name) : 'read' in folder ? folder.read(name) : null;
     return bytes === null ? null : Buffer.from(bytes);
   } catch (error) {
+    // Windows can report ENOENT and Unix ENOTDIR when a parent is a regular file.
+    if (isKind(error, 'ENOENT', 'ENOTDIR')) {
+      expected(error, 'ENOENT', 'ENOTDIR');
+      return null;
+    }
     throw chained(`The saved file could not be read: ${localDataPath(folder, name)}`, error);
   }
 }
@@ -58,8 +63,8 @@ function inspectMovedFile(
   try {
     folder.move(name, moved);
   } catch (error) {
-    if (!isKind(error, 'ENOENT')) throw chained(`${problem} (${errorChainText(cause)})`, error);
-    expected(error, 'ENOENT');
+    if (!isKind(error, 'ENOENT', 'ENOTDIR')) throw chained(`${problem} (${errorChainText(cause)})`, error);
+    expected(error, 'ENOENT', 'ENOTDIR');
     return;
   }
   // The last read could be stale by the time the move runs. Only label the bytes we rejected as damaged.

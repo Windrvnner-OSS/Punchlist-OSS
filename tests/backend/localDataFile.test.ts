@@ -99,3 +99,14 @@ test('keeps the moved replacement if the exclusive copy cannot be flushed', () =
     link.mockRestore();
   }
 });
+
+test.each(['ENOENT', 'ENOTDIR'])('a saved file with an unavailable parent is absent (%s)', (code) => {
+  const folder = {
+    readBytes() {
+      throw Object.assign(new Error('No file at this path'), { code });
+    },
+  };
+  const warn = vi.fn();
+  expect(readLocalDataFile(folder, 'selection.json', (text) => text, warn)).toBeNull();
+  expect(warn).not.toHaveBeenCalled();
+});

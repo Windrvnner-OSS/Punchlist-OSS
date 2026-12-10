@@ -45,3 +45,8 @@ it.each([
 ])('validates the same folder text that the agent reads from %j', (reply) => {
   expect(unusableTextLists(reply)).toBe(true);
 });
+
+it('still refuses a non-text risk title in a non-memo reply', () => {
+  const reply = { items: [{ risks: [{ title: ['Pending approval', 42] }] }] };
+  expect(unusableTextLists(reply)).toBe(true);
+});

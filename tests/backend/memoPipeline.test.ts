@@ -137,6 +137,24 @@ it.each(['document wrapper', 'provider wrapper', 'bare', 'exhausted'])(
   },
 );
 
+it('keeps 501 usable risk groups beside one non-text title and logs the rejected entry', async () => {
+  const s = setup(everyRating('Low'), undefined, undefined, undefined, undefined, ({ prompt }) => ({
+    risks: recordMatches(prompt).map(([, id], index) => ({
+      title: index === 250 ? ['Approval still pending', 42] : `Grouped risk ${index}`,
+      findings: [id],
+    })),
+  }));
+  await seedMany(s.repo, 502);
+  const { risks } = val(await s.ai.memo('d1'));
+  expect(s.groups).toHaveLength(1);
+  expect(risks?.filter(({ title }) => title.startsWith('Grouped risk '))).toHaveLength(501);
+  expect(s.failures.lines).toContainEqual(expect.objectContaining({
+    what: 'summary groups',
+    cause: expect.stringContaining('risks[250].title: Text list member 2 is not a string'),
+    reply: expect.stringContaining('"title":["Approval still pending",42]'),
+  }));
+});
+
 it('does not save wholly malformed grouping as a successful empty grouping', async () => {
   let attempts = 0;
   const fixture = setup(everyRating('Low'), undefined, new Mem(), memRepo(clock), 'pc1', () => ({

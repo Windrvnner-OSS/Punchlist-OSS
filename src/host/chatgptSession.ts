@@ -53,14 +53,7 @@ function optionalText(value: unknown) {
 
 function readSessionFile(file: string): ChatgptSession | undefined {
   const folder = {
-    readBytes(name: string) {
-      try {
-        return fs.readFileSync(name);
-      } catch (error) {
-        expected(error, 'ENOENT');
-        return null;
-      }
-    },
+    readBytes: (name: string) => fs.readFileSync(name),
     move: fs.renameSync,
     placeWithoutReplacing: (from: string, to: string) => placeWithoutReplacing(from, to, PRIVATE_FILE_MODE),
     remove: (name: string) => fs.rmSync(name, { force: true }),
@@ -71,7 +64,8 @@ function readSessionFile(file: string): ChatgptSession | undefined {
       noted(new Error(message), 'recovering the saved sign-in');
     });
   } catch (error) {
-    const next = 'Fix its permissions or move it away. If moved away, sign-in starts fresh.';
+    const next = 'Fix its permissions or move it away. If moved away, sign-in starts fresh. '
+      + 'login --logout cannot clear an unreadable sign-in file.';
     throw chained(`The saved sign-in could not be read. ${next}`, error);
   }
 }

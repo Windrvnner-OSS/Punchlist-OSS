@@ -1,5 +1,5 @@
 // A Q&A log update whose working files are held by another program as it tidies up (a sync client uploading the new
-// version, say) is still a save: it says so, records what it wrote, and the files left behind go at a later update.
+// version, say) is still a save: it says so, records what it wrote, and a later update leaves those files alone.
 // The app's Store on the real log files code, a CSV log of 2,000 questions in a temporary folder; the lock is a stand-in.
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
@@ -68,7 +68,7 @@ const leftovers = (folder: string) => fs.readdirSync(folder).filter(isWorkingFil
 describe('a Q&A log update whose working files are busy as it tidies up', () => {
   afterEach(() => vi.restoreAllMocks());
 
-  it('says it saved, records what it wrote, and the next update brings a corrected answer in; what was left goes then', async () => {
+  it('says it saved, records what it wrote, and the next update brings a corrected answer in without deleting earlier working files', async () => {
     const { folder, store, dealId, q5 } = await setup();
     await store.dispatch(SetResponse, { dealId, questionId: q5.id, response: 'Answer v1' });
     // the working file and the version moved aside are each held once, as the save tries to remove them
@@ -81,16 +81,17 @@ describe('a Q&A log update whose working files are busy as it tidies up', () => 
     expect(first.kind).toBe('updated');
     expect(row(folder, 5)).toBe('5,Question 5: please confirm item 5.,Answer v1');
     expect(logOf(store, dealId)!.last!.sent![q5.id]).toMatchObject({ response: 'Answer v1' });   // what was written is recorded
-    expect(leftovers(folder).map((n) => n.slice(-4)).sort()).toEqual(['.old', '.tmp']);
+    const held = leftovers(folder);
+    expect(held.map((n) => n.slice(-4)).sort()).toEqual(['.old', '.tmp']);
     vi.restoreAllMocks();
 
-    // corrected in the app; at the next update, a minute later or more, the correction reaches the log and what was left goes
+    // corrected in the app; at the next update, a minute later or more, the correction reaches the log and the earlier files remain
     await store.dispatch(SetResponse, { dealId, questionId: q5.id, response: 'Answer v2 (corrected)' });
     later();
     const second = await updateQaLog(store, dealId);
     expect(second).toMatchObject({ kind: 'updated', counts: { updated: 1 } });
     expect(row(folder, 5)).toBe('5,Question 5: please confirm item 5.,Answer v2 (corrected)');
-    expect(leftovers(folder)).toEqual([]);
+    expect(leftovers(folder)).toEqual(held);
     expect(fs.readdirSync(path.join(folder, '01. Archive'))).toHaveLength(2);   // both versions replaced are kept, dated
   }, 60_000);
 

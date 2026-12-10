@@ -31,11 +31,9 @@ it('preserves valid Q&A marks when stored preferences contain invalid values', (
   });
 });
 
-it('preserves the valid stored values when a preference is changed', () => {
-  const stored = { model: 19, qaSeen: { q_first: '2026-11-15T10:00:00.000Z', q_other: false } };
-  expect(updatedPrefs(stored, { model: 'careful' })).toEqual({
-    model: 'careful', qaSeen: { q_first: '2026-11-15T10:00:00.000Z' },
-  });
+it('keeps every stored value, including an unreadable one, when a preference is changed', () => {
+  const stored = { model: 19, qaSeen: { q_first: '2026-11-15T10:00:00.000Z', q_other: false }, other: 'kept' };
+  expect(updatedPrefs(stored, { model: 'careful' })).toEqual({ ...stored, model: 'careful' });
 });
 
 it('falls back for a malformed Q&A mark map while keeping the model choice', () => {

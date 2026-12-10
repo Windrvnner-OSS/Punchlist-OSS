@@ -91,10 +91,14 @@ export class IndexedFirstPass {
     for (const work of this.owed.values()) clearTimeout(work.timer);
   }
 
-  private firstPass(dealId: string, ready?: Promise<unknown>) {
+  private beginPass(dealId: string, ready?: Promise<unknown>) {
     const run = () => this.ai().firstPass(dealId);
     // #2009: a pass runs after the check that owed it, and never takes that check's stop
-    this.track(withoutStopSignal(() => (ready ? ready.then(run) : run())));
+    return withoutStopSignal(() => (ready ? ready.then(run) : run()));
+  }
+
+  private firstPass(dealId: string, ready?: Promise<unknown>) {
+    this.track(this.beginPass(dealId, ready));
   }
 
   private track(promise: Promise<unknown>) {
@@ -118,15 +122,14 @@ export class IndexedFirstPass {
     }
   }
 
-  private runOwed(dealId: string, lookup: () => Promise<unknown> | undefined) {
+  private runOwed(dealId: string, ready?: Promise<unknown>) {
     // Keep the debt through the lookup and the first pass, so a stopped host leaves it for the next one.
     const pass = { dealId };
     this.passing.add(pass);
-    const promise = withoutStopSignal(async () => {
+    const promise = (async () => {
       let completed = false;
       try {
-        await Promise.resolve().then(lookup);
-        completed = (await this.ai().firstPass(dealId))?.ok === true;
+        completed = (await this.beginPass(dealId, ready))?.ok === true;
       } finally {
         // Keep interrupted debt visible to other passes still settling during host shutdown (#2009).
         if (completed || !this.hostStop?.aborted) {
@@ -134,7 +137,7 @@ export class IndexedFirstPass {
           this.keepOwed(dealId);
         }
       }
-    });
+    })();
     this.track(promise);
   }
 
@@ -143,7 +146,7 @@ export class IndexedFirstPass {
     if (!work) return;
     clearTimeout(work.timer);
     this.owed.delete(dealId);
-    this.runOwed(dealId, () => work.ready);
+    this.runOwed(dealId, work.ready);
     this.keepOwed();
   }
 
@@ -166,7 +169,10 @@ export class IndexedFirstPass {
       noted(error, 'recovering the owed checks');
       return;
     }
-    // runOwed defers the lookup a tick so the host can install its handoff after composing the backend (#1739).
-    for (const id of new Set(ids)) this.runOwed(id, () => this.lookupEnded(id));
+    // Defer only the recovered lookup so the host can install its handoff after composing the backend (#1739).
+    for (const id of new Set(ids)) {
+      const ready = withoutStopSignal(() => Promise.resolve().then(() => this.lookupEnded(id)));
+      this.runOwed(id, ready);
+    }
   }
 }

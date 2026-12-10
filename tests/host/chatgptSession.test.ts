@@ -100,6 +100,7 @@ describe('file session', () => {
     expect.soft(message).toContain('The saved sign-in could not be read');
     expect.soft(message).toContain('permissions or move it away');
     expect.soft(message).toContain('sign-in starts fresh');
+    expect.soft(message).toContain('login --logout cannot clear an unreadable sign-in file.');
     expect(fs.readFileSync(file(), 'utf8')).toBe(original);
   });
 
@@ -154,7 +155,7 @@ describe('file session', () => {
     const store = fileSession(file());
     expect(() => store.write(session)).toThrow();
     expect(store.read()).toEqual(session);
-    expect(() => fileSession(file()).read()).toThrow();
+    expect(fileSession(file()).read()).toBeUndefined();
   });
 
   it('still has the saved token after a removal that failed to save, so a retry saves it again', () => {
