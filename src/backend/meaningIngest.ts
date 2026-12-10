@@ -9,13 +9,19 @@ export async function ingestMeaning(
   search: MeaningSearch | undefined, dealId: string, docId: string, windows: AsyncIterable<string>,
 ): Promise<boolean> {
   if (!search) return false;
+  return await ingestMeaningFrame(search, dealId, docId, windows) === 'indexed';
+}
+
+export async function ingestMeaningFrame(
+  search: MeaningSearch, dealId: string, docId: string, windows: AsyncIterable<string>,
+): Promise<'indexed' | 'failed' | 'missingModel'> {
   try {
     if (await search.needs(dealId, docId)) await search.put(dealId, docId, windowBatches(windows));
-    return true;
+    return 'indexed';
   } catch (error) {
     noted(error, 'indexing a document for search');
     // Word indexing remains usable. The next pass can retry the missing frame.
-    return false;
+    return (error as NodeJS.ErrnoException | null)?.code === 'missingModel' ? 'missingModel' : 'failed';
   }
 }
 
