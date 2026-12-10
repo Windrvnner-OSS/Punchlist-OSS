@@ -13,7 +13,7 @@
  * other PC's file grow (`Observer`).
  */
 import type { RoundKind } from '../domain/checkRounds';
-import { createHash } from 'node:crypto';
+import { sha256 } from '../domain/sha256';
 import { expected } from '../domain/errors';
 import type { Source } from '../domain/model';
 import { inPool, isOpenGap } from './roundsLook';
@@ -112,18 +112,16 @@ export interface RLine {
   release?: { keys: string[]; pc: string };
 }
 
-const sha = (text: string) => createHash('sha256').update(text).digest();
-const hex = (text: string) => sha(text).toString('hex');
 /** rendezvous weight of a PC for a unit of work: the live member with the highest weight owns it */
-const weight = (pc: string, unit: string) => hex(`${pc}\u0000${unit}`);
-export const docsHash = (ids: string[]) => hex([...ids].sort().join(',')).slice(0, 16);
+const weight = (pc: string, unit: string) => sha256(`${pc}\u0000${unit}`);
+export const docsHash = (ids: string[]) => sha256([...ids].sort().join(','), 'hex', 16);
 const CROCKFORD = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
 /**
  * A finding raised in a round has a fixed id, from the deal, the round's documents and the item: two PCs that raise the
  * same item over the same documents write the same record, whichever round is kept. ULID-shaped, so it passes as one.
  */
 export function findingIdFor(dealId: string, docs: string, item: string): string {
-  const hash = sha(`${dealId}\u0000${docs}\u0000${item}`);
+  const hash = sha256(`${dealId}\u0000${docs}\u0000${item}`, 'raw');
   let bits = '';
   for (const byte of hash) bits += byte.toString(2).padStart(8, '0');
   let out = '';
@@ -419,7 +417,7 @@ function draw(r: RoundState, facts: Map<string, PieceFacts>): Set<string> | null
   ];
   const { percent, least } = r.def.sample;
   const size = Math.min(pool.length, Math.max(least, Math.ceil((pool.length * percent) / 100)));
-  const hashed = pool.map((p) => ({ key: p.key, hash: hex(`${r.def.id}\u0000${p.key}`) }));
+  const hashed = pool.map((p) => ({ key: p.key, hash: sha256(`${r.def.id}\u0000${p.key}`) }));
   hashed.sort((a, b) => (a.hash < b.hash ? -1 : 1));
   return new Set(hashed.slice(0, size).map((x) => x.key));
 }

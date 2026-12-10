@@ -2,8 +2,9 @@ import { expect, it } from 'vitest';
 import { editXlsx } from '../../src/backend/xlsxEdit';
 import { relsPart } from './fixtures/officeParts';
 import { OFFICE_REL } from '../../src/backend/ooxmlNames';
-import { xlsxCells } from '../../src/backend/xlsxReadBack';
+import { verifyXlsxEdit, xlsxCells } from '../../src/backend/xlsxReadBack';
 import { zipOf } from './fixtures/zipOf';
+import { readZip } from '../../src/backend/zipParts';
 
 const NS = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';
 const xml = (root: string, body: string) => `<renamed:${root} xmlns:renamed="${NS}">${body}</renamed:${root}>`;
@@ -48,4 +49,18 @@ it('refuses new rows below a table whose totals row uses single-quoted XML attri
   });
   expect(() => editXlsx(bytes, 'Log', [{ kind: 'rows', after: 4, count: 1 }]))
     .toThrow(/the table ends in a totals row/);
+});
+
+it('verifies 256 untouched workbook package parts without reinterpreting their bytes', () => {
+  const entries = Object.fromEntries(Array.from({ length: 256 }, (_, index) => [
+    `customXml/part${index}.xml`, `<record> É ${index}\r\n</record>`,
+  ]));
+  const sheet = 'xl/worksheets/sheet.xml';
+  entries[sheet] = xml('worksheet', '<renamed:sheetData/>');
+  const original = zipOf(entries);
+  const verify = (bytes: Uint8Array) => verifyXlsxEdit(readZip(original), bytes, new Set([sheet]), sheet, new Map());
+  expect(() => verify(original)).not.toThrow();
+  const changed = 'customXml/part255.xml';
+  expect(() => verify(zipOf({ ...entries, [changed]: entries[changed].replace('\r\n', '\n') })))
+    .toThrow('Workbook part customXml/part255.xml changed');
 });
