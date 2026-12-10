@@ -329,3 +329,47 @@ it('records the exact prompt version whose text was sent by retry', async () => 
     conversations.close();
   }
 });
+
+it('settles a superseded queued reply beside the peer without asking twice', async () => {
+  const { store, folder, open, accepted, release, conversations } = await replying();
+  const answer = vi.spyOn(store.services.ai, 'answer');
+  const text = 'Queued question';
+  try {
+    const waiting = Chat.run(store, { allDeals: true, chat: key, message: text });
+    await vi.waitFor(() => expect(store.get().threads[key]).toHaveLength(4));
+    const pending = store.get().threads[key][3];
+    const original = conversations.savedEvent!(pending)!;
+    const peer = sealConversation('jdoe', key, pending.at, [
+      { message: { ...pending, text: 'Peer pending version' }, replaces: original },
+    ], 100);
+    folder.publishExclusiveBytes(publishedName(peer), peer.bytes);
+    resultValue(await store.loadConversations());
+    expect(store.get().threads[key][3].text).toBe('Peer pending version');
+
+    release.resolve();
+    resultValue(await accepted.done);
+    const result = resultValue(await waiting);
+    expect(result).toMatchObject({ messageId: pending.id, state: 'failed', text: '' });
+    expect(answer).not.toHaveBeenCalled();
+
+    const reopened = open();
+    try {
+      const messages = resultValue(await reopened.load())[key];
+      expect(messages.find((message) => message.id === pending.replyTo)?.text).toBe(text);
+      expect(messages.filter(({ id }) => id === pending.id).map(({ text, state }) => [text, state]))
+        .toEqual([['Peer pending version', 'pending'], ['', 'failed']]);
+      const history = resultValue(await reopened.history(key));
+      const peerVersion = history.find(({ message }) => message.text === 'Peer pending version');
+      const interrupted = history.find(({ message }) => message.id === pending.id && message.state === 'failed');
+      expect(history.find(({ event }) => event.id === original.id)?.supersededBy)
+        .toEqual([peerVersion?.event, interrupted?.event]);
+      expect(peerVersion?.supersededBy).toEqual([]);
+    } finally {
+      reopened.close();
+    }
+  } finally {
+    release.resolve();
+    await store.quiesce();
+    conversations.close();
+  }
+});

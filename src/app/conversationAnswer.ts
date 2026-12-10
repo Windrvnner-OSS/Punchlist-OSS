@@ -70,10 +70,18 @@ async function stoppedInQueue(
   store: Store, scope: Scope, pending: Message,
   origin: { person: string | undefined; event: ConversationEvent | undefined }, reason: unknown, model?: string,
 ) {
+  const saved = await saveUnstartedReply(store, scope, pending, origin, model);
+  return saved.ok ? stoppedFailure(reason) : saved;
+}
+
+// #2100: settle an unstarted reply beside its peer, without replacing the peer or calling the model twice.
+function saveUnstartedReply(
+  store: Store, scope: Scope, pending: Message,
+  origin: { person: string | undefined; event: ConversationEvent | undefined }, model?: string,
+) {
   const tier = modelTier(store.get(), model);
   const reply = { ...pending, model: tier, state: 'failed' as const };
-  const saved = await saveReply(store, convKey(scope), pending, reply, origin);
-  return saved.ok ? stoppedFailure(reason) : saved;
+  return saveReply(store, convKey(scope), pending, reply, origin);
 }
 
 async function answerTurn(
@@ -84,7 +92,7 @@ async function answerTurn(
   const key = convKey(scope);
   const messageId = pending.id;
   const context = answerContext(store, key, pending, prompt, origin.event);
-  if (!context) return ok(undefined);
+  if (!context) return origin.event ? saveUnstartedReply(store, scope, pending, origin, model) : ok(undefined);
   const { messages, prior, modelThread, contextEvents } = context;
   const originalState = store.get();
   const run = startConversationRun(store, key, pending);

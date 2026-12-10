@@ -973,6 +973,7 @@ exact pending version and saves under its original account even after an account
 suggestion inputs are frozen with the completion. A follow-up runs only with exact commitment proof and a new
 exclusive claim. An uncertain dispatch is held. A waiting `ask` returns its own completion and waits
 for its own ready follow-ups. Stop targets the local run even if a peer has superseded its pending message.
+A queued reply superseded before it starts is saved as failed beside the peer version, without another model call.
 
 The saved reply names its model tier even on failure so a retry asks the same model. A pending reply shows live
 research and carries `waitingForSignIn` while signed out. Host activity records `suggestionChecks` by conversation,
