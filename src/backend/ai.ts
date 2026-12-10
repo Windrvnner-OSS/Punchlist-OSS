@@ -4205,7 +4205,12 @@ export function nodeAi(o: AiOptions) {
         footprint.reset(it.id);
         const required = new Set([...requiredCheckIds(ids), ...(named.get(it.id) ?? [])]);
         requiredPlaceIds.set(it.id, required);
-        if (!required.size) return candidates(ids, it, true);
+        if (!required.size) {
+          const { unresolved } = evidence(dealId, ids);
+          checklistSelectionNotices(dealId, unresolved.filter(({ kind }) => kind !== 'departed'),
+            missingSource, sourceLosses());
+          return candidates(ids, it, true);
+        }
         const { docs, hold, unresolved } = standardOwn(it, ids);
         if (!hold || (routed && !docs.length) || !holdChecklistReplacement(unresolved, routed)) return docs;
         if (canCompleteNarrowPlace(docs, unresolved, named.get(it.id) ?? [], width, routed)) return docs;

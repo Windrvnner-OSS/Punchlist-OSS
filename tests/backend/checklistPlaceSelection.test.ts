@@ -1,7 +1,8 @@
 // @vitest-environment node
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { ATTACHED } from '../../src/backend/roomPath';
-import { agreement, license, notice, permit, survivorLoss, terms } from './checklistKnownLossKit';
+import * as evidenceSelection from '../../src/backend/evidenceSelection';
+import { agreement, license, notice, permit, survivorLoss, uploadError, terms } from './checklistKnownLossKit';
 import { permitSource, runPlacement } from './checklistPlaceSelectionKit';
 import { quotedPlace } from './ownReadsKit';
 import { sentNames } from './reviewKit';
@@ -61,6 +62,7 @@ async function expectAcceptanceLoss(earlierLoss = false) {
 it('withholds a peer citation when the final own place read disappears at acceptance', () => expectAcceptanceLoss());
 
 const attachment = { ...agreement, folder: ATTACHED };
+const readError = `stand-in (standard): ${uploadError}`;
 
 async function withRequiredLoss(
   options: NonNullable<Parameters<typeof runPlacement>[0]>, departed?: typeof permitSource,
@@ -88,9 +90,7 @@ async function withRequiredLoss(
         records: () => losing() ? survivors : records,
         goneRecords: () => losing() && departed ? [departed] : [],
         all: () => new Map(records.map((record) => [
-          record.docId, !losing() || record.docId !== agreement.docId ? record : {
-            ...record, readError: 'stand-in (standard): The pages could not be read.',
-          },
+          record.docId, !losing() || record.docId !== agreement.docId ? record : { ...record, readError },
         ])),
       },
     });
@@ -178,3 +178,44 @@ it('holds a selection with a departed named arrival and a separate unreadable at
   expect(peerLines[0].why).toBeUndefined();
 });
 
+
+async function withCandidateLoss(options: NonNullable<Parameters<typeof runPlacement>[0]>) {
+  const records = [...new Set([...(options.owner ?? []), ...(options.peer ?? [])])];
+  const survivors = records.filter(({ docId }) => docId !== agreement.docId);
+  let placed = false;
+  let selecting = false;
+  const select = evidenceSelection.selectEvidence;
+  const spy = vi.spyOn(evidenceSelection, 'selectEvidence').mockImplementation((docs, dealId, ids, room) => {
+    selecting = placed && [...ids.explicit, ...ids.candidates].includes(agreement.docId);
+    try {
+      return select(docs, dealId, ids, room);
+    } finally {
+      selecting = false;
+    }
+  });
+  try {
+    return await runPlacement({
+      ...options, records,
+      placed: () => { placed = true; },
+      docs: {
+        records: () => selecting ? survivors : records,
+        all: () => new Map(records.map((record) =>
+          [record.docId, selecting && record.docId === agreement.docId ? { ...record, readError } : record])),
+      },
+    });
+  } finally {
+    spy.mockRestore();
+  }
+}
+
+it('flags a narrow candidate loss while settling on surviving own evidence', async () => {
+  const { asks, ownerLines, peerLines } = await withCandidateLoss({
+    owner: [agreement, license], peer: [license],
+  });
+  expect(asks).toEqual([{ rows: [terms.id, permit.id], names: [license.name] }]);
+  expect(ownerLines).toMatchObject([
+    { result: 'ok', docs: [license.docId], where: [{ docId: license.docId }], why: notice },
+  ]);
+  expect(peerLines).toMatchObject([{ result: 'ok', docs: [license.docId], where: [{ docId: license.docId }] }]);
+  expect(peerLines[0].why).toBeUndefined();
+});
