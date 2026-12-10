@@ -2,6 +2,9 @@ import { describe, expect, it } from 'vitest';
 import { nodeSession } from '../../src/backend/session';
 import { UnreadCheckRecords } from '../../src/backend/aiRepositoryReads';
 import type { ModelService } from '../../src/backend/service';
+import { installErrorNotes, type ErrorNote } from '../../src/ports/errorNotes';
+import { nodeFolder } from '../../src/backend/nodeFolder';
+import { tmp } from './docsKit';
 import { Mem } from '../adapters/memRepo';
 
 describe('the model-work errors keep the real cause', () => {
@@ -45,4 +48,50 @@ it('an empty model catalog explains why the service is unavailable', async () =>
   expect(await nodeSession({ service, local: new Mem() }).load()).toMatchObject({
     ok: false, error: { kind: 'unreachable', message: expect.stringContaining('offers no models.') },
   });
+});
+
+
+it('sets a damaged profile aside with its display name and decoder cause before updating last seen', () => {
+  const local = nodeFolder(tmp());
+  const damaged = '{"name":"Saved Display Name","lastSeen":';
+  local.write('profile.json', damaged);
+  const notes: ErrorNote[] = [];
+  const service = {
+    models: async () => ({ models: [] }),
+    whoami: async () => ({ name: 'Service User' }),
+  } as unknown as ModelService;
+  installErrorNotes((note) => notes.push(note));
+  try {
+    expect(nodeSession({ service, local, signedIn: () => 'pc.user' }).offline().ok).toBe(true);
+    const backup = local.list().find((name) => name.startsWith('profile.json.damaged-'));
+    expect(backup && local.read(backup)).toBe(damaged);
+    expect(notes[0]?.text).toContain(backup);
+    expect(notes[0]?.text).toContain('JSON');
+    expect(JSON.parse(local.read('profile.json')!)).toHaveProperty('lastSeen');
+  } finally {
+    installErrorNotes(undefined);
+  }
+});
+
+
+it('does not write a default profile when setting the damaged file aside fails', () => {
+  const disk = nodeFolder(tmp());
+  const damaged = '{"name":"Saved Display Name","lastSeen":';
+  disk.write('profile.json', damaged);
+  const refusal = new Error('Profile move refused');
+  const local = { ...disk, move: () => { throw refusal; } };
+  const notes: ErrorNote[] = [];
+  const service = {
+    models: async () => ({ models: [] }),
+    whoami: async () => ({ name: 'Service User' }),
+  } as unknown as ModelService;
+  installErrorNotes((note) => notes.push(note));
+  try {
+    expect(nodeSession({ service, local, signedIn: () => 'pc.user' }).offline().ok).toBe(true);
+    expect(disk.read('profile.json')).toBe(damaged);
+    expect(notes[0]?.text).toContain(refusal.message);
+    expect(notes[0]?.text).toContain('JSON');
+  } finally {
+    installErrorNotes(undefined);
+  }
 });
