@@ -1,5 +1,6 @@
 // @vitest-environment node
 // The standalone host signing in with a ChatGPT account through the public sign-in, with the session in memory (#1739).
+import { expectOk } from '../expectOk';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { tokenHolder } from '../../src/backend/signInToken';
 import { accountSignInOn } from '../../src/control';
@@ -103,7 +104,8 @@ describe('the host signing in with the account', () => {
     callback.search = new URLSearchParams({
       state: link.searchParams.get('state')!, code: 'loopback-code', client_id: ISSUED,
     }).toString();
-    expect((await fetch(callback)).ok).toBe(true);
+    const responseOk = (await fetch(callback)).ok;
+    expect(responseOk).toBe(true);
     await expect.poll(status).toMatchObject({ signedIn: true });
     expect(await holder.get()).toBe('access-1');
   });
@@ -131,7 +133,7 @@ describe('the host signing in with the account', () => {
     expect(none).toMatchObject({ ok: false, error: { kind: 'invalid' } });
     const link = await start();
     const address = approved(link);
-    expect((await signin.complete!(address)).ok).toBe(true);
+    expectOk(await signin.complete!(address));
     expect((await signin.complete!(address)).ok).toBe(false);
   });
 
@@ -141,7 +143,7 @@ describe('the host signing in with the account', () => {
     const second = await start();
     expect(second).not.toBe(first);
     expect((await signin.complete!(approved(first))).ok).toBe(false);
-    expect((await signin.complete!(approved(second))).ok).toBe(true);
+    expectOk(await signin.complete!(approved(second)));
     expect((await status()).signedIn).toBe(true);
   });
 
@@ -158,7 +160,7 @@ describe('the host signing in with the account', () => {
 
   it('renews the access token from the kept refresh token when it runs out', async () => {
     const { signin, holder, start, approved } = setup(1);
-    expect((await signin.complete!(approved(await start()))).ok).toBe(true);
+    expectOk(await signin.complete!(approved(await start())));
     expect(await holder.get()).toBe('access-1');
     await expect.poll(() => holder.get(), { timeout: 4000, interval: 100 }).toBe('access-2');
   });
@@ -186,7 +188,7 @@ describe('the account sign-in under pressure', () => {
     standInForLoopback();
     vi.useFakeTimers({ fakeNodeBuiltins: true });
     const t = setup(1);
-    expect((await t.signin.complete!(t.approved(await t.start()))).ok).toBe(true);
+    expectOk(await t.signin.complete!(t.approved(await t.start())));
     let refusals = 2;
     const normal = t.s.tokenReplies[0];
     t.s.tokenReplies[0] = (body) => body.get('grant_type') === 'refresh_token' && refusals-- > 0
@@ -206,7 +208,7 @@ describe('the account sign-in under pressure', () => {
     const notes: string[] = [];
     installErrorNotes((note) => notes.push(`${note.what}: ${note.text}`));
     const t = setup(1);
-    expect((await t.signin.complete!(t.approved(await t.start()))).ok).toBe(true);
+    expectOk(await t.signin.complete!(t.approved(await t.start())));
     let refusals = 2;
     const normal = t.s.tokenReplies[0];
     t.s.tokenReplies[0] = (body) => body.get('grant_type') === 'refresh_token' && refusals-- > 0
