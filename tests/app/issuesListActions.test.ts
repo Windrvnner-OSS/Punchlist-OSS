@@ -8,7 +8,7 @@ import { CATALOG } from '../fixtures/catalogEntries';
 import { NOTHING_TO_IMPORT } from '../../src/app/commands/importQuestions';
 import { DeleteFinding } from '../../src/app/commands/findings';
 import { Undo } from '../../src/app/commands/undo';
-import { sha256Bytes } from '../../src/domain/checklist';
+import { sha256 } from '../../src/domain/sha256';
 import { docIdFor } from '../../src/domain/documentId';
 import type { Store } from '../../src/app/store';
 import { dealFindings } from '../../src/app/state';
@@ -45,7 +45,7 @@ async function listDeal(overrides: { issuesList?: AiService['issuesList'] } = {}
   const issuesList = vi.fn<NonNullable<AiService['issuesList']>>(overrides.issuesList ?? (async () => ok({ points })));
   made.store.services.ai.issuesList = issuesList;
   const attach = vi.fn<DocumentService['attach']>(async (_dealId, { name, bytes }) =>
-    ok({ doc: name, docId: docIdFor(sha256Bytes(bytes)) }));
+    ok({ doc: name, docId: docIdFor(sha256(bytes)) }));
   made.store.services.docs.attach = attach;
   made.store.services.docs.places = async (_dealId, id) =>
     ok(id === DOC.docId ? [{ name: DOC.doc, folder: '' }] : []);

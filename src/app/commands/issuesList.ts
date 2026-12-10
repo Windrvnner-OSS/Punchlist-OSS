@@ -12,7 +12,8 @@ import { checkFinding } from '../../domain/transitions';
 import { ok, fail, notFound, rejected } from '../../domain/result';
 import { num, plural } from '../../domain/counts';
 import { derivedId } from '../../domain/derivedId';
-import { key as wording, sha256Hex } from '../../domain/checklist';
+import { key as wording } from '../../domain/checklist';
+import { sha256 } from '../../domain/sha256';
 import { issuesListDestinations } from '../issuesListJoins';
 import { conflictFor } from '../recordBuckets';
 import { NOTHING_TO_IMPORT } from './importQuestions';
@@ -274,7 +275,7 @@ function impactRows(findings: Finding[], doc: string) {
 export function removalImpact(
   dealId: string, doc: string, parts: Pick<ReturnType<typeof removable>, 'made' | 'joined'>,
 ) {
-  return sha256Hex(JSON.stringify([dealId, doc, impactRows(parts.made, doc), impactRows(parts.joined, doc)]));
+  return sha256(JSON.stringify([dealId, doc, impactRows(parts.made, doc), impactRows(parts.joined, doc)]));
 }
 
 /**
