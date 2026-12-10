@@ -143,7 +143,7 @@ it('rechecks every old path even when only the bytes on a listed path change', (
   expect(adapter.poll().evidence).toMatchObject([{ name, bytes: save(8).bytes }]);
 });
 
-it('releases a Windows writer after repeated flush failure and places the save at a new name', () => {
+it.each(['succeeds', 'fails'] as const)('recovers a Windows writer when its flush retry %s', (retry) => {
   const { folder, pending } = fixture();
   const adapter = new SharedFolderAdapter(folder, pending);
   const sealed = save();
@@ -163,18 +163,24 @@ it('releases a Windows writer after repeated flush failure and places the save a
     return fd;
   });
   const sync = fs.fsyncSync;
+  let failFlush = true;
   const flush = vi.spyOn(fs, 'fsyncSync').mockImplementation((fd) => {
-    if (fd === failedWriter) throw failure('EIO');
+    if (fd === failedWriter && failFlush) throw failure('EIO');
     sync(fd);
   });
   expect(adapter.save(sealed).save.status).toBe('needs-flush');
   const oldWriter = failedWriter;
+  failFlush = retry === 'fails';
   flush.mockClear();
   const result = adapter.checkNow(sealed.saveId);
   expect(flush).toHaveBeenCalledWith(oldWriter);
   expect(result.status).toBe('committed');
-  expect(result.save.target).not.toBe(target);
-  expect(result.save.unflushedTargets).toContain(target);
+  if (retry === 'fails') {
+    expect(result.save.target).not.toBe(target);
+    expect(result.save.unflushedTargets).toContain(target);
+  } else {
+    expect(result.save.target).toBe(target);
+  }
   expect(folder.retryWriterFlush(target)).toBe(false);
 });
 
@@ -191,12 +197,13 @@ it('does not place when another writer already marked the frozen draft as attemp
 });
 
 type SaveState = NonNullable<ReturnType<PendingSaves['get']>>['status'];
-type RecoveryCase = SaveState | 'pending-invalid';
+type RecoveryCase = SaveState | 'pending-invalid' | 'pending-win32';
 
 const recoveryExits = {
   draft: 'same',
   pending: 'same',
   'pending-invalid': 'new',
+  'pending-win32': 'new',
   unpublished: 'same',
   'stopped-short': 'new',
   'needs-flush': 'new',
@@ -218,8 +225,9 @@ function placeAtRecoveryBoundary(state: RecoveryCase, setup: ReturnType<typeof f
   if (state === 'draft') return draft;
   const attempted = pending.markAttempt(sealed.saveId).save;
   if (state === 'pending') return attempted;
-  if (state === 'pending-invalid') {
-    fs.writeFileSync(path.join(shared, draft.target), sealed.bytes.subarray(0, 10));
+  if (state === 'pending-invalid' || state === 'pending-win32') {
+    const bytes = state === 'pending-win32' ? sealed.bytes : sealed.bytes.subarray(0, 10);
+    fs.writeFileSync(path.join(shared, draft.target), bytes);
     return attempted;
   }
   const short = state === 'stopped-short';
@@ -227,15 +235,36 @@ function placeAtRecoveryBoundary(state: RecoveryCase, setup: ReturnType<typeof f
   return pending.update({ ...attempted, shortLength: short ? 10 : undefined }, state, failure('EIO'));
 }
 
+function expectWindowsRestart(
+  { adapter, pending, folder, shared }: Pick<ReturnType<typeof fixture>, 'adapter' | 'pending' | 'folder' | 'shared'>,
+  { sealed, target }: ReturnType<typeof placeAtRecoveryBoundary>, trigger: 'poll' | 'check',
+): void {
+  vi.stubGlobal('process', Object.create(process, { platform: { value: 'win32' } }));
+  const flush = vi.spyOn(fs, 'fsyncSync');
+  expect(folder.retryWriterFlush(target)).toBe(false);
+  expect(folder.readPublishedBytes(target)).toEqual(sealed.bytes);
+  expect(flush).not.toHaveBeenCalled();
+  flush.mockRestore();
+  if (trigger !== 'poll') return;
+  const held = holdSharedStage(shared, 'EACCES');
+  expect(adapter.poll()).toMatchObject({ records: [], incomplete: true });
+  expect(pending.get(sealed.saveId)?.unflushedTargets).toContain(target);
+  held.mockRestore();
+}
+
 it.each(Object.entries(recoveryExits) as [RecoveryCase, (typeof recoveryExits)[RecoveryCase]][])(
   'has a restart exit for %s through both poll and Check now', (state, exit) => {
     for (const trigger of ['poll', 'check'] as const) {
       const setup = fixture();
-      const { sealed, target } = placeAtRecoveryBoundary(state, setup);
+      const saved = placeAtRecoveryBoundary(state, setup);
+      const { sealed, target } = saved;
       const { shared, privateFolder } = setup;
       const reopened = new PendingSaves(privateFolder, shared);
       const folder = nodeFolder(shared, [], 'shared');
       const adapter = new SharedFolderAdapter(folder, reopened);
+      if (state === 'pending-win32') {
+        expectWindowsRestart({ adapter, pending: reopened, folder, shared }, saved, trigger);
+      }
       const view = trigger === 'poll' ? adapter.poll() : undefined;
       if (trigger === 'check') expect(adapter.checkNow(sealed.saveId).status).toBe('committed');
       if (view && exit === 'manual') {
@@ -257,10 +286,35 @@ it.each(Object.entries(recoveryExits) as [RecoveryCase, (typeof recoveryExits)[R
       if (state === 'pending-invalid') {
         expect(folder.readPublishedBytes(target)).toEqual(sealed.bytes.subarray(0, 10));
       }
+      const replayRead = vi.spyOn(folder, 'readPublishedBytes');
       expect(adapter.poll().records.map((record) => record.bytes)).toEqual([sealed.bytes]);
+      if (state === 'pending-win32') {
+        expect(result?.unflushedTargets).toContain(target);
+        expect(fs.readFileSync(path.join(shared, target))).toEqual(sealed.bytes);
+        expect(replayRead).not.toHaveBeenCalledWith(target);
+        vi.unstubAllGlobals();
+      }
+      replayRead.mockRestore();
     }
   },
 );
+
+it('requires flush proof if an exact target appears during a Windows pending retry', () => {
+  const setup = fixture();
+  const { sealed, target } = placeAtRecoveryBoundary('pending', setup);
+  const { adapter, folder, shared } = setup;
+  vi.stubGlobal('process', Object.create(process, { platform: { value: 'win32' } }));
+  const publish = folder.publishExclusiveBytes;
+  vi.spyOn(folder, 'publishExclusiveBytes').mockImplementationOnce((name, bytes) => {
+    fs.writeFileSync(path.join(shared, name), bytes);
+    publish(name, bytes);
+  });
+  const result = adapter.checkNow(sealed.saveId);
+  expect(result.status).toBe('committed');
+  expect(result.save.target).not.toBe(target);
+  expect(result.save.unflushedTargets).toContain(target);
+  expect(fs.readFileSync(path.join(shared, target))).toEqual(sealed.bytes);
+});
 
 it('retries under a fresh name when the staged read failed after exclusive creation', () => {
   const { adapter, pending, shared, folder } = fixture();

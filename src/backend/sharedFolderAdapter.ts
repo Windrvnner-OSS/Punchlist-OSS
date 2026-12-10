@@ -139,8 +139,8 @@ export class SharedFolderAdapter {
     }
   }
 
-  // Every nonterminal save uses the same exclusive placement, with a fresh ID only for a proved dead copy
-  // or a complete collision. Refusal ends automatic recovery, but can be retried explicitly.
+  // Every nonterminal save uses the same exclusive placement. The recovery table decides whether to use
+  // a fresh name. Refusal ends automatic recovery, but can be retried explicitly.
   private resolveState(saved: PendingSave, trigger: RecoveryTrigger, list: () => string[]): Outcome {
     switch (saved.status) {
       case 'committed':
@@ -161,15 +161,17 @@ export class SharedFolderAdapter {
     }
   }
 
-  private recoverAttempt(saved: PendingSave, state: keyof typeof recoveryActions, list: () => string[]): Outcome {
-    const recovery = this.readAttempt(saved);
+  private recoverAttempt(
+    saved: PendingSave, state: keyof typeof recoveryActions, list: () => string[], recovery = this.readAttempt(saved),
+  ): Outcome {
     const action = recoveryActions[state][recovery.kind];
     if (action === 'commit') return this.commit(saved);
-    const found = this.checkRenames(saved, list, recovery.error);
+    const blocked = unflushedTargets(saved, recovery.kind === 'exact-unflushed');
+    const found = this.checkRenames(saved, list, recovery.error, blocked);
     if (found) return found;
     switch (action) {
       case 'fresh':
-        return this.retryFresh(saved, recovery.error, unflushedTargets(saved).length > 0);
+        return this.retryFresh({ ...saved, unflushedTargets: blocked }, recovery.error, blocked.length > 0);
       case 'hold':
         return { status: 'pending', save: saved, error: recovery.error };
       case 'attempt':
@@ -178,21 +180,26 @@ export class SharedFolderAdapter {
   }
 
   private readAttempt(saved: PendingSave): AttemptProof {
-    if (saved.status === 'needs-flush') {
-      try {
-        if (!this.folder.retryWriterFlush(saved.target)) {
-          return { kind: 'no-writer', error: new Error(saved.cause ?? `Writer closed: ${saved.target}`) };
-        }
-      } catch (error) {
-        return { kind: 'no-writer', error: combineErrors(
-          `Retrying writer flush for ${saved.target}`, saved.cause, error,
-        ) };
+    try {
+      if (saved.status === 'needs-flush' && !this.folder.retryWriterFlush(saved.target)) {
+        return { kind: 'no-writer', error: new Error(saved.cause ?? `Writer closed: ${saved.target}`) };
       }
+      const proof = this.inspect(saved.target, saved.sealed.bytes);
+      // Windows readback alone does not flush the file. Check writer proof against the current file.
+      if (proof.kind === 'exact' && process.platform === 'win32' && !this.folder.retryWriterFlush(saved.target)) {
+        return { kind: 'exact-unflushed', error: new Error(saved.cause ?? `No file flush proof: ${saved.target}`) };
+      }
+      return proof;
+    } catch (error) {
+      return { kind: 'no-writer', error: combineErrors(
+        `Retrying writer flush for ${saved.target}`, saved.cause, error,
+      ) };
     }
-    return this.inspect(saved.target, saved.sealed.bytes);
   }
 
-  private checkRenames(saved: PendingSave, list: () => string[], cause: unknown): Outcome | null {
+  private checkRenames(
+    saved: PendingSave, list: () => string[], cause: unknown, blocked: string[],
+  ): Outcome | null {
     let names: string[];
     try {
       names = list();
@@ -205,10 +212,10 @@ export class SharedFolderAdapter {
       if (name === saved.target || parsed?.digest !== saved.sealed.sealedDigest || parsed.kind !== saved.sealed.kind) {
         continue;
       }
-      if (unflushedTargets(saved).includes(publishedName(saved.sealed, parsed.physicalId))) continue;
+      if (blocked.includes(publishedName(saved.sealed, parsed.physicalId))) continue;
       const proof = this.inspect(name, saved.sealed.bytes);
       if (proof.kind === 'exact') {
-        return this.commit({ ...saved, proof: name, unflushedTargets: unflushedTargets(saved) });
+        return this.commit({ ...saved, proof: name, unflushedTargets: blocked });
       }
       if (proof.error) this.evidence.set(name, { name, error: proof.error });
     }
@@ -245,12 +252,18 @@ export class SharedFolderAdapter {
         ? combineErrors(`Retrying ${attempted.target}`, recoveryError, placementError) : placementError;
       return this.resolvePlacement(attempted, placementError, 'unverified', cause, ambiguous);
     }
-    const readback = this.inspect(attempted.target, attempted.sealed.bytes);
+    const readback = placementError
+      ? this.readAttempt(attempted)
+      : this.inspect(attempted.target, attempted.sealed.bytes);
     const cause = readback.error
       ? combineErrors(`Checking ${attempted.target}`, placementError, readback.error)
       : placementError ?? new Error(`Exact readback not yet visible: ${attempted.target}`);
     const detail = recoveryError ? combineErrors(`Retrying ${attempted.target}`, recoveryError, cause) : cause;
-    return this.resolvePlacement(attempted, placementError, readback.kind, detail, ambiguous);
+    if (readback.kind === 'exact-unflushed') {
+      return this.recoverAttempt(attempted, 'pending', () => this.folder.list(), { ...readback, error: detail });
+    }
+    const kind = readback.kind === 'no-writer' ? 'unverified' : readback.kind;
+    return this.resolvePlacement(attempted, placementError, kind, detail, ambiguous);
   }
 
   private resolvePlacement(
