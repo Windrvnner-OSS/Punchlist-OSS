@@ -3,6 +3,12 @@ import { errorChainText } from '../../src/domain/result';
 import { bedrockSignIn } from '../../src/host/bedrockSignIn';
 import { standInForDevice } from './oauthStandIn';
 
+// Device sign-in only runs when the control file selects this provider, so refusals name it.
+vi.mock('../../src/control', async (original) => {
+  const actual = await original<typeof import('../../src/control')>();
+  return { ...actual, control: { ...actual.control, models: { ...actual.control.models, service: 'bedrock' } } };
+});
+
 const options = {
   ssoRegion: 'us-east-1', startUrl: 'https://example.com/start', account: '000000000001', role: 'User',
 };

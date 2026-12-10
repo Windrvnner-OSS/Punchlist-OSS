@@ -12,7 +12,7 @@ import { randomUUID } from 'node:crypto';
 import { setTimeout as sleep } from 'node:timers/promises';
 import type { Credential } from '../backend/signInToken';
 import { retrier } from '../backend/retry';
-import { unreadBody } from '../backend/requestRetry';
+import { readTextKeepingRefusal, unreadBody } from '../backend/requestRetry';
 import { control } from '../control';
 import { expected } from '../domain/errors';
 import { accessToken, accountAccessError } from './accessToken';
@@ -170,7 +170,7 @@ async function refreshExchange(
       .catch((error: unknown) => { throw new RefreshUnavailable(error); });
     if (reply.status >= 500 && reply.status < 600) {
       // an outage's own words (its code and explanation) are kept for the failure log
-      const outage = await reply.text().catch((error: unknown) => unreadBody(error));
+      const outage = await readTextKeepingRefusal(reply);
       const secrets = [form.refresh_token];
       const answered = refusedRequest('The account sign-in service answered', reply.status, outage, secrets);
       throw new RefreshUnavailable(answered);

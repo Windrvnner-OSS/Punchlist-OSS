@@ -1,6 +1,3 @@
-/** The provider name that sign-in refusals carry in CLI errors. */
-export const BEDROCK_SERVICE_NAME = 'bedrock';
-
 export const BEDROCK_ERROR_HEADER = 'x-amzn-errortype';
 
 export interface BedrockErrorFields {

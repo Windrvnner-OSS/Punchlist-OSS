@@ -1,7 +1,7 @@
 /** IAM Identity Center device authorization followed by an exchange for temporary AWS role credentials. */
 import { setTimeout as sleep } from 'node:timers/promises';
 import { z } from 'zod';
-import { BEDROCK_SERVICE_NAME, bedrockErrorType } from '../backend/bedrockError';
+import { bedrockErrorType } from '../backend/bedrockError';
 import { readTextKeepingRefusal } from '../backend/requestRetry';
 import type { Credential } from '../backend/signInToken';
 import { chained } from '../domain/errors';
@@ -74,7 +74,7 @@ async function accepted<T>(reply: Response, secrets: string[] = []): Promise<T> 
   const text = await replyText(reply);
   if (!reply.ok) {
     const body = refusalBody(reply, text);
-    const refusal = refusedRequest('Sign-in request', reply.status, body, secrets, BEDROCK_SERVICE_NAME);
+    const refusal = refusedRequest('Sign-in request', reply.status, body, secrets);
     throw chained(REFUSED, refusal);
   }
   return parsedReply<T>(text, 'The identity provider', secrets);
@@ -118,7 +118,7 @@ async function waitForApproval(
       if (body?.accessToken) return body.accessToken;
     }
     const body = refusalBody(reply, text);
-    const refusal = refusedRequest('Device approval request', reply.status, body, secrets, BEDROCK_SERVICE_NAME);
+    const refusal = refusedRequest('Device approval request', reply.status, body, secrets);
     const code = refusalCode(body);
     if (code === 'slow_down') interval += 5000;
     else if (code !== 'authorization_pending') {
