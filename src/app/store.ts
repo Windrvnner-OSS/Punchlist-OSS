@@ -66,7 +66,7 @@ import { conflictLabel, findingName } from './recordLabel';
 import type { Services, SessionValue } from '../ports';
 import type { Loaded, CheckSummary } from '../ports';
 import {
-  ok, fail, errorText, errorChainText, rejected, resultError, versionsOpen, type Result, type Failure,
+  ok, fail, errorText, errorChainText, failureText, rejected, resultError, versionsOpen, type Result, type Failure,
 } from '../domain/result';
 import {
   Operation, type AuditEntry, Question, CURRENT_SCHEMA, CLASH_KINDS,
@@ -571,7 +571,7 @@ export class Store {
     let settled: Operation;
     try {
       const receipt = await settleResult(async () => ok(await this.services.repo.transaction(tx)));
-      if (!receipt.ok) return await this.crashed(receipt.error.message, command.name, opId, targets, opts);
+      if (!receipt.ok) return await this.crashed(failureText(receipt.error), command.name, opId, targets, opts);
       const res = receipt.value;
       if (!res.ok) {
         await this.recordFailedWrite(op, res.error, pendingRev, opts);
@@ -680,7 +680,7 @@ export class Store {
   /** Track every refused write that remains pending in the journal, including a refused failure marker (#565). */
   private async recordFailedWrite(operation: Operation, error: Failure, revision: number, opts: DispatchOptions) {
     const failed: Operation = {
-      ...operation, state: 'failed', settledAt: this.services.clock.now(), error: error.message,
+      ...operation, state: 'failed', settledAt: this.services.clock.now(), error: failureText(error),
     };
     const field = FIELD_SAVES.has(operation.command);
     let settled = failed;
@@ -887,7 +887,7 @@ export class Store {
     this.showEffectResult(follow, kept, result);
     if (!kept || result.ok) return false;
     if (NOT_YET.has(result.error.kind)) {
-      this.waitReply(opId, command, follow.input, result.error.kind, 1, result.error.message);
+      this.waitReply(opId, command, follow.input, result.error.kind, 1, failureText(result.error));
       return true;
     }
     if (result.error.kind !== 'rejected') return false;
@@ -1110,7 +1110,7 @@ export class Store {
    */
   private async holdReply(requestOpId: string, cmd: Command<any>, input: unknown, error: Failure) {
     await this.keepReply(cmd, input);
-    const refusal = { last: error.kind, why: error.message };
+    const refusal = { last: error.kind, why: failureText(error) };
     if (!this.waitingReplies.has(requestOpId)) this.waitingReplies.set(requestOpId, { cmd, input, ...refusal, tries: 0, due: Infinity, gap: 0 });
     else Object.assign(this.waitingReplies.get(requestOpId)!, refusal);
     this.stopReply(requestOpId);
@@ -1890,7 +1890,7 @@ export class Store {
     if (latest !== current) return latest;
     const failures = { ...this.state.checklistFailures };
     if (c.ok) delete failures[dealId];
-    else failures[dealId] = c.error.message;
+    else failures[dealId] = failureText(c.error);
     const checklists = { ...this.state.checklists, [dealId]: c.ok ? c.value : ('failed' as const) };
     this.set({ ...this.state, checklists, checklistFailures: failures });
   }

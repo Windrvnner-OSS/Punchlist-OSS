@@ -1,3 +1,4 @@
+import { chained } from '../../src/domain/errors';
 import { expect, it, vi } from 'vitest';
 import { createCatalogSession } from '../../src/app/dispatchCatalog';
 import { CreateQuestion } from '../../src/app/commands/questions';
@@ -17,7 +18,7 @@ async function statusInterruption(status?: 'closed') {
     startedAt: app.store.services.clock.now(), targets: [question.id], baseRevs: { [question.id]: question.rev },
   });
   const saved = await app.repo.transaction({ writes: [{ kind: 'op', id, data: operation, expectedRev: null }] });
-  if (!saved.ok) throw new Error(saved.error.message);
+  if (!saved.ok) throw chained(saved.error.message, saved.error);
   return { app, operation, rev: saved.value[id] };
 }
 
