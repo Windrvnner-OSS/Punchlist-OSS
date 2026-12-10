@@ -1,3 +1,4 @@
+import { selectMessage } from './conversationMessage';
 /**
  * The suggested open question under a chat answer (#1120): once an answer finishes, the model proposes the open
  * question it may address, and the card under the answer shows it until a person uses it or puts it away.
@@ -25,7 +26,7 @@ export async function proposeQuestion(
   answered: ReadonlySet<string>,
   frozen?: { id: string; text: string }[],
 ) {
-  const event = frozen ? message.event : undefined;
+  const event = message.event;
   if (event && !finishedAnswer(store.get(), key, message.id, event)) return;
   const ai = store.services.ai;
   const state = store.get();
@@ -74,9 +75,13 @@ function acceptsProposal(state: State, key: string, message: Message, text: stri
   return !!current && answerText(current) === text;
 }
 
+function isFinishedAnswer(message: Message) {
+  return message.role === 'ai' && message.state === 'done';
+}
+
 export function finishedAnswer(state: State, key: string, answerId: string, event?: ConversationEvent) {
-  return state.threads[key]?.slice().reverse().find((message) => message.id === answerId && message.role === 'ai' &&
-    message.state === 'done' && (!event || (message.event?.id === event.id && message.event.digest === event.digest)));
+  return selectMessage(state.threads[key], { id: answerId, version: event && conversationVersion(event) },
+    undefined, isFinishedAnswer);
 }
 
 
@@ -94,14 +99,13 @@ export function questionsForSuggestion(state: State, dealId: string, answerId: s
 }
 
 export function answerForSuggestion(state: State, key: string, id: string, version?: string) {
-  if (!version) return finishedAnswer(state, key, id);
-  return state.threads[key]?.find((message) => message.id === id && message.role === 'ai' && message.state === 'done' &&
-    !!message.event && conversationVersion(message.event) === version);
+  if (version) return selectMessage(state.threads[key], { id, version }, undefined, isFinishedAnswer);
+  // A caller who did not name a version chooses the current finished answer once, at dispatch.
+  return state.threads[key]?.slice().reverse().find((message) => message.id === id && isFinishedAnswer(message));
 }
 
-export function suggestionVersion(store: Store, message: Message, version?: string) {
-  return version ?? (store.services.conversations?.followUps && message.event
-    ? conversationVersion(message.event) : undefined);
+export function suggestionVersion(message: Message, version?: string) {
+  return version ?? (message.event && conversationVersion(message.event));
 }
 
 /** The open questions a card may suggest: those whose response is not already an answer of this conversation. */

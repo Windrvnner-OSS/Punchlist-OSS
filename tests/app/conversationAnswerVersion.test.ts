@@ -8,6 +8,7 @@ import { conversationLog } from '../../src/backend/conversationLog';
 import { sealConversation } from '../../src/backend/conversationSave';
 import { publishedName } from '../../src/backend/sealedSave';
 import { ok, resultValue } from '../../src/domain/result';
+import type { AiService } from '../../src/ports';
 import { fixture } from '../backend/sharedFolderAdapterKit';
 import { gate } from '../fixtures/gate';
 import { runNoticeAction } from './runNoticeAction';
@@ -187,3 +188,144 @@ it.each(['pending', 'failed'] as const)(
     }
   },
 );
+
+const commands = ['ask', 'retry', 'stop'] as const;
+
+it.each(commands)('returns the exact completion for waiting %s beside a peer', async (mode) => {
+  const { folder, privateFolder, shared } = fixture();
+  const conversations = conversationLog({ shared: folder, local: privateFolder, binding: shared, user: () => 'jdoe' });
+  const started = gate<void>();
+  const release = gate<void>();
+  const stopping = gate<void>();
+  const answer = vi.fn<AiService['answer']>(async () => {
+    started.resolve();
+    await release.promise;
+    return ok({ text: 'Original answer', sources: [] });
+  });
+  const stop = vi.fn(async (_runId: string) => {
+    stopping.resolve();
+    await release.promise;
+    return ok(true);
+  });
+  const { store } = make({ conversations, ai: { answer, stop } });
+  const input = { allDeals: true, chat: key };
+  const at = '2026-01-01T00:00:00.000Z';
+  resultValue(await conversations.save(key, [{ id: 'question', role: 'me', state: 'done', text: 'Question', at },
+    ...(mode === 'retry' ? [{ id: 'retry', role: 'ai', state: 'failed', text: '', at,
+      replyTo: 'question' } as const] : [])]));
+  try {
+    await store.boot();
+    const submitted = Chat.run(store, mode === 'retry' ? { ...input, retry: true }
+      : { ...input, message: 'Original question', wait: mode !== 'stop' });
+    await started.promise;
+    const pending = store.get().threads[key].at(-1)!;
+    const original = conversations.savedEvent!(pending)!;
+    const version = `${original.id}:${original.digest}`;
+    const peer = sealConversation('jdoe', key, at,
+      [{ message: { ...pending, text: 'Peer pending version' }, replaces: original }], 100);
+    folder.publishExclusiveBytes(publishedName(peer), peer.bytes);
+    await store.loadConversations();
+    const result = mode === 'stop' ? Chat.run(store, { ...input, stop: true }) : submitted;
+    if (mode === 'stop') expect(await Promise.race([result, stopping.promise])).toBeUndefined();
+    release.resolve();
+    expect(resultValue(await result)).toMatchObject({ text: 'Original answer', state: 'done' });
+    expect(answer).toHaveBeenCalledWith(expect.objectContaining({ runId: version }));
+    if (mode === 'stop') expect(stop).toHaveBeenCalledExactlyOnceWith(version);
+    expect(store.get().threads[key].filter(({ id }) => id === pending.id).map(({ text }) => text))
+      .toEqual(['Peer pending version', 'Original answer']);
+  } finally {
+    release.resolve();
+    await store.quiesce();
+    conversations.close();
+  }
+});
+
+it('shows live research only on the local pending occurrence, not a same-ID peer', async () => {
+  const { folder, privateFolder, shared } = fixture();
+  const conversations = conversationLog({ shared: folder, local: privateFolder, binding: shared, user: () => 'jdoe' });
+  const started = gate<void>();
+  const release = gate<void>();
+  const steps = { steps: [], ms: 700 };
+  const { store } = make({ conversations, ai: {
+    answer: async () => {
+      started.resolve();
+      await release.promise;
+      return ok({ text: 'Original answer', sources: [] });
+    },
+    research: async () => ok(steps),
+  } });
+  await store.boot();
+  vi.useFakeTimers({ toFake: ['setTimeout'] });
+  try {
+    const accepted = resultValue(await queueConversation(store, { scope, text: 'Original question' }, true));
+    await started.promise;
+    const pending = store.get().threads[key].at(-1)!;
+    const peer = sealConversation('jdoe', key, pending.at, [
+      { message: { ...pending, text: 'Peer pending version' } },
+    ], 100);
+    folder.publishExclusiveBytes(publishedName(peer), peer.bytes);
+    await vi.advanceTimersByTimeAsync(700);
+    const transcript = resultValue(await Chats.run(store, { chat: key }));
+    if (!('messages' in transcript)) throw new Error('Expected the chat transcript');
+    expect(transcript.messages.filter(({ id }) => id === accepted.receipt.messageId)
+      .map(({ text, research }) => [text, research])).toEqual([['', steps], ['Peer pending version', undefined]]);
+  } finally {
+    vi.useRealTimers();
+    release.resolve();
+    await store.quiesce();
+    conversations.close();
+  }
+});
+
+it('returns the saved completion even if a peer supersedes it before the waiting ask returns', async () => {
+  const { folder, privateFolder, shared } = fixture();
+  const conversations = conversationLog({ shared: folder, local: privateFolder, binding: shared, user: () => 'jdoe' });
+  const { store } = make({ conversations, ai: {
+    answer: async () => ok({ text: 'Original answer', sources: [] }),
+  } });
+  const save = store.saveConversationReply.bind(store);
+  vi.spyOn(store, 'saveConversationReply').mockImplementation(async (...args) => {
+    const saved = await save(...args);
+    const event = resultValue(saved);
+    const [chat, message] = args;
+    const peer = sealConversation('jdoe', chat, message.at, [
+      { message: { ...message, text: 'Peer correction' }, replaces: event },
+    ], 100);
+    folder.publishExclusiveBytes(publishedName(peer), peer.bytes);
+    resultValue(await store.loadConversations());
+    return saved;
+  });
+  try {
+    await store.boot();
+    const reply = await Chat.run(store, { allDeals: true, message: 'Original question' });
+    expect(resultValue(reply)).toMatchObject({ text: 'Original answer', state: 'done' });
+  } finally {
+    await store.quiesce();
+    conversations.close();
+  }
+});
+
+it('records the exact prompt version whose text was sent by retry', async () => {
+  const { folder, privateFolder, shared } = fixture();
+  const conversations = conversationLog({ shared: folder, local: privateFolder, binding: shared, user: () => 'jdoe' });
+  const at = '2026-01-01T00:00:00.000Z';
+  const ai = vi.fn(async () => ok({
+    text: 'Original answer', sources: [],
+    thread: { id: 'kept', model: 'standard', tokens: 20, opened: [], questions: [] },
+  }));
+  const { store } = make({ conversations, ai: { answer: ai } });
+  const prompt = { id: 'question', role: 'me', state: 'done', text: 'Original prompt', at } as const;
+  const peer = { ...prompt, text: 'Peer prompt' };
+  resultValue(await conversations.save(key, [prompt, peer,
+    { id: 'reply', role: 'ai', state: 'failed', text: '', at, replyTo: prompt.id }]));
+  try {
+    await store.boot();
+    resultValue(await Chat.run(store, { allDeals: true, chat: key, retry: true }));
+    expect(ai).toHaveBeenCalledWith(expect.objectContaining({ message: peer.text }));
+    const [first, second, , , completed] = resultValue(await conversations.history(key));
+    expect(completed.message.contextEvents).toEqual([first.event, second.event]);
+  } finally {
+    await store.quiesce();
+    conversations.close();
+  }
+});

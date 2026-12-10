@@ -66,14 +66,15 @@ async function runCheck(
 ) {
   const answerId = message.id;
   const answer = answerText(message);
-  const key = suggestionCheckKey(conversation, answerId, questionId);
+  const answerVersion = suggestionVersion(message, version);
+  const key = suggestionCheckKey(conversation, answerId, questionId, answerVersion);
   // #1120: Reserve the pair before awaiting the model so peers cannot start the same check.
   if (store.get().activity.suggestionChecks[key] === 'asking') {
     return fail(rejected('This check is already running'));
   }
   let failed = false;
   try {
-    setSuggestionCheck(store, conversation, answerId, questionId, 'asking');
+    setSuggestionCheck(store, conversation, answerId, questionId, 'asking', answerVersion);
     const checked = await CheckAnswer.run(store, { dealId, question: text, answer });
     const current = store.get();
     if (!samePerson(current.user?.name, person)) return fail(signedOut('Sign-in changed'));
@@ -90,7 +91,6 @@ async function runCheck(
       failed = !endedByStop(checked);
       return checked;
     }
-    const answerVersion = suggestionVersion(store, message, version);
     const kept = await store.keepSuggested(conversation, {
       answer: answerId, question: questionId, text, verdict: checked.value,
       ...(answerVersion ? { answerVersion } : {}),
@@ -98,6 +98,6 @@ async function runCheck(
     // #1120: The conversation notice retries the save, even when the model returned the same verdict.
     return kept.ok ? checked : { ...kept, suggestionSavePending: true as const };
   } finally {
-    setSuggestionCheck(store, conversation, answerId, questionId, failed ? 'failed' : null);
+    setSuggestionCheck(store, conversation, answerId, questionId, failed ? 'failed' : null, answerVersion);
   }
 }

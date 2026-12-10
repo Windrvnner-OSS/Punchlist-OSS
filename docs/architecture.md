@@ -971,11 +971,13 @@ The host catalog registers `Chat` (`ask`) and `Chats` (`chats`). `Chat` saves th
 together before the worker runs and waits by default. Answers for one chat run in order. A completion links to the
 exact pending version and saves under its original account even after an account change. Taken questions and
 suggestion inputs are frozen with the completion. A follow-up runs only with exact commitment proof and a new
-exclusive claim. An uncertain dispatch is held. A waiting `ask` waits for its own ready follow-ups, not another chat's.
+exclusive claim. An uncertain dispatch is held. A waiting `ask` returns its own completion and waits
+for its own ready follow-ups. Stop targets the local run even if a peer has superseded its pending message.
 
 The saved reply names its model tier even on failure so a retry asks the same model. A pending reply shows live
 research and carries `waitingForSignIn` while signed out. Host activity records `suggestionChecks` by conversation,
-answer, and question. A check shows `asking` until it ends, or `failed` until retried. Its verdict lives in the log.
+answer version, and question. A check shows `asking` until it ends, or `failed` until retried. Its verdict lives in the
+log.
 
 `Chats` pages saved chats with `limits.searchPage` and reads the full transcript by key or per-scope number. A
 finding or question has one unnumbered chat. On a finding chat, sent attachments carry `canAddToSources`, which

@@ -2,6 +2,7 @@
 import { expect, it, onTestFinished, vi } from 'vitest';
 import { CreateDeal } from '../../src/app/commands/deals';
 import { ReadSuggestions } from '../../src/app/actions/readSuggestions';
+import { CheckSuggestion } from '../../src/app/actions/checkSuggestion';
 import {
   CreateQuestion, DeleteQuestion, EditQuestionField, SetQuestionStatus, SetResponse,
 } from '../../src/app/commands/questions';
@@ -356,4 +357,36 @@ it('shows a live check only for the targeted suggestion across deals', async () 
   expect(val(await peer.dispatch(request(otherChat)))).toMatchObject({
     data: { first: [expect.not.objectContaining({ check: expect.anything() })] },
   });
+});
+
+it('shows a live suggestion check only for the selected answer version', async () => {
+  const { store, conversation, question } = await seeded();
+  const [prompt, reply] = exchange('first');
+  const events = [{ id: 'original', digest: 'a' }, { id: 'peer', digest: 'b' }];
+  const entries = events.map(({ id, digest }) => ({
+    answer: reply.id, answerVersion: `${id}:${digest}`, question: question.id, text: question.text,
+    proposed: true as const, order: 0,
+  }));
+  store.publishThreads({ [conversation]: [prompt, ...events.map((event) => ({ ...reply, event }))] },
+    { [conversation]: entries });
+  const started = deferred<void>();
+  const release = deferred<void>();
+  store.services.ai.addresses = async () => {
+    started.resolve();
+    await release.promise;
+    return ok(verdict);
+  };
+  const checking = CheckSuggestion.run(store, {
+    conversation, answerId: reply.id, answerVersion: entries[0].answerVersion, questionId: question.id,
+  });
+  try {
+    await started.promise;
+    const cards = val(await ReadSuggestions.run(store, { conversation }));
+    expect(cards.first.map(({ answerVersion, check }) => [answerVersion, check])).toEqual([
+      ['original:a', 'asking'], ['peer:b', undefined],
+    ]);
+  } finally {
+    release.resolve();
+    await checking;
+  }
 });

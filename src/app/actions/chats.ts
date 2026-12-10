@@ -6,6 +6,7 @@ import { fail, notFound, ok, rejected, signedOut, type Result } from '../../doma
 import { defineAction } from '../action';
 import { canAddToSources } from '../citations';
 import { chatNumbers, chatRows, resolveChat, type ChatRow } from '../chatRows';
+import { messageTarget, targetIn, targetKey } from '../conversationMessage';
 import { dealIdOf, scopeOfKey, type Scope } from '../conversationScope';
 import type { Message, State } from '../state';
 import { conversationVersion } from '../../domain/conversationEvent';
@@ -16,10 +17,10 @@ import { suggestedCards } from '../suggestedQuestion';
 import { loadedDeal } from './loadedDeal';
 import { dealField, pageField, paged, resolveDeal } from './reads';
 
-function chatMessage(state: State, message: Message, scope: Scope) {
+function chatMessage(state: State, message: Message, scope: Scope, version = messageTarget(message).version) {
   const { id, role, at } = message;
   const reply = {
-    ...chatReply(state, message), ...(message.event ? { version: conversationVersion(message.event) } : {}),
+    ...chatReply(state, message, version), ...(version ? { version } : {}),
   };
   if (scope.kind !== 'finding' || !reply.attached) return { id, role, at, ...reply };
   const record = state.findings[scope.findingId];
@@ -28,10 +29,11 @@ function chatMessage(state: State, message: Message, scope: Scope) {
   return { id, role, at, ...reply, attached };
 }
 
-export function chatReply(state: State, message: Message) {
+export function chatReply(state: State, message: Message, version = messageTarget(message).version) {
   const { id, text, model, attached, sources, offer } = message;
   const notice = endingNotice(message.ending, text);
-  const research = message.state === 'pending' ? state.activity.researching[id] : message.research;
+  const researchKey = targetKey({ id, version });
+  const research = message.state === 'pending' ? state.activity.researching[researchKey] : message.research;
   const waitingForSignIn = message.state === 'pending' && state.signin?.out === true;
   return {
     text, state: message.state === 'pending' ? 'answering' as const : message.state,
@@ -51,7 +53,8 @@ export function chatSuggestions(state: State, key: string) {
   return Object.fromEntries(Object.entries(suggestedCards(state, key).kept).map(([answerId, entries]) => [
     answerId, entries.map((entry) => {
       const questionId = entry.question;
-      const check = state.activity.suggestionChecks[suggestionCheckKey(key, answerId, questionId)];
+      const checkKey = suggestionCheckKey(key, answerId, questionId, entry.answerVersion);
+      const check = state.activity.suggestionChecks[checkKey];
       return { ...entry, conversation: key, answerId, questionId, ...(check ? { check } : {}) };
     }),
   ]));
@@ -111,7 +114,7 @@ async function readChat(
   const { kind, ...about } = scope;
   return ok({
     key, scope: kind, ...about, ...(number === undefined ? {} : { number }),
-    messages: messages.map((message) => chatMessage(state, message, scope)),
+    messages: messages.map((message) => chatMessage(state, message, scope, targetIn(store, message).version)),
     suggestions: chatSuggestions(state, key),
     ...conversationNotice(store),
     ...(versions ? { history: versions.value.map(({ message, event, supersededBy }) => ({

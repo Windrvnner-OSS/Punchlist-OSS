@@ -33,7 +33,7 @@ export const DismissSuggestion = defineAction({
     if (dealId && state.dealLoad[dealId] === 'loaded' && state.questions[questionId]?.dealId !== dealId) {
       return fail(notFound('Question not found on this deal', questionId));
     }
-    const version = suggestionVersion(store, message, answerVersion);
+    const version = suggestionVersion(message, answerVersion);
     const result = await store.keepSuggested(conversation, {
       answer: answerId, question: questionId, putAway: true, ...(version ? { answerVersion: version } : {}),
     });

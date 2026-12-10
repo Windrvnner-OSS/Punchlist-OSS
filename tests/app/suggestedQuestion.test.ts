@@ -105,6 +105,9 @@ it.each(['browser reload', 'two-PC fold'])('keeps the model’s proposal order a
   await second.loadDeal(env.dealId);
   val(await second.conversationsRestored());
   expect(env.cards(second).get(answer.id)?.map(({ question }) => question.id)).toEqual(expected);
+  const proposals = second.get().suggested[convKey(env.scope)].filter(({ proposed }) => proposed);
+  const version = answer.event && `${answer.event.id}:${answer.event.digest}`;
+  expect(proposals.map(({ answerVersion }) => answerVersion)).toEqual([version, version]);
 });
 
 it.each(['replaced answer', 'changed person'])('discards a late proposal after a %s', async (change) => {
