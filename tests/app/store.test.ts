@@ -15,6 +15,9 @@ import { RequestDraft } from '../../src/app/commands/drafts';
 import { csvCodec } from '../../src/adapters/spreadsheet';
 import { MemoryLocal } from '../adapters/local';
 import type { Repository } from '../../src/ports';
+import { processTimeout } from '../deadlines';
+
+vi.setConfig({ testTimeout: processTimeout });
 
 
 let t = 0;

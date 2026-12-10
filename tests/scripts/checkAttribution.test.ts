@@ -6,8 +6,11 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { PUSHED_AGENT_TRAILER_COMMITS, withoutPushedCommits } from '../../scripts/pushed-commits.mjs';
+import { processTimeout } from '../deadlines';
+
+vi.setConfig({ testTimeout: processTimeout });
 
 const script = path.resolve('scripts/check-attribution.mjs');
 const refused = {

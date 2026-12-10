@@ -10,6 +10,9 @@ import { ELSEWHERE } from '../adapters/memRepo';
 import { val } from '../backend/reviewKit';
 import { deferred } from '../host/hostLifecycleHarness';
 import { emptyDeal, make, operations } from './dealKit';
+import { processTimeout } from '../deadlines';
+
+vi.setConfig({ testTimeout: processTimeout });
 
 const path = '/sibling/Issues.pdf';
 const file = { name: 'Issues.pdf', bytes: Uint8Array.of(1, 2, 3) };

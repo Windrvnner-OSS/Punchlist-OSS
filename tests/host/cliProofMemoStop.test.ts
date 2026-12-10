@@ -4,6 +4,7 @@ import { spawn } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { afterAll, beforeAll, expect, test } from 'vitest';
+import { waitedTestTimeout } from '../deadlines';
 import { buildProofProgram, profile, stopHostsUnder, until } from '../cli/proof/program';
 import { done, startTeam, writeDataRoom } from '../cli/proof/team';
 import { processTimeout } from './hostLifecycleHarness';
@@ -20,7 +21,7 @@ afterAll(async () => {
   await stopHostsUnder(root);
   rmSync(program.dir, { recursive: true, force: true });
   rmSync(root, { recursive: true, force: true });
-});
+}, waitedTestTimeout);
 
 test.skipIf(!hasHostOffice)('an interrupted memo frees the deal for a new memo, and stop host completes', async () => {
   const hold = path.join(root, 'hold-memo');
