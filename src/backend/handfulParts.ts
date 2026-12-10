@@ -62,7 +62,8 @@ export function readHandfulPart(
         if (!halves.length) {
           request.failed = batch;
           const names = docs.map(({ name }) => name).join(', ');
-          throw Object.assign(chained(`${names}: too long to send`, error), { code: 'doctoolong' });
+          const provider = (error as { provider?: string }).provider;
+          throw Object.assign(chained(`${names}: too long to send`, error), { code: 'doctoolong', provider });
         }
         expected(error, 'toolong');
         queue.unshift(...halves);

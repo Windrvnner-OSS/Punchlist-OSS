@@ -12,6 +12,8 @@ import { classify, isGenericRefusal } from '../../src/backend/modelError';
 import { quotedPage } from './citedReplyKit';
 import { cutOff, tooLong, TOO_LONG_REPLY, CUT_BEFORE_IT, UNREACHED, UNUSABLE_ON_IT } from '../../src/backend/limits';
 
+import { oversizedNotices } from '../../src/backend/checklistLosses';
+import { checklistRun } from '../../src/backend/checklistRunState';
 import { readChecklistHandfuls, readOwnGroup, type Seen } from '../../src/backend/ownReads';
 
 it('retains the ordered suffix after splitting a checklist part', async () => {
@@ -55,6 +57,30 @@ it('does not replay an unread suffix already attempted by the checklist queue', 
     return new Map([[item.id, { kind: 'none', need: 'More evidence' }]]);
   });
   expect(calls).toEqual([[FA.docId, TS.docId]]);
+});
+
+it('retains the tagged cause of a terminal comparison without blaming the clean', async () => {
+  const [item] = items(1);
+  const clean = doc(3, 'Agreement.pdf');
+  const pair = doc(4, 'Agreement blackline.pdf');
+  const original = Object.assign(tooLong('provider input limit'), { provider: 'claude', model: 'standard' });
+  const losses = new Map();
+  const failures: unknown[] = [];
+  await checklistRun.run({ losses, keep: () => {} }, () =>
+    readChecklistHandfuls([item], [clean, pair], {
+      dealId: 'd1', explicit: true, refused: new Set(), room: { items: 1, docs: Infinity, stuck: 0 },
+      clean: new Map([[pair.docId, clean]]), planned: new Map([[item.id, new Set([pair.docId])]]),
+      sizeOf: () => 1,
+      isolate: async () => new Map(),
+      remember: () => {},
+      keepRefusal: (error) => failures.push(error),
+      check: async () => { throw original; },
+    }));
+  expect(oversizedNotices(losses, 'd1', new Set([clean.docId]))).toEqual([]);
+  expect(oversizedNotices(losses, 'd1', new Set([pair.docId]))).toEqual([
+    `claude (standard): ${clean.name}, ${pair.name}: too long to send: provider input limit`,
+  ]);
+  expect(failures).toEqual([expect.objectContaining({ code: 'doctoolong', cause: original })]);
 });
 
 it.each([
@@ -558,7 +584,10 @@ describe('faults found in the first build', () => {
     t.svc.complete = async (input) => { if (isCheck(input.prompt)) { tRefused++; throw tooLong('too long', 400); } return tOrig(input); };
     const u = val(await t.ai.firstPass('d1'));
     expect(u.unsettled.length).toBe(60); expect(tRefused).toBeLessThanOrEqual(8 * 4);       // each document is refused alone once per model at most, then left out
-    expect(val(await t.ai.checklist!('d1'))[0]).toMatchObject({ result: 'unsettled', why: `A document it was to be checked against was too long to send to ${SERVICE}.` });
+    expect(val(await t.ai.checklist!('d1'))[0]).toMatchObject({
+      result: 'unsettled',
+      why: expect.stringContaining(`A document it was to be checked against was too long to send to ${SERVICE}.`),
+    });
   });
 
   it('one document too long on its own is left out, and the rest of the run goes on at full size with the others', async () => {

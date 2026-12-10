@@ -52,6 +52,6 @@ export function selectComparisonEvidence(
 }
 
 /** #1430: A smaller request still reads a comparison and its clean draft together. */
-export function firstEvidenceBatch(docs: DocRecord[], clean: Map<string, DocRecord>, width: number) {
-  return reassessmentBatches(docs.map((rec) => ({ dealId: '', rec })), clean, width)[0];
+export function firstEvidenceBatch(docs: DocRecord[], clean: Map<string, DocRecord>, width: number, dealId = '') {
+  return reassessmentBatches(docs.map((rec) => ({ dealId, rec })), clean, width)[0];
 }

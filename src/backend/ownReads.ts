@@ -9,7 +9,8 @@ import { CUT_BEFORE_IT, CUT_ON_IT, type ChangeShare } from './limits';
 import type { PieceFacts, RoundState } from './rounds';
 import { inParts, type PartsDone } from './parts';
 import { SERVICE } from '../control';
-import { checklistRefusal } from './checklistRunState';
+import { checklistRefusal, checklistRun } from './checklistRunState';
+import { recordOversizedUnit } from './checklistLosses';
 import { isGenericRefusal } from './modelError';
 import { unreachable } from './aiFailure';
 import { firstEvidenceBatch } from './comparisonEvidence';
@@ -195,13 +196,14 @@ export function packOwn(items: ChecklistItem[], own: Map<string, DocRecord[]>, w
 
 /** Share identical chunks and read them in code-unit order, including across items. */
 export function groupOwnChunks(
-  items: ChecklistItem[], own: Map<string, DocRecord[]>, width: number, clean = new Map<string, DocRecord>(),
+  items: ChecklistItem[], own: Map<string, DocRecord[]>, width: number,
+  clean = new Map<string, DocRecord>(), dealId = '',
 ): OwnGroup[] {
   const groups = new Map<string, OwnGroup>();
   for (const item of items) {
     const docs = [...own.get(item.id)!].sort((left, right) =>
       left.docId < right.docId ? -1 : left.docId > right.docId ? 1 : 0);
-    const batches = reassessmentBatches(docs.map((rec) => ({ dealId: '', rec })), clean, width);
+    const batches = reassessmentBatches(docs.map((rec) => ({ dealId, rec })), clean, width);
     for (const batch of batches) addOwnGroup(groups, item, batch);
   }
   return [...groups.values()].sort((left, right) => {
@@ -227,11 +229,11 @@ function collectOwnBatch(
 export async function readOwnChain(
   items: ChecklistItem[], own: Map<string, DocRecord[]>, width: number, clean: Map<string, DocRecord>,
   readFor: Map<string, Set<string>>,
-  read: OwnReader, explicit = true,
+  read: OwnReader, explicit = true, dealId = '',
 ) {
   const sent = new Map(items.map(({ id }) => [id, new Set<string>()]));
   const seen = new Map<string, Seen>();
-  for (const batch of groupOwnChunks(items, own, width, clean)) {
+  for (const batch of groupOwnChunks(items, own, width, clean, dealId)) {
     if (checklistRefusal()) break;
     for (const { id } of batch.items) readFor.delete(id);
     await readOwnParts(batch, read, readFor, seen, sent);
@@ -337,6 +339,7 @@ type HandfulRead = HandfulCarry & {
   room: HandfulRoom;
   clean: Map<string, DocRecord>;
   batch?: Batch;
+  dealId?: string;
   check: ReadHandful;
   remember: RememberHandful;
   sizeOf: (items: ChecklistItem[]) => number;
@@ -374,7 +377,7 @@ export async function readChecklistHandfuls(items: ChecklistItem[], docs: DocRec
   let rest = explicit ? docs : docs.filter(({ docId }) => !refused.has(docId));
   while (todo.length && rest.length) {
     const packed = rest.length === docs.length ? read.batch : undefined;
-    const selected = packed ?? firstEvidenceBatch(rest, clean, explicit ? Infinity : room.docs)!;
+    const selected = packed ?? firstEvidenceBatch(rest, clean, explicit ? Infinity : room.docs, read.dealId)!;
     const batch: Parameters<typeof readHandfulPart>[0] = { batch: selected };
     const { done, alone, next, refusedAsk } = await readChecklistPart(todo, batch, read, out, open);
     if (refusedAsk) {
@@ -382,6 +385,8 @@ export async function readChecklistHandfuls(items: ChecklistItem[], docs: DocRec
       return finishStoppedHandfuls(todo, done, true, out, open);
     }
     if (alone) {
+      const ledger = checklistRun.getStore()?.losses;
+      if (ledger && done.stopped instanceof Error) recordOversizedUnit(batch.failed!, done.stopped, ledger);
       keepRefusal(done.stopped);
       if (explicit) return finishStoppedHandfuls(todo, done, true, out, open);
       for (const { rec } of batch.failed!.recs) refused.add(rec.docId);

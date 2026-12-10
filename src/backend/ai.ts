@@ -173,7 +173,7 @@ import { checklistWeakWhy, keepChecklistRefusal } from './checklistRunStop';
 import {
   checklistRun, checklistRefusal, requireRunningChecklist, isChecklistRefusal, type ChecklistRunStop,
 } from './checklistRunState';
-import { uploadNotices } from './checklistLosses';
+import { oversizedNotices, uploadNotices } from './checklistLosses';
 import { dispatchSingleChecklistRow } from './checklistDispatch';
 import { createListedSend } from './listedSend';
 import type {
@@ -3946,8 +3946,10 @@ export function nodeAi(o: AiOptions) {
       const where = places.flatMap((x) => (x.docId ? [{ docId: x.docId, loc: x.loc, ...quoteFields(x) }] : []));
       // the documents a satisfied item was settled on count among those it was read against, so that one of them going is noticed
       const trail = trailOf.get(it.id)?.length ? { trail: trailOf.get(it.id)! } : {};
-      const uploads = uploadNotices(checklistRun.getStore()?.losses, dealId, planned.get(it.id) ?? new Set());
-      const why = [more.why, departedOwn.get(it.id)?.notice, ...uploads].filter(Boolean).join(' ');
+      const losses = checklistRun.getStore()?.losses;
+      const chosen = planned.get(it.id) ?? new Set<string>();
+      const notices = [...uploadNotices(losses, dealId, chosen), ...oversizedNotices(losses, dealId, chosen)];
+      const why = [more.why, departedOwn.get(it.id)?.notice, ...notices].filter(Boolean).join(' ');
       const line = {
         item: it.id,
         text: it.text,
@@ -4061,7 +4063,7 @@ export function nodeAi(o: AiOptions) {
       };
       return readChecklistHandfuls(items, docs, {
         room: r, clean: checkDrafts, check, remember, sizeOf, explicit: !!options.own, refused,
-        planned, earlier: options.earlier, batch: options.batch,
+        dealId, planned, earlier: options.earlier, batch: options.batch,
         isolate: (part) => isolateAwayItems(part, docs, model, options, awayByItem),
         keepRefusal: (error, what = 'check document refused') => keptFailure(what, dealId, error),
       });
@@ -4121,7 +4123,7 @@ export function nodeAi(o: AiOptions) {
       items: ChecklistItem[], own: Map<string, DocRecord[]>, read: Parameters<typeof readOwnChain>[5], explicit = true,
     ) => {
       const seen = await readOwnChain(
-        items, own, width, checkDrafts, readFor, read, explicit);
+        items, own, width, checkDrafts, readFor, read, explicit, dealId);
       return explicit ? acceptOwn(own, seen) : seen;
     };
     const baselineIds = (it: ChecklistItem) => {
