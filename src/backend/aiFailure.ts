@@ -1,7 +1,7 @@
 import { control, SERVICE } from '../control';
 import type { FailureLog } from '../ports/failures';
 import { chained, quotaKind } from '../domain/errors';
-import { errorChainTextWithModel, errorText, fail } from '../domain/result';
+import { errorChainTextWithModel, errorText, fail, type Failure } from '../domain/result';
 import { TOO_LONG_ASK, TOO_LONG_REPLY, UNREAD_REPLY } from './limits';
 import { writeFailureLine } from './failureLine';
 import { isStopCut } from './stopCut';
@@ -114,3 +114,9 @@ export const notRead = (reason: string) => fail<never>({ kind: 'failed', message
 /** The error of a reply that could not be used, saying `unread` as the callers that translate it expect, and why. */
 export const unreadBecause = (reason: string): Error =>
   Object.assign(new Error(UNREAD_REPLY, { cause: new Error(reason) }), { code: 'unread' });
+
+/** A failed read kept as a failure of the model call's own kind, with its message and what the service said (#1017). */
+export const keptAsFailed = (error: Failure) =>
+  fail<never>({
+    kind: 'failed', message: error.message, ...('cause' in error && error.cause !== undefined ? { cause: error.cause } : {}),
+  });
