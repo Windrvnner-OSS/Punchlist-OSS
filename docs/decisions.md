@@ -632,6 +632,8 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - Local meaning inference uses the existing `limits.aiRetries` budget (#1823).
 - Retryable model failures and empty replies are retried quietly, up to twice by default after 2 and 4 seconds.
   An unreachable service follows its own recovery path. Keep everything the person typed.
+- The first generic ask refusal after retries stops checklist dispatch. Completed verdicts stay, and unsettled
+  items carry the provider, model ID and exact error. The next check starts fresh (#417).
 - Decision: Check parts opt in to a direct Claude cache breakpoint on the last repeated document (#455).
 - Decision: Connectors retry 408, 409, 429 and 5xx, honoring Retry-After. An `x-should-retry` header overrides
   the default retry status, after credential refusals, spend caps and non-retryable request refusals are classified.

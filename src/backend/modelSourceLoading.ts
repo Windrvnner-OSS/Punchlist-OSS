@@ -1,3 +1,5 @@
+// Load model-store files without treating a stopped checklist as a document failure.
+import { isChecklistRefusal } from './checklistRunState';
 import { fail, ok } from '../domain/result';
 import type { AiService } from '../ports';
 import type { AiOptions } from './ai';
@@ -17,6 +19,7 @@ export function modelSourceLoading(o: Pick<AiOptions, 'docs' | 'keeper'>, keptFa
       const wanted = await o.docs.wanted(dealId, docs.map(({ docId }) => docId), mode);
       return await o.keeper.ensure(wanted);
     } catch (error) {
+      if (isChecklistRefusal(error)) throw error;
       const named = namedFailure(error, model);
       keptFailure('sending documents', dealId, named);
       throw named;

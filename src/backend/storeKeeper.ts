@@ -10,6 +10,7 @@
  * files): it is never removed, and it does not count toward the limit, which is on the app's own files only (decisions:
  * "The app counts only its own files there").
  */
+import { requireRunningChecklist } from './checklistRunState';
 import type { ModelService } from './service';
 import type { Folder } from './logRepository';
 import { control } from '../control';
@@ -129,6 +130,7 @@ export class StoreKeeper {
   /** Upload one document, telling it what came of it: a service refusal is reported with its exact text. */
   private async upload(d: WantedDoc): Promise<string> {
     const bytes = await d.read();
+    requireRunningChecklist();
     try {
       const fileId = await this.svc.upload({ name: storeName(d.docId, d.name), bytes });
       d.sent?.({ ok: true });

@@ -1,4 +1,5 @@
 // Group checklist evidence into model calls and combine the replies from those calls.
+import { noted } from '../ports/errorNotes';
 import type { Sent } from './agentKit';
 import type { Source } from '../domain/model';
 import type { ChecklistItem } from './ai';
@@ -7,6 +8,7 @@ import { CUT_BEFORE_IT, CUT_ON_IT, type ChangeShare } from './limits';
 import type { PieceFacts, RoundState } from './rounds';
 import { inParts, type PartsDone } from './parts';
 import { SERVICE } from '../control';
+import { checklistRefusal } from './checklistRunState';
 import { isGenericRefusal } from './modelError';
 import { unreachable } from './aiFailure';
 import { firstEvidenceBatch } from './comparisonEvidence';
@@ -223,12 +225,13 @@ export function collectOwnBatch(
 export async function readOwnChain(
   items: ChecklistItem[], own: Map<string, DocRecord[]>, width: number, clean: Map<string, DocRecord>,
   readFor: Map<string, Set<string>>,
-  sendable: (docs: DocRecord[]) => Promise<DocRecord[]>, read: OwnReader, explicit = true,
+  sendable: (docs: DocRecord[]) => Promise<DocRecord[] | undefined>, read: OwnReader, explicit = true,
 ) {
   const sent = new Map(items.map(({ id }) => [id, new Set<string>()]));
   const seen = new Map<string, Seen>();
   for (const batch of groupOwnChunks(items, own, width, clean)) {
     const docs = await sendable(batch.docs);
+    if (!docs) break;
     for (const { id } of batch.items) readFor.delete(id);
     await readOwnParts({ items: batch.items, docs }, read, readFor, seen, sent);
     if (!explicit) continue;
@@ -276,6 +279,7 @@ async function readOwnParts(
   while (pending.length) {
     const next = new Map<string, OwnGroup>();
     for (const part of pending) {
+      if (checklistRefusal()) return;
       const replies = await read(part.items, part.docs, seen);
       collectOwnBatch(part, replies, readFor, seen, sent, next, own);
     }
@@ -322,23 +326,25 @@ export function citedByLooks(on: ChecklistItem[], facts: Map<string, PieceFacts>
  * round go in rounds of their own, and if one of those cannot be sent either, its items wait too.
  */
 export function ownEvidenceRounds(
-  width: number, sendable: (docs: DocRecord[], unsent: string[]) => Promise<DocRecord[]>,
+  width: number, sendable: (docs: DocRecord[], unsent: string[]) => Promise<DocRecord[] | undefined>,
 ) {
-  return async (items: ChecklistItem[], own: Map<string, DocRecord[]>, explicit = true) => {
-    const rounds: (OwnGroup & { chosen: DocRecord[]; unsent: string[] })[] = [];
+  return async (items: ChecklistItem[], own: Map<string, DocRecord[]>, explicit: boolean,
+    place: (group: OwnGroup) => Promise<void>,
+  ) => {
     const lost: [ChecklistItem, string[]][] = [];
     for (const r of packOwn(items, own, width)) {
       const round = await loadOwnEvidence(r, sendable);
+      if (!round) break;
       const gone = new Set(round.unsent);
       // A closed folder holds back only the items that depended on it.
       if (!explicit || !gone.size) {
-        rounds.push(round);
+        await place(round);
         continue;
       }
       const rest = splitAwayItems(r.items, own, gone, lost);
-      await loadRemainingOwnEvidence(packOwn(rest, own, width), sendable, rounds, lost);
+      await loadRemainingOwnEvidence(packOwn(rest, own, width), sendable, place, lost);
     }
-    return { rounds, lost };
+    return lost;
   };
 }
 
@@ -356,23 +362,24 @@ function splitAwayItems(
 }
 
 async function loadOwnEvidence(
-  group: OwnGroup, sendable: (docs: DocRecord[], unsent: string[]) => Promise<DocRecord[]>,
+  group: OwnGroup, sendable: (docs: DocRecord[], unsent: string[]) => Promise<DocRecord[] | undefined>,
 ) {
   const unsent: string[] = [];
   const docs = await sendable(group.docs, unsent);
-  return { items: group.items, chosen: group.docs, docs, unsent };
+  return docs && { items: group.items, docs, unsent };
 }
 
 async function loadRemainingOwnEvidence(
-  groups: OwnGroup[], sendable: (docs: DocRecord[], unsent: string[]) => Promise<DocRecord[]>,
-  rounds: (OwnGroup & { chosen: DocRecord[]; unsent: string[] })[], lost: [ChecklistItem, string[]][],
+  groups: OwnGroup[], sendable: (docs: DocRecord[], unsent: string[]) => Promise<DocRecord[] | undefined>,
+  place: (group: OwnGroup) => Promise<void>, lost: [ChecklistItem, string[]][],
 ): Promise<void> {
   for (const group of groups) {
     const next = await loadOwnEvidence(group, sendable);
+    if (!next) return;
     if (group.docs.length && !next.docs.length) {
       for (const item of group.items) lost.push([item, next.unsent]);
     } else {
-      rounds.push(next);
+      await place(next);
     }
   }
 }
@@ -415,11 +422,15 @@ async function readChecklistPart(
   const { room, clean, check, remember, sizeOf, isolate } = read;
   const size = sizeOf(todo);
   const done = await inParts(todo, size, readHandfulPart(batch, clean, room, check, remember), room);
-  if (unreachable(done.stopped)) throw done.stopped;
+  const stop = checklistRefusal();
+  // A concurrent outage is still recorded below, but recovery must not reschedule a terminally refused share.
+  if (!stop && unreachable(done.stopped)) throw done.stopped;
   const alone = (done.stopped as { code?: string } | undefined)?.code === 'doctoolong';
   if (done.size < size && !alone) room.items = done.size;
   // D3: Keep completed replies, but don't start isolation calls once the ask has been refused.
-  const refusedAsk = isGenericRefusal(done.stopped);
+  if (stop && done.stopped && done.stopped !== stop) noted(done.stopped, 'in-flight checklist part');
+  if (stop) done.stopped = stop;
+  const refusedAsk = !!stop || isGenericRefusal(done.stopped);
   const next = collectHandfulReplies(todo, done, refusedAsk ? new Map() : await isolate(todo), out, open);
   return { done, alone, next, refusedAsk };
 }
@@ -435,7 +446,7 @@ export async function readChecklistHandfuls(items: ChecklistItem[], docs: DocRec
     const batch = { docs: firstEvidenceBatch(rest, clean, room.docs)?.recs.map(({ rec }) => rec) ?? [] };
     const { done, alone, next, refusedAsk } = await readChecklistPart(todo, batch, read, out, open);
     if (refusedAsk) {
-      keepRefusal(done.stopped, 'check ask refused');
+      if (!checklistRefusal()) keepRefusal(done.stopped, 'check ask refused');
       return finishStoppedHandfuls(todo, done, true, out, open);
     }
     if (alone) {

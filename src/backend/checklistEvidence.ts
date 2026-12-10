@@ -1,6 +1,10 @@
 // #417: A later checklist batch can cite only the earlier sources shown for that item.
 import { keepsSourcePlaces } from '../domain/cite';
-import type { ChecklistItem } from './ai';
+import { key } from '../domain/checklist';
+import { causeOf } from './aiFailure';
+import { checklistRefusal } from './checklistRunState';
+import { headsOf } from './aiRepositoryReads';
+import type { Checklist, ChecklistItem } from './ai';
 import type { Sent } from './agentKit';
 import type { DocRecord } from './documents';
 import { readJson } from './lenient';
@@ -124,6 +128,18 @@ type ChecklistRetry = {
   standardRoom: () => { whole?: boolean; stuck: number } | undefined;
 };
 
+/** All direct checks and tier retries stop here before rebuilding their evidence. */
+export function guardChecklistAsk(ask: ChecklistRetry['ask']): ChecklistRetry['ask'] {
+  return (items, docs, model, options) => {
+    const stopped = checklistRefusal();
+    if (stopped) {
+      const reason = causeOf(stopped);
+      return Promise.resolve(new Map(items.map(({ id }) => [id, { ...weakOne, last: true, reason }])));
+    }
+    return ask(items, docs, model, options);
+  };
+}
+
 /** Retry unusable replies on Standard, then Thorough, for this handful. */
 export function checklistReplySettler({ ask, readFor, standard, thorough, standardRoom }: ChecklistRetry) {
   return async (
@@ -188,4 +204,37 @@ function keepChecklistPlaces(
   const sent = correctionDocs.get(retained.attempt);
   if (sent) readFor.set(id, sent);
   return retained.item;
+}
+
+/** Broad first, with repeated wording checked once. Kept here so the D3 stop fits ai.ts's line budget. */
+export function mergeChecklist(c: Checklist): ChecklistItem[] {
+  const seenText = new Set<string>();
+  const seenId = new Set<string>();
+  const out: ChecklistItem[] = [];
+  for (const raw of [...(c?.broad ?? []), ...(c?.product ?? []), ...(c?.sector ?? []), ...(c?.technology ?? [])]) {
+    const { id, text, heads } = givenItem(raw);
+    const wording = key(text);
+    if (!id || !text.trim() || seenId.has(id) || seenText.has(wording)) continue;
+    seenId.add(id);
+    seenText.add(wording);
+    out.push({ id, text, ...(heads ? { heads } : {}) });
+  }
+  return out;
+}
+/** an item's id (a handle, its edge white space dropped) and its wording as given; anything not text is empty */
+function givenItem(it: ChecklistItem | undefined): { id: string; text: string; heads: string } {
+  const id = typeof it?.id === 'string' ? it.id.trim() : '';
+  const text = typeof it?.text === 'string' ? it.text : '';
+  return { id, text, heads: headsOf(it ?? {}) };
+}
+
+/** #1162: Validate whole rows before a cut as a reply. Kept here to fit the D3 stop within ai.ts's line budget. */
+export function cutRowsRefused(
+  unusable: (text: string) => boolean | string, rows: unknown[], cutText: string | undefined,
+  keep: (text: string, reason: boolean | string) => void,
+): boolean {
+  const prefix = JSON.stringify({ items: rows });
+  const said = unusable(prefix);
+  if (said) keep(cutText ?? prefix, said);
+  return !!said;
 }

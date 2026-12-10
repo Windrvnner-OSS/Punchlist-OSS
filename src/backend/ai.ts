@@ -119,9 +119,8 @@ import { appendOwn, dealFiles, healOwn, wholeLines } from './ownFile';
 import { createHash } from 'node:crypto';
 import { expected, whenSettled } from '../domain/errors';
 import { noted, notedUnless } from '../ports/errorNotes';
-import { key } from '../domain/checklist';
 import {
-  checkedRecords, headsOf, itemWords, readDealContext, readDealItems, UnreadCheckRecords, type DealAbout,
+  checkedRecords, itemWords, readDealContext, readDealItems, UnreadCheckRecords, type DealAbout,
   type DealContext,
 } from './aiRepositoryReads';
 import { AsyncLocalStorage } from 'node:async_hooks';
@@ -170,6 +169,10 @@ import {
 import { codeOf, type Talked } from './agentKit';
 import type { SendBack } from './reportTypes';
 import { fittedRead, readReassessment, readReassessmentRound, type ReadAgain } from './reassessReads';
+import { checklistWeakWhy, keepChecklistRefusal, loadWhileChecklistRuns } from './checklistRunStop';
+import {
+  checklistRun, checklistRefusal, requireRunningChecklist, isChecklistRefusal, type ChecklistRunStop,
+} from './checklistRunState';
 import { createListedSend } from './listedSend';
 import type {
   DealDoc, FittedAnswer, FolderFound, Looked, Unusable,
@@ -202,7 +205,8 @@ import {
 import {
   carryChecklistSources, checklistSources, checkRows, checklistRejections, checkUnusable,
   checklistCandidateRecords, keepChecklistRecords, rememberChecklistSources, withChecklistCompanions,
-  type CandidateCompanions, itemsWithChecklistEvidence, checklistReplySettler,
+  type CandidateCompanions, itemsWithChecklistEvidence, checklistReplySettler, mergeChecklist,
+  cutRowsRefused, guardChecklistAsk,
 } from './checklistEvidence';
 import { lookResult, lookSame, lookBefore } from './roundsLook';
 import {
@@ -851,7 +855,7 @@ export function nodeAi(o: AiOptions) {
   /** how many model replies have come back; a batch reads the round log again after each (`readAfterEachAnswer`) */
   let modelAnswers = 0;
   function cutOffFenceText(error: unknown, model: string, kind: string, what: string): string {
-    const cause = namedFailure(error, model);
+    const cause = keepChecklistRefusal(error, model) ?? namedFailure(error, model);
     const partial = (error as { text?: string })?.text ?? '';
     if (!isCutOff(error) || !fenceCodeReason(partial)) throw cause;
     keptFailure(what, kind, cause);
@@ -867,6 +871,7 @@ export function nodeAi(o: AiOptions) {
     let fence: string | false = false;
     const raw = await retried(async () => {
       const prepared = await requestWithPresentSources(input);
+      requireRunningChecklist();
       spend(b);
       const asked = withDataRule(tries.prompted(prepared));
       let sentChars: number | undefined;
@@ -1212,7 +1217,7 @@ export function nodeAi(o: AiOptions) {
       return await repairJson(input, raw, keys, shape);
     } catch (e) {
       keptUnread(input, raw, why);   // the reply that needed repair, whatever became of the repair
-      if (unreachable(e)) throw e;
+      if (isChecklistRefusal(e) || unreachable(e)) throw e;
       if (isCutOff(e)) throw cutReply(e, keys);
       keptFailure('json reply retry', input.kind, e);
       return unread(why, e as Error);
@@ -1313,6 +1318,7 @@ export function nodeAi(o: AiOptions) {
       request: ConverseInput & { preparation?: Preparation },
     ): Promise<Conversed & { cut?: true }> => {
       const prepared = await requestWithPresentSources(request, alreadyMissing);
+      requireRunningChecklist();
       spend(b);
       const asked = withDataRule(prepared);
       let reply = '';
@@ -1415,7 +1421,7 @@ export function nodeAi(o: AiOptions) {
     try {
       return { r: await converse(asked) };
     } catch (e) {
-      if (!isCutOff(e)) throw turnFailure(e, input);
+      if (!isCutOff(e)) throw isChecklistRefusal(e) ? e : turnFailure(e, input);
       return { cut: e };
     }
   }
@@ -1491,7 +1497,7 @@ export function nodeAi(o: AiOptions) {
     } catch (e) {
       // the reply that needed repair is kept even when the repair call could not be made
       const original = keptUnreadReply(input, String(r.text ?? ''), 'unreadable reply');
-      if (unreachable(e) || codeOf(e) === SOURCE_GONE) throw e;
+      if (isChecklistRefusal(e) || unreachable(e) || codeOf(e) === SOURCE_GONE) throw e;
       // a refusal of the repaired reply (ids it was not given) goes up with its reason, so the kept conversation is
       // asked again in full and told what it named (#2018); it was kept when it was refused
       if ((e as { reason?: unknown } | null)?.reason) throw e;
@@ -1584,7 +1590,7 @@ export function nodeAi(o: AiOptions) {
     const round = (run: () => Promise<void>) => withoutSignInRequest(
       () => withHostStop(o.stopping, () => costs.outsideRun(() => logged('describe', dealId, run))),
     );
-    q.run ??= round(async () => {
+    q.run ??= checklistRun.exit(() => round(async () => {
       await null;                                                                // so that `q.run` is set before anything below can clear it
       try {
         await describeQueue(describing, dealId, q.ids, (id) => asked.delete(key(id)));
@@ -1592,7 +1598,7 @@ export function nodeAi(o: AiOptions) {
         // cleared in the same step as the queue is seen empty: a document queued after that starts a new round
         q.run = null;
       }
-    }).catch((error) => noted(error, 'the description queue'));
+    })).catch((error) => noted(error, 'the description queue'));
   }
   // ── third-party reports: every issue an outside advisor raises is a finding (reports.ts) ──
   const writes = { repo: o.repo, clock, announce: o.announce };
@@ -2610,51 +2616,12 @@ export function nodeAi(o: AiOptions) {
     const own = await readDealItems(o.repo, dealId);
     return own ?? (done ?? [...latest.keys()]).map((id) => ({ id }));
   }
-  /** the four layers as one list, broad first; an item worded the same as an earlier one is checked once */
-  function merge(c: Checklist): ChecklistItem[] {
-    const seenText = new Set<string>(); const seenId = new Set<string>(); const out: ChecklistItem[] = [];
-    for (const raw of [...(c?.broad ?? []), ...(c?.product ?? []), ...(c?.sector ?? []), ...(c?.technology ?? [])]) {
-      const { id, text, heads } = givenItem(raw);
-      const wording = key(text);
-      if (!id || !text.trim() || seenId.has(id) || seenText.has(wording)) continue;
-      seenId.add(id);
-      seenText.add(wording);
-      out.push({ id, text, ...(heads ? { heads } : {}) });
-    }
-    return out;
-  }
-  /** an item's id (a handle, its edge white space dropped) and its wording as given; anything not text is empty */
-  function givenItem(it: ChecklistItem | undefined): { id: string; text: string; heads: string } {
-    const id = typeof it?.id === 'string' ? it.id.trim() : '';
-    const text = typeof it?.text === 'string' ? it.text : '';
-    return { id, text, heads: headsOf(it ?? {}) };
-  }
   /** the party label of each cited place that found its document (party scoping) */
   const labelsFor = (cited: unknown, sent: Sent[], unplaced?: number[]) => citedLabels(cited, sent, where, unplaced);
   /** `check`, listing fewer tracked changes while a refusal as too long can be met that way (#1381) */
   const checkHandful = (
     items: ChecklistItem[], sent: Sent[], options: Omit<CheckHow, 'share'>,
   ) => withFewerChanges((share) => check(items, sent, { ...options, share }));
-  /**
-   * Ask one model about some checklist items against some documents. If a folder becomes unavailable and documents
-   * are missing, return weak results for all items. Otherwise return null if no documents reached the store.
-   * Once the check proceeds to the model, the map carries the stored document IDs in `docs`. An unreadable reply
-   * or a cut-off reply with an unusable complete row returns that map empty, with no `cut` list.
-   * A cut-off reply with no parsed reply marks every item in `cut`.
-   * When the cut-off rows pass validation, keep results from before the last row and list missing items in `cut`.
-   * Throws when the service fails. With `redo`, send each item back with what was wrong with its first reply.
-   * The caller says whether this is the fast model's quick look (#43).
-   */
-  /** whether the whole rows before a cut must be refused, as a whole response would be; kept with why (#1162) */
-  function cutRowsRefused(
-    unusable: (text: string) => boolean | string, rows: unknown[], cutText: string | undefined,
-    kind: string, model: string,
-  ): boolean {
-    const prefix = JSON.stringify({ items: rows });
-    const said = unusable(prefix);
-    if (said) keptRejection('rejected reply (cut off)', kind, model, cutText ?? prefix, said);
-    return !!said;
-  }
   /** Keep complete rows from a cut so the caller can ask for the rest in smaller parts. */
   async function askChecklistRows(asked: Ask, fix: boolean) {
     const why: Why = {};
@@ -2668,6 +2635,16 @@ export function nodeAi(o: AiOptions) {
     }
   }
 
+  /**
+   * Ask one model about some checklist items against some documents. If a folder becomes unavailable and documents
+   * are missing, return weak results for all items. Otherwise return null if no documents reached the store.
+   * Once the check proceeds to the model, the map carries the stored document IDs in `docs`. An unreadable reply
+   * or a cut-off reply with an unusable complete row returns that map empty, with no `cut` list.
+   * A cut-off reply with no parsed reply marks every item in `cut`.
+   * When the cut-off rows pass validation, keep results from before the last row and list missing items in `cut`.
+   * Throws when the service fails. With `redo`, send each item back with what was wrong with its first reply.
+   * The caller says whether this is the fast model's quick look (#43).
+   */
   async function check(
     items: ChecklistItem[], sent: Sent[], how: CheckHow,
   ): Promise<Checked> {
@@ -2721,7 +2698,8 @@ export function nodeAi(o: AiOptions) {
     if (cut && !reply) return Object.assign(out, { cut: items });
     const rows = checklistReplyRows(reply, cut);
     if (!rows) return checklistRejections(out, items, unusable.rejectedItems(error));
-    if (cut && cutRowsRefused(unusable, rows, cutText, checklistLook(quick), model)) return out;
+    if (cut && cutRowsRefused(unusable, rows, cutText, (text, said) =>
+      keptRejection('rejected reply (cut off)', checklistLook(quick), model, text, said))) return out;
     for (const row of rows) {
       const item = items.find(({ id }) => id === row?.id);
       if (!item || out.has(item.id)) continue;
@@ -3807,7 +3785,7 @@ export function nodeAi(o: AiOptions) {
   }
 
   const itemsOf = async (dealId: string, about: DealAbout) =>
-    (await readDealItems(o.repo, dealId)) ?? builtItems(o.checklist, merge, dealId, about);
+    (await readDealItems(o.repo, dealId)) ?? builtItems(o.checklist, mergeChecklist, dealId, about);
 
   async function loadCheckContext(dealId: string, foreground: boolean): Promise<Result<CheckContext>> {
     const current = foreground ? runContext.get(dealId) : undefined;
@@ -4095,13 +4073,13 @@ export function nodeAi(o: AiOptions) {
         keepRefusal: (error, what = 'check document refused') => keptFailure(what, dealId, error),
       });
     };
-    const ask = (items: ChecklistItem[], docs: DocRecord[], model: string, options: HandfulOptions = {}) => {
+    const ask = guardChecklistAsk((items, docs, model, options) => {
       // A reply asked again must stand on the files sent in its own attempt (#1162).
       for (const it of items) {
         if (options.track || named.get(it.id)?.length) readFor.delete(it.id);
       }
       return askHandfuls(items, docs, model, options);
-    };
+    });
     const settleReplies = checklistReplySettler({
       ask, readFor, standard: m.standard, thorough: m.thorough, standardRoom: () => room.get(m.standard),
     });
@@ -4118,7 +4096,9 @@ export function nodeAi(o: AiOptions) {
         if (!last) return true;
         await note(it, 'gap');
       } else {
-        await note(it, 'unsettled', undefined, { why: reply.reason ?? UNUSABLE_ON_IT });
+        const stop = checklistRefusal();
+        const why = stop ? checklistWeakWhy(stop, reply) : reply.reason ?? UNUSABLE_ON_IT;
+        await note(it, 'unsettled', undefined, { why });
       }
       return false;
     };
@@ -4140,7 +4120,9 @@ export function nodeAi(o: AiOptions) {
       return wanting;
     };
     const wideOwn = (it: ChecklistItem, own: Map<string, DocRecord[]>) => isWideOwn(it, own, width);
-    const sendOwn = ownEvidenceRounds(width, (docs, unsent) => sendable(dealId, docs, m.standard, unsent));
+    const loadOwn = (docs: DocRecord[], unsent?: string[]) =>
+      loadWhileChecklistRuns(() => sendable(dealId, docs, m.standard, unsent));
+    const sendOwn = ownEvidenceRounds(width, loadOwn);
     const checkPairs = retainedPairs(dealId);
     const checkDrafts = comparisonDrafts(o.docs, dealId, checkPairs);
     const acceptOwn = (own: Map<string, DocRecord[]>, verdicts: Map<string, Seen>) =>
@@ -4149,7 +4131,7 @@ export function nodeAi(o: AiOptions) {
       items: ChecklistItem[], own: Map<string, DocRecord[]>, read: Parameters<typeof readOwnChain>[6], explicit = true,
     ) => {
       const seen = await readOwnChain(
-        items, own, width, checkDrafts, readFor, (docs) => sendable(dealId, docs, m.standard), read, explicit);
+        items, own, width, checkDrafts, readFor, loadOwn, read, explicit);
       return explicit ? acceptOwn(own, seen) : seen;
     };
     const baselineIds = (it: ChecklistItem) => {
@@ -4205,12 +4187,13 @@ export function nodeAi(o: AiOptions) {
       for (const it of wide) {
         if (await settleReply(it, wideReplies.get(it.id) ?? weakOne, last)) back.push(it);
       }
-      const { rounds, lost } = await sendOwn(items.filter((it) => own.has(it.id)), own, explicit);
+      const lost = await sendOwn(items.filter((it) => own.has(it.id)), own, explicit, async (r) => {
+        back.push(...await settle(r.items, r.docs, last, explicit ? own : undefined, extra));
+      });
       for (const [it, ids] of lost) {
         const why = holdReason(dealId, ids);
         await note(it, 'unsettled', undefined, { why });
       }
-      for (const r of rounds) back.push(...await settle(r.items, r.docs, last, explicit ? own : undefined, extra));
       return back;
     };
     /** an item written again as an earlier check recorded it, with the documents it was read against */
@@ -4262,7 +4245,7 @@ export function nodeAi(o: AiOptions) {
       for (const it of part) {
         const r = out.get(it.id)!;
         if (r.kind === 'weak') {
-          await keep(it, r.why);
+          if (!checklistRefusal()) await keep(it, r.why);
           continue;
         }
         trailOf.set(it.id, r.trail);
@@ -4342,9 +4325,7 @@ export function nodeAi(o: AiOptions) {
       items: ChecklistItem[], own: Map<string, DocRecord[]>,
       report: (item: ChecklistItem, result: string | undefined, docs: string[], reply?: Seen) => void,
     ) => {
-      const { rounds, lost } = await sendOwn(items.filter((it) => own.get(it.id)!.length), own);
-      for (const [it] of lost) report(it, 'held', []);
-      for (const r of rounds) {
+      const lost = await sendOwn(items.filter((it) => own.get(it.id)!.length), own, true, async (r) => {
         const isolated = new Set<string>();
         const seen = round?.def.kind === 'first' && r.items.every((it) => !named.get(it.id)?.length)
           ? await glanceOwn(r.items, r.docs, { track: true })
@@ -4359,7 +4340,8 @@ export function nodeAi(o: AiOptions) {
           const held = (hasArrivals || isolated.has(it.id)) && reply?.kind === 'weak' && reply.away;
           report(it, held ? 'held' : reply?.kind, docs, reply);
         }
-      }
+      });
+      for (const [it] of lost) report(it, 'held', []);
     };
     /** Read the baseline and named arrivals together before searching for other documents. */
     const glanceDocuments = (items: ChecklistItem[]) => new Map(items.map((it) => {
@@ -4402,11 +4384,12 @@ export function nodeAi(o: AiOptions) {
 
     /**
      * The quick look at settled items by the fast model: does each still come out as recorded? Those that do are
-     * `passed`; the rest are `flagged` for the standard model. With `record`, a pass is written down with the
-     * documents it was read against, so the same look is not taken again while nothing changes.
+     * passes; the rest are flagged for the standard model. With `record`, a pass is written with the documents it
+     * was read against, so the same look is not taken again while nothing changes.
      */
     const glance = async (items: ChecklistItem[], record = false) => {
-      const { passed, flagged, looks, writes } = glanceResults();
+      const looks: LookedItem[] = [];
+      const writes: (() => Promise<void>)[] = [];
       const own = glanceDocuments(items);
       const ready = items.filter(({ id }) => !heldOwn.has(id));
       const open = ready.filter((it) => !own.get(it.id)!.length);
@@ -4418,12 +4401,12 @@ export function nodeAi(o: AiOptions) {
       const markUnlabeled = (it: ChecklistItem, reply?: Seen) =>
         reply?.kind === 'weak' && UNLABELED_REASONS.includes(reply.reason ?? '') && unlabeled.add(it.id);
       const judge = (it: ChecklistItem, now: string | undefined, docs: string[], where?: Source[]) => {
+        if (checklistRefusal() && (!now || now === 'weak')) return;
         const l = prior.get(it.id);
         const base = baselineOf(it);
         const result = lookResult(missingArrival(it, new Set(docs)) ? 'held' : now);
         const same = (!wide.has(it.id) || result !== 'weak') && !unlabeled.has(it.id)
           && lookSame(base?.result, !l?.result, result);
-        (same ? passed : flagged).push(it);
         const was = base ? { was: base.result } : {};
         looks.push({ item: it.id, result, same, docs, ...(where ? { where } : {}), ...was });
         const pass = result === 'ok' || result === 'gap';
@@ -4442,7 +4425,7 @@ export function nodeAi(o: AiOptions) {
         for (const it of part) reportGlance(it, out.get(it.id)!, judge, markUnlabeled);
       }, o.gate, true);
       /** what a pass writes once its look is on the log (#1553): its result, with the places it rests on */
-      return { passed, flagged, looks, write: async () => { for (const w of writes) await w(); } };
+      return { looks, write: async () => { for (const w of writes) await w(); } };
     };
     /** write that the run got to the end, and with `full` that it was a check of everything */
     const finish = async (full?: FullCheck) => {
@@ -4461,17 +4444,12 @@ export function nodeAi(o: AiOptions) {
     const renote = async (it: ChecklistItem) => { const l = latest.get(it.id)!; readFor.set(it.id, new Set(l.docs ?? [])); await note(it, 'finding', l.finding); };
     return ok({
       deal, about, recs, list, m, latest, prior, known, fresh, current, findings, closed, owned, hasFinding, why,
-      stale, written, work, glance, finish, reworded, renote, here, have: findingsRows, tombs: tombstoneRows,
+      stale, written, work, glance, finish, reworded, renote, here, note, have: findingsRows, tombs: tombstoneRows,
       gaps: () => gapsOf(latest, done),
       unsettled: () => list.filter((it) => latest.get(it.id)?.result === 'unsettled').map((it) => it.id),
       first: !known, everChecked,
     });
   }
-  function glanceResults() {
-    return { passed: [] as ChecklistItem[], flagged: [] as ChecklistItem[],
-      looks: [] as LookedItem[], writes: [] as (() => Promise<void>)[] };
-  }
-
   /** What the arrivals touch and which targets had no answer. */
   type Affected = { findings: Map<string, DocRecord[]>; items: Map<string, DocRecord[]>; unsaid: Set<string> };
   /** a finding or a settled item an affects call may name: its id, the line that lists it, and what it is */
@@ -5226,11 +5204,11 @@ export function nodeAi(o: AiOptions) {
   // ── the work ──
   type Todo = { p: Piece; nd: NonNullable<ReturnType<typeof need>>; u: string; i: number; block: number };
   /** what this PC owns and has still to do in a round, now */
-  function myWork(dealId: string, v: View, R: RoundState, ob: Observer) {
+  function myWork(dealId: string, v: View, R: RoundState, ob: Observer, terminal = false) {
     const facts = factsOf(v, R); const blocks = blockOf(R); const owners = ownersIn(dealId, R, ob); const held = heldIn(v, R); const todo: Todo[] = [];
     if (!owners.includes(me)) return { facts, todo, owners };
     R.pieces.forEach((p, i) => {
-      const nd = need(R, facts, p); if (!nd || nd === 'wait') return;
+      const nd = need(R, facts, p); if (!nd || (!terminal && nd === 'wait')) return;
       const u = unitOf(blocks, p); let who = owner(u, owners);
       // a member that owns undone pieces, holds no claim on them and has written no piece line in the round for a lapse has gone, for these pieces
       if (who && who !== me && nowMs() - ob.lastWork(R.def.id, who) >= T.lapse && !held.get(u)?.has(who)) who = owner(u, owners.filter((x) => x !== who));
@@ -5434,6 +5412,7 @@ export function nodeAi(o: AiOptions) {
   }
   async function shareRun(dealId: string, roundId: string, foreground: boolean): Promise<'done' | 'ended' | 'out'> {
     let x: Ctx | undefined;
+    const stop: ChecklistRunStop = { keep: (error) => keptFailure('check ask refused', dealId, error) };
     while (!halted()) {
       const { v, ob, touch } = await look(dealId); const R = v.rounds.get(roundId); if (!R || R.end) return 'ended';
       const st = mine.get(dealId); if (!st || st.round !== roundId || st.left) return 'ended';
@@ -5441,7 +5420,7 @@ export function nodeAi(o: AiOptions) {
       if (!touch && outTooLong() && othersIn(dealId, R, ob)) return 'out';
       const { facts, todo, owners } = myWork(dealId, v, R, ob);
       if (await yieldToOlder(dealId, v, ob, R)) return 'ended';       // the work goes on in the older round
-      if (!todo.length) {
+      if (stop.refusal || !todo.length) {
         await finishIfDone(dealId, v, R, foreground);
         return 'done';
       }
@@ -5458,7 +5437,10 @@ export function nodeAi(o: AiOptions) {
           guard(dealId, st, epoch);
           await stillOpen();
         });
-        await runBatch(dealId, R, ts, x, facts);
+        const ctx = x;
+        const run = () => runBatch(dealId, R, ts, ctx, facts);
+        await (isItem(ts[0].p) ? checklistRun.run(stop, run) : run());
+        if (stop.refusal) await stopChecklistRows(dealId, roundId, ctx, causeOf(stop.refusal));
         serviceAnswered(st);
       } catch (e) { if (e !== STALE) throw e; }
       finally {
@@ -5467,6 +5449,21 @@ export function nodeAi(o: AiOptions) {
       }
     }
     return 'ended';
+  }
+  /** D3: Finalize only pending rows still owned here, without another claim or a service retry. */
+  async function stopChecklistRows(dealId: string, roundId: string, ctx: Ctx, why: string) {
+    const { v, ob } = await look(dealId);
+    const round = v.rounds.get(roundId);
+    if (!round || round.end) return;
+    const { todo, facts } = myWork(dealId, v, round, ob, true);
+    const items = new Map(ctx.list.map((item) => [item.id, item]));
+    for (const { p } of todo) {
+      const item = isItem(p) ? items.get(itemOf(p)) : undefined;
+      if (item) await ctx.note(item, 'unsettled', undefined, { why });
+      if (!item || facts.get(p.key)?.look?.same) {
+        await say(dealId, { skipped: { round: roundId, key: p.key, why } });
+      }
+    }
   }
   /** The PC's share of a round; what it returns when the share failed because nobody is signed in or out of reach. */
   async function shareOrRefuse(dealId: string, roundId: string) {
