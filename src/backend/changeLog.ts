@@ -20,6 +20,7 @@
  */
 import { sameContent } from '../domain/versions';
 import type { AuditEntry, RecordKind } from '../domain/model';
+import { byFirstFiled, ChangeLogListings, type FiledRecord } from './changeLogListings';
 import { ChangeLogAttention } from './changeLogAttention';
 import { DraftFold } from './changeLogDrafts';
 import { basesForBesideWrite } from './changeLogBases';
@@ -33,11 +34,12 @@ import {
   tombstoneHeads,
   type VersionGraph,
 } from './changeLogHeads';
-import { runsOf, sawWork, type IndexChange, type Line, type RecChange, type RecState, type Ver } from './changeLines';
+import {
+  recKey, runsOf, sawWork, type IndexChange, type Line, type RecChange, type RecState, type Ver,
+} from './changeLines';
 
-export { isLine, type Line, type RecChange, type RecState } from './changeLines';
+export { isLine, recKey, type Line, type RecChange, type RecState } from './changeLines';
 
-export const recKey = (kind: string, id: string) => `${kind}/${id}`;
 const stampOf = (l: { at: string; pc: string; seq: number }) => `${l.at}|${l.pc}|${String(l.seq).padStart(12, '0')}`;
 /** older stamps first */
 const byStamp = (a: { stamp: string }, b: { stamp: string }) => (a.stamp < b.stamp ? -1 : a.stamp > b.stamp ? 1 : 0);
@@ -55,12 +57,7 @@ function addTo<K, V>(map: Map<K, Set<V>>, key: K, value: V) {
   map.set(key, set);
 }
 
-function byFirstFiled(left: { first: string }, right: { first: string }): number {
-  return left.first < right.first ? -1 : left.first > right.first ? 1 : 0;
-}
-
 type HeldLine = { line: Line; missing: Set<string> };
-type DraftAnswerIndex = { dirty: Set<string>; candidates: Set<string> };
 type AuditKept = { e: AuditEntry; stamp: string; n: number };
 
 export class Combined {
@@ -70,10 +67,9 @@ export class Combined {
   private retracted = new Set<string>();
   private purged = new Set<string>();
   /** what has ever been filed under each deal; `first` orders a listing by when the entry first appeared */
-  private idx = new Map<string, Map<string, { kind: RecordKind; id: string; first: string; order: number }>>();
+  private idx = new Map<string, Map<string, FiledRecord>>();
   private filed = new Map<string, Set<string>>();
-  private readonly draftAnswers = new Map<string, DraftAnswerIndex>();
-  private sortedFamilyLinks = new Map<string, string[]>();
+  private readonly listings = new ChangeLogListings((kind, id) => this.state(kind, id));
   private audits = new Map<string, AuditKept[]>();
   private cache = new Map<string, RecState>();
   private readonly changedAttention = new ChangeLogAttention();
@@ -231,7 +227,7 @@ export class Combined {
     if (line.index) this.takeIndex(line.index, stamp, touched);
     if (line.purge) {
       this.purged.add(line.purge);
-      this.draftAnswers.delete(line.purge);
+      this.listings.purgeDraftAnswers(line.purge);
       for (const key of this.byRec.keys()) touched.add(key);
       const purges = this.purges.get(line.purge) ?? [];
       purges.push(line);
@@ -259,15 +255,9 @@ export class Combined {
   private invalidateTouched(touched: Set<string>) {
     for (const key of touched) {
       this.cache.delete(key);
-      this.invalidateDraftAnswer(key);
+      this.listings.invalidate(key, this.filed.get(key));
       this.changedAttention.changed(key, this.byRec.get(key)?.length ?? 0);
     }
-  }
-
-  private invalidateDraftAnswer(key: string) {
-    if (!key.startsWith('question/')) return;
-    const id = key.slice('question/'.length);
-    for (const dealId of this.filed.get(key) ?? []) this.draftAnswers.get(dealId)?.dirty.add(id);
   }
 
   private takeVersion(line: Line, r: RecChange, stamp: string, touched: Set<string>) {
@@ -297,7 +287,7 @@ export class Combined {
       const key = recKey(entry.kind, entry.id);
       const current = filedHere.get(key);
       if (entry.kind === 'familyLink' && (!current || stamp < current.first)) {
-        this.sortedFamilyLinks.delete(index.dealId);
+        this.listings.invalidateFamilyLinks(index.dealId);
       }
       if (!current) filedHere.set(key, { ...entry, first: stamp, order: filedHere.size });
       else if (stamp < current.first) current.first = stamp;
@@ -502,45 +492,12 @@ export class Combined {
     listed.sort(byFirstFiled);
     return listed.map((e) => ({ kind: e.kind, id: e.id }));
   }
-  /** #1802: Link reads need only the family links, in the same filing order as the full deal index. */
   familyLinkIds(dealId: string): string[] {
-    if (this.purged.has(dealId)) return [];
-    let ids = this.sortedFamilyLinks.get(dealId);
-    if (!ids) {
-      const entries = this.idx.get(dealId);
-      if (!entries) return [];
-      const links = [...entries.values()].filter(({ kind }) => kind === 'familyLink');
-      links.sort(byFirstFiled);
-      ids = links.map(({ id }) => id);
-      this.sortedFamilyLinks.set(dealId, ids);
-    }
-    return ids.filter((id) => this.state('familyLink', id).heads.some((version) => !version.del));
+    return this.purged.has(dealId) ? [] : this.listings.familyLinkIds(dealId, this.idx.get(dealId));
   }
 
-  /** #1571: Drafts search earlier answers, without rebuilding the whole Q&A index on every request. */
   draftAnswerIds(dealId: string): string[] {
-    const filed = this.idx.get(dealId);
-    if (!filed || this.purged.has(dealId)) return [];
-    let answers = this.draftAnswers.get(dealId);
-    if (!answers) {
-      const questions = [...filed.values()].filter(({ kind }) => kind === 'question');
-      answers = { dirty: new Set(questions.map(({ id }) => id)), candidates: new Set() };
-      this.draftAnswers.set(dealId, answers);
-    }
-    for (const id of answers.dirty) {
-      const { heads } = this.state('question', id);
-      const status = (heads[0]?.data as { status?: unknown } | undefined)?.status;
-      // The same head supplies the data in the full listing, including when a version choice is open.
-      if ((status === 'answered' || status === 'closed') && heads.some((head) => !head.del)) {
-        answers.candidates.add(id);
-      } else {
-        answers.candidates.delete(id);
-      }
-    }
-    answers.dirty.clear();
-    const candidates = [...answers.candidates].map((id) => filed.get(recKey('question', id))!);
-    candidates.sort((left, right) => byFirstFiled(left, right) || left.order - right.order);
-    return candidates.map(({ id }) => id);
+    return this.purged.has(dealId) ? [] : this.listings.draftAnswerIds(dealId, this.idx.get(dealId));
   }
 
   /** Every record of a kind that has ever been written, oldest first. */

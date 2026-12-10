@@ -17,7 +17,7 @@
 import { control } from '../control';
 import type { Repository, Transaction, Loaded, Version, SyncState, Recovered, Write, Delete, Seen } from '../ports';
 import {
-  CURRENT_SCHEMA, CLASH_KINDS, schemaOf, type AuditEntry, type ClashKind, type Operation, type RecordKind,
+  CURRENT_SCHEMA, CLASH_KINDS, schemaOf, type AuditEntry, type ClashKind, type RecordKind,
 } from '../domain/model';
 import { errorText, failedAs, ok, fail, versionsOpen, type Result, type Failure } from '../domain/result';
 import { Combined, isLine, recKey, type Line, type RecChange, type RecState } from './changeLog';
@@ -25,8 +25,9 @@ import { lineSchema, type Ver } from './changeLines';
 import { wholeLines } from './ownFile';
 import { LocalChanges } from './localChanges';
 import { Journal } from './operationJournal';
+import { noteAppendedOperation } from './logRepositoryReceipts';
 import { CHANGED, full, NEWER } from './repositoryFailures';
-import { loadedSingleHead, recordChangeForWrite } from './logRepositoryRecords';
+import { dealRecordIds, loadedSingleHead, recordChangeForWrite } from './logRepositoryRecords';
 import { recoveredWriteClashes } from './recoveredWrite';
 import {
   changedOnto, recoveredDeal, recoveredId, recoveredIds, remap, removedFields, type Had,
@@ -1026,10 +1027,11 @@ export class LogRepository implements Repository {
   peek(kind: Exclude<RecordKind, 'op'>, id: string): Loaded | null { this.readFor(kind, id); return this.loaded(kind, id); }
   /** A deal's indexed records, or null if its files cannot be read. */
   peekAll(kind: Exclude<RecordKind, 'op'>, dealId: string): Loaded[] | null {
-    if (!this.readScope(this.scopeName(dealId))) return null;
-    const ids = kind === 'familyLink' ? this.view.familyLinkIds(dealId)
-      : this.view.index(dealId).filter((entry) => entry.kind === kind).map((entry) => entry.id);
-    return this.loadedRecords(kind, ids);
+    return this.peekIndexed(kind, dealId, () => dealRecordIds(this.view, kind, dealId));
+  }
+
+  private peekIndexed(kind: RecordKind, dealId: string, ids: () => string[]): Loaded[] | null {
+    return this.readScope(this.scopeName(dealId)) ? this.loadedRecords(kind, ids()) : null;
   }
 
   private loadedRecords(kind: RecordKind, ids: string[]): Loaded[] {
@@ -1056,8 +1058,8 @@ export class LogRepository implements Repository {
     return ok(this.loadedRecords(kind, this.view.ids(kind)));
   }
   async draftAnswerCandidates(dealId: string): Promise<Result<Loaded[]>> {
-    if (!this.readScope(this.scopeName(dealId))) return fail(this.miss);
-    return ok(this.loadedRecords('question', this.view.draftAnswerIds(dealId)));
+    const records = this.peekIndexed('question', dealId, () => this.view.draftAnswerIds(dealId));
+    return records ? ok(records) : fail(this.miss);
   }
 
   /** a record's history is written with its changes, in its deal's files; the record is not named by kind here, so every deal is read */
@@ -1175,7 +1177,7 @@ export class LogRepository implements Repository {
     if (!appended.ok) return appended;
 
     const revs = this.committedRevs(writes, change.moved, had);
-    if (local) await this.noteAppendedOperation(opTx, line.op, revs, asked.completeReceipt);
+    if (local) await noteAppendedOperation(this.ops, opTx, line.op, revs, asked.completeReceipt);
     this.lastSync = JSON.stringify(this.syncNow());
     this.tellForwarded(change);
     return ok(revs);
@@ -1349,43 +1351,6 @@ export class LogRepository implements Repository {
       for (const watcher of this.watchers) watcher({ kind: 'sync', id: '' });
     }
     if (moved.size) this.tell([...writes, ...deletes].map(({ kind, id }) => recKey(kind, id)));
-  }
-
-  /** Use the confirmed change line if the journal cannot take its receipt yet (#565). */
-  private async noteAppendedOperation(
-    tx: Transaction, id: string | undefined, revs: Record<string, number>, complete: Transaction['completeReceipt'],
-  ) {
-    const saved = await this.saveAppendedReceipt(tx, id, revs, complete).catch((error) => {
-      noted(error, 'saving a confirmed operation');
-      return null;
-    });
-    if (saved?.ok) Object.assign(revs, saved.value);
-    // The Store will try the journal again with its complete result and Undo data.
-    else if (id) this.ops.landed([id], false);
-  }
-
-  private async saveAppendedReceipt(
-    tx: Transaction, id: string | undefined, revs: Record<string, number>, complete: Transaction['completeReceipt'],
-  ) {
-    const writes = tx.writes.map((write) => {
-      if (write.id === id && complete) return { ...write, data: complete(revs) };
-      return this.withImportResultRevisions(write, id, revs);
-    });
-    return this.ops.transaction({ ...tx, writes });
-  }
-
-  /** The commit assigns revisions before the caller can receive its receipt. */
-  private withImportResultRevisions(
-    write: Write, operationId: string | undefined, revs: Record<string, number>,
-  ): Write {
-    if (write.id !== operationId) return write;
-    const operation = write.data as Operation | null;
-    if (operation?.command !== 'ImportQuestions' || !operation.results) return write;
-    const results = Object.fromEntries(Object.entries(operation.results).map(([key, result]) => {
-      const id = key.slice(key.indexOf('/') + 1);
-      return [key, result && typeof revs[id] === 'number' ? { ...result, rev: revs[id] } : result];
-    }));
-    return { ...write, data: { ...operation, results } };
   }
 
   /** Forwarded saves must remain distinguishable from edits made directly in the recovered copy. */

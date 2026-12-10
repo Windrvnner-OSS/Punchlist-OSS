@@ -1,5 +1,6 @@
-import { QUESTION_RESTORE_SCHEMA, schemaOf, type Envelope } from '../domain/model';
+import { QUESTION_RESTORE_SCHEMA, schemaOf, type Envelope, type RecordKind } from '../domain/model';
 import type { Loaded, Write } from '../ports';
+import type { Combined } from './changeLog';
 import type { RecChange, RecState } from './changeLines';
 import type { VersionGraph } from './changeLogHeads';
 
@@ -29,4 +30,10 @@ export function recordChangeForWrite(write: Write, ver: string, base: string[], 
     kind, id, ver, base, data, schema: Math.max(priorSchema ?? 0, minimum),
     ...(write.beside ? { beside: true } : {}),
   };
+}
+
+/** Prefer the existing narrow family-link index when that is all the caller needs. */
+export function dealRecordIds(view: Combined, kind: RecordKind, dealId: string): string[] {
+  return kind === 'familyLink' ? view.familyLinkIds(dealId)
+    : view.index(dealId).filter((entry) => entry.kind === kind).map((entry) => entry.id);
 }

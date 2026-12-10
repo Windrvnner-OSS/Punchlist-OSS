@@ -176,7 +176,7 @@ export function settledTarget(plan: Plan, revs: Record<string, number>, op: Oper
 }
 
 /** Draft all settles two operations per question. Save their full receipts with the first journal settlement. */
-export function draftReceipt(plan: Plan, op: Operation, now: () => string) {
+function draftReceipt(plan: Plan, op: Operation, now: () => string) {
   if (op.command !== 'RequestDraft' && op.command !== 'ApplyDraft') return undefined;
   let settled: Operation | undefined;
   return {
@@ -198,9 +198,11 @@ export function itemDealsTouched(state: State, plan: Plan) {
   ]);
 }
 
-export function targetTransaction(
+type SeenOf = (kind: RecordKind, id: string) => { seen?: string[] };
+
+function targetTransaction(
   plan: Plan, op: Operation, at: string, actor: string, pendingRev: number,
-  seenOf: (kind: RecordKind, id: string) => { seen?: string[] },
+  seenOf: SeenOf,
 ): Transaction {
   const settled = completedOperation(plan, op, at);
   // Keep result identities in the first receipt, so losing its reply cannot lose Import Undo.
@@ -230,5 +232,26 @@ export function targetTransaction(
     ...(plan.seen ? { seen: plan.seen, checkLocalSeen: plan.checkLocalSeen } : {}),
     ...(plan.reopen ? { reopen: plan.reopen } : {}),
     audit: plan.audit.map((entry) => AuditEntry.parse({ ...entry, at, actor, opId: op.id })),
+  };
+}
+
+export interface TargetReceipt {
+  operation: Operation;
+  durable: boolean;
+}
+
+export function prepareTargetReceipt(
+  plan: Plan, op: Operation, at: string, actor: string, pendingRev: number,
+  seenOf: SeenOf, now: () => string,
+) {
+  const tx = targetTransaction(plan, op, at, actor, pendingRev, seenOf);
+  const draft = draftReceipt(plan, op, now);
+  if (draft) tx.completeReceipt = draft.complete;
+  return {
+    tx,
+    settle(revs: Record<string, number>): TargetReceipt {
+      const saved = draft?.saved(revs);
+      return { operation: saved ?? settledTarget(plan, revs, op, now()), durable: saved !== undefined };
+    },
   };
 }

@@ -13,7 +13,7 @@ import { samePerson } from '../domain/names';
 import { heldExpects } from './heldExpects';
 import { AuditHistory } from './auditHistory';
 import {
-  applyTarget, draftReceipt, itemDealsTouched, settledTarget, targetTransaction,
+  applyTarget, itemDealsTouched, prepareTargetReceipt, type TargetReceipt,
 } from './applyTarget';
 import { activityKeys, type HostActivity } from './hostActivity';
 import { preferredModel } from './preferredModel';
@@ -25,6 +25,7 @@ import { capabilities } from './capabilities';
 import { observeServices, projectCapabilities } from './serviceCapabilities';
 import { releaseImportJournal, retireImportOperation, type QaStepAdmission } from './qaImportJournal';
 import { readSignInRevision } from './actions/signIn';
+import { dealRecordSnapshot } from './dealRecordSnapshot';
 import { listDealRecords, settled as settleResult } from './settled';
 import { changedElsewhere } from './changedElsewhere';
 import { checkRecordAfter } from './checkRecord';
@@ -566,12 +567,11 @@ export class Store {
     const pending = await this.journalPending(command, input, opId, targets, plan, opts, at, previousRev);
     if (!pending.ok) return pending;
     const { operation: op, baseRevs, pendingRev } = pending.value;
-    const tx = targetTransaction(plan, op, at, actor, pendingRev, (kind, id) => this.seenOf(kind, id));
-    const draft = draftReceipt(plan, op, () => this.services.clock.now());
-    if (draft) tx.completeReceipt = draft.complete;
+    const { tx, settle } = prepareTargetReceipt(
+      plan, op, at, actor, pendingRev, (kind, id) => this.seenOf(kind, id), () => this.services.clock.now(),
+    );
     const finishAudit = this.auditHistory.holdReceipt(opId, tx.audit);
-    let settled: Operation;
-    let durable = false;
+    let receiptState: ReturnType<typeof settle>;
     try {
       const receipt = await settleResult(async () => ok(await this.services.repo.transaction(tx)));
       if (!receipt.ok) return await this.crashed(receipt.error.message, command.name, opId, targets, opts);
@@ -581,15 +581,13 @@ export class Store {
         this.onFailure(res.error, command, input, opId, opts, baseRevs);
         return res;
       }
-      const saved = draft?.saved(res.value);
-      durable = saved !== undefined;
-      settled = saved ?? settledTarget(plan, res.value, op, this.services.clock.now());
-      this.applyReceipt(plan, res.value, settled, tx.audit ?? []);
+      receiptState = settle(res.value);
+      this.applyReceipt(plan, res.value, receiptState.operation, tx.audit ?? []);
       if (key) this.noteFieldReceipt(key, command.name, input);
     } finally {
       finishAudit?.();
     }
-    await this.finishTarget(plan, settled, command.name, input, opts, durable);
+    await this.finishTarget(plan, receiptState, command.name, input, opts);
     return ok(receiptOf(opId, plan.created));
   }
 
@@ -605,14 +603,14 @@ export class Store {
   }
 
   private async finishTarget(
-    plan: Plan, settled: Operation, command: string, input: unknown, opts: ExecuteOptions, durable: boolean,
+    plan: Plan, receipt: TargetReceipt, command: string, input: unknown, opts: ExecuteOptions,
   ) {
-    const opId = settled.id;
+    const opId = receipt.operation.id;
     // An upsert brought back beside the record's own version is reloaded to show both.
     for (const write of plan.upserts) {
       if (write.beside) await this.reloadRecord(write.kind, write.record.id);
     }
-    if (!durable) await this.writeCompletedOperation(opId, settled);
+    if (!receipt.durable) await this.writeCompletedOperation(opId, receipt.operation);
     else if (this.unsettledHere.size) await this.settleLeftovers();
     if (FIELD_SAVES.has(command)) await this.settleField(command, input);
     await this.dropDuplicateReply(command, input, opts.idempotencyKey);
@@ -1785,17 +1783,7 @@ export class Store {
       if (e.kind === 'unreachable') this.netDown();
       return;
     }
-    const into = {
-      ...this.state,
-      questions: { ...this.state.questions },
-      findings: { ...this.state.findings },
-      tombstones: { ...this.state.tombstones },
-      // Opening an empty deal does not copy the checklists already loaded for other deals.
-      items: is.value.length ? { ...this.state.items } : this.state.items,
-      familyLinks: { ...this.state.familyLinks },
-      familyLinkConflicts: { ...this.state.familyLinkConflicts },
-      conflicts: { ...this.state.conflicts },
-    };
+    const into = dealRecordSnapshot(this.state, is.value.length > 0);
     try {
       takeQuestionSnapshot(this, qs.value, (row) => this.take('question', row, into));
       for (const row of fs.value) this.take('finding', row, into);
