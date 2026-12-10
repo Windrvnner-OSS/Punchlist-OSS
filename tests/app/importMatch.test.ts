@@ -1,6 +1,7 @@
 // Import matching works like an XLOOKUP on the question as written: a row is the question with the same number and
 // exact text, failing that the one with the exact text alone; a row that matches neither is a new question. A deleted
 // question a row matches is brought back, not copied. Nothing is matched by similar words.
+import { chained } from '../../src/domain/errors';
 import { describe, it, expect } from 'vitest';
 import type { Store } from '../../src/app/store';
 import { CreateQuestion, DeleteQuestion, EditQuestionField, RestoreQuestion } from '../../src/app/commands/questions';
@@ -133,7 +134,7 @@ describe('a row that matches a deleted question', () => {
       },
     });
     const r = await store.dispatch(ImportQuestions, { dealId, rows });
-    if (!r.ok) throw new Error(r.error.message);
+    if (!r.ok) throw chained(r.error.message, r.error);
     expect(store.get().ui.toasts.at(-1)?.text).toBe('Imported · 0 new · 0 updated · 1 restored');
     expect(store.get().questions[gone.id]).toMatchObject({
       n: 2,

@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { chained } from '../../src/domain/errors';
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { CLAUDE_MODELS, claudeService } from '../../src/backend/claude';
@@ -18,7 +19,7 @@ const allTiers = { fast: true, standard: true, thorough: true };
 
 async function shownModels(service: Pick<ModelService, 'models' | 'whoami'>, picker = allTiers) {
   const loaded = await nodeSession({ service, local: new Mem(), picker }).load();
-  if (!loaded.ok) throw new Error(loaded.error.message);
+  if (!loaded.ok) throw chained(loaded.error.message, loaded.error);
   return loaded.value.models;
 }
 

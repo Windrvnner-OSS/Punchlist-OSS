@@ -1,6 +1,7 @@
 // The kit for the work-splitting tests (docs/architecture.md, Checks, and how PCs share them): two PCs on the real backend, each with its own
 // copy of the data room and its own sync folder, a link between the sync folders that stands in for OneDrive (and can
 // be paused, each way), a stand-in model that is slow enough for the PCs to overlap, and short times for liveness.
+import { chained } from '../../src/domain/errors';
 import fs from 'node:fs';
 import path from 'node:path';
 import { tmp, put, pdf, pcApp, until, untilIndexed, StandInService, type PcApp } from './kit';
@@ -273,7 +274,7 @@ export async function pair(o: PairOptions = {}): Promise<Pair> {
     const result = await A.store.dispatch(CreateDeal, {
       name: 'Wingtip', folders: [{ path: vdrA, label: 'Data room', files: 0, size: '' }],
     });
-    if (!result.ok) throw new Error(result.error.message);
+    if (!result.ok) throw chained(result.error.message, result.error);
     const dealId = Object.keys(A.store.get().deals)[0];
     const laptopLocal = path.join(root, 'local-Laptop');
     fs.mkdirSync(laptopLocal, { recursive: true });
@@ -331,6 +332,6 @@ export { until, fs, path };
 /** the checklist rows a PC shows, as `id:result[:finding]`, sorted */
 export async function rowsOf(P: PcApp, dealId: string) {
   const r = await P.backend.ai.checklist!(dealId);
-  if (!r.ok) throw new Error(r.error.message);
+  if (!r.ok) throw chained(r.error.message, r.error);
   return r.value.map((row) => `${row.id}:${row.result}${row.findingId ? `:${row.findingId}` : ''}`).sort();
 }

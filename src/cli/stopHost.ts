@@ -1,5 +1,5 @@
 import { StopHost, type HostStopOutcome } from '../app/actions/stopHost';
-import { ok, unavailable, type Result } from '../domain/result';
+import { ok, unavailable, type Result, failureText } from '../domain/result';
 import { connectIfRunning, connectOrStart } from '../host/connect';
 import type { Install } from '../host/install';
 import { chooseRequest } from './input';
@@ -43,7 +43,7 @@ export async function runStopHost(
   }
   const entries = [{ name: StopHost.name, inputSchema }];
   const built = chooseRequest(entries, args, {}, preset);
-  if (!built.ok) return report.usage(row.name, built.error.message);
+  if (!built.ok) return report.usage(row.name, failureText(built.error));
   const parsed = StopHost.input.safeParse(built.value.input);
   if (!parsed.success) return report.usage(row.name, 'Invalid stop host input.');
   const result = await changeHost?.(parsed.data.restart === true) ?? unavailable('Host control is unavailable.');

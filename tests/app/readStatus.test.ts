@@ -1,4 +1,5 @@
 // DealStatus and AppStatus: what the screens' status areas show, as data (step 3 of the CLI plan).
+import { chained } from '../../src/domain/errors';
 import { describe, expect, it } from 'vitest';
 import { APP_VERSION } from '../../src/app/appVersion';
 import { AppStatus, DealStatus } from '../../src/app/actions/readStatus';
@@ -16,7 +17,7 @@ async function busyDeal() {
 
 const read = async (made: ReturnType<typeof make>, deal: string) => {
   const result = await DealStatus.run(made.store, DealStatus.input.parse({ deal }));
-  if (!result.ok) throw new Error(result.error.message);
+  if (!result.ok) throw chained(result.error.message, result.error);
   return result.value;
 };
 

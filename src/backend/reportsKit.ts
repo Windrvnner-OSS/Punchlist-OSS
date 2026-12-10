@@ -1,3 +1,4 @@
+import { chained } from '../domain/errors';
 /**
  * What the backend gives the third-party reports sweep (reports.ts): the deal's findings as the sweep compares a report
  * with them, the writes it makes to them, the documents it may read, and when it runs.
@@ -27,14 +28,12 @@ interface FindingWrites {
   announce?: (kind: 'finding', id: string) => void;
 }
 
-const failed = (r: { ok: false; error: { message: string } }) => new Error(r.error.message);
-
 /** The deal's findings, open, closed and deleted, as a report's issues are compared with them. Throws when unread. */
 export async function knownFindings(repo: Repository, dealId: string): Promise<Known[]> {
   const held = await settled(() => repo.list('finding', dealId));
-  if (!held.ok) throw failed(held);
+  if (!held.ok) throw chained(held.error.message, held.error);
   const notes = await settled(() => repo.list('tombstone', dealId));
-  if (!notes.ok) throw failed(notes);
+  if (!notes.ok) throw chained(notes.error.message, notes.error);
   type Finding = { id: string; title?: unknown; status?: string; report?: unknown };
   const reportOf = (d: { report?: unknown }) => (typeof d.report === 'string' ? { report: d.report } : {});
   const live: Known[] = [];

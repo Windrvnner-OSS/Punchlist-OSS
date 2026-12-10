@@ -1,3 +1,4 @@
+import { chained } from '../../src/domain/errors';
 import { describe, it, expect, vi } from 'vitest';
 import { Store } from '../../src/app/store';
 import { memRepo, disk } from '../adapters/memRepo';
@@ -190,7 +191,7 @@ describe('findings', () => {
 
     const target = { dealId: finding.dealId, findingId: finding.id };
     const cleared = await store.dispatch(ReviewFinding, { ...target, reviewed: false });
-    if (!cleared.ok) throw new Error(cleared.error.message);
+    if (!cleared.ok) throw chained(cleared.error.message, cleared.error);
     expect(store.get().findings[finding.id].reviewed).toBeNull();
     const audit = await repo.audit(finding.id);
     expect(audit.ok && audit.value.at(-1)).toMatchObject({
@@ -208,7 +209,7 @@ describe('findings', () => {
     const finding = await findingToReview(store);
     const target = { dealId: finding.dealId, findingId: finding.id };
     const given = await store.dispatch(ReviewFinding, { ...target, reviewed: true });
-    if (!given.ok) throw new Error(given.error.message);
+    if (!given.ok) throw chained(given.error.message, given.error);
     expect(store.get().findings[finding.id].reviewed).not.toBeNull();
     expect((await store.undo(given.value.opId)).ok).toBe(true);
     expect(store.get().findings[finding.id].reviewed).toBeNull();
@@ -220,7 +221,7 @@ describe('findings', () => {
     const target = { dealId: finding.dealId, findingId: finding.id };
     await store.dispatch(ReviewFinding, { ...target, reviewed: true });
     const cleared = await store.dispatch(ReviewFinding, { ...target, reviewed: false });
-    if (!cleared.ok) throw new Error(cleared.error.message);
+    if (!cleared.ok) throw chained(cleared.error.message, cleared.error);
 
     const before = store.get().findings[finding.id];
     const title = 'Distribution test was corrected in the revised agreement';

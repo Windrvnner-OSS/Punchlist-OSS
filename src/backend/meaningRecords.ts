@@ -1,3 +1,4 @@
+import { chained } from '../domain/errors';
 import { createHash } from 'node:crypto';
 import { ingestMeaning, windowsFromUnits } from './meaningIngest';
 import { orderMeaning } from './meaningRanking';
@@ -41,7 +42,7 @@ async function rankRecordsInScope(
   }
   const { result, status, missingModel } = await search.rank(name, query, ids);
   if (missingModel) return null;
-  if (!result.ok) throw new Error(result.error.message);
+  if (!result.ok) throw chained(result.error.message, result.error);
   if (status?.unembedded) {
     delete scope.indexed;
     if (mustBeComplete) throw new Error('Some eligible questions could not be indexed for meaning search');

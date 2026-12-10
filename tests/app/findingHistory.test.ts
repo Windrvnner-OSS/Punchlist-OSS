@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { chained } from '../../src/domain/errors';
 import { expect, it } from 'vitest';
 import { CreateDeal } from '../../src/app/commands/deals';
 import { CreateFinding } from '../../src/app/commands/findings';
@@ -76,7 +77,7 @@ it('looks up the exact deal, question and two same-title findings after the crea
   const { store } = make();
   await store.boot();
   const madeDeal = await store.dispatch(CreateDeal, { name: 'Southridge', folders: [] });
-  if (!madeDeal.ok) throw new Error(madeDeal.error.message);
+  if (!madeDeal.ok) throw chained(madeDeal.error.message, madeDeal.error);
   const [dealId] = Object.keys(store.get().ops[madeDeal.value.opId].resultRevs ?? {});
   expect(store.get().deals[dealId]).toMatchObject({ name: deal.name });
   dealRecords(store.get(), dealId);

@@ -5,7 +5,7 @@ import { opendir } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { control } from '../control';
-import { errorChainText, fail, failedWith, invalid, ok, unavailable, type Result } from '../domain/result';
+import { errorChainText, fail, failedWith, invalid, ok, unavailable, type Result, failureText } from '../domain/result';
 import { chained } from '../domain/errors';
 import { noted } from '../ports/errorNotes';
 import { sleep } from '../backend/sleep';
@@ -180,7 +180,7 @@ function catalogConnection(
       }
       // A connection that closed with no answer is a host that ended mid-stop, not an unreachable one.
       if (!answered.ok && answered.error.kind === 'unreachable') {
-        return endedUnconfirmed(logFolder(), answered.error.message);
+        return endedUnconfirmed(logFolder(), failureText(answered.error));
       }
       // On Windows the last pipe handle must close before a new first instance can bind: a host that answered but
       // has not closed its end yet does not keep this end open.

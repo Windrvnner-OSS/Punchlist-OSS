@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { chained } from '../../src/domain/errors';
 import { describe, expect, it } from 'vitest';
 import { Conflicts, Deleted } from '../../src/app/actions/readRecordVersions';
 import { ResolveConflict } from '../../src/app/commands/conflicts';
@@ -37,7 +38,7 @@ async function peer(source: PC, dealId: string, label = 'PC C') {
 
 async function wordsInConflict(target: PC, dealId: string, id: string, kind: 'question' | 'finding') {
   const result = await Conflicts.run(target.store, Conflicts.input.parse({ deal: dealId, kind }));
-  if (!result.ok) throw new Error(result.error.message);
+  if (!result.ok) throw chained(result.error.message, result.error);
   const conflict = result.value.items.find((item) => item.recordId === id);
   return conflict?.versions.map(({ data, held }) => snapshotWords(data ?? held)) ?? [];
 }
@@ -71,7 +72,7 @@ async function recordOnTwoPcs(kind: 'question' | 'finding') {
   const primary = (target: PC): ShownNote | undefined => target.store.get().tombstones[id];
   const deletedRows = async (target: PC) => {
     const result = await Deleted.run(target.store, Deleted.input.parse({ deal: dealId }));
-    if (!result.ok) throw new Error(result.error.message);
+    if (!result.ok) throw chained(result.error.message, result.error);
     return result.value.items.filter((row) => row.id === id || row.id.startsWith(`${id}~`));
   };
   const conflictedWords = (target: PC) => wordsInConflict(target, dealId, id, kind);
@@ -229,7 +230,7 @@ it.each(['with', 'without'] as const)('restores an independently imported answer
   await syncAll(A, B);
 
   const deleted = await Deleted.run(B.store, Deleted.input.parse({ deal: dealId }));
-  if (!deleted.ok) throw new Error(deleted.error.message);
+  if (!deleted.ok) throw chained(deleted.error.message, deleted.error);
   const entry = deleted.value.items.find((item) => snapshotWords(item.snapshot) === WORDS_B);
   if (!entry) throw new Error('Missing answer from B in Deleted');
   const restored = okd(await B.store.dispatch(RestoreVersion, { dealId, entryId: entry.id }));

@@ -20,7 +20,7 @@ import {
 import { ImportQuestions, type ImportInput, type ImportPlan } from './commands/importQuestions';
 import { lineOf, suggestMatches, type AcceptedMatch, type Suggestion } from '../domain/qaMatch';
 import { importSourceName, openImportFile, type ImportSource } from './importFile';
-import { ok, fail, type Result } from '../domain/result';
+import { ok, fail, failureText, type Result } from '../domain/result';
 
 type Destination = { to: string };
 type SheetExport = { path: string; rows: number; ids: string[]; cutCells: { id: string; column: string }[] };
@@ -297,7 +297,7 @@ export async function settleLayout(store: Store, table: ImportTable): Promise<Re
   if (!needsDateSettled(read)) return ok(read);
   const dates = await settled(() => settleDateColumns(store, read));
   if (dates.ok) return dates;
-  const cause = `Column "Date" was not placed: ${dates.error.message}`;
+  const cause = `Column "Date" was not placed: ${failureText(dates.error)}`;
   recordFailure(store.services.failures, { at: store.services.clock.now(), what: 'date column', id: read.name, cause });
   return ok({ ...read, unplaced: cause });
 }
