@@ -5,12 +5,13 @@ import type { ChecklistItem } from './ai';
 import type { DocRecord } from './documents';
 import { CUT_BEFORE_IT, CUT_ON_IT, type ChangeShare } from './limits';
 import type { PieceFacts, RoundState } from './rounds';
-import { inParts, type PartReply, type PartsDone } from './parts';
+import { inParts, type PartsDone } from './parts';
 import { SERVICE } from '../control';
-import { chained, expected } from '../domain/errors';
-import { causeOf, unreachable } from './aiFailure';
-import { firstEvidenceBatch, leadingEvidenceHalf } from './comparisonEvidence';
-import { isCutOff, isTooLong } from './limits';
+import { unreachable } from './aiFailure';
+import { firstEvidenceBatch } from './comparisonEvidence';
+import {
+  readHandfulPart, finishStoppedHandfuls, type HandfulRoom, type ReadHandful, type RememberHandful,
+} from './handfulParts';
 import { reassessmentBatches } from './reassessReads';
 import type { ConfirmPresent, MissingSource } from './presentSources';
 
@@ -394,33 +395,6 @@ export async function recheckOwnEvidence(
   return seen;
 }
 
-type HandfulRoom = { docs: number; items: number; stuck: number; whole?: boolean };
-type ReadHandful = (items: ChecklistItem[], docs: DocRecord[]) => Promise<Checked>;
-type RememberHandful = (items: ChecklistItem[], seen: NonNullable<Checked>) => void;
-
-function readHandfulPart(
-  batch: { docs: DocRecord[] }, clean: Map<string, DocRecord>, size: HandfulRoom,
-  check: ReadHandful, remember: RememberHandful,
-) {
-  return async (items: ChecklistItem[]): Promise<PartReply<Seen>> => {
-    for (;;) {
-      try {
-        return collectHandfulPart(items, await check(items, batch.docs), remember);
-      } catch (error) {
-        if (!isTooLong(error)) throw error;
-        const half = leadingEvidenceHalf(batch.docs, clean);
-        if (!half.length) {
-          const names = batch.docs.map(({ name }) => name).join(', ');
-          throw Object.assign(chained(`${names}: too long to send`, error), { code: 'doctoolong' });
-        }
-        expected(error, 'toolong');
-        batch.docs = half;
-        size.docs = half.length;
-      }
-    }
-  };
-}
-
 type HandfulRead = {
   room: HandfulRoom;
   clean: Map<string, DocRecord>;
@@ -471,28 +445,4 @@ export async function readChecklistHandfuls(items: ChecklistItem[], docs: DocRec
     todo = next;
   }
   return finishHandfuls(items, out, open, docs.filter(({ docId }) => refused.has(docId)).length, docs.length);
-}
-
-function collectHandfulPart(
-  items: ChecklistItem[], seen: Checked, remember: (items: ChecklistItem[], seen: NonNullable<Checked>) => void,
-): PartReply<Seen> {
-  if (!seen) return { got: new Map() };
-  remember(items, seen);
-  const got = new Map(items.flatMap(({ id }, index) => seen.has(id) ? [[index, seen.get(id)!]] : []));
-  const cut = seen.cut?.map((item) => items.indexOf(item));
-  return { got, ...(cut ? { cut } : {}) };
-}
-
-function finishStoppedHandfuls(
-  items: ChecklistItem[], done: PartsDone<Seen>, alone: boolean, out: Map<string, Seen>, open: Map<string, Seen>,
-) {
-  if (alone) {
-    const reason = causeOf(done.stopped);
-    for (const item of items) if (!out.has(item.id)) out.set(item.id, { ...weakOne, last: true, reason });
-  } else if (isCutOff(done.stopped)) {
-    markCutItems(items, done, out, open);
-  } else if (done.stopped !== undefined) {
-    for (const item of items) if (!out.has(item.id)) open.delete(item.id);
-  }
-  return finishHandfuls(items, out, open);
 }
