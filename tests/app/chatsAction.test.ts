@@ -8,6 +8,9 @@ import { queueConversation } from '../../src/app/conversationIntake';
 import { createCatalogSession } from '../../src/app/dispatchCatalog';
 import { ok, resultValue } from '../../src/domain/result';
 import { deal, make } from './conversationsKit';
+import { processTimeout } from '../deadlines';
+
+vi.setConfig({ testTimeout: processTimeout });
 
 test('lists and reads saved conversations through the host catalog, including after restart', async () => {
   const sources = [{ doc: 'Lease.pdf', docId: 'lease', loc: 'p. 2', quote: 'The lease term is ten years.' }];

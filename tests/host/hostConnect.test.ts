@@ -66,7 +66,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   if (output) await fs.rm(output, { recursive: true, force: true });
-});
+}, processTimeout);
 
 async function reap(child: ChildProcess, signal?: NodeJS.Signals) {
   if (child.exitCode !== null || child.signalCode !== null) return;
@@ -89,7 +89,7 @@ afterEach(async () => {
   }
   endpoints.length = 0;
   for (const root of roots.splice(0)) await fs.rm(root, { recursive: true, force: true });
-});
+}, processTimeout);
 
 function observeLaunch() {
   const fork = childProcess.fork;

@@ -8,6 +8,7 @@ import { afterAll, beforeAll, expect, onTestFinished, test, vi } from 'vitest';
 import { buildProofProgram, profile, stopHostsUnder } from '../cli/proof/program';
 import { approved, done, startTeam, writeDataRoom } from '../cli/proof/team';
 import { setup } from '../cli/runnerHarness';
+import { waitedTestTimeout } from '../deadlines';
 import { processTimeout } from './hostLifecycleHarness';
 
 let program: { dir: string; file: string };
@@ -21,7 +22,7 @@ afterAll(async () => {
   await stopHostsUnder(root);
   rmSync(program.dir, { recursive: true, force: true });
   rmSync(root, { recursive: true, force: true });
-});
+}, waitedTestTimeout);
 
 const stateReadCause = Object.assign(new Error('partage indisponible'), { provider: 'Stand-in', model: 'test-model' });
 

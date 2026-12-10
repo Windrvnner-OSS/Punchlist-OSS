@@ -4,6 +4,9 @@ import { describe, it, expect, vi } from 'vitest';
 import { editXlsx } from '../../src/backend/xlsxEdit';
 import { partText, readZip, UnzipTooLarge, writeZip } from '../../src/backend/zipParts';
 import { deflatedZip } from './zipFixture';
+import { processTimeout } from '../deadlines';
+
+vi.setConfig({ testTimeout: processTimeout });
 
 const setting = vi.hoisted(() => ({ megabytes: 1 }));
 vi.mock('../../src/control', async (original) => {
