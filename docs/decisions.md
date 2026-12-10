@@ -367,7 +367,7 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   retry writes only the file not yet saved (#1739, #1464).
 - Decision: `export questions --to` uses the list order and filters, including
   Changed, Versions, and Reassess. Conflicts follow the list rules and question text matches word starts (#1739).
-- Decision: there is no findings export; the deal memo is the findings deliverable.
+- Decision: there is no findings export.
 - Decision: Hosted and MCP callers can use any absolute path on the host for the three export commands. An existing
   file is never replaced; a destination that exists is refused (#1739).
 - The memo has no text in capitals, headings included.
