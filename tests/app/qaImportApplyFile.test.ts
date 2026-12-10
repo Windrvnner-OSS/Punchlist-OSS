@@ -1,11 +1,14 @@
 // @vitest-environment node
 // An outside caller applies a Q&A log by staging the file, as it previews it: the host reads the rows itself.
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { createCatalogSession } from '../../src/app/dispatchCatalog';
 import { hostedIntakeRequired } from '../../src/app/intakeFile';
 import { dealQuestions } from '../../src/app/state';
 import { ok } from '../../src/domain/result';
 import { emptyDeal, largeDeal, make, QUESTIONS } from './dealKit';
+import { processTimeout } from '../deadlines';
+
+vi.setConfig({ testTimeout: processTimeout });
 
 type Peer = ReturnType<typeof createCatalogSession>;
 

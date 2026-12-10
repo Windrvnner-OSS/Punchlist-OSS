@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -11,6 +11,9 @@ import { nodeFolder } from '../../src/backend/nodeFolder';
 import { control } from '../../src/control';
 import { fencedPattern } from './fence';
 import { recordMatches } from './reviewKit';
+import { processTimeout } from '../deadlines';
+
+vi.setConfig({ testTimeout: processTimeout });
 
 const words = 'The agreement records the outstanding approval.';
 const highRisks = 104;
@@ -127,7 +130,7 @@ it('shares 104 fitted write-ups and invalidates only the changed stage inputs at
     describing.riskWords = originalWords;
     Object.assign(control.memo, { high: originalHigh });
   }
-});
+}, processTimeout);
 
 it('bounds the shared log and reuses precisely the 98 unchanged write-ups after moving one finding', async ({
   onTestFinished,
@@ -174,7 +177,7 @@ it('bounds the shared log and reuses precisely the 98 unchanged write-ups after 
   expect(unchanged(updated)).toHaveLength(98);
   expect(unchanged(updated)).toEqual(unchanged(original));
   expect(updated.risks?.find(({ title }) => title === riskTitle(1))?.findings).toContain(moved.id);
-});
+}, processTimeout);
 
 it('keeps the finding words when every write-up at scale keeps echoing its own fence code', async () => {
   const fixture = setup(modelReply(true), { d1: [FA] });

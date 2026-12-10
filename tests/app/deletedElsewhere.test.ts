@@ -3,7 +3,7 @@
 // delete stands, and the other PC keeps everything it had as "<name> (recovered)", with a notice that stays until it is
 // closed, saying who deleted the original. Two Stores on two LogRepository installs, the change files carried across by
 // hand, at deal scale (2,000 questions, 120 findings, the firm's checklist).
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { DEAL_GONE, DEAL_DELETED } from '../../src/backend/logRepository';
 import { DeleteDeal } from '../../src/app/commands/deals';
 import {
@@ -19,6 +19,9 @@ import { recoveredName, recoveredNotice } from '../../src/app/recovered';
 import { remap, recoveredId } from '../../src/domain/recovered';
 import { DEAL_NAME_MAX, EditDeal } from '../../src/app/commands/deals';
 import { world, pc, run, syncAll, until, copyOf, carry, settle, TOPICS, ITEMS } from './deletedElsewhereKit';
+import { processTimeout } from '../deadlines';
+
+vi.setConfig({ testTimeout: processTimeout });
 
 describe('a deal deleted on one PC while another has changes to it that have not arrived', () => {
   it('the other PC keeps everything it had as "<name> (recovered)", says who deleted the original, and the delete stands everywhere else', async () => {

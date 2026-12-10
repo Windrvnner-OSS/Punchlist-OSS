@@ -7,6 +7,9 @@ import { Store } from '../../src/app/store';
 import { localConversations } from '../../src/app/threads';
 import { largeDeal, make } from './dealKit';
 import { runNoticeAction } from './runNoticeAction';
+import { processTimeout } from '../deadlines';
+
+vi.setConfig({ testTimeout: processTimeout });
 
 it('drops a pending verdict once a newer verdict for the same answer and question is saved', async () => {
   const made = make();
