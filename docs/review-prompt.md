@@ -33,7 +33,7 @@ verdict, and no criteria in your own words.
 >   message in its place, and the real error is still kept.
 >   The lint rule in `scripts/grit/keep-the-error.grit` cannot see an error replaced by fixed text after a status
 >   check, or a credential left in an error message: read those by hand. The render guard does not track aliases or
-   infer types. Review raw message and cause reads through aliases and typed Failure parameters by hand.
+>   infer types. Review raw message and cause reads through aliases and typed Failure parameters by hand.
 > - Tests: for a code change, each criterion has a test that fails without the change. A test the diff removes,
 >   skips, weakens, or pads with a longer timeout counts as the regression it hides.
 > - Privacy: UI screens name no vendor (the service name and AI label come from the control file), and nothing

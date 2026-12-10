@@ -8,7 +8,7 @@ import { northService } from '../../src/backend/north';
 import { openAiService } from '../../src/backend/openai';
 import { tokenHolder } from '../../src/backend/signInToken';
 import { inspect } from 'node:util';
-import { errorText} from '../../src/domain/result';
+import { errorText } from '../../src/domain/result';
 
 vi.mock('../../src/control', async (original) => {
   const actual = await original<typeof import('../../src/control')>();

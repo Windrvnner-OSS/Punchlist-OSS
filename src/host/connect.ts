@@ -323,7 +323,7 @@ async function startedWithin(child: ChildProcess, started: HostLogFile) {
   try {
     return await bootstrap(child) as { kind: string; code?: string; message?: string };
   } catch (error) {
-    throw chained(startFailureText(started, errorText(error)), error);
+    throw chained(startFailureText(started, 'Waiting for the Punchlist host to say hello failed.'), error);
   }
 }
 

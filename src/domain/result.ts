@@ -100,20 +100,29 @@ export function failureParts(error: Failure): { message: string; cause?: string 
   return { message: error.message, ...(cause === undefined ? {} : { cause }) };
 }
 
+/** #2039: Reasons may quote refused IDs even without a reply. Keep nested driver data that is not error text. */
+function omitDiagnosticField(root: object, owner: object, key: string, entry: unknown): boolean {
+  if (key === 'reason') return true;
+  if (key === 'cause') return owner === root;
+  if (key !== 'reply' && key !== 'stack') return false;
+  return owner === root || owner instanceof Error || typeof entry === 'string';
+}
+
 /** Only active ancestors are cycles; a sibling can refer to the same object and still show its fields. */
+function diagnosticObject(ancestors: object[], owner: object, entry: object): object | string {
+  while (ancestors.length > 0 && ancestors.at(-1) !== owner) ancestors.pop();
+  if (ancestors.includes(entry)) return '[Circular]';
+  ancestors.push(entry);
+  return entry;
+}
+
 function diagnosticReplacer(root: object) {
   const ancestors: object[] = [];
   return function (this: object, key: string, entry: unknown): unknown {
-    if (key === 'reply' || key === 'stack') return undefined;
-    // A refused model reply may carry reply-derived IDs even when its body is absent.
-    if (key === 'reason' && (this instanceof Error || Object.hasOwn(this, 'reply'))) return undefined;
-    if (key === 'cause' && this === root) return undefined;
+    if (omitDiagnosticField(root, this, key, entry)) return undefined;
     if (typeof entry === 'bigint') return entry.toString();
     if (typeof entry !== 'object' || entry === null) return entry;
-    while (ancestors.length > 0 && ancestors.at(-1) !== this) ancestors.pop();
-    if (ancestors.includes(entry)) return '[Circular]';
-    ancestors.push(entry);
-    return entry;
+    return diagnosticObject(ancestors, this, entry);
   };
 }
 

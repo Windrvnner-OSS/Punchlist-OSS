@@ -104,8 +104,15 @@ describe('errorText', () => {
     expect(errorText(error).endsWith(' | deep detail')).toBe(true);
   });
 
-  it('keeps a driver’s reason when it is not refused reply data', () => {
-    expect(errorText({ code: 'EIO', reason: 'driver diagnostic' })).toBe('{"code":"EIO","reason":"driver diagnostic"}');
+  it('omits a plain-record reason even when there is no reply field', () => {
+    expect(errorText({ code: 'EIO', reason: 'refused ID sentinel' })).toBe('{"code":"EIO"}');
+  });
+
+  it('keeps nested driver data whose reply and stack fields are not error metadata', () => {
+    const details = { reply: { status: 503 }, stack: ['driver', 'transport'] };
+    expect(errorText({ code: 'EIO', details })).toBe(
+      '{"code":"EIO","details":{"reply":{"status":503},"stack":["driver","transport"]}}',
+    );
   });
 
   it('keeps the headline when an aggregate has no array of members', () => {
