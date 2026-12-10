@@ -1,7 +1,7 @@
 import { pastedKey } from '../backend/keyCheck';
 import type { Credential, TokenHolder } from '../backend/signInToken';
 import { control } from '../control';
-import { errorChainText, failedWith, fail, invalid, ok, unavailable, type Result } from '../domain/result';
+import { errorText, failedWith, fail, invalid, ok, unavailable, type Result } from '../domain/result';
 import type { AiSignIn } from '../ports';
 import type { AccountHost } from './accountHost';
 import { openSystemBrowser } from './openSystemBrowser';
@@ -21,7 +21,7 @@ const signedInOrRenewing = (holder: TokenHolder) => holder.signedIn() || holder.
 
 /** A sign-in that did not work, with what the identity provider or the network said when there is something. */
 const signInFailed = (error?: unknown) => {
-  const said = error === undefined ? '' : `: ${errorChainText(error)}`;
+  const said = error === undefined ? '' : `: ${errorText(error)}`;
   return fail({ kind: 'failed', message: `Single sign-on did not work${said || '.'}` });
 };
 

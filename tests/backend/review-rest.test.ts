@@ -138,7 +138,7 @@ describe('other', () => {
   it('"Check again" pressed while the first pass is starting: the two share one round, and no finding is written twice', async () => {
     const recs = { d1: [doc(1, 'Credit Agreement.pdf', { words: ['facility', 'agreement', 'margin'] })] };
     const s = setup((c) => ({ items: itemsIn(c).map((it) => ({ id: it.tag, result: 'finding',
-      title: `Problem: ${it.text}`, workstream: 'Legal', body: ['A. [1] B. [2]'], next: '',
+      title: `Problem: ${it.text}`, workstream: 'Legal', body: ['A. [^1] B. [^2]'], next: '',
       sources: [{ doc: nth(c, 1), page: 1 }, { doc: nth(c, 1), page: 2 }] })) }), recs,
       { checklist: () => ({ broad: [{ id: 'k1', text: 'The margin in the credit agreement is as agreed' }, { id: 'k2', text: 'The credit agreement has a lock-up' }], product: [], sector: [] }) }); await deal(s.repo);
     const [a, b] = await Promise.all([s.ai.firstPass('d1'), s.ai.checkAll({ dealId: 'd1' })]);
@@ -151,7 +151,7 @@ describe('other', () => {
     const recs = { d1: [doc(1, 'Credit Agreement.pdf', { words: ['facility', 'agreement', 'margin'] })] }; let other: Promise<unknown> | null = null;
     const s = setup((c) => { other ??= finding(s.repo, 'f_other', 'Margin looks high', { itemId: 'k1' });
       return { items: itemsIn(c).map((it) => ({ id: it.tag, result: 'finding', title: 'Margin looks high',
-        workstream: 'Legal', body: ['A. [1] B. [2]'], next: '',
+        workstream: 'Legal', body: ['A. [^1] B. [^2]'], next: '',
         sources: [{ doc: nth(c, 1), page: 1 }, { doc: nth(c, 1), page: 2 }] })) }; }, recs,
       { checklist: () => ({ broad: [{ id: 'k1', text: 'The margin in the credit agreement is as agreed' }], product: [], sector: [] }) }); await deal(s.repo);
     const r = val(await s.ai.firstPass('d1')); await other;

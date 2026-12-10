@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { chained } from '../../src/domain/errors';
 import { describe, expect, it } from 'vitest';
 import { Conflicts, Deleted } from '../../src/app/actions/readRecordVersions';
 import { ResolveConflict } from '../../src/app/commands/conflicts';
@@ -16,13 +17,13 @@ function words(snapshot: unknown) {
 
 async function publicDeleted(target: PC, dealId: string) {
   const result = await Deleted.run(target.store, Deleted.input.parse({ deal: dealId }));
-  if (!result.ok) throw new Error(result.error.message);
+  if (!result.ok) throw chained(result.error.message, result.error);
   return result.value.items;
 }
 
 async function publicConflict(target: PC, dealId: string, kind: 'finding' | 'question', id: string) {
   const result = await Conflicts.run(target.store, Conflicts.input.parse({ deal: dealId, kind }));
-  if (!result.ok) throw new Error(result.error.message);
+  if (!result.ok) throw chained(result.error.message, result.error);
   return result.value.items.find((row) => row.recordId === id);
 }
 

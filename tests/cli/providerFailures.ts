@@ -5,7 +5,7 @@ import { noted } from '../../src/ports/errorNotes';
 type Cli = Awaited<ReturnType<typeof providerHarness>>;
 type Provider = 'north' | 'openai' | 'gateway' | 'azure';
 type Fault = { status?: number; code?: string; seconds?: number; milliseconds?: number; drop?: boolean };
-export const recovered = 'Received the answer. [absent]';
+export const recovered = 'Received the answer. [^absent]';
 export const goodReply = JSON.stringify({ text: recovered, sources: [] });
 // Use different budgets to prove which control values each connector actually reads.
 // A request reaches the service after its upload and checks; a slow runner needs longer than waitFor's one second.

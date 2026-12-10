@@ -1,3 +1,4 @@
+import { chained } from '../../src/domain/errors';
 import { expect, test, vi } from 'vitest';
 import { queueConversation } from '../../src/app/conversationIntake';
 import { convKey } from '../../src/app/conversationScope';
@@ -13,7 +14,7 @@ test('saves the answering model tier across restart, on failed replies too', asy
   for (const model of [undefined, 'fast', 'fast']) {
     if (answer.mock.calls.length === 2) answer.mockResolvedValue(fail(rejected('No answer')));
     const accepted = await queueConversation(store, { scope, text: 'Check the terms.', model }, true);
-    if (!accepted.ok) throw new Error(accepted.error.message);
+    if (!accepted.ok) throw chained(accepted.error.message, accepted.error);
     await accepted.value.done;
   }
   const defaultTier = answer.mock.calls[0][0].model;

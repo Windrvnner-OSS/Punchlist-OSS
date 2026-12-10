@@ -1,3 +1,4 @@
+import { chained } from '../../src/domain/errors';
 import type { z } from 'zod';
 import { CreateFinding } from '../../src/app/commands/findings';
 import { FIRM } from '../../src/app/state';
@@ -28,7 +29,7 @@ export function planIssuesListSeed(
     const parsed = CreateFinding.input.parse(input);
     const context = { at, actor, firm: FIRM, opId, ids, commands: store.commands };
     const planned = CreateFinding.plan(store.get(), parsed, context);
-    if (!planned.ok) throw new Error(planned.error.message);
+    if (!planned.ok) throw chained(planned.error.message, planned.error);
     return { plan: planned.value, at, opId };
   });
   const bulkTicksToImportPlan = 3;
