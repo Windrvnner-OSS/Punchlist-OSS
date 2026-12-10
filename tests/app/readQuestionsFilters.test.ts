@@ -126,7 +126,8 @@ describe('ListQuestions filters', () => {
       changed: ['response', 'priority'], was: { response: 'Awaiting counsel', priority: 'Low' },
     });
     expect((await marks(second.id))?.was).toEqual({});
-    state.prefs.qaSeen[first.id] = 'op_update';
+    // the app replaces its seen map when a row is marked seen (qaLog.ts), it never edits it in place
+    state.prefs = { ...state.prefs, qaSeen: { ...state.prefs.qaSeen, [first.id]: 'op_update' } };
     expect([(await marks(first.id))?.changed, (await marks(first.id))?.was]).toEqual([[], {}]);
   });
 

@@ -19,6 +19,8 @@ async function expectCappedBackoff(
     expect(stamps()).toEqual(expected);
     await advance(1);
     expected.push(now());
+    // the retry starts on the tick and writes its claim a moment later: wait for that claim, not for time
+    await until('the retry to claim its pieces', () => stamps().length === expected.length, 10_000);
     expect(stamps()).toEqual(expected);
   }
 }

@@ -76,13 +76,10 @@ it('a refused key fails at the first step, before anything is uploaded', async (
   const { service } = modelService({
     service: 'claude', token: tokenHolder({ waitMs: 50, token: 'bad-key' }), fetch: refusing, env: {},
   });
-  await expect(aiCheck(service, () => {}, WORD)).rejects.toMatchObject({
-    code: 'unreachable', signedOut: true,
-    cause: {
-      status: 401, type: 'authentication_error',
-      message: expect.stringContaining('invalid x-api-key'),
-    },
-  });
+  const refusal = await aiCheck(service, () => {}, WORD).catch((error: unknown) => error);
+  expect(refusal).toMatchObject({ code: 'unreachable', signedOut: true });
+  // the provider's own status and error text stay in the message
+  expect((refusal as Error).message).toMatch(/401[\s\S]*invalid x-api-key/);
   expect(requests).toEqual(['GET /v1/models']);
   expect(api.files.size).toBe(0);
 });

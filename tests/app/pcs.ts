@@ -35,6 +35,12 @@ export function pc(label: string, user: string, skewMs = 0) {
   return { repo, shared, local, store, label, drain: observeStoreWork(store) };
 }
 export type PC = ReturnType<typeof pc>;
+/** Sync the PCs without waiting for Store work that a test is holding back on purpose. */
+export async function syncHeld(...pcs: PC[]) {
+  carry(...pcs.map(({ shared }) => shared));
+  for (const pc of pcs) await pc.store.refreshSync();
+}
+
 export async function syncAll(...pcs: PC[]) {
   carry(...pcs.map(({ shared }) => shared));
   for (const pc of pcs) await pc.store.refreshSync();
