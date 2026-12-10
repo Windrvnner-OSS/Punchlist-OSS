@@ -5388,7 +5388,7 @@ export function nodeAi(o: AiOptions) {
   }
   async function shareRun(dealId: string, roundId: string, foreground: boolean): Promise<'done' | 'ended' | 'out'> {
     let x: Ctx | undefined;
-    const stop: ChecklistRunStop = { keep: (error) => keptFailure('check ask refused', dealId, error) };
+    const stop: ChecklistRunStop = { losses: new Map(), keep: (error) => keptFailure('check ask refused', dealId, error) };
     while (!halted()) {
       const { v, ob, touch } = await look(dealId); const R = v.rounds.get(roundId); if (!R || R.end) return 'ended';
       const st = mine.get(dealId); if (!st || st.round !== roundId || st.left) return 'ended';

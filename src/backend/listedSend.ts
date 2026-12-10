@@ -1,3 +1,6 @@
+import { checklistRun } from './checklistRunState';
+import { excludedSources } from './checklistLosses';
+import { sourceKey } from './presentSources';
 import type { AgentKit, Sent } from './agentKit';
 import type { ChangeShare } from './limits';
 import { listedDocumentPath, type docHandle } from './recordIds';
@@ -28,6 +31,11 @@ export function createListedSend<Result extends Awaited<ReturnType<Send>>>(
     );
     const result = await send(sent, spansDeals, share, (doc) => listed(where(doc.rec, doc.dealId), doc),
       model, chatEvidence);
+    const losses = checklistRun.getStore()?.losses;
+    if (losses && result.preparation) {
+      const keys = sent.map(({ dealId, rec }) => sourceKey(dealId, rec.docId));
+      result.preparation.excluded = excludedSources(losses, keys);
+    }
     return { ...result, listedHandles: [...new Set([...listedHandles, ...(result.listedHandles ?? [])])] };
   };
 }

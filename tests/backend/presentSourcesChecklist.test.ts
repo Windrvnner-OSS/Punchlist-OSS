@@ -2,6 +2,12 @@
 import { expect, it } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
+import { checklistRun } from '../../src/backend/checklistRunState';
+import { createListedSend } from '../../src/backend/listedSend';
+import { modelDocumentListing } from '../../src/backend/modelDocumentListing';
+import { modelSourceLoading } from '../../src/backend/modelSourceLoading';
+import { sourceKey } from '../../src/backend/presentSources';
+import { docHandle } from '../../src/backend/recordIds';
 import { nodeAi } from '../../src/backend/ai';
 import { StandInService } from '../../src/backend/service';
 import { Mem, memRepo } from '../adapters/memRepo';
@@ -255,4 +261,36 @@ it.each(['departed', 'unshown'] as const)('rejects later checklist citations to 
   } finally {
     await ai.close();
   }
+});
+
+function listedChecklistRoom() {
+  const { root, records } = roomAtScale(['Agreement.pdf', 'Permit.pdf'], 2);
+  const svc = new StandInService();
+  const { docs, keeper } = pc(root, 'office', svc);
+  const { load } = modelSourceLoading({ docs, keeper }, () => {});
+  const send = modelDocumentListing({
+    load, records: docs.records, confirm: docs.confirmPresent, describe: () => {}, missing: () => {},
+    path: () => (rec) => rec.name, room: () => '', shut: () => new Set(), annotations: async () => [],
+    blackline: () => '', kinds: () => ({ pairs: new Map(), against: new Map(), candidates: new Map() }),
+  });
+  const listed = createListedSend({ records: docs.records, where: (rec) => rec.name, docHandle, send });
+  const prepare = (selected = records, model = 'standard') =>
+    listed(selected.map((rec) => ({ dealId: 'd1', rec })), false, { listed: 0, halvings: 0 }, model);
+  return { svc, docs, records, prepare };
+}
+
+it('reports a classified upload loss to its first checklist consumer', async () => {
+  const { svc, docs, records, prepare } = listedChecklistRoom();
+  const [bad, good] = records;
+  const error = Object.assign(new Error('Could not read  pages\nInvalid format'), { status: 415 });
+  const upload = svc.upload.bind(svc);
+  svc.upload = (input) => input.name.endsWith(bad.name) ? Promise.reject(error) : upload(input);
+  const prepared = await checklistRun.run({ losses: new Map(), keep: () => {} }, () => prepare());
+  const exclusion = prepared.preparation.excluded;
+  expect(exclusion?.get(sourceKey('d1', bad.docId))).toEqual([{ kind: 'upload', name: bad.name, reason: error }]);
+  expect(error).toMatchObject({ provider: expect.any(String), model: 'standard' });
+  expect(prepared.got.map(({ rec }) => rec.docId)).toEqual([good.docId]);
+  expect(prepared.files).toHaveLength(1);
+  expect(docs.records('d1').find(({ docId }) => docId === bad.docId)?.failedSends)
+    .toMatchObject({ error: 'Could not read  pages\nInvalid format', tries: 1 });
 });

@@ -1,3 +1,4 @@
+import type { ExcludedSources } from './checklistLosses';
 import { asData } from './documentData';
 import { familyBlock, visibleFamily } from './familyClues';
 import type { DocRecord } from './documents';
@@ -61,6 +62,7 @@ export type Preparation = {
   parts: ListingPart[];
   missing: Map<string, string>;
   required?: ReadonlySet<string>;
+  excluded?: ExcludedSources;
 };
 export const sourceKey = (dealId: string, docId: string) => `${dealId}/${docId}`;
 /** Use the same dispatch result for files, handles, and reply acceptance. */
