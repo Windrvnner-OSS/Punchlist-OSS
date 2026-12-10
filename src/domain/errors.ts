@@ -40,7 +40,7 @@ export type ChainedError = Error & {
 
 /**
  * An error that says what was being done and keeps the caught error as its cause. `what` never repeats the cause's
- * words: the chain prints them (`errorChainText`).
+ * words: the chain prints them (`errorText`).
  */
 export const chained = (what: string, cause: unknown): ChainedError =>
   Object.assign(new Error(what, { cause }), copiedFields(cause));

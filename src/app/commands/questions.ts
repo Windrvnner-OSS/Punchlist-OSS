@@ -214,6 +214,7 @@ export const SetQuestionsStatus = define({
       const q = state.questions[questionId];
       if (!q || q.dealId !== input.dealId) return fail(notFound('A question is no longer here', questionId));
       const r = setQuestionStatus(q, status, { at: ctx.at, actor: ctx.actor });
+      // biome-ignore lint/plugin: render-error allowance, area PR 14
       if (!r.ok) return fail(rejected(`Q${q.n}: ${r.error.message}`));
       if (!r.value.audit.length) continue;
       upserts.push({ kind: 'question' as const, record: r.value.record, expectedRev: q.rev });

@@ -1,7 +1,7 @@
 import { control, SERVICE } from '../control';
 import type { FailureLog } from '../ports/failures';
 import { chained, quotaKind } from '../domain/errors';
-import { errorChainTextWithModel, errorText, fail } from '../domain/result';
+import { errorText, fail } from '../domain/result';
 import { TOO_LONG_ASK, TOO_LONG_REPLY, UNREAD_REPLY } from './limits';
 import { writeFailureLine } from './failureLog';
 import { isStopCut } from './stopCut';
@@ -16,8 +16,6 @@ export function quotaFailure(e: unknown) {
 
 // a search out of calls says so; signed out, it says that rather than blame the service
 const shortFailure = (e: unknown, what: string) => {
-  const quota = quotaFailure(e);
-  if (quota) return quota;
   const code = (e as { code?: string })?.code;
   if (code === 'unreachable') {
     const signedOut = (e as { signedOut?: boolean }).signedOut;
@@ -45,7 +43,7 @@ export function namedFailure(error: unknown, model: string): unknown {
   // an error that cannot take the tag is kept inside one that can, never half tagged
   if (typeof error === 'object' && error !== null && Object.isExtensible(error)
     && definable(error, 'provider') && definable(error, 'model')) return tag(error);
-  return tag(chained(errorText(error), error));
+  return tag(chained('The model call failed', error));
 }
 
 /** whether a field can be defined on the value itself: it is absent there, or its own definition can be replaced */
@@ -54,11 +52,13 @@ const definable = (value: object, field: string) =>
 
 /** What the service said, with the provider and model id of the call when it was tagged. */
 export function causeOf(e: unknown): string {
-  return errorChainTextWithModel(e);
+  return errorText(e);
 }
 
 /** The short failure above, with what the service itself said kept beside it: a failure is never blind. */
 export const failure = (e: unknown, what: string) => {
+  const quota = quotaFailure(e);
+  if (quota) return fail(quota);
   const short = shortFailure(e, what);
   const cause = causeOf(e);
   return fail<never>(cause === short.message ? short : { ...short, cause });

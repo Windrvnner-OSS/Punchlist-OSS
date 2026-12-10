@@ -8,7 +8,7 @@ import { northService } from '../../src/backend/north';
 import { openAiService } from '../../src/backend/openai';
 import { tokenHolder } from '../../src/backend/signInToken';
 import { inspect } from 'node:util';
-import { errorChainText, errorChainTextWithModel } from '../../src/domain/result';
+import { errorText} from '../../src/domain/result';
 
 vi.mock('../../src/control', async (original) => {
   const actual = await original<typeof import('../../src/control')>();
@@ -43,7 +43,7 @@ describe.each(Object.entries(connectors))('the %s connector', (_name, connect) =
   it('says unreachable and keeps the network error with its code', async () => {
     const error = await connect().complete(question).catch((thrown: unknown) => thrown);
     expect(error).toMatchObject({ code: 'unreachable' });
-    expect(errorChainText(error)).toContain('connect ECONNREFUSED 127.0.0.1:9');
+    expect(errorText(error)).toContain('connect ECONNREFUSED 127.0.0.1:9');
   });
 });
 
@@ -60,7 +60,27 @@ describe('cloud transport diagnostics', () => {
     }));
     const error = await service.complete(question).catch((thrown: unknown) => thrown);
     expect(error).toMatchObject({ code: 'unreachable', status: 503 });
-    expect(errorChainText(error)).toMatch(/503: .*text could not be read: .*timeout/i);
+    expect(errorText(error)).toMatch(/503: .*text could not be read: .*timeout/i);
+  });
+
+  it('redacts aggregate members and keeps their native causes', async () => {
+    const group = new AggregateError([
+      new Error(`echo ${sentinel}`, { cause: new Error('safe nested detail') }),
+      new Error('second member'),
+    ], 'transport group');
+    group.errors.push(group);
+    const error = await cloud(async () => { throw group; }).complete(question).catch((thrown: unknown) => thrown);
+    expect(errorText(error)).toContain('transport group | echo ***: safe nested detail | second member');
+    expect(errorText(error).match(/second member/g)).toHaveLength(1);
+    expect(inspect(error, { depth: null })).not.toContain(sentinel);
+  });
+
+  it('retains the deepest member of a transport aggregate without overflowing the call stack', async () => {
+    let group = new Error(`network leaf ${sentinel}`);
+    for (let depth = 0; depth < 15_000; depth += 1) group = new AggregateError([group], 'transport group');
+    const error = await cloud(async () => { throw group; }).complete(question).catch((thrown: unknown) => thrown);
+    expect(error).toMatchObject({ code: 'unreachable' });
+    expect(errorText(error).endsWith(' | network leaf ***')).toBe(true);
   });
 
   it('keeps nested classified causes without keeping echoed credentials or arbitrary fields', async () => {
@@ -81,8 +101,8 @@ describe('cloud transport diagnostics', () => {
         },
       },
     });
-    expect(errorChainTextWithModel(error)).toMatch(/^test-provider \(\*\*\*\): /);
-    for (const rendered of [errorChainText(error), errorChainTextWithModel(error), inspect(error, { depth: null })]) {
+    expect(errorText(error)).toMatch(/^test-provider \(\*\*\*\): /);
+    for (const rendered of [errorText(error), inspect(error, { depth: null })]) {
       expect(rendered).not.toContain(sentinel);
     }
   });

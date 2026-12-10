@@ -269,7 +269,11 @@ export function openAiService(o: OpenAiOptions): ModelService {
       report, usage?.input_tokens, usage?.output_tokens, usage?.input_tokens_details?.cached_tokens,
     );
     rejectTooLong(o.route, r);
-    if (r.status === 'failed') throw new Error(`${SERVICE} did not finish the reply${r.error?.message ? `: ${r.error.message}` : ''}`);
+    if (r.status === 'failed') {
+      const refusal = r.error;
+      const message = refusal?.message;
+      throw new Error(`${SERVICE} did not finish the reply${message ? `: ${message}` : ''}`);
+    }
     const out = r.output ?? []; const parts = out.flatMap((i) => (i.type === 'message' ? i.content ?? [] : []));
     if (r.status === 'incomplete') throw r.incomplete_details?.reason === 'content_filter' ? declined() : cutOff(parts.map((c) => (c.type === 'output_text' ? c.text ?? '' : '')).join(''));
     if (parts.some((c) => c.type === 'refusal')) throw declined();

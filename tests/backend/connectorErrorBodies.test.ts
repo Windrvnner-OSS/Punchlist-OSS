@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { northService } from '../../src/backend/north';
 import { openAiService } from '../../src/backend/openai';
 import { tokenHolder } from '../../src/backend/signInToken';
-import { errorChainText } from '../../src/domain/result';
+import { errorText } from '../../src/domain/result';
 
 const MODELS = { fast: 'small-model', standard: 'mid-model', thorough: 'large-model' };
 const question = { model: 'fast', prompt: 'q' } as const;
@@ -97,5 +97,5 @@ it('keeps the exact 404 body when a stored conversation is gone', async () => {
   });
   const error = await service.converse!({ ...question, conversation: 'expired' }).catch((thrown: unknown) => thrown);
   expect(error).toMatchObject({ code: 'gone', cause: { status: 404, cause: body } });
-  expect(errorChainText(error)).toContain(body);
+  expect(errorText(error)).toContain(body);
 });

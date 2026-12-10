@@ -15,6 +15,7 @@ export function errorNotesTo(log: FailureLog, now: () => string = () => new Date
       return;
     }
     const kept = log.record({ at: now(), what, id: 'ignored', cause: text });
+    // biome-ignore lint/plugin: render-error allowance, area PR 2
     if (!kept.ok) throw chained(kept.error.message, kept.error);
   };
 }

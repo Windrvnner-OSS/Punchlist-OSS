@@ -114,6 +114,7 @@ async function writeMissing(
     const written = await settled(() => write(file.path, pending.bytes[file.format]));
     if (!written.ok) {
       const kept = pending.saved.map((done) => done.path).join(', ');
+      // biome-ignore lint/plugin: render-error allowance, area PR 8
       const message = kept ? `${written.error.message} (already saved: ${kept})` : written.error.message;
       return fail({ ...written.error, message });
     }

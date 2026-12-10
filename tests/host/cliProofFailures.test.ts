@@ -7,7 +7,6 @@ import { PassThrough } from 'node:stream';
 import { afterAll, beforeAll, expect, test } from 'vitest';
 import { finishRun } from '../../src/cli/entry';
 import { ownTerminal } from '../../src/cli/terminal';
-import { chained } from '../../src/domain/errors';
 import { buildProofProgram, profile, stopHostsUnder } from '../cli/proof/program';
 import { done, startTeam, writeDataRoom, type Pc } from '../cli/proof/team';
 import { processTimeout } from './hostLifecycleHarness';
@@ -50,9 +49,9 @@ test.each(['text', 'json'])('an unexpected model exception keeps the full diagno
   });
   const body = 'Échec du modèle.\r\n\tRéessayez après la vérification.\u2028Merci.\rDernier essai.\nTerminé.';
   const refusal = Object.assign(new Error(body), { provider: 'Test service', model: 'test-model' });
-  const message = `Unexpected error: Test service (test-model): Drafting failed: ${body}`;
+  const message = `Unexpected error: Test service (test-model): Drafting failed: ${body} | secondary diagnostic`;
   const code = await finishRun(terminal, ['deals', '--format', format], async () => {
-    throw chained('Drafting failed', refusal);
+    throw new AggregateError([new Error('secondary diagnostic')], 'Drafting failed', { cause: refusal });
   });
   expect(code).toBe(1);
   if (format === 'json') {

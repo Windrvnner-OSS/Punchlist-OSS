@@ -162,6 +162,12 @@ type NorthService = ModelService & {
   agentTools(): Promise<string[]>;
 };
 
+function requireCompletedReply(finish: string, toolCalls: number, refusal?: { message?: string } | null): void {
+  if (finish === 'COMPLETE' || finish === 'STOP_SEQUENCE' || (finish === 'TOOL_CALL' && toolCalls)) return;
+  const message = refusal?.message;
+  throw new Error(`${SERVICE} did not finish the reply (${finish}${message ? `: ${message}` : ''})`);
+}
+
 export function northService(o: NorthOptions): NorthService {
   const base = `${o.address.replace(/\/+$/, '')}/api`;
   const fetch = o.fetch ?? globalThis.fetch;
@@ -272,7 +278,7 @@ export function northService(o: NorthOptions): NorthService {
         c.tool_call_id || c.id || `call_${i + 1}`, c.function?.name ?? '', c.function?.arguments));
       const finish = r.finish_reason ?? 'COMPLETE';
       if (finish === 'MAX_TOKENS') throw cutOff(`${SERVICE}'s reply was cut off at its length limit`, text);   // see claude.ts
-      if (finish !== 'COMPLETE' && finish !== 'STOP_SEQUENCE' && !(finish === 'TOOL_CALL' && calls.length)) throw new Error(`${SERVICE} did not finish the reply (${finish}${r.error?.message ? `: ${r.error.message}` : ''})`);
+      requireCompletedReply(finish, calls.length, r.error);
       // what the conversation now holds: this turn's input (everything before it) and its reply
       const tokens = typeof inputTokens === 'number' ? inputTokens + (outputTokens ?? 0) : undefined;
       return { text, conversation: r.conversation_id, ...(tokens !== undefined ? { tokens } : {}), ...(calls.length ? { calls } : {}) };

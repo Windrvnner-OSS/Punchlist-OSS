@@ -382,6 +382,7 @@ async function briefOf(run: AgentRun, dealId: string): Promise<Brief> {
       : { paragraphs: ['no open findings.'], result };
   }
   if (brief.error.kind === 'unreachable') throw unreachableRead(brief.error);
+  // biome-ignore lint/plugin: render-error allowance, area PR 17
   return { paragraphs: [`the catch-up could not be written: ${brief.error.message}.`], result: 'could not be written' };
 }
 

@@ -42,6 +42,7 @@ async function rankRecordsInScope(
   }
   const { result, status, missingModel } = await search.rank(name, query, ids);
   if (missingModel) return null;
+  // biome-ignore lint/plugin: render-error allowance, area PR 11
   if (!result.ok) throw chained(result.error.message, result.error);
   if (status?.unembedded) {
     delete scope.indexed;

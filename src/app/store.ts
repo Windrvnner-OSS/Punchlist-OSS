@@ -65,7 +65,7 @@ import { conflictLabel, findingName } from './recordLabel';
 import type { Services, SessionValue } from '../ports';
 import type { Loaded, CheckSummary } from '../ports';
 import {
-  ok, fail, errorText, errorChainText, failureText, rejected, resultError, versionsOpen, type Result, type Failure,
+  ok, fail, errorText, failureText, rejected, resultError, versionsOpen, type Result, type Failure,
 } from '../domain/result';
 import {
   Operation, type AuditEntry, Question, CURRENT_SCHEMA, CLASH_KINDS,
@@ -914,7 +914,7 @@ export class Store {
       return await this.tryReply(command, input, { keep: kept });
     } catch (error) {
       return fail({
-        kind: 'failed', message: 'That didn’t finish. Reload to see what was saved.', cause: errorChainText(error),
+        kind: 'failed', message: 'That didn’t finish. Reload to see what was saved.', cause: errorText(error),
       });
     }
   }
@@ -929,6 +929,7 @@ export class Store {
       return;
     }
     if (result.error.kind !== 'failed') return;
+    // biome-ignore lint/plugin: render-error allowance, area PR 7
     const text = kept ? 'Draft not saved ·' : result.error.message;
     this.toast(text, 'warn', kept ? this.keptRetryNotice() : this.reassessmentRetryNotice(follow));
   }
@@ -1274,12 +1275,12 @@ export class Store {
     console.error(`command ${name} threw`, e);
     const op = opId ? this.state.ops[opId] : undefined;
     if (!op) return this.refuse({
-      kind: 'failed', message: 'That didn’t work. Nothing was changed.', cause: errorChainText(e),
+      kind: 'failed', message: 'That didn’t work. Nothing was changed.', cause: errorText(e),
     }, opts);
     if (op.state === 'pending') await this.recordCrashedWrite(op, e, opts.keep);
     const ids = [...new Set([...targets, ...op.targets])];
     const error = {
-      kind: 'failed' as const, message: 'That didn’t finish. Reload to see what was saved.', cause: errorChainText(e),
+      kind: 'failed' as const, message: 'That didn’t finish. Reload to see what was saved.', cause: errorText(e),
     };
     if (!opts.quiet && !opts.quietRefusal?.(error)) {
       this.toast('That didn’t finish ·', 'warn', this.noticeIntents.create('Reload', 'local', async () => {
@@ -1300,7 +1301,7 @@ export class Store {
   private async recordCrashedWrite(operation: Operation, error: unknown, kept?: boolean) {
     const failed: Operation = {
       ...operation, state: 'failed', settledAt: this.services.clock.now(),
-      error: errorChainText(error),
+      error: errorText(error),
     };
     let current = failed;
     if (kept) await this.replaceUnwrittenReply(failed);
@@ -1701,6 +1702,7 @@ export class Store {
     const firstFailure = !saved.ok && !this.heartbeatFailed;
     this.heartbeatFailed = !saved.ok;
     if (firstFailure) {
+      // biome-ignore lint/plugin: render-error allowance, area PR 7
       this.toast(`The host heartbeat could not be saved. ${saved.error.message}`, 'warn', undefined, 'stays');
     }
   }
@@ -1984,6 +1986,7 @@ export class Store {
     this.recordCheckResult(dealId, r, source);
     if (!r.ok) {
       if (r.error.kind === 'unreachable') this.netDown();
+      // biome-ignore lint/plugin: render-error allowance, area PR 7
       else this.toast(r.error.kind === 'rejected' ? r.error.message : CHECK_UNFINISHED, 'warn');
       return;
     }

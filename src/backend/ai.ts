@@ -734,6 +734,14 @@ function unreadChecks<Args extends unknown[], Value>(read: (...args: Args) => Pr
   };
 }
 
+/** A comparison may have failed separately before the spend cap was reported. */
+function comparisonQuota(lost: LostItems) {
+  const quota = lost.quota;
+  if (!quota) return undefined;
+  const cause = lost.cause;
+  return fail(cause && cause !== quota.message ? { ...quota, cause } : quota);
+}
+
 export function nodeAi(o: AiOptions) {
   const where = (rec: DocRecord, dealId: string) => whereIn(dealId)(rec);
   const clock = o.clock ?? (() => new Date().toISOString());
@@ -2868,6 +2876,7 @@ export function nodeAi(o: AiOptions) {
       // Decision: a failure keeps its reason: the search's own error text rides along as the cause
       return found.error.kind === 'unreachable' ? found : fail({
         kind: 'failed', message: 'Earlier responses could not be searched',
+        // biome-ignore lint/plugin: render-error allowance, area PR 5
         cause: ('cause' in found.error && found.error.cause) || found.error.message,
       });
     }
@@ -3393,7 +3402,8 @@ export function nodeAi(o: AiOptions) {
       const items = lost.size;
       const kind = lost.kind();
       if (items && !answered) {
-        if (lost.quota) return fail({ ...lost.quota, cause: lost.cause });
+        const quota = comparisonQuota(lost);
+        if (quota) return quota;
         const message = kind === 'unreachable' ? `${SERVICE} could not be reached.` : UNREAD_REPLY;
         return fail({ kind, message, ...(lost.cause ? { cause: lost.cause } : {}) });
       }
@@ -6221,7 +6231,7 @@ export function nodeAi(o: AiOptions) {
 
   /** #457: the foreground retry window ended; report the recorded fault, not a generic model outage. */
   function waitingFailure(st: Mine): Result<never> {
-    if (st.lastQuota) return fail({ ...st.lastQuota, kind: 'rejected', cause: st.lastCause });
+    if (st.lastQuota) return fail({ ...st.lastQuota, kind: 'rejected' });
     if (st.lastFault === 'storage' || st.lastFault === 'other') {
       return localShareFailure(st.lastFault, st.lastCause!);
     }

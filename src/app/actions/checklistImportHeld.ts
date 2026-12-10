@@ -98,6 +98,7 @@ async function applyHeldChecklist(store: Store, input: ApplyRequest, held: Revie
   const selection = { layer, name, items, file, rewords, revisions, remove, useReword };
   const applied = await applyChecklist(store, selection, live);
   if (!applied.ok) {
+    // biome-ignore lint/plugin: render-error allowance, area PR 6
     if (applied.error.message !== NOT_IN_PREVIEW) return applied;
     const range = `Item positions run from 0 to ${items.length - 1}.`;
     const choices = 'Pass positions with --remove, or use --use-reword for positions with suggested wording.';

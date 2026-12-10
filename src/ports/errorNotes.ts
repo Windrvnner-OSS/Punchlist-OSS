@@ -2,7 +2,7 @@
  * Where an error that is ignored on purpose is recorded (Decision: No error is thrown away). The runtime installs the
  * failure log; with none installed a note is one line on stderr.
  */
-import { errorChainTextWithModel } from '../domain/result';
+import { errorText } from '../domain/result';
 import { isKind, type ErrorKind } from '../domain/errors';
 
 export interface ErrorNote {
@@ -39,7 +39,7 @@ export function installErrorNotes(next: Sink | undefined): void {
 /** An error's words for a note: formatting it must never throw, or the note would be lost with the error. */
 function textOf(error: unknown): string {
   try {
-    return errorChainTextWithModel(error);
+    return errorText(error);
   } catch (formatting) {
     return `an error that could not be turned into text (${Object.prototype.toString.call(formatting)})`;
   }

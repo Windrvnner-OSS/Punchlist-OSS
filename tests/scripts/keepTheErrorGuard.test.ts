@@ -2,10 +2,12 @@
 // The guard behind "No error is thrown away": lint refuses a catch that drops, ignores or replaces the error it caught
 // (scripts/grit/keep-the-error.grit), and accepts the three ways code is allowed to handle one.
 import { spawnSync } from 'node:child_process';
-import { copyFileSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
+// @ts-expect-error The ratchet also runs as a standalone Node script.
+import { renderAllowanceProblems } from '../../scripts/check-render-error-allowance.mjs';
 
 const biome = path.resolve('node_modules/@biomejs/biome/bin/biome');
 const directories: string[] = [];
@@ -23,6 +25,7 @@ function guardMessages(source: string): string[] {
   writeFileSync(path.join(dir, 'sample.ts'), source);
   const args = [biome, 'lint', '--reporter=json', 'sample.ts'];
   const run = spawnSync(process.execPath, args, { cwd: dir, encoding: 'utf8' });
+  if (!run.stdout) throw new Error(run.stderr, { cause: run.error });
   const report = JSON.parse(run.stdout) as { diagnostics: { category: string; message: string }[] };
   return report.diagnostics.filter((entry) => entry.category === 'plugin').map((entry) => entry.message);
 }
@@ -65,5 +68,110 @@ describe('the guard accepts', () => {
     ['a .catch that uses its error', "p.catch((e) => noted(e, 'tidying'));"],
   ])('%s', (_name, source) => {
     expect(guardMessages(`${source}\n`)).toEqual([]);
+  });
+});
+
+/** Exercise the repository overrides, including the catch guard in exempt files. */
+function renderGuardMessages(source: string, file = 'src/sample.ts'): string[] {
+  const dir = mkdtempSync(path.join(tmpdir(), 'render-the-error-'));
+  directories.push(dir);
+  cpSync('scripts/grit', path.join(dir, 'scripts/grit'), { recursive: true });
+  const config = JSON.parse(readFileSync('biome.json', 'utf8'));
+  writeFileSync(path.join(dir, 'biome.json'), JSON.stringify({ ...config, vcs: { enabled: false } }));
+  mkdirSync(path.dirname(path.join(dir, file)), { recursive: true });
+  writeFileSync(path.join(dir, file), source);
+  const args = [biome, 'lint', '--reporter=json', file];
+  const run = spawnSync(process.execPath, args, { cwd: dir, encoding: 'utf8' });
+  if (!run.stdout) throw new Error(run.stderr, { cause: run.error });
+  const report = JSON.parse(run.stdout) as { diagnostics: { category: string; message: string }[] };
+  return report.diagnostics.filter((entry) => entry.category === 'plugin').map((entry) => entry.message);
+}
+
+describe('the renderer guard', () => {
+  it.each([
+    'r.error.message;',
+    'r.error.cause;',
+    'r.error?.message;',
+    'r?.error.cause;',
+    'r.error["message"];',
+    'r["error"]?.["cause"];',
+    'const { error: { message, cause } } = r;',
+    'const { error: { kind = {}, message } } = r;',
+    'const { "error" /* comment */: { message: summary } } = r;',
+    'import { errorChainText } from "./result";',
+    'import { errorChainTextWithModel as render } from "./result";',
+    'export { errorChainText as render } from "./result";',
+    'result.errorChainTextWithModel(r);',
+  ])('flags %s', (source) => {
+    expect(renderGuardMessages(source)).toEqual(expect.arrayContaining([expect.stringContaining('diagnostic')]));
+  });
+
+  it('allows checked rendering and a decoded SDK field', () => {
+    expect(renderGuardMessages(`
+      errorText(e);
+      failureText(r.error);
+      failureParts(r.error);
+      resultError(r.error);
+      const refusal = envelope.error;
+      log(refusal?.message);
+      const { error: { kind = "message", reason: { message } } } = r;
+    `)).toEqual([]);
+  });
+
+  it.each(['src/sample.ts', 'src/domain/result.ts', 'tests/sample.test.ts'])(
+    'keeps the catch guard active in %s',
+    (file) => {
+      expect(renderGuardMessages('try { f(); } catch { g(); }', file))
+        .toEqual([expect.stringContaining('must name the error')]);
+    },
+  );
+
+  it.each(['src/domain/result.ts', 'tests/sample.test.ts'])('does not guard raw reads in %s', (file) => {
+    expect(renderGuardMessages('r.error.message;', file)).toEqual([]);
+  });
+});
+
+describe('the render allowance ratchet', () => {
+  const file = 'src/sample.ts';
+  const marker = '// biome-ignore lint/plugin: render-error allowance, area PR 7';
+  const entry = { file, kind: 'render', line: 'r.error.message', count: 1, area: 7 };
+  const files = (source: string) => new Map([[file, source]]);
+
+  it('tracks the same span after a supplementary Unicode character', () => {
+    const source = `${marker}\n"🧪"; r.error.message;\n`;
+    expect(renderAllowanceProblems(files(source), [entry], [entry])).toEqual([]);
+  });
+
+  it('lets the allowance shrink when the raw read is removed', () => {
+    expect(renderAllowanceProblems(files('failureText(r.error);'), [], [entry])).toEqual([]);
+  });
+
+  it('rejects an allowance left behind after its read is removed', () => {
+    expect(renderAllowanceProblems(files(`${marker}\nfailureText(r.error);\n`), [entry], [entry]))
+      .toEqual(expect.arrayContaining([expect.stringContaining('stale')]));
+  });
+
+  it('rejects same-count substitutions in source or in the manifest', () => {
+    const next = files(`${marker}\nr.error.cause;\n`);
+    expect(renderAllowanceProblems(next, [entry], [entry])).not.toEqual([]);
+    expect(renderAllowanceProblems(next, [{ ...entry, line: 'r.error.cause' }], [entry])).not.toEqual([]);
+  });
+
+  it('rejects another occurrence of an already allowed read', () => {
+    const next = files(`${marker}\nr.error.message;\n${marker}\nr.error.message;\n`);
+    expect(renderAllowanceProblems(next, [entry], [entry]))
+      .toEqual(expect.arrayContaining([expect.stringContaining('count')]));
+  });
+
+  it('does not let a render marker suppress a bad catch on the same line', () => {
+    const source = `${marker}\nlog(r.error.message, p.catch(() => g()));\n`;
+    expect(renderAllowanceProblems(files(source), [entry], [entry]))
+      .toEqual(expect.arrayContaining([expect.stringContaining('catch must name')]));
+  });
+
+  it('rejects a new suppressed read without a registered marker', () => {
+    const next = files('// biome-ignore lint/plugin: temporary\nr.error.message;\n');
+    expect(renderAllowanceProblems(next, [], [entry]))
+      .toEqual(expect.arrayContaining([expect.stringContaining('unregistered')]));
   });
 });

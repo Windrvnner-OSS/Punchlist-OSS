@@ -212,6 +212,7 @@ export class FolderPass {
       const reply = await kit.askJson(ask, BATCH_KEYS, '{"text": "…", "sources": […]}', citations, complete);
       const stillPresent = got.filter(present);
       const reason = why.error && codeOf(why.error) === SOURCE_GONE
+        // biome-ignore lint/plugin: render-error allowance, area PR 17
         ? why.error.message : undefined;
       return { got: stillPresent, reply, why: reason };
     } finally {

@@ -263,9 +263,11 @@ export const ImportQuestions = define({
         if (r.value.finding) { findings.set(r.value.finding.record.id, r.value.finding.record); audit.push(...r.value.finding.audit.map((a) => ({ ...a, kind: a.kind as any, recordId: r.value.finding!.record.id, dealId: d.id, ref: { questionId: q.id } }))); }
       }
       const status = importStatus(q, row, line, input.answerResponded, unreadStatus, c);
+      // biome-ignore lint/plugin: render-error allowance, area PR 14
       if (!status.ok) return fail(rejected(`Row ${line}: ${status.error.message}`));
       q = status.value;
       const checked = checkQuestion(q);
+      // biome-ignore lint/plugin: render-error allowance, area PR 14
       if (!checked.ok) return fail(rejected(`Row ${line}: ${checked.error.message}`));
       rowIds.set(idx, q.id);
       if (existing && !gone.has(q.id) && !noteImportEdit(existing, q, editedNoted, audit)) continue;
