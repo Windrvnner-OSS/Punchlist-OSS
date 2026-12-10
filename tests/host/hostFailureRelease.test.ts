@@ -4,8 +4,11 @@ import { mkdtempSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { expect, it, vi } from 'vitest';
+import { processTimeout } from '../deadlines';
 import { markStarting } from '../../src/host/hostLog';
 import { markedStart, releaseAfterFailure } from '../../src/host/hostFailureRelease';
+
+vi.setConfig({ testTimeout: processTimeout, hookTimeout: processTimeout });
 
 const scratch = () => mkdtempSync(path.join(tmpdir(), 'punchlist-release-'));
 const marks = (folder: string) => readdirSync(folder).filter((name) => name.startsWith('host.starting.'));

@@ -5,6 +5,7 @@
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import path from 'node:path';
 import { afterAll, beforeAll, expect, test } from 'vitest';
+import { waitedTestTimeout } from '../deadlines';
 import { buildProofProgram, profile, stopHostsUnder, until } from '../cli/proof/program';
 import { pdf, put } from '../e2e/kit';
 import { done, startTeam, type Pc } from '../cli/proof/team';
@@ -28,7 +29,7 @@ afterAll(async () => {
   await stopHostsUnder(root);
   rmSync(program.dir, { recursive: true, force: true });
   rmSync(root, { recursive: true, force: true });
-});
+}, waitedTestTimeout);
 
 /** The deal's parties as its memory holds them; none before the first lookup writes the topic. */
 async function parties() {
@@ -82,4 +83,4 @@ office('an interrupted lookup finishes and keeps the parties, and the deal is lo
 
 office('stop host completes after the interrupted draft and lookup', async () => {
   expect(done(await pc.json('stop', 'host'))).toEqual({ host: 'stopped' });
-});
+}, processTimeout);

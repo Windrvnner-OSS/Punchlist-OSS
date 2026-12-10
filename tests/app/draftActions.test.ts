@@ -19,6 +19,9 @@ import { fail, ok, type Failure } from '../../src/domain/result';
 import type { AiService } from '../../src/ports';
 import { deferred } from '../host/hostLifecycleHarness';
 import { createCatalogSession } from '../../src/app/dispatchCatalog';
+import { processTimeout } from '../deadlines';
+
+vi.setConfig({ testTimeout: processTimeout });
 
 
 

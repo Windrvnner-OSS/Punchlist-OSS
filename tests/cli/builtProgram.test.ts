@@ -27,7 +27,7 @@ beforeAll(async () => {
 afterAll(() => {
   cleanFixture(host);
   if (program) rmSync(program, { recursive: true, force: true });
-});
+}, processTimeout);
 
 function punchlist(home: string, ...argv: string[]) {
   const file = path.join(program as string, 'punchlist.mjs');

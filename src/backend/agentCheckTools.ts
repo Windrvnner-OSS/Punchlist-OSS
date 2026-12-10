@@ -134,7 +134,8 @@ function folderText(run: AgentRun, view: FolderView, dealId: string): string {
   const where = view.path ? quoted(view.path) : 'the data room\'s top level';
   const out = [`Folder ${where}.${pageNote(view.files.pages >= view.folders.pages ? view.files : view.folders)}`];
   if (view.folders.items.length) {
-    out.push('Subfolders:', ...view.folders.items.map((f) => `  ${f.path} — ${documents(f.docs)}`));
+    out.push('Subfolders:');
+    for (const folder of view.folders.items) out.push(`  ${folder.path} — ${documents(folder.docs)}`);
   }
   if (view.files.items.length) {
     const files = view.files.items.map((d) => `  ${lineOf(run, d, dealId)}`).join('\n');

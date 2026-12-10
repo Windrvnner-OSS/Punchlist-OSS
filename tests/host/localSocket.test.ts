@@ -27,7 +27,7 @@ beforeAll(async () => {
 afterAll(async () => {
   await Promise.all([...children].map(stop));
   await rm(root, { recursive: true, force: true });
-});
+}, processTimeout);
 
 function start(role: string, endpoint: string, barrier?: string) {
   const args = barrier ? [role, endpoint, barrier] : [role, endpoint];

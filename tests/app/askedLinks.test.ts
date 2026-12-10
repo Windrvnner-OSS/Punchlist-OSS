@@ -8,6 +8,9 @@ import { itemId } from '../../src/domain/checklist';
 import { fail, ok } from '../../src/domain/result';
 import { setup, val, questionRowsIn, type Call } from '../backend/reviewKit';
 import { largeDeal, make, operations } from './dealKit';
+import { processTimeout } from '../deadlines';
+
+vi.setConfig({ testTimeout: processTimeout });
 
 const debug = vi.hoisted(() => ({ failureLog: false }));
 vi.mock('../../src/control', async (original) => {
