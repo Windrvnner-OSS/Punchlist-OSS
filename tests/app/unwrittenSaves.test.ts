@@ -1,5 +1,6 @@
 // A save that could not be written is not lost: it is offered after a restart, and one that failed only because the
 // Punchlist folder was out of reach is made by the app once the folder is back. Stand-in folders, at a deal's size.
+import { expectOk } from '../expectOk';
 import { describe, it, expect } from 'vitest';
 import { runIntent } from './runNoticeAction';
 import { Store } from '../../src/app/store';
@@ -41,7 +42,7 @@ async function deal(store: Store, size = N) {
   const tbl = readCsv(new TextEncoder().encode(csv)); if (!tbl.ok) throw new Error('csv');
   const { rows } = prepareImport(tbl.value.rows, suggestMapping(tbl.value.columns));
   const r = await store.dispatch(ImportQuestions, { dealId: id, rows }, { quiet: true });
-  expect(r.ok).toBe(true);
+  expectOk(r);
   return id;
 }
 const q = (store: Store, dealId: string, n: number) => dealQuestions(store.get(), dealId).find((x) => String(x.n) === String(n))!;
@@ -62,7 +63,9 @@ describe('a save the Punchlist folder could not take', () => {
     const next = await restart(kv, dealId);
     const offered = next.interruptedOps(); expect(offered.map((o) => [o.command, o.state])).toEqual([['EditQuestionField', 'interrupted']]);
     expect(q(next, dealId, 5).text).toBe('Question 5: please confirm item 5.');
-    const done = await next.retryOp(offered[0].id); expect(done?.ok).toBe(true);
+    const done = await next.retryOp(offered[0].id);
+    const retrySucceeded = done?.ok;
+    expect(retrySucceeded).toBe(true);
     expect(q(next, dealId, 5).text).toBe('Typed while the folder was away'); expect(next.interruptedOps()).toEqual([]);
     expect((await restart(kv, dealId)).interruptedOps()).toEqual([]);
   });
@@ -106,7 +109,7 @@ describe('a save the Punchlist folder could not take', () => {
     const back = away(kv);
     await edit(store, dealId, 5, 'A: typed while away'); await edit(store, dealId, 5, 'A2: typed while away'); await edit(store, dealId, 5, 'Banker A', 'askedBy');
     back();
-    expect((await edit(store, dealId, 5, 'B: typed after, saved')).ok).toBe(true);
+    expectOk(await edit(store, dealId, 5, 'B: typed after, saved'));
     await store.probeOnce();
     expect(q(store, dealId, 5).text).toBe('B: typed after, saved');
     const next = await restart(kv, dealId);
@@ -117,7 +120,7 @@ describe('a save the Punchlist folder could not take', () => {
     const { store, kv } = start(); const dealId = await deal(store);
     const back = away(kv); await edit(store, dealId, 5, 'Typed while away'); back();
     const next = await restart(kv, dealId); expect(next.interruptedOps()).toHaveLength(1);
-    expect((await edit(next, dealId, 5, 'Typed while away')).ok).toBe(true);               // the field's kept text, sent again
+    expectOk(await edit(next, dealId, 5, 'Typed while away'));               // the field's kept text, sent again
     expect(next.interruptedOps()).toEqual([]); expect((await restart(kv, dealId)).interruptedOps()).toEqual([]);
   });
 
@@ -126,11 +129,12 @@ describe('a save the Punchlist folder could not take', () => {
     const back = away(kv);
     await store.dispatch(CreateQuestion, { dealId, text: 'Please confirm the ratio' }, { idempotencyKey: 'ck-q-1' });
     back();
-    expect((await store.dispatch(CreateQuestion, { dealId, text: 'Please confirm the ratio' }, { idempotencyKey: 'ck-q-1' })).ok).toBe(true);
+    expectOk(await store.dispatch(CreateQuestion, { dealId, text: 'Please confirm the ratio' }, {
+      idempotencyKey: 'ck-q-1' }));
     expect(store.interruptedOps()).toEqual([]); expect((await restart(kv, dealId)).interruptedOps()).toEqual([]);
     // the key is the caller's, shared by its actions: another action under it is another action, and the first still waits
     const away2 = away(kv); await store.dispatch(CreateQuestion, { dealId, text: 'First card' }, { idempotencyKey: 'ck-q-1' }); away2();
-    expect((await store.dispatch(CreateQuestion, { dealId, text: 'Second card' }, { idempotencyKey: 'ck-q-1' })).ok).toBe(true);
+    expectOk(await store.dispatch(CreateQuestion, { dealId, text: 'Second card' }, { idempotencyKey: 'ck-q-1' }));
     expect(store.interruptedOps().map((o) => (o.input as any).text)).toEqual(['First card']);
   });
 
@@ -184,7 +188,8 @@ describe('a save cut off by the PC stopping', () => {
     const disk2 = { shared: kv.shared, local: Object.assign(new Mem(), { files: new Map([...(kv.local as Mem).files].map(([k, v]) => [k, k === 'ops.json' ? v.replace('"state":"failed"', '"state":"pending"') : v])) }) };
     const next = await restart(disk2, dealId);
     expect(next.interruptedOps().map((o) => [o.command, o.state])).toEqual([['EditQuestionField', 'interrupted']]); expect(q(next, dealId, 5).text).toBe('Question 5: please confirm item 5.');
-    expect((await next.retryOp(next.interruptedOps()[0].id))?.ok).toBe(true); expect(q(next, dealId, 5).text).toBe('Typed as the power went');
+    const retrySucceeded = (await next.retryOp(next.interruptedOps()[0].id))?.ok;
+    expect(retrySucceeded).toBe(true); expect(q(next, dealId, 5).text).toBe('Typed as the power went');
   });
 
   it('an Undo cut off after its line is written is known to be done too: its line names the Undo’s own entry, not the one it undoes', async () => {

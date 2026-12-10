@@ -1,6 +1,7 @@
 // Read-only while nobody is signed in to Intelligence (decisions: "Intelligence sign-in"): the store watches
 // the sign-in, refuses new changes while signed out (the app's own record keeping goes on), and loads the session again
 // once someone signs in after the app opened signed out.
+import { expectOk } from '../expectOk';
 import { describe, it, expect, vi } from 'vitest';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -88,10 +89,10 @@ describe('read-only while nobody is signed in', () => {
     expect(no.ok).toBe(false); if (!no.ok) expect(no.error.message).toBe('Sign in to Intelligence to make changes');
     expect(Object.values(store.get().questions).length).toBe(0);
     const keeping = await store.dispatch(RecordIndexingProgress, { dealId, folders: [], log: ['Indexed'], done: true }, { quiet: true });
-    expect(keeping.ok).toBe(true);
+    expectOk(keeping);
     si.st.signedIn = true; await tick(30);
     expect(store.readOnly()).toBeNull();
-    expect((await store.dispatch(CreateQuestion, { dealId, text: 'Is the lease assignable?' }, { quiet: true })).ok).toBe(true);
+    expectOk(await store.dispatch(CreateQuestion, { dealId, text: 'Is the lease assignable?' }, { quiet: true }));
     stop();
   });
   it('a key pasted through SignIn returns once the session has loaded: the next command is not read-only', async () => {
@@ -103,7 +104,7 @@ describe('read-only while nobody is signed in', () => {
     expect(store.readOnly()).not.toBeNull();
     const signing = SignIn.run(store, { key: 'sk-test' });
     await tick(20); held.release();
-    expect((await signing).ok).toBe(true);
+    expectOk(await signing);
     expect(store.readOnly()).toBeNull();
     expect(store.get().models.length).toBeGreaterThan(0);
     stop();
@@ -125,7 +126,7 @@ describe('read-only while nobody is signed in', () => {
     const creating = store.dispatch(CreateDeal, { name: 'Proseware', folders: [] }, { quiet: true });
     await tick(20);
     held.release();
-    expect((await creating).ok).toBe(true);
+    expectOk(await creating);
     expect(store.readOnly()).toBeNull();
     stop();
   });
@@ -138,7 +139,7 @@ describe('read-only while nobody is signed in', () => {
     await tick(20);
     expect(settled).toBe(false);
     held.release();
-    expect((await creating).ok).toBe(true);
+    expectOk(await creating);
     catalog.dispose();
     stop();
   });
@@ -158,7 +159,7 @@ describe('read-only while nobody is signed in', () => {
   it('a request whose connection closed during the wait does not run', async () => {
     const { store, held, stop } = await loadingStore();
     const made = await store.dispatch(CreateDeal, { name: 'Proseware', folders: [] }, { quiet: true, system: true });
-    expect(made.ok).toBe(true);
+    expectOk(made);
     const dealId = Object.values(store.get().deals)[0].id;
     const catalog = createCatalogSession(store);
     const connection = new AbortController();
@@ -243,15 +244,16 @@ describe('read-only while nobody is signed in', () => {
       input: { dealId, text: 'Is the lease assignable?' }, state: 'interrupted' as const,
     };
     // Retry reads its durable entry before replacing it; a memory-only action cannot survive a restart.
-    expect((await store.services.repo.transaction({ writes: [
+    expectOk(await store.services.repo.transaction({ writes: [
       { kind: 'op', id: op.id, data: op, expectedRev: null },
-    ] })).ok).toBe(true);
+    ] }));
     (store as unknown as { set: (x: unknown) => void }).set({ ...s, ops: { ...s.ops, [op.id]: op } });
     si.st.signedIn = false; await tick(30);
     const r = await store.retryOp(op.id);
     expect(r?.ok).toBe(false); expect(store.get().ops[op.id].state).toBe('interrupted');
     si.st.signedIn = true; await tick(30);
-    expect((await store.retryOp(op.id))?.ok).toBe(true);
+    const retrySucceeded = (await store.retryOp(op.id))?.ok;
+    expect(retrySucceeded).toBe(true);
     expect(Object.values(store.get().questions).map((q) => q.text)).toEqual(['Is the lease assignable?']);
     stop();
   });
@@ -315,7 +317,7 @@ describe('read-only while nobody is signed in', () => {
     expect(store.readOnly()).toBeNull();
     expect(store.get().models.length).toBeGreaterThan(0);
     const accepted = await store.dispatch(CreateDeal, { name: 'Proseware', folders: [] }, { quiet: true });
-    expect(accepted.ok).toBe(true);
+    expectOk(accepted);
     stop();
   });
   it('a newer key accepted during a held reload keeps the app read-only until that key has loaded', async () => {

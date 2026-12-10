@@ -1,3 +1,4 @@
+import { expectOk } from '../expectOk';
 import { runIntent } from './runNoticeAction';
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { Store, STALE_MS } from '../../src/app/store';
@@ -53,14 +54,14 @@ describe('Store', () => {
     await store.boot();
     expect(store.get().boot.stage).toBe('ready');
     const d = await store.dispatch(CreateDeal, { name: 'Datum', folders: [] });
-    expect(d.ok).toBe(true);
+    expectOk(d);
     const dealId = Object.keys(store.get().deals)[0];
     expect(store.get().deals[dealId].name).toBe('Project Datum');
     const q = await store.dispatch(CreateQuestion, { dealId, text: 'First?' });
-    expect(q.ok).toBe(true);
+    expectOk(q);
     const qid = Object.keys(store.get().questions)[0];
     const e = await store.dispatch(EditQuestionField, { dealId, questionId: qid, field: 'text', value: 'First line\nSecond line' });
-    expect(e.ok).toBe(true);
+    expectOk(e);
     // a fresh store over the same storage sees everything
     const { store: s2 } = makeStore(kv);
     await s2.boot(); await s2.loadDeal(dealId);
@@ -84,7 +85,7 @@ describe('Store', () => {
     expect(op.state).toBe('failed');
     expect(store.get().ui.toasts.some((t) => /storage is full/.test(t.text))).toBe(true);
     const r2 = await store.dispatch(EditQuestionField, { dealId, questionId: qid, field: 'text', value: 'changed' });
-    expect(r2.ok).toBe(true);
+    expectOk(r2);
     expect(store.get().questions[qid].text).toBe('changed');
   });
 
@@ -164,7 +165,7 @@ describe('Store', () => {
     const a = store.dispatch(CreateDeal, { name: 'Double', folders: [] }, { idempotencyKey: 'nd-create' });
     const b = store.dispatch(CreateDeal, { name: 'Double', folders: [] }, { idempotencyKey: 'nd-create' });
     const [ra, rb] = await Promise.all([a, b]);
-    expect(ra.ok).toBe(true);
+    expectOk(ra);
     expect(rb).toMatchObject({
       ok: false, error: { kind: 'rejected', reason: 'busy', message: 'Already in progress' },
     });
@@ -181,7 +182,7 @@ describe('Store', () => {
     const slow: Repository = { get: (k, i) => base.get(k, i), audit: (r) => base.audit(r), watch: (f) => base.watch(f), transaction: (tx) => base.transaction(tx), list: async (k, d) => { if (k === 'question') await new Promise((r) => setTimeout(r, 50)); return base.list(k, d); } };
     const { store: s2 } = makeStore(kv, slow); await s2.boot();
     const r = await s2.dispatch(CreateQuestion, { dealId, text: 'Second?' });
-    expect(r.ok).toBe(true);
+    expectOk(r);
     expect(Object.values(s2.get().questions).map((q) => `${q.n} ${q.text}`).sort()).toEqual(['1 First?', '2 Second?']);
   });
 
@@ -205,7 +206,7 @@ describe('Store', () => {
     const { store: b } = makeStore(kv, base, local); await b.boot();                            // window B opens meanwhile
     expect(b.interruptedOps()).toEqual([]);                                                          // nothing of A's shows as interrupted in B
     const r = await saving;
-    expect(r.ok).toBe(true);
+    expectOk(r);
     expect(a.get().questions[qid].response).toBe('Slow answer');
     const stored = await memRepo(clock.now, kv).get('op', (r as any).value.opId);               // as kept on this PC
     expect(stored.ok && (stored.value?.envelope.data as { state?: string } | undefined)?.state).toBe('succeeded');
@@ -295,7 +296,7 @@ describe('Store', () => {
     await repo.transaction({ writes: [{ kind: 'question', id: qid, data: { ...store.get().questions[qid], linkedFinding: fid }, expectedRev: 1 }] });
     await store.retryDeal(dealId);
     const r = await store.dispatch(SetResponse, { dealId, questionId: qid, response: 'Here you go' });
-    expect(r.ok).toBe(true);
+    expectOk(r);
     expect(store.get().findings[fid].updated).toBe(true);
     await store.undo((r as any).value.opId);
     expect(store.get().questions[qid].response).toBe('');
@@ -321,7 +322,8 @@ describe('Store', () => {
   });
   it('a command that throws tells the person and returns a failure; nothing is written and later commands still run', async () => {
     const { store, repo } = makeStore(); await store.boot();
-    const made = await store.dispatch(CreateDeal, { name: 'Proseware', folders: [] } as any); expect(made.ok).toBe(true);
+    const made = await store.dispatch(CreateDeal, { name: 'Proseware', folders: [] } as any);
+    expectOk(made);
     const dealId = Object.keys(store.get().deals)[0];
     const Broken = { ...CreateQuestion, name: 'Broken', plan: () => { throw new Error('boom'); } } as any;
     const before = (await repo.list('question', dealId)); const opsBefore = Object.keys(store.get().ops).length;
@@ -330,7 +332,7 @@ describe('Store', () => {
     expect(store.get().ui.toasts.map((t) => t.text)).toContain('That didn’t work. Nothing was changed.');
     expect((await repo.list('question', dealId))).toEqual(before); expect(Object.keys(store.get().ops).length).toBe(opsBefore);
     const next = await store.dispatch(CreateQuestion, { dealId, text: 'Saved after the fault', workstream: 'Legal' });   // the queue on this deal is not left stuck
-    expect(next.ok).toBe(true);
+    expectOk(next);
   });
 
   it('a command that throws keeps the whole chain of causes, not only the outer message', async () => {
