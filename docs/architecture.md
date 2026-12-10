@@ -940,7 +940,9 @@ A deal's checklist is made up of its own item records, linked to the findings an
   that reading with the chosen omissions or mapped columns and checks for repeats and rewordings. The same
   review, on every import path, asks the fast model which workstream each item belongs to (`matchWorkstreams`,
   `src/backend/workstreamMatchAi.ts`, `src/app/checklistWorkstreams.ts`); the preview shows each item's workstream.
-  Apply uses the same reviewed rows through `--preview-handle`. The list and each affected deal have separate operations.
+  Apply uses the same reviewed rows through `--preview-handle`. A typed rejection for a choice outside the held
+  preview gives the valid position range and explains when suggested wording can be used. Other refusals keep their
+  own diagnostics. The list and each affected deal have separate operations.
   `undo imports --checklist` takes back the list and unchanged deal operations using the returned handle.
 - **An issues list** is read through `src/app/issuesList.ts`. The model reads the whole file, then sorts points by
   workstream and checks for matches (`issuesList` in `src/backend/ai.ts`). The reply handlers in

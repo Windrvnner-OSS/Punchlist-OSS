@@ -115,6 +115,9 @@ A firm holds many checklist lists: one General list, and one list for each struc
 get items from the General list and from one matching list in each other layer, so from up to four lists. `edit deals`
 sets the matching names with `--product`, `--sector` and `--technology`.
 
+If a checklist review request throws, the preview reports the first thrown failure. The review waits for the other
+requests and records their failures in the failure log.
+
 ## Deal memory
 
 `memory` reads every topic in the selected deal. `memory <topic>` reads one topic.
