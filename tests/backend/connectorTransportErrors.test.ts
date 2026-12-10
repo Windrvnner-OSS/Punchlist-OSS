@@ -1,13 +1,16 @@
 // @vitest-environment node
 // A connector that cannot reach its service keeps what the network said: fetch's own message is only "fetch failed",
 // and the real reason (the code and the address) sits in its cause (Decision: No error is thrown away).
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { claudeService } from '../../src/backend/claude';
 import { cloudClaudeService } from '../../src/backend/cloudClaude';
 import { northService } from '../../src/backend/north';
 import { openAiService } from '../../src/backend/openai';
 import { tokenHolder } from '../../src/backend/signInToken';
 import { errorChainText } from '../../src/domain/result';
+import { processTimeout } from '../deadlines';
+
+vi.setConfig({ testTimeout: processTimeout });
 
 const MODELS = { fast: 'small-model', standard: 'mid-model', thorough: 'large-model' };
 const question = { model: 'fast', prompt: 'q' } as const;

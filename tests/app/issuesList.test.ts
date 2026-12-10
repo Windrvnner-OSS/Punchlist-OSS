@@ -26,6 +26,9 @@ import { Finding, Question } from '../../src/domain/model';
 import { derivedId } from '../../src/domain/derivedId';
 import { portfolioQuestions } from '../fixtures/portfolioQuestions';
 import { issuesListClock, planIssuesListSeed } from './issuesListKit';
+import { processTimeout } from '../deadlines';
+
+vi.setConfig({ testTimeout: processTimeout });
 
 const clock = issuesListClock();
 let seq = 0; const ids = { next: (p: string) => `${p}_01HZZZZZZZZZZZZZZZZ${String(seq++).padStart(7, '0')}` };

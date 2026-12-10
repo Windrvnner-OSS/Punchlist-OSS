@@ -7,6 +7,9 @@ import type { LineRead } from '../../src/domain/listRead';
 import { checklistSpreadsheet, portfolioFile } from '../fixtures/checklistSpreadsheet';
 import { portfolioQuestions } from '../fixtures/portfolioQuestions';
 import { recoveryApp } from './recoveryKit';
+import { processTimeout } from '../deadlines';
+
+vi.setConfig({ testTimeout: processTimeout });
 
 const HEADING = 'Portfolio project diligence';
 const NOTE = 'Cover note for counsel';

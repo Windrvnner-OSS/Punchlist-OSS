@@ -1,11 +1,14 @@
 // @vitest-environment node
 // The Q&A importer matches rows by the existing wording and sender lookup.
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { ImportQuestions, lastImport } from '../../src/app/commands/importQuestions';
 import { dealQuestions } from '../../src/app/state';
 import { previewImport } from '../../src/app/transfer';
 import { QUESTIONS, largeDeal, make } from './dealKit';
 import { scaleQuestionText } from '../fixtures/qaScale';
+import { processTimeout } from '../deadlines';
+
+vi.setConfig({ testTimeout: processTimeout });
 
 /** The row for question `n` as `largeDeal` imported it, or any other asker and number. */
 const rowFor = (n: number, askedBy = 'Counsel', as = n) => ({

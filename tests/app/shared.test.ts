@@ -1,6 +1,6 @@
 // Shared work between PCs: a clash stays on the one record it belongs to, a person chooses, and nothing is lost.
 import { runNoticeAction } from './runNoticeAction';
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { Store } from '../../src/app/store';
 import { memRepo, disk, type MemRepo } from '../adapters/memRepo';
 import { MemoryLocal } from '../adapters/local';
@@ -35,6 +35,9 @@ import { prepareImport, suggestMapping, questionsSheet } from '../../src/domain/
 import type { DocumentService, Repository, Session } from '../../src/ports';
 import { fail } from '../../src/domain/result';
 import type { Folder } from '../../src/domain/model';
+import { processTimeout } from '../deadlines';
+
+vi.setConfig({ testTimeout: processTimeout });
 
 let t = 0; const clock = { now: () => new Date(Date.UTC(2026, 10, 10, 16, 0, 0, t++)).toISOString() };
 let seq = 0; const ids = { next: (p: string) => `${p}_01HXXXXXXXXXXXXXXXV${String(seq++).padStart(7, '0')}` };

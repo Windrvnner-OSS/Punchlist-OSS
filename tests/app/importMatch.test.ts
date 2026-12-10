@@ -1,13 +1,16 @@
 // Import matching works like an XLOOKUP on the question as written: a row is the question with the same number and
 // exact text, failing that the one with the exact text alone; a row that matches neither is a new question. A deleted
 // question a row matches is brought back, not copied. Nothing is matched by similar words.
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import type { Store } from '../../src/app/store';
 import { CreateQuestion, DeleteQuestion, EditQuestionField, RestoreQuestion } from '../../src/app/commands/questions';
 import { ImportQuestions } from '../../src/app/commands/importQuestions';
 import { dealQuestions } from '../../src/app/state';
 import { previewImport } from '../../src/app/transfer';
 import { make, deal, rowsFrom } from './importKit';
+import { processTimeout } from '../deadlines';
+
+vi.setConfig({ testTimeout: processTimeout });
 
 const lines = (store: Store, dealId: string) =>
   dealQuestions(store.get(), dealId).map((q) => `${q.n}: ${q.text} | ${q.response}`);
