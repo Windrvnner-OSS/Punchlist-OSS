@@ -7,6 +7,7 @@ import type { Loaded, Version } from '../ports';
 import type { Plan } from './command';
 import type { DeletedCopy, ShownNote } from './commands/keptVersions';
 import type { RecordConflict } from './state';
+import { readConflictVersions } from './storeVersionRead';
 
 /**
  * The records an operation wrote or removed, as they were right after it, keyed by kind and ID.
@@ -38,31 +39,12 @@ const recordSchemas = new Map<string, z.ZodType>([
 
 export const schemaOfKind = (kind: string) => recordSchemas.get(kind) ?? null;
 
-/** Read the unchosen versions through the record's own schema, keeping unreadable versions marked. */
-/**
- * One version of a clashing record as the schema reads it: its data, or the schema's issues when it cannot be
- * read. A deleted version is read from the copy its deletion note holds (#2039).
- */
-export function versionRead(
-  schema: z.ZodType, rev: number, version: Version,
-): { data: unknown; error?: unknown } {
-  const stored = version.data ?? (version.deleted ? version.held : undefined);
-  if (!stored || typeof stored !== 'object') return { data: null, error: 'no data' };
-  const parsed = schema.safeParse({ ...stored, rev });
-  return parsed.success ? { data: parsed.data } : { data: null, error: parsed.error };
-}
-
 export function conflictOf(
   kind: RecordKind, id: string, rev: number, versions: Version[] | undefined,
 ): RecordConflict | null {
   if (!versions || versions.length < 2 || !(CLASH_KINDS as readonly string[]).includes(kind)) return null;
   const schema = schemaOfKind(kind)!;
-  const read = versions.map(({ data: raw, ...metadata }) => {
-    const data = versionRead(schema, rev, {
-      ...metadata, data: raw,
-    }).data as RecordConflict['versions'][number]['data'];
-    return { ...metadata, data, raw };
-  });
+  const read = readConflictVersions(schema, kind, id, rev, versions);
   const first = firstReadableVersionData(read) as { dealId?: string } | null;
   return {
     kind: kind as RecordConflict['kind'], id, dealId: kind === 'deal' ? id : first?.dealId ?? '', versions: read,

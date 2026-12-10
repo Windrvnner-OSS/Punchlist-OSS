@@ -222,7 +222,7 @@ it.each(['finding', 'tombstone', 'fixed finding'] as const)('leaves a finding un
     const { ai, repo } = setup((call) => {
       const items = itemsIn(call).map(({ tag }) => ({
         id: tag, result: 'finding', title: 'Debt ratio differs', workstream: 'Legal',
-        body: ['The credit agreement sets a different ratio. [1]'],
+        body: ['The credit agreement sets a different ratio. [^1]'],
         sources: [{ doc: source.docId, page: 1 }],
       }));
       if (items.length) checking = true;
