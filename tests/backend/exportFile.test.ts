@@ -4,6 +4,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import fs from 'node:fs';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { errorChainText } from '../../src/domain/result';
+import { placeWithoutReplacing } from '../../src/backend/temporaryFile.mjs';
 import { checkExportPath, writeFileAtPath } from '../../src/backend/exportFile';
 
 let folder: string;
@@ -165,4 +167,33 @@ test('a long name made of two-byte letters is cut between letters, not inside on
   const path = join(folder, `${'é'.repeat(120)}.xlsx`);
   expect(await writeFileAtPath(path, bytes)).toEqual({ ok: true, value: { path } });
   expect(await readdir(folder)).toEqual([`${'é'.repeat(120)}.xlsx`]);
+});
+
+test('preserves the link failure and both the copy and cleanup failures', () => {
+  const staged = join(folder, 'stage');
+  const target = join(folder, 'target');
+  fs.writeFileSync(staged, 'staged');
+  const link = refused('EPERM');
+  const copy = refused('ENOSPC');
+  const cleanup = refused('EBUSY');
+  vi.spyOn(fs, 'linkSync').mockImplementation(() => { throw link; });
+  vi.spyOn(fs, 'writeFileSync').mockImplementation(() => { throw copy; });
+  vi.spyOn(fs, 'rmSync').mockImplementation(() => { throw cleanup; });
+  try {
+    let failure: unknown;
+    try {
+      placeWithoutReplacing(staged, target);
+    } catch (error) {
+      failure = error;
+    }
+    expect(failure).toMatchObject({
+      cause: link,
+      errors: [expect.objectContaining({ cause: copy, errors: [copy, cleanup] }), link],
+    });
+    expect(errorChainText(failure)).toContain(link.message);
+    expect(errorChainText(failure)).toContain(copy.message);
+    expect(errorChainText(failure)).toContain(cleanup.message);
+  } finally {
+    vi.restoreAllMocks();
+  }
 });

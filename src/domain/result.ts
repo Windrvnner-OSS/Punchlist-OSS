@@ -121,16 +121,22 @@ export const errorText = (error: unknown): string => {
   }
 };
 
-/** An error's words, then the words of each error it names as its cause (Decision: No error is thrown away). */
+/** Keep every cause and every member of a compound failure (Decision: No error is thrown away). */
 export function errorChainText(error: unknown): string {
-  const words = [errorText(error)];
-  const seen = new Set<unknown>([error]);
-  let inner = (error as { cause?: unknown } | null)?.cause;
-  while (inner !== undefined && !seen.has(inner)) {
-    seen.add(inner);
-    const text = errorText(inner);
+  const words: string[] = [];
+  const seen = new Set<unknown>();
+  const remaining = [error];
+  while (remaining.length) {
+    const current = remaining.pop();
+    if (seen.has(current)) continue;
+    seen.add(current);
+    const text = errorText(current);
     if (text !== words.at(-1)) words.push(text);
-    inner = (inner as { cause?: unknown } | null)?.cause;
+    if (current instanceof AggregateError) {
+      for (const member of [...current.errors].reverse()) remaining.push(member);
+    }
+    const cause = (current as { cause?: unknown } | null)?.cause;
+    if (cause !== undefined) remaining.push(cause);
   }
   return words.join(': ');
 }
