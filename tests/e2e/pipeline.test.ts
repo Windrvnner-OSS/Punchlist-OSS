@@ -1,6 +1,7 @@
 // @vitest-environment node
 // The whole pipeline, as one person and then two would use it: the app's store on the real backend (composeBackend),
 // real files in a data room, a sync folder per PC, and the stand-in model. Nothing in between is a mock.
+import { expectOk } from '../expectOk';
 import { describe, it, expect, afterAll } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -89,15 +90,19 @@ describe('the whole pipeline on the real backend', () => {
     expect(byId.s1.result).toBe('gap'); expect(byId.s1.need).toBe('The model audit report');
 
     // a question to the sponsor, not linked to the finding; the response comes back; the backend marks the finding for a person to reassess
-    const q = await A.store.dispatch(CreateQuestion, { dealId, text: 'Which lock-up ratio applies?' }); expect(q.ok).toBe(true);
+    const q = await A.store.dispatch(CreateQuestion, { dealId, text: 'Which lock-up ratio applies?' });
+    expectOk(q);
     const qid = dealQuestions(A.store.get(), dealId)[0].id;
-    expect((await A.store.dispatch(SetResponse, { dealId, questionId: qid, response: 'The term sheet is right: 1.30x.' })).ok).toBe(true);
+    expectOk(await A.store.dispatch(SetResponse, { dealId, questionId: qid,
+      response: 'The term sheet is right: 1.30x.' }));
     await until('the backend to mark the finding', () => !!A.store.get().findings[f.id]?.updated);
     expect(A.store.get().findings[f.id].updatedWhy).toMatch(/^Response received on Q1/);
 
     // an edit, and its Undo
-    const e = await A.store.dispatch(EditQuestionField, { dealId, questionId: qid, field: 'text', value: 'Which lock-up ratio applies, 1.25x or 1.30x?' }); expect(e.ok).toBe(true);
-    expect((await A.store.dispatch(Undo, { opId: (e as any).value.opId })).ok).toBe(true);
+    const e = await A.store.dispatch(EditQuestionField, { dealId, questionId: qid, field: 'text',
+      value: 'Which lock-up ratio applies, 1.25x or 1.30x?' });
+    expectOk(e);
+    expectOk(await A.store.dispatch(Undo, { opId: (e as any).value.opId }));
     expect(A.store.get().questions[qid].text).toBe('Which lock-up ratio applies?');
 
     // closed and opened again: the same deal, finding, mark, question and response, read from the files on disk
@@ -114,10 +119,12 @@ describe('the whole pipeline on the real backend', () => {
   it('the app closed after indexing ended but before the deal was saved as indexed: on opening again the deal is indexed, not "not started"', async () => {
     const { root, vdr } = dataRoom(); const service = model();
     const A = await pcApp(root, 'Office', { service, checklist: LIST, user: 'adoe' });
-    const made = await A.store.dispatch(CreateDeal, { name: 'Proseware', folders: [{ path: vdr, label: 'Data room', files: 0, size: '' }] }); expect(made.ok).toBe(true);
+    const made = await A.store.dispatch(CreateDeal, { name: 'Proseware', folders: [{ path: vdr, label: 'Data room',
+      files: 0, size: '' }] });
+    expectOk(made);
     const dealId = Object.keys(A.store.get().deals)[0];
     // indexing runs to its end in the backend; the window never gets to record it, because the app closes first
-    expect((await A.backend.docs.index(dealId, A.store.get().deals[dealId].folders)).ok).toBe(true);
+    expectOk(await A.backend.docs.index(dealId, A.store.get().deals[dealId].folders));
     await untilIndexed(A, dealId);
     await A.backend.idle(); expect(A.store.get().deals[dealId].stage).toBe('indexing'); await A.backend.close();
     const again = await pcApp(root, 'Office', { service, checklist: LIST, user: 'adoe' });
@@ -148,13 +155,15 @@ describe('the whole pipeline on the real backend', () => {
     expect(rows.map((r) => `${r.id}:${r.result}`).sort()).toEqual(['b1:finding', 'p1:satisfied', 's1:gap']); expect((service as StandInService).calls.length).toBe(calls);
 
     // both change the same question before either has the other's change
-    expect((await A.store.dispatch(EditQuestionField, { dealId, questionId: qid, field: 'text', value: 'Is the model audited? (office)' })).ok).toBe(true);
-    expect((await B.store.dispatch(EditQuestionField, { dealId, questionId: qid, field: 'text', value: 'Is the model audited? (laptop)' })).ok).toBe(true);
+    expectOk(await A.store.dispatch(EditQuestionField, { dealId, questionId: qid, field: 'text',
+      value: 'Is the model audited? (office)' }));
+    expectOk(await B.store.dispatch(EditQuestionField, { dealId, questionId: qid, field: 'text',
+      value: 'Is the model audited? (laptop)' }));
     carry(A.dirs.shared, B.dirs.shared); await A.backend.repo.sync!(); await B.backend.repo.sync!();
     await until('both PCs to show two versions', () => !!A.store.get().conflicts[qid] && !!B.store.get().conflicts[qid]);
     // sroe keeps the office's version on the laptop
     const c = B.store.get().conflicts[qid]; const office = c.versions.find((v: any) => v.data?.text?.endsWith('(office)'))!;
-    expect((await B.store.dispatch(ResolveConflict, { dealId, recordId: qid, keep: office.id })).ok).toBe(true);
+    expectOk(await B.store.dispatch(ResolveConflict, { dealId, recordId: qid, keep: office.id }));
     carry(A.dirs.shared, B.dirs.shared); await A.backend.repo.sync!(); await B.backend.repo.sync!();
     await until('the choice to reach the office', () => !A.store.get().conflicts[qid]);
     for (const P of [A, B]) expect(P.store.get().questions[qid].text).toBe('Is the model audited? (office)');

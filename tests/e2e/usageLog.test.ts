@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { expectOk } from '../expectOk';
 import fs from 'node:fs';
 import path from 'node:path';
 import { expect, it } from 'vitest';
@@ -49,7 +50,7 @@ it('keeps the first pass tally on this PC and reports damaged lines after restar
 
     const question = { dealId, message: 'What is here?', history: [], model: 'standard' };
     const chat = await restarted.backend.ai.answer(question);
-    expect(chat.ok).toBe(true);
+    expectOk(chat);
     await restarted.backend.idle();
     const after = await restarted.backend.ai.usageLog({ dealId });
     expect(after.slice(0, entries.length)).toEqual(entries);
