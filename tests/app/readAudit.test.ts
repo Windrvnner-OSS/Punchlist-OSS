@@ -1,4 +1,5 @@
 // History: a record's audit entries, newest first, with its last editor (step 3 of the CLI plan).
+import { expectOk } from '../expectOk';
 import { describe, expect, it, vi } from 'vitest';
 import { History } from '../../src/app/actions/readAudit';
 import { EditQuestionField, SetQuestionStatus } from '../../src/app/commands/questions';
@@ -16,10 +17,10 @@ describe('History', () => {
     const question = dealQuestions(made.store.get(), dealId)[41];
     const base = { dealId, questionId: question.id };
     const edited = await made.store.dispatch(EditQuestionField, { ...base, field: 'workstream', value: 'Tax' });
-    expect(edited.ok).toBe(true);
-    expect((await made.store.dispatch(SetQuestionStatus, { ...base, status: 'closed' })).ok).toBe(true);
+    expectOk(edited);
+    expectOk(await made.store.dispatch(SetQuestionStatus, { ...base, status: 'closed' }));
     const history = await read(made, dealId, 'question', String(question.n));
-    expect(history.ok).toBe(true);
+    expectOk(history);
     if (!history.ok) return;
     const kinds = history.value.items.map((entry) => entry.kind);
     expect(kinds.slice(0, 2)).toEqual(['status', 'edited']);
@@ -88,7 +89,7 @@ describe('History', () => {
     const dealId = await largeDeal(made);
     const finding = dealFindings(made.store.get(), dealId)[5];
     const attach = { dealId, findingId: finding.id, doc: 'Side letter.pdf', docId: 'side-letter' };
-    expect((await made.store.dispatch(AttachDocumentToFinding, attach)).ok).toBe(true);
+    expectOk(await made.store.dispatch(AttachDocumentToFinding, attach));
     const history = await read(made, dealId, 'finding', finding.id);
     expect(history.ok && history.value.items[0]).toMatchObject({
       kind: 'document', recordId: finding.id, ref: { doc: 'Side letter.pdf' },

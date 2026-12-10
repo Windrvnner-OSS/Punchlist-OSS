@@ -1,3 +1,4 @@
+import { expectOk } from '../expectOk';
 import { setImmediate as nextTurn } from 'node:timers/promises';
 import { expect, it, vi } from 'vitest';
 import { MakeDealMemo } from '../../src/app/actions/dealMemo';
@@ -133,7 +134,7 @@ it('keeps busy state during generation and refuses a second memo for the deal', 
   expect(await MakeDealMemo.run(store, { dealId, to: '/other.docx' }))
     .toMatchObject({ ok: false, error: { message: MEMO_RUNNING } });
   response.resolve(ok(summary));
-  expect((await first).ok).toBe(true);
+  expectOk(await first);
   expect(store.get().ui.memoBusy).not.toContain(dealId);
 });
 
@@ -144,7 +145,7 @@ it('does not write after a summary failure or a deletion during the summary', as
   expect(await MakeDealMemo.run(store, input)).toMatchObject({ ok: false, error: { message: 'Summary failed' } });
   memo.mockImplementationOnce(async () => {
     const typedName = store.get().deals[dealId].name;
-    expect((await store.dispatch(DeleteDeal, { dealId, typedName }, { quiet: true })).ok).toBe(true);
+    expectOk(await store.dispatch(DeleteDeal, { dealId, typedName }, { quiet: true }));
     return ok(summary);
   });
   expect(await MakeDealMemo.run(store, input)).toMatchObject({ ok: false, error: { kind: 'notFound' } });
@@ -312,7 +313,7 @@ it.each(['High', 'Low'] as const)('does not export departed finding sources for 
     dealId, title: 'Risk title', workstream: 'Legal', body: ['Departed evidence [1].'],
     sources: [{ docId: 'missing', doc: 'Missing', loc: 'p. 1' }],
   });
-  expect(created.ok).toBe(true);
+  expectOk(created);
   const id = Object.keys(store.get().findings)[0];
   let present = true;
   store.services.docs.confirmPresent = async (_, ids) => present

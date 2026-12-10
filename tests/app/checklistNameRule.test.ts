@@ -1,3 +1,4 @@
+import { expectOk } from '../expectOk';
 import { expect, it } from 'vitest';
 import { createCatalogSession } from '../../src/app/dispatchCatalog';
 import { listTarget } from '../../src/app/checklistReview';
@@ -15,15 +16,13 @@ it('keeps two lists when their names differ by more than case and accents', asyn
     const id = listId(layer, 'Øresund');
     const another = listId(layer, 'Oresund');
     const original = { layer, name: 'Øresund', items: [{ text: 'First request' }], file: '', fileDate: '' } as const;
-    expect((await app.store.dispatch(BringInList, { list: { ...original, items: [...original.items] } })).ok)
-      .toBe(true);
+    expectOk(await app.store.dispatch(BringInList, { list: { ...original, items: [...original.items] } }));
     const state = app.store.get();
     const target = listTarget(state, firmOf(state.firmList), layer, 'Oresund');
     expect(target.id).toBe(another);
     expect(target.revision).toBeNull();
     const list = { ...original, name: 'Oresund', items: [{ text: 'Second request' }] };
-    expect((await app.store.dispatch(BringInList, { list, reviewed: { destination: target.revision } })).ok)
-      .toBe(true);
+    expectOk(await app.store.dispatch(BringInList, { list, reviewed: { destination: target.revision } }));
     const { firmList } = app.store.get();
     expect(Object.keys(firmList)).toEqual([id, another]);
     expect(firmList[id]).toMatchObject({ name: original.name, items: original.items });
