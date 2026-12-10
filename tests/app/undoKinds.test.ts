@@ -8,6 +8,8 @@ import { MemoryLocal } from '../adapters/local';
 import { csvCodec } from '../../src/adapters/spreadsheet';
 import { CreateDeal } from '../../src/app/commands/deals';
 import { CreateQuestion, SetResponse, DeleteQuestion, RestoreQuestion } from '../../src/app/commands/questions';
+import { TakeFromQaLog } from '../../src/app/commands/qaLogs';
+import { resultValue } from '../../src/domain/result';
 import { Undo } from '../../src/app/commands/undo';
 import { dealQuestions } from '../../src/app/state';
 
@@ -58,7 +60,9 @@ describe('Undo across a record and its tombstone', () => {
     expect(A.store.get().questions[qid]).toBeUndefined();
     const u = await A.store.dispatch(Undo, { opId: op1 });
     expect(u.ok).toBe(false);
-    expect(!u.ok && u.error.message).toBe('Changed since — undo refused');
+    expect(!u.ok && u.error.message).toBe(
+      'Not undone: “Delete question” still stands because “Is there a decommissioning bond?” changed since.',
+    );
     expect(A.store.get().questions[qid]).toBeUndefined();                      // sroe's later delete stands
   });
 
@@ -74,7 +78,9 @@ describe('Undo across a record and its tombstone', () => {
     await syncAll(A, B);
     expect(A.store.get().questions[qid]).toBeDefined();
     const u1 = await A.store.dispatch(Undo, { opId: op1 });
-    expect(!u1.ok && u1.error.message).toBe('Changed since — undo refused');     // already back: undoing the delete again would fail or double up
+    expect(!u1.ok && u1.error.message).toBe(
+      'Not undone: “Delete question” still stands because “Q1” changed since.',
+    );
     const u2 = await A.store.dispatch(Undo, { opId: op2 });
     expect(u2.ok).toBe(true); expect(A.store.get().questions[q2]).toBeDefined();
   });
@@ -88,7 +94,9 @@ describe('Undo across a record and its tombstone', () => {
     expect((await B.store.dispatch(DeleteQuestion, { dealId, questionId: qid })).ok).toBe(true);
     await syncAll(A, B);
     const u = await A.store.dispatch(Undo, { opId: op });
-    expect(!u.ok && u.error.message).toBe('Changed since — undo refused');
+    expect(!u.ok && u.error.message).toBe(
+      'Not undone: “Restore” still stands because “Is there a decommissioning bond?” changed since.',
+    );
   });
 
   it('still undoes a delete after the deal is read again from the shared folder', async () => {
@@ -108,4 +116,31 @@ describe('Undo across a record and its tombstone', () => {
     const u = await A.store.dispatch(Undo, { opId: op });
     expect(!u.ok && u.error.message).toBe('This action cannot be undone on this version of Punchlist');
   });
+});
+
+it('names changed and deleted Q&A log questions by number, up to three', async () => {
+  const { store } = pc('PC A', 'adoe');
+  await store.boot();
+  resultValue(await store.dispatch(CreateDeal, { name: 'Proseware', folders: [] }));
+  const [dealId] = Object.keys(store.get().deals);
+  await store.loadDeal(dealId, { gaps: false });
+  for (const text of ['First question', 'Second question', 'Third question', 'Fourth question', 'Fifth question']) {
+    resultValue(await store.dispatch(CreateQuestion, { dealId, text }));
+  }
+  const questions = dealQuestions(store.get(), dealId);
+  const set = Object.fromEntries(questions.map(({ id }) => [id, { response: 'Workbook response' }]));
+  const { opId } = resultValue(await store.dispatch(TakeFromQaLog, { dealId, set }));
+  resultValue(await store.dispatch(DeleteQuestion, { dealId, questionId: questions[1].id }));
+  for (const { id } of questions.slice(2)) {
+    resultValue(await store.dispatch(SetResponse, { dealId, questionId: id, response: 'Later response' }));
+  }
+
+  const before = dealQuestions(store.get(), dealId);
+  expect(await store.dispatch(Undo, { opId })).toMatchObject({
+    ok: false, error: {
+      message: 'Not undone: “Update Q&A log” still stands because '
+        + '“Q2”, “Q3”, “Q4” and 1 more changed since.',
+    },
+  });
+  expect(dealQuestions(store.get(), dealId)).toEqual(before);
 });

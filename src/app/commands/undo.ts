@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { commandLabel } from '../commandLabels';
 import { define, type Plan, type PlanCtx } from '../command';
-import { OpId, type Operation } from '../../domain/model';
+import { OpId, Question, type Operation } from '../../domain/model';
 import { fingerprint } from '../../domain/versions';
 import { ok, fail, notFound, rejected, type Result } from '../../domain/result';
 import type { State } from '../state';
@@ -42,22 +42,50 @@ export const Undo = define({
   },
 });
 
-// #1739: Name the newer Q&A work that prevents undoing a workbook take.
-function undoChangedRefusal(state: State, op: Operation, moved: string[]) {
-  if (op.command === 'TakeFromQaLog') {
-    const questions = moved.filter((key) => key.startsWith('question/'))
-      .map((key) => state.questions[key.slice('question/'.length)]?.text)
-      .filter(Boolean);
-    if (questions.length) return rejected(`Changed since, so not undone: ${questions.join(', ')}`);
+const questionNumber = Question.pick({ n: true });
+
+// #560: A workbook update names deleted questions by their retained number, too.
+function deletedLogQuestionName(state: State, id: string): string | undefined {
+  const snapshot = questionNumber.safeParse(state.tombstones[id]?.snapshot);
+  if (snapshot.success) return `Q${snapshot.data.n}`;
+}
+
+function undoRecordName(state: State, id: string, command: string): string | undefined {
+  const question = state.questions[id];
+  if (question) return `Q${question.n}`;
+  if (command === 'TakeFromQaLog' && state.tombstones[id]?.kind === 'question') {
+    return deletedLogQuestionName(state, id);
   }
-  return rejected('Changed since — undo refused');
+  return state.findings[id]?.title || state.deals[id]?.name || state.tombstones[id]?.title
+    || state.items[id]?.text || state.firmList[id]?.name;
+}
+
+// #560: Refused Undo names the action without attributing the change to an actor.
+export function undoRefusal(command: string, reason: string, input?: unknown) {
+  return rejected(`Not undone: “${commandLabel(command, input)}” still stands because ${reason}.`);
+}
+
+function undoChangeMessage(state: State, op: Operation, ids: string[]) {
+  // A record and its tombstone can both have changed, but they represent one affected record.
+  const records = [...new Set(ids)];
+  const dealName = op.dealId ? state.deals[op.dealId]?.name || state.tombstones[op.dealId]?.title : undefined;
+  const named = records.map((id) => undoRecordName(state, id, op.command))
+    .filter((name): name is string => Boolean(name)).slice(0, 3);
+  const remaining = records.length - named.length;
+  const more = remaining ? ` and ${remaining} more` : '';
+  const scope = dealName ? ` in “${dealName}”` : '';
+  const unnamed = records.length === 1 ? 'a record' : `${records.length} records`;
+  const affected = named.length ? named.map((name) => `“${name}”`).join(', ') + more : unnamed + scope;
+  return undoRefusal(op.command, `${affected} changed since`, op.input);
 }
 
 function undoBaseRefusal(state: State, op: Operation) {
   if (op.results) {
     const moved = changedSince(state, op.results);
     if (moved === null) return rejected('This action cannot be undone on this version of Punchlist');
-    if (moved.length) return undoChangedRefusal(state, op, moved);
+    if (moved.length) {
+      return undoChangeMessage(state, op, moved.map((key) => key.slice(key.indexOf('/') + 1)));
+    }
     return;
   }
   if (!op.resultRevs) {
@@ -68,7 +96,7 @@ function undoBaseRefusal(state: State, op: Operation) {
     const current = state.questions[id] ?? state.findings[id] ?? state.deals[id];
     const time = op.resultAt?.[id];
     if (current && (current.rev !== rev || (time !== undefined && current.updatedAt !== time))) {
-      return rejected('Changed since — undo refused');
+      return undoChangeMessage(state, op, [id]);
     }
   }
 }

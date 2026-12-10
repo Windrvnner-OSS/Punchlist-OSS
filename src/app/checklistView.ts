@@ -20,7 +20,8 @@ function placeRows(state: State, rows: ChecklistRow[]) {
   const places = rows.map((row, index) => {
     const item = state.items[row.id];
     const names = [listName(item), item?.section ?? '', item?.subsection ?? ''];
-    const keys = names.map((_, depth) => names.slice(0, depth + 1).join('|'));
+    // #839: Encode the path without confusing separators in names with boundaries between names.
+    const keys = names.map((_, depth) => JSON.stringify(names.slice(0, depth + 1)));
     const ranks = keys.map((key) => {
       const first = firstInGroup.get(key);
       if (first !== undefined) return first;
