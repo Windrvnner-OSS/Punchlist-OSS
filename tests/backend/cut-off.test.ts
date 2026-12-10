@@ -18,7 +18,7 @@ import { readChecklistHandfuls, readOwnGroup, type Seen } from '../../src/backen
 
 it.each([
   ['retains the ordered suffix after splitting a checklist part', true],
-  ['retains the planned candidate suffix even after a leading pass', false],
+  ['does not send the planned candidate suffix after a leading pass', false],
   ['retries a cut-off suffix without replaying the completed lead', true, true],
 ])('%s', async (_name, explicit, cutOnce = false) => {
   const [finished, continuing] = items(2);
@@ -53,10 +53,11 @@ it.each([
     keepRefusal: (error) => { throw error; },
   });
   expect(calls).toEqual([
-    [FA.name, clean.name, pair.name], [FA.name], [clean.name, pair.name],
+    [FA.name, clean.name, pair.name], [FA.name],
+    ...(explicit ? [[clean.name, pair.name]] : []),
     ...(cutOnce ? [[clean.name, pair.name]] : []),
   ]);
-  expect(seen.get(continuing.id)).toEqual({ kind: 'none', need: 'Suffix' });
+  expect(seen.get(continuing.id)).toEqual(explicit ? { kind: 'none', need: 'Suffix' } : leading);
 });
 
 it('does not replay an unread suffix already attempted by the checklist queue', async () => {

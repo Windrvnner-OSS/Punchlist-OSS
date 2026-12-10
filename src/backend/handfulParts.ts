@@ -156,7 +156,7 @@ export function readHandfulPart(
         const seen = got.get(index);
         const needsUnit = batch.units.some((unit: Unit) => !progress.get(item)?.units.has(unit)
           && (!unit.independentOf || wantsUnit(item, unit, carry)));
-        return needsUnit && !cut.has(index) && (!seen || wantsMore(item, batch, carry, progress));
+        return needsUnit && !cut.has(index) && (!seen || ((carry.explicit || seen.kind === 'none') && wantsMore(item, batch, carry, progress)));
       });
       if (!active.length) continue;
       try {
