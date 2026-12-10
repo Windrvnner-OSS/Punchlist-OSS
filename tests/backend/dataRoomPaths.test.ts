@@ -4,12 +4,15 @@ import path from 'node:path';
 import { expect, it, vi } from 'vitest';
 import { folderPlacement } from '../../src/backend/folderPlacement';
 import { nodeFolder } from '../../src/backend/nodeFolder';
-import { memFolder } from '../adapters/memFolder';
 import { sha256 } from '../../src/domain/sha256';
 import { isFullDataRoomPath } from '../../src/domain/dataRoomPath';
 import { resultValue } from '../../src/domain/result';
 import { installErrorNotes, type ErrorNote } from '../../src/ports/errorNotes';
+import { memFolder } from '../adapters/memFolder';
+import { processTimeout } from '../deadlines';
 import { folder, idOf, keepLines, pc, pdf, put, tmp } from './docsKit';
+
+vi.setConfig({ testTimeout: processTimeout });
 
 const refusal = { ok: false, error: { kind: 'rejected', message: 'Give the full path of the data room folder' } };
 

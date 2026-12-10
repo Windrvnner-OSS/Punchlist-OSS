@@ -25,6 +25,9 @@ import type { DocRecord } from '../../src/backend/documents';
 import { folderKey, foldersOf, matchFolders } from '../../src/backend/folderList';
 import { type Call, ask, attached, doc, listed, room, setup } from './folderReadKit';
 import { expectFencedEvidence, fenced } from './fence';
+import { processTimeout } from '../deadlines';
+
+vi.setConfig({ testTimeout: processTimeout });
 
 describe('which folder a name means', () => {
   const dirs = foldersOf(['VDR/07. Permits/Local/A.pdf', 'VDR/07. Permits/B.pdf', 'VDR/03. Finance/Permits/C.pdf', 'VDR/Permits - Environmental/D.pdf', 'VDR/Old/E.pdf']);

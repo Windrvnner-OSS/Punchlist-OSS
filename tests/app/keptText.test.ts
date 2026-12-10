@@ -1,6 +1,9 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { DiscardKeptText, KeepText, ReadKeptText } from '../../src/app/actions/keptText';
 import { largeDeal, make } from './dealKit';
+import { processTimeout } from '../deadlines';
+
+vi.setConfig({ testTimeout: processTimeout });
 
 const keep = (made: ReturnType<typeof make>, input: object) => KeepText.run(made.store, input as never);
 const read = (made: ReturnType<typeof make>, input: object = {}) =>

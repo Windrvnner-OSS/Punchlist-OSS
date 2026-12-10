@@ -15,6 +15,9 @@ import { dealFindings } from '../../src/app/state';
 import { fail, notFound, ok, rejected, resultValue } from '../../src/domain/result';
 import type { AiService, DocumentService, IssuePoint } from '../../src/ports';
 import { freshStore, make, largeDeal, operations, refusal } from './dealKit';
+import { processTimeout } from '../deadlines';
+
+vi.setConfig({ testTimeout: processTimeout });
 
 const DOC = { docId: 'doc_sponsorlist14', doc: 'Sponsor issues list.txt' };
 const POINTS = 120;

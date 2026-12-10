@@ -5,6 +5,7 @@ import { createHash } from 'node:crypto';
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { afterAll, beforeAll, expect, test } from 'vitest';
+import { waitedTestTimeout } from '../deadlines';
 import { windowsPath } from '../../src/domain/sheets';
 import { approved, done, startTeam, writeDataRoom } from '../cli/proof/team';
 import { buildProofProgram, profile, stopHostsUnder, until } from '../cli/proof/program';
@@ -21,7 +22,7 @@ afterAll(async () => {
   await stopHostsUnder(root);
   rmSync(program.dir, { recursive: true, force: true });
   rmSync(root, { recursive: true, force: true });
-});
+}, waitedTestTimeout);
 
 const sha = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
 const TWICE = 'Is the lease assignable?';

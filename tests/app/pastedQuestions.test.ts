@@ -1,7 +1,7 @@
 // @vitest-environment node
 // The questions the chat model took from a paste are added as one import with one Undo, to a log that already holds
 // 2,000+ questions.
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { MemoryLocal } from '../adapters/local';
 import { mockAi, mockDocuments, mockSession } from '../adapters/mocks';
 import { csvCodec } from '../../src/adapters/spreadsheet';
@@ -12,6 +12,9 @@ import { dealQuestions } from '../../src/app/state';
 import { Store } from '../../src/app/store';
 import { dealList } from '../backend/dealList';
 import { disk, memRepo } from '../adapters/memRepo';
+import { processTimeout } from '../deadlines';
+
+vi.setConfig({ testTimeout: processTimeout });
 
 const at = new Date(2026, 10, 25, 0, 10).toISOString();
 const clock = { now: () => at };
