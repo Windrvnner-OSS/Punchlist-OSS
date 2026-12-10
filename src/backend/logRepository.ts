@@ -23,6 +23,7 @@ import { errorText, failedAs, ok, fail, versionsOpen, type Result, type Failure 
 import { Combined, isLine, recKey, type Line, type RecChange, type RecState } from './changeLog';
 import { lineSchema, type Ver } from './changeLines';
 import { wholeLines } from './ownFile';
+import { leftIn, placedOnThisMachine } from './installPlacement';
 import { LocalChanges } from './localChanges';
 import { Journal } from './operationJournal';
 import { CHANGED, full, NEWER } from './repositoryFailures';
@@ -125,16 +126,6 @@ function linesOf(text: string, id: string): { l: string; at: string }[] {
       return [];
     }
   });
-}
-
-/** Whether a folder record (`place-<id>.json`) marks its id as left after a copy was found (#29). */
-function leftIn(record: string | null): boolean {
-  try {
-    return JSON.parse(record ?? 'null')?.left === true;
-  } catch (error) {
-    expected(error, SyntaxError);
-    return false;
-  }
 }
 
 const CHANGE_FILE = /^changes-.+\.jsonl$/;
@@ -592,21 +583,13 @@ export class LogRepository implements Repository {
     return found.sort((a, b) => (a[1] < b[1] ? 1 : a[1] > b[1] ? -1 : 0))[0]?.[0] ?? null;
   }
 
-  /**
-   * An id with no file left in the shared folder (#29): nothing there can tell a copy of this local folder from
-   * this PC, so it is taken only when its folder record names this machine and Windows user. A copy on another PC
-   * takes a new id.
-   */
   private placedOnThisMachine(id: string): boolean {
-    const here = this.o.machine?.();
-    if (!this.o.place || !here) return false;
-    try {
-      const record = this.o.local.read(`place-${id}.json`);
-      return JSON.parse(record ?? 'null')?.machine === here && !leftIn(record);
-    } catch (error) {
-      noted(error, 'reading a place note');
-      return false;
-    }
+    return placedOnThisMachine(this.o, id);
+  }
+
+  /** A copied or displaced install cannot authorize a previously saved external effect. */
+  ownsSavedEffects(): boolean {
+    return !this.cloned && this.placedOnThisMachine(this.id);
   }
 
   /**

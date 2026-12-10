@@ -1,71 +1,47 @@
 import { randomUUID } from 'node:crypto';
 import { chained, expected, isKind } from '../domain/errors';
 import { noted } from '../ports/errorNotes';
-import { errorChainTextWithModel } from '../domain/result';
-import { hashBytes } from './verifiedDocumentBytes';
-import { bytePlacementPhase, needsWriterFlush, stoppedShortLength } from './publishedBytes';
+import { bytePlacementPhase, stoppedShortLength } from './publishedBytes';
 import type { nodeFolder } from './nodeFolder';
-import { parsePublishedName, publishedName, readSealedSave, sealSave, type SealedSave } from './sealedSave';
+import { parsePublishedName, publishedName, readSealedSave, type SealedSave } from './sealedSave';
 import type { PendingSave, PendingSaves } from './pendingSaves';
 import { PublishedSaveView, type Evidence } from './publishedSaveView';
+import { SharedSaveEffects } from './sharedSaveEffects';
+import { classifyPlacement, combineErrors, failedAttemptState } from './sharedSavePlacement';
 import type { VerifiedSaveCache } from './verifiedSaveCache';
 import {
   inspectPublished, recoveryActions, unflushedTargets, type AttemptProof, type Readback,
 } from './sharedSaveRecovery';
+
+export { classifyPlacement } from './sharedSavePlacement';
 
 type PublishedFolder = Pick<ReturnType<typeof nodeFolder>,
   'list' | 'publishExclusiveBytes' | 'readPublishedBytes' | 'removeDurable' |
   'retryWriterFlush' | 'releaseWriterFlush'>;
 
 type RecoveryTrigger = 'explicit' | 'poll';
-type Placement = 'refused' | 'pending' | 'collision' | 'existing';
 type Outcome = { status: 'committed' | 'pending' | 'refused'; save: PendingSave; error?: unknown };
-
-/** Only exact durable readback can clear ambiguity. A missing or partial readback is never negative proof. */
-export function classifyPlacement(
-  error: unknown, phase: 'before' | 'after', readback: Readback,
-): Placement {
-  if (readback === 'exact') return 'existing';
-  if (phase === 'after') return 'pending';
-  // An occupied name with invalid bytes can be abandoned, but cannot clear earlier ambiguity.
-  if (isKind(error, 'EEXIST')) {
-    return readback === 'different' || readback === 'invalid' ? 'collision' : 'pending';
-  }
-  if (isKind(error, 'ENOENT', 'ENOTDIR', 'EISDIR', 'ENAMETOOLONG', 'EACCES', 'ENOSPC', 'EROFS',
-    'ENOTSUP', 'EOPNOTSUPP', 'ENOSYS', 'EXDEV')) return 'refused';
-  return 'pending';
-}
-
-function combineErrors(context: string, first: unknown, second: unknown): Error {
-  return first === undefined
-    ? chained(context, second)
-    : chained(`${context} (${errorChainTextWithModel(second)})`, first);
-}
-
-function failedAttemptState(
-  outcome: Placement, failure: unknown, phase: 'before' | 'after', ambiguous: boolean,
-): PendingSave['status'] {
-  if (needsWriterFlush(failure)) return 'needs-flush';
-  if (stoppedShortLength(failure) !== undefined) return 'stopped-short';
-  if (ambiguous) return 'pending';
-  if (outcome === 'refused') return 'refused';
-  if (phase === 'before' && !isKind(failure, 'EEXIST')) return 'unpublished';
-  return 'pending';
-}
 
 export class SharedFolderAdapter {
   private readonly history = new PublishedSaveView();
   private readonly evidence = new Map<string, Evidence>();
   private readonly resolving = new Set<string>();
   private readonly cacheWrites = new Map<string, SealedSave>();
+  private readonly effects: SharedSaveEffects;
   private hydrated = false;
+  private blockedOnPoll = new Set<string>();
 
   constructor(
     private readonly folder: PublishedFolder,
     private readonly pending: PendingSaves,
-    private readonly ownsEffects: (save: PendingSave) => boolean = () => false,
+    ownsEffects: (save: PendingSave) => boolean = () => false,
     private readonly cache?: VerifiedSaveCache,
-  ) {}
+  ) {
+    this.effects = new SharedSaveEffects(pending, ownsEffects,
+      (name, bytes) => this.folder.publishExclusiveBytes(name, bytes),
+      (name, bytes) => this.inspect(name, bytes),
+      (name, bytes) => this.hasExactProof(name, bytes));
+  }
 
   /** Probe only this filesystem boundary. A sync client has not acknowledged peer delivery. */
   probe(): { scope: 'local' } {
@@ -325,44 +301,12 @@ export class SharedFolderAdapter {
     return true;
   }
 
-  /** Only this successful exclusive creator may dispatch. Reading an old claim cannot authorize dispatch. */
-  dispatch(id: string, effect: string, run: () => void | Promise<void>): boolean | Promise<boolean> {
-    const claim = this.claimFor(id, effect);
-    if (!claim || !this.pending.reserveEffect(claim) || !this.publishClaim(claim, id, effect)) return false;
-    const result = run();
-    return result ? result.then(() => true) : true;
+  dispatch(id: string, effect: string, run: () => void | Promise<void>, receipt = false): boolean | Promise<boolean> {
+    return this.effects.dispatch(id, effect, run, receipt);
   }
 
-  private claimFor(id: string, effect: string): SealedSave | null {
-    const saved = this.pending.get(id);
-    if (saved?.status !== 'committed' || !this.ownsEffects(saved)) return null;
-    if (!this.hasExactProof(saved.proof ?? saved.target, saved.sealed.bytes)) return null;
-    const claimId = hashBytes(Buffer.from(JSON.stringify([id, effect])));
-    return sealSave('effect', saved.sealed.scope, claimId, [], Buffer.from(effect));
-  }
-
-  private publishClaim(claim: SealedSave, id: string, effect: string): boolean {
-    const name = publishedName(claim);
-    try {
-      this.folder.publishExclusiveBytes(name, claim.bytes);
-    } catch (error) {
-      const proof = this.inspect(name, claim.bytes);
-      if (isKind(error, 'EEXIST') && proof.kind === 'exact') {
-        expected(error, 'EEXIST');
-        return false;
-      }
-      const context = `Claiming effect ${effect} for ${id}`;
-      const failure = proof.error ? combineErrors(context, error, proof.error) : error;
-      if (classifyPlacement(error, bytePlacementPhase(error), proof.kind) === 'refused') {
-        try {
-          this.pending.releaseRefusedEffect(claim);
-        } catch (release) {
-          throw chained(context, combineErrors('Releasing refused claim', failure, release));
-        }
-      }
-      throw chained(context, failure);
-    }
-    return this.hasExactProof(name, claim.bytes);
+  effectStatus(id: string, effect: string): 'done' | 'held' | 'ready' {
+    return this.effects.effectStatus(id, effect);
   }
 
   private hasExactProof(name: string, wanted: Buffer): boolean {
@@ -420,9 +364,23 @@ export class SharedFolderAdapter {
     }
   }
 
+  discoverPublished(kind: SealedSave['kind'], known: (digest: string) => boolean): SealedSave[] {
+    const names = this.listNames();
+    if (names === null) return [];
+    const discovered = this.history.discoverNew(kind, names, known, {
+      blocked: this.blockedOnPoll,
+      read: (name) => this.folder.readPublishedBytes(name),
+      evidence: this.evidence,
+      onVerified: (sealed) => this.remember(sealed),
+    });
+    this.keepCache();
+    return discovered;
+  }
+
   poll() {
     this.hydrateCache();
     const recovery = this.recoverPending();
+    this.blockedOnPoll = recovery.blocked;
     const names = this.listNames();
     if (names === null) return this.view(true);
     const incomplete = this.history.scan(names, {

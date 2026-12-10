@@ -213,6 +213,16 @@ export class PendingSaves {
     }
   }
 
+  effectStatus(claim: SealedSave): 'done' | 'held' | 'ready' {
+    const attempt = effectAttempt(claim);
+    if (claim.bytes.equals(this.folder.readPublishedBytes(`${attempt}.done`) ?? Buffer.alloc(0))) return 'done';
+    return this.folder.readPublishedBytes(attempt) === null ? 'ready' : 'held';
+  }
+
+  finishEffect(claim: SealedSave): void {
+    this.folder.publishExclusiveBytes(`${effectAttempt(claim)}.done`, claim.bytes);
+  }
+
   releaseRefusedEffect(claim: SealedSave): void {
     this.folder.removeDurable(effectAttempt(claim));
   }

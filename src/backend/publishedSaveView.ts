@@ -27,6 +27,24 @@ export class PublishedSaveView {
     return true;
   }
 
+  /** Copy admission checks for new peer facts without rereading already verified history. */
+  discoverNew(
+    kind: SealedSave['kind'], names: string[], known: (digest: string) => boolean, scan: Scan,
+  ): SealedSave[] {
+    const discovered: SealedSave[] = [];
+    const collect: Scan = { ...scan, onVerified: (sealed) => {
+      scan.onVerified(sealed);
+      discovered.push(sealed);
+    } };
+    for (const name of names) {
+      if (!name.startsWith(`${kind}.`)) continue;
+      const parsed = parsePublishedName(name);
+      if (!parsed || known(parsed.digest) || this.records.has(parsed.digest)) continue;
+      if (!scan.blocked.has(physicalName(parsed))) this.discover(name, parsed, collect);
+    }
+    return discovered;
+  }
+
   scan(names: string[], scan: Scan): boolean {
     const observed = new Set<string>();
     const due = this.pathsDueForVerification();
