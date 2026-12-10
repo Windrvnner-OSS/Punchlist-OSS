@@ -137,7 +137,7 @@ type GuardedRequest<I> = {
   affected?(observation: Observation, plan: Plan): AffectedRecord[];
   submissionId?: string;
   hostedRequest?: unknown;
-  staleMessage?: string;
+  staleMessage?: string | ((state: State, changedIds: string[]) => string);
 };
 
 function writeSet(plan: Plan) {
@@ -198,10 +198,14 @@ function currentRecord(state: State, { kind, id }: Base): { rev?: number } | und
 
 function observedConflict(
   state: State, before: Observation, plan?: Plan, after?: Observation,
-  message = 'Records changed since this request was prepared',
+  describe: GuardedRequest<unknown>['staleMessage'] = 'Records changed since this request was prepared',
 ) {
   const bases = observedBases(before, plan);
-  const base = bases.find((record) => (currentRecord(state, record)?.rev ?? 0) !== (record.rev ?? 0))
+  const changed = bases.filter((record) => (currentRecord(state, record)?.rev ?? 0) !== (record.rev ?? 0));
+  const message = typeof describe === 'function'
+    ? describe(state, changed.filter(({ kind }) => bucketOf(state, kind) !== null).map(({ id }) => id))
+    : describe;
+  const base = changed[0]
     ?? after?.affected.find(({ id }) => !bases.some((record) => record.id === id))
     ?? before.affected[0];
   if (!base) return fail({ kind: 'conflict', message });

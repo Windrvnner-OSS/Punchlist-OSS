@@ -161,7 +161,25 @@ it('refuses an unknown undo handle without writing', async () => {
   const before = app.snapshot();
   expect(await undo(app.peer, 'op_none')).toMatchObject({ ok: false, error: {
     code: 'rejected',
-    message: 'Not undone: “Import a checklist” still stands because the firm’s checklist changed since.',
+    message: 'Use the handle returned by the checklist import',
   } });
   expect(app.snapshot()).toEqual(before);
+});
+
+it('names the changed checklist when an import targets a named list', async () => {
+  const app = await checklistHost();
+  const list = {
+    layer: 'sector' as const, name: 'Renewables', items: [{ text: 'Grid connection agreement' }],
+    file: '', fileDate: '',
+  };
+  const imported = resultValue(await app.store.dispatch(BringInList, { list }));
+  resultValue(await app.store.dispatch(BringInList, {
+    list: { ...list, items: [{ text: 'Grid compliance certificate' }] },
+  }));
+  expect(await undo(app.peer, imported.opId)).toMatchObject({
+    ok: false, error: {
+      code: 'rejected',
+      message: 'Not undone: “Import a checklist” still stands because the “Renewables” list changed since.',
+    },
+  });
 });
