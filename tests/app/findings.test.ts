@@ -1,3 +1,4 @@
+import { expectOk } from '../expectOk';
 import { chained } from '../../src/domain/errors';
 import { describe, it, expect, vi } from 'vitest';
 import { Store } from '../../src/app/store';
@@ -45,7 +46,7 @@ describe('findings', () => {
     const r = ApplyReassessment.plan(store.get(), { dealId, findingId: f0.id, requestOpId: 'op_x', from, result: { body: ['The model’s new wording.'], sources: [] } }, ctx as any);
     expect(r.ok).toBe(false); expect((r as any).error.message).toMatch(/^Not updated: the finding was changed meanwhile$/);
     const unchanged = ApplyReassessment.plan(store.get(), { dealId, findingId: f0.id, requestOpId: 'op_x', from: { ...from, body: ['B rewrote this.'] }, result: { body: ['The model’s new wording.'], sources: [] } }, ctx as any);
-    expect(unchanged.ok).toBe(true);
+    expectOk(unchanged);
   });
 
   it('a finding with no workstream, as from an issues list, has its title edited alone (#1062)', async () => {
@@ -58,7 +59,7 @@ describe('findings', () => {
     const input = EditFinding.input.safeParse({ dealId, findingId: f.id, ...base, title: 'Survey is not dated', base });
     expect(input.success).toBe(true);
     const r = EditFinding.plan(state, input.data!, ctx as any);
-    expect(r.ok).toBe(true);
+    expectOk(r);
     expect((r as any).value.upserts[0].record).toMatchObject({ title: 'Survey is not dated', workstream: '' });
   });
 
@@ -70,7 +71,7 @@ describe('findings', () => {
     // B changes the workstream
     await store.dispatch(EditFinding, { dealId, findingId: f.id, ...base, workstream: 'Financial' });
     const r = await store.dispatch(EditFinding, { dealId, findingId: f.id, ...base, title: 'Lock-up test is loose', base });   // A changes only the title
-    expect(r.ok).toBe(true);
+    expectOk(r);
     expect(store.get().findings[f.id]).toMatchObject({ title: 'Lock-up test is loose', workstream: 'Financial' });
     // both changed the same field: refused, with the reason, rather than one silently winning
     const clash = { dealId, findingId: f.id, ...base, workstream: 'Tax', base };
@@ -89,13 +90,15 @@ describe('findings', () => {
     const ctx = { at: clock.now(), actor: 'adoe', firm: '', opId: 'op_x', ids };
     const edit = (title: string) => EditFinding.plan(state, { dealId, findingId: f.id, title, workstream: 'Legal',
       body: [] }, ctx as any);
-    expect(edit('T'.repeat(399)).ok).toBe(true); expect(edit('T'.repeat(400) + ' more').ok).toBe(false); expect(edit('T'.repeat(300)).ok).toBe(true);
+    expectOk(edit('T'.repeat(399)));
+    expect(edit('T'.repeat(400) + ' more').ok).toBe(false);
+    expectOk(edit('T'.repeat(300)));
   });
 
   it('a person creates a finding with no sources; it has no code, and can be deleted and restored', async () => {
     const { store } = make(); const dealId = await deal(store);
     const r = await store.dispatch(CreateFinding, { dealId, title: 'Step-in period is short', workstream: 'Legal' });
-    expect(r.ok).toBe(true);
+    expectOk(r);
     const f = dealFindings(store.get(), dealId)[0];
     expect('code' in f).toBe(false); expect(f.origin).toBe('human'); expect(f.raisedBy).toBe('jdoe'); expect(f.sources.length).toBe(0);
     const del = await store.dispatch(DeleteFinding, { dealId, findingId: f.id });
@@ -169,7 +172,7 @@ describe('findings', () => {
       kind: 'unreviewed', recordId: finding.id, dealId: finding.dealId,
     });
     const undone = await store.undo(cleared.value.opId);
-    expect(undone.ok).toBe(true);
+    expectOk(undone);
     expect(store.get().findings[finding.id].reviewed).toEqual(reviewed);
     const saved = await repo.get('finding', finding.id);
     expect(saved.ok && saved.value?.envelope.data).toMatchObject({ reviewed });
@@ -182,7 +185,7 @@ describe('findings', () => {
     const given = await store.dispatch(ReviewFinding, { ...target, reviewed: true });
     if (!given.ok) throw chained(given.error.message, given.error);
     expect(store.get().findings[finding.id].reviewed).not.toBeNull();
-    expect((await store.undo(given.value.opId)).ok).toBe(true);
+    expectOk(await store.undo(given.value.opId));
     expect(store.get().findings[finding.id].reviewed).toBeNull();
   });
 
@@ -240,7 +243,8 @@ describe('findings', () => {
     const opId = store.get().questions[q.id].draft!.opId!;
     await store.dispatch(ApplyDraft, { dealId, questionId: q.id, requestOpId: opId, result: { status: 'found', text: 'Confirmed. The documents agree.', sources: [] } });
     const used = await store.dispatch(AcceptDraft, { dealId, questionId: q.id, replace: true });
-    expect(used.ok).toBe(true); expect(store.get().findings[f.id].updated).toBe(true);
+    expectOk(used);
+    expect(store.get().findings[f.id].updated).toBe(true);
     await store.undo((used as any).value.opId);
     expect(store.get().questions[q.id].response).toBe('Confirmed.'); expect(store.get().findings[f.id].updated).toBe(false);
   });

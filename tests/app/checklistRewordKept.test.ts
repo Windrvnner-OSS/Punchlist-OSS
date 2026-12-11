@@ -1,6 +1,7 @@
 // @vitest-environment node
 // A reworded checklist item keeps both wordings, so importing the original wording again finds the stored item and
 // never adds a second one (decision: reworded items are not duplicated by a re-import).
+import { expectOk } from '../expectOk';
 import { chained } from '../../src/domain/errors';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -36,7 +37,7 @@ async function dealWithRewordedItems() {
     ? { text: original(at), section: 'Legal' }
     : { text: reworded(at), was: original(at), section: 'Legal' });
   const list = { layer: 'broad' as const, name: '', items, file: '', fileDate: '' };
-  expect((await bringIn(store, list)).ok).toBe(true);
+  expectOk(await bringIn(store, list));
   return store;
 }
 

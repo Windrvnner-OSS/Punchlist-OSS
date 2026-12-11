@@ -1,5 +1,6 @@
 import { journalRecords } from '../adapters/journalFixtures';
 // Edge cases of saves that could not be written. Stand-in folders.
+import { expectOk } from '../expectOk';
 import { describe, it, expect, vi } from 'vitest';
 import { runIntent } from './runNoticeAction';
 import { Store } from '../../src/app/store';
@@ -36,7 +37,7 @@ const rows = (from: number, n: number) => { const csv = ['No.,Question,Response'
 async function deal(store: Store, size = 20) {
   await store.boot(); await store.dispatch(CreateDeal, { name: 'Proseware', folders: [] }); const id = Object.keys(store.get().deals)[0]; await store.loadDeal(id);
   const r = await store.dispatch(ImportQuestions, { dealId: id, rows: rows(1, size) }, { quiet: true });
-  expect(r.ok).toBe(true);
+  expectOk(r);
   return id;
 }
 const q = (store: Store, dealId: string, n: number) => dealQuestions(store.get(), dealId).find((x) => String(x.n) === String(n))!;
@@ -74,7 +75,8 @@ describe('a save that could not be written, at the edges', () => {
     await store.dispatch(CreateQuestion, { dealId, text: 'First card: confirm the leverage covenant' }, { idempotencyKey: 'card-q-' + dealId });
     const firstToast = store.get().ui.toasts.find((x) => x.text === 'Couldn’t save ·')!;
     back();
-    expect((await store.dispatch(CreateQuestion, { dealId, text: 'Second card: list key customers' }, { idempotencyKey: 'card-q-' + dealId })).ok).toBe(true);
+    expectOk(await store.dispatch(CreateQuestion, { dealId, text: 'Second card: list key customers' }, {
+      idempotencyKey: 'card-q-' + dealId }));
     await expect(runIntent(store, firstToast.action?.intentId)).resolves.toMatchObject({ ok: true });
     const texts = dealQuestions(store.get(), dealId).map((x) => x.text);
     const offeredAfterRestart = (await restart(kv, dealId)).interruptedOps().map((o) => (o.input as any).text);
@@ -89,7 +91,7 @@ describe('a save that could not be written, at the edges', () => {
     const imported = await store.dispatch(ImportQuestions, { dealId, rows: rows(200, 5) }, {
       idempotencyKey: 'import-' + dealId,
     });
-    expect(imported.ok).toBe(true);
+    expectOk(imported);
     expect(store.interruptedOps().map((o) => o.command)).toEqual(['ImportQuestions']);
   });
 
@@ -105,8 +107,8 @@ describe('a save that could not be written, at the edges', () => {
     // the form was canceled; later the person opens it again (title still T0 on record) and changes only the detail
     const f2 = dealFindings(store.get(), dealId)[0];
     const base2 = { title: f2.title, workstream: f2.workstream, body: f2.body };
-    expect((await store.dispatch(EditFinding, { dealId, findingId: f.id, title: 'T0', workstream: 'Legal',
-      body: ['B1 new detail'], base: base2 }, { idempotencyKey: 'f-edit-' + f.id })).ok).toBe(true);
+    expectOk(await store.dispatch(EditFinding, { dealId, findingId: f.id, title: 'T0', workstream: 'Legal',
+      body: ['B1 new detail'], base: base2 }, { idempotencyKey: 'f-edit-' + f.id }));
     expect({ title: dealFindings(store.get(), dealId)[0].title, offered: store.interruptedOps().map((o) => (o.input as any).title) }).toEqual({ title: 'T0', offered: ['T1 renamed'] });
   });
 
@@ -116,7 +118,7 @@ describe('a save that could not be written, at the edges', () => {
     await edit(store, dealId, 5, 'Typed then deleted');
     back();
     // the field: the person types back the saved text, which it sends since a save of it waits (editField.test 'text taken back')
-    expect((await edit(store, dealId, 5, 'Question 5: please confirm item 5.')).ok).toBe(true);
+    expectOk(await edit(store, dealId, 5, 'Question 5: please confirm item 5.'));
     const next = await restart(kv, dealId);
     expect(next.interruptedOps().map((o) => (o.input as any).value)).toEqual([]);
   });
@@ -131,7 +133,7 @@ describe('a save that could not be written, at the edges', () => {
       }
       write(name, x);
     };
-    expect((await a.store.dispatch(CreateQuestion, { dealId, text: 'Only once please' })).ok).toBe(true);
+    expectOk(await a.store.dispatch(CreateQuestion, { dealId, text: 'Only once please' }));
     a.kv.local.append = write;
     expect(a.store['lifetime']['heartbeat']).not.toBeNull();
     // The first window's heartbeat goes on meanwhile.
@@ -241,10 +243,10 @@ describe('more edge cases', () => {
       }
       write(name, x);
     };
-    expect((await store.dispatch(CreateQuestion, { dealId, text: 'Once the journal was busy' })).ok).toBe(true);
+    expectOk(await store.dispatch(CreateQuestion, { dealId, text: 'Once the journal was busy' }));
     kv.local.append = write;
     expect(store['lifetime']['heartbeat']).not.toBeNull();
-    expect((await edit(store, dealId, 6, 'A later save')).ok).toBe(true);
+    expectOk(await edit(store, dealId, 6, 'A later save'));
     expect(onDisk(kv).filter((o) => o.state === 'pending')).toEqual([]);
     expect(store['lifetime']['heartbeat']).toBeNull();
   });
