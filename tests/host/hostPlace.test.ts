@@ -3,7 +3,8 @@ import { waitForStep } from '../deadlines';
 import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { expect, test } from 'vitest';
-import { hostFolderRequests, hostPlace } from '../../src/host/hostPlace';
+import { hostEventLog, reportFolderSwitch } from '../../src/host/hostLog';
+import { hostFolderRequests, hostPlace, type FolderReply } from '../../src/host/hostPlace';
 import { fail, ok, rejected, resultValue } from '../../src/domain/result';
 import type { RunningHost } from '../../src/host/lifecycle';
 import { resolveInstall } from '../../src/host/install';
@@ -147,13 +148,21 @@ test('a peer abort before finalization cancels the switch and reopens admission'
     expect(old.store.services.place).toBeDefined();
     const candidate = teamFolder(home, 'replacement');
     const peer = new AbortController();
-    const reply = await host.withReply(async () => {
+    const reply: FolderReply<unknown> = await host.withReply(async () => {
       const result = await reserve(host, candidate);
       expect(result).toEqual(ok(ok(undefined)));
       peer.abort();
       return result;
     }, peer.signal);
     expect(reply.switchResult).toBeUndefined();
+    expect(reply.skippedFolder).toBe(candidate);
+    const lines: string[] = [];
+    const at = '2026-01-01T00:00:00Z';
+    const log = hostEventLog({ stderr: (line) => lines.push(line), now: () => at });
+    reportFolderSwitch(log, reply);
+    expect(lines.map((line) => JSON.parse(line))).toEqual([
+      { at, event: 'folderSwitchRequesterLeft', folder: candidate },
+    ]);
     expect(host.active()).toBe(old);
     expect(old.retired.aborted).toBe(false);
     expect(await host.accept(async () => ok(undefined))).toEqual(ok(undefined));

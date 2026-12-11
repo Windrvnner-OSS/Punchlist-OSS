@@ -222,8 +222,8 @@ it('logs successful switches and preserves the entire failure', () => {
   const at = '2026-01-01T00:00:00Z';
   const log = hostEventLog({ stderr: (line) => lines.push(line), now: () => at });
   const error: Failure = { kind: 'failed', message: 'Cannot switch folders', reason: 'busy', cause: 'Still saving' };
-  reportFolderSwitch(log, ok(undefined));
-  reportFolderSwitch(log, fail(error));
+  reportFolderSwitch(log, { switchResult: ok(undefined) });
+  reportFolderSwitch(log, { switchResult: fail(error) });
   expect(lines.map((line) => JSON.parse(line))).toEqual([
     { at, event: 'folderSwitched' },
     { at, event: 'folderSwitchFailed', error },

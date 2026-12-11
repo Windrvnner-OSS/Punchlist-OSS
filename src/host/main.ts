@@ -60,13 +60,14 @@ function catalogReceiver(
     };
     const dispatch = async (runtime: FolderRuntime) =>
       ok(await catalog(runtime, { method, payload, bytes }));
-    const { result, switchResult } = await host.withReply(async () => (
+    const reply = await host.withReply(async () => (
       settingUp()
         ? await setup({ method, payload, bytes }, peer.signal).then(ok, requestFailed)
         : await host.accept(dispatch, peer.signal, pause).catch(requestFailed)
     ), peer.signal);
-    if (switchResult) reportFolderSwitch(log, switchResult);
+    reportFolderSwitch(log, reply);
     if (peer.signal.aborted) return;
+    const { result, switchResult } = reply;
     const dispatchResult = result.ok ? result.value : result;
     const response = switchResult && !switchResult.ok ? switchResult : dispatchResult;
     await writeFrame(socket, { kind: 'response', id, payload: catalogJson(response) });

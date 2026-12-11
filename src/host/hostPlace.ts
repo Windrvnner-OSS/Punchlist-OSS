@@ -44,6 +44,12 @@ interface Reply {
   folder?: string;
 }
 
+export interface FolderReply<T> {
+  result: Result<Result<T>>;
+  switchResult?: Result<void>;
+  skippedFolder?: string;
+}
+
 // #1739: Reserve the switch in the requesting command and close admission until dispatch and finalization finish.
 export function hostFolderRequests(active: () => FolderRuntime | null, change: ChangeFolder) {
   const replies = new AsyncLocalStorage<Reply>();
@@ -79,11 +85,14 @@ export function hostFolderRequests(active: () => FolderRuntime | null, change: C
     return ok(undefined);
   }
 
-  async function withReply<T>(dispatch: () => Promise<Result<Result<T>>>, signal: AbortSignal) {
+  async function withReply<T>(
+    dispatch: () => Promise<Result<Result<T>>>, signal: AbortSignal,
+  ): Promise<FolderReply<T>> {
     const reply: Reply = { admitting: false };
     try {
       const result = await replies.run(reply, dispatch);
-      if (!result.ok || !result.value.ok || !reply.folder || signal.aborted) return { result };
+      if (!result.ok || !result.value.ok || !reply.folder) return { result };
+      if (signal.aborted) return { result, skippedFolder: reply.folder };
       // The dispatch has left runtime.accept, so teardown cannot wait on itself.
       const folder = reply.folder;
       const switchResult = active()
