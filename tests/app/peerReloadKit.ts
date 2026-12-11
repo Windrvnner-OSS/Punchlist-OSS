@@ -1,6 +1,7 @@
+import { expectOk } from '../expectOk';
 import { chained } from '../../src/domain/errors';
 import fs from 'node:fs';
-import { afterEach, expect } from 'vitest';
+import { afterEach } from 'vitest';
 import { pcApp, tmp, StandInService, type PcApp } from '../e2e/kit';
 import { CreateDeal } from '../../src/app/commands/deals';
 import { CreateQuestion } from '../../src/app/commands/questions';
@@ -18,9 +19,9 @@ export async function ready() {
   roots.push(root);
   const app = await pcApp(root, 'Office', { service: new StandInService(() => '', '') });
   apps.push(app);
-  expect((await app.store.dispatch(CreateDeal, { name: 'Peer records', folders: [] })).ok).toBe(true);
+  expectOk(await app.store.dispatch(CreateDeal, { name: 'Peer records', folders: [] }));
   const dealId = Object.keys(app.store.get().deals)[0];
-  expect((await app.store.dispatch(CreateQuestion, { dealId, text: 'Original question' })).ok).toBe(true);
+  expectOk(await app.store.dispatch(CreateQuestion, { dealId, text: 'Original question' }));
   await app.store.loadDeal(dealId, { gaps: false });
   const questionId = Object.keys(app.store.get().questions)[0];
   return { ...app, dealId, questionId };

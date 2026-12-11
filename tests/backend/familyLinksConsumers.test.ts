@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { withEvidenceDocs } from './evidenceDocsKit';
 import fs from 'node:fs';
 import path from 'node:path';
 import { expect, it, vi } from 'vitest';
@@ -253,14 +254,14 @@ it('keeps closed draft names out of an ambiguous blackline’s family clues', as
     .map(({ docId }) => linked(docId, first.docId, false))];
   const fixture = chat(() => ({ text: 'OK', sources: [] }), { d1: records }, {
     linksNow: () => links,
-    docs: {
+    docs: withEvidenceDocs({
       records: () => records,
       attachedRoom: () => 'Attachments',
       wanted: async (_dealId, ids) => records.filter(({ docId }) => ids.includes(docId)).map(({ docId, name }) => ({
         docId, name, read: () => new TextEncoder().encode(name),
       })),
       shut: () => new Map([[closed.docId, 'vdr/Restricted']]),
-    },
+    }),
     turn: () => ({ text: 'OK', sources: [] }),
   });
   val(await fixture.ai.answer(ask('Read the blackline', { attachments: [{ doc: line.name, docId: line.docId }] })));

@@ -1,11 +1,13 @@
 // @vitest-environment node
+import { withEvidenceDocs } from './evidenceDocsKit';
+import { expectOk } from '../expectOk';
 import { ask, deal, doc, FA, IM, LOCKUP_FLAG, MODEL, searchFor, setup, tag, TS, TWELVE, twelve, val } from './aiKit';
 import { ATTACHED } from '../../src/backend/roomPath';
 import { modelThreadSchema } from '../../src/ports/modelThread';
 import { describe, it, expect } from 'vitest';
 import { tooLong } from '../../src/backend/limits';
 import { absentReply, quotedPage } from './citedReplyKit';
-import { itemsIn } from './reviewKit';
+import { itemsIn, sentNames } from './reviewKit';
 
 describe('answers', () => {
   it.each([
@@ -20,13 +22,13 @@ describe('answers', () => {
     let available = false;
     const missing = `The clean draft ${clean.docId} is unavailable.`;
     const s = setup(() => ({ text: '', sources: [] }), { d1: recs }, {
-      docs: {
+      docs: withEvidenceDocs({
         records: () => recs,
         attachedRoom: () => 'Attachments',
         wanted: async (_deal, ids) => recs
           .filter((record) => ids.includes(record.docId) && (available || record !== clean))
           .map((record) => ({ docId: record.docId, name: record.name, read: () => new Uint8Array() })),
-      },
+      }),
       turn: (call, turn) => {
         if (!readClean) return absentReply(missing);
         if (turn === 1) {
@@ -51,7 +53,7 @@ describe('answers', () => {
       expect(s.turns[1].prompt).toContain(`${clean.docId}: Attachments/SPA.pdf`);
       expect(val(answer).sources.map((source) => source.docId)).toEqual([clean.docId]);
     } else {
-      expect(val(answer).text).toBe(absentReply(missing).text);
+      expect(val(answer).text).toBe(`${absentReply(missing).text}\n\nExplicit documents not read: ${blackline.name}`);
     }
   });
 
@@ -78,7 +80,7 @@ describe('answers', () => {
     expect(s.turns[1].prompt).toContain(`Attachments/SPA.pdf (id: ${unread.docId})`);
     expect(s.turns[2].prompt).toContain(`${unread.docId}: Attachments/SPA.pdf`);
     expect(s.turns[2].files).toHaveLength(1);
-    expect(answer.ok).toBe(true);
+    expectOk(answer);
   });
 });
 
@@ -150,13 +152,13 @@ describe('draft answers', () => {
       agent: (call) => /This is turn 1 of/.test(call.prompt)
         ? { tool: 'read', docs: ['Attachments/SPA (blackline).pdf', 'vdr/Execution notice.pdf'] }
         : { items: [] },
-      docs: {
+      docs: withEvidenceDocs({
         attachedRoom: () => 'Attachments',
         records: () => records,
         wanted: async (_deal, ids) => [marked, other, source]
           .filter((record) => ids.includes(record.docId))
           .map((record) => ({ docId: record.docId, name: record.name, read: () => new Uint8Array() })),
-      },
+      }),
     });
     const answer = await s.ai.draft({ dealId: 'd1', questionId: 'q_new', questionText: 'What did the draft show?' });
     expect(s.calls[0]?.prompt).toContain(`its clean draft is Attachments/SPA.pdf (id: ${clean.docId})`);
@@ -169,7 +171,7 @@ describe('draft answers', () => {
 });
 
 describe('direct checklist reads', () => {
-  it('accepts a mention of an unavailable clean draft in the standard check', async () => {
+  it('names the unavailable clean draft and withholds the dependent standard check', async () => {
     const marked = doc(220, 'SPA (blackline).pdf', { folder: ATTACHED, rel: 'd1/office/marked.pdf' });
     const clean = doc(221, 'SPA.pdf', { folder: ATTACHED, rel: 'd1/office/clean.pdf' });
     const copy = doc(222, 'SPA.pdf', { folder: ATTACHED, rel: 'd1/laptop/copy.pdf' });
@@ -186,18 +188,26 @@ describe('direct checklist reads', () => {
       agent: (call) => /This is turn 1 of/.test(call.prompt)
         ? { tool: 'read', docs: ['Attachments/SPA (blackline).pdf', 'vdr/Execution notice.pdf'] }
         : { items: [{ id: item.id, result: 'ok', where: sources }] },
-      docs: {
+      docs: withEvidenceDocs({
         attachedRoom: () => 'Attachments',
         records: () => records,
+        confirmPresent: async (_deal, ids) => ({
+          present: ids.filter((id) => id !== clean.docId),
+          missing: ids.filter((id) => id === clean.docId).map((docId) => ({
+            docId, reason: `${clean.name} is not available on this PC.`,
+          })),
+        }),
         wanted: async (_deal, ids) => [marked, copy, notice]
           .filter((record) => ids.includes(record.docId))
           .map((record) => ({ docId: record.docId, name: record.name, read: () => new Uint8Array() })),
-      },
+      }),
     });
     await deal(s.repo);
     val(await s.ai.firstPass('d1'));
-    expect(s.calls[0]?.prompt).toContain(`its clean draft is Attachments/SPA.pdf (id: ${clean.docId})`);
-    expect(s.calls.map((call) => call.model)).toEqual(['standard']);
+    expect(s.calls.map(sentNames)).toEqual(Array.from(s.calls, () => [notice.name]));
+    expect(s.calls.length).toBeGreaterThan(0);
+    const [checked] = val(await s.ai.checklist('d1'));
+    expect(checked).toMatchObject({ result: 'unsettled', why: expect.stringContaining(clean.name) });
   });
 });
 

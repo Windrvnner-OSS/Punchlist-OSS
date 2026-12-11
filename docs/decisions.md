@@ -417,9 +417,21 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   missing folders without a notice action. `LocateDealFolder` finds local copies and `UseLocatedFolders` applies
   the chosen nonempty copies. The typed name for discovery is `locate folders` (#1739).
 - A document's id is the SHA-256 hash of its bytes, so identical copies are one document.
-- Decision: A document that is not present in the data room at the time of indexing or at the time of use cannot
-  be cited. Presence is confirmed from the file itself before each attempt and again at citation acceptance.
-  An attempt with no remaining document evidence is not sent, and the missing files are named (#417).
+- Decision: An explicit read ignores standing sightings and width. Nondeparted loss is named and bars dependent judgment
+  except in narrow unrouted Standard placement with surviving own evidence and no unresolved named input (#417).
+- Decision: Wide Standard work reads its surviving selected files when a selection loss is known before the ask,
+  and names the exact loss (#417).
+- Decision: Standard work keeps readable peer selections when another selected file is unavailable (#417).
+- Decision: Standard reconfirms a retained reply’s citations and its own read receipt after a correction (#417).
+- Decision: A correction row whose requested explicit prerequisite cannot be prepared is held before dispatch,
+  without retrying on a reduced set (#417).
+- Decision: A verified unreadable named arrival that holds a correction enters the existing named search (#417).
+- Decision: Standard waives a routed arrival only when newly verified evidence supports the row (#417).
+- Decision: A confirmed departure ends the dependency and is named. A judgment with no explicit evidence left is
+  not settled. A document in a removed folder is no longer needed for a new judgment and is named (#417).
+- Decision: A document that is not in the data room at the time of indexing or at the time of use cannot be cited.
+  The file itself confirms presence before every model call and when a citation is accepted. A read with no document
+  evidence is not sent (#417).
 - An attachment is present on any PC that can read the matching shared copy when it is checked (#417).
 - A departure supersedes earlier sightings of that place. Only a PC that saw the file can record its departure,
   and a later sighting restores the place (#413, #414, #415, #418).
@@ -482,6 +494,8 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   make the clean draft unclear (#1018).
 - Decision: Chat skips a comparison when its identified clean draft is unavailable on this PC, and names the missing
   evidence. (#1430)
+- Decision: Chat can answer from the documents read. It names each explicit document it did not read, including one
+  deferred for room, and does not present the evidence as complete (#417).
 - A blackline pairs with an exact clean draft or a family's chosen current. A name that fits several drafts
   in one family without a choice is read on its own with the candidates' clues (#1802). An independent file
   of the same name makes a family-based fallback unclear (#433).
@@ -676,6 +690,8 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - Local meaning inference uses the existing `limits.aiRetries` budget (#1823).
 - Retryable model failures and empty replies are retried quietly, up to twice by default after 2 and 4 seconds.
   An unreachable service follows its own recovery path. Keep everything the person typed.
+- The first generic ask refusal after retries stops checklist dispatch. Completed verdicts stay, and unsettled
+  items carry the provider, model ID and exact error. The next check starts fresh (#417).
 - Decision: Check parts opt in to a direct Claude cache breakpoint on the last repeated document (#455).
 - Decision: Connectors retry 408, 409, 429 and 5xx, honoring Retry-After. An `x-should-retry` header overrides
   the default retry status, after credential refusals, spend caps and non-retryable request refusals are classified.
@@ -766,6 +782,7 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - Offline search uses checksum-pinned q8 CPU models. Native Arm64 and x64 emulation on Windows
   on Arm are outside the supported and tested target (#1823).
 - Set organization name, model provider and shared settings in `src/control.ts` before building the program.
+- Import-only or line-splitting edits may grow oversized test files. Splitting them is tracked separately (#2153, #2162).
 
 ## Working rules
 

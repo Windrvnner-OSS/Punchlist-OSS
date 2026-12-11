@@ -4,6 +4,7 @@
  * `weak` look that could not be used. Nothing is dropped: an item the agent left out, or never got to, is a gap, and a
  * run that failed is weak, never a gap. The caller (ai.ts) settles what the agent cites and writes what comes out.
  */
+import { causeOf } from './aiFailure';
 import type { Source } from '../domain/model';
 import { asRecord, asRecords, ID_ON_MARKERS } from './documentData';
 import type { Checked, CheckQuestion } from './agentCheckLoop';
@@ -76,8 +77,12 @@ function resultOf(done: Checked, id: string): BatchResult {
 export async function checkBatch(run: CheckRun, items: CheckedItemText[]): Promise<Map<string, BatchResult>> {
   const done = await run.agent.check(questionFor(run, items));
   const out = new Map<string, BatchResult>();
-  if (done.cause && done.outcome !== 'failed') run.kept?.(done.cause);
+  if (!done.refusal && done.cause && done.outcome !== 'failed') run.kept?.(done.cause);
   for (const it of items) {
+    if (done.refusal && !done.items.some(({ id }) => id === it.id)) {
+      out.set(it.id, { kind: 'weak', why: causeOf(done.refusal) });
+      continue;
+    }
     out.set(it.id, done.outcome === 'failed' ? { kind: 'weak', why: failedWhy(done) } : resultOf(done, it.id));
   }
   return out;

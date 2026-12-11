@@ -1,3 +1,4 @@
+import { withEvidenceDocs } from './evidenceDocsKit';
 import { strict as assert } from 'node:assert';
 import { nodeAi, type AiDocs } from '../../src/backend/ai';
 import type { DocRecord } from '../../src/backend/documents';
@@ -13,12 +14,12 @@ export const RANKING_ROOM = '/fixtures/VDR';
 export function rankingKit(meaning?: MeaningSearch) {
   const index = wordIndex(new Mem());
   const rooms = new Map<string, DocRecord[]>();
-  const docs: AiDocs = {
+  const docs: AiDocs = withEvidenceDocs({
     wordIndex: index,
     records: (dealId) => rooms.get(dealId) ?? [],
     attachedRoom: () => 'Attachments',
     wanted: async () => [],
-  };
+  });
   const service = new StandInService(async () => {
     throw new Error('Document ranking must not call a model');
   });

@@ -1,3 +1,4 @@
+import { expectOk } from '../expectOk';
 import fs from 'node:fs';
 import path from 'node:path';
 import { expect, it, vi } from 'vitest';
@@ -125,7 +126,7 @@ it('retries failed and empty query encodes and returns a typed failure with pinn
   encoder.encode.mockClear();
   encoder.encode.mockRejectedValueOnce(new Error('Temporarily unavailable'));
   encoder.encode.mockResolvedValueOnce(new Float32Array());
-  expect((await index.rank(dealId, 'Loan maturity', ids)).result.ok).toBe(true);
+  expectOk((await index.rank(dealId, 'Loan maturity', ids)).result);
   expect(encoder.encode).toHaveBeenCalledTimes(3);
 
   encoder.encode.mockClear();
@@ -261,7 +262,7 @@ it('returns the inventory counts when a pinned vector file cannot be loaded', as
   } finally {
     fault.mockRestore();
   }
-  expect((await index.rank(dealId, 'Loan maturity', ids)).result.ok).toBe(true);
+  expectOk((await index.rank(dealId, 'Loan maturity', ids)).result);
 });
 
 it('rejects nonfinite or nonunit rows before anything can be committed', async () => {

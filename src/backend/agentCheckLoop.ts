@@ -6,9 +6,11 @@
  * answer came; the caller (agentCheck.ts) turns each into what the person sees, and an item with no answer is never
  * dropped. A conversation is kept on the model service where it keeps one (agentTalk.ts), one run to a batch.
  */
+import { checklistRefusal, requireRunningChecklist } from './checklistRunState';
 import { prepareSources, sourceKey, type Preparation } from './presentSources';
 import { toolCall } from './agentLedger';
 import { expected } from '../domain/errors';
+import { noted } from '../ports/errorNotes';
 import { keepsSourcePlaces } from '../domain/cite';
 import { answerProblem } from './quoteCheck';
 import { asData } from './documentData';
@@ -51,6 +53,8 @@ export interface Checked {
   docs: string[];
   /** why a run that `failed` did: what the service said, with its provider and model id */
   cause?: string;
+  /** Original refusal for checklist placement, before it is projected to rows. */
+  refusal?: Error;
 }
 type CheckLimits = { turns: number; width: number; searchPage: number; compactAt: (model: string) => number };
 type CheckOptions = Partial<Omit<CheckLimits, 'compactAt'>> & { compactAt?: number | CheckLimits['compactAt'] };
@@ -120,8 +124,12 @@ class CheckLoop {
       }
       return this.ended('capped');
     } catch (e) {
-      if (codeOf(e) === 'unreachable' && !this.itemsBeforeCorrection) throw e;
-      return this.afterFailedCorrection('failed', causeOf(e));
+      const refusal = checklistRefusal();
+      // A late outage is kept below. It cannot reschedule a share that already stopped on refusal.
+      if (!refusal && codeOf(e) === 'unreachable' && !this.itemsBeforeCorrection) throw e;
+      const done = this.afterFailedCorrection('failed', causeOf(e));
+      if (refusal && refusal !== e) noted(e, 'in-flight checklist search');
+      return refusal ? { ...done, refusal } : done;
     }
   }
 
@@ -157,6 +165,7 @@ class CheckLoop {
 
   /** one turn's reply, the documents read so far attached as `share` leaves them */
   private async reply(turnNumber: number, share: ChangeShare): Promise<Record<string, unknown> | null> {
+    requireRunningChecklist();
     const { kit, question, run } = this;
     const { files, preparation = prepareSources([]), listing, got, listedHandles } =
       await kit.send(run.whole, false, share, (doc) => run.retryPath(doc), question.model).catch((error) => {

@@ -2,6 +2,7 @@
 // Two PCs working on one data room at the same time, on the real backend: they never pay twice for the same work.
 // Each indexes its own copy of the data room; the documents map on the sync folder makes one document of each file; the
 // checks and the descriptions are claimed there, so only one PC does each.
+import { expectOk } from '../expectOk';
 import { describe, it, expect, afterAll } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -50,7 +51,9 @@ describe('two PCs on one data room at once', () => {
     // how each PC's first pass ended, for the message if the checks are not as expected
     const passes: string[] = [];
     const A = await pcApp(root, 'Office', { service: svcA, checklist: LIST, user: 'adoe', shared: sync });
-    const r = await A.store.dispatch(CreateDeal, { name: 'Wingtip', folders: [{ path: vdrA, label: 'Data room', files: 0, size: '' }] }); expect(r.ok).toBe(true);
+    const r = await A.store.dispatch(CreateDeal, { name: 'Wingtip', folders: [{ path: vdrA, label: 'Data room',
+      files: 0, size: '' }] });
+    expectOk(r);
     const dealId = Object.keys(A.store.get().deals)[0];
     // on the laptop the deal's folder sits somewhere else: the laptop is told where (the folder pointer kept on that PC)
     fs.mkdirSync(path.join(root, 'local-Laptop'), { recursive: true }); fs.writeFileSync(path.join(root, 'local-Laptop', 'folders.json'), JSON.stringify({ [dealId]: { [vdrA]: vdrB } }));

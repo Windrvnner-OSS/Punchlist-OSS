@@ -1,4 +1,6 @@
 // @vitest-environment node
+import { withEvidenceDocs } from './evidenceDocsKit';
+import { expectOk } from '../expectOk';
 import { expect, it, vi } from 'vitest';
 import { nodeAi } from '../../src/backend/ai';
 import { StandInService } from '../../src/backend/service';
@@ -27,12 +29,12 @@ async function fixture(affected = false) {
     stands: false,
   }));
   const keeper = new StoreKeeper(service, new Mem());
-  const docs = {
+  const docs = withEvidenceDocs({
     records: () => records,
     wanted: async (_dealId: string, ids: string[]) => records.filter(({ docId }) => ids.includes(docId))
       .map(({ docId, name }) => ({ docId, name, read: () => new TextEncoder().encode(name) })),
     attachedRoom: () => 'Attachments',
-  };
+  });
   const ai = nodeAi({ repo, service, keeper, docs, retry: { sleep: async () => {} } });
   const deal = { id: 'd1', name: 'Project Recovery' };
   const texts = portfolioQuestions();
@@ -201,7 +203,7 @@ it('reports unavailable firm-list order when showing a saved checklist', async (
       }],
       index: { dealId, add: [{ kind: 'item', id }] },
     });
-    expect(data.ok).toBe(true);
+    expectOk(data);
     const list = repo.list.bind(repo);
     vi.spyOn(repo, 'list').mockImplementation((kind, deal) => kind === 'firmList'
       ? Promise.resolve(refused()) : list(kind, deal));
@@ -232,9 +234,9 @@ it.each(['finding', 'tombstone', 'fixed finding'] as const)('leaves a finding un
       flags: () => 'finding',
     });
     try {
-      expect((await repo.transaction({
+      expectOk(await repo.transaction({
         writes: [{ kind: 'deal', id: 'd1', data: { id: 'd1', name: 'Project Recovery' }, expectedRev: null }],
-      })).ok).toBe(true);
+      }));
       const list = repo.list.bind(repo);
       const get = repo.get.bind(repo);
       vi.spyOn(repo, 'get').mockImplementation((entry, id) =>

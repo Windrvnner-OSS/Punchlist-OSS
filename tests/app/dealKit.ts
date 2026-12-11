@@ -1,4 +1,5 @@
 // A deal as a large data room has it, for the Node tests of the actions: the app's own paths create it (#1625).
+import { expectOk } from '../expectOk';
 import { expect } from 'vitest';
 import { MemoryLocal } from '../adapters/local';
 import { csvCodec } from '../../src/adapters/spreadsheet';
@@ -91,7 +92,7 @@ export async function largeDeal(made: ReturnType<typeof make>, name = 'Proseware
     await made.store.dispatch(CreateFinding, input, { quiet: true });
   }
   const imported = await made.store.dispatch(ImportQuestions, { dealId, rows: questionRows() });
-  expect(imported.ok).toBe(true);
+  expectOk(imported);
   return dealId;
 }
 
@@ -122,7 +123,7 @@ export async function withTwinQuestion(made: ReturnType<typeof make>, dealId: st
     writes: [write],
     index: { dealId, add: [{ kind: 'question' as const, id: twin.id }] },
   });
-  expect(written.ok).toBe(true);
+  expectOk(written);
   const again = make({ repo: made.repo });
   await again.store.boot();
   return { again, first, twin };
