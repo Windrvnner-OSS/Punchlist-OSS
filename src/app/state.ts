@@ -340,11 +340,12 @@ export function itemStanding(
   const id = r.findingId; const finding = id ? s.findings[id] : undefined;
   if (!id || s.dealLoad[dealId] !== 'loaded') return { kind: 'finding', finding };
   if (s.conflicts[id]) return { kind: 'finding', finding, versions: s.conflicts[id] };
-  // A closed finding no longer blocks a mark, so the person's mark wins over the closed finding.
+  // Only an open or conflicted finding blocks a mark: a closed or deleted finding gives way to the person's mark.
   if (finding?.status === 'closed' && marked) return marked;
   if (finding) return { kind: finding.status === 'closed' ? 'person' : 'finding', finding };
   const gone = s.tombstones[id];
-  return gone?.kind === 'finding' ? { kind: 'gone', gone } : { kind: 'finding' };
+  if (gone?.kind !== 'finding') return { kind: 'finding' };
+  return marked ?? { kind: 'gone', gone };
 }
 
 /** The standing a person's resolution mark gives an item, if it has one. */

@@ -26,6 +26,8 @@ it('a person mark applies once the item\'s finding is closed, never over an open
   const gap = item({ status: 'not-resolved', reason: 'Still missing' });
   expect(itemStanding(state({ findings: closed, items: gap }), D, row())).toEqual({ kind: 'gap' });
   expect(itemStanding(state({ findings: { [F]: finding() }, items: gap }), D, row()).kind).toBe('finding');
+  const gone = { kind: 'finding' } as Tombstone;
+  expect(itemStanding(state({ tombstones: { [F]: gone }, items: gap }), D, row())).toEqual({ kind: 'gap' });
 });
 
 describe('a checklist item whose check raised a finding stands as that finding stands (linking design, sections 10 and 12)', () => {
