@@ -1,3 +1,4 @@
+import { expectOk } from '../expectOk';
 import { expect, it, vi } from 'vitest';
 import { findQaImportStep, resumeQaImportStep } from '../../src/app/qaImportJournal';
 import { ok } from '../../src/domain/result';
@@ -15,9 +16,9 @@ it('reports a refused journal write when releasing an import', async () => {
     id: 'op_01HXXXXXXXXXXXXXXXXV000001', command: 'ImportQuestions', input: {}, targets: [],
     state: 'succeeded', startedAt: '2026-11-09T16:00:00.000Z', idempotencyKey: 'saved-import',
   };
-  expect((await repo.transaction({
+  expectOk(await repo.transaction({
     writes: [{ kind: 'op', id: operation.id, data: operation, expectedRev: null }],
-  })).ok).toBe(true);
+  }));
   const write = vi.spyOn(repo, 'transaction').mockRejectedValue(new Error('Disk unavailable'));
   await expect(store.releaseImportResult('saved-import')).resolves.toMatchObject({ ok: false });
   expect(write).toHaveBeenCalledOnce();
@@ -44,9 +45,9 @@ it('uses the clock with its receiver when discarding an unfinished import', asyn
     id: 'op_01HXXXXXXXXXXXXXXXXV000001', command: 'ImportQuestions', input: {}, targets: [],
     state: 'failed', startedAt: clock.stamp, idempotencyKey: 'saved-import',
   };
-  expect((await repo.transaction({
+  expectOk(await repo.transaction({
     writes: [{ kind: 'op', id: operation.id, data: operation, expectedRev: null }],
-  })).ok).toBe(true);
+  }));
   expect(await store.releaseImportResult('saved-import', { abandon: true })).toMatchObject({ ok: true, value: true });
   expect(store.get().ops[operation.id]).toMatchObject({ state: 'discarded', settledAt: clock.stamp });
 });

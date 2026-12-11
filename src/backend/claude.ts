@@ -18,9 +18,9 @@ import type { Converter } from './convert';
 import { SERVICE, control } from '../control';
 import { classify, errorEnvelope, ModelError, quotaFailure } from './modelError';
 import { cutOff, limitsOf } from './limits';
-import { modelGate } from './modelGate';
+import { reportBusyResponse } from './modelGate';
 import {
-  busy, readDiagnosticText, readJsonBody, requestAborted, retryDelayMs, retryDroppedRequest, shouldRetry,
+  readDiagnosticText, readJsonBody, requestAborted, retryDelayMs, retryDroppedRequest, shouldRetry,
   unreachableError, unreadBody,
 } from './requestRetry';
 import { requestSecrets, withClaudeRetryNotes } from './claudeRetryNotes';
@@ -94,8 +94,8 @@ function requestRetries(timeoutMs: number, maxRetries: number): Middleware {
         return received;
       });
       const response = await sdkReply(received, secrets, method === 'POST' && options?.path === '/v1/files', signal);
-      if (response.status !== 409 && busy(response.status) && shouldRetry(response.status, response.headers)) {
-        modelGate.throttled(retryDelayMs(response.headers));
+      if (shouldRetry(response.status, response.headers)) {
+        reportBusyResponse(response.status, () => retryDelayMs(response.headers));
       }
       return response;
     } catch (error) {

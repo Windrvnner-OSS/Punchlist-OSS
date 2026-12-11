@@ -33,11 +33,11 @@ import { chained, withoutSecrets } from '../domain/errors';
 import { classify, errorEnvelope, ModelError } from './modelError';
 import { cutOff as cutOffError, limitsOf } from './limits';
 import {
-  busy, credentialRefused, dropBody, readDiagnosticText, readJsonBody, readTextKeepingDenial, refusedCredential,
+  credentialRefused, dropBody, readDiagnosticText, readJsonBody, readTextKeepingDenial, refusedCredential,
   retryDelayMs, retryFirstMs, retrying, shouldRetry, unreadBody,
   retryDroppedRequest, unreachableError,
 } from './requestRetry';
-import { modelGate } from './modelGate';
+import { reportBusyResponse } from './modelGate';
 import { assertOffered, planAttempt, rejectTooLong, replyBody } from './chatgptRoute';
 import { planConversations } from './chatgptTalk';
 import { cutIfStopped } from './stopped';
@@ -210,7 +210,7 @@ export function openAiService(o: OpenAiOptions): ModelService {
     if (failure.reason === 'quota') throw failure;
     if (failure.code === 'unreachable') {
       const after = retryDelayMs(response.headers, Date.now(), o.route === 'azure');
-      if (status !== 409 && busy(status)) modelGate.throttled(after);
+      reportBusyResponse(status, () => after);
       return {
         kind: 'retry', problem: `${SERVICE} is busy (${status})`,
         status, providerCode: failure.providerCode, cause: said, retryAfterMs: after,

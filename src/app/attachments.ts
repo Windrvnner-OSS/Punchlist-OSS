@@ -1,10 +1,12 @@
 import type { Store } from './store';
+import { storeMap } from './storeMap';
 import { settled } from './settled';
 import { AttachmentRecovery, recoveredAttachmentSource, type RecoveredSource } from './attachmentRecovery';
 import { failureText, ok, type Result } from '../domain/result';
 
 const WAITING_FOR_ATTACHMENTS = 'Still attaching — send when it finishes';
 const copiedFrom = new WeakMap<Store, Map<string, string>>();
+const copiesFor = storeMap(copiedFrom);
 const attachmentRecovery = new WeakMap<Store, AttachmentRecovery>();
 
 /** Queue published file references when the repository recovers a deal (#744). */
@@ -14,8 +16,7 @@ export function followCopies(store: Store): () => void {
   const stopRenames = store.onRenamed((ids) => {
     const deals = Object.entries(ids).filter(([was, now]) => was !== now && was.startsWith('d_'));
     if (!deals.length || !store.services.docs.carryAttached) return;
-    const from = copiedFrom.get(store) ?? new Map<string, string>();
-    copiedFrom.set(store, from);
+    const from = copiesFor(store);
     for (const [was, now] of deals) {
       from.set(now, was);
       void recovery.queue(was, now);

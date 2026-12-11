@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { expectOk } from '../expectOk';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -130,7 +131,7 @@ it.each([
     await deal(repo);
     // the line was shared first; the local copy catches up at the next heal (#2071)
     const result = await ai.firstPass('d1');
-    expect(result.ok, message).toBe(true);
+    expectOk(result, message);
     expect(val(await ai.checked('d1')).checking?.why).toBeUndefined();
   } finally {
     vi.restoreAllMocks();

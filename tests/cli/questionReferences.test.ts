@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { expectOk } from '../expectOk';
 import { expect, test } from 'vitest';
 import { describeCatalog } from '../../src/app/catalog';
 import { TYPED_NAMES } from '../../src/app/typedNames';
@@ -18,11 +19,11 @@ async function scaleDeal() {
   const first = pc('PC A', 'ada');
   const second = pc('PC B', 'bea');
   await first.store.boot();
-  expect((await first.store.dispatch(CreateDeal, { name: 'Solar Portfolio', folders: [] })).ok).toBe(true);
+  expectOk(await first.store.dispatch(CreateDeal, { name: 'Solar Portfolio', folders: [] }));
   const dealId = Object.keys(first.store.get().deals)[0];
   await first.store.loadDeal(dealId, { gaps: false });
   const rows = dealList().items.map((text, index) => row(index + 1, text));
-  expect((await first.store.dispatch(ImportQuestions, { dealId, rows })).ok).toBe(true);
+  expectOk(await first.store.dispatch(ImportQuestions, { dealId, rows }));
   carry(first.shared, second.shared);
   await second.store.boot();
   await second.store.loadDeal(dealId, { gaps: false });
@@ -32,7 +33,7 @@ async function scaleDeal() {
   for (const { id } of contested) {
     for (const [peer, response] of [[first, 'Executed copy filed'], [second, 'Only the draft is on file']] as const) {
       const saved = await peer.store.dispatch(SetResponse, { dealId, questionId: id, response });
-      expect(saved.ok, saved.ok ? '' : saved.error.message).toBe(true);
+      expectOk(saved);
     }
   }
   await syncAll(first, second);
