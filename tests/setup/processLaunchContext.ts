@@ -29,6 +29,12 @@ export const processSite = (target: object) => bridge.sites.get(target);
 export const registerProcessSite = (target: object, site: ProcessSite) => bridge.sites.set(target, site);
 export const currentProcessEntry = () => bridge.entries.getStore()?.entry;
 
+const diagnosticKey = Symbol.for('punchlist.testChildOwnership.site');
+Reflect.set(globalThis, diagnosticKey, () => {
+  const entry = currentProcessEntry();
+  return entry && `${entry.label} (${entry.phase})`;
+});
+
 function enter(site: ProcessSite, phase: ProcessEntry['phase']): ProcessEntry {
   const enteredAt = performance.now();
   return { ...site, phase, enteredAt, outerBy: enteredAt + site.timeout };

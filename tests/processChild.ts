@@ -1,3 +1,4 @@
+import { constants } from 'node:os';
 import { type ChildProcess, fork, type ForkOptions, spawn, type SpawnOptions } from 'node:child_process';
 import { chained, expected, isKind } from '../src/domain/errors';
 import { noted } from '../src/ports/errorNotes';
@@ -7,6 +8,8 @@ import {
 import { childOutput, type OutputObserver } from './processChildOutput';
 import { linuxStat, startTimeCommand, startTimeOutput } from '../src/backend/processIdentity';
 import { type InvokeTaskkill, killTree } from '../src/backend/officeProcess';
+import { nativeOwnedHandleSignal, nativeOwnedLaunch, nativeOwnedPidSignal } from './processChildGuardOwner';
+import { captureOwnedGroup } from './processChildGuardGroup';
 import { onTestFinished } from 'vitest';
 
 type Launch = {
@@ -27,12 +30,21 @@ export type ChildResult = Readonly<{
   stderr: string;
 }>;
 
-function launch(spec: ChildSpec, group: boolean): ChildProcess {
+function launch<T>(
+  spec: ChildSpec, phases: ChildPhases, group: boolean, attach: (child: ChildProcess) => T, cleanup: boolean,
+): T {
+  const workLeft = () => waitBefore(phases.clock, phases.workBy) !== undefined;
   const args = [...spec.args ?? []];
   const topology = { windowsHide: true, detached: group && process.platform !== 'win32' };
   try {
-    if (spec.kind === 'fork') return fork(spec.file, args, { silent: true, ...spec.options, ...topology });
-    return spawn(spec.file, args, { ...spec.options, ...topology });
+    if (spec.kind === 'fork') {
+      const options = { silent: true, ...spec.options, ...topology };
+      return nativeOwnedLaunch('fork', spec.file, args, options, phases, attach, workLeft, cleanup)
+        ?? attach(fork(spec.file, args, options));
+    }
+    const options = { ...spec.options, ...topology };
+    return nativeOwnedLaunch('spawn', spec.file, args, options, phases, attach, workLeft, cleanup)
+      ?? attach(spawn(spec.file, args, options));
   } catch (error) {
     throw chained(`Could not launch ${spec.name}`, error);
   }
@@ -62,21 +74,26 @@ function managedTaskkill(name: string, phases: ChildPhases) {
     const helper: ChildSpec = {
       name: `taskkill for ${name}`, file, args, options: { stdio: ['ignore', 'ignore', 'pipe'] },
     };
-    const owned = ownChild(helper, { ...phases, workBy: phases.hardBy }, false);
+    const owned = ownChild(helper, { ...phases, workBy: phases.hardBy }, false, true);
     cutOff = owned.cutOff;
     return owned.handle.result;
   };
   return { invoke, dispose: () => cutOff?.() };
 }
 
+function signalHandle(child: ChildProcess, signal: NodeJS.Signals) {
+  if (!nativeOwnedHandleSignal(child, constants.signals[signal])) child.kill(signal);
+}
+
 function killActions(child: ChildProcess, name: string, phases: ChildPhases, tree: boolean) {
   let exited = false;
   let forcedDirectly = false;
   const taskkill = managedTaskkill(name, phases);
+  const group = tree ? captureOwnedGroup(child) : undefined;
   const fallback = () => {
     if (!forcedDirectly && !exited && child.pid !== undefined) {
       forcedDirectly = true;
-      captureError(`direct signal for ${name}`, () => { child.kill('SIGKILL'); });
+      captureError(`direct signal for ${name}`, () => { signalHandle(child, 'SIGKILL'); });
     }
   };
   return {
@@ -89,36 +106,39 @@ function killActions(child: ChildProcess, name: string, phases: ChildPhases, tre
         return null;
       }
       if (child.pid === undefined || (exited && process.platform === 'win32')) return null;
+      if (group) return group();
       return killTree(child.pid, taskkill.invoke);
     },
     request(mode: Exclude<StopMode, 'hard'>) {
       if (exited || child.pid === undefined) return;
       if (mode === 'provider-host' && child.connected) send(child, name, 'shutdown');
-      else captureError(`signal for ${name}`, () => { child.kill(mode === 'sigint' ? 'SIGINT' : 'SIGTERM'); });
+      else captureError(`signal for ${name}`, () => { signalHandle(child, mode === 'sigint' ? 'SIGINT' : 'SIGTERM'); });
     },
   };
 }
 
-function ownChild(spec: ChildSpec, phases: ChildPhases, tree: boolean) {
-  return observeChild(launch(spec, tree), spec, phases, tree, true);
+function ownChild(spec: ChildSpec, phases: ChildPhases, tree: boolean, cleanup = false) {
+  return launch(spec, phases, tree, (child) => observeChild(child, spec, phases, tree, true), cleanup);
 }
 
 function observeChild(
   child: ChildProcess, spec: Pick<ChildSpec, 'name' | 'onOutput' | 'onMessage'>,
   phases: ChildPhases, tree: boolean, arm: boolean, confirm: 'close' | 'exit' = 'close',
+  attached?: (child: ChildProcess) => void,
 ) {
-  const output = childOutput(child.stdout, child.stderr, spec.onOutput);
+  let output: ReturnType<typeof childOutput> | undefined;
+  const readOutput = () => output?.read() ?? { stdout: '', stderr: '' };
   const actions = killActions(child, spec.name, phases, tree);
   const message = (value: unknown) => spec.onMessage?.(value);
   const ladder = watchChild<ChildResult>(spec.name, phases, {
     ...actions,
     captured() {
-      const { stdout, stderr } = output.read();
+      const { stdout, stderr } = readOutput();
       return [stdout, stderr].filter(Boolean).map((text) => `\n${text}`).join('');
     },
     dispose() {
       actions.disposeHelper();
-      output.detach();
+      output?.detach();
       child.off('message', message);
       child.off('exit', exited);
       child.off('close', closed);
@@ -128,7 +148,7 @@ function observeChild(
     },
   });
   function closed(code: number | null, signal: NodeJS.Signals | null) {
-    ladder.close({ code, signal, ...output.read() });
+    ladder.close({ code, signal, ...readOutput() });
   }
   function exited(code: number | null, signal: NodeJS.Signals | null) {
     actions.exited();
@@ -144,7 +164,21 @@ function observeChild(
   child.once('close', closed);
   child.on('message', message);
   if (arm) ladder.arm();
-  const handle = {
+  try {
+    output = childOutput(child.stdout, child.stderr, spec.onOutput);
+    attached?.(child);
+  } catch (error) {
+    // Attachment has already enrolled the original child. Reap through that same ladder.
+    void ladder.stop('hard', spec.name, error).catch((cleanup) => noted(cleanup, `reaping ${spec.name}`));
+    throw error;
+  }
+  return { handle: childHandle(child, spec.name, ladder), cutOff: () => ladder.cutOffHelper() };
+}
+
+function childHandle(
+  child: ChildProcess, name: string, ladder: ReturnType<typeof watchChild<ChildResult>>,
+) {
+  return {
     pid: child.pid,
     result: ladder.result,
     input: child.stdin,
@@ -154,10 +188,23 @@ function observeChild(
     get pipesDestroyed() { return child.stdio.every((stream) => !stream || stream.destroyed); },
     write: (text: string) => child.stdin?.write(text),
     end(text?: string) { child.stdin?.end(text); },
-    send: (value: Parameters<ChildProcess['send']>[0]) => send(child, spec.name, value),
-    stop: (mode: StopMode, name = spec.name, cause?: unknown) => ladder.stop(mode, name, cause),
+    send: (value: Parameters<ChildProcess['send']>[0]) => send(child, name, value),
+    stop: (mode: StopMode, stopName = name, cause?: unknown) => ladder.stop(mode, stopName, cause),
   } as const;
-  return { handle, cutOff: () => ladder.cutOffHelper() };
+}
+
+/** Forward a real fork at a test-side transport seam, keeping its exact Node handle. */
+export function forwardOwnedFork(
+  file: string, args: string[], options: ForkOptions, attached?: (child: ChildProcess) => void,
+): ChildProcess {
+  const name = `forwarded fork of ${file}`;
+  const phases = admitChild(name);
+  const original = nativeOwnedLaunch('fork', file, args, options, phases, (child) => {
+    observeChild(child, { name }, phases, false, true, 'exit', attached);
+    return child;
+  }, () => waitBefore(phases.clock, phases.workBy) !== undefined, false);
+  if (!original) throw new Error('Forwarded fork requires the native test child owner');
+  return original;
 }
 
 /** Admit before the syscall and bind observations before exposing fixture I/O. */
@@ -201,7 +248,7 @@ function hostIdentityLookup(name: string, phases: ChildPhases, pid: number) {
     if (!waitBefore(phases.clock, timeout)) throw new Error(`No identity lookup time remains for ${name}`);
     const child = ownChild({ ...command, name: `${name} identity` }, {
       ...phases, workBy: timeout, hardBy: timeout,
-    }, false);
+    }, false, true);
     pending = child;
     try {
       const { code, signal, stdout, stderr } = await child.handle.result;
@@ -228,7 +275,7 @@ export async function proofHostStart(pid: number, name: string) {
 
 function signalProofHost(pid: number, signal: NodeJS.Signals): Error | null {
   try {
-    process.kill(pid, signal);
+    if (!nativeOwnedPidSignal(pid, constants.signals[signal])) process.kill(pid, signal);
     return null;
   } catch (error) {
     if (isKind(error, 'ESRCH')) return null;

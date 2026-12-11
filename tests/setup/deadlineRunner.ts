@@ -1,5 +1,8 @@
 import path from 'node:path';
-import { TestRunner, type RunnerTestCase, type RunnerTestFile, type RunnerTestSuite } from 'vitest';
+import {
+  TestRunner, type RunnerTestCase, type RunnerTestFile, type RunnerTestSuite, type VitestTestRunner,
+} from 'vitest';
+import { bindTestChildOwner, takeChildOwnershipViolation } from '../processChildGuardOwner';
 import { processTimeout } from '../deadlines';
 import { hookMetadata, readTeardownDefault } from './deadlineHooks';
 import { atProcessEntry, processSite, registerProcessSite } from './processLaunchContext';
@@ -87,6 +90,7 @@ function registerEntries(name: string, file: RunnerTestFile, allowed: Budgets) {
 }
 
 export default class DeadlineRunner extends TestRunner {
+  declare onTaskUpdate: VitestTestRunner['onTaskUpdate'];
   private baseline = this.budgets();
   private readonly fileBudget = new Map<string, FileBudget>();
 
@@ -100,6 +104,7 @@ export default class DeadlineRunner extends TestRunner {
   }
 
   onBeforeCollect() {
+    bindTestChildOwner();
     this.baseline = this.budgets();
     this.fileBudget.clear();
   }
@@ -133,8 +138,45 @@ export default class DeadlineRunner extends TestRunner {
     await atProcessEntry(processSite(task), () => callback());
   }
 
+  private reportOwnershipViolation(target: RunnerTestCase | RunnerTestSuite) {
+    const error = takeChildOwnershipViolation();
+    if (!error) return;
+    target.result ??= { state: 'fail' };
+    target.result.state = 'fail';
+    target.result.errors ??= [];
+    const diagnostic = { name: error.code, message: error.message, stack: error.stack };
+    target.result.errors.push(diagnostic);
+    // Vitest 5 prints test errors from completed attempts, not the task, when attempts exist.
+    const attempt = target.type === 'test' ? target.result.attempts?.at(-1) : undefined;
+    if (attempt) {
+      attempt.state = 'fail';
+      attempt.errors ??= [];
+      attempt.errors.push(diagnostic);
+    }
+    return target.result;
+  }
+
+  override onAfterRunTask(task: Parameters<TestRunner['onAfterRunTask']>[0]) {
+    if (task.type === 'test') this.reportOwnershipViolation(task);
+    super.onAfterRunTask(task);
+  }
+
+  override async onAfterRunSuite(suite: RunnerTestSuite) {
+    await super.onAfterRunSuite(suite);
+    this.reportOwnershipViolation(suite);
+  }
+
+  override async onAfterRunFiles(files: RunnerTestFile[]) {
+    const file = files.length === 1 ? files[0] : undefined;
+    const result = file && this.reportOwnershipViolation(file);
+    // The suite's final update may already have been sent by the time this hook runs.
+    if (file && result) await this.onTaskUpdate?.([[file.id, result, file.meta]], []);
+    super.onAfterRunFiles(files);
+  }
+
   onCollected(files: RunnerTestFile[]) {
     for (const file of files) {
+      this.reportOwnershipViolation(file);
       const name = this.relativeName(file.filepath);
       const budget = this.fileBudget.get(file.filepath);
       const allowed = budget?.allowed ?? this.baseline;

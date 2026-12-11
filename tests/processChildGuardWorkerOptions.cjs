@@ -40,7 +40,19 @@ function stripGuardPreloads(args) {
   return remaining;
 }
 
-function installWorkerWrapper() {
+function observeWorker(worker, receive, site) {
+  const original = worker.emit;
+  Object.defineProperty(worker, 'emit', {
+    configurable: true, writable: true,
+    value(event, ...args) {
+      if (event === 'message' && receive(args[0], site)) return true;
+      return Reflect.apply(original, this, [event, ...args]);
+    },
+  });
+  return worker;
+}
+
+function installWorkerWrapper(receive, currentSite) {
   const OriginalWorker = threads.Worker;
   function Worker(filename, options) {
     if (!new.target) throw new TypeError("Class constructor Worker cannot be invoked without 'new'");
@@ -50,7 +62,9 @@ function installWorkerWrapper() {
     const prepared = Object.create(options === undefined ? null : Object(options));
     const execArgv = Array.isArray(args) ? ['--require', workerEntry, ...stripGuardPreloads(args)] : args;
     Object.defineProperty(prepared, 'execArgv', { value: execArgv });
-    return Reflect.construct(OriginalWorker, [filename, prepared], new.target);
+    const site = currentSite?.();
+    const worker = Reflect.construct(OriginalWorker, [filename, prepared], new.target);
+    return receive ? observeWorker(worker, receive, site) : worker;
   }
   Object.setPrototypeOf(Worker, Object.getPrototypeOf(OriginalWorker));
   Object.defineProperty(Worker, 'prototype', { value: OriginalWorker.prototype, writable: false });
@@ -59,4 +73,4 @@ function installWorkerWrapper() {
   syncBuiltinESMExports();
 }
 
-module.exports = { installWorkerWrapper };
+module.exports = { installWorkerWrapper, stripGuardPreloads };

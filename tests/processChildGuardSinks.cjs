@@ -1,8 +1,11 @@
 'use strict';
 
-const { isMainThread } = require('node:worker_threads');
+const { ChildProcess } = require('node:child_process');
+const { isMainThread, parentPort } = require('node:worker_threads');
 const { int32, isExactSelf, effectiveHandleSignal, debugPid } = require('./processChildGuardSignals.cjs');
 const { installWorkerWrapper } = require('./processChildGuardWorkerOptions.cjs');
+const workerViolation = 'punchlist.testChildOwnership.workerViolation';
+const siteKey = Symbol.for('punchlist.testChildOwnership.site');
 const installKey = Symbol.for('punchlist.testChildOwnership.facade');
 
 function sink(receiver, key, label, required = true) {
@@ -33,27 +36,58 @@ function replace(entry, wrap) {
 
 function createFailureState() {
   let firstViolation;
-  function deny(operation, target) {
-    // Until the runner is wired, all calls have collection authority. The stack names the actual caller.
-    const error = new Error(`Test child ownership denied ${operation} for ${target} during collection`);
-    error.code = 'ERR_TEST_CHILD_OWNERSHIP';
+  let pendingViolation;
+  function record(error) {
     firstViolation ??= error;
+    if (pendingViolation) return;
+    pendingViolation = error;
+    parentPort?.postMessage({ [workerViolation]: error });
+  }
+  function deny(operation, target) {
+    const site = globalThis[siteKey]?.() ?? 'collection';
+    const error = new Error(`Test child ownership denied ${operation} for ${target} during ${site}`);
+    error.code = 'ERR_TEST_CHILD_OWNERSHIP';
+    record(error);
     throw error;
+  }
+  function receive(message, site) {
+    const error = message?.[workerViolation];
+    if (!(error instanceof Error)) return false;
+    const reported = new Error(`${error.message} (Worker created during ${site ?? 'collection'})`, { cause: error });
+    reported.code = 'ERR_TEST_CHILD_OWNERSHIP';
+    record(reported);
+    return true;
   }
   process.on('exit', (code) => {
     if (firstViolation && code === 0 && !Number(process.exitCode)) process.exitCode = 1;
   });
-  return { deny, getViolation: () => firstViolation };
+  function takeViolation() {
+    const error = pendingViolation;
+    pendingViolation = undefined;
+    return error;
+  }
+  return { deny, receive, getViolation: () => firstViolation, takeViolation };
 }
 
 function fileLabel(value) {
   return typeof value === 'string' ? JSON.stringify(value) : '<unknown executable>';
 }
 
-function installLaunchSinks(sinks, deny, consumeLaunch) {
+function launchLabel() {
+  // Diagnostic only. A pre-captured public fork still reaches this same native denial.
+  return /\bat (?:\S+\.)?fork \(node:child_process:/.test(new Error().stack ?? '') ? 'fork (spawn)' : 'spawn';
+}
+
+function installLaunchSinks(sinks, deny, bridge) {
+  if (bridge) {
+    const original = ChildProcess.prototype.spawn;
+    ChildProcess.prototype.spawn = function spawn(options) {
+      return bridge.enterLaunch(options, () => Reflect.apply(original, this, arguments));
+    };
+  }
   replace(sinks.spawn, (original) => function spawn(options) {
     const file = options?.file;
-    if (!consumeLaunch(file)) deny('spawn', fileLabel(file));
+    if (!bridge?.consumeLaunch(options)) deny(launchLabel(), fileLabel(file));
     return Reflect.apply(original, this, arguments);
   });
   replace(sinks.spawnSync, () => function spawnSync(options) {
@@ -91,17 +125,18 @@ function install(denyOnly) {
   const installed = Object.getOwnPropertyDescriptor(process, installKey)?.value;
   if (installed) return installed;
   const sinks = captureSinks();
-  const { deny, getViolation } = createFailureState();
+  const { deny, receive, getViolation, takeViolation } = createFailureState();
   const bridge = denyOnly || !isMainThread ? undefined : require('./processChildGuardBridge.cjs').createBridge({
     deny,
     signalHandle: (handle, signal) => Reflect.apply(sinks.nativeKill.original, handle, [signal]),
     effectiveHandleSignal,
+    signalPid: (pid, signal) => Reflect.apply(sinks.pidKill.original, process, [pid, signal]),
     debugProcess: sinks.debug && ((pid) => Reflect.apply(sinks.debug.original, process, [pid])),
   });
-  installLaunchSinks(sinks, deny, bridge?.consumeLaunch ?? (() => false));
+  installLaunchSinks(sinks, deny, bridge);
   installSignalSinks(sinks, deny);
-  installWorkerWrapper();
-  const facade = Object.freeze({ getViolation, ...bridge?.commands });
+  installWorkerWrapper(receive, () => globalThis[siteKey]?.());
+  const facade = Object.freeze({ getViolation, takeViolation, ...bridge?.commands });
   Object.defineProperty(process, installKey, { value: facade });
   return facade;
 }

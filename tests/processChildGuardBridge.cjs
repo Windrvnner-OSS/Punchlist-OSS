@@ -1,12 +1,13 @@
 'use strict';
 
-const { spawn } = require('node:child_process');
-const { signals } = require('node:os').constants;
+const { spawn, fork } = require('node:child_process');
+const { prepareLaunch } = require('./processChildGuardLaunch.cjs');
 const { int32 } = require('./processChildGuardSignals.cjs');
 
-function createBridge({ deny, signalHandle, effectiveHandleSignal, debugProcess }) {
+function createBridge({ deny, signalHandle, effectiveHandleSignal, debugProcess, signalPid }) {
   let owner;
-  let pendingFile;
+  let pending;
+  let nativeOptions;
   const handles = new WeakMap();
 
   function registerOwner(admit, attach) {
@@ -23,48 +24,48 @@ function createBridge({ deny, signalHandle, effectiveHandleSignal, debugProcess 
     return admission;
   }
 
-  function consumeLaunch(file) {
-    if (pendingFile === undefined || file !== pendingFile) return false;
-    pendingFile = undefined;
+  function enterLaunch(options, forward) {
+    if (!pending || options?.file !== pending.executable) return forward();
+    pending = undefined;
+    nativeOptions = options;
+    try {
+      return forward();
+    } finally {
+      nativeOptions = undefined;
+    }
+  }
+
+  function consumeLaunch(options) {
+    if (!nativeOptions || nativeOptions !== options) return false;
+    nativeOptions = undefined;
     return true;
   }
 
-  function attachChild(admission, child) {
-    const handle = child._handle;
-    try {
-      owner.attach(admission, child);
-    } catch (error) {
-      // Keep access to the original live handle if the checkpoint's bootstrap fails to attach.
-      if (handle && child.pid !== undefined) {
-        const result = signalHandle(handle, signals.SIGKILL);
-        if (result) throw new Error(`Test child attach failed and cleanup returned ${result}`, { cause: error });
-      }
-      throw error;
-    }
-    if (handle) handles.set(child, { handle, pid: child.pid });
-  }
-
-  function spawnOwned(file, args) {
-    if (typeof file !== 'string' || !Array.isArray(args)) throw new TypeError('spawnOwned requires a file and args');
-    const prepared = Array.from(args);
-    if (prepared.some((argument) => typeof argument !== 'string')) throw new TypeError('Expected string arguments');
-    const admission = admitOperation({ operation: 'spawn', target: file });
+  function launchOwned(operation, file, args, options, token) {
+    const { target, argv, prepared, executable } = prepareLaunch(operation, file, args, options);
+    const detached = prepared.detached === true;
+    const admission = admitOperation({ operation, target, detached, token });
     let child;
-    pendingFile = file;
+    pending = { executable };
     try {
-      child = spawn(file, prepared);
+      child = operation === 'fork' ? fork(target, argv, prepared) : spawn(target, argv, prepared);
     } finally {
-      pendingFile = undefined;
+      pending = undefined;
     }
-    attachChild(admission, child);
+    const handle = child._handle;
+    if (handle) handles.set(child, { handle, pid: child.pid, detached });
+    owner.attach(admission, child);
     return child;
   }
+
+  const spawnOwned = (file, args, options, token) => launchOwned('spawn', file, args, options, token);
+  const forkOwned = (file, args, options, token) => launchOwned('fork', file, args, options, token);
 
   function killOwned(child, signal) {
     const delivery = int32(signal);
     const record = handles.get(child);
     if (!record || child._handle !== record.handle) deny('handleKill', '<unowned handle>');
-    admitOperation({ operation: 'handleKill', target: record.pid, signal: effectiveHandleSignal(delivery) });
+    admitOperation({ operation: 'handleKill', target: record.pid, signal: effectiveHandleSignal(delivery), child });
     if (child._handle !== record.handle) deny('handleKill', record.pid);
     return signalHandle(record.handle, delivery);
   }
@@ -77,9 +78,22 @@ function createBridge({ deny, signalHandle, effectiveHandleSignal, debugProcess 
     return debugProcess(record.pid);
   }
 
-  const commands = { registerOwner, spawnOwned, killOwned };
+  function pidOwned(pid, signal, child) {
+    const target = int32(pid);
+    const delivery = int32(signal);
+    if (target < 0) {
+      const record = handles.get(child);
+      if (!record?.detached || target !== -record.pid) deny('pidKill', target);
+    } else if (target === 0) {
+      deny('pidKill', target);
+    }
+    admitOperation({ operation: 'pidKill', target, signal: delivery, child });
+    return signalPid(target, delivery);
+  }
+
+  const commands = { registerOwner, spawnOwned, forkOwned, killOwned, pidOwned };
   if (debugProcess) commands.debugOwned = debugOwned;
-  return { consumeLaunch, commands };
+  return { enterLaunch, consumeLaunch, commands };
 }
 
 module.exports = { createBridge };
