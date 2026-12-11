@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { expect, it } from 'vitest';
-import { checkJournal, orderedLines } from '../../src/backend/checkJournal';
+import { checkJournal, keep, orderedLines, reduceOutcomes } from '../../src/backend/checkJournal';
 import { parseCheckLine, roundsEndedBy } from '../../src/backend/rounds';
 import { memFolder } from '../adapters/memFolder';
 
@@ -48,4 +48,30 @@ it('journal reader rereads on shrink and clears ended rounds from the removed ta
   const reread = await read();
   expect(orderedLines(reread).map((line) => line.n)).toEqual([1]);
   expect(reread.ended.size).toBe(0);
+});
+
+it('winner reducer keeps the finding, carries known documents and selects the full check', () => {
+  const item = 'Required consent';
+  const finding = { at: early, item, round: 'round', pc: 'b', result: 'finding' as const, text: item };
+  const duplicate = { at: late, item, round: 'round', pc: 'a', result: 'gap' as const };
+  const full = { round: 'round', mode: 'deep', items: 1, findings: 1, done: early };
+  const rows = [
+    finding,
+    duplicate,
+    { at: early, done: { items: [item], docs: ['consent'] } },
+    { at: late, done: { items: [item, 'Other consent'] } },
+    { at: late, pc: 'b', full: { ...full, findings: 0 } },
+    { at: late, pc: 'a', full },
+    { at: late, pc: 'c', full: { ...full, items: 2 } },
+  ];
+
+  const result = reduceOutcomes(rows);
+  expect(result.latest.get(item)).toBe(finding);
+  expect(result.done).toEqual([item, 'Other consent']);
+  expect(result.known).toEqual(['consent']);
+  expect(result.full).toEqual({ ...full, at: early });
+
+  const next = { ...duplicate, round: 'next round' };
+  keep(result.latest, next);
+  expect(result.latest.get(item)).toBe(next);
 });

@@ -1,6 +1,8 @@
 import { createHash } from 'node:crypto';
+import { counts } from './checkRoundFacts';
 import type { Folder } from './folder';
 import { dealFiles, healOwn, wholeLines } from './ownFile';
+import type { RLine } from './rounds';
 
 type JournalLine = { n?: number; at: string };
 type JournalFolder = Pick<Folder, 'list' | 'read' | 'append'> & Partial<Pick<Folder, 'size' | 'modifiedAt'>>;
@@ -98,4 +100,39 @@ export function checkJournal<Line extends JournalLine>(options: JournalOptions<L
   }
 
   return { readLog, readers };
+}
+
+/** A later item outcome wins, except within the same round, where all PCs use the same counting rule. */
+export function keep<Line extends RLine>(latest: Map<string, Line>, line: Line): void {
+  if (!line.item || !line.result) return;
+  const current = latest.get(line.item);
+  const sameRound = current && current.round && current.round === line.round;
+  latest.set(line.item, sameRound ? counts(current, line, (row) => row.result === 'finding') : line);
+}
+
+type OutcomeLine = RLine & { full?: { round?: string; done?: string } };
+
+/** The latest item outcomes and the state recorded by completed checks, in journal order. */
+export function reduceOutcomes<Line extends OutcomeLine>(rows: readonly Line[]) {
+  const latest = new Map<string, Line>();
+  let done: string[] | undefined;
+  let known: string[] | undefined;
+  let full: (NonNullable<Line['full']> & { at: string }) | undefined;
+  let fullPc: string | undefined;
+  for (const line of rows) {
+    if (line.full) {
+      const recorded = line.full as NonNullable<Line['full']>;
+      const kept = full && recorded.round && full.round === recorded.round && (fullPc ?? '') <= (line.pc ?? '');
+      if (!kept) {
+        full = { ...recorded, at: recorded.done ?? line.at };
+        fullPc = line.pc;
+      }
+    } else if (line.done) {
+      done = line.done.items;
+      known = line.done.docs ?? known;
+    } else {
+      keep(latest, line);
+    }
+  }
+  return { latest, done, known, full };
 }

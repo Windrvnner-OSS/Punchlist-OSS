@@ -105,7 +105,7 @@ import { unreadableMark } from './placeTimes';
 import { keepFamiliesTogether, statedOf } from './draftOrder';
 import type { Folder } from './logRepository';
 import { appendOwn } from './ownFile';
-import { checkJournal, orderedLines } from './checkJournal';
+import { checkJournal, keep, orderedLines, reduceOutcomes } from './checkJournal';
 import { createHash } from 'node:crypto';
 import { expected, whenSettled, chained } from '../domain/errors';
 import { noted, notedUnless } from '../ports/errorNotes';
@@ -185,7 +185,7 @@ import { KEY_INFORMATION, keyInformationReader, readReplyCheck, readSystem } fro
 import {
   view, openRounds, serves, coversEverything, factsOf, finishedAt, need, undone, blockOf, unitOf, owner,
   findingIdFor, docsHash, isItem, parseCheckLine, roundsEndedBy,
-  itemOf, findingOf, counts, Observer,
+  itemOf, findingOf, Observer,
   type View, type RoundState, type RoundKind, type RoundDef, type Piece, type RLine, type PieceFacts, type LookedItem,
 } from './rounds';
 import { lookResult, lookSame, lookBefore } from './roundsLook';
@@ -2401,29 +2401,8 @@ export function nodeAi(o: AiOptions) {
     }
   };
 
-  /**
-   * The latest outcome of each item. A later line takes the place of an earlier one, except within one round: there,
-   * of two lines on the same item, the one that counts is the same on every PC (see `counts`), so a late duplicate
-   * changes nothing unless it carries an effect.
-   */
-  const keep = (latest: Map<string, CheckLine>, l: CheckLine) => {
-    if (!l.item || !l.result) return;
-    const cur = latest.get(l.item);
-    const sameRound = cur && cur.round && cur.round === l.round;
-    latest.set(l.item, sameRound ? counts(cur, l, (y) => y.result === 'finding') : l);
-  };
-  /** the latest outcome of each item, and the items of the last run that got to the end */
   async function outcomes(dealId: string, all?: CheckLine[]) {
-    const latest = new Map<string, CheckLine>(); let done: string[] | undefined; let known: string[] | undefined; let full: (FullCheck & { at: string; round?: string }) | undefined;
-    const rows = all ?? await lines(dealId);
-    let fullPc: string | undefined;
-    for (const l of rows) {
-      if (l.full) {
-        const kept = full && l.full.round && full.round === l.full.round && (fullPc ?? '') <= (l.pc ?? '');
-        if (!kept) { full = { ...l.full, at: l.full.done ?? l.at }; fullPc = l.pc; }
-      } else if (l.done) { done = l.done.items; known = l.done.docs ?? known; } else keep(latest, l);
-    }
-    return { latest, done, known, full };
+    return reduceOutcomes(all ?? await lines(dealId));
   }
   const gapsOf = (latest: Map<string, CheckLine>, done: string[] | undefined) => (done ?? [...latest.keys()]).map((id) => latest.get(id)).filter((l): l is CheckLine => l?.result === 'gap').map((l) => ({ title: l.text ?? '' }));
   /**
