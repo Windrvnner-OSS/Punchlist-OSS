@@ -1,9 +1,13 @@
 import path from 'node:path';
 import { processTimeout } from '../deadlines';
-import { at, type Ast, isAst, items, name, type Syntax } from './testChildOwnershipSyntax';
+import { at, type Ast, isAst, items, name, type Syntax, unwrap } from './testChildOwnershipSyntax';
 
 export const base = (specifier: string) => specifier.replace(/^node:/, '');
-export const literals = (node?: Ast) => node?.type === 'Literal' ? name(node) : undefined;
+export function literals(node?: Ast) {
+  const value = unwrap(node);
+  return value?.type === 'Literal' ? name(value) : undefined;
+}
+
 
 export const loaderTargets = new Set(['require', 'module#require', 'createRequire loader', 'process#getBuiltinModule']);
 
@@ -19,7 +23,7 @@ function memberTarget(syntax: Syntax, node: Ast, seen: Set<Ast>) {
   const object = target(syntax, at(node, 'object'), seen);
   const key = at(node, 'property');
   const property = node.computed ? literals(key) : name(key);
-  if (object === 'globalThis' && (property === 'process' || property === 'require')) return property;
+  if (object === 'globalThis' && property === 'process') return property;
   return object && property && `${object}#${property}`;
 }
 
@@ -33,6 +37,7 @@ function callTarget(syntax: Syntax, node: Ast, seen: Set<Ast>) {
 }
 
 export function target(syntax: Syntax, node?: Ast, seen = new Set<Ast>()): string | undefined {
+  node = unwrap(node);
   if (!node || seen.has(node)) return undefined;
   seen.add(node);
   switch (node.type) {
@@ -43,10 +48,6 @@ export function target(syntax: Syntax, node?: Ast, seen = new Set<Ast>()): strin
       const module = literals(at(node, 'source'));
       return module && base(module);
     }
-    case 'AwaitExpression': return target(syntax, at(node, 'argument'), seen);
-    case 'TSAsExpression':
-    case 'TSNonNullExpression':
-    case 'ChainExpression': return target(syntax, at(node, 'expression'), seen);
     default: return undefined;
   }
 }
@@ -56,6 +57,7 @@ function positiveInteger(value: unknown) {
 }
 
 function constant(syntax: Syntax, node?: Ast, seen = new Set<Ast>()): Ast | undefined {
+  node = unwrap(node);
   if (!node || seen.has(node)) return undefined;
   seen.add(node);
   if (node.type !== 'Identifier') return node;
@@ -64,7 +66,7 @@ function constant(syntax: Syntax, node?: Ast, seen = new Set<Ast>()): Ast | unde
 }
 
 export function boundedSyncCall(syntax: Syntax, call: Ast) {
-  const options = items(call, 'arguments')[2];
+  const options = unwrap(items(call, 'arguments')[2]);
   if (options?.type !== 'ObjectExpression') return false;
   const properties = items(options, 'properties');
   // Reject spreads and computed keys: either could overwrite a proven timeout.
@@ -91,7 +93,7 @@ function pathCall(syntax: Syntax, node: Ast, seen: Set<Ast>) {
 
 function relativeUrl(syntax: Syntax, node: Ast) {
   if (target(syntax, at(node, 'callee')) !== 'URL') return false;
-  const [relative, origin] = items(node, 'arguments');
+  const [relative, origin] = items(node, 'arguments').map(unwrap);
   const prefix = relative?.type === 'TemplateLiteral'
     ? (items(relative, 'quasis')[0]?.value as { cooked?: string } | undefined)?.cooked
     : literals(relative);
@@ -100,6 +102,7 @@ function relativeUrl(syntax: Syntax, node: Ast) {
 }
 
 export function pathOnly(syntax: Syntax, node?: Ast, seen = new Set<Ast>()): boolean {
+  node = unwrap(node);
   if (!node || seen.has(node)) return false;
   seen.add(node);
   switch (node.type) {

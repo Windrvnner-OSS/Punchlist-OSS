@@ -1,7 +1,7 @@
 // @vitest-environment node
 import fs from 'node:fs';
 import path from 'node:path';
-import { expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { processTimeout } from '../deadlines';
 import { processDeadlines } from '../setup/processDeadlines';
 import { scanChildOwnership } from './testChildOwnershipScan';
@@ -36,6 +36,71 @@ it.each([
   "process.kill(23, 'SIGKILL');",
 ])('rejects an unmanaged launch bypass %s', (fixture) => {
   expect(scanChildOwnership('tests/new.test.ts', fixture)).not.toEqual([]);
+});
+
+const wrapperForms = [
+  ['ParenthesizedExpression', (value: string) => `(${value})`],
+  ['TSAsExpression', (value: string) => `(${value} as any)`],
+  ['TSSatisfiesExpression', (value: string) => `(${value} satisfies any)`],
+  ['TSTypeAssertion', (value: string) => `(<any>${value})`],
+  ['TSNonNullExpression', (value: string) => `${value}!`],
+  ['TSInstantiationExpression', (value: string) => `(${value}<any>)`],
+  ['SequenceExpression', (value: string) => `(0, ${value})`],
+  ['AwaitExpression', (value: string) => `(await ${value})`],
+] as const;
+
+describe.each(wrapperForms)('%s ownership resolution', (_kind, wrap) => {
+  it.each([
+    ['callee', `${wrap('process.getBuiltinModule')}('child_process')`, 'process#getBuiltinModule'],
+    ['receiver', `${wrap('process')}.getBuiltinModule('child_process')`, 'process#getBuiltinModule'],
+    ['argument', `require(${wrap("'child_process'")})`, 'require'],
+    ['alias initializer', `const load = ${wrap('process.getBuiltinModule')}; load('child_process')`,
+      'process#getBuiltinModule'],
+  ])('resolves the wrapped %s', (_position, source, loader) => {
+    const problem = loader === 'require' ? 'require: <unbound>' : 'forbidden process#getBuiltinModule: child_process';
+    expect(scanChildOwnership('tests/new.test.ts', source)).toContain(problem);
+  });
+});
+
+it.each([
+  ["(process?.getBuiltinModule)('child_process')", 'forbidden process#getBuiltinModule: child_process'],
+  ["(globalThis?.process).getBuiltinModule('child_process')", 'forbidden process#getBuiltinModule: child_process'],
+  ["require(path?.resolve('./helper.cjs'))", "non-literal require: <unbound>: path?.resolve('./helper.cjs')"],
+  ["const load = process?.getBuiltinModule; load('child_process')",
+    'forbidden process#getBuiltinModule: child_process'],
+  ["(process as any).getBuiltinModule('node:child_process').execSync('x')",
+    'forbidden process#getBuiltinModule: node:child_process'],
+  ["(process).getBuiltinModule('child_process').spawn('x')", 'forbidden process#getBuiltinModule: child_process'],
+  ["const l = (process as any).getBuiltinModule; l('child_process').spawn('x')",
+    'forbidden process#getBuiltinModule: child_process'],
+  ["(process as any).kill(23, 'SIGKILL')", "PID signal: (process as any).kill(23, 'SIGKILL')"],
+])('reports the ownership violation in %s', (source, problem) => {
+  expect(scanChildOwnership('tests/new.test.ts', source)).toContain(problem);
+});
+
+it.each([
+  "process.binding('fs')",
+  "const proc = process; const { mainModule } = proc; void mainModule",
+  "process.mainModule",
+  "import Module from 'node:module'; Module._load('fs')",
+  "import { Module as NodeModule } from 'node:module'; NodeModule.prototype.require",
+  "import * as nodeModule from 'node:module'; nodeModule.Module._load('fs')",
+  "globalThis.require('fs')",
+])('rejects the restricted access or load in %s', (source) => {
+  expect(scanChildOwnership('tests/new.test.ts', source)).toEqual(expect.arrayContaining([
+    expect.stringContaining('forbidden reference:'),
+  ]));
+});
+
+it('bans cross-spawn', () => {
+  expect(scanChildOwnership('tests/new.test.ts', "import spawn from 'cross-spawn'")).toContain(
+    'banned module: cross-spawn',
+  );
+});
+
+it('rejects an unproven module name inside a fixture script', () => {
+  const source = `eval("require('child_' + 'process')")`;
+  expect(scanChildOwnership('tests/new.test.ts', source)).toContain('unproven require: <unbound>');
 });
 
 it.each([
@@ -133,6 +198,7 @@ it.each([
   "import { Worker } from 'node:worker_threads'; new Worker('worker');",
   "const harmless = 'node:child_process'; expect(harmless).toBeTruthy();",
   "const load = require; const fs = load('node:fs');",
+  "const load = (0, (require satisfies any)); const fs = load(('node:fs' as const));",
   "const load = createRequire(import.meta.url); const helper = load('./helper.cjs');",
 ])('does not confuse permitted code with a launch bypass %s', (fixture) => {
   expect(scanChildOwnership('tests/allowed.test.ts', fixture)).toEqual([]);

@@ -1,14 +1,21 @@
 import { isBuiltin } from 'node:module';
 import { allowsChildConstruct } from './testChildOwnershipExceptions';
 import { base, boundedSyncCall, literals, loaderTargets, pathOnly, target } from './testChildOwnershipBindings';
-import { type Ast, at, items, name, Syntax } from './testChildOwnershipSyntax';
+import { type Ast, at, items, name, Syntax, unwrap, wrappedValue } from './testChildOwnershipSyntax';
 
 const syncCall = /^child_process#(?:execFileSync|spawnSync)$/;
 const rawCall = /^child_process#(?:exec|execFile|spawn|fork)$/;
-const banned = /^(?:execa|tinyexec)(?:\/|$)/;
+const banned = /^(?:cross-spawn|execa|tinyexec)(?:\/|$)/;
 const officeModule = /(?:^|\/)officeProcess(?:\.[cm]?[jt]s)?$/;
 const ladderModule = /(?:^|\/)processChildLadder$/;
 const workSeam = /^withProcessWork(?:Clock|Limit)ForTest$/;
+const restrictedMembers = new Set([
+  'process#binding', 'process#mainModule', 'globalThis#require',
+  'module#_load', 'module#prototype#require', 'module#Module#_load', 'module#Module#prototype#require',
+]);
+const referenceNodes = new Set(['Identifier', 'MemberExpression', 'CallExpression', 'ImportExpression']);
+const fixtureOperation =
+  /\b(?:require|import|export|createRequire|getBuiltinModule|binding|mainModule|_load|killTree|kill)\b/;
 const moduleNodes = ['ImportDeclaration', 'ExportNamedDeclaration', 'ExportAllDeclaration'];
 
 function bindings(node: Ast) {
@@ -146,29 +153,42 @@ class Scanner {
     this.claim('bound access', `${enclosingBinding(this.syntax, node)}: ${this.syntax.text(node)}`);
   }
 
-  /** A known loader must be the direct callee, where its specifier is checked. */
-  private loaderReference(node: Ast) {
+  private inspectReference(node: Ast) {
     const parent = this.syntax.parents.get(node);
-    if (parent?.type === 'CallExpression' && at(parent, 'callee') === node) return;
-    // The resolver follows simple local aliases, so check the alias where it is used.
-    if (parent?.type === 'VariableDeclarator' && at(parent, 'id')?.type === 'Identifier') return;
     if (parent?.type === 'MemberExpression' && !parent.computed && at(parent, 'property') === node) return;
-    if (parent && at(parent, 'expression') === node &&
-        ['ChainExpression', 'TSAsExpression', 'TSNonNullExpression'].includes(parent.type)) return;
+    if (parent && wrappedValue(parent) === node) return;
     const resolved = target(this.syntax, node);
-    if (resolved && loaderTargets.has(resolved)) {
-      this.found.push(`unproven loader reference: ${this.syntax.text(node)}`);
+    if (!resolved) return;
+    if (restrictedMembers.has(resolved)) {
+      this.found.push(`forbidden reference: ${this.syntax.text(node)}`);
+    } else if (loaderTargets.has(resolved)) {
+      this.loaderReference(node, parent);
     }
   }
 
+  /** A known loader must be the direct callee, where its specifier is checked. */
+  private loaderReference(node: Ast, parent?: Ast) {
+    if (parent?.type === 'CallExpression' && at(parent, 'callee') === node) return;
+    // The resolver follows simple local aliases, so check the alias where it is used.
+    if (parent?.type === 'VariableDeclarator' && at(parent, 'id')?.type === 'Identifier') return;
+    this.found.push(`unproven loader reference: ${this.syntax.text(node)}`);
+  }
+
   private inspect(node: Ast) {
-    if (['Identifier', 'MemberExpression', 'CallExpression', 'ChainExpression', 'TSAsExpression',
-      'TSNonNullExpression'].includes(node.type)) this.loaderReference(node);
+    if (referenceNodes.has(node.type) || wrappedValue(node)) this.inspectReference(node);
     switch (node.type) {
-      case 'ImportExpression': this.loaded(node, 'import', at(node, 'source')); break;
-      case 'TSImportType': this.loaded(node, 'type import', at(node, 'source')); break;
-      case 'CallExpression': this.call(node); break;
-      case 'MemberExpression': this.namespaceAccess(node); break;
+      case 'ImportExpression':
+        this.loaded(node, 'import', at(node, 'source'));
+        break;
+      case 'TSImportType':
+        this.loaded(node, 'type import', at(node, 'source'));
+        break;
+      case 'CallExpression':
+        this.call(node);
+        break;
+      case 'MemberExpression':
+        this.namespaceAccess(node);
+        break;
       case 'TSImportEqualsDeclaration': {
         const expression = at(at(node, 'moduleReference'), 'expression');
         if (expression) this.loaded(node, 'require', expression);
@@ -187,6 +207,7 @@ class Scanner {
 }
 
 function isKillTree(callee: Ast, called: string) {
+  callee = unwrap(callee)!;
   return name(callee) === 'killTree' || name(at(callee, 'property')) === 'killTree' ||
     called.endsWith('#killTree') && officeModule.test(called.slice(0, -9));
 }
@@ -216,7 +237,7 @@ export function scanChildOwnership(file: string, source: string): string[] {
   for (const node of syntax.nodes) {
     const text = fixtureText(node);
     // Only inspect strings that can contain executable loader, launch or PID signal syntax.
-    if (!text || !/\b(?:require|import|export|createRequire|getBuiltinModule|killTree|kill)\b/.test(text)) continue;
+    if (!text || !fixtureOperation.test(text)) continue;
     // A standalone name has no script operation to inspect.
     if (text === source || /^\w+$/.test(text.trim())) continue;
     const fixture = fixtureBinding(syntax, node) ?? '<unbound>';

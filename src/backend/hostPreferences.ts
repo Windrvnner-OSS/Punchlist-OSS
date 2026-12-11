@@ -1,9 +1,10 @@
-import { diskFull } from './repositoryFailures';
+/** The host owns these local values. A refused read leaves the file untouched on a later write. */
 import { fail, failedWith, ok, type Result } from '../domain/result';
 import type { LocalStore } from '../ports';
 import type { Folder } from './logRepository';
 import { preferenceFiles } from './preferenceFiles';
 import { noted } from '../ports/errorNotes';
+import { diskFull } from './repositoryFailures';
 
 function saveRefusal(error: unknown) {
   if ((error as NodeJS.ErrnoException).code === 'ENOSPC') {
@@ -12,7 +13,6 @@ function saveRefusal(error: unknown) {
   return failedWith('The local app data could not be saved', error);
 }
 
-/** The host owns these local values. A refused read leaves the file untouched on a later write. */
 export function hostPreferences(folder: Folder, warn: (message: string) => void, freshHeartbeat = false): LocalStore {
   const { load, save } = preferenceFiles(folder, warn, freshHeartbeat);
   const watchers = new Set<(key: string) => void>();

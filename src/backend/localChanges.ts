@@ -1,4 +1,3 @@
-import { diskFull } from './repositoryFailures';
 /** Record-file recovery: an uncertain append proves ownership, never permission to replay. */
 import { appendAll } from '../domain/appendAll';
 import { sha256 } from '../domain/sha256';
@@ -7,6 +6,7 @@ import { failedAs, failedWith, fail, ok, type Result } from '../domain/result';
 import { compareHint, forgetCompared, noteCompared, noteComparedIf, shareOwn, TORN_MARK, wholeLines } from './ownFile';
 import { expected } from '../domain/errors';
 import { noted } from '../ports/errorNotes';
+import { diskFull } from './repositoryFailures';
 
 interface Attempt {
   readonly file: string;

@@ -1,5 +1,5 @@
 // Reuse the in-process parser entry point used by scripts/function-spans.mjs.
-import { parseSync } from 'vite';
+import { type ESTree, parseSync } from 'vite';
 
 export type Ast = { type: string; start: number; end: number; [field: string]: unknown };
 export const isAst = (value: unknown): value is Ast =>
@@ -12,6 +12,30 @@ export const items = (node: Ast | undefined, key: string): Ast[] => {
   const value = node?.[key];
   return Array.isArray(value) ? value.filter(isAst) : [];
 };
+// Keep the expression-field wrappers exhaustive against the parser's Expression union.
+type ExpressionWrapper = Extract<ESTree.Expression, { expression: ESTree.Node }>['type'];
+const expressionWrappers: Record<ExpressionWrapper, true> = {
+  ChainExpression: true,
+  ParenthesizedExpression: true,
+  TSAsExpression: true,
+  TSInstantiationExpression: true,
+  TSNonNullExpression: true,
+  TSSatisfiesExpression: true,
+  TSTypeAssertion: true,
+};
+
+export function wrappedValue(node: Ast): Ast | undefined {
+  if (Object.hasOwn(expressionWrappers, node.type)) return at(node, 'expression');
+  if (node.type === 'AwaitExpression') return at(node, 'argument');
+  if (node.type === 'SequenceExpression') return items(node, 'expressions').at(-1);
+}
+
+export function unwrap(node?: Ast): Ast | undefined {
+  if (!node) return undefined;
+  const value = wrappedValue(node);
+  return value ? unwrap(value) : node;
+}
+
 export const name = (node?: Ast): string | undefined =>
   typeof node?.name === 'string' ? node.name : typeof node?.value === 'string' ? node.value : undefined;
 type Binding = { value?: Ast; known?: string; member?: string; constant?: boolean };
@@ -49,7 +73,11 @@ export class Syntax {
     if (scopeKinds.has(node.type)) this.scopes.set(node, new Map());
     for (const value of Object.values(node)) {
       if (isAst(value)) this.collect(value, node);
-      if (Array.isArray(value)) for (const item of value) if (isAst(item)) this.collect(item, node);
+      if (Array.isArray(value)) {
+        for (const item of value) {
+          if (isAst(item)) this.collect(item, node);
+        }
+      }
     }
   }
 
