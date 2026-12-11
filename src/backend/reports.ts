@@ -1,3 +1,4 @@
+import { unreachable } from './aiFailure';
 /**
  * Third-party reports: every issue an outside advisor raises in a report in the data room is a finding
  * (docs/decisions.md, Findings). An independent or technical engineer, an environmental, legal, insurance,
@@ -32,11 +33,11 @@ import type { DocRecord } from './documents';
 import { list as listOf, readJson, word } from './lenient';
 import { unknownValuesReason } from './recordIds';
 import { read } from './reportRead';
-import { withFewerChanges, type ChangeShare } from './limits';
+import { isCutOff, isTooLong, withFewerChanges, type ChangeShare } from './limits';
 import { noted } from '../ports/errorNotes';
 import {
   type ReportKit, type ReportLine, type ReadLine,
-  isCut, isTooLong, isUnreachable, yes,
+  yes,
 } from './reportTypes';
 
 export type { ReportKit, ReportLine, Known, Issue } from './reportTypes';
@@ -132,7 +133,8 @@ async function sort(k: ReportKit, todo: DocRecord[]) {
     try {
       reply = await k.ask(input, SORT_KEYS);
     } catch (e) {
-      if (isCut(e)) continue;                  // a list to choose from cut off is no answer (decisions: Cut-off output)
+      // A list to choose from cut off is no answer (decisions: Cut-off output).
+      if (isCutOff(e)) continue;
       throw e;
     }
     if (!reply || (!('reports' in reply) && !('unsure' in reply))) continue;
@@ -162,7 +164,7 @@ async function lookOnce(k: ReportKit, rec: DocRecord, share: ChangeShare): Promi
   const input = { kind: 'reportLook', model: k.models.fast, system: k.system, files: s.files,
     preparation: s.preparation, prompt };
   const reply = await k.ask(input, ['report']).catch((e) => {
-    if (isCut(e)) return null;
+    if (isCutOff(e)) return null;
     throw e;
   });
   if (!reply || !('report' in reply)) return null;
@@ -290,7 +292,7 @@ async function readAll(k: ReportKit, count: Count) {
       if (!(await readOne(k, rec, count))) continue;
       for (const f of failed.splice(0)) await k.say({ tried: { doc: f.doc, step: 'read' } });
     } catch (e) {
-      if (isUnreachable(e)) throw e;
+      if (unreachable(e)) throw e;
       failed.push({ doc: rec.docId, e });
     }
   }

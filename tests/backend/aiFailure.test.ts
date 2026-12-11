@@ -16,6 +16,21 @@ it('keeps what the service said beside an unreachable failure and a failed one',
   });
 });
 
+it.each([
+  { fields: { code: 'unreachable', reason: 'quota' }, structured: true },
+  { fields: { code: 'unreachable', signedOut: true }, structured: false },
+  { fields: { code: 'spent' }, structured: false },
+])('preserves nested provider text in the display message for $fields', ({ fields, structured }) => {
+  const diagnostic = new Error('HTTP 429: provider diagnostic.');
+  const error = namedFailure(Object.assign(new Error('Request failed', { cause: diagnostic }), fields), 'm-1');
+  const result = failure(error, 'Failed');
+  const message = 'claude (m-1): Request failed: HTTP 429: provider diagnostic.';
+  expect(result).toMatchObject({ error: { message } });
+  if (structured) {
+    expect(result).toMatchObject({ error: { cause: message } });
+  }
+});
+
 it('names the provider and model id beside what the service said', () => {
   const error = namedFailure(new Error('HTTP 400: bad request'), 'claude-haiku-5-5');
   expect(failure(error, 'The draft failed')).toMatchObject({
@@ -173,6 +188,11 @@ it('retains the exact spend-cap message and model through a failed read rebuilt 
   const original = Object.freeze(Object.assign(new Error(message), { code: 'unreachable', reason: 'quota' }));
   const result = failure(namedFailure(original, 'fast-model'), 'No reply');
   const diagnostic = `claude (fast-model): The model call failed: ${message}`;
-  expect(result).toEqual({ ok: false, error: { kind: 'unreachable', reason: 'quota', message: diagnostic } });
-  expect(() => resultValue(result)).toThrow(expect.objectContaining({ message: diagnostic, reason: 'quota' }));
+  expect(result).toEqual({
+    ok: false,
+    error: { kind: 'unreachable', reason: 'quota', message: diagnostic, cause: diagnostic },
+  });
+  expect(() => resultValue(result)).toThrow(expect.objectContaining({
+    message: diagnostic, cause: diagnostic, reason: 'quota',
+  }));
 });

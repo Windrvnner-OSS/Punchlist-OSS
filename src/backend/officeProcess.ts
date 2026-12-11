@@ -6,6 +6,7 @@ import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { isKind } from '../domain/errors';
 import { ownedCommand } from './ownedCommand';
 import { makeStagingFolder } from './temporaryFile.mjs';
 import { noted } from '../ports/errorNotes';
@@ -37,7 +38,7 @@ function killTree(pid: number): Promise<Error | null> {
   try {
     process.kill(-pid, 'SIGKILL');
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== 'ESRCH') return Promise.resolve(error as Error);
+    if (!isKind(error, 'ESRCH')) return Promise.resolve(error as Error);
   }
   return Promise.resolve(null);
 }

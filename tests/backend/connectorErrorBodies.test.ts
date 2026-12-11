@@ -1,6 +1,7 @@
 // @vitest-environment node
 // A service's refusal is kept whole: a body that is not JSON (a proxy's page) is not cut short or replaced by the
 // status text (Decision: No error is thrown away).
+import { FAST_QUESTION as question } from './connectorAgentKit';
 import { describe, expect, it } from 'vitest';
 import { northService } from '../../src/backend/north';
 import { openAiService } from '../../src/backend/openai';
@@ -8,7 +9,6 @@ import { tokenHolder } from '../../src/backend/signInToken';
 import { errorText } from '../../src/domain/result';
 
 const MODELS = { fast: 'small-model', standard: 'mid-model', thorough: 'large-model' };
-const question = { model: 'fast', prompt: 'q' } as const;
 const page = `${'<p>The gateway refused this request because of its policy.</p>'.repeat(8)}<p>END OF THE PAGE</p>`;
 const refusing = (async () => new Response(page, { status: 400, statusText: 'Bad Request' })) as typeof fetch;
 

@@ -1,5 +1,5 @@
 import { keyFailureMessage } from '../domain/keyFailure';
-import { withoutSecrets } from '../domain/errors';
+import { isKind, withoutSecrets } from '../domain/errors';
 import { errorText, fail, ok, type Result } from '../domain/result';
 import { quotaFailure } from './aiFailure';
 import type { SignInToken } from './signInToken';
@@ -36,7 +36,7 @@ async function checkedKey(key: string, probe?: KeyProbe, waitMs = 20_000): Promi
     return { result: refused ? 'refused' : 'ok' };
   } catch (error) {
     if (refused || (error as { refusedKey?: boolean } | null)?.refusedKey) return { result: 'refused', error };
-    return { result: (error as { code?: string } | null)?.code === 'unreachable' ? 'unreachable' : 'unchecked', error };
+    return { result: isKind(error, 'unreachable') ? 'unreachable' : 'unchecked', error };
   } finally {
     clearTimeout(timer);
   }
