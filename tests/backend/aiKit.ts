@@ -311,6 +311,15 @@ export async function deal(repo: Repository, id = 'd1', name = 'Project Prosewar
   }));
 }
 
+export { finding } from './findingFixture';
+
+export const lockUpFindingTitle = 'Lock-up ratio differs from the term sheet';
+
+export const spendCapMessage = 'Spend limit reached. Resets at 00:00 UTC.';
+
+export const spendCap = (status?: number) =>
+  Object.assign(new Error(spendCapMessage), { code: 'unreachable', reason: 'quota', status });
+
 export function searchRoomFiller(count: number): DocRecord[] {
   const searchTerms = /permit|expiry|ELT|equipment|lease|transfer|export|license|terms|PPA|power|purchase/i;
   return roomPaths.filter((path) => !searchTerms.test(path)).slice(0, count)

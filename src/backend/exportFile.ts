@@ -1,12 +1,12 @@
 import { constants } from 'node:fs';
 import { access, lstat, stat } from 'node:fs/promises';
 import { dirname, isAbsolute } from 'node:path';
+import { isKind } from '../domain/errors';
 import { fail, failedWith, invalid, notFound, ok } from '../domain/result';
 import type { FileSystem } from '../ports';
 import { retryWhenBusy } from './nodeFolder';
 import { placeWithoutReplacing, replaceFile } from './temporaryFile.mjs';
 
-const code = (error: unknown) => (error as NodeJS.ErrnoException).code;
 const exists = () => fail({ kind: 'conflict', message: 'The destination file already exists' });
 const missing = () => fail(notFound('The destination folder does not exist'));
 
@@ -20,12 +20,12 @@ export const checkExportPath: NonNullable<FileSystem['checkPath']> = async (path
     if (!(parent.mode & 0o222)) return fail(invalid('The destination folder is read-only'));
     await access(folder, constants.W_OK);
     const target = await lstat(path).catch((error: unknown) => {
-      if (code(error) !== 'ENOENT') throw error;
+      if (!isKind(error, 'ENOENT')) throw error;
       return undefined;
     });
     return target ? exists() : ok(undefined);
   } catch (error) {
-    if (code(error) === 'ENOENT' || code(error) === 'ENOTDIR') return missing();
+    if (isKind(error, 'ENOENT', 'ENOTDIR')) return missing();
     return failedWith('The destination cannot be written', error);
   }
 };
@@ -39,8 +39,8 @@ export const writeFileAtPath: NonNullable<FileSystem['writePath']> = async (path
     replaceFile(path, bytes, { place: placeWithoutReplacing, attempt: (step) => retryWhenBusy(step) });
     return ok({ path });
   } catch (error) {
-    if (code(error) === 'ENOENT' || code(error) === 'ENOTDIR') return missing();
-    if (code(error) === 'EEXIST') return exists();
+    if (isKind(error, 'ENOENT', 'ENOTDIR')) return missing();
+    if (isKind(error, 'EEXIST')) return exists();
     return failedWith('The file could not be written', error);
   }
 };

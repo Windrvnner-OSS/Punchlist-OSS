@@ -57,7 +57,7 @@ export const ListQuestions = defineAction({
 
 export const GetQuestion = defineAction({
   name: 'GetQuestion',
-  description: "Read one of a deal's questions by its number or its id",
+  description: "Read one of a deal's questions by its number or its id, with its current and earlier drafts",
   confirms: false,
   input: z.object({ deal: dealField, question: z.string().min(1).describe("A question's id or its number") }),
   async run(store, input) {

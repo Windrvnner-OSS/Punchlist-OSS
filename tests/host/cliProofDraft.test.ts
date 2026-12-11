@@ -7,7 +7,7 @@ import { afterAll, beforeAll, expect, test, vi } from 'vitest';
 import { runDraftAll } from '../../src/app/actions/draftAll';
 import { ImportQuestions } from '../../src/app/commands/importQuestions';
 import { prepareImport, suggestMapping } from '../../src/domain/importExport';
-import { resultValue } from '../../src/domain/result';
+import { ok, resultValue } from '../../src/domain/result';
 import { installErrorNotes } from '../../src/ports/errorNotes';
 import { recoveryApp, recoveryDeal } from '../app/recoveryKit';
 import { waitedTestTimeout } from '../deadlines';
@@ -19,6 +19,14 @@ import { buildProofProgram, profile, stopHostsUnder } from '../cli/proof/program
 import { approved, done, startTeam, writeDataRoom, type Pc } from '../cli/proof/team';
 import { qaWorkbook } from '../cli/proof/workbook';
 import { processTimeout } from './hostLifecycleHarness';
+
+import { describeCatalog } from '../../src/app/catalog';
+import { RequestDraft } from '../../src/app/commands/drafts';
+import { createCatalogSession } from '../../src/app/dispatchCatalog';
+import { TYPED_NAMES } from '../../src/app/typedNames';
+import { POSITIONALS } from '../../src/cli/positionals';
+import { dealWithQuestion, make } from '../app/draftsFixture';
+import { setup } from '../cli/runnerHarness';
 
 const office = test.skipIf(!hasHostOffice);
 let program: { dir: string; file: string };
@@ -67,6 +75,40 @@ office('questions are drafted, used and discarded, then Draft All answers the re
   // once nothing is running, Stop says so as a refusal and not as a crash
   expect((await pc.json('stop', 'drafting', '--deal', '1')).body.error.code).toBe('notFound');
 }, processTimeout * 6);
+
+test('Question shows earlier draft and citations', async () => {
+  const text = 'The agreement requires 1.25x. [^1]';
+  const sources = [{ doc: 'Credit Agreement.pdf', docId: 'doc1', loc: 'p. 14' }];
+  const earlier = { status: 'found' as const, text, sources };
+  const replacement = { status: 'found' as const, text: 'The amended agreement requires 1.40x.', sources: [] };
+  const replies = [earlier, replacement];
+  const { store } = make({ draft: async () => ok(replies.shift()!) });
+  const { dealId, qid } = await dealWithQuestion(store);
+  const catalog = createCatalogSession(store);
+  const cli = setup({ rows: TYPED_NAMES, descriptions: describeCatalog(), positionals: POSITIONALS,
+    reply: catalog.dispatch });
+  const request = async () => {
+    const { opId } = resultValue(await store.dispatch(RequestDraft, { dealId, questionId: qid }));
+    await store.settled(opId);
+  };
+  try {
+    await request();
+    const original = store.get().questions[qid].draft!;
+    await request();
+    const expected = { text: ['The agreement requires 1.25x.', { cite: 1, before: ' ' }],
+      sources, forWording: original.forWording };
+    expect(await cli.go('questions', '1', '--deal', dealId, '--format', 'json'), cli.err.join('')).toBe(0);
+    const { draft } = JSON.parse(cli.out.join('')).data;
+    expect(draft).toMatchObject({ ...replacement, earlier: expected });
+    cli.out.length = 0;
+    expect(await cli.go('questions', qid, '--deal', dealId), cli.err.join('')).toBe(0);
+    expect(JSON.parse(cli.out.join('').split('Earlier draft\n')[1])).toEqual(expected);
+  } finally {
+    catalog.dispose();
+    store.dispose();
+    rmSync(cli.home, { recursive: true, force: true });
+  }
+});
 
 test('Draft All waits for started workers and keeps both unexpected failures in worker order', async () => {
   const app = recoveryApp();

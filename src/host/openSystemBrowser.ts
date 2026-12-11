@@ -1,6 +1,6 @@
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { chained, withoutSecrets } from '../domain/errors';
+import { chained, copiedFields, withoutSecrets } from '../domain/errors';
 import { signInAddressSecrets } from '../domain/signInAddress';
 
 const run = promisify(execFile);
@@ -22,10 +22,8 @@ export async function openSystemBrowser(address: string): Promise<void> {
 
 /** Keep only launcher diagnostics. The raw Error can carry the command, arguments, stdout and stderr. */
 function browserFailure(error: unknown, address: string, url: URL): Error {
-  const secrets = [url.href, ...signInAddressSecrets(address), ...url.searchParams.getAll('token')];
-  const clean = (text: string) => withoutSecrets(
-    text.replaceAll(url.href, '[address]').replaceAll(address, '[address]'), secrets,
-  );
+  const secrets = [...signInAddressSecrets(address), ...url.searchParams.getAll('token')];
+  const clean = (text: string) => withoutSecrets(withoutSecrets(text, [url.href, address], '[address]'), secrets);
   const seen = new WeakMap<object, Error>();
   return safeLauncherCause(error, clean, seen);
 }
@@ -34,11 +32,8 @@ function safeLauncherCause(value: unknown, clean: (text: string) => string, seen
   if (value === null || typeof value !== 'object') return new Error(clean(String(value)));
   const prior = seen.get(value);
   if (prior) return prior;
-  const { cause, code, errno, syscall, provider, model, stderr } = value as NodeJS.ErrnoException & {
-    provider?: string;
-    model?: string;
-    stderr?: unknown;
-  };
+  const { cause, errno, syscall, stderr } = value as NodeJS.ErrnoException & { stderr?: unknown };
+  const fields = { ...copiedFields(value), errno, syscall, stderr };
   const text = clean(launcherMessage(value));
   const copy = value instanceof AggregateError ? new AggregateError([], text) : new Error(text);
   seen.set(value, copy);
@@ -46,14 +41,11 @@ function safeLauncherCause(value: unknown, clean: (text: string) => string, seen
   if (copy instanceof AggregateError && value instanceof AggregateError) {
     copy.errors = value.errors.map((member: unknown) => safeLauncherCause(member, clean, seen));
   }
-  return Object.assign(copy, {
-    ...(typeof code === 'string' ? { code: clean(code) } : typeof code === 'number' ? { code } : {}),
-    ...(typeof errno === 'number' ? { errno } : {}),
-    ...(typeof syscall === 'string' ? { syscall: clean(syscall) } : {}),
-    ...(typeof provider === 'string' ? { provider: clean(provider) } : {}),
-    ...(typeof model === 'string' ? { model: clean(model) } : {}),
-    ...(typeof stderr === 'string' ? { stderr: clean(stderr) } : {}),
-  });
+  for (const [key, field] of Object.entries(fields)) {
+    if (typeof field === 'string') Object.assign(copy, { [key]: clean(field) });
+    else if (typeof field === 'number' || typeof field === 'boolean') Object.assign(copy, { [key]: field });
+  }
+  return copy;
 }
 
 function launcherMessage(value: object): string {

@@ -1,8 +1,8 @@
 import { noted } from '../ports/errorNotes';
 import type { AgentRun } from './agentRun';
-import { chained } from '../domain/errors';
+import { isKind, chained } from '../domain/errors';
 import { estimateTokens } from './agentBudget';
-import { codeOf, type AgentKit } from './agentKit';
+import type { AgentKit } from './agentKit';
 import type { Entry } from './agentLedger';
 import { asData, withDataRule } from './documentData';
 import { readJson } from './lenient';
@@ -45,7 +45,7 @@ async function summarizePart(text: string, limit: number, summarize: Summarize):
     try {
       return await summarize(prompt);
     } catch (error) {
-      if (codeOf(error) !== 'toolong' || text.length < 2) throw error;
+      if (!isKind(error, 'toolong') || text.length < 2) throw error;
       noted(error, 'splitting a summary request');
     }
   }

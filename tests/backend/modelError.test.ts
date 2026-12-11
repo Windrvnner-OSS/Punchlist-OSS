@@ -67,14 +67,14 @@ it.each([
   expect(error).not.toHaveProperty('reason');
 });
 
-it('returns a quota Failure with the complete diagnostic and no duplicate cause', async () => {
+it('returns a quota Failure with the complete diagnostic in its structured cause', async () => {
   const { failure } = await import('../../src/backend/aiFailure');
   const error = Object.assign(new Error('Budget reached.', { cause: new Error('Resets at midnight.') }), {
     provider: 'openai', model: 'fixture-model', code: 'unreachable', reason: 'quota',
   });
+  const diagnostic = 'openai (fixture-model): Budget reached.: Resets at midnight.';
   expect(failure(error, 'Could not check')).toEqual({
     ok: false,
-    error: { kind: 'unreachable', reason: 'quota',
-      message: 'openai (fixture-model): Budget reached.: Resets at midnight.' },
+    error: { kind: 'unreachable', reason: 'quota', message: diagnostic, cause: diagnostic },
   });
 });
