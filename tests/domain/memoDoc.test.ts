@@ -44,6 +44,15 @@ describe('the memo document', () => {
     expect(parse(xml).text).toContain('drafts & <versions>');
   });
 
+  it('keeps literal entity spellings and quotes in memo text', () => {
+    const memo = sampleMemo();
+    const original = `  Québec &amp; <draft> "terms"'  `;
+    memo.summary = [original];
+    const xml = memoDocument(memo, 'AI').xml!;
+    expect(xml).toContain("  Québec &amp;amp; &lt;draft&gt; &quot;terms&quot;'  ");
+    expect(parse(xml).text).toContain(original);
+  });
+
   it('credits the model only in the trailing disclaimer, without naming a vendor', () => {
     const { text } = parse(memoDocument(sampleMemo(), 'Assistant').xml!);
     const disclaimer = 'Disclaimer: the summary, the risk ratings and the write-ups of the key risks in this memo '

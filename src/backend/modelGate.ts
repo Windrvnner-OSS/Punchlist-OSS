@@ -7,7 +7,7 @@
  * own work in its own context, and gives the permit back in `finally`; the gate never starts a caller's work itself.
  */
 import { control } from '../control';
-import { RETRY_AFTER_MAX_MS } from './requestRetry';
+import { busy, RETRY_AFTER_MAX_MS } from './requestRetry';
 import { stopCut } from './stopCut';
 
 /** how long new starts wait after a busy reply that named no wait */
@@ -137,3 +137,8 @@ export const createGate = (o: { max: () => number; now?: () => number }): ModelG
 
 /** the one gate of this PC: the connectors report busy replies to it, and parallel model work waits on it */
 export const modelGate: ModelGate = createGate({ max: () => control.limits.modelAtOnce });
+
+/** A conflict can be retried by its caller without slowing other work. */
+export function reportBusyResponse(status: number, retryAfter: () => number | undefined): void {
+  if (status !== 409 && busy(status)) modelGate.throttled(retryAfter());
+}

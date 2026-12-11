@@ -21,7 +21,8 @@ import {
 import { ImportQuestions, type ImportInput, type ImportPlan } from './commands/importQuestions';
 import { lineOf, suggestMatches, type AcceptedMatch, type Suggestion } from '../domain/qaMatch';
 import { importSourceName, openImportFile, type ImportSource } from './importFile';
-import { ok, fail, failureText, type Result } from '../domain/result';
+import { sameSheetName } from '../domain/sheets';
+import { ok, fail, failureText, rejected, type Result } from '../domain/result';
 
 type Destination = { to: string };
 type SheetExport = { path: string; rows: number; ids: string[]; cutCells: { id: string; column: string }[] };
@@ -75,6 +76,17 @@ export interface ImportTable {
 }
 
 type ImportLocation = { sheet?: string; headerRow?: number };
+
+/** Check only explicit choices, preserving the reader's own failure and the source table unchanged. */
+export function validateImportLocation(read: Result<ImportTable>, requested: ImportLocation): Result<ImportTable> {
+  if (!read.ok) return read;
+  const { sheet, headerRow } = requested;
+  const otherSheet = sheet !== undefined && !sameSheetName(sheet, read.value.sheet);
+  if (otherSheet || (headerRow !== undefined && headerRow !== read.value.headerRow)) {
+    return fail(rejected('The selected worksheet or heading row is not in the file'));
+  }
+  return read;
+}
 
 /** Read (or re-read) a file's bytes with the person's choice of sheet and heading row. */
 export async function readImportBytes(

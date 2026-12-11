@@ -1,6 +1,8 @@
 // @vitest-environment node
 import { describe, it, expect, vi } from 'vitest';
-import { cellsAsShown, citedCellPlace, readCsv, sheetPart, tableFrom } from '../../src/domain/sheets';
+import {
+  cellsAsShown, citedCellPlace, readCsv, sheetPart, spreadsheetDocument, tableFrom,
+} from '../../src/domain/sheets';
 import { processTimeout } from '../deadlines';
 
 vi.setConfig({ testTimeout: processTimeout });
@@ -90,4 +92,12 @@ describe('what the layout model is shown of a sheet', () => {
     expect(preview.rows[299][59]).toBe('H'.repeat(500));
     expect(preview.rows[4999][59]).toBe('r5000c59');
   });
+});
+
+it('escapes a sheet name and cell paragraph without consuming literal entities', () => {
+  const value = `Québec &amp; <draft> "A"'`;
+  const escaped = "Québec &amp;amp; &lt;draft&gt; &quot;A&quot;'";
+  const xml = spreadsheetDocument([{ name: value, rows: [[value]] }]);
+  expect(xml).toContain(`table:name="${escaped}"`);
+  expect(xml).toContain(`<text:p>${escaped}</text:p>`);
 });

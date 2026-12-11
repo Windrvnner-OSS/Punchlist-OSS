@@ -39,7 +39,7 @@ import {
   RETRY_AFTER_MAX_MS, retryAfterMs, retryDelayMs, retryDroppedRequest, retryFirstMs, retrying, shouldRetry,
   unreachableError, unreadBody,
 } from './requestRetry';
-import { modelGate } from './modelGate';
+import { reportBusyResponse } from './modelGate';
 import { cutIfStopped } from './stopped';
 import { retryWaitFor } from './sleep';
 import type { Converter } from './convert';
@@ -218,7 +218,7 @@ export function northService(o: NorthOptions): NorthService {
       });
       if (classified?.code === 'toolong') throw Object.assign(classified, { northCode: e.northCode });
       if (!e.retryable) throw e;
-      if (e.status !== 409 && busy(e.status)) modelGate.throttled(e.retryAfterMs);
+      reportBusyResponse(e.status, () => e.retryAfterMs);
       const error = unreachableError(e.message, e, {
         status: e.status, providerCode: e.northCode, retryAfterMs: e.retryAfterMs,
       });

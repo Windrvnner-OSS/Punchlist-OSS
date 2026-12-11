@@ -1,5 +1,5 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
-import { currentStopSignal } from './signInToken';
+import { currentStopSignal, withHostSignIn, withStopSignal } from './signInToken';
 
 /**
  * Who owns a piece of shared work (#2009). The work belongs to the commands waiting on it: it ends when its last
@@ -100,4 +100,17 @@ export function ownerStop(host: AbortSignal | undefined): AbortSignal | undefine
 const insideWork = new AsyncLocalStorage<true>();
 
 /** Runs shared work, in which no code is a command: nothing in it asks for an owner (`ownerStop`). */
-export const runAsWork = <T,>(work: () => T): T => insideWork.run(true, work);
+const runAsWork = <T,>(work: () => T): T => insideWork.run(true, work);
+
+/**
+ * Runs a shared read that later callers join (a preview read, the issues list attachment, the phrasing run) under the
+ * host's stop and the stop of the callers waiting on it (`owned`, from `WorkOwners`): it ends when the host stops, or
+ * when the last caller waiting on it is stopped. Its sign-in wait is the host's, so a refused or expired token still
+ * waits for its replacement, and a caller leaving while another waits cannot end that wait. Work no caller owns (the
+ * issues list attachment, a file write a stop does not touch) passes no `owned`.
+ */
+export function runSharedWork<T>(host: AbortSignal | undefined, work: () => T, owned?: AbortSignal): T {
+  const stops = [host, owned].filter((stop) => stop !== undefined);
+  const stop = stops.length > 1 ? AbortSignal.any(stops) : stops[0];
+  return runAsWork(() => withStopSignal(stop, () => withHostSignIn(stop, work)));
+}
