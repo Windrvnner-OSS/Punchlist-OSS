@@ -19,8 +19,13 @@ export async function prepareFindingEdit(
   client: CatalogClient, request: CatalogRequest, report: Reporter, command: string, shown: DealLabel | null,
 ): Promise<CatalogRequest | number> {
   if (request.name !== 'EditFinding') return request;
-  const completed = await fillFindingEdit(client, request.input as Record<string, unknown>);
-  if (!completed.ok) return report.inputFailure(command, shown, completed.error);
+  const input = request.input as Record<string, unknown>;
+  const completed = await fillFindingEdit(client, input);
+  if (!completed.ok) {
+    const { dealId, findingId } = input;
+    const scoped = { ...completed.error, dealId, findingId };
+    return report.inputFailure(command, shown, scoped);
+  }
   return { ...request, input: completed.value };
 }
 
