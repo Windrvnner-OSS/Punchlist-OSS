@@ -56,7 +56,9 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   clears the mark on this PC until a later update, which is told apart by its operation ID, never by its time (#1739).
 - `check answers` reports whether an answer addresses the question, with a reason.
 - `use drafts` marks a question Answered, or leaves it Closed. Closing the question never discards its draft.
-- A draft that can't be saved is retried `limits.replyTries` times (default 5) with backoff (`timings.replyRetryFirst`, doubling up to `timings.replyRetryMax`), then shows as failed, with its text kept for **Retry** (#22).
+- A draft that can't be saved is retried `limits.replyTries` times (default 5) with backoff
+  (`timings.replyRetryFirst`, doubling up to `timings.replyRetryMax`), then is marked failed, with its text kept for
+  `retry` (#22).
 - `draft questions` requests a draft. `draft all` drafts only questions with no response. Replacing a response
   with a draft requires approval and supports Undo. An accepted draft records the firm as responder.
 - Decision: A redraft keeps the previous ready draft beside the new one.
@@ -170,14 +172,15 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   title, for findings and checklist items alike; what a person sees on screen is a sanitized message with no ids.
   Leaving ids off the screen is a display choice only: ids stay in all data, CLI output and logs.
 - An open finding that the documents may have overtaken is marked "May be out of date",
-  with its reason and **Update from Documents**.
+  with its reason and `refresh findings` updates it from the documents.
 - The app may update its own AI-written content when documents change, and keeps the earlier text. A person decides
   anything that resolves or closes a record, and anything that changes a person's own edits or reviews.
 - Attaching a document to a finding already marked "May be out of date" for another reason than a response keeps that reason (#327).
 - An update that replaces the finding's words clears Reviewed and keeps the earlier text as its previous version,
   which History returns.
 - New documents, `check`, and a finding chat can trigger a review of prior conclusions.
-- A closed finding that new documents call into question gets a dot and **Reopen**. There is no Keep closed and no bulk action.
+- A closed finding that new documents call into question is marked and can be reopened with `reopen findings`. There
+  is no Keep closed and no bulk action.
 - The first pass (a deal's first check against the checklist) raises a finding on one citation that opens; an item raises at most one finding.
 - A check matches a problem to a finding by its checklist item, never by its title; a reworded item is a new item.
 - Every issue that an outside advisor raises in a report in the data room is a finding, whether or not a checklist item covers it. An information memorandum is not swept for issues, and a note on the limits of the advisor's own work is not an issue.
@@ -324,8 +327,7 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   `limits.chatTurns` is at least 2, so that a run can use a tool and then answer (#1498).
 - The tool loop stops after the same tool call fails twice (#1663).
 - Conversations are kept per person in the shared folder and follow the person between PCs. In the app, each person sees only their own; the files are readable by anyone with access to the folder, and no encryption is planned.
-- Chat replies include their source locations and quotes. While a finding is edited, each citation appears after
-  its sentence as a tag at most 30 characters wide (#636, #1739).
+- Chat replies include their source locations and quotes.
 - Chat is an agent with search, read, folder, and brief tools, and in a deal's own conversation an add-questions
   tool. Its answer may offer one action, which the app checks against the deals and conversation before returning
   it. A deal the answer names must be in the person's own list, by its exact name, which no other deal there has
@@ -504,10 +506,11 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - The app never deletes documents. Drafts group by name across dated sibling folders or by explicit version marks.
   Undated siblings stay independent of dated families. A person can link or unlink drafts and choose the current one
   (#1415, #1807).
+- Decision: Dates in folder and file names are read in code, month first; day first only when the date is valid
+  that way alone (03-04-2026 is March 4; 13-04-2026 is April 13).
 - `GetDocument` and `ListFamilies` return a draft's date and its family's drafts. Chat can compare the files named in the request (#1415).
 - The check agent sees every draft with its file name, folder, and the model's reading of the version and date inside
   it, followed by supporting file dates and properties. The clues are unranked and missing drafts are named (#1807).
-- A document-page error and its **Retry** use the paper text color. **Retry** is always underlined (#439).
 - "Read" means given to the model in a check that came to a result.
 - Built-in synonyms (`lists.synonyms`) and initials learned from file names expand a search. Decision: built-in
   synonyms are on by default; `search.builtInSynonyms` switches them off (#1587).
@@ -556,9 +559,9 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   converter's own unpacking is not capped.
 - The app keeps at most `limits.storedFiles` of its own files per person, a control-file setting (default 500, at
   least 10), in the model service's file store and never touches other files.
-- A file attached in the app shows in the folder Attachments wherever the app names a document's place and in a chat
-  folder read. When a data-room folder segment exactly matches Attachments, the attached folder shows as
-  Attachments (in the app) in that deal (#1678).
+- An attached file's place is named Attachments wherever the app names a document's place and in a chat folder
+  read. When a data-room folder segment is exactly Attachments, the attached folder is named Attachments (in the app)
+  in that deal (#1678).
 - A chat folder read by an internal attachment path uses the deal ID in the path. The bare attachment marker names
   all attached folders in the deals asked about and any data-room folder named with the marker (#1694).
 
@@ -593,6 +596,12 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   alone guards refused change lines (#2071, #784, #756, #424).
 - Conversations commit one sealed save locally, then share the same bytes. Unconfirmed delivery stays Pending.
   A replacement, including a reply completion, names the exact predecessor ID and digest (#2100).
+- Decision: A shared save is sealed with its length, its event IDs (the save ID and the row ordinal) and a SHA-256
+  digest of its payload; a read that does not match is refused (#2100).
+- Decision: A save is Refused only when a failure before publication proves the path or folder cannot take it.
+  Every other failure stays Pending until an exact readback settles it (#2100).
+- Decision: Only the PC that exclusively creates a follow-up's claim may dispatch it; reading a claim grants nothing
+  (#2100).
 - The app carries no compatibility code for builds or data from before its release; the schema version gate stays
   (#1119).
 - A damaged undo journal (each PC's record of its actions, used for Undo and to recover interrupted work) is set aside, and its complete entries are still offered.
@@ -603,7 +612,8 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   the lower one. What the ended round wrote stays in the log; a batch still out in it writes nothing more (#795, #1739).
 - A deal's status names who is working on its check.
 - A check waiting on the model service says so after 2 minutes and resumes by itself; a check waiting on a sign-in says that instead.
-- Attachments are kept in the shared folder under their document's id. A file attached on Home is kept with the person's conversations.
+- Attachments are kept in the shared folder under their document's id. A file attached to an ask that names no deal is
+  kept with the person's conversations.
 - A deal's recovered copy keeps the deal's attached files (#117).
 - A retried message goes with all of its attached files or not at all. The refusal names a file this PC cannot send
   (#671).
@@ -671,7 +681,9 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   steps, and an item the agent has not answered is a gap, never dropped.
 - The first pass checks the documents against the checklist in batches; a run never stops to ask a person. It runs
   the check loop above.
-- Check again runs the fast model on everything, then the standard model to confirm what it flags and a sample of the ok items, and searches again for every open gap, and offers **Check Again in Depth** when more than `limits.deepOfferPercent` (20) percent of the spot check is overturned. It runs the check loop above on every item.
+- Check again runs the fast model on everything, then the standard model to confirm what it flags and a sample of the
+  ok items, and searches again for every open gap, and offers a check in depth when more than
+  `limits.deepOfferPercent` (20) percent of the spot check is overturned. It runs the check loop above on every item.
 - Every check rechecks every open gap: it is searched for again even when the documents have not changed. The standard model's spot-check of the other passes (ok items) is a flat 5 of them (all when fewer),
   set by `limits.samplePercent` (0) and `limits.sampleLeast` (5) in the control file (#1553).
 - A folder found on a PC is taken as the deal's folder without a person only when every recorded document is there
@@ -808,7 +820,9 @@ decisions. Beyond it, these rules apply:
 - A file response that differs from a drafted or quoted one only in spacing is stored as the file has it and keeps its origin and sources; other words make it a person's own, with none (#1215).
 - A spacing-only edit keeps each citation atom with its preceding word. Changed words carry no active citations.
   History and Undo retain the previous pieces and their source mapping (#1215, #288, #2062).
-- A paragraph typed into a finding's detail is trimmed; the model's paragraphs beside it stay as written. A title, name or response typed in the app is trimmed, as are a lookup key, a structural token and the one-line text sent in a prompt (#1215).
+- A paragraph typed into a finding's detail is trimmed; the model's paragraphs beside it stay as written. A title,
+  name or response supplied to a command is trimmed, as are a lookup key, a structural token and the one-line text
+  sent in a prompt (#1215).
 - Keep friction low, with as few controls and steps as possible.
 - A `Co-authored-by` trailer already on `main` does not block work: the attribution check skips those commits by id and refuses every new AI co-author trailer (#877, #1560).
 - Every commit a branch adds is authored and committed by the contributor, the Codex relay identity, or GitHub
@@ -894,6 +908,7 @@ decisions. Beyond it, these rules apply:
 - Public socket hellos allow 4 KiB before the line feed and have five seconds by default (minimum one) to finish.
   Later incoming public frames allow 48 MiB before the line feed, enough for a 32 MiB staged chunk in base64
   plus its envelope. Whole files have no new limit (#1884).
+- Decision: The hello deadline covers only the exchange with the peer; reading the local host key follows it.
 - On Linux, an OS-held abstract socket reserves ownership while the host opens or recovers its private
   filesystem socket. Reserving the abstract name can deny startup but does not prove the host's identity (#1739).
   macOS is unsupported.
