@@ -3,6 +3,7 @@
 import { describe, expect, it } from 'vitest';
 import { CATALOG } from '../fixtures/catalogEntries';
 import { IndexingProgress } from '../../src/app/actions/indexingProgress';
+import { startCommittedIndexing } from '../../src/app/indexStarts';
 import { CreateDeal } from '../../src/app/commands/deals';
 import { mockFirstPass } from '../adapters/mocks';
 import { make } from './dealKit';
@@ -112,5 +113,14 @@ it('counts document read states separately from review progress', async () => {
   });
   expect(await IndexingProgress.run(store, { dealId })).toMatchObject({
     ok: true, value: { indexing: { documents: { read: 1, unreadable: 1, undescribed: 1, notHere: 1 } } },
+  });
+});
+
+it('identifies the deal if a requested folder is no longer committed', async () => {
+  const { store, dealId, folders } = await dealWithFolders();
+  const absent = { ...folders[0], path: 'C:\\Removed folder' };
+  const start = async () => { throw new Error('A missing folder must not be indexed'); };
+  expect(await startCommittedIndexing(store, dealId, [absent], start, () => true)).toMatchObject({
+    ok: false, error: { kind: 'notFound', recordId: dealId },
   });
 });

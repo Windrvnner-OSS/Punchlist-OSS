@@ -20,7 +20,7 @@ describe('file grants', () => {
     expect([...first]).toEqual([1, 2, 3]);
     first.fill(0);
     expect([...new Uint8Array(await file.arrayBuffer())]).toEqual([1, 2, 3]);
-    expect(grants.take(grant).ok).toBe(false);
+    expect(grants.take(grant)).toMatchObject({ ok: false, error: { kind: 'notFound', recordId: grant } });
   });
 
   test('copies chunks in order and grants the complete file only on the last chunk', async () => {

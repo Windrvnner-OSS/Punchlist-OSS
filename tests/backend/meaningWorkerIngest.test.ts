@@ -32,7 +32,7 @@ test.each(['document', 'question'] as const)('%s ingest keeps the missing-model 
         expect(cover).not.toHaveBeenCalled();
       }
       expect(notes).toContainEqual(expect.objectContaining({
-        what: kind === 'document' ? 'indexing a document for search' : 'Record search used keyword ranking',
+        what: kind === 'document' ? 'indexing a document for search (deal/doc)' : 'Record search used keyword ranking',
         text: expect.stringContaining(path.join(modelPath, 'small')),
       }));
     } finally {
@@ -41,3 +41,20 @@ test.each(['document', 'question'] as const)('%s ingest keeps the missing-model 
       await rm(root, { recursive: true, force: true });
     }
   }, processTimeout);
+
+test('a crashed worker rejects its pending document call with the target and original error', async () => {
+  const search = startMeaningWorker({
+    localPath: '.', modelPath: '.', model: 'small', retries: 0,
+  }, () => new Worker(
+    "require('node:worker_threads').parentPort.once('message', () => { throw new Error('worker crashed'); });",
+    { eval: true },
+  ));
+  try {
+    await expect(search.needs('deal-crash', 'doc-crash')).rejects.toMatchObject({
+      message: expect.stringMatching(/deal-crash.*doc-crash/),
+      cause: expect.objectContaining({ message: 'worker crashed' }),
+    });
+  } finally {
+    await search.close();
+  }
+}, processTimeout);

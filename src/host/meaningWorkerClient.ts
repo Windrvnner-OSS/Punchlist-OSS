@@ -49,8 +49,8 @@ function waitsForIngestion(request: MeaningRequest): boolean {
 }
 
 class WorkerStopped extends Error {
-  constructor(message = 'The meaning search worker stopped.') {
-    super(message);
+  constructor(message = 'The meaning search worker stopped.', cause?: unknown) {
+    super(message, { cause });
   }
 }
 
@@ -72,7 +72,7 @@ class WorkerConnection {
       else call.resolve(reply.value);
       this.finish(reply.id, true);
     });
-    worker.on('error', () => this.stop(new WorkerStopped()));
+    worker.on('error', (error) => this.stop(new WorkerStopped(undefined, error)));
     this.exited = new Promise<void>((resolve) => {
       worker.once('exit', () => {
         this.stop(new WorkerStopped());
@@ -143,7 +143,15 @@ class WorkerConnection {
     const id = ++this.nextId;
     return new Promise<T>((resolve, reject) => {
       this.pending.set(id, {
-        waitsForIngestion: waitsForIngestion(request), batchRead, resolve: (value) => resolve(value as T), reject,
+        waitsForIngestion: waitsForIngestion(request), batchRead, resolve: (value) => resolve(value as T),
+        reject(error) {
+          if (!(error instanceof WorkerStopped) || error.cause === undefined || !('dealId' in request)) {
+            reject(error);
+            return;
+          }
+          const scope = 'docId' in request ? `${request.dealId}/${request.docId}` : request.dealId;
+          reject(new WorkerStopped(`${error.message} (${scope})`, error.cause));
+        },
       });
       try {
         this.worker.postMessage({ id, request }, request.kind === 'put' ? [request.port] : []);

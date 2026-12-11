@@ -17,7 +17,7 @@ export async function ingestMeaningFrame(
     if (await search.needs(dealId, docId)) await search.put(dealId, docId, windowBatches(windows));
     return 'indexed';
   } catch (error) {
-    noted(error, 'indexing a document for search');
+    noted(error, `indexing a document for search (${dealId}/${docId})`);
     // Word indexing remains usable. The next pass can retry the missing frame.
     return (error as NodeJS.ErrnoException | null)?.code === 'missingModel' ? 'missingModel' : 'failed';
   }

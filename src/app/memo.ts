@@ -65,7 +65,7 @@ async function generateMemo(store: Store, dealId: string, signal?: AbortSignal):
   if (!got.ok) return got;
   const state = store.get();
   const deal = state.deals[dealId];
-  if (!deal) return fail(notFound('Deal not found'));
+  if (!deal) return fail(notFound('Deal not found', dealId));
   const findings = dealFindings(state, dealId);
   const open = new Set(findings.filter((finding) => finding.status === 'open').map((finding) => finding.id));
   const ratings: Record<string, Rating> = Object.fromEntries(
@@ -152,7 +152,7 @@ async function prepareMemo(
   if (signal?.aborted) return fail(rejected(MEMO_STOPPED));
   if (!store.get().deals[dealId]) {
     pending.delete(dealId);
-    return fail(notFound('Deal not found'));
+    return fail(notFound('Deal not found', dealId));
   }
   const kept = previous ?? { base, bytes: bytes.value, saved };
   pending.set(dealId, kept);
@@ -168,7 +168,7 @@ async function saveMemo(
 ): Promise<Result<MemoOutput>> {
   const { fs, sheets, ai } = store.services;
   if (!fs.checkPath || !fs.writePath || !sheets.document || !ai.memo) {
-    return fail(rejected('The deal memo cannot be made here'));
+    return fail(rejected(`The deal memo cannot be made here (${dealId})`));
   }
   const kept = await untilStopped(prepareMemo(store, dealId, base, signal), signal, memoStopped);
   if (!kept.ok) return kept;
@@ -187,7 +187,7 @@ export async function makeMemo(
 ): Promise<Result<MemoOutput>> {
   if (signal?.aborted) return fail(rejected(MEMO_STOPPED));
   if (pressed.has(dealId)) return fail(rejected(MEMO_RUNNING));
-  if (!store.get().deals[dealId]) return fail(notFound('Deal not found'));
+  if (!store.get().deals[dealId]) return fail(notFound('Deal not found', dealId));
   const base = input.to.replace(/\.(docx|pdf)$/i, '');
   if (base === input.to) return fail(invalid('Give the memo destination a .docx or .pdf extension'));
   pressed.add(dealId);
