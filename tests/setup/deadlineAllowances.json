@@ -415,8 +415,8 @@
     {
       "kind": "test",
       "timeout": 20000,
-      "count": 2,
-      "processReason": "First pass: 1.33 s alone, 6.119 s loaded. Deep check: 1.61 s alone, 6.077 s loaded."
+      "count": 3,
+      "processReason": "Loaded: first pass 6.119 s, deep 6.077 s, spot 3.5 s in a full run and 5.9 s on the CI shard."
     }
   ],
   "tests/backend/check-scale.test.ts": [

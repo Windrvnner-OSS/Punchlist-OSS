@@ -47,7 +47,7 @@ describe('rechecks 100 open gaps of 2,000 items on unchanged documents', { concu
     expect(result.unchecked).toEqual({ items: 0, findings: 0 });
     expect(gapsIn(s.agentCalls.slice(searchedBefore))).toBe(100);
     expect(result.sample).toEqual({ size: 5, overturned: 0 });
-  });
+  }, 20_000);
 
   it('checks all the open gaps again in a deep check', async () => {
     const deepFrom = s.agentCalls.length;
