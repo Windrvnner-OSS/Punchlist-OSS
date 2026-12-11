@@ -17,12 +17,14 @@ export function hostConnectFixturePlugin(outside: boolean): Plugin {
       }
       if (id.endsWith('/src/host/main.ts')) {
         source = normalizeFixtureSource(source);
+        const receive = 'return async ({ id, method, payload, bytes }: CatalogFrame) => {';
         const anchors = [
           'const { value: host, owner }', 'await startOwned(install, async () => {',
           'const setup = hostSetup({ place: host.place, signin });',
-          'const { id, method, payload, bytes } = frame;', 'process.send?.(local,',
+          receive, 'process.send?.(local,',
         ];
-        for (const anchor of anchors) expect(source.split(anchor)).toHaveLength(2);
+        for (const anchor of anchors) expect(source.split(anchor), `Expected one fixture anchor: ${anchor}`)
+          .toHaveLength(2);
         return source.replace(anchors[0], `
           let failSetup = false;
           if (process.env.PUNCHLIST_TEST_RACE) {
@@ -43,11 +45,10 @@ export function hostConnectFixturePlugin(outside: boolean): Plugin {
           if (failSetup) throw new Error('Post-ownership setup failed');
           const setup = hostSetup({ place: host.place, signin });
         `)
-          .replace('const { id, method, payload, bytes } = frame;', `
-            const { id, method, payload, bytes } = frame;
+          .replace(receive, `${receive}
             if (process.env.PUNCHLIST_TEST_DROP && method === 'catalog.dispatch') {
               process.send('request held');
-              return ok(undefined);
+              return;
             }
           `).replace('process.send?.(local,', `process.send?.(
             process.env.PUNCHLIST_TEST_BAD_BOOTSTRAP ? { ...local, version: local.version + 1 } : local,

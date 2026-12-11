@@ -3,8 +3,10 @@ import { waitForStep } from '../deadlines';
 import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { expect, test } from 'vitest';
-import { hostPlace } from '../../src/host/hostPlace';
-import { ok, resultValue } from '../../src/domain/result';
+import { hostEventLog, reportFolderSwitch } from '../../src/host/hostLog';
+import { hostFolderRequests, hostPlace, type FolderReply } from '../../src/host/hostPlace';
+import { fail, ok, rejected, resultValue } from '../../src/domain/result';
+import type { RunningHost } from '../../src/host/lifecycle';
 import { resolveInstall } from '../../src/host/install';
 import { SHARED_FOLDER } from '../../src/host/platform';
 import { withCatalogHost } from './dispatchCatalogFixture';
@@ -73,6 +75,12 @@ test('a replacement folder must already hold Punchlist records', async () => {
   });
 }, processTimeout);
 
+const connected = () => new AbortController().signal;
+
+function reserve(host: RunningHost, folder: string) {
+  return host.accept(async ({ store }) => ok(await store.services.place!.use(folder)));
+}
+
 test('a switch is refused while another command is in flight', async () => {
   await withCatalogHost(async (host, { home }) => {
     const old = host.active()!;
@@ -88,13 +96,13 @@ test('a switch is refused while another command is in flight', async () => {
     try {
       await waitForStep(started.promise, 'the command in flight to start');
       await host.withReply(async () => {
-        const refused = await host.accept(({ store }) => store.services.place!.use(candidate));
-        expect(refused).toEqual({
+        const result = resultValue(await reserve(host, candidate));
+        expect(result).toEqual({
           ok: false,
           error: { kind: 'rejected', message: 'The Punchlist folder can’t change while a command is running.' },
         });
-        return false;
-      });
+        return ok(result);
+      }, connected());
       expect(host.active()).toBe(old);
       expect(old.retired.aborted).toBe(false);
     } finally {
@@ -104,28 +112,29 @@ test('a switch is refused while another command is in flight', async () => {
   });
 }, processTimeout);
 
-test('an admitted switch starts only after the reply is sent and does not drain itself', async () => {
+test('an admitted switch finishes after dispatch unwinds without draining itself', async () => {
   await withCatalogHost(async (host, { home, install, folder }) => {
     const old = host.active()!;
     expect(old.store.services.place).toBeDefined();
     const candidate = teamFolder(home, 'replacement');
-    const acknowledged = gate<void>();
-    const sending = gate<void>();
+    const finishDispatch = gate<void>();
+    const reserved = gate<void>();
     const reply = host.withReply(async () => {
-      expect(await host.accept(({ store }) => store.services.place!.use(candidate))).toEqual(ok(undefined));
-      sending.resolve();
-      await acknowledged.promise;
-      return true;
-    });
+      const result = await reserve(host, candidate);
+      expect(result).toEqual(ok(ok(undefined)));
+      reserved.resolve();
+      await finishDispatch.promise;
+      return result;
+    }, connected());
     try {
-      await waitForStep(Promise.race([sending.promise, reply]), 'reply sending to begin');
+      await waitForStep(Promise.race([reserved.promise, reply]), 'the dispatch to reserve a switch');
       expect(host.active()).toBe(old);
       expect(old.retired.aborted).toBe(false);
       expect(install.places().sharedPath).toBe(folder);
       expect(await host.accept(async () => ok(undefined))).toMatchObject({ ok: false });
     } finally {
-      acknowledged.resolve();
-      await reply;
+      finishDispatch.resolve();
+      expect((await reply).switchResult).toEqual(ok(undefined));
     }
     expect(old.retired.aborted).toBe(true);
     expect(host.active()?.folder).toBe(candidate);
@@ -133,22 +142,34 @@ test('an admitted switch starts only after the reply is sent and does not drain 
   });
 }, processTimeout);
 
-test('an unsent reply cancels the switch and reopens admission', async () => {
+test('a peer abort before finalization cancels the switch and reopens admission', async () => {
   await withCatalogHost(async (host, { home }) => {
     const old = host.active()!;
     expect(old.store.services.place).toBeDefined();
     const candidate = teamFolder(home, 'replacement');
-    await host.withReply(async () => {
-      expect(await host.accept(({ store }) => store.services.place!.use(candidate))).toEqual(ok(undefined));
-      return false;
-    });
+    const peer = new AbortController();
+    const reply: FolderReply<unknown> = await host.withReply(async () => {
+      const result = await reserve(host, candidate);
+      expect(result).toEqual(ok(ok(undefined)));
+      peer.abort();
+      return result;
+    }, peer.signal);
+    expect(reply.switchResult).toBeUndefined();
+    expect(reply.skippedFolder).toBe(candidate);
+    const lines: string[] = [];
+    const at = '2026-01-01T00:00:00Z';
+    const log = hostEventLog({ stderr: (line) => lines.push(line), now: () => at });
+    reportFolderSwitch(log, reply);
+    expect(lines.map((line) => JSON.parse(line))).toEqual([
+      { at, event: 'folderSwitchRequesterLeft', folder: candidate },
+    ]);
     expect(host.active()).toBe(old);
     expect(old.retired.aborted).toBe(false);
     expect(await host.accept(async () => ok(undefined))).toEqual(ok(undefined));
   });
 }, processTimeout);
 
-test('a replacement that fails to start after acknowledgment leaves the saved folder active', async () => {
+test('a replacement that fails to start leaves the saved folder active', async () => {
   await withCatalogHost(async (host, { home, folder, install, backendOptions }) => {
     const old = host.active()!;
     const candidate = teamFolder(home, 'blocked');
@@ -158,10 +179,11 @@ test('a replacement that fails to start after acknowledgment leaves the saved fo
       return compose(target);
     });
     const switched = await host.withReply(async () => {
-      expect(await host.accept(({ store }) => store.services.place!.use(candidate))).toEqual(ok(undefined));
-      return true;
-    });
-    expect(switched).toMatchObject({ ok: false, error: { kind: 'failed' } });
+      const result = await reserve(host, candidate);
+      expect(result).toEqual(ok(ok(undefined)));
+      return result;
+    }, connected());
+    expect(switched.switchResult).toMatchObject({ ok: false, error: { kind: 'failed' } });
     expect(old.retired.aborted).toBe(true);
     expect(host.active()?.folder).toBe(folder);
     expect(install.places().sharedPath).toBe(folder);
@@ -169,21 +191,84 @@ test('a replacement that fails to start after acknowledgment leaves the saved fo
   });
 }, processTimeout);
 
-test('a candidate removed before the reply is sent is not recreated or selected', async () => {
+test('a candidate removed before finalization is not recreated or selected', async () => {
   await withCatalogHost(async (host, { home, folder, install }) => {
     const old = host.active()!;
     const candidate = teamFolder(home, 'removed');
     const switched = await host.withReply(async () => {
-      expect(await host.accept(({ store }) => store.services.place!.use(candidate))).toEqual(ok(undefined));
+      const result = await reserve(host, candidate);
+      expect(result).toEqual(ok(ok(undefined)));
       rmSync(candidate, { recursive: true });
-      return true;
-    });
-    expect(switched).toMatchObject({ ok: false, error: { kind: 'failed' } });
+      return result;
+    }, connected());
+    expect(switched.switchResult).toMatchObject({ ok: false, error: { kind: 'failed' } });
     expect(existsSync(candidate)).toBe(false);
     expect(host.active()).toBe(old);
     expect(install.places().sharedPath).toBe(folder);
   });
 }, processTimeout);
+
+test('a rejected change returns its cause after admission unwinds and releases the reservation', async () => {
+  await withCatalogHost(async (host, { folder }) => {
+    const requests = hostFolderRequests(host.active, async () => {
+      throw new Error('replacement backend refused', { cause: new Error('EIO: records-47') });
+    });
+    const peer = new AbortController();
+    const reply = await requests.withReply(
+      () => requests.accept(async () => {
+        resultValue(await requests.use(folder));
+        return ok(ok({ path: folder }));
+      }),
+      peer.signal,
+    );
+    expect(reply).toMatchObject({
+      switchResult: {
+        ok: false,
+        error: {
+          kind: 'failed',
+          message: 'The Punchlist host request failed: replacement backend refused: EIO: records-47',
+        },
+      },
+    });
+    expect(await requests.accept(async () => ok(undefined))).toEqual(ok(undefined));
+  });
+});
+
+test.each([false, true])('a failed dispatch releases the reservation (admitted: %s)', async (admitted) => {
+  await withCatalogHost(async (host, { folder }) => {
+    const change = async () => {
+      throw new Error('A failed dispatch must not start the switch');
+    };
+    const requests = hostFolderRequests(host.active, change);
+    const failure = fail(rejected('Fixture rejected the reserved switch'));
+    const result = admitted ? ok(failure) : failure;
+    const reply = await requests.withReply(async () => {
+      await requests.accept(async () => {
+        resultValue(await requests.use(folder));
+        return ok(undefined);
+      });
+      return result;
+    }, connected());
+    expect(reply).toEqual({ result });
+    expect(await requests.accept(async () => ok(undefined))).toEqual(ok(undefined));
+  });
+});
+
+test('a runtime that vanishes before finalization gives an unavailable result', async () => {
+  await withCatalogHost(async (host, { folder }) => {
+    let runtime = host.active();
+    const requests = hostFolderRequests(() => runtime, async () => ok(undefined));
+    const reply = await requests.withReply(async () => {
+      const result = await requests.accept(async () => ok(await requests.use(folder)));
+      runtime = null;
+      return result;
+    }, connected());
+    expect(reply.switchResult).toEqual({
+      ok: false,
+      error: { kind: 'rejected', reason: 'unavailable', message: 'The Punchlist folder cannot be changed right now.' },
+    });
+  });
+});
 
 test('folder discovery reports a failed read rather than a settled list', async () => {
   const install = resolveInstall({ appData: '/fixture', env: {} });
