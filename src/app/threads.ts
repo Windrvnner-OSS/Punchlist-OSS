@@ -247,6 +247,12 @@ function conversationSlots(all: Record<string, unknown>, key: string, retain: Pa
   return [];
 }
 
+/** The fields of a saved slot this build does not know, so an update of the message leaves them in place. */
+function unknownFields(slot: unknown): Record<string, unknown> {
+  if (!conversationMap(slot)) return {};
+  return Object.fromEntries(Object.entries(slot).filter(([name]) => !Object.hasOwn(Kept.shape, name)));
+}
+
 function mergeLocalMessages(slots: unknown[], messages: KeptMessage[]): unknown[] {
   const next = [...slots];
   const index = new Map<string, { at: number; state: KeptMessage['state'] }>();
@@ -258,7 +264,7 @@ function mergeLocalMessages(slots: unknown[], messages: KeptMessage[]): unknown[
     const prior = index.get(message.id);
     if (prior?.state === 'done' && message.state !== 'done') continue;
     const at = prior?.at ?? next.length;
-    next[at] = message;
+    next[at] = prior ? { ...unknownFields(slots[prior.at]), ...message } : message;
     index.set(message.id, { at, state: message.state });
   }
   return next;
