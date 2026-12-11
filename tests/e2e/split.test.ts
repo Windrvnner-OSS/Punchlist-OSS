@@ -11,6 +11,9 @@ import {
   allEnded, until, FAST, type Pair,
 } from './splitKit';
 import { SetFindingStatus, DeleteFinding } from '../../src/app/commands/findings';
+import {
+  expectNewHandoffToCopyClaim, expectOldHandoffToMissClaim, heldLook, startOfficeHandoff,
+} from './splitHandoff';
 import { activeOfficeClaims, expectFirstPassLog, expectOpenRound } from './splitRoundLog';
 import { view } from '../../src/backend/rounds';
 import { withStopSignal } from '../../src/backend/signInToken';
@@ -521,19 +524,11 @@ describe('two PCs share a deal\'s checks', () => {
     }
   });
 
-  function heldLook() {
-    const reply = deferred<void>();
-    let entered = false;
-    return {
-      entered: () => entered,
-      release: () => reply.resolve(),
-      hold: (call: Parameters<typeof isAgentAsk>[0]) => {
-        if (!isAgentAsk(call)) return;
-        entered = true;
-        return reply.promise;
-      },
-    };
-  }
+  it(
+    'split handoff oracle: old setup holds an abandoned call with no active office claim',
+    expectOldHandoffToMissClaim,
+  );
+  it('split handoff oracle: new setup copies an unreleased office claim', expectNewHandoffToCopyClaim);
 
   async function finishWithOfficeGone() {
     let down = false;
@@ -551,13 +546,7 @@ describe('two PCs share a deal\'s checks', () => {
       const laptopId = p.B.backend.installId;
       const claims = () => logOf(p.sync.B, p.dealId);
       const progress = () => linesOf(p);
-      // As in case 3, the laptop joins only after the office holds work and the plan and claim have reached it.
-      void aiOf(p.A).firstPass(p.dealId);
-      await until('the office to hold its first look', office.entered, 20000, progress);
-      const roundId = expectOpenRound(roundsOf(p.sync.A, p.dealId));
-      expect(activeOfficeClaims(logOf(p.sync.A, p.dealId), officeId, roundId).size).toBeGreaterThan(0);
-      await until('the held office claim to reach the laptop',
-        () => activeOfficeClaims(claims(), officeId, roundId).size > 0, 20000, () => claims().length);
+      const roundId = await startOfficeHandoff(p, office.entered);
       const officePieces = activeOfficeClaims(claims(), officeId, roundId);
       const b = aiOf(p.B).firstPass(p.dealId);
       await until('the laptop to hold a look in the shared round', laptop.entered, 20000, progress);
