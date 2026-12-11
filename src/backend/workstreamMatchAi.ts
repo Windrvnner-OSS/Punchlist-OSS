@@ -14,9 +14,6 @@ import { inParts } from './parts';
 /** an item as the model is shown it: its wording and the headings it sits under */
 export interface WorkstreamItem { text: string; section?: string; subsection?: string }
 
-/** how many reply tokens one item's answer takes, for sizing a part: `"W123": "Environmental & Social"` */
-export const WORKSTREAM_REPLY_TOKENS = 16;
-
 const handleOf = (n: number): string => `W${n}`;
 const headingOf = ({ section, subsection }: WorkstreamItem): string =>
   [section, subsection].map((name) => foldWhitespace(name ?? '')).filter(Boolean).join(' / ');

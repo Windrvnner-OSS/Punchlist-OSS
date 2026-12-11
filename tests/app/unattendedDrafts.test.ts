@@ -6,7 +6,7 @@ import { RequestQuestionDraft } from '../../src/app/actions/requestQuestionDraft
 import { CreateDeal, EditDeal } from '../../src/app/commands/deals';
 import { RequestDraft } from '../../src/app/commands/drafts';
 import { CreateQuestion } from '../../src/app/commands/questions';
-import { DRAFT_GIVE_UP_MS } from '../../src/app/store';
+import { control } from '../../src/control';
 import { startUnattended } from '../../src/app/unattended';
 import type { Operation, Question } from '../../src/domain/model';
 import { fail, ok, resultValue } from '../../src/domain/result';
@@ -59,7 +59,7 @@ test('a pruned request gives up only after the draft has been observed for the e
     expect(store.get().dealLoad[dealId]).toBeUndefined();
     vi.useFakeTimers();
     await store.loadDeal(dealId, { gaps: false });
-    await vi.advanceTimersByTimeAsync(DRAFT_GIVE_UP_MS - 1);
+    await vi.advanceTimersByTimeAsync(control.timings.draftGiveUp - 1);
     expect(store.get().questions[questionId].draft).toMatchObject({ opId: request.opId, status: 'pending' });
     await vi.advanceTimersByTimeAsync(1);
     expect(store.get().questions[questionId].draft).toMatchObject({ opId: request.opId, status: 'failed' });

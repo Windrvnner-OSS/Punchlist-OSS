@@ -447,6 +447,13 @@
       ]
     }
   ],
+  "tests/backend/controlTuning.test.ts": [
+    {
+      "kind": "afterAll",
+      "timeout": "processTimeout",
+      "count": 1
+    }
+  ],
   "tests/backend/documentsList.test.ts": [
     {
       "kind": "afterAll",

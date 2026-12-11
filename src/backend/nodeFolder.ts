@@ -4,6 +4,7 @@ import path from 'node:path';
 import { sameJournalFileFields, sameJournalIdentity, sameJournalMetadata } from './journalFolder';
 import type { JournalCursor, JournalFolder, JournalRead } from './journalFolder';
 import type { LockableFolder } from './folder';
+import { control } from '../control';
 import { chained, expected } from '../domain/errors';
 import {
   flushDirectory, flushPublishedDirectory, publishExclusiveBytes, readAndFlushPublished, WriterFlushes,
@@ -13,22 +14,12 @@ import { sweepPrivateSaveTemps } from './startSweep';
 import { noted, notedUnless } from '../ports/errorNotes';
 import { makePrivateFolder, PRIVATE_FILE_MODE, replaceFile } from './temporaryFile.mjs';
 
-/**
- * A sync client or virus scanner can briefly hold a file open on Windows. Retry EBUSY, EPERM and EACCES
- * within the shared wait budget before reporting failure.
- */
-export const BUSY_WAITS = [25, 50, 100, 200, 300, 400];
-/**
- * A file that refused for the whole wait may be read-only for good. Windows also answers with EPERM or EACCES.
- * Reads or writes of that file try once each during this rest. Other files wait as usual.
- */
-export const REST_MS = 10_000;
 const busy = (e: any) => e?.code === 'EBUSY' || e?.code === 'EPERM' || e?.code === 'EACCES';
 /** wait without giving up the thread: the folder's calls return their result, they do not promise it */
 export const pause = (ms: number) => { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms); };
 
 /** Do `step`, tried again after each wait while a file another program holds refuses it; the last refusal is thrown. */
-export function retryWhenBusy<T>(step: () => T, waits = BUSY_WAITS): T {
+export function retryWhenBusy<T>(step: () => T, waits: readonly number[] = control.timings.busyFileWaits): T {
   const left = [...waits];
   for (;;) {
     try {
@@ -95,30 +86,38 @@ function truncateFile(file: string, size: number, mode?: number): void {
   }
 }
 
-function restAfterFullWait(name: string, waits: number[], resting: Map<string, number>): void {
-  if (Date.now() >= (resting.get(name) ?? 0) && waits.length) resting.set(name, Date.now() + REST_MS);
+function restAfterFullWait(name: string, waits: readonly number[], resting: Map<string, number>): void {
+  // Busy-file rest decision: an empty schedule never exhausts a retry budget and does not start a rest.
+  // A file that refused the whole wait is only tried once per access during its rest.
+  if (Date.now() >= (resting.get(name) ?? 0) && waits.length) {
+    resting.set(name, Date.now() + control.timings.busyFileRest);
+  }
 }
 
-function folderRetry(waits: number[]) {
+function folderRetry(waits: readonly number[]) {
   const resting = new Map<string, number>(); // File name to the end of its retry rest.
   // The steps of one write share one retry budget.
-  const budget = (name: string) => (Date.now() < (resting.get(name) ?? 0) ? [] : [...waits]);
+  // An access that starts during rest can never renew it, even if its first attempt ends after expiry.
+  const budget = (name: string) => Date.now() < (resting.get(name) ?? 0) ? undefined : [...waits];
+  function waitForRetry(name: string, left: number[] | undefined, error: unknown): boolean {
+    if (!busy(error)) return false;
+    const ms = left?.shift();
+    if (ms !== undefined) {
+      pause(ms);
+      return true;
+    }
+    if (left) restAfterFullWait(name, waits, resting);
+    return false;
+  }
   // Retry a step only while it has changed nothing.
-  const whenFree = <T,>(name: string, left: number[], step: () => T): T => {
+  const whenFree = <T,>(name: string, left: number[] | undefined, step: () => T): T => {
     for (;;) {
       try {
         const result = step();
         resting.delete(name);
         return result;
-      } catch (e) {
-        if (!busy(e)) throw e;
-        const ms = left.shift();
-        if (ms === undefined) {
-          // Do not extend an existing rest.
-          restAfterFullWait(name, waits, resting);
-          throw e;
-        }
-        pause(ms);
+      } catch (error) {
+        if (!waitForRetry(name, left, error)) throw error;
       }
     }
   };
@@ -177,7 +176,7 @@ function folderStaging(
         try {
           step();
         } catch (error) {
-          if (!canRetry()) left.length = 0;
+          if (left && !canRetry()) left.length = 0;
           throw error;
         }
       }),
@@ -308,7 +307,17 @@ function syncJournal(file: string, cursor: JournalCursor): void {
   });
 }
 
-export function nodeFolder(dir: string, waits = BUSY_WAITS, access: FolderAccess = 'private'): NodeFolder {
+function appendOpened(fd: number, file: string, text: string): void {
+  withOpenFile(fd, file, () => {
+    regularFileStat(fd, file);
+    writeAll(fd, text);
+    fs.fsyncSync(fd);
+  });
+}
+
+export function nodeFolder(
+  dir: string, waits: readonly number[] = control.timings.busyFileWaits, access: FolderAccess = 'private',
+): NodeFolder {
   const mode = access === 'private' ? PRIVATE_FILE_MODE : undefined;
   if (access === 'private') makePrivateFolder(dir);
   else fs.mkdirSync(dir, { recursive: true });
@@ -357,11 +366,7 @@ export function nodeFolder(dir: string, waits = BUSY_WAITS, access: FolderAccess
     append: (name, text) => {
       const file = at(name);
       const fd = whenFree(name, budget(name), () => fs.openSync(file, 'a', mode));
-      withOpenFile(fd, file, () => {
-        regularFileStat(fd, file);
-        writeAll(fd, text);
-        fs.fsyncSync(fd);
-      });
+      appendOpened(fd, file, text);
     },
     // Write beside the file, flush, then move over it. A crash leaves the old file or the new one, never half.
     // Without the flush, Windows may put the move on disk before the new text.

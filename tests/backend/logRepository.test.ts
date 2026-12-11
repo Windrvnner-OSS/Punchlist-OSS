@@ -31,7 +31,7 @@ import { ResolveConflict } from '../../src/app/commands/conflicts';
 import { dealQuestions, dealFindings } from '../../src/app/state';
 import type { Repository } from '../../src/ports';
 import { processTimeout } from '../deadlines';
-import { val, carry, Mem, pcAt, pc, clock } from './logRepositoryKit';
+import { carry, clock, laptopEdits, Mem, pc, pcAt, q, relay, texts, val } from './logRepositoryKit';
 
 const file = (id: string, deal: string, n = 1) => `changes-${id}-${deal}-${String(n).padStart(4, '0')}.jsonl`;
 /** the id of the latest version of a record in a folder's change files (a version's id carries a random part) */
@@ -1949,22 +1949,6 @@ describe('pending ownership storage failures', () => {
 });
 
 describe('changes held back until what they were built on arrives', () => {
-  const q = (id: string, t: string, number = 1) => ({ kind: 'question' as const, id, data: { id, dealId: 'd1', text: t, number } });
-  const copyAll = (from: Mem, to: Mem) => { for (const [n, t] of from.files) to.files.set(n, t); };
-  const copyOwn = (from: { shared: Mem; repo: LogRepository }, to: Mem) => { for (const [n, t] of from.shared.files) if (n.includes(from.repo.id)) to.files.set(n, t); };
-  const texts = async (r: Repository, id: string) => { const g = val(await r.get('question', id)); return g?.conflict ? g.conflict.map((v) => (v.deleted ? '<deleted>' : (v.data as any).text)) : g ? [(g.envelope.data as any).text] : []; };
-  /** The office created q1, home edited it, and the laptop saw that and changed it again. The laptop's line reaches the office before the home one. */
-  async function relay(laptop: (C: ReturnType<typeof pc>) => Promise<void>) {
-    const A = pc('Office', 'adoe'), B = pc('Home', 'sroe'), C = pc('Laptop', 'pdoe');
-    val(await A.repo.transaction({ writes: [{ ...q('q1', 'one'), expectedRev: null }], index: { dealId: 'd1', add: [{ kind: 'question', id: 'q1' }] } }));
-    copyAll(A.shared, B.shared); val(await B.repo.sync());
-    val(await B.repo.transaction({ writes: [{ ...q('q1', 'edited at home'), expectedRev: 1 }] }));
-    copyAll(A.shared, C.shared); copyAll(B.shared, C.shared); val(await C.repo.sync());
-    await laptop(C);
-    copyOwn(C, A.shared); val(await A.repo.sync());
-    return { A, release: async () => { copyOwn(B, A.shared); return val(await A.repo.sync()); } };
-  }
-  const laptopEdits = async (C: ReturnType<typeof pc>) => { val(await C.repo.transaction({ writes: [{ ...q('q1', 'edited again on the laptop'), expectedRev: 2 }] })); };
   const laptopDeletes = async (C: ReturnType<typeof pc>) => { val(await C.repo.transaction({ writes: [], deletes: [{ kind: 'question', id: 'q1', expectedRev: 2 }] })); };
 
   it('the record keeps its older version and can be edited; that edit and the held change become a choice, and nothing is lost', async () => {

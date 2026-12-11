@@ -6,6 +6,7 @@ import { LogRepository } from '../../src/backend/logRepository';
 import { mockAi, mockDocuments, mockSession } from '../adapters/mocks';
 import { csvCodec } from '../../src/adapters/spreadsheet';
 import { MemoryLocal } from '../adapters/local';
+import type { Repository } from '../../src/ports';
 
 /** A folder in memory. Each PC has its own copy of the shared folder; `carry` is the sync client. */
 export class Mem extends MemoryFolder {
@@ -77,4 +78,58 @@ export function pc(label: string, user: string, shared = new Mem(), local = new 
     newId: () => `${label.replace(/\W/g, '').toLowerCase()}${nextId++ || ''}`,
   });
   return { repo, shared, local };
+}
+
+export const q = (id: string, text: string, number = 1) => ({
+  kind: 'question' as const, id, data: { id, dealId: 'd1', text, number },
+});
+
+function copyAll(from: Mem, to: Mem) {
+  for (const [name, text] of from.files) to.files.set(name, text);
+}
+
+function copyOwn(from: ReturnType<typeof pc>, to: Mem) {
+  for (const [name, text] of from.shared.files) {
+    if (name.includes(from.repo.id)) to.files.set(name, text);
+  }
+}
+
+export async function texts(repo: Repository, id: string) {
+  const record = val(await repo.get('question', id));
+  if (!record) return [];
+  if (record.conflict) {
+    return record.conflict.map((version) => version.deleted ? '<deleted>' : (version.data as { text: string }).text);
+  }
+  return [(record.envelope.data as { text: string }).text];
+}
+
+// The laptop's edit reaches the office before the home edit it was based on.
+export async function relay(laptop: (computer: ReturnType<typeof pc>) => Promise<void>) {
+  const A = pc('Office', 'adoe');
+  const home = pc('Home', 'sroe');
+  const travelling = pc('Laptop', 'pdoe');
+  val(await A.repo.transaction({
+    writes: [{ ...q('q1', 'one'), expectedRev: null }],
+    index: { dealId: 'd1', add: [{ kind: 'question', id: 'q1' }] },
+  }));
+  copyAll(A.shared, home.shared);
+  val(await home.repo.sync());
+  val(await home.repo.transaction({ writes: [{ ...q('q1', 'edited at home'), expectedRev: 1 }] }));
+  copyAll(A.shared, travelling.shared);
+  copyAll(home.shared, travelling.shared);
+  val(await travelling.repo.sync());
+  await laptop(travelling);
+  copyOwn(travelling, A.shared);
+  val(await A.repo.sync());
+  return {
+    A,
+    release: async () => {
+      copyOwn(home, A.shared);
+      return val(await A.repo.sync());
+    },
+  };
+}
+
+export async function laptopEdits(laptop: ReturnType<typeof pc>) {
+  val(await laptop.repo.transaction({ writes: [{ ...q('q1', 'edited again on the laptop'), expectedRev: 2 }] }));
 }

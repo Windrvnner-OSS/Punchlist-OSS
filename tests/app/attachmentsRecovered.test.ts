@@ -6,7 +6,8 @@ import { ImportQuestions } from '../../src/app/commands/importQuestions';
 import { filesSendable, followCopies } from '../../src/app/attachments';
 import { createCatalogSession } from '../../src/app/dispatchCatalog';
 import { AttachmentRecovery } from '../../src/app/attachmentRecovery';
-import { DRAFT_GIVE_UP_MS, STALE_MS, Store } from '../../src/app/store';
+import { control } from '../../src/control';
+import { STALE_MS, Store } from '../../src/app/store';
 import { dealQuestions } from '../../src/app/state';
 import { fail, ok, resultValue } from '../../src/domain/result';
 import { MemoryLocal } from '../adapters/local';
@@ -215,7 +216,7 @@ it('keeps a pending peer draft until its stored first sighting can be read again
   const { store, repo } = recoveryApp(saved);
   const local = store.services.local;
   const key = `draftsSeen:${dealId}`;
-  local.write(key, { [opId]: Date.now() - DRAFT_GIVE_UP_MS });
+  local.write(key, { [opId]: Date.now() - control.timings.draftGiveUp });
   const read = local.read.bind(local);
   let blocked = true;
   vi.spyOn(local, 'read').mockImplementation((entry) => {

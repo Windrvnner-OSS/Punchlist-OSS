@@ -44,8 +44,6 @@ export type { Folder } from './folder';
 /** a held change made this long ago whose base has still not come is taken as lost: the day after which a wait no
  * longer lights the avatar */
 const STUCK_AFTER = 24 * 60 * 60_000;
-/** and it must have been held in this run of the app this long, for what is still syncing to arrive */
-const SETTLE_FIRST = 15 * 60_000;
 /** why a deal cannot be deleted while changes to it are still to arrive */
 const WAITING_DELETE = 'Changes to this deal from another PC are still arriving. Delete it once they have.';
 /** why a change to a deal that has been deleted is not written: it would go with the deal, unseen */
@@ -815,7 +813,8 @@ export class LogRepository implements Repository {
     for (const k of [...this.heldSince.keys()]) if (!still.has(k)) this.heldSince.delete(k);
     // the change's age is read from the time its own PC wrote on it: a PC whose clock ran a day fast would have its changes let
     // go after the settle alone. Nothing is lost even then, since the change becomes a choice, so the plain reading is kept
-    return this.view.release((l) => this.judged(l) && now - Date.parse(l.at) >= STUCK_AFTER && now - (this.heldSince.get(key(l)) ?? now) >= SETTLE_FIRST);
+    return this.view.release((line) => this.judged(line) && now - Date.parse(line.at) >= STUCK_AFTER
+      && now - (this.heldSince.get(key(line)) ?? now) >= control.timings.heldSaveSettle);
   }
   /**
    * Whether a held line can be judged: every deal it touches has been read. A deal not read yet may hold what the line was
