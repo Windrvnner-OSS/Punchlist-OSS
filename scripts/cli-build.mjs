@@ -27,13 +27,21 @@ const outsideAccessOn = {
   },
 };
 
+/** Scale proofs check thousands of items: one agent run takes many together, not four, to keep the run short. */
+function withCheckBatch(code, size) {
+  const batch = /(checkBatch: count\()4\b/;
+  if (!batch.test(code)) throw new Error('control.ts no longer declares checkBatch as expected');
+  return code.replace(batch, (_match, prefix) => prefix + String(size));
+}
+
 /**
  * A test build's host answers model asks from a scripted module instead of the empty stand-in (#1739). The module
  * exports `standInScript`; the shipped build never has one.
  * @param {string} script
  * @param {number | undefined} proofPageSize
+ * @param {number | undefined} proofCheckBatch
  */
-const scriptedStandIn = (script, proofPageSize) => ({
+const scriptedStandIn = (script, proofPageSize, proofCheckBatch) => ({
   name: 'scripted-stand-in',
   enforce: 'pre',
   /** @param {string} source @param {string} id */
@@ -43,11 +51,12 @@ const scriptedStandIn = (script, proofPageSize) => ({
       const anchor = 'meaningSearch: flag(true';
       if (!source.includes(anchor)) throw new Error('control.ts no longer declares meaningSearch as expected');
       const code = source.replace(anchor, 'meaningSearch: flag(false');
-      if (proofPageSize === undefined) return { code, map: null };
+      const batched = proofCheckBatch === undefined ? code : withCheckBatch(code, proofCheckBatch);
+      if (proofPageSize === undefined) return { code: batched, map: null };
       // Scale proofs assert on whole lists, not page boundaries. Avoid starting a CLI per 25 rows.
       const page = /(searchPage: count\(\s*)25\b/;
-      if (!page.test(code)) throw new Error('control.ts no longer declares searchPage as expected');
-      return { code: code.replace(page, (_match, prefix) => prefix + String(proofPageSize)), map: null };
+      if (!page.test(batched)) throw new Error('control.ts no longer declares searchPage as expected');
+      return { code: batched.replace(page, (_match, prefix) => prefix + String(proofPageSize)), map: null };
     }
     if (!id.endsWith('/src/host/hostModel.ts')) return;
     const anchor = "new StandInService(() => '', '')";
@@ -65,11 +74,13 @@ const scriptedStandIn = (script, proofPageSize) => ({
  * The meaning search models are bundled only when `models` is given: `npm run cli:build` passes it, so no test build
  * downloads them.
  * @param {{ realModel?: boolean, standIn?: string, proofPageSize?: number,
- * models?: Parameters<typeof bundleMeaningModels>[1] }} options
+ * proofCheckBatch?: number, models?: Parameters<typeof bundleMeaningModels>[1] }} options
  */
-export async function buildCli(outDir = 'dist-cli', { realModel = true, standIn, models, proofPageSize } = {}) {
+export async function buildCli(
+  outDir = 'dist-cli', { realModel = true, standIn, models, proofPageSize, proofCheckBatch } = {},
+) {
   if (standIn && realModel) throw new Error('a stand-in script is only for the test build (realModel: false)');
-  const plugins = [outsideAccessOn, ...(standIn ? [scriptedStandIn(standIn, proofPageSize)] : [])];
+  const plugins = [outsideAccessOn, ...(standIn ? [scriptedStandIn(standIn, proofPageSize, proofCheckBatch)] : [])];
   const define = { __REAL_MODEL__: String(realModel) };
   const common = { configFile: false, envDir: false, logLevel: 'warn', publicDir: false, plugins };
   const entry = (ssr, file, emptyOutDir, banner) => build({

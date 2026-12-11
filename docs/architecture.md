@@ -54,7 +54,8 @@ outside those interfaces. The design uses no event sourcing, CQRS, or message bu
   each quarantined record and shows an aggregate warning.
 - Status and response changes go only through `src/domain/transitions.ts`, which commands call.
   A person's changes go through commands.
-  A person decides anything that resolves or closes a record, and anything that changes their own edits or reviews.
+  The app closes a gap or a finding itself when an answer settles it, shows what settled it, and offers Undo.
+  A person decides changes to their own edits or reviews.
   The backend adds findings and may mark a finding "to reassess".
   Any automatic update to AI-written content keeps the earlier text.
 
@@ -961,7 +962,7 @@ A deal's checklist is made up of its own item records, linked to the findings an
   (`findingItem` in `src/app/state.ts`).
 - **An item's standing** (`state.ts`) is worked out as follows. Items that are turned off are left out of the counts.
   - An open finding on the item makes it `finding`.
-  - If a person closed that finding, the item is `person`.
+  - If that finding is closed, the item is `person`.
   - If that finding was deleted, the item is `gone`, and it still needs to be resolved.
   - A resolved mark makes an active item `person` when the check has no finding result. A not-resolved mark makes
     it a `gap` with the recorded reason.
@@ -971,6 +972,14 @@ A deal's checklist is made up of its own item records, linked to the findings an
   The operation records actor and time in the audit and uses the previous field value as the Undo inverse. The
   write checks the item's revision and any cited question's revision. Standing reports unavailable sources with
   the original reference, and shows the current response text for a response citation.
+- **Answer settlement** runs after a response commits or an answered question is linked. The app checks the
+  response against the gap's item and recorded need or the finding's title and detail using the same judgment
+  as `check answers`. It sends only the criterion and response text to the model. A full answer with a reason
+  writes an `ApplyItemResolution` response citation or closes an open finding through `SetFindingStatus` with a
+  note naming the question and quoting the response. Automatic marks use the `person` standing. Both writes
+  have Undo, preserve existing marks and closures, and refuse changes to the question or target during judgment.
+  Loading or reloading a deal does not trigger settlement, and changing or withdrawing an answer does not reopen
+  its gap or finding.
 - `close settled` runs `CloseSettledQuestions`. The app rereads the rows just before planning. The preview shows
   each eligible question and its settlement basis, including a resolution mark's citation. Source availability is
   reported separately on standing. Approval checks the item and finding revisions behind the settlement. If any

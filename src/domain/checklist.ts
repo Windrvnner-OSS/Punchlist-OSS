@@ -151,11 +151,11 @@ const ResolutionSource = z.discriminatedUnion('kind', [
 ]);
 export const ItemResolution = z.discriminatedUnion('status', [
   z.strictObject({
-    status: z.literal('resolved').describe('A person marked the item resolved'),
-    source: ResolutionSource.describe('What the person gave as the source'),
+    status: z.literal('resolved').describe('The item was marked resolved'),
+    source: ResolutionSource.describe('What settled the item'),
   }),
   z.strictObject({
-    status: z.literal('not-resolved').describe('A person marked the item not resolved'),
+    status: z.literal('not-resolved').describe('The item was marked not resolved'),
     reason: nonblank.describe('Why the item is not resolved, as typed'),
   }),
 ]);

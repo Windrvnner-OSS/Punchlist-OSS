@@ -125,7 +125,7 @@ Punchlist does not include default lists yet. You bring in your own.
 - **Master checklist:** all of the firm's standing lists of diligence items. Each list belongs to one of four layers:
   general, structure, sector or technology. A deal's checklist is built from the lists that match it.
 - **Finding:** an issue Punchlist records for a deal, with a title, workstream, detail and the documents that support
-  it. A person decides whether to close it.
+  it. Close it manually, or let a linked answer settle it and record the response in its closure note.
 - **Receipt:** a code Punchlist prints when a command needs your approval, such as deleting data. Nothing changes
   until you run `punchlist --approve <receipt>`.
 - **Blackline:** a document that marks the changes between two versions of a document. Also called a redline.

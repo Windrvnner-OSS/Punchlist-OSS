@@ -2,68 +2,68 @@
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import path from 'node:path';
 import { expect, test } from 'vitest';
-import { buildProofProgram, profile, stopHostsUnder } from '../cli/proof/program';
+import { buildProofProgram, profile, stopHostsUnder, until } from '../cli/proof/program';
 import { allPages, approved, done, startTeam, writeDataRoom, type Pc } from '../cli/proof/team';
-import { ITEMS } from '../fixtures/pastedList';
 import { processTimeout } from './hostLifecycleHarness';
 
 const deal = ['--deal', '1'];
 const itemCount = 2400;
 const answerCount = 120;
-const responseFor = (index: number) => `Audit report ${index + 1} was delivered.\nSee the closing packet.`;
+const fullCount = 100;
+const fullAnswer = 'Settlement fixture: full audit report supplied.';
+const partialAnswer = 'Settlement fixture: audit report summary supplied.';
 
-type Asked = { id: string; number: number; response: string; status: string };
-type Gap = { id: string; text: string; need: string; standing: string; asked: Asked[] };
+type Standing = { id: string; text: string; standing: string; resolution?: unknown };
 type Question = { id: string; status: string };
-type Settlement = { questionId: string; where: string };
-
-function proofItems() {
-  const sites = [
-    'array', 'substation', 'gen-tie', 'battery yard', 'O&M building', 'access road', 'laydown area',
-    'collection system', 'met stations', 'switchyard', 'inverter pads', 'perimeter fencing', 'drainage',
-    'cable route', 'water supply', 'SCADA system', 'spare parts store', 'interconnection yard',
-    'operations annex', 'control room', 'transformer yard', 'communications tower', 'warehouse',
-    'monitoring station', 'fire suppression system', 'maintenance shop',
-  ];
-  // These wordings exercise the scripted model's gap response across different checklist topics.
-  const gaps = ITEMS.filter(({ t }) => !/lock-up|signed/i.test(t));
-  return sites.flatMap((site) => gaps.map(({ t }) => ({
-    text: `${t.replace(/[.;]$/, '')}, for the ${site}`,
-    from: [{ layer: 'deal', value: '' }],
-  }))).slice(0, itemCount);
-}
+type Link = { itemId: string; questionId: string };
 
 async function seedChecklist(pc: Pc) {
-  const items = proofItems();
-  expect(items).toHaveLength(itemCount);
+  const items = Array.from({ length: itemCount }, (_, index) => ({
+    text: index % 20 === 0 ? `Audit report for site ${index}` : `Signed copy ${index} of the site agreement`,
+    from: [{ layer: 'deal', value: '' }],
+  }));
   for (let start = 0; start < items.length; start += 100) {
     done(await pc.json('add', 'items', '--items', JSON.stringify(items.slice(start, start + 100)), ...deal));
   }
+  done(await pc.json('check', ...deal));
   const rows = await standing(pc);
   expect(rows).toHaveLength(itemCount);
   expect(new Set(rows.map(({ id }) => id)).size).toBe(itemCount);
-  return rows;
+  expect(rows.filter((row) => row.standing === 'satisfied')).toHaveLength(itemCount - answerCount);
+  const gaps = rows.filter((row) => row.standing === 'gap');
+  expect(gaps).toHaveLength(answerCount);
+  return gaps;
 }
 
-async function seedResponses(pc: Pc, rows: Gap[]) {
-  // Only a spread of items is checked, because a full check of 2,400 items outlasts the proof's deadline.
-  const pool = rows.filter((_row, index) => index % (itemCount / (answerCount * 2)) === 0);
-  done(await pc.json('check', ...pool.map(({ id }) => id), ...deal));
-  const gaps = await standing(pc, '--filter', 'gap');
-  expect(gaps.length).toBeGreaterThanOrEqual(answerCount);
-  const questions: Asked[] = [];
-  for (const [index, gap] of gaps.slice(0, answerCount).entries()) {
-    const text = `Provide the audit report for ${gap.text}.`;
-    const { id, number } = done(await pc.json('add', 'questions', '--text', text, '--linked-item', gap.id, ...deal));
-    const response = responseFor(index);
-    done(await pc.json('answer', 'questions', id, response, ...deal));
-    questions.push({ id, number, response, status: 'open' });
+async function answerGaps(pc: Pc, gaps: Standing[]) {
+  const linked: Link[] = [];
+  for (const [index, gap] of gaps.entries()) {
+    const { id } = done(await pc.json('add', 'questions', '--text', `Provide ${gap.text}.`, '--linked-item', gap.id,
+      ...deal));
+    done(await pc.json('answer', 'questions', id, index < fullCount ? fullAnswer : partialAnswer, ...deal));
+    linked.push({ itemId: gap.id, questionId: id });
   }
-  return { questions, linked: gaps.slice(0, answerCount) };
+  const rows = await until('the full answers to settle their gaps', () => standing(pc),
+    (rows) => rows.filter(({ standing }) => standing === 'person').length === fullCount);
+  expect(rows).toHaveLength(itemCount);
+  expect(rows.filter(({ standing }) => standing === 'satisfied')).toHaveLength(itemCount - answerCount);
+  const byId = new Map(rows.map((row) => [row.id, row]));
+  for (const [index, { itemId, questionId }] of linked.entries()) {
+    const row = byId.get(itemId);
+    if (index < fullCount) {
+      expect(row).toMatchObject({
+        standing: 'person', resolution: { status: 'resolved', source: { kind: 'response', questionId } },
+      });
+    } else {
+      expect(row?.standing).toBe('gap');
+      expect(row?.resolution).toBeUndefined();
+    }
+  }
+  return linked.slice(0, fullCount);
 }
 
-async function standing(pc: Pc, ...flags: string[]): Promise<Gap[]> {
-  return (await allPages(pc, (data) => data.items, 'items', '--standing', ...flags, ...deal)).rows;
+async function standing(pc: Pc): Promise<Standing[]> {
+  return (await allPages(pc, (data) => data.items, 'items', '--standing', ...deal)).rows;
 }
 
 async function statuses(pc: Pc) {
@@ -71,74 +71,60 @@ async function statuses(pc: Pc) {
   return (rows as Question[]).map(({ id, status }) => ({ id, status }));
 }
 
-async function closePreview(pc: Pc): Promise<Settlement[]> {
+async function closePreview(pc: Pc): Promise<{ questionId: string; where: string }[]> {
   return (await allPages(pc, (data) => data.items, 'close', 'settled', '--preview', ...deal)).rows;
 }
 
-async function markAndClose(pc: Pc, first: Gap, next: Gap, last: Gap) {
-  const [document] = done(await pc.json('docs', ...deal)).items;
-  const note = 'Audit report confirmed during the closing call.';
-  const mark = async (gap: Gap, ...flags: string[]) => done(await pc.json('mark', 'items', gap.id, ...flags, ...deal));
-  await mark(first, '--status', 'resolved', '--doc-id', document.docId, '--page', '1');
-  await mark(next, '--status', 'resolved', '--note', note);
-  await mark(last, '--status', 'resolved', '--question-id', last.asked[0].id);
-
-  const sources = [
-    { questionId: first.asked[0].id, where: `${document.docId}, p. 1` },
-    { questionId: next.asked[0].id, where: note },
-    { questionId: last.asked[0].id, where: `Response to ${last.asked[0].id}` },
-  ];
-  const clear = await mark(next, '--status', 'clear');
-  expect(await closePreview(pc)).toMatchObject([sources[0], sources[2]]);
-  done(await pc.json('undo', clear.undo.handle));
-  expect(await closePreview(pc)).toMatchObject(sources);
-
+async function closeSettled(pc: Pc, linked: Link[]) {
+  const preview = await closePreview(pc);
+  const sources = linked.map(({ questionId }) => ({ questionId, where: `Response to ${questionId}` }));
+  expect(preview).toHaveLength(fullCount);
+  expect(preview).toEqual(expect.arrayContaining(sources.map((source) => expect.objectContaining(source))));
   const before = await statuses(pc);
-  const ids = sources.map(({ questionId }) => questionId);
+  const ids = linked.map(({ questionId }) => questionId);
   const { affected, data } = await approved(pc, 'close', 'settled', ...ids, ...deal);
   expect(affected.map(({ id }: { id: string }) => id)).toEqual(ids);
   expect(await statuses(pc)).toEqual(before.map((question) =>
     (ids.includes(question.id) ? { ...question, status: 'closed' } : question)));
   done(await pc.json('undo', data.undo.handle));
   expect(await statuses(pc)).toEqual(before);
-  expect(await closePreview(pc)).toMatchObject(sources);
-  expect((await standing(pc, '--filter', 'person')).map(({ id }) => id).sort())
-    .toEqual([first.id, next.id, last.id].sort());
+  expect(await closePreview(pc)).toEqual(preview);
 }
 
-test('the built CLI resolves and closes linked checklist gaps with sources and Undo at deal scale', async () => {
-  const program = await buildProofProgram(undefined, 200);
+async function closeFindingFromAnswer(pc: Pc) {
+  const { id: findingId } = done(await pc.json('add', 'findings', '--title', 'Audit report missing',
+    '--workstream', 'Finance', '--body', JSON.stringify(['The full report is outstanding.']), ...deal));
+  const { id, number } = done(await pc.json('add', 'questions', '--text', 'Provide the missing report.',
+    '--linked-finding', findingId, ...deal));
+  done(await pc.json('answer', 'questions', id, fullAnswer, ...deal));
+  const read = async () => done(await pc.json('findings', findingId, ...deal));
+  const closed = await until('the answer to close the finding', read, (finding) => finding.status === 'closed');
+  expect(closed.note).toBe(`Settled by the response to question ${number}: ${fullAnswer}`);
+  const history = done(await pc.json('history', '--kind', 'finding', '--record', findingId, ...deal));
+  const close = history.items.find((entry: { kind: string; to: string }) =>
+    entry.kind === 'status' && entry.to === 'closed');
+  expect(close?.opId).toBeDefined();
+  done(await pc.json('undo', close.opId));
+  const restored = await read();
+  expect(restored.status).toBe('open');
+  expect(restored.note ?? '').toBe('');
+}
+
+test('the built CLI checks the whole deal and settles linked gaps with sources and Undo', async () => {
+  const program = await buildProofProgram(undefined, 200, 100);
   mkdirSync('out', { recursive: true });
   const root = mkdtempSync(path.resolve('out/cli-proof-resolution-'));
   try {
     const pc = profile(program.file, path.join(root, 'pc'));
     await startTeam(pc, root, writeDataRoom(root));
-    const rows = await seedChecklist(pc);
-    const { questions, linked } = await seedResponses(pc, rows);
-    const gaps = await standing(pc, '--filter', 'gap');
-    expect(gaps.length).toBeGreaterThanOrEqual(answerCount);
-    expect(await standing(pc)).toHaveLength(itemCount);
-    const answered = gaps.filter(({ asked }) => asked.length);
-    expect(answered.flatMap(({ asked }) => asked).sort((a, b) => a.number - b.number))
-      .toEqual(questions);
-    for (const [index, question] of questions.entries()) {
-      expect(gaps.find(({ asked }) => asked.some(({ id }) => id === question.id))?.id)
-        .toBe(linked[index].id);
-      expect(question.number).toBe(index + 1);
-    }
-    const ordered = answered.sort((a, b) => a.asked[0].number - b.asked[0].number);
-    const [first, next] = ordered;
-    const last = ordered.at(-1)!;
-    expect(last.asked[0].number).toBe(answerCount);
-    expect(first.need).toBe('The model audit report');
-    const advice = done(await pc.json('check', 'answers', '--question', first.need,
-      '--answer', first.asked[0].response, ...deal));
-    expect(advice).toMatchObject({ verdict: 'partly', why: 'It gives the ratio only.' });
-    expect(await closePreview(pc)).toEqual([]);
-    await markAndClose(pc, first, next, last);
+    const gaps = await seedChecklist(pc);
+    const linked = await answerGaps(pc, gaps);
+    await closeSettled(pc, linked);
+    await closeFindingFromAnswer(pc);
   } finally {
     await stopHostsUnder(root);
     rmSync(program.dir, { recursive: true, force: true });
     rmSync(root, { recursive: true, force: true });
   }
+// A Linux run takes about 90 s (2,400 items checked, 120 answers); the deadline leaves room for slower disks.
 }, processTimeout * 12);

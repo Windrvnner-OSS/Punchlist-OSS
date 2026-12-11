@@ -25,7 +25,7 @@ export function resolutionQuestion(state: State, dealId: string, questionId: str
 }
 
 /** #2: A flagged item follows its finding until that finding is closed. */
-function isFlagged(state: State, dealId: string, itemId: string) {
+export function isFlagged(state: State, dealId: string, itemId: string) {
   const rows = state.checklists[dealId];
   const row = Array.isArray(rows) ? rows.find(({ id }) => id === itemId) : undefined;
   return (row && itemStanding(state, dealId, row).kind === 'finding')

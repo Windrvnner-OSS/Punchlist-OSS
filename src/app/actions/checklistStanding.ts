@@ -63,8 +63,8 @@ export const ChecklistStanding = defineAction({
   confirms: false,
   input: checklistDealInput.extend({
     filter: z.enum(FILTERS).optional()
-      .describe('Which items: finding, gone (finding deleted), gap, open, person (settled by a person), satisfied, '
-        + 'off (turned off) or all'),
+      .describe('Which items: finding, gone (finding deleted), gap, open, person (resolved mark or closed finding), '
+        + 'satisfied, off (turned off) or all'),
     page: pageField,
   }).strip(),
   async run(store, input) {

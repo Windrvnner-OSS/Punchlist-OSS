@@ -128,7 +128,6 @@ Extend the `items --standing` counts using the existing standing kinds (`finding
 
 - When a response is added, changed, withdrawn, or deleted, leave the mark in place and report any follow-up
   under it (section 10). Require reconfirmation before a stale mark can settle questions through `close settled`.
-  Extend `hear` to check a response against its linked gap using the `check answers` workflow.
 - Make checklist import one journal entry for the list and all affected deals. For grouped operations, retain the
   child kind, ID, expected state, and inverse. Write and prune the entry as a batch, keeping batches younger
   than a day intact. Undo each unchanged child and name the ones that changed, subject to the item safeguards

@@ -35,7 +35,9 @@ function agent(c: Call) {
     ? keyInformationRun : checkRun;
   const cite = () => {
     const where = listedDocs(c).map((d) => quotedPage(d.id, 1, 'As the item requires.'));
-    return { items: state.items.map((it) => ({ id: it.id, result: where.length ? 'ok' : 'gap', where })) };
+    // The scale proof's "Audit report for site" items have no document, so they stay gaps.
+    const found = (text: string) => where.length > 0 && !text.startsWith('Audit report for site');
+    return { items: state.items.map((it) => ({ id: it.id, result: found(it.text) ? 'ok' : 'gap', where })) };
   };
   if (/This is turn 1 of/.test(c.prompt)) {
     state.items = itemsOfAgent(c);
@@ -148,6 +150,8 @@ const REPLIES: Reply[] = [
   // an answer is taken to address the first open question it is offered, and to answer it in part
   [has('{"question": "<an id above>" | "none"}'),
     (c) => ({ question: /^BEGIN DOCUMENT TEXT (q_\w+)$/m.exec(c.prompt)?.[1] ?? 'none' })],
+  [(c) => c.prompt.includes('{"verdict": "yes" | "partly" | "no"') && c.prompt.includes('full audit report supplied'),
+    () => ({ verdict: 'yes', why: 'The full audit report is supplied.' })],
   [has('{"verdict": "yes" | "partly" | "no"'), () => ({ verdict: 'partly', why: 'It gives the ratio only.' })],
   [has('These are the open findings on a deal.'), (c) => {
     const [id] = c.prompt.match(/\bf_[0-9A-Z]{26}\b/) ?? [];

@@ -237,7 +237,13 @@ apply.
 
 `items --standing --filter gap` shows each gap's need and the numbers, IDs, and responses of linked questions.
 Use the need as `--question` and the response as `--answer` with `check answers` for a verdict and reason.
-A person records the resolution with `mark items ITEM --status resolved` and one of these sources.
+When an answer fully settles a linked gap, the app marks it resolved and cites the response. The mark appears
+under `items --standing --filter person`. When an answer fully settles a linked open finding, the app closes it.
+The finding's note shows the question number and the response's text. Existing marks and closures stay in
+place. Find an automatic settlement with `history --kind item|finding --record ID` and reverse it with
+`undo OPERATION`.
+
+Use `mark items ITEM --status resolved` to record a resolution with one of these sources.
 
 - `--doc-id DOC`, with an optional `--page NUMBER`
 - `--question-id QUESTION` for a response on a question in the deal

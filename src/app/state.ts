@@ -308,8 +308,8 @@ export const listedFindings = (s: State, dealId: string): Finding[] => groupedFi
 /**
  * How a checklist item stands (linking design, sections 10 and 12). The backend says what the check came to; for an
  * item whose check raised a finding, the finding as it stands now decides: open, or in two versions, keeps the item
- * Flagged; closed by a person makes it Resolved by a person; deleted makes it Finding deleted, still to resolve. Until the deal's records
- * are loaded, or when the finding cannot be found at all, the item stays as the check left it.
+ * Flagged; a closed finding makes it `person`; a deleted finding makes it `gone`. Until the deal records load,
+ * or when the finding cannot be found at all, the item stays as the check left it.
  */
 export type ItemKind = 'finding' | 'gone' | 'gap' | 'open' | 'person' | 'satisfied';
 interface ItemStanding {
