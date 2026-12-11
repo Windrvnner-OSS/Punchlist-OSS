@@ -6,7 +6,9 @@ import { heldChecklistSources } from './evidenceAvailability';
 import { word } from './lenient';
 import type { ActualReads, ChecklistAttemptPolicy, PlannedIds } from './checklistReadPolicy';
 import type { Checked, Seen } from './ownReads';
-import { linkComparisonUploadLoss, recordLiveLoss, uploadNotice, type SourceLossLedger } from './checklistLosses';
+import {
+  linkComparisonUploadLoss, recordLiveLoss, uploadNotice, type ExcludedSources, type SourceLossLedger,
+} from './checklistLosses';
 import {
   correctionPreparation, extendPreparation, keyOf, preparedPresent, SOURCE_GONE, sourceKey,
   type Preparation, type SourceRef,
@@ -233,15 +235,19 @@ function activeChecklistRow(keys: ReadonlySet<string>, missing: ReadonlyMap<stri
     && !preparation.excluded?.has(key));
 }
 
-/** #417: Keep skipped rows in the reply with the same live notices used on the stored line. */
+/** #417: Keep skipped rows in the reply with the exact source losses used on the stored line. */
 function keepLostRows(
   items: readonly ChecklistItem[], choices: ReadonlyMap<string, ReadonlySet<string>>,
   ledger: SourceLossLedger, missing: ReadonlyMap<string, string>, seen: Checked,
+  emptyCorrection?: { redo: ReadonlyMap<string, unknown>; excluded?: ExcludedSources },
 ): Checked {
   let out = seen;
   for (const { id } of items) {
-    const notices = [...choices.get(id)!].filter((key) => missing.has(key)).flatMap((key) =>
-      (ledger.get(key) ?? []).filter((loss) => loss.kind === 'live').map(uploadNotice));
+    const excluded = emptyCorrection?.redo.has(id) ? emptyCorrection.excluded : undefined;
+    const notices = [...choices.get(id)!].flatMap((key) => {
+      const live = missing.has(key) ? (ledger.get(key) ?? []).filter((loss) => loss.kind === 'live') : [];
+      return [...live, ...excluded?.get(key) ?? []].map(uploadNotice);
+    });
     const reason = [...new Set(notices)].join(' ');
     if (!reason) continue;
     out ??= new Map<string, Seen>();
@@ -349,7 +355,12 @@ async function dispatchAdmittedChecklistRows(input: DispatchChecklistInput): Pro
     const active = items.filter(({ id }) => attempt.requireOwnSurvivor
       ? hasPresentOwnSource(input, id, viable, input.priorReads?.get(id))
       : activeChecklistRow(choices.get(id)!, missing, preparation));
-    if (!active.length || !viable.length) return keepLostRows(items, choices, ledger, missing, null);
+    if (!active.length || !viable.length) {
+      // #417: A source-free correction must not become an ordinary unusable reply or trigger another tier.
+      const emptyCorrection = !viable.length && attempt.onReplyLoss === 'withhold' && input.correction
+        ? { redo: input.correction.redo, excluded: preparation.excluded } : undefined;
+      return keepLostRows(items, choices, ledger, missing, null, emptyCorrection);
+    }
     preparation.isolateOnMissing = owners;
     try {
       const seen = await ask(active, viable, attempt);
