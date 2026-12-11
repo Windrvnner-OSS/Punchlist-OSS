@@ -4,9 +4,13 @@ type Construct = string | readonly [binding: string, count: number];
 type Entry = readonly [file: string, reason: string, constructs: readonly Construct[]];
 const exceptions: Entry[] = [
   ["processChildGuardBridge.cjs", "Calls the owned launch through the guard's one-shot native sink.",
-    ["require: { spawn }", "raw call: spawn(file): child"]],
+    ["require: { spawn, fork }", "raw call: spawn(target): child", "raw call: fork(target): child"]],
   ["processChildGuardSinks.cjs", "Installs the guard at the shared native sinks.",
-    ["native binding: process.binding('process_wrap')", "native binding: process.binding('spawn_sync')"]],
+    ["require: { ChildProcess }", "native binding: process.binding('process_wrap')",
+      "native binding: process.binding('spawn_sync')"]],
+  ["processChildGuardGroup.ts", "Types the original detached group launcher.", ["import: ChildProcess"]],
+  ["processChildGuardOwner.ts", "Types the original child and its launch options.",
+    ["import: ChildProcess,ForkOptions,SpawnOptions"]],
   ["app/commandDescriptions.test.ts", "Discovers the actual action source files on disk.",
     ["non-literal import: modules: new URL(`../../src/app/actions/${file}`, import.meta.url).href"]],
   ["app/commandList.test.ts", "Discovers the actual command source files on disk.",

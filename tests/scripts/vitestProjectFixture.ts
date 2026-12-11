@@ -7,6 +7,7 @@ export function writeVitestProjectFixture(root: string, repo: string, files: rea
   const runnerFiles = [
     'tests/setup/deadlineRunner.ts', 'tests/setup/deadlineAllowances.json',
     'tests/setup/processDeadlineFiles.json', 'tests/setup/processDeadlines.ts', 'tests/deadlines.ts',
+    'tests/processChildGuardOwner.ts',
     'tests/setup/deadlineHooks.ts', 'tests/setup/processLaunchContext.ts',
   ];
   for (const name of runnerFiles) {

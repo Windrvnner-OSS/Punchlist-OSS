@@ -1,0 +1,19 @@
+const hooks = '__TESTS__/setup/deadlineHooks.ts';
+
+export default {
+  plugins: [{
+    name: 'probe-deadline-hooks',
+    enforce: 'pre',
+    resolveId(source, importer) {
+      if (source === 'vitest' && importer !== hooks) return hooks;
+    },
+  }],
+  envDir: false,
+  test: {
+    pool: 'forks',
+    execArgv: ['--require', process.env.PUNCHLIST_PROBE_GUARD, '--require', './worker-control.cjs'],
+    runner: '__TESTS__/setup/deadlineRunner.ts',
+    include: ['tests/scripts/deadlineRunner.test.ts'],
+    maxWorkers: 1,
+  },
+};

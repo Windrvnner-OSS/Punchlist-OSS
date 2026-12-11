@@ -8,7 +8,10 @@ async function run() {
     const child = spawn(process.execPath, [join(__dirname, 'payload.cjs'), marker]);
     const [code] = await once(child, 'close');
     if (code !== 0) throw new Error('Fork payload exited ' + code);
-    process.send({ flag, payload, delivered: true });
+    process.send({
+      kind: 'startupFailed', message: 'guarded fork witness', flag, payload, delivered: true,
+      unrelated: globalThis.workerControl === true,
+    });
   } catch (error) {
     if (error.code !== 'ERR_TEST_CHILD_OWNERSHIP') throw error;
     process.send({ flag, payload, denial: error.message, code: error.code });

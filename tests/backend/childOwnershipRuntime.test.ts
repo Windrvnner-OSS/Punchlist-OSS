@@ -1,4 +1,4 @@
-import { cpSync, existsSync, mkdtempSync, readdirSync, renameSync, rmSync } from 'node:fs';
+import { cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -6,6 +6,7 @@ import { expect, test, vi } from 'vitest';
 import { processDeadlines } from '../setup/processDeadlines';
 import { processTimeout } from '../deadlines';
 import { runChild } from '../processChild';
+import { registerLadderProbes } from './childOwnershipLadderProbes';
 
 const fixtures = fileURLToPath(new URL('../fixtures/child-ownership/', import.meta.url));
 const guard = fileURLToPath(new URL('../processChildGuard.cjs', import.meta.url));
@@ -25,25 +26,43 @@ function copyFixtures() {
   return root;
 }
 
+function guardForWitness(root: string, name: string) {
+  if (name !== 'P17a mutant inherited') return guard;
+  const source = path.dirname(guard);
+  for (const file of readdirSync(source)) {
+    if (file.startsWith('processChildGuard') && file.endsWith('.cjs')) {
+      cpSync(path.join(source, file), path.join(root, file));
+    }
+  }
+  const launch = path.join(root, 'processChildGuardLaunch.cjs');
+  const text = readFileSync(launch, 'utf8');
+  const original = 'return stripGuardPreloads(args);';
+  if (!text.includes(original)) throw new Error('Fork stripping mutant could not be applied');
+  writeFileSync(launch, text.replace(original, 'return args;'));
+  return path.join(root, path.basename(guard));
+}
+
 async function witness(name: string) {
   const root = copyFixtures();
   const marker = path.join(root, 'marker');
   try {
+    const preload = guardForWitness(root, name);
     const result = await runChild({
       name: 'runtime witness ' + name,
       file: process.execPath,
       args: [
         // The scanner reads the long preload flag as a decrement of the CommonJS loader.
         '-r', path.join(root, 'before.cjs'),
-        ...(name.startsWith('P17 ') ? ['-r', path.join(root, 'worker-control.cjs')] : []),
-        ...(mode === 'green' && !name.startsWith('P17a control ') ? ['-r', guard] : []),
+        ...(/^(P17 |P17a owned )/.test(name) ? ['-r', path.join(root, 'worker-control.cjs')] : []),
+        ...(mode === 'green' && !name.startsWith('P17a control ') ? ['-r', preload] : []),
         path.join(root, 'main.cjs'), name, marker,
       ],
       options: { env: {
         ...process.env,
         PUNCHLIST_PROBE_ROOT: path.resolve('.'),
         PUNCHLIST_OWNERSHIP_PROBE: mode,
-        PUNCHLIST_PROBE_GUARD: guard,
+        PUNCHLIST_PROBE_GUARD: preload,
+        PUNCHLIST_PROBE_FORK_CONTROL: String(name.startsWith('P17a control ')),
       } },
     });
     return { ...result, marker: existsSync(marker), output: result.stdout + result.stderr };
@@ -253,6 +272,36 @@ if (process.env.PUNCHLIST_OWNERSHIP_OWNER_PROBES === '1') {
     expect(result.output).toContain('owned cleanup completed');
     expect(result.output).toContain('caught ERR_TEST_CHILD_OWNERSHIP');
     expect(result.output).toContain('handleKill');
+    expect(result.code).toBe(1);
+  }, processTimeout);
+}
+
+if (process.env.PUNCHLIST_OWNERSHIP_LADDER_PROBES === '1') {
+  registerLadderProbes(fixtures, guard);
+
+  test.each(['inherited', 'empty'])('P17a owned fork strips only guard preloads (%s)', async (args) => {
+    const result = await witness('P17a owned ' + args);
+    expect(result.code, result.output).toBe(0);
+    expect(result.output).toContain('original fork handle');
+    expect(result.output).toContain('"flag":"--require","payload":"processChildGuard.cjs"');
+    expect(result.output).toContain('"delivered":true');
+    expect(result.output).toContain('"unrelated":' + (args === 'inherited'));
+    expect(result.marker).toBe(true);
+  }, processTimeout);
+
+  test('P17a stripping mutant admits the fork but guards its descendant', async () => {
+    const result = await witness('P17a mutant inherited');
+    expect(result.output).toContain('original fork handle');
+    expect(result.output).toContain('"code":"ERR_TEST_CHILD_OWNERSHIP"');
+    expect(result.output).toContain('denied spawn');
+    expect(result.output).toContain('fork exit 1 null');
+    expect(result.marker).toBe(false);
+  }, processTimeout);
+
+  test('P17a plain fork labels the denial by operation', async () => {
+    const result = await witness('P17a raw parent');
+    expect(result.output).toMatch(/ERR_TEST_CHILD_OWNERSHIP.*denied fork/);
+    expect(result.marker).toBe(false);
     expect(result.code).toBe(1);
   }, processTimeout);
 }

@@ -223,7 +223,10 @@ test.each([true, false])('launch entry and admission through Vitest (isolation: 
     mkdirSync(folder, { recursive: true });
     cpSync('tests/fixtures/deadline-gate', path.join(tests, 'fixtures/deadline-gate'), { recursive: true });
     symlinkSync(path.resolve('src'), path.join(root, 'src'), 'junction');
-    for (const file of ['processChild.ts', 'processChildLadder.ts', 'processChildOutput.ts']) {
+    const ownerFiles = [
+      'processChild.ts', 'processChildLadder.ts', 'processChildOutput.ts', 'processChildGuardGroup.ts',
+    ];
+    for (const file of ownerFiles) {
       cpSync(path.join('tests', file), path.join(tests, file));
     }
     writeFileSync(path.join(folder, 'deadlineRunner.test.ts'), "import '../fixtures/deadline-gate/process-entry';");

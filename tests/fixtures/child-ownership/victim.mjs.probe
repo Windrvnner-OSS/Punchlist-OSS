@@ -150,11 +150,28 @@ async function publicLaunch(operation) {
   }
 }
 
+function ownedFork(script, args, options) {
+  const facade = require(process.env.PUNCHLIST_PROBE_GUARD);
+  let notification;
+  let count = 0;
+  facade.registerOwner((request) => request.operation === 'fork', (_admission, child) => {
+    notification = { child, handle: child._handle };
+    count += 1;
+  });
+  const child = facade.forkOwned(script, args, options);
+  if (count !== 1 || child !== notification.child || !child._handle || child._handle !== notification.handle) {
+    throw new Error('Wrong original fork handle');
+  }
+  console.log('original fork handle');
+  return child;
+}
+
 async function forkCase() {
   const script = fileURLToPath(new URL('./fork-child.cjs', import.meta.url));
   const args = [marker, '--require', 'processChildGuard.cjs'];
   const options = name.endsWith('empty') ? { execArgv: [] } : {};
-  const child = cp.fork(script, args, options);
+  const child = /^P17a (owned|mutant) /.test(name)
+    ? ownedFork(script, args, options) : cp.fork(script, args, options);
   child.on('message', (message) => console.log('FORK ' + JSON.stringify(message)));
   const [status, signal] = await once(child, 'close');
   console.log('fork exit', status, signal);
