@@ -226,3 +226,13 @@ it('does not fall back to the remote root while the local placement awaits recov
   await expect(placement.placeFolders([{ dealId: 'deal', folder: remote, local }])).rejects.toThrow(recovery);
   expect(files.list()).toEqual([recovery]);
 });
+
+it('finds folders after retaining malformed saved placements', async () => {
+  const files = memFolder();
+  const damaged = '{"places":';
+  files.write('folders.json', damaged);
+  const placement = folderPlacement({ local: files, folders: async () => [], here: () => false, same: () => false });
+  expect(await placement.findFolders(['deal'])).toMatchObject({ ok: true, value: { placed: 0, missing: 0 } });
+  const backup = files.list().find((name) => name.startsWith('folders.json.damaged-'));
+  expect(backup && files.read(backup)).toBe(damaged);
+});

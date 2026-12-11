@@ -17,7 +17,10 @@ function carryQueueLocation(store: Store): string {
 }
 
 function savedCarries(store: Store): Map<string, Carry> {
-  return carriesFrom(store.services.local.read(CARRY_KEY), carryQueueLocation(store));
+  const local = store.services.local;
+  const saved = local.read(CARRY_KEY);
+  const slots = saved == null || Array.isArray(saved) ? saved : resultValue(editLocal(local, CARRY_KEY, queueSlots));
+  return carriesFrom(slots, carryQueueLocation(store));
 }
 
 function carryOf(value: unknown): Carry | undefined {
@@ -31,10 +34,13 @@ function carryOf(value: unknown): Carry | undefined {
   }
 }
 
-function queueSlots(saved: unknown): unknown[] {
+function queueSlots(saved: unknown, retain?: (cause: Error) => void): unknown[] {
   if (saved == null) return [];
-  if (!Array.isArray(saved)) throw new Error('The saved attachment carry queue is not a list');
-  return saved;
+  if (Array.isArray(saved)) return saved;
+  const error = new Error('The saved attachment carry queue is not a list');
+  if (!retain) throw error;
+  retain(error);
+  return [];
 }
 
 function carriesFrom(saved: unknown, file: string): Map<string, Carry> {
@@ -48,16 +54,16 @@ function carriesFrom(saved: unknown, file: string): Map<string, Carry> {
 }
 
 /** #744: Change only decoded slots for this carry. Leave opaque slots and fields as saved. */
-function editCarrySlots(saved: unknown, key: string, carry?: Carry): unknown[] {
+function editCarrySlots(slots: unknown[], key: string, carry?: Carry): unknown[] {
   let found = false;
-  const slots = queueSlots(saved).filter((entry) => {
+  const next = slots.filter((entry) => {
     const decoded = carryOf(entry);
     if (!decoded || carryKey(decoded) !== key) return true;
     found = true;
     return carry !== undefined;
   });
-  if (carry && !found) slots.push(carry);
-  return slots;
+  if (carry && !found) next.push(carry);
+  return next;
 }
 
 /** What looking for the deal a recovered copy came from found: it, no such deal, or no answer (#744). */
@@ -103,7 +109,8 @@ export class AttachmentRecovery {
 
   private save(key: string, carry?: Carry) {
     try {
-      resultValue(editLocal(this.store.services.local, CARRY_KEY, (value) => editCarrySlots(value, key, carry)));
+      resultValue(editLocal(this.store.services.local, CARRY_KEY, (value, retain) =>
+        editCarrySlots(queueSlots(value, retain), key, carry)));
       return true;
     } catch (error) {
       noted(error, `saving the carry queue in ${carryQueueLocation(this.store)}`);

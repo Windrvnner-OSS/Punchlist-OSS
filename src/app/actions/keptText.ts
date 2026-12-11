@@ -27,14 +27,17 @@ function keptMap(stored: unknown): KeptMap {
   return Object.assign(Object.create(null) as KeptMap, Object.fromEntries(entries));
 }
 
-/** #1739: An explicit replacement or discard must be able to return the original text. */
-function editableMap(stored: unknown, key: string): KeptMap {
-  if (stored != null && (typeof stored !== 'object' || Array.isArray(stored))) {
-    throw new Error('The saved kept-text map is unreadable');
-  }
+/** #1739: A replacement or discard must hand back readable text or retain the unreadable bytes. */
+function editableMap(stored: unknown, key: string, retain?: (cause: Error) => void): KeptMap {
   const map = keptMap(stored);
-  if (Object.hasOwn(map, key) && !keptOf(map[key])) {
-    throw new Error(`The saved text for ${key} is unreadable`);
+  const malformed = stored != null && (typeof stored !== 'object' || Array.isArray(stored));
+  const problem = malformed ? 'The saved kept-text map is unreadable'
+    : Object.hasOwn(map, key) && !keptOf(map[key]) ? `The saved text for ${key} is unreadable` : undefined;
+  if (problem) {
+    const error = new Error(problem);
+    if (!retain) throw error;
+    retain(error);
+    delete map[key];
   }
   return map;
 }
@@ -60,8 +63,8 @@ export const KeepText = defineAction({
   }),
   async run(store, { target: key, text, record, base }) {
     let replaced: string | null = null;
-    const saved = editLocal(store.services.local, KEPT_TEXT, (stored) => {
-      const map = editableMap(stored, key);
+    const saved = editLocal(store.services.local, KEPT_TEXT, (stored, retain) => {
+      const map = editableMap(stored, key, retain);
       replaced = keptOf(map[key])?.text ?? null;
       const kept: Kept = { text, savedAt: store.services.clock.now() };
       if (record) kept.record = record;
@@ -103,8 +106,8 @@ export const DiscardKeptText = defineAction({
   input: z.strictObject({ target }),
   async run(store, { target: key }) {
     let discarded: string | undefined;
-    const saved = editLocal(store.services.local, KEPT_TEXT, (stored) => {
-      const map = editableMap(stored, key);
+    const saved = editLocal(store.services.local, KEPT_TEXT, (stored, retain) => {
+      const map = editableMap(stored, key, retain);
       discarded = keptOf(map[key])?.text;
       delete map[key];
       return map;

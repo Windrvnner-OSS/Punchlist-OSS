@@ -1,6 +1,6 @@
 import { pdfMetadata } from './convert';
-import { partText, readZip, ZipInputError, type ZipPackage } from './zipParts';
-import { UnzipTooLarge, UnsupportedZipMethod } from './officeZipMember';
+import { UnsupportedZipMethod } from './officeZipMember';
+import { partText, readZip, type ZipPackage } from './zipParts';
 import { noted } from '../ports/errorNotes';
 
 export type FileProperties = Record<string, string>;
@@ -13,24 +13,15 @@ const PDF = /\.pdf$/i;
 export function propertiesOfOffice(parts: ZipPackage): FileProperties {
   const properties: FileProperties = {};
   for (const part of OFFICE_PARTS) {
-    try {
-      const content = partText(parts, part);
-      if (content !== null) properties[part] = content;
-    } catch (error) {
-      // A complete raw inflate call cannot recover from malformed or truncated input (#1800).
-      const code = (error as { code?: string } | null)?.code;
-      const inputDefect = error instanceof UnzipTooLarge || error instanceof UnsupportedZipMethod;
-      if (!inputDefect && code !== 'Z_DATA_ERROR' && code !== 'Z_BUF_ERROR') throw error;
-      noted(error, 'reading a damaged property part');
-    }
+    const content = partText(parts, part);
+    if (content !== null) properties[part] = content;
   }
   return properties;
 }
 
 type PdfMetadata = { info: object; metadata: { getRaw(): string } | null };
 
-export function propertiesOfPdf(meta: PdfMetadata | null): FileProperties {
-  if (!meta) return {};
+export function propertiesOfPdf(meta: PdfMetadata): FileProperties {
   const properties = Object.fromEntries(Object.entries(meta.info).map(([key, value]) =>
     [key, typeof value === 'string' ? value : JSON.stringify(value)]));
   const xmp = meta.metadata?.getRaw();
@@ -40,23 +31,30 @@ export function propertiesOfPdf(meta: PdfMetadata | null): FileProperties {
 
 export const supportsFileProperties = (name: string): boolean => OFFICE.test(name) || PDF.test(name);
 
-/** Retry failed reads. Empty files and confirmed input defects settle without properties (#1800). */
-export async function fileProperties(name: string, bytes: () => Uint8Array): Promise<FileProperties | undefined> {
+/** #1800: A file may have text but still need its original metadata read again. */
+export function needsFileProperties(name: string, properties?: FileProperties): boolean {
+  return properties === undefined && supportsFileProperties(name);
+}
+
+/** Retry read failures and ambiguous decode failures without saving partial properties (#1800). */
+export async function fileProperties(
+  name: string, bytes: () => Uint8Array | Promise<Uint8Array>,
+): Promise<FileProperties | undefined> {
   if (!supportsFileProperties(name)) return undefined;
   let content: Uint8Array;
   try {
-    content = bytes();
+    content = await bytes();
   } catch (error) {
-    noted(error, 'reading a document for its properties');
+    noted(error, `reading the original bytes of ${name} for its properties`);
     return undefined;
   }
   if (content.length === 0) return {};
   try {
     if (OFFICE.test(name)) return propertiesOfOffice(readZip(content));
-    const metadata = await pdfMetadata(content);
-    return metadata === undefined ? undefined : propertiesOfPdf(metadata);
+    return propertiesOfPdf(await pdfMetadata(content));
   } catch (error) {
-    noted(error, 'reading the properties');
-    return error instanceof ZipInputError ? {} : undefined;
+    noted(error, `reading the properties of ${name}`);
+    // #1800: More bytes cannot make a declared compression method supported.
+    return error instanceof UnsupportedZipMethod ? {} : undefined;
   }
 }

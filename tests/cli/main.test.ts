@@ -59,10 +59,10 @@ test('open with a number outside the list is refused and is never read as a name
   expect(wrote('GetDeal')).toHaveLength(0);
 });
 
-test('open replaces a damaged state file and a failed save is reported', async () => {
+test('open saves a new selection after damage and reports a refused save', async () => {
   const { go, home } = setup();
   writeFileSync(path.join(home, 'cli.json'), '{"deal":17}');
-  expect(await go('questions')).toBe(1);
+  expect(await go('questions')).toBe(2);
   expect(await go('open', '1')).toBe(0);
   expect(JSON.parse(readFileSync(path.join(home, 'cli.json'), 'utf8'))).toMatchObject({ deal: 'd_a' });
   const blocked = setup();

@@ -142,12 +142,11 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - A linked Q&A log follows the exact selected headings when columns move. A selected unnamed column needs a heading
   and a reviewed mapping before a log update writes to the file. An update also asks for review if a saved
   heading is missing or a moved heading cannot be identified. Retained cells in unnamed columns stay in the archive (#282).
-- Decision: A Q&A log update first archives the file it replaces and never deletes anything else.
+- A Q&A log update first archives the file it replaces and never deletes anything else.
   It preserves the original at a recoverable name until a dated archive is verified and publication is attempted.
   A successful save moves only its own verified redundant aside into the archive's Moved workbooks recovery area,
-  preserving open handles, and retires its own settled publication receipt. A refused save that restores the
-  unchanged workbook creates no dated archive. Failed copies and unused archives are isolated and retained because a peer can still have them open
-  (#278).
+  preserving open handles, and retires its own settled publication receipt. Verified dated copies stay in the
+  team's archive (`01. Archive` by default) even when publication is refused. Failed partial copies are retained (#278).
   A log open elsewhere is retried every `timings.logRetryEvery` (default 30 seconds), up to `limits.logRetries`
   times (default 40, 20 minutes). A retry reports who has it open only when the lock file does.
 - The linked Q&A log is polled and app edits settle on the `timings.logRetryEvery` interval (30 seconds by default).
@@ -545,8 +544,9 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   listing stay in code.
 - The app's own unpacking of a Word, PowerPoint or Excel file stops at `limits.unzippedMB` (default 100 MiB, at least
   1). A file over it is named as unread, is read again on the next run, and is never saved as having no text. The
-  converter's own unpacking is not capped. Optional Office file properties settle per member. A member exceeding
-  the unpacking limit does not erase other properties or change the document-text retry rule (#1800).
+  converter's own unpacking is not capped.
+- Decision: Log and retry failed metadata reads, including truncation, without saving partial properties (#1800).
+  Only a successful empty read or logged unsupported Office property compression settles as empty.
 - The app keeps at most `limits.storedFiles` of its own files per person, a control-file setting (default 500, at
   least 10), in the model service's file store and never touches other files.
 - A file attached in the app shows in the folder Attachments wherever the app names a document's place and in a chat
@@ -593,6 +593,8 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   set-aside refusal leaves or restores the saved file. If restoration is also refused, its recovery copy
   is reported and the live name is not treated as missing data (#1739).
   A sole confirmed replacement is restored only to an absent live name, and its recovery bytes are kept (#2108).
+  A damaged selection becomes unselected. An unreadable draft or carry queue is set aside before an edit,
+  keeping the other preferences active (#2108).
 - A damaged undo journal (each PC's record of its actions, used for Undo and to recover interrupted work) is set aside, and its complete entries are still offered.
 - `discard` asks before discarding an interrupted operation and names that operation (#1055).
 - A deal's analysis is split between the PCs that have the deal open, in rounds (a round is one shared run of checks on the deal, split into pieces of work) that any PC can take over. A requested check that an abandoned round doesn't cover writes that round off.
@@ -652,8 +654,8 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   reply and is asked again with the first request, and the new request quotes what it named and tells it to name only
   the ids on the lines that open and close each item, whatever the number of items (#1105, #1162, #1665). In a chat, the
   documents it opened and the questions its searches showed, kept with the conversation, are the ones given.
-- Decision: A model reply with a non-text member in a text list is unusable and is asked again (#1105). In memo grouping,
-  a malformed risk title rejects only its row, and the rejected row is kept in the failure log.
+- Decision: A model reply with a non-text member in a text list is unusable and is asked again (#1105).
+  In memo grouping, a malformed risk title rejects only its row, and the rejected row is kept in the failure log.
 - Decision: Omitted families and not-read reasons are counted in model tool results. Chat and check turns count
   rejected document journal lines. Their originals stay in place and their causes are in the failure log (#1805, #2071).
 - A reply cut off at the output limit keeps the entries before its last; one of those entries naming an id the call

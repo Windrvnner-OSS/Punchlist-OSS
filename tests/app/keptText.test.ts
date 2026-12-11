@@ -1,3 +1,6 @@
+import { hostPreferences } from '../../src/backend/hostPreferences';
+import { memFolder } from '../adapters/memFolder';
+import { Store } from '../../src/app/store';
 import { describe, expect, it, vi } from 'vitest';
 import { DiscardKeptText, KeepText, ReadKeptText } from '../../src/app/actions/keptText';
 import { largeDeal, make } from './dealKit';
@@ -116,4 +119,38 @@ it('Refused kept-text edit leaves original bytes', async () => {
     expect.soft(await DiscardKeptText.run(made.store, { target })).toMatchObject({ ok: false });
     expect.soft(JSON.stringify(local.read('kept-text'))).toBe(before);
   }
+});
+
+it('retains an unreadable draft before saving a new one, without hiding healthy drafts', async () => {
+  const made = make();
+  const files = memFolder();
+  const original = '{"kept-text":{"broken":{"text":500},"healthy":{"text":"Keep me"}}}';
+  files.write('preferences.json', original);
+  const warn = vi.fn();
+  const local = hostPreferences(files, warn);
+  const store = new Store({ ...made.store.services, local });
+  expect(await KeepText.run(store, { target: 'broken', text: 'New text' }))
+    .toMatchObject({ ok: true, value: { replaced: null } });
+  const backup = files.list().find((name) => name.startsWith('preferences.json.damaged-'));
+  expect(backup && files.read(backup)).toBe(original);
+  expect(local.read('kept-text')).toMatchObject({ broken: { text: 'New text' }, healthy: { text: 'Keep me' } });
+  expect(warn).toHaveBeenCalledWith(expect.stringContaining('The saved text for broken is unreadable'));
+});
+
+it('does not overwrite a peer file installed by a recovery observer', async () => {
+  const made = make();
+  const files = memFolder();
+  const original = '{"kept-text":{"broken":{"text":500}},"other":"original"}';
+  files.write('preferences.json', original);
+  const local = hostPreferences(files, () => {
+    const live = JSON.parse(files.read('preferences.json')!);
+    files.write('preferences.json', JSON.stringify({ ...live, other: 'new edit' }));
+  });
+  const store = new Store({ ...made.store.services, local });
+  expect(await KeepText.run(store, { target: 'broken', text: 'New text' })).toMatchObject({ ok: true });
+  expect(JSON.parse(files.read('preferences.json')!)).toMatchObject({
+    'kept-text': { broken: { text: 'New text' } }, other: 'new edit',
+  });
+  const backup = files.list().find((name) => name.startsWith('preferences.json.damaged-'));
+  expect(backup && files.read(backup)).toBe(original);
 });

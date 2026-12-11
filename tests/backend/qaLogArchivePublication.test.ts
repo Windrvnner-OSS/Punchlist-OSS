@@ -84,13 +84,13 @@ describe('archiving around workbook publication', () => {
     });
   }
 
-  it('creates no dated archive when a failed publication restores the checked log', () => {
+  it('keeps the dated archive when a failed publication restores the checked log', () => {
     const folder = withLog();
     const live = path.join(folder, FILE);
     refusePublication(live);
     expect(() => save(folder, 'Updated log')).toThrow('Publication refused');
     expect(sha256(fs.readFileSync(live))).toBe(sha256(bytes('theirs')));
-    expect(archiveHashes(folder)).toEqual([]);
+    expect(archiveHashes(folder)).toEqual([sha256(bytes('theirs'))]);
     expect(list(folder).filter((name) => name.endsWith('.old')).map((name) => read(folder, name))).toEqual(['theirs']);
   });
   it('leaves a recovered copy dormant while the live workbook still holds its exact bytes', () => {
@@ -350,15 +350,33 @@ describe('archiving around workbook publication', () => {
       expect(archived(d)).toEqual([theirs]);
       expect(read(d)).toBe('theirs');   // the save failed: the log is as it was
     });
-    it('a part-way archive write does not remove the original', () => {
+    it('isolates a short archive copy even when its handle also refuses to close', () => {
       const d = withLog();
-      const real = fs.writeFileSync;
-      vi.spyOn(fs, 'writeFileSync').mockImplementation(((p: fs.PathOrFileDescriptor, data: Uint8Array) => {
-        if (typeof p === 'number') { fs.writeSync(p, data.slice(0, 2)); throw eio(); }
-        return real(p, data);
-      }) as typeof fs.writeFileSync);
+      const write = fs.writeFileSync;
+      const close = fs.closeSync;
+      const where = trackPaths();
+      let wroteShort = false;
+      vi.spyOn(fs, 'writeFileSync').mockImplementation((file, data, options) => {
+        if (typeof file === 'number' && where(file).includes('Archive')) {
+          fs.writeSync(file, (data as Uint8Array).slice(0, 2));
+          wroteShort = true;
+          throw eio();
+        }
+        write(file, data, options);
+      });
       vi.spyOn(fs, 'ftruncateSync').mockImplementation(() => { throw eio(); });
-      expect(() => save(d, 'ours')).toThrow();
+      let refusedClose = false;
+      vi.spyOn(fs, 'closeSync').mockImplementation((fd) => {
+        const archive = where(fd).includes('Archive');
+        close(fd);
+        if (archive) {
+          refusedClose = true;
+          throw eio();
+        }
+      });
+      expect(() => save(d, 'ours')).toThrow('EIO');
+      expect(wroteShort).toBe(true);
+      expect(refusedClose).toBe(true);
       vi.restoreAllMocks();
       expect(archived(d)).toEqual([]);
       expect(read(d)).toBe('theirs');

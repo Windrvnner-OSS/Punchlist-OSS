@@ -2,7 +2,7 @@ import { memoryLines } from '../domain/dealMemory';
 import type { Deal } from '../domain/model';
 import { kebab } from './input';
 import type { ActionOutcome } from '../app/dispatchCatalog';
-import type { Failure, Result } from '../domain/result';
+import { failureParts, type Failure, type Result } from '../domain/result';
 import { singleLineDisplayText } from '../domain/displayText';
 
 export interface DealLabel { number?: number; name: string; id: string }
@@ -47,6 +47,7 @@ function failureBody(error: Failure, command: string, fix?: string, code?: numbe
   return {
     code: kind,
     ...detail,
+    ...failureParts(error),
     hint: hint === detail.message ? undefined : hint,
     fix: fix ?? fixFor(error, command),
   };

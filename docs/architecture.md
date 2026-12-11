@@ -253,15 +253,16 @@ pairs once: the pairs inside the items brought in, and the pairs between them an
 call asks for alone (`splitCompare` in `src/backend/sameSplit.ts`). A call showing as many tokens as one already
 refused is cut without being sent. A pair too long even alone leaves its item listed as missed, to be asked about again.
 Every model call goes through the outer quiet retry policy (`src/backend/retry.ts`). It asks twice more by default
-for empty or unusable replies and for failures that resending can fix. A non-text member makes a text list unusable
-before the caller uses it. Exceptions that trigger a retry are recorded quietly in the failure log, and an exception
-that ends the call is passed to the caller. A successful HTTP reply that is not JSON follows this path, with its exact
-body kept. The connectors classify provider response codes before length wording and report failures as
-`ModelError`. Fetch-based connectors share the inner retry loop (`src/backend/requestRetry.ts`). It records failed
-attempts quietly in the failure log before retrying and redacts credentials before reporting the terminal error. It
-caps Retry-After (seconds or HTTP date) at 60 seconds and applies jitter only to its own backoff. The direct SDK route
-keeps the SDK's inner loop. A spend or usage cap skips inner retries and uses the outage schedule, showing the
-provider's own message while the service is unavailable.
+for empty or unusable replies and for failures that resending can fix. Exceptions that trigger a retry are recorded
+quietly in the failure log. An exception that ends the call is passed to the caller. A successful HTTP reply that
+is not JSON follows this path, with its exact body kept. The connectors classify provider response codes before
+length wording and report failures as `ModelError`. Fetch-based connectors share the inner retry loop
+(`src/backend/requestRetry.ts`). It also records failed attempts quietly in the failure log before retrying,
+and redacts credentials before reporting the terminal error. It caps Retry-After (seconds or HTTP date) at 60 seconds
+and applies jitter only to its own backoff. The direct SDK route keeps the SDK's inner loop. A spend or
+usage cap skips inner retries and uses the outage schedule, showing the provider's own message while the service
+is unavailable.
+A non-text member makes a text list unusable before the caller uses it (#1105).
 Every call gets these retries, however many calls before it failed. A reply still unusable when its tries run out,
 or a JSON repair of one that names such an id, is a failed reply and is never used: a draft or a reassessment then
 goes on to its next try where it has one (once more, then once to the thorough model) and fails after the last; a
@@ -520,12 +521,16 @@ was unreachable.
 
 Each install stores its local preferences and live-operation heartbeat separately from the team's shared records.
 It keeps an ID for each shared folder (`install.json`, with a second copy), and an undo journal (`ops-<id>.json`).
-Saved preferences, folder placements and rules, profile, account sign-in and deal selection use the local-data
-recovery boundary. A damaged file moves to a named copy before defaults can be saved. The CLI reports the copy's
-path and decoder cause on the command's stderr. The host reports them through `punchlist failures`, or on stderr
+A corrupt preference or heartbeat file is set aside rather than overwritten with no record of the failure.
+The local-data recovery boundary also covers folder placements and rules, profile, account sign-in and deal selection.
+A damaged file moves to a named copy before defaults can be saved. The CLI reports the copy's path and decoder
+cause on the command's stderr. The host reports them through `punchlist failures`, or on stderr
 if the log is unavailable. If inspection or naming the backup fails after the move, recovery restores the
 original name without replacing a peer. If the disk also refuses restoration, later reads report the retained
-copy instead of treating the missing live name as permission to save defaults.
+copy instead of treating the missing live name as permission to save defaults. A retained damaged selection leaves
+no deal selected. For an unreadable kept-text target, whole kept-text map, or non-list attachment carry queue,
+the host retains the exact preferences file before replacing only the affected data. Other preferences and readable
+drafts stay active.
 A confirmed folder placement is saved before its derived search rule. A rule write refusal is reported in the
 failure log, and folder search can learn the rule again from the saved placement.
 
@@ -615,6 +620,9 @@ The code is in `src/backend/documents.ts`, `convert.ts`, `libreOfficeConverter.t
   `attachments/`. Files attached to a chat with no deal are kept with that person's conversations. Each indexed file
   keeps its
   nonzero timestamps per place and PC, and the journal keeps the original Office property parts or PDF metadata (#1800).
+  A failed metadata read is logged and retried on the next look, even when the listing is unchanged. Attachments
+  retry metadata from a verified copy without a fresh upload. An unsupported Office property compression method
+  settles with an empty map and a diagnostic. Truncation never settles, and no partial map is saved (#1800).
 - **A document's ID is derived from the SHA-256 hash of its bytes** (`docIdFor`), so every PC gets the same ID, and a citation opens the document by its content or not at all.
 - **Everything with pages becomes a PDF.** LibreOffice uses a separate profile and shows tracked changes as markup.
   Spreadsheets stay in their native format and are cited by sheet and cell. `read files`, `read pages`, and
@@ -948,23 +956,26 @@ A deal's checklist is made up of its own item records, linked to the findings an
 
 - **The Q&A log** (`src/app/qaLog.ts`, `src/backend/qaLogs.ts`) is the team's own spreadsheet. The deal records its
   location and selected columns. An update reads the log as it is, works out the cells to change
-  (`src/domain/logWrite.ts`), and writes them into a copy (`src/backend/spreadsheets.ts`). It checks that only those
-  cells changed, moves the live file to a recoverable working name, verifies a dated copy of the replaced bytes,
-  and claims the live name without replacing another writer's file (`src/backend/qaLogFolder.ts`). Once published,
+  (`logWrite` in `src/domain/logWrite.ts`, using the import's exact row lookup), and writes them into a copy
+  (`editLog` in `src/backend/spreadsheets.ts`). It checks that only those cells changed, moves the live file to a
+  recoverable working name, verifies a dated copy of the replaced bytes, and claims the live name without replacing
+  another writer's file (`src/backend/qaLogFolder.ts`). Once published,
   the save moves its own aside into the archive's Moved workbooks recovery area only if the dated snapshot
   still holds its bytes. The original inode stays there because an already-open handle can still write to it.
   Retained-edit reads check every recognized archive for these originals, as well as workbooks beside the live log.
-  After a refused publication, if the unchanged workbook is restored, the unused archive is moved out of the dated
-  namespace. Failed copies and unused archives remain in recovery because a peer may still be writing through an
-  open handle. A peer replacement caught by isolation is restored without replacing another
-  file or reported at its retained path. Before a linkless write, a shared receipt records the complete
-  workbook hashes. The receipt is placed whole before the write begins. Readers check it against the bytes they
-  read and reject a snapshot that changes across those checks. The publishing call retires its own settled receipt.
+  After a refused publication, the verified dated copy stays in the team's archive (`01. Archive` by default).
+  Failed partial copies remain in recovery because a peer may still be writing through an open handle.
+  A peer replacement caught by isolation is restored without replacing another file or reported at its retained
+  path. Before a linkless write, a shared receipt records the complete workbook hashes.
+  The receipt is placed whole before the write begins. Readers check
+  it against the bytes they read and reject a snapshot that changes across those checks. The publishing call retires
+  its own settled receipt.
   If receipt settlement fails, the save reports the error and keeps the full recovery copy. A different live file
   that cannot be a prefix of that verified copy remains readable. Reading the complete publication can settle its
   receipt when the share allows it.
   An edit saved just before the move is merged back cell by cell
-  (`src/domain/keptMerge.ts`), with its rows lined up by the import's exact lookup (`src/domain/qaMatch.ts`).
+  (`mergeKept` in `src/domain/keptMerge.ts`), with rows lined up by the import's exact lookup
+  (`matchQuestions` in `src/domain/qaMatch.ts`).
   The linked-log lookup also recognizes the last-written wording and sender and the workbook's own row number. The
   update and `log` list unmatched workbook rows (excluding spacers) and matched rows with a status, priority, or
   response the app cannot hold.
@@ -1098,9 +1109,9 @@ what was being done and keeps the caught one as its `cause`. It copies `code`, `
 log, and with none installed the note goes to stderr. The default `settled` mapper, `failedAs` (including
 `failedWith`), `noted`, and the CLI's unexpected-error handler share `errorText` in `src/domain/result.ts`.
 It shows each distinct provider/model tag along a cause chain and renders aggregate branches in order, without
-following ancestor cycles or showing refused replies. A damaged saved sign-in file is kept privately, and its full
-original parse error stays in the failure log. Use `failureText` for a complete Failure diagnostic and `failureParts`
-to keep the headline and cause separate, as ordinary CLI output does.
+following ancestor cycles or showing refused replies. Use `failureText` for a complete Failure diagnostic and
+`failureParts` to keep the headline and cause separate, as ordinary CLI output does.
+A damaged saved sign-in file is kept privately, and its full original parse error stays in the failure log.
 
 `scripts/grit/keep-the-error.grit` rejects unnamed or unused caught errors and replacement errors without a cause.
 A separate production plugin, `scripts/grit/render-the-error.grit`, rejects direct Result message and cause reads

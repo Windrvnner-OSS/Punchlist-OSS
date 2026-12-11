@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import type { LocalEdit } from '../ports/local';
 import type { LocalStore } from '../ports';
 import { failedWith, ok, type Failure, type Result } from '../domain/result';
 import type { Store } from './store';
@@ -65,7 +66,7 @@ export function updatedPrefs(value: unknown, change: PrefsChange): Record<string
 }
 
 /** Browser adapters already read live values. A bridged snapshot checks for concurrent edits before committing. */
-export function editLocal<T>(local: LocalStore, key: string, edit: (value: unknown) => T): Result<T> {
+export function editLocal<T>(local: LocalStore, key: string, edit: LocalEdit<T>): Result<T> {
   if (local.update) return local.update(key, edit);
   const next = edit(local.read(key));
   const saved = local.write(key, next);

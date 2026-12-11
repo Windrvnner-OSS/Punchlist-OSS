@@ -21,14 +21,6 @@ export function writeLocalDataFile(
   }
 }
 
-const localDataReadRefusal = Symbol('local data read refusal');
-
-/** Callers that supply their own file context can render the underlying diagnostic directly. */
-export function localDataReadDiagnostic(error: unknown): string {
-  const read = error as { [localDataReadRefusal]?: true; cause?: unknown } | null | undefined;
-  return errorText(read?.[localDataReadRefusal] ? read.cause : error);
-}
-
 function readSavedFile(folder: LocalDataFolder, name: string): Buffer | null {
   try {
     const bytes = folder.readBytes ? folder.readBytes(name) : 'read' in folder ? folder.read(name) : null;
@@ -39,8 +31,7 @@ function readSavedFile(folder: LocalDataFolder, name: string): Buffer | null {
       expected(error, 'ENOENT', 'ENOTDIR');
       return null;
     }
-    const refused = chained(`The saved file could not be read: ${localDataPath(folder, name)}`, error);
-    throw Object.assign(refused, { [localDataReadRefusal]: true });
+    throw chained(`The saved file could not be read: ${localDataPath(folder, name)}`, error);
   }
 }
 
@@ -224,16 +215,37 @@ export function readLocalDataBytes(folder: LocalDataFolder, name: string): Buffe
 }
 
 export function readLocalDataFile<T>(
-  folder: LocalDataFolder, name: string, decode: (text: string | null) => T, warn: (message: string) => void,
+  folder: LocalDataFolder, name: string, decode: (text: string | null, bytes: Buffer | null) => T,
+  warn: (message: string) => void,
 ): T {
   for (;;) {
     const bytes = readLocalDataBytes(folder, name);
     try {
-      return decode(bytes?.toString('utf8') ?? null);
+      return decode(bytes?.toString('utf8') ?? null, bytes);
     } catch (error) {
       if (bytes === null) throw error;
       if (!readSavedFile(folder, name)?.equals(bytes)) continue;
       inspectMovedFile(folder, name, bytes, error, warn);
     }
   }
+}
+
+/** Preserve exact bytes before changing one unreadable slot in an otherwise usable file (#2108). */
+export function retainLocalData(
+  folder: LocalDataFolder, name: string, bytes: Buffer | null, cause: Error,
+): string {
+  const backup = `${name}.damaged-${randomUUID()}`;
+  const at = localDataPath(folder, backup);
+  try {
+    if (bytes === null || !readSavedFile(folder, name)?.equals(bytes)) {
+      throw new Error('The saved file changed before the damaged data could be kept');
+    }
+    placeRecoveryCopy(folder, name, backup);
+    if (!readSavedFile(folder, backup)?.equals(bytes) || !readSavedFile(folder, name)?.equals(bytes)) {
+      throw new Error('The saved file changed while the damaged data was being kept');
+    }
+  } catch (error) {
+    throw recoveryError(`Could not verify the retained file at ${at}`, cause, error);
+  }
+  return `Saved app data was damaged. A copy was kept as ${at}. ${errorText(cause)}`;
 }

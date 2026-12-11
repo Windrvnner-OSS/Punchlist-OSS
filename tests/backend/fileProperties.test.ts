@@ -2,7 +2,8 @@
 import zlib from 'node:zlib';
 import { expect, it, vi } from 'vitest';
 import { fileProperties, propertiesOfOffice, propertiesOfPdf } from '../../src/backend/fileProperties';
-import { readZip } from '../../src/backend/zipParts';
+import { readZip, writeZip } from '../../src/backend/zipParts';
+import { installErrorNotes, type ErrorNote } from '../../src/ports/errorNotes';
 import { notesWithProperties, parts } from './propertyKit';
 
 it('keeps every Office property part as raw strings', () => {
@@ -18,15 +19,11 @@ it('keeps every PDF Info field and the XMP string as raw strings', () => {
   });
 });
 
-it.each(['malformed', 'truncated'])('settles a %s deflate stream without dropping other properties', (kind) => {
+it.each(['malformed', 'truncated'])('refuses a partial property map when a deflate stream is %s', (kind) => {
   const zip = readZip(notesWithProperties());
   const metadata = zip.entries.find((entry) => entry.name === 'docProps/core.xml')!;
   metadata.data = kind === 'malformed' ? new Uint8Array([255, 255, 255]) : metadata.data.subarray(0, 1);
-  expect(propertiesOfOffice(zip)).toEqual({
-    'docProps/app.xml': parts['docProps/app.xml'],
-    'docProps/custom.xml': parts['docProps/custom.xml'],
-  });
-  expect(propertiesOfPdf(null)).toEqual({});
+  expect(() => propertiesOfOffice(zip)).toThrow();
 });
 
 it('leaves a failed file read available for retry', async () => {
@@ -35,10 +32,9 @@ it('leaves a failed file read available for retry', async () => {
   expect(await fileProperties('Agreement.docx', notesWithProperties)).toEqual(parts);
 });
 
-it('returns no properties from a damaged Office package or PDF', async () => {
+it.each(['Agreement.docx', 'Agreement.pdf'])('retries a damaged %s', async (name) => {
   const bytes = () => new Uint8Array([255, 255, 255]);
-  expect(await fileProperties('Agreement.docx', bytes)).toEqual({});
-  expect(await fileProperties('Agreement.pdf', bytes)).toEqual({});
+  expect(await fileProperties(name, bytes)).toBeUndefined();
 });
 
 it('does not cache a partial Office property map when an inflater runs out of memory', async () => {
@@ -61,25 +57,36 @@ it.each(['Empty.pdf', 'Empty.xlsx'])('settles properties for the zero-byte file 
   expect(await fileProperties(name, () => new Uint8Array())).toEqual({});
 });
 
-it('settles an over-budget property part without dropping the other parts', async () => {
+it('does not cache a partial map when a property part exceeds the unpacking limit', async () => {
   const inflate = vi.spyOn(zlib, 'inflateRawSync').mockImplementationOnce(() => {
     throw Object.assign(new RangeError('Unpacked data exceeds maxOutputLength'), { code: 'ERR_BUFFER_TOO_LARGE' });
   });
   try {
-    expect(await fileProperties('Agreement.docx', notesWithProperties)).toEqual({
-      'docProps/app.xml': parts['docProps/app.xml'],
-      'docProps/custom.xml': parts['docProps/custom.xml'],
-    });
+    expect(await fileProperties('Agreement.docx', notesWithProperties)).toBeUndefined();
+    expect(await fileProperties('Agreement.docx', notesWithProperties)).toEqual(parts);
   } finally {
     inflate.mockRestore();
   }
 });
 
-it('settles an unsupported property member without dropping the other parts', () => {
+it('does not return a partial map for an unsupported property member', () => {
   const zip = readZip(notesWithProperties());
   zip.entries.find((entry) => entry.name === 'docProps/core.xml')!.method = 99;
-  expect(propertiesOfOffice(zip)).toEqual({
-    'docProps/app.xml': parts['docProps/app.xml'],
-    'docProps/custom.xml': parts['docProps/custom.xml'],
-  });
+  expect(() => propertiesOfOffice(zip)).toThrow();
+});
+
+it('settles unsupported property compression with a diagnostic and no partial map', async () => {
+  const zip = readZip(notesWithProperties());
+  zip.entries.find((entry) => entry.name === 'docProps/custom.xml')!.method = 99;
+  const notes: ErrorNote[] = [];
+  installErrorNotes((note) => notes.push(note));
+  try {
+    expect(await fileProperties('Agreement.docx', () => writeZip(zip))).toEqual({});
+    expect(notes).toEqual([{
+      what: 'reading the properties of Agreement.docx',
+      text: 'Unsupported ZIP method 99 for member docProps/custom.xml',
+    }]);
+  } finally {
+    installErrorNotes(undefined);
+  }
 });

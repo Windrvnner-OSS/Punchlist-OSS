@@ -1,6 +1,8 @@
 import type { Folder } from './logRepository';
-import { localDataPath, readLocalDataFile } from './localDataFile';
+import { localDataPath, readLocalDataFile, retainLocalData } from './localDataFile';
+import type { LocalEdit } from '../ports/local';
 import { chained } from '../domain/errors';
+import { noted } from '../ports/errorNotes';
 
 const FILE = 'preferences.json';
 const ALIVE = 'heartbeat.json';
@@ -25,13 +27,26 @@ export function preferenceFiles(folder: Folder, warn: (message: string) => void,
   };
 
   /** Read the file again before replacing it. A cached read is not authority to overwrite saved bytes. */
-  function update<T>(key: string, edit: (value: unknown) => T): T {
+  function update<T>(key: string, edit: LocalEdit<T>): T {
     const file = fileFor(key);
-    const current = readLocalDataFile(folder, file, readValues, warn);
+    const snapshot = readLocalDataFile(folder, file, (text, bytes) => ({ current: readValues(text), bytes }), warn);
+    let warning: string | undefined;
     try {
-      return saveUpdate(file, current, key, edit);
+      if (file === ALIVE) return saveUpdate(file, snapshot.current, key, edit);
+      return saveUpdate(file, snapshot.current, key, (value) => edit(value, (cause) => {
+        warning = retainLocalData(folder, file, snapshot.bytes, cause);
+      }));
     } catch (error) {
       throw chained(`The saved file could not be updated: ${localDataPath(folder, file)}`, error);
+    } finally {
+      if (warning) {
+        try {
+          // An observer must not run between verifying the recovery snapshot and publishing the edit.
+          warn(warning);
+        } catch (error) {
+          noted(chained(warning, error), 'reporting the retained preferences');
+        }
+      }
     }
   }
 

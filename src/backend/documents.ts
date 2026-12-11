@@ -69,7 +69,7 @@ import { familyDraftRefs, familyListing } from './familyClues';
 import { timesOf, unreadableMark } from './placeTimes';
 import { contentCounts, documentJournal, isGone, placeKey } from './documentJournal';
 import { makePrivateFolder, makeStagingFolder } from './temporaryFile.mjs';
-import { attachmentNeedsWords, wordsIndexed } from './documentWordCoverage';
+import { attachmentNeedsRead, wordsIndexed } from './documentWordCoverage';
 import { roomCache, roomPath, shownFolder, ATTACHED } from './roomPath';
 import { collectUnreadFolders } from './unreadFolders';
 import { insideRoot, physicalFolderRoot } from './insideRoot';
@@ -79,7 +79,7 @@ import { attachmentFiles } from './attachmentFiles';
 import { bringFile, type RoomCopyPort, type Tally } from './roomFileCopy';
 import { sameRoomAs, type RoomMatch } from './sameRoom';
 import { evenSample } from './evenSample';
-import { fileProperties, supportsFileProperties, type FileProperties } from './fileProperties';
+import { fileProperties, needsFileProperties, type FileProperties } from './fileProperties';
 import { noted, notedUnless } from '../ports/errorNotes';
 import { whenSettled } from '../domain/errors';
 
@@ -946,7 +946,7 @@ export function nodeDocuments(o: DocumentsOptions) {
       || !seenHereAt(dealId, docId, folder, rel);
     const oldTimes = both(dealId).sight.get(docId)?.places.get(key)?.times?.[o.installId];
     const timeChanged = times.created !== oldTimes?.created || times.modified !== oldTimes?.modified;
-    const needsProperties = had?.properties === undefined && supportsFileProperties(name);
+    const needsProperties = needsFileProperties(name, had?.properties);
     if (changed || timeChanged || needsProperties) {
       if (changed) folders.told.add(folder);
       const properties = needsProperties ? await fileProperties(name, () => fs.readFileSync(src)) : had?.properties;
@@ -1035,12 +1035,19 @@ export function nodeDocuments(o: DocumentsOptions) {
     }
     return r;
   }
-  /**
-   * The files attached in the app that have no words yet, or that this PC's index does not hold (after the index's
-   * version changed, #1147). They are in no folder the run reads, so each is read once here, where it is kept, and its
-   * record said again if it changed. One whose text could not be read is named in `names` and counted in the result:
-   * each run reads it again, and while any is unread no folder of the run keeps its listing (#427).
-   */
+  /** #1800: Retry metadata from a verified copy, independently of the attachment's text and meaning. */
+  async function retryAttachedProperties(dealId: string, doc: DocRecord, places: DocPlace[]): Promise<void> {
+    const eligible = places.filter(({ name }) => needsFileProperties(name, doc.properties));
+    const source = findMatchingAttachment(eligible, (place, failed) => matchingPlace(dealId, place, doc.hash, failed));
+    if (!source) return;
+    const { place, at } = source;
+    const properties = await fileProperties(place.name, () => verifiedBytes(doc, at));
+    if (properties === undefined) return;
+    const { name, rel } = place;
+    say(dealId, { docId: doc.docId, hash: doc.hash, name, folder: ATTACHED, rel, size: doc.size, properties });
+  }
+
+  /** Retry attachments outside room listings and name any text read failures (#427, #1147). */
   async function readAttached(
     dealId: string,
     names: string[],
@@ -1058,7 +1065,8 @@ export function nodeDocuments(o: DocumentsOptions) {
       const missingMeaning = await meaning.needs(dealId, d.docId);
       const unindexed = !!o.index && !o.index.has(dealId, d.docId);
       const unreadSource = { value: false };
-      // #1823: Retry from any synced copy with the recorded bytes. A listed copy can still be locked.
+      await retryAttachedProperties(dealId, d, attached);
+      // #1823: Retry from any synced copy with the recorded bytes.
       const source = missingMeaning || unindexed
         ? findMatchingAttachment(attached, (place, failed) => matchingPlace(dealId, place, d.hash, failed), unreadSource)
         : { place: first, at: insideRoot(attachments, first.rel) };
@@ -1382,23 +1390,17 @@ export function nodeDocuments(o: DocumentsOptions) {
     list: (dealId, folder, errors) => walk(localOf(dealId, folder), errors),
   });
 
-  /**
-   * Has anything changed in the folders this PC has indexed for a deal since a run last read them? Each folder is
-   * listed (names, sizes and dates; nothing is opened) and the listing compared with the last run's. A folder that changed,
-   * or whose last run did not finish, is indexed again, and the run decides what is new, changed or gone, as it always does.
-   * A folder that cannot be listed whole, or reads as empty, is not reachable now: nothing is started or said for it.
-   * 'unknown' for a deal this PC was never asked to index (indexing it is a person's to start); 'running' when a run is under way.
-   */
+  /** Recheck indexed folders with changed listings and available attachments with pending reads. */
   async function lookAgain(dealId: string, quietUntil?: number): Promise<Result<'same' | 'running' | 'unknown'>> {
     const kept = stoppedAt[dealId] ?? {};
-    if (!o.meaning && !o.index && !Object.keys(kept).length) return ok('unknown');
     if (busy(dealId)) return ok('running');
+    const attachedUnread = attachmentNeedsRead(o.index, dealId, attachments, () => records(dealId).values());
+    if (!o.meaning && !o.index && !Object.keys(kept).length && !attachedUnread) return ok('unknown');
     const on = new Set(await o.folders(dealId));
     const check = await meaning.recheck(dealId, on, !!Object.keys(kept).length);
     const again: DealFolder[] = [];
     const listings = new Map<string, RoomListing>();
-    const attachedNeedsRead = check.missing.has(ATTACHED)
-      || attachmentNeedsWords(o.index, dealId, attachments, () => records(dealId).values());
+    const attachedNeedsRead = check.missing.has(ATTACHED) || attachedUnread;
     if (!check.known && !attachedNeedsRead) return ok('unknown');
     for (const [p, f] of Object.entries(kept)) {
       if (!on.has(p)) continue;                                            // taken off the deal: never read again

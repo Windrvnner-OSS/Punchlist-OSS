@@ -236,10 +236,7 @@ export function publishMovedLog(log: MovedLog, archive: CreatedCopy): LogSave {
       log.retainStage(chained(`The replaced workbook remains at ${aside} and ${archive.file}`, error));
     });
   } finally {
-    if (!published) {
-      finishLogSave(at, aside);
-      withdrawUnusedArchive(log, archive);
-    }
+    if (!published) finishLogSave(at, aside);
   }
   return published ? { status: 'written', archive: archive.name } : { status: 'later' };
 }
@@ -281,14 +278,4 @@ function verifiedArchive(archive: CreatedCopy, hash: string): boolean {
   const after = fs.lstatSync(archive.file, { bigint: true, throwIfNoEntry: false });
   return after?.isFile() === true && after.ctimeNs === before.ctimeNs && after.mtimeNs === before.mtimeNs
     && after.size === before.size && fileClaimAt(archive.file, archive.claim) === 'same';
-}
-
-/** #278: If the original is back in place, isolate the unused copy before checking what actually moved. */
-function withdrawUnusedArchive({ at, aside, hash }: MovedLog, archive: CreatedCopy): void {
-  try {
-    if (!checkedLog(at, hash) || !checkedLog(aside, hash)) return;
-    isolateClaim(archive.file, archive.claim, (bytes) => sha256(bytes) === hash);
-  } catch (error) {
-    noted(error, `withdrawing an unused Q&A archive (original retained at ${aside})`);
-  }
 }

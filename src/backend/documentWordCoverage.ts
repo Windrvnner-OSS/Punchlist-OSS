@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import { docIdFor } from '../domain/documentId';
 import type { DocRecord, Listed } from './documents';
 import { insideRoot } from './insideRoot';
+import { needsFileProperties } from './fileProperties';
 import { ATTACHED } from './roomPath';
 import type { WordIndex } from './wordIndex';
 
@@ -22,15 +23,14 @@ export function wordsIndexed(
   });
 }
 
-/** Attachments have no folder listing. Retry an available attachment whose local entry is missing. */
-export function attachmentNeedsWords(
+/** Attachments have no folder listing. Retry an available attachment whose words or properties need a read. */
+export function attachmentNeedsRead(
   index: WordCoverage | undefined, dealId: string, attachments: string, records: () => Iterable<DocRecord>,
 ): boolean {
-  if (!index) return false;
   for (const record of records()) {
-    if (index.has(dealId, record.docId)) continue;
+    const needsWords = index && !index.has(dealId, record.docId);
     for (const place of [record, ...(record.copies ?? [])]) {
-      if (place.folder !== ATTACHED) continue;
+      if (place.folder !== ATTACHED || (!needsWords && !needsFileProperties(place.name, record.properties))) continue;
       const file = insideRoot(attachments, place.rel);
       if (file && fs.existsSync(file)) return true;
     }

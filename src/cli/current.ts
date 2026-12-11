@@ -1,9 +1,9 @@
 import path from 'node:path';
 import { dealsMatchingReference } from '../app/dealReference';
-import { localDataReadDiagnostic, readLocalDataBytes, readLocalDataFile } from '../backend/localDataFile';
+import { readLocalDataFile, writeLocalDataFile } from '../backend/localDataFile';
 import { nodeFolder } from '../backend/nodeFolder';
-import { isKind } from '../domain/errors';
-import { errorText, fail, failedAs, failedWith, notFound, ok, type Result } from '../domain/result';
+import { chained, isKind } from '../domain/errors';
+import { fail, failedWith, notFound, ok, type Result } from '../domain/result';
 import type { Page } from '../domain/page';
 import { noted } from '../ports/errorNotes';
 import type { DealLabel } from './output';
@@ -58,27 +58,29 @@ function decodeState(text: string | null): State {
   return raw as State;
 }
 
+const selectionWarning = (message: string) => noted(new Error(message), 'recovering the saved deal selection');
+
+export const reportSelectionRecovery = (stderr: TextSink) => (message: string) =>
+  stderr.write(`Recovering the saved deal selection: ${message}\n`);
+
 /** The deal `open` chose, saved without dropping saved selection data (#1739). */
 export function saveOpenedDeal(
   home: string, id: string,
-  warn = (message: string) => noted(new Error(message), 'recovering the saved deal selection'),
+  warn: (message: string) => void = selectionWarning,
 ): Result<void> {
   try {
     const folder = nodeFolder(home);
     const state = readLocalDataFile(folder, STATE_FILE, decodeState, warn);
-    folder.write(STATE_FILE, JSON.stringify({ ...state, deal: id }));
+    writeLocalDataFile(folder, STATE_FILE, JSON.stringify({ ...state, deal: id }));
     return ok(undefined);
   } catch (error) {
-    const file = path.resolve(home, STATE_FILE);
-    const message = `${STATE_FILE} could not be saved: ${errorText(error)}`;
-    return fail({ kind: 'failed', message, cause: `File: ${file}` });
+    const { message, cause } = chained(`${STATE_FILE} could not be saved`, error);
+    return fail({ kind: 'failed', message, cause });
   }
 }
 
 export function saveCliSelection(home: string, id: string, stderr: TextSink): Result<void> {
-  return saveOpenedDeal(home, id, (message) => {
-    stderr.write(`Recovering the saved deal selection: ${message}\n`);
-  });
+  return saveOpenedDeal(home, id, reportSelectionRecovery(stderr));
 }
 
 /** A deal's number is stable across runs, even runs at the same moment (`dealLedger.ts`). */
@@ -90,18 +92,15 @@ export function stableNumbers(home: string, listed: readonly NumberedDeal[]): Re
   }
 }
 
-export function openedDeal(home: string): Result<string | undefined> {
+export function openedDeal(home: string, warn = selectionWarning): Result<string | undefined> {
   try {
-    return ok(decodeState(readLocalDataBytes(nodeFolder(home), STATE_FILE)?.toString('utf8') ?? null).deal);
+    return ok(readLocalDataFile(nodeFolder(home), STATE_FILE, decodeState, warn).deal);
   } catch (error) {
+    const fix = isKind(error, 'LOCAL_DATA_RECOVERY_PENDING')
+      ? 'Restore the saved selection from its recovery copy, or pass --deal <number or name>.'
+      : 'Pass --deal <number or name> to bypass the saved selection.';
     const file = path.resolve(home, STATE_FILE);
-    if (isKind(error, 'LOCAL_DATA_RECOVERY_PENDING')) {
-      const fix = 'Restore the saved selection from its recovery copy, or pass --deal <number or name>.';
-      return failedAs('invalid', `${file} could not be read. ${fix}`, error);
-    }
-    const diagnostic = localDataReadDiagnostic(error);
-    const message = `${STATE_FILE} is damaged (${diagnostic}); run \`punchlist open <deal>\` to replace it`;
-    const cause = `File: ${file}. Pass --deal <number or name> to use a deal without replacing it.`;
+    const { message, cause } = chained(`${file} could not be read. ${fix}`, error);
     return fail({ kind: 'invalid', message, cause });
   }
 }

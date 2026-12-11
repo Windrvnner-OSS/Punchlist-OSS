@@ -23,7 +23,8 @@ it.each(['EBUSY', 'EPERM', 'EACCES'])('returns later when workbook publication i
     for (let attempt = 0; attempt < 5; attempt++) {
       expect(save()).toEqual({ status: 'later' });
       expect(fs.readFileSync(target)).toEqual(original);
-      expect(archiveNames(archive)).toEqual([]);
+      const copies = archiveNames(archive).map((name) => fs.readFileSync(path.join(archive, name)));
+      expect(copies).toEqual(Array.from({ length: attempt + 1 }, () => original));
     }
     const dormant = fs.readdirSync(dir).filter((name) => name.endsWith('.old'));
     expect(dormant).toHaveLength(5);
@@ -38,7 +39,7 @@ it.each(['EBUSY', 'EPERM', 'EACCES'])('returns later when workbook publication i
     expect(fs.readFileSync(target)).toEqual(update);
     for (const name of dormant) expect(fs.readFileSync(path.join(dir, name))).toEqual(original);
     expectDormantArchives(dir, file, dormant);
-    expect(archiveNames(path.join(dir, '01. Archive'))).toHaveLength(2);
+    expect(archiveNames(archive)).toHaveLength(7);
   } finally {
     vi.restoreAllMocks();
     fs.rmSync(dir, { recursive: true, force: true });

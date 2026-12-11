@@ -1,5 +1,5 @@
 import { failedAs, failedWith, ok, type Result } from '../domain/result';
-import type { LocalStore } from '../ports';
+import type { LocalStore, LocalEdit } from '../ports/local';
 import type { Folder } from './logRepository';
 import { preferenceFiles } from './preferenceFiles';
 import { noted } from '../ports/errorNotes';
@@ -18,7 +18,7 @@ export function hostPreferences(
   const dataFiles = preferenceFiles(folder, warn, freshHeartbeat);
   const watchers = new Set<(key: string) => void>();
 
-  function update<T>(key: string, edit: (current: unknown) => T): Result<T> {
+  function update<T>(key: string, edit: LocalEdit<T>): Result<T> {
     let value: T;
     try {
       value = dataFiles.update(key, edit);

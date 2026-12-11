@@ -117,7 +117,8 @@ it('keeps the saved folder and reports the cause when the earlier runtime cannot
   try {
     expect(await keeper.openReady()).toBe(true);
     expect(await keeper.use(next)).toEqual({
-      ok: false, error: { kind: 'failed', message: 'That folder can’t be used: Drain failed: EIO: pending write-418' },
+      ok: false,
+      error: { kind: 'failed', message: 'That folder can’t be used: Drain failed: EIO: pending write-418' },
     });
     expect(await keeper.use(next)).toMatchObject({ ok: false });
     expect(fs.readFileSync(settings)).toEqual(before);

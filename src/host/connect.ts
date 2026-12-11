@@ -19,9 +19,7 @@ import type { Install } from './install';
 import { savedSharedFolderProblem } from './platform';
 import type { StopResult } from './stopPeer';
 import { connectLocal } from './localSocket';
-import {
-  beginHostLog, clearStarting, closeHostLog, startFailureText, wedgedStart, type HostLogFile,
-} from './hostLog';
+import { beginHostLog, clearStarting, closeHostLog, startFailureText, wedgedStart, type HostLogFile } from './hostLog';
 import { LATE, settledWithin } from './boundedWait';
 import { endProcess } from './endProcess';
 import { holdsProcess } from '../backend/processIdentity';
@@ -262,16 +260,13 @@ async function probe(
   }
 }
 
-/**
- * The host's arguments. With no saved folder or an overlapping one the host serves only sign-in and folder setup.
- * Other saved folders that cannot be opened still refuse to start (#1739, #2108).
- */
+/** An absent or overlapping folder starts in setup mode. Other unreadable folders refuse startup (#1739, #2108). */
 export async function launchArgs(install: Install): Promise<string[] | null> {
   try {
     const places = install.places();
     const overlap = savedSharedFolderProblem(places, install.preferencesPath);
     if (overlap) noted(new Error(overlap), 'checking the saved Punchlist folder');
-    const sharedPath = overlap ? null : places.sharedPath;
+    const sharedPath = !overlap && places.sharedPath;
     if (sharedPath) await (await opendir(sharedPath)).close();
     const soffice = install.soffice();
     if (!soffice) return null;

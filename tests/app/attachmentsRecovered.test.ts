@@ -1,4 +1,3 @@
-import path from 'node:path';
 import { nodeFolder } from '../../src/backend/nodeFolder';
 import { hostPreferences } from '../../src/backend/hostPreferences';
 import { tmp } from '../backend/docsKit';
@@ -193,28 +192,31 @@ it('keeps neighboring slots when saving a carry', async () => {
   }
 });
 
-it('names the file containing an unreadable saved carry queue without replacing it', async () => {
-  const root = tmp();
-  const files = nodeFolder(root);
-  const original = '{"attachment-carries":{}}';
+it('sets a malformed carry queue aside once and runs new carries', async () => {
+  const files = nodeFolder(tmp());
+  const original = '{"attachment-carries":{},"other":"keep me"}';
   files.write('preferences.json', original);
-  const local = hostPreferences(files, vi.fn());
+  const warn = vi.fn();
+  const local = hostPreferences(files, warn);
   const { store } = make();
-  const opened = new Store({ ...store.services, local });
-  const notes: ErrorNote[] = [];
-  installErrorNotes((note) => notes.push(note));
+  const carryAttached = vi.fn(async () => ok({ unresolved: 0, written: 1 }));
+  const opened = new Store({ ...store.services, local, docs: { ...store.services.docs, carryAttached } });
   const recovery = new AttachmentRecovery(opened);
+  const from = 'd_00000000000000000000000001';
+  const to = 'd_00000000000000000000000002';
   try {
     await opened.boot();
-    expect(notes).toContainEqual({
-      what: expect.stringContaining(path.join(root, 'preferences.json')),
-      text: 'The saved attachment carry queue is not a list',
-    });
-    expect(files.read('preferences.json')).toBe(original);
+    await recovery.queue(from, to);
+    expect(carryAttached).toHaveBeenCalledWith(from, to);
+    expect(local.read('attachment-carries')).toEqual([]);
+    expect(local.read('other')).toBe('keep me');
+    const backups = files.list().filter((name) => name.startsWith('preferences.json.damaged-'));
+    expect(backups.map((name) => files.read(name))).toEqual([original]);
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('The saved attachment carry queue is not a list'));
   } finally {
     recovery.stop();
     opened.closing();
-    installErrorNotes(undefined);
   }
 });
 

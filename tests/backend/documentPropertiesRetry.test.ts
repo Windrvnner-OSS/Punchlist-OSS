@@ -63,7 +63,7 @@ it('retries failed PDF properties on the next look at 500 unchanged documents', 
   }
 }, Math.max(processTimeout, 120_000));
 
-it('keeps intact Office properties and settles when one deflate stream is truncated', async () => {
+it('retries truncated Office properties without saving a partial map', async () => {
   const root = tmp();
   const vdr = path.join(root, 'vdr');
   const zip = readZip(notesWithProperties());
@@ -73,13 +73,17 @@ it('keeps intact Office properties and settles when one deflate stream is trunca
   put(vdr, 'Agreement.docx', writeZip(zip));
   const office = pc(root, 'office');
   await indexAll(office, vdr);
-  const nextLook = val(await office.docs.freshen!('d1'));
+  const properties = () => office.docs.records('d1').find(({ name }) => name === 'Agreement.docx')?.properties;
+  expect(properties()).toBeUndefined();
+  expect(val(await office.docs.freshen!('d1'))).toBe('running');
   await office.docs.settled('d1');
-  expect.soft(office.docs.records('d1').find(({ name }) => name === 'Agreement.docx')?.properties).toEqual({
-    'docProps/app.xml': parts['docProps/app.xml'],
-    'docProps/custom.xml': parts['docProps/custom.xml'],
-  });
-  expect(nextLook).toBe('same');
+  expect(properties()).toBeUndefined();
+
+  put(vdr, 'Agreement.docx', notesWithProperties());
+  expect(val(await office.docs.freshen!('d1'))).toBe('running');
+  await office.docs.settled('d1');
+  expect(properties()).toEqual(parts);
+  expect(val(await office.docs.freshen!('d1'))).toBe('same');
 });
 
 it('keeps both errors when PDF metadata reading and cleanup fail', async () => {
@@ -90,10 +94,11 @@ it('keeps both errors when PDF metadata reading and cleanup fail', async () => {
     failure.target = bytes;
     failure.destroy = true;
     expect(await fileProperties('Agreement.pdf', () => bytes)).toBeUndefined();
-    expect(notes.map(({ text }) => text)).toEqual([
-      'Metadata worker rejected its request',
-      'Metadata worker failed to shut down',
-    ]);
+    expect(notes).toEqual([{
+      what: 'reading the properties of Agreement.pdf',
+      text: 'Could not close the PDF reader after a metadata failure: ' +
+        'Metadata worker rejected its request | Metadata worker failed to shut down',
+    }]);
     failure.destroy = false;
     expect(await fileProperties('Agreement.pdf', () => bytes)).toMatchObject({ PDFFormatVersion: '1.4' });
   } finally {

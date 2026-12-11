@@ -1,7 +1,7 @@
 import { control } from '../control';
 import type { ListRecord } from '../domain/checklist';
 import type { Deal, Member, Operation } from '../domain/model';
-import { errorText, failureText, type Failure } from '../domain/result';
+import { errorText, failureParts, failureText, type Failure } from '../domain/result';
 import { noted } from '../ports/errorNotes';
 import type { Loaded, Services, SessionValue } from '../ports';
 import { planBootJournal } from './operationJournal';
@@ -197,7 +197,7 @@ export class StoreBoot {
 
 /** Keep the provider's display text and the tagged cause separately (#450). */
 export function withModelFailure(net: State['net'], error: Failure): State['net'] {
-  const modelCause = 'cause' in error ? error.cause : undefined;
+  const { cause: modelCause } = failureParts(error);
   if (net.modelWhy !== error.message || net.modelCause !== modelCause) {
     noted(modelCause ?? error.message, 'loading the model session');
   }

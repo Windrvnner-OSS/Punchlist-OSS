@@ -21,7 +21,7 @@ it.each(['Archive', '02. Archive', 'Old', 'Superseded', 'Prior versions', 'Versi
   (name) => expect(path.basename(archiveOf(folders(name, 'Drafts')))).toBe(name),
 );
 
-it.each(['Drafts', 'Older site visit', '02 History and Background', 'Old drafts'])(
+it.each(['Drafts', 'Older site visit', '02 History and Background', 'Old drafts', 'History'])(
   'makes a dedicated archive because %s is not one',
   (name) => {
     const root = folders(name);
@@ -30,7 +30,7 @@ it.each(['Drafts', 'Older site visit', '02 History and Background', 'Old drafts'
   },
 );
 
-it.each(['09 - Previous versions', 'Old versions'])(
+it.each(['09 - Previous versions', '9 - Previous versions', 'Old versions', 'Archive - Q&A'])(
   'recognizes the full archive title %s',
   (name) => expect(path.basename(archiveOf(folders(name)))).toBe(name),
 );
@@ -42,4 +42,10 @@ it('does not archive through a link named like the default archive', () => {
   expect(archiveOf(root)).toBe(path.join(root, '01. Archive (2)'));
   expect(fs.lstatSync(alias).isSymbolicLink()).toBe(true);
   expect(fs.readdirSync(path.join(root, 'private'))).toEqual([]);
+});
+
+it('creates 01. Archive alongside several ordinary folders', () => {
+  const root = folders('Drafts', 'Older site visit');
+  expect(path.basename(archiveOf(root))).toBe('01. Archive');
+  expect(fs.readdirSync(root).sort()).toEqual(['01. Archive', 'Drafts', 'Older site visit']);
 });
