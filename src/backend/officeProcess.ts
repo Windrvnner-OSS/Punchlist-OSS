@@ -23,14 +23,16 @@ type TaskkillResult = {
 };
 export type InvokeTaskkill = (file: string, args: string[]) => Promise<TaskkillResult>;
 
-const invokeTaskkill: InvokeTaskkill = (file, args) => new Promise((resolve, reject) => {
+const invokeTaskkill = (transport: OfficeTransport): InvokeTaskkill => (
+  file, args,
+) => new Promise((resolve, reject) => {
   let stderr = '';
-  const child = spawn(file, args, { stdio: ['ignore', 'ignore', 'pipe'], windowsHide: true });
+  const child = transport.spawnTaskkill(file, args, { stdio: ['ignore', 'ignore', 'pipe'], windowsHide: true });
   const command = [file, ...args].join(' ');
   child.unref();
   if (child.stderr instanceof Socket) child.stderr.unref();
-  child.stderr.setEncoding('utf8').on('data', (chunk: string) => { stderr += chunk; });
-  child.stderr.on('error', (error) => noted(error, `reading stderr from ${command}`));
+  child.stderr?.setEncoding('utf8').on('data', (chunk: string) => { stderr += chunk; });
+  child.stderr?.on('error', (error) => noted(error, `reading stderr from ${command}`));
   let settled = false;
   child.on('error', (error) => {
     const problem = chained(command, error);
@@ -86,12 +88,14 @@ type StopState = { exited: boolean; problem: Error | null };
 
 export type OfficeTransport = {
   spawn(file: string, args: string[], options: SpawnOptions): ChildProcess;
+  spawnTaskkill(file: string, args: string[], options: SpawnOptions): ChildProcess;
   stopGroup(child: ChildProcess, pid: number): Error | null;
   stopHandle(child: ChildProcess): boolean;
 };
 
 const officeTransport: OfficeTransport = {
-  spawn: (file, args, options) => spawn(file, args, options),
+  spawn,
+  spawnTaskkill: spawn,
   stopGroup: (_child, pid) => killGroup(pid),
   stopHandle: (child) => child.kill('SIGKILL'),
 };
@@ -120,7 +124,7 @@ function stopOffice(
     return;
   }
   // Start the best-effort tree stop before signalling the original handle, without waiting for either process.
-  void taskkillTree(child.pid, invokeTaskkill).then((problem) => {
+  void taskkillTree(child.pid, invokeTaskkill(transport)).then((problem) => {
     if (problem) noted(problem, 'stopping the LibreOffice process tree');
   });
   state.problem = new Error('the Windows process tree stop was not confirmed');

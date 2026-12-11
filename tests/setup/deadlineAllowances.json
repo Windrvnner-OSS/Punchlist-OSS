@@ -797,7 +797,7 @@
     },
     {
       "kind": "test",
-      "timeout": 815448,
+      "timeout": 540000,
       "count": 1
     }
   ],

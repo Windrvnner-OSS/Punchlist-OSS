@@ -25,6 +25,7 @@ async function makeTransport(): Promise<OfficeTransport> {
       if (stop) groups.set(child, stop);
       return child;
     },
+    spawnTaskkill: (file, args, options) => forwardOwnedSpawn(file, args, options),
     stopGroup(child) {
       const stop = groups.get(child);
       return stop ? stop() : new Error('No owned LibreOffice process group');

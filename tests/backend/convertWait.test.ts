@@ -9,7 +9,6 @@ import path from 'node:path';
 import { expect, it, onTestFinished, vi } from 'vitest';
 import { libreOfficeConverter } from '../../src/backend/convert';
 import { processTimeout } from '../deadlines';
-import { forwardOwnedSpawn } from '../processChild';
 import { ownedOfficeTransport } from '../setup/officeTransport';
 import { deferred } from '../fixtures/deferred';
 
@@ -44,12 +43,6 @@ vi.mock('../../src/backend/officeProcess', async (original) => {
     },
   };
 });
-
-vi.mock('node:child_process', async (original) => ({
-  ...await original<typeof import('node:child_process')>(),
-  // Only the Windows timeout helper still launches through the production default.
-  spawn: (...args: Parameters<typeof forwardOwnedSpawn>) => forwardOwnedSpawn(...args),
-}));
 
 async function withConverter(script: string, test: (run: Promise<unknown>, child: ChildProcess) => Promise<void>) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'convert-wait-'));

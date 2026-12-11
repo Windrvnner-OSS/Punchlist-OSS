@@ -28,13 +28,18 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-function startOffice() {
+function officeHandles() {
   const launcher = Object.assign(new EventEmitter(), { pid: 123, kill: vi.fn(() => true) });
   const helper = Object.assign(new EventEmitter(), {
     stderr: new PassThrough(),
     kill: vi.fn(() => true),
     unref: vi.fn(),
   });
+  return { launcher, helper };
+}
+
+function startOffice() {
+  const { launcher, helper } = officeHandles();
   vi.mocked(spawn)
     .mockReturnValueOnce(launcher as unknown as ReturnType<typeof spawn>)
     .mockReturnValueOnce(helper as unknown as ReturnType<typeof spawn>);
@@ -44,6 +49,27 @@ function startOffice() {
   const completion = run('office', [], 10).catch(failure);
   return { launcher, helper, log, failure, completion };
 }
+
+it('launches taskkill through the Office transport without a raw spawn', async () => {
+  const { launcher, helper } = officeHandles();
+  const transport = {
+    spawn: () => launcher as unknown as ReturnType<typeof spawn>,
+    spawnTaskkill: vi.fn(() => helper as unknown as ReturnType<typeof spawn>),
+    stopGroup: vi.fn(() => null),
+    stopHandle: vi.fn(() => true),
+  };
+  const failure = vi.fn();
+  const completion = run('office', [], 10, transport).catch(failure);
+  await vi.advanceTimersByTimeAsync(10);
+  expect(transport.spawnTaskkill).toHaveBeenCalledExactlyOnceWith(
+    'C:\\Windows\\System32\\taskkill.exe', ['/pid', '123', '/T', '/F'],
+    { stdio: ['ignore', 'ignore', 'pipe'], windowsHide: true },
+  );
+  expect(spawn).not.toHaveBeenCalled();
+  expect(transport.stopHandle).toHaveBeenCalledExactlyOnceWith(launcher);
+  expect(failure).toHaveBeenCalledExactlyOnceWith(expect.any(StillRunning));
+  await completion;
+});
 
 it('signals the launcher and quarantines the profile at the deadline when both processes are stuck', async () => {
   const { launcher, helper, failure, completion } = startOffice();

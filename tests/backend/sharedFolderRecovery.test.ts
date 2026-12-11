@@ -8,7 +8,6 @@ import { PendingSaves } from '../../src/backend/pendingSaves';
 import { publishedName } from '../../src/backend/sealedSave';
 import { SharedFolderAdapter } from '../../src/backend/sharedFolderAdapter';
 import { errorText } from '../../src/domain/result';
-import { flushedWritesTimeout } from '../deadlines';
 import { failure, fixture, holdSharedStage, save } from './sharedFolderAdapterKit';
 import { combineErrors } from '../../src/backend/sharedSavePlacement';
 
@@ -328,12 +327,11 @@ it.each(Object.entries(recoveryExits) as [RecoveryCase, (typeof recoveryExits)[R
 );
 
 const recoveryTargets = 2_001;
-// Each target stages one freeze, two writes per blocked attempt, then an attempt, publication and receipt.
-// The measured successive-save unit stages three writes (freeze, publish, receipt).
-const recoverySaveUnits = Math.ceil(recoveryTargets * 8 / 3);
 
 it('retains the same 2,001 frozen recovery targets under blocked poll and Check now', {
-  timeout: flushedWritesTimeout(recoverySaveUnits),
+  // Windows CI passed this test in 174,515 ms. An earlier run reported 211,565 ms against a 60 s watchdog.
+  // Allow about three times the measured passing time, rounded to nine minutes.
+  timeout: 540_000,
 }, ({ onTestFailed }) => {
   const phases: string[] = [];
   let phase = 'freeze';
