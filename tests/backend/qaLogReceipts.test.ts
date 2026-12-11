@@ -7,6 +7,7 @@ import { nodeQaLogs } from '../../src/backend/qaLogs';
 import { workingPrefix } from '../../src/backend/qaLogReceipts';
 import { errorText } from '../../src/domain/result';
 import { asideFixtureName, datedWorkbookNames, later } from './qaLogWorkingFiles';
+import { stagedLogs } from './qaLogInterruptedSaveFixture';
 
 const file = 'Q&A.csv';
 const original = Buffer.from('Question,Response\nPermit issued?,Yes\n');
@@ -31,6 +32,27 @@ afterEach(() => {
 });
 
 const save = () => saveLog({ folder, file, bytes: proposed, was: sha256(original), at: new Date() });
+
+it('leaves a peer receipt unsettled and keeps the staged workbook when receipt placement is refused', () => {
+  const rename = fs.renameSync;
+  let pending = '';
+  vi.spyOn(fs, 'renameSync').mockImplementation((from, to) => {
+    if (String(to).endsWith('.pending') && !pending) {
+      pending = String(to);
+      fs.writeFileSync(pending, 'peer receipt');
+      throw Object.assign(new Error('Receipt rename refused'), { code: 'EBUSY' });
+    }
+    rename(from, to);
+  });
+
+  expect(() => save()).toThrow(
+    expect.toSatisfy((error: unknown) => errorText(error).includes('Receipt rename refused')),
+  );
+  expect(fs.readFileSync(pending, 'utf8')).toBe('peer receipt');
+  expect(fs.existsSync(pending.replace(/\.pending$/, '.settled'))).toBe(false);
+  expect(fs.readFileSync(live)).toEqual(original);
+  expect(stagedLogs(folder)).toEqual([proposed]);
+});
 
 it('does not publish an incomplete pending receipt when recording the intent fails', async () => {
   const write = fs.writeFileSync;

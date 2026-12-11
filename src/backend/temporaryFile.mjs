@@ -217,7 +217,7 @@ function openExclusiveCopy(temporary, target, mode, recover) {
   }
 }
 
-/** Move to a fresh name. A share may complete the rename before reporting an error. */
+/** Return true on acknowledgment, or false after an error if the destination exists and the source is gone. */
 export function moveThenCheck(source, destination) {
   try {
     fs.renameSync(source, destination);
@@ -225,7 +225,8 @@ export function moveThenCheck(source, destination) {
   } catch (error) {
     let moved;
     try {
-      moved = fs.lstatSync(destination, { throwIfNoEntry: false });
+      moved = fs.lstatSync(destination, { throwIfNoEntry: false })
+        && !fs.lstatSync(source, { throwIfNoEntry: false });
     } catch (inspection) {
       throw new AggregateError([error, inspection], `Could not confirm the move to ${destination}`, { cause: error });
     }

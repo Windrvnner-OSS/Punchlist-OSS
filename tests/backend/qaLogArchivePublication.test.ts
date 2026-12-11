@@ -244,6 +244,21 @@ describe('archiving around workbook publication', () => {
     expect(read(folder)).toBe(peerSaved ? 'Peer log' : 'theirs');
     expect(archiveHashes(folder)).toEqual(peerSaved ? [sha256(bytes('theirs'))] : []);
   });
+  it('writes no archive when Excel refuses to move the live workbook over a stale aside', () => {
+    const folder = withLog();
+    let aside = '';
+    vi.spyOn(fs, 'renameSync').mockImplementationOnce((_from, to) => {
+      aside = String(to);
+      fs.writeFileSync(aside, 'stale workbook');
+      throw Object.assign(new Error('Excel holds the log'), { code: 'EBUSY' });
+    });
+
+    expect(save(folder, 'Updated log')).toEqual({ status: 'later' });
+    expect(read(folder)).toBe('theirs');
+    expect(archiveHashes(folder)).toEqual([]);
+    expect(fs.readFileSync(aside, 'utf8')).toBe('stale workbook');
+  });
+
   it('restores the live workbook when moving it aside succeeds but reports EBUSY', () => {
     const folder = withLog();
     const rename = fs.renameSync;
@@ -254,6 +269,34 @@ describe('archiving around workbook publication', () => {
     });
     expect(save(folder, 'Updated log')).toEqual({ status: 'later' });
     expect(read(folder)).toBe('peer edit');
+    expect(archiveHashes(folder)).toEqual([sha256(bytes('theirs'))]);
+  });
+
+  it('restores the live workbook after an aside read fails following archive verification', () => {
+    const folder = withLog();
+    const live = path.join(folder, FILE);
+    const rename = fs.renameSync;
+    const readFile = fs.readFileSync;
+    let aside = '';
+    let archiveRead = false;
+    vi.spyOn(fs, 'renameSync').mockImplementationOnce((from, to) => {
+      rename(from, to);
+      aside = String(to);
+      throw Object.assign(new Error('Move acknowledgment lost'), { code: 'EBUSY' });
+    });
+    vi.spyOn(fs, 'readFileSync').mockImplementation(((...args: Parameters<typeof readFile>) => {
+      if (args[0] === aside && archiveRead && !fs.existsSync(live)) {
+        archiveRead = false;
+        throw Object.assign(new Error('Aside read interrupted'), { code: 'EIO' });
+      }
+      const content = readFile(...args);
+      if (path.dirname(String(args[0])) === path.join(folder, '01. Archive')) archiveRead = true;
+      return content;
+    }) as typeof readFile);
+
+    expect(() => save(folder, 'Updated log')).toThrow('Aside read interrupted');
+    expect(read(folder)).toBe('theirs');
+    expect(fs.existsSync(aside.replace(/\.old$/, '.archive'))).toBe(false);
     expect(archiveHashes(folder)).toEqual([sha256(bytes('theirs'))]);
   });
 

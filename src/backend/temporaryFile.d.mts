@@ -49,7 +49,7 @@ export function discardClaim(
   target: string, claim: import('node:fs').BigIntStats, matches: (bytes: Buffer) => boolean,
 ): void;
 
-/** True on acknowledgment, false when the destination confirms a move that reported an error. */
+/** True on acknowledgment, or false after an error if the destination exists and the source is gone. */
 export function moveThenCheck(source: string, destination: string): boolean;
 
 export function isClaimRecoveryFolder(name: string): boolean;
