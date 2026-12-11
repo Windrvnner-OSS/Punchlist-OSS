@@ -72,8 +72,9 @@ test('a rank that exhausts its restart budget leaves later calls free to share a
   const { search, spawn } = start('rank-recovery', 1);
   const docs = ['first', 'second', 'second'];
   const status = { serving: null, indexed: 0, total: 2, unembedded: 2 };
+  // A transport failure measured nothing, so it carries no invented coverage (audit row 104).
   expect(await search.rank('deal', 'exit', docs)).toEqual({
-    result: { ok: false, error: { kind: 'failed', message: 'The meaning search worker stopped.' } }, status,
+    result: { ok: false, error: { kind: 'failed', message: 'The meaning search worker stopped.' } },
   });
   expect(spawn).toHaveBeenCalledTimes(2);
 
@@ -93,7 +94,6 @@ test('a silent worker times out overlapping requests and leaves the next call fr
   const [ranked, needed] = await Promise.allSettled([rank, needs]);
   expect(ranked).toEqual({ status: 'fulfilled', value: {
     result: { ok: false, error: { kind: 'failed', message: WORKER_TIMEOUT } },
-    status: { serving: null, indexed: 0, total: 2, unembedded: 2 },
   } });
   expect(needed).toMatchObject({ status: 'rejected', reason: { message: WORKER_TIMEOUT } });
   expect(spawn).toHaveBeenCalledTimes(1);
