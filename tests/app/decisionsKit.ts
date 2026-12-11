@@ -60,3 +60,8 @@ export async function deal(m: ReturnType<typeof make>, name: string, firstPass =
 }
 
 export const opId = (r: any) => r.value.opId as string;
+
+export const responseCheckFailure = {
+  ok: false as const,
+  error: { kind: 'failed' as const, message: 'the service said no' },
+};

@@ -48,7 +48,7 @@ export function splitBatch(batch: Batch): Batch[] {
 }
 
 /** the batch of some neighboring units: a record two of them share (a listed clean draft) is held once */
-function batchOfUnits(units: Unit[]): Batch {
+export function batchOfUnits(units: Unit[]): Batch {
   const recs: DealDoc[] = [];
   for (const rec of units.flatMap((unit) => unit.recs)) {
     if (!recs.some((held) => sameDoc(held, rec))) recs.push(rec);

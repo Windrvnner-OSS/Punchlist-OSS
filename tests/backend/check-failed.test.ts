@@ -1,6 +1,7 @@
 // @vitest-environment node
 // What a check writes when the agent's look cannot be used: an item the standard model turned down is not settled,
 // and a gap keeps the searches that found nothing when a later run looks at it again.
+import { withEvidenceDocs } from './evidenceDocsKit';
 import { describe, it, expect } from 'vitest';
 import { setup, doc, val, deal, itemsIn, Mem, OK, type Call, recordMatches } from './reviewKit';
 import type { AiDocs } from '../../src/backend/ai';
@@ -41,11 +42,11 @@ describe('a look that could not be used', () => {
       }
       return { items: ids.map((id) => ({ id, result: 'gap', need: 'the zeta insurance policy' })) };
     };
-    const service: AiDocs = {
+    const service: AiDocs = withEvidenceDocs({
       attachedRoom: () => 'Attachments', records: () => docs,
       wanted: async (_d, want) => docs.filter((r) => want.includes(r.docId))
         .map((r) => ({ docId: r.docId, name: r.name, read: () => new TextEncoder().encode(r.name) })),
-    };
+    });
     const item = { broad: [{ id: 'c1', text: 'Zeta insurance is bound' }], product: [], sector: [] };
     const s = setup(standardOk, { d1: docs }, {
       shared: new Mem(), installId: 'pc', docs: service, agent, checklist: () => item,

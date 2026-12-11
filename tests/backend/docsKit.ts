@@ -161,9 +161,17 @@ export async function indexAll(office: ReturnType<typeof pc>, vdr: string, deal 
   await office.docs.settled(deal);
   return val(await office.docs.poll(deal));
 }
-/** the shared log of the PC called office, holding only these lines */
+/**
+ * the log of the PC called office, holding only these lines in both copies (the PC's own copy once it exists):
+ * the PC keeps a copy of its own log and puts back any line the shared copy lacks (#2071), so a test that sets
+ * the log writes both
+ */
 export const keepLines = (root: string, lines: object[], dealId = 'd1') => {
-  fs.mkdirSync(path.join(root, 'shared'), { recursive: true });
   const text = lines.map((l) => `${JSON.stringify(l)}\n`).join('');
+  fs.mkdirSync(path.join(root, 'shared'), { recursive: true });
   fs.writeFileSync(path.join(root, 'shared', `docs-office-${dealId}.jsonl`), text);
+  // the PC's own copy exists only once the PC has run in this room
+  if (fs.existsSync(path.join(root, 'local-office'))) {
+    fs.writeFileSync(path.join(root, 'local-office', `docs-office-${dealId}.jsonl`), text);
+  }
 };

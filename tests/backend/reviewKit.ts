@@ -1,4 +1,5 @@
 // The stand-ins for the review-*.test.ts files: the same ones ai.test.ts uses, cut down.
+import { withEvidenceDocs } from './evidenceDocsKit';
 import { expectOk } from '../expectOk';
 import type { Result } from '../../src/domain/result';
 import { quotedCell, quotedPage } from './citedReplyKit';
@@ -284,7 +285,34 @@ type SetupMore = Partial<AiOptions> & {
   agent?: Hook; earlier?: Hook; flags?: Flags; fix?: Hook; affects?: Hook; verify?: Hook; hears?: Hook;
   describes?: boolean; describe?: Hook; wanted?: AiDocs['wanted']; away?: AiDocs['away']; changes?: AiDocs['changes'];
   pageText?: AiDocs['pageText'];
+  goneRecords?: AiDocs['goneRecords'];
 };
+function reviewDocs(
+  recs: Record<string, DocRecord[]>,
+  { wanted, away, goneRecords, changes, pageText, describes }: SetupMore,
+): AiDocs {
+  return withEvidenceDocs({
+    attachedRoom: () => 'Attachments',
+    records: (d) => recs[d] ?? [],
+    wanted:
+      wanted ??
+      (async (d, ids) =>
+        (recs[d] ?? [])
+          .filter((r) => ids.includes(r.docId))
+          .map((r) => ({ docId: r.docId, name: r.name, read: () => new TextEncoder().encode(r.name) }))),
+    ...(away ? { away } : {}),
+    ...(goneRecords ? { goneRecords } : {}),
+    ...(changes ? { changes: changes } : {}),
+    ...(pageText ? { pageText } : {}),
+    ...(describes ? {
+      describe: (dealId: string, id: string, review: { summary: string; keywords: string[] }) => {
+        recs[dealId] = recs[dealId].map((doc) =>
+          doc.docId !== id || doc.summary !== undefined ? doc : { ...doc, ...review });
+      },
+    } : {}),
+  });
+}
+
 export function setup(script: Hook, recs: Record<string, DocRecord[]>, more: SetupMore = {}) {
   const calls: Call[] = [];
   const fixCalls: Call[] = [];
@@ -313,6 +341,7 @@ export function setup(script: Hook, recs: Record<string, DocRecord[]>, more: Set
     wanted,
     away,
     pageText,
+    goneRecords,
     ...options
   } = more;
   const route = (call: Call) => {
@@ -333,19 +362,7 @@ export function setup(script: Hook, recs: Record<string, DocRecord[]>, more: Set
     return typeof r === 'string' ? r : JSON.stringify(r);
   });
   const keeper = new StoreKeeper(svc, new Mem(), { recheckMs: 0, clock });
-  const docs: AiDocs = {
-    attachedRoom: () => 'Attachments',
-    records: (d) => recs[d] ?? [],
-    wanted:
-      wanted ??
-      (async (d, ids) =>
-        (recs[d] ?? [])
-          .filter((r) => ids.includes(r.docId))
-          .map((r) => ({ docId: r.docId, name: r.name, read: () => new TextEncoder().encode(r.name) }))),
-    ...(away ? { away } : {}),
-    ...(more.changes ? { changes: more.changes } : {}),
-    ...(pageText ? { pageText } : {}),
-    ...(describes ? { describe: (d: string, id: string, r: { summary: string; keywords: string[] }) => { recs[d] = recs[d].map((x) => (x.docId !== id || x.summary !== undefined ? x : { ...x, ...r })); } } : {}) };
+  const docs = reviewDocs(recs, { wanted, away, goneRecords, changes: more.changes, pageText, describes });
   const repo = options.repo ?? memRepo(clock); let n = 0;
   const ai = nodeAi({ service: svc, docs, keeper, usage: (e) => usage.push(e), clock, newId: () => `01HZZZZZZZZZZZZZZZZ${String(n++).padStart(7, '0')}`, retry: { sleep: async () => {} }, ...options, repo });
   return {
