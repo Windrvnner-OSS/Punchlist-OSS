@@ -522,6 +522,7 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   any version or date the model reads inside it (#1799).
 - A file's nonzero creation and modification times are kept for each place and PC. Office property parts and PDF
   properties read from the original file are supporting clues (#1800).
+  A successful property read, including an empty result, is not repeated while the file's bytes are unchanged (#1800).
 - Each call carries at most `limits.docsPerCall` documents, a control-file setting (default 8, at least 1).
 - Decision: Every limit on what the app or model reads at once, retries, writes or keeps is a control-file setting,
   with its default and least there (a most only for a percentage, a file name length, or a time: a timer holds

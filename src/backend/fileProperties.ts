@@ -35,7 +35,7 @@ export function needsFileProperties(name: string, properties?: FileProperties): 
   return properties === undefined && supportsFileProperties(name);
 }
 
-/** Retry all read and decode failures without saving partial properties (#1800). */
+/** Retry failed reads and decodes without saving partial properties (#1800). */
 export async function fileProperties(
   name: string, bytes: () => Uint8Array | Promise<Uint8Array>,
 ): Promise<FileProperties | undefined> {
