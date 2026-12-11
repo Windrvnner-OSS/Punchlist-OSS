@@ -1,5 +1,6 @@
-import { expected } from '../domain/errors';
-import { fail, ok, type Result } from '../domain/result';
+import { chained, expected } from '../domain/errors';
+import { fail, ok, type Failure, type Result } from '../domain/result';
+import { type Batch, pairedBatchesOf, sameDoc, splitBatch } from './agentBatches';
 import { failure } from './aiFailure';
 import type { Sent } from './agentKit';
 import type { DocRecord } from './documents';
@@ -10,100 +11,165 @@ import { isStopCut } from './stopped';
 type Reply = Record<string, unknown>;
 type FirstRead = { dealId: string; recs: DocRecord[]; left: string[] };
 type ReadMore = { added: Sent[]; kept: Sent[] };
-type ReadState = { sent: Sent[]; leftOver: Map<string, string[]>; pool?: Sent[] };
-type ReadRounds<T extends { reply: Reply; sent: Sent[] }> = {
+type EarlierRead = { reply: Reply; sent: Sent[] };
+type ReadState = { pending: Batch[]; leftOver: Map<string, string[]>; read: Sent[]; continued: boolean };
+type ReadRounds<T extends EarlierRead> = {
   first: () => Promise<FirstRead[]>;
-  withClean: (dealId: string, records: DocRecord[]) => DocRecord[];
-  ask: (sent: Sent[], round: number) => Promise<Result<Reply | null>>;
+  cleanDrafts: (dealId: string) => Map<string, DocRecord>;
+  width: number;
+  ask: (sent: Sent[], round: number, earlier?: EarlierRead) => Promise<Result<Reply | null>>;
   accept: (reply: Reply, sent: Sent[]) => Result<T>;
   unusable: () => Result<never>;
   followUp: (sent: Sent[], leftOver: Map<string, string[]>, need: string[]) => Promise<ReadMore>;
   trace: (added: Sent[], need: string[]) => void;
   page: boolean;
+  refusedPageUnit?: (error: Error) => void;
   required: boolean;
 };
 
-function addRecords(state: ReadState, sources: Sent[]) {
+function addRecords(records: Sent[], sources: Sent[]) {
   for (const source of sources) {
-    const used = state.sent.some(({ dealId, rec }) =>
-      source.dealId === dealId && source.rec.docId === rec.docId);
-    if (!used) state.sent.push(source);
+    if (!records.some((record) => sameDoc(record, source))) records.push(source);
   }
 }
 
-async function startReading<T extends { reply: Reply; sent: Sent[] }>(input: ReadRounds<T>) {
-  const state: ReadState = { sent: [], leftOver: new Map() };
+function queueRecords<T extends EarlierRead>(state: ReadState, input: ReadRounds<T>, records: Sent[]) {
+  const unique: Sent[] = [];
+  addRecords(unique, records);
+  state.pending.push(...pairedBatchesOf(unique, input.cleanDrafts, input.width));
+  state.continued ||= state.pending.length > 1;
+}
+
+async function startReading<T extends EarlierRead>(input: ReadRounds<T>) {
+  const state: ReadState = { pending: [], leftOver: new Map(), read: [], continued: false };
   try {
+    const records: Sent[] = [];
     for (const { dealId, recs, left } of await input.first()) {
-      addRecords(state, input.withClean(dealId, recs).map((rec) => ({ dealId, rec })));
+      records.push(...recs.map((rec) => ({ dealId, rec })));
       state.leftOver.set(dealId, left);
     }
+    queueRecords(state, input, records);
     return ok(state);
   } catch (error) {
     return failure(error, 'The documents could not be read');
   }
 }
 
-/** Only optional evidence can be left out to fit a service refusal. */
-function retryNarrower(state: ReadState): boolean {
-  const { sent } = state;
-  if (sent.length > 1) {
-    state.pool ??= [...sent];
-    sent.splice(Math.ceil(sent.length / 2));
-    return true;
-  }
-  if (!sent.length || !state.pool) return false;
-  state.pool = state.pool.filter((source) => source !== sent[0]);
-  if (!state.pool.length) return false;
-  sent.splice(0, sent.length, ...state.pool);
-  return true;
+function unreadNames(batch: Batch, pending: Batch[] = []): string {
+  const unread: Sent[] = [];
+  for (const unreadBatch of [batch, ...pending]) addRecords(unread, unreadBatch.recs);
+  return unread.map(({ rec }) => rec.name).join(', ');
 }
 
-async function readTurn<T extends { reply: Reply; sent: Sent[] }>(
-  input: ReadRounds<T>, state: ReadState, round: number,
-) {
+function failedRound(error: Failure, state: ReadState, batch: Batch): Result<never> {
+  // #450: A spend cap is a service outage, not a refusal of the documents.
+  if (error.kind === 'unreachable' && error.reason === 'quota') return fail(error);
+  const names = `Unread documents: ${unreadNames(batch, state.pending)}`;
+  switch (error.kind) {
+    case 'failed':
+    case 'unreachable':
+    case 'invalid':
+    case 'rejected':
+      return fail({ ...error, cause: error.cause ? `${error.cause}\n${names}` : names });
+    default:
+      return fail({ ...error, message: `${error.message}\n${names}` });
+  }
+}
+
+/** #451: Split by unit and put the second half ahead of the rest of the queue. */
+function narrowOrFail<T extends EarlierRead>(
+  input: ReadRounds<T>, state: ReadState, batch: Batch, error: unknown,
+): Result<Batch | null> {
+  const tooLong = isTooLong(error);
+  if ((input.required && tooLong) || (input.page && isStopCut(error))) {
+    throw chained(unreadNames(batch, state.pending), error);
+  }
+  if (!tooLong) {
+    const failed = failure(error, 'The documents could not be read');
+    return failed.ok ? failed : failedRound(failed.error, state, batch);
+  }
+  const [first, rest] = splitBatch(batch);
+  if (!first || !rest || first.recs.length >= batch.recs.length) {
+    return unreadUnit(input, state, batch, error);
+  }
+  expected(error, 'toolong');
+  state.pending.unshift(rest);
+  state.continued = true;
+  return ok(first);
+}
+
+/** #1102: A page can answer from the other units and name the unit it could not open. */
+function unreadUnit<T extends EarlierRead>(
+  input: ReadRounds<T>, state: ReadState, batch: Batch, error: unknown,
+): Result<null> {
+  if (input.page && input.refusedPageUnit && (state.pending.length || state.read.length)) {
+    input.refusedPageUnit(chained(unreadNames(batch), error));
+    return ok(null);
+  }
+  return failure(chained(unreadNames(batch, state.pending), error), 'The documents could not be read');
+}
+
+async function readTurn<T extends EarlierRead>(
+  input: ReadRounds<T>, state: ReadState, batch: Batch, round: number, earlier?: EarlierRead,
+): Promise<Result<Reply | undefined>> {
   for (;;) {
+    const sent = [...batch.recs];
     try {
-      return await input.ask(state.sent, round);
+      const asked = await input.ask(sent, round, earlier);
+      if (!asked.ok) return failedRound(asked.error, state, batch);
+      if (!asked.value) return unusableRound(input, state, batch);
+      if (!state.continued) state.read.length = 0;
+      addRecords(state.read, sent);
+      return ok(asked.value);
     } catch (error) {
-      const tooLong = isTooLong(error);
-      if ((input.page && isStopCut(error)) || (input.required && tooLong)) throw error;
-      if (!tooLong || !retryNarrower(state)) return failure(error, 'The documents could not be read');
-      expected(error, 'toolong');
+      const narrower = narrowOrFail(input, state, batch, error);
+      if (!narrower.ok) return narrower;
+      if (!narrower.value) return ok(undefined);
+      batch = narrower.value;
     }
   }
 }
 
-async function extendReading<T extends { reply: Reply; sent: Sent[] }>(
-  state: ReadState, input: ReadRounds<T>, need: string[],
-) {
-  const more = await input.followUp(state.sent, state.leftOver, need)
-    .catch((error: unknown) => failure(error, 'The documents could not be read'));
-  if ('ok' in more) return more;
-  if (!more.added.length) return ok(false);
-  input.trace(more.added, need);
-  state.sent.length = 0;
-  for (const { dealId, rec } of [...more.kept, ...more.added]) {
-    addRecords(state, input.withClean(dealId, [rec]).map((doc) => ({ dealId, rec: doc })));
-  }
-  return ok(true);
+function unusableRound<T extends EarlierRead>(input: ReadRounds<T>, state: ReadState, batch: Batch) {
+  const unusable = input.unusable();
+  return unusable.ok ? unusable : failedRound(unusable.error, state, batch);
 }
 
-/** A second round reads what the first reply still needs. Pages are read once. */
-export async function readDocumentRounds<T extends { reply: Reply; sent: Sent[] }>(input: ReadRounds<T>) {
+async function extendReading<T extends EarlierRead>(
+  state: ReadState, input: ReadRounds<T>, need: string[],
+) {
+  if (state.pending.length || !need.length) return ok(undefined);
+  try {
+    const more = await input.followUp(state.read, state.leftOver, need);
+    if (more.added.length) {
+      input.trace(more.added, need);
+      queueRecords(state, input, state.continued ? more.added : [...more.kept, ...more.added]);
+    }
+    need.length = 0;
+    return ok(undefined);
+  } catch (error) {
+    return failure(error, 'The documents could not be read');
+  }
+}
+
+/** Read every queued batch, then do the ordinary follow-up search once if the first reply requested it. */
+export async function readDocumentRounds<T extends EarlierRead>(input: ReadRounds<T>) {
   const started = await startReading(input);
   if (!started.ok) return started;
   const state = started.value;
-  if (!state.sent.length) return ok({ reply: {}, sent: state.sent });
-  for (let round = 1; ; round++) {
-    const asked = await readTurn(input, state, round);
-    if (!asked.ok) return fail(asked.error);
-    const reply = asked.value;
-    if (!reply) return input.unusable();
-    const need = prose(reply.need);
-    if (round > 1 || !need.length || input.page) return input.accept(reply, state.sent);
+  let previous: Reply | undefined;
+  let need: string[] = [];
+  let round = 1;
+  for (let batch = state.pending.shift(); batch; batch = state.pending.shift()) {
+    const earlier = state.continued && previous ? { reply: previous, sent: state.read } : undefined;
+    const asked = await readTurn(input, state, batch, round, earlier);
+    if (!asked.ok) return asked;
+    if (!asked.value) continue;
+    previous = asked.value;
+    if (round === 1 && !input.page) need = prose(previous.need);
+    round++;
     const more = await extendReading(state, input, need);
     if (!more.ok) return more;
-    if (!more.value) return input.accept(reply, state.sent);
   }
+  return input.accept(previous ?? {}, state.read);
 }
