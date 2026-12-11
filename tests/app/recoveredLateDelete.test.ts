@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { expectOk } from '../expectOk';
 import { expect, it } from 'vitest';
 import { Store } from '../../src/app/store';
 import { DeleteDeal } from '../../src/app/commands/deals';
@@ -128,7 +129,7 @@ it('does not replace a newer deletion snapshot in the copy', async () => {
 
 it('still forwards a deletion when the copy has no intervening edit', async () => {
   await withHeldDelete(async ({ B, copied, release }) => {
-    expect((await release()).ok).toBe(true);
+    expectOk(await release());
     expect(okd(await B.repo.get('question', copied.id)).value).toBeNull();
     expect(okd(await B.repo.get('tombstone', copied.id)).value.envelope.data.snapshot.text).toBe(copied.text);
   });
@@ -136,8 +137,8 @@ it('still forwards a deletion when the copy has no intervening edit', async () =
 
 it('recognizes a real earlier forwarded deletion from its companion tombstone', async () => {
   await withHeldDelete(async ({ B, copied, release }) => {
-    expect((await release(0)).ok).toBe(true);
-    expect((await release(1)).ok).toBe(true);
+    expectOk(await release(0));
+    expectOk(await release(1));
     expect(okd(await B.repo.get('question', copied.id)).value).toBeNull();
     expect(okd(await B.repo.get('tombstone', copied.id)).value.envelope.data.snapshot.text).toBe(copied.text);
   }, 2);

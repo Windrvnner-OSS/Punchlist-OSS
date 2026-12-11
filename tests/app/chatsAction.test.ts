@@ -1,3 +1,4 @@
+import { expectOk } from '../expectOk';
 import { chained } from '../../src/domain/errors';
 import { expect, test, vi } from 'vitest';
 import { CreateFinding, DeleteFinding } from '../../src/app/commands/findings';
@@ -112,7 +113,7 @@ test('saves the question and its pending reply together before answering', async
   await store.boot();
   const save = vi.spyOn(store, 'saveConversationIntake');
   const accepted = await queueConversation(store, { scope: { kind: 'all' }, text: 'Read the lease.' }, true);
-  expect(accepted.ok).toBe(true);
+  expectOk(accepted);
   expect(save).toHaveBeenCalledTimes(1);
   const [, messages] = save.mock.calls[0];
   expect(messages).toMatchObject([

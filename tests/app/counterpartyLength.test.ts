@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { expectOk } from '../expectOk';
 import { describe, expect, it } from 'vitest';
 import { CreateDeal, EditDeal } from '../../src/app/commands/deals';
 import { pc } from './pcs';
@@ -19,7 +20,7 @@ describe('a deal’s counterparty is kept exactly as given, whatever its length 
     for (let i = 0; i < 2000; i++) {
       const input = { name: `Deal ${i}`, folders: [], counterparty: counterpartyOf(i) };
       const made = await store.dispatch(CreateDeal, input);
-      expect(made.ok, `deal ${i}`).toBe(true);
+      expectOk(made, `deal ${i}`);
     }
     const kept = Object.values(store.get().deals).map((deal) => deal.counterparty).sort();
     expect(kept).toEqual(Array.from({ length: 2000 }, (_, i) => counterpartyOf(i)).sort());
@@ -28,12 +29,12 @@ describe('a deal’s counterparty is kept exactly as given, whatever its length 
   it('a deal’s counterparty can be edited to a name of any length, including 600 characters', async () => {
     const store = await fixture();
     const made = await store.dispatch(CreateDeal, { name: 'Edited', folders: [], counterparty: 'Short' });
-    expect(made.ok).toBe(true);
+    expectOk(made);
     const dealId = Object.values(store.get().deals).find((deal) => deal.counterparty === 'Short')!.id;
     const long = `Counterparty ${'a name of any length '.repeat(30)}`.trim();
     expect(long.length).toBeGreaterThan(600);
     const edited = await store.dispatch(EditDeal, { dealId, counterparty: long });
-    expect(edited.ok).toBe(true);
+    expectOk(edited);
     expect(store.get().deals[dealId].counterparty).toBe(long);
   });
 });

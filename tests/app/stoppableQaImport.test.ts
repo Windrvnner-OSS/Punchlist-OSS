@@ -1,6 +1,7 @@
 // @vitest-environment node
 // #2009: a Q&A import asks the model for the file's layout while it prepares its confirmation, so a stop must end that
 // call: the preview and the hosted apply both run under their request's stop.
+import { expectOk } from '../expectOk';
 import { expect, it, vi } from 'vitest';
 import { createCatalogSession } from '../../src/app/dispatchCatalog';
 import { ok } from '../../src/domain/result';
@@ -52,6 +53,6 @@ it('ends the layout call of a Q&A preview when the caller stops, and a second pr
   expect((await stopped).ok).toBe(false);
   const proposal = { sheet: 'Log', headerRow: 1, fields: { text: 'Lender query' } };
   store.services.ai.layout = (async () => ok(proposal)) as never;
-  expect((await peer.dispatch(request, () => ok(staged))).ok).toBe(true);
+  expectOk(await peer.dispatch(request, () => ok(staged)));
   peer.dispose();
 });

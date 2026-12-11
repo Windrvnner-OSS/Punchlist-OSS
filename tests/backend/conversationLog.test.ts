@@ -1,6 +1,7 @@
 // @vitest-environment node
 // Conversations kept in the synced folder: started at the office, carried on at home; each person sees
 // their own; an answer retried replaces the failed one; a line cut short, a damaged line or a lost line costs nothing.
+import { expectOk } from '../expectOk';
 import { runNoticeAction } from '../app/runNoticeAction';
 import { describe, it, expect, vi } from 'vitest';
 import { conversationLog } from '../../src/backend/conversationLog';
@@ -44,7 +45,8 @@ describe('conversations in the synced folder', () => {
     const office = conversationLog({ shared, local: new Mem(), binding: 'fixture', user: () => 'adoe', clock });
     const home = conversationLog({ shared, local: new Mem(), binding: 'fixture', user: () => 'ADÓE', clock });
     const at = clock();
-    expect((await office.save('deal:d1:c1', [msg('m1', 'me', 'What are the three biggest issues?', at), msg('m2', 'ai', 'The lock-up ratio.', at)])).ok).toBe(true);
+    expectOk(await office.save('deal:d1:c1', [msg('m1', 'me', 'What are the three biggest issues?', at), msg('m2',
+      'ai', 'The lock-up ratio.', at)]));
     const there = await home.load(); expect(there.ok && there.value['deal:d1:c1'].map((m) => m.text)).toEqual(['What are the three biggest issues?', 'The lock-up ratio.']);
     const at2 = clock();
     await home.save('deal:d1:c1', [...(there.ok ? there.value['deal:d1:c1'] : []), msg('m3', 'me', 'Which is worse?', at2), msg('m4', 'ai', 'The lock-up.', at2)]);
@@ -127,7 +129,7 @@ describe('conversations in the synced folder', () => {
     expect(local.list()).toEqual([]);
     expect(shared.list()).toEqual([]);
     local.refuse = false;
-    expect((await log.save('all:c1', [message])).ok).toBe(true);
+    expectOk(await log.save('all:c1', [message]));
     expect(frames(shared).flatMap(({ events }) => events.map(({ order }) => order))).toEqual([1]);
   });
   it('a shared folder that cannot be read costs nothing of what this PC kept: its conversations still load', async () => {
@@ -149,7 +151,7 @@ describe('conversations in the synced folder', () => {
     const at = clock();
     const messages = Array.from({ length: 2000 }, (_, index) =>
       msg(`m${index}`, 'me', `Does clause ${index} survive a change of control?`, at));
-    expect((await log.save('all:c1', messages)).ok).toBe(true);
+    expectOk(await log.save('all:c1', messages));
     expect(frames(shared)[0].events).toHaveLength(2000);
     expect(read.mock.calls.length).toBeLessThan(10);
   });
@@ -199,7 +201,7 @@ describe('conversations in the synced folder', () => {
       await backend.repo.transaction({
         writes: [{ kind: 'deal', id: 'd1', data: { id: 'd1', name: 'Project Recovery', folders }, expectedRev: null }],
       });
-      expect((await backend.docs.index('d1', folders)).ok).toBe(true);
+      expectOk(await backend.docs.index('d1', folders));
       await backend.drain(); // the index run settles through the backend's own idle wait, not a deadline poll
       expect(await backend.docs.poll('d1')).toMatchObject({ ok: true, value: { done: true } });
       const message = 'The deal record could not be read';
@@ -225,7 +227,7 @@ describe('conversations in the synced folder', () => {
     const office = pc('office', 'adoe'); const home = pc('home', 'adoe');
     try {
       await office.session.load(); await home.session.load();
-      expect((await office.conversations!.save('all:c1', [msg('m1', 'me', 'Asked at the office', clock())])).ok).toBe(true);
+      expectOk(await office.conversations!.save('all:c1', [msg('m1', 'me', 'Asked at the office', clock())]));
       const there = await home.conversations!.load(); expect(there.ok && there.value['all:c1']?.map((m) => m.text)).toEqual(['Asked at the office']);
     } finally { office.close(); home.close(); fs.rmSync(root, { recursive: true, force: true }); }
   });
@@ -407,7 +409,7 @@ describe('conversations in the synced folder', () => {
     const log = conversationLog({ shared, local, binding: 'fixture', user: () => 'adoe', clock });
     const key = 'deal:d1:c1';
     const history = Array.from({ length: 300 }, (_, index) => msg(`q${index}`, 'me', `Contract ${index}`, clock()));
-    expect((await log.save(key, history)).ok).toBe(true);
+    expectOk(await log.save(key, history));
     const next = [
       msg('q300', 'me', 'When is revenue recognized?', clock()), msg('a300', 'ai', 'On acceptance.', clock()),
     ];
@@ -415,7 +417,7 @@ describe('conversations in the synced folder', () => {
     expect((await log.save(key, next)).ok).toBe(false);
     expect(resultValue(await log.load())[key]).toHaveLength(300);
     local.refuse = false;
-    expect((await log.save(key, next)).ok).toBe(true);
+    expectOk(await log.save(key, next));
     const home = conversationLog({ shared, local: new Mem(), binding: 'fixture', user: () => 'adoe', clock });
     expect(resultValue(await home.load())[key].map(({ id }) => id)).toEqual([...history, ...next].map(({ id }) => id));
     expect(frames(shared).map(({ events }) => events.length)).toEqual([300, 2]);
@@ -427,7 +429,7 @@ describe('conversations in the synced folder', () => {
     const log = conversationLog({ shared, local, binding: 'fixture', user: () => who, clock });
     const at = clock();
     const first = msg('m1', 'me', 'Is the earn-out capped?', at);
-    expect((await log.save('deal:d1:c1', [first])).ok).toBe(true);
+    expectOk(await log.save('deal:d1:c1', [first]));
     shared.list = () => { throw new Error('The folder cannot be reached'); };
     local.refuse = true;
     const answer = msg('m2', 'ai', 'Yes, at 20% of the price.', at);
@@ -454,7 +456,7 @@ describe('a failure underneath keeps its text (#1646)', () => {
     const shared = new Refusing();
     const log = conversationLog({ shared, local: new Mem(), binding: 'fixture', user: () => 'adoe', clock });
     shared.refuse = true;
-    expect((await log.save('all:c1', [msg('m1', 'me', 'Q', clock())])).ok).toBe(true);
+    expectOk(await log.save('all:c1', [msg('m1', 'me', 'Q', clock())]));
     expect(log.delivery().pending[0]?.cause).toContain('EACCES');
   });
 
@@ -478,7 +480,7 @@ it('replays ordinary and unfinished replies and kept model threads from a sealed
   const kept = { ...msg('kept', 'ai', 'A kept answer.', at), thread: {
     id: 'thread-1', model: 'standard', tokens: 100, opened: [], questions: [],
   } };
-  expect((await writer.save(key, [ordinary, stopped, kept])).ok).toBe(true);
+  expectOk(await writer.save(key, [ordinary, stopped, kept]));
   const reader = conversationLog({ shared, local: new Mem(), binding: 'fixture', user: () => 'pc', clock });
   expect(await reader.load()).toMatchObject({ ok: true, value: { [key]: [ordinary, stopped, kept] } });
 });

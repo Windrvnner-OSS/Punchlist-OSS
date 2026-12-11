@@ -1,4 +1,5 @@
 // A PC on an older build of the app, beside one on a newer build.
+import { expectOk } from '../expectOk';
 import { describe, it, expect } from 'vitest';
 import { Store } from '../../src/app/store';
 import { memRepo, disk } from '../adapters/memRepo';
@@ -64,11 +65,12 @@ describe('fields this build does not know', () => {
     await newer(m, 'question', q, EXTRA); await newer(m, 'finding', f, EXTRA);
     const again = make(m.kv); await again.store.boot(); await again.store.loadDeal(d);
     for (const [cmd, input] of [[EditQuestionField, { field: 'priority', value: 'High' }], [SetQuestionStatus, { status: 'closed' }], [SetResponse, { response: 'Yes.' }]] as const) {
-      expect((await again.store.dispatch(cmd as any, { dealId: d, questionId: q, ...input })).ok).toBe(true); expect(await stored(again, 'question', q)).toMatchObject(EXTRA);
+      expectOk(await again.store.dispatch(cmd as any, { dealId: d, questionId: q, ...input }));
+      expect(await stored(again, 'question', q)).toMatchObject(EXTRA);
     }
-    expect((await again.store.dispatch(EditFinding, { dealId: d, findingId: f, title: 'No bond in place',
-      workstream: 'Legal', body: [] } as any)).ok).toBe(true); expect(await stored(again, 'finding',
-      f)).toMatchObject(EXTRA);
+    expectOk(await again.store.dispatch(EditFinding, { dealId: d, findingId: f, title: 'No bond in place',
+      workstream: 'Legal', body: [] } as any));
+    expect(await stored(again, 'finding', f)).toMatchObject(EXTRA);
     await again.store.dispatch(DeleteQuestion, { dealId: d, questionId: q }); await again.store.dispatch(RestoreQuestion, { dealId: d, questionId: q });
     expect(await stored(again, 'question', q)).toMatchObject(EXTRA);
     expect(Deal.safeParse).toBeTruthy(); expect((Finding.parse as any)({ ...again.store.get().findings[f] })).toMatchObject(EXTRA);
@@ -85,7 +87,7 @@ describe('fields this build does not know', () => {
     expect(!r.ok && r.error.message).toBe('Q1 was last changed on a newer version of Punchlist. Update this PC to change it.');
     expect(await stored(old, 'question', q1)).toMatchObject({ ...EXTRA, status: 'open' });
     expect((await old.store.dispatch(DeleteQuestion, { dealId: d, questionId: q1 })).ok).toBe(false);
-    expect((await old.store.dispatch(SetQuestionStatus, { dealId: d, questionId: q2, status: 'closed' })).ok).toBe(true);
+    expectOk(await old.store.dispatch(SetQuestionStatus, { dealId: d, questionId: q2, status: 'closed' }));
   });
 
   it('distinguishes same-titled findings in newer-version refusals', async () => {
@@ -95,7 +97,7 @@ describe('fields this build does not know', () => {
     const dealId = Object.keys(current.store.get().deals)[0];
     const title = 'No bond';
     for (const workstream of ['Legal', 'Finance']) {
-      expect((await current.store.dispatch(CreateFinding, { dealId, title, workstream })).ok).toBe(true);
+      expectOk(await current.store.dispatch(CreateFinding, { dealId, title, workstream }));
     }
     const findingIds = dealFindings(current.store.get(), dealId).map(({ id }) => id);
     expect(new Set(findingIds).size).toBe(2);
@@ -127,7 +129,7 @@ describe('fields this build does not know', () => {
     const added = await current.store.dispatch(AddDealItems, {
       dealId, fresh: true, items: [{ text, from: [{ layer: 'deal', value: '' }] }],
     });
-    expect(added.ok).toBe(true);
+    expectOk(added);
     const [itemId] = Object.keys(current.store.get().items);
     await newer(current, 'item', itemId, {}, CURRENT_SCHEMA + 1);
 
