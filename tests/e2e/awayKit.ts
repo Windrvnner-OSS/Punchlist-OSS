@@ -83,7 +83,9 @@ export function model(onCheck: () => void = () => {}) {
     if (/^This is turn 1 of at most /m.test(c.prompt)) {
       return JSON.stringify({ tool: 'search', what: 'documents', query: 'agreement signed' });
     }
-    return JSON.stringify({ text: 'It is signed. [^1]', sources: [{ doc: nth(c, 1), page: 1 }] });
+    return JSON.stringify({
+      text: [[{ sentence: 'It is signed.', cites: [1] }]], sources: [{ doc: nth(c, 1), page: 1 }],
+    });
   });
 }
 const roots: string[] = []; afterAll(() => { for (const r of roots) fs.rmSync(r, { recursive: true, force: true }); });

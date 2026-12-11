@@ -2,11 +2,13 @@
 import path from 'node:path';
 import { expect, it, vi } from 'vitest';
 import { indexAll, pdf, pc, put, tmp, val } from './docsKit';
-import { processTimeout } from '../deadlines';
 import { fileProperties } from '../../src/backend/fileProperties';
 import { readZip, writeZip } from '../../src/backend/zipParts';
 import { type ErrorNote, installErrorNotes } from '../../src/ports/errorNotes';
 import { notesWithProperties, parts } from './propertyKit';
+import { processDeadlines } from '../setup/processDeadlines';
+
+vi.setConfig(processDeadlines('testTimeout', 'hookTimeout'));
 
 const failure = vi.hoisted(() => ({ target: undefined as Uint8Array | undefined, destroy: false, metadata: true }));
 vi.mock('pdfjs-dist/legacy/build/pdf.mjs', async (original) => {
@@ -58,7 +60,7 @@ it('does not retry failed PDF properties on the next look at 500 unchanged docum
   } finally {
     failure.target = undefined;
   }
-}, Math.max(processTimeout, 120_000));
+}, 120_000);
 
 it('keeps readable Office properties and reads the replacements when the bytes change', async () => {
   const root = tmp();

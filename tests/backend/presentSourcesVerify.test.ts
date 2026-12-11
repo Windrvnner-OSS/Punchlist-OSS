@@ -1,7 +1,8 @@
 // @vitest-environment node
 import fs from 'node:fs';
 import path from 'node:path';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
+import { processDeadlines } from '../setup/processDeadlines';
 import { processTimeout } from '../deadlines';
 import { verifyFindingPrompt } from '../../src/backend/verifyFindingPrompt';
 import { nodeAi } from '../../src/backend/ai';
@@ -261,3 +262,6 @@ it.each(['other PC', 'departed'])('shows the %s evidence reason after hearing re
     await ai.close();
   }
 });
+
+vi.setConfig(processDeadlines('testTimeout', 'hookTimeout'));
+export const keepDefaultDeadlines = true;

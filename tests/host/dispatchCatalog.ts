@@ -465,7 +465,7 @@ test.each([
   { name: 'DraftAll' },
 ])('catalog $name loads a cold deal and awaits the private ApplyDraft write', async ({ name }) => {
   let input!: Awaited<ReturnType<typeof seedWithDocument>>;
-  const text = 'The credit agreement applies. [^1]';
+  const text = [[{ sentence: 'The credit agreement applies.', cites: [1] }]];
   await withCatalogHost(async (host, _options, service) => {
     const { questionId, ref } = input;
     const doc = `Attachments/${ref.doc}`;

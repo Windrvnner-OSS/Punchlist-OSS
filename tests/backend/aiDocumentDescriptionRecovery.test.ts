@@ -1,9 +1,6 @@
 // @vitest-environment node
-import { expect, it, vi } from 'vitest';
-import { processTimeout } from '../deadlines';
+import { expect, it } from 'vitest';
 import { ask, bare, FA, searching, SIDE, val } from './aiKit';
-
-vi.setConfig({ testTimeout: processTimeout });
 
 it('reads a description loosely and retries it on the next read if the service is unreachable', async () => {
   const bareTwo = { d1: [bare(FA, 'lender'), bare(SIDE, 'step-in')] };

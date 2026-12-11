@@ -1,15 +1,15 @@
 import { expect, vi } from 'vitest';
 import type { providerHarness } from './providerHarness';
 import { noted } from '../../src/ports/errorNotes';
+import { signInWait } from './providerDeadlines';
 
 type Cli = Awaited<ReturnType<typeof providerHarness>>;
 type Provider = 'north' | 'openai' | 'gateway' | 'azure';
 type Fault = { status?: number; code?: string; seconds?: number; milliseconds?: number; drop?: boolean };
 export const recovered = 'Received the answer. [^absent]';
-export const goodReply = JSON.stringify({ text: recovered, sources: [] });
-// Use different budgets to prove which control values each connector actually reads.
-// A request reaches the service after its upload and checks; a slow runner needs longer than waitFor's one second.
-const signInWait = { timeout: 30_000, interval: 250 };
+export const goodReply = JSON.stringify({
+  text: [[{ sentence: 'Received the answer.', absent: true }]], sources: [],
+});
 export const retrySettings = { busyTries: 2, dropTries: 1 };
 
 export interface FaultScript {

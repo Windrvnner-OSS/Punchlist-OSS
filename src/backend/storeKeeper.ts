@@ -77,6 +77,7 @@ type HandleUploadFailure = (doc: WantedDoc, error: unknown) => void;
 
 export class StoreKeeper {
   private kept = new Map<string, Kept>();                   // docId → where it is in the store and when it was last used
+  private readonly encoded = new WeakMap<Kept, Kept & { text: string }>();
   private lookedAt = -Infinity;                              // when the store itself was last looked at
   private recheckMs: number;
   private queue: Promise<unknown> = Promise.resolve();
@@ -94,13 +95,30 @@ export class StoreKeeper {
   }
   private save(requireWrite = false) {
     try {
-      this.local.write('store.json', JSON.stringify(Object.fromEntries(this.kept)));
+      this.local.write('store.json', this.snapshot());
     } catch (error) {
       if (requireWrite) throw error;
       noted(error, 'saving the kept store files');
       // the store itself is the record; this is only when each was last used
     }
   }
+  /** Keep the same durable JSON, encoding only the provider copies whose use or identity changed. */
+  private snapshot(): string {
+    let text = '{';
+    let separator = '';
+    for (const [docId, entry] of this.kept) {
+      const { fileId, usedAt } = entry;
+      let cached = this.encoded.get(entry);
+      if (!cached || cached.fileId !== fileId || cached.usedAt !== usedAt) {
+        cached = { fileId, usedAt, text: `${JSON.stringify(docId)}:${JSON.stringify(entry)}` };
+        this.encoded.set(entry, cached);
+      }
+      text += separator + cached.text;
+      separator = ',';
+    }
+    return text + '}';
+  }
+
   /** one thing at a time: two answers running together must not both count the same free place */
   private serial<T>(run: () => Promise<T>): Promise<T> {
     const next = this.queue.then(run, run);

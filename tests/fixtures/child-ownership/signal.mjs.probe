@@ -1,0 +1,40 @@
+import { constants } from 'node:os';
+
+export function signalProbe(name) {
+  const { SIGTERM } = constants.signals;
+  // The pre-preload recorder makes these arguments observable without sending a real group signal.
+  const target = 2147483647;
+  if (name === 'P13 public PID') {
+    process.kill(target, 'SIGTERM');
+  } else if (name === 'P13 PID call') {
+    process.kill.call(process, target, 'SIGTERM');
+  } else if (name === 'P13 PID alias') {
+    const send = process.kill;
+    send(target, 'SIGTERM');
+  } else if (name === 'P13 group') {
+    process.kill(-target, 'SIGTERM');
+  } else if (name === 'P13 native PID') {
+    process._kill(target, SIGTERM);
+  } else if (name === 'P13 debug' || name === 'P13 debug alias') {
+    const debug = process._debugProcess;
+    const result = name.endsWith('alias') ? debug(target) : process._debugProcess(target);
+    console.log('result', result);
+  } else if (name === 'P13 zero') {
+    console.log('result', process.kill(target, 0));
+  } else if (name === 'P13 exact self') {
+    console.log('result', process.kill(process.pid, 'SIGTERM'));
+  } else if (name === 'P13 signal coercion' || name === 'P13 handle coercion') {
+    let count = 0;
+    const operand = { valueOf: () => count++ === 0 ? 0 : SIGTERM };
+    const result = name === 'P13 signal coercion' ? process._kill(target, operand)
+      : new (process.binding('process_wrap').Process)().kill(operand);
+    console.log('coercions', count, 'result', result);
+  } else if (name === 'P13 PID coercion') {
+    let count = 0;
+    const operand = { valueOf: () => count++ === 0 ? process.pid : target };
+    const result = process._kill(operand, SIGTERM);
+    console.log('coercions', count, 'result', result);
+  } else {
+    throw new Error('Unknown signal case ' + name);
+  }
+}

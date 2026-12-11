@@ -1,3 +1,4 @@
+import { processDeadlines } from '../setup/processDeadlines';
 // @vitest-environment node
 import { expect, test, vi } from 'vitest';
 import { AddDealItems } from '../../src/app/commands/checklist';
@@ -11,9 +12,9 @@ import { gate } from '../fixtures/gate';
 import { ok, resultValue } from '../../src/domain/result';
 import type { ChecklistRow } from '../../src/ports';
 import { seedCatalogPortfolio, withCatalogHost } from '../host/dispatchCatalogFixture';
-import { processTimeout, waitForStep } from '../deadlines';
+import { waitForStep } from '../deadlines';
 
-vi.setConfig({ testTimeout: processTimeout });
+vi.setConfig(processDeadlines('testTimeout'));
 
 test('a hosted receipt closes only selected settled questions and keeps Undo', async () => {
   let dealId = '';

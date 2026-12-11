@@ -11,7 +11,7 @@ import type { SheetPreviewOptions, SheetReadResult } from './sheetRead';
 import type { MeaningIndexStatus } from '../domain/meaningSearch';
 import type { Result } from '../domain/result';
 import type { ConversationStore } from './conversations';
-import type { RecordKind, Source, Folder, AuditEntry } from '../domain/model';
+import type { Source, Folder } from '../domain/model';
 import type { SheetReadOptions } from '../domain/sheets';
 import type { QaLogFiles } from './qaLogs';
 import type { FailureLog } from './failures';
@@ -19,8 +19,7 @@ import type { LocalStore } from './local';
 import type { FileSystem } from './files';
 import type { UsageEntry, UsageFilter } from './usage';
 import type { ModelThread } from './modelThread';
-import type { Seen, Transaction } from './transactions';
-import type { Loaded } from './loaded';
+import type { Repository } from './repository';
 export type { ConversationStore, KeptMessage } from './conversations';
 export type { QaLogFiles } from './qaLogs';
 export type { FailureLine, FailureLog } from './failures';
@@ -28,54 +27,7 @@ export type { Delete, Seen, Transaction, Version, Write } from './transactions';
 export type { Loaded } from './loaded';
 export type { CheckSummary, UnreadFolder } from './checkSummary';
 
-/** What a backend that shares records between PCs can say about the others. */
-export interface SyncState {
-  /** this PC, as the others see it */
-  self: { id: string; label: string; /** something the person must know about this PC, said on every page until it clears: a copied install, say */ note?: string };
-  /** every other PC whose changes this one has read; `lastChangeAt` is the time of the newest change of theirs that has arrived */
-  peers: { id: string; label: string; by: string; lastChangeAt: string | null }[];
-  /**
-   * Changes from other PCs that have arrived but are held back, because they were built on a change from `pc` that has
-   * not arrived yet; they are taken in the moment it does. Nothing is blocked meanwhile. `label` is that PC's name, null when
-   * nothing of its has arrived; `from` names the PCs that made the held changes; `since`: when the newest of them was made (the change it waits on is older still).
-   */
-  waiting: { pc: string; label: string | null; from: string[]; changes: number; since: string; /** the deals the held changes are about */ deals: string[] }[];
-  /** since when this PC's files have been out of touch with the shared folder (OneDrive not running, the folder out of reach); absent while in touch */
-  outOfTouchSince?: string;
-  /** every record, in any deal, that has versions nobody has chosen between. Each is marked where it is shown once its deal is open. */
-  clashes?: { dealId: string; kind: import('../domain/model').ClashKind; id: string }[];
-  /**
-   * Deals another PC deleted while this PC had changes to them that the deleting PC had not seen, until `recover` has
-   * kept them: `name` is the deal's name here, `by` and `from` who deleted it and on which PC, `at` when, `changes` how many
-   * of this PC's changes it had not seen.
-   */
-  unseen?: { dealId: string; name: string; by: string; from: string; at: string; changes: number }[];
-}
-
-/** What `recover` made: the copy's deal id, and each record's id in it by its id in the deleted deal. */
-export interface Recovered { dealId: string; ids: Record<string, string> }
-
-export interface Repository {
-  get(kind: RecordKind, id: string): Promise<Result<Loaded | null>>;
-  /** every record of a kind, optionally limited to one deal's index */
-  list(kind: RecordKind, dealId?: string): Promise<Result<Loaded[]>>;
-  /** all-or-nothing; rejects with conflict/storageFull/unreachable */
-  transaction(tx: Transaction): Promise<Result<Record<string, number> /* id → new rev */>>;
-  audit(recordId: string): Promise<Result<AuditEntry[]>>;
-  /** fires when another tab or user changed a record; `{kind: 'sync'}` when what sync() reports has changed */
-  watch(onChange: (change: { kind: RecordKind | 'sync'; id: string }) => void): () => void;
-  /** Optional: only a backend that shares records between PCs has anything to report. Asking also means "look again now". */
-  sync?(): Promise<Result<SyncState>>;
-  /**
-   * Optional, with `sync`. Keep a deal listed in `SyncState.unseen` as a new deal named `name`, in `person`'s list, holding
-   * everything this PC had of it. Done once: asked again, it gives the copy already made.
-   */
-  recover?(dealId: string, o: { name: string; person: string }): Promise<Result<Recovered>>;
-  /** what this PC has taken in of every PC's changes, now: taken when a person begins deleting a deal, and given with the delete */
-  seen?(dealId?: string): Promise<Result<Seen>>;
-  /** #1739: Verify that this install has no new work on the deal since the deletion observation. */
-  checkLocalSeen?(dealId: string, seen: Seen): Promise<Result<void>>;
-}
+export type { Recovered, Repository, SyncState } from './repository';
 
 /** a point `AiService.phrase` puts as a question: a checklist gap or an open finding, by its record id (#1162) */
 export type PhraseItem = { kind: 'gap' | 'finding'; id: string; what: string; need: string };

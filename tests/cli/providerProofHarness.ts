@@ -1,4 +1,4 @@
-import { spawn } from 'node:child_process';
+import { processTimeout } from '../deadlines';
 import { once } from 'node:events';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
@@ -8,9 +8,11 @@ import { pathToFileURL } from 'node:url';
 import { afterAll, beforeAll, expect } from 'vitest';
 // @ts-expect-error The production CLI builder is a standalone JavaScript script.
 import { buildCli } from '../../scripts/cli-build.mjs';
-import { processRunning } from '../../src/backend/processIdentity';
+import { build } from 'vite';
+import { expected } from '../../src/domain/errors';
+import { type ProofHostHandoff, stopDetachedProviderHost } from '../processChild';
 import { noted } from '../../src/ports/errorNotes';
-import { processTimeout } from '../deadlines';
+import { runProviderChild } from './providerProcess';
 
 type Provider = 'claude' | 'bedrock' | 'vertex' | 'chatgpt';
 type Run = (argv: string[], input?: string) => Promise<string>;
@@ -40,6 +42,13 @@ beforeAll(async () => {
   await mkdir('out', { recursive: true });
   bundle = await mkdtemp(path.resolve('out/provider-proof-'));
   await buildCli(bundle);
+  await build({
+    configFile: false, envDir: false, publicDir: false,
+    build: {
+      ssr: 'src/backend/processIdentity.ts', outDir: bundle, emptyOutDir: false, target: 'node22',
+      rollupOptions: { output: { format: 'cjs', entryFileNames: 'provider-proof-identity.cjs' } },
+    },
+  });
 }, processTimeout);
 
 afterAll(async () => {
@@ -47,15 +56,10 @@ afterAll(async () => {
 }, processTimeout);
 
 function startCli(env: NodeJS.ProcessEnv, argv: string[], input?: string) {
-  const child = spawn(process.execPath, [path.join(bundle, 'punchlist.mjs'), ...argv], { env, timeout: 15_000 });
-  const stdout: Buffer[] = [];
-  const stderr: Buffer[] = [];
-  child.stdout.on('data', (chunk: Buffer) => stdout.push(chunk));
-  child.stderr.on('data', (chunk: Buffer) => stderr.push(chunk));
-  child.stdin.end(input === undefined ? '' : input + '\n');
-  return once(child, 'close').then(([code]) => ({
-    code, stdout: Buffer.concat(stdout).toString(), stderr: Buffer.concat(stderr).toString(),
-  }));
+  return runProviderChild({
+    name: 'the provider proof CLI command to exit',
+    file: process.execPath, args: [path.join(bundle, 'punchlist.mjs'), ...argv], options: { env },
+  }, input === undefined ? '' : input + '\n');
 }
 
 function serverFor(local: () => string, provider: Provider, serve: Serve, failures: unknown[]) {
@@ -83,17 +87,39 @@ function serverFor(local: () => string, provider: Provider, serve: Serve, failur
   });
 }
 
-/** Ask the host to end and wait until it has: it drains on SIGTERM, and the folder must not change under rm. */
-async function endHost(pid: number) {
-  try {
-    process.kill(pid);
-  } catch (error) {
-    noted(error, 'the host has already stopped');
-    return;
-  }
-  for (let waited = 0; waited < 10_000 && processRunning(pid); waited += 50) {
-    await new Promise((resolve) => setTimeout(resolve, 50));
-  }
+async function stopRecordedHosts(home: string) {
+  const records = await readFile(path.join(home, 'pids'), 'utf8').catch((error: unknown) => {
+    expected(error, 'ENOENT');
+    return '';
+  });
+  const hosts = records.split('\n').filter(Boolean).map((line) => JSON.parse(line) as ProofHostHandoff);
+  await Promise.all(hosts.map((host) => stopDetachedProviderHost(host, `provider proof host ${host.pid}`)));
+}
+
+const blockedFile = (home: string) => path.join(home, 'blocked');
+
+async function proofEnvironment(home: string, local: string, provider: Provider) {
+  const pids = path.join(home, 'pids');
+  const blocked = blockedFile(home);
+  const configPath = path.join(home, 'fixture.json');
+  await writeFile(configPath, JSON.stringify({
+    pids, blocked, local, bundle: pathToFileURL(bundle).href,
+    identityFile: path.join(bundle, 'provider-proof-identity.cjs'),
+    origins: {
+      [new URL(addresses[provider]).origin]: 'model', ...(provider === 'chatgpt' ? { [identity]: 'identity' } : {}),
+    },
+    control: {
+      models: provider === 'chatgpt' ? { service: provider, address: '', ...ACCOUNT_MODELS }
+        : { service: provider, address: addresses[provider], ...(provider === 'bedrock' ? bedrockModels : {}) },
+      signIn: { apiKey: provider !== 'chatgpt', sso: provider === 'chatgpt' },
+      bedrock: { region: 'us-west-2', probeModel: bedrockProbe },
+    },
+  }));
+  return {
+    PATH: process.env.PATH, APPDATA: home, LOCALAPPDATA: home, PUNCHLIST_HOME: home,
+    PROVIDER_PROOF_CONFIG: configPath,
+    NODE_OPTIONS: '--require=' + JSON.stringify(path.resolve('tests/cli/providerProofPreload.cjs')),
+  };
 }
 
 export async function providerProof(
@@ -104,32 +130,14 @@ export async function providerProof(
   const failures: unknown[] = [];
   let local = '';
   const server = serverFor(() => local, provider, serve, failures);
+  let failure: { error: unknown } | undefined;
   try {
     server.listen(0, '127.0.0.1');
     await once(server, 'listening');
     const bound = server.address();
     if (!bound || typeof bound === 'string') throw new Error('Expected a loopback TCP port');
     local = 'http://127.0.0.1:' + bound.port;
-    const pids = path.join(home, 'pids');
-    const blocked = path.join(home, 'blocked');
-    const configPath = path.join(home, 'fixture.json');
-    await writeFile(configPath, JSON.stringify({
-      pids, blocked, local, bundle: pathToFileURL(bundle).href,
-      origins: {
-        [new URL(addresses[provider]).origin]: 'model', ...(provider === 'chatgpt' ? { [identity]: 'identity' } : {}),
-      },
-      control: {
-        models: provider === 'chatgpt' ? { service: provider, address: '', ...ACCOUNT_MODELS }
-          : { service: provider, address: addresses[provider], ...(provider === 'bedrock' ? bedrockModels : {}) },
-        signIn: { apiKey: provider !== 'chatgpt', sso: provider === 'chatgpt' },
-        bedrock: { region: 'us-west-2', probeModel: bedrockProbe },
-      },
-    }));
-    const env = {
-      PATH: process.env.PATH, APPDATA: home, LOCALAPPDATA: home, PUNCHLIST_HOME: home,
-      PROVIDER_PROOF_CONFIG: configPath,
-      NODE_OPTIONS: '--require=' + JSON.stringify(path.resolve('tests/cli/providerProofPreload.cjs')),
-    };
+    const env = await proofEnvironment(home, local, provider);
     const invoke = (argv: string[], input?: string) => startCli(env, argv, input);
     const run: Run = async (argv, input) => {
       const result = await invoke(argv, input);
@@ -139,21 +147,27 @@ export async function providerProof(
     await work({ run, home, invoke });
     expect(failures).toEqual([]);
     expect(
-      await readFile(blocked, 'utf8').catch((error) => {
-        noted(error, 'reading a file a test checks');
+      await readFile(blockedFile(home), 'utf8').catch((error) => {
+        expected(error, 'ENOENT');
         return '';
       }),
     ).toBe('');
+  } catch (error) {
+    failure = { error };
+  }
+  await cleanProviderProof(home, server, failure);
+  if (failure) throw failure.error;
+}
+
+async function cleanProviderProof(home: string, server: ReturnType<typeof createServer>, failure?: { error: unknown }) {
+  try {
+    await stopRecordedHosts(home);
+    await rm(home, { recursive: true, force: true });
+  } catch (error) {
+    if (!failure) throw error;
+    noted(error, `cleaning up the provider proof under ${home}`);
   } finally {
-    const pids = await readFile(path.join(home, 'pids'), 'utf8').catch((error) => {
-      noted(error, 'reading a file a test checks');
-      return '';
-    });
-    for (const pid of pids.trim().split(/\s+/).filter(Boolean)) {
-      await endHost(Number(pid));
-    }
     server.closeAllConnections();
     server.close();
-    await rm(home, { recursive: true, force: true });
   }
 }

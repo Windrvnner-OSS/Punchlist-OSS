@@ -1,5 +1,7 @@
+import { diligenceQuestions } from '../backend/dealList';
 import { expectOk } from '../expectOk';
 import { callHosted } from './hostedCatalogCall';
+import { processDeadlines } from '../setup/processDeadlines';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -166,8 +168,8 @@ it('keeps a deal deleted on another PC as a recovered copy, at deal scale', asyn
   expectOk(await A.dispatch(CreateDeal, { name: 'Proseware', folders: [] }));
   const dealId = Object.values(A.get().deals)[0].id;
   await A.loadDeal(dealId, { gaps: false });
-  const rows = Array.from({ length: 2000 }, (_, index) => ({
-    n: index + 1, text: `Please provide the revenue by customer for entity ${index + 1}.`,
+  const rows = diligenceQuestions().slice(0, 2_000).map((text, index) => ({
+    n: index + 1, text,
     askedBy: 'Lender A', received: '2026-11-02', workstream: 'Financial', priority: '' as const,
     response: '', respondedBy: '', responded: '', status: '' as const,
   }));
@@ -195,7 +197,7 @@ it('keeps a deal deleted on another PC as a recovered copy, at deal scale', asyn
   const laptopDeals = resultValue(await ListDeals.run(B, {}));
   expect(officeDeals.items.map(({ id }) => id)).not.toContain(copy.id);
   expect(laptopDeals.items.map(({ id }) => id)).toContain(copy.id);
-}, 120000);
+}, processTimeout);
 
 it('reads the Q&A log stamp and settles its kept edits', async () => {
   const { qaLogs } = backendAt(tmp());
@@ -207,3 +209,6 @@ it('reads the Q&A log stamp and settles its kept edits', async () => {
   if (contents.ok) expect(await qaLogs.stamp({ folder, file })).toEqual(ok(contents.value.stamp));
   expect(await qaLogs.settle!({ folder: tmp(), file: 'Log.csv', kept: [] })).toEqual(ok({ gone: [] }));
 }, processTimeout);
+
+vi.setConfig(processDeadlines('testTimeout'));
+export const keepDefaultDeadlines = true;

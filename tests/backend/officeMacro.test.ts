@@ -5,8 +5,13 @@ import { libreOfficeConverter } from '../../src/backend/convert';
 import { partText, readZip, setPart, writeZip } from '../../src/backend/zipParts';
 import { put, tmp } from './docsKit';
 import { hasOffice, soffice } from './officePrerequisites';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
+import { processTimeout } from '../deadlines';
+import { processDeadlines } from '../setup/processDeadlines';
 import { MACRO } from '../../src/backend/officeMacro';
+
+vi.setConfig(processDeadlines('testTimeout', 'hookTimeout'));
+export const keepDefaultDeadlines = true;
 
 it('serializes literal quotes, comparisons and concatenation in the macro XML', () => {
   expect(MACRO).toContain('touched = (gType &lt;&gt; &quot;&quot;)');
@@ -30,4 +35,4 @@ it.skipIf(!hasOffice)('keeps the displayed field in both versions of a changed p
     before: 'The lock-up ratio is 1.10x from Exhibit 1',
     after: 'The lock-up ratio is 1.15x from Exhibit 1',
   }));
-}, 120_000);
+}, processTimeout);

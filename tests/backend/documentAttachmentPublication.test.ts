@@ -6,10 +6,10 @@ import type { Folder } from '../../src/backend/logRepository';
 import { nodeFolder } from '../../src/backend/nodeFolder';
 import { ATTACHED } from '../../src/backend/roomPath';
 import { StandInService } from '../../src/backend/service';
-import { processTimeout } from '../deadlines';
 import { idOf, keepLines, olderLine, pc, pdf, put, tmp, val } from './docsKit';
+import { processDeadlines } from '../setup/processDeadlines';
 
-vi.setConfig({ testTimeout: processTimeout, hookTimeout: processTimeout });
+vi.setConfig(processDeadlines('testTimeout', 'hookTimeout'));
 
 it('Attachment refuses different unregistered occupant', async () => {
   const root = tmp();

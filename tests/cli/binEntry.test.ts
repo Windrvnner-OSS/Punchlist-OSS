@@ -1,9 +1,10 @@
 // @vitest-environment node
+import { processDeadlines } from '../setup/processDeadlines';
+import { processTimeout } from '../deadlines';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
 import path from 'node:path';
-import { afterAll, beforeAll, expect, test } from 'vitest';
+import { afterAll, beforeAll, expect, test, vi } from 'vitest';
 import manifest from '../../package.json';
-import { processTimeout } from '../deadlines';
 // @ts-expect-error The builder is a standalone JavaScript script.
 import { buildCli } from '../../scripts/cli-build.mjs';
 
@@ -13,7 +14,7 @@ beforeAll(async () => {
   mkdirSync('out', { recursive: true });
   program = mkdtempSync(path.resolve('out/cli-bin-'));
   await buildCli(program, { realModel: false });
-}, 120_000);
+}, processTimeout);
 
 afterAll(() => rmSync(program, { recursive: true, force: true }), processTimeout);
 
@@ -35,4 +36,7 @@ test('only the command entry carries the shebang', () => {
 test.skipIf(process.platform === 'win32')('a rebuild leaves the command entry executable', async () => {
   await buildCli(program, { realModel: false });
   expect(statSync(path.join(program, 'punchlist.mjs')).mode & 0o111).toBe(0o111);
-}, 120_000);
+}, processTimeout);
+
+vi.setConfig(processDeadlines('testTimeout', 'hookTimeout'));
+export const keepDefaultDeadlines = true;

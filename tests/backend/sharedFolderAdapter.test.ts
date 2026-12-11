@@ -1,3 +1,4 @@
+import { processDeadlines } from '../setup/processDeadlines';
 import fs from 'node:fs';
 import path from 'node:path';
 import { expect, it, vi } from 'vitest';
@@ -6,10 +7,9 @@ import { classifyPlacement, SharedFolderAdapter } from '../../src/backend/shared
 import { PendingSaves } from '../../src/backend/pendingSaves';
 import { sealSave, publishedName } from '../../src/backend/sealedSave';
 import { VerifiedSaveCache } from '../../src/backend/verifiedSaveCache';
-import { processTimeout } from '../deadlines';
 import { failure, fixture, holdSharedStage, save } from './sharedFolderAdapterKit';
 
-vi.setConfig({ testTimeout: processTimeout, hookTimeout: processTimeout });
+vi.setConfig(processDeadlines('testTimeout', 'hookTimeout'));
 
 it.each(['EACCES', 'ENOSPC', 'ENAMETOOLONG', 'ENOENT', 'ENOTDIR', 'EROFS', 'ENOTSUP', 'EXDEV'])(
   'refuses %s only before publication', (code) => {

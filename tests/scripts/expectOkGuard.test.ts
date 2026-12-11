@@ -1,9 +1,13 @@
 // @vitest-environment node
-import { spawnSync } from 'node:child_process';
+import { runSync } from '../processChild';
+import { processTimeout } from '../deadlines';
+import { processDeadlines } from '../setup/processDeadlines';
 import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { afterEach, expect, it } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
+
+vi.setConfig(processDeadlines('testTimeout'));
 
 const biome = path.resolve('node_modules/@biomejs/biome/bin/biome');
 const directories: string[] = [];
@@ -20,11 +24,11 @@ function lintSample(file: string, source: string) {
   copyFileSync('scripts/grit/keep-the-error.grit', path.join(dir, 'scripts/grit/keep-the-error.grit'));
   copyFileSync('scripts/grit/require-expect-ok.grit', path.join(dir, 'scripts/grit/require-expect-ok.grit'));
   copyFileSync('scripts/grit/render-the-error.grit', path.join(dir, 'scripts/grit/render-the-error.grit'));
-  spawnSync('git', ['init', '-q'], { cwd: dir });
+  runSync('git', ['init', '-q'], { timeout: processTimeout, cwd: dir });
   mkdirSync(path.dirname(path.join(dir, file)), { recursive: true });
   writeFileSync(path.join(dir, file), `import { expect } from 'vitest';\n${source}\n`);
   const args = [biome, 'lint', '--diagnostic-level=error', '--reporter=json', file];
-  const run = spawnSync(process.execPath, args, { cwd: dir, encoding: 'utf8' });
+  const run = runSync(process.execPath, args, { timeout: processTimeout, cwd: dir, encoding: 'utf8' });
   const report = JSON.parse(run.stdout) as { diagnostics: { category: string; message: string }[] };
   return { status: run.status, messages: report.diagnostics.map((entry) => entry.message) };
 }

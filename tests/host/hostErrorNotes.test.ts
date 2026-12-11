@@ -2,8 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { processTimeout } from '../deadlines';
-import { replaceFile } from '../../src/backend/temporaryFile.mjs';
+import { placeWithoutReplacing, replaceFile } from '../../src/backend/temporaryFile.mjs';
 import { inTouchWith, machineIdentity, startTrim, syncedFolders, teamFolders } from '../../src/host/platform';
 import { installErrorNotes, type ErrorNote } from '../../src/ports/errorNotes';
 
@@ -50,7 +49,7 @@ describe('the host keeps diagnostics when it rejects or falls back', () => {
     expect(inTouchWith(shared, 'win32', run)()).toBe(true);
     expect(whats()).toEqual(['checking whether OneDrive is running']);
     fs.rmSync(shared, { recursive: true, force: true });
-  }, processTimeout);
+  });
 
   it('records a failed trim and keeps the timer running', async () => {
     vi.useFakeTimers();
@@ -82,19 +81,23 @@ describe('the host keeps diagnostics when it rejects or falls back', () => {
     } finally {
       fs.rmSync(root, { recursive: true, force: true });
     }
-  }, processTimeout);
+  });
 
   it('reports a working file it could not remove and keeps the saved result', () => {
     const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'punchlist-replace-'));
     const target = path.join(folder, 'saved.txt');
     const warned = vi.spyOn(process, 'emitWarning').mockImplementation(() => undefined);
     vi.spyOn(fs, 'rmSync').mockImplementation(() => { throw new Error('held by another program'); });
-    replaceFile(target, 'kept');
+    const reportLink = vi.fn();
+    replaceFile(target, 'kept', {
+      place: (temporary, file) => placeWithoutReplacing(temporary, file, undefined, { reportLinkFailure: reportLink }),
+    });
+    expect(reportLink).not.toHaveBeenCalled();
     expect(fs.readFileSync(target, 'utf8')).toBe('kept');
     expect(warned).toHaveBeenCalledWith(expect.objectContaining({ message: 'held by another program' }), {
       code: 'PUNCHLIST_WORKING_FILE_KEPT',
     });
     vi.restoreAllMocks();
     fs.rmSync(folder, { recursive: true, force: true });
-  }, processTimeout);
+  });
 });

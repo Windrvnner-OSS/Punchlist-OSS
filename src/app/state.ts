@@ -277,9 +277,16 @@ function statusesOf(s: Pick<State, 'conflicts' | 'deals'>, r: Question): string[
  * kept. This says which numbers are held twice, so both rows can be marked and a person can renumber one. Nothing is
  * renumbered on its own.
  */
-export function sharedNumbers(s: State, dealId: string): Set<number> {
-  const seen = new Set<number>(); const twice = new Set<number>();
-  for (const q of Object.values(s.questions)) if (q.dealId === dealId) { if (seen.has(q.n)) twice.add(q.n); seen.add(q.n); }
+export function sharedNumbers(
+  state: State, dealId: string, questions = Object.values(state.questions),
+): Set<number> {
+  const seen = new Set<number>();
+  const twice = new Set<number>();
+  for (const question of questions) {
+    if (question.dealId !== dealId) continue;
+    if (seen.has(question.n)) twice.add(question.n);
+    seen.add(question.n);
+  }
   return twice;
 }
 

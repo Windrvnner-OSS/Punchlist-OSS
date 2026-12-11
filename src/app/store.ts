@@ -14,7 +14,7 @@ import { samePerson } from '../domain/names';
 import { heldExpects } from './heldExpects';
 import { AuditHistory } from './auditHistory';
 import {
-  applyTarget, itemDealsTouched, settledTarget, targetTransaction,
+  applyTarget, itemDealsTouched, prepareTargetReceipt, type TargetReceipt,
 } from './applyTarget';
 import { activityKeys, type HostActivity } from './hostActivity';
 import { preferredModel } from './preferredModel';
@@ -26,7 +26,8 @@ import { capabilities } from './capabilities';
 import { observeServices, projectCapabilities } from './serviceCapabilities';
 import { releaseImportJournal, retireImportOperation, type QaStepAdmission } from './qaImportJournal';
 import { readSignInRevision } from './actions/signIn';
-import { listDealRecords, settled as settleResult } from './settled';
+import { dealRecordSnapshot } from './dealRecordSnapshot';
+import { firstDealReadFailure, listDealRecords, settled as settleResult } from './settled';
 import { changedElsewhere } from './changedElsewhere';
 import { checkRecordAfter } from './checkRecord';
 import {
@@ -99,7 +100,7 @@ import { noted } from '../ports/errorNotes';
 import { noteQuarantined } from './storeQuarantine';
 import { whenSettled } from '../domain/errors';
 
-type Listener = (s: State) => void;
+import { StorePublications } from './storePublications';
 
 export type DispatchOptions = {
   idempotencyKey?: string;
@@ -175,7 +176,7 @@ export class Store {
   private readonly peerReloads: PeerReloads;
   private peerReadStillCurrent: PeerReloads['peerReadStillCurrent'] =
     (read, before) => this.peerReloads.peerReadStillCurrent(read, before);
-  private readonly listeners = new Set<Listener>();
+  private readonly publications = new StorePublications();
   private readonly byName: Map<string, Command<any>>;
   /** every command by name; only the Store adds to it */
   get commands(): ReadonlyMap<string, Command<any>> { return this.byName; }
@@ -221,7 +222,7 @@ export class Store {
 
   dispose() {
     this.lifetime.dispose();
-    this.listeners.clear();
+    this.publications.clear();
   }
   readonly now = () => this.time.now();
 
@@ -287,20 +288,18 @@ export class Store {
   planContext = (opId: string): PlanCtx => planContextOf(this.services, this.state.user, opId, this.commands);
   // ---- state access -------------------------------------------------------
   get(): State { return this.state; }
-  subscribe(fn: Listener): () => void {
-    this.listeners.add(fn);
-    return () => this.listeners.delete(fn);
-  }
+  subscribe = this.publications.subscribe;
+  subscribeQuestionChanges = this.publications.subscribeQuestionChanges;
 
   /** Recovery publishes the old and new IDs so published attachments can follow the recovered deal. */
   private renamers = new Set<(ids: Record<string, string>) => void>();
   onRenamed(fn: (ids: Record<string, string>) => void): () => void { this.renamers.add(fn); return () => this.renamers.delete(fn); }
-  private set(next: State) {
+  private set(next: State, questions?: readonly string[]) {
     const prev = this.state;
     this.state = next;
     if ((this.fieldWrote.size || this.fieldWaits.size)
       && (next.questions !== prev.questions || next.deals !== prev.deals)) this.forgetMoved();
-    for (const listener of this.listeners) listener(next);
+    this.publications.publish(next, prev, questions);
   }
 
   activity(patch: Partial<HostActivity> | ((activity: HostActivity) => Partial<HostActivity>)) {
@@ -547,9 +546,11 @@ export class Store {
     const pending = await this.journalPending(command, input, opId, targets, plan, opts, at, previousRev);
     if (!pending.ok) return pending;
     const { operation: op, baseRevs, pendingRev } = pending.value;
-    const tx = targetTransaction(plan, op, at, actor, pendingRev, (kind, id) => this.seenOf(kind, id));
+    const { tx, settle } = prepareTargetReceipt(
+      plan, op, at, actor, pendingRev, (kind, id) => this.seenOf(kind, id), () => this.services.clock.now(),
+    );
     const finishAudit = this.auditHistory.holdReceipt(opId, tx.audit);
-    let settled: Operation;
+    let receiptState: ReturnType<typeof settle>;
     try {
       const receipt = await settleResult(async () => ok(await this.services.repo.transaction(tx)));
       if (!receipt.ok) return await this.crashed(resultError(receipt.error), command.name, opId, targets, opts);
@@ -560,12 +561,13 @@ export class Store {
         this.onFailure(error, command, input, opId, opts, baseRevs);
         return fail(error);
       }
-      settled = this.applyReceipt(plan, res.value, op, tx.audit ?? []);
+      receiptState = settle(res.value);
+      this.applyReceipt(plan, res.value, receiptState.operation, tx.audit ?? []);
       if (key) this.noteFieldReceipt(key, command.name, input);
     } finally {
       finishAudit?.();
     }
-    await this.finishTarget(plan, settled, command.name, input, opts);
+    await this.finishTarget(plan, receiptState, command.name, input, opts);
     return ok(receiptOf(opId, plan.created));
   }
 
@@ -580,16 +582,19 @@ export class Store {
     return now !== undefined && now !== own && (since || moved || now !== opts.over);
   }
 
-  private async finishTarget(plan: Plan, settled: Operation, command: string, input: unknown, opts: ExecuteOptions) {
-    const opId = settled.id;
+  private async finishTarget(
+    plan: Plan, receipt: TargetReceipt, command: string, input: unknown, opts: ExecuteOptions,
+  ) {
+    const opId = receipt.operation.id;
     // An upsert brought back beside the record's own version is reloaded to show both.
     for (const write of plan.upserts) {
       if (write.beside) await this.reloadRecord(write.kind, write.record.id);
     }
-    await this.writeCompletedOperation(opId, settled);
+    if (!receipt.durable) await this.writeCompletedOperation(opId, receipt.operation);
+    else if (this.unsettledHere.size) await this.settleLeftovers();
     if (FIELD_SAVES.has(command)) await this.settleField(command, input);
     await this.dropDuplicateReply(command, input, opts.idempotencyKey);
-    this.scheduleRefreshesAfterCommit(plan, settled);
+    this.scheduleRefreshesAfterCommit(plan, receipt.operation);
     this.notifyTarget(plan, opId, opts);
     if (plan.effect) this.startEffect(plan.effect, opId, opts.onEffect);
     if (plan.dealId && plan.indexFolders?.length) indexCommittedFolders(this, plan.dealId, plan.indexFolders);
@@ -1212,21 +1217,22 @@ export class Store {
     return kind === 'op' || (CLASH_KINDS as readonly string[]).includes(kind) ? {} : { seen: this.versionsRead.get(`${kind}/${id}`) ?? [] };
   }
 
-  private applyReceipt(plan: Plan, revs: Record<string, number>, op: Operation, audit: AuditEntry[]): Operation {
-    const settled = settledTarget(plan, revs, op, this.services.clock.now());
+  private applyReceipt(plan: Plan, revs: Record<string, number>, settled: Operation, audit: AuditEntry[]): void {
     this.releaseDiscardedDraft(settled);
     const next = applyTarget(this.state, plan, revs, settled, audit, {
       conflictOf,
       shownQuestion: (question) => this.shownQuestion(question),
     });
     const itemDeals = itemDealsTouched(this.state, plan);
-    this.set(next);
+    // Deal purges can remove questions not listed in the plan.
+    const questions = plan.purgeDeal ? undefined
+      : plan.upserts.filter((write) => write.kind === 'question').map(({ record }) => record.id);
+    this.set(next, questions);
     for (const dealId of itemDeals) {
       if (!dealId) continue;
       this.track(this.refreshProgress(dealId));
       this.refreshOpenChecklist(dealId);
     }
-    return settled;
   }
 
   private noteFieldReceipt(key: string, command: string, input: unknown) {
@@ -1746,22 +1752,11 @@ export class Store {
     this.set({ ...this.state, dealLoad: { ...this.state.dealLoad, [dealId]: 'loading' } });
     const [qs, fs, ts, is, links] = await listDealRecords(this.services.repo, dealId);
     if (!qs.ok || !fs.ok || !ts.ok || !is.ok || !links.ok) {
-      const e = (!qs.ok && qs.error) || (!fs.ok && fs.error) || (!ts.ok && ts.error) || (!is.ok && is.error)
-        || (!links.ok && links.error) as Failure;
       this.set({ ...this.state, dealLoad: { ...this.state.dealLoad, [dealId]: 'failed' } });
-      if (e.kind === 'unreachable') this.netDown();
+      if (firstDealReadFailure([qs, fs, ts, is, links])?.kind === 'unreachable') this.netDown();
       return;
     }
-    const into = {
-      ...this.state,
-      questions: { ...this.state.questions },
-      findings: { ...this.state.findings },
-      tombstones: { ...this.state.tombstones },
-      items: { ...this.state.items },
-      familyLinks: { ...this.state.familyLinks },
-      familyLinkConflicts: { ...this.state.familyLinkConflicts },
-      conflicts: { ...this.state.conflicts },
-    };
+    const into = dealRecordSnapshot(this.state, is.value.length > 0);
     try {
       takeQuestionSnapshot(this, qs.value, (row) => this.take('question', row, into));
       for (const row of fs.value) this.take('finding', row, into);
@@ -1844,13 +1839,20 @@ export class Store {
       return new Map(ids.map((id) => [id, STALE_MS]));
     }
   }
-  private gapsSeq = new Map<string, number>();
+  private gapsReads = new Map<string, Promise<void>>();
   /** The deal's document gaps, and with them when it was last checked and how far it has been read. Read-only; a newer
    * request supersedes an older one. No summary is asked for: Overview has none. */
-  async refreshGaps(dealId: string) {
-    const n = (this.gapsSeq.get(dealId) ?? 0) + 1; this.gapsSeq.set(dealId, n);
+  refreshGaps(dealId: string): Promise<void> {
+    const current: Promise<void> = Promise.resolve().then(() => this.readGaps(dealId, current)).finally(() => {
+      if (this.gapsReads.get(dealId) === current) this.gapsReads.delete(dealId);
+    });
+    this.gapsReads.set(dealId, current);
+    return current;
+  }
+  private async readGaps(dealId: string, current: Promise<void>): Promise<void> {
     const g = await settleResult(() => OpenGaps.run(this, { dealId }));
-    if (this.gapsSeq.get(dealId) !== n) return;
+    const latest = this.gapsReads.get(dealId);
+    if (latest !== current) return latest;
     if (!g.ok && g.error.kind === 'unreachable') this.netDown();
     if (g.ok) this.set({ ...this.state, gaps: { ...this.state.gaps, [dealId]: g.value } });
     this.track(this.refreshChecked(dealId));
@@ -2049,7 +2051,7 @@ export class Store {
   private localChanged(key: string) {
     if (key === 'prefs') reloadPreferences(() => this.readPrefs(), () => this.state, (state) => this.set(state));
   }
-  private cachedSeq = 0;
+  private cachedRead?: Promise<void>;
   private cachedTimer: (() => void) | null = null;
   /** Ask again which documents are loaded, shortly; calls made close together become one request. */
   touchCached() {
@@ -2060,23 +2062,35 @@ export class Store {
     });
   }
   /** Read-only view of the backend's store; a newer request supersedes an older one, and a failure keeps what was known. */
-  async refreshCached() {
-    const n = ++this.cachedSeq;
-    const r = await settleResult(() => this.services.docs.cached());
-    if (n !== this.cachedSeq || !r.ok) return;
-    const next: Record<string, true> = {}; for (const id of r.value) next[id] = true;
-    const cur = this.state.cached; const same = Object.keys(cur).length === r.value.length && r.value.every((id) => cur[id]);
-    if (!same) this.set({ ...this.state, cached: next });
+  refreshCached(): Promise<void> {
+    const current: Promise<void> = settleResult(() => this.services.docs.cached()).then((result) => {
+      if (this.cachedRead !== current) return this.cachedRead;
+      if (!result.ok) return;
+      const cached = this.state.cached;
+      const same = Object.keys(cached).length === result.value.length && result.value.every((id) => cached[id]);
+      if (same) return;
+      const next: Record<string, true> = {};
+      for (const id of result.value) next[id] = true;
+      this.set({ ...this.state, cached: next });
+    });
+    this.cachedRead = current;
+    return current;
   }
-  private syncSeq = 0;
+  private syncRead?: Promise<void>;
   /** Ask the backend what the other PCs are doing. A backend that shares nothing has no answer, and nothing is shown. */
-  async refreshSync() {
-    const n = ++this.syncSeq;
+  refreshSync(): Promise<void> {
+    const current: Promise<void> = Promise.resolve().then(() => this.readSync(current));
+    this.syncRead = current;
+    return current;
+  }
+  private async readSync(current: Promise<void>): Promise<void> {
     const r = this.services.repo.sync && await settleResult(() => this.services.repo.sync!());
     // Explicit sync callers also see the record changes announced by that sync.
     if (this.peerReloads.pending) await this.peerReloads.pending;
-    if (!r || n !== this.syncSeq || !r.ok) return;
-    const note = r.value.self.note; const had = this.state.sync?.self.note;
+    if (this.syncRead !== current) return this.syncRead;
+    if (!r || !r.ok) return;
+    const note = r.value.self.note;
+    const had = this.state.sync?.self.note;
     this.set({ ...this.state, sync: r.value });
     // said once, and it stays until the person dismisses it: nothing more can be saved here
     if (note && note !== had) this.toast(note, 'warn', undefined, true);

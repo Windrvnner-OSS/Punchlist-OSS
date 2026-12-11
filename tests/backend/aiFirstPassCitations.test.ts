@@ -1,3 +1,4 @@
+import { processDeadlines } from '../setup/processDeadlines';
 // @vitest-environment node
 import { citedFromModel } from '../../src/domain/cite';
 import {
@@ -21,7 +22,6 @@ import {
   storedFindings,
 } from './aiKit';
 import { describe, it, expect, vi } from 'vitest';
-import { processTimeout } from '../deadlines';
 import { WORKSTREAMS } from '../../src/domain/model';
 import { asRecord } from '../../src/backend/documentData';
 import { itemsIn } from './reviewKit';
@@ -35,7 +35,7 @@ import {
   usualFor,
 } from './aiCitationFixtures';
 
-vi.setConfig({ testTimeout: processTimeout });
+vi.setConfig(processDeadlines('testTimeout'));
 
 describe('the first pass', () => {
   it(

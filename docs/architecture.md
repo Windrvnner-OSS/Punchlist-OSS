@@ -754,17 +754,20 @@ recorded for a later command.
   batch, direct Claude requests a cache breakpoint on the last document, before the varying prompt (#455).
 - **Choosing the handful.** Nothing is picked by words. A draft, a memo summary and a memo risk read what they must have
   (attachments, a finding's own documents) and the documents the check agent chooses to read (`findFor` in `ai.ts`,
-  the path a finding's recheck takes); a second round asks the agent again for what the first answer says is still
-  needed. A finding's recheck reads what the finding cites, the arrivals named for it, and the agent's reads.
+  the path a finding's recheck takes). A blackline and its clean draft stay together in a batch, even when the pair
+  alone exceeds the cap. Overflow and the remaining halves of a refused optional batch are read before follow-up
+  searches, even if the first answer asks for nothing more. A finding's recheck reads what the finding cites, the
+  arrivals named for it, and the agent's reads.
   A reassessment batches the finding's indexed citations first, then all the agent's reads. Each batch revises the
   previous body and receives its fitted sources. Citations are validated against the documents sent so far.
-  The explicit pages skip the `need` second round. An incomplete read leaves the finding as written.
+  The explicit pages skip the `need` follow-up search. An incomplete read leaves the finding as written.
   The chat's search reads a page of the agent's own search ranking as it stands.
   A finding's recheck has no per-target document cap and batches its evidence at `limits.docsPerCall`.
 - **The deal is the retrieval boundary.** A question on a deal reads only that deal's documents.
-- **Citations are checked against the documents sent.** Code checks that each sentence of a cited answer ends in
-  a citation with a document, an existing page or a spreadsheet cell, and a quote, or in `[^absent]`
-  (`sentenceProblems`). The parser recognizes `[^n]` and `[^absent]` except before a colon.
+- **Citations are checked against the documents sent.** Cited model replies give paragraphs as arrays of
+  sentence units. Code checks the structure and each unit’s source numbers or explicit absence (`citationUnits.ts`).
+  Sources still require a document, an existing page or spreadsheet cell, and a quote. The wire units render to the
+  existing marker text. The marker parser recognizes `[^n]` and `[^absent]` except before a colon.
   Writes validate attached citation pieces against their own source lists. Plain-text readers omit those pieces,
   preserving literal marker text and quoted response wording. The quote check (`quoteCheck.ts`) matches Word
   (.docx, .docm, .doc, .rtf) quotes word for word against the file's own text, or against the shown page

@@ -38,7 +38,9 @@ jobs:
         with:
           node-version-file: .nvmrc
           cache: npm
-      - run: node --test tests/scripts/ciAptInstall.spec.mjs
+      - run: >-
+          node --require ./tests/processChildGuard.cjs --test --experimental-test-isolation=none
+          tests/scripts/ciAptInstall.spec.mjs
       - run: npm ci
       - run: npm run check:static
       # reads GitHub, so only CI runs it: every issue an allowance names must still be open
@@ -176,6 +178,7 @@ jobs:
           - part: proof-pcs
             files: >-
               tests/host/cliProofPcs.test.ts
+              tests/host/cliProofPeerAdmission.test.ts
           - part: proof-stop
             files: >-
               tests/host/cliProofStopEvery.test.ts
@@ -248,6 +251,7 @@ jobs:
               tests/backend/sharedFolderAdapter.test.ts
               tests/backend/sharedFolderAdapterPlacementFailure.test.ts
               tests/backend/sharedFolderRecovery.test.ts
+              tests/backend/sharedFolderRecoveryScale.test.ts
           # Keep the two disk measurements away from each other and the other flush-heavy tests.
           - part: host-shared-scale
             files: >-
@@ -277,7 +281,9 @@ jobs:
           "after: $after"
           if ($after -ne 0) { exit 1 }
       - if: matrix.part == 'guard'
-        run: node --test tests/host/ciInstallOffice.spec.mjs
+        run: >-
+          node --require ./tests/processChildGuard.cjs --test --experimental-test-isolation=none
+          tests/host/ciInstallOffice.spec.mjs
       - if: >-
           matrix.part != 'host-journal' && matrix.part != 'host-shared-scale' && matrix.part != 'host-successive-scale'
         run: ./scripts/ci-install-office-windows.ps1
@@ -331,7 +337,7 @@ jobs:
           key: meaning-models-${{ hashFiles('vendor/meaning-models/SHA256SUMS') }}
       - run: npm run cli:build
       - run: npm run models:verify
-      - run: node tests/host/meaningStaged.spec.mjs
+      - run: node --require ./tests/processChildGuard.cjs tests/host/meaningStaged.spec.mjs
       - name: Test offline meaning relevance
         env:
           PUNCHLIST_MEANING_RELEVANCE: '1'

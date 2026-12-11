@@ -3,7 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import type { Question } from '../../src/domain/model';
 import { ok, resultValue } from '../../src/domain/result';
-import { composeBackend } from '../../src/backend/compose';
+import { composeBackend, type Backend } from '../../src/backend/compose';
 import { libreOfficeConverter } from '../../src/backend/convert';
 import { nodeQaLogs } from '../../src/backend/qaLogs';
 import { libreOfficeSheets } from '../../src/backend/spreadsheets';
@@ -11,7 +11,6 @@ import { startHost } from '../../src/host/lifecycle';
 import { resolveInstall } from '../../src/host/install';
 import { hostServices } from '../../src/host/runtime';
 import { pdf } from '../backend/docsKit';
-import type { Backend } from '../../src/backend/compose';
 import { base, type fixture, seed } from './hostLifecycleHarness';
 
 export async function seedChatAttachment(options: ReturnType<typeof fixture>, dealId: string) {

@@ -8,7 +8,7 @@ import { ImportQuestions } from '../../src/app/commands/importQuestions';
 import { RestoreVersion, type ShownNote } from '../../src/app/commands/keptVersions';
 import { DeleteQuestion, EditQuestionField, SetResponse } from '../../src/app/commands/questions';
 import { Undo } from '../../src/app/commands/undo';
-import { type PC, carry, okd, pc, row, settle, syncAll, twoPcs } from './pcs';
+import { type PC, carry, okd, pc, row, syncAll, twoPcs } from './pcs';
 
 const WORDS_A = 'The bond is USD 4m, posted in 2024.';
 const WORDS_B = 'The bond has not been posted.';
@@ -23,8 +23,8 @@ async function deliver(from: PC, to: PC) {
   for (const [name, contents] of from.shared.files) {
     if (contents.length > (to.shared.files.get(name)?.length ?? 0)) to.shared.files.set(name, contents);
   }
-  okd(await to.repo.sync());
-  await settle();
+  await to.store.refreshSync();
+  await to.drain();
 }
 
 async function peer(source: PC, dealId: string, label = 'PC C') {
@@ -32,7 +32,7 @@ async function peer(source: PC, dealId: string, label = 'PC C') {
   carry(source.shared, fresh.shared);
   await fresh.store.boot();
   await fresh.store.loadDeal(dealId, { gaps: false });
-  await settle();
+  await fresh.drain();
   return fresh;
 }
 

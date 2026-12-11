@@ -12,7 +12,9 @@ import { currentStopSignal, tokenHolder } from '../../src/backend/signInToken';
 import { fail, ok, resultValue } from '../../src/domain/result';
 import { DRAFT_ENDED } from '../../src/app/draftEnded';
 import { deferred } from '../fixtures/deferred';
-import { largeDeal, make } from './dealKit';
+import { largeDeal, make, QUESTIONS } from './dealKit';
+import { draftBatch } from './draftBatchFixture';
+import { savedLargeDeal } from './savedDealFixture';
 
 const FINISHED_BEFORE_STOP = 37;
 const holder = tokenHolder({ waitMs: 0, token: 'k' });
@@ -48,14 +50,14 @@ async function approvedBatch(made: ReturnType<typeof make>, dealId: string) {
 const draftsOf = (made: ReturnType<typeof make>, dealId: string, status: string) =>
   dealQuestions(made.store.get(), dealId).filter((question) => question.draft?.status === status);
 
-describe('draft all stopped by its request', { timeout: 120_000 }, () => {
+describe('draft all stopped by its request', () => {
   for (const closing of ['connection', 'host'] as const) {
     it(`ends in-flight drafts, keeps finished ones and frees the batch when the ${closing} closes`, async () => {
       const { model, draft } = modelFinishing(FINISHED_BEFORE_STOP);
-      const made = make({ ai: { draft } });
+      const made = await savedLargeDeal({ ai: { draft } });
       const failures = new MemoryFailures();
       made.store.services.failures = failures;
-      const dealId = await largeDeal(made);
+      const { dealId } = made;
       const batch = await approvedBatch(made, dealId);
       const confirmed = batch.confirm();
       await model.heldFour.promise;
@@ -73,32 +75,21 @@ describe('draft all stopped by its request', { timeout: 120_000 }, () => {
     });
   }
 
-  it('drafts only the questions the stopped batch left when draft all runs again', async () => {
-    const { model, draft } = modelFinishing(FINISHED_BEFORE_STOP);
-    const made = make({ ai: { draft } });
-    const dealId = await largeDeal(made);
-    const batch = await approvedBatch(made, dealId);
-    const confirmed = batch.confirm();
-    await model.heldFour.promise;
-    batch.connection.abort();
-    await confirmed;
-    const eligible = dealQuestions(made.store.get(), dealId).filter(eligibleForDraft).length;
-    expect(eligible).toBe(2000 - FINISHED_BEFORE_STOP);
-    let again = 0;
-    made.store.services.ai.draft = (async () => {
-      again++;
-      return found();
-    }) as never;
-    const second = await approvedBatch(made, dealId);
-    expectOk(await second.confirm());
-    expect(again).toBe(eligible);
-    expect(draftsOf(made, dealId, 'found')).toHaveLength(2000);
-  });
+  draftBatch('drafts only the questions the stopped batch left when draft all runs again',
+    QUESTIONS - FINISHED_BEFORE_STOP, async (gate) => {
+      const { model, draft } = modelFinishing(FINISHED_BEFORE_STOP);
+      const made = make({ ai: { draft } });
+      try {
+        await finishRemainder(made, await largeDeal(made), model, gate);
+      } finally {
+        made.store.dispose();
+      }
+    });
 
   it('starts nothing when the stop lands before the batch starts', async () => {
     const { model, draft } = modelFinishing(0);
-    const made = make({ ai: { draft } });
-    const dealId = await largeDeal(made);
+    const made = await savedLargeDeal({ ai: { draft } });
+    const { dealId } = made;
     const batch = await approvedBatch(made, dealId);
     batch.connection.abort(new Error('The connection closed'));
     // #2009: a batch whose caller already stopped is not admitted: the stopped failure, and no draft is asked for
@@ -109,13 +100,41 @@ describe('draft all stopped by its request', { timeout: 120_000 }, () => {
     expect(draftsOf(made, dealId, 'pending')).toHaveLength(0);
   });
 
-  it('leaves a finished batch as it is when the stop lands after it', async () => {
+  draftBatch('leaves a finished batch as it is when the stop lands after it', QUESTIONS, async (gate) => {
     const made = make({ ai: { draft: async () => found() } });
-    const dealId = await largeDeal(made);
-    const batch = await approvedBatch(made, dealId);
-    expectOk(await batch.confirm());
-    batch.connection.abort();
-    expect(draftsOf(made, dealId, 'found')).toHaveLength(2000);
-    expect(made.store.get().activity.batch).toBeNull();
+    try {
+      const dealId = await largeDeal(made);
+      const batch = await approvedBatch(made, dealId);
+      gate(made.store);
+      expectOk(await batch.confirm());
+      batch.connection.abort();
+      expect(draftsOf(made, dealId, 'found')).toHaveLength(QUESTIONS);
+      expect(made.store.get().activity.batch).toBeNull();
+    } finally {
+      made.store.dispose();
+    }
   });
 });
+
+async function finishRemainder(
+  made: ReturnType<typeof make>, dealId: string, model: ReturnType<typeof modelFinishing>['model'],
+  gate: (store: ReturnType<typeof make>['store']) => void,
+) {
+  const batch = await approvedBatch(made, dealId);
+  const confirmed = batch.confirm();
+  await model.heldFour.promise;
+  batch.connection.abort();
+  await confirmed;
+  const eligible = dealQuestions(made.store.get(), dealId).filter(eligibleForDraft).length;
+  expect(eligible).toBe(QUESTIONS - FINISHED_BEFORE_STOP);
+  let again = 0;
+  made.store.services.ai.draft = async () => {
+    again++;
+    return found();
+  };
+  const second = await approvedBatch(made, dealId);
+  gate(made.store);
+  expectOk(await second.confirm());
+  expect(again).toBe(eligible);
+  expect(draftsOf(made, dealId, 'found')).toHaveLength(QUESTIONS);
+}

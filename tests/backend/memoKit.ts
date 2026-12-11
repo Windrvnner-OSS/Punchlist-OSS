@@ -4,7 +4,7 @@ import { MemoryJournal } from '../adapters/memoryJournal';
 import { withEvidenceDocs } from './evidenceDocsKit';
 import type { Result } from '../../src/domain/result';
 import { nodeAi, type AiDocs } from '../../src/backend/ai';
-import { StandInService } from '../../src/backend/service';
+import { CitationModel as StandInService } from './citationModel';
 import { StoreKeeper } from '../../src/backend/storeKeeper';
 import type { Folder } from '../../src/backend/logRepository';
 import { memRepo, type MemRepo } from '../adapters/memRepo';

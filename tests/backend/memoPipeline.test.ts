@@ -1,3 +1,4 @@
+import { processDeadlines } from '../setup/processDeadlines';
 // @vitest-environment node
 import { tokensOf } from '../../src/backend/limits';
 import { memoContent } from '../../src/domain/memo';
@@ -8,9 +9,8 @@ import { scaleMemoInput } from '../fixtures/memoScale';
 import { recordMatches } from './reviewKit';
 
 import { expect, it, vi } from 'vitest';
-import { processTimeout } from '../deadlines';
 
-vi.setConfig({ testTimeout: processTimeout });
+vi.setConfig(processDeadlines('testTimeout'));
 
 const SCALE_FINDINGS = scaleMemoInput.findings.filter((finding) => finding.status === 'open');
 

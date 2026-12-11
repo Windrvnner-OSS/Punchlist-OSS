@@ -1,9 +1,11 @@
 // @vitest-environment node
-import { spawn } from 'node:child_process';
+import { runChild } from '../processChild';
+import { processTimeout } from '../deadlines';
+import { processDeadlines } from '../setup/processDeadlines';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, TestRunner, vi } from 'vitest';
 // @ts-expect-error the script is plain JavaScript
 import { ALLOWANCE_FILES, checkOpenIssues, closedIssues } from '../../scripts/check-open-issues.mjs';
 
@@ -36,13 +38,12 @@ function repoNaming(issues: number[]) {
   return dir;
 }
 
-function runCli(cwd: string, env: Record<string, string>) {
-  return new Promise<{ status: number | null; stderr: string }>((done) => {
-    const child = spawn(process.execPath, [script], { cwd, env: { PATH: process.env.PATH, ...env } });
-    let stderr = '';
-    child.stderr.on('data', (chunk) => { stderr += chunk; });
-    child.on('close', (status) => done({ status, stderr }));
+async function runCli(cwd: string, env: Record<string, string>) {
+  const { code: status, stderr } = await runChild({
+    name: 'the open-issues check to exit', file: process.execPath, args: [script],
+    options: { cwd, env: { PATH: process.env.PATH, ...env } },
   });
+  return { status, stderr };
 }
 
 describe('issues named by the allowances', () => {
@@ -218,8 +219,12 @@ describe('issues named by the allowances', () => {
   });
 
   it('runs as a command and refuses a bad GITHUB_REPOSITORY without the network', async () => {
+    expect(TestRunner.getCurrentTest()?.timeout).toBe(processTimeout);
     const result = await runCli(repoNaming([5]), { GITHUB_TOKEN: 't', GITHUB_REPOSITORY: 'owner' });
     expect(result.status).toBe(1);
     expect(result.stderr).toContain('GITHUB_REPOSITORY must be owner/name');
-  });
+  }, processTimeout);
 });
+
+vi.setConfig(processDeadlines('testTimeout'));
+export const keepDefaultDeadlines = true;

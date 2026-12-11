@@ -1,12 +1,12 @@
+import { processDeadlines } from '../setup/processDeadlines';
 // @vitest-environment node
 // An .xlsx whose sheet unpacks past limits.unzippedMB is refused when a Q&A log is updated, and written when it fits.
 import { describe, it, expect, vi } from 'vitest';
 import { editXlsx } from '../../src/backend/xlsxEdit';
 import { partText, readZip, UnzipTooLarge, writeZip } from '../../src/backend/zipParts';
 import { deflatedZip } from './zipFixture';
-import { processTimeout } from '../deadlines';
 
-vi.setConfig({ testTimeout: processTimeout });
+vi.setConfig(processDeadlines('testTimeout'));
 
 const setting = vi.hoisted(() => ({ megabytes: 1 }));
 vi.mock('../../src/control', async (original) => {

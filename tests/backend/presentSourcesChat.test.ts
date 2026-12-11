@@ -1,8 +1,9 @@
 // @vitest-environment node
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
+import { processDeadlines } from '../setup/processDeadlines';
 import { processTimeout } from '../deadlines';
 import { nodeAi } from '../../src/backend/ai';
-import { StandInService } from '../../src/backend/service';
+import { CitationModel as StandInService } from './citationModel';
 import { memRepo } from '../adapters/memRepo';
 import { keepLines, pc, val } from './docsKit';
 import { roomAtScale } from './presenceRoom';
@@ -76,3 +77,6 @@ it('reports a single count for 2,000 candidates not sighted by this PC', async (
     await ai.close();
   }
 }, processTimeout);
+
+vi.setConfig(processDeadlines('testTimeout', 'hookTimeout'));
+export const keepDefaultDeadlines = true;

@@ -1,8 +1,8 @@
+import { processDeadlines } from '../setup/processDeadlines';
 import { describe, it, expect, vi } from 'vitest';
 import { Combined, type Line, type RecChange } from '../../src/backend/changeLog';
-import { processTimeout } from '../deadlines';
 
-vi.setConfig({ testTimeout: processTimeout });
+vi.setConfig(processDeadlines('testTimeout'));
 
 const at = (s: number) => `2026-11-10T10:00:${String(s).padStart(2, '0')}.000Z`;
 const who: Record<string, [string, string]> = { A: ['adoe', 'PC A'], B: ['sroe', 'PC B'], C: ['pdoe', 'HC-LT-0412'] };
@@ -482,7 +482,7 @@ describe('a question\'s draft crossed by a change made on another PC', () => {
     ls.push(line('A', 1502, 7, [q('q1', 'A.1502.0', [prev, 'C.1.0'], { workstream: 'W1500', status: 'closed', draft: pending })]));
     ls.push(line('C', 2, 8, [q('q1', 'C.2.0', ['C.1.0'], { draft: found })]));
     expect(view(combine(ls))).toMatchObject({ live: true, heads: [{ status: 'closed', draft: 'found' }] });
-  }, 60000);
+  });
 
   it('another PC\'s import of the same question, set aside as the same, does not turn a discard beside a close into a choice', () => {
     const discarded = line('A', 3, 5, [q('q1', 'A.3.0', ['A.2.0'], {})]);

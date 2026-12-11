@@ -1,35 +1,38 @@
 // @vitest-environment node
+import { processDeadlines } from '../setup/processDeadlines';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { spawn, type ChildProcess } from 'node:child_process';
-import { once } from 'node:events';
+import { startChild } from '../processChild';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { endLeftovers, holdFolder, processesUsing, sweepCopies } from '../../src/backend/libreOfficeProfile';
 import { installErrorNotes, type ErrorNote } from '../../src/ports/errorNotes';
 import { makeZombie } from './zombieProcess';
 import { libreOfficeConverter } from '../../src/backend/libreOfficeConverter';
-import { processTimeout } from '../deadlines';
 
 // Real-disk or process tests: a loaded CI shard can pass vitest's 5 s default (docs/development.md).
-vi.setConfig({ testTimeout: processTimeout, hookTimeout: processTimeout });
+vi.setConfig(processDeadlines('testTimeout', 'hookTimeout'));
 
 const roots: string[] = [];
-const children: ChildProcess[] = [];
+const children: ReturnType<typeof startChild>[] = [];
 const scratch = () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'profile-test-'));
   roots.push(dir);
   return path.join(dir, 'lo');
 };
 /** a pid that belonged to a process that has ended */
-const deadPid = async (): Promise<number> => {
-  const child = spawn(process.execPath, ['-e', ''], { stdio: 'ignore' });
-  const [code] = await once(child, 'exit');
-  expect(code).toBe(0);
-  expect(child.pid).toBeDefined();
-  return child.pid as number;
-};
+async function deadPid(): Promise<number> {
+  const child = startChild({
+    name: 'the fixture for an ended LibreOffice profile owner',
+    file: process.execPath,
+    args: ['-e', ''],
+  });
+  const result = await child.result;
+  expect(result.code).toBe(0);
+  if (!child.pid) throw new Error('The LibreOffice profile owner fixture did not report a PID');
+  return child.pid;
+}
 /** waits until the processes carrying the profile argument are running */
 const running = async (url: string, count: number) => {
   const end = Date.now() + 10000;
@@ -39,13 +42,16 @@ const running = async (url: string, count: number) => {
   expect(processesUsing(url)).toHaveLength(count);
 };
 /** a process whose command line carries `argument`, as LibreOffice's carries its profile */
-function carrying(argument: string): ChildProcess {
-  const child = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)', '--', argument], { stdio: 'ignore' });
+function carrying(argument: string) {
+  const child = startChild({
+    name: 'the fixture carrying a LibreOffice profile', file: process.execPath,
+    args: ['-e', 'setInterval(() => {}, 1000)', '--', argument], options: { stdio: 'ignore' },
+  });
   children.push(child);
   return child;
 }
-afterEach(() => {
-  for (const child of children.splice(0)) child.kill('SIGKILL');
+afterEach(async () => {
+  await Promise.all(children.splice(0).map((child) => child.stop('hard')));
   for (const dir of roots.splice(0)) fs.rmSync(dir, { recursive: true, force: true });
 });
 const named = (profile: string, pid: number, slot: number) => `${profile}-${pid}-${slot}`;
@@ -248,7 +254,7 @@ describe.skipIf(process.platform !== 'linux')('leftover LibreOffice processes of
     fs.mkdirSync(earlier, { recursive: true });
     carrying(`-env:UserInstallation=${pathToFileURL(earlier).href}`);
     await running(pathToFileURL(earlier).href, 1);
-    let replacement: ChildProcess | undefined;
+    let replacement: ReturnType<typeof startChild> | undefined;
     const cleaning = holdFolder(profile);
     const other = holdFolder(profile).then((held) => {
       replacement = carrying(`-env:UserInstallation=${pathToFileURL(held.folder).href}`);
@@ -296,18 +302,14 @@ describe.skipIf(process.platform !== 'linux')('leftover LibreOffice processes of
     expect(processesUsing(url)).toEqual([child.pid]);
 
     const stopFailure = Object.assign(new Error('EPERM: cannot stop leftover LibreOffice'), { code: 'EPERM' });
-    const kill = process.kill;
-    const refuse = vi.spyOn(process, 'kill').mockImplementation((pid, signal) => {
-      if (pid === child.pid && signal === 'SIGKILL') throw stopFailure;
-      return kill(pid, signal);
-    });
+    const refuse = { kill: () => { throw stopFailure; } };
     const removal = vi.spyOn(fs, 'rmSync');
     const notes: ErrorNote[] = [];
     installErrorNotes((note) => notes.push(note));
     const stopNote = { what: 'stopping LibreOffice left by an ended process', text: stopFailure.message };
     try {
       for (const expectedNotes of [[stopNote], [stopNote, stopNote]]) {
-        const held = await holdFolder(profile);
+        const held = await holdFolder(profile, undefined, refuse);
         held.free();
         expect(held.folder).toBe(named(profile, process.pid, 2));
         expect(notes).toEqual(expectedNotes);
@@ -315,13 +317,11 @@ describe.skipIf(process.platform !== 'linux')('leftover LibreOffice processes of
         expect(removal.mock.calls.some(([target]) => target === stale)).toBe(false);
       }
 
-      refuse.mockRestore();
       const recovered = await holdFolder(profile);
       recovered.free();
       expect(fs.existsSync(stale)).toBe(false);
       expect(notes).toEqual([stopNote, stopNote]);
     } finally {
-      refuse.mockRestore();
       removal.mockRestore();
       installErrorNotes(undefined);
     }

@@ -1,15 +1,17 @@
 // @vitest-environment node
 // A data room that cannot be reached for a while: its documents stay the deal's, and no check is taken as complete
 // on the part that could be read. The real backend on real folders, one PC, at deal scale; only the model is a stand-in.
+import { processDeadlines } from '../setup/processDeadlines';
+import { processTimeout } from '../deadlines';
+import { describe, it, expect, vi } from 'vitest';
 import { expectOk } from '../expectOk';
-import { describe, it, expect } from 'vitest';
 import { pcApp, newDeal } from './kit';
 import { N_ITEMS, N_DOCS, LIST, model, room, drop, back, val, recs, tally, saidLeft } from './awayKit';
 
 describe('a data room that cannot be reached for a while', () => {
   it('citations opened and a question asked while it is away take no document out of the deal; they open again once it is back', async () => {
     const { root, vdr } = room(); const A = await pcApp(root, 'Office', { service: model(), checklist: LIST });
-    const dealId = await newDeal(A, 'Proseware', vdr, 150_000); const docs = A.backend.docs;
+    const dealId = await newDeal(A, 'Proseware', vdr, processTimeout); const docs = A.backend.docs;
     expect(recs(A, dealId).length).toBe(N_DOCS);
     const some = recs(A, dealId).filter((_, i) => i % 10 === 0);                         // 12 citations, across the subfolders
     drop(vdr);
@@ -22,11 +24,11 @@ describe('a data room that cannot be reached for a while', () => {
     const ans = val(await A.backend.ai.answer({ dealId, message: 'Is agreement number 7 signed?', history: [], model: 'standard' }));
     expect(ans.read).toMatchObject({ of: N_DOCS });
     await A.backend.idle(); await A.backend.close();
-  }, 600000);
+  }, processTimeout);
 
   it('a check while it is away settles nothing and is not a complete check; once it is back the check reads every document, also after a restart', async () => {
     const { root, vdr } = room(); const A = await pcApp(root, 'Office', { service: model(), checklist: LIST });
-    const dealId = await newDeal(A, 'Proseware', vdr, 150_000);
+    const dealId = await newDeal(A, 'Proseware', vdr, processTimeout);
     expect(await tally(A, dealId)).toEqual({ satisfied: N_ITEMS });
     drop(vdr);
     const away = val(await A.backend.ai.checkAll!({ dealId, deep: true })); await A.backend.idle();
@@ -42,5 +44,8 @@ describe('a data room that cannot be reached for a while', () => {
     const B = await pcApp(root, 'Office', { service: model(), checklist: LIST }); await B.store.loadDeal(dealId, { gaps: false }); await B.backend.idle();
     expect(recs(B, dealId).length).toBe(N_DOCS);
     await B.backend.close();
-  }, 600000);
+  }, 120_000);
 });
+
+vi.setConfig(processDeadlines('testTimeout'));
+export const keepDefaultDeadlines = true;

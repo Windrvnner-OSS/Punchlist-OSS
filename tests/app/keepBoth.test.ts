@@ -2,7 +2,7 @@
 // No choice between versions throws a version away: whichever is kept, every other version is listed under
 // Deleted as an entry of its own, with the PC it came from, and restores. Two PCs that deleted different words keep both.
 import { describe, it, expect } from 'vitest';
-import { pc, carry, settle, syncAll, twoPcs, okd, type PC } from './pcs';
+import { pc, carry, syncAll, twoPcs, okd, type PC } from './pcs';
 import { visibleDeletedNotes as deletedOf } from '../../src/app/deletedView';
 import { DeleteDeal } from '../../src/app/commands/deals';
 import { EditQuestionField, SetResponse, DeleteQuestion, RestoreQuestion } from '../../src/app/commands/questions';
@@ -164,7 +164,7 @@ describe('entry ids', () => {
 describe('a version set aside can be seen and brought back once its notice has gone', () => {
   it('three versions of a response: the two not kept are under Deleted with their PCs, on every PC and after a restart, and either comes back', async () => {
     const { A, B, dealId, qid } = await twoPcs(); const C = pc('Meeting room PC', 'kroe', 3000);
-    carry(A.shared, C.shared); await C.store.boot(); await C.store.loadDeal(dealId, { gaps: false }); await settle();
+    carry(A.shared, C.shared); await C.store.boot(); await C.store.loadDeal(dealId, { gaps: false }); await C.drain();
     okd(await A.store.dispatch(SetResponse, { dealId, questionId: qid, response: 'Bond to be issued at financial close.' }));
     okd(await B.store.dispatch(SetResponse, { dealId, questionId: qid, response: 'Bond issued March 3, 2025 by Woodgrove, USD 4m; copy in folder 5.4, document 9.' }));
     okd(await C.store.dispatch(SetResponse, { dealId, questionId: qid, response: 'Sponsor says the bond is covered by the parent guarantee.' }));
@@ -177,7 +177,7 @@ describe('a version set aside can be seen and brought back once its notice has g
     carry(A.shared, fresh.shared);
     await fresh.store.boot();
     await fresh.store.loadDeal(dealId, { gaps: false });
-    await settle();
+    await fresh.drain();
     for (const X of [A, B, C, fresh]) {
       expect(X.store.get().questions[qid].response).toBe('Bond to be issued at financial close.');
       expect(deletedOf(X.store.get(), dealId, 'question').filter((t: any) => t.of === qid).map((t: any) => [t.snapshot.response, t.from]).sort()).toEqual(want);

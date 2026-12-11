@@ -8,7 +8,7 @@ import { roomPath } from '../../src/backend/roomPath';
 import { tooLong, withFewerChanges, type ChangeShare } from '../../src/backend/limits';
 import {
   setup, doc, deal, finding, itemsIn, recordsIn, OK, val, ask, sentNames, clauseChanges, wasLines, isVerifyAsk,
-    affectedAs,
+    affectedAs, agentFinds,
   type Call,
 } from './reviewKit';
 
@@ -129,18 +129,24 @@ describe("a draft's tracked changes in a request refused as too long", () => {
   });
 
   it('a request refused for its documents, not its changes, lists every change again once it sends fewer', async () => {
-    const s = setup(answerAfterSearch, { d1: [DRAFT, FA, TS] },
-      { changes: clauseChanges(PASSAGES) });
+    const recs = { d1: [DRAFT, FA, TS] };
+    const s = setup(() => ({ status: 'none' }), recs, {
+      changes: clauseChanges(PASSAGES),
+      agent: agentFinds(recs, [recs.d1]),
+    });
     await deal(s.repo);
-    const orig = s.svc.complete.bind(s.svc);
+    const complete = s.svc.complete.bind(s.svc);
     s.svc.complete = async (input) => {
-      if ((input.files?.length ?? 0) > 2) throw tooLong('too long', 400);
-      return orig(input);
+      if (input.prompt.startsWith('Documents:') && (input.files?.length ?? 0) > 2) {
+        throw tooLong('too long', 400);
+      }
+      return complete(input);
     };
-    val(await s.ai.answer(ask('What ratio does the facility agreement markup set?')));
-    const last = s.calls.filter((c) => c.prompt.startsWith('Documents:')).at(-1)!;
-    expect(sentNames(last)).toContain(DRAFT.name);
-    expect(wasLines(last.prompt).length).toBe(PASSAGES);
+    val(await s.ai.draft({ dealId: 'd1', questionId: 'q_1', questionText: 'What ratio does the draft set?' }));
+    const reads = s.calls.filter((call) => call.prompt.startsWith('Documents:'));
+    expect(reads).toHaveLength(2);
+    const withDraft = reads.find((call) => sentNames(call).includes(DRAFT.name));
+    expect(withDraft && wasLines(withDraft.prompt)).toHaveLength(PASSAGES);
   });
 });
 

@@ -1,9 +1,10 @@
+import { readUnits, renderUnits, UNIT_SHAPE } from './citationUnits';
 import { noted } from '../ports/errorNotes';
 import { STOPPED_TOOL, stoppedBy } from './agentStop';
 import { checkPassageCitations, completePassages } from './quoteCheck';
 import { markerPieces } from '../domain/cite';
 import { control } from '../control';
-import { PARAGRAPH_SEAM, modelProse } from './lenient';
+import { PARAGRAPH_SEAM } from './lenient';
 import { fitCountedEntries } from './countedPresentation';
 import { fitFolderPresentation, type FolderFinding } from './agentFolderResult';
 import { cites, dealDocKey, foundAt, withPlaces, type AgentRun } from './agentRun';
@@ -205,12 +206,15 @@ export class FolderPass {
     };
     const why: { error?: Error } = {};
     const ask = { kind: 'folder', model: this.fast, system: kit.rules, files, preparation, prompt, unusable, why };
-    const fitted = (reply: Record<string, unknown>) =>
-      kit.fit(modelProse(reply, 'text').join(PARAGRAPH_SEAM), reply.sources as Cited[], available, { withDeal: true });
+    const fitted = (reply: Record<string, unknown>) => {
+      const text = renderUnits(readUnits(reply.text).units, PARAGRAPH_SEAM);
+      return kit.fit(text, reply.sources as Cited[], available, { withDeal: true });
+    };
     const citations = async (reply: Record<string, unknown>) => checkPassageCitations(reply, await fitted(reply));
     const complete = completePassages(fitted);
     try {
-      const reply = await kit.askJson(ask, BATCH_KEYS, '{"text": "…", "sources": […]}', citations, complete);
+      const shape = `{"text": ${UNIT_SHAPE}, "sources": […]}`;
+      const reply = await kit.askJson(ask, BATCH_KEYS, shape, citations, complete);
       const stillPresent = got.filter(present);
       const reason = why.error && codeOf(why.error) === SOURCE_GONE
         // biome-ignore lint/plugin: render-error allowance, area PR 17
@@ -236,7 +240,8 @@ export class FolderPass {
   private async accept(reading: BatchReading, got: Sent[], reply: Record<string, unknown>): Promise<void> {
     const { kit } = this.run;
     const fitted = await kit.fit(
-      modelProse(reply, 'text').join(' '), reply.sources as Cited[], got, { withDeal: true, keepInvalid: true },
+      renderUnits(readUnits(reply.text).units, ' '), reply.sources as Cited[], got,
+      { withDeal: true, keepInvalid: true },
     );
     const { sources } = fitted;
     const text = markerPieces(fitted.text, fitted.sources.length).map((piece) => piece.text).join('');

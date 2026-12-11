@@ -1,4 +1,4 @@
-import { waitForStep } from '../deadlines';
+import { waitedTestTimeout, waitForStep } from '../deadlines';
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { expect, test, vi } from 'vitest';
@@ -14,7 +14,7 @@ import { startHost, type RunningHost } from '../../src/host/lifecycle';
 import { hostServices } from '../../src/host/runtime';
 import type { DocumentService } from '../../src/ports';
 import { pdf } from '../backend/docsKit';
-import { base, fakeTime, fixture, gate, processTimeout, seed, waitedTestTimeout } from './hostLifecycleHarness';
+import { base, fakeTime, fixture, gate, processTimeout, seed } from './hostLifecycleHarness';
 
 async function seedIndexing(options: ReturnType<typeof fixture>, room: string, unknown: string) {
   const backend = composeBackend(options.backendOptions(options.folder));

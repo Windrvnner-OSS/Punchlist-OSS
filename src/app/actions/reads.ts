@@ -2,7 +2,7 @@
 import { z } from 'zod';
 import { control } from '../../control';
 import type { Deal } from '../../domain/model';
-import { type Page, pageOfList } from '../../domain/page';
+import { pageOfList, type Page } from '../../domain/page';
 import { fail, notFound, ok, type Result } from '../../domain/result';
 import { blankDealReferenceMessage, nonblankDealReference } from '../dealReference';
 import { DEAL_LOAD_FAILED } from '../dealLoadFailed';

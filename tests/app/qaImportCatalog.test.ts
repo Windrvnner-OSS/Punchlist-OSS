@@ -1,13 +1,14 @@
+import { processDeadlines } from '../setup/processDeadlines';
 // @vitest-environment node
 import { expect, it, vi } from 'vitest';
 import { createCatalogSession } from '../../src/app/dispatchCatalog';
 import { dealQuestions, type State } from '../../src/app/state';
 import { SetResponse } from '../../src/app/commands/questions';
-import { ok } from '../../src/domain/result';
+import { createFileGrants } from '../../src/host/fileGrants';
+import { val } from '../backend/reviewKit';
 import { emptyDeal, largeDeal, make, operations, QUESTIONS } from './dealKit';
-import { processTimeout } from '../deadlines';
 
-vi.setConfig({ testTimeout: processTimeout });
+vi.setConfig(processDeadlines('testTimeout'));
 
 const WAITING = 120;
 type Peer = ReturnType<typeof createCatalogSession>;
@@ -20,10 +21,12 @@ const answeredRows = (questions: { n: number; text: string }[]) =>
 
 /** An outside caller stages the file; the host takes its grant once and reads only the staged bytes. */
 function previewStaged(peer: Peer, dealId: string, bytes: Uint8Array, page?: number) {
-  const staged = { name: 'Counsel questions.csv', arrayBuffer: async () => bytes.slice().buffer };
+  const grants = createFileGrants();
+  const staged = val(grants.stage({ name: 'Counsel questions.csv', bytes }));
+  if (!('fileGrant' in staged)) throw new Error('The spreadsheet was not staged completely');
   return peer.dispatch(
-    { name: 'PreviewQaImport', input: { dealId, ...(page ? { page } : {}) }, fileGrant: 'staged' },
-    () => ok(staged),
+    { name: 'PreviewQaImport', input: { dealId, ...(page ? { page } : {}) }, fileGrant: staged.fileGrant },
+    grants.take,
   );
 }
 
@@ -79,7 +82,7 @@ it('previews 120 waiting rows and imports 1,880 from a staged spreadsheet', asyn
   expect(dealQuestions(store.get(), dealId).filter(({ response }) => response === 'Sent.'))
     .toHaveLength(QUESTIONS - WAITING);
   peer.dispose();
-}, 120_000);
+});
 
 it('undoes only the named import, reporting a record it cannot undo because it changed', async () => {
   const made = make();
@@ -122,7 +125,7 @@ it('undoes only the named import, reporting a record it cannot undo because it c
   const old = await peer.dispatch({ name: 'UndoLastImport', input: { dealId, importId } });
   expect(old).toMatchObject({ ok: false, error: { message: 'The last import changed. Review it again' } });
   peer.dispose();
-}, 120_000);
+});
 
 it('refuses an apply whose rows differ from the preview they name', async () => {
   const app = make();

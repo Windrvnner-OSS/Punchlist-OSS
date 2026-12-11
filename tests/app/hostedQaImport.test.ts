@@ -1,3 +1,4 @@
+import { processDeadlines } from '../setup/processDeadlines';
 // @vitest-environment node
 import { expect, test, vi } from 'vitest';
 import { CreateQuestion, EditQuestionField } from '../../src/app/commands/questions';
@@ -6,9 +7,8 @@ import { dealQuestions } from '../../src/app/state';
 import type { AcceptedMatch } from '../../src/domain/qaMatch';
 import { ok, resultValue } from '../../src/domain/result';
 import { largeDeal, make, operations, QUESTIONS } from './dealKit';
-import { processTimeout } from '../deadlines';
 
-vi.setConfig({ testTimeout: processTimeout });
+vi.setConfig(processDeadlines('testTimeout'));
 
 async function hostedImport() {
   const made = make();

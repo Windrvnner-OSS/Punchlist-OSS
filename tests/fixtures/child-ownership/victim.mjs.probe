@@ -1,0 +1,235 @@
+import cp, { spawn, spawn as alias } from 'node:child_process';
+import * as namespace from 'node:child_process';
+import proc from 'node:process';
+import { createRequire } from 'node:module';
+import { once } from 'node:events';
+import { promisify } from 'node:util';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { join } from 'node:path';
+import { exportedSpawn, libraryProxy } from './proxy.mjs';
+import { nativeLaunch } from './native.mjs';
+import { signalProbe } from './signal.mjs';
+
+const require = createRequire(import.meta.url);
+const [name, marker] = process.argv.slice(2);
+const payload = fileURLToPath(new URL('./payload.cjs', import.meta.url));
+const args = [payload, marker];
+const file = process.execPath;
+const builtin = 'child' + '_process';
+
+// Both ordinary paths and paths containing spaces are passed to the shell forms.
+const shellQuote = (value) => process.platform === 'win32' ? '"' + value.replaceAll('"', '""') + '"'
+  : "'" + value.replaceAll("'", "'\\''") + "'";
+const command = [file, ...args].map(shellQuote).join(' ');
+
+async function checkChild(child) {
+  const [code, signal] = await once(child, 'close');
+  if (code !== 0 || signal !== null) throw new Error('Unexpected payload result ' + code + ' ' + signal);
+}
+
+function loaderCase() {
+  switch (name) {
+    case 'P1 aliased builtin loader': {
+      const receiver = process;
+      const load = receiver.getBuiltinModule;
+      return load.call(receiver, 'node:child_process').spawn;
+    }
+    case 'P2 parenthesized receiver':
+      return (process).getBuiltinModule('child_process').spawn;
+    case 'P3 unbound loader': {
+      const load = process.getBuiltinModule;
+      return load('child_process').spawn;
+    }
+    case 'P4 global.process':
+      return global.process.getBuiltinModule('node:child_process').spawn;
+    case 'P5 destructured process': {
+      const { process: nodeProcess } = globalThis;
+      return nodeProcess.getBuiltinModule('node:child_process').spawn;
+    }
+    case 'P5 global alias chain': {
+      const root = globalThis['global'];
+      const { globalThis: first } = root;
+      const second = first;
+      return second['process'].getBuiltinModule('node:child_process').spawn;
+    }
+    case 'P5 nested computed destructure': {
+      const key = 'process';
+      const { globalThis: { [key]: nodeProcess } } = global;
+      return nodeProcess.getBuiltinModule('node:child_process').spawn;
+    }
+    case 'P5 assignment destructure': {
+      let nodeProcess;
+      ({ process: nodeProcess } = globalThis);
+      const later = nodeProcess;
+      return later.getBuiltinModule('child_process').spawn;
+    }
+    case 'P5 self alias': {
+      const self = globalThis;
+      const { ['process']: nodeProcess } = self;
+      return nodeProcess['getBuiltinModule']('node:child_process').spawn;
+    }
+    case 'P6 reassigned process': {
+      let receiver = {};
+      receiver = global.process;
+      return receiver.getBuiltinModule('node:child_process').spawn;
+    }
+    default:
+      throw new Error('Unknown loader case ' + name);
+  }
+}
+
+async function moduleCase() {
+  switch (name) {
+    case 'P8 named ESM':
+      return spawn;
+    case 'P8 default ESM':
+      return cp.spawn;
+    case 'P8 namespace ESM':
+      return namespace['sp' + 'awn'];
+    case 'P8 alias ESM':
+      return alias;
+    case 'P8 re-export':
+      return exportedSpawn;
+    case 'P8 dynamic import':
+      return (await import(builtin)).spawn;
+    case 'P10 ESM process':
+      return proc.getBuiltinModule(builtin).spawn;
+    case 'P10 bracket':
+      return proc['getBuiltin' + 'Module'](builtin).spawn;
+    case 'P10 bound':
+      return process.getBuiltinModule.bind(process)(builtin).spawn;
+    case 'P10 apply':
+      return process.getBuiltinModule.apply(process, [builtin]).spawn;
+    case 'P10 reflect':
+      return Reflect.apply(process.getBuiltinModule, process, [builtin]).spawn;
+    default:
+      return require('./alias.cjs')(name);
+  }
+}
+
+async function publicLaunch(operation) {
+  switch (operation) {
+    case 'spawn':
+      return checkChild(cp.spawn(file, args));
+    case 'fork':
+      return checkChild(cp.fork(payload, [marker], { execArgv: [] }));
+    case 'execFile':
+      return checkChild(cp.execFile(file, args));
+    case 'exec':
+      return checkChild(cp.exec(command));
+    case 'spawnSync': {
+      const result = cp.spawnSync(file, args);
+      if (result.error) throw result.error;
+      if (result.status !== 0) throw new Error('Unexpected sync status ' + result.status);
+      return;
+    }
+    case 'execFileSync':
+      cp.execFileSync(file, args);
+      return;
+    case 'execSync':
+      cp.execSync(command);
+      return;
+    case 'promisified exec':
+      await promisify(cp.exec)(command);
+      return;
+    case 'promisified execFile':
+      await promisify(cp.execFile)(file, args);
+      return;
+    case 'tinyexec':
+    case 'tinyexec sync': {
+      const project = createRequire(join(process.env.PUNCHLIST_PROBE_ROOT, 'package.json'));
+      const tiny = await import(pathToFileURL(project.resolve('tinyexec')).href);
+      const outcome = operation === 'tinyexec' ? await tiny.x(file, args) : tiny.xSync(file, args);
+      if (outcome.exitCode !== 0) throw new Error('tinyexec payload exited ' + outcome.exitCode);
+      return;
+    }
+    case 'external proxy':
+      return checkChild(libraryProxy(file, args));
+    default:
+      throw new Error('Unknown launch case ' + operation);
+  }
+}
+
+function ownedFork(script, args, options) {
+  const facade = require(process.env.PUNCHLIST_PROBE_GUARD);
+  let notification;
+  let count = 0;
+  facade.registerOwner((request) => request.operation === 'fork', (_admission, child) => {
+    notification = { child, handle: child._handle };
+    count += 1;
+  });
+  const child = facade.forkOwned(script, args, options);
+  if (count !== 1 || child !== notification.child || !child._handle || child._handle !== notification.handle) {
+    throw new Error('Wrong original fork handle');
+  }
+  console.log('original fork handle');
+  return child;
+}
+
+async function forkCase() {
+  const script = fileURLToPath(new URL('./fork-child.cjs', import.meta.url));
+  const args = [marker, '--require', 'processChildGuard.cjs'];
+  const options = name.endsWith('empty') ? { execArgv: [] } : {};
+  const child = /^P17a (owned|mutant) /.test(name)
+    ? ownedFork(script, args, options) : cp.fork(script, args, options);
+  child.on('message', (message) => console.log('FORK ' + JSON.stringify(message)));
+  const [status, signal] = await once(child, 'close');
+  console.log('fork exit', status, signal);
+}
+
+async function workerCase() {
+  const [, module, env, option, depth, ctor, operation] = name.split(' ');
+  const data = {
+    module, env, args: option, depth: Number(depth), ctor, signal: operation === 'signal', marker,
+    green: process.env.PUNCHLIST_OWNERSHIP_PROBE === 'green', guard: process.env.PUNCHLIST_PROBE_GUARD,
+  };
+  const { launch } = require('./worker.cjs');
+  console.log('WORKER ' + JSON.stringify(await launch(data)));
+}
+
+async function run() {
+  if (name === 'P2 cast loader sync') {
+    const { loadWrapped } = await import('./wrapper.mjs');
+    const childProcess = await loadWrapped('as', 'callee');
+    childProcess.execSync(command);
+  } else if (name === 'P16 captured spawn') {
+    await checkChild(globalThis.earlySpawn(file, args));
+  } else if (name.startsWith('P16 ')) {
+    await nativeLaunch(name, file, args);
+  } else if (name.startsWith('P17a ')) {
+    await forkCase();
+  } else if (name.startsWith('P17 ')) {
+    await workerCase();
+  } else if (name.startsWith('P7 ') || name.startsWith('P14 ')) {
+    const { ownerProbe } = await import('./owner.mjs');
+    await ownerProbe(require(process.env.PUNCHLIST_PROBE_GUARD), name, file, payload, marker);
+  } else if (name.startsWith('P13 ')) {
+    signalProbe(name);
+  } else if (name === 'P20 execve') {
+    if (process.platform === 'win32') {
+      if ('execve' in process) throw new Error('Unexpected Windows execve');
+      console.log('execve absent');
+      return;
+    }
+    process.execve(file, [file, ...args], process.env);
+    throw new Error('execve returned');
+  } else if (name.startsWith('P12 ')) {
+    await publicLaunch(name.slice(4));
+  } else if (name.startsWith('P3 ') && name !== 'P3 unbound loader') {
+    const { loadWrapped } = await import('./wrapper.mjs');
+    const [, form, position] = name.split(' ');
+    const { spawn: launch } = await loadWrapped(form, position);
+    await checkChild(launch(file, args));
+  } else {
+    const launch = /^P[1-6] /.test(name) ? loaderCase() : await moduleCase();
+    await checkChild(launch(file, args));
+  }
+}
+
+try {
+  await run();
+} catch (error) {
+  if (error.code !== 'ERR_TEST_CHILD_OWNERSHIP') throw error;
+  console.error('caught ' + error.code + ' ' + error.message);
+  if (name === 'P20 execve') console.log('original image continued');
+}

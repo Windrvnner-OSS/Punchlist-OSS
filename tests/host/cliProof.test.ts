@@ -1,10 +1,10 @@
 // @vitest-environment node
 // The proof (#1739): the built program, run as separate processes in a fresh profile with a scripted model, does the
 // whole pipeline. Nothing is seeded in process; every record is made by a command.
+import { processDeadlines } from '../setup/processDeadlines';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import path from 'node:path';
-import { afterAll, beforeAll, expect, test } from 'vitest';
-import { waitedTestTimeout } from '../deadlines';
+import { afterAll, beforeAll, expect, test, vi } from 'vitest';
 import { buildProofProgram, profile, stopHostsUnder } from '../cli/proof/program';
 import { approved, done, startTeam, writeDataRoom, type Pc } from '../cli/proof/team';
 import { processTimeout } from './hostLifecycleHarness';
@@ -15,12 +15,12 @@ beforeAll(async () => {
   program = await buildProofProgram();
   mkdirSync('out', { recursive: true });
   root = mkdtempSync(path.resolve('out/cli-proof-run-'));
-}, processTimeout * 3);
+}, processTimeout);
 afterAll(async () => {
   await stopHostsUnder(root);
   rmSync(program.dir, { recursive: true, force: true });
   rmSync(root, { recursive: true, force: true });
-}, waitedTestTimeout);
+}, processTimeout);
 
 let pc: Pc;
 
@@ -49,7 +49,7 @@ test('a new team signs in and reads a data room through the program', async () =
       `p. ${page}`, '--deal', '1'));
     expect(cited).toMatchObject({ kind: 'pdf', page, pages: 3 });
   }
-}, processTimeout * 4);
+}, 180_000);
 
 const CHECKLIST = [
   'Section: Legal',
@@ -90,7 +90,7 @@ test('a checklist is read, previewed and brought in, and a check settles it', as
   expect(sum('inputTokens')).toBe(0);
   // No draft has failed, so the failure log is empty.
   expect(done(await pc.json('failures'))).toEqual([]);
-}, processTimeout * 4);
+}, processTimeout);
 
 test('a finding is read, reviewed, edited, closed, refreshed, deleted and restored, history kept', async () => {
   const [finding] = done(await pc.json('findings', '--deal', '1')).items;
@@ -123,4 +123,5 @@ test('a finding is read, reviewed, edited, closed, refreshed, deleted and restor
   done(await pc.json('restore', 'findings', found.id, '--deal', '1'));
   expect(done(await pc.json('findings', '--deal', '1')).items.map((row: { id: string }) => row.id)).toContain(found.id);
   expect(done(await pc.json('brief', '--deal', '1'))).toBeTruthy();
-}, processTimeout * 4);
+}, processTimeout);
+vi.setConfig(processDeadlines('testTimeout', 'hookTimeout'));

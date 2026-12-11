@@ -3,11 +3,12 @@
 // never answers, and a stoppable request waiting on its own model call. The host's stop fires before the runtime
 // waits for its work, so each ends: the run at a file boundary (the files it read stay indexed), the draft as ended,
 // the request with the stop's reason.
+import { processDeadlines } from '../setup/processDeadlines';
 import { waitForStep } from '../deadlines';
 import { stopCut } from '../../src/backend/stopCut';
 import fs from 'node:fs';
 import path from 'node:path';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import { defineAction } from '../../src/app/action';
 import { CreateDeal } from '../../src/app/commands/deals';
@@ -112,4 +113,7 @@ it('the host stop ends a waiting request and the runtime work before the host wa
   expect(await waiting).toMatchObject({ ok: false, error: { message: HOST_STOPPING } });
   expect(runtime.backend.stopping.aborted).toBe(true);
   await host.close();
-}, processTimeout);
+});
+
+vi.setConfig(processDeadlines('testTimeout'));
+export const keepDefaultDeadlines = true;

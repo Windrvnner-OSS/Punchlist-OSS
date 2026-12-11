@@ -1,10 +1,12 @@
+import { diligenceQuestions } from './dealList';
+import { processDeadlines } from '../setup/processDeadlines';
 // @vitest-environment node
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { nodeFolder } from '../../src/backend/nodeFolder';
 import { expectOk } from '../expectOk';
 import { describe, expect, it, vi } from 'vitest';
+import { nodeFolder } from '../../src/backend/nodeFolder';
 import { errorText } from '../../src/domain/result';
 import { LocalChanges } from '../../src/backend/localChanges';
 import { COPIED, LogRepository } from '../../src/backend/logRepository';
@@ -13,21 +15,26 @@ import * as hashing from '../../src/domain/sha256';
 import { sha256 } from '../../src/domain/sha256';
 import { Question } from '../../src/domain/model';
 import { Mem, quota, refuse } from '../adapters/memRepo';
-import { processTimeout } from '../deadlines';
 
-vi.setConfig({ testTimeout: processTimeout });
+vi.setConfig(processDeadlines('testTimeout'));
+
+vi.mock('node:crypto', async (original) => {
+  const actual = await original<typeof import('node:crypto')>();
+  return { ...actual, hash: vi.fn(actual.hash) };
+});
 
 const dealId = 'd_00000000000000000000000001';
 const file = `changes-office-${dealId}-0001.jsonl`;
 const sidecar = 'pending-changes-office.json';
 const at = '2026-11-19T09:00:00.000Z';
+const wording = diligenceQuestions();
 
 function recordLine(seq: number, pc = 'office', count = 1): Line {
   const recs = Array.from({ length: count }, (_, index) => {
     const id = `q_${String(index + 1).padStart(26, '0')}`;
     const data = Question.parse({
       id, dealId, rev: 0, createdAt: at, updatedAt: at, n: index + 1,
-      text: `A person’s question ${index + 1}: "Confirm the agreement"`,
+      text: count === 1 ? `Counsel’s note: "${wording[seq - 1]}"` : wording[index],
     });
     return { kind: 'question' as const, id, ver: `${pc}.${seq}.${index}`, base: [], data, schema: 1 };
   });
@@ -76,7 +83,6 @@ describe('compact pending ownership (#503)', () => {
       expect(hash).toHaveBeenCalledTimes(1);
       expect(local.read(sidecar)).toBe('[]');
     } finally {
-      hash.mockRestore();
       await repo.close();
     }
   });
@@ -260,7 +266,7 @@ describe('change file heal with a warm comparison hint', () => {
     const missing = lines[999];
     let repair = missing;
     if (fault === 'same-size replacement') {
-      lines[999] = missing.replace('Confirm', 'Replace');
+      lines[999] = missing.replace('Please confirm', 'Kindly confirm');
     } else if (fault === 'lost line') {
       lines.splice(999, 1);
     } else {
@@ -293,6 +299,44 @@ describe('change file heal with a warm comparison hint', () => {
     } finally {
       clock.mockRestore();
     }
+  });
+});
+
+it('checks only the disk tail for a healthy local append and still keeps a torn tail aside', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'punchlist-local-tail-'));
+  try {
+    const local = nodeFolder(dir);
+    const changes = new LocalChanges(local, 'office');
+    const initial = JSON.stringify(recordLine(6)) + '\n';
+    local.write(file, initial);
+    const read = vi.spyOn(local, 'read');
+    const first = changes.append(file, raw + '\n');
+    changes.finish(first);
+    expect(read).not.toHaveBeenCalledWith(file);
+
+    const torn = JSON.stringify(recordLine(8));
+    local.append(file, torn);
+    const next = JSON.stringify(recordLine(9)) + '\n';
+    changes.finish(changes.append(file, next));
+    expect(read).toHaveBeenCalledWith(file);
+    expect(local.read(file)).toBe(initial + raw + '\n' + next);
+    expect(local.read(`torn-${file}`)).toBe(JSON.stringify(torn) + '\n');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+it.each(['local', 'shared'])('keeps the reason a %s append ran out of disk space', (place) => {
+  const local = new Mem();
+  const shared = new Mem();
+  const diagnostic = `unable to allocate the next change block on the ${place} volume`;
+  const changes = new LocalChanges(local, 'office');
+  (place === 'local' ? local : shared).append = () => {
+    throw Object.assign(new Error(diagnostic), { code: 'ENOSPC' });
+  };
+  expect(changes.appendShared(shared, file, raw + '\n', () => true)).toEqual({
+    ok: false,
+    error: { kind: 'storageFull', message: 'The disk is full', cause: diagnostic },
   });
 });
 

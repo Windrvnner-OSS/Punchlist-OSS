@@ -2,7 +2,7 @@ import { MemoryJournal } from '../adapters/memoryJournal';
 /** The stand-in model service and the deals the folder-read tests share. */
 import { withEvidenceDocs } from './evidenceDocsKit';
 import { nodeAi, type AiOptions } from '../../src/backend/ai';
-import { StandInService } from '../../src/backend/service';
+import { CitationModel as StandInService } from './citationModel';
 import { StoreKeeper } from '../../src/backend/storeKeeper';
 import { memRepo } from '../adapters/memRepo';
 import type { DocRecord } from '../../src/backend/documents';

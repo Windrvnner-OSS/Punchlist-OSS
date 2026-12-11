@@ -1,3 +1,4 @@
+import { processDeadlines } from '../setup/processDeadlines';
 // @vitest-environment node
 import { expect, it, vi } from 'vitest';
 import { prepareUnresolved } from '../../src/app/addUnresolved';
@@ -11,9 +12,8 @@ import { ELSEWHERE } from '../adapters/memRepo';
 import { val } from '../backend/reviewKit';
 import { ITEMS } from '../fixtures/pastedList';
 import { deal, make } from './importKit';
-import { processTimeout } from '../deadlines';
 
-vi.setConfig({ testTimeout: processTimeout });
+vi.setConfig(processDeadlines('testTimeout'));
 
 const base = 'Certificate renewal lender compliance';
 const alphaTitle = `${base} Alpha`;

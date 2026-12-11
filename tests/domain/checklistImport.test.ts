@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { describe, it, expect } from 'vitest';
 import { prepareChecklist, sameWording, earlierRewordings } from '../../src/domain/checklistImport';
+import { portfolioQuestions } from '../fixtures/portfolioQuestions';
 
 describe('reading a checklist from a table', () => {
   it('turns rows into items, carries a section down to the rows under it, and counts empty rows', () => {
@@ -45,4 +46,25 @@ describe('rewordings taken when a list was last brought in', () => {
       given.map((text) => ['Se\u2019ction', text]),
     );
   });
+});
+
+it('carries section and subsection markers through a portfolio checklist without dropping repeats', () => {
+  const questions = portfolioQuestions();
+  const blocks = [
+    { section: 'Legal', subsection: 'Title', start: 0, end: 770 },
+    { section: 'Legal', subsection: 'Consents', start: 770, end: 1520 },
+    { section: 'Financial', start: 1520, end: 2210 },
+    { section: 'Technical', subsection: 'Acceptance', start: 2210, end: questions.length },
+  ];
+  const rows: string[][] = [];
+  const expected = blocks.flatMap(({ section, subsection, start, end }, block) => {
+    const texts = [...questions.slice(start, end), questions[4]];
+    texts.forEach((text, index) => {
+      if (index % 101 === 0) rows.push(['', '', '  ']);
+      const newSection = index === 0 && blocks[block - 1]?.section !== section;
+      rows.push([newSection ? section : '', index === 0 ? subsection ?? '' : '', text]);
+    });
+    return texts.map((text) => subsection ? { text, section, subsection } : { text, section });
+  });
+  expect(prepareChecklist(rows, { item: 2, section: 0, subsection: 1 })).toEqual({ skipped: 25, items: expected });
 });

@@ -11,6 +11,7 @@
  * An unfinished reply keeps its research notes separately. Every citation is still checked against opened documents.
  * Tools run inline by default, with optional native or hybrid calls and the same evidence checks in each mode.
  */
+import { readUnits, renderUnitParagraphs, UNIT_SHAPE } from './citationUnits';
 import { prepareSources, type Preparation } from './presentSources';
 import type { AnswerEnding } from '../domain/answerEnding';
 import { inToolScope, STOPPED_TOOL, stoppedBy } from './agentStop';
@@ -24,7 +25,7 @@ import { isStopCut } from './stopCut';
 import type { ModelThread, Research } from '../ports';
 import type { Source } from '../domain/model';
 import { chatTextWithOmissions, openChatAttachments } from './chatEvidence';
-import { modelStrings, modelProse, prose, list as listOf } from './lenient';
+import { modelStrings, PARAGRAPH_SEAM, prose, list as listOf } from './lenient';
 import { TOO_LONG_ASK, TOO_LONG_REPLY, withFewerChanges, type ChangeShare } from './limits';
 import { control, SERVICE } from '../control';
 import { keepsPlaces, type Fitted } from '../domain/cite';
@@ -69,7 +70,8 @@ type Limits = {
 };
 
 const SEARCHES: readonly What[] = ['documents', 'findings', 'qa', 'all'];
-const REPLY_SHAPE = '{"tool": …} or {"text": "…", "sources": […], "offer": {…}}';
+const replyShape = (idsOnly: boolean) =>
+  `{"tool": …} or {"text": ${idsOnly ? '"…"' : UNIT_SHAPE}, "sources": […], "offer": {…}}`;
 /** the fields a turn's reply is read for */
 const REPLY_KEYS = ['tool', 'text'];
 
@@ -213,7 +215,7 @@ class Answering {
   private async handleTurnReply(reply: Record<string, unknown>, ending?: AnswerEnding) {
     const { run } = this;
     const tool = typeof reply.tool === 'string' ? reply.tool.trim().toLowerCase() : '';
-    if (this.answerBeforeCorrection && (tool || !modelProse(reply, 'text').join('').trim())) {
+    if (this.answerBeforeCorrection && (tool || !renderUnitParagraphs(readUnits(reply.text).units).length)) {
       return this.answerBeforeCorrection.finish();
     }
     if (!tool || ending) return this.answered(reply, ending);
@@ -278,11 +280,11 @@ class Answering {
       listing,
       turnLine,
       docLine,
-      system: `${inlineTools(this.limits.width, adding)}\n\n${kit.rules}`,
-      native: nativeTools(adding),
-      specs: toolSpecs(this.limits.width, adding),
+      system: `${inlineTools(this.limits.width, adding, kit.requireSearchAnswer)}\n\n${kit.rules}`,
+      native: nativeTools(adding, kit.requireSearchAnswer),
+      specs: toolSpecs(this.limits.width, adding, kit.requireSearchAnswer),
       keys: REPLY_KEYS,
-      shape: REPLY_SHAPE,
+      shape: replyShape(!!kit.requireSearchAnswer),
       unusable: (text) => this.namesUngiven(text),
     };
   }
@@ -405,10 +407,11 @@ class Answering {
     const { kit, question, run } = this;
     // the questions it names by id are named by their numbers now before the answer is shown or kept (#1105)
     const notes = modelStrings(reply, 'notes').join(' ');
-    const said = modelProse(reply, 'text').join('\n\n');
+    const paragraphs = renderUnitParagraphs(readUnits(reply.text).units);
+    const said = paragraphs.join('\n\n');
     if (!said.trim() && ending) return this.unfinished(ending, notes || run.notes);
     const numbers = await run.questionNumbers([said, draftedQuestion(reply.offer) ?? '']);
-    const text = questionsForIds(said, numbers);
+    const text = questionsForIds(paragraphs.join(PARAGRAPH_SEAM), numbers);
     if (!text) return notRead('The answer had no text.');
     const fit = () => kit.fit(text, reply.sources as Cited[], run.opened, { withDeal: question.withDeal });
     const fitted = await fit();
@@ -417,13 +420,14 @@ class Answering {
       for (const reason of accepted.missing ?? []) {
         run.steps.push({ kind: 'read', text: reason, result: 'Citation not accepted', done: true });
       }
-      return this.finishAnswer(accepted, said, reply.offer, numbers, notes, result);
+      const text = accepted.text.replaceAll(PARAGRAPH_SEAM, '\n\n');
+      return this.finishAnswer({ ...accepted, text }, said, reply.offer, numbers, notes, result);
     };
-    const places = { paragraphs: prose(fitted.text.split(/\n\s*\n/)), sources: fitted.sources };
+    const places = { paragraphs: prose(fitted.text.split(PARAGRAPH_SEAM)), sources: fitted.sources };
     const earlier = this.answerBeforeCorrection;
     if (earlier && !keepsPlaces(earlier.fitted, places)) return earlier.finish();
     if (!ending && !earlier && run.opened.length) {
-      const problem = await answerProblem(fitted.text, fitted.sources, fitted.unplaced, fitted.invalid);
+      const problem = answerProblem(reply, 'text', fitted, kit.requireSearchAnswer);
       if (problem) {
         this.answerBeforeCorrection = { fitted: places, finish: async () => finish(await fit()) };
         if (notes) run.notes = notes;

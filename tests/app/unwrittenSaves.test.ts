@@ -1,3 +1,5 @@
+import { diligenceQuestions } from '../backend/dealList';
+import { processDeadlines } from '../setup/processDeadlines';
 import { journalRecords, journalSeed } from '../adapters/journalFixtures';
 // A save that could not be written is not lost: it is offered after a restart, and one that failed only because the
 // Punchlist folder was out of reach is made by the app once the folder is back. Stand-in folders, at a deal's size.
@@ -16,9 +18,8 @@ import { CreateFinding } from '../../src/app/commands/findings';
 import { ImportQuestions } from '../../src/app/commands/importQuestions';
 import { dealQuestions, dealFindings } from '../../src/app/state';
 import { prepareImport, suggestMapping } from '../../src/domain/importExport';
-import { processTimeout } from '../deadlines';
 
-vi.setConfig({ testTimeout: processTimeout });
+vi.setConfig(processDeadlines('testTimeout'));
 
 let t = 0; const clock = { now: () => new Date(Date.UTC(2026, 10, 17, 10, 0, 0, t++)).toISOString() };
 let seq = 0; const ids = { next: (p: string) => `${p}_01HZZZZZZZZZZZZZZZZ${String(seq++).padStart(7, '0')}` };
@@ -39,10 +40,12 @@ function start(kv: Disk = disk(), local = new MemoryLocal(), shared?: ReturnType
   return { store, kv, repo, local };
 }
 const N = 2000;
+const wording = diligenceQuestions();
 /** a deal of 2,000 questions (deals run to that) */
 async function deal(store: Store, size = N) {
   await store.boot(); await store.dispatch(CreateDeal, { name: 'Proseware', folders: [] }); const id = Object.keys(store.get().deals)[0]; await store.loadDeal(id);
-  const csv = ['No.,Question,Response', ...Array.from({ length: size }, (_, k) => `${k + 1},"Question ${k + 1}: please confirm item ${k + 1}.",`)].join('\n');
+  const body = wording.slice(0, size).map((text, index) => `${index + 1},"${text.replaceAll('"', '""')}",`);
+  const csv = ['No.,Question,Response', ...body].join('\n');
   const tbl = readCsv(new TextEncoder().encode(csv)); if (!tbl.ok) throw new Error('csv');
   const { rows } = prepareImport(tbl.value.rows, suggestMapping(tbl.value.columns));
   const r = await store.dispatch(ImportQuestions, { dealId: id, rows }, { quiet: true });
@@ -71,10 +74,8 @@ describe('a save the Punchlist folder could not take', () => {
     back();
     const next = await restart(kv, dealId);
     const offered = next.interruptedOps(); expect(offered.map((o) => [o.command, o.state])).toEqual([['EditQuestionField', 'interrupted']]);
-    expect(q(next, dealId, 5).text).toBe('Question 5: please confirm item 5.');
-    const done = await next.retryOp(offered[0].id);
-    expect(done, 'retry should return a result').toBeDefined();
-    expectOk(done!);
+    expect(q(next, dealId, 5).text).toBe(wording[4]);
+    const done = await next.retryOp(offered[0].id); expectOk(done);
     expect(q(next, dealId, 5).text).toBe('Typed while the folder was away'); expect(next.interruptedOps()).toEqual([]);
     expect((await restart(kv, dealId)).interruptedOps()).toEqual([]);
   });
@@ -211,10 +212,9 @@ describe('a save cut off by the PC stopping', () => {
     }
     disk2.local.write('ops.json', journalSeed(records));
     const next = await restart(disk2, dealId);
-    expect(next.interruptedOps().map((o) => [o.command, o.state])).toEqual([['EditQuestionField', 'interrupted']]); expect(q(next, dealId, 5).text).toBe('Question 5: please confirm item 5.');
-    const retried = await next.retryOp(next.interruptedOps()[0].id);
-    expect(retried, 'retry should return a result').toBeDefined();
-    expectOk(retried!);
+    expect(next.interruptedOps().map((o) => [o.command, o.state])).toEqual([['EditQuestionField', 'interrupted']]);
+    expect(q(next, dealId, 5).text).toBe(wording[4]);
+    expectOk(await next.retryOp(next.interruptedOps()[0].id));
     expect(q(next, dealId, 5).text).toBe('Typed as the power went');
   });
 

@@ -3,14 +3,13 @@ import { keepImportedLog } from '../../src/app/qaLog';
 import { CreateDeal } from '../../src/app/commands/deals';
 import { CreateQuestion, EditQuestionField, SetResponse } from '../../src/app/commands/questions';
 import { dealQuestions } from '../../src/app/state';
-import { resultValue } from '../../src/domain/result';
+import { resultValue, ok } from '../../src/domain/result';
 import { memRepo, disk } from '../adapters/memRepo';
 import { MemoryLocal } from '../adapters/local';
 import { csvCodec } from '../../src/adapters/spreadsheet';
 import { mockAi, mockDocuments, mockSession } from '../adapters/mocks';
 import { createHash } from 'node:crypto';
 import { suggestMapping } from '../../src/domain/importExport';
-import { ok } from '../../src/domain/result';
 import { readCsv, withSteps } from '../../src/domain/sheets';
 import type { QaLogFiles } from '../../src/ports';
 

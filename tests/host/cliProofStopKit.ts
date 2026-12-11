@@ -1,12 +1,12 @@
+import { noted } from '../../src/ports/errorNotes';
 // What the stop proofs share (#2009): a hold file per kind of model ask (tests/cli/proof/standInHold.ts), and the
 // program run as a process that a test can kill the way a person closes the terminal.
-import { spawn, type ChildProcess } from 'node:child_process';
-import { once } from 'node:events';
-import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { proofHostStart, startChild, stopLifecycleHost } from '../processChild';
+import { existsSync, readFileSync, rmSync, writeFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 import { expect } from 'vitest';
+import { typedNameOf, until } from '../cli/proof/program';
 import { processRunning } from '../../src/backend/processIdentity';
-import { until } from '../cli/proof/program';
 import { HOLD_KINDS } from '../cli/proof/standInHold';
 import { done, type Pc } from '../cli/proof/team';
 
@@ -39,19 +39,23 @@ export function holdsUnder(root: string) {
 export type Holds = ReturnType<typeof holdsUnder>;
 
 /** A command started as its own process; `exited` settles with its exit code and output. */
-export function startCli(pc: Pc, file: string, env: Record<string, string>, ...argv: string[]) {
-  const child: ChildProcess = spawn('node', [file, ...argv, '--format', 'json'],
-    { env: { ...process.env, PUNCHLIST_HOME: pc.home, ...env }, stdio: ['ignore', 'pipe', 'pipe'] });
+export function startCli(pc: Pick<Pc, 'home'>, file: string, env: Record<string, string>, ...argv: string[]) {
   let out = '';
-  child.stdout?.on('data', (chunk) => { out += chunk; });
-  child.stderr?.on('data', (chunk) => { out += chunk; });
-  const exited = once(child, 'exit').then(([code, signal]) => ({ code, signal, out }));
+  const child = startChild({
+    name: `the CLI command ${typedNameOf(argv) ?? argv[0]} to exit`,
+    file: process.execPath, args: [file, ...argv, '--format', 'json'],
+    options: { env: { ...process.env, PUNCHLIST_HOME: pc.home, ...env }, stdio: ['ignore', 'pipe', 'pipe'] },
+    onOutput: (_stream, chunk) => { out += chunk; },
+  });
+  const exited = child.result.then(({ code, signal }) => ({ code, signal, out }));
+  // The caller may be waiting for a model hold before it starts waiting for the process to exit.
+  void exited.catch((error) => noted(error, 'running a proof CLI command'));
   return { child, exited };
 }
 
-/** Close the command the way a person's closed terminal does: the process is gone at once. */
+/** Close the caller without following Windows taskkill parentage into the detached host. */
 export async function killCli(started: ReturnType<typeof startCli>) {
-  started.child.kill('SIGKILL');
+  await started.child.stop('hard-handle', 'the CLI proof command to be interrupted');
   await started.exited;
 }
 
@@ -89,7 +93,8 @@ export function liveHostPids(pc: Pc): number[] {
 }
 
 export async function killHost(pid: number): Promise<void> {
-  expect(processRunning(pid)).toBe(true);
-  process.kill(pid, 'SIGKILL');
-  await until('the journal-writing host to exit', async () => processRunning(pid), (alive) => !alive);
+  const name = 'the journal-writing host to exit';
+  const start = await proofHostStart(pid, name);
+  expect(start).not.toBeNull();
+  await stopLifecycleHost({ pid, start: start! }, name);
 }

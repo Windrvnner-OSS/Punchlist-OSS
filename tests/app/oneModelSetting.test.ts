@@ -15,10 +15,6 @@ const REMOVED_KEYS = [
   'azure.address', 'azure.clientId', 'azure.fast', 'azure.thorough',
   'bedrock.address', 'bedrock.fast', 'bedrock.standard', 'bedrock.thorough',
 ];
-const SHARED_KEYS = [
-  'models.fast', 'models.standard', 'models.thorough', 'models.address', 'models.api', 'signIn.clientId',
-];
-
 const valueAt = (c: Control, path: string): unknown => {
   const [group, key] = path.split('.');
   const entries = (c as unknown as Record<string, Record<string, unknown> | undefined>)[group];
@@ -65,8 +61,12 @@ describe('one model setting for every provider', () => {
     expect(valueAt(control, path)).toBeUndefined();
   });
 
-  it.each(SHARED_KEYS)('has the shared %s setting', (path) => {
-    expect(valueAt(control, path)).toBeDefined();
+  it('ships the shared API defaults, service label and usable numeric settings', () => {
+    expect(control.models).toMatchObject({ service: 'claude', address: '', api: 'responses' });
+    expect(control.signIn.clientId).toBe('');
+    expect(control.names.service.trim()).toBe('Intelligence');
+    expect(control.limits).toMatchObject({ aiRetries: 2, searchCalls: 15, deepOfferPercent: 20 });
+    expect(checkControl({ ...control, limits: { ...control.limits, aiRetries: 0, deepOfferPercent: 0 } })).toEqual([]);
   });
 
   it('ships the Claude names for the three tiers', () => {

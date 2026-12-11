@@ -1,12 +1,13 @@
-import { failedAs, failedWith, ok, type Result } from '../domain/result';
+import { fail, failedWith, ok, type Result } from '../domain/result';
 import type { LocalStore, LocalEdit } from '../ports/local';
 import type { Folder } from './logRepository';
 import { preferenceFiles } from './preferenceFiles';
 import { noted } from '../ports/errorNotes';
+import { diskFull } from './repositoryFailures';
 
 function saveRefusal(error: unknown) {
   if ((error as NodeJS.ErrnoException).code === 'ENOSPC') {
-    return failedAs('storageFull', 'The disk is full', error);
+    return fail(diskFull(error));
   }
   return failedWith('The local app data could not be saved', error);
 }

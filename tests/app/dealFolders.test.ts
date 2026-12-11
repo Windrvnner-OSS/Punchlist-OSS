@@ -1,3 +1,4 @@
+import { processDeadlines } from '../setup/processDeadlines';
 // @vitest-environment node
 import { expectOk } from '../expectOk';
 import { createCatalogSession } from '../../src/app/dispatchCatalog';
@@ -10,9 +11,8 @@ import {
 import { fail, ok } from '../../src/domain/result';
 import { PORTFOLIO_ASSETS } from '../fixtures/portfolioQuestions';
 import { pc } from './pcs';
-import { processTimeout } from '../deadlines';
 
-vi.setConfig({ testTimeout: processTimeout });
+vi.setConfig(processDeadlines('testTimeout'));
 
 const root = 'D:/Transactions/Project Lucérne/VDR/';
 const debt = { path: root + 'Financing', label: 'Financing', files: 163, size: '2.1 GB' };

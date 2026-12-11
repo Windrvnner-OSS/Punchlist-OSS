@@ -1,8 +1,9 @@
 // @vitest-environment node
-import { waitForStep } from '../deadlines';
+import { processDeadlines } from '../setup/processDeadlines';
 import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
+import { waitForStep } from '../deadlines';
 import { hostEventLog, reportFolderSwitch } from '../../src/host/hostLog';
 import { hostFolderRequests, hostPlace, type FolderReply } from '../../src/host/hostPlace';
 import { fail, ok, rejected, resultValue } from '../../src/domain/result';
@@ -208,6 +209,8 @@ test('a candidate removed before finalization is not recreated or selected', asy
   });
 }, processTimeout);
 
+vi.setConfig(processDeadlines('testTimeout'));
+export const keepDefaultDeadlines = true;
 test('a rejected change returns its cause after admission unwinds and releases the reservation', async () => {
   await withCatalogHost(async (host, { folder }) => {
     const requests = hostFolderRequests(host.active, async () => {

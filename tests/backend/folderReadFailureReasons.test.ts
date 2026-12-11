@@ -1,11 +1,8 @@
 // @vitest-environment node
-import { expect, it, vi } from 'vitest';
+import { expect, it } from 'vitest';
 import { AgentRun } from '../../src/backend/agentRun';
 import { FolderPass } from '../../src/backend/agentFolderPass';
 import { doc } from './folderReadKit';
-import { processTimeout } from '../deadlines';
-
-vi.setConfig({ testTimeout: processTimeout });
 
 it('Folder result keeps fitting not-read reasons', async () => {
   const docs = Array.from({ length: 400 }, (_, index) => ({ dealId: 'd1', rec: doc(`Permits/${index}.pdf`) }));

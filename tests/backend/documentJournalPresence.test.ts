@@ -8,6 +8,9 @@ import { installErrorNotes, type ErrorNote } from '../../src/ports/errorNotes';
 import { ask, setup } from './aiKit';
 import { tmp } from './docsKit';
 import { withEvidenceDocs } from './evidenceDocsKit';
+import { processDeadlines } from '../setup/processDeadlines';
+
+vi.setConfig(processDeadlines('testTimeout', 'hookTimeout'));
 
 const journalAt = (shared: ReturnType<typeof nodeFolder>, installId: string, now: string) =>
   documentJournal({ shared, local: nodeFolder(path.join(tmp(), 'local')), installId, clock: () => now });

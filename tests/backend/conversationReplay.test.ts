@@ -1,7 +1,6 @@
 // @vitest-environment node
 import { expect, it } from 'vitest';
-import { projectConversation } from '../../src/backend/conversationReplay';
-import type { ConversationVersion } from '../../src/backend/conversationReplay';
+import { projectConversation, type ConversationVersion } from '../../src/backend/conversationReplay';
 
 function version(id: string, digest: string, order: number, text: string): ConversationVersion {
   return { event: { id, digest }, order, message: { id: 'reply', role: 'ai', state: 'done', text, at: '2099' } };

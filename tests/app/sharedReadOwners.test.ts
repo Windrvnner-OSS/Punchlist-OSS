@@ -1,3 +1,4 @@
+import { processDeadlines } from '../setup/processDeadlines';
 // @vitest-environment node
 // #2009: a shared read belongs to the callers waiting on it. It ends when the last of them is stopped, and goes on
 // while another still waits; a caller's own stop always ends its own wait at once.
@@ -7,9 +8,8 @@ import { PreviewIssuesList } from '../../src/app/actions/issuesList';
 import { ok } from '../../src/domain/result';
 import { largeDeal, make } from './dealKit';
 import { hungModel, inRequest } from './stopStandIn';
-import { processTimeout } from '../deadlines';
 
-vi.setConfig({ testTimeout: processTimeout });
+vi.setConfig(processDeadlines('testTimeout'));
 
 const text = 'the pasted list';
 const points = [{ n: '1', title: 'Sponsor point', workstream: 'Legal', text: 'The sponsor asks for a bond.' }];

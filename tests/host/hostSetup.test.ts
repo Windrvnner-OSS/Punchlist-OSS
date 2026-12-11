@@ -1,3 +1,4 @@
+import { processDeadlines } from '../setup/processDeadlines';
 // @vitest-environment node
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -13,7 +14,7 @@ import { hostServices } from '../../src/host/runtime';
 import type { AiSignIn } from '../../src/ports';
 import { deferred } from './hostLifecycleHarness';
 
-vi.setConfig({ testTimeout: processTimeout, hookTimeout: processTimeout });
+vi.setConfig(processDeadlines('testTimeout', 'hookTimeout'));
 
 const cleanups: (() => void | Promise<void>)[] = [];
 afterEach(async () => {

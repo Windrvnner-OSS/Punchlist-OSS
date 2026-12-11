@@ -56,17 +56,26 @@ describe('signing in with a ChatGPT account', () => {
     expect(asked.searchParams.has('agent_name_hint')).toBe(false);
   });
 
+  const verificationFailed = /ID token was refused: verification failed/;
   it.each([
-    ['a registration whose callback carries no issued client id', () => ({}), {}],
-    ['a token reply without the plan permission', undefined, { scope: 'openid profile email offline_access' }],
-    ['an ID token for another audience', undefined, { audience: 'someone-else' }],
-    ['an ID token from another issuer', undefined, { issuer: 'https://other.example.test' }],
-    ['an ID token signed with another key', undefined, { key: wrongKey }],
-    ['an expired ID token', undefined, { exp: 1 }],
-  ])('saves nothing for %s', async (_name, callback, over) => {
-    const { writes, run } = setup(over);
-    await expect(run(callback)).rejects.toThrow();
-    expect(writes.every((w) => !w.refreshToken)).toBe(true);
+    ['missing client', () => ({}), {}, /did not name this app's client/, undefined],
+    ['missing plan permission', undefined,
+      { scope: 'openid profile email offline_access' }, /did not allow/, undefined],
+    ['wrong audience', undefined, { audience: 'someone-else' }, verificationFailed, { claim: 'aud' }],
+    ['wrong issuer', undefined, { issuer: 'https://other.example.test' }, verificationFailed, { claim: 'iss' }],
+    ['wrong signature', undefined, { key: wrongKey }, verificationFailed,
+      { code: 'ERR_JWS_SIGNATURE_VERIFICATION_FAILED' }],
+    ['expired ID token', undefined, { exp: 1 }, verificationFailed, { code: 'ERR_JWT_EXPIRED', claim: 'exp' }],
+  ] as const)('saves no credentials for %s', async (_name, callback, over, reason, cause) => {
+    const { seen, store, writes, run } = setup(over);
+    await expect(run(callback)).rejects.toMatchObject({
+      message: expect.stringMatching(reason),
+      ...(cause ? { cause } : {}),
+    });
+    const hostId = seen.url!.searchParams.get('ext_agent_host_id');
+    expect(hostId).toMatch(/^urn:uuid:[0-9a-f-]{36}$/);
+    expect(writes).toEqual([{ hostId }]);
+    expect(store.read()).toEqual({ hostId });
   });
 
   it('refuses a malformed ID token without echoing any of it', async () => {
@@ -76,23 +85,32 @@ describe('signing in with a ChatGPT account', () => {
   });
 
   it('rejects a callback that names a different client than the one saved', async () => {
-    const { run } = setup({}, { hostId: 'urn:uuid:11111111-1111-4111-8111-111111111111', clientId: ISSUED });
-    await expect(run(() => ({ client_id: 'oaiapp_other' }))).rejects.toThrow();
+    const saved = { hostId: 'urn:uuid:11111111-1111-4111-8111-111111111111', clientId: ISSUED };
+    const { run, store, writes } = setup({}, saved);
+    await expect(run(() => ({ client_id: 'oaiapp_other' }))).rejects.toThrow("did not name this app's client");
+    expect(writes).toEqual([]);
+    expect(store.read()).toEqual(saved);
   });
 
   it('rejects a nonce the ID token does not repeat', async () => {
     const s = standIn();
     s.tokenReplies.push(() => ({ body: tokenReply({ nonce: 'not-the-one' }) }));
-    const { store } = memoryStore();
+    const { store, writes } = memoryStore();
     const seen: { url?: URL } = {};
     await expect(chatgptSignIn({ store, fetch: s.fetch, issuer: ISSUER, port: 0 },
-      { signal: AbortSignal.timeout(5000), openBrowser: browserThat(seen) })).rejects.toThrow();
+      { signal: AbortSignal.timeout(5000), openBrowser: browserThat(seen) }))
+      .rejects.toThrow('ID token was refused: another nonce');
+    expect(writes).toEqual([{ hostId: seen.url!.searchParams.get('ext_agent_host_id') }]);
   });
 
   it('fails the sign-in when it cannot be saved, instead of using it unsaved', async () => {
-    const { store, run } = setup();
+    const { seen, store, writes, run } = setup();
     const original = store.write;
-    store.write = (session) => { if (session.refreshToken) throw new Error('disk full'); original(session); };
-    await expect(run()).rejects.toThrow();
+    store.write = (session) => {
+      if (session.refreshToken) throw new Error('disk full');
+      original(session);
+    };
+    await expect(run()).rejects.toThrow('disk full');
+    expect(writes).toEqual([{ hostId: seen.url!.searchParams.get('ext_agent_host_id') }]);
   });
 });

@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { itemId } from '../../src/domain/checklist';
+import { portfolioQuestions } from '../fixtures/portfolioQuestions';
 import { Combined, type Line, type RecChange } from '../../src/backend/changeLog';
 
 // Item wording, sources and section are bookkeeping. Turning an item off or marking it changes its content.
@@ -33,28 +34,37 @@ describe('versions of the firm’s list', () => {
   // a list is a record of its own: only its items say anything; the name as typed, the file, its date, and who
   // brought it in and when are bookkeeping
   const L = 'l_0123456789abcdef01234567';
-  const list = (by: string, s: number, more: object = {}) => ({ id: L, layer: 'sector', name: 'Storage', items: [{ text: 'Insurance is in place' }], by, at: at(s), file: 'Storage.xlsx', fileDate: '', ...more });
-  it('the same items brought in on two PCs are one version, whoever brought them in, when, from which file and however the name is typed', () => {
-    const c = new Combined();
-    c.add(line('A', 1, 1, [{ kind: 'firmList', id: L, ver: 'A.1', base: [], data: list('adoe', 1) }]));
-    c.add(line('B', 1, 2, [{ kind: 'firmList', id: L, ver: 'B.1', base: [], data: list('sroe', 2, { file: 'Storage (1).xlsx', fileDate: '2026-11-01', name: 'storage' }) }]));
-    expect(c.state('firmList', L).heads.length).toBe(1);
+  const items = portfolioQuestions().map((text) => ({ text }));
+  const list = (pc: string, time: number, orderedItems: typeof items, file: string) => ({
+    id: L, layer: 'sector', name: pc === 'A' ? 'Storage' : 'storage',
+    items: orderedItems, by: pc, at: at(time), file, fileDate: '',
   });
-  it('different items, or the same items in another order, are two versions', () => {
-    const c = new Combined();
-    c.add(
-      line('A', 1, 1, [
-        {
-          kind: 'firmList',
-          id: L,
-          ver: 'A.1',
-          base: [],
-          data: list('adoe', 1, { items: [{ text: 'a' }, { text: 'b' }] }),
-        },
-      ]),
-    );
-    c.add(line('B', 1, 2, [{ kind: 'firmList', id: L, ver: 'B.1', base: [], data: list('sroe', 2, { items: [{ text: 'b' }, { text: 'a' }] }) }]));
-    expect(c.state('firmList', L).heads.length).toBe(2);
+  const first = list('A', 1, items, 'Storage.xlsx');
+  const replaceTail = [...items.slice(0, -1), { text: 'Confirm the fire remediation escrow is funded.' }];
+  const middle = 1200;
+  const last = items.length - 1;
+  const reordered = [...items];
+  [reordered[middle], reordered[last]] = [items[last], items[middle]];
+
+  it.each([
+    ['identical list with different metadata', items, false],
+    ['tail replacement', replaceTail, true],
+    ['middle and tail reordered', reordered, true],
+  ] as const)('preserves exact deal-scale list heads for %s across two PCs', (_label, ordered, conflicts) => {
+    const second = list('B', 2, ordered, 'Revised storage.xlsx');
+    const events = [
+      line('A', 1, 1, [{ kind: 'firmList', id: L, ver: 'A.1', base: [], data: first }]),
+      line('B', 1, 2, [{ kind: 'firmList', id: L, ver: 'B.1', base: [], data: second }]),
+    ];
+    const expected = [
+      { ver: 'A.1', data: first },
+      ...(conflicts ? [{ ver: 'B.1', data: second }] : []),
+    ];
+    for (const journal of orders(events)) {
+      const replica = new Combined();
+      for (const event of journal) replica.add(event);
+      expect(replica.state('firmList', L).heads.map(({ ver, data }) => ({ ver, data }))).toEqual(expected);
+    }
   });
 });
 

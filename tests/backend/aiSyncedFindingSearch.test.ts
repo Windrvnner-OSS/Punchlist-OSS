@@ -1,11 +1,8 @@
 // @vitest-environment node
-import { expect, it, vi } from 'vitest';
+import { expect, it } from 'vitest';
 import { ELSEWHERE } from '../adapters/memRepo';
-import { processTimeout } from '../deadlines';
 import { scaleMemoInput } from '../fixtures/memoScale';
 import { ask, deal, FA, searchFor, setup, val, type Call } from './aiKit';
-
-vi.setConfig({ testTimeout: processTimeout });
 
 it('searches synced cited prose and preserves an unrecognized paragraph among 501 findings', async () => {
   const turn = (_call: Call, n: number) => n === 1

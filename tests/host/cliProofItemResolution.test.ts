@@ -1,10 +1,11 @@
 // @vitest-environment node
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import path from 'node:path';
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
+import { processDeadlines } from '../setup/processDeadlines';
 import { buildProofProgram, profile, stopHostsUnder, until } from '../cli/proof/program';
 import { allPages, approved, done, startTeam, writeDataRoom, type Pc } from '../cli/proof/team';
-import { processTimeout } from './hostLifecycleHarness';
+import { processTimeout } from '../deadlines';
 
 const deal = ['--deal', '1'];
 const itemCount = 2400;
@@ -111,7 +112,7 @@ async function closeFindingFromAnswer(pc: Pc) {
 }
 
 test('the built CLI checks the whole deal and settles linked gaps with sources and Undo', async () => {
-  const program = await buildProofProgram(undefined, 200, 100);
+  const program = await buildProofProgram(undefined, { proofPageSize: 200, proofCheckBatch: 100 });
   mkdirSync('out', { recursive: true });
   const root = mkdtempSync(path.resolve('out/cli-proof-resolution-'));
   try {
@@ -127,4 +128,7 @@ test('the built CLI checks the whole deal and settles linked gaps with sources a
     rmSync(root, { recursive: true, force: true });
   }
 // A Linux run takes about 90 s (2,400 items checked, 120 answers); the deadline leaves room for slower disks.
-}, processTimeout * 12);
+}, processTimeout * 6);
+
+vi.setConfig(processDeadlines('testTimeout', 'hookTimeout'));
+export const keepDefaultDeadlines = true;

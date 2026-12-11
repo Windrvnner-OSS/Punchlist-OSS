@@ -51,7 +51,7 @@ export type Reusable = AlikeQuestion & Required<Pick<Question, 'n' | 'text' | 'r
 export async function reusableQuestions(
   repo: Repository, dealId: string, questionId: string,
 ): Promise<Reusable[]> {
-  const rows = resultValue(await repo.list('question', dealId));
+  const rows = resultValue(await (repo.draftAnswerCandidates?.(dealId) ?? repo.list('question', dealId)));
   const questions = rows.map((row) => row.envelope.data as AlikeQuestion);
   return questions.filter((q): q is Reusable =>
     q.id !== questionId && !!q.text?.trim() && !!plainCited(q.response).trim() && typeof q.n === 'number'

@@ -1,11 +1,8 @@
 // @vitest-environment node
-import { expect, it, vi } from 'vitest';
+import { expect, it } from 'vitest';
 import { installErrorNotes, type ErrorNote } from '../../src/ports/errorNotes';
 import { read as readReport } from '../../src/backend/reportRead';
-import { processTimeout } from '../deadlines';
 import { kit, reportId, room } from './reportsFixtures';
-
-vi.setConfig({ testTimeout: processTimeout });
 
 it('A report issue with a heading instead of a title stays reachable', async () => {
   const docs = room();

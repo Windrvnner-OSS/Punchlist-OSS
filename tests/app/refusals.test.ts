@@ -410,7 +410,6 @@ describe('the refusals of the actions', () => {
       expect(failure?.message.length).toBeGreaterThan(0);
       if (!row.expected.reason) expect(failure).not.toHaveProperty('reason');
     },
-    60_000,
   );
 
   it('has a row for every action', () => {
@@ -434,10 +433,10 @@ describe('the refusals of the actions', () => {
       ...state, ops: { ...state.ops, [op.id]: op }, signin: { out: true, sso: true, apiKey: false },
     });
     expect(refusal((await made.store.retryOp(op.id)) as any)).toMatchObject({ kind: 'rejected', reason: 'signedOut' });
-  }, 60_000);
+  });
 
   it('is built on a deal of 2,000 questions', async () => {
     const { made, dealId } = await sharedDeal();
     expect(dealQuestions(made.store.get(), dealId).length).toBeGreaterThanOrEqual(QUESTIONS);
-  }, 60_000);
+  });
 });

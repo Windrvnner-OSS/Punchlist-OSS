@@ -1,17 +1,22 @@
-import { execFile, fork, type ChildProcess } from 'node:child_process';
 import { once } from 'node:events';
 import { cp, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { request } from 'node:http';
 import { createServer } from 'node:https';
 import type { AddressInfo } from 'node:net';
 import path from 'node:path';
-import { promisify } from 'node:util';
+import { noted } from '../../src/ports/errorNotes';
+import { runChild, type startChild } from '../processChild';
+import { startChildAwaitingMessage } from '../childMessage';
+import { runProviderChild } from './providerProcess';
 import { projectConversation } from '../../src/backend/conversationReplay';
 import { conversationRows, readConversation } from '../../src/backend/conversationSave';
 import { parsePublishedName, readSealedSave } from '../../src/backend/sealedSave';
 import { replaceFixtureSource } from '../host/fixtureSource';
 
-const execute = promisify(execFile);
+async function execute(name: string, file: string, args: string[], cwd?: string) {
+  const { code, signal, stdout, stderr } = await runChild({ name, file, args, options: { cwd } });
+  if (code !== 0) throw new Error(`${name} exited with ${code ?? signal}: ${stdout}${stderr}`);
+}
 type Api = 'responses' | 'chat';
 interface FixtureSettings {
   processWait?: number;
@@ -24,7 +29,7 @@ type Provider = 'north' | 'openai' | 'azure' | 'gateway';
 async function localHttps(root: string, target: URL) {
   const cert = path.join(root, 'cert.pem');
   const key = path.join(root, 'key.pem');
-  await execute('openssl', [
+  await execute('creating the provider proof TLS certificate', 'openssl', [
     'req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '1', '-subj', '/CN=127.0.0.1',
     '-addext', 'subjectAltName=IP:127.0.0.1', '-keyout', key, '-out', cert,
   ]);
@@ -88,32 +93,15 @@ async function build(root: string, provider: Provider, address: string, api: Api
   const sso = 'Object.assign(SPEC.signIn.sso, { value: false });';
   const configured = [...modelLines, ...timingLines, ...retryLines, ...tools, sso, anchor].join('\n');
   await writeFile(control, replaceFixtureSource(code, anchor, configured));
-  await execute(process.execPath, ['--input-type=module', '-e', buildWithoutModels], { cwd: root });
+  const args = ['--input-type=module', '-e', buildWithoutModels];
+  await execute('building the provider proof CLI', process.execPath, args, root);
 }
 
 function run(root: string, env: NodeJS.ProcessEnv, args: string[], input = '', signal?: AbortSignal) {
-  const child = execFile(process.execPath, [path.join(root, 'dist-cli/punchlist.mjs'), ...args], {
-    env, timeout: 45_000, signal, killSignal: signal ? 'SIGINT' : 'SIGTERM',
-  });
-  child.stdin?.end(input);
-  return new Promise<{ code: number; stdout: string; stderr: string }>((resolve, reject) => {
-    child.on('error', reject);
-    let stdout = '';
-    let stderr = '';
-    child.stdout?.on('data', (chunk) => { stdout += chunk; });
-    child.stderr?.on('data', (chunk) => { stderr += chunk; });
-    child.once('close', (code) => resolve({ code: code ?? 1, stdout, stderr }));
-  });
-}
-
-async function stop(host: ChildProcess) {
-  if (host.exitCode !== null || host.signalCode !== null) return;
-  const exited = once(host, 'exit');
-  if (host.connected) host.send('shutdown', (error) => {
-    if (error && host.exitCode === null) host.kill();
-  });
-  else host.kill();
-  await exited;
+  return runProviderChild({
+    name: 'the provider CLI command to exit',
+    file: process.execPath, args: [path.join(root, 'dist-cli/punchlist.mjs'), ...args], options: { env },
+  }, input, signal);
 }
 
 export async function providerHarness(
@@ -124,10 +112,13 @@ export async function providerHarness(
   await mkdir('out', { recursive: true });
   const root = await mkdtemp(path.resolve('out/provider-'));
   let tls: Awaited<ReturnType<typeof localHttps>> | undefined;
-  let host: ChildProcess | undefined;
+  let host: ReturnType<typeof startChild> | undefined;
   const close = async () => {
-    if (host) await stop(host);
-    await tls?.close();
+    try {
+      await host?.stop('provider-host', 'the provider host to drain');
+    } finally {
+      await tls?.close();
+    }
     await rm(root, { recursive: true, force: true });
   };
   try {
@@ -143,14 +134,13 @@ export async function providerHarness(
       PUNCHLIST_HOME: home, NODE_EXTRA_CA_CERTS: tls.cert,
     };
     // All inputs are already PDFs, so the lazy converter is never called.
-    host = fork(path.join(root, 'dist-cli/host.mjs'), [home, 'soffice', 'setup'], {
-      env, execArgv: [], stdio: ['ignore', 'ignore', 'inherit', 'ipc'],
-    });
-    const [hello] = await Promise.race([
-      once(host, 'message'),
-      once(host, 'exit').then(() => { throw new Error('Host exited during startup'); }),
-    ]);
-    if (hello.kind !== 'hello') throw new Error(JSON.stringify(hello));
+    const launch = startChildAwaitingMessage({
+      name: 'the provider proof host', kind: 'fork', file: path.join(root, 'dist-cli/host.mjs'),
+      args: [home, 'soffice', 'setup'], options: { env, execArgv: [], stdio: ['ignore', 'ignore', 'inherit', 'ipc'] },
+    }, 'Host exited during startup');
+    host = launch.child;
+    const hello = await launch.message;
+    if ((hello as { kind?: string })?.kind !== 'hello') throw new Error(JSON.stringify(hello));
     const invoke = (args: string[], input?: string, signal?: AbortSignal) =>
       run(root, env, [...args, '--format', 'json'], input, signal);
     const ok = async (args: string[], input?: string) => {
@@ -174,7 +164,11 @@ export async function providerHarness(
     };
     return { root, setup, close, ok, invoke, saved };
   } catch (error) {
-    await close();
+    try {
+      await close();
+    } catch (cleanup) {
+      noted(cleanup, 'cleaning up the provider fixture after setup failed');
+    }
     throw error;
   }
 }

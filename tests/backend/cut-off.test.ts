@@ -11,12 +11,12 @@ import { describe, it, expect, vi } from 'vitest';
 import { setup, doc, deal, itemsIn, OK, Mem, val, type Call, nth } from './reviewKit';
 import { quotedPage } from './citedReplyKit';
 import { cutOff, tooLong, TOO_LONG_REPLY, CUT_BEFORE_IT, UNREACHED, UNUSABLE_ON_IT } from '../../src/backend/limits';
-import { processTimeout } from '../deadlines';
+import { processDeadlines } from '../setup/processDeadlines';
 import {
   capped, FA, TS, flagAll, isCheck, items, listOf, type Mode, okReply, room, searchForMargin,
 } from './cutOffKit';
 
-vi.setConfig({ testTimeout: processTimeout });
+vi.setConfig(processDeadlines('testTimeout'));
 
 it.each([
   [UNREACHED, `${SERVICE} could not be reached`],
@@ -353,7 +353,7 @@ describe('faults found in the first build', () => {
     const s = setup(
       (c: Call) =>
         isDraft(c.prompt)
-          ? `{"status": "found", "text": "${passage} [^1]", `
+          ? `{"status": "found", "text": [[{"sentence": "${passage}", "cites": [1]}]], `
             + `"sources": ${JSON.stringify([quotedPage(nth(c, 1), 3, passage)])}, "reused": []}`
           : {},
       room(),
@@ -418,16 +418,41 @@ describe('faults found in the first build', () => {
   });
 
   it('an answer whose likeliest document is too long on its own is given from the others', async () => {
+    const sideLetter = doc(3, 'Facility side letter.pdf', { words: ['facility', 'agreement', 'margin', 'lender'] });
     const s = setup(
-      searchForMargin((c) => ({ text: 'The margin is as stated. [^1]', sources: [{ doc: nth(c, 2), page: 1 }] })),
-      { d1: [FA, TS, doc(3, 'Facility side letter.pdf', { words: ['facility', 'agreement', 'margin', 'lender'] })] },
+      searchForMargin((call) => ({
+        text: 'The margin is as stated. [^1]',
+        sources: [quotedPage(nth(call, call.prompt.startsWith('Documents:') ? 1 : 2), 1, 'Margin')],
+      })),
+      { d1: [FA, TS, sideLetter] },
     );
-    await deal(s.repo); const orig = s.svc.complete.bind(s.svc); let first = ''; let refused = 0;      // whichever document is ranked first is the long one
-    s.svc.complete = async (input) => { if (input.prompt.startsWith('Documents:')) { first ||= input.files![0]; if (input.files!.includes(first)) { refused++; throw tooLong('too long', 400); } } return orig(input); };
-    const a = val(await s.ai.answer({ dealId: 'd1', message: 'What margin applies under the credit agreement and the term sheet?', history: [], model: 'standard' })) as { text: string; sources: { doc: string }[] };
-    expect(refused).toBe(3);                                                                       // three documents, two, then the long one alone
-    expect(a.text).toContain('as stated'); expect(a.sources.length).toBe(1);
-    expect(s.calls.filter((c) => c.prompt.startsWith('Documents:')).at(-1)!.files.length).toBe(2);   // the two that fit, sent together once the long one was found
+    await deal(s.repo);
+    const complete = s.svc.complete.bind(s.svc);
+    const fitted: number[] = [];
+    let first = '';
+    let refused = 0;
+    s.svc.complete = async (input) => {
+      if (input.prompt.startsWith('Documents:')) {
+        const files = input.files!;
+        first ||= files[0];
+        if (files.includes(first)) {
+          refused++;
+          throw tooLong('Page exceeds the model limit', 400);
+        }
+        fitted.push(files.length);
+      }
+      return complete(input);
+    };
+    const answer = val(await s.ai.answer({
+      dealId: 'd1', message: 'What margin applies under the credit agreement and the term sheet?',
+      history: [], model: 'standard',
+    }));
+    expect(refused).toBe(3);
+    expect(fitted).toEqual([1, 1]);
+    expect(answer.text).toContain('as stated');
+    expect(answer.sources).toHaveLength(1);
+    const report = s.calls.find((call) => call.prompt.includes('You searched documents for “margin”'))?.prompt;
+    expect(report).toContain('Page exceeds the model limit');
   });
 
   it('a kept chat conversation refused as too long carries on in a new one, compacted, and answers', async () => {

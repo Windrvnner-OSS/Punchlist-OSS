@@ -1,5 +1,6 @@
 // @vitest-environment node
 import { expect, it, vi } from 'vitest';
+import { processDeadlines } from '../setup/processDeadlines';
 import * as dispatch from '../../src/backend/checklistDispatch';
 import { dispatchChecklistRows } from '../../src/backend/checklistDispatch';
 import {
@@ -21,6 +22,8 @@ import { Mem, memRepo } from '../adapters/memRepo';
 import { pc, val } from './docsKit';
 import { roomAtScale } from './presenceRoom';
 import { checkLines, deal, itemsIn, seedCheckBaseline } from './reviewKit';
+
+vi.setConfig(processDeadlines('hookTimeout'));
 
 const cutoff = vi.hoisted(() => ({ stuckParts: 3 }));
 vi.mock('../../src/control', async (original) => {

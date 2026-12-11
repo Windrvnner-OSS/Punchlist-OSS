@@ -1,3 +1,4 @@
+import { processDeadlines } from '../setup/processDeadlines';
 // @vitest-environment node
 import { expect, test, vi } from 'vitest';
 import { gate } from '../fixtures/gate';
@@ -10,9 +11,9 @@ import { startUnattended } from '../../src/app/unattended';
 import type { Operation, Question } from '../../src/domain/model';
 import { fail, ok, resultValue } from '../../src/domain/result';
 import { copyRecoveryDisk, operationWrite, recoveryApp, recoveryDeal } from './recoveryKit';
-import { processTimeout, waitForStep } from '../deadlines';
+import { waitForStep } from '../deadlines';
 
-vi.setConfig({ testTimeout: processTimeout });
+vi.setConfig(processDeadlines('testTimeout'));
 
 async function prunedRequest() {
   const app = recoveryApp();

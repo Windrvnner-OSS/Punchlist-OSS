@@ -1,6 +1,7 @@
 // @vitest-environment node
 // An advisor report read that does not finish keeps its issues and is read again (#1212, docs/decisions.md, Findings).
 import { describe, it, expect, vi } from 'vitest';
+import { deferred } from '../fixtures/deferred';
 import { control } from '../../src/control';
 import { sweep, stateOf, type Issue, type Known } from '../../src/backend/reports';
 import { knownFindings, raiseFinding, citeFinding } from '../../src/backend/reportsKit';
@@ -20,7 +21,9 @@ describe('an advisor report read that does not finish (#1212)', () => {
   const cutWith = (issues: unknown[], rest: Record<string, unknown> = {}) =>
     Object.assign(new Error('cut'), { code: 'cutoff', partial: { advisor: 'the advisor', issues, ...rest } });
   const row = (title: string, text = title) => ({
-    title, workstream: 'Technical', body: [text], sources: [{ doc: doc(), page: 3, quote: text }],
+    title, workstream: 'Technical',
+    body: [[{ sentence: text, cites: [1] }]],
+    sources: [{ doc: doc(), page: 3, quote: text }],
   });
   /** the reply once the model is asked: `first` the first time, then `then` for each later read */
   const replies = (first: () => unknown, then: (prompt: string) => unknown) => {
@@ -119,7 +122,7 @@ describe('an advisor report read that does not finish (#1212)', () => {
     await sweep(k);
     await sweep(k);
     const bodies = [...findings.values()].map((f) => f.issue?.body[0]);
-    expect(bodies.sort()).toEqual([1, 2, 3, 4, 5, 6, 7].map(wording));
+    expect(bodies.sort()).toEqual([1, 2, 3, 4, 5, 6, 7].map((id) => `${wording(id)} [^1]`));
   });
 
   it('two issues with one title in one reply, in different case and spacing, are two findings', async () => {
@@ -127,7 +130,7 @@ describe('an advisor report read that does not finish (#1212)', () => {
     const answer = ({ kind }: Asked) => (kind === 'report' ? { advisor: 'a', issues } : undefined);
     const { k, findings } = kit(docs(), { answer });
     await sweep(k);
-    expect([...findings.values()].map((f) => f.issue?.body[0]).sort()).toEqual(['one', 'two']);
+    expect([...findings.values()].map((f) => f.issue?.body[0]).sort()).toEqual(['one [^1]', 'two [^1]']);
   });
 
   it('a known issue the model gives again as a new row becomes a second finding, never a lost one', async () => {
@@ -253,37 +256,61 @@ describe('an advisor report read that does not finish (#1212)', () => {
   });
   it('a renewal still landing when a read ends cannot hold or clear the claim of the next read', async () => {
     vi.useFakeTimers();
+    const first = deferred<unknown>();
+    const second = deferred<unknown>();
+    const firstRead = deferred<void>();
+    const secondRead = deferred<void>();
+    const renewal = deferred<void>();
+    const finishRenewal = deferred<void>();
+    let asked = 0;
+    const answer = ({ kind }: Asked) => {
+      if (kind !== 'report') return undefined;
+      asked++;
+      const entering = asked === 1 ? firstRead : secondRead;
+      entering.resolve();
+      return (asked === 1 ? first : second).promise;
+    };
+    const { k } = kit(docs(), { answer });
+    const holding = new Set<string>();
+    const claims: string[][] = [];
+    const releases: string[][] = [];
+    const key = `reports:read:${doc()}`;
+    k.claim = async (keys) => {
+      claims.push([...keys]);
+      if (claims.filter((names) => names.includes(key)).length === 2 && keys.includes(key)) {
+        renewal.resolve();
+        await finishRenewal.promise;
+      }
+      for (const name of keys) holding.add(name);
+      return keys;
+    };
+    k.release = async (keys) => {
+      releases.push([...keys]);
+      for (const name of keys) holding.delete(name);
+    };
+    const swept = sweep(k);
+    const next = swept.then(() => sweep(k));
+    const completed = Promise.allSettled([swept, next]);
     try {
-      let unfinished!: (reason: unknown) => void;
-      const first = new Promise((_resolve, reject) => {
-        unfinished = reject;
-      });
-      let asked = 0;
-      const answer = ({ kind }: Asked) => (kind === 'report' ? (asked++ ? new Promise(() => {}) : first) : undefined);
-      const { k } = kit(docs(), { answer });
-      const holding = new Set<string>();
-      let renewing = false;
-      k.claim = async (keys) => {
-        // a renewal is slow to land, as a write to a shared folder can be
-        if (renewing) await new Promise((resolve) => setTimeout(resolve, 1000));
-        for (const key of keys) holding.add(key);
-        return keys;
-      };
-      k.release = async (keys) => {
-        for (const key of keys) holding.delete(key);
-      };
-      const swept = sweep(k);
-      await vi.advanceTimersByTimeAsync(0);
-      renewing = true;
+      await firstRead.promise;
       await vi.advanceTimersByTimeAsync(control.timings.describeRenew);
-      renewing = false;
-      unfinished(cutWith([]));
-      // the sweep asks again, and the next read of the report begins
-      const next = swept.then(() => sweep(k));
-      await vi.advanceTimersByTimeAsync(2000);
-      expect([...holding]).toEqual([`reports:read:${doc()}`]);
-      void next;
+      await renewal.promise;
+      first.reject(cutWith([]));
+      expect([...holding]).toContain(key);
+      finishRenewal.resolve();
+      await secondRead.promise;
+      expect(claims.filter((names) => names.includes(key))).toEqual([[key], [key], [key]]);
+      expect(releases.filter((names) => names.includes(key))).toEqual([[key]]);
+      expect(holding.has(key)).toBe(true);
+      second.resolve({ advisor: 'a', issues: [] });
+      expect(await next).toEqual({ read: 1, raised: 0 });
+      expect(releases.filter((names) => names.includes(key))).toEqual([[key], [key]]);
+      expect(holding.size).toBe(0);
     } finally {
+      first.resolve({ advisor: 'a', issues: [] });
+      finishRenewal.resolve();
+      second.resolve({ advisor: 'a', issues: [] });
+      await completed;
       vi.useRealTimers();
     }
   });

@@ -1,5 +1,6 @@
 // @vitest-environment node
 import { expect, it, vi } from 'vitest';
+import { processDeadlines } from '../setup/processDeadlines';
 import * as dispatch from '../../src/backend/checklistDispatch';
 import { confirmPrepared, keyOf, prepareSources } from '../../src/backend/presentSources';
 import { excludedSources, type SourceLossLedger } from '../../src/backend/checklistLosses';
@@ -9,6 +10,8 @@ import { Mem, memRepo } from '../adapters/memRepo';
 import { pc, val } from './docsKit';
 import { roomAtScale } from './presenceRoom';
 import { checkLines, deal, doc, isFixAsk, itemsIn, seedCheckBaseline } from './reviewKit';
+
+vi.setConfig(processDeadlines('hookTimeout'));
 
 it('keeps the evidence snapshot through JSON repair', async () => {
   const { root, records } = roomAtScale(['Amendment.pdf', 'Agreement.pdf'], 2);

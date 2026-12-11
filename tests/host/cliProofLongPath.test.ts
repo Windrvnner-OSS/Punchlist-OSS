@@ -1,10 +1,10 @@
 // @vitest-environment node
 // The proof for very long deal-folder paths: a document nested past what Windows' older programs open (260
 // characters for the whole path) is added, indexed, read, searched, cited and converted like any other.
+import { processDeadlines } from '../setup/processDeadlines';
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { afterAll, beforeAll, expect, test } from 'vitest';
-import { waitedTestTimeout } from '../deadlines';
+import { afterAll, beforeAll, expect, test, vi } from 'vitest';
 import { hasHostOffice } from './hostWorkData';
 import { buildProofProgram, profile, stopHostsUnder, until } from '../cli/proof/program';
 import { done, startTeam, type Pc } from '../cli/proof/team';
@@ -16,18 +16,19 @@ const office = test.skipIf(!hasHostOffice);
 let program: { dir: string; file: string };
 let root: string;
 let pc: Pc;
+const workbookName = 'Diligence request tracker with every open item for the lender group.xlsx';
 const docsOf = async () => done(await pc.json('docs', '--deal', '1')).items as
   { doc: string; docId: string; pages: number }[];
 beforeAll(async () => {
   program = await buildProofProgram();
   mkdirSync('out', { recursive: true });
   root = mkdtempSync(path.resolve('out/cli-proof-long-'));
-}, processTimeout * 3);
+}, processTimeout);
 afterAll(async () => {
   await stopHostsUnder(root);
   rmSync(program.dir, { recursive: true, force: true });
   rmSync(root, { recursive: true, force: true });
-}, waitedTestTimeout);
+}, processTimeout);
 
 /** Windows opens a path past 260 characters only in its extended form; this is how the fixture itself is written. */
 const extended = (file: string) => (process.platform === 'win32' ? `\\\\?\\${path.resolve(file)}` : file);
@@ -59,20 +60,26 @@ test('a document under a path past 260 characters is read and cited', async () =
   const cited = done(await pc.json('read', 'pages', '--doc', long.doc, '--doc-id', long.docId, '--loc', 'p. 2',
     '--deal', '1'));
   expect(cited).toMatchObject({ kind: 'pdf', page: 2, pages: 2 });
-}, processTimeout * 4);
+}, processTimeout);
 
-office('a workbook in a linked folder under a long path is converted and read by sheet', async () => {
+office('a workbook in a linked folder under a long path is indexed', async () => {
   const vdr = path.join(root, 'vdr-xlsx');
   const deep = deepFolder(vdr);
   mkdirSync(extended(deep), { recursive: true });
   const { file: source } = await qaWorkbook(root, 5);
-  const name = 'Diligence request tracker with every open item for the lender group.xlsx';
-  copyFileSync(source, extended(path.join(deep, name)));
+
+  copyFileSync(source, extended(path.join(deep, workbookName)));
   done(await pc.json('add', 'folders', '--folders', JSON.stringify([{ path: vdr, label: 'Tracker room' }]),
     '--deal', '1'));
-  const tracker = await until('the workbook to be indexed', docsOf, (rows) => rows.some((d) => d.doc === name));
-  const attached = tracker.find((d) => d.doc === name)!;
+  await until('the workbook to be indexed', docsOf, (rows) => rows.some((doc) => doc.doc === workbookName));
+}, processTimeout);
+
+office('the workbook under a long path is converted and read by sheet', async () => {
+  const attached = (await docsOf()).find((doc) => doc.doc === workbookName)!;
   const sheet = done(await pc.json('read', 'sheets', '--doc', attached.doc, '--doc-id', attached.docId, '--sheet',
     'Q&A', '--rows', '{"first":1,"last":3}', '--columns', '{"first":1,"last":3}', '--deal', '1'));
   expect(sheet).toMatchObject({ sheet: 'Q&A', rowCount: 6, columnCount: 3 });
-}, processTimeout * 4);
+}, processTimeout);
+
+vi.setConfig(processDeadlines('testTimeout', 'hookTimeout'));
+export const keepDefaultDeadlines = true;

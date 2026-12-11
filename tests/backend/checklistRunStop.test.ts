@@ -123,7 +123,7 @@ it.each(['wide', 'narrow', 'candidate', 'candidate-first', 'parallel', 'part'] a
       });
     }
     expect.soft(checkLines(s.shared).filter((line) => line.round === round && line.item)).toHaveLength(2000);
-  }, 30_000,
+  },
 );
 
 it('stops on a real connector refusal during JSON repair without retrying another tier', async () => {

@@ -1,3 +1,4 @@
+import { processDeadlines } from '../setup/processDeadlines';
 // @vitest-environment node
 import { chained } from '../../src/domain/errors';
 import { readFileSync } from 'node:fs';
@@ -15,9 +16,8 @@ import { northStandIn } from '../backend/northStandIn';
 import { appVendorProblems, srcSources } from './vendorNamesKit';
 // @ts-expect-error the script is plain JavaScript
 import { decisionEntries } from '../../scripts/allowance.mjs';
-import { processTimeout } from '../deadlines';
 
-vi.setConfig({ testTimeout: processTimeout });
+vi.setConfig(processDeadlines('testTimeout'));
 
 const vendorTiers = { fast: 'gpt-model', standard: 'gpt-plain', thorough: 'gpt-plain' };
 const allTiers = { fast: true, standard: true, thorough: true };

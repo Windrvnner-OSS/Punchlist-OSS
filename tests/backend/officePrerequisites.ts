@@ -1,4 +1,5 @@
-import { execFileSync } from 'node:child_process';
+import { processTimeout } from '../deadlines';
+import { runSyncOutput } from '../processChild';
 import { existsSync, realpathSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { noted } from '../../src/ports/errorNotes';
@@ -20,7 +21,7 @@ export function hasImpress(): boolean {
 export function hasMetricFont(font: 'Calibri'): boolean {
   if (required) return true;
   try {
-    const families = execFileSync('fc-match', ['-f', '%{family}', font], {
+    const families = runSyncOutput('fc-match', ['-f', '%{family}', font], { timeout: processTimeout,
       encoding: 'utf8',
       stdio: ['ignore', 'pipe', 'ignore'],
     });

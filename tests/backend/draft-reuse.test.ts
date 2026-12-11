@@ -1,3 +1,4 @@
+import { processDeadlines } from '../setup/processDeadlines';
 import type { Cited } from '../../src/domain/citedValue';
 // @vitest-environment node
 // Reusing answers across parties: "Draft response" first searches the deal's Q&A log for questions that read like
@@ -12,9 +13,8 @@ import { expectFencedEvidence } from './fence';
 import { portfolioQuestions } from '../fixtures/portfolioQuestions';
 import type { Repository } from '../../src/ports';
 import type { Provenance } from '../../src/domain/model';
-import { processTimeout } from '../deadlines';
 
-vi.setConfig({ testTimeout: processTimeout });
+vi.setConfig(processDeadlines('testTimeout'));
 
 /** the stand-in model looks for the lock-up ratio among earlier questions, as a person would search for it */
 const setup: typeof kitSetup = (script, recs, more = {}) =>
@@ -168,7 +168,10 @@ describe('a draft reuses an answer already given to another party', () => {
     const r = val(await named.ai.draft({ dealId: 'd1', questionId: 'q_new', questionText: NEW }));
     expect(r).toMatchObject({ quotation: AS_ANSWERED_12, text: 'The ratio is 1.20x. [^1]' });
     // the credit is never put on the model's wording: a figure that differs from the response stays beside it, in sight
-    const credit = `As answered to Lender B (${ID12}). The lock-up ratio is 1.35x. [^1]`;
+    const credit = [[
+      { sentence: `As answered to Lender B (${ID12}).`, absent: true },
+      { sentence: 'The lock-up ratio is 1.35x.', cites: [1] },
+    ]];
     const differs = drafting({ status: 'found', text: credit, sources: page14, reused: [ID12] }, [FA]);
     await deal(differs.repo); await questions(differs.repo, [Q12]);
     const d = val(await differs.ai.draft({ dealId: 'd1', questionId: 'q_new', questionText: NEW }));

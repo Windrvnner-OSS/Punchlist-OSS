@@ -1,5 +1,6 @@
 // @vitest-environment node
 import { expect, it, vi } from 'vitest';
+import { processDeadlines } from '../setup/processDeadlines';
 import { processTimeout } from '../deadlines';
 import { nodeAi } from '../../src/backend/ai';
 import * as ownReads from '../../src/backend/ownReads';
@@ -59,3 +60,6 @@ it('stores the upload notice when check returns null without any document in the
     await ai.close();
   }
 }, processTimeout);
+
+vi.setConfig(processDeadlines('testTimeout', 'hookTimeout'));
+export const keepDefaultDeadlines = true;

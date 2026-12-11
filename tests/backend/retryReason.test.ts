@@ -50,3 +50,8 @@ it('still refuses a non-text risk title in a non-memo reply', () => {
   const reply = { items: [{ risks: [{ title: ['Pending approval', 42] }] }] };
   expect(unusableTextLists(reply)).toBe(true);
 });
+
+it.each([{ notes: [['x']] }, { query: [[1]] }, { text: [[5]] }])(
+  'sends back invalid text members in %j',
+  (reply) => expect(unusableTextLists(reply)).toBe(true),
+);

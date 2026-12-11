@@ -15,7 +15,7 @@ import { citedItems, nineSources, quotedPlace, seedBaseline, sourceChecklist, so
 
 describe('arrival evidence at deal scale', () => {
   let result: Awaited<ReturnType<typeof evidence>>;
-  beforeAll(async () => { result = await evidence(); }, 60_000);
+  beforeAll(async () => { result = await evidence(); });
 
   const itemCalls = (index: number, model: string) => result.calls.filter((call) =>
     call.model === model && itemsIn(call).some((item) => item.tag === items[index].id));

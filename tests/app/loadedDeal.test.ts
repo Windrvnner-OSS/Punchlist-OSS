@@ -1,3 +1,4 @@
+import { processDeadlines } from '../setup/processDeadlines';
 // @vitest-environment node
 // loadedDeal loads a deal's records and refuses with the store's own text when they cannot be read (#1627).
 import { expectOk } from '../expectOk';
@@ -7,9 +8,8 @@ import { DEAL_LOAD_FAILED } from '../../src/app/dealLoadFailed';
 import { Store } from '../../src/app/store';
 import { fail } from '../../src/domain/result';
 import { largeDeal, make, refusal } from './dealKit';
-import { processTimeout } from '../deadlines';
 
-vi.setConfig({ testTimeout: processTimeout });
+vi.setConfig(processDeadlines('testTimeout'));
 
 describe('loadedDeal', () => {
   it('is ok for a deal whose records can be read', async () => {

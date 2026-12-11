@@ -1,6 +1,7 @@
 // The deal memo laid out as an OpenDocument text: well formed, in the template's order, escaped, and labeled.
 import { describe, it, expect } from 'vitest';
 import { SaxesParser } from 'saxes';
+import { splitPieces } from '../../src/domain/cite';
 import { memoDocument } from '../../src/domain/memoDoc';
 import { sampleMemo } from '../fixtures/memoSample';
 
@@ -137,4 +138,17 @@ it('checks the last of 1,100,000 facts without dropping it', () => {
   const result = memoDocument({ ...sampleMemo(), facts }, 'AI');
   expect(result.xml).toBeNull();
   expect(result.unwritten).toEqual([{ where: 'Deal heading', character: 'U+0000' }]);
+});
+
+it('keeps the memo XML byte for byte when a whole text run ends at its citation', () => {
+  const memo = sampleMemo();
+  const [risk, ...other] = memo.risks;
+  const render = (parts: typeof risk.paras[number]) =>
+    memoDocument({ ...memo, risks: [{ ...risk, paras: [parts] }, ...other] }, 'AI').xml;
+  const xml = render(splitPieces(['Background. Text  ', { cite: 1 }, ' Next.', { absent: true }]));
+  const before = render([
+    { text: 'Background. ', refs: [] }, { text: 'Text', refs: [1] }, { text: ' Next.', refs: [] },
+  ]);
+  expect(xml).toBe(before);
+  expect(xml).toContain('Text<text:span text:style-name="Sup">1</text:span> Next.');
 });

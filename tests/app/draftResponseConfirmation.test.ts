@@ -1,5 +1,6 @@
 // @vitest-environment node
-import { expect, test } from 'vitest';
+import { processDeadlines } from '../setup/processDeadlines';
+import { expect, test, vi } from 'vitest';
 import { resultValue } from '../../src/domain/result';
 import { processTimeout } from '../host/hostLifecycleHarness';
 import { prepareDraft, withSeededQuestion } from './actionConfirmationFixture';
@@ -18,3 +19,6 @@ test('draft replacement asks before overwriting a saved response', async () => {
     expect(resultValue(await repo.get('question', questionId))?.envelope.data).toMatchObject(expected);
   });
 }, processTimeout);
+
+vi.setConfig(processDeadlines('testTimeout'));
+export const keepDefaultDeadlines = true;

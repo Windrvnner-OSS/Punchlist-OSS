@@ -1,11 +1,11 @@
+import { processDeadlines } from '../setup/processDeadlines';
 // Conflicts and Deleted: the records in two versions and the deleted records (step 3 of the CLI plan).
 import { describe, expect, it, vi } from 'vitest';
 import { Conflicts, Deleted } from '../../src/app/actions/readRecordVersions';
 import { dealFindings, dealQuestions, type ConflictVersion } from '../../src/app/state';
 import { largeDeal, make } from './dealKit';
-import { processTimeout } from '../deadlines';
 
-vi.setConfig({ testTimeout: processTimeout });
+vi.setConfig(processDeadlines('testTimeout'));
 
 type Made = ReturnType<typeof make>;
 

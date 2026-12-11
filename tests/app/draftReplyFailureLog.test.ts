@@ -42,7 +42,7 @@ describe('a draft reply refused until its tries run out, with the failure log on
     const lines = fixture.failures.read().filter((line) => line.id === question.id);
     expect(lines).toHaveLength(1);
     expect(lines[0].cause).toMatch(/could not be saved|EIO/);
-  }, 30_000);
+  });
 
   it('says so on the draft when the failure log itself cannot be written', async () => {
     const full = {

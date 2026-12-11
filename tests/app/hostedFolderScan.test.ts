@@ -1,3 +1,4 @@
+import { processDeadlines } from '../setup/processDeadlines';
 // @vitest-environment node
 import { chained } from '../../src/domain/errors';
 import { mkdirSync, symlinkSync } from 'node:fs';
@@ -9,9 +10,8 @@ import { fail, notFound, ok, resultValue } from '../../src/domain/result';
 import type { FolderPlace } from '../../src/ports';
 import { idOf, pc as nodePc, pdf, put, tmp } from '../backend/docsKit';
 import { pc } from './pcs';
-import { processTimeout } from '../deadlines';
 
-vi.setConfig({ testTimeout: processTimeout });
+vi.setConfig(processDeadlines('testTimeout'));
 
 async function fixture() {
   const { store } = pc('Folder preview', 'reviewer');

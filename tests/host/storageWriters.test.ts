@@ -1,17 +1,18 @@
 // @vitest-environment node
-import { fork, type ChildProcess } from 'node:child_process';
-import { once } from 'node:events';
+import { processDeadlines } from '../setup/processDeadlines';
+import { startChildChannel } from '../childMessage';
+import type { startChild } from '../processChild';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { rolldown } from 'rolldown';
-import { afterEach, beforeEach, expect, it } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { nodeFolder } from '../../src/backend/nodeFolder';
 import { processTimeout } from './hostLifecycleHarness';
 
 const fixture = path.resolve('tests/host/storageWriter.mjs');
 const busy = ['EBUSY', 'EPERM', 'EACCES'];
-const children: ChildProcess[] = [];
+const children: ReturnType<typeof startChild>[] = [];
 let root: string;
 
 beforeEach(() => {
@@ -19,12 +20,7 @@ beforeEach(() => {
 }, processTimeout);
 
 afterEach(async () => {
-  await Promise.all(children.splice(0).map(async (child) => {
-    if (child.exitCode !== null || child.signalCode !== null) return;
-    const closed = once(child, 'close');
-    child.kill();
-    await closed;
-  }));
+  await Promise.all(children.splice(0).map((child) => child.stop('hard')));
   fs.rmSync(root, { recursive: true, force: true });
 }, processTimeout);
 
@@ -43,15 +39,16 @@ async function startWriters() {
 }
 
 async function startWriter(entry: string) {
-  const child = fork(fixture, [entry, root], { execArgv: [], stdio: ['pipe', 'inherit', 'inherit', 'ipc'] });
+  const { child, receive } = startChildChannel({
+    name: 'storage writer', kind: 'fork', file: fixture, args: [entry, root],
+    options: { execArgv: [], stdio: ['pipe', 'inherit', 'inherit', 'ipc'] },
+  }, 'Storage writer exited before replying');
   children.push(child);
-  const [ready] = await once(child, 'message');
-  expect(ready).toBe('ready');
-  const write = async (letter: string): Promise<unknown> => {
-    const response = once(child, 'message');
+  expect(await receive()).toBe('ready');
+  const write = (letter: string) => {
+    const response = receive();
     child.send(letter);
-    const [result] = await response;
-    return result;
+    return response;
   };
   return { child, write };
 }
@@ -91,3 +88,6 @@ it('replaces a file whole when a plain reader has opened the old value', () => {
   expect(fs.readFileSync(target, 'utf8')).toBe('new bytes');
   expect(fs.readdirSync(root)).toEqual(['shared.data']);
 }, processTimeout);
+
+vi.setConfig(processDeadlines('testTimeout', 'hookTimeout'));
+export const keepDefaultDeadlines = true;

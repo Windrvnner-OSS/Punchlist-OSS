@@ -8,6 +8,7 @@ import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fail, ok, type Failure } from '../../src/domain/result';
 import { processTimeout } from '../deadlines';
+import { processDeadlines } from '../setup/processDeadlines';
 import { installErrorNotes } from '../../src/ports/errorNotes';
 import { makeZombie } from '../backend/zombieProcess';
 import {
@@ -229,3 +230,6 @@ it('logs successful switches and preserves the entire failure', () => {
     { at, event: 'folderSwitchFailed', error },
   ]);
 });
+
+vi.setConfig(processDeadlines('testTimeout', 'hookTimeout'));
+export const keepDefaultDeadlines = true;
