@@ -7,7 +7,12 @@ interface CitedPart { text: string; refs: number[]; absent?: true }
 
 // "approx. 1.25x", "cl. 27.3", "p. 6": a period after one of these does not end a sentence
 const NUMBERED_CLAUSE = /(?:^|[\s(])cl\.\s+\d+\.$/i;
-const ABBREV = /(?:^|[\s(])(?:approx|cl|cls|para|paras|p|pp|no|nos|art|arts|sec|s|ss|sch|fig|figs|app|vol|ch|pt|reg|r|rr|v|vs|cf|ca|c|e\.g|i\.e|etc|mr|mrs|ms|dr|ltd|inc|co|corp|plc|llc|llp|jan|feb|mar|apr|jun|jul|aug|sep|sept|oct|nov|dec)\.$/i;
+const ABBREV = new RegExp(
+  String.raw`(?:^|[\s(])(?:approx|cl|cls|para|paras|p|pp|no|nos|art|arts|sec|s|ss|sch|fig|figs|app|vol|ch|pt|`
+  + String.raw`reg|r|rr|v|vs|cf|ca|e\.g|i\.e|etc|mr|mrs|ms|dr|ltd|inc|co|corp|plc|llc|llp|`
+  + String.raw`jan|feb|mar|apr|jun|jul|aug|sep|sept|oct|nov|dec)\.$`, 'i',
+);
+const LOWERCASE_C = /(?:^|[\s(])c\.$/;
 
 /** Candidate boundaries share the display parser's abbreviation and lowercase rules.
  * A captured marker after punctuation explicitly ends the sentence.
@@ -19,7 +24,8 @@ function* sentenceCuts(body: string, boundary: RegExp, numberedClauses = false):
     if (!next || /[a-z]/.test(next)) continue;
     if (body[match.index] === '.' && !match[1]) {
       const prefix = body.slice(0, match.index + 1);
-      if (ABBREV.test(prefix) || (numberedClauses && NUMBERED_CLAUSE.test(prefix))) continue;
+      if (ABBREV.test(prefix) || LOWERCASE_C.test(prefix)) continue;
+      if (numberedClauses && NUMBERED_CLAUSE.test(prefix)) continue;
     }
     yield end;
   }
@@ -35,7 +41,7 @@ function lastSentence(text: string): [string, string] {
   const links = body.matchAll(FINDING_LINKS);
   let link = links.next().value;
   let cut = 0;
-  for (const end of sentenceCuts(body, /[.;!?]["’”)\]]?\s+/g)) {
+  for (const end of sentenceCuts(body, /[.;!?]["’”)\]]*\s+/g)) {
     // The whole link must stay together for the brief renderer.
     while (link && link.index + link[0].length <= end) link = links.next().value;
     if (!link || end <= link.index) cut = end;
@@ -217,7 +223,7 @@ export function sentenceProblems(
   text: string, sources: Source[], showExcerpt: (excerpt: string) => string = (excerpt) => `“${excerpt}”`,
 ): string[] {
   const body = text.trim();
-  const boundaries = new RegExp(String.raw`[.!?]["’”)\]]?((?:\s*${CITATION_MARKER})*)(?:\s+|$)`, 'g');
+  const boundaries = new RegExp(String.raw`[.!?]["’”)\]]*((?:\s*${CITATION_MARKER})*)(?:\s+|$)`, 'g');
   const problems: string[] = [];
   let start = 0;
   let position = 0;
@@ -237,7 +243,7 @@ export function sentenceProblems(
 
 /** Collect only the markers after the sentence's last words. */
 function sentenceEndMarkers(sentence: string) {
-  const tokens = parseCited(sentence.replace(/[.!?]?["’”)]?$/, '').trimEnd());
+  const tokens = parseCited(sentence.replace(/[.!?]?["’”)]*$/, '').trimEnd());
   const refs = new Set<number>();
   let absent = false;
   while (tokens.length) {

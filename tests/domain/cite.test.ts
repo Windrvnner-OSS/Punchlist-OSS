@@ -119,6 +119,74 @@ describe('required sentence citations', () => {
     expect(sentenceProblems('Under cl. 4. The margin is 3.5%. [^1] Interest accrues [^1].', [source])).toEqual([]);
   });
 
+  it('keeps a claim ending in a class letter separate from the cited claim', () => {
+    const text = 'The payment is due in Class C. The fee is 2%. [^1]';
+    expect(sentenceProblems(text, [source])).toEqual([
+      expect.stringMatching(/Sentence 1.*The payment.*needs an end citation/),
+    ]);
+    const parts = splitCited(text, 1);
+    expect(parts).toEqual([
+      { text: 'The payment is due in Class C. ', refs: [] }, { text: 'The fee is 2%.', refs: [1] },
+    ]);
+    expect(parts.map(({ text }) => text).join('')).toBe('The payment is due in Class C. The fee is 2%.');
+  });
+
+  it.each(['c. Smith signed.', 'Dr. Smith signed.'])('keeps the name in "%s" with its claim', (claim) => {
+    const text = `${claim} [^1]`;
+    expect(sentenceProblems(text, [source])).toEqual([]);
+    expect(flat(text, 1)).toEqual([[claim, [1]]]);
+    const after = `The witness agreed. [^1] ${text}`;
+    expect(sentenceProblems(after, [source])).toEqual([]);
+    const parts = splitCited(after, 1);
+    expect(parts).toEqual([
+      { text: 'The witness agreed.', refs: [1] }, { text: ' ', refs: [] }, { text: claim, refs: [1] },
+    ]);
+    expect(parts.map(({ text }) => text).join('')).toBe(`The witness agreed. ${claim}`);
+  });
+
+  it.each(['e.g.', 'i.e.'])('keeps the phrase after %s with its claim', (abbreviation) => {
+    const claim = `Required documents include, ${abbreviation} EBITDA schedules.`;
+    expect(sentenceProblems(`${claim} [^1]`, [source])).toEqual([]);
+    expect(flat(`${claim} [^1]`, 1)).toEqual([[claim, [1]]]);
+  });
+
+  it.each([
+    'No. 5 applies.',
+    'Art. 5 applies.',
+    'Sec. 4 applies.',
+    'Acme Co. Smith signed.',
+    'The agreement dates to c. 2020.',
+  ])('does not split the cited claim "%s"', (claim) => {
+    const text = `${claim} [^1]`;
+    expect(sentenceProblems(text, [source])).toEqual([]);
+    expect(flat(text, 1)).toEqual([[claim, [1]]]);
+  });
+
+  it('keeps c. attached to the year before a new sentence', () => {
+    const text = 'The agreement dates to c. 2020. The fee is fixed. [^1]';
+    expect(sentenceProblems(text, [source])).toEqual([
+      expect.stringMatching(/Sentence 1.*c\. 2020\..*needs an end citation/),
+    ]);
+    expect(flat(text, 1)).toEqual([
+      ['The agreement dates to c. 2020. ', []], ['The fee is fixed.', [1]],
+    ]);
+  });
+
+  it('keeps a claim ending in quoted parentheses separate from the cited claim', () => {
+    const first = 'The director repeated (“The fee is 2%.”)';
+    const second = 'The payment is due.';
+    const text = `${first} ${second} [^1]`;
+    expect(sentenceProblems(text, [source])).toEqual([
+      expect.stringMatching(/Sentence 1.*The director.*needs an end citation/),
+    ]);
+    expect(flat(text, 1)).toEqual([[`${first} `, []], [second, [1]]]);
+  });
+
+  it('accepts a citation before punctuation inside quoted parentheses', () => {
+    const text = 'The director repeated (“The fee is 2% [^1].”) The payment is due. [^1]';
+    expect(sentenceProblems(text, [source])).toEqual([]);
+  });
+
   it('names the uncited sentence among 200 sentences, including before an absent sentence', () => {
     const sentences = Array.from({ length: 200 }, () => 'The margin is 3.5%. [^1]');
     sentences[98] = 'The reset date is unknown.';
