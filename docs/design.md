@@ -179,8 +179,11 @@ refused. Read the topic again before you retry.
 - To retry a failure shown in `status --deal <deal>`, run `look up` again.
 - `look up` does not recheck the checklist. Run `check` for that.
 
-`check` checks the whole deal. `check <item>...` checks only the checklist items named by id (see `items`), again and
-in full, the way `check --deep` checks each one: a gap is searched for again, and an item with a finding rechecks that
+`check` checks the whole deal and returns the summary and `standing`, with every row from the deal's checklist read.
+A check that fails or is stopped returns no `standing`.
+If the rows cannot be read after a check finishes, `check` returns the read failure, as it does for chosen items.
+`check <item>...` checks only the checklist items named by id (see `items`), again and in full, the way
+`check --deep` checks each one: a gap is searched for again, and an item with a finding rechecks that
 finding. Nothing else changes: other items, the date of the last check and the offer to check in depth stay as they
 were. The result gives the summary and `standing`, the rows of the chosen items. An id the deal does not have is refused
 by name, and `--deep` or `--only-left` with items is refused.
@@ -205,8 +208,9 @@ to identify a stalled host.
 - A host with a different catalog wire version can still be stopped, if it supports the lifecycle request.
 
 `team` reports failed folder discovery as an error, not an empty list. The CLI shows the underlying diagnostic when
-folder review or the write probe fails. If the replacement fails to start or save after the CLI receives its reply,
-the folder keeper retains the original diagnostic and restores the previous folder. The host logs that diagnostic.
+folder review or the write probe fails. A replacement reports success after old work drains and
+the new folder is ready, saved, and active. A refusal keeps the previous selection and reports the underlying
+diagnostic, including any failure to restore the previous folder. The host retries a failed restoration.
 
 ### Unresolved points
 

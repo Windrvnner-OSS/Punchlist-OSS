@@ -367,6 +367,13 @@
       "count": 7
     }
   ],
+  "tests/backend/controlTuning.test.ts": [
+    {
+      "kind": "afterAll",
+      "timeout": "processTimeout",
+      "count": 1
+    }
+  ],
   "tests/backend/conversationDelivery.test.ts": [
     {
       "kind": "afterEach",
@@ -459,13 +466,6 @@
         "#2095",
         "#2098"
       ]
-    }
-  ],
-  "tests/backend/controlTuning.test.ts": [
-    {
-      "kind": "afterAll",
-      "timeout": "processTimeout",
-      "count": 1
     }
   ],
   "tests/backend/documentsList.test.ts": [
@@ -648,17 +648,19 @@
     },
     {
       "kind": "test",
+      "timeout": 150390,
+      "count": 1
+    }
+  ],
+  "tests/backend/sharedFolderAdapterSuccessiveScale.test.ts": [
+    {
+      "kind": "afterEach",
       "timeout": 120000,
       "count": 1
     },
     {
       "kind": "test",
       "timeout": 382050,
-      "count": 1
-    },
-    {
-      "kind": "test",
-      "timeout": 150390,
       "count": 1
     }
   ],
@@ -767,11 +769,35 @@
       "count": 1
     }
   ],
+  "tests/host/cliProofDraftHostDeath.test.ts": [
+    {
+      "kind": "test",
+      "timeout": 120000,
+      "count": 1,
+      "processReason": "Comparable 1,963-draft resume exceeded 60 s under host load, before crash checks."
+    }
+  ],
+  "tests/host/cliProofDraftInterrupted.test.ts": [
+    {
+      "kind": "test",
+      "timeout": 120000,
+      "count": 1,
+      "processReason": "Real-disk resume of 1,963 drafts took 39.5 s alone and exceeded 60 s under host load."
+    }
+  ],
   "tests/host/cliProofGuard.test.ts": [
     {
       "kind": "afterAll",
       "timeout": 60000,
       "count": 1
+    }
+  ],
+  "tests/host/cliProofStopHost.test.ts": [
+    {
+      "kind": "test",
+      "timeout": 120000,
+      "count": 1,
+      "processReason": "Bulk approval on the 2,376-row profile exhausted the 59 s work window in two host runs."
     }
   ],
   "tests/host/failureLogWiring.test.ts": [
@@ -800,6 +826,14 @@
       "kind": "afterAll",
       "timeout": 60000,
       "count": 1
+    }
+  ],
+  "tests/host/folderSwitchReply.test.ts": [
+    {
+      "kind": "test",
+      "timeout": 120000,
+      "count": 1,
+      "processReason": "Failed immediate restoration waits for FolderKeeper's 30 s recovery interval in a 60 s poll."
     }
   ],
   "tests/host/folderWriteDrain.test.ts": [

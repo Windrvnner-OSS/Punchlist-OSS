@@ -33,7 +33,7 @@ function stopProofObservation(script, source, id) {
     + "    finally { looking = false;";
   const sites = [
     {
-      file: '/src/host/main.ts', anchor: 'const { id, method, payload, bytes } = frame;',
+      file: '/src/host/main.ts', anchor: 'return async ({ id, method, payload, bytes }: CatalogFrame) => {',
       observer: 'observeProofDisconnect',
       append: 'if (method === "catalog.dispatch") observeProofDisconnect(payload, peer.signal);',
     },
@@ -62,8 +62,9 @@ function stopProofObservation(script, source, id) {
  * exports `standInScript` and may observe lifecycle boundaries. The shipped build never imports it.
  * @param {string} script
  * @param {boolean} observeStopProof
+ * @param {number | undefined} proofPageSize
  */
-const scriptedStandIn = (script, observeStopProof) => ({
+const scriptedStandIn = (script, observeStopProof, proofPageSize) => ({
   name: 'scripted-stand-in',
   enforce: 'pre',
   /** @param {string} source @param {string} id */
@@ -72,7 +73,12 @@ const scriptedStandIn = (script, observeStopProof) => ({
     if (id.endsWith('/src/control.ts')) {
       const anchor = 'meaningSearch: flag(true';
       if (!source.includes(anchor)) throw new Error('control.ts no longer declares meaningSearch as expected');
-      return { code: source.replace(anchor, 'meaningSearch: flag(false'), map: null };
+      const code = source.replace(anchor, 'meaningSearch: flag(false');
+      if (proofPageSize === undefined) return { code, map: null };
+      // Scale proofs assert on whole lists, not page boundaries. Avoid starting a CLI per 25 rows.
+      const page = /(searchPage: count\(\s*)25\b/;
+      if (!page.test(code)) throw new Error('control.ts no longer declares searchPage as expected');
+      return { code: code.replace(page, (_match, prefix) => prefix + String(proofPageSize)), map: null };
     }
     if (observeStopProof) {
       const observation = stopProofObservation(script, source, id);
@@ -93,14 +99,14 @@ const scriptedStandIn = (script, observeStopProof) => ({
  * @param {string} outDir
  * The meaning search models are bundled only when `models` is given: `npm run cli:build` passes it, so no test build
  * downloads them.
- * @param {{ realModel?: boolean, standIn?: string, observeStopProof?: boolean,
+ * @param {{ realModel?: boolean, standIn?: string, observeStopProof?: boolean, proofPageSize?: number,
  *   models?: Parameters<typeof bundleMeaningModels>[1] }} options
  */
 export async function buildCli(
-  outDir = 'dist-cli', { realModel = true, standIn, observeStopProof = false, models } = {},
+  outDir = 'dist-cli', { realModel = true, standIn, observeStopProof = false, models, proofPageSize } = {},
 ) {
   if (standIn && realModel) throw new Error('a stand-in script is only for the test build (realModel: false)');
-  const plugins = [outsideAccessOn, ...(standIn ? [scriptedStandIn(standIn, observeStopProof)] : [])];
+  const plugins = [outsideAccessOn, ...(standIn ? [scriptedStandIn(standIn, observeStopProof, proofPageSize)] : [])];
   const define = { __REAL_MODEL__: String(realModel) };
   const common = { configFile: false, envDir: false, logLevel: 'warn', publicDir: false, plugins };
   const entry = (ssr, file, emptyOutDir, banner) => build({

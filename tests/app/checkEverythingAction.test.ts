@@ -18,7 +18,7 @@ import { mockAi, mockDocuments, mockSession, mockFirstPass, type MockOptions } f
 import { memRepo } from '../adapters/memRepo';
 import { dealFindings } from '../../src/app/state';
 import type { Failure, Result } from '../../src/domain/result';
-import type { CheckSummary } from '../../src/ports';
+import type { ChecklistRow, CheckSummary } from '../../src/ports';
 
 vi.setConfig(processDeadlines('testTimeout'));
 
@@ -142,7 +142,7 @@ describe('the check everything action', () => {
     expect(found).toMatchObject({ kind: 'action', confirms: false });
   });
 
-  it('returns exact unread folder paths and IDs from the check without a second store read', async () => {
+  it('reads rows once after the check and returns exact unread folder paths and IDs', async () => {
     const made = make();
     await made.store.boot();
     await made.store.dispatch(CreateDeal, { name: 'Data room check', folders: [] });
@@ -155,7 +155,7 @@ describe('the check everything action', () => {
 
     const result = await CheckEverything.run(made.store, { dealId });
 
-    expect(get).not.toHaveBeenCalled();
+    expect(get).toHaveBeenCalledTimes(1);
     expect(result.ok && result.value).toMatchObject({
       at: null,
       unread: UNREAD_PATHS,
@@ -198,9 +198,45 @@ describe('the check everything action', () => {
       itemsInRound: rows.ok ? rows.value.length : -1,
       findingsInRound: open,
       toReassess: open,
+      standing: rows.ok ? rows.value : undefined,
     });
     expect(result.value.newFindings).toBe(0);
     expect(typeof result.value.at).toBe('string');
+    expect(made.store.get().checks[dealId].busy).toBeUndefined();
+  });
+
+  it.each([501, 2_000])('returns every checklist row for a whole check of %i items', async (count) => {
+    const made = make();
+    const dealId = await largeDeal(made);
+    const rows = Array.from({ length: count }, (_, index): ChecklistRow => ({
+      id: `item-${index + 1}`,
+      text: `Review the borrower obligations under clause ${index + 1} of the credit agreement`,
+      result: 'satisfied',
+      docs: [{ docId: 'credit-agreement', name: 'Credit Agreement.pdf' }],
+      sources: [{ docId: 'credit-agreement', doc: 'Credit Agreement.pdf', loc: `p. ${index + 1}` }],
+    }));
+    vi.spyOn(made.store.services.ai, 'checkAll').mockResolvedValue({
+      ok: true,
+      value: { ...SUMMARY, checklistItems: count, itemsInRound: count },
+    });
+    const read = vi.spyOn(made.store.services.ai, 'checklist').mockImplementation(async () => {
+      expect(made.store.get().checks[dealId].busy).toBeUndefined();
+      return { ok: true, value: rows };
+    });
+
+    const result = await CheckEverything.run(made.store, { dealId });
+
+    expect(result.ok && result.value.standing).toEqual(rows);
+    expect(read).toHaveBeenCalledExactlyOnceWith(dealId);
+  });
+
+  it('returns the checklist read failure unchanged after a whole check', async () => {
+    const made = make();
+    const dealId = await largeDeal(made);
+    const failure = { kind: 'unreachable', message: 'The checklist could not be read' } as const;
+    made.store.services.ai.checklist = async () => ({ ok: false, error: failure });
+
+    expect(refusal(await CheckEverything.run(made.store, { dealId }))).toEqual(failure);
     expect(made.store.get().checks[dealId].busy).toBeUndefined();
   });
 

@@ -15,7 +15,8 @@ function undoListRefusal(operation: Operation) {
   const input = importedList.safeParse(operation.input);
   const list = input.success ? input.data.list : undefined;
   const label = list && list.layer !== 'broad' ? `the “${list.name}” list` : 'the list';
-  return fail(undoRefusal(operation.command, `${label} changed since`, operation.input));
+  const [id] = operation.targets;
+  return fail(undoRefusal(operation.command, `${label} changed since`, operation.input, id));
 }
 
 function revertedRecords(store: Store, opId: string) {
@@ -32,13 +33,14 @@ async function undoList(store: Store, operation: Operation) {
   }));
   if (!checked.ok) {
     if (checked.error.kind !== 'conflict') return checked;
-    noted(checked.error, 'checking a checklist import before Undo');
+    noted(checked.error, `checking a checklist import before Undo (${id}, operation ${operation.id})`);
   }
   const got = await settled(() => store.services.repo.get('firmList', id));
   if (!got.ok) return got;
   // Identical concurrent imports appear as one version. Reverting it would also undo the other import.
   if (got.value?.alike?.some((version) => !version.here)) {
-    return fail(undoRefusal(BringInList.name, 'the same list was also imported elsewhere', operation.input));
+    const reason = 'the same list was also imported elsewhere';
+    return fail(undoRefusal(BringInList.name, reason, operation.input, id));
   }
   if (!checked.ok || !got.value || got.value.conflict?.length) {
     return undoListRefusal(operation);
@@ -46,7 +48,7 @@ async function undoList(store: Store, operation: Operation) {
   const result = await store.dispatch(Undo, { opId: operation.id }, { quiet: true });
   if (result.ok) return ok(revertedRecords(store, result.value.opId));
   if (result.error.kind !== 'conflict' || result.error.recordId !== id) return result;
-  noted(result.error, 'undoing a checklist import');
+  noted(result.error, `undoing a checklist import (${id}, operation ${operation.id})`);
   return undoListRefusal(operation);
 }
 
@@ -80,7 +82,7 @@ async function undoDeal(store: Store, operation: Operation) {
   }, { quiet: true });
   if (!result.ok) {
     // #1739: Leave this deal alone and continue undoing the other deals.
-    noted(result.error, `undoing checklist import changes in “${deal.name}”`);
+    noted(result.error, `undoing checklist import changes in “${deal.name}” (${deal.id})`);
     return { records: [], left: deal.name };
   }
   return { records: revertedRecords(store, result.value.opId) };

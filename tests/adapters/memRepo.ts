@@ -50,9 +50,9 @@ export class Mem extends MemoryJournal implements Folder {
     return this.files.modifiedAt(name);
   }
 
-  hasCompleteTail(name: string): boolean {
+  hasTornTail(name: string): boolean {
     const text = this.files.get(name);
-    return !text || text.endsWith('\n');
+    return Boolean(text && !text.endsWith('\n'));
   }
 
   protected journalStamp(name: string): number {

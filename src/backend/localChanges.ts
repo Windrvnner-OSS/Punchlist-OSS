@@ -214,8 +214,8 @@ export class LocalChanges {
     const next = new Map(this.attempts);
     next.set(`${attempt.pc}:${attempt.seq}`, attempt);
     this.save(next, this.sidecar);
-    // Healthy appends only need the final byte. Read and keep the original tail when it is torn (#784).
-    if (!this.local.hasCompleteTail?.(file)) this.preserveTornTail(file);
+    // Only recovery needs the whole file. Normal writes just check the append boundary.
+    if (this.local.hasTornTail?.(file) !== false) this.preserveTornTail(file);
     this.local.append(file, text);
     return attempt;
   }

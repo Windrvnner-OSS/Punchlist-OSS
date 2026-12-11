@@ -132,15 +132,19 @@ A completed ChatGPT account sign-in is saved on this PC and renewed at start. No
 The workflow runs:
 
 - static checks
-- ten test shards, weighted by `tests/unit-times.json`
+- twelve test shards, weighted by `tests/unit-times.json`
 - a `scale` job that runs `tests/backend/check-agent-scale.test.ts` alone on its own runner. Its 180 s wall-clock
   budget is not relaxed, and the shards leave the file out.
 - a Linux job that runs the host confirmation tests together, so `scripts/check-host-confirmation-tests.mjs` reads
   them from one report. The shards also run those files, and every other test file.
-- four Windows jobs for the named pipes and native path handling:
-  - the end-to-end proofs in two timed shards (`tests/host/cliProof*` and `tests/host/cliStandIn*`)
-  - the rest of `tests/host`, with `tests/app/actionConfirmation.test.ts` and `tests/cli/dealLedger.test.ts`
-  - the confirmation files
+- thirteen Windows parts for named pipes, native paths and real disk:
+  - seven proof parts, with the interrupted Draft All, host-death Draft All and two-PC proofs each on their own runner
+  - a host runtime part with the alternate-user named-pipe test, and a part for the remaining host and command tests
+  - a journal and shared-folder recovery part, and separate parts for the shared-folder disk benchmarks
+  - `guard`, which builds the shipped CLI and runs the host confirmation files together
+
+The Windows matrix names the test files explicitly except for the remaining host tests, which run by folder with
+the other host files excluded. Each part writes and checks its own Vitest report.
 
 A job that runs only part of a folder leaves files out with `PUNCHLIST_EXCLUDE_TESTS`. It takes globs separated by
 commas or line breaks. The command-line `--exclude` does not reach the projects of a gate run. A skip check with
@@ -190,7 +194,9 @@ if Vitest collected them. A file that was not collected is not checked.
 - Give every test child one lifetime owner. Use `runChild` or `startChild` in `tests/processChild.ts` for test
   launches. The `tests/processChild*` helpers own waiting, stopping and draining under one inherited deadline.
   At runtime, a managed real launch is admitted only from an active test or hook approved for the shared
-  `processTimeout`, with work time left. Admission happens before spawning.
+  `processTimeout`, with work time left. A measured exception in a listed process file must specify
+  `processReason` on its exact deadline allowance to be eligible for child admission. Held allowances without
+  that field do not grant launch permission. Admission happens before spawning.
 - Stop long-lived fixtures through their owner during teardown, before removing their folders. When the code under
   test launches a child, register its original handle with `reapAtTestEnd` at the launch seam. The reaper waits
   until the test finishes to clean up, so assertions still exercise production behavior.
@@ -223,7 +229,8 @@ file with one worker on an idle runner.
 `scripts/check-skipped-tests.mjs` reports unlisted skips and files Vitest never discovers. Each allowance entry must
 name an open issue or an already verified decision.
 
-A timed shard uses `tests/unit-times.json`. New files get the recorded median until they are measured.
+A timed shard uses `tests/unit-times.json`. New files get the recorded median unless a known long file needs an
+initial weight from earlier runs. Replace those estimates with Linux timings after the next CI run.
 
 Vitest writes `vitest-running.txt` under `PUNCHLIST_GATE_DIR` as test files start and finish. A canceled CI unit
 shard prints the last snapshot from its own gate folder, before the process and memory diagnostics.

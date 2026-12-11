@@ -2,7 +2,8 @@
 import { processDeadlines } from '../setup/processDeadlines';
 import { processTimeout } from '../deadlines';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { runSync } from '../processChild';
+import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { zipSync } from 'fflate';
@@ -43,6 +44,33 @@ it('a build without the models option writes no model folder and needs no networ
   await buildCli(out);
   await buildCli(out, { realModel: false });
   expect(existsSync(join(out, 'meaning-models'))).toBe(false);
+}, processTimeout);
+
+it('uses a wider listing page only in the scale proof build', async () => {
+  const builds = join(process.cwd(), 'out');
+  mkdirSync(builds, { recursive: true });
+  const out = mkdtempSync(join(builds, 'cli-page-'));
+  onTestFinished(() => rmSync(out, { recursive: true, force: true }));
+  const cli = join(out, 'punchlist.mjs');
+  const help = () => {
+    const output = join(out, 'help.txt');
+    const fd = openSync(output, 'w');
+    try {
+      const result = runSync(process.execPath, [cli, 'questions', '--help'], {
+        timeout: processTimeout, stdio: ['ignore', fd, 'pipe'], encoding: 'utf8',
+      });
+      if (result.error) throw result.error;
+      expect(result.status, result.stderr).toBe(0);
+      return readFileSync(output, 'utf8');
+    } finally {
+      closeSync(fd);
+    }
+  };
+  const standIn = join(process.cwd(), 'tests/cli/proof/standInStopEvery.ts');
+  await buildCli(out, { realModel: false, standIn, observeStopProof: true, proofPageSize: 2000 });
+  expect(help()).toContain('Lists show 2000 rows a page');
+  await buildCli(out);
+  expect(help()).toContain('Lists show 25 rows a page');
 }, processTimeout);
 
 vi.setConfig(processDeadlines('testTimeout'));

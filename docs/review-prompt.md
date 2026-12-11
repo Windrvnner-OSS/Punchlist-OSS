@@ -39,8 +39,9 @@ verdict, and no criteria in your own words.
 >   where `docs/development.md` prescribes it is not padding.
 >   The collection runner checks test and suite hook budgets, including afterAll and afterEach registered through
 >   the Vitest import facade. Managed real launches must be admitted at runtime under the active test or hook's
->   approved shared `processTimeout` before spawning. Verify that each test child has one lifetime owner in
->   `tests/processChild*`, that teardown goes through the owner, and that production-launched children use
+>   approved shared `processTimeout` or an exact measured process allowance before spawning. Verify that each test
+>   child has one lifetime owner in `tests/processChild*`, that teardown goes through the owner, and that
+>   production-launched children use
 >   `reapAtTestEnd` on the original handle without changing the behavior under test.
 >   Exercise the runtime guard in `tests/backend/childOwnershipRuntime.test.ts`.
 >   Review inner waits, timer races, synchronous calls, CI deadlines and project defaults by hand. A named inner

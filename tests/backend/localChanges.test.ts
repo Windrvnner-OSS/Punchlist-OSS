@@ -1,8 +1,8 @@
 import { diligenceQuestions } from './dealList';
 import { processDeadlines } from '../setup/processDeadlines';
 // @vitest-environment node
-import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { expectOk } from '../expectOk';
 import { describe, expect, it, vi } from 'vitest';
@@ -302,7 +302,7 @@ describe('change file heal with a warm comparison hint', () => {
 });
 
 it('checks only the disk tail for a healthy local append and still keeps a torn tail aside', () => {
-  const dir = mkdtempSync(path.join(tmpdir(), 'punchlist-local-tail-'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'punchlist-local-tail-'));
   try {
     const local = nodeFolder(dir);
     const changes = new LocalChanges(local, 'office');
@@ -321,7 +321,7 @@ it('checks only the disk tail for a healthy local append and still keeps a torn 
     expect(local.read(file)).toBe(initial + raw + '\n' + next);
     expect(local.read(`torn-${file}`)).toBe(JSON.stringify(torn) + '\n');
   } finally {
-    rmSync(dir, { recursive: true, force: true });
+    fs.rmSync(dir, { recursive: true, force: true });
   }
 });
 
@@ -349,3 +349,27 @@ it('keeps all 1.1 million confirmed lines in journal order', () => {
   expect(lines).toHaveLength(count);
   expect(lines.every((entry, index) => entry === journal[index])).toBe(true);
 }, 30_000);
+
+
+it('checks the local append boundary without rereading confirmed history', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'changes-end-'));
+  try {
+    const local = nodeFolder(dir, []);
+    const changes = new LocalChanges(local, 'office');
+    const history = Array.from({ length: 2000 }, (_, index) => JSON.stringify(recordLine(index + 1)) + '\n').join('');
+    local.write(file, history);
+    const read = vi.spyOn(local, 'read');
+    const line = JSON.stringify(recordLine(2001)) + '\n';
+    changes.append(file, line);
+    expect(read).not.toHaveBeenCalledWith(file);
+    expect(local.read(file)).toBe(history + line);
+
+    local.append(file, 'cut off');
+    const next = JSON.stringify(recordLine(2002)) + '\n';
+    changes.append(file, next);
+    expect(local.read(file)).toBe(history + line + next);
+    expect(local.read(`torn-${file}`)).toBe('"cut off"\n');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

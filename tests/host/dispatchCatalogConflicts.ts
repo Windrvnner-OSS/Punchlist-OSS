@@ -437,7 +437,7 @@ test.each([
       const input = { dealId, questionId: recordId, over: confirmed, replace: true, text: '  Chat response.  ' };
       expect(await store.dispatch(store.commandNamed(name)!, input)).toStrictEqual({
         ok: false,
-        error: { kind, reason: 'changedElsewhere', message: 'Changed elsewhere',
+        error: { kind, reason: 'changedElsewhere', message: 'Changed elsewhere', recordId,
           stale: { recordId, base: confirmed, current: seen, intent } },
       });
     }, recordId);

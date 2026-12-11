@@ -124,16 +124,18 @@ function folderRetry(waits: readonly number[]) {
   return { budget, whenFree };
 }
 
-function hasCompleteTail(file: string): boolean {
+/** Inspect the append boundary without loading the preceding log. */
+function hasTornTail(file: string): boolean {
   const fd = fs.openSync(file, 'r');
-  try {
-    const size = fs.fstatSync(fd).size;
-    if (size === 0) return true;
-    const last = Buffer.alloc(1);
-    return fs.readSync(fd, last, 0, 1, size - 1) === 1 && last[0] === 10;
-  } finally {
-    fs.closeSync(fd);
-  }
+  return withOpenFile(fd, file, () => {
+    const { size } = regularFileStat(fd, file);
+    if (!size) return false;
+    const tail = Buffer.alloc(1);
+    if (fs.readSync(fd, tail, 0, 1, size - 1n) !== 1) {
+      throw new Error(`The file changed while checking its last byte: ${file}`);
+    }
+    return tail[0] !== 10;
+  });
 }
 
 function fileVersion({ dev, ino, size, mtimeNs, ctimeNs }: fs.BigIntStats) {
@@ -359,8 +361,8 @@ export function nodeFolder(
       const read = readWhenFree(name, (file) => readChanged(file, version));
       return read === null ? { bytes: null } : read;
     },
-    hasCompleteTail: (name) => readWhenFree(name, hasCompleteTail) ?? true,
     readBytes: (name) => readWhenFree(name, (file) => fs.readFileSync(file)),
+    hasTornTail: (name) => readWhenFree(name, hasTornTail) ?? false,
     truncate: (name, size) => whenFree(name, budget(name), () => truncateFile(at(name), size, mode)),
     // Retry only opening. The caller handles an append that may have written part of the line.
     append: (name, text) => {

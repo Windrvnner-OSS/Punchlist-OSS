@@ -12,9 +12,9 @@ export function memFolder(): Required<Omit<LockableFolder, 'readChanged' | 'writ
     list: () => mem.list(),
     size: (name) => mem.size(name),
     read: (name) => mem.read(name),
-    hasCompleteTail: (name) => mem.hasCompleteTail(name),
     modifiedAt: (name) => mem.modifiedAt(name),
     readBytes: (name) => { const text = mem.read(name); return text === null ? null : new TextEncoder().encode(text); },
+    hasTornTail: (name) => mem.hasTornTail(name),
     truncate(name, size) {
       mem.write(name, new TextDecoder().decode(new TextEncoder().encode(mem.read(name) ?? '').subarray(0, size)));
     },

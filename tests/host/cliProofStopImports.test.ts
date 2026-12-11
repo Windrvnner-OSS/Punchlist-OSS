@@ -136,6 +136,33 @@ office('an interrupted suggestion check frees the next suggestion check', async 
   await noFailures(pc);
 }, processTimeout);
 
+office('stop drafting identifies the active batch in JSON and text', async () => {
+  const stopArgs = ['stop', 'drafting', '--deal', '1'];
+  const { deal } = done(await pc.json('status', '--deal', '1'));
+  for (const format of ['json', 'text']) {
+    holds.hold('DRAFT');
+    const waiting = await pc.json('draft', 'all', '--deal', '1');
+    expect(waiting.code).toBe(3);
+    const running = pc.json('--approve', waiting.body.data.receipt);
+    try {
+      await holds.held('DRAFT');
+      if (format === 'json') {
+        expect(done(await pc.json(...stopArgs))).toEqual({ outcome: 'stopped', dealId: deal.id });
+      } else {
+        const stopped = await pc.run(stopArgs);
+        expect(stopped.code, stopped.stdout + stopped.stderr).toBe(0);
+        expect(stopped.stdout).toContain(`Stopping Draft All for deal ${deal.id}`);
+        expect(stopped.stdout.split('\n')).not.toContain('null');
+      }
+    } finally {
+      holds.release('DRAFT');
+      await running;
+    }
+    const entries = done(await running);
+    if (format === 'json') expect(entries).toContainEqual({ questionId: expect.any(String), outcome: 'skipped' });
+  }
+}, processTimeout);
+
 office('stop host completes after the interrupted imports and checks', async () => {
   expect(TestRunner.getCurrentTest()?.timeout).toBe(processTimeout);
   expect(done(await pc.json('stop', 'host'))).toEqual({ host: 'stopped' });

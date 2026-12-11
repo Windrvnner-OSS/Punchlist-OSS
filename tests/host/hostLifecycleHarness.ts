@@ -13,7 +13,11 @@ import { composeBackend } from '../../src/backend/compose';
 import { nodeFolder } from '../../src/backend/nodeFolder';
 import { StandInService } from '../../src/backend/service';
 import { hostPreferences } from '../../src/backend/hostPreferences';
-import { ownershipEndpoint } from '../../src/host/ownership';
+import { connectLocal } from '../../src/host/localSocket';
+import { receivePublicHello } from '../../src/host/publicHello';
+import { readPublicHostKey } from '../../src/host/publicHostKey';
+import { readFrames } from '../../src/host/socketFrames';
+import { installIdentity, ownershipEndpoint } from '../../src/host/ownership';
 import { saveSharedFolder } from '../../src/host/folderKeeper';
 import type { Operation, Question } from '../../src/domain/model';
 import { resultValue } from '../../src/domain/result';
@@ -98,6 +102,11 @@ const fixtureImports = `
           if (edit) fixture.control.send('public admitted');
           const result = await reply;
           if (edit && barrier === 'before') fixture.control.send('catalog preaccept finished', result);
+          if (method === 'catalog.dispatch' && payload?.name === 'TeamFolder' && payload.input?.folder
+            && barrier === 'switch inner failure' && result.ok && result.value.ok) {
+            fixture.control.send('provisional switch', result.value);
+            return ok({ ok: false, error: { kind: 'rejected', message: 'Fixture rejected the reserved switch' } });
+          }
           if (edit || ['Chat', 'RetryQaLog'].includes(payload?.name) && method === 'catalog.dispatch'
             || method === 'catalog.confirm' && process.env.PUNCHLIST_FIXTURE_WORK === 'draft') {
             fixture.control.send('public result', { detached: peer.aborted, result });
@@ -113,14 +122,15 @@ function instrumentRequests(source: string) {
   source = replace(source, request, `${request}
     if (stop.holds(socket)) fixture.control.send('stop registered', frame.id);
   `);
-  source = replace(source, 'await writeFrame(socket, { kind:', `
+  source = replace(source, "await writeFrame(socket, { kind: 'response', id,", `
+    if (id === 'detached switch') fixture.control.send('detached response write', id);
     if (fixture.holdPublic) {
       fixture.holdPublic = false;
       fixture.control.send('public request');
       await fixture.control.next('release public');
     }
-    if (peer.signal.aborted) return false;
-    await writeFrame(socket, { kind:
+    if (peer.signal.aborted) return;
+    await writeFrame(socket, { kind: 'response', id,
   `);
   source = replace(source, 'socket.destroy();\n  }\n}', `socket.destroy();
     fixture.control.send('public retired');
@@ -324,6 +334,7 @@ export async function processHost(
         control.send('release before Store');
         control.send('release cached');
         control.send('release public');
+        control.send('release boot');
         control.send('release catalog');
         control.send('release answer');
         control.send('release suggestion');
@@ -335,6 +346,19 @@ export async function processHost(
       await caller.stop('hard');
     },
   };
+}
+
+export async function fixturePeer(options: ReturnType<typeof fixture>, lifecycle?: true) {
+  const socket = await connectLocal(await ownershipEndpoint(options.install));
+  const frames = readFrames(socket);
+  try {
+    const id = await installIdentity(options.install);
+    await receivePublicHello(socket, frames, id, () => readPublicHostKey(options.install, id), lifecycle);
+    return { socket, frames };
+  } catch (error) {
+    socket.destroy();
+    throw error;
+  }
 }
 
 export async function seed(

@@ -232,6 +232,20 @@ test.each([true, false])('launch entry and admission through Vitest (isolation: 
     writeFileSync(path.join(folder, 'deadlineRunner.test.ts'), "import '../fixtures/deadline-gate/process-entry';");
     writeFileSync(path.join(folder, 'default.test.ts'), "import '../fixtures/deadline-gate/default-entry';");
     writeFileSync(path.join(folder, 'vitestExclude.test.ts'), "import '../fixtures/deadline-gate/forgotten-child';");
+    const host = path.join(tests, 'host');
+    mkdirSync(host);
+    writeFileSync(path.join(host, 'cliProofDraftInterrupted.test.ts'), `
+      import { expect, test, vi } from 'vitest';
+      import { processDeadlines } from '../setup/processDeadlines';
+      import { admitChild } from '../processChildLadder';
+      import { currentProcessEntry } from '../setup/processLaunchContext';
+      vi.setConfig(processDeadlines('testTimeout'));
+      test('a measured credit authorizes its exact process budget', () => {
+        const entry = currentProcessEntry();
+        expect(entry?.timeout).toBe(120_000);
+        expect(admitChild('credited launch').outerBy).toBe(entry?.outerBy);
+      }, 120_000);
+    `);
     const gate = path.join(root, 'out/gate/probe');
     mkdirSync(gate, { recursive: true });
     const { status, output } = await runShard(root, gate, isolated, false);
@@ -239,7 +253,7 @@ test.each([true, false])('launch entry and admission through Vitest (isolation: 
     expect(sentinels.filter((file) => existsSync(path.join(root, file))), 'unauthorized child launched').toEqual([]);
     expect(status, output).toBe(1);
     expect(output).toContain("expected 'original ready assertion' to be 'intentional failure'");
-    expect(output).toMatch(/1 failed \| 2 passed \(3\)/);
+    expect(output).toMatch(/1 failed \| 3 passed \(4\)/);
     expect(existsSync(path.join(root, 'admission-confirmed')), output).toBe(true);
     expect(existsSync(path.join(root, 'watchdog-confirmed')), output).toBe(true);
   } finally {

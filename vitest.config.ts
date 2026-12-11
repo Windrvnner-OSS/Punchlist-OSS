@@ -14,6 +14,7 @@ const serialFiles = [
   'tests/app/checklistItems.test.ts',
   'tests/app/checklistListRecords.test.ts',
   'tests/app/checklistItemsSearch.test.ts',
+  'tests/app/deletedTwiceScale.test.ts', // a 30 s budget on 390 crossed deletes, about 34 s of work in all
   'tests/backend/check-agent-scale.test.ts',
   'tests/backend/checklistImportAi.test.ts',
   'tests/backend/checklistComparisonScale.test.ts',

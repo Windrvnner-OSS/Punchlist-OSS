@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { processDeadlines } from '../setup/processDeadlines';
 import { expect, test, vi } from 'vitest';
+import { changedElsewhere } from '../../src/app/changedElsewhere';
 import { createCatalogSession } from '../../src/app/dispatchCatalog';
 import { pdf } from '../backend/docsKit';
 import { createCatalogPeer } from '../../src/host/catalogPeer';
@@ -151,3 +152,8 @@ test('a deal edit with an old base is refused as changed elsewhere, and a curren
 
 vi.setConfig(processDeadlines('testTimeout'));
 export const keepDefaultDeadlines = true;
+test('a changed-elsewhere refusal can identify its record without stale values', () => {
+  expect(changedElsewhere('conflict', undefined, 'question')).toStrictEqual({
+    kind: 'conflict', message: 'Changed elsewhere', reason: 'changedElsewhere', recordId: 'question',
+  });
+});

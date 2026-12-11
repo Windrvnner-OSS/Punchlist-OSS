@@ -92,7 +92,7 @@ office('Stop Draft All leaves the unreached questions untouched', async () => {
   const home = path.join(root, 'stop');
   const holds = holdsUnder(home);
   const pc = profile(program.file, path.join(home, 'pc'), holds.env);
-  await startTeam(pc, home, writeDataRoom(home));
+  const { deal } = await startTeam(pc, home, writeDataRoom(home));
   const rows = logRows();
   await importQaCsv(pc, home, qaGrid(rows));
   const before = await listQuestions(pc);
@@ -108,7 +108,7 @@ office('Stop Draft All leaves the unreached questions untouched', async () => {
       throw new Error(`Draft All ended before the four in-flight requests: ${result.stdout}`);
     })]);
     expect(holds.count('DRAFT', 'asked')).toBe(4);
-    expect(done(await pc.json('stop', 'drafting', '--deal', '1'))).toBeNull();
+    expect(done(await pc.json('stop', 'drafting', '--deal', '1'))).toEqual({ outcome: 'stopped', dealId: deal.id });
   } finally {
     holds.release('DRAFT');
     await running;

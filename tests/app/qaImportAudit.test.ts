@@ -4,8 +4,8 @@ import { expect, test, vi } from 'vitest';
 import { ApplyQaImport, PreviewQaImport } from '../../src/app/actions/qaImport';
 import { createCatalogSession } from '../../src/app/dispatchCatalog';
 import { DeleteDeal } from '../../src/app/commands/deals';
-import { UndoLastImport } from '../../src/app/commands/importQuestions';
-import { SetResponse } from '../../src/app/commands/questions';
+import { RevertImport, UndoLastImport } from '../../src/app/commands/importQuestions';
+import { CreateQuestion, DeleteQuestion, SetResponse } from '../../src/app/commands/questions';
 import { Undo } from '../../src/app/commands/undo';
 import { entriesOf, RestoreVersion } from '../../src/app/commands/keptVersions';
 import { dealQuestions } from '../../src/app/state';
@@ -237,3 +237,17 @@ test('Undo last import leaves both versions when a displaced typed response was 
     expect(responses()).toEqual([file, typed]);
     expect(dealQuestions(store.get(), dealId).map((question) => question.id)).toEqual([id]);
   });
+
+test('a revert identifies the deleted question separately from its number', async () => {
+  const fixture = make();
+  const { store } = fixture;
+  const dealId = await deal(store);
+  resultValue(await store.dispatch(CreateQuestion, { dealId, text: 'Can the facility be assigned?' }));
+  const [snapshot] = dealQuestions(store.get(), dealId);
+  resultValue(await store.dispatch(DeleteQuestion, { dealId, questionId: snapshot.id }));
+  expect(await store.dispatch(RevertImport, {
+    dealId, created: [], entries: [], restore: [snapshot], findings: [],
+  })).toMatchObject({
+    ok: false, error: { recordId: snapshot.id, message: `Q${snapshot.n} was deleted since the import` },
+  });
+});

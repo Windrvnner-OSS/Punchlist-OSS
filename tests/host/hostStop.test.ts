@@ -1,13 +1,9 @@
 // @vitest-environment node
 import { processDeadlines } from '../setup/processDeadlines';
 import { afterAll, beforeAll, expect, test, vi } from 'vitest';
-import { connectLocal } from '../../src/host/localSocket';
-import { installIdentity, ownershipEndpoint } from '../../src/host/ownership';
-import { receivePublicHello } from '../../src/host/publicHello';
-import { readPublicHostKey } from '../../src/host/publicHostKey';
-import { readFrames, writeFrame } from '../../src/host/socketFrames';
+import { writeFrame } from '../../src/host/socketFrames';
 import {
-  beginEdit, buildFixture, cleanFixture, fixture, fixtureConnector, output, processHost,
+  beginEdit, buildFixture, cleanFixture, fixture, fixtureConnector, fixturePeer, output, processHost,
   processTimeout, readDurable, seed,
   registerLifecycleHostCleanup,
 } from './hostLifecycleHarness';
@@ -17,10 +13,7 @@ beforeAll(() => buildFixture(), processTimeout);
 afterAll(() => cleanFixture(), processTimeout);
 
 async function stopSocket(options: ReturnType<typeof fixture>) {
-  const socket = await connectLocal(await ownershipEndpoint(options.install));
-  const frames = readFrames(socket);
-  const installId = await installIdentity(options.install);
-  await receivePublicHello(socket, frames, installId, () => readPublicHostKey(options.install, installId), true);
+  const { socket, frames } = await fixturePeer(options, true);
   return {
     async acknowledge() {
       await writeFrame(socket, { kind: 'request', id: 'stop', method: 'host.stop', payload: null });
@@ -99,7 +92,7 @@ test('a lifecycle connection is refused every request except host.stop', async (
   }
 }, processTimeout);
 
-test('a stop saves a folder choice whose successful reply was still being sent', async () => {
+test('a stop waits for the held reply of an already saved folder switch', async () => {
   const options = fixture();
   const replacement = fixture();
   // A replacement folder must already hold Punchlist records (#1929).
@@ -112,11 +105,15 @@ test('a stop saves a folder choice whose successful reply was still being sent',
     await host.command('hold public');
     const changed = caller.catalog.dispatch({ name: 'TeamFolder', input: { folder: replacement.folder } });
     await host.control.next('public request');
+    expect(options.install.places().sharedPath).toBe(replacement.folder);
     await socket.acknowledge();
+    const stopped = socket.finished();
+    const held = Symbol('reply still held');
+    const delay = new Promise((resolve) => setTimeout(() => resolve(held), 300));
+    expect(await Promise.race([stopped, delay])).toBe(held);
     host.control.send('release public');
     expect(await changed).toMatchObject({ ok: true, value: { data: { path: replacement.folder } } });
-    await socket.finished();
-    expect(options.install.places().sharedPath).toBe(replacement.folder);
+    await stopped;
   } finally {
     socket.close();
     await caller.close();

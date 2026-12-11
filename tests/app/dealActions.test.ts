@@ -150,7 +150,7 @@ describe('the check everything action', () => {
     const { store } = made;
     const dealId = await emptyDeal(made);
     const toasts = store.get().ui.toasts;
-    expect(await CheckEverything.run(store, { dealId })).toEqual(ok(summary));
+    expect(await CheckEverything.run(store, { dealId })).toEqual(ok({ ...summary, standing: [] }));
     const checked = store.get().checks[dealId];
     expect(checked).toEqual({
       at, offerDeep: sample, left: { ...unchecked, changed: false, at: expect.any(String) }, failedAt: null,

@@ -16,7 +16,7 @@ const office = test.skipIf(!hasHostOffice);
 let program: { dir: string; file: string };
 let root: string;
 beforeAll(async () => {
-  program = await buildProofProgram();
+  program = await buildProofProgram(undefined, { proofPageSize: QUESTIONS });
   mkdirSync('out', { recursive: true });
   root = mkdtempSync(path.resolve('out/cli-proof-pcs-'));
 }, processTimeout);
@@ -36,6 +36,15 @@ function sync(from: string, to: string) {
       mkdirSync(path.dirname(target), { recursive: true });
       cpSync(source, target);
     }
+  }
+}
+
+// Four question pairs or eight choices at once bound the load to eight CLI processes.
+async function inBatches<T>(rows: T[], size: number, run: (row: T) => Promise<void>) {
+  for (let start = 0; start < rows.length; start += size) {
+    const batch = await Promise.allSettled(rows.slice(start, start + size).map(run));
+    const failures = batch.flatMap((result) => result.status === 'rejected' ? [result.reason] : []);
+    if (failures.length) throw new AggregateError(failures, 'A batch of CLI commands failed');
   }
 }
 
@@ -79,7 +88,7 @@ office('the Q&A log is imported and reaches the second PC', async () => {
 }, processTimeout);
 
 office.each(batches)('both PCs edit the same question batch at offset %i', async (offset) => {
-  for (const question of asked.slice(offset, offset + batchSize)) {
+  await inBatches(asked.slice(offset, offset + batchSize), 4, async (question) => {
     const reference = `schedule 4, item ${question.n}`;
     const responses = [
       `Confirmed against the executed documents in ${reference}. No exceptions were noted.`,
@@ -91,7 +100,7 @@ office.each(batches)('both PCs edit the same question batch at offset %i', async
       b.json('answer', 'questions', question.id, responses[1], '--deal', '1'),
     ]);
     edits.forEach(done);
-  }
+  });
 }, processTimeout);
 
 async function readClashes(): Promise<Clash[]> {
@@ -110,11 +119,11 @@ office('both authored responses meet as conflicts on the questions they belong t
 }, processTimeout);
 
 office.each(batches)('a person settles the conflicts at offset %i', async (offset) => {
-  for (const row of clashes.slice(offset, offset + batchSize)) {
+  await inBatches(clashes.slice(offset, offset + batchSize), 8, async (row) => {
     const responses = authored.get(row.recordId)!;
     const keep = row.versions.find(({ data }) => data.response === responses[0])!;
     await approved(a, 'resolve', 'conflicts', '--record-id', row.recordId, '--keep', keep.id, '--deal', '1');
-  }
+  });
 }, processTimeout);
 
 function expectAuthoredAnswers(rows: Answer[], side: 0 | 1) {

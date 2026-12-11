@@ -14,7 +14,7 @@ type Budgets = { testTimeout: number; hookTimeout: number };
 type FileBudget = { allowed: Budgets; errors: string[] };
 type Kind = 'test' | keyof typeof hookMetadata;
 type Site = { kind: Kind; label: string; timeout: number; target: object };
-type Allowance = { kind: Kind; timeout: number | 'processTimeout'; count: number };
+type Allowance = { kind: Kind; timeout: number | 'processTimeout'; count: number; processReason?: string };
 const processTestFiles = new Set(processFiles);
 const byFile: Readonly<Record<string, readonly Allowance[]>> = allowances as Record<string, Allowance[]>;
 
@@ -51,8 +51,9 @@ function fileBudgets(
   return { allowed, errors };
 }
 
-export function deadlineCredits(name: string) {
-  const caps = new Map((byFile[name] ?? []).map(({ kind, timeout, count }) => {
+export function deadlineCredits(name: string, processOnly = false) {
+  const credits = (byFile[name] ?? []).filter((credit) => !processOnly || credit.processReason?.trim());
+  const caps = new Map(credits.map(({ kind, timeout, count }) => {
     const milliseconds = timeout === 'processTimeout' ? processTimeout : timeout;
     return [`${kind}:${milliseconds}`, count];
   }));
@@ -82,9 +83,12 @@ function violations(name: string, file: RunnerTestFile, baseline: Budgets, allow
 
 function registerEntries(name: string, file: RunnerTestFile, allowed: Budgets) {
   const processFile = processTestFiles.has(name);
+  const hasProcessCredit = deadlineCredits(name, true);
   for (const { target, ...site } of sites(file, name)) {
     const key = site.kind === 'test' ? 'testTimeout' : 'hookTimeout';
-    const approved = processFile && site.timeout === processTimeout && allowed[key] === processTimeout;
+    const approved = processFile && allowed[key] === processTimeout && (
+      site.timeout === processTimeout || (site.timeout > processTimeout && hasProcessCredit(site.kind, site.timeout))
+    );
     registerProcessSite(target, { ...site, approved });
   }
 }
