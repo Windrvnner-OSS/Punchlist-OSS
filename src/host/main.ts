@@ -7,7 +7,7 @@ import { startupFailure } from './startupFailure';
 import { validateKey } from '../backend/keyCheck';
 import { tokenHolder } from '../backend/signInToken';
 import { assertControl, control } from '../control';
-import { errorText, failedWith, ok, resultValue, unavailable } from '../domain/result';
+import { errorText, ok, resultValue, unavailable } from '../domain/result';
 import { catalogJson, createCatalogPeer, type Request } from './catalogPeer';
 import { fileSession, type SessionStore } from './chatgptSession';
 import { takeTurn } from './oauth';
@@ -27,6 +27,7 @@ import { resolveInstall, type Install } from './install';
 import { useOwnTempFolder } from './ownTemp';
 import { installIdentity, startOwned } from './ownership';
 import { endPeer } from './peerGone';
+import { requestFailed } from './requestFailed';
 import { answerPublicHello, type PublicProofHost } from './publicHello';
 import { publishPublicHostKey } from './publicHostKey';
 import {
@@ -43,7 +44,34 @@ interface HostEnding {
   log: HostEventLog;
 }
 
-const requestFailed = (error: unknown) => failedWith('The Punchlist host request failed', error);
+type CatalogFrame = Extract<WireFrame, { kind: 'request' }> & { method: Request['method'] };
+
+function catalogReceiver(
+  socket: Duplex, host: RunningHost, setup: ReturnType<typeof hostSetup>, log: HostEventLog, peer: AbortController,
+) {
+  const catalog = createCatalogPeer(peer.signal);
+  // #1739: With no runtime yet (a fresh install), only the setup commands answer.
+  const settingUp = () => host.inSetup() || setup.busy();
+
+  return async ({ id, method, payload, bytes }: CatalogFrame) => {
+    const pause = () => {
+      void writeFrame(socket, { kind: 'waitingForSignIn', id })
+        .catch((error) => endPeer(socket, error, 'telling a peer the host waits for sign-in'));
+    };
+    const dispatch = async (runtime: FolderRuntime) =>
+      ok(await catalog(runtime, { method, payload, bytes }));
+    const { result, switchResult } = await host.withReply(async () => (
+      settingUp()
+        ? await setup({ method, payload, bytes }, peer.signal).then(ok, requestFailed)
+        : await host.accept(dispatch, peer.signal, pause).catch(requestFailed)
+    ), peer.signal);
+    if (switchResult) reportFolderSwitch(log, switchResult);
+    if (peer.signal.aborted) return;
+    const dispatchResult = result.ok ? result.value : result;
+    const response = switchResult && !switchResult.ok ? switchResult : dispatchResult;
+    await writeFrame(socket, { kind: 'response', id, payload: catalogJson(response) });
+  };
+}
 
 async function publicPeer(
   socket: Duplex, local: PublicProofHost, host: RunningHost, setup: ReturnType<typeof hostSetup>, ending: HostEnding,
@@ -53,28 +81,7 @@ async function publicPeer(
   socket.once('close', detach);
   socket.once('end', detach);
   socket.on('error', detach);
-  const catalog = createCatalogPeer(peer.signal);
-  // #1739: With no runtime yet (a fresh install), only the setup commands answer.
-  const settingUp = () => host.inSetup() || setup.busy();
-
-  function receive(frame: Extract<WireFrame, { kind: 'request' }> & { method: Request['method'] }) {
-    return host.withReply(async () => {
-      const { id, method, payload, bytes } = frame;
-      const pause = () => {
-        void writeFrame(socket, { kind: 'waitingForSignIn', id })
-          .catch((error) => endPeer(socket, error, 'telling a peer the host waits for sign-in'));
-      };
-      const dispatch = async (runtime: FolderRuntime) =>
-        ok(await catalog(runtime, { method, payload, bytes }));
-      const result = settingUp()
-        ? await setup({ method, payload, bytes }, peer.signal).then(ok, requestFailed)
-        : await host.accept(dispatch, peer.signal, pause)
-          .catch(requestFailed);
-      if (peer.signal.aborted) return false;
-      await writeFrame(socket, { kind: 'response', id, payload: catalogJson(result.ok ? result.value : result) });
-      return result.ok && result.value.ok;
-    }).then((result) => reportFolderSwitch(ending.log, result));
-  }
+  const receive = catalogReceiver(socket, host, setup, ending.log, peer);
 
   /** A lifecycle peer may only stop the host; a stopping host answers nothing else. */
   function route(frame: Extract<WireFrame, { kind: 'request' }>, lifecycle: boolean) {

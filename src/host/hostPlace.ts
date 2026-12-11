@@ -5,6 +5,7 @@ import { hasTeamRecords, sameFolder, unusable } from '../backend/teamFolderFiles
 import { errorText, fail, invalid, ok, rejected, settled, unavailable, type Result } from '../domain/result';
 import type { SharedPlace, SharedFolderStatus } from '../ports';
 import type { Install } from './install';
+import { requestFailed } from './requestFailed';
 import type { FolderRuntime } from './runtime';
 
 type ChangeFolder = (folder: string) => Promise<Result<void>>;
@@ -43,7 +44,7 @@ interface Reply {
   folder?: string;
 }
 
-// #1739: Reserve the switch in the requesting command and close admission until its reply is sent.
+// #1739: Reserve the switch in the requesting command and close admission until dispatch and finalization finish.
 export function hostFolderRequests(active: () => FolderRuntime | null, change: ChangeFolder) {
   const replies = new AsyncLocalStorage<Reply>();
   let reserved: Reply | undefined;
@@ -78,20 +79,26 @@ export function hostFolderRequests(active: () => FolderRuntime | null, change: C
     return ok(undefined);
   }
 
-  async function withReply(send: () => Promise<boolean>): Promise<Result<void>> {
+  async function withReply<T>(dispatch: () => Promise<Result<Result<T>>>, signal: AbortSignal) {
     const reply: Reply = { admitting: false };
     try {
-      const sent = await replies.run(reply, send);
-      // The reply's own work has left runtime.accept, so teardown cannot wait on itself.
-      return sent && reply.folder && active() ? await change(reply.folder) : ok(undefined);
+      const result = await replies.run(reply, dispatch);
+      if (!result.ok || !result.value.ok || !reply.folder || signal.aborted) return { result };
+      // The dispatch has left runtime.accept, so teardown cannot wait on itself.
+      const folder = reply.folder;
+      const switchResult = active()
+        ? await settled(() => change(folder), requestFailed)
+        : unavailable('The Punchlist folder cannot be changed right now.');
+      return { result, switchResult };
     } finally {
       if (reserved === reply) reserved = undefined;
     }
   }
-  // #1739: Only the requesting reply can report the reserved selection before the runtime changes.
+
+  // #1739: Only the requesting dispatch can see the reserved selection.
   function pendingFolder() {
     const reply = replies.getStore();
-    if (reply && reply === reserved) return reply.folder;
+    if (reply?.admitting && reply === reserved) return reply.folder;
   }
   return { accept, use, withReply, pendingFolder };
 }

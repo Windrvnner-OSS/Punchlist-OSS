@@ -318,8 +318,9 @@ ended without confirming, naming the log folder.
 finds: the bundled copy, then the installed locations, then PATH. A failed startup discovery retains its diagnostic.
 Only a completed search that finds no LibreOffice suggests installing it. `team` uses the configured
 shared folder name and OneDrive discovery, or takes a path supplied by the caller. The old folder runtime remains
-authoritative until its admitted work drains. The host sends the folder switch reply before retiring that runtime,
-and restores the previous folder on a refused switch.
+authoritative until its admitted work drains. The host reports success only after the replacement is ready, saved,
+and active. A refusal keeps the previous selection and reports the underlying diagnostic, including a failed
+restoration attempt. The host continues trying to reopen the previous folder if immediate restoration fails.
 
 The Store asks the service for models and the person's name before ready. If the service is unreachable, the
 Store uses the same local profile as a signed-out start, with no models, but the saved sign-in can still make

@@ -33,9 +33,10 @@ export function hostEventLog({ stderr, now }: EventLogOptions): HostEventLog {
   };
 }
 
-/** A deferred folder switch can fail after its caller has received a reply. */
+/** Record a finalized switch even if its caller disconnected before the reply. */
 export function reportFolderSwitch(log: HostEventLog, result: Result<void>): void {
-  if (!result.ok) log.event('folderSwitchFailed', { error: result.error });
+  if (result.ok) log.event('folderSwitched');
+  else log.event('folderSwitchFailed', { error: result.error });
 }
 
 const LOG_PREFIX = 'host.';

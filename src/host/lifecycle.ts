@@ -34,8 +34,8 @@ export interface RunningHost {
   accept<T>(
     work: (runtime: FolderRuntime) => Promise<Result<T>>, signal?: AbortSignal, onPause?: () => void,
   ): Promise<Result<T>>;
-  /** Send a reply, then return the outcome of any folder switch the reply acknowledged (#1739). */
-  withReply(send: () => Promise<boolean>): Promise<Result<void>>;
+  /** Dispatch and finalize any reserved folder switch before replying (#1739). */
+  withReply: ReturnType<typeof hostFolderRequests>['withReply'];
   changeFolder(path: string): Promise<Result<void>>;
   /**
    * The host's stop fires (#2009): requests end, and so does the active runtime's long work, without waiting for
