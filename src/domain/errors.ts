@@ -100,6 +100,7 @@ function secretForms(secret: string): string[] {
   return [
     secret,
     encodeURIComponent(secret),
+    new URLSearchParams({ secret }).toString().slice('secret='.length),
     JSON.stringify(secret).slice(1, -1),
     // #2140: a form under 4 characters would mask ordinary words, so it is not looked for.
     ...encodedForms.filter((form) => form.length >= 4),
@@ -112,7 +113,7 @@ export function secretSpellings(secrets: string[]): string[] {
 }
 
 /** What a service said, with the credential removed in case the service echoed the request back. */
-export function withoutSecrets(text: string, secrets: string[]): string {
+export function withoutSecrets(text: string, secrets: string[], mask = '***'): string {
   // Mask each covered stretch once, joining adjacent stretches. An empty secret covers nothing.
   const covered: [number, number][] = [];
   const shapes = secretSpellings(secrets);
@@ -127,7 +128,7 @@ export function withoutSecrets(text: string, secrets: string[]): string {
   for (const [start, end] of covered) {
     if (start > from) shown += text.slice(from, start);
     if (end > from) {
-      if (start > from || from === 0) shown += '***';
+      if (start > from || from === 0) shown += mask;
       from = end;
     }
   }

@@ -12,6 +12,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { control } from '../control';
+import { chained, whenSettled } from '../domain/errors';
+import { errorText } from '../domain/result';
 import { parseCsvPaced, type Sheet, type SheetEdit } from '../domain/sheets';
 import type { ChangeList, Converter, ConvertInfo } from './convert';
 import { CSV_TEXT_SLICE, nextTurn } from './csvPacing';
@@ -21,7 +23,6 @@ import { endLeftovers, holdFolder, sweepCopies } from './libreOfficeProfile';
 import { run, StillRunning } from './officeProcess';
 import { publishStagedPdf } from './stagedPdf';
 import { noted } from '../ports/errorNotes';
-import { chained, whenSettled } from '../domain/errors';
 import { makeStagingFolder } from './temporaryFile.mjs';
 
 /**
@@ -99,7 +100,7 @@ function openSession(soffice: string, timeoutMs: number, profile: string): Sessi
     // cannot be ended, both reasons are kept
     await endLeftovers(folder).catch((leftover: unknown) => {
       unconfirmed = true;
-      noted(leftover, 'ending LibreOffice after a failed run');
+      throw chained(errorText(leftover), error);
     });
     throw error;
   });

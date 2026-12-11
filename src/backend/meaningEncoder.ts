@@ -1,6 +1,6 @@
 import { access } from 'node:fs/promises';
 import path from 'node:path';
-import { chained } from '../domain/errors';
+import { chained, isKind } from '../domain/errors';
 import { maxOf } from '../domain/extrema';
 import type { MeaningModel } from '../domain/meaningSearch';
 import { MEANING_PRECISION, MEANING_TOKEN_LIMIT, meaningModelSpec } from './meaningModels';
@@ -19,7 +19,7 @@ async function localModelFolder(root: string, size: MeaningModel) {
       await access(path.join(folder, file));
     }
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+    if (!isKind(error, 'ENOENT')) throw error;
     const missing = chained(`The ${size} meaning search model files are missing.`, error);
     throw Object.assign(missing, { code: 'missingModel' });
   }

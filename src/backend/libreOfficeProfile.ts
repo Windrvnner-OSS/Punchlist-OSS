@@ -43,7 +43,7 @@ export function processesUsing(url: string): number[] {
       if (arguments_.includes(wanted) && Number(name) !== process.pid) found.push(Number(name));
     } catch (error) {
       // a process that ended while being read is gone; anything else (a /proc that cannot be read) is not "unused"
-      if (!['ENOENT', 'ESRCH'].includes((error as NodeJS.ErrnoException).code ?? '')) throw error;
+      if (!isKind(error, 'ENOENT', 'ESRCH')) throw error;
     }
   }
   return found;
@@ -53,7 +53,7 @@ const killProcess = (pid: number) => {
   try {
     process.kill(pid, 'SIGKILL');
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== 'ESRCH') throw error;
+    if (!isKind(error, 'ESRCH')) throw error;
   }
 };
 

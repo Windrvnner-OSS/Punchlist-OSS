@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { chained, copiedFields, isKind } from '../domain/errors';
+import { errorText } from '../domain/result';
 import { noted } from '../ports/errorNotes';
 import { copyWithoutReplacing } from './temporaryFile.mjs';
 
@@ -119,7 +120,7 @@ function placePublishedBytes(
     try {
       copyWithoutReplacing(temporary, target, { created, keepPartial: true, stoppedShort, mode, retainUnflushed });
     } catch (copyError) {
-      throw chained(`Exclusive copy after link failed: ${String(error)}`, copyError);
+      throw chained(`Exclusive copy after link failed: ${errorText(error)}`, copyError);
     }
     noted(error, 'Linking published bytes before successful exclusive copy');
     return;

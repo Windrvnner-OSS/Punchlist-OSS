@@ -79,14 +79,16 @@ it('keeps both header access errors and cleanup diagnostics at the conversion bo
   fs.writeFileSync(input, zipOf({ 'word/document.xml': wordPart(paragraph) }));
   const original = new Error('profile cleanup denied', { cause: new Error('process still held') });
   const cleanup = vi.spyOn(profileTools, 'endLeftovers').mockRejectedValueOnce(original);
-  const notes: ErrorNote[] = [];
-  installErrorNotes((note) => notes.push(note));
   try {
-    await expect(convert(input, root, 'terms.pdf').catch((error) => errorText(error)))
-      .resolves.toContain('absent-soffice');
-    expect(notes).toContainEqual(expect.objectContaining({ text: expect.stringContaining('process still held') }));
+    const result = convert(input, root, 'terms.pdf');
+    await expect(result).rejects.toMatchObject({
+      message: 'profile cleanup denied: process still held',
+      cause: expect.objectContaining({ message: expect.stringContaining('absent-soffice') }),
+    });
+    await expect(result.catch(errorText)).resolves.toMatch(
+      /profile cleanup denied: process still held.*absent-soffice/s,
+    );
   } finally {
     cleanup.mockRestore();
-    installErrorNotes(undefined);
   }
 });

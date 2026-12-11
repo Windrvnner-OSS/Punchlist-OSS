@@ -4,6 +4,7 @@ import { describeCatalog } from '../../src/app/catalog';
 import { TYPED_NAMES } from '../../src/app/typedNames';
 import { run } from '../../src/cli/main';
 import { ok } from '../../src/domain/result';
+import { setup } from './runnerHarness';
 
 test('stop host uses lifecycle control and never requests a normal connection', async () => {
   const output: string[] = [];
@@ -35,4 +36,14 @@ test('stop host uses lifecycle control and never requests a normal connection', 
   expect(await run({ ...deps, argv: ['stop', 'host', '--restart'] })).toBe(0);
   expect(output.join('')).toContain('The Punchlist host is running after restart.');
   expect(restarts).toEqual([false, true]);
+});
+
+test.each([
+  ['--base 0', '--base', '0'],
+  ['--deal ""', '--deal', ''],
+  ['--file ""', '--file', ''],
+])('stop host refuses %s without touching lifecycle control', async (_name, flag, value) => {
+  const { go, calls } = setup({ rows: TYPED_NAMES, descriptions: describeCatalog() });
+  expect(await go('stop', 'host', flag, value)).toBe(2);
+  expect(calls).toEqual([]);
 });

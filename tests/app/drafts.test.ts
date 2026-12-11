@@ -6,8 +6,10 @@ import { draftRequestKey } from '../../src/app/actions/requestQuestionDraft';
 import { memRepo, disk, refuseNext, refuse, quota, toAQuestion, ELSEWHERE, type MemRepo } from '../adapters/memRepo';
 import { mockAi, mockDocuments, mockSession } from '../adapters/mocks';
 import { CreateDeal } from '../../src/app/commands/deals';
-import { CreateQuestion, EditQuestionField, SetResponse, DeleteQuestion } from '../../src/app/commands/questions';
-import { RequestDraft, DiscardDraft, AcceptDraft } from '../../src/app/commands/drafts';
+import {
+  CreateQuestion, EditQuestionField, SetResponse, DeleteQuestion, UseAsResponse,
+} from '../../src/app/commands/questions';
+import { RequestDraft, DiscardDraft, AcceptDraft, ApplyDraft } from '../../src/app/commands/drafts';
 import { csvCodec } from '../../src/adapters/spreadsheet';
 import { MemoryLocal } from '../adapters/local';
 import { isDraftStale } from '../../src/domain/transitions';
@@ -15,7 +17,137 @@ import { runDraftAll, eligibleForDraft } from '../../src/app/actions/draftAll';
 import type { AiService } from '../../src/ports';
 import { ok, fail, resultValue } from '../../src/domain/result';
 
+import { ImportQuestions } from '../../src/app/commands/importQuestions';
+import { prepareImport, suggestMapping, TEXT_MAX } from '../../src/domain/importExport';
+import { portfolioQuestions } from '../fixtures/portfolioQuestions';
+import { deferred } from '../fixtures/deferred';
+
 import { clock, ids, foundDraft, make, dealWithQuestion, settle, sleep } from './draftsFixture';
+
+async function draftPortfolio(store: Store) {
+  await store.boot();
+  resultValue(await store.dispatch(CreateDeal, { name: 'Datum', folders: [] }));
+  const dealId = Object.keys(store.get().deals)[0];
+  const columns = ['No.', 'Question'];
+  const table = portfolioQuestions().map((text, index) => [String(index + 1), text]);
+  const { rows } = prepareImport(table, suggestMapping(columns));
+  resultValue(await store.dispatch(ImportQuestions, { dealId, rows }, { quiet: true }));
+  expect(Object.keys(store.get().questions)).toHaveLength(2376);
+  const questionId = Object.values(store.get().questions).find((question) => question.n === 1200)!.id;
+  return { dealId, questionId };
+}
+
+async function expectDraftRestored(store: Store, target: { dealId: string; questionId: string }) {
+  const question = () => store.get().questions[target.questionId];
+  const before = structuredClone(question());
+  expect(before.draft?.earlier).toBeDefined();
+  const changes = {
+    DiscardDraft: () => store.dispatch(DiscardDraft, target),
+    AcceptDraft: () => store.dispatch(AcceptDraft, target),
+    UseAsResponse: () => store.dispatch(UseAsResponse, {
+      ...target, text: 'The agreement has been amended.', sources: [],
+    }),
+  };
+  for (const [command, change] of Object.entries(changes)) {
+    const { opId } = resultValue(await change());
+    expect(question().draft, command).toBeUndefined();
+    resultValue(await store.undo(opId));
+    expect(question(), command).toStrictEqual({
+      ...before, rev: question().rev, updatedAt: question().updatedAt,
+    });
+  }
+}
+
+const firstText = 'The signed agreement requires 1.35x. [^1]';
+const sources = [{
+  doc: 'Agreement.pdf', docId: 'doc1', loc: 'p. 14', quote: 'requires 1.35x', quoteUnchecked: true as const,
+}];
+
+it('Earlier draft survives redraft and restart', async () => {
+  const found = (text: string) => ok({ status: 'found' as const, text, sources });
+  const { store, kv } = make({ draft: async () => found(firstText) });
+  const target = await draftPortfolio(store);
+  const { dealId, questionId } = target;
+  const first = resultValue(await store.dispatch(RequestDraft, target));
+  await store.settled(first.opId);
+  const original = store.get().questions[questionId].draft!;
+  const earlier = { text: original.text, sources, forWording: original.forWording };
+  const interrupted = deferred<Awaited<ReturnType<AiService['draft']>>>();
+  const { store: beforeRestart } = make({ draft: () => interrupted.promise }, kv);
+  store.dispose();
+  await beforeRestart.boot();
+  await beforeRestart.loadDeal(dealId);
+  resultValue(await beforeRestart.dispatch(RequestDraft, target));
+  expect(beforeRestart.get().questions[questionId].draft).toMatchObject({ status: 'pending', earlier });
+  beforeRestart.dispose();
+
+  const results = [
+    fail({ kind: 'failed', message: 'Provider failed' }),
+    ok({ status: 'none' as const, text: '', sources: [] }),
+    found('x'.repeat(TEXT_MAX + 1)),
+    found('The amended agreement requires 1.40x. [^1]'),
+  ];
+  const { store: restarted } = make({ draft: async () => results.shift()! }, kv);
+  await restarted.boot();
+  await restarted.loadDeal(dealId);
+  const draft = () => restarted.get().questions[questionId].draft;
+  await settle(restarted, questionId, 'failed');
+  expect(draft()).toMatchObject({ status: 'failed', earlier });
+  for (const status of ['failed', 'none', 'failed', 'found']) {
+    const { opId } = resultValue(await restarted.dispatch(RequestDraft, target));
+    await restarted.settled(opId);
+    expect(draft()).toMatchObject({ status, earlier });
+  }
+  restarted.dispose();
+});
+
+async function redraftedQuestion(status: 'found' | 'none') {
+  const replies = [
+    { status: 'found' as const, text: firstText, sources },
+    status === 'none' ? { status, text: '', sources: [] } : {
+      status,
+      text: 'The amendment requires 1.40x. [^1]',
+      sources: [{ doc: 'Amendment.pdf', docId: 'doc2', loc: 'p. 2' }],
+    },
+  ];
+  const { store } = make({ draft: async () => ok(replies.shift()!) });
+  const target = await draftPortfolio(store);
+  const draft = () => store.get().questions[target.questionId].draft!;
+  const first = resultValue(await store.dispatch(RequestDraft, target));
+  await store.settled(first.opId);
+  const earlier = {
+    text: ['The signed agreement requires 1.35x.', { cite: 1, before: ' ' }],
+    sources,
+    forWording: draft().forWording,
+  };
+  const { opId } = resultValue(await store.dispatch(RequestDraft, target));
+  await store.settled(opId);
+  expect(draft()).toMatchObject({ status, opId });
+  expect(draft().earlier).toStrictEqual(earlier);
+  return { store, target, draft, opId };
+}
+
+it.each(['found', 'none'] as const)('a late failure after %s does not lose the earlier draft', async (status) => {
+  const { store, target, draft, opId } = await redraftedQuestion(status);
+  try {
+    const before = structuredClone(draft());
+    const result = { status: 'failed' as const, error: 'Late failure' };
+    resultValue(await store.dispatch(ApplyDraft, { ...target, requestOpId: opId, result }));
+    const expected = status === 'found' ? before : { ...before, status: 'failed', error: 'Late failure' };
+    expect(draft()).toStrictEqual(expected);
+  } finally {
+    store.dispose();
+  }
+});
+
+it('accept, use as response, and discard consume the draft and Undo restores it to the same question', async () => {
+  const { store, target } = await redraftedQuestion('found');
+  try {
+    await expectDraftRestored(store, target);
+  } finally {
+    store.dispose();
+  }
+});
 
 describe('drafts', () => {
   it('request → pending → found, then accept records response, provenance, responder, date and status in one operation; undo reverses all of it', async () => {

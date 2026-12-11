@@ -6,10 +6,11 @@ import { expectOk } from '../expectOk';
 import { describe, it, expect, vi } from 'vitest';
 import { LogRepository, type Folder } from '../../src/backend/logRepository';
 import type { Line } from '../../src/backend/changeLines';
+import { CITED_PIECES_SCHEMA, EARLIER_DRAFT_SCHEMA } from '../../src/domain/model';
 import { resultValue } from '../../src/domain/result';
 import { portfolioQuestions } from '../fixtures/portfolioQuestions';
 
-const build = vi.hoisted(() => ({ schema: 6 }));
+const build = vi.hoisted(() => ({ schema: 7 }));
 vi.mock('../../src/domain/model', async (original) => ({
   ...(await original<typeof import('../../src/domain/model')>()),
   get CURRENT_SCHEMA() { return build.schema; },
@@ -61,7 +62,7 @@ const lineSchemas = (shared: Memory) => [...shared.files.values()].join('').spli
 describe('a build without citation pieces reading this build\'s log (#287)', () => {
   it('keeps the questions that carry pieces as they are and still edits every other question', async () => {
     const shared = new Memory();
-    build.schema = 6;
+    build.schema = EARLIER_DRAFT_SCHEMA;
     const writer = repository(shared, 'new');
     const add = (rows: { id: string }[]) =>
       ({ dealId: 'd1', add: rows.map(({ id }) => ({ kind: 'question' as const, id })) });
@@ -155,10 +156,63 @@ it('schema-5 writer cannot update or delete a schema-6 record', async () => {
   resultValue(await older.transaction({ writes: [write({ ...regular[1], response: 'Confirmed.' }, 1)] }));
   expect(resultValue(await older.get('question', data.id))?.envelope).toMatchObject({ schema: 6, data });
 
-  build.schema = 6;
+  build.schema = EARLIER_DRAFT_SCHEMA;
   const current = repository(shared, 'current');
   resultValue(await current.transaction({ writes: [write({ ...data, text: 'Does the lock-up ratio apply?' }, 1)] }));
   expect(resultValue(await current.get('question', data.id))?.envelope).toMatchObject({
     schema: 6, data: { response: data.response },
   });
+});
+
+it('schema-6 writer cannot change an earlier draft or its snapshots', async () => {
+  const shared = new Memory();
+  const local = new Memory();
+  const open = (label: string) => new LogRepository({
+    shared, local, label, user: () => label, clock: () => stamp, newId: () => label,
+  });
+  build.schema = EARLIER_DRAFT_SCHEMA;
+  const writer = open('writer');
+  const data = {
+    ...regular[0], draft: { status: 'none', text: '', sources: [], forWording: 'abc',
+      earlier: { text: 'Prior draft.', sources: [source], forWording: 'abc' } },
+  };
+  resultValue(await writer.transaction({ writes: [write(data, null), write(mixed, null)] }));
+  const tombstone = { kind: 'question', dealId: 'd1', snapshot: data };
+  const op = { state: 'succeeded', inverse: { command: 'RestoreQuestionSnapshot', input: { snapshot: data } } };
+  const tombWrite = { kind: 'tombstone' as const, id: 't1', data: tombstone, expectedRev: null };
+  const opWrite = { kind: 'op' as const, id: 'op1', data: op, expectedRev: null };
+  resultValue(await writer.transaction({ writes: [tombWrite] }));
+  resultValue(await writer.transaction({ writes: [opWrite] }));
+  await writer.close();
+  expect(lineSchemas(shared)).toEqual([7, 7]);
+
+  build.schema = CITED_PIECES_SCHEMA;
+  const older = open('older');
+  const protectedWrites = [write(data, 1), { ...tombWrite, expectedRev: 1 }, { ...opWrite, expectedRev: 1 }];
+  for (const { kind, id } of protectedWrites) {
+    expect(resultValue(await older.get(kind, id))?.envelope.schema).toBe(7);
+    const edit = await older.transaction({ writes: [{ kind, id, expectedRev: 1, data: {} }] });
+    expect(!edit.ok && edit.error).toEqual({ kind: 'rejected', message: newer });
+    const removal = await older.transaction({ writes: [], deletes: [{ kind, id, expectedRev: 1 }] });
+    expect(!removal.ok && removal.error).toEqual({ kind: 'rejected', message: newer });
+  }
+  resultValue(await older.transaction({ writes: [write({ ...mixed, text: 'Which ratio applies?' }, 1)] }));
+  expect(resultValue(await older.get('question', data.id))?.envelope.data).toEqual(data);
+});
+
+it('schema-6 writer can edit a cited draft that has no earlier draft', async () => {
+  const shared = new Memory();
+  build.schema = EARLIER_DRAFT_SCHEMA;
+  const writer = repository(shared, 'writer');
+  const data = {
+    ...regular[0],
+    draft: { status: 'found', text: ['The ratio is 1.35x.', { cite: 1 }], sources: [source], forWording: 'abc' },
+  };
+  resultValue(await writer.transaction({ writes: [write(data, null)] }));
+
+  build.schema = CITED_PIECES_SCHEMA;
+  const older = repository(shared, 'older');
+  const edited = { ...data, text: 'Which lock-up ratio applies?' };
+  resultValue(await older.transaction({ writes: [write(edited, 1)] }));
+  expect(resultValue(await older.get('question', data.id))?.envelope).toMatchObject({ schema: 6, data: edited });
 });

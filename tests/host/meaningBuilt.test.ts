@@ -43,7 +43,7 @@ test('the CLI emits a Node worker beside the host that reports missing model fil
     expect(ranking).toMatchObject({
       result: {
         ok: false,
-        error: { message: expect.stringMatching(/^The medium meaning search model files are missing\./) },
+        error: { message: expect.stringMatching(/^The medium meaning search model files are missing\.: ENOENT:/) },
       },
       status: { serving: null, indexed: 0, total: 1, unembedded: 1 },
     });
