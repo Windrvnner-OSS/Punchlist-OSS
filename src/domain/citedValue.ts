@@ -82,3 +82,16 @@ export function hasNumericFindingCitations(body: readonly Cited[]): boolean {
   return body.some((paragraph) => typeof paragraph !== 'string'
     && paragraph.some((part) => typeof part !== 'string' && 'cite' in part));
 }
+
+/** A recognized paragraph needs at least one atom, not just literal strings. */
+function isCitationParagraph(data: unknown[]): boolean {
+  return data.some((part) => part !== null && typeof part === 'object')
+    && data.every((part) => typeof part === 'string' || CitationAtom.safeParse(part).success);
+}
+
+export function containsCitationPieces(data: unknown): boolean {
+  if (data === null) return false;
+  if (typeof data !== 'object') return false;
+  const pieces = Array.isArray(data) && isCitationParagraph(data);
+  return pieces || Object.values(data).some(containsCitationPieces);
+}
