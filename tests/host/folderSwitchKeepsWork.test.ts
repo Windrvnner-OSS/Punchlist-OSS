@@ -2,6 +2,7 @@
 // #2009: only a caller's disconnect and `stop host` stop work. A folder switch lets the requests in flight and the
 // work the old folder already started (a draft's model call) finish, as the folder keeper's change wait expects, and
 // `stop host` still ends them, also on a folder whose backend is still opening.
+import { expectOk } from '../expectOk';
 import { waitForStep } from '../deadlines';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';

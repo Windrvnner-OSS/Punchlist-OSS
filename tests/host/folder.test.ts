@@ -1,6 +1,7 @@
 // @vitest-environment node
 // This PC's Punchlist folder (folderKeeper in src/host/folderKeeper.ts) on the real backend and stand-in folders: a folder that
 // cannot be used never costs what a person saved, and never leaves the app unable to save or to start.
+import { expectOk } from '../expectOk';
 import { waitForStep } from '../deadlines';
 import { describe, it, expect, afterEach, vi } from 'vitest';
 import { execFileSync } from 'node:child_process';
@@ -171,7 +172,7 @@ describe('the Punchlist folder', () => {
     const msg = (id: string) => ({
       id, role: 'me' as const, text: id, state: 'done' as const, at: '2026-11-17T00:00:00.000Z',
     });
-    expect((await p.keeper.backend()!.conversations.save('deal:d1', [msg('m1')])).ok).toBe(true);
+    expectOk(await p.keeper.backend()!.conversations.save('deal:d1', [msg('m1')]));
     expect((await p.keeper.use(bad)).ok).toBe(false);
     const back = p.keeper.backend()!;
     expect(back.person()).toBe('jroe');
@@ -179,7 +180,7 @@ describe('the Punchlist folder', () => {
     expect(Object.keys(restored)).toEqual(['deal:d1']);
     expect(restored['deal:d1']).toMatchObject([{ id: 'm1', text: 'm1' }]);
     // Sealed saves append new events, not snapshots reconciled by message ID.
-    expect((await back.conversations.save('deal:d1', [msg('m2')])).ok).toBe(true);
+    expectOk(await back.conversations.save('deal:d1', [msg('m2')]));
     await back.close();
     // the next start, signed in as the same person, has both messages
     const again = pc(root); expect(await again.keeper.openReady()).toBe(true); await again.keeper.backend()!.session.load();

@@ -133,7 +133,7 @@ describe('a save that could not be written, at the edges', () => {
       }
       write(name, x);
     };
-    expect((await a.store.dispatch(CreateQuestion, { dealId, text: 'Only once please' })).ok).toBe(true);
+    expectOk(await a.store.dispatch(CreateQuestion, { dealId, text: 'Only once please' }));
     a.kv.local.append = write;
     expect(a.store['lifetime']['heartbeat']).not.toBeNull();
     // The first window's heartbeat goes on meanwhile.
@@ -243,7 +243,7 @@ describe('more edge cases', () => {
       }
       write(name, x);
     };
-    expect((await store.dispatch(CreateQuestion, { dealId, text: 'Once the journal was busy' })).ok).toBe(true);
+    expectOk(await store.dispatch(CreateQuestion, { dealId, text: 'Once the journal was busy' }));
     kv.local.append = write;
     expect(store['lifetime']['heartbeat']).not.toBeNull();
     expectOk(await edit(store, dealId, 6, 'A later save'));

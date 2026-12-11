@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { expectOk } from '../expectOk';
 import { waitForStep } from '../deadlines';
 import './actionConfirmationRaces';
 import './operationControlsCases';

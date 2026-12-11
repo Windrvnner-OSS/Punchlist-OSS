@@ -219,7 +219,7 @@ it('cached unread view cannot authorize an unconditional journal write', async (
   const storage = disk();
   const repo = memRepo(clock, storage);
   const writes = [{ kind: 'op' as const, id: 'cached', expectedRev: 'any' as const, data: { state: 'failed' } }];
-  expect((await repo.transaction({ writes })).ok).toBe(true);
+  expectOk(await repo.transaction({ writes }));
   const read = storage.local.read.bind(storage.local);
   storage.local.read = (name) => {
     if (name === 'ops.json') {

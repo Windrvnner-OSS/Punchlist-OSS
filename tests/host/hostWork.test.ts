@@ -1,3 +1,4 @@
+import { expectOk } from '../expectOk';
 import { waitForStep } from '../deadlines';
 import { rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';

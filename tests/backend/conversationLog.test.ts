@@ -129,7 +129,7 @@ describe('conversations in the synced folder', () => {
     expect(local.list()).toEqual([]);
     expect(shared.list()).toEqual([]);
     local.refuse = false;
-    expect((await log.save('all:c1', [message])).ok).toBe(true);
+    expectOk(await log.save('all:c1', [message]));
     expect(frames(shared).flatMap(({ events }) => events.map(({ order }) => order))).toEqual([1]);
   });
   it('a shared folder that cannot be read costs nothing of what this PC kept: its conversations still load', async () => {
@@ -151,7 +151,7 @@ describe('conversations in the synced folder', () => {
     const at = clock();
     const messages = Array.from({ length: 2000 }, (_, index) =>
       msg(`m${index}`, 'me', `Does clause ${index} survive a change of control?`, at));
-    expect((await log.save('all:c1', messages)).ok).toBe(true);
+    expectOk(await log.save('all:c1', messages));
     expect(frames(shared)[0].events).toHaveLength(2000);
     expect(read.mock.calls.length).toBeLessThan(10);
   });
@@ -409,7 +409,7 @@ describe('conversations in the synced folder', () => {
     const log = conversationLog({ shared, local, binding: 'fixture', user: () => 'adoe', clock });
     const key = 'deal:d1:c1';
     const history = Array.from({ length: 300 }, (_, index) => msg(`q${index}`, 'me', `Contract ${index}`, clock()));
-    expect((await log.save(key, history)).ok).toBe(true);
+    expectOk(await log.save(key, history));
     const next = [
       msg('q300', 'me', 'When is revenue recognized?', clock()), msg('a300', 'ai', 'On acceptance.', clock()),
     ];
@@ -417,7 +417,7 @@ describe('conversations in the synced folder', () => {
     expect((await log.save(key, next)).ok).toBe(false);
     expect(resultValue(await log.load())[key]).toHaveLength(300);
     local.refuse = false;
-    expect((await log.save(key, next)).ok).toBe(true);
+    expectOk(await log.save(key, next));
     const home = conversationLog({ shared, local: new Mem(), binding: 'fixture', user: () => 'adoe', clock });
     expect(resultValue(await home.load())[key].map(({ id }) => id)).toEqual([...history, ...next].map(({ id }) => id));
     expect(frames(shared).map(({ events }) => events.length)).toEqual([300, 2]);
@@ -456,7 +456,7 @@ describe('a failure underneath keeps its text (#1646)', () => {
     const shared = new Refusing();
     const log = conversationLog({ shared, local: new Mem(), binding: 'fixture', user: () => 'adoe', clock });
     shared.refuse = true;
-    expect((await log.save('all:c1', [msg('m1', 'me', 'Q', clock())])).ok).toBe(true);
+    expectOk(await log.save('all:c1', [msg('m1', 'me', 'Q', clock())]));
     expect(log.delivery().pending[0]?.cause).toContain('EACCES');
   });
 
@@ -480,7 +480,7 @@ it('replays ordinary and unfinished replies and kept model threads from a sealed
   const kept = { ...msg('kept', 'ai', 'A kept answer.', at), thread: {
     id: 'thread-1', model: 'standard', tokens: 100, opened: [], questions: [],
   } };
-  expect((await writer.save(key, [ordinary, stopped, kept])).ok).toBe(true);
+  expectOk(await writer.save(key, [ordinary, stopped, kept]));
   const reader = conversationLog({ shared, local: new Mem(), binding: 'fixture', user: () => 'pc', clock });
   expect(await reader.load()).toMatchObject({ ok: true, value: { [key]: [ordinary, stopped, kept] } });
 });

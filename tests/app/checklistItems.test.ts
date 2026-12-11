@@ -381,14 +381,14 @@ describe('the firm’s checklist and each deal’s items', () => {
       dealId: id,
       items: [{ text: 'Insurance is in place', from: [{ layer: 'deal', value: '' }] }],
     });
-    expect(added.ok).toBe(true);
+    expectOk(added);
     await syncAll(firstPc, secondPc);
     await secondPc.store.boot();
     await secondPc.store.loadDeal(id, { gaps: false });
     const iid = itemId(id, 'Insurance is in place');
-    expect((await firstPc.store.dispatch(SetItemsOff, { dealId: id, off: [iid] })).ok).toBe(true);
-    expect((await secondPc.store.dispatch(SetItemsOff, { dealId: id, off: [iid] })).ok).toBe(true);
-    expect((await secondPc.store.dispatch(SetItemsOff, { dealId: id, on: [iid] })).ok).toBe(true);
+    expectOk(await firstPc.store.dispatch(SetItemsOff, { dealId: id, off: [iid] }));
+    expectOk(await secondPc.store.dispatch(SetItemsOff, { dealId: id, off: [iid] }));
+    expectOk(await secondPc.store.dispatch(SetItemsOff, { dealId: id, on: [iid] }));
     await syncAll(firstPc, secondPc);
     await firstPc.store.retryDeal(id);
     const conflict = firstPc.store.get().conflicts[iid];
@@ -400,7 +400,7 @@ describe('the firm’s checklist and each deal’s items', () => {
     expect(!blocked.ok && blocked.error.message).toMatch(/Two versions\. Choose one first|two versions/i);
     const on = conflict.versions.find((v) => (v.data as any)?.off === false)!;
     const resolved = await firstPc.store.dispatch(ResolveConflict, { dealId: id, recordId: iid, keep: on.id });
-    expect(resolved.ok).toBe(true);
+    expectOk(resolved);
     expect(firstPc.store.get().conflicts[iid]).toBeUndefined();
     expect(firstPc.store.get().items[iid].off).toBe(false);
   });

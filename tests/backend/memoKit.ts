@@ -1,5 +1,6 @@
+import { expectOk } from '../expectOk';
 import { MemoryJournal } from '../adapters/memoryJournal';
-import { expect } from 'vitest';
+import type { Result } from '../../src/domain/result';
 import { nodeAi, type AiDocs } from '../../src/backend/ai';
 import { StandInService } from '../../src/backend/service';
 import { StoreKeeper } from '../../src/backend/storeKeeper';

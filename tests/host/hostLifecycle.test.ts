@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { expectOk } from '../expectOk';
 import { waitForStep } from '../deadlines';
 import { readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';

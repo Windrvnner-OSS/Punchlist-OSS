@@ -1,3 +1,4 @@
+import { expectOk } from '../expectOk';
 import { journalRecords } from '../adapters/journalFixtures';
 import { expect, vi } from 'vitest';
 import { Store } from '../../src/app/store';

@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { expectOk } from '../expectOk';
 import { journalRecords } from '../adapters/journalFixtures';
 import { describe, it, expect, vi } from 'vitest';
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
@@ -26,6 +27,7 @@ import {
 } from '../../src/app/commands/findings';
 import { ResolveConflict } from '../../src/app/commands/conflicts';
 import { dealQuestions, dealFindings } from '../../src/app/state';
+import type { Result } from '../../src/domain/result';
 import type { Repository } from '../../src/ports';
 import { processTimeout } from '../deadlines';
 import { clock, laptopEdits, Mem, pc, q, relay, texts, val } from './logRepositoryKit';

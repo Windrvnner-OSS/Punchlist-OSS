@@ -97,7 +97,7 @@ describe('fields this build does not know', () => {
     const dealId = Object.keys(current.store.get().deals)[0];
     const title = 'No bond';
     for (const workstream of ['Legal', 'Finance']) {
-      expect((await current.store.dispatch(CreateFinding, { dealId, title, workstream })).ok).toBe(true);
+      expectOk(await current.store.dispatch(CreateFinding, { dealId, title, workstream }));
     }
     const findingIds = dealFindings(current.store.get(), dealId).map(({ id }) => id);
     expect(new Set(findingIds).size).toBe(2);
@@ -129,7 +129,7 @@ describe('fields this build does not know', () => {
     const added = await current.store.dispatch(AddDealItems, {
       dealId, fresh: true, items: [{ text, from: [{ layer: 'deal', value: '' }] }],
     });
-    expect(added.ok).toBe(true);
+    expectOk(added);
     const [itemId] = Object.keys(current.store.get().items);
     await newer(current, 'item', itemId, {}, CURRENT_SCHEMA + 1);
 

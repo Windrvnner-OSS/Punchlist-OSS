@@ -259,7 +259,7 @@ it('keeps the registered redirect usable by paste and notes the failed bind', as
   try {
     const { signin, start } = setup();
     const callback = await start();
-    expect((await signin.complete!(callback.href)).ok).toBe(true);
+    expectOk(await signin.complete!(callback.href));
     expect(notes).toEqual([expect.stringContaining('Port in use: bind refused')]);
     for (const secret of [callback.href, callback.searchParams.get('state')!, 'test-code']) {
       expect(notes.join('')).not.toContain(secret);
