@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { errorText } from '../domain/result';
 import { noted } from '../ports/errorNotes';
+import { resolvedHostPathKey } from './hostPath';
 
 /** A file of the app's records, as logRepository names them. */
 const RECORDS = /^changes-.+\.jsonl$/;
@@ -12,10 +13,7 @@ export function hasTeamRecords(entries: fs.Dirent[]): boolean {
 }
 
 export function sameFolder(first: string, second: string): boolean {
-  // Windows ignores the case of a path.
-  const folderKey = (folder: string) => process.platform === 'win32'
-    ? path.resolve(folder).toLowerCase() : path.resolve(folder);
-  return folderKey(first) === folderKey(second);
+  return resolvedHostPathKey(first) === resolvedHostPathKey(second);
 }
 
 /** Check that the folder can be listed and written before changing the active folder. */
