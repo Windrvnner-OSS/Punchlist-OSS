@@ -3,6 +3,7 @@ import path from 'node:path';
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { trackPaths } from './openedPaths';
 import { saveLog, keptEdits, sha256 } from '../../src/backend/qaLogFolder';
+import { nodeQaLogs } from '../../src/backend/qaLogs';
 import { asideName, workingId } from '../../src/backend/qaLogPublication';
 import { datedWorkbookNames } from './qaLogWorkingFiles';
 import { noted } from '../../src/ports/errorNotes';
@@ -66,24 +67,75 @@ describe('archiving around workbook publication', () => {
   function refusePublication(
     live: string, refusal: (file: fs.PathLike, flags: fs.OpenMode) => void = () => undefined,
     linksUnavailable = () => false,
+    publicationError = new Error('Publication refused'),
   ) {
     const link = fs.linkSync;
     const open = fs.openSync;
     let publishing = false;
     vi.spyOn(fs, 'linkSync').mockImplementation((from, to) => {
       publishing = String(from).endsWith('.tmp');
-      if (publishing || linksUnavailable()) throw new Error('Link refused');
+      if (linksUnavailable()) throw Object.assign(new Error('No hard links'), { code: 'ENOTSUP' });
+      if (publishing) throw new Error('Link refused');
       link(from, to);
     });
     vi.spyOn(fs, 'openSync').mockImplementation((file, flags, mode) => {
       refusal(file, flags);
       if (publishing && file === live && flags === 'wx') {
         publishing = false;
-        throw new Error('Publication refused');
+        throw publicationError;
       }
       return open(file, flags, mode);
     });
   }
+
+  it('merges an edit through the original handle after a busy linkless publication', async () => {
+    const folder = withLog();
+    const file = 'Q&A.csv';
+    const location = { folder, file };
+    const live = path.join(folder, file);
+    const baseline = 'No.,Question,Response\n1,Where is the permit?,\n2,Who signed?,\n';
+    const peer = baseline.replace('permit?,', 'permit?,In section 2');
+    const proposed = baseline.replace('signed?,', 'signed?,The director');
+    fs.writeFileSync(live, baseline);
+    const handle = fs.openSync(live, 'r+');
+    try {
+      const busy = Object.assign(new Error('Publication busy'), { code: 'EBUSY' });
+      refusePublication(live, undefined, () => true, busy);
+      expect(saveLog({ ...location, bytes: bytes(proposed), was: sha256(bytes(baseline)), at }))
+        .toEqual({ status: 'later' });
+      vi.restoreAllMocks();
+      expect(read(folder, file)).toBe(baseline);
+      fs.ftruncateSync(handle, 0);
+      fs.writeFileSync(handle, peer);
+    } finally {
+      fs.closeSync(handle);
+    }
+    expect(read(folder, file)).toBe(baseline);
+    const archive = path.join(folder, '01. Archive', 'Q&A 2026-11-15 1612.csv');
+    expect(fs.readFileSync(archive, 'utf8')).toBe(baseline);
+    later();
+    const retained = keptEdits(folder, file);
+    expect(retained).toHaveLength(1);
+    expect(retained[0].hash).toBe(sha256(bytes(peer)));
+    expect.soft(retained[0].base).toEqual({ file: archive, hash: sha256(bytes(baseline)) });
+
+    const logs = nodeQaLogs({ now: () => at });
+    const opts = { sheet: 'Sheet1', headerRow: 1 };
+    const snapshot = await logs.read(location, { ...opts, kept: { n: 0, text: 1 } });
+    if (!snapshot.ok || !snapshot.value.kept) throw new Error('The retained Q&A edit was not read');
+    const { files, steps } = snapshot.value.kept;
+    const saved = await logs.save({
+      ...location, sheet: opts.sheet, stamp: snapshot.value.stamp,
+      steps: [...steps, { kind: 'cell', row: 2, col: 2, value: 'The director' }],
+    });
+    expect(saved).toMatchObject({ ok: true, value: { status: 'written' } });
+    const settled = await logs.settle!({ ...location, kept: files });
+    expect(settled.ok && settled.value.gone).toHaveLength(1);
+    const merged = await logs.read(location, opts);
+    expect(merged).toMatchObject({
+      ok: true, value: { rows: [['1', 'Where is the permit?', 'In section 2'], ['2', 'Who signed?', 'The director']] },
+    });
+  });
 
   it('keeps the dated archive when a failed publication restores the checked log', () => {
     const folder = withLog();
@@ -94,7 +146,39 @@ describe('archiving around workbook publication', () => {
     expect(archiveHashes(folder)).toEqual([sha256(bytes('theirs'))]);
     expect(list(folder).filter((name) => name.endsWith('.old')).map((name) => read(folder, name))).toEqual(['theirs']);
   });
-  it('leaves a recovered copy dormant while the live workbook still holds its exact bytes', () => {
+  it('records the archive only for an aside still present after a thrown save', () => {
+    for (const restoreFails of [false, true]) {
+      const folder = withLog();
+      const live = path.join(folder, FILE);
+      let liveClaims = 0;
+      refusePublication(live, (file, flags) => {
+        if (file === live && flags === 'wx' && ++liveClaims === 2 && restoreFails) {
+          throw new Error('Restore refused');
+        }
+        if (!restoreFails && String(file).endsWith('.settled') && fs.existsSync(live)) {
+          // A peer retires the aside after the restore has copied its bytes to the live name.
+          const aside = list(folder).find((name) => name.endsWith('.old'))!;
+          fs.unlinkSync(path.join(folder, aside));
+        }
+      });
+
+      expect(() => save(folder, 'Updated log')).toThrow('Publication refused');
+      vi.restoreAllMocks();
+      const records = list(folder).filter((name) => name.endsWith('.archive'));
+      if (restoreFails) {
+        expect(fs.existsSync(live)).toBe(false);
+        expect(asides(folder)).toEqual(['theirs']);
+        const aside = list(folder).find((name) => name.endsWith('.old'))!;
+        expect(records).toEqual([aside.replace(/\.old$/, '.archive')]);
+        expect(read(folder, records[0])).toBe('Lender A Q&A 2026-11-15 1612.xlsx');
+      } else {
+        expect(read(folder)).toBe('theirs');
+        expect(asides(folder)).toEqual([]);
+        expect(records).toEqual([]);
+      }
+    }
+  });
+  it('leaves an unchanged recovered copy dormant while the dated archive holds its bytes', () => {
     const folder = withLog();
     const file = 'Q&A.csv';
     const live = path.join(folder, file);
@@ -109,7 +193,7 @@ describe('archiving around workbook publication', () => {
     const aside = list(folder).find((name) => name.endsWith('.old'))!;
     expect(sha256(fs.readFileSync(path.join(folder, aside)))).toBe(sha256(original));
     fs.writeFileSync(live, 'Peer log');
-    expect(keptEdits(folder, file)).toMatchObject([{ name: aside, hash: sha256(original) }]);
+    expect(keptEdits(folder, file)).toEqual([]);
   });
   // an edit saved just before the move, a new file at the log's name meanwhile, and the archive refusing their copy
   describe('keeps the version moved aside whenever the archive does not hold it', () => {
@@ -296,7 +380,8 @@ describe('archiving around workbook publication', () => {
 
     expect(() => save(folder, 'Updated log')).toThrow('Aside read interrupted');
     expect(read(folder)).toBe('theirs');
-    expect(fs.existsSync(aside.replace(/\.old$/, '.archive'))).toBe(false);
+    expect(fs.readFileSync(aside, 'utf8')).toBe('theirs');
+    expect(fs.readFileSync(aside.replace(/\.old$/, '.archive'), 'utf8')).toBe('Lender A Q&A 2026-11-15 1612.xlsx');
     expect(archiveHashes(folder)).toEqual([sha256(bytes('theirs'))]);
   });
 

@@ -425,28 +425,31 @@ export function saveLog(o: {
 }
 
 function saveMovedLog(log: MovedLog, fileArchive: (displaced: boolean) => CreatedCopy, date: Date): LogSave {
-  return guardMovedLog(log, () => {
-    const { at, aside, hash } = log;
-    const moved = moveLiveLog(at, aside);
-    if (moved === 'refused') {
-      // Archive only if a peer displaced the checked bytes.
-      if (!checkedLog(at, hash)) fileArchive(true);
-      return { status: 'later' };
-    }
-    const archive = fileArchive(logHash(aside) !== hash);
-    if (logHash(archive.file) !== hash) throw new Error('the archive copy differs');
-    if (moved === 'defer' || !checkedLog(aside, hash)) {
-      try {
-        putBackOrFile(at, aside, path.dirname(archive.file), date);
-      } finally {
-        if (fs.existsSync(at) && fs.existsSync(aside)) rememberArchive(aside, archive.name);
+  const { at, aside, hash } = log;
+  let archive: CreatedCopy | undefined;
+  try {
+    return guardMovedLog(log, () => {
+      const moved = moveLiveLog(at, aside);
+      if (moved === 'refused') {
+        // Archive only if a peer displaced the checked bytes.
+        if (!checkedLog(at, hash)) fileArchive(true);
+        return { status: 'later' };
       }
-      return { status: 'later' };
-    }
-    const result = publishMovedLog(log, archive);
-    if (result.status === 'written' && tidyArchivedAside(log, archive)) rememberArchive(aside, archive.name);
-    return result;
-  });
+      const copy = fileArchive(logHash(aside) !== hash);
+      if (logHash(copy.file) !== hash) throw new Error('the archive copy differs');
+      archive = copy;
+      if (moved === 'defer' || !checkedLog(aside, hash)) {
+        putBackOrFile(at, aside, path.dirname(archive.file), date);
+        return { status: 'later' };
+      }
+      const result = publishMovedLog(log, archive);
+      if (result.status === 'written') tidyArchivedAside(log, archive);
+      return result;
+    });
+  } finally {
+    // #2247: Check the aside after the guard has had a chance to restore the workbook.
+    if (archive && fs.existsSync(aside)) rememberArchive(aside, archive.name);
+  }
 }
 
 /** a new log in `folder`: `file`, or the first free "name (2).ext" when that is taken; never replaces a file */

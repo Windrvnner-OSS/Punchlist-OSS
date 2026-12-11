@@ -249,23 +249,17 @@ export function publishMovedLog(log: MovedLog, archive: CreatedCopy): LogSave {
 }
 
 /** #278: Tidy this save's aside only while the dated copy still holds its exact bytes. */
-export function tidyArchivedAside(log: MovedLog, archive: CreatedCopy): boolean {
+export function tidyArchivedAside(log: MovedLog, archive: CreatedCopy): void {
   const { aside, asideClaim, hash } = log;
   const verified = () => verifiedArchive(archive, hash);
   try {
-    if (!verified()) return false;
+    if (!verified()) return;
     if (asideClaim && fileClaimAt(aside, asideClaim) === 'same' && checkedLog(aside, hash)) {
       const name = asideName(log.stage.name, archive.name, hash);
       retainArchivedWorkbook(aside, asideClaim, archive, name, (bytes) => sha256(bytes) === hash && verified());
     }
   } catch (error) {
     noted(error, `tidying the archived Q&A workbook at ${aside}`);
-  }
-  try {
-    return !!fs.lstatSync(aside, { throwIfNoEntry: false }) && verified();
-  } catch (error) {
-    noted(error, `checking the archive for the retained Q&A workbook at ${aside}`);
-    return false;
   }
 }
 
