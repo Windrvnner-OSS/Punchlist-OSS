@@ -20,7 +20,7 @@ import {
   setResponse, typedResponseEdit, workbookResponseAudit, setQuestionStatus, checkQuestion,
 } from '../../domain/transitions';
 import { numbering } from './questions';
-import { lineOf, matchQuestions, withAccepted, AcceptedMatch } from '../../domain/qaMatch';
+import { lineOf, matchQuestions, suggestMatches, withAccepted, AcceptedMatch } from '../../domain/qaMatch';
 import {
   sameText, STATUS_LABEL, unreadImportCell, type ImportRow,
 } from '../../domain/importExport';
@@ -31,6 +31,7 @@ import { key } from '../../domain/checklist';
 import { noteImportEdit } from './noteImportEdit';
 import { namesSomeone, withImportedCells } from '../../domain/importedCells';
 import { snapshotTitle } from '../../domain/tombstoneTitle';
+import { sha256 } from '../../domain/sha256';
 import { derivedId } from '../../domain/derivedId';
 import { displacedResponses, type ShownNote } from './keptVersions';
 import { changedSince, undoChangeMessage } from './undo';
@@ -66,19 +67,12 @@ function deletedQuestions(state: State, dealId: string) {
   return { buried, gone };
 }
 
-/**
- * Which question each row is, by row index. Look up each row among the live questions, then the deleted ones,
- * and add the suggestions the person accepted.
- */
-// #1770: The XLOOKUP of the merge (docs/decisions.md): a row's number is preferred, and rows the number does not settle
-// match in file order.
-function importMatches(
-  state: State, dealId: string, rows: ImportRow[], accepted: AcceptedMatch[],
-): Map<number, string> {
-  const deleted = [...deletedQuestions(state, dealId).gone.values()].sort((first, second) => first.n - second.n);
-  const pools = [dealQuestions(state, dealId), deleted];
-  const known = new Set(pools.flat().map((q) => q.id));
-  return withAccepted(matchQuestions(rows, pools), rows, accepted, known);
+// #1770: Match live questions before deleted ones, then check any choices against the offered pairs.
+function importMatches(input: ImportInput, live: Question[], gone: Map<string, Question>, digest: string) {
+  const deleted = [...gone.values()].sort((first, second) => first.n - second.n);
+  const matched = matchQuestions(input.rows, [live, deleted]);
+  return input.accepted.length
+    ? withAccepted(matched, suggestMatches(input.rows, live, matched, digest), input.accepted) : ok(matched);
 }
 
 /** What an import of no rows, or an issues list of no points, is refused with. */
@@ -123,6 +117,7 @@ export interface ImportPlan extends Plan {
   /** Preview metadata lives only on the in-memory plan (#1771). */
   rowIds: Map<number, string>;
   matches: Map<number, string>;
+  rowDigest: string;
   /** The rows whose question is waiting on a conflict, by row index (#1739) */
   waiting: Set<number>;
   unreadStatus: string[];
@@ -176,12 +171,12 @@ export const ImportQuestions = define({
     let maxN = nextQuestionNumber(state, d.id) - 1;                    // deleted questions keep their numbers
     // a deleted question a row matches is brought back rather than copied
     const { buried, gone } = deletedQuestions(state, d.id);
-    const matchOf = importMatches(state, d.id, input.rows, input.accepted);
-    // A new question's id is made from the deal, the file's own number, the party (lowercase, accents removed) and
-    // the wording, so the same list imported on two PCs before they meet makes the same records, and the change files
-    // hold one of each. The id is fixed at creation: an edit or renumbering later never changes it. The k-th row of
-    // the file with the same four makes its own question (k is part of the id), and an id the deal already holds,
-    // live, deleted or in two versions, passes to the next k, so a new row cannot write over another record.
+    const rowDigest = sha256(JSON.stringify([d.id, input.rows.map((row) => ImportRowSchema.parse(row))]));
+    const matches = importMatches(input, [...originals.values()], gone, rowDigest);
+    if (!matches.ok) return matches;
+    const matchOf = matches.value;
+    // Derive new ids from the deal and row identity so two PCs importing the same list create the same records.
+    // Separate repeated rows by occurrence and advance past ids already held by the deal.
     const held = (qid: string) => !!(state.questions[qid] || state.tombstones[qid] || state.conflicts[qid] || work.has(qid));
     const nth = new Map<string, number>();
     const importedId = (row: ImportRow) => {
@@ -279,7 +274,7 @@ export const ImportQuestions = define({
 
     return ok(finishImport(state, input, ctx, {
       originals, work, findings, findingOriginals, created, restored, audit,
-      preview: { rowIds, matches: matchOf, waiting, unreadStatus },
+      preview: { rowIds, matches: matchOf, rowDigest, waiting, unreadStatus },
     }));
   },
 });
@@ -292,7 +287,7 @@ type ImportWrites = {
   created: string[];
   restored: Tombstone[];
   audit: AuditDraft[];
-  preview: Pick<ImportPlan, 'rowIds' | 'matches' | 'waiting' | 'unreadStatus'>;
+  preview: Pick<ImportPlan, 'rowIds' | 'matches' | 'rowDigest' | 'waiting' | 'unreadStatus'>;
 };
 
 // #1931: The question changes, retained responses and Undo are committed together.
