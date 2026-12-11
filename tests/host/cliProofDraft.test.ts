@@ -96,7 +96,7 @@ office('Draft All writes only the eligible questions in a mixed portfolio', asyn
     .toEqual(eligible.map(({ id }) => ({ id, text: citedResponse })));
   const untouched = (row: Question) => row.id !== first.id && !drafted.has(row.id);
   expect(after.filter(untouched)).toEqual(before.filter(untouched));
-}, processTimeout);
+}, 180_000);
 
 office('Stop Draft All leaves the unreached questions untouched', async () => {
   const home = path.join(root, 'stop');

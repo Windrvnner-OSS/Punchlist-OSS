@@ -49,7 +49,7 @@ test('a new team signs in and reads a data room through the program', async () =
       `p. ${page}`, '--deal', '1'));
     expect(cited).toMatchObject({ kind: 'pdf', page, pages: 3 });
   }
-}, processTimeout);
+}, 180_000);
 
 const CHECKLIST = [
   'Section: Legal',
