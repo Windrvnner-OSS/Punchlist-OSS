@@ -534,7 +534,8 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   first row as shown, comment count) and numbers each row with its worksheet row. Upload-and-index routes keep their
   text. A workbook of at most `limits.workbookCells` cells (default 2,000, at least 1) is sent whole. A larger one is
   sent as its outline and rows, and every unshown range is named. The agents' `read` takes a sheet, rows and columns
-  for the rest. A draft, memo or recheck reads the rows that best match the question, found with the document
+  for the rest. A read with no question (a description, report or search read) sends the outline and the first
+  page. A draft, memo or recheck reads the rows that best match the question, found with the document
   search's word rules and synonyms, each with the row above and below. The model's `need` can ask for more rows. A
   checklist check reads one pass, and an item it misses becomes a gap that is searched again.
 - Decision: Every limit on what the app or model reads at once, retries, writes or keeps is a control-file setting,

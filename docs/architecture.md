@@ -689,7 +689,8 @@ The code is in `src/backend/documents.ts`, `convert.ts`, `libreOfficeConverter.t
   outline and a bounded range, then names the remaining rectangles as read arguments with inclusive, one-based
   coordinates. The store keeps each range under its own attachment key, and citations use the workbook's ID.
   One-shot reads of a large workbook send the outline and rows ranked against the read query, with one neighboring
-  row on each side where available within the cell budget. With no match, they send the first bounded range.
+  row on each side where available within the cell budget. With no match, they send the first bounded range. Reads with no question, such as descriptions, reports and
+  searches, also send the outline and the first bounded range.
   The prompt names the unshown rectangles. A draft or memo read can use `need` to request more rows from the
   same workbook by naming a sheet and possible row labels. The checklist check and verify get one pass per read.
   An unmatched checklist item becomes a gap, and the gap re-search can open more ranges with the agent's
