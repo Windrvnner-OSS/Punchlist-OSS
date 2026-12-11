@@ -84,6 +84,21 @@ export async function killTree(pid: number, invoke: InvokeTaskkill): Promise<Err
 }
 
 type StopState = { exited: boolean; problem: Error | null };
+
+/** Decision #2130: direct delivery is best effort and cannot confirm the tree stopped. */
+function stopLauncher(child: ChildProcess, unconfirmed: (error: Error) => void) {
+  let delivered: boolean;
+  try {
+    delivered = child.kill('SIGKILL');
+  } catch (error) {
+    const problem = chained('directly stopping the LibreOffice launcher', error);
+    noted(problem, 'stopping LibreOffice');
+    unconfirmed(problem);
+    return;
+  }
+  if (!delivered) unconfirmed(new Error('direct LibreOffice launcher SIGKILL returned false'));
+}
+
 function stopOffice(child: ChildProcess, state: StopState, unconfirmed: (error: Error) => void) {
   if (child.pid === undefined) return;
   if (process.platform !== 'win32') {
@@ -97,14 +112,7 @@ function stopOffice(child: ChildProcess, state: StopState, unconfirmed: (error: 
     state.problem = problem;
     if (!problem) return;
     noted(problem, 'stopping the LibreOffice process tree');
-    if (state.exited) return;
-    try {
-      if (!child.kill('SIGKILL')) unconfirmed(problem);
-    } catch (error) {
-      const directFailure = chained('directly stopping the LibreOffice launcher', error);
-      noted(directFailure, 'stopping LibreOffice');
-      unconfirmed(directFailure);
-    }
+    if (!state.exited) stopLauncher(child, unconfirmed);
   });
 }
 
@@ -152,6 +160,13 @@ export function run(cmd: string, args: string[], timeoutMs: number): Promise<voi
     }, timeoutMs);
     child.on('error', (error) => {
       clearTimeout(stop);
+      if (stopping) {
+        // Node emits kill errors synchronously, before kill() returns its status.
+        const problem = chained('LibreOffice launcher error during stop', error);
+        noted(problem, 'stopping LibreOffice');
+        if (!stopping.exited) unstoppable(problem);
+        return;
+      }
       said();
       failed(error);
     });

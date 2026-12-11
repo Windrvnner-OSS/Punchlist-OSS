@@ -105,3 +105,43 @@ it('requires launcher exit even after successful tree delivery', async () => {
   expect(failure).toHaveBeenCalledWith(expect.objectContaining({ message: 'it took too long' }));
   expect(failure.mock.calls[0][0]).not.toBeInstanceOf(StillRunning);
 });
+
+it.each(['emits', 'throws', 'returns false'])(
+  'keeps both diagnostics and quarantines the profile when the direct kill %s',
+  async (kind) => {
+    const { launcher, helper, log, failure, completion } = await startOffice();
+    const directError = Object.assign(new Error('kill EPERM'), { code: 'EPERM' });
+    launcher.kill.mockImplementation(() => {
+      if (kind === 'throws') throw directError;
+      if (kind === 'emits') launcher.emit('error', directError);
+      return false;
+    });
+    const stderr = '  Access denied, été\r\n';
+    helper.stderr.write(stderr);
+    helper.emit('close', 5, null);
+    await completion;
+    expect(failure).toHaveBeenCalledExactlyOnceWith(expect.any(StillRunning));
+    expect(log).toHaveBeenCalledWith(expect.objectContaining({
+      text: expect.stringContaining(`${taskkill} exit 5: ${stderr}`),
+    }));
+    if (kind === 'returns false') {
+      expect(failure.mock.calls[0][0].cause.message).toContain('SIGKILL returned false');
+    } else {
+      expect(failure.mock.calls[0][0].cause.cause).toBe(directError);
+    }
+  },
+);
+
+it.each([false, true])('quarantines on launcher error before exit (helper confirmed: %s)', async (confirmed) => {
+  const { launcher, helper, failure, completion } = await startOffice();
+  if (confirmed) {
+    helper.emit('close', 0, null);
+    await vi.advanceTimersByTimeAsync(0);
+  }
+  const error = new Error('launcher error during stop');
+  launcher.emit('error', error);
+  await completion;
+  expect(failure).toHaveBeenCalledExactlyOnceWith(expect.any(StillRunning));
+  expect(failure.mock.calls[0][0].cause.cause).toBe(error);
+  if (!confirmed) helper.emit('close', 0, null);
+});
