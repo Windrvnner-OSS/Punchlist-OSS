@@ -7,7 +7,6 @@
  */
 export { stopAnswer } from './chatResearch';
 export { answerText } from './threads';
-export { submitConversation } from './conversationIntake';
 export { convKey, type Scope } from './conversationScope';
 import { docKey } from '../domain/model';
 
