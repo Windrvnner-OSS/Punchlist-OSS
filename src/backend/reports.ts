@@ -127,8 +127,10 @@ async function sort(k: ReportKit, todo: DocRecord[]) {
     const sources = part.map((rec) => ({ dealId: k.dealId, rec }));
     const lines = part.map((rec) => documentListingPart(k.dealId, rec.docId, `${rec.docId}: ${k.where(rec)}`));
     const preparation = prepareSources(sources, '', lines);
-    const input = { kind: 'reportSort', split: true, model: k.models.fast, system: k.system, prompt, unusable,
-      preparation };
+    const input = {
+      kind: 'reportSort', operation: 'advisor-report' as const, split: true,
+      model: k.models.fast, system: k.system, prompt, unusable, preparation,
+    };
     let reply: Record<string, unknown> | null;
     try {
       reply = await k.ask(input, SORT_KEYS);
@@ -161,8 +163,10 @@ async function lookOnce(k: ReportKit, rec: DocRecord, share: ChangeShare): Promi
     `Read the first pages of ${s.sent[0].rec.docId}. ${question}`,
     'Reply as JSON: {"report": true} or {"report": false}.',
   ].join('\n');
-  const input = { kind: 'reportLook', model: k.models.fast, system: k.system, files: s.files,
-    preparation: s.preparation, prompt };
+  const input = {
+    kind: 'reportLook', operation: 'advisor-report' as const,
+    model: k.models.fast, system: k.system, files: s.files, preparation: s.preparation, prompt,
+  };
   const reply = await k.ask(input, ['report']).catch((e) => {
     if (isCutOff(e)) return null;
     throw e;
