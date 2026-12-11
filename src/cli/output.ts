@@ -136,13 +136,17 @@ function questionTextOf(question: Question): string[] {
   return [...textOf({ ...question, draft }), 'Earlier draft', textJson(earlier, 2)];
 }
 
-/** Deal memory reads show the revision and number topic lines for edits (#1739). */
+/** Use command-specific text where the data has a more useful plain-language form. */
 function commandText(command: string, outcome: ActionOutcome, undoable: boolean): string[] {
   if (command === 'memory' && outcome.kind === 'action') {
     return memoryTextOf(outcome.data as Pick<Deal, 'memory' | 'rev'>);
   }
   if (command === 'questions' && outcome.kind === 'action' && !isPage(outcome.data)) {
     return questionTextOf(outcome.data as Question);
+  }
+  if (command === 'stop drafting' && outcome.kind === 'action') {
+    const stop = outcome.data as { outcome: 'stopped'; dealId: string };
+    if (stop.outcome === 'stopped') return [singleLineDisplayText(`Stopping Draft All for deal ${stop.dealId}`)];
   }
   return textOf(dataOf(outcome, undoable));
 }
