@@ -132,8 +132,9 @@ import { distinctWordOverlap } from '../domain/words';
 import type { WordIndex } from './wordIndex';
 import { DOCUMENT_CITATION_RULE, DOCUMENT_JSON_RULE, SENTENCE_CITATIONS } from './agentPrompts';
 import {
-  answerProblem, confirming, placesNamed, quoteFields, type CitationCheck,
+  answerProblem, confirming, quoteFields, type CitationCheck,
 } from './quoteCheck';
+import { projectLiveChecklistRow, unmoored, type Outcome } from './checklistRow';
 import type { Family } from './families';
 import { ATTACHED, folderReadDeals, foldersNamed, roomPath, shownFolder } from './roomPath';
 import {
@@ -347,15 +348,6 @@ const TIMING: Timing = {
 
 /** the whole numbers from `from` up to, not including, `to` */
 const range = (from: number, to: number) => Array.from({ length: Math.max(0, to - from) }, (_, k) => from + k);
-/** the object in a reply, however loosely the model wrote it: see lenient.ts. `keys` are the fields that were asked for. */
-/**
- * A Satisfied result whose every place has left the deal (or, recorded without places, every document read for it):
- * "Satisfied" always rests on a place that opens, so it shows as not settled, and the next check reads the item again
- * rather than glancing at it
- */
-const unmoored = (l: { result?: string; where?: { docId: string }[]; docs?: string[] } | undefined, has: (docId: string) => boolean) =>
-  // the places it was settled on decide, when it has any; the documents it was read against count only for a result recorded without places
-  l?.result === 'ok' && (l.where?.length ? !l.where.some((x) => has(x.docId)) : !l.docs?.some(has));
 /**
  * Whether a reply's JSON was finished: 'closed', 'open' when the service stopped partway (whatever it said of why), or
  * 'none' when the reply holds no JSON to speak of. The JSON starts at the object that holds `key`, or at a list of
@@ -380,7 +372,6 @@ const jsonEnd = (raw: string, key: string): 'closed' | 'open' | 'none' => {
 // the reason kept when a suggest-question reply named none of the shown questions and did not say "none"
 const NAMES_NONE = 'Your last reply named no question of those shown, and did not say "none". '
   + 'Name one id from the lines that open and close each question, or "none".';
-const UNMOORED = 'The documents it was settled on are no longer in this deal.';
 /** A run in parts that stopped: a reply that could not be read says so, anything else is a failed call. */
 const stoppedOn = (stopped: unknown) => (stopped as { code?: string }).code === 'unread'
   ? fail<never>({ kind: 'failed', message: UNREAD_REPLY, cause: causeOf(stopped) })
@@ -412,7 +403,6 @@ const ADVISOR_RULE = `Some documents are ${ADVISOR_REPORTS}. ${NOT_ADVISOR_REPOR
 /** the system text of a read of documents; the issue sweep keeps BASE_RULES to still raise an advisor's own points */
 const RULES = `${BASE_RULES}\n${ADVISOR_RULE}`;
 
-type Outcome = 'ok' | 'finding' | 'gap' | 'unsettled';
 /** One line of a deal's checklist results: what the first pass made of one item, or that a run got to the end. */
 /**
  * `run` names the deal's set of documents when the item was checked, `docs` are the ones it was checked against, and
@@ -4775,20 +4765,8 @@ export function nodeAi(o: AiOptions) {
         const recs = o.docs.records(dealId); const name = new Map(recs.map((r) => [r.docId, r.name]));
         // a document the service rejected on every try, or whose file would not open, was given but not read (#1661)
         const unreadable = new Set(recs.filter((r) => unreadableMark(r)).map((r) => r.docId));
-        return ok((await shownItems(dealId, latest, done)).map(({ id, text }) => {
-          const l0 = latest.get(id); const l = l0 && unmoored(l0, (d) => name.has(d)) ? { ...l0, result: 'unsettled' as const, why: UNMOORED } : l0; const settled = !!l?.result && l.result !== 'unsettled';
-          const given = settled ? (l!.docs ?? []).filter((d) => name.has(d)) : [];
-          const gap = l?.result === 'gap';
-          const unread = gap ? given.filter((d) => unreadable.has(d)) : [];
-          return { id, text: l?.text ?? text ?? '', result: !l?.result ? 'unchecked' as const : l.result === 'ok' ? 'satisfied' as const : l.result,
-            ...(l?.result === 'finding' && l.finding ? { findingId: l.finding } : {}), ...(l?.result === 'gap' && l.need ? { need: l.need } : {}),
-            docs: given.filter((d) => !unread.includes(d)).map((d) => ({ docId: d, name: name.get(d)! })),
-            ...(unread.length ? { unread: unread.map((d) => ({ docId: d, name: name.get(d)! })) } : {}),
-            ...(l?.result === 'ok' && l.where?.some((x) => name.has(x.docId))
-              ? { sources: placesNamed(l.where, name) }
-              : {}),
-            ...(l?.result === 'unsettled' && l.why ? { why: l.why } : {}), ...(l?.result && l.at ? { at: l.at } : {}), ...(gap && l?.trail?.length ? { searched: l.trail } : {}) };
-        }));
+        const items = await shownItems(dealId, latest, done);
+        return ok(items.map((item) => projectLiveChecklistRow(item, latest.get(item.id), name, unreadable)));
     }),
     /** When everything on the deal was last checked, and whether that check's sample suggests a deeper one. No model is asked. */
     checked: unreadChecks(readCheckStatus),
