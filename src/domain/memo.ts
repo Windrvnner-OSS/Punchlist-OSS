@@ -6,7 +6,7 @@
  *
  * Key risks are not findings ("Key risks dont correspond to findings - multiple findings can be a single
  * risk"): the model groups related open findings into risks, and each key risk is written up in a paragraph or two from
- * the documents; smaller risks stay a line or two each.
+ * the documents. Smaller risks quote the first nonblank paragraph of each finding.
  */
 import type { Deal, Finding, Question, Source } from './model';
 import { byName, byWorkstream, workstreamGrouper } from './order';
@@ -72,7 +72,7 @@ export interface Grouped extends RiskGroup { rating: Rating | null; raisedAt: st
 export interface MemoPart { text: string; refs: number[] }
 /** a key risk: a paragraph or two, the last closing on what is still open */
 interface MemoRisk { rating: Rating; title: string; workstream: string; paras: MemoPart[][]; open: string }
-/** a smaller risk: its rating and title, and a sentence or two */
+/** A smaller risk with the cited detail from its findings. */
 interface MemoMinor { rating: Rating | null; title: string; workstream: string; detail: MemoPart[] }
 export interface Memo {
   deal: string; facts: string[]; firm: string; date: string;
@@ -148,9 +148,6 @@ export function keyRisksOf(all: Grouped[], keyRisks: number): { key: Grouped[]; 
   const key = [...aToZ(high), ...aToZ(medium.slice(0, Math.max(0, keyRisks - high.length)))]; const inKey = new Set(key);
   return { key, rest: [...aToZ(medium.filter((g) => !inKey.has(g))), ...aToZ(all.filter((g) => g.rating === 'Low')), ...aToZ(all.filter((g) => !g.rating))] };
 }
-
-/** the first sentence or two of a paragraph, up to about 240 characters: a smaller risk's line */
-const opening = (parts: MemoPart[]) => { const out: MemoPart[] = []; let len = 0; for (const x of parts) { if (len && (len + x.text.length > 240 || out.filter((y) => y.refs.length).length >= 2)) break; out.push(x); len += x.text.length; } return out.length && !out[out.length - 1].text.trim() ? out.slice(0, -1) : out; };
 
 function findingCounts(open: Finding[], risks: Grouped[], ratings: Record<string, Rating>): string {
   if (!open.length) return 'No open findings.';
@@ -252,8 +249,15 @@ export function memoContent(i: MemoInput): Memo {
     const paras = written.length ? written.map((p) => modelMemoParts(p, sources)) : fs.map(own).filter((p) => p.length);
     return { rating: g.rating!, title: g.title, workstream: workstreams(g), paras, open: stillOpen(g.findings, i.questions, i.today) };
   });
-  // a smaller risk of several findings reads each one's opening in turn, held to the same length
-  const minor: MemoMinor[] = rest.map((g) => ({ rating: g.rating, title: g.title, workstream: workstreams(g), detail: opening(g.findings.flatMap((id, j) => { const ps = own(byId.get(id)!); return j && ps.length ? [{ text: ' ', refs: [] }, ...ps] : ps; })) }));
+  const minor: MemoMinor[] = rest.map((group) => ({
+    rating: group.rating,
+    title: group.title,
+    workstream: workstreams(group),
+    detail: group.findings.flatMap((id, index) => {
+      const parts = own(byId.get(id)!);
+      return index && parts.length ? [{ text: ' ', refs: [] }, ...parts] : parts;
+    }),
+  }));
   const glance = riskGlance([...key, ...rest], byId, i.ratings, openQs, head);
 
   const counts = [

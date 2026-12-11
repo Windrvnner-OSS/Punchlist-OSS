@@ -251,18 +251,36 @@ describe('the deal memo’s content', () => {
     expect(m.glance).toEqual([{ workstream: 'Financial', High: 1, Medium: 0, Low: 0, open: 0 }, { workstream: 'Legal', High: 0, Medium: 1, Low: 1, open: 0 }, { workstream: 'No workstream', High: 0, Medium: 0, Low: 0, open: 1 }]);
   });
 
-  it('keeps a smaller risk to a sentence or two, each of its findings in turn', () => {
-    const src = [{ doc: 'a.pdf', docId: 'doc_1', loc: 'p. 1' }];
-    const a = finding('A', {
-      body: [['First fact.', { cite: 1, before: ' ' }, ' Second fact.', { cite: 1, before: ' ' },
-        ' Third fact that is left out.', { cite: 1, before: ' ' }]],
-      sources: src,
+  it('keeps all smaller-risk text and citations in finding order', () => {
+    const first = 'The notice must be delivered to the address in the register before the scheduled drawdown date.';
+    const second = 'The borrower must also furnish the agent with a copy of the signed notice and proof of delivery.';
+    const condition = 'The notice is ineffective until the agent acknowledges receipt in writing.';
+    expect((first + second + condition).length).toBeGreaterThan(240);
+    const terms = finding('Notice terms', {
+      body: [[first, { cite: 1, before: ' ' }, ' ' + second, { cite: 2, before: ' ' }]],
+      sources: [
+        { doc: 'Agreement.pdf', docId: 'doc_agreement', loc: 'p. 1' },
+        { doc: 'Schedule.pdf', docId: 'doc_schedule', loc: 'p. 2' },
+      ],
     });
-    const b = finding('B', { body: [['Other.', { cite: 1, before: ' ' }]], sources: src });
-    const m = memoContent(input({ findings: [a, b], ratings: { [a.id]: 'Low', [b.id]: 'Low' }, groups: [{ title: 'Both', findings: [a.id, b.id] }] }));
-    expect(m.minor).toHaveLength(1); expect(m.minor[0].detail.map((x) => x.text).join('')).toBe('First fact. Second fact.');
-    const one = memoContent(input({ findings: [b, a], ratings: { [a.id]: 'Low', [b.id]: 'Low' }, groups: [{ title: 'Both', findings: [b.id, a.id] }] }));
-    expect(one.minor[0].detail.map((x) => x.text).join('')).toBe('Other. First fact.');
+    const receipt = finding('Receipt condition', {
+      body: [[condition, { cite: 1, before: ' ' }]],
+      sources: [{ doc: 'Amendment.pdf', docId: 'doc_amendment', loc: 'p. 3' }],
+    });
+    const memo = memoContent(input({
+      findings: [receipt, terms],
+      ratings: { [terms.id]: 'Low', [receipt.id]: 'Low' },
+      groups: [{ title: 'Notice', findings: [terms.id, receipt.id] }],
+    }));
+    expect(memo.minor).toHaveLength(1);
+    expect(memo.minor[0].detail).toEqual([
+      { text: first, refs: [1] },
+      { text: ' ', refs: [] },
+      { text: second, refs: [2] },
+      { text: ' ', refs: [] },
+      { text: condition, refs: [3] },
+    ]);
+    expect(memo.refs).toEqual(['Agreement, p. 1', 'Schedule, p. 2', 'Amendment, p. 3']);
   });
 
   it('writes nothing that advises', () => {

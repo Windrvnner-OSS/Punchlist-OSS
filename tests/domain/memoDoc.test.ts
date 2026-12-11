@@ -44,6 +44,25 @@ describe('the memo document', () => {
     expect(parse(xml).text).toContain('drafts & <versions>');
   });
 
+  it('renders complete smaller-risk text with each reference beside its claim', () => {
+    const memo = sampleMemo();
+    const condition = 'No payment is due until the escrow agent confirms receipt.';
+    const first = 'The signed mandate requires written instructions before any release from the escrow account. '
+      + 'The instructions must state the amount and identify the account to be credited.';
+    const second = ' Both parties must deliver their signed counterparts to the escrow agent before closing.';
+    memo.risks = [];
+    memo.minor = memo.minor.slice(0, 1);
+    memo.minor[0].detail = [
+      { text: first, refs: [1] },
+      { text: second, refs: [2] },
+      { text: ' ' + condition, refs: [3] },
+    ];
+    memo.refs = ['Mandate, p. 2', 'Instructions, p. 4', 'Escrow agreement, p. 8'];
+    const { text } = parse(memoDocument(memo, 'AI').xml!);
+    expect(text).toContain(`${first}1${second}2 ${condition}3`);
+    expect(text).toContain('References\n1.Mandate, p. 2\n2.Instructions, p. 4\n3.Escrow agreement, p. 8');
+  });
+
   it('keeps literal entity spellings and quotes in memo text', () => {
     const memo = sampleMemo();
     const original = `  Québec &amp; <draft> "terms"'  `;
