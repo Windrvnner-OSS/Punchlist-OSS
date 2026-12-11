@@ -37,6 +37,20 @@ function deletion(options: Options) {
   return { ...fixture, remove: (format: string) => fixture.go('delete', 'deals', '2', '--format', format) };
 }
 
+test('terminal JSON asks once on stderr for a one-stage confirmation', async () => {
+  const { go, home, confirms, err, out } = setup({
+    tty: true,
+    stdin: 'y\n',
+    reply: ({ name }) => name === 'DeleteQuestion'
+      ? ok({ kind: 'confirmation', stage: 'approve', receipt: 'R9', affected: [] }) : undefined,
+  });
+  homes.push(home);
+  expect(await go('delete', 'questions', 'q_1', '--deal', '2', '--format', 'json')).toBe(0);
+  expect(confirms).toEqual([{ receipt: 'R9', answer: { kind: 'approve' } }]);
+  expect(err.join('').split(finalPrompt)).toHaveLength(2);
+  expect(JSON.parse(out.join(''))).toMatchObject({ ok: true, data: { opId: 'op_1' } });
+});
+
 test.each(['text', 'json'])('terminal deal deletion confirms both stages with %s output', async (format) => {
   const { remove, out, err, confirms } = deletion({ tty: true, stdin: `${dealName}\ny\n` });
   expect(await remove(format)).toBe(0);
