@@ -104,7 +104,8 @@ import type { DocRecord, Review } from './documents';
 import { unreadableMark } from './placeTimes';
 import { keepFamiliesTogether, statedOf } from './draftOrder';
 import type { Folder } from './logRepository';
-import { appendOwn, dealFiles, healOwn, wholeLines } from './ownFile';
+import { appendOwn } from './ownFile';
+import { checkJournal, orderedLines } from './checkJournal';
 import { createHash } from 'node:crypto';
 import { expected, whenSettled, chained } from '../domain/errors';
 import { noted, notedUnless } from '../ports/errorNotes';
@@ -2339,72 +2340,15 @@ export function nodeAi(o: AiOptions) {
   }
   const checkLog = o.shared && punchlistJournal(o.shared);
   const checksName = (dealId: string) => `checks-${o.installId ?? 'local'}-${dealId}.jsonl`;
-  /**
-   * One cached reader per deal (docs/architecture.md, Checks, and how PCs share them): a file whose size has not changed is not read; one that has
-   * grown is parsed only from where the last read stopped. A file that has shrunk, or whose last read did not stop at
-   * the end of a line (as after the sync client put back an older copy and the lines were healed), is read whole again,
-   * and with it the deal's whole log, so nothing is lost or counted twice.
-   */
-  const readers = new Map<string, ReturnType<typeof freshReader>>();
-  /** what a reader keeps of each line it has read: a hash, not the line, which could hold the whole text of the file */
-  const lineKey = (l: string) => createHash('sha256').update(l).digest('base64');
-  const freshReader = () => ({
-    files: new Map<string, { len: number; bytes: number }>(),
-    rows: [] as { l: CheckLine; i: number }[],
-    once: new Set<string>(),
-    ended: new Set<string>(),                      // the rounds a `done` or `abandoned` line has ended
-    next: 0,
+  const { readers, readLog } = checkJournal<CheckLine>({
+    shared: checkLog, local: o.local, checksName, held,
+    parseLine: (row) => parseCheckLine(row) as CheckLine | undefined, roundsEndedBy,
   });
   /** every line written about a deal's checklist, by any PC, oldest first */
   async function lines(dealId: string): Promise<CheckLine[]> {
-    const r = await readLog(dealId);
-    seen.set(dealId, r.rows.reduce((top, x) => Math.max(top, x.l.n ?? 0), seen.get(dealId) ?? 0));
-    return orderedLines(r);
-  }
-  function orderedLines(reader: ReturnType<typeof freshReader>): CheckLine[] {
-    const byAt = (x: CheckLine, y: CheckLine) => (x.at < y.at ? -1 : x.at > y.at ? 1 : 0);
-    return [...reader.rows]
-      .sort((x, y) => (x.l.n ?? 0) - (y.l.n ?? 0) || byAt(x.l, y.l) || x.i - y.i)
-      .map((x) => x.l);
-  }
-  /** reads what is new in the deal's log files into its reader: the lines in the order they were read */
-  async function readLog(dealId: string) {
-    if (checkLog?.size) healOwn(checkLog as Pick<Folder, 'append' | 'read' | 'size'>, o.local, checksName(dealId));
-    let r = readers.get(dealId) ?? freshReader(); readers.set(dealId, r);
-    // a line in a file and in a conflict copy of it counts once
-    const take = (text: string, from = 0) => {
-      for (const row of wholeLines(text, from, r.once, lineKey)) {
-        if (!row.trim()) continue;
-        const l = parseCheckLine(row) as CheckLine | undefined;
-        if (!l) continue;
-        r.rows.push({ l, i: r.next++ });
-        for (const id of roundsEndedBy(l)) r.ended.add(id);
-      }
-    };
-    if (!checkLog) {
-      // the held log only grows: read what is new in it, not the whole of it again at every read (#2009)
-      const name = checksName(dealId);
-      const text = held.get(name) ?? '';
-      take(text, r.files.get(name)?.len ?? 0);
-      r.files.set(name, { len: text.length, bytes: -1 });
-    }
-    else {
-      // each PC's own, and any conflict copy, whose lines are read like any other
-      const names = dealFiles(await checkLog.list(), 'checks', dealId);
-      for (let pass = 0; pass < 2; pass++) {
-        let whole = [...r.files.keys()].some((n) => !names.includes(n));          // a file gone (a conflict copy cleared away): its lines must go too
-        for (const name of whole ? [] : names) {
-          const had = r.files.get(name); const size = checkLog.size?.(name) ?? -2;
-          if (had && size >= 0 && size === had.bytes) continue;                    // unchanged: not read
-          const text = checkLog.read(name) ?? '';
-          if (had && (text.length < had.len || (had.len > 0 && text.charCodeAt(had.len - 1) !== 10))) { whole = true; break; }
-          const upto = text.lastIndexOf('\n') + 1; take(text, had?.len ?? 0); r.files.set(name, { len: upto, bytes: upto === text.length ? size : -1 });   // with a line still being written, read again next time
-        }
-        if (!whole) break;
-        r = freshReader(); readers.set(dealId, r);                                // read the deal's whole log again
-      }
-    }
-    return r;
+    const reader = await readLog(dealId);
+    seen.set(dealId, reader.rows.reduce((top, { line }) => Math.max(top, line.n ?? 0), seen.get(dealId) ?? 0));
+    return orderedLines(reader);
   }
   const seen = new Map<string, number>();                                       // the highest `n` read or written for each deal
   /** while a batch of a round runs: throws if this PC slept or rejoined since it took the batch, so nothing is written from it (see `guard`) */
