@@ -131,13 +131,9 @@ export function tagDigits(input: unknown, letter: string): string | null {
   if (typeof input === 'number') return Number.isInteger(input) && input > 0 ? BigInt(input).toString() : null;
   if (typeof input !== 'string') return null;
   const text = input.trim();
-  const decoration = '[^\\p{L}\\p{M}\\p{N}_]';
   const prefix = `(?:${letter}|doc(?:ument)?|item)`;
-  const explicit = new RegExp(`^${decoration}*${prefix}\\s*#?\\s*(\\d+)`, 'iu').exec(text);
-  // A word continuation or another number joined to the tag is not a label for one finding (P5-23).
-  const continuation = new RegExp(`^(?:[\\p{L}\\p{M}\\p{N}_]|\\s*[.,/\\p{Pd}]\\s*(?:${prefix}\\s*)?\\d)`, 'iu');
-  if (explicit && continuation.test(text.slice(explicit[0].length))) return null;
-  const match = explicit ?? new RegExp(`^${decoration}*(\\d+)${decoration}*$`, 'u').exec(text);
+  const explicit = new RegExp(`^\\W*${prefix}\\s*#?\\s*(\\d+)`, 'i').exec(text);
+  const match = explicit ?? /^\W*#?(\d+)\W*$/.exec(text);
   return match ? match[1].replace(/^0+(?=\d)/, '') : null;
 }
 /** what joins a reply's paragraphs for `fit` and splits them again afterwards: no white space of the model's is lost */

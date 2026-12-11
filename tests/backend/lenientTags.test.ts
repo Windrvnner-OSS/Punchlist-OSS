@@ -3,6 +3,7 @@ import { tagDigits } from '../../src/backend/lenient';
 
 it.each([
   ['E1234567', '1234567'],
+  ['E1234567extra', '1234567'],
   ['[e #0001234567]', '1234567'],
   ['9007199254740993', '9007199254740993'],
   ['E9007199254740993: Earlier finding', '9007199254740993'],
@@ -13,9 +14,24 @@ it.each([
 });
 
 it.each([
-  'E1234567extra', 'E1_extra', 'E1.2', '1234567 accounts.pdf', 'See E1234567', 'X1234567',
-  '第3項', 'E3é', 'E3–E4', 'E3/4',
-])(
+  ['E1_extra', '1'],
+  ['E1.2', '1'],
+  ['E3,4', '3'],
+  ['E3extra', '3'],
+  ['E3.2', '3'],
+  ['E3. 2024 accounts', '3'],
+  ['E3é', '3'],
+  ['E3–E4', '3'],
+  ['E3/4', '3'],
+  ['E3 to E4', '3'],
+  ['E 12 3', '12'],
+  ['E3 2024', '3'],
+  ['第3項', '3'],
+])('preserves the original short-tag match for %s', (input, digits) => {
+  expect(tagDigits(input, 'E')).toBe(digits);
+});
+
+it.each(['3,4', '1234567 accounts.pdf', 'See E1234567', 'X1234567'])(
   'does not read %s as an E tag',
   (input) => {
     expect(tagDigits(input, 'E')).toBeNull();

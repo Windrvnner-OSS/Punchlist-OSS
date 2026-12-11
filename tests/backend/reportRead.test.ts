@@ -163,14 +163,14 @@ it('only uses shown earlier-finding handles for still and dropped', async () => 
     { title: 'Unmentioned issue', finding: 'f_unmentioned' },
   ];
   const invalid = [
-    'E3extra', '3 issues', 'See E3', '第3項', 'E3–E4', 'E4', 'E1234567', 'E9007199254740993', 'E' + '9'.repeat(400),
+    '3 issues', 'See E3', 'E4', 'E1234567', 'E9007199254740993', 'E' + '9'.repeat(400),
   ];
   const { k, cites } = kit([current], {
     answer: () => ({
-      issues: ['[e01]', ...invalid].map((still) => ({
+      issues: ['[e01extra]', ...invalid].map((still) => ({
         still, sources: [{ doc: current.docId, page: 1, quote: prior[0].title }],
       })),
-      dropped: ['E2', ...invalid],
+      dropped: ['E2–E4', ...invalid],
     }),
   });
   const line = await read(k, current, [{ doc: earlier.docId, advisor: 'Engineer', issues: prior }], true);
