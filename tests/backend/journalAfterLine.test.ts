@@ -251,3 +251,17 @@ it('cached unread journal refuses mixed work and deletes before touching shared 
   expect(val(await repo.transaction(edit('q5', 'changed', 'op1', 1))).op1).toBe(2);
   expect(await text(repo, 'q5')).toBe('changed');
 });
+
+it('a disk-full journal write keeps its kind and the complete write diagnostic', async () => {
+  const storage = disk();
+  const repo = memRepo(clock, storage);
+  val(await repo.transaction(pending('existing')));
+  refuse(storage.local, () => true, () =>
+    Object.assign(new Error('atomic write failed', { cause: new Error('ENOSPC: no space\nexact detail') }), {
+      code: 'ENOSPC',
+    }));
+  expect(await repo.transaction(pending('new'))).toEqual({
+    ok: false,
+    error: { kind: 'storageFull', message: 'The disk is full: atomic write failed: ENOSPC: no space\nexact detail' },
+  });
+});

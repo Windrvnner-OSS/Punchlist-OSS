@@ -12,7 +12,7 @@ import { control } from '../control';
 import { partyIdPart } from './names';
 import { foldWhitespace } from './whitespace';
 import { formatYmd, isRealDate } from './dates';
-import { CitationAtom, CitedBody, CitedValue } from './citedValue';
+import { CitedBody, CitedValue, containsCitationPieces } from './citedValue';
 
 const ISO = z.string().min(20); // full ISO 8601 timestamp
 const YMD = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine(isRealDate, 'not a calendar date');
@@ -214,12 +214,15 @@ export type QuestionStatus = z.infer<typeof QuestionStatus>;
 export const Priority = z.enum(['', 'High', 'Medium', 'Low']);
 
 const DraftStatus = z.enum(['pending', 'found', 'none', 'failed']);
-export const Draft = z.object({
-  status: DraftStatus.describe('Whether the draft is being written, found, found nothing, or failed'),
+const DraftContent = z.object({
   text: CitedValue.default('').describe('The drafted response'),
   sources: z.array(Source).default([]).describe('The documents the draft cites'),
   /** hash of the question text the draft was produced for; a mismatch makes it stale */
   forWording: z.string().describe('A hash of the question\'s text when the draft was made, to tell a stale draft'),
+}).loose();
+export const Draft = DraftContent.extend({
+  status: DraftStatus.describe('Whether the draft is being written, found, found nothing, or failed'),
+  earlier: DraftContent.optional().describe('The previous ready draft and its own sources'),
   opId: OpId.optional().describe('The operation that asked for the draft'),
   /** why a failed draft failed: kept so a failure is never blind */
   error: z.string().optional().describe('Why the draft failed'),
@@ -414,7 +417,8 @@ export const QUESTION_RESTORE_SCHEMA = 3;
 export const QA_LOG_VERSION_SCHEMA = 4;
 export const QUESTION_ANSWER_ORIGIN_SCHEMA = 5;
 export const CITED_PIECES_SCHEMA = 6;
-export const CURRENT_SCHEMA = CITED_PIECES_SCHEMA;
+export const EARLIER_DRAFT_SCHEMA = 7;
+export const CURRENT_SCHEMA = EARLIER_DRAFT_SCHEMA;
 
 /** A deal, or a journal or deletion snapshot of one, with a Q&A log update that carries its operation ID (#1739). */
 function containsQaLogVersion(data: unknown): boolean {
@@ -428,6 +432,14 @@ function hasUpdateVersion(log: unknown): boolean {
   return !!last && typeof last === 'object' && 'version' in last && typeof last.version === 'string';
 }
 
+/** A question or a saved snapshot of one carrying an earlier ready draft. */
+function containsDraftHistory(data: unknown): boolean {
+  if (!data || typeof data !== 'object') return false;
+  const draft = 'draft' in data ? data.draft : undefined;
+  if (draft && typeof draft === 'object' && 'earlier' in draft && draft.earlier !== undefined) return true;
+  return Object.values(data).some(containsDraftHistory);
+}
+
 /** A question or a saved snapshot of one carrying chat provenance (#476). */
 function containsAnswerOrigin(data: unknown): boolean {
   if (!data || typeof data !== 'object') return false;
@@ -435,29 +447,19 @@ function containsAnswerOrigin(data: unknown): boolean {
   return Object.values(data).some(containsAnswerOrigin);
 }
 
-/** A recognized paragraph needs at least one atom, not just literal strings. */
-function isCitationParagraph(data: unknown[]): boolean {
-  return data.some((part) => part !== null && typeof part === 'object')
-    && data.every((part) => typeof part === 'string' || CitationAtom.safeParse(part).success);
-}
-
 const pieceBearingKinds = new Set(['finding', 'question', 'tombstone', 'op', 'audit']);
-
-function containsCitationPieces(data: unknown): boolean {
-  if (data === null) return false;
-  if (typeof data !== 'object') return false;
-  const pieces = Array.isArray(data) && isCitationParagraph(data);
-  return pieces || Object.values(data).some(containsCitationPieces);
-}
 
 /**
  * The schema a record's content needs: the lowest that can carry it. A record is marked with this, not with the schema of
  * the build that wrote it, so that an older build is kept off only the records it would get wrong.
  */
 export function schemaOf(kind: string, data: unknown): number {
-  const needsCitedPieces = pieceBearingKinds.has(kind) && containsCitationPieces(data);
-  if (needsCitedPieces) return CITED_PIECES_SCHEMA;
-  if ((kind === 'question' || kind === 'tombstone' || kind === 'op') && containsAnswerOrigin(data)) {
+  const canHoldQuestion = kind === 'question' || kind === 'tombstone' || kind === 'op';
+  if (pieceBearingKinds.has(kind)) {
+    if (containsDraftHistory(data)) return EARLIER_DRAFT_SCHEMA;
+    if (containsCitationPieces(data)) return CITED_PIECES_SCHEMA;
+  }
+  if (canHoldQuestion && containsAnswerOrigin(data)) {
     return QUESTION_ANSWER_ORIGIN_SCHEMA;
   }
   if (kind === 'deal' || kind === 'tombstone' || kind === 'op') {

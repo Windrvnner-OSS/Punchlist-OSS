@@ -1,5 +1,14 @@
 import { fail, invalid, ok, type Result } from '../domain/result';
 
+type ScopeFlag = 'deal' | 'base' | 'file';
+
+/** Empty text and revision zero are supplied values. Validation belongs to the command. */
+export const scopeFlag = (read: (name: ScopeFlag) => unknown): ScopeFlag | undefined =>
+  (['deal', 'base', 'file'] as const).find((name) => read(name) !== undefined);
+
+export const hasScope = (scope: Partial<Record<ScopeFlag, string | number>>): boolean =>
+  scopeFlag((name) => scope[name]) !== undefined;
+
 interface ArgvOptions {
   /** Long names of the flags that take no value. */
   booleans: ReadonlySet<string>;

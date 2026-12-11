@@ -1,12 +1,12 @@
 /** Native OAuth uses the system browser and a one-use loopback callback (RFC 8252). */
 import { randomBytes } from 'node:crypto';
-import { sha256 } from '../domain/sha256';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { once } from 'node:events';
 import type { AddressInfo } from 'node:net';
 import { control } from '../control';
 import { chained, expected, whenSettled, withoutSecrets } from '../domain/errors';
 import { errorText } from '../domain/result';
+import { sha256 } from '../domain/sha256';
 import { parseSignInAddress } from '../domain/signInAddress';
 import { noted } from '../ports/errorNotes';
 import { accessToken } from './accessToken';
@@ -249,7 +249,7 @@ async function listen(server: Server, preferred: number | undefined, signal: Abo
   if (preferred !== undefined) {
     server.listen(preferred, HOST);
     try { await once(server, 'listening', { signal }); return; } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== 'EADDRINUSE') throw error;
+      expected(error, 'EADDRINUSE');
     }
   }
   server.listen(0, HOST);

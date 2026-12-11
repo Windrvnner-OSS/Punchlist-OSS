@@ -7,6 +7,8 @@ vi.mock('node:child_process', () => ({ execFile }));
 
 const platform = Object.getOwnPropertyDescriptor(process, 'platform')!;
 
+const address = 'https://example.com/authorize?state=fixture-state&code=fixture-code';
+
 afterEach(() => {
   Object.defineProperty(process, 'platform', platform);
   execFile.mockReset();
@@ -19,11 +21,11 @@ it.each([
 ] as const)('opens the authorization URL as an argument on %s', async (os, opener, prefix) => {
   Object.defineProperty(process, 'platform', { ...platform, value: os });
   execFile.mockImplementation((_file, _args, _options, done) => done(null));
-  const address = 'https://example.com/authorize?state=example&client_id=example';
+  const addressWithClient = `${address}&client_id=example`;
 
-  await openSystemBrowser(address);
+  await openSystemBrowser(addressWithClient);
 
-  expect(execFile).toHaveBeenCalledExactlyOnceWith(opener, [...prefix, address], { windowsHide: true },
+  expect(execFile).toHaveBeenCalledExactlyOnceWith(opener, [...prefix, addressWithClient], { windowsHide: true },
     expect.any(Function));
 });
 
@@ -33,7 +35,6 @@ it('rejects non-web schemes before starting a process', async () => {
 });
 
 it('keeps the launcher\'s own error but never repeats the authorization URL', async () => {
-  const address = 'https://example.com/authorize?state=fixture-state&code=fixture-code';
   const text = `Command failed: xdg-open ${address}\nxdg-open: no method available`;
   const nested = new Error('Child failed with fixture-state and fixture-code');
   const failure = Object.assign(new Error(text, { cause: nested }), {
@@ -79,4 +80,13 @@ it('keeps stderr when the generated message ends with exactly the stderr field',
 
   const error = await openSystemBrowser(address).catch((caught: unknown) => caught);
   expect(errorText((error as Error).cause)).toContain(stderr.trim());
+});
+
+it('redacts an encoded authorization URL in the launcher diagnostic', async () => {
+  const encoded = encodeURIComponent(address);
+  execFile.mockImplementation((_file, _args, _options, done) => done(new Error(`failed to open ${encoded}`)));
+
+  await expect(openSystemBrowser(address)).rejects.toMatchObject({
+    cause: { message: 'failed to open [address]' },
+  });
 });

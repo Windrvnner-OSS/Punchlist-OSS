@@ -12,10 +12,10 @@ import type { Source } from '../domain/model';
 import { asData, asRecords, ID_ON_MARKERS } from './documentData';
 import { overlongText } from './overlongText';
 import { list as listOf, isObject, strings, tagDigits, prose, PARAGRAPH_SEAM } from './lenient';
-import { withFewerChanges } from './limits';
+import { isCutOff, withFewerChanges } from './limits';
 import {
   type ReportKit, type ReadLine, type ReadIssue, type Known, type Issue, type SentDoc,
-  isCut, yes,
+  yes,
 } from './reportTypes';
 
 /** sentences of one paragraph, written out for the model */
@@ -406,7 +406,7 @@ async function ask(r: ReportRead, known: Known[]) {
       text: undefined as string | undefined, unusable,
     };
   } catch (e) {
-    if (!isCut(e)) throw e;
+    if (!isCutOff(e)) throw e;
     const partial = (e as { partial?: { issues?: unknown } | null }).partial;
     const text = (e as { text?: string }).text;
     return { reply: null, cut: true, rows: listOf(partial?.issues), model: input.model, text, unusable };

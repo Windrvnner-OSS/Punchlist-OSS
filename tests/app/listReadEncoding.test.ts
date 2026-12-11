@@ -36,8 +36,14 @@ describe('a plain-text list in any encoding a text editor or Excel saves (#382)'
   it('refuses bytes that are not UTF-8 after a UTF-8 mark, and says so', async () => {
     const bytes = Uint8Array.from([0xef, 0xbb, 0xbf, 0x43, 0xe9]);
     const read = await loadChecklistSource({} as never, file('Checklist.txt', bytes));
-    const message = read.ok ? '' : read.error.message;
-    expect(message).toBe('The file starts with a UTF-8 byte-order mark but is not valid UTF-8');
+    expect(read).toMatchObject({
+      ok: false,
+      error: {
+        kind: 'invalid',
+        message: 'The file starts with a UTF-8 byte-order mark but is not valid UTF-8: ' +
+          'The encoded data was not valid for encoding utf-8',
+      },
+    });
   });
 });
 

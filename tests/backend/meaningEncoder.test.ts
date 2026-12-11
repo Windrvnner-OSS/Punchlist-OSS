@@ -111,10 +111,13 @@ test.each(['passage', 'query'] as const)('preserves every overlong %s token in o
 });
 
 test('reports missing files for the requested size', async () => {
-  const encoder = localMeaningEncoder(path.join(root, 'unstaged'));
-  await expect(encoder.encode('small', 'query', ['credit'])).rejects.toThrow(
-    'The small meaning search model files are missing.',
-  );
+  const unstaged = path.join(root, 'unstaged');
+  const encoder = localMeaningEncoder(unstaged);
+  await expect(encoder.encode('small', 'query', ['credit'])).rejects.toMatchObject({
+    message: 'The small meaning search model files are missing.',
+    code: 'missingModel',
+    cause: { code: 'ENOENT', path: expect.stringContaining(unstaged + path.sep) },
+  });
 });
 
 test('reports the first required file even when a later access fails sooner', async () => {

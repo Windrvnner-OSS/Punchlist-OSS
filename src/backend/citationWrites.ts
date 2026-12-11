@@ -70,6 +70,12 @@ function checkedResponse(value: unknown, sources: unknown, label: string) {
   return ok(pieces.data);
 }
 
+function checkedDraft(draft: Record<string, unknown>, label: string) {
+  const text = checkedResponse(draft.text, draft.sources, label);
+  if (!text.ok) return text;
+  return ok(text.value === draft.text ? draft : { ...draft, text: text.value });
+}
+
 /** Use the source list of each field, including restored and kept records (#2062). */
 function checkedQuestion(data: unknown): Result<unknown> {
   if (!isObject(data)) return ok(data);
@@ -78,8 +84,11 @@ function checkedQuestion(data: unknown): Result<unknown> {
   if (!response.ok) return response;
   const record = response.value === data.response ? data : { ...data, response: response.value };
   if (!isObject(data.draft)) return ok(record);
-  const text = checkedResponse(data.draft.text, data.draft.sources, 'draft');
-  if (!text.ok) return text;
-  if (text.value === data.draft.text) return ok(record);
-  return ok({ ...record, draft: { ...data.draft, text: text.value } });
+  const draft = checkedDraft(data.draft, 'draft');
+  if (!draft.ok) return draft;
+  const earlier = draft.value.earlier;
+  if (!isObject(earlier)) return ok({ ...record, draft: draft.value });
+  const checked = checkedDraft(earlier, 'earlier draft');
+  if (!checked.ok) return checked;
+  return ok({ ...record, draft: { ...draft.value, earlier: checked.value } });
 }

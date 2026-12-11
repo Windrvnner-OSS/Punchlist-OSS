@@ -165,14 +165,4 @@ export interface ReportKit {
 }
 
 
-const codeOf = (e: unknown) => (e as { code?: string } | null)?.code;
-/** a reply the service cut off: it carries what came back as `partial` */
-export const isCut = (e: unknown) => codeOf(e) === 'cutoff';
-/** the service could not be reached, or this PC is signed out: the whole sweep stops */
-export const isUnreachable = (e: unknown) => codeOf(e) === 'unreachable';
-/**
- * A failure that asking again later will not change: the document is too long for the model. The try is counted, and
- * the sweep goes on to the next report.
- */
-export const isTooLong = (e: unknown) => codeOf(e) === 'toolong';
 export const yes = (x: unknown) => x === true || ['true', 'yes'].includes(word(x));
