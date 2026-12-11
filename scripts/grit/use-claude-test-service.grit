@@ -1,7 +1,0 @@
-`claudeService($options)` as $call where {
-  register_diagnostic(
-    span = $call,
-    message = "Use claudeTestService to supply the test model tiers.",
-    severity = "error"
-  )
-}
