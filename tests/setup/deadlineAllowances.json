@@ -1032,6 +1032,14 @@
       "count": 1
     }
   ],
+  "tests/host/localSocket.test.ts": [
+    {
+      "kind": "test",
+      "timeout": 150000,
+      "count": 2,
+      "processReason": "WINDOWS_POWERSHELL_TIMEOUT_MS: 100 s plus host start/stop. CI: 2 passes, 1 timeout at 59.080 s."
+    }
+  ],
   "tests/host/meaningBuilt.test.ts": [
     {
       "kind": "afterAll",
