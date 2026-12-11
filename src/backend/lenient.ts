@@ -126,12 +126,19 @@ export function pageOf(x: unknown): number | null {
 }
 /** a word chosen from a few, however it was capitalized or spaced */
 export const word = (x: unknown): string => (typeof x === 'string' ? x.trim().toLowerCase() : '');
-/** the number in a tag like "E7", "e7", "[E7]", "E7: text" or plain 7; `letter` is its letter (#1162) */
-export function tagNumber(x: unknown, letter: string): number | null {
-  if (typeof x === 'number') return Number.isInteger(x) && x > 0 ? x : null;
-  if (typeof x !== 'string') return null;
-  const said = x.trim(); const tagged = new RegExp(`^\\W*(?:${letter}|doc(?:ument)?|item)\\s*#?\\s*(\\d{1,6})(?!\\d)`, 'i').exec(said) ?? /^\W*#?(\d{1,6})\W*$/.exec(said);   // a number with its letter, or a number and nothing else
-  return tagged ? +tagged[1] : null;
+/** Decimal digits in a tag like "E7", "[E7]", "E7: text" or plain 7 (#1162, P5-23). */
+export function tagDigits(input: unknown, letter: string): string | null {
+  if (typeof input === 'number') return Number.isInteger(input) && input > 0 ? BigInt(input).toString() : null;
+  if (typeof input !== 'string') return null;
+  const text = input.trim();
+  const decoration = '[^\\p{L}\\p{M}\\p{N}_]';
+  const prefix = `(?:${letter}|doc(?:ument)?|item)`;
+  const explicit = new RegExp(`^${decoration}*${prefix}\\s*#?\\s*(\\d+)`, 'iu').exec(text);
+  // A word continuation or another number joined to the tag is not a label for one finding (P5-23).
+  const continuation = new RegExp(`^(?:[\\p{L}\\p{M}\\p{N}_]|\\s*[.,/\\p{Pd}]\\s*(?:${prefix}\\s*)?\\d)`, 'iu');
+  if (explicit && continuation.test(text.slice(explicit[0].length))) return null;
+  const match = explicit ?? new RegExp(`^${decoration}*(\\d+)${decoration}*$`, 'u').exec(text);
+  return match ? match[1].replace(/^0+(?=\d)/, '') : null;
 }
 /** what joins a reply's paragraphs for `fit` and splits them again afterwards: no white space of the model's is lost */
 export const PARAGRAPH_SEAM = '\n\u0000\n';
