@@ -4,7 +4,9 @@ import type { Evidence } from './publishedSaveView';
 import { parsePublishedName, readSealedSave, type SealedSave } from './sealedSave';
 
 type Kind = SealedSave['kind'];
-type Placement = Readonly<{ path: string; kind: Kind; scope: string; digest: string }>;
+type Placement = Readonly<{ path: string; kind: Kind; scope: string; digest: string; stamp?: string }>;
+type Verified = { save: SealedSave; stamp?: string };
+type PlacementReader = Pick<PublishedFolder, 'readPublishedBytes' | 'readPublishedReplay'>;
 
 class PlacementIndex {
   private readonly kinds = new Map<Kind, Map<string, Placement>>();
@@ -17,11 +19,12 @@ class PlacementIndex {
     return undefined;
   }
 
-  admit(path: string, { kind, scope, sealedDigest }: SealedSave, rotate: boolean) {
+  admit(path: string, { save, stamp }: Verified, rotate: boolean) {
+    const { kind, scope, sealedDigest } = save;
     const entries = this.kinds.get(kind) ?? new Map<string, Placement>();
     this.kinds.set(kind, entries);
     if (rotate) entries.delete(path);
-    entries.set(path, Object.freeze({ path, kind, scope, digest: sealedDigest }));
+    entries.set(path, Object.freeze({ path, kind, scope, digest: sealedDigest, stamp }));
   }
 
   forget(path: string, kind: Kind) {
@@ -77,17 +80,24 @@ export function canonicalPlacement(parsed: ParsedName): string {
 }
 
 export function verifyPlacement(
-  name: string, parsed: ParsedName, read: (name: string) => Buffer | null,
-): { save: SealedSave } | Evidence {
+  name: string, parsed: ParsedName, folder: PlacementReader, admitted?: Placement,
+): Verified | Evidence {
   let bytes: Buffer | null = null;
   try {
-    bytes = read(name);
+    let stamp: string | undefined;
+    if (admitted?.stamp) {
+      const replay = folder.readPublishedReplay(name, admitted.stamp);
+      bytes = replay?.bytes ?? null;
+      stamp = replay?.stamp;
+    } else {
+      bytes = folder.readPublishedBytes(name, (verified) => { stamp = verified; });
+    }
     if (!bytes) throw new Error('Listed save is not readable yet');
     const save = readSealedSave(bytes);
     if (save.kind !== parsed.kind || save.sealedDigest !== parsed.digest) {
       throw new Error('Published name does not match the sealed bytes');
     }
-    return { save };
+    return { save, stamp };
   } catch (error) {
     return { name, bytes: bytes ?? undefined, error: chained(`Reading published save ${name}`, error) };
   }
@@ -164,7 +174,7 @@ function scanPlacements(
     }
     const prior = index.get(name);
     const owner = (scope: string) => owners.get(scope);
-    const verify = () => verifyPlacement(name, parsed, (file) => folder.readPublishedBytes(file));
+    const verify = () => verifyPlacement(name, parsed, folder, prior);
     const entry = observePlacement(prior, due.has(name), verify, owner, prepareScope);
     if (!entry) {
       scan.invalidated = true;
@@ -178,7 +188,7 @@ function scanPlacements(
       continue;
     }
     if ('save' in entry) {
-      index.admit(name, entry.save, due.has(name));
+      index.admit(name, entry, due.has(name));
       owners.get(entry.save.scope)?.replay(entry.save);
     }
     recordObservation(scan, name, entry);
@@ -186,7 +196,7 @@ function scanPlacements(
   return scan;
 }
 
-function recordObservation(scan: PlacementScan, name: string, entry: Placement | { save: SealedSave }) {
+function recordObservation(scan: PlacementScan, name: string, entry: Placement | Verified) {
   const { scope, digest } = 'save' in entry
     ? { scope: entry.save.scope, digest: entry.save.sealedDigest } : entry;
   const paths = scan.observed.get(scope) ?? new Map<string, string>();
@@ -195,7 +205,7 @@ function recordObservation(scan: PlacementScan, name: string, entry: Placement |
 }
 
 function observePlacement(
-  prior: Placement | undefined, due: boolean, verify: () => { save: SealedSave } | Evidence,
+  prior: Placement | undefined, due: boolean, verify: () => Verified | Evidence,
   owner: (scope: string) => Pick<BatchOwner<unknown>, 'needsReplay'> | undefined,
   prepareScope?: (scope: string) => boolean,
 ) {
@@ -211,4 +221,4 @@ export function showPollBlocks(evidence: Map<string, Evidence>, blocks?: Readonl
   for (const [name, fault] of blocks ?? []) evidence.set(`poll-block:${name}`, fault);
 }
 
-export type { BatchOwner, PlacementScan };
+export type { BatchOwner, PlacementReader, PlacementScan };

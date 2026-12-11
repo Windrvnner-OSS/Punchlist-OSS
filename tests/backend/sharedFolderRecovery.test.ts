@@ -293,14 +293,17 @@ it.each(Object.entries(recoveryExits) as [RecoveryCase, (typeof recoveryExits)[R
       if (state === 'pending-invalid') {
         expect(folder.readPublishedBytes(target)).toEqual(sealed.bytes.subarray(0, 10));
       }
-      const replayRead = vi.spyOn(folder, 'readPublishedBytes');
+      const durableRead = vi.spyOn(folder, 'readPublishedBytes');
+      const replayRead = vi.spyOn(folder, 'readPublishedReplay');
       expect(adapter.poll().records.map((record) => record.bytes)).toEqual([sealed.bytes]);
       if (state === 'pending-win32') {
         expect(result?.unflushedTargets).toContain(target);
         expect(fs.readFileSync(path.join(shared, target))).toEqual(sealed.bytes);
-        expect(replayRead).not.toHaveBeenCalledWith(target);
+        expect(durableRead.mock.calls.map(([name]) => name)).not.toContain(target);
+        expect(replayRead.mock.calls.map(([name]) => name)).not.toContain(target);
         vi.unstubAllGlobals();
       }
+      durableRead.mockRestore();
       replayRead.mockRestore();
     }
   },
@@ -441,12 +444,14 @@ it('blocks a needs-flush name until retirement after a different physical copy p
   expect(adapter.checkNow(sealed.saveId).save.proof).toBe(proof);
 
   const read = vi.spyOn(folder, 'readPublishedBytes');
+  const replay = vi.spyOn(folder, 'readPublishedReplay');
   expect(adapter.poll().records).toHaveLength(1);
-  expect(read).not.toHaveBeenCalledWith(target);
+  expect(read.mock.calls.map(([name]) => name)).not.toContain(target);
+  expect(replay.mock.calls.map(([name]) => name)).not.toContain(target);
   expect(adapter.retire(sealed.saveId, () => true, () => sealed.bytes)).toBe(true);
   read.mockClear();
   adapter.poll();
-  expect(read).toHaveBeenCalledWith(target);
+  expect(read.mock.calls.map(([name]) => name)).toContain(target);
 });
 
 it('keeps both failures as error objects when a cleanup failure follows a placement failure', () => {

@@ -27,7 +27,9 @@ export function publishedStamp(stat: fs.BigIntStats): string {
   return `${stat.dev}:${stat.ino}:${stat.size}:${stat.mtimeNs}:${stat.ctimeNs}`;
 }
 
-export function readAndFlushPublished(file: string, durableStamp?: string): Buffer {
+export type PublishedRead = { bytes: Buffer; stamp: string };
+
+export function readAndFlushPublished(file: string, durableStamp?: string): PublishedRead {
   const entry = fs.lstatSync(file, { bigint: true });
   if (!entry.isFile()) throw new Error(`Not a regular published file: ${file}`);
   const fd = fs.openSync(file, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW ?? 0) | (fs.constants.O_NONBLOCK ?? 0));
@@ -35,15 +37,17 @@ export function readAndFlushPublished(file: string, durableStamp?: string): Buff
     const opened = fs.fstatSync(fd, { bigint: true });
     if (!samePublishedFile(entry, opened)) throw new Error(`Published file changed: ${file}`);
     const bytes = fs.readFileSync(fd);
+    if (BigInt(bytes.length) !== opened.size) throw new Error(`Published file read was incomplete: ${file}`);
+    const stamp = publishedStamp(opened);
     // Windows placement flushes the staged file or exclusive copy on its original write handle.
-    if (process.platform !== 'win32' && publishedStamp(opened) !== durableStamp) {
+    if (process.platform !== 'win32' && stamp !== durableStamp) {
       fs.fsyncSync(fd);
       flushPublishedDirectory(path.dirname(file));
     }
     if (!samePublishedFile(opened, fs.lstatSync(file, { bigint: true }))) {
       throw new Error(`Published file changed: ${file}`);
     }
-    return bytes;
+    return { bytes, stamp };
   } finally {
     fs.closeSync(fd);
   }

@@ -2092,7 +2092,7 @@ describe('warm document collections', () => {
   it('checks freshness once and preserves peer visibility through later arrivals and departures', async () => {
     const { root, office, home, arrival, departure, receiver } = progressJournals();
     const listed = vi.spyOn(receiver.shared, 'list');
-    const read = vi.spyOn(receiver.shared, 'readPublishedBytes');
+    const read = vi.spyOn(receiver.shared, 'readPublishedReplay');
     try {
       const expected = receiver.docs.records('d1');
       const ids = new Set(expected.map((record) => record.docId));

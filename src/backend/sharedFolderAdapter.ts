@@ -20,7 +20,7 @@ export { classifyPlacement } from './sharedSavePlacement';
 
 export type PublishedFolder = Pick<ReturnType<typeof nodeFolder>,
   'list' | 'publishExclusiveBytes' | 'readPublishedBytes' | 'removeDurable' |
-  'retryWriterFlush' | 'releaseWriterFlush' | 'listingHint'>;
+  'retryWriterFlush' | 'releaseWriterFlush' | 'listingHint' | 'readPublishedReplay'>;
 
 type StreamSelection = Pick<SealedSave, 'kind' | 'scope'>;
 type OwnerDiscovery = { folder: PublishedFolder; open: (scope: string) => SharedFolderAdapter };
@@ -373,7 +373,7 @@ export class SharedFolderAdapter {
       blocked: this.blockedOnPoll,
       index: placementsFor(this.folder),
       selection: this.selection,
-      read: (name) => this.folder.readPublishedBytes(name),
+      folder: this.folder,
       evidence: this.evidence,
       onVerified: (sealed) => this.remember(sealed),
     });
@@ -398,7 +398,7 @@ export class SharedFolderAdapter {
       blocked: this.blockedOnPoll,
       index: placementsFor(this.folder),
       selection,
-      read: (name) => this.folder.readPublishedBytes(name),
+      folder: this.folder,
       evidence: this.evidence,
       onVerified: (sealed) => this.remember(sealed),
     });

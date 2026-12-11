@@ -89,7 +89,7 @@ function unreservedInput(at: string, stem: string): boolean {
   if (!draft || draft.input !== input) return true;
   if (!retiresDraft(receipt, draft)) return false;
   // A visible receipt could have landed before its directory flush. Prove it before deleting the draft.
-  const durable = parseRecoveryState(stem, readAndFlushPublished(receiptPath).toString('utf8'));
+  const durable = parseRecoveryState(stem, readAndFlushPublished(receiptPath).bytes.toString('utf8'));
   if (!retiresDraft(durable, draft)) return false;
   fs.rmSync(draftPath, { force: true });
   flushPublishedDirectory(dir);

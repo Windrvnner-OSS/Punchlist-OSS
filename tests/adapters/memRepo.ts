@@ -77,6 +77,16 @@ export class Mem extends MemoryJournal implements Folder {
     return raw === null ? null : Buffer.from(raw, publishedEncoding(name));
   }
 
+  readPublishedReplay(name: string) {
+    const bytes = this.readPublishedBytes(name);
+    const stamp = this.publishedHint(name);
+    return bytes && stamp ? { bytes, stamp } : null;
+  }
+
+  readPublishedInput(name: string) {
+    return this.readPublishedBytes(name);
+  }
+
   writeDurable(name: string, text: string) {
     this.write(name, text);
   }

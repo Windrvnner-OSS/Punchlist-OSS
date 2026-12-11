@@ -1,5 +1,5 @@
 import {
-  canonicalPlacement, type PlacementScan, type placementsFor, showPollBlocks, verifyPlacement,
+  canonicalPlacement, type PlacementReader, type PlacementScan, type placementsFor, showPollBlocks, verifyPlacement,
 } from './placementIndex';
 import { parsePublishedName, type SealedSave } from './sealedSave';
 
@@ -10,7 +10,7 @@ type Scan = {
   blocked: ReadonlySet<string>;
   index: ReturnType<typeof placementsFor>;
   selection?: Pick<SealedSave, 'kind' | 'scope'>;
-  read: (name: string) => Buffer | null;
+  folder: PlacementReader;
   evidence: Map<string, Evidence>;
   onVerified: (sealed: SealedSave) => void;
 };
@@ -121,26 +121,19 @@ export class PublishedSaveView {
 
   private discover(name: string, parsed: ParsedName, scan: Scan, rotate = false): boolean {
     this.verifiedPaths.delete(name);
-    const sealed = this.readVerified(name, parsed, scan);
-    if (!sealed) {
+    const result = verifyPlacement(name, parsed, scan.folder, scan.index.get(name));
+    if ('error' in result) {
+      scan.evidence.set(name, result);
       scan.index.forget(name, parsed.kind);
       return false;
     }
-    scan.index.admit(name, sealed, rotate);
-    this.rememberPath(name, sealed.scope, scan);
+    const { save } = result;
+    scan.index.admit(name, result, rotate);
+    this.rememberPath(name, save.scope, scan);
     scan.evidence.delete(name);
     // The owner consumes this verification now. The handle never retains its payload.
-    scan.onVerified(sealed);
+    scan.onVerified(save);
     return true;
-  }
-
-  private readVerified(name: string, parsed: ParsedName, scan: Scan): SealedSave | undefined {
-    const result = verifyPlacement(name, parsed, scan.read);
-    if ('error' in result) {
-      scan.evidence.set(name, result);
-      return undefined;
-    }
-    return result.save;
   }
 
   hasRecord(digest: string) {

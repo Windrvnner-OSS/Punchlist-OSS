@@ -11,7 +11,7 @@ import { parsePublishedName, publishedName, readSealedSave, type SealedSave } fr
 export type PendingSave = Omit<State, 'schema'> & { sealed: SealedSave };
 type PrivateFolder = Pick<ReturnType<typeof nodeFolder>,
   'read' | 'list' | 'publishExclusiveBytes' | 'readPublishedBytes' | 'writeDurable' | 'removeDurable' |
-  'publishedHint' | 'sweepWorkingFiles'>;
+  'publishedHint' | 'readPublishedInput' | 'sweepWorkingFiles'>;
 
 function retiredSave(state: Omit<State, 'schema'>, duplicate?: SealedSave): SealedSave | null {
   if (!duplicate) return null;
@@ -86,7 +86,7 @@ export class PendingSaves {
   private readInput(input: string | undefined, duplicate?: SealedSave): SealedSave {
     if (!input) throw new Error('Recovery input reference is missing');
     const stamp = this.activeInput?.name === input ? this.activeInput.stamp : undefined;
-    const bytes = stamp ? this.folder.readPublishedBytes(input, stamp) : this.folder.readPublishedBytes(input);
+    const bytes = stamp ? this.folder.readPublishedInput(input, stamp) : this.folder.readPublishedBytes(input);
     if (!bytes) throw new Error('Recovery bytes are missing');
     return duplicate?.bytes.equals(bytes) ? duplicate : readSealedSave(bytes);
   }

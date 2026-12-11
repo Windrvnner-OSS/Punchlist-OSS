@@ -26,10 +26,16 @@ function measuredFolder(folder: ReturnType<typeof fixture>['folder']) {
       hints++;
       return folder.publishedHint(name);
     },
-    readPublishedBytes(name: string) {
-      const data = folder.readPublishedBytes(name);
+    readPublishedBytes(name: string, verified?: (stamp: string) => void) {
+      const data = folder.readPublishedBytes(name, verified);
       reads++;
       bytes += data?.length ?? 0;
+      return data;
+    },
+    readPublishedReplay(name: string, stamp: string) {
+      const data = folder.readPublishedReplay(name, stamp);
+      reads++;
+      bytes += data?.bytes.length ?? 0;
       return data;
     },
     report(label: string) {
@@ -202,7 +208,7 @@ it('admits only placement metadata for foreign saves on the observing handle', (
   fs.writeFileSync(path.join(shared, name), sealed.bytes);
   expect(adapter.poll().records).toEqual([]);
   expect(admittedPlacement(folder, name)).toEqual({
-    path: name, kind: sealed.kind, scope: sealed.scope, digest: sealed.sealedDigest,
+    path: name, kind: sealed.kind, scope: sealed.scope, digest: sealed.sealedDigest, stamp: folder.publishedHint(name),
   });
   expect(admittedPlacement(nodeFolder(shared, [], 'shared'), name)).toBeUndefined();
   const journal = sealSave('journal', 'other', 'journal', [0], Buffer.from('entry'));
@@ -233,7 +239,7 @@ it('shares the oldest-first rotation across sibling views', () => {
   const adapters = ['deal-0', 'deal-1'].map((scope) =>
     new SharedFolderAdapter(folder, pending, undefined, undefined, { kind: 'check', scope }));
   for (const adapter of adapters) expect(adapter.poll().records).toHaveLength(8);
-  const reads = vi.spyOn(folder, 'readPublishedBytes');
+  const reads = vi.spyOn(folder, 'readPublishedReplay');
   const checked = new Set<string>();
   expect(adapters[0].discoverPublished('check', () => false)).toEqual([]);
   expect(reads).not.toHaveBeenCalled();
@@ -258,9 +264,9 @@ it('does not advance rotation when discovery reads a newly opened owner', () => 
   const observer = open('unopened');
   observer.poll();
   expect(open(first.scope).discoverPublished('check', () => false)).toEqual([first]);
-  const reads = vi.spyOn(folder, 'readPublishedBytes');
+  const reads = vi.spyOn(folder, 'readPublishedReplay');
   observer.poll();
-  expect(reads).toHaveBeenCalledExactlyOnceWith(firstName);
+  expect(reads).toHaveBeenCalledExactlyOnceWith(firstName, expect.any(String));
 });
 
 it('clears a repaired discovery fault without re-emitting accepted history', () => {
@@ -295,7 +301,7 @@ it('distinguishes missing foreign and selected placements', () => {
   fs.writeFileSync(selectedPath, selected.bytes);
   const reads = vi.spyOn(folder, 'readPublishedBytes');
   expect(adapter.poll()).toMatchObject({ records: [selected], incomplete: false });
-  expect(reads).toHaveBeenCalledExactlyOnceWith(publishedName(selected));
+  expect(reads).toHaveBeenCalledExactlyOnceWith(publishedName(selected), expect.any(Function));
 });
 
 it('hands same-pass verification to the owner and reads a later first-owner placement once', () => {
@@ -311,9 +317,9 @@ it('hands same-pass verification to the owner and reads a later first-owner plac
     new SharedFolderAdapter(folder, pending, undefined, undefined, { kind: 'check', scope });
   expect(open(first.scope).poll().records).toEqual([first]);
   expect(reads.mock.calls.filter(([name]) => name === firstName)).toHaveLength(1);
-  reads.mockClear();
+  const replays = vi.spyOn(folder, 'readPublishedReplay');
   expect(open(second.scope).poll().records).toEqual([second]);
-  expect(reads.mock.calls.filter(([name]) => name === secondName)).toHaveLength(1);
+  expect(replays.mock.calls.filter(([name]) => name === secondName)).toHaveLength(1);
 });
 
 const scaleTime = '2024-01-01T00:00:00.000Z';
@@ -345,8 +351,8 @@ it('bounds durable reads across eight sequential document scopes', () => {
   const bound = 64 + 7 * 4 + 56;
   expect(reads).toBeLessThanOrEqual(bound);
   if (process.platform !== 'win32') {
-    expect(fileFlushes).toBe(reads);
-    expect(directoryFlushes).toBe(reads);
+    expect(fileFlushes).toBe(64);
+    expect(directoryFlushes).toBe(64);
   }
 });
 
@@ -376,14 +382,18 @@ it.each([2, 8])('lists and verifies the journal once for %i participating scopes
   const stat = vi.spyOn(fs, 'statSync');
   const fstat = vi.spyOn(fs, 'fstatSync');
   const statsByScope = new Map<string, number>();
-  const readBytes = folder.readPublishedBytes;
-  vi.spyOn(folder, 'readPublishedBytes').mockImplementation((name) => {
+  function countStats<T>(name: string, read: () => T): T {
     const before = fstat.mock.calls.length;
-    const bytes = readBytes(name);
+    const bytes = read();
     const scope = scopes.find((candidate) => name.startsWith(`journal.${candidate}-`))!;
     statsByScope.set(scope, (statsByScope.get(scope) ?? 0) + fstat.mock.calls.length - before);
     return bytes;
-  });
+  }
+  const { readPublishedBytes, readPublishedReplay } = folder;
+  vi.spyOn(folder, 'readPublishedBytes').mockImplementation((name, verified) =>
+    countStats(name, () => readPublishedBytes(name, verified)));
+  vi.spyOn(folder, 'readPublishedReplay').mockImplementation((name, stamp) =>
+    countStats(name, () => readPublishedReplay(name, stamp)));
   const disk = countFolderReads(shared);
   try {
     for (const expected of [64, 4]) {
@@ -400,8 +410,9 @@ it.each([2, 8])('lists and verifies the journal once for %i participating scopes
       expect(disk.reads).toHaveLength(expected);
       expect(stat.mock.calls.filter(([file]) => typeof file === 'string' && path.dirname(file) === shared)).toEqual([]);
       if (process.platform !== 'win32') {
-        expect(disk.flushes.filter((name) => name.endsWith('.sealed'))).toHaveLength(expected);
-        expect(disk.parentFlushes).toHaveLength(expected);
+        const expectedFlushes = expected === 64 ? expected : 0;
+        expect(disk.flushes.filter((name) => name.endsWith('.sealed'))).toHaveLength(expectedFlushes);
+        expect(disk.parentFlushes).toHaveLength(expectedFlushes);
       }
       list.mockClear();
       lstat.mockClear();

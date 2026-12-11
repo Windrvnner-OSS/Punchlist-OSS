@@ -8,7 +8,7 @@ import { control } from '../control';
 import { chained, expected } from '../domain/errors';
 import {
   flushDirectory, flushPublishedDirectory, publishExclusiveBytes, publishedStamp, readAndFlushPublished, WriterFlushes,
-  type StageAndPlace,
+  type PublishedRead, type StageAndPlace,
 } from './publishedBytes';
 import { sweepPrivateSaveTemps } from './startSweep';
 import { noted, notedUnless } from '../ports/errorNotes';
@@ -49,7 +49,9 @@ function writeAll(fd: number, text: string) {
 type NodeFolder = JournalFolder & LockableFolder & Required<Pick<LockableFolder, 'move'>> & {
   publishExclusive(name: string, text: string): void;
   publishExclusiveBytes(name: string, bytes: Uint8Array): void;
-  readPublishedBytes(name: string, durableStamp?: string): Buffer | null;
+  readPublishedBytes(name: string, verified?: (stamp: string) => void): Buffer | null;
+  readPublishedReplay(name: string, expectedStamp: string): PublishedRead | null;
+  readPublishedInput(name: string, durableStamp: string): Buffer | null;
   writeDurable(name: string, text: string): void;
   removeDurable(name: string): void;
   publishedHint(name: string): string | null;
@@ -158,9 +160,14 @@ function publishedOperations(
   dir: string, access: FolderAccess, mode: number | undefined, stageAndPlace: StageAndPlace,
   readWhenFree: <T>(name: string, read: (file: string) => T) => T | null,
 ): Pick<NodeFolder, 'publishExclusiveBytes' | 'sweepWorkingFiles' | 'publishedHint' |
-  'retryWriterFlush' | 'releaseWriterFlush' | 'readPublishedBytes' | 'writeDurable' | 'removeDurable'> {
+  'retryWriterFlush' | 'releaseWriterFlush' | 'readPublishedBytes' | 'readPublishedReplay' | 'readPublishedInput' |
+  'writeDurable' | 'removeDurable'> {
   const at = (name: string) => path.join(dir, name);
   const flushes = new WriterFlushes();
+  const readPublished = (name: string, durableStamp?: string) => readWhenFree(name, (file) => {
+    flushes.retry(file);
+    return readAndFlushPublished(file, durableStamp);
+  });
   return {
     publishExclusiveBytes: (name, bytes) => publishExclusiveBytes(dir, name, bytes, stageAndPlace, mode, flushes),
     sweepWorkingFiles: async () => {
@@ -173,10 +180,13 @@ function publishedOperations(
     },
     retryWriterFlush: (name) => flushes.retry(at(name)),
     releaseWriterFlush: (name) => flushes.release(at(name)),
-    readPublishedBytes: (name, durableStamp) => readWhenFree(name, (file) => {
-      flushes.retry(file);
-      return readAndFlushPublished(file, durableStamp);
-    }),
+    readPublishedBytes: (name, verified) => {
+      const read = readPublished(name);
+      if (read) verified?.(read.stamp);
+      return read?.bytes ?? null;
+    },
+    readPublishedReplay: readPublished,
+    readPublishedInput: (name, stamp) => readPublished(name, stamp)?.bytes ?? null,
     writeDurable: (name, text) => {
       stageAndPlace(name, text);
       flushPublishedDirectory(dir);
