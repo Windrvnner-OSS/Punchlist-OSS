@@ -63,8 +63,7 @@ import { applyOfflineResult, offlineRevision } from './storeOffline';
 import { StoreLifetime } from './storeLifetime';
 import { realTime, type Time } from './storeTime';
 import { conflictLabel, recordLabel } from './recordLabel';
-import type { Services, SessionValue } from '../ports';
-import type { Loaded, CheckSummary } from '../ports';
+import type { Services, SessionValue, Loaded, CheckSummary } from '../ports';
 import {
   ok, fail, errorText, failureText, rejected, resultError, versionsOpen, type Result, type Failure,
 } from '../domain/result';
@@ -1754,7 +1753,6 @@ export class Store {
     if (work) this.track(work.then((result) => publishResponseCheckNotice(result,
       (text) => this.toast(text, 'warn', undefined, false, undefined, undefined, [dealId]))));
   }
-
   private async loadDealRecords(dealId: string, recordsOnly = false): Promise<void> {
     this.set({ ...this.state, dealLoad: { ...this.state.dealLoad, [dealId]: 'loading' } });
     const [qs, fs, ts, is, links] = await listDealRecords(this.services.repo, dealId);
