@@ -266,6 +266,15 @@ export function rememberChecklistRead({
   for (const { id } of items) awayByItem.set(id, away);
 }
 
+/** Required membership wins even when its selection is empty. Results follow checklist order. */
+export function collectStandardRecords(items: readonly ChecklistItem[], required: ChosenRecords,
+  candidate: ChosenRecords): ChosenRecords {
+  return new Map(items.flatMap(({ id }) => {
+    const records = required.get(id) ?? candidate.get(id);
+    return records === undefined ? [] : [[id, records] as const];
+  }));
+}
+
 /** Keep checklist order when dispatching the items assigned to an evidence lane. */
 export function itemsWithChecklistEvidence(items: ChecklistItem[], records: ChosenRecords) {
   return items.filter(({ id }) => records.has(id));

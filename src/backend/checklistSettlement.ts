@@ -4,7 +4,9 @@ import {
 } from './checklistReadPolicy';
 import type { Source } from '../domain/model';
 import type { BatchResult } from './agentCheck';
-import { itemsWithChecklistEvidence, poolNarrowChecklistWork, type CandidateCompanions } from './checklistEvidence';
+import {
+  collectStandardRecords, itemsWithChecklistEvidence, poolNarrowChecklistWork, type CandidateCompanions,
+} from './checklistEvidence';
 import { checklistRefusal } from './checklistRunState';
 import type { DocRecord } from './documents';
 import type { UnresolvedEvidence } from './evidenceSelection';
@@ -282,7 +284,8 @@ export function makeChecklistWork({
     const own = new Map<string, DocRecord[]>();
     const optional = new Map<string, DocRecord[]>();
     for (const it of todo) chooseChecklistEvidence(it, from.get(it.id), recorded, own, optional);
-    const searching = todo.filter((it) => !own.has(it.id) && !optional.has(it.id));
+    const selected = collectStandardRecords(todo, own, optional);
+    const searching = todo.filter((it) => !selected.has(it.id));
     const cohorts = poolNarrowChecklistWork(todo, own, optional, eligible, width);
     const queue: ArrivalQueue = new Map();
     const pooledPolicy = withOwnSurvivor(narrow);
