@@ -5,26 +5,9 @@ const { spawn, fork } = require('node:child_process');
 const { prepareLaunch } = require('./processChildGuardLaunch.cjs');
 const { int32 } = require('./processChildGuardSignals.cjs');
 
-function createBridge({ deny, signalHandle, effectiveHandleSignal, debugProcess, signalPid }) {
-  let owner;
+function createLaunchBridge(admitOperation, attachChild, handles) {
   let pending;
   let nativeOptions;
-  let syncPermit;
-  const handles = new WeakMap();
-
-  function registerOwner(admit, attach) {
-    if (owner) throw new Error('Test child owner is already registered');
-    if (typeof admit !== 'function' || typeof attach !== 'function') {
-      throw new TypeError('Test child owner requires admit and attach callbacks');
-    }
-    owner = Object.freeze({ admit: Object.freeze(admit), attach: Object.freeze(attach) });
-  }
-
-  function admitOperation(request) {
-    const admission = owner?.admit(Object.freeze(request));
-    if (!admission || typeof admission.then === 'function') deny(request.operation, request.target);
-    return admission;
-  }
 
   function enterLaunch(options, forward) {
     if (!pending || options?.file !== pending.executable) return forward();
@@ -56,12 +39,18 @@ function createBridge({ deny, signalHandle, effectiveHandleSignal, debugProcess,
     }
     const handle = child._handle;
     if (handle) handles.set(child, { handle, pid: child.pid, detached });
-    owner.attach(admission, child);
+    attachChild(admission, child);
     return child;
   }
 
   const spawnOwned = (file, args, options, token) => launchOwned('spawn', file, args, options, token);
   const forkOwned = (file, args, options, token) => launchOwned('fork', file, args, options, token);
+
+  return { enterLaunch, consumeLaunch, spawnOwned, forkOwned };
+}
+
+function createSyncBridge(admitOperation) {
+  let syncPermit;
 
   function syncOwned(file, args, options, token, call) {
     const { target, argv, prepared } = prepareLaunch('spawnSync', file, args, options);
@@ -88,6 +77,11 @@ function createBridge({ deny, signalHandle, effectiveHandleSignal, debugProcess,
     return true;
   }
 
+  return { syncOwned, consumeSync };
+}
+
+function createSignalCommands({ deny, signalHandle, effectiveHandleSignal, debugProcess, signalPid },
+  admitOperation, handles) {
   function killOwned(child, signal) {
     const delivery = int32(signal);
     const record = handles.get(child);
@@ -118,8 +112,38 @@ function createBridge({ deny, signalHandle, effectiveHandleSignal, debugProcess,
     return signalPid(target, delivery);
   }
 
-  const commands = { registerOwner, spawnOwned, forkOwned, syncOwned, killOwned, pidOwned };
+  const commands = { killOwned, pidOwned };
   if (debugProcess) commands.debugOwned = debugOwned;
+  return commands;
+}
+
+function createBridge(signals) {
+  let owner;
+  const handles = new WeakMap();
+  const { deny } = signals;
+
+  function registerOwner(admit, attach) {
+    if (owner) throw new Error('Test child owner is already registered');
+    if (typeof admit !== 'function' || typeof attach !== 'function') {
+      throw new TypeError('Test child owner requires admit and attach callbacks');
+    }
+    owner = Object.freeze({ admit: Object.freeze(admit), attach: Object.freeze(attach) });
+  }
+
+  function admitOperation(request) {
+    const admission = owner?.admit(Object.freeze(request));
+    if (!admission || typeof admission.then === 'function') deny(request.operation, request.target);
+    return admission;
+  }
+
+  function attachChild(admission, child) {
+    owner.attach(admission, child);
+  }
+
+  const { enterLaunch, consumeLaunch, spawnOwned, forkOwned } = createLaunchBridge(admitOperation, attachChild, handles);
+  const { syncOwned, consumeSync } = createSyncBridge(admitOperation);
+  const signalCommands = createSignalCommands(signals, admitOperation, handles);
+  const commands = { registerOwner, spawnOwned, forkOwned, syncOwned, ...signalCommands };
   return { enterLaunch, consumeLaunch, consumeSync, commands };
 }
 
