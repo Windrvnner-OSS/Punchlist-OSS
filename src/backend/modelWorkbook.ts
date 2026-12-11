@@ -9,7 +9,8 @@ import { rankRecords } from './recordSearch';
 type Comments = Awaited<ReturnType<typeof workbookComments>>;
 type Workbook = { sheets: Sheet[]; comments: Comments };
 type NamedRectangle = { sheet: string } & SheetRectangle;
-export type WorkbookQuery = { words: Set<string>; remaining?: NamedRectangle[] };
+/** `whole` asks for every row, for a read that has no range tools to ask again (#2248). */
+export type WorkbookQuery = { words: Set<string>; remaining?: NamedRectangle[]; whole?: boolean };
 export type WorkbookPage = {
   text: string; remaining: NamedRectangle[]; partial: boolean;
   /** Ranges sent by a partial one-shot projection, including earlier rounds when carried forward. */
@@ -240,7 +241,7 @@ function partitionRows(ranges: NamedRectangle[], selected: Map<NamedRectangle, S
 export function selectWorkbookRows(workbook: Workbook, limit: number, query: WorkbookQuery): WorkbookPage {
   const sheets = describeSheets(workbook);
   const ranges = query.remaining ?? fullRectangles(sheets);
-  if (!query.remaining && fitsWorkbook(ranges, limit)) {
+  if (!query.remaining && (query.whole || fitsWorkbook(ranges, limit))) {
     return { text: wholeWorkbook(workbook), remaining: [], partial: false };
   }
   const ranked = rankRecords(rowsForRanking(sheets, ranges), query.words, ({ text }) => text);

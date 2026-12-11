@@ -1,7 +1,7 @@
 // Load model-store files without treating a stopped checklist as a document failure.
 import { excludedSources, recordUploadLoss } from './checklistLosses';
 import { checklistRun, isChecklistRefusal } from './checklistRunState';
-import { errorText, fail, ok } from '../domain/result';
+import { errorText, fail, ok, resultError } from '../domain/result';
 import type { AiService } from '../ports';
 import type { AiOptions } from './ai';
 import { failure } from './aiFailure';
@@ -11,6 +11,7 @@ import type { WantedDoc } from './storeKeeper';
 import { MissingSourceRead, unavailableSource } from './presence';
 import type { AgentKit } from './agentKit';
 import type { ModelService } from './service';
+import { isStorableWorkbook } from './modelDocuments';
 import type { WorkbookPage } from './modelWorkbook';
 import { prepareSources, sourceKey, type MissingSource } from './presentSources';
 
@@ -87,15 +88,25 @@ export function modelSourceLoading(
   return { load: loadModelSources, sendable };
 }
 
+/** An issues list is read in one call with no range tools, so a workbook goes whole, never paged (#2248). */
+async function wholeWorkbookSource(doc: WantedDoc, prepare?: ModelService['prepareWorkbook']): Promise<WantedDoc> {
+  if (!prepare || !isStorableWorkbook(doc.name)) return doc;
+  const page = await prepare({ name: doc.name, bytes: await doc.read() }, undefined, { words: new Set(), whole: true });
+  if (!page.ok) throw resultError(page.error);
+  const bytes = new TextEncoder().encode(page.value.text);
+  return { ...doc, variant: sha256(bytes), uploadName: `${doc.name}.txt`, read: () => bytes };
+}
+
 // #1739: Preview supplies the source bytes without adding an attachment to the deal.
 export async function issuesListFile(
-  o: Pick<AiOptions, 'docs' | 'keeper'>, keptFailure: KeepFailure, missingSource: MissingSource,
+  o: Pick<AiOptions, 'docs' | 'keeper' | 'service'>, keptFailure: KeepFailure, missingSource: MissingSource,
   input: Parameters<NonNullable<AiService['issuesList']>>[0], model: string,
 ) {
   const { dealId, doc, bytes } = input;
   try {
     const preview = bytes && o.docs.wantedPreview?.(doc, bytes);
-    const wanted = bytes ? (preview ? [preview] : []) : await o.docs.wanted(dealId, [doc.docId], 'model');
+    const sources = bytes ? (preview ? [preview] : []) : await o.docs.wanted(dealId, [doc.docId], 'model');
+    const wanted = await Promise.all(sources.map((source) => wholeWorkbookSource(source, o.service.prepareWorkbook)));
     const file = (await o.keeper.ensure(wanted, undefined, undefined, model))[doc.docId];
     if (!file) {
       const cause = `${doc.doc} left this PC's copy or is not available here.`;

@@ -1,16 +1,13 @@
-import { mkdirSync, writeFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
 import { Mem } from '../adapters/memRepo';
 import { directWorkbookReader, storable } from '../../src/backend/modelDocuments';
 import { StandInService } from '../../src/backend/service';
-import { searchMemo } from '../../src/backend/searchMemo';
-import { countWords } from '../../src/backend/wordIndex';
 import { StoreKeeper } from '../../src/backend/storeKeeper';
 import { fail } from '../../src/domain/result';
 import { cellPlace, type Sheet } from '../../src/domain/sheets';
 import { ask, deal, doc, finding, isFirstTurn, isTurn, searchFor, setup, val, type Call } from './aiKit';
 import { agentReads, isAgentAsk } from './reviewKit';
-import { financialWorkbook, workbookRecallFixture } from './fixtures/financialWorkbook';
+import { financialWorkbook } from './fixtures/financialWorkbook';
 import { modelWorkbookFixture } from './fixtures/modelWorkbook';
 
 const record = doc(1, 'Model.xlsx', { summary: 'A workbook' });
@@ -326,41 +323,3 @@ it('keeps the North workbook serialization and CSV bytes', async () => {
   expect((await storable(file, convert, true)).bytes).toEqual(bytes);
 });
 
-const measureRecall = it.runIf(process.env.PUNCHLIST_WORKBOOK_RECALL === '1');
-measureRecall('measures the 30-question workbook recall fixture', async () => {
-  const { sheets, questions } = workbookRecallFixture();
-  const { run, calls } = workbookDraft(sheets);
-  const search = searchMemo();
-  search.shortNamesFor('d1', () => [record], ({ name }) => name);
-  const groups = new Map<string, number>();
-  const misses: string[] = [];
-  for (const target of questions) {
-    const query = search.words(target.question, 'd1');
-    const sheet = sheets.find(({ name }) => name === target.sheet)!;
-    const row = countWords(sheet.grid[target.row - 1].join(' '));
-    if (target.group === 'paraphrase') expect([...query].filter((word) => row.counts.has(word))).toEqual([]);
-    await run(target.question);
-    const file = calls.at(-1)!.files[0];
-    const hit = file.text.includes(`\n${target.row}: ${target.label}\t${target.value}\t`);
-    groups.set(target.group, (groups.get(target.group) ?? 0) + Number(hit));
-    if (!hit) {
-      const reason = target.group === 'paraphrase'
-        ? 'The query shares no search terms with the target row after expansion.'
-        : 'The target row did not reach the selection within the cell budget.';
-      const location = `${target.sheet}, row ${target.row}, "${target.label}"`;
-      misses.push(`- "${target.question}" → ${location}. ${reason}`);
-    }
-  }
-  expect(calls).toHaveLength(30);
-  const total = questions.length - misses.length;
-  const report = [
-    '# Workbook row recall', '',
-    'One-shot draft attachments at the 2,000-cell budget. The fixture has 20 sheets of 5,000 rows each.',
-    'This measures the initial attachment using document-search terms and synonyms with BM25.', '',
-    '| Question wording | Targets sent |', '| --- | ---: |',
-    ...[...groups].map(([group, hits]) => `| ${group} | ${hits}/10 |`),
-    `| Total | ${total}/30 |`, '', '## Misses', '', ...misses, '',
-  ];
-  mkdirSync('.codex-out', { recursive: true });
-  writeFileSync('.codex-out/recall.md', report.join('\n'));
-}, 60_000);
