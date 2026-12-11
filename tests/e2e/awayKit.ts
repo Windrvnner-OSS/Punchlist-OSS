@@ -1,6 +1,8 @@
 // What the end-to-end tests of a data room that cannot be reached for a while share: a data room at deal scale,
 // a model that finds every item satisfied, and ways to make the folder drop and come back.
-import { expect, afterAll } from 'vitest';
+import { expectOk } from '../expectOk';
+import type { Result } from '../../src/domain/result';
+import { afterAll } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
 import { tmp, put, StandInService, type PcApp } from './kit';
@@ -98,7 +100,10 @@ export function room() {
   return { root, vdr };
 }
 export const drop = (vdr: string) => fs.renameSync(vdr, `${vdr}-away`); export const back = (vdr: string) => fs.renameSync(`${vdr}-away`, vdr);
-export const val = <T,>(r: { ok: boolean; value?: T }) => { expect(r.ok).toBe(true); return r.value as T; };
+export const val = <T,>(r: Result<T>) => {
+  expectOk(r);
+  return r.value;
+};
 /** the deal's documents as this PC has them (the document service's own list, which the window does not call) */
 export const recs = (A: PcApp, dealId: string) => (A.backend.docs as unknown as { records(d: string): { name: string; docId: string }[] }).records(dealId);
 export const tally = async (A: PcApp, dealId: string) => val(await A.backend.ai.checklist!(dealId)).reduce((a: Record<string, number>, r) => { a[r.result] = (a[r.result] ?? 0) + 1; return a; }, {});

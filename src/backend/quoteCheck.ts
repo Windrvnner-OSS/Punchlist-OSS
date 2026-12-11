@@ -78,7 +78,7 @@ export function completePassages(fit: (reply: Record<string, unknown>) => Promis
 /** A satisfied item's stored places that are still among the deal's documents, each with its document's name. */
 export function placesNamed(
   where: Omit<Source, 'doc'>[],
-  names: Map<string, string>,
+  names: ReadonlyMap<string, string>,
 ) {
   return where
     .filter((x) => names.has(x.docId))

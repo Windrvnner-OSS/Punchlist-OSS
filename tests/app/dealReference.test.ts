@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { expectOk } from '../expectOk';
 import { expect, it } from 'vitest';
 import { CreateDeal } from '../../src/app/commands/deals';
 import { SetDealMember } from '../../src/app/commands/members';
@@ -10,7 +11,7 @@ async function dealsNamed(...names: string[]) {
   const { store } = make();
   await store.boot();
   for (const name of names) {
-    expect((await store.dispatch(CreateDeal, { name, folders: [] })).ok).toBe(true);
+    expectOk(await store.dispatch(CreateDeal, { name, folders: [] }));
   }
   const deals = Object.values(store.get().deals);
   return { store, deals, resolve: (name: string) => resolveDealReference(store.get(), name) };
@@ -35,7 +36,7 @@ it('a typed name reports both equivalent owned deals but excludes deals not join
     },
   });
   expect(resolve(first.id)).toEqual(ok(first.id));
-  expect((await store.dispatch(SetDealMember, { dealId: first.id, on: false })).ok).toBe(true);
+  expectOk(await store.dispatch(SetDealMember, { dealId: first.id, on: false }));
   expect(resolve('lucerne ridge')).toEqual(ok(second.id));
   expect(resolve(first.id)).toEqual(ok(first.id));
 });

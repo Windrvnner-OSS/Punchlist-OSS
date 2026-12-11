@@ -1,5 +1,6 @@
 // @vitest-environment node
 // Check everything is an action: it runs through the one catalog and returns the check's summary as data (#1624).
+import { expectOk } from '../expectOk';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { render } from '../../src/cli/output';
 import { CATALOG } from '../fixtures/catalogEntries';
@@ -74,7 +75,7 @@ async function largeDeal(made: ReturnType<typeof make>) {
     await made.store.dispatch(CreateFinding, input, { quiet: true });
   }
   const imported = await made.store.dispatch(ImportQuestions, { dealId, rows: questionRows() });
-  expect(imported.ok).toBe(true);
+  expectOk(imported);
   return dealId;
 }
 
@@ -189,7 +190,7 @@ describe('the check everything action', () => {
     expect(open).toBeGreaterThanOrEqual(FINDINGS);
     made.store.services.ai.checkAll = countingCheck(made);
     const result = await CheckEverything.run(made.store, { dealId });
-    expect(result.ok).toBe(true);
+    expectOk(result);
     if (!result.ok) return;
     expect(result.value).toMatchObject({
       itemsInRound: rows.ok ? rows.value.length : -1,
@@ -272,7 +273,7 @@ describe('the check everything action', () => {
     const first = CheckEverything.run(made.store, { dealId });
     const second = await CheckEverything.run(made.store, { dealId });
     expect(refusal(second)).toEqual({ kind: 'rejected', reason: 'busy', message: CHECK_RUNNING });
-    expect((await first).ok).toBe(true);
+    expectOk(await first);
     expect(seen).toHaveLength(1);
   });
 
@@ -303,7 +304,7 @@ describe('the check everything action', () => {
     const dealId = await largeDeal(made);
     expect(refusal(await CheckEverything.run(made.store, { dealId }))).toEqual({ kind: 'failed', message: 'boom' });
     expect(made.store.get().checks[dealId].busy).toBeUndefined();
-    expect((await CheckEverything.run(made.store, { dealId })).ok).toBe(true);
+    expectOk(await CheckEverything.run(made.store, { dealId }));
   });
 
   it('leaves no check running when the backend throws on the window path', async () => {

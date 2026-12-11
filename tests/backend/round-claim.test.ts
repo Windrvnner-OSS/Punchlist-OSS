@@ -1,8 +1,9 @@
 // @vitest-environment node
+import { expectOk } from '../expectOk';
 import { expect, expectTypeOf, it, vi } from 'vitest';
 import { docsHash, type RLine, type RoundDef, view } from '../../src/backend/rounds';
 import { currentStopSignal } from '../../src/backend/signInToken';
-import { checkLines, deal, doc, itemsIn, Mem, OK, setup, val } from './reviewKit';
+import { checkLines, deal, doc, itemsIn, Mem, OK, sentNames, setup, val } from './reviewKit';
 import { realDiskWait, waitedTestTimeout } from './waits';
 
 const OFFICE = 'office';
@@ -109,19 +110,33 @@ it('waits for the named attachment before claiming a shared round', async () => 
   }
 }, waitedTestTimeout);
 
-it('searches again when a peer’s item look cites a document missing locally', async () => {
-  const { ai, agentCalls, agreement, attachment, item, log, plan, say } = await sharedRoom();
+it.each([
+  { action: 'reuses the readable selection', keepAgreement: true },
+  { action: 'searches when no selection is readable', keepAgreement: false },
+])('$action after a peer’s item look cites a document missing locally', async ({ keepAgreement }) => {
+  const { ai, calls, agentCalls, agreement, attachment, item, log, plan, say } = await sharedRoom();
   try {
     plan.kind = 'quick';
     plan.pieces[0].stage = 'glance';
     say(PEER, { plan });
-    say(PEER, { looked: { round: SOURCE, items: [
-      { item: item.id, result: 'finding', same: false, docs: [agreement.docId, attachment.docId] },
-    ] } });
+    const docs = keepAgreement ? [agreement.docId, attachment.docId] : [attachment.docId];
+    say(PEER, { looked: { round: SOURCE, items: [{ item: item.id, result: 'finding', same: false, docs }] } });
     val(await ai.checkAll({ dealId: 'd1' }));
-    expect(agentCalls.length).toBeGreaterThan(0);
-    expect(log().find((line) => line.round === SOURCE && line.item === item.id))
-      .toMatchObject({ where: [{ docId: agreement.docId }] });
+    const line = log().find((line) => line.round === SOURCE && line.item === item.id);
+    // #417: Reuse readable peer selections. Search only when no selected evidence can settle the item.
+    if (keepAgreement) {
+      const why = "doc_000000000000000000000002 left this PC's copy or is not available here.";
+      expect(line).toMatchObject({ why });
+      expect(val(await ai.checklist!('d1'))).toContainEqual(expect.objectContaining({
+        id: item.id, result: 'satisfied', why,
+      }));
+      expect(agentCalls).toHaveLength(0);
+      expect(calls.filter((call) => call.model === 'standard' && itemsIn(call).length).map(sentNames))
+        .toEqual([[agreement.name]]);
+    } else {
+      expect(agentCalls.length).toBeGreaterThan(0);
+    }
+    expect(line).toMatchObject({ result: 'ok', where: [{ docId: agreement.docId }] });
   } finally {
     await ai.close();
   }
@@ -201,7 +216,7 @@ it('drops a held batch when the PC wakes between reading the round and claiming 
     await vi.advanceTimersByTimeAsync(WATCH);
 
     mayReturn.resolve();
-    expect((await run).ok).toBe(true);
+    expectOk(await run);
     expect(log().filter((line) => line.pc === OFFICE && line.item === item.id)).toEqual([]);
   } finally {
     await close();
