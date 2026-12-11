@@ -27,7 +27,7 @@ it('refuses an edit that looks unchanged only against an old copy of the record'
   const result = await app.store.dispatch(EditQuestionField, {
     dealId, questionId: held.id, field: 'askedBy', value: held.askedBy ?? '',
   });
-  expect(result).toMatchObject({ ok: false, error: { kind: 'conflict' } });
+  expect(result).toMatchObject({ ok: false, error: { kind: 'conflict', recordId: held.id } });
 });
 
 it('refuses an unchanged-looking finding edit against an old copy too', async () => {

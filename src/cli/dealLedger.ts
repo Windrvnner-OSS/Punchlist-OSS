@@ -1,4 +1,5 @@
-import { isKind } from '../domain/errors';
+import { expected, isKind } from '../domain/errors';
+import { maxOf } from '../domain/extrema';
 import { failedAs, fail, failedWith, invalid, ok, type Result } from '../domain/result';
 import type { NumberedDeal } from './current';
 
@@ -10,7 +11,7 @@ export interface LedgerFolder {
 }
 
 const NAME = /^ledger-(\d{8})\.json$/;
-const nameOf = (generation: number) => `ledger-${String(generation).padStart(8, '0')}.json`;
+export const ledgerName = (generation: number) => `ledger-${String(generation).padStart(8, '0')}.json`;
 
 interface Ledger { generation: number; ids: string[] }
 
@@ -22,9 +23,9 @@ const damaged = (name: string, reason?: unknown) => reason === undefined
 /** The newest published ledger: files are only ever added, so the highest generation is the current record. */
 function latest(folder: LedgerFolder): Result<Ledger> {
   const generations = folder.list().flatMap((name) => (NAME.test(name) ? [Number(NAME.exec(name)?.[1])] : []));
-  const generation = Math.max(0, ...generations);
+  const generation = maxOf(generations, (found) => found, 0);
   if (generation === 0) return ok({ generation, ids: [] });
-  const name = nameOf(generation);
+  const name = ledgerName(generation);
   const text = folder.read(name);
   let ids: unknown;
   try {
@@ -55,9 +56,12 @@ export function numberDeals(folder: LedgerFolder, listed: readonly NumberedDeal[
     const order = [...ledger.value.ids, ...added];
     if (added.length > 0) {
       try {
-        folder.publishExclusive(nameOf(ledger.value.generation + 1), JSON.stringify(order));
+        folder.publishExclusive(ledgerName(ledger.value.generation + 1), JSON.stringify(order));
       } catch (error) {
-        if (isKind(error, 'EEXIST')) continue;
+        if (isKind(error, 'EEXIST')) {
+          expected(error, 'EEXIST');
+          continue;
+        }
         return failedWith('deal numbers could not be saved', error);
       }
     }

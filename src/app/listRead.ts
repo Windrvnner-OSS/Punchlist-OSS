@@ -17,7 +17,7 @@ import type { ImportTable } from './transfer';
 import type { Store } from './store';
 import { settled } from './settled';
 import { importSourceName, openImportFile, type ImportSource } from './importFile';
-import { ok, fail, type Result } from '../domain/result';
+import { errorText, ok, fail, type Result } from '../domain/result';
 
 /** `cellRows`: the numbers of the lines built from cells, the only lines read as cell rows (domain/listRead) */
 export async function readList(
@@ -85,8 +85,11 @@ export async function loadChecklistSource(store: Store, file: ImportSource): Pro
 async function checklistText(store: Store, file: { name: string; bytes: Uint8Array }): Promise<Result<string>> {
   // by byte-order mark, else UTF-8, else Windows-1252, as a CSV is read (#382)
   if (PLAIN.test(file.name.toLowerCase())) {
-    try { return ok(decodeText(file.bytes)); }
-    catch (error) { return fail({ kind: 'invalid', message: (error as Error).message }); }
+    try {
+      return ok(decodeText(file.bytes));
+    } catch (error) {
+      return fail({ kind: 'invalid', message: errorText(error) });
+    }
   }
   const sheets = store.services.sheets;
   if (!sheets.text) return fail({ kind: 'invalid', message: 'Only text files can be read here' });

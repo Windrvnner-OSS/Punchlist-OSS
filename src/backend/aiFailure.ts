@@ -1,29 +1,34 @@
 import { control, SERVICE } from '../control';
 import type { FailureLog } from '../ports/failures';
-import { chained, quotaKind } from '../domain/errors';
+import { chained, isKind, quotaKind } from '../domain/errors';
 import { errorText, fail, type Failure } from '../domain/result';
 import { TOO_LONG_ASK, TOO_LONG_REPLY, UNREAD_REPLY } from './limits';
 import { writeFailureLine } from './failureLine';
 import { isStopCut } from './stopCut';
 
-export const unreachable = (error: unknown) => (error as { code?: string })?.code === 'unreachable';
+export const unreachable = (error: unknown) => isKind(error, 'unreachable');
 
 /** A spend cap is an outage for scheduling, but the provider’s own message for display (#450). */
 export function quotaFailure(e: unknown) {
-  if ((e as { code?: string } | null)?.code !== 'unreachable' || quotaKind(e).reason !== 'quota') return undefined;
+  if (!isKind(e, 'unreachable') || quotaKind(e).reason !== 'quota') return undefined;
   return { kind: 'unreachable' as const, reason: 'quota' as const, message: errorText(e) };
+}
+
+/** Keep the spend-cap diagnostic beside the display message in model call results (#450). */
+export function quotaResult(error: unknown) {
+  const quota = quotaFailure(error);
+  return quota ? fail({ ...quota, cause: quota.message }) : undefined;
 }
 
 // a search out of calls says so; signed out, it says that rather than blame the service
 const shortFailure = (e: unknown, what: string) => {
-  const code = (e as { code?: string })?.code;
-  if (code === 'unreachable') {
+  if (isKind(e, 'unreachable')) {
     const signedOut = (e as { signedOut?: boolean }).signedOut;
-    const message = signedOut ? (e as Error).message : `${SERVICE} could not be reached.`;
+    const message = signedOut ? errorText(e) : `${SERVICE} could not be reached.`;
     return { kind: 'unreachable' as const, message, ...(isStopCut(e) ? { reason: 'stopped' as const } : {}) };
   }
-  const message = code === 'spent' ? (e as Error).message.replace(/\.$/, '')
-    : code === 'cutoff' ? TOO_LONG_REPLY : code === 'toolong' ? TOO_LONG_ASK : what;
+  const message = isKind(e, 'spent') ? errorText(e)
+    : isKind(e, 'cutoff') ? TOO_LONG_REPLY : isKind(e, 'toolong') ? TOO_LONG_ASK : what;
   return { kind: 'failed' as const, message };
 };
 
@@ -57,8 +62,8 @@ export function causeOf(e: unknown): string {
 
 /** The short failure above, with what the service itself said kept beside it: a failure is never blind. */
 export const failure = (e: unknown, what: string) => {
-  const quota = quotaFailure(e);
-  if (quota) return fail(quota);
+  const quota = quotaResult(e);
+  if (quota) return quota;
   const short = shortFailure(e, what);
   const cause = causeOf(e);
   return fail<never>(cause === short.message ? short : { ...short, cause });

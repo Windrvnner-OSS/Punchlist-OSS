@@ -172,7 +172,7 @@ export function prepareFolderRemoval(
     command: RemoveFolder, input, submissionId, options,
     observe: (state) => withDeal(state, input.dealId, (deal) => {
       const folder = deal.folders.find(({ path }) => windowsPath(path) === windowsPath(input.path));
-      if (!folder) return fail(notFound('That folder is no longer on this deal'));
+      if (!folder) return fail(notFound(`That folder is no longer on this deal: ${input.path}`, deal.id));
       return ok({ ...dealObservation(state, deal), impact: { path: folder.path, label: folder.label || folder.path } });
     }),
     shouldConfirm: () => true,
@@ -190,7 +190,9 @@ export function preparePartyRemoval(
         ? undefined : staleBaseRefusal(state, 'RemoveParties', input, options.base);
       return stale ?? withDeal(state, input.dealId, (deal) => {
         const bullet = partyBulletAt(deal, input.line);
-        if (!bullet) return fail(notFound('That line is not a party; read memory parties for the line numbers'));
+        if (!bullet) {
+          return fail(notFound(`Line ${input.line} is not a party; read memory parties for the line numbers`, deal.id));
+        }
         return ok({ ...dealObservation(state, deal), impact: { line: input.line, party: bullet.trim() } });
       });
     },
@@ -385,7 +387,7 @@ export async function previewDealDeletion(
   if (!deal) return fail(notFound('Deal not found', dealId));
   const read = await requireDeleteObservation(store, dealId);
   if (!read.ok) return read;
-  if (!confirmations.live()) return fail(notFound('Confirmation is no longer available'));
+  if (!confirmations.live()) return fail(notFound('Confirmation is no longer available', dealId));
   const refused = store.commandAdmission(DeleteDeal.name);
   if (refused) return refused;
   if (store.get().deals[dealId]?.rev !== deal.rev || !samePerson(store.get().user?.name, actor)) {
@@ -418,7 +420,7 @@ export async function previewDealDeletion(
     return confirmations.publish('deleteFinal', affected, async () => {
       const work = await checkLocalWork();
       if (!work.ok) return work;
-      return confirmations.live() ? run() : fail(notFound('Confirmation is no longer available'));
+      return confirmations.live() ? run() : fail(notFound('Confirmation is no longer available', dealId));
     }, impact);
   }, impact, (answer) => answer.kind === 'typeName' && typedDeleteNameMatches(answer.name, deal.name)
     ? ok(undefined)
@@ -457,7 +459,7 @@ export function prepareDraftAcceptance(store: Store, input: HostedDraft, submiss
   if (!replacement) return first;
   if (plain === savedText) return ok({ ...first.value, impact: { response: question.response, typed } });
   const base = shownDraftBase(store.get(), question);
-  if (!base) return fail(rejected('There is no draft to take'));
+  if (!base) return fail(rejected('There is no draft to take', questionId));
   const saving = prepare(SetResponse, { ...target, response: savedText });
   if (!saving.ok) return saving;
   return ok({
@@ -473,7 +475,7 @@ export function prepareDraftAcceptance(store: Store, input: HostedDraft, submiss
         const expected = acknowledgedDraftBase(state, questionId, base, opId, edited.response);
         // #1739: A peer write after saving typed text must not become the acceptance's base.
         if (!expected || checkDraftBase(state, questionId, expected, actor)) {
-          return Promise.resolve(fail(changedElsewhere('conflict')));
+          return Promise.resolve(fail(changedElsewhere('conflict', undefined, questionId)));
         }
         const acceptance = prepare(AcceptDraft, { ...target, replace: true, over: expected.response });
         return acceptance.ok ? acceptance.value.run() : Promise.resolve(acceptance);

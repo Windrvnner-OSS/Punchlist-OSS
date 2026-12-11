@@ -27,6 +27,19 @@ it('finds a strict atom in every durable citation path', () => {
   }
 });
 
+it('needs schema 7 for earlier drafts, with or without citation pieces', () => {
+  const sources = [{ doc: 'Terms.pdf', docId: 'terms', loc: 'p. 1' }];
+  const current = { draft: { text: pieces, sources, forWording: 'current' } };
+  expect(schemaOf('question', current)).toBe(6);
+  for (const text of ['Prior term.', pieces]) {
+    const earlier = { text, sources, forWording: 'prior' };
+    const question = { draft: { ...current.draft, earlier } };
+    expect(schemaOf('question', question)).toBe(7);
+    expect(schemaOf('tombstone', { snapshot: question })).toBe(7);
+    expect(schemaOf('op', { inverse: { input: { snapshot: question } } })).toBe(7);
+  }
+});
+
 it('does not gate literal text, lone atoms, malformed arrays or unrelated records', () => {
   const literals = ['[^1]', ['[^1]'], { cite: 1 }, [{ cite: 1 }, null], [{ cite: 1 }, { absent: false }]];
   const invalid = [
@@ -199,10 +212,12 @@ it('rejects an out-of-range question atom through a kept choice or nested restor
   const outOfRange = ['Unaffected wording', { cite: 2 }];
   const badResponse = { ...data, response: outOfRange };
   const badDraft = { ...data, draft: { ...data.draft, text: outOfRange } };
+  const badEarlier = { ...data, draft: { ...data.draft, earlier: { text: pieces, sources: [], forWording: 'abc' } } };
   const note = { dealId: 'd1', kind: 'question', snapshot: data, copies: [{ snapshot: badDraft }] };
   const invalid = [
     { ...write, expectedRev: 1, beside: true, data: badDraft },
     { ...write, expectedRev: 1, alongside: [badResponse] },
+    { ...write, expectedRev: 1, data: badEarlier },
     { kind: 'tombstone' as const, id: 'q1', expectedRev: null, data: note },
   ];
   for (const attempt of invalid) {

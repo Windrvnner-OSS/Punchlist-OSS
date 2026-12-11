@@ -73,8 +73,10 @@ observed `sources` instead of a revision. The host keeps changes to untouched fi
 Use `--body '["A [^1]"]'` for literal text or `--body '[["A",{"cite":1}]]'` for one annotated paragraph.
 The flat array `["A",{"cite":1}]` is two body items, not one paragraph, and a standalone citation object is invalid.
 
-Question JSON keeps the pieces and sources of its response and draft. Typed responses are plain text. Q&A log
-exports and workbook cells omit attached citations and retain literal brackets.
+`questions <number-or-id>` shows the earlier ready draft under “Earlier draft” when a question is redrafted.
+The section includes the full text and its own sources. JSON puts it in `draft.earlier` and keeps the citation
+pieces and sources of each draft and the response. Typed responses are plain text. Q&A log exports and workbook
+cells omit attached citations and retain literal brackets.
 
 An action that needs approval first describes what would change and returns a receipt. A separate
 `--approve <receipt>` call approves it. Deleting a deal also requires typing the deal name exactly. An approval
@@ -179,8 +181,11 @@ refused. Read the topic again before you retry.
 - To retry a failure shown in `status --deal <deal>`, run `look up` again.
 - `look up` does not recheck the checklist. Run `check` for that.
 
-`check` checks the whole deal. `check <item>...` checks only the checklist items named by id (see `items`), again and
-in full, the way `check --deep` checks each one: a gap is searched for again, and an item with a finding rechecks that
+`check` checks the whole deal and returns the summary and `standing`, with every row from the deal's checklist read.
+A check that fails or is stopped returns no `standing`.
+If the rows cannot be read after a check finishes, `check` returns the read failure, as it does for chosen items.
+`check <item>...` checks only the checklist items named by id (see `items`), again and in full, the way
+`check --deep` checks each one: a gap is searched for again, and an item with a finding rechecks that
 finding. Nothing else changes: other items, the date of the last check and the offer to check in depth stay as they
 were. The result gives the summary and `standing`, the rows of the chosen items. An id the deal does not have is refused
 by name, and `--deep` or `--only-left` with items is refused.

@@ -359,7 +359,10 @@ describe('importing an issues list', () => {
     expectOk(await store.dispatch(CreateQuestion, { dealId, text: 'Please confirm the position.',
       linkedFinding: f.id }));
     const u = await store.dispatch(Undo, { opId: (r as { value: { opId: string } }).value.opId });
-    expect(u.ok).toBe(false); if (!u.ok) expect(u.error.message).toContain('is linked to an imported finding');
+    const [question] = Object.values(store.get().questions);
+    expect(u).toMatchObject({ ok: false, error: {
+      recordId: question.id, message: `Q${question.n} is linked to an imported finding`,
+    } });
     expect(store.get().findings[f.id]).toBeDefined();
   });
   it('a point whose finding was deleted while the list was read becomes a finding of its own: nothing is lost', async () => {

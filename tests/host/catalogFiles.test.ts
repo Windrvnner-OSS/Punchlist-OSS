@@ -47,7 +47,14 @@ test('hosted spreadsheet intake uses the grant, not a caller path', async () => 
   expectOk(staged);
   const { fileGrant } = resultValue(staged as Result<{ fileGrant: string }>);
   const request = { ...preview, payload: { ...preview.payload, fileGrant } };
-  expect(await other(runtime, request)).toMatchObject({ ok: false, error: { kind: 'notFound' } });
+  expect(await other(runtime, request)).toMatchObject({
+    ok: false, error: { kind: 'notFound', recordId: undefined, message: 'Unknown or spent file grant' },
+  });
+  expect(await peer(runtime, {
+    method: 'catalog.confirm', payload: { receipt: 'old-receipt', answer: { kind: 'approve' } },
+  })).toMatchObject({
+    ok: false, error: { kind: 'notFound', recordId: undefined, message: 'Confirmation is no longer available' },
+  });
   expect(await peer(runtime, { ...request, bytes: stage.bytes })).toMatchObject({ ok: false });
   expect(await peer(runtime, { ...unnamed, payload: { ...unnamed.payload, fileGrant } })).toMatchObject({ ok: false });
   const racing = await Promise.all([peer(runtime, request), peer(runtime, request)]);

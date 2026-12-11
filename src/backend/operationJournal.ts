@@ -1,3 +1,4 @@
+import { chained } from '../domain/errors';
 import { CURRENT_SCHEMA, type Envelope, schemaOf, type Operation } from '../domain/model';
 import { errorText, fail, ok, type Failure, type Result } from '../domain/result';
 import type { Loaded, Transaction } from '../ports';
@@ -24,7 +25,7 @@ function storageFailure(error: unknown): Failure {
     return { kind: 'failed', message: errorText(error) };
   }
   noted(error, 'writing the journal');
-  return { kind: 'storageFull', message: 'The disk is full' };
+  return { kind: 'storageFull', message: errorText(chained('The disk is full', error)) };
 }
 
 export class Journal {

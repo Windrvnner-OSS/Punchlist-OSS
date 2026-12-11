@@ -60,6 +60,13 @@ function liveQuestion(state: any, input: { dealId: string; questionId: string })
   return q;
 }
 
+/** Keep one ready draft, without carrying its request state or nesting its own predecessor. */
+function previousReadyDraft(draft: Draft | undefined): Draft['earlier'] {
+  if (draft?.status !== 'found') return draft?.earlier;
+  const { text, sources, forWording } = draft;
+  return { text, sources, forWording };
+}
+
 /** Draft from Documents is offered, and RequestDraft accepts, only an open question with text. */
 export const canRequestDraft = (q: Question) => q.status === 'open' && !!q.text.trim();
 
@@ -82,8 +89,15 @@ export const RequestDraft = define({
     if (skipsAnswered) return fail(rejected('This question already has a response'));
     if (!canRequestDraft(q)) return fail(rejected(q.status !== 'open' ? 'Only an open question can be drafted'
       : 'Write the question first'));
-    const next: Question = { ...q, draft: { status: 'pending', text: '', sources: [], forWording: wordingHash(q.text), opId: ctx.opId, at: ctx.at }, updatedAt: ctx.at };
-    const { dealId, questionId } = input; const text = q.text; const requestOpId = ctx.opId;
+    const earlier = previousReadyDraft(q.draft);
+    const draft: Draft = {
+      status: 'pending', text: '', sources: [], forWording: wordingHash(q.text), opId: ctx.opId, at: ctx.at,
+      ...(earlier ? { earlier } : {}),
+    };
+    const next: Question = { ...q, draft, updatedAt: ctx.at };
+    const { dealId, questionId } = input;
+    const text = q.text;
+    const requestOpId = ctx.opId;
     return ok({
       dealId: q.dealId,
       upserts: [{ kind: 'question', record: next, expectedRev: q.rev }],
@@ -133,17 +147,18 @@ export const ApplyDraft = define({
     const q = liveQuestion(state, input);
     if (!q) return ok({ upserts: [], audit: [] });                       // question gone: nothing to apply
     if (!q.draft || q.draft.opId !== input.requestOpId) return ok({ upserts: [], audit: [] }); // superseded request
-    // Do not write an answer twice if another Store already kept it.
-    if (q.draft.status !== 'pending' && q.draft.status !== 'failed' && input.result.status !== 'failed') {
+    // A late failure cannot downgrade a written reply. A failed request can still receive its reply.
+    if (q.draft.status === 'found' || (q.draft.status === 'none' && input.result.status !== 'failed')) {
       return ok({ upserts: [], audit: [] });
     }
     const r = input.result;
     // a draft longer than one cell holds is a failed draft, to try again: it is never cut
     const text = r.status === 'failed' ? '' : composeDraftText(r);
     const tooLong = plainCited(text).length > TEXT_MAX;
+    const { earlier, forWording, opId } = q.draft;
     const draft = r.status === 'failed' || tooLong
       ? { ...q.draft, status: 'failed' as const, error: r.status === 'failed' ? r.error : TOO_LONG }
-      : { status: r.status, text, sources: r.sources, forWording: q.draft.forWording, opId: q.draft.opId };
+      : { status: r.status, text, sources: r.sources, forWording, opId, ...(earlier ? { earlier } : {}) };
     return ok({
       dealId: q.dealId,
       upserts: [{ kind: 'question', record: { ...q, draft, updatedAt: ctx.at }, expectedRev: q.rev }],
@@ -227,11 +242,18 @@ export const AcceptDraft = define({
     plan(state, input, ctx) {
       const q = liveQuestion(state, input);
       if (!q) return fail(notFound('Question not found', input.questionId));
-      if (!q.draft || q.draft.status !== 'found') return fail(rejected('There is no draft to take'));
-      if (isDraftStale(q)) return fail(rejected('The question changed since this was drafted; draft it again'));
+      if (!q.draft || q.draft.status !== 'found') {
+        return fail(rejected('There is no draft to take', q.id));
+      }
+      if (isDraftStale(q)) {
+        const message = 'The question changed since this was drafted; draft it again';
+        return fail(rejected(message, q.id));
+      }
       const hasResponse = !!plainCited(q.response).trim();
       const needsReplacement = hasResponse && !input.replace;
-      if (needsReplacement) return fail(rejected('This question already has a response'));
+      if (needsReplacement) {
+        return fail(rejected('This question already has a response', q.id));
+      }
       const over = input.over ?? q.response;
       if (!sameCited(over, q.response)) {
         return fail(changedElsewhere('conflict', {
@@ -322,7 +344,10 @@ export const RestoreQuestionSnapshot = define({
     const q = liveQuestion(state, input);
     if (!q) return fail(notFound('Question not found', input.questionId));
     const snap = input.snapshot;
-    if (snap.id !== q.id || snap.dealId !== q.dealId) return fail(rejected('Snapshot does not match this question'));
+    if (snap.id !== q.id || snap.dealId !== q.dealId) {
+      const message = 'Snapshot does not match this question';
+      return fail(rejected(message, q.id));
+    }
     const record = { ...snap, rev: q.rev, updatedAt: ctx.at };
     const upserts: Plan['upserts'] = [{ kind: 'question', record, expectedRev: q.rev }];
     const audit: AuditDraft[] = [{ kind: 'edited', recordId: q.id, dealId: q.dealId, text: 'Restored' }];

@@ -1,5 +1,6 @@
 // @vitest-environment node
 // #2009: a stop ends a Claude call while the SDK sleeps between its own attempts, not after the sleep.
+import { FAST_QUESTION as question } from './connectorAgentKit';
 import { describe, expect, it } from 'vitest';
 import { claudeTestService } from './claudeTestService';
 import { northService } from '../../src/backend/north';
@@ -8,8 +9,6 @@ import { cloudClaudeService } from '../../src/backend/cloudClaude';
 import { tokenHolder, withStopSignal } from '../../src/backend/signInToken';
 
 const MODELS = { fast: 'small-model', standard: 'mid-model', thorough: 'large-model' };
-
-const question = { model: 'fast', prompt: 'q' } as const;
 
 /** A service that answers 429 and asks for a 30 second wait, so the SDK sleeps before its next attempt. */
 function busyFetch() {

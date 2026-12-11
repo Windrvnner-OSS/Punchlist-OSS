@@ -17,7 +17,8 @@ import { csvCodec } from '../../src/adapters/spreadsheet';
 import { readCsv } from '../../src/domain/sheets';
 import { prepareImport, suggestMapping } from '../../src/domain/importExport';
 import { MemoryLocal } from '../adapters/local';
-import { ok } from '../../src/domain/result';
+import { make } from './draftsFixture';
+import { ok, resultValue } from '../../src/domain/result';
 import { CURRENT_SCHEMA, type Question } from '../../src/domain/model';
 import { Combined, isLine, type Line } from '../../src/backend/changeLog';
 import type { Folder } from '../../src/backend/logRepository';
@@ -32,7 +33,9 @@ const TEXT = 'The cap is 20% of the contract price.';
 
 /** A deal of 2,000 questions. Every draft is held open until the test lets the model answer. */
 async function world() {
-  const opts = { latency: [0, 0] as [number, number] }; const repo = memRepo(clock.now, disk());
+  const opts = { latency: [0, 0] as [number, number] };
+  const saved = disk();
+  const repo = memRepo(clock.now, saved);
   let answer!: () => void; const held = new Promise<void>((r) => { answer = r; });
   const calls = { draft: 0 };
   const sources = [{ doc: 'EPC contract.pdf', loc: 'p. 82', docId: 'doc_epc' }];
@@ -66,7 +69,8 @@ async function world() {
     return r.ok ? r.value.opId : '';
   };
   Object.assign(store.replyWait, { first: 20, max: 80 });                    // a held reply's tries go by quickly
-  return { store, repo, dealId, qs, answer, theyChange, draft, calls, now: (id: string) => store.get().questions[id] };
+  const now = (id: string) => store.get().questions[id];
+  return { store, repo, saved, dealId, qs, answer, theyChange, draft, calls, now };
 }
 
 /** what the shared folder holds, read as any PC reads it */
@@ -367,6 +371,35 @@ describe('a reply held while its question has two versions (#22)', () => {
     await until(() => w.now(q.id).draft?.status === 'found');
     expect(w.now(q.id)).toMatchObject({ status: 'closed', response: '', draft: { text: TEXT } });
     expect(w.calls.draft).toBe(1);
+  }, 120000);
+
+  it('Carried draft keeps its earlier text', async () => {
+    const w = await world();
+    const q = w.qs()[60];
+    const first = await w.draft(q);
+    w.answer();
+    await w.store.settled(first);
+    const ready = w.now(q.id).draft!;
+    const earlier = { text: ready.text, sources: ready.sources, forWording: ready.forWording };
+    const before = (await beforeDrafts(w, [q])).get(q.id)!;
+    const second = await w.draft(q);
+    await w.store.settled(second);
+    resultValue(await type(w, q));
+    pcWriting(w.repo.shared, THEM)(q, before.ver, { ...before.data, status: 'closed', updatedAt: THEM.at }, THEM.at);
+    w.repo.peer.remove('question', q.id, { ...THEM, from: 'PC C' });
+
+    const { store: other } = make(undefined, { ...disk(), shared: w.saved.shared });
+    await other.boot();
+    await other.loadDeal(w.dealId);
+    const closed = other.get().conflicts[q.id].versions.find((v) => (v.data as Question)?.status === 'closed')!;
+    resultValue(await other.dispatch(ResolveConflict, {
+      dealId: w.dealId, recordId: q.id, keep: closed.id,
+    }, { quiet: true }));
+    expect(other.get().questions[q.id]).toMatchObject({
+      status: 'closed', draft: { opId: second, status: 'found', earlier },
+    });
+    other.dispose();
+    w.store.dispose();
   }, 120000);
 
   it('two crossing drafts are never merged: keeping a version without a draft carries neither', async () => {
