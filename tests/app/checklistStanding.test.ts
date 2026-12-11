@@ -20,6 +20,14 @@ const finding = (patch: Partial<Finding> = {}): Finding => ({
 const row = (patch: Partial<ChecklistRow> = {}): ChecklistRow => ({ id: 'i1', text: 'Lock-up ratio matches the term sheet', result: 'finding', findingId: F, docs: [], ...patch });
 const state = (patch: Partial<State> = {}): State => ({ ...initialState(), dealLoad: { [D]: 'loaded' }, ...patch });
 
+it('a person mark applies once the item\'s finding is closed, never over an open one', () => {
+  const item = (resolution: unknown) => ({ i1: { dealId: D, resolution } }) as unknown as State['items'];
+  const closed = { [F]: finding({ status: 'closed' }) };
+  const gap = item({ status: 'not-resolved', reason: 'Still missing' });
+  expect(itemStanding(state({ findings: closed, items: gap }), D, row())).toEqual({ kind: 'gap' });
+  expect(itemStanding(state({ findings: { [F]: finding() }, items: gap }), D, row()).kind).toBe('finding');
+});
+
 describe('a checklist item whose check raised a finding stands as that finding stands (linking design, sections 10 and 12)', () => {
   it('stays Flagged while the finding is open', () => {
     expect(itemStanding(state({ findings: { [F]: finding() } }), D, row()).kind).toBe('finding');

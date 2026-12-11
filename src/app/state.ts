@@ -325,19 +325,29 @@ export function itemStanding(
   s: Pick<State, 'items' | 'findings' | 'tombstones' | 'conflicts' | 'dealLoad'>,
   dealId: string, r: import('../ports').ChecklistRow,
 ): ItemStanding {
+  const marked = markStanding(s, dealId, r.id);
   if (r.result !== 'finding') {
-    const item = s.items[r.id];
-    const mark = item?.dealId === dealId && !s.conflicts[r.id] ? item.resolution : undefined;
-    if (mark?.status === 'resolved') return { kind: 'person', source: mark.source };
-    if (mark?.status === 'not-resolved') return { kind: 'gap' };
+    if (marked) return marked;
     return { kind: r.result === 'unsettled' || r.result === 'unchecked' ? 'open' : r.result };
   }
   const id = r.findingId; const finding = id ? s.findings[id] : undefined;
   if (!id || s.dealLoad[dealId] !== 'loaded') return { kind: 'finding', finding };
   if (s.conflicts[id]) return { kind: 'finding', finding, versions: s.conflicts[id] };
+  // A closed finding no longer blocks a mark, so the person's mark wins over the closed finding.
+  if (finding?.status === 'closed' && marked) return marked;
   if (finding) return { kind: finding.status === 'closed' ? 'person' : 'finding', finding };
   const gone = s.tombstones[id];
   return gone?.kind === 'finding' ? { kind: 'gone', gone } : { kind: 'finding' };
+}
+
+/** The standing a person's resolution mark gives an item, if it has one. */
+function markStanding(
+  s: Pick<State, 'items' | 'conflicts'>, dealId: string, itemId: string,
+): ItemStanding | undefined {
+  const item = s.items[itemId];
+  const mark = item?.dealId === dealId && !s.conflicts[itemId] ? item.resolution : undefined;
+  if (mark?.status === 'resolved') return { kind: 'person', source: mark.source };
+  return mark?.status === 'not-resolved' ? { kind: 'gap' } : undefined;
 }
 
 function resolutionPlace(source: NonNullable<ItemStanding['source']>): string {

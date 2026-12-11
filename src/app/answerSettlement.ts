@@ -81,6 +81,10 @@ async function judgeAnswer(store: Store, question: Question, target: Target) {
       (text) => store.toast(text, 'warn', undefined, false, undefined, undefined, [dealId]));
     return;
   }
+  if (!sameQuestion(store.get(), question, target)) {
+    seen.delete(key); // the answer changed while judging, so a restored answer must be judged again
+    return;
+  }
   const { verdict, why } = result.value;
   if (verdict !== 'yes' || typeof why !== 'string' || !why.trim()) return;
   await writeSettlement(store, question, target, selected, answer);
