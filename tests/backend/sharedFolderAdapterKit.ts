@@ -42,3 +42,34 @@ export function holdSharedStage(shared: string, code: string) {
     write(file, data, options);
   });
 }
+
+/** Call through to real disk and classify fsyncs by the live descriptor, not its reused number. */
+export function countFolderReads(root: string) {
+  const descriptors = new Map<number, string>();
+  const reads: string[] = [];
+  const flushes: string[] = [];
+  const { openSync, closeSync, readFileSync, fsyncSync } = fs;
+  const open = vi.spyOn(fs, 'openSync').mockImplementation((file, flags, mode) => {
+    const fd = openSync(file, flags, mode);
+    if (typeof file === 'string') descriptors.set(fd, file);
+    return fd;
+  });
+  const close = vi.spyOn(fs, 'closeSync').mockImplementation((fd) => {
+    descriptors.delete(fd);
+    closeSync(fd);
+  });
+  const read = vi.spyOn(fs, 'readFileSync').mockImplementation((file, options) => {
+    const name = typeof file === 'number' ? descriptors.get(file) : file;
+    if (typeof name === 'string' && path.dirname(name) === root) reads.push(path.basename(name));
+    return readFileSync(file, options);
+  });
+  const flush = vi.spyOn(fs, 'fsyncSync').mockImplementation((fd) => {
+    const name = descriptors.get(fd);
+    if (name === root) flushes.push('');
+    else if (name && path.dirname(name) === root) flushes.push(path.basename(name));
+    fsyncSync(fd);
+  });
+  return { reads, flushes, stop: () => {
+    for (const spy of [open, close, read, flush]) spy.mockRestore();
+  } };
+}

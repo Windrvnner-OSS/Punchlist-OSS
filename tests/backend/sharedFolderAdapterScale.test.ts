@@ -6,7 +6,7 @@ import { SharedFolderAdapter } from '../../src/backend/sharedFolderAdapter';
 import { documentJournal } from '../../src/backend/documentJournal';
 import { admittedPlacement } from '../../src/backend/placementIndex';
 import { nodeFolder } from '../../src/backend/nodeFolder';
-import { fixture, save } from './sharedFolderAdapterKit';
+import { countFolderReads, fixture, save } from './sharedFolderAdapterKit';
 import { flushedWritesTimeout, waitedTestTimeout } from '../deadlines';
 
 function measuredFolder(folder: ReturnType<typeof fixture>['folder']) {
@@ -313,4 +313,32 @@ it('hands same-pass verification to the owner and reads a later first-owner plac
   reads.mockClear();
   expect(open(second.scope).poll().records).toEqual([second]);
   expect(reads.mock.calls.filter(([name]) => name === secondName)).toHaveLength(1);
+});
+
+it('bounds durable reads across eight sequential document scopes', () => {
+  const { folder, privateFolder, shared } = fixture();
+  const scopes = Array.from({ length: 8 }, (_, index) => `me_${String(index).padStart(16, '0')}`);
+  const at = '2024-01-01T00:00:00.000Z';
+  for (const scope of scopes) {
+    for (let order = 0; order < 8; order++) {
+      const docId = `${scope}-${order}`;
+      const line = { v: 1, pc: 'peer', at, docId, folder: 'room', rel: `${docId}.pdf`, order };
+      const sealed = sealSave('journal', scope, docId, [order], Buffer.from(JSON.stringify(line)));
+      fs.writeFileSync(path.join(shared, publishedName(sealed)), sealed.bytes);
+    }
+  }
+  const journal = documentJournal({ shared: folder, local: privateFolder, installId: 'local', clock: () => at });
+  const disk = countFolderReads(shared);
+  for (const scope of scopes) expect(journal.read(scope).docs.size).toBe(8);
+  disk.stop();
+  const reads = disk.reads.filter((name) => name.endsWith('.sealed')).length;
+  const fileFlushes = disk.flushes.filter((name) => name.endsWith('.sealed')).length;
+  const directoryFlushes = disk.flushes.filter((name) => name === '').length;
+  console.info('sequential journal placements', { reads, fileFlushes, directoryFlushes });
+  const bound = 64 + 7 * 4 + 56;
+  expect(reads).toBeLessThanOrEqual(bound);
+  if (process.platform !== 'win32') {
+    expect(fileFlushes).toBe(reads);
+    expect(directoryFlushes).toBe(reads);
+  }
 });
