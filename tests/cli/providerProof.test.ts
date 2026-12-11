@@ -2,6 +2,7 @@
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { expect, test, vi } from 'vitest';
+import { processTimeout, waitedTestTimeout } from '../deadlines';
 import { fakeApi } from '../backend/claudeStandIn';
 import { providerProof } from './providerProofHarness';
 import { claudeProofServer, PDF, QUESTION } from './providerProofReplies';
@@ -21,7 +22,7 @@ test('built Claude CLI signs in through Models with the API key and version', as
   expect(new URL(seen[0].url).pathname).toBe('/v1/models');
   expect(seen[0].headers.get('authorization')).toBe('Bearer fixture-key');
   expect(seen[0].headers.get('anthropic-version')).toBe('2026-10-21');
-}, 30_000);
+}, processTimeout);
 
 async function prepareDeal(run: (argv: string[]) => Promise<string>, home: string) {
   await mkdir(path.join(home, 'team'));
@@ -91,48 +92,57 @@ test.each(claudeProviders)('built %s CLI returns a cited answer from a PDF', asy
   expect(inference).toMatchObject({ anthropic_version: version });
   expect(inference).not.toHaveProperty('model');
   expect(JSON.stringify(inference)).toContain('"media_type":"application/pdf"');
-}, 30_000);
+}, processTimeout);
 
-test('built ChatGPT account CLI exchanges a callback, refreshes, and reads a cited SSE reply', async () => {
-  const account = accountProofServer();
-  const { api, attempts } = account;
-  await providerProof('chatgpt', account.serve, async ({ run, home }) => {
-    await account.signIn(run);
-    await prepareDeal(run, home);
-    await expect.poll(account.grants).toEqual(['authorization_code', 'refresh_token']);
-    const ask = () => run(['ask', '--message', QUESTION, '--deal', '1', '-f', PDF, '--format', 'json']);
-    verifyAnswer(await ask());
-    for (const scenario of ['busy', 'empty', 'cutoff', 'forbidden', 'disconnect', 'context'] as const) {
-      account.inject(scenario);
-      const result = await ask();
-      if (scenario === 'busy' || scenario === 'empty' || scenario === 'cutoff') {
-        verifyAnswer(result);
-        expect(attempts).toHaveLength(scenario === 'busy' ? 3 : 2);
-        if (scenario === 'busy') {
-          expect(attempts[1] - attempts[0]).toBeGreaterThanOrEqual(2850);
-          expect(attempts[2] - attempts[1]).toBeGreaterThanOrEqual(2850);
-        }
-      } else {
-        expect(JSON.parse(result).data.state).toBe('failed');
-        expect(attempts).toHaveLength(scenario === 'disconnect' ? 3 : 1);
-      }
-    }
-    expect(account.refreshes()).toBe(1);
-    account.inject('unauthorized');
-    verifyAnswer(await ask());
-    expect(attempts).toHaveLength(2);
-    expect(account.refreshes()).toBe(2);
-  });
-  const requests = api.sent.filter((request) => request.path === '/v1/responses');
+const chatScenarios = [
+  'success', 'busy', 'empty', 'cutoff', 'forbidden', 'disconnect', 'context', 'unauthorized',
+] as const;
+type ChatScenario = typeof chatScenarios[number];
+
+function verifyChatRetry(scenario: Exclude<ChatScenario, 'success'>, result: string, attempts: number[]) {
+  const recovers = scenario === 'busy' || scenario === 'empty' || scenario === 'cutoff' || scenario === 'unauthorized';
+  if (recovers) verifyAnswer(result);
+  else expect(JSON.parse(result).data.state).toBe('failed');
+  const count = scenario === 'busy' || scenario === 'disconnect' ? 3 : recovers ? 2 : 1;
+  expect(attempts).toHaveLength(count);
+  if (scenario === 'busy') {
+    expect(attempts[1] - attempts[0]).toBeGreaterThanOrEqual(2850);
+    expect(attempts[2] - attempts[1]).toBeGreaterThanOrEqual(2850);
+  }
+}
+
+async function verifyChatRequests(account: ReturnType<typeof accountProofServer>, scenario: ChatScenario) {
+  const requests = account.api.sent.filter((request) => request.path === '/v1/responses');
   expect(requests).not.toHaveLength(0);
-  expect(requests.some((request) => request.auth === 'Bearer access-2')).toBe(true);
-  expect(requests.at(-1)).toMatchObject({ auth: 'Bearer access-3', body: { store: false, stream: true } });
+  if (scenario === 'success') expect(requests.some((request) => request.auth === 'Bearer access-2')).toBe(true);
+  const auth = scenario === 'unauthorized' ? 'Bearer access-3' : 'Bearer access-2';
+  expect(requests.at(-1)).toMatchObject({ auth, body: { store: false, stream: true } });
   const pdf = await readFile(PDF);
   const inline = 'data:application/pdf;base64,' + pdf.toString('base64');
   expect(requests.at(-1)?.body.input).toContainEqual(expect.objectContaining({
     content: expect.arrayContaining([expect.objectContaining({ type: 'input_file', file_data: inline })]),
   }));
-}, 30_000);
+}
+
+test.each(chatScenarios)('built ChatGPT account CLI handles %s', async (scenario) => {
+  const started = performance.now();
+  const account = accountProofServer();
+  await providerProof('chatgpt', account.serve, async ({ run, home }) => {
+    await account.signIn(run);
+    await prepareDeal(run, home);
+    await expect.poll(account.grants, { timeout: processTimeout }).toEqual(['authorization_code', 'refresh_token']);
+    if (scenario !== 'success') account.inject(scenario);
+    const result = await run(['ask', '--message', QUESTION, '--deal', '1', '-f', PDF, '--format', 'json']);
+    await expect.poll(account.grants, { timeout: processTimeout }).toEqual([
+      'authorization_code', 'refresh_token', ...(scenario === 'unauthorized' ? ['refresh_token'] : []),
+    ]);
+    if (scenario === 'success') verifyAnswer(result);
+    else verifyChatRetry(scenario, result, account.attempts);
+    expect(account.refreshes()).toBe(scenario === 'unauthorized' ? 2 : 1);
+  });
+  if (scenario === 'success' || scenario === 'unauthorized') await verifyChatRequests(account, scenario);
+  expect(performance.now() - started).toBeLessThan(processTimeout);
+}, waitedTestTimeout);
 
 test.each(claudeProviders)('built %s CLI classifies inference failures', async (provider) => {
   const api = claudeProofServer(provider);
@@ -170,7 +180,7 @@ test.each(claudeProviders)('built %s CLI classifies inference failures', async (
     await vi.waitFor(async () => {
       const status = JSON.parse(await run(['login', '--status', '--format', 'json'])).data;
       expect(status).toMatchObject({ signedIn: false, waiting: true });
-    }, { timeout: 30_000, interval: 250 });
+    }, { timeout: processTimeout, interval: 250 });
     expect(api.attempts).toHaveLength(1);
     await run(['login'], 'replacement-key');
     const resumed = await pending;
@@ -183,7 +193,7 @@ test.each(claudeProviders)('built %s CLI classifies inference failures', async (
     const retry = api.attempts[1];
     expect(retry.auth).toBe(provider === 'vertex' ? 'replacement-key' : 'Bearer replacement-key');
   });
-}, 60_000);
+}, waitedTestTimeout);
 
 test('the provider harness does not follow a redirect even to another loopback path', async () => {
   const requests: string[] = [];
@@ -196,4 +206,4 @@ test('the provider harness does not follow a redirect even to another loopback p
   });
   expect(requests.length).toBeGreaterThan(0);
   expect(new Set(requests)).toEqual(new Set(['/v1/models']));
-}, 30_000);
+}, processTimeout);
