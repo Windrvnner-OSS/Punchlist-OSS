@@ -12,7 +12,7 @@
     "tests/app/deletedElsewhere.test.ts": 2911,
     "tests/app/deletedElsewhereSuggestions.test.ts": 6536,
     "tests/app/deletedTwice.test.ts": 5534,
-    "tests/app/deletedTwiceScale.test.ts": 9667,
+    "tests/app/deletedTwiceScale.test.ts": 34000,
     "tests/app/dispatchCatalogPortfolio.test.ts": 5151,
     "tests/app/draftActions.test.ts": 37081,
     "tests/app/draftCrossed.test.ts": 12803,
