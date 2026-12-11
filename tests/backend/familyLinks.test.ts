@@ -147,7 +147,7 @@ it('does not group files at the exact same path without a relation', () => {
 
 it('returns a document from a dissolved linked family to its automatic family', () => {
   const [family] = targetFamilies([agreement, revision], [read('a', 'linked', 'x')]);
-  expect(family).toMatchObject({ name: 'SPA.pdf / SPA.pdf', linked: false, chosen: false });
+  expect(family).toMatchObject({ name: 'SPA.pdf', linked: false, chosen: false });
   expect(family.drafts.map(({ docId }) => docId).sort()).toEqual(['a', 'b']);
 });
 

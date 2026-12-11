@@ -80,3 +80,11 @@ it('assembles a 40-draft family among 2,000 documents in under a second', () => 
   expect(performance.now() - start).toBeLessThan(1000);
   expect(grouped.map(({ drafts }) => drafts.length)).toEqual([40]);
 });
+
+it('labels automatic families with their shared name after removing written dates', () => {
+  const grouped = families([
+    draft('a', 'Archive/Nacre 2024-12-31.pdf', ['b']),
+    draft('b', 'Archive/Nacre 2025-01-31.docx'),
+  ]);
+  expect(grouped[0].name).toBe('Nacre');
+});

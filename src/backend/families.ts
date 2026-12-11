@@ -1,3 +1,6 @@
+import path from 'node:path';
+import { comparisonKey } from '../domain/names';
+import { connectedRoots, familyNameStem } from './familyGroups';
 import type { DocRecord } from './documents';
 import { applyFamilyLinks, type LinkRead } from './familyLinks';
 import { roomPath } from './roomPath';
@@ -72,32 +75,21 @@ function acceptedEdges(docs: readonly Draft[]): FamilyEdge[] {
   return edges;
 }
 
-/** Path compression keeps long chains cheap without making draft order depend on proposal order. */
-function components(edges: readonly FamilyEdge[]) {
-  const parents = new Map<string, string>();
-  function root(id: string): string {
-    let head = id;
-    while (parents.has(head)) head = parents.get(head)!;
-    while (id !== head) {
-      const next = parents.get(id)!;
-      parents.set(id, head);
-      id = next;
-    }
-    return head;
-  }
-  for (const { from, to } of edges) {
-    const left = root(from);
-    const right = root(to);
-    if (left !== right) parents.set(right, left);
-  }
-  return root;
+function automaticFamilyName(drafts: readonly FamilyDraft[]): string {
+  const names = drafts.map(({ name }) => familyNameStem(name));
+  const shared = names[0];
+  const key = comparisonKey(shared ?? '');
+  if (!key || names.some((name) => comparisonKey(name) !== key)) return familyName(drafts);
+  const extension = path.extname(drafts[0].name);
+  const sameExtension = drafts.every(({ name }) => comparisonKey(path.extname(name)) === comparisonKey(extension));
+  return sameExtension ? shared + extension : shared;
 }
 
 /** Comparisons are not clean drafts, regardless of which direction proposed a same-draft edge. */
 export function automaticFamilies(docs: readonly Draft[]): Family[] {
   const clean = docs.filter(({ relations }) => !relations?.comparison);
   const edges = acceptedEdges(clean);
-  const root = components(edges);
+  const root = connectedRoots(edges.map(({ from, to }) => [from, to]));
   const groups = new Map<string, { drafts: FamilyDraft[]; edges: FamilyEdge[] }>();
   for (const edge of edges) {
     const key = root(edge.from);
@@ -108,7 +100,7 @@ export function automaticFamilies(docs: readonly Draft[]): Family[] {
   for (const doc of clean) groups.get(root(doc.docId))?.drafts.push(familyDraft(doc));
   return [...groups.values()].filter(({ drafts }) => drafts.some(({ gone }) => !gone))
     .map(({ drafts, edges }) => ({
-      name: familyName(drafts), drafts, edges, linked: false, chosen: false, selectedDocId: null,
+      name: automaticFamilyName(drafts), drafts, edges, linked: false, chosen: false, selectedDocId: null,
     }));
 }
 
