@@ -24,7 +24,9 @@ it('reads wide Standard survivors and flags the exact selection loss', async () 
     await deal(check.repo);
     val(await check.ai.checkAll({ dealId: 'd1' }));
     const owner = checkLines(check.shared).find(({ item }) => item === terms.id);
-    expect(owner).toMatchObject({ result: 'ok', docs: [license.docId, doc(9, 'Other.pdf').docId], why: `Agreement.pdf: ${uploadError}` });
+    expect(owner).toMatchObject({
+      result: 'ok', docs: [license.docId, doc(9, 'Other.pdf').docId], why: `Agreement.pdf: ${uploadError}`,
+    });
     expect(check.calls.filter((call) => call.model === 'standard').flatMap(itemsIn).map(({ tag }) => tag))
       .toContain(terms.id);
   } finally {

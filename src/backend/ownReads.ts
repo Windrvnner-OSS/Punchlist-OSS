@@ -249,22 +249,26 @@ export async function readOwnChain(
     if (recheck) await recheck(seen, batch.items, sent);
     for (const { id } of batch.items) readFor.delete(id);
     await readOwnParts(batch, read, readFor, seen, sent);
-    for (const { id } of batch.items) {
-      if (!needsComplete(id)) continue;
-      const missing = batch.docs.filter((doc) => !sent.get(id)?.has(doc.docId));
-      if (!missing.length) continue;
-      seen.set(id, incompleteOwnLook(seen.get(id), missing));
-    }
+    keepIncompleteOwnLooks(batch, needsComplete, sent, seen);
   }
   for (const [id, docs] of sent) readFor.set(id, docs);
   return seen;
 }
 
-function incompleteOwnLook(previous: Seen | undefined, missing: DocRecord[]): Seen {
-  const weak = previous?.kind === 'weak' ? previous : undefined;
-  const cause = weak?.reason || 'The documents could not be read.';
-  const reason = `${missing.map(({ name }) => name).join(', ')}: ${cause}`;
-  return { ...weakOne, reason, ...(weak?.away ? { away: true } : {}) };
+/** #417: Check completeness only for owners still using that policy. */
+function keepIncompleteOwnLooks(
+  batch: OwnGroup, needsComplete: (id: string) => boolean, sent: ActualReads, seen: Map<string, Seen>,
+) {
+  for (const { id } of batch.items) {
+    if (!needsComplete(id)) continue;
+    const missing = batch.docs.filter((doc) => !sent.get(id)?.has(doc.docId));
+    if (!missing.length) continue;
+    const previous = seen.get(id);
+    const weak = previous?.kind === 'weak' ? previous : undefined;
+    const cause = weak?.reason || 'The documents could not be read.';
+    const reason = `${missing.map(({ name }) => name).join(', ')}: ${cause}`;
+    seen.set(id, { ...weakOne, reason, ...(weak?.away ? { away: true } : {}) });
+  }
 }
 
 /** #417: A refusal can split even a group that fit the configured width. */

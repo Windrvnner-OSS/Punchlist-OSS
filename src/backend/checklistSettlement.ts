@@ -59,17 +59,30 @@ export function makeSettleReply(deps: ChecklistSettlementDependencies): SettleRe
     const queue = arrivalQueue(recovery);
     if (queue?.has(it.id)) return false;
     reply = await deps.accept(reply, it, policy);
-    if (!last && queue && !checklistRefusal()) {
-      const ids = recovery && 'queue' in recovery && recovery.correctionOnly
-        ? deps.unreadCorrectionNamedLossIds?.(it) ?? noRoutedArrivals : deps.unreadNamedLossIds(it);
-      if (markRoutedArrivals(queue, it.id, ids)) return true;
-    }
-    const placement = last && recovery && 'routed' in recovery ? recovery : undefined;
-    const routed = placement && routedArrivalIds(placement.routed, it.id);
-    const saved = placement?.survivorReads?.get(it.id);
-    const waived = routed && saved ? deps.waivedArrivals?.(it, routed, saved) ?? routed : routed;
+    if (!last && queue && routeChecklistArrival(deps, it, queue, recovery)) return true;
+    const waived = last ? waivedChecklistArrivals(deps, it, recovery) : undefined;
     return writeChecklistReply(deps, it, reply, last, policy, waived);
   };
+}
+
+/** #417: The legacy work lane routes only named losses observed during correction admission. */
+function routeChecklistArrival(
+  deps: ChecklistSettlementDependencies, it: ChecklistItem, queue: ArrivalQueue, recovery?: ArrivalRecovery,
+): boolean {
+  if (checklistRefusal()) return false;
+  const ids = recovery && 'queue' in recovery && recovery.correctionOnly
+    ? deps.unreadCorrectionNamedLossIds?.(it) ?? noRoutedArrivals : deps.unreadNamedLossIds(it);
+  return markRoutedArrivals(queue, it.id, ids);
+}
+
+/** #417: Compare the replacement reads with the verified reads saved before search. */
+function waivedChecklistArrivals(
+  deps: ChecklistSettlementDependencies, it: ChecklistItem, recovery?: ArrivalRecovery,
+): ReadonlySet<string> | undefined {
+  if (!recovery || !('routed' in recovery)) return;
+  const routed = routedArrivalIds(recovery.routed, it.id);
+  const saved = recovery.survivorReads?.get(it.id);
+  return saved ? deps.waivedArrivals?.(it, routed, saved) ?? routed : routed;
 }
 
 async function writeChecklistReply(
