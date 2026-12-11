@@ -10,7 +10,8 @@ import {
 } from 'node:fs';
 import path from 'node:path';
 import { chained, expected, isKind } from '../domain/errors';
-import { errorText, type Result } from '../domain/result';
+import { errorText } from '../domain/result';
+import type { FolderReply } from './hostPlace';
 import { noted } from '../ports/errorNotes';
 import { processRunning, processStartTime } from '../backend/processIdentity';
 
@@ -33,9 +34,13 @@ export function hostEventLog({ stderr, now }: EventLogOptions): HostEventLog {
   };
 }
 
-/** A deferred folder switch can fail after its caller has received a reply. */
-export function reportFolderSwitch(log: HostEventLog, result: Result<void>): void {
-  if (!result.ok) log.event('folderSwitchFailed', { error: result.error });
+/** Record the switch outcome even if its caller disconnected before the reply. */
+export function reportFolderSwitch(
+  log: HostEventLog, { switchResult, skippedFolder }: Pick<FolderReply<unknown>, 'switchResult' | 'skippedFolder'>,
+): void {
+  if (skippedFolder !== undefined) log.event('folderSwitchRequesterLeft', { folder: skippedFolder });
+  else if (switchResult?.ok) log.event('folderSwitched');
+  else if (switchResult) log.event('folderSwitchFailed', { error: switchResult.error });
 }
 
 const LOG_PREFIX = 'host.';

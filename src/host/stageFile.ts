@@ -16,5 +16,7 @@ export async function stageFileAtPath(
   }
   const name = basename(path);
   const staged = await client.catalog.stageFile({ name, bytes });
-  return staged.ok ? ok({ ...staged.value, name }) : staged;
+  if (staged.ok) return ok({ ...staged.value, name });
+  const detail = { path };
+  return fail({ ...staged.error, ...detail });
 }

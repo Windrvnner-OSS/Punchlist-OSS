@@ -11,6 +11,7 @@ const gateDir = insideGate(process.env.PUNCHLIST_GATE_DIR);
 const serialFiles = [
   'tests/app/attachmentsRecovered.test.ts',
   'tests/app/checklistItems.test.ts',
+  'tests/app/deletedTwiceScale.test.ts', // a 30 s budget on 390 crossed deletes, about 34 s of work in all
   'tests/backend/check-agent-scale.test.ts',
   'tests/backend/checklistImportAi.test.ts',
   'tests/backend/cut-off.test.ts',

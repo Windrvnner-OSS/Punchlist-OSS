@@ -137,11 +137,7 @@ test('the socket sets the model and switches to another Punchlist folder', async
     }, { timeout: processTimeout });
     expect(await dispatch({ name: 'TeamFolder', input: { folder: replacement } }))
       .toMatchObject(action({ path: replacement }));
-    // The reply is sent before the folder replacement starts accepting requests.
-    // another process again: the folder replacement is visible only through the socket
-    await vi.waitFor(async () => {
-      expect(await dispatch({ name: 'TeamFolder', input: {} })).toMatchObject(action({ path: replacement }));
-    }, { timeout: processTimeout });
+    expect(await dispatch({ name: 'TeamFolder', input: {} })).toMatchObject(action({ path: replacement }));
     expect(await dispatch({ name: 'Model', input: {} })).toMatchObject(action({ using: 'thorough' }));
   });
 }, waitedTestTimeout);
