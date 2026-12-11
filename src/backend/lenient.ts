@@ -111,7 +111,10 @@ export function invalidTextMember(value: unknown): number {
   return list(value).findIndex((member) => typeof member !== 'string') + 1;
 }
 
-/** The nonblank strings as written. Callers with untrusted replies use modelProse or a schema. */
+/**
+ * The nonblank strings as written, including edge spaces and tabs, for text stored or shown.
+ * Callers with untrusted replies use modelProse or a schema.
+ */
 export function prose(value: string | readonly string[] | null | undefined): string[] {
   const texts = typeof value === 'string' ? [value] : value ?? [];
   return texts.filter((text) => !!text.trim());

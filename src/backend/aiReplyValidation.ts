@@ -11,7 +11,10 @@ export async function usableJson<T>(text: string, keys: string[], { kind, unusab
   return { got: json<T>(text, ...keys), unusable: false as const };
 }
 
-/** Complete checklist rows before a cut must satisfy the same checks as a whole reply (#1162). */
+/**
+ * Complete checklist rows before a cut must satisfy the same checks as a whole reply.
+ * Keep the refused reply with the reason for refusal (#1162).
+ */
 export function cutRowsRefused(
   unusable: (text: string) => boolean | string, rows: unknown[], cutText: string | undefined,
   kind: string, model: string, keep: KeepRejection,

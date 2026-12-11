@@ -2,6 +2,7 @@ import type { LocalStore } from '../ports';
 import { editLocal, retainUnreadable } from './localSettings';
 import type { State } from './state';
 
+/** Notices are kept on this PC until closed (Store.toast, 'kept'). */
 const KEPT_NOTICES = 'kept-notices';
 export type KeptNotice = { text: string; glyph: NonNullable<State['ui']['toasts'][number]['glyph']> };
 

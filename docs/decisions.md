@@ -142,13 +142,15 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - A linked Q&A log follows the exact selected headings when columns move. A selected unnamed column needs a heading
   and a reviewed mapping before a log update writes to the file. An update also asks for review if a saved
   heading is missing or a moved heading cannot be identified. Retained cells in unnamed columns stay in the archive (#282).
-- A Q&A log update first archives the file it replaces and never deletes anything else.
-  It preserves the original at a recoverable name until a dated archive is verified and publication is attempted.
-  A successful save moves only its own verified redundant aside into the archive's Moved workbooks recovery area,
-  preserving open handles, and retires its own settled publication receipt. Verified dated copies stay in the
-  team's archive (`01. Archive` by default) even when publication is refused. Failed partial copies are retained (#278).
-  A log open elsewhere is retried every `timings.logRetryEvery` (default 30 seconds), up to `limits.logRetries`
-  times (default 40, 20 minutes). A retry reports who has it open only when the lock file does.
+- A Q&A log update first archives the file it replaces and preserves its original at a recoverable name until the
+  archive is verified and publication is attempted. A successful save moves only its own verified redundant aside
+  into Moved workbooks, preserving open handles. Dated copies and failed partial copies are retained.
+  On a share without hard links, an interrupted publish can leave a partial workbook at the live name. The complete
+  staged copy is kept and named in the error. Receipt recovery never moves an occupied live name (#278).
+  Only the publisher retires its settled metadata and confirmed redundant stage. An unconfirmed stage stays until
+  someone verifies another complete copy and removes it. Settlement never deletes the only complete copy.
+  An open log is retried every `timings.logRetryEvery` (30 seconds) up to `limits.logRetries` times (40, 20 minutes).
+  A retry reports who has it open only when the lock file does.
 - The linked Q&A log is polled and app edits settle on the `timings.logRetryEvery` interval (30 seconds by default).
   Updates are automatic and a no-op preserves Changed marks. A workbook edit blocked by a two-PC conflict is
   retried on the next poll after that conflict is resolved (#1739). An update that sees retained edits schedules one
@@ -618,8 +620,8 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 
 - Decision: Every file the app keeps for itself is replaced whole through one helper (a working file beside it, flushed, moved over it); an export never replaces a file, and where the disk can link, a stop never leaves a half file under the final name (#2040).
 - Decision: Folders the app makes for itself are readable by their owner only (0700, files 0600 on POSIX); the shared team folder keeps default modes (#2040).
-- Decision: The Punchlist folder cannot overlap this PC’s local, preference or working folders, including through links.
-  Startup reports a saved overlap and opens setup without relocating or deleting files.
+- Decision: The Punchlist folder cannot overlap this PC’s local, preference or working folders, including
+  through links. Startup reports a saved overlap and opens setup without relocating or deleting files.
   Exports and Q&A logs stay outside app storage (#2108).
 - Decision: At startup, cleanup removes app working files and staging folders in local scratch locations only when
   their names match the app's pattern and their process is gone. Refusals go to the failure log (#2040).
@@ -658,7 +660,8 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - Decision: A model reply with a non-text member in a text list is unusable and is asked again (#1105).
   In memo grouping, a malformed risk title rejects only its row, and the rejected row is kept in the failure log.
 - Decision: Omitted families and not-read reasons are counted in model tool results. Chat and check turns count
-  rejected document journal lines. Their originals stay in place and their causes are in the failure log (#1805, #2071).
+  rejected document journal lines. Their originals stay in place and their causes are in the failure log
+  (#1805, #2071).
 - A reply cut off at the output limit keeps the entries before its last; one of those entries naming an id the call
   did not show fails the reply as a whole reply naming one does, and none of it is kept (#1162).
 - A part of items sent to a model is sized with every id counted as it is written, the documents listed beside it

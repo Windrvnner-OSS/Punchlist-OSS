@@ -5,19 +5,23 @@ import { chained, expected, isKind } from '../domain/errors';
 import { sha256 } from '../domain/sha256';
 import { windowsPath } from '../domain/sheets';
 import { noted } from '../ports/errorNotes';
-import { discardClaim, replaceFile } from './temporaryFile.mjs';
+import { whoHasOpen } from './qaLogOfficeLock';
+import { copyWithoutReplacing, discardClaim, replaceFile } from './temporaryFile.mjs';
 
 // #278: tie the name to the full original filename, including its extension and Windows case rules.
 export const workingPrefix = (file: string) => `~qa-log-${sha256(windowsPath(file))}.`;
 export const workingId = (file: string) => `${workingPrefix(file)}${randomUUID().replaceAll('-', '')}`;
 
+type CopyIntent = { original: string; recovery?: never } | { recovery: true; original?: never };
+type CopyRecord = { source: string; full: string; original?: string; recovery?: true };
+
 /** A receipt precedes any linkless write to the live name, including a restore. */
-export function logCopyReceipt(target: string, source: string, full: string, original?: string) {
+export function logCopyReceipt(target: string, source: string, full: string, intent: CopyIntent) {
   const folder = path.dirname(target);
   const id = path.join(folder, workingId(path.basename(target)));
   const relativeSource = path.relative(folder, source);
   const pending = `${id}.pending`;
-  const bytes = JSON.stringify({ source: relativeSource, full, original });
+  const bytes = JSON.stringify({ ...intent, full, source: relativeSource });
   let claim: fs.BigIntStats | undefined;
   return {
     start() {
@@ -49,10 +53,12 @@ function placeReceipt(staged: string, pending: string): void {
   }
 }
 
+const settledName = (receipt: string) => `${receipt.slice(0, -'.pending'.length)}.settled`;
+
 type ReceiptMarker = { file: string; text: string; claim: fs.BigIntStats };
 
-export function settleLogCopyReceipt(receipt: string, text = ''): ReceiptMarker | undefined {
-  const file = `${receipt.slice(0, -'.pending'.length)}.settled`;
+function settleLogCopyReceipt(receipt: string, text = ''): ReceiptMarker | undefined {
+  const file = settledName(receipt);
   let handle: number;
   try {
     handle = fs.openSync(file, 'wx');
@@ -91,27 +97,23 @@ function tidyOwnedReceipt(pending: string, claim: fs.BigIntStats, text: string, 
   }
 }
 
-type LogSnapshot<T> = { bytes: T; receipts: string[] };
-
 /** #278: A linkless publication can start and settle between directory listings. Reject a moving snapshot. */
 export function readLogSnapshot<T extends Uint8Array | undefined>(
   folder: string, file: string, read: () => T,
-): LogSnapshot<T> {
+): T {
   const live = path.join(folder, file);
   const before = fs.statSync(live, { throwIfNoEntry: false });
   const state = logCopyState(folder);
   const bytes = read();
-  if (!bytes) return { bytes, receipts: [] };
-  const current = logCopyState(folder);
-  const { verified, observedComplete } = checkLogCopyReceipts(folder, file, state, current, bytes);
+  if (!bytes) return bytes;
   const after = fs.statSync(live, { throwIfNoEntry: false });
   if (!before || !after || before.dev !== after.dev || before.ino !== after.ino
     || before.size !== after.size || bytes.length !== Number(after.size)
     || before.mtimeMs !== after.mtimeMs || before.ctimeMs !== after.ctimeMs) {
     throw new Error(`The Q&A workbook changed while it was being read at ${live}`);
   }
-  for (const receipt of observedComplete) settleObservedPublication(receipt);
-  return { bytes, receipts: verified };
+  settleMatchingReceipts(folder, file, state, bytes);
+  return bytes;
 }
 
 function logCopyState(folder: string): Set<string> {
@@ -123,32 +125,40 @@ function logCopyState(folder: string): Set<string> {
   }
 }
 
-/** A receipt completed during the read can still have exposed partial bytes before it settled. */
-function checkLogCopyReceipts(
-  folder: string, file: string, startedWith: Set<string>, current: Set<string>, bytes: Uint8Array,
-) {
+function pendingNames(file: string, names: Set<string>, settled: Set<string>): string[] {
   const prefix = workingPrefix(file);
-  let stamp: string | undefined;
-  const verified: string[] = [];
-  const observedComplete: string[] = [];
-  for (const name of current) {
-    if (!name.startsWith(prefix) || !name.endsWith('.pending')) continue;
-    if (startedWith.has(`${name.slice(0, -'.pending'.length)}.settled`)) continue;
+  return [...names].filter((name) => name.startsWith(prefix) && name.endsWith('.pending')
+    && !settled.has(settledName(name)));
+}
+
+/** An occupied name needs no receipt permission to be read. Confirm only an exact published version. */
+function settleMatchingReceipts(folder: string, file: string, entries: Set<string>, bytes: Uint8Array): void {
+  const names = pendingNames(file, entries, entries);
+  if (!names.length) return;
+  const stamp = sha256(bytes);
+  for (const name of names) {
     const receipt = path.join(folder, name);
-    const record = readReceipt(receipt);
-    if (!record) continue; // The publisher retired it. The live snapshot is checked after this read.
-    const { source, full, original } = record;
-    stamp ??= sha256(bytes);
-    const saved = path.resolve(folder, source);
-    if (stamp === full && startedWith.has(name)) observedComplete.push(receipt);
-    const known = stamp === full || stamp === original;
-    if (known || isSeparateEdit(bytes, saved, full, receipt)) {
-      verified.push(receipt);
-      continue;
+    try {
+      if (readReceipt(receipt)?.full === stamp) settleObservedPublication(receipt);
+    } catch (error) {
+      noted(error, `checking the Q&A publication receipt at ${receipt}`);
     }
-    throw unresolvedPublication(receipt, saved);
   }
-  return { verified, observedComplete };
+}
+
+/** #278: The workbook reader or writer supplies the failure. A receipt only adds the recovery location. */
+export function withPublicationContext(folder: string, file: string, cause: unknown): unknown {
+  try {
+    const entries = logCopyState(folder);
+    for (const name of pendingNames(file, entries, entries)) {
+      const receipt = path.join(folder, name);
+      const record = readReceipt(receipt);
+      if (record) cause = chained(unresolvedPublication(receipt, path.resolve(folder, record.source)).message, cause);
+    }
+    return cause;
+  } catch (error) {
+    return chained('Could not look up the Q&A recovery copy', new AggregateError([cause, error]));
+  }
 }
 
 /** #278: After observing the full result, later deletions must not look like interrupted writes. */
@@ -161,26 +171,69 @@ function settleObservedPublication(receipt: string): void {
   }
 }
 
-/**
- * #278: A stopped exclusive write can leave only a prefix of the exact bytes it was writing. If the retained
- * source still verifies and the live bytes differ from that prefix, the receipt cannot explain away a peer edit.
- */
-function isSeparateEdit(bytes: Uint8Array, source: string, full: string, receipt: string): boolean {
-  let staged: Buffer;
-  try {
-    staged = fs.readFileSync(source);
-  } catch (error) {
-    throw chained(unresolvedPublication(receipt, source).message, error);
+/** Only a durable recovery intent authorizes re-creating an absent live name. */
+export function restoreInterruptedPublication(folder: string, file: string, names: string[]): boolean | undefined {
+  const entries = new Set(names);
+  const copies = pendingNames(file, entries, entries).flatMap((name) => {
+    const receipt = path.join(folder, name);
+    const record = readReceipt(receipt);
+    if (record?.recovery !== true) return [];
+    return [{ receipt, source: path.resolve(folder, record.source), full: record.full }];
+  });
+  if (!copies.length) return undefined;
+  const [copy] = copies;
+  if (!copies.every(({ full }) => full === copy.full)) throw unresolvedPublication(copy.receipt, copy.source);
+  const live = path.join(folder, file);
+  if (!publishRecovery(live, copy.source, copy.full, unresolvedPublication(copy.receipt, copy.source).message)) {
+    return false;
   }
-  if (sha256(staged) !== full) return false;
-  return !staged.subarray(0, bytes.length).equals(bytes);
+  for (const { receipt } of copies) settleObservedPublication(receipt);
+  return true;
+}
+
+/** Restore only at a free name, and check again for an owner before writing to the exclusive claim. */
+export function publishRecovery(
+  live: string, source: string, full: string, context: string,
+  write: (handle: number, bytes: Uint8Array) => void = fs.writeFileSync,
+): boolean {
+  const folder = path.dirname(live);
+  const file = path.basename(live);
+  if (whoHasOpen(folder, file) !== null) return false;
+  const ownerArrived = new Error(`Office opened the Q&A workbook at ${live}`);
+  try {
+    verifyRecoverySource(source, full, fs.readFileSync(source));
+    copyWithoutReplacing(source, live, {
+      cleanFailure: true,
+      verifyClaim: true,
+      write(handle, bytes) {
+        if (whoHasOpen(folder, file) !== null) throw ownerArrived;
+        verifyRecoverySource(source, full, bytes);
+        write(handle, bytes);
+      },
+    });
+    return true;
+  } catch (error) {
+    if (error === ownerArrived) {
+      noted(error, 'deferring Q&A workbook restoration');
+      return false;
+    }
+    if (isKind(error, 'EEXIST', 'COPY_CLAIM_LOST') && !(error as { copyUnsettled?: boolean })?.copyUnsettled) {
+      expected(error, 'EEXIST', 'COPY_CLAIM_LOST');
+      return false;
+    }
+    throw chained(context, error);
+  }
+}
+
+function verifyRecoverySource(source: string, full: string, bytes: Uint8Array): void {
+  if (sha256(bytes) !== full) throw new Error(`The recovery workbook differs at ${source}`);
 }
 
 function unresolvedPublication(receipt: string, source: string): Error {
   return new Error(`A Q&A publication is unresolved. See ${receipt} to recover the full workbook at ${source}`);
 }
 
-function readReceipt(file: string): { source: string; full: string; original?: string } | undefined {
+function readReceipt(file: string): CopyRecord | undefined {
   try {
     return JSON.parse(fs.readFileSync(file, 'utf8'));
   } catch (error) {

@@ -33,7 +33,10 @@ export function wholeLines(text: string, from = 0, once?: Set<string>, key: (lin
   return once ? lines.filter((l) => { const k = key(l); if (once.has(k)) return false; once.add(k); return true; }) : lines;
 }
 
-/** A journal and any copy the sync client set aside after a conflict, whatever suffix it chose. */
+/**
+ * One deal's journals of this kind, from every PC, including sync conflict copies with any suffix
+ * (for example, "-COMPUTER", " (1)", or " - Copy").
+ */
 export function dealFilePattern(kind: string, dealId: string): RegExp {
   const scope = dealId.replace(/[^A-Za-z0-9_]/g, '');
   return new RegExp(`^(${kind}-.+-${scope})([- ][^/]*)?\\.jsonl$`);

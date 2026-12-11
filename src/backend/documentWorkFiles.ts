@@ -1,4 +1,8 @@
 import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { shortExt, type Converter } from './convert';
+import { makeStagingFolder } from './temporaryFile.mjs';
 import { noted, notedUnless } from '../ports/errorNotes';
 import { cleanupPaths, overlapsCleanup } from './cleanupPaths';
 
@@ -31,4 +35,21 @@ export function documentWorkFiles(sharedPath: string) {
       }
     },
   };
+}
+
+export async function previewPdf(name: string, bytes: Uint8Array, convert?: Converter): Promise<Uint8Array> {
+  if (!convert) throw new Error('No document converter is available');
+  const work = makeStagingFolder(os.tmpdir());
+  try {
+    const source = path.join(work, `source${shortExt(name)}`);
+    fs.writeFileSync(source, bytes);
+    const pdf = await convert(source, work, 'preview.pdf', undefined, name);
+    return fs.readFileSync(pdf);
+  } finally {
+    try {
+      fs.rmSync(work, { recursive: true, force: true });
+    } catch (error) {
+      noted(error, 'removing the document preview staging folder');
+    }
+  }
 }

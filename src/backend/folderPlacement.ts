@@ -102,13 +102,17 @@ function mappedPlace(places: Placements, dealId: string, folder: string): string
 }
 
 function setPlace(places: Placements, dealId: string, folder: string, at: string) {
-  const prior = Object.hasOwn(places, dealId) ? places[dealId] : {};
-  if (!objectMap(prior)) throw new Error(`The saved folder placements for ${dealId} are unreadable`);
-  const damaged = Object.hasOwn(prior, folder) && typeof prior[folder] !== 'string';
+  const saved = Object.hasOwn(places, dealId) ? places[dealId] : {};
+  const prior = objectMap(saved) ? saved : {};
+  const damage = !objectMap(saved)
+    ? new Error(`The saved folder placements for ${dealId} are unreadable`)
+    : Object.hasOwn(prior, folder) && typeof prior[folder] !== 'string'
+      ? new Error(`The saved placement for ${folder} in ${dealId} is unreadable`)
+      : undefined;
   const next = { ...prior, [folder]: at };
   if (at === folder) delete next[folder];
   Object.defineProperty(places, dealId, { value: next, configurable: true, enumerable: true, writable: true });
-  return damaged ? new Error(`The saved placement for ${folder} in ${dealId} is unreadable`) : undefined;
+  return damage;
 }
 type PlacementOptions = Omit<FolderPlacementSource, 'localOf'> & {
   local: Pick<Folder, 'read' | 'readBytes' | 'write' | 'move' | 'pathOf' | 'placeWithoutReplacing' | 'remove' | 'list'>;

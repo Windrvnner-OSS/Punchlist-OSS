@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { expected } from '../domain/errors';
 
+/** "Old drafts" and bare "History" are not archive names. Archive and Superseded may have a suffix. */
 const ARCHIVE = new RegExp(
   '^(?:\\d+[\\s._-]*)?(?:(?:archived?|superseded)(?:\\s.*)?|old(?: versions?)?'
     + '|prior versions?|previous versions?|version history)$', 'i',

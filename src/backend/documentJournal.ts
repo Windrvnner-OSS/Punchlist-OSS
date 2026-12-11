@@ -192,6 +192,7 @@ function readFileLines(text: string, name: string, source: string, seen: LineRep
   for (const raw of terminatedLines(text)) {
     const position = { raw, name, source, offset };
     offset += Buffer.byteLength(raw) + 1;
+    // A valid line and its sync-conflict copy count as one observation.
     if (!raw || seen.valid.has(raw)) continue;
     const invalid = seen.invalid.get(raw);
     if (invalid) {

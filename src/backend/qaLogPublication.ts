@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { chained, expected, isKind } from '../domain/errors';
 import { sha256 as hashBytes } from '../domain/sha256';
-import { logCopyReceipt } from './qaLogReceipts';
+import { logCopyReceipt, publishRecovery } from './qaLogReceipts';
 export { workingId, workingPrefix } from './qaLogReceipts';
 import { noted } from '../ports/errorNotes';
 import { movedWorkbooksIn } from './qaLogWorkbookRecovery';
@@ -17,7 +17,7 @@ function publishLog(
   source: string, at: string, outputHash: string, originalHash: string, retainStage: (error: unknown) => void,
 ): boolean {
   let created = false;
-  const receipt = logCopyReceipt(at, source, outputHash, originalHash);
+  const receipt = logCopyReceipt(at, source, outputHash, { original: originalHash });
   try {
     placeWithoutReplacing(source, at, undefined, {
       beforeCopy: receipt.start,
@@ -55,25 +55,23 @@ function finishPublicationReceipt(
 
 /** Restore an independent copy so an in-place edit cannot change the retained source through a hard link. */
 export function restoreWorkingLog(aside: string, at: string, live = false): boolean {
-  let created = false;
-  const receipt = live ? logCopyReceipt(at, aside, logHash(aside)) : undefined;
-  receipt?.start();
+  if (live) return restoreAtLiveName(aside, at);
   try {
-    copyWithoutReplacing(aside, at, {
-      verifyClaim: true,
-      cleanFailure: true,
-      write: writeLogBytes,
-      created: () => { created = true; },
-    });
+    copyWithoutReplacing(aside, at, { verifyClaim: true, cleanFailure: true, write: writeLogBytes });
+    return true;
   } catch (error) {
-    if (receipt) finishPublicationReceipt(receipt, error);
-    if (isKind(error, 'COPY_CLAIM_LOST')) return false;
-    if (created) throw chained(`Restoring the log from ${aside} failed at ${at}`, error);
-    expected(error, 'EEXIST');
+    expected(error, 'EEXIST', 'COPY_CLAIM_LOST');
     return false;
   }
-  receipt?.finish();
-  return true;
+}
+
+function restoreAtLiveName(aside: string, at: string): boolean {
+  const hash = logHash(aside);
+  const receipt = logCopyReceipt(at, aside, hash, { recovery: true });
+  receipt.start();
+  const restored = publishRecovery(at, aside, hash, `Restoring the log from ${aside} failed at ${at}`, writeLogBytes);
+  receipt.finish();
+  return restored;
 }
 
 function finishLogSave(at: string, aside: string): boolean {
@@ -170,9 +168,13 @@ export function asideName(tmp: string, archiveName: string, hash: string): strin
 }
 
 export function checkedLog(at: string, was: string): Buffer | undefined {
+  const bytes = readLiveLog(at);
+  return bytes && sha256(bytes) === was ? bytes : undefined;
+}
+
+export function readLiveLog(at: string): Buffer | undefined {
   try {
-    const bytes = fs.readFileSync(at);
-    return sha256(bytes) === was ? bytes : undefined;
+    return fs.readFileSync(at);
   } catch (error) {
     expected(error, 'ENOENT');
     return undefined;

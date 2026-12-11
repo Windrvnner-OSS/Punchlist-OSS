@@ -307,7 +307,10 @@ export function nodeFolder(
   return openNodeFolder(dir, waits, access);
 }
 
-/** The same disk folder operations without creating a directory during an optional read. */
+/**
+ * The same disk folder operations without creating a directory during an optional read.
+ * Like writes, reads wait for momentary sync-client or virus-scanner locks (#424).
+ */
 export function openNodeFolder(
   dir: string, waits: readonly number[] = control.timings.busyFileWaits, access: FolderAccess = 'private',
 ): NodeFolder {

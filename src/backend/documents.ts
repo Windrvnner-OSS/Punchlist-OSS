@@ -31,7 +31,6 @@ import { withoutSignInRequest } from './signInToken';
 import { docIdFor } from '../domain/documentId';
 import { pageOf } from '../domain/cite';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { control } from '../control';
@@ -68,13 +67,13 @@ import { searchMemo } from './searchMemo';
 import { familyDraftRefs, familyListing } from './familyClues';
 import { timesOf, unreadableMark } from './placeTimes';
 import { contentCounts, documentJournal, isGone, placeKey } from './documentJournal';
-import { makePrivateFolder, makeStagingFolder } from './temporaryFile.mjs';
+import { makePrivateFolder } from './temporaryFile.mjs';
 import { attachmentNeedsRead, wordsIndexed } from './documentWordCoverage';
 import { roomCache, roomPath, shownFolder, ATTACHED } from './roomPath';
 import { collectUnreadFolders } from './unreadFolders';
 import { insideRoot, physicalFolderRoot } from './insideRoot';
 import { checkFolderPaths, folderPlacement, isDir } from './folderPlacement';
-import { documentWorkFiles } from './documentWorkFiles';
+import { documentWorkFiles, previewPdf } from './documentWorkFiles';
 import { attachmentFiles } from './attachmentFiles';
 import { bringFile, type RoomCopyPort, type Tally } from './roomFileCopy';
 import { sameRoomAs, type RoomMatch } from './sameRoom';
@@ -206,18 +205,6 @@ export interface DocumentsOptions {
 /** a day in milliseconds: a PC says it read a folder at most once a day when nothing is new */
 const DAY = 24 * 60 * 60 * 1000;
 const size = (bytes: number) => (!bytes ? '0 KB' : bytes >= 1e9 ? (bytes / 1e9).toFixed(1) + ' GB' : bytes >= 1e6 ? (bytes / 1e6).toFixed(1) + ' MB' : Math.max(1, Math.round(bytes / 1e3)) + ' KB');
-async function previewPdf(name: string, bytes: Uint8Array, convert?: Converter): Promise<Uint8Array> {
-  if (!convert) throw new Error('No document converter is available');
-  const work = makeStagingFolder(os.tmpdir());
-  try {
-    const source = path.join(work, `source${shortExt(name)}`);
-    fs.writeFileSync(source, bytes);
-    const pdf = await convert(source, work, 'preview.pdf', undefined, name);
-    return fs.readFileSync(pdf);
-  } finally {
-    fs.rmSync(work, { recursive: true, force: true });
-  }
-}
 /** errors that say a folder may not be opened by this person: that folder's trouble, not the data room's */
 const NO_ENTRY = ['EACCES', 'EPERM'];
 /** each folder's names, kept for one pass over many places: a file where a folder was, a folder this person may not open, or one that could not be listed */
@@ -1050,7 +1037,12 @@ export function nodeDocuments(o: DocumentsOptions) {
     say(dealId, { docId: doc.docId, hash: doc.hash, name, folder: ATTACHED, rel, size: doc.size, properties });
   }
 
-  /** Retry attachments outside room listings and name any text read failures (#427, #1147). */
+  /**
+   * The files attached in the app that have no words yet, or that this PC's index does not hold (after the index's
+   * version changed, #1147), are in no folder the run reads. Read them here and write their record again if it changed.
+   * Retry missing meaning and metadata independently. A text read failure is named in `names` and counted in the
+   * result. Each run retries it, and while any is unread no folder of the run keeps its listing (#427).
+   */
   async function readAttached(
     dealId: string,
     names: string[],
@@ -1069,7 +1061,7 @@ export function nodeDocuments(o: DocumentsOptions) {
       const unindexed = !!o.index && !o.index.has(dealId, d.docId);
       const unreadSource = { value: false };
       await retryAttachedProperties(dealId, d, attached);
-      // #1823: Retry from any synced copy with the recorded bytes.
+      // #1823: Retry from any synced copy with the recorded bytes. A listed copy can still be locked.
       const source = missingMeaning || unindexed
         ? findMatchingAttachment(attached, (place, failed) => matchingPlace(dealId, place, d.hash, failed), unreadSource)
         : { place: first, at: insideRoot(attachments, first.rel) };
@@ -1393,7 +1385,13 @@ export function nodeDocuments(o: DocumentsOptions) {
     list: (dealId, folder, errors) => walk(localOf(dealId, folder), errors),
   });
 
-  /** Recheck indexed folders with changed listings and available attachments with pending reads. */
+  /**
+   * Has anything changed in the folders this PC has indexed for a deal? Compare names, sizes and dates with the last
+   * run without opening files. Index changed or unfinished folders again to find what is new, changed or gone.
+   * A folder that cannot be listed whole or reads as empty is not reachable now. Do not start or report it.
+   * Return 'running' if a run is under way, or 'unknown' if no index history or pending attachment read is known.
+   * A person starts the first room index. Attachment reads can retry without a room listing.
+   */
   async function lookAgain(dealId: string, quietUntil?: number): Promise<Result<'same' | 'running' | 'unknown'>> {
     const kept = stoppedAt[dealId] ?? {};
     if (busy(dealId)) return ok('running');

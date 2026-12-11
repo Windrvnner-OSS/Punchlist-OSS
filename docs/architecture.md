@@ -971,12 +971,12 @@ A deal's checklist is made up of its own item records, linked to the findings an
   Failed partial copies remain in recovery because a peer may still be writing through an open handle.
   A peer replacement caught by isolation is restored without replacing another file or reported at its retained
   path. Before a linkless write, a shared receipt records the complete workbook hashes.
-  The receipt is placed whole before the write begins. Readers check
-  it against the bytes they read and reject a snapshot that changes across those checks. The publishing call retires
-  its own settled receipt.
-  If receipt settlement fails, the save reports the error and keeps the full recovery copy. A different live file
-  that cannot be a prefix of that verified copy remains readable. Reading the complete publication can settle its
-  receipt when the share allows it.
+  The receipt is placed whole. Readers reject changing snapshots and settle only exact full-hash matches.
+  On a share without hard links, an interrupted publish can leave a partial workbook at the live name.
+  The complete staged copy is kept and named alongside the original error. Recovery never moves an occupied name.
+  A usable live workbook needs no staged copy. An authorized restore claims only a free name.
+  Only the publisher removes its own settled metadata and confirmed redundant stage. An unconfirmed stage stays
+  until someone verifies another complete copy and removes it. Settlement never deletes the only complete copy.
   An edit saved just before the move is merged back cell by cell
   (`mergeKept` in `src/domain/keptMerge.ts`), with rows lined up by the import's exact lookup
   (`matchQuestions` in `src/domain/qaMatch.ts`).

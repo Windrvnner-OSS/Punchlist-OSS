@@ -173,7 +173,7 @@ it.each([false, true])('keeps peer edits during failed linkless publication (a s
   }
 });
 
-it('refuses to read a truncated live CSV when share identities cannot prove safe isolation', async () => {
+it('leaves a readable live CSV alone when share identities cannot prove safe isolation', async () => {
   const dir = folder();
   const file = 'Q&A.csv';
   const live = path.join(dir, file);
@@ -213,7 +213,7 @@ it('refuses to read a truncated live CSV when share identities cannot prove safe
     vi.restoreAllMocks();
     expect(fs.readFileSync(live, 'utf8')).toBe(headers);
     const result = await nodeQaLogs({}).read({ folder: dir, file }, { sheet: 'Sheet1', headerRow: 1 });
-    expect(result).toMatchObject({ ok: false, error: { message: expect.stringContaining('recover') } });
+    expect(result).toMatchObject({ ok: true, value: { stamp: sha256(Buffer.from(headers)) } });
     expect(stagedLogs(dir).map(sha256)).toEqual([sha256(proposed)]);
     const aside = fs.readdirSync(dir).find((name) => name.endsWith('.old'))!;
     expect(sha256(fs.readFileSync(path.join(dir, aside)))).toBe(sha256(original));
@@ -293,7 +293,9 @@ it('does not clear a receipt when a share creates the live name but reports that
     vi.restoreAllMocks();
     expect(fs.readFileSync(live)).toEqual(Buffer.alloc(0));
     const stamp = await nodeQaLogs({}).stamp({ folder: dir, file });
-    expect(stamp).toMatchObject({ ok: false, error: { message: expect.stringContaining('recover') } });
+    expect(stamp).toEqual({ ok: true, value: sha256(Buffer.alloc(0)) });
+    expect(fs.readdirSync(dir).filter((name) => name.endsWith('.pending'))).toHaveLength(1);
+    expect(fs.readdirSync(dir).some((name) => name.endsWith('.settled'))).toBe(false);
     expect(stagedLogs(dir)).toEqual([proposed]);
   } finally {
     vi.restoreAllMocks();

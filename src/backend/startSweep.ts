@@ -16,7 +16,10 @@ export interface StartSweepOptions {
   stop: AbortSignal;
 }
 
-/** Sweep this PC's scratch locations, excluding the shared folder (#2156). */
+/**
+ * Sweep dead-process files in this PC's state, work, and system temp folders. Keep the shared folder and its
+ * ancestors untouched (#2156). A leftover that cannot be removed is logged with its error and startup goes on.
+ */
 export async function sweepAtStart(o: StartSweepOptions): Promise<void> {
   const note = (where: string, error: unknown) => {
     const cause = errorText(error);

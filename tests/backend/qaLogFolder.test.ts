@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { afterEach, describe, it, expect, vi } from 'vitest';
 import { saveLog, createLog, sha256, restoreAside, whoHasOpen } from '../../src/backend/qaLogFolder';
+import { nodeQaLogs } from '../../src/backend/qaLogs';
 import { datedWorkbookNames, asideFixtureName } from './qaLogWorkingFiles';
 import { noted } from '../../src/ports/errorNotes';
 import {
@@ -87,13 +88,14 @@ describe('saving the log', () => {
     expect(list(d)).toEqual(['01. Archive', FILE]);
     expect(archiveHashes(d)).toEqual([sha256(bytes('theirs'))]);
   });
-  it('never takes away an aside file while the log is not in place: it is the log', () => {
+  it('never takes away an aside file while the log is not in place: it is the log', async () => {
     const d = folder();
     const aside = path.join(d, asideFixtureName(FILE));
     fs.writeFileSync(aside, 'theirs');
     later();
     refuseLiveClaim(path.join(d, FILE));
-    expect(saveLog({ folder: d, file: FILE, bytes: bytes('ours'), was: sha256(bytes('theirs')), at })).toEqual({ status: 'later' });
+    const result = await nodeQaLogs({}).stamp({ folder: d, file: FILE });
+    expect(result).toMatchObject({ ok: false, error: { kind: 'failed', message: expect.stringContaining('Busy') } });
     expect(fs.readFileSync(aside, 'utf8')).toBe('theirs');
   });
   it('never takes away an aside file of another log of the same name: another extension, or a long name cut short alike', () => {

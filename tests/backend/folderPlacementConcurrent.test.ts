@@ -47,30 +47,43 @@ it.each(['mapping', 'placement', 'search'] as const)('keeps overlapping folder s
   }
 });
 
-it.each(['mapping', 'reset', 'placement', 'search'] as const)('retains the malformed slot before %s', async (kind) => {
+const damagedSlots = ['folder', 'deal'] as const;
+const placementActions = ['mapping', 'reset', 'placement', 'search'] as const;
+const damageCases = damagedSlots.flatMap((slot) => placementActions.map((action) => ({ slot, action })));
+
+it.each(damageCases)('retains the malformed $slot slot before $action', async ({ slot, action }) => {
   const root = tmp();
   const files = nodeFolder(root);
   const remote = path.join(root, 'Remote');
   const moved = path.join(root, 'Moved');
   const folder = path.join(remote, 'Lease');
   const local = path.join(moved, 'Lease');
+  const other = { dealId: 'other', folder: path.join(remote, 'Permit'), local: path.join(moved, 'Permit') };
+  const intact = { untouched: { '/untouched': '/kept' }, anotherDamaged: ['as saved'] };
   const file = 'folders.json';
-  const saved = JSON.stringify({ deal: { [folder]: { unreadable: true }, '/untouched': '/kept' } }, null, 2);
+  const sibling = slot === 'folder' ? { '/sibling': '/kept' } : {};
+  const deal = slot === 'folder' ? { ...sibling, [folder]: { unreadable: true } } : ['unreadable'];
+  const saved = JSON.stringify({ ...intact, deal }, null, 2);
   files.write(file, saved);
   files.write('folder-rules.json', JSON.stringify([{ from: remote, to: moved }]));
   const placement = folderPlacement({
-    local: files, folders: async () => [folder], here: () => false, same: (_id, _folder, at) => at === local,
+    local: files,
+    folders: async (id) => [id === 'deal' ? folder : other.folder],
+    here: () => false,
+    same: (id, _folder, at) => at === (id === 'deal' ? local : other.local),
   });
 
-  if (kind === 'search') {
-    expect(await placement.findFolders(['deal'])).toMatchObject({ ok: true, value: { placed: 1 } });
-  } else if (kind === 'placement') {
-    expect(await placement.placeFolders([{ dealId: 'deal', folder, local }])).toEqual({ ok: true, value: 1 });
-  } else placement.saveMapping('deal', folder, kind === 'reset' ? folder : local);
+  if (action === 'search') {
+    expect(await placement.findFolders([other.dealId, 'deal'])).toMatchObject({ ok: true, value: { placed: 2 } });
+  } else if (action === 'placement') {
+    expect(await placement.placeFolders([other, { dealId: 'deal', folder, local }])).toEqual({ ok: true, value: 2 });
+  } else placement.saveMapping('deal', folder, action === 'reset' ? folder : local);
 
   const backups = files.list().filter((name) => name.startsWith(file + '.damaged-'));
   expect(backups.map((name) => files.read(name))).toEqual([saved]);
   expect(JSON.parse(files.read(file)!)).toEqual({
-    deal: kind === 'reset' ? { '/untouched': '/kept' } : { '/untouched': '/kept', [folder]: local },
+    ...intact,
+    ...(action === 'search' || action === 'placement' ? { other: { [other.folder]: other.local } } : {}),
+    deal: action === 'reset' ? sibling : { ...sibling, [folder]: local },
   });
 });

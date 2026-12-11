@@ -179,7 +179,9 @@ function keptCopyRefused(error: unknown, edit: KeptEdit, files: KeptEdit[]) {
 
 /**
  * Merge each kept edit against its archived base. Keep unmergeable and already merged copies in the filing list,
- * but leave transient failures for the next update.
+ * but leave transient failures for the next update. A missing base or different table cannot be merged.
+ * Columns refer to the original table's compact indexes. A file's `left` means some changes did not get into
+ * the log, `clashes` lists rows where the log's value stayed, and `steps` marks files contributing changes or asks.
  */
 export async function mergeRetainedLogEdits(
   conv: Converter, sheets: LogSheets, at: LogSource, bytes: Uint8Array, found: KeptEdit[],
@@ -202,6 +204,7 @@ export async function mergeRetainedLogEdits(
       if (!edit.base) continue;
       try {
         const baseFile = copyArchivedBase(edit.base, path.join(work, `base${index}${ext}`));
+        // The working name ends in .old. Copy with the workbook extension the reader expects.
         const keptFile = copyLogFile(path.join(at.folder, edit.name), path.join(work, `kept${index}${ext}`), edit.hash);
         await mergeKeptCopy(input, state, edit, baseFile, keptFile);
       } catch (error) {

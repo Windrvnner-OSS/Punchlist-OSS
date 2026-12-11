@@ -6,15 +6,16 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { readZip, partText } from './zipParts';
-import { isKind } from '../domain/errors';
+import { expected, isKind } from '../domain/errors';
 import {
   asideName, checkedLog, createLogCopy, logHash, moveLiveLog, publishMovedLog, recoverAfterArchiveFailure,
-  removeStagedLog, restoreWorkingLog, sha256, stageLog, workingId, workingPrefix,
+  readLiveLog, removeStagedLog, restoreWorkingLog, sha256, stageLog, workingId, workingPrefix,
   tidyArchivedAside, type CreatedCopy, type LogSave, type MovedLog,
 } from './qaLogPublication';
 import { noted, notedUnless } from '../ports/errorNotes';
-import { makeStagingFolder } from './temporaryFile.mjs';
-import { readLogSnapshot, settleLogCopyReceipt } from './qaLogReceipts';
+import { folderNow, RETAINED_EDIT_AGE } from './qaLogClock';
+import { whoHasOpen } from './qaLogOfficeLock';
+import { readLogSnapshot, restoreInterruptedPublication } from './qaLogReceipts';
 import { archiveIn, archiveNames, archiveOf } from './qaLogArchive';
 import {
   archiveRecord, keptWork, recordArchivedBaselines, recoveredWorkbookNames, rememberArchive, type KeptWorkingFile,
@@ -23,7 +24,8 @@ import {
 /** The longest name most shares take, in bytes. */
 const MAX_NAME = 255;
 
-export const RETAINED_EDIT_AGE = 60_000;
+export { RETAINED_EDIT_AGE } from './qaLogClock';
+export { whoHasOpen } from './qaLogOfficeLock';
 
 export { sha256 } from './qaLogPublication';
 export { archiveOf } from './qaLogArchive';
@@ -40,100 +42,51 @@ function fit(name: string, rest: string): string {
 }
 
 /**
- * Who has the log open, from the lock file their program leaves beside it: null when it is not open, '' when it is but the
- * name can't be read. Excel's "~$<file>" holds the name as it is set in Office: a length byte and the name, then at byte 54
- * the same length and the name in UTF-16, which is what is shown, and only when the two lengths agree (a damaged file shows
- * no name rather than a wrong one). LibreOffice's ".~lock.<file>#" is a line of commas, a comma in a field escaped with a
- * backslash ("Doe\, Jay"): the person's name first, then their user name. Only the start of either file is read.
- */
-export function whoHasOpen(folder: string, file: string): string | null {
-  const excel = path.join(folder, `~$${file}`), office = path.join(folder, `.~lock.${file}#`);
-  const read = (f: string) => {
-    let fd: number | undefined;
-    try { fd = fs.openSync(f, 'r'); const b = Buffer.alloc(1024); return b.subarray(0, fs.readSync(fd, b, 0, b.length, 0)); }
-    catch (e) {
-      if ((e as NodeJS.ErrnoException).code === 'ENOENT') return null;
-      noted(e, 'reading a lock file');
-      return Buffer.alloc(0); // a lock file we may not read still says it is open
-    }
-    finally { if (fd !== undefined) fs.closeSync(fd); }
-  };
-  const x = read(excel);
-  if (x) {
-    const n = x.length > 55 ? x.readUInt16LE(54) : 0;
-    return n > 0 && n <= 54 && x[0] === n && x.length >= 56 + 2 * n ? clean(x.subarray(56, 56 + 2 * n).toString('utf16le')) : '';
-  }
-  const o = read(office);
-  if (o) {
-    const f = (o.toString('utf8').split(/[;\n]/)[0] ?? '').split(/(?<!\\),/).map((v) => v.replace(/\\(.)/g, '$1'));
-    return clean(f[0] ?? '') || clean(f[1] ?? '');
-  }
-  return null;
-}
-/** a name read from a lock file, or '' when what was read is not one: it has a letter, and no control, direction-changing or broken characters */
-const clean = (s: string) => {
-  const t = s.replace(/\0/g, '').trim();
-  return t && /\p{L}/u.test(t) && !/[\x00-\x1F\x7F-\x9F\uFFFD\u200E\u200F\u202A-\u202E\u2066-\u2069]|[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/u.test(t) ? t.slice(0, 80) : '';
-};
-
-/**
  * A save cut off between moving the log aside and putting the new version in place (the app closed, the share dropped)
  * leaves the log under its aside name and nothing at its own. Put it back, the newest if there are several. One moved aside
  * in the last minute is left alone: another PC may be saving it this moment. A minute by the folder's own clock, which
  * stamps the file, not this PC's, which may differ from it by minutes. True when the log is back.
  */
 export function restoreAside(folder: string, file: string): boolean {
-  try {
-    return putBack(folder, file);
-  } catch (error) {
-    noted(error, 'putting a file back');
-    return false;
-  }
-}
-/**
- * Use the shared folder clock measured by an empty directory, not this PC's clock.
- */
-function folderNow(folder: string): number | null {
-  let probe: string | undefined;
-  try {
-    probe = makeStagingFolder(folder);
-    return fs.statSync(probe).ctimeMs;
-  } catch (error) {
-    noted(error, 'probing the folder clock');
-    return null;
-  } finally {
-    // rmdir never removes a file or a directory that contains a peer's workbook.
-    if (probe) {
-      try {
-        fs.rmdirSync(probe);
-      } catch (error) {
-        noted(error, 'removing an empty folder clock probe');
-      }
-    }
-  }
-}
-
-function putBack(folder: string, file: string): boolean {
   const at = path.join(folder, file);
   if (fs.existsSync(at)) return false;
+  const names = restoreFolderNames(folder);
+  if (!names) return false;
+  const restored = restoreInterruptedPublication(folder, file, names);
+  if (restored !== undefined) return restored;
   const prefix = workingPrefix(file);
-  const names = fs.readdirSync(folder);
   const copies = allArchiveCopies(folder, archiveNames(folder), path.extname(file));
-  const candidates = names.flatMap((name) => {
-    const work = keptWork(prefix, name);
-    if (work?.kind !== 'old') return [];
-    const source = path.join(folder, name);
-    const stat = fs.statSync(source);
-    if (!stat.isFile()) return [];
-    const hash = logHash(source);
-    return alreadyArchived(copies, name, source, work, stat.size, hash) ? [] : [{ source, time: stat.ctimeMs }];
-  });
+  const candidates = names.flatMap((name) => restoreCandidate(folder, prefix, copies, name));
   candidates.sort((a, b) => b.time - a.time);
   const newest = candidates[0];
   if (!newest) return false;
   const now = folderNow(folder);
   if (now === null || now - newest.time < RETAINED_EDIT_AGE) return false;
   return restoreWorkingLog(newest.source, at, true);
+}
+
+function restoreCandidate(folder: string, prefix: string, copies: ArchiveCopy[], name: string) {
+  const work = keptWork(prefix, name);
+  if (work?.kind !== 'old') return [];
+  const source = path.join(folder, name);
+  try {
+    const stat = fs.statSync(source);
+    if (!stat.isFile()) return [];
+    const hash = logHash(source);
+    return alreadyArchived(copies, name, source, work, stat.size, hash) ? [] : [{ source, time: stat.ctimeMs }];
+  } catch (error) {
+    expected(error, 'ENOENT');
+    return [];
+  }
+}
+
+function restoreFolderNames(folder: string): string[] | undefined {
+  try {
+    return fs.readdirSync(folder);
+  } catch (error) {
+    expected(error, 'ENOENT');
+    return undefined;
+  }
 }
 
 /**
@@ -421,6 +374,14 @@ function saveCheckedCopy(
   }
 }
 
+function checkedBase(checked: Buffer, was: string, base?: Uint8Array): Uint8Array {
+  return base && sha256(base) === was ? base : checked;
+}
+
+/**
+ * Archive the version the update was made from before publishing. If the log is open or the checked version
+ * changes, return 'later' so the next update starts from the peer's bytes instead of replacing them.
+ */
 export function saveLog(o: {
   folder: string; file: string; bytes: Uint8Array; was: string; at: Date; baseBytes?: Uint8Array;
 }): LogSave {
@@ -430,9 +391,9 @@ export function saveLog(o: {
   restoreAside(o.folder, o.file);
   const by = whoHasOpen(o.folder, o.file);
   if (by !== null) return { status: 'later', ...(by ? { by } : {}) };
-  const { bytes: checked, receipts: recovered } = readLogSnapshot(o.folder, o.file, () => checkedLog(at, o.was));
-  if (!checked) return { status: 'later' };
-  const base = o.baseBytes && sha256(o.baseBytes) === o.was ? o.baseBytes : checked;
+  const checked = readLogSnapshot(o.folder, o.file, () => readLiveLog(at));
+  if (!checked || sha256(checked) !== o.was) return { status: 'later' };
+  const base = checkedBase(checked, o.was, o.baseBytes);
   const id = workingId(o.file);
   const tmp = path.join(o.folder, `${id}.tmp`);
   const aside = asideName(tmp, id, o.was);
@@ -463,7 +424,6 @@ export function saveLog(o: {
       return saveCheckedCopy(o.folder, o.file, archiveName, ext, base, displaced, existingArchive);
     }, o.at);
     if (result.status === 'written') {
-      for (const receipt of recovered) settleLogCopyReceipt(receipt);
       recordArchivedBaselines(o.folder, o.file, o.was, result.archive, earlier);
     }
     return result;

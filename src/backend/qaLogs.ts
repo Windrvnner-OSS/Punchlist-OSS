@@ -10,7 +10,7 @@ import path from 'node:path';
 import type { Converter } from './convert';
 import type { QaLogFiles, SpreadsheetCodec } from '../ports';
 import type { Mapping } from '../domain/importExport';
-import { ok, fail, failedWith, invalid, type Result } from '../domain/result';
+import { ok, fail, failedAs, failedWith, invalid, type Result } from '../domain/result';
 import {
   CSV_SHEET, parseCsvPaced, writtenAsMeant, type Sheet, type SheetEdit, type SheetReadOptions,
 } from '../domain/sheets';
@@ -24,7 +24,7 @@ import { isRefusal, refusal } from './refusal';
 import { keptLogColumns, logLayoutChanged, resolveLogMapping } from '../domain/qaLogLayout';
 import { makeStagingFolder } from './temporaryFile.mjs';
 import { folderOverlapProblem } from './cleanupPaths';
-import { readLogSnapshot } from './qaLogReceipts';
+import { readLogSnapshot, withPublicationContext } from './qaLogReceipts';
 import {
   atLinkedTable, mergeRetainedLogEdits, removeLogWorkFolder, type KeptReadChoice, type LogSheets,
 } from './qaLogWork';
@@ -100,12 +100,14 @@ async function csvLogSheets(file: string, preserveLineBreaks: boolean): Promise<
 }
 
 /** A refusal comes from the log itself. Other edit failures may be transient. */
-async function prepareLogEdit(conv: Converter, base: string, sheet: string, steps: SheetEdit[]) {
+async function prepareLogEdit(
+  conv: Converter, base: string, req: Parameters<QaLogFiles['save']>[0],
+) {
   try {
-    return ok(await editLog(conv, base, sheet, steps));
+    return ok(await editLog(conv, base, req.sheet, req.steps));
   } catch (error) {
     const kind = isRefusal(error) ? 'rejected' as const : 'failed' as const;
-    return fail({ kind, message: `The log was not saved: ${(error as Error).message}` });
+    return failedAs(kind, 'The log was not saved', withPublicationContext(req.folder, req.file, error));
   }
 }
 
@@ -181,7 +183,11 @@ function logPlace(o: LogFileOptions, folder: string, file: string) {
     return fail(invalid('Only .xlsx, .xlsm, .xls, .ods and .csv logs can be updated'));
   }
   const at = path.join(folder, file);
-  restoreAside(folder, file);
+  try {
+    restoreAside(folder, file);
+  } catch (error) {
+    return failedWith('The Q&A log could not be restored', error);
+  }
   return fs.existsSync(at)
     ? ok(at)
     : fail({ kind: 'notFound' as const, message: `The Q&A log isn’t at ${at} any more` });
@@ -190,7 +196,7 @@ function logPlace(o: LogFileOptions, folder: string, file: string) {
 type LogSource = Parameters<QaLogFiles['read']>[0];
 
 function workbookBytes(at: LogSource, file: string): Uint8Array {
-  return readLogSnapshot(at.folder, at.file, () => fs.readFileSync(file)).bytes;
+  return readLogSnapshot(at.folder, at.file, () => fs.readFileSync(file));
 }
 
 function stampLog(o: LogFileOptions, at: LogSource) {
@@ -199,7 +205,7 @@ function stampLog(o: LogFileOptions, at: LogSource) {
   try {
     return ok(sha256(workbookBytes(at, file.value)));
   } catch (error) {
-    return failedWith('The log could not be read', error);
+    return failedWith('The log could not be read', withPublicationContext(at.folder, at.file, error));
   }
 }
 
@@ -225,11 +231,12 @@ async function readQaLog(o: LogFileOptions, conv: Converter, sheets: LogSheets, 
   try {
     bytes = workbookBytes(at, file.value);
   } catch (error) {
-    return failedWith('The Q&A log could not be read', error);
+    return failedWith('The Q&A log could not be read', withPublicationContext(at.folder, at.file, error));
   }
   const { sheet, headerRow, layout } = opts;
   const choice = { sheet, headerRow, preserveWhitespace: !!layout };
-  const result = await readLogTable(libreOfficeSheets(conv), bytes, at.file, choice);
+  const codec = libreOfficeSheets(conv, (error) => withPublicationContext(at.folder, at.file, error));
+  const result = await readLogTable(codec, bytes, at.file, choice);
   if (!result.ok) return result;
   const table = result.value;
   const resolved = mappingForRead(table, opts);
@@ -247,13 +254,13 @@ async function saveQaLog(
   try {
     const ext = path.extname(req.file);
     const base = path.join(work, `base${ext}`);
-    const { bytes: baseBytes } = readLogSnapshot(req.folder, req.file, () => {
+    const baseBytes = readLogSnapshot(req.folder, req.file, () => {
       fs.copyFileSync(file.value, base);
       return fs.readFileSync(base);
     });
     if (sha256(baseBytes) !== req.stamp) return ok({ status: 'later' as const });
 
-    const edited = await prepareLogEdit(conv, base, req.sheet, req.steps);
+    const edited = await prepareLogEdit(conv, base, req);
     if (!edited.ok) return edited;
     const bytes = edited.value;
     const out = path.join(work, `out${ext}`);
@@ -262,7 +269,7 @@ async function saveQaLog(
 
     return publishLogEdit(o, req, bytes, baseBytes);
   } catch (error) {
-    return failedWith('The log was not saved', error);
+    return failedWith('The log was not saved', withPublicationContext(req.folder, req.file, error));
   } finally {
     // A scratch folder held by another program is left in place and does not fail a save.
     removeLogWorkFolder(work);
