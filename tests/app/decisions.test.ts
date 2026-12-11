@@ -29,7 +29,7 @@ import { wordStartMatcher } from '../../src/domain/words';
 import { allHits } from '../../src/app/search';
 import { prepareImport, suggestMapping } from '../../src/domain/importExport';
 import { stripMarkers, splitCited } from '../../src/domain/cite';
-import { deal, make, opId } from './decisionsKit';
+import { deal, make, opId, responseCheckFailure } from './decisionsKit';
 
 const rowsFrom = (csv: string) => { const tb = readCsv(new TextEncoder().encode(csv)); if (!tb.ok) throw new Error('csv'); return prepareImport(tb.value.rows, suggestMapping(tb.value.columns)).rows; };
 
@@ -460,8 +460,7 @@ describe('more decisions', () => {
   });
 
   it('a response check that fails is shown to the person with its exact message', async () => {
-    const failed = { ok: false as const, error: { kind: 'failed' as const, message: 'the service said no' } };
-    const m = make(new MemoryLocal(), { responses: async () => failed });
+    const m = make(new MemoryLocal(), { responses: async () => responseCheckFailure });
     const a = await deal(m, 'Proseware', true);
     await vi.waitFor(() => expect(m.store.get().ui.toasts.map(({ text }) => text)).toContain('the service said no'));
     expect(a).toBeTruthy();

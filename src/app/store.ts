@@ -84,6 +84,7 @@ import { runCheck } from './actions/checkEverything';
 import { readChecklistRows } from './actions/checklistStanding';
 import { OpenGaps } from './actions/openGaps';
 import { reassess } from './findings';
+import { publishResponseCheckNotice } from './responseCheckNotices';
 import { indexCommittedFolders } from './indexing';
 import { noticeIntentsFor, type NoticeIntents } from './noticeIntents';
 import { withdrawRemovedUndo } from './undoNotice';
@@ -1750,17 +1751,8 @@ export class Store {
   }
   private refreshResponses(dealId: string) {
     const work = this.services.ai.responses?.(dealId);
-    if (work) this.track(work.then((result) => {
-      if (!result.ok) {
-        this.toast(failureText(result.error), 'warn', undefined, false, undefined, undefined, [dealId]);
-        return;
-      }
-      const { notices = [], withheld = {} } = result.value;
-      const reasons = [...new Set([...notices, ...Object.values(withheld)])];
-      if (reasons.length) {
-        this.toast(reasons.join(' '), 'warn', undefined, false, undefined, undefined, [dealId]);
-      }
-    }));
+    if (work) this.track(work.then((result) => publishResponseCheckNotice(result,
+      (text) => this.toast(text, 'warn', undefined, false, undefined, undefined, [dealId]))));
   }
 
   private async loadDealRecords(dealId: string, recordsOnly = false): Promise<void> {
