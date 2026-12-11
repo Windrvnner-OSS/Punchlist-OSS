@@ -6,6 +6,7 @@ import { bytePlacementPhase, stoppedShortLength } from './publishedBytes';
 import type { nodeFolder } from './nodeFolder';
 import { parsePublishedName, publishedName, readSealedSave, type SealedSave } from './sealedSave';
 import type { PendingSave, PendingSaves } from './pendingSaves';
+import { placementsFor } from './placementIndex';
 import { PublishedSaveView, type Evidence } from './publishedSaveView';
 import { SharedSaveEffects } from './sharedSaveEffects';
 import { classifyPlacement, combineErrors, failedAttemptState } from './sharedSavePlacement';
@@ -16,7 +17,7 @@ import {
 
 export { classifyPlacement } from './sharedSavePlacement';
 
-type PublishedFolder = Pick<ReturnType<typeof nodeFolder>,
+export type PublishedFolder = Pick<ReturnType<typeof nodeFolder>,
   'list' | 'publishExclusiveBytes' | 'readPublishedBytes' | 'removeDurable' |
   'retryWriterFlush' | 'releaseWriterFlush' | 'listingHint'>;
 
@@ -399,6 +400,8 @@ export class SharedFolderAdapter {
     if (names === null) return [];
     const discovered = this.history.discoverNew(kind, names, known, {
       blocked: this.blockedOnPoll,
+      index: placementsFor(this.folder),
+      selection: this.selection,
       read: (name) => this.folder.readPublishedBytes(name),
       evidence: this.evidence,
       onVerified: (sealed) => this.remember(sealed),
@@ -414,9 +417,10 @@ export class SharedFolderAdapter {
     const names = this.listNames();
     if (names === null) return this.view(true, recovery.drafts);
     const selection = this.selection;
-    const candidates = selection ? names.filter((name) => name.startsWith(`${selection.kind}.`)) : names;
-    const incomplete = this.history.scan(candidates, {
+    const incomplete = this.history.scan(names, {
       blocked: recovery.blocked,
+      index: placementsFor(this.folder),
+      selection,
       read: (name) => this.folder.readPublishedBytes(name),
       evidence: this.evidence,
       onVerified: (sealed) => this.remember(sealed),

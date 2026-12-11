@@ -4,6 +4,8 @@ import { expect, it, vi } from 'vitest';
 import { publishedName, readSealedSave, sealSave } from '../../src/backend/sealedSave';
 import { SharedFolderAdapter } from '../../src/backend/sharedFolderAdapter';
 import { documentJournal } from '../../src/backend/documentJournal';
+import { admittedPlacement } from '../../src/backend/placementIndex';
+import { nodeFolder } from '../../src/backend/nodeFolder';
 import { fixture, save } from './sharedFolderAdapterKit';
 import { flushedWritesTimeout, waitedTestTimeout } from '../deadlines';
 
@@ -189,3 +191,34 @@ it('compares a 2,000-document pass with journal replay on equivalent observation
     expect(measured.report('sealed document boundary').reads).toBe(2_000);
   },
 );
+
+it('admits only placement metadata for foreign saves on the observing handle', () => {
+  const { folder, pending, shared } = fixture();
+  const sealed = save();
+  const name = publishedName(sealed);
+  const selection = { kind: sealed.kind, scope: 'other' };
+  const adapter = new SharedFolderAdapter(folder, pending, undefined, undefined, selection);
+  fs.writeFileSync(path.join(shared, name), sealed.bytes);
+  expect(adapter.poll().records).toEqual([]);
+  expect(admittedPlacement(folder, name)).toEqual({
+    path: name, kind: sealed.kind, scope: sealed.scope, digest: sealed.sealedDigest,
+  });
+  expect(admittedPlacement(nodeFolder(shared, [], 'shared'), name)).toBeUndefined();
+  const journal = sealSave('journal', 'other', 'journal', [0], Buffer.from('entry'));
+  const journalName = publishedName(journal);
+  fs.writeFileSync(path.join(shared, journalName), journal.bytes);
+  new SharedFolderAdapter(folder, pending).poll();
+  expect(admittedPlacement(folder, journalName)).toBeDefined();
+  fs.unlinkSync(path.join(shared, journalName));
+  const list = vi.spyOn(folder, 'list').mockImplementationOnce(() => {
+    throw new Error('listing unavailable');
+  });
+  expect(adapter.poll()).toMatchObject({ incomplete: true });
+  expect(admittedPlacement(folder, name)).toBeDefined();
+  expect(admittedPlacement(folder, journalName)).toBeDefined();
+  list.mockRestore();
+  fs.unlinkSync(path.join(shared, name));
+  expect(adapter.poll()).toMatchObject({ incomplete: true });
+  expect(admittedPlacement(folder, name)).toBeUndefined();
+  expect(admittedPlacement(folder, journalName)).toBeUndefined();
+});

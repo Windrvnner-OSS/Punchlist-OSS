@@ -1,4 +1,5 @@
 import { chained } from '../domain/errors';
+import type { placementsFor } from './placementIndex';
 import { parsePublishedName, readSealedSave, type SealedSave } from './sealedSave';
 
 export type Evidence = { name: string; error: unknown; bytes?: Buffer };
@@ -6,6 +7,8 @@ export type Evidence = { name: string; error: unknown; bytes?: Buffer };
 type ParsedName = NonNullable<ReturnType<typeof parsePublishedName>>;
 type Scan = {
   blocked: ReadonlySet<string>;
+  index: ReturnType<typeof placementsFor>;
+  selection?: Pick<SealedSave, 'kind' | 'scope'>;
   read: (name: string) => Buffer | null;
   evidence: Map<string, Evidence>;
   onVerified: (sealed: SealedSave) => void;
@@ -47,26 +50,36 @@ export class PublishedSaveView {
 
   scan(names: string[], scan: Scan): boolean {
     const observed = new Set<string>();
+    const listed = new Set(names);
+    const disappeared = this.pathsDisappeared(listed);
+    scan.index.reconcile(listed);
     const due = this.pathsDueForVerification();
     let incomplete = scan.evidence.has('recovery');
+    const prefix = scan.selection && `${scan.selection.kind}.`;
     for (const name of names) {
+      if (prefix && !name.startsWith(prefix)) continue;
       const digest = this.observe(name, due, scan);
       if (digest === null) incomplete = true;
       else if (digest) observed.add(digest);
     }
-    return this.pathsDisappeared(new Set(names)) || incomplete || this.historyMissing(observed);
+    return disappeared || incomplete || this.historyMissing(observed);
   }
 
   private observe(name: string, due: Set<string>, scan: Scan): string | null | undefined {
     const known = this.verifiedPaths.get(name);
-    if (!scan.blocked.size && known && !due.has(name)) return known;
     const parsed = parsePublishedName(name);
     if (!parsed) return undefined;
     if (scan.blocked.has(physicalName(parsed))) {
       this.verifiedPaths.delete(name);
+      scan.index.forget(name, parsed.kind);
       return undefined;
     }
-    if (known && !due.has(name)) return known;
+    const entry = scan.index.get(name);
+    if (entry && !due.has(name) && !scan.evidence.has(name) &&
+        (known || (scan.selection && entry.scope !== scan.selection.scope))) {
+      this.verifiedPaths.set(name, entry.digest);
+      return entry.digest;
+    }
     return this.discover(name, parsed, scan) ? parsed.digest : null;
   }
 
@@ -100,6 +113,7 @@ export class PublishedSaveView {
     let bytes: Buffer | null = null;
     try {
       this.verifiedPaths.delete(name);
+      scan.index.forget(name, parsed.kind);
       bytes = scan.read(name);
       if (!bytes) throw new Error('Listed save is not readable yet');
       const sealed = readSealedSave(bytes);
@@ -107,6 +121,7 @@ export class PublishedSaveView {
         throw new Error('Published name does not match the sealed bytes');
       }
       scan.onVerified(sealed);
+      scan.index.admit(name, sealed);
       this.verifiedPaths.set(name, sealed.sealedDigest);
       scan.evidence.delete(name);
       return true;
