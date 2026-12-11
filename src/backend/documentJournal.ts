@@ -18,7 +18,13 @@ interface SightedPlace extends DocPlace {
   first: string;
 }
 
-type Sight = Map<string, { places: Map<string, SightedPlace>; left: boolean }>;
+interface DocumentSight {
+  places: Map<string, SightedPlace>;
+  left: boolean;
+  firstSeen: Map<string, string>;
+}
+
+type Sight = Map<string, DocumentSight>;
 /** For each folder and PC, when that PC last said anything about the folder. */
 type Reads = Map<string, Map<string, string>>;
 interface FolderRead {
@@ -141,11 +147,14 @@ function applyObservation(journal: Journal, line: DocLine) {
   const record: DocRecord = journal.docs.get(line.docId) ?? {
     docId: line.docId, hash: '', name: '', folder: '', rel: '', size: 0,
   };
-  const sight = journal.sight.get(line.docId) ?? { places: new Map<string, SightedPlace>(), left: false };
+  const sight: DocumentSight = journal.sight.get(line.docId)
+    ?? { places: new Map(), left: false, firstSeen: new Map() };
   journal.sight.set(line.docId, sight);
   const observed = line.rel !== undefined && line.folder !== undefined
     ? notePlace(sight.places, line, line.folder, line.rel)
     : undefined;
+  // Keep the first sighting in replay order even if a later PC observation has an earlier clock time.
+  if (observed && !sight.firstSeen.has(line.pc)) sight.firstSeen.set(line.pc, line.at);
   noteAbsence(sight, line);
   takeContent(record, line, observed);
   takeSightings(record, sight.places, observed);
