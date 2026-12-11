@@ -3730,9 +3730,12 @@ export function nodeAi(o: AiOptions) {
       const trail = trailOf.get(it.id)?.length ? { trail: trailOf.get(it.id)! } : {};
       // Preparation rewords rows without reading them, so no upload or oversized notices apply.
       const losses = more.rewordOnly ? undefined : sourceLosses();
-      const selected = more.standardSelection && losses
-        ? selectedChecklistIds(losses, dealId, it.id) : planned.get(it.id);
-      const notices = uploadNotices(losses, dealId, selected ?? new Set<string>());
+      // #417: Report losses from the full selection even when only the surviving files were planned for dispatch.
+      const selected = losses ? selectedChecklistIds(losses, dealId, it.id) : [];
+      const noticeIds = more.standardSelection
+        ? new Set(selected)
+        : new Set([...planned.get(it.id) ?? [], ...selected]);
+      const notices = uploadNotices(losses, dealId, noticeIds);
       if (losses) notices.push(
         ...oversizedNotices(losses, dealId, it.id, readFor.get(it.id), more.standardSelection));
       const extra = notices.filter((notice) => !more.why?.includes(notice));
