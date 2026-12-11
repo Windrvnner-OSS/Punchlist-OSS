@@ -46,15 +46,42 @@ const ListMark = z.object({
  */
 const sameMark = (a: { doc: string; n: string; text?: string }, b: { doc: string; n: string; text?: string }) => a.doc === b.doc && a.n === b.n && (a.text === undefined || b.text === undefined || wording(a.text) === wording(b.text));
 
+function pointIdAt(dealId: string, mark: ListPoint, repeat: number): string {
+  return derivedId('f', [dealId, mark.doc, mark.n, wording(mark.text), String(repeat)]);
+}
+
 /**
  * A new finding's id, made from the point it comes from: the deal, the list's file id, the point's number and its
  * words (as checklist wording is compared), and how many findings this point already made. Two PCs that import the same
  * list before either has the other's make the same records, so the deal holds each point once, not twice. The count
  * goes up past any id the deal already holds, live or deleted, or that this import has just made: a point a person
- * keeps as its own finding twice over, or brings in again after deleting its finding, is a new finding.
+ * keeps as its own finding twice over, or brings in again after deleting its finding, is a new finding. It returns
+ * the id and that count, which the finding keeps (madeBy).
  */
-function pointId(state: { findings: Record<string, unknown>; tombstones: Record<string, unknown> }, dealId: string, m: ListPoint, made: Map<string, unknown>): string {
-  for (let k = 0; ; k++) { const id = derivedId('f', [dealId, m.doc, m.n, wording(m.text), String(k)]); if (!state.findings[id] && !state.tombstones[id] && !made.has(id)) return id; }
+function pointId(
+  state: { findings: Record<string, unknown>; tombstones: Record<string, unknown> },
+  dealId: string,
+  mark: ListPoint,
+  made: Map<string, unknown>,
+) {
+  for (let repeat = 0; ; repeat++) {
+    const id = pointIdAt(dealId, mark, repeat);
+    if (!state.findings[id] && !state.tombstones[id] && !made.has(id)) return { id, repeat };
+  }
+}
+
+/** The finding a new point makes. It keeps the repeat count behind its id (#1608). */
+function madeFinding(
+  made: { id: string; repeat: number },
+  from: { dealId: string; mark: ListPoint; point: { title: string; workstream: string }; at: string;
+    ctx: { at: string; actor: string } },
+) {
+  const { dealId, mark, point, at, ctx } = from;
+  return Finding.parse({
+    id: made.id, dealId, rev: 0, createdAt: ctx.at, updatedAt: ctx.at, title: point.title,
+    workstream: point.workstream, raisedAt: at, body: [mark.text], origin: 'human', raisedBy: ctx.actor,
+    onLists: [{ ...mark, createdRepeat: made.repeat }], aiTitle: true, aiWorkstream: true,
+  });
 }
 
 export function noChangeMessage(waiting: number) {
@@ -101,11 +128,14 @@ export const ImportIssuesList = define({
         of.push(id); joined++; continue;
       }
       // a new finding. All are raised at the same moment, a millisecond apart, so that the list, newest first, keeps the list's order
-      const at = new Date(Date.parse(ctx.at) - k).toISOString(); const fid = pointId(state, d.id, mark, work);
-      const f = Finding.parse({ id: fid, dealId: d.id, rev: 0, createdAt: ctx.at, updatedAt: ctx.at, title: p.title, workstream: p.workstream, raisedAt: at, body: [mark.text], origin: 'human', raisedBy: ctx.actor, onLists: [mark], aiTitle: true, aiWorkstream: true });
-      const chk = checkFinding(f); if (!chk.ok) return chk;
-      work.set(fid, f); created.push(fid); of.push(fid);
-      audit.push({ kind: 'created', recordId: fid, dealId: d.id, text: f.title });
+      const at = new Date(Date.parse(ctx.at) - k).toISOString();
+      const finding = madeFinding(pointId(state, d.id, mark, work), { dealId: d.id, mark, point: p, at, ctx });
+      const checked = checkFinding(finding);
+      if (!checked.ok) return checked;
+      work.set(finding.id, finding);
+      created.push(finding.id);
+      of.push(finding.id);
+      audit.push({ kind: 'created', recordId: finding.id, dealId: d.id, text: finding.title });
     }
     const upserts: Upsert[] = []; const marked: { findingId: string; marks: { doc: string; list: string; n: string }[] }[] = [];
     for (const f of work.values()) {
@@ -310,10 +340,14 @@ export const RestoreIssuesList = define({
  */
 /** whether the finding's id is the one its first point gives: the list made it. Kept per record, as the ids are hashes */
 const madeOf = new WeakMap<Finding, boolean>();
-const madeBy = (f: Finding) => {
-  let own = madeOf.get(f); if (own !== undefined) return own;
-  const m = f.onLists![0]; own = false; for (let k = 0; !own && k < 10; k++) own = derivedId('f', [f.dealId, m.doc, m.n, wording(m.text), String(k)]) === f.id;
-  madeOf.set(f, own); return own;
+const madeBy = (finding: Finding) => {
+  const cached = madeOf.get(finding);
+  if (cached !== undefined) return cached;
+  const mark = finding.onLists![0];
+  const own = mark.createdRepeat !== undefined
+    && pointIdAt(finding.dealId, mark, mark.createdRepeat) === finding.id;
+  madeOf.set(finding, own);
+  return own;
 };
 const asMade = (f: Finding) => f.updatedAt === f.createdAt && f.aiTitle === true && f.aiWorkstream === true
   && f.status === 'open' && !f.reviewed && !f.updated && !f.ownWords && !f.note && !f.sources.length

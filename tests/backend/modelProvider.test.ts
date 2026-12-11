@@ -8,7 +8,10 @@ it('runs on Claude when a key is in the environment of a live run, every tier on
   expect(modelService({ env: {} }).service).toBeInstanceOf(StandInService);
   const blankKey = { PUNCHLIST_LIVE: '1', PUNCHLIST_AI_KEY: '  ' };
   expect(modelService({ env: blankKey }).service).toBeInstanceOf(StandInService);
-  const claude = modelService({ env: { PUNCHLIST_LIVE: '1', PUNCHLIST_AI_KEY: 'test-key-not-real' } });
+  const claude = modelService({
+    env: { PUNCHLIST_LIVE: '1', PUNCHLIST_AI_KEY: 'test-key-not-real' },
+    fetch: fakeApi().fetch,
+  });
   // only the Claude connector counts its use
   expect(claude.service).toHaveProperty('use');
   const models = await claude.service.models();
@@ -45,7 +48,7 @@ it('runs on the OpenAI-compatible server when the control file says so, signed i
 
 const TIERS = { fast: 'f-model', standard: 's-model', thorough: 't-model' };
 
-// the Haiku-only shortcut is for paid live checks; a signed-in run uses each tier's own model (#1739)
+// the fast-tier shortcut is for paid live checks; a signed-in run uses each tier's own model (#1739)
 it('liveModels sends every tier to the fast model unless live routing is asked for', () => {
   expect(liveModels({}, TIERS)).toEqual({ fast: 'f-model', standard: 'f-model', thorough: 'f-model' });
   expect(liveModels({ PUNCHLIST_LIVE_ROUTING: '1' }, TIERS)).toEqual(TIERS);
@@ -53,10 +56,11 @@ it('liveModels sends every tier to the fast model unless live routing is asked f
 
 it('a live env-key run lists one model, and a signed-in Claude run lists all three', async () => {
   const live = { PUNCHLIST_LIVE: '1', PUNCHLIST_AI_KEY: 'test-key-not-real' };
-  const light = (await modelService({ env: live }).service.models()).models;
+  const fetch = fakeApi().fetch;
+  const light = (await modelService({ env: live, fetch }).service.models()).models;
   expect(light).toHaveLength(1);
   const token = { get: async () => 'test-key-not-real', refused: () => {} };
-  const signedIn = (await modelService({ env: live, token, service: 'claude' }).service.models()).models;
+  const signedIn = (await modelService({ env: live, token, service: 'claude', fetch }).service.models()).models;
   expect(signedIn).toHaveLength(3);
 });
 

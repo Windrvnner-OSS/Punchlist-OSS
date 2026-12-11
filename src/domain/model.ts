@@ -13,8 +13,11 @@ import { partyIdPart } from './names';
 import { foldWhitespace } from './whitespace';
 import { formatYmd, isRealDate } from './dates';
 import { CitedBody, CitedValue, containsCitationPieces } from './citedValue';
+import { ListPoint } from './listPoint';
+import { ISO } from './timestampSchema';
 
-const ISO = z.string().min(20); // full ISO 8601 timestamp
+export { ListPoint } from './listPoint';
+
 const YMD = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine(isRealDate, 'not a calendar date');
 const YMDorBlank = z.union([z.literal(''), YMD]);
 
@@ -272,21 +275,6 @@ export type Question = z.infer<typeof Question>;
 
 export const FindingStatus = z.enum(['open', 'closed']);
 export type FindingStatus = z.infer<typeof FindingStatus>;
-
-/**
- * a point of an issues list a finding is on: the list (`doc`, the id of the file it came in, made from the file's bytes, so
- * every PC gives the same file the same id and a revised list saved under the same name another), the file's name
- * as shown (`list`), the point's number there as the list writes it, its words, and when the list was brought in (`at`,
- * bookkeeping between PCs: two PCs that import the same list mark a finding alike, whenever they did it)
- */
-export const ListPoint = z.object({
-  doc: z.string().min(1).describe('The id of the issues list\'s file'),
-  list: z.string().describe('The issues list\'s file name'),
-  n: z.string().describe('The point\'s number in the list, as the list writes it'),
-  text: z.string().describe('The point\'s words'),
-  at: ISO.optional().describe('When the list was brought in'),
-}).loose();
-export type ListPoint = z.infer<typeof ListPoint>;
 
 export const Finding = Record.extend({
   id: FindingId,

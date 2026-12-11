@@ -4,7 +4,7 @@
 import { FAST_QUESTION as question } from './connectorAgentKit';
 import { inspect } from 'node:util';
 import { describe, expect, it, vi } from 'vitest';
-import { claudeService } from '../../src/backend/claude';
+import { claudeTestService } from './claudeTestService';
 import { cloudClaudeService } from '../../src/backend/cloudClaude';
 import { northService } from '../../src/backend/north';
 import { openAiService } from '../../src/backend/openai';
@@ -29,7 +29,7 @@ const refusing = (async () => {
 }) as typeof fetch;
 
 const connectors = {
-  claude: () => claudeService({ key: 'k', fetch: refusing, maxRetries: 0 }),
+  claude: () => claudeTestService({ fetch: refusing }, { key: 'k' }),
   north: () => northService({
     address: 'https://north.example.com', token: tokenHolder({ waitMs: 0, token: 'good-token' }), models: MODELS,
     fetch: refusing, sleep: async () => {},
