@@ -1,8 +1,8 @@
 // @vitest-environment node
 import { expect, it, vi } from 'vitest';
-import { dispatchChecklistRows } from '../../src/backend/checklistDispatch';
+import { correctionHeldSourceIds, dispatchChecklistRows } from '../../src/backend/checklistDispatch';
 import {
-  excludedSources, recordUploadLoss,
+  excludedSources, recordSelectedChecklistIds, recordUploadLoss, unreadSelectedChecklistLosses,
 } from '../../src/backend/checklistLosses';
 import type { Seen } from '../../src/backend/ownReads';
 import { keyOf, prepareSources } from '../../src/backend/presentSources';
@@ -172,6 +172,36 @@ it.each([
   } finally {
     await check.ai.close();
   }
+});
+
+it('routes a held width-one correction after a prior verified unit', async () => {
+  const check = correctionWork('wide');
+  try {
+    await deal(check.repo);
+    val(await check.ai.checkAll({ dealId: 'd1' }));
+    expect(check.events).toEqual([
+      'ask terms Permit.pdf', 'ask terms Agreement.pdf', 'ask permit Permit.pdf',
+      'write permit ok', 'search terms', 'write terms unsettled',
+    ]);
+    expect(checkLines(check.shared).find(({ item }) => item === terms.id)).toMatchObject({
+      result: 'unsettled', docs: [license.docId], why: unreadable,
+    });
+  } finally {
+    await check.ai.close();
+  }
+});
+
+it('routes a confirmed correction loss only when selected, named, unread and not departed', async () => {
+  const { ledger } = await correction([owner]);
+  const { dealId, rec: { docId } } = amendment;
+  const ids = [docId];
+  const source = new Set(ids);
+  recordSelectedChecklistIds(ledger, dealId, owner.id, ids);
+  expect(correctionHeldSourceIds(ledger, dealId, owner.id)).toEqual(source);
+  expect(unreadSelectedChecklistLosses(ledger, dealId, owner.id, ids)).toEqual(source);
+  expect(unreadSelectedChecklistLosses(ledger, dealId, owner.id, [])).toEqual(new Set());
+  expect(unreadSelectedChecklistLosses(ledger, dealId, owner.id, ids, source)).toEqual(new Set());
+  expect(unreadSelectedChecklistLosses(ledger, dealId, owner.id, ids, undefined, source)).toEqual(new Set());
 });
 
 it.each(['unreadable', 'listed', 'prepared', 'outside-unit'] as const)(
