@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { chained, expected, isKind } from '../domain/errors';
+import { chained } from '../domain/errors';
 import type { FollowUpOutcome } from '../ports/conversations';
 import { noted } from '../ports/errorNotes';
 import { bytePlacementPhase, stoppedShortLength } from './publishedBytes';
@@ -7,6 +7,7 @@ import type { nodeFolder } from './nodeFolder';
 import { parsePublishedName, publishedName, readSealedSave, type SealedSave } from './sealedSave';
 import type { PendingSave, PendingSaves } from './pendingSaves';
 import { type BatchOwner, placementsFor, pollPlacements, showPollBlocks } from './placementIndex';
+import { probeSharedFolder } from './sharedFolderProbe';
 import { PublishedSaveView, type Evidence } from './publishedSaveView';
 import { SharedSaveEffects } from './sharedSaveEffects';
 import { classifyPlacement, combineErrors, failedAttemptState } from './sharedSavePlacement';
@@ -48,41 +49,8 @@ export class SharedFolderAdapter {
       (save) => this.hasEffectProof(save));
   }
 
-  /** Probe only this filesystem boundary. A sync client has not acknowledged peer delivery. */
   probe(): { scope: 'local' } {
-    const name = `sealed-probe-${randomUUID()}`;
-    const bytes = Buffer.from([0, 255, 128]);
-    let cleanup = false;
-    let failure: unknown;
-    try {
-      this.folder.publishExclusiveBytes(name, bytes);
-      cleanup = true;
-      this.proveExclusiveProbe(name);
-      const proof = this.inspect(name, bytes);
-      if (proof.kind !== 'exact') throw proof.error ?? new Error(`Probe readback differs: ${name}`);
-    } catch (error) {
-      cleanup ||= bytePlacementPhase(error) === 'after' && !isKind(error, 'EEXIST');
-      failure = chained(`Probing local folder placement at ${name}`, error);
-    }
-    if (cleanup) {
-      try {
-        this.folder.removeDurable(name);
-      } catch (error) {
-        throw combineErrors(`Removing local placement probe ${name}`, failure, error);
-      }
-    }
-    if (failure) throw failure;
-    return { scope: 'local' };
-  }
-
-  private proveExclusiveProbe(name: string): void {
-    try {
-      this.folder.publishExclusiveBytes(name, Buffer.from([0]));
-    } catch (error) {
-      expected(error, 'EEXIST');
-      return;
-    }
-    throw new Error(`Probe replaced an existing entry: ${name}`);
+    return probeSharedFolder(this.folder);
   }
 
   save(sealed: SealedSave): Outcome {
