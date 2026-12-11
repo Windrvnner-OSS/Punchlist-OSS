@@ -48,6 +48,7 @@ export function countFolderReads(root: string) {
   const descriptors = new Map<number, string>();
   const reads: string[] = [];
   const flushes: string[] = [];
+  const parentFlushes: string[] = [];
   const { openSync, closeSync, readFileSync, fsyncSync } = fs;
   const open = vi.spyOn(fs, 'openSync').mockImplementation((file, flags, mode) => {
     const fd = openSync(file, flags, mode);
@@ -65,11 +66,18 @@ export function countFolderReads(root: string) {
   });
   const flush = vi.spyOn(fs, 'fsyncSync').mockImplementation((fd) => {
     const name = descriptors.get(fd);
-    if (name === root) flushes.push('');
-    else if (name && path.dirname(name) === root) flushes.push(path.basename(name));
+    if (name === root) {
+      flushes.push('');
+      // The durable reader keeps the verified file open until its parent flush completes.
+      for (const file of descriptors.values()) {
+        if (path.dirname(file) === root) parentFlushes.push(path.basename(file));
+      }
+    } else if (name && path.dirname(name) === root) {
+      flushes.push(path.basename(name));
+    }
     fsyncSync(fd);
   });
-  return { reads, flushes, stop: () => {
+  return { reads, flushes, parentFlushes, stop: () => {
     for (const spy of [open, close, read, flush]) spy.mockRestore();
   } };
 }
