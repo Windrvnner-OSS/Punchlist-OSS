@@ -3,6 +3,7 @@
 // archive copy it was made from. The app's Store on the real log files code, a CSV log of 2,000 questions in a temporary
 // folder; the other people's saves and the archive's refusal are stand-ins.
 import { diligenceQuestions } from '../backend/dealList';
+import { processTimeout } from '../deadlines';
 import { processDeadlines } from '../setup/processDeadlines';
 import { expectOk } from '../expectOk';
 import { describe, it, expect, vi, afterEach } from 'vitest';
@@ -26,7 +27,8 @@ import { asideFixtureName } from '../backend/qaLogWorkingFiles';
 import { fail } from '../../src/domain/result';
 
 // Real-disk or process tests: a loaded CI shard can pass vitest's 5 s default (docs/development.md).
-vi.setConfig(processDeadlines('testTimeout', 'hookTimeout'));
+vi.setConfig(processDeadlines('testTimeout'));
+export const keepDefaultDeadlines = true;
 
 let t = 0; const clock = { now: () => new Date(Date.UTC(2026, 10, 17, 10, 0, 0, t++)).toISOString() };
 let seq = 0; const ids = { next: (p: string) => `${p}_01HZZZZZZZZZZZZZZZZ${String(seq++).padStart(7, '0')}` };
@@ -108,7 +110,7 @@ async function raced(folder: string, store: Store, dealId: string, sroe: (s: str
   expect(kept(folder)).toHaveLength(1);
 }
 
-describe('an edit kept aside in the log\'s folder', () => {
+describe('an edit kept aside in the log\'s folder', { timeout: processTimeout }, () => {
   afterEach(() => vi.restoreAllMocks());
 
   it('comes back at the next update: their cells and rows go in, a cell both changed keeps the log\'s and is reported, and their version goes to the archive', async () => {
@@ -424,4 +426,4 @@ it('reports a clash on an unmatched log row without assigning it a question numb
     store.closing();
     fs.rmSync(folder, { recursive: true, force: true });
   }
-}, 120_000);
+});
