@@ -8,7 +8,8 @@ import { composeBackend, type Backend } from '../../src/backend/compose';
 import { StandInService } from '../../src/backend/service';
 import { Store } from '../../src/app/store';
 import { hostServices } from '../../src/host/runtime';
-import { convKey, submitConversation } from '../../src/app/conversations';
+import { queueConversation } from '../../src/app/conversationIntake';
+import { convKey } from '../../src/app/conversations';
 import { ListDeals } from '../../src/app/actions/readDeals';
 import { MemoryLocal } from '../adapters/local';
 import { CreateDeal, DeleteDeal } from '../../src/app/commands/deals';
@@ -143,7 +144,9 @@ it('refuses chat intake when the conversation save could not reach the backend',
     await store.boot();
     await store.conversationsRestored();
     down = true;
-    const submitted = await submitConversation(store, { scope: { kind: 'all' }, text: 'Where is the agreement?' });
+    const submitted = await queueConversation(
+      store, { scope: { kind: 'all' }, text: 'Where is the agreement?' }, false,
+    );
     expect(submitted.ok).toBe(false);
     expect(store.get().threads.all).toBeUndefined();
     expect(answer).not.toHaveBeenCalled();
