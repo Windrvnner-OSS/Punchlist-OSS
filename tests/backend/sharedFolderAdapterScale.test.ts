@@ -222,3 +222,57 @@ it('admits only placement metadata for foreign saves on the observing handle', (
   expect(admittedPlacement(folder, name)).toBeUndefined();
   expect(admittedPlacement(folder, journalName)).toBeUndefined();
 });
+
+it('shares the oldest-first rotation across sibling views', () => {
+  const { folder, pending, shared } = fixture();
+  for (let index = 0; index < 64; index++) {
+    const sealed = sealSave('check', `deal-${index % 8}`, `save-${index}`, [index], Buffer.from('source'));
+    fs.writeFileSync(path.join(shared, publishedName(sealed)), sealed.bytes);
+  }
+  const adapters = ['deal-0', 'deal-1'].map((scope) =>
+    new SharedFolderAdapter(folder, pending, undefined, undefined, { kind: 'check', scope }));
+  for (const adapter of adapters) expect(adapter.poll().records).toHaveLength(8);
+  const reads = vi.spyOn(folder, 'readPublishedBytes');
+  const checked = new Set<string>();
+  expect(adapters[0].discoverPublished('check', () => false)).toEqual([]);
+  expect(reads).not.toHaveBeenCalled();
+  for (let scan = 0; scan < 16; scan++) {
+    expect(adapters[scan % 2].poll().incomplete).toBe(false);
+    expect(reads.mock.calls).toHaveLength(4);
+    for (const [name] of reads.mock.calls) checked.add(name);
+    reads.mockClear();
+  }
+  expect(checked.size).toBe(64);
+});
+
+it('does not advance rotation when discovery reads a newly opened owner', () => {
+  const { folder, pending, shared } = fixture();
+  const first = save();
+  const second = sealSave('check', 'other', 'save-1', [1], Buffer.from('foreign'));
+  const firstName = publishedName(first);
+  fs.writeFileSync(path.join(shared, firstName), first.bytes);
+  fs.writeFileSync(path.join(shared, publishedName(second)), second.bytes);
+  const open = (scope: string) =>
+    new SharedFolderAdapter(folder, pending, undefined, undefined, { kind: 'check', scope });
+  const observer = open('unopened');
+  observer.poll();
+  expect(open(first.scope).discoverPublished('check', () => false)).toEqual([first]);
+  const reads = vi.spyOn(folder, 'readPublishedBytes');
+  observer.poll();
+  expect(reads).toHaveBeenCalledExactlyOnceWith(firstName);
+});
+
+it('clears a repaired discovery fault without re-emitting accepted history', () => {
+  const { folder, pending, shared } = fixture();
+  const sealed = save();
+  const name = publishedName(sealed);
+  const file = path.join(shared, name);
+  fs.writeFileSync(file, sealed.bytes);
+  const adapter = new SharedFolderAdapter(folder, pending, undefined, undefined, { kind: 'check', scope: 'deal' });
+  expect(adapter.poll().records).toEqual([sealed]);
+  fs.writeFileSync(file, Buffer.from('partial'));
+  expect(adapter.poll().evidence).toContainEqual(expect.objectContaining({ name }));
+  fs.writeFileSync(file, sealed.bytes);
+  expect(adapter.discoverPublished('check', () => false)).toEqual([]);
+  expect(adapter.readEvidence()).toEqual([]);
+});

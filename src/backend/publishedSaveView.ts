@@ -39,13 +39,30 @@ export class PublishedSaveView {
       scan.onVerified(sealed);
       discovered.push(sealed);
     } };
+    scan.index.reconcile(new Set(names));
     for (const name of names) {
-      if (this.verifiedPaths.has(name) || !name.startsWith(`${kind}.`)) continue;
-      const parsed = parsePublishedName(name);
-      if (!parsed || known(parsed.digest) || this.records.has(parsed.digest)) continue;
-      if (!scan.blocked.has(physicalName(parsed))) this.discover(name, parsed, collect);
+      if (name.startsWith(`${kind}.`)) this.discoverCandidate(name, known, scan, collect);
     }
     return discovered;
+  }
+
+  private discoverCandidate(name: string, known: (digest: string) => boolean, scan: Scan, collect: Scan) {
+    const parsed = parsePublishedName(name);
+    if (!parsed) return;
+    if (scan.blocked.has(physicalName(parsed))) {
+      this.verifiedPaths.delete(name);
+      scan.index.forget(name, parsed.kind);
+      return;
+    }
+    const entry = scan.index.get(name);
+    const alreadyKnown = (entry && this.verifiedPaths.has(name)) || known(parsed.digest) ||
+      this.records.has(parsed.digest);
+    if (alreadyKnown && !scan.evidence.has(name)) return;
+    if (entry && scan.selection && entry.scope !== scan.selection.scope && !scan.evidence.has(name)) {
+      this.verifiedPaths.set(name, entry.digest);
+      return;
+    }
+    this.discover(name, parsed, alreadyKnown ? scan : collect);
   }
 
   scan(names: string[], scan: Scan): boolean {
@@ -53,7 +70,7 @@ export class PublishedSaveView {
     const listed = new Set(names);
     const disappeared = this.pathsDisappeared(listed);
     scan.index.reconcile(listed);
-    const due = this.pathsDueForVerification();
+    const due = scan.index.due(scan.selection?.kind);
     let incomplete = scan.evidence.has('recovery');
     const prefix = scan.selection && `${scan.selection.kind}.`;
     for (const name of names) {
@@ -80,7 +97,7 @@ export class PublishedSaveView {
       this.verifiedPaths.set(name, entry.digest);
       return entry.digest;
     }
-    return this.discover(name, parsed, scan) ? parsed.digest : null;
+    return this.discover(name, parsed, scan, due.has(name)) ? parsed.digest : null;
   }
 
   private pathsDisappeared(seen: Set<string>): boolean {
@@ -98,22 +115,10 @@ export class PublishedSaveView {
     return false;
   }
 
-  /** A listed name schedules verification, but never substitutes for proof. Rotate the oldest paths fairly. */
-  private pathsDueForVerification(): Set<string> {
-    const due = new Set<string>();
-    const count = Math.ceil(this.verifiedPaths.size / 16);
-    for (const name of this.verifiedPaths.keys()) {
-      if (due.size >= count) break;
-      due.add(name);
-    }
-    return due;
-  }
-
-  private discover(name: string, parsed: ParsedName, scan: Scan): boolean {
+  private discover(name: string, parsed: ParsedName, scan: Scan, rotate = false): boolean {
     let bytes: Buffer | null = null;
     try {
       this.verifiedPaths.delete(name);
-      scan.index.forget(name, parsed.kind);
       bytes = scan.read(name);
       if (!bytes) throw new Error('Listed save is not readable yet');
       const sealed = readSealedSave(bytes);
@@ -121,11 +126,12 @@ export class PublishedSaveView {
         throw new Error('Published name does not match the sealed bytes');
       }
       scan.onVerified(sealed);
-      scan.index.admit(name, sealed);
+      scan.index.admit(name, sealed, rotate);
       this.verifiedPaths.set(name, sealed.sealedDigest);
       scan.evidence.delete(name);
       return true;
     } catch (error) {
+      scan.index.forget(name, parsed.kind);
       const cause = chained(`Reading published save ${name}`, error);
       scan.evidence.set(name, { name, bytes: bytes ?? undefined, error: cause });
       return bytes !== null;

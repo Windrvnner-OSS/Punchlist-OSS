@@ -15,14 +15,29 @@ class PlacementIndex {
     return undefined;
   }
 
-  admit(path: string, { kind, scope, sealedDigest }: SealedSave) {
+  admit(path: string, { kind, scope, sealedDigest }: SealedSave, rotate: boolean) {
     const entries = this.kinds.get(kind) ?? new Map<string, Placement>();
     this.kinds.set(kind, entries);
+    if (rotate) entries.delete(path);
     entries.set(path, Object.freeze({ path, kind, scope, digest: sealedDigest }));
   }
 
   forget(path: string, kind: Kind) {
     this.kinds.get(kind)?.delete(path);
+  }
+
+  /** A listed name schedules verification, but never substitutes for proof. */
+  due(kind?: Kind): Set<string> {
+    const due = new Set<string>();
+    for (const [entryKind, entries] of this.kinds) {
+      if (kind && entryKind !== kind) continue;
+      let count = Math.ceil(entries.size / 16);
+      for (const path of entries.keys()) {
+        if (count-- === 0) break;
+        due.add(path);
+      }
+    }
+    return due;
   }
 
   reconcile(names: ReadonlySet<string>) {
