@@ -158,3 +158,15 @@ test('a seen-mark edit refuses an unreadable target and leaves the saved file un
   expect(JSON.stringify(result)).toContain('The stored mark for question is unreadable');
   expect(files.read('preferences.json')).toBe(original);
 });
+
+test('an exclusive host sets aside a malformed heartbeat before stamping its own', () => {
+  const files = memFolder();
+  const original = '{ "alive": {"window": {"at": "2026-12-01"}} }';
+  files.write('heartbeat.json', original);
+  const preferences = hostPreferences(files, vi.fn(), true);
+  const heartbeat = { active: '2026-12-01T00:00:01.000Z' };
+  expect(preferences.write('alive', heartbeat)).toMatchObject({ ok: true });
+  const copies = files.list().filter((name) => name.startsWith('heartbeat.json.damaged-'));
+  expect(copies.map((name) => files.read(name))).toEqual([original]);
+  expect(JSON.parse(files.read('heartbeat.json')!)).toEqual({ alive: heartbeat });
+});

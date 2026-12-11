@@ -194,3 +194,25 @@ it('does not read a directory as a candidate for restoring a missing workbook', 
   expect(read.mock.calls.some(([name]) => name === directory)).toBe(false);
   expect(fs.statSync(directory).isDirectory()).toBe(true);
 });
+
+it('keeps the staged workbook independent if cleanup is refused after hard-link publication', () => {
+  vi.mocked(fs.linkSync).mockRestore();
+  const remove = fs.rmSync;
+  let retained: string | undefined;
+  const fault = vi.spyOn(fs, 'rmSync').mockImplementation((target, options) => {
+    const name = String(target);
+    if (name.endsWith('.tmp') && path.basename(path.dirname(name)).startsWith('~punchlist-retained-stage-')) {
+      retained = name;
+      throw new Error('The share refused to remove the staged workbook');
+    }
+    remove(target, options);
+  });
+  try {
+    expect(save()).toMatchObject({ status: 'written' });
+  } finally {
+    fault.mockRestore();
+  }
+  expect(retained).toBeDefined();
+  fs.writeFileSync(live, 'peer edited the workbook');
+  expect(fs.readFileSync(retained!)).toEqual(proposed);
+});

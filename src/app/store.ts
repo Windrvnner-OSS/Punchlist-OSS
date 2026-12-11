@@ -86,6 +86,7 @@ import { OpenGaps } from './actions/openGaps';
 import { reassess } from './findings';
 import { indexCommittedFolders } from './indexing';
 import { noticeIntentsFor, type NoticeIntents } from './noticeIntents';
+import { dismissKeptNotice, keepLocalNotice, readKeptNotices, type KeptNotice } from './keptNotices';
 import { withdrawRemovedUndo } from './undoNotice';
 import { endedError } from './draftEnded';
 import { unsavedDraftWhy } from './commands/drafts';
@@ -165,16 +166,8 @@ const namedDeals = (plan: Plan): string[] | undefined => {
 /** held replies said in one notice: those held within this long of the first */
 const HELD_GATHER = 300;
 
-/** the notices kept on this PC until they are closed (Store.toast, 'kept') */
-const KEPT_NOTICES = 'kept-notices';
 type ToastLinger = boolean | 'stays' | 'kept';
 type ToastGlyph = NonNullable<State['ui']['toasts'][number]['glyph']>;
-type KeptNotice = { text: string; glyph: ToastGlyph };
-
-const isKeptNotice = (x: unknown): x is KeptNotice => {
-  const notice = x as Partial<KeptNotice> | null;
-  return typeof notice?.text === 'string' && (notice.glyph === 'done' || notice.glyph === 'warn');
-};
 
 export class Store {
   private state: State;
@@ -363,8 +356,7 @@ export class Store {
   dismissToast(id: number): Result<void> {
     const t = this.state.ui.toasts.find((x) => x.id === id);
     if (t?.kept) {
-      const saved = editLocal(this.services.local, KEPT_NOTICES, (stored) =>
-        this.keptNotices(stored).filter((notice) => notice.text !== t.text));
+      const saved = dismissKeptNotice(this.services.local, t.text);
       if (!saved.ok) return saved;
     }
     this.hideToast(id);
@@ -377,15 +369,10 @@ export class Store {
     this.ui((ui) => ({ toasts: ui.toasts.filter((t) => t.id !== id) }));
     this.noticeIntents.prune(this.state.ui.toasts);
   }
-  private keptNotices(stored = this.services.local.read(KEPT_NOTICES)): KeptNotice[] {
-    return Array.isArray(stored) ? stored.filter(isKeptNotice) : [];
-  }
   // #1739: Register durable notices separately from transient notices.
   keepNotice(notice: KeptNotice) {
-    editLocal(this.services.local, KEPT_NOTICES, (stored) => {
-      const kept = this.keptNotices(stored);
-      return kept.some((x) => x.text === notice.text) ? kept : [...kept, notice];
-    });
+    const saved = keepLocalNotice(this.services.local, notice);
+    if (!saved.ok) noted(resultError(saved.error), 'saving a kept notice');
     this.toast(notice.text, notice.glyph, undefined, 'kept');
   }
   /** The pointer or keyboard focus is on the toasts: stop the clock so an Undo cannot vanish while someone is reaching for it. */
@@ -1639,7 +1626,7 @@ export class Store {
   retryBoot(): Promise<void> { return this.startup.retryBoot(); }
 
   private finishBootJournal(recovered: State['ops'], held: string[]) {
-    for (const { text, glyph } of this.keptNotices()) this.toast(text, glyph, undefined, 'kept');
+    for (const { text, glyph } of readKeptNotices(this.services.local)) this.toast(text, glyph, undefined, 'kept');
     for (const id of held) this.recheck(id);
     this.resumeReplies(Object.values(recovered));
     this.conversationThreads.resumeFollowUps();

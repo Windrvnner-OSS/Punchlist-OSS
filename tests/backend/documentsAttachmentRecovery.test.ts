@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { expect, it, vi } from 'vitest';
+import { isRetainedStagingFolder } from '../../src/backend/temporaryFile.mjs';
 import { idOf, pc, pdf, tmp } from './docsKit';
 
 it('keeps a complete attachment when a partial copy cannot be moved and retries the same bytes', async () => {
@@ -17,7 +18,10 @@ it('keeps a complete attachment when a partial copy cannot be moved and retries 
   const busy = (message: string) => Object.assign(new Error(message), { code: 'EBUSY' });
   const linkFault = vi.spyOn(fs, 'linkSync').mockImplementation((from, to) => {
     if (to !== target) return link(from, to);
-    staged = String(from);
+    const parent = path.dirname(target);
+    const retained = fs.readdirSync(parent).find(isRetainedStagingFolder);
+    if (!retained) throw new Error('The full attachment was not staged');
+    staged = path.join(parent, retained, path.basename(target));
     throw Object.assign(new Error('The share does not support hard links'), { code: 'EOPNOTSUPP' });
   });
   const openFault = vi.spyOn(fs, 'openSync').mockImplementation((at, flags, mode) => {
@@ -66,7 +70,10 @@ it('keeps the staged attachment when a peer takes the destination during a linkl
   let targetHandle: number | undefined;
   const linkFault = vi.spyOn(fs, 'linkSync').mockImplementation((from, to) => {
     if (to !== target) return link(from, to);
-    staged = String(from);
+    const parent = path.dirname(target);
+    const retained = fs.readdirSync(parent).find(isRetainedStagingFolder);
+    if (!retained) throw new Error('The full attachment was not staged');
+    staged = path.join(parent, retained, path.basename(target));
     throw Object.assign(new Error('The share does not support hard links'), { code: 'EOPNOTSUPP' });
   });
   const openFault = vi.spyOn(fs, 'openSync').mockImplementation((at, flags, mode) => {
@@ -92,4 +99,29 @@ it('keeps the staged attachment when a peer takes the destination during a linkl
     openFault.mockRestore();
     linkFault.mockRestore();
   }
+});
+
+it('keeps the staged attachment independent if the share refuses cleanup after publication', async () => {
+  const root = tmp();
+  const office = pc(root, 'office');
+  const file = { name: 'Consent.pdf', bytes: pdf('consent') };
+  const target = path.join(root, 'shared', 'attachments', 'd1', 'office', `${idOf(file.bytes)}.pdf`);
+  const remove = fs.rmSync;
+  let retained: string | undefined;
+  const fault = vi.spyOn(fs, 'rmSync').mockImplementation((at, options) => {
+    const name = String(at);
+    if (path.dirname(name) === path.dirname(target) && path.basename(name).startsWith('~punchlist-retained-stage-')) {
+      retained = path.join(name, path.basename(target));
+      throw new Error('The share refused attachment staging cleanup');
+    }
+    remove(at, options);
+  });
+  try {
+    await office.docs.attach('d1', file);
+  } finally {
+    fault.mockRestore();
+  }
+  expect(retained).toBeDefined();
+  fs.writeFileSync(target, 'peer edited the attachment');
+  expect(fs.readFileSync(retained!)).toEqual(Buffer.from(file.bytes));
 });

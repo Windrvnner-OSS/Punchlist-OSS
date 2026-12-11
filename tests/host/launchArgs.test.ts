@@ -294,7 +294,7 @@ test('a saved folder whose path cannot be inspected refuses launch with its caus
   mkdirSync(folder);
   saveSharedFolder(localPath, folder);
 
-  const denied = Object.assign(new Error('EACCES: shared folder inspection denied'), { code: 'EACCES' });
+  const denied = Object.assign(new Error('EACCES: Punchlist folder inspection denied'), { code: 'EACCES' });
   const realpath = realpathSync.native;
   vi.spyOn(realpathSync, 'native').mockImplementation((file, options) => {
     if (file === folder) throw denied;

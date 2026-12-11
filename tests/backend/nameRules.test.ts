@@ -1,5 +1,6 @@
 // @vitest-environment node
 // No rule reads words in a file or folder name to decide what a document is: names are compared as written.
+import { fieldReads } from '../adapters/fieldReads';
 import { describe, it, expect } from 'vitest';
 import { cleanDrafts, againstOf, type BlacklineDoc } from '../../src/backend/blacklines';
 import { families } from '../../src/backend/families';
@@ -43,10 +44,11 @@ describe('no rule reads words in a file or folder name', () => {
     for (let i = 0; i < 150; i++) {
       docs.push(doc(`b${i}`, `Precedents/${kinds[i % 5]} Notice ${i} Redline to ${kinds[i % 5]} Notice ${i}.pdf`));
     }
-    const started = Date.now();
+    const namesRead = fieldReads(docs, 'name');
     const pairs = cleanDrafts(docs);
     const against = againstOf(docs, pairs);
-    expect(Date.now() - started).toBeLessThan(1000);
+    // Main reads 13,200 name fields. Detect rescans without timing string operations.
+    expect(namesRead()).toBeLessThanOrEqual(13_200);
     expect(pairs.size).toBe(150);
     expect([...against.values()].every((a) => a === 'own')).toBe(true);
   });

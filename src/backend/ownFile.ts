@@ -28,7 +28,8 @@ export function* terminatedLines(text: string, from = 0): Iterable<string> {
  *. This file is in the browser build too, so the hash comes from the caller.
  */
 export function wholeLines(text: string, from = 0, once?: Set<string>, key: (line: string) => string = (l) => l): string[] {
-  const lines = [...terminatedLines(text, from)].filter(Boolean);
+  // Record reconciliation needs an array. Split directly instead of advancing a generator for every line.
+  const lines = text.slice(from, text.lastIndexOf('\n') + 1).split('\n').filter(Boolean);
   return once ? lines.filter((l) => { const k = key(l); if (once.has(k)) return false; once.add(k); return true; }) : lines;
 }
 

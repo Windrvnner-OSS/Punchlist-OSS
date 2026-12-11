@@ -214,6 +214,11 @@ export function readLocalDataBytes(folder: LocalDataFolder, name: string): Buffe
   throw Object.assign(new Error(message), { code: 'LOCAL_DATA_RECOVERY_PENDING' });
 }
 
+/** Refuse malformed bytes rather than rewriting them as U+FFFD on the next save. */
+export function decodeSavedText(bytes: Buffer): string {
+  return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
+}
+
 export function readLocalDataFile<T>(
   folder: LocalDataFolder, name: string, decode: (text: string | null, bytes: Buffer | null) => T,
   warn: (message: string) => void,
@@ -221,7 +226,7 @@ export function readLocalDataFile<T>(
   for (;;) {
     const bytes = readLocalDataBytes(folder, name);
     try {
-      return decode(bytes?.toString('utf8') ?? null, bytes);
+      return decode(bytes === null ? null : decodeSavedText(bytes), bytes);
     } catch (error) {
       if (bytes === null) throw error;
       if (!readSavedFile(folder, name)?.equals(bytes)) continue;

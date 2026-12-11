@@ -1,7 +1,7 @@
 // @vitest-environment node
 // Looking at an indexed deal's folders again: a listing compared with the last run's, at deal scale, and what a
 // folder that cannot be reached does (nothing).
-import { describe, it, expect, afterAll } from 'vitest';
+import { describe, it, expect, afterAll, vi } from 'vitest';
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
 import { nodeDocuments, walk } from '../../src/backend/documents';
 import { nodeFolder } from '../../src/backend/nodeFolder';
@@ -178,11 +178,26 @@ describe('looking at an indexed deal’s folders again', () => {
     expect(names(x.docs)).toHaveLength(3000); expect(x.indexed).toEqual(['d1']);
 
     const lines = () => x.shared.read('docs-A-d1.jsonl')?.length ?? 0; const before = lines();
-    let spy = opened(vdr); const t0 = Date.now();
-    try { expect(val(await x.docs.freshen!('d1'))).toBe('same'); } finally { spy.restore(); }
-    const ms = Date.now() - t0;
-    expect(spy.n.count).toBe(0); expect(lines()).toBe(before); expect(x.indexed).toEqual(['d1']);
-    expect(ms).toBeLessThan(5000);                                                  // a listing of names, sizes and dates only
+    let spy = opened(vdr);
+    const metadata = [
+      vi.spyOn(fs.promises, 'readdir'),
+      vi.spyOn(fs.promises, 'stat'),
+      vi.spyOn(fs, 'readdirSync'),
+      vi.spyOn(fs, 'statSync'),
+      vi.spyOn(fs, 'lstatSync'),
+    ];
+    try {
+      expect(val(await x.docs.freshen!('d1'))).toBe('same');
+      const calls = metadata.map((method) =>
+        method.mock.calls.filter(([file]) => typeof file === 'string' && file.startsWith(vdr)).length);
+      expect(calls).toEqual([31, 3_000, 0, 1, 0]);
+    } finally {
+      spy.restore();
+      for (const method of metadata) method.mockRestore();
+    }
+    expect(spy.n.count).toBe(0);
+    expect(lines()).toBe(before);
+    expect(x.indexed).toEqual(['d1']);
 
     put(vdr, '05 Section/Model audit report.csv', csv('audit'));                     // added
     put(vdr, '07 Section/Doc 7.csv', csv('seven, revised'));                         // a new version saved over it

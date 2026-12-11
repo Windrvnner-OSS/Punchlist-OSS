@@ -17,7 +17,7 @@ export interface Folder {
   /** Cut the file to `size` bytes, every earlier byte kept. A folder that holds only text may leave this out. */
   truncate?(name: string, size: number): void;
   move?(from: string, to: string): void;
-  /** Place a copy at an unused name, leaving the source in place. */
+  /** Place an independent copy at an unused name, leaving the source in place. */
   placeWithoutReplacing?(from: string, to: string): void;
   remove?(name: string): void;
 }

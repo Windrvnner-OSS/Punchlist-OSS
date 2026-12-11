@@ -1,7 +1,8 @@
 import fs from 'node:fs';
 import { expect, test, vi } from 'vitest';
-import { readLocalDataBytes, readLocalDataFile } from '../../src/backend/localDataFile';
+import { readLocalDataBytes, readLocalDataFile, retainLocalData } from '../../src/backend/localDataFile';
 import { nodeFolder } from '../../src/backend/nodeFolder';
+import { isolateClaim } from '../../src/backend/temporaryFile.mjs';
 import { tmp } from './docsKit';
 
 test.each([null, 'new selection'])('re-reads %j when a second rename finds the source gone', (replacement) => {
@@ -114,10 +115,10 @@ test('keeps the moved replacement if the exclusive copy cannot be flushed', () =
     move(from: string, to: string) {
       folder.write(file, '"new selection"');
       folder.move(from, to);
-      flush.mockImplementationOnce(() => { throw new Error('Could not flush the replacement'); });
     },
   };
   const link = vi.spyOn(fs, 'linkSync').mockImplementationOnce(() => {
+    flush.mockImplementationOnce(() => { throw new Error('Could not flush the replacement'); });
     throw Object.assign(new Error('Hard links are unsupported'), { code: 'EOPNOTSUPP' });
   });
   try {
@@ -267,4 +268,58 @@ test('loads twice after a completed damage backup whose recovery copy is busy', 
   const backup = folder.list().find((name) => name.startsWith(file + '.damaged-'));
   expect(backup && folder.read(backup)).toBe(damaged);
   expect(warn).toHaveBeenCalledWith(expect.stringContaining('Recovery copy is busy'));
+});
+
+test('an in-place write after restart cannot change the archived replacement', () => {
+  const folder = nodeFolder(tmp());
+  const live = 'selection.json';
+  const retained = live + '.recovered-replacement-10';
+  folder.write(retained, '"earlier selection"');
+
+  expect(readLocalDataBytes(folder, live)?.toString()).toBe('"earlier selection"');
+  fs.writeFileSync(folder.pathOf!(live), '"edited in place"');
+  expect(folder.read(live)).toBe('"edited in place"');
+  expect(folder.read(live + '.restored-replacement-10')).toBe('"earlier selection"');
+});
+
+test('an in-place write cannot change a damaged slot snapshot', () => {
+  const folder = nodeFolder(tmp());
+  const live = 'preferences.json';
+  const original = '{ "drafts": false }';
+  folder.write(live, original);
+  retainLocalData(folder, live, Buffer.from(original), new Error('Unreadable drafts'));
+
+  fs.writeFileSync(folder.pathOf!(live), '{ "drafts": {} }');
+  const copies = folder.list().filter((name) => name.startsWith(live + '.damaged-'));
+  expect(copies.map((name) => folder.read(name))).toEqual([original]);
+});
+
+test('an in-place write cannot change a concurrent replacement retained during claim cleanup', () => {
+  const folder = nodeFolder(tmp());
+  const live = folder.pathOf!('export.xlsx');
+  fs.writeFileSync(live, 'peer edit', { mode: 0o600 });
+  const claim = fs.lstatSync(live, { bigint: true });
+  const warning = vi.spyOn(process, 'emitWarning').mockImplementation(() => {});
+  try {
+    isolateClaim(live, claim, (bytes) => bytes.toString() === 'failed copy');
+    expect(fs.readFileSync(live, 'utf8')).toBe('peer edit');
+    if (process.platform !== 'win32') expect.soft(fs.statSync(live).mode & 0o777).toBe(0o600);
+    fs.writeFileSync(live, 'next edit');
+    const [recovery] = folder.list().filter((name) => name.startsWith('~punchlist-recovery-'));
+    expect(folder.read(recovery + '/captured.xlsx')).toBe('peer edit');
+  } finally {
+    warning.mockRestore();
+  }
+});
+
+test('sets aside invalid UTF-8 instead of rewriting it as replacement characters', () => {
+  const folder = nodeFolder(tmp());
+  const file = 'preferences.json';
+  const bytes = Buffer.concat([Buffer.from('{"unrelated":"A'), Buffer.from([0xc3]), Buffer.from('B"}')]);
+  fs.writeFileSync(folder.pathOf!(file), bytes);
+  const decode = (text: string | null): unknown => JSON.parse(text ?? '{}');
+
+  expect.soft(readLocalDataFile(folder, file, decode, vi.fn())).toEqual({});
+  const backups = folder.list().filter((name) => name.startsWith(file + '.damaged-'));
+  expect(backups.map((name) => folder.readBytes!(name))).toEqual([bytes]);
 });

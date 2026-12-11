@@ -17,6 +17,7 @@ export function placeWithoutReplacing(
     restoreDisplaced?: boolean;
     created?: () => void;
     beforeCopy?: () => void;
+    independent?: boolean;
   },
 ): void;
 export function fileClaimAt(target: string, claimed: import('node:fs').BigIntStats): 'same' | 'other' | 'unknown';

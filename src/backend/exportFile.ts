@@ -48,7 +48,11 @@ export async function writeFileAtPath(
   try {
     // Placement never replaces a destination. If a linkless copy fails and cannot be isolated safely, the error
     // names the full staged export so it can be recovered without deleting a competing file.
-    replaceFile(path, bytes, { place: placeWithoutReplacing, retained: true, attempt: (step) => retryWhenBusy(step) });
+    replaceFile(path, bytes, {
+      place: (source, target) => placeWithoutReplacing(source, target, undefined, { independent: true }),
+      retained: true,
+      attempt: (step) => retryWhenBusy(step),
+    });
     return ok({ path });
   } catch (error) {
     // A share can report ENOENT after making the claim. Keep the recovery location in the failure.

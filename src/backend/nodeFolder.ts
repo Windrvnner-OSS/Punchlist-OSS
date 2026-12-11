@@ -336,7 +336,8 @@ export function openNodeFolder(
       else remove();
     },
     move: (from, to) => whenFree(from, budget(from), () => fs.renameSync(at(from), at(to))),
-    placeWithoutReplacing: (from, to) => whenFree(to, budget(to), () => placeWithoutReplacing(at(from), at(to), mode)),
+    placeWithoutReplacing: (from, to) =>
+      whenFree(to, budget(to), () => placeWithoutReplacing(at(from), at(to), mode, { independent: true })),
     list: () => fs.readdirSync(dir),
     size: (name) => {
       try {
@@ -346,7 +347,6 @@ export function openNodeFolder(
         return -1;
       }
     },
-    // a file held for a moment (a sync client, a virus scanner) is waited for, as an append or a write waits (#424)
     read: (name) => readWhenFree(name, (file) => fs.readFileSync(file, 'utf8')),
     readBytes: (name) => readWhenFree(name, (file) => fs.readFileSync(file)),
     truncate: (name, size) => whenFree(name, budget(name), () => truncateFile(at(name), size, mode)),

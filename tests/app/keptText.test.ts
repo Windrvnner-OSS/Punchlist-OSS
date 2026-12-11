@@ -70,7 +70,9 @@ describe('unsent text', () => {
 
   it('holds 2,000 targets, each saved and listed in order', async () => {
     const made = make();
-    const started = Date.now();
+    const local = made.store.services.local;
+    const reads = vi.spyOn(local, 'read');
+    const writes = vi.spyOn(local, 'write');
     for (let n = 0; n < 2000; n++) {
       const kept = await keep(made, { target: `question:q${String(n).padStart(4, '0')}:response`, text: `Draft ${n}` });
       expect(kept.ok).toBe(true);
@@ -79,8 +81,10 @@ describe('unsent text', () => {
     if (!listed.ok) throw new Error('read failed');
     expect(listed.value.texts).toHaveLength(2000);
     expect(listed.value.texts[1999].text).toBe('Draft 1999');
-    expect(Date.now() - started).toBeLessThan(20_000);
-  }, 30_000);
+    // One read and one write per save, plus one read to list the drafts (the same work as main).
+    expect(reads.mock.calls.filter(([key]) => key === 'kept-text')).toHaveLength(2001);
+    expect(writes.mock.calls.filter(([key]) => key === 'kept-text')).toHaveLength(2000);
+  });
 
   it('never drops an entry it does not recognise, and returns the text of one it replaces', async () => {
     const made = make();

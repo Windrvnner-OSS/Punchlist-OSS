@@ -187,3 +187,25 @@ it.each(['saved choice', 'reopen'])('retries a failed path inspection for the %s
     await keeper.drain();
   }
 });
+
+it('keeps the exact settings before replacing a malformed shared-folder slot', () => {
+  const local = tmp();
+  const file = path.join(local, 'settings.json');
+  const original = '{ "sharedFolder": {"folder":"/earlier"}, "indexAtOnce": 2 }';
+  fs.writeFileSync(file, original);
+  saveSharedFolder(local, '/team/Punchlist');
+  const copies = fs.readdirSync(local).filter((name) => name.startsWith('settings.json.damaged-'));
+  expect(copies.map((name) => fs.readFileSync(path.join(local, name), 'utf8'))).toEqual([original]);
+  expect(JSON.parse(fs.readFileSync(file, 'utf8'))).toEqual({ indexAtOnce: 2, sharedFolder: '/team/Punchlist' });
+}, processTimeout);
+
+it('refuses to rewrite settings with invalid UTF-8 in an unrelated slot', () => {
+  const local = tmp();
+  const file = path.join(local, 'settings.json');
+  const bytes = Buffer.concat([Buffer.from('{"other":"A'), Buffer.from([0xc3]), Buffer.from('B"}')]);
+  fs.writeFileSync(file, bytes);
+  expect.soft(() => saveSharedFolder(local, '/team/Punchlist')).toThrow(expect.objectContaining({
+    cause: expect.objectContaining({ code: 'ERR_ENCODING_INVALID_ENCODED_DATA' }),
+  }));
+  expect(fs.readFileSync(file)).toEqual(bytes);
+}, processTimeout);

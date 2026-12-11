@@ -65,6 +65,13 @@ export function updatedPrefs(value: unknown, change: PrefsChange): Record<string
   return { ...raw, ...update, qaSeen: updatedSeenMarks(raw.qaSeen, update.qaSeen) };
 }
 
+/** Before replacing an unreadable slot, keep its source or refuse the edit on a store without recovery. */
+export function retainUnreadable(retain: Parameters<LocalEdit<unknown>>[1], message: string): void {
+  const cause = new Error(message);
+  if (!retain) throw cause;
+  retain(cause);
+}
+
 /** Browser adapters already read live values. A bridged snapshot checks for concurrent edits before committing. */
 export function editLocal<T>(local: LocalStore, key: string, edit: LocalEdit<T>): Result<T> {
   if (local.update) return local.update(key, edit);

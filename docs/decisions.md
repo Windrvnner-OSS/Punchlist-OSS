@@ -545,8 +545,8 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - The app's own unpacking of a Word, PowerPoint or Excel file stops at `limits.unzippedMB` (default 100 MiB, at least
   1). A file over it is named as unread, is read again on the next run, and is never saved as having no text. The
   converter's own unpacking is not capped.
-- Decision: Log and retry failed metadata reads, including truncation, without saving partial properties (#1800).
-  Only a successful empty read or logged unsupported Office property compression settles as empty.
+- Decision: Always log and retry failed metadata reads, including truncation and unsupported Office property
+  compression, without saving partial properties. Only a successful read can settle as empty (#1800).
 - The app keeps at most `limits.storedFiles` of its own files per person, a control-file setting (default 500, at
   least 10), in the model service's file store and never touches other files.
 - A file attached in the app shows in the folder Attachments wherever the app names a document's place and in a chat
@@ -592,9 +592,10 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   stderr. The host reports them through `punchlist failures`, or on stderr if the log is unavailable. A read or
   set-aside refusal leaves or restores the saved file. If restoration is also refused, its recovery copy
   is reported and the live name is not treated as missing data (#1739).
-  A sole confirmed replacement is restored only to an absent live name, and its recovery bytes are kept (#2108).
-  A damaged selection becomes unselected. An unreadable draft or carry queue is set aside before an edit,
-  keeping the other preferences active (#2108).
+  A sole confirmed replacement is restored only to an absent live name. Published files and retained recovery
+  sources have independent bytes, so an in-place write cannot change both (#2108).
+  A damaged selection becomes unselected. Before replacing an unreadable local slot, the exact saved file is
+  set aside. Edits leave unrelated unreadable slots in place (#2108).
 - A damaged undo journal (each PC's record of its actions, used for Undo and to recover interrupted work) is set aside, and its complete entries are still offered.
 - `discard` asks before discarding an interrupted operation and names that operation (#1055).
 - A deal's analysis is split between the PCs that have the deal open, in rounds (a round is one shared run of checks on the deal, split into pieces of work) that any PC can take over. A requested check that an abandoned round doesn't cover writes that round off.
@@ -617,12 +618,12 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 
 - Decision: Every file the app keeps for itself is replaced whole through one helper (a working file beside it, flushed, moved over it); an export never replaces a file, and where the disk can link, a stop never leaves a half file under the final name (#2040).
 - Decision: Folders the app makes for itself are readable by their owner only (0700, files 0600 on POSIX); the shared team folder keeps default modes (#2040).
-- Decision: A shared folder cannot overlap this PC’s local, preference or working folders, including through links.
+- Decision: The Punchlist folder cannot overlap this PC’s local, preference or working folders, including through links.
   Startup reports a saved overlap and opens setup without relocating or deleting files.
   Exports and Q&A logs stay outside app storage (#2108).
 - Decision: At startup, cleanup removes app working files and staging folders in local scratch locations only when
   their names match the app's pattern and their process is gone. Refusals go to the failure log (#2040).
-  Cleanup never removes the shared folder, its contents (including attachment staging), or its ancestors (#2156).
+  Cleanup never removes the Punchlist folder, its contents (including attachment staging), or its ancestors (#2156).
 
 ## AI and models
 

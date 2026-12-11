@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import fs from 'node:fs';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { errorText } from '../../src/domain/result';
-import { placeWithoutReplacing } from '../../src/backend/temporaryFile.mjs';
+import { isRetainedStagingFolder, placeWithoutReplacing } from '../../src/backend/temporaryFile.mjs';
 import { checkExportPath, writeFileAtPath } from '../../src/backend/exportFile';
 import { sweepLeftovers } from '../../src/backend/leftovers';
 
@@ -127,9 +127,9 @@ test('where it cannot link, a destination that is not ours is never removed when
   const path = join(folder, 'file.xlsx');
   vi.spyOn(fs, 'linkSync').mockImplementation(() => {
     fs.writeFileSync(path, 'other work');
+    vi.spyOn(fs, 'readFileSync').mockImplementation(() => { throw refused('ENOENT'); });
     throw refused('EPERM');
   });
-  vi.spyOn(fs, 'readFileSync').mockImplementation(() => { throw refused('ENOENT'); });
   expect(await writeFileAtPath(path, bytes)).toMatchObject({ ok: false });
   vi.restoreAllMocks();
   expect(await readFile(path, 'utf8')).toBe('other work');
@@ -182,8 +182,11 @@ test.each(['EIO', 'ENOENT'])(
     const destination = join(folder, 'file.xlsx');
     const open = fs.openSync;
     let staged = '';
-    vi.spyOn(fs, 'linkSync').mockImplementation((source) => {
-      staged = String(source);
+    vi.spyOn(fs, 'linkSync').mockImplementation(() => {
+      const retained = fs.readdirSync(folder).find(isRetainedStagingFolder);
+      if (!retained) throw new Error('The export was not staged');
+      const [source] = fs.readdirSync(join(folder, retained));
+      staged = join(folder, retained, source);
       throw refused('ENOTSUP');
     });
     vi.spyOn(fs, 'openSync').mockImplementation(((file: fs.PathLike, flag: fs.OpenMode, mode?: fs.Mode) => {
@@ -233,4 +236,26 @@ test('preserves the link failure and both the copy and cleanup failures', () => 
   } finally {
     vi.restoreAllMocks();
   }
+});
+
+test('keeps a retained export independent if working-file cleanup is refused', async () => {
+  const target = join(folder, 'file.xlsx');
+  const remove = fs.rmSync;
+  let retained: string | undefined;
+  const fault = vi.spyOn(fs, 'rmSync').mockImplementation((at, options) => {
+    const name = String(at);
+    if (name.includes('~punchlist-retained-stage-') && name.endsWith('.tmp')) {
+      retained = name;
+      throw refused('EBUSY');
+    }
+    remove(at, options);
+  });
+  try {
+    expect(await writeFileAtPath(target, bytes)).toMatchObject({ ok: true });
+  } finally {
+    fault.mockRestore();
+  }
+  expect(retained).toBeDefined();
+  await writeFile(target, 'edited in place');
+  expect(await readFile(retained!)).toEqual(Buffer.from(bytes));
 });

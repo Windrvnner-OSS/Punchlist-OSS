@@ -21,6 +21,7 @@ function publishLog(
   try {
     placeWithoutReplacing(source, at, undefined, {
       beforeCopy: receipt.start,
+      independent: true,
       verifyClaim: true,
       created: () => { created = true; },
     });

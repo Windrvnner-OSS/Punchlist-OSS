@@ -527,10 +527,14 @@ A damaged file moves to a named copy before defaults can be saved. The CLI repor
 cause on the command's stderr. The host reports them through `punchlist failures`, or on stderr
 if the log is unavailable. If inspection or naming the backup fails after the move, recovery restores the
 original name without replacing a peer. If the disk also refuses restoration, later reads report the retained
-copy instead of treating the missing live name as permission to save defaults. A retained damaged selection leaves
-no deal selected. For an unreadable kept-text target, whole kept-text map, or non-list attachment carry queue,
-the host retains the exact preferences file before replacing only the affected data. Other preferences and readable
-drafts stay active.
+copy instead of treating the missing live name as permission to save defaults. A sole confirmed replacement can
+fill an absent live name, but the retained source and live name never share an inode. The exclusive placement links
+a flushed disposable snapshot where links are available and uses an exclusive copy otherwise. This also keeps
+retained working files for exports, attachments and Q&A publication independent of later in-place edits.
+A retained damaged selection leaves no deal selected. For an unreadable slot being replaced, including a folder
+placement, Punchlist folder setting, kept-text target or carry queue, the host retains the exact original file first.
+Unrelated entries stay in place, including entries the editor cannot read. An unreadable install spare that cannot be
+set aside stays untouched when the primary install record is usable.
 A confirmed folder placement is saved before its derived search rule. A rule write refusal is reported in the
 failure log, and folder search can learn the rule again from the saved placement.
 
@@ -541,7 +545,7 @@ can select a different folder manually. The Windows sync status still checks for
 The code is in `src/backend/logRepository.ts` (files) and `src/backend/changeLog.ts` (turning lines into records),
 with a record's current versions in `changeLogHeads.ts` and the folding of drafts in `changeLogDrafts.ts`.
 The local Undo journal and its receipt recovery are in `operationJournal.ts`, with file replay and maintenance in
-`journalFile.ts`. One host owns the private journal for the active shared folder. Install carry copies the exact
+`journalFile.ts`. One host owns the private journal for the active Punchlist folder. Install carry copies the exact
 journal bytes before changing the install metadata.
 
 - **Each PC appends only to its own files**, one line per transaction, in `changes-<install>-<deal>-<n>.jsonl` files
@@ -592,7 +596,7 @@ journal bytes before changing the install metadata.
   copies come from `makeStagingFolder`, and a data room copy is written under a working name and moved into place
   whole. A working file or staging folder carries the pid of the process that made it, and when the backend starts
   `src/backend/startSweep.ts` removes those whose process is gone from this PC's folders and the temp folder.
-  A shared folder cannot be inside, equal to, or contain a local, preference, or working folder, including through
+  The Punchlist folder cannot be inside, equal to, or contain a local, preference, or working folder, including through
   links. Selection refuses an overlap. A saved overlap starts in setup without relocating or deleting files.
   Use `punchlist team --folder <path>` to choose a new folder. Exports and Q&A logs stay outside app storage (#2108).
   Startup cleanup never removes the team folder, anything inside it, or an ancestor of it (#2156).
@@ -621,8 +625,8 @@ The code is in `src/backend/documents.ts`, `convert.ts`, `libreOfficeConverter.t
   keeps its
   nonzero timestamps per place and PC, and the journal keeps the original Office property parts or PDF metadata (#1800).
   A failed metadata read is logged and retried on the next look, even when the listing is unchanged. Attachments
-  retry metadata from a verified copy without a fresh upload. An unsupported Office property compression method
-  settles with an empty map and a diagnostic. Truncation never settles, and no partial map is saved (#1800).
+  retry metadata from a verified copy without a fresh upload. Truncation and unsupported Office property
+  compression are also retried, and no partial map is saved (#1800).
 - **A document's ID is derived from the SHA-256 hash of its bytes** (`docIdFor`), so every PC gets the same ID, and a citation opens the document by its content or not at all.
 - **Everything with pages becomes a PDF.** LibreOffice uses a separate profile and shows tracked changes as markup.
   Spreadsheets stay in their native format and are cited by sheet and cell. `read files`, `read pages`, and
@@ -1051,7 +1055,7 @@ A deal's checklist is made up of its own item records, linked to the findings an
 ## Conversations
 
 A conversation belongs to one person and follows them between PCs. `src/backend/conversationLog.ts` commits one
-sealed save on the originating PC, then places the same bytes in the shared folder. Unconfirmed delivery stays
+sealed save on the originating PC, then places the same bytes in the Punchlist folder. Unconfirmed delivery stays
 Pending, and keeps the exact local save for retry. Replay orders events by counter and keeps all visible siblings.
 A correction supersedes only the verified event named by its ID and sealed digest. History shows that link and
 can restore a selected version by publishing a new one.

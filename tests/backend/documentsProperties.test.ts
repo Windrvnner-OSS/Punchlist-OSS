@@ -1,5 +1,6 @@
 // @vitest-environment node
 import zlib from 'node:zlib';
+import { readZip, writeZip } from '../../src/backend/zipParts';
 import { installErrorNotes, type ErrorNote } from '../../src/ports/errorNotes';
 import path from 'node:path';
 import { expect, it, vi } from 'vitest';
@@ -63,4 +64,32 @@ it('retries a direct attachment’s missing metadata without asking for a new up
   expect(val(await pcHere.docs.freshen!('d1'))).toBe('running');
   await pcHere.docs.settled('d1');
   expect(record()?.properties).toEqual(officeProperties);
+});
+
+it('retries an unchanged unsupported property member without duplicating observations', async () => {
+  const root = tmp();
+  const vdr = path.join(root, 'vdr');
+  const name = 'Terms.docx';
+  const zip = readZip(notesWithProperties());
+  zip.entries.find((entry) => entry.name === 'docProps/custom.xml')!.method = 99;
+  put(vdr, name, writeZip(zip));
+  const office = pc(root, 'office');
+  const journal = () => office.shared.read('docs-office-d1.jsonl');
+  const failures: ErrorNote[] = [];
+  const what = `reading the properties of ${name}`;
+  installErrorNotes((note) => failures.push(note));
+  try {
+    await indexAll(office, vdr);
+    const before = journal();
+    expect(before).toContain(name);
+    for (let attempt = 0; attempt < 3; attempt++) {
+      expect(val(await office.docs.freshen!('d1'))).toBe('running');
+      await office.docs.settled('d1');
+    }
+    const diagnostic = { what, text: 'Unsupported ZIP method 99 for member docProps/custom.xml' };
+    expect(failures.filter((note) => note.what === what)).toEqual(Array(4).fill(diagnostic));
+    expect(journal()).toBe(before);
+  } finally {
+    installErrorNotes(undefined);
+  }
 });

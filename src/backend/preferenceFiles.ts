@@ -14,6 +14,14 @@ function readValues(text: string | null): Record<string, unknown> {
   return raw as Record<string, unknown>;
 }
 
+function heartbeatDamage(alive: unknown): Error | undefined {
+  if (alive == null) return undefined;
+  if (typeof alive !== 'object' || Array.isArray(alive)
+    || Object.values(alive).some((at) => typeof at !== 'string' || !Number.isFinite(Date.parse(at)))) {
+    return new Error('The saved heartbeat contains unreadable entries');
+  }
+}
+
 /** Loads the local preference files on demand and keeps the last committed values in memory. */
 export function preferenceFiles(folder: Folder, warn: (message: string) => void, freshHeartbeat = false) {
   let ignoreOldHeartbeat = freshHeartbeat;
@@ -32,7 +40,11 @@ export function preferenceFiles(folder: Folder, warn: (message: string) => void,
     const snapshot = readLocalDataFile(folder, file, (text, bytes) => ({ current: readValues(text), bytes }), warn);
     let warning: string | undefined;
     try {
-      if (file === ALIVE) return saveUpdate(file, snapshot.current, key, edit);
+      if (file === ALIVE) {
+        const damage = heartbeatDamage(snapshot.current.alive);
+        if (damage) warning = retainLocalData(folder, file, snapshot.bytes, damage);
+        return saveUpdate(file, snapshot.current, key, edit);
+      }
       return saveUpdate(file, snapshot.current, key, (value) => edit(value, (cause) => {
         warning = retainLocalData(folder, file, snapshot.bytes, cause);
       }));
@@ -44,7 +56,7 @@ export function preferenceFiles(folder: Folder, warn: (message: string) => void,
           // An observer must not run between verifying the recovery snapshot and publishing the edit.
           warn(warning);
         } catch (error) {
-          noted(chained(warning, error), 'reporting the retained preferences');
+          noted(chained(warning, error), 'reporting the retained local data');
         }
       }
     }

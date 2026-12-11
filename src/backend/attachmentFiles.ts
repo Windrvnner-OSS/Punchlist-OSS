@@ -83,7 +83,7 @@ export function attachmentFiles(owner: string) {
 
     function claimNameOnce() {
       try {
-        placeWithoutReplacing(staged, at, undefined, { verifyClaim: true });
+        placeWithoutReplacing(staged, at, undefined, { verifyClaim: true, independent: true });
       } catch (error) {
         const kept = retainedAttachmentError(staged, error);
         if (!kept) throw error;

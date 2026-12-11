@@ -2,7 +2,7 @@
  * Merge stored and in-memory conversations. If no conversation port is supplied, keep them in local storage.
  */
 import { ANSWER_ENDINGS } from '../domain/answerEnding';
-import { editLocal } from './localSettings';
+import { editLocal, retainUnreadable } from './localSettings';
 import { z } from 'zod';
 import type { Message } from './state';
 import { Source } from '../domain/model';
@@ -14,6 +14,8 @@ import type { ConversationEvent } from '../ports/conversations';
 import { modelThreadSchema } from '../ports/modelThread';
 import { fail, ok, settled } from '../domain/result';
 import { decodeSuggested, type SuggestedEntry } from '../domain/suggested';
+import { noted } from '../ports/errorNotes';
+import type { LocalEdit } from '../ports/local';
 import { groupSuggestionPairs, missingCopiedFact, sameSuggestionPair, suggestionPair } from '../domain/suggestionPair';
 
 export async function readConversationParts(port: ConversationStore) {
@@ -229,6 +231,60 @@ function readLocalSuggestions(local: LocalStore) {
   }));
 }
 
+const conversationMap = (raw: unknown): raw is Record<string, unknown> =>
+  raw !== null && typeof raw === 'object' && !Array.isArray(raw);
+
+function editableConversationMap(raw: unknown, retain: Parameters<LocalEdit<unknown>>[1], label: string) {
+  if (conversationMap(raw)) return raw;
+  if (raw != null) retainUnreadable(retain, `The saved ${label} are not a map`);
+  return {};
+}
+
+function conversationSlots(all: Record<string, unknown>, key: string, retain: Parameters<LocalEdit<unknown>>[1]) {
+  const slots = Object.hasOwn(all, key) ? all[key] : [];
+  if (Array.isArray(slots)) return slots;
+  retainUnreadable(retain, `The saved conversation ${key} is not a list`);
+  return [];
+}
+
+function mergeLocalMessages(slots: unknown[], messages: KeptMessage[]): unknown[] {
+  const next = [...slots];
+  const index = new Map<string, { at: number; state: KeptMessage['state'] }>();
+  for (const [at, slot] of slots.entries()) {
+    const parsed = Kept.safeParse(slot);
+    if (parsed.success) index.set(parsed.data.id, { at, state: parsed.data.state });
+  }
+  for (const message of messages) {
+    const prior = index.get(message.id);
+    if (prior?.state === 'done' && message.state !== 'done') continue;
+    const at = prior?.at ?? next.length;
+    next[at] = message;
+    index.set(message.id, { at, state: message.state });
+  }
+  return next;
+}
+
+function readableMessages(key: string, raw: unknown): KeptMessage[] | undefined {
+  if (!Array.isArray(raw)) {
+    noted(new Error('The saved conversation is not a list'), `reading the saved conversation ${key}`);
+    return undefined;
+  }
+  const messages: KeptMessage[] = [];
+  for (const slot of raw) {
+    const parsed = Kept.safeParse(slot);
+    if (parsed.success) messages.push(parsed.data);
+    else noted(parsed.error, `reading a message in the saved conversation ${key}`);
+  }
+  return messages.length || !raw.length ? messages : undefined;
+}
+
+function suggestionSlots(all: Record<string, unknown>, key: string, retain: Parameters<LocalEdit<unknown>>[1]) {
+  const slots = Object.hasOwn(all, key) ? all[key] : [];
+  if (Array.isArray(slots)) return slots;
+  retainUnreadable(retain, `The saved suggestions for ${key} are not a list`);
+  return [];
+}
+
 /**
  * Conversations kept locally when no shared conversation store is supplied. A save adds
  * messages to a conversation by id and never writes the whole set back, so two Stores asking in one conversation each
@@ -239,7 +295,10 @@ function readLocalSuggestions(local: LocalStore) {
 export function localConversations(local: LocalStore): ConversationStore {
   const read = (raw: unknown): Record<string, KeptMessage[]> => {
     const out: Record<string, KeptMessage[]> = {};
-    if (raw && typeof raw === 'object' && !Array.isArray(raw)) for (const [key, list] of Object.entries(raw)) { const t = z.array(Kept).safeParse(list); if (t.success) out[key] = t.data as KeptMessage[]; }
+    if (conversationMap(raw)) for (const [key, list] of Object.entries(raw)) {
+      const messages = readableMessages(key, list);
+      if (messages) Object.defineProperty(out, key, { value: messages, enumerable: true });
+    }
     return out;
   };
   return {
@@ -247,13 +306,9 @@ export function localConversations(local: LocalStore): ConversationStore {
       return ok(read(local.read('threads')));
     },
     async save(key, messages) {
-      const saved = editLocal(local, 'threads', (raw) => {
-        const all = read(raw);
-        const byId = new Map((all[key] ?? []).map((message) => [message.id, message]));
-        for (const message of messages) {
-          if (byId.get(message.id)?.state !== 'done' || message.state === 'done') byId.set(message.id, message);
-        }
-        return { ...all, [key]: [...byId.values()] };
+      const saved = editLocal(local, 'threads', (raw, retain) => {
+        const all = editableConversationMap(raw, retain, 'conversations');
+        return { ...all, [key]: mergeLocalMessages(conversationSlots(all, key, retain), messages) };
       });
       return saved.ok ? ok(undefined) : saved;
     },
@@ -264,15 +319,15 @@ export function localConversations(local: LocalStore): ConversationStore {
       const fact = decodeSuggested(entry);
       if (!fact) return fail({ kind: 'failed', message: 'The conversation suggestion could not be read.' });
       let existing: SuggestedEntry | undefined;
-      const saved = editLocal(local, SUGGESTIONS_KEY, (raw) => {
-        const all = KeptSuggestions.parse(raw);
-        const entries = all[key] ?? [];
-        const current = mode === 'copy' ? existingLocalSuggestion(entries, fact) : undefined;
+      const saved = editLocal(local, SUGGESTIONS_KEY, (raw, retain) => {
+        const all = editableConversationMap(raw, retain, 'conversation suggestions');
+        const slots = suggestionSlots(all, key, retain);
+        const current = mode === 'copy' ? existingLocalSuggestion(SuggestionFacts.parse(slots), fact) : undefined;
         if (current && !missingCopiedFact(current, fact)) {
           existing = current;
           return raw;
         }
-        return { ...all, [key]: [...entries, fact] };
+        return { ...all, [key]: [...slots, fact] };
       });
       if (existing) return { ...ok(undefined), existing };
       return saved.ok ? ok(undefined) : saved;

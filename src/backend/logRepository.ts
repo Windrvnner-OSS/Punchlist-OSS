@@ -23,7 +23,10 @@ import { errorText, failedAs, ok, fail, versionsOpen, type Result, type Failure 
 import { Combined, isLine, recKey, type Line, type RecChange, type RecState } from './changeLog';
 import { lineSchema, type Ver } from './changeLines';
 import { wholeLines } from './ownFile';
-import { leftIn, placedOnThisMachine } from './installPlacement';
+import {
+  INSTALL, SPARE, keepDamagedInstallText, leftIn, placeNoteDamage, placedOnThisMachine,
+  readInstallText, saveInstallRecords,
+} from './installPlacement';
 import { LocalChanges } from './localChanges';
 import { Journal } from './operationJournal';
 import { carryJournal, rememberJournalIds, type JournalFolder } from './journalFolder';
@@ -109,8 +112,6 @@ function readInstalled(text: string): { saved: Installed; damaged: boolean } {
   if (parsed ? (raw as Installed).lost === true : /"lost"\s*:\s*true/.test(text)) saved.lost = true;
   return { saved, damaged };
 }
-/** what this PC keeps about itself, and a spare copy of it (see `installed`) */
-const INSTALL = 'install.json', SPARE = 'install.spare.json';
 /** the install id in a change file's name (`changes-<id>-<deal>-<number>.jsonl`), or null */
 const idOfFile = (name: string) => /^changes-(.+)-[A-Za-z0-9_]+-\d{4,}\.jsonl$/.exec(name)?.[1] ?? null;
 
@@ -305,7 +306,7 @@ export class LogRepository implements Repository {
     }
     const now = this.install(id);
     this.keepPlaceRecord(id);
-    this.keepInstall(JSON.stringify(now), texts);
+    saveInstallRecords(o.local, JSON.stringify(now), texts);
     this.changes = new LocalChanges(o.local, id);
     this.ownLines = new Set(this.changes.ownLines(id));
     this.seq = this.changes.seq;
@@ -484,11 +485,13 @@ export class LogRepository implements Repository {
    * be kept; with neither file whole, what is whole in each is read, and `lost` is set: an id that is then not known for
    * this shared folder is looked for in this PC's own change files (`ownId`, in the constructor).
    */
-  private installed(): { saved: Installed; lost: boolean; texts: (string | null)[] } {
-    const o = this.o; const texts: (string | null)[] = []; let refused: unknown = null;
+  private installed(): { saved: Installed; lost: boolean; texts: (string | null | undefined)[] } {
+    const o = this.o; const texts: (string | null | undefined)[] = []; let refused: unknown = null;
     const read = [INSTALL, SPARE].map((name) => {
-      let text: string | null = null; try { text = o.local.read(name); } catch (e) { refused ??= e; texts.push(undefined as never); return null; }
-      texts.push(text); return text == null ? null : { name, text, ...readInstalled(text) };
+      const { text, error } = readInstallText(o.local, name);
+      refused ??= error;
+      texts.push(text);
+      return text == null ? null : { name, text, ...readInstalled(text) };
     });
     const whole = read.find((r) => r && !r.damaged);
     if (!whole && refused) throw refused;                               // will not open just now: nothing is taken for lost
@@ -497,9 +500,11 @@ export class LogRepository implements Repository {
     for (const r of read) {
       if (!r?.damaged) continue;
       try {
-        this.keepAside(r.name, r.text);
-      } catch (e) {
-        if (r.name !== SPARE || whole?.name !== INSTALL) throw e;
+        keepDamagedInstallText(o.local, r.name, r.text, this.clock);
+      } catch (error) {
+        if (r.name !== SPARE || whole?.name !== INSTALL) throw error;
+        noted(error, 'retaining the damaged install spare before replacement');
+        texts[1] = undefined;
       }
     }
     if (whole) return { saved: whole.saved, lost: false, texts };
@@ -517,21 +522,6 @@ export class LogRepository implements Repository {
     // this folder's id as the map of them still gives it, when the one at the top was lost
     if (o.place && !saved.id && saved.ids?.[o.place]) { saved.id = saved.ids[o.place]; saved.place = o.place; }
     return { saved, lost: true, texts };
-  }
-  /** Keep a damaged file's text aside before it is written again, once: a start tried again does not keep another copy. Throws when it cannot be kept. */
-  private keepAside(name: string, text: string) {
-    const o = this.o; if (!text.trim()) return;                        // an empty file has nothing in it to keep
-    const base = name.replace(/\.json$/, '');
-    if (o.local.list().some((n) => n.startsWith(`${base}.damaged-`) && o.local.read(n) === text)) return;
-    const stem = `${base}.damaged-${this.clock().replace(/[:.]/g, '-')}`;
-    let file = `${stem}.json`; for (let n = 2; o.local.read(file) != null; n++) file = `${stem}-${n}.json`;
-    o.local.write(file, text);
-  }
-  /** Write what install.json holds: its spare first, so that one of the two is whole whenever a write is cut off. */
-  private keepInstall(text: string, was: (string | null)[] = []) {
-    // with install.json as it should be, a spare that cannot be written just now (held by a virus scanner) is written next time
-    if (was[1] !== text) { try { this.o.local.write(SPARE, text); } catch (e) { if (was[0] !== text) throw e; } }
-    if (was[0] !== text) this.o.local.write(INSTALL, text);
   }
   /**
    * This PC's id in this shared folder, from its own change files, when what it kept about itself is lost. An id is
@@ -605,7 +595,13 @@ export class LogRepository implements Repository {
       const machine = here ? { machine: here } : {};
       const mark = left || leftIn(kept) ? { left: true } : {};
       const record = JSON.stringify({ place: this.o.place, ...machine, ...mark });
-      if (kept !== record) this.o.local.write(name, record);
+      if (kept === record) return;
+      const damage = kept === null ? undefined : placeNoteDamage(kept);
+      if (damage && kept !== null) {
+        noted(damage, `reading the damaged place note ${name}`);
+        keepDamagedInstallText(this.o.local, name, kept, this.clock);
+      }
+      this.o.local.write(name, record);
     } catch (error) { noted(error, 'saving a place note'); /* the next start */ }
   }
 
@@ -696,7 +692,10 @@ export class LogRepository implements Repository {
     // the next start takes the new id, and this one's undo journal with it
     if (this.o.place) this.lastIds[this.o.place] = this.id;
     this.keepPlaceRecord(this.id, true);
-    try { this.keepInstall(JSON.stringify(this.install((this.o.newId ?? (() => globalThis.crypto.randomUUID()))()))); }
+    try {
+      const id = (this.o.newId ?? (() => globalThis.crypto.randomUUID()))();
+      saveInstallRecords(this.o.local, JSON.stringify(this.install(id)), this.installed().texts);
+    }
     catch (error) { noted(error, 'making the install id'); /* the check runs again at the next start */ }
   }
   /** Notify watchers of a write outside the Store, such as a finding from the first pass. */

@@ -7,6 +7,8 @@ import { FOLDER_CHANGE_WAIT_MS, STILL_SAVING } from '../app/folderReplacement';
 import { noted, notedUnless } from '../ports/errorNotes';
 import { chained, expected, isKind, whenSettled } from '../domain/errors';
 import { checkedFolderOverlap } from '../backend/cleanupPaths';
+import { decodeSavedText, retainLocalData } from '../backend/localDataFile';
+import { nodeFolder } from '../backend/nodeFolder';
 
 /** Close a backend, waiting at most `ms`; resolves true when it closed in time, false when the wait ran out. */
 export function closeWithin(backend: { close(): Promise<unknown> }, ms: number): Promise<boolean> {
@@ -29,27 +31,27 @@ export function closeWithin(backend: { close(): Promise<unknown> }, ms: number):
  * The settings in a file, or none when the file is missing (#1118). A file that is there but cannot be read as an
  * object of settings throws, so saving never replaces settings it could not read.
  */
-function readSettings(file: string): Record<string, unknown> {
-  let text: string;
+function readSettings(file: string): { values: Record<string, unknown>; bytes: Buffer | null } {
+  let bytes: Buffer;
   try {
-    text = fs.readFileSync(file, 'utf8');
+    bytes = fs.readFileSync(file);
   } catch (error) {
     if (isKind(error, 'ENOENT')) {
       expected(error, 'ENOENT');
-      return {};
+      return { values: {}, bytes: null };
     }
     throw chained('The settings file can’t be read right now, so it was left as it is', error);
   }
   let parsed: unknown;
   try {
-    parsed = JSON.parse(text);
+    parsed = JSON.parse(decodeSavedText(bytes));
   } catch (error) {
     throw chained('The settings file isn’t valid settings, so it was left as it is', error);
   }
   if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
     throw new Error('The settings file isn’t valid settings, so it was left as it is');
   }
-  return parsed as Record<string, unknown>;
+  return { values: parsed as Record<string, unknown>, bytes };
 }
 
 /** Why the settings file cannot be read as settings, or null when it is absent or fine (#1739). */
@@ -76,9 +78,18 @@ export function saveSharedFolder(localPath: string, folder: string, privateRoots
   const overlap = sharedFolderProblem(folder, [localPath, ...privateRoots]);
   if (overlap) throw new Error(overlap);
   const file = path.join(localPath, 'settings.json');
-  const now = readSettings(file);
-  makePrivateFolder(localPath);
-  replaceFile(file, JSON.stringify({ ...now, sharedFolder: folder }, null, 2), { mode: PRIVATE_FILE_MODE });
+  const { values, bytes } = readSettings(file);
+  const warning = Object.hasOwn(values, 'sharedFolder') && typeof values.sharedFolder !== 'string'
+    ? retainLocalData(
+      nodeFolder(localPath), 'settings.json', bytes, new Error('The saved Punchlist folder is not text'),
+    )
+    : undefined;
+  try {
+    makePrivateFolder(localPath);
+    replaceFile(file, JSON.stringify({ ...values, sharedFolder: folder }, null, 2), { mode: PRIVATE_FILE_MODE });
+  } finally {
+    if (warning) noted(warning, 'saving the Punchlist folder settings');
+  }
 }
 
 /** A switch is refused if the old backend is still saving at this deadline. */

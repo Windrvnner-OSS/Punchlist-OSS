@@ -59,11 +59,17 @@ export const isRetainedStagingFolder = (name) => name.startsWith(RETAINED_STAGIN
 /** Flush a unique working file beside the target before placing it there (#213, #217). */
 export function replaceFile(target, data, { place = fs.renameSync, attempt = (step) => step(),
   mode, stage = target, retained = false } = {}) {
+  withStagedFile(target, (working) => fs.writeFileSync(working, data, { flush: true, mode }), {
+    place, attempt, stage, retained,
+  });
+}
+
+function withStagedFile(target, prepare, { place, attempt = (step) => step(), stage = target, retained = false }) {
   const working = stagingInExistingFolder(path.dirname(stage), '', retained);
   const temporary = temporaryFileName(path.join(working, path.basename(stage)));
   let unsettled;
   try {
-    attempt(() => fs.writeFileSync(temporary, data, { flush: true, mode }));
+    attempt(() => prepare(temporary));
     attempt(() => {
       if (unsettled) throw unsettled;
       try {
@@ -89,6 +95,23 @@ export function replaceFile(target, data, { place = fs.renameSync, attempt = (st
   }
 }
 
+/** Make a separate inode before publishing. Copy on disk so even a large displaced file can be restored. */
+function linkSnapshot(source, target, mode) {
+  withStagedFile(target, (working) => {
+    fs.copyFileSync(source, working, fs.constants.COPYFILE_EXCL | fs.constants.COPYFILE_FICLONE);
+    fs.chmodSync(working, mode | PRIVATE_FILE_MODE);
+    const fd = fs.openSync(working, 'r+');
+    try {
+      fs.fchmodSync(fd, mode);
+      fs.fsyncSync(fd);
+    } catch (error) {
+      closeCopy(fd, error);
+      throw error;
+    }
+    fs.closeSync(fd);
+  }, { place: fs.linkSync });
+}
+
 /**
  * Place a finished working file at a name nothing holds, never replacing anything: it is linked there, and where that
  * fails for any reason but the name being taken (FAT, exFAT and some network shares cannot link), the name is created
@@ -99,8 +122,15 @@ export function replaceFile(target, data, { place = fs.renameSync, attempt = (st
  */
 export function placeWithoutReplacing(temporary, target, mode, options = {}) {
   let linkError;
+  let copyMode = mode;
   try {
-    fs.linkSync(temporary, target);
+    if (options.independent) {
+      const sourceMode = fs.statSync(temporary).mode & 0o777;
+      copyMode ??= sourceMode;
+      linkSnapshot(temporary, target, sourceMode);
+    } else {
+      fs.linkSync(temporary, target);
+    }
     return;
   } catch (error) {
     if (error?.code === 'EEXIST') throw error;
@@ -108,7 +138,7 @@ export function placeWithoutReplacing(temporary, target, mode, options = {}) {
   }
   try {
     options.beforeCopy?.();
-    copyWithoutReplacing(temporary, target, { cleanFailure: true, mode, ...options });
+    copyWithoutReplacing(temporary, target, { cleanFailure: true, mode: copyMode, ...options });
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     const failure = new AggregateError([error, linkError], message, { cause: linkError });
@@ -229,7 +259,7 @@ function settleIsolatedClaim(target, claim, matches, { mode, restoreDisplaced, d
     if (!matchesIsolatedClaim(isolated, claim, matches)) {
       if (!restoreDisplaced) throw new Error('Another replacement was caught during recovery');
       // Isolate a failed rollback as well, but never start a chain of restorations if peers keep taking the name.
-      placeWithoutReplacing(isolated, target, mode, { cleanFailure: true, restoreDisplaced: false });
+      placeWithoutReplacing(isolated, target, mode, { independent: true, restoreDisplaced: false });
       reportWorkingFile(new Error(`A concurrent replacement at ${target} was also kept at ${isolated}`));
     } else if (discard) {
       fs.rmSync(isolated);

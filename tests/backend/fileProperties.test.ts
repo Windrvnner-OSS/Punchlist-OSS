@@ -75,17 +75,22 @@ it('does not return a partial map for an unsupported property member', () => {
   expect(() => propertiesOfOffice(zip)).toThrow();
 });
 
-it('settles unsupported property compression with a diagnostic and no partial map', async () => {
+it('leaves unsupported property compression retryable and logs each failed attempt', async () => {
   const zip = readZip(notesWithProperties());
   zip.entries.find((entry) => entry.name === 'docProps/custom.xml')!.method = 99;
   const notes: ErrorNote[] = [];
   installErrorNotes((note) => notes.push(note));
   try {
-    expect(await fileProperties('Agreement.docx', () => writeZip(zip))).toEqual({});
-    expect(notes).toEqual([{
+    const failedBytes = writeZip(zip);
+    const diagnostic = {
       what: 'reading the properties of Agreement.docx',
       text: 'Unsupported ZIP method 99 for member docProps/custom.xml',
-    }]);
+    };
+    for (let attempt = 0; attempt < 2; attempt++) {
+      expect(await fileProperties('Agreement.docx', () => failedBytes)).toBeUndefined();
+    }
+    expect(notes).toEqual([diagnostic, diagnostic]);
+    expect(await fileProperties('Agreement.docx', notesWithProperties)).toEqual(parts);
   } finally {
     installErrorNotes(undefined);
   }

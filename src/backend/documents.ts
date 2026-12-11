@@ -951,9 +951,12 @@ export function nodeDocuments(o: DocumentsOptions) {
       if (changed) folders.told.add(folder);
       const properties = needsProperties ? await fileProperties(name, () => fs.readFileSync(src)) : had?.properties;
       if (needsProperties && properties === undefined) folders.unreadAt.add(key);
-      say(dealId, {
-        ...line, ...fileReadingFields({ ...read, properties }), readError: read.readError ?? null, ...times,
-      });
+      // A retry that found nothing new does not add another copy of the same observation (#1800).
+      if (changed || timeChanged || properties !== undefined) {
+        say(dealId, {
+          ...line, ...fileReadingFields({ ...read, properties }), readError: read.readError ?? null, ...times,
+        });
+      }
     }
     await read.embedSheet?.();
   }

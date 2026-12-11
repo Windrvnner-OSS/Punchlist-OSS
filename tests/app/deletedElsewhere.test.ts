@@ -3,6 +3,7 @@
 // delete stands, and the other PC keeps everything it had as "<name> (recovered)", with a notice that stays until it is
 // closed, saying who deleted the original. Two Stores on two LogRepository installs, the change files carried across by
 // hand, at deal scale (2,000 questions, 120 findings, the firm's checklist).
+import { folderWork, withoutBackgroundPolling } from '../adapters/folderWork';
 import { chained } from '../../src/domain/errors';
 import { describe, it, expect, vi } from 'vitest';
 import { DEAL_GONE, DEAL_DELETED } from '../../src/backend/logRepository';
@@ -20,7 +21,7 @@ import { recoveredName, recoveredNotice } from '../../src/app/recovered';
 import { remap, recoveredId } from '../../src/domain/recovered';
 import { DEAL_NAME_MAX, EditDeal } from '../../src/app/commands/deals';
 import { world, pc, run, syncAll, until, copyOf, carry, settle, TOPICS, ITEMS } from './deletedElsewhereKit';
-import { processTimeout } from '../deadlines';
+import { processTimeout, waitedTestTimeout } from '../deadlines';
 
 vi.setConfig({ testTimeout: processTimeout });
 
@@ -354,16 +355,25 @@ describe('a deal deleted on one PC while another has changes to it that have not
     expect(B2.store.get().ui.toasts.map((t) => t.text)).toEqual(['adoe deleted Project Proseware · a copy is kept here']);
   });
 
-  it('at deal scale: 2,000 questions, 120 findings and the checklist are all kept, in seconds', async () => {
+  it('recovers a deal with 2,000 questions, 120 findings, and its checklist', withoutBackgroundPolling(async () => {
     const { A, B, dealId } = await world({ questions: 2000, findings: 120 });
     const q = dealQuestions(B.store.get(), dealId)[1500];
     await run(B, SetResponse, { dealId, questionId: q.id, response: 'Answered offline' });
     await run(B, DeleteQuestion, { dealId, questionId: dealQuestions(B.store.get(), dealId)[7].id });
     await run(A, DeleteDeal, { dealId, typedName: 'Project Proseware' });
-    const started = Date.now();
+    const sharedWork = folderWork(A.shared, B.shared);
+    const localWork = folderWork(A.local, B.local);
     await syncAll(A, B); await until(() => !!copyOf(B), 'B has the copy');
     const copy = copyOf(B)!; await B.store.loadDeal(copy.id, { gaps: false });
-    const took = Date.now() - started;
+    // Match the stand-in folder work on main with the same records and explicit syncs.
+    sharedWork('shared', {
+      list: 8, size: 52, read: 3, append: 2, write: 0,
+      readJournalBytes: 0, writeJournalBytes: 0, syncJournalFile: 0,
+    });
+    localWork('local', {
+      list: 9, size: 14, read: 3, append: 2, write: 4,
+      readJournalBytes: 0, writeJournalBytes: 0, syncJournalFile: 0,
+    });
     const qs = dealQuestions(B.store.get(), copy.id);
     expect(qs).toHaveLength(1999); expect(dealFindings(B.store.get(), copy.id)).toHaveLength(120);
     expect(qs.find((x) => x.n === q.n)!.response).toBe('Answered offline');
@@ -375,8 +385,7 @@ describe('a deal deleted on one PC while another has changes to it that have not
     // and its history came with it
     const h = await B.repo.audit(qs.find((x) => x.n === q.n)!.id);
     expect(h.ok && h.value.some((e) => e.kind === 'response' && e.dealId === copy.id)).toBe(true);
-    expect(took).toBeLessThan(15000);
-  }, 120000);
+  }), waitedTestTimeout);
 });
 
 describe('the copy, worked out', () => {

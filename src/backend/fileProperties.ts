@@ -1,5 +1,4 @@
 import { pdfMetadata } from './convert';
-import { UnsupportedZipMethod } from './officeZipMember';
 import { partText, readZip, type ZipPackage } from './zipParts';
 import { noted } from '../ports/errorNotes';
 
@@ -36,7 +35,7 @@ export function needsFileProperties(name: string, properties?: FileProperties): 
   return properties === undefined && supportsFileProperties(name);
 }
 
-/** Retry read failures and ambiguous decode failures without saving partial properties (#1800). */
+/** Retry all read and decode failures without saving partial properties (#1800). */
 export async function fileProperties(
   name: string, bytes: () => Uint8Array | Promise<Uint8Array>,
 ): Promise<FileProperties | undefined> {
@@ -54,7 +53,6 @@ export async function fileProperties(
     return propertiesOfPdf(await pdfMetadata(content));
   } catch (error) {
     noted(error, `reading the properties of ${name}`);
-    // #1800: More bytes cannot make a declared compression method supported.
-    return error instanceof UnsupportedZipMethod ? {} : undefined;
+    return undefined;
   }
 }
