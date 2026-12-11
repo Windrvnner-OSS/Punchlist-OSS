@@ -28,7 +28,7 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-async function startOffice() {
+function startOffice() {
   const launcher = Object.assign(new EventEmitter(), { pid: 123, kill: vi.fn(() => true) });
   const helper = Object.assign(new EventEmitter(), {
     stderr: new PassThrough(),
@@ -42,28 +42,26 @@ async function startOffice() {
   installErrorNotes(log);
   const failure = vi.fn();
   const completion = run('office', [], 10).catch(failure);
-  await vi.advanceTimersByTimeAsync(10);
   return { launcher, helper, log, failure, completion };
 }
 
-it('quarantines the profile without waiting for a stuck helper when the launcher exits', async () => {
-  const { launcher, helper, log, failure, completion } = await startOffice();
+it('signals the launcher and quarantines the profile at the deadline when both processes are stuck', async () => {
+  const { launcher, helper, failure, completion } = startOffice();
+  await vi.advanceTimersByTimeAsync(9);
   expect(failure).not.toHaveBeenCalled();
-  launcher.emit('exit', 0, null);
-  await vi.advanceTimersByTimeAsync(0);
-  expect(failure).toHaveBeenCalledWith(expect.any(StillRunning));
-  await completion;
-  expect(helper.kill).not.toHaveBeenCalled();
-  helper.emit('error', new Error('late taskkill error'));
-  await vi.advanceTimersByTimeAsync(0);
-  expect(log).toHaveBeenCalledWith(expect.objectContaining({
-    text: expect.stringContaining(`${taskkill}: late taskkill error`),
-  }));
   expect(launcher.kill).not.toHaveBeenCalled();
+  await vi.advanceTimersByTimeAsync(1);
+  expect(failure).toHaveBeenCalledWith(expect.any(StillRunning));
+  expect(launcher.kill).toHaveBeenCalledExactlyOnceWith('SIGKILL');
+  expect(helper.kill).not.toHaveBeenCalled();
+  await completion;
 });
 
-it.each(['start', 'exit'])('falls back to the launcher and logs the exact helper %s failure', async (kind) => {
-  const { launcher, helper, log, failure, completion } = await startOffice();
+it.each(['start', 'exit'])('logs the exact late helper %s failure', async (kind) => {
+  const { launcher, helper, log, failure, completion } = startOffice();
+  await vi.advanceTimersByTimeAsync(10);
+  await completion;
+  launcher.emit('exit', null, 'SIGKILL');
   const stderr = '  Access denied, été\r\n';
   if (kind === 'start') {
     helper.emit('error', new Error('spawn ENOENT'));
@@ -75,51 +73,33 @@ it.each(['start', 'exit'])('falls back to the launcher and logs the exact helper
   expect(launcher.kill).toHaveBeenCalledExactlyOnceWith('SIGKILL');
   const diagnostic = kind === 'start' ? `${taskkill}: spawn ENOENT` : `${taskkill} exit 5: ${stderr}`;
   expect(log).toHaveBeenCalledWith(expect.objectContaining({ text: expect.stringContaining(diagnostic) }));
-  expect(failure).not.toHaveBeenCalled();
-  launcher.emit('exit', null, 'SIGKILL');
-  await completion;
-  expect(failure).toHaveBeenCalledWith(expect.any(StillRunning));
+  expect(failure).toHaveBeenCalledExactlyOnceWith(expect.any(StillRunning));
 });
 
-it('quarantines the profile when taskkill reports that the process was not found', async () => {
-  const { launcher, helper, log, failure, completion } = await startOffice();
-  const stderr = 'ERROR: The process was not found.\r\n';
-  helper.stderr.write(stderr);
-  helper.emit('close', 128, null);
-  await vi.advanceTimersByTimeAsync(0);
-  launcher.emit('exit', 0, null);
-  await completion;
-  expect(failure).toHaveBeenCalledWith(expect.any(StillRunning));
-  expect(launcher.kill).toHaveBeenCalledExactlyOnceWith('SIGKILL');
-  expect(log).toHaveBeenCalledWith(expect.objectContaining({
-    text: expect.stringContaining(`${taskkill} exit 128: ${stderr}`),
-  }));
-});
-
-it('requires launcher exit even after successful tree delivery', async () => {
-  const { launcher, helper, failure, completion } = await startOffice();
+it('keeps the profile quarantined when helper success arrives after the deadline', async () => {
+  const { launcher, helper, failure, completion } = startOffice();
+  await vi.advanceTimersByTimeAsync(10);
   helper.emit('close', 0, null);
-  await vi.advanceTimersByTimeAsync(0);
-  expect(failure).not.toHaveBeenCalled();
   launcher.emit('exit', null, 'SIGKILL');
   await completion;
-  expect(failure).toHaveBeenCalledWith(expect.objectContaining({ message: 'it took too long' }));
-  expect(failure.mock.calls[0][0]).not.toBeInstanceOf(StillRunning);
+  expect(failure).toHaveBeenCalledExactlyOnceWith(expect.any(StillRunning));
 });
 
 it.each(['emits', 'throws', 'returns false'])(
   'keeps both diagnostics and quarantines the profile when the direct kill %s',
   async (kind) => {
-    const { launcher, helper, log, failure, completion } = await startOffice();
+    const { launcher, helper, log, failure, completion } = startOffice();
     const directError = Object.assign(new Error('kill EPERM'), { code: 'EPERM' });
     launcher.kill.mockImplementation(() => {
       if (kind === 'throws') throw directError;
       if (kind === 'emits') launcher.emit('error', directError);
       return false;
     });
+    await vi.advanceTimersByTimeAsync(10);
     const stderr = '  Access denied, été\r\n';
     helper.stderr.write(stderr);
     helper.emit('close', 5, null);
+    await vi.advanceTimersByTimeAsync(0);
     await completion;
     expect(failure).toHaveBeenCalledExactlyOnceWith(expect.any(StillRunning));
     expect(log).toHaveBeenCalledWith(expect.objectContaining({
@@ -132,17 +112,3 @@ it.each(['emits', 'throws', 'returns false'])(
     }
   },
 );
-
-it.each([false, true])('quarantines on launcher error before exit (helper confirmed: %s)', async (confirmed) => {
-  const { launcher, helper, failure, completion } = await startOffice();
-  if (confirmed) {
-    helper.emit('close', 0, null);
-    await vi.advanceTimersByTimeAsync(0);
-  }
-  const error = new Error('launcher error during stop');
-  launcher.emit('error', error);
-  await completion;
-  expect(failure).toHaveBeenCalledExactlyOnceWith(expect.any(StillRunning));
-  expect(failure.mock.calls[0][0].cause.cause).toBe(error);
-  if (!confirmed) helper.emit('close', 0, null);
-});

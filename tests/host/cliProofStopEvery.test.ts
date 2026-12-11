@@ -51,7 +51,9 @@ beforeAll(async () => {
 
 office('an interrupted ask answers from what it found, and the next ask works', async () => {
   holds.hold('CHAT');
-  const first = startCli(pc, fixture.program.file, holds.env, 'ask', '--message', 'What is the lock-up?', '--deal', '1');
+  const first = startCli(
+    pc, fixture.program.file, holds.env, 'ask', '--message', 'What is the lock-up?', '--deal', '1',
+  );
   await modelHandoff('CHAT', 'asked');
   await killCli(first);
   await peerLeft('Chat');

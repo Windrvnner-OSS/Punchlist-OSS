@@ -119,14 +119,13 @@ function stopOffice(
     if (state.problem) unconfirmed(state.problem);
     return;
   }
-  // A failed tree stop can still end the launcher. Only target the original live handle.
-  state.problem = new Error('the Windows process tree stop was not confirmed');
+  // Start the best-effort tree stop before signalling the original handle, without waiting for either process.
   void taskkillTree(child.pid, invokeTaskkill).then((problem) => {
-    state.problem = problem;
-    if (!problem) return;
-    noted(problem, 'stopping the LibreOffice process tree');
-    if (!state.exited) stopLauncher(child, transport, unconfirmed);
+    if (problem) noted(problem, 'stopping the LibreOffice process tree');
   });
+  state.problem = new Error('the Windows process tree stop was not confirmed');
+  if (!state.exited) stopLauncher(child, transport, unconfirmed);
+  unconfirmed(state.problem);
 }
 
 function officeExitError(code: number | null, signal: NodeJS.Signals | null, text: string, timedOut: boolean) {
@@ -135,8 +134,8 @@ function officeExitError(code: number | null, signal: NodeJS.Signals | null, tex
 }
 
 /**
- * Runs a program and waits. When it overruns, it and everything it started are stopped, and the run fails only once
- * the stop is confirmed, so a next run never meets them; if it cannot be confirmed the failure is a `StillRunning`.
+ * Runs a program and tries to stop its tree when it overruns. An unconfirmed stop fails with `StillRunning`
+ * so a later run cannot reuse the profile.
  */
 export function run(
   cmd: string, args: string[], timeoutMs: number, transport: OfficeTransport = officeTransport,

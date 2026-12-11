@@ -214,7 +214,8 @@ describe('a save cut off by the PC stopping', () => {
     const next = await restart(disk2, dealId);
     expect(next.interruptedOps().map((o) => [o.command, o.state])).toEqual([['EditQuestionField', 'interrupted']]);
     expect(q(next, dealId, 5).text).toBe(wording[4]);
-    expectOk(await next.retryOp(next.interruptedOps()[0].id)); expect(q(next, dealId, 5).text).toBe('Typed as the power went');
+    expectOk(await next.retryOp(next.interruptedOps()[0].id));
+    expect(q(next, dealId, 5).text).toBe('Typed as the power went');
   });
 
   it('an Undo cut off after its line is written is known to be done too: its line names the Undo’s own entry, not the one it undoes', async () => {

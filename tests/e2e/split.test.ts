@@ -575,7 +575,9 @@ describe('two PCs share a deal\'s checks', () => {
     }
   }
 
-  it('11. a member whose model service is away while the other PC has gone: it keeps trying in the background and finishes once the service is back; a short outage does not end a lone check', async () => {
+  it('11. a member whose model service is away while the other PC has gone: ' +
+    'it keeps trying in the background and finishes once the service is back; ' +
+    'a short outage does not end a lone check', async () => {
     await finishWithOfficeGone();
     // alone, with the service away for one call: the check ends as usual, even when the rest of it, once the service
     // is back, takes longer than the time a person is kept waiting (#131). Two items a call keep the rest over it.

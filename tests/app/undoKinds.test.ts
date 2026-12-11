@@ -43,7 +43,9 @@ describe('Undo across a record and its tombstone', () => {
   it('refuses to undo an older delete after another person restored the question, answered it and deleted it again', async () => {
     const A = pc('PC A', 'adoe'), B = pc('PC B', 'sroe');
     const { dealId, qid } = await oneQuestion(A);
-    const del1 = await A.store.dispatch(DeleteQuestion, { dealId, questionId: qid }); expectOk(del1); const op1 = (del1 as any).value.opId;
+    const del1 = await A.store.dispatch(DeleteQuestion, { dealId, questionId: qid });
+    expectOk(del1);
+    const op1 = (del1 as any).value.opId;
     carry(A.shared, B.shared); await B.store.boot(); await B.store.loadDeal(dealId, { gaps: false }); await B.drain();
     expectOk(await B.store.dispatch(RestoreQuestion, { dealId, questionId: qid }));
     expectOk(await B.store.dispatch(SetResponse, { dealId, questionId: qid, response: 'Bond issued March 3.' }));

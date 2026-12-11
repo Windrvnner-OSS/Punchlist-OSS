@@ -4,9 +4,6 @@ export interface Folder {
   size(name: string): number;
   modifiedAt?(name: string): number;
   read(name: string): string | null;
-  /** Open the file as usual, but omit unchanged bytes from a previously opened version. */
-  readChanged?(name: string, version?: string): { bytes: Buffer | null; version?: string } | undefined;
-  writeBytes?(name: string, bytes: Uint8Array): void;
   append(name: string, text: string): void;
   write(name: string, text: string): void;
   /** The file's bytes as they are on disk, or null when absent. A folder that holds only text may leave this out. */

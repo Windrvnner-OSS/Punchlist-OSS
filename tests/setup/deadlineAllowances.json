@@ -72,9 +72,9 @@
   "tests/app/deletedTwiceScale.test.ts": [
     {
       "kind": "test",
-      "timeout": 240000,
+      "timeout": 120000,
       "count": 1,
-      "processReason": "The file took 47 s when run alone and runs serially."
+      "processReason": "The file took 47 s when run alone. It runs serially and shares CI load."
     }
   ],
   "tests/app/dispatchCatalog.test.ts": [

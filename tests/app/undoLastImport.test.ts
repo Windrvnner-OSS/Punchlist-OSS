@@ -55,7 +55,11 @@ const rows = (count: number, answer = (index: number) => index % 5 === 0 ? `See 
     responded: '',
     status: '' as const,
   }));
-const run = async (store: Store, cmd: any, input: any) => { const r = await store.dispatch(cmd, input); expectOk(r, JSON.stringify(!r.ok && r.error)); return r as any; };
+const run = async (store: Store, cmd: any, input: any) => {
+  const r = await store.dispatch(cmd, input);
+  expectOk(r, JSON.stringify(!r.ok && r.error));
+  return r as any;
+};
 async function deal2000(d?: Disk) {
   const { store } = make(d); await store.boot(); await run(store, CreateDeal, { name: 'Proseware', folders: [] });
   const dealId = Object.keys(store.get().deals)[0]; await store.loadDeal(dealId, { gaps: false });

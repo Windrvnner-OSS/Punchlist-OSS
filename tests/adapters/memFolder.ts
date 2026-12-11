@@ -6,7 +6,7 @@ import { Mem } from './memRepo';
 
 const fail = (code: string, name: string) => Object.assign(new Error(`${code}: ${name}`), { code });
 
-export function memFolder(): Required<Omit<LockableFolder, 'readChanged' | 'writeBytes'>> {
+export function memFolder(): Required<LockableFolder> {
   const mem = new Mem();
   return {
     list: () => mem.list(),

@@ -235,5 +235,5 @@ describe('deletes across PCs at deal scale, realistic list', () => {
     const final = new Map((await publicQuestions(C, dealId)).map((question) => [question.id, question.response]));
     expect([...final.keys()].sort()).toEqual(initial.map(({ id }) => id).sort());
     for (const id of restored) expect([final.get(id)]).toEqual(responses.get(id));
-  }, 240_000);
+  }, 120_000);
 });

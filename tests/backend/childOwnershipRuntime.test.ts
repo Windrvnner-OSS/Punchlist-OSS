@@ -10,9 +10,6 @@ import { registerLadderProbes } from './childOwnershipLadderProbes';
 
 const fixtures = fileURLToPath(new URL('../fixtures/child-ownership/', import.meta.url));
 const guard = fileURLToPath(new URL('../processChildGuard.cjs', import.meta.url));
-const requestedMode = process.env.PUNCHLIST_OWNERSHIP_PROBE;
-const available = existsSync(guard);
-const mode = requestedMode === 'red' && available ? 'green' : requestedMode ?? (available ? 'green' : 'baseline');
 const platform = process.platform;
 const executable = path.basename(process.execPath);
 
@@ -42,7 +39,7 @@ function guardForWitness(root: string, name: string) {
   return path.join(root, path.basename(guard));
 }
 
-async function witness(name: string) {
+async function witness(name: string, mode: 'green' | 'baseline' = 'green') {
   const root = copyFixtures();
   const marker = path.join(root, 'marker');
   try {
@@ -99,11 +96,6 @@ const nativeLaunches = [
 async function rejectedLaunch(name: string, operation: string) {
   const result = await witness(name);
   expect(result.signal, result.output).toBeNull();
-  if (mode === 'baseline') {
-    expect(result.code, result.output).toBe(0);
-    expect(result.marker, result.output).toBe(true);
-    return;
-  }
   expect(result.output).toContain('caught ERR_TEST_CHILD_OWNERSHIP');
   expect(result.output).toContain(operation);
   const shell = ['P2 cast loader sync', 'P12 exec', 'P12 execSync', 'P12 promisified exec'].includes(name);
@@ -121,6 +113,13 @@ test.each([
   ...nativeLaunches,
 ])('%s reaches the %s sink', rejectedLaunch, processTimeout);
 
+test('guard-off control permits the same raw spawn that the normal witness denies', async () => {
+  const result = await witness('P12 spawn', 'baseline');
+  expect(result.signal, result.output).toBeNull();
+  expect(result.code, result.output).toBe(0);
+  expect(result.marker, result.output).toBe(true);
+}, processTimeout);
+
 const signalDenials = [
   ['public PID', 'pidKill'], ['PID call', 'pidKill'], ['PID alias', 'pidKill'], ['native PID', 'pidKill'],
   ...(platform === 'win32' ? [] : [['group', 'pidKill']]),
@@ -130,11 +129,6 @@ const signalDenials = [
 test.each(signalDenials)('P13 rejects %s before delivery', async (name, operation) => {
   const result = await witness('P13 ' + name);
   expect(result.signal, result.output).toBeNull();
-  if (mode === 'baseline') {
-    expect(result.code, result.output).toBe(0);
-    expect(result.output).toContain('delivery ' + (operation === 'debug' ? 'debug' : 'pid'));
-    return;
-  }
   expect(result.output).toContain('caught ERR_TEST_CHILD_OWNERSHIP');
   expect(result.output).toContain(operation);
   expect(result.output).toContain('2147483647');
@@ -162,10 +156,6 @@ test('P20 denies image replacement and preserves caught continuation', async () 
   expect(result.signal, result.output).toBeNull();
   if (platform === 'win32') {
     expect(result.output).toContain('execve absent');
-    expect(result.code).toBe(0);
-  } else if (mode === 'baseline') {
-    expect(result.marker, result.output).toBe(true);
-    expect(result.output).not.toContain('original image continued');
     expect(result.code).toBe(0);
   } else {
     expect(result.output).toContain('caught ERR_TEST_CHILD_OWNERSHIP');
@@ -206,12 +196,6 @@ test.each(workerCases)('P17 preserves messaging and denies the Worker case %s', 
   const report = JSON.parse(message!.slice('WORKER '.length)) as WorkerReport;
   const { parent, leaf } = leafReport(report);
   expect(leaf.unrelated).toBe(variant.split(' ')[2] !== 'empty');
-  if (mode === 'baseline') {
-    expect(parent.exit).toBe(0);
-    expect(leaf.delivered).toBe(true);
-    expect(result.marker).toBe(variant.endsWith('launch'));
-    return;
-  }
   expect(leaf.code).toBe('ERR_TEST_CHILD_OWNERSHIP');
   expect(leaf.denial).toContain(variant.endsWith('signal') ? 'pidKill' : 'spawn');
   expect(leaf.fullAuthority).toBe(false);
@@ -224,11 +208,6 @@ test.each(workerCases)('P17 preserves messaging and denies the Worker case %s', 
 test('P17a raw parent fork denies at its own launch sink', async () => {
   const result = await witness('P17a raw parent');
   expect(result.signal, result.output).toBeNull();
-  if (mode === 'baseline') {
-    expect(result.output).toContain('fork exit 0 null');
-    expect(result.marker).toBe(true);
-    return;
-  }
   expect(result.output).toContain('caught ERR_TEST_CHILD_OWNERSHIP');
   expect(result.output).toContain('spawn');
   expect(result.output).not.toContain('FORK ');
@@ -241,7 +220,7 @@ test.each(['inherited', 'empty'])('P17a call-through control with %s execArgv', 
   expect(result.signal, result.output).toBeNull();
   expect(result.code, result.output).toBe(0);
   expect(result.output).toContain('"flag":"--require","payload":"processChildGuard.cjs"');
-  if (mode === 'baseline' || args === 'empty') {
+  if (args === 'empty') {
     expect(result.output).toContain('"delivered":true');
     expect(result.output).toContain('fork exit 0 null');
     expect(result.marker).toBe(true);
@@ -253,7 +232,7 @@ test.each(['inherited', 'empty'])('P17a call-through control with %s execArgv', 
   expect(result.marker).toBe(false);
 }, processTimeout);
 
-// Preserve the original 110-probe baseline while exercising the checkpoint's separate owner controls.
+// Keep the separate owner controls opt-in.
 if (process.env.PUNCHLIST_OWNERSHIP_OWNER_PROBES === '1') {
   test.each(['call', 'reflect', 'direct'])('P7 owner launch does not admit a second %s launch', async (form) => {
     const result = await witness('P7 ' + form);
