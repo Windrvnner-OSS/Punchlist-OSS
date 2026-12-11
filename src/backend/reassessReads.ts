@@ -5,8 +5,9 @@
 import { keepsPlaces, type Fitted } from '../domain/cite';
 import { MODEL_TEXT_MAX, overTarget } from '../domain/importExport';
 import type { Source } from '../domain/model';
+import { expected } from '../domain/errors';
 import { fail, ok, type Result } from '../domain/result';
-import { batchesOf, splitBatch } from './agentBatches';
+import { pairedBatchesOf, splitBatch } from './agentBatches';
 import type { Cited, DealDoc, FittedAnswer, Sent } from './agentKit';
 import type { DocRecord } from './documents';
 import { earlierSourceListing, reassessPrompt } from './fencedPrompts';
@@ -50,41 +51,7 @@ type ReassessmentReads = {
 
 /** A listed pair occupies one unit at the position of its first listed document. */
 export function reassessmentBatches(docs: DealDoc[], clean: Map<string, DocRecord>, batchWidth: number) {
-  const blacklineFor = new Map<string, DealDoc>();
-  for (const doc of docs) {
-    const companion = clean.get(doc.rec.docId);
-    if (companion && !blacklineFor.has(companion.docId)) blacklineFor.set(companion.docId, doc);
-  }
-  const units = new Set(docs.map((doc) => blacklineFor.get(doc.rec.docId) ?? doc));
-  return batchesOf([...units], () => clean, batchWidth);
-}
-
-/** Retry a refused reassessment on its leading half, keeping a blackline with its clean draft. */
-function halveReassessment(sent: Sent[], clean: Map<string, DocRecord>): boolean {
-  const [batch] = reassessmentBatches(sent, clean, Infinity);
-  const [half] = splitBatch(batch);
-  if (!half || half.recs.length >= sent.length) return false;
-  sent.splice(0, sent.length, ...half.recs);
-  return true;
-}
-
-/** A refused reassessment retries on less evidence in the same round. */
-export async function readReassessmentRound(
-  sent: Sent[],
-  read: () => Promise<Result<ReadReply | null>>,
-  cleanDraftsOf: (dealId: string) => Map<string, DocRecord>,
-  failure: (error: unknown, message: string) => Result<never>,
-): Promise<Result<ReadReply | null>> {
-  for (;;) {
-    try {
-      return await read();
-    } catch (error) {
-      if (!isTooLong(error)) throw error;
-      if (!halveReassessment(sent, cleanDraftsOf(sent[0].dealId))) {
-        return failure(error, 'The documents could not be read');
-      }
-    }
-  }
+  return pairedBatchesOf(docs, () => clean, batchWidth);
 }
 
 const reassessedParas = (reply: Record<string, unknown>) => modelProse(reply, 'body')
@@ -117,22 +84,30 @@ export async function readReassessment(
     wrong: `"body" has no paragraphs in it, or is over ${MODEL_TEXT_MAX.toLocaleString('en-US')} characters`,
   };
   const shape = '{"body": ["one paragraph per string, with [^n] or [^absent]"], "sources": [...]}';
-  const queue = reassessmentBatches(page, clean, width).map((batch) => batch.recs);
+  const queue = reassessmentBatches(page, clean, width);
   const earlier = new Map<string, Sent>();
   let carried: { text: string; sources: Source[] } = { text: original, sources: [] };
   for (let batch = queue.shift(); batch; batch = queue.shift()) {
+    const { recs } = batch;
     const body = carried.text.split(PARAGRAPH_SEAM).join('\n\n');
     const prompt = reassessPrompt(title, [body], responses, earlierSourceListing(carried.sources));
-    const r = await read(prompt, shape, { ...again, earlier: [...earlier.values()] }, batch);
+    const r = await read(prompt, shape, { ...again, earlier: [...earlier.values()] }, recs).catch((error: unknown) => {
+      const halves = isTooLong(error) ? splitBatch(batch) : [];
+      if (!halves.length) throw error;
+      expected(error, 'toolong');
+      queue.unshift(...halves);
+      return undefined;
+    });
+    if (!r) continue;
     if (!r.ok) return r;
     const { reply, sent } = r.value;
     if (!again.usable(reply)) return notRead('The reassessed reply could not be used.');
     const sentIds = new Set(sent.map(({ rec }) => rec.docId));
-    const remaining = batch.filter(({ rec }) => !sentIds.has(rec.docId));
-    if (remaining.length === batch.length) {
+    const remaining = recs.filter(({ rec }) => !sentIds.has(rec.docId));
+    if (remaining.length === recs.length) {
       return fail({ kind: 'failed', message: 'The documents for this could not be opened on this PC' });
     }
-    if (remaining.length) queue.unshift(remaining);
+    if (remaining.length) queue.unshift(...reassessmentBatches(remaining, clean, width));
     sent.forEach((attachment) => {
       earlier.set(attachment.rec.docId, attachment);
     });
