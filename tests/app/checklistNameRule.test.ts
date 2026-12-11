@@ -1,9 +1,10 @@
 import { expect, it } from 'vitest';
 import { createCatalogSession } from '../../src/app/dispatchCatalog';
+import { listName } from '../../src/app/checklistView';
 import { listTarget } from '../../src/app/checklistReview';
 import { CreateDeal, EditDeal } from '../../src/app/commands/deals';
 import { BringInList } from '../../src/app/commands/checklist';
-import { firmOf, listId } from '../../src/domain/checklist';
+import { firmOf, Item, LAYER_NAMES, LAYERS, listId } from '../../src/domain/checklist';
 import { resultValue } from '../../src/domain/result';
 import { recoveryApp } from './recoveryKit';
 
@@ -86,5 +87,47 @@ it('swaps lists when inner spacing changes and saves a subsequent accent edit', 
   } finally {
     app.store.closing();
     await app.repo.close();
+  }
+});
+
+it.each(LAYERS.filter((layer) => layer !== 'broad'))('uses the domain label when editing %s', async (layer) => {
+  const app = recoveryApp();
+  const original = LAYER_NAMES[layer].one;
+  const label = 'Layer label from metadata';
+  try {
+    const { store } = app;
+    await store.boot();
+    const created = resultValue(await store.dispatch(CreateDeal, { name: 'Test', folders: [] }));
+    await store.settled(created.opId);
+    const [dealId] = Object.keys(store.get().deals);
+    LAYER_NAMES[layer].one = label;
+    resultValue(await store.dispatch(EditDeal, { dealId, [layer]: 'Selected list' }));
+    expect(store.get().ui.toasts.at(-1)?.text).toBe(`${label} set to Selected list`);
+    resultValue(await store.dispatch(EditDeal, { dealId, [layer]: '' }));
+    expect(store.get().ui.toasts.at(-1)?.text).toBe(`${label} cleared`);
+  } finally {
+    LAYER_NAMES[layer].one = original;
+    app.store.closing();
+    await app.repo.close();
+  }
+});
+
+it('uses the domain label when grouping general checklist items', () => {
+  const item = Item.parse({
+    id: 'i_000000000000000000000001',
+    dealId: 'd_00000000000000000000000000',
+    rev: 0,
+    createdAt: '',
+    updatedAt: '',
+    text: 'First request',
+    from: [{ layer: 'broad' }],
+  });
+  const original = LAYER_NAMES.broad.one;
+  try {
+    const label = 'Layer label from metadata';
+    LAYER_NAMES.broad.one = label;
+    expect(listName(item)).toBe(label);
+  } finally {
+    LAYER_NAMES.broad.one = original;
   }
 });

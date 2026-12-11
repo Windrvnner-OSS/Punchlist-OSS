@@ -1,5 +1,7 @@
 // @vitest-environment node
 import { expect, test } from 'vitest';
+import type { AgentRun } from '../../src/backend/agentRun';
+import { inToolScope } from '../../src/backend/agentStop';
 import { currentStopSignal, withStopSignal } from '../../src/backend/signInToken';
 import { nodeAi } from '../../src/backend/ai';
 import { openAiService } from '../../src/backend/openai';
@@ -173,4 +175,22 @@ test('stops a brief call in flight and finishes the chat without it', async () =
     ambient.abort();
     await ai.close();
   }
+});
+
+function toolScope(toolStop: AbortController) {
+  const run = { progress: { toolStop } } as AgentRun;
+  return inToolScope(run, async () => currentStopSignal());
+}
+
+test('preserves the tool signal identity without an ambient stop', async () => {
+  const tool = new AbortController();
+  expect(await toolScope(tool)).toBe(tool.signal);
+});
+
+test('keeps the ambient reason when both tool and ambient signals are already stopped', async () => {
+  const tool = new AbortController();
+  tool.abort(new Error('Tool already stopped'));
+  const reason = new Error('Ambient already stopped');
+  const ambient = AbortSignal.abort(reason);
+  expect((await withStopSignal(ambient, () => toolScope(tool)))?.reason).toBe(reason);
 });

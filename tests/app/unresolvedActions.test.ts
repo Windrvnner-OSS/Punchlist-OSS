@@ -10,11 +10,12 @@ import { CATALOG } from '../fixtures/catalogEntries';
 import { CreateFinding, EditFinding } from '../../src/app/commands/findings';
 import { CreateQuestion, DeleteQuestion, EditQuestionField } from '../../src/app/commands/questions';
 import { Undo } from '../../src/app/commands/undo';
-import { dealQuestions, unresolvedTargets } from '../../src/app/state';
+import { dealQuestions, nextQuestionNumber, unresolvedTargets } from '../../src/app/state';
 import type { Store } from '../../src/app/store';
 import { notFound, ok, rejected } from '../../src/domain/result';
 import type { AiService } from '../../src/ports';
 import { freshStore, make, largeDeal, operations, QUESTIONS, refusal } from './dealKit';
+import { mixedUnresolved } from './unresolvedKit';
 
 /** The open question the model says covers the Alpha finding, and that finding, as the link tests have them. */
 const COVERING = 'Certificate renewal lender compliance';
@@ -90,10 +91,17 @@ describe('the unresolved actions on a deal of 2,000 questions', { timeout: 120_0
 
   it('applies the preview on another store, asking the model nothing; Undo takes it back', async () => {
     const { store, dealId, phrase, asked } = await unresolvedDeal();
+    for (let index = 0; index < 75; index++) {
+      const workstream = ['Finance', 'Tax', 'Operations'][index % 3];
+      expect(refusal(await store.dispatch(CreateFinding, { dealId, title: `Open point ${index}`, workstream })))
+        .toBeNull();
+    }
     const preview = await previewOf(store, dealId);
     const beforeCalls = [phrase.mock.calls.length, asked.mock.calls.length];
     const fresh = await freshStore(store, dealId);
     expect(ApplyUnresolved.input.safeParse({ dealId, ...preview }).success).toBe(true);
+    const firstNumber = nextQuestionNumber(store.get(), dealId);
+    const targets = new Map(unresolvedTargets(store.get(), dealId).map((point) => [point.key, point]));
     const applied = await ApplyUnresolved.run(fresh, { dealId, ...preview });
     if (!applied.ok) throw chained(applied.error.message, applied.error);
     // the linked point is linked, not asked again: every other phrased point is a new question
@@ -103,6 +111,29 @@ describe('the unresolved actions on a deal of 2,000 questions', { timeout: 120_0
     expect(after).toHaveLength(QUESTIONS + 1 + preview.points.length);
     const covering = after.find((q) => q.text === COVERING)!;
     expect(covering.linkedFinding).toBe(preview.links[0].point.slice('f:'.length));
+    expect(preview.points.length).toBeGreaterThan(200);
+    expect(new Set(preview.points.map((point) => point.workstream)).size).toBeGreaterThan(3);
+    const byNumber = new Map(after.map((question) => [question.n, question]));
+    const created = preview.points.map((point, index) => {
+      const number = firstNumber + index;
+      const question = byNumber.get(number);
+      if (!question) throw new Error(`Missing created question ${number}`);
+      expect(question).toMatchObject({ text: point.text, workstream: point.workstream });
+      const source = targets.get(point.key);
+      if (!source) throw new Error(`Missing unresolved target ${point.key}`);
+      const link = source.kind === 'gap' ? { linkedItem: source.itemId } : { linkedFinding: source.findingId };
+      if (source.kind === 'gap') expect(question.linkedItem?.id).toBe(source.itemId);
+      else expect(question.linkedFinding).toBe(source.findingId);
+      return { result: 'created', point: point.key, questionId: question.id, number, workstream: point.workstream,
+        ...link };
+    });
+    expect(applied.value).toMatchObject({
+      workstreams: preview.points.map((point) => point.workstream),
+      results: [...created, {
+        result: 'linked', point: preview.links[0].point, questionId: preview.links[0].questionId,
+        number: covering.n, workstream: covering.workstream, linkedFinding: covering.linkedFinding,
+      }],
+    });
     expect(after.some((q) => q.text === phrased(UNPHRASED))).toBe(false);
     expect(refusal(await fresh.dispatch(Undo, { opId: applied.value.opId }))).toBeNull();
     expect(questions(fresh, dealId)).toHaveLength(QUESTIONS + 1);
@@ -215,6 +246,17 @@ describe('the unresolved actions on a deal of 2,000 questions', { timeout: 120_0
     expect(refusal(await PreviewUnresolved.run(store, unknown))).toMatchObject({ kind });
     expect(refusal(await ApplyUnresolved.run(store, { ...unknown, points: [], links: [] }))).toMatchObject({ kind });
   });
+});
+
+it('reports an existing question linked to a checklist item in a mixed apply', async () => {
+  const { store, dealId, data, expectedResults } = await mixedUnresolved();
+  const applied = await ApplyUnresolved.run(store, { dealId, ...data });
+  if (!applied.ok) throw new Error(applied.error.message);
+  expect(applied.value).toMatchObject({ added: 1, linked: 2 });
+  const expected = expectedResults();
+  expect(applied.value.results).toEqual(expected);
+  const itemLink = expected[1];
+  expect(store.get().questions[itemLink.questionId].linkedItem?.id).toBe(itemLink.linkedItem);
 });
 
 describe('applying with no offered links', () => {

@@ -7,7 +7,7 @@ import { localYmd } from './model';
 import { CitedBody, CitedValue, plainCited } from './citedValue';
 import { chained } from './errors';
 import { numberParts } from './questionNumber';
-import { isRealDate } from './model';
+import { excelCellYear, formatYmd, isRealDate, monthNumber } from './dates';
 import { AI_LABEL, control } from '../control';
 import { oneLine } from './whitespace';
 
@@ -74,43 +74,56 @@ export function suggestMapping(columns: string[]): Mapping {
   };
 }
 
-const MONTHS = [
-  'january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october', 'november',
-  'december',
-];
-/** a month written as a word: its full name or first three letters (and "sept"), as Excel takes it; no other */
-const monthOf = (word: string): number | undefined => {
-  const w = word.toLowerCase();
-  const i = MONTHS.findIndex((m) => m === w || m.slice(0, 3) === w || (m === 'september' && w === 'sept'));
-  return i < 0 ? undefined : i + 1;
-};
-const ymd = (y: number, m: number, d: number) => { const s = `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`; return isRealDate(s) ? s : null; };
+function checkedYmd(year: number, month: number, day: number): string | null {
+  const date = formatYmd(year, month, day);
+  return isRealDate(date) ? date : null;
+}
 
-/** a two-digit year as Excel reads one typed in a cell: 00–29 are 2000–2029, 30–99 are 1930–1999 */
-const fullYear = (y: string) => (y.length === 4 ? +y : +y < 30 ? 2000 + +y : 1900 + +y);
 /** a time after a date ("12:00:00", "3:30 PM"), as a date-and-time cell reads */
 const TIME = /[ T]+([01]?\d|2[0-3]):[0-5]\d(?::[0-5]\d(?:\.\d+)?)?(?:\s*[AaPp]\.?[Mm]\.?)?$/;
 
-/**
- * Every way a date cell can be read: [''] for blank, [] when it is not a real calendar date, one date, or for a numeric
- * date valid both ways ("02.11.2026") the month-first reading then the day-first one. prepareImport chooses between the two.
- */
-function dateReadings(v: unknown): string[] {
-  const one = (d: string | null) => (d === null ? [] : [d]);
-  const s0 = String(v ?? '').trim(); if (!s0) return [''];
-  let m: RegExpExecArray | null;
-  if ((m = /^(\d{4})-(\d{1,2})-(\d{1,2})(?:[T ].*)?$/.exec(s0))) return one(ymd(+m[1], +m[2], +m[3]));
-  const s = s0.replace(TIME, '');
-  if ((m = /^(\d{4})([\/.])(\d{1,2})\2(\d{1,2})$/.exec(s))) return one(ymd(+m[1], +m[3], +m[4]));   // year first: 2026/11/02
-  if ((m = /^(\d{1,2})[\/.\-](\d{1,2})[\/.\-](\d{4}|\d{2})$/.exec(s))) { const a = +m[1], b = +m[2], y = fullYear(m[3]); if (a > 12 && b <= 12) return one(ymd(y, b, a)); if (a <= 12 && b <= 12 && a !== b) return [ymd(y, a, b)!, ymd(y, b, a)!]; return one(ymd(y, a, b)); }
-  const day = String.raw`(\d{1,2})(?:st|nd|rd|th)?`; const sep = String.raw`[\s,\-]+`;
-  if ((m = new RegExp(`^([A-Za-z]{3,9})\\.?${sep}${day}${sep}(\\d{4}|\\d{2})$`, 'i').exec(s))) {
-    const mo = monthOf(m[1]);
-    return one(mo ? ymd(fullYear(m[3]), mo, +m[2]) : null);
+function validReadings(...candidates: (string | null)[]): string[] {
+  return candidates.filter((date): date is string => date !== null);
+}
+
+function numericDateReadings(first: number, second: number, year: number): string[] {
+  if (first > 12 && second <= 12) return validReadings(checkedYmd(year, second, first));
+  const monthFirst = checkedYmd(year, first, second);
+  // Only real dates go into the context check, in the existing month-first order.
+  if (first <= 12 && second <= 12 && first !== second) {
+    return validReadings(monthFirst, checkedYmd(year, second, first));
   }
-  if ((m = new RegExp(`^${day}${sep}([A-Za-z]{3,9})\\.?${sep}(\\d{4}|\\d{2})$`, 'i').exec(s))) {
-    const mo = monthOf(m[2]);
-    return one(mo ? ymd(fullYear(m[3]), mo, +m[1]) : null);
+  return validReadings(monthFirst);
+}
+
+/**
+ * Every way a date cell can be read. A blank gives [''], an invalid date gives [],
+ * and a numeric date valid both ways gives the month-first reading before the day-first one.
+ */
+function dateReadings(value: unknown): string[] {
+  const raw = String(value ?? '').trim();
+  if (!raw) return [''];
+  let match = /^(\d{4})-(\d{1,2})-(\d{1,2})(?:[T ].*)?$/.exec(raw);
+  if (match) return validReadings(checkedYmd(+match[1], +match[2], +match[3]));
+
+  const text = raw.replace(TIME, '');
+  match = /^(\d{4})([\/.])(\d{1,2})\2(\d{1,2})$/.exec(text);
+  if (match) return validReadings(checkedYmd(+match[1], +match[3], +match[4]));
+
+  match = /^(\d{1,2})[\/.\-](\d{1,2})[\/.\-](\d{4}|\d{2})$/.exec(text);
+  if (match) return numericDateReadings(+match[1], +match[2], excelCellYear(match[3]));
+
+  const day = String.raw`(\d{1,2})(?:st|nd|rd|th)?`;
+  const sep = String.raw`[\s,\-]+`;
+  match = new RegExp(`^([A-Za-z]{3,9})\\.?${sep}${day}${sep}(\\d{4}|\\d{2})$`, 'i').exec(text);
+  if (match) {
+    const month = monthNumber(match[1]);
+    return month ? validReadings(checkedYmd(excelCellYear(match[3]), month, +match[2])) : [];
+  }
+  match = new RegExp(`^${day}${sep}([A-Za-z]{3,9})\\.?${sep}(\\d{4}|\\d{2})$`, 'i').exec(text);
+  if (match) {
+    const month = monthNumber(match[2]);
+    return month ? validReadings(checkedYmd(excelCellYear(match[3]), month, +match[1])) : [];
   }
   return [];
 }
@@ -333,13 +346,13 @@ export const sameText = (a: string, b: string) => {
 /** Two texts with the same words, differing at most in their spaces and line breaks. */
 export const sameWords = (a: string, b: string) => oneLine(a) === oneLine(b);
 
-const longDate = (iso: string) => iso.slice(0, 10); // UTC calendar date, written YYYY-MM-DD
+const utcCalendarDate = (iso: string) => iso.slice(0, 10); // UTC calendar date, written YYYY-MM-DD
 export const STATUS_LABEL: Record<QuestionStatus, string> = { open: 'Open', answered: 'Answered', closed: 'Closed' };
 
 export function responseOrigin(question: Question): string {
   const provenance = question.provenance;
   if (!provenance || !plainCited(question.response).trim()) return '';
-  if (provenance.origin === 'ai') return `${AI_LABEL} draft, accepted on ${longDate(provenance.at)}`;
+  if (provenance.origin === 'ai') return `${AI_LABEL} draft, accepted on ${utcCalendarDate(provenance.at)}`;
   if (provenance.origin === 'chat') return 'From conversation';
   return '';
 }

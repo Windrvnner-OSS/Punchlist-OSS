@@ -280,12 +280,15 @@ class LocalMeaningIndex implements MeaningSearch {
       const vectors = await this.encodes(() => this.session.encode(model, 'query', [query]));
       const { dimensions } = meaningModelSpec(model);
       const scores = scoreMeaning([...splitRows(vectors, dimensions)], rows, dimensions);
-      return { result: ok(scores), status };
+      const missing = this.session.missingError(this.options.model);
+      return {
+        result: ok(scores), status,
+        ...(missing !== undefined && { missingReplacement: errorText(missing) }),
+      };
     } catch (error) {
       const missingModel = (error as NodeJS.ErrnoException | null)?.code === 'missingModel';
-      return {
-        result: fail({ kind: 'failed', message: errorText(error) }), status, ...(missingModel && { missingModel }),
-      };
+      const message = errorText(error);
+      return { result: fail({ kind: 'failed', message }), status, ...(missingModel && { missingModel }) };
     } finally {
       await this.state(() => this.releasePin(dealId));
     }

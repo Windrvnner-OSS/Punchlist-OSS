@@ -14,6 +14,14 @@ import { appendAll } from '../domain/appendAll';
 import { isCutOff, isTooLong } from './limits';
 import { control } from '../control';
 
+/** Initial document and item widths before per-request sizing. */
+export function initialPartWidths(options: { width?: number; batch?: number }) {
+  return {
+    width: options.width ?? control.limits.docsPerCall,
+    batch: Math.max(1, options.batch ?? control.limits.itemsPerCall),
+  };
+}
+
 /**
  * What one part's call gave: the results it read, by place in the part, and, when its reply was cut off, the places still
  * to ask about (those after the last entry that came back whole). Throw to stop: a cut-off or too-long error stops

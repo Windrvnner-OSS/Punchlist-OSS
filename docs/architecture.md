@@ -162,7 +162,8 @@ are read and applied in batches, with one state publication per batch.
   Every page includes `meaningIndex` for the full eligible inventory, including empty and out-of-range pages.
   `indexed/total` tracks the requested model, and `unembedded` counts documents without vectors for the serving model.
   Keyword ranking returns null status.
-  A failed meaning read carries its error and available status through the catalog. The catalog and
+  A missing model falls back to keyword ranking and records the error in the failure log. Other meaning failures
+  carry their error and available status through the catalog. The catalog and
   chat share the per-deal order: exact best-passage cosine, path and id ties, then the existing secondary-document
   and draft-family presentation for scored rows. Documents without vectors follow in path and id order.
   `ListFamilies` returns every draft of each listed family with its clues, current and missing flags, and any links
@@ -314,7 +315,8 @@ ended without confirming, naming the log folder.
 
 `src/host/install.ts` resolves local paths, the saved shared folder, and LibreOffice. LibreOffice is found by
 `findSoffice` in `src/backend/soffice.ts`, the one search the host launch uses, and the converter is given the path it
-finds: the bundled copy, then the installed locations, then PATH. `team` uses the configured
+finds: the bundled copy, then the installed locations, then PATH. A failed startup discovery retains its diagnostic.
+Only a completed search that finds no LibreOffice suggests installing it. `team` uses the configured
 shared folder name and OneDrive discovery, or takes a path supplied by the caller. The old folder runtime remains
 authoritative until its admitted work drains. The host sends the folder switch reply before retiring that runtime,
 and restores the previous folder on a refused switch.
@@ -325,8 +327,11 @@ local changes. Status keeps the service error. The connection probe retries the 
 and applies it to the same Store. A newer sign-in revision still makes the app read-only while its session loads.
 An unreadable saved folder still prevents the host from starting.
 
-The local Store saves a heartbeat while it has work to recover. On startup it loads deals with pending operations
-or retained draft replies. If the local first-sighting times for pending drafts from another PC cannot be read,
+The local Store saves a heartbeat while it has work to recover. After acquiring the exclusive install endpoint,
+`main.ts` tells `startHost` to ignore heartbeats left before
+startup. Direct callers of `startHost` honor the saved heartbeat by default. On startup the host loads deals with
+pending operations, retained replies or draft requests that may not have received a reply.
+If the local first-sighting times for pending drafts from another PC cannot be read,
 the Store keeps those drafts pending and uses the existing `STALE_MS` recovery timer to retry the read before
 deciding whether to give them up.
 Attachment recovery reads the saved carry queue when the Store is ready. A temporary read failure leaves the
@@ -382,6 +387,8 @@ stopped command's model calls end instead of running to their limit.
   waits for it.
 - **Order of `stop host`.** The host fires its stopping signal before it waits for replies in flight, quiesces the
   Store, drains work or drains the backend, so a command still connected ends and the drain completes.
+
+The domain helper [`mergeStopSignals`](../src/domain/stopSignals.ts) combines optional stop signals in input order.
 
 Commands that stop with their caller: `MakeDealMemo`, `DealBrief`, `CheckAnswer`, `CheckSuggestion`
 (a stop frees its pair and does not mark it failed), the issues list, checklist and unresolved previews and retries,
@@ -478,9 +485,10 @@ New work on that deal from the current install invalidates the approval, includi
 transaction waits. Other installs can still recover their work that arrived after the observation. The journal
 keeps the request without its approval, so an interrupted approved write needs a fresh confirmation.
 Undo rereads the active journal in the queue and checks the original operation's revision in the inverse transaction.
-If the inverse lands before its journal write succeeds, receipt recovery marks the original operation undone at
-that same revision. Discard checks the durable revision under the lock it shares with Retry. Hosted checklist
-additions keep Undo. Hosted draft batches run the approved questions while sign-in and the question bases hold.
+If the inverse lands before its journal write succeeds, receipt recovery checks the original revision and settles
+both receipts together when their persisted bases still match. Discard checks the durable revision under the lock it
+shares with Retry. Hosted checklist additions keep Undo. Hosted draft batches run the approved questions while sign-in
+and the question bases hold.
 
 The host reserves one pending intent per derived target key across callers. Question creation and import use an
 explicit `submissionId` to key a submission, and each deal allows one check at a time. A reservation lasts until
@@ -520,7 +528,9 @@ The shared store is a directory of files. OneDrive syncs those files between PCs
 can select a different folder manually. The Windows sync status still checks for the OneDrive process (#111).
 The code is in `src/backend/logRepository.ts` (files) and `src/backend/changeLog.ts` (turning lines into records),
 with a record's current versions in `changeLogHeads.ts` and the folding of drafts in `changeLogDrafts.ts`.
-The local Undo journal and its receipt recovery are in `operationJournal.ts`.
+The local Undo journal and its receipt recovery are in `operationJournal.ts`, with file replay and maintenance in
+`journalFile.ts`. One host owns the private journal for the active shared folder. Install carry copies the exact
+journal bytes before changing the install metadata.
 
 - **Each PC appends only to its own files**, one line per transaction, in `changes-<install>-<deal>-<n>.jsonl` files
   split per deal. An append that would take a nonempty file over 1 MB of UTF-8 starts a new file. No file is written
@@ -546,7 +556,19 @@ The local Undo journal and its receipt recovery are in `operationJournal.ts`.
   from the shared copy. Conversations commit one line at a time locally and heal shares lines that could not be sent.
   Local fragments are cut by bytes before the next append, and shared fragments are marked before lines are restored
   (`src/backend/ownFile.ts`). The pending-attempt sidecar guards refused change lines (`src/backend/localChanges.ts`).
-- **The undo journal never leaves the PC.** Its entry is checked before a line is written and settled afterward, so a save that is cut off stays pending. A damaged journal is set aside, and its complete entries are still read.
+- **The undo journal never leaves the PC.** One checksummed UTF-8 frame contains each transaction, including both
+  sides of an Undo link when they are written together. First placement is staged and flushed. Later transactions
+  append to the canonical file and sync it before acknowledging success. A failed append is not acknowledged on
+  visibility alone. If its exact frame is present, the owning host must sync that generation before acknowledging it.
+- **Journal reads verify the current generation.** An unchanged file needs no payload read. Verified growth reads
+  only the appended bytes. Replacement, shrinkage, and uncertain reads force replay from the start. An unreadable
+  journal can show its last readable state but cannot authorize a mutation or a mixed shared commit.
+- **Journal damage preserves the evidence.** The exact damaged file is set aside. Reads offer whole verified
+  transactions. A torn tail is removed after archival. Other damage is removed on the next normal write by staging
+  the surviving frames in order. If archival fails, the damaged file is not overwritten.
+- **Obsolete journal bytes pay for compaction.** Once obsolete bytes cover the size of a checkpoint, the host stages
+  one frame per live receipt. Each receipt keeps its revision, input and Undo links. The host reopens the canonical
+  generation after replacement. File flush and atomic rename do not imply directory sync or power-loss guarantees.
 - **Files are written safely.** A file that is replaced in full is written beside the old file, flushed, and then moved over it. When a sync client or virus scanner holds a file, the app waits briefly for it.
   `src/backend/temporaryFile.mjs` is the one place that does it, for every file the app keeps for itself (records, state,
   the saved sign-in, the host key, exports). Folders the app makes for itself are readable by their owner only (0700,
@@ -764,8 +786,9 @@ recorded for a later command.
   `ask` and `chats` for submitting questions, reading replies and research, and listing saved conversations.
   With meaning enabled, chat interleaves each deal's scored segment and then each deal's unembedded tail. Its
   research step and both model-facing texts report full-query ranked and unranked counts before paging. The
-  page reader keeps whole documents, clean-draft context and existing citation assembly. A failed meaning rank
-  reports a read error. The backend takes the meaning index through an optional composition dependency.
+  page reader keeps whole documents, clean-draft context and existing citation assembly. A missing model uses keyword
+  ranking instead. Other meaning rank failures report a read error. The backend takes the meaning index through an
+  optional composition dependency.
   The folder tool reconciles all batch outcomes before it records successful reads and counts each requested
   document once. A later citation can bring a previously quiet document into the model's visible listing.
   A batch the service refuses as too long, after `withFewerChanges`, is read in halves by document (a blackline stays
@@ -984,11 +1007,13 @@ A deal's checklist is made up of its own item records, linked to the findings an
 
 ## Conversations
 
-A conversation belongs to one person and follows them between PCs. `src/backend/conversationLog.ts` keeps finished
-messages and suggestion facts in per-PC `talk-<install>-<n>.jsonl` files in the shared folder, with a copy on the PC.
-The next append starts a new segment if it would take a nonempty file over 1 MB of UTF-8.
-Each suggestion line records a proposal, a dismissal, or a model verdict for an answer and question ID. The log
-combines facts for each pair. Any dismissal puts the suggestion away. A proposal keeps the newest verdict that
+A conversation belongs to one person and follows them between PCs. `src/backend/conversationLog.ts` commits one
+sealed save on the originating PC, then places the same bytes in the shared folder. Unconfirmed delivery stays
+Pending, and keeps the exact local save for retry. Replay orders events by counter and keeps all visible siblings.
+A correction supersedes only the verified event named by its ID and sealed digest. History shows that link and
+can restore a selected version by publishing a new one.
+Each suggestion line records a proposal, a dismissal, or a model verdict for an exact answer version and question
+ID. The log combines facts for each pair. Any dismissal puts the suggestion away. A proposal keeps the newest verdict that
 matches its wording. `ReadSuggestions` (`suggestions`) and `Chats` return the same kept entries with any live
 check state. Recovery reads conversation history before making a copy of a deleted deal and keeps suggestion facts
 under the copied question IDs.
@@ -996,11 +1021,26 @@ A suggestion retry saves the same fact to the conversation log. A saved model th
 it opened, using an empty list if it opened none.
 
 The host catalog registers `Chat` (`ask`) and `Chats` (`chats`). `Chat` saves the question and pending reply
-together before the worker runs and waits by default. Answers for one chat run in order. The saved reply names the
-model tier even after a failure, so a retry asks the same model. A pending reply reads live research from host
-activity and carries `waitingForSignIn` while signed out. Host activity also includes `suggestionChecks`, keyed by
-conversation, answer, and question. A check shows `asking` until it ends, or `failed` until retried after a model
-failure. The saved verdict lives in the conversation log, not in host activity.
+together before the worker runs and waits by default. Answers for one chat run in order. A completion links to the
+exact pending version and saves under its original account even after an account change. Taken questions and
+suggestion inputs are frozen with the completion. A follow-up runs only with exact commitment proof and a new
+exclusive claim. Before reserving, dispatch checks that the run is current, the signed-in account owns the
+follow-up, and the deal records are loaded. Only the saving install runs the effects. A typed refusal from the
+frozen suggestion call or before its first proposal write, or from taken-import queue admission, leaves an
+exact private release receipt. The next resume uses the same frozen input and a new deterministic claim
+generation, leaving earlier claims intact. Boot, sign-in, and a new ask can resume released effects. A poll
+reacts to changes in conversation history or delivery and only dispatches effects without a prior release.
+An uncertain dispatch is held without replay. Notices show each effect's release or hold cause, including a
+failed claim read-back in the running process. A waiting `ask` returns its own completion and waits for its own
+ready follow-ups. Stop targets the local run even if a peer has superseded its pending message.
+Once a pending event commits, its turn saves a terminal replacement even if it loses model admission.
+A stopped, superseded, or no-longer-owned turn that has not started is saved as failed without calling the model
+or replacing a peer version.
+
+The saved reply names its model tier even on failure so a retry asks the same model. A pending reply shows live
+research and carries `waitingForSignIn` while signed out. Host activity records `suggestionChecks` by conversation,
+answer version, and question. A check shows `asking` until it ends, or `failed` until retried. Its verdict lives in the
+log.
 
 `Chats` pages saved chats with `limits.searchPage` and reads the full transcript by key or per-scope number. A
 finding or question has one unnumbered chat. On a finding chat, sent attachments carry `canAddToSources`, which
@@ -1025,8 +1065,8 @@ what was being done and keeps the caught one as its `cause`. It copies `code`, `
 `noted(error, what)` (`src/ports/errorNotes.ts`) records an error ignored on purpose: the runtime installs the failure
 log, and with none installed the note goes to stderr. The default `settled` mapper, `failedAs` (including
 `failedWith`), `noted`, and the CLI's unexpected-error handler share `errorText` in `src/domain/result.ts`.
-It shows the first provider/model tag on each cause spine and each aggregate branch in order, without following
-ancestor cycles or showing refused replies. Use `failureText` for a complete Failure diagnostic and
+It shows each distinct provider/model tag along a cause chain and renders aggregate branches in order, without
+following ancestor cycles or showing refused replies. Use `failureText` for a complete Failure diagnostic and
 `failureParts` to keep the headline and cause separate, as ordinary CLI output does.
 
 `scripts/grit/keep-the-error.grit` rejects unnamed or unused caught errors and replacement errors without a cause.

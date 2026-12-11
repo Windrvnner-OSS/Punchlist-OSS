@@ -1,7 +1,9 @@
 // @vitest-environment node
 // The sign-in token: which tokens count as JWTs, and how calls wait for a sign-in and carry on after it.
 import { describe, it, expect, vi } from 'vitest';
-import { isJwt, jwtExpiry, tokenHolder, withSignInCap } from '../../src/backend/signInToken';
+import {
+  currentStopSignal, isJwt, jwtExpiry, runStoppable, tokenHolder, withHostStop, withSignInCap, withStopSignal,
+} from '../../src/backend/signInToken';
 import { jwt } from './northStandIn';
 
 describe('JWT shape', () => {
@@ -68,5 +70,60 @@ describe('the token holder', () => {
     expect(h.signedIn()).toBe(true);
     now = 1_100_001; expect(h.signedIn()).toBe(false);
     await expect(h.get()).rejects.toMatchObject({ signedOut: true }); expect(needed).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('foreground stop scope', () => {
+  it('keeps the ambient scope without a request or connection', () => {
+    const ambient = new AbortController().signal;
+    expect(withStopSignal(ambient, () => runStoppable(currentStopSignal))).toBe(ambient);
+  });
+
+  it('preserves the identity of a lone connection or request signal', async () => {
+    const signal = new AbortController().signal;
+    const holder = tokenHolder({ token: 'signed-in' });
+    expect(runStoppable(currentStopSignal, signal)).toBe(signal);
+    expect(await holder.withRequest(signal, async () => runStoppable(currentStopSignal))).toBe(signal);
+  });
+
+  it.each(['connection', 'request', 'both'] as const)('keeps the stop reason from %s', async (first) => {
+    const connection = new AbortController();
+    const request = new AbortController();
+    const holder = tokenHolder({ token: 'signed-in' });
+    const reason = new Error('Foreground work stopped');
+    if (first === 'both') {
+      request.abort(new Error('Request already stopped'));
+      connection.abort(reason);
+    }
+    const scoped = await holder.withRequest(request.signal, async () =>
+      runStoppable(currentStopSignal, connection.signal));
+    if (first === 'request') request.abort(reason);
+    if (first === 'connection') connection.abort(reason);
+    expect(scoped?.reason).toBe(reason);
+  });
+});
+
+describe('host stop scope', () => {
+  it('preserves identity with no host, the same host, or only a host', () => {
+    const signal = new AbortController().signal;
+    withStopSignal(signal, () => {
+      expect(withHostStop(undefined, currentStopSignal)).toBe(signal);
+      expect(withHostStop(signal, currentStopSignal)).toBe(signal);
+    });
+    expect(withHostStop(signal, currentStopSignal)).toBe(signal);
+  });
+
+  it.each(['ambient', 'host', 'both'] as const)('keeps the stop reason from %s', (first) => {
+    const ambient = new AbortController();
+    const host = new AbortController();
+    const reason = new Error('Host-owned work stopped');
+    if (first === 'both') {
+      host.abort(new Error('Host already stopped'));
+      ambient.abort(reason);
+    }
+    const scoped = withStopSignal(ambient.signal, () => withHostStop(host.signal, currentStopSignal));
+    if (first === 'host') host.abort(reason);
+    if (first === 'ambient') ambient.abort(reason);
+    expect(scoped?.reason).toBe(reason);
   });
 });

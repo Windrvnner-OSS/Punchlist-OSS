@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { fail, notFound, ok, settled } from '../../domain/result';
+import { fail, failureParts, notFound, ok, settled } from '../../domain/result';
 import { defineAction } from '../action';
 
 export const TeamFolder = defineAction({
@@ -18,8 +18,8 @@ export const TeamFolder = defineAction({
       const result = await settled(() => place.use(folder));
       if (!result.ok) {
         if (result.error.kind !== 'invalid') return result;
-        // biome-ignore lint/plugin: render-error allowance, area PR 9
-        return fail({ ...result.error, message: `${result.error.message} Pass the path of a Punchlist folder.` });
+        const { message } = failureParts(result.error);
+        return fail({ ...result.error, message: `${message} Pass the path of a Punchlist folder.` });
       }
       if (result.value) return ok(result.value);
     }

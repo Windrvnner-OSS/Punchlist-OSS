@@ -8,7 +8,8 @@ import { resolvedHostPathKey } from '../backend/hostPath';
 import { hasTeamRecords } from '../backend/teamFolderFiles';
 
 import { savedFolder } from './folderKeeper';
-import { noted, notedUnless } from '../ports/errorNotes';
+import { chained, expected, isKind } from '../domain/errors';
+import { noted } from '../ports/errorNotes';
 /** The folder inside a person's OneDrive that holds the team's shared records. */
 export const SHARED_FOLDER = control.host.sharedFolder;
 /** how often the model service's file store is checked and trimmed to its limit (host.trimEvery) */
@@ -59,7 +60,7 @@ function registryKeyMissing(error: unknown): boolean {
 /**
  * The folders OneDrive syncs on this PC besides the person's own OneDrive: each team site library or folder they chose
  * to sync, as Windows keeps them under HKCU\Software\SyncEngines\Providers\OneDrive (a MountPoint for each). Empty
- * when there are none or they cannot be read.
+ * when the registry key is absent.
  */
 export async function syncedFolders(
   platform = process.platform, run: (file: string, args: string[]) => Promise<string> = quietly,
@@ -70,8 +71,21 @@ export async function syncedFolders(
     const text = await run('reg', ['query', key, '/s', '/v', 'MountPoint']);
     return [...text.matchAll(/MountPoint\s+REG_SZ\s+(.+?)\s*$/gim)].map((match) => match[1]);
   } catch (error) {
-    if (!registryKeyMissing(error)) noted(error, 'reading the synced OneDrive folders');
-    return [];
+    if (registryKeyMissing(error)) return [];
+    throw chained('Could not read the synced OneDrive folders', error);
+  }
+}
+
+// Only missing candidates are skipped. Other discovery failures keep their cause.
+async function candidateHasTeamRecords(dir: string): Promise<boolean> {
+  try {
+    return hasTeamRecords(await fs.promises.readdir(dir, { withFileTypes: true }));
+  } catch (error) {
+    if (!isKind(error, 'ENOENT', 'ENOTDIR')) {
+      throw chained(`Could not read the Punchlist folder candidate ${dir}`, error);
+    }
+    expected(error, 'ENOENT', 'ENOTDIR');
+    return false;
   }
 }
 
@@ -92,13 +106,7 @@ export async function teamFolders(synced: string[], env: NodeJS.ProcessEnv = pro
       const key = resolvedHostPathKey(dir, 'win32');
       if (seen.has(key)) continue;
       seen.add(key);
-      try {
-        const entries = await fs.promises.readdir(dir, { withFileTypes: true });
-        if (hasTeamRecords(entries)) out.push(dir);
-      } catch (error) {
-        notedUnless(error, 'looking in a Punchlist folder candidate', 'ENOENT', 'ENOTDIR');
-        // not there
-      }
+      if (await candidateHasTeamRecords(dir)) out.push(dir);
     }
   }
   return out;
