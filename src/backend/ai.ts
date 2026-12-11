@@ -239,7 +239,7 @@ import { lookResult, lookSame, lookBefore } from './roundsLook';
 import {
   citedByLooks, checklistLook, finishChecklistRows,
   readChecklistHandfuls, readRequiredChecklistHandful, readOwnChain, readOwnGroup,
-  acceptCompleteOwn, recheckOwnEvidence, isWideOwn, packOwn, weakOne, type OwnCompleteness,
+  acceptCompleteOwn, recheckOwnEvidence, isWideOwn, packOwn, weakOne,
   type Checked, type CheckHow, type HandfulOptions, type Seen,
 } from './ownReads';
 import {
@@ -3943,7 +3943,7 @@ export function nodeAi(o: AiOptions) {
       recheckOwnEvidence(o.docs.confirmPresent, missingSource, dealId, own, verdicts);
     const readWideOwn = async (
       items: ChecklistItem[], own: ChosenRecords, read: Parameters<typeof readOwnChain>[5],
-      requireComplete: OwnCompleteness = true, recheck?: typeof recheckFootprint,
+      requireComplete = true, recheck?: typeof recheckFootprint,
     ) => {
       const seen = await readOwnChain(
         items, own, width, checkDrafts, readFor, read, requireComplete, dealId, recheck);

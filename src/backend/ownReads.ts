@@ -234,16 +234,11 @@ function collectOwnBatch(
   }
 }
 
-export type OwnCompleteness = boolean | ((itemId: string) => boolean);
-
 /** #417: Recheck required sources only for rows that need a complete read. */
 export function acceptCompleteOwn(
-  own: ChosenRecords, seen: Map<string, Seen>, requireComplete: OwnCompleteness,
+  own: ChosenRecords, seen: Map<string, Seen>, requireComplete: boolean,
   accept: (selected: ChosenRecords, verdicts: Map<string, Seen>) => Promise<Map<string, Seen>>,
 ) {
-  if (typeof requireComplete === 'function') {
-    return accept(new Map([...own].filter(([id]) => requireComplete(id))), seen);
-  }
   return requireComplete ? accept(own, seen) : seen;
 }
 
@@ -251,12 +246,11 @@ export function acceptCompleteOwn(
 export async function readOwnChain(
   items: ChecklistItem[], own: ChosenRecords, width: number, clean: Map<string, DocRecord>,
   readFor: Map<string, Set<string>>,
-  read: OwnReader, requireComplete: OwnCompleteness = true, dealId = '',
+  read: OwnReader, requireComplete: boolean = true, dealId = '',
   recheck?: (
     seen: Map<string, Seen>, items: readonly ChecklistItem[], reads: Map<string, Set<string>>,
   ) => Promise<void>,
 ) {
-  const needsComplete = typeof requireComplete === 'function' ? requireComplete : () => requireComplete;
   const sent = new Map(items.map(({ id }) => [id, new Set<string>()]));
   const seen = new Map<string, Seen>();
   const batches = groupOwnChunks(items, own, width, clean, dealId);
@@ -264,12 +258,12 @@ export async function readOwnChain(
     if (!checklistRefusal() && recheck) await recheck(seen, batch.items, sent);
     const refusal = checklistRefusal();
     if (refusal) {
-      keepInterruptedOwnLooks(batches.slice(index), needsComplete, sent, seen, refusal);
+      if (requireComplete) keepInterruptedOwnLooks(batches.slice(index), sent, seen, refusal);
       break;
     }
     for (const { id } of batch.items) readFor.delete(id);
     await readOwnParts(batch, read, readFor, seen, sent);
-    keepIncompleteOwnLooks(batch, needsComplete, sent, seen);
+    if (requireComplete) keepIncompleteOwnLooks(batch, sent, seen);
   }
   for (const [id, docs] of sent) readFor.set(id, docs);
   return seen;
@@ -277,13 +271,12 @@ export async function readOwnChain(
 
 /** #417: A refusal leaves the chain incomplete for owners with unread required sources. */
 function keepInterruptedOwnLooks(
-  suffix: OwnGroup[], needsComplete: (id: string) => boolean, sent: ActualReads,
+  suffix: OwnGroup[], sent: ActualReads,
   seen: Map<string, Seen>, refusal: Error,
 ) {
   const unread = new Map<string, Map<string, string>>();
   for (const { items, docs } of suffix) {
     for (const { id } of items) {
-      if (!needsComplete(id)) continue;
       for (const doc of docs) {
         if (sent.get(id)?.has(doc.docId)) continue;
         const names = unread.get(id) ?? new Map<string, string>();
@@ -309,10 +302,9 @@ function keepInterruptedOwnLooks(
 
 /** #417: Check completeness only for owners still using that policy. */
 function keepIncompleteOwnLooks(
-  batch: OwnGroup, needsComplete: (id: string) => boolean, sent: ActualReads, seen: Map<string, Seen>,
+  batch: OwnGroup, sent: ActualReads, seen: Map<string, Seen>,
 ) {
   for (const { id } of batch.items) {
-    if (!needsComplete(id)) continue;
     const missing = batch.docs.filter((doc) => !sent.get(id)?.has(doc.docId));
     if (!missing.length) continue;
     const previous = seen.get(id);

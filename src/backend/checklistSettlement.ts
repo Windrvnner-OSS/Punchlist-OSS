@@ -11,7 +11,7 @@ import { checklistRefusal } from './checklistRunState';
 import type { DocRecord } from './documents';
 import type { UnresolvedEvidence } from './evidenceSelection';
 import type { CheckLine, ChecklistItem } from './ai';
-import { isWideOwn, packOwn, weakOne, type LookDocuments, type OwnCompleteness, type Seen } from './ownReads';
+import { isWideOwn, packOwn, weakOne, type LookDocuments, type Seen } from './ownReads';
 
 export type RoutedArrivals = ReadonlyMap<string, ReadonlySet<string>>;
 type ArrivalQueue = Map<string, ReadonlySet<string>>;
@@ -208,7 +208,7 @@ export function makeRecordAgentGap({
   };
 }
 
-type WideOverride = { policy: ChecklistReadPolicy; requireComplete: OwnCompleteness };
+type WideOverride = { policy: ChecklistReadPolicy; requireComplete: boolean };
 
 type SettleOwn = (
   items: ChecklistItem[], own: ChosenRecords, last: boolean, policy: ChecklistReadPolicy,
@@ -219,7 +219,7 @@ type SettleOwnDependencies = {
   hold: (it: ChecklistItem, why?: string) => Promise<void>;
   width: number;
   readWide: (items: ChecklistItem[], own: ChosenRecords, policy: ChecklistReadPolicy,
-    requireComplete: OwnCompleteness) => Promise<Map<string, Seen>>;
+    requireComplete: boolean) => Promise<Map<string, Seen>>;
   settleReply: SettleReply;
   settle: (items: ChecklistItem[], docs: DocRecord[], last: boolean, own: ChosenRecords,
     policy: ChecklistReadPolicy, extra?: CandidateCompanions, recovery?: ArrivalRecovery) => Promise<ChecklistItem[]>;

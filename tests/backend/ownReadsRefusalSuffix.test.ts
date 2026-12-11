@@ -20,20 +20,24 @@ it('withholds a prefix verdict after a refusal skips required evidence, keeping 
   const error = classify({ provider: 'claude', status: 403, text: 'Account blocked' });
   if (!error) throw new Error('Expected a classified refusal.');
   const refusal = Object.assign(error, { provider: 'claude', model: 'standard' });
-  const stop: ChecklistRunStop = { keep: () => {} };
   const receipts = new Map<string, Set<string>>();
   const pass: Seen = { kind: 'ok', where: [{ doc: agreement.name, docId: agreement.docId, loc: 'p. 1' }] };
   const rows = [interrupted, completed, candidate];
-  const seen = await checklistRun.run(stop, () => readOwnChain(
-    rows, own, 1, new Map(), receipts, async (asked, docs) => {
-      for (const { id } of asked) receipts.set(id, new Set(docs.map(({ docId }) => docId)));
-      keepChecklistRefusal(refusal, 'standard');
-      return new Map(asked.map(({ id }) => [id, pass]));
-    }, (id) => id !== candidate.id,
-  ));
+  const read = (items: typeof rows, requireComplete: boolean) => {
+    const stop: ChecklistRunStop = { keep: () => {} };
+    return checklistRun.run(stop, () => readOwnChain(
+      items, own, 1, new Map(), receipts, async (asked, docs) => {
+        for (const { id } of asked) receipts.set(id, new Set(docs.map(({ docId }) => docId)));
+        keepChecklistRefusal(refusal, 'standard');
+        return new Map(asked.map(({ id }) => [id, pass]));
+      }, requireComplete,
+    ));
+  };
+  const seen = await read([interrupted, completed], true);
+  const optional = await read([candidate], false);
 
   expect(seen.get(completed.id)).toEqual(pass);
-  expect(seen.get(candidate.id)).toEqual(pass);
+  expect(optional.get(candidate.id)).toEqual(pass);
   expect(receipts).toEqual(new Map(rows.map(({ id }) => [id, new Set([agreement.docId])])));
   const verdict = seen.get(interrupted.id);
   expect(verdict?.kind).toBe('weak');

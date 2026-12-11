@@ -11,7 +11,9 @@ import { setup, doc, deal, itemsIn, OK, Mem, val, type Call, nth } from './revie
 import { quotedPage } from './citedReplyKit';
 import { cutOff, tooLong, TOO_LONG_REPLY, CUT_BEFORE_IT, UNREACHED, UNUSABLE_ON_IT } from '../../src/backend/limits';
 import { processTimeout } from '../deadlines';
-import { capped, FA, TS, flagAll, isCheck, items, listOf, type Mode, okReply, room, searchForMargin } from './cutOffKit';
+import {
+  capped, FA, TS, flagAll, isCheck, items, listOf, type Mode, okReply, room, searchForMargin,
+} from './cutOffKit';
 
 vi.setConfig({ testTimeout: processTimeout });
 
