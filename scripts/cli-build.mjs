@@ -31,8 +31,9 @@ const outsideAccessOn = {
  * A test build's host answers model asks from a scripted module instead of the empty stand-in (#1739). The module
  * exports `standInScript`; the shipped build never has one.
  * @param {string} script
+ * @param {number | undefined} proofPageSize
  */
-const scriptedStandIn = (script) => ({
+const scriptedStandIn = (script, proofPageSize) => ({
   name: 'scripted-stand-in',
   enforce: 'pre',
   /** @param {string} source @param {string} id */
@@ -41,7 +42,12 @@ const scriptedStandIn = (script) => ({
     if (id.endsWith('/src/control.ts')) {
       const anchor = 'meaningSearch: flag(true';
       if (!source.includes(anchor)) throw new Error('control.ts no longer declares meaningSearch as expected');
-      return { code: source.replace(anchor, 'meaningSearch: flag(false'), map: null };
+      const code = source.replace(anchor, 'meaningSearch: flag(false');
+      if (proofPageSize === undefined) return { code, map: null };
+      // Scale proofs assert on whole lists, not page boundaries. Avoid starting a CLI per 25 rows.
+      const page = /(searchPage: count\(\s*)25\b/;
+      if (!page.test(code)) throw new Error('control.ts no longer declares searchPage as expected');
+      return { code: code.replace(page, (_match, prefix) => prefix + String(proofPageSize)), map: null };
     }
     if (!id.endsWith('/src/host/hostModel.ts')) return;
     const anchor = "new StandInService(() => '', '')";
@@ -58,11 +64,12 @@ const scriptedStandIn = (script) => ({
  * @param {string} outDir
  * The meaning search models are bundled only when `models` is given: `npm run cli:build` passes it, so no test build
  * downloads them.
- * @param {{ realModel?: boolean, standIn?: string, models?: Parameters<typeof bundleMeaningModels>[1] }} options
+ * @param {{ realModel?: boolean, standIn?: string, proofPageSize?: number,
+ * models?: Parameters<typeof bundleMeaningModels>[1] }} options
  */
-export async function buildCli(outDir = 'dist-cli', { realModel = true, standIn, models } = {}) {
+export async function buildCli(outDir = 'dist-cli', { realModel = true, standIn, models, proofPageSize } = {}) {
   if (standIn && realModel) throw new Error('a stand-in script is only for the test build (realModel: false)');
-  const plugins = [outsideAccessOn, ...(standIn ? [scriptedStandIn(standIn)] : [])];
+  const plugins = [outsideAccessOn, ...(standIn ? [scriptedStandIn(standIn, proofPageSize)] : [])];
   const define = { __REAL_MODEL__: String(realModel) };
   const common = { configFile: false, envDir: false, logLevel: 'warn', publicDir: false, plugins };
   const entry = (ssr, file, emptyOutDir, banner) => build({
