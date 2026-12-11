@@ -3,6 +3,7 @@
 // with `stop host` (`store.shared`), as it ends the background work a request starts (`store.detached`). The reads
 // also end when the last caller waiting on them is stopped (sharedReadOwners.test.ts); the attachment, a file write a
 // stop does not touch, never takes a caller's stop.
+import { expectOk } from '../expectOk';
 import { expect, it, vi } from 'vitest';
 import { ApplyIssuesList, PreviewIssuesList } from '../../src/app/actions/issuesList';
 import { PreviewUnresolved } from '../../src/app/actions/unresolved';
@@ -143,6 +144,6 @@ it('a shared preview read whose token is refused waits for a new one, though its
   expect(await firstWait).toMatchObject({ ok: false, error: { reason: 'stopped' } });
   holder.set('new');
   const read = await secondWait;
-  expect(read.ok).toBe(true);
+  expectOk(read);
   expect(reads).toBe(1);
 });

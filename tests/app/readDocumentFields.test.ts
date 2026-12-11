@@ -1,4 +1,5 @@
 // Documents and families carry every place, each draft's date and the cached-source state (step 3 of the CLI plan).
+import { expectOk } from '../expectOk';
 import { describe, expect, it } from 'vitest';
 import { ListFamilies } from '../../src/app/actions/readFamilies';
 import { GetDocument, ListDocuments } from '../../src/app/actions/readDocuments';
@@ -36,7 +37,7 @@ describe('document places and cached state', () => {
   it('lists every place of each document on the page and whether its file is cached', async () => {
     const { made, dealId } = await sample();
     const result = await ListDocuments.run(made.store, ListDocuments.input.parse({ deal: dealId }));
-    expect(result.ok).toBe(true);
+    expectOk(result);
     if (!result.ok) return;
     const rows = result.value.items;
     expect(rows.map((row) => row.places.length)).toEqual(rows.map((_, index) => 1 + (index % 3)));
@@ -46,7 +47,7 @@ describe('document places and cached state', () => {
   it('reads one document with its places, cached state and its drafts with their dates', async () => {
     const { made, dealId } = await sample();
     const result = await GetDocument.run(made.store, GetDocument.input.parse({ deal: dealId, document: 'd_5' }));
-    expect(result.ok).toBe(true);
+    expectOk(result);
     if (!result.ok) return;
     expect(result.value.places).toHaveLength(3);
     expect(result.value.cached).toBe(false);

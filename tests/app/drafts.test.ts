@@ -1,3 +1,4 @@
+import { expectOk } from '../expectOk';
 import { chained } from '../../src/domain/errors';
 import { describe, it, expect } from 'vitest';
 import { Store } from '../../src/app/store';
@@ -21,13 +22,13 @@ describe('drafts', () => {
     const { store } = make();
     const { dealId, qid } = await dealWithQuestion(store);
     const r = await store.dispatch(RequestDraft, { dealId, questionId: qid });
-    expect(r.ok).toBe(true);
+    expectOk(r);
     expect(store.get().questions[qid].draft?.status).toBe('pending');
     await settle(store, qid, 'found');
     const q1 = store.get().questions[qid];
     expect(q1.draft?.status).toBe('found'); expect(q1.draft?.sources.length).toBe(2);
     const a = await store.dispatch(AcceptDraft, { dealId, questionId: qid });
-    expect(a.ok).toBe(true);
+    expectOk(a);
     const q2 = store.get().questions[qid];
     expect(q2.status).toBe('answered'); expect(q2.response).toBe(q1.draft!.text); expect(q2.provenance?.origin).toBe('ai'); expect(q2.respondedBy).toBe('[firm name]'); expect(q2.responded).toBe('2026-11-09'); expect(q2.draft).toBeUndefined();
     await store.undo((a as any).value.opId);
@@ -39,7 +40,7 @@ describe('drafts', () => {
     const long = 'The documents bear on this. '.repeat(1_500);   // 42,000 characters
     const { store } = make({ draft: async () => ok({ status: 'found', text: long, sources: [] }) });
     const { dealId, qid } = await dealWithQuestion(store);
-    expect((await store.dispatch(RequestDraft, { dealId, questionId: qid })).ok).toBe(true);
+    expectOk(await store.dispatch(RequestDraft, { dealId, questionId: qid }));
     await settle(store, qid, 'failed');
     expect(store.get().questions[qid].draft).toMatchObject({
       status: 'failed', error: expect.stringContaining('longer than one cell'),
@@ -170,7 +171,7 @@ describe('drafts', () => {
     await store.dispatch(RequestDraft, { dealId, questionId: qid });
     await settle(store, qid, 'found');
     const r = await store.dispatch(AcceptDraft, { dealId, questionId: qid });
-    expect(r.ok).toBe(true);
+    expectOk(r);
     const q = store.get().questions[qid];
     expect(q.status).toBe('answered'); expect(q.provenance?.origin).toBe('ai'); expect('internal' in (q.provenance ?? {})).toBe(false); expect(q.respondedBy).toBe('[firm name]');
     expect(store.get().ui.toasts.at(-1)!.text).toBe(`Response recorded on Q${q.n}`);
@@ -182,14 +183,14 @@ describe('drafts', () => {
     const { dealId, qid } = await dealWithQuestion(store);
     await store.dispatch(SetResponse, { dealId, questionId: qid, response: 'The sponsor confirms' });
     const r = await store.dispatch(RequestDraft, { dealId, questionId: qid });
-    expect(r.ok).toBe(true);
+    expectOk(r);
     await settle(store, qid, 'found');
     expect(store.get().questions[qid].response).toBe('The sponsor confirms');
     const no = await store.dispatch(AcceptDraft, { dealId, questionId: qid });
     expect(no.ok).toBe(false); expect(store.get().questions[qid].response).toBe('The sponsor confirms');
     const draft = store.get().questions[qid].draft!.text;
     const yes = await store.dispatch(AcceptDraft, { dealId, questionId: qid, replace: true });
-    expect(yes.ok).toBe(true);
+    expectOk(yes);
     const q = store.get().questions[qid];
     expect(q.response).toBe(draft); expect(q.status).toBe('answered'); expect(q.provenance?.origin).toBe('ai'); expect(q.draft).toBeUndefined();
     await store.undo((yes as any).value.opId);
@@ -208,7 +209,8 @@ describe('drafts', () => {
     expect(r.ok).toBe(false); if (!r.ok) expect(r.error.message).toBe('Changed elsewhere');
     expect(store.get().questions[qid].response).toBe('Coworker answer'); expect(store.get().questions[qid].draft?.status).toBe('found');
     const yes = await store.dispatch(AcceptDraft, { dealId, questionId: qid, replace: true, over: 'Coworker answer' }, { quiet: true });
-    expect(yes.ok).toBe(true); expect(store.get().ui.toasts.at(-1)!.text).toMatch(/replaced/);   // said, with its Undo, though asked quietly
+    expectOk(yes);
+    expect(store.get().ui.toasts.at(-1)!.text).toMatch(/replaced/);   // said, with its Undo, though asked quietly
   });
 
   it('Draft all\'s request is for a question with no response: one saved while it waited is left alone', async () => {
@@ -270,7 +272,8 @@ describe('a draft whose request has ended is never left pending', () => {
     const { ai, open } = gated(); const { store } = make(ai);
     const { dealId, qid } = await dealWithQuestion(store);
     const r = await store.dispatch(RequestDraft, { dealId, questionId: qid });
-    const del = await store.dispatch(DeleteQuestion, { dealId, questionId: qid }); expect(del.ok).toBe(true);
+    const del = await store.dispatch(DeleteQuestion, { dealId, questionId: qid });
+    expectOk(del);
     open(); await store.settled((r as any).value.opId);
     await store.undo((del as any).value.opId);
     expect(store.get().questions[qid].draft?.status).toBe('failed');
@@ -295,7 +298,8 @@ describe('the firm name', () => {
     const { store } = make(); const { dealId, qid } = await dealWithQuestion(store);
     expect(store.get().questions[qid].askedBy).toBe('[firm name]');
     await store.dispatch(RequestDraft, { dealId, questionId: qid }); await settle(store, qid, 'found');
-    expect((await store.dispatch(AcceptDraft, { dealId, questionId: qid })).ok).toBe(true); expect(store.get().questions[qid].respondedBy).toBe('[firm name]');
+    expectOk(await store.dispatch(AcceptDraft, { dealId, questionId: qid }));
+    expect(store.get().questions[qid].respondedBy).toBe('[firm name]');
   });
   it('preferences saved with a firm name from before load without it', async () => {
     const local = new MemoryLocal();

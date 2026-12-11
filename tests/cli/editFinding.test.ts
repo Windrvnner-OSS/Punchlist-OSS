@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { expectOk } from '../expectOk';
 import { CreateFinding, EditFinding, FindingBodyInput, FindingEditSnapshot } from '../../src/app/commands/findings';
 import { expect, test } from 'vitest';
 import { describeCatalog } from '../../src/app/catalog';
@@ -104,7 +105,7 @@ test('reads and writes back the exact finding pieces', async () => {
   const created = await store.dispatch(CreateFinding, {
     dealId, title: 'Terms', workstream: 'Legal', sources, body: [], origin: 'human',
   });
-  expect(created.ok).toBe(true);
+  expectOk(created);
   const findingId = Object.values(store.get().findings).find((record) => record.title === 'Terms')!.id;
   const catalog = createCatalogSession(store);
   const { go, out } = setup({ rows: TYPED_NAMES, descriptions, positionals: POSITIONALS, reply: catalog.dispatch });
@@ -112,7 +113,7 @@ test('reads and writes back the exact finding pieces', async () => {
   const prior = store.get().findings[findingId];
   expect(prior.sources).not.toHaveLength(0);
   try {
-    expect((await store.dispatch(EditFinding, { ...prior, findingId, body: JSON.parse(pieces) })).ok).toBe(true);
+    expectOk(await store.dispatch(EditFinding, { ...prior, findingId, body: JSON.parse(pieces) }));
     const before = store.get().findings[findingId];
     const read = await catalog.dispatch({ name: 'GetFinding', input: { deal: dealId, finding: findingId } });
     expect(read).toMatchObject({ ok: true, value: { data: { body: JSON.parse(pieces), sources: before.sources } } });

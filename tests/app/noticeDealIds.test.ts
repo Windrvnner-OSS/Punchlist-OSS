@@ -1,5 +1,6 @@
 // @vitest-environment node
 // A notice that names a deal carries the deal's id, so a long name is shortened by id wherever a notice names one.
+import { expectOk } from '../expectOk';
 import { expect, it } from 'vitest';
 import { CreateDeal, EditDeal } from '../../src/app/commands/deals';
 import { SetDealMember } from '../../src/app/commands/members';
@@ -11,7 +12,7 @@ const lastToast = (store: ReturnType<typeof make>['store']) => store.get().ui.to
 it('says the created deal by its id', async () => {
   const { store } = make();
   await store.boot();
-  expect((await store.dispatch(CreateDeal, { name: LONG, folders: [] })).ok).toBe(true);
+  expectOk(await store.dispatch(CreateDeal, { name: LONG, folders: [] }));
   const id = Object.keys(store.get().deals)[0];
   expect(lastToast(store)).toMatchObject({ text: `${LONG} created`, dealIds: [id] });
 });
@@ -21,7 +22,7 @@ it('says a deal added to or taken off the person’s list by its id', async () =
   await store.boot();
   await store.dispatch(CreateDeal, { name: LONG, folders: [] });
   const id = Object.keys(store.get().deals)[0];
-  expect((await store.dispatch(SetDealMember, { dealId: id, on: false })).ok).toBe(true);
+  expectOk(await store.dispatch(SetDealMember, { dealId: id, on: false }));
   expect(lastToast(store)).toMatchObject({ text: `${LONG} removed from your deals`, dealIds: [id] });
 });
 

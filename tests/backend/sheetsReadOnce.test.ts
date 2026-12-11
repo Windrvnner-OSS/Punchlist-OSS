@@ -1,6 +1,7 @@
 // @vitest-environment node
 // A paged read of one workbook (#1739): each page reads the file again, and LibreOffice converting it is the cost,
 // so the same bytes are converted once however many pages or choices of sheet read them.
+import { expectOk } from '../expectOk';
 import { expect, it } from 'vitest';
 import { libreOfficeSheets } from '../../src/backend/spreadsheets';
 import type { Converter } from '../../src/backend/convert';
@@ -49,5 +50,5 @@ it('shares one conversion between reads that overlap, and does not keep a failed
   expect(together.map((read) => read.ok)).toEqual([false, false, false]);
   expect(converted).toBe(1);
   failing = false;
-  expect((await codec.read(workbook(1), 'log.xlsx')).ok).toBe(true);
+  expectOk(await codec.read(workbook(1), 'log.xlsx'));
 });
