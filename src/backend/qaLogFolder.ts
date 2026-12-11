@@ -280,10 +280,10 @@ function readKeptEdit(context: KeptRead, name: string, work: KeptWorkingFile): (
     defer?.(delay);
     return;
   }
-  const original = recordedArchive(file, copies, work.baseHash)
-    ?? findArchiveCopy(copies, work.archiveId, work.baseHash);
-  const base = original ? { file: original.file, hash: work.baseHash } : null;
-  return { name, hash, base, t: ctimeMs };
+  const original = work.kind === 'old'
+    ? recordedArchive(file, copies, work.baseHash) ?? findArchiveCopy(copies, work.archiveId, work.baseHash)
+    : undefined;
+  return { name, hash, base: original ? { file: original.file, hash: work.baseHash } : null, t: ctimeMs };
 }
 
 /**
@@ -344,6 +344,7 @@ function discoverReviewedRecoveries(folder: string, prefix: string): Set<string>
 /** Keep a displaced edit at the live name or file it as a retained edit if another PC took that name. */
 function putBackOrFile(at: string, aside: string, dir: string, saved: Date): void {
   if (restoreWorkingLog(aside, at, true)) return;
+  if (!fs.existsSync(at)) throw new Error(`Could not restore the Q&A workbook at ${at}`);
   try {
     const bytes = fs.readFileSync(aside);
     const retained = archiveKeptEdit(dir, path.basename(at), aside, bytes, saved);
@@ -395,34 +396,25 @@ export function saveLog(o: {
   if (!checked || sha256(checked) !== o.was) return { status: 'later' };
   const base = checkedBase(checked, o.was, o.baseBytes);
   const id = workingId(o.file);
-  const tmp = path.join(o.folder, `${id}.tmp`);
-  const aside = asideName(tmp, id, o.was);
+  const aside = asideName(path.join(o.folder, `${id}.tmp`), id, o.was);
   const date = stamp(o.at);
   const archiveName = `${fit(stem, ` ${date}${ext}`)} ${date}`;
   const outputHash = sha256(o.bytes);
   const stage = stageLog(o.folder, id, o.bytes);
   let stageNeeded = false;
+  const retainStage = (error: unknown) => {
+    stageNeeded = true;
+    noted(error, `the unpublished Q&A update remains at ${stage.file}`);
+  };
   try {
     const earlier = fs.readdirSync(o.folder);
     const found = archiveIn(o.folder);
     const existingArchive = found && path.join(o.folder, found);
     const asideClaim = fs.lstatSync(at, { bigint: true, throwIfNoEntry: false });
-    if (!moveLiveLog(at, aside)) {
-      // A refused move archives nothing unless a peer already displaced the checked bytes.
-      if (!checkedLog(at, o.was)) {
-        saveCheckedCopy(o.folder, o.file, archiveName, ext, base, true, existingArchive);
-      }
-      return { status: 'later' };
-    }
-    const retainStage = (error: unknown) => {
-      stageNeeded = true;
-      noted(error, `the unpublished Q&A update remains at ${stage.file}`);
-    };
     const context = { at, aside, asideClaim, stage, outputHash, hash: o.was, retainStage };
-    const result = saveMovedLog(context, () => {
-      const displaced = logHash(aside) !== o.was;
-      return saveCheckedCopy(o.folder, o.file, archiveName, ext, base, displaced, existingArchive);
-    }, o.at);
+    const fileArchive = (displaced: boolean) =>
+      saveCheckedCopy(o.folder, o.file, archiveName, ext, base, displaced, existingArchive);
+    const result = saveMovedLog(context, fileArchive, o.at);
     if (result.status === 'written') {
       recordArchivedBaselines(o.folder, o.file, o.was, result.archive, earlier);
     }
@@ -432,16 +424,22 @@ export function saveLog(o: {
   }
 }
 
-function saveMovedLog(log: MovedLog, fileArchive: () => CreatedCopy, date: Date): LogSave {
+function saveMovedLog(log: MovedLog, fileArchive: (displaced: boolean) => CreatedCopy, date: Date): LogSave {
   return guardMovedLog(log, () => {
     const { at, aside, hash } = log;
-    const archive = fileArchive();
+    const moved = moveLiveLog(at, aside);
+    if (moved === 'refused') {
+      // Archive only if a peer displaced the checked bytes.
+      if (!checkedLog(at, hash)) fileArchive(true);
+      return { status: 'later' };
+    }
+    const archive = fileArchive(logHash(aside) !== hash);
     if (logHash(archive.file) !== hash) throw new Error('the archive copy differs');
-    if (!checkedLog(aside, hash)) {
+    if (moved === 'defer' || !checkedLog(aside, hash)) {
       try {
         putBackOrFile(at, aside, path.dirname(archive.file), date);
       } finally {
-        if (fs.existsSync(aside)) rememberArchive(aside, archive.name);
+        if (fs.existsSync(at) && fs.existsSync(aside)) rememberArchive(aside, archive.name);
       }
       return { status: 'later' };
     }

@@ -217,6 +217,24 @@ function openExclusiveCopy(temporary, target, mode, recover) {
   }
 }
 
+/** Move to a fresh name. A share may complete the rename before reporting an error. */
+export function moveThenCheck(source, destination) {
+  try {
+    fs.renameSync(source, destination);
+    return true;
+  } catch (error) {
+    let moved;
+    try {
+      moved = fs.lstatSync(destination, { throwIfNoEntry: false });
+    } catch (inspection) {
+      throw new AggregateError([error, inspection], `Could not confirm the move to ${destination}`, { cause: error });
+    }
+    if (!moved) throw error;
+    reportWorkingFile(error);
+    return false;
+  }
+}
+
 const RECOVERY_PREFIX = '~punchlist-recovery-';
 
 export function isClaimRecoveryFolder(name) {
@@ -265,7 +283,7 @@ function settleIsolatedClaim(target, claim, matches, { mode, restoreDisplaced, d
   const name = retained?.name ?? (discard ? path.basename(target) : `captured${path.extname(target)}`);
   const isolated = path.join(directory, name);
   try {
-    fs.renameSync(target, isolated);
+    moveThenCheck(target, isolated);
   } catch (error) {
     removeEmptyRecovery(directory);
     if (error?.code === 'ENOENT') return;

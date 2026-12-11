@@ -3,6 +3,7 @@ import path from 'node:path';
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { trackPaths } from './openedPaths';
 import { saveLog, keptEdits, sha256 } from '../../src/backend/qaLogFolder';
+import { asideName, workingId } from '../../src/backend/qaLogPublication';
 import { datedWorkbookNames } from './qaLogWorkingFiles';
 import { noted } from '../../src/ports/errorNotes';
 import {
@@ -243,6 +244,52 @@ describe('archiving around workbook publication', () => {
     expect(read(folder)).toBe(peerSaved ? 'Peer log' : 'theirs');
     expect(archiveHashes(folder)).toEqual(peerSaved ? [sha256(bytes('theirs'))] : []);
   });
+  it('restores the live workbook when moving it aside succeeds but reports EBUSY', () => {
+    const folder = withLog();
+    const rename = fs.renameSync;
+    vi.spyOn(fs, 'renameSync').mockImplementationOnce((from, to) => {
+      fs.writeFileSync(from, 'peer edit');
+      rename(from, to);
+      throw Object.assign(new Error('Move acknowledgment lost'), { code: 'EBUSY' });
+    });
+    expect(save(folder, 'Updated log')).toEqual({ status: 'later' });
+    expect(read(folder)).toBe('peer edit');
+    expect(archiveHashes(folder)).toEqual([sha256(bytes('theirs'))]);
+  });
+
+  it('lists reviewed copies for filing only even with a verified archived base', () => {
+    const folder = withLog('later edit', 'Archive');
+    const file = 'Q&A.csv';
+    fs.writeFileSync(path.join(folder, file), 'later edit');
+    const archive = 'Q&A archived.csv';
+    const hash = sha256(bytes('reviewed edit'));
+    fs.writeFileSync(path.join(folder, 'Archive', archive), 'base');
+    const stem = asideName(`${workingId(file)}.tmp`, archive, sha256(bytes('base'))).slice(0, -4);
+    const names = [`${stem}.kept`, `${stem}.left`];
+    for (const name of names) fs.writeFileSync(path.join(folder, name), 'reviewed edit');
+    expect(keptEdits(folder, file).sort((a, b) => a.name.localeCompare(b.name)))
+      .toEqual(names.map((name) => ({ name, hash, base: null })));
+  });
+
+  it('publishes after the receipt rename succeeds but reports EBUSY', () => {
+    const folder = withLog();
+    const rename = fs.renameSync;
+    const link = fs.linkSync;
+    const live = path.join(folder, FILE);
+    vi.spyOn(fs, 'linkSync').mockImplementation((from, to) => {
+      if (to === live) throw Object.assign(new Error('No hard links'), { code: 'ENOTSUP' });
+      link(from, to);
+    });
+    vi.spyOn(fs, 'renameSync').mockImplementation((from, to) => {
+      rename(from, to);
+      if (String(to).endsWith('.pending')) {
+        throw Object.assign(new Error('Receipt acknowledgment lost'), { code: 'EBUSY' });
+      }
+    });
+    expect(save(folder, 'Updated log').status).toBe('written');
+    expect(read(folder)).toBe('Updated log');
+  });
+
   it('never withdraws an archive after a peer replaces it during a refused publication', () => {
     const folder = withLog();
     const live = path.join(folder, FILE);

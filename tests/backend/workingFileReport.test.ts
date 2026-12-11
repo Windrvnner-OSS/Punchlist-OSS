@@ -121,3 +121,26 @@ it('restores a concurrent replacement after a transient inspection failure', () 
   expect(fs.readFileSync(live, 'utf8')).toBe('peer work');
   expect(reports).toContainEqual(expect.objectContaining({ code: 'EIO', message: 'Inspection interrupted' }));
 });
+
+it('restores the peer file when isolating it succeeds but reports EBUSY', () => {
+  root = fs.mkdtempSync(path.join(os.tmpdir(), 'working-file-report-'));
+  const live = path.join(root, 'live.csv');
+  const peer = path.join(root, 'peer.csv');
+  fs.writeFileSync(live, 'interrupted copy');
+  fs.writeFileSync(peer, 'peer work');
+  const claim = fs.lstatSync(live, { bigint: true });
+  const rename = fs.renameSync;
+  const failure = Object.assign(new Error('Isolation acknowledgment lost'), { code: 'EBUSY' });
+  vi.spyOn(fs, 'renameSync').mockImplementationOnce((from, to) => {
+    rename(live, path.join(root, 'interrupted.csv'));
+    rename(peer, live);
+    rename(from, to);
+    throw failure;
+  });
+  const reports: unknown[] = [];
+  reportWorkingFilesTo((error) => reports.push(error));
+
+  expect(() => isolateClaim(live, claim, (bytes) => bytes.toString() === 'interrupted copy')).not.toThrow();
+  expect(fs.readFileSync(live, 'utf8')).toBe('peer work');
+  expect(reports).toContain(failure);
+});

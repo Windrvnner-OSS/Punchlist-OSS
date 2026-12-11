@@ -7,7 +7,7 @@ export { workingId, workingPrefix } from './qaLogReceipts';
 import { noted } from '../ports/errorNotes';
 import { movedWorkbooksIn } from './qaLogWorkbookRecovery';
 import {
-  copyWithoutReplacing, fileClaimAt, guardMovedFile, isolateClaim, makeStagingFolder,
+  copyWithoutReplacing, fileClaimAt, guardMovedFile, isolateClaim, makeStagingFolder, moveThenCheck,
   placeWithoutReplacing, retainClaimIn,
 } from './temporaryFile.mjs';
 
@@ -79,13 +79,12 @@ function finishLogSave(at: string, aside: string): boolean {
   return !fs.existsSync(at) && fs.existsSync(aside) && restoreWorkingLog(aside, at, true);
 }
 
-export function moveLiveLog(at: string, aside: string): boolean {
+export function moveLiveLog(at: string, aside: string): 'moved' | 'refused' | 'defer' {
   try {
-    fs.renameSync(at, aside);
-    return true;
+    return moveThenCheck(at, aside) ? 'moved' : 'defer';
   } catch (error) {
     expected(error, ...busyCodes, 'ENOENT');
-    return false;
+    return 'refused';
   }
 }
 

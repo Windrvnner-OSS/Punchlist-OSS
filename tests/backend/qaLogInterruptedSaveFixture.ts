@@ -23,18 +23,17 @@ function interruptAfterMove(dir: string, file: string, original: Uint8Array): st
   const rename = fs.renameSync;
   let aside = '';
   const move = vi.spyOn(fs, 'renameSync').mockImplementation((from, to) => {
-    if (String(from) === source) {
-      rename(from, to);
-      aside = String(to);
-    }
-    throw new Error('Save interrupted after moving the original');
+    rename(from, to);
+    if (String(from) === source) aside = String(to);
   });
   const link = vi.spyOn(fs, 'linkSync').mockImplementation(() => {
     throw new Error('Save interrupted after moving the original');
   });
   const open = fs.openSync;
   const claim = vi.spyOn(fs, 'openSync').mockImplementation((file, flags, mode) => {
-    if (file === source && flags === 'wx') throw new Error('Save interrupted after moving the original');
+    if (flags === 'wx' && (file === source || String(file).includes(`${path.sep}01. Archive${path.sep}`))) {
+      throw new Error('Save interrupted after moving the original');
+    }
     return open(file, flags, mode);
   });
   try {

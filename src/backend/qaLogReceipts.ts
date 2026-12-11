@@ -6,7 +6,7 @@ import { sha256 } from '../domain/sha256';
 import { windowsPath } from '../domain/sheets';
 import { noted } from '../ports/errorNotes';
 import { whoHasOpen } from './qaLogOfficeLock';
-import { copyWithoutReplacing, discardClaim, replaceFile } from './temporaryFile.mjs';
+import { copyWithoutReplacing, discardClaim, moveThenCheck, replaceFile } from './temporaryFile.mjs';
 
 // #278: tie the name to the full original filename, including its extension and Windows case rules.
 export const workingPrefix = (file: string) => `~qa-log-${sha256(windowsPath(file))}.`;
@@ -45,7 +45,7 @@ export function logCopyReceipt(target: string, source: string, full: string, int
 /** A refused rename can leave a complete receipt visible. Keep its source if the result is unconfirmed. */
 function placeReceipt(staged: string, pending: string): void {
   try {
-    fs.renameSync(staged, pending);
+    moveThenCheck(staged, pending);
   } catch (error) {
     throw Object.assign(chained(`Could not place the Q&A publication receipt at ${pending}`, error), {
       copyUnsettled: true,
