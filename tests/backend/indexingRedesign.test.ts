@@ -92,7 +92,7 @@ it('keeps one place per document after moving 40% and renaming a subfolder', asy
   expect(records.filter((record) => record.rel.startsWith('Moved/'))).toHaveLength(800);
   expect(records.filter((record) => record.rel.startsWith('Renamed/'))).toHaveLength(1_200);
   expect(records.some((record) => record.copies?.length)).toBe(false);
-}, processTimeout);
+}, 120_000);
 
 async function freshen(office: ReturnType<typeof pc>) {
   const result = val(await office.docs.freshen!('d1'));

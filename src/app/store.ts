@@ -1837,13 +1837,20 @@ export class Store {
       return new Map(ids.map((id) => [id, STALE_MS]));
     }
   }
-  private gapsSeq = new Map<string, number>();
+  private gapsReads = new Map<string, Promise<void>>();
   /** The deal's document gaps, and with them when it was last checked and how far it has been read. Read-only; a newer
    * request supersedes an older one. No summary is asked for: Overview has none. */
-  async refreshGaps(dealId: string) {
-    const n = (this.gapsSeq.get(dealId) ?? 0) + 1; this.gapsSeq.set(dealId, n);
+  refreshGaps(dealId: string): Promise<void> {
+    const current: Promise<void> = Promise.resolve().then(() => this.readGaps(dealId, current)).finally(() => {
+      if (this.gapsReads.get(dealId) === current) this.gapsReads.delete(dealId);
+    });
+    this.gapsReads.set(dealId, current);
+    return current;
+  }
+  private async readGaps(dealId: string, current: Promise<void>): Promise<void> {
     const g = await settleResult(() => OpenGaps.run(this, { dealId }));
-    if (this.gapsSeq.get(dealId) !== n) return;
+    const latest = this.gapsReads.get(dealId);
+    if (latest !== current) return latest;
     if (!g.ok && g.error.kind === 'unreachable') this.netDown();
     if (g.ok) this.set({ ...this.state, gaps: { ...this.state.gaps, [dealId]: g.value } });
     this.track(this.refreshChecked(dealId));
@@ -2042,7 +2049,7 @@ export class Store {
   private localChanged(key: string) {
     if (key === 'prefs') reloadPreferences(() => this.readPrefs(), () => this.state, (state) => this.set(state));
   }
-  private cachedSeq = 0;
+  private cachedRead?: Promise<void>;
   private cachedTimer: (() => void) | null = null;
   /** Ask again which documents are loaded, shortly; calls made close together become one request. */
   touchCached() {
@@ -2053,23 +2060,35 @@ export class Store {
     });
   }
   /** Read-only view of the backend's store; a newer request supersedes an older one, and a failure keeps what was known. */
-  async refreshCached() {
-    const n = ++this.cachedSeq;
-    const r = await settleResult(() => this.services.docs.cached());
-    if (n !== this.cachedSeq || !r.ok) return;
-    const next: Record<string, true> = {}; for (const id of r.value) next[id] = true;
-    const cur = this.state.cached; const same = Object.keys(cur).length === r.value.length && r.value.every((id) => cur[id]);
-    if (!same) this.set({ ...this.state, cached: next });
+  refreshCached(): Promise<void> {
+    const current: Promise<void> = settleResult(() => this.services.docs.cached()).then((result) => {
+      if (this.cachedRead !== current) return this.cachedRead;
+      if (!result.ok) return;
+      const cached = this.state.cached;
+      const same = Object.keys(cached).length === result.value.length && result.value.every((id) => cached[id]);
+      if (same) return;
+      const next: Record<string, true> = {};
+      for (const id of result.value) next[id] = true;
+      this.set({ ...this.state, cached: next });
+    });
+    this.cachedRead = current;
+    return current;
   }
-  private syncSeq = 0;
+  private syncRead?: Promise<void>;
   /** Ask the backend what the other PCs are doing. A backend that shares nothing has no answer, and nothing is shown. */
-  async refreshSync() {
-    const n = ++this.syncSeq;
+  refreshSync(): Promise<void> {
+    const current: Promise<void> = Promise.resolve().then(() => this.readSync(current));
+    this.syncRead = current;
+    return current;
+  }
+  private async readSync(current: Promise<void>): Promise<void> {
     const r = this.services.repo.sync && await settleResult(() => this.services.repo.sync!());
     // Explicit sync callers also see the record changes announced by that sync.
     if (this.peerReloads.pending) await this.peerReloads.pending;
-    if (!r || n !== this.syncSeq || !r.ok) return;
-    const note = r.value.self.note; const had = this.state.sync?.self.note;
+    if (this.syncRead !== current) return this.syncRead;
+    if (!r || !r.ok) return;
+    const note = r.value.self.note;
+    const had = this.state.sync?.self.note;
     this.set({ ...this.state, sync: r.value });
     // said once, and it stays until the person dismisses it: nothing more can be saved here
     if (note && note !== had) this.toast(note, 'warn', undefined, true);

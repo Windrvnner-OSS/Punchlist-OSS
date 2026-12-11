@@ -654,6 +654,12 @@
       "kind": "afterAll",
       "timeout": 60000,
       "count": 1
+    },
+    {
+      "kind": "test",
+      "timeout": 120000,
+      "count": 1,
+      "processReason": "34 s alone; over 60 s in a loaded CI shard (unit 9); main kept 120 s"
     }
   ],
   "tests/backend/issuesListPreviewFile.test.ts": [
