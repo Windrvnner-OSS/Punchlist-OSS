@@ -1,5 +1,7 @@
 import type { PublishedFolder } from './sharedFolderAdapter';
-import type { SealedSave } from './sealedSave';
+import { chained } from '../domain/errors';
+import type { Evidence } from './publishedSaveView';
+import { parsePublishedName, readSealedSave, type SealedSave } from './sealedSave';
 
 type Kind = SealedSave['kind'];
 type Placement = Readonly<{ path: string; kind: Kind; scope: string; digest: string }>;
@@ -58,3 +60,116 @@ export function placementsFor(folder: PublishedFolder): PlacementIndex {
 export function admittedPlacement(folder: PublishedFolder, path: string): Placement | undefined {
   return indexes.get(folder)?.get(path);
 }
+
+/** Recovery targets are canonical. Resolve all participants' blocks before scanning aliases. */
+function collectPollBlocks(participants: readonly { blockEvidence: ReadonlyMap<string, Evidence> }[]) {
+  const blocks = new Map<string, Evidence>();
+  for (const { blockEvidence } of participants) {
+    for (const [name, evidence] of blockEvidence) if (!blocks.has(name)) blocks.set(name, evidence);
+  }
+  return blocks;
+}
+
+type ParsedName = NonNullable<ReturnType<typeof parsePublishedName>>;
+
+export function canonicalPlacement(parsed: ParsedName): string {
+  return `${parsed.kind}.${parsed.physicalId}.${parsed.digest}.sealed`;
+}
+
+export function verifyPlacement(
+  name: string, parsed: ParsedName, read: (name: string) => Buffer | null,
+): { save: SealedSave } | Evidence {
+  let bytes: Buffer | null = null;
+  try {
+    bytes = read(name);
+    if (!bytes) throw new Error('Listed save is not readable yet');
+    const save = readSealedSave(bytes);
+    if (save.kind !== parsed.kind || save.sealedDigest !== parsed.digest) {
+      throw new Error('Published name does not match the sealed bytes');
+    }
+    return { save };
+  } catch (error) {
+    return { name, bytes: bytes ?? undefined, error: chained(`Reading published save ${name}`, error) };
+  }
+}
+
+type BatchOwner<View> = {
+  blockEvidence: ReadonlyMap<string, Evidence>;
+  needsReplay: (placement: Placement) => boolean;
+  replay: (save: SealedSave) => void;
+  complete: (scan: PlacementScan, blocks: ReadonlyMap<string, Evidence>) => View;
+};
+
+type PlacementScan = {
+  listed?: Set<string>;
+  observed: Map<string, Map<string, string>>;
+  faults: Map<string | undefined, Evidence[]>;
+  listingFault?: Evidence;
+};
+
+export function pollPlacements<View>(
+  folder: PublishedFolder | undefined, kind: Kind, requested: ReadonlyMap<string, () => BatchOwner<View>>,
+) {
+  const views = new Map<string, View>();
+  if (!folder) return { views };
+  const owners = new Map(Array.from(requested, ([scope, prepare]) => [scope, prepare()]));
+  const blocks = collectPollBlocks([...owners.values()]);
+  const scan = scanPlacements(folder, kind, blocks, owners);
+  for (const [scope, owner] of owners) views.set(scope, owner.complete(scan, blocks));
+  return { views };
+}
+
+function scanPlacements(
+  folder: PublishedFolder, kind: Kind, blocks: ReadonlyMap<string, Evidence>,
+  owners: ReadonlyMap<string, Pick<BatchOwner<unknown>, 'needsReplay' | 'replay'>>,
+): PlacementScan {
+  const scan: PlacementScan = { observed: new Map(), faults: new Map() };
+  try {
+    scan.listed = new Set(folder.list());
+  } catch (error) {
+    scan.listingFault = { name: '', error: chained('Listing published saves', error) };
+    return scan;
+  }
+  const index = placementsFor(folder);
+  index.reconcile(scan.listed);
+  const due = index.due(kind);
+  for (const name of scan.listed) {
+    const parsed = parsePublishedName(name);
+    if (parsed?.kind !== kind) continue;
+    if (blocks.has(canonicalPlacement(parsed))) {
+      index.forget(name, kind);
+      continue;
+    }
+    const prior = index.get(name);
+    const entry = prior && !due.has(name) && !owners.get(prior.scope)?.needsReplay(prior)
+      ? prior : verifyPlacement(name, parsed, (file) => folder.readPublishedBytes(file));
+    if ('error' in entry) {
+      index.forget(name, kind);
+      const faults = scan.faults.get(prior?.scope) ?? [];
+      faults.push(entry);
+      scan.faults.set(prior?.scope, faults);
+      continue;
+    }
+    if ('save' in entry) {
+      index.admit(name, entry.save, due.has(name));
+      owners.get(entry.save.scope)?.replay(entry.save);
+    }
+    recordObservation(scan, name, entry);
+  }
+  return scan;
+}
+
+function recordObservation(scan: PlacementScan, name: string, entry: Placement | { save: SealedSave }) {
+  const { scope, digest } = 'save' in entry
+    ? { scope: entry.save.scope, digest: entry.save.sealedDigest } : entry;
+  const paths = scan.observed.get(scope) ?? new Map<string, string>();
+  paths.set(name, digest);
+  scan.observed.set(scope, paths);
+}
+
+export function showPollBlocks(evidence: Map<string, Evidence>, blocks?: ReadonlyMap<string, Evidence>) {
+  for (const key of evidence.keys()) if (key.startsWith('poll-block:')) evidence.delete(key);
+  for (const [name, fault] of blocks ?? []) evidence.set(`poll-block:${name}`, fault);
+}
+
+export type { BatchOwner, PlacementScan };

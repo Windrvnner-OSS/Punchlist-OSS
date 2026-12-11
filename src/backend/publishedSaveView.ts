@@ -1,6 +1,7 @@
-import { chained } from '../domain/errors';
-import type { placementsFor } from './placementIndex';
-import { parsePublishedName, readSealedSave, type SealedSave } from './sealedSave';
+import {
+  canonicalPlacement, type PlacementScan, type placementsFor, showPollBlocks, verifyPlacement,
+} from './placementIndex';
+import { parsePublishedName, type SealedSave } from './sealedSave';
 
 export type Evidence = { name: string; error: unknown; bytes?: Buffer };
 
@@ -13,10 +14,6 @@ type Scan = {
   evidence: Map<string, Evidence>;
   onVerified: (sealed: SealedSave) => void;
 };
-
-function physicalName(parsed: ParsedName): string {
-  return `${parsed.kind}.${parsed.physicalId}.${parsed.digest}.sealed`;
-}
 
 export class PublishedSaveView {
   private readonly records = new Map<string, SealedSave>();
@@ -50,7 +47,7 @@ export class PublishedSaveView {
   private discoverCandidate(name: string, known: (digest: string) => boolean, scan: Scan, collect: Scan) {
     const parsed = parsePublishedName(name);
     if (!parsed) return;
-    if (scan.blocked.has(physicalName(parsed))) {
+    if (scan.blocked.has(canonicalPlacement(parsed))) {
       this.verifiedPaths.delete(name);
       scan.index.forget(name, parsed.kind);
       return;
@@ -86,7 +83,7 @@ export class PublishedSaveView {
   private observe(name: string, due: Set<string>, scan: Scan): string | null | undefined {
     const parsed = parsePublishedName(name);
     if (!parsed) return undefined;
-    if (scan.blocked.has(physicalName(parsed))) {
+    if (scan.blocked.has(canonicalPlacement(parsed))) {
       this.verifiedPaths.delete(name);
       scan.index.forget(name, parsed.kind);
       return undefined;
@@ -138,20 +135,36 @@ export class PublishedSaveView {
   }
 
   private readVerified(name: string, parsed: ParsedName, scan: Scan): SealedSave | undefined {
-    let bytes: Buffer | null = null;
-    try {
-      bytes = scan.read(name);
-      if (!bytes) throw new Error('Listed save is not readable yet');
-      const sealed = readSealedSave(bytes);
-      if (sealed.kind !== parsed.kind || sealed.sealedDigest !== parsed.digest) {
-        throw new Error('Published name does not match the sealed bytes');
-      }
-      return sealed;
-    } catch (error) {
-      const cause = chained(`Reading published save ${name}`, error);
-      scan.evidence.set(name, { name, bytes: bytes ?? undefined, error: cause });
+    const result = verifyPlacement(name, parsed, scan.read);
+    if ('error' in result) {
+      scan.evidence.set(name, result);
       return undefined;
     }
+    return result.save;
+  }
+
+  hasRecord(digest: string) {
+    return this.records.has(digest);
+  }
+
+  finishBatch(
+    scope: string, scan: PlacementScan, blocks: ReadonlyMap<string, Evidence>, index: ReturnType<typeof placementsFor>,
+    evidence: Map<string, Evidence>,
+  ) {
+    showPollBlocks(evidence, blocks);
+    if (!scan.listed) {
+      if (scan.listingFault) evidence.set('', scan.listingFault);
+      return true;
+    }
+    evidence.delete('');
+    for (const name of evidence.keys()) if (index.get(name) && scan.listed.has(name)) evidence.delete(name);
+    for (const fault of [...(scan.faults.get(undefined) ?? []), ...(scan.faults.get(scope) ?? [])]) {
+      evidence.set(fault.name, fault);
+    }
+    const observed = scan.observed.get(scope) ?? new Map<string, string>();
+    const disappeared = this.pathsDisappeared(scan.listed);
+    for (const name of observed.keys()) this.verifiedPaths.add(name);
+    return disappeared || this.historyMissing(new Set(observed.values()));
   }
 
   project() {

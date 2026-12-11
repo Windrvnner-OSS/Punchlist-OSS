@@ -3,6 +3,7 @@ import path from 'node:path';
 import { expect, it, vi } from 'vitest';
 import { publishedName, readSealedSave, sealSave } from '../../src/backend/sealedSave';
 import { SharedFolderAdapter } from '../../src/backend/sharedFolderAdapter';
+import { PendingSaves } from '../../src/backend/pendingSaves';
 import { documentJournal } from '../../src/backend/documentJournal';
 import { admittedPlacement } from '../../src/backend/placementIndex';
 import { nodeFolder } from '../../src/backend/nodeFolder';
@@ -341,4 +342,21 @@ it('bounds durable reads across eight sequential document scopes', () => {
     expect(fileFlushes).toBe(reads);
     expect(directoryFlushes).toBe(reads);
   }
+});
+
+it('does not admit an alias blocked by a participating peer recovery', () => {
+  const { adapter, folder, pending, shared } = fixture();
+  const sealed = save();
+  const draft = pending.freezeForAttempt(sealed).save;
+  pending.update({ ...draft, unflushedTargets: [draft.target] }, 'committed');
+  const alias = `${draft.target} (conflict)`;
+  fs.writeFileSync(path.join(shared, alias), sealed.bytes);
+  const siblingPending = new PendingSaves(nodeFolder(path.join(shared, '..', 'sibling')), 'sibling');
+  const sibling = new SharedFolderAdapter(folder, siblingPending, undefined, undefined,
+    { kind: sealed.kind, scope: 'sibling' });
+  const { views } = SharedFolderAdapter.pollTogether('check', new Map([['deal', adapter], ['sibling', sibling]]));
+  expect(admittedPlacement(folder, alias)).toBeUndefined();
+  expect(admittedPlacement(folder, draft.target)).toBeUndefined();
+  expect(views.get('sibling')).toMatchObject({ incomplete: true, evidence: [{ name: draft.target }] });
+  expect(views.get('deal')?.records).toEqual([sealed]);
 });

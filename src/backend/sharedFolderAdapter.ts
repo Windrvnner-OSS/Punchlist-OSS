@@ -6,7 +6,7 @@ import { bytePlacementPhase, stoppedShortLength } from './publishedBytes';
 import type { nodeFolder } from './nodeFolder';
 import { parsePublishedName, publishedName, readSealedSave, type SealedSave } from './sealedSave';
 import type { PendingSave, PendingSaves } from './pendingSaves';
-import { placementsFor } from './placementIndex';
+import { type BatchOwner, placementsFor, pollPlacements, showPollBlocks } from './placementIndex';
 import { PublishedSaveView, type Evidence } from './publishedSaveView';
 import { SharedSaveEffects } from './sharedSaveEffects';
 import { classifyPlacement, combineErrors, failedAttemptState } from './sharedSavePlacement';
@@ -410,15 +410,21 @@ export class SharedFolderAdapter {
     return discovered;
   }
 
-  poll() {
+  private preparePoll() {
     this.hydrateCache();
     const recovery = this.recoverPending();
-    this.blockedOnPoll = recovery.blocked;
+    this.blockedOnPoll = new Set(recovery.blockEvidence.keys());
+    return recovery;
+  }
+
+  poll() {
+    const recovery = this.preparePoll();
+    showPollBlocks(this.evidence);
     const names = this.listNames();
     if (names === null) return this.view(true, recovery.drafts);
     const selection = this.selection;
     const incomplete = this.history.scan(names, {
-      blocked: recovery.blocked,
+      blocked: this.blockedOnPoll,
       index: placementsFor(this.folder),
       selection,
       read: (name) => this.folder.readPublishedBytes(name),
@@ -429,24 +435,49 @@ export class SharedFolderAdapter {
     return this.view(incomplete || recovery.incomplete, recovery.drafts);
   }
 
+  static pollTogether(
+    kind: SealedSave['kind'], owners: ReadonlyMap<string, SharedFolderAdapter>,
+  ) {
+    const folder = owners.values().next().value?.folder;
+    const requested = new Map(Array.from(owners, ([scope, owner]) => [scope, () => owner.prepareOwner(scope)]));
+    return pollPlacements(folder, kind, requested);
+  }
+
+  private prepareOwner(scope: string): BatchOwner<ReturnType<SharedFolderAdapter['poll']>> {
+    const recovery = this.preparePoll();
+    return {
+      ...recovery,
+      needsReplay: ({ digest, path }) => !this.history.hasRecord(digest) || this.evidence.has(path),
+      replay: (save) => this.remember(save),
+      complete: (scan, blocks) => {
+        const missing = this.history.finishBatch(scope, scan, blocks, placementsFor(this.folder), this.evidence);
+        if (scan.listed) this.keepCache();
+        return this.view(missing || recovery.incomplete || this.readEvidence().length > 0, recovery.drafts);
+      },
+    };
+  }
+
   private recoverPending() {
-    const blocked = new Set<string>();
+    const blockEvidence = new Map<string, Evidence>();
     const drafts: PendingSave[] = [];
     let incomplete = false;
     let listed: string[] | undefined;
     const list = () => listed ??= this.folder.list();
     for (const save of this.savesOnPoll()) {
       const result = this.resolveOnPoll(save, list);
-      for (const name of unflushedTargets(result.save)) blocked.add(name);
+      for (const name of unflushedTargets(result.save)) {
+        blockEvidence.set(name, { name, error: result.error ?? new Error(`Unresolved writer flush: ${name}`) });
+      }
       if (result.status !== 'committed') {
         // Recovery owns this path. Do not reinterpret its partial bytes as a separate peer read fault.
-        blocked.add(result.save.target);
+        const name = result.save.target;
+        blockEvidence.set(name, { name, error: result.error ?? new Error(`Unresolved recovery: ${name}`) });
         this.evidence.delete(result.save.target);
         drafts.push(result.save);
       }
       incomplete ||= result.status !== 'committed';
     }
-    return { blocked, drafts, incomplete };
+    return { blockEvidence, drafts, incomplete };
   }
 
   private resolveOnPoll(save: PendingSave, list: () => string[]): Outcome {
