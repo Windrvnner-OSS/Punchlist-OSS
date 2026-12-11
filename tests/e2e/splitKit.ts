@@ -103,7 +103,7 @@ export interface Script {
   /** throw as a call that has waited for sign-in as long as it may (nobody is signed in to the model service) */
   signedOut?: () => boolean;
   /** a call waits on this before it answers */
-  hold?: (c: { model: string; prompt: string }) => Promise<void> | undefined;
+  hold?: (c: { model: string; prompt: string; system?: string }) => Promise<void> | undefined;
 }
 /** a stand-in model for one PC, with the script its replies follow (which can be changed during a test) */
 export function model(script: Script = {}) {

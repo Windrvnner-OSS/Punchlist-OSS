@@ -521,40 +521,51 @@ describe('two PCs share a deal\'s checks', () => {
     }
   });
 
-  it('11. a member whose model service is away while the other PC has gone: it keeps trying in the background and finishes once the service is back; a short outage does not end a lone check', async () => {
-    let stuck = false;
-    let down = false;
-    let held = false;
-    const never = new Promise<void>(() => undefined);
-    const hold = () => {
-      if (!stuck) return;
-      held = true;
-      return never;
+  function heldLook() {
+    const reply = deferred<void>();
+    let entered = false;
+    return {
+      entered: () => entered,
+      release: () => reply.resolve(),
+      hold: (call: Parameters<typeof isAgentAsk>[0]) => {
+        if (!isAgentAsk(call)) return;
+        entered = true;
+        return reply.promise;
+      },
     };
+  }
+
+  async function finishWithOfficeGone() {
+    let down = false;
+    const office = heldLook();
+    const laptop = heldLook();
     const p = await pair({
-      meet: true, items: 100, scriptA: { delay: 40, hold }, scriptB: { delay: 40, down: () => down },
+      items: 100,
+      nowA: stallFreeClock(),
+      nowB: stallFreeClock(),
+      scriptA: { delay: 40, hold: office.hold },
+      scriptB: { delay: 40, down: () => down, hold: laptop.hold },
     });
     try {
-      void aiOf(p.A).firstPass(p.dealId); const b = aiOf(p.B).firstPass(p.dealId);
-      await until('both to be at work', () => turns(p.svcA).length >= 1 && turns(p.svcB).length >= 1);
-      await until('the plans to merge', () => {
-        const officeRounds = [...roundsOf(p.sync.A, p.dealId).values()].filter((round) => !round.end);
-        const laptopRounds = [...roundsOf(p.sync.B, p.dealId).values()].filter((round) => !round.end);
-        return officeRounds.length === 1 && laptopRounds.length === 1
-          && officeRounds[0].def.id === laptopRounds[0].def.id;
-      });
-      const roundId = expectOpenRound(roundsOf(p.sync.B, p.dealId));
       const officeId = p.A.backend.installId;
       const laptopId = p.B.backend.installId;
       const claims = () => logOf(p.sync.B, p.dealId);
-      stuck = true;
-      await until('the office to hold an unanswered call', () => held);
-      await until('an active office claim in the surviving round to reach the laptop',
-        () => activeOfficeClaims(claims(), officeId, roundId).size > 0);
+      const progress = () => linesOf(p);
+      // As in case 3, the laptop joins only after the office holds work and the plan and claim have reached it.
+      void aiOf(p.A).firstPass(p.dealId);
+      await until('the office to hold its first look', office.entered, 20000, progress);
+      const roundId = expectOpenRound(roundsOf(p.sync.A, p.dealId));
+      expect(activeOfficeClaims(logOf(p.sync.A, p.dealId), officeId, roundId).size).toBeGreaterThan(0);
+      await until('the held office claim to reach the laptop',
+        () => activeOfficeClaims(claims(), officeId, roundId).size > 0, 20000, () => claims().length);
       const officePieces = activeOfficeClaims(claims(), officeId, roundId);
+      const b = aiOf(p.B).firstPass(p.dealId);
+      await until('the laptop to hold a look in the shared round', laptop.entered, 20000, progress);
+      expect(expectOpenRound(roundsOf(p.sync.B, p.dealId))).toBe(roundId);
       const existing = new Set(claims().filter((line) => line.claim?.pc === laptopId).map((line) => line.n));
       p.net.pause('ab');
       down = true;
+      laptop.release();
       expect(await b).toMatchObject({ ok: false });
       await until('the laptop to give up foreground waiting', async () =>
         val(await p.B.backend.ai.checked!(p.dealId)).checking?.away === true);
@@ -564,12 +575,23 @@ describe('two PCs share a deal\'s checks', () => {
       expect(expectOpenRound(roundsOf(p.sync.B, p.dealId))).toBe(roundId);
       down = false;
       await until('the laptop to finish the round',
-        () => roundsOf(p.sync.B, p.dealId).get(roundId)?.end?.kind === 'done', 30000);
+        () => roundsOf(p.sync.B, p.dealId).get(roundId)?.end?.kind === 'done', 30000, progress);
       // The office stopped at a look, so the laptop looked at every item and its standard model settled the sample.
       expect(tally(p).size).toBe(settledOf(100, 0));
       expect(resulted(p)).toBe(100);
       expect(logOf(p.sync.B, p.dealId).some((l) => l.left && l.pc === p.B.backend.installId)).toBe(false);
-    } finally { await p.close(); }
+    } finally {
+      laptop.release();
+      try {
+        await p.close();
+      } finally {
+        office.release();
+      }
+    }
+  }
+
+  it('11. a member whose model service is away while the other PC has gone: it keeps trying in the background and finishes once the service is back; a short outage does not end a lone check', async () => {
+    await finishWithOfficeGone();
     // alone, with the service away for one call: the check ends as usual, even when the rest of it, once the service
     // is back, takes longer than the time a person is kept waiting (#131). Two items a call keep the rest over it.
     let off = false;
