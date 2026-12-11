@@ -132,7 +132,12 @@ export async function holdFolder(profile: string): Promise<{ folder: string; fre
   const ended = (entry: Owned) => entry.pid === process.pid ? !made.has(entry.folder) : !processRunning(entry.pid);
   for (const dead of ownedFolders(profile)) {
     // looked at again for each folder: another call may have claimed it, or taken it, during an earlier wait
-    if (ended(dead) && !holding.has(dead.folder)) await removeEnded(dead);
+    if (!ended(dead) || holding.has(dead.folder)) continue;
+    try {
+      await removeEnded(dead);
+    } catch (error) {
+      noted(error, 'removing a settings folder of an ended process');
+    }
   }
   // looked at again after the waits, with nothing awaited from here to `holding.add`: two runs never get one folder
   const all = ownedFolders(profile);
