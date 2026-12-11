@@ -134,12 +134,16 @@ class ChildLadder<T> {
   private cancelCutoff = () => {};
   private cancelForce = () => {};
   private cancelCloseGrace?: () => void;
-  private exited = false;
+  private readonly launchedAt: number;
+  private stdoutAt?: number;
+  private exitedAt?: number;
+  private closedAt?: number;
   private resolve!: (value: T) => void;
   private reject!: (error: unknown) => void;
   private stopResult?: Promise<void>;
 
   constructor(private name: string, private phases: ChildPhases, private actions: Actions) {
+    this.launchedAt = phases.clock.now();
     this.result = new Promise((resolve, reject) => {
       this.resolve = resolve;
       this.reject = reject;
@@ -155,16 +159,21 @@ class ChildLadder<T> {
   }
 
   close(value: T) {
+    this.closedAt = this.phases.clock.now();
     this.state.value = value;
-    if (!this.state.done && !this.state.shutdown && this.phases.clock.now() >= this.phases.workBy) {
+    if (!this.state.done && !this.state.shutdown && this.closedAt >= this.phases.workBy) {
       this.state.shutdown = { mode: 'hard', name: this.name, expired: true };
     }
     this.maybeFinish();
   }
 
   launcherExited() {
-    this.exited = true;
+    this.exitedAt = this.phases.clock.now();
     this.maybeFinish();
+  }
+
+  stdoutReceived() {
+    this.stdoutAt ??= this.phases.clock.now();
   }
 
   error(error: Error) {
@@ -250,7 +259,7 @@ class ChildLadder<T> {
       this.finish(startup);
     } else if (value !== undefined && (!shutdown || delivered || !this.state.forcing)) {
       this.finish(this.primary());
-    } else if (shutdown && this.exited && delivered && !this.cancelCloseGrace) {
+    } else if (shutdown && this.exitedAt !== undefined && delivered && !this.cancelCloseGrace) {
       // Hard delivery finished. Allow tail output only within the remaining hard phase.
       const { clock, hardBy } = this.phases;
       this.cancelCloseGrace = at(clock, Math.min(hardBy, clock.now() + closeGraceMs), () => this.cutoff());
@@ -260,7 +269,22 @@ class ChildLadder<T> {
   private primary() {
     const stop = this.state.shutdown;
     if (stop?.cause !== undefined) return stop.cause;
-    if (stop?.expired) return new Error(`Timed out waiting for ${stop.name}${this.actions.captured()}`);
+    if (stop?.expired) {
+      return new Error(`Timed out waiting for ${stop.name}${this.actions.captured()}\n${this.workTiming()}`);
+    }
+  }
+
+  private workTiming() {
+    const offset = (time?: number) => {
+      if (time === undefined) return 'not observed';
+      const delta = Math.floor(time - this.phases.workBy);
+      return `${delta >= 0 ? '+' : ''}${delta}ms`;
+    };
+    const events = [
+      `launch ${offset(this.launchedAt)}`, `first stdout ${offset(this.stdoutAt)}`,
+      `exit ${offset(this.exitedAt)}`, `close ${offset(this.closedAt)}`,
+    ];
+    return `Relative to work deadline: ${events.join(', ')}`;
   }
 
   private cutoff() {

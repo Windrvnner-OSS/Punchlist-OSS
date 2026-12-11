@@ -174,7 +174,8 @@ function observeChild(
   child.on('message', message);
   if (arm) ladder.arm();
   try {
-    if (captureOutput) output = childOutput(child.stdout, child.stderr, spec.onOutput);
+    output = captureOutput ?
+      childOutput(child.stdout, child.stderr, spec.onOutput, () => ladder.stdoutReceived()) : undefined;
     attached?.(child);
   } catch (error) {
     // Attachment has already enrolled the original child. Reap through that same ladder.

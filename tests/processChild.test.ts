@@ -140,3 +140,29 @@ test('an exited launcher with open pipes gets only a short close grace after har
     vi.useRealTimers();
   }
 });
+
+test.each([
+  [true, 'launch -900ms, first stdout -700ms, exit -300ms, close +50ms'],
+  [false, 'launch -900ms, first stdout not observed, exit +50ms, close +50ms'],
+] as const)('a work timeout reports process timing (early stdout: %s)', async (printed, events) => {
+  vi.useFakeTimers();
+  vi.setSystemTime(100);
+  try {
+    const ladder = watchChild('proof command', fakePhases(), {
+      hard: async () => null, fallback: vi.fn(), request: vi.fn(), dispose: vi.fn(),
+      captured: () => printed ? '\nreply' : '',
+    });
+    ladder.arm();
+    await vi.advanceTimersByTimeAsync(200);
+    if (printed) ladder.stdoutReceived();
+    await vi.advanceTimersByTimeAsync(400);
+    if (printed) ladder.launcherExited();
+    await vi.advanceTimersByTimeAsync(350);
+    if (!printed) ladder.launcherExited();
+    ladder.close({ code: 0 });
+    await expect(ladder.result).rejects.toThrow(events);
+    if (printed) await expect(ladder.result).rejects.toThrow('reply');
+  } finally {
+    vi.useRealTimers();
+  }
+});

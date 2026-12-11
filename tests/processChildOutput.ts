@@ -17,8 +17,13 @@ function collect(name: string, stream: Readable | null, onText: (text: string) =
   };
 }
 
-export function childOutput(stdout: Readable | null, stderr: Readable | null, observe?: OutputObserver) {
-  const out = collect('child stdout', stdout, (text) => observe?.('stdout', text));
+export function childOutput(
+  stdout: Readable | null, stderr: Readable | null, observe: OutputObserver | undefined, onStdout: () => void,
+) {
+  const out = collect('child stdout', stdout, (text) => {
+    onStdout();
+    observe?.('stdout', text);
+  });
   const err = collect('child stderr', stderr, (text) => observe?.('stderr', text));
   return {
     read: () => ({ stdout: out.text(), stderr: err.text() }),
