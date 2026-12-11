@@ -73,6 +73,7 @@ describe('drafts', () => {
     expect(isDraftStale(store.get().questions[qid])).toBe(true);
     const a = await store.dispatch(AcceptDraft, { dealId, questionId: qid });
     expect(!a.ok && a.error.message).toMatch(/changed since/);
+    expect(!a.ok && a.error.message).toContain(qid);
   });
 
   it.each([false, true])('a discarded request cannot affect its replacement (pending: %s)', async (pending) => {

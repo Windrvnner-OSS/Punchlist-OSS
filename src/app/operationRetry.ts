@@ -103,9 +103,11 @@ export class OperationRetry {
       const message = 'The saved records could not be loaded. Nothing was written.';
       return this.runtime.refuse({ kind: 'unreachable', message }, opts);
     }
-    if (Object.entries(bases).some(([id, rev]) => this.runtime.revisionOf(id) !== rev)) {
+    const stale = Object.entries(bases).find(([id, rev]) => this.runtime.revisionOf(id) !== rev);
+    if (stale) {
       const message = 'This was changed since, so retrying would write over newer work. Nothing was written' + guidance;
-      return this.runtime.refuse(rejected(opts.quietRefusal ? message : 'Changed since'), opts, message);
+      const failure = { ...rejected(opts.quietRefusal ? message : 'Changed since'), recordId: stale[0] };
+      return this.runtime.refuse(failure, opts, message);
     }
     return ok(undefined);
   }
