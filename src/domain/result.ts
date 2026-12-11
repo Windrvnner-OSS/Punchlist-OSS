@@ -54,7 +54,7 @@ export type Failure =
   // a business rule said no; `versions`: it is because a choice between versions is open
   | {
     kind: 'rejected'; message: string; versions?: true; reason?: Reason | 'quota' | 'notInPreview'; cause?: string;
-    stale?: StaleValues; versionConflict?: VersionConflict;
+    recordId?: string; stale?: StaleValues; versionConflict?: VersionConflict;
     matches?: { id: string; name: string }[];
   }
   | { kind: 'storageFull'; message: string }
@@ -83,7 +83,9 @@ export const unavailable = (message: string) => ({
 export const invalid = (message: string, fields?: Record<string, string>): Failure => ({
   kind: 'invalid', message, fields,
 });
-export const rejected = (message: string): Failure => ({ kind: 'rejected', message });
+export const rejected = (message: string, recordId?: string): Extract<Failure, { kind: 'rejected' }> => ({
+  kind: 'rejected', message, ...(recordId !== undefined && { recordId }),
+});
 /** a write refused for versions nobody has chosen between: typed, so a caller never reads the words */
 export const versionsOpen = (message: string, versionConflict: VersionConflict): Failure => ({
   kind: 'rejected', message, versions: true, versionConflict,

@@ -61,8 +61,9 @@ function undoRecordName(state: State, id: string, command: string): string | und
 }
 
 // #560: Refused Undo names the action without attributing the change to an actor.
-export function undoRefusal(command: string, reason: string, input?: unknown) {
-  return rejected(`Not undone: “${commandLabel(command, input)}” still stands because ${reason}.`);
+export function undoRefusal(command: string, reason: string, input?: unknown, recordId?: string) {
+  const message = `Not undone: “${commandLabel(command, input)}” still stands because ${reason}.`;
+  return rejected(message, recordId);
 }
 
 type UndoAction = Pick<Operation, 'command' | 'input' | 'dealId'>;
@@ -78,7 +79,7 @@ export function undoChangeMessage(state: State, op: UndoAction, ids: string[]) {
   const scope = dealName ? ` in “${dealName}”` : '';
   const unnamed = records.length === 1 ? 'a record' : `${records.length} records`;
   const affected = named.length ? named.map((name) => `“${name}”`).join(', ') + more : unnamed + scope;
-  return undoRefusal(op.command, `${affected} changed since`, op.input);
+  return undoRefusal(op.command, `${affected} changed since`, op.input, records.length === 1 ? records[0] : undefined);
 }
 
 // #560: A revision conflict at commit gets the same wording as one found before writing.
@@ -113,6 +114,11 @@ function undoBaseRefusal(state: State, op: Operation) {
   }
 }
 
+function inverseRefusal(op: Operation, message: string) {
+  const recordId = op.targets.length === 1 ? op.targets[0] : undefined;
+  return fail(rejected(message, recordId));
+}
+
 export function planUndo(
   state: State, op: Operation | undefined, ctx: PlanCtx, revision: number | 'any' = 'any',
 ): Result<Plan> {
@@ -123,9 +129,9 @@ export function planUndo(
   const stale = undoBaseRefusal(state, op);
   if (stale) return fail(stale);
   const command = ctx.commands.get(op.inverse.command);
-  if (!command) return fail(rejected(`Unknown inverse ${op.inverse.command}`));
+  if (!command) return inverseRefusal(op, `Unknown inverse ${op.inverse.command}`);
   const input = command.input.safeParse(op.inverse.input);
-  if (!input.success) return fail(rejected('Inverse input invalid'));
+  if (!input.success) return inverseRefusal(op, 'Inverse input invalid');
   const planned = command.plan(state, input.data, ctx);
   if (!planned.ok) return planned;
   const plan = planned.value;

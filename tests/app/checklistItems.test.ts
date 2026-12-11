@@ -597,8 +597,9 @@ describe('each list of the firm’s is a record of its own', () => {
     await syncAll(A, B);
     expect(Object.keys(A.store.get().conflicts)).toEqual([]);
     const u = await undoChecklistImport(A.store, (a as any).value.opIds);
-    const refusal = 'Not undone: “Import a checklist” still stands because the same list was also imported elsewhere.';
-    expect(!u.ok && u.error.message).toBe(refusal);
+    const refusal = 'Not undone: “Import a checklist” still stands because '
+      + `the same list was also imported elsewhere.`;
+    expect(u).toMatchObject({ ok: false, error: { message: refusal, recordId: listId('sector', 'Storage') } });
     await syncAll(A, B);
     for (const p of [A, B]) expect(lists(p)).toEqual([['sector', 'Storage', 1]]);
   });

@@ -191,3 +191,10 @@ it('takes good workbook rows before and after an unusable row', async () => {
   expect(store.get().questions[bad.id]).toEqual(bad);
   expect(store.get().questions[last.id].response).toBe('Third answer');
 });
+
+it('identifies the deal when its Q&A log is missing', async () => {
+  const { call, dealId } = await fixture();
+  expect(await call('QaLogStatus', { deal: dealId })).toMatchObject({
+    ok: false, error: { kind: 'notFound', recordId: dealId },
+  });
+});

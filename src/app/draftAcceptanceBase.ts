@@ -34,7 +34,7 @@ export function checkDraftBase(
   if (!question || question.rev !== base.rev || !sameCited(question.response, base.response)
     || (question.linkedFinding ?? null) !== linked || !sameConfirmationValue(question.draft, base.draft)
     || !samePerson(state.user?.name, actor) || linked && state.findings[linked]?.rev !== base.findingRev) {
-    return changedElsewhere('conflict');
+    return changedElsewhere('conflict', undefined, questionId);
   }
 }
 

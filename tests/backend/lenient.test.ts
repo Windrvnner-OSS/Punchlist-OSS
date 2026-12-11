@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { describe, it, expect } from 'vitest';
 import {
-  readJson, list, modelStrings, modelProse, prose, int, pageOf, word, tagNumber,
+  readJson, list, modelStrings, modelProse, prose, int, pageOf, word, tagDigits,
 } from '../../src/backend/lenient';
 
 const want = { text: 'It is 1.25x. [^1]', sources: [{ doc: 'D1', page: 14 }] };
@@ -66,10 +66,13 @@ describe('reading a field that is nearly the shape asked for', () => {
     expect([pageOf('clause 14.2'), pageOf('14.2'), pageOf('section 3'), pageOf('s. 14'), pageOf(14.5), pageOf(''), pageOf(null), pageOf('Schedule 2, p. 14')]).toEqual([null, null, null, null, null, null, null, null]);
   });
 
-  it('a tag is read with its letter, in brackets, in either case, or as a bare number; a name that starts with a number is not a tag', () => {
-    expect(['D3', 'd3', '[D3]', ' D3: Credit Agreement.pdf', 'Document 3', 'doc #3', '3', '[3]', 3].map((x) => tagNumber(x, 'D'))).toEqual([3, 3, 3, 3, 3, 3, 3, 3, 3]);
-    expect(['I7', 'i7', 'Item 7', '7.', 'I7:'].map((x) => tagNumber(x, 'I'))).toEqual([7, 7, 7, 7, 7]);
-    expect(['3 Model.xlsx', '2024 accounts.pdf', 'Credit Agreement.pdf', 'D', '', 0, -1, 1.5, null].map((x) => tagNumber(x, 'D'))).toEqual([null, null, null, null, null, null, null, null, null]);
+  it('accepts explicit tags and bare numbers, but not prose starting with a number', () => {
+    const documents = ['D3', 'd3', '[D3]', ' D3: Credit Agreement.pdf', 'Document 3', 'doc #3', '3', '[3]', 3];
+    const items = ['I7', 'i7', 'Item 7', '7.', 'I7:'];
+    const invalid = ['3 Model.xlsx', '2024 accounts.pdf', 'Credit Agreement.pdf', 'D', '', 0, -1, 1.5, null];
+    expect(documents.map((input) => tagDigits(input, 'D'))).toEqual(documents.map(() => '3'));
+    expect(items.map((input) => tagDigits(input, 'I'))).toEqual(items.map(() => '7'));
+    expect(invalid.map((input) => tagDigits(input, 'D'))).toEqual(invalid.map(() => null));
   });
 
   it('prose is the strings of a reply as given: edge spaces and tabs kept, a blank one left out', () => {
