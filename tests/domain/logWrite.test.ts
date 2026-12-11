@@ -1,6 +1,6 @@
 // @vitest-environment node
 // What the app writes back into a counterparty's own Q&A log: the questions it adds and the answers it adds, and nothing else.
-import { describe, it, expect } from 'vitest';
+import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest';
 import { logHolds, logWrite } from '../../src/domain/logWrite';
 import { suggestMapping } from '../../src/domain/importExport';
 import type { Question } from '../../src/domain/model';
@@ -185,6 +185,10 @@ describe('matching and keeping, in awkward logs', () => {
 // The log kept up to date as an IB Q&A log is: every column it has, nothing made up, someone's edits kept
 
 describe('a log that writes its cells its own way', () => {
+  // On Nov 15, 11/12/2026 can mean Nov 12 but not Dec 11, which is still in the future.
+  beforeEach(() => vi.setSystemTime(new Date('2026-11-15T12:00:00Z')));
+  afterEach(() => vi.useRealTimers());
+
   const cols = ['No.', 'Question', 'Priority', 'Date received', 'Status', 'Response'];
   const m = suggestMapping(cols);
   const log = { columns: cols, cols: cols.map((_, i) => i), rows: [['1', 'What is the minimum DSCR covenant?', '', '11/12/2026', 'Outstanding', '']], lines: [2], lastRow: 2 };
