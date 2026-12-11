@@ -106,9 +106,7 @@ export class OperationRetry {
     const stale = Object.entries(bases).find(([id, rev]) => this.runtime.revisionOf(id) !== rev);
     if (stale) {
       const message = 'This was changed since, so retrying would write over newer work. Nothing was written' + guidance;
-      const failure: Failure = {
-        kind: 'rejected', message: opts.quietRefusal ? message : 'Changed since', recordId: stale[0],
-      };
+      const failure = rejected(opts.quietRefusal ? message : 'Changed since', stale[0]);
       return this.runtime.refuse(failure, opts, message);
     }
     return ok(undefined);

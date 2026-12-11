@@ -302,7 +302,7 @@ export const TakeFromQaLog = define({
   },
   plan(state, input, ctx) {
     if (logTakeLinkChanged(state.deals[input.dealId]?.rev, input.dealRev)) {
-      return fail({ kind: 'rejected', message: 'The linked Q&A log changed', recordId: input.dealId });
+      return fail(rejected('The linked Q&A log changed', input.dealId));
     }
     // Apply responses to the same finding in order, then write one revision for the entire update (#336).
     const changes: LogTakeChanges = {

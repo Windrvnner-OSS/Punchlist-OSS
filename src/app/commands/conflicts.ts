@@ -6,7 +6,7 @@
 import { z } from 'zod';
 import { define, type PlanCtx } from '../command';
 import { DealId, Tombstone, CLASH_KINDS, type Question } from '../../domain/model';
-import { ok, fail, notFound } from '../../domain/result';
+import { ok, fail, notFound, rejected } from '../../domain/result';
 import { bucketOf, conflictFor } from '../recordBuckets';
 import type { RecordConflict, State } from '../state';
 import { snapshotTitle } from '../../domain/tombstoneTitle';
@@ -133,7 +133,7 @@ export const ResolveConflict = define({
     }
     if (!kept.data && !kept.deleted) {
       const message = 'That version can’t be read, so it can’t be kept';
-      return fail({ kind: 'rejected', message, recordId: input.recordId });
+      return fail(rejected(message, input.recordId));
     }
     const cur = current(state, c.kind, c.id);
     if (!cur) return fail(notFound('That record is no longer here', input.recordId));
@@ -182,7 +182,7 @@ export const ResolveConflict = define({
     }
     if (kept.deleted) {
       const message = c.kind === 'deal' ? 'A deal is not deleted this way' : 'This is not deleted this way';
-      return fail({ kind: 'rejected', message, recordId: input.recordId });
+      return fail(rejected(message, input.recordId));
     }
     return ok({
       ...(c.dealId ? { dealId: c.dealId } : {}),
@@ -227,7 +227,7 @@ export const ReopenConflict = define({
     if (!cur && !wasDeleted) return fail(notFound('That record is no longer here', input.recordId));
     const shown = input.versions.find((v) => v.data && typeof v.data === 'object');
     if (!shown) {
-      return fail({ kind: 'rejected', message: 'Those versions can’t be read', recordId: input.recordId });
+      return fail(rejected('Those versions can’t be read', input.recordId));
     }
     const made = (input.made ?? []).filter((id) => state.tombstones[id]);
     const back = input.cleared ?? [];

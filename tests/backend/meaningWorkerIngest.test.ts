@@ -42,7 +42,7 @@ test.each(['document', 'question'] as const)('%s ingest keeps the missing-model 
     }
   }, processTimeout);
 
-test('a crashed worker rejects its pending document call with the target and original error', async () => {
+test('a crashed worker rejects its pending document call with the stop message and original cause', async () => {
   const search = startMeaningWorker({
     localPath: '.', modelPath: '.', model: 'small', retries: 0,
   }, () => new Worker(
@@ -51,7 +51,7 @@ test('a crashed worker rejects its pending document call with the target and ori
   ));
   try {
     await expect(search.needs('deal-crash', 'doc-crash')).rejects.toMatchObject({
-      message: expect.stringMatching(/deal-crash.*doc-crash/),
+      message: 'The meaning search worker stopped.',
       cause: expect.objectContaining({ message: 'worker crashed' }),
     });
   } finally {

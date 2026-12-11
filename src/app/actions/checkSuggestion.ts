@@ -1,7 +1,7 @@
 import { endedByStop } from '../../backend/stopped';
 import { samePerson } from '../../domain/names';
 import { z } from 'zod';
-import { fail, notFound, ok, signedOut } from '../../domain/result';
+import { fail, notFound, ok, rejected, signedOut } from '../../domain/result';
 import { defineAction } from '../action';
 import { scopeOfKey } from '../conversationScope';
 import type { Message } from '../state';
@@ -70,7 +70,7 @@ async function runCheck(
   const key = suggestionCheckKey(conversation, answerId, questionId, answerVersion);
   // #1120: Reserve the pair before awaiting the model so peers cannot start the same check.
   if (store.get().activity.suggestionChecks[key] === 'asking') {
-    return fail({ kind: 'rejected', message: 'This check is already running', recordId: questionId });
+    return fail(rejected('This check is already running', questionId));
   }
   let failed = false;
   try {

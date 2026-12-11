@@ -39,7 +39,7 @@ export const PlaceKeptEdit = defineAction({
     const outcome = await updateQaLog(store, dealId, { place: placement(choices) });
     if (outcome.kind === 'failed') return fail(outcome.error);
     if (outcome.kind === 'busy') {
-      return fail({ kind: 'rejected', message: 'Q&A log is being updated', recordId: dealId });
+      return fail(rejected('Q&A log is being updated', dealId));
     }
     return ok(outcome);
   },

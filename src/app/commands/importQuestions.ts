@@ -384,7 +384,7 @@ export const RevertImport = define({
       const q = state.questions[snap.id];
       if (!q) {
         const message = `Q${snap.n} was deleted since the import`;
-        return fail({ kind: 'rejected', message, recordId: snap.id });
+        return fail(rejected(message, snap.id));
       }
       upserts.push({ kind: 'question', record: { ...snap, rev: q.rev, updatedAt: ctx.at }, expectedRev: q.rev });
     }

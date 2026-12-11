@@ -5,7 +5,7 @@
 import { z } from 'zod';
 import { define } from '../command';
 import { DealId, Member, firstMember, memberId } from '../../domain/model';
-import { ok, fail, notFound } from '../../domain/result';
+import { ok, fail, notFound, rejected } from '../../domain/result';
 import { dealLabel, type State } from '../state';
 
 /** Is this deal in the list of the person using the app? */
@@ -42,7 +42,7 @@ export const SetDealMember = define({
     const label = dealLabel(state, d);      // says which of two same-named deals it is (#27)
     if ((cur?.on ?? false) === input.on) {
       const message = input.on ? `${label} is already in your deals` : `${label} is not in your deals`;
-      return fail({ kind: 'rejected', message, recordId: d.id });
+      return fail(rejected(message, d.id));
     }
     const record: Member = cur ? { ...cur, on: input.on, updatedAt: ctx.at } : { ...firstMember(d.id, ctx.actor, ctx.at), on: input.on };
     return ok({

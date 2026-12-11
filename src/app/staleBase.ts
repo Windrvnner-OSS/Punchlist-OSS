@@ -62,5 +62,5 @@ export function staleBaseAdmission(
 /** The refusal for an edit whose record has been written since the caller read it, else nothing. */
 export function staleBaseRefusal(state: State, name: string, input: unknown, base: number): Result<never> | undefined {
   const record = editedRecord(state, name, input);
-  if (record && record.rev !== base) return fail({ ...changedElsewhere('conflict'), recordId: record.id });
+  if (record && record.rev !== base) return fail(changedElsewhere('conflict', undefined, record.id));
 }

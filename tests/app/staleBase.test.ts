@@ -1,5 +1,6 @@
 // @vitest-environment node
 import { expect, test } from 'vitest';
+import { changedElsewhere } from '../../src/app/changedElsewhere';
 import { createCatalogSession } from '../../src/app/dispatchCatalog';
 import { withCatalogHost } from '../host/dispatchCatalogFixture';
 import { processTimeout, seed } from '../host/hostLifecycleHarness';
@@ -121,3 +122,9 @@ test('a deal edit with an old base is refused as changed elsewhere, and a curren
     expect(store.get().deals[dealId].counterparty).toBe('Gamma');
   }, async (options) => { input = await seed(options); });
 }, processTimeout);
+
+test('a changed-elsewhere refusal can identify its record without stale values', () => {
+  expect(changedElsewhere('conflict', undefined, 'question')).toStrictEqual({
+    kind: 'conflict', message: 'Changed elsewhere', reason: 'changedElsewhere', recordId: 'question',
+  });
+});

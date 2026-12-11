@@ -168,7 +168,7 @@ async function saveMemo(
 ): Promise<Result<MemoOutput>> {
   const { fs, sheets, ai } = store.services;
   if (!fs.checkPath || !fs.writePath || !sheets.document || !ai.memo) {
-    return fail({ kind: 'rejected', message: 'The deal memo cannot be made here', recordId: dealId });
+    return fail(rejected('The deal memo cannot be made here', dealId));
   }
   const kept = await untilStopped(prepareMemo(store, dealId, base, signal), signal, memoStopped);
   if (!kept.ok) return kept;

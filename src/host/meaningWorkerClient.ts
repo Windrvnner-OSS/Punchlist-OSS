@@ -32,7 +32,6 @@ type WorkerCall = Exclude<MeaningRequest, PutRequest> | (Omit<PutRequest, 'port'
 });
 
 interface WaitingCall {
-  scope?: string;
   waitsForIngestion: boolean;
   batchRead?: { active: boolean };
   resolve(value: unknown): void;
@@ -50,8 +49,8 @@ function waitsForIngestion(request: MeaningRequest): boolean {
 }
 
 class WorkerStopped extends Error {
-  constructor(message = 'The meaning search worker stopped.', cause?: unknown) {
-    super(message, { cause });
+  constructor(message = 'The meaning search worker stopped.') {
+    super(message);
   }
 }
 
@@ -73,7 +72,7 @@ class WorkerConnection {
       else call.resolve(reply.value);
       this.finish(reply.id, true);
     });
-    worker.on('error', (error) => this.stop(new WorkerStopped(undefined, error)));
+    worker.on('error', (error) => this.stop(Object.assign(new WorkerStopped(), { cause: error })));
     this.exited = new Promise<void>((resolve) => {
       worker.once('exit', () => {
         this.stop(new WorkerStopped());
@@ -89,12 +88,7 @@ class WorkerConnection {
   private stop(error: Error): void {
     this.stopped ??= error;
     this.clearDeadline();
-    for (const { scope, reject } of this.pending.values()) {
-      const stopped = this.stopped;
-      reject(scope && stopped.cause !== undefined
-        ? new WorkerStopped(`${stopped.message} (${scope})`, stopped.cause)
-        : stopped);
-    }
+    for (const call of this.pending.values()) call.reject(this.stopped);
     this.pending.clear();
     this.drained?.();
   }
@@ -147,12 +141,9 @@ class WorkerConnection {
   private post<T>(request: MeaningRequest, batchRead?: WaitingCall['batchRead']): Promise<T> {
     if (this.stopped) return Promise.reject(this.stopped);
     const id = ++this.nextId;
-    const scope = 'docId' in request ? `${request.dealId}/${request.docId}`
-      : 'dealId' in request ? request.dealId : undefined;
     return new Promise<T>((resolve, reject) => {
       this.pending.set(id, {
-        scope, waitsForIngestion: waitsForIngestion(request), batchRead,
-        resolve: (value) => resolve(value as T), reject,
+        waitsForIngestion: waitsForIngestion(request), batchRead, resolve: (value) => resolve(value as T), reject,
       });
       try {
         this.worker.postMessage({ id, request }, request.kind === 'put' ? [request.port] : []);

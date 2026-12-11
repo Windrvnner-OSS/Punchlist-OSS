@@ -459,7 +459,7 @@ export function prepareDraftAcceptance(store: Store, input: HostedDraft, submiss
   if (!replacement) return first;
   if (plain === savedText) return ok({ ...first.value, impact: { response: question.response, typed } });
   const base = shownDraftBase(store.get(), question);
-  if (!base) return fail({ kind: 'rejected', message: 'There is no draft to take', recordId: questionId });
+  if (!base) return fail(rejected('There is no draft to take', questionId));
   const saving = prepare(SetResponse, { ...target, response: savedText });
   if (!saving.ok) return saving;
   return ok({
@@ -475,7 +475,7 @@ export function prepareDraftAcceptance(store: Store, input: HostedDraft, submiss
         const expected = acknowledgedDraftBase(state, questionId, base, opId, edited.response);
         // #1739: A peer write after saving typed text must not become the acceptance's base.
         if (!expected || checkDraftBase(state, questionId, expected, actor)) {
-          return Promise.resolve(fail({ ...changedElsewhere('conflict'), recordId: questionId }));
+          return Promise.resolve(fail(changedElsewhere('conflict', undefined, questionId)));
         }
         const acceptance = prepare(AcceptDraft, { ...target, replace: true, over: expected.response });
         return acceptance.ok ? acceptance.value.run() : Promise.resolve(acceptance);

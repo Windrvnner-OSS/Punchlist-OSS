@@ -14,7 +14,7 @@ import { DealId, Question, Finding, Tombstone } from '../../domain/model';
 import { snapshotTitle } from '../../domain/tombstoneTitle';
 import { sameWords } from '../../domain/importExport';
 import { contentMark, sameContent } from '../../domain/versions';
-import { ok, fail, notFound } from '../../domain/result';
+import { ok, fail, notFound, rejected } from '../../domain/result';
 import type { State } from '../state';
 
 /**
@@ -122,7 +122,7 @@ export const RestoreVersion = define({
     const kind = e.kind; const id = e.of;
     if (state.conflicts[id]) {
       const message = 'It has two versions already. Choose one first';
-      return fail({ kind: 'rejected', message, recordId: id });
+      return fail(rejected(message, id));
     }
     const bucket = kind === 'question' ? state.questions : state.findings;
     const cur = bucket[id] as (Question | Finding) | undefined;

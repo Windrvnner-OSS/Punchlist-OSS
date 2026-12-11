@@ -63,7 +63,7 @@ function undoRecordName(state: State, id: string, command: string): string | und
 // #560: Refused Undo names the action without attributing the change to an actor.
 export function undoRefusal(command: string, reason: string, input?: unknown, recordId?: string) {
   const message = `Not undone: “${commandLabel(command, input)}” still stands because ${reason}.`;
-  return { kind: 'rejected' as const, message, ...(recordId !== undefined && { recordId }) };
+  return rejected(message, recordId);
 }
 
 type UndoAction = Pick<Operation, 'command' | 'input' | 'dealId'>;
@@ -116,7 +116,7 @@ function undoBaseRefusal(state: State, op: Operation) {
 
 function inverseRefusal(op: Operation, message: string) {
   const recordId = op.targets.length === 1 ? op.targets[0] : undefined;
-  return fail({ kind: 'rejected', message, ...(recordId !== undefined && { recordId }) });
+  return fail(rejected(message, recordId));
 }
 
 export function planUndo(

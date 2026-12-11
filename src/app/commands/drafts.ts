@@ -228,16 +228,16 @@ export const AcceptDraft = define({
       const q = liveQuestion(state, input);
       if (!q) return fail(notFound('Question not found', input.questionId));
       if (!q.draft || q.draft.status !== 'found') {
-        return fail({ kind: 'rejected', message: 'There is no draft to take', recordId: q.id });
+        return fail(rejected('There is no draft to take', q.id));
       }
       if (isDraftStale(q)) {
         const message = 'The question changed since this was drafted; draft it again';
-        return fail({ kind: 'rejected', message, recordId: q.id });
+        return fail(rejected(message, q.id));
       }
       const hasResponse = !!plainCited(q.response).trim();
       const needsReplacement = hasResponse && !input.replace;
       if (needsReplacement) {
-        return fail({ kind: 'rejected', message: 'This question already has a response', recordId: q.id });
+        return fail(rejected('This question already has a response', q.id));
       }
       const over = input.over ?? q.response;
       if (!sameCited(over, q.response)) {
@@ -331,7 +331,7 @@ export const RestoreQuestionSnapshot = define({
     const snap = input.snapshot;
     if (snap.id !== q.id || snap.dealId !== q.dealId) {
       const message = 'Snapshot does not match this question';
-      return fail({ kind: 'rejected', message, recordId: q.id });
+      return fail(rejected(message, q.id));
     }
     const record = { ...snap, rev: q.rev, updatedAt: ctx.at };
     const upserts: Plan['upserts'] = [{ kind: 'question', record, expectedRev: q.rev }];

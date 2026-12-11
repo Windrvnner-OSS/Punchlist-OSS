@@ -3,7 +3,7 @@ import {
   canonicalCited, CitedInput, findingPiecesFitSources, hasNumericFindingCitations, type Cited,
 } from '../../domain/citedValue';
 import type { Finding, Source } from '../../domain/model';
-import { fail, invalid, ok } from '../../domain/result';
+import { fail, invalid, ok, rejected } from '../../domain/result';
 import { canonical } from '../../domain/versions';
 
 export const FindingBodyInput = z.array(CitedInput);
@@ -38,14 +38,14 @@ type FindingObservation = FindingWords & { sources?: Source[] };
 export function checkEditSources(body: Cited[], changed: boolean, base: FindingObservation | undefined, held: Finding) {
   if (!findingPiecesFitSources(body, held.sources.length)) {
     const message = 'A citation does not name a source on this finding';
-    return fail({ kind: 'rejected', message, recordId: held.id });
+    return fail(rejected(message, held.id));
   }
   const requiresObservation = changed && hasNumericFindingCitations(body);
   if (!requiresObservation) return ok(undefined);
   if (!base) return ok(undefined);
   if (fitsObservedSources(body, base.sources, held.sources)) return ok(undefined);
   const message = 'The citation sources changed or were not observed. Read the finding before editing again';
-  return fail({ kind: 'rejected', message, recordId: held.id });
+  return fail(rejected(message, held.id));
 }
 
 function fitsObservedSources(body: Cited[], observed: Source[] | undefined, current: Source[]): boolean {
@@ -78,6 +78,6 @@ export function mergeFindingWords(input: FindingWords & { base?: FindingObservat
   if (!clashes.length) return ok(merged);
   const message = `The ${clashes.join(' and ')} changed elsewhere while you were editing. `
     + 'Cancel to see the latest, then make your change again';
-  return fail({ kind: 'rejected', message, recordId: held.id });
+  return fail(rejected(message, held.id));
 }
 
