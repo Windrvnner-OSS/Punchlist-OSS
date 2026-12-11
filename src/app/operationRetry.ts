@@ -1,6 +1,7 @@
 import { samePerson } from '../domain/names';
 import type { Operation } from '../domain/model';
 import { fail, ok, rejected, type Failure, type Result } from '../domain/result';
+import { undoKeepingHeldItems } from './checklistImportUndo';
 import type { Command, CommandReceipt } from './command';
 import { Undo } from './commands/undo';
 import {
@@ -102,9 +103,11 @@ export class OperationRetry {
       const message = 'The saved records could not be loaded. Nothing was written.';
       return this.runtime.refuse({ kind: 'unreachable', message }, opts);
     }
-    if (Object.entries(bases).some(([id, rev]) => this.runtime.revisionOf(id) !== rev)) {
+    const stale = Object.entries(bases).find(([id, rev]) => this.runtime.revisionOf(id) !== rev);
+    if (stale) {
       const message = 'This was changed since, so retrying would write over newer work. Nothing was written' + guidance;
-      return this.runtime.refuse(rejected(opts.quietRefusal ? message : 'Changed since'), opts, message);
+      const failure = rejected(opts.quietRefusal ? message : 'Changed since', stale[0]);
+      return this.runtime.refuse(failure, opts, message);
     }
     return ok(undefined);
   }
@@ -149,6 +152,8 @@ export async function retryCommand(
   if (name === Undo.name && input && typeof input === 'object' && 'originalRevision' in input) {
     return retainedUndo(store, input, actor);
   }
+  // #1739: A retried checklist inverse must keep items held by another list, just like the original attempt.
+  if (name === Undo.name && undoKeepingHeldItems.input.safeParse(input).success) return ok(undoKeepingHeldItems);
   const command = store.commandNamed(name);
   return command ? ok(command) : originalMissing(opId);
 }

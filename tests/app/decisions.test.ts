@@ -1,4 +1,5 @@
 // Ten decisions on records, folders and imports, and the rules that come with them.
+import { expectOk } from '../expectOk';
 import { describe, it, expect, vi } from 'vitest';
 import { Store } from '../../src/app/store';
 import { MemoryLocal } from '../adapters/local';
@@ -28,8 +29,8 @@ import { previewImport, proposeLayout, readImportBytes } from '../../src/app/tra
 import { wordStartMatcher } from '../../src/domain/words';
 import { allHits } from '../../src/app/search';
 import { prepareImport, suggestMapping } from '../../src/domain/importExport';
-import { withoutMarkers, splitCited } from '../../src/domain/cite';
-import { deal, make, opId } from './decisionsKit';
+import { citedFromModel, splitPieces, stripMarkers } from '../../src/domain/cite';
+import { deal, make, opId, responseCheckFailure } from './decisionsKit';
 
 const rowsFrom = (csv: string) => { const tb = readCsv(new TextEncoder().encode(csv)); if (!tb.ok) throw new Error('csv'); return prepareImport(tb.value.rows, suggestMapping(tb.value.columns)).rows; };
 
@@ -70,7 +71,7 @@ describe('a deal can be renamed, moved between groups, and told which way new qu
     expect(m.store.get().deals[id].name).toBe('Project-Fabrikam MLP');            // the rest keeps its capitals
     // with the word already there, the full length is free, as the name fields allow
     const full = await m.store.dispatch(EditDeal, { dealId: id, name: `Project-${'x'.repeat(112)}` }, { quiet: true });
-    expect(full.ok).toBe(true);
+    expectOk(full);
   });
 
   it('a name after "Project: " reads in its own direction', () => {
@@ -135,27 +136,27 @@ describe('a deal can be renamed, moved between groups, and told which way new qu
     const before = m.store.get().deals[a];
     expect((await m.store.dispatch(EditDeal, { dealId: a, name: '   ' }, { quiet: true })).ok).toBe(false);
     expect(m.store.get().deals[a]).toEqual(before);
-    expect((await m.store.dispatch(EditDeal, { dealId: a, name: 'Project Wingtip' }, { quiet: true })).ok).toBe(true);
-    expect((await m.store.dispatch(CreateDeal, { name: 'Wingtip', folders: [] }, { quiet: true })).ok).toBe(true);
+    expectOk(await m.store.dispatch(EditDeal, { dealId: a, name: 'Project Wingtip' }, { quiet: true }));
+    expectOk(await m.store.dispatch(CreateDeal, { name: 'Wingtip', folders: [] }, { quiet: true }));
     expect(Object.values(m.store.get().deals).filter((d) => d.name === 'Project Wingtip')).toHaveLength(3);
   });
 
   it('keeps names as typed, and the name as shown deletes the deal; none over 120', async () => {
     const m = make();
-    expect((await m.store.dispatch(CreateDeal, { name: 'Proseware  Wind', folders: [] })).ok).toBe(true);
+    expectOk(await m.store.dispatch(CreateDeal, { name: 'Proseware  Wind', folders: [] }));
     const named = (name: string) => Object.values(m.store.get().deals).filter((d) => d.name === name);
     expect(named('Project Proseware  Wind')).toHaveLength(1);   // the double space is kept as typed
-    expect((await m.store.dispatch(CreateDeal, { name: 'Proseware Wind\u200b', folders: [] })).ok).toBe(true);
+    expectOk(await m.store.dispatch(CreateDeal, { name: 'Proseware Wind\u200b', folders: [] }));
     expect(named('Project Proseware Wind\u200b')).toHaveLength(1);   // the hidden character is kept as typed
-    expect((await m.store.dispatch(CreateDeal, { name: 'Luce\u0301rne', folders: [] })).ok).toBe(true);   // e and a combining accent
+    expectOk(await m.store.dispatch(CreateDeal, { name: 'Luce\u0301rne', folders: [] }));   // e and a combining accent
     const b = Object.values(m.store.get().deals).find((d) => d.name.includes('rne') && !d.name.includes('Wind'))!;
     expect(b.name).toBe('Project Luce\u0301rne');   // stored as typed, not recomposed
     expect((await m.store.dispatch(CreateDeal, { name: 'x'.repeat(113), folders: [] }, { quiet: true })).ok).toBe(false);   // 121 with "Project "
-    expect((await m.store.dispatch(CreateDeal, { name: 'x'.repeat(112), folders: [] }, { quiet: true })).ok).toBe(true);
-    expect((await m.store.dispatch(DeleteDeal, { dealId: b.id, typedName: 'Project Luce\u0301rne' }, { quiet: true })).ok).toBe(true);
+    expectOk(await m.store.dispatch(CreateDeal, { name: 'x'.repeat(112), folders: [] }, { quiet: true }));
+    expectOk(await m.store.dispatch(DeleteDeal, { dealId: b.id, typedName: 'Project Luce\u0301rne' }, { quiet: true }));
     // Deleting asks for the name exactly as stored.
     const spaced = named('Project Proseware  Wind')[0];
-    expect((await m.store.dispatch(DeleteDeal, { dealId: spaced.id, typedName: spaced.name })).ok).toBe(true);
+    expectOk(await m.store.dispatch(DeleteDeal, { dealId: spaced.id, typedName: spaced.name }));
   });
 
   it('a question made here is submitted by the firm; there is no direction to set', async () => {
@@ -189,7 +190,8 @@ describe('a deal can be renamed, moved between groups, and told which way new qu
     await m.store.undo(opId(r));
     expect(m.store.get().deals[a].group).toBe('live');
     const same = await m.store.dispatch(EditDeal, { dealId: a, group: 'live' });   // no change, no write
-    expect(same.ok).toBe(true); expect(m.store.get().deals[a].rev).toBe(m.store.get().deals[a].rev);
+    expectOk(same);
+    expect(m.store.get().deals[a].rev).toBe(m.store.get().deals[a].rev);
   });
 });
 
@@ -202,10 +204,10 @@ describe('a finding’s own words can be corrected after it exists', () => {
     await m.store.dispatch(ReviewFinding, { dealId: a, findingId: f.id, reviewed: true });
     const was = m.store.get().findings[f.id];
     const r = await m.store.dispatch(EditFinding, { dealId: a, findingId: f.id, title: 'Corrected title',
-      workstream: 'Tax', body: ['First point. [1]', 'Second point. [2]'] });
+      workstream: 'Tax', body: ['First point. [^1]', 'Second point. [^2]'] });
     const now = m.store.get().findings[f.id];
-    expect(now).toMatchObject({ title: 'Corrected title', workstream: 'Tax', body: ['First point. [1]',
-      'Second point. [2]'] });
+    expect(now).toMatchObject({ title: 'Corrected title', workstream: 'Tax', body: ['First point. [^1]',
+      'Second point. [^2]'] });
     expect({ status: now.status, reviewed: now.reviewed, sources: now.sources, origin: now.origin }).toEqual({ status: was.status, reviewed: was.reviewed, sources: was.sources, origin: was.origin });
     expect(m.store.get().ui.toasts.at(-1)).toMatchObject({ text: 'Finding edited', action: { label: 'Undo' } });
     await m.store.undo(opId(r));
@@ -258,7 +260,7 @@ describe('deleted findings and questions can be put back, and numbers are not ha
     await m.store.dispatch(DeleteQuestion, { dealId: a, questionId: q1.id });
     await m.store.dispatch(ImportQuestions, { dealId: a, rows: rowsFrom('Number,Question\n1,From the file\n') });
     expect(dealQuestions(m.store.get(), a).map((q) => `${q.n}: ${q.text}`)).toEqual(['2: From the file']);
-    expect((await m.store.dispatch(RestoreQuestion, { dealId: a, questionId: q1.id }, { quiet: true })).ok).toBe(true);
+    expectOk(await m.store.dispatch(RestoreQuestion, { dealId: a, questionId: q1.id }, { quiet: true }));
     expect(dealQuestions(m.store.get(), a).map((q) => `${q.n}: ${q.text}`)).toEqual(['1: one', '2: From the file']);
   });
 
@@ -282,7 +284,7 @@ describe('an import says what it will overwrite before it writes anything', () =
     const before = JSON.stringify(m.store.get().questions);
     const rows = rowsFrom('Number,Question,Response,Workstream,Status\n1,First,New answer,Legal,Answered\n2,Second,,Tax,\n2,Second again,,,\n9,Brand new,,,\n');
     const p = previewImport(m.store, a, rows);
-    expect(p.ok).toBe(true); if (!p.ok) return;
+    expectOk(p);
     expect(JSON.stringify(m.store.get().questions)).toBe(before);              // a preview writes nothing
     // a row with different wording takes the next main-log number
     expect({ created: p.value.created, updated: p.value.updated }).toEqual({ created: 2, updated: 1 });
@@ -399,7 +401,7 @@ describe('more decisions', () => {
     const first = await readImportBytes(m.store, 'odd.xlsx', odd()); if (!first.ok) throw new Error('read');
     expect(first.value.mapping.text).toBeNull();                               // the app's own rules do not know "Lender query"
     const p = await proposeLayout(m.store, first.value);
-    expect(p.ok).toBe(true); if (!p.ok) return;
+    expectOk(p);
     expect([p.value.sheet, p.value.headerRow, p.value.columns, p.value.proposedByAi]).toEqual(['Log', 5, ['Ref', 'Lender query', 'Sponsor reply'], true]);
     expect(p.value.mapping).toMatchObject({ n: 0, text: 1, response: 2 });
     expect(prepareImport(p.value.rows, p.value.mapping, p.value.lines).rows.map((r) => [r.text, r.response, r.line])).toEqual([['Is the EPC wrap fixed price?', 'Yes', 6]]);
@@ -419,8 +421,9 @@ describe('more decisions', () => {
 
   it('the New deal form can set the counterparty, trimmed; left out, it is empty', async () => {
     const m = make();
-    expect((await m.store.dispatch(CreateDeal, { name: 'Coho', folders: [], counterparty: '  Northwind Sponsor LP ' })).ok).toBe(true);
-    expect((await m.store.dispatch(CreateDeal, { name: 'Nod', folders: [] })).ok).toBe(true);
+    expectOk(await m.store.dispatch(CreateDeal, { name: 'Coho', folders: [],
+      counterparty: '  Northwind Sponsor LP ' }));
+    expectOk(await m.store.dispatch(CreateDeal, { name: 'Nod', folders: [] }));
     const by = (n: string) => Object.values(m.store.get().deals).find((d) => d.name === n)!;
     expect(by('Project Coho').counterparty).toBe('Northwind Sponsor LP'); expect(by('Project Nod').counterparty).toBe('');
   });
@@ -454,9 +457,19 @@ describe('more decisions', () => {
     await m.store.dispatch(SetResponse, { dealId: a, questionId: tied.id, response: 'Confirmed.' }); expect(told).toEqual([]);                    // the app marks that finding itself
     await m.store.dispatch(SetResponse, { dealId: a, questionId: free.id, response: 'The permit was issued in March.' }); expect(told).toEqual([a]);
     const quiet = make(); const b = await deal(quiet, 'Wingtip'); await quiet.store.dispatch(CreateQuestion, { dealId: b, text: 'Q' }); const q = Object.values(quiet.store.get().questions)[0];
-    expect((await quiet.store.dispatch(SetResponse, { dealId: b, questionId: q.id, response: 'Yes.' })).ok).toBe(true);                           // a backend without the call: nothing happens
+    expectOk(await quiet.store.dispatch(SetResponse, { dealId: b, questionId: q.id, response: 'Yes.' }));
+    // a backend without the call: nothing happens
     const broken = make(new MemoryLocal(), { responses: async () => { throw new Error('boom'); } }); const c = await deal(broken, 'Coho'); await broken.store.dispatch(CreateQuestion, { dealId: c, text: 'Q' });
-    expect((await broken.store.dispatch(SetResponse, { dealId: c, questionId: Object.values(broken.store.get().questions)[0].id, response: 'Yes.' })).ok).toBe(true);   // and one that fails does not fail the save
+    expectOk(await broken.store.dispatch(SetResponse, { dealId: c,
+      questionId: Object.values(broken.store.get().questions)[0].id, response: 'Yes.' }));
+    // and one that fails does not fail the save
+  });
+
+  it('a response check that fails is shown to the person with its exact message', async () => {
+    const m = make(new MemoryLocal(), { responses: async () => responseCheckFailure });
+    const a = await deal(m, 'Proseware', true);
+    await vi.waitFor(() => expect(m.store.get().ui.toasts.map(({ text }) => text)).toContain('the service said no'));
+    expect(a).toBeTruthy();
   });
 
   it('checking everything is a person’s action that changes nothing they set: findings come back marked, with the reason, and the mark is cleared by a reassessment', async () => {
@@ -539,12 +552,13 @@ describe('decisions, second batch', () => {
   it('a chat answer is cited the way a finding is, and the markers come out of text that leaves the app', async () => {
     const m = make(); const a = await deal(m, 'Proseware', true); const f = dealFindings(m.store.get(), a).find((x) => x.sources.length >= 2)!;
     const ans = await m.store.services.ai.answer({ dealId: a, findingId: f.id, message: 'Why does this matter?', history: [], model: 'standard' });
-    expect(ans.ok).toBe(true); if (!ans.ok) return;
-    const parts = splitCited(ans.value.text, ans.value.sources.length).filter((p) => p.refs.length);
-    expect(parts.length).toBeGreaterThanOrEqual(2);                             // each sentence carries its own source
+    expectOk(ans);
+    const cited = citedFromModel(ans.value.text, ans.value.sources.length);
+    const parts = splitPieces(cited).filter((part) => part.refs.length);
     expect(parts.map((p) => p.refs)).toEqual([[1], [2]]);
-    expect(withoutMarkers(ans.value.text, ans.value.sources.length)).not.toMatch(/\[\d+\]/);
-    expect(withoutMarkers('Clause [4] of the 2019 deed applies. [1]', 1)).toBe('Clause [4] of the 2019 deed applies.');   // only real markers go
+    expect(stripMarkers(ans.value.text)).not.toMatch(/\[\d+\]/);
+    // only real markers go
+    expect(stripMarkers('Clause [4] of the 2019 deed applies. [^1]')).toBe('Clause [4] of the 2019 deed applies.');
   });
 });
 
@@ -567,16 +581,18 @@ describe('withdrawing a response', () => {
     await m.store.dispatch(CreateFinding, { dealId: d, title: 'Lock-up differs', workstream: 'Legal' }); const f = dealFindings(m.store.get(), d)[0];
     await m.store.dispatch(CreateQuestion, { dealId: d, text: 'Which ratio was agreed?', linkedFinding: f.id }); const q = dealQuestions(m.store.get(), d)[0];
     // typing a response says nothing: the field saves as it goes
-    expect((await m.store.dispatch(SetResponse, { dealId: d, questionId: q.id, response: '1.25x, per the signed term sheet.' }, { quiet: true })).ok).toBe(true);
+    expectOk(await m.store.dispatch(SetResponse, { dealId: d, questionId: q.id,
+      response: '1.25x, per the signed term sheet.' }, { quiet: true }));
     const had = m.store.get().questions[q.id]; expect(m.store.get().findings[f.id]).toMatchObject({ updated: true, updatedOn: { questions: [q.id] } });
     const before = m.store.get().ui.toasts.at(-1)?.id;
     // emptying it is said, with Undo, however the field asked for it to be saved
-    const r = await m.store.dispatch(SetResponse, { dealId: d, questionId: q.id, response: '' }, { quiet: true }); expect(r.ok).toBe(true);
+    const r = await m.store.dispatch(SetResponse, { dealId: d, questionId: q.id, response: '' }, { quiet: true });
+    expectOk(r);
     const n = m.store.get().ui.toasts.at(-1)!; expect(n.id).not.toBe(before);   // a new notice (at most three show, so the count alone can't tell)
     expect(n).toMatchObject({ text: 'Response removed from Q1', action: { label: 'Undo' } });
     expect(m.store.get().questions[q.id].response).toBe(''); expect(m.store.get().questions[q.id].provenance).toBeUndefined(); expect(m.store.get().findings[f.id].updated).toBe(false);
     // Undo: the question as it was, and the finding marked again
-    expect((await m.store.undo(n.action!.opId!)).ok).toBe(true);
+    expectOk(await m.store.undo(n.action!.opId!));
     const back = m.store.get().questions[q.id];
     expect({ response: back.response, provenance: back.provenance, status: back.status }).toEqual({ response: had.response, provenance: had.provenance, status: had.status });
     expect(m.store.get().findings[f.id]).toMatchObject({ updated: true, updatedOn: { questions: [q.id] } });
@@ -587,7 +603,9 @@ describe('Undo of an older action', () => {
   it('is refused after the record was deleted, restored and changed again', async () => {
     const m = make(); const d = await deal(m, 'Proseware');
     await m.store.dispatch(CreateQuestion, { dealId: d, text: 'Is there a decommissioning bond?' }); const q = dealQuestions(m.store.get(), d)[0];
-    const older = await m.store.dispatch(SetResponse, { dealId: d, questionId: q.id, response: 'Yes, issued March 3.' }); expect(older.ok).toBe(true);
+    const older = await m.store.dispatch(SetResponse, { dealId: d, questionId: q.id,
+      response: 'Yes, issued March 3.' });
+    expectOk(older);
     const revAfter = m.store.get().questions[q.id].rev;
     await m.store.dispatch(DeleteQuestion, { dealId: d, questionId: q.id }); await m.store.dispatch(RestoreQuestion, { dealId: d, questionId: q.id });
     await m.store.dispatch(SetQuestionStatus, { dealId: d, questionId: q.id, status: 'closed' });                 // later work
@@ -609,9 +627,11 @@ describe('A reworded response on a linked question', () => {
     await m.store.dispatch(ApplyReassessment, { dealId: d, findingId: f.id, requestOpId: 'op_x', result: { body: ['Reassessed.'], sources: [] } });
     expect(m.store.get().findings[f.id].updated).toBe(false);
     await m.store.dispatch(SetResponse, { dealId: d, questionId: q.id, response: '1.25x.  ' }); expect(m.store.get().findings[f.id].updated).toBe(false);   // other spacing is not other words
-    const r = await m.store.dispatch(SetResponse, { dealId: d, questionId: q.id, response: '1.20x, per the amendment.' }); expect(r.ok).toBe(true);
+    const r = await m.store.dispatch(SetResponse, { dealId: d, questionId: q.id,
+      response: '1.20x, per the amendment.' });
+    expectOk(r);
     expect(m.store.get().findings[f.id]).toMatchObject({ updated: true, updatedOn: { questions: [q.id] } });
-    expect((await m.store.undo((r as any).value.opId)).ok).toBe(true);
+    expectOk(await m.store.undo((r as any).value.opId));
     expect(m.store.get().questions[q.id].response).toBe('1.25x.  '); expect(m.store.get().findings[f.id].updated).toBe(false);
   });
 });
@@ -623,10 +643,12 @@ describe('Undo of a withdrawn response', () => {
     await m.store.dispatch(CreateQuestion, { dealId: d, text: 'Which ratio?', linkedFinding: f.id }); const q = dealQuestions(m.store.get(), d)[0];
     await m.store.dispatch(SetResponse, { dealId: d, questionId: q.id, response: '1.25x.' }); expect(m.store.get().findings[f.id].updated).toBe(true);
     // a person reassesses: the mark goes
-    expect((await m.store.dispatch(ApplyReassessment, { dealId: d, findingId: f.id, requestOpId: 'op_x', result: { body: ['Reassessed.'], sources: [] } })).ok).toBe(true);
+    expectOk(await m.store.dispatch(ApplyReassessment, { dealId: d, findingId: f.id, requestOpId: 'op_x', result: {
+      body: ['Reassessed.'], sources: [] } }));
     expect(m.store.get().findings[f.id].updated).toBe(false);
-    const w = await m.store.dispatch(SetResponse, { dealId: d, questionId: q.id, response: '' }); expect(w.ok).toBe(true);
-    expect((await m.store.undo((w as any).value.opId)).ok).toBe(true);
+    const w = await m.store.dispatch(SetResponse, { dealId: d, questionId: q.id, response: '' });
+    expectOk(w);
+    expectOk(await m.store.undo((w as any).value.opId));
     expect(m.store.get().questions[q.id].response).toBe('1.25x.'); expect(m.store.get().findings[f.id].updated).toBe(false);
   });
 });

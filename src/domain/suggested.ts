@@ -2,6 +2,7 @@ import { z } from 'zod';
 
 export const SuggestedEntry = z.object({
   answer: z.string(),
+  answerVersion: z.string().optional(),
   question: z.string(),
   text: z.string().optional(),
   proposed: z.literal(true).optional(),

@@ -1,4 +1,5 @@
-import fs from 'node:fs';
+import { diskOperation, refuseUndoReceipts } from './operationJournalFaults';
+import { waitForStep } from '../deadlines';
 import path from 'node:path';
 import { expect, test, vi } from 'vitest';
 import { ulidIds } from '../adapters/mocks';
@@ -44,7 +45,7 @@ test('Discard serializes approvals and preserves the journal on a refused transa
     });
     try {
       const pending = peer.confirm(left.receipt, { kind: 'approve' });
-      await held.promise;
+      await waitForStep(held.promise, 'the competing Discard transaction to start');
       await expect(other.confirm(right.receipt, { kind: 'approve' })).resolves.toMatchObject({
         ok: false, error: { kind: 'rejected', reason: 'busy' },
       });
@@ -188,7 +189,7 @@ test('Discard checks a competing Retry under the shared operation lock', async (
     });
     try {
       const retry = store.retryOp(operation.id);
-      await held.promise;
+      await waitForStep(held.promise, 'the competing Retry transaction to start');
       await expect(internal.confirm(left.receipt, { kind: 'approve' })).resolves.toMatchObject({
         ok: false, error: { kind: 'rejected', reason: 'busy' },
       });
@@ -262,7 +263,7 @@ test('Undo cannot use a different folder or PC journal after records sync', asyn
 
 test.each(['next write', 'restart'] as const)('hosted Undo recovers both receipts on %s', async (recovery) => {
   const home = fixture();
-  const { dealId } = await seed(home);
+  const { dealId, questionId } = await seed(home);
   const host = resultValue(await startHost({ ...home, storeServices: hostServices }));
   const { store, backend } = host.active()!;
   const peer = createCatalogSession(store);
@@ -279,7 +280,13 @@ test.each(['next write', 'restart'] as const)('hosted Undo recovers both receipt
     if (undone.kind !== 'command') throw new Error('Expected Undo');
     inverseId = undone.opId;
     expect(fault.refusals()).toBeGreaterThan(0);
-    if (recovery === 'next write') expect(diskOperation(file, originalId).undoneBy).toBe(inverseId);
+    if (recovery === 'next write') {
+      const input = { dealId, questionId, field: 'text', value: 'An unrelated edit after Undo' };
+      resultValue(await peer.dispatch({ name: 'EditQuestionField', input }));
+      expect(diskOperation(file, originalId).undoneBy).toBe(inverseId);
+    } else {
+      expect(diskOperation(file, originalId).undoneBy).toBeUndefined();
+    }
   } finally {
     try {
       await host.close();
@@ -301,29 +308,6 @@ test.each(['next write', 'restart'] as const)('hosted Undo recovers both receipt
     await restarted.close();
   }
 }, processTimeout);
-
-function diskOperation(file: string, opId: string) {
-  return Operation.parse(JSON.parse(fs.readFileSync(file, 'utf8'))[`dil/1/op/${opId}`].data);
-}
-
-function refuseUndoReceipts(file: string, originalId: string, persistent: boolean) {
-  const write = fs.writeFileSync;
-  let refused = 0;
-  const spy = vi.spyOn(fs, 'writeFileSync').mockImplementation((target, data, options) => {
-    if (typeof target === 'string' && target.startsWith(`${file}.`) && (persistent || !refused)) {
-      const records = JSON.parse(String(data)) as Record<string, { data: Operation }>;
-      const original = records[`dil/1/op/${originalId}`]?.data;
-      const settledUndo = Object.values(records).some(({ data }) =>
-        data.command === 'Undo' && data.state === 'succeeded');
-      if (original?.undoneBy || settledUndo) {
-        refused++;
-        throw Object.assign(new Error('ENOSPC'), { code: 'ENOSPC' });
-      }
-    }
-    return write(target, data, options);
-  });
-  return { refusals: () => refused, restore: () => spy.mockRestore() };
-}
 
 test('Discard refuses a pending operation still running in another live window', async () => {
   const opId = ulidIds.next('op');
@@ -471,10 +455,10 @@ test('Retry checks a durable confirmation flag added while waiting for its recor
     });
     const blocking = store.dispatch(edit, { ...input, value: 'First in queue' });
     try {
-      await held.promise;
+      await waitForStep(held.promise, 'the blocking record write to start', 25_000);
       const peer = createCatalogSession(store);
       const retry = peer.dispatch({ name: 'Retry', input: { opId } });
-      await queued.promise;
+      await waitForStep(queued.promise, 'the Retry to join the record queue', 25_000);
       const previous = resultValue(await repo.get('op', opId))!;
       resultValue(await writeOp({ ...operation, input: { ...input, confirmationRequired: true } }, previous.rev));
       release.resolve();

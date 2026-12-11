@@ -4,10 +4,10 @@
  * host's log, with the exact text of any error (Decision: No error is thrown away).
  */
 import { inspect } from 'node:util';
-import { errorChainText } from '../domain/result';
+import { errorText } from '../domain/result';
 import type { HostEventLog } from './hostLog';
 
-export type Phase = 'starting' | 'ready' | 'stopping';
+type Phase = 'starting' | 'ready' | 'stopping';
 /** The drain: replies finish, the runtime closes, the endpoint is released. `step` names what it is waiting on. */
 export type Teardown = (step: (name: string) => void) => Promise<void>;
 
@@ -25,7 +25,7 @@ interface LifecycleOptions {
 }
 
 /** An error with its causes, or any other thrown value with its contents. */
-const thrownText = (value: unknown) => value instanceof Error ? errorChainText(value) : inspect(value, { depth: 4 });
+const thrownText = (value: unknown) => value instanceof Error ? errorText(value) : inspect(value, { depth: 4 });
 
 /**
  * Runs a teardown inside its deadline and leaves the process: with `exitCode` when it ends, with 1 when it throws or

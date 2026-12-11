@@ -1,6 +1,8 @@
 // @vitest-environment node
 // One lookup finds each row's question for the import, its preview and Update Q&A Log (#1080): sender plus the text
 // as the file holds it, the row's number first; a row that matches nothing is unmatched.
+import { fieldReads } from '../adapters/fieldReads';
+import { resultValue } from '../../src/domain/result';
 import { describe, it, expect } from 'vitest';
 import { matchQuestions, suggestMatches, withAccepted } from '../../src/domain/qaMatch';
 import { sameText, type ImportRow } from '../../src/domain/importExport';
@@ -77,45 +79,55 @@ describe('one file row per live question', () => {
   const reworded = { ...row(2, 'Provide the MODEL?', 'Lender A'), line: 5 };
   const rows = [exact, reworded];
   const unmatched = [reworded, { ...reworded, line: 6, text: 'PROVIDE the model!' }];
-  const known = new Set(['a']);
+  const digest = 'prepared-rows';
 
-  it('ignores an accepted choice for an already-matched question', () => {
+  it('refuses a handle for a row that already matched', () => {
     const matched = matchQuestions(rows, [live]);
-    const choice = { line: reworded.line, text: reworded.text, questionId: 'a' };
-    expect(withAccepted(matched, rows, [choice], known)).toEqual(new Map([[0, 'a']]));
+    const choice = { rowHandle: `${digest}:0`, questionId: 'a' };
+    expect(withAccepted(matched, suggestMatches(rows, live, matched, digest), [choice])).toMatchObject({
+      ok: false, error: { kind: 'rejected' },
+    });
   });
 
-  it('ignores an accepted choice for a question outside the deal', () => {
-    const matched = matchQuestions(rows, [live]);
-    const choice = { line: reworded.line, text: reworded.text, questionId: 'another-deal' };
-    expect(withAccepted(matched, rows, [choice], known)).toEqual(new Map([[0, 'a']]));
+  it('refuses a question that was not offered for the row', () => {
+    const matched = matchQuestions(unmatched, [live]);
+    const offered = suggestMatches(unmatched, live, matched, digest);
+    const choice = { rowHandle: offered.get(0)!.rowHandle, questionId: 'another-deal' };
+    expect(withAccepted(matched, offered, [choice])).toMatchObject({ ok: false, error: { kind: 'rejected' } });
   });
 
   it('never suggests a question already matched to another row', () => {
-    expect(suggestMatches(rows, live, matchQuestions(rows, [live]))).toEqual([]);
+    expect(suggestMatches(rows, live, matchQuestions(rows, [live]), digest).size).toBe(0);
   });
 
   it('suggests only the first unmatched row for the same live question', () => {
     const matched = matchQuestions(unmatched, [live]);
     expect(matched.size).toBe(0);
-    expect(suggestMatches(unmatched, live, matched).map(({ line, questionId }) => [line, questionId]))
+    const offered = [...suggestMatches(unmatched, live, matched, digest).values()];
+    expect(offered.map(({ line, questionId }) => [line, questionId]))
       .toEqual([[reworded.line, live[0].id]]);
   });
 
-  it('honors only the first accepted row for an otherwise unmatched question', () => {
-    const accepted = unmatched.map(({ line, text }) => ({ line, text, questionId: 'a' }));
-    expect(withAccepted(matchQuestions(unmatched, [live]), unmatched, accepted, known)).toEqual(new Map([[0, 'a']]));
+  it('refuses repeated acceptance of the same row', () => {
+    const matched = matchQuestions(unmatched, [live]);
+    const offered = suggestMatches(unmatched, live, matched, digest);
+    const { rowHandle, questionId } = offered.get(0)!;
+    const choice = { rowHandle, questionId };
+    expect(withAccepted(matched, offered, [choice, choice])).toMatchObject({
+      ok: false, error: { kind: 'rejected' },
+    });
   });
 });
 
 describe('at deal scale', () => {
-  it('matches 3,000 rows to 3,000 questions in the same words in a moment', () => {
+  it('matches a 3,000-row log to 3,000 questions with the same wording', () => {
     const rows = Array.from({ length: 3000 },
       (_, k) => row(k + 5001, 'Provide the model.', k % 2 ? 'Lender A, LLC' : ''));
     const asked = [Array.from({ length: 3000 }, (_, k) => q(`q${k}`, k + 1, 'Provide the model.', 'Lender A'))];
-    const at = Date.now(); const m = matchQuestions(rows, asked); const ms = Date.now() - at;
-    expect(ms).toBeLessThan(2_000);
-    expect(m.size).toBe(1500);   // the 1,500 rows naming no one; "Lender A, LLC" is another name
+    const questionsRead = fieldReads(asked[0], 'id', 'text', 'askedBy');
+    const matched = matchQuestions(rows, asked);
+    expect(matched.size).toBe(1500); // The rows naming no one. "Lender A, LLC" is another name.
+    expect(questionsRead()).toBeLessThanOrEqual(47_999);
   });
 });
 
@@ -139,15 +151,14 @@ describe('the import lookup on 2,400 varied questions', () => {
 
   it('suggests only the 120 reworded rows and applies only the 60 accepted suggestions', () => {
     const exact = matchQuestions(rows, [live]);
-    const suggestions = suggestMatches(rows, live, exact);
+    const offered = suggestMatches(rows, live, exact, 'prepared-rows');
+    const suggestions = [...offered.values()];
     expect(suggestions.map(({ line, questionId }) => [line, questionId])).toEqual(
       reversed.flatMap(({ id }, index) => index % 20 === 0 ? [[index + 2, id]] : []),
     );
-    const accepted = reversed.flatMap(({ id }, index) => {
-      const { line, text } = rows[index];
-      return index % 40 === 0 ? [{ line, text, questionId: id }] : [];
-    });
-    const matched = withAccepted(exact, rows, accepted, new Set(live.map(({ id }) => id)));
+    const accepted = suggestions.filter((_, index) => index % 2 === 0)
+      .map(({ rowHandle, questionId }) => ({ rowHandle, questionId }));
+    const matched = resultValue(withAccepted(exact, offered, accepted));
     expect(matched.size).toBe(2_340);
     for (const [index, { id }] of reversed.entries()) {
       const unaccepted = index % 40 === 20;

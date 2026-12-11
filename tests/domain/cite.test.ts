@@ -2,37 +2,40 @@
 import { describe, it, expect } from 'vitest';
 import type { Source } from '../../src/domain/model';
 import {
-  findingTextWithoutNumericMarkers, findQuote, keepsPlaces, keepsSourcePlaces, markerPieces,
-  sentenceProblems,
-  splitCited, withoutMarkers,
+  findQuote, keepsPlaces, keepsSourcePlaces, markerPieces,
+  citedFromModel, splitPieces, stripMarkers,
 } from '../../src/domain/cite';
 
+const splitCited = (text: string, count: number) => splitPieces(citedFromModel(text, count));
 const flat = (t: string, n = 3) => splitCited(t, n).map((p) => [p.text, p.refs]);
 describe('citation markers', () => {
-  it('a marker supports the sentence before it, never the one after', () => {
-    expect(flat('The draft sets the lock-up at 1.25x. [1] The signed term sheet has 1.30x. [2]')).toEqual([
-      ['The draft sets the lock-up at 1.25x.', [1]], [' ', []], ['The signed term sheet has 1.30x.', [2]],
+  it('a marker ends its text run and does not affect text after it', () => {
+    expect(flat('The draft sets the lock-up at 1.25x. [^1] The signed term sheet has 1.30x. [^2]')).toEqual([
+      ['The draft sets the lock-up at 1.25x.', [1]], [' The signed term sheet has 1.30x.', [2]],
     ]);
   });
   it('no part is ever empty, and the text reads the same with the markers removed', () => {
-    for (const t of ['One. [1] Two. [2]', 'One [1]. Two [2].', 'No markers at all. None.', '[1] Starts with a marker.', 'Ends with two. [1][2]', 'A; b. [3] c', 'Trailing space. [1]  ', '']) {
+    for (const t of ['One. [^1] Two. [^2]', 'One [^1]. Two [^2].', 'No markers at all. None.',
+      '[^1] Starts with a marker.', 'Ends with two. [^1][^2]', 'A; b. [^3] c', 'Trailing space. [^1]  ', '']) {
       const parts = splitCited(t, 3);
       expect(parts.every((p) => p.text.length > 0)).toBe(true);
-      expect(parts.map((p) => p.text).join('').replace(/\s+/g, ' ').trim()).toBe(t.replace(/\s*\[\d+\]/g, '').replace(/\s+/g, ' ').trim());
+      expect(parts.map((p) => p.text).join('').replace(/\s+/g, ' ').trim()).toBe(t.replace(/\s*\[\^\d+\]/g,
+        '').replace(/\s+/g, ' ').trim());
     }
   });
-  it('uncited sentences before a cited one stay uncited', () => {
-    expect(flat('Background first. More background. The point that matters. [2] Afterthought.')).toEqual([
-      ['Background first. More background. ', []], ['The point that matters.', [2]], [' Afterthought.', []],
+  it('groups the entire text run with its following citation regardless of punctuation', () => {
+    expect(flat('Background first. More background. The point that matters. [^2] Afterthought.')).toEqual([
+      ['Background first. More background. The point that matters.', [2]], [' Afterthought.', []],
     ]);
   });
-  it('several markers in a row all support that sentence; a marker before the period means the same', () => {
-    expect(flat('Both documents agree. [1][2]')).toEqual([['Both documents agree.', [1, 2]]]);
-    expect(flat('Both documents agree. [1] [2] Next.')).toEqual([['Both documents agree.', [1, 2]], [' Next.', []]]);
-    expect(flat('The draft sets 1.25x [1]. The term sheet has 1.30x [2].')).toEqual([['The draft sets 1.25x', [1]], ['. ', []], ['The term sheet has 1.30x', [2]], ['.', []]]);
+  it('consecutive markers share a run and punctuation after a marker starts the next run', () => {
+    expect(flat('Both documents agree. [^1][^2]')).toEqual([['Both documents agree.', [1, 2]]]);
+    expect(flat('Both documents agree. [^1] [^2] Next.')).toEqual([['Both documents agree.', [1, 2]], [' Next.', []]]);
+    expect(flat('The draft sets 1.25x [^1]. The term sheet has 1.30x [^2].')).toEqual([['The draft sets 1.25x', [1]],
+      ['. The term sheet has 1.30x', [2]], ['.', []]]);
   });
   it('a marker with nothing before it cites nothing rather than the next sentence', () => {
-    expect(flat('[1] Starts with a marker.')).toEqual([[' Starts with a marker.', []]]);
+    expect(flat('[^1] Starts with a marker.')).toEqual([[' Starts with a marker.', []]]);
   });
 
   describe('numbers in brackets that are not citations', () => {
@@ -41,41 +44,31 @@ describe('citation markers', () => {
       expect(flat(t, 0)).toEqual([[t, []]]);
     });
     it('only a number that names a source is a marker; everything else stays as written', () => {
-      const t = 'The [2019] base case sets the test for the lock-up. [1]';
+      const t = 'The [2019] base case sets the test for the lock-up. [^1]';
       expect(flat(t, 2)).toEqual([['The [2019] base case sets the test for the lock-up.', [1]]]);
-      expect(flat('The ratio is 1.25x. [3]', 2)).toEqual([['The ratio is 1.25x. [3]', []]]);       // names no source: shown, not hidden
-      expect(flat('Clause [0] applies. [1]', 2)).toEqual([['Clause [0] applies.', [1]]]);
-      expect(splitCited('Amount [100] m. [1] Then [2] more.', 1).map((p) => p.text).join('')).toBe('Amount [100] m. Then [2] more.');
+      // names no source: shown, not hidden
+      expect(flat('The ratio is 1.25x. [^3]', 2)).toEqual([['The ratio is 1.25x. [^3]', []]]);
+      expect(flat('Clause [0] applies. [^1]', 2)).toEqual([['Clause [0] applies.', [1]]]);
+      expect(splitCited('Amount [100] m. [^1] Then [2] more.', 1).map((p) => p.text).join('')).toBe(
+        'Amount [100] m. Then [2] more.');
     });
     it('nothing typed is ever lost, whatever the brackets', () => {
-      for (const t of ['[1, 2] and [ 1 ] and [1-2] and [a] and [] and [[1]]', 'x [9999999999999999999] y', '[1][1][1] repeated', 'A [1] B [2] C [3] D']) {
+      for (const t of ['[1, 2] and [ 1 ] and [1-2] and [a] and [] and [[^1]]', 'x [9999999999999999999] y',
+        '[^1][^1][^1] repeated', 'A [^1] B [^2] C [^3] D']) {
         for (const n of [0, 1, 2, 3]) {
           const kept = splitCited(t, n).map((p) => p.text).join('');
-          const expected = t.replace(/\s*\[(\d+)\]/g, (m, d) => (+d >= 1 && +d <= n ? '' : m));
+          const expected = t.replace(/\s*\[\^(\d+)\]/g, (m, d) => (+d >= 1 && +d <= n ? '' : m));
           expect(kept.replace(/\s+/g, ' ').trim()).toBe(expected.replace(/\s+/g, ' ').trim());
         }
       }
     });
   });
 
-  describe('where a sentence starts', () => {
-    it('an abbreviation or a decimal does not end a sentence', () => {
-      expect(flat('Background. The ratio is approx. 1.25x under cl. 4.2 of the draft. [1]', 1)).toEqual([['Background. ', []], ['The ratio is approx. 1.25x under cl. 4.2 of the draft.', [1]]]);
-      expect(flat('First. The term sheet (see para. 6) has 1.30x. [2]', 2)).toEqual([['First. ', []], ['The term sheet (see para. 6) has 1.30x.', [2]]]);
-      expect(flat('Intro. It is set out there (see p. 6.) [1]', 1)).toEqual([['Intro. ', []], ['It is set out there (see p. 6.)', [1]]]);
-      expect(flat('Proseware Inc. signed on Nov. 3, 2026 and e.g. the sponsor agreed. [1]', 1)).toEqual([['Proseware Inc. signed on Nov. 3, 2026 and e.g. the sponsor agreed.', [1]]]);
-    });
-    it('a sentence that starts with a number is still its own sentence', () => {
-      expect(flat('The ratio is high. 2026 accounts show the same. [1]', 1)).toEqual([['The ratio is high. ', []], ['2026 accounts show the same.', [1]]]);
-    });
-    it('a marker in mid-sentence supports the words since the previous marker', () => {
-      expect(flat('The draft [1] sets 1.25x and the term sheet [2] has 1.30x.', 2)).toEqual([['The draft', [1]], [' ', []], ['sets 1.25x and the term sheet', [2]], [' has 1.30x.', []]]);
-    });
-  });
+
 });
 
 it('joins finding paragraphs and removes numeric citation markers', () => {
-  expect(findingTextWithoutNumericMarkers(['A 1.3x test [1].', 'Schedule [draft] applies.']))
+  expect(stripMarkers('A 1.3x test [^1]. Schedule [draft] applies.'))
     .toBe('A 1.3x test. Schedule [draft] applies.');
 });
 
@@ -100,92 +93,34 @@ describe('findQuote', () => {
   });
 });
 
-describe('required sentence citations', () => {
-  const source = { doc: 'Facility agreement', docId: 'facility', loc: 'p. 3', quote: 'The margin is 3.5%.' };
-
-  it('accepts end citations around punctuation without breaking decimals or clause abbreviations', () => {
-    expect(sentenceProblems('Under cl. 4. The margin is 3.5%. [1] Interest accrues [1].', [source])).toEqual([]);
-  });
-
-  it('names the uncited sentence among 200 sentences, including before an absent sentence', () => {
-    const sentences = Array.from({ length: 200 }, () => 'The margin is 3.5%. [1]');
-    sentences[98] = 'The reset date is unknown.';
-    sentences[99] = 'The floor is unknown. [absent]';
-    expect(sentenceProblems(sentences.join(' '), [source])).toEqual([
-      expect.stringMatching(/Sentence 99.*The reset date/),
-    ]);
-  });
-
-  it('accepts an absent sentence without sources and strips the label on export', () => {
-    const text = 'The reset date is unknown. [absent]';
-    expect(sentenceProblems(text, [])).toEqual([]);
-    expect(splitCited(text, 0)).toEqual([{ text: 'The reset date is unknown.', refs: [], absent: true }]);
-    expect(withoutMarkers(text, 0)).toBe('The reset date is unknown.');
-  });
-
-  it('keeps a finding link intact when splitting out an absent sentence', () => {
-    const phrase = 'See {Revenue fell. Margins too|f_01HZZZZZZZZZZZZZZZZZZZZZZZ} here.';
-    expect(splitCited(`Earlier. ${phrase} [absent] Next.`, 0)).toEqual([
-      { text: 'Earlier. ', refs: [] },
-      { text: phrase, refs: [], absent: true },
-      { text: ' Next.', refs: [] },
-    ]);
-  });
-
-  it.each([undefined, '   '])('reports a source with a missing or blank quote (%s)', (quote) => {
-    expect(sentenceProblems('The margin is 3.5%. [1][2]', [source, { ...source, quote }])).toEqual([
-      expect.stringMatching(/Sentence 1.*The margin is.*source 2.*quote/),
-    ]);
-  });
-
-  it('counts an explicitly cited clause ending as its own sentence', () => {
-    expect(sentenceProblems('See cl. 4. [1] The reset date is unknown.', [source])).toEqual([
-      expect.stringMatching(/Sentence 2.*The reset date/),
-    ]);
-  });
-
-  it('reports all missing quotes across 2,000 citations to 200 documents', () => {
-    const subjects = ['The margin', 'The floor', 'The interest rate', 'The default rate'];
-    const sources = Array.from({ length: 2_000 }, (_, index) => ({
-      ...source,
-      docId: `facility-${index % 200}`,
-      loc: `p. ${Math.floor(index / 200) + 1}`,
-      quote: index % 10 === 0 ? undefined : source.quote,
-    }));
-    const text = sources.map((_, index) => `${subjects[index % 4]} is 3.5%. [${index + 1}]`).join(' ');
-    const problems = sentenceProblems(text, sources);
-    expect(problems).toHaveLength(200);
-    expect(problems[0]).toMatch(/Sentence 1.*source 1 needs a quote/);
-    expect(problems.at(-1)).toMatch(/Sentence 1991.*source 1991 needs a quote/);
-  });
-
-  it('requires an end marker even when a sentence has a mid-sentence citation', () => {
-    expect(sentenceProblems('The margin [1] is 3.5%. Next clause applies. [1]', [source])).toEqual([
-      expect.stringMatching(/Sentence 1.*The margin/),
-    ]);
-  });
+it('keeps a whole finding link inside the text run before an absence atom', () => {
+  const phrase = 'Earlier. See {Revenue fell. Margins too|f_01HZZZZZZZZZZZZZZZZZZZZZZZ} here.';
+  expect(splitCited(`${phrase} [^absent] Next.`, 0)).toEqual([
+    { text: phrase, refs: [], absent: true },
+    { text: ' Next.', refs: [] },
+  ]);
 });
 
 it('omits absence markers from searchable finding text', () => {
-  expect(findingTextWithoutNumericMarkers(['Date unknown. [absent] Rate agreed. [1]']))
+  expect(stripMarkers('Date unknown. [^absent] Rate agreed. [^1]'))
     .toBe('Date unknown. Rate agreed.');
 });
 
 it('omits absence markers from editable marker pieces', () => {
-  const pieces = markerPieces('Date unknown. [absent] Rate agreed. [1]', 1);
-  expect(pieces.map(({ text }) => text).join('')).toBe('Date unknown. Rate agreed. [1]');
+  const pieces = markerPieces('Date unknown. [^absent] Rate agreed. [^1]', 1);
+  expect(pieces.map(({ text }) => text).join('')).toBe('Date unknown. Rate agreed. [^1]');
   expect(pieces.flatMap(({ ref }) => ref ?? [])).toEqual([1]);
 });
 
 it.each([2, 120])('keeps places by position across %i paragraphs', (count) => {
   const sources = [1, 2].map((page) => ({ doc: 'Credit Agreement', docId: 'credit', loc: `p. ${page}` }));
-  const paragraphs = Array.from({ length: count }, () => 'The rate applies. [1]');
-  paragraphs[0] = 'The rate applies. [1] [3]';
+  const paragraphs = Array.from({ length: count }, () => 'The rate applies. [^1]');
+  paragraphs[0] = 'The rate applies. [^1] [^3]';
   const original = { paragraphs, sources: [...sources, sources[0]] };
-  const renumbered = paragraphs.map(() => 'The rate is fixed. [2]');
+  const renumbered = paragraphs.map(() => 'The rate is fixed. [^2]');
   const corrected = { paragraphs: renumbered, sources: [sources[1], sources[0]] };
   expect(keepsPlaces(original, corrected)).toBe(true);
-  expect(keepsPlaces(original, { ...corrected, paragraphs: ['The rate is fixed. [1]', ...renumbered.slice(1)] }))
+  expect(keepsPlaces(original, { ...corrected, paragraphs: ['The rate is fixed. [^1]', ...renumbered.slice(1)] }))
     .toBe(false);
   expect(keepsPlaces(original, { ...corrected, paragraphs: renumbered.slice(1) })).toBe(false);
 });
@@ -196,4 +131,28 @@ describe('keeping places', () => {
     expect(keepsSourcePlaces([cell('Debt!$B$3')], [cell('debt!B3')])).toBe(true);
     expect(keepsSourcePlaces([cell('Debt!B3')], [cell('Debt!B4')])).toBe(false);
   });
+});
+
+// #417: removing an absence marker never joins the words around it.
+describe('stripMarkers keeps words apart', () => {
+  it('keeps a space when text follows the marker directly', () => {
+    expect(stripMarkers('It is not [^absent]required here.')).toBe('It is not required here.');
+  });
+
+  it('drops the space before a marker followed by closing punctuation', () => {
+    expect(stripMarkers('Found [^absent]; x (none [^absent]) "none [^absent]"')).toBe('Found; x (none) "none"');
+  });
+
+  it('drops the space before a marker followed by a closing bracket, brace or curly quote', () => {
+    expect(stripMarkers('[a [^absent]] {b [^absent]} \u201cc [^absent]\u201d d [^absent]\u2019'))
+      .toBe('[a] {b} \u201cc\u201d d\u2019');
+  });
+
+  it('drops the space before a marker that ends a clause or the text', () => {
+    expect(stripMarkers('Nothing found [^absent]. Next [^absent]')).toBe('Nothing found. Next');
+  });
+});
+
+it('keeps words separate when stripping an adjacent model absence marker', () => {
+  expect(stripMarkers('First [^absent]Second')).toBe('First Second');
 });

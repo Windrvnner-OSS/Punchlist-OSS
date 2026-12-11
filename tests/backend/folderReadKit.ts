@@ -1,13 +1,15 @@
+import { MemoryJournal } from '../adapters/memoryJournal';
 /** The stand-in model service and the deals the folder-read tests share. */
+import { withEvidenceDocs } from './evidenceDocsKit';
 import { nodeAi, type AiOptions } from '../../src/backend/ai';
-import { StandInService } from '../../src/backend/service';
+import { CitationModel as StandInService } from './citationModel';
 import { StoreKeeper } from '../../src/backend/storeKeeper';
 import { memRepo } from '../adapters/memRepo';
 import type { DocRecord } from '../../src/backend/documents';
 import type { Folder } from '../../src/backend/logRepository';
 import { ATTACHED, attachedRoomFor } from '../../src/backend/roomPath';
 
-export class Mem implements Folder {
+export class Mem extends MemoryJournal implements Folder {
   files = new Map<string, string>();
   list() {
     return [...this.files.keys()];
@@ -104,14 +106,14 @@ export function setup(
     keeper,
     repo: memRepo(clock),
     clock,
-    docs: {
+    docs: withEvidenceDocs({
       attachedRoom: (d) => attachedRoomFor(d === 'd1' ? recs : []),
       records: (d) => (d === 'd1' ? recs : []),
       wanted: async (_d, ids) =>
         recs
           .filter((r) => ids.includes(r.docId))
           .map((r) => ({ docId: r.docId, name: r.name, read: () => new TextEncoder().encode(r.name) })),
-    },
+    }),
     width: 8,
     ...options,
   });

@@ -1,9 +1,9 @@
 // A fresh team for the proof: one PC signed in, its folder set, and a deal over a small data room, all by commands.
 import { mkdirSync } from 'node:fs';
 import path from 'node:path';
-import { expect } from 'vitest';
+import { expect, vi } from 'vitest';
 import { pdf, put } from '../../e2e/kit';
-import { profile, until, type Run } from './program';
+import { profile, proofWait, type Run } from './program';
 
 export type Pc = ReturnType<typeof profile>;
 type Json = Run & { body: { ok: boolean; data: any; error?: { code: string; message: string } } };
@@ -11,7 +11,8 @@ type Json = Run & { body: { ok: boolean; data: any; error?: { code: string; mess
 /** The data of a command that did what was asked, or a failure that shows the command's own words. */
 export function done(result: Json) {
   expect(result.code, `${result.stdout}${result.stderr}`).toBe(0);
-  expect(result.body.ok).toBe(true);
+  const bodyOk = result.body.ok;
+  expect(bodyOk).toBe(true);
   return result.body.data;
 }
 
@@ -31,9 +32,12 @@ export async function startTeam(pc: Pc, root: string, vdr: string, files = 3, de
   expect(login.code, login.stdout + login.stderr).toBe(0);
   done(await pc.json('team', '--folder', shared));
   done(await pc.json('add', 'deals', '--name', dealName, '--folders', JSON.stringify([{ path: vdr }])));
-  const ready = await until('the folders to be read', () => pc.json('status', '--deal', '1'),
-    (r) => r.body?.data?.deal?.stage === 'ready' && r.body.data.indexing?.files === files);
-  return done(ready);
+  return vi.waitFor(async () => {
+    const status = done(await pc.json('status', '--deal', '1'));
+    expect(status.deal?.stage, 'deal folders to finish indexing').toBe('ready');
+    expect(status.indexing?.files, 'number of indexed files').toBe(files);
+    return status;
+  }, proofWait('the data room folders to be read'));
 }
 
 /** Run a big action as a script does: it waits for approval (exit 3 and a receipt), then `--approve` finishes it. */
@@ -48,14 +52,21 @@ export async function approved(pc: Pc, ...argv: string[]) {
 /** Pages read together: each page is a process of the built program, so a long list is read a batch at a time. */
 const pagesTogether = 8;
 
-/** Every page of a paged read: the rows of each page in order, and the page count the first page reported. */
-export async function allPages(pc: Pc, rowsOf: (data: any) => any[], ...argv: string[]) {
-  const readPage = async (page: number) => done(await pc.json(...argv, '--page', String(page)));
-  const first = await readPage(1);
-  const rows = [...rowsOf(first)];
-  for (let from = 2; from <= first.pages; from += pagesTogether) {
-    const numbers = Array.from({ length: Math.min(pagesTogether, first.pages - from + 1) }, (_, at) => from + at);
-    for (const data of await Promise.all(numbers.map(readPage))) rows.push(...rowsOf(data));
+export async function readPageRange(
+  pc: Pc, from: number, to: number, rowsOf: (data: any) => any[], ...argv: string[]
+) {
+  const rows: any[] = [];
+  for (let start = from; start <= to; start += pagesTogether) {
+    const numbers = Array.from({ length: Math.min(pagesTogether, to - start + 1) }, (_, at) => start + at);
+    const pages = await Promise.all(numbers.map(async (page) => done(await pc.json(...argv, '--page', String(page)))));
+    for (const data of pages) rows.push(...rowsOf(data));
   }
-  return { rows, pages: first.pages as number };
+  return rows;
+}
+
+/** Every page of a paged read in order, and the page count the first page reported. */
+export async function allPages(pc: Pc, rowsOf: (data: any) => any[], ...argv: string[]) {
+  const first = done(await pc.json(...argv, '--page', '1'));
+  const rest = await readPageRange(pc, 2, first.pages, rowsOf, ...argv);
+  return { rows: [...rowsOf(first), ...rest], pages: first.pages as number };
 }

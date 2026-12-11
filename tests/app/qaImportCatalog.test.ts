@@ -1,10 +1,14 @@
+import { processDeadlines } from '../setup/processDeadlines';
 // @vitest-environment node
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { createCatalogSession } from '../../src/app/dispatchCatalog';
 import { dealQuestions, type State } from '../../src/app/state';
 import { SetResponse } from '../../src/app/commands/questions';
-import { ok } from '../../src/domain/result';
+import { createFileGrants } from '../../src/host/fileGrants';
+import { val } from '../backend/reviewKit';
 import { emptyDeal, largeDeal, make, operations, QUESTIONS } from './dealKit';
+
+vi.setConfig(processDeadlines('testTimeout'));
 
 const WAITING = 120;
 type Peer = ReturnType<typeof createCatalogSession>;
@@ -17,10 +21,12 @@ const answeredRows = (questions: { n: number; text: string }[]) =>
 
 /** An outside caller stages the file; the host takes its grant once and reads only the staged bytes. */
 function previewStaged(peer: Peer, dealId: string, bytes: Uint8Array, page?: number) {
-  const staged = { name: 'Counsel questions.csv', arrayBuffer: async () => bytes.slice().buffer };
+  const grants = createFileGrants();
+  const staged = val(grants.stage({ name: 'Counsel questions.csv', bytes }));
+  if (!('fileGrant' in staged)) throw new Error('The spreadsheet was not staged completely');
   return peer.dispatch(
-    { name: 'PreviewQaImport', input: { dealId, ...(page ? { page } : {}) }, fileGrant: 'staged' },
-    () => ok(staged),
+    { name: 'PreviewQaImport', input: { dealId, ...(page ? { page } : {}) }, fileGrant: staged.fileGrant },
+    grants.take,
   );
 }
 
@@ -76,7 +82,7 @@ it('previews 120 waiting rows and imports 1,880 from a staged spreadsheet', asyn
   expect(dealQuestions(store.get(), dealId).filter(({ response }) => response === 'Sent.'))
     .toHaveLength(QUESTIONS - WAITING);
   peer.dispose();
-}, 120_000);
+});
 
 it('undoes only the named import, reporting a record it cannot undo because it changed', async () => {
   const made = make();
@@ -97,14 +103,29 @@ it('undoes only the named import, reporting a record it cannot undo because it c
   expect(pending.value).toMatchObject({ impact: { changed: 1, items: expect.arrayContaining([
     expect.objectContaining({ questionId, outcome: 'changed-since' }),
   ]) } });
-  expect(await peer.confirm(pending.value.receipt, { kind: 'approve' })).toMatchObject({ ok: true });
+  const second = questions[1];
+  expect(await store.dispatch(SetResponse, {
+    dealId, questionId: second.id, response: 'Edited after approval was requested',
+  })).toMatchObject({ ok: true });
+  expect(await peer.confirm(pending.value.receipt, { kind: 'approve' })).toMatchObject({
+    ok: false, error: {
+      kind: 'conflict',
+      recordId: second.id,
+      message: 'Not undone: “Import Q&A log” still stands because “Q2” changed since.',
+    },
+  });
+  expect(store.get().questions[second.id].response).toBe('Edited after approval was requested');
+  const refreshed = await peer.dispatch({ name: 'UndoLastImport', input: { dealId, importId } });
+  if (!refreshed.ok || refreshed.value.kind !== 'confirmation') throw new Error(JSON.stringify(refreshed));
+  expect(await peer.confirm(refreshed.value.receipt, { kind: 'approve' })).toMatchObject({ ok: true });
   expect(store.get().questions[questionId].response).toBe('Revised');
-  expect(store.get().questions[questions[1].id].response).toBe('');
+  expect(store.get().questions[second.id].response).toBe('Edited after approval was requested');
+  expect(store.get().questions[questions[2].id].response).toBe('');
   expect(await apply(peer, { dealId, rows, previewId })).toMatchObject({ ok: true });
   const old = await peer.dispatch({ name: 'UndoLastImport', input: { dealId, importId } });
   expect(old).toMatchObject({ ok: false, error: { message: 'The last import changed. Review it again' } });
   peer.dispose();
-}, 120_000);
+});
 
 it('refuses an apply whose rows differ from the preview they name', async () => {
   const app = make();

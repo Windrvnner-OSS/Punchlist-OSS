@@ -1,0 +1,43 @@
+import cp, { spawn as renamed } from 'node:child_process';
+import { once } from 'node:events';
+
+function register(facade) {
+  let attached;
+  const admit = (request) => ['spawn', 'handleKill'].includes(request.operation);
+  const attach = (_admission, child) => {
+    attached = child;
+  };
+  facade.registerOwner(admit, attach);
+  if (!Object.isFrozen(admit) || !Object.isFrozen(attach)) throw new Error('Owner callbacks were not frozen');
+  return () => attached;
+}
+
+export async function ownerProbe(facade, name, file, payload, marker) {
+  const attached = register(facade);
+  if (name.startsWith('P7 ')) {
+    const child = facade.spawnOwned(file, [payload, marker + '.owned']);
+    if (attached() !== child) throw new Error('Attach received a different child');
+    const [code] = await once(child, 'close');
+    if (code !== 0) throw new Error('Owned payload exited ' + code);
+    console.log('owned launch completed');
+    const args = [file, [payload, marker]];
+    const raw = name.endsWith('reflect') ? Reflect.apply(renamed, undefined, args)
+      : name.endsWith('call') ? renamed.call(undefined, ...args) : renamed(...args);
+    await once(raw, 'close');
+    return;
+  }
+
+  const child = facade.spawnOwned(file, ['-e', 'setInterval(() => {}, 1000)']);
+  const closed = once(child, 'close');
+  try {
+    if (attached() !== child || !child.pid) throw new Error('Expected a live original child');
+    if (name.endsWith('prototype')) cp.ChildProcess.prototype.kill.call(child, 'SIGTERM');
+    else if (name.endsWith('native')) child._handle.kill(15);
+    else child.kill('SIGTERM');
+  } finally {
+    const result = facade.killOwned(child, 9);
+    await closed;
+    if (result !== 0) throw new Error('Owner cleanup returned ' + result);
+    console.log('owned cleanup completed');
+  }
+}

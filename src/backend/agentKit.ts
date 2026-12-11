@@ -1,5 +1,5 @@
-import type { Preparation } from './presentSources';
 /** What the chat agent (agent.ts) is given: the AI runners it works through, its options and the question. */
+import type { Preparation } from './presentSources';
 import type { Result } from '../domain/result';
 import type { ModelThread, ResearchStep } from '../ports';
 import type { Source } from '../domain/model';
@@ -19,6 +19,7 @@ export interface Sent { dealId: string; rec: DocRecord }
 export interface DealDoc { dealId: string; rec: DocRecord }
 export interface ChatDocumentRanking {
   rows: DealDoc[];
+  filtered?: number;
   meaning: { ranked: number; unembedded: number } | null;
 }
 /** a citation as a model writes it */
@@ -35,8 +36,15 @@ export interface FittedAnswer {
   text: string;
   sources: Source[];
   unplaced?: number[];
+  sourceRefs?: ReadonlyMap<number, number>;
+  invalid: number[];
   missing?: string[];
 }
+export type FitOptions = { withDeal?: boolean; once?: boolean; keepInvalid?: boolean };
+export type FitAnswer = (
+  text: string, cited: Cited[] | undefined, sent: Sent[], options?: FitOptions,
+) => FittedAnswer;
+
 /**
  * Whether a reply, as its text, is one its caller cannot use however it reads, such as one naming a question id it was
  * not shown: a failed reply, asked again as an empty one is (retry.ts; #1105). A text is the reason it cannot be used
@@ -88,6 +96,10 @@ export interface AgentKit {
   ): Promise<Record<string, unknown> | null>;
   records(dealId: string): DocRecord[];
   shut?(dealId: string, docIds: string[]): ReadonlyMap<string, string>;
+  rejectedJournalLines?(dealId: string): number;
+  explicitEvidence(dealId: string, ids: string[]): Promise<{
+    available: DocRecord[]; missing: { docId: string; name: string; reason?: string }[];
+  }>;
   /**
    * the documents in the folder a person named, in the order to read them for `what`; `near` are folders that are
    * there, when none answers to the name
@@ -116,13 +128,13 @@ export interface AgentKit {
     chatEvidence?: boolean,
   ):
     Promise<{ files: string[]; preparation?: Preparation; listing: string; got: Sent[];
-      comparisonNotices?: string[] }>;
+      listedHandles?: string[]; comparisonNotices?: string[] }>;
   /** keep the citations that can be stood behind, renumbering the markers in the text */
   fit(
     text: string,
     cited: Cited[] | undefined,
     sent: Sent[],
-    withDeal: boolean,
+    options?: FitOptions,
   ): Promise<FittedAnswer>;
   /** a document's path from its deal's folder, as prompts show it */
   where(rec: DocRecord, dealId: string): string;
@@ -201,6 +213,7 @@ export interface AgentQuestion {
   about: string;
   history: string;
   must: Record<string, string[]>;
+  mustNames?: Record<string, string>;
   runId?: string;
   thread?: ModelThread;
   transcript?: string;

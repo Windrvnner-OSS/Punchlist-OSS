@@ -50,7 +50,7 @@ reports it.
 | --- | --- |
 | `npx tsc -p . --noEmit` | Type-check without emitting files. |
 | `npx biome lint --diagnostic-level=error .` | Check blocking lint rules. |
-| `npm run check:static` | Run types, lint, tracked-file checks, readability hints, and test allowance checks. |
+| `npm run check:static` | Run types, lint, tracked-file checks, readability hints, and test policy checks. |
 | `npx vitest run [file]` | Run the Node test suite or one test file. |
 | `npm run e2e` | Run assembled backend tests with stand-in model services. |
 | `npm run check:all` | Verify LibreOffice, run the full local gate, then build the program with the models. |
@@ -132,15 +132,19 @@ A completed ChatGPT account sign-in is saved on this PC and renewed at start. No
 The workflow runs:
 
 - static checks
-- ten test shards, weighted by `tests/unit-times.json`
+- twelve test shards, weighted by `tests/unit-times.json`
 - a `scale` job that runs `tests/backend/check-agent-scale.test.ts` alone on its own runner. Its 180 s wall-clock
   budget is not relaxed, and the shards leave the file out.
 - a Linux job that runs the host confirmation tests together, so `scripts/check-host-confirmation-tests.mjs` reads
   them from one report. The shards also run those files, and every other test file.
-- four Windows jobs for the named pipes and native path handling:
-  - the end-to-end proofs in two timed shards (`tests/host/cliProof*` and `tests/host/cliStandIn*`)
-  - the rest of `tests/host`, with `tests/app/actionConfirmation.test.ts` and `tests/cli/dealLedger.test.ts`
-  - the confirmation files
+- thirteen Windows parts for named pipes, native paths and real disk:
+  - seven proof parts, with the interrupted Draft All, host-death Draft All and two-PC proofs each on their own runner
+  - a host runtime part with the alternate-user named-pipe test, and a part for the remaining host and command tests
+  - a journal and shared-folder recovery part, and separate parts for the shared-folder disk benchmarks
+  - `guard`, which builds the shipped CLI and runs the host confirmation files together
+
+The Windows matrix names the test files explicitly except for the remaining host tests, which run by folder with
+the other host files excluded. Each part writes and checks its own Vitest report.
 
 A job that runs only part of a folder leaves files out with `PUNCHLIST_EXCLUDE_TESTS`. It takes globs separated by
 commas or line breaks. The command-line `--exclude` does not reach the projects of a gate run. A skip check with
@@ -156,6 +160,8 @@ description. It reports the location and kind without quoting the text. It fails
 
 ### Other test notes
 
+Use `expectOk` to assert Result success. The `require-expect-ok` lint rule bans raw success assertions on `.ok`.
+
 The vendor-name test checks TypeScript strings and template text under `src/app`, `src/cli` and `src/host`.
 
 - It skips fixed host protocol and registry inputs.
@@ -164,25 +170,55 @@ The vendor-name test checks TypeScript strings and template text under `src/app`
 
 A separate assertion checks that model labels use generic tiers and keep the model IDs used for routing.
 
-Vitest keeps its default test and hook deadlines, with a few exceptions:
+Vitest uses its configured test and hook deadlines, including CLI overrides. The root custom runner checks
+the effective deadlines of collected tests and all six suite hook types before any body can run.
+It rejects the offending file and reports its mismatches together. Filtered or skipped registrations are checked
+if Vitest collected them. A file that was not collected is not checked.
 
-- The real-folder test in `tests/backend/logRepository.test.ts` sets its own deadline, because it flushes writes to
-  disk.
-- The issues-import undo proof waits up to 150 seconds for the import's follow-up work. That work took over 60
-  seconds on a loaded runner.
-- The provider sign-in polls wait up to 30 seconds for a request to reach the service.
-- Tests that write deal-scale files to disk or start processes pass `processTimeout` (`tests/deadlines.ts`, 60
-  seconds). A file whose tests mostly use the disk or processes sets it once with
-  `vi.setConfig({ testTimeout: processTimeout, hookTimeout: processTimeout })` after its imports; a file with only a
-  few such tests passes it to those tests. Every file with a default-deadline test that took 0.2 seconds or more on an
-  idle CPU was checked, because a CI shard sharing the CPU has stalled such tests past the 5-second default.
+- Tests that write deal-scale files to disk or start processes use the shared `processTimeout` in
+  `tests/deadlines.ts`. Set it at file scope using
+  `vi.setConfig(processDeadlines('testTimeout', 'hookTimeout'))` for the budgets that need it.
+  List the root-relative test file in `tests/setup/processDeadlineFiles.json`. The runner accepts a changed file-scope
+  value only for those files and only when the shared helper supplies it. The runner verifies the effective value and
+  the helper’s registration, even when a call is aliased. In a mixed file with explicit process budgets, put it at the
+  end and export `keepDefaultDeadlines = true`. That keeps default-budget tests and hooks unchanged, including nested
+  ones.
+- `tests/setup/deadlineAllowances.json` caps existing held and opt-in budgets by root-relative file,
+  registration kind, value and count. Use `"processTimeout"` if the registration uses the shared constant.
+  An expanded parameterized test counts once per row.
+  Remove held entries as #2084, #2086, #2092, #2095 and #2098 are addressed.
+- Vitest stores teardown deadlines in closures and does not expose them on collected hooks. The Vitest import
+  facade records the effective `afterAll` and `afterEach` deadline at registration, including when the import
+  is aliased. Register teardown hooks through these named imports so the runner can see their deadline.
+  The shard probe checks teardown, before and around hooks and verifies that rejected bodies do not run.
+- Give every test child one lifetime owner. Use `runChild` or `startChild` in `tests/processChild.ts` for test
+  launches. The `tests/processChild*` helpers own waiting, stopping and draining under one inherited deadline.
+  At runtime, a managed real launch is admitted only from an active test or hook approved for the shared
+  `processTimeout`, with work time left. A measured exception in a listed process file must specify
+  `processReason` on its exact deadline allowance to be eligible for child admission. Held allowances without
+  that field do not grant launch permission. Admission happens before spawning.
+- Stop long-lived fixtures through their owner during teardown, before removing their folders. When the code under
+  test launches a child, register its original handle with `reapAtTestEnd` at the launch seam. The reaper waits
+  until the test finishes to clean up, so assertions still exercise production behavior.
+- Use named lifecycle polls. In CLI proofs use `proofWait` for a named condition and `until` for a poll with
+  nested reads that share its deadline. Use `processWait` for shorter lifecycle waits and leave time for named
+  failures to report before the outer deadline, including in default-budget tests.
+- Vitest and the plain Node CI specs preload the runtime child ownership guard. It reports unowned launches by
+  executable and operation. Use the test owner for asynchronous children and `runSync` for bounded synchronous
+  calls. Runtime denial and admission are covered in `tests/backend/childOwnershipRuntime.test.ts`.
+- Review inner waits, timer races, synchronous calls, CI job limits and configured defaults by hand. Owner timers
+  cannot interrupt a blocked event loop. Real Windows tree stop and PowerShell process identity are verified only
+  in the host part of CI's `cli-windows` check.
+- The shared-folder scale saves use `flushedWritesTimeout` to size the deadline by write count and the measured
+  Windows cost per save for each mode, with `processTimeout` as the floor.
+- Where a hook can itself wait up to `processTimeout`, `waitedTestTimeout` leaves time for it to report the
+  specific failure. Explicit exceptions are counted by the collection runner like other deadline allowances.
 - The 2,100-name pair test in `tests/domain/nameRule.test.ts` sets its own deadline. It makes about 2.2 million
   comparisons and takes 2.6 seconds on an idle CPU.
 
-Host-lifecycle tests (`tests/host/`) wait on the event that ends the step: a deferred promise resolved by the code
-under test, `once(child, 'exit')`, or a recorded handoff. They poll with `vi.waitFor(..., { timeout: processTimeout })`
-only where no event exists: a state held by another process (a sign-in status read over the socket) or a clock the loop
-itself advances. Each such poll says why in a comment.
+Host-lifecycle tests (`tests/host/`) wait on the event that ends the step, such as a deferred promise resolved by
+the code under test, an owned child's result, or a recorded handoff. They poll only where no event exists, such as
+for sign-in status held by another process or a clock the loop itself advances. Each such poll says why in a comment.
 
 Run one `check:all` at a time on a shared runner. If CPU contention pushes a test past its deadline, retry that
 file with one worker on an idle runner.
@@ -193,7 +229,8 @@ file with one worker on an idle runner.
 `scripts/check-skipped-tests.mjs` reports unlisted skips and files Vitest never discovers. Each allowance entry must
 name an open issue or an already verified decision.
 
-A timed shard uses `tests/unit-times.json`. New files get the recorded median until they are measured.
+A timed shard uses `tests/unit-times.json`. New files get the recorded median unless a known long file needs an
+initial weight from earlier runs. Replace those estimates with Linux timings after the next CI run.
 
 Vitest writes `vitest-running.txt` under `PUNCHLIST_GATE_DIR` as test files start and finish. A canceled CI unit
 shard prints the last snapshot from its own gate folder, before the process and memory diagnostics.

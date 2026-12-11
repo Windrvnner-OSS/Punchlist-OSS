@@ -102,6 +102,33 @@ function instrumentWork({ control, workCalls }, backend) {
   }
 }
 
+function instrumentBootJournal(fixture, repo, fail) {
+  const { control, folder } = fixture;
+  const env = process.env;
+  const refuseJournal = folder === env.PUNCHLIST_FIXTURE_REFUSE_FOLDER;
+  const holdBoot = env.PUNCHLIST_FIXTURE_HOLD_BOOT;
+  let holdSwitch = folder === env.PUNCHLIST_FIXTURE_HOLD_SWITCH;
+  const original = folder === env.PUNCHLIST_FIXTURE_SHARED;
+  if (original) fixture.originalStarts = (fixture.originalStarts ?? 0) + 1;
+  const refuseRestore = original && env.PUNCHLIST_FIXTURE_REFUSE_RESTORE && fixture.originalStarts === 2;
+  if (!refuseJournal && !holdBoot && !holdSwitch && !refuseRestore) return;
+  const list = repo.list.bind(repo);
+  repo.list = async (...args) => {
+    if (args[0] !== 'op') return list(...args);
+    if (holdSwitch || (holdBoot && !refuseJournal)) {
+      holdSwitch = false;
+      control.send('journal scan');
+      await control.next('release boot');
+    }
+    if (refuseRestore) throw new Error('previous backend refused', { cause: new Error('EIO: restore-48') });
+    if (refuseJournal && env.PUNCHLIST_FIXTURE_SWITCH_DIAGNOSTICS) {
+      throw new Error('replacement backend refused', { cause: new Error('EIO: records-47') });
+    }
+    if (refuseJournal) return fail({ kind: 'failed', message: 'Fixture candidate journal refused' });
+    return list(...args);
+  };
+}
+
 export function instrumentBackend(fixture, backend, fail) {
   const { control, time, folder } = fixture;
   instrumentWork(fixture, backend);
@@ -114,19 +141,7 @@ export function instrumentBackend(fixture, backend, fail) {
       control.send('watch stopped');
     };
   };
-  const refuseJournal = folder === process.env.PUNCHLIST_FIXTURE_REFUSE_FOLDER;
-  const holdBoot = process.env.PUNCHLIST_FIXTURE_HOLD_BOOT;
-  if (refuseJournal || holdBoot) {
-    const list = repo.list.bind(repo);
-    repo.list = async (...args) => {
-      if (args[0] === 'op') {
-        if (refuseJournal) return fail({ kind: 'failed', message: 'Fixture candidate journal refused' });
-        control.send('journal scan');
-        await control.next('release boot');
-      }
-      return list(...args);
-    };
-  }
+  instrumentBootJournal(fixture, repo, fail);
   const transaction = repo.transaction.bind(repo);
   let mode;
   control.arm = (next) => { mode = next; };
@@ -216,11 +231,9 @@ async function caller() {
   const [, , connector, home] = process.argv;
   const channel = messages(process, (message) => process.send(message));
   process.on('message', (message) => channel.receive(message));
-  const { connectOrStart } = await import(pathToFileURL(connector).href);
+  const { connectOrStart, resolveInstall } = await import(pathToFileURL(connector).href);
   const install = {
-    home,
-    platform: process.platform,
-    places: () => ({ sharedPath: process.env.PUNCHLIST_FIXTURE_SHARED, localPath: path.join(home, 'local') }),
+    ...resolveInstall({ appData: home, env: { PUNCHLIST_HOME: home } }),
     soffice: () => process.env.PUNCHLIST_FIXTURE_SOFFICE ?? process.execPath,
   };
   const connected = await connectOrStart(install);

@@ -1,5 +1,6 @@
 // @vitest-environment node
 import { markedAgainst } from './comparisonFixture';
+import { withEvidenceDocs } from './evidenceDocsKit';
 import fs from 'node:fs';
 import path from 'node:path';
 import { expect, it, vi } from 'vitest';
@@ -219,6 +220,45 @@ it("reads another PC's link after sync", async () => {
   }
 });
 
+it('does not offer substitute drafts for a comparison with unresolved sides', async () => {
+  const closed = shown(17, 'Restricted', 'Confidential Signed Facility.pdf');
+  const line = shown(18, 'Legal', comparison.name);
+  line.relations = { same: [], comparison: { revised: null, original: null }, reason: 'Unresolved markup' };
+  const records = [first, current, closed, line, ...baseRoom()];
+  const links = [...backgroundLinks(), ...[first, current, closed]
+    .map(({ docId }) => linked(docId, first.docId, false))];
+  const fixture = chat(() => ({ text: 'OK', sources: [] }), { d1: records }, {
+    linksNow: () => links,
+    docs: withEvidenceDocs({
+      records: () => records,
+      attachedRoom: () => 'Attachments',
+      wanted: async (_dealId, ids) => records.filter(({ docId }) => ids.includes(docId)).map(({ docId, name }) => ({
+        docId, name, read: () => new TextEncoder().encode(name),
+      })),
+      shut: () => new Map([[closed.docId, 'vdr/Restricted']]),
+    }),
+    turn: () => ({ text: 'OK', sources: [] }),
+  });
+  val(await fixture.ai.answer(ask('Read the blackline', { attachments: [{ doc: line.name, docId: line.docId }] })));
+  const prompt = fixture.turns[0].prompt;
+  expect(prompt).toContain("no clean draft is available here");
+  expect(prompt).not.toContain(closed.name);
+  expect(prompt).not.toContain(closed.docId);
+});
+
+it('keeps the comparison’s identified revised side when an earlier draft is chosen current', () => {
+  const previous = shown(19, 'Legal', 'Facility Agreement v1.pdf');
+  const selected = shown(20, 'Legal', 'Facility Agreement v2.pdf');
+  const line = shown(21, 'Legal', 'Facility Agreement v1 vs Facility Agreement v2.pdf');
+  line.relations = markedAgainst(selected, previous);
+  const links = [...backgroundLinks(), linked(previous.docId, previous.docId, true),
+    linked(selected.docId, previous.docId, false)];
+  const records = [previous, selected, line, ...baseRoom()];
+  const pairs = blacklines.cleanDrafts(records);
+  expect(pairs.get(line.docId)).toBe(selected.docId);
+  expect(blacklines.againstOf(records, pairs, links).get(line.docId)).toBe('own');
+});
+
 it('keeps the link review state when the other selected draft is in a closed folder', () => {
   const closed = shown(22, 'Restricted', 'Restricted Facility Terms.pdf');
   const options = {
@@ -253,7 +293,7 @@ it('marks an older-only finding when the chosen current is read first', async ()
       if (prompt.includes(`Documents:\n${fresh.docId}:`)) return { issues: [], current: fresh.docId };
       return { issues: [{
         title: 'Substation timetable',
-        body: ['The substation delivery falls after energization. [1]'],
+        body: ['The substation delivery falls after energization. [^1]'],
         sources: [{ doc: previous.docId, page: 1, quote: 'after energization' }],
         pastOnly: true,
       }], current: fresh.docId };
@@ -424,7 +464,7 @@ it.each([
   const records = [first, closed, line];
   const fixture = chat(() => ({ text: 'OK', sources: [] }), { d1: records }, {
     linksNow: () => [linked(first.docId, first.docId, true), linked(closed.docId, first.docId, false)],
-    docs: {
+    docs: withEvidenceDocs({
       records: () => records,
       attachedRoom: () => 'Attachments',
       // Like the real document adapter, a closed folder can supply metadata but not file bytes.
@@ -432,7 +472,7 @@ it.each([
         .filter(({ docId }) => docId !== closed.docId && ids.includes(docId))
         .map(({ docId, name }) => ({ docId, name, read: () => new TextEncoder().encode(name) })),
       shut: (_dealId, ids) => ids.includes(closed.docId) ? new Map([[closed.docId, 'vdr/Restricted']]) : new Map(),
-    },
+    }),
     turn: (call) => {
       if (isFirstTurn(call) && route === 'search') return searchFor('Comparison');
       if (isFirstTurn(call) && route === 'folder') return { tool: 'folder', folder: 'vdr/Legal' };

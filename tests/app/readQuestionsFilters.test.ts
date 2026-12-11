@@ -1,9 +1,16 @@
+import { diligenceQuestions } from '../backend/dealList';
+import { processDeadlines } from '../setup/processDeadlines';
 // ListQuestions filters, row marks and counts, on a 2,000 question deal (step 3 of the CLI plan).
-import { describe, expect, it } from 'vitest';
+import { expectOk } from '../expectOk';
+import { chained } from '../../src/domain/errors';
+import { describe, expect, it, vi } from 'vitest';
+import { markQaLogSeen } from '../../src/app/qaLog';
 import { ListQuestions } from '../../src/app/actions/readQuestions';
 import { ImportQuestions } from '../../src/app/commands/importQuestions';
 import { dealQuestions, qaWorkstreamChoices } from '../../src/app/state';
 import { emptyDeal, make, QUESTIONS } from './dealKit';
+
+vi.setConfig(processDeadlines('testTimeout'));
 
 const SENDERS = ['Lender A', 'LENDER B', 'Counsel', 'Lender  A'];
 const WORKSTREAMS = ['Tax', 'Légal', 'Financing', 'Commercial', ''];
@@ -12,9 +19,9 @@ const STATUSES = ['', 'answered', 'closed'] as const;
 async function deal() {
   const made = make();
   const dealId = await emptyDeal(made);
-  const rows = Array.from({ length: QUESTIONS }, (_, index) => ({
+  const rows = diligenceQuestions().slice(0, QUESTIONS).map((text, index) => ({
     n: index + 1,
-    text: `Question ${index + 1}: is the lease clause ${index + 1} assignable?`,
+    text,
     askedBy: SENDERS[index % SENDERS.length],
     received: '2026-11-01',
     workstream: WORKSTREAMS[index % WORKSTREAMS.length],
@@ -25,13 +32,13 @@ async function deal() {
     status: STATUSES[index % STATUSES.length],
   }));
   const imported = await made.store.dispatch(ImportQuestions, { dealId, rows });
-  expect(imported.ok, JSON.stringify(imported)).toBe(true);
+  expectOk(imported);
   return { made, dealId };
 }
 
 async function list(made: ReturnType<typeof make>, dealId: string, filter: object = {}, page = 1) {
   const result = await ListQuestions.run(made.store, ListQuestions.input.parse({ deal: dealId, page, ...filter }));
-  if (!result.ok) throw new Error(result.error.message);
+  if (!result.ok) throw chained(result.error.message, result.error);
   return result.value;
 }
 
@@ -79,9 +86,9 @@ describe('ListQuestions filters', () => {
   it('filters by phrases from a word start in the question, response, asker or number', async () => {
     const { made, dealId } = await deal();
     const withResponse = QUESTIONS - Math.ceil(QUESTIONS / STATUSES.length);
-    expect((await list(made, dealId, { text: 'consent' })).total).toBe(withResponse);
-    expect((await list(made, dealId, { text: 'assign' })).total).toBe(QUESTIONS);
-    expect((await list(made, dealId, { text: 'ssignable' })).total).toBe(0);
+    expect((await list(made, dealId, { text: 'with consent' })).total).toBe(withResponse);
+    expect((await list(made, dealId, { text: 'conf' })).total).toBe(QUESTIONS);
+    expect((await list(made, dealId, { text: 'onfirm:' })).total).toBe(0);
   });
 
   it('marks two questions of one number and lists the rows by number', async () => {
@@ -126,14 +133,29 @@ describe('ListQuestions filters', () => {
       changed: ['response', 'priority'], was: { response: 'Awaiting counsel', priority: 'Low' },
     });
     expect((await marks(second.id))?.was).toEqual({});
-    state.prefs.qaSeen[first.id] = 'op_update';
-    expect([(await marks(first.id))?.changed, (await marks(first.id))?.was]).toEqual([[], {}]);
+    expect(markQaLogSeen(made.store, first.id)).toMatchObject({ ok: true });
+    const seen = await marks(first.id);
+    expect([seen?.changed, seen?.was]).toEqual([[], {}]);
+  });
+
+  it('refreshes question marks when the deal record changes without changing local seen marks', async () => {
+    const { made, dealId } = await deal();
+    const state = made.store.get();
+    const [first] = dealQuestions(state, dealId);
+    const marks = async () => (await list(made, dealId)).items.find((row) => row.id === first.id)?.marks;
+    expect((await marks())?.was).toEqual({});
+
+    const changed = { [first.id]: { response: 'Awaiting agreement' } };
+    const log = { last: { at: '2026-11-03', version: 'op_later', changed } } as never;
+    state.deals[dealId] = { ...state.deals[dealId], qaLogs: [log] };
+
+    expect(await marks()).toMatchObject({ changed: ['response'], was: { response: 'Awaiting agreement' } });
   });
 
   it('returns the workstream choices and how many listed questions each sender asked', async () => {
     const { made, dealId } = await deal();
     const result = await ListQuestions.run(made.store, ListQuestions.input.parse({ deal: dealId, from: 'COUNSEL' }));
-    expect(result.ok).toBe(true);
+    expectOk(result);
     if (!result.ok) return;
     const asked = dealQuestions(made.store.get(), dealId).filter((question) => question.askedBy === 'Counsel');
     expect(result.value.askers).toEqual([{ name: 'Counsel', count: asked.length }]);

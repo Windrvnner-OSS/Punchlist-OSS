@@ -1,8 +1,10 @@
 // @vitest-environment node
+import { chained } from '../../src/domain/errors';
 import { ask } from './conversationFixtures';
 import { expect, it, vi } from 'vitest';
 import { gate } from '../fixtures/gate';
-import { convKey, submitConversation } from '../../src/app/conversations';
+import { queueConversation } from '../../src/app/conversationIntake';
+import { convKey } from '../../src/app/conversations';
 import type { Message } from '../../src/app/state';
 import { fail, ok } from '../../src/domain/result';
 import { type ConversationStore } from '../../src/ports';
@@ -23,7 +25,7 @@ it('refuses a chat submission if sign-in is lost while validating its attachment
     },
   });
   try {
-    const sending = submitConversation(store, { scope, text: instructions[10], attachments: sources });
+    const sending = queueConversation(store, { scope, text: instructions[10], attachments: sources }, false);
     await checking;
     vi.spyOn(store, 'readOnly').mockReturnValue('Sign in to send a question');
     release();
@@ -59,7 +61,7 @@ it('keeps a previously refused answer when the next question is accepted', async
       await held;
       return ok({ text: 'The next reply.', sources });
     });
-    expect(await submitConversation(store, { scope, text: instructions[11] })).toMatchObject({ ok: true });
+    expect(await queueConversation(store, { scope, text: instructions[11] }, false)).toMatchObject({ ok: true });
     expect(kept()[key][1]).toEqual(firstAnswer);
   } finally {
     release();
@@ -82,12 +84,12 @@ it('keeps an accepted question retryable when sign-in is lost during its local s
   };
   const { store, scope, asked } = await start({}, conversations);
   try {
-    const sending = submitConversation(store, { scope, text: instructions[28] });
+    const sending = queueConversation(store, { scope, text: instructions[28] }, false);
     await saving;
     vi.spyOn(store, 'readOnly').mockReturnValue('Sign in to send a question');
     release();
     const result = await sending;
-    expect(result).toMatchObject({ ok: true, value: { key: convKey(scope) } });
+    expect(result).toMatchObject({ ok: true, value: { receipt: { key: convKey(scope) } } });
     expect(store.get().threads[convKey(scope)]).toMatchObject([
       { role: 'me', state: 'done', text: instructions[28] },
       { role: 'ai', state: 'failed', text: '' },
@@ -104,7 +106,7 @@ async function replaceSignedInPerson(
 ) {
   const session = store.services.session;
   const original = await session.load();
-  if (!original.ok) throw new Error(original.error.message);
+  if (!original.ok) throw chained(original.error.message, original.error);
   vi.spyOn(session, 'load').mockResolvedValue(ok({
     ...original.value, user: { ...original.value.user, name },
   }));
@@ -127,9 +129,9 @@ it('refuses a queued question submitted under the previous signed-in identity', 
     save,
   });
   try {
-    const first = submitConversation(store, { scope, text: instructions[28] });
+    const first = queueConversation(store, { scope, text: instructions[28] }, false);
     await saving.promise;
-    const second = submitConversation(store, { scope, text: instructions[29] });
+    const second = queueConversation(store, { scope, text: instructions[29] }, false);
     originalAccount = false;
     await replaceSignedInPerson(store);
     held.resolve();
@@ -154,9 +156,9 @@ it('continues saved and queued questions after the signed-in name changes spelli
   }).mockResolvedValue(ok(undefined));
   const { store, scope } = await start({}, { load: async () => ok({}), save });
   try {
-    const first = submitConversation(store, { scope, text: instructions[28] });
+    const first = queueConversation(store, { scope, text: instructions[28] }, false);
     await saving.promise;
-    const second = submitConversation(store, { scope, text: instructions[29] });
+    const second = queueConversation(store, { scope, text: instructions[29] }, false);
     await replaceSignedInPerson(store, ' JDÓE ');
     held.resolve();
     expect(await first).toMatchObject({ ok: true });

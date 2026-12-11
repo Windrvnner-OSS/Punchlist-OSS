@@ -1,15 +1,3 @@
-import { isDocumentAccessFailure, readDocumentAccess, readDocumentAccessAsync } from './documentAccess';
-import { documentPresence } from './documentPresence';
-import { documentVerifiedReads, paged, PDF, pdfName } from './documentVerifiedReads';
-import type { IndexProgress } from '../ports/indexProgress';
-import { documentState } from './documentState';
-import { allSighted, hasLocalSighting, recordDepartures } from './presence';
-import { deferChangingFile, deferredFiles } from './settleFiles';
-import { stableHash } from './stableHash';
-import { statKey, type FileStat } from './statKey';
-import { housekeeping, listingPrint, walk, type Listed, type ListingFailure } from './roomListing';
-import { sha256 } from '../domain/sha256';
-import { readIndexedBytes, stageVerifiedBytes } from './verifiedDocumentBytes';
 /**
  * The document service on real folders.
  *
@@ -28,22 +16,33 @@ import { readIndexedBytes, stageVerifiedBytes } from './verifiedDocumentBytes';
  *                 folders.json                                where a deal's folders are on this PC, when not where the deal says
  *                 folder-rules.json                           what folders located here taught: this start of a path is that one on this PC
  */
+import { isDocumentAccessFailure, readDocumentAccess, readDocumentAccessAsync } from './documentAccess';
+import { housekeeping, listingPrint, walk, type Listed, type ListingFailure } from './roomListing';
+import { documentPresence } from './documentPresence';
+import { documentVerifiedReads, paged, PDF, pdfName } from './documentVerifiedReads';
+import type { IndexProgress } from '../ports/indexProgress';
+import { documentState } from './documentState';
+import { allSighted, hasLocalSighting, recordDepartures } from './presence';
+import { deferChangingFile, deferredFiles } from './settleFiles';
+import { stableHash } from './stableHash';
+import { statKey, type FileStat } from './statKey';
+import { sha256 } from '../domain/sha256';
+import { readIndexedBytes, stageVerifiedBytes } from './verifiedDocumentBytes';
 import { withoutSignInRequest } from './signInToken';
 import { docIdFor } from '../domain/documentId';
 import { pageOf } from '../domain/cite';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { control } from '../control';
 import { fingerprintStore } from './fingerprintFile';
-import { errorText, errorChainText, failedAs, failedWith, ok, fail, invalid, type Result } from '../domain/result';
+import { errorText, failedAs, failedWith, ok, fail, invalid, type Result } from '../domain/result';
 import type {
   DocumentService, DocumentRef, PageView, IndexTiming, DocListing,
 } from '../ports';
 import type { Folder as DealFolder } from '../domain/model';
 import type { Folder } from './logRepository';
-import { BUSY_WAITS, REST_MS } from './nodeFolder';
+import { makeHashWaiting } from './busyHash';
 import { sleep } from './sleep';
 import type { SendOutcome, StoreKeeper, WantedDoc } from './storeKeeper';
 import { pdfLook, pdfPages, shortExt, type Converter, type ConvertInfo, type ChangeList } from './convert';
@@ -51,7 +50,7 @@ import { pageTextReader } from './pageText';
 import { openSheet, selectSheetRectangle } from './sheetRead';
 import { documentFileView, retainDocumentPdf } from './documentFile';
 import {
-  CSV_SHEET, sheetPart, windowsPath, type Sheet,
+  CSV_SHEET, sheetPart, type Sheet,
 } from '../domain/sheets';
 import { nextTurn as tick, pacedCsvGrid } from './csvPacing';
 import { topWords } from './words';
@@ -69,17 +68,20 @@ import { searchMemo } from './searchMemo';
 import { familyDraftRefs, familyListing } from './familyClues';
 import { timesOf, unreadableMark } from './placeTimes';
 import { contentCounts, documentJournal, isGone, placeKey } from './documentJournal';
-import { makePrivateFolder, makeStagingFolder } from './temporaryFile.mjs';
-import { attachmentNeedsWords, wordsIndexed } from './documentWordCoverage';
+import { makePrivateFolder } from './temporaryFile.mjs';
+import { attachmentNeedsRead, wordsIndexed } from './documentWordCoverage';
 import { roomCache, roomPath, shownFolder, ATTACHED } from './roomPath';
+import { collectUnreadFolders } from './unreadFolders';
 import { insideRoot, physicalFolderRoot } from './insideRoot';
 import {
   checkFolderPaths, closedFolderReader, folderExistsForRead, folderPlacement, isDir, NO_ENTRY,
 } from './folderPlacement';
+import { documentWorkFiles, previewPdf } from './documentWorkFiles';
+import { attachmentFiles } from './attachmentFiles';
 import { bringFile, type RoomCopyPort, type Tally } from './roomFileCopy';
 import { sameRoomAs, type RoomMatch } from './sameRoom';
 import { evenSample } from './evenSample';
-import { fileProperties, supportsFileProperties, type FileProperties } from './fileProperties';
+import { fileProperties, needsFileProperties, type FileProperties } from './fileProperties';
 import { noted, notedUnless } from '../ports/errorNotes';
 import { whenSettled } from '../domain/errors';
 
@@ -218,18 +220,6 @@ export interface DocumentsOptions {
 /** a day in milliseconds: a PC says it read a folder at most once a day when nothing is new */
 const DAY = 24 * 60 * 60 * 1000;
 const size = (bytes: number) => (!bytes ? '0 KB' : bytes >= 1e9 ? (bytes / 1e9).toFixed(1) + ' GB' : bytes >= 1e6 ? (bytes / 1e6).toFixed(1) + ' MB' : Math.max(1, Math.round(bytes / 1e3)) + ' KB');
-async function previewPdf(name: string, bytes: Uint8Array, convert?: Converter): Promise<Uint8Array> {
-  if (!convert) throw new Error('No document converter is available');
-  const work = makeStagingFolder(os.tmpdir());
-  try {
-    const source = path.join(work, `source${shortExt(name)}`);
-    fs.writeFileSync(source, bytes);
-    const pdf = await convert(source, work, 'preview.pdf', undefined, name);
-    return fs.readFileSync(pdf);
-  } finally {
-    fs.rmSync(work, { recursive: true, force: true });
-  }
-}
 /** each folder's names, kept for one pass over many places: a file where a folder was, a folder this person may not open, or one that could not be listed */
 type Lists = Map<string, string[] | 'file' | 'shut' | null>;
 /** errors that are one file's own trouble (it is locked, or may not be opened), not the data room's: as indexing takes them */
@@ -262,7 +252,7 @@ async function listChanges(
   try {
     const changes = await read.serially(() => read.list(read.file));
     kept.set(docId, changes);
-    if (kept.size > 50) kept.delete(kept.keys().next().value as string);
+    if (kept.size > control.limits.trackedChangesKept) kept.delete(kept.keys().next().value as string);
     return ok(changes);
   } catch (error) {
     return failedWith(`The changes in ${name} could not be read`, error);
@@ -293,21 +283,22 @@ async function pdfFor(name: string, differs: boolean, make: () => Promise<string
   }
 }
 
-/** Sweep indexing files and retained source PDFs left by the previous session. */
-function prepareDocumentWork(workPath: DocumentsOptions['workPath']) {
-  if (!workPath) return { inbox: null, sourcePdfs: null };
-  const inbox = path.join(workPath, 'in');
-  const sourcePdfs = path.join(workPath, 'source-pdfs');
-  for (const directory of [inbox, sourcePdfs]) {
-    fs.rmSync(directory, { recursive: true, force: true });
+function indexingConcurrency(options: DocumentsOptions): number {
+  let asked = options.atOnce;
+  if (asked === undefined) {
+    try {
+      const saved = JSON.parse(options.local.read('settings.json') ?? '{}').indexAtOnce;
+      if (typeof saved === 'number') asked = saved;
+    } catch (error) {
+      noted(error, 'reading the indexing setting');
+    }
   }
-  return { inbox, sourcePdfs };
+  return Math.max(1, Math.min(16, Math.floor(asked ?? 3)));
 }
 
 export function nodeDocuments(o: DocumentsOptions) {
   const clock = o.clock ?? (() => new Date().toISOString());
   const attachments = path.join(o.sharedPath, 'attachments');
-
   /**
    * A folder that opens and holds nothing but files the system keeps for itself: emptied, or a network drive not connected,
    * which cannot be told apart. As `spot` takes a deal folder, only its own names count. Read only up to the first
@@ -342,7 +333,6 @@ export function nodeDocuments(o: DocumentsOptions) {
     local: o.local, folders: (dealId) => o.folders(dealId), home: o.home, here, same,
   });
   const { localOf } = placements;
-
   const changeLists = new Map<string, ChangeList>();             // a document's id is its contents, so its changes never change
 
   // ---- conversion: made when needed, removed when done with
@@ -354,18 +344,14 @@ export function nodeDocuments(o: DocumentsOptions) {
     converting = whenSettled(p);
     return p;
   };
-  const { inbox, sourcePdfs } = prepareDocumentWork(o.workPath);
-  let asked = o.atOnce;
-  if (asked === undefined) {
-    try {
-      const n = JSON.parse(o.local.read('settings.json') ?? '{}').indexAtOnce;
-      if (typeof n === 'number') asked = n;
-    } catch (error) {
-      noted(error, 'reading the indexing setting');
-      // not set
-    }
-  }
-  const atOnce = Math.max(1, Math.min(16, Math.floor(asked ?? 3)));
+  // Sweep indexing files and retained source PDFs left by the previous session.
+  const inbox = o.workPath ? path.join(o.workPath, 'in') : null;
+  const sourcePdfs = o.workPath ? path.join(o.workPath, 'source-pdfs') : null;
+  const workFiles = documentWorkFiles(o.sharedPath);
+  const attachmentStage = attachmentFiles(o.installId);
+  workFiles.clearDirectory(inbox);
+  workFiles.clearDirectory(sourcePdfs);
+  const atOnce = indexingConcurrency(o);
   const { checkConverter, verifiedBytes, withVerifiedFile, wantedAt } = documentVerifiedReads({
     converter: o.convert, pdfOf, discard: (docId) => discard(docId), noteSend,
     forget: (at) => {
@@ -512,7 +498,6 @@ export function nodeDocuments(o: DocumentsOptions) {
       return null;
     }
   }
-
   // ---- the shared records
   const { read: both, append: say, goneFromEveryScope } = documentJournal({ ...o, clock });
   /** whether a folder is one of these or inside one of them */
@@ -572,7 +557,8 @@ export function nodeDocuments(o: DocumentsOptions) {
     return { ...applied, byId };
   }
   const { keptPlaceOf, onDeal, placesOnDeal, confirmPresent, wanted, sightedForModel } = documentPresence({
-    both, records, matchingSharedCopy, locate, wantedAt, installId: o.installId, foldersNow: o.foldersNow,
+    both, records, goneRecords, matchingSharedCopy, locate, wantedAt, shut,
+    installId: o.installId, foldersNow: o.foldersNow,
   });
   const unpaged = (doc: DocRecord) => !!doc.readError && paged(doc.name) && !doc.words && doc.pages === undefined;
   const listOnDeal = (dealId: string, includeGone?: string): DocListing[] => {
@@ -599,15 +585,21 @@ export function nodeDocuments(o: DocumentsOptions) {
     return (place: DocPlace) => closed(localOf(dealId, place.folder), place.rel);
   }
 
-  /** Find the closed folder when every data-room place of a document is behind one. */
-  function shut(dealId: string, docIds: string[]): Map<string, string> {
+  /**
+   * Find the closed folder when every data-room place of a document is behind one.
+   * List each folder once without looking at or reading the files.
+   */
+  function shut(
+    dealId: string, docIds: string[], kept: (place: DocPlace) => boolean = () => true,
+  ): Map<string, string> {
     const docs = all(dealId);
     const out = new Map<string, string>();
     const closedOn = closedPlaceOnPc(dealId);
     for (const id of docIds) {
       const doc = docs.get(id);
       if (!doc) continue;
-      const closed = [doc, ...(doc.copies ?? [])].filter(({ folder }) => folder !== ATTACHED).map(closedOn);
+      const places = [doc, ...(doc.copies ?? [])].filter((place) => place.folder !== ATTACHED && kept(place));
+      const closed = places.map(closedOn);
       if (closed.length && closed.every((folder) => folder !== null)) out.set(id, closed[0] as string);
     }
     return out;
@@ -683,24 +675,12 @@ export function nodeDocuments(o: DocumentsOptions) {
     const failed: { code?: string } = {}; const h = hashOf(at, st, failed);
     return h === null ? why(failed) : h === hash ? 'there' : 'left';
   }
-  /** files that stayed locked for a whole wait, and until when they are not waited for again */
-  const resting = new Map<string, number>();
-  /** a file's fingerprint; a file that is locked or may not be opened (a save, a sync or a virus scan holding it) is waited for a moment first */
-  async function hashWaiting(abs: string): Promise<string | null> {
-    const failed: { code?: string } = {}; let h = hashOf(abs, undefined, failed);
-    if (h !== null || !ONE_FILE.includes(failed.code ?? '') || Date.now() < (resting.get(abs) ?? 0)) return h;
-    for (const ms of BUSY_WAITS) {
-      await sleep(ms); failed.code = undefined; h = hashOf(abs, undefined, failed);
-      if (h !== null) { resting.delete(abs); return h; }
-      if (!ONE_FILE.includes(failed.code ?? '')) return null;
-    }
-    resting.set(abs, Date.now() + REST_MS); return null;
-  }
+  const hashWaiting = makeHashWaiting(hashOf, ONE_FILE, (ms) => sleep(ms), control.timings);
   async function recordMove(dealId: string, d: DocRecord, folder: string, file: Listed, updateRecord: boolean) {
     if (!updateRecord) return;
     try {
       const name = path.basename(file.abs);
-      const properties = d.properties ?? await fileProperties(name, () => fs.readFileSync(file.abs));
+      const properties = d.properties ?? await fileProperties(name, () => verifiedBytes(d, file.abs));
       say(dealId, {
         docId: d.docId, hash: d.hash, size: d.size, name, folder, rel: file.rel,
         ...timesOf(file), ...fileReadingFields({ ...d, words: undefined, properties }),
@@ -714,8 +694,14 @@ export function nodeDocuments(o: DocumentsOptions) {
     } catch (error) { noted(error, 'saying a document left'); /* said at the next indexing */ }
   }
   /** A genuinely missing root is still handled by the away check. Other listing faults are not absence. */
-  function listForMovedSource(root: string): Promise<Listed[]> {
-    return folderExistsForRead(root) ? walk(root) : Promise.resolve([]);
+  async function listForMovedSource(root: string): Promise<Listed[]> {
+    if (!folderExistsForRead(root)) return [];
+    const failed: ListingFailure[] = [];
+    const files = await walk(root, failed);
+    const shut = shutIn(root, failed);
+    const unexpected = failed.find((failure) => !shut.includes(failure));
+    if (unexpected) throw unexpected.error;
+    return files;
   }
 
   async function locate(
@@ -839,7 +825,7 @@ export function nodeDocuments(o: DocumentsOptions) {
     read.comments = read.comments || info.comments;
   }
   async function setSheetWords(at: string, dealId: string, docId: string, read: FileRead, index: WordSink | undefined) {
-    const found = await indexedSheetText(at, dealId, docId, () => sheetsOf(at), index, o.meaning);
+    const found = await indexedSheetText(at, dealId, docId, sheetsOf, index, o.meaning, o.convert);
     read.words = found.words;
     read.embedSheet = found.embed;
     if (found.comments) read.comments = found.comments;
@@ -959,14 +945,18 @@ export function nodeDocuments(o: DocumentsOptions) {
       || !seenHereAt(dealId, docId, folder, rel);
     const oldTimes = both(dealId).sight.get(docId)?.places.get(key)?.times?.[o.installId];
     const timeChanged = times.created !== oldTimes?.created || times.modified !== oldTimes?.modified;
-    const needsProperties = had?.properties === undefined && supportsFileProperties(name);
+    const savedProperties = had?.properties;
+    const needsProperties = needsFileProperties(savedProperties, name);
     if (changed || timeChanged || needsProperties) {
       if (changed) folders.told.add(folder);
-      const properties = needsProperties ? await fileProperties(name, () => fs.readFileSync(src)) : had?.properties;
+      const properties = needsProperties ? await fileProperties(name, () => verifiedBytes(line, src)) : savedProperties;
       if (needsProperties && properties === undefined) folders.unreadAt.add(key);
-      say(dealId, {
-        ...line, ...fileReadingFields({ ...read, properties }), readError: read.readError ?? null, ...times,
-      });
+      // A retry that found nothing new does not add another copy of the same observation (#1800).
+      if (changed || timeChanged || properties !== undefined) {
+        say(dealId, {
+          ...line, ...fileReadingFields({ ...read, properties }), readError: read.readError ?? null, ...times,
+        });
+      }
     }
     await read.embedSheet?.();
   }
@@ -1048,11 +1038,23 @@ export function nodeDocuments(o: DocumentsOptions) {
     }
     return r;
   }
+  /** #1800: Retry a missing property read from a verified copy, independently of text and meaning. */
+  async function retryAttachedProperties(dealId: string, doc: DocRecord, places: DocPlace[]): Promise<void> {
+    const eligible = places.filter(({ name }) => needsFileProperties(doc.properties, name));
+    const source = findMatchingAttachment(eligible, (place, failed) => matchingPlace(dealId, place, doc.hash, failed));
+    if (!source) return;
+    const { place, at } = source;
+    const properties = await fileProperties(place.name, () => verifiedBytes(doc, at));
+    if (properties === undefined) return;
+    const { name, rel } = place;
+    say(dealId, { docId: doc.docId, hash: doc.hash, name, folder: ATTACHED, rel, size: doc.size, properties });
+  }
+
   /**
    * The files attached in the app that have no words yet, or that this PC's index does not hold (after the index's
-   * version changed, #1147). They are in no folder the run reads, so each is read once here, where it is kept, and its
-   * record said again if it changed. One whose text could not be read is named in `names` and counted in the result:
-   * each run reads it again, and while any is unread no folder of the run keeps its listing (#427).
+   * version changed, #1147), are in no folder the run reads. Read them here and write their record again if it changed.
+   * Retry missing meaning and metadata independently. A text read failure is named in `names` and counted in the
+   * result. Each run retries it, and while any is unread no folder of the run keeps its listing (#427).
    */
   async function readAttached(
     dealId: string,
@@ -1071,6 +1073,7 @@ export function nodeDocuments(o: DocumentsOptions) {
       const missingMeaning = await meaning.needs(dealId, d.docId);
       const unindexed = !!o.index && !o.index.has(dealId, d.docId);
       const unreadSource = { value: false };
+      await retryAttachedProperties(dealId, d, attached);
       // #1823: Retry from any synced copy with the recorded bytes. A listed copy can still be locked.
       const source = missingMeaning || unindexed
         ? findMatchingAttachment(attached, (place, failed) => matchingPlace(dealId, place, d.hash, failed), unreadSource)
@@ -1223,7 +1226,7 @@ export function nodeDocuments(o: DocumentsOptions) {
     const tally: Tally = { reading: 0, readFrom: 0, readMs: 0, bytes: 0, brought: 0 };
     const meaningReads: MeaningReads = new Map();
     let listingChanged = false;
-    const dir = inbox ? path.join(inbox, dealId) : null; if (dir) fs.rmSync(dir, { recursive: true, force: true });
+    const dir = workFiles.clearDirectory(inbox && path.join(inbox, dealId));
     const bring = (i: number) => bringFile(roomCopy, dealId, list[i], dir && path.join(dir, String(i)), tally);
     const coming: ReturnType<typeof bring>[] = [];
     const unreadAt = new Set(deferredPlaces.map(({ folder, f }) => placeKey(folder.path, f.rel)));
@@ -1273,25 +1276,16 @@ export function nodeDocuments(o: DocumentsOptions) {
               if (!stuck && !textUnread && words?.length === 0 && bytesRead > 0) skipped.wordless.push(f.rel);
             }
           }
-        } finally { if (local) fs.rmSync(path.dirname(local), { recursive: true, force: true }); }
+        } finally {
+          workFiles.removeFile(local);
+        }
         folder.indexed++; saveHashes(); (stoppedAt[dealId] ??= {})[folder.path] = { ...folder }; if (read || Date.now() - savedAt >= 250) { saveStopped(); savedAt = Date.now(); } await tick();
       }
     } finally {
       saveStopped();                                                         // however the run ends, where it got to is on disk
       await Promise.allSettled(coming);                                      // anything still on its way arrives before it is cleared
-      if (dir) fs.rmSync(dir, { recursive: true, force: true });
-      if (inbox) {
-        try {
-          fs.rmdirSync(inbox);
-        } catch (error) {
-          notedUnless(
-            error,
-            'removing the inbox folder',
-            'ENOENT',
-            'ENOTEMPTY',
-          ); /* another deal is being indexed, or it was never made */
-        }
-      }
+      workFiles.clearDirectory(dir);
+      workFiles.removeInbox(inbox);
     }
     saveHashes(true);
     for (const { folder, files, shut } of found) {
@@ -1406,22 +1400,23 @@ export function nodeDocuments(o: DocumentsOptions) {
   });
 
   /**
-   * Has anything changed in the folders this PC has indexed for a deal since a run last read them? Each folder is
-   * listed (names, sizes and dates; nothing is opened) and the listing compared with the last run's. A folder that changed,
-   * or whose last run did not finish, is indexed again, and the run decides what is new, changed or gone, as it always does.
-   * An absent or empty folder is not taken as emptied. An unexpected listing failure leaves the check unfinished.
-   * 'unknown' for a deal this PC was never asked to index (indexing it is a person's to start); 'running' when a run is under way.
+   * Has anything changed in the folders this PC has indexed for a deal? Compare names, sizes and dates with the last
+   * run without opening files. Index changed or unfinished folders again to find what is new, changed or gone.
+   * A folder that cannot be listed whole or reads as empty is not reachable now. Do not start or report it.
+   * Return 'running' if a run is under way, or 'unknown' if no index history or pending attachment read is known.
+   * A person starts the first room index. Attachment reads can retry without a room listing.
    */
   async function lookAgain(dealId: string, quietUntil?: number): Promise<Result<'same' | 'running' | 'unknown'>> {
     const kept = stoppedAt[dealId] ?? {};
-    if (!o.meaning && !o.index && !Object.keys(kept).length) return ok('unknown');
     if (busy(dealId)) return ok('running');
+    const attachedUnread = attachmentNeedsRead(o.index, dealId, attachments, () => records(dealId).values(),
+      (place, hash) => matchingPlace(dealId, place, hash) !== null);
+    if (!o.meaning && !o.index && !Object.keys(kept).length && !attachedUnread) return ok('unknown');
     const on = new Set(await readDocumentAccessAsync('Listing the deal folders', () => o.folders(dealId)));
     const check = await meaning.recheck(dealId, on, !!Object.keys(kept).length);
     const again: DealFolder[] = [];
     const listings = new Map<string, RoomListing>();
-    const attachedNeedsRead = check.missing.has(ATTACHED)
-      || attachmentNeedsWords(o.index, dealId, attachments, () => records(dealId).values());
+    const attachedNeedsRead = check.missing.has(ATTACHED) || attachedUnread;
     if (!check.known && !attachedNeedsRead) return ok('unknown');
     for (const [p, f] of Object.entries(kept)) {
       if (!on.has(p)) continue;                                            // taken off the deal: never read again
@@ -1509,7 +1504,7 @@ export function nodeDocuments(o: DocumentsOptions) {
   ): Promise<Result<void>> {
     const { docId, name, rel } = doc;
     const at = path.join(attachments, rel);
-    const { staged, remove } = await stageVerifiedBytes(path.dirname(at), at, bytes, o.installId);
+    const { staged, place, remove } = await attachmentStage.stage(at, bytes);
     const writes: Parameters<WordSink['add']>[] = [];
     const index: WordSink | undefined = o.index && { add: (...args) => { writes.push(args); } };
     try {
@@ -1528,13 +1523,10 @@ export function nodeDocuments(o: DocumentsOptions) {
       const record = { ...doc, ...fileReadingFields({ ...read, properties }) };
       const loaded = await loadAttachment([wantedAt(dealId, record, () => staged)], name);
       if (!loaded.ok) return loaded;
-      fs.renameSync(staged, at);
-      try {
-        say(dealId, record);
-      } catch (error) {
-        fs.rmSync(at, { force: true });
-        throw error;
-      }
+      const placed = place();
+      if (!placed.ok) return placed;
+      // A journal refusal can be retried against these exact bytes.
+      say(dealId, record);
       keepAttachmentWords(writes);
       await meaning.ingest(dealId, docId, units);
       await read.embedSheet?.(at);
@@ -1614,7 +1606,7 @@ export function nodeDocuments(o: DocumentsOptions) {
       job.run = withoutSignInRequest(() => run(dealId, job)).catch(async (error) => {
         if (!job.done) await meaning.end();
         if (jobs.get(dealId) === job) jobs.delete(dealId);
-        if (error instanceof Broken) brokeWhy.set(dealId, errorChainText(error));
+        if (error instanceof Broken) brokeWhy.set(dealId, errorText(error));
         else noted(error, 'indexing the deal folders');
       });
     };
@@ -1814,8 +1806,9 @@ export function nodeDocuments(o: DocumentsOptions) {
   }
 
   return Object.assign(service, {
-    /** every document known in a deal */
+    all, onDeal,
     records: (dealId: string) => [...records(dealId).values()].filter(onDeal(dealId)),
+    rejectedJournalLines: (dealId: string) => both(dealId).rejectedLines,
     /** the name the deal's attached folder is shown by, as `list` gives it (#1678) */
     attachedRoom: roomOf,
     goneRecords,
@@ -1865,33 +1858,12 @@ export function nodeDocuments(o: DocumentsOptions) {
       });
     },
     shut,
-    /**
-     * The folders inside the deal's folders that a PC could not open when it last read the deal folder, that no PC in
-     * use took in at its latest reading (`opened`), and in which no document of the deal has been found: what is in them has
-     * never been read, so no check of the deal is complete. A PC not heard from about the folder for
-     * timings.folderIdle neither speaks for it nor counts it as closed. A PC whose reading is older than the folder, or whose copy does not hold
-     * it, did not take it in.
-     * Each is a path from its deal folder, with the deal folder's name first when the deal has more than one.
-     * Read from what the PCs said alone: nothing is listed.
-     */
-    unread: (dealId: string): string[] => {
-      const now = o.foldersNow?.(dealId);
-      const on = now ? new Set(now.map(windowsPath)) : null;
-      const places = [...records(dealId).values()].flatMap((d) => [d, ...(d.copies ?? [])]); const out = new Set<string>();
-      const { shuts, reads } = both(dealId);
-      // a folder taken off the deal is left out
-      const deals = [...shuts.keys()].filter((f) => !on || on.has(windowsPath(f)));
+    unread: (dealId: string) => {
+      const folders = o.foldersNow?.(dealId);
+      const docs = records(dealId);
+      const journal = both(dealId);
       const cutoff = new Date(Date.parse(clock()) - control.timings.folderIdle).toISOString();
-      for (const folder of deals) {
-        // only PCs in use count: one no longer used never looks again, so it could never take back a folder that was since renamed or removed
-        const inUse = [...shuts.get(folder)!.entries()].filter(([pc]) => (reads.get(folder)?.get(pc) ?? '') >= cutoff).map(([, x]) => x);
-        for (const rel of new Set(inUse.flatMap((x) => x.shut))) {
-          if (inUse.some((x) => x.opened.includes(rel))) continue;               // a PC took it in, and recorded what is in it
-          if (places.some((p) => p.folder === folder && p.rel.startsWith(`${rel}/`))) continue;
-          out.add(deals.length > 1 ? `${path.basename(folder.replace(/[\\/]+$/, ''))}/${rel}` : rel);
-        }
-      }
-      return [...out].sort();
+      return collectUnreadFolders(journal, docs.values(), folders, cutoff);
     },
     drainIndexing,
     /** resolves when the deal's indexing job, if there is one, has finished */

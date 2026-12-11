@@ -1,3 +1,5 @@
+import { expectOk } from '../expectOk';
+import { chained } from '../../src/domain/errors';
 import { describe, it, expect } from 'vitest';
 import { Store } from '../../src/app/store';
 import { memRepo, disk } from '../adapters/memRepo';
@@ -75,7 +77,7 @@ describe('export and import through the ports', () => {
     expect(JSON.stringify(store.get().questions)).toBe(before);                 // exporting changes nothing
 
     const back = await readImportFile(store, fileOf('log.csv', saved[0].bytes));
-    expect(back.ok).toBe(true); if (!back.ok) return;
+    expectOk(back);
     const p = prepareImport(back.value.rows, back.value.mapping);
     expect(p.rows).toEqual([{
       n: 1, text: 'What is the DSCR covenant?\nAnd the lock-up?', askedBy: 'Lender A', received: '2026-11-01',
@@ -84,7 +86,7 @@ describe('export and import through the ports', () => {
       cells: { number: '1', priority: 'High', status: 'Answered', received: '2026-11-01' },
     }]);
     const again = await store.dispatch(ImportQuestions, { dealId, rows: p.rows });
-    expect(again.ok).toBe(true);
+    expectOk(again);
     expect(JSON.stringify(store.get().questions)).toBe(before);                 // a round trip is a no-op
   });
 
@@ -100,7 +102,7 @@ describe('export and import through the ports', () => {
     for (let i = 0; i < 100 && store.get().questions[q1.id].draft?.status !== 'found'; i++) {
       await new Promise((r) => setTimeout(r, 10));
     }
-    expect((await store.dispatch(AcceptDraft, { dealId, questionId: q1.id })).ok).toBe(true);
+    expectOk(await store.dispatch(AcceptDraft, { dealId, questionId: q1.id }));
     await store.dispatch(SetResponse, { dealId, questionId: q1.id, response: 'The lock-up is 1.10x.\n' });
     const before = store.get().questions[q1.id];
     expect(before.provenance).toMatchObject({
@@ -108,10 +110,10 @@ describe('export and import through the ports', () => {
     });
     await exportQuestions(store, dealId, { to: '/log.csv', from: before.askedBy });
     const back = await readImportFile(store, fileOf('log.csv', saved[0].bytes));
-    if (!back.ok) throw new Error(back.error.message);
+    if (!back.ok) throw chained(back.error.message, back.error);
     const p = prepareImport(back.value.rows, back.value.mapping, undefined, { headings: back.value.columns });
     expect(previewImport(store, dealId, p.rows)).toEqual(NOTHING_TO_CHANGE);
-    expect((await store.dispatch(ImportQuestions, { dealId, rows: p.rows })).ok).toBe(true);
+    expectOk(await store.dispatch(ImportQuestions, { dealId, rows: p.rows }));
     expect(store.get().questions[q1.id]).toEqual(before);
   });
 
@@ -154,7 +156,8 @@ describe('export and import through the ports', () => {
     await store.dispatch(SetResponse, { dealId, questionId: q1.id, response: '  Yes, as written.\n' });
     const before = JSON.stringify(store.get().questions);
     await exportQuestions(store, dealId, { to: '/log.csv', from: 'Lender A ' });
-    const back = await readImportFile(store, fileOf('log.csv', saved[0].bytes)); if (!back.ok) throw new Error(back.error.message);
+    const back = await readImportFile(store, fileOf('log.csv', saved[0].bytes));
+    if (!back.ok) throw chained(back.error.message, back.error);
     const p = prepareImport(back.value.rows, back.value.mapping);
     expect(p.rows[0]).toMatchObject({
       askedBy: 'Lender A ', respondedBy: ' Sponsor', workstream: 'Legal', response: '  Yes, as written.\n',
@@ -231,11 +234,12 @@ describe('export and import through the ports', () => {
     expect((await store.dispatch(EditQuestionField, { dealId, questionId: q1.id, field: 'text', value: 'q'.repeat(TEXT_MAX + 1) }, { quiet: true })).ok).toBe(false);
     // exactly a cell: saved, exported whole, and a merge of that file changes nothing
     const full = Array.from({ length: 900 }, (_, i) => `Clause ${i}: the lender may sweep cash.\r\n`).join('').slice(0, TEXT_MAX);
-    expect((await store.dispatch(SetResponse, { dealId, questionId: q1.id, response: full })).ok).toBe(true);
+    expectOk(await store.dispatch(SetResponse, { dealId, questionId: q1.id, response: full }));
     const filter = { to: '/log.csv', from: q1.askedBy };
     const ex = await exportQuestions(store, dealId, filter);
     expect(ex.ok && ex.value.rows).toBe(1);
-    const back = await readImportFile(store, fileOf('log.csv', saved[0].bytes)); if (!back.ok) throw new Error(back.error.message);
+    const back = await readImportFile(store, fileOf('log.csv', saved[0].bytes));
+    if (!back.ok) throw chained(back.error.message, back.error);
     const p = prepareImport(back.value.rows, back.value.mapping);
     expect(p.rows[0].response.endsWith('[cut: longer than Excel allows in one cell]')).toBe(false);
     // its line breaks are stored as CR LF in the app and come back as LF: that is no change to the response
@@ -263,18 +267,18 @@ describe('files of any size are read (#1060)', () => {
     const bytes = bigLog();
     expect(bytes.length).toBeGreaterThan(20 * 1024 * 1024);
     const back = await readImportFile(store, fileOf('log.csv', bytes));
-    if (!back.ok) throw new Error(back.error.message);
+    if (!back.ok) throw chained(back.error.message, back.error);
     expect(back.value.rows.length).toBe(2500);
-  }, 30_000);
+  });
 
   it('reads a checklist file over 20 MB', async () => {
     const { store } = make();
     const bytes = bigLog();
     expect(bytes.length).toBeGreaterThan(20 * 1024 * 1024);
     const back = await loadChecklistSource(store, fileOf('list.txt', bytes));
-    if (!back.ok) throw new Error(back.error.message);
+    if (!back.ok) throw chained(back.error.message, back.error);
     expect(back.value.lines).toHaveLength(2501);
-  }, 30_000);
+  });
 
   it('a file that cannot be opened says so', async () => {
     const { store } = make();
@@ -353,7 +357,7 @@ it('matches a sender by canonical spelling and keeps each original cell', async 
   await store.loadDeal(dealId);
   const mapping = suggestMapping(['No.', 'Question', 'Submitted by']);
   const rows = prepareImport([['1', 'Confirm leverage', 'Müller'], ['2', 'Confirm pricing', 'MULLER']], mapping).rows;
-  expect((await store.dispatch(ImportQuestions, { dealId, rows })).ok).toBe(true);
+  expectOk(await store.dispatch(ImportQuestions, { dealId, rows }));
   const filter = { to: '/log.csv', from: 'Muller' };
   const result = await exportQuestions(store, dealId, filter);
   expect(result.ok && result.value.rows).toBe(2);

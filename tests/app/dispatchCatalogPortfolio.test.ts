@@ -1,5 +1,7 @@
+import { waitForStep } from '../deadlines';
 import { callHosted } from '../host/hostedCatalogCall';
 // @vitest-environment node
+import { processDeadlines } from '../setup/processDeadlines';
 import { expect, test, vi } from 'vitest';
 import { createCatalogSession } from '../../src/app/dispatchCatalog';
 import { RequestDraft } from '../../src/app/commands/drafts';
@@ -38,7 +40,7 @@ test('a portfolio reserves 120 distinct draft targets independently and releases
       for (const result of await Promise.all(duplicates)) {
         expect(result).toMatchObject({ ok: false, error: { kind: 'rejected', reason: 'busy' } });
       }
-      await entered.promise;
+      await waitForStep(entered.promise, 'all 120 draft model calls to start');
       expect(drafting).toEqual(new Set(targets));
     } finally {
       release.resolve();
@@ -119,7 +121,8 @@ test('a cold SearchAllDeals and full open share the portfolio record reads', asy
     try {
       expect(store.get().dealLoad[dealId]).toBeUndefined();
       const search = searcher.dispatch({ name: 'SearchAllDeals', input: { query: '' } });
-      await Promise.race([search, entered.promise]);
+      await waitForStep(Promise.race([search, entered.promise]),
+        'the portfolio search to reply or reach the record reads');
       expect(responses).not.toHaveBeenCalled();
       const open = store.loadDeal(dealId);
       release.resolve();
@@ -139,3 +142,6 @@ test('a cold SearchAllDeals and full open share the portfolio record reads', asy
     }
   }, async (options) => { input = await seedCatalogPortfolio(options); });
 }, processTimeout);
+
+vi.setConfig(processDeadlines('testTimeout'));
+export const keepDefaultDeadlines = true;

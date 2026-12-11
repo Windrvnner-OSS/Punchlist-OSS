@@ -1,9 +1,11 @@
+import { expectOk } from '../expectOk';
 import { ImportQuestions } from '../../src/app/commands/importQuestions';
 import { prepareImport, questionsSheet, suggestMapping } from '../../src/domain/importExport';
 import { createCatalogSession } from '../../src/app/dispatchCatalog';
 import { ask } from './conversationFixtures';
 import { applyShownAnswer, shownAnswer } from './shownAnswerFixture';
 import { describe, it, expect, onTestFinished, vi } from 'vitest';
+import { deferred } from '../fixtures/deferred';
 import { disk } from '../adapters/memRepo';
 import { MemoryLocal } from '../adapters/local';
 import { mockAi, mockFirstPass } from '../adapters/mocks';
@@ -95,17 +97,39 @@ describe('conversations', () => {
   });
 
   it('two windows asking in one conversation keep both questions and both answers', async () => {
-    const local = new MemoryLocal(); const kv = disk();
-    let release: (() => void)[] = []; const slow: Partial<AiService> = { answer: (i) => new Promise((r) => release.push(() => r({ ok: true, value: { text: `Answer to: ${i.message}`, sources: [] } } as any))) };
+    const local = new MemoryLocal();
+    const kv = disk();
+    const entered = deferred<void>();
+    const requests = ['Asked in window A', 'Asked in window B'];
+    const gates = new Map(requests.map((message) => [message, deferred<void>()]));
+    const seen: string[] = [];
+    const slow: Partial<AiService> = { answer: async ({ message }) => {
+      seen.push(message);
+      if (seen.length === 2) entered.resolve();
+      await gates.get(message)!.promise;
+      return ok({ text: `Answer to: ${message}`, sources: [] });
+    } };
     const { store: a, repo } = make({ kv, local, ai: slow });
     const dealId = await deal(a);
     await mockFirstPass(repo, dealId);
-    const { store: b } = make({ kv, local, ai: slow, repo }); await b.boot();
+    const { store: b } = make({ kv, local, ai: slow, repo });
+    await b.boot();
     const scope: Scope = { kind: 'deal', dealId, conv: 'c1' };
-    const pa = ask(a, scope, 'Asked in window A'); const pb = ask(b, scope, 'Asked in window B');      // both while the model is slow
-    while (release.length < 2) await sleep(5);
-    release[0](); await pa; release[1](); await pb; await sleep(5);
-    const { store: c } = make({ kv, local }); await c.boot();
+    const pa = ask(a, scope, requests[0]);
+    const pb = ask(b, scope, requests[1]);
+    const completion = Promise.allSettled([pa, pb]);
+    try {
+      await entered.promise;
+      expect(seen).toEqual(requests);
+      gates.get(requests[0])!.resolve();
+      await pa;
+    } finally {
+      for (const gate of gates.values()) gate.resolve();
+      await completion;
+    }
+    await pb;
+    const { store: c } = make({ kv, local });
+    await c.boot();
     const th = c.get().threads[convKey(scope)].map((m) => `${m.role}:${m.state}:${m.text}`);
     expect(th).toEqual(['me:done:Asked in window A', 'ai:done:Answer to: Asked in window A', 'me:done:Asked in window B', 'ai:done:Answer to: Asked in window B']);
   });
@@ -133,7 +157,7 @@ describe('conversations', () => {
     const { store } = make(); const dealId = await deal(store);
     await store.dispatch(CreateQuestion, { dealId, text: 'Please confirm.' }); const q = Object.values(store.get().questions)[0];
     const r = await store.dispatch(UseAsResponse, { dealId, questionId: q.id, text: 'Confirmed in the IM.', sources: [{ doc: 'IM.pdf', loc: 'p. 2', docId: 'doc_im' }] });
-    expect(r.ok).toBe(true);
+    expectOk(r);
     expect(store.get().questions[q.id]).toMatchObject({ response: 'Confirmed in the IM.', status: 'open' });
     expect(store.get().questions[q.id].provenance?.origin).toBe('chat');
     await store.undo((r as any).value.opId);
@@ -143,7 +167,7 @@ describe('conversations', () => {
     '', async () => {
     const { store } = make(); const dealId = await deal(store);
     await store.dispatch(CreateQuestion, { dealId, text: 'Please confirm.' }); const q = Object.values(store.get().questions)[0];
-    expect((await store.dispatch(SetResponse, { dealId, questionId: q.id, response: 'Confirmed.' })).ok).toBe(true);
+    expectOk(await store.dispatch(SetResponse, { dealId, questionId: q.id, response: 'Confirmed.' }));
     expect(store.get().questions[q.id]).toMatchObject({ response: 'Confirmed.', status: 'open', respondedBy: '', responded: '' });
   });
   it('suggests an open question under the newest answer that may address it, and only a person uses it', async () => {
@@ -170,6 +194,25 @@ describe('conversations', () => {
     expect(suggestedCards(store.get(), key).cards.size).toBe(0);
     expect(first.text).toMatch(/\{[^|}]+\|f_/);                                   // the first answer names findings: links leave as words
     expect(answerText(first)).not.toMatch(/[{}|]|f_[0-9A-Z]{26}/);
+  });
+  it('hides a suggestion when the cited chat answer is used verbatim as the response', async () => {
+    const text = 'It is 1.25x. [1]';
+    const sources = [{ doc: 'Credit Agreement.pdf', loc: 'p. 1', docId: 'doc_credit' }];
+    const { store } = make({
+      ai: { ...proposing(OPERATING), answer: async () => ok({ text, sources }) },
+    });
+    const dealId = await deal(store);
+    resultValue(await store.dispatch(CreateQuestion, { dealId, text: OPERATING }));
+    const scope: Scope = { kind: 'deal', dealId };
+    const key = convKey(scope);
+    await ask(store, scope, 'What is the lock-up?');
+    const [, answer] = store.get().threads[key];
+    expect(suggestedCards(store.get(), key).kept[answer.id]).toMatchObject([{ visible: true }]);
+
+    const q = Object.values(store.get().questions).find((row) => row.text === OPERATING)!;
+    resultValue(await store.dispatch(UseAsResponse, { dealId, questionId: q.id, text, sources }));
+    expect(store.get().questions[q.id]).toMatchObject({ response: text, status: 'open' });
+    expect(suggestedCards(store.get(), key).kept[answer.id]).toMatchObject([{ visible: false, putAway: false }]);
   });
   it('a question whose response differs from an answer only by a space is still suggested for it', async () => {
     const { store, repo } = make({ ai: proposing(OPERATING) });
@@ -340,7 +383,7 @@ it('does not suggest an answer for the question logged from it, including after 
   const [headers, ...rows] = questionsSheet(Object.values(store.get().questions)).map((row) => row.map(String));
   expect(rows.flat()).not.toContain(answer.id);
   const imported = prepareImport(rows, suggestMapping(headers));
-  expect((await store.dispatch(ImportQuestions, { dealId, rows: imported.rows })).ok).toBe(true);
+  expectOk(await store.dispatch(ImportQuestions, { dealId, rows: imported.rows }));
   await proposeQuestion(store, key, dealId, answer, new Set());
   expect(suggestedCards(store.get(), key).cards.has(answer.id)).toBe(false);
 

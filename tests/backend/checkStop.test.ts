@@ -1,7 +1,9 @@
+import { processDeadlines } from '../setup/processDeadlines';
 // @vitest-environment node
 // #2009: a check of everything stops with the request that waits on it. The request ends at once with the stop's
 // reason; its batch in flight ends and lets go of only this PC's claims; what was written stays; the round itself goes
 // on, by this PC's watcher and by any other PC in it. A backend that is stopping ends its rounds' calls and waits.
+import { expectOk } from '../expectOk';
 import { createGate, type ModelGate } from '../../src/backend/modelGate';
 import { stopCut } from '../../src/backend/stopCut';
 import { afterEach, expect, it, vi } from 'vitest';
@@ -10,6 +12,8 @@ import { errorNotesTo } from '../../src/backend/errorNotesToLog';
 import { installErrorNotes } from '../../src/ports/errorNotes';
 import { MemoryFailures } from '../adapters/failures';
 import { checkLines, deal, doc, itemsIn, Mem, OK, setup, Tearing, val, type Call } from './reviewKit';
+
+vi.setConfig(processDeadlines('testTimeout'));
 
 const ITEMS = 120;
 const items = Array.from({ length: ITEMS }, (_, i) => ({
@@ -165,7 +169,7 @@ it('a round the app owns (a check with no caller to stop) is not ended by a comm
   expect((await joined).ok).toBe(false);
   expect(lines(shared).some((l) => l.left || l.abandoned)).toBe(false);
   a.model.state.hold = false;
-  expect((await owned).ok).toBe(true);
+  expectOk(await owned);
 });
 
 it('a second PC in the round still gets its result when the first PC\'s request stops', async () => {
@@ -307,7 +311,7 @@ it('a stop ends a check waiting for its turn in the deal\'s lane; the work ahead
   // the share ahead was not interrupted: it is still held, and finishes once let go
   expect(a.model.state.held).toBe(1);
   a.model.state.hold = false;
-  expect((await ahead).ok).toBe(true);
+  expectOk(await ahead);
 });
 
 it('a stop ends a check waiting behind another PC\'s round of another kind; it no longer waits', async () => {
@@ -378,7 +382,7 @@ it('a stopped check waiting behind a first pass leaves the first pass running', 
   expect(await waiting).toEqual(STOPPED);
   expect(lines(shared).some((l) => l.left || l.abandoned)).toBe(false);
   a.model.state.hold = false;
-  expect((await pass).ok).toBe(true);
+  expectOk(await pass);
 });
 
 /** A shared folder that stops the request just as the round's plan is written: before anyone is in the round. */

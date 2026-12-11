@@ -1,13 +1,19 @@
+import { processDeadlines } from '../setup/processDeadlines';
 // Import matching works like an XLOOKUP on the question as written: a row is the question with the same number and
 // exact text, failing that the one with the exact text alone; a row that matches neither is a new question. A deleted
 // question a row matches is brought back, not copied. Nothing is matched by similar words.
-import { describe, it, expect } from 'vitest';
+import { expectOk } from '../expectOk';
+import { resultValue } from '../../src/domain/result';
+import { chained } from '../../src/domain/errors';
+import { describe, it, expect, vi } from 'vitest';
 import type { Store } from '../../src/app/store';
 import { CreateQuestion, DeleteQuestion, EditQuestionField, RestoreQuestion } from '../../src/app/commands/questions';
 import { ImportQuestions } from '../../src/app/commands/importQuestions';
 import { dealQuestions } from '../../src/app/state';
 import { previewImport } from '../../src/app/transfer';
 import { make, deal, rowsFrom } from './importKit';
+
+vi.setConfig(processDeadlines('testTimeout'));
 
 const lines = (store: Store, dealId: string) =>
   dealQuestions(store.get(), dealId).map((q) => `${q.n}: ${q.text} | ${q.response}`);
@@ -22,7 +28,7 @@ describe('a merge matches each row to its question exactly', () => {
     const ids = dealQuestions(store.get(), dealId).map((q) => q.id);
     const csv = 'No.,Question,Response\n7,Who is the EPC contractor?,Fabrikam\n8,What is the DSCR?,1.20x\n'
       + '9,Is the O&M contract signed?,Yes\n';
-    expect((await importCsv(store, dealId, csv)).ok).toBe(true);
+    expectOk(await importCsv(store, dealId, csv));
     expect(lines(store, dealId)).toEqual([
       '1: What is the DSCR? | 1.20x', '2: Who is the EPC contractor? | Fabrikam',
       '3: Is the O&M contract signed? | Yes',
@@ -33,14 +39,14 @@ describe('a merge matches each row to its question exactly', () => {
     const { store } = make(); const dealId = await deal(store);
     await store.dispatch(CreateQuestion, { dealId, text: 'Same words' });
     await store.dispatch(CreateQuestion, { dealId, text: 'Same words' });
-    expect((await importCsv(store, dealId, 'No.,Question,Response\n2,Same words,To two\n')).ok).toBe(true);
+    expectOk(await importCsv(store, dealId, 'No.,Question,Response\n2,Same words,To two\n'));
     expect(lines(store, dealId)).toEqual(['1: Same words | ', '2: Same words | To two']);
   });
   it('never by the number alone: the same number with other words is a question of its own', async () => {
     const { store } = make(); const dealId = await deal(store);
     await store.dispatch(CreateQuestion, { dealId, text: 'What is the DSCR for the base case?' });
     const csv = 'No.,Question,Response\n1,What is the DSCR in the base case?,1.20x\n';
-    expect((await importCsv(store, dealId, csv)).ok).toBe(true);
+    expectOk(await importCsv(store, dealId, csv));
     expect(lines(store, dealId)).toEqual([
       '1: What is the DSCR for the base case? | ', '2: What is the DSCR in the base case? | 1.20x',
     ]);
@@ -50,7 +56,7 @@ describe('a merge matches each row to its question exactly', () => {
     await store.dispatch(CreateQuestion, { dealId, text: 'Is the O&M contract signed?' });
     const csv = 'No.,Question,Response\n1,ls the O&M contract signed?,a\n2,Is the O&M  contract signed?,b\n'
       + '3,is the O&M contract signed?,c\n';
-    expect((await importCsv(store, dealId, csv)).ok).toBe(true);
+    expectOk(await importCsv(store, dealId, csv));
     expect(lines(store, dealId)).toEqual([
       '1: Is the O&M contract signed? | ', '2: ls the O&M contract signed? | a',
       '3: Is the O&M  contract signed? | b', '4: is the O&M contract signed? | c',
@@ -60,14 +66,14 @@ describe('a merge matches each row to its question exactly', () => {
     const { store } = make(); const dealId = await deal(store);
     await store.dispatch(CreateQuestion, { dealId, text: 'Who is the EPC contractor?' });
     const csv = 'No.,Question,Response\n40,Who is the EPC contractor?,Fabrikam\n';
-    expect((await importCsv(store, dealId, csv)).ok).toBe(true);
+    expectOk(await importCsv(store, dealId, csv));
     expect(lines(store, dealId)).toEqual(['1: Who is the EPC contractor? | Fabrikam']);
   });
   it('takes each question once: a second row of the same text is a new question', async () => {
     const { store } = make(); const dealId = await deal(store);
     await store.dispatch(CreateQuestion, { dealId, text: 'Same words' });
     const csv = 'No.,Question,Response\n5,Same words,first\n6,Same words,second\n';
-    expect((await importCsv(store, dealId, csv)).ok).toBe(true);
+    expectOk(await importCsv(store, dealId, csv));
     expect(lines(store, dealId)).toEqual(['1: Same words | first', '2: Same words | second']);
   });
 });
@@ -77,7 +83,7 @@ describe('a merge matches the sender too', () => {
   it('the same question from another sender is a question of its own', async () => {
     const { store } = make(); const dealId = await deal(store);
     await importCsv(store, dealId, csv('Lender A'));
-    expect((await importCsv(store, dealId, csv('Lender B'))).ok).toBe(true);
+    expectOk(await importCsv(store, dealId, csv('Lender B')));
     const bySender = dealQuestions(store.get(), dealId).map((q) => `${q.askedBy}|${q.response}`);
     expect(bySender).toEqual(['Lender A|Reply', 'Lender B|Reply']);
   });
@@ -128,12 +134,16 @@ describe('a row that matches a deleted question', () => {
         created: 0, updated: 0, restored: 1, waiting: 0, changes: [], suggestions: [],
         cellChanges: [{ n: 2, field: 'Other log cells', from: '', to: 'number: 7' }],
         rows: [{
-          line: 2, outcome: 'restored', n: 2, changes: [{ n: 2, field: 'Response', from: '', to: 'Fabrikam' }],
+          line: 2, outcome: 'restored', n: 2, importedCells: { number: '7' },
+          changes: [
+            { n: 2, field: 'Response', from: '', to: 'Fabrikam' },
+            { n: 2, field: 'Other log cells', from: '', to: 'number: 7' },
+          ],
         }],
       },
     });
     const r = await store.dispatch(ImportQuestions, { dealId, rows });
-    if (!r.ok) throw new Error(r.error.message);
+    if (!r.ok) throw chained(r.error.message, r.error);
     expect(store.get().ui.toasts.at(-1)?.text).toBe('Imported · 0 new · 0 updated · 1 restored');
     expect(store.get().questions[gone.id]).toMatchObject({
       n: 2,
@@ -146,7 +156,7 @@ describe('a row that matches a deleted question', () => {
     expect(store.get().questions[gone.id]).toBeUndefined();
     expect(store.get().tombstones[gone.id]).toMatchObject({ kind: 'question' });
     // and can still be restored from Deleted
-    expect((await store.dispatch(RestoreQuestion, { dealId, questionId: gone.id })).ok).toBe(true);
+    expectOk(await store.dispatch(RestoreQuestion, { dealId, questionId: gone.id }));
     expect(store.get().questions[gone.id]).toMatchObject({ response: '', workstream: 'Technical' });
   });
   it('keeps its own number: an import before it gave that number to no other question', async () => {
@@ -155,7 +165,7 @@ describe('a row that matches a deleted question', () => {
     const gone = dealQuestions(store.get(), dealId)[0];
     await store.dispatch(DeleteQuestion, { dealId, questionId: gone.id });
     await importCsv(store, dealId, 'No.,Question\n1,A different question\n');
-    expect((await importCsv(store, dealId, 'No.,Question\n1,Old question one\n')).ok).toBe(true);
+    expectOk(await importCsv(store, dealId, 'No.,Question\n1,Old question one\n'));
     expect(lines(store, dealId)).toEqual(['1: Old question one | ', '2: A different question | ']);
     expect(store.get().questions[gone.id]?.n).toBe(1);
   });
@@ -183,26 +193,34 @@ describe('a row that matches nothing exactly', () => {
     const { store, dealId, rows, id } = await setup();
     const preview = previewImport(store, dealId, rows);
     expect(preview.ok && preview.value.suggestions).toEqual([{
-      line: 2, text: 'who is the EPC  Contractor', questionId: id, n: 1, questionText: 'Who is the EPC contractor?',
+      line: 2, text: 'who is the EPC  Contractor', questionId: id, n: 1,
+      questionText: 'Who is the EPC contractor?', rowHandle: expect.any(String),
     }]);
     expect(preview.ok && preview.value.created).toBe(1);
-    expect((await store.dispatch(ImportQuestions, { dealId, rows })).ok).toBe(true);
+    expectOk(await store.dispatch(ImportQuestions, { dealId, rows }));
     expect(dealQuestions(store.get(), dealId)).toHaveLength(2);
   });
   it('slots in as the suggested question once accepted, and the suggestion is gone', async () => {
-    const { store, dealId, rows, id } = await setup();
-    const accepted = [{ line: 2, text: 'who is the EPC  Contractor', questionId: id }];
+    const { store, dealId, rows } = await setup();
+    const [{ rowHandle, questionId }] = resultValue(previewImport(store, dealId, rows)).suggestions;
+    const accepted = [{ rowHandle, questionId }];
     const preview = previewImport(store, dealId, rows, false, accepted);
     expect(preview.ok && [preview.value.suggestions, preview.value.created, preview.value.updated]).toEqual([[], 0, 1]);
-    expect((await store.dispatch(ImportQuestions, { dealId, rows, accepted })).ok).toBe(true);
+    expectOk(await store.dispatch(ImportQuestions, { dealId, rows, accepted }));
     const texts = dealQuestions(store.get(), dealId).map((q) => `${q.text}|${q.response}`);
     expect(texts).toEqual(['who is the EPC  Contractor|Fabrikam']);
   });
-  it('ignores an accepted choice made for other wording', async () => {
-    const { store, dealId, rows, id } = await setup();
-    const stale = [{ line: 2, text: 'some earlier wording', questionId: id }];
-    const preview = previewImport(store, dealId, rows, false, stale);
-    expect(preview.ok && [preview.value.created, preview.value.updated]).toEqual([1, 0]);
+  it('refuses to apply an accepted choice made for other wording', async () => {
+    const { store, dealId, rows } = await setup();
+    const [{ rowHandle, questionId }] = resultValue(previewImport(store, dealId, rows)).suggestions;
+    const before = store.get();
+    const changed = [{ ...rows[0], text: 'WHO is the EPC contractor' }];
+    const accepted = [{ rowHandle, questionId }];
+    await expect(store.dispatch(ImportQuestions, { dealId, rows: changed, accepted })).resolves.toMatchObject({
+      ok: false, error: { message: expect.stringContaining('accepted match') },
+    });
+    expect(store.get().questions).toEqual(before.questions);
+    expect(store.get().ops).toEqual(before.ops);
   });
   it('is not suggested another sender\'s question, nor anything by number or other words', async () => {
     const { store, dealId } = await setup();
@@ -222,12 +240,12 @@ describe('a merge keeps the sender, responder and workstream cells as the file g
     + '1,Who is the lender?, Yes ," Legal Counsel ","  Seller ", Tax diligence \n';
   it('stores each name and the workstream with its spaces, and a second import matches the question', async () => {
     const { store } = make(); const dealId = await deal(store);
-    expect((await importCsv(store, dealId, csv)).ok).toBe(true);
+    expectOk(await importCsv(store, dealId, csv));
     const [first] = dealQuestions(store.get(), dealId);
     expect(first).toMatchObject({
       askedBy: ' Legal Counsel ', respondedBy: '  Seller ', workstream: ' Tax diligence ',
     });
-    expect((await importCsv(store, dealId, csv)).ok).toBe(true);
+    expectOk(await importCsv(store, dealId, csv));
     const after = dealQuestions(store.get(), dealId);
     expect(after.map((q) => q.id)).toEqual([first!.id]);
   });
@@ -237,15 +255,15 @@ it('keeps equivalent names out of the merge preview and writes a real edit exact
   const { store } = make();
   const dealId = await deal(store);
   const header = 'No.,Question,Submitted by,Responded by,Workstream\n';
-  expect((await importCsv(store, dealId, header + '1,What is due?,Müller,Spónsor,Légal\n')).ok).toBe(true);
+  expectOk(await importCsv(store, dealId, header + '1,What is due?,Müller,Spónsor,Légal\n'));
   const rows = rowsFrom(header + '1,What is due?,MULLER,SPONSOR,LEGAL\n');
   const preview = previewImport(store, dealId, rows);
   expect(preview.ok && preview.value.changes).toEqual([]);
-  expect((await store.dispatch(ImportQuestions, { dealId, rows })).ok).toBe(true);
+  expectOk(await store.dispatch(ImportQuestions, { dealId, rows }));
   expect(dealQuestions(store.get(), dealId)[0]).toMatchObject({
     askedBy: 'Müller', respondedBy: 'Spónsor', workstream: 'Légal',
   });
-  expect((await importCsv(store, dealId, header + '1,What is due?,Muller, Sponsor. , Tax \n')).ok).toBe(true);
+  expectOk(await importCsv(store, dealId, header + '1,What is due?,Muller, Sponsor. , Tax \n'));
   expect(dealQuestions(store.get(), dealId)[0]).toMatchObject({
     askedBy: 'Müller', respondedBy: ' Sponsor. ', workstream: ' Tax ',
   });

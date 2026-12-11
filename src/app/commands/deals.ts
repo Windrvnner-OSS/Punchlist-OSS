@@ -5,7 +5,7 @@ import { typedDeleteNameMatches } from '../dealDeleteName';
 import { Deal, DealGroup, DealId, DealMemory, Folder, Tombstone, memberId } from '../../domain/model';
 import { firstMember } from './members';
 import { ok, fail, notFound, rejected } from '../../domain/result';
-import { ItemId, leftBehind, turnedOffIn } from '../../domain/checklist';
+import { DEAL_LAYERS, ItemId, LAYER_NAMES, leftBehind, turnedOffIn } from '../../domain/checklist';
 import { namesMatch } from '../../domain/names';
 import { windowsPath } from '../../domain/sheets';
 import { addItems, missingItems, repeatedItemRefusal, setOff, usableFirm } from './checklist';
@@ -380,8 +380,6 @@ type DealHeader = Partial<Pick<Deal,
   'name' | 'group' | 'counterparty' | 'target' | 'memory' | 'product' | 'sector' | 'technology'
 >> & Pick<DealEdit, 'folder'>;
 
-const checklistLayers = ['product', 'sector', 'technology'] as const;
-const layerLabels = { product: 'Structure', sector: 'Sector', technology: 'Technology' };
 function editDealHeader(deal: Deal, input: DealEdit, at: string) {
   const next = { ...deal, updatedAt: at };
   const before: DealHeader = {};
@@ -409,12 +407,12 @@ function editDealHeader(deal: Deal, input: DealEdit, at: string) {
   return ok({ next, before, said });
 }
 function editDealLayers(input: DealEdit, next: Deal, before: DealHeader, said: string[]) {
-  for (const layer of checklistLayers) {
+  for (const layer of DEAL_LAYERS) {
     const value = input[layer];
     if (value === undefined || value === next[layer]) continue;
     before[layer] = next[layer];
     next[layer] = value;
-    const label = layerLabels[layer];
+    const label = LAYER_NAMES[layer].one;
     said.push(value ? `${label} set to ${value}` : `${label} cleared`);
   }
 }
@@ -433,7 +431,7 @@ function relabelDealFolder(deal: Deal, input?: DealEdit['folder']) {
 }
 // #1739: Explicit toggles and a swap both contribute to the same prospective checklist writes.
 function editChecklist(state: State, deal: Deal, next: Deal, before: DealHeader, input: DealEdit, ctx: PlanCtx) {
-  const changed = checklistLayers.some((layer) => layer in before && !namesMatch(next[layer], deal[layer]));
+  const changed = DEAL_LAYERS.some((layer) => layer in before && !namesMatch(next[layer], deal[layer]));
   const layerChanged = changed && state.dealLoad[deal.id] === 'loaded';
   const added = layerChanged ? addItems(state, deal.id, missingItems(state, next), ctx) : { upserts: [], ids: [] };
   const swap = input.swap && layerChanged ? swapItems(state, deal, next, before) : { off: [], on: [] };
@@ -454,10 +452,10 @@ function swapItems(state: State, deal: Deal, next: Deal, before: DealHeader) {
   const items = Object.values(state.items).filter((item) => item.dealId === deal.id);
   const off: string[] = [];
   const on: string[] = [];
-  for (const layer of checklistLayers) {
+  for (const layer of DEAL_LAYERS) {
     if (!(layer in before)) continue;
-    off.push(...leftBehind(anyVersion, items, deal, layer, next[layer]).map(({ id }) => id));
-    on.push(...turnedOffIn(firm, items, deal, layer, next[layer]).map(({ id }) => id));
+    for (const { id } of leftBehind(anyVersion, items, deal, layer, next[layer])) off.push(id);
+    for (const { id } of turnedOffIn(firm, items, deal, layer, next[layer])) on.push(id);
   }
   return { off, on };
 }

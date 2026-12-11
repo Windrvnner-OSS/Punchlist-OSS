@@ -1,5 +1,3 @@
-import { isDocumentAccessFailure } from './documentAccess';
-import { prepareSources, type Preparation } from './presentSources';
 /**
  * The chat agent calls search, read, folder and brief until the selected model answers or the run ends.
  * Search and brief are paged. Folder reads run batches in priority order and record what each one found.
@@ -13,6 +11,9 @@ import { prepareSources, type Preparation } from './presentSources';
  * An unfinished reply keeps its research notes separately. Every citation is still checked against opened documents.
  * Tools run inline by default, with optional native or hybrid calls and the same evidence checks in each mode.
  */
+import { isDocumentAccessFailure } from './documentAccess';
+import { prepareSources, type Preparation } from './presentSources';
+import { readUnits, renderUnitParagraphs, UNIT_SHAPE } from './citationUnits';
 import type { AnswerEnding } from '../domain/answerEnding';
 import { inToolScope, STOPPED_TOOL, stoppedBy } from './agentStop';
 import { noted } from '../ports/errorNotes';
@@ -20,24 +21,24 @@ import { toolCall } from './agentLedger';
 import { answerProblem } from './quoteCheck';
 import { asData, DATA_RULE } from './documentData';
 import { ok, fail, type Result } from '../domain/result';
-import { causeOf, isEmptyReply, notRead, quotaFailure } from './aiFailure';
+import { causeOf, isEmptyReply, notRead, quotaResult } from './aiFailure';
 import { isStopCut } from './stopCut';
 import type { ModelThread, Research } from '../ports';
 import type { Source } from '../domain/model';
-import type { DocRecord } from './documents';
-import { strings, prose, list as listOf } from './lenient';
+import { chatTextWithOmissions, openChatAttachments } from './chatEvidence';
+import { modelStrings, PARAGRAPH_SEAM, prose, list as listOf } from './lenient';
 import { TOO_LONG_ASK, TOO_LONG_REPLY, withFewerChanges, type ChangeShare } from './limits';
 import { control, SERVICE } from '../control';
 import { keepsPlaces, type Fitted } from '../domain/cite';
 import { codeOf, type AgentKit, type AgentOptions, type AgentQuestion } from './agentKit';
-import type { Cited, DealDoc, FittedAnswer, Run, Sent } from './agentKit';
+import type { Cited, FittedAnswer, Run, Sent } from './agentKit';
 import { AgentRun, UnreadQaLog } from './agentRun';
 import { catchUp, pageNumber, search, type What } from './agentSearch';
 import { FolderMemory, FolderReader } from './agentFolder';
 import { askTurn, KeptConversation, type Turn } from './agentTalk';
 import { FAILED_TWICE, ToolFailures, unreadableCall } from './agentFailures';
 import { UNREADABLE_CALL } from './service';
-import { inlineTools, nativeTools, toolSpecs } from './agentPrompts';
+import { inlineTools, journalNotice, nativeTools, toolSpecs } from './agentPrompts';
 import { questionsForIds } from './qaRow';
 import { draftedQuestion, idsOnTheirOwn, offerOf } from './agentAnswerQuestions';
 import { PastedQuestions } from '../domain/pastedQuestions';
@@ -70,7 +71,8 @@ type Limits = {
 };
 
 const SEARCHES: readonly What[] = ['documents', 'findings', 'qa', 'all'];
-const REPLY_SHAPE = '{"tool": …} or {"text": "…", "sources": […], "offer": {…}}';
+const replyShape = (idsOnly: boolean) =>
+  `{"tool": …} or {"text": ${idsOnly ? '"…"' : UNIT_SHAPE}, "sources": […], "offer": {…}}`;
 /** the fields a turn's reply is read for */
 const REPLY_KEYS = ['tool', 'text'];
 
@@ -169,7 +171,7 @@ class Answering {
 
   async work(): Promise<Result<Answered>> {
     try {
-      this.attachGivenDocuments();
+      this.given = await openChatAttachments(this.kit, this.question, this.run, this.limits.width);
       for (let turnNumber = 1; turnNumber <= this.limits.turns; turnNumber++) {
         const answered = await this.turn(turnNumber);
         if (answered) return answered;
@@ -181,15 +183,7 @@ class Answering {
     }
   }
 
-  /** Attach the person's files and a finding's own documents for the first turn. */
-  private attachGivenDocuments(): void {
-    const { kit, question, run } = this;
-    const must: DealDoc[] = question.deals.flatMap((dealId) => (question.must[dealId] ?? [])
-      .map((docId) => kit.records(dealId).find((r) => r.docId === docId))
-      .filter((r): r is DocRecord => !!r)
-      .map((rec) => ({ dealId, rec })));
-    if (must.length) run.addToolResult('Read attached files', run.readDocs(must, this.limits.width));
-  }
+  private given: Awaited<ReturnType<typeof openChatAttachments>> = [];
 
   /** one turn of the main session: the answer when it gives one, else null once its tool has been used */
   private async turn(turnNumber: number): Promise<Result<Answered> | null> {
@@ -223,11 +217,11 @@ class Answering {
   private async handleTurnReply(reply: Record<string, unknown>, ending?: AnswerEnding) {
     const { run } = this;
     const tool = typeof reply.tool === 'string' ? reply.tool.trim().toLowerCase() : '';
-    if (this.answerBeforeCorrection && (tool || !prose(reply.text).join('').trim())) {
+    if (this.answerBeforeCorrection && (tool || !renderUnitParagraphs(readUnits(reply.text).units).length)) {
       return this.answerBeforeCorrection.finish();
     }
     if (!tool || ending) return this.answered(reply, ending);
-    if (strings(reply.notes).length) run.notes = strings(reply.notes).join(' ');
+    if (modelStrings(reply, 'notes').length) run.notes = modelStrings(reply, 'notes').join(' ');
     const result = await inToolScope(run, () => this.usedTool(tool, reply)).catch((error: unknown) => {
       if (!stoppedBy(run, error)) throw error;
       noted(error, 'stopping chat research');
@@ -244,13 +238,13 @@ class Answering {
   private async reply(turnNumber: number, last: boolean, share: ChangeShare): Promise<Record<string, unknown> | null> {
     const { kit, question, run } = this;
     const selected = run.whole;
-    const { files, preparation = prepareSources([]), listing, got } =
+    const { files, preparation = prepareSources([]), listing, got, listedHandles } =
       await kit.send(selected, run.spansDeals, share, (doc) => run.retryPath(doc), question.model, true)
         .catch((error) => {
           run.discardPendingReads();
           throw error;
         });
-    run.noteListing(listing);
+    run.noteListing(listing, listedHandles);
     // a document that cannot be opened on this PC was not read
     run.confirmRead(got);
     const turn = this.turnOf(turnNumber, last, files, listing, preparation);
@@ -288,11 +282,11 @@ class Answering {
       listing,
       turnLine,
       docLine,
-      system: `${inlineTools(this.limits.width, adding)}\n\n${kit.rules}`,
-      native: nativeTools(adding),
-      specs: toolSpecs(this.limits.width, adding),
+      system: `${inlineTools(this.limits.width, adding, kit.requireSearchAnswer)}\n\n${kit.rules}`,
+      native: nativeTools(adding, kit.requireSearchAnswer),
+      specs: toolSpecs(this.limits.width, adding, kit.requireSearchAnswer),
       keys: REPLY_KEYS,
-      shape: REPLY_SHAPE,
+      shape: replyShape(!!kit.requireSearchAnswer),
       unusable: (text) => this.namesUngiven(text),
     };
   }
@@ -329,6 +323,7 @@ class Answering {
           + 'something said earlier.\n\n'
         : '',
       `Question: ${question.message}\n\n`,
+      journalNotice(run.question.deals, run.kit),
       shown.length ? `Documents opened so far (cite them by id):\n${shown.map(docLine).join('\n')}\n\n` : '',
       listing ? `${run.whole.length ? 'Given to you whole with this message:\n' : ''}${listing}\n\n` : '',
       research ? `What you have done so far:\n${research}` : '',
@@ -377,7 +372,7 @@ class Answering {
     if (tool === 'search') {
       const asked = String(reply.what ?? '').trim().toLowerCase().replace(/[^a-z]/g, '');
       const what = SEARCHES.find((w) => w === asked) ?? 'documents';
-      const query = strings(reply.query).join(' ');
+      const query = modelStrings(reply, 'query').join(' ');
       if (!query) return this.run.refuse('You asked for a search without a query: give "query".');
       return search(this.run, what, query, pageNumber(reply.page));
     }
@@ -386,8 +381,8 @@ class Answering {
       return this.run.read(named, this.limits.width);
     }
     if (tool === 'folder') {
-      const said = strings(reply.folder ?? reply.path ?? reply.name).join(' ');
-      const lookFor = strings(reply.lookFor ?? reply.lookfor ?? reply.query ?? reply.focus).join(' ')
+      const said = modelStrings(reply, 'folder', 'path', 'name').join(' ');
+      const lookFor = modelStrings(reply, 'lookFor', 'lookfor', 'query', 'focus').join(' ')
         || this.question.message;
       const agreed = reply.all === true || String(reply.all).toLowerCase() === 'true';
       if (!said) return this.run.refuse('You asked for a folder without naming it: give "folder".');
@@ -404,7 +399,7 @@ class Answering {
   private async unfinished(ending: AnswerEnding, notes: string): Promise<Result<Answered>> {
     if (this.kit.requireSearchAnswer) return notRead('The search ended without an answer.');
     const numbers = await this.run.questionNumbers([notes]);
-    const result = this.finishAnswer({ text: '', sources: [] }, '', undefined, numbers, '', ending);
+    const result = this.finishAnswer({ text: '', sources: [], invalid: [] }, '', undefined, numbers, '', ending);
     if (result.ok && notes) result.value.notes = questionsForIds(notes, numbers);
     return result;
   }
@@ -413,26 +408,28 @@ class Answering {
   private async answered(reply: Record<string, unknown>, ending?: AnswerEnding): Promise<Result<Answered> | null> {
     const { kit, question, run } = this;
     // the questions it names by id are named by their numbers now before the answer is shown or kept (#1105)
-    const notes = strings(reply.notes).join(' ');
-    const said = prose(reply.text).join('\n\n');
+    const notes = modelStrings(reply, 'notes').join(' ');
+    const paragraphs = renderUnitParagraphs(readUnits(reply.text).units);
+    const said = paragraphs.join('\n\n');
     if (!said.trim() && ending) return this.unfinished(ending, notes || run.notes);
     const numbers = await run.questionNumbers([said, draftedQuestion(reply.offer) ?? '']);
-    const text = questionsForIds(said, numbers);
+    const text = questionsForIds(paragraphs.join(PARAGRAPH_SEAM), numbers);
     if (!text) return notRead('The answer had no text.');
-    const fit = () => kit.fit(text, reply.sources as Cited[], run.opened, question.withDeal);
+    const fit = () => kit.fit(text, reply.sources as Cited[], run.opened, { withDeal: question.withDeal });
     const fitted = await fit();
     const result = ending === 'ranOut' ? 'answered' : ending;
     const finish = async (accepted = fitted) => {
       for (const reason of accepted.missing ?? []) {
         run.steps.push({ kind: 'read', text: reason, result: 'Citation not accepted', done: true });
       }
-      return this.finishAnswer(accepted, said, reply.offer, numbers, notes, result);
+      const text = accepted.text.replaceAll(PARAGRAPH_SEAM, '\n\n');
+      return this.finishAnswer({ ...accepted, text }, said, reply.offer, numbers, notes, result);
     };
-    const places = { paragraphs: prose(fitted.text.split(/\n\s*\n/)), sources: fitted.sources };
+    const places = { paragraphs: prose(fitted.text.split(PARAGRAPH_SEAM)), sources: fitted.sources };
     const earlier = this.answerBeforeCorrection;
     if (earlier && !keepsPlaces(earlier.fitted, places)) return earlier.finish();
     if (!ending && !earlier && run.opened.length) {
-      const problem = await answerProblem(fitted.text, fitted.sources, fitted.unplaced);
+      const problem = answerProblem(reply, 'text', fitted, kit.requireSearchAnswer);
       if (problem) {
         this.answerBeforeCorrection = { fitted: places, finish: async () => finish(await fit()) };
         if (notes) run.notes = notes;
@@ -457,7 +454,8 @@ class Answering {
     const research = { steps: run.steps.map((s) => ({ ...s })), ms: kit.now() - run.progress.t0, read };
     const offer = offered === undefined ? {} : { offer: offerOf(offered, numbers) };
     return ok({
-      ending, text: fitted.text, sources: fitted.sources, read, research, named: idsOnTheirOwn(said),
+      ending, text: chatTextWithOmissions(fitted.text, this.given, run.touched),
+      sources: fitted.sources, read, research, named: idsOnTheirOwn(said),
       ...(thread ? { thread } : {}), ...offer,
       ...this.takenQuestions(),
     });
@@ -479,11 +477,11 @@ class Answering {
 
 /** what the person is told when an answer failed */
 function failure(error: unknown, gapSearch = false): Result<Answered> {
+  const quota = quotaResult(error);
+  if (quota) return quota;
   const cause = causeOf(error);
   if (error instanceof UnreadQaLog) return fail({ kind: 'failed', message: 'The Q&A log could not be read', cause });
   const code = codeOf(error);
-  const quota = quotaFailure(error);
-  if (quota) return fail({ ...quota, cause });
   if (code === 'unreachable') {
     const stopped = isStopCut(error) ? { reason: 'stopped' as const } : {};
     return fail({ kind: 'unreachable', message: `${SERVICE} could not be reached.`, cause, ...stopped });

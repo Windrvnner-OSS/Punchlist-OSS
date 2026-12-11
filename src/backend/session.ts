@@ -14,11 +14,26 @@ import type { ModelService } from './service';
 import type { Folder } from './logRepository';
 import { SERVICE, control } from '../control';
 import { noted } from '../ports/errorNotes';
+import { isObject } from './lenient';
+import { readLocalDataFile, writeLocalDataFile } from './localDataFile';
 import { causeOf, failure, quotaFailure } from './aiFailure';
 
 const TIERS = [['fast', 'Fast'], ['standard', 'Standard'], ['thorough', 'Thorough']] as const;
 
 export const initialsOf = (name: string) => { const parts = name.trim().split(/[\s._-]+/).filter(Boolean); return ((parts[0]?.[0] ?? '') + (parts.length > 1 ? parts[parts.length - 1][0] : '')).toUpperCase(); };
+
+const PROFILE = 'profile.json';
+type Profile = Record<string, unknown> & { lastSeen?: string; name?: string };
+
+function decodeProfile(text: string | null): Profile {
+  const value: unknown = JSON.parse(text ?? '{}');
+  if (!isObject(value)) throw new Error('The saved profile is not an object');
+  if (value.name !== undefined && typeof value.name !== 'string') throw new Error('The saved profile name is not text');
+  if (value.lastSeen !== undefined && typeof value.lastSeen !== 'string') {
+    throw new Error('The saved last-seen date is not text');
+  }
+  return value as Profile;
+}
 
 export function nodeSession(o: {
   service: Pick<ModelService, 'whoami' | 'models'>;
@@ -42,19 +57,27 @@ export function nodeSession(o: {
     return Promise.race([request, late]).finally(() => clearTimeout(timer));
   };
   const signedIn = o.signedIn ?? (() => os.userInfo().username);
-  const read = (): { lastSeen?: string; name?: string } => {
+  const read = () => {
     try {
-      return JSON.parse(o.local.read('profile.json') ?? '{}');
+      return readLocalDataFile(o.local, PROFILE, decodeProfile,
+        (message) => noted(new Error(message), 'recovering the saved profile'));
     } catch (error) {
       noted(error, 'reading the profile');
-      return {};
+      return undefined;
+    }
+  };
+  const save = (profile: Profile, what: string) => {
+    try {
+      writeLocalDataFile(o.local, PROFILE, JSON.stringify(profile));
+    } catch (error) {
+      noted(error, what);
     }
   };
   let before: string | null = null;                              // when the app was last opened before this run
   /** the session of an app opened without the model service: the person last seen here and no models */
   function openedLocally() {
     const profile = read();
-    let name = profile.name ?? '';
+    let name = profile?.name ?? '';
     if (!name) {
       try {
         name = signedIn();
@@ -65,13 +88,8 @@ export function nodeSession(o: {
     }
     if (before === null) {
       const now = clock();
-      before = profile.lastSeen ?? now;
-      try {
-        o.local.write('profile.json', JSON.stringify({ ...profile, lastSeen: now }));
-      } catch (error) {
-        noted(error, 'saving the last-seen date');
-        // only the "since you were last here" date is lost
-      }
+      before = profile?.lastSeen ?? now;
+      if (profile) save({ ...profile, lastSeen: now }, 'saving the last-seen date');
     }
     return ok({ user: { name, initials: initialsOf(name) }, lastSeen: before, models: [], defaultModel: '' });
   }
@@ -100,23 +118,13 @@ export function nodeSession(o: {
         // the PC's own user, below
       }
       if (!name) { try { name = signedIn(); } catch (error) { noted(error, 'reading who is signed in'); name = ''; } }
-      const p = read(); const now = clock();
+      const profile = read();
+      const now = clock();
       if (before === null) {
-        before = p.lastSeen ?? now;
-        try {
-          o.local.write('profile.json', JSON.stringify({ ...p, lastSeen: now, name }));
-        } catch (error) {
-          noted(error, 'saving the last-seen date');
-          // only the "since you were last here" date is lost
-        }
-      }
-      else if (name && p.name !== name) {
-        try {
-          o.local.write('profile.json', JSON.stringify({ ...p, name }));
-        } catch (error) {
-          noted(error, 'saving the signed-in name');
-          // only the name shown while signed out is lost
-        }
+        before = profile?.lastSeen ?? now;
+        if (profile) save({ ...profile, lastSeen: now, name }, 'saving the last-seen date');
+      } else if (profile && name && profile.name !== name) {
+        save({ ...profile, name }, 'saving the signed-in name');
       }
       // one entry per tier turned on, by the tier's name; two tiers on the same model are one entry, under the first
       const models: { id: string; name: string }[] = [];

@@ -1,4 +1,7 @@
 // @vitest-environment node
+import { processDeadlines } from '../setup/processDeadlines';
+import { expectOk } from '../expectOk';
+import { chained } from '../../src/domain/errors';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -11,10 +14,9 @@ import { nodeQaLogs } from '../../src/backend/qaLogs';
 import { fail, ok } from '../../src/domain/result';
 import { readCsv } from '../../src/domain/sheets';
 import { failDealLoads, freshStore, largeDeal, make, QUESTIONS } from './dealKit';
-import { processTimeout } from '../deadlines';
 
 // Real-disk or process tests: a loaded CI shard can pass vitest's 5 s default (docs/development.md).
-vi.setConfig({ testTimeout: processTimeout, hookTimeout: processTimeout });
+vi.setConfig(processDeadlines('testTimeout', 'hookTimeout'));
 
 let root: string;
 beforeEach(() => { root = fs.mkdtempSync(path.join(os.tmpdir(), 'punchlist-exports-')); });
@@ -22,7 +24,7 @@ afterEach(() => fs.rmSync(root, { recursive: true, force: true }));
 
 function savedRows(file: string) {
   const result = readCsv(fs.readFileSync(file));
-  if (!result.ok) throw new Error(result.error.message);
+  if (!result.ok) throw chained(result.error.message, result.error);
   return result.value.rows;
 }
 
@@ -82,7 +84,7 @@ it('creates a complete new Q&A log at the first free destination from a cold cli
   const fresh = await freshStore(made.store, dealId);
   fresh.services.qaLogs = nodeQaLogs({});
   const file = path.join(root, 'Project Proseware Q&A log (2).csv');
-  expect((await startLog(fresh, dealId, root)).ok).toBe(true);
+  expectOk(await startLog(fresh, dealId, root));
   expect(savedRows(file)).toHaveLength(QUESTIONS);
   expect(fs.readFileSync(occupied, 'utf8')).toBe('Existing file');
   expect(await updateQaLog(fresh, dealId)).toMatchObject({ kind: 'updated' });

@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { dealMissing, defineAction } from '../action';
 import { fail, ok, unavailable, type Failure, type Result } from '../../domain/result';
 import type { CheckSummary } from '../../ports';
+import { checkOutcome } from '../checking';
 import { freshen, FOLDER_CHECK } from '../folderWatch';
 import type { State } from '../state';
 import type { Store } from '../store';
@@ -75,10 +76,10 @@ const checkEverythingInput = z.object({
 });
 const ITEMS_ALONE = 'Checking chosen items again takes no deep or only-left option';
 
-/** The rows of the rechecked items as the checklist now shows them: what the person sees after the check. */
-async function rowsOf(store: Store, dealId: string, items: string[]) {
+/** The rows as the checklist now shows them, limited to the chosen items when supplied. */
+async function rowsOf(store: Store, dealId: string, items?: string[]) {
   const rows = await readChecklistRows(store, dealId);
-  return rows.ok ? ok(rows.value.filter((row) => items.includes(row.id))) : rows;
+  return rows.ok && items ? ok(rows.value.filter((row) => items.includes(row.id))) : rows;
 }
 
 export const CheckEverything = defineAction({
@@ -96,17 +97,15 @@ export const CheckEverything = defineAction({
     if (!run.ok) return run;
     const result = await run.value;
     // #2009: a check its stop ended did not fail; a provider failure that lands as the stop fires is a failed check
-    if (endedByStop(result)) {
+    if (!result.ok && endedByStop(result)) {
       store.checkStopped(input.dealId, !!input.items);
       return result;
     }
-    if (!input.items) {
-      store.recordCheckResult(input.dealId, result);
-      return result;
-    }
-    store.endItemsCheck(input.dealId);
+    if (input.items) store.endItemsCheck(input.dealId);
+    else store.recordCheckResult(input.dealId, result);
     if (!result.ok) return result;
+    const outcome = checkOutcome(result.value);
     const standing = await rowsOf(store, input.dealId, input.items);
-    return standing.ok ? ok({ ...result.value, standing: standing.value }) : standing;
+    return standing.ok ? ok({ ...outcome, standing: standing.value }) : standing;
   },
 });

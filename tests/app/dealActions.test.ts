@@ -1,5 +1,7 @@
+import { processDeadlines } from '../setup/processDeadlines';
 // @vitest-environment node
 // The deal memo, deal brief, open gaps, checklist standing, ask and answer check are catalog actions (#1625).
+import { expectOk } from '../expectOk';
 import { describe, expect, it, vi } from 'vitest';
 import { createCatalogSession } from '../../src/app/dispatchCatalog';
 import { CATALOG } from '../fixtures/catalogEntries';
@@ -12,9 +14,10 @@ import { MakeDealMemo } from '../../src/app/actions/dealMemo';
 import { OpenGaps } from '../../src/app/actions/openGaps';
 import { dealFindings } from '../../src/app/state';
 import { ownFilesId } from '../../src/domain/model';
-import type { Failure } from '../../src/domain/result';
-import { ok } from '../../src/domain/result';
+import { type Failure, ok } from '../../src/domain/result';
 import { emptyDeal, largeDeal, make, refusal } from './dealKit';
+
+vi.setConfig(processDeadlines('testTimeout'));
 
 const LOST: Failure = { kind: 'unreachable', message: 'The model service cannot be reached' };
 const down = async () => ({ ok: false as const, error: LOST });
@@ -99,7 +102,7 @@ describe('the checklist standing action', () => {
     const made = make();
     const dealId = await largeDeal(made);
     const result = await ChecklistStanding.run(made.store, { dealId });
-    expect(result.ok).toBe(true);
+    expectOk(result);
     if (!result.ok) return;
     expect(result.value.total).toBeGreaterThan(20);
     const settled = result.value.items.filter((row) => row.result === 'satisfied');
@@ -147,7 +150,7 @@ describe('the check everything action', () => {
     const { store } = made;
     const dealId = await emptyDeal(made);
     const toasts = store.get().ui.toasts;
-    expect(await CheckEverything.run(store, { dealId })).toEqual(ok(summary));
+    expect(await CheckEverything.run(store, { dealId })).toEqual(ok({ ...summary, standing: [] }));
     const checked = store.get().checks[dealId];
     expect(checked).toEqual({
       at, offerDeep: sample, left: { ...unchecked, changed: false, at: expect.any(String) }, failedAt: null,
@@ -164,7 +167,7 @@ describe('the ask action', () => {
     const made = make();
     const dealId = await largeDeal(made);
     const result = await Ask.run(made.store, { dealId, message: 'What is the position on the lock-up?' });
-    expect(result.ok).toBe(true);
+    expectOk(result);
     if (!result.ok) return;
     expect(result.value.text).toContain('The closest support in the data room');
     expect(Array.isArray(result.value.sources)).toBe(true);

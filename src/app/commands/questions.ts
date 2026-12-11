@@ -1,13 +1,17 @@
+import { citedFromModel } from '../../domain/cite';
+import { CitedValue, plainCited, sameCited } from '../../domain/citedValue';
 import { z } from 'zod';
 import { define, type Plan } from '../command';
 import {
-  Question, QuestionId, DealId, FindingId, QuestionStatus, Priority, Tombstone, Source, isRealDate, type Finding,
+  Question, QuestionId, DealId, FindingId, QuestionStatus, Priority, Tombstone, Source, type Finding,
 } from '../../domain/model';
-import { editQuestionField, setQuestionStatus, setResponse, checkQuestion, type QuestionField } from '../../domain/transitions';
+import { isRealDate } from '../../domain/dates';
+import {
+  editQuestionField, setQuestionStatus, setResponse, typedResponseEdit, checkQuestion, type QuestionField,
+} from '../../domain/transitions';
 import { ok, fail, notFound, rejected } from '../../domain/result';
 import { nextQuestionNumber, sharedNumbers, type State } from '../state';
 import { snapshotTitle } from '../../domain/tombstoneTitle';
-import { sameWords } from '../../domain/importExport';
 import { keepAside, otherCopies, type ShownNote } from './keptVersions';
 import { AskOrigin, linksForAsk } from '../askSubmission';
 import { changedElsewhere } from '../changedElsewhere';
@@ -143,7 +147,10 @@ export const RenumberQuestion = define({
   plan(state, input, ctx) {
     const q = state.questions[input.questionId];
     if (!q || q.dealId !== input.dealId) return fail(notFound('Question not found', input.questionId));
-    if (!sharedNumbers(state, q.dealId).has(q.n)) return fail(rejected(`Q${q.n} is the only question with that number`));
+    if (!sharedNumbers(state, q.dealId).has(q.n)) {
+      const message = `Q${q.n} is the only question with that number`;
+      return fail(rejected(message, q.id));
+    }
     const n = nextQuestionNumber(state, q.dealId);
     return ok({
       dealId: q.dealId,
@@ -186,7 +193,8 @@ export function repeatedQuestionRefusal(state: Pick<State, 'questions'>, ids: re
   const id = repeatedId(ids);
   if (id === undefined) return null;
   const number = state.questions[id]?.n;
-  return rejected(`${number === undefined ? 'A question' : `Q${number}`} is listed twice`);
+  const label = number === undefined ? 'A question' : `Q${number}`;
+  return rejected(`${label} is listed twice`, id);
 }
 
 /**
@@ -214,7 +222,8 @@ export const SetQuestionsStatus = define({
       const q = state.questions[questionId];
       if (!q || q.dealId !== input.dealId) return fail(notFound('A question is no longer here', questionId));
       const r = setQuestionStatus(q, status, { at: ctx.at, actor: ctx.actor });
-      if (!r.ok) return fail(rejected(`Q${q.n}: ${r.error.message}`));
+      // biome-ignore lint/plugin: render-error allowance, area PR 14
+      if (!r.ok) return fail(rejected(`Q${q.n}: ${r.error.message}`, q.id));
       if (!r.value.audit.length) continue;
       upserts.push({ kind: 'question' as const, record: r.value.record, expectedRev: q.rev });
       audit.push(...r.value.audit.map((a) => ({ ...a, kind: a.kind as any, recordId: q.id, dealId: q.dealId })));
@@ -233,6 +242,10 @@ export const SetQuestionsStatus = define({
 /** Use the existing response field's empty-value rule while keeping exact nonblank text (#1739). */
 export const responseText = (text: string): string => text.trim() ? text : '';
 
+function keepsStoredResponse(q: Question, text: string): boolean {
+  return plainCited(q.response) === text;
+}
+
 /** A person types or clears a response. Linked finding is marked/unmarked in the same transaction. */
 export const SetResponse = define({
   name: 'SetResponse',
@@ -250,17 +263,14 @@ export const SetResponse = define({
     const linked = q.linkedFinding ? state.findings[q.linkedFinding] : undefined;
     if (linked && linked.dealId !== input.dealId) return fail(notFound('Finding not found', linked.id));
     const text = responseText(input.response);
-    if (q.response === text) return ok({ upserts: [], audit: [] });
-    // a drafted or quoted response stays so only while its words do: once a person changes them it is theirs, and the
-    // draft's label and sources go, as an import already does with a changed response
-    const kept = q.provenance && q.provenance.origin !== 'human' && sameWords(text, q.response);
-    const human = { origin: 'human' as const, sources: [], actor: ctx.actor, at: ctx.at };
-    const prov = text ? (kept ? q.provenance : human) : undefined;
-    const r = setResponse(q, text, prov, linked, { at: ctx.at, actor: ctx.actor });
+    if (keepsStoredResponse(q, text)) return ok({ upserts: [], audit: [] });
+    const edit = typedResponseEdit(q, text, ctx);
+    const r = setResponse(q, edit.response, edit.provenance, linked, ctx);
     if (!r.ok) return r;
-    if (!checkQuestion(r.value.question.record).ok) {
-      return fail(rejected('This question is marked Answered. Change its status before clearing the response'));
-    }
+    const checked = checkQuestion(
+      r.value.question.record, 'This question is marked Answered. Change its status before clearing the response',
+    );
+    if (!checked.ok) return checked;
     const upserts: Plan['upserts'] = [{ kind: 'question', record: r.value.question.record, expectedRev: q.rev }];
     const audit: any[] = r.value.question.audit.map((a) => ({ ...a, recordId: q.id, dealId: q.dealId }));
     const changedFinding = r.value.finding && linked ? linked : null;
@@ -270,7 +280,8 @@ export const SetResponse = define({
         ...a, recordId: linked.id, dealId: q.dealId, ref: { questionId: q.id },
       })));
     }
-    return ok({ dealId: q.dealId, upserts, audit, ...responseUndo(q, text, changedFinding, kept) });
+    const undo = responseUndo(q, text, changedFinding, edit.provenance === q.provenance);
+    return ok({ dealId: q.dealId, upserts, audit, ...undo });
   },
 });
 
@@ -280,7 +291,7 @@ function responseUndo(
   const { dealId, id: questionId, response, provenance, n } = question;
   const lostOrigin = provenance && provenance.origin !== 'human' && !keptOrigin;
   // Undo restores the whole snapshot when removing a response, changing a mark, or dropping a draft's origin.
-  const inverse = !text || finding || lostOrigin
+  const inverse = !text || finding || lostOrigin || typeof response !== 'string'
     ? { command: 'RestoreQuestionSnapshot', input: { dealId, questionId, snapshot: question, finding } }
     : { command: 'SetResponse', input: { dealId, questionId, response } };
   return text ? { inverse } : { inverse, message: `Response removed from Q${n}`, alwaysSay: true };
@@ -349,7 +360,7 @@ const useAsResponseInput = z.object({
   sources: z.array(Source).default([]).describe('The documents the answer cites'),
   text: z.string().refine((v) => v.trim() !== '', 'Nothing written')   // kept as given, edge spaces included
     .describe('The answer\'s text'),
-  over: z.string().optional().describe('The response the person agreed to replace; refused if it has changed since'),
+  over: CitedValue.optional().describe('The response the person agreed to replace; refused if it has changed since'),
 });
 
 /** An answer from a conversation becomes the question's response. Status stays as it is: a person sets that. */
@@ -363,20 +374,33 @@ export const UseAsResponse = define({
   plan(state, input, ctx) {
     const q = state.questions[input.questionId];
     if (!q || q.dealId !== input.dealId) return fail(notFound('Question not found', input.questionId));
+    const response = citedFromModel(input.text, input.sources.length);
+    if (!plainCited(response).trim()) return fail(rejected('Nothing written'));
     // A response changed after the confirmation is a different response, including on Retry.
-    const current = responseText(q.response);
-    if (input.over !== undefined && input.over !== current) {
+    const current = q.response;
+    const over = input.over ?? current;
+    if (!sameCited(over, current)) {
       return fail(changedElsewhere('rejected', {
-        recordId: q.id, intent: input.text, base: input.over, current,
+        recordId: q.id, intent: plainCited(response), base: plainCited(over), current: plainCited(current),
       }));
     }
     const linked = q.linkedFinding ? state.findings[q.linkedFinding] : undefined;
-    const r = setResponse(q, input.text, { origin: 'chat', sources: input.sources, actor: ctx.actor, at: ctx.at }, linked, { at: ctx.at, actor: ctx.actor });
+    const provenance = { origin: 'chat' as const, sources: input.sources, actor: ctx.actor, at: ctx.at };
+    const r = setResponse(q, response, provenance, linked, ctx);
     if (!r.ok) return r;
     const { draft: _d, ...rec } = r.value.question.record;
     const upserts: any[] = [{ kind: 'question', record: rec, expectedRev: q.rev }];
     const audit: any[] = r.value.question.audit.map((a) => ({ ...a, recordId: q.id, dealId: q.dealId }));
     if (r.value.finding && linked) { upserts.push({ kind: 'finding', record: r.value.finding.record, expectedRev: linked.rev }); audit.push(...r.value.finding.audit.map((a) => ({ ...a, recordId: linked.id, dealId: q.dealId, ref: { questionId: q.id } }))); }
-    return ok({ dealId: q.dealId, upserts, audit, inverse: { command: 'RestoreQuestionSnapshot', input: { dealId: q.dealId, questionId: q.id, snapshot: q, finding: r.value.finding && linked ? linked : null } }, message: q.response.trim() ? `Response to Q${q.n} replaced` : `Response recorded on Q${q.n}` });
+    return ok({
+      dealId: q.dealId,
+      upserts,
+      audit,
+      inverse: {
+        command: 'RestoreQuestionSnapshot',
+        input: { dealId: q.dealId, questionId: q.id, snapshot: q, finding: r.value.finding ? linked ?? null : null },
+      },
+      message: plainCited(q.response).trim() ? `Response to Q${q.n} replaced` : `Response recorded on Q${q.n}`,
+    });
   },
 });

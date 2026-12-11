@@ -1,11 +1,13 @@
 // @vitest-environment node
 // The proof (#1739), the deal's work: unresolved points, settled questions, exports and the memo.
-import { existsSync, mkdirSync, mkdtempSync, rmSync, statSync } from 'node:fs';
+import { processDeadlines } from '../setup/processDeadlines';
+import fs, { existsSync, mkdirSync, mkdtempSync, rmSync, statSync, readFileSync } from 'node:fs';
 import path from 'node:path';
-import { afterAll, beforeAll, expect, test } from 'vitest';
+import { afterAll, beforeAll, expect, test, vi } from 'vitest';
 import { hasHostOffice } from './hostWorkData';
 import { buildProofProgram, profile, stopHostsUnder, until } from '../cli/proof/program';
 import { approved, done, startTeam, writeDataRoom, type Pc } from '../cli/proof/team';
+import { action, deals, setup } from '../cli/runnerHarness';
 import { processTimeout } from './hostLifecycleHarness';
 
 const office = test.skipIf(!hasHostOffice);
@@ -16,12 +18,12 @@ beforeAll(async () => {
   program = await buildProofProgram();
   mkdirSync('out', { recursive: true });
   root = mkdtempSync(path.resolve('out/cli-proof-deal-'));
-}, processTimeout * 3);
+}, processTimeout);
 afterAll(async () => {
   await stopHostsUnder(root);
   rmSync(program.dir, { recursive: true, force: true });
   rmSync(root, { recursive: true, force: true });
-});
+}, processTimeout);
 
 const CHECKLIST = [
   'Section: Legal',
@@ -30,7 +32,54 @@ const CHECKLIST = [
   'The financial model has been audited',
 ].join('\n');
 
-office('unresolved points become questions, settled questions close, and the work is exported', async () => {
+test('local save failures keep the thrown text in CLI text and JSON', async ({ onTestFinished }) => {
+  const { go, home, out, err } = setup({
+    reply: ({ name }) => name === 'GetDeal' ? action(deals[1]) : undefined,
+  });
+  onTestFinished(() => rmSync(home, { recursive: true, force: true }));
+  expect(await go('open', '1')).toBe(0);
+  const state = path.join(home, 'cli.json');
+  const saved = readFileSync(state, 'utf8');
+  const ledger = path.join(home, 'deal-numbers');
+  const rename = fs.renameSync;
+  const mkdir = fs.mkdirSync;
+  const blockSave = vi.spyOn(fs, 'renameSync').mockImplementation((from, to) => {
+    if (to === state) throw 'state storage unavailable';
+    return rename(from, to);
+  });
+  const blockLedger = vi.spyOn(fs, 'mkdirSync').mockImplementation((folder, options) => {
+    if (folder === ledger) {
+      throw new Error('cannot open ledger folder', { cause: new Error('storage offline') });
+    }
+    return mkdir(folder, options);
+  });
+  const cases = [
+    {
+      args: ['open', 'Project Atlas Holdings'], message: 'cli.json could not be saved',
+      cause: 'state storage unavailable',
+    },
+    { args: ['deals'], message: 'deal numbers could not be saved: cannot open ledger folder: storage offline' },
+  ];
+  try {
+    for (const { args, message, cause } of cases) {
+      expect(await go(...args)).toBe(1);
+      expect(await go(...args, '--format', 'json')).toBe(1);
+      expect.soft(err.at(-1)).toContain(message);
+      const result = JSON.parse(out.at(-1)!);
+      expect.soft(result).toMatchObject({ ok: false, error: { code: 'failed', message } });
+      if (cause) {
+        expect.soft(err.at(-1)).toContain(cause);
+        expect.soft(result.error.cause).toContain(cause);
+      }
+    }
+  } finally {
+    blockLedger.mockRestore();
+    blockSave.mockRestore();
+  }
+  expect(readFileSync(state, 'utf8')).toBe(saved);
+}, processTimeout);
+
+office('a checked checklist supports single-item rechecks and search', async () => {
   pc = profile(program.file, path.join(root, 'pc'), { PUNCHLIST_PROOF_UNHANDLED: path.join(root, 'unhandled.jsonl') });
   await startTeam(pc, root, writeDataRoom(root));
   const preview = done(await pc.json('import', 'items', '--preview', '--layer', 'broad', '--text', CHECKLIST));
@@ -50,7 +99,9 @@ office('unresolved points become questions, settled questions close, and the wor
   const found = done(await pc.json('search', 'lock-up', '--deal', '1'));
   expect(found.counts).toMatchObject({ finding: 1, item: 1 });
   expect(found.hits.length).toBe(found.total);
+}, processTimeout);
 
+office('unresolved points become questions and settled questions close', async () => {
   const unresolved = done(await pc.json('add', 'unresolved', '--preview', '--deal', '1'));
   expect(unresolved.points.map((point: { kind: string }) => point.kind)).toEqual(['finding', 'gap']);
   const retried = done(await pc.json('retry', 'unresolved', '--points', JSON.stringify([unresolved.points[0]]),
@@ -71,6 +122,9 @@ office('unresolved points become questions, settled questions close, and the wor
     JSON.stringify(settled.items.map((row: { questionId: string }) => row.questionId)), '--deal', '1');
   expect(closing.data).toBeDefined();
   expect(done(await pc.json('questions', '--status', 'closed', '--deal', '1')).items).toHaveLength(1);
+}, processTimeout);
+
+office('questions export and a memo saves in both formats', async () => {
   const out = path.join(root, 'out');
   mkdirSync(out);
   done(await pc.json('export', 'questions', '--to', path.join(out, 'questions.xlsx'), '--deal', '1'));
@@ -80,7 +134,7 @@ office('unresolved points become questions, settled questions close, and the wor
   for (const name of ['memo.docx', 'memo.pdf']) {
     expect(existsSync(path.join(out, name)) && statSync(path.join(out, name)).size).toBeGreaterThan(1000);
   }
-}, processTimeout * 3);
+}, processTimeout);
 
 office('checklist items are listed, added, grouped, turned off and on, and a firm list is brought in', async () => {
   const list = { layer: 'sector', name: 'Solar', items: [{ text: 'The panels carry a warranty' },
@@ -106,7 +160,7 @@ office('checklist items are listed, added, grouped, turned off and on, and a fir
   expect(done(await pc.json('items', '--standing', '--filter', 'off', '--deal', '1')).items).toHaveLength(1);
   done(await pc.json('enable', 'items', '--on', JSON.stringify([two.id]), '--deal', '1'));
   expect(done(await pc.json('items', '--standing', '--filter', 'off', '--deal', '1')).items).toHaveLength(0);
-}, processTimeout * 3);
+}, processTimeout);
 
 office('an issues list is previewed, brought in and removed, and an import is undone', async () => {
   // Keep this proof separate from the earlier deal's background document checks.
@@ -122,11 +176,14 @@ office('an issues list is previewed, brought in and removed, and an import is un
   expect((await findings()).map((finding) => finding.title).sort()).toEqual(text.split('\n').sort());
   // The import's follow-up writes can delay undo on a loaded runner.
   const undone = await until('the import to be taken back', () => pc.json('undo', brought.undo.handle),
-    (result) => result.code === 0, 150);
+    (result) => result.code === 0);
   done(undone);
   expect(await findings()).toHaveLength(0);
 
   expect(await importIssues()).toMatchObject({ created: 2 });
   await approved(pc, 'remove', 'issues', '--list', '1', '--deal', dealId);
   expect(await findings()).toHaveLength(0);
-}, processTimeout * 3);
+}, processTimeout);
+
+vi.setConfig(processDeadlines('testTimeout', 'hookTimeout'));
+export const keepDefaultDeadlines = true;

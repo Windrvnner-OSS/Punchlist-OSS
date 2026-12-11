@@ -136,6 +136,7 @@ function catalogAdmission(
     const quiet = entry.name === 'Retry' || entry.name === 'DiscardOperation';
     const refused = store.commandAdmission(entry.name, { quiet });
     if (entry.name === 'Chat' && refused && !refused.ok && 'reason' in refused.error
+      // biome-ignore lint/plugin: render-error allowance, area PR 10
       && refused.error.reason === 'signedOut') return fail(chatSignIn(refused.error.message));
     return refused;
   }

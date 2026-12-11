@@ -1,4 +1,6 @@
 // @vitest-environment node
+import { processDeadlines } from '../setup/processDeadlines';
+import { waitForStep } from '../deadlines';
 import { expect, test, vi } from 'vitest';
 import { EditQuestionField } from '../../src/app/commands/questions';
 import type { Store } from '../../src/app/store';
@@ -23,10 +25,11 @@ test('host shutdown finishes an admitted catalog edit that has not entered the S
       await release.promise;
       return catalog(runtime, { method: 'catalog.dispatch', payload: { name: 'EditQuestionField', input } });
     });
-    await entered.promise;
-    const closing = host.close();
+    let closing: Promise<void> | undefined;
     try {
-      await Promise.race([quiescing, closing]);
+      await waitForStep(entered.promise, 'the admitted edit to enter the catalog', 25_000);
+      closing = host.close();
+      await waitForStep(Promise.race([quiescing, closing]), 'the Store to quiesce during shutdown', 25_000);
       expect(await host.accept(async () => ok(undefined))).toMatchObject({ ok: false });
       expect((await readDurable(options, input.questionId)).text).toBe('Original');
       release.resolve();
@@ -65,17 +68,18 @@ test('a hosted TeamFolder change drains a Store edit held after its pending jour
 
       // Store work can already be in progress without occupying a public host admission.
       const edit = store.dispatch(EditQuestionField, input);
-      const catalog = createCatalogPeer(new AbortController().signal);
-      await pending.promise;
-      const switching = host.withReply(async () => {
-        const reply = await host.accept<unknown>((runtime) => catalog(runtime, {
-          method: 'catalog.dispatch', payload: { name: 'TeamFolder', input: { folder: replacement.folder } },
-        }));
-        expect(reply).toMatchObject({ ok: true, value: { kind: 'action', data: { path: replacement.folder } } });
-        return true;
-      });
+      const signal = new AbortController().signal;
+      const catalog = createCatalogPeer(signal);
+      let switching: ReturnType<typeof host.withReply> | undefined;
       try {
-        await Promise.race([quiescing, switching]);
+        await waitForStep(pending.promise, 'the edit journal write to become pending', 25_000);
+        switching = host.withReply<unknown>(async () => {
+          const reply = await host.accept(async (runtime) => ok(await catalog(runtime, {
+            method: 'catalog.dispatch', payload: { name: 'TeamFolder', input: { folder: replacement.folder } },
+          })));
+          return reply;
+        }, signal);
+        await waitForStep(Promise.race([quiescing, switching]), 'the Store to quiesce during folder switch', 25_000);
         expect(store.quiescing).toBe(true);
         expect(options.install.places().sharedPath).toBe(options.folder);
         expect(await readDurable(options, input.questionId)).toMatchObject({
@@ -83,7 +87,10 @@ test('a hosted TeamFolder change drains a Store edit held after its pending jour
         });
         release.resolve();
         expect(await edit).toMatchObject({ ok: true });
-        expect(await switching).toEqual(ok(undefined));
+        expect(await switching).toMatchObject({
+          result: { ok: true, value: { ok: true, value: { kind: 'action', data: { path: replacement.folder } } } },
+          switchResult: ok(undefined),
+        });
         expect(host.active()?.folder).toBe(replacement.folder);
         expect(options.install.places().sharedPath).toBe(replacement.folder);
         expect(await readDurable(options, input.questionId)).toMatchObject({
@@ -113,3 +120,6 @@ function noticeQuiesce(store: Store) {
   });
   return started.promise;
 }
+
+vi.setConfig(processDeadlines('testTimeout'));
+export const keepDefaultDeadlines = true;

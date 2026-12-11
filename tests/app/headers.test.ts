@@ -1,7 +1,7 @@
 // A due diligence log rarely starts in cell A1: there is a title, some padding, sometimes a cover sheet.
+import { chained } from '../../src/domain/errors';
 import { describe, it, expect } from 'vitest';
-import { readCsv } from '../../src/domain/sheets';
-import { tableFrom, type Sheet } from '../../src/domain/sheets';
+import { readCsv, tableFrom, type Sheet } from '../../src/domain/sheets';
 import { findHeaderRow, suggestMapping, prepareImport } from '../../src/domain/importExport';
 
 const LOG = [['#', 'Question', 'Response', 'Status'], [1, 'First question', '', ''], [2, 'Second question', 'Yes', 'Answered']];
@@ -17,7 +17,11 @@ function book(sheets: Record<string, { cells: any[][]; origin: string }[]>): She
   });
 }
 const read = (src: Sheet[] | Uint8Array, opts?: { sheet?: string; headerRow?: number }) => {
-  if (ArrayBuffer.isView(src)) { const r = readCsv(src, opts); if (!r.ok) throw new Error(r.error.message); return r.value; }
+  if (ArrayBuffer.isView(src)) {
+    const result = readCsv(src, opts);
+    if (!result.ok) throw chained(result.error.message, result.error);
+    return result.value;
+  }
   const t = tableFrom(src, opts); if (!t) throw new Error('no rows'); return t;
 };
 

@@ -3,9 +3,10 @@ import type { FamilyLink } from '../domain/familyLink';
 import {
   AuditEntry, type Deal, type Finding, type Member, type Operation, type Question, type RecordKind, type Tombstone,
 } from '../domain/model';
+import { firstReadableVersionData } from '../domain/versions';
 import type { Transaction, Version } from '../ports';
 import type { Plan } from './command';
-import { clearConflict, putConflict } from './recordBuckets';
+import { bucketKey, clearConflict, putConflict } from './recordBuckets';
 import type { RecordConflict, State } from './state';
 import { resultsOf } from './storeRecords';
 
@@ -25,20 +26,27 @@ function receiptAudit(before: State['audit'], entries: AuditEntry[]): State['aud
   return audit;
 }
 
+const PURGED_RECORD_BUCKETS = ['questions', 'findings', 'tombstones', 'items', 'familyLinks'] as const;
+const CONFLICT_BUCKETS = ['conflicts', 'familyLinkConflicts'] as const;
+
 function purgeDeal(state: State, dealId: string) {
-  for (const bucket of [state.questions, state.findings, state.tombstones, state.items, state.familyLinks]) {
+  for (const key of PURGED_RECORD_BUCKETS) {
+    const bucket = state[key];
     for (const [id, record] of Object.entries(bucket)) {
       if (record.dealId === dealId && id !== dealId) delete bucket[id];
     }
   }
-  for (const bucket of [state.conflicts, state.familyLinkConflicts]) {
+  for (const key of CONFLICT_BUCKETS) {
+    const bucket = state[key];
     for (const [id, conflict] of Object.entries(bucket)) {
       if (conflict.dealId === dealId) delete bucket[id];
     }
   }
 }
 
-function applyUpsert(state: State, write: Plan['upserts'][number], rev: number, projection: TargetProjection) {
+function applyUpsert(
+  state: State, write: Pick<Plan['upserts'][number], 'kind' | 'record'>, rev: number, projection: TargetProjection,
+) {
   const record = { ...write.record };
   if ('rev' in record) record.rev = rev;
   const { id } = record;
@@ -111,8 +119,28 @@ function applyConflicts(state: State, plan: Plan, revs: Record<string, number>, 
   }
   for (const reopened of plan.reopen ?? []) {
     const { kind, id, versions } = reopened;
-    const conflict = projection.conflictOf(kind, id, revs[id] ?? 0, versions);
-    if (conflict) putConflict(state, conflict);
+    const rev = revs[id] ?? 0;
+    const conflict = projection.conflictOf(kind, id, rev, versions);
+    if (!conflict) continue;
+    putConflict(state, conflict);
+    // Undo keeps raw alternatives, but the Store shows the parsed version just as it does on load (#2062).
+    const shown = firstReadableVersionData(conflict.versions);
+    if (shown) applyUpsert(state, { kind, record: shown }, rev, projection);
+  }
+}
+
+/** Receipts own the buckets they edit, leaving unrelated deal records untouched and unscanned. */
+function copyChangedBuckets(state: State, before: State, plan: Plan) {
+  const writes = [...plan.upserts, ...(plan.removes ?? [])];
+  const changed = new Set(writes.map((write) => bucketKey(write.kind)));
+  if (plan.purgeDeal) {
+    for (const key of PURGED_RECORD_BUCKETS) changed.add(key);
+  }
+  for (const key of changed) {
+    if (key) Object.assign(state, { [key]: { ...before[key] } });
+  }
+  if (plan.purgeDeal || plan.reopen?.length || writes.some((write) => write.resolves)) {
+    for (const key of CONFLICT_BUCKETS) Object.assign(state, { [key]: { ...before[key] } });
   }
 }
 
@@ -122,22 +150,17 @@ export function applyTarget(
 ): State {
   const state = {
     ...before,
-    deals: { ...before.deals },
-    questions: { ...before.questions },
-    findings: { ...before.findings },
-    tombstones: { ...before.tombstones },
-    items: { ...before.items },
-    familyLinks: { ...before.familyLinks },
-    familyLinkConflicts: { ...before.familyLinkConflicts },
-    firmList: { ...before.firmList },
-    members: { ...before.members },
-    conflicts: { ...before.conflicts },
     ops: { ...before.ops, [op.id]: op },
     audit: receiptAudit(before.audit, entries),
   };
+  copyChangedBuckets(state, before, plan);
   if (plan.purgeDeal) purgeDeal(state, plan.purgeDeal);
+  for (const write of plan.upserts) {
+    // Reopening restores the original heads. Its upsert is not a new record to show (#2062).
+    if (plan.reopen?.some(({ kind, id }) => kind === write.kind && id === write.record.id)) continue;
+    applyUpsert(state, write, revs[write.record.id], projection);
+  }
   applyConflicts(state, plan, revs, projection);
-  for (const write of plan.upserts) applyUpsert(state, write, revs[write.record.id], projection);
   for (const remove of plan.removes ?? []) applyRemove(state, remove);
   return state;
 }
@@ -164,6 +187,22 @@ export function settledTarget(plan: Plan, revs: Record<string, number>, op: Oper
   };
 }
 
+/** Draft all settles two operations per question. Save their full receipts with the first journal settlement. */
+function draftReceipt(plan: Plan, op: Operation, now: () => string) {
+  if (op.command !== 'RequestDraft' && op.command !== 'ApplyDraft') return undefined;
+  let settled: Operation | undefined;
+  return {
+    complete(revs: Record<string, number>) {
+      settled = settledTarget(plan, revs, op, now());
+      return settled;
+    },
+    saved(revs: Record<string, number>) {
+      // The repository returns the operation's revision only when it wrote the settled receipt.
+      return revs[op.id] === undefined ? undefined : settled;
+    },
+  };
+}
+
 export function itemDealsTouched(state: State, plan: Plan) {
   return new Set([
     ...plan.upserts.flatMap((write) => write.kind === 'item' ? [(write.record as Item).dealId] : []),
@@ -171,9 +210,11 @@ export function itemDealsTouched(state: State, plan: Plan) {
   ]);
 }
 
-export function targetTransaction(
+type SeenOf = (kind: RecordKind, id: string) => { seen?: string[] };
+
+function targetTransaction(
   plan: Plan, op: Operation, at: string, actor: string, pendingRev: number,
-  seenOf: (kind: RecordKind, id: string) => { seen?: string[] },
+  seenOf: SeenOf,
 ): Transaction {
   const settled = completedOperation(plan, op, at);
   // Keep result identities in the first receipt, so losing its reply cannot lose Import Undo.
@@ -203,5 +244,26 @@ export function targetTransaction(
     ...(plan.seen ? { seen: plan.seen, checkLocalSeen: plan.checkLocalSeen } : {}),
     ...(plan.reopen ? { reopen: plan.reopen } : {}),
     audit: plan.audit.map((entry) => AuditEntry.parse({ ...entry, at, actor, opId: op.id })),
+  };
+}
+
+export interface TargetReceipt {
+  operation: Operation;
+  durable: boolean;
+}
+
+export function prepareTargetReceipt(
+  plan: Plan, op: Operation, at: string, actor: string, pendingRev: number,
+  seenOf: SeenOf, now: () => string,
+) {
+  const tx = targetTransaction(plan, op, at, actor, pendingRev, seenOf);
+  const draft = draftReceipt(plan, op, now);
+  if (draft) tx.completeReceipt = draft.complete;
+  return {
+    tx,
+    settle(revs: Record<string, number>): TargetReceipt {
+      const saved = draft?.saved(revs);
+      return { operation: saved ?? settledTarget(plan, revs, op, now()), durable: saved !== undefined };
+    },
   };
 }

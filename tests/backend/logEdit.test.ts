@@ -1,7 +1,10 @@
+import { processDeadlines } from '../setup/processDeadlines';
+import { processTimeout } from '../deadlines';
 // Writing into a person's own Q&A log through LibreOffice: the values change, and everything else in the file stays as it was.
-import { describe, it, expect } from 'vitest';
+import { chained } from '../../src/domain/errors';
+import { describe, it, expect, vi } from 'vitest';
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
-import { execFileSync } from 'node:child_process';
+import { runSyncOutput } from '../processChild';
 import { libreOfficeConverter, editJob } from '../../src/backend/convert';
 import { editXlsx } from '../../src/backend/xlsxEdit';
 import { editLog } from '../../src/backend/spreadsheets';
@@ -45,13 +48,15 @@ function counterpartyLog(o: { table?: boolean } = {}): string {
     put('xl/worksheets/_rels/sheet1.xml.rels', `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="${rel}/table" Target="../tables/table1.xml"/></Relationships>`);
     const sheet = path.join(dir, 'x', 'xl/worksheets/sheet1.xml'); fs.writeFileSync(sheet, fs.readFileSync(sheet, 'utf8').replace('</worksheet>', `<tableParts count="1"><tablePart xmlns:r="${rel}" r:id="rId1"/></tableParts></worksheet>`));
   }
-  execFileSync('zip', ['-q', '-r', path.join(dir, 'log.xlsx'), '.'], { cwd: path.join(dir, 'x') });
+  runSyncOutput('zip', ['-q', '-r', path.join(dir, 'log.xlsx'), '.'], {
+    timeout: processTimeout, cwd: path.join(dir, 'x'),
+  });
   return path.join(dir, 'log.xlsx');
 }
 /** the XML of one part of an .xlsx */
 function part(bytes: Uint8Array, name: string): string {
   const dir = tmp(); const f = path.join(dir, 'out.xlsx'); fs.writeFileSync(f, bytes);
-  return execFileSync('unzip', ['-p', f, name], { encoding: 'utf8' });
+  return runSyncOutput('unzip', ['-p', f, name], { timeout: processTimeout, encoding: 'utf8' });
 }
 /** the style index of one cell in a sheet's XML */
 const styleOf = (xml: string, ref: string) => xml.match(new RegExp(`<c r="${ref}"[^>]*?s="(\\d+)"`))?.[1];
@@ -78,7 +83,7 @@ function formulaLog(extension: 'ods' | 'xls', formula = 'LEN(B4)'): string {
     `$1<c r="E4"><f>${formula}</f><v>34</v></c>$2`));
   fs.writeFileSync(file, writeZip(zip));
   const folder = path.dirname(file);
-  execFileSync(soffice, [
+  runSyncOutput(soffice, [
     `-env:UserInstallation=file://${folder}/conversion`, '--headless', '--convert-to', extension,
     '--outdir', folder, file,
   ], { stdio: 'ignore', timeout: 20_000 });
@@ -115,7 +120,7 @@ describe.skipIf(!has)('formula cells in other workbook formats', () => {
       expect(!saved.ok && saved.error.kind).toBe('rejected');
       expect(fs.existsSync(path.join(path.dirname(file), '01. Archive'))).toBe(false);
       expect(fs.readFileSync(file)).toEqual(before);
-    }, 30_000);
+    }, processTimeout);
   }
 });
 
@@ -143,7 +148,7 @@ describe.skipIf(!has)('inserting rows into other workbook formats', () => {
       expect(notes.grid).toEqual([['Internal notes']]);
       if (!saved.ok || saved.value.status !== 'written') throw new Error(JSON.stringify(saved));
       expect(fs.readFileSync(path.join(path.dirname(file), '01. Archive', saved.value.archive))).toEqual(before);
-    }, 30_000);
+    }, processTimeout);
   }
 });
 
@@ -212,7 +217,7 @@ describe('names that also refer to another worksheet', () => {
     const [log, notes] = await lo.sheets!(file);
     expect(log.grid[5].slice(0, 2)).toEqual(['3', 'Q three']);
     expect(notes.grid).toEqual([['Internal notes']]);
-  }, 60_000);
+  }, processTimeout);
 });
 
 it.skipIf(!has)('keeps a structured-reference column name that resembles a worksheet range', async () => {
@@ -245,7 +250,7 @@ it.skipIf(!has)('keeps a structured-reference column name that resembles a works
   expect(after.grid[0][5]).toBe('6');
   expect(part(bytes, 'xl/tables/table1.xml')).toContain(`name="${header}"`);
   expect(fs.readFileSync(file)).toEqual(Buffer.from(before));
-}, 30_000);
+}, processTimeout);
 
 describe('the edit job', () => {
   it('escapes line breaks, tabs and backslashes, so one step stays on one line', () => {
@@ -289,19 +294,21 @@ describe.skipIf(!has)('writing into a Q&A log', () => {
     expect(styles).toContain('FF1F3864'); expect(styles).toContain('FFFFF2CC');
     expect(styleOf(xml, 'B6')).toBe(styleOf(xml, 'B5')); expect(styleOf(xml, 'D6')).toBe(styleOf(xml, 'D5'));   // the new row takes the shading of the row above (a cell given two lines also wraps, so C5's style differs)
     expect(styleOf(xml, 'B3')).not.toBe(styleOf(xml, 'B5'));
-  }, 60_000);
+  }, processTimeout);
 
-  it.skipIf(!hasMetricFont('Calibri'))('keeps the column widths (requires Calibri or Carlito)', async () => {
+  it('keeps the column widths (requires Calibri or Carlito)', async ({ skip }) => {
+    if (!hasMetricFont('Calibri')) skip();
     const bytes = await fillCellAndAddRow(counterpartyLog());
     const xml = part(bytes, 'xl/worksheets/sheet1.xml');
     expect(xml).toMatch(/<col [^>]*max="3" min="2"[^>]*width="50"|<col [^>]*min="2"[^>]*max="3"[^>]*width="50"/);
-  }, 60_000);
+  }, processTimeout);
 });
 
 describe.skipIf(!has)('writing into a Q&A log of another kind', () => {
   for (const ext of ['xls', 'ods', 'xlsm']) it(`keeps a .${ext} a .${ext}, with the new values and its other sheet`, async () => {
     const x = counterpartyLog(); const dir = path.dirname(x);
-    execFileSync(soffice, [`-env:UserInstallation=file://${dir}/p`, '--headless', '--convert-to', ext, '--outdir', dir, x], { stdio: 'ignore' });
+    const args = [`-env:UserInstallation=file://${dir}/p`, '--headless', '--convert-to', ext, '--outdir', dir, x];
+    runSyncOutput(soffice, args, { timeout: processTimeout, stdio: 'ignore' });
     const f = path.join(dir, `log.${ext}`);
     const bytes = await lo.edit!(f, 'Lender Q&A', [
       { kind: 'cell', row: 4, col: 2, value: 'Fabrikam' },
@@ -310,7 +317,9 @@ describe.skipIf(!has)('writing into a Q&A log of another kind', () => {
       { kind: 'cell', row: 5, col: 1, value: 'Is there a tax equity investor?' },
     ]);
     const out = path.join(tmp(), `out.${ext}`); fs.writeFileSync(out, bytes);
-    expect(execFileSync('file', ['-b', out], { encoding: 'utf8' })).toMatch(ext === 'xls' ? /Excel|Composite Document/ : ext === 'ods' ? /OpenDocument/ : /Zip|Excel|OOXML/);
+    const format = ext === 'xls' ? /Excel|Composite Document/ : ext === 'ods' ? /OpenDocument/ : /Zip|Excel|OOXML/;
+    const description = runSyncOutput('file', ['-b', out], { timeout: processTimeout, encoding: 'utf8' });
+    expect(description).toMatch(format);
     const [log, notes] = await lo.sheets!(out);
     expect(notes.name).toBe('Notes');
     expect(log.grid.slice(3)).toEqual([
@@ -318,7 +327,7 @@ describe.skipIf(!has)('writing into a Q&A log of another kind', () => {
       ['2', 'Who is the EPC contractor?', 'Fabrikam', 'Open'],
       ['3', 'Is there a tax equity investor?', '', ''],
     ]);
-  }, 60_000);
+  }, processTimeout);
 });
 
 describe('writing into an .xlsx by editing the file itself', () => {
@@ -356,7 +365,7 @@ describe('writing into an .xlsx by editing the file itself', () => {
       ['2', 'Who is the EPC contractor?', 'Fabrikam & partners, under a\nfixed-price contract', 'Open'],
       ['3', 'Is there a tax equity investor?', '', 'Open'],
     ]);
-  }, 60_000);
+  }, processTimeout);
 });
 
 describe('which way a log is written', () => {
@@ -381,7 +390,7 @@ describe.skipIf(!has)('updating a log where it is', () => {
     const archiveName = 'Lender A Q&A 2026-11-15 1612.xlsx';
     const sheet = 'Lender Q&A';
     const opened = await logs.read(at, { sheet, headerRow: 3 });
-    if (!opened.ok) throw new Error(opened.error.message);
+    if (!opened.ok) throw chained(opened.error.message, opened.error);
     const { stamp } = opened.value;
     expect(await logs.stamp(at)).toEqual({ ok: true, value: stamp });
 
@@ -395,7 +404,7 @@ describe.skipIf(!has)('updating a log where it is', () => {
     const [log] = await lo.sheets!(logPath);
     expect(log.grid[4]).toEqual(['2', 'Who is the EPC contractor?', 'Fabrikam', 'Open']);
     expect(await logs.save(request)).toEqual({ ok: true, value: { status: 'later' } });
-  }, 60_000);
+  }, processTimeout);
   // #1107: a CSV cell is written exactly as given, so what the next update reads back is not a change
   it('writes a CSV log\'s cells exactly as given and reads them back as unchanged', async () => {
     const folder = tmp();
@@ -412,23 +421,25 @@ describe.skipIf(!has)('updating a log where it is', () => {
       ({ id: `q${i + 1}`, n: i + 1, text: `Question ${i + 1}`, askedBy: 'Lender A', response });
     const questions = given.map((response, i) => asked(response, i) as unknown as Question);
     const first = await logs.read(at, opts);
-    if (!first.ok) throw new Error(first.error.message);
+    if (!first.ok) throw chained(first.error.message, first.error);
     expect(await logs.stamp(at)).toEqual({ ok: true, value: first.value.stamp });
     const plan = logWrite(first.value, map, questions);
     const saved = await logs.save({ ...at, sheet: 'Sheet1', steps: plan.steps, stamp: first.value.stamp });
     expect(saved).toMatchObject({ ok: true, value: { status: 'written' } });
     expect(fs.readFileSync(path.join(folder, file), 'utf8')).toBe(csv((i) => given[i]));
     const second = await logs.read(at, opts);
-    if (!second.ok) throw new Error(second.error.message);
+    if (!second.ok) throw chained(second.error.message, second.error);
     expect(saved).toMatchObject({ ok: true, value: { stamp: second.value.stamp } });
     expect(await logs.stamp(at)).toEqual({ ok: true, value: second.value.stamp });
     expect(second.value.rows.map((r) => r[2])).toEqual(given);
     const again = logWrite(second.value, map, questions, new Map(Object.entries(plan.sent)));
     expect(again).toMatchObject({ steps: [], updated: 0, answered: 0, taken: {}, displaced: {} });
-  }, 60_000);
+  }, processTimeout);
   it('says so when the log is not where it was', async () => {
     const { folder, logs } = setup();
     expect(await logs.read({ folder, file: 'Gone.xlsx' }, { sheet: 'Lender Q&A', headerRow: 3 })).toMatchObject({ ok: false, error: { kind: 'notFound' } });
     expect(await logs.save({ folder: path.join(folder, 'gone'), file: 'Lender A Q&A.xlsx', sheet: 'Lender Q&A', steps, stamp: 'x' })).toMatchObject({ ok: false, error: { kind: 'notFound' } });
   });
 });
+
+vi.setConfig(processDeadlines('testTimeout'));

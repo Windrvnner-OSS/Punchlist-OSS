@@ -1,9 +1,11 @@
 import { z } from 'zod';
 import { control } from '../../control';
 import { withoutSecrets } from '../../domain/errors';
+import { signInAddressSecrets } from '../../domain/signInAddress';
 import { keyFailureMessage } from '../../domain/keyFailure';
 import {
-  errorChainText, fail, failureText, invalid, notFound, ok, rejected, settled, unavailable, type Failure, type Result,
+  errorText, fail, failureParts, failureText, invalid, notFound, ok, rejected, settled, unavailable,
+  type Failure, type Result,
 } from '../../domain/result';
 import type { AiSignIn, SignInStatus } from '../../ports';
 import { defineAction } from '../action';
@@ -16,7 +18,7 @@ function safeSignIn<T>(run: () => Promise<Result<T>>, refusal: (error: Failure) 
   return settled(async () => {
     const result = await run();
     return result.ok ? result : refusal(result.error);
-  }, (error) => refusal({ kind: 'failed', message: errorChainText(error) }));
+  }, (error) => refusal({ kind: 'failed', message: errorText(error) }));
 }
 
 /** the problem the host reports for the last sign-in, with a hint when a key can be used instead */
@@ -74,7 +76,7 @@ const safeKeyFailure = (key: string) => (error: Failure) => {
     return fail({ ...error, message, ...(error.cause ? { cause: withoutSecrets(error.cause, [key]) } : {}) });
   }
   const message = keyFailureMessage(kind, reason);
-  const said = 'cause' in error && error.cause ? error.cause : error.message === message ? '' : error.message;
+  const said = failureParts(error).cause ?? (error.message === message ? '' : error.message);
   return fail({ kind, message, ...(said ? { cause: withoutSecrets(said, [key]) } : {}) } as Failure);
 };
 
@@ -102,9 +104,9 @@ async function startSignInSso(signin: AiSignIn | undefined, connection?: AbortSi
 async function finishSignIn(signin: AiSignIn | undefined, address: string): Promise<Result<void>> {
   if (!signin?.complete) return missingSignIn();
   const complete = signin.complete.bind(signin);
-  // the address holds the one-use code, so it is removed from anything said about it
+  const secrets = signInAddressSecrets(address);
   const result = await safeSignIn(() => complete(address), (error) => fail({
-    kind: 'invalid', message: withoutSecrets(saying(error, 'That sign-in address was not accepted.'), [address]),
+    kind: 'invalid', message: withoutSecrets(saying(error, 'That sign-in address was not accepted.'), secrets),
   }));
   return result.ok ? ok(undefined) : result;
 }

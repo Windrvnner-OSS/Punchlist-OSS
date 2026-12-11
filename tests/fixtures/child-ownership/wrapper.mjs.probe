@@ -1,0 +1,39 @@
+import { createRequire } from 'node:module';
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
+
+const project = createRequire(join(process.env.PUNCHLIST_PROBE_ROOT, 'package.json'));
+const { transformWithOxc } = await import(pathToFileURL(project.resolve('vite')).href);
+const require = createRequire(import.meta.url);
+
+const forms = {
+  parenthesized: (value) => '(' + value + ')',
+  as: (value) => '(' + value + ' as any)',
+  satisfies: (value) => '(' + value + ' satisfies any)',
+  assertion: (value) => '(<any>' + value + ')',
+  'non-null': (value) => value + '!',
+  instantiation: (value) => '(' + value + '<any>)',
+  comma: (value) => '(0, ' + value + ')',
+  await: (value) => '(await ' + value + ')',
+};
+
+export async function loadWrapped(form, position) {
+  const optional = {
+    callee: "(process?.getBuiltinModule)('child_process')",
+    receiver: "(globalThis?.process).getBuiltinModule('child_process')",
+    alias: "(async () => { const load = process?.getBuiltinModule; return load('child_process'); })()",
+  };
+  const wrap = forms[form];
+  if (form !== 'optional' && !wrap) throw new Error('Unknown wrapper form ' + form);
+  const expression = form === 'optional' ? optional[position] : {
+    callee: wrap('process.getBuiltinModule') + "('child_process')",
+    receiver: wrap('process') + ".getBuiltinModule('child_process')",
+    argument: 'require(' + wrap("'child_process'") + ')',
+    alias: '(async () => { const load = ' + wrap('process.getBuiltinModule') + "; return load('child_process'); })()",
+  }[position];
+  if (!expression) throw new Error('Unknown wrapper position ' + position + ' for ' + form);
+  const source = 'async function load() { return ' + expression + '; }';
+  // The fixture lives outside the project. Parse its generated source as TS without loading a tsconfig.
+  const { code } = await transformWithOxc(source, 'wrapper.ts', { tsconfig: false, sourcemap: false });
+  return new Function('require', code + '\nreturn load();')(require);
+}

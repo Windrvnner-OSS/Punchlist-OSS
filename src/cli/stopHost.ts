@@ -2,6 +2,7 @@ import { StopHost, type HostStopOutcome } from '../app/actions/stopHost';
 import { ok, unavailable, type Result } from '../domain/result';
 import { connectIfRunning, connectOrStart } from '../host/connect';
 import type { Install } from '../host/install';
+import { hasScope } from './argv';
 import { chooseRequest } from './input';
 import type { Command } from './main';
 import type { Reporter } from './report';
@@ -37,13 +38,13 @@ export async function runStopHost(
   command: Command, report: Reporter, inputSchema: object,
   changeHost?: (restart: boolean) => Promise<Result<HostStopOutcome>>,
 ): Promise<number> {
-  const { row, args, deal, base, file, preset } = command;
-  if (deal !== undefined || base !== undefined || file !== undefined) {
+  const { row, args, preset } = command;
+  if (hasScope(command)) {
     return report.usage(row.name, 'Stop host takes no deal, revision, or file.');
   }
   const entries = [{ name: StopHost.name, inputSchema }];
   const built = chooseRequest(entries, args, {}, preset);
-  if (!built.ok) return report.usage(row.name, built.error.message);
+  if (!built.ok) return report.usage(row.name, built.error);
   const parsed = StopHost.input.safeParse(built.value.input);
   if (!parsed.success) return report.usage(row.name, 'Invalid stop host input.');
   const result = await changeHost?.(parsed.data.restart === true) ?? unavailable('Host control is unavailable.');

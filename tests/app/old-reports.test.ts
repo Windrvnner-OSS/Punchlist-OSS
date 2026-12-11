@@ -3,6 +3,8 @@
  * first comment.
  */
 import { describe, it, expect } from 'vitest';
+import { expectOk } from '../expectOk';
+import type { Result } from '../../src/domain/result';
 import { Store } from '../../src/app/store';
 import { memRepo, disk, refuse, quota, toAQuestion, type Disk } from '../adapters/memRepo';
 import { mockAi, mockDocuments, mockSession } from '../adapters/mocks';
@@ -17,7 +19,8 @@ import { MemoryLocal } from '../adapters/local';
 import { prepareImport, suggestMapping } from '../../src/domain/importExport';
 import { dealQuestions, dealFindings } from '../../src/app/state';
 import type { AiService, Repository } from '../../src/ports';
-import { ok } from '../../src/domain/result';
+import { ok, resultValue } from '../../src/domain/result';
+import { deferred } from '../fixtures/deferred';
 
 let t = 0; const clock = { now: () => new Date(Date.UTC(2026, 10, 10, 10, 0, 0, t++)).toISOString() };
 let seq = 0; const ids = { next: (p: string) => `${p}_01HZZZZZZZZZZZZZZZZ${String(seq++).padStart(7, '0')}` };
@@ -45,12 +48,39 @@ function windowOn(kv = disk(), wrap: (r: Repository) => Repository = (r) => r, t
 }
 /** The app started again on the same storage, with a deal's records loaded. */
 async function restarted(kv: Disk, ...dealIds: string[]) { const { store } = windowOn(kv); await store.boot(); for (const d of dealIds) await store.loadDeal(d); return store; }
-async function newDeal(store: Store, name: string) { const before = new Set(Object.keys(store.get().deals)); const r = await store.dispatch(CreateDeal, { name, folders: [] }); expect(r.ok).toBe(true); return Object.keys(store.get().deals).find((k) => !before.has(k))!; }
+async function newDeal(store: Store, name: string) {
+  const before = new Set(Object.keys(store.get().deals));
+  const r = await store.dispatch(CreateDeal, { name, folders: [] });
+  expectOk(r);
+  return Object.keys(store.get().deals).find((k) => !before.has(k))!;
+}
 const rowsFrom = (csv: string) => { const tb = readCsv(new TextEncoder().encode(csv)); if (!tb.ok) throw new Error('csv'); return prepareImport(tb.value.rows, suggestMapping(tb.value.columns)).rows; };
-const opOf = (r: { ok: boolean; value?: { opId: string } }) => { expect(r.ok).toBe(true); return r.value!.opId; };
+const opOf = (r: Result<{ opId: string }>) => {
+  expectOk(r);
+  return r.value.opId;
+};
 const drafted = async (store: Store, qid: string) => { for (let i = 0; i < 80; i++) { if (store.get().questions[qid]?.draft?.status === 'found') return; await sleep(10); } throw new Error('no draft'); };
-/** Every write to storage takes `ms` while `slow.on` is set: the reports used a console wrapper to delay one backend call. */
-function slowRepo(slow: { on: boolean }, ms: number) { return (repo: Repository): Repository => ({ get: (k, i) => repo.get(k, i), list: (k, d) => repo.list(k, d), audit: (r) => repo.audit(r), watch: (f) => repo.watch(f), transaction: async (tx) => { if (slow.on) await sleep(ms); return repo.transaction(tx); } }); }
+function holdFindingWrite() {
+  const entered = deferred<void>();
+  const release = deferred<void>();
+  const saved: string[] = [];
+  let held = '';
+  const wrap = (repo: Repository): Repository => ({
+    get: repo.get.bind(repo), list: repo.list.bind(repo), audit: repo.audit.bind(repo), watch: repo.watch.bind(repo),
+    async transaction(tx) {
+      const finding = tx.writes.find(({ kind, id }) => kind === 'finding' && id === held);
+      const status = (finding?.data as { status?: string } | undefined)?.status;
+      if (status === 'closed' && !saved.length) {
+        entered.resolve();
+        await release.promise;
+      }
+      const result = await repo.transaction(tx);
+      if (status && result.ok) saved.push(status);
+      return result;
+    },
+  });
+  return { wrap, entered, release, saved, watch: (id: string) => { held = id; } };
+}
 
 describe('data integrity', () => {
   it('deleting a finding does not delete a finding in another deal', async () => {
@@ -61,7 +91,7 @@ describe('data integrity', () => {
     await store.dispatch(CreateFinding, { dealId: datum, title: 'Datum’s finding', workstream: 'Legal' });
     const a = dealFindings(store.get(), proseware)[0], b = dealFindings(store.get(), datum)[0];
     expect(a.id).not.toBe(b.id);
-    expect((await store.dispatch(DeleteFinding, { dealId: datum, findingId: b.id })).ok).toBe(true);
+    expectOk(await store.dispatch(DeleteFinding, { dealId: datum, findingId: b.id }));
     expect(dealFindings(store.get(), proseware).map((f) => f.title)).toEqual(['Proseware’s finding']);
     const again = await restarted(kv, proseware, datum);
     expect(dealFindings(again.get(), proseware).map((f) => f.title)).toEqual(['Proseware’s finding']);
@@ -75,28 +105,41 @@ describe('data integrity', () => {
     await A.dispatch(CreateQuestion, { dealId, text: 'First question' }); await A.dispatch(CreateQuestion, { dealId, text: 'Second question' });
     const [q1, q2] = dealQuestions(A.get(), dealId).map((q) => q.id);
     const B = windowOn(kv, undefined, true).store; await B.boot(); await B.loadDeal(dealId);                            // the second window opens before either edit
-    expect((await A.dispatch(EditQuestionField, { dealId, questionId: q1, field: 'text', value: 'QA TAB A independent saved edit' })).ok).toBe(true);
-    expect((await B.dispatch(EditQuestionField, { dealId, questionId: q2, field: 'text', value: 'QA TAB B different saved edit' })).ok).toBe(true);
+    expectOk(await A.dispatch(EditQuestionField, { dealId, questionId: q1, field: 'text',
+      value: 'QA TAB A independent saved edit' }));
+    expectOk(await B.dispatch(EditQuestionField, { dealId, questionId: q2, field: 'text',
+      value: 'QA TAB B different saved edit' }));
     const again = await restarted(kv, dealId);
     expect(dealQuestions(again.get(), dealId).map((q) => q.text)).toEqual(['QA TAB A independent saved edit', 'QA TAB B different saved edit']);
   });
 
   it('a slow save of Closed cannot land after the Undo that followed it', async () => {
-    // Mockup: saveFinding was delayed 900ms for Closed; Undo ran first and the late Closed save then won, surviving reload.
-    const slow = { on: false }; const { store, kv } = windowOn(disk(), slowRepo(slow, 40)); await store.boot();
-    const dealId = await newDeal(store, 'Proseware'); await store.dispatch(CreateFinding, { dealId, title: 'Cycling assumption', workstream: 'Technical' });
-    const f = dealFindings(store.get(), dealId)[0];
-    slow.on = true;
-    const closing = store.dispatch(SetFindingStatus, { dealId, findingId: f.id, status: 'closed' });   // still being saved…
-    const reopening = store.dispatch(SetFindingStatus, { dealId, findingId: f.id, status: 'open' });   // …when the person goes back on it
-    expect((await closing).ok).toBe(true); expect((await reopening).ok).toBe(true);
-    expect(store.get().findings[f.id].status).toBe('open');
-    // and the Undo of a close that has been saved, issued while storage is slow
-    const op = opOf(await store.dispatch(SetFindingStatus, { dealId, findingId: f.id, status: 'closed' }));
-    expect((await store.undo(op)).ok).toBe(true);
-    slow.on = false; await sleep(120);                                                                  // anything late has had its chance
-    expect(store.get().findings[f.id].status).toBe('open');
-    expect((await restarted(kv, dealId)).get().findings[f.id].status).toBe('open');
+    const gate = holdFindingWrite();
+    const { store, kv } = windowOn(disk(), gate.wrap);
+    await store.boot();
+    const dealId = await newDeal(store, 'Proseware');
+    resultValue(await store.dispatch(CreateFinding, { dealId, title: 'Cycling assumption', workstream: 'Technical' }));
+    const [{ id: findingId }] = dealFindings(store.get(), dealId);
+    gate.watch(findingId);
+    const closing = store.dispatch(SetFindingStatus, { dealId, findingId, status: 'closed' });
+    let reopening: typeof closing | undefined;
+    try {
+      await gate.entered.promise;
+      reopening = store.dispatch(SetFindingStatus, { dealId, findingId, status: 'open' });
+      expect(gate.saved).toEqual([]);
+    } finally {
+      gate.release.resolve();
+      await Promise.allSettled(reopening ? [closing, reopening] : [closing]);
+    }
+    await store.settled(resultValue(await closing).opId);
+    await store.settled(resultValue(await reopening!).opId);
+    expect(gate.saved).toEqual(['closed', 'open']);
+    const op = resultValue(await store.dispatch(SetFindingStatus, { dealId, findingId, status: 'closed' }));
+    const undone = resultValue(await store.undo(op.opId));
+    await store.settled(undone.opId);
+    expect(gate.saved).toEqual(['closed', 'open', 'closed', 'open']);
+    expect(store.get().findings[findingId].status).toBe('open');
+    expect((await restarted(kv, dealId)).get().findings[findingId].status).toBe('open');
   });
 
   it('undoing a draft action after moving to another deal is saved to the question it belongs to', async () => {
@@ -112,7 +155,7 @@ describe('data integrity', () => {
     expect(store.get().questions[q.id].status).toBe('answered');
     // the person is now on another deal
     await store.loadDeal(trey);
-    expect((await store.undo(op)).ok).toBe(true);
+    expectOk(await store.undo(op));
     const saved = (await restarted(kv, proseware)).get().questions[q.id];
     expect(saved.status).toBe('open'); expect(saved.response).toBe('');
   });
@@ -132,13 +175,13 @@ describe('data integrity', () => {
       + `${q.n},Please reconcile the operating case.,QA response to undo\n`,
     ) }));
     expect(store.get().questions[q.id].response).toBe('QA response to undo'); expect(store.get().findings[f.id].updated).toBe(true); expect(await marks()).toBe(1);
-    expect((await store.undo(imp)).ok).toBe(true);
+    expectOk(await store.undo(imp));
     expect(store.get().questions[q.id].response).toBe(''); expect(store.get().findings[f.id].updated).toBeFalsy(); expect(await marks()).toBe(0);
     // by using a draft as the response
     await store.dispatch(RequestDraft, { dealId, questionId: q.id }); await drafted(store, q.id);
     const close = opOf(await store.dispatch(AcceptDraft, { dealId, questionId: q.id }));
     expect(store.get().findings[f.id].updated).toBe(true); expect(await marks()).toBe(1);
-    expect((await store.undo(close)).ok).toBe(true);
+    expectOk(await store.undo(close));
     expect(store.get().questions[q.id].status).toBe('open'); expect(store.get().findings[f.id].updated).toBeFalsy(); expect(await marks()).toBe(0);
     const again = await restarted(kv, dealId);
     expect(again.get().findings[f.id].updated).toBeFalsy(); expect(again.get().questions[q.id].response).toBe('');
@@ -158,7 +201,7 @@ describe('data integrity', () => {
     ) }));
     // the second row with the same number is a second question, not a change to the first
     expect(dealQuestions(store.get(), dealId).map((q) => [q.text, q.response]).sort()).toEqual([['Original question', 'First response'], ['Second update', 'Second response']]);
-    expect((await store.undo(op)).ok).toBe(true);
+    expectOk(await store.undo(op));
     expect(dealQuestions(store.get(), dealId).map((q) => [q.text, q.response])).toEqual([['Original question', 'Original response']]);
     expect(dealQuestions((await restarted(kv, dealId)).get(), dealId).map((q) => [q.text, q.response])).toEqual([['Original question', 'Original response']]);
   });

@@ -10,8 +10,17 @@
  * half the size, and one too long even for one thing ends the run. Nothing is guessed: a thing still cut off on its own is
  * handed back as not done.
  */
+import { appendAll } from '../domain/appendAll';
 import { isCutOff, isTooLong } from './limits';
 import { control } from '../control';
+
+/** Initial document and item widths before per-request sizing. */
+export function initialPartWidths(options: { width?: number; batch?: number }) {
+  return {
+    width: options.width ?? control.limits.docsPerCall,
+    batch: Math.max(1, options.batch ?? control.limits.itemsPerCall),
+  };
+}
 
 /**
  * What one part's call gave: the results it read, by place in the part, and, when its reply was cut off, the places still
@@ -31,6 +40,30 @@ export interface PartsDone<R> {
   stopped?: unknown;
   /** the part size the run ended on */
   size: number;
+}
+
+/** Retry an oversized part at half size, or report the cutoff or failure to the caller. */
+async function askPart<I, R>(
+  items: readonly I[], places: number[], ask: (part: I[]) => Promise<PartReply<R>>,
+): Promise<
+  { kind: 'reply'; reply: PartReply<R> } | { kind: 'smaller'; size: number } | { kind: 'stopped'; error: unknown }
+> {
+  try {
+    return { kind: 'reply', reply: await ask(places.map((place) => items[place])) };
+  } catch (error) {
+    if (isTooLong(error)) {
+      // Ask about the same things in smaller parts. If even one is too long, stop.
+      return places.length > 1
+        ? { kind: 'smaller', size: Math.ceil(places.length / 2) }
+        : { kind: 'stopped', error };
+    }
+    if (isCutOff(error)) {
+      // Nothing in the reply could be kept.
+      const cut = places.map((_, index) => index);
+      return { kind: 'reply', reply: { got: new Map(), cut } };
+    }
+    return { kind: 'stopped', error };
+  }
 }
 
 /**
@@ -55,27 +88,36 @@ export async function inParts<I, R>(items: readonly I[], size: number, ask: (par
   // things still to ask alone after a wary part came back with nothing whole while the model's last word was whole: a long
   // thing first or second in it does that too, so the first two are asked alone before the model is taken to cut everything
   let rescue = 0;
-  const got = new Map<number, R>(); const left: number[] = []; const unasked: number[] = []; let todo = items.map((_, k) => k); let stopped: unknown;
+  const got = new Map<number, R>();
+  const left: number[] = [];
+  let unasked: number[] = [];
+  let todo = items.map((_, index) => index);
+  let stopped: unknown;
   while (todo.length) {
     const places = todo.slice(0, cutFrom !== undefined ? 1 : room);
-    let r: PartReply<R>;
-    try { r = await ask(places.map((k) => items[k])) }
-    catch (e) {
-      if (isTooLong(e)) {
-        if (places.length > 1) { room = Math.ceil(places.length / 2); continue; }            // the same things, in smaller parts
-        left.push(...todo); stopped = e; break;                                               // too long even alone: the rest would be too, so none is asked
-      }
-      if (isCutOff(e)) { r = { got: new Map(), cut: places.map((_, k) => k) }; }            // nothing in it could be kept
-      else { left.push(...todo); stopped = e; break; }
+    const attempt = await askPart(items, places, ask);
+    if (attempt.kind === 'smaller') {
+      room = attempt.size;
+      continue;
     }
+    if (attempt.kind === 'stopped') {
+      appendAll(left, todo);
+      stopped = attempt.error;
+      break;
+    }
+    const r = attempt.reply;
     for (const [k, v] of r.got) if (k >= 0 && k < places.length) got.set(places[k], v);
     const again = (r.cut ?? []).filter((k) => k >= 0 && k < places.length && !r.got.has(k)).map((k) => places[k]);
     todo = todo.slice(places.length);
     if (rescue && places.length === 1) {
       if (again.length) {                                                                     // cut off alone too: set aside, and the next asked alone
-        left.push(...again); stopped ??= Object.assign(new Error('cut off'), { code: 'cutoff' });
+        appendAll(left, again);
+        stopped ??= Object.assign(new Error('cut off'), { code: 'cutoff' });
         // both cut off alone: the rest are handed back; `whole` stands, since two long things say nothing of the model cutting every reply, and one that does never set it
-        if (--rescue === 0) { unasked.push(...todo); break; }
+        if (--rescue === 0) {
+          unasked = todo;
+          break;
+        }
         continue;
       }
       if (rescue < 2) { cutFrom = undefined; probes = 0; }                                   // whole after one cut off alone: that one was the cause, and the rest go on at the same size
@@ -83,7 +125,13 @@ export async function inParts<I, R>(items: readonly I[], size: number, ask: (par
     }
     if (again.length < places.length) { stuck = 0; wary = false; if (state) state.whole = true; }   // something in it was dealt with whole
     else if (wary && state?.whole && places.length > 1) { wary = false; rescue = 2; }        // its first things are asked alone below, as after any cut part
-    else if (wary) { if (state) state.whole = false; unasked.push(...again, ...todo); stopped ??= Object.assign(new Error('cut off'), { code: 'cutoff' }); break; }   // still nothing whole: ask no more
+    else if (wary) {
+      // Still nothing whole. Ask no more.
+      if (state) state.whole = false;
+      unasked = again.concat(todo);
+      stopped ??= Object.assign(new Error('cut off'), { code: 'cutoff' });
+      break;
+    }
     if (places.length === 1 && cutFrom !== undefined) {
       // a thing asked alone after a cut part: cut off again, it was the cause, and the rest go on at the same size; whole,
       // the next is asked alone too, and once both are whole the part was too big, and the rest go on in parts half its size
@@ -93,9 +141,13 @@ export async function inParts<I, R>(items: readonly I[], size: number, ask: (par
     if (!r.cut) continue;
     if (places.length === 1) {                                                                 // cut off even alone
       if (again.length) {
-        left.push(...again); stopped ??= Object.assign(new Error('cut off'), { code: 'cutoff' });
+        appendAll(left, again);
+        stopped ??= Object.assign(new Error('cut off'), { code: 'cutoff' });
         // several in a row and nothing whole between: replies are being cut whatever is asked, and asking on would only repeat it
-        if (++stuck >= control.limits.stuckParts) { unasked.push(...todo); break; }
+        if (++stuck >= control.limits.stuckParts) {
+          unasked = todo;
+          break;
+        }
       }
       continue;
     }

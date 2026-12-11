@@ -1,4 +1,5 @@
-import { expect, vi } from 'vitest';
+import { expectOk } from '../expectOk';
+import { vi } from 'vitest';
 import { MemoryLocal } from '../adapters/local';
 import { mockAi, mockDocuments, mockSession } from '../adapters/mocks';
 import { csvCodec } from '../../src/adapters/spreadsheet';
@@ -21,7 +22,7 @@ export const instructions = portfolioQuestions();
 export const sources = [{ doc: 'Executed power purchase agreement.pdf', docId: 'doc_ppa', loc: 'p. 18' }];
 export const answer: Message = {
   at, id: 'reply', role: 'ai', state: 'done', sources,
-  text: `The agreement covers the contracted capacity. [1]\n\nReview {the offtake finding|${id('f', 1)}}.`,
+  text: `The agreement covers the contracted capacity. [^1]\n\nReview {the offtake finding|${id('f', 1)}}.`,
 };
 
 export async function start(
@@ -39,7 +40,7 @@ export async function start(
     sheets: csvCodec, session: mockSession(opts), local, clock, ids, conversations,
   });
   await store.boot();
-  expect((await store.dispatch(CreateDeal, { name: 'Southridge', folders: [] })).ok).toBe(true);
+  expectOk(await store.dispatch(CreateDeal, { name: 'Southridge', folders: [] }));
   const dealId = Object.keys(store.get().deals)[0];
   await store.loadDeal(dealId, { gaps: false });
   const scope: Scope = { kind: 'deal', dealId };

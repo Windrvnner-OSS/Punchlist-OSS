@@ -1,4 +1,6 @@
-import { failedAs, fail, invalid, ok, type Result } from '../domain/result';
+import { expected, isKind } from '../domain/errors';
+import { maxOf } from '../domain/extrema';
+import { failedAs, fail, failedWith, invalid, ok, type Result } from '../domain/result';
 import type { NumberedDeal } from './current';
 
 /** The part of the app's `nodeFolder` the ledger uses: list, read, and publish a whole file once under a name. */
@@ -9,7 +11,7 @@ export interface LedgerFolder {
 }
 
 const NAME = /^ledger-(\d{8})\.json$/;
-const nameOf = (generation: number) => `ledger-${String(generation).padStart(8, '0')}.json`;
+export const ledgerName = (generation: number) => `ledger-${String(generation).padStart(8, '0')}.json`;
 
 interface Ledger { generation: number; ids: string[] }
 
@@ -21,9 +23,9 @@ const damaged = (name: string, reason?: unknown) => reason === undefined
 /** The newest published ledger: files are only ever added, so the highest generation is the current record. */
 function latest(folder: LedgerFolder): Result<Ledger> {
   const generations = folder.list().flatMap((name) => (NAME.test(name) ? [Number(NAME.exec(name)?.[1])] : []));
-  const generation = Math.max(0, ...generations);
+  const generation = maxOf(generations, (found) => found, 0);
   if (generation === 0) return ok({ generation, ids: [] });
-  const name = nameOf(generation);
+  const name = ledgerName(generation);
   const text = folder.read(name);
   let ids: unknown;
   try {
@@ -33,8 +35,6 @@ function latest(folder: LedgerFolder): Result<Ledger> {
   }
   return Array.isArray(ids) && ids.every((id) => typeof id === 'string') ? ok({ generation, ids }) : damaged(name);
 }
-
-const isTaken = (error: unknown) => (error as NodeJS.ErrnoException).code === 'EEXIST';
 
 /**
  * Decision (#1739): a deal's number is its place in the install's append-only record of deals seen. A new deal
@@ -49,17 +49,20 @@ export function numberDeals(folder: LedgerFolder, listed: readonly NumberedDeal[
     try {
       ledger = latest(folder);
     } catch (error) {
-      return fail(invalid(`deal numbers could not be read: ${(error as Error).message}`));
+      return failedWith('deal numbers could not be read', error);
     }
     if (!ledger.ok) return ledger;
     const added = listed.filter((deal) => !ledger.value.ids.includes(deal.id)).map((deal) => deal.id);
     const order = [...ledger.value.ids, ...added];
     if (added.length > 0) {
       try {
-        folder.publishExclusive(nameOf(ledger.value.generation + 1), JSON.stringify(order));
+        folder.publishExclusive(ledgerName(ledger.value.generation + 1), JSON.stringify(order));
       } catch (error) {
-        if (isTaken(error)) continue;
-        return fail(invalid(`deal numbers could not be saved: ${(error as Error).message}`));
+        if (isKind(error, 'EEXIST')) {
+          expected(error, 'EEXIST');
+          continue;
+        }
+        return failedWith('deal numbers could not be saved', error);
       }
     }
     const numbered = listed.map((deal) => ({ ...deal, number: order.indexOf(deal.id) + 1 }));

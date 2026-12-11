@@ -1,7 +1,8 @@
 // @vitest-environment node
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { control } from '../../src/control';
-import { chatgptSignIn, RefreshUnavailable } from '../../src/host/chatgptSignIn';
+import { RefreshUnavailable } from '../../src/host/accountHost';
+import { chatgptSignIn } from '../../src/host/chatgptSignIn';
 import { browserThat, ISSUED, ISSUER, memoryStore, standIn, tokenReply } from './chatgptStandIn';
 import { noted } from '../../src/ports/errorNotes';
 
@@ -75,7 +76,7 @@ describe('renewing a ChatGPT account sign-in', () => {
   it('saves a rotated refresh token even when the new access token is unusable', async () => {
     const { s, writes, run } = setup();
     s.tokenReplies.push(() => ({ body: { access_token: 'access-9', refresh_token: 'refresh-9', expires_in: 0 } }));
-    await expect(run()).rejects.toThrow();
+    await expect(run()).rejects.toThrow('The account sign-in did not return a usable access token.');
     expect(writes.at(-1)).toMatchObject({ refreshToken: 'refresh-9' });
   });
 

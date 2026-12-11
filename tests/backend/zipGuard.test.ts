@@ -1,7 +1,7 @@
 // @vitest-environment node
 // Unpacking a zip package stops at a size, so one that unpacks to far more than it weighs cannot fill memory.
 import { describe, it, expect, vi } from 'vitest';
-import { deflateRawSync } from 'node:zlib';
+import { deflateRawSync, inflateRawSync } from 'node:zlib';
 import { deflatedZip } from './zipFixture';
 import {
   UnzipTooLarge, endOfDirectory, inflateWithin, partText, readZip, unzipLimitBytes,
@@ -26,8 +26,16 @@ describe('inflateWithin', () => {
   });
 
   it('leaves a corrupt stream as its own error', () => {
-    const corrupt = () => inflateWithin(new Uint8Array([1, 2, 3, 4, 5]), 1000);
-    expect(corrupt).toThrow();
+    const bytes = new Uint8Array([1, 2, 3, 4, 5]);
+    let code: string | undefined;
+    try {
+      inflateRawSync(bytes);
+    } catch (error) {
+      code = (error as NodeJS.ErrnoException).code;
+    }
+    expect(code).toBe('Z_DATA_ERROR');
+    const corrupt = () => inflateWithin(bytes, 1000);
+    expect(corrupt).toThrow(expect.objectContaining({ code }));
     expect(corrupt).not.toThrow(UnzipTooLarge);
   });
 });
@@ -38,6 +46,17 @@ describe('partText', () => {
     expect(partText(zip, 'a.xml', 500)?.length).toBe(500);
     expect(() => partText(zip, 'a.xml', 499)).toThrow(UnzipTooLarge);
   });
+});
+
+it.each([false, true])('reads a selected member (stored: %s)', (stored) => {
+  const bytes = deflatedZip({ 'a.xml': Buffer.from('<a/>') }, stored);
+  expect(partText(readZip(bytes), 'a.xml', 4)).toBe('<a/>');
+  expect(unzip(bytes, () => true, 4).get('a.xml')?.toString()).toBe('<a/>');
+});
+
+it('rejects nonempty deflated output when no room remains', () => {
+  const zip = readZip(deflatedZip({ 'a.xml': Buffer.from('a') }));
+  expect(() => partText(zip, 'a.xml', 0)).toThrow(UnzipTooLarge);
 });
 
 describe('partText on a stored (uncompressed) part', () => {

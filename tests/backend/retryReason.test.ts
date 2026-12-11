@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { OVER_TARGET_REASON } from '../../src/backend/overlongText';
 import { idsNotGiven } from '../../src/backend/recordIds';
-import { reasonedTries } from '../../src/backend/retryReason';
+import { reasonedTries, unusableTextLists } from '../../src/backend/retryReason';
 
 const reason = idsNotGiven(['q_X']) as string;
 
@@ -36,3 +36,22 @@ describe('the reason a call that is asked again gives (#1665)', () => {
     expect(reasonedTries().prompted({ prompt: 'Ask.' }).prompt).toBe('Ask.');
   });
 });
+
+
+it.each([
+  { tool: ' FOLDER ', folder: ['Room', 7] },
+  { tool: 'folder', folder: ['Room', 7], args: {} },
+  { tool: ' OPEN_FOLDER ', path: ['Room', 7] },
+])('validates the same folder text that the agent reads from %j', (reply) => {
+  expect(unusableTextLists(reply)).toBe(true);
+});
+
+it('still refuses a non-text risk title in a non-memo reply', () => {
+  const reply = { items: [{ risks: [{ title: ['Pending approval', 42] }] }] };
+  expect(unusableTextLists(reply)).toBe(true);
+});
+
+it.each([{ notes: [['x']] }, { query: [[1]] }, { text: [[5]] }])(
+  'sends back invalid text members in %j',
+  (reply) => expect(unusableTextLists(reply)).toBe(true),
+);

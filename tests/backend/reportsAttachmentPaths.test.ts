@@ -20,8 +20,8 @@ function reportWithLateComparison(
     const rejected = namedUngiven(unrelated).test(prompt);
     const cited = namedUngiven(clean.docId).test(prompt);
     const body = rejected || cited
-      ? `The permit is still open. [1] The clean draft ${clean.docId} is unavailable.`
-      : `The permit is still open per ${unrelated}. [1]`;
+      ? `The permit is still open. [^1] The clean draft ${clean.docId} is unavailable.`
+      : `The permit is still open per ${unrelated}. [^1]`;
     return {
       advisor: 'Independent engineer',
       issues: [{

@@ -1,3 +1,4 @@
+import { citedFixtureReply } from './citationModel';
 // What the advisor-report tests share: the Relecloud room as the document service lists it, the issues a stand-in
 // advisor raises in each report, the stand-in models' replies, and a kit over memory for the reports sweep.
 import type { ReportKit, ReportLine, Issue, Known } from '../../src/backend/reports';
@@ -94,7 +95,7 @@ export function readReply(prompt: string, name: string, issues = ISSUES[name] ??
           : {
               title: t,
               workstream: 'Technical',
-              body: [`The advisor raises that ${t.toLowerCase()}. [1]`],
+              body: [[{ sentence: `The advisor raises that ${t.toLowerCase()}.`, cites: [1] }]],
               next: 'Ask the sponsor to address it.',
               sources: [{ doc: reportId(prompt), page: 10 + (i % 60), quote: t }],
             };
@@ -163,7 +164,7 @@ export function kit(
       const custom = o.answer?.({ kind: input.kind, prompt: input.prompt, name, n: calls.length });
       if (custom !== undefined) {
         if (custom instanceof Error) throw custom;
-        return custom as Record<string, unknown>;
+        return custom && citedFixtureReply(custom as Record<string, unknown>, input.prompt);
       }
       if (input.kind === 'reportSort') return sortReply(input.prompt);
       if (input.kind === 'reportLook') return { report: /Tax Opinion/.test(name) };
@@ -176,6 +177,7 @@ export function kit(
       listedHandles: [],
     }),
     fit: async (text, cited: Cited[] | undefined, sent) => ({
+      invalid: [],
       text,
       sources: (cited ?? [])
         .filter((c) => c.doc === sent[0].rec.docId && typeof c.page === 'number' && c.page <= (sent[0].rec.pages ?? 0))

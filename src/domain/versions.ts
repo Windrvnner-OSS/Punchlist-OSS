@@ -11,7 +11,7 @@
 const BOOKKEEPING = new Set(['rev', 'updatedAt', 'createdAt']);
 
 /** Key order must not matter: two PCs may build the same record with its fields in a different order. */
-function canonical(v: unknown): unknown {
+export function canonical(v: unknown): unknown {
   if (Array.isArray(v)) return v.map(canonical);
   if (v && typeof v === 'object') {
     const out: Record<string, unknown> = {};
@@ -23,7 +23,7 @@ function canonical(v: unknown): unknown {
 /**
  * A checklist item's wording, where it came from, its section and subsection are bookkeeping too (linking design, section 5): two
  * people who add "Insurance is in place" and "insurance is in place" make one item, and one that came from two lists is
- * still one item. Turned off is the only thing a person sets on it.
+ * still one item. Turned off and the resolution mark are item content.
  */
 const ITEM_BOOKKEEPING = new Set(['text', 'from', 'section', 'subsection', 'normV', 'onBy']);
 /**

@@ -1,5 +1,6 @@
 // @vitest-environment node
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
+import { processDeadlines } from '../setup/processDeadlines';
 import { control } from '../../src/control';
 import { ok } from '../../src/domain/result';
 import { type ErrorNote, installErrorNotes } from '../../src/ports/errorNotes';
@@ -12,10 +13,12 @@ import { currentStopSignal } from '../../src/backend/signInToken';
 import { stopCut } from '../../src/backend/stopCut';
 import { deferred } from '../fixtures/deferred';
 import { clock, keepLines, pc, tmp } from './docsKit';
-import { ask, Mem, sentNames, setup } from './aiKit';
-import { affectedAs, affectsShown, checkLines, deal, doc, itemsIn, OK, val } from './reviewKit';
+import { ask, sentNames, setup } from './aiKit';
+import { affectedAs, affectsShown, checkLines, deal, doc, itemsIn, Mem, OK, val } from './reviewKit';
 
 import { shownIn, subjectIn } from './relationReadFixture';
+
+vi.setConfig(processDeadlines('hookTimeout'));
 
 const isRelation = (prompt: string) => prompt.startsWith('Judge document relations.');
 const independent = { same: [], reason: 'Distinct documents.' };

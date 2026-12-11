@@ -1,19 +1,22 @@
 // @vitest-environment node
+import { processDeadlines } from '../setup/processDeadlines';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { afterAll, beforeAll, expect, test } from 'vitest';
+import { afterAll, beforeAll, expect, test, vi } from 'vitest';
 import { composeBackend } from '../../src/backend/compose';
 import { resultValue } from '../../src/domain/result';
 import type { connectOrStart } from '../../src/host/connect';
 import type { DocumentFileView } from '../../src/ports';
 import type { SheetReadResult } from '../../src/ports/sheetRead';
 import { pdf } from '../backend/docsKit';
-import { base, buildFixture, cleanFixture, fixture, processHost, processTimeout, seed } from './hostLifecycleHarness';
+import {
+  base, buildFixture, cleanFixture, fixture, processHost, processTimeout, seed, registerLifecycleHostCleanup,
+} from './hostLifecycleHarness';
 
 let directory: string;
 beforeAll(async () => { directory = await buildFixture(); }, processTimeout);
-afterAll(() => { cleanFixture(directory); });
+afterAll(() => { cleanFixture(directory); }, processTimeout);
 
 const bytes = pdf('Deal source', 2);
 
@@ -73,3 +76,7 @@ test('discovers and dispatches spreadsheet and PDF reads through the outside hos
     await host.close();
   }
 }, processTimeout);
+
+registerLifecycleHostCleanup();
+vi.setConfig(processDeadlines('testTimeout', 'hookTimeout'));
+export const keepDefaultDeadlines = true;

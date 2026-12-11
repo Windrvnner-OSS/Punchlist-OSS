@@ -7,6 +7,7 @@
  * does not show or send those pages, since they could break in different places.
  */
 import type { Sheet, SheetEdit } from '../domain/sheets';
+import { readPdfPageText } from './pdfText';
 import { evenSample } from './evenSample';
 import type { ChangeList } from './officeMacro';
 import { noted } from '../ports/errorNotes';
@@ -65,8 +66,7 @@ export async function pdfLook(
     const text: string[] = [];
     for (const i of which) {
       try {
-        const content = await (await doc.getPage(i)).getTextContent();
-        text.push(content.items.map((x) => ('str' in x ? x.str : '')).join(' '));
+        text.push(await readPdfPageText(await doc.getPage(i), true));
       } catch (error) {
         noted(error, 'reading the text of a page');
         return { pages: n, texts: undefined };
@@ -85,10 +85,26 @@ async function openPdf(bytes: Uint8Array) {
 
 export async function pdfMetadata(bytes: Uint8Array) {
   const doc = await openPdf(bytes);
+  const metadata = await readPdfMetadata(doc);
+  try {
+    await doc.destroy();
+  } catch (error) {
+    noted(error, 'closing the PDF reader after reading metadata');
+  }
+  return metadata;
+}
+
+async function readPdfMetadata(doc: Awaited<ReturnType<typeof openPdf>>) {
   try {
     return await doc.getMetadata();
-  } finally {
-    await doc.destroy();
+  } catch (error) {
+    // Keep the decode error even if closing the reader also fails.
+    try {
+      await doc.destroy();
+    } catch (closing) {
+      throw new AggregateError([closing], 'Could not close the PDF reader after a metadata failure', { cause: error });
+    }
+    throw error;
   }
 }
 

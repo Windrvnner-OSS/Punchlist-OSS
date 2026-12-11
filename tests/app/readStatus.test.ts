@@ -1,5 +1,8 @@
+import { processDeadlines } from '../setup/processDeadlines';
 // DealStatus and AppStatus: what the screens' status areas show, as data (step 3 of the CLI plan).
-import { describe, expect, it } from 'vitest';
+import { expectOk } from '../expectOk';
+import { chained } from '../../src/domain/errors';
+import { describe, expect, it, vi } from 'vitest';
 import { APP_VERSION } from '../../src/app/appVersion';
 import { AppStatus, DealStatus } from '../../src/app/actions/readStatus';
 import { questionCounts, findingCounts } from '../../src/app/dealCounts';
@@ -7,6 +10,8 @@ import { dealFindings, dealQuestions } from '../../src/app/state';
 import { listId, ListRecord } from '../../src/domain/checklist';
 import { ok } from '../../src/domain/result';
 import { failDealLoads, largeDeal, make, refusal } from './dealKit';
+
+vi.setConfig(processDeadlines('testTimeout'));
 
 async function busyDeal() {
   const made = make();
@@ -16,7 +21,7 @@ async function busyDeal() {
 
 const read = async (made: ReturnType<typeof make>, deal: string) => {
   const result = await DealStatus.run(made.store, DealStatus.input.parse({ deal }));
-  if (!result.ok) throw new Error(result.error.message);
+  if (!result.ok) throw chained(result.error.message, result.error);
   return result.value;
 };
 
@@ -136,7 +141,7 @@ describe('AppStatus', () => {
     state.sessionDefaultModel = 'm2';
     made.store.toast('Check finished', 'done');
     const result = await AppStatus.run(made.store, AppStatus.input.parse({}));
-    expect(result.ok).toBe(true);
+    expectOk(result);
     if (!result.ok) return;
     expect(result.value).toMatchObject({
       boot: { stage: 'ready' }, connection: { down: true }, signin: { out: true, sso: true, apiKey: false },
@@ -165,7 +170,7 @@ describe('AppStatus', () => {
     const windId = listId('sector', 'Wind');
     state.conflicts[windId] = { id: windId, kind: 'firmList', versions: [{}, {}] } as never;
     const result = await AppStatus.run(made.store, AppStatus.input.parse({}));
-    expect(result.ok).toBe(true);
+    expectOk(result);
     if (!result.ok) return;
     expect(result.value.firmLists).toEqual([
       { layer: 'broad', name: '', id: listId('broad', ''), items: 120, by: 'Dana', at: stamp, versions: 1 },

@@ -1,4 +1,6 @@
+import { processDeadlines } from '../setup/processDeadlines';
 // @vitest-environment node
+import { nestedCause } from '../fixtures/nestedFailure';
 import { expect, it, vi } from 'vitest';
 import { PreviewUnresolved, RetryUnresolved } from '../../src/app/actions/unresolved';
 import { prepareUnresolved } from '../../src/app/addUnresolved';
@@ -8,6 +10,8 @@ import { itemId } from '../../src/domain/checklist';
 import { fail, ok } from '../../src/domain/result';
 import { setup, val, questionRowsIn, type Call } from '../backend/reviewKit';
 import { largeDeal, make, operations } from './dealKit';
+
+vi.setConfig(processDeadlines('testTimeout'));
 
 const debug = vi.hoisted(() => ({ failureLog: false }));
 vi.mock('../../src/control', async (original) => {
@@ -113,14 +117,16 @@ it('retains failed searches for Retry and never drafts a point from an invalid i
   store.services.failures = failures;
   try {
     store.services.ai.askedAlready = async ({ point }) => {
-      if (point === FAILED) return fail({ kind: 'failed', message: 'Search unavailable' });
+      if (point === FAILED) {
+        return fail({ kind: 'failed', message: 'Search unavailable', cause: nestedCause });
+      }
       return ok(point === REWORDED ? get(REWORDED).id : null);
     };
     const preview = val(await PreviewUnresolved.run(store, { dealId }));
     expect(preview.out.map(({ what }) => what)).toEqual([REWORDED, FAILED]);
     expect(preview.points.map(({ text }) => text)).not.toContain(FAILED);
     expect(failures.read()).toEqual(expect.arrayContaining([
-      expect.objectContaining({ what: 'asked', cause: 'Search unavailable' }),
+      expect.objectContaining({ what: 'asked', cause: `Search unavailable (${nestedCause})` }),
       expect.objectContaining({ what: 'asked', cause: 'The search named a question outside the eligible pool' }),
     ]));
     store.services.ai.askedAlready = async ({ point }) => ok(point === REWORDED ? get(EXACT).id : null);

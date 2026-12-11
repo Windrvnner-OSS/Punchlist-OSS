@@ -1,5 +1,7 @@
 // @vitest-environment node
 // The ChatGPT account sign-in saved on this PC: it survives a host restart, and signing out removes it (#1739).
+import { processDeadlines } from '../setup/processDeadlines';
+import { expectOk } from '../expectOk';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -14,10 +16,9 @@ import { hostSignIn } from '../../src/host/hostSignIn';
 import { ISSUED, ISSUER, memoryStore, standIn } from './chatgptStandIn';
 import { standInForLoopback } from './oauthStandIn';
 import { noted } from '../../src/ports/errorNotes';
-import { processTimeout } from '../deadlines';
 
 // Real-disk or process tests: a loaded CI shard can pass vitest's 5 s default (docs/development.md).
-vi.setConfig({ testTimeout: processTimeout, hookTimeout: processTimeout });
+vi.setConfig(processDeadlines('testTimeout', 'hookTimeout'));
 
 const saved = { hostId: 'urn:uuid:test', clientId: ISSUED, refreshToken: 'saved-refresh' };
 let folder: string;
@@ -141,16 +142,16 @@ describe('a saved account sign-in', () => {
     const { holder, host, signin, status } = startHost();
     await host.renew();
     expect(await holder.get()).toBe('access-2');
-    expect((await signin.signOut!()).ok).toBe(true);
+    expectOk(await signin.signOut!());
     expect((await status()).signedIn).toBe(false);
     expect(onDisk()).toEqual({ hostId: saved.hostId, clientId: ISSUED });
-    expect((await signin.signOut!()).ok).toBe(true);
+    expectOk(await signin.signOut!());
   });
 
   it('is removed by pasting an API key, which replaces the account', async () => {
     fs.writeFileSync(file(), JSON.stringify(saved));
     const { signin } = startHost();
-    expect((await signin.paste('sk-key')).ok).toBe(true);
+    expectOk(await signin.paste('sk-key'));
     expect(onDisk()).toEqual({ hostId: saved.hostId, clientId: ISSUED });
   });
 
@@ -178,7 +179,7 @@ describe('a saved account sign-in', () => {
     const signedOut = signin.signOut!();
     release();
     await renewing.catch((error) => noted(error, 'a failure this test lets happen'));
-    expect((await signedOut).ok).toBe(true);
+    expectOk(await signedOut);
     expect(onDisk().refreshToken).toBeUndefined();
   });
 
@@ -234,9 +235,9 @@ describe('signing out of a sign-in that is not saved', () => {
   it('drops a pasted key held by a host with no account', async () => {
     const holder = tokenHolder({ waitMs: 0 });
     const signin = hostSignIn({ holder, apiKey: true, validate });
-    expect((await signin.paste('sk-key')).ok).toBe(true);
+    expectOk(await signin.paste('sk-key'));
     expect(holder.signedIn()).toBe(true);
-    expect((await signin.signOut!()).ok).toBe(true);
+    expectOk(await signin.signOut!());
     expect(holder.signedIn()).toBe(false);
   });
 });

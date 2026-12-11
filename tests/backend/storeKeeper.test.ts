@@ -2,7 +2,10 @@
 import { describe, it, expect, vi } from 'vitest';
 import { StoreKeeper, storeName, fromStoreName } from '../../src/backend/storeKeeper';
 import { StandInService } from '../../src/backend/service';
+import { recordUploadLoss, type SourceLossLedger } from '../../src/backend/checklistLosses';
 import type { Folder } from '../../src/backend/logRepository';
+import { MissingSourceRead } from '../../src/backend/presence';
+import { deferred } from '../fixtures/deferred';
 
 class Mem implements Folder {
   files = new Map<string, string>();
@@ -90,14 +93,64 @@ describe('the file store is kept within its limit', () => {
     expect(keeper.loaded().sort()).toEqual([id(1), id(2)]); expect(fromStoreName('Somebody else’s notes.pdf')).toBeNull();
   });
 
+  it('retains the first upload while awaiting the second and persists both together', async () => {
+    const { svc, local, keeper } = setup();
+    const secondRead = deferred<void>();
+    const release = deferred<void>();
+    const second = doc(2);
+    const run = keeper.ensure([doc(1), {
+      ...second,
+      async read() {
+        secondRead.resolve();
+        await release.promise;
+        return second.read();
+      },
+    }]);
+    try {
+      await secondRead.promise;
+      expect(svc.uploads).toBe(1);
+      expect(keeper.loaded()).toEqual([id(1)]);
+      expect(local.read('store.json')).toBeNull();
+    } finally {
+      release.resolve();
+      await run;
+    }
+    expect(JSON.parse(local.read('store.json')!)[id(1)]).toMatchObject({
+      fileId: expect.any(String), usedAt: '2026-11-10T09:00:02.000Z',
+    });
+    expect(new StoreKeeper(svc, local).loaded()).toEqual([id(1), id(2)]);
+  });
+
+  it('remembers successful uploads when a later upload in the batch fails', async () => {
+    const { svc, local, keeper } = setup();
+    const refusal = new Error('The second document was refused');
+    const upload = svc.upload.bind(svc);
+    vi.spyOn(svc, 'upload').mockImplementation((file) =>
+      file.name.endsWith('Document 2.pdf') ? Promise.reject(refusal) : upload(file));
+
+    await expect(keeper.ensure([doc(1), doc(2)])).rejects.toBe(refusal);
+    expect(new StoreKeeper(svc, local).loaded()).toEqual([id(1)]);
+  });
+
   it('when room is needed, the document used longest ago goes, and using a document counts', async () => {
-    const { svc, keeper } = setup(3);
-    await keeper.ensure([doc(1)]); await keeper.ensure([doc(2)]); await keeper.ensure([doc(3)]);
-    await keeper.ensure([doc(1)]);                                             // 1 is used again, so 2 is now the oldest
-    await keeper.ensure([doc(4)]);
-    expect(await inStore(svc)).toEqual([id(1), id(3), id(4)]); expect(svc.removed.length).toBe(1);
-    await keeper.ensure([doc(2)]);                                             // needed again: uploaded again, and 3 makes way
-    expect(await inStore(svc)).toEqual([id(1), id(2), id(4)]); expect(svc.uploads).toBe(5);
+    const limit = 2100;
+    const { svc, keeper } = setup(limit);
+    const initial = Array.from({ length: limit }, (_, index) => doc(index + 1));
+    const saved = await keeper.ensure(initial);
+    expect(await inStore(svc)).toEqual(initial.map(({ docId }) => docId));
+    const touched = await keeper.ensure([doc(1)]);
+    expect(touched[id(1)]).toBe(saved[id(1)]);
+    await keeper.ensure([doc(2101), doc(2102), doc(2103)]);
+    const fromFive = Array.from({ length: 2099 }, (_, index) => id(index + 5));
+    expect(await inStore(svc)).toEqual([id(1), ...fromFive]);
+    expect(svc.removed).toEqual([saved[id(2)], saved[id(3)], saved[id(4)]]);
+    expect(svc.uploads).toBe(2103);
+
+    const reloaded = await keeper.ensure([doc(2)]);
+    expect(reloaded[id(2)]).not.toBe(saved[id(2)]);
+    expect(await inStore(svc)).toEqual([id(1), id(2), ...fromFive.slice(1)]);
+    expect(svc.removed).toEqual([saved[id(2)], saved[id(3)], saved[id(4)], saved[id(5)]]);
+    expect(svc.uploads).toBe(2104);
   });
 
   it('the store never holds more than the limit, however many documents pass through', async () => {
@@ -224,4 +277,186 @@ describe('what the service did with each document sent is reported for that docu
     await keeper.ensure([{ ...doc(1), sent }]);
     expect(seen).toEqual([{ ok: true }]);
   });
+});
+
+it.each(['read', 'sent', 'save'])('does not attribute local upload-path errors to the provider (%s)', async (stage) => {
+  const { svc, keeper, local } = setup();
+  const error = Object.assign(new Error('local failure'), { status: 415 });
+  const fail = () => { throw error; };
+  const onFailure = vi.fn();
+  const failedSend = vi.fn();
+  const first = {
+    ...doc(1),
+    ...(stage === 'read' ? { read: fail } : {}),
+    sent: (outcome: { ok: boolean }) => {
+      if (!outcome.ok) failedSend(outcome);
+      if (outcome.ok && stage === 'sent') fail();
+    },
+  };
+  const write = local.write.bind(local);
+  if (stage === 'save') {
+    local.write = (name, data) => {
+      if (svc.uploads) fail();
+      write(name, data);
+    };
+  }
+
+  await expect(keeper.ensure([first, doc(2)], onFailure)).rejects.toBe(error);
+  expect(onFailure).not.toHaveBeenCalled();
+  expect(failedSend).not.toHaveBeenCalled();
+  if (stage !== 'save') expect(await inStore(svc)).not.toContain(id(2));
+});
+
+it('does not continue an unreachable upload even with status 413', async () => {
+  const { svc, keeper } = setup();
+  const error = Object.assign(new Error('Service unreachable'), { code: 'unreachable', status: 413 });
+  const upload = vi.spyOn(svc, 'upload').mockRejectedValueOnce(error);
+  const sent = vi.fn();
+  const onFailure = vi.fn();
+  await expect(keeper.ensure([{ ...doc(1), sent }, doc(2)], onFailure)).rejects.toBe(error);
+  expect(sent).not.toHaveBeenCalled();
+  expect(onFailure).not.toHaveBeenCalled();
+  expect(upload).toHaveBeenCalledTimes(1);
+});
+
+it('skips a missing local read without reporting a failed upload', async () => {
+  const { svc, keeper } = setup();
+  const sent = vi.fn();
+  const onFailure = vi.fn();
+  const first = { ...doc(1), sent, read: () => { throw new MissingSourceRead('Document 1.pdf'); } };
+  const uploaded = await keeper.ensure([first, doc(2)], onFailure);
+  expect(Object.keys(uploaded)).toEqual([id(2)]);
+  expect(await inStore(svc)).toEqual([id(2)]);
+  expect(sent).not.toHaveBeenCalled();
+  expect(onFailure).not.toHaveBeenCalled();
+});
+
+it.each([null, Object.assign(new Error('Unexpected provider failure'), { status: 500 })])(
+  'propagates unclassified provider rejection %s without continuing',
+  async (error) => {
+    const { svc, keeper } = setup();
+    const upload = vi.spyOn(svc, 'upload').mockRejectedValueOnce(error);
+    const sent = vi.fn();
+    const onFailure = vi.fn();
+    await expect(keeper.ensure([{ ...doc(1), sent }, doc(2)], onFailure)).rejects.toBe(error);
+    expect(sent).not.toHaveBeenCalled();
+    expect(onFailure).not.toHaveBeenCalled();
+    expect(upload).toHaveBeenCalledTimes(1);
+  },
+);
+
+it.each([{ status: 400 }, { status: 413 }, { status: 415 }, { status: 422 }, { code: 'rejected' }])(
+  'continues only opted-in classified upload failures (%j)', async (classification) => {
+    const { svc, keeper } = setup();
+    const error = Object.assign(new Error('Document refused'), classification);
+    vi.spyOn(svc, 'upload').mockRejectedValueOnce(error).mockRejectedValueOnce(error);
+    const sent = vi.fn();
+    const first = { ...doc(1), sent };
+    await expect(keeper.ensure([first, doc(2)])).rejects.toBe(error);
+    expect(sent.mock.calls).toEqual([[{ ok: false, error: error.message }]]);
+    sent.mockClear();
+    const onFailure = vi.fn();
+    const uploaded = await keeper.ensure([first, doc(2)], onFailure);
+    expect(Object.keys(uploaded)).toEqual([id(2)]);
+    expect(sent.mock.calls).toEqual([[{ ok: false, error: error.message }]]);
+    expect(onFailure.mock.calls).toEqual([[first, error]]);
+  },
+);
+
+it('propagates a failure callback error without invoking it again', async () => {
+  const { svc, keeper } = setup();
+  const refused = Object.assign(new Error('Document refused'), { status: 415 });
+  const callbackError = Object.assign(new Error('Could not record failure'), { status: 415 });
+  vi.spyOn(svc, 'upload').mockRejectedValueOnce(refused);
+  const onFailure = vi.fn(() => { throw callbackError; });
+  await expect(keeper.ensure([doc(1), doc(2)], onFailure)).rejects.toBe(callbackError);
+  expect(onFailure).toHaveBeenCalledTimes(1);
+  expect(svc.uploads).toBe(0);
+});
+
+it('continues after a single classified upload rejection', async () => {
+  const { svc, keeper } = setup();
+  const message = 'Could not read  pages\nInvalid format';
+  const error = Object.assign(new Error(message), { status: 415, provider: 'stand-in', model: 'standard' });
+  vi.spyOn(svc, 'upload').mockRejectedValueOnce(error);
+  const sent = vi.fn();
+  const onFailure = vi.fn();
+  const result = await keeper.ensure([{ ...doc(1), sent }, doc(2)], onFailure);
+  expect(Object.keys(result)).toEqual([id(2)]);
+  expect(sent.mock.calls).toEqual([[{ ok: false, error: `stand-in (standard): ${message}` }]]);
+  expect(onFailure).toHaveBeenCalledTimes(1);
+  const captured = onFailure.mock.calls[0][1];
+  expect(captured).toBe(error);
+  expect(captured).toMatchObject({ provider: 'stand-in', model: 'standard', message });
+});
+
+it('reports a classified provider error record to the failed-send callback', async () => {
+  const { svc, keeper } = setup();
+  const error = { status: 415, detail: 'Could not read  pages\nInvalid format' };
+  vi.spyOn(svc, 'upload').mockRejectedValueOnce(error);
+  const sent = vi.fn();
+  const onFailure = vi.fn();
+  const result = await keeper.ensure([{ ...doc(1), sent }, doc(2)], onFailure, undefined, 'standard');
+  expect(Object.keys(result)).toEqual([id(2)]);
+  expect(sent.mock.calls).toEqual([[{ ok: false, error: expect.any(String) }]]);
+  const rendered = sent.mock.calls[0][0].error;
+  const prefix = 'claude (standard): ';
+  expect(rendered).toContain(prefix);
+  expect(JSON.parse(rendered.slice(prefix.length))).toMatchObject({
+    status: 415, detail: 'Could not read  pages\nInvalid format',
+  });
+  expect(onFailure.mock.calls[0][1]).toBe(error);
+});
+
+it.each([false, true])('does not retry a queued rejection (with a healthy source: %s)', async (includeHealthy) => {
+  const { svc, keeper } = setup();
+  const started = deferred<void>();
+  const rejectUpload = deferred<string>();
+  const refusal = Object.assign(new Error('File could not be processed'), { status: 415 });
+  const originalUpload = svc.upload.bind(svc);
+  const upload = vi.spyOn(svc, 'upload').mockImplementation((file) => {
+    if (fromStoreName(file.name)?.docId === id(2)) return originalUpload(file);
+    started.resolve();
+    return rejectUpload.promise;
+  });
+  const losses: SourceLossLedger = new Map();
+  const rejectedDoc = doc(1);
+  const record = ({ docId, name }: Pick<typeof rejectedDoc, 'docId' | 'name'>, reason: unknown) => {
+    recordUploadLoss(losses, docId, { kind: 'upload', name, reason });
+  };
+  const excluded = (docId: string) => losses.has(docId);
+  const first = keeper.ensure([rejectedDoc, rejectedDoc], record, excluded);
+  await started.promise;
+  const queued = keeper.ensure(includeHealthy ? [rejectedDoc, doc(2)] : [rejectedDoc], record, excluded);
+  rejectUpload.reject(refusal);
+  expect(await first).toEqual({});
+  expect(await queued).toEqual(includeHealthy ? { [id(2)]: expect.any(String) } : {});
+  expect(upload.mock.calls.map(([file]) => fromStoreName(file.name)?.docId))
+    .toEqual(includeHealthy ? [id(1), id(2)] : [id(1)]);
+  expect(losses.get(rejectedDoc.docId)).toEqual([{ kind: 'upload', name: rejectedDoc.name, reason: refusal }]);
+});
+
+it('encodes only changed entries when saving 2,000 uploads in separate batches', async () => {
+  const svc = new StandInService();
+  const local = new Mem();
+  const keeper = new StoreKeeper(svc, local, { limit: 2_000 });
+  const encode = JSON.stringify;
+  let encoded = 0;
+  const spy = vi.spyOn(JSON, 'stringify').mockImplementation((value: unknown) => {
+    if (value && typeof value === 'object') {
+      if ('fileId' in value) encoded++;
+      else encoded += Object.keys(value).filter((key) => key.startsWith('doc_')).length;
+    }
+    return encode(value);
+  });
+  try {
+    for (let first = 1; first <= 2_000; first += 20) {
+      await keeper.ensure(Array.from({ length: 20 }, (_, index) => doc(first + index)));
+    }
+  } finally {
+    spy.mockRestore();
+  }
+  expect(keeper.loaded()).toHaveLength(2_000);
+  expect(Object.keys(JSON.parse(local.read('store.json')!))).toEqual(keeper.loaded());
+  expect(encoded).toBeLessThanOrEqual(4_000);
 });

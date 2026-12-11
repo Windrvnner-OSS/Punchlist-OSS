@@ -6,6 +6,7 @@
  * - A reply cut off at the output limit throws with `code: 'cutoff'`, and `text`, what came before the cut.
  * - A request refused as longer than the model takes throws with `code: 'toolong'`.
  */
+import { isKind } from '../domain/errors';
 import { control, SERVICE } from '../control';
 export { cutOff, tooLong } from './modelError';
 
@@ -19,8 +20,8 @@ export const CUT_ON_IT = `${SERVICE}’s reply on it was cut off at the length l
 export const CUT_BEFORE_IT = `It was not checked: ${SERVICE}’s replies on the items before it were cut off`
   + ' at the length limit.';
 export const UNUSABLE_ON_IT = `${SERVICE}’s reply on it could not be used.`;
-export const isCutOff = (e: unknown) => (e as { code?: string } | null)?.code === 'cutoff';
-export const isTooLong = (e: unknown) => (e as { code?: string } | null)?.code === 'toolong';
+export const isCutOff = (e: unknown) => isKind(e, 'cutoff');
+export const isTooLong = (e: unknown) => isKind(e, 'toolong');
 
 /**
  * About how many tokens a text holds, counted on the high side: a token is taken as `limits.charsPerToken` characters

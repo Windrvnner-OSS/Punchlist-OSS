@@ -1,5 +1,6 @@
 // @vitest-environment node
-import { expect, test } from 'vitest';
+import { processDeadlines } from '../setup/processDeadlines';
+import { expect, test, vi } from 'vitest';
 import { createCatalogSession } from '../../src/app/dispatchCatalog';
 import { noticeEffect } from '../../src/app/noticeIntents';
 import { withCatalogHost } from './dispatchCatalogFixture';
@@ -82,3 +83,18 @@ test('the host keeps every notice until it is dismissed, so a later command can 
     expect(Reflect.get(store, 'toastTimers').size).toBe(0);
   });
 }, processTimeout);
+
+test('adding and dismissing a kept notice leaves unreadable sibling notices on disk', async () => {
+  await withCatalogHost(async (host) => {
+    const { store } = host.active()!;
+    const session = createCatalogSession(store);
+    const damaged = { text: 'Earlier notice', glyph: 'unreadable' };
+    store.services.local.write('kept-notices', [damaged]);
+    store.keepNotice({ text: 'New notice', glyph: 'warn' });
+    const kept = (await noticeTexts(session)).find(({ text }) => text === 'New notice')!;
+    expect(await session.dispatch({ name: 'DismissNotice', input: { noticeId: kept.id } })).toMatchObject({ ok: true });
+    expect(store.services.local.read('kept-notices')).toEqual([damaged]);
+  });
+}, processTimeout);
+vi.setConfig(processDeadlines('testTimeout'));
+export const keepDefaultDeadlines = true;

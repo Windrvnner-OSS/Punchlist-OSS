@@ -1,11 +1,12 @@
 /** Check citations by document kind while preserving their original quoted text. */
-import { findQuote, keepsPlaces, sentenceProblems } from '../domain/cite';
+import { markerProblem, findQuote, keepsPlaces } from '../domain/cite';
 import { cellPlace } from '../domain/sheets';
 import type { Source } from '../domain/model';
 import { control } from '../control';
 import { asData } from './documentData';
-import type { Cited, FittedAnswer, Sent } from './agentKit';
-import { PARAGRAPH_SEAM, prose } from './lenient';
+import type { FitAnswer, FittedAnswer } from './agentKit';
+import { list, PARAGRAPH_SEAM, prose } from './lenient';
+import { readUnits, unitProblems } from './citationUnits';
 import { usesWordQuoteText, WORD_XML } from './officeText';
 import { noted } from '../ports/errorNotes';
 
@@ -25,23 +26,28 @@ export const quoteFields = (
   ...(place.quoteUnchecked ? { quoteUnchecked: true as const } : {}),
 });
 
-/** a citation-keeping function (`fit` in ai.ts): the text and the sources it stands behind */
-type Fit = (text: string, cited: Cited[] | undefined, sent: Sent[], withDeal: boolean, once?: boolean) =>
-  FittedAnswer;
-
 /** `fit`, then each source's quote confirmed on its cited page or cell; the sources stay as `fit` kept them */
-export const confirming = (fit: Fit, pageText?: PageText, unread?: ReadFailed) =>
-  async (...args: Parameters<Fit>): Promise<ReturnType<Fit>> => {
+export const confirming = (fit: FitAnswer, pageText?: PageText, unread?: ReadFailed) =>
+  async (...args: Parameters<FitAnswer>): Promise<ReturnType<FitAnswer>> => {
     const fitted = fit(...args);
     const [, , sent] = args;
     return { ...fitted, sources: await confirmQuotes(fitted.sources, sent[0]?.dealId ?? '', pageText, unread) };
   };
 
 /** Explain what the model needs to correct, using the sources already checked by fit. */
-export async function answerProblem(text: string, sources: Source[], unplaced: number[] = []): Promise<string | null> {
-  const problems = sentenceProblems(
-    text.replaceAll(PARAGRAPH_SEAM, '\n\n'), sources, (excerpt) => `\n${asData(excerpt)}\n`,
-  );
+export type CheckedSources = Pick<FittedAnswer, 'sources' | 'unplaced' | 'invalid' | 'sourceRefs'>;
+
+export function answerProblem(
+  reply: Record<string, unknown> | null, key: string, fitted: CheckedSources, idsOnly = false,
+): string | null {
+  const { sources, unplaced = [], invalid = [], sourceRefs } = fitted;
+  const count = list(reply?.sources).length;
+  const read = reply && !(idsOnly && typeof reply[key] === 'string') && readUnits(reply[key], key);
+  const byOriginalRef = sourceRefs
+    ? Array.from({ length: count }, (_, index) =>
+      sources[(sourceRefs.get(index + 1) ?? 0) - 1])
+    : sources;
+  const problems = read ? read.problems.concat(unitProblems(read.units, byOriginalRef, key)) : [];
   sources.forEach((source, index) => {
     if (!source.quoteUnconfirmed) return;
     const why = source.quote?.trim() ? 'has a quote that could not be matched' : 'needs a quote';
@@ -49,6 +55,7 @@ export async function answerProblem(text: string, sources: Source[], unplaced: n
     problems.push(`Source ${index + 1} (\n${place}\n) ${why}.`);
   });
   for (const position of unplaced) problems.push(`Source ${position} needs a valid document and page or cell.`);
+  for (const ref of invalid) problems.push(markerProblem(ref));
   return problems.join(' ') || null;
 }
 
@@ -59,17 +66,16 @@ export type CitationCheck = (reply: Record<string, unknown>) => Promise<{
 
 /** Search and folder helpers can return passages, or explicitly say they found nothing. */
 export async function checkPassageCitations(reply: Record<string, unknown>, fitted: FittedAnswer) {
-  const { text, sources, unplaced } = fitted;
-  const problem = await answerProblem(text, sources, unplaced);
-  const foundNothing = reply.text === '' && Array.isArray(reply.sources) && reply.sources.length === 0;
-  return { problem, usable: !!text.trim() || foundNothing };
+  const foundNothing = Array.isArray(reply.text) && !reply.text.length
+    && Array.isArray(reply.sources) && !reply.sources.length;
+  return { problem: answerProblem(reply, 'text', fitted), usable: !!fitted.text.trim() || foundNothing };
 }
 
 /** A helper correction keeps each fitted passage and the places it cites. */
 export function completePassages(fit: (reply: Record<string, unknown>) => Promise<FittedAnswer>) {
   const fitted = async (reply: Record<string, unknown>) => {
     const { text, sources } = await fit(reply);
-    const paragraphs = prose(text.split(PARAGRAPH_SEAM).flatMap((passage) => passage.split(/\n\s*\n/)));
+    const paragraphs = prose(text.split(PARAGRAPH_SEAM));
     return { paragraphs, sources };
   };
   return async (original: Record<string, unknown>, corrected: Record<string, unknown>) =>
@@ -79,7 +85,7 @@ export function completePassages(fit: (reply: Record<string, unknown>) => Promis
 /** A satisfied item's stored places that are still among the deal's documents, each with its document's name. */
 export function placesNamed(
   where: Omit<Source, 'doc'>[],
-  names: Map<string, string>,
+  names: ReadonlyMap<string, string>,
 ) {
   return where
     .filter((x) => names.has(x.docId))

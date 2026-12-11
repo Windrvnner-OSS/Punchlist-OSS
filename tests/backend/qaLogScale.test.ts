@@ -1,17 +1,23 @@
 // The Q&A log at the size of a real deal: 2,000 questions, of which 150 were changed in the file by someone
 // else, 100 changed in the app and 50 the log lacks. Read, worked out, written and checked, each step timed.
-import { describe, it, expect } from 'vitest';
+import { diligenceQuestions } from './dealList';
+import { processDeadlines } from '../setup/processDeadlines';
+import { describe, it, expect, vi } from 'vitest';
+import { expectOk } from '../expectOk';
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
-import { execFileSync } from 'node:child_process';
+import { runSyncOutput } from '../processChild';
 import { libreOfficeConverter } from '../../src/backend/convert';
 import { nodeQaLogs } from '../../src/backend/qaLogs';
 import { logWrite } from '../../src/domain/logWrite';
 import { suggestMapping } from '../../src/domain/importExport';
 import type { Question } from '../../src/domain/model';
 import { hasOffice as has, soffice } from './officePrerequisites';
+import { processTimeout } from '../deadlines';
 
 const N = 2000; const COLS = ['No.', 'Question', 'Submitted by', 'Response', 'Status'];
-const text = (i: number) => `Question ${i}: what is the position on item ${i * 7919 % 10007} of the ${['tax', 'legal', 'technical', 'commercial'][i % 4]} review?`;
+// This hand-written worksheet puts the question text directly inside XML.
+const wording = diligenceQuestions().filter((text) => !/[&<>]/.test(text));
+const text = (number: number) => wording[number - 1];
 const answer = (i: number) => `Answer ${i}, as agreed with counsel on October ${1 + (i % 28)}`;
 const priorResponse = (i: number) => i <= 150 || i % 3 ? answer(i) : '';
 
@@ -30,7 +36,8 @@ function bigLog(dir: string): string {
     rows.push(`<row r="${i + 1}">${[String(i), text(i), i % 2 ? 'Lender A' : 'Bidder C', theirs, theirs ? 'Answered' : 'Open'].map((v, j) => c(j, i + 1, v)).join('')}</row>`);
   }
   put('xl/worksheets/sheet1.xml', `<worksheet xmlns="${main}"><sheetData>${rows.join('')}</sheetData></worksheet>`);
-  execFileSync('zip', ['-q', '-r', path.join(dir, 'Proseware Q&A.xlsx'), '.'], { cwd: x }); return dir;
+  runSyncOutput('zip', ['-q', '-r', path.join(dir, 'Proseware Q&A.xlsx'), '.'], { timeout: processTimeout, cwd: x });
+  return dir;
 }
 
 describe('a Q&A log of 2,000 questions', () => {
@@ -38,7 +45,9 @@ describe('a Q&A log of 2,000 questions', () => {
     const folder = bigLog(fs.mkdtempSync(path.join(os.tmpdir(), 'punchlist-scale-')));
     const files = nodeQaLogs({ convert: libreOfficeConverter({ soffice, profile: fs.mkdtempSync(path.join(os.tmpdir(), 'punchlist-scale-lo-')) }) });
     const t: Record<string, number> = {}; let at = Date.now(); const lap = (k: string) => { t[k] = Date.now() - at; at = Date.now(); };
-    const r = await files.read({ folder, file: 'Proseware Q&A.xlsx' }, { sheet: 'Log', headerRow: 1 }); lap('read'); expect(r.ok).toBe(true); if (!r.ok) return;
+    const r = await files.read({ folder, file: 'Proseware Q&A.xlsx' }, { sheet: 'Log', headerRow: 1 });
+    lap('read');
+    expectOk(r);
     expect(r.value.rows).toHaveLength(N);
     // the app's questions: what it sent last time for each, then 100 answers changed in the app and 50 questions the log lacks
     const qs = Array.from({ length: N + 50 }, (_, k) => { const i = k + 1; return { id: `q${i}`, n: i, text: text(i), askedBy: i % 2 ? 'Lender A' : 'Bidder C', response: i > 150 && i <= 250 ? `${answer(i)}, updated` : i % 3 ? answer(i) : '', status: i % 3 ? 'answered' : 'open' } as unknown as Question; });
@@ -57,5 +66,8 @@ describe('a Q&A log of 2,000 questions', () => {
     }
     console.log('2,000-question log, ms:', JSON.stringify(t));
     expect(t.read + t['work out'] + t['write, check and save']).toBeLessThan(60_000);
-  }, 180_000);
+  }, processTimeout);
 });
+
+vi.setConfig(processDeadlines('testTimeout'));
+export const keepDefaultDeadlines = true;

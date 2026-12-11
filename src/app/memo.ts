@@ -1,5 +1,5 @@
 import { outputCitationPresence } from './outputCitationPresence';
-import { presentFindingCopies, presentPlacedText } from '../backend/presentCitations';
+import { presentFindingCopies, presentPlacedModelText } from '../backend/presentCitations';
 import { settled } from './settled';
 import type { Store } from './store';
 import { untilStopped } from '../backend/stopped';
@@ -11,7 +11,8 @@ import { memoContent, type MemoItem, type Rating } from '../domain/memo';
 import { memoDocument } from '../domain/memoDoc';
 import { localYmd } from '../domain/model';
 import { AI_LABEL, control } from '../control';
-import { errorText, invalid, notFound, ok, fail, rejected, type Result } from '../domain/result';
+import { failureParts, invalid, notFound, ok, fail, rejected, type Result } from '../domain/result';
+import { storeMap } from './storeMap';
 
 /**
  * The checklist as the memo counts it: each row under the list it comes from (the first of its lists, general first, as
@@ -56,13 +57,7 @@ const FORMATS: MemoFormat[] = ['docx', 'pdf'];
 
 export const MEMO_RUNNING = 'A deal memo is already being made for this deal';
 const pressed = new Set<string>();
-const pendingByStore = new WeakMap<Store, Map<string, PendingMemo>>();
-
-function pendingMemos(store: Store) {
-  const pending = pendingByStore.get(store) ?? new Map<string, PendingMemo>();
-  pendingByStore.set(store, pending);
-  return pending;
-}
+const pendingMemos = storeMap<PendingMemo>();
 
 async function generateMemo(store: Store, dealId: string, signal?: AbortSignal): Promise<Result<MemoBytes>> {
   const got = await memoSummary(store, dealId, signal);
@@ -70,7 +65,7 @@ async function generateMemo(store: Store, dealId: string, signal?: AbortSignal):
   if (!got.ok) return got;
   const state = store.get();
   const deal = state.deals[dealId];
-  if (!deal) return fail(notFound('Deal not found'));
+  if (!deal) return fail(notFound('Deal not found', dealId));
   const findings = dealFindings(state, dealId);
   const open = new Set(findings.filter((finding) => finding.status === 'open').map((finding) => finding.id));
   const ratings: Record<string, Rating> = Object.fromEntries(
@@ -88,7 +83,7 @@ async function generateMemo(store: Store, dealId: string, signal?: AbortSignal):
     questions: dealQuestions(state, dealId), checklist: memoItems(state, dealId),
     summary: got.value.summary, ratings, keyRisks: control.memo.keyRisks,
     groups: groups?.map((risk) => risk.body && risk.sources
-      ? { ...risk, ...presentPlacedText(dealId, risk.body, risk.sources, gone) } : risk),
+      ? { ...risk, ...presentPlacedModelText(dealId, risk.body, risk.sources, gone) } : risk),
   });
   const { xml, unwritten } = memoDocument(content, AI_LABEL);
   if (xml === null) {
@@ -114,8 +109,9 @@ async function writeMissing(
     const written = await settled(() => write(file.path, pending.bytes[file.format]));
     if (!written.ok) {
       const kept = pending.saved.map((done) => done.path).join(', ');
-      const message = kept ? `${written.error.message} (already saved: ${kept})` : written.error.message;
-      return fail({ ...written.error, message });
+      if (!kept) return written;
+      const { message } = failureParts(written.error);
+      return fail({ ...written.error, message: `${message} (already saved: ${kept})` });
     }
     pending.saved.push({ path: written.value.path, format: file.format });
   }
@@ -156,7 +152,7 @@ async function prepareMemo(
   if (signal?.aborted) return fail(rejected(MEMO_STOPPED));
   if (!store.get().deals[dealId]) {
     pending.delete(dealId);
-    return fail(notFound('Deal not found'));
+    return fail(notFound('Deal not found', dealId));
   }
   const kept = previous ?? { base, bytes: bytes.value, saved };
   pending.set(dealId, kept);
@@ -172,7 +168,7 @@ async function saveMemo(
 ): Promise<Result<MemoOutput>> {
   const { fs, sheets, ai } = store.services;
   if (!fs.checkPath || !fs.writePath || !sheets.document || !ai.memo) {
-    return fail(rejected('The deal memo cannot be made here'));
+    return fail(rejected('The deal memo cannot be made here', dealId));
   }
   const kept = await untilStopped(prepareMemo(store, dealId, base, signal), signal, memoStopped);
   if (!kept.ok) return kept;
@@ -191,15 +187,13 @@ export async function makeMemo(
 ): Promise<Result<MemoOutput>> {
   if (signal?.aborted) return fail(rejected(MEMO_STOPPED));
   if (pressed.has(dealId)) return fail(rejected(MEMO_RUNNING));
-  if (!store.get().deals[dealId]) return fail(notFound('Deal not found'));
+  if (!store.get().deals[dealId]) return fail(notFound('Deal not found', dealId));
   const base = input.to.replace(/\.(docx|pdf)$/i, '');
   if (base === input.to) return fail(invalid('Give the memo destination a .docx or .pdf extension'));
   pressed.add(dealId);
   store.activity((activity) => ({ memoBusy: [...activity.memoBusy, dealId] }));
   try {
-    return await saveMemo(store, dealId, base, signal);
-  } catch (error) {
-    return fail({ kind: 'failed', message: errorText(error) });
+    return await settled(() => saveMemo(store, dealId, base, signal));
   } finally {
     pressed.delete(dealId);
     store.activity((activity) => ({ memoBusy: activity.memoBusy.filter((id) => id !== dealId) }));

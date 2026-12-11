@@ -1,4 +1,7 @@
 // @vitest-environment node
+import { processDeadlines } from '../setup/processDeadlines';
+import { processTimeout } from '../deadlines';
+import { chained } from '../../src/domain/errors';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -71,22 +74,22 @@ describe.each(codecs)('$ext checklist templates', ({ ext, available, codec }) =>
     store.services.sheets = codec();
     const to = path.join(root, `checklist.${ext}`);
     const exported = await exportItems(store, to);
-    if (!exported.ok) throw new Error(exported.error.message);
+    if (!exported.ok) throw chained(exported.error.message, exported.error);
     expect(exported.value).toMatchObject({ kind: 'action', data: { path: to, rows: 2000 } });
     const workbook = await store.services.sheets.read(fs.readFileSync(to), path.basename(to));
-    if (!workbook.ok) throw new Error(workbook.error.message);
+    if (!workbook.ok) throw chained(workbook.error.message, workbook.error);
     expect(workbook.value.columns).toEqual(['No.', 'Section', 'Subsection', 'Request']);
     expect(workbook.value.rows[15]).toEqual(['16', 'Legal', '  Agreements\t', items[15].text]);
     expect(workbook.value.rows.slice(16, 21)).toEqual(Array.from({ length: 5 }, () => ['', 'Legal', '', '']));
     expect(workbook.value.rows.at(-1)).toEqual(['2000', '', '', 'Ungrouped request']);
     const preview = await previewTemplate(store, { ...choices, path: to });
-    if (!preview.ok) throw new Error(preview.error.message);
+    if (!preview.ok) throw chained(preview.error.message, preview.error);
     expect(preview.value).toMatchObject({ skipped: 625, left: [] });
     expect(unmatched(preview.value.items)).toEqual(items);
     expect(readList).not.toHaveBeenCalled();
     expect(await ApplyChecklistImport.run(store, preview.value)).toMatchObject({ ok: true });
     expect(unmatched(store.get().firmList[id].items)).toEqual(items);
-  }, 30_000);
+  }, processTimeout);
 });
 
 it('reads the three-column template, except when worksheet options are explicit', async () => {
@@ -164,7 +167,7 @@ it('keeps distinct earlier wording for identical requests in different sections'
   const to = path.join(root, 'same-requests.csv');
   expect(await exportItems(store, to)).toMatchObject({ ok: true });
   const preview = await previewTemplate(store, { ...choices, path: to });
-  if (!preview.ok) throw new Error(preview.error.message);
+  if (!preview.ok) throw chained(preview.error.message, preview.error);
   expect(unmatched(preview.value.items)).toEqual(items);
 });
 
@@ -189,3 +192,6 @@ it('keeps requests as written when one item\'s text is another item\'s earlier w
   expect(preview.ok && preview.value.items.map((item) => item.text))
     .toEqual(['Provide all executed leases.', 'Provide leases.']);
 });
+
+vi.setConfig(processDeadlines('testTimeout'));
+export const keepDefaultDeadlines = true;

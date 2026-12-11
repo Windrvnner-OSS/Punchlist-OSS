@@ -5,40 +5,15 @@
  */
 import zlib from 'node:zlib';
 import { control } from '../control';
+import { unpackOfficeZipMember } from './officeZipMember';
+
+export { inflateWithin, UnzipTooLarge } from './officeZipMember';
 
 interface Entry { name: string; method: number; flags: number; time: number; date: number; crc: number; size: number; usize: number; data: Uint8Array; extra: Uint8Array; comment: Uint8Array; attrs: number; made: number; version: number }
 export interface ZipPackage { entries: Entry[] }
 
-/**
- * A part unpacked to more than the limit (`limits.unzippedMB`): the file is named as unread and read again, never
- * saved as no text.
- */
-export class UnzipTooLarge extends Error {
-  constructor(
-    readonly limit: number,
-    options?: ErrorOptions,
-  ) {
-    super(
-      `the file unpacks to more than ${limit / 1024 / 1024} MiB, the most the app unpacks (limits.unzippedMB)`,
-      options,
-    );
-  }
-}
-
 /** the most bytes the parts read from one zip package may unpack to */
 export const unzipLimitBytes = () => control.limits.unzippedMB * 1024 * 1024;
-
-/** A deflated part's contents, stopping at `maxBytes` of output (a zip a few kilobytes long can unpack to gigabytes) */
-export function inflateWithin(raw: Uint8Array, maxBytes: number): Buffer {
-  try {
-    return zlib.inflateRawSync(raw, { maxOutputLength: Math.max(1, maxBytes) });
-  } catch (error) {
-    if ((error as { code?: string }).code === 'ERR_BUFFER_TOO_LARGE') {
-      throw new UnzipTooLarge(maxBytes, { cause: error });
-    }
-    throw error;
-  }
-}
 
 const END_OF_DIRECTORY = 0x06054b50;
 
@@ -62,11 +37,20 @@ export function readZip(bytes: Uint8Array): ZipPackage {
   if (count === 0xffff || at === 0xffffffff) throw new Error('ZIP64 is not supported');
   const entries: Entry[] = [];
   for (let k = 0; k < count; k++) {
-    if (b.readUInt32LE(at) !== 0x02014b50) throw new Error('the zip directory is damaged');
-    const flags = b.readUInt16LE(at + 8); if (flags & 1) throw new Error('the file is encrypted');
-    const nl = b.readUInt16LE(at + 28), xl = b.readUInt16LE(at + 30), cl = b.readUInt16LE(at + 32); const local = b.readUInt32LE(at + 42);
+    if (at + 46 > end || b.readUInt32LE(at) !== 0x02014b50) {
+      throw new Error('the zip directory is damaged');
+    }
+    const flags = b.readUInt16LE(at + 8);
+    if (flags & 1) throw new Error('the file is encrypted');
+    const nl = b.readUInt16LE(at + 28);
+    const xl = b.readUInt16LE(at + 30);
+    const cl = b.readUInt16LE(at + 32);
+    if (at + 46 + nl + xl + cl > end) throw new Error('the zip directory is damaged');
+    const local = b.readUInt32LE(at + 42);
     const size = b.readUInt32LE(at + 20);
-    const start = local + 30 + b.readUInt16LE(local + 26) + b.readUInt16LE(local + 28);   // the local header's own name and extra lengths
+    if (local + 30 > end) throw new Error('the zip local header is damaged');
+    const start = local + 30 + b.readUInt16LE(local + 26) + b.readUInt16LE(local + 28);
+    if (start + size > end) throw new Error('the zip part is damaged');
     entries.push({
       name: b.toString('utf8', at + 46, at + 46 + nl), made: b.readUInt16LE(at + 4), version: b.readUInt16LE(at + 6), flags: flags & ~8, method: b.readUInt16LE(at + 10),
       time: b.readUInt16LE(at + 12), date: b.readUInt16LE(at + 14), crc: b.readUInt32LE(at + 16), size, usize: b.readUInt32LE(at + 24),
@@ -80,9 +64,9 @@ export function readZip(bytes: Uint8Array): ZipPackage {
 
 /** a part's contents as text */
 export function partText(z: ZipPackage, name: string, maxBytes = unzipLimitBytes()): string | null {
-  const e = z.entries.find((x) => x.name === name); if (!e) return null;
-  if (e.method !== 8 && e.data.length > maxBytes) throw new UnzipTooLarge(maxBytes);
-  return Buffer.from(e.method === 8 ? inflateWithin(e.data, maxBytes) : e.data).toString('utf8');
+  const entry = z.entries.find((entry) => entry.name === name);
+  if (!entry) return null;
+  return unpackOfficeZipMember(entry.method, entry.data, maxBytes).toString('utf8');
 }
 
 /** gives a part new contents, compressed afresh; the other parts are left as they are */

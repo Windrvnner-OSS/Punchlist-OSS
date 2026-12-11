@@ -48,7 +48,7 @@ function leftFirst(shared: Mem, items: Item[], docList: string[], settled: objec
 function bondFinding(c: Call) {
   const finding = {
     result: 'finding', title: 'No decommissioning bond', workstream: 'Legal',
-    body: ['None is posted. [1]'], next: 'Ask.', sources: [{ doc: nth(c, 1), page: 1 }],
+    body: ['None is posted. [^1]'], next: 'Ask.', sources: [{ doc: nth(c, 1), page: 1 }],
   };
   return {
     items: itemsIn(c).map((it) => {
@@ -108,7 +108,7 @@ describe('a first pass whose PCs have all gone, with documents added since', () 
     // and the watcher starts nothing more
     await s.ai.settled();
     expect(roundsIn(shared).size).toBe(2);
-  }, 120_000);
+  });
 
   it('raises no second finding for an item whose finding has not synced yet (its check line has)', async () => {
     const items = [
@@ -135,7 +135,7 @@ describe('a first pass whose PCs have all gone, with documents added since', () 
     const all = val(await s.repo.list('finding', 'd1')).map((l) => l.envelope.data as Finding);
     const open = all.filter((f) => f.itemId === 'c2' && f.status === 'open');
     expect(open.map((f) => f.id)).toEqual([old]);
-  }, 30_000);
+  });
 
   it('does not check an item into a second finding when the document its unsynced finding cites has gone', async () => {
     const items = [{ id: 'c2', text: 'A decommissioning bond is in place' }];
@@ -155,7 +155,7 @@ describe('a first pass whose PCs have all gone, with documents added since', () 
     await finding(s.repo, old, 'No decommissioning bond', { itemId: 'c2' });
     const all = val(await s.repo.list('finding', 'd1')).map((l) => l.envelope.data as Finding);
     expect(all.filter((f) => f.itemId === 'c2' && f.status === 'open').map((f) => f.id)).toEqual([old]);
-  }, 30_000);
+  });
 });
 
 describe('a left round the watcher takes over, started while a stoppable request runs (#2009)', () => {

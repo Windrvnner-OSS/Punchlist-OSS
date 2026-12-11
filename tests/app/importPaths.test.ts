@@ -1,4 +1,7 @@
 // @vitest-environment node
+import { processDeadlines } from '../setup/processDeadlines';
+import { expectOk } from '../expectOk';
+import { chained } from '../../src/domain/errors';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -7,26 +10,26 @@ import { PreviewQaImport, ApplyQaImport, HostedQaApplyInput } from '../../src/ap
 import { PreviewIssuesList, ApplyIssuesList } from '../../src/app/actions/issuesList';
 import { PreviewChecklistImport, ApplyChecklistImport } from '../../src/app/actions/checklistImport';
 import { KeepImportedLog } from '../../src/app/actions/keepImportedLog';
+import { openImportFile } from '../../src/app/importFile';
 import { readFileAtPath } from '../adapters/readFileAtPath';
 import { createCatalogPeer } from '../../src/host/catalogPeer';
 import type { FolderRuntime } from '../../src/host/runtime';
 import { dealQuestions } from '../../src/app/state';
-import { fail, ok, type Result } from '../../src/domain/result';
+import { fail, failureText, ok, type Result } from '../../src/domain/result';
 import { tableFrom } from '../../src/domain/sheets';
 import { portfolioQuestions } from '../fixtures/portfolioQuestions';
 import { emptyDeal, largeDeal, make } from './dealKit';
 import { files } from './qaLogFixture';
-import { processTimeout } from '../deadlines';
 
 // Real-disk or process tests: a loaded CI shard can pass vitest's 5 s default (docs/development.md).
-vi.setConfig({ testTimeout: processTimeout, hookTimeout: processTimeout });
+vi.setConfig(processDeadlines('testTimeout', 'hookTimeout'));
 
 let root: string;
 beforeEach(() => { root = fs.mkdtempSync(path.join(os.tmpdir(), 'punchlist-imports-')); });
 afterEach(() => fs.rmSync(root, { recursive: true, force: true }));
 
 function value<T>(result: Result<T>): T {
-  if (!result.ok) throw new Error(result.error.message);
+  if (!result.ok) throw chained(result.error.message, result.error);
   return result.value;
 }
 
@@ -179,7 +182,7 @@ it('previews and applies the issues and checklist files with the original file t
   const reviewed = value(await PreviewChecklistImport.run(store, { layer: 'broad', path: checklist }));
   expect(reviewed.file).toBe('Facility checklist.txt');
   expect(reviewed.items).toEqual([{ text: item, workstream: 'Other' }]);
-  expect((await ApplyChecklistImport.run(store, reviewed)).ok).toBe(true);
+  expectOk(await ApplyChecklistImport.run(store, reviewed));
 });
 
 it('reads and reviews the captured checklist through the public catalog after the file changes', async () => {
@@ -235,9 +238,10 @@ it('carries skipped rows from a Q&A path through apply and omits an unchanged CL
   const { store } = made;
   const dealId = await emptyDeal(made);
   const file = inputFile('Notes.csv', 'Number,Question,Note\n1,Confirm maturities,\n2,,Retention detail\n');
-  const skippedRows = [{ line: 3, cells: [{ heading: 'Number', value: '2' }, {
-    heading: 'Note', value: 'Retention detail',
-  }] }];
+  const skippedRows = [{
+    line: 3, reason: 'No question text',
+    cells: [{ heading: 'Number', value: '2' }, { heading: 'Note', value: 'Retention detail' }],
+  }];
   const input = ApplyQaImport.input.parse({ dealId, path: file });
   const first = value(await ApplyQaImport.run(store, input));
   expect(first.skippedRows).toEqual(skippedRows);
@@ -293,4 +297,16 @@ it('returns a staged file\'s skipped-row cells so the apply can keep them', asyn
   const apply = { dealId, rows: [], skippedRows: data.skippedRows };
   expect(HostedQaApplyInput.safeParse(apply).success).toBe(true);
   peer.dispose();
+});
+
+it('keeps the original error when an already selected import cannot be read', async () => {
+  const { store } = importApp();
+  const driver = Object.assign(new Error('Read denied\nShare unavailable'), { provider: 'Stand-in', model: 'test' });
+  const arrayBuffer = async () => {
+    throw chained('Read selected bytes', driver);
+  };
+  const result = await openImportFile(store, { name: 'Questions.xlsx', arrayBuffer });
+  expect(!result.ok && failureText(result.error)).toContain(
+    'Stand-in (test): Read selected bytes: Read denied\nShare unavailable',
+  );
 });

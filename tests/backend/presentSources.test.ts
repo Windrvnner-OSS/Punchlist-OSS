@@ -1,10 +1,11 @@
 // @vitest-environment node
+import { processDeadlines } from '../setup/processDeadlines';
 import fs from 'node:fs';
 import path from 'node:path';
 import { expect, it, vi } from 'vitest';
 import { nodeAi } from '../../src/backend/ai';
 import { memRepo } from '../adapters/memRepo';
-import { StandInService } from '../../src/backend/service';
+import { CitationModel as StandInService } from './citationModel';
 import { keepLines, pc, pdf, put, val } from './docsKit';
 import { agentFinds, deal, finding, isAgentAsk, itemsIn, recordsIn } from './reviewKit';
 import type { MeaningSearch } from '../../src/backend/meaningSearch';
@@ -37,7 +38,7 @@ it('rejects a new citation to a file deleted during the model call', async () =>
     if (!call.system?.includes('You work in turns')) return '{}';
     fs.rmSync(path.join(room, removed.name), { force: true });
     return JSON.stringify({
-      text: 'Contract 0 [1]. Contract 1 [2].',
+      text: 'Contract 0 [^1]. Contract 1 [^2].',
       sources: [
         { doc: removed.docId, page: 1, quote: 'Contract 0' },
         { doc: kept.docId, page: 1, quote: 'Contract 1' },
@@ -260,7 +261,7 @@ it.each([false, true])('drops an earlier source and its kept context after remov
   const svc = new StandInService((call) => {
     if (!call.conversation) return '{}';
     return JSON.stringify({
-      text: 'Contract 0 [1]. Contract 1 [2].',
+      text: 'Contract 0 [^1]. Contract 1 [^2].',
       sources: [
         { doc: removed.docId, page: 1, quote: 'Contract 0' },
         { doc: kept.docId, page: 1, quote: 'Contract 1' },
@@ -308,7 +309,10 @@ it('does not read or cite a report removed after the report-sort call', async ()
   }
   const repo = memRepo();
   await deal(repo);
-  const ai = nodeAi({ docs, keeper, shared, service: svc, repo, retry: { sleep: async () => {} } });
+  const evidence = { ...docs, describe: undefined, relate: undefined };
+  const ai = nodeAi({
+    docs: evidence, keeper, shared, service: svc, repo, retry: { sleep: async () => {} },
+  });
   val(await ai.firstPass('d1'));
   await ai.settled();
   expect(reported).toContain(kept.name);
@@ -386,7 +390,10 @@ it('settles a checklist item only on the source still present when the reply arr
   const checklist = () => ({
     broad: [{ id: 'c1', text: 'Confirm the contract is included.' }], product: [], sector: [],
   });
-  const ai = nodeAi({ docs, keeper, shared, service: svc, repo, checklist, retry: { sleep: async () => {} } });
+  const evidence = { ...docs, describe: undefined, relate: undefined };
+  const ai = nodeAi({
+    docs: evidence, keeper, shared, service: svc, repo, checklist, retry: { sleep: async () => {} },
+  });
   val(await ai.firstPass('d1'));
   const [item] = val(await ai.checklist('d1'));
   expect(item.result, JSON.stringify(item)).toBe('satisfied');
@@ -396,7 +403,7 @@ it('settles a checklist item only on the source still present when the reply arr
 
 it('rechecks a completed risk write-up when its memo summary runs later', async () => {
   const { root, room, records: [removed, kept] } = roomAtScale();
-  const search = agentFinds({ d1: [removed, kept] }, [[kept]]);
+  const search = agentFinds({ d1: [removed, kept] }, [[removed, kept]]);
   const svc = new StandInService((call) => {
     const { prompt } = call;
     if (isAgentAsk(call)) return JSON.stringify(search(call));
@@ -405,7 +412,7 @@ it('rechecks a completed risk write-up when its memo summary runs later', async 
     }
     if (prompt.includes('Write up this risk on the deal')) {
       return JSON.stringify({
-        paragraphs: ['Contract 0 [1]. Contract 1 [2].'],
+        paragraphs: [[{ sentence: 'Contract 0.', cites: [1] }, { sentence: 'Contract 1.', cites: [2] }]],
         sources: [
           { doc: removed.docId, page: 1, quote: 'Contract 0' },
           { doc: kept.docId, page: 1, quote: 'Contract 1' },
@@ -422,12 +429,12 @@ it('rechecks a completed risk write-up when its memo summary runs later', async 
   const { docs, keeper } = pc(root, 'office', svc);
   const repo = memRepo();
   await deal(repo);
-  const sources = [removed, kept].map(({ name, docId }) => ({ doc: name, docId, loc: 'p. 1' }));
+  const sources = [{ doc: kept.name, docId: kept.docId, loc: 'p. 1' }];
   await finding(repo, 'f_1', 'Contract terms differ', { sources });
   const ai = nodeAi({ docs, keeper, service: svc, repo, width: 2, retry: { sleep: async () => {} } });
   const memo = val(await ai.memo!('d1'));
   expect(memo.risks?.flatMap((risk) => risk.sources ?? []).map(({ docId }) => docId)).toEqual([kept.docId]);
-  expect(memo.risks?.flatMap((risk) => risk.body ?? []).join(' ')).toBe('Contract 0. Contract 1 [1].');
+  expect(memo.risks?.flatMap((risk) => risk.body ?? []).join(' ')).toBe('Contract 0. Contract 1. [^1]');
 }, processTimeout);
 
 it('keeps a risk group but drops its write-up when every risk source is gone', async () => {
@@ -440,7 +447,7 @@ it('keeps a risk group but drops its write-up when every risk source is gone', a
     }
     if (prompt.includes('Write up this risk on the deal')) {
       return JSON.stringify({
-        paragraphs: ['Contract 0 [1].'],
+        paragraphs: [[{ sentence: 'Contract 0.', cites: [1] }]],
         sources: [{ doc: removed.docId, page: 1, quote: 'Contract 0' }],
       });
     }
@@ -454,10 +461,18 @@ it('keeps a risk group but drops its write-up when every risk source is gone', a
   const { docs, keeper } = pc(root, 'office', svc);
   const repo = memRepo();
   await deal(repo);
-  await finding(repo, 'f_1', 'Contract terms differ', {
-    sources: [{ doc: removed.name, docId: removed.docId, loc: 'p. 1' }],
-  });
+  await finding(repo, 'f_1', 'Contract terms differ');
   const ai = nodeAi({ docs, keeper, service: svc, repo, retry: { sleep: async () => {} } });
   const memo = val(await ai.memo!('d1'));
   expect(memo.risks?.[0]).toMatchObject({ title: 'Contract terms differ', findings: ['f_1'], body: [], sources: [] });
 }, processTimeout);
+
+it('records a disappeared file when confirming a planned read', async () => {
+  const { room, office, records: [removed] } = roomAtScale([], 2);
+  const [wanted] = await office.docs.wanted('d1', [removed.docId], 'plan');
+  fs.unlinkSync(path.join(room, removed.rel));
+  await wanted.confirm!([removed.docId]);
+  expect(office.docs.goneRecords('d1').map(({ docId }) => docId)).toEqual([removed.docId]);
+});
+vi.setConfig(processDeadlines('testTimeout'));
+export const keepDefaultDeadlines = true;

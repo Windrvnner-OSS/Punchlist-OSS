@@ -1,6 +1,6 @@
 import { keyFailureMessage } from '../domain/keyFailure';
-import { withoutSecrets } from '../domain/errors';
-import { errorChainTextWithModel, fail, ok, type Result } from '../domain/result';
+import { isKind, withoutSecrets } from '../domain/errors';
+import { errorText, fail, ok, type Result } from '../domain/result';
 import { quotaFailure } from './aiFailure';
 import type { SignInToken } from './signInToken';
 
@@ -8,13 +8,9 @@ type KeyProbe = (token: SignInToken) => { checkSignIn?(): Promise<void> };
 
 type KeyCheck = { result: 'ok' | 'refused' | 'unreachable' | 'unchecked'; error?: unknown };
 
-/** Check on a token of its own, so a refusal never touches the key in use. */
-export async function checkKey(key: string, probe?: KeyProbe, waitMs = 20_000) {
-  return (await checkedKey(key, probe, waitMs)).result;
-}
-
 /** The check's result, with the error it met when it could not confirm the key (Decision: No error is thrown away). */
-async function checkedKey(key: string, probe?: KeyProbe, waitMs = 20_000): Promise<KeyCheck> {
+async function checkedKey(key: string, probe?: KeyProbe): Promise<KeyCheck> {
+  // Check on a token of its own, so a refusal never touches the key in use.
   let refused = false;
   const token: SignInToken = {
     async get() {
@@ -30,13 +26,13 @@ async function checkedKey(key: string, probe?: KeyProbe, waitMs = 20_000): Promi
     const service = probe?.(token);
     if (!service?.checkSignIn) return { result: 'ok' };
     const late = new Promise<never>((_, reject) => {
-      timer = setTimeout(() => reject(Object.assign(new Error('No answer'), { code: 'unreachable' })), waitMs);
+      timer = setTimeout(() => reject(Object.assign(new Error('No answer'), { code: 'unreachable' })), 20_000);
     });
     await Promise.race([service.checkSignIn(), late]);
     return { result: refused ? 'refused' : 'ok' };
   } catch (error) {
     if (refused || (error as { refusedKey?: boolean } | null)?.refusedKey) return { result: 'refused', error };
-    return { result: (error as { code?: string } | null)?.code === 'unreachable' ? 'unreachable' : 'unchecked', error };
+    return { result: isKind(error, 'unreachable') ? 'unreachable' : 'unchecked', error };
   } finally {
     clearTimeout(timer);
   }
@@ -44,15 +40,12 @@ async function checkedKey(key: string, probe?: KeyProbe, waitMs = 20_000): Promi
 
 export async function validateKey(key: string, probe?: KeyProbe): Promise<Result<void>> {
   const { result, error } = await checkedKey(key, probe);
+  const quota = result === 'unreachable' ? quotaFailure(error) : undefined;
+  if (quota) return fail({ ...quota, message: withoutSecrets(quota.message, [key]) });
   // what the service said stays beside the short message, with the key removed in case the service echoed it
-  const said = error === undefined ? {} : { cause: withoutSecrets(errorChainTextWithModel(error), [key]) };
+  const said = error === undefined ? {} : { cause: withoutSecrets(errorText(error), [key]) };
   if (result === 'refused') return fail({ kind: 'invalid', message: keyFailureMessage('invalid'), ...said });
   if (result === 'unreachable') {
-    const quota = quotaFailure(error);
-    if (quota) {
-      const message = keyFailureMessage(quota.kind, quota.reason, withoutSecrets(quota.message, [key]));
-      return fail({ ...quota, message, ...said });
-    }
     return fail({ kind: 'unreachable', message: keyFailureMessage('unreachable'), ...said });
   }
   if (result === 'unchecked') {

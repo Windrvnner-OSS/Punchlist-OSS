@@ -1,5 +1,8 @@
+import { processDeadlines } from '../setup/processDeadlines';
 import { describe, it, expect, vi } from 'vitest';
 import { Combined, type Line, type RecChange } from '../../src/backend/changeLog';
+
+vi.setConfig(processDeadlines('testTimeout'));
 
 const at = (s: number) => `2026-11-10T10:00:${String(s).padStart(2, '0')}.000Z`;
 const who: Record<string, [string, string]> = { A: ['adoe', 'PC A'], B: ['sroe', 'PC B'], C: ['pdoe', 'HC-LT-0412'] };
@@ -479,7 +482,7 @@ describe('a question\'s draft crossed by a change made on another PC', () => {
     ls.push(line('A', 1502, 7, [q('q1', 'A.1502.0', [prev, 'C.1.0'], { workstream: 'W1500', status: 'closed', draft: pending })]));
     ls.push(line('C', 2, 8, [q('q1', 'C.2.0', ['C.1.0'], { draft: found })]));
     expect(view(combine(ls))).toMatchObject({ live: true, heads: [{ status: 'closed', draft: 'found' }] });
-  }, 60000);
+  });
 
   it('another PC\'s import of the same question, set aside as the same, does not turn a discard beside a close into a choice', () => {
     const discarded = line('A', 3, 5, [q('q1', 'A.3.0', ['A.2.0'], {})]);
@@ -497,3 +500,32 @@ describe('a question\'s draft crossed by a change made on another PC', () => {
     expect(c.state('question', 'q1').heads.length).toBeGreaterThan(1);
   });
 });
+
+const spreadScale = 1_100_000;
+
+it('releases every line waiting for one version', () => {
+  const combined = new Combined();
+  const dependent = put('q2', 'B.1.0', ['A.1.0'], 'Delayed');
+  for (let seq = 1; seq <= spreadScale; seq++) combined.add(line('B', seq, 2, [dependent]));
+  expect(combined.add(line('A', 1, 1, [put('q1', 'A.1.0', [], 'Arrived')]))).toContain('question/q2');
+  expect(combined.waiting()).toHaveLength(0);
+  expect(combined.seenNow().B).toEqual([[1, spreadScale]]);
+}, 30_000);
+
+it('releases a line waiting on the last of 1.1 million withdrawals', () => {
+  const combined = new Combined();
+  const retract = Array.from({ length: spreadScale }, (_, index) => `absent-${index}`);
+  const dependent = put('q1', 'B.1.0', [retract[spreadScale - 1]], 'Delayed');
+  combined.add(line('B', 1, 2, [dependent]));
+  expect(combined.add(line('A', 1, 1, [], { retract }))).toContain('question/q1');
+  expect(combined.waiting()).toHaveLength(0);
+  expect(see(combined, 'q1').heads).toEqual(['Delayed']);
+}, 30_000);
+
+it('recovers the live version behind a deletion with 1.1 million parents', () => {
+  const combined = new Combined();
+  const base = put('q1', 'A.1.0', [], 'Original');
+  combined.add(line('A', 1, 1, [base]));
+  combined.add(line('A', 2, 2, [del('q1', 'A.2.0', Array<string>(spreadScale).fill(base.ver))]));
+  expect(combined.lastHad('question', 'q1').map(({ ver }) => ver)).toEqual([base.ver]);
+}, 30_000);

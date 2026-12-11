@@ -1,6 +1,8 @@
 // @vitest-environment node
 // Pasted questions added in a deal's conversation: the answer carries the texts the model took, and the app adds them
 // once, after a good answer. A failed answer, a conversation that is gone, or any other kind of conversation adds none.
+import { Ask } from '../../src/app/actions/ask';
+import { queueConversation } from '../../src/app/conversationIntake';
 import { ask } from './conversationFixtures';
 import { expect, it, vi } from 'vitest';
 import { MemoryLocal } from '../adapters/local';
@@ -10,7 +12,7 @@ import { CreateDeal } from '../../src/app/commands/deals';
 import { convKey, type Scope } from '../../src/app/conversations';
 import { dealQuestions } from '../../src/app/state';
 import { Store } from '../../src/app/store';
-import { fail, ok } from '../../src/domain/result';
+import { fail, ok, resultValue } from '../../src/domain/result';
 import { disk, memRepo } from '../adapters/memRepo';
 
 const at = new Date(2026, 10, 25, 0, 10).toISOString();
@@ -72,8 +74,18 @@ it('adds nothing when the conversation is gone by the time the answer comes', as
 
 it('sends a request the host can receive across its process boundary', async () => {
   const { store, dealId, asked } = await start(async () => said('Ok.'));
-  await ask(store, { kind: 'deal', dealId }, 'What is open?');
-  expect(() => structuredClone(asked.mock.calls[0][0])).not.toThrow();
+  const scope = { kind: 'deal' as const, dealId };
+  const text = 'What is open?';
+  const attachments = [{ doc: 'Signed approval.pdf', docId: 'doc_approval' }];
+  const model = 'thorough';
+  const queued = resultValue(await queueConversation(store, { scope, text, attachments, model }, true));
+  resultValue(await queued.done);
+  expect(asked).toHaveBeenCalledTimes(1);
+  const payload = Ask.input.parse(JSON.parse(JSON.stringify(asked.mock.calls[0][0])));
+  expect(payload).toStrictEqual({
+    dealId, message: text, attachments, model, history: [],
+    conversation: convKey(scope), runId: queued.receipt.messageId,
+  });
 });
 
 it('adds nothing when the signed-in person changes while the answer is being saved', async () => {

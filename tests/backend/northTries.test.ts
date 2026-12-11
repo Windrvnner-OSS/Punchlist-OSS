@@ -1,6 +1,7 @@
 // @vitest-environment node
 // Editing the control file's `limits.busyTries`, `limits.dropTries` and `timings.processWait` changes how often
 // North is asked again when it is busy or drops a request, and how long an uploaded file may be processed.
+import { FAST_QUESTION as question } from './connectorAgentKit';
 import { describe, expect, it, vi } from 'vitest';
 import { northService } from '../../src/backend/north';
 import { tokenHolder } from '../../src/backend/signInToken';
@@ -49,7 +50,6 @@ describe('a call North cannot take or loses', () => {
   });
 });
 
-const question = { model: 'fast', prompt: 'q' };
 const answer = () => json({
   conversation_id: 'conv_1', finish_reason: 'COMPLETE', messages: [{ role: 'assistant', content: 'second answer' }],
 });
@@ -70,13 +70,13 @@ describe('North inference transport', () => {
   });
 
   it.each([
-    ['no guidance', null, {}, [1000, 2000]],
+    ['no guidance', null, {}, [2000, 4000]],
     ['zero seconds', '0', {}, [0, 0]],
     ['body guidance', null, { details: { retry_after_seconds: 5 } }, [5000, 5000]],
-    ['invalid guidance', '-1', {}, [1000, 2000]],
-    ['array guidance', null, { details: { retry_after_seconds: [] } }, [1000, 2000]],
-    ['false guidance', null, { details: { retry_after_seconds: false } }, [1000, 2000]],
-    ['true guidance', null, { details: { retry_after_seconds: true } }, [1000, 2000]],
+    ['invalid guidance', '-1', {}, [2000, 4000]],
+    ['array guidance', null, { details: { retry_after_seconds: [] } }, [2000, 4000]],
+    ['false guidance', null, { details: { retry_after_seconds: false } }, [2000, 4000]],
+    ['true guidance', null, { details: { retry_after_seconds: true } }, [2000, 4000]],
     ['long guidance', '120', {}, [60_000, 60_000]],
   ])('waits between busy replies with %s', async (_label, header, body, expected) => {
     const waits: number[] = [];
@@ -87,11 +87,11 @@ describe('North inference transport', () => {
     }, { busyTries: 3, sleep: async (ms) => { waits.push(ms); } });
     await expect(north.complete(question)).rejects.toMatchObject({ code: 'unreachable' });
     expect(waits).toHaveLength(2);
-    if (expected[0] === 1000) {
-      expect(waits[0]).toBeGreaterThanOrEqual(750);
-      expect(waits[0]).toBeLessThanOrEqual(1000);
-      expect(waits[1]).toBeGreaterThanOrEqual(1500);
-      expect(waits[1]).toBeLessThanOrEqual(2000);
+    if (expected[0] === 2000) {
+      expect(waits[0]).toBeGreaterThanOrEqual(1500);
+      expect(waits[0]).toBeLessThanOrEqual(2000);
+      expect(waits[1]).toBeGreaterThanOrEqual(3000);
+      expect(waits[1]).toBeLessThanOrEqual(4000);
     } else {
       expect(waits).toEqual(expected);
     }
@@ -121,8 +121,8 @@ describe('North inference transport', () => {
     await expect(north.complete(question)).resolves.toBe('second answer');
     expect(waits).toHaveLength(2);
     expect(waits[0]).toBe(7000);
-    expect(waits[1]).toBeGreaterThanOrEqual(1500);
-    expect(waits[1]).toBeLessThanOrEqual(2000);
+    expect(waits[1]).toBeGreaterThanOrEqual(3000);
+    expect(waits[1]).toBeLessThanOrEqual(4000);
   });
 
   it('does not retry an ordinary 400', async () => {
@@ -301,11 +301,32 @@ describe('North inference transport', () => {
 });
 
 it('gives up on a file still processing after timings.processWait', async () => {
+  vi.useFakeTimers();
+  const previous = setting.processWait;
   setting.processWait = 30;
-  const processing = (async () => json({ id: 'file_1', status: 'processing' })) as typeof globalThis.fetch;
-  const started = Date.now();
-  await expect(service(processing).upload({ name: 'Memo.pdf', bytes: new Uint8Array([1, 2, 3]) }))
-    .rejects.toThrow(/still processing Memo.pdf/);
-  expect(Date.now() - started).toBeLessThan(5000);
-  setting.processWait = 5 * 60_000;
-}, 10_000);
+  const requests: string[] = [];
+  const processing: typeof fetch = async (url, init) => {
+    requests.push(`${init?.method} ${new URL(String(url)).pathname}`);
+    if (init?.method === 'DELETE') return json({});
+    return json({ id: 'file_1', status: 'processing' });
+  };
+  const delay = 10;
+  const north = service(processing, {
+    pollMs: delay, sleep: (ms) => new Promise<void>((resolve) => setTimeout(resolve, ms)),
+  });
+  const pending = north.upload({ name: 'Memo.pdf', bytes: new Uint8Array([1, 2, 3]) });
+  const completion = Promise.allSettled([pending]);
+  try {
+    await vi.advanceTimersByTimeAsync(2 * delay);
+    const poll = 'GET /api/v1/files/file_1';
+    expect(requests).toEqual(['POST /api/v1/files', poll, poll]);
+    await vi.advanceTimersByTimeAsync(delay);
+    await expect(pending).rejects.toThrow(/was still processing Memo.pdf after 0 seconds/);
+    expect(requests).toEqual(['POST /api/v1/files', poll, poll, poll, 'DELETE /api/v1/files/file_1']);
+  } finally {
+    setting.processWait = previous;
+    await vi.runOnlyPendingTimersAsync();
+    vi.useRealTimers();
+    await completion;
+  }
+});

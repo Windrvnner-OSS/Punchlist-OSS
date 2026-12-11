@@ -1,3 +1,4 @@
+import { processDeadlines } from '../setup/processDeadlines';
 // @vitest-environment node
 import { expect, test, vi } from 'vitest';
 import { gate } from '../fixtures/gate';
@@ -5,11 +6,14 @@ import { RequestQuestionDraft } from '../../src/app/actions/requestQuestionDraft
 import { CreateDeal, EditDeal } from '../../src/app/commands/deals';
 import { RequestDraft } from '../../src/app/commands/drafts';
 import { CreateQuestion } from '../../src/app/commands/questions';
-import { DRAFT_GIVE_UP_MS } from '../../src/app/store';
+import { control } from '../../src/control';
 import { startUnattended } from '../../src/app/unattended';
 import type { Operation, Question } from '../../src/domain/model';
 import { fail, ok, resultValue } from '../../src/domain/result';
 import { copyRecoveryDisk, operationWrite, recoveryApp, recoveryDeal } from './recoveryKit';
+import { waitForStep } from '../deadlines';
+
+vi.setConfig(processDeadlines('testTimeout'));
 
 async function prunedRequest() {
   const app = recoveryApp();
@@ -55,7 +59,7 @@ test('a pruned request gives up only after the draft has been observed for the e
     expect(store.get().dealLoad[dealId]).toBeUndefined();
     vi.useFakeTimers();
     await store.loadDeal(dealId, { gaps: false });
-    await vi.advanceTimersByTimeAsync(DRAFT_GIVE_UP_MS - 1);
+    await vi.advanceTimersByTimeAsync(control.timings.draftGiveUp - 1);
     expect(store.get().questions[questionId].draft).toMatchObject({ opId: request.opId, status: 'pending' });
     await vi.advanceTimersByTimeAsync(1);
     expect(store.get().questions[questionId].draft).toMatchObject({ opId: request.opId, status: 'failed' });
@@ -165,7 +169,7 @@ test('a kept reply that lands during startup cannot be hidden by the earlier dea
   const stop = startUnattended(store);
   try {
     await store.boot();
-    await reading;
+    await waitForStep(reading, 'startup to read the question snapshot');
     await vi.waitFor(async () => {
       const reply = resultValue(await repo.get('question', returned.id))?.envelope.data as Question;
       expect(reply.draft?.status).toBe('found');
@@ -213,7 +217,7 @@ test.each([1, 2])('retirement journals a returned draft after %i refused appends
     vi.useFakeTimers();
     const retiring = store.quiesce();
     if (refusals === 2) {
-      await Promise.race([retiring, retiringAppend.promise]);
+      await waitForStep(Promise.race([retiring, retiringAppend.promise]), 'retirement or the draft append');
       await vi.advanceTimersByTimeAsync(store.replyWait.first);
     }
     await retiring;

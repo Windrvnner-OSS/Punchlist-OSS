@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { cutOff } from '../../src/backend/limits';
 import type { TokenUse } from '../../src/backend/service';
 import { usageLog } from '../../src/backend/usageLog';
@@ -15,7 +15,7 @@ const conflicts = new Set(items.filter((_, index) => index % 17 === 0).map((item
 function result(call: Call) {
   return { items: itemsIn(call).map(({ tag, text }) => conflicts.has(text) ? {
     id: tag, result: 'finding', title: `${text} differs from the term sheet`, workstream: 'Legal',
-    body: ['The terms differ. [1]'], sources: [{ doc: nth(call, 1), page: 2 }],
+    body: ['The terms differ. [^1]'], sources: [{ doc: nth(call, 1), page: 2 }],
   } : { id: tag, ...OK(call) }) };
 }
 
@@ -25,7 +25,7 @@ const tallied = (lines: UsageLine[]) => lines.reduce((sum, line) => ({
   unreported: sum.unreported + line.unreported,
 }), { calls: 0, input: 0, output: 0, cacheRead: 0, cacheWrite: 0, unreported: 0 });
 
-it('keeps every reported token across a full first pass and recheck, including paid retries and splits', async () => {
+describe('keeps all reported tokens across a first pass and recheck', { concurrent: false, shuffle: false }, () => {
   const local = new Mem();
   let cutBatch: string[] = [];
   let splitSeen = false;
@@ -60,33 +60,38 @@ it('keeps every reported token across a full first pass and recheck, including p
     }
     return reply;
   };
-  await deal(s.repo);
-  const questions = items.map((item, index) => ({
-    id: qid(index), dealId: 'd1', n: index + 1, text: item.text, response: '',
-  }));
-  val(await s.repo.transaction({
-    writes: questions.map((data) => ({ kind: 'question', id: data.id, data, expectedRev: null })),
-    index: { dealId: 'd1', add: questions.map(({ id }) => ({ kind: 'question', id })) },
-  }));
-  val(await s.ai.firstPass('d1'));
-  val(await s.ai.checkAll({ dealId: 'd1' }));
-  await s.ai.settled();
+  it('runs a first pass with paid retries and splits', async () => {
+    await deal(s.repo);
+    const questions = items.map((item, index) => ({
+      id: qid(index), dealId: 'd1', n: index + 1, text: item.text, response: '',
+    }));
+    val(await s.repo.transaction({
+      writes: questions.map((data) => ({ kind: 'question', id: data.id, data, expectedRev: null })),
+      index: { dealId: 'd1', add: questions.map(({ id }) => ({ kind: 'question', id })) },
+    }));
+    val(await s.ai.firstPass('d1'));
+  }, 10_000);
 
-  expect(val(await s.repo.list('question', 'd1'))).toHaveLength(2_100);
-  expect(val(await s.repo.list('finding', 'd1'))).toHaveLength(conflicts.size);
-  expect(retried && splitSeen).toBe(true);
-  const entries = await s.ai.usageLog();
-  const runs = entries.flatMap((entry) => 'run' in entry ? [entry] : []);
-  expect(runs).toHaveLength(entries.length);
-  expect(runs.map((entry) => entry.run)).toEqual(expect.arrayContaining(['firstPass', 'checkAll']));
-  const expected = {
-    calls: reported.length, input: reported.reduce((sum, use) => sum + use.input, 0),
-    output: reported.length * 10, cacheRead: reported.length * 3, cacheWrite: reported.length * 2, unreported: 0,
-  };
-  expect(reported).toHaveLength(s.svc.calls.length);
-  expect(tallied(runs.flatMap((entry) => entry.calls))).toEqual(expected);
-  expect(tallied(s.ai.usage())).toEqual(expected);
-}, 120_000);
+  it('counts every reported token after checking again', async () => {
+    val(await s.ai.checkAll({ dealId: 'd1' }));
+    await s.ai.settled();
+
+    expect(val(await s.repo.list('question', 'd1'))).toHaveLength(2_100);
+    expect(val(await s.repo.list('finding', 'd1'))).toHaveLength(conflicts.size);
+    expect(retried && splitSeen).toBe(true);
+    const entries = await s.ai.usageLog();
+    const runs = entries.flatMap((entry) => 'run' in entry ? [entry] : []);
+    expect(runs).toHaveLength(entries.length);
+    expect(runs.map((entry) => entry.run)).toEqual(expect.arrayContaining(['firstPass', 'checkAll']));
+    const expected = {
+      calls: reported.length, input: reported.reduce((sum, use) => sum + use.input, 0),
+      output: reported.length * 10, cacheRead: reported.length * 3, cacheWrite: reported.length * 2, unreported: 0,
+    };
+    expect(reported).toHaveLength(s.svc.calls.length);
+    expect(tallied(runs.flatMap((entry) => entry.calls))).toEqual(expected);
+    expect(tallied(s.ai.usage())).toEqual(expected);
+  }, 10_000);
+});
 
 it('keeps a paid run visible if the log cannot save it', async () => {
   const local = new Mem();

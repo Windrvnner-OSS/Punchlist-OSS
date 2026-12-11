@@ -1,9 +1,9 @@
 import { memoryLines } from '../domain/dealMemory';
-import type { Deal } from '../domain/model';
+import type { Deal, Question } from '../domain/model';
 import { kebab } from './input';
 import type { ActionOutcome } from '../app/dispatchCatalog';
-import type { Failure, Result } from '../domain/result';
-import { singleLineDisplayText } from '../domain/displayText';
+import { failureParts, type Failure, type Result } from '../domain/result';
+import { escapeLine } from './escapeLine';
 
 export interface DealLabel { number?: number; name: string; id: string }
 export type Format = 'text' | 'json';
@@ -31,24 +31,42 @@ function fixFor(error: Failure, command: string): string {
 }
 
 /** Hosted validation preserves the schema path, including the row and field inside a JSON flag. */
-function failureMessage(error: Failure): string {
-  if (error.kind !== 'invalid' || !error.fields) return error.message;
+function validationHint(error: Failure): string | undefined {
+  if (error.kind !== 'invalid' || !error.fields) return undefined;
   const path = Object.keys(error.fields).find(Boolean);
-  if (!path) return error.message;
+  if (!path) return undefined;
   const [name, ...nested] = path.split('.');
   const flag = name === 'dealId' ? 'deal' : kebab(name);
   const detail = nested.length ? ` (${nested.join('.')})` : '';
   return `--${flag}${detail}: ${error.fields[path]}`;
 }
 
-function failureBody(error: Failure, command: string, fix?: string) {
-  const message = failureMessage(error);
-  const body: Record<string, unknown> = { code: error.kind, message, fix: fix ?? fixFor(error, command) };
-  if ('cause' in error && error.cause) body.cause = error.cause;
-  if ('reason' in error && error.reason) body.reason = error.reason;
-  if ('matches' in error && error.matches) body.matches = error.matches;
-  if ('meaningIndex' in error && error.meaningIndex) body.meaningIndex = error.meaningIndex;
-  return body;
+function failureBody(error: Failure, command: string, fix?: string, code?: number) {
+  const { kind, ...detail } = error;
+  const hint = code === EXIT.usage ? undefined : validationHint(error);
+  return {
+    code: kind,
+    ...detail,
+    ...failureParts(error),
+    hint: hint === detail.message ? undefined : hint,
+    fix: fix ?? fixFor(error, command),
+  };
+}
+
+function failureLines(error: Failure, command: string, fix?: string, code?: number): string[] {
+  const body = failureBody(error, command, fix, code);
+  const { message, fix: next, cause, hint, ...details } = { cause: undefined, ...body };
+  return [
+    ...(hint ? [escapeLine(hint)] : []),
+    escapeLine(message),
+    ...(cause ? [escapeLine(`Cause: ${cause}`)] : []),
+    ...Object.entries(details).flatMap(([name, value]) => {
+      if (value === undefined) return [];
+      const shown = typeof value === 'string' ? escapeLine(value) : textJson(value);
+      return [`${escapeLine(name)}: ${shown}`];
+    }),
+    escapeLine(next),
+  ];
 }
 
 /** The value a caller reads: a write carries its Undo handle when it has one, a confirmation says how to approve. */
@@ -58,6 +76,7 @@ function dataOf(outcome: ActionOutcome, undoable: boolean): unknown {
     const data: Record<string, unknown> = { opId: outcome.opId, ...outcome.created };
     if (outcome.workstream !== undefined) data.workstream = outcome.workstream;
     if (outcome.unchanged) data.unchanged = true;
+    if (outcome.message) data.message = outcome.message;
     if (undoable && !outcome.unchanged) data.undo = { command: 'undo', handle: outcome.opId };
     return data;
   }
@@ -80,13 +99,13 @@ export function textJson(value: unknown, indent = 0): string {
     `\\u${char.charCodeAt(0).toString(16).padStart(4, '0')}`);
 }
 
-/** One record as `name=value` pairs; a nested value is kept as JSON, so nothing the host returned is dropped. */
-const recordLine = (record: object | string) => typeof record === 'string' ? singleLineDisplayText(record)
+/** Keep each record on one line with space-separated fields and nested values as JSON. */
+const recordLine = (record: object | string) => typeof record === 'string' ? escapeLine(record)
   : Object.entries(record)
   .filter(([, value]) => value !== undefined && value !== null)
   .map(([name, value]) => {
-    const shown = scalar(value) ? singleLineDisplayText(String(value)) : textJson(value);
-    return `${singleLineDisplayText(name)}=${shown}`;
+    const shown = scalar(value) ? escapeLine(String(value)) : textJson(value);
+    return `${escapeLine(name)}=${shown}`;
   })
   .join(' ');
 
@@ -94,27 +113,41 @@ function textOf(data: unknown): string[] {
   if (isPage(data)) {
     const { items, page, pages, total, ...extra } = data;
     const rest = Object.keys(extra).length > 0 ? [`Also: ${textJson(extra)}`] : [];
-    const count = singleLineDisplayText(`Page ${page} of ${pages} (${total} in all)`);
+    const count = escapeLine(`Page ${page} of ${pages} (${total} in all)`);
     return [...items.map(recordLine), count, ...rest];
   }
   if (data !== null && typeof data === 'object') return [textJson(data, 2)];
-  return [singleLineDisplayText(String(data))];
+  return [escapeLine(String(data))];
 }
 
 /** memoryLines alternates a line with its ending, so only the even entries are numbered lines. */
 function memoryTextOf({ memory, rev }: Pick<Deal, 'memory' | 'rev'>): string[] {
   const topics = memory.flatMap(({ topic, text }) => [
-    singleLineDisplayText(topic),
+    escapeLine(topic),
     ...memoryLines(text).flatMap((line, index) =>
-      index % 2 === 0 ? [`${index / 2 + 1}  ${singleLineDisplayText(line)}`] : []),
+      index % 2 === 0 ? [`${index / 2 + 1}  ${escapeLine(line)}`] : []),
   ]);
   return [`rev=${rev}`, ...(topics.length ? topics : ['No memory topics.'])];
 }
 
-/** Deal memory reads show the revision and number topic lines for edits (#1739). */
+/** Keep the prior draft separate from the current draft state and its source list. */
+function questionTextOf(question: Question): string[] {
+  if (!question?.draft?.earlier) return textOf(question);
+  const { earlier, ...draft } = question.draft;
+  return [...textOf({ ...question, draft }), 'Earlier draft', textJson(earlier, 2)];
+}
+
+/** Use command-specific text where the data has a more useful plain-language form. */
 function commandText(command: string, outcome: ActionOutcome, undoable: boolean): string[] {
   if (command === 'memory' && outcome.kind === 'action') {
     return memoryTextOf(outcome.data as Pick<Deal, 'memory' | 'rev'>);
+  }
+  if (command === 'questions' && outcome.kind === 'action' && !isPage(outcome.data)) {
+    return questionTextOf(outcome.data as Question);
+  }
+  if (command === 'stop drafting' && outcome.kind === 'action') {
+    const stop = outcome.data as { outcome: 'stopped'; dealId: string };
+    if (stop.outcome === 'stopped') return [escapeLine(`Stopping Draft All for deal ${stop.dealId}`)];
   }
   return textOf(dataOf(outcome, undoable));
 }
@@ -138,15 +171,12 @@ export function render(
   if (format === 'json') {
     const body = outcome.ok
       ? { ok: true, command, deal, data: dataOf(outcome.value, undoable) }
-      : { ok: false, command, deal, error: failureBody(outcome.error, command, fix) };
+      : { ok: false, command, deal, error: failureBody(outcome.error, command, fix, failureCode) };
     return { text: JSON.stringify(body), code };
   }
-  const head = deal ? [singleLineDisplayText(`Deal ${deal.number ?? '-'}: ${deal.name}`)] : [];
+  const head = deal ? [escapeLine(`Deal ${deal.number ?? '-'}: ${deal.name}`)] : [];
   if (!outcome.ok) {
-    const body = failureBody(outcome.error, command, fix) as { message: string; fix: string; cause?: string };
-    // Decision: a failure keeps its reason: the service's own words, with the provider and model id, are shown
-    const cause = body.cause ? [`Cause: ${body.cause}`] : [];
-    const lines = [body.message, ...cause, body.fix].map(singleLineDisplayText);
+    const lines = failureLines(outcome.error, command, fix, failureCode);
     return { text: [...head, ...lines].join('\n'), code };
   }
   return { text: [...head, ...commandText(command, outcome.value, undoable)].join('\n'), code };

@@ -1,13 +1,13 @@
-import { chained } from '../domain/errors';
-import { causeOf } from './aiFailure';
-import { control } from '../control';
-import { SOURCE_GONE, type Preparation } from './presentSources';
 /**
  * The conversation the model service keeps for a chat (agent.ts, `talk`; decisions: Long conversations): the
  * first turn of a new conversation is asked in full, and each later turn sends only what is new. It is compacted into
  * a new conversation, with the transcript attached, when it is full, gone or refused as too long; and it steps down to
  * a plainer way of calling tools when the model refuses one.
  */
+import { chained } from '../domain/errors';
+import { causeOf } from './aiFailure';
+import { control } from '../control';
+import { SOURCE_GONE, type Preparation } from './presentSources';
 import type { ModelThread } from '../ports';
 import { noted } from '../ports/errorNotes';
 import { curable } from './retry';

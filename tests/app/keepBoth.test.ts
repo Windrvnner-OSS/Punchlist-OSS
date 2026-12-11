@@ -2,12 +2,12 @@
 // No choice between versions throws a version away: whichever is kept, every other version is listed under
 // Deleted as an entry of its own, with the PC it came from, and restores. Two PCs that deleted different words keep both.
 import { describe, it, expect } from 'vitest';
-import { pc, carry, settle, syncAll, twoPcs, okd, type PC } from './pcs';
+import { pc, carry, syncAll, twoPcs, okd, type PC } from './pcs';
 import { visibleDeletedNotes as deletedOf } from '../../src/app/deletedView';
 import { DeleteDeal } from '../../src/app/commands/deals';
 import { EditQuestionField, SetResponse, DeleteQuestion, RestoreQuestion } from '../../src/app/commands/questions';
 import { EditFinding, DeleteFinding, RestoreFinding } from '../../src/app/commands/findings';
-import { ResolveConflict } from '../../src/app/commands/conflicts';
+import { ReopenConflict, ResolveConflict } from '../../src/app/commands/conflicts';
 import { RestoreVersion } from '../../src/app/commands/keptVersions';
 import { Undo } from '../../src/app/commands/undo';
 
@@ -24,6 +24,13 @@ describe('a restore beside an edit then delete on another PC', () => {
     await syncAll(A, B);
     return t;
   }
+  it('refuses to reopen unreadable versions without putting their ids in the sentence', async () => {
+    const { A, dealId, qid } = await setUp();
+    const unreadable = versions(A, qid).map((version) => ({ ...version, data: null }));
+    expect(await A.store.dispatch(ReopenConflict, {
+      dealId, recordId: qid, kind: 'question', versions: unreadable,
+    })).toMatchObject({ ok: false, error: { recordId: qid, message: 'Those versions can’t be read' } });
+  });
   it('the deleted version shows the words B deleted, on both PCs', async () => {
     const { A, B, qid } = await setUp();
     for (const X of [A, B]) expect(versions(X, qid).map((v: any) => [!!v.deleted, v.from, v.data?.response])).toEqual([[false, 'PC A', ''], [true, 'PC B', 'Bond issued March 3.']]);
@@ -33,7 +40,16 @@ describe('a restore beside an edit then delete on another PC', () => {
     okd(await A.store.dispatch(ResolveConflict, { dealId, recordId: qid, keep: pick(A, qid, (v) => !v.deleted) })); await syncAll(A, B);
     for (const X of [A, B]) { expect(X.store.get().questions[qid].response).toBe(''); expect(entries(X, qid).map((e) => [e.snapshot.response, e.from, !!e.edited])).toEqual([['Bond issued March 3.', 'PC B', false]]); }
     // restored while the question is there: it comes back beside it, for a person to choose
-    okd(await B.store.dispatch(RestoreVersion, { dealId, entryId: entries(B, qid)[0].id }));
+    const entry = entries(B, qid)[0];
+    okd(await B.store.dispatch(RestoreVersion, { dealId, entryId: entry.id }));
+    const state = B.store.get();
+    expect(RestoreVersion.plan({ ...state, tombstones: { ...state.tombstones, [entry.id]: entry } }, {
+      dealId, entryId: entry.id,
+    }, {
+      at: entry.at, actor: entry.actor, firm: '', opId: '', ids: B.store.services.ids, commands: new Map(),
+    })).toMatchObject({
+      ok: false, error: { recordId: qid, message: 'It has two versions already. Choose one first' },
+    });
     expect(versions(B, qid).map((v: any) => v.data.response).sort()).toEqual(['', 'Bond issued March 3.']); expect(entries(B, qid)).toEqual([]);
     await syncAll(A, B); expect(versions(A, qid).length).toBe(2);
     // keeping B's words now: A's version (no response) is the entry
@@ -148,7 +164,7 @@ describe('entry ids', () => {
 describe('a version set aside can be seen and brought back once its notice has gone', () => {
   it('three versions of a response: the two not kept are under Deleted with their PCs, on every PC and after a restart, and either comes back', async () => {
     const { A, B, dealId, qid } = await twoPcs(); const C = pc('Meeting room PC', 'kroe', 3000);
-    carry(A.shared, C.shared); await C.store.boot(); await C.store.loadDeal(dealId, { gaps: false }); await settle();
+    carry(A.shared, C.shared); await C.store.boot(); await C.store.loadDeal(dealId, { gaps: false }); await C.drain();
     okd(await A.store.dispatch(SetResponse, { dealId, questionId: qid, response: 'Bond to be issued at financial close.' }));
     okd(await B.store.dispatch(SetResponse, { dealId, questionId: qid, response: 'Bond issued March 3, 2025 by Woodgrove, USD 4m; copy in folder 5.4, document 9.' }));
     okd(await C.store.dispatch(SetResponse, { dealId, questionId: qid, response: 'Sponsor says the bond is covered by the parent guarantee.' }));
@@ -161,7 +177,7 @@ describe('a version set aside can be seen and brought back once its notice has g
     carry(A.shared, fresh.shared);
     await fresh.store.boot();
     await fresh.store.loadDeal(dealId, { gaps: false });
-    await settle();
+    await fresh.drain();
     for (const X of [A, B, C, fresh]) {
       expect(X.store.get().questions[qid].response).toBe('Bond to be issued at financial close.');
       expect(deletedOf(X.store.get(), dealId, 'question').filter((t: any) => t.of === qid).map((t: any) => [t.snapshot.response, t.from]).sort()).toEqual(want);

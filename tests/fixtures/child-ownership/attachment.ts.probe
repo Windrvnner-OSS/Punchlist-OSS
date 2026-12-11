@@ -1,0 +1,87 @@
+import cp from 'node:child_process';
+import { once } from 'node:events';
+import { resolve } from 'node:path';
+import { expect, vi } from 'vitest';
+import * as owner from '__TESTS__/processChild';
+import { killTree } from '__TESTS__/../src/backend/officeProcess';
+
+const leaf = resolve('fork-child.cjs');
+const marker = resolve('descendant-marker');
+
+function denyRaw() {
+  expect(() => cp.spawn(process.execPath, ['-e', ''])).toThrow(/denied spawn/);
+}
+
+export async function attachmentCase(stage: string): Promise<boolean> {
+  if (stage === 'attach failure') {
+    let exit: Promise<unknown[]> | undefined;
+    expect(() => owner.forwardOwnedFork(leaf, [marker], { execArgv: [] }, (child) => {
+      exit = once(child, 'exit');
+      throw new Error('attach observer failure');
+    })).toThrow('attach observer failure');
+    expect(exit).toBeDefined();
+    const [code, signal] = await exit!;
+    expect(code).toBeNull();
+    expect(signal).toBe('SIGKILL');
+    return true;
+  }
+  if (stage === 'sync throw') {
+    const attach = vi.fn();
+    expect(() => owner.forwardOwnedFork(leaf, [], { stdio: 'invalid' }, attach)).toThrow(/stdio/i);
+    expect(attach).not.toHaveBeenCalled();
+    return true;
+  }
+  if (stage === 'async error') {
+    const child = owner.forwardOwnedFork(leaf, [], { execPath: resolve('missing-node'), execArgv: [] });
+    const [error] = await once(child, 'error');
+    expect(error).toMatchObject({ code: 'ENOENT' });
+    return true;
+  }
+  if (stage === 'raw tree') {
+    const child = owner.startChild({
+      name: 'tree leader', file: process.execPath, args: ['-e', 'setInterval(() => {}, 1000)'],
+    });
+    try {
+      const error = process.platform === 'linux'
+        ? await killTree(child.pid!, async () => { throw new Error('unexpected taskkill'); })
+        : await killTree(child.pid!, async (file, args) => {
+          cp.spawn(file, args);
+          throw new Error('unexpected raw taskkill');
+        });
+      expect(process.platform === 'linux' ? error : error?.cause)
+        .toEqual(expect.objectContaining({ message: expect.stringContaining('denied') }));
+    } finally {
+      await child.stop('hard');
+    }
+    return true;
+  }
+  if (!['accessor', 'attach', 'next turn', 'forward empty', 'forward inherited'].includes(stage)) return false;
+  let attached;
+  let native;
+  const options = {
+    get execArgv() {
+      if (stage === 'accessor') denyRaw();
+      return stage === 'forward inherited' ? undefined : [];
+    },
+    silent: true,
+  };
+  const child = owner.forwardOwnedFork(leaf, [marker, '--require', 'processChildGuard.cjs'], options, (original) => {
+    attached = original;
+    native = original._handle;
+    if (stage === 'attach') denyRaw();
+  });
+  expect(child).toBe(attached);
+  expect(child._handle).toBe(native);
+  expect(native).toBeTruthy();
+  // The exit-based owner may disconnect locally before the IPC EOF reaches the parent.
+  const disconnected = once(child, 'disconnect');
+  const exited = once(child, 'exit');
+  if (stage === 'next turn') await Promise.resolve().then(denyRaw);
+  const [message] = await once(child, 'message');
+  expect(message).toMatchObject({
+    delivered: true, flag: '--require', payload: 'processChildGuard.cjs', unrelated: stage === 'forward inherited',
+  });
+  expect(await disconnected).toEqual([]);
+  expect(await exited).toEqual([0, null]);
+  return true;
+}

@@ -23,8 +23,26 @@ const keptOf = (value: unknown): Kept | undefined =>
  * and a lookup never reaches an inherited property such as `constructor`.
  */
 function keptMap(stored: unknown): KeptMap {
-  const entries = stored && typeof stored === 'object' && !Array.isArray(stored) ? Object.entries(stored) : [];
-  return Object.assign(Object.create(null) as KeptMap, Object.fromEntries(entries));
+  const map = Object.create(null) as KeptMap;
+  if (!stored || typeof stored !== 'object' || Array.isArray(stored)) return map;
+  const source = stored as KeptMap;
+  for (const key of Object.keys(source)) map[key] = source[key];
+  return map;
+}
+
+/** #1739: A replacement or discard must hand back readable text or retain the unreadable bytes. */
+function editableMap(stored: unknown, key: string, retain?: (cause: Error) => void): KeptMap {
+  const map = keptMap(stored);
+  const malformed = stored != null && (typeof stored !== 'object' || Array.isArray(stored));
+  const problem = malformed ? 'The saved kept-text map is unreadable'
+    : Object.hasOwn(map, key) && !keptOf(map[key]) ? `The saved text for ${key} is unreadable` : undefined;
+  if (problem) {
+    const error = new Error(problem);
+    if (!retain) throw error;
+    retain(error);
+    delete map[key];
+  }
+  return map;
 }
 
 /** The revision of a record this host has loaded, or null when it is not loaded (or is gone). */
@@ -48,8 +66,8 @@ export const KeepText = defineAction({
   }),
   async run(store, { target: key, text, record, base }) {
     let replaced: string | null = null;
-    const saved = editLocal(store.services.local, KEPT_TEXT, (stored) => {
-      const map = keptMap(stored);
+    const saved = editLocal(store.services.local, KEPT_TEXT, (stored, retain) => {
+      const map = editableMap(stored, key, retain);
       replaced = keptOf(map[key])?.text ?? null;
       const kept: Kept = { text, savedAt: store.services.clock.now() };
       if (record) kept.record = record;
@@ -91,8 +109,8 @@ export const DiscardKeptText = defineAction({
   input: z.strictObject({ target }),
   async run(store, { target: key }) {
     let discarded: string | undefined;
-    const saved = editLocal(store.services.local, KEPT_TEXT, (stored) => {
-      const map = keptMap(stored);
+    const saved = editLocal(store.services.local, KEPT_TEXT, (stored, retain) => {
+      const map = editableMap(stored, key, retain);
       discarded = keptOf(map[key])?.text;
       delete map[key];
       return map;

@@ -17,17 +17,25 @@
 import { control } from '../control';
 import type { Repository, Transaction, Loaded, Version, SyncState, Recovered, Write, Delete, Seen } from '../ports';
 import {
-  CURRENT_SCHEMA, CLASH_KINDS, schemaOf, type AuditEntry, type ClashKind, type Operation, type RecordKind,
+  CURRENT_SCHEMA, CLASH_KINDS, schemaOf, type AuditEntry, type ClashKind, type RecordKind,
 } from '../domain/model';
 import { errorText, failedAs, ok, fail, versionsOpen, type Result, type Failure } from '../domain/result';
 import { Combined, isLine, recKey, type Line, type RecChange, type RecState } from './changeLog';
 import { lineSchema, type Ver } from './changeLines';
 import { wholeLines } from './ownFile';
+import {
+  INSTALL, SPARE, keepDamagedInstallText, leftIn, placeNoteDamage, placedOnThisMachine,
+  readInstallText, saveInstallRecords,
+} from './installPlacement';
 import { LocalChanges } from './localChanges';
 import { Journal } from './operationJournal';
+import { carryJournal, rememberJournalIds, type JournalFolder } from './journalFolder';
 import { CHANGED, full, NEWER } from './repositoryFailures';
-import { loadedSingleHead, recordChangeForWrite } from './logRepositoryRecords';
+import { dealRecordIds, loadedSingleHead, recordChangeForWrite } from './logRepositoryRecords';
+import { checkedCitationWrites } from './citationWrites';
+import { noteAppendedOperation } from './logRepositoryReceipts';
 import { recoveredWriteClashes } from './recoveredWrite';
+import { heldChangeExpired } from './heldChangeAge';
 import {
   changedOnto, recoveredDeal, recoveredId, recoveredIds, remap, removedFields, type Had,
 } from '../domain/recovered';
@@ -37,11 +45,6 @@ import { noted } from '../ports/errorNotes';
 import { expected, whenSettled } from '../domain/errors';
 export type { Folder } from './folder';
 
-/** a held change made this long ago whose base has still not come is taken as lost: the day after which a wait no
- * longer lights the avatar */
-const STUCK_AFTER = 24 * 60 * 60_000;
-/** and it must have been held in this run of the app this long, for what is still syncing to arrive */
-const SETTLE_FIRST = 15 * 60_000;
 /** why a deal cannot be deleted while changes to it are still to arrive */
 const WAITING_DELETE = 'Changes to this deal from another PC are still arriving. Delete it once they have.';
 /** why a change to a deal that has been deleted is not written: it would go with the deal, unseen */
@@ -49,7 +52,8 @@ export const DEAL_DELETED = 'This deal has been deleted. Make the change in its 
 export const DEAL_GONE = 'This deal has been deleted.';
 
 export interface LogRepositoryOptions {
-  shared: Folder; local: Folder;
+  shared: Folder;
+  local: Folder & JournalFolder;
   /** this PC's name as the others will see it beside its changes */
   label: string;
   /** the person at this PC, for changes that carry no history entry of their own */
@@ -70,7 +74,7 @@ export interface LogRepositoryOptions {
    */
   place?: string;
   /** override the local directory for the undo journal */
-  journal?: Pick<Folder, 'read' | 'write'>;
+  journal?: JournalFolder;
   /** whether this PC's files are in touch with the shared folder (OneDrive running, the folder reachable): the shell asks Windows */
   inTouch?: () => boolean | Promise<boolean>;
 }
@@ -109,8 +113,6 @@ function readInstalled(text: string): { saved: Installed; damaged: boolean } {
   if (parsed ? (raw as Installed).lost === true : /"lost"\s*:\s*true/.test(text)) saved.lost = true;
   return { saved, damaged };
 }
-/** what this PC keeps about itself, and a spare copy of it (see `installed`) */
-const INSTALL = 'install.json', SPARE = 'install.spare.json';
 /** the install id in a change file's name (`changes-<id>-<deal>-<number>.jsonl`), or null */
 const idOfFile = (name: string) => /^changes-(.+)-[A-Za-z0-9_]+-\d{4,}\.jsonl$/.exec(name)?.[1] ?? null;
 
@@ -125,16 +127,6 @@ function linesOf(text: string, id: string): { l: string; at: string }[] {
       return [];
     }
   });
-}
-
-/** Whether a folder record (`place-<id>.json`) marks its id as left after a copy was found (#29). */
-function leftIn(record: string | null): boolean {
-  try {
-    return JSON.parse(record ?? 'null')?.left === true;
-  } catch (error) {
-    expected(error, SyntaxError);
-    return false;
-  }
 }
 
 const CHANGE_FILE = /^changes-.+\.jsonl$/;
@@ -294,8 +286,7 @@ export class LogRepository implements Repository {
     // A folder's id that never got its journal (it was taken when a copy was found, and the PC was copied again before it went
     // back there) leaves the id before it in place, whose journal still holds that folder's Undo.
     if (here && machine && machine !== here) {
-      const j = o.journal ?? o.local;
-      for (const [p, i] of Object.entries(this.ids)) if (!this.lastIds[p] || j.read(`ops-${i}.json`) != null) this.lastIds[p] = i;
+      rememberJournalIds(o.journal ?? o.local, this.ids, this.lastIds);
       id = ''; this.ids = {}; copied = true; this.lost = false;           // a new install: what it finds is the first PC's
     }
     // another shared folder: this PC's id there (a new one the first time), so what it wrote in the last folder stays out of this one
@@ -310,14 +301,13 @@ export class LogRepository implements Repository {
     // changed nothing and the next one does it again. No app on this PC is writing the last id's journal by now.
     const carry = o.place ? this.lastIds[o.place] : undefined;
     if (carry && carry !== id) {
-      const j = o.journal ?? o.local;
-      if (j.read(`ops-${id}.json`) == null) { const text = j.read(`ops-${carry}.json`); if (text != null) j.write(`ops-${id}.json`, text); }
+      carryJournal(o.journal ?? o.local, carry, id);
       this.previous = carry;
       this.keepPlaceRecord(carry, true);
     }
     const now = this.install(id);
     this.keepPlaceRecord(id);
-    this.keepInstall(JSON.stringify(now), texts);
+    saveInstallRecords(o.local, JSON.stringify(now), texts);
     this.changes = new LocalChanges(o.local, id);
     this.ownLines = new Set(this.changes.ownLines(id));
     this.seq = this.changes.seq;
@@ -496,11 +486,13 @@ export class LogRepository implements Repository {
    * be kept; with neither file whole, what is whole in each is read, and `lost` is set: an id that is then not known for
    * this shared folder is looked for in this PC's own change files (`ownId`, in the constructor).
    */
-  private installed(): { saved: Installed; lost: boolean; texts: (string | null)[] } {
-    const o = this.o; const texts: (string | null)[] = []; let refused: unknown = null;
+  private installed(): { saved: Installed; lost: boolean; texts: (string | null | undefined)[] } {
+    const o = this.o; const texts: (string | null | undefined)[] = []; let refused: unknown = null;
     const read = [INSTALL, SPARE].map((name) => {
-      let text: string | null = null; try { text = o.local.read(name); } catch (e) { refused ??= e; texts.push(undefined as never); return null; }
-      texts.push(text); return text == null ? null : { name, text, ...readInstalled(text) };
+      const { text, error } = readInstallText(o.local, name);
+      refused ??= error;
+      texts.push(text);
+      return text == null ? null : { name, text, ...readInstalled(text) };
     });
     const whole = read.find((r) => r && !r.damaged);
     if (!whole && refused) throw refused;                               // will not open just now: nothing is taken for lost
@@ -509,9 +501,11 @@ export class LogRepository implements Repository {
     for (const r of read) {
       if (!r?.damaged) continue;
       try {
-        this.keepAside(r.name, r.text);
-      } catch (e) {
-        if (r.name !== SPARE || whole?.name !== INSTALL) throw e;
+        keepDamagedInstallText(o.local, r.name, r.text, this.clock);
+      } catch (error) {
+        if (r.name !== SPARE || whole?.name !== INSTALL) throw error;
+        noted(error, 'retaining the damaged install spare before replacement');
+        texts[1] = undefined;
       }
     }
     if (whole) return { saved: whole.saved, lost: false, texts };
@@ -529,21 +523,6 @@ export class LogRepository implements Repository {
     // this folder's id as the map of them still gives it, when the one at the top was lost
     if (o.place && !saved.id && saved.ids?.[o.place]) { saved.id = saved.ids[o.place]; saved.place = o.place; }
     return { saved, lost: true, texts };
-  }
-  /** Keep a damaged file's text aside before it is written again, once: a start tried again does not keep another copy. Throws when it cannot be kept. */
-  private keepAside(name: string, text: string) {
-    const o = this.o; if (!text.trim()) return;                        // an empty file has nothing in it to keep
-    const base = name.replace(/\.json$/, '');
-    if (o.local.list().some((n) => n.startsWith(`${base}.damaged-`) && o.local.read(n) === text)) return;
-    const stem = `${base}.damaged-${this.clock().replace(/[:.]/g, '-')}`;
-    let file = `${stem}.json`; for (let n = 2; o.local.read(file) != null; n++) file = `${stem}-${n}.json`;
-    o.local.write(file, text);
-  }
-  /** Write what install.json holds: its spare first, so that one of the two is whole whenever a write is cut off. */
-  private keepInstall(text: string, was: (string | null)[] = []) {
-    // with install.json as it should be, a spare that cannot be written just now (held by a virus scanner) is written next time
-    if (was[1] !== text) { try { this.o.local.write(SPARE, text); } catch (e) { if (was[0] !== text) throw e; } }
-    if (was[0] !== text) this.o.local.write(INSTALL, text);
   }
   /**
    * This PC's id in this shared folder, from its own change files, when what it kept about itself is lost. An id is
@@ -592,21 +571,13 @@ export class LogRepository implements Repository {
     return found.sort((a, b) => (a[1] < b[1] ? 1 : a[1] > b[1] ? -1 : 0))[0]?.[0] ?? null;
   }
 
-  /**
-   * An id with no file left in the shared folder (#29): nothing there can tell a copy of this local folder from
-   * this PC, so it is taken only when its folder record names this machine and Windows user. A copy on another PC
-   * takes a new id.
-   */
   private placedOnThisMachine(id: string): boolean {
-    const here = this.o.machine?.();
-    if (!this.o.place || !here) return false;
-    try {
-      const record = this.o.local.read(`place-${id}.json`);
-      return JSON.parse(record ?? 'null')?.machine === here && !leftIn(record);
-    } catch (error) {
-      noted(error, 'reading a place note');
-      return false;
-    }
+    return placedOnThisMachine(this.o, id);
+  }
+
+  /** A copied or displaced install cannot authorize a previously saved external effect. */
+  ownsSavedEffects(): boolean {
+    return !this.cloned && this.placedOnThisMachine(this.id);
   }
 
   /**
@@ -625,7 +596,13 @@ export class LogRepository implements Repository {
       const machine = here ? { machine: here } : {};
       const mark = left || leftIn(kept) ? { left: true } : {};
       const record = JSON.stringify({ place: this.o.place, ...machine, ...mark });
-      if (kept !== record) this.o.local.write(name, record);
+      if (kept === record) return;
+      const damage = kept === null ? undefined : placeNoteDamage(kept);
+      if (damage && kept !== null) {
+        noted(damage, `reading the damaged place note ${name}`);
+        keepDamagedInstallText(this.o.local, name, kept, this.clock);
+      }
+      this.o.local.write(name, record);
     } catch (error) { noted(error, 'saving a place note'); /* the next start */ }
   }
 
@@ -716,7 +693,10 @@ export class LogRepository implements Repository {
     // the next start takes the new id, and this one's undo journal with it
     if (this.o.place) this.lastIds[this.o.place] = this.id;
     this.keepPlaceRecord(this.id, true);
-    try { this.keepInstall(JSON.stringify(this.install((this.o.newId ?? (() => globalThis.crypto.randomUUID()))()))); }
+    try {
+      const id = (this.o.newId ?? (() => globalThis.crypto.randomUUID()))();
+      saveInstallRecords(this.o.local, JSON.stringify(this.install(id)), this.installed().texts);
+    }
     catch (error) { noted(error, 'making the install id'); /* the check runs again at the next start */ }
   }
   /** Notify watchers of a write outside the Store, such as a finding from the first pass. */
@@ -828,9 +808,8 @@ export class LogRepository implements Repository {
     const now = Date.parse(this.clock()); const key = (l: Line) => `${l.pc}:${l.seq}`; const still = new Set<string>();
     for (const { line } of held) { const k = key(line); still.add(k); if (!this.heldSince.has(k)) this.heldSince.set(k, now); }
     for (const k of [...this.heldSince.keys()]) if (!still.has(k)) this.heldSince.delete(k);
-    // the change's age is read from the time its own PC wrote on it: a PC whose clock ran a day fast would have its changes let
-    // go after the settle alone. Nothing is lost even then, since the change becomes a choice, so the plain reading is kept
-    return this.view.release((l) => this.judged(l) && now - Date.parse(l.at) >= STUCK_AFTER && now - (this.heldSince.get(key(l)) ?? now) >= SETTLE_FIRST);
+    return this.view.release((line) => this.judged(line)
+      && heldChangeExpired(line.at, this.heldSince.get(key(line)) ?? now, now));
   }
   /**
    * Whether a held line can be judged: every deal it touches has been read. A deal not read yet may hold what the line was
@@ -1026,10 +1005,11 @@ export class LogRepository implements Repository {
   peek(kind: Exclude<RecordKind, 'op'>, id: string): Loaded | null { this.readFor(kind, id); return this.loaded(kind, id); }
   /** A deal's indexed records, or null if its files cannot be read. */
   peekAll(kind: Exclude<RecordKind, 'op'>, dealId: string): Loaded[] | null {
-    if (!this.readScope(this.scopeName(dealId))) return null;
-    const ids = kind === 'familyLink' ? this.view.familyLinkIds(dealId)
-      : this.view.index(dealId).filter((entry) => entry.kind === kind).map((entry) => entry.id);
-    return this.loadedRecords(kind, ids);
+    return this.peekIndexed(kind, dealId, () => dealRecordIds(this.view, kind, dealId));
+  }
+
+  private peekIndexed(kind: RecordKind, dealId: string, ids: () => string[]): Loaded[] | null {
+    return this.readScope(this.scopeName(dealId)) ? this.loadedRecords(kind, ids()) : null;
   }
 
   private loadedRecords(kind: RecordKind, ids: string[]): Loaded[] {
@@ -1055,6 +1035,11 @@ export class LogRepository implements Repository {
     if (!(ONLY_IN_DEALS.has(kind) ? this.readScope(GLOBAL) : this.readAll())) return fail(this.miss);
     return ok(this.loadedRecords(kind, this.view.ids(kind)));
   }
+  async draftAnswerCandidates(dealId: string): Promise<Result<Loaded[]>> {
+    const records = this.peekIndexed('question', dealId, () => this.view.draftAnswerIds(dealId));
+    return records ? ok(records) : fail(this.miss);
+  }
+
   /** a record's history is written with its changes, in its deal's files; the record is not named by kind here, so every deal is read */
   async audit(recordId: string): Promise<Result<AuditEntry[]>> {
     // a deal that cannot be read just now fails this only when the record may be in it: not for a record of a deal that is read
@@ -1170,7 +1155,7 @@ export class LogRepository implements Repository {
     if (!appended.ok) return appended;
 
     const revs = this.committedRevs(writes, change.moved, had);
-    if (local) await this.noteAppendedOperation(opTx, line.op, revs);
+    if (local) await noteAppendedOperation(this.ops, opTx, line.op, revs, asked.completeReceipt);
     this.lastSync = JSON.stringify(this.syncNow());
     this.tellForwarded(change);
     return ok(revs);
@@ -1187,8 +1172,11 @@ export class LogRepository implements Repository {
     // Work that arrived after a peer deleted the deal belongs in this PC's recovered copy.
     const copied = this.toCopy(tx, writes, deletes);
     if (!copied.ok) return copied;
-    const refused = this.changedCommit(copied.value);
-    return refused ? fail(refused) : copied;
+    const checked = checkedCitationWrites(copied.value.writes);
+    if (!checked.ok) return checked;
+    const prepared = { ...copied.value, writes: checked.value };
+    const refused = this.changedCommit(prepared);
+    return refused ? fail(refused) : ok(prepared);
   }
 
   private changedCommit({ writes, deletes, tx, asHad }: PreparedChange): Failure | undefined {
@@ -1261,7 +1249,7 @@ export class LogRepository implements Repository {
       });
     }
     return ok({
-      v: 1, schema: lineSchema(recs), pc: this.id, seq, at: this.clock(),
+      v: 1, schema: lineSchema(recs, tx.audit), pc: this.id, seq, at: this.clock(),
       by: tx.by ?? tx.audit?.[0]?.actor ?? this.o.user(), from: this.o.label, recs,
       ...(tx.audit?.length ? { audit: tx.audit } : {}),
       ...(tx.index ? { index: tx.index } : {}),
@@ -1344,32 +1332,6 @@ export class LogRepository implements Repository {
       for (const watcher of this.watchers) watcher({ kind: 'sync', id: '' });
     }
     if (moved.size) this.tell([...writes, ...deletes].map(({ kind, id }) => recKey(kind, id)));
-  }
-
-  /** Use the confirmed change line if the journal cannot take its receipt yet (#565). */
-  private async noteAppendedOperation(tx: Transaction, id: string | undefined, revs: Record<string, number>) {
-    const writes = tx.writes.map((write) => this.withImportResultRevisions(write, id, revs));
-    const saved = await this.ops.transaction({ ...tx, writes }).catch((error) => {
-      noted(error, 'saving a confirmed operation');
-      return null;
-    });
-    if (saved?.ok) Object.assign(revs, saved.value);
-    // The Store will try the journal again with its complete result and Undo data.
-    else if (id) this.ops.landed([id], false);
-  }
-
-  /** The commit assigns revisions before the caller can receive its receipt. */
-  private withImportResultRevisions(
-    write: Write, operationId: string | undefined, revs: Record<string, number>,
-  ): Write {
-    if (write.id !== operationId) return write;
-    const operation = write.data as Operation | null;
-    if (operation?.command !== 'ImportQuestions' || !operation.results) return write;
-    const results = Object.fromEntries(Object.entries(operation.results).map(([key, result]) => {
-      const id = key.slice(key.indexOf('/') + 1);
-      return [key, result && typeof revs[id] === 'number' ? { ...result, rev: revs[id] } : result];
-    }));
-    return { ...write, data: { ...operation, results } };
   }
 
   /** Forwarded saves must remain distinguishable from edits made directly in the recovered copy. */

@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { processDeadlines } from '../setup/processDeadlines';
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { afterAll, beforeAll, expect, test, vi } from 'vitest';
@@ -9,7 +10,8 @@ import { buildHostFixture } from './buildHostFixture';
 import { replaceFixtureSource } from './fixtureSource';
 import {
   base, cleanFixture, fixture, fixtureConnector, instrumentHostLifecycle, processHost, processTimeout, seed,
-  waitedTestTimeout,
+  processWait,
+  registerLifecycleHostCleanup,
 } from './hostLifecycleHarness';
 
 const canary = 'sk-test-CANARY';
@@ -62,7 +64,7 @@ beforeAll(async () => {
   output = mkdtempSync(path.resolve('out/host-sign-in-'));
   await buildHostFixture(output, [instrumentHostLifecycle(true, false), modelFixture]);
 }, processTimeout);
-afterAll(() => cleanFixture(output));
+afterAll(() => cleanFixture(output), processTimeout);
 
 function action(data: unknown) {
   return { ok: true, value: { kind: 'action', data } };
@@ -134,17 +136,13 @@ test('the socket sets the model and switches to another Punchlist folder', async
     await vi.waitFor(async () => {
       expect(await dispatch({ name: 'Model', input: { model: 'thorough' } }))
         .toMatchObject(action({ default: 'standard', using: 'thorough' }));
-    }, { timeout: processTimeout });
+    }, processWait);
     expect(await dispatch({ name: 'TeamFolder', input: { folder: replacement } }))
       .toMatchObject(action({ path: replacement }));
-    // The reply is sent before the folder replacement starts accepting requests.
-    // another process again: the folder replacement is visible only through the socket
-    await vi.waitFor(async () => {
-      expect(await dispatch({ name: 'TeamFolder', input: {} })).toMatchObject(action({ path: replacement }));
-    }, { timeout: processTimeout });
+    expect(await dispatch({ name: 'TeamFolder', input: {} })).toMatchObject(action({ path: replacement }));
     expect(await dispatch({ name: 'Model', input: {} })).toMatchObject(action({ using: 'thorough' }));
   });
-}, waitedTestTimeout);
+}, processTimeout);
 
 test.each(['login', 'disconnect', 'shutdown'] as const)('a refused socket request waits until %s', async (end) => {
   const options = fixture();
@@ -162,7 +160,7 @@ test.each(['login', 'disconnect', 'shutdown'] as const)('a refused socket reques
       // the host's wait state is readable only through the socket
       await vi.waitFor(async () => {
         expect(await dispatch(status)).toMatchObject(action({ signedIn: false, waiting: true }));
-      }, { timeout: processTimeout });
+      }, processWait);
       expect(await dispatch(check)).toMatchObject({ ok: false, error: { kind: 'unreachable' } });
 
       if (end === 'login') {
@@ -180,9 +178,13 @@ test.each(['login', 'disconnect', 'shutdown'] as const)('a refused socket reques
       // the host's wait state is readable only through the socket
       await vi.waitFor(async () => {
         expect(await dispatch(status)).toMatchObject(action({ waiting: false }));
-      }, { timeout: processTimeout });
+      }, processWait);
     } finally {
       await caller.close();
     }
   });
-}, waitedTestTimeout);
+}, processTimeout);
+
+registerLifecycleHostCleanup();
+vi.setConfig(processDeadlines('testTimeout', 'hookTimeout'));
+export const keepDefaultDeadlines = true;

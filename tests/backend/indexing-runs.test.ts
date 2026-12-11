@@ -1,5 +1,8 @@
 // @vitest-environment node
 // What a run of indexing may and may not record, and what the app writes to the deal when runs stop, resume and overlap.
+import { processDeadlines } from '../setup/processDeadlines';
+import { expectOk } from '../expectOk';
+import type { Result } from '../../src/domain/result';
 import { readFingerprintLine, unpackFingerprints } from '../../src/backend/fingerprintFile';
 import { describe, it, expect, afterAll, vi } from 'vitest';
 // the cap on the fingerprint cache is read from the control file by the indexing code; a test can set it here
@@ -23,6 +26,11 @@ import { csvCodec } from '../../src/adapters/spreadsheet';
 import { mockAi, mockSession } from '../adapters/mocks';
 import { CreateDeal, AddFolders, RemoveFolder } from '../../src/app/commands/deals';
 import { startIndexing, liveFolders, RETRY, followDeals } from '../../src/app/indexing';
+
+import { PassThrough } from 'node:stream';
+import { processTimeout } from '../deadlines';
+
+
 
 const made: string[] = []; afterAll(() => { for (const d of made) fs.rmSync(d, { recursive: true, force: true }); });
 const tmp = () => { const d = fs.mkdtempSync(path.join(os.tmpdir(), 'r2-')); made.push(d); return d; };
@@ -64,8 +72,10 @@ function make(docs: any) { const opts = { latency: [0, 0] as [number, number] };
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 
-import { PassThrough } from 'node:stream';
-const val = (r: any) => { expect(r.ok).toBe(true); return r.value; };
+function val<T>(result: Result<T>): T {
+  expectOk(result);
+  return result.value;
+}
 const watch = (m: any, d: string) => { const seen: string[] = []; const off = m.store.subscribe((s: any) => { const dd = s.deals[d]; if (!dd) return; const line = liveFolders(s, dd).map((f: any) => `${f.label}:${f.indexed}/${f.files}`).join(' ') + (s.ui.indexStalled.includes(d) ? ' STALLED' : '') + (s.ui.indexWaiting[d] ? ' wait=' + s.ui.indexWaiting[d] : '') + ' stage=' + dd.stage + (s.indexing[d] ? ' [live]' : ''); if (seen[seen.length - 1] !== line) seen.push(line); }); return { seen, off }; };
 const until = async (ok: () => boolean, ms = 6000) => { for (let i = 0; i < ms / 20 && !ok(); i++) await sleep(20); return ok(); };
 
@@ -75,7 +85,9 @@ describe('a run that loses the data room or the disk is a broken run, not a fini
     const x = pc(root, 'A', { atOnce: 1 }); let opened = 0; const realStream = fs.createReadStream;
     (fs as any).createReadStream = (f: any, ...rest: any[]) => { if (typeof f !== 'string' || !f.startsWith(vdr)) return (realStream as any)(f, ...rest); if (++opened > 3) { const pass = new PassThrough(); setTimeout(() => pass.destroy(Object.assign(new Error('EIO: the network name is no longer available'), { code: 'EIO' })), 5); return pass; } return (realStream as any)(f, ...rest); };
     let p: any; try { val(await x.docs.index('d1', [folder(vdr)])); await x.docs.settled('d1'); p = val(await x.docs.poll('d1')); } finally { (fs as any).createReadStream = realStream; }
-    expect(p.done).toBe(false); expect(p.stopped).toBe(true); expect(p.why).toBe('The data room stopped answering.');
+    expect(p.done).toBe(false);
+    expect(p.stopped).toBe(true);
+    expect(p.why).toBe('The data room stopped answering. EIO: the network name is no longer available');
     expect(p.folders).toMatchObject([{ path: vdr, files: 8, indexed: 3 }]);                              // where it had got to, not "8 of 8"
     expect(x.done).toEqual([]);                                                                          // the first pass is not set off by a run that did not finish
     expect(x.docs.records('d1').length).toBe(3);
@@ -83,7 +95,7 @@ describe('a run that loses the data room or the disk is a broken run, not a fini
     val(await x.docs.index('d1', [folder(vdr)])); await x.docs.settled('d1'); const q = val(await x.docs.poll('d1'));
     expect(q.done).toBe(true); expect(q.stopped).toBeUndefined(); expect(q.why).toBeUndefined(); expect(q.folders).toMatchObject([{ path: vdr, files: 8, indexed: 8 }]); expect(q.log[0]).toBe('Indexed 8 files');
     expect(x.done).toEqual(['d1']); expect(x.docs.records('d1').length).toBe(8);
-  }, 30000);
+  }, processTimeout);
 
   it('the folder cannot be listed once the run is under way: the run stops; it does not finish with nothing in it', async () => {
     const root = tmp(); const vdr = path.join(root, 'vdr'); for (let i = 0; i < 4; i++) put(vdr, `f${i}.pdf`, pdf('doc ' + i));
@@ -110,7 +122,10 @@ describe('a run that loses the data room or the disk is a broken run, not a fini
     const x = pc(root, 'A'); const realW = fs.createWriteStream;
     (fs as any).createWriteStream = (f: any, ...rest: any[]) => { const w = (realW as any)(f, ...rest); if (typeof f === 'string' && f.includes(path.join('work-A', 'in'))) setImmediate(() => w.destroy(Object.assign(new Error('ENOSPC: no space left on device, write'), { code: 'ENOSPC' }))); return w; };
     let p: any; try { val(await x.docs.index('d1', [folder(vdr)])); await x.docs.settled('d1'); p = val(await x.docs.poll('d1')); } finally { (fs as any).createWriteStream = realW; }
-    expect(p.done).toBe(false); expect(p.stopped).toBe(true); expect(p.why).toBe('This PC is out of disk space.'); expect(x.done).toEqual([]);
+    expect(p.done).toBe(false);
+    expect(p.stopped).toBe(true);
+    expect(p.why).toBe('This PC is out of disk space. ENOSPC: no space left on device, write');
+    expect(x.done).toEqual([]);
     expect(fs.existsSync(path.join(x.workPath, 'in')) ? fs.readdirSync(path.join(x.workPath, 'in')) : []).toEqual([]);
   });
 
@@ -150,7 +165,7 @@ describe('what the deal is told when runs stop, resume and overlap (the app’s 
     expect(m.store.get().deals[d].folders.map((f: any) => [f.label, f.indexed, f.files])).toEqual([['A', 3, 3], ['B', 4, 4]]);
     expect(x.docs.records(d).length).toBe(7);
     const y = pc(root, 'A', { shared: base, folders: [A, B] }); const after = val(await y.docs.poll(d)); expect(after.stopped).toBeUndefined(); expect(after.done).toBe(true);   // after a restart nothing says "stopped"
-  }, 30000);
+  }, processTimeout);
 
   it('folders added to a deal already indexed, with the start refused: the deal is not written ready with the new folder unindexed; it waits, and is indexed when the folder can be reached', async () => {
     const root = tmp(); const A = path.join(root, 'A'), B = path.join(root, 'B-not-there-yet');
@@ -173,7 +188,7 @@ describe('what the deal is told when runs stop, resume and overlap (the app’s 
     } finally { Object.assign(RETRY, was); }
     expect(m.store.get().deals[d].folders.map((f: any) => [f.label, f.indexed, f.files])).toEqual([['A', 3, 3], ['B', 4, 4]]);
     expect(x.docs.records(d).length).toBe(7);
-  }, 30000);
+  }, processTimeout);
 
   it('folders added while the first folders are still being indexed: both end as indexed on the deal', async () => {
     const root = tmp(); const A = path.join(root, 'A'), B = path.join(root, 'B');
@@ -191,7 +206,7 @@ describe('what the deal is told when runs stop, resume and overlap (the app’s 
     } finally { (fs as any).createReadStream = realStream; }
     expect(m.store.get().deals[d].folders.map((f: any) => [f.label, f.indexed, f.files])).toEqual([['A', 6, 6], ['B', 2, 2]]);
     expect(x.docs.records(d).length).toBe(8);
-  }, 30000);
+  }, processTimeout);
 });
 
 // What a run reads, records and says about itself.
@@ -234,7 +249,7 @@ describe('what a run reads and says of itself', () => {
       const first = await once(x, vdr);
       expect([...w.opens].sort()).toEqual(['Locked.docx', 'ok.pdf']);
       expect(first.log).toContain(line);
-      expect(first.timing.brought).toBe(2);
+      expect(first.timing!.brought).toBe(2);
       for (let run = 0; run < 2; run++) {
         w.opens.length = 0;
         const progress = await once(x, vdr);
@@ -282,7 +297,7 @@ describe('what a run reads and says of itself', () => {
     expect(rec).toMatchObject({ size: now, pages: 2 });
     fs.mkdirSync(path.join(vdr, 'sub'));
     fs.renameSync(a, path.join(vdr, 'sub', 'a.pdf'));
-    expect((await x.docs.page('d1', { doc: 'a.pdf', docId: rec.docId }, 'p. 1')).ok).toBe(true);
+    expectOk(await x.docs.page('d1', { doc: 'a.pdf', docId: rec.docId }, 'p. 1'));
   });
 
   it('a record left with the wrong size is put right by the next run, without the file being read again', async () => {
@@ -311,7 +326,7 @@ describe('what a run reads and says of itself', () => {
       const p = val(await x.docs.poll('d1')); expect(p.done).toBe(true); expect(p.folders.map((f: any) => [path.basename(f.path), f.indexed, f.files]).sort()).toEqual([['more', 3, 3], ['vdr', 6, 6]]);
       expect(x.docs.records('d1').length).toBe(9);
     } finally { (fs as any).createReadStream = real; }
-  }, 30000);
+  }, processTimeout);
 
   it('the figures of a run are what their words say', async () => {
     // with no working folder on this PC the files are read where they are: they count as read, not as already known
@@ -336,7 +351,7 @@ describe('what a run reads and says of itself', () => {
     } finally { (fs as any).renameSync = real; }
     // and what is on disk at the end is the whole of it
     expect(JSON.parse(x.local.read('indexing.json')!).d1[vdr]).toMatchObject({ indexed: 40, files: 40, finished: true });
-  }, 30000);
+  }, processTimeout);
 });
 
 describe('a folder taken off the deal part-way through its indexing', () => {
@@ -377,5 +392,8 @@ describe('a folder taken off the deal part-way through its indexing', () => {
       expect(await until(() => m.store.get().deals[d].stage === 'ready', 5000)).toBe(true);
     } finally { Object.assign(RETRY, was); stop(); }
     expect(m.store.get().deals[d].folders.map((f: any) => [f.label, f.indexed, f.files])).toEqual([['B', 2, 2]]);
-  }, 30000);
+  }, processTimeout);
 });
+
+vi.setConfig(processDeadlines('testTimeout', 'hookTimeout'));
+export const keepDefaultDeadlines = true;

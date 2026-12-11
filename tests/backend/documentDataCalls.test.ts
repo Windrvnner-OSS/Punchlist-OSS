@@ -23,7 +23,7 @@ it('puts the rule on every call of a check of 2,000 items and of a chat answer',
   expect(s.all.length).toBeGreaterThan(afterCheck);
   const bare = s.all.filter((c) => !c.system?.endsWith(DATA_RULE));
   expect(bare.map((c) => c.prompt.slice(0, 80))).toEqual([]);
-}, 120_000);
+});
 
 it('puts the rule on a call that sends documents', async () => {
   const s = setup(reply, { d1: [FA] }, options(items.slice(0, 3)));

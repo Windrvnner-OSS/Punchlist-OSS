@@ -1,5 +1,6 @@
 // @vitest-environment node
 import { expect, it, vi } from 'vitest';
+import { processDeadlines } from '../setup/processDeadlines';
 import { ReportSweeps } from '../../src/backend/reportsKit';
 import { documentReadState } from '../../src/backend/documentReadState';
 import type { DocRecord } from '../../src/backend/documents';
@@ -9,6 +10,8 @@ import { deal, doc, setup, val } from './aiKit';
 import { clock } from './docsKit';
 import { shownIn } from './relationReadFixture';
 import { finding, itemsIn, OK } from './reviewKit';
+
+vi.setConfig(processDeadlines('hookTimeout'));
 
 const isRelation = (prompt: string) => prompt.startsWith('Judge document relations.');
 

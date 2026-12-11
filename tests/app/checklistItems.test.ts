@@ -1,16 +1,16 @@
 // @vitest-environment node
-// The firm's checklist and each deal's items (linking design, sections 4, 5 and 13), on the real record store, two PCs.
+import { expectOk } from '../expectOk';
+import { createCatalogSession } from '../../src/app/dispatchCatalog';
+import { describeCatalog } from '../../src/app/catalog';
+import { TYPED_NAMES } from '../../src/app/typedNames';
+import { POSITIONALS } from '../../src/cli/positionals';
+import { setup as cliRunner } from '../cli/runnerHarness';
+import { ok, resultValue } from '../../src/domain/result';
 import { describe, it, expect } from 'vitest';
-import { LogRepository } from '../../src/backend/logRepository';
-import { Mem as BaseMem } from '../adapters/memRepo';
-import { Store } from '../../src/app/store';
-import { fixedSession, mockAi, mockDocuments } from '../adapters/mocks';
-import { MemoryLocal } from '../adapters/local';
-import { csvCodec } from '../../src/adapters/spreadsheet';
-import { CreateDeal, EditDeal } from '../../src/app/commands/deals';
+import { EditDeal } from '../../src/app/commands/deals';
 import { AddDealItems, SetItemsOff, BringInList, offeredItems } from '../../src/app/commands/checklist';
 import { ResolveConflict } from '../../src/app/commands/conflicts';
-import { CreateQuestion, SetQuestionsStatus } from '../../src/app/commands/questions';
+import { CreateQuestion, SetQuestionsStatus, SetResponse } from '../../src/app/commands/questions';
 import { settledQuestions, unresolvedPoints } from '../../src/app/state';
 import { AddUnresolved } from '../../src/app/commands/addUnresolved';
 import { linkApproval } from '../../src/app/unresolvedLinks';
@@ -20,52 +20,21 @@ import { bringIn } from '../../src/app/checklistImport';
 import { undoChecklistImport } from '../../src/app/checklistImportUndo';
 import { conflictLabel } from '../../src/app/recordLabel';
 import { itemId, firmOf, listId, type Layer } from '../../src/domain/checklist';
+import { pc, list, deal, syncAll, itemsOf, settle, type PC } from './checklistItemsKit';
+
 import { allHits, loadAllForSearch, type HitKind } from '../../src/app/search';
 import { ITEMS } from '../fixtures/pastedList';
-
-/** The shared test folder, measuring size in bytes as the disk does. */
-class Mem extends BaseMem {
-  override size(name: string) {
-    const text = this.files.get(name);
-    return text == null ? -1 : Buffer.byteLength(text);
-  }
-}
-function carry(...fs: Mem[]) { for (const a of fs) for (const b of fs) if (a !== b) for (const [n, t] of a.files) { const have = b.files.get(n) ?? ''; if (t.length > have.length) b.files.set(n, t); } }
-let idn = 0;
-function pc(label: string, user: string, shared = new Mem()) {
-  const local = new Mem();
-  let tick = 0;
-  const now = () => new Date(Date.UTC(2026, 10, 14, 9, 0, 0, 0) + (tick++) * 1000).toISOString();
-  const repo = new LogRepository({ shared, local, label, user: () => user, clock: now, newId: () => label.replace(/\W/g, '').toLowerCase() });
-  const opts = { latency: [0, 0] as [number, number] };
-  const store = new Store({ repo, ai: mockAi(opts), docs: mockDocuments(opts),
-    fs: {}, sheets: csvCodec,
-    session: fixedSession({
-      user: { name: user, initials: 'XX' }, lastSeen: now(), models: [{ id: 'm', name: 'M' }], defaultModel: 'm',
-    }), local: new MemoryLocal(),
-    clock: { now }, ids: { next: (p: string) => `${p}_01HPRBFXXXXXXXXXXXT${String(idn++).padStart(7, '0')}` } } as any);
-  return { repo, shared, local, store, label };
-}
-type PC = ReturnType<typeof pc>;
-const settle = async () => { for (let i = 0; i < 8; i++) await new Promise((r) => setTimeout(r, 0)); };
-async function syncAll(...ps: PC[]) { carry(...ps.map((p) => p.shared)); for (const p of ps) await p.repo.sync(); await settle(); }
-const list = (layer: Layer, name: string, items: string[]) => ({ layer, name, items: items.map((text) => ({ text })), file: 'list.xlsx', fileDate: '' });
-const itemsOf = (p: PC, dealId: string) => Object.values(p.store.get().items).filter((i) => i.dealId === dealId).sort((a, b) => a.text.localeCompare(b.text));
-async function deal(p: PC, name: string, kinds: { product?: string; sector?: string; technology?: string } = {}) {
-  const r = await p.store.dispatch(CreateDeal, { name, folders: [], ...kinds }); expect(r.ok).toBe(true);
-  await p.store.settled((r as any).value.opId);
-  const id = Object.values(p.store.get().deals).find((d) => d.name === `Project ${name}`)!.id; await p.store.loadDeal(id, { gaps: false }); return id;
-}
 
 describe('the firm’s checklist and each deal’s items', () => {
   it('questions whose item is settled are offered to be closed, closed together, and opened again with one Undo', async () => {
     const A = pc('PC A', 'adoe'); await A.store.boot();
     const a = await deal(A, 'Proseware');
     const texts = ['Executed direct agreement', 'Insurance is in place', 'Model is audited'];
-    expect((await A.store.dispatch(AddDealItems, { dealId: a, items: texts.map((text) => ({ text, from: [{ layer: 'deal' as const, value: '' }] })) })).ok).toBe(true);
+    expectOk(await A.store.dispatch(AddDealItems, { dealId: a, items: texts.map((text) => ({ text, from: [{
+      layer: 'deal' as const, value: '' }] })) }));
     const [direct, insurance, model] = texts.map((t) => itemId(a, t));
     for (const [i, text] of [[direct, 'Provide the executed direct agreement.'], [insurance, 'Confirm the insurance.'], [model, 'Who audited the model?'], [direct, 'Has the direct agreement been amended?']] as const)
-      expect((await A.store.dispatch(CreateQuestion, { dealId: a, text, linkedItem: i })).ok).toBe(true);
+      expectOk(await A.store.dispatch(CreateQuestion, { dealId: a, text, linkedItem: i }));
     await A.store.dispatch(CreateQuestion, { dealId: a, text: 'Tied to nothing' });
     // how the items stand: the direct agreement settled on a page, the insurance a gap, the model not yet checked
     const row = (id: string, text: string, result: any, extra = {}) => ({ id, text, result, docs: [], ...extra });
@@ -85,10 +54,12 @@ describe('the firm’s checklist and each deal’s items', () => {
     // only open questions are offered (mock-up link-qa-settled): an answered one is not
     expect(settledQuestions({ ...st, questions: { ...st.questions, [qs[3].id]: { ...qs[3], status: 'answered' } } }, a).close.map((x) => x.q.n)).toEqual([1]);
     // closing both is one change; Undo opens both again
-    const r = await A.store.dispatch(SetQuestionsStatus, { dealId: a, set: got.close.map((x) => ({ questionId: x.q.id, status: 'closed' as const })) }); expect(r.ok).toBe(true);
+    const r = await A.store.dispatch(SetQuestionsStatus, { dealId: a, set: got.close.map((x) => ({
+      questionId: x.q.id, status: 'closed' as const })) });
+    expectOk(r);
     expect([qs[0], qs[3]].map((q) => A.store.get().questions[q.id].status)).toEqual(['closed', 'closed']);
     expect(settledQuestions({ ...A.store.get(), checklists: st.checklists }, a).close).toEqual([]);
-    expect((await A.store.dispatch(Undo, { opId: (r as any).value.opId })).ok).toBe(true);
+    expectOk(await A.store.dispatch(Undo, { opId: (r as any).value.opId }));
     expect([qs[0], qs[3]].map((q) => A.store.get().questions[q.id].status)).toEqual(['open', 'open']);
     // a question that is gone stops the whole change: nothing is closed
     expect((await A.store.dispatch(SetQuestionsStatus, { dealId: a, set: [{ questionId: qs[0].id, status: 'closed' }, { questionId: 'q_01HPRBFXXXXXXXXXXXT9999999', status: 'closed' }] })).ok).toBe(false);
@@ -98,10 +69,11 @@ describe('the firm’s checklist and each deal’s items', () => {
   it('a question about a finding is offered to close only once a person has closed the finding, even when a later check settles its item', async () => {
     const A = pc('PC A', 'adoe'); await A.store.boot();
     const a = await deal(A, 'Proseware');
-    expect((await A.store.dispatch(AddDealItems, { dealId: a, items: [{ text: 'Lock-up ratio as agreed', from: [{ layer: 'deal' as const, value: '' }] }] })).ok).toBe(true);
+    expectOk(await A.store.dispatch(AddDealItems, { dealId: a, items: [{ text: 'Lock-up ratio as agreed', from: [{
+      layer: 'deal' as const, value: '' }] }] }));
     const item = itemId(a, 'Lock-up ratio as agreed');
-    expect((await A.store.dispatch(CreateFinding, { dealId: a, title: 'Lock-up ratio differs',
-      workstream: 'Legal' })).ok).toBe(true);
+    expectOk(await A.store.dispatch(CreateFinding, { dealId: a, title: 'Lock-up ratio differs',
+      workstream: 'Legal' }));
     const f = Object.values(A.store.get().findings).find((x) => x.dealId === a)!;
     await A.store.dispatch(CreateQuestion, { dealId: a, text: 'Which ratio was agreed?', linkedFinding: f.id });
     const rows = { [a]: [{ id: item, text: 'Lock-up ratio as agreed', result: 'satisfied' as const, docs: [], sources: [{ doc: 'x.pdf', docId: 'd1', loc: 'p. 1' }] }] };
@@ -122,10 +94,11 @@ describe('the firm’s checklist and each deal’s items', () => {
     const A = pc('PC A', 'adoe'); await A.store.boot();
     const a = await deal(A, 'Proseware');
     const texts = ['Executed direct agreement', 'Insurance advisor final report', 'Model is audited'];
-    expect((await A.store.dispatch(AddDealItems, { dealId: a, items: texts.map((text) => ({ text, from: [{ layer: 'deal' as const, value: '' }] })) })).ok).toBe(true);
+    expectOk(await A.store.dispatch(AddDealItems, { dealId: a, items: texts.map((text) => ({ text, from: [{
+      layer: 'deal' as const, value: '' }] })) }));
     const [direct, insurance, model] = texts.map((t) => itemId(a, t));
-    expect((await A.store.dispatch(CreateFinding, { dealId: a, title: 'Lock-up ratio differs from the term sheet',
-      workstream: 'Legal' })).ok).toBe(true);
+    expectOk(await A.store.dispatch(CreateFinding, { dealId: a, title: 'Lock-up ratio differs from the term sheet',
+      workstream: 'Legal' }));
     const f = Object.values(A.store.get().findings).find((x) => x.dealId === a)!;
     await A.store.dispatch(CreateQuestion, { dealId: a, text: 'Has the insurance advisor issued its final report yet?' });   // open, unlinked: may already ask the insurance gap
     await A.store.dispatch(CreateQuestion, { dealId: a, text: 'Who audited the model?', linkedItem: model });
@@ -153,7 +126,7 @@ describe('the firm’s checklist and each deal’s items', () => {
       ],
       link: [{ questionId: q.id, linkedItem: insurance, approval: approval.fingerprint }],
     });
-    expect(r.ok).toBe(true);
+    expectOk(r);
     const qs = () => Object.values(A.store.get().questions).filter((q) => q.dealId === a).sort((x, y) => x.n - y.n);
     expect(qs().map((q) => [q.n, q.linkedItem?.id ?? null, q.linkedFinding ?? null])).toEqual([[1, insurance, null], [2, model, null], [3, null, f.id], [4, direct, null]]);
     expect(unresolvedPoints(st(), a).points).toEqual([]);
@@ -167,7 +140,7 @@ describe('the firm’s checklist and each deal’s items', () => {
     const settled = await A.store.dispatch(AddUnresolved, { dealId: a, add: [{ text: 'Audited?', linkedItem: 'i_y' }], link: [] });
     expect(!settled.ok && settled.error.message).toBe('“Model is audited (base case)” is no longer a gap'); expect(qs().length).toBe(4);
     // one Undo takes the new questions back and the link off
-    expect((await A.store.dispatch(Undo, { opId: (r as any).value.opId })).ok).toBe(true);
+    expectOk(await A.store.dispatch(Undo, { opId: (r as any).value.opId }));
     expect(qs().map((q) => [q.n, q.linkedItem?.id ?? null])).toEqual([[1, null], [2, model]]);
   });
 
@@ -175,9 +148,12 @@ describe('the firm’s checklist and each deal’s items', () => {
     const A = pc('PC A', 'adoe'); await A.store.boot();
     const a = await deal(A, 'Proseware'); const b = await deal(A, 'Wingtip');
     const add = (id: string, text: string) => A.store.dispatch(AddDealItems, { dealId: id, items: [{ text, from: [{ layer: 'deal', value: '' }] }] });
-    expect((await add(a, 'Executed direct agreement')).ok && (await add(b, 'Insurance is in place')).ok).toBe(true);
+    expectOk(await add(a, 'Executed direct agreement'));
+    expectOk(await add(b, 'Insurance is in place'));
     const mine = itemId(a, 'Executed direct agreement'); const theirs = itemId(b, 'Insurance is in place');
-    const r = await A.store.dispatch(CreateQuestion, { dealId: a, text: 'Please provide the executed direct agreement.', linkedItem: mine }); expect(r.ok).toBe(true);
+    const r = await A.store.dispatch(CreateQuestion, { dealId: a,
+      text: 'Please provide the executed direct agreement.', linkedItem: mine });
+    expectOk(r);
     const q = Object.values(A.store.get().questions).find((x) => x.dealId === a)!;
     expect(q.linkedItem).toEqual({ id: mine });
     // an item of another deal, or none at all, is refused, and nothing is written
@@ -225,9 +201,10 @@ describe('the firm’s checklist and each deal’s items', () => {
     await bringIn(A.store, list('product', 'Warehouse facility', ['Borrowing base is defined', 'Insurance is in place']));
     const id = await deal(A, 'Proseware');
     expect(itemsOf(A, id).map((i) => i.text)).toEqual(['Insurance is in place']);
-    const e = await A.store.dispatch(EditDeal, { dealId: id, product: 'wárehouse facility' }); expect(e.ok).toBe(true);
+    const e = await A.store.dispatch(EditDeal, { dealId: id, product: 'wárehouse facility' });
+    expectOk(e);
     expect(itemsOf(A, id).map((i) => [i.text, i.off])).toEqual([['Borrowing base is defined', false], ['Insurance is in place', false]]);
-    expect((await A.store.dispatch(Undo, { opId: (e as any).value.opId })).ok).toBe(true);
+    expectOk(await A.store.dispatch(Undo, { opId: (e as any).value.opId }));
     expect(A.store.get().deals[id].product).toBe('');
     expect(itemsOf(A, id).map((i) => [i.text, i.off])).toEqual([['Borrowing base is defined', true], ['Insurance is in place', false]]);
   });
@@ -250,12 +227,14 @@ describe('the firm’s checklist and each deal’s items', () => {
     await bringIn(A.store, list('technology', 'CCGT', ['Air permit issued']));
     const id = await deal(A, 'Coho', { technology: 'LNG' }); await settle();
     const on = () => itemsOf(A, id).filter((i) => !i.off).map((i) => i.text);
-    const e = await A.store.dispatch(EditDeal, { dealId: id, technology: 'CCGT', swap: true }); expect(e.ok).toBe(true);
+    const e = await A.store.dispatch(EditDeal, { dealId: id, technology: 'CCGT', swap: true });
+    expectOk(e);
     expect(on()).toEqual(['Air permit issued', 'Permits cover the whole site']);
     expect(A.store.get().ui.toasts.map((t) => t.text).join(' | ')).toMatch(/Technology set to CCGT · 1 item off · 1 added/);
-    const back = await A.store.dispatch(EditDeal, { dealId: id, technology: 'LNG', swap: true }); expect(back.ok).toBe(true);
+    const back = await A.store.dispatch(EditDeal, { dealId: id, technology: 'LNG', swap: true });
+    expectOk(back);
     expect(on()).toEqual(['LNG supply agreement executed', 'Permits cover the whole site']);
-    expect((await A.store.dispatch(Undo, { opId: (back as any).value.opId })).ok).toBe(true);
+    expectOk(await A.store.dispatch(Undo, { opId: (back as any).value.opId }));
     expect([A.store.get().deals[id].technology, on()]).toEqual(['CCGT', ['Air permit issued', 'Permits cover the whole site']]);
   });
 
@@ -268,7 +247,8 @@ describe('the firm’s checklist and each deal’s items', () => {
     const ai = (A.store as any).services.ai; const asked: string[] = [];
     for (const k of ['checklist', 'progress', 'checkAll', 'firstPass'] as const) { const was = ai[k]; if (was) ai[k] = (d: string, ...rest: unknown[]) => { asked.push(`${k} ${d}`); return was(d, ...rest); }; }
     await A.store.refreshChecklist(id); asked.length = 0;                                   // the Checklist page has asked for it
-    expect((await A.store.dispatch(EditDeal, { dealId: id, technology: 'CCGT', swap: true })).ok).toBe(true); await settle();
+    expectOk(await A.store.dispatch(EditDeal, { dealId: id, technology: 'CCGT', swap: true }));
+    await settle();
     expect(asked.sort()).toEqual([`checklist ${id}`, `progress ${id}`]);
   });
 
@@ -278,8 +258,8 @@ describe('the firm’s checklist and each deal’s items', () => {
     await bringIn(A.store, list('technology', 'LNG', ['LNG supply agreement executed']));
     await bringIn(A.store, list('technology', 'CCGT', ['Air permit issued', 'Insurance is in place']));
     const id = await deal(A, 'Coho', { technology: 'LNG' }); await settle();
-    expect((await A.store.dispatch(SetItemsOff, { dealId: id, off: [itemId(id, 'Insurance is in place')] })).ok).toBe(true);
-    expect((await A.store.dispatch(EditDeal, { dealId: id, technology: 'CCGT', swap: true })).ok).toBe(true);
+    expectOk(await A.store.dispatch(SetItemsOff, { dealId: id, off: [itemId(id, 'Insurance is in place')] }));
+    expectOk(await A.store.dispatch(EditDeal, { dealId: id, technology: 'CCGT', swap: true }));
     expect(itemsOf(A, id).map((i) => [i.text, i.off])).toEqual([['Air permit issued', false], ['Insurance is in place', true], ['LNG supply agreement executed', true]]);
   });
 
@@ -289,14 +269,15 @@ describe('the firm’s checklist and each deal’s items', () => {
     await bringIn(A.store, list('technology', 'CCGT', ['Air permit issued']));
     const id = await deal(A, 'Coho', { technology: 'LNG' }); await settle();
     const on = () => itemsOf(A, id).filter((i) => !i.off).map((i) => i.text);
-    expect((await A.store.dispatch(SetItemsOff, { dealId: id, off: [itemId(id, 'Regas terminal access agreed')] })).ok).toBe(true);
-    expect((await A.store.dispatch(EditDeal, { dealId: id, technology: 'CCGT', swap: true })).ok).toBe(true);
-    const back = await A.store.dispatch(EditDeal, { dealId: id, technology: 'LNG', swap: true }); expect(back.ok).toBe(true);
+    expectOk(await A.store.dispatch(SetItemsOff, { dealId: id, off: [itemId(id, 'Regas terminal access agreed')] }));
+    expectOk(await A.store.dispatch(EditDeal, { dealId: id, technology: 'CCGT', swap: true }));
+    const back = await A.store.dispatch(EditDeal, { dealId: id, technology: 'LNG', swap: true });
+    expectOk(back);
     expect(on()).toEqual(['LNG supply agreement executed']);                                // the person's off stands
     // Undo of the swap back turns CCGT's item on again and LNG's off as a swap's; picking LNG again brings it back
-    expect((await A.store.dispatch(Undo, { opId: (back as any).value.opId })).ok).toBe(true);
+    expectOk(await A.store.dispatch(Undo, { opId: (back as any).value.opId }));
     expect(on()).toEqual(['Air permit issued']);
-    expect((await A.store.dispatch(EditDeal, { dealId: id, technology: 'LNG', swap: true })).ok).toBe(true);
+    expectOk(await A.store.dispatch(EditDeal, { dealId: id, technology: 'LNG', swap: true }));
     expect(on()).toEqual(['LNG supply agreement executed']);
   });
 
@@ -306,11 +287,12 @@ describe('the firm’s checklist and each deal’s items', () => {
     await bringIn(A.store, list('technology', 'CCGT', ['Air permit issued']));
     const id = await deal(A, 'Coho', { technology: 'LNG' }); await settle();
     const lng = itemId(id, 'LNG supply agreement executed'); const on = () => itemsOf(A, id).filter((i) => !i.off).map((i) => i.text);
-    expect((await A.store.dispatch(EditDeal, { dealId: id, technology: 'CCGT', swap: true })).ok).toBe(true);
-    const turned = await A.store.dispatch(SetItemsOff, { dealId: id, on: [lng] }); expect(turned.ok).toBe(true);
-    expect((await A.store.dispatch(Undo, { opId: (turned as any).value.opId })).ok).toBe(true);
+    expectOk(await A.store.dispatch(EditDeal, { dealId: id, technology: 'CCGT', swap: true }));
+    const turned = await A.store.dispatch(SetItemsOff, { dealId: id, on: [lng] });
+    expectOk(turned);
+    expectOk(await A.store.dispatch(Undo, { opId: (turned as any).value.opId }));
     expect(A.store.get().items[lng]).toMatchObject({ off: true, offBySwap: true });
-    expect((await A.store.dispatch(EditDeal, { dealId: id, technology: 'LNG', swap: true })).ok).toBe(true);
+    expectOk(await A.store.dispatch(EditDeal, { dealId: id, technology: 'LNG', swap: true }));
     expect(on()).toEqual(['LNG supply agreement executed']);
   });
 
@@ -320,7 +302,7 @@ describe('the firm’s checklist and each deal’s items', () => {
     await bringIn(A.store, list('broad', '', ['Insurance is in place']));
     await bringIn(A.store, list('sector', 'Solar', ['Module warranties']));
     const iid = itemId(id, 'Insurance is in place');
-    expect((await A.store.dispatch(SetItemsOff, { dealId: id, off: [iid] })).ok).toBe(true);
+    expectOk(await A.store.dispatch(SetItemsOff, { dealId: id, off: [iid] }));
     const r = await bringIn(A.store, list('broad', '', ['Insurance is in place', 'Hedging is in place']));
     expect(r.ok && r.value.items).toBe(1);
     expect(A.store.get().items[iid].off).toBe(true);
@@ -331,8 +313,10 @@ describe('the firm’s checklist and each deal’s items', () => {
     const A = pc('PC A', 'adoe'), B = pc('PC B', 'sroe');
     await A.store.boot(); const id = await deal(A, 'Proseware');
     await syncAll(A, B); await B.store.boot(); await B.store.loadDeal(id, { gaps: false });
-    expect((await A.store.dispatch(AddDealItems, { dealId: id, items: [{ text: 'Insurance is in place', from: [{ layer: 'deal', value: '' }] }] })).ok).toBe(true);
-    expect((await B.store.dispatch(AddDealItems, { dealId: id, items: [{ text: 'INSURANCE is in place.', from: [{ layer: 'broad', value: '' }] }] })).ok).toBe(true);
+    expectOk(await A.store.dispatch(AddDealItems, { dealId: id, items: [{ text: 'Insurance is in place', from: [{
+      layer: 'deal', value: '' }] }] }));
+    expectOk(await B.store.dispatch(AddDealItems, { dealId: id, items: [{ text: 'INSURANCE is in place.', from: [{
+      layer: 'broad', value: '' }] }] }));
     await syncAll(A, B);
     const iid = itemId(id, 'insurance is in place');
     expect(A.store.get().conflicts[iid]).toBeUndefined(); expect(B.store.get().conflicts[iid]).toBeUndefined();
@@ -342,33 +326,49 @@ describe('the firm’s checklist and each deal’s items', () => {
   it('a change of bookkeeping alone never stands beside a person turning the item off', async () => {
     const A = pc('PC A', 'adoe'), B = pc('PC B', 'sroe');
     await A.store.boot(); const id = await deal(A, 'Proseware');
-    expect((await A.store.dispatch(AddDealItems, { dealId: id, items: [{ text: 'Insurance is in place', from: [{ layer: 'deal', value: '' }] }] })).ok).toBe(true);
+    expectOk(await A.store.dispatch(AddDealItems, { dealId: id, items: [{ text: 'Insurance is in place', from: [{
+      layer: 'deal', value: '' }] }] }));
     await syncAll(A, B); await B.store.boot(); await B.store.loadDeal(id, { gaps: false });
     const iid = itemId(id, 'Insurance is in place');
-    expect((await A.store.dispatch(SetItemsOff, { dealId: id, off: [iid] })).ok).toBe(true);
+    expectOk(await A.store.dispatch(SetItemsOff, { dealId: id, off: [iid] }));
     const b = B.store.get().items[iid];
-    expect((await B.repo.transaction({ writes: [{ kind: 'item', id: iid, data: { ...b, from: [{ layer: 'broad', value: '' }], section: 'Insurance' }, expectedRev: b.rev }] })).ok).toBe(true);
+    expectOk(await B.repo.transaction({ writes: [{ kind: 'item', id: iid, data: { ...b, from: [{ layer: 'broad',
+      value: '' }], section: 'Insurance' }, expectedRev: b.rev }] }));
     await syncAll(A, B);
     for (const p of [A, B]) { await p.store.retryDeal(id); expect(p.store.get().conflicts[iid]).toBeUndefined(); expect(p.store.get().items[iid].off).toBe(true); }
   });
 
   it('turned off on one PC and off then on again on another is two versions: named, blocked, and settled by a choice', async () => {
-    const A = pc('PC A', 'adoe'), B = pc('PC B', 'sroe');
-    await A.store.boot(); const id = await deal(A, 'Proseware');
-    expect((await A.store.dispatch(AddDealItems, { dealId: id, items: [{ text: 'Insurance is in place', from: [{ layer: 'deal', value: '' }] }] })).ok).toBe(true);
-    await syncAll(A, B); await B.store.boot(); await B.store.loadDeal(id, { gaps: false });
+    const firstPc = pc('PC A', 'adoe');
+    const secondPc = pc('PC B', 'sroe');
+    await firstPc.store.boot();
+    const id = await deal(firstPc, 'Proseware');
+    const added = await firstPc.store.dispatch(AddDealItems, {
+      dealId: id,
+      items: [{ text: 'Insurance is in place', from: [{ layer: 'deal', value: '' }] }],
+    });
+    expectOk(added);
+    await syncAll(firstPc, secondPc);
+    await secondPc.store.boot();
+    await secondPc.store.loadDeal(id, { gaps: false });
     const iid = itemId(id, 'Insurance is in place');
-    expect((await A.store.dispatch(SetItemsOff, { dealId: id, off: [iid] })).ok).toBe(true);
-    expect((await B.store.dispatch(SetItemsOff, { dealId: id, off: [iid] })).ok).toBe(true);
-    expect((await B.store.dispatch(SetItemsOff, { dealId: id, on: [iid] })).ok).toBe(true);
-    await syncAll(A, B); await A.store.retryDeal(id);
-    const c = A.store.get().conflicts[iid]; expect(c?.versions.length).toBe(2);
-    expect(conflictLabel(A.store.get(), c)).toBe('The checklist item “Insurance is in place”');
-    const blocked = await A.store.dispatch(SetItemsOff, { dealId: id, ...(A.store.get().items[iid].off ? { on: [iid] } : { off: [iid] }) });
+    expectOk(await firstPc.store.dispatch(SetItemsOff, { dealId: id, off: [iid] }));
+    expectOk(await secondPc.store.dispatch(SetItemsOff, { dealId: id, off: [iid] }));
+    expectOk(await secondPc.store.dispatch(SetItemsOff, { dealId: id, on: [iid] }));
+    await syncAll(firstPc, secondPc);
+    await firstPc.store.retryDeal(id);
+    const conflict = firstPc.store.get().conflicts[iid];
+    expect(conflict?.versions.length).toBe(2);
+    const expectedLabel = `The checklist item “Insurance is in place” (${iid})`;
+    expect(conflictLabel(firstPc.store.get(), conflict)).toBe(expectedLabel);
+    const toggle = firstPc.store.get().items[iid].off ? { on: [iid] } : { off: [iid] };
+    const blocked = await firstPc.store.dispatch(SetItemsOff, { dealId: id, ...toggle });
     expect(!blocked.ok && blocked.error.message).toMatch(/Two versions\. Choose one first|two versions/i);
-    const on = c.versions.find((v) => (v.data as any)?.off === false)!;
-    expect((await A.store.dispatch(ResolveConflict, { dealId: id, recordId: iid, keep: on.id })).ok).toBe(true);
-    expect(A.store.get().conflicts[iid]).toBeUndefined(); expect(A.store.get().items[iid].off).toBe(false);
+    const on = conflict.versions.find((v) => (v.data as any)?.off === false)!;
+    const resolved = await firstPc.store.dispatch(ResolveConflict, { dealId: id, recordId: iid, keep: on.id });
+    expectOk(resolved);
+    expect(firstPc.store.get().conflicts[iid]).toBeUndefined();
+    expect(firstPc.store.get().items[iid].off).toBe(false);
   });
 });
 
@@ -382,8 +382,8 @@ describe('each list of the firm’s is a record of its own', () => {
     const solar = await deal(A, 'Proseware', {}); await A.store.dispatch(EditDeal, { dealId: solar, sector: 'Solar' });
     const storage = await deal(A, 'Wingtip', {}); await A.store.dispatch(EditDeal, { dealId: storage, sector: 'Storage' });
     await syncAll(A, B); await B.store.boot(); for (const d of [solar, storage]) await B.store.loadDeal(d, { gaps: false });
-    expect((await bringIn(A.store, list('sector', 'Solar', big('Solar', 400)))).ok).toBe(true);
-    expect((await bringIn(B.store, list('sector', 'Storage', big('Storage', 400)))).ok).toBe(true);
+    expectOk(await bringIn(A.store, list('sector', 'Solar', big('Solar', 400))));
+    expectOk(await bringIn(B.store, list('sector', 'Storage', big('Storage', 400))));
     await syncAll(A, B);
     for (const p of [A, B]) {
       expect(Object.keys(p.store.get().conflicts)).toEqual([]);
@@ -439,13 +439,13 @@ describe('each list of the firm’s is a record of its own', () => {
     expect(Object.keys(A.store.get().conflicts)).toEqual([sid]);
     expect(conflictLabel(A.store.get(), A.store.get().conflicts[sid])).toBe('The Storage list');
     // other lists carry on: the general list can still be replaced
-    expect((await bringIn(A.store, list('broad', '', ['Insurance is in place', 'Hedging is in place']))).ok).toBe(true);
+    expectOk(await bringIn(A.store, list('broad', '', ['Insurance is in place', 'Hedging is in place'])));
     // bringing in the split list again is refused until a person chooses
     expect((await bringIn(A.store, list('sector', 'Storage', ['Battery warranty']))).ok).toBe(false);
     const fresh = await deal(A, 'Trey', {}); await A.store.dispatch(EditDeal, { dealId: fresh, sector: 'Storage' });
     expect(itemsOf(A, fresh).map((i) => i.text)).toEqual(['Battery warranty', 'Fire plan', 'Hedging is in place', 'Insurance is in place']);
     const keep = A.store.get().conflicts[sid].versions.find((v) => (v.data as any).items.some((i: any) => i.text === 'Round-trip efficiency'))!;
-    expect((await A.store.dispatch(ResolveConflict, { dealId: '', recordId: sid, keep: keep.id })).ok).toBe(true);
+    expectOk(await A.store.dispatch(ResolveConflict, { dealId: '', recordId: sid, keep: keep.id }));
     expect(A.store.get().conflicts[sid]).toBeUndefined();
   });
 
@@ -457,7 +457,7 @@ describe('each list of the firm’s is a record of its own', () => {
     const names = Array.from({ length: 2000 }, (_, i) => `${prefix}${i} ${'x'.repeat(i % 400)}`);
     for (const [i, name] of names.entries()) {
       const r = await A.store.dispatch(BringInList, { list: list(layers[i % 3], name, ['Insurance is in place']) });
-      expect(r.ok, name.slice(0, 40)).toBe(true);
+      expectOk(r, name.slice(0, 40));
     }
     const kept = firmOf(A.store.get().firmList).lists.filter((l) => l.layer !== 'broad').map((l) => l.name);
     expect(kept.sort()).toEqual([...names].sort());
@@ -470,7 +470,7 @@ describe('each list of the firm’s is a record of its own', () => {
     const id = await deal(A, 'Longnames', kinds);
     expect(A.store.get().deals[id]).toMatchObject(kinds);
     const edited = { product: long('Structure two'), sector: long('Sector two'), technology: long('Technology two') };
-    expect((await A.store.dispatch(EditDeal, { dealId: id, ...edited })).ok).toBe(true);
+    expectOk(await A.store.dispatch(EditDeal, { dealId: id, ...edited }));
     expect(A.store.get().deals[id]).toMatchObject(edited);
   });
 
@@ -480,7 +480,8 @@ describe('each list of the firm’s is a record of its own', () => {
     const a = await deal(A, 'Proseware');
     await syncAll(A, B); await B.store.boot();
     // B brings the list in again without Proseware loaded: the list changes, the deal does not
-    expect((await B.store.dispatch(BringInList, { list: list('broad', '', ['insurance is in place.', 'Model is audited', 'Lenders’ counsel opinion', 'Security is perfected']) })).ok).toBe(true);
+    expectOk(await B.store.dispatch(BringInList, { list: list('broad', '', ['insurance is in place.',
+      'Model is audited', 'Lenders’ counsel opinion', 'Security is perfected']) }));
     await syncAll(A, B);
     const offered = () => offeredItems(A.store.get(), a).map((w) => w.text);
     expect(offered()).toEqual(['Lenders’ counsel opinion', 'Security is perfected']);
@@ -488,10 +489,11 @@ describe('each list of the firm’s is a record of its own', () => {
     await A.store.dispatch(EditDeal, { dealId: a, group: 'closed' });
     expect(offered()).toEqual([]);
     await A.store.dispatch(EditDeal, { dealId: a, group: 'live' });
-    const r = await A.store.dispatch(AddDealItems, { dealId: a, items: offeredItems(A.store.get(), a) }); expect(r.ok).toBe(true);
+    const r = await A.store.dispatch(AddDealItems, { dealId: a, items: offeredItems(A.store.get(), a) });
+    expectOk(r);
     expect(offered()).toEqual([]);
     // Undo turns them off: they stay on the deal, so they are not offered again
-    expect((await A.store.dispatch(Undo, { opId: (r as any).value.opId })).ok).toBe(true);
+    expectOk(await A.store.dispatch(Undo, { opId: (r as any).value.opId }));
     expect(itemsOf(A, a).filter((i) => i.off).map((i) => i.text)).toEqual(['Lenders’ counsel opinion', 'Security is perfected']);
     expect(offered()).toEqual([]);
     // the same list changed on both PCs at once: only the items both versions hold are offered
@@ -510,7 +512,7 @@ describe('each list of the firm’s is a record of its own', () => {
     const lid = listId('broad', ''); const old = B.store.get().firmList[lid];
     // A brings in a new version, which adds its item to the deal under the list's new rev
     const a = await deal(A, 'Proseware');
-    expect((await bringIn(A.store, list('broad', '', ['Insurance is in place', 'Tax opinion']))).ok).toBe(true);
+    expectOk(await bringIn(A.store, list('broad', '', ['Insurance is in place', 'Tax opinion'])));
     const tax = itemsOf(A, a).find((i) => i.text === 'Tax opinion')!;
     expect(tax.from).toEqual([{ layer: 'broad', value: '', rev: A.store.get().firmList[lid].rev }]);
     // the same deal, read with that older copy of the list and a third item it does not hold: nothing is offered
@@ -550,7 +552,7 @@ describe('each list of the firm’s is a record of its own', () => {
     await bringIn(B.store, list('sector', 'Storage', ['Battery warranty', 'Round-trip efficiency']));
     await syncAll(A, B); await A.store.retryDeal(d);
     expect(A.store.get().conflicts[listId('sector', 'Storage')]?.versions.length).toBe(2);
-    expect((await A.store.dispatch(EditDeal, { dealId: d, sector: 'Solar', swap: true })).ok).toBe(true);
+    expectOk(await A.store.dispatch(EditDeal, { dealId: d, sector: 'Solar', swap: true }));
     expect(itemsOf(A, d).map((i) => [i.text, i.off])).toEqual([['Augmentation plan', true], ['Battery warranty', true], ['Module warranty', false], ['Round-trip efficiency', true]]);
   });
   it('Undo all leaves an identical concurrent list import without naming who imported it', async () => {
@@ -561,8 +563,9 @@ describe('each list of the firm’s is a record of its own', () => {
     await syncAll(A, B);
     expect(Object.keys(A.store.get().conflicts)).toEqual([]);
     const u = await undoChecklistImport(A.store, (a as any).value.opIds);
-    const refusal = 'Not undone: “Import a checklist” still stands because the same list was also imported elsewhere.';
-    expect(!u.ok && u.error.message).toBe(refusal);
+    const refusal = 'Not undone: “Import a checklist” still stands because '
+      + `the same list was also imported elsewhere.`;
+    expect(u).toMatchObject({ ok: false, error: { message: refusal, recordId: listId('sector', 'Storage') } });
     await syncAll(A, B);
     for (const p of [A, B]) expect(lists(p)).toEqual([['sector', 'Storage', 1]]);
   });
@@ -631,4 +634,158 @@ describe('checklist items appear in search (decisions, Checklist; #2)', () => {
     const broad = ['a', 'the', 'le', 'for'].map((q) => Math.min(...[0, 1, 2].map(() => once(q))));
     expect(Math.max(...broad)).toBeLessThan(40);
   }, 60000);
+});
+
+async function resolutionFixture() {
+  const owner = pc('PC A', 'adoe');
+  const { store } = owner;
+  await store.boot();
+  const dealId = await deal(owner, 'Proseware');
+  const text = 'Insurance is in place';
+  const id = itemId(dealId, text);
+  expectOk(await store.dispatch(AddDealItems, {
+    dealId, items: [{ text, from: [{ layer: 'deal', value: '' }] }],
+  }));
+  const catalog = createCatalogSession(store);
+  const mark = (fields: Record<string, unknown>) => catalog.dispatch({
+    name: 'MarkItems', input: { dealId, itemId: id, ...fields },
+  });
+  return { owner, store, dealId, id, catalog, mark, current: () => store.get().items[id] };
+}
+
+describe('item resolution', () => {
+  it('keeps each source verbatim and restores the preceding mark on Undo of Clear', async () => {
+    const { store, dealId, catalog, mark, current } = await resolutionFixture();
+    const before = current();
+    const question = resultValue(await store.dispatch(CreateQuestion, { dealId, text: 'Confirm insurance' }));
+    const questionId = question.created!.id;
+    expectOk(await store.dispatch(SetResponse, { dealId, questionId, response: 'Confirmed' }));
+    store.services.docs.list = async () => ok([{ docId: 'policy', name: 'Policy.pdf', folder: '' }]);
+    const cli = cliRunner({
+      rows: TYPED_NAMES, descriptions: describeCatalog(), positionals: POSITIONALS, reply: catalog.dispatch,
+    });
+    const exitCode = await cli.go('mark', 'items', before.id, '--status', 'resolved', '--doc-id', 'policy',
+      '--page', '7', '--deal', dealId, '--format', 'json');
+    expect(exitCode, cli.err.join('')).toBe(0);
+    expect(JSON.parse(cli.out.join(''))).toMatchObject({
+      ok: true, data: { opId: expect.any(String), undo: { handle: expect.any(String) } },
+    });
+    expect(current().resolution).toEqual({
+      status: 'resolved', source: { kind: 'document', docId: 'policy', page: 7 },
+    });
+    const marks = [
+      [{ status: 'resolved', questionId }, { kind: 'response', questionId }],
+      [{ status: 'resolved', note: '  Confirmed on call.  ' }, { kind: 'note', text: '  Confirmed on call.  ' }],
+    ] as const;
+    for (const [input, source] of marks) {
+      expect(await mark(input)).toMatchObject({ ok: true, value: { data: { opId: expect.any(String) } } });
+      expect(current().resolution).toEqual({ status: 'resolved', source });
+    }
+    const reason = '  Exclusion applies.  ';
+    expectOk(await mark({ status: 'not-resolved', reason }));
+    const marked = current();
+    expect(marked.resolution).toEqual({ status: 'not-resolved', reason });
+    expectOk(await mark({ status: 'not-resolved', reason }));
+    expect(current()).toEqual(marked);
+    const cleared = resultValue(await mark({ status: 'clear' }));
+    expect(current()).not.toHaveProperty('resolution');
+    expect(current()).toEqual({ ...before, rev: current().rev, updatedAt: current().updatedAt });
+    if (cleared.kind !== 'action') throw new Error('Expected Clear operation');
+    expectOk(await catalog.dispatch({ name: 'Undo', input: { opId: (cleared.data as { opId: string }).opId } }));
+    expect(current().resolution).toEqual(marked.resolution);
+    catalog.dispose();
+  });
+
+  it('refuses incompatible input, missing sources, and off items without editing the item', async () => {
+    const { store, dealId, id, catalog, mark, current } = await resolutionFixture();
+    const before = current();
+    for (const input of [
+      { status: 'resolved', note: 'Confirmed', page: 7 },
+      { status: 'resolved', docId: 'missing' },
+      { status: 'resolved', note: '   ' },
+      { status: 'clear', reason: 'An exclusion' },
+    ]) {
+      expect(await mark(input)).toMatchObject({ ok: false, error: { recordId: id } });
+      expect(current()).toEqual(before);
+    }
+    const applied = resultValue(await mark({ status: 'resolved', note: 'Confirmed' }));
+    expectOk(await store.dispatch(SetItemsOff, { dealId, off: [id] }));
+    expect(await mark({ status: 'clear' })).toMatchObject({ ok: false, error: { recordId: id } });
+    if (applied.kind !== 'action') throw new Error('Expected mark operation');
+    const opId = (applied.data as { opId: string }).opId;
+    expect(await catalog.dispatch({ name: 'Undo', input: { opId } })).toMatchObject({ ok: false });
+    expect(current().resolution).toEqual({ status: 'resolved', source: { kind: 'note', text: 'Confirmed' } });
+    catalog.dispose();
+  });
+});
+
+it('refuses wrong-deal and flagged items without changing them', async () => {
+  const { owner, store, dealId, id, catalog, mark, current } = await resolutionFixture();
+  const before = current();
+  const otherDeal = await deal(owner, 'Wingtip');
+  const input = { status: 'resolved', note: 'Confirmed' };
+  try {
+    expect(await mark({ ...input, dealId: otherDeal }))
+      .toMatchObject({ ok: false, error: { kind: 'notFound', recordId: id } });
+    const finding = resultValue(await store.dispatch(CreateFinding, {
+      dealId, title: 'Policy excludes the acquisition', workstream: 'Legal',
+    }));
+    store.services.ai.checklist = async () => ok([{
+      id, text: before.text, result: 'finding', findingId: finding.created!.id, docs: [],
+    }]);
+    expect(await mark(input)).toMatchObject({ ok: false, error: {
+      recordId: id, message: 'This checklist item is flagged',
+    } });
+    expect(current()).toEqual(before);
+  } finally {
+    catalog.dispose();
+  }
+});
+
+it('refuses to mark an item with competing versions', async () => {
+  const { owner, dealId, id, catalog, mark, store } = await resolutionFixture();
+  const peer = pc('PC B', 'sroe');
+  await syncAll(owner, peer);
+  await peer.store.boot();
+  await peer.store.loadDeal(dealId, { gaps: false });
+  try {
+    expectOk(await mark({ status: 'resolved', note: 'Confirmed' }));
+    expectOk(await peer.store.dispatch(SetItemsOff, { dealId, off: [id] }));
+    await syncAll(owner, peer);
+    await store.retryDeal(dealId);
+    const before = store.get().conflicts[id];
+    expect(before.versions).toHaveLength(2);
+    expect(await mark({ status: 'clear' })).toMatchObject({ ok: false, error: { recordId: id } });
+    expect(store.get().conflicts[id]).toEqual(before);
+  } finally {
+    catalog.dispose();
+  }
+});
+
+it('can cite a response from a draft and Undo restores the citation after withdrawal', async () => {
+  const { owner, store, dealId, id, catalog, mark, current } = await resolutionFixture();
+  const questionId = resultValue(await store.dispatch(CreateQuestion, {
+    dealId, text: 'Confirm the coverage', linkedItem: id,
+  })).created!.id;
+  const question = store.get().questions[questionId];
+  resultValue(await owner.repo.transaction({ writes: [{
+    kind: 'question', id: questionId, expectedRev: question.rev, data: {
+      ...question, response: 'The endorsement covers the acquisition.',
+      provenance: { origin: 'ai', sources: [], actor: '', at: question.createdAt },
+    },
+  }] }));
+  await store.retryDeal(dealId);
+  try {
+    expect(store.get().questions[questionId].provenance?.origin).toBe('ai');
+    expectOk(await mark({ status: 'resolved', questionId }));
+    const marked = current().resolution;
+    const clear = resultValue(await mark({ status: 'clear' }));
+    if (clear.kind !== 'action') throw new Error('Expected Clear operation');
+    expectOk(await store.dispatch(SetResponse, { dealId, questionId, response: '' }));
+    expectOk(await catalog.dispatch({ name: 'Undo', input: { opId: (clear.data as { opId: string }).opId } }));
+    expect(current().resolution).toEqual(marked);
+    expect(store.get().questions[questionId].linkedItem).toEqual({ id });
+  } finally {
+    catalog.dispose();
+  }
 });

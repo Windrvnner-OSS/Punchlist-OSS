@@ -1,11 +1,12 @@
 // @vitest-environment node
+import { chained } from '../../src/domain/errors';
 import { describe, expect, it } from 'vitest';
 import { Conflicts, Deleted } from '../../src/app/actions/readRecordVersions';
 import { ResolveConflict } from '../../src/app/commands/conflicts';
 import { DeleteFinding, EditFinding } from '../../src/app/commands/findings';
 import { DeleteQuestion, SetResponse } from '../../src/app/commands/questions';
 import type { Finding, Question } from '../../src/domain/model';
-import { Mem, type PC, carry, okd, settle, syncAll, twoPcs } from './pcs';
+import { Mem, type PC, carry, okd, syncAll, twoPcs } from './pcs';
 
 const FIRST = 'The bond is USD 4m, posted in 2024.';
 const SECOND = 'The bond has not been posted.';
@@ -16,13 +17,13 @@ function words(snapshot: unknown) {
 
 async function publicDeleted(target: PC, dealId: string) {
   const result = await Deleted.run(target.store, Deleted.input.parse({ deal: dealId }));
-  if (!result.ok) throw new Error(result.error.message);
+  if (!result.ok) throw chained(result.error.message, result.error);
   return result.value.items;
 }
 
 async function publicConflict(target: PC, dealId: string, kind: 'finding' | 'question', id: string) {
   const result = await Conflicts.run(target.store, Conflicts.input.parse({ deal: dealId, kind }));
-  if (!result.ok) throw new Error(result.error.message);
+  if (!result.ok) throw chained(result.error.message, result.error);
   return result.value.items.find((row) => row.recordId === id);
 }
 
@@ -58,8 +59,8 @@ describe.each(['question', 'finding'] as const)('Deleted %s visibility', (kind) 
     const fromB = new Mem();
     carry(B.shared, fromB);
     carry(fromB, A.shared);
-    okd(await A.repo.sync());
-    await settle();
+    await A.store.refreshSync();
+    await A.drain();
     await chooseOnA(false);
     const [earlier] = await publicDeleted(A, dealId);
     expect(earlier).toMatchObject({ kind, id: expect.stringContaining(`${id}~`) });

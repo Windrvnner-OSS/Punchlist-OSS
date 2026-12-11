@@ -1,6 +1,7 @@
 // @vitest-environment node
+import { processDeadlines } from '../setup/processDeadlines';
 import path from 'node:path';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { MemoryLocal } from '../adapters/local';
 import { CATALOG } from '../fixtures/catalogEntries';
 import { Undo } from '../../src/app/commands/undo';
@@ -187,3 +188,6 @@ it(task, async () => {
     await runtime.close();
   }
 }, processTimeout);
+
+vi.setConfig(processDeadlines('testTimeout'));
+export const keepDefaultDeadlines = true;

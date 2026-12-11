@@ -1,11 +1,12 @@
 // @vitest-environment node
 // The proof (#1739), the data room side: deals, folders, documents, draft families and search, by commands alone.
+import { processDeadlines } from '../setup/processDeadlines';
 import { mkdirSync, mkdtempSync, renameSync, rmSync } from 'node:fs';
 import path from 'node:path';
-import { afterAll, beforeAll, expect, test } from 'vitest';
 import {
   FIRST_REVISION, FIRST_REVISION_BYTES, READ_REVISIONS, SECOND_REVISION, SECOND_REVISION_BYTES,
 } from '../cli/proof/documentScenario';
+import { afterAll, beforeAll, expect, test, vi } from 'vitest';
 import { buildProofProgram, profile, stopHostsUnder, until } from '../cli/proof/program';
 import { approved, done, startTeam, writeDataRoom, type Pc } from '../cli/proof/team';
 import { pdf, put } from '../e2e/kit';
@@ -18,12 +19,12 @@ beforeAll(async () => {
   program = await buildProofProgram();
   mkdirSync('out', { recursive: true });
   root = mkdtempSync(path.resolve('out/cli-proof-room-'));
-}, processTimeout * 3);
+}, processTimeout);
 afterAll(async () => {
   await stopHostsUnder(root);
   rmSync(program.dir, { recursive: true, force: true });
   rmSync(root, { recursive: true, force: true });
-});
+}, processTimeout);
 
 const docsOf = async () => done(await pc.json('docs', '--deal', '1')).items as { doc: string; docId: string }[];
 test('draft versions are grouped into a family, linked, unlinked and the current one chosen', async () => {
@@ -54,7 +55,7 @@ test('draft versions are grouped into a family, linked, unlinked and the current
   done(await pc.json('link', 'docs', '--docs', JSON.stringify([v1.docId, side.docId]), '--deal', '1'));
   const linked = done(await pc.json('families', '--document', side.docId, '--deal', '1')).families[0];
   expect(linked.drafts.map((draft: { docId: string }) => draft.docId).sort()).toEqual([v1.docId, side.docId].sort());
-}, processTimeout * 3);
+}, processTimeout);
 
 test('a file is attached, folders are added, removed, restored and located, and the deal is scanned', async () => {
   const outside = path.join(root, 'outside');
@@ -93,4 +94,7 @@ test('a file is attached, folders are added, removed, restored and located, and 
   expect(located.candidates).toEqual([expect.objectContaining({ folder: second, local: moved })]);
 
   done(await pc.json('scan', 'docs', '--deal', '1'));
-}, processTimeout * 4);
+}, processTimeout);
+
+vi.setConfig(processDeadlines('testTimeout', 'hookTimeout'));
+export const keepDefaultDeadlines = true;

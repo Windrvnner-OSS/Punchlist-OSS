@@ -1,6 +1,8 @@
+import { processDeadlines } from '../setup/processDeadlines';
 // The "Couldn’t save" notice's Retry plans the action again from the records as they are now. A change from another PC that
 // arrived since is not written over: the Retry is refused, as the interrupted-actions bar's is, and the action stays
 // in the journal for the person. Stand-in folders and the other-PC stand-in, on a deal of 2,000 questions.
+import { expectOk } from '../expectOk';
 import { describe, it, expect, vi } from 'vitest';
 import { runIntent } from './runNoticeAction';
 import { Store } from '../../src/app/store';
@@ -14,6 +16,8 @@ import { SetQuestionStatus } from '../../src/app/commands/questions';
 import { ImportQuestions } from '../../src/app/commands/importQuestions';
 import { dealQuestions } from '../../src/app/state';
 import { prepareImport, suggestMapping } from '../../src/domain/importExport';
+
+vi.setConfig(processDeadlines('testTimeout'));
 
 let t = 0; const clock = { now: () => new Date(Date.UTC(2026, 10, 17, 11, 0, 0, t++)).toISOString() };
 let seq = 0; const ids = { next: (p: string) => `${p}_01HZZZZZZZZZZZZZZZZ${String(seq++).padStart(7, '0')}` };
@@ -38,7 +42,7 @@ async function deal(store: Store) {
   const csv = ['No.,Question,Response', ...Array.from({ length: 2000 }, (_, k) => `${k + 1},"Question ${k + 1}: please confirm item ${k + 1}.",`)].join('\n');
   const tbl = readCsv(new TextEncoder().encode(csv)); if (!tbl.ok) throw new Error('csv');
   const { rows } = prepareImport(tbl.value.rows, suggestMapping(tbl.value.columns));
-  expect((await store.dispatch(ImportQuestions, { dealId: id, rows }, { quiet: true })).ok).toBe(true);
+  expectOk(await store.dispatch(ImportQuestions, { dealId: id, rows }, { quiet: true }));
   return id;
 }
 const away = (kv: Disk) => refuse(kv.shared, () => true, () => Object.assign(new Error('ENOENT: no such file or directory'), { code: 'ENOENT' }));

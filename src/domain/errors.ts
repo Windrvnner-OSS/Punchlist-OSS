@@ -5,15 +5,22 @@
  */
 /** the fields of a thrown value that callers key on, kept on an error that wraps it */
 export const copiedFields = (error: unknown) => {
-  const { code, status, model, stopCut } = (error ?? {}) as {
-    code?: string; status?: number; model?: string; stopCut?: true;
+  const { code, status, model, provider, signedOut, stopCut } = (error ?? {}) as {
+    code?: string;
+    status?: number;
+    model?: string;
+    provider?: string;
+    signedOut?: true;
+    stopCut?: true;
   };
   return {
     ...quotaKind(error),
     ...(code !== undefined ? { code } : {}),
+    ...(signedOut === true ? { signedOut } : {}),
     ...(stopCut !== undefined ? { stopCut } : {}),
     ...(status !== undefined ? { status } : {}),
     ...(model !== undefined ? { model } : {}),
+    ...(provider !== undefined ? { provider } : {}),
   };
 };
 
@@ -24,11 +31,19 @@ export const quotaKind = (from: unknown) =>
 export const keepKind = <T extends object>(from: unknown, to: T) => Object.assign(to, quotaKind(from));
 
 /** an error with the fields callers key on, which are copied from the error it wraps */
-export type ChainedError = Error & { code?: string; status?: number; model?: string; stopCut?: true; reason?: 'quota' };
+type ChainedError = Error & {
+  code?: string;
+  status?: number;
+  model?: string;
+  signedOut?: true;
+  provider?: string;
+  stopCut?: true;
+  reason?: 'quota';
+};
 
 /**
  * An error that says what was being done and keeps the caught error as its cause. `what` never repeats the cause's
- * words: the chain prints them (`errorChainText`).
+ * words: the chain prints them (`errorText`).
  */
 export const chained = (what: string, cause: unknown): ChainedError =>
   Object.assign(new Error(what, { cause }), copiedFields(cause));
@@ -61,15 +76,50 @@ export function isKind(error: unknown, ...kinds: ErrorKind[]): boolean {
   return kinds.some((kind) => (typeof kind === 'string' ? code === kind : error instanceof kind));
 }
 
+const xmlEntities: Readonly<Record<string, string>> = {
+  '&': '&amp;',
+  '<': '&lt;',
+  '>': '&gt;',
+  '"': '&quot;',
+  "'": '&apos;',
+};
+
+function embeddedBase64(bytes: Buffer, offset: number): string {
+  const aligned = offset === 0 ? bytes : Buffer.concat([Buffer.alloc(offset), bytes]);
+  // Keep only six-bit characters made entirely from secret bits (floor: the last one differs once more bytes follow).
+  const first = Math.ceil(offset * 8 / 6);
+  const end = Math.floor(aligned.length * 8 / 6);
+  return aligned.toString('base64').slice(first, end);
+}
+
+// #2140: Like the GitHub Actions runner, look for fixed encoded forms at each Base64 byte alignment.
+function secretForms(secret: string): string[] {
+  const bytes = Buffer.from(secret);
+  const encodedForms = [
+    secret.replace(/[&<>"']/g, (character) => xmlEntities[character]),
+    bytes.toString('base64'),
+    ...[0, 1, 2].map((offset) => embeddedBase64(bytes, offset)),
+  ];
+  return [
+    secret,
+    encodeURIComponent(secret),
+    new URLSearchParams({ secret }).toString().slice('secret='.length),
+    JSON.stringify(secret).slice(1, -1),
+    // #2140: a form under 4 characters would mask ordinary words, so it is not looked for.
+    ...encodedForms.filter((form) => form.length >= 4),
+  ];
+}
+
+/** The spellings a request or reply can carry, including form and JSON encoding. */
+export function secretSpellings(secrets: string[]): string[] {
+  return secrets.filter(Boolean).flatMap(secretForms);
+}
+
 /** What a service said, with the credential removed in case the service echoed the request back. */
-export function withoutSecrets(text: string, secrets: string[]): string {
-  // every stretch of the text that any secret covers is masked once, and stretches that run into each other are joined
+export function withoutSecrets(text: string, secrets: string[], mask = '***'): string {
+  // Mask each covered stretch once, joining adjacent stretches. An empty secret covers nothing.
   const covered: [number, number][] = [];
-  // an empty secret covers nothing, and would otherwise match at every position. A secret also hides in the forms a
-  // request or a reply carries it in: percent-encoded (a form body) and escaped (JSON).
-  const shapes = secrets.filter(Boolean).flatMap((secret) => [
-    secret, encodeURIComponent(secret), JSON.stringify(secret).slice(1, -1),
-  ]);
+  const shapes = secretSpellings(secrets);
   for (const secret of new Set(shapes)) {
     for (let at = text.indexOf(secret); at >= 0; at = text.indexOf(secret, at + 1)) {
       covered.push([at, at + secret.length]);
@@ -81,7 +131,7 @@ export function withoutSecrets(text: string, secrets: string[]): string {
   for (const [start, end] of covered) {
     if (start > from) shown += text.slice(from, start);
     if (end > from) {
-      if (start >= from) shown += '***';
+      if (start > from || from === 0) shown += mask;
       from = end;
     }
   }

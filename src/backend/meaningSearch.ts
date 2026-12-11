@@ -2,7 +2,8 @@ import type { MeaningIndexStatus, MeaningModel } from '../domain/meaningSearch';
 import type { Result } from '../domain/result';
 import { meaningModelSpec } from './meaningModels';
 import { retrier, type RetryOptions } from './retry';
-import { whenSettled } from '../domain/errors';
+import { isKind, whenSettled } from '../domain/errors';
+import { noted } from '../ports/errorNotes';
 
 export interface MeaningCoverage {
   docIds: readonly string[];
@@ -12,8 +13,11 @@ export interface MeaningCoverage {
 
 export interface MeaningRanking {
   result: Result<Map<string, number>>;
-  status: MeaningIndexStatus;
+  /** Absent when the failure measured nothing. */
+  status?: MeaningIndexStatus;
   missingModel?: boolean;
+  /** The requested replacement is missing, but the previous model can still rank its indexed records. */
+  missingReplacement?: string;
 }
 
 export interface MeaningEncoder {
@@ -59,7 +63,7 @@ export function meaningSession(encoder: MeaningEncoder, retry?: RetryOptions) {
   }
 
   function rememberMissing(model: MeaningModel, error: unknown): void {
-    if ((error as NodeJS.ErrnoException | null)?.code === 'missingModel') missing.set(model, error);
+    if (isKind(error, 'missingModel')) missing.set(model, error);
   }
 
   return {
@@ -71,10 +75,13 @@ export function meaningSession(encoder: MeaningEncoder, retry?: RetryOptions) {
         return true;
       } catch (error) {
         rememberMissing(model, error);
+        if (!missing.has(model)) throw error;
+        noted(error, 'checking the meaning model before publishing the index');
         return false;
       }
     },
     missing: (model: MeaningModel) => missing.has(model),
+    missingError: (model: MeaningModel) => missing.get(model),
     async encode(
       model: MeaningModel,
       kind: 'query' | 'passage',

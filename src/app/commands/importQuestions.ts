@@ -1,34 +1,32 @@
-/**
- * Import a prepared table into a deal's Q&A log as one transaction: every row
- * lands or none does. The import matches each row like an XLOOKUP (`importMatches`): the same number, text and
- * sender, then the text and sender alone; it brings back a deleted question a row matches, and takes only the
- * non-empty incoming fields; a row that matches nothing, unless the person accepted a suggestion for it, is a new
- * question.
- * Status comes only from a mapped Status column. Undo restores each touched question to exactly what it
- * was before the batch — once, however many rows named it — and removes the
- * ones the batch created.
- */
+/** Apply a prepared Q&A log and its Undo in one transaction. See #1770 and #1931. */
+import { plainCited } from '../../domain/citedValue';
 import { isNameField, namesMatch, partyIdPart } from '../../domain/names';
 import { z } from 'zod';
 import { define, type Upsert, type AuditDraft, type Plan, type PlanCtx } from '../command';
 import {
-  Question, Finding, Tombstone, DealId, QuestionId, QuestionStatus, ImportedColumn, isRealDate,
+  Question, Finding, Tombstone, DealId, QuestionId, QuestionStatus, ImportedColumn, type Operation,
 } from '../../domain/model';
-import { setResponse, setQuestionStatus, checkQuestion } from '../../domain/transitions';
+import { isRealDate } from '../../domain/dates';
+import {
+  setResponse, typedResponseEdit, workbookResponseAudit, setQuestionStatus, checkQuestion,
+} from '../../domain/transitions';
 import { numbering } from './questions';
-import { lineOf, matchQuestions, withAccepted, AcceptedMatch } from '../../domain/qaMatch';
-import { sameText, sameWords, STATUS_LABEL, unreadImportCell, type ImportRow } from '../../domain/importExport';
+import { lineOf, matchQuestions, suggestMatches, withAccepted, AcceptedMatch } from '../../domain/qaMatch';
+import {
+  sameText, STATUS_LABEL, unreadImportCell, type ImportRow,
+} from '../../domain/importExport';
 import { ok, fail, notFound, rejected, type Result } from '../../domain/result';
 import { conflictFor } from '../recordBuckets';
 import { dealQuestions, nextQuestionNumber } from '../state';
 import { key } from '../../domain/checklist';
-import { namesSomeone, sameQuestionExceptRepeatedCells, withImportedCells } from '../../domain/importedCells';
+import { noteImportEdit } from './noteImportEdit';
+import { namesSomeone, withImportedCells } from '../../domain/importedCells';
 import { snapshotTitle } from '../../domain/tombstoneTitle';
+import { sha256 } from '../../domain/sha256';
 import { derivedId } from '../../domain/derivedId';
 import { displacedResponses, type ShownNote } from './keptVersions';
-import { changedSince, undoRefusal } from './undo';
+import { changedSince, undoChangeMessage } from './undo';
 import { commandLabel } from '../commandLabels';
-import type { Operation } from '../../domain/model';
 import type { State } from '../state';
 
 const Ymd = z.string().refine((v) => v === '' || isRealDate(v));
@@ -60,19 +58,12 @@ function deletedQuestions(state: State, dealId: string) {
   return { buried, gone };
 }
 
-/**
- * Which question each row is, by row index. Look up each row among the live questions, then the deleted ones,
- * and add the suggestions the person accepted.
- */
-// #1770: The XLOOKUP of the merge (docs/decisions.md): a row's number is preferred, and rows the number does not settle
-// match in file order.
-function importMatches(
-  state: State, dealId: string, rows: ImportRow[], accepted: AcceptedMatch[],
-): Map<number, string> {
-  const deleted = [...deletedQuestions(state, dealId).gone.values()].sort((first, second) => first.n - second.n);
-  const pools = [dealQuestions(state, dealId), deleted];
-  const known = new Set(pools.flat().map((q) => q.id));
-  return withAccepted(matchQuestions(rows, pools), rows, accepted, known);
+// #1770: Match live questions before deleted ones, then check any choices against the offered pairs.
+function importMatches(input: ImportInput, live: Question[], gone: Map<string, Question>, digest: string) {
+  const deleted = [...gone.values()].sort((first, second) => first.n - second.n);
+  const matched = matchQuestions(input.rows, [live, deleted]);
+  return input.accepted.length
+    ? withAccepted(matched, suggestMatches(input.rows, live, matched, digest), input.accepted) : ok(matched);
 }
 
 /** What an import of no rows, or an issues list of no points, is refused with. */
@@ -85,6 +76,7 @@ export const ImportQuestionsInput = z.object({
   skippedRows: z.array(z.object({
     line: z.number().int().positive().describe('The skipped row’s line in the file'),
     cells: z.array(ImportedColumn).describe('All non-blank cells in file column order'),
+    reason: z.string().describe('Why the row was skipped'),
   })).optional()
     .describe('Rows with no question text and their original cells, in file order; left out, none are kept'),
   /** the person checked "Mark questions that have a response as Answered" */
@@ -101,42 +93,20 @@ const importedMessage = (created: number, updated: number, restored: number) => 
 export type ImportInput = z.infer<typeof ImportQuestionsInput>;
 
 // #1739: Rows that would edit a conflicted question or linked finding wait without blocking the rest.
-function markWaitingRow(
-  state: State, existing: Question, row: ImportRow, index: number,
-  rowIds: Map<number, string>, waiting: Set<number>,
-): boolean {
-  const finding = existing.linkedFinding;
-  if (!conflictFor(state, existing.id)
-    && !(finding && row.response.trim() !== '' && conflictFor(state, finding))) return false;
-  rowIds.set(index, existing.id);
-  waiting.add(index);
-  return true;
+function waitingReason(state: State, question: Question, row: ImportRow) {
+  if (conflictFor(state, question.id)) return 'Unresolved question conflict';
+  if (question.linkedFinding && row.response.trim() && conflictFor(state, question.linkedFinding)) {
+    return 'Unresolved linked finding conflict';
+  }
 }
 
 export interface ImportPlan extends Plan {
-  /** Preview metadata lives only on the in-memory plan (#1771). */
-  rowIds: Map<number, string>;
+  /** Row details live on the in-memory plan, not in the operation journal (#1771). */
+  rowSteps: { before?: Question; after: Question; restored?: boolean; reason?: string }[];
   matches: Map<number, string>;
-  /** The rows whose question is waiting on a conflict, by row index (#1739) */
-  waiting: Set<number>;
+  rowDigest: string;
+  /** Status cells the import cannot apply (#1931). */
   unreadStatus: string[];
-}
-
-/**
- * What a settled import keeps of its input: the rows live on the questions, so only the rows skipped for having no
- * question text stay on the operation (#1779).
- */
-function settledImportInput(dealId: DealId, input: z.infer<typeof ImportQuestionsInput>) {
-  return { dealId, ...(input.skippedRows === undefined ? {} : { skippedRows: input.skippedRows }) };
-}
-
-function noteImportEdit(existing: Question, proposed: Question, noted: Set<string>, audit: AuditDraft[]): boolean {
-  if (sameQuestionExceptRepeatedCells(existing, proposed)) return false;
-  if (!noted.has(proposed.id)) {
-    noted.add(proposed.id);
-    audit.push({ kind: 'edited', recordId: proposed.id, dealId: proposed.dealId, text: 'Updated by import' });
-  }
-  return true;
 }
 
 // #1931: An Answered cell without a response is unread, not a reason to reject the other cells.
@@ -144,7 +114,7 @@ function importStatus(
   question: Question, row: ImportRow, line: number, answerResponded: boolean,
   unread: string[], ctx: Pick<PlanCtx, 'at' | 'actor'>,
 ): Result<Question> {
-  if (row.status === 'answered' && !question.response.trim()) {
+  if (row.status === 'answered' && !plainCited(question.response).trim()) {
     unread.push(unreadImportCell(line, 'status', row.cells?.status ?? STATUS_LABEL.answered));
     return ok(question);
   }
@@ -153,6 +123,19 @@ function importStatus(
   if (!status || status === question.status) return ok(question);
   const changed = setQuestionStatus(question, status, ctx);
   return changed.ok ? ok(changed.value.record) : changed;
+}
+
+// #1770: Blank cells leave the log alone. Compare parties and workstreams under #262.
+function mergeImportedFields(existing: Question, row: ImportRow): Question {
+  const question = { ...existing };
+  const fields = ['text', 'askedBy', 'received', 'workstream', 'priority', 'respondedBy', 'responded'] as const;
+  for (const field of fields) {
+    const value = row[field];
+    const given = field === 'askedBy' ? namesSomeone(value) : value.trim() !== '';
+    const same = isNameField(field) ? namesMatch : sameText;
+    if (given && !same(value, question[field])) Object.assign(question, { [field]: value });
+  }
+  return withImportedCells(question, row);
 }
 
 export const ImportQuestions = define({
@@ -179,12 +162,12 @@ export const ImportQuestions = define({
     let maxN = nextQuestionNumber(state, d.id) - 1;                    // deleted questions keep their numbers
     // a deleted question a row matches is brought back rather than copied
     const { buried, gone } = deletedQuestions(state, d.id);
-    const matchOf = importMatches(state, d.id, input.rows, input.accepted);
-    // A new question's id is made from the deal, the file's own number, the party (lowercase, accents removed) and
-    // the wording, so the same list imported on two PCs before they meet makes the same records, and the change files
-    // hold one of each. The id is fixed at creation: an edit or renumbering later never changes it. The k-th row of
-    // the file with the same four makes its own question (k is part of the id), and an id the deal already holds,
-    // live, deleted or in two versions, passes to the next k, so a new row cannot write over another record.
+    const rowDigest = sha256(JSON.stringify([d.id, input.rows.map((row) => ImportRowSchema.parse(row))]));
+    const matches = importMatches(input, [...originals.values()], gone, rowDigest);
+    if (!matches.ok) return matches;
+    const matchOf = matches.value;
+    // Derive new ids from the deal and row identity so two PCs importing the same list create the same records.
+    // Separate repeated rows by occurrence and advance past ids already held by the deal.
     const held = (qid: string) => !!(state.questions[qid] || state.tombstones[qid] || state.conflicts[qid] || work.has(qid));
     const nth = new Map<string, number>();
     const importedId = (row: ImportRow) => {
@@ -197,33 +180,28 @@ export const ImportQuestions = define({
     const restored: Tombstone[] = [];
     const linkedOf = (q: Question) => { if (!q.linkedFinding) return undefined; const f = findings.get(q.linkedFinding) ?? state.findings[q.linkedFinding]; if (f && !findingOriginals.has(f.id)) findingOriginals.set(f.id, state.findings[f.id]); return f; };
 
-    const rowIds = new Map<number, string>();
-    const waiting = new Set<number>();
+    const rowSteps: ImportPlan['rowSteps'] = [];
     const unreadStatus: string[] = [];
     for (const [idx, row] of input.rows.entries()) {
       const line = lineOf(row, idx);
       const id = matchOf.get(idx);
       let existing = id ? work.get(id) : undefined;
-      if (existing && markWaitingRow(state, existing, row, idx, rowIds, waiting)) continue;
-      if (id && !existing) {                                            // a deleted question, back under its own number unless another now holds it
-        const was = gone.get(id)!;
-        const n = numbers.has(was.n) ? ++maxN : was.n;
-        existing = { ...was, n }; numbers.set(n, id); restored.push(buried.find((t) => t.id === id)!);
+      const reason = existing && waitingReason(state, existing, row);
+      if (existing && reason) {
+        rowSteps.push({ after: existing, reason });
+        continue;
+      }
+      const buriedQuestion = id && !existing ? gone.get(id)! : undefined;
+      if (id && buriedQuestion) {
+        const n = numbers.has(buriedQuestion.n) ? ++maxN : buriedQuestion.n;
+        existing = { ...buriedQuestion, n };
+        numbers.set(n, id);
+        restored.push(buried.find((t) => t.id === id)!);
         audit.push({ kind: 'restored', recordId: id, dealId: d.id, text: 'Brought back by import' });
       }
       let q: Question;
       if (existing) {
-        q = { ...existing };
-        // a cell of only spaces is as good as empty here: it never overwrites what the log holds. Any other value is
-        // compared as the file holds it, with party names and workstreams compared under #262.
-        // A Submitted by that names no one (only a period, say) matched as naming no one, so it leaves the party as it is.
-        const given = (k: string, v: string) => (k === 'askedBy' ? namesSomeone(v) : v.trim() !== '');
-        const fields = ['text', 'askedBy', 'received', 'workstream', 'priority', 'respondedBy', 'responded'] as const;
-        for (const k of fields) {
-          const same = isNameField(k) ? namesMatch : sameText;
-          if (given(k, row[k]) && !same(row[k], q[k])) Object.assign(q, { [k]: row[k] });
-        }
-        q = withImportedCells(q, row);
+        q = mergeImportedFields(existing, row);
       } else {
         // #1770: The file number is a matching key, never the main-log number for a new question.
         const n = ++maxN;
@@ -247,35 +225,43 @@ export const ImportQuestions = define({
         q = withImportedCells(q, row);
         numbers.set(n, id); created.push(id); audit.push({ kind: 'created', recordId: id, dealId: d.id, text: 'Imported' });
       }
-      if (row.response.trim() && !sameText(row.response, q.response)) {         // only spaces is no response, as when typed in the app
+      const beforeResponse = plainCited(q.response);
+      const responseChanged = row.response.trim() && !sameText(row.response, beforeResponse);
+      if (responseChanged) {
         const linked = linkedOf(q);
-        // the response was written by whoever the file says responded, not by the person running the import (who is in the history entry); a row that names nobody claims no author.
-        // The same words with other spaces or line breaks are still the words the response came with: its origin and
-        // sources stay, and the file's text is what is stored (#1215).
-        // a responder spelled like the stored one only by capitals or accents is the stored spelling (#262)
+        // Attribute the response to the worksheet's responder, not the importer (#1215, #262).
         const responder = row.respondedBy.trim() ? q.respondedBy : row.respondedBy;
-        const prov = q.provenance && sameWords(row.response, q.response)
-          ? q.provenance
-          : { origin: 'human' as const, sources: [], actor: responder, at: ctx.at };
-        const r = setResponse(q, row.response, prov, linked, c);
+        const edit = typedResponseEdit(q, row.response, { ...c, actor: responder });
+        const r = setResponse(q, edit.response, edit.provenance, linked, c);
         if (!r.ok) return r;
+        audit.push(...workbookResponseAudit(q, r.value.question.record));
         q = { ...r.value.question.record, text: q.text };
-        if (r.value.finding) { findings.set(r.value.finding.record.id, r.value.finding.record); audit.push(...r.value.finding.audit.map((a) => ({ ...a, kind: a.kind as any, recordId: r.value.finding!.record.id, dealId: d.id, ref: { questionId: q.id } }))); }
+        const change = r.value.finding;
+        if (change) {
+          findings.set(change.record.id, change.record);
+          audit.push(...change.audit.map((entry) => ({
+            ...entry, kind: entry.kind as AuditDraft['kind'],
+            recordId: change.record.id, dealId: d.id, ref: { questionId: q.id },
+          })));
+        }
       }
       const status = importStatus(q, row, line, input.answerResponded, unreadStatus, c);
+      // biome-ignore lint/plugin: render-error allowance, area PR 14
       if (!status.ok) return fail(rejected(`Row ${line}: ${status.error.message}`));
       q = status.value;
       const checked = checkQuestion(q);
+      // biome-ignore lint/plugin: render-error allowance, area PR 14
       if (!checked.ok) return fail(rejected(`Row ${line}: ${checked.error.message}`));
-      rowIds.set(idx, q.id);
-      if (existing && !gone.has(q.id) && !noteImportEdit(existing, q, editedNoted, audit)) continue;
+      const after = existing && !gone.has(q.id) && !noteImportEdit(existing, q, editedNoted, audit) ? existing : q;
+      rowSteps.push({ before: buriedQuestion ?? existing, after, restored: !!buriedQuestion });
+      if (after !== q) continue;
       q.updatedAt = ctx.at;
       work.set(q.id, q);
     }
 
     return ok(finishImport(state, input, ctx, {
       originals, work, findings, findingOriginals, created, restored, audit,
-      preview: { rowIds, matches: matchOf, waiting, unreadStatus },
+      preview: { matches: matchOf, rowDigest, unreadStatus, rowSteps },
     }));
   },
 });
@@ -288,7 +274,7 @@ type ImportWrites = {
   created: string[];
   restored: Tombstone[];
   audit: AuditDraft[];
-  preview: Pick<ImportPlan, 'rowIds' | 'matches' | 'waiting' | 'unreadStatus'>;
+  preview: Pick<ImportPlan, 'matches' | 'rowDigest' | 'unreadStatus' | 'rowSteps'>;
 };
 
 // #1931: The question changes, retained responses and Undo are committed together.
@@ -332,7 +318,8 @@ function finishImport(state: State, input: ImportInput, ctx: PlanCtx, writes: Im
       command: 'RevertImport',
       input: { dealId, created, restore, findings: wroteFindings, buried: restored, entries },
     },
-    settledInput: settledImportInput(dealId, input),
+    // #1779: Only skipped rows stay on the operation. Imported rows live on the questions.
+    settledInput: { dealId, ...(input.skippedRows === undefined ? {} : { skippedRows: input.skippedRows }) },
     message: importedMessage(created.length, restore.length, back.length),
   };
 }
@@ -376,7 +363,14 @@ export const RevertImport = define({
       }
     }
     for (const t of input.buried) { const q = state.questions[t.id]; if (!q) continue; removes.push({ kind: 'question' as const, id: t.id, rev: q.rev }); upserts.push({ kind: 'tombstone', record: t, expectedRev: null }); reburied.push(t.id); }
-    for (const snap of input.restore) { const q = state.questions[snap.id]; if (!q) return fail(rejected(`Q${snap.n} was deleted since the import`)); upserts.push({ kind: 'question', record: { ...snap, rev: q.rev, updatedAt: ctx.at }, expectedRev: q.rev }); }
+    for (const snap of input.restore) {
+      const q = state.questions[snap.id];
+      if (!q) {
+        const message = `Q${snap.n} was deleted since the import`;
+        return fail(rejected(message, snap.id));
+      }
+      upserts.push({ kind: 'question', record: { ...snap, rev: q.rev, updatedAt: ctx.at }, expectedRev: q.rev });
+    }
     for (const snap of input.findings) { const f = state.findings[snap.id]; if (f) upserts.push({ kind: 'finding', record: { ...snap, rev: f.rev, updatedAt: ctx.at }, expectedRev: f.rev }); }
     const entries = input.entries.map((id) => ({ kind: 'tombstone' as const, id }));
     const remove = [...removes.map(({ id }) => ({ kind: 'question' as const, id })), ...entries];
@@ -432,7 +426,8 @@ export function undoLastImportPlan(state: State, dealId: string, includeUnchange
   const moved = changedSince(state, op.results!);
   if (moved === null) return fail(rejected('This import cannot be undone on this version of Punchlist'));
   const inv = parsed.data;
-  const changed = new Set(moved.map((k) => k.slice(k.indexOf('/') + 1)));   // a question and its tombstone share an id
+  const movedIds = moved.map((key) => key.slice(key.indexOf('/') + 1));
+  const changed = new Set(movedIds);   // a question and its tombstone share an id
   // a question whose response marked a finding that has changed since stays as it is too, so the two still agree
   const linkOf = (id: string, snap?: Question) => state.questions[id]?.linkedFinding ?? snap?.linkedFinding;
   const gone = new Map(inv.buried.map((t) => [t.id, t.snapshot as Question | undefined]));
@@ -451,7 +446,7 @@ export function undoLastImportPlan(state: State, dealId: string, includeUnchange
   // named: what is still there to see, and a question the import updated that has been deleted since (it is in Deleted as the import left it)
   const named = [...left].filter((id) => state.questions[id] || inv.restore.some((q) => q.id === id)).map((id) => state.questions[id]?.n ?? inv.restore.find((q) => q.id === id)!.n).sort((a, b) => a - b);
   if (!includeUnchanged && !keep.created.length && !keep.restore.length && !keep.buried.length) {
-    return fail(undoRefusal(op.command, 'all of the import changed since', op.input));
+    return fail(undoChangeMessage(state, op, movedIds));
   }
   // what goes to Deleted: the questions it added, and the deleted ones it brought back, that are still there
   const removed = keep.created.filter((id) => state.questions[id]).length + keep.buried.filter((t) => state.questions[t.id]).length;

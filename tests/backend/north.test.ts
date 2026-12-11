@@ -1,7 +1,9 @@
+import { processDeadlines } from '../setup/processDeadlines';
 // @vitest-environment node
 // The North connector against the stand-in North server (tests/backend/northStandIn.ts), which follows North's
 // published API reference. Real North is never reached from here.
-import { describe, it, expect, afterEach } from 'vitest';
+import { withEvidenceDocs } from './evidenceDocsKit';
+import { describe, it, expect, afterEach, vi } from 'vitest';
 import { northService, latinName } from '../../src/backend/north';
 import { tokenHolder } from '../../src/backend/signInToken';
 import { StoreKeeper } from '../../src/backend/storeKeeper';
@@ -12,6 +14,8 @@ import { Mem } from './reviewKit';
 import type { Converter } from '../../src/backend/convert';
 import { modelService } from '../../src/backend/model';
 import { commentWorkbook } from './fixtures/commentWorkbook';
+
+vi.setConfig(processDeadlines('testTimeout'));
 
 const TIERS = { fast: 'model-fast', standard: 'model-standard', thorough: 'model-thorough' };
 const text = (s: string) => new TextEncoder().encode(s);
@@ -139,7 +143,12 @@ describe('asking', () => {
     const said = (b: ChatBody) => String([...(b.messages ?? [])].reverse().find((m) => m.role === 'user')?.content ?? '');
     const read = (files: { bytes: Uint8Array }[]) => files.map((f) => new TextDecoder().decode(f.bytes)).join(' ');
     let got = '';                                                                                    // what the model read: the conversation keeps its files, so it is read on the turn they come with
-    const reply = (b: ChatBody, files: { bytes: Uint8Array }[]) => { got ||= read(files); return said(b).includes('You searched documents for “ratio”') ? { text: `Read: ${got || 'nothing'}`, sources: [] } : { tool: 'search', what: 'documents', query: 'ratio' }; };
+    const readTurn = (b: ChatBody) => said(b).includes('You searched documents for “ratio”');
+    const answer = () => ({ text: [[{ sentence: `Read: ${got || 'nothing'}`, absent: true }]], sources: [] });
+    const reply = (b: ChatBody, files: { bytes: Uint8Array }[]) => {
+      got ||= read(files);
+      return readTurn(b) ? answer() : { tool: 'search', what: 'documents', query: 'ratio' };
+    };
     const north = await northStandIn({ toolResultStatus, fileTool: 'file_reader', answer: (b, files) => {
       if (!(b.messages ?? []).some((m) => m.role === 'system' && String(m.content).includes('You work in turns')) && !b.conversation) return '{"text": "", "sources": []}';   // the search helper
       const r = reply(b, files); if (!b.tools) return JSON.stringify(r);
@@ -149,11 +158,11 @@ describe('asking', () => {
     const clock = () => '2026-11-15T09:00:00.000Z'; const DOC = { docId: 'doc_1', hash: 'h', name: 'Credit Agreement.pdf', folder: 'vdr', rel: 'Credit Agreement.pdf', size: 1, pages: 3 };
     const ai = nodeAi({
       service: svc,
-      docs: {
+      docs: withEvidenceDocs({
         attachedRoom: () => 'Attachments',
         records: () => [DOC],
         wanted: async () => [{ docId: 'doc_1', name: DOC.name, read: () => text('The lock-up ratio is 1.25x.') }],
-      },
+      }),
       keeper: new StoreKeeper(svc, new Mem(), { recheckMs: 0, clock }),
       repo: memRepo(clock),
       clock,
@@ -164,7 +173,7 @@ describe('asking', () => {
   }
   it.each(['inline', 'hybrid', 'native'] as const)('reads the attachment in %s tool mode', async (mode) => {
     const { north, r, turns } = await agentOnNorth(mode, ['file_reader']);
-    expect(r).toMatchObject({ ok: true, value: { text: 'Read: The lock-up ratio is 1.25x.' } });
+    expect(r).toMatchObject({ ok: true, value: { text: 'Read: The lock-up ratio is 1.25x. [^absent]' } });
     for (const turn of turns) {
       if (mode === 'inline') expect(turn.tools).toBeUndefined();
       else expect(turn.tools).toContainEqual({ type: 'north_tool', north_tool: { name: 'file_reader' } });
@@ -191,7 +200,7 @@ describe('asking', () => {
     },
   );
   it('without North\'s file tool named, a call with tools does not read the attached file: what the setting is for', async () => {
-    const { r } = await agentOnNorth('hybrid', []); expect(r.ok && r.value.text).toBe('Read: nothing');
+    const { r } = await agentOnNorth('hybrid', []); expect(r.ok && r.value.text).toBe('Read: nothing [^absent]');
   });
   it('a request that stalls past the timeout counts as unreachable, so a check carries on later', async () => {
     const stalled = (async (_u: unknown, i?: RequestInit) => new Promise<Response>((_, no) => i?.signal?.addEventListener('abort', () => no(i.signal!.reason)))) as typeof fetch;
@@ -239,10 +248,10 @@ describe('failures', () => {
     north.faults.push({ path: '/v1/users/me', drop: true }, { path: '/v1/users/me', drop: true });
     expect((await svc.whoami()).name).toBeTruthy();
     expect(waits).toHaveLength(2);
-    expect(waits[0]).toBeGreaterThanOrEqual(750);
-    expect(waits[0]).toBeLessThanOrEqual(1000);
-    expect(waits[1]).toBeGreaterThanOrEqual(1500);
-    expect(waits[1]).toBeLessThanOrEqual(2000);
+    expect(waits[0]).toBeGreaterThanOrEqual(1500);
+    expect(waits[0]).toBeLessThanOrEqual(2000);
+    expect(waits[1]).toBeGreaterThanOrEqual(3000);
+    expect(waits[1]).toBeLessThanOrEqual(4000);
     let n = 0; const refused = (async () => { n++; throw Object.assign(new TypeError('fetch failed'), { cause: { code: 'ECONNREFUSED' } }); }) as unknown as typeof fetch;
     const off = northService({ address: 'https://north.example.com', token: tokenHolder({ waitMs: 100, token: 'good-token' }), models: TIERS, fetch: refused, sleep: async () => {} });
     await expect(off.complete({ model: 'fast', prompt: 'q' })).rejects.toMatchObject({ code: 'unreachable' }); expect(n).toBe(3);   // never sent, so a chat is tried again too
@@ -260,8 +269,8 @@ describe('failures', () => {
     expect(await svc.complete({ model: 'fast', prompt: 'q' })).toBe('ok');
     expect(waits).toHaveLength(2);
     expect(waits[0]).toBe(7000);
-    expect(waits[1]).toBeGreaterThanOrEqual(1500);
-    expect(waits[1]).toBeLessThanOrEqual(2000);
+    expect(waits[1]).toBeGreaterThanOrEqual(3000);
+    expect(waits[1]).toBeLessThanOrEqual(4000);
   });
   it('busy for too long counts as unreachable, so the check carries on later', async () => {
     const { north, svc } = await setUp();

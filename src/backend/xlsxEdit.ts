@@ -1,13 +1,14 @@
-import { SPREADSHEET } from './ooxmlNames';
-import { namedXml, readSmallXml, xmlChild } from './xmlStream';
-import { encodeCellText } from '../domain/cellText';
-import { verifyXlsxEdit } from './xlsxReadBack';
 /**
  * Writing into an .xlsx or .xlsm by editing the package itself. Only the sheet written into is changed, and in
  * it only the rows given values; an Excel table whose last row is the one new rows go below grows to take them in.
  * Every other part (styles, tables' looks, macros, comments, other sheets) is copied byte for byte. LibreOffice, which
  * saves the whole workbook again, is kept for the formats this cannot open (.xls, .ods).
  */
+import { SPREADSHEET } from './ooxmlNames';
+import { namedXml, readSmallXml, xmlChild } from './xmlStream';
+import { encodeCellText } from '../domain/cellText';
+import { escapeXmlText } from '../domain/xmlEscape';
+import { verifyXlsxEdit } from './xlsxReadBack';
 import { sameSheetName, type SheetEdit } from '../domain/sheets';
 import {
   colOf, readCellFormats, nodeAttribute, enabled, workbookRelationships, workbookSheetPart,
@@ -16,7 +17,6 @@ import { readZip, partText, setPart, writeZip, type ZipPackage } from './zipPart
 import { readXlsxGrid, spliceXlsxGrid, xlsxPrefix, type Row } from './xlsxSplice';
 import { noted } from '../ports/errorNotes';
 
-const escapeXml = (text: string) => text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 /** column letters for a 0-based index, and back */
 const letters = (index: number): string =>
   index < 26
@@ -166,7 +166,7 @@ function cellXml(
     const value = String(step.value);
     return { xml: `<${prefix}c r="${ref}"${styled}><${prefix}v>${value}</${prefix}v></${prefix}c>`, value, style };
   }
-  const text = `<${prefix}t xml:space="preserve">${escapeXml(encodeCellText(step.value))}</${prefix}t>`;
+  const text = `<${prefix}t xml:space="preserve">${escapeXmlText(encodeCellText(step.value))}</${prefix}t>`;
   const xml = `<${prefix}c r="${ref}"${styled} t="inlineStr"><${prefix}is>${text}</${prefix}is></${prefix}c>`;
   return { xml, value: step.value, style };
 }

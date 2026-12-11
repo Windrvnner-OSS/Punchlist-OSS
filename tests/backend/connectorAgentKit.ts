@@ -1,4 +1,5 @@
 // The same chat agent and PDF fixture for the Claude and OpenAI-compatible connectors.
+import { withEvidenceDocs } from './evidenceDocsKit';
 import { quotedPage } from './citedReplyKit';
 import { nodeAi, type AiOptions } from '../../src/backend/ai';
 import type { ModelService } from '../../src/backend/service';
@@ -11,16 +12,18 @@ const DOCUMENT = {
 };
 const PDF = '%PDF-1.7 The lock-up ratio is 1.25x.';
 const CLOCK = () => '2026-11-16T09:00:00.000Z';
-export const AGENT_ANSWER = `Read: ${PDF} [1]`;
+export const FAST_QUESTION = { model: 'fast', prompt: 'q' } as const;
+export const AGENT_ANSWER = `Read: ${PDF} [^1]`;
 export const SEARCH_RESULT = 'You searched documents for “ratio”';
 export const HYBRID_RESULT = 'Its result is in the message that follows.';
 
 export type SeenTurn = { system: string; said: string; files: string; tools: boolean };
 
 export function agentReply(seen: SeenTurn) {
-  if (!seen.system.includes('You work in turns')) return { text: '{"text": "", "sources": []}' };
+  if (!seen.system.includes('You work in turns')) return { text: '{"text": [], "sources": []}' };
+  const text = [[{ sentence: `Read: ${seen.files || 'nothing'}`, cites: [1] }]];
   const reply = seen.said.includes(SEARCH_RESULT)
-    ? { text: `Read: ${seen.files || 'nothing'} [1]`, sources: [quotedPage(DOCUMENT.docId, 1, '1.25x.')] }
+    ? { text, sources: [quotedPage(DOCUMENT.docId, 1, '1.25x.')] }
     : { tool: 'search', what: 'documents', query: 'ratio' };
   if (!seen.tools) return { text: JSON.stringify(reply) };
   const { tool, ...args } = reply;
@@ -30,12 +33,12 @@ export function agentReply(seen: SeenTurn) {
 export function answerOn(service: ModelService, mode: NonNullable<AiOptions['toolCalls']>) {
   const ai = nodeAi({
     service,
-    docs: {
+    docs: withEvidenceDocs({
       attachedRoom: () => 'Attachments', records: () => [DOCUMENT],
       wanted: async () => [{
         docId: DOCUMENT.docId, name: DOCUMENT.name, read: () => new TextEncoder().encode(PDF),
       }],
-    },
+    }),
     keeper: new StoreKeeper(service, new Mem(), { recheckMs: 0, clock: CLOCK }),
     repo: memRepo(CLOCK),
     clock: CLOCK,

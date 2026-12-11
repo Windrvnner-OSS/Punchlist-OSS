@@ -1,4 +1,6 @@
+import { processDeadlines } from '../setup/processDeadlines';
 // @vitest-environment node
+import { expectOk } from '../expectOk';
 import { afterEach, expect, it, vi } from 'vitest';
 import { prepareUnresolved, retryUnresolved, submitUnresolved } from '../../src/app/addUnresolved';
 import { PreviewChecklistImport } from '../../src/app/actions/checklistImport';
@@ -15,6 +17,8 @@ import { ITEMS } from '../fixtures/pastedList';
 import { portfolioQuestions } from '../fixtures/portfolioQuestions';
 import { actionData } from './hostedChecklistFixture';
 import { recoveryApp, recoveryDeal, type RecoveryApp } from './recoveryKit';
+
+vi.setConfig(processDeadlines('testTimeout'));
 
 const applications: RecoveryApp[] = [];
 
@@ -82,10 +86,22 @@ it('imports lender issues, and adds the resulting questions', async () => {
   expect(phrase.mock.calls[1][0].items).toEqual(phrase.mock.calls[0][0].items.slice(0, 1));
   const ready = val(retry)(preview);
   expect(ready?.out).toEqual([]);
-  expect(await submitUnresolved(store, dealId, ready!)).toEqual({ kind: 'added', opId: expect.any(String) });
+  const applied = await submitUnresolved(store, dealId, ready!);
   const questions = dealQuestions(store.get(), dealId);
   expect(questions).toHaveLength(findings.length);
   expect(new Set(questions.map(({ linkedFinding }) => linkedFinding))).toEqual(new Set(findings.map(({ id }) => id)));
+  expect(applied).toEqual({
+    kind: 'added',
+    opId: expect.any(String),
+    results: questions.map(({ id, n, workstream, linkedFinding }) => ({
+      result: 'created',
+      point: `f:${linkedFinding}`,
+      questionId: id,
+      number: n,
+      workstream,
+      linkedFinding,
+    })),
+  });
   expect(questions.find(({ linkedFinding }) => linkedFinding === findings[0].id)?.text)
     .toBe(phraseQuestion(findings[0].title));
 });
@@ -116,7 +132,7 @@ it('reads, reviews, and installs the master checklist with selected model sugges
       name: 'ApplyChecklistImport',
       input: { previewHandle: data.preview, remove: [duplicate.b], useReword: [0] },
     });
-    expect(applied.ok).toBe(true);
+    expectOk(applied);
     const selected = store.get().firmList[listId('broad', '')].items;
     expect(selected).toHaveLength(questions.length - 1);
     expect(selected[0]).toMatchObject({ text: clearer, was: norm(questions[0]), section: 'Portfolio due diligence' });

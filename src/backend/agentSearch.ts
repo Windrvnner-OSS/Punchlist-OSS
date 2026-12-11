@@ -3,12 +3,14 @@
  * a page of documents read by the search helper on the fast model, and the deal's findings and Q&A log, the records
  * the app holds, with no model call.
  */
+import { readUnits, renderUnits } from './citationUnits';
+import { plainCited } from '../domain/citedValue';
 import { noted } from '../ports/errorNotes';
 import { STOPPED_TOOL, stoppedBy } from './agentStop';
-import { int, prose } from './lenient';
+import { int } from './lenient';
 import { asData } from './documentData';
 import { pageOfList, type Page } from '../domain/page';
-import { resultError, type Failure } from '../domain/result';
+import { failureParts, resultError, type Failure } from '../domain/result';
 import { interleave } from './meaningRanking';
 import { orderRecordMeaning, type RecordKind, type RecordScores } from './meaningRecords';
 import { rankRecords } from './recordSearch';
@@ -127,7 +129,8 @@ function unreachableRead(error: Extract<Failure, { kind: 'unreachable' }>): Erro
 function documentReadError(report: Report, error: Failure): void {
   if (error.kind === 'unreachable') throw unreachableRead(error);
   report.out.push(`Documents: ${error.message}.`);
-  if ('cause' in error && error.cause) report.out.push(asData(error.cause));
+  const { cause } = failureParts(error);
+  if (cause) report.out.push(asData(cause));
   report.said.push(error.message);
 }
 
@@ -142,6 +145,22 @@ function reportMeaning(report: Report, meaning: ChatDocumentRanking['meaning'], 
   return detail;
 }
 
+function reportUnsighted(report: Report, count?: number) {
+  if (!count) return;
+  const note = `${count.toLocaleString('en-US')} candidates not sighted on this PC`;
+  report.said.push(note);
+  report.out.push(note);
+}
+
+function recordEmptyDocumentPage(
+  report: Report, ranked: ChatDocumentRanking, asked: Asked, shown: Page<DealDoc>,
+) {
+  const none = ranked.meaning ? 'No eligible documents to search.' : 'Documents: none answers to these words.';
+  const page = ranked.rows.length ? noPage('Documents', 'documents', asked, shown) : none;
+  report.out.push(page);
+  report.said.push(ranked.meaning ? '0 opened · 0 passages' : `${shown.total} listed · none opened`);
+}
+
 /** A page of the shared document ranking, read by the search helper. */
 async function searchDocuments(run: AgentRun, asked: Asked, report: Report): Promise<void> {
   const { kit, question } = run;
@@ -151,13 +170,12 @@ async function searchDocuments(run: AgentRun, asked: Asked, report: Report): Pro
     documentReadError(report, ranked.error);
     return;
   }
-  const { rows, meaning } = ranked.value;
+  const { rows, meaning, filtered } = ranked.value;
+  reportUnsighted(report, filtered);
   const coverage = reportMeaning(report, meaning);
   const shown = documentPage(run, rows, asked.page);
   if (!shown.items.length) {
-    const none = meaning ? 'No eligible documents to search.' : 'Documents: none answers to these words.';
-    report.out.push(rows.length ? noPage('Documents', 'documents', asked, shown) : none);
-    report.said.push(meaning ? '0 opened · 0 passages' : `${shown.total} listed · none opened`);
+    recordEmptyDocumentPage(report, ranked.value, asked, shown);
     return;
   }
   asked.shown++;
@@ -170,7 +188,10 @@ async function searchDocuments(run: AgentRun, asked: Asked, report: Report): Pro
   }
   const { reply, sent, comparisonNotices } = looked.value;
   if (comparisonNotices?.length) report.out.push(...comparisonNotices);
-  const { text, sources } = await kit.fit(prose(reply.text).join(' '), reply.sources as Cited[], sent, true);
+  const { text, sources } = await kit.fit(
+    renderUnits(readUnits(reply.text).units, ' '), reply.sources as Cited[], sent,
+    { withDeal: true, keepInvalid: true },
+  );
   // what the helper opened was read by a model: it may be cited
   for (const s of sent) run.open(s.dealId, s.rec);
   const ids = run.idsOf(sources);
@@ -234,7 +255,7 @@ async function searchFindings(run: AgentRun, asked: Asked, report: Report): Prom
 async function searchQuestions(run: AgentRun, asked: Asked, report: Report): Promise<void> {
   const deals = run.question.deals;
   const { all, missed } = await gather(run, async (dealId) => byNumber(await run.kit.questions(dealId)));
-  const text = (q: (typeof all)[number]) => [q.text ?? '', q.response ?? ''].join('\n');
+  const text = (q: (typeof all)[number]) => [q.text ?? '', plainCited(q.response)].join('\n');
   const ranked = await rankFound(run, asked, report, 'qa', all, run.kit.gapSearch ? text : qaText, text);
   const row = (x: (typeof all)[number]) => qaRow(x, x.deal);
   const shown = pageOfList(ranked, asked.page, run.pages.searchPage, run.pages.chars, row);
@@ -244,8 +265,8 @@ async function searchQuestions(run: AgentRun, asked: Asked, report: Report): Pro
   report.out.push(listing + await unread(run, 'Questions', missed));
   for (const x of shown.items) {
     report.questions.push(x.id);
-    const where = `Q${x.n}${x.response?.trim() ? ' · response received' : ''}`;
-    report.found.push({ where, quote: shorten(oneLine(x.response?.trim() || x.text || ''), 160) });
+    const where = `Q${x.n}${plainCited(x.response).trim() ? ' · response received' : ''}`;
+    report.found.push({ where, quote: shorten(oneLine(plainCited(x.response).trim() || x.text || ''), 160) });
   }
   const got = shown.items;
   const more = got.length > 4 ? ` and ${got.length - 4} more` : '';
@@ -375,6 +396,7 @@ async function briefOf(run: AgentRun, dealId: string): Promise<Brief> {
       : { paragraphs: ['no open findings.'], result };
   }
   if (brief.error.kind === 'unreachable') throw unreachableRead(brief.error);
+  // biome-ignore lint/plugin: render-error allowance, area PR 17
   return { paragraphs: [`the catch-up could not be written: ${brief.error.message}.`], result: 'could not be written' };
 }
 

@@ -1,6 +1,15 @@
+import { Store } from '../../src/app/store';
+import { keepImportedLog } from '../../src/app/qaLog';
+import { CreateDeal } from '../../src/app/commands/deals';
+import { CreateQuestion, EditQuestionField, SetResponse } from '../../src/app/commands/questions';
+import { dealQuestions } from '../../src/app/state';
+import { resultValue, ok } from '../../src/domain/result';
+import { memRepo, disk } from '../adapters/memRepo';
+import { MemoryLocal } from '../adapters/local';
+import { csvCodec } from '../../src/adapters/spreadsheet';
+import { mockAi, mockDocuments, mockSession } from '../adapters/mocks';
 import { createHash } from 'node:crypto';
 import { suggestMapping } from '../../src/domain/importExport';
-import { ok } from '../../src/domain/result';
 import { readCsv, withSteps } from '../../src/domain/sheets';
 import type { QaLogFiles } from '../../src/ports';
 
@@ -62,4 +71,44 @@ export function files(over: Partial<QaLogFiles> = {}, initial = [columns, ...LOG
     ...over,
   };
   return { f, saves, reads, made };
+}
+
+let tick = 0;
+const clock = { now: () => new Date(Date.UTC(2026, 10, 15, 10, 0, 0, tick++)).toISOString() };
+let seq = 0;
+const ids = { next: (prefix: string) => `${prefix}_01HZZZZZZZZZZZZZZZZ${String(seq++).padStart(7, '0')}` };
+
+export async function makeLogStore(qaLogs: QaLogFiles, path: string | null = PATH, rows = LOG) {
+  const opts = { latency: [0, 0] as [number, number] };
+  const repo = memRepo(clock.now, disk());
+  const store = new Store({
+    repo,
+    ai: mockAi(opts, repo),
+    docs: mockDocuments(opts),
+    fs: {},
+    sheets: csvCodec,
+    session: mockSession(opts),
+    local: new MemoryLocal(),
+    qaLogs,
+    clock,
+    ids,
+  });
+  await store.boot();
+  resultValue(await store.dispatch(CreateDeal, { name: 'Proseware', folders: [] }));
+  const [dealId] = Object.keys(store.get().deals);
+  await store.loadDeal(dealId);
+  resultValue(await store.dispatch(CreateQuestion, { dealId, text: 'What is the DSCR?' }));
+  resultValue(await store.dispatch(CreateQuestion, { dealId, text: 'Who is the EPC contractor?' }));
+  const [first, second] = dealQuestions(store.get(), dealId);
+  for (const question of [first, second]) {
+    resultValue(await store.dispatch(EditQuestionField, {
+      dealId, questionId: question.id, field: 'askedBy', value: 'Lender A',
+    }));
+  }
+  resultValue(await store.dispatch(SetResponse, { dealId, questionId: second.id, response: 'Fabrikam' }));
+  resultValue(await keepImportedLog(store, dealId, {
+    path, sheet: 'Log', headerRow: 1, columns,
+    mapping: suggestMapping(columns), make: true, rows,
+  }));
+  return { store, dealId };
 }

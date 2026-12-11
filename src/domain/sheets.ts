@@ -1,15 +1,16 @@
-import { excelEscapedCharacters } from './cellText';
-import { codePointLabel, visibleControls } from './xmlCharacters';
 /**
  * Spreadsheets as the app sees them: each sheet a grid of text, cell A1 at [0][0]. LibreOffice turns any spreadsheet
  * (.xlsx, .xlsm, .xls, .xlsb, .ods) into one CSV per sheet, values as the file shows them; a .csv is read as it is.
  * Everything here is pure: which sheet and heading row an import uses, and the workbook an export is written as.
  */
+import { excelEscapedCharacters } from './cellText';
+import { codePointLabel, visibleControls } from './xmlCharacters';
+import { escapeXmlTextAndQuotes as esc } from './xmlEscape';
 import { firstCitationPlace } from './cite';
 import { CsvCells } from './csvCells';
 import { findHeaderRow, suggestMapping } from './importExport';
 import type { SheetPreview } from '../ports';
-import { fail, invalid, notFound, ok, type Result } from './result';
+import { errorText, fail, invalid, notFound, ok, type Result } from './result';
 import { decodeText, encodingOf } from './textEncoding';
 
 export interface Sheet { name: string; grid: string[][] }
@@ -214,7 +215,6 @@ export function sheetPart(all: Sheet[], loc: string): SheetPart | null {
   return { cols, rows, ...(at && { cell: at.cell }) };
 }
 
-const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 // characters a spreadsheet file can't hold
 const clean = (v: string) => v.replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF]/g, ' ');
 
@@ -381,7 +381,7 @@ export function readCsv(bytes: Uint8Array, opts?: SheetReadOptions) {
   try {
     text = decodeText(bytes);
   } catch (e) {
-    return fail({ kind: 'invalid' as const, message: (e as Error).message });
+    return fail({ kind: 'invalid' as const, message: errorText(e) });
   }
   return readSheetTable([{ name: CSV_SHEET, grid: parseCsv(text) }], opts);
 }

@@ -1,5 +1,7 @@
+import { processDeadlines } from '../setup/processDeadlines';
 // @vitest-environment node
 // The standalone host signing in with a ChatGPT account through the public sign-in, with the session in memory (#1739).
+import { expectOk } from '../expectOk';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { tokenHolder } from '../../src/backend/signInToken';
 import { accountSignInOn } from '../../src/control';
@@ -10,6 +12,8 @@ import type { AccountHost } from '../../src/host/accountHost';
 import { hostSignIn } from '../../src/host/hostSignIn';
 import { ISSUED, ISSUER, memoryStore, standIn, tokenReply } from './chatgptStandIn';
 import { standInForLoopback } from './oauthStandIn';
+
+vi.setConfig(processDeadlines('testTimeout'));
 
 vi.mock(import('../../src/control'), async (actual) => {
   const real = await actual();
@@ -69,10 +73,14 @@ function setup(expiresIn = 3600, gate?: Promise<void>) {
 
 describe('the host signing in with the account', () => {
   it('does not start a sign-in by itself when there is nothing to renew', async () => {
-    const { holder, status } = setup();
-    await expect(holder.get()).rejects.toThrow();
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    const { holder, host, status, s, writes } = setup();
+    await host.renew();
+    await expect(holder.get()).rejects.toMatchObject({ code: 'unreachable', signedOut: true });
+    await host.renew();
+    expect(await status()).toMatchObject({ signedIn: false, sso: true });
     expect((await status()).link).toBeUndefined();
+    expect(s.tokenBodies).toEqual([]);
+    expect(writes).toEqual([]);
   });
 
   it('offers single sign-on and gives the link in the status once started', async () => {
@@ -103,7 +111,8 @@ describe('the host signing in with the account', () => {
     callback.search = new URLSearchParams({
       state: link.searchParams.get('state')!, code: 'loopback-code', client_id: ISSUED,
     }).toString();
-    expect((await fetch(callback)).ok).toBe(true);
+    const responseOk = (await fetch(callback)).ok;
+    expect(responseOk).toBe(true);
     await expect.poll(status).toMatchObject({ signedIn: true });
     expect(await holder.get()).toBe('access-1');
   });
@@ -131,7 +140,7 @@ describe('the host signing in with the account', () => {
     expect(none).toMatchObject({ ok: false, error: { kind: 'invalid' } });
     const link = await start();
     const address = approved(link);
-    expect((await signin.complete!(address)).ok).toBe(true);
+    expectOk(await signin.complete!(address));
     expect((await signin.complete!(address)).ok).toBe(false);
   });
 
@@ -141,7 +150,7 @@ describe('the host signing in with the account', () => {
     const second = await start();
     expect(second).not.toBe(first);
     expect((await signin.complete!(approved(first))).ok).toBe(false);
-    expect((await signin.complete!(approved(second))).ok).toBe(true);
+    expectOk(await signin.complete!(approved(second)));
     expect((await status()).signedIn).toBe(true);
   });
 
@@ -158,7 +167,7 @@ describe('the host signing in with the account', () => {
 
   it('renews the access token from the kept refresh token when it runs out', async () => {
     const { signin, holder, start, approved } = setup(1);
-    expect((await signin.complete!(approved(await start()))).ok).toBe(true);
+    expectOk(await signin.complete!(approved(await start())));
     expect(await holder.get()).toBe('access-1');
     await expect.poll(() => holder.get(), { timeout: 4000, interval: 100 }).toBe('access-2');
   });
@@ -186,7 +195,7 @@ describe('the account sign-in under pressure', () => {
     standInForLoopback();
     vi.useFakeTimers({ fakeNodeBuiltins: true });
     const t = setup(1);
-    expect((await t.signin.complete!(t.approved(await t.start()))).ok).toBe(true);
+    expectOk(await t.signin.complete!(t.approved(await t.start())));
     let refusals = 2;
     const normal = t.s.tokenReplies[0];
     t.s.tokenReplies[0] = (body) => body.get('grant_type') === 'refresh_token' && refusals-- > 0
@@ -206,7 +215,7 @@ describe('the account sign-in under pressure', () => {
     const notes: string[] = [];
     installErrorNotes((note) => notes.push(`${note.what}: ${note.text}`));
     const t = setup(1);
-    expect((await t.signin.complete!(t.approved(await t.start()))).ok).toBe(true);
+    expectOk(await t.signin.complete!(t.approved(await t.start())));
     let refusals = 2;
     const normal = t.s.tokenReplies[0];
     t.s.tokenReplies[0] = (body) => body.get('grant_type') === 'refresh_token' && refusals-- > 0
@@ -223,4 +232,22 @@ describe('the account sign-in under pressure', () => {
     expect(accountSignInOn({ ...on, signIn: { sso: false } } as never)).toBe(false);
     expect(accountSignInOn({ ...on, models: { service: 'claude' } } as never)).toBe(false);
   });
+});
+
+it('An unreadable saved credential does not prevent host startup', async () => {
+  const { store } = memoryStore();
+  const notes: string[] = [];
+  installErrorNotes(({ text }) => notes.push(text));
+  try {
+    const host = chatgptHost({
+      holder: tokenHolder({ waitMs: 0 }), issuer: ISSUER,
+      store: { ...store, read: () => { throw new Error('Saved credential read refused'); } },
+    });
+    open.push(host);
+    await host.renew();
+    expect(host.problem()).toBe('Saved credential read refused');
+    expect(notes).toEqual(['Saved credential read refused']);
+  } finally {
+    installErrorNotes(undefined);
+  }
 });

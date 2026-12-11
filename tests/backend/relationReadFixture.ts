@@ -6,4 +6,3 @@ export function shownIn(prompt: string): string[] {
 export function subjectIn(prompt: string): string {
   return /Subject:\nBEGIN DOCUMENT TEXT (doc_\w+)/.exec(prompt)![1];
 }
-

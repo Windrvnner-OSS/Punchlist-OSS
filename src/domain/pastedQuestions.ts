@@ -4,6 +4,7 @@
  * model can never change, merge or invent a question. What is taken is held and added when the answer is done, as one
  * import (app/pastedQuestions.ts).
  */
+import { appendAll } from './appendAll';
 import type { ImportRow } from './importExport';
 import { matchQuestions, type MatchQuestion } from './qaMatch';
 
@@ -93,7 +94,7 @@ export class PastedQuestions {
       if (typeof text === 'string' && this.claims.claim(text)) batch.push(text);
       else refused.push(at + 1);
     }
-    this.taken.push(...batch);
+    appendAll(this.taken, batch);
     return `This batch: accepted ${batch.length}, refused ${refused.length}${this.where(refused)}. `
       + 'A question is taken only exactly as the person wrote it, once for each time they wrote it. '
       + `${this.alreadyIn()}${this.taken.length} are held in all, to be added when you answer. `

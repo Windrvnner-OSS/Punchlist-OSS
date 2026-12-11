@@ -1,11 +1,16 @@
+import { processDeadlines } from '../setup/processDeadlines';
 // @vitest-environment node
 // The Q&A importer matches rows by the existing wording and sender lookup.
-import { describe, expect, it } from 'vitest';
+import { expectOk } from '../expectOk';
+import { chained } from '../../src/domain/errors';
+import { describe, expect, it, vi } from 'vitest';
 import { ImportQuestions, lastImport } from '../../src/app/commands/importQuestions';
 import { dealQuestions } from '../../src/app/state';
 import { previewImport } from '../../src/app/transfer';
 import { QUESTIONS, largeDeal, make } from './dealKit';
 import { scaleQuestionText } from '../fixtures/qaScale';
+
+vi.setConfig(processDeadlines('testTimeout'));
 
 /** The row for question `n` as `largeDeal` imported it, or any other asker and number. */
 const rowFor = (n: number, askedBy = 'Counsel', as = n) => ({
@@ -27,17 +32,17 @@ describe('repeated rows in a 1,000-row lender import', () => {
     const { store } = made;
     const dealId = await largeDeal(made);
     const original = Array.from({ length: 999 }, (_, index) => rowFor(QUESTIONS + index + 1, ''));
-    expect((await store.dispatch(ImportQuestions, { dealId, rows: original })).ok).toBe(true);
+    expectOk(await store.dispatch(ImportQuestions, { dealId, rows: original }));
 
     const rows = [...original.map((row, index) => ({ ...row, response: index < 125 ? 'Sent.' : '' })),
       original[0]];
     const result = previewImport(store, dealId, rows);
-    if (!result.ok) throw new Error(result.error.message);
+    if (!result.ok) throw chained(result.error.message, result.error);
     expect(result.value).toMatchObject({ created: 1, updated: 125 });
     expect(result.value.rows[0]).toMatchObject({ n: 2001, outcome: 'updated', match: 'same-text-and-blank-sender' });
     expect(result.value.rows[999]).toMatchObject({ n: 3000, outcome: 'new' });
 
-    expect((await store.dispatch(ImportQuestions, { dealId, rows })).ok).toBe(true);
+    expectOk(await store.dispatch(ImportQuestions, { dealId, rows }));
     const questions = dealQuestions(store.get(), dealId);
     expect(questions).toHaveLength(3000);
     expect(questions.filter(({ text }) => text === original[0].text).map(({ n }) => n)).toEqual([2001, 3000]);

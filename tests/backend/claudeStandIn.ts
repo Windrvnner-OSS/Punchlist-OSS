@@ -17,6 +17,7 @@ interface Options {
   replies?: Reply[];
   answer?: (seen: SeenTurn) => Reply;
   noTools?: boolean;
+  models?: { id: string; display_name?: string }[];
 }
 
 type Message = Anthropic.MessageParam;
@@ -25,7 +26,7 @@ type StoredFile = { name: string; type: string; text: string };
 
 const CREATED_AT = '2026-11-14T00:00:00Z';
 const json = (body: unknown, status = 200) => Response.json(body, { status });
-const error = (type: string, message: string) => ({ type: 'error', error: { type, message } });
+export const claudeErrorBody = (type: string, message: string) => ({ type: 'error', error: { type, message } });
 
 /** The Messages API requires the next user turn to provide a result for each preceding tool call. */
 function missingResult(messages: Message[]): string | undefined {
@@ -70,16 +71,16 @@ function readTurn(input: MessagesRequest, files: Map<string, StoredFile>): SeenT
 function replyTo(input: MessagesRequest, files: Map<string, StoredFile>, options: Options): Reply {
   const missing = missingResult(input.messages);
   if (missing) {
-    return { status: 400, body: error('invalid_request_error', `Missing tool_result for ${missing}`) };
+    return { status: 400, body: claudeErrorBody('invalid_request_error', `Missing tool_result for ${missing}`) };
   }
   if (input.tools && options.noTools) {
-    return { status: 400, body: error('invalid_request_error', 'This model does not support tools.') };
+    return { status: 400, body: claudeErrorBody('invalid_request_error', 'This model does not support tools.') };
   }
   return options.answer?.(readTurn(input, files)) ?? options.replies?.shift() ?? {};
 }
 
 function messageResponse(reply: Reply) {
-  if (reply.status) return json(reply.body ?? error('invalid_request_error', 'bad'), reply.status);
+  if (reply.status) return json(reply.body ?? claudeErrorBody('invalid_request_error', 'bad'), reply.status);
   const content = reply.tool ? [{ type: 'tool_use', ...reply.tool }] : [{ type: 'text', text: reply.text ?? 'ok' }];
   return json({
     id: 'msg_1', type: 'message', role: 'assistant', model: 'x', content,
@@ -108,10 +109,10 @@ async function fileResponse(
   }
   const removed = /^\/v1\/files\/(.+)$/.exec(path);
   if (removed && request.method === 'DELETE') {
-    if (!files.delete(removed[1])) return json(error('not_found_error', 'gone'), 404);
+    if (!files.delete(removed[1])) return json(claudeErrorBody('not_found_error', 'gone'), 404);
     return json({ id: removed[1], type: 'file_deleted' });
   }
-  return json(error('not_found_error', path), 404);
+  return json(claudeErrorBody('not_found_error', path), 404);
 }
 
 /** A file store and the portion of the Messages and Models APIs used by the connector. */
@@ -132,9 +133,9 @@ export function fakeApi(script: Reply[] | Options = []) {
       return messageResponse(reply);
     }
     if (path === '/v1/models') {
-      const id = 'claude-haiku-5-5';
-      const model = { type: 'model', id, display_name: 'Claude Haiku 5.5', created_at: CREATED_AT };
-      return json({ data: [model], has_more: false, first_id: id, last_id: id });
+      const models = options.models ?? [{ id: 'claude-haiku-5-5', display_name: 'Claude Haiku 5.5' }];
+      const data = models.map((model) => ({ type: 'model', created_at: CREATED_AT, ...model }));
+      return json({ data, has_more: false, first_id: data[0]?.id, last_id: data.at(-1)?.id });
     }
     return fileResponse(request, path, files, () => `file_${++nextFile}`);
   };

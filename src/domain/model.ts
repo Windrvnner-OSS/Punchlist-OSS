@@ -11,18 +11,15 @@ import { z } from 'zod';
 import { control } from '../control';
 import { partyIdPart } from './names';
 import { foldWhitespace } from './whitespace';
+import { formatYmd, isRealDate } from './dates';
+import { CitedBody, CitedValue, containsCitationPieces } from './citedValue';
+import { ListPoint } from './listPoint';
+import { ISO } from './timestampSchema';
 
-const ISO = z.string().min(20); // full ISO 8601 timestamp
+export { ListPoint } from './listPoint';
+
 const YMD = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine(isRealDate, 'not a calendar date');
 const YMDorBlank = z.union([z.literal(''), YMD]);
-
-export function isRealDate(s: string): boolean {
-  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s);
-  if (!m) return false;
-  const [y, mo, d] = [+m[1], +m[2], +m[3]];
-  const t = new Date(Date.UTC(y, mo - 1, d));
-  return t.getUTCFullYear() === y && t.getUTCMonth() === mo - 1 && t.getUTCDate() === d;
-}
 
 /** a ULID as an id carries it after its kind prefix: 26 characters of Crockford base32 */
 export const ULID = '[0-9A-HJKMNP-TV-Z]{26}';
@@ -53,8 +50,6 @@ const Record = z.object({
  * read, so it was neither matched nor missed. `dealId` is needed only on answers that
  * range across deals, so the page can be fetched from the right one. `reading` marks a page of a blackline: what it
  * shows of a change is the model's reading, to be checked on the page.
- * `draftCitationPrefixLength` counts the non-whitespace characters of a Q&A draft's quoted responses.
- * The draft's own source markers follow that prefix.
  */
 export const Source = z.object({
   doc: z.string().min(1).describe('The name of the cited document'),
@@ -67,8 +62,6 @@ export const Source = z.object({
   quoteUnchecked: z.literal(true).optional().describe('True when the cited page could not be read to check the quote'),
   dealId: z.string().optional().describe('The deal the document is in, when the answer ranges across deals'),
   reading: z.literal(true).optional().describe('True when the page is a blackline and the text is a reading of it'),
-  draftCitationPrefixLength: z.number().int().nonnegative().optional()
-    .describe('For a Q&A draft: how many non-space characters of quoted responses come before its own source markers'),
 }); // A source's other keys are dropped, including on a record from a newer build.
 export type Source = z.infer<typeof Source>;
 /** What identifies a cited document: its id. */
@@ -224,12 +217,15 @@ export type QuestionStatus = z.infer<typeof QuestionStatus>;
 export const Priority = z.enum(['', 'High', 'Medium', 'Low']);
 
 const DraftStatus = z.enum(['pending', 'found', 'none', 'failed']);
-export const Draft = z.object({
-  status: DraftStatus.describe('Whether the draft is being written, found, found nothing, or failed'),
-  text: z.string().default('').describe('The drafted response'),
+const DraftContent = z.object({
+  text: CitedValue.default('').describe('The drafted response'),
   sources: z.array(Source).default([]).describe('The documents the draft cites'),
   /** hash of the question text the draft was produced for; a mismatch makes it stale */
   forWording: z.string().describe('A hash of the question\'s text when the draft was made, to tell a stale draft'),
+}).loose();
+export const Draft = DraftContent.extend({
+  status: DraftStatus.describe('Whether the draft is being written, found, found nothing, or failed'),
+  earlier: DraftContent.optional().describe('The previous ready draft and its own sources'),
   opId: OpId.optional().describe('The operation that asked for the draft'),
   /** why a failed draft failed: kept so a failure is never blind */
   error: z.string().optional().describe('Why the draft failed'),
@@ -261,7 +257,7 @@ export const Question = Record.extend({
   workstream: z.string().default('').describe('The workstream it belongs to'),
   priority: Priority.default('').describe('Its priority: High, Medium, Low, or blank'),
   status: QuestionStatus.default('open').describe('Whether it is open, answered or closed'),
-  response: z.string().default('').describe('The response to it'),
+  response: CitedValue.default('').describe('The response to it'),
   respondedBy: z.string().default('').describe('Who responded'),
   responded: YMDorBlank.default('').describe('The date of the response, as YYYY-MM-DD, or blank'),
   provenance: Provenance.optional().describe('Where the response came from'),
@@ -280,21 +276,6 @@ export type Question = z.infer<typeof Question>;
 export const FindingStatus = z.enum(['open', 'closed']);
 export type FindingStatus = z.infer<typeof FindingStatus>;
 
-/**
- * a point of an issues list a finding is on: the list (`doc`, the id of the file it came in, made from the file's bytes, so
- * every PC gives the same file the same id and a revised list saved under the same name another), the file's name
- * as shown (`list`), the point's number there as the list writes it, its words, and when the list was brought in (`at`,
- * bookkeeping between PCs: two PCs that import the same list mark a finding alike, whenever they did it)
- */
-export const ListPoint = z.object({
-  doc: z.string().min(1).describe('The id of the issues list\'s file'),
-  list: z.string().describe('The issues list\'s file name'),
-  n: z.string().describe('The point\'s number in the list, as the list writes it'),
-  text: z.string().describe('The point\'s words'),
-  at: ISO.optional().describe('When the list was brought in'),
-}).loose();
-export type ListPoint = z.infer<typeof ListPoint>;
-
 export const Finding = Record.extend({
   id: FindingId,
   dealId: DealId,
@@ -304,7 +285,7 @@ export const Finding = Record.extend({
   raisedAt: ISO.describe('When it was raised'),
   /** when a person last closed it; absent while open, and on a record closed before the date was kept */
   closedAt: ISO.optional().describe('When a person last closed it'),
-  body: z.array(z.string()).default([]).describe('The paragraphs of its detail'),
+  body: CitedBody.default([]).describe('The paragraphs of its detail'),
   sources: z.array(Source).default([]).describe('The documents it cites'),
   origin: z.enum(['ai', 'chat', 'human']).describe('Who raised it: an AI check, a chat answer, or a person'),
   raisedBy: z.string().optional().describe('The person who raised it'),
@@ -327,10 +308,7 @@ export const Finding = Record.extend({
   markedRound: z.string().optional().describe('The last check round that marked the finding'),
   /** the checklist item whose check raised it, when one did */
   itemId: z.string().optional().describe('The checklist item whose check raised it'),
-  /**
-   * A person has rewritten the detail: words with no marker after them are theirs and cite nothing. Without it, a detail
-   * with no markers at all (an answer saved as a finding) is shown as supported by all its sources.
-   */
+  /** Whether a person has rewritten the detail, independent of any explicit citation pieces (#2062). */
   ownWords: z.boolean().optional().describe('True when a person has rewritten the detail in their own words'),
   /** the title is the point's own words (a finding made from an issues list's point), until a person rewrites it */
   aiTitle: z.boolean().optional().describe('True while the title is the issues list point\'s own words'),
@@ -424,18 +402,11 @@ export const Envelope = z.object({ schema: z.number().int(), kind: z.string(), r
 export type Envelope = z.infer<typeof Envelope>;
 export const QUESTION_RESTORE_SCHEMA = 3;
 /** A deal whose Q&A log updates carry an operation ID (#1739): a build without it would write them without one. */
-export const QA_LOG_VERSION_SCHEMA = 4;
+const QA_LOG_VERSION_SCHEMA = 4;
 export const QUESTION_ANSWER_ORIGIN_SCHEMA = 5;
-export const CURRENT_SCHEMA = QUESTION_ANSWER_ORIGIN_SCHEMA;
-
-/** Drafts, accepted responses, and journal or deletion snapshots can carry the boundary for their citations (#287). */
-function containsDraftCitationBoundary(data: unknown): boolean {
-  if (!data || typeof data !== 'object') return false;
-  if ('docId' in data && 'draftCitationPrefixLength' in data && typeof data.draftCitationPrefixLength === 'number') {
-    return true;
-  }
-  return Object.values(data).some(containsDraftCitationBoundary);
-}
+export const CITED_PIECES_SCHEMA = 6;
+export const EARLIER_DRAFT_SCHEMA = 7;
+export const CURRENT_SCHEMA = EARLIER_DRAFT_SCHEMA;
 
 /** A deal, or a journal or deletion snapshot of one, with a Q&A log update that carries its operation ID (#1739). */
 function containsQaLogVersion(data: unknown): boolean {
@@ -449,6 +420,14 @@ function hasUpdateVersion(log: unknown): boolean {
   return !!last && typeof last === 'object' && 'version' in last && typeof last.version === 'string';
 }
 
+/** A question or a saved snapshot of one carrying an earlier ready draft. */
+function containsDraftHistory(data: unknown): boolean {
+  if (!data || typeof data !== 'object') return false;
+  const draft = 'draft' in data ? data.draft : undefined;
+  if (draft && typeof draft === 'object' && 'earlier' in draft && draft.earlier !== undefined) return true;
+  return Object.values(data).some(containsDraftHistory);
+}
+
 /** A question or a saved snapshot of one carrying chat provenance (#476). */
 function containsAnswerOrigin(data: unknown): boolean {
   if (!data || typeof data !== 'object') return false;
@@ -456,19 +435,25 @@ function containsAnswerOrigin(data: unknown): boolean {
   return Object.values(data).some(containsAnswerOrigin);
 }
 
+const pieceBearingKinds = new Set(['finding', 'question', 'tombstone', 'op', 'audit']);
+
 /**
  * The schema a record's content needs: the lowest that can carry it. A record is marked with this, not with the schema of
  * the build that wrote it, so that an older build is kept off only the records it would get wrong.
  */
 export function schemaOf(kind: string, data: unknown): number {
-  if ((kind === 'question' || kind === 'tombstone' || kind === 'op') && containsAnswerOrigin(data)) {
+  const canHoldQuestion = kind === 'question' || kind === 'tombstone' || kind === 'op';
+  if (pieceBearingKinds.has(kind)) {
+    if (containsDraftHistory(data)) return EARLIER_DRAFT_SCHEMA;
+    if (containsCitationPieces(data)) return CITED_PIECES_SCHEMA;
+  }
+  if (canHoldQuestion && containsAnswerOrigin(data)) {
     return QUESTION_ANSWER_ORIGIN_SCHEMA;
   }
   if (kind === 'deal' || kind === 'tombstone' || kind === 'op') {
     if (containsQaLogVersion(data)) return QA_LOG_VERSION_SCHEMA;
   }
-  if (kind !== 'question' && kind !== 'tombstone' && kind !== 'op') return 1;
-  return containsDraftCitationBoundary(data) ? 2 : 1;
+  return 1;
 }
 
 /** `item`: one checklist item of a deal; `firmList`: the firm's checklist, one record (src/domain/checklist.ts); `member`: a person's place on a deal */
@@ -493,6 +478,7 @@ export function wordingHash(text: string): string {
  * stored in UTC; cutting the first ten characters off one gives tomorrow's date on a North American evening.
  */
 export function localYmd(iso: string): string {
-  const d = new Date(iso); if (isNaN(+d)) return '';
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  const date = new Date(iso);
+  if (isNaN(+date)) return '';
+  return formatYmd(date.getFullYear(), date.getMonth() + 1, date.getDate());
 }

@@ -7,13 +7,13 @@ import { startupFailure } from './startupFailure';
 import { validateKey } from '../backend/keyCheck';
 import { tokenHolder } from '../backend/signInToken';
 import { assertControl, control } from '../control';
-import { errorChainText, failedWith, ok, resultValue, unavailable, type Result } from '../domain/result';
+import { errorText, ok, resultValue, unavailable } from '../domain/result';
 import { catalogJson, createCatalogPeer, type Request } from './catalogPeer';
 import { fileSession, type SessionStore } from './chatgptSession';
 import { takeTurn } from './oauth';
 import { hostTeardown } from './hostTeardown';
 import { markedStart, releaseAfterFailure } from './hostFailureRelease';
-import { clearStarting, hostEventLog, type HostEventLog } from './hostLog';
+import { clearStarting, hostEventLog, reportFolderSwitch, type HostEventLog } from './hostLog';
 import { hostLifecycle } from './processLifecycle';
 import { configuredAccount, hostAccount } from './hostAccount';
 import { hostKeyProbe, hostModelOptions, realBuild } from './hostModel';
@@ -27,6 +27,7 @@ import { resolveInstall, type Install } from './install';
 import { useOwnTempFolder } from './ownTemp';
 import { installIdentity, startOwned } from './ownership';
 import { endPeer } from './peerGone';
+import { requestFailed } from './requestFailed';
 import { answerPublicHello, type PublicProofHost } from './publicHello';
 import { publishPublicHostKey } from './publicHostKey';
 import {
@@ -40,12 +41,37 @@ interface HostEnding {
   replies: Set<Promise<void>>;
   /** True from the moment any shutdown starts (a stop request, a signal or a fatal error). */
   closing: () => boolean;
+  log: HostEventLog;
 }
 
-const requestFailed = (error: unknown) => failedWith('The Punchlist host request failed', error);
+type CatalogFrame = Extract<WireFrame, { kind: 'request' }> & { method: Request['method'] };
 
-function reportFolderSwitch(result: Result<void>) {
-  if (!result.ok) process.stderr.write(`${result.error.message}\n`);
+function catalogReceiver(
+  socket: Duplex, host: RunningHost, setup: ReturnType<typeof hostSetup>, log: HostEventLog, peer: AbortController,
+) {
+  const catalog = createCatalogPeer(peer.signal);
+  // #1739: While the host is in setup, only the setup commands answer.
+  const settingUp = () => host.inSetup() || setup.busy();
+
+  return async ({ id, method, payload, bytes }: CatalogFrame) => {
+    const pause = () => {
+      void writeFrame(socket, { kind: 'waitingForSignIn', id })
+        .catch((error) => endPeer(socket, error, 'telling a peer the host waits for sign-in'));
+    };
+    const dispatch = async (runtime: FolderRuntime) =>
+      ok(await catalog(runtime, { method, payload, bytes }));
+    const reply = await host.withReply(async () => (
+      settingUp()
+        ? await setup({ method, payload, bytes }, peer.signal).then(ok, requestFailed)
+        : await host.accept(dispatch, peer.signal, pause).catch(requestFailed)
+    ), peer.signal);
+    reportFolderSwitch(log, reply);
+    if (peer.signal.aborted) return;
+    const { result, switchResult } = reply;
+    const dispatchResult = result.ok ? result.value : result;
+    const response = switchResult && !switchResult.ok ? switchResult : dispatchResult;
+    await writeFrame(socket, { kind: 'response', id, payload: catalogJson(response) });
+  };
 }
 
 async function publicPeer(
@@ -56,28 +82,7 @@ async function publicPeer(
   socket.once('close', detach);
   socket.once('end', detach);
   socket.on('error', detach);
-  const catalog = createCatalogPeer(peer.signal);
-  // #1739: With no runtime yet (a fresh install), only the setup commands answer.
-  const settingUp = () => host.inSetup() || setup.busy();
-
-  function receive(frame: Extract<WireFrame, { kind: 'request' }> & { method: Request['method'] }) {
-    return host.withReply(async () => {
-      const { id, method, payload, bytes } = frame;
-      const pause = () => {
-        void writeFrame(socket, { kind: 'waitingForSignIn', id })
-          .catch((error) => endPeer(socket, error, 'telling a peer the host waits for sign-in'));
-      };
-      const dispatch = async (runtime: FolderRuntime) =>
-        ok(await catalog(runtime, { method, payload, bytes }));
-      const result = settingUp()
-        ? await setup({ method, payload, bytes }, peer.signal).then(ok, requestFailed)
-        : await host.accept(dispatch, peer.signal, pause)
-          .catch(requestFailed);
-      if (peer.signal.aborted) return false;
-      await writeFrame(socket, { kind: 'response', id, payload: catalogJson(result.ok ? result.value : result) });
-      return result.ok && result.value.ok;
-    }).then(reportFolderSwitch);
-  }
+  const receive = catalogReceiver(socket, host, setup, ending.log, peer);
 
   /** A lifecycle peer may only stop the host; a stopping host answers nothing else. */
   function route(frame: Extract<WireFrame, { kind: 'request' }>, lifecycle: boolean) {
@@ -175,19 +180,22 @@ async function startBackend(o: BackendStart) {
   const { install, real, machine, holder } = o;
   const { localPath, workPath, libreOfficeProfile } = install.places();
   useOwnTempFolder(path.join(workPath, 'temp'));
-  const convert = libreOfficeConverter({ soffice: o.soffice, profile: libreOfficeProfile });
   return resultValue(await startHost({
     install,
-    backendOptions: (sharedPath, person) => ({
-      sharedPath, localPath, workPath, person,
-      label: real ? os.hostname() : 'Test host',
-      user: () => real ? os.userInfo().username : 'Test user',
-      ...(machine ? { machine: () => machine } : {}),
-      ...(real ? { inTouch: inTouchWith(sharedPath) } : {}),
-      ...hostModelOptions(holder, convert),
-      meaning: hostMeaning(localPath),
-      convert,
-    }),
+    ownsInstall: true, // startOwned acquired the exclusive endpoint before calling startBackend.
+    backendOptions: (sharedPath, person) => {
+      const convert = libreOfficeConverter({ soffice: o.soffice, profile: libreOfficeProfile, sharedPath });
+      return {
+        sharedPath, localPath, workPath, person,
+        label: real ? os.hostname() : 'Test host',
+        user: () => real ? os.userInfo().username : 'Test user',
+        ...(machine ? { machine: () => machine } : {}),
+        ...(real ? { inTouch: inTouchWith(sharedPath) } : {}),
+        ...hostModelOptions(holder, convert),
+        meaning: hostMeaning(localPath),
+        convert,
+      };
+    },
     storeServices: hostServices,
     signin: o.signin,
     holder,
@@ -219,7 +227,7 @@ function ownLifecycle() {
 function sendHello(local: Hello, log: HostEventLog) {
   if (!process.connected) return;
   process.send?.(local, (error) => {
-    if (error) log.event('helloNotSent', { cause: errorChainText(error) });
+    if (error) log.event('helloNotSent', { cause: errorText(error) });
   });
 }
 
@@ -245,7 +253,8 @@ async function main() {
   // The ChatGPT sign-in is saved in this PC's own folder, outside the shared one (#1739).
   const session = fileSession(path.join(install.places().localPath, 'account-session.json'));
   const { holder, signin, renewSaved } = hostModelAccess(real, session);
-  const machine = real ? machineIdentity() : '';
+  // Saved-effect ownership identifies the installation, regardless of which model service the host uses.
+  const machine = machineIdentity();
   const peers = new Set<Duplex>();
   const replies = new Set<Promise<void>>();
   // #1739: Ownership can accept connections while the backend is still starting.
@@ -278,7 +287,7 @@ async function main() {
   try {
     lifecycle.step('opening the host to peers');
     const setup = hostSetup({ place: host.place, signin });
-    const ending = { stop, replies, closing: lifecycle.stopping };
+    const ending = { stop, replies, closing: lifecycle.stopping, log };
     if (control.host.outsideAccess) accept = await publicPeerHandler(install, local, host, setup, peers, ending);
     bindBootstrap(() => lifecycle.shutdown(0));
     // Ready whether or not the launcher is still there to hear the hello: a detached host may outlive it.

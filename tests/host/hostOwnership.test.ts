@@ -1,6 +1,9 @@
 // @vitest-environment node
-import { fork, type ChildProcess } from 'node:child_process';
-import { on, once } from 'node:events';
+import { processDeadlines } from '../setup/processDeadlines';
+import { startChildChannel } from '../childMessage';
+import type { startChild } from '../processChild';
+import { once } from 'node:events';
+import { PassThrough } from 'node:stream';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -16,7 +19,7 @@ import { buildSocketFixture } from '../../scripts/socket-test-build.mjs';
 import { processTimeout } from './hostLifecycleHarness';
 
 let buildDir: string;
-const children: ChildProcess[] = [];
+const children: ReturnType<typeof startChild>[] = [];
 const endpoints = new Set<string>();
 const linuxEndpointPattern = /^\/tmp\/punchlist-[a-f0-9]{64}\/host\.sock$/;
 const profiles: string[] = [];
@@ -32,13 +35,11 @@ beforeAll(async () => {
   await buildSocketFixture(buildDir);
 }, processTimeout);
 
-afterAll(() => fs.rmSync(buildDir, { recursive: true, force: true }));
+afterAll(() => fs.rmSync(buildDir, { recursive: true, force: true }), processTimeout);
 
-async function exit(child: ChildProcess, kill = false) {
-  if (child.exitCode !== null || child.signalCode !== null) return;
-  const exited = once(child, 'exit');
-  if (kill) child.kill('SIGKILL');
-  await exited;
+async function exit(child: ReturnType<typeof startChild>, kill = false) {
+  if (kill) await child.stop('hard');
+  else await child.result;
 }
 
 afterEach(async () => {
@@ -52,7 +53,7 @@ afterEach(async () => {
   }
   endpoints.clear();
   for (const root of profiles.splice(0)) fs.rmSync(root, { recursive: true, force: true });
-});
+}, processTimeout);
 
 it('resolves the platform install home without reading settings', () => {
   const root = temporaryProfile();
@@ -121,18 +122,12 @@ async function starter(profile: string, style: 'profile' | 'explicit', barrier =
     : { PUNCHLIST_HOME: home ?? path.join(profile, 'Punchlist') };
   const args = { appData: profile, env };
   const cwd = style === 'profile' ? profile : buildDir;
-  const child = fork(path.join(buildDir, 'localSocketProcess.mjs'), ['owned', JSON.stringify(args), barrier], {
-    cwd, execArgv: [], silent: true,
-  });
+  const { child, receive } = startChildChannel({
+    name: 'the ownership fixture', kind: 'fork', file: path.join(buildDir, 'localSocketProcess.mjs'),
+    stopTarget: 'handle',
+    args: ['owned', JSON.stringify(args), barrier], options: { cwd, execArgv: [], silent: true },
+  }, 'Ownership fixture exited');
   children.push(child);
-  let stderr = '';
-  child.stderr?.on('data', (chunk) => { stderr += String(chunk); });
-  const messages = on(child, 'message', { close: ['exit'] });
-  async function receive() {
-    const event = await messages.next();
-    if (event.done) throw new Error(`Ownership fixture exited: ${child.exitCode ?? child.signalCode}\n${stderr}`);
-    return event.value[0];
-  }
   const endpoint = await receive() as string;
   endpoints.add(endpoint);
   return {
@@ -273,6 +268,47 @@ it('preserves the startup error if closing the listener also fails', async () =>
   }
 }, processTimeout);
 
+it('the default accept handler closes its peer without closing the owner', async () => {
+  const install = resolveInstall({ appData: temporaryProfile(), env: {} });
+  const tracked = new Set<PassThrough>();
+  const close = vi.fn(async () => {});
+  const listen = vi.spyOn(localSocket, 'listenLocal');
+  let deliver: ((peer: PassThrough) => void) | undefined;
+  listen.mockImplementation(async (_endpoint, accept) => {
+    deliver = (peer) => {
+      tracked.add(peer);
+      peer.once('close', () => tracked.delete(peer));
+      accept(peer);
+    };
+    return { close };
+  });
+  const peer = new PassThrough();
+  const control = new PassThrough();
+  try {
+    const { owner } = await startOwned(install, () => 'ready');
+    const disconnected = once(peer, 'close');
+    deliver!(peer);
+    expect(peer.destroyed).toBe(true);
+    await disconnected;
+    expect(tracked.size).toBe(0);
+    expect(close).not.toHaveBeenCalled();
+
+    const accept = vi.fn();
+    const held = await startOwned(install, () => 'ready', accept);
+    deliver!(control);
+    expect(accept).toHaveBeenCalledExactlyOnceWith(control);
+    expect(control.destroyed).toBe(false);
+    expect(tracked).toEqual(new Set([control]));
+    expect(close).not.toHaveBeenCalled();
+    await held.owner.close();
+    await owner.close();
+  } finally {
+    peer.destroy();
+    control.destroy();
+    listen.mockRestore();
+  }
+});
+
 it('startOwned destroys peers by default', async () => {
   const install = resolveInstall({ appData: temporaryProfile(), env: {} });
   const endpoint = await ownershipEndpoint(install);
@@ -286,3 +322,6 @@ it('startOwned destroys peers by default', async () => {
     await owner.close();
   }
 }, processTimeout);
+
+vi.setConfig(processDeadlines('testTimeout', 'hookTimeout'));
+export const keepDefaultDeadlines = true;

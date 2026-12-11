@@ -1,6 +1,10 @@
 // A Q&A log update whose working files are held by another program as it tidies up (a sync client uploading the new
 // version, say) is still a save: it says so, records what it wrote, and the files left behind go at a later update.
 // The app's Store on the real log files code, a CSV log of 2,000 questions in a temporary folder; the lock is a stand-in.
+import { diligenceQuestions } from '../backend/dealList';
+import { processDeadlines } from '../setup/processDeadlines';
+import { processTimeout } from '../deadlines';
+import { expectOk } from '../expectOk';
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
 import { Store } from '../../src/app/store';
@@ -22,7 +26,9 @@ let t = 0; const clock = { now: () => new Date(Date.UTC(2026, 10, 17, 10, 0, 0, 
 let seq = 0; const ids = { next: (p: string) => `${p}_01HZZZZZZZZZZZZZZZZ${String(seq++).padStart(7, '0')}` };
 
 const N = 2000; const FILE = 'Proseware Q&A log.csv'; const columns = ['No.', 'Question', 'Response'];
-const text = (i: number) => `Question ${i}: please confirm item ${i}.`;
+// The race fixtures edit raw CSV lines, so use requests that do not need CSV quoting.
+const wording = diligenceQuestions().filter((text) => !/[",]/.test(text));
+const text = (number: number) => wording[number - 1];
 const busy = () => Object.assign(new Error('EBUSY: resource busy or locked'), { code: 'EBUSY' });
 
 async function setup() {
@@ -46,11 +52,11 @@ async function setup() {
   // Only the complete log is setup; every save and race below still uses the real files.
   const imported = prepareImport(rows, suggestMapping(columns)).rows.map((row) => ({ ...row, askedBy: FIRM }));
   const seeded = await store.dispatch(ImportQuestions, { dealId, rows: imported }, { quiet: true });
-  expect(seeded.ok).toBe(true);
-  expect((await keepImportedLog(store, dealId, {
+  expectOk(seeded);
+  expectOk(await keepImportedLog(store, dealId, {
     path: path.join(folder, FILE), sheet: 'Sheet1', headerRow: 1, columns, mapping: suggestMapping(columns),
     make: true, rows,
-  })).ok).toBe(true);
+  }));
   const q5 = dealQuestions(store.get(), dealId).find((q) => q.text === text(5))!;
   return { folder, store, dealId, q5 };
 }
@@ -79,7 +85,7 @@ describe('a Q&A log update whose working files are busy as it tidies up', () => 
     });
     const first = await updateQaLog(store, dealId);
     expect(first.kind).toBe('updated');
-    expect(row(folder, 5)).toBe('5,Question 5: please confirm item 5.,Answer v1');
+    expect(row(folder, 5)).toBe(`5,${text(5)},Answer v1`);
     expect(logOf(store, dealId)!.last!.sent![q5.id]).toMatchObject({ response: 'Answer v1' });   // what was written is recorded
     expect(leftovers(folder).map((n) => n.slice(-4)).sort()).toEqual(['.old', '.tmp']);
     vi.restoreAllMocks();
@@ -89,10 +95,10 @@ describe('a Q&A log update whose working files are busy as it tidies up', () => 
     later();
     const second = await updateQaLog(store, dealId);
     expect(second).toMatchObject({ kind: 'updated', counts: { updated: 1 } });
-    expect(row(folder, 5)).toBe('5,Question 5: please confirm item 5.,Answer v2 (corrected)');
+    expect(row(folder, 5)).toBe(`5,${text(5)},Answer v2 (corrected)`);
     expect(leftovers(folder)).toEqual([]);
-    expect(fs.readdirSync(path.join(folder, '01. Archive'))).toHaveLength(2);
-  }, 60_000);
+    expect(fs.readdirSync(path.join(folder, '01. Archive'))).toHaveLength(2);   // both versions replaced are kept, dated
+  }, processTimeout);
 
   it('says it saved, and records what it wrote, when this PC\'s own scratch folder for the update can\'t be removed', async () => {
     const { folder, store, dealId, q5 } = await setup();
@@ -104,9 +110,9 @@ describe('a Q&A log update whose working files are busy as it tidies up', () => 
     }) as typeof fs.rmSync);
     const r = await updateQaLog(store, dealId);
     expect(r.kind).toBe('updated');
-    expect(row(folder, 5)).toBe('5,Question 5: please confirm item 5.,Answer v1');
+    expect(row(folder, 5)).toBe(`5,${text(5)},Answer v1`);
     expect(logOf(store, dealId)!.last!.sent![q5.id]).toMatchObject({ response: 'Answer v1' });
-  }, 60_000);
+  }, processTimeout);
 
   it('never takes away another PC\'s new version not yet in place, another log\'s file, or a team file named alike', async () => {
     const { folder, store, dealId, q5 } = await setup();
@@ -128,7 +134,7 @@ describe('a Q&A log update whose working files are busy as it tidies up', () => 
     expect(again.kind).toBe('updated');
     expect([fresh, other, theirs, dated, workbook].map((f) => fs.existsSync(f)))
       .toEqual([true, true, true, true, true]);
-  }, 60_000);
+  }, processTimeout);
 });
 
 describe('a Q&A log update while responses are typed in the app (#40)', () => {
@@ -152,7 +158,7 @@ describe('a Q&A log update while responses are typed in the app (#40)', () => {
       const saved = await save(req);
       for (let i = 1; i <= 10; i++) {
         const typed = await answer(i, `App answer ${i}`);
-        expect(typed.ok).toBe(true);
+        expectOk(typed);
       }
       return saved;
     };
@@ -168,5 +174,8 @@ describe('a Q&A log update while responses are typed in the app (#40)', () => {
     ]);
     expect([row(folder, 1), row(folder, 10)])
       .toEqual([`1,${text(1)},Answer 1 revised by the lender`, `10,${text(10)},Answer 10 revised by the lender`]);
-  }, 120_000);
+  }, processTimeout);
 });
+
+vi.setConfig(processDeadlines('testTimeout'));
+export const keepDefaultDeadlines = true;

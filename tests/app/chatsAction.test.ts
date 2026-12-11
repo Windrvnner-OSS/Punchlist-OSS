@@ -1,4 +1,10 @@
+import { processDeadlines } from '../setup/processDeadlines';
+import { expectOk } from '../expectOk';
+import { chained } from '../../src/domain/errors';
 import { expect, test, vi } from 'vitest';
+import { hostSignIn } from '../../src/host/hostSignIn';
+import { tokenHolder } from '../../src/backend/signInToken';
+import { deferred } from '../fixtures/deferred';
 import { CreateFinding, DeleteFinding } from '../../src/app/commands/findings';
 import { CreateQuestion } from '../../src/app/commands/questions';
 import { convKey } from '../../src/app/conversationScope';
@@ -8,13 +14,15 @@ import { createCatalogSession } from '../../src/app/dispatchCatalog';
 import { ok, resultValue } from '../../src/domain/result';
 import { deal, make } from './conversationsKit';
 
+vi.setConfig(processDeadlines('testTimeout'));
+
 test('lists and reads saved conversations through the host catalog, including after restart', async () => {
   const sources = [{ doc: 'Lease.pdf', docId: 'lease', loc: 'p. 2', quote: 'The lease term is ten years.' }];
   const { store, kv, local } = make({ ai: { answer: async () => ok({ text: 'Ten years.', sources }) } });
   const dealId = await deal(store);
   for (const [conv, text] of [['c0001', 'Check the loan'], ['c0002', 'Check the lease']]) {
     const accepted = await queueConversation(store, { scope: { kind: 'deal', dealId, conv }, text }, true);
-    if (!accepted.ok) throw new Error(accepted.error.message);
+    if (!accepted.ok) throw chained(accepted.error.message, accepted.error);
     await accepted.value.done;
   }
   const session = createCatalogSession(store);
@@ -77,28 +85,54 @@ test('shows the live research of an answer started by another host session', asy
 
 
 test('names a pending reply that waits for sign-in', async () => {
-  const { store } = make();
+  const holder = tokenHolder({ token: 'initial-key' });
+  const signin = hostSignIn({ holder, apiKey: true, validate: async () => ok(undefined) });
+  const entered = deferred<void>();
+  const release = deferred<void>();
+  const { store } = make({
+    signin,
+    ai: { answer: async ({ message }) => {
+      if (message === 'Read the lease.') {
+        entered.resolve();
+        await release.promise;
+      }
+      return ok({ text: `Response to: ${message}`, sources: [] });
+    } },
+  });
   await store.boot();
-  const prompt = { id: 'prompt', role: 'me', at: '', text: 'Read the lease.', state: 'done' } as const;
-  const pending = { id: 'pending', role: 'ai', at: '', text: '', state: 'pending' } as const;
-  const done = { ...pending, id: 'done', state: 'done' } as const;
-  store.setThread('all', [prompt, pending, done]);
-  const get = store.get.bind(store);
-  const signin = { out: true, sso: true, apiKey: true };
-  const state = vi.spyOn(store, 'get').mockImplementation(() => ({ ...get(), signin }));
+  await store.settleSignIn();
+  const scope = { kind: 'all' as const };
+  const history = resultValue(await queueConversation(store, { scope, text: 'Read the permit.' }, true));
+  resultValue(await history.done);
   const session = createCatalogSession(store);
-  const read = () => session.dispatch({ name: 'Chats', input: { chat: 'all' } });
-  const withoutWait = expect.not.objectContaining({ waitingForSignIn: expect.anything() });
-  const withMessages = (...messages: unknown[]) => ({ ok: true, value: { data: { messages } } });
+  const read = async () => {
+    const active = resultValue(await session.dispatch({ name: 'Chats', input: { chat: 'all' } }));
+    expect(active.kind).toBe('action');
+    const { data } = active as { data: { messages: { role: string; state: string; waitingForSignIn?: boolean }[] } };
+    return data.messages;
+  };
+  const queued = resultValue(await queueConversation(store, { scope, text: 'Read the lease.' }, true));
   try {
-    expect(await read()).toMatchObject(withMessages(
-      { role: 'me' }, { state: 'answering', waitingForSignIn: true }, withoutWait,
-    ));
-    signin.out = false;
-    expect(await read()).toMatchObject(withMessages({ role: 'me' }, withoutWait, withoutWait));
+    await entered.promise;
+    const before = await read();
+    expect(before.map(({ waitingForSignIn }) => waitingForSignIn)).toEqual(Array(4).fill(undefined));
+    holder.refused('initial-key');
+    await store.settleSignIn();
+    const waiting = await read();
+    expect(waiting.map(({ waitingForSignIn }) => waitingForSignIn)).toEqual([undefined, undefined, undefined, true]);
+    expect(waiting[3]).toMatchObject({ role: 'ai', state: 'answering' });
+    resultValue(await signin.paste('replacement-key'));
+    await store.settleSignIn();
+    release.resolve();
+    resultValue(await queued.done);
+    const done = await read();
+    expect(done.map(({ waitingForSignIn }) => waitingForSignIn)).toEqual(Array(4).fill(undefined));
+    expect(done[3]).toMatchObject({ role: 'ai', state: 'done', text: 'Response to: Read the lease.' });
   } finally {
-    state.mockRestore();
+    release.resolve();
+    await queued.done;
     session.dispose();
+    signin.close();
     await store.quiesce();
   }
 });
@@ -108,7 +142,7 @@ test('saves the question and its pending reply together before answering', async
   await store.boot();
   const save = vi.spyOn(store, 'saveConversationIntake');
   const accepted = await queueConversation(store, { scope: { kind: 'all' }, text: 'Read the lease.' }, true);
-  expect(accepted.ok).toBe(true);
+  expectOk(accepted);
   expect(save).toHaveBeenCalledTimes(1);
   const [, messages] = save.mock.calls[0];
   expect(messages).toMatchObject([

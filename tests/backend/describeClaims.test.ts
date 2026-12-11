@@ -4,7 +4,8 @@
 import { expect, it, vi } from 'vitest';
 import { currentStopSignal } from '../../src/backend/signInToken';
 import { stopCut } from '../../src/backend/stopCut';
-import { bare, FA, Mem, searching, SIDE } from './aiKit';
+import { bare, FA, searching, SIDE } from './aiKit';
+import { Mem } from '../adapters/memRepo';
 import { checkLines } from './reviewKit';
 
 type ClaimLine = { claim?: { keys: string[] }; release?: { keys: string[] } };

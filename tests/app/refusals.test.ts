@@ -39,6 +39,7 @@ import { IndexDeal } from '../../src/app/actions/indexDeal';
 import { IndexingProgress } from '../../src/app/actions/indexingProgress';
 import { Usage } from '../../src/app/actions/usage';
 import { LocateDealFolder, MissingFolders, UseLocatedFolders } from '../../src/app/actions/locateFolders';
+import { MarkItems } from '../../src/app/actions/markItems';
 import { ScanDealFolder } from '../../src/app/actions/scanDealFolder';
 import { LookForNewDocuments } from '../../src/app/actions/lookForNewDocuments';
 import { LookUpKeyInformation } from '../../src/app/actions/lookUpKeyInformation';
@@ -89,6 +90,7 @@ const CANNOT_REFUSE = ['ListDeals', 'AppStatus', 'ListAvailableDeals', 'SearchAl
 
 const MISSING = { kind: 'notFound' } as const;
 const NOT_OFFERED = { kind: 'rejected' } as const;
+const NOT_IN_PREVIEW_REFUSAL = { kind: 'rejected', reason: 'notInPreview' } as const;
 /** a document service that cannot list the data room */
 const NO_LIST = { list: undefined };
 const NO_RANK = { rankDocuments: undefined };
@@ -145,6 +147,7 @@ const documentRows = (): Row[] => [
   noDeal(LookForNewDocuments, gone),
   noDeal(ScanDealFolder, { ...gone, paths: ['D:/Room'] }),
   noDeal(MissingFolders, gone),
+  noDeal(MarkItems, { ...gone, itemId: 'i_000000000000000000000000', status: 'clear' }),
   noDeal(LocateDealFolder, { ...gone, folder: 'D:/Room', path: 'E:/Room' }),
   noDeal(UseLocatedFolders, { ...gone, placements: [{ folder: 'D:/Room', local: 'E:/Room' }] }),
   noDeal(SearchDeal, { ...gone, query: 'x' }),
@@ -330,7 +333,7 @@ const rows = (): Row[] => {
         layer: 'broad', reading: { source: { kind: 'paste', text: 'Audited accounts' }, reads: [{ n: 1, k: 'item' }] },
         bringIn: [1], askSame: true, askReword: true,
       }))),
-    onDeal(ApplyChecklistImport, 'a position the preview did not return', NOT_OFFERED, async ({ made }) => {
+    onDeal(ApplyChecklistImport, 'a position the preview did not return', NOT_IN_PREVIEW_REFUSAL, async ({ made }) => {
       const refused = refusal(await ApplyChecklistImport.run(made.store, {
         layer: 'broad', items: [{ text: 'Audited accounts' }], file: '', remove: [3], revisions: REVIEWED,
       }));
@@ -407,7 +410,6 @@ describe('the refusals of the actions', () => {
       expect(failure?.message.length).toBeGreaterThan(0);
       if (!row.expected.reason) expect(failure).not.toHaveProperty('reason');
     },
-    60_000,
   );
 
   it('has a row for every action', () => {
@@ -431,10 +433,10 @@ describe('the refusals of the actions', () => {
       ...state, ops: { ...state.ops, [op.id]: op }, signin: { out: true, sso: true, apiKey: false },
     });
     expect(refusal((await made.store.retryOp(op.id)) as any)).toMatchObject({ kind: 'rejected', reason: 'signedOut' });
-  }, 60_000);
+  });
 
   it('is built on a deal of 2,000 questions', async () => {
     const { made, dealId } = await sharedDeal();
     expect(dealQuestions(made.store.get(), dealId).length).toBeGreaterThanOrEqual(QUESTIONS);
-  }, 60_000);
+  });
 });

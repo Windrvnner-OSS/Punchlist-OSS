@@ -1,4 +1,7 @@
+import { expectOk } from '../expectOk';
+import { waitForStep } from '../deadlines';
 import { rmSync, writeFileSync } from 'node:fs';
+import { processDeadlines } from '../setup/processDeadlines';
 import path from 'node:path';
 import { setImmediate } from 'node:timers/promises';
 import { afterAll, beforeAll, expect, test, vi } from 'vitest';
@@ -13,7 +16,7 @@ import { runDraftAll } from '../../src/app/actions/draftAll';
 import { freshen } from '../../src/app/folderWatch';
 import {
   base, buildFixture, cleanFixture, fixture, gate, fixtureCall, processHost, processTimeout, seed, undo,
-  workbookTimeout,
+  registerLifecycleHostCleanup,
 } from './hostLifecycleHarness';
 
 import {
@@ -24,7 +27,7 @@ import './hostWorkStartup';
 import './hostWorkReassociation';
 
 beforeAll(() => buildFixture(), processTimeout);
-afterAll(() => cleanFixture());
+afterAll(() => cleanFixture(), processTimeout);
 
 test('an unattached host starts folder discovery for its deals', async () => {
   const options = fixture();
@@ -55,15 +58,17 @@ test('retirement stops Store waits before admitted work completes', async () => 
     retired.resolve(store.quiescing);
     return ok(undefined);
   });
-  await started.promise;
-  const closing = host.close();
-  await setImmediate();
-  release.resolve();
+  let closing: Promise<void> | undefined;
   try {
-    expect(await retired.promise).toBe(true);
+    await waitForStep(started.promise, 'the admitted Store work to start', 25_000);
+    closing = host.close();
+    await setImmediate();
+    release.resolve();
+    expect(await waitForStep(retired.promise, 'the work to observe Store retirement', 25_000)).toBe(true);
   } finally {
+    release.resolve();
     await admitted;
-    await closing;
+    await (closing ?? host.close());
   }
 }, processTimeout);
 
@@ -80,7 +85,7 @@ test('a concurrent deal load joins draft recovery after record publication', asy
       await store.loadDeal(input.dealId, { gaps: false });
       return store.dispatch(store.commandNamed('RequestDraft')!, input);
     }));
-    await requested.promise;
+    await waitForStep(requested.promise, 'the first host to request the draft', 25_000);
     const gaps = vi.fn(async () => ok([]));
     const responses = vi.fn(async () => ok({ heard: [], marked: [] }));
     const listQuestions = vi.fn();
@@ -88,7 +93,7 @@ test('a concurrent deal load joins draft recovery after record publication', asy
       pause: releaseRecovery.promise, reading: recoveryRead.resolve, gaps, responses, listQuestions,
     });
     try {
-      await recoveryRead.promise;
+      await waitForStep(recoveryRead.promise, 'draft recovery to read the question', 25_000);
       const store = other.active()!.store;
       expect(store.get().questions[input.questionId].draft?.opId).toBe(requestedDraft.opId);
       const opened = Promise.all([store.loadDeal(input.dealId), freshen(store, input.dealId)]);
@@ -140,8 +145,7 @@ test('accepted chat persists the answer and suggestions after all clients detach
     const { chat, messageId } = accepted.value.data;
     key = chat.key;
     expect(await host.control.next('answer started')).toMatchObject({ attachments: [attachment] });
-    host.caller.kill('SIGKILL');
-    await host.callerExit;
+    await host.caller.stop('hard');
     await host.control.next('public detach');
     host.control.send('release answer');
     expect(await host.control.next('suggestion')).toContain(input.questionId);
@@ -162,7 +166,8 @@ test('accepted chat persists the answer and suggestions after all clients detach
     await undo(host, imports[0].id);
     expect(Object.keys(await fixtureCall(host, 'questions') as Record<string, Question>)).toHaveLength(2);
     expect(await fixtureCall(host, 'work calls')).toMatchObject({ answers: 1, suggestions: 1 });
-    process.kill(host.pid, 'SIGKILL');
+    expect(await host.isCurrent()).toBe(true);
+    await host.crash();
     await host.eof;
   } finally {
     await host.close();
@@ -192,7 +197,8 @@ test('an unanswered accepted chat is retryable after the host dies', async () =>
     expect(accepted).toMatchObject({ ok: true, value: { kind: 'action', data: { chat: { key: expect.any(String) } } } });
     key = accepted.value.data.chat.key;
     await host.control.next('answer started');
-    process.kill(host.pid, 'SIGKILL');
+    expect(await host.isCurrent()).toBe(true);
+    await host.crash();
     await host.hostExit;
     await host.eof;
   } finally {
@@ -209,14 +215,15 @@ test('an unanswered accepted chat is retryable after the host dies', async () =>
     expect(await fixtureCall(restarted, 'work calls')).toMatchObject({ answers: 0, suggestions: 0 });
     const messageId = restored[1].id;
     restarted.ipc.send('command', {
-      kind: 'retry answer', value: { dealId: input.dealId, messageId }, id: 'retried',
+      kind: 'retry answer', value: { dealId: input.dealId }, id: 'retried',
     });
-    expect(await restarted.control.next('answer started')).toMatchObject({ message: text, runId: messageId });
+    // The fixture sees the model's private run key. Retry preserves the transcript's message ID, not that key.
+    expect(await restarted.control.next('answer started')).toMatchObject({ message: text });
     restarted.control.send('release answer');
     expect(await restarted.ipc.next('retried')).toMatchObject({ ok: true });
     expect(await fixtureCall(restarted, 'thread', key)).toMatchObject([
       { role: 'me', state: 'done', text },
-      { role: 'ai', state: 'done', text: 'The agreement covers operating costs.' },
+      { id: messageId, role: 'ai', state: 'done', text: 'The agreement covers operating costs.' },
     ]);
   } finally {
     await restarted.close();
@@ -230,8 +237,7 @@ test('accepted draft-all work finishes after the caller detaches', async () => {
   try {
     host.ipc.send('command', { kind: 'draft all', value: input.dealId, id: 'batch' });
     expect(await host.control.next('draft started')).toBe(input.questionId);
-    host.caller.kill('SIGKILL');
-    await host.callerExit;
+    await host.caller.stop('hard');
     await host.control.next('public detach');
     host.control.send('release draft');
     expect(await host.control.next('public result')).toMatchObject({
@@ -262,7 +268,8 @@ test('restart exposes Retry for an orphaned draft request without opening its de
     for (let index = 0; index < 5; index++) started.push(await host.control.next('draft started'));
     expect(new Set(started).size).toBe(5);
     expect(started).toContain(input.questionId);
-    process.kill(host.pid, 'SIGKILL');
+    expect(await host.isCurrent()).toBe(true);
+    await host.crash();
     await host.hostExit;
     await host.eof;
   } finally {
@@ -307,8 +314,7 @@ workbookTest('busy log retry after detach saves the original workbook and preser
   try {
     host.ipc.send('command', { kind: 'update log', value: input.dealId, id: 'update' });
     expect(await host.control.next('log save')).toMatchObject({ result: { ok: true, value: { status: 'later' } } });
-    host.caller.kill('SIGKILL');
-    await host.callerExit;
+    await host.caller.stop('hard');
     await host.control.next('public detach');
     host.control.send('release busy log');
     expect(await host.control.next('public result')).toMatchObject({
@@ -329,7 +335,7 @@ workbookTest('busy log retry after detach saves the original workbook and preser
   } finally {
     await host.close();
   }
-}, workbookTimeout);
+}, processTimeout);
 
 workbookTest('restart finds the pending workbook update without explicit retry', async () => {
   const options = fixture();
@@ -339,7 +345,8 @@ workbookTest('restart finds the pending workbook update without explicit retry',
   const host = await processHost(options, base, env);
   try {
     expect(await fixtureCall(host, 'update log', input.dealId)).toMatchObject({ kind: 'retrying' });
-    process.kill(host.pid, 'SIGKILL');
+    expect(await host.isCurrent()).toBe(true);
+    await host.crash();
     await host.hostExit;
     await host.eof;
   } finally {
@@ -356,7 +363,7 @@ workbookTest('restart finds the pending workbook update without explicit retry',
   } finally {
     await restarted.close();
   }
-}, workbookTimeout);
+}, processTimeout);
 
 test('draft all skips a response saved ahead of its queued request', async () => {
   const options = fixture();
@@ -391,12 +398,12 @@ test('draft all skips a response saved ahead of its queued request', async () =>
     const edit = store.dispatch(store.commandNamed('SetResponse')!, {
       dealId: input.dealId, questionId: input.questionId, response: 'Reviewed response',
     });
-    await editing.promise;
+    await waitForStep(editing.promise, 'the reviewed response write to start', 25_000);
     const approved = store.get().questions[input.questionId];
     const batch = runDraftAll(store, input.dealId, undefined, false, [approved]);
-    await queued.promise;
+    await waitForStep(queued.promise, 'the draft request to queue', 25_000);
     releaseWrite.resolve();
-    expect((await edit).ok).toBe(true);
+    expectOk(await edit);
     expect(await batch).toEqual({ ok: true, value: [{ questionId: input.questionId, outcome: 'skipped' }] });
     expect(draft).not.toHaveBeenCalled();
     expect(store.get().questions[input.questionId].response).toBe('Reviewed response');
@@ -405,3 +412,7 @@ test('draft all skips a response saved ahead of its queued request', async () =>
     await host.close();
   }
 }, processTimeout);
+
+registerLifecycleHostCleanup();
+vi.setConfig(processDeadlines('testTimeout', 'hookTimeout'));
+export const keepDefaultDeadlines = true;

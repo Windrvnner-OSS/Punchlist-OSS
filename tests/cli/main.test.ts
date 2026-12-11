@@ -59,10 +59,10 @@ test('open with a number outside the list is refused and is never read as a name
   expect(wrote('GetDeal')).toHaveLength(0);
 });
 
-test('open replaces a damaged state file and a failed save is reported', async () => {
+test('open saves a new selection after damage and reports a refused save', async () => {
   const { go, home } = setup();
   writeFileSync(path.join(home, 'cli.json'), '{"deal":17}');
-  expect(await go('questions')).toBe(1);
+  expect(await go('questions')).toBe(2);
   expect(await go('open', '1')).toBe(0);
   expect(JSON.parse(readFileSync(path.join(home, 'cli.json'), 'utf8'))).toMatchObject({ deal: 'd_a' });
   const blocked = setup();
@@ -145,7 +145,8 @@ test('login reads status before it reads an enabled key from the pipe and never 
     { name: 'SignIn', input: { status: true } },
     { name: 'SignIn', input: { key: 'sk-secret-123' } },
   ]);
-  expect(JSON.parse(out.join('')).ok).toBe(true);
+  const outputOk = JSON.parse(out.join('')).ok;
+  expect(outputOk).toBe(true);
   expect(out.join('') + err.join('')).not.toContain('sk-secret-123');
   for (const file of readdirSync(home)) expect(readFileSync(path.join(home, file), 'utf8')).not.toContain('sk-secret');
 });
@@ -282,7 +283,10 @@ test('what cannot be understood is a usage error and sends nothing', async () =>
 test('with --format json a usage error is the error envelope too', async () => {
   const { go, out } = setup();
   expect(await go('nonsense', '--format', 'json')).toBe(2);
-  expect(JSON.parse(out.join(''))).toMatchObject({ ok: false, error: { code: 'invalid' } });
+  expect(JSON.parse(out.join(''))).toMatchObject({
+    ok: false,
+    error: { code: 'notFound', message: expect.stringContaining('"nonsense" is not a command') },
+  });
   const flagless = setup();
   expect(await flagless.go('questions', '--from', '--format', 'json')).toBe(2);
   expect(JSON.parse(flagless.out.join('')).ok).toBe(false);
@@ -360,7 +364,8 @@ test('a flag that only selects the entry is accepted, and --help beats --approve
 test('the last --format wins, for the receipt style as for the answer', async () => {
   const { go, out } = setup();
   expect(await go('questions', '--deal', '1', '--format', 'text', '--format', 'json')).toBe(0);
-  expect(JSON.parse(out.join('')).ok).toBe(true);
+  const outputOk = JSON.parse(out.join('')).ok;
+  expect(outputOk).toBe(true);
 });
 
 test('a flag that is on or off for one command and a list for another is read by the command typed', async () => {

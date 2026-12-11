@@ -1,12 +1,37 @@
 import fs from 'node:fs';
+import { processDeadlines } from '../setup/processDeadlines';
 import path from 'node:path';
-import { nodeFolder } from '../../src/backend/nodeFolder';
-import { WriterFlushes } from '../../src/backend/publishedBytes';
 import { expect, it, vi } from 'vitest';
+import { nodeFolder } from '../../src/backend/nodeFolder';
+import { publishExclusiveBytes, WriterFlushes } from '../../src/backend/publishedBytes';
 import { PendingSaves } from '../../src/backend/pendingSaves';
 import { publishedName } from '../../src/backend/sealedSave';
 import { SharedFolderAdapter } from '../../src/backend/sharedFolderAdapter';
+import { errorText } from '../../src/domain/result';
 import { failure, fixture, holdSharedStage, save } from './sharedFolderAdapterKit';
+import { combineErrors } from '../../src/backend/sharedSavePlacement';
+
+
+
+it('reports the link cause and retains the copy error code when both placements fail', () => {
+  const { shared } = fixture();
+  const link = new Error('Link failed', { cause: new Error('Link service refused the operation') });
+  vi.spyOn(fs, 'linkSync').mockImplementationOnce(() => { throw link; });
+  const stage = () => publishExclusiveBytes(
+    shared, 'binary', Buffer.from([1]),
+    (name, _data, place) => place?.(path.join(shared, 'absent'), path.join(shared, name)),
+    undefined, new WriterFlushes(),
+  );
+  expect(stage).toThrow(expect.objectContaining({
+    code: 'ENOENT',
+    cause: expect.objectContaining({
+      cause: expect.objectContaining({
+        message: expect.stringContaining('Link failed: Link service refused the operation'),
+        cause: expect.objectContaining({ code: 'ENOENT' }),
+      }),
+    }),
+  }));
+});
 
 it.each(['EPERM', 'EACCES', 'EIO'])('uses an exclusive copy when linking fails with %s', (code) => {
   const { folder, shared } = fixture();
@@ -187,12 +212,14 @@ it.each(['succeeds', 'fails'] as const)('recovers a Windows writer when its flus
 it('does not place when another writer already marked the frozen draft as attempted', () => {
   const { folder, pending, privateFolder, shared } = fixture();
   const other = new PendingSaves(privateFolder, shared);
+  const sealed = save();
+  pending.freeze(sealed);
   const mark = pending.markAttempt.bind(pending);
   vi.spyOn(pending, 'markAttempt').mockImplementationOnce((id, observed) => {
     other.markAttempt(id);
     return mark(id, observed);
   });
-  expect(new SharedFolderAdapter(folder, pending).save(save()).status).toBe('pending');
+  expect(new SharedFolderAdapter(folder, pending).save(sealed).status).toBe('pending');
   expect(folder.list()).toEqual([]);
 });
 
@@ -327,7 +354,9 @@ it('retries under a fresh name when the staged read failed after exclusive creat
   });
   const read = fs.readFileSync;
   const broken = vi.spyOn(fs, 'readFileSync').mockImplementation((file, options) => {
-    if (typeof file === 'string' && path.dirname(file) === shared && file.endsWith('.tmp')) throw failure('EIO');
+    if (typeof file === 'string' && path.dirname(path.dirname(file)) === shared && file.endsWith('.tmp')) {
+      throw failure('EIO');
+    }
     return read(file, options);
   });
   expect(adapter.save(sealed).status).toBe('pending');
@@ -349,22 +378,25 @@ it('releases an older failed writer handle and does not keep an unbounded histor
   const firstFd = fs.openSync(first, 'wx');
   const secondFd = fs.openSync(second, 'wx');
   const thirdFd = fs.openSync(third, 'wx');
+  // Tests share one process and its descriptor numbers: a closed number may already belong to another test's
+  // file, so a descriptor counts as released when the writer closed it, not when fstat fails.
+  const closed: number[] = [];
+  const realClose = fs.closeSync;
+  const closing = vi.spyOn(fs, 'closeSync').mockImplementation((fd) => {
+    closed.push(fd);
+    return realClose(fd);
+  });
   try {
     flushes.retain(first, firstFd);
     flushes.retain(second, secondFd);
-    expect(() => fs.fstatSync(firstFd)).toThrow(expect.objectContaining({ code: 'EBADF' }));
+    expect(closed).toEqual([firstFd]);
     expect(flushes.retry(second)).toBe(true);
     flushes.retain(third, thirdFd);
     expect(flushes.retry(third)).toBe(true);
     expect(flushes.retry(second)).toBe(false);
   } finally {
-    for (const fd of [firstFd, secondFd, thirdFd]) {
-      try {
-        fs.closeSync(fd);
-      } catch (error) {
-        expect(error).toMatchObject({ code: 'EBADF' });
-      }
-    }
+    closing.mockRestore();
+    for (const fd of [firstFd, secondFd, thirdFd].filter((fd) => !closed.includes(fd))) fs.closeSync(fd);
   }
 });
 
@@ -437,4 +469,17 @@ it('blocks a needs-flush name until retirement after a different physical copy p
   read.mockClear();
   adapter.poll();
   expect(read).toHaveBeenCalledWith(target);
+});
+
+vi.setConfig(processDeadlines('testTimeout'));
+export const keepDefaultDeadlines = true;
+it('keeps both failures as error objects when a cleanup failure follows a placement failure', () => {
+  const first = Object.assign(new Error('placement failed'), { code: 'ENOSPC' });
+  const second = Object.assign(new Error('cleanup failed'), { code: 'EACCES' });
+  const combined = combineErrors('Removing the probe', first, second);
+  const members = (combined.cause as AggregateError).errors;
+  expect(members).toEqual([first, second]);
+  expect(members.map((member: { code: string }) => member.code)).toEqual(['ENOSPC', 'EACCES']);
+  expect(errorText(combined)).toContain('placement failed');
+  expect(errorText(combined)).toContain('cleanup failed');
 });

@@ -1,5 +1,3 @@
-import { isDocumentAccessFailure } from './documentAccess';
-import { prepareSources, sourceKey, type Preparation } from './presentSources';
 /**
  * The check agent: the chat agent's loop (agent.ts), turned to a batch of checklist items. A model works in turns with
  * `open_folder`, `find` and `read` (agentCheckTools.ts) and answers each item as satisfied (`ok`), a `finding` or a
@@ -8,14 +6,18 @@ import { prepareSources, sourceKey, type Preparation } from './presentSources';
  * answer came; the caller (agentCheck.ts) turns each into what the person sees, and an item with no answer is never
  * dropped. A conversation is kept on the model service where it keeps one (agentTalk.ts), one run to a batch.
  */
+import { isDocumentAccessFailure } from './documentAccess';
+import { prepareSources, sourceKey, type Preparation } from './presentSources';
+import { checklistRefusal, requireRunningChecklist } from './checklistRunState';
 import { toolCall } from './agentLedger';
 import { expected } from '../domain/errors';
+import { noted } from '../ports/errorNotes';
 import { keepsSourcePlaces } from '../domain/cite';
 import { answerProblem } from './quoteCheck';
 import { asData } from './documentData';
 import type { Source } from '../domain/model';
 import type { Research } from '../ports';
-import { strings, list as listOf } from './lenient';
+import { modelStrings, list as listOf } from './lenient';
 import { withFewerChanges, type ChangeShare } from './limits';
 import { control } from '../control';
 import { codeOf, type AgentKit, type AgentQuestion, type Cited, type Run, type Sent } from './agentKit';
@@ -28,6 +30,7 @@ import { CHECK_KEYS, CHECK_NATIVE, CHECK_SHAPE, checkToolSpecs, findTool, inline
   from './agentCheckTools';
 import { pageNumber } from './agentSearch';
 import { unknownValuesReason, docsUnusable, sentAs } from './recordIds';
+import { journalNotice } from './agentPrompts';
 import type { TreeKit } from './agentTreeKit';
 
 /** a batch of checklist items: `items` are their ids, as `message` lists them */
@@ -52,6 +55,8 @@ export interface Checked {
   docs: string[];
   /** why a run that `failed` did: what the service said, with its provider and model id */
   cause?: string;
+  /** Original refusal for checklist placement, before it is projected to rows. */
+  refusal?: Error;
 }
 type CheckLimits = { turns: number; width: number; searchPage: number; compactAt: (model: string) => number };
 type CheckOptions = Partial<Omit<CheckLimits, 'compactAt'>> & { compactAt?: number | CheckLimits['compactAt'] };
@@ -122,8 +127,12 @@ class CheckLoop {
       return this.ended('capped');
     } catch (e) {
       if (isDocumentAccessFailure(e)) throw e;
-      if (codeOf(e) === 'unreachable' && !this.itemsBeforeCorrection) throw e;
-      return this.afterFailedCorrection('failed', causeOf(e));
+      const refusal = checklistRefusal();
+      // A late outage is kept below. It cannot reschedule a share that already stopped on refusal.
+      if (!refusal && codeOf(e) === 'unreachable' && !this.itemsBeforeCorrection) throw e;
+      const done = this.afterFailedCorrection('failed', causeOf(e));
+      if (refusal && refusal !== e) noted(e, 'in-flight checklist search');
+      return refusal ? { ...done, refusal } : done;
     }
   }
 
@@ -133,7 +142,7 @@ class CheckLoop {
     // why the last turn could not be read, when the service or the repair said (a failure keeps its reason)
     const why = this.conversation.unreadWhy;
     if (!reply) return this.afterFailedCorrection('failed', why ? causeOf(why) : NO_USABLE_REPLY);
-    if (strings(reply.notes).length) this.run.notes = strings(reply.notes).join(' ');
+    if (modelStrings(reply, 'notes').length) this.run.notes = modelStrings(reply, 'notes').join(' ');
     const tool = typeof reply.tool === 'string' ? reply.tool.trim().toLowerCase() : '';
     if (!tool) return this.answered(reply, this.isLast(turnNumber));
     if (this.itemsBeforeCorrection || this.isLast(turnNumber)) return this.afterFailedCorrection('capped');
@@ -159,13 +168,14 @@ class CheckLoop {
 
   /** one turn's reply, the documents read so far attached as `share` leaves them */
   private async reply(turnNumber: number, share: ChangeShare): Promise<Record<string, unknown> | null> {
+    requireRunningChecklist();
     const { kit, question, run } = this;
-    const { files, preparation = prepareSources([]), listing, got } =
+    const { files, preparation = prepareSources([]), listing, got, listedHandles } =
       await kit.send(run.whole, false, share, (doc) => run.retryPath(doc), question.model).catch((error) => {
         run.discardPendingReads();
         throw error;
       });
-    run.noteListing(listing);
+    run.noteListing(listing, listedHandles);
     if (got.length < run.whole.length) this.dropUnread(got);
     run.confirmRead(got);
     for (const doc of run.whole) if (!this.attached.includes(doc)) this.attached.push(doc);
@@ -230,6 +240,7 @@ class CheckLoop {
     const done = run.ledger.numbered();
     return [
       `${question.message}\n\n`,
+      journalNotice(run.question.deals, run.kit),
       shown.length ? `Documents opened so far (cite them by id):\n${shown.map(docLine).join('\n')}\n\n` : '',
       run.whole.length ? `Given to you whole with this message:\n${listing}\n\n` : '',
       done ? `What you have done so far:\n${done}` : '',
@@ -255,11 +266,11 @@ class CheckLoop {
     const { run, tree, limits } = this;
     if (tool === UNREADABLE_CALL) return run.refuse(unreadableCall(reply.called));
     if (tool === 'open_folder') {
-      const path = strings(reply.folder ?? reply.path).join(' ');
+      const path = modelStrings(reply, 'folder', 'path').join(' ');
       return openFolderTool(run, tree, path, pageNumber(reply.page));
     }
     if (tool === 'find') {
-      const query = strings(reply.query).join(' ');
+      const query = modelStrings(reply, 'query').join(' ');
       if (!query) return run.refuse('You asked to find without words: give "query".');
       return findTool(run, tree, query, pageNumber(reply.page));
     }
@@ -280,9 +291,9 @@ class CheckLoop {
     for (const given of answersIn(reply)) {
       if (seen.has(given.id) || !this.question.items.includes(given.id) || !RESULTS.includes(given.result)) continue;
       seen.add(given.id);
-      const { sources: where, unplaced } = await this.kit.fit('', given.where as Cited[], this.attached, false);
+      const { sources: where, unplaced } = await this.kit.fit('', given.where as Cited[], this.attached);
       if (!last && !this.itemsBeforeCorrection) {
-        const problem = await answerProblem('', where, unplaced);
+        const problem = answerProblem(null, 'body', { sources: where, unplaced, invalid: [] });
         if (problem) problems.push(`${given.id}: ${problem}`);
       }
       // only the citations that found their place count, as the standard model's check counts them
@@ -335,6 +346,6 @@ function answersIn(reply: unknown): { id: string; result: string; where: unknown
     const item = x as { id?: unknown; result?: unknown; where?: unknown; need?: unknown } | null;
     if (!item || typeof item.id !== 'string') return [];
     const result = typeof item.result === 'string' ? item.result.trim().toLowerCase() : '';
-    return [{ id: item.id, result, where: listOf(item.where), need: strings(item.need).join(' ') }];
+    return [{ id: item.id, result, where: listOf(item.where), need: modelStrings(item, 'need').join(' ') }];
   });
 }

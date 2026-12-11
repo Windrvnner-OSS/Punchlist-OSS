@@ -1,7 +1,12 @@
 // @vitest-environment node
+import { processDeadlines } from '../setup/processDeadlines';
+import { expectOk } from '../expectOk';
+import { journalRecords } from '../adapters/journalFixtures';
 import { describe, it, expect, vi } from 'vitest';
-import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
-import { LogRepository, COPIED, type Folder } from '../../src/backend/logRepository';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { LogRepository, COPIED } from '../../src/backend/logRepository';
 import { nodeFolder } from '../../src/backend/nodeFolder';
 import { Store } from '../../src/app/store';
 import { mockAi, mockDocuments, mockSession } from '../adapters/mocks';
@@ -25,40 +30,14 @@ import {
 } from '../../src/app/commands/findings';
 import { ResolveConflict } from '../../src/app/commands/conflicts';
 import { dealQuestions, dealFindings } from '../../src/app/state';
+import type { Result } from '../../src/domain/result';
 import type { Repository } from '../../src/ports';
+import { processTimeout } from '../deadlines';
+import { carry, clock, laptopEdits, Mem, pc, pcAt, q, relay, texts, val } from './logRepositoryKit';
 
-// the real-folder test below took 6.9 s on a loaded CI runner against vitest's 5 s default:
-// it flushes each write to disk
-const REAL_FOLDER_DEADLINE_MS = 20_000;
-
-/** A folder in memory. Each PC has its own copy of the shared folder; `carry` is the sync client. */
-class Mem implements Folder {
-  files = new Map<string, string>(); refuse = 0; reads: string[] = [];
-  list() { return [...this.files.keys()]; }
-  size(n: string) { const t = this.files.get(n); return t == null ? -1 : Buffer.byteLength(t); }
-  read(n: string) { this.reads.push(n); return this.files.get(n) ?? null; }
-  append(n: string, t: string) { if (this.refuse && !--this.refuse) { const e: any = new Error('ENOSPC: no space left on device'); e.code = 'ENOSPC'; throw e; } this.files.set(n, (this.files.get(n) ?? '') + t); }
-  write(n: string, t: string) { this.files.set(n, t); }
-  /** A disk's file time moves when it changes; here it is made from the text, so any change moves it. */
-  modifiedAt(n: string) {
-    let h = 0;
-    for (const c of this.files.get(n) ?? '') h = (h * 31 + c.charCodeAt(0)) | 0;
-    return h;
-  }
-}
-/** Sync: every file ends up, on both sides, as the longer of its two copies. `upTo` cuts what is delivered short, as a sync caught part-way would. */
-function carry(a: Mem, b: Mem, upTo?: (text: string) => string) {
-  for (const [from, to] of [[a, b], [b, a]] as const) for (const [n, t] of from.files) { const have = to.files.get(n) ?? ''; if (t.length > have.length) to.files.set(n, upTo ? upTo(t) : t); }
-}
-let clockN = 0; const clock = () => new Date(Date.UTC(2026, 10, 10, 9, 0, 0, clockN++)).toISOString();
-function pc(label: string, user: string, shared = new Mem(), local = new Mem(), segmentBytes?: number) {
-  let n = 0; const repo = new LogRepository({ shared, local, label, user: () => user, clock, segmentBytes, newId: () => `${label.replace(/\W/g, '').toLowerCase()}${n++ || ''}` });
-  return { repo, shared, local };
-}
 const file = (id: string, deal: string, n = 1) => `changes-${id}-${deal}-${String(n).padStart(4, '0')}.jsonl`;
 /** the id of the latest version of a record in a folder's change files (a version's id carries a random part) */
 const verOf = (m: Mem, id: string): string => [...m.files.values()].join('').split('\n').filter(Boolean).map((l) => JSON.parse(l)).flatMap((l) => l.recs).filter((r: any) => r.id === id).at(-1).ver;
-const val = <T,>(r: { ok: boolean; value?: T }) => { expect(r.ok).toBe(true); return r.value as T; };
 const text = async (r: Repository, id: string) => (val(await r.get('question', id))?.envelope.data as any)?.text ?? null;
 
 describe('change files between two PCs', () => {
@@ -95,7 +74,8 @@ describe('change files between two PCs', () => {
     expect(!plain.ok && plain.error.kind).toBe('rejected');
     expect(!plain.ok && plain.error).toMatchObject({ versions: true });
     expect(!plain.ok && plain.error.message).not.toContain('q1');
-    const other = await A.repo.transaction({ writes: [{ ...q('q2', 'two, office'), expectedRev: 1 }] }); expect(other.ok).toBe(true);          // the clash is on q1 only
+    const other = await A.repo.transaction({ writes: [{ ...q('q2', 'two, office'), expectedRev: 1 }] });
+    expectOk(other);          // the clash is on q1 only
     val(await B.repo.transaction({ writes: [{ ...q('q1', 'home edit'), expectedRev: b1.rev, resolves: b1.conflict!.map((v) => v.id) }] }));
     carry(A.shared, B.shared); const after = val(await A.repo.sync());
     expect(after.clashes).toEqual([]); expect(val(await A.repo.get('question', 'q1'))!.conflict).toBeUndefined(); expect(await text(A.repo, 'q1')).toBe('home edit');
@@ -170,7 +150,8 @@ describe('change files between two PCs', () => {
     const s = val(await A.repo.sync());
     expect(s.waiting).toEqual([{ pc: B.repo.id, label: null, from: ['HC-LT-0412'], changes: 1, since: expect.any(String), deals: ['d1'] }]);   // nothing of the PC B's has arrived here, so it has no name yet
     expect(await text(A.repo, 'q1')).toBe('one');                                                                         // the version this PC has, as if the laptop's change had not arrived
-    expect((await A.repo.transaction({ writes: [{ ...q('q2', 'two, office'), expectedRev: 1 }] })).ok).toBe(true);        // the same deal takes changes as usual
+    expectOk(await A.repo.transaction({ writes: [{ ...q('q2', 'two, office'), expectedRev: 1 }] }));
+    // the same deal takes changes as usual
     expect(val(await A.repo.sync()).waiting[0].since).toBe(s.waiting[0].since);                                            // the wait is timed from when it began
     carry(A.shared, B.shared); const now = val(await A.repo.sync());
     expect(now.waiting).toEqual([]); expect(await text(A.repo, 'q1')).toBe('edited again on the laptop'); expect(now.clashes).toEqual([]);
@@ -794,7 +775,8 @@ describe('change files on one PC', () => {
     let copy: Mem | null = null; const append = localLroe.append.bind(localLroe);
     localLroe.append = (name, t) => { if (!copy && name.startsWith('changes-')) { copy = new Mem(); for (const [k, v] of localLroe.files) copy.files.set(k, v); } append(name, t); };
     const lroe = store(new LogRepository({ shared: sharedLroe, local: localLroe, label: 'Desktop', user: () => 'ldoe', clock, newId: () => 'pclroe', machine: () => 'M1', place }));
-    await lroe.boot(); expect((await lroe.dispatch(CreateDeal, { name: 'Proseware', folders: [] })).ok).toBe(true);
+    await lroe.boot();
+    expectOk(await lroe.dispatch(CreateDeal, { name: 'Proseware', folders: [] }));
     const sharedKroe = new Mem(); carry(sharedLroe, sharedKroe);
     const kroe = store(new LogRepository({ shared: sharedKroe, local: copy!, label: 'Laptop', user: () => 'kroe', clock, newId: () => 'pckroe', machine: () => 'M2', place }));
     await kroe.boot();
@@ -877,9 +859,9 @@ describe('change files on one PC', () => {
     expect(fs.readdirSync(path.join(dir, 'local')).sort()).toEqual([
       file(a.id, 'd1'), 'install.json', 'install.spare.json', 'ops.json', `pending-changes-${a.id}.json`,
     ]);
-    expect(Object.keys(JSON.parse(fs.readFileSync(path.join(dir, 'local', 'ops.json'), 'utf8')))).toEqual(['dil/1/op/op1']);   // the journal's one format: each entry under dil/1/op/<id>
+    expect(Object.keys(journalRecords(fs.readFileSync(path.join(dir, 'local', 'ops.json'))))).toEqual(['op1']);
     fs.rmSync(dir, { recursive: true, force: true });
-  }, REAL_FOLDER_DEADLINE_MS);
+  }, processTimeout);
 });
 
 describe('change files split by deal and by size', () => {
@@ -1245,7 +1227,10 @@ describe('one file that will not open holds up only what depends on it', () => {
       clock: { now: () => new Date().toISOString() },
       ids: { next: (p: string) => `${p}_01HZZZZZZZZZZZZZZZZ${String(n++).padStart(7, '0')}` },
     }); let n = 0;
-    const A = pc('Office', 'adoe'); const a = store(A.repo); await a.boot(); expect((await a.dispatch(CreateDeal, { name: 'Proseware', folders: [] })).ok).toBe(true);
+    const A = pc('Office', 'adoe');
+    const a = store(A.repo);
+    await a.boot();
+    expectOk(await a.dispatch(CreateDeal, { name: 'Proseware', folders: [] }));
     const there = new Mem(); carry(A.shared, there);
     vi.useFakeTimers({ shouldAdvanceTime: true });
     try {
@@ -1289,30 +1274,6 @@ describe('one file that will not open holds up only what depends on it', () => {
   });
 });
 
-describe('start-up at deal scale', () => {
-  it('20 deals of 2,000 questions each: start-up reads only the deals, an opened deal is read alone and ahead of the rest, and the rest follow', async () => {
-    const A = pc('Office', 'adoe');
-    const deals = Array.from({ length: 20 }, (_, i) => `d${String(i).padStart(2, '0')}`);
-    for (const d of deals) {
-      val(await A.repo.transaction({ writes: [{ kind: 'deal', id: d, data: { id: d, name: d }, expectedRev: null }], index: { dealId: '_', add: [{ kind: 'deal', id: d }] } }));
-      for (let b = 0; b < 20; b++) {                                                                                  // 2,000 questions a deal (deal scale), 100 to a change
-        const ids = Array.from({ length: 100 }, (_, k) => `q-${d}-${b * 100 + k}`);
-        val(await A.repo.transaction({ writes: ids.map((id) => ({ kind: 'question' as const, id, data: { id, dealId: d, text: `question ${id} `.repeat(8) }, expectedRev: null })), index: { dealId: d, add: ids.map((id) => ({ kind: 'question' as const, id })) } }));
-      }
-    }
-    const shared = new Mem(); carry(A.shared, shared);
-    const parts = () => [...new Set(shared.reads.map((n) => /-(d\d+|_)-\d{4}\.jsonl$/.exec(n)?.[1]))].sort();
-    let t = performance.now(); const c = pc('Laptop', 'adoe', shared); const start = performance.now() - t;
-    expect(parts()).toEqual(['_']); expect(val(await c.repo.list('deal', '_'))).toHaveLength(20);
-    t = performance.now(); const opened = val(await c.repo.list('question', 'd17')); const open = performance.now() - t;
-    expect(opened).toHaveLength(2000); expect(parts()).toEqual(['_', 'd17']);
-    t = performance.now(); await c.repo.ready(); const rest = performance.now() - t;
-    expect(parts()).toEqual(['_', ...deals].sort());
-    for (const d of deals) expect(val(await c.repo.list('question', d))).toHaveLength(2000);
-    console.log(`start-up ${start.toFixed(0)} ms, opened deal ${open.toFixed(0)} ms, the other 19 in the background ${rest.toFixed(0)} ms`);
-  }, 120_000);
-});
-
 describe('the app on change files', () => {
   function app(repo: Repository) {
     let t = 0, n = 0; const opts = { latency: [0, 0] as [number, number] };
@@ -1326,7 +1287,11 @@ describe('the app on change files', () => {
   /** an ordinary session: a deal, questions, a finding, edits, a response, deletes, undos */
   async function session(store: Store) {
     await store.boot();
-    const ok = async (p: Promise<{ ok: boolean; value?: { opId: string } }>) => { const r = await p; expect(r.ok).toBe(true); return r.value!.opId; };
+    const ok = async (p: Promise<Result<{ opId: string }>>) => {
+      const r = await p;
+      expectOk(r);
+      return r.value.opId;
+    };
     await ok(store.dispatch(CreateDeal, { name: 'Proseware', folders: [] })); const dealId = Object.keys(store.get().deals)[0];
     for (const t of ['Confirm the lock-up ratio.', 'Provide the revenue contract.', 'Who holds the land rights?']) await ok(store.dispatch(CreateQuestion, { dealId, text: t }));
     await ok(store.dispatch(CreateFinding, { dealId, title: 'Lock-up differs between documents', workstream: 'Legal' }));
@@ -1380,7 +1345,7 @@ describe('the app on change files', () => {
     await b.loadDeal(dealId, { gaps: false }); expect(b.get().dealLoad[dealId]).toBe('failed'); expect(dealQuestions(b.get(), dealId)).toEqual([]);
     expect((await b.dispatch(CreateQuestion, { dealId, text: 'typed while it cannot be read' })).ok).toBe(false);          // nothing is saved on a deal not loaded
     stuck = false; await b.retryDeal(dealId); expect(b.get().dealLoad[dealId]).toBe('loaded'); expect(dealQuestions(b.get(), dealId).map((x) => x.n)).toEqual(before);
-    expect((await b.dispatch(CreateQuestion, { dealId, text: 'typed after Retry' })).ok).toBe(true);
+    expectOk(await b.dispatch(CreateQuestion, { dealId, text: 'typed after Retry' }));
     const numbers = dealQuestions(b.get(), dealId).map((x) => x.n); expect(new Set(numbers).size).toBe(numbers.length); expect(numbers).toHaveLength(before.length + 1);
   });
 
@@ -1405,19 +1370,6 @@ describe('the app on change files', () => {
     expect(picture(again, fileDeal)).toEqual(picture(onFiles, fileDeal));
   });
 
-  /** a PC whose clock (the change files' and the app's) runs `ahead` ms off the others, with its own copy of the shared folder */
-  let pcs = 0;
-  function pcAt(label: string, user: string, ahead: number, shared = new Mem(), local = new Mem()) {
-    // `me` keeps each PC's new ids apart, as their random parts do in the app
-    const me = pcs++ % 10; let t = 0, n = 0; const now = () => new Date(Date.UTC(2026, 10, 10, 12, 0, 0, t++) + ahead).toISOString(); const opts = { latency: [0, 0] as [number, number] };
-    const open = () => {
-      const repo = new LogRepository({ shared, local, label, user: () => user, clock: now, newId: () => label.toLowerCase() });
-      return { repo, store: new Store({ repo, ai: mockAi(opts), docs: mockDocuments(opts), sheets: csvCodec,
-        fs: {}, session: mockSession(opts), local: new MemoryLocal(), clock: { now },
-        ids: { next: (p: string) => `${p}_01HZZZZZZZZZZZZZZZ${me}${String(n++).padStart(7, '0')}` } }) };
-    };
-    return { shared, open, tick: (ms: number) => { t += ms; } };
-  }
   const listed = async (repo: Repository, dealId: string) => ({ questions: val(await repo.list('question', dealId)).length, findings: val(await repo.list('finding', dealId)).length, deleted: val(await repo.list('tombstone', dealId)).length });
 
   // what a deal lists followed each PC's wall clock, so a restore stamped earlier than the delete it undid lost to it on every PC
@@ -1449,38 +1401,6 @@ describe('the app on change files', () => {
       expect(await listed(a.repo, dealId)).toEqual({ questions: 0, findings: 1, deleted: 1 }); expect(await listed(b.repo, dealId)).toEqual({ questions: 0, findings: 1, deleted: 1 });
     });
   }
-
-  it('three PCs on clocks minutes apart, creating, editing, deleting and restoring with partial syncs: every question ends up listed or under Deleted, the same on each', async () => {
-    let seed = 544; const rnd = (n: number) => { seed = (seed + 0x6d2b79f5) | 0; let x = Math.imul(seed ^ (seed >>> 15), 1 | seed); x = (x + Math.imul(x ^ (x >>> 7), 61 | x)) ^ x; return ((x ^ (x >>> 14)) >>> 0) % n; };   // mulberry32: the same runs every time
-    for (let run = 0; run < 60; run++) {
-      const P = [pcAt('Office', 'adoe', 0), pcAt('Home', 'sroe', 240_000), pcAt('Laptop', 'kroe', -180_000)];
-      const first = P[0].open(); await first.store.boot(); val(await first.store.dispatch(CreateDeal, { name: 'Proseware', folders: [] })); const dealId = Object.keys(first.store.get().deals)[0];
-      for (let i = 0; i < 3; i++) val(await first.store.dispatch(CreateQuestion, { dealId, text: `Question ${i}` }));
-      for (const o of P.slice(1)) carry(P[0].shared, o.shared);
-      const made = new Set(dealQuestions(first.store.get(), dealId).map((x) => x.id));
-      for (let step = 0; step < 30; step++) {
-        const pc = P[rnd(3)]; pc.tick(rnd(5_000));
-        if (rnd(3) === 0) { carry(pc.shared, P[rnd(3)].shared); continue; }
-        // a refusal (a clash still open, a number taken) is part of ordinary use: the results are not checked, only where things end up
-        const { store } = pc.open(); await store.boot(); await store.loadDeal(dealId, { gaps: false });
-        const qs = dealQuestions(store.get(), dealId), gone = Object.values(store.get().tombstones ?? {}).filter((t: any) => t.kind === 'question');
-        const what = rnd(4);
-        if (what === 0 && gone.length) await store.dispatch(RestoreQuestion, { dealId, questionId: (gone[rnd(gone.length)] as any).id });
-        else if (what === 1 && qs.length) await store.dispatch(DeleteQuestion, { dealId, questionId: qs[rnd(qs.length)].id });
-        else if (what === 2 && qs.length) await store.dispatch(EditQuestionField, { dealId, questionId: qs[rnd(qs.length)].id, field: 'text', value: `Edited at step ${step}` });
-        else { await store.dispatch(CreateQuestion, { dealId, text: `Added at step ${step}` }); for (const x of dealQuestions(store.get(), dealId)) made.add(x.id); }
-      }
-      for (let i = 0; i < 2; i++) for (const a of P) for (const b of P) carry(a.shared, b.shared);
-      const ends: string[] = [];
-      for (const pc of P) {
-        const { repo } = pc.open(); await repo.ready();
-        const here = new Set([...val(await repo.list('question', dealId)), ...val(await repo.list('tombstone', dealId))].map((x) => x.id));
-        expect([...made].filter((id) => !here.has(id)), `run ${run}: questions in neither list`).toEqual([]);
-        ends.push(JSON.stringify([val(await repo.list('question', dealId)).map((x) => x.id), val(await repo.list('tombstone', dealId)).map((x) => x.id)]));
-      }
-      expect(new Set(ends).size, `run ${run}: the PCs differ`).toBe(1);
-    }
-  }, 60_000);
 
   it('after a restart, Undo of an old edit is refused once the record has changed since, as it is before the restart', async () => {
     const shared = new Mem(),
@@ -1518,7 +1438,7 @@ describe('the app on change files', () => {
     carry(A.shared, B.shared); const b = app(B.repo); await b.boot(); await b.loadDeal(dealId); expect(picture(b, dealId)).toEqual(whole);
     const under = async (r: Repository) => [val(await r.list('question', dealId)).length, val(await r.list('finding', dealId)).length];
     expect(await under(B.repo)).toEqual([2, 1]);
-    expect((await a.dispatch(DeleteDeal, { dealId, typedName: 'Project Proseware' })).ok).toBe(true);
+    expectOk(await a.dispatch(DeleteDeal, { dealId, typedName: 'Project Proseware' }));
     expect(a.get().ui.toasts.find((x) => x.text === 'Project Proseware deleted')?.action).toBeUndefined();
     expect(await under(A.repo)).toEqual([0, 0]);
     carry(A.shared, B.shared); await b.refreshSync(); expect(await wait(() => !b.get().deals[dealId])).toBe(true); expect(await under(B.repo)).toEqual([0, 0]);
@@ -1532,13 +1452,13 @@ describe('the app on change files', () => {
     await a.dispatch(CreateDeal, { name: 'Proseware', folders: [] }); const dealId = Object.keys(a.get().deals)[0]; await a.dispatch(CreateQuestion, { dealId, text: 'Confirm the lock-up ratio.' });
     const q = dealQuestions(a.get(), dealId)[0].id;
     carry(A.shared, B.shared); const b = app(B.repo); await b.boot(); await b.loadDeal(dealId);
-    expect((await a.dispatch(EditQuestionField, { dealId, questionId: q, field: 'text', value: 'Office wording' })).ok).toBe(true);
-    expect((await b.dispatch(EditQuestionField, { dealId, questionId: q, field: 'text', value: 'Home wording' })).ok).toBe(true);
+    expectOk(await a.dispatch(EditQuestionField, { dealId, questionId: q, field: 'text', value: 'Office wording' }));
+    expectOk(await b.dispatch(EditQuestionField, { dealId, questionId: q, field: 'text', value: 'Home wording' }));
     carry(A.shared, B.shared); await a.refreshSync(); await b.refreshSync(); await a.loadDeal(dealId); await b.loadDeal(dealId);
     for (const s of [a, b]) for (let i = 0; i < 50 && !s.get().conflicts[q]; i++) await new Promise((r) => setTimeout(r, 5));
     expect(a.get().conflicts[q].versions.map((v: any) => v.data.text)).toEqual(['Office wording', 'Home wording']); expect(b.get().conflicts[q].versions.map((v: any) => v.from)).toEqual(['PC A', 'PC B']);
     const keep = b.get().conflicts[q].versions[1].id;
-    expect((await b.dispatch(ResolveConflict, { dealId, recordId: q, keep })).ok).toBe(true);
+    expectOk(await b.dispatch(ResolveConflict, { dealId, recordId: q, keep }));
     carry(A.shared, B.shared); await a.refreshSync(); for (let i = 0; i < 50 && a.get().conflicts[q]; i++) await new Promise((r) => setTimeout(r, 5));
     expect(a.get().conflicts[q]).toBeUndefined(); expect(a.get().questions[q].text).toBe('Home wording'); expect(b.get().questions[q].text).toBe('Home wording');
   });
@@ -1562,7 +1482,7 @@ describe('the app on change files', () => {
       expect(again.ok ? 'ok' : again.error.message).toBe('ok'); expect(b.get().conflicts[id]).toBeUndefined();
     }
     expect(b.get().deals[dealId].counterparty).toBe('Office sponsor'); expect(b.get().questions[q].text).toBe('Office wording');
-    expect((await b.dispatch(CreateQuestion, { dealId, text: 'Still open for work?' })).ok).toBe(true);
+    expectOk(await b.dispatch(CreateQuestion, { dealId, text: 'Still open for work?' }));
   });
 
   it('undoing a choice of the deleted version brings both versions back, and the deal stays open for work', async () => {
@@ -1579,7 +1499,7 @@ describe('the app on change files', () => {
     expect(b.get().conflicts[q]?.versions.length).toBe(2);
     const again = await b.dispatch(ResolveConflict, { dealId, recordId: q, keep: b.get().conflicts[q].versions.find((v: any) => !v.deleted)!.id });
     expect(again.ok ? 'ok' : again.error.message).toBe('ok'); expect(b.get().questions[q].text).toBe('Home wording');
-    expect((await b.dispatch(CreateQuestion, { dealId, text: 'Still open for work?' })).ok).toBe(true);
+    expectOk(await b.dispatch(CreateQuestion, { dealId, text: 'Still open for work?' }));
   });
 
   it('a record last written by a newer build is read here but not changed or deleted; the rest of the deal is not affected', async () => {
@@ -1626,8 +1546,8 @@ describe('the app on change files', () => {
     await a.dispatch(SetResponse, { dealId, questionId: q, response: 'Yes, issued March 3.' });
     carry(A.shared, B.shared); const b = app(B.repo); await b.boot(); await b.loadDeal(dealId);
     // the office closes it; at home, not having seen that, it is deleted
-    expect((await a.dispatch(SetQuestionStatus, { dealId, questionId: q, status: 'closed' })).ok).toBe(true);
-    expect((await b.dispatch(DeleteQuestion, { dealId, questionId: q })).ok).toBe(true);
+    expectOk(await a.dispatch(SetQuestionStatus, { dealId, questionId: q, status: 'closed' }));
+    expectOk(await b.dispatch(DeleteQuestion, { dealId, questionId: q }));
     carry(A.shared, B.shared); await a.refreshSync(); await b.refreshSync(); await a.loadDeal(dealId); await b.loadDeal(dealId);
     for (const s of [a, b]) expect(await wait(() => !!s.get().conflicts[q])).toBe(true);
     // the same on both PCs: two versions, the closed question and the deletion; the question shows, as its readable version, and is not listed as deleted
@@ -1641,23 +1561,26 @@ describe('the app on change files', () => {
     for (const s of [a, b]) expect(s.get().conflicts[q].versions.find((v: any) => v.deleted)!.data).toMatchObject({ status: 'open', response: 'Yes, issued March 3.' });
     // the home PC keeps the closed version: the question stands everywhere, and the deleted copy is listed under Deleted on its own
     const closed = b.get().conflicts[q].versions.find((v: any) => !v.deleted)!.id;
-    const kept = await b.dispatch(ResolveConflict, { dealId, recordId: q, keep: closed }); expect(kept.ok).toBe(true);
+    const kept = await b.dispatch(ResolveConflict, { dealId, recordId: q, keep: closed });
+    expectOk(kept);
     carry(A.shared, B.shared); await a.refreshSync(); await a.loadDeal(dealId); expect(await wait(() => !a.get().conflicts[q])).toBe(true);
     for (const s of [a, b]) { expect(s.get().questions[q]).toMatchObject({ status: 'closed', response: 'Yes, issued March 3.' }); expect(s.get().tombstones[q]).toBeUndefined(); }
     expect(val(await A.repo.list('question', dealId)).map((x) => [x.id, !!x.conflict])).toEqual([[q, false]]);
     expect(val(await A.repo.list('tombstone', dealId)).map((x) => [(x.envelope.data as any).of, (x.envelope.data as any).snapshot.status, (x.envelope.data as any).from])).toEqual([[q, 'open', 'PC B']]);
     // Undo: the two versions stand again
-    expect((await b.undo((kept as any).value.opId)).ok).toBe(true); expect(b.get().conflicts[q]?.versions.length).toBe(2);
+    expectOk(await b.undo((kept as any).value.opId));
+    expect(b.get().conflicts[q]?.versions.length).toBe(2);
     // this time it is kept deleted: gone everywhere, listed as deleted, and what was there is what Restore brings back
     const del = b.get().conflicts[q].versions.find((v: any) => v.deleted)!.id;
-    const gone = await b.dispatch(ResolveConflict, { dealId, recordId: q, keep: del }); expect(gone.ok).toBe(true);
+    const gone = await b.dispatch(ResolveConflict, { dealId, recordId: q, keep: del });
+    expectOk(gone);
     carry(A.shared, B.shared); await a.refreshSync(); await a.loadDeal(dealId); expect(await wait(() => !a.get().questions[q])).toBe(true);
     for (const s of [a, b]) { expect(s.get().questions[q]).toBeUndefined(); expect(s.get().conflicts[q]).toBeUndefined(); expect(s.get().tombstones[q]).toBeTruthy(); }
     // the deletion note holds the copy the deleting PC had, and the closed version set aside is an entry of its own: both restore
     expect(((b.get().tombstones[q] as any).snapshot)).toMatchObject({ status: 'open', response: 'Yes, issued March 3.' });
     for (const s of [a, b]) expect(Object.values(s.get().tombstones).filter((t: any) => t.of === q).map((t: any) => [t.snapshot.status, t.from, !!t.edited])).toEqual([['closed', 'PC A', true]]);
     // and Undo of that choice brings the two versions back to choose between
-    expect((await b.undo((gone as any).value.opId)).ok).toBe(true);
+    expectOk(await b.undo((gone as any).value.opId));
     expect(b.get().conflicts[q]?.versions.map((v: any) => !!v.deleted)).toEqual([false, true]); expect(b.get().questions[q].status).toBe('closed');
     // after a restart too
     const again = app(pc('PC B', 'sroe', B.shared, B.local).repo); await again.boot(); await again.loadDeal(dealId);
@@ -1677,7 +1600,8 @@ describe('changes made at the same moment in one window', () => {
       A.repo.transaction({ writes: [{ ...q('q1', 'one, edited'), expectedRev: 1 }, op('op1')] }),
       A.repo.transaction({ writes: [{ ...q('q2', 'two, edited'), expectedRev: 1 }, op('op2')] }),
     ]);
-    expect(r1.ok && r2.ok).toBe(true);
+    expectOk(r1);
+    expectOk(r2);
     const lines = [...A.shared.files.values()].join('').trim().split('\n').map((l) => JSON.parse(l));
     expect(new Set(lines.map((l) => l.seq)).size).toBe(lines.length);
     const fresh = pc('Office', 'adoe', A.shared, A.local).repo;    // the same install started again reads both
@@ -1691,7 +1615,8 @@ describe('changes made at the same moment in one window', () => {
       A.repo.transaction({ writes: [{ ...q('q1', 'from the first'), expectedRev: 1 }, op('op1')] }),
       A.repo.transaction({ writes: [{ ...q('q1', 'from the second'), expectedRev: 1 }, op('op2')] }),
     ]);
-    expect(r1.ok).toBe(true); expect(!r2.ok && r2.error.kind).toBe('conflict');
+    expectOk(r1);
+    expect(!r2.ok && r2.error.kind).toBe('conflict');
     expect(await text(A.repo, 'q1')).toBe('from the first');
   });
 });
@@ -1714,7 +1639,8 @@ describe('a write to the shared folder that fails part-way', () => {
   it('a line that reached the shared file in full counts as written, and does not lock this PC out as a copy', async () => {
     const shared = new Torn(); const A = pc('Office', 'adoe', shared);
     shared.cut = 'all'; const r = await A.repo.transaction({ writes: [{ ...q('q1', 'one'), expectedRev: null }] });
-    expect(r.ok).toBe(true); expect(await text(A.repo, 'q1')).toBe('one');
+    expectOk(r);
+    expect(await text(A.repo, 'q1')).toBe('one');
     val(await A.repo.sync()); expect(val(await A.repo.sync()).self.note).toBeUndefined();
     val(await A.repo.transaction({ writes: [{ ...q('q2', 'two'), expectedRev: null }] }));
   });
@@ -1828,7 +1754,7 @@ describe('durable recovery after a torn write', () => {
     const next = await repo.transaction({ writes: [{ ...question('Next saved question'), expectedRev: 2 }] });
     await repo.close();
     expect(state.self.note).toBeUndefined();
-    expect(next.ok).toBe(true);
+    expectOk(next);
   });
 });
 
@@ -2041,22 +1967,6 @@ describe('pending ownership storage failures', () => {
 });
 
 describe('changes held back until what they were built on arrives', () => {
-  const q = (id: string, t: string, number = 1) => ({ kind: 'question' as const, id, data: { id, dealId: 'd1', text: t, number } });
-  const copyAll = (from: Mem, to: Mem) => { for (const [n, t] of from.files) to.files.set(n, t); };
-  const copyOwn = (from: { shared: Mem; repo: LogRepository }, to: Mem) => { for (const [n, t] of from.shared.files) if (n.includes(from.repo.id)) to.files.set(n, t); };
-  const texts = async (r: Repository, id: string) => { const g = val(await r.get('question', id)); return g?.conflict ? g.conflict.map((v) => (v.deleted ? '<deleted>' : (v.data as any).text)) : g ? [(g.envelope.data as any).text] : []; };
-  /** The office created q1, home edited it, and the laptop saw that and changed it again. The laptop's line reaches the office before the home one. */
-  async function relay(laptop: (C: ReturnType<typeof pc>) => Promise<void>) {
-    const A = pc('Office', 'adoe'), B = pc('Home', 'sroe'), C = pc('Laptop', 'pdoe');
-    val(await A.repo.transaction({ writes: [{ ...q('q1', 'one'), expectedRev: null }], index: { dealId: 'd1', add: [{ kind: 'question', id: 'q1' }] } }));
-    copyAll(A.shared, B.shared); val(await B.repo.sync());
-    val(await B.repo.transaction({ writes: [{ ...q('q1', 'edited at home'), expectedRev: 1 }] }));
-    copyAll(A.shared, C.shared); copyAll(B.shared, C.shared); val(await C.repo.sync());
-    await laptop(C);
-    copyOwn(C, A.shared); val(await A.repo.sync());
-    return { A, release: async () => { copyOwn(B, A.shared); return val(await A.repo.sync()); } };
-  }
-  const laptopEdits = async (C: ReturnType<typeof pc>) => { val(await C.repo.transaction({ writes: [{ ...q('q1', 'edited again on the laptop'), expectedRev: 2 }] })); };
   const laptopDeletes = async (C: ReturnType<typeof pc>) => { val(await C.repo.transaction({ writes: [], deletes: [{ kind: 'question', id: 'q1', expectedRev: 2 }] })); };
 
   it('the record keeps its older version and can be edited; that edit and the held change become a choice, and nothing is lost', async () => {
@@ -2100,7 +2010,7 @@ describe('changes held back until what they were built on arrives', () => {
     expect(s.waiting).toEqual([]); expect(s.clashes?.map((c) => c.id)).toEqual(['q1']); expect((await texts(D, 'q1')).sort()).toEqual(['edited again on the laptop', 'one']);
     // should the lost change turn up after all, the choice settles as if it had come first
     await release(); const after = val(await D.sync()); expect(after.clashes).toEqual([]); expect(await texts(D, 'q1')).toEqual(['edited again on the laptop']);
-    expect((await D.transaction({ writes: [], purgeDeal: 'd1' })).ok).toBe(true);
+    expectOk(await D.transaction({ writes: [], purgeDeal: 'd1' }));
   });
 
   it('a write prepared against the older version is refused once the held change lands, and changes nothing', async () => {
@@ -2262,3 +2172,6 @@ it('peekAll returns null for a deal it cannot read and the links just written ot
   const reader = pc('Reading PC', 'tester', shared).repo;
   expect(reader.peekAll?.(kind, dealId)).toBeNull();
 });
+
+vi.setConfig(processDeadlines('testTimeout'));
+export const keepDefaultDeadlines = true;

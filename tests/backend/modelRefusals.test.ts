@@ -1,10 +1,13 @@
+import { processDeadlines } from '../setup/processDeadlines';
 import { expect, it, vi } from 'vitest';
-import { claudeService } from '../../src/backend/claude';
+import { claudeTestService } from './claudeTestService';
 import { modelGate } from '../../src/backend/modelGate';
 import { openAiService } from '../../src/backend/openai';
 import { northService } from '../../src/backend/north';
 import { retrier } from '../../src/backend/retry';
 import { tokenHolder } from '../../src/backend/signInToken';
+
+vi.setConfig(processDeadlines('testTimeout'));
 
 const models = { fast: 'test-fast', standard: 'test-standard', thorough: 'test-thorough' };
 const question = { model: 'fast', prompt: 'Check the evidence' };
@@ -20,7 +23,7 @@ it.each([
   }, { status, headers: { 'retry-after-ms': '1' } }));
   const throttle = vi.spyOn(modelGate, 'throttled');
   try {
-    const client = claudeService({ key: 'test-key', models, fetch, maxRetries: 2 });
+    const client = claudeTestService({ fetch }, { key: 'test-key', models, maxRetries: 2 });
     await expect(client.complete(question)).rejects.toMatchObject({
       code: 'unreachable', reason: 'quota', status, message, cause: message,
     });
@@ -35,7 +38,7 @@ it('a 429 without a documented cap code remains busy even when its wording menti
   const fetch = vi.fn(async () => Response.json({
     type: 'error', error: { type: 'rate_limit_error', message },
   }, { status: 429, headers: { 'retry-after-ms': '1' } }));
-  const client = claudeService({ key: 'test-key', models, fetch, maxRetries: 1 });
+  const client = claudeTestService({ fetch }, { key: 'test-key', models, maxRetries: 1 });
   const failure = await client.complete(question).catch((error: unknown) => error);
   expect(failure).toMatchObject({ code: 'unreachable', status: 429 });
   expect(failure).not.toHaveProperty('reason');
@@ -109,7 +112,7 @@ it('a 5xx retry veto stops both the connector and the outer quiet retry', async 
 it('keeps a proxy page even when it is mislabeled as JSON', async () => {
   const html = '<html>Unexpected proxy page</html>';
   const fetch = vi.fn(async () => new Response(html, { headers: { 'content-type': 'application/json' } }));
-  const client = claudeService({ key: 'test-key', models, fetch, maxRetries: 2 });
+  const client = claudeTestService({ fetch }, { key: 'test-key', models, maxRetries: 2 });
   await expect(client.complete(question)).rejects.toMatchObject({ message: html, cause: html });
   expect(fetch).toHaveBeenCalledTimes(1);
 });
@@ -128,7 +131,7 @@ it('retains retryable headers when the SDK cannot read the optional refusal body
     const body = new ReadableStream({ start: (stream) => stream.error(new TypeError('proxy reset')) });
     return new Response(body, { status: 429, headers: { 'retry-after-ms': '1' } });
   });
-  const client = claudeService({ key: 'test-key', models, fetch, maxRetries: 1 });
+  const client = claudeTestService({ fetch }, { key: 'test-key', models, maxRetries: 1 });
   await expect(client.complete(question)).rejects.toMatchObject({
     code: 'unreachable', status: 429, message: expect.stringContaining('proxy reset'),
   });
@@ -139,7 +142,7 @@ it('gives a credential refusal priority over the SDK retry directive', async () 
   const fetch = vi.fn(async () => new Response('Expired key', {
     status: 401, headers: { 'x-should-retry': 'true', 'retry-after-ms': '1' },
   }));
-  const client = claudeService({ key: 'test-key', models, fetch, maxRetries: 1 });
+  const client = claudeTestService({ fetch }, { key: 'test-key', models, maxRetries: 1 });
   await expect(client.complete(question)).rejects.toMatchObject({ status: 401 });
   expect(fetch).toHaveBeenCalledTimes(1);
 });

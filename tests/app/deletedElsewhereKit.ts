@@ -1,6 +1,9 @@
+import { scaleQuestionText } from '../fixtures/qaScale';
+import { Mem } from '../adapters/memRepo';
 // Two PCs on two LogRepository installs with the change files carried across by hand, for the deleted-elsewhere tests.
-import { expect } from 'vitest';
-import { LogRepository, type Folder } from '../../src/backend/logRepository';
+import { expect, vi } from 'vitest';
+import { expectOk } from '../expectOk';
+import { LogRepository } from '../../src/backend/logRepository';
 import { conversationLog } from '../../src/backend/conversationLog';
 import { Store } from '../../src/app/store';
 import { fixedSession, mockAi, mockDocuments } from '../adapters/mocks';
@@ -10,16 +13,22 @@ import { CreateDeal } from '../../src/app/commands/deals';
 import { AddDealItems } from '../../src/app/commands/checklist';
 import { ImportQuestions } from '../../src/app/commands/importQuestions';
 import { CreateFinding } from '../../src/app/commands/findings';
+
 import type { Source } from '../../src/domain/model';
 
-export class Mem implements Folder {
-  files = new Map<string, string>();
-  list() { return [...this.files.keys()]; }
-  size(n: string) { const t = this.files.get(n); return t == null ? -1 : Buffer.byteLength(t); }
-  read(n: string) { return this.files.get(n) ?? null; }
-  append(n: string, t: string) { this.files.set(n, (this.files.get(n) ?? '') + t); }
-  write(n: string, t: string) { this.files.set(n, t); }
-}
+// Track the recovery consumer itself, not indexing which starts only after the copy has landed.
+const recoveries = vi.hoisted(() => new WeakMap<Store, Set<Promise<void>>>());
+vi.mock('../../src/app/recovered', async (original) => {
+  const actual = await original<typeof import('../../src/app/recovered')>();
+  return { ...actual, keepUnseen(store: Store, unseen: Parameters<typeof actual.keepUnseen>[1]) {
+    const work = actual.keepUnseen(store, unseen);
+    const pending = recoveries.get(store);
+    pending?.add(work);
+    const done = () => { pending?.delete(work); };
+    void work.then(done, done);
+    return work;
+  } };
+});
 
 /** OneDrive between the PCs given: each file goes to the others, the longer copy winning (files only grow) */
 export function carry(...folders: Mem[]) {
@@ -60,11 +69,16 @@ export function pc(label: string, user: string, startMin = 0, disk?: Disk) {
     sheets: csvCodec,
     session: fixedSession(info),
     local: win,
-    conversations: conversationLog({ shared, local, installId: id, user: () => user, clock: now }),
+    conversations: conversationLog({ shared, local, binding: 'fixture', user: () => user, clock: now }),
     clock: { now },
     ids: { next: (prefix: string) => `${prefix}_01HPRBFXXXXXXXXXXXT${String(idn++).padStart(7, '0')}` },
   } as any);
-  return { repo, shared, local, win, store, label, id, user };
+  const pending = new Set<Promise<void>>();
+  recoveries.set(store, pending);
+  const drain = async () => {
+    while (pending.size) await Promise.all([...pending]);
+  };
+  return { repo, shared, local, win, store, label, id, user, drain };
 }
 export type PC = ReturnType<typeof pc>;
 
@@ -74,8 +88,8 @@ export const settle = async () => {
 
 export async function syncAll(...pcs: PC[]) {
   carry(...pcs.map((one) => one.shared));
-  for (const one of pcs) await one.repo.sync();
-  await settle();
+  for (const one of pcs) await one.store.refreshSync();
+  await Promise.all(pcs.map((one) => one.drain()));
 }
 
 /** wait until `ok` holds (the copy is made in the background, after the sync state is read) */
@@ -86,7 +100,7 @@ export async function until(ok: () => boolean, what: string) {
 
 export const run = async (one: PC, cmd: any, input: any) => {
   const result = await one.store.dispatch(cmd, input, { quiet: true });
-  expect(result.ok, JSON.stringify(!result.ok && result.error)).toBe(true);
+  expectOk(result);
   await one.store.settled((result as any).value.opId);
   return result as any;
 };
@@ -98,7 +112,7 @@ export const TOPICS = [
 ];
 export const rows = (count: number) => Array.from({ length: count }, (_, i) => ({
   n: i + 1,
-  text: `Please provide ${TOPICS[i % TOPICS.length]} for entity ${Math.floor(i / TOPICS.length) + 1}, item ${i + 1}.`,
+  text: scaleQuestionText(i),
   askedBy: PARTIES[i % PARTIES.length],
   received: '2026-11-02',
   workstream: i % 2 ? 'Legal' : 'Financial',
@@ -130,7 +144,7 @@ export async function world(o: { questions?: number; findings?: number } = {}) {
   if (o.questions) await run(A, ImportQuestions, { dealId, rows: rows(o.questions) });
   for (let i = 0; i < (o.findings ?? 0); i++) {
     const topic = TOPICS[i % TOPICS.length];
-    const body = [`The ${topic} needs a closer look. [1]`];
+    const body = [`The ${topic} needs a closer look. [^1]`];
     const title = `${topic} ${i + 1}`;
     await run(A, CreateFinding, { dealId, title, workstream: 'Legal', body, sources: [EPC], origin: 'chat' });
   }

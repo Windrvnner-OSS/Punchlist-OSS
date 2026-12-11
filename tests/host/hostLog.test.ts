@@ -1,21 +1,30 @@
 // @vitest-environment node
 // The host's own log (the host process lifecycle): one file per host start, with the host's events as JSON lines.
 import {
-  existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, symlinkSync, utimesSync, writeFileSync,
+  existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, utimesSync, writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { fail, ok, type Failure } from '../../src/domain/result';
+import { processTimeout } from '../deadlines';
+import { processDeadlines } from '../setup/processDeadlines';
 import { installErrorNotes } from '../../src/ports/errorNotes';
 import { makeZombie } from '../backend/zombieProcess';
 import {
-  beginHostLog, clearStarting, hostEventLog, hostLogText, markStarting, pruneHostLogs, startFailureText, wedgedStart,
+  beginHostLog, clearStarting, hostEventLog, hostLogText, markStarting, pruneHostLogs, reportFolderSwitch,
+  startFailureText, wedgedStart,
 } from '../../src/host/hostLog';
+
+vi.mock('node:fs', async (actual) => {
+  const fs = await actual<typeof import('node:fs')>();
+  return { ...fs, readFileSync: vi.fn(fs.readFileSync) };
+});
 
 const temporary: string[] = [];
 afterEach(() => {
   for (const folder of temporary.splice(0)) rmSync(folder, { recursive: true, force: true });
-});
+}, processTimeout);
 const scratch = () => {
   const folder = mkdtempSync(path.join(tmpdir(), 'punchlist-hostlog-'));
   temporary.push(folder);
@@ -51,7 +60,7 @@ describe('the host log files', () => {
     expect(first.folder).toBe(folder);
     // The first file is young and holds no pid yet, so it may be a host another launcher is starting: it stays
     expect(readdirSync(folder).filter((name) => name.endsWith('.log'))).toHaveLength(2);
-  });
+  }, processTimeout);
 
   it('deletes the file of an ended host not yet collected', async () => {
     // Only Linux keeps an ended process visible until its parent collects it, and a skipped test needs an allowance
@@ -62,7 +71,7 @@ describe('the host log files', () => {
     beginHostLog(folder, 1, 10_000);
     expect(existsSync(ended)).toBe(false);
     await zombie.reap();
-  });
+  }, processTimeout);
 
   it('deletes an empty file of a dead host and keeps a live host\'s file and its own', () => {
     const folder = scratch();
@@ -73,7 +82,7 @@ describe('the host log files', () => {
     const own = logFile(folder, 'host.d.log', '', 0);
     pruneHostLogs({ folder, cap: 1_000_000, alive, startingMs, own });
     expect(readdirSync(folder).sort()).toEqual(['host.b.log', 'host.c.log', 'host.d.log', 'host.young.log']);
-  });
+  }, processTimeout);
 
   it('deletes the oldest dead files beyond the cap and never a live one', () => {
     const folder = scratch();
@@ -84,7 +93,7 @@ describe('the host log files', () => {
     const own = logFile(folder, 'host.new.log', text(444), 0);
     pruneHostLogs({ folder, cap: 500, alive, startingMs, own });
     expect(readdirSync(folder).sort()).toEqual(['host.live.log', 'host.mid.log', 'host.new.log']);
-  });
+  }, processTimeout);
 
   it('never deletes a log it cannot read as a dead host\'s', () => {
     const folder = scratch();
@@ -102,19 +111,19 @@ describe('the host log files', () => {
     }
     expect(noted.filter((what) => what.includes('cannot be deleted'))).toEqual([]);
     expect(noted.some((what) => what.includes('cannot be read'))).toBe(true);
-  });
+  }, processTimeout);
 
   it('survives a file another launcher deleted between the listing and the read', () => {
     const folder = scratch();
     symlinkSync(path.join(folder, 'nowhere'), path.join(folder, 'host.gone.log'));
     const own = logFile(folder, 'host.own.log', '', 0);
     expect(() => pruneHostLogs({ folder, cap: 1_000_000, alive, startingMs, own })).not.toThrow();
-  });
+  }, processTimeout);
 
   it('says why a log cannot be read instead of showing it as empty', () => {
     const folder = scratch();
     expect(hostLogText(folder)).toMatch(/could not read.*EISDIR/);
-  });
+  }, processTimeout);
 
   it('quotes a start failure with what the host wrote and where its logs are', () => {
     const folder = scratch();
@@ -124,7 +133,7 @@ describe('the host log files', () => {
     expect(text).toContain('Error: Cannot find module');
     expect(text).toContain(folder);
     expect(hostLogText(path.join(folder, 'missing.log'))).toBe('');
-  });
+  }, processTimeout);
 });
 
 describe('a start that never became ready', () => {
@@ -139,7 +148,7 @@ describe('a start that never became ready', () => {
     const folder = setup();
     markStarting(folder, new Date('2026-12-08T20:00:00Z'));
     expect(wedgedStart(folder, now, 60_000, () => true)).toMatchObject({ pid: process.pid });
-  });
+  }, processTimeout);
 
   it('is not named while young, once its process is gone, or once the host is ready', () => {
     const folder = setup();
@@ -149,7 +158,7 @@ describe('a start that never became ready', () => {
     expect(wedgedStart(folder, now, 60_000, () => false)).toBeNull();
     clearStarting(folder, process.pid);
     expect(wedgedStart(folder, now, 60_000, () => true)).toBeNull();
-  });
+  }, processTimeout);
 
   it('is cleared only by the host that wrote it, and a replacement host keeps its own mark', () => {
     const folder = setup();
@@ -157,20 +166,41 @@ describe('a start that never became ready', () => {
     markStarting(folder, new Date('2026-12-08T20:00:00Z'), 222, 'S');
     clearStarting(folder, 111);
     expect(wedgedStart(folder, now, 60_000, () => true, () => 'S')).toMatchObject({ pid: 222, start: 'S' });
-  });
+  }, processTimeout);
+
+  it('defers stale inference until all live start marks can be read', () => {
+    const folder = setup();
+    const old = new Date('2026-12-08T20:00:00Z');
+    markStarting(folder, old, 111, 'first');
+    markStarting(folder, old, 222, 'second');
+    const denied = Object.assign(new Error('permission denied', { cause: 'mark read refused' }), { code: 'EACCES' });
+    vi.mocked(readFileSync).mockImplementationOnce(() => { throw denied; });
+    const notes: string[] = [];
+    installErrorNotes(({ text }) => notes.push(text));
+    const startOf = vi.fn(() => 'second');
+    try {
+      expect(wedgedStart(folder, now, 60_000, () => true, startOf)).toBeNull();
+      expect(startOf).not.toHaveBeenCalled();
+      expect(readdirSync(folder).sort()).toEqual(['host.starting.111.json', 'host.starting.222.json']);
+      expect(notes).toEqual([expect.stringContaining('permission denied: mark read refused')]);
+      expect(wedgedStart(folder, now, 60_000, () => true, startOf)).toEqual({ pid: 222, start: 'second' });
+    } finally {
+      installErrorNotes(undefined);
+    }
+  }, processTimeout);
 
   it('is not named when its pid now belongs to another process, and its mark is dropped', () => {
     const folder = setup();
     markStarting(folder, new Date('2026-12-08T20:00:00Z'), 444, 'started-at-A');
     expect(wedgedStart(folder, now, 60_000, () => true, () => 'started-at-B')).toBeNull();
     expect(readdirSync(folder).filter((name) => name.startsWith('host.starting'))).toEqual([]);
-  });
+  }, processTimeout);
 
   it('is named when the pid still has the start time the host recorded', () => {
     const folder = setup();
     markStarting(folder, new Date('2026-12-08T20:00:00Z'), 555, 'started-at-A');
     expect(wedgedStart(folder, now, 60_000, () => true, () => 'started-at-A')).toMatchObject({ pid: 555 });
-  });
+  }, processTimeout);
 
   it('is never named when either start time is unknown', () => {
     const folder = setup();
@@ -178,12 +208,28 @@ describe('a start that never became ready', () => {
     expect(wedgedStart(folder, now, 60_000, () => true, () => 'started-at-A')).toBeNull();
     markStarting(folder, new Date('2026-12-08T20:00:00Z'), 667, 'started-at-A');
     expect(wedgedStart(folder, now, 60_000, () => true, () => null)).toBeNull();
-  });
+  }, processTimeout);
 
   it('forgets the mark of a host that is gone', () => {
     const folder = setup();
     markStarting(folder, new Date('2026-12-08T20:00:00Z'), 333);
     expect(wedgedStart(folder, now, 60_000, () => false)).toBeNull();
     expect(readdirSync(folder).filter((name) => name.startsWith('host.starting'))).toEqual([]);
-  });
+  }, processTimeout);
 });
+
+it('logs successful switches and preserves the entire failure', () => {
+  const lines: string[] = [];
+  const at = '2026-01-01T00:00:00Z';
+  const log = hostEventLog({ stderr: (line) => lines.push(line), now: () => at });
+  const error: Failure = { kind: 'failed', message: 'Cannot switch folders', reason: 'busy', cause: 'Still saving' };
+  reportFolderSwitch(log, { switchResult: ok(undefined) });
+  reportFolderSwitch(log, { switchResult: fail(error) });
+  expect(lines.map((line) => JSON.parse(line))).toEqual([
+    { at, event: 'folderSwitched' },
+    { at, event: 'folderSwitchFailed', error },
+  ]);
+});
+
+vi.setConfig(processDeadlines('testTimeout', 'hookTimeout'));
+export const keepDefaultDeadlines = true;

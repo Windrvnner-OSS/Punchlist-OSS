@@ -1,8 +1,12 @@
 // @vitest-environment node
+import { diligenceQuestions } from '../backend/dealList';
+import { processDeadlines } from '../setup/processDeadlines';
+import { expectOk } from '../expectOk';
+import { chained } from '../../src/domain/errors';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ExportQuestions } from '../../src/app/actions/exportQuestions';
 import { dealQuestions } from '../../src/app/state';
 import { hostedPolicy } from '../../src/app/catalogPolicy';
@@ -32,7 +36,7 @@ const codecs = [
 
 async function workbook(codec: SpreadsheetCodec, to: string) {
   const file = await codec.read(fs.readFileSync(to), path.basename(to));
-  if (!file.ok) throw new Error(file.error.message);
+  if (!file.ok) throw chained(file.error.message, file.error);
   return file.value;
 }
 
@@ -46,18 +50,18 @@ describe.each(codecs)('$ext exports', { timeout: processTimeout }, ({ ext, makeC
     store.services.sheets = codec;
     const dealId = await emptyDeal(made);
     const senders = ['Lénder A', 'LenderA', 'B', 'C', 'D', 'E'];
-    const rows = Array.from({ length: 2376 }, (_, index) => ({
-      n: index + 1, text: `Question ${index + 1}`, askedBy: senders[index % senders.length],
+    const rows = diligenceQuestions().slice(0, 2_376).map((text, index) => ({
+      n: index + 1, text, askedBy: senders[index % senders.length],
       received: '', workstream: '', priority: '', response: '', respondedBy: '', responded: '', status: '',
     } as const));
-    expect((await store.dispatch(ImportQuestions, { dealId, rows })).ok).toBe(true);
+    expectOk(await store.dispatch(ImportQuestions, { dealId, rows }));
     const wanted = dealQuestions(store.get(), dealId).filter((record) => record.askedBy === 'Lénder A');
     const to = path.join(root, `questions.${ext}`);
     expect(await ExportQuestions.run(store, { dealId, to, from: 'LENDER A' })).toEqual(ok({
       path: to, rows: 396, ids: wanted.map((record) => record.id), cutCells: [],
     }));
     expect((await workbook(codec, to)).rows.map((row) => row[4])).toEqual(wanted.map((record) => record.text));
-    expect(wanted.at(-1)?.text).toBe('Question 2371');
+    expect(wanted.at(-1)).toMatchObject({ n: 2371, text: rows[2370].text });
     const none = path.join(root, `none.${ext}`);
     expect(await ExportQuestions.run(store, { dealId, to: none, from: 'Nobody' }))
       .toMatchObject({ ok: false, error: { message: 'Nothing to export' } });
@@ -70,11 +74,11 @@ describe.each(codecs)('$ext exports', { timeout: processTimeout }, ({ ext, makeC
     const codec = makeCodec();
     store.services.sheets = codec;
     const dealId = await emptyDeal(made);
-    const rows = Array.from({ length: 2376 }, (_, index) => ({
-      n: index + 1, text: `Question ${index + 1}`, askedBy: index % 2 ? 'Lender A' : 'B',
+    const rows = diligenceQuestions().slice(0, 2_376).map((text, index) => ({
+      n: index + 1, text, askedBy: index % 2 ? 'Lender A' : 'B',
       received: '', workstream: '', priority: '', response: '', respondedBy: '', responded: '', status: '',
     } as const));
-    expect((await store.dispatch(ImportQuestions, { dealId, rows })).ok).toBe(true);
+    expectOk(await store.dispatch(ImportQuestions, { dealId, rows }));
     const questions = dealQuestions(store.get(), dealId);
     for (const row of questions.slice(0, 101)) {
       store.get().conflicts[row.id] = {
@@ -108,3 +112,6 @@ it.each([
 it.each(['export findings', 'export finding'])('does not offer the typed command `%s`', (spelling) => {
   expect(TYPED_NAMES.some(({ name, aliases }) => name === spelling || aliases.includes(spelling))).toBe(false);
 });
+
+vi.setConfig(processDeadlines('testTimeout'));
+export const keepDefaultDeadlines = true;

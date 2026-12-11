@@ -1,30 +1,34 @@
 import { control, SERVICE } from '../control';
 import type { FailureLog } from '../ports/failures';
-import { chained, quotaKind } from '../domain/errors';
-import { errorChainTextWithModel, errorText, fail } from '../domain/result';
+import { chained, isKind, quotaKind } from '../domain/errors';
+import { errorText, fail, type Failure } from '../domain/result';
 import { TOO_LONG_ASK, TOO_LONG_REPLY, UNREAD_REPLY } from './limits';
+import { writeFailureLine } from './failureLine';
 import { isStopCut } from './stopCut';
 
-export const unreachable = (error: unknown) => (error as { code?: string })?.code === 'unreachable';
+export const unreachable = (error: unknown) => isKind(error, 'unreachable');
 
 /** A spend cap is an outage for scheduling, but the provider’s own message for display (#450). */
 export function quotaFailure(e: unknown) {
-  if ((e as { code?: string } | null)?.code !== 'unreachable' || quotaKind(e).reason !== 'quota') return undefined;
+  if (!isKind(e, 'unreachable') || quotaKind(e).reason !== 'quota') return undefined;
   return { kind: 'unreachable' as const, reason: 'quota' as const, message: errorText(e) };
+}
+
+/** Keep the spend-cap diagnostic beside the display message in model call results (#450). */
+export function quotaResult(error: unknown) {
+  const quota = quotaFailure(error);
+  return quota ? fail({ ...quota, cause: quota.message }) : undefined;
 }
 
 // a search out of calls says so; signed out, it says that rather than blame the service
 const shortFailure = (e: unknown, what: string) => {
-  const quota = quotaFailure(e);
-  if (quota) return quota;
-  const code = (e as { code?: string })?.code;
-  if (code === 'unreachable') {
+  if (isKind(e, 'unreachable')) {
     const signedOut = (e as { signedOut?: boolean }).signedOut;
-    const message = signedOut ? (e as Error).message : `${SERVICE} could not be reached.`;
+    const message = signedOut ? errorText(e) : `${SERVICE} could not be reached.`;
     return { kind: 'unreachable' as const, message, ...(isStopCut(e) ? { reason: 'stopped' as const } : {}) };
   }
-  const message = code === 'spent' ? (e as Error).message.replace(/\.$/, '')
-    : code === 'cutoff' ? TOO_LONG_REPLY : code === 'toolong' ? TOO_LONG_ASK : what;
+  const message = isKind(e, 'spent') ? errorText(e)
+    : isKind(e, 'cutoff') ? TOO_LONG_REPLY : isKind(e, 'toolong') ? TOO_LONG_ASK : what;
   return { kind: 'failed' as const, message };
 };
 
@@ -44,7 +48,7 @@ export function namedFailure(error: unknown, model: string): unknown {
   // an error that cannot take the tag is kept inside one that can, never half tagged
   if (typeof error === 'object' && error !== null && Object.isExtensible(error)
     && definable(error, 'provider') && definable(error, 'model')) return tag(error);
-  return tag(chained(errorText(error), error));
+  return tag(chained('The model call failed', error));
 }
 
 /** whether a field can be defined on the value itself: it is absent there, or its own definition can be replaced */
@@ -53,11 +57,13 @@ const definable = (value: object, field: string) =>
 
 /** What the service said, with the provider and model id of the call when it was tagged. */
 export function causeOf(e: unknown): string {
-  return errorChainTextWithModel(e);
+  return errorText(e);
 }
 
 /** The short failure above, with what the service itself said kept beside it: a failure is never blind. */
 export const failure = (e: unknown, what: string) => {
+  const quota = quotaResult(e);
+  if (quota) return quota;
   const short = shortFailure(e, what);
   const cause = causeOf(e);
   return fail<never>(cause === short.message ? short : { ...short, cause });
@@ -102,12 +108,9 @@ export function keepFailure(log: FailureLog | undefined, what: string, id: strin
   const reply = (error as { reply?: unknown } | null)?.reply;
   // what the retry told the model (the ids its reply named) is kept here with the cause, never in the thrown message
   const reason = (error as { reason?: unknown } | null)?.reason;
-  const cause = `${causeOf(error)}${typeof reason === 'string' && reason !== 'quota' ? reason : ''}`;
-  const kept = log.record({ at, what, id, cause, ...(typeof reply === 'string' ? { reply } : {}) });
-  if (!kept.ok) {
-    const why = 'cause' in kept.error && kept.error.cause ? ` / ${kept.error.cause}` : '';
-    console.error(`failure log not written (${kept.error.message}${why}):`, what, id, causeOf(error));
-  }
+  const diagnostic = causeOf(error);
+  const cause = `${diagnostic}${typeof reason === 'string' && reason !== 'quota' ? reason : ''}`;
+  writeFailureLine(log, { at, what, id, cause, ...(typeof reply === 'string' ? { reply } : {}) }, diagnostic);
 }
 
 /** The failure of a reply that could not be used, with `reason` as its cause (Decision: a failure keeps its reason). */
@@ -116,3 +119,11 @@ export const notRead = (reason: string) => fail<never>({ kind: 'failed', message
 /** The error of a reply that could not be used, saying `unread` as the callers that translate it expect, and why. */
 export const unreadBecause = (reason: string): Error =>
   Object.assign(new Error(UNREAD_REPLY, { cause: new Error(reason) }), { code: 'unread' });
+
+/** A failed read kept as a failure of the model call's own kind, with its message and what the service said (#1017). */
+export const keptAsFailed = (error: Failure) =>
+  fail<never>({
+    kind: 'failed',
+    message: error.message,
+    ...('cause' in error && error.cause !== undefined ? { cause: error.cause } : {}),
+  });

@@ -1,9 +1,12 @@
+import { processDeadlines } from '../../setup/processDeadlines';
 // @vitest-environment node
 import { createHash } from 'node:crypto';
-import { beforeAll, expect, it } from 'vitest';
+import { beforeAll, expect, it, vi } from 'vitest';
 import { indexWords } from '../../../src/backend/words';
 import { control } from '../../../src/control';
 import { buildSearchRoom, type LabelledQuestion, RIVAL_PAGES } from './room';
+
+vi.setConfig(processDeadlines('testTimeout'));
 
 type SearchRoom = ReturnType<typeof buildSearchRoom>;
 let room: SearchRoom;

@@ -56,17 +56,21 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   clears the mark on this PC until a later update, which is told apart by its operation ID, never by its time (#1739).
 - `check answers` reports whether an answer addresses the question, with a reason.
 - `use drafts` marks a question Answered, or leaves it Closed. Closing the question never discards its draft.
-- A draft that can't be saved is retried `limits.replyTries` times (default 5) with backoff (`timings.replyRetryFirst`, doubling up to `timings.replyRetryMax`), then shows as failed, with its text kept for **Retry** (#22).
+- A draft that can't be saved is retried `limits.replyTries` times (default 5) with backoff
+  (`timings.replyRetryFirst`, doubling up to `timings.replyRetryMax`), then is marked failed, with its text kept for
+  `retry` (#22).
 - `draft questions` requests a draft. `draft all` drafts only questions with no response. Replacing a response
   with a draft requires approval and supports Undo. An accepted draft records the firm as responder.
+- Decision: A redraft keeps the previous ready draft beside the new one.
 - A draft that finds nothing leaves the answer blank; "no answer" is never written into the Q&A log or an export.
 - Draft all asks a question again whose last draft found nothing, so new documents reopen every no-answer question.
 - A failure keeps its reason: a failed draft stores why it failed (with what the service itself said) and every draft
   command and Draft all entry shows it.
 - Decision: No error is thrown away. Only UI screens, never the CLI, may show a tidier, simpler message in its place.
 - Decision: A caught error is wrapped only with `chained`, which keeps it as the `cause`; it is ignored only through
-  `expected` (the one named code or class) or `noted` (recorded in the failure log). A lint rule fails the build on a
-  catch that names no error, never uses it, or throws a new error without it, in `src`, `tests` and `scripts`.
+  `expected` (the one named code or class) or `noted` (records the full tagged diagnostic, including aggregate
+  members, #2039). A lint rule fails the build on a catch that names no error, never uses it, or throws a new error
+  without it, in `src`, `tests` and `scripts`.
 - Decision: `debug.failureLog` is on by default and keeps reported service error text verbatim on this PC for
   `punchlist failures`. The log drops the oldest entries first at `debug.failureLogBytes` (20 MB of UTF-8 by default,
   the same byte limit as the usage log) and shortens error text at code-point boundaries if one entry cannot fit.
@@ -75,8 +79,8 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - Decision: The failure log is kept in its own log file, not in preferences.json. It uses numbered files in this PC's
   local folder, rotated like the usage log.
 - A used draft, or a response taken from a conversation, keeps its label and sources only until a person changes its words.
-- Drafting quotes, word for word and with credit, a response already given to the same question, then adds what the
-  documents say. When a response is drafted, a model searches the Q&A log among questions marked Answered or
+- Drafting quotes a response already given to the same question, with credit and its exact plain words and spacing,
+  then adds what the documents say. When a response is drafted, a model searches the Q&A log among questions marked Answered or
   Closed that have a response (#1571). Before writing a new gap question, the model instead searches
   every question in the log that is not already linked to an item or finding or in two versions, whatever its
   status or response (#1961). The model sees questions by
@@ -103,9 +107,9 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   It clears a retained sender cell when the incoming value names someone or matches the stored sender (#1779).
 - Q&A import keeps non-blank unmapped cells with their headings verbatim, in file order. A row with such cells
   replaces the retained columns, even if only their order changes. A row with none leaves them alone (#1779).
-- An import operation keeps rows skipped for having no question text, with their line numbers and non-blank cells.
-  An import that records no operation keeps skipped rows only in its unread entries. A heading-less cell keeps an empty
-  heading on the operation and uses its one-based column position in the unread entries (#1779).
+- Apply reports skipped rows with their line numbers, non-blank cells and reason even when no operation is recorded.
+  A recorded operation keeps those rows. A heading-less cell keeps an empty heading in the retained row and uses
+  its one-based column position in the unread entries (#1779).
 - Number, Priority, Status, Received, Responded, and Response origin cells that repeat the question's export values
   never count as changes on their own. Replacing a different retained value with an export value counts as a change.
   The import keeps them when it creates, restores, or otherwise changes the question (#1779).
@@ -143,6 +147,7 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   heading is missing or a moved heading cannot be identified. Retained cells in unnamed columns stay in the archive (#282).
 - A Q&A log update archives the file it replaces in the log folder's `01. Archive` subfolder,
   creating it if needed (#282).
+- A Q&A log update first archives the file it replaces and never deletes anything else.
   A log open elsewhere is retried every `timings.logRetryEvery` (default 30 seconds), up to `limits.logRetries`
   times (default 40, 20 minutes). A retry reports who has it open only when the lock file does.
 - The linked Q&A log is polled and app edits settle on the `timings.logRetryEvery` interval (30 seconds by default).
@@ -165,16 +170,21 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 
 ## Findings
 
-- Findings have no codes and are named by title everywhere; no id is ever cited.
+- Error, refusal and conflict messages and error logs keep full detail, naming a record with its id next to its
+  title, for findings and checklist items alike; what a person sees on screen is a sanitized message with no ids.
+  Leaving ids off the screen is a display choice only: ids stay in all data, CLI output and logs.
 - An open finding that the documents may have overtaken is marked "May be out of date",
-  with its reason and **Update from Documents**.
-- The app may update its own AI-written content when documents change, and keeps the earlier text. A person decides
-  anything that resolves or closes a record, and anything that changes a person's own edits or reviews.
+  with its reason and `refresh findings` updates it from the documents.
+- The app may update its own AI-written content when documents change and keeps the earlier text. A person decides
+  changes to their own edits or reviews.
+- The app closes a gap or a finding itself when an answer settles it, shows what settled it, and the person can
+  undo it (#2).
 - Attaching a document to a finding already marked "May be out of date" for another reason than a response keeps that reason (#327).
 - An update that replaces the finding's words clears Reviewed and keeps the earlier text as its previous version,
   which History returns.
 - New documents, `check`, and a finding chat can trigger a review of prior conclusions.
-- A closed finding that new documents call into question gets a dot and **Reopen**. There is no Keep closed and no bulk action.
+- A closed finding that new documents call into question is marked and can be reopened with `reopen findings`. There
+  is no Keep closed and no bulk action.
 - The first pass (a deal's first check against the checklist) raises a finding on one citation that opens; an item raises at most one finding.
 - A check matches a problem to a finding by its checklist item, never by its title; a reworded item is a new item.
 - Every issue that an outside advisor raises in a report in the data room is a finding, whether or not a checklist item covers it. An information memorandum is not swept for issues, and a note on the limits of the advisor's own work is not an issue.
@@ -233,8 +243,29 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   loop under AI and models).
 - The caller sets whether a check is a quick look, so a full check asks for a citation whatever the tier models are
   (#43).
-- Code checks that every sentence of a cited answer has a citation with a document, a page or cell, and a quote,
-  or is labelled `[absent]`.
+- Decision: A cited model reply gives each sentence as a JSON unit with its source numbers or `absent: true`.
+  Code checks every unit and its sources without splitting prose into sentences (#2246).
+- Decision: a malformed sentence unit is a citation problem sent back for correction; the readable reply is kept
+  if the correction fails (#2246).
+- Decision: rendered citation markers are `[^n]` and `[^absent]` unless followed by `:`. A footnote definition
+  such as `[^1]:` is prose and does not count as a citation (#1482, #9).
+- Decision: a source number outside the reply’s source list is sent back. A marker in a person's typed text is
+  literal, not a source reference (#1482, #2062).
+- Decision: Anything sent to a counterparty omits attached citations.
+- Decision: Q&A log cells and exports leave out attached citations, retaining literal text. An import compares the
+  cell with that plain form (#288, #2062).
+- Decision: finding detail stores citations as explicit pieces apart from literal text. A plain replacement carries no
+  active citation in that paragraph. Sources stay unchanged, and the old pieces and their source mapping remain in
+  history and Undo (#2062).
+- Decision: a based change with numeric finding citations requires the observed sources as an exact ordered prefix
+  of the current list. It binds citations only to that prefix. A plain-only edit can omit the observation (#2062).
+- Decision: memos use footnotes for present sources. If all finding sources are gone, the memo keeps the finding's
+  prose without those references (#2062).
+- Decision: Q&A drafts and responses store citations as pieces apart from literal text. A new draft quotes earlier
+  responses with credit and exact plain words and spacing. Old atoms stay with the original response and its sources.
+  A source-free draft only quotes earlier responses (#287, #288, #2062).
+- Decision: accepting a sourced draft omits absence atoms from the response only. The prior draft and its exact
+  pieces remain available in history and Undo (#2062).
 - Word (.docx, .docm, .doc, .rtf) quotes are matched word for word against the file's own text. The converter supplies
   .doc and .rtf text. These formats are confirm-only. A match confirms the quote and a miss leaves it untouched.
   The control-file switch `quotes.wordText` can use the shown page instead. Spreadsheet quotes match against the
@@ -253,7 +284,9 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   checklist items in both check paths. Otherwise the readable reply is kept and its failing sources are flagged (#1743).
 - A question can link to a checklist item. `add unresolved` offers one for each gap or open finding that has none.
   `close settled` describes eligible questions and requires approval to close them (#2).
-- Linking the Checklist, Findings, and Q&A follows docs/linking-design.md, which covers only what is not yet built (#2). The next step is letting a person mark a gap resolved, with its source and with Undo. The rest waits until it is requested.
+- Checklist gaps show linked Q&A responses. An answer that fully settles a gap records a response citation in
+  its resolved mark. The mark shows as `person` and counts for approved `close settled`. `mark items` keeps a
+  source or unresolved reason, with Clear and Undo (#2).
 - Each list in the master checklist is its own shared record. Bringing a list in adds its items to every deal that uses it and is not marked Closed. A deal's items are append-only; swapping a list asks first when items would be turned off.
 - Decision: `--remove` and `--use-reword` take positions from the held checklist preview. A rewording previously
   accepted for the same list is taken again. Apply refuses if the list or General wording used for a removal changed.
@@ -285,6 +318,10 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   The key is permanent (#1739).
 - Decision: `ask --stop` keeps the partial answer and `ask --retry` reuses the failed reply's question.
   `ask` waits for the reply unless told not to (#1739).
+- Decision: Every committed pending reply gets a terminal save under its original account. A turn that loses its
+  scope or is superseded before starting settles as failed without asking the model or replacing a peer (#2100).
+- Decision: A released conversation follow-up retries only on explicit resume. Polling reacts to conversation and
+  delivery changes and does not retry released work (#2100).
 - Typed searches and list filters match a contiguous phrase from a word start within one field. They ignore capitals
   and accents and count spaces and punctuation within the phrase. “Contrac” finds “contract”, “cat” does not
   find “location”, and “lock up” does not find “lock-up” (#1889).
@@ -298,15 +335,13 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   `limits.chatTurns` is at least 2, so that a run can use a tool and then answer (#1498).
 - The tool loop stops after the same tool call fails twice (#1663).
 - Conversations are kept per person in the shared folder and follow the person between PCs. In the app, each person sees only their own; the files are readable by anyone with access to the folder, and no encryption is planned.
-- Chat replies include their source locations and quotes. While a finding is edited, each citation appears after
-  its sentence as a tag at most 30 characters wide (#636, #1739).
+- Chat replies include their source locations and quotes.
 - Chat is an agent with search, read, folder, and brief tools, and in a deal's own conversation an add-questions
   tool. Its answer may offer one action, which the app checks against the deals and conversation before returning
   it. A deal the answer names must be in the person's own list, by its exact name, which no other deal there has
   (#1054). The brief tool catches up on a deal with the deal brief, the AI paragraphs on its open findings, asked
   for two and all kept as written (#1017, #1222). A folder read always covers the whole folder; reading more than
-  `limits.folderDocs` documents asks first, and **Stop** answers from what was found. Decided, not built yet:
-  opening a folder shows only its direct contents (see the check loop under AI and models).
+  `limits.folderDocs` documents asks first, and **Stop** answers from what was found.
   Folder results count unavailable files once across batches and fit retry paths alongside compact citations.
   Excerpts use remaining room and keep the selected locations. The same folder and query retry unread files (#480, #1430).
 - Questions a person pastes into a deal's conversation are added to its Q&A log by a tool call the AI makes. The AI
@@ -378,8 +413,8 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   and all findings were placed, and reused while findings, ratings and the title word target match (#660).
 - Decision: A fitted key risk write-up is reused while its findings, words, citations, the deal's documents, group rating, rating
   definitions and word target match. A fallback to the findings' own words is not saved (#660).
-- Decision: The memo summary is reused while the deal facts, open findings, ratings, groups, word target and
-  document evidence match (#660).
+- Decision: The memo summary is reused while the deal's name, counterparty, structure, sector and technology,
+  open findings, ratings, groups, word target and document evidence match (#660).
 - When ratings are unresolved, the memo asks the model to say so and describe risks from the evidence. The first-page
   counts show the ratings and the number of unrated open findings (#661).
 - The memo currently uses a built-in plain template; custom Word templates are planned. The memo is for internal use only.
@@ -391,9 +426,21 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   missing folders without a notice action. `LocateDealFolder` finds local copies and `UseLocatedFolders` applies
   the chosen nonempty copies. The typed name for discovery is `locate folders` (#1739).
 - A document's id is the SHA-256 hash of its bytes, so identical copies are one document.
-- Decision: A document that is not present in the data room at the time of indexing or at the time of use cannot
-  be cited. Presence is confirmed from the file itself before each attempt and again at citation acceptance.
-  An attempt with no remaining document evidence is not sent, and the missing files are named (#417).
+- Decision: An explicit read ignores standing sightings and width. Nondeparted loss is named and bars dependent judgment
+  except in narrow unrouted Standard placement with surviving own evidence and no unresolved named input (#417).
+- Decision: Wide Standard work reads its surviving selected files when a selection loss is known before the ask,
+  and names the exact loss (#417).
+- Decision: Standard work keeps readable peer selections when another selected file is unavailable (#417).
+- Decision: Standard reconfirms a retained reply’s citations and its own read receipt after a correction (#417).
+- Decision: A correction row whose requested explicit prerequisite cannot be prepared is held before dispatch,
+  without retrying on a reduced set (#417).
+- Decision: A verified unreadable named arrival that holds a correction enters the existing named search (#417).
+- Decision: Standard waives a routed arrival only when newly verified evidence supports the row (#417).
+- Decision: A confirmed departure ends the dependency and is named. A judgment with no explicit evidence left is
+  not settled. A document in a removed folder is no longer needed for a new judgment and is named (#417).
+- Decision: A document that is not in the data room at the time of indexing or at the time of use cannot be cited.
+  The file itself confirms presence before every model call and when a citation is accepted. A read with no document
+  evidence is not sent (#417).
 - An attachment is present on any PC that can read the matching shared copy when it is checked (#417).
 - A departure supersedes earlier sightings of that place. Only a PC that saw the file can record its departure,
   and a later sighting restores the place (#413, #414, #415, #418).
@@ -414,6 +461,7 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - Every cell of a spreadsheet is content, numbers and dates included, in its words and in the index (#1023).
 - A successful read of a deal-folder document's words replaces a recorded empty word list for every PC (#1023).
 - Meaning search defaults on with the medium model. When off, document search uses keyword ranking (#1823).
+- Meaning search is optional: document search uses keywords and logs the error when its model is missing (#2163).
 - Meaning ranks by exact best-passage cosine across all passage and query slices, without keyword mixing or reranking
   (#1823).
 - Meaning search embeds document text and queries on this PC. Its extracted text and vectors stay on this PC (#1823).
@@ -441,7 +489,10 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   PATH. A converted document shows tracked changes as markup (#1739).
 - LibreOffice ends with the host after a crash or a kill: on Linux through the parent-death signal (`setpriv`), on
   Windows through the child job object and its own parent monitor. A settings folder is named for its owner process;
-  the next start ends any leftover on Linux and removes an ended owner's folder (#2047).
+  the next start ends any leftover on Linux and removes an ended owner's folder (#2047), unless removing that folder
+  would touch the shared tree (#2156).
+- At the Windows LibreOffice conversion deadline, start `taskkill /T /F` and signal the launcher directly without
+  waiting. Quarantine the profile if the stop is unconfirmed and log the exact helper error if it fails (#2130).
 - The program's temporary files live in its own folder, `<work>/temp`, which the host makes the temp folder of its own process and of every program it starts at start (#2040).
 - Word comments, PowerPoint comments and speaker notes in OOXML decks, and Excel cell comments in .xlsx and .xlsm
   are indexed for search and sent with the document (#1782).
@@ -449,6 +500,7 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - For tracked changes and blacklines, a Word file's own tracked changes are fact, and the clean draft is the source of
   truth for the deal's terms. A blackline is the model's reading and never settles an item or closes a finding by itself.
   A control-file switch selects pipeline A (the default) or pipeline B.
+  Blackline recognition, clean-draft pairing and original identification use file names and folders (#434).
   The index stores no extracted cover text (docs/blackline-provenance-design.md).
 - A relation read uses the folder path, file name, dates and document evidence to identify drafts, comparisons and
   their sides. Code validates candidate IDs and does not classify by words in a file or folder name (#434, #1415).
@@ -471,20 +523,37 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   until the active description or relation stage reaches `limits.describeTries`. It stays searchable (#434).
 - Decision: Exhaustion lifts pending treatment. Each later eligible relation round allows one probe per exhausted
   document without renewing its budget. A successful relation clears its attempt count (#434).
+- A blackline whose name finds no clean draft stands alone and is read on its own. A shared word alone does not
+  make the clean draft unclear (#1018).
+- Decision: Chat skips a comparison when its identified clean draft is unavailable on this PC, and names the missing
+  evidence. (#1430)
+- Decision: Chat can answer from the documents read. It names each explicit document it did not read, including one
+  deferred for room, and does not present the evidence as complete (#417).
+- A blackline pairs with an exact clean draft or a family's chosen current. A name that fits several drafts
+  in one family without a choice is read on its own with the candidates' clues (#1802). An independent file
+  of the same name makes a family-based fallback unclear (#433).
+- An "A vs B" blackline pairs only when both names share their first index word: numbers and short tokens count, filler words and plural endings follow the index split, and names with no index word share none (#1224).
 - A deleted or replaced document leaves the deal under the rules in architecture.md; nothing linked to it is deleted (#413).
 - A folder that this person may not open doesn't stop indexing, and a check that couldn't read it says "Not complete".
 - The app never deletes documents.
 - Draft families follow validated same-document links from relation reads. A person's links and current-draft
   choice take precedence. Comparisons do not join or bridge automatic draft families (#1415, #1807).
+- The app never deletes documents. Drafts group by name across dated sibling folders or by explicit version marks.
+  Undated siblings stay independent of dated families. A person can link or unlink drafts and choose the current one
+  (#1415, #1807).
+- Decision: Dates in folder and file names are read in code, month first; day first only when the date is valid
+  that way alone (03-04-2026 is March 4; 13-04-2026 is April 13).
 - `GetDocument` and `ListFamilies` return a draft's date and its family's drafts. Chat can compare the files named in the request (#1415).
 - The check agent sees every draft with its file name, folder, and the model's reading of the version and date inside
   it, followed by supporting file dates and properties. The clues are unranked and missing drafts are named (#1807).
-- A document-page error and its **Retry** use the paper text color. **Retry** is always underlined (#439).
 - "Read" means given to the model in a check that came to a result.
 - Built-in synonyms (`lists.synonyms`) expand a search. They are on by default and `search.builtInSynonyms`
   switches them off (#1587).
 - Search uses the description's keywords, which include defined abbreviations and their expanded forms when
   supplied by the model. The description keeps every search term the model gives (#1587).
+- Built-in synonyms (`lists.synonyms`) and initials learned from file names expand a search. Decision: built-in
+  synonyms are on by default; `search.builtInSynonyms` switches them off (#1587).
+- A document's description keeps every search term the model gives (#1587).
 - Only documents that are read get a description, which is tried at most `limits.describeTries` times (default 3, at
   least 1), resting `timings.describeRest` (default 1 minute) before the first retry; later rests grow fivefold.
 - Decision: The earliest waiting description or relation retry wakes each deal. Recovery includes already attempted
@@ -497,9 +566,16 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   any version or date the model reads inside it (#1799).
 - A file's nonzero creation and modification times are kept for each place and PC. Office property parts and PDF
   properties read from the original file are supporting clues (#1800).
+  A file whose properties cannot be read is treated as having none and is not read again for properties while its
+  bytes are unchanged.
 - Each call carries at most `limits.docsPerCall` documents, a control-file setting (default 8, at least 1).
-- Every limit on what the app or model reads at once, retries, writes or keeps is a setting in the control file, with its
-  default and least there (a most only for a percentage, a file name length, or a time: a timer holds
+- Decision: Documents the person names and each blackline's clean draft count against `limits.docsPerCall`. A blackline
+  stays with its clean draft, so one pair alone may exceed the setting. Documents that do not fit a call are read in the
+  next rounds, even when the model asks for nothing more.
+- Decision: A request refused as too long never drops a document: the part set aside is read in a later round, or the
+  read fails with the provider's error and the names of the unread documents.
+- Decision: Every limit on what the app or model reads at once, retries, writes or keeps is a control-file setting,
+  with its default and least there (a most only for a percentage, a file name length, or a time: a timer holds
   at most 2,147,483,647 ms): batches (`limits.checklistBatch`,
   `sameBatch`, `issuesBatch`, `memoRateBatch`, `heardBatch`,
   `arrivals`, `sortPaths`, `unzippedMB`) and parallel work (`describeAtOnce`, `sameAtOnce`, `folderAtOnce`, `modelAtOnce`);
@@ -509,16 +585,35 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   `convertWait`, `processWait`); what is written (`memo.riskWords`, `summaryWords`, `riskTitleWords`,
   `limits.whyWords`, `titleMax`, `dealNameMax`, `folderLabelMax`); and what is kept (`undoKept`, `auditEntries`,
   `folderChatsKept`, `openPdfsKept`, `historyTurns`, `titleWords`, `pagesCounted`). Layout sizes
-  (the memo's 12 rows, a tag's 30 characters), ranking weights, file-format limits and timers that only poll
-  stay in the code.
+  (the memo's 12 rows, a tag's 30 characters), ranking weights, file-format limits, and timers that only poll stay
+  in the code.
+  - What is kept: `limits.meaningCacheBytes` and `limits.meaningCacheDocumentBytes` budget cached document vectors
+    overall and per document. `limits.convertedWorkbooksKept` keeps workbook conversions and
+    `limits.trackedChangesKept` keeps document change listings. The pairs
+    `limits.searchMemoMax` and `limits.searchMemoKept`, and `limits.briefCacheMax` and `limits.briefCacheKept`, set
+    when to trim search memos and deal briefs and how many to keep. `limits.journalSlack` allows extra entries
+    before pruning. Eviction removes only derived data that is rebuilt from its sources when needed.
+  - Batches and request sizing: `limits.meaningIngestBatch` sets how many meaning search windows are sent before
+    waiting for acknowledgment. `limits.workstreamReplyTokens` budgets estimated reply tokens per workstream item.
+  - Retries and waits: `timings.busyFileWaits` schedules busy-file retries and `timings.busyFileRest` sets how long
+    a still-busy file gets only one try per access. An empty schedule starts no rest. `timings.heldSaveSettle` sets
+    how long an old incomplete save is observed before release, and `timings.draftGiveUp` sets how long another PC's
+    draft is observed before giving up.
+    `timings.folderWatchStuck` and `limits.folderWatchFailedPolls` set when the watcher stops following a scan for
+    lack of progress or consecutive failed polls. `timings.attachmentGrace` sets how long a send waits for
+    attachments to sync, and `timings.attachmentRetry` sets the wait before retrying an unresolved attachment carry.
+    `timings.bootRetry` sets the cadence for offline probes and failed startup reads, and `timings.recoveredDealRetry`
+    sets the wait before retrying a recovered deal copy. Giving up a folder look does not stop indexing.
+- Decision: The 60-second model file store re-list and the one-day confirmation of a seemingly unchanged folder
+  listing stay in code.
 - The app's own unpacking of a Word, PowerPoint or Excel file stops at `limits.unzippedMB` (default 100 MiB, at least
   1). A file over it is named as unread, is read again on the next run, and is never saved as having no text. The
   converter's own unpacking is not capped.
 - The app keeps at most `limits.storedFiles` of its own files per person, a control-file setting (default 500, at
   least 10), in the model service's file store and never touches other files.
-- A file attached in the app shows in the folder Attachments wherever the app names a document's place and in a chat
-  folder read. When a data-room folder segment exactly matches Attachments, the attached folder shows as
-  Attachments (in the app) in that deal (#1678).
+- An attached file's place is named Attachments wherever the app names a document's place and in a chat folder
+  read. When a data-room folder segment is exactly Attachments, the attached folder is named Attachments (in the app)
+  in that deal (#1678).
 - A chat folder read by an internal attachment path uses the deal ID in the path. The bare attachment marker names
   all attached folders in the deals asked about and any data-room folder named with the marker (#1694).
 
@@ -546,13 +641,29 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - A copied install is detected and stops writing. A build never changes a record written by a newer version.
 - Decision: Own log copies are compared line by line. The hint expires after one minute or a backward clock move,
   and appends never renew it. Checks and the document journal commit to shared storage first. A shared refusal throws
-  without appending locally, and heal repairs a local failure after a shared commit. Conversations commit locally,
-  one line at a time, and heal shares any refused lines. An append that throws counts as written when a read
+  without appending locally, and heal repairs a local failure after a shared commit. An append that throws counts as
+  written when a read
   confirms the whole line landed (not when there is no local copy). A local fragment is cut by bytes before the next append. Heal marks a shared fragment
   and restores missing lines without sharing the fragment. Reads wait for busy files. The pending-attempt sidecar
   alone guards refused change lines (#2071, #784, #756, #424).
+- Conversations commit one sealed save locally, then share the same bytes. Unconfirmed delivery stays Pending.
+  A replacement, including a reply completion, names the exact predecessor ID and digest (#2100).
+- Decision: A shared save is sealed with its length, its event IDs (the save ID and the row ordinal) and a SHA-256
+  digest of its payload; a read that does not match is refused (#2100).
+- Decision: A save is Refused only when a failure before publication proves the path or folder cannot take it.
+  Every other failure stays Pending until an exact readback settles it (#2100).
+- Decision: Only the PC that exclusively creates a follow-up's claim may dispatch it; reading a claim grants nothing
+  (#2100).
 - The app carries no compatibility code for builds or data from before its release; the schema version gate stays
   (#1119).
+- Decision: Damaged local app data is set aside in a named copy. The CLI reports its path and cause on the command's
+  stderr. The host reports them through `punchlist failures`, or on stderr if the log is unavailable. A read or
+  set-aside refusal leaves or restores the saved file. If restoration is also refused, its recovery copy
+  is reported and the live name is not treated as missing data (#1739).
+  A sole confirmed replacement is restored only to an absent live name. Published files and retained recovery
+  sources have independent bytes, so an in-place write cannot change both (#2108).
+  A damaged selection becomes unselected. Before replacing an unreadable local slot, the exact saved file is
+  set aside. Edits leave unrelated unreadable slots in place (#2108).
 - A damaged undo journal (each PC's record of its actions, used for Undo and to recover interrupted work) is set aside, and its complete entries are still offered.
 - `discard` asks before discarding an interrupted operation and names that operation (#1055).
 - A deal's analysis is split between the PCs that have the deal open, in rounds (a round is one shared run of checks on the deal, split into pieces of work) that any PC can take over. A requested check that an abandoned round doesn't cover writes that round off.
@@ -561,7 +672,10 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   the lower one. What the ended round wrote stays in the log; a batch still out in it writes nothing more (#795, #1739).
 - A deal's status names who is working on its check.
 - A check waiting on the model service says so after 2 minutes and resumes by itself; a check waiting on a sign-in says that instead.
-- Attachments are kept in the shared folder under their document's id. A file attached on Home is kept with the person's conversations.
+- Attachments are kept in the shared folder under their document's id. A file attached to an ask that names no deal is
+  kept with the person's conversations.
+- Decision: An attachment never replaces a different file at its path. An exact retry can register identical bytes
+  left in place by a refused journal write (#671, #2071).
 - A deal's recovered copy keeps the deal's attached files (#117).
 - A retried message goes with all of its attached files or not at all. The refusal names a file this PC cannot send
   (#671).
@@ -573,7 +687,12 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 
 - Decision: Every file the app keeps for itself is replaced whole through one helper (a working file beside it, flushed, moved over it); an export never replaces a file, and where the disk can link, a stop never leaves a half file under the final name (#2040).
 - Decision: Folders the app makes for itself are readable by their owner only (0700, files 0600 on POSIX); the shared team folder keeps default modes (#2040).
-- Decision: When the backend starts, working files and staging folders named for a process that is gone are removed; a name must match the app's own pattern exactly and the process must not be running, and a leftover that cannot be removed goes to the failure log (#2040).
+- Decision: The Punchlist folder cannot overlap this PC’s local, preference or working folders, including
+  through links. Startup reports a saved overlap and opens setup without relocating or deleting files.
+  Exports and Q&A logs stay outside app storage (#2108).
+- Decision: At startup, cleanup removes app working files and staging folders in local scratch locations only when
+  their names match the app's pattern and their process is gone. Refusals go to the failure log (#2040).
+  Cleanup never removes the Punchlist folder, its contents (including attachment staging), or its ancestors (#2156).
 
 ## AI and models
 
@@ -605,6 +724,11 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   reply and is asked again with the first request, and the new request quotes what it named and tells it to name only
   the ids on the lines that open and close each item, whatever the number of items (#1105, #1162, #1665). In a chat, the
   documents it opened and the questions its searches showed, kept with the conversation, are the ones given.
+- Decision: A model reply with a non-text member in a text list is unusable and is asked again (#1105).
+  In memo grouping, a malformed risk title rejects only its row, and the rejected row is kept in the failure log.
+- Decision: Omitted families and not-read reasons are counted in model tool results. Chat and check turns count
+  rejected document journal lines. Their originals stay in place and their causes are in the failure log
+  (#1805, #2071).
 - A reply cut off at the output limit keeps the entries before its last; one of those entries naming an id the call
   did not show fails the reply as a whole reply naming one does, and none of it is kept (#1162).
 - A part of items sent to a model is sized with every id counted as it is written, the documents listed beside it
@@ -629,7 +753,9 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   steps, and an item the agent has not answered is a gap, never dropped.
 - The first pass checks the documents against the checklist in batches; a run never stops to ask a person. It runs
   the check loop above.
-- Check again runs the fast model on everything, then the standard model to confirm what it flags and a sample of the ok items, and searches again for every open gap, and offers **Check Again in Depth** when more than `limits.deepOfferPercent` (20) percent of the spot check is overturned. It runs the check loop above on every item.
+- Check again runs the fast model on everything, then the standard model to confirm what it flags and a sample of the
+  ok items, and searches again for every open gap, and offers a check in depth when more than
+  `limits.deepOfferPercent` (20) percent of the spot check is overturned. It runs the check loop above on every item.
 - Every check rechecks every open gap: it is searched for again even when the documents have not changed. The standard model's spot-check of the other passes (ok items) is a flat 5 of them (all when fewer),
   set by `limits.samplePercent` (0) and `limits.sampleLeast` (5) in the control file (#1553).
 - A folder found on a PC is taken as the deal's folder without a person only when every recorded document is there
@@ -639,14 +765,19 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - `check <item>...` checks only the chosen checklist items again, in full, as a deep check does (an item with a finding
   is its finding's recheck). It leaves every other item, the date of the last check and the offer to check in depth as
   they were, and the result lists the chosen items' rows (#1739).
+- A whole check returns the summary and `standing`, the rows of every item in the deal's checklist read (#2186).
 - Deal status reports incomplete checks and unchecked items. A check requested out of sync starts after sync
   returns. The host reads ongoing and shared check state through `watchChecks`.
 - A gap shows its search trail ("Searched for …").
 - For new documents and responses, one fast call says what they affect, and only that is looked at.
 - An unreadable reply is repaired or sent back once; a thin reply is sent back with what is wrong.
 - Local meaning inference uses the existing `limits.aiRetries` budget (#1823).
+- The error a model is shown when the local meaning search model is missing keeps the file path of the missing file
+  (#2136).
 - Retryable model failures and empty replies are retried quietly, up to twice by default after 2 and 4 seconds.
   An unreachable service follows its own recovery path. Keep everything the person typed.
+- The first generic ask refusal after retries stops checklist dispatch. Completed verdicts stay, and unsettled
+  items carry the provider, model ID and exact error. The next check starts fresh (#417).
 - Decision: Check parts opt in to a direct Claude cache breakpoint on the last repeated document (#455).
 - Decision: Connectors retry 408, 409, 429 and 5xx, honoring Retry-After. An `x-should-retry` header overrides
   the default retry status, after credential refusals, spend caps and non-retryable request refusals are classified.
@@ -682,6 +813,7 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   work. Only an unreachable failure lets it open offline (#1739, #450).
 - Decision: The offline host uses the last service name or the PC user, offers no models, permits local work, and
   shows the provider's text in status while retrying. A different service name restores that person's chats (#1739).
+- Decision: A damaged sign-in keeps its original bytes privately and logs the full original parse error (#1739).
 - Decision: A saved sign-in is already loaded at offline open. A later sign-in revision change, or a revision that
   could not be read at open, still makes the app read-only until its session loads. A service that lists no models
   counts as an outage (#1739).
@@ -695,7 +827,8 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   app folder's access rules), not in the shared folder, so each PC signs in once and the host renews it at start. Closing the host keeps it. `login --logout` and a pasted API key
   remove the refresh token and keep the host and client ids, so a new sign-in registers no second agent. A save
   that fails after a rotation fails that sign-in, and the running host keeps the new token in memory for the next
-  one. A missing or unusable file means signed out. Access tokens, pasted keys and North account state stay in memory (#1739).
+  one. A missing sign-in file means signed out. A damaged file is set aside with its cause and is never silently
+  replaced. Access tokens, pasted keys and North account state stay in memory (#1739).
 - Account refresh retries network and server failures with `limits.aiRetries` and `timings.aiRetryWait`. If they
   persist, the host keeps the refresh token and starts another cycle after the first retry wait (#1892).
   A request waiting on that renewal stays paused until the renewal succeeds, the caller disconnects, the host stops
@@ -716,14 +849,16 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - Decision: A Bedrock 403 signs out only for a recognized credential error type in the header or structured body.
   Other 403s fail only the call (#1886, #1900).
 - Real runs on Claude send each tier to its own model (`models.fast`, `models.standard`, `models.thorough`), like
-  every other service. Only the live tests default to Haiku 5.5 for every tier, with `PUNCHLIST_LIVE_ROUTING=1` for
-  the full document pipeline. Live runs happen only when asked for (`npm run e2e:live`), and `npm run ai:check`
-  checks one service with one question on its fast model.
+  every other service. Only the live tests default to the configured `models.fast` for every tier, with
+  `PUNCHLIST_LIVE_ROUTING=1` for the full document pipeline. Live runs happen only when asked for
+  (`npm run e2e:live`), and `npm run ai:check` checks one service with one question on its fast model.
 
 ## Testing and packaging
 
 - The standard checks use the real backend with stand-in model services. Run the opt-in live checks when requested.
 - Use test fixtures and stand-ins for routine verification.
+- A test deadline may add its few lines to a test file already over the size limit; splitting oversized test files
+  is tracked in #2162.
 - `npm run check:all` first proves LibreOffice converts a two-sheet workbook and then requires it: its LibreOffice
   tests fail rather than skip. A plain test run still skips them without LibreOffice (#85).
 - The required GitHub checks (`check`, `cli-windows` and `pr-body-attribution`) and an adversarial review gate merging.
@@ -735,6 +870,7 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - Offline search uses checksum-pinned q8 CPU models. Native Arm64 and x64 emulation on Windows
   on Arm are outside the supported and tested target (#1823).
 - Set organization name, model provider and shared settings in `src/control.ts` before building the program.
+- Import-only or line-splitting edits may grow oversized test files. Splitting them is tracked separately (#2153, #2162).
 
 ## Working rules
 
@@ -756,13 +892,19 @@ decisions. Beyond it, these rules apply:
   accents is saved.
 - Responses and cells of kept edits are compared character for character (#1215).
 - A file response that differs from a drafted or quoted one only in spacing is stored as the file has it and keeps its origin and sources; other words make it a person's own, with none (#1215).
-- A paragraph typed into a finding's detail is trimmed; the model's paragraphs beside it stay as written. A title, name or response typed in the app is trimmed, as are a lookup key, a structural token and the one-line text sent in a prompt (#1215).
+- A spacing-only edit keeps each citation atom with its preceding word. Changed words carry no active citations.
+  History and Undo retain the previous pieces and their source mapping (#1215, #288, #2062).
+- A paragraph typed into a finding's detail is trimmed; the model's paragraphs beside it stay as written. A title,
+  name or response supplied to a command is trimmed, as are a lookup key, a structural token and the one-line text
+  sent in a prompt (#1215).
 - Keep friction low, with as few controls and steps as possible.
 - A `Co-authored-by` trailer already on `main` does not block work: the attribution check skips those commits by id and refuses every new AI co-author trailer (#877, #1560).
-- Every commit a branch adds is authored and committed by the contributor, the Codex relay identity, or GitHub (the merge from `main`); the attribution check refuses any other identity, so a squash merge adds no `Co-authored-by` trailer.
+- Every commit a branch adds is authored and committed by the contributor, the Codex relay identity, or GitHub
+  (the merge from `main`); the attribution check refuses any other identity.
+  A squash merge adds a `Co-authored-by` trailer for each other commit author, and one on `main` cannot be removed.
 - A pull request's title and description never carry AI-tool or person attribution. A read-only workflow names
   each offending line and never edits the pull request (#1808).
-- Never guess identities. Never cite finding codes.
+- Never guess identities.
 - The unused references module is removed (#770).
 - Deleting a finding or a question requires approval, as do removing a folder and a list swap that turns items off;
   each keeps its Undo.
@@ -840,6 +982,7 @@ decisions. Beyond it, these rules apply:
 - Public socket hellos allow 4 KiB before the line feed and have five seconds by default (minimum one) to finish.
   Later incoming public frames allow 48 MiB before the line feed, enough for a 32 MiB staged chunk in base64
   plus its envelope. Whole files have no new limit (#1884).
+- Decision: The hello deadline covers only the exchange with the peer; reading the local host key follows it.
 - On Linux, an OS-held abstract socket reserves ownership while the host opens or recovers its private
   filesystem socket. Reserving the abstract name can deny startup but does not prove the host's identity (#1739).
   macOS is unsupported.
@@ -871,12 +1014,12 @@ decisions. Beyond it, these rules apply:
 - Decision: Once a deal is added, the app gets to work by itself: it looks up the key information and then runs the
   check, so the person sees one flow. The CLI keeps them as separate commands (#1739).
 
-## Deal facts
+## Deal memory notes
 
-The deal facts follow docs/facts-design.md, which covers only what is not yet built (#67).
-
-- A fact is reviewed with the same Reviewed mark as a finding (#67).
-- A deleted fact that a later document states again comes back as a new fact (#67).
+- Decision: A deal's memory replaces a separate fact record; the app keeps no second list of deal facts.
+- Decision: The app holds no side information; a deal records its parties and their roles in its deal memory.
+- Decided, not built yet: a note has no Reviewed mark.
+- Decided, not built yet: a deleted note that a later document states again comes back as a new note.
 
 ## Built, awaiting confirmation
 
@@ -887,6 +1030,13 @@ These decisions are built and wait to be confirmed:
 - Reports from different periods stay independent. Revisions of the same report within a period can group based
   on relation evidence. The sweep considers each period's current report (#432).
 - Separate instruments and documents for different parties stay separate even when they share a template (#1415).
+- Reports with a named cadence in their title or folder stay independent across periods. Dated revisions of
+  the same report within a period still group. A report title can state its period with a full date, an expression
+  for the stated cadence, or an explicitly labeled running period. Skip dates labeled as filing or issuance and
+  dates in an agreement the report discusses. A reporting period after a filing date in the same phrase needs
+  a reporting label.
+  Without a named period, use the filing month for monthly reports and the exact filing date for other cadences.
+  The sweep considers each period's current report (#432).
 - An issues list or an advisor report is read like the app's other documents: the model reads the whole file once and returns each issues-list point in the list's own words, never reworded, with its spacing and line breaks as written (#1059), and each advisor-report issue with its place in the file. There is no paging and no stop rule (#1026).
 - A document's word index and a search no longer drop a word or number for its length, and a Word file is indexed from
   its body and all its header, footer, footnote and endnote parts (#1025).

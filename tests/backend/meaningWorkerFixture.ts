@@ -1,5 +1,5 @@
 import { workerData } from 'node:worker_threads';
-import { setTimeout as sleep } from 'node:timers/promises';
+import { waitForAtomics } from '../fixtures/atomics';
 import { serveMeaningWorker } from '../../src/host/meaningWorker';
 import type { MeaningEncoder } from '../../src/backend/meaningSearch';
 
@@ -11,9 +11,7 @@ const encoder: MeaningEncoder = {
       Atomics.store(gate, 0, 1);
       Atomics.notify(gate, 0);
       if (texts[0] === 'hold') Atomics.wait(gate, 1, 0);
-      else {
-        while (Atomics.load(gate, 1) === 0) await sleep(1);
-      }
+      else await waitForAtomics(gate, 1, 0);
     }
     const vectors = new Float32Array(384 * texts.length);
     for (let offset = 0; offset < vectors.length; offset += 384) vectors[offset] = 1;

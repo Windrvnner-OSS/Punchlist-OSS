@@ -1,4 +1,6 @@
 /** Model stages of the deal memo, with the backend's model and shared log paths supplied by the caller. */
+import { canonicalCited, plainCited, type Cited as CitedValue } from '../domain/citedValue';
+import { canonical } from '../domain/versions';
 import { createHash } from 'node:crypto';
 import { ok, type Result } from '../domain/result';
 import {
@@ -12,7 +14,7 @@ import { askInOrder } from './askInOrder';
 import type { ModelGate } from './modelGate';
 import { findingLinksIn } from './findingLinks';
 import { asRecord, asRecords } from './documentData';
-import { memoRatingsPrompt, riskGroupsPrompt, highRiskInstructions, withoutMarks } from './fencedPrompts';
+import { memoRatingsPrompt, riskGroupsPrompt, highRiskInstructions } from './fencedPrompts';
 import { json, list as listOf, readJson, unfinished } from './lenient';
 import { isCutOff, isTooLong } from './limits';
 import { inParts, partSize } from './parts';
@@ -26,9 +28,10 @@ export interface MemoFinding {
   title: string;
   workstream: string;
   status: string;
-  body: string[];
+  body: CitedValue[];
   raisedAt?: string;
-  sources?: Source[];
+  sources: Source[];
+  origin: string;
 }
 type MemoDeal = { name: string; counterparty?: string; product?: string; sector?: string; technology?: string };
 type Tiers = { standard: string; thorough: string };
@@ -79,8 +82,10 @@ interface Stages {
   gate?: ModelGate;
   keptFailure: (what: string, error: unknown) => void;
   withoutMemoMarks: (text: string) => string;
-  readSummary: (prompt: string, facts: string, parasOf: (reply: { paragraphs?: unknown } | null) => string[])
-    => Promise<Result<string[]>>;
+  rateable: (findings: MemoFinding[]) => Promise<MemoFinding[]>;
+  readSummary: (
+    prompt: string, facts: string, explicit: string[], parasOf: (reply: { paragraphs?: unknown } | null) => string[],
+  ) => Promise<Result<string[]>>;
   writeUp: (group: Grouped, findings: MemoFinding[], ids: Set<string>) => Promise<RiskGroup>;
 }
 /**
@@ -157,9 +162,14 @@ function memoSummaryPrompt(
     + 'Name no person. Never write an id.';
 }
 
-export const plain = (f: MemoFinding) => `${f.title}. ${withoutMarks(f.body.join(' '))}`;
-const keyOf = (finding: MemoFinding) => createHash('sha256')
-  .update(JSON.stringify([finding.title, finding.workstream, finding.body])).digest('hex').slice(0, 16);
+export const memoSourceIds = (findings: Pick<MemoFinding, 'sources'>[]) =>
+  findings.flatMap(({ sources }) => (sources ?? []).flatMap(({ docId }) => docId ? [docId] : []));
+
+export const plain = (f: MemoFinding) => `${f.title}. ${f.body.map(plainCited).join(' ')}`;
+function keyOf(finding: MemoFinding): string {
+  const identity = [finding.title, finding.workstream, finding.body.map(canonicalCited), finding.sources];
+  return createHash('sha256').update(JSON.stringify(canonical(identity))).digest('hex').slice(0, 16);
+}
 const rateLine = (finding: MemoFinding) => ({ id: finding.id, text: `(${finding.workstream}): ${plain(finding)}` });
 
 async function askMemoRows(key: 'ratings' | 'risks', ask: Ask, deps: Stages) {
@@ -398,7 +408,7 @@ export async function memoStages(open: MemoFinding[], deal: MemoDeal | undefined
   const log = await memoLog(deps);
   let ratings: Record<string, Rating>;
   try {
-    ratings = await rateFindings(open, log, m, deps);
+    ratings = await rateFindings(await deps.rateable(open), log, m, deps);
   } catch (error) {
     return failure(error, 'The ratings could not be worked out');
   }
@@ -422,13 +432,15 @@ export async function memoStages(open: MemoFinding[], deal: MemoDeal | undefined
     const finding = byId.get(id)!;
     return `(${finding.workstream || 'no workstream'}) ${plain(finding)}`;
   });
+  const explicit = memoSourceIds(grouped.filter(({ rating }) => rating === 'High')
+    .flatMap(({ findings }) => findings.map((id) => byId.get(id)!)));
   const key = memoKey([facts, open.map((finding) => [finding.id, keyOf(finding), ratings[finding.id]]),
-    grouped, control.memo.summaryWords, deps.summaryEvidence()]);
+    grouped, explicit, control.memo.summaryWords, deps.summaryEvidence()]);
   const saved = latestStage(log, 'memoSummary').get(key);
   if (saved) return ok({ summary: saved, ratings, risks });
   const parasOf = (reply: { paragraphs?: unknown } | null) => memoSummary(reply)
     .map((paragraph) => unid(deps.withoutMemoMarks(paragraph), ids)).filter((paragraph) => paragraph.trim());
-  const summary = await deps.readSummary(prompt, facts, parasOf);
+  const summary = await deps.readSummary(prompt, facts, explicit, parasOf);
   if (!summary.ok) return summary;
   try {
     await deps.say({ memoSummary: { key, value: summary.value } }, true);

@@ -7,6 +7,7 @@ import { conflictFor } from './recordBuckets';
 import { settled } from './settled';
 import type { State } from './state';
 import type { Store } from './store';
+import type { QuestionPublication } from './storePublications';
 
 function needsSending(store: Store, log: QaLog, question: Question, previous?: Question): boolean {
   const sent = log.last?.sent[question.id];
@@ -42,6 +43,15 @@ function hasUnsentEdit(store: Store, log: QaLog, question: Question, previous?: 
   return before?.rev !== question.rev && needsSending(store, log, question, before);
 }
 
+/** A committed receipt names its changed rows. Reloads and a changed workbook baseline still need a full check. */
+function questionsToCheck(state: State, previous?: State, change?: QuestionPublication): Question[] {
+  if (previous && change?.before.questions === previous.questions && change.before.deals === previous.deals
+    && state.deals === previous.deals) {
+    return change.questions.map((id) => state.questions[id]).filter(Boolean);
+  }
+  return Object.values(state.deals).some((deal) => deal.qaLogs[0]) ? Object.values(state.questions) : [];
+}
+
 /** Collect app edits until the deal has been quiet for one log interval (#1739). */
 function watchAppEdits(store: Store, active: () => boolean) {
   const pending = new Map<string, Pending>();
@@ -67,10 +77,10 @@ function watchAppEdits(store: Store, active: () => boolean) {
     });
   };
 
-  const observe = (state: State) => {
+  const observe = (state: State, change?: QuestionPublication) => {
     if (!active() || state.boot.stage !== 'ready') return;
     if (previous?.questions === state.questions && previous.deals === state.deals) return;
-    for (const question of Object.values(state.questions)) {
+    for (const question of questionsToCheck(state, previous, change)) {
       const dealId = question.dealId;
       const log = state.deals[dealId]?.qaLogs[0];
       if (!log || !hasUnsentEdit(store, log, question, previous)) continue;
@@ -86,7 +96,7 @@ function watchAppEdits(store: Store, active: () => boolean) {
     previous = state;
   };
 
-  const off = store.subscribe(observe);
+  const off = store.subscribeQuestionChanges(observe);
   observe(store.get());
   return {
     pending,

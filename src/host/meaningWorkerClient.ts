@@ -24,7 +24,7 @@ export type MeaningRequest =
   | { kind: 'rank'; dealId: string; query: string; docIds: readonly string[] }
   | { kind: 'endIngestion' | 'close' };
 
-export type MeaningReply = { id: number } & ({ value: unknown } | { error: string });
+export type MeaningReply = { id: number } & ({ value: unknown } | { error: string; code?: 'missingModel' });
 
 type PutRequest = Extract<MeaningRequest, { kind: 'put' }>;
 type WorkerCall = Exclude<MeaningRequest, PutRequest> | (Omit<PutRequest, 'port'> & {
@@ -68,11 +68,11 @@ class WorkerConnection {
     worker.on('message', (reply: MeaningReply) => {
       const call = this.pending.get(reply.id);
       if (!call) return;
-      if ('error' in reply) call.reject(new Error(reply.error));
+      if ('error' in reply) call.reject(Object.assign(new Error(reply.error), { code: reply.code }));
       else call.resolve(reply.value);
       this.finish(reply.id, true);
     });
-    worker.on('error', () => this.stop(new WorkerStopped()));
+    worker.on('error', (error) => this.stop(Object.assign(new WorkerStopped(), { cause: error })));
     this.exited = new Promise<void>((resolve) => {
       worker.once('exit', () => {
         this.stop(new WorkerStopped());
@@ -255,11 +255,7 @@ export function startMeaningWorker(options: MeaningWorkerOptions, spawn = spawnW
       try {
         return await request<MeaningRanking>({ kind: 'rank', dealId, query, docIds });
       } catch (error) {
-        const total = new Set(docIds).size;
-        return {
-          result: fail({ kind: 'failed', message: errorText(error) }),
-          status: { serving: null, indexed: 0, total, unembedded: total },
-        };
+        return { result: fail({ kind: 'failed', message: errorText(error) }) };
       }
     },
     endIngestion: () => connection?.alive ? request({ kind: 'endIngestion' }) : Promise.resolve(),

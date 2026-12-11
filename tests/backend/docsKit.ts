@@ -1,9 +1,12 @@
 /** Helpers shared by the documents backend tests: a temp folder, small real PDFs, a stand-in converter, a PC. */
+import { expectOk } from '../expectOk';
+import type { Result } from '../../src/domain/result';
 import fs from 'node:fs';
 import { zipOf } from './fixtures/zipOf';
 import os from 'node:os';
 import path from 'node:path';
-import { afterAll, expect } from 'vitest';
+import { afterAll } from 'vitest';
+import { processTimeout } from '../deadlines';
 import type { Sheet } from '../../src/domain/sheets';
 import { nodeDocuments, docIdFor } from '../../src/backend/documents';
 import { sha256 } from '../../src/domain/sha256';
@@ -18,7 +21,7 @@ import { SPREADSHEET } from '../../src/backend/ooxmlNames';
 export const made: string[] = [];
 afterAll(() => {
   for (const dir of made) fs.rmSync(dir, { recursive: true, force: true });
-});
+}, processTimeout);
 export const tmp = () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dil-docs-'));
   made.push(dir);
@@ -50,6 +53,10 @@ export function pdf(text: string, pages = 1): Uint8Array {
       `<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`,
     );
   }
+  return pdfObjects(objs);
+}
+
+export function pdfObjects(objs: string[]): Uint8Array {
   let out = '%PDF-1.4\n';
   const at: number[] = [];
   objs.forEach((obj, i) => {
@@ -149,18 +156,32 @@ export function pc(root: string, name: string, svc = new StandInService(), o: Pc
   return { docs, svc, keeper, done, shared, local, converted: conv.calls, work };
 }
 export const folder = (p: string) => ({ path: p, label: 'Data room', files: 0, size: '', indexed: 0, reviewed: 0 });
-export const val = <T,>(r: { ok: boolean; value?: T }) => {
-  expect(r.ok).toBe(true);
-  return r.value as T;
+export const val = <T,>(r: Result<T>) => {
+  expectOk(r);
+  return r.value;
 };
 export async function indexAll(office: ReturnType<typeof pc>, vdr: string, deal = 'd1') {
   val(await office.docs.index(deal, [folder(vdr)]));
   await office.docs.settled(deal);
   return val(await office.docs.poll(deal));
 }
-/** the shared log of the PC called office, holding only these lines */
+/**
+ * the log of the PC called office, holding only these lines in both copies (the PC's own copy once it exists):
+ * the PC keeps a copy of its own log and puts back any line the shared copy lacks (#2071), so a test that sets
+ * the log writes both
+ */
 export const keepLines = (root: string, lines: object[], dealId = 'd1') => {
-  fs.mkdirSync(path.join(root, 'shared'), { recursive: true });
   const text = lines.map((l) => `${JSON.stringify(l)}\n`).join('');
+  fs.mkdirSync(path.join(root, 'shared'), { recursive: true });
   fs.writeFileSync(path.join(root, 'shared', `docs-office-${dealId}.jsonl`), text);
+  // the PC's own copy exists only once the PC has run in this room
+  if (fs.existsSync(path.join(root, 'local-office'))) {
+    fs.writeFileSync(path.join(root, 'local-office', `docs-office-${dealId}.jsonl`), text);
+  }
 };
+
+/** a line this PC saved about a document under older rules, with the words they gave */
+export const olderLine = (vdr: string, bytes: Uint8Array, rel: string, words: string[], pages?: number) => ({
+  v: 1, pc: 'office', at: '2026-11-01T00:00:00.000Z', docId: idOf(bytes), hash: sha256(bytes),
+  name: path.basename(rel), folder: vdr, rel, size: bytes.length, ...(pages !== undefined ? { pages } : {}), words,
+});

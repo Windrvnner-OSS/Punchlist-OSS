@@ -1,6 +1,11 @@
 // What a call that is asked again tells the model about why its last reply failed (retry.ts; #1665): the ids it named
 // without being given them, or a text over the target for a cell. One per call, so a reason never reaches another call.
 import type { Unusable } from './agentKit';
+import { expected } from '../domain/errors';
+import {
+  FOLDER_TEXT_FIELDS, InvalidTextList, MODEL_TEXT_FIELDS, RISK_TITLE_FIELD, invalidTextMember, isObject, readJson, word,
+} from './lenient';
+import { isUnitList } from './citationUnits';
 import { overlongText, OVER_TARGET_REASON } from './overlongText';
 
 /** the reason a call's last reply failed, kept for its next try; `said` is what an `Unusable` answered */
@@ -25,6 +30,39 @@ export function reasonedTries(first = '') {
   };
 }
 
-/** what an `Unusable` says of a reply, or false when the call has none */
-export const unusableSaid = async (unusable: Unusable | undefined, text: string) =>
-  (unusable ? unusable(text) : false);
+const textFields = new Set<string>(MODEL_TEXT_FIELDS);
+
+export function unusableTextLists(reply: unknown, kind?: string): boolean {
+  return scanTextLists(reply, undefined, kind === 'memoGroups' ? 'memo' : undefined);
+}
+
+function scanTextLists(reply: unknown, parent?: string, scope?: 'memo' | 'riskRows'): boolean {
+  if (Array.isArray(reply)) return reply.some((row) => scanTextLists(row, parent, scope));
+  if (!isObject(reply)) return false;
+  const tool = word(reply.tool);
+  if (tool === 'folder' || tool === 'open_folder') {
+    if (FOLDER_TEXT_FIELDS.some((field) => invalidTextMember(reply[field]))) return true;
+  }
+  return Object.entries(reply).some(([field, value]) => {
+    // The memo keeps usable risk groups. Its row reader validates and logs rejected titles.
+    if (scope === 'riskRows' && field === RISK_TITLE_FIELD) return false;
+    if (textFields.has(field) || (parent === 'risks' && field === RISK_TITLE_FIELD)) {
+      return invalidTextMember(value) !== 0 && !isUnitList(field, value);
+    }
+    return scanTextLists(value, field, scope === 'memo' && field === 'risks' ? 'riskRows' : undefined);
+  });
+}
+
+/* Validate the same selected reply that the caller projects into its records. */
+export async function unusableSaid(
+  unusable: Unusable | undefined, text: string, keys: string[] = [],
+  { kind, reply = readJson(text, keys) }: { kind?: string; reply?: unknown } = {},
+) {
+  if (unusableTextLists(reply, kind)) return true;
+  try {
+    return unusable ? await unusable(text) : false;
+  } catch (error) {
+    expected(error, InvalidTextList);
+    return `\n${(error as InvalidTextList).message}`;
+  }
+}

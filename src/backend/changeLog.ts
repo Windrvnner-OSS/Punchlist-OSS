@@ -18,12 +18,15 @@
  * The rules that settle which versions are current live in changeLogHeads.ts, and the folding of a question's draft in
  * changeLogDrafts.ts.
  */
+import { appendAll } from '../domain/appendAll';
 import { sameContent } from '../domain/versions';
 import type { AuditEntry, RecordKind } from '../domain/model';
+import { byFirstFiled, ChangeLogListings, type FiledRecord } from './changeLogListings';
+import { ChangeLogAttention } from './changeLogAttention';
 import { DraftFold } from './changeLogDrafts';
 import { basesForBesideWrite } from './changeLogBases';
 import {
-  bookkeepingGivesWay,
+  itemHeads,
   restoredTwiceGivesWay,
   mayBeOneImport,
   oneImport,
@@ -32,11 +35,12 @@ import {
   tombstoneHeads,
   type VersionGraph,
 } from './changeLogHeads';
-import { runsOf, sawWork, type IndexChange, type Line, type RecChange, type RecState, type Ver } from './changeLines';
+import {
+  recKey, runsOf, sawWork, type IndexChange, type Line, type RecChange, type RecState, type Ver,
+} from './changeLines';
 
-export { isLine, type Line, type RecChange, type RecState } from './changeLines';
+export { isLine, recKey, type Line, type RecChange, type RecState } from './changeLines';
 
-export const recKey = (kind: string, id: string) => `${kind}/${id}`;
 const stampOf = (l: { at: string; pc: string; seq: number }) => `${l.at}|${l.pc}|${String(l.seq).padStart(12, '0')}`;
 /** older stamps first */
 const byStamp = (a: { stamp: string }, b: { stamp: string }) => (a.stamp < b.stamp ? -1 : a.stamp > b.stamp ? 1 : 0);
@@ -54,10 +58,6 @@ function addTo<K, V>(map: Map<K, Set<V>>, key: K, value: V) {
   map.set(key, set);
 }
 
-function byFirstFiled(left: { first: string }, right: { first: string }): number {
-  return left.first < right.first ? -1 : left.first > right.first ? 1 : 0;
-}
-
 type HeldLine = { line: Line; missing: Set<string> };
 type AuditKept = { e: AuditEntry; stamp: string; n: number };
 
@@ -68,11 +68,12 @@ export class Combined {
   private retracted = new Set<string>();
   private purged = new Set<string>();
   /** what has ever been filed under each deal; `first` orders a listing by when the entry first appeared */
-  private idx = new Map<string, Map<string, { kind: RecordKind; id: string; first: string }>>();
+  private idx = new Map<string, Map<string, FiledRecord>>();
   private filed = new Map<string, Set<string>>();
-  private sortedFamilyLinks = new Map<string, string[]>();
+  private readonly listings = new ChangeLogListings((kind, id) => this.state(kind, id));
   private audits = new Map<string, AuditKept[]>();
   private cache = new Map<string, RecState>();
+  private readonly changedAttention = new ChangeLogAttention();
   readonly pcs = new Map<string, { label: string; by: string; lastChangeAt: string; stamp: string }>();
   /** lines held back until every version they name has been taken in, with the versions each still waits for */
   private held = new Map<string, HeldLine>();
@@ -142,7 +143,8 @@ export class Combined {
       const before = this.vers.size + this.retracted.size;
       for (const key of this.apply(line)) touched.add(key);
       if (this.vers.size + this.retracted.size === before) continue;
-      for (const ver of [...line.recs.map((r) => r.ver), ...(line.retract ?? [])]) next.push(...this.arrived(ver));
+      const changed = line.recs.map((rec) => rec.ver).concat(line.retract ?? []);
+      for (const ver of changed) appendAll(next, this.arrived(ver));
     }
     return [...touched];
   }
@@ -225,13 +227,7 @@ export class Combined {
       if (version) touched.add(recKey(version.kind, version.id));
     }
     if (line.index) this.takeIndex(line.index, stamp, touched);
-    if (line.purge) {
-      this.purged.add(line.purge);
-      for (const key of this.byRec.keys()) touched.add(key);
-      const purges = this.purges.get(line.purge) ?? [];
-      purges.push(line);
-      this.purges.set(line.purge, purges);
-    }
+    if (line.purge) this.takePurge(line, line.purge, touched);
     addTo(this.taken, line.pc, line.seq);
     this.noteWork(line);
     (line.audit ?? []).forEach((e, n) => {
@@ -239,16 +235,36 @@ export class Combined {
       kept.push({ e, stamp, n });
       this.audits.set(e.recordId, kept);
     });
-    // a question that changes can change its Recently deleted entry too (an import's Undo gives way to a question that
-    // stands)
+    this.touchQuestionTombstones(touched);
+    this.invalidateTouched(touched);
+    return [...touched];
+  }
+
+  private takePurge(line: Line, dealId: string, touched: Set<string>) {
+    this.purged.add(dealId);
+    this.listings.purgeDraftAnswers(dealId);
+    for (const key of this.byRec.keys()) touched.add(key);
+    const purges = this.purges.get(dealId) ?? [];
+    purges.push(line);
+    this.purges.set(dealId, purges);
+  }
+
+  // An import's Undo gives way to a question that stands, so revisit its Recently deleted entry too.
+  private touchQuestionTombstones(touched: Set<string>) {
     for (const key of [...touched]) {
       if (!key.startsWith('question/')) continue;
       const tombstone = `tombstone/${key.slice('question/'.length)}`;
       if (this.byRec.has(tombstone)) touched.add(tombstone);
     }
-    // a version that arrives after one based on it (or after its retraction) changes that record too
-    for (const key of touched) this.cache.delete(key);
-    return [...touched];
+  }
+
+  /** A version arriving after its dependent or its retraction changes that record too. */
+  private invalidateTouched(touched: Set<string>) {
+    for (const key of touched) {
+      this.cache.delete(key);
+      this.listings.invalidate(key, this.filed.get(key));
+      this.changedAttention.changed(key, this.byRec.get(key)?.length ?? 0);
+    }
   }
 
   private takeVersion(line: Line, r: RecChange, stamp: string, touched: Set<string>) {
@@ -263,6 +279,7 @@ export class Combined {
     for (const base of r.base) if (!this.vers.has(base)) this.awaited.add(base);
     this.vers.set(r.ver, version);
     const versions = this.byRec.get(key) ?? [];
+    if (!versions.length) this.changedAttention.firstVersion(key);
     versions.push(version);
     this.byRec.set(key, versions);
     touched.add(key);
@@ -277,9 +294,9 @@ export class Combined {
       const key = recKey(entry.kind, entry.id);
       const current = filedHere.get(key);
       if (entry.kind === 'familyLink' && (!current || stamp < current.first)) {
-        this.sortedFamilyLinks.delete(index.dealId);
+        this.listings.invalidateFamilyLinks(index.dealId);
       }
-      if (!current) filedHere.set(key, { ...entry, first: stamp });
+      if (!current) filedHere.set(key, { ...entry, first: stamp, order: filedHere.size });
       else if (stamp < current.first) current.first = stamp;
       touched.add(key);
       addTo(this.filed, key, index.dealId);
@@ -357,7 +374,7 @@ export class Combined {
         if (seen.has(version.ver)) continue;
         seen.add(version.ver);
         if (!version.del) out.push(version);
-        else back.push(...standingParents(this.graph, version));
+        else appendAll(back, standingParents(this.graph, version));
       }
       next = back;
     }
@@ -419,10 +436,9 @@ export class Combined {
    * The current versions of a record, from the versions no other is based on (`tips`), by the rules in changeLogHeads.
    */
   private currentOf(kind: RecordKind, id: string, tips: Ver[]): Ver[] {
-    let heads = oneOfEqual(tips, kind, this.graph);
+    let heads = kind === 'item' ? itemHeads(tips, this.graph) : oneOfEqual(tips, kind, this.graph);
     if (mayBeOneImport(heads, kind)) heads = oneImport(heads, kind, this.graph);
     if (kind === 'tombstone') heads = tombstoneHeads(heads, () => this.state('question', id).live);
-    if (kind === 'item' && heads.length > 1) heads = bookkeepingGivesWay(heads, this.graph);
     if (kind === 'finding' && heads.length > 1) heads = restoredTwiceGivesWay(heads, this.graph);
     // #1931: An explicit restore keeps the choice even when one side says the same as the shared ancestor.
     if (kind === 'question' && heads.length > 1 && !tips.some((tip) => tip.beside)) {
@@ -482,19 +498,12 @@ export class Combined {
     listed.sort(byFirstFiled);
     return listed.map((e) => ({ kind: e.kind, id: e.id }));
   }
-  /** #1802: Link reads need only the family links, in the same filing order as the full deal index. */
   familyLinkIds(dealId: string): string[] {
-    if (this.purged.has(dealId)) return [];
-    let ids = this.sortedFamilyLinks.get(dealId);
-    if (!ids) {
-      const entries = this.idx.get(dealId);
-      if (!entries) return [];
-      const links = [...entries.values()].filter(({ kind }) => kind === 'familyLink');
-      links.sort(byFirstFiled);
-      ids = links.map(({ id }) => id);
-      this.sortedFamilyLinks.set(dealId, ids);
-    }
-    return ids.filter((id) => this.state('familyLink', id).heads.some((version) => !version.del));
+    return this.purged.has(dealId) ? [] : this.listings.familyLinkIds(dealId, this.idx.get(dealId));
+  }
+
+  draftAnswerIds(dealId: string): string[] {
+    return this.purged.has(dealId) ? [] : this.listings.draftAnswerIds(dealId, this.idx.get(dealId));
   }
 
   /** Every record of a kind that has ever been written, oldest first. */
@@ -511,15 +520,7 @@ export class Combined {
   }
   /** Records with versions nobody has chosen between. */
   attention(): { clashes: RecState[] } {
-    const clashes: RecState[] = [];
-    for (const [key, history] of this.byRec) {
-      // One saved version cannot have competing heads.
-      if (history.length < 2) continue;
-      const slash = key.indexOf('/');
-      const recState = this.state(key.slice(0, slash) as RecordKind, key.slice(slash + 1));
-      if (recState.heads.length > 1) clashes.push(recState);
-    }
-    return { clashes };
+    return { clashes: this.changedAttention.current((kind, id) => this.state(kind, id)) };
   }
   dealsOf(kind: string, id: string): string[] {
     if (kind === 'deal') return [id];

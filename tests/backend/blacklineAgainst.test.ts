@@ -1,6 +1,8 @@
 // @vitest-environment node
 import { expect, it } from 'vitest';
+import { fieldReads } from '../adapters/fieldReads';
 import { againstOf, cleanDrafts, pendingRelations, type BlacklineDoc } from '../../src/backend/blacklines';
+// What a blackline was compared against (docs/blackline-provenance-design.md), from names and paths as written
 
 function doc(docId: string, relations?: BlacklineDoc['relations']): BlacklineDoc {
   return { docId, name: `${docId}.pdf`, folder: '/room', rel: `${docId}.pdf`, relations };
@@ -23,7 +25,7 @@ it('requires two distinct clean sides in the effective family for own provenance
   });
 });
 
-it('projects 150 pending PDFs and 150 comparisons in a 2,000-document room in under a second', () => {
+it('projects 150 pending PDFs and 150 comparisons in a 2,000-document room with bounded name reads', () => {
   const drafts = Array.from({ length: 150 }, (_, index) => [
     doc(`prior-${index}`, { same: [`next-${index}`], reason: 'Revision' }),
     doc(`next-${index}`, { same: [], reason: 'Reviewed' }),
@@ -33,11 +35,11 @@ it('projects 150 pending PDFs and 150 comparisons in a 2,000-document room in un
   const ordinary = Array.from({ length: 1400 }, (_, index) =>
     doc(`ordinary-${index}`, { same: [], reason: 'Independent' }));
   const docs = [...drafts, ...pending, ...ordinary];
-  const started = performance.now();
+  const namesRead = fieldReads(docs, 'name');
   const pairs = cleanDrafts(docs);
   const against = againstOf(docs, pairs);
   const waiting = pendingRelations(docs, true);
-  expect(performance.now() - started).toBeLessThan(1000);
+  expect(namesRead()).toBeLessThanOrEqual(12_774);
   expect(pairs.size).toBe(150);
   expect([...against.values()]).toEqual(Array.from({ length: 150 }, () => 'own'));
   expect(waiting.size).toBe(150);

@@ -77,7 +77,7 @@ it('keeps the files within the cap when runs are larger than half of it', async 
   expect(await names(log)).toEqual(['second']);
 });
 
-it('keeps the newer files whole when a decision is made on a listing another process has since changed', async () => {
+it('rescans after an EEXIST rotation race and appends to the newer file', async () => {
   cap.bytes = 3_000;
   const folder = memoryFolder();
   const other = usageLog(folder as never);
@@ -87,8 +87,12 @@ it('keeps the newer files whole when a decision is made on a listing another pro
   other.append(run('o-1', 1)); // another process rotates
   other.append(run('o-2', 1));
   let listed = 0;
-  const lagging = { ...folder, list: () => (listed++ === 0 ? staleListing : folder.list()) };
+  const lagging = {
+    ...folder,
+    list: () => (listed++ === 0 ? staleListing : folder.list()),
+  };
   usageLog(lagging as never).append(run('late', 1));
+  expect(listed).toBe(2);
   expect((await names(other)).slice(-3)).toEqual(['o-1', 'o-2', 'late']);
   expect(total(folder)).toBeLessThanOrEqual(cap.bytes);
 });
@@ -183,14 +187,24 @@ it('keeps the saved runs when the run that rotates cannot be added', async () =>
   while (folder.list().length < 2 || total(folder) < cap.bytes * 0.75) log.append(run(`early-${++n}`, 1));
   while (folder.size(folder.list().sort().at(-1) ?? '') < cap.bytes / 2 - 150) log.append(run(`early-${++n}`, 1));
   const before = await names(log);
+  const bytes = new Map(folder.files);
+  const attempts: string[] = [];
   const failing = {
     ...folder,
     append: (key: string, text: string) => {
-      if (folder.size(key) === 0) throw Object.assign(new Error('busy'), { code: 'EBUSY' });
+      if (folder.size(key) === 0) {
+        attempts.push(key);
+        throw Object.assign(new Error('busy'), { code: 'EBUSY' });
+      }
       folder.append(key, text);
     },
   };
-  expect(() => usageLog(failing as never).append(run('lost', 1))).toThrow();
+  expect(() => usageLog(failing as never).append(run('lost', 1))).toThrow(
+    expect.objectContaining({ code: 'EBUSY', message: 'busy' }),
+  );
+  expect(attempts).toHaveLength(1);
+  expect(bytes.has(attempts[0])).toBe(false);
+  expect(folder.files).toEqual(new Map([...bytes, [attempts[0], '']]));
   expect(await names(log)).toEqual(before);
 });
 

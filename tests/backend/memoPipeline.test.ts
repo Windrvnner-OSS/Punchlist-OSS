@@ -1,3 +1,4 @@
+import { processDeadlines } from '../setup/processDeadlines';
 // @vitest-environment node
 import { tokensOf } from '../../src/backend/limits';
 import { memoContent } from '../../src/domain/memo';
@@ -7,7 +8,9 @@ import { by, clock, deal, finding, Mem, setup, val, type Call } from './memoKit'
 import { scaleMemoInput } from '../fixtures/memoScale';
 import { recordMatches } from './reviewKit';
 
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
+
+vi.setConfig(processDeadlines('testTimeout'));
 
 const SCALE_FINDINGS = scaleMemoInput.findings.filter((finding) => finding.status === 'open');
 
@@ -137,6 +140,24 @@ it.each(['document wrapper', 'provider wrapper', 'bare', 'exhausted'])(
   },
 );
 
+it('keeps 501 usable risk groups beside one non-text title and logs the rejected entry', async () => {
+  const s = setup(everyRating('Low'), undefined, undefined, undefined, undefined, ({ prompt }) => ({
+    risks: recordMatches(prompt).map(([, id], index) => ({
+      title: index === 250 ? ['Approval still pending', 42] : `Grouped risk ${index}`,
+      findings: [id],
+    })),
+  }));
+  await seedMany(s.repo, 502);
+  const { risks } = val(await s.ai.memo('d1'));
+  expect(s.groups).toHaveLength(1);
+  expect(risks?.filter(({ title }) => title.startsWith('Grouped risk '))).toHaveLength(501);
+  expect(s.failures.lines).toContainEqual(expect.objectContaining({
+    what: 'summary groups',
+    cause: expect.stringContaining('risks[250].title: Text list member 2 is not a string'),
+    reply: expect.stringContaining('"title":["Approval still pending",42]'),
+  }));
+});
+
 it('does not save wholly malformed grouping as a successful empty grouping', async () => {
   let attempts = 0;
   const fixture = setup(everyRating('Low'), undefined, new Mem(), memRepo(clock), 'pc1', () => ({
@@ -214,4 +235,12 @@ it('can still escalate a summary when repeated fence echoes exhaust the standard
   await finding(s.repo, 'f_1', 'Consent pending');
   expect(val(await s.ai.memo('d1')).summary).toEqual([paragraph]);
   expect(s.sums.at(-1)?.model).toBe('thorough');
+});
+
+it('model brief and memo still strip markers and keep legal brackets', async () => {
+  const fixture = setup(everyRating('Low'), () => ({ paragraphs: ['Clause [4]. [^1] [^absent]'] }));
+  await deal(fixture.repo);
+  await finding(fixture.repo, 'f_1', 'Consent pending');
+  expect.soft(val(await fixture.ai.dealBrief('d1')).paragraphs).toEqual(['Clause [4].']);
+  expect.soft(val(await fixture.ai.memo('d1')).summary).toEqual(['Clause [4].']);
 });

@@ -1,8 +1,10 @@
+import { processDeadlines } from '../setup/processDeadlines';
 /**
  * An update from documents that still fails after the backend's quiet retries says so with Retry on its notice
  * (decisions: Retries), and Retry runs it again. Nothing the person had is changed by the failure. On a deal of 2,000 questions.
  */
-import { describe, it, expect } from 'vitest';
+import { expectOk } from '../expectOk';
+import { describe, it, expect, vi } from 'vitest';
 import { Store } from '../../src/app/store';
 import { memRepo, disk } from '../adapters/memRepo';
 import { mockAi, mockDocuments, mockSession } from '../adapters/mocks';
@@ -16,6 +18,8 @@ import { readCsv } from '../../src/domain/sheets';
 import { prepareImport, suggestMapping } from '../../src/domain/importExport';
 import { MemoryLocal } from '../adapters/local';
 import { ok, fail } from '../../src/domain/result';
+
+vi.setConfig(processDeadlines('testTimeout'));
 
 let t = 0; const clock = { now: () => new Date(Date.UTC(2026, 10, 17, 10, 0, 0, t++)).toISOString() };
 let seq = 0; const ids = { next: (p: string) => `${p}_01HZZZZZZZZZZZZZZZZ${String(seq++).padStart(7, '0')}` };
@@ -41,13 +45,13 @@ describe('Update from documents fails after its retries', () => {
     const csv = ['No.,Question', ...Array.from({ length: 2000 }, (_, i) => `${i + 1},"Question ${i + 1} on item ${i * 7919 % 10007}?"`)].join('\n');
     const table = readCsv(new TextEncoder().encode(csv)); if (!table.ok) throw new Error('csv');
     const { rows } = prepareImport(table.value.rows, suggestMapping(table.value.columns));
-    expect((await store.dispatch(ImportQuestions, { dealId, rows }, { quiet: true })).ok).toBe(true);
+    expectOk(await store.dispatch(ImportQuestions, { dealId, rows }, { quiet: true }));
     await store.dispatch(CreateFinding, { dealId, title: 'Liability cap', workstream: 'Legal', body: ['The cap is not stated.'], origin: 'chat' }, { quiet: true });
     const findingId = Object.values(store.get().findings)[0].id; const f = () => store.get().findings[findingId];
 
     await reassess(store, dealId, findingId);
     const notice = store.get().ui.toasts.at(-1)!;
-    expect(notice.text).toBe('Couldn’t update the finding. Nothing was changed.');
+    expect(notice.text).toBe('Finding not updated. said 500');
     expect(notice.action).toMatchObject({ label: 'Retry', intentId: expect.any(String) });
     expect(notice.action).not.toHaveProperty('run');
     expect(f().body).toEqual(['The cap is not stated.']);                         // nothing was changed by the failure

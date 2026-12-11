@@ -1,15 +1,18 @@
 // @vitest-environment node
+import { expectOk } from '../expectOk';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { expect, it, vi } from 'vitest';
+import { processDeadlines } from '../setup/processDeadlines';
 import { nodeQaLogs } from '../../src/backend/qaLogs';
 import { sha256 } from '../../src/backend/qaLogFolder';
 import * as sheets from '../../src/domain/sheets';
 import * as textEncoding from '../../src/domain/textEncoding';
-import { processTimeout } from '../deadlines';
 import { observeImmediateTurns } from './immediateTurns';
+
+vi.setConfig(processDeadlines('testTimeout'));
 
 it('paces CSV log verification and preserves the plain parser grid (#444)', async () => {
   const row = [
@@ -36,7 +39,7 @@ it('paces CSV log verification and preserves the plain parser grid (#444)', asyn
     const sheet = sheets.CSV_SHEET;
     const saved = await nodeQaLogs({}).save({ folder, file, sheet, steps: [], stamp: sha256(bytes) });
     const turns = observations.at(-1)?.count();
-    expect(saved.ok).toBe(true);
+    expectOk(saved);
     expect(turns).toBeGreaterThanOrEqual(10);
     const [before, after] = checked.mock.calls[0];
     const expected = sheets.parseCsv(csv, undefined, { preserveLineBreaks: true });
@@ -50,4 +53,4 @@ it('paces CSV log verification and preserves the plain parser grid (#444)', asyn
     await Promise.all(observations.map(({ done }) => done));
     fs.rmSync(folder, { recursive: true, force: true });
   }
-}, processTimeout);
+});

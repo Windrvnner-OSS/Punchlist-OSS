@@ -1,10 +1,7 @@
 // The deal's Q&A log as the team's own file where it lives, read and updated there; the app keeps no copy.
+import { expectOk } from '../expectOk';
+import { chained } from '../../src/domain/errors';
 import { describe, it, expect } from 'vitest';
-import { Store } from '../../src/app/store';
-import { memRepo, disk } from '../adapters/memRepo';
-import { MemoryLocal } from '../adapters/local';
-import { csvCodec } from '../../src/adapters/spreadsheet';
-import { mockAi, mockDocuments, mockSession } from '../adapters/mocks';
 import { CreateDeal } from '../../src/app/commands/deals';
 import { CreateQuestion, SetResponse, EditQuestionField, SetQuestionStatus } from '../../src/app/commands/questions';
 import { KeepQaLog, MoveQaLogFolder, RestoreQaLogs } from '../../src/app/commands/qaLogs';
@@ -16,42 +13,9 @@ import {
 } from '../../src/app/qaLog';
 import { suggestMapping } from '../../src/domain/importExport';
 import { ok, fail } from '../../src/domain/result';
-import type { QaLogFiles } from '../../src/ports';
 import {
-  columns, files, headers, importedLog, LOG, originalStamp, PATH,
+  columns, files, headers, importedLog, LOG, makeLogStore as make, originalStamp, PATH,
 } from './qaLogFixture';
-
-let t = 0; const clock = { now: () => new Date(Date.UTC(2026, 10, 15, 10, 0, 0, t++)).toISOString() };
-let seq = 0; const ids = { next: (p: string) => `${p}_01HZZZZZZZZZZZZZZZZ${String(seq++).padStart(7, '0')}` };
-
-async function make(qaLogs: QaLogFiles, path: string | null = PATH, rows = LOG) {
-  const opts = { latency: [0, 0] as [number, number] }; const repo = memRepo(clock.now, disk());
-  const store = new Store({
-    repo,
-    ai: mockAi(opts, repo),
-    docs: mockDocuments(opts),
-    fs: {
-
-
-    },
-    sheets: csvCodec,
-    session: mockSession(opts),
-    local: new MemoryLocal(),
-    qaLogs,
-    clock,
-    ids,
-  });
-  await store.boot(); await store.dispatch(CreateDeal, { name: 'Proseware', folders: [] }); const dealId = Object.keys(store.get().deals)[0]; await store.loadDeal(dealId);
-  await store.dispatch(CreateQuestion, { dealId, text: 'What is the DSCR?' }); await store.dispatch(CreateQuestion, { dealId, text: 'Who is the EPC contractor?' });
-  const [q1, q2] = dealQuestions(store.get(), dealId);
-  for (const q of [q1, q2]) await store.dispatch(EditQuestionField, { dealId, questionId: q.id, field: 'askedBy', value: 'Lender A' });
-  await store.dispatch(SetResponse, { dealId, questionId: q2.id, response: 'Fabrikam' });
-  expect((await keepImportedLog(store, dealId, {
-    path, sheet: 'Log', headerRow: 1, columns,
-    mapping: suggestMapping(columns), make: true, rows,
-  })).ok).toBe(true);
-  return { store, dealId };
-}
 
 describe('a deal\'s Q&A log', () => {
   it('is named after its file, keeping " - vCurrent"', () => {
@@ -221,7 +185,9 @@ describe('a deal\'s Q&A log', () => {
     const undo = await store.dispatch(Undo, { opId: take.id });
     expect(store.get().questions[question.id].response).toBe('Later app edit');
     // #560: the refusal names the changed question by its number.
-    expect(undo).toMatchObject({ ok: false, error: { message: expect.stringContaining(`“Q${question.n}”`) } });
+    expect(!undo.ok && undo.error.message).toBe(
+      `Not undone: “Update Q&A log” still stands because “Q${question.n}” changed since.`,
+    );
   });
 
   it('re-reads after a competing app edit during the workbook save', async () => {
@@ -241,7 +207,7 @@ describe('a deal\'s Q&A log', () => {
       box.file.rows[0][2] = '1.20x';
       const response = 'Fabrikam Construction, app revision';
       const typed = await store.dispatch(SetResponse, { dealId, questionId: q2.id, response });
-      expect(typed.ok).toBe(true);
+      expectOk(typed);
       return saved;
     };
     expect(await updateQaLog(store, dealId)).toMatchObject({ kind: 'updated', counts: { changed: 1 } });
@@ -266,26 +232,26 @@ describe('a deal\'s Q&A log', () => {
     const location = { folder, file, sheet };
     const logColumns = [...columns, 'Responded by'];
     const respondent = 'Original editor';
-    expect((await store.dispatch(EditQuestionField, {
+    expectOk(await store.dispatch(EditQuestionField, {
       dealId, questionId: question.id, field: 'respondedBy', value: respondent,
-    })).ok).toBe(true);
+    }));
     expect(await f.save({
       ...location, stamp: originalStamp, steps: [
         { kind: 'cell', row: 0, col: 3, value: 'Responded by' },
         { kind: 'cell', row: 2, col: 3, value: respondent },
       ],
     })).toMatchObject({ ok: true, value: { status: 'written' } });
-    expect((await keepImportedLog(store, dealId, {
+    expectOk(await keepImportedLog(store, dealId, {
       ...importedLog, path: PATH, columns: logColumns, mapping: suggestMapping(logColumns),
       rows: [LOG[0], [...LOG[1], respondent]],
-    })).ok).toBe(true);
+    }));
     const stamp = await f.stamp(location);
-    if (!stamp.ok) throw new Error(stamp.error.message);
+    if (!stamp.ok) throw chained(stamp.error.message, stamp.error);
     await f.save({
       ...location, stamp: stamp.value, steps: [{ kind: 'cell', row: 2, col: 3, value: 'Workbook editor' }],
     });
     const respond = async (response: string) => {
-      expect((await store.dispatch(SetResponse, { dealId, questionId: question.id, response })).ok).toBe(true);
+      expectOk(await store.dispatch(SetResponse, { dealId, questionId: question.id, response }));
     };
     await respond('B');
     const save = f.save;
@@ -380,28 +346,28 @@ describe('a deal\'s Q&A log', () => {
   it('of two deals with one name, each keeps its own file: one file is one deal\'s log, and a log the app starts says which deal it is', async () => {
     const { f, made } = files(); const { store, dealId } = await make(f);                // the first Proseware's log is X:\\Deals\\Proseware\\Q&A\\Lender A Q&A.xlsx
     await store.dispatch(CreateDeal, { name: 'Proseware', folders: [], counterparty: 'Tailwind' }); const twin = Object.keys(store.get().deals).find((id) => id !== dealId)!; await store.loadDeal(twin);
-    expect((await keepImportedLog(store, twin, {
+    expectOk(await keepImportedLog(store, twin, {
       path: 'X:\\Deals\\Proseware 2\\Lender A Q&A.xlsx', sheet: 'Log', headerRow: 1, columns,
       mapping: suggestMapping(columns), make: true, rows: LOG,
-    })).ok).toBe(true);
+    }));
     const r = await store.dispatch(MoveQaLogFolder, {
       dealId: twin, name: 'Lender A Q&A', folder: 'x:\\deals\\proseware\\q&a\\',
     });
     expect(!r.ok && r.error.message).toBe('Project Proseware already uses “Lender A Q&A.xlsx” in this folder as its Q&A log. Choose another folder');
     // the first deal moves its log away, the twin takes the folder, and the first move's Undo is refused rather than share it
-    expect((await store.dispatch(MoveQaLogFolder, {
+    expectOk(await store.dispatch(MoveQaLogFolder, {
       dealId, name: 'Lender A Q&A', folder: 'X:\\Elsewhere',
-    })).ok).toBe(true);
-    expect((await store.dispatch(MoveQaLogFolder, {
+    }));
+    expectOk(await store.dispatch(MoveQaLogFolder, {
       dealId: twin, name: 'Lender A Q&A', folder: 'X:\\Deals\\Proseware\\Q&A',
-    })).ok).toBe(true);
+    }));
     const back = await store.dispatch(RestoreQaLogs, { dealId, logs: [{ ...store.get().deals[dealId].qaLogs[0], folder: 'X:\\Deals\\Proseware\\Q&A' }] });
     expect(!back.ok && back.error.message).toMatch(/already uses “Lender A Q&A.xlsx” in this folder/); expect(store.get().deals[dealId].qaLogs[0].folder).toBe('X:\\Elsewhere');
     // an undo that leaves the place as it is is never refused over it
-    expect((await store.dispatch(RestoreQaLogs, { dealId: twin, logs: store.get().deals[twin].qaLogs })).ok).toBe(true);
+    expectOk(await store.dispatch(RestoreQaLogs, { dealId: twin, logs: store.get().deals[twin].qaLogs }));
     // a deal with no log of its own: the one the app starts is named with what tells it apart
     await store.dispatch(CreateDeal, { name: 'Proseware', folders: [], counterparty: 'Northwind' }); const third = Object.keys(store.get().deals).find((id) => id !== dealId && id !== twin)!; await store.loadDeal(third);
-    expect((await startLog(store, third, 'X:\\Typed')).ok).toBe(true);
+    expectOk(await startLog(store, third, 'X:\\Typed'));
     expect(made.at(-1)!.file).toMatch(/^Project Proseware \(Northwind\) Q&A log\./);
   });
   it('leaves the file alone when it already holds everything', async () => {

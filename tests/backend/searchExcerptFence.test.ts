@@ -15,9 +15,9 @@ it('fences a document search excerpt from a ranking of 2,000 documents', async (
   const turn = (_call: unknown, index: number) => (index === 1
     ? { tool: 'search', what: 'documents', query: 'credit agreement' }
     : { text: 'Done.', sources: [] });
-  const s = setup(records, turn, { helps: () => ({ text: excerpt, sources: [] }) });
+  const s = setup(records, turn, { helps: () => ({ text: [[{ sentence: excerpt, absent: true }]], sources: [] }) });
   await s.ai.answer(ask('What is the credit agreement lock-up ratio?'));
   expect(s.turns.length).toBeGreaterThan(1);
   expect(s.turns[1].prompt).toContain('Page 1 of 252.');
-  expect(s.turns[1].prompt).toMatch(fenced(excerpt));
+  expect(s.turns[1].prompt).toMatch(fenced(`${excerpt} [^absent]`));
 });

@@ -85,7 +85,7 @@ test('signed out points to login', () => {
 
 test('a document-ranking failure preserves its index coverage in JSON', () => {
   const meaningIndex = { serving: null, indexed: 0, total: 1, unembedded: 1 };
-  const error = fail({ kind: 'failed', message: 'The meaning search model files are missing.', meaningIndex });
+  const error = fail({ kind: 'failed', message: 'Meaning search could not encode the query', meaningIndex });
   expect(JSON.parse(render('docs', deal, error, 'json').text).error.meaningIndex).toEqual(meaningIndex);
 });
 
@@ -104,28 +104,31 @@ test('page-level data beyond the rows, such as an indexing status, is kept in th
   expect(text).toContain('Also: {"meaningIndex":{"state":"building"}}');
 });
 
-test('a deal heading and each record field stay on their own line', () => {
+test('a deal heading and record each stay on one line without losing text', () => {
   const label = { ...deal, name: 'Project\n\tAtlas' };
   const data = { items: [{ ['record\u0007name']: 'Signed\r\nCopy' }], page: 1, pages: 1, total: 1 };
   const outcome = ok({ kind: 'action' as const, data });
   expect(render('docs', label, outcome, 'text').text).toBe(
-    'Deal 2: Project Atlas\nrecord name=Signed Copy\nPage 1 of 1 (1 in all)',
+    'Deal 2: Project\\n\\tAtlas\nrecord\\u0007name=Signed\\r\\nCopy\nPage 1 of 1 (1 in all)',
   );
   expect(json(outcome, label)).toMatchObject({ deal: label, data });
 });
 
-test('plain action text stays on one line', () => {
+test('plain action text stays on one line without losing text', () => {
   const data = 'Read\u2028\tthis\u0007now';
   const outcome = ok({ kind: 'action' as const, data });
-  expect(render('docs', null, outcome, 'text').text).toBe('Read this now');
+  expect(render('docs', null, outcome, 'text').text).toBe('Read\\u2028\\tthis\\u0007now');
   expect(json(outcome, null).data).toBe(data);
 });
 
-test('a refusal and its fix occupy exactly two lines', () => {
+test('a refusal message, code and fix each occupy their own line', () => {
   const message = 'Not found:\u0085\nContracts';
   const fix = 'Try\tFinance';
   const failure = fail(notFound(message));
-  expect(render('docs', null, failure, 'text', { fix }).text).toBe('Not found: Contracts\nTry Finance');
+  const [shownMessage, code, shownFix] = render('docs', null, failure, 'text', { fix }).text.split('\n');
+  expect([shownMessage, code, shownFix]).toEqual(['Not found:\\u0085\\nContracts', 'code: notFound', 'Try\\tFinance']);
+  expect(JSON.parse('"' + shownMessage + '"')).toBe(message);
+  expect(JSON.parse('"' + shownFix + '"')).toBe(fix);
   expect(JSON.parse(render('docs', null, failure, 'json', { fix }).text).error).toMatchObject({ message, fix });
 });
 
@@ -179,4 +182,26 @@ test('the fix line for a bad input names the command that was run, never a place
   const bare = render('', null, failure, 'text').text;
   expect(bare).toContain('punchlist --help');
   expect(bare).not.toContain('<command>');
+});
+
+test('a failure cause stays recoverable without emitting its control characters', () => {
+  const cause = 'Provider (model): refused\r\nPath C:\\notes\u001b';
+  const failed = fail({ kind: 'failed', message: 'Could not read', cause });
+  const shown = render('draft', null, failed, 'text').text;
+  expect(shown).not.toMatch(rawSeparators);
+  const [, causeLine] = shown.split('\n');
+  expect(causeLine).toBe('Cause: Provider (model): refused\\r\\nPath C:\\\\notes\\u001b');
+  expect(JSON.parse('"' + causeLine.slice('Cause: '.length) + '"')).toBe(cause);
+});
+
+test('memory topics and numbered lines stay recoverable without emitting their control characters', () => {
+  const topic = 'Deal\tterms';
+  const line = 'Filed\\copy\u0007';
+  const data = { rev: 2, memory: [{ topic, text: line + '\r\nNext' }] };
+  const shown = render('memory', null, ok({ kind: 'action', data }), 'text').text;
+  expect(shown).not.toMatch(rawSeparators);
+  const lines = shown.split('\n');
+  expect(lines).toEqual(['rev=2', 'Deal\\tterms', '1  Filed\\\\copy\\u0007', '2  Next']);
+  expect(JSON.parse('"' + lines[1] + '"')).toBe(topic);
+  expect(JSON.parse('"' + lines[2].slice('1  '.length) + '"')).toBe(line);
 });

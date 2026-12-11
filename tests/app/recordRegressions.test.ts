@@ -1,4 +1,5 @@
 // Regressions for defects in records, imports and exports.
+import { expectOk } from '../expectOk';
 import { describe, it, expect } from 'vitest';
 import { Store } from '../../src/app/store';
 import { memRepo, type MemRepo } from '../adapters/memRepo';
@@ -92,9 +93,10 @@ describe('an Answered question keeps its response', () => {
     const r = await s.dispatch(SetResponse, { dealId, questionId: q.id, response: '' }, { quiet: true });
     expect(!r.ok && r.error.message).toMatch(/Change its status before clearing the response/);
     expect(s.get().questions[q.id]).toMatchObject({ status: 'answered', response: '1.25x' });
-    expect((await s.dispatch(EditQuestionField, { dealId, questionId: q.id, field: 'text', value: 'What is the lock-up ratio?' }, { quiet: true })).ok).toBe(true);
+    expectOk(await s.dispatch(EditQuestionField, { dealId, questionId: q.id, field: 'text',
+      value: 'What is the lock-up ratio?' }, { quiet: true }));
     await s.dispatch(SetQuestionStatus, { dealId, questionId: q.id, status: 'open' });
-    expect((await s.dispatch(SetResponse, { dealId, questionId: q.id, response: '' }, { quiet: true })).ok).toBe(true);
+    expectOk(await s.dispatch(SetResponse, { dealId, questionId: q.id, response: '' }, { quiet: true }));
   });
 });
 
@@ -111,4 +113,30 @@ describe('calendar dates', () => {
       expect(localYmd('not a date')).toBe('');
     } finally { if (was === undefined) delete process.env.TZ; else process.env.TZ = was; }
   });
+});
+
+it('keeps the local day across UTC and New York midnight boundaries', () => {
+  const savedZone = process.env.TZ;
+  const seasons = [
+    { prefix: '2026-01', midnight: '05:00', before: '04:59' },
+    { prefix: '2026-07', midnight: '04:00', before: '03:59' },
+  ];
+  try {
+    for (const zone of ['UTC', 'America/New_York']) {
+      process.env.TZ = zone;
+      for (const { prefix, midnight, before } of seasons) {
+        for (let day = 2; day <= 31; day++) {
+          const current = `${prefix}-${String(day).padStart(2, '0')}`;
+          const prior = `${prefix}-${String(day - 1).padStart(2, '0')}`;
+          expect(localYmd(`${current}T${before}:59.000Z`)).toBe(zone === 'UTC' ? current : prior);
+          expect(localYmd(`${current}T${midnight}:00.000Z`)).toBe(current);
+        }
+      }
+      expect(localYmd('not a timestamp')).toBe('');
+      expect(localYmd('0100-01-02T12:00:00.000Z')).toBe('100-01-02');
+    }
+  } finally {
+    if (savedZone === undefined) delete process.env.TZ;
+    else process.env.TZ = savedZone;
+  }
 });

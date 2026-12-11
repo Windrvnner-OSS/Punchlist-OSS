@@ -69,7 +69,7 @@ describe('restoring a question whose number another question holds', () => {
     okd(await A.store.dispatch(RenumberQuestion, { dealId, questionId: answered }));
     expect(A.store.get().questions[answered]).toMatchObject({ n: 2402, response: TYPED });
     expect(sharedNumbers(A.store.get(), dealId).size).toBe(0);
-  }, 120_000);
+  });
 
   it('a kept version of it comes back under its own number, marked "Same number" (#116)', async () => {
     const { A, B, dealId, answered, other } = await sharedNumberDeal();
@@ -91,7 +91,7 @@ describe('restoring a question whose number another question holds', () => {
       const listed = deletedOf(X.store.get(), dealId, 'question');
       expect(listed.map((t) => [t.of, (t.snapshot as { response: string }).response])).toEqual([[answered, '']]);
     }
-  }, 120_000);
+  });
 
   it('a restore never writes over the same question while it is live in two versions', async () => {
     const { A, B, dealId, answered } = await sharedNumberDeal();
@@ -109,5 +109,5 @@ describe('restoring a question whose number another question holds', () => {
       const versions = X.store.get().conflicts[answered].versions;
       expect(versions.map((v) => (v.data as { response?: string } | undefined)?.response)).toContain(FROM_B);
     }
-  }, 120_000);
+  });
 });

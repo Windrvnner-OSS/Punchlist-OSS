@@ -1,18 +1,19 @@
 import type { Readable } from 'node:stream';
 import { StopHost, type HostStopOutcome } from '../app/actions/stopHost';
-import type { ConfirmationAnswer, ConfirmationPreview } from '../app/actionConfirmation';
+import type { ConfirmationAnswer } from '../app/actionConfirmation';
 import type { ActionOutcome, CatalogRequest } from '../app/dispatchCatalog';
 import type { HostConnection } from '../host/connect';
 import type { Page } from '../domain/page';
 import { entryFor, type Use } from '../app/typedNames';
 import { fail, invalid, ok, rejected, type Failure, type Result } from '../domain/result';
 import { resolveQuestionInput } from './questionReferences';
-import { flagWord, parseArgv, type Parsed } from './argv';
+import { flagWord, hasScope, parseArgv, scopeFlag, type Parsed } from './argv';
 import { chatWithFiles } from './chatFiles';
 import { confirmHere } from './confirm';
 import { findingEditCliSchema, prepareFindingEdit } from './editFinding';
 import {
-  allDeals, openedDeal, resolveDealArg, saveOpenedDeal, stableNumbers, type DealRow, type NumberedDeal,
+  allDeals, openedDeal, reportSelectionRecovery, resolveDealArg, saveCliSelection,
+  stableNumbers, type DealRow, type NumberedDeal,
 } from './current';
 import { commandHelp, topHelp, type EntryDescription } from './help';
 import { resolveFolderInput, type PathStyle } from './folderPaths';
@@ -188,11 +189,12 @@ function parseFor(deps: Deps): Result<Parsed> {
 
 /** A flag with no value that the typed command does not take is unknown to it, even if another command takes it. */
 function unknownToCommand(deps: Deps, row: TypedRow, error: Failure): Result<Parsed> {
-  const name = error.kind === 'invalid' ? error.fields?.flag : undefined;
+  if (error.kind !== 'invalid') return fail(error);
+  const name = error.fields?.flag;
   if (name === undefined || takesFlag(deps, row, name)) return fail(error);
-  const typed = error.kind === 'invalid' ? error.fields?.typed ?? `--${name}` : `--${name}`;
+  const typed = error.fields?.typed ?? `--${name}`;
   const message = `Unknown flag ${typed}. Run \`punchlist ${row.name} --help\` for its flags.`;
-  return fail(invalid(message, { command: row.name }));
+  return fail({ ...error, message, fields: { ...error.fields, command: row.name } });
 }
 
 /**
@@ -221,7 +223,7 @@ function withoutCommand(
   if (!asked && unknown) {
     return report.usage('', `Unknown flag ${flagWord(parsed, unknown)}. Run \`punchlist --help\` for the commands.`);
   }
-  const scoped = ['deal', 'base', 'file'].find((name) => flag(parsed, name) !== undefined);
+  const scoped = scopeFlag((name) => flag(parsed, name));
   if (receipt !== undefined && !asked && scoped) {
     return report.usage('', `--approve takes only the receipt: ${flagWord(parsed, scoped)} does not apply to it`);
   }
@@ -247,7 +249,7 @@ function understand(deps: Deps, report: Reporter): Understood | number {
   const read = parseFor(deps);
   if (!read.ok) {
     const named = read.error.kind === 'invalid' ? read.error.fields?.command : undefined;
-    return report.usage(named ?? '', read.error.message);
+    return report.usage(named ?? '', read.error);
   }
   const parsed = { ok: true as const, value: withoutOffSelectors(deps, read.value) };
   const given = flag(parsed.value, 'format');
@@ -259,7 +261,7 @@ function understand(deps: Deps, report: Reporter): Understood | number {
   const bare = withoutCommand(parsed.value, words, asked, report);
   if (bare !== undefined) return bare;
   const resolved = resolveWords(indexRows(deps.rows), words);
-  if (!resolved.ok) return report.usage(words[0], resolved.error.message);
+  if (!resolved.ok) return report.usage(words[0], resolved.error);
   const { row, rest, preset } = resolved.value;
   const stray = unknownFlag(deps, row, parsed.value);
   if (stray) return report.usage(row.name, unknownFlagMessage(row, parsed.value, stray));
@@ -273,7 +275,7 @@ function understand(deps: Deps, report: Reporter): Understood | number {
   };
   const { value } = parsed;
   const base = readBase(ownsBase ? undefined : flag(value, 'base'));
-  if (!base.ok) return report.usage(row.name, base.error.message);
+  if (!base.ok) return report.usage(row.name, base.error);
   const command = {
     row,
     args,
@@ -323,7 +325,7 @@ async function openDeal(context: Context): Promise<number> {
     if (!found.ok) return report.show(row.name, null, found);
     opened = (found.value as unknown as { data: { id: string; name: string } }).data;
   }
-  const saved = saveOpenedDeal(deps.home, opened.id);
+  const saved = saveCliSelection(deps.home, opened.id, deps.io.stderr);
   if (!saved.ok) return report.show(row.name, null, saved);
   const shown = 'number' in opened ? label(opened) : { name: opened.name, id: opened.id };
   return report.show(row.name, shown, ok({ kind: 'action', data: { opened: shown } }));
@@ -343,23 +345,21 @@ async function approve(deps: Deps, receipt: string, report: Reporter): Promise<n
 function chosenDeal(
   context: Context, deals: readonly NumberedDeal[], scoped: boolean,
 ): Result<{ id?: string; label: DealLabel | null }> {
-  const { deal, deps } = context;
-  const opened = scoped && deal === undefined ? openedDeal(deps.home) : ok(undefined);
+  const { deal, deps: { home, io } } = context;
+  const opened = scoped && deal === undefined ? openedDeal(home, reportSelectionRecovery(io.stderr)) : ok(undefined);
   if (!opened.ok) return opened;
   const arg = deal ?? opened.value;
-  if (arg === undefined) return ok({ label: null });
-  return resolveDealArg(arg, deals);
+  return arg === undefined ? ok({ label: null }) : resolveDealArg(arg, deals);
 }
 
-/** A person answers only when stdin is a terminal and there is a terminal that shows the question. */
-const interactive = (context: Context) => Boolean(context.deps.io.stdin.isTTY) && context.report.format === 'text'
-  && promptSinkOf(context.deps.io, 'text') !== undefined;
+/** A person needs terminal input and a visible prompt that won't mix with JSON output. */
+const terminalPrompt = ({ deps: { io }, report }: Context) =>
+  io.stdin.isTTY ? promptSinkOf(io, report.format) : undefined;
 
 async function finish(context: Context, outcome: Result<ActionOutcome>): Promise<Result<ActionOutcome>> {
-  if (!outcome.ok || outcome.value.kind !== 'confirmation' || !interactive(context)) return outcome;
-  const { client, deps } = context;
-  const prompt = promptSinkOf(deps.io, 'text') as TextSink;
-  return confirmHere(client, outcome.value as ConfirmationPreview, deps.io.stdin, prompt);
+  const prompt = terminalPrompt(context);
+  if (!prompt || !outcome.ok || outcome.value.kind !== 'confirmation') return outcome;
+  return confirmHere(context.client, outcome.value, context.deps.io.stdin, prompt);
 }
 
 /** Each deal in a page of `deals` carries its number in the whole list, so it can be typed as `--deal <number>`. */
@@ -395,7 +395,7 @@ async function runEntry(context: Context): Promise<number> {
   const schemas = entries.map(({ inputSchema }) => inputSchema);
   const typed = withFilePath(withoutSelectors(deps, row, args), context.file, schemas);
   const built = chooseRequest(entries, typed, deps.positionals, context.preset, chosen.value.id);
-  if (!built.ok) return report.usage(row.name, built.error.message);
+  if (!built.ok) return report.usage(row.name, built.error);
   const { name, input } = built.value;
   let shown = chosen.value.label;
   const word = wordOf(name);
@@ -414,7 +414,7 @@ async function sendRequest(
   shown: DealLabel | null, deals: readonly NumberedDeal[],
 ): Promise<number> {
   const { client, report, row, deps } = context;
-  if (TERMINAL_ONLY.includes(name) && !interactive(context)) {
+  if (TERMINAL_ONLY.includes(name) && !terminalPrompt(context)) {
     const message = 'Deleting a deal needs you at a terminal: run this command there and type the deal\'s name.';
     return report.show(row.name, shown, fail(rejected(message)));
   }
@@ -480,7 +480,7 @@ async function execute(deps: Deps, command: Command, report: Reporter): Promise<
   if (!connected.ok) return report.show(command.row.name, null, connected);
   const context: Context = { ...command, deps, report, client: connected.value };
   const { args } = command;
-  const given = [command.deal, command.base, command.file].some((value) => value !== undefined);
+  const given = hasScope(command);
   const loginSwitches = [...args.booleans].filter((name) => !['sso', 'callback', 'status', 'logout'].includes(name));
   if (command.row.name === 'login' && (args.words.length + args.flags.size + loginSwitches.length > 0 || given)) {
     return report.usage('login', 'Pass the key or sign-in address through the prompt or stdin, not as an argument.');

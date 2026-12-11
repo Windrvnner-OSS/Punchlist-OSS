@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { quotedPage } from './citedReplyKit';
 import { describe, it, expect } from 'vitest';
-import { setup, doc, val, deal, itemsIn, Mem, type Call, OK, nth, affectedAs } from './reviewKit';
+import { setup, doc, val, deal, itemsIn, Mem, checkLines, type Call, OK, nth, affectedAs } from './reviewKit';
 import { fromStoreName } from '../../src/backend/storeKeeper';
 import { itemId } from '../../src/domain/checklist';
 import type { Repository } from '../../src/ports';
@@ -16,7 +16,7 @@ const tag = (c: Call, name: string) => nth(c, c.files.findIndex((f) => fromStore
 const script = (c: Call) => ({ items: itemsIn(c).flatMap((it) => (it.text.includes('data room') ? [{ id: it.tag, ...OK(c) }]
   : it.text.includes('lock-up') ? [{
     id: it.tag, result: 'finding', title: 'Lock-up ratio differs between the credit agreement and the term sheet',
-    workstream: 'Legal', body: ['The draft sets it at 1.25x. [1]', 'The term sheet has 1.30x. [2]'], next: '',
+    workstream: 'Legal', body: ['The draft sets it at 1.25x. [^1]', 'The term sheet has 1.30x. [^2]'], next: '',
     sources: [quotedPage(tag(c, FA.name), 14, '1.25x'), quotedPage(tag(c, TS.name), 3, '1.30x')],
   }]
   : it.text.includes('decommissioning') ? [{ id: it.tag, result: 'more', need: 'a decommissioning bond' }] : [])) });
@@ -198,24 +198,34 @@ describe('the checklist as it stands', () => {
     const list = () => ({ broad: [{ id: 'c2', text }], product: [], sector: [] });
     // however the item is worded, the model would write the same problem up under another title each time it is asked
     let asked = 0;
+    const shared = new Mem();
     const s = setup((c) => ({
       items: itemsIn(c).map((it) => ({
         id: it.tag, result: 'finding', title: `Lock-up ratio differs (${++asked})`, workstream: 'Legal',
-        body: ['The draft sets it at 1.25x. [1]', 'The term sheet has 1.30x. [2]'], next: '',
+        body: ['The draft sets it at 1.25x. [^1]', 'The term sheet has 1.30x. [^2]'], next: '',
         sources: [quotedPage(tag(c, FA.name), 14, '1.25x'), quotedPage(tag(c, TS.name), 3, '1.30x')],
       })),
-    }), recs, { shared: new Mem(), installId: 'pc', checklist: list });
+    }), recs, { shared, installId: 'pc', checklist: list });
     await deal(s.repo);
     val(await s.ai.firstPass('d1'));
     const stored = async () => val(await s.repo.list('finding', 'd1')).map((l) => l.envelope.data as { id: string; title: string; updated?: boolean; updatedWhy?: string; status?: string });
     expect((await stored()).map((f) => [f.title, !!f.updated])).toEqual([['Lock-up ratio differs (1)', false]]); const n = s.calls.length;
+    const findingLine = () => checkLines(shared).filter(({ item, result }) => item === 'c2' && result === 'finding')
+      .at(-1);
+    const original = findingLine();
+    expect(original.docs.length).toBeGreaterThan(0);
     // the item is reworded: same id, new words
     text = 'The lock-up ratio in the credit agreement is the one in the signed term sheet';
-    const r = val(await s.ai.firstPass('d1'));
+    const recheck = await s.ai.firstPass('d1');
+    expect(recheck.ok ? undefined : recheck.error).toBeUndefined();
+    const r = val(recheck);
     expect(s.calls.length).toBe(n);                                                                                       // it is not checked again
     expect(r.written).toEqual([]); const f1 = await stored(); expect(f1.length).toBe(1);
     expect(f1[0]).toMatchObject({ title: 'Lock-up ratio differs (1)', updated: true, updatedWhy: 'The checklist item it was raised on has been reworded' }); expect(r.marked).toEqual([f1[0].id]);
     const row = val(await s.ai.checklist('d1'))[0]; expect(row).toMatchObject({ id: 'c2', text, result: 'finding', findingId: f1[0].id });   // the item shows its new words and still points at its finding
+    const renoted = findingLine();
+    expect(renoted).toMatchObject({ text, result: 'finding', finding: f1[0].id, docs: original.docs });
+    expect(renoted.why).toBeUndefined();
     // run again with nothing changed: the mark is not made a second time
     const r2 = val(await s.ai.firstPass('d1')); expect(r2.marked).toEqual([]); expect(s.calls.length).toBe(n);
     // a person closes the finding; the item is reworded once more: a closed finding is not marked, and still nothing is checked or raised

@@ -1,6 +1,8 @@
+import { processDeadlines } from '../setup/processDeadlines';
 // @vitest-environment node
 // Searching one deal is an action: it returns the deal's hits, a page at a time, as data (#1629).
-import { describe, expect, it } from 'vitest';
+import { expectOk } from '../expectOk';
+import { describe, expect, it, vi } from 'vitest';
 import { CATALOG } from '../fixtures/catalogEntries';
 import { DEAL_LOAD_FAILED } from '../../src/app/dealLoadFailed';
 import { SearchAllDeals } from '../../src/app/actions/searchAllDeals';
@@ -9,29 +11,26 @@ import { resultValue } from '../../src/domain/result';
 import { SearchDeal } from '../../src/app/actions/searchDeal';
 import { ReadCitedPage } from '../../src/app/actions/readCitedPage';
 import { AddDealItems } from '../../src/app/commands/checklist';
-import { CreateFinding } from '../../src/app/commands/findings';
+import { AttachDocumentToFinding, CreateFinding } from '../../src/app/commands/findings';
 import { SetDealMember } from '../../src/app/commands/members';
 import { allHits, GROUP_PAGE } from '../../src/app/search';
 import { mockDocId } from '../adapters/mocks';
+import { savedDealFixture } from './savedDealFixture';
 import { emptyDeal, FINDINGS, largeDeal, make, refusal } from './dealKit';
 import { PORTFOLIO_ASSETS, portfolioQuestions } from '../fixtures/portfolioQuestions';
 import { scaleQuestionText } from '../fixtures/qaScale';
 
-/** Two large deals that repeat each other's words: the second must never answer a search of the first. */
-async function twoDeals() {
-  const made = make();
-  const first = await largeDeal(made, 'Proseware');
-  const second = await largeDeal(made, 'Fabrikam');
-  return { ...made, first, second };
-}
+vi.setConfig(processDeadlines('testTimeout'));
+
+/** Both complete deals, with private journals for each case. */
+const twoDeals = savedDealFixture(async (made) => ({
+  first: await largeDeal(made, 'Proseware'),
+  second: await largeDeal(made, 'Fabrikam'),
+}));
 
 type Made = Awaited<ReturnType<typeof twoDeals>>;
 const search = (made: Made, input: { query: string; page?: number }, dealId = made.first) =>
   SearchDeal.run(made.store, { dealId, ...input });
-
-// Every test in the group below builds two deals of 150 findings and 2,000 questions: 1.3 to 3.5 s each on a quiet
-// machine, and 5.2 s on a loaded CI runner against vitest's 5 s default (#131). The tests in that group wait longer.
-const TWO_DEALS_DEADLINE_MS = 20_000;
 
 it('the search deal action is a catalog action that requires no confirmation', () => {
   const found = CATALOG.find((entry) => entry.name === 'SearchDeal');
@@ -39,7 +38,7 @@ it('the search deal action is a catalog action that requires no confirmation', (
   expect(found).toMatchObject({ kind: 'action', confirms: false });
 });
 
-describe('the search deal action', { timeout: TWO_DEALS_DEADLINE_MS }, () => {
+describe('the search deal action', () => {
   it('returns 150 matching findings in three disjoint pages of 50 in the Store hit order', async () => {
     const made = await twoDeals();
     const everything = allHits(made.store.get(), 'finding', made.first).map((hit) => hit.key);
@@ -182,7 +181,7 @@ describe('the search deal action', { timeout: TWO_DEALS_DEADLINE_MS }, () => {
     // the checklist view's failed read stays cached for the deal
     expect(refusal(await SearchDeal.run(fresh, { dealId: made.first, query: 'escrow' }))?.message).toBe('down');
     const items = [{ text: 'Escrow agreement', from: [{ layer: 'deal' as const, value: '' }] }];
-    expect((await fresh.dispatch(AddDealItems, { dealId: made.first, items })).ok).toBe(true);
+    expectOk(await fresh.dispatch(AddDealItems, { dealId: made.first, items }));
     const result = await SearchDeal.run(fresh, { dealId: made.first, query: 'escrow agreement' });
     expect(result.ok && result.value.hits.some((hit) => hit.kind === 'item')).toBe(true);
   });
@@ -220,9 +219,10 @@ it('does not index an absence marker as a finding word', async () => {
   const made = make();
   const dealId = await emptyDeal(made);
   const added = await made.store.dispatch(CreateFinding, {
-    dealId, workstream: 'Legal', title: 'Undated permit', body: ['Date unknown. [absent]'],
+    dealId, workstream: 'Legal', title: 'Undated permit', body: ['Date unknown. [^absent]'],
+    origin: 'chat', sources: [{ doc: 'Report.pdf', docId: 'report', loc: 'p. 1' }],
   });
-  expect(added.ok).toBe(true);
+  expectOk(added);
   const words = await SearchDeal.run(made.store, { dealId, query: 'date unknown' });
   expect(words.ok && words.value.hits.map((hit) => hit.title)).toContain('Undated permit');
   const marker = await SearchDeal.run(made.store, { dealId, query: 'absent' });
@@ -281,16 +281,16 @@ async function literalDeal() {
   for (const { title, body, doc } of literalFindings) {
     const sources = [{ doc, docId: mockDocId(dealId, doc), loc }];
     const result = await made.store.dispatch(CreateFinding, { dealId, title, body, workstream: 'Legal', sources });
-    expect(result.ok).toBe(true);
+    expectOk(result);
   }
   const itemTexts = [
     'Check résumé covenant dates', 'Résumé covenant waiver terms', 'Check résumé-covenant approval',
     'Check résumé  covenant consents', 'Check proRésumé covenant wording',
   ];
   const items = itemTexts.map((text) => ({ text, from: [{ layer: 'deal' as const, value: '' }] }));
-  expect((await made.store.dispatch(AddDealItems, { dealId, items, fresh: true })).ok).toBe(true);
+  expectOk(await made.store.dispatch(AddDealItems, { dealId, items, fresh: true }));
   const rows = literalQuestions();
-  expect((await made.store.dispatch(ImportQuestions, { dealId, rows })).ok).toBe(true);
+  expectOk(await made.store.dispatch(ImportQuestions, { dealId, rows }));
   return { ...made, dealId, loc, rows };
 }
 
@@ -330,4 +330,22 @@ it.each(pairedSearches)('$name searches literal fields with stable pages and wri
     .toEqual(name === 'SearchAllDeals' ? ['deal'] : []);
   expect(resultValue(await run(made, '-')).total).toBe(0);
   expect(resultValue(await run(made, 'dates\nRésumé covenant waiver')).total).toBe(0);
+});
+
+it('keeps a person’s bracketed prose searchable after attaching a source', async () => {
+  const made = make();
+  const dealId = await emptyDeal(made);
+  const title = 'Permit details';
+  const workstream = 'Legal';
+  const body = ['See [2], [2019], $[250], and [^absent]: definition.'];
+  resultValue(await made.store.dispatch(CreateFinding, { dealId, title, workstream, body }));
+  const findingId = Object.values(made.store.get().findings)[0].id;
+  resultValue(await made.store.dispatch(AttachDocumentToFinding, {
+    dealId, findingId, doc: 'Report.pdf', docId: 'report',
+  }));
+  for (const query of ['2019', '250', 'absent']) {
+    const result = resultValue(await SearchDeal.run(made.store, { dealId, query }));
+    expect(result.hits.map((hit) => hit.title)).toContain(title);
+  }
+  expect(made.store.get().findings[findingId].body).toEqual(body);
 });

@@ -1,19 +1,26 @@
+import { diligenceQuestions } from '../backend/dealList';
+import { processDeadlines } from '../setup/processDeadlines';
 // @vitest-environment node
 // Check everything is an action: it runs through the one catalog and returns the check's summary as data (#1624).
-import { afterEach, describe, expect, it } from 'vitest';
+import { expectOk } from '../expectOk';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { render } from '../../src/cli/output';
 import { CATALOG } from '../fixtures/catalogEntries';
 import { CheckEverything, CHECK_RUNNING } from '../../src/app/actions/checkEverything';
 import { CreateFinding } from '../../src/app/commands/findings';
 import { ImportQuestions } from '../../src/app/commands/importQuestions';
 import { CreateDeal } from '../../src/app/commands/deals';
 import { Store } from '../../src/app/store';
+import { showCheckSummary } from '../../src/app/checking';
 import { MemoryLocal } from '../adapters/local';
 import { csvCodec } from '../../src/adapters/spreadsheet';
 import { mockAi, mockDocuments, mockSession, mockFirstPass, type MockOptions } from '../adapters/mocks';
 import { memRepo } from '../adapters/memRepo';
 import { dealFindings } from '../../src/app/state';
 import type { Failure, Result } from '../../src/domain/result';
-import type { CheckSummary } from '../../src/ports';
+import type { ChecklistRow, CheckSummary } from '../../src/ports';
+
+vi.setConfig(processDeadlines('testTimeout'));
 
 let tick = 0;
 const clock = { now: () => new Date(Date.UTC(2026, 10, 9, 16, 0, 0, tick++)).toISOString() };
@@ -41,9 +48,10 @@ function make(ai: Record<string, unknown> = {}) {
 }
 
 /** The rows of a Q&A log with `QUESTIONS` distinct questions. */
+const wording = diligenceQuestions();
 const questionRows = () => Array.from({ length: QUESTIONS }, (_, index) => ({
   n: index + 1,
-  text: `Question ${index + 1}: does clause ${index + 1} of the facility agreement bind the borrower?`,
+  text: wording[index],
   askedBy: 'Counsel',
   received: '2026-11-01',
   workstream: 'Financing',
@@ -69,7 +77,7 @@ async function largeDeal(made: ReturnType<typeof make>) {
     await made.store.dispatch(CreateFinding, input, { quiet: true });
   }
   const imported = await made.store.dispatch(ImportQuestions, { dealId, rows: questionRows() });
-  expect(imported.ok).toBe(true);
+  expectOk(imported);
   return dealId;
 }
 
@@ -115,6 +123,21 @@ const SUMMARY: CheckSummary = {
   offerDeep: false,
 };
 
+const UNREAD_PATHS = [
+  'Room/Reports',
+  'Room/Reports 1',
+  'Room/Reports 10',
+  'Room/Reports 100',
+  'Room/Reports 101',
+  'Room/Reports 102',
+  'Annex/Reports 102',
+];
+const UNREAD_FOLDERS = UNREAD_PATHS.map((path, index) => ({
+  id: `folder-${index + 1}`,
+  path: `/saved/deal/${path}`,
+}));
+const UNREAD_SUMMARY = UNREAD_FOLDERS.map((entry, index) => ({ ...entry, noticePath: UNREAD_PATHS[index] }));
+
 /**
  * A stand-in check that counts what the deal holds: the rows of its checklist and its open findings. It does not read
  * the 2,000 questions (a check of everything works from the checklist and the findings); the deal holds them
@@ -149,6 +172,46 @@ describe('the check everything action', () => {
     expect(found).toMatchObject({ kind: 'action', confirms: false });
   });
 
+  it('reads rows once after the check and returns exact unread folder paths and IDs', async () => {
+    const made = make();
+    await made.store.boot();
+    await made.store.dispatch(CreateDeal, { name: 'Data room check', folders: [] });
+    const dealId = Object.values(made.store.get().deals)[0].id;
+    const get = vi.spyOn(made.store, 'get');
+    made.store.services.ai.checkAll = async () => {
+      get.mockClear();
+      return { ok: true, value: { ...SUMMARY, at: null, unread: UNREAD_SUMMARY } };
+    };
+
+    const result = await CheckEverything.run(made.store, { dealId });
+
+    expect(get).toHaveBeenCalledTimes(1);
+    expect(result.ok && result.value).toMatchObject({
+      at: null,
+      unread: UNREAD_PATHS,
+      unreadFolders: UNREAD_FOLDERS,
+    });
+    if (!result.ok) throw new Error('Expected check success', { cause: result.error });
+    const outcome = { ok: true, value: { kind: 'action', data: result.value } } as const;
+    for (const format of ['text', 'json'] as const) {
+      const rendered = render('check', null, outcome, format);
+      const body = JSON.parse(rendered.text);
+      const data = format === 'json' ? body.data : body;
+      expect(data.unreadFolders).toEqual(UNREAD_FOLDERS);
+    }
+  });
+
+  it('keeps the unread folder progress notice compact', () => {
+    const { store } = make();
+    showCheckSummary(store, { ...SUMMARY, at: null, unread: UNREAD_SUMMARY });
+
+    expect(store.get().ui.toasts.at(-1)).toMatchObject({
+      text: 'Not complete · 7 folders could not be opened',
+      more: expect.stringContaining('Room/Reports 101 and 2 more could not be opened'),
+    });
+    expect(store.get().ui.toasts.at(-1)?.more).not.toContain('/saved/deal/');
+  });
+
   it('returns the summary as data for a deal with 2,000 questions, a checklist and 150 more findings', async () => {
     const made = make();
     const dealId = await largeDeal(made);
@@ -159,15 +222,51 @@ describe('the check everything action', () => {
     expect(open).toBeGreaterThanOrEqual(FINDINGS);
     made.store.services.ai.checkAll = countingCheck(made);
     const result = await CheckEverything.run(made.store, { dealId });
-    expect(result.ok).toBe(true);
+    expectOk(result);
     if (!result.ok) return;
     expect(result.value).toMatchObject({
       itemsInRound: rows.ok ? rows.value.length : -1,
       findingsInRound: open,
       toReassess: open,
+      standing: rows.ok ? rows.value : undefined,
     });
     expect(result.value.newFindings).toBe(0);
     expect(typeof result.value.at).toBe('string');
+    expect(made.store.get().checks[dealId].busy).toBeUndefined();
+  });
+
+  it.each([501, 2_000])('returns every checklist row for a whole check of %i items', async (count) => {
+    const made = make();
+    const dealId = await largeDeal(made);
+    const rows = Array.from({ length: count }, (_, index): ChecklistRow => ({
+      id: `item-${index + 1}`,
+      text: `Review the borrower obligations under clause ${index + 1} of the credit agreement`,
+      result: 'satisfied',
+      docs: [{ docId: 'credit-agreement', name: 'Credit Agreement.pdf' }],
+      sources: [{ docId: 'credit-agreement', doc: 'Credit Agreement.pdf', loc: `p. ${index + 1}` }],
+    }));
+    vi.spyOn(made.store.services.ai, 'checkAll').mockResolvedValue({
+      ok: true,
+      value: { ...SUMMARY, checklistItems: count, itemsInRound: count },
+    });
+    const read = vi.spyOn(made.store.services.ai, 'checklist').mockImplementation(async () => {
+      expect(made.store.get().checks[dealId].busy).toBeUndefined();
+      return { ok: true, value: rows };
+    });
+
+    const result = await CheckEverything.run(made.store, { dealId });
+
+    expect(result.ok && result.value.standing).toEqual(rows);
+    expect(read).toHaveBeenCalledExactlyOnceWith(dealId);
+  });
+
+  it('returns the checklist read failure unchanged after a whole check', async () => {
+    const made = make();
+    const dealId = await largeDeal(made);
+    const failure = { kind: 'unreachable', message: 'The checklist could not be read' } as const;
+    made.store.services.ai.checklist = async () => ({ ok: false, error: failure });
+
+    expect(refusal(await CheckEverything.run(made.store, { dealId }))).toEqual(failure);
     expect(made.store.get().checks[dealId].busy).toBeUndefined();
   });
 
@@ -242,7 +341,7 @@ describe('the check everything action', () => {
     const first = CheckEverything.run(made.store, { dealId });
     const second = await CheckEverything.run(made.store, { dealId });
     expect(refusal(second)).toEqual({ kind: 'rejected', reason: 'busy', message: CHECK_RUNNING });
-    expect((await first).ok).toBe(true);
+    expectOk(await first);
     expect(seen).toHaveLength(1);
   });
 
@@ -273,7 +372,7 @@ describe('the check everything action', () => {
     const dealId = await largeDeal(made);
     expect(refusal(await CheckEverything.run(made.store, { dealId }))).toEqual({ kind: 'failed', message: 'boom' });
     expect(made.store.get().checks[dealId].busy).toBeUndefined();
-    expect((await CheckEverything.run(made.store, { dealId })).ok).toBe(true);
+    expectOk(await CheckEverything.run(made.store, { dealId }));
   });
 
   it('leaves no check running when the backend throws on the window path', async () => {

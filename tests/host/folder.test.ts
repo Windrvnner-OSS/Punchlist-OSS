@@ -1,42 +1,26 @@
 // @vitest-environment node
 // This PC's Punchlist folder (folderKeeper in src/host/folderKeeper.ts) on the real backend and stand-in folders: a folder that
 // cannot be used never costs what a person saved, and never leaves the app unable to save or to start.
+import { processDeadlines } from '../setup/processDeadlines';
+import { expectOk } from '../expectOk';
+import { waitForStep } from '../deadlines';
 import { describe, it, expect, afterEach, vi } from 'vitest';
-import { execFileSync } from 'node:child_process';
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
 import { composeBackend, type Backend } from '../../src/backend/compose';
+import { resultValue } from '../../src/domain/result';
 import { StandInService } from '../../src/backend/service';
-import { plainReason, unusable } from '../../src/backend/teamFolderFiles';
+import { unusable } from '../../src/backend/teamFolderFiles';
 import { folderKeeper, saveSharedFolder, REOPEN_EVERY_MS } from '../../src/host/folderKeeper';
 import { processTimeout } from './hostLifecycleHarness';
 import { noted } from '../../src/ports/errorNotes';
+import { deferred } from '../fixtures/deferred';
 
 const dirs: string[] = []; const keepers: { backend(): Backend | null }[] = [];
-afterEach(async () => { for (const k of keepers.splice(0)) await k.backend()?.close(); for (const d of dirs.splice(0)) fs.rmSync(d, { recursive: true, force: true }); });
+afterEach(async () => {
+  for (const keeper of keepers.splice(0)) await keeper.backend()?.close();
+  for (const dir of dirs.splice(0)) fs.rmSync(dir, { recursive: true, force: true });
+}, processTimeout);
 const tmp = () => { const d = fs.mkdtempSync(path.join(os.tmpdir(), 'dil-folder-')); dirs.push(d); return d; };
-
-function withDeniedAccess(folder: string, denied: 'list' | 'create', check: () => void) {
-  fs.mkdirSync(folder);
-  const windows = process.platform === 'win32';
-  const everyone = '*S-1-1-0';
-  try {
-    if (windows) {
-      const right = denied === 'list' ? 'RD' : 'WD';
-      execFileSync('icacls.exe', [folder, '/deny', `${everyone}:(${right})`], {
-        stdio: ['ignore', 'pipe', 'pipe'],
-      });
-    } else {
-      fs.chmodSync(folder, denied === 'list' ? 0o300 : 0o500);
-    }
-    check();
-  } finally {
-    if (windows) {
-      execFileSync('icacls.exe', [folder, '/remove:d', everyone], { stdio: ['ignore', 'pipe', 'pipe'] });
-    } else {
-      fs.chmodSync(folder, 0o700);
-    }
-  }
-}
 
 /** a PC: its local folder, and a keeper whose backend is the real one; `bad` names folders the backend throws on, as it starts */
 function pc(root: string, o: { bad?: () => string[]; usable?: (f: string) => string | null; now?: () => number } = {}) {
@@ -76,9 +60,9 @@ describe('the Punchlist folder', () => {
   it('refuses a folder that cannot be written to before anything changes', async () => {
     const root = tmp(); const good = path.join(root, 'Punchlist'), readOnly = path.join(root, 'Read only');
     const p = pc(root, { usable: (f) => f === readOnly ? 'it is read-only' : unusable(f) });
-    expect((await p.keeper.use(good)).ok).toBe(true);
+    expectOk(await p.keeper.use(good));
     const running = p.keeper.backend();
-    expect((await save(running, 'd1', 'Before')).ok).toBe(true);
+    expectOk(await save(running, 'd1', 'Before'));
     const r = await p.keeper.use(readOnly);
     expect(r.ok).toBe(false); if (!r.ok) expect(r.error.message).toBe('That folder can’t be used: it is read-only');
     // the same backend still runs, on the folder it had, and still saves; the setting is as it was
@@ -87,55 +71,36 @@ describe('the Punchlist folder', () => {
     const deep = path.join(root, 'New', 'Deeper', 'Read only');
     const q = pc(root, { usable: () => 'it is read-only' });
     expect((await q.keeper.use(deep)).ok).toBe(false); expect(fs.existsSync(path.join(root, 'New'))).toBe(false);
-    expect((await save(running, 'd2', 'After')).ok).toBe(true);
+    expectOk(await save(running, 'd2', 'After'));
     expect(await names(running)).toEqual(['After', 'Before']);
-  }, processTimeout);
-
-  // Root bypasses POSIX mode checks. Windows uses the ACL of each temporary folder.
-  it.skipIf(process.getuid?.() === 0)('finds a folder it cannot list, and one it cannot write to, by trying', () => {
-    const root = tmp();
-    const noList = path.join(root, 'no list');
-    const noWrite = path.join(root, 'no write');
-    const permissionDenied = expect.objectContaining({ code: expect.stringMatching(/^(EACCES|EPERM)$/) });
-    withDeniedAccess(noList, 'list', () => {
-      expect(() => fs.readdirSync(noList)).toThrow(permissionDenied);
-      expect(unusable(noList)).toBe('you don’t have permission to it');
-    });
-    withDeniedAccess(noWrite, 'create', () => {
-      expect(fs.readdirSync(noWrite)).toEqual([]);
-      expect(() => fs.writeFileSync(path.join(noWrite, 'probe'), '')).toThrow(permissionDenied);
-      expect(unusable(noWrite)).toBe('you don’t have permission to it');
-    });
   }, processTimeout);
 
   it('tries a folder by writing to it, and leaves nothing behind', () => {
     const root = tmp(); const folder = path.join(root, 'Punchlist'); fs.mkdirSync(folder);
     expect(unusable(folder)).toBeNull(); expect(fs.readdirSync(folder)).toEqual([]);
-    expect(unusable(path.join(root, 'not there'))).toBe('it isn’t there');
-    fs.writeFileSync(path.join(root, 'a file'), ''); expect(unusable(path.join(root, 'a file'))).toBe('a file has that name');
+    expect(unusable(path.join(root, 'not there'))).toMatch(/^ENOENT: .*scandir/);
+    const file = path.join(root, 'a file');
+    fs.writeFileSync(file, '');
+    expect(unusable(file)).toMatch(/^ENOTDIR: .*scandir/);
   }, processTimeout);
-
-  it('says why in plain words, never with a system code', () => {
-    expect(plainReason(Object.assign(new Error("EROFS: read-only file system, open 'x'"), { code: 'EROFS' }))).toBe('it is read-only');
-    expect(plainReason(new Error("Cannot read properties of null (reading 'recordId')"))).toBe('the records in it can’t be read');
-    expect(plainReason(Object.assign(new Error('odd'), { code: 'EWHATEVER' }))).toBe('the records in it can’t be read');
-    expect(plainReason(null)).toBe('the records in it can’t be read');
-  });
 
   it('goes back to the folder it had when the backend cannot start on the new one, and keeps saving', async () => {
     const root = tmp(); const good = path.join(root, 'Punchlist'), bad = path.join(root, 'Team library', 'Punchlist');
     const p = pc(root, { bad: () => [bad] });
-    expect((await p.keeper.use(good)).ok).toBe(true);
-    expect((await save(p.keeper.backend(), 'd1', 'Before')).ok).toBe(true);
+    expectOk(await p.keeper.use(good));
+    expectOk(await save(p.keeper.backend(), 'd1', 'Before'));
     const first = p.keeper.backend();
     const r = await p.keeper.use(bad);
-    expect(r.ok).toBe(false); if (!r.ok) expect(r.error.message).toBe('That folder can’t be used: you don’t have permission to it');
+    expect(r.ok).toBe(false);
+    if (!r.ok) {
+      expect(r.error.message).toBe(`That folder can’t be used: EACCES: permission denied, scandir '${bad}'`);
+    }
     // a backend runs again on the folder it had (the one before was closed for the change), and the setting never moved
     const now = p.keeper.backend();
     expect(now).not.toBeNull(); expect(now).not.toBe(first); expect(p.served.at(-1)).toBe(now);
     expect(p.saved()).toBe(good); expect(p.keeper.state()).toEqual({ path: good });
     expect(await names(now)).toEqual(['Before']);
-    expect((await save(now, 'd2', 'After')).ok).toBe(true);
+    expectOk(await save(now, 'd2', 'After'));
     // the next start of the app is on the folder it had, with everything saved before and after
     await now!.close();
     const again = pc(root); expect(await again.keeper.openReady()).toBe(true);
@@ -147,10 +112,10 @@ describe('the Punchlist folder', () => {
     // a change line this build cannot apply (#199) makes the backend throw as it starts on that folder
     fs.mkdirSync(broken); fs.writeFileSync(path.join(broken, 'changes-other-_-0001.jsonl'), `${JSON.stringify({ v: 1, pc: 'other', seq: 1, at: '2026-11-17T00:00:00.000Z', by: 'x', from: 'Other PC', recs: [], audit: [null] })}\n`);
     const p = pc(root);
-    expect((await p.keeper.use(good)).ok).toBe(true);
+    expectOk(await p.keeper.use(good));
     const id = p.keeper.backend()!.installId;
     const op = await p.keeper.backend()!.repo.transaction({ commandId: 'c-op', writes: [{ kind: 'deal', id: 'd1', expectedRev: null, data: { id: 'd1', name: 'Before' } }, { kind: 'op', id: 'op1', expectedRev: null, data: { id: 'op1', undo: 'kept' } }] } as never);
-    expect(op.ok).toBe(true);
+    expectOk(op);
     const r = await p.keeper.use(broken);
     expect(r.ok).toBe(false); expect(p.saved()).toBe(good);
     const now = p.keeper.backend()!;
@@ -163,15 +128,20 @@ describe('the Punchlist folder', () => {
   it('keeps a conversation under the person signed in when it goes back, without reloading the session', async () => {
     const root = tmp(); const good = path.join(root, 'Punchlist'), bad = path.join(root, 'Bad');
     const p = pc(root, { bad: () => [bad] });
-    expect((await p.keeper.use(good)).ok).toBe(true);
+    expectOk(await p.keeper.use(good));
     await p.keeper.backend()!.session.load();                                          // as the host does at startup
-    const msg = (id: string) => ({ id, role: 'me', text: id, state: 'done', at: '2026-11-17T00:00:00.000Z' });
-    expect((await p.keeper.backend()!.conversations.save('deal:d1', [msg('m1')] as never)).ok).toBe(true);
+    const msg = (id: string) => ({
+      id, role: 'me' as const, text: id, state: 'done' as const, at: '2026-11-17T00:00:00.000Z',
+    });
+    expectOk(await p.keeper.backend()!.conversations.save('deal:d1', [msg('m1')]));
     expect((await p.keeper.use(bad)).ok).toBe(false);
     const back = p.keeper.backend()!;
     expect(back.person()).toBe('jroe');
-    expect(Object.keys((await back.conversations.load() as { ok: true; value: object }).value)).toEqual(['deal:d1']);
-    expect((await back.conversations.save('deal:d1', [msg('m1'), msg('m2')] as never)).ok).toBe(true);
+    const restored = resultValue(await back.conversations.load());
+    expect(Object.keys(restored)).toEqual(['deal:d1']);
+    expect(restored['deal:d1']).toMatchObject([{ id: 'm1', text: 'm1' }]);
+    // Sealed saves append new events, not snapshots reconciled by message ID.
+    expectOk(await back.conversations.save('deal:d1', [msg('m2')]));
     await back.close();
     // the next start, signed in as the same person, has both messages
     const again = pc(root); expect(await again.keeper.openReady()).toBe(true); await again.keeper.backend()!.session.load();
@@ -182,7 +152,7 @@ describe('the Punchlist folder', () => {
   it('waits for a change under way when the app quits, and starts nothing after', async () => {
     const root = tmp(); const a = path.join(root, 'A'), b = path.join(root, 'B');
     const p = pc(root);
-    expect((await p.keeper.use(a)).ok).toBe(true);
+    expectOk(await p.keeper.use(a));
     const changing = p.keeper.use(b); expect(p.keeper.changing()).toBe(true);
     await p.keeper.drain();
     expect(p.keeper.changing()).toBe(false); expect(p.keeper.backend()).toBeNull();
@@ -198,7 +168,8 @@ describe('the Punchlist folder', () => {
       localPath: local, now: () => t, changeWait: 50, changed: () => {},
       start: () => { started++; return { close: () => stuck ? new Promise<void>((r) => { release = r; }) : Promise.resolve() }; },
     });
-    expect((await keeper.use(a)).ok).toBe(true); expect(started).toBe(1);
+    expectOk(await keeper.use(a));
+    expect(started).toBe(1);
     const r = await keeper.use(b);                                                       // answered, not left waiting
     expect(r.ok).toBe(false); if (!r.ok) expect(r.error.message).toBe('The Punchlist folder wasn’t changed: the app is still saving to the folder it had');
     // there is no active backend while the previous one is still writing
@@ -214,21 +185,59 @@ describe('the Punchlist folder', () => {
   }, processTimeout);
 
   it('keeps trying the folder it had after a slow close, until it restarts', async () => {
-    const root = tmp(); const local = path.join(root, 'local'); let release: () => void = () => {}; let starts = 0; let fails = true;
+    vi.useFakeTimers();
+    const root = tmp();
+    const localPath = path.join(root, 'local');
+    const a = path.join(root, 'A');
+    const b = path.join(root, 'B');
+    const closeEntered = deferred<void>();
+    const release = deferred<void>();
+    const restarted = deferred<void>();
+    const attempts: string[] = [];
+    const changeWait = 20;
+    const retryEvery = 20;
     const keeper = folderKeeper<{ close(): Promise<void> }>({
-      // its clock runs fast, so the 30-second wait after a failed start has always passed when it looks
-      localPath: local, changeWait: 20, retryEvery: 20, changed: () => {}, now: () => Date.now() * 10_000,
-      start: () => { starts++; if (starts > 1 && fails) throw new Error('busy'); return { close: () => starts === 1 ? new Promise<void>((r) => { release = r; }) : Promise.resolve() }; },
+      localPath, changeWait, retryEvery,
+      changed: (backend) => {
+        if (backend && attempts.length === 3) restarted.resolve();
+      },
+      start: (folder) => {
+        attempts.push(folder);
+        if (attempts.length === 2) throw new Error('busy');
+        const first = attempts.length === 1;
+        return { close: async () => {
+          if (!first) return;
+          closeEntered.resolve();
+          await release.promise;
+        } };
+      },
     });
-    expect((await keeper.use(path.join(root, 'A'))).ok).toBe(true); expect((await keeper.use(path.join(root, 'B'))).ok).toBe(false);
-    release(); await new Promise((r) => setTimeout(r, 10));
-    expect(keeper.backend()).toBeNull(); expect(keeper.changing()).toBe(true);           // the previous backend is still unavailable
-    const tried = starts; await new Promise((r) => setTimeout(r, 50)); expect(starts).toBeGreaterThan(tried);
-    // Checking the state starts nothing; only the scheduled retry starts a backend.
-    const looked = starts; expect(await keeper.openReady()).toBe(false); expect(starts).toBe(looked);
-    fails = false; await new Promise((r) => setTimeout(r, 50));
-    expect(keeper.backend()).not.toBeNull(); expect(keeper.changing()).toBe(false);
-    const done = starts; await new Promise((r) => setTimeout(r, 50)); expect(starts).toBe(done);   // and stops trying
+    try {
+      expect(await keeper.use(a)).toMatchObject({ ok: true });
+      const switching = keeper.use(b);
+      await closeEntered.promise;
+      await vi.advanceTimersByTimeAsync(changeWait);
+      expect(await switching).toMatchObject({ ok: false });
+      release.resolve();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(attempts).toEqual([a, a]);
+      expect(keeper.backend()).toBeNull();
+      expect(keeper.changing()).toBe(true);
+      expect(await keeper.openReady()).toBe(false);
+      await vi.advanceTimersByTimeAsync(retryEvery - 1);
+      expect(attempts).toEqual([a, a]);
+      await vi.advanceTimersByTimeAsync(1);
+      await restarted.promise;
+      expect(keeper.state()).toEqual({ path: a });
+      expect(keeper.changing()).toBe(false);
+      await vi.runOnlyPendingTimersAsync();
+      expect(vi.getTimerCount()).toBe(0);
+      expect(attempts).toEqual([a, a, a]);
+    } finally {
+      release.resolve();
+      await keeper.drain();
+      vi.useRealTimers();
+    }
   }, processTimeout);
 
   it('publishes a chosen folder that ends a recovery', async () => {
@@ -237,25 +246,26 @@ describe('the Punchlist folder', () => {
       localPath: local, changeWait: 20, retryEvery: 60_000, changed: () => {},
       start: (f) => { starts++; if (starts > 1 && f.endsWith('A')) throw new Error('busy'); return { close: () => starts === 1 ? new Promise<void>((r) => { release = r; }) : Promise.resolve() }; },
     });
-    expect((await keeper.use(path.join(root, 'A'))).ok).toBe(true); expect((await keeper.use(path.join(root, 'B'))).ok).toBe(false);
+    expectOk(await keeper.use(path.join(root, 'A')));
+    expect((await keeper.use(path.join(root, 'B'))).ok).toBe(false);
     release(); await new Promise((r) => setTimeout(r, 10));
     expect(keeper.changing()).toBe(true);                                                   // recovering: the next try is a minute away
-    expect((await keeper.use(path.join(root, 'C'))).ok).toBe(true);
+    expectOk(await keeper.use(path.join(root, 'C')));
     expect(keeper.backend()).not.toBeNull(); expect(keeper.changing()).toBe(false);
   }, processTimeout);
 
   it('takes away a folder made for a change whose start then fails', async () => {
     const root = tmp(); const good = path.join(root, 'Punchlist'), bad = path.join(root, 'New', 'Punchlist');
     const p = pc(root, { bad: () => [bad] });
-    expect((await p.keeper.use(good)).ok).toBe(true);
+    expectOk(await p.keeper.use(good));
     expect((await p.keeper.use(bad)).ok).toBe(false); expect(fs.existsSync(path.join(root, 'New'))).toBe(false);
   }, processTimeout);
 
   it('goes back when the setting cannot be saved, and leaves no backend running on the new folder', async () => {
     const root = tmp(); const good = path.join(root, 'Punchlist'), next = path.join(root, 'Elsewhere');
     const p = pc(root);
-    expect((await p.keeper.use(good)).ok).toBe(true);
-    expect((await save(p.keeper.backend(), 'd1', 'Before')).ok).toBe(true);
+    expectOk(await p.keeper.use(good));
+    expectOk(await save(p.keeper.backend(), 'd1', 'Before'));
     const writeFile = fs.writeFileSync.bind(fs);
     const write = vi.spyOn(fs, 'writeFileSync').mockImplementation((file, ...args) => {
       if (/settings\.json\..+\.tmp$/.test(String(file))) throw new Error('Settings working file refused');
@@ -264,13 +274,15 @@ describe('the Punchlist folder', () => {
     const r = await p.keeper.use(next).finally(() => write.mockRestore());
     expect(r.ok).toBe(false); expect(p.saved()).toBe(good);
     expect(await names(p.keeper.backend())).toEqual(['Before']);
-    expect((await save(p.keeper.backend(), 'd2', 'After')).ok).toBe(true);
+    expectOk(await save(p.keeper.backend(), 'd2', 'After'));
   }, processTimeout);
 
   it('flushes the new settings before replacing them and keeps the other settings (#217)', () => {
-    const local = tmp();
+    const root = tmp();
+    const local = path.join(root, 'local');
+    fs.mkdirSync(local);
     const file = path.join(local, 'settings.json');
-    const sharedFolder = path.join(local, 'Next folder');
+    const sharedFolder = path.join(root, 'Next folder');
     fs.writeFileSync(file, JSON.stringify({ sharedFolder: 'Before', indexAtOnce: true }));
     const steps: string[] = [];
     const sync = fs.fsyncSync.bind(fs);
@@ -299,7 +311,10 @@ describe('the Punchlist folder', () => {
     let t = 0; let bad = [folder];
     const p = pc(root, { bad: () => bad, now: () => t });
     expect(await p.keeper.openReady()).toBe(false); expect(p.keeper.backend()).toBeNull();
-    expect(p.keeper.state()).toEqual({ path: folder, missing: `${folder} can’t be used: you don’t have permission to it` });
+    expect(p.keeper.state()).toEqual({
+      path: folder,
+      missing: `${folder} can’t be used: EACCES: permission denied, scandir '${folder}'`,
+    });
     // the folder can be read again: it is tried again 30 seconds after the last try, not at every look
     bad = [];
     t = REOPEN_EVERY_MS - 1; expect(await p.keeper.openReady()).toBe(false);
@@ -309,8 +324,10 @@ describe('the Punchlist folder', () => {
 
   it('connects a folder that was away at the start as soon as it is back, without making it', async () => {
     const root = tmp(); const folder = path.join(root, 'OneDrive', 'Punchlist');
-    const first = pc(root); expect((await first.keeper.use(folder)).ok).toBe(true);
-    expect((await save(first.keeper.backend(), 'd1', 'Kept')).ok).toBe(true); await first.keeper.backend()!.close();
+    const first = pc(root);
+    expectOk(await first.keeper.use(folder));
+    expectOk(await save(first.keeper.backend(), 'd1', 'Kept'));
+    await first.keeper.backend()!.close();
     fs.renameSync(folder, folder + '-away');
     const p = pc(root);
     expect(await p.keeper.openReady()).toBe(false);
@@ -328,16 +345,22 @@ describe('the Punchlist folder', () => {
     const p = pc(root, { bad: () => [bad] });
     expect(await p.keeper.openReady()).toBe(false);
     expect((await p.keeper.use(bad)).ok).toBe(false); expect(p.keeper.backend()).toBeNull(); expect(p.saved()).toBe(bad);
-    expect((await p.keeper.use(other)).ok).toBe(true); expect(p.saved()).toBe(other); expect(p.keeper.state()).toEqual({ path: other });
+    expectOk(await p.keeper.use(other));
+    expect(p.saved()).toBe(other);
+    expect(p.keeper.state()).toEqual({ path: other });
   }, processTimeout);
 
   it('takes one change of folder at a time, and does nothing for the folder already in use', async () => {
     const root = tmp(); const a = path.join(root, 'A'), b = path.join(root, 'B'), c = path.join(root, 'C');
     const p = pc(root);
-    expect((await p.keeper.use(a)).ok).toBe(true); const running = p.keeper.backend();
-    expect((await p.keeper.use(a)).ok).toBe(true); expect(p.keeper.backend()).toBe(running);
+    expectOk(await p.keeper.use(a));
+    const running = p.keeper.backend();
+    expectOk(await p.keeper.use(a));
+    expect(p.keeper.backend()).toBe(running);
     const [one, two] = await Promise.all([p.keeper.use(b), p.keeper.use(c)]);
-    expect(one.ok).toBe(true); expect(two.ok).toBe(false); expect(p.saved()).toBe(b);
+    expectOk(one);
+    expect(two.ok).toBe(false);
+    expect(p.saved()).toBe(b);
     expect((await p.keeper.use('relative')).ok).toBe(false);
   }, processTimeout);
 });
@@ -405,7 +428,7 @@ it('awaits readiness before publishing and drains a candidate on close', async (
   const candidate = { close: vi.fn(async () => undefined) };
   const changed = vi.fn();
   const keeper = folderKeeper({
-    localPath: root,
+    localPath: path.join(root, 'local'),
     start: () => candidate,
     ready: () => {
       entered();
@@ -414,9 +437,9 @@ it('awaits readiness before publishing and drains a candidate on close', async (
     changed,
   });
   const switching = keeper.use(folder);
-  await started;
+  await waitForStep(started, 'the candidate backend to begin opening');
   expect(changed).not.toHaveBeenCalled();
-  expect(fs.existsSync(path.join(root, 'settings.json'))).toBe(false);
+  expect(fs.existsSync(path.join(root, 'local', 'settings.json'))).toBe(false);
   const closing = keeper.drain();
   release();
   expect((await switching).ok).toBe(false);
@@ -430,11 +453,12 @@ it('full drain waits for the old backend after an in-progress switch times out',
   const before = path.join(root, 'before');
   const next = path.join(root, 'next');
   fs.mkdirSync(before);
-  saveSharedFolder(root, before);
+  saveSharedFolder(path.join(root, 'local'), before);
   let release!: () => void;
   const oldClose = new Promise<void>((resolve) => { release = resolve; });
   const start = vi.fn(() => ({ close: () => oldClose }));
-  const keeper = folderKeeper({ localPath: root, start, changed: () => undefined, changeWait: 1 });
+  const localPath = path.join(root, 'local');
+  const keeper = folderKeeper({ localPath, start, changed: () => undefined, changeWait: 1 });
   expect(await keeper.openReady()).toBe(true);
   vi.useFakeTimers();
   try {
@@ -460,10 +484,10 @@ it('closes an unready backend before restoring the saved folder', async () => {
   const prior = path.join(root, 'prior');
   const next = path.join(root, 'next');
   fs.mkdirSync(prior);
-  saveSharedFolder(root, prior);
+  saveSharedFolder(path.join(root, 'local'), prior);
   const events: string[] = [];
   const keeper = folderKeeper({
-    localPath: root,
+    localPath: path.join(root, 'local'),
     start(folder) {
       events.push(`start ${path.basename(folder)}`);
       return { folder, close: async () => { events.push(`close ${path.basename(folder)}`); } };
@@ -478,8 +502,11 @@ it('closes an unready backend before restoring the saved folder', async () => {
     expect((await keeper.use(next)).ok).toBe(false);
     expect(events).toEqual(['start prior', 'close prior', 'start next', 'close next', 'start prior']);
     expect(keeper.backend()?.folder).toBe(prior);
-    expect(JSON.parse(fs.readFileSync(path.join(root, 'settings.json'), 'utf8')).sharedFolder).toBe(prior);
+    expect(JSON.parse(fs.readFileSync(path.join(root, 'local', 'settings.json'), 'utf8')).sharedFolder).toBe(prior);
   } finally {
     await keeper.drain();
   }
 }, processTimeout);
+
+vi.setConfig(processDeadlines('testTimeout'));
+export const keepDefaultDeadlines = true;

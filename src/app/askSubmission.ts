@@ -24,7 +24,9 @@ function fromFinding(state: State, dealId: string, findingId: string, itemId: st
   const item = findingItem(state, finding);
   const target = findingAskTarget(state, finding, item);
   if (target.why) return fail(rejected(target.why));
-  if (itemId !== null && item?.id !== itemId) return fail(rejected('The checklist item changed or could not be read'));
+  if (itemId !== null && item?.id !== itemId) {
+    return fail(rejected('The checklist item changed or could not be read', itemId));
+  }
   // A row that appeared while the ask waited cannot add a link the person did not submit.
   return ok({ ...target.links, linkedItem: itemId ?? undefined });
 }

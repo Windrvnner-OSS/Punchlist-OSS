@@ -1,4 +1,7 @@
 // @vitest-environment node
+import { processDeadlines } from '../setup/processDeadlines';
+import { expectOk } from '../expectOk';
+import { waitForStep } from '../deadlines';
 import './actionConfirmationRaces';
 import './operationControlsCases';
 import './operationRetryCases';
@@ -41,7 +44,7 @@ const shared = [
   'KeepImportedLog', 'MarkQuestionsSeen', 'PlaceKeptEdit', 'QaLogStatus', 'RetryQaLog', 'SetQaLogFolder',
   'RestoreFolder', 'ScanDealFolder', 'MissingFolders', 'LocateDealFolder', 'UseLocatedFolders',
   'ReadChecklistImport', 'ReviewChecklistImport', 'PreviewChecklistImport', 'ApplyChecklistImport',
-  'UndoChecklistImport', 'StopDraftAll',
+  'UndoChecklistImport', 'StopDraftAll', 'MarkItems',
 ];
 
 const confirmed = [
@@ -132,7 +135,7 @@ test('creation previews the matching twin', async () => {
             data: { ...Deal.parse(existing.value.envelope.data), counterparty: 'North' },
           }],
         });
-        expect(saved.ok).toBe(true);
+        expectOk(saved);
       }
     } finally {
       await backend.close();
@@ -419,7 +422,7 @@ test('queued approval checks its actual write set', async () => {
     });
     try {
       const edit = direct(store, 'EditQuestionField', { ...input, field: 'text', value: 'Peer edit' });
-      await entered.promise;
+      await waitForStep(entered.promise, 'the blocking record write to start');
       const approval = peer.confirm(preview.receipt, { kind: 'approve' });
       release.resolve();
       await edit;
@@ -490,3 +493,6 @@ test('conflict preview identifies each alternative', async () => {
     });
   }, async (options) => { seeded = await seedCatalogPortfolio(options); });
 }, processTimeout);
+
+vi.setConfig(processDeadlines('testTimeout'));
+export const keepDefaultDeadlines = true;

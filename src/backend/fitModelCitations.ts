@@ -1,0 +1,87 @@
+import { invalidMarkers, markerProblem, renumberMarkers } from '../domain/cite';
+import type { Source } from '../domain/model';
+import type { Cited, FitAnswer, Sent } from './agentKit';
+import type { DocRecord } from './documents';
+import { list, pageOf } from './lenient';
+import { sentAs } from './recordIds';
+
+const SHEET = /\.(xlsx|xlsm|xlsb|xls|ods|csv)$/i;
+
+type CitationContext = {
+  records: (dealId: string) => DocRecord[];
+  where: (rec: DocRecord, dealId: string) => string;
+  cleanOf: (dealId: string) => ReadonlyMap<string, unknown>;
+  reportInvalid: (dealId: string, problem: string) => void;
+};
+
+/** Resolve a model location against the document as sent or its page count after sending. */
+function citationLocation(citation: Cited, sent: Sent, records: CitationContext['records']): string | undefined {
+  if (SHEET.test(sent.rec.name)) {
+    if (typeof citation.cell !== 'string') return undefined;
+    const cell = (citation.cell.includes('!') || typeof citation.sheet !== 'string'
+      ? citation.cell : `${citation.sheet}!${citation.cell}`).trim();
+    return /^[^!]+!\$?[A-Za-z]{1,3}\$?\d+$/.test(cell) ? cell : undefined;
+  }
+  // Word and PowerPoint pages can be counted when the file is first sent.
+  const pages = sent.rec.pages ?? records(sent.dealId).find((record) => record.docId === sent.rec.docId)?.pages;
+  const page = pageOf(citation.page);
+  if (page === null || page < 1 || (pages !== undefined && page > pages)) return undefined;
+  return `p. ${page}`;
+}
+
+type Placement = {
+  blacklines: Map<string, ReadonlyMap<string, unknown>>;
+  sources: Source[];
+  renumber: Map<number, number>;
+  placed: Map<string, number>;
+};
+
+/** Assign the source's new number and keep the first non-blank quote for a repeated location. */
+function placeCitation(
+  state: Placement, context: CitationContext, shown: Sent, citation: Cited,
+  loc: string, original: number, withDeal: boolean, once: boolean,
+): void {
+  const { dealId, rec } = shown;
+  const quote = typeof citation.quote === 'string' ? citation.quote : '';
+  const key = `${dealId}|${rec.docId}|${loc.replace(/\$/g, '').toLowerCase()}`;
+  const at = once ? state.placed.get(key) : undefined;
+  state.renumber.set(original, at ?? state.sources.length + 1);
+  if (at) {
+    const first = state.sources[at - 1];
+    if (!first.quote?.trim() && quote.trim()) first.quote = quote;
+    return;
+  }
+  state.placed.set(key, state.sources.length + 1);
+  const pairs = state.blacklines.get(dealId) ?? context.cleanOf(dealId);
+  state.blacklines.set(dealId, pairs);
+  state.sources.push({
+    doc: rec.name, loc, docId: rec.docId, ...(quote ? { quote } : {}),
+    ...(withDeal ? { dealId } : {}),
+    // A blackline's page is the model's reading of it.
+    ...(pairs.has(rec.docId) ? { reading: true } : {}),
+  });
+}
+
+/** Keep the sources we can stand behind and renumber the text to match their order. */
+export function fitModelCitations(context: CitationContext): FitAnswer {
+  return (text, cited, sent, { withDeal = false, once = false, keepInvalid = false } = {}) => {
+    const state: Placement = { blacklines: new Map(), sources: [], renumber: new Map(), placed: new Map() };
+    const citations = list(cited) as Cited[];
+    citations.forEach((citation, index) => {
+      const shown = sentAs(citation?.doc ?? citation?.document, sent, context.where);
+      if (!shown) return;
+      const loc = citationLocation(citation, shown, context.records);
+      if (loc) placeCitation(state, context, shown, citation, loc, index + 1, withDeal, once);
+    });
+    const { sources, renumber } = state;
+    const raw = String(text ?? '');
+    const unplaced = citations.flatMap((_citation, index) => renumber.has(index + 1) ? [] : [index + 1]);
+    const invalid = invalidMarkers(raw, citations.length);
+    if (keepInvalid && invalid.length) {
+      context.reportInvalid(sent[0]?.dealId ?? '', invalid.map(markerProblem).join(' '));
+    }
+    const out = renumberMarkers(raw, renumber, citations.length, once, keepInvalid)
+      .replace(/\{([^{}|]+)\|[^{}]*\}/g, '$1');
+    return { text: out, sources, unplaced, invalid, sourceRefs: renumber };
+  };
+}

@@ -1,23 +1,24 @@
-import { unavailableSource } from './presence';
 /**
  * One answer of the chat agent (agent.ts) as it is worked out: the documents a model was given, cited by id, the
  * steps returned through the catalog, what each tool found for the main session, and the read tool, which attaches files to
  * the main session's next turn.
  */
+import { parseCited, renderCited } from '../domain/cite';
+import { unavailableSource } from './presence';
 import type { ModelThread, ResearchStep } from '../ports';
 import type { Source } from '../domain/model';
 import { oneLine } from '../domain/whitespace';
 import type { DocRecord } from './documents';
 import type { AgentKit, AgentQuestion, DealDoc, Run, Sent } from './agentKit';
 import { questionIdsIn } from './qaRow';
-import { docHandle, documentHandlesIn, listedDocumentPath } from './recordIds';
+import { docHandle, documentHandlesIn, listedDocumentPath, uniqueDisplayedPath } from './recordIds';
 import { batchesOf, sameDoc } from './agentBatches';
 import { asData } from './documentData';
 import { isObject, readJson } from './lenient';
 import { familyNoteFor } from './agentTree';
-import type { TreeKit } from './agentTreeKit';
+import { fittedFamilyBlocks, type TreeKit } from './agentTreeKit';
 import {
-  documentListingPart, extendPreparation, familyPresencePart, preparedHandles, sourceKey, type Preparation,
+  documentListingPart, extendPreparation, type familyPresencePart, preparedHandles, sourceKey, type Preparation,
 } from './presentSources';
 import { RunLedger, type Entry } from './agentLedger';
 import type { Family } from './families';
@@ -31,9 +32,14 @@ export const cites = (source: Source, doc: Sent) => source.dealId === doc.dealId
 /** a source as a step shows it: where it is and the words it quotes */
 export const foundAt = (source: Source) =>
   ({ where: `${source.doc}, ${source.loc}`, quote: source.quote ? `“${oneLine(source.quote)}”` : '' });
-/** a text's [n] markers as the main session reads them: the id and place of the source each one names */
+/** a text's [^n] markers as the main session reads them: the id and place of the source each one names */
 export const withPlaces = (text: string, ids: string[], sources: Source[]) =>
-  text.replace(/\[(\d+)\]/g, (_m, n) => `[${ids[+n - 1] ?? '?'} ${sources[+n - 1]?.loc ?? ''}]`);
+  renderCited(parseCited(text).map((token) => {
+    if (typeof token === 'string') return token;
+    if (!('cite' in token)) return token;
+    const source = sources[token.cite - 1];
+    return source ? `[${ids[token.cite - 1] ?? '?'} ${source.loc}]` : token;
+  }));
 
 export class UnreadQaLog extends Error {}
 
@@ -142,7 +148,8 @@ export class AgentRun {
   }
 
   /** remember only formatted handles that survived into the text the model gets */
-  noteListing(text: string): void {
+  noteListing(text: string, listedHandles: readonly string[] = []): void {
+    for (const handle of listedHandles) this.listedHandles.add(handle);
     for (const handle of this.handlesInListing(text)) this.listedHandles.add(handle);
   }
 
@@ -217,26 +224,24 @@ export class AgentRun {
 
   /** Put the complete set of authorized clues for each represented family in the tool result (#1805). */
   familyBlocks(docs: Iterable<DealDocRef>, room = Infinity): string {
-    const shown = new Set<Family>();
-    const blocks: string[] = [];
-    for (const { dealId, rec } of docs) {
-      const tree = this.treeFor(dealId);
-      const family = tree?.docsById.get(rec.docId)?.family?.details;
-      if (!tree || !family || shown.has(family)) continue;
-      shown.add(family);
-      const handle = (docId: string) => this.idOf({ dealId, rec: { docId } });
-      const prepared = familyPresencePart(dealId, family, tree.clueRecords, handle, tree.attachedRoom);
-      const block = `\n${prepared.part.text}`;
-      if (block.length > room) continue;
-      room -= block.length;
-      blocks.push(block);
+    const fitted = this.fitFamilyBlocks(docs, room);
+    fitted.keep();
+    return fitted.text;
+  }
+
+  fitFamilyBlocks(docs: Iterable<DealDocRef>, room: number) {
+    const fitted = fittedFamilyBlocks(docs, room, (dealId) => this.treeFor(dealId), (doc) => this.idOf(doc));
+    return { text: fitted.text, keep: () => this.keepFamilies(fitted.shown) };
+  }
+
+  private keepFamilies(shown: ReturnType<typeof fittedFamilyBlocks>['shown']) {
+    for (const { prepared, family, tree, handle } of shown) {
       this.familyParts.set(prepared.part.text, prepared);
       this.shownFamilies.add(family);
       for (const draft of family.drafts) {
         if (tree.docsById.has(draft.docId)) this.formattedHandles.add(handle(draft.docId));
       }
     }
-    return blocks.join('');
   }
 
   /** Keep the source identities of earlier opens and family clues carried into a turn. */
@@ -368,7 +373,7 @@ export class AgentRun {
       const said = name.trim();
       const unwrapped = said.replace(/^["'`[]+|["'`\]]+$/g, '');
       const found = this.opened.find((x) => this.idOf(x) === name) ?? recs.find((x) => this.idOf(x) === name)
-        ?? this.byPath(said, unwrapped, recs);
+        ?? uniqueDisplayedPath(recs, ({ rec, dealId }) => this.kit.where(rec, dealId), said, unwrapped);
       if (found && !picked.some((x) => sameDoc(x, found))) picked.push(found);
       else if (!found) missing.push(unwrapped);
     }
@@ -487,20 +492,5 @@ export class AgentRun {
     }
     this.pendingRead.clear();
     this.whole = got;
-  }
-
-  /** a document named by its whole path, in any case; a bare file name, or anything else, is not found */
-  private byPath(said: string, unwrapped: string, recs: DealDoc[]): DealDoc | undefined {
-    const low = said.toLowerCase();
-    const bare = unwrapped.toLowerCase();
-    const named: DealDoc[] = [];
-    const wrapped: DealDoc[] = [];
-    for (const doc of recs) {
-      const path = this.kit.where(doc.rec, doc.dealId).toLowerCase();
-      if (path === low) named.push(doc);
-      else if (path === bare) wrapped.push(doc);
-    }
-    const matches = named.length ? named : wrapped;
-    return matches.length === 1 ? matches[0] : undefined;
   }
 }

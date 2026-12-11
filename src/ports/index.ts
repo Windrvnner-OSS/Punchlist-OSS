@@ -1,16 +1,17 @@
-import type { AnswerEnding } from '../domain/answerEnding';
-import type { IndexProgress } from './indexProgress';
 /**
  * Ports: the seams between the application and the outside world. The demo
  * uses test adapters and the production Node backend
  * adapters for the same interfaces. Nothing above this file knows which is
  * in use. Every method returns a Result rather than throwing.
  */
+import type { AnswerEnding } from '../domain/answerEnding';
+import type { IndexProgress } from './indexProgress';
+import type { CheckSummary } from './checkSummary';
 import type { SheetPreviewOptions, SheetReadResult } from './sheetRead';
 import type { MeaningIndexStatus } from '../domain/meaningSearch';
 import type { Result } from '../domain/result';
 import type { ConversationStore } from './conversations';
-import type { RecordKind, Source, Folder, AuditEntry } from '../domain/model';
+import type { Source, Folder } from '../domain/model';
 import type { SheetReadOptions } from '../domain/sheets';
 import type { QaLogFiles } from './qaLogs';
 import type { FailureLog } from './failures';
@@ -18,62 +19,15 @@ import type { LocalStore } from './local';
 import type { FileSystem } from './files';
 import type { UsageEntry, UsageFilter } from './usage';
 import type { ModelThread } from './modelThread';
-import type { Seen, Transaction } from './transactions';
-import type { Loaded } from './loaded';
+import type { Repository } from './repository';
 export type { ConversationStore, KeptMessage } from './conversations';
 export type { QaLogFiles } from './qaLogs';
 export type { FailureLine, FailureLog } from './failures';
 export type { Delete, Seen, Transaction, Version, Write } from './transactions';
 export type { Loaded } from './loaded';
+export type { CheckSummary, UnreadFolder } from './checkSummary';
 
-/** What a backend that shares records between PCs can say about the others. */
-export interface SyncState {
-  /** this PC, as the others see it */
-  self: { id: string; label: string; /** something the person must know about this PC, said on every page until it clears: a copied install, say */ note?: string };
-  /** every other PC whose changes this one has read; `lastChangeAt` is the time of the newest change of theirs that has arrived */
-  peers: { id: string; label: string; by: string; lastChangeAt: string | null }[];
-  /**
-   * Changes from other PCs that have arrived but are held back, because they were built on a change from `pc` that has
-   * not arrived yet; they are taken in the moment it does. Nothing is blocked meanwhile. `label` is that PC's name, null when
-   * nothing of its has arrived; `from` names the PCs that made the held changes; `since`: when the newest of them was made (the change it waits on is older still).
-   */
-  waiting: { pc: string; label: string | null; from: string[]; changes: number; since: string; /** the deals the held changes are about */ deals: string[] }[];
-  /** since when this PC's files have been out of touch with the shared folder (OneDrive not running, the folder out of reach); absent while in touch */
-  outOfTouchSince?: string;
-  /** every record, in any deal, that has versions nobody has chosen between. Each is marked where it is shown once its deal is open. */
-  clashes?: { dealId: string; kind: import('../domain/model').ClashKind; id: string }[];
-  /**
-   * Deals another PC deleted while this PC had changes to them that the deleting PC had not seen, until `recover` has
-   * kept them: `name` is the deal's name here, `by` and `from` who deleted it and on which PC, `at` when, `changes` how many
-   * of this PC's changes it had not seen.
-   */
-  unseen?: { dealId: string; name: string; by: string; from: string; at: string; changes: number }[];
-}
-
-/** What `recover` made: the copy's deal id, and each record's id in it by its id in the deleted deal. */
-export interface Recovered { dealId: string; ids: Record<string, string> }
-
-export interface Repository {
-  get(kind: RecordKind, id: string): Promise<Result<Loaded | null>>;
-  /** every record of a kind, optionally limited to one deal's index */
-  list(kind: RecordKind, dealId?: string): Promise<Result<Loaded[]>>;
-  /** all-or-nothing; rejects with conflict/storageFull/unreachable */
-  transaction(tx: Transaction): Promise<Result<Record<string, number> /* id → new rev */>>;
-  audit(recordId: string): Promise<Result<AuditEntry[]>>;
-  /** fires when another tab or user changed a record; `{kind: 'sync'}` when what sync() reports has changed */
-  watch(onChange: (change: { kind: RecordKind | 'sync'; id: string }) => void): () => void;
-  /** Optional: only a backend that shares records between PCs has anything to report. Asking also means "look again now". */
-  sync?(): Promise<Result<SyncState>>;
-  /**
-   * Optional, with `sync`. Keep a deal listed in `SyncState.unseen` as a new deal named `name`, in `person`'s list, holding
-   * everything this PC had of it. Done once: asked again, it gives the copy already made.
-   */
-  recover?(dealId: string, o: { name: string; person: string }): Promise<Result<Recovered>>;
-  /** what this PC has taken in of every PC's changes, now: taken when a person begins deleting a deal, and given with the delete */
-  seen?(dealId?: string): Promise<Result<Seen>>;
-  /** #1739: Verify that this install has no new work on the deal since the deletion observation. */
-  checkLocalSeen?(dealId: string, seen: Seen): Promise<Result<void>>;
-}
+export type { Recovered, Repository, SyncState } from './repository';
 
 /** a point `AiService.phrase` puts as a question: a checklist gap or an open finding, by its record id (#1162) */
 export type PhraseItem = { kind: 'gap' | 'finding'; id: string; what: string; need: string };
@@ -86,6 +40,12 @@ export type KeyInformationResult = {
   parties: { role: string; name: string; sources: Source[]; reason?: string }[];
   details: string;
 };
+
+type ReassessedFinding = { body: string[]; sources: Source[]; notice?: string };
+export type ResponsesChecked = {
+  heard: string[]; marked: string[]; withheld?: Record<string, string>; notices?: string[];
+};
+export type DraftReply = { status: 'found' | 'none'; text: string; quotation?: string; sources: Source[] };
 
 export interface AiService {
   usageLog(filter?: UsageFilter): Promise<UsageEntry[]>;
@@ -142,8 +102,8 @@ export interface AiService {
   stop?(runId: string): Promise<Result<boolean>>;
   /** Propose deal parties and details from indexed documents, retaining parties that could not be cited. */
   keyInformation?(dealId: string): Promise<Result<KeyInformationResult>>;
-  draft(input: { dealId: string; questionId: string; questionText: string }): Promise<Result<{ status: 'found' | 'none'; text: string; sources: Source[] }>>;
-  reassess(input: { dealId: string; findingId: string }): Promise<Result<{ body: string[]; sources: Source[] }>>;
+  draft(input: { dealId: string; questionId: string; questionText: string }): Promise<Result<DraftReply>>;
+  reassess(input: { dealId: string; findingId: string }): Promise<Result<ReassessedFinding>>;
   /** Two short paragraphs on a deal's findings. A phrase may be marked {phrase|findingId} to link it. */
   dealBrief(dealId: string): Promise<Result<{ paragraphs: string[] }>>;
   /** Checklist items with no document behind them. */
@@ -151,7 +111,7 @@ export interface AiService {
   /**
    * Optional. The deal memo's model-written parts: a short summary of facts (a memo without one fails), and a rating
    * of each open finding, by id, against the control file's definitions. A rating holds until the finding's words
-   * change. An open finding the model could not rate is left out, and the memo lists it unrated.
+   * change. The memo lists an open finding the model could not rate as unrated.
    */
   memo?(dealId: string): Promise<Result<{ summary: string[]; ratings: Record<string, import('../domain/memo').Rating>; /** the open findings grouped into risks, the key ones written up (domain/memo `RiskGroup`); absent from a service that does not group them */ risks?: import('../domain/memo').RiskGroup[] }>>;
   /**
@@ -265,11 +225,9 @@ export interface AiService {
    * Optional. Told whenever a response may have been recorded on one of the deal's questions. The backend follows
    * through the responses on questions linked to no finding: it works out which open findings such a response could
    * change and marks for reassessment those that no longer stand (`heard` are the questions it looked at this time,
-   * `marked` the findings). A response it has looked at is not looked at again, so telling it twice costs nothing.
-   * The marks reach the app through `watch`. A response on a question linked to a finding marks that finding in the
-   * app itself.
+   * `marked` the findings). Completed looks are not repeated, and marks reach the app through `watch`.
    */
-  responses?(dealId: string): Promise<Result<{ heard: string[]; marked: string[] }>>;
+  responses?(dealId: string): Promise<Result<ResponsesChecked>>;
   /** Optional. How far the review of a deal has got, from what is recorded. Read-only and cheap: no model call. */
   progress?(dealId: string): Promise<Result<DealProgress>>;
   /** Optional. Every checklist item of a deal and how it stands, from what is recorded. Read-only and cheap: no model call. */
@@ -342,34 +300,6 @@ export interface DealProgress {
    * `docs` of its `of` documents, and the deals holding them, the one with most first
    */
   alsoIn?: { docs: number; of: number; deals: { dealId: string; docs: number }[] };
-}
-/** What a check of everything did. `sample` is the spot check: how many of the cheap model's passes the standard model looked at, and how many it overturned. */
-/**
- * `unchecked` is what the check could not check: checklist items left unsettled, and findings no model gave a usable
- * answer on. Only when both are zero was everything checked, and only then is `at` given; otherwise it is null and
- * the date of the last complete check stands. A backend that leaves `unchecked` out is taken to have checked everything.
- */
-/**
- * What a check came to. `checklistItems` is every item on the checklist. `itemsInRound` and `findingsInRound` are what
- * this round went over: an item that already has a finding is checked through that finding, so it is not in
- * `itemsInRound`, and findings with no item are in `findingsInRound`; a first pass or a check of what was left out goes
- * over only some of the items. `unchecked` is the part of the round that got no usable answer.
- */
-export interface CheckSummary {
-  at: string | null;
-  checklistItems: number;
-  itemsInRound: number;
-  findingsInRound: number;
-  toReassess: number;
-  newFindings: number;
-  sample: { size: number; overturned: number } | null;
-  offerDeep: boolean;
-  unchecked?: { items: number; findings: number };
-  /**
-   * folders in the data room this PC could not open and no PC has read, as paths inside their deal folder:
-   * while there are any the check is not complete
-   */
-  unread?: string[];
 }
 /**
  * `at` is null until everything has been checked once. `offerDeep` is the spot check that overturned more than

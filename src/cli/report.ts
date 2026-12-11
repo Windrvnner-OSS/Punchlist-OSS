@@ -16,7 +16,7 @@ export function wantsJson(argv: string[]): boolean {
 }
 
 /** The help to read after a usage mistake: the command's own page when one was named. */
-export const usageFix = (command: string) => command === ''
+const usageFix = (command: string) => command === ''
   ? 'Run `punchlist --help` for the commands.'
   : `Run \`punchlist ${command} --help\` for its flags, or \`punchlist --help\` for the commands.`;
 
@@ -26,7 +26,7 @@ export interface Reporter {
   /** Print a result and return its exit code. */
   show(command: string, label: DealLabel | null, outcome: Result<ActionOutcome>, options?: RenderOptions): number;
   /** Print a command used wrongly and return exit code 2. */
-  usage(command: string, message: string): number;
+  usage(command: string, error: string | Failure): number;
   /** Print a failure while preparing input, treating invalid input as incorrect usage. */
   inputFailure(command: string, label: DealLabel | null, error: Failure): number;
 }
@@ -38,9 +38,10 @@ export function reporter(io: { stdout: TextSink; stderr: TextSink }, format: For
     (outcome.ok || format === 'json' ? io.stdout : io.stderr).write(`${text}\n`);
     return code;
   };
-  const usage: Reporter['usage'] = (command, message) => show(command, null, fail(invalid(message)), {
-    code: EXIT.usage, fix: usageFix(command),
-  });
+  const usage: Reporter['usage'] = (command, error) => {
+    const failure = typeof error === 'string' ? invalid(error) : error;
+    return show(command, null, fail(failure), { code: EXIT.usage, fix: usageFix(command) });
+  };
   return {
     format,
     signInWait() {
@@ -49,7 +50,7 @@ export function reporter(io: { stdout: TextSink; stderr: TextSink }, format: For
     show,
     usage,
     inputFailure: (command, label, error) => error.kind === 'invalid'
-      ? usage(command, error.message)
+      ? usage(command, error)
       : show(command, label, fail(error)),
   };
 }

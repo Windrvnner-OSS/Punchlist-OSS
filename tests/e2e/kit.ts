@@ -1,6 +1,7 @@
 // The end-to-end kit: the app's store on the real backend, put together by `composeBackend` (the same function the
 // Windows shell uses), on real folders: a data room of real files, one sync folder per PC, and a carry step that stands in
 // for OneDrive between them. Only the model is a stand-in (or Claude, when a key is set: see live.test.ts).
+import { chained } from '../../src/domain/errors';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -15,6 +16,7 @@ import { ulidIds } from '../adapters/mocks';
 import { csvCodec } from '../../src/adapters/spreadsheet';
 import { startIndexing } from '../../src/app/indexing';
 import type { Checklist, Timing } from '../../src/backend/ai';
+import type { RetryOptions } from '../../src/backend/retry';
 
 export const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'dil-e2e-'));
 export function put(dir: string, rel: string, bytes: Uint8Array | string) { const p = path.join(dir, rel); fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, bytes); }
@@ -49,11 +51,13 @@ export async function pcApp(root: string, name: string, o: {
   timing?: Partial<Timing>; inTouch?: () => boolean; now?: () => number; clock?: () => string; batch?: number;
   /** how long a changed folder must stay the same before it is read; the product's 2 s unless set */
   settleMs?: number;
+  retrySleep?: RetryOptions['sleep'];
 }): Promise<PcApp> {
   const dirs = { shared: o.shared ?? path.join(root, `sync-${name}`), local: path.join(root, `local-${name}`), work: path.join(root, `work-${name}`) };
   for (const d of Object.values(dirs)) fs.mkdirSync(d, { recursive: true });
   const backend = composeBackend({
-    retry: { sleep: async () => {} }, sharedPath: dirs.shared, localPath: dirs.local, workPath: dirs.work, label: name,
+    retry: { sleep: o.retrySleep ?? (async () => {}) },
+    sharedPath: dirs.shared, localPath: dirs.local, workPath: dirs.work, label: name,
     user: () => o.user ?? name, service: o.service, checklist: o.checklist ? () => o.checklist!() : undefined,
     // each PC has a gate of its own: a run a test leaves unanswered must not hold a place for the next test's PCs
     tuning: { width: 4, batch: o.batch ?? 10, gate: createGate({ max: () => control.limits.modelAtOnce }) },
@@ -103,7 +107,7 @@ export async function untilIndexed(pc: PcApp, dealId: string, ms?: number, what 
   let stoppedLooks = 0;
   await until(what, async () => {
     const progress = await pc.backend.docs.poll(dealId);
-    if (!progress.ok) throw new Error(`indexing progress could not be read: ${progress.error.message}`);
+    if (!progress.ok) throw chained('Indexing progress could not be read', progress.error);
     stoppedLooks = progress.value.stopped ? stoppedLooks + 1 : 0;
     if (stoppedLooks >= 2) throw new Error(`the indexing run stopped: ${progress.value.why ?? 'no reason given'}`);
     return progress.value.done;
@@ -113,7 +117,7 @@ export async function untilIndexed(pc: PcApp, dealId: string, ms?: number, what 
 /** create a deal with one data-room folder on this PC and index it, as the New deal dialog does; resolves when its first pass has ended */
 export async function newDeal(pc: PcApp, name: string, vdr: string, indexingTimeout?: number) {
   const r = await pc.store.dispatch(CreateDeal, { name, folders: [{ path: vdr, label: 'Data room', files: 0, size: '' }] });
-  if (!r.ok) throw new Error(r.error.message);
+  if (!r.ok) throw chained(r.error.message, r.error);
   const id = Object.values(pc.store.get().deals).find((d) => d.name === `Project ${name}` || d.name === name)!.id;
   await startIndexing(pc.store, id, pc.store.get().deals[id].folders);
   await untilIndexed(pc, id, indexingTimeout);

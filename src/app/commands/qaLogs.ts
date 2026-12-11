@@ -3,13 +3,17 @@
  * and what the last update wrote. The file itself is the team's, on their drive (QaLogFiles).
  */
 import { z } from 'zod';
-import { define, type Plan, type Upsert } from '../command';
+import type { State } from '../state';
+import { define, type AuditDraft, type Plan, type PlanCtx, type Upsert } from '../command';
 import { DealId, QaLog, Question, QuestionId, QuestionStatus, Priority, Finding, type Deal } from '../../domain/model';
-import { setResponse, editQuestionField, checkQuestion } from '../../domain/transitions';
-import { ok, fail, notFound, rejected, type Result } from '../../domain/result';
+import {
+  setResponse, typedResponseEdit, workbookResponseAudit, editQuestionField, checkQuestion,
+} from '../../domain/transitions';
+import { ok, fail, failedAs, notFound, rejected, type Result } from '../../domain/result';
 import { keepDisplacedQuestion } from './keptVersions';
 import { holds } from '../../domain/logWrite';
 import { windowsPath } from '../../domain/sheets';
+import { noted } from '../../ports/errorNotes';
 import { qaLogFolderKey } from '../../domain/qaLogPath';
 
 /** the fields a version may set besides Response and Status (as EditQuestionField takes them) */
@@ -192,9 +196,8 @@ function applyLogCells(
   let next = question;
   let finding: Finding | undefined;
   if (set.response !== undefined && canTakeLogResponse(question, set.response, set.status)) {
-    const provenance = set.response.trim()
-      ? { origin: 'human' as const, sources: [], actor: ctx.actor, at: ctx.at } : undefined;
-    const response = setResponse(next, set.response, provenance, linked, ctx);
+    const edit = typedResponseEdit(next, set.response, ctx);
+    const response = setResponse(next, edit.response, edit.provenance, linked, ctx);
     if (!response.ok) return response;
     next = response.value.question.record;
     finding = response.value.finding?.record;
@@ -206,9 +209,8 @@ function applyLogCells(
     next = edited.value;
   }
   next = applyLogStatus(next, set.status, ctx.at);
-  if (!Question.safeParse(next).success) {
-    return fail(rejected(`Q${question.n}: the log’s changes cannot be used as they are`));
-  }
+  const parsed = Question.safeParse(next);
+  if (!parsed.success) return failedAs('rejected', `Q${question.n}: the log’s changes cannot be used`, parsed.error);
   const checked = checkQuestion(next); if (!checked.ok) return checked;
   return ok({ next, ...(finding ? { finding } : {}) });
 }
@@ -249,6 +251,34 @@ function logDisplacementEntries(entries: string[]) {
   return entries.map((id) => ({ kind: 'tombstone' as const, id }));
 }
 
+interface LogTakeChanges {
+  upserts: Upsert[];
+  entries: string[];
+  snapshots: Question[];
+  responseEvents: AuditDraft[];
+  findingEdits: Map<string, { original: Finding; latest: Finding }>;
+}
+
+/** Record one workbook row and its response history as part of the same update (#2062). */
+function recordLogTake(
+  state: Pick<State, 'findings' | 'tombstones'>, question: Question, set: Record<string, string>,
+  displaced: Record<string, string> | undefined, ctx: PlanCtx, changes: LogTakeChanges,
+) {
+  if (!Object.keys(set).length) return ok(undefined);
+  const original = findingForLogTake(question, state.findings);
+  const linked = original && (changes.findingEdits.get(original.id)?.latest ?? original);
+  const applied = applyLogCells(question, set, ctx, linked);
+  if (!applied.ok) return applied;
+  const { next, finding } = applied.value;
+  if (next === question) return ok(undefined);
+  changes.upserts.push({ kind: 'question', record: next, expectedRev: question.rev });
+  changes.snapshots.push(question);
+  changes.responseEvents.push(...workbookResponseAudit(question, next));
+  recordLogDisplacement(question, next, ctx.actor, state.tombstones, set, displaced, changes);
+  if (finding && original) changes.findingEdits.set(original.id, { original, latest: finding });
+  return ok(undefined);
+}
+
 export const TakeFromQaLog = define({
   name: 'TakeFromQaLog',
   description: 'Take in the cells that were changed only in the Q&A log\'s file, as an update finds them',
@@ -272,13 +302,12 @@ export const TakeFromQaLog = define({
   },
   plan(state, input, ctx) {
     if (logTakeLinkChanged(state.deals[input.dealId]?.rev, input.dealRev)) {
-      return fail(rejected('The linked Q&A log changed'));
+      return fail(rejected('The linked Q&A log changed', input.dealId));
     }
-    const upserts: Upsert[] = [];
-    const snapshots: Question[] = [];
-    const entries: string[] = [];
     // Apply responses to the same finding in order, then write one revision for the entire update (#336).
-    const findingEdits = new Map<string, { original: Finding; latest: Finding }>();
+    const changes: LogTakeChanges = {
+      upserts: [], snapshots: [], responseEvents: [], entries: [], findingEdits: new Map(),
+    };
     for (const [id, set] of Object.entries(input.set)) {
       const question = state.questions[id];
       if (!question || question.dealId !== input.dealId) continue;
@@ -286,18 +315,11 @@ export const TakeFromQaLog = define({
       if (compared !== undefined && compared !== question.rev) {
         return fail({ kind: 'conflict', recordId: id, message: 'A question changed during the log update' });
       }
-      if (!Object.keys(set).length) continue;
-      const original = findingForLogTake(question, state.findings);
-      const linked = original && (findingEdits.get(original.id)?.latest ?? original);
-      const applied = applyLogCells(question, set, ctx, linked);
-      if (!applied.ok || applied.value.next === question) continue;
-      upserts.push({ kind: 'question', record: applied.value.next, expectedRev: question.rev });
-      snapshots.push(question);
-      recordLogDisplacement(question, applied.value.next, ctx.actor, state.tombstones, set, input.displaced[id],
-        { upserts, entries });
-      const { finding } = applied.value;
-      if (finding && original) findingEdits.set(original.id, { original, latest: finding });
+      const recorded = recordLogTake(state, question, set, input.displaced[id], ctx, changes);
+      // #1932: Leave the unusable row in the workbook and still take the other rows.
+      if (!recorded.ok) noted(recorded.error, `Taking Q${question.n} from the Q&A log`);
     }
+    const { upserts, snapshots, responseEvents, entries, findingEdits } = changes;
     const findings: Finding[] = [];
     for (const { original, latest } of findingEdits.values()) {
       upserts.push({ kind: 'finding', record: latest, expectedRev: original.rev });
@@ -309,9 +331,12 @@ export const TakeFromQaLog = define({
       upserts,
       expects: logTakeRevisions(input.dealId, input.dealRev, input.source?.questions ?? {}),
       index: { dealId: input.dealId, add: logDisplacementEntries(entries) },
-      audit: snapshots.map((q) => ({
-        kind: 'edited', recordId: q.id, dealId: input.dealId, text: 'Changed in the Q&A log',
-      })),
+      audit: [
+        ...snapshots.map((q) => ({
+          kind: 'edited' as const, recordId: q.id, dealId: input.dealId, text: 'Changed in the Q&A log',
+        })),
+        ...responseEvents,
+      ],
       inverse: { command: 'RestoreQuestionSnapshots', input: { dealId: input.dealId, snapshots, findings, entries } },
     });
   },

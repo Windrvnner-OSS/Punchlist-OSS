@@ -9,11 +9,12 @@
  * while pending) are dropped. Every successful operation keeps its inverse so
  * Undo is itself an ordinary operation.
  */
+import { plainCited } from '../domain/citedValue';
 import { samePerson } from '../domain/names';
 import { heldExpects } from './heldExpects';
 import { AuditHistory } from './auditHistory';
 import {
-  applyTarget, itemDealsTouched, settledTarget, targetTransaction,
+  applyTarget, itemDealsTouched, prepareTargetReceipt, type TargetReceipt,
 } from './applyTarget';
 import { activityKeys, type HostActivity } from './hostActivity';
 import { preferredModel } from './preferredModel';
@@ -25,7 +26,8 @@ import { capabilities } from './capabilities';
 import { observeServices, projectCapabilities } from './serviceCapabilities';
 import { releaseImportJournal, retireImportOperation, type QaStepAdmission } from './qaImportJournal';
 import { readSignInRevision } from './actions/signIn';
-import { listDealRecords, settled as settleResult } from './settled';
+import { dealRecordSnapshot } from './dealRecordSnapshot';
+import { firstDealReadFailure, listDealRecords, settled as settleResult } from './settled';
 import { changedElsewhere } from './changedElsewhere';
 import { checkRecordAfter } from './checkRecord';
 import {
@@ -52,7 +54,7 @@ import {
 } from './state';
 import {
   aliveFrom, editLocal, prefsFrom, savePreferenceChange,
-  removeWindow, stampWindow, updatedPrefs, type PrefsChange,
+  removeWindow, reloadPreferences, stampWindow, writePreferences, type PrefsChange,
 } from './localSettings';
 import { Subscribers } from './storeSeams';
 import { keepReplyInJournal, NOT_YET, ReplyRound, replyKey, type WaitingReply } from './storeReplies';
@@ -61,40 +63,44 @@ import { StoreBoot } from './storeBoot';
 import { applyOfflineResult, offlineRevision } from './storeOffline';
 import { StoreLifetime } from './storeLifetime';
 import { realTime, type Time } from './storeTime';
-import { conflictLabel, findingName } from './recordLabel';
-import type { Services, SessionValue } from '../ports';
-import type { Loaded, CheckSummary } from '../ports';
+import { conflictLabel, recordLabel } from './recordLabel';
+import type { Services, SessionValue, Loaded, CheckSummary } from '../ports';
 import {
-  ok, fail, errorText, errorChainText, rejected, resultError, versionsOpen, type Result, type Failure,
+  ok, fail, errorText, failureText, rejected, resultError, versionsOpen, type Result, type Failure,
 } from '../domain/result';
 import {
   Operation, type AuditEntry, Question, CURRENT_SCHEMA, CLASH_KINDS,
   memberId, type RecordKind, type Folder,
 } from '../domain/model';
 import { keepUnseen } from './recovered';
-import { Undo, changedSince } from './commands/undo';
+import { Undo, changedSince, undoWriteRefusal } from './commands/undo';
 import { COMMANDS } from './commands/all';
 import { lastImport } from './commands/importQuestions';
 import { ConversationThreads } from './storeConversations';
-import { seenSince } from './draftsSeen';
+import { draftWaits } from './draftsSeen';
 import { CheckPolling } from './checkPolling';
 import { CHECK_UNFINISHED, showCheckSummary } from './checking';
 import { runCheck } from './actions/checkEverything';
 import { readChecklistRows } from './actions/checklistStanding';
 import { OpenGaps } from './actions/openGaps';
 import { reassess } from './findings';
+import { settleAnswersAfterCommit } from './answerSettlement';
+import { publishResponseCheckNotice } from './responseCheckNotices';
 import { indexCommittedFolders } from './indexing';
 import { noticeIntentsFor, type NoticeIntents } from './noticeIntents';
+import { dismissKeptNotice, keepLocalNotice, readKeptNotices, type KeptNotice } from './keptNotices';
 import { withdrawRemovedUndo } from './undoNotice';
 import { endedError } from './draftEnded';
 import { unsavedDraftWhy } from './commands/drafts';
 import { endedByStop } from '../backend/stopped';
-import { detachedRun, effectRun, sharedRun } from './hostStopRuns';
+import { runSharedWork } from '../backend/workOwners';
+import { detachedRun, effectRun } from './hostStopRuns';
 import { fieldKey, fieldRecord, fieldValue, jumped, type FieldWait } from './fieldSaves';
 import { noted } from '../ports/errorNotes';
+import { noteQuarantined } from './storeQuarantine';
 import { whenSettled } from '../domain/errors';
 
-type Listener = (s: State) => void;
+import { StorePublications } from './storePublications';
 
 export type DispatchOptions = {
   idempotencyKey?: string;
@@ -132,7 +138,6 @@ export type ExecuteOptions = DispatchOptions & {
   hostedRequest?: unknown;
 };
 
-
 /** failures in which nothing was wrong with the change itself: it could not be written, and can be once what was in the way is gone */
 const UNWRITTEN = new Set<Failure['kind']>(['unreachable', 'failed', 'storageFull']);
 /** Commands whose failed writes leave a field marked Not saved. */
@@ -144,14 +149,6 @@ const FIELD_SAVES = new Set(['EditQuestionField', 'SetResponse', 'EditDeal', 'Ed
  * interrupted.
  */
 export const ALIVE_MS = 5_000, STALE_MS = 20_000;
-/**
- * a draft asked for on another PC is taken as abandoned once this PC has seen it pending this long, by its own clock
- * (`seenSince`, #24): the same 15 minutes after which a quiet PC's round is taken over
- */
-export const DRAFT_GIVE_UP_MS = 15 * 60_000;
-
-/** the journal may hold this many more settled operations than `limits.undoKept` before the older ones are pruned */
-const JOURNAL_SLACK = 50;
 
 /**
  * The app's own replies to a person's request (a draft's text) are never dropped. One that cannot be written, because
@@ -171,24 +168,15 @@ const namedDeals = (plan: Plan): string[] | undefined => {
 /** held replies said in one notice: those held within this long of the first */
 const HELD_GATHER = 300;
 
-/** the notices kept on this PC until they are closed (Store.toast, 'kept') */
-const KEPT_NOTICES = 'kept-notices';
 type ToastLinger = boolean | 'stays' | 'kept';
 type ToastGlyph = NonNullable<State['ui']['toasts'][number]['glyph']>;
-type KeptNotice = { text: string; glyph: ToastGlyph };
-
-const isKeptNotice = (x: unknown): x is KeptNotice => {
-  const notice = x as Partial<KeptNotice> | null;
-  return typeof notice?.text === 'string' && (notice.glyph === 'done' || notice.glyph === 'warn');
-};
-
 
 export class Store {
   private state: State;
   private readonly peerReloads: PeerReloads;
   private peerReadStillCurrent: PeerReloads['peerReadStillCurrent'] =
     (read, before) => this.peerReloads.peerReadStillCurrent(read, before);
-  private readonly listeners = new Set<Listener>();
+  private readonly publications = new StorePublications();
   private readonly byName: Map<string, Command<any>>;
   /** every command by name; only the Store adds to it */
   get commands(): ReadonlyMap<string, Command<any>> { return this.byName; }
@@ -234,7 +222,7 @@ export class Store {
 
   dispose() {
     this.lifetime.dispose();
-    this.listeners.clear();
+    this.publications.clear();
   }
   readonly now = () => this.time.now();
 
@@ -243,8 +231,8 @@ export class Store {
   readonly stopping?: AbortSignal;
   /** #2009: runs background work a request starts that must outlive it, under the host's stop only (hostStopRuns.ts) */
   detached<T>(run: () => T): T { return detachedRun(this.stopping, run); }
-  /** #2009: runs a shared read that later callers join, under the host's stop and its callers' (`sharedRun`) */
-  shared<T>(run: () => T, owned?: AbortSignal): T { return sharedRun(this.stopping, run, owned); }
+  /** #2009: runs a shared read that later callers join, under the host's stop and its callers' (`runSharedWork`) */
+  shared<T>(run: () => T, owned?: AbortSignal): T { return runSharedWork(this.stopping, run, owned); }
   constructor(public readonly services: Services, commands: Command<any>[] = COMMANDS,
     options: { time?: Time; stopping?: AbortSignal } = {}) {
     this.auditHistory = new AuditHistory(services.repo, () => this.state.audit, (audit) => {
@@ -300,20 +288,18 @@ export class Store {
   planContext = (opId: string): PlanCtx => planContextOf(this.services, this.state.user, opId, this.commands);
   // ---- state access -------------------------------------------------------
   get(): State { return this.state; }
-  subscribe(fn: Listener): () => void {
-    this.listeners.add(fn);
-    return () => this.listeners.delete(fn);
-  }
+  subscribe = this.publications.subscribe;
+  subscribeQuestionChanges = this.publications.subscribeQuestionChanges;
 
   /** Recovery publishes the old and new IDs so published attachments can follow the recovered deal. */
   private renamers = new Set<(ids: Record<string, string>) => void>();
   onRenamed(fn: (ids: Record<string, string>) => void): () => void { this.renamers.add(fn); return () => this.renamers.delete(fn); }
-  private set(next: State) {
+  private set(next: State, questions?: readonly string[]) {
     const prev = this.state;
     this.state = next;
     if ((this.fieldWrote.size || this.fieldWaits.size)
       && (next.questions !== prev.questions || next.deals !== prev.deals)) this.forgetMoved();
-    for (const listener of this.listeners) listener(next);
+    this.publications.publish(next, prev, questions);
   }
 
   activity(patch: Partial<HostActivity> | ((activity: HostActivity) => Partial<HostActivity>)) {
@@ -370,8 +356,7 @@ export class Store {
   dismissToast(id: number): Result<void> {
     const t = this.state.ui.toasts.find((x) => x.id === id);
     if (t?.kept) {
-      const saved = editLocal(this.services.local, KEPT_NOTICES, (stored) =>
-        this.keptNotices(stored).filter((notice) => notice.text !== t.text));
+      const saved = dismissKeptNotice(this.services.local, t.text);
       if (!saved.ok) return saved;
     }
     this.hideToast(id);
@@ -384,15 +369,10 @@ export class Store {
     this.ui((ui) => ({ toasts: ui.toasts.filter((t) => t.id !== id) }));
     this.noticeIntents.prune(this.state.ui.toasts);
   }
-  private keptNotices(stored = this.services.local.read(KEPT_NOTICES)): KeptNotice[] {
-    return Array.isArray(stored) ? stored.filter(isKeptNotice) : [];
-  }
   // #1739: Register durable notices separately from transient notices.
   keepNotice(notice: KeptNotice) {
-    editLocal(this.services.local, KEPT_NOTICES, (stored) => {
-      const kept = this.keptNotices(stored);
-      return kept.some((x) => x.text === notice.text) ? kept : [...kept, notice];
-    });
+    const saved = keepLocalNotice(this.services.local, notice);
+    if (!saved.ok) noted(resultError(saved.error), 'saving a kept notice');
     this.toast(notice.text, notice.glyph, undefined, 'kept');
   }
   /** The pointer or keyboard focus is on the toasts: stop the clock so an Undo cannot vanish while someone is reaching for it. */
@@ -566,24 +546,28 @@ export class Store {
     const pending = await this.journalPending(command, input, opId, targets, plan, opts, at, previousRev);
     if (!pending.ok) return pending;
     const { operation: op, baseRevs, pendingRev } = pending.value;
-    const tx = targetTransaction(plan, op, at, actor, pendingRev, (kind, id) => this.seenOf(kind, id));
+    const { tx, settle } = prepareTargetReceipt(
+      plan, op, at, actor, pendingRev, (kind, id) => this.seenOf(kind, id), () => this.services.clock.now(),
+    );
     const finishAudit = this.auditHistory.holdReceipt(opId, tx.audit);
-    let settled: Operation;
+    let receiptState: ReturnType<typeof settle>;
     try {
       const receipt = await settleResult(async () => ok(await this.services.repo.transaction(tx)));
-      if (!receipt.ok) return await this.crashed(receipt.error.message, command.name, opId, targets, opts);
+      if (!receipt.ok) return await this.crashed(resultError(receipt.error), command.name, opId, targets, opts);
       const res = receipt.value;
       if (!res.ok) {
         await this.recordFailedWrite(op, res.error, pendingRev, opts);
-        this.onFailure(res.error, command, input, opId, opts, baseRevs);
-        return res;
+        const error = undoWriteRefusal(this.state, plan, opId, res.error);
+        this.onFailure(error, command, input, opId, opts, baseRevs);
+        return fail(error);
       }
-      settled = this.applyReceipt(plan, res.value, op, tx.audit ?? []);
+      receiptState = settle(res.value);
+      this.applyReceipt(plan, res.value, receiptState.operation, tx.audit ?? []);
       if (key) this.noteFieldReceipt(key, command.name, input);
     } finally {
       finishAudit?.();
     }
-    await this.finishTarget(plan, settled, command.name, input, opts);
+    await this.finishTarget(plan, receiptState, command.name, input, opts);
     return ok(receiptOf(opId, plan.created));
   }
 
@@ -598,16 +582,19 @@ export class Store {
     return now !== undefined && now !== own && (since || moved || now !== opts.over);
   }
 
-  private async finishTarget(plan: Plan, settled: Operation, command: string, input: unknown, opts: ExecuteOptions) {
-    const opId = settled.id;
+  private async finishTarget(
+    plan: Plan, receipt: TargetReceipt, command: string, input: unknown, opts: ExecuteOptions,
+  ) {
+    const opId = receipt.operation.id;
     // An upsert brought back beside the record's own version is reloaded to show both.
     for (const write of plan.upserts) {
       if (write.beside) await this.reloadRecord(write.kind, write.record.id);
     }
-    await this.writeCompletedOperation(opId, settled);
+    if (!receipt.durable) await this.writeCompletedOperation(opId, receipt.operation);
+    else if (this.unsettledHere.size) await this.settleLeftovers();
     if (FIELD_SAVES.has(command)) await this.settleField(command, input);
     await this.dropDuplicateReply(command, input, opts.idempotencyKey);
-    this.scheduleRefreshesAfterCommit(plan);
+    this.scheduleRefreshesAfterCommit(plan, receipt.operation);
     this.notifyTarget(plan, opId, opts);
     if (plan.effect) this.startEffect(plan.effect, opId, opts.onEffect);
     if (plan.dealId && plan.indexFolders?.length) indexCommittedFolders(this, plan.dealId, plan.indexFolders);
@@ -640,16 +627,16 @@ export class Store {
   }
 
   /** Schedule follow-up checks once the command has committed. */
-  private scheduleRefreshesAfterCommit(plan: Plan) {
+  private scheduleRefreshesAfterCommit(plan: Plan, operation: Operation) {
+    settleAnswersAfterCommit(this, plan, operation);
     if (plan.dealId && (plan.upserts.some((u) => u.kind === 'finding')
       || plan.removes?.some((r) => r.kind === 'finding'))) {
       this.track(this.refreshGaps(plan.dealId));
     }
     // The backend checks whether an unlinked response is new and which findings it could change.
-    if (plan.dealId && plan.upserts.some((u) =>
-      u.kind === 'question' && !!(u.record as Question).response?.trim() && !(u.record as Question).linkedFinding)) {
-      this.refreshResponses(plan.dealId);
-    }
+    const unlinked = plan.upserts.some(({ kind, record }) => kind === 'question'
+      && !(record as Question).linkedFinding && !!plainCited((record as Question).response).trim());
+    if (plan.dealId && unlinked) this.refreshResponses(plan.dealId);
   }
 
   /** Save Undo results for restart. If refused, keep stamping alive until the journal entry is settled. */
@@ -680,7 +667,7 @@ export class Store {
   /** Track every refused write that remains pending in the journal, including a refused failure marker (#565). */
   private async recordFailedWrite(operation: Operation, error: Failure, revision: number, opts: DispatchOptions) {
     const failed: Operation = {
-      ...operation, state: 'failed', settledAt: this.services.clock.now(), error: error.message,
+      ...operation, state: 'failed', settledAt: this.services.clock.now(), error: failureText(error),
     };
     const field = FIELD_SAVES.has(operation.command);
     let settled = failed;
@@ -798,7 +785,7 @@ export class Store {
   private pruning = false;
   private async pruneJournal() {
     const all = Object.values(this.state.ops);
-    if (this.pruning || all.length <= control.limits.undoKept + JOURNAL_SLACK) return;
+    if (this.pruning || all.length <= control.limits.undoKept + control.limits.journalSlack) return;
     this.pruning = true;
     try {
       // each deal's last import stays, however old, for "Undo last import", while the deal does; also while a newer
@@ -818,16 +805,6 @@ export class Store {
     } finally { this.pruning = false; }
   }
 
-  /** what a record is called in a message about it: a question by its number, a finding by its title, and so on */
-  private recordLabel(id: string): string {
-    const s = this.state;
-    if (s.questions[id]) return `Q${s.questions[id].n}`;
-    if (s.findings[id]) return findingName(s.findings[id].title);
-    if (s.items[id]) return 'This checklist item';
-    if (s.familyLinks[id]) return 'This document family link';
-    if (s.firmList[id]) return 'This list of the firm’s';
-    return s.deals[id]?.name ?? 'This';
-  }
   /**
    * The reasons a plan may not be written, checked here once for every command. A deal with changes from another PC still
    * held back is not deleted. A record last changed by a newer build of the app is left to it. A record with versions
@@ -835,20 +812,27 @@ export class Store {
    * in a clash never stops work on another.
    */
   private blockedBy(plan: Plan): Failure | null {
-    const s = this.state;
-    const waits = plan.purgeDeal ? deleteWaits(s, plan.purgeDeal) : null;
+    const state = this.state;
+    const waits = plan.purgeDeal ? deleteWaits(state, plan.purgeDeal) : null;
     if (waits) return rejected(waits);
-    const reopened = new Set((plan.reopen ?? []).map((r) => r.id));
-    const kinds = new Set<string>(CLASH_KINDS);                                     // a tombstone shares its record's id: writing one is not editing the record
-    const touched = [...plan.upserts.filter((u) => kinds.has(u.kind) && !u.resolves && !reopened.has(u.record.id)).map((u) => u.record.id), ...(plan.removes ?? []).filter((r) => kinds.has(r.kind) && !r.resolves).map((r) => r.id)];
-    const late = touched.find((id) => this.newer.has(id));
+    const reopened = new Set((plan.reopen ?? []).map(({ id }) => id));
+    // A tombstone shares its record's ID, but writing one is not editing the record.
+    const kinds = new Set<RecordKind>(CLASH_KINDS);
+    const touched = [
+      ...plan.upserts
+        .filter(({ kind, resolves, record }) => kinds.has(kind) && !resolves && !reopened.has(record.id))
+        .map(({ kind, record }) => ({ kind, id: record.id })),
+      ...(plan.removes ?? []).filter(({ kind, resolves }) => kinds.has(kind) && !resolves),
+    ];
+    const late = touched.find(({ id }) => this.newer.has(id));
     if (late) {
-      const label = this.recordLabel(late);
+      const label = recordLabel(state, late.kind, late.id);
       return rejected(`${label} was last changed on a newer version of Punchlist. Update this PC to change it.`);
     }
-    const hit = touched.map((id) => conflictFor(s, id)).find(Boolean);
+    const hit = touched.map(({ id }) => conflictFor(state, id)).find(Boolean);
     if (!hit) return null;
-    const message = `${conflictLabel(s, hit)} has ${versionsWord(hit.versions.length).toLowerCase()}. Choose one first`;
+    const versionCount = versionsWord(hit.versions.length).toLowerCase();
+    const message = `${conflictLabel(state, hit)} has ${versionCount}. Choose one first`;
     return versionsOpen(message, storedConflict(hit));
   }
 
@@ -877,7 +861,8 @@ export class Store {
   private async runEffect(
     effect: NonNullable<Plan['effect']>, opId: string, onEffect?: DispatchOptions['onEffect'],
   ): Promise<boolean> {
-    const follow = await this.effectResult(effect, opId);
+    // A throw reaches startEffect, which notes it (a Stop cut is quiet there) and keeps the parent write.
+    const follow = await effect(this.services, { opId });
     if (!follow) return false;
     const command = this.commands.get(follow.command);
     if (!command) return false;
@@ -887,22 +872,13 @@ export class Store {
     this.showEffectResult(follow, kept, result);
     if (!kept || result.ok) return false;
     if (NOT_YET.has(result.error.kind)) {
-      this.waitReply(opId, command, follow.input, result.error.kind, 1, result.error.message);
+      this.waitReply(opId, command, follow.input, result.error.kind, 1, failureText(result.error));
       return true;
     }
     if (result.error.kind !== 'rejected') return false;
     await this.holdReply(opId, command, follow.input, result.error);
     this.sayHeld(opId, follow.input, result.error); // Said once held, so the notice counts it.
     return true;
-  }
-
-  private async effectResult(effect: NonNullable<Plan['effect']>, opId: string) {
-    try {
-      return await effect(this.services, { opId });
-    } catch (error) {
-      console.warn('effect threw', error);
-      return null;
-    }
   }
 
   private async writeEffect(command: Command<any>, input: unknown, kept: boolean) {
@@ -914,7 +890,7 @@ export class Store {
       return await this.tryReply(command, input, { keep: kept });
     } catch (error) {
       return fail({
-        kind: 'failed', message: 'That didn’t finish. Reload to see what was saved.', cause: errorChainText(error),
+        kind: 'failed', message: 'That didn’t finish. Reload to see what was saved.', cause: errorText(error),
       });
     }
   }
@@ -929,7 +905,7 @@ export class Store {
       return;
     }
     if (result.error.kind !== 'failed') return;
-    const text = kept ? 'Draft not saved ·' : result.error.message;
+    const text = kept ? 'Draft not saved ·' : failureText(result.error);
     this.toast(text, 'warn', kept ? this.keptRetryNotice() : this.reassessmentRetryNotice(follow));
   }
 
@@ -1110,7 +1086,7 @@ export class Store {
    */
   private async holdReply(requestOpId: string, cmd: Command<any>, input: unknown, error: Failure) {
     await this.keepReply(cmd, input);
-    const refusal = { last: error.kind, why: error.message };
+    const refusal = { last: error.kind, why: failureText(error) };
     if (!this.waitingReplies.has(requestOpId)) this.waitingReplies.set(requestOpId, { cmd, input, ...refusal, tries: 0, due: Infinity, gap: 0 });
     else Object.assign(this.waitingReplies.get(requestOpId)!, refusal);
     this.stopReply(requestOpId);
@@ -1241,21 +1217,22 @@ export class Store {
     return kind === 'op' || (CLASH_KINDS as readonly string[]).includes(kind) ? {} : { seen: this.versionsRead.get(`${kind}/${id}`) ?? [] };
   }
 
-  private applyReceipt(plan: Plan, revs: Record<string, number>, op: Operation, audit: AuditEntry[]): Operation {
-    const settled = settledTarget(plan, revs, op, this.services.clock.now());
+  private applyReceipt(plan: Plan, revs: Record<string, number>, settled: Operation, audit: AuditEntry[]): void {
     this.releaseDiscardedDraft(settled);
     const next = applyTarget(this.state, plan, revs, settled, audit, {
       conflictOf,
       shownQuestion: (question) => this.shownQuestion(question),
     });
     const itemDeals = itemDealsTouched(this.state, plan);
-    this.set(next);
+    // Deal purges can remove questions not listed in the plan.
+    const questions = plan.purgeDeal ? undefined
+      : plan.upserts.filter((write) => write.kind === 'question').map(({ record }) => record.id);
+    this.set(next, questions);
     for (const dealId of itemDeals) {
       if (!dealId) continue;
       this.track(this.refreshProgress(dealId));
       this.refreshOpenChecklist(dealId);
     }
-    return settled;
   }
 
   private noteFieldReceipt(key: string, command: string, input: unknown) {
@@ -1274,12 +1251,12 @@ export class Store {
     console.error(`command ${name} threw`, e);
     const op = opId ? this.state.ops[opId] : undefined;
     if (!op) return this.refuse({
-      kind: 'failed', message: 'That didn’t work. Nothing was changed.', cause: errorChainText(e),
+      kind: 'failed', message: 'That didn’t work. Nothing was changed.', cause: errorText(e),
     }, opts);
     if (op.state === 'pending') await this.recordCrashedWrite(op, e, opts.keep);
     const ids = [...new Set([...targets, ...op.targets])];
     const error = {
-      kind: 'failed' as const, message: 'That didn’t finish. Reload to see what was saved.', cause: errorChainText(e),
+      kind: 'failed' as const, message: 'That didn’t finish. Reload to see what was saved.', cause: errorText(e),
     };
     if (!opts.quiet && !opts.quietRefusal?.(error)) {
       this.toast('That didn’t finish ·', 'warn', this.noticeIntents.create('Reload', 'local', async () => {
@@ -1300,7 +1277,7 @@ export class Store {
   private async recordCrashedWrite(operation: Operation, error: unknown, kept?: boolean) {
     const failed: Operation = {
       ...operation, state: 'failed', settledAt: this.services.clock.now(),
-      error: errorChainText(error),
+      error: errorText(error),
     };
     let current = failed;
     if (kept) await this.replaceUnwrittenReply(failed);
@@ -1482,7 +1459,7 @@ export class Store {
   private async finishUnchanged<I, In>(
     command: Command<I, In>, input: I, plan: Plan, opId: string, opts: ExecuteOptions,
     at: string, previousRev: number | null, targets: string[],
-  ): Promise<Result<{ opId: string; unchanged: true }>> {
+  ): Promise<Result<CommandReceipt>> {
     const expects = plan.expects ?? heldExpects(this.state, targets);
     if (expects.length || plan.expectsMembers) {
       const checked = await settleResult(() => this.services.repo.transaction({
@@ -1506,7 +1483,7 @@ export class Store {
     if (FIELD_SAVES.has(command.name)) await this.settleField(command.name, input);
     if (plan.effect) this.startEffect(plan.effect, opId, opts.onEffect);
     if (plan.message && !opts.quiet) this.toast(plan.message, 'done');
-    return ok({ opId, unchanged: true });
+    return ok({ opId, unchanged: true, ...(plan.message ? { message: plan.message } : {}) });
   }
 
   private readonly journalPending = pendingJournalWriter(this, {
@@ -1603,14 +1580,16 @@ export class Store {
     const [record, verb] = n === 1 ? ['', 'is'] : ['s', 'are'];
     this.toast(`${n} stored record${record} could not be read and ${verb} not shown`, 'warn', undefined, true);
   }
-  private parse(kind: RecordKind, env: { rev: number; envelope: { data: unknown } }): any | null {
+  private parse(kind: RecordKind, env: { id: string; rev: number; envelope: { data: unknown } }): any | null {
     const schema = schemaOfKind(kind);
     if (!schema) return null;
     const data = env?.envelope?.data;
-    if (!data || typeof data !== 'object') { console.warn('quarantined', kind, 'no data'); this.unreadable++; return null; }
-    const r = schema.safeParse({ ...(env.envelope.data as object), ...('rev' in (env.envelope.data as any) ? { rev: env.rev } : {}) });
-    if (!r.success) { console.warn('quarantined', kind, r.error.issues[0]); this.unreadable++; return null; }
-    return r.data;
+    const stored = data && typeof data === 'object' ? data : null;
+    const parsed = stored && schema.safeParse({ ...stored, ...('rev' in stored ? { rev: env.rev } : {}) });
+    if (parsed && parsed.success) return parsed.data;
+    noteQuarantined(kind, env.id, env.rev, parsed ? parsed.error : 'no data');
+    this.unreadable++;
+    return null;
   }
 
   /**
@@ -1655,9 +1634,10 @@ export class Store {
   retryBoot(): Promise<void> { return this.startup.retryBoot(); }
 
   private finishBootJournal(recovered: State['ops'], held: string[]) {
-    for (const { text, glyph } of this.keptNotices()) this.toast(text, glyph, undefined, 'kept');
+    for (const { text, glyph } of readKeptNotices(this.services.local)) this.toast(text, glyph, undefined, 'kept');
     for (const id of held) this.recheck(id);
     this.resumeReplies(Object.values(recovered));
+    this.conversationThreads.resumeFollowUps();
     this.reportUnreadable();
     this.track(this.pruneJournal());
     this.touchCached();
@@ -1701,7 +1681,7 @@ export class Store {
     const firstFailure = !saved.ok && !this.heartbeatFailed;
     this.heartbeatFailed = !saved.ok;
     if (firstFailure) {
-      this.toast(`The host heartbeat could not be saved. ${saved.error.message}`, 'warn', undefined, 'stays');
+      this.toast(`The host heartbeat could not be saved. ${failureText(saved.error)}`, 'warn', undefined, 'stays');
     }
   }
   /** Closing stops this Store counting as alive, so the next can resume its work. */
@@ -1765,29 +1745,18 @@ export class Store {
   }
   private refreshResponses(dealId: string) {
     const work = this.services.ai.responses?.(dealId);
-    if (work) this.track(work);
+    if (work) this.track(work.then((result) => publishResponseCheckNotice(result,
+      (text) => this.toast(text, 'warn', undefined, false, undefined, undefined, [dealId]))));
   }
-
   private async loadDealRecords(dealId: string, recordsOnly = false): Promise<void> {
     this.set({ ...this.state, dealLoad: { ...this.state.dealLoad, [dealId]: 'loading' } });
     const [qs, fs, ts, is, links] = await listDealRecords(this.services.repo, dealId);
     if (!qs.ok || !fs.ok || !ts.ok || !is.ok || !links.ok) {
-      const e = (!qs.ok && qs.error) || (!fs.ok && fs.error) || (!ts.ok && ts.error) || (!is.ok && is.error)
-        || (!links.ok && links.error) as Failure;
       this.set({ ...this.state, dealLoad: { ...this.state.dealLoad, [dealId]: 'failed' } });
-      if (e.kind === 'unreachable') this.netDown();
+      if (firstDealReadFailure([qs, fs, ts, is, links])?.kind === 'unreachable') this.netDown();
       return;
     }
-    const into = {
-      ...this.state,
-      questions: { ...this.state.questions },
-      findings: { ...this.state.findings },
-      tombstones: { ...this.state.tombstones },
-      items: { ...this.state.items },
-      familyLinks: { ...this.state.familyLinks },
-      familyLinkConflicts: { ...this.state.familyLinkConflicts },
-      conflicts: { ...this.state.conflicts },
-    };
+    const into = dealRecordSnapshot(this.state, is.value.length > 0);
     try {
       takeQuestionSnapshot(this, qs.value, (row) => this.take('question', row, into));
       for (const row of fs.value) this.take('finding', row, into);
@@ -1808,7 +1777,7 @@ export class Store {
   /**
    * The pending drafts on a deal that may still be running somewhere, so must not be marked failed: this
    * Store's, another Store's of this PC while that Store is alive, and another PC's (not in this PC's journal) until
-   * this PC has seen it for DRAFT_GIVE_UP_MS. Only drafts this PC started in a Store now gone, or long-abandoned ones,
+   * this PC has seen it for timings.draftGiveUp. Only drafts this PC started in a Store now gone, or abandoned ones,
    * are given up.
    */
   private async recoverDrafts(dealId: string) {
@@ -1844,29 +1813,46 @@ export class Store {
     const pending = Object.values(this.state.questions).flatMap((q) =>
       q.dealId === dealId && q.draft?.status === 'pending' && q.draft.opId ? [q.draft.opId] : []);
     const otherPc = pending.filter((id) => !this.liveRequests.has(id) && !this.state.ops[id]);
-    const now = Date.parse(this.services.clock.now());
-    // a deal not loaded here holds no questions to judge: its stored times are left as they are
-    const loaded = this.state.dealLoad[dealId] === 'loaded';
-    const seen = loaded
-      ? seenSince(this.services.local, dealId, otherPc, now)
-      : new Map(otherPc.map((id) => [id, now]));
-    const seenFor = (id: string) => Math.max(0, now - seen.get(id)!);     // a clock put back counts as no time
-    const waits = otherPc.map((id) => DRAFT_GIVE_UP_MS - seenFor(id)).filter((ms) => ms > 0);
+    const waits = this.otherPcDraftWaits(dealId, otherPc);
     const ids = pending.filter((id) => {
       if (this.liveRequests.has(id)) return true;
       const op = this.state.ops[id];
-      if (op) { const alive = op.window !== this.windowId && this.isLive(op); otherWindow ||= alive; return alive; }
-      return seenFor(id) < DRAFT_GIVE_UP_MS;
+      if (!op) return waits.has(id);
+      const alive = op.window !== this.windowId && this.isLive(op);
+      otherWindow ||= alive;
+      return alive;
     });
-    return { ids, otherWindow, ...(waits.length ? { otherPcDue: Math.min(...waits) } : {}) };
+    return { ids, otherWindow, ...(waits.size ? { otherPcDue: Math.min(...waits.values()) } : {}) };
   }
-  private gapsSeq = new Map<string, number>();
+
+  /** #24: An unavailable first sighting is not an expired draft. Use the existing recovery timer to reread it. */
+  private otherPcDraftWaits(dealId: string, ids: string[]): Map<string, number> {
+    // a deal not loaded here holds no questions to judge: its stored times are left as they are
+    if (this.state.dealLoad[dealId] !== 'loaded') {
+      return new Map(ids.map((id) => [id, control.timings.draftGiveUp]));
+    }
+    const now = Date.parse(this.services.clock.now());
+    try {
+      return draftWaits(this.services.local, dealId, ids, now);
+    } catch (error) {
+      noted(error, 'reading the times drafts were seen');
+      return new Map(ids.map((id) => [id, STALE_MS]));
+    }
+  }
+  private gapsReads = new Map<string, Promise<void>>();
   /** The deal's document gaps, and with them when it was last checked and how far it has been read. Read-only; a newer
    * request supersedes an older one. No summary is asked for: Overview has none. */
-  async refreshGaps(dealId: string) {
-    const n = (this.gapsSeq.get(dealId) ?? 0) + 1; this.gapsSeq.set(dealId, n);
+  refreshGaps(dealId: string): Promise<void> {
+    const current: Promise<void> = Promise.resolve().then(() => this.readGaps(dealId, current)).finally(() => {
+      if (this.gapsReads.get(dealId) === current) this.gapsReads.delete(dealId);
+    });
+    this.gapsReads.set(dealId, current);
+    return current;
+  }
+  private async readGaps(dealId: string, current: Promise<void>): Promise<void> {
     const g = await settleResult(() => OpenGaps.run(this, { dealId }));
-    if (this.gapsSeq.get(dealId) !== n) return;
+    const latest = this.gapsReads.get(dealId);
+    if (latest !== current) return latest;
     if (!g.ok && g.error.kind === 'unreachable') this.netDown();
     if (g.ok) this.set({ ...this.state, gaps: { ...this.state.gaps, [dealId]: g.value } });
     this.track(this.refreshChecked(dealId));
@@ -1890,7 +1876,7 @@ export class Store {
     if (latest !== current) return latest;
     const failures = { ...this.state.checklistFailures };
     if (c.ok) delete failures[dealId];
-    else failures[dealId] = c.error.message;
+    else failures[dealId] = failureText(c.error);
     const checklists = { ...this.state.checklists, [dealId]: c.ok ? c.value : ('failed' as const) };
     this.set({ ...this.state, checklists, checklistFailures: failures });
   }
@@ -1984,7 +1970,7 @@ export class Store {
     this.recordCheckResult(dealId, r, source);
     if (!r.ok) {
       if (r.error.kind === 'unreachable') this.netDown();
-      else this.toast(r.error.kind === 'rejected' ? r.error.message : CHECK_UNFINISHED, 'warn');
+      else this.toast(r.error.kind === 'rejected' ? failureText(r.error) : CHECK_UNFINISHED, 'warn');
       return;
     }
     showCheckSummary(this, r.value);
@@ -2038,6 +2024,13 @@ export class Store {
     return this.conversationThreads.restored();
   }
 
+  saveConversationReply(
+    key: string, message: Message, person: string | undefined,
+    followUp?: import('../ports/conversations').ConversationFollowUpInput,
+  ) {
+    return this.conversationThreads.saveReply(key, message, person, followUp);
+  }
+
   saveConversationIntake(key: string, messages: Message[]): Promise<Result<void>> {
     return this.track(this.conversationThreads.keep(key, messages, true));
   }
@@ -2051,22 +2044,14 @@ export class Store {
   }
 
   savePrefs(change: PrefsChange): Result<void> {
-    const saved = editLocal(this.services.local, 'prefs', (value) => updatedPrefs(value, change));
-    if (!saved.ok) return saved;
-    const prefs = saved.value;
-    this.set({ ...this.state, prefs, model: prefs.model ?? this.state.model });
-    return ok(undefined);
+    return writePreferences(this.services.local, change, (prefs) =>
+      this.set({ ...this.state, prefs, model: prefs.model ?? this.state.model }));
   }
 
-  /** Another Store changed preferences. Its conversations arrive through `conversations.watch`. */
   private localChanged(key: string) {
-    if (key === 'prefs') {
-      const prefs = this.readPrefs();
-      const model = prefs.model && this.state.models.some((m) => m.id === prefs.model) ? prefs.model : this.state.model;
-      this.set({ ...this.state, prefs, model });
-    }
+    if (key === 'prefs') reloadPreferences(() => this.readPrefs(), () => this.state, (state) => this.set(state));
   }
-  private cachedSeq = 0;
+  private cachedRead?: Promise<void>;
   private cachedTimer: (() => void) | null = null;
   /** Ask again which documents are loaded, shortly; calls made close together become one request. */
   touchCached() {
@@ -2077,23 +2062,35 @@ export class Store {
     });
   }
   /** Read-only view of the backend's store; a newer request supersedes an older one, and a failure keeps what was known. */
-  async refreshCached() {
-    const n = ++this.cachedSeq;
-    const r = await settleResult(() => this.services.docs.cached());
-    if (n !== this.cachedSeq || !r.ok) return;
-    const next: Record<string, true> = {}; for (const id of r.value) next[id] = true;
-    const cur = this.state.cached; const same = Object.keys(cur).length === r.value.length && r.value.every((id) => cur[id]);
-    if (!same) this.set({ ...this.state, cached: next });
+  refreshCached(): Promise<void> {
+    const current: Promise<void> = settleResult(() => this.services.docs.cached()).then((result) => {
+      if (this.cachedRead !== current) return this.cachedRead;
+      if (!result.ok) return;
+      const cached = this.state.cached;
+      const same = Object.keys(cached).length === result.value.length && result.value.every((id) => cached[id]);
+      if (same) return;
+      const next: Record<string, true> = {};
+      for (const id of result.value) next[id] = true;
+      this.set({ ...this.state, cached: next });
+    });
+    this.cachedRead = current;
+    return current;
   }
-  private syncSeq = 0;
+  private syncRead?: Promise<void>;
   /** Ask the backend what the other PCs are doing. A backend that shares nothing has no answer, and nothing is shown. */
-  async refreshSync() {
-    const n = ++this.syncSeq;
+  refreshSync(): Promise<void> {
+    const current: Promise<void> = Promise.resolve().then(() => this.readSync(current));
+    this.syncRead = current;
+    return current;
+  }
+  private async readSync(current: Promise<void>): Promise<void> {
     const r = this.services.repo.sync && await settleResult(() => this.services.repo.sync!());
     // Explicit sync callers also see the record changes announced by that sync.
     if (this.peerReloads.pending) await this.peerReloads.pending;
-    if (!r || n !== this.syncSeq || !r.ok) return;
-    const note = r.value.self.note; const had = this.state.sync?.self.note;
+    if (this.syncRead !== current) return this.syncRead;
+    if (!r || !r.ok) return;
+    const note = r.value.self.note;
+    const had = this.state.sync?.self.note;
     this.set({ ...this.state, sync: r.value });
     // said once, and it stays until the person dismisses it: nothing more can be saved here
     if (note && note !== had) this.toast(note, 'warn', undefined, true);
@@ -2214,7 +2211,6 @@ export class Store {
     this.reloadingSession = this.track(work);
     return work;
   }
-
   /**
    * A reload ended. A newer key seen meanwhile means loading again; the app stays read-only until the latest key's
    * session has loaded.
@@ -2226,6 +2222,7 @@ export class Store {
       return;
     }
     if (this.loadedRevision === revision) this.setSessionStale(false);
+    this.conversationThreads.resumeAfterRestore();
   }
   /** a new sign-in's session has not loaded yet (or has): read-only meanwhile; reflected in status */
   private setSessionStale(stale: boolean) {

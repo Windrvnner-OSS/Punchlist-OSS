@@ -1,20 +1,22 @@
 /** Claude Messages on Bedrock Runtime and Vertex publisher models. */
-import { expected, withoutSecrets } from '../domain/errors';
+import { expected, isKind, withoutSecrets } from '../domain/errors';
+import { redactedCause } from './requestDiagnostics';
 import aws4 from 'aws4';
 import type Anthropic from '@anthropic-ai/sdk';
 import { SERVICE, control } from '../control';
 import { causeOf } from './aiFailure';
+import { BEDROCK_ERROR_HEADER, type BedrockErrorFields, bedrockErrorType } from './bedrockError';
 import { claudeService } from './claude';
 import { documentText } from './documentData';
 import type { Converter } from './convert';
 import { type InlineDocument, inlineDocuments } from './inlineDocuments';
 import { classify, ModelError } from './modelError';
 import {
-  busy, credentialRefused, dropBody, permissionDenied, readJsonBody, REQUEST_RETRY_FIRST_MS,
-  retryDelayMs, retrying, shouldRetry,
+  busy, credentialRefused, dropBody, permissionDenied, readDiagnosticText, readJsonBody,
+  retryDelayMs, retryFirstMs, retrying, shouldRetry,
   retryDroppedRequest, unreachableError,
 } from './requestRetry';
-import { modelGate } from './modelGate';
+import { reportBusyResponse } from './modelGate';
 import { cutIfStopped } from './stopped';
 import { callSignal, credentialFrom, type Credential, type SignInToken } from './signInToken';
 
@@ -111,14 +113,13 @@ async function readReply(
   let trouble: unknown;
   try {
     reply = await go(url, { method: 'POST', headers, body, redirect: 'error', signal });
-    if (busy(reply.status)) raw = await busyText(reply);
-    else ({ text: raw, error: trouble } = await readCloudText(reply, provider));
+    raw = await readCloudText(reply, provider, signal);
   } catch (error) {
     const mayReplay = !reply || (reply.ok && !count);
     if (signal.aborted || !mayReplay || !retryDroppedRequest(error, 'POST', !count)) {
       const ended = unreachableError(
         `${SERVICE} ${reply ? 'stopped answering' : 'could not be reached'}.`,
-        new Error(withoutSecrets(causeOf(error), secrets)),
+        redactedCause(error, secrets),
       );
       throw cutIfStopped(ended, signal);
     }
@@ -128,18 +129,25 @@ async function readReply(
   return { reply, raw, trouble };
 }
 
-/** A response's text, and the error that stopped the optional text of a refusal from being read. */
-async function readCloudText(
-  reply: Response, provider: Route['provider'],
-): Promise<{ text: string; error?: unknown }> {
-  if (!credentialRefused(reply.status) && !permissionDenied(reply.status)) return { text: await reply.text() };
+function hasRetryDiagnostic(reply: Response): boolean {
+  return busy(reply.status) || (!reply.ok && shouldRetry(reply.status, reply.headers) &&
+    !credentialRefused(reply.status) && !permissionDenied(reply.status));
+}
+
+/** A known refusal or retryable status survives an unreadable diagnostic (#1886). */
+function readCloudText(reply: Response, provider: Route['provider'], signal: AbortSignal): Promise<string> {
+  const { status } = reply;
+  const authStatus = credentialRefused(status) || permissionDenied(status);
   // A Bedrock error type header takes precedence over the optional body (#1886, #1900).
-  if (provider === 'bedrock' && reply.headers.has('x-amzn-errortype')) {
+  if (authStatus && provider === 'bedrock' && reply.headers.has(BEDROCK_ERROR_HEADER)) {
     dropBody(reply);
-    return { text: '' };
+    return Promise.resolve('');
   }
-  // Keep the received status when the optional details cannot be read (#1886), and say why they could not.
-  return reply.text().then((text) => ({ text }), (error: unknown) => ({ text: '', error }));
+  const headerRefuses = status === 400 && provider === 'bedrock' && bedrockAuthFailure(reply, undefined);
+  if (authStatus || headerRefuses || hasRetryDiagnostic(reply)) {
+    return readDiagnosticText(reply, signal, (error) => `(its text could not be read: ${causeOf(error)})`);
+  }
+  return reply.text();
 }
 
 async function request<T>(o: CloudClaudeOptions, model: string, payload: object, count = false): Promise<T> {
@@ -150,34 +158,37 @@ async function request<T>(o: CloudClaudeOptions, model: string, payload: object,
     const headers = authHeaders(o.route, url, body, credential);
     const secrets = secretsOf(credential);
     const { reply, raw, trouble } = await readReply(go, url, headers, body, count, o.route.provider, secrets);
-    const dropped = trouble === undefined ? undefined : withoutSecrets(causeOf(trouble), secrets);
-    if (!reply) return { kind: 'drop', error: unreachableError(`${SERVICE} could not be reached.`, dropped) };
+    if (!reply) {
+      const error = unreachableError(`${SERVICE} could not be reached.`, trouble);
+      return { kind: 'drop', error, secrets };
+    }
     if (reply.ok) return { kind: 'done', value: readJsonBody<T>(raw, secrets) };
+    const said = withoutSecrets(raw || (reply.headers.get(BEDROCK_ERROR_HEADER) ?? ''), secrets);
+    const text = `${SERVICE} said ${reply.status}: ${said}`;
     if (refused(o.route.provider, reply, raw)) {
       o.key.refused(credential.token);
-      return { kind: 'renew', reset: true };
+      const error = new ModelError(text, said, { status: reply.status });
+      return { kind: 'renew', error, reset: true, secrets };
     }
-    const unread = dropped === undefined ? '' : `(its text could not be read: ${dropped})`;
-    const said = withoutSecrets(raw || (reply.headers.get('x-amzn-errortype') ?? '') || unread, secrets);
-    const text = `${SERVICE} said ${reply.status}: ${said}`;
     const envelope = errorEnvelope(raw);
     const providerCode = o.route.provider === 'bedrock'
-      ? bedrockErrorCode(reply.headers.get('x-amzn-errortype') ?? envelope?.__type ?? envelope?.code)
+      ? bedrockErrorCode(bedrockErrorType(reply.headers, envelope))
       : envelope?.error?.status;
     const error = classify({
       provider: o.route.provider, status: reply.status, headers: reply.headers,
       providerCode: typeof providerCode === 'string' ? providerCode : undefined, text, cause: said,
     });
-    if (error?.code !== 'unreachable') throw error ?? new ModelError(text, said, { status: reply.status });
+    if (!error || !isKind(error, 'unreachable')) throw error ?? new ModelError(text, said, { status: reply.status });
     const after = retryDelayMs(reply.headers);
-    if (reply.status !== 409 && busy(reply.status) && shouldRetry(reply.status, reply.headers)) {
-      modelGate.throttled(after);
-    }
+    if (shouldRetry(reply.status, reply.headers)) reportBusyResponse(reply.status, () => after);
     const exhausted = unreachableError(`${SERVICE} could not be reached.`, new Error(`HTTP ${reply.status}: ${said}`), {
       status: reply.status, providerCode: error.providerCode, retryAfterMs: after,
     });
-    return { kind: 'busy', error: exhausted, after };
-  }, { tries: control.limits.aiRetries, firstMs: o.retryMs ?? REQUEST_RETRY_FIRST_MS });
+    return { kind: 'busy', error: exhausted, after, secrets };
+  }, {
+    provider: o.route.provider, model,
+    tries: control.limits.aiRetries, firstMs: retryFirstMs(o.retryMs),
+  });
 }
 
 /** The secrets of a credential: its token and, for a signed-in role, each of the role's own values. */
@@ -192,27 +203,12 @@ function secretsOf(credential: Credential): string[] {
   return [credential.token, ...parts.filter((part): part is string => typeof part === 'string')].filter(Boolean);
 }
 
-/** A busy reply's text for the error, without waiting longer than a model call may take for a body that stalls. */
-async function busyText(reply: Response): Promise<string> {
-  const limit = AbortSignal.timeout(control.timings.modelCall);   // its timer never keeps the process open
-  const stalled = new Promise<string>((resolve) => limit.addEventListener('abort', () => resolve(''), { once: true }));
-  try {
-    return await Promise.race([reply.text(), stalled]);
-  } catch (error) {
-    return `(its text could not be read: ${causeOf(error)})`;
-  } finally {
-    dropBody(reply);
-  }
-}
-
 /** Bedrock error types can carry a namespace before the code or a suffix after it. */
 function bedrockErrorCode(type: unknown): string | undefined {
   return typeof type === 'string' ? type.split(':', 1)[0].split('#').pop() : undefined;
 }
 
-type CloudError = {
-  code?: unknown;
-  __type?: unknown;
+type CloudError = BedrockErrorFields & {
   error?: { status?: unknown; details?: { reason?: unknown }[] };
 };
 
@@ -234,9 +230,7 @@ function errorEnvelope(body: string): CloudError | undefined {
 }
 
 function bedrockAuthFailure(reply: Response, envelope: CloudError | undefined): boolean {
-  const bodyType = envelope?.__type ?? (reply.status === 400 ? envelope?.code : undefined);
-  const reported = reply.headers.get('x-amzn-errortype') ?? bodyType;
-  const code = bedrockErrorCode(reported);
+  const code = bedrockErrorCode(bedrockErrorType(reply.headers, envelope, reply.status === 400));
   // An explicit permission denial is not a rejected credential, even on 401 (#1900).
   if (code === 'NotAuthorized' || code === 'AccessDeniedException') return false;
   return credentialRefused(reply.status) || (code !== undefined && BEDROCK_AUTH_ERRORS.has(code));

@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { expectOk } from '../expectOk';
 import { expect, it } from 'vitest';
 import { Store } from '../../src/app/store';
 import { DeleteDeal } from '../../src/app/commands/deals';
@@ -6,7 +7,7 @@ import { DeleteQuestion, EditQuestionField, SetResponse } from '../../src/app/co
 import { LogRepository } from '../../src/backend/logRepository';
 import type { Question } from '../../src/domain/model';
 import type { Transaction } from '../../src/ports';
-import { okd, syncAll, twoPcs, type PC } from './pcs';
+import { okd, syncHeld, twoPcs, type PC } from './pcs';
 
 function holdDeletes(pc: PC, questionId: string) {
   const transaction = pc.repo.transaction.bind(pc.repo);
@@ -51,7 +52,7 @@ async function withHeldDelete(check: (world: Recovery) => Promise<void>, windows
     }
     await expect.poll(() => held.length).toBe(windows);
     okd(await A.store.dispatch(DeleteDeal, { dealId, typedName: A.store.get().deals[dealId].name }));
-    await syncAll(A, B);
+    await syncHeld(A, B);
     const copy = () => Object.values(B.store.get().deals).find((deal) => deal.name.endsWith('(recovered)'));
     await expect.poll(copy).toBeDefined();
     const copyId = copy()!.id;
@@ -128,7 +129,7 @@ it('does not replace a newer deletion snapshot in the copy', async () => {
 
 it('still forwards a deletion when the copy has no intervening edit', async () => {
   await withHeldDelete(async ({ B, copied, release }) => {
-    expect((await release()).ok).toBe(true);
+    expectOk(await release());
     expect(okd(await B.repo.get('question', copied.id)).value).toBeNull();
     expect(okd(await B.repo.get('tombstone', copied.id)).value.envelope.data.snapshot.text).toBe(copied.text);
   });
@@ -136,8 +137,8 @@ it('still forwards a deletion when the copy has no intervening edit', async () =
 
 it('recognizes a real earlier forwarded deletion from its companion tombstone', async () => {
   await withHeldDelete(async ({ B, copied, release }) => {
-    expect((await release(0)).ok).toBe(true);
-    expect((await release(1)).ok).toBe(true);
+    expectOk(await release(0));
+    expectOk(await release(1));
     expect(okd(await B.repo.get('question', copied.id)).value).toBeNull();
     expect(okd(await B.repo.get('tombstone', copied.id)).value.envelope.data.snapshot.text).toBe(copied.text);
   }, 2);

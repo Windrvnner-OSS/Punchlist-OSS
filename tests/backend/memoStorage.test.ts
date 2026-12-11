@@ -1,5 +1,6 @@
+import { processDeadlines } from '../setup/processDeadlines';
 // @vitest-environment node
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -10,7 +11,11 @@ import { clock, deal, describing, FA, quoted, setup, tag, val, type Call } from 
 import { nodeFolder } from '../../src/backend/nodeFolder';
 import { control } from '../../src/control';
 import { fencedPattern } from './fence';
+import { plainCited } from '../../src/domain/citedValue';
 import { recordMatches } from './reviewKit';
+import { processTimeout } from '../deadlines';
+
+vi.setConfig(processDeadlines('testTimeout'));
 
 const words = 'The agreement records the outstanding approval.';
 const highRisks = 104;
@@ -55,7 +60,7 @@ function modelReply(echo = false, grouped = false, move = () => false) {
     if (isWriteUp(call)) {
       const fence = fencedPattern('- [\\s\\S]*?').exec(call.prompt)?.[1];
       return {
-        paragraphs: [echo ? `[Document ${fence}] ${words} [1]` : `${words} [1]`],
+        paragraphs: [echo ? `[Document ${fence}] ${words} [^1]` : `${words} [^1]`],
         sources: [quoted({ doc: tag(call, FA), page: 1 })],
       };
     }
@@ -67,6 +72,7 @@ async function seed(repo: ReturnType<typeof memRepo>, count = allFindings) {
   await deal(repo);
   const records = Array.from({ length: count }, (_, index) => ({
     ...findings[index % findings.length], dealId: 'd1', sources,
+    body: findings[index % findings.length].body.map(plainCited),
     title: `${findingTitle(index)} (${findings[index % findings.length].title})`,
     id: `f_01HZZZZZZZZZZZZZZZZZZZ${String(index).padStart(4, '0')}`,
   }));
@@ -90,7 +96,7 @@ it('shares 104 fitted write-ups and invalidates only the changed stage inputs at
   const original = val(await first.ai.memo('d1'));
   expect(Object.keys(original.ratings)).toHaveLength(allFindings);
   expect(first.calls.filter(isWriteUp)).toHaveLength(highRisks);
-  expect(original.risks?.filter((risk) => risk.body?.[0] === `${words} [1]`)).toHaveLength(highRisks);
+  expect(original.risks?.filter((risk) => risk.body?.[0] === `${words} [^1]`)).toHaveLength(highRisks);
 
   const repo = memRepo(clock, { shared: first.repo.shared });
   const peer = setup(modelReply(), { d1: [FA] }, {
@@ -104,7 +110,10 @@ it('shares 104 fitted write-ups and invalidates only the changed stage inputs at
   expect(val(await peer.ai.memo('d1'))).toEqual(original);
   expect(peer.calls).toHaveLength(0);
 
-  const data = { ...changed, title: 'The revised consent has no signature', body: ['A signature is missing. [1]'] };
+  const data = {
+    ...changed, title: 'The revised consent has no signature',
+    body: [['A signature is missing.', { cite: 1, before: ' ' }]],
+  };
   val(await repo.transaction({ writes: [{ kind: 'finding', id: changed.id, expectedRev: 1, data }] }));
   val(await peer.ai.memo('d1'));
   expect(peer.calls.filter(isGroup)).toHaveLength(first.calls.filter(isGroup).length);
@@ -127,7 +136,7 @@ it('shares 104 fitted write-ups and invalidates only the changed stage inputs at
     describing.riskWords = originalWords;
     Object.assign(control.memo, { high: originalHigh });
   }
-});
+}, processTimeout);
 
 it('bounds the shared log and reuses precisely the 98 unchanged write-ups after moving one finding', async ({
   onTestFinished,
@@ -174,7 +183,7 @@ it('bounds the shared log and reuses precisely the 98 unchanged write-ups after 
   expect(unchanged(updated)).toHaveLength(98);
   expect(unchanged(updated)).toEqual(unchanged(original));
   expect(updated.risks?.find(({ title }) => title === riskTitle(1))?.findings).toContain(moved.id);
-});
+}, processTimeout);
 
 it('keeps the finding words when every write-up at scale keeps echoing its own fence code', async () => {
   const fixture = setup(modelReply(true), { d1: [FA] });
@@ -189,7 +198,7 @@ it('logs the exact original model reply after the document read rebuilds the wri
   const failures = new MemoryFailures();
   const model = modelReply();
   const original = (call: Call) => JSON.stringify({
-    paragraphs: ['Uncited replacement prose. [2]'],
+    paragraphs: [[{ sentence: 'Uncited replacement prose.', cites: [2] }]],
     sources: [quoted({ doc: tag(call, FA), page: 1 })],
     extra: 'Not part of the fitted write-up',
   }, null, 2);
@@ -197,7 +206,7 @@ it('logs the exact original model reply after the document read rebuilds the wri
   await deal(fixture.repo);
   const id = 'f_01HZZZZZZZZZZZZZZZZZZZ0001';
   const data = { id, dealId: 'd1', status: 'open', title: 'Pending consent', workstream: 'Legal',
-    body: ['The approval is pending. [1]'], sources };
+    body: [['The approval is pending.', { cite: 1, before: ' ' }]], sources };
   val(await fixture.repo.transaction({
     writes: [{ kind: 'finding', id, expectedRev: null, data }],
     index: { dealId: 'd1', add: [{ kind: 'finding', id }] },
@@ -213,14 +222,14 @@ it('logs the exact original model reply after the document read rebuilds the wri
 });
 
 it('keeps a write-up whose only citation is an absence marker', async () => {
-  const paragraph = 'The approval is not shown. [absent]';
+  const paragraph = 'The approval is not shown. [^absent]';
   const model = modelReply();
   const fixture = setup((call) => isWriteUp(call) ? { paragraphs: [paragraph], sources: [] } : model(call),
     { d1: [FA] });
   await deal(fixture.repo);
   const id = 'f_01HZZZZZZZZZZZZZZZZZZZ0001';
   const data = { id, dealId: 'd1', status: 'open', title: 'Pending consent', workstream: 'Legal',
-    body: ['The approval is pending. [1]'], sources };
+    body: [['The approval is pending.', { cite: 1, before: ' ' }]], sources };
   val(await fixture.repo.transaction({
     writes: [{ kind: 'finding', id, expectedRev: null, data }],
     index: { dealId: 'd1', add: [{ kind: 'finding', id }] },
@@ -247,4 +256,36 @@ it('writes a key risk up again when a document of the deal has changed', async (
   val(await run.ai.memo('d1'));
   expect(run.calls.filter(isWriteUp)).toHaveLength(firstWriteUps);
   expect(run.calls.filter(isGroup)).toHaveLength(0);
+});
+
+it('memo cache distinguishes equal rendered finding text', async () => {
+  const run = setup(modelReply(), { d1: [FA] });
+  const [data] = await seed(run.repo, 1);
+  const literal = ['The margin is 2.25%. [^1]'];
+  const pieces = [['The margin is 2.25%.', { cite: 1, before: ' ' }]];
+  async function write(body: unknown[], loc: string) {
+    const stored = val(await run.repo.get('finding', data.id))!;
+    val(await run.repo.transaction({
+      writes: [{
+        kind: 'finding', id: data.id, expectedRev: stored.rev,
+        data: { ...data, body, sources: [{ ...sources[0], loc }] },
+      }],
+    }));
+  }
+  await write(literal, 'p. 1');
+  val(await run.ai.memo('d1'));
+  expect(run.calls.some(isWriteUp)).toBe(true);
+  run.calls.length = 0;
+  val(await run.ai.memo('d1'));
+  expect(run.calls.some(isWriteUp)).toBe(false);
+
+  await write(pieces, 'p. 1');
+  run.calls.length = 0;
+  val(await run.ai.memo('d1'));
+  expect(run.calls.some(isWriteUp)).toBe(true);
+
+  await write(pieces, 'p. 2');
+  run.calls.length = 0;
+  val(await run.ai.memo('d1'));
+  expect(run.calls.some(isWriteUp)).toBe(true);
 });

@@ -1,10 +1,13 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { readdirSync } from 'node:fs';
 import path from 'node:path';
-import { hasTeamRecords, plainReason, sameFolder, unusable } from '../backend/teamFolderFiles';
-import { fail, invalid, ok, rejected, unavailable, type Result } from '../domain/result';
+import { hasTeamRecords, sameFolder, unusable } from '../backend/teamFolderFiles';
+import { errorText, fail, invalid, ok, rejected, settled, unavailable, type Result } from '../domain/result';
 import type { SharedPlace, SharedFolderStatus } from '../ports';
 import type { Install } from './install';
+import { sharedFolderProblem } from './folderKeeper';
+import { otherPrivateRoots } from './platform';
+import { requestFailed } from './requestFailed';
 import type { FolderRuntime } from './runtime';
 
 type ChangeFolder = (folder: string) => Promise<Result<void>>;
@@ -15,7 +18,7 @@ export function teamFolderProblem(folder: string, allowEmpty = false): string | 
     if (!(allowEmpty && entries.length === 0) && !hasTeamRecords(entries)) return 'it does not hold Punchlist records';
     return unusable(folder);
   } catch (error) {
-    return plainReason(error);
+    return errorText(error);
   }
 }
 
@@ -23,18 +26,23 @@ export function hostPlace(
   install: Install, status: () => Pick<SharedFolderStatus, 'path' | 'missing'>, use: ChangeFolder,
 ): SharedPlace {
   return {
-    async get() {
+    get: () => settled(async () => {
       const found = await install.findTeamFolders();
       return ok({ ...status(), found, suggested: install.places().suggested });
-    },
-    async use(folder) {
+    }),
+    use: (folder) => settled(async () => {
       if (!path.isAbsolute(folder)) return fail(invalid('Choose a folder on this PC.'));
+      // #2108: Reject before a write probe or a switch reservation.
+      const places = install.places();
+      const roots = [places.localPath, ...otherPrivateRoots(places, install.preferencesPath)];
+      const overlap = sharedFolderProblem(folder, roots);
+      if (overlap) return fail(invalid(overlap));
       const current = status().path;
       if (current === null) return use(folder);
       if (sameFolder(current, folder)) return ok(undefined);
       const problem = teamFolderProblem(folder);
       return problem ? fail(invalid(`That folder can’t be used: ${problem}.`)) : use(folder);
-    },
+    }),
   };
 }
 
@@ -43,7 +51,13 @@ interface Reply {
   folder?: string;
 }
 
-// #1739: Reserve the switch in the requesting command and close admission until its reply is sent.
+export interface FolderReply<T> {
+  result: Result<Result<T>>;
+  switchResult?: Result<void>;
+  skippedFolder?: string;
+}
+
+// #1739: Reserve the switch in the requesting command and close admission until dispatch and finalization finish.
 export function hostFolderRequests(active: () => FolderRuntime | null, change: ChangeFolder) {
   const replies = new AsyncLocalStorage<Reply>();
   let reserved: Reply | undefined;
@@ -78,20 +92,29 @@ export function hostFolderRequests(active: () => FolderRuntime | null, change: C
     return ok(undefined);
   }
 
-  async function withReply(send: () => Promise<boolean>): Promise<Result<void>> {
+  async function withReply<T>(
+    dispatch: () => Promise<Result<Result<T>>>, signal: AbortSignal,
+  ): Promise<FolderReply<T>> {
     const reply: Reply = { admitting: false };
     try {
-      const sent = await replies.run(reply, send);
-      // The reply's own work has left runtime.accept, so teardown cannot wait on itself.
-      return sent && reply.folder && active() ? await change(reply.folder) : ok(undefined);
+      const result = await replies.run(reply, dispatch);
+      if (!result.ok || !result.value.ok || !reply.folder) return { result };
+      if (signal.aborted) return { result, skippedFolder: reply.folder };
+      // The dispatch has left runtime.accept, so teardown cannot wait on itself.
+      const folder = reply.folder;
+      const switchResult = active()
+        ? await settled(() => change(folder), requestFailed)
+        : unavailable('The Punchlist folder cannot be changed right now.');
+      return { result, switchResult };
     } finally {
       if (reserved === reply) reserved = undefined;
     }
   }
-  // #1739: Only the requesting reply can report the reserved selection before the runtime changes.
+
+  // #1739: Only the requesting dispatch can see the reserved selection.
   function pendingFolder() {
     const reply = replies.getStore();
-    if (reply && reply === reserved) return reply.folder;
+    if (reply?.admitting && reply === reserved) return reply.folder;
   }
   return { accept, use, withReply, pendingFolder };
 }

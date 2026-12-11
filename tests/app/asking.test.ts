@@ -1,5 +1,7 @@
+import { processDeadlines } from '../setup/processDeadlines';
 // @vitest-environment node
-import { expect, it } from 'vitest';
+import { expectOk } from '../expectOk';
+import { expect, it, vi } from 'vitest';
 import { findingAskTarget } from '../../src/app/asking';
 import { AddDealItems } from '../../src/app/commands/checklist';
 import { CloseSettledQuestions } from '../../src/app/commands/closeSettled';
@@ -19,6 +21,9 @@ import { scaleMemoInput } from '../fixtures/memoScale';
 import { portfolioQuestions } from '../fixtures/portfolioQuestions';
 import { make } from './importKit';
 import { copyRecoveryDisk, holdRecoveryWrite, recoveryApp } from './recoveryKit';
+import { waitForStep } from '../deadlines';
+
+vi.setConfig(processDeadlines('testTimeout'));
 
 const { deal, findings: [sampleFinding] } = scaleMemoInput;
 const agreement: ChecklistRow = { id: 'direct', text: 'Executed direct agreement with lender consents',
@@ -71,15 +76,15 @@ async function closeFixture() {
   const { store: base, repo, kv } = make();
   const store = new Store({ ...base.services });
   await store.boot();
-  expect((await store.dispatch(CreateDeal, { name: 'Wind and Solar Portfolio', folders: [] })).ok).toBe(true);
+  expectOk(await store.dispatch(CreateDeal, { name: 'Wind and Solar Portfolio', folders: [] }));
   const dealId = Object.keys(store.get().deals)[0];
   const questions = questionsFor(dealId);
   questions[0] = { ...questions[0], linkedItem: { id: agreement.id } };
   questions[1] = { ...questions[1], linkedItem: { id: insurance.id } };
-  expect((await repo.transaction({
+  expectOk(await repo.transaction({
     writes: questions.map((q) => ({ kind: 'question', id: q.id, data: q, expectedRev: null })),
     index: { dealId, add: questions.map((q) => ({ kind: 'question', id: q.id })) },
-  })).ok).toBe(true);
+  }));
   await store.loadDeal(dealId, { gaps: false });
   expect(Object.keys(store.get().questions)).toHaveLength(questions.length);
   const ids = questions.slice(0, 2).map(({ id }) => id);
@@ -121,11 +126,11 @@ it('refuses stale single and bulk closes, and closes and undoes a fresh selectio
 
   rows([agreement, insurance]);
   const close = await run(ids);
-  expect(close.ok).toBe(true);
+  expectOk(close);
   expect(statuses()).toEqual(['closed', 'closed']);
   rows([asGap(agreement), asGap(insurance)]);
   await store.refreshChecklist(dealId);
-  expect((await store.undo(resultValue(close).opId)).ok).toBe(true);
+  expectOk(await store.undo(resultValue(close).opId));
   expect(statuses()).toEqual(['open', 'open']);
 });
 
@@ -169,31 +174,30 @@ it('reads the checklist after queued work finishes and refuses a selection that 
   const edit = store.dispatch(EditQuestionField, {
     dealId, questionId: ids[0], field: 'text', value: 'Provide the signed direct agreement and lender consent letters.',
   });
-  await pending.held;
+  await waitForStep(pending.held, 'the blocking checklist write to start');
   const close = store.dispatch(CloseSettledQuestions, { dealId, questionIds: ids });
   await new Promise((resolve) => setTimeout(resolve, 0));
   rows([agreement, asGap(insurance)]);
   pending.release();
-  expect((await edit).ok).toBe(true);
+  expectOk(await edit);
   expect(await close).toMatchObject(changedSelection);
   expect(statuses()).toEqual(['open', 'open']);
 });
 
 it('refuses a queued ask after its finding closes', async () => {
   const { store, repo, dealId } = await closeFixture();
-  expect((await store.dispatch(CreateFinding, { dealId, title: sampleFinding.title, workstream: 'Legal' })).ok)
-    .toBe(true);
+  expectOk(await store.dispatch(CreateFinding, { dealId, title: sampleFinding.title, workstream: 'Legal' }));
   const findingId = Object.keys(store.get().findings)[0];
   const text = 'Which version of the lock-up ratio governs the first distribution?';
   const pending = holdNextQuestionWrite(repo);
   const created = store.dispatch(CreateQuestion, { dealId, text: 'Provide the exposure summary for the new asset.' });
-  await pending.held;
+  await waitForStep(pending.held, 'the blocking write before a finding closes');
   const ask = store.dispatch(CreateQuestion, {
     dealId, text, askOrigin: { kind: 'finding', findingId, itemId: null },
   });
-  expect((await store.dispatch(SetFindingStatus, { dealId, findingId, status: 'closed' })).ok).toBe(true);
+  expectOk(await store.dispatch(SetFindingStatus, { dealId, findingId, status: 'closed' }));
   pending.release();
-  expect((await created).ok).toBe(true);
+  expectOk(await created);
   expect(await ask).toMatchObject({ ok: false, error: { message: 'This finding is closed' } });
   expect(Object.values(store.get().questions).some((question) => question.text === text)).toBe(false);
 });
@@ -203,12 +207,11 @@ const askCases = ['checklist', 'linked finding', 'unlinked finding'] as const;
 async function askFor(screen: typeof askCases[number], store: Store, dealId: string) {
   if (screen === 'checklist') {
     const items = [{ text: agreement.text, from: [{ layer: 'deal' as const, value: '' }] }];
-    expect((await store.dispatch(AddDealItems, { dealId, items })).ok).toBe(true);
+    expectOk(await store.dispatch(AddDealItems, { dealId, items }));
     const row = { ...asGap(agreement), id: itemId(dealId, agreement.text) };
     return { row, origin: { kind: screen, itemId: row.id } };
   }
-  expect((await store.dispatch(CreateFinding, { dealId, title: sampleFinding.title, workstream: 'Legal' })).ok)
-    .toBe(true);
+  expectOk(await store.dispatch(CreateFinding, { dealId, title: sampleFinding.title, workstream: 'Legal' }));
   // This earlier finding has no own item ID. Its check row names the association.
   const findingId = Object.keys(store.get().findings)[0];
   const row: ChecklistRow = { ...agreement, result: 'finding', findingId };
@@ -222,7 +225,7 @@ it('leaves a queued finding ask unlinked when a check names its item before the 
   expect(findingItem(store.get(), finding)).toBeNull();
   const pending = holdNextQuestionWrite(repo);
   const created = store.dispatch(CreateQuestion, { dealId, text: 'Provide the portfolio insurance certificates.' });
-  await pending.held;
+  await waitForStep(pending.held, 'the blocking write before a check names the item');
   const text = 'Which lender consent is needed before the first draw?';
   const ask = store.dispatch(CreateQuestion, { dealId, text, askOrigin: origin });
   rows([row]);
@@ -230,8 +233,8 @@ it('leaves a queued finding ask unlinked when a check names its item before the 
   const namedItemId = findingItem(store.get(), finding)?.id;
   pending.release();
   expect(namedItemId).toBe(row.id);
-  expect((await created).ok).toBe(true);
-  expect((await ask).ok).toBe(true);
+  expectOk(await created);
+  expectOk(await ask);
   const saved = Object.values(store.get().questions).find((question) => question.text === text);
   expect(saved?.linkedFinding).toBe(finding.id);
   expect(saved?.linkedItem).toBeUndefined();
@@ -246,10 +249,10 @@ it.each(askCases)('retries the %s ask from Home with its original association', 
   const held = holdRecoveryWrite({ store, repo, saved: kv }, (tx) => tx.writes.some(({ kind }) => kind === 'question'));
   const idempotencyKey = origin.kind === 'finding' ? `f-q-${origin.findingId}` : `ck-q-${row.id}`;
   const saving = store.dispatch(CreateQuestion, { dealId, text, askOrigin: origin }, { idempotencyKey });
-  await held.entered;
+  await waitForStep(held.entered, 'the refused ask write to start');
   const snapshot = copyRecoveryDisk(kv);
   held.release();
-  expect((await saving).ok).toBe(true);
+  expectOk(await saving);
 
   const { store: reopened } = recoveryApp(snapshot);
   await reopened.boot();
@@ -266,7 +269,9 @@ it.each(askCases)('retries the %s ask from Home with its original association', 
     expect(questionsWithText()).toEqual([]);
   }
   reopened.services.ai.checklist = async () => ok([row]);
-  expect((await reopened.retryOp(operation.id))?.ok).toBe(true);
+  const retried = await reopened.retryOp(operation.id);
+  expect(retried, 'retry should return a result').toBeDefined();
+  expectOk(retried!);
   expect(questionsWithText()).toMatchObject([{ linkedFinding: row.findingId }]);
   expect(questionsWithText()[0].linkedItem?.id).toBe(origin.itemId ?? undefined);
 });

@@ -14,12 +14,18 @@ const questionLine = (question: Question) => `Q${question.n} [${question.id}]`;
 export const isQuestionNumber = (text: string) => /^\d+$/.test(text) && String(Number(text)) === text;
 
 export function pickQuestion(questions: Question[], wanted: string): Result<Question> {
-  const matches = isQuestionNumber(wanted)
-    ? questions.filter((question) => question.n === Number(wanted))
-    : questions.filter((question) => question.id === wanted);
-  if (matches.length === 0) return fail(notFound('Question not found', wanted));
+  const questionNumber = isQuestionNumber(wanted) ? Number(wanted) : undefined;
+  const reference = { questionNumber };
+  const matches = questionNumber === undefined
+    ? questions.filter((question) => question.id === wanted)
+    : questions.filter((question) => question.n === questionNumber);
+  if (matches.length === 0) {
+    return fail({ ...notFound('Question not found', questionNumber === undefined ? wanted : undefined), ...reference });
+  }
   if (matches.length > 1) {
-    return fail(rejected(`More than one question is numbered ${wanted}: ${matches.map(questionLine).join('; ')}`));
+    const message = `More than one question is numbered ${wanted}: ${matches.map(questionLine).join('; ')}`;
+    const detail = { ...reference, questionMatches: matches.map(({ id }) => ({ id })) };
+    return fail({ ...rejected(message), ...detail });
   }
   return { ok: true, value: matches[0] };
 }
@@ -51,7 +57,7 @@ export const ListQuestions = defineAction({
 
 export const GetQuestion = defineAction({
   name: 'GetQuestion',
-  description: "Read one of a deal's questions by its number or its id",
+  description: "Read one of a deal's questions by its number or its id, with its current and earlier drafts",
   confirms: false,
   input: z.object({ deal: dealField, question: z.string().min(1).describe("A question's id or its number") }),
   async run(store, input) {

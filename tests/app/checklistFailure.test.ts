@@ -1,11 +1,14 @@
+import { processDeadlines } from '../setup/processDeadlines';
 // @vitest-environment node
 // A checklist that could not be read keeps the failed read's own text, wherever the screens say so (#1645).
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { prepareUnresolved, submitUnresolved } from '../../src/app/addUnresolved';
 import { CloseSettledQuestions } from '../../src/app/commands/closeSettled';
 import { unreadChecklist } from '../../src/app/settledView';
 import { fail, ok } from '../../src/domain/result';
 import { largeDeal, make } from './dealKit';
+
+vi.setConfig(processDeadlines('testTimeout'));
 
 const GONE = 'The checklist could not be read: sheet gone';
 const unreadable = async () => fail({ kind: 'failed', message: GONE });

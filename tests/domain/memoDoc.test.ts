@@ -1,6 +1,7 @@
 // The deal memo laid out as an OpenDocument text: well formed, in the template's order, escaped, and labeled.
 import { describe, it, expect } from 'vitest';
 import { SaxesParser } from 'saxes';
+import { splitPieces } from '../../src/domain/cite';
 import { memoDocument } from '../../src/domain/memoDoc';
 import { sampleMemo } from '../fixtures/memoSample';
 
@@ -42,6 +43,34 @@ describe('the memo document', () => {
     const xml = memoDocument(sampleMemo(), 'AI').xml!;
     expect(xml).toContain('Notice address for the agent differs between drafts &amp; &lt;versions&gt;');
     expect(parse(xml).text).toContain('drafts & <versions>');
+  });
+
+  it('renders complete smaller-risk text with each reference beside its claim', () => {
+    const memo = sampleMemo();
+    const condition = 'No payment is due until the escrow agent confirms receipt.';
+    const first = 'The signed mandate requires written instructions before any release from the escrow account. '
+      + 'The instructions must state the amount and identify the account to be credited.';
+    const second = ' Both parties must deliver their signed counterparts to the escrow agent before closing.';
+    memo.risks = [];
+    memo.minor = memo.minor.slice(0, 1);
+    memo.minor[0].detail = [
+      { text: first, refs: [1] },
+      { text: second, refs: [2] },
+      { text: ' ' + condition, refs: [3] },
+    ];
+    memo.refs = ['Mandate, p. 2', 'Instructions, p. 4', 'Escrow agreement, p. 8'];
+    const { text } = parse(memoDocument(memo, 'AI').xml!);
+    expect(text).toContain(`${first}1${second}2 ${condition}3`);
+    expect(text).toContain('References\n1.Mandate, p. 2\n2.Instructions, p. 4\n3.Escrow agreement, p. 8');
+  });
+
+  it('keeps literal entity spellings and quotes in memo text', () => {
+    const memo = sampleMemo();
+    const original = `  Québec &amp; <draft> "terms"'  `;
+    memo.summary = [original];
+    const xml = memoDocument(memo, 'AI').xml!;
+    expect(xml).toContain("  Québec &amp;amp; &lt;draft&gt; &quot;terms&quot;'  ");
+    expect(parse(xml).text).toContain(original);
   });
 
   it('credits the model only in the trailing disclaimer, without naming a vendor', () => {
@@ -102,4 +131,24 @@ it('refuses a lone surrogate, which XML 1.0 cannot carry', () => {
     xml: null,
     unwritten: [{ where: 'Summary paragraph 1', character: 'U+D800' }],
   });
+});
+
+it('checks the last of 1,100,000 facts without dropping it', () => {
+  const facts = Array<string>(1_099_999).fill('Financing in place').concat('Invalid\u0000');
+  const result = memoDocument({ ...sampleMemo(), facts }, 'AI');
+  expect(result.xml).toBeNull();
+  expect(result.unwritten).toEqual([{ where: 'Deal heading', character: 'U+0000' }]);
+});
+
+it('keeps the memo XML byte for byte when a whole text run ends at its citation', () => {
+  const memo = sampleMemo();
+  const [risk, ...other] = memo.risks;
+  const render = (parts: typeof risk.paras[number]) =>
+    memoDocument({ ...memo, risks: [{ ...risk, paras: [parts] }, ...other] }, 'AI').xml;
+  const xml = render(splitPieces(['Background. Text  ', { cite: 1 }, ' Next.', { absent: true }]));
+  const before = render([
+    { text: 'Background. ', refs: [] }, { text: 'Text', refs: [1] }, { text: ' Next.', refs: [] },
+  ]);
+  expect(xml).toBe(before);
+  expect(xml).toContain('Text<text:span text:style-name="Sup">1</text:span> Next.');
 });

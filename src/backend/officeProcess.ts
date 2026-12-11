@@ -2,10 +2,12 @@
  * One run of LibreOffice, started so that it ends with this process (see ownedCommand.ts), and stopped whole, with
  * everything it started, when it overruns.
  */
-import { spawn } from 'node:child_process';
+import { type ChildProcess, type SpawnOptions, spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { Socket } from 'node:net';
+import { chained, isKind } from '../domain/errors';
 import { ownedCommand } from './ownedCommand';
 import { makeStagingFolder } from './temporaryFile.mjs';
 import { noted } from '../ports/errorNotes';
@@ -13,43 +15,137 @@ import { noted } from '../ports/errorNotes';
 /** The program could not be confirmed ended, so the settings folder it may still be using must not be handed on. */
 export class StillRunning extends Error {}
 
-/** `taskkill` ends a program and everything it started; code 128 says it was already gone */
-function taskkillTree(pid: number): Promise<Error | null> {
-  const { SystemRoot: systemRoot } = process.env;
-  if (!systemRoot) return Promise.resolve(new Error('the Windows system folder (SystemRoot) is not set'));
-  const taskkill = path.win32.join(systemRoot, 'System32', 'taskkill.exe');
-  return new Promise((done) => {
-    let said = '';
-    const child = spawn(taskkill, ['/pid', String(pid), '/T', '/F'], {
-      stdio: ['ignore', 'ignore', 'pipe'], windowsHide: true,
-    });
-    child.stderr.on('data', (chunk: Buffer) => { said += chunk.toString(); });
-    child.once('error', (error) => done(error));
-    child.once('close', (code) => {
-      done(code === 0 || code === 128 ? null : new Error(`taskkill exit ${code}${said ? `: ${said.trim()}` : ''}`));
-    });
+type TaskkillResult = {
+  code: number | null;
+  stderr: string;
+  signal?: NodeJS.Signals | null;
+  command?: string;
+};
+export type InvokeTaskkill = (file: string, args: string[]) => Promise<TaskkillResult>;
+
+const invokeTaskkill = (transport: OfficeTransport): InvokeTaskkill => (
+  file, args,
+) => new Promise((resolve, reject) => {
+  let stderr = '';
+  const child = transport.spawnTaskkill(file, args, { stdio: ['ignore', 'ignore', 'pipe'], windowsHide: true });
+  const command = [file, ...args].join(' ');
+  child.unref();
+  if (child.stderr instanceof Socket) child.stderr.unref();
+  child.stderr?.setEncoding('utf8').on('data', (chunk: string) => { stderr += chunk; });
+  child.stderr?.on('error', (error) => noted(error, `reading stderr from ${command}`));
+  let settled = false;
+  child.on('error', (error) => {
+    const problem = chained(command, error);
+    if (settled) {
+      noted(problem, 'late Windows tree-stop helper error');
+      return;
+    }
+    settled = true;
+    reject(problem);
   });
+  child.once('close', (code, signal) => {
+    settled = true;
+    resolve({ code, stderr, signal, command });
+  });
+});
+
+/** Only a successful helper confirms the tree stop (#2130). */
+async function taskkillTree(pid: number, invoke: InvokeTaskkill): Promise<Error | null> {
+  const { SystemRoot: systemRoot } = process.env;
+  if (!systemRoot) return new Error('the Windows system folder (SystemRoot) is not set');
+  const file = path.win32.join(systemRoot, 'System32', 'taskkill.exe');
+  const args = ['/pid', String(pid), '/T', '/F'];
+  const command = [file, ...args].join(' ');
+  try {
+    const result = await invoke(file, args);
+    return taskkillFailure(result);
+  } catch (error) {
+    return chained(`could not complete ${command}`, error);
+  }
 }
 
-/** stops a program and everything it started; resolves to why it could not, null when it has been stopped */
-function killTree(pid: number): Promise<Error | null> {
-  if (process.platform === 'win32') return taskkillTree(pid);
+function taskkillFailure({ code, stderr, signal, command = 'taskkill' }: TaskkillResult): Error | null {
+  if (code === 0) return null;
+  const status = signal ? `stopped by ${signal}` : `exit ${code}`;
+  return new Error(`${command} ${status}${stderr ? `: ${stderr}` : ''}`);
+}
+
+function killGroup(pid: number): Error | null {
   try {
     process.kill(-pid, 'SIGKILL');
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== 'ESRCH') return Promise.resolve(error as Error);
+    if (!isKind(error, 'ESRCH')) return error as Error;
   }
-  return Promise.resolve(null);
+  return null;
+}
+
+/** Test owners inject a helper invocation that shares their shutdown deadline. */
+export async function killTree(pid: number, invoke: InvokeTaskkill): Promise<Error | null> {
+  return process.platform === 'win32' ? taskkillTree(pid, invoke) : killGroup(pid);
+}
+
+type StopState = { exited: boolean; problem: Error | null };
+
+export type OfficeTransport = {
+  spawn(file: string, args: string[], options: SpawnOptions): ChildProcess;
+  spawnTaskkill(file: string, args: string[], options: SpawnOptions): ChildProcess;
+  stopGroup(child: ChildProcess, pid: number): Error | null;
+  stopHandle(child: ChildProcess): boolean;
+};
+
+const officeTransport: OfficeTransport = {
+  spawn,
+  spawnTaskkill: spawn,
+  stopGroup: (_child, pid) => killGroup(pid),
+  stopHandle: (child) => child.kill('SIGKILL'),
+};
+
+/** Decision #2130: direct delivery is best effort and cannot confirm the tree stopped. */
+function stopLauncher(child: ChildProcess, transport: OfficeTransport, unconfirmed: (error: Error) => void) {
+  let delivered: boolean;
+  try {
+    delivered = transport.stopHandle(child);
+  } catch (error) {
+    const problem = chained('directly stopping the LibreOffice launcher', error);
+    noted(problem, 'stopping LibreOffice');
+    unconfirmed(problem);
+    return;
+  }
+  if (!delivered) unconfirmed(new Error('direct LibreOffice launcher SIGKILL returned false'));
+}
+
+function stopOffice(
+  child: ChildProcess, state: StopState, transport: OfficeTransport, unconfirmed: (error: Error) => void,
+) {
+  if (child.pid === undefined) return;
+  if (process.platform !== 'win32') {
+    state.problem = transport.stopGroup(child, child.pid);
+    if (state.problem) unconfirmed(state.problem);
+    return;
+  }
+  // Start the best-effort tree stop before signalling the original handle, without waiting for either process.
+  void taskkillTree(child.pid, invokeTaskkill(transport)).then((problem) => {
+    if (problem) noted(problem, 'stopping the LibreOffice process tree');
+  });
+  state.problem = new Error('the Windows process tree stop was not confirmed');
+  if (!state.exited) stopLauncher(child, transport, unconfirmed);
+  unconfirmed(state.problem);
+}
+
+function officeExitError(code: number | null, signal: NodeJS.Signals | null, text: string, timedOut: boolean) {
+  const how = timedOut ? 'it took too long' : signal ? `stopped by ${signal}` : `exit ${code}`;
+  return new Error(text ? `${how}: ${text}` : how);
 }
 
 /**
- * Runs a program and waits. When it overruns, it and everything it started are stopped, and the run fails only once
- * the stop is confirmed, so a next run never meets them; if it cannot be confirmed the failure is a `StillRunning`.
+ * Runs a program and tries to stop its tree when it overruns. An unconfirmed stop fails with `StillRunning`
+ * so a later run cannot reuse the profile.
  */
-export function run(cmd: string, args: string[], timeoutMs: number): Promise<void> {
+export function run(
+  cmd: string, args: string[], timeoutMs: number, transport: OfficeTransport = officeTransport,
+): Promise<void> {
   return new Promise((done, failed) => {
-    // what the program says on its error stream goes to a file, so a child it leaves running cannot hold this open,
-    // and is shown if it fails (Decision: No error is thrown away)
+    // Send stderr to a file so a child cannot keep it open and the error is still available on failure.
     const errors = path.join(makeStagingFolder(os.tmpdir()), 'stderr.txt');
     const errorFd = fs.openSync(errors, 'w');
     // read once, whichever ending comes first, and the file is removed with it
@@ -65,36 +161,43 @@ export function run(cmd: string, args: string[], timeoutMs: number): Promise<voi
       }
     })();
     const owned = ownedCommand(cmd, args);
-    const child = spawn(owned.file, owned.args, {
+    const child = transport.spawn(owned.file, owned.args, {
       stdio: ['ignore', 'ignore', errorFd], windowsHide: true, detached: owned.detached,
     });
     fs.closeSync(errorFd);
-    let killed: Promise<Error | null> | null = null;
+    let stopping: StopState | undefined;
     const unstoppable = (problem: Error) => {
       const text = said();
       const reason = `it took too long and could not be stopped${text ? `: ${text}` : ''}`;
       failed(new StillRunning(reason, { cause: problem }));
     };
     const stop = setTimeout(() => {
-      killed = killTree(child.pid as number);
-      void killed.then((problem) => problem && unstoppable(problem));
+      stopping = { exited: false, problem: null };
+      stopOffice(child, stopping, transport, unstoppable);
     }, timeoutMs);
     child.on('error', (error) => {
       clearTimeout(stop);
+      if (stopping) {
+        // Node emits kill errors synchronously, before kill() returns its status.
+        const problem = chained('LibreOffice launcher error during stop', error);
+        noted(problem, 'stopping LibreOffice');
+        if (!stopping.exited) unstoppable(problem);
+        return;
+      }
       said();
       failed(error);
     });
     child.on('exit', (code, signal) => {
       clearTimeout(stop);
       const text = said();
-      if (killed) {
-        // the stop must be confirmed as well as the launcher gone: `taskkill` may still be ending the rest
-        const tooLong = new Error(text ? `it took too long: ${text}` : 'it took too long');
-        return void killed.then((problem) => problem ? unstoppable(problem) : failed(tooLong));
+      if (stopping) {
+        stopping.exited = true;
+        // Launcher exit is necessary, but cannot prove that the helper stopped the tree.
+        if (stopping.problem) return unstoppable(stopping.problem);
+      } else if (code === 0) {
+        return done();
       }
-      if (code === 0) return done();
-      const how = signal ? `stopped by ${signal}` : `exit ${code}`;
-      failed(new Error(text ? `${how}: ${text}` : how));
+      failed(officeExitError(code, signal, text, stopping !== undefined));
     });
   });
 }

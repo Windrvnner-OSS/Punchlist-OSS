@@ -4,9 +4,10 @@
  */
 import type { Question, QuestionStatus } from './model';
 import { localYmd } from './model';
-import { withoutAbsentMarkers } from './cite';
+import { CitedBody, CitedValue, plainCited } from './citedValue';
+import { chained } from './errors';
 import { numberParts } from './questionNumber';
-import { isRealDate } from './model';
+import { excelCellYear, formatYmd, isRealDate, monthNumber } from './dates';
 import { AI_LABEL, control } from '../control';
 import { oneLine } from './whitespace';
 
@@ -73,43 +74,56 @@ export function suggestMapping(columns: string[]): Mapping {
   };
 }
 
-const MONTHS = [
-  'january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october', 'november',
-  'december',
-];
-/** a month written as a word: its full name or first three letters (and "sept"), as Excel takes it; no other */
-const monthOf = (word: string): number | undefined => {
-  const w = word.toLowerCase();
-  const i = MONTHS.findIndex((m) => m === w || m.slice(0, 3) === w || (m === 'september' && w === 'sept'));
-  return i < 0 ? undefined : i + 1;
-};
-const ymd = (y: number, m: number, d: number) => { const s = `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`; return isRealDate(s) ? s : null; };
+function checkedYmd(year: number, month: number, day: number): string | null {
+  const date = formatYmd(year, month, day);
+  return isRealDate(date) ? date : null;
+}
 
-/** a two-digit year as Excel reads one typed in a cell: 00–29 are 2000–2029, 30–99 are 1930–1999 */
-const fullYear = (y: string) => (y.length === 4 ? +y : +y < 30 ? 2000 + +y : 1900 + +y);
 /** a time after a date ("12:00:00", "3:30 PM"), as a date-and-time cell reads */
 const TIME = /[ T]+([01]?\d|2[0-3]):[0-5]\d(?::[0-5]\d(?:\.\d+)?)?(?:\s*[AaPp]\.?[Mm]\.?)?$/;
 
-/**
- * Every way a date cell can be read: [''] for blank, [] when it is not a real calendar date, one date, or for a numeric
- * date valid both ways ("02.11.2026") the month-first reading then the day-first one. prepareImport chooses between the two.
- */
-function dateReadings(v: unknown): string[] {
-  const one = (d: string | null) => (d === null ? [] : [d]);
-  const s0 = String(v ?? '').trim(); if (!s0) return [''];
-  let m: RegExpExecArray | null;
-  if ((m = /^(\d{4})-(\d{1,2})-(\d{1,2})(?:[T ].*)?$/.exec(s0))) return one(ymd(+m[1], +m[2], +m[3]));
-  const s = s0.replace(TIME, '');
-  if ((m = /^(\d{4})([\/.])(\d{1,2})\2(\d{1,2})$/.exec(s))) return one(ymd(+m[1], +m[3], +m[4]));   // year first: 2026/11/02
-  if ((m = /^(\d{1,2})[\/.\-](\d{1,2})[\/.\-](\d{4}|\d{2})$/.exec(s))) { const a = +m[1], b = +m[2], y = fullYear(m[3]); if (a > 12 && b <= 12) return one(ymd(y, b, a)); if (a <= 12 && b <= 12 && a !== b) return [ymd(y, a, b)!, ymd(y, b, a)!]; return one(ymd(y, a, b)); }
-  const day = String.raw`(\d{1,2})(?:st|nd|rd|th)?`; const sep = String.raw`[\s,\-]+`;
-  if ((m = new RegExp(`^([A-Za-z]{3,9})\\.?${sep}${day}${sep}(\\d{4}|\\d{2})$`, 'i').exec(s))) {
-    const mo = monthOf(m[1]);
-    return one(mo ? ymd(fullYear(m[3]), mo, +m[2]) : null);
+function validReadings(...candidates: (string | null)[]): string[] {
+  return candidates.filter((date): date is string => date !== null);
+}
+
+function numericDateReadings(first: number, second: number, year: number): string[] {
+  if (first > 12 && second <= 12) return validReadings(checkedYmd(year, second, first));
+  const monthFirst = checkedYmd(year, first, second);
+  // Only real dates go into the context check, in the existing month-first order.
+  if (first <= 12 && second <= 12 && first !== second) {
+    return validReadings(monthFirst, checkedYmd(year, second, first));
   }
-  if ((m = new RegExp(`^${day}${sep}([A-Za-z]{3,9})\\.?${sep}(\\d{4}|\\d{2})$`, 'i').exec(s))) {
-    const mo = monthOf(m[2]);
-    return one(mo ? ymd(fullYear(m[3]), mo, +m[1]) : null);
+  return validReadings(monthFirst);
+}
+
+/**
+ * Every way a date cell can be read. A blank gives [''], an invalid date gives [],
+ * and a numeric date valid both ways gives the month-first reading before the day-first one.
+ */
+function dateReadings(value: unknown): string[] {
+  const raw = String(value ?? '').trim();
+  if (!raw) return [''];
+  let match = /^(\d{4})-(\d{1,2})-(\d{1,2})(?:[T ].*)?$/.exec(raw);
+  if (match) return validReadings(checkedYmd(+match[1], +match[2], +match[3]));
+
+  const text = raw.replace(TIME, '');
+  match = /^(\d{4})([\/.])(\d{1,2})\2(\d{1,2})$/.exec(text);
+  if (match) return validReadings(checkedYmd(+match[1], +match[3], +match[4]));
+
+  match = /^(\d{1,2})[\/.\-](\d{1,2})[\/.\-](\d{4}|\d{2})$/.exec(text);
+  if (match) return numericDateReadings(+match[1], +match[2], excelCellYear(match[3]));
+
+  const day = String.raw`(\d{1,2})(?:st|nd|rd|th)?`;
+  const sep = String.raw`[\s,\-]+`;
+  match = new RegExp(`^([A-Za-z]{3,9})\\.?${sep}${day}${sep}(\\d{4}|\\d{2})$`, 'i').exec(text);
+  if (match) {
+    const month = monthNumber(match[1]);
+    return month ? validReadings(checkedYmd(excelCellYear(match[3]), month, +match[2])) : [];
+  }
+  match = new RegExp(`^${day}${sep}([A-Za-z]{3,9})\\.?${sep}(\\d{4}|\\d{2})$`, 'i').exec(text);
+  if (match) {
+    const month = monthNumber(match[2]);
+    return month ? validReadings(checkedYmd(excelCellYear(match[3]), month, +match[1])) : [];
   }
   return [];
 }
@@ -132,6 +146,7 @@ export interface ImportRow {
 }
 interface SkippedRow {
   line: number;
+  reason: string;
   cells: NonNullable<ImportRow['columns']>;
 }
 
@@ -178,7 +193,7 @@ function readColumns(
 /** Keep the original cells of a row that has no question (#1779). */
 function noteSkippedRow(prepared: Prepared, source: string[], line: number, options: PrepareOptions): void {
   const raw = readColumns(source, options.headings ?? []);
-  prepared.skippedRows.push({ line, cells: raw });
+  prepared.skippedRows.push({ line, reason: 'No question text', cells: raw });
   if (!raw.length) return;
   const labels = source.map((_, index) => {
     const heading = options.headings?.[index];
@@ -242,9 +257,9 @@ type DateCell = { raw: string; readings: string[]; done: (d: string) => void; ba
  * is a question, as one made in the app can be.
  * A numeric date valid both ways is settled by context, not by one format per file or column:
  * first the row's other date (a question is received before it is responded to), then the nearest settled dates above
- * and below it in its column (logs mostly run in date order: the reading between them, else the one much nearer them),
- * then no date after today. Unsettled, it is left blank and
- * counted as not read. A workbook's real date cells reach here as YYYY-MM-DD (see convert.ts), so only typed dates are in doubt.
+ * and below it in its column (logs mostly run in date order), then no date after today. If context leaves both readings
+ * possible, the date is left blank and counted as not read. A workbook's real date cells reach here as YYYY-MM-DD
+ * (see convert.ts), so only typed dates are in doubt.
  */
 export function prepareImport(
   table: string[][], mapping: Mapping, lines?: number[], o: PrepareOptions = {},
@@ -304,12 +319,11 @@ export function prepareImport(
       if (c.readings.length < 2) continue;
       const above = settled.slice(0, i).reverse().find(Boolean), below = settled.slice(i + 1).find(Boolean);
       const near = c.readings.filter((x) => (!above || above <= x) && (!below || x <= below));
-      // both fit (or neither): the one much nearer the dates around it, as a log in date order would have it
-      const days = (x: string) => Math.min(...[above, below].filter((y): y is string => !!y).map((y) => Math.abs(Date.parse(x) - Date.parse(y)) / 864e5));
-      const [a, b] = (near.length ? near : c.readings).map((x) => ({ x, d: days(x) })).sort((p, q) => p.d - q.d);
       if (near.length === 1) c.readings = near;
-      else if (b && (above || below) && a.d * 2 < b.d) c.readings = [a.x];
-      else { const past = c.readings.filter((x) => x <= today); if (past.length === 1) c.readings = past; }
+      else {
+        const past = c.readings.filter((reading) => reading <= today);
+        if (past.length === 1) c.readings = past;
+      }
     }
     for (const c of col) { if (c.readings.length === 1) c.done(c.readings[0]); else c.bad(); }
   }
@@ -332,13 +346,13 @@ export const sameText = (a: string, b: string) => {
 /** Two texts with the same words, differing at most in their spaces and line breaks. */
 export const sameWords = (a: string, b: string) => oneLine(a) === oneLine(b);
 
-const longDate = (iso: string) => iso.slice(0, 10); // UTC calendar date, written YYYY-MM-DD
+const utcCalendarDate = (iso: string) => iso.slice(0, 10); // UTC calendar date, written YYYY-MM-DD
 export const STATUS_LABEL: Record<QuestionStatus, string> = { open: 'Open', answered: 'Answered', closed: 'Closed' };
 
 export function responseOrigin(question: Question): string {
   const provenance = question.provenance;
-  if (!provenance || !question.response) return '';
-  if (provenance.origin === 'ai') return `${AI_LABEL} draft, accepted on ${longDate(provenance.at)}`;
+  if (!provenance || !plainCited(question.response).trim()) return '';
+  if (provenance.origin === 'ai') return `${AI_LABEL} draft, accepted on ${utcCalendarDate(provenance.at)}`;
   if (provenance.origin === 'chat') return 'From conversation';
   return '';
 }
@@ -355,9 +369,7 @@ export function questionsSheet(rows: Question[]): (string | number)[][] {
   ];
   return [header,
     ...rows.map((q) => {
-      const response = q.provenance?.origin === 'ai'
-        ? withoutAbsentMarkers(q.response, q.provenance.sources)
-        : q.response;
+      const response = plainCited(q.response);
       return [q.n, q.workstream, q.priority, q.askedBy, q.text, q.received, STATUS_LABEL[q.status],
         response, q.respondedBy, q.responded, responseOrigin(q)];
     })];
@@ -377,11 +389,28 @@ export const MODEL_TEXT_MAX = Math.floor((EXCEL_CELL_MAX * control.limits.textSh
 export const overTarget = (text: string | readonly string[]): boolean =>
   (typeof text === 'string' ? text : text.join('\n\n')).length > MODEL_TEXT_MAX;
 export const TOO_LONG = `Keep it to at most ${TEXT_MAX.toLocaleString('en-US')} characters, the most one Excel cell holds`;
-/** the name of the first text in a question or finding that exceeds the cell-length limit, or null */
+/** Check the plain Excel cell for a response with attached evidence (#2062). */
+function responseExceedsCell(value: unknown): boolean {
+  if (!Array.isArray(value)) return false;
+  const response = CitedValue.safeParse(value);
+  if (!response.success) throw chained('Cannot check the cell limit for invalid response pieces', response.error);
+  return plainCited(response.data).length > TEXT_MAX;
+}
+
+/** the name of the first text in a question or finding that would not fit in its export cell, or null */
 export function overLimit(kind: string, r: Record<string, unknown>): string | null {
   if (kind !== 'question' && kind !== 'finding') return null;
-  for (const [k, v] of Object.entries(r)) if (typeof v === 'string' && v.length > TEXT_MAX) return k;
-  if (kind === 'finding' && Array.isArray(r.body) && r.body.join('\n\n').length > TEXT_MAX) return 'detail';
+  for (const [key, value] of Object.entries(r)) {
+    if (typeof value === 'string' && value.length > TEXT_MAX) return key;
+  }
+  if (kind === 'question' && responseExceedsCell(r.response)) return 'response';
+  // A raw version reopened by Undo can have no detail, unlike a parsed Finding (#2062).
+  const hasFindingDetail = kind === 'finding' && r.body != null;
+  if (hasFindingDetail) {
+    const detail = CitedBody.safeParse(r.body);
+    if (!detail.success) throw chained('Cannot check the Excel cell limit for invalid finding detail', detail.error);
+    if (detail.data.map(plainCited).join('\n\n').length > TEXT_MAX) return 'detail';
+  }
   return null;
 }
 /** the note that ends an export cell cut to fit the file, so a cut is never silent (`fitCells`) */

@@ -17,7 +17,8 @@ import { chained } from '../domain/errors';
 import { control } from '../control';
 import { notesFromParts, slideLinks, type SpeakerNote, wordComments } from './officeMarginalia';
 import { commentsFromParts, deckCommentPart, type DeckComment } from './deckComments';
-import { UnzipTooLarge, endOfDirectory, inflateWithin, unzipLimitBytes } from './zipParts';
+import { endOfDirectory, unzipLimitBytes } from './zipParts';
+import { unpackOfficeZipMember } from './officeZipMember';
 
 export const WORD_XML = /\.doc[xm]$/i;
 export const WORD_OLD = /\.(doc|rtf)$/i;
@@ -66,27 +67,9 @@ export function unzipInto(
     if (!want(name)) continue;
     const start = local + 30 + b.readUInt16LE(local + 26) + b.readUInt16LE(local + 28);
     const raw = b.subarray(start, start + size);
-    const part = unpackPart(method, raw, room, maxBytes);
+    const part = unpackOfficeZipMember(method, raw, room, maxBytes);
     room -= part.length;
-    if (room < 0) throw new UnzipTooLarge(maxBytes);
     out.set(name, part);
-  }
-}
-
-function unpackPart(method: number, raw: Uint8Array, room: number, maxBytes: number): Buffer {
-  if (method === 8) return unpackWithin(raw, room, maxBytes);
-  if (method !== 0) throw new Error('a zip method this reader does not know');
-  if (raw.length > room) throw new UnzipTooLarge(maxBytes); // before it is copied
-  return Buffer.from(raw);
-}
-
-/** a deflated part's contents within the `room` left of the `maxBytes` all the parts may take */
-function unpackWithin(raw: Uint8Array, room: number, maxBytes: number): Buffer {
-  try {
-    return inflateWithin(raw, room);
-  } catch (error) {
-    if (error instanceof UnzipTooLarge) throw new UnzipTooLarge(maxBytes, { cause: error });
-    throw error;
   }
 }
 

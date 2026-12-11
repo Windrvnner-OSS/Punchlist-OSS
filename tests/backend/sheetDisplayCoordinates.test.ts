@@ -1,14 +1,16 @@
 // @vitest-environment node
-import { execFileSync } from 'node:child_process';
+import { processDeadlines } from '../setup/processDeadlines';
+import { runSyncOutput } from '../processChild';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { libreOfficeConverter } from '../../src/backend/convert';
 import { partText, readZip } from '../../src/backend/zipParts';
 import { colName } from '../../src/domain/sheets';
 import { coordinateWorkbook, pagingWorkbook, worksheetPart } from './fixtures/sheetDisplayWorkbook';
 import { hasOffice, soffice } from './officePrerequisites';
+import { processTimeout } from '../deadlines';
 
 function expectedDisplay(bytes: Uint8Array): Record<string, string> {
   const xml = partText(readZip(bytes), worksheetPart);
@@ -73,7 +75,7 @@ it.skipIf(!hasOffice)('keeps display CSV on source coordinates', async () => {
       expect(grid[row]?.[column] ?? '', `${colName(column)}${row + 1}`).toBe('');
     }
   });
-}, 130_000);
+}, processTimeout);
 
 it.skipIf(!hasOffice)('measures sequential display rereads for spreadsheet ranges', async () => {
   const rowCount = 2048;
@@ -84,7 +86,9 @@ it.skipIf(!hasOffice)('measures sequential display rereads for spreadsheet range
     { firstRow: 51, lastRow: 100, firstColumn: 11, lastColumn: 20 },
     { firstRow: 1999, lastRow: 2048, firstColumn: 21, lastColumn: 27 },
   ];
-  const version = execFileSync(soffice, ['--version'], { encoding: 'utf8', timeout: 10_000 }).trim();
+  const version = runSyncOutput(soffice, ['--version'], {
+    encoding: 'utf8', timeout: 10_000,
+  }).trim();
   console.info({
     command: 'npx vitest run tests/backend/sheetDisplayCoordinates.test.ts',
     workbook: { rows: rowCount, columns: columnCount },
@@ -103,4 +107,7 @@ it.skipIf(!hasOffice)('measures sequential display rereads for spreadsheet range
       expect(page.at(-1)?.at(-1)).toBe(`Entry ${colName(range.lastColumn - 1)}${range.lastRow}`);
     }
   });
-}, 500_000);
+}, processTimeout);
+
+vi.setConfig(processDeadlines('testTimeout'));
+export const keepDefaultDeadlines = true;

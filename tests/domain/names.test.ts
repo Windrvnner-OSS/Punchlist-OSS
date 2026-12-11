@@ -1,5 +1,8 @@
-import { expect, it } from 'vitest';
+import { processDeadlines } from '../setup/processDeadlines';
+import { expect, it, vi } from 'vitest';
 import * as names from '../../src/domain/names';
+
+vi.setConfig(processDeadlines('testTimeout'));
 
 it('folds case and accents only on trimmed names', () => {
   const { namesMatch } = names;

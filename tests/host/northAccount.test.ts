@@ -1,4 +1,6 @@
 // @vitest-environment node
+import { processDeadlines } from '../setup/processDeadlines';
+import { expectOk } from '../expectOk';
 import { memoryStore } from './chatgptStandIn';
 import { once } from 'node:events';
 import { createHash } from 'node:crypto';
@@ -36,6 +38,7 @@ afterEach(() => {
 
 interface Scenario {
   refuseCode?: boolean;
+  initialBodyError?: Error;
   refuseRefresh?: boolean;
   expired?: boolean;
   requireBasic?: boolean;
@@ -46,7 +49,7 @@ interface Scenario {
   brokenBodies?: number;
   emptyReplies?: number;
   omitRotation?: boolean;
-  hangRefresh?: boolean;
+  onRefresh?: (number: number, signal: AbortSignal) => void | Promise<void>;
 }
 
 function approvalCallback(link: URL) {
@@ -62,64 +65,96 @@ function approvalCallback(link: URL) {
   return callback;
 }
 
-function setup(scenario: Scenario = {}) {
-  const { refuseCode, refuseRefresh, expired, requireBasic, deadline, refreshGate } = scenario;
-  const holder = tokenHolder({ waitMs: 0 });
-  const grants: string[] = [];
-  let link: URL;
-  let latestRefresh = '';
+function expectTokenRequest(url: Parameters<typeof fetch>[0], init?: RequestInit) {
+  const body = init?.body as URLSearchParams;
+  expect(url).toBe(`${origin}/api/oauth/token`);
+  expect(init?.method).toBe('POST');
+  expect(body.get('client_id')).toBe('public-client');
+  expect(new Headers(init?.headers).has('authorization')).toBe(false);
+  expect(body.has('client_secret')).toBe(false);
+  return body;
+}
+
+function expectCodeExchange(body: URLSearchParams, link: URL) {
+  expect(body.get('code')).toBe('test-code');
+  expect(body.get('redirect_uri')).toBe(link.searchParams.get('redirect_uri'));
+  const challenge = createHash('sha256').update(body.get('code_verifier')!).digest('base64url');
+  expect(challenge).toBe(link.searchParams.get('code_challenge'));
+}
+
+function firstRefreshFault(scenario: Scenario) {
   let serverErrorsLeft = scenario.serverErrors ?? 0;
   let brokenBodiesLeft = scenario.brokenBodies ?? 0;
   let emptyRepliesLeft = scenario.emptyReplies ?? 0;
-  const exp = Math.floor(Date.now() / 1000) + (expired ? -1 : 3600);
-  const jwt = `eyJhbGciOiJIUzI1NiJ9.${Buffer.from(JSON.stringify({ exp })).toString('base64url')}.signature`;
+  return () => {
+    if (serverErrorsLeft > 0) {
+      serverErrorsLeft--;
+      return new Response('maintenance window', { status: 503 });
+    }
+    if (emptyRepliesLeft > 0) {
+      emptyRepliesLeft--;
+      return new Response('');
+    }
+    if (brokenBodiesLeft > 0) {
+      brokenBodiesLeft--;
+      return new Response(new ReadableStream({ start: (stream) => stream.error(new TypeError('terminated')) }));
+    }
+  };
+}
+
+function tokenFaultOrUnrotatedReply(scenario: Scenario, jwt: string, grant: string) {
+  if (grant === 'authorization_code' && scenario.initialBodyError) {
+    return new Response(new ReadableStream({ start: (stream) => stream.error(scenario.initialBodyError) }));
+  }
+  if (grant === 'authorization_code' ? scenario.refuseCode : scenario.refuseRefresh) {
+    return Response.json({ error: 'invalid_grant', error_description: 'test-code' }, { status: 400 });
+  }
+  if (grant === 'refresh_token' && scenario.omitRotation) {
+    return Response.json({ access_token: jwt, expires_in: scenario.lifetime });
+  }
+}
+
+function tokenEndpoint(scenario: Scenario, jwt: string, authorizationLink: () => URL) {
+  const grants: string[] = [];
+  let latestRefresh = '';
+  const fault = firstRefreshFault(scenario);
   const fetcher: typeof fetch = async (url, init) => {
-    const body = init?.body as URLSearchParams;
-    expect(url).toBe(`${origin}/api/oauth/token`);
-    expect(init?.method).toBe('POST');
-    expect(body.get('client_id')).toBe('public-client');
-    expect(new Headers(init?.headers).has('authorization')).toBe(false);
-    expect(body.has('client_secret')).toBe(false);
+    const body = expectTokenRequest(url, init);
     const grant = body.get('grant_type')!;
     grants.push(grant);
-    if (requireBasic) {
+    if (scenario.requireBasic) {
       return Response.json({ error: 'invalid_client' }, {
         status: 401, headers: { 'www-authenticate': 'Basic' },
       });
     }
     if (grant === 'authorization_code') {
-      expect(body.get('code')).toBe('test-code');
-      expect(body.get('redirect_uri')).toBe(link.searchParams.get('redirect_uri'));
-      const challenge = createHash('sha256').update(body.get('code_verifier')!).digest('base64url');
-      expect(challenge).toBe(link.searchParams.get('code_challenge'));
+      expectCodeExchange(body, authorizationLink());
     } else {
       expect(body.get('refresh_token')).toBe(latestRefresh);
-      if (scenario.hangRefresh) await once(init!.signal!, 'abort');
-      if (grants.length === 2) await refreshGate;
-      if (serverErrorsLeft > 0 && grants.length === 2) {
-        serverErrorsLeft--;
-        return new Response('maintenance window', { status: 503 });
-      }
-      if (emptyRepliesLeft > 0 && grants.length === 2) {
-        emptyRepliesLeft--;
-        return new Response('');
-      }
-      if (brokenBodiesLeft > 0 && grants.length === 2) {
-        brokenBodiesLeft--;
-        return new Response(new ReadableStream({ start: (stream) => stream.error(new TypeError('terminated')) }));
+      await scenario.onRefresh?.(grants.length - 1, init!.signal!);
+      if (grants.length === 2) {
+        await scenario.refreshGate;
+        const failure = fault();
+        if (failure) return failure;
       }
     }
-    if (grant === 'authorization_code' ? refuseCode : refuseRefresh) {
-      return Response.json({ error: 'invalid_grant', error_description: 'test-code' }, { status: 400 });
-    }
-    if (grant === 'refresh_token' && scenario.omitRotation) {
-      return Response.json({ access_token: jwt, expires_in: scenario.lifetime });
-    }
+    const reply = tokenFaultOrUnrotatedReply(scenario, jwt, grant);
+    if (reply) return reply;
     latestRefresh = `refresh-${grants.length}`;
     return Response.json({
       access_token: jwt, refresh_token: latestRefresh, expires_in: scenario.lifetime,
     });
   };
+  return { fetcher, grants };
+}
+
+function setup(scenario: Scenario = {}) {
+  const holder = tokenHolder({ waitMs: 0 });
+  let link: URL;
+  const exp = Math.floor(Date.now() / 1000) + (scenario.expired ? -1 : 3600);
+  const jwt = `eyJhbGciOiJIUzI1NiJ9.${Buffer.from(JSON.stringify({ exp })).toString('base64url')}.signature`;
+  const { fetcher, grants } = tokenEndpoint(scenario, jwt, () => link);
+  const deadline = scenario.deadline;
   const account = configuredAccount(true, config, holder, memoryStore().store, { fetch: fetcher, deadline });
   const signin = hostSignIn({ holder, account, apiKey: true, validate: async () => ok(undefined) });
   open.push(signin.close);
@@ -129,7 +164,7 @@ function setup(scenario: Scenario = {}) {
     return approvalCallback(link);
   }
   async function start() {
-    expect((await signin.signIn()).ok).toBe(true);
+    expectOk(await signin.signIn());
     return approved((await status()).link!);
   }
   return { account, approved, grants, holder, jwt, signin, start, status };
@@ -137,21 +172,22 @@ function setup(scenario: Scenario = {}) {
 
 it('exchanges a loopback code without a second login command', async () => {
   const { holder, jwt, start, status } = setup();
-  expect((await fetch(await start())).ok).toBe(true);
+  const responseOk = (await fetch(await start())).ok;
+  expect(responseOk).toBe(true);
   await expect.poll(status).toMatchObject({ signedIn: true });
   expect(await holder.get()).toBe(jwt);
 });
 
 it('uses JWT expiry when the North token response has a null lifetime', async () => {
   const { holder, jwt, signin, start } = setup({ lifetime: null });
-  expect((await signin.complete!((await start()).href)).ok).toBe(true);
+  expectOk(await signin.complete!((await start()).href));
   expect(await holder.get()).toBe(jwt);
 });
 
 it('rotates the refresh token on each renewal', async () => {
   const { account, holder, grants, jwt, signin, start, status } = setup();
   expect(await status()).toMatchObject({ sso: true, apiKey: true });
-  expect((await signin.complete!((await start()).href)).ok).toBe(true);
+  expectOk(await signin.complete!((await start()).href));
   expect(await holder.get()).toBe(jwt);
   await account!.renew();
   await account!.renew();
@@ -165,7 +201,7 @@ it('rejects the wrong state and accepts a pasted callback once', async () => {
   wrong.searchParams.set('state', 'wrong');
   expect((await signin.complete!(wrong.href)).ok).toBe(false);
   expect(grants).toEqual([]);
-  expect((await signin.complete!(callback.href)).ok).toBe(true);
+  expectOk(await signin.complete!(callback.href));
   expect((await signin.complete!(callback.href)).ok).toBe(false);
 });
 
@@ -192,7 +228,7 @@ it('drops the pending link at the timeout', async () => {
 it('cancels the pending attempt when a developer token is accepted', async () => {
   const { account, grants, signin, start, holder } = setup();
   const callback = await start();
-  expect((await signin.paste('developer-token')).ok).toBe(true);
+  expectOk(await signin.paste('developer-token'));
   expect((await signin.complete!(callback.href)).ok).toBe(false);
   await account!.renew();
   expect(grants).toEqual([]);
@@ -219,7 +255,7 @@ it('drops the callback when the host aborts the attempt', async () => {
 it('opens a new approval after a refused refresh and never submits that token again', async () => {
   const { account, grants, signin, start, status } = setup({ refuseRefresh: true });
   const callback = await start();
-  expect((await signin.complete!(callback.href)).ok).toBe(true);
+  expectOk(await signin.complete!(callback.href));
   await account!.renew();
   expect((await status()).link).toBeDefined();
   expect((await signin.complete!(callback.href)).ok).toBe(false);
@@ -239,25 +275,50 @@ it('does not retry a code exchange with Basic authentication when challenged', a
   expect(grants).toEqual(['authorization_code']);
 });
 
-it('keeps the registered redirect usable by paste when the loopback port is occupied', async () => {
+function refuseLoopback(error: Error) {
   vi.spyOn(Server.prototype, 'listen').mockImplementationOnce(function (this: Server) {
-    queueMicrotask(() => this.emit('error', Object.assign(new Error('Port in use'), { code: 'EADDRINUSE' })));
+    queueMicrotask(() => this.emit('error', error));
     return this;
   });
-  const { signin, start } = setup();
-  expect((await signin.complete!((await start()).href)).ok).toBe(true);
+}
+
+it('keeps the registered redirect usable by paste and notes the failed bind', async () => {
+  refuseLoopback(Object.assign(new Error('Port in use', { cause: new Error('bind refused') }), { code: 'EADDRINUSE' }));
+  const notes: string[] = [];
+  installErrorNotes(({ what, text }) => notes.push(`${what}: ${text}`));
+  try {
+    const { signin, start } = setup();
+    const callback = await start();
+    expectOk(await signin.complete!(callback.href));
+    expect(notes).toEqual([expect.stringContaining('Port in use: bind refused')]);
+    for (const secret of [callback.href, callback.searchParams.get('state')!, 'test-code']) {
+      expect(notes.join('')).not.toContain(secret);
+    }
+  } finally {
+    installErrorNotes(undefined);
+  }
+});
+
+it('keeps the initial token reply body failure instead of interpreting it as an empty reply', async () => {
+  refuseLoopback(Object.assign(new Error('Port in use'), { code: 'EADDRINUSE' }));
+  const cause = Object.assign(new Error('transport reset\n原文'), { provider: 'north', model: 'fixture-model' });
+  const { signin, start, status } = setup({ initialBodyError: new Error('token stream closed', { cause }) });
+  expect((await signin.complete!((await start()).href)).ok).toBe(false);
+  expect(await status()).toMatchObject({
+    problem: expect.stringContaining('north (fixture-model): token stream closed: transport reset\n原文'),
+  });
 });
 
 it('joins a refresh already in flight instead of exchanging the same rotating token twice', async () => {
   const gate = deferred<void>();
   const { account, grants, signin, start } = setup({ refreshGate: gate.promise });
-  expect((await signin.complete!((await start()).href)).ok).toBe(true);
+  expectOk(await signin.complete!((await start()).href));
   const renewal = account!.renew();
   await expect.poll(() => grants).toEqual(['authorization_code', 'refresh_token']);
   const login = signin.signIn();
   gate.resolve();
   await renewal;
-  expect((await login).ok).toBe(true);
+  expectOk(await login);
   expect(grants).toEqual(['authorization_code', 'refresh_token']);
 });
 
@@ -284,7 +345,7 @@ it('starts and finishes North account sign-in through the existing catalog comma
 it('keeps a paused request waiting through an unreachable renewal and resumes it on the retry', async () => {
   const gate = deferred<void>();
   const { account, holder, signin, start } = setup({ refreshGate: gate.promise });
-  expect((await signin.complete!((await start()).href)).ok).toBe(true);
+  expectOk(await signin.complete!((await start()).href));
   const request = holder.withRequest(new AbortController().signal, async () => {
     holder.refused(await holder.get());
     return holder.get();
@@ -300,7 +361,7 @@ it('keeps a paused request waiting through an unreachable renewal and resumes it
 
 it('retries a renewal answered with an empty reply', async () => {
   const { account, grants, holder, signin, start } = setup({ emptyReplies: 1 });
-  expect((await signin.complete!((await start()).href)).ok).toBe(true);
+  expectOk(await signin.complete!((await start()).href));
   const request = holder.withRequest(new AbortController().signal, async () => {
     holder.refused(await holder.get());
     return holder.get();
@@ -313,7 +374,7 @@ it('retries a renewal answered with an empty reply', async () => {
 
 it('retries a renewal whose response body cannot be read', async () => {
   const { account, grants, holder, signin, start } = setup({ brokenBodies: 1 });
-  expect((await signin.complete!((await start()).href)).ok).toBe(true);
+  expectOk(await signin.complete!((await start()).href));
   const request = holder.withRequest(new AbortController().signal, async () => {
     holder.refused(await holder.get());
     return holder.get();
@@ -326,7 +387,7 @@ it('retries a renewal whose response body cannot be read', async () => {
 
 it('retries a renewal the service answers with a server error', async () => {
   const { account, grants, holder, signin, start } = setup({ serverErrors: 1 });
-  expect((await signin.complete!((await start()).href)).ok).toBe(true);
+  expectOk(await signin.complete!((await start()).href));
   const request = holder.withRequest(new AbortController().signal, async () => {
     holder.refused(await holder.get());
     return holder.get();
@@ -341,7 +402,7 @@ it('keeps what the service said about a busy renewal in the failure log', async 
   const notes: string[] = [];
   installErrorNotes((note) => notes.push(`${note.what}: ${note.text}`));
   const { account, holder, signin, start } = setup({ serverErrors: 1 });
-  expect((await signin.complete!((await start()).href)).ok).toBe(true);
+  expectOk(await signin.complete!((await start()).href));
   const request = holder.withRequest(new AbortController().signal, async () => {
     holder.refused(await holder.get());
     return holder.get();
@@ -355,7 +416,7 @@ it('keeps what the service said about a busy renewal in the failure log', async 
 
 it('keeps the refresh token when a renewal returns none', async () => {
   const { account, grants, holder, signin, start } = setup({ omitRotation: true });
-  expect((await signin.complete!((await start()).href)).ok).toBe(true);
+  expectOk(await signin.complete!((await start()).href));
   holder.refused(await holder.get());
   await account!.renew();
   holder.refused(await holder.get());
@@ -365,23 +426,51 @@ it('keeps the refresh token when a renewal returns none', async () => {
 
 it('bounds a hung refresh without waiting for the browser deadline', async () => {
   const browser = new AbortController();
+  const modelDeadline = new AbortController();
+  const first = deferred<AbortSignal>();
+  const retry = deferred<void>();
+  const { signin, start, grants } = setup({
+    deadline: () => browser.signal,
+    async onRefresh(number, signal) {
+      if (number === 1) {
+        const aborted = once(signal, 'abort');
+        first.resolve(signal);
+        await aborted;
+        signal.throwIfAborted();
+      } else {
+        retry.resolve();
+      }
+    },
+  });
+  expectOk(await signin.complete!((await start()).href));
   const timeout = AbortSignal.timeout.bind(AbortSignal);
-  vi.spyOn(AbortSignal, 'timeout').mockImplementation((ms) => timeout(ms === control.timings.modelWait ? 1 : ms));
-  const { signin, start, grants } = setup({ hangRefresh: true, deadline: () => browser.signal });
-  expect((await signin.complete!((await start()).href)).ok).toBe(true);
-  const finished = deferred<void>();
-  const login = signin.signIn().finally(() => finished.resolve());
+  let deadlines = 0;
+  vi.spyOn(AbortSignal, 'timeout').mockImplementation((ms) => {
+    if (ms === control.timings.modelWait && ++deadlines === 1) return modelDeadline.signal;
+    return timeout(ms);
+  });
+  const login = signin.signIn();
   try {
-    await expect.poll(() => grants).toEqual(['authorization_code', 'refresh_token']);
-    let settled = false;
-    void finished.promise.then(() => { settled = true; });
-    await expect.poll(() => settled, { timeout: 300 }).toBe(true);
-    expect((await login).ok).toBe(false);
+    const entered = await Promise.race([first.promise, login]);
+    expect(entered).toBeInstanceOf(AbortSignal);
+    expect(grants).toEqual(['authorization_code', 'refresh_token']);
+    expect(deadlines).toBe(1);
+    const reason = new DOMException('Controlled model deadline', 'TimeoutError');
+    modelDeadline.abort(reason);
+    expect((entered as AbortSignal).reason).toBe(reason);
+    expect(await login).toMatchObject({ ok: false, error: { kind: 'failed' } });
     expect(browser.signal.aborted).toBe(false);
-    // A renewal that outlasts its deadline is tried again after the retry wait, without a new approval.
-    await expect.poll(() => grants.filter((grant) => grant === 'refresh_token').length).toBeGreaterThan(1);
+    await retry.promise;
+    expect(grants).toEqual(['authorization_code', 'refresh_token', 'refresh_token']);
+    expect(deadlines).toBe(2);
+    expect(browser.signal.aborted).toBe(false);
   } finally {
+    modelDeadline.abort();
     browser.abort();
     await login;
+    signin.close();
   }
 });
+
+vi.setConfig(processDeadlines('testTimeout', 'hookTimeout'));
+export const keepDefaultDeadlines = true;

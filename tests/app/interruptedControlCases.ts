@@ -1,6 +1,8 @@
+import { chained } from '../../src/domain/errors';
 import { expect, it, vi } from 'vitest';
 import { createCatalogSession } from '../../src/app/dispatchCatalog';
 import { CreateQuestion } from '../../src/app/commands/questions';
+import { waitForStep } from '../deadlines';
 import { Operation } from '../../src/domain/model';
 import { failRecoveryWrite, holdRecoveryWrite, operationWrite, recoveryApp, recoveryDeal } from './recoveryKit';
 
@@ -16,7 +18,7 @@ async function statusInterruption(status?: 'closed') {
     startedAt: app.store.services.clock.now(), targets: [question.id], baseRevs: { [question.id]: question.rev },
   });
   const saved = await app.repo.transaction({ writes: [{ kind: 'op', id, data: operation, expectedRev: null }] });
-  if (!saved.ok) throw new Error(saved.error.message);
+  if (!saved.ok) throw chained(saved.error.message, saved.error);
   return { app, operation, rev: saved.value[id] };
 }
 
@@ -46,7 +48,7 @@ it('does not overwrite a confirmation flag added during unchanged Retry settleme
   const window = createCatalogSession(app.store);
   const retry = window.dispatch({ name: 'Retry', input: { opId: operation.id } });
   try {
-    await held.entered;
+    await waitForStep(held.entered, 'the operation write to reach the recovery barrier');
     const input = { ...operation.input as object, confirmationRequired: true };
     expect(await transact({
       writes: [{ kind: 'op', id: operation.id, data: { ...operation, input }, expectedRev: rev }],
@@ -128,7 +130,7 @@ it('keeps a failure notice usable when its underlying Retry is busy', async () =
   const held = holdRecoveryWrite(app, pendingWrite);
   const busy = app.store.retryOp(operation.id, { quietRefusal: () => true });
   try {
-    await held.entered;
+    await waitForStep(held.entered, 'the operation write to reach the recovery barrier');
     expect(await window.dispatch(request)).toMatchObject({ ok: false, error: { reason: 'busy' } });
     held.release();
     expect(await busy).toMatchObject({ ok: false, error: { message: 'Journal unavailable' } });

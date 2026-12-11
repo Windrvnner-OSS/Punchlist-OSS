@@ -1,3 +1,4 @@
+import { expected, isKind } from '../domain/errors';
 import { causeOf } from './aiFailure';
 import type { Folder } from './logRepository';
 import { noted } from '../ports/errorNotes';
@@ -9,6 +10,13 @@ export type NumberedFolder = Pick<Folder, 'append' | 'read' | 'list' | 'size'>
 /** One file's text, with the label a damaged line in it is reported under (empty for the newest file). */
 // `unreadable` is why the file could not be read; the other files are still returned.
 export interface NumberedText { name: string; text: string; where: string; unreadable?: string }
+
+/** Count physical lines before skipping empty framing. Whitespace in damaged records stays as written. */
+export function* numberedLines(text: string): IterableIterator<{ raw: string; line: number }> {
+  for (const [index, raw] of text.split('\n').entries()) {
+    if (raw !== '') yield { raw, line: index + 1 };
+  }
+}
 
 /** Where a line goes, and what to do once it has been added. */
 interface Placement { target: string; afterAdding?: () => void }
@@ -59,8 +67,12 @@ export function numberedLog(local: NumberedFolder, prefix: string, cap: () => nu
     try {
       local.createExclusive(nameOf(current + 1));
     } catch (error) {
+      if (isKind(error, 'EEXIST')) {
+        expected(error, 'EEXIST');
+        return { target: nameOf(generationsOf().at(-1) ?? current) }; // another process rotated first
+      }
       noted(error, 'rotating the log');
-      return { target: nameOf(generationsOf().at(-1) ?? current) }; // another process rotated first
+      return { target: nameOf(current) };
     }
     const through = size + runSize > limit ? current : current - 1;
     return { target: nameOf(current + 1), afterAdding: () => dropOlder(generations, through) };

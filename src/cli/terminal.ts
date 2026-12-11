@@ -1,19 +1,20 @@
 import type { Writable } from 'node:stream';
-import { errorChainText } from '../domain/result';
+import { isKind } from '../domain/errors';
+import { errorText } from '../domain/result';
 
 /** Where text goes. A `Writable` fits, so a test can pass a plain stream. */
 export interface TextSink {
   write(text: string): unknown;
 }
 
-export type WriteFailure =
+type WriteFailure =
   /** The reader closed the pipe (EPIPE): not an error, the reader left on purpose. */
   | { stream: 'stdout' | 'stderr'; closed: true }
   /** Any other failed write, with the error's own text and causes. */
   | { stream: 'stdout' | 'stderr'; closed: false; message: string };
 
 /** A sink that can say whether what was written reached its reader (a question nobody saw must not be answered). */
-export interface DeliverySink extends TextSink {
+interface DeliverySink extends TextSink {
   /** Whether the stream is a terminal. */
   isTTY: boolean;
   delivered(): Promise<boolean>;
@@ -38,12 +39,12 @@ function guarded(stream: Writable & { isTTY?: boolean }, name: WriteFailure['str
   let broken = false;
   let failure: WriteFailure | undefined;
   const waiting: (() => void)[] = [];
-  const keep = (error: Error | null | undefined) => {
-    if (!error || broken) return;
+  const keep = (error: unknown) => {
+    if (broken) return;
     broken = true;
-    failure = (error as { code?: string }).code === 'EPIPE'
+    failure = isKind(error, 'EPIPE')
       ? { stream: name, closed: true }
-      : { stream: name, closed: false, message: errorChainText(error) };
+      : { stream: name, closed: false, message: errorText(error) };
   };
   stream.on('error', keep);
   const sink: DeliverySink = {
@@ -55,7 +56,7 @@ function guarded(stream: Writable & { isTTY?: boolean }, name: WriteFailure['str
       if (broken) return;
       pending += 1;
       stream.write(text, (error) => {
-        keep(error);
+        if (error != null) keep(error);
         pending -= 1;
         if (pending === 0) for (const wake of waiting.splice(0)) wake();
       });

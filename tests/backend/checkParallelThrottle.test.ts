@@ -1,9 +1,12 @@
+import { processDeadlines } from '../setup/processDeadlines';
 // @vitest-environment node
 // A busy reply from the service lowers how many of the check agent's runs go together, and the check still settles
 // every item (parallel checks, #1996). The gate itself is tested in modelGate.test.ts.
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { modelGate } from '../../src/backend/modelGate';
 import { deal, doc, holdUntil, itemsIn, OK, setup, val } from './reviewKit';
+
+vi.setConfig(processDeadlines('testTimeout'));
 
 const MANY = Array.from({ length: 400 }, (_v, i) => ({ id: `m${i}`, text: `Lock-up point ${i}` }));
 const DOCS = { d1: [doc(1, 'Credit Agreement.pdf', { summary: 'Senior credit agreement.', keywords: ['lock-up'] })] };

@@ -2,7 +2,7 @@
  * The lines of a change file, as written and as taken in: what each line holds, a version of a record as it is kept,
  * and a record's state (see changeLog.ts, which reads them).
  */
-import type { AuditEntry, RecordKind } from '../domain/model';
+import { schemaOf, type AuditEntry, type RecordKind } from '../domain/model';
 
 /**
  * One record written by one transaction. `base` names earlier versions the write builds on, several when a person
@@ -62,9 +62,8 @@ export interface Line {
    */
   op?: string;
   /**
-   * the lowest schema that carries every record in the line (absent: 1), not the schema of the build that wrote it, so
-   * that an older build is kept off only the records it would get wrong (#287). A build does not change a record last
-   * written by a newer schema.
+   * The lowest schema that carries the records and audit in this line (absent: 1). An older build cannot change a
+   * record written with a newer schema, but a line's audit does not raise its individual record schemas (#2062).
    */
   schema?: number;
 }
@@ -106,9 +105,11 @@ export function isLine(x: any): x is Line {
   return Array.isArray(x.recs) && x.recs.every(isRecChange);
 }
 
-/** The schema a line is marked with: the highest its records need, so a line of ordinary records stays at 1 (#287). */
-export function lineSchema(recs: { schema?: number }[]): number {
-  return Math.max(1, ...recs.map((rec) => rec.schema ?? 1));
+/** The schema a line is marked with: the highest its records and audit need; ordinary lines stay at 1 (#287, #2062). */
+export function lineSchema(recs: { schema?: number }[], audit?: readonly AuditEntry[]): number {
+  let schema = schemaOf('audit', audit);
+  for (const rec of recs) schema = Math.max(schema, rec.schema ?? 1);
+  return schema;
 }
 
 /** one line number per run of numbers that follow on: [first, last] */
@@ -125,3 +126,5 @@ export function runsOf(numbers: Iterable<number>): [number, number][] {
 export function sawWork(ranges: [number, number][], line: number): boolean {
   return ranges.some(([first, last]) => line >= first && line <= last);
 }
+
+export const recKey = (kind: string, id: string) => `${kind}/${id}`;

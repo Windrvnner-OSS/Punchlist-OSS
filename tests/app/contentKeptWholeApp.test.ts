@@ -1,4 +1,5 @@
 // Content from a file or the model passes through the commands as given, edge spaces and tabs included.
+import { expectOk } from '../expectOk';
 import { describe, it, expect } from 'vitest';
 import { make, deal, rowsFrom } from './importKit';
 import { CreateQuestion, SetResponse, UseAsResponse } from '../../src/app/commands/questions';
@@ -26,13 +27,13 @@ describe('commands keep content as given', () => {
     const findingId = Object.keys(store.get().findings)[0];
     const base = { title: 'Curtailment', workstream: 'Technical', body };
     const edited = await store.dispatch(EditFinding, { dealId, findingId, ...base, title: 'Curtailment risk', base });
-    expect(edited.ok).toBe(true);
+    expectOk(edited);
     expect(store.get().findings[findingId]).toMatchObject({ title: 'Curtailment risk', body });
     expect(store.get().findings[findingId].ownWords).toBeUndefined();
 
     const current = { ...base, title: 'Curtailment risk' };
     const cleared = await store.dispatch(EditFinding, { dealId, findingId, ...current, body: [], base: current });
-    expect(cleared.ok).toBe(true);
+    expectOk(cleared);
     expect(store.get().findings[findingId].body).toEqual([]);
   });
 
@@ -51,6 +52,12 @@ describe('commands keep content as given', () => {
   it('a paragraph typed into a finding with no model text before it is trimmed, and a blank one is dropped', () => {
     expect(typedParagraphs([' typed\t', '   ', 'more '], [])).toEqual(['typed', 'more']);
     expect(typedParagraphs(['same', 'same'], [' same ', 'other'])).toEqual([' same ', 'same']);
+  });
+
+  it('keeps spacing matches for plain paragraphs only', () => {
+    const held = [['same', { cite: 1 }], ' same '];
+    expect(typedParagraphs(['same', 'same'], held)).toEqual([' same ', 'same']);
+    expect(typedParagraphs(['same', ' same '], held)).toEqual(['same', ' same ']);
   });
 
   it('a model answer used as a response is stored as the answer has it', async () => {

@@ -1,16 +1,18 @@
 // @vitest-environment node
 // The pipeline on a real model. It runs only through npm run e2e:live, which asks for live calls with the key; it is
-// skipped otherwise. Light by default: every call goes to Haiku, with a hard cap on calls.
+// skipped otherwise. Light by default: every call goes to the configured fast model, with a hard cap on calls.
 //   npm run e2e:live -- tests/e2e/live.test.ts
-//   add PUNCHLIST_LIVE_ROUTING=1 to send the fast, standard and thorough tiers to Haiku, Sonnet and Opus.
+//   add PUNCHLIST_LIVE_ROUTING=1 to send the fast, standard and thorough tiers to their configured models.
 // It asserts what must hold whatever the model says: every reply was read, every citation opens a page of a real
 // document, and the plain facts of this small data room come out.
+import { expectOk } from '../expectOk';
 import { describe, it, expect, afterAll } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
 import { tmp, put, pdf, pcApp, newDeal } from './kit';
 import { logOf } from './splitKit';
-import { claudeService, CLAUDE_MODELS } from '../../src/backend/claude';
+import { claudeTestService } from '../backend/claudeTestService';
+import { claudeTiers } from '../fixtures/claudeTiers';
 import { liveModels } from '../../src/backend/model';
 import { CreateQuestion, SetResponse } from '../../src/app/commands/questions';
 import { dealQuestions } from '../../src/app/state';
@@ -31,7 +33,8 @@ describe.skipIf(!KEY)('the pipeline on Claude (live)', () => {
     put(vdr, '01 Finance/Credit Agreement.pdf', pdf('Clause 21.3 Distribution lock-up. The Borrower may make a Distribution only if the historic DSCR is at least 1.25x', 2));
     put(vdr, '01 Finance/Term sheet.pdf', pdf('Term sheet. Distribution lock-up DSCR 1.30x.', 1));
     put(vdr, '09 Misc/Lunch menu.pdf', pdf('Lunch menu. Soup and sandwiches'));
-    const service = claudeService({ key: KEY!, models: liveModels(process.env, CLAUDE_MODELS), maxCalls: 60 });
+    const models = liveModels(process.env, claudeTiers);
+    const service = claudeTestService(undefined, { key: KEY!, models, maxCalls: 60, maxRetries: undefined });
     const A = await pcApp(root, 'Office', { service, checklist: LIST, user: 'Live test' });
     try {
       const dealId = await newDeal(A, 'Proseware live', vdr);
@@ -44,13 +47,17 @@ describe.skipIf(!KEY)('the pipeline on Claude (live)', () => {
       expect(by.b1.result).toBe('finding'); expect(by.s1.result).toBe('gap'); expect(by.p1.result).toBe('satisfied');
       // the finding's citations open pages of real documents
       const findings = Object.values(A.store.get().findings).filter((f) => f.dealId === dealId); expect(findings.length).toBeGreaterThan(0);
-      for (const f of findings) for (const s of f.sources) { const pg = await A.backend.docs.page(dealId, { doc: s.doc, docId: s.docId }, s.loc); expect(pg.ok, `${s.doc} ${s.loc}`).toBe(true); }
+      for (const f of findings) for (const s of f.sources) {
+        const pg = await A.backend.docs.page(dealId, { doc: s.doc, docId: s.docId }, s.loc);
+        expectOk(pg, `${s.doc} ${s.loc}`);
+      }
       // an answer in a conversation, with a citation that opens
       const a = await A.backend.ai.answer({ dealId, message: 'What distribution lock-up ratio does the credit agreement set?', history: [], model: 'standard' });
-      expect(a.ok).toBe(true); if (!a.ok) return;
+      expectOk(a);
       expect(a.value.text).toMatch(/1\.25/); expect(a.value.sources.length).toBeGreaterThan(0);
       expect(notation(a.value.text)).toEqual([]);   // no LaTeX-style notation; plain symbols are fine
-      for (const s of a.value.sources) expect((await A.backend.docs.page(dealId, { doc: s.doc, docId: s.docId }, s.loc)).ok).toBe(true);
+      for (const s of a.value.sources) expectOk(await A.backend.docs.page(dealId, { doc: s.doc, docId: s.docId },
+        s.loc));
       // a response on the discrepancy: the backend sets it against the finding and records that it did. Whether the model
       // then calls the finding settled is its judgment, not the flow's; the live test proves the flow
       await A.store.dispatch(CreateQuestion, { dealId, text: 'Which distribution lock-up ratio applies?' });

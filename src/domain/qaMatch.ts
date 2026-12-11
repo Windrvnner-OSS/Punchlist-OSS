@@ -7,17 +7,22 @@ import { nameCanon } from './names';
 import { z } from 'zod';
 import { QuestionId, type Question } from './model';
 import { fileForms, type ImportRow } from './importExport';
+import { fail, ok, rejected, type Result } from './result';
 
-/** a row of the file, by its line in the file, the person chose to be that question */
+/** A preview-issued row and the permanent question id the person chose for it. */
 export const AcceptedMatch = z.object({
-  line: z.number().int().positive().describe('The row\'s line in the file'),
-  text: z.string().describe('The row\'s question text'),
+  rowHandle: z.string().min(1).describe('The row handle issued by the import preview'),
   questionId: QuestionId,
-});
+}).strict();
 export type AcceptedMatch = z.infer<typeof AcceptedMatch>;
 
-/** a row that matched no question, and the question it could be */
-export interface Suggestion { line: number; text: string; questionId: string; n: number; questionText: string }
+/** A row that matched no question, and the question it could be. */
+export interface Suggestion extends AcceptedMatch {
+  line: number;
+  text: string;
+  n: number;
+  questionText: string;
+}
 
 /** words only, with capitals, spacing and punctuation set aside: for suggesting where a row could slot in */
 const plain = (text: string) => text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
@@ -169,21 +174,20 @@ export function matchQuestions<Q extends MatchQuestion>(
   return matched;
 }
 
-/** `matched` with the person's accepted choices for rows that matched nothing, to questions nothing else took */
+/** Apply only the exact pairs the preview offered, without reusing a row. */
 export function withAccepted(
-  matched: Map<number, string>, rows: ImportRow[], accepted: AcceptedMatch[], known: ReadonlySet<string>,
-): Map<number, string> {
+  matched: Map<number, string>, suggestions: ReadonlyMap<number, Suggestion>, accepted: AcceptedMatch[],
+): Result<Map<number, string>> {
+  const byHandle = new Map([...suggestions].map(([index, choice]) => [choice.rowHandle, { index, choice }]));
   const result = new Map(matched);
-  const taken = new Set(matched.values());
-  for (const [idx, row] of rows.entries()) {
-    const choice = accepted.find((a) => a.line === lineOf(row, idx));
-    // a choice made for other wording (the mapping changed since) no longer applies
-    if (!choice || choice.text !== row.text) continue;
-    if (result.has(idx) || taken.has(choice.questionId) || !known.has(choice.questionId)) continue;
-    result.set(idx, choice.questionId);
-    taken.add(choice.questionId);
+  for (const { rowHandle, questionId } of accepted) {
+    const offered = byHandle.get(rowHandle);
+    if (!offered || offered.choice.questionId !== questionId || result.has(offered.index)) {
+      return fail(rejected('An accepted match no longer matches the import preview. Preview it again'));
+    }
+    result.set(offered.index, questionId);
   }
-  return result;
+  return ok(result);
 }
 
 /**
@@ -191,10 +195,10 @@ export function withAccepted(
  * from the same sender or none, that no row took: where the row could slot in. At most one row per question.
  */
 export function suggestMatches(
-  rows: ImportRow[], live: Question[], matched: ReadonlyMap<number, string>,
-): Suggestion[] {
+  rows: ImportRow[], live: Question[], matched: ReadonlyMap<number, string>, digest: string,
+): Map<number, Suggestion> {
   const taken = new Set(matched.values());
-  const out: Suggestion[] = [];
+  const out = new Map<number, Suggestion>();
   const sender = lookupSender(rows, live, OWN_SENDER);
   const wordsOf = new Map(live.map((q) => [q.id, plain(q.text)]));
   for (const [idx, row] of rows.entries()) {
@@ -205,7 +209,10 @@ export function suggestMatches(
       && (!name || !sender(q.askedBy) || sender(q.askedBy) === name));
     if (!hit) continue;
     taken.add(hit.id);
-    out.push({ line: lineOf(row, idx), text: row.text, questionId: hit.id, n: hit.n, questionText: hit.text });
+    out.set(idx, {
+      rowHandle: `${digest}:${idx}`, line: lineOf(row, idx), text: row.text,
+      questionId: hit.id, n: hit.n, questionText: hit.text,
+    });
   }
   return out;
 }

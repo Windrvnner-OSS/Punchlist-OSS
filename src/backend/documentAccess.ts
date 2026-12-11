@@ -1,10 +1,12 @@
-import { chained } from '../domain/errors';
-import { BUSY_WAITS, retryWhenBusy } from './nodeFolder';
+import { chained, isKind } from '../domain/errors';
+import { retryWhenBusy } from './nodeFolder';
+import { control } from '../control';
 import { retryWaitFor } from './sleep';
 import { isStopCut } from './stopCut';
 
 const waitForRetry = retryWaitFor();
-const canRetryAccess = (error: unknown) => !isDocumentAccessFailure(error) && !isStopCut(error);
+const canRetryAccess = (error: unknown) =>
+  !isDocumentAccessFailure(error) && !isStopCut(error) && !isKind(error, 'LOCAL_DATA_RECOVERY_PENDING');
 
 export function isDocumentAccessFailure(error: unknown): boolean {
   return (error as { documentAccess?: boolean } | null)?.documentAccess === true;
@@ -13,7 +15,7 @@ export function isDocumentAccessFailure(error: unknown): boolean {
 /** A synchronous access probe gets the same bounded waits as other filesystem reads. */
 export function readDocumentAccess<T>(what: string, read: () => T): T {
   try {
-    return retryWhenBusy(read, BUSY_WAITS, canRetryAccess);
+    return retryWhenBusy(read, control.timings.busyFileWaits, canRetryAccess);
   } catch (error) {
     if (!canRetryAccess(error)) throw error;
     throw accessFailure(what, error);
@@ -33,7 +35,7 @@ export async function readDocumentAccessAsync<T>(
       return await read();
     } catch (error) {
       if (!canRetryAccess(error)) throw error;
-      const wait = BUSY_WAITS[attempt];
+      const wait = control.timings.busyFileWaits[attempt];
       if (wait === undefined || !retry(error)) throw accessFailure(what, error);
       await waitForRetry(wait);
     }

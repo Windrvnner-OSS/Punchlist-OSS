@@ -7,8 +7,8 @@
  * One install id is used throughout: the repository's, kept in the PC's local folder (install.json).
  */
 import fs from 'node:fs';
-import { resultValue } from '../domain/result';
 import path from 'node:path';
+import { resultValue } from '../domain/result';
 import { LogRepository } from './logRepository';
 import { nodeDocuments } from './documents';
 import { familyLinksReader } from './searchMemo';
@@ -20,6 +20,7 @@ import { usageLog } from './usageLog';
 import { failureLog } from './failureLog';
 import { nodeFolder } from './nodeFolder';
 import { sweepAtStart } from './startSweep';
+import { hostPathCaseKey } from './hostPath';
 import { StoreKeeper } from './storeKeeper';
 import { conversationLog } from './conversationLog';
 import type { ModelService } from './service';
@@ -46,6 +47,7 @@ export interface BackendOptions {
   localPath: string;
   /** a folder on this PC for conversions and files being indexed */
   workPath: string;
+  privateRoots?: readonly string[];
   /** this PC's name as the others will see it beside its changes */
   label: string;
   /** who the model service last said is signed in, from a backend this one replaces on the same PC: conversations go on under that person until the session has loaded again */
@@ -135,8 +137,10 @@ export function composeBackend(o: BackendOptions): Backend {
   // the shared folder as one name, however it was reached (a mapped drive, a link; Windows paths ignore case): another one has an install id of its own
   let real = path.resolve(o.sharedPath); try { real = fs.realpathSync.native(o.sharedPath); }
   catch (error) { noted(error, 'resolving the Punchlist folder'); /* not there yet: as given */ }
-  const place = process.platform === 'win32' ? real.toLowerCase() : real;
-  const repo = new LogRepository({ shared, local, label: o.label, user: o.user, clock, machine: o.machine, place, inTouch: o.inTouch });
+  const place = hostPathCaseKey(real, process.platform);
+  const repo = new LogRepository({
+    shared, local, journal: local, label: o.label, user: o.user, clock, machine: o.machine, place, inTouch: o.inTouch,
+  });
   const installId = repo.id;
   const keeper = new StoreKeeper(o.service, local, { clock });
   const folders = (dealId: string) => dealFolders(repo, dealId);
@@ -149,7 +153,7 @@ export function composeBackend(o: BackendOptions): Backend {
   const index = wordIndex(local);                 // each PC's own, in its local folder
   const indexedPass = new IndexedFirstPass(
     local, () => ai, (dealId) => backend.beforeIndexedFirstPass?.(dealId),
-    (dealId) => backend.runningKeyInformation?.(dealId),
+    (dealId) => backend.runningKeyInformation?.(dealId), stopping.signal,
   );
   const failures = failureLog(local);
   // an error ignored on purpose is kept in this PC's failure log
@@ -185,17 +189,23 @@ export function composeBackend(o: BackendOptions): Backend {
     offline: () => rememberPerson(signed.offline()),
     load: async (options) => rememberPerson(await signed.load(options)),
   };
-  const conversations = conversationLog({ shared, local, installId, user: () => person ?? o.user(), clock });
+  const conversations = conversationLog({
+    shared, local, binding: place, user: () => person ?? o.user(), clock,
+    install: { id: installId, owns: () => repo.ownsSavedEffects() },
+  });
   indexedPass.start();
   // what a process that is gone left behind is removed in the background; the sweep never throws
   const sweepEnds = new AbortController();   // also ends when this backend is closed
-  void sweepAtStart({ ...o, installId, failures, clock, stop: AbortSignal.any([stopping.signal, sweepEnds.signal]) });
+  void sweepAtStart({ ...o, failures, clock, stop: AbortSignal.any([stopping.signal, sweepEnds.signal]) });
   ai.watchDeals(); // a checklist round a PC left unfinished is picked up by another that has the deal open
 
   const backend: Backend = {
     repo, ai, docs, session, conversations, installId, person: () => person, trim: docs.trimModelStore,
     ...(o.convert ? { sheets: libreOfficeSheets(o.convert) } : {}),
-    qaLogs: nodeQaLogs({ convert: o.convert }), failures,
+    qaLogs: nodeQaLogs({
+      convert: o.convert, storageRoots: [o.localPath, o.workPath, o.sharedPath, ...(o.privateRoots ?? [])],
+    }),
+    failures,
     idle: () => indexedPass.idle(),
     stopping: stopping.signal,
     stop: () => stopping.abort(new Error(HOST_STOPPING)),

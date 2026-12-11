@@ -1,5 +1,13 @@
+import { diligenceQuestions } from './dealList';
+import { processDeadlines } from '../setup/processDeadlines';
 // @vitest-environment node
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { expectOk } from '../expectOk';
 import { describe, expect, it, vi } from 'vitest';
+import { nodeFolder } from '../../src/backend/nodeFolder';
+import { errorText } from '../../src/domain/result';
 import { LocalChanges } from '../../src/backend/localChanges';
 import { COPIED, LogRepository } from '../../src/backend/logRepository';
 import { isLine, type Line } from '../../src/backend/changeLines';
@@ -8,17 +16,25 @@ import { sha256 } from '../../src/domain/sha256';
 import { Question } from '../../src/domain/model';
 import { Mem, quota, refuse } from '../adapters/memRepo';
 
+vi.setConfig(processDeadlines('testTimeout'));
+
+vi.mock('node:crypto', async (original) => {
+  const actual = await original<typeof import('node:crypto')>();
+  return { ...actual, hash: vi.fn(actual.hash) };
+});
+
 const dealId = 'd_00000000000000000000000001';
 const file = `changes-office-${dealId}-0001.jsonl`;
 const sidecar = 'pending-changes-office.json';
 const at = '2026-11-19T09:00:00.000Z';
+const wording = diligenceQuestions();
 
 function recordLine(seq: number, pc = 'office', count = 1): Line {
   const recs = Array.from({ length: count }, (_, index) => {
     const id = `q_${String(index + 1).padStart(26, '0')}`;
     const data = Question.parse({
       id, dealId, rev: 0, createdAt: at, updatedAt: at, n: index + 1,
-      text: `A person’s question ${index + 1}: "Confirm the agreement"`,
+      text: count === 1 ? `Counsel’s note: "${wording[seq - 1]}"` : wording[index],
     });
     return { kind: 'question' as const, id, ver: `${pc}.${seq}.${index}`, base: [], data, schema: 1 };
   });
@@ -63,12 +79,10 @@ describe('compact pending ownership (#503)', () => {
     const { id, data } = recordLine(7).recs[0];
     const hash = vi.spyOn(hashing, 'sha256');
     try {
-      expect((await repo.transaction({ writes: [{ kind: 'question', id, data, expectedRev: null }] })).ok)
-        .toBe(true);
+      expectOk(await repo.transaction({ writes: [{ kind: 'question', id, data, expectedRev: null }] }));
       expect(hash).toHaveBeenCalledTimes(1);
       expect(local.read(sidecar)).toBe('[]');
     } finally {
-      hash.mockRestore();
       await repo.close();
     }
   });
@@ -201,7 +215,7 @@ describe('a copied install reusing a pending sequence (#112)', () => {
       local, shared, label: 'Office', user: () => 'adoe', clock: () => at, newId: () => ids.shift()!, ...where,
     };
     const first = new LogRepository(options);
-    expect((await first.transaction(question('q1', 'Saved here'))).ok).toBe(true);
+    expectOk(await first.transaction(question('q1', 'Saved here')));
     const restore = refuse(shared, (text) => text.includes('"q2"'), () => new Error('EIO: refused'));
     expect((await first.transaction(question('q2', 'Refused by the shared folder'))).ok).toBe(false);
     restore();
@@ -252,7 +266,7 @@ describe('change file heal with a warm comparison hint', () => {
     const missing = lines[999];
     let repair = missing;
     if (fault === 'same-size replacement') {
-      lines[999] = missing.replace('Confirm', 'Replace');
+      lines[999] = missing.replace('Please confirm', 'Kindly confirm');
     } else if (fault === 'lost line') {
       lines.splice(999, 1);
     } else {
@@ -276,7 +290,7 @@ describe('change file heal with a warm comparison hint', () => {
       const { changes, shared, local, original, read } = warmChangeFile();
       const appended = Array.from({ length: 100 }, (_, index) => JSON.stringify(recordLine(2001 + index)) + '\n');
       for (const line of appended) {
-        expect(changes.appendShared(shared, file, line, () => false).ok).toBe(true);
+        expectOk(changes.appendShared(shared, file, line, () => false));
         changes.heal(shared, file);
       }
       expect(read).not.toHaveBeenCalled();
@@ -286,4 +300,90 @@ describe('change file heal with a warm comparison hint', () => {
       clock.mockRestore();
     }
   });
+});
+
+it('checks only the disk tail for a healthy local append and still keeps a torn tail aside', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'punchlist-local-tail-'));
+  try {
+    const local = nodeFolder(dir);
+    const changes = new LocalChanges(local, 'office');
+    const initial = JSON.stringify(recordLine(6)) + '\n';
+    local.write(file, initial);
+    const read = vi.spyOn(local, 'read');
+    const first = changes.append(file, raw + '\n');
+    changes.finish(first);
+    expect(read).not.toHaveBeenCalledWith(file);
+
+    const torn = JSON.stringify(recordLine(8));
+    local.append(file, torn);
+    const next = JSON.stringify(recordLine(9)) + '\n';
+    changes.finish(changes.append(file, next));
+    expect(read).toHaveBeenCalledWith(file);
+    expect(local.read(file)).toBe(initial + raw + '\n' + next);
+    expect(local.read(`torn-${file}`)).toBe(JSON.stringify(torn) + '\n');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+it.each(['local', 'shared'])('keeps the reason a %s append ran out of disk space', (place) => {
+  const local = new Mem();
+  const shared = new Mem();
+  const diagnostic = `unable to allocate the next change block on the ${place} volume`;
+  const changes = new LocalChanges(local, 'office');
+  (place === 'local' ? local : shared).append = () => {
+    throw Object.assign(new Error(diagnostic), { code: 'ENOSPC' });
+  };
+  expect(changes.appendShared(shared, file, raw + '\n', () => true)).toEqual({
+    ok: false,
+    error: { kind: 'storageFull', message: 'The disk is full', cause: diagnostic },
+  });
+});
+
+it('keeps all 1.1 million confirmed lines in journal order', () => {
+  const count = 1_100_000;
+  const local = new Mem();
+  const confirmed = (index: number) => JSON.stringify({ pc: 'office', seq: index + 1 });
+  const journal = Array.from({ length: count }, (_, index) => confirmed(index));
+  local.write(file, journal.join('\n') + '\n');
+  const lines = new LocalChanges(local, 'office').ownLines('office');
+  expect(lines).toHaveLength(count);
+  expect(lines.every((entry, index) => entry === journal[index])).toBe(true);
+}, 30_000);
+
+it('keeps a journal listing failure instead of returning an empty list', () => {
+  const local = new Mem();
+  const changes = new LocalChanges(local, 'office');
+  const cause = new Error('journal directory access denied');
+  vi.spyOn(local, 'list').mockImplementationOnce(() => { throw cause; });
+  let diagnostic: string | undefined;
+  try {
+    changes.ownLines('office');
+  } catch (error) {
+    diagnostic = errorText(error);
+  }
+  expect(diagnostic).toContain(cause.message);
+});
+
+it('checks the local append boundary without rereading confirmed history', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'changes-end-'));
+  try {
+    const local = nodeFolder(dir, []);
+    const changes = new LocalChanges(local, 'office');
+    const history = Array.from({ length: 2000 }, (_, index) => JSON.stringify(recordLine(index + 1)) + '\n').join('');
+    local.write(file, history);
+    const read = vi.spyOn(local, 'read');
+    const line = JSON.stringify(recordLine(2001)) + '\n';
+    changes.append(file, line);
+    expect(read).not.toHaveBeenCalledWith(file);
+    expect(local.read(file)).toBe(history + line);
+
+    local.append(file, 'cut off');
+    const next = JSON.stringify(recordLine(2002)) + '\n';
+    changes.append(file, next);
+    expect(local.read(file)).toBe(history + line + next);
+    expect(local.read(`torn-${file}`)).toBe('"cut off"\n');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });

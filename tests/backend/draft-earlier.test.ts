@@ -2,12 +2,14 @@
 // A draft finds earlier responses with the chat agent's loop: a model that searches the deal's Q&A log with its own
 // query (#1571): what it is shown, what it may name, and what happens when the search cannot be completed. At the
 // scale of a real log.
+import { expectOk } from '../expectOk';
 import { describe, it, expect } from 'vitest';
 import {
   setup, earlierFinds, doc, val, deal, qid, namedUngiven, questionRowsIn, recordsIn, type Call,
 } from './reviewKit';
 import type { Repository } from '../../src/ports';
 import { control } from '../../src/control';
+import { MODEL_TEXT_MAX } from '../../src/domain/importExport';
 import { ATTACHED } from '../../src/backend/roomPath';
 import { expectFencedEvidence, fenced } from './fence';
 import { cutOff } from '../../src/backend/limits';
@@ -124,7 +126,7 @@ describe('a draft asks a model to search the Q&A log for earlier responses', () 
   it('drafts from an attachment read and cited by its displayed path', async () => {
     const path = 'Attachments/Credit Agreement.pdf';
     const rec = { ...FA, folder: ATTACHED, rel: 'd1/install/credit.pdf' };
-    const text = `The ratio in ${path} is 1.20x. [1]`;
+    const text = `The ratio in ${path} is 1.20x. [^1]`;
     const s = setup(
       (c) => isDraft(c) ? { status: 'found', text, sources: [{ doc: path, page: 1 }] } : {},
       { d1: [rec] },
@@ -176,7 +178,7 @@ describe('a draft asks a model to search the Q&A log for earlier responses', () 
     const then = (c: Call) => (c.prompt.includes('You searched Q&A')
       ? { text: rowsIn(c).join('\n') } : { tool: 'search', what: 'qa', query: 'lock-up' });
     const once = await run((c, n) => (n === 1 ? { text: 'None.' } : then(c)));
-    expect(once.r.ok).toBe(true);
+    expectOk(once.r);
     expect(once.s.calls.find(isDraft)!.prompt).toContain(qid(1));
     const always = await run(() => ({ text: 'None.' }));
     expect(always.r.ok).toBe(false);
@@ -273,7 +275,7 @@ describe('a draft asks a model to search the Q&A log for earlier responses', () 
     it('the first turn, which begins the conversation, and a later turn in it, are each asked again', async () => {
       for (const failed of [1, 2]) {
         const { s, r } = await drafted(failing(new Set([failed])));
-        expect(r.ok).toBe(true);
+        expectOk(r);
         expect(s.earlierCalls.length).toBeGreaterThan(2);
         expect(s.calls.find(isDraft)!.prompt).toContain(qid(1));
       }
@@ -308,7 +310,7 @@ describe('a draft asks a model to search the Q&A log for earlier responses', () 
       await deal(s.repo);
       const open = { n: 2, text: 'Is it open?', response: '', status: 'open' };
       await questions(s.repo, [answered(1, 'Which lock-up ratio applies?'), open]);
-      expect((await draftOf(s)).ok).toBe(true);
+      expectOk(await draftOf(s));
       const [first, , again] = s.earlierCalls;
       const block = first.prompt.match(fenced(NEW))?.[0];
       expect(block).toBeDefined();
@@ -321,7 +323,7 @@ describe('a draft asks a model to search the Q&A log for earlier responses', () 
     it('asks again a reply cut off, and fails only when it is cut off again', async () => {
       const cut = () => { throw cutOff('The reply was cut off.'); };
       const once = await drafted((c, n) => (n === 1 ? cut() : search(c)));
-      expect(once.r.ok).toBe(true);
+      expectOk(once.r);
       const always = await drafted(cut);
       expect(always.r.ok).toBe(false);
       expect(always.s.earlierCalls.length).toBeGreaterThan(1);
@@ -330,14 +332,58 @@ describe('a draft asks a model to search the Q&A log for earlier responses', () 
 
     it('asks again a reply with nothing in it', async () => {
       const { s, r } = await drafted((c, n) => (n === 1 ? '' : search(c)));
-      expect(r.ok).toBe(true);
+      expectOk(r);
       expect(s.calls.find(isDraft)!.prompt).toContain(qid(1));
     });
 
     it.each(['inline', 'hybrid', 'native'] as const)('drafts with the earlier response in %s mode', async (mode) => {
       const { s, r } = await drafted(search, { toolCalls: mode });
-      expect(r.ok).toBe(true);
+      expectOk(r);
       expect(s.calls.find(isDraft)!.prompt).toContain(qid(1));
     });
   });
+});
+
+it('reused answer keeps its words and leaves its atoms and sources on the original', async () => {
+  const s = setup((call) => isDraft(call) ? { status: 'found', text: '', reused: [qid(1)] } : {}, { d1: [FA] },
+    { earlier: earlierFinds('lock-up ratio', /lock-up ratio/) });
+  await deal(s.repo);
+  const words = 'Ratio  as agreed [^1].\n  Next line. ';
+  const response = ['Ratio', { cite: 1, before: ' ' }, '  as agreed [^1].\n  Next line. '];
+  const sources = [{ doc: 'Earlier terms.pdf', loc: 'p. 3' }];
+  const provenance = { origin: 'ai', sources, actor: 'local', at: '2026-01-01T00:00:00.000Z' };
+  await questions(s.repo, [answered(1, 'Which lock-up ratio applies?')], { 1: { response, provenance } });
+  const reply = val(await draftOf(s));
+  expect(reply).toEqual({
+    status: 'found', text: '', quotation: 'As answered to Lender B (Q1): ' + words, sources: [],
+  });
+  expect(val(await s.repo.get('question', qid(1)))?.envelope.data).toMatchObject({ response, provenance });
+});
+
+it('measures the draft model target in plain cell characters', async () => {
+  const words = 'A'.repeat(MODEL_TEXT_MAX - 1) + '.';
+  const s = setup((call) => isDraft(call)
+    ? { status: 'found', text: words + ' [^1]', sources: [{ doc: FA.docId, page: 14 }] }
+    : {}, { d1: [FA] });
+  await deal(s.repo);
+  const reply = val(await draftOf(s));
+  expect(reply.text.length).toBe(words.length + ' [^1]'.length);
+  expect(reply.sources).toHaveLength(1);
+});
+
+it('Q&A search sees literal brackets but not attached ones', async () => {
+  const s = setup(() => ({ status: 'none' }), { d1: [FA] }, {
+    earlier: earlierFinds('lock-up ratio', /lock-up ratio/),
+  });
+  await deal(s.repo);
+  const sources = [{ doc: 'Terms.pdf', docId: 'terms', loc: 'p. 1' }];
+  const response = ['Literal [^2] evidence', { cite: 1, before: ' ' }];
+  await questions(s.repo, [answered(1, 'Which lock-up ratio applies?')], {
+    1: { response, provenance: { origin: 'chat', sources } },
+  });
+  val(await draftOf(s));
+  const search = s.earlierCalls.find((call) => rowsIn(call).includes(qid(1)));
+  expect(search?.prompt).toContain('Literal [^2] evidence');
+  expect(search?.prompt).not.toContain('[^1]');
+  expect(search?.prompt).not.toContain('[object Object]');
 });

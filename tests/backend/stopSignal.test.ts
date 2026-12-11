@@ -1,9 +1,11 @@
+import { processDeadlines } from '../setup/processDeadlines';
 // @vitest-environment node
 // #2009: a model call ends when the request it serves is stopped, on every connector, instead of running to its
 // own time limit and saving its reply afterwards. The stand-ins never answer; only the stop can end the call.
-import { describe, it, expect } from 'vitest';
+import { afterEach, describe, it, expect, vi } from 'vitest';
+import { FAST_QUESTION as question } from './connectorAgentKit';
 import { hostModelOptions } from '../../src/host/hostModel';
-import { claudeService } from '../../src/backend/claude';
+import { claudeTestService } from './claudeTestService';
 import { cloudClaudeService } from '../../src/backend/cloudClaude';
 import { northService } from '../../src/backend/north';
 import { openAiService } from '../../src/backend/openai';
@@ -11,9 +13,9 @@ import { callSignal, tokenHolder, withoutSignInRequest, withStopSignal } from '.
 import { isStopCut } from '../../src/backend/stopped';
 import { deferred } from '../fixtures/deferred';
 
-const MODELS = { fast: 'small-model', standard: 'mid-model', thorough: 'large-model' };
-const question = { model: 'fast', prompt: 'q' } as const;
+vi.setConfig(processDeadlines('testTimeout'));
 
+const MODELS = { fast: 'small-model', standard: 'mid-model', thorough: 'large-model' };
 /** A fetch that never answers and records its signal, so the test can stop the request mid-call. */
 function stalledFetch() {
   const entered = deferred<void>();
@@ -32,7 +34,7 @@ function stalledFetch() {
 }
 
 const connectors = {
-  claude: (fetch: typeof globalThis.fetch) => claudeService({ key: 'k', fetch }),
+  claude: (fetch: typeof globalThis.fetch) => claudeTestService({ fetch }, { key: 'k', maxRetries: undefined }),
   north: (fetch: typeof globalThis.fetch) => northService({
     address: 'https://north.example.com', token: tokenHolder({ waitMs: 2000, token: 'good-token' }), models: MODELS,
     fetch,
@@ -146,5 +148,37 @@ describe('what must still happen after a stop', () => {
     expect(error).toMatchObject({ code: 'unreachable' });
     expect(isStopCut(error)).toBe(true);
     expect(Date.now() - started).toBeLessThan(4000);
+  });
+});
+
+describe('model call deadlines', () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it.each(['stop', 'timeout'] as const)('ends a POST on %s', (first) => {
+    const stop = new AbortController();
+    const timeout = new AbortController();
+    vi.spyOn(AbortSignal, 'timeout').mockReturnValue(timeout.signal);
+    const signal = withStopSignal(stop.signal, () => callSignal(60_000, 'POST'));
+    const reason = new Error('Model call ended');
+    (first === 'stop' ? stop : timeout).abort(reason);
+    expect(signal.reason).toBe(reason);
+  });
+
+  it('uses only the timeout for DELETE even after a stop', () => {
+    const stop = AbortSignal.abort(new Error('Request stopped'));
+    const timeout = new AbortController();
+    vi.spyOn(AbortSignal, 'timeout').mockReturnValue(timeout.signal);
+    const signal = withStopSignal(stop, () => callSignal(60_000, 'DELETE'));
+    expect(signal).toBe(timeout.signal);
+    expect(signal.aborted).toBe(false);
+    const reason = new Error('Cleanup timed out');
+    timeout.abort(reason);
+    expect(signal.reason).toBe(reason);
+  });
+
+  it('uses only the timeout outside a stop scope', () => {
+    const timeout = new AbortController();
+    vi.spyOn(AbortSignal, 'timeout').mockReturnValue(timeout.signal);
+    expect(callSignal(60_000)).toBe(timeout.signal);
   });
 });

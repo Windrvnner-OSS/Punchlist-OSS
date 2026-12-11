@@ -1,13 +1,12 @@
 // @vitest-environment node
 import { beforeEach, expect, it, vi } from 'vitest';
-import { type DocLine, nodeDocuments } from '../../src/backend/documents';
+import { type DocLine, nodeDocuments, type DocRecord } from '../../src/backend/documents';
 import type { LinkRead } from '../../src/backend/familyLinks';
 import { automaticFamilies } from '../../src/backend/families';
 import { familyDraftRefs, familyListing } from '../../src/backend/familyClues';
 import { StandInService } from '../../src/backend/service';
 import { StoreKeeper } from '../../src/backend/storeKeeper';
 import { Mem } from '../adapters/memRepo';
-import type { DocRecord } from '../../src/backend/documents';
 import { searchMemo } from '../../src/backend/searchMemo';
 import { ATTACHED } from '../../src/backend/roomPath';
 import { clock, tmp, val } from './docsKit';

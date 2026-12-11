@@ -3,6 +3,7 @@ import { afterEach, expect, it } from 'vitest';
 import { createCatalogSession } from '../../src/app/dispatchCatalog';
 import { keepImportedLog, logOf, updateQaLog } from '../../src/app/qaLog';
 import { entriesOf } from '../../src/app/commands/keptVersions';
+import { TakeFromQaLog } from '../../src/app/commands/qaLogs';
 import { SetResponse } from '../../src/app/commands/questions';
 import { dealQuestions } from '../../src/app/state';
 import { ok } from '../../src/domain/result';
@@ -172,4 +173,28 @@ it('describes each new public log result in the catalog', async () => {
       outputSchema: expect.any(Object),
     });
   }
+});
+
+it('takes good workbook rows before and after an unusable row', async () => {
+  const { call, dealId, store } = await fixture();
+  for (const text of ['First?', 'Second?', 'Third?']) {
+    expect(await call('CreateQuestion', { dealId, text })).toMatchObject({ ok: true });
+  }
+  const [first, bad, last] = dealQuestions(store.get(), dealId);
+  const result = await store.dispatch(TakeFromQaLog, { dealId, set: {
+    [first.id]: { response: 'First answer' },
+    [bad.id]: { received: 'not a date' },
+    [last.id]: { response: 'Third answer' },
+  } });
+  expect(result).toMatchObject({ ok: true });
+  expect(store.get().questions[first.id].response).toBe('First answer');
+  expect(store.get().questions[bad.id]).toEqual(bad);
+  expect(store.get().questions[last.id].response).toBe('Third answer');
+});
+
+it('identifies the deal when its Q&A log is missing', async () => {
+  const { call, dealId } = await fixture();
+  expect(await call('QaLogStatus', { deal: dealId })).toMatchObject({
+    ok: false, error: { kind: 'notFound', recordId: dealId },
+  });
 });

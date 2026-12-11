@@ -9,30 +9,29 @@
  * The key is given by the caller and never written anywhere. Each tier goes to its own model (`models`); the
  * live tests alone send every tier to the fast model (liveModels in src/backend/model.ts).
  */
-import { withoutSecrets } from '../domain/errors';
+import { chained, withoutSecrets } from '../domain/errors';
 import Anthropic, { toFile, type Middleware } from '@anthropic-ai/sdk';
 import { withJoinedShared, type ModelService, type ReportUse } from './service';
-import { callSignal, currentStopSignal, type SignInToken } from './signInToken';
+import { currentStopSignal, type SignInToken } from './signInToken';
 import { stopCut, untilStopped } from './stopped';
 import type { Converter } from './convert';
 import { SERVICE, control } from '../control';
 import { classify, errorEnvelope, ModelError, quotaFailure } from './modelError';
 import { cutOff, limitsOf } from './limits';
-import { modelGate } from './modelGate';
+import { reportBusyResponse } from './modelGate';
 import {
-  busy, readJsonBody, requestAborted, retryDelayMs, retryDroppedRequest, shouldRetry, unreachableError, unreadBody,
+  readDiagnosticText, readJsonBody, requestAborted, retryDelayMs, retryDroppedRequest, shouldRetry,
+  unreachableError, unreadBody,
 } from './requestRetry';
+import { requestSecrets, withClaudeRetryNotes } from './claudeRetryNotes';
+import { noteRequestRetry } from './requestDiagnostics';
 import { storable } from './modelDocuments';
-
-/** the current Claude models for the three tiers (the control file can pass others in `models`) */
-export const CLAUDE_MODELS = { fast: 'claude-haiku-5-5', standard: 'claude-sonnet-5-5', thorough: 'claude-opus-5-5' };
-const NAMES: Record<string, string> = { 'claude-haiku-5-5': 'Claude Haiku 5.5', 'claude-sonnet-5-5': 'Claude Sonnet 5.5', 'claude-opus-5-5': 'Claude Opus 5.5' };
 
 interface ClaudeOptions {
   /** the API key, or where the person's signed-in key comes from (src/backend/signInToken.ts): calls wait while there is none */
   key: string | SignInToken;
-  /** the model for each tier; CLAUDE_MODELS when left out */
-  models?: { fast: string; standard: string; thorough: string };
+  /** the caller-supplied model for each tier */
+  models: { fast: string; standard: string; thorough: string };
   /** who whoami() names; without it whoami() fails and the PC's signed-in user is used (src/backend/session.ts) */
   who?: string;
   /** stop with an error after this many calls to complete(), as a guard on spend in tests */
@@ -51,6 +50,18 @@ interface ClaudeOptions {
     parts(ids: string[] | undefined): (Anthropic.DocumentBlockParam | Anthropic.TextBlockParam)[];
     checkSignIn(): Promise<void>;
   } & Pick<ModelService, 'upload' | 'remove' | 'list'>;
+}
+
+// Decision: a refused credential waits for replacement, without losing the provider diagnostic if the wait ends.
+async function replacementKey(
+  source: SignInToken, refusedKey: string, refusal: InstanceType<typeof Anthropic.AuthenticationError>,
+) {
+  try {
+    return await source.get();
+  } catch (error) {
+    const diagnostic = withoutSecrets(refusal.message, [refusedKey]);
+    throw chained(diagnostic, error);
+  }
 }
 
 /** What the calls cost, for the usage log and for the person who pays. `uploaded` is what this service put in the store and has not removed. */
@@ -83,34 +94,28 @@ class RequestEnded extends Error {
 /** Undici reports a lost response body as a terminated stream. */
 const replyDropped = (error: unknown) => error instanceof TypeError && error.message === 'terminated';
 
-function requestRetries(timeoutMs: number): Middleware {
-  return async (request, next, { options }) => {
+function requestRetries(timeoutMs: number, maxRetries: number): Middleware {
+  return withClaudeRetryNotes(async (request, next, { options }, signal) => {
     const method = request.method ?? 'GET';
-    const deadline = callSignal(timeoutMs, method);
-    const signal = request.signal ? AbortSignal.any([request.signal, deadline]) : deadline;
     const inference = method === 'POST' && options?.path === '/v1/messages';
     try {
-      return await untilAbort(signal, async () => {
+      const secrets = requestSecrets(request.headers);
+      const received = await untilAbort(signal, async () => {
         const received = await next({ ...request, signal });
-        const secrets = requestSecrets(request.headers);
-        const response = await sdkReply(received, secrets, method === 'POST' && options?.path === '/v1/files');
-        if (response.status !== 409 && busy(response.status) && shouldRetry(response.status, response.headers)) {
-          modelGate.throttled(retryDelayMs(response.headers));
-        }
-        if (response.status === 200 && response.body) return finishRead(response, secrets);
-        return response;
+        if (received.status === 200 && received.body) return finishRead(received, secrets);
+        return received;
       });
+      const response = await sdkReply(received, secrets, method === 'POST' && options?.path === '/v1/files', signal);
+      if (shouldRetry(response.status, response.headers)) {
+        reportBusyResponse(response.status, () => retryDelayMs(response.headers));
+      }
+      return response;
     } catch (error) {
       if (error instanceof RequestEnded) throw error;
       if (!signal.aborted && retryDroppedRequest(error, method, inference)) throw error;
       throw requestEnded(error);
     }
-  };
-}
-
-function requestSecrets(headers: HeadersInit | undefined): string[] {
-  const requestHeaders = new Headers(headers);
-  return [requestHeaders.get('x-api-key') ?? '', requestHeaders.get('authorization')?.slice(7) ?? ''];
+  }, maxRetries, timeoutMs);
 }
 
 /** A refused credential goes through the SDK's normal authentication error path, without an HTTP retry. */
@@ -121,17 +126,24 @@ function keepCredentialRefusal(response: Response): Response {
 }
 
 /** Explicit caps and refusals do not go through the SDK's transport retry path. */
-async function sdkReply(response: Response, secrets: string[], upload: boolean): Promise<Response> {
+async function sdkReply(
+  response: Response, secrets: string[], upload: boolean, signal: AbortSignal,
+): Promise<Response> {
   const { status } = response;
   const directed = response.headers.get('x-should-retry') === 'true';
   if (status === 401 && directed) return keepCredentialRefusal(response);
   const inspectRefusal = (status === 400 || status === 403 || status === 413 || status === 422 || upload)
     && !response.ok && directed;
   if (status !== 429 && status !== 402 && !inspectRefusal) return response;
+  const retryable = shouldRetry(status, response.headers);
   let raw: string;
   try {
-    raw = await response.clone().text();
+    // A retryable status survives expiry of its optional diagnostic read (#1886).
+    raw = retryable
+      ? await readDiagnosticText(response, signal)
+      : await untilAbort(signal, () => response.clone().text());
   } catch (error) {
+    if (signal.aborted) throw error;
     // A received status still counts when reading the optional details fails (#1886).
     raw = withoutSecrets(unreadBody(error), secrets);
     if (!inspectRefusal) return new Response(raw, response);
@@ -145,7 +157,7 @@ async function sdkReply(response: Response, secrets: string[], upload: boolean):
     const refusal = classify({ provider: 'claude', status, headers: response.headers, providerCode, text, upload });
     if (refusal && refusal.code !== 'unreachable') throw requestEnded(refusal);
   }
-  return response;
+  return retryable ? new Response(raw, response) : response;
 }
 
 /** Read successful bodies inside the SDK attempt when they can be retried after a drop. The SDK can still parse
@@ -220,11 +232,20 @@ function checkStop(reason: Anthropic.Message['stop_reason'], text: string, maxTo
   }
 }
 
+async function listedModelNames(client: Anthropic): Promise<Map<string, string>> {
+  const names = new Map<string, string>();
+  for await (const model of client.models.list()) {
+    names.set(model.id, model.display_name || model.id);
+  }
+  return names;
+}
+
 export function claudeService(o: ClaudeOptions): ModelService & { use: ClaudeUse } {
   // one client per key: a new key from a sign-in makes a new client, and a refused key asks for a sign-in and waits
   // the client's timeout is the control file's, as on the other connectors; set, it also lets the SDK send any limits.outputTokens
   // without streaming (unset, it refuses a reply that could take longer than ten minutes)
   const timeout = o.timeoutMs ?? control.timings.modelCall;
+  const maxRetries = o.maxRetries ?? control.limits.aiRetries;
   let client: Anthropic | null = null, clientKey = '';
   // A caller's stop ends the whole SDK call, including the SDK's own sleeps between attempts (#2009). The abandoned
   // attempt is refused by the middleware's deadline signal, so it sends nothing more. A DELETE is cleanup and is not
@@ -237,31 +258,34 @@ export function claudeService(o: ClaudeOptions): ModelService & { use: ClaudeUse
   function clientFor(key: string): Anthropic {
     if (!client || key !== clientKey) {
       client = new Anthropic({
-        apiKey: key, authToken: null, maxRetries: o.maxRetries ?? control.limits.aiRetries, timeout,
-        middleware: [requestRetries(timeout)], ...(o.fetch ? { fetch: o.fetch } : {}),
+        apiKey: key, authToken: null, maxRetries, timeout,
+        middleware: [requestRetries(timeout, maxRetries)], ...(o.fetch ? { fetch: o.fetch } : {}),
       });
       clientKey = key;
     }
     return client;
   }
-  async function call<T>(run: (c: Anthropic) => Promise<T>, stoppable = true): Promise<T> {
+  async function call<T>(run: (c: Anthropic) => Promise<T>, stoppable = true, model?: string): Promise<T> {
+    const source = o.key;
+    let key = typeof source === 'string' ? source : await source.get();
     for (;;) {
-      const key = typeof o.key === 'string' ? o.key : await o.key.get();
       try {
         return await raceStop(run(clientFor(key)), stoppable);
-      } catch (e) {
-        if (!(typeof o.key !== 'string' && e instanceof Anthropic.AuthenticationError)) throw e;
-        o.key.refused(key);
+      } catch (error) {
+        if (typeof source === 'string' || !(error instanceof Anthropic.AuthenticationError)) throw error;
+        noteRequestRetry(error, { provider: 'claude', model }, [key]);
+        source.refused(key);
+        key = await replacementKey(source, key, error);
       }
     }
   }
   const send = (input: Anthropic.MessageCreateParamsNonStreaming) =>
-    o.transport ? o.transport.messages(input) : call((client) => client.messages.create(input));
+    o.transport ? o.transport.messages(input) : call((client) => client.messages.create(input), true, input.model);
   const documents = (files?: string[]) => o.transport?.parts(files)
     ?? (files ?? []).map((id) => ({
       type: 'document', source: { type: 'file', file_id: id }, ...(names.has(id) ? { title: names.get(id) } : {}),
     }));
-  const tiers = o.models ?? CLAUDE_MODELS;
+  const tiers = o.models;
   const use: ClaudeUse = { calls: 0, input: 0, output: 0, byModel: {}, uploaded: [], log: [] };
 
   function countUsage(usage: Anthropic.Usage | undefined, report?: ReportUse): number | undefined {
@@ -319,7 +343,9 @@ export function claudeService(o: ClaudeOptions): ModelService & { use: ClaudeUse
     },
     async models() {
       const ids = [tiers.fast, tiers.standard, tiers.thorough];
-      const models = [...new Set(ids)].map((id) => ({ id, name: NAMES[id] ?? id }));
+      // Cloud transports have no direct Claude model-list endpoint.
+      const displayNames = o.transport ? undefined : await call(listedModelNames).catch((error) => failed(error));
+      const models = [...new Set(ids)].map((id) => ({ id, name: displayNames?.get(id) ?? id }));
       return { models, default: tiers.standard, ...tiers };
     },
     async complete(input, report, recordPromptChars) {

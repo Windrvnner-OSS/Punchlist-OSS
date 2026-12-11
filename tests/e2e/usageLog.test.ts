@@ -1,7 +1,10 @@
 // @vitest-environment node
+import { processDeadlines } from '../setup/processDeadlines';
+import { processTimeout } from '../deadlines';
+import { expectOk } from '../expectOk';
 import fs from 'node:fs';
 import path from 'node:path';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { newDeal, pcApp, pdf, put, StandInService, tmp } from './kit';
 import type { UsageEntry, UsageLine } from '../../src/ports/usage';
 import { isAgentAsk, itemsIn } from '../backend/reviewKit';
@@ -15,7 +18,8 @@ it('keeps the first pass tally on this PC and reports damaged lines after restar
   put(room, 'Facility.pdf', pdf('Facility agreement'));
   const service = new StandInService((call) => JSON.stringify(isAgentAsk(call)
     ? { items: itemsIn(call).map(({ tag }) => ({ id: tag, result: 'gap', need: 'No evidence.' })) }
-    : { summary: 'Facility agreement', keywords: ['facility'], text: 'Facility agreement', sources: [] }));
+    : { summary: 'Facility agreement', keywords: ['facility'],
+      text: [[{ sentence: 'Facility agreement', absent: true }]], sources: [] }));
   service.usageOf = () => ({ input: 10, output: 2 });
   const options = {
     service, settleMs: 1,
@@ -49,7 +53,7 @@ it('keeps the first pass tally on this PC and reports damaged lines after restar
 
     const question = { dealId, message: 'What is here?', history: [], model: 'standard' };
     const chat = await restarted.backend.ai.answer(question);
-    expect(chat.ok).toBe(true);
+    expectOk(chat);
     await restarted.backend.idle();
     const after = await restarted.backend.ai.usageLog({ dealId });
     expect(after.slice(0, entries.length)).toEqual(entries);
@@ -62,4 +66,7 @@ it('keeps the first pass tally on this PC and reports damaged lines after restar
     await restarted.backend.close();
     fs.rmSync(root, { recursive: true, force: true });
   }
-}, 30_000);
+}, processTimeout);
+
+vi.setConfig(processDeadlines('testTimeout'));
+export const keepDefaultDeadlines = true;

@@ -1,13 +1,15 @@
-import { execFile, execFileSync } from 'node:child_process';
+import { execFile, execFileSync, type ToolExecFile } from '../backend/toolProcess';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { control } from '../control';
 import type { Backend } from '../backend/compose';
+import { resolvedHostPathKey } from '../backend/hostPath';
 import { hasTeamRecords } from '../backend/teamFolderFiles';
 
-import { savedFolder } from './folderKeeper';
-import { noted, notedUnless } from '../ports/errorNotes';
+import { savedFolder, savedFolderOverlap } from './folderKeeper';
+import { chained, expected, isKind } from '../domain/errors';
+import { noted } from '../ports/errorNotes';
 /** The folder inside a person's OneDrive that holds the team's shared records. */
 export const SHARED_FOLDER = control.host.sharedFolder;
 /** how often the model service's file store is checked and trimmed to its limit (host.trimEvery) */
@@ -46,6 +48,16 @@ export function placesFor(
   };
 }
 
+/** The install's private folders, including the parents of temporary and staged work. */
+export const otherPrivateRoots = (places: Places, preferencesPath: string) =>
+  [places.workPath, places.libreOfficeProfile, preferencesPath];
+
+export function savedSharedFolderProblem(places: Places, preferencesPath: string): string | null {
+  return savedFolderOverlap(
+    places.sharedPath, [places.localPath, ...otherPrivateRoots(places, preferencesPath)],
+  );
+}
+
 /** the person's OneDrive folders as Windows names them, the work account's first */
 const oneDrives = (env: NodeJS.ProcessEnv) =>
   [env.OneDriveCommercial, env.OneDrive, env.OneDriveConsumer].filter((folder): folder is string => !!folder);
@@ -58,19 +70,33 @@ function registryKeyMissing(error: unknown): boolean {
 /**
  * The folders OneDrive syncs on this PC besides the person's own OneDrive: each team site library or folder they chose
  * to sync, as Windows keeps them under HKCU\Software\SyncEngines\Providers\OneDrive (a MountPoint for each). Empty
- * when there are none or they cannot be read.
+ * when the registry key is absent.
  */
 export async function syncedFolders(
-  platform = process.platform, run: (file: string, args: string[]) => Promise<string> = quietly,
+  platform = process.platform, run?: (file: string, args: string[]) => Promise<string>, launch: ToolExecFile = execFile,
 ): Promise<string[]> {
   if (platform !== 'win32') return [];
   try {
     const key = 'HKCU\\Software\\SyncEngines\\Providers\\OneDrive';
-    const text = await run('reg', ['query', key, '/s', '/v', 'MountPoint']);
+    const args = ['query', key, '/s', '/v', 'MountPoint'];
+    const text = await (run ? run('reg', args) : quietly('reg', args, launch));
     return [...text.matchAll(/MountPoint\s+REG_SZ\s+(.+?)\s*$/gim)].map((match) => match[1]);
   } catch (error) {
-    if (!registryKeyMissing(error)) noted(error, 'reading the synced OneDrive folders');
-    return [];
+    if (registryKeyMissing(error)) return [];
+    throw chained('Could not read the synced OneDrive folders', error);
+  }
+}
+
+// Only missing candidates are skipped. Other discovery failures keep their cause.
+async function candidateHasTeamRecords(dir: string): Promise<boolean> {
+  try {
+    return hasTeamRecords(await fs.promises.readdir(dir, { withFileTypes: true }));
+  } catch (error) {
+    if (!isKind(error, 'ENOENT', 'ENOTDIR')) {
+      throw chained(`Could not read the Punchlist folder candidate ${dir}`, error);
+    }
+    expected(error, 'ENOENT', 'ENOTDIR');
+    return false;
   }
 }
 
@@ -87,24 +113,19 @@ export async function teamFolders(synced: string[], env: NodeJS.ProcessEnv = pro
     const isTeamFolder = path.basename(root).toLowerCase() === SHARED_FOLDER.toLowerCase();
     const candidates = isTeamFolder ? [root, child] : [child];
     for (const dir of candidates) {
-      const key = path.resolve(dir).toLowerCase();
+      // OneDrive discovery folds case even on hosts without Windows registry discovery.
+      const key = resolvedHostPathKey(dir, 'win32');
       if (seen.has(key)) continue;
       seen.add(key);
-      try {
-        const entries = await fs.promises.readdir(dir, { withFileTypes: true });
-        if (hasTeamRecords(entries)) out.push(dir);
-      } catch (error) {
-        notedUnless(error, 'looking in a Punchlist folder candidate', 'ENOENT', 'ENOTDIR');
-        // not there
-      }
+      if (await candidateHasTeamRecords(dir)) out.push(dir);
     }
   }
   return out;
 }
 
 /** Run a command quietly without holding up the main process. */
-const quietly = (file: string, args: string[]) => new Promise<string>((done, failed) => {
-  execFile(file, args, { encoding: 'utf8', windowsHide: true, timeout: 10_000 }, (error, out) => {
+const quietly = (file: string, args: string[], launch: ToolExecFile) => new Promise<string>((done, failed) => {
+  launch(file, args, { encoding: 'utf8', windowsHide: true, timeout: 10_000 }, (error, out) => {
     if (error) failed(error);
     else done(out);
   });

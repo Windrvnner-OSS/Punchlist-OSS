@@ -1,6 +1,7 @@
 // @vitest-environment node
 // A draft reads what the check agent chooses to read, plus what it must have; no document is picked for it by
 // shared words, by a shortlist, or by a fast-model pick.
+import { expectOk } from '../expectOk';
 import { describe, it, expect } from 'vitest';
 import { setup, val, doc, deal, finding, agentFinds, recordsIn, sentNames, type Call } from './reviewKit';
 import type { DocRecord } from '../../src/backend/documents';
@@ -144,13 +145,13 @@ describe('a memo risk whose finding already names a full call of documents', () 
     };
     const reply = (c: Call) => (c.prompt.includes('Rate each')
       ? { ratings: [{ id: 'f_1', rating: 'High' }] }
-      : { paragraphs: ['A solar project.'], body: ['The ratio is 1.25x. [1]'], sources: [] });
+      : { paragraphs: ['A solar project.'], body: ['The ratio is 1.25x. [^1]'], sources: [] });
     const s = setup(reply, recs, { width: 2, agent: broken });
     await deal(s.repo);
     const sources = [CREDIT, NOTICE].map((d) => ({ doc: d.name, loc: 'p. 1', docId: d.docId }));
     await finding(s.repo, 'f_1', 'Lock-up differs', { sources, status: 'open' });
     const memo = await s.ai.memo!('d1');
-    expect(memo.ok).toBe(true);
+    expectOk(memo);
     // the memo summary asks the agent for the project; the risk, whose documents fill the call, does not
     expect(s.agentCalls.filter(isFind).filter((c) => c.prompt.includes('Lock-up differs'))).toEqual([]);
     expect(s.calls.some((c) => sentNames(c).join() === [CREDIT.name, NOTICE.name].sort().join())).toBe(true);
@@ -264,7 +265,7 @@ describe('a memo whose risk grouping fails for a reason that is not an outage', 
     await deal(s.repo);
     await finding(s.repo, 'f_1', 'Lock-up differs', { status: 'open' });
     await finding(s.repo, 'f_2', 'Cure period differs', { status: 'open' });
-    expect((await s.ai.memo!('d1')).ok).toBe(true);
+    expectOk(await s.ai.memo!('d1'));
     // the test's rating replies also name an id they were not given, which the log keeps as rejected replies
     expect(failures.lines.filter((line) => line.what === 'summary groups')).toEqual([expect.objectContaining({
       what: 'summary groups', id: 'd1', cause: expect.stringContaining('HTTP 400: grouping refused'),

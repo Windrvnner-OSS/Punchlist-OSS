@@ -5,8 +5,10 @@ import { opendir } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { control } from '../control';
-import { errorChainText, fail, failedWith, invalid, ok, unavailable, type Result } from '../domain/result';
-import { chained } from '../domain/errors';
+import {
+  errorText, fail, failedWith, failureText, invalid, ok, settled, unavailable, type Result,
+} from '../domain/result';
+import { chained, expected, isKind } from '../domain/errors';
 import { noted } from '../ports/errorNotes';
 import { sleep } from '../backend/sleep';
 import type { ConfirmationAnswer } from '../app/actionConfirmation';
@@ -14,11 +16,10 @@ import type { CatalogDescription } from '../app/catalog';
 import type { CatalogRequest, ActionOutcome } from '../app/dispatchCatalog';
 import type { FileGrant, FileStageReply } from './fileGrants';
 import type { Install } from './install';
+import { savedSharedFolderProblem } from './platform';
 import type { StopResult } from './stopPeer';
 import { connectLocal } from './localSocket';
-import {
-  beginHostLog, clearStarting, closeHostLog, startFailureText, wedgedStart, type HostLogFile,
-} from './hostLog';
+import { beginHostLog, clearStarting, closeHostLog, startFailureText, wedgedStart, type HostLogFile } from './hostLog';
 import { LATE, settledWithin } from './boundedWait';
 import { endProcess } from './endProcess';
 import { holdsProcess } from '../backend/processIdentity';
@@ -49,13 +50,17 @@ export interface HostConnection {
 
 type Channel = {
   send(request: Request): Promise<void>;
-  receive(response: (message: WireFrame) => void, lost: () => void): void;
+  receive(response: (message: WireFrame) => void, lost: (cause?: unknown) => void): void;
   close(): void;
   closed: Promise<void>;
 };
 
-const unreachable = () => fail({ kind: 'unreachable', message: 'The Punchlist host connection closed.' });
-const busy = () => fail({ kind: 'rejected', reason: 'busy', message: 'The host endpoint is occupied.' });
+const connectionMessage = (message: string, cause?: unknown) =>
+  cause === undefined ? message : `${message} (${errorText(cause)})`;
+const unreachable = (cause?: unknown) =>
+  fail({ kind: 'unreachable', message: connectionMessage('The Punchlist host connection closed.', cause) });
+const busy = (cause?: unknown) =>
+  fail({ kind: 'rejected', reason: 'busy', message: connectionMessage('The host endpoint is occupied.', cause) });
 /** The busy results whose connection was closed before hello: a host that is ending or still starting does that. */
 const closedBeforeHello = new WeakSet<object>();
 
@@ -141,18 +146,21 @@ function catalogConnection(
   remote: Pick<PublicHostHello, 'installId' | 'epoch'>, channel: Channel, logFolder: () => string,
   onSignInWait?: () => void,
 ): HostConnection {
-  let closed = false;
+  let lost: { cause: unknown; failure: Result<never> } | undefined;
   const pending: Pending = new Map();
-  const close = () => {
-    if (closed) return;
-    closed = true;
-    for (const { settle } of pending.values()) settle(unreachable());
+  const close = (cause?: unknown) => {
+    if (lost) {
+      if (cause !== undefined && cause !== lost.cause) noted(cause, 'after the host connection closed');
+      return;
+    }
+    lost = { cause, failure: unreachable(cause) };
+    for (const { settle } of pending.values()) settle(lost.failure);
     pending.clear();
     channel.close();
   };
   channel.receive(receiveResponses(pending, onSignInWait), close);
   const request: SendRequest = (method, payload, bytes) => {
-    if (closed) return Promise.resolve(unreachable());
+    if (lost) return Promise.resolve(lost.failure);
     if (!wirePayload.safeParse(payload).success) {
       return Promise.resolve(fail(invalid('Invalid catalog payload')));
     }
@@ -179,8 +187,8 @@ function catalogConnection(
         return endedUnconfirmed(logFolder());
       }
       // A connection that closed with no answer is a host that ended mid-stop, not an unreachable one.
-      if (!answered.ok && answered.error.kind === 'unreachable') {
-        return endedUnconfirmed(logFolder(), answered.error.message);
+      if (answered === lost?.failure && !answered.ok) {
+        return endedUnconfirmed(logFolder(), failureText(answered.error));
       }
       // On Windows the last pipe handle must close before a new first instance can bind: a host that answered but
       // has not closed its end yet does not keep this end open.
@@ -205,13 +213,16 @@ async function probe(
   try {
     peer = await connectLocal(endpoint);
   } catch (error) {
-    const code = (error as NodeJS.ErrnoException).code;
-    if (code === 'ENOENT' || code === 'ECONNREFUSED') return null;
-    return unavailable(`The host endpoint could not be accessed: ${errorChainText(error)}`);
+    if (isKind(error, 'ENOENT', 'ECONNREFUSED')) {
+      expected(error, 'ENOENT', 'ECONNREFUSED');
+      return null;
+    }
+    return unavailable(`The host endpoint could not be accessed: ${errorText(error)}`);
   }
 
   const closed = new Promise<void>((resolve) => { peer.once('close', resolve); });
   const frames = readFrames(peer, MAX_HELLO_BYTES);
+  let destroyedHere = false;
   try {
     const remote = await receivePublicHello(peer, frames, installId,
       () => readPublicHostKey(install, installId), options.lifecycle);
@@ -220,32 +231,41 @@ async function probe(
       receive(response, lost) {
         void (async () => {
           for await (const frame of frames) response(frame);
-        })().then(lost, lost);
+        })().then(() => lost(), (error) => {
+          // Destroying our own socket interrupts a read that was waiting for another frame.
+          if (destroyedHere && isKind(error, 'ERR_STREAM_PREMATURE_CLOSE')) {
+            expected(error, 'ERR_STREAM_PREMATURE_CLOSE');
+          } else {
+            lost(error);
+          }
+        });
       },
-      close: () => { peer.destroy(); },
+      close: () => {
+        destroyedHere = !peer.destroyed;
+        peer.destroy();
+      },
       closed,
     }, () => install.places().localPath, options.onSignInWait));
   } catch (error) {
     peer.destroy();
-    const code = (error as NodeJS.ErrnoException).code;
-    if (code === 'ETIMEDOUT') return busy();
-    if (code === 'EOF' || code === 'ECONNRESET' || code === 'EPIPE') {
-      const closed = busy();
+    if (isKind(error, 'ETIMEDOUT')) return busy(error);
+    if (isKind(error, 'EOF', 'ECONNRESET', 'EPIPE')) {
+      const closed = busy(error);
       closedBeforeHello.add(closed);
       return closed;
     }
     // The host's own words say why the hello was refused (Decision: No error is thrown away).
-    return unavailable(`The host did not provide a compatible hello: ${errorChainText(error)}`);
+    return unavailable(`The host did not provide a compatible hello: ${errorText(error)}`);
   }
 }
 
-/**
- * The host's arguments. An outside client may start a host with no saved folder, which then serves only sign-in and
- * the folder (#1739); a saved folder that cannot be opened still refuses to start.
- */
+/** An absent or overlapping folder starts in setup mode. Other unreadable folders refuse startup (#1739, #2108). */
 export async function launchArgs(install: Install): Promise<string[] | null> {
   try {
-    const { sharedPath } = install.places();
+    const places = install.places();
+    const overlap = savedSharedFolderProblem(places, install.preferencesPath);
+    if (overlap) noted(new Error(overlap), 'checking the saved Punchlist folder');
+    const sharedPath = !overlap && places.sharedPath;
     if (sharedPath) await (await opendir(sharedPath)).close();
     const soffice = install.soffice();
     if (!soffice) return null;
@@ -253,8 +273,7 @@ export async function launchArgs(install: Install): Promise<string[] | null> {
     const args = [path.resolve(install.home), path.isAbsolute(soffice) ? soffice : path.resolve(soffice)];
     return sharedPath ? args : [...args, 'setup'];
   } catch (error) {
-    noted(error, 'working out the host launch arguments');
-    return null;
+    throw chained('Could not determine the Punchlist host launch arguments', error);
   }
 }
 
@@ -265,7 +284,7 @@ async function endChild(child: ChildProcess): Promise<string> {
     await endProcess(child.pid, stopWaitMs(), () => child.exitCode === null && child.signalCode === null);
     return '';
   } catch (error) {
-    return `; it could not be ended: ${errorChainText(error)}`;
+    return `; it could not be ended: ${errorText(error)}`;
   }
 }
 
@@ -274,8 +293,6 @@ async function endChild(child: ChildProcess): Promise<string> {
  * ended (`endChild`) before the failure is reported, so the end is not left to a CLI that may already be gone.
  */
 function bootstrap(child: ChildProcess): Promise<unknown> {
-  // #1739: Keep late child IPC errors handled after bootstrap.
-  child.on('error', () => undefined);
   const waitMs = startingMs();
   return new Promise((resolve, reject) => {
     const timer = setTimeout(() => {
@@ -291,6 +308,8 @@ function bootstrap(child: ChildProcess): Promise<unknown> {
       child.off('message', receive);
       child.off('disconnect', lost);
       child.off('error', error);
+      // #1739: The launcher still owns late child IPC errors after bootstrap.
+      child.on('error', (cause) => noted(cause, 'handling late host startup IPC'));
     };
     const receive = (message: unknown) => {
       const kind = (message as { kind?: unknown } | null)?.kind;
@@ -323,7 +342,7 @@ async function startedWithin(child: ChildProcess, started: HostLogFile) {
   try {
     return await bootstrap(child) as { kind: string; code?: string; message?: string };
   } catch (error) {
-    throw chained(startFailureText(started, errorChainText(error)), error);
+    throw chained(startFailureText(started, 'Waiting for the Punchlist host to say hello failed.'), error);
   }
 }
 
@@ -357,16 +376,16 @@ async function launchPastLingeringName(
   const giveUp = Date.now() + control.timings.hostHello;
   for (;;) {
     const result = await launch(args, endpoint, install, local, onSignInWait);
-    if (result !== null) return result;
-    if (Date.now() >= giveUp) return busy();
+    if (!('lingeringCause' in result)) return result;
+    if (Date.now() >= giveUp) return busy(result.lingeringCause);
     await sleep(LINGERING_NAME_PAUSE_MS);
   }
 }
 
-/** The new host's connection or failure; null when its endpoint name is held and nothing answers on it. */
+/** The new host's connection or failure, or the bind diagnostic when nothing answers on its held endpoint. */
 async function launch(
   args: string[], endpoint: string, install: Install, local: Hello, onSignInWait?: () => void,
-): Promise<Result<HostConnection> | null> {
+): Promise<Result<HostConnection> | { lingeringCause: string }> {
   const entry = fileURLToPath(new URL('./host.mjs', import.meta.url));
   // What the host writes from its first instruction is kept in its own log file, so a start that fails shows why.
   const started = beginHostLog(install.places().localPath, control.debug.hostLogBytes, startingMs());
@@ -387,11 +406,15 @@ async function launch(
   closeHostLog(started.fd);
   child.unref();
   try {
-    const message = await startedWithin(child, started);
+    const hello = await settled(async () => ok(await startedWithin(child, started)), (error) =>
+      unavailable(`Could not start the Punchlist host: ${errorText(error)}`));
+    if (!hello.ok) return hello;
+    const message = hello.value;
     if (message.kind === 'startupFailed') {
       // #1739: Only the child's ownership failure authorizes a single contender probe.
       if (message.code === 'EADDRINUSE') {
-        return await probe(endpoint, install, local.installId, { onSignInWait });
+        const owner = await probe(endpoint, install, local.installId, { onSignInWait });
+        return owner ?? { lingeringCause: message.message ?? message.code };
       }
       const reason = message.message ?? 'The Punchlist host failed during startup.';
       return fail({ kind: 'failed', message: startFailureText(started, reason) });
@@ -399,8 +422,8 @@ async function launch(
     try {
       validateHello(message, local);
     } catch (error) {
-      await stopIncompatibleChild(child);
-      return unavailable(`The started host did not provide a compatible hello: ${errorChainText(error)}`);
+      await stopIncompatibleChild(child).catch((cause) => noted(cause, 'stopping an incompatible child'));
+      return unavailable(`The started host did not provide a compatible hello: ${errorText(error)}`);
     }
     const connected = await probe(endpoint, install, local.installId, { onSignInWait });
     return connected ?? unavailable('The started host is no longer available.');
@@ -459,9 +482,10 @@ export async function connectOrStart(
       attached = await probeSettled(endpoint, install, local.installId, { onSignInWait });
     }
     if (attached) return attached;
-    const args = await launchArgs(install);
-    if (!args) return unavailable('Install LibreOffice and check that any saved Punchlist folder can be opened.');
-    return await launchPastLingeringName(args, endpoint, install, local, onSignInWait);
+    const args = await settled(async () => ok(await launchArgs(install)), (error) => unavailable(errorText(error)));
+    if (!args.ok) return args;
+    if (!args.value) return unavailable('Install LibreOffice.');
+    return await launchPastLingeringName(args.value, endpoint, install, local, onSignInWait);
   } catch (error) {
     return failedWith('Could not start the Punchlist host', error);
   }

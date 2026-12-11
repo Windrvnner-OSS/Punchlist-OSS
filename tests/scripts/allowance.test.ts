@@ -1,14 +1,18 @@
+import { processDeadlines } from '../setup/processDeadlines';
 // @vitest-environment node
-import { execFileSync, spawnSync } from 'node:child_process';
+import { processTimeout } from '../deadlines';
+import { runSyncOutput, runSync } from '../processChild';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   allowanceProblems, committedJson, decisionEntries, gitBytes, groupMatches, lowerAllowance, unlistedMatches,
 // @ts-expect-error the script is plain JavaScript
 } from '../../scripts/allowance.mjs';
+
+vi.setConfig(processDeadlines('testTimeout', 'hookTimeout'));
 
 const file = 'src/app/a.ts';
 const line = 'x.filter(Boolean)';
@@ -145,11 +149,17 @@ describe('allowanceProblems', () => {
   });
 });
 
+const syncGit: typeof import('node:child_process').spawnSync = ((file: string, args: string[], options: object) =>
+  runSync(file, args, { ...options, timeout: processTimeout })) as typeof import('node:child_process').spawnSync;
+const readGit = (file: string, args: string[], options: object) =>
+  runSyncOutput(file, args, { ...options, timeout: processTimeout });
+const readCommittedJson = (file: string, cwd: string) => committedJson(file, cwd, syncGit, readGit);
+
 describe('committedJson', () => {
   const directories: string[] = [];
-  const git = (dir: string, ...args: string[]) => execFileSync('git', [
+  const git = (dir: string, ...args: string[]) => runSyncOutput('git', [
     '-c', 'user.name=test', '-c', 'user.email=test@example.com', ...args,
-  ], { cwd: dir, encoding: 'utf8' });
+  ], { timeout: processTimeout, cwd: dir, encoding: 'utf8' });
   function repository() {
     const dir = mkdtempSync(path.join(tmpdir(), 'allowance-'));
     directories.push(dir);
@@ -171,7 +181,7 @@ describe('committedJson', () => {
     commit(dir, 'a.json', '[1]');
     git(dir, 'switch', '-q', '-c', 'work');
     commit(dir, 'a.json', '[2]');
-    expect(committedJson('a.json', dir)).toEqual([1]);
+    expect(readCommittedJson('a.json', dir)).toEqual([1]);
   });
 
   it('returns null when the file is absent at the merge base', () => {
@@ -179,14 +189,14 @@ describe('committedJson', () => {
     commit(dir, 'other.txt', 'x');
     git(dir, 'switch', '-q', '-c', 'work');
     commit(dir, 'a.json', '[2]');
-    expect(committedJson('a.json', dir)).toBeNull();
+    expect(readCommittedJson('a.json', dir)).toBeNull();
   });
 
   it('throws the fetch message when neither origin/main nor main exists', () => {
     const dir = repository();
     git(dir, 'switch', '-q', '-c', 'work');
     commit(dir, 'a.json', '[2]');
-    expect(() => committedJson('a.json', dir)).toThrow(/Cannot compare with main\. Run git fetch .* and retry\./);
+    expect(() => readCommittedJson('a.json', dir)).toThrow(/Cannot compare with main\. Run git fetch .* and retry\./);
   });
 
   it('asks to unshallow when the clone is shallow', () => {
@@ -200,13 +210,13 @@ describe('committedJson', () => {
     git(clone, 'switch', '-q', '-c', 'work');
     git(clone, 'branch', '-q', '-D', 'main');
     git(clone, 'update-ref', '-d', 'refs/remotes/origin/main');
-    expect(() => committedJson('a.json', clone)).toThrow('Run git fetch --unshallow origin');
+    expect(() => readCommittedJson('a.json', clone)).toThrow('Run git fetch --unshallow origin');
   });
 
   it('returns null outside a Git checkout, as in exported sources', () => {
     const dir = mkdtempSync(path.join(tmpdir(), 'allowance-'));
     directories.push(dir);
-    expect(committedJson('a.json', dir)).toBeNull();
+    expect(readCommittedJson('a.json', dir)).toBeNull();
   });
 });
 
@@ -227,7 +237,9 @@ describe('git failures', () => {
     const module = pathToFileURL(path.resolve('scripts/allowance.mjs')).href;
     const code = `import { git } from ${JSON.stringify(module)};
       try { git('.', 'rev-parse', '--verify', 'no-such-revision'); } catch (e) { console.log(e.message); }`;
-    const child = spawnSync(process.execPath, ['--input-type=module', '-e', code], { encoding: 'utf8' });
+    const child = runSync(process.execPath, ['--input-type=module', '-e', code], {
+      timeout: processTimeout, encoding: 'utf8',
+    });
     expect(child.stderr).toBe('');
     expect(child.stdout).toBe('git rev-parse failed (exit 128): fatal: Needed a single revision\n');
   });
@@ -235,6 +247,6 @@ describe('git failures', () => {
   it('names the error code when git wrote nothing to stderr', () => {
     // output larger than the buffer stops git with an empty stderr
     // the exit status depends on when git is stopped, so only the cause is asserted
-    expect(() => gitBytes('.', '--version', { maxBuffer: 4 })).toThrow(/ENOBUFS$/);
+    expect(() => gitBytes('.', '--version', { maxBuffer: 4, run: readGit })).toThrow(/ENOBUFS$/);
   });
 });

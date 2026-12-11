@@ -1,6 +1,6 @@
 // A thrown error becomes a failed result that says what was being done, then the error's own text (#1646).
 import { describe, expect, it } from 'vitest';
-import { errorText, failedAs, failedWith } from '../../src/domain/result';
+import { errorText, failedAs, failedWith, rejected } from '../../src/domain/result';
 
 describe('a thrown error as a failed result', () => {
   it('has the text of an error, and of anything else thrown', () => {
@@ -23,4 +23,9 @@ describe('a thrown error as a failed result', () => {
     expect(failedAs('unreachable', 'The folder could not be reached', new Error('boom')))
       .toEqual({ ok: false, error: { kind: 'unreachable', message: 'The folder could not be reached: boom' } });
   });
+});
+
+it('includes the affected record in a rejection when given', () => {
+  expect(rejected('No draft', 'question')).toEqual({ kind: 'rejected', message: 'No draft', recordId: 'question' });
+  expect(rejected('No draft')).toStrictEqual({ kind: 'rejected', message: 'No draft' });
 });

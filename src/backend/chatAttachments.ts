@@ -14,7 +14,7 @@ export function chatAttachments(
 ): Sent[] {
   return mine.filter((doc) => {
     const clean = pairs.get(doc.rec.docId);
-    if (!missingCleanDraft(clean, (id) => !!ids[id])) return true;
+    if (!missingCleanDraft(clean, (id) => !!ids[id])) return !!ids[doc.rec.docId];
     const record = records.get(clean);
     const name = retryPath(doc);
     const draft = shut?.has(clean) ? 'The clean draft is in a closed folder.'

@@ -12,16 +12,17 @@ import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { control } from '../control';
+import { chained, whenSettled } from '../domain/errors';
+import { errorText } from '../domain/result';
 import { parseCsvPaced, type Sheet, type SheetEdit } from '../domain/sheets';
 import type { ChangeList, Converter, ConvertInfo } from './convert';
 import { CSV_TEXT_SLICE, nextTurn } from './csvPacing';
 import { editJob, MACRO, readChangeList } from './officeMacro';
 import { refusal } from './refusal';
-import { endLeftovers, holdFolder, sweepCopies } from './libreOfficeProfile';
+import { endLeftovers, holdFolder, privateProfilePath, sweepCopies } from './libreOfficeProfile';
 import { run, StillRunning } from './officeProcess';
 import { publishStagedPdf } from './stagedPdf';
 import { noted } from '../ports/errorNotes';
-import { whenSettled } from '../domain/errors';
 import { makeStagingFolder } from './temporaryFile.mjs';
 
 /**
@@ -50,8 +51,7 @@ function looksRight(file: string): boolean {
       fs.closeSync(fd);
     }
   } catch (error) {
-    noted(error, 'reading the file head');
-    return false;
+    throw chained('Reading the file head', error);
   }
   const starts = (...bytes: number[]) => n >= bytes.length && bytes.every((b, i) => head[i] === b);
   if (['.docx', '.docm', '.dotx', '.pptx', '.ppsx', '.ppsm', '.pptm', '.odt', '.odp'].includes(ext)) {
@@ -70,13 +70,13 @@ interface Session {
   one<T>(work: () => Promise<T>): Promise<T>;
   /** the `user` folder of the settings folder the current work holds */
   user(): string;
+  safePath(at: string): string;
   /** the macro is in place, in the settings folder LibreOffice made for itself */
   ready(): Promise<void>;
 }
 
 /** writes the macro library's file and lists it, when either is missing or out of date */
-function installMacro(lib: string, list: string): void {
-  const macroFile = path.join(lib, 'Punchlist.xba');
+function installMacro(macroFile: string, list: string): void {
   if (!fs.existsSync(macroFile) || fs.readFileSync(macroFile, 'utf8') !== MACRO) fs.writeFileSync(macroFile, MACRO);
   const xlb = fs.readFileSync(list, 'utf8');
   if (xlb.includes('library:name="Punchlist"')) return;
@@ -84,29 +84,32 @@ function installMacro(lib: string, list: string): void {
   fs.writeFileSync(list, xlb.replace('</library:library>', entry));
 }
 
-function openSession(soffice: string, timeoutMs: number, profile: string): Session {
+function openSession(soffice: string, timeoutMs: number, profile: string, sharedPath?: string): Session {
   let folder = profile; // the settings folder this work holds, set by `one`
   let queue: Promise<unknown> = Promise.resolve();
-  const user = () => path.join(folder, 'user');
+  const safePath = (at: string) => privateProfilePath(at, sharedPath);
+  const user = () => safePath(path.join(folder, 'user'));
   // whether the last run could not be confirmed ended: its folder is then never handed on
   let unconfirmed = false;
-  const start = (...args: string[]) => run(
-    soffice,
-    [`-env:UserInstallation=${pathToFileURL(folder).href}`, '--headless', '--norestore', '--nologo', ...args],
-    timeoutMs,
-  ).catch(async (error: unknown) => {
-    unconfirmed ||= error instanceof StillRunning;
-    // a run that failed or overran leaves no LibreOffice process using the folder when the next run takes it; if one
-    // cannot be ended, both reasons are kept
-    await endLeftovers(folder).catch((leftover: unknown) => {
-      unconfirmed = true;
-      throw new Error(`${(leftover as Error).message} (after: ${(error as Error).message})`, { cause: error });
+  const start = async (...args: string[]) => {
+    user();
+    return run(
+      soffice,
+      [`-env:UserInstallation=${pathToFileURL(folder).href}`, '--headless', '--norestore', '--nologo', ...args],
+      timeoutMs,
+    ).catch(async (error: unknown) => {
+      unconfirmed ||= error instanceof StillRunning;
+      // Keep both failures if the earlier program cannot be ended.
+      await endLeftovers(folder).catch((leftover: unknown) => {
+        unconfirmed = true;
+        throw chained(errorText(leftover), error);
+      });
+      throw error;
     });
-    throw error;
-  });
+  };
   const one = <T>(work: () => Promise<T>): Promise<T> => {
     const next = queue.then(async () => {
-      const held = await holdFolder(profile);
+      const held = await holdFolder(profile, sharedPath);
       folder = held.folder;
       try {
         return await work();
@@ -120,7 +123,7 @@ function openSession(soffice: string, timeoutMs: number, profile: string): Sessi
   };
   async function ready() {
     const lib = path.join(user(), 'basic', 'Standard');
-    const list = path.join(lib, 'script.xlb');
+    const list = safePath(path.join(lib, 'script.xlb'));
     // first use: LibreOffice makes its settings folder
     let startError: unknown;
     if (!fs.existsSync(list)) {
@@ -134,9 +137,10 @@ function openSession(soffice: string, timeoutMs: number, profile: string): Sessi
       // why it did not start is kept (Decision: No error is thrown away)
       throw new Error('LibreOffice did not start', startError === undefined ? undefined : { cause: startError });
     }
-    installMacro(lib, list);
+    if (startError !== undefined) noted(startError, 'Initializing a usable LibreOffice profile');
+    installMacro(safePath(path.join(lib, 'Punchlist.xba')), safePath(list));
   }
-  return { start, one, user, ready };
+  return { start, one, user, safePath, ready };
 }
 
 /** the first free name for the copy of a file LibreOffice opens: a leftover still held does not stop this run */
@@ -181,23 +185,24 @@ async function runMacroJob(
   if (!looksRight(file)) throw new Error('the file is not what its name says');
   await session.ready();
   const user = session.user();
-  const done = path.join(user, 'punchlist-done.txt');
+  const done = session.safePath(path.join(user, 'punchlist-done.txt'));
+  const job = session.safePath(path.join(user, 'punchlist-job.txt'));
   fs.rmSync(done, { force: true });
   sweepCopies(user); // a copy that a run that was stopped left behind
-  const copy = freeCopyName(user, file);
+  const copy = session.safePath(freeCopyName(user, file));
   let note: string;
   try {
     fs.copyFileSync(file, copy);
-    fs.writeFileSync(path.join(user, 'punchlist-job.txt'), jobFile(copy, out, list, shownAs));
+    fs.writeFileSync(job, jobFile(copy, out, list, shownAs));
     await session.start('macro:///Standard.Punchlist.Run');
     note = fs.existsSync(done) ? fs.readFileSync(done, 'utf8').trim() : 'failed: nothing was reported';
   } finally {
-    fs.rmSync(done, { force: true });
-    try {
-      fs.rmSync(copy, { force: true });
-    } catch (error) {
-      noted(error, 'removing a copied file');
-      // a stopping LibreOffice can still hold the copy; the next run removes it
+    for (const generated of [done, copy]) {
+      try {
+        fs.rmSync(session.safePath(generated), { force: true });
+      } catch (error) {
+        noted(error, `removing the converter working file ${generated}`);
+      }
     }
   }
   return readNote(note);
@@ -214,7 +219,7 @@ function convertToPdf(session: Session) {
 
 function listChanges(session: Session) {
   return (file: string) => session.one(async (): Promise<ChangeList> => {
-    const list = path.join(session.user(), 'punchlist-changes.txt');
+    const list = session.safePath(path.join(session.user(), 'punchlist-changes.txt'));
     fs.rmSync(list, { force: true });
     try {
       const result = await runMacroJob(session, file, null, list);
@@ -290,14 +295,16 @@ function editWorkbook(session: Session) {
   return (file: string, sheet: string, steps: SheetEdit[]) => session.one(async (): Promise<Uint8Array> => {
     if (!looksRight(file)) throw new Error('the file is not what its name says');
     await session.ready();
+    const user = session.user();
+    const done = session.safePath(path.join(user, 'punchlist-done.txt'));
+    const request = session.safePath(path.join(user, 'punchlist-edit.txt'));
     const dir = makeStagingFolder(os.tmpdir());
     try {
       const copy = path.join(dir, `log${path.extname(file).toLowerCase()}`);
       fs.copyFileSync(file, copy); // the file itself is never opened for writing here
-      const done = path.join(session.user(), 'punchlist-done.txt');
       fs.rmSync(done, { force: true });
       const job = editJob(pathToFileURL(copy).href, sheet, steps);
-      fs.writeFileSync(path.join(session.user(), 'punchlist-edit.txt'), job);
+      fs.writeFileSync(request, job);
       await session.start('macro:///Standard.Punchlist.Edit');
       const note = fs.existsSync(done) ? fs.readFileSync(done, 'utf8').trim() : null;
       // `refused`: the macro ran and the file said no (a protected sheet, say), which it will say again
@@ -343,10 +350,12 @@ function exportDocument(session: Session) {
 }
 
 /** The converter for the LibreOffice at `soffice` (found by the one search in `soffice.ts`). */
-export function libreOfficeConverter(o: { soffice: string; timeoutMs?: number; profile?: string }): Converter {
+export function libreOfficeConverter(o: {
+  soffice: string; timeoutMs?: number; profile?: string; sharedPath?: string;
+}): Converter {
   const { soffice, timeoutMs = control.timings.convertWait } = o;
   const profile = o.profile ?? path.join(os.tmpdir(), 'punchlist-libreoffice');
-  const session = openSession(soffice, timeoutMs, profile);
+  const session = openSession(soffice, timeoutMs, profile, o.sharedPath);
   return Object.assign(convertToPdf(session), {
     id: 'libreoffice',
     changes: listChanges(session),

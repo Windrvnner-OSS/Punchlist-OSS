@@ -1,3 +1,4 @@
+import { expectOk } from '../expectOk';
 import { createHash } from 'node:crypto';
 import { describe, expect, test } from 'vitest';
 import { resultValue } from '../../src/domain/result';
@@ -20,7 +21,9 @@ describe('file grants', () => {
     expect([...first]).toEqual([1, 2, 3]);
     first.fill(0);
     expect([...new Uint8Array(await file.arrayBuffer())]).toEqual([1, 2, 3]);
-    expect(grants.take(grant).ok).toBe(false);
+    expect(grants.take(grant)).toMatchObject({
+      ok: false, error: { kind: 'notFound', recordId: undefined, message: 'Unknown or spent file grant' },
+    });
   });
 
   test('copies chunks in order and grants the complete file only on the last chunk', async () => {
@@ -71,7 +74,7 @@ describe('file grants', () => {
     const old = fileGrant(resultValue(grants.stage(file)));
     const current = fileGrant(resultValue(grants.stage(file)));
     expect(grants.take(old).ok).toBe(false);
-    expect(grants.take(current).ok).toBe(true);
+    expectOk(grants.take(current));
   });
 
   test.each(['', 'dir/file.pdf', 'dir\\file.pdf', 'C:file.pdf', '.', '..'])('rejects name %j', (name) => {
@@ -96,7 +99,7 @@ describe('file grants', () => {
 
   test('a chunk must continue exactly where the staged file stopped', () => {
     const grants = createFileGrants();
-    expect(grants.stage({ name: 'a.pdf', bytes: part(1, 2), offset: 0, last: false }).ok).toBe(true);
+    expectOk(grants.stage({ name: 'a.pdf', bytes: part(1, 2), offset: 0, last: false }));
     expect(grants.stage({ name: 'a.pdf', bytes: part(3), offset: 1, last: true }).ok).toBe(false);
     // The refusal dropped the staging, so even the right offset has nothing to continue.
     expect(grants.stage({ name: 'a.pdf', bytes: part(3), offset: 2, last: true }).ok).toBe(false);

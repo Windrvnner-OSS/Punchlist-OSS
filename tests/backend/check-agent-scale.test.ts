@@ -2,9 +2,14 @@
 // The check agent at the size of a real deal: the repo's 2,400-item checklist against a data room of about 1,000
 // documents in deep folders, some in several drafts, with 100+ planted conflicts and five subjects with no document.
 // The stand-in agent finds each item's subject by name and the stand-in standard model judges what it cites.
-import { it, expect } from 'vitest';
-import { setup, doc, val, deal, Mem, LISTED_ID, runState, type Call, recordMatches } from './reviewKit';
+import { beforeAll, describe, it, expect } from 'vitest';
+import { noted, installErrorNotes, type ErrorNote } from '../../src/ports/errorNotes';
+import { deferred } from '../fixtures/deferred';
+import {
+  setup, doc, val, deal, Mem, LISTED_ID, runState, type Call, recordMatches, isAgentAsk, qid, question,
+} from './reviewKit';
 import { dealList } from './dealList';
+import { auditScale } from '../fixtures/auditScale';
 import { fencedPattern } from './fence';
 import type { Finding } from '../../src/domain/model';
 import { ATTACHED, roomPath } from '../../src/backend/roomPath';
@@ -82,20 +87,65 @@ const standard = (c: Call) => ({ items: recordMatches(c.prompt).map((m) => {
   const where = [{ doc: path.startsWith('Attachments/') ? path : doc, page: 2, quote: 'As the item requires.' }];
   return planted.has(m[1])
     ? {
-      id: m[1], result: 'finding', title: `${m[2]} differs`, workstream: 'Legal', body: [`It differs in ${path}. [1]`],
+      id: m[1], result: 'finding', title: `${m[2]} differs`, workstream: 'Legal', body: [`It differs in ${path}. [^1]`],
       sources: where,
     }
     : { id: m[1], result: 'ok', where };
 }) });
 
-it('2,400 items, 1,000 documents: one outcome per item, conflicts are findings, missing subjects gaps', async () => {
+const runsPerStage = 50;
+// The 600 initial four-item batches and the follow-up searches advance through the same first pass.
+const stages = 13;
+
+function firstPassScale() {
+  const checkpoints = Array.from({ length: stages - 1 }, () => deferred<void>());
   const s = setup(standard, { d1: room }, {
-    shared: new Mem(), installId: 'pc', agent: agent(), checklist: () => ({ broad: items, product: [], sector: [] }),
-  } as never);
-  await deal(s.repo);
-  const startedAt = performance.now();
-  val(await s.ai.firstPass('d1'));
-  const ms = performance.now() - startedAt;
+    shared: new Mem(), installId: 'pc', agent: agent(),
+    checklist: () => ({ broad: items, product: [], sector: [] }),
+  });
+  const answer = s.svc.script;
+  let started = 0;
+  s.svc.script = (input) => {
+    // Observe the same batch boundaries without pausing the timed first pass.
+    if (isAgentAsk(input) && /This is turn 1 of/.test(input.prompt)) {
+      const position = started++;
+      if (position > 0 && position % runsPerStage === 0) checkpoints[position / runsPerStage - 1]?.resolve();
+    }
+    return answer(input);
+  };
+  const result = (async () => {
+    await deal(s.repo);
+    const start = performance.now();
+    val(await s.ai.firstPass('d1'));
+    return { s, elapsed: performance.now() - start };
+  })();
+  // Report a failed or prematurely completed run at the checkpoint that was waiting for it.
+  void result.catch((error) => noted(error, 'settling the first-pass checkpoint observer'));
+  const reach = async (stage: number) => {
+    const reached = await Promise.race([checkpoints[stage - 1].promise.then(() => true), result.then(() => false)]);
+    expect(reached, `First pass ended before checkpoint ${stage}`).toBe(true);
+  };
+  return { result, reach };
+}
+
+describe('2,400 items, 1,000 documents: one outcome per item', { concurrent: false, shuffle: false }, () => {
+  let run: ReturnType<typeof firstPassScale>;
+  beforeAll(() => { run = firstPassScale(); });
+  for (let stage = 1; stage <= stages; stage++) {
+    it(`checks batch group ${stage} of ${stages} in the same first pass`, async () => {
+      if (stage === stages) await run.result;
+      else await run.reach(stage);
+    });
+  }
+
+  it('keeps all outcomes, conflicts, missing subjects and attachment sources in under 180 seconds', async () => {
+    const { s, elapsed } = await run.result;
+    await checkScaleOutcomes(s);
+    expect(elapsed).toBeLessThan(180_000);
+  });
+});
+
+async function checkScaleOutcomes(s: ReturnType<typeof setup>) {
   const rows = val(await s.ai.checklist('d1'));
   const prompts = s.agentCalls.map((call) => call.prompt).join('\n');
   const attachments = room.filter((r) => r.folder === ATTACHED);
@@ -107,6 +157,7 @@ it('2,400 items, 1,000 documents: one outcome per item, conflicts are findings, 
   expect(/@attachments|d1\/scale-install/.test(prompts)).toBe(false);
   expect(rows).toHaveLength(items.length);
   expect(new Set(rows.map((r) => r.id)).size).toBe(items.length);
+  expect(new Map(rows.map(({ id, text }) => [id, text]))).toEqual(new Map(items.map(({ id, text }) => [id, text])));
   expect(planted.size).toBeGreaterThan(100);
   for (const r of rows) {
     if (!hasDoc(r.text)) {
@@ -119,8 +170,7 @@ it('2,400 items, 1,000 documents: one outcome per item, conflicts are findings, 
   }
   expect(rows.filter((r) => r.result === 'finding')).toHaveLength(planted.size);
   await expectAttachmentFindings(s.repo, attachments);
-  expect(ms).toBeLessThan(180_000);
-}, 300_000);
+}
 
 async function expectAttachmentFindings(repo: ReturnType<typeof setup>['repo'], attachments: typeof room) {
   const findings = val(await repo.list('finding', 'd1')).map((row) => row.envelope.data as Finding);
@@ -131,7 +181,68 @@ async function expectAttachmentFindings(repo: ReturnType<typeof setup>['repo'], 
   for (const item of expected) {
     const rec = attachments.find((doc) => doc.name === nameOf(subjectOf(item.text)))!;
     const finding = byTitle.get(`${item.text} differs`);
-    expect(finding?.body).toEqual([`It differs in Attachments/${rec.name}. [1]`]);
+    expect(finding?.body).toEqual([[`It differs in Attachments/${rec.name}.`, { cite: 1, before: ' ' }]]);
     expect(finding?.sources.map((source) => source.docId)).toEqual([rec.docId]);
   }
 }
+
+
+it('drains issues-list workers and keeps the first failure by completion order', async () => {
+  const file = doc(1, 'Issues.pdf');
+  const points = auditScale((index) => ({ n: String(index + 1), text: texts[index] }));
+  const workers = new Map<number, ReturnType<typeof deferred<string>>>();
+  const started = deferred<void>();
+  const notes: ErrorNote[] = [];
+  const s = setup(() => ({ points }), { d1: [file] }, { retry: { retries: 0 } });
+  const answer = s.svc.script;
+  s.svc.script = (call) => {
+    if (!call.prompt.startsWith('These are the findings already raised')) return answer(call);
+    const first = /For each of points P(\d+)/.exec(call.prompt)?.[1] ?? '1';
+    const worker = deferred<string>();
+    workers.set(Number(first), worker);
+    if (workers.size === 4) started.resolve();
+    return worker.promise;
+  };
+  installErrorNotes((note) => notes.push(note));
+  try {
+    const run = s.ai.issuesList!({
+      dealId: 'd1', doc: { doc: file.name, docId: file.docId }, findings: [], workstreams: [],
+    });
+    let ended = false;
+    void run.then(() => { ended = true; });
+    await started.promise;
+    workers.get(1201)!.reject(new Error('first to fail'));
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    const endedBeforeDrain = ended;
+    workers.get(801)!.reject(new Error('later worker failed'));
+    for (const first of [1, 401]) {
+      const sorted = points.slice(first - 1, first + 399).map(({ n }) => ({ p: Number(n) }));
+      workers.get(first)!.resolve(JSON.stringify({ points: sorted }));
+    }
+    const result = await run;
+    expect(result).toMatchObject({ ok: false, error: { cause: expect.stringContaining('first to fail') } });
+    expect(endedBeforeDrain).toBe(false);
+    expect(notes.map((note) => note.text)).toEqual([expect.stringMatching(/\(fast\): later worker failed$/)]);
+    expect(workers.size).toBe(4);
+  } finally {
+    installErrorNotes(undefined);
+  }
+});
+
+it('keeps the search summary and the refusal when an earlier response search fails', async () => {
+  const s = setup(() => ({}), {}, {
+    earlier: () => ({ text: 'None.' }),
+    retry: { retries: 0 },
+  });
+  await deal(s.repo);
+  await question(s.repo, qid(1), 1, 'Is the permit current?', 'Yes.', { status: 'answered' });
+  const result = await s.ai.draft!({ dealId: 'd1', questionId: qid(2), questionText: 'Is the permit current?' });
+  expect(result).toMatchObject({
+    ok: false,
+    error: {
+      kind: 'failed',
+      message: 'Earlier responses could not be searched',
+      cause: expect.stringMatching(/No usable search reply .*It answered before searching the Q&A log\./),
+    },
+  });
+});

@@ -1,7 +1,9 @@
 // @vitest-environment node
+import { withEvidenceDocs } from './evidenceDocsKit';
+import { expectOk } from '../expectOk';
 import { expect, it, vi } from 'vitest';
 import { nodeAi } from '../../src/backend/ai';
-import { StandInService } from '../../src/backend/service';
+import { CitationModel as StandInService } from './citationModel';
 import { StoreKeeper } from '../../src/backend/storeKeeper';
 import { Mem, memRepo } from '../adapters/memRepo';
 import type { Transaction } from '../../src/ports';
@@ -27,12 +29,12 @@ async function fixture(affected = false) {
     stands: false,
   }));
   const keeper = new StoreKeeper(service, new Mem());
-  const docs = {
+  const docs = withEvidenceDocs({
     records: () => records,
     wanted: async (_dealId: string, ids: string[]) => records.filter(({ docId }) => ids.includes(docId))
       .map(({ docId, name }) => ({ docId, name, read: () => new TextEncoder().encode(name) })),
     attachedRoom: () => 'Attachments',
-  };
+  });
   const ai = nodeAi({ repo, service, keeper, docs, retry: { sleep: async () => {} } });
   const deal = { id: 'd1', name: 'Project Recovery' };
   const texts = portfolioQuestions();
@@ -90,6 +92,8 @@ it.each(['rejected', 'failed result'] as const)('reports a %s read in reassessme
       if (kind === 'question') return failedRead(mode);
       return list(kind, dealId);
     });
+    // the answered questions are read through the repository's own lookup, which a real repository provides
+    vi.spyOn(repo, 'draftAnswerCandidates').mockImplementation(() => failedRead(mode));
     await expect(ai.reassess({ dealId: 'd1', findingId: 'f_0' })).resolves.toMatchObject({
       ok: false, error: { message: unavailable },
     });
@@ -201,7 +205,7 @@ it('reports unavailable firm-list order when showing a saved checklist', async (
       }],
       index: { dealId, add: [{ kind: 'item', id }] },
     });
-    expect(data.ok).toBe(true);
+    expectOk(data);
     const list = repo.list.bind(repo);
     vi.spyOn(repo, 'list').mockImplementation((kind, deal) => kind === 'firmList'
       ? Promise.resolve(refused()) : list(kind, deal));
@@ -222,7 +226,7 @@ it.each(['finding', 'tombstone', 'fixed finding'] as const)('leaves a finding un
     const { ai, repo } = setup((call) => {
       const items = itemsIn(call).map(({ tag }) => ({
         id: tag, result: 'finding', title: 'Debt ratio differs', workstream: 'Legal',
-        body: ['The credit agreement sets a different ratio. [1]'],
+        body: ['The credit agreement sets a different ratio. [^1]'],
         sources: [{ doc: source.docId, page: 1 }],
       }));
       if (items.length) checking = true;
@@ -232,9 +236,9 @@ it.each(['finding', 'tombstone', 'fixed finding'] as const)('leaves a finding un
       flags: () => 'finding',
     });
     try {
-      expect((await repo.transaction({
+      expectOk(await repo.transaction({
         writes: [{ kind: 'deal', id: 'd1', data: { id: 'd1', name: 'Project Recovery' }, expectedRev: null }],
-      })).ok).toBe(true);
+      }));
       const list = repo.list.bind(repo);
       const get = repo.get.bind(repo);
       vi.spyOn(repo, 'get').mockImplementation((entry, id) =>

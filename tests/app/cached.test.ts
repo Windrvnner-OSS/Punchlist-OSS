@@ -1,5 +1,6 @@
+import { processDeadlines } from '../setup/processDeadlines';
 import { ask } from './conversationFixtures';
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { Store } from '../../src/app/store';
 import { memRepo } from '../adapters/memRepo';
 import { MemoryLocal } from '../adapters/local';
@@ -20,6 +21,8 @@ import { dealFindings } from '../../src/app/state';
 import { readPage } from '../../src/app/actions/readCitedPage';
 import type { AiService, DocumentService } from '../../src/ports';
 import { ok } from '../../src/domain/result';
+
+vi.setConfig(processDeadlines('testTimeout'));
 
 let t = 0; const clock = { now: () => new Date(Date.UTC(2026, 10, 9, 12, 0, 0, t++)).toISOString() };
 let seq = 0; const ids = { next: (p: string) => `${p}_01HZZZZZZZZZZZZZZZY${String(seq++).padStart(7, '0')}` };

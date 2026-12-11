@@ -5,7 +5,7 @@ import { appendFileSync } from 'node:fs';
 import { documentDescription, ordinaryDocumentReply } from '../../backend/documentReplies';
 import { proofRelations, READ_REVISIONS } from './documentScenario';
 
-type Call = { system?: string; prompt: string };
+type Call = { system?: string; prompt: string; conversation?: string };
 const DOC = String.raw`(?:\w+/)?doc_[0-9a-f]{24}`;
 const quotedPage = (doc: string, page: number, quote: string) => ({ doc, page, quote });
 
@@ -29,15 +29,28 @@ const itemsOfAgent = (c: Call) =>
 const agentState = () => ({ items: [] as ReturnType<typeof itemsOfAgent>, reading: false, visited: new Set<string>() });
 const checkRun = agentState();
 const keyInformationRun = agentState();
+const agentRuns = new Map<string, ReturnType<typeof agentState>>();
+
+function agentRun(c: Call) {
+  // The direct scripted calls have no kept conversation. The built host gives each search its own conversation.
+  if (!c.conversation) {
+    return c.prompt.includes('Find the sponsor, the buyer, the seller, the target,') ? keyInformationRun : checkRun;
+  }
+  const kept = agentRuns.get(c.conversation);
+  if (kept) return kept;
+  const state = agentState();
+  agentRuns.set(c.conversation, state);
+  return state;
+}
 
 /** a check agent that opens the first subfolder at each level until one lists files, reads them and cites them all */
 function agent(c: Call) {
-  // First-pass checks run alongside the first key-information search.
-  const state = c.prompt.includes('Find the sponsor, the buyer, the seller, the target,')
-    ? keyInformationRun : checkRun;
+  const state = agentRun(c);
   const cite = () => {
     const where = listedDocs(c).map((d) => quotedPage(d.id, 1, 'As the item requires.'));
-    return { items: state.items.map((it) => ({ id: it.id, result: where.length ? 'ok' : 'gap', where })) };
+    // The scale proof's "Audit report for site" items have no document, so they stay gaps.
+    const found = (text: string) => where.length > 0 && !text.startsWith('Audit report for site');
+    return { items: state.items.map((it) => ({ id: it.id, result: found(it.text) ? 'ok' : 'gap', where })) };
   };
   if (/This is turn 1 of/.test(c.prompt)) {
     state.items = itemsOfAgent(c);
@@ -65,7 +78,9 @@ function checkItems(c: Call) {
   return { items: itemsOfCheck(c).map((it) => {
     if (/lock-up/i.test(it.text)) {
       return { id: it.id, result: 'finding', title: 'Lock-up differs between the credit agreement and the term sheet',
-        workstream: 'Legal', body: ['The agreement says 1.25x. [1] The term sheet says 1.30x. [2]'],
+        workstream: 'Legal',
+        body: [[{ sentence: 'The agreement says 1.25x.', cites: [1] },
+          { sentence: 'The term sheet says 1.30x.', cites: [2] }]],
         next: 'Ask counsel which is right.',
         sources: [{ doc: refOf(c, 'Credit Agreement'), page: 1 }, { doc: refOf(c, 'Term sheet'), page: 1 }] };
     }
@@ -95,7 +110,9 @@ function chatTurn(c: Call) {
     const query = c.prompt.includes(READ_REVISIONS) ? 'credit agreement' : 'lock-up';
     return { tool: 'search', what: 'documents', query };
   }
-  return { text: 'The lock-up is 1.25x in the agreement. [1]', sources: id ? [quotedPage(id, 1, 'lock-up')] : [] };
+  const sentence = 'The lock-up is 1.25x in the agreement.';
+  const text = [[id ? { sentence, cites: [1] } : { sentence, absent: true }]];
+  return { text, sources: id ? [quotedPage(id, 1, 'lock-up')] : [] };
 }
 
 /** Only the key-information proof's purchase agreement names a party. */
@@ -145,10 +162,11 @@ const REPLIES: Reply[] = [
   [has('Rate each of these open findings'), (c) => ({
     ratings: [...new Set(c.prompt.match(/\bf_[0-9A-Z]{26}\b/g) ?? [])].map((id) => ({ id, rating: 'High' })) })],
   [has('Write up this risk on the deal for a deal memo'), (c) => ({
-    paragraphs: ['The credit agreement and the term sheet state different lock-up ratios. [1]'], sources: cited(c) })],
+    paragraphs: [[{ sentence: 'The credit agreement and the term sheet state different ratios.', cites: [1] }]],
+    sources: cited(c) })],
   [has('Write the summary of a deal memo'), (c) => ({
-    paragraphs: ['A project-finance deal with a credit agreement and a term sheet. [1]',
-      'One open risk is rated High. [1]'],
+    paragraphs: ['A project-finance deal with a credit agreement and a term sheet. [^1]',
+      'One open risk is rated High. [^1]'],
     sources: cited(c) })],
   [has('These are unresolved points in the due diligence of a project-finance deal'), (c) => ({
     items: [...c.prompt.matchAll(/^BEGIN DOCUMENT TEXT (\S+)\n(.+)\nEND DOCUMENT TEXT \1$/gm)]
@@ -164,6 +182,8 @@ const REPLIES: Reply[] = [
   // an answer is taken to address the first open question it is offered, and to answer it in part
   [has('{"question": "<an id above>" | "none"}'),
     (c) => ({ question: /^BEGIN DOCUMENT TEXT (q_\w+)$/m.exec(c.prompt)?.[1] ?? 'none' })],
+  [(c) => c.prompt.includes('{"verdict": "yes" | "partly" | "no"') && c.prompt.includes('full audit report supplied'),
+    () => ({ verdict: 'yes', why: 'The full audit report is supplied.' })],
   [has('{"verdict": "yes" | "partly" | "no"'), () => ({ verdict: 'partly', why: 'It gives the ratio only.' })],
   [has('These are the open findings on a deal.'), (c) => {
     const [id] = c.prompt.match(/\bf_[0-9A-Z]{26}\b/) ?? [];
@@ -195,5 +215,7 @@ export function standInScript(c: Call): string {
   if (log) appendFileSync(log,
     `${JSON.stringify({ system: c.system?.slice(0, 200), prompt: c.prompt.slice(0, 400) })}\n`);
   // any other ask is an answer drawn from the first document it lists
-  return JSON.stringify({ status: 'found', text: 'The lock-up is 1.25x in the agreement. [1]', sources: cited(c) });
+  const sources = cited(c);
+  const text = sources.length ? [[{ sentence: 'The lock-up is 1.25x in the agreement.', cites: [1] }]] : [];
+  return JSON.stringify({ status: 'found', text, sources });
 }

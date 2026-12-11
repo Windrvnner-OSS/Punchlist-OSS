@@ -18,17 +18,21 @@ A terminal and a script use the same command names, inputs and defaults.
 - Command help lists the real actions, required fields and refusals.
 - Results keep document and record wording verbatim.
 - `open` remembers a deal for later invocations. `--deal` selects a deal for the current command only.
+  A failed read of the saved choice reports the cause and leaves the record untouched.
 - A numbered deal never silently points at a different record. If a name is ambiguous, the command returns the
   matches and their identifiers.
 - A paginated read says how much is available and accepts `--page`.
 - `--format json` writes the structured result. It includes permanent identifiers and revisions where the command
   returns them. Scripts should use those, not match text output.
+- In both text and JSON, a failure includes its code, message, fix and every detail field it carries, such as the
+  record ID or conflicting versions.
 - Exit status: `0` success, `1` refusal or failure, `2` invalid usage, `3` approval required.
 - Streams: results, and every `--format json` envelope, go to stdout. Failures and refusals in text, and
-  progress lines go to stderr.
-- A command asks a question (a confirmation, a typed deal name) only when stdin is a terminal and a terminal can show
-  it: on stderr, or on stdout when only that is a terminal. Otherwise it prints the receipt and exits `3`; deleting a
-  deal, which needs the question, is refused.
+  progress lines go to stderr. Failures reading or saving the local deal records keep the cause in both formats.
+- In either format, a command asks a question (a confirmation, a typed deal name) only when stdin is a terminal and
+  a terminal can show it. In text mode it asks on stderr, or on stdout when only stdout is a terminal. With
+  `--format json` it asks on stderr only, and stdout carries only the JSON result. If it cannot ask, it prints the
+  receipt and exits `3`; deleting a deal, which needs the question, is refused.
 - A command that is interrupted prints `Interrupted.` on stderr and exits `130` (Ctrl-C) or `143` (terminate).
 - A reader that closes the pipe (`punchlist ... | head`) ends the command quietly with exit status `0`. A write that
   fails for another reason (a full disk) prints one line with the system's error text and exits `1`; the command
@@ -43,6 +47,15 @@ A terminal and a script use the same command names, inputs and defaults.
 When a chat gets long, it summarizes older research for the model and keeps the newest result verbatim.
 The original evidence remains available to search again. Summary calls appear in `punchlist usage`.
 Stop ends tool work in progress and lets the final turn answer from what was found.
+A plain `punchlist chats` read polls the Punchlist folder and retries Pending delivery when it is safe to do so.
+For a proved refusal, use `status` to find the **Check now** action and `run notices <intent id>` to retry it.
+If a shared read fails, verified history stays available and `chats` reports that history is still arriving,
+with the cause.
+Run `punchlist chats <chat> --history` to see every verified version and which versions superseded it.
+To bring back a version, run `punchlist chats <chat> --restore <version> --replace <version>` with the
+two different version handles from history. Only the version named by `--replace` is superseded.
+A pending reply cannot be restored. To ask again after a failed reply, use `ask --retry`.
+
 If the model runs out of turns without answering, `ask` and `chats` show
 “Stopped before an answer: ran out of turns” with any research notes and no sources.
 
@@ -56,12 +69,26 @@ The CLI sends the arguments or file contents you submit to the host.
 `--base <rev>` makes a write notice if a record, including a deal, changed after you read it.
 
 `edit findings` takes only the fields to change. The CLI reads the finding and fills in the rest. Its
-`--base <JSON>` takes a snapshot with `title`, `workstream` and `body` instead of a revision. The host keeps
-changes to untouched fields and refuses conflicting changes to the same field.
+`--base <JSON>` takes a snapshot with `title`, `workstream`, `body` and, for edits with numeric citations, the
+observed `sources` instead of a revision. The host keeps changes to untouched fields and refuses conflicts.
+Use `--body '["A [^1]"]'` for literal text or `--body '[["A",{"cite":1}]]'` for one annotated paragraph.
+The flat array `["A",{"cite":1}]` is two body items, not one paragraph, and a standalone citation object is invalid.
+
+`questions <number-or-id>` shows the earlier ready draft under “Earlier draft” when a question is redrafted.
+The section includes the full text and its own sources. JSON puts it in `draft.earlier` and keeps the citation
+pieces and sources of each draft and the response. Typed responses are plain text. Q&A log exports and workbook
+cells omit attached citations and retain literal brackets.
 
 An action that needs approval first describes what would change and returns a receipt. A separate
 `--approve <receipt>` call approves it. Deleting a deal also requires typing the deal name exactly. An approval
 does not allow overwriting changes made after the preview.
+
+For `import questions`, the receipt previews the counts and first page. The approved result lists every source
+row in text and JSON. Each row has a line, a `rowHandle` and an outcome (new, updated, restored, unchanged,
+unmatched with a suggestion, waiting, or skipped). Rows with a question include its permanent ID (`questionId`),
+number (`n`), final revision (`rev`), and per-row `changes` with labeled before and after values. They also keep
+any retained cells and columns, spacing flags, match notes and suggestions. Waiting and skipped rows give a
+`reason`, and skipped rows keep the original cells.
 
 A write that can be reversed returns an operation identifier for `undo`. If records have changed, Undo leaves the
 action in place. The standard refusal starts with “Not undone,” names the action and up to three affected records,
@@ -108,6 +135,9 @@ A firm holds many checklist lists: one General list, and one list for each struc
 `import items` and `export items` work on one list, chosen by `--layer` and, outside General, `--name`. A deal can
 get items from the General list and from one matching list in each other layer, so from up to four lists. `edit deals`
 sets the matching names with `--product`, `--sector` and `--technology`.
+
+If a checklist review request throws, the preview reports the first thrown failure. The review waits for the other
+requests and records their failures in the failure log.
 
 ## Deal memory
 
@@ -159,8 +189,11 @@ refused. Read the topic again before you retry.
 - To retry a failure shown in `status --deal <deal>`, run `look up` again.
 - `look up` does not recheck the checklist. Run `check` for that.
 
-`check` checks the whole deal. `check <item>...` checks only the checklist items named by id (see `items`), again and
-in full, the way `check --deep` checks each one: a gap is searched for again, and an item with a finding rechecks that
+`check` checks the whole deal and returns the summary and `standing`, with every row from the deal's checklist read.
+A check that fails or is stopped returns no `standing`.
+If the rows cannot be read after a check finishes, `check` returns the read failure, as it does for chosen items.
+`check <item>...` checks only the checklist items named by id (see `items`), again and in full, the way
+`check --deep` checks each one: a gap is searched for again, and an item with a finding rechecks that
 finding. Nothing else changes: other items, the date of the last check and the offer to check in depth stay as they
 were. The result gives the summary and `standing`, the rows of the chosen items. An id the deal does not have is refused
 by name, and `--deep` or `--only-left` with items is refused.
@@ -172,14 +205,22 @@ so it counts under `findingsInRound`, not `itemsInRound`, and a check of only wh
 ## Host lifecycle
 
 `stop host` stops accepting work, waits for pending writes to be saved, then stops the local host. The next command
-that needs a host starts one.
+that needs a host starts one. If the host's start marks cannot be read, the launcher logs why and does not use them
+to identify a stalled host.
 
 - `stop host --restart` starts the current build right away. If another caller already started a compatible
   replacement, it uses that one.
 - Both forms report a no-op if no host is running or a stop is already in progress.
 - If the host ends or stays silent before it confirms the stop, `stop host` says so and names the folder that holds the
   host's log (`host.<id>.log`). A host that fails to start shows what it wrote there.
+- A startup discovery error shows the actual folder or LibreOffice discovery failure. The CLI suggests installing
+  LibreOffice only when the search completes and finds no copy.
 - A host with a different catalog wire version can still be stopped, if it supports the lifecycle request.
+
+`team` reports failed folder discovery as an error, not an empty list. The CLI shows the underlying diagnostic when
+folder review or the write probe fails. A replacement reports success after old work drains and
+the new folder is ready, saved, and active. A refusal keeps the previous selection and reports the underlying
+diagnostic, including any failure to restore the previous folder. The host retries a failed restoration.
 
 ### Unresolved points
 
@@ -192,16 +233,43 @@ apply.
 - Retrying before an apply: send the preview's `points` and `links`, so the retry keeps them.
 - Retrying after an apply: pass an empty points list and only the failed keys.
 
+### Checklist gap answers and resolution
+
+`items --standing --filter gap` shows each gap's need and the numbers, IDs, and responses of linked questions.
+Use the need as `--question` and the response as `--answer` with `check answers` for a verdict and reason.
+When an answer fully settles a linked gap, the app marks it resolved and cites the response. The mark appears
+under `items --standing --filter person`. When an answer fully settles a linked open finding, the app closes it.
+The finding's note shows the question number and the response's text. Existing marks and closures stay in
+place. Find an automatic settlement with `history --kind item|finding --record ID` and reverse it with
+`undo OPERATION`.
+
+Use `mark items ITEM --status resolved` to record a resolution with one of these sources.
+
+- `--doc-id DOC`, with an optional `--page NUMBER`
+- `--question-id QUESTION` for a response on a question in the deal
+- `--note TEXT`
+
+`mark items ITEM --status not-resolved --reason TEXT` leaves a gap with the reason. `--status clear` removes the
+mark and returns the item to its check and finding standing. Each change returns an operation ID for `undo`.
+`mark items` refuses an item that is turned off or has an open finding, and a cited response that is closed.
+Standing shows the original citation and reports `source no longer present` when a document or response disappears.
+
+`close settled --preview` shows eligible open questions and what settled their items. Select question IDs with
+`close settled QUESTION...` and approve the reviewed receipt with `--approve RECEIPT`. Undo restores the question
+statuses and keeps the item marks.
+
 ## Sign-in and files
 
 `login` reads a key through hidden input or stdin, never from an argument.
 
 - `login --sso` selects account authorization, for providers that use it.
 - For ChatGPT and configured North accounts, open the link it returns. If loopback cannot reach the host, enter the
-  final browser address with `login --callback`.
+  final browser address with `login --callback`. If a registered callback port cannot bind and paste is available,
+  the host records the bind error without recording callback values.
 - The link and the address work once, within 10 minutes, and only on the host that issued the link. If that host
   stopped, run `login --sso` again.
-- Keys and callback URLs never appear in command results.
+- Keys and callback URLs never appear in command results. A sign-in refusal or browser launch failure keeps its
+  diagnostic with credentials removed.
 - `login --logout` signs out and removes a saved ChatGPT account sign-in.
 
 If a command pauses because its credential was refused or expired, it prints one line on stderr.
@@ -209,6 +277,7 @@ If a command pauses because its credential was refused or expired, it prints one
 - Run `punchlist login` in another terminal and the command continues.
 - Press Ctrl-C to stop waiting.
 - `login --status` reports `waiting` while requests wait for new credentials.
+- A damaged saved sign-in is set aside. `punchlist failures` reports its copy and cause.
 - If renewal fails, the pending command ends with a signed-out failure.
 - A command started while signed out does not wait.
 

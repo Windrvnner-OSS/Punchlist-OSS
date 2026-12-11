@@ -1,6 +1,7 @@
 // @vitest-environment node
+import { processDeadlines } from '../setup/processDeadlines';
 import { randomUUID } from 'node:crypto';
-import { afterAll, beforeAll, expect, test } from 'vitest';
+import { afterAll, beforeAll, expect, test, vi } from 'vitest';
 import { ulidIds } from '../../src/adapters/runtime';
 import { composeBackend } from '../../src/backend/compose';
 import { Operation, Question, type Finding } from '../../src/domain/model';
@@ -12,10 +13,9 @@ import { readFrames, WIRE_VERSION, writeFrame } from '../../src/host/socketFrame
 import { rawPublicHello } from './publicHelloFixture';
 import {
   base, buildFixture, cleanFixture, fixture, fixtureCall, fixtureConnector,
-  processHost, processTimeout, readDurable, seed,
+  processHost, processTimeout, readDurable, seed, registerLifecycleHostCleanup,
 } from './hostLifecycleHarness';
 import { checkUndoPortfolio, pastedRows, seedUndoPortfolio } from './hostConfirmationPortfolio';
-
 let enabled: string;
 
 beforeAll(async () => {
@@ -23,7 +23,7 @@ beforeAll(async () => {
 }, processTimeout);
 afterAll(() => {
   cleanFixture(enabled);
-});
+}, processTimeout);
 
 test('public peers share catalog discovery, confirmation receipts and Undo', async () => {
   const options = fixture();
@@ -495,3 +495,6 @@ test('Undo from a second peer takes back an import and refuses after a later edi
     await host.close();
   }
 }, processTimeout);
+registerLifecycleHostCleanup();
+vi.setConfig(processDeadlines('testTimeout', 'hookTimeout'));
+export const keepDefaultDeadlines = true;

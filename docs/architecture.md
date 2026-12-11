@@ -40,10 +40,22 @@ outside those interfaces. The design uses no event sourcing, CQRS, or message bu
   documents an "ok" rests on with the party of each, so the same check runs on their answers.
 - Every record has a revision number, `rev`, that only increases. A write must name the `rev` it read, or it is refused as a conflict.
 - Text keeps its line breaks; a spreadsheet cell's line break is stored as one "\n". Dates are `YYYY-MM-DD` or empty, and timestamps are full ISO 8601.
-- Records keep any fields that the current build does not recognize. A record from a newer schema than `CURRENT_SCHEMA` is read-only. A record and the journal line that carries it are marked with the lowest schema that holds their content (`schemaOf`, `lineSchema`), so only records with a newer field, such as a draft's citation boundary or a Q&A log update's operation ID, are read-only to an older build.
+- Records keep fields the current build does not recognize. Records newer than `CURRENT_SCHEMA` are read-only.
+  A record and its journal line are marked with the lowest schema that holds their content (`schemaOf`, `lineSchema`).
+  An older build can still change unrelated records. Retired schema numbers are reserved.
+- Finding detail, drafts, and responses store literal strings and text with attached citation pieces. Model and
+  chat writers bind markers to their fitted source list. Quoted responses contribute only literal plain text.
+  JSON reads preserve pieces and sources. Search, prompts, workbook cells and exports project plain words.
+  Memos use finding sources for footnotes. Stored pieces require schema 6, including in audit and Undo snapshots.
+  The current schema is 7. Only records with an earlier ready draft need schema 7, including deletion and Undo
+  snapshots. The earlier draft keeps its own text, sources, and wording hash.
+  History never interprets earlier citations against the current record's sources.
+- The Store leaves unreadable records unchanged and omits them from its view. It records all schema issues for
+  each quarantined record and shows an aggregate warning.
 - Status and response changes go only through `src/domain/transitions.ts`, which commands call.
   A person's changes go through commands.
-  A person decides anything that resolves or closes a record, and anything that changes their own edits or reviews.
+  The app closes a gap or a finding itself when an answer settles it, shows what settled it, and offers Undo.
+  A person decides changes to their own edits or reviews.
   The backend adds findings and may mark a finding "to reassess".
   Any automatic update to AI-written content keeps the earlier text.
 
@@ -77,7 +89,11 @@ A command has:
 There is no optimistic state. The Store only applies a change once the repository accepts it. Peer notifications
 are read and applied in batches, with one state publication per batch.
 
-- Work that needs a service after the commit, such as an AI call, is an effect whose only output is a follow-up command, for example `RequestDraft` followed by `ApplyDraft`. A late result is dropped when it is planned, because it names the request it answers. A draft that can't be written yet is kept and retried, never dropped (`Store.waitReply`).
+- Work that needs a service after the commit, such as an AI call, is an effect. It may return a follow-up
+  command, for example `RequestDraft` followed by `ApplyDraft`, or finish successfully without one. An effect
+  failure is recorded without undoing the parent write. An effect ended by Stop is not a failure. A late
+  result is dropped when it is planned, because it names the request it answers. A draft that can't be
+  written yet is kept and retried, never dropped (`Store.waitReply`).
 - `undo` runs the stored inverse command as a normal operation, and is refused if the records have changed since.
 - Startup moves through stages (`session`, `deals`, `journal`, `ready`), and recovery re-enters at the stage that
   failed. Operations that a crash left pending are offered with `retry` and `discard`. `retry` waits for other
@@ -91,7 +107,7 @@ are read and applied in batches, with one state publication per batch.
   `DealBrief`, `OpenGaps`, `ChecklistStanding`, `Ask`,
   `CheckAnswer`, `CheckSuggestion`, `DismissSuggestion`, `ReadSuggestions`,
   `RequestQuestionDraft` (how the draft ended), `DraftAll` (how each question ended),
-  `StopDraftAll` (ends the deal's running batch; refused when none runs),
+  `StopDraftAll` (returns which deal's batch was stopped, or refuses when none runs),
   `RetryUnresolved` (searches again for the points the preview left out, then phrases only the unmatched ones),
   `ReadCitedPage`
   (the page a citation points at), `ReadDocumentFile` (deal and document IDs, document name and optional one-based page,
@@ -138,7 +154,8 @@ are read and applied in batches, with one state publication per batch.
   `reviewed`; `src/app/questionRows.ts`, `src/app/findingRows.ts`, over `qaListed` and `findingListed`), list in the
   catalog order and return each row's marks (a question's marks include what the Q&A log's change replaced, the
   app's value kept aside) and the status counts. `ChecklistStanding` takes the checklist's filter and
-  returns each item's standing; `ListOfferedItems` lists the firm items a deal lacks. `History`, `Conflicts`, `Deleted`,
+  returns each item's standing, mark, and linked responses on gaps. `ListOfferedItems` lists the firm items a deal
+  lacks. `History`, `Conflicts`, `Deleted`,
   `DealStatus`, `AppStatus`, `ListAvailableDeals` and `SearchAllDeals` read the Store and
   the audit log: a record's history, records in two versions, deleted records, a deal's progress and work in flight,
   the app's account, connection, sign-in, models and notices, every shared deal, and a search across all deals.
@@ -149,7 +166,8 @@ are read and applied in batches, with one state publication per batch.
   Every page includes `meaningIndex` for the full eligible inventory, including empty and out-of-range pages.
   `indexed/total` tracks the requested model, and `unembedded` counts documents without vectors for the serving model.
   Keyword ranking returns null status.
-  A failed meaning read carries its error and available status through the catalog. The catalog and
+  A missing model falls back to keyword ranking and records the error in the failure log. Other meaning failures
+  carry their error and available status through the catalog. The catalog and
   chat share the per-deal order: exact best-passage cosine, path and id ties, then the existing secondary-document
   and draft-family presentation for scored rows. Documents without vectors follow in path and id order.
   `ListFamilies` returns every draft of each listed family with its clues, current and missing flags, and any links
@@ -239,12 +257,16 @@ pairs once: the pairs inside the items brought in, and the pairs between them an
 call asks for alone (`splitCompare` in `src/backend/sameSplit.ts`). A call showing as many tokens as one already
 refused is cut without being sent. A pair too long even alone leaves its item listed as missed, to be asked about again.
 Every model call goes through the outer quiet retry policy (`src/backend/retry.ts`). It asks twice more by default
-for empty or unusable replies and for failures that resending can fix. A successful HTTP reply that is not JSON
-follows this path, with its exact body kept. The connectors classify provider response codes before length wording
-and report failures as `ModelError`. Fetch-based connectors use one inner retry loop (`src/backend/requestRetry.ts`).
-It honors Retry-After in seconds or as an HTTP date, capped at 60 seconds, and applies jitter only to its own
-backoff. The direct SDK route keeps the SDK's inner loop. A spend or usage cap skips inner retries and uses the
-outage schedule, showing the provider's own message while the service is unavailable.
+for empty or unusable replies and for failures that resending can fix. Exceptions that trigger a retry are recorded
+quietly in the failure log. An exception that ends the call is passed to the caller. A successful HTTP reply that
+is not JSON follows this path, with its exact body kept. The connectors classify provider response codes before
+length wording and report failures as `ModelError`. Fetch-based connectors share the inner retry loop
+(`src/backend/requestRetry.ts`). It also records failed attempts quietly in the failure log before retrying,
+and redacts credentials before reporting the terminal error. It caps Retry-After (seconds or HTTP date) at 60 seconds
+and applies jitter only to its own backoff. The direct SDK route keeps the SDK's inner loop. A spend or
+usage cap skips inner retries and uses the outage schedule, showing the provider's own message while the service
+is unavailable.
+A non-text member makes a text list unusable before the caller uses it (#1105).
 Every call gets these retries, however many calls before it failed. A reply still unusable when its tries run out,
 or a JSON repair of one that names such an id, is a failed reply and is never used: a draft or a reassessment then
 goes on to its next try where it has one (once more, then once to the thorough model) and fails after the last; a
@@ -298,10 +320,12 @@ ended without confirming, naming the log folder.
 
 `src/host/install.ts` resolves local paths, the saved shared folder, and LibreOffice. LibreOffice is found by
 `findSoffice` in `src/backend/soffice.ts`, the one search the host launch uses, and the converter is given the path it
-finds: the bundled copy, then the installed locations, then PATH. `team` uses the configured
+finds: the bundled copy, then the installed locations, then PATH. A failed startup discovery retains its diagnostic.
+Only a completed search that finds no LibreOffice suggests installing it. `team` uses the configured
 shared folder name and OneDrive discovery, or takes a path supplied by the caller. The old folder runtime remains
-authoritative until its admitted work drains. The host sends the folder switch reply before retiring that runtime,
-and restores the previous folder on a refused switch.
+authoritative until its admitted work drains. The host reports success only after the replacement is ready, saved,
+and active. A refusal keeps the previous selection and reports the underlying diagnostic, including a failed
+restoration attempt. The host continues trying to reopen the previous folder if immediate restoration fails.
 
 The Store asks the service for models and the person's name before ready. If the service is unreachable, the
 Store uses the same local profile as a signed-out start, with no models, but the saved sign-in can still make
@@ -309,9 +333,18 @@ local changes. Status keeps the service error. The connection probe retries the 
 and applies it to the same Store. A newer sign-in revision still makes the app read-only while its session loads.
 An unreadable saved folder still prevents the host from starting.
 
-The local Store saves a heartbeat while it has work to recover. On startup it loads deals with pending operations
-or retained draft replies. Unattended workers continue indexing, folder discovery, document refresh and Q&A log
-updates without an attached CLI. Shutdown stops intake, drains pending writes and effects, and releases ownership.
+The local Store saves a heartbeat while it has work to recover. After acquiring the exclusive install endpoint,
+`main.ts` tells `startHost` to ignore heartbeats left before
+startup. Direct callers of `startHost` honor the saved heartbeat by default. On startup the host loads deals with
+pending operations, retained replies or draft requests that may not have received a reply.
+If the local first-sighting times for pending drafts from another PC cannot be read,
+the Store keeps those drafts pending and uses the existing `STALE_MS` recovery timer to retry the read before
+deciding whether to give them up.
+Attachment recovery reads the saved carry queue when the Store is ready. A temporary read failure leaves the
+saved queue and newer in-memory carries intact, and the existing recovery timer retries the read. New carries
+also wait for the saved queue to load before running.
+Unattended workers continue indexing, folder discovery, document refresh and Q&A log updates without an attached CLI.
+Shutdown stops intake, drains pending writes and effects, and releases ownership.
 
 `SignIn` accepts exactly one of `status`, `key`, `sso`, or `callback`. The CLI reads keys and pasted callback URLs
 from hidden input or stdin. The host shares one token holder with the model connector across folder changes. A refused
@@ -354,10 +387,14 @@ stopped command's model calls end instead of running to their limit.
   background watchers are created under the host's stop alone (`store.detached`), so only `stop host` ends them.
   They run outside the request's sign-in wait: background work never waits for sign-in, so a refused or expired token
   fails it as the service not reached. A chat answer outlives its request under the host's stop too, but keeps its
-  caller's sign-in wait. The issues list attachment is a file write that a stop does not touch, so it is shared under
-  the host's stop alone. The Store tracks all of it through its cleanup, so the host's drain waits for it.
+  caller's sign-in wait. A disconnected caller does not wait for its conversation Stop to finish. A failed Stop
+  is recorded with its full diagnostic. The issues list attachment is a file write that a stop does not touch,
+  so it is shared under the host's stop alone. The Store tracks all of it through its cleanup, so the host's drain
+  waits for it.
 - **Order of `stop host`.** The host fires its stopping signal before it waits for replies in flight, quiesces the
   Store, drains work or drains the backend, so a command still connected ends and the drain completes.
+
+The domain helper [`mergeStopSignals`](../src/domain/stopSignals.ts) combines optional stop signals in input order.
 
 Commands that stop with their caller: `MakeDealMemo`, `DealBrief`, `CheckAnswer`, `CheckSuggestion`
 (a stop frees its pair and does not mark it failed), the issues list, checklist and unresolved previews and retries,
@@ -442,10 +479,23 @@ files. `Chat` checks the references before saving the turn and keeps them in his
 `PreviewQaImport` pages the outcomes, field changes, suggestions, or unread dates and values. Hosted file previews
 put the prepared input on each outcome row. Each hosted file page stages the file again, but later pages reuse
 the workbook read and import plan when the source and choices match. Page one starts a fresh preview. Hosted
-`ApplyQaImport` takes the reviewed rows or a staged file (`fileGrant`, read as the preview reads it) and returns
-counts and the first page for approval, binding the matching and numbering records. A new confirmation for the same deal
-replaces the earlier one of the same peer (of every outside connection, which share receipts). A caller sends accepted suggestions with the apply request and approves once
-(#1772, #1773).
+`ApplyQaImport` takes the reviewed rows or a staged file (`fileGrant`, read as the preview reads it). Its approval
+request shows the counts and first preview page, binding the matching and numbering records. A new confirmation
+for the same deal replaces the earlier one of the same peer (of every outside connection, which share receipts).
+To accept suggestions, send their `rowHandle` and `questionId` pairs to `PreviewQaImport`, then send the same
+choices and the returned `previewId` to `ApplyQaImport` and approve once (#1772, #1773).
+After approval, apply returns the counts, operation and Undo handles when written, and an unpaged outcome for every
+row, including unchanged, waiting and skipped rows. Preview and apply build row details from the same plan. Each
+outcome has a source line and `rowHandle`. A question outcome has the committed `questionId`, number (`n`) and
+revision (`rev`), the row's `changes`, retained cells and columns, and any match note or unaccepted suggestion.
+Waiting and skipped outcomes carry a `reason`, and skipped outcomes carry the original cells without a question ID.
+When rows write the same question, each lists its own changes from the preceding state and reports the final revision.
+
+The import commits the applicable rows together. Matching uses number, exact text and sender first, then text and
+sender, with live questions preferred and a matched deletion restored. Blank fields leave existing values alone.
+Status comes from the mapped Status column or the explicit option to mark responded questions as Answered. A row
+with no exact or accepted match creates a question. Undo removes newly created questions and takes each untouched
+affected question back to its state before the batch, once even if several rows touched it.
 `PreviewUndoLastImport` and `PreviewCloseSettledQuestions` page the affected questions and explain what happens to
 each. Their hosted writes require approval of the selected changes (#1774).
 Deal deletion captures the repository observation before asking for the name typed exactly, character for character,
@@ -454,9 +504,10 @@ New work on that deal from the current install invalidates the approval, includi
 transaction waits. Other installs can still recover their work that arrived after the observation. The journal
 keeps the request without its approval, so an interrupted approved write needs a fresh confirmation.
 Undo rereads the active journal in the queue and checks the original operation's revision in the inverse transaction.
-If the inverse lands before its journal write succeeds, receipt recovery marks the original operation undone at
-that same revision. Discard checks the durable revision under the lock it shares with Retry. Hosted checklist
-additions keep Undo. Hosted draft batches run the approved questions while sign-in and the question bases hold.
+If the inverse lands before its journal write succeeds, receipt recovery checks the original revision and settles
+both receipts together when their persisted bases still match. Discard checks the durable revision under the lock it
+shares with Retry. Hosted checklist additions keep Undo. Hosted draft batches run the approved questions while sign-in
+and the question bases hold.
 
 The host reserves one pending intent per derived target key across callers. Question creation and import use an
 explicit `submissionId` to key a submission, and each deal allows one check at a time. A reservation lasts until
@@ -489,14 +540,31 @@ was unreachable.
 Each install stores its local preferences and live-operation heartbeat separately from the team's shared records.
 It keeps an ID for each shared folder (`install.json`, with a second copy), and an undo journal (`ops-<id>.json`).
 A corrupt preference or heartbeat file is set aside rather than overwritten with no record of the failure.
+The local-data recovery boundary also covers folder placements and rules, profile, account sign-in and deal selection.
+A damaged file moves to a named copy before defaults can be saved. The CLI reports the copy's path and decoder
+cause on the command's stderr. The host reports them through `punchlist failures`, or on stderr
+if the log is unavailable. If inspection or naming the backup fails after the move, recovery restores the
+original name without replacing a peer. If the disk also refuses restoration, later reads report the retained
+copy instead of treating the missing live name as permission to save defaults. A sole confirmed replacement can
+fill an absent live name, but the retained source and live name never share an inode. The exclusive placement links
+a flushed disposable snapshot where links are available and uses an exclusive copy otherwise. This also keeps
+retained working files for exports and attachments independent of later in-place edits.
+A retained damaged selection leaves no deal selected. For an unreadable slot being replaced, including a folder
+placement, Punchlist folder setting, kept-text target or carry queue, the host retains the exact original file first.
+Unrelated entries stay in place, including entries the editor cannot read. An unreadable install spare that cannot be
+set aside stays untouched when the primary install record is usable.
+A confirmed folder placement is saved before its derived search rule. A rule write refusal is reported in the
+failure log, and folder search can learn the rule again from the saved placement.
 
 ## Storage shared between PCs
 
 The shared store is a directory of files. OneDrive syncs those files between PCs in the automatic setup. A person
-can select a different folder manually. The Windows sync status still checks for the OneDrive process (#111).
+can select a different folder manually. The Windows sync status checks for the OneDrive process (#111).
 The code is in `src/backend/logRepository.ts` (files) and `src/backend/changeLog.ts` (turning lines into records),
 with a record's current versions in `changeLogHeads.ts` and the folding of drafts in `changeLogDrafts.ts`.
-The local Undo journal and its receipt recovery are in `operationJournal.ts`.
+The local Undo journal and its receipt recovery are in `operationJournal.ts`, with file replay and maintenance in
+`journalFile.ts`. One host owns the private journal for the active Punchlist folder. Install carry copies the exact
+journal bytes before changing the install metadata.
 
 - **Each PC appends only to its own files**, one line per transaction, in `changes-<install>-<deal>-<n>.jsonl` files
   split per deal. An append that would take a nonempty file over 1 MB of UTF-8 starts a new file. No file is written
@@ -522,7 +590,19 @@ The local Undo journal and its receipt recovery are in `operationJournal.ts`.
   from the shared copy. Conversations commit one line at a time locally and heal shares lines that could not be sent.
   Local fragments are cut by bytes before the next append, and shared fragments are marked before lines are restored
   (`src/backend/ownFile.ts`). The pending-attempt sidecar guards refused change lines (`src/backend/localChanges.ts`).
-- **The undo journal never leaves the PC.** Its entry is checked before a line is written and settled afterward, so a save that is cut off stays pending. A damaged journal is set aside, and its complete entries are still read.
+- **The undo journal never leaves the PC.** One checksummed UTF-8 frame contains each transaction, including both
+  sides of an Undo link when they are written together. First placement is staged and flushed. Later transactions
+  append to the canonical file and sync it before acknowledging success. A failed append is not acknowledged on
+  visibility alone. If its exact frame is present, the owning host must sync that generation before acknowledging it.
+- **Journal reads verify the current generation.** An unchanged file needs no payload read. Verified growth reads
+  only the appended bytes. Replacement, shrinkage, and uncertain reads force replay from the start. An unreadable
+  journal can show its last readable state but cannot authorize a mutation or a mixed shared commit.
+- **Journal damage preserves the evidence.** The exact damaged file is set aside. Reads offer whole verified
+  transactions. A torn tail is removed after archival. Other damage is removed on the next normal write by staging
+  the surviving frames in order. If archival fails, the damaged file is not overwritten.
+- **Obsolete journal bytes pay for compaction.** Once obsolete bytes cover the size of a checkpoint, the host stages
+  one frame per live receipt. Each receipt keeps its revision, input and Undo links. The host reopens the canonical
+  generation after replacement. File flush and atomic rename do not imply directory sync or power-loss guarantees.
 - **Files are written safely.** A file that is replaced in full is written beside the old file, flushed, and then moved over it. When a sync client or virus scanner holds a file, the app waits briefly for it.
   `src/backend/temporaryFile.mjs` is the one place that does it, for every file the app keeps for itself (records, state,
   the saved sign-in, the host key, exports). Folders the app makes for itself are readable by their owner only (0700,
@@ -533,9 +613,13 @@ The local Undo journal and its receipt recovery are in `operationJournal.ts`.
   export's working file beside the destination. Working folders for document
   copies come from `makeStagingFolder`, and a data room copy is written under a working name and moved into place
   whole. A working file or staging folder carries the pid of the process that made it, and when the backend starts
-  `src/backend/startSweep.ts` removes those whose process is gone, in this PC's folders, the temp folder and this
-  install's part of the team folder. Nothing else is removed, and a leftover that cannot be removed is written to the
-  failure log.
+  `src/backend/startSweep.ts` removes those whose process is gone from this PC's folders and the temp folder.
+  The Punchlist folder cannot be inside, equal to, or contain a local, preference, or working folder, including through
+  links. Selection refuses an overlap. A saved overlap starts in setup without relocating or deleting files.
+  Use `punchlist team --folder <path>` to choose a new folder. Exports and Q&A logs stay outside app storage (#2108).
+  Startup cleanup never removes the team folder, anything inside it, or an ancestor of it (#2156).
+  Staging that can hold the only complete copy of a failed export is excluded from the sweep.
+  A leftover that cannot be removed is written to the failure log.
 - **A copied install is detected**, and it stops writing.
 - At startup, the app reads the list of deals first and each deal's files in the background. A deal that a person opens moves to the front of the queue.
 
@@ -575,6 +659,9 @@ The code is in `src/backend/documents.ts`, `convert.ts`, `libreOfficeConverter.t
   check with an unchanged listing. A missing local word-index entry also triggers a read.
 - **Document sightings outlast the file.** The document read returns the last recorded place marked gone when no PC
   sees the file. New journal observations replay after those already read even if the PC clock moves back.
+  Rejected complete lines stay in their journal. Replay counts identical occurrences only once across sync copies
+  and reuses its last rejection set to avoid repeating failure notes. Chat and check prompts report the count
+  without including the rejected text.
 - **Meaning indexing reuses extraction.** When a meaning index is supplied, it takes three-line windows with a
   two-line step, keeping the final nonblank window of each PDF page and the converter's annotation text in a
   separate unit. Direct Office reads use each slide, the unpaginated Word body and its auxiliary parts, and
@@ -596,9 +683,9 @@ The code is in `src/backend/documents.ts`, `convert.ts`, `libreOfficeConverter.t
   budget (`limits.aiRetries`). An interrupted document stream is not replayed, leaving the document pending for the
   next indexing pass. Shutdown gives pending calls time to finish before it terminates a worker that cannot close,
   and prevents any replacement from starting.
-- **Excel cell comments are separate from the grid.** For .xlsx and .xlsm, indexing includes legacy comments and
-  threaded comments with their replies. Model connectors send spreadsheets as text and append the comments after the
-  grid, labeled by sheet and cell. Cited cells use grid values.
+- **Spreadsheet cell comments are separate from the grid.** Indexing reads .xlsx and .xlsm notes and comment threads
+  directly. It uses LibreOffice's workbook preview to read cell notes in .xls, .xlsb, and .ods.
+  Shared model preparation appends notes by sheet and cell after the grid. Cited cells use grid values.
 - **Folders are checked again** every `timings.folderCheck` (`freshen` in `src/app/folderWatch.ts`).
   Only changed files are rechecked after the settle interval. Files still changing are named and deferred while
   settled files are indexed and their counts are saved. A deferred file keeps the listing incomplete and is
@@ -615,14 +702,23 @@ The code is in `src/backend/documents.ts`, `convert.ts`, `libreOfficeConverter.t
   - A folder that is out of reach, empty, or closed to this person removes nothing.
   - A PC can report a departure only for a place it saw. The departure supersedes all earlier sightings at that
     place. A later sighting restores the place, including when the other PC's listing is unchanged.
-  - Selection and ranking use standing local sightings without removing search entries. An attachment needs no
-    local sighting and counts as present when this PC can read its matching shared copy.
-  - An explicit preparation token carries deal and source identities, even when file IDs are copied or a
-    correction reuses a conversation. Each dispatch attempt and citation acceptance checks live sources
-    through `confirmPresent`, sharing a folder walk across selected files in the same scope.
-  - Cached file IDs are checked at model dispatch. A new upload first resolves and reads the verified local
-    file. Missing sources are named, and an attempt with no remaining document evidence is not sent.
-    Provider failures retain their original error and are not treated as missing files.
+  - Candidate ranking uses standing local sightings without removing search entries, and the search note counts
+    omitted candidates. An attachment needs no local sighting when this PC can read its matching shared copy.
+  - `selectEvidence` resolves named document IDs against the journal, independently of the candidate ranking and
+    call width. It preserves unknown and unreadable inputs, and distinguishes confirmed departures and removed
+    folders. A named folder read covers the folder, including files sighted only on another PC.
+  - A preparation token carries deal and source identities even when file IDs are copied or a conversation is reused.
+    Dispatch and citation acceptance check the live files through `confirmPresent`, sharing folder walks within the
+    same deal. An unavailable explicit source that has not departed is named and generally withholds the dependent
+    judgment. Narrow, unrouted Standard placement may settle on surviving own evidence if no named input is
+    unresolved. An existing required selection hold is not bypassed with no surviving own evidence, a wide
+    selection, or an unresolved named ID, including a departure alongside a separate loss. A routed replacement
+    waives only the exact IDs already routed and still holds for a new nondeparted loss. Live dispatch and
+    acceptance checks still apply. A departed source ends the dependency and is named in the verdict, the
+    reassessment notice, or the memo summary. Chat can answer from a subset, with its explicit omissions named.
+    The memo checks the required evidence for all ratings in one batch per deal before sending findings for rating.
+  - Verification carries the previous conclusion into the next batch and uses the final conclusion. A comparison
+    and its identified clean draft travel together. Provider failures retain their original error.
   - Quote reads locate the file before using cached text. Conversion reads a snapshot of the verified bytes.
     A risk group remains without a write-up if none of its placed citations survive.
   - Provider store upkeep removes known copies whose shared journals no longer record a standing sighting in any
@@ -671,18 +767,24 @@ recorded for a later command.
   batch, direct Claude requests a cache breakpoint on the last document, before the varying prompt (#455).
 - **Choosing the handful.** Nothing is picked by words. A draft, a memo summary and a memo risk read what they must have
   (attachments, a finding's own documents) and the documents the check agent chooses to read (`findFor` in `ai.ts`,
-  the path a finding's recheck takes); a second round asks the agent again for what the first answer says is still
-  needed. A finding's recheck reads what the finding cites, the arrivals named for it, and the agent's reads.
+  the path a finding's recheck takes). A blackline and its clean draft stay together in a batch, even when the pair
+  alone exceeds the cap. Overflow and the remaining halves of a refused optional batch are read before follow-up
+  searches, even if the first answer asks for nothing more. A finding's recheck reads what the finding cites, the
+  arrivals named for it, and the agent's reads.
   A reassessment batches the finding's indexed citations first, then all the agent's reads. Each batch revises the
   previous body and receives its fitted sources. Citations are validated against the documents sent so far.
-  The explicit pages skip the `need` second round. An incomplete read leaves the finding as written.
+  The explicit pages skip the `need` follow-up search. An incomplete read leaves the finding as written.
   The chat's search reads a page of the agent's own search ranking as it stands.
   A finding's recheck has no per-target document cap and batches its evidence at `limits.docsPerCall`.
 - **The deal is the retrieval boundary.** A question on a deal reads only that deal's documents.
-- **Citations are checked against the documents sent.** Code checks that each sentence of a cited answer ends in
-  a citation with a document, an existing page or a spreadsheet cell, and a quote, or in `[absent]`
-  (`sentenceProblems`). The quote check (`quoteCheck.ts`) matches Word (.docx, .docm, .doc, .rtf) quotes word for word
-  against the file's own text, or against the shown page when the control-file switch `quotes.wordText` is `pdf`.
+- **Citations are checked against the documents sent.** Cited model replies give paragraphs as arrays of
+  sentence units. Code checks the structure and each unit’s source numbers or explicit absence (`citationUnits.ts`).
+  Sources still require a document, an existing page or spreadsheet cell, and a quote. The wire units render to the
+  existing marker text. The marker parser recognizes `[^n]` and `[^absent]` except before a colon.
+  Writes validate attached citation pieces against their own source lists. Plain-text readers omit those pieces,
+  preserving literal marker text and quoted response wording. The quote check (`quoteCheck.ts`) matches Word
+  (.docx, .docm, .doc, .rtf) quotes word for word against the file's own text, or against the shown page
+  when the control-file switch `quotes.wordText` is `pdf`.
   For .doc and .rtf, the converter supplies the document text and omits headers, footers, and footnotes. These formats
   are confirm-only. A match gets `quoteConfirmed` and a miss leaves the quote untouched. A page that gives no text
   (the converter cannot supply it, the place is not there, or the read fails) gets `quoteUnchecked`. A read that
@@ -712,7 +814,8 @@ recorded for a later command.
   each ask (the caller does its own work, so the usage log and sign-in stores stay attributed), and places each result one
   at a time in the original order. What is written is what one run at a time would have written: results are placed in order up to the first run that
   failed, whose error is thrown, and nothing after it is placed; a failed run starts no new run; a `place` that throws (a
-  stale batch) throws at once. Each connector reports a busy reply
+  stale batch) also stops new asks. Started asks finish before the original failure is returned, and any other failures
+  go to the existing error notes. Each connector reports a busy reply
   to the gate (`modelGate.throttled`), which halves its limit once per burst and holds new starts for the retry wait; 25 runs
   with no busy reply raise it by one, at most once a minute. A run whose request's stop fires while it waits for a
   permit leaves the queue at once, even during that hold, takes no slot and fails with the stop's cut (#2009).
@@ -749,8 +852,9 @@ recorded for a later command.
   `ask` and `chats` for submitting questions, reading replies and research, and listing saved conversations.
   With meaning enabled, chat interleaves each deal's scored segment and then each deal's unembedded tail. Its
   research step and both model-facing texts report full-query ranked and unranked counts before paging. The
-  page reader keeps whole documents, clean-draft context and existing citation assembly. A failed meaning rank
-  reports a read error. The backend takes the meaning index through an optional composition dependency.
+  page reader keeps whole documents, clean-draft context and existing citation assembly. A missing model uses keyword
+  ranking instead. Other meaning rank failures report a read error. The backend takes the meaning index through an
+  optional composition dependency.
   The folder tool reconciles all batch outcomes before it records successful reads and counts each requested
   document once. A later citation can bring a previously quiet document into the model's visible listing.
   A batch the service refuses as too long, after `withFewerChanges`, is read in halves by document (a blackline stays
@@ -787,8 +891,9 @@ the documents it was settled on when they can be sent. The fast model reads name
 documents, including for an item with no baseline. An item's evidence has no per-target cap. Each checklist read
 call carries at most `limits.docsPerCall` documents. Items with identical chunks share calls, and the item's
 replies are combined in code.
-If a document drops out of reach while sending a group, items with all their own documents are checked
-separately. Held items name only their unavailable documents, or the group's when no per-item list exists (#464).
+If a document drops out of reach while sending a group, checklist dispatch records the exact reason for the
+items that chose it. It rebuilds the shared request from the surviving evidence and confirms those documents
+again before sending. Items that lost all their evidence are left out of the resend (#417).
 The check agent can search for items with no baseline or whose settled documents cannot be sent.
 A look is a `looked` line in the round (`rounds.ts`) with the documents it cited or was sent directly, so any PC
 can settle a flagged item from the log alone. The round plan starts
@@ -849,7 +954,11 @@ A deal's checklist is made up of its own item records, linked to the findings an
   An unchanged import checks its revisions without appending a list version.
   An apply refusal leaves the preview available on the same peer.
   While General has multiple versions, the duplicate check uses the same common items as checklist additions.
-- **A deal's items** (kind `item`) are only ever added, never removed. An item's ID is `i_` derived from the deal and its wording's `key()` (`norm()`, with case folded and any trailing period removed), so the same wording added on two PCs is one item. The wording, `from` (the list and its `rev`), and the section are bookkeeping fields. Turned off (`off`) is the only field a person sets, and a write of bookkeeping fields alone folds into a concurrent change of `off` (#19).
+- **A deal's items** (kind `item`) are added and kept in the record store. An item's ID is `i_` derived from the deal
+  and its wording's `key()` (`norm()`, with case folded and any trailing period removed). The wording, `from` (the
+  list and its `rev`), and the section are bookkeeping. Turning an item off or on and marking its resolution are
+  content changes. A bookkeeping write or a base-free re-creation of the original content gives way to a concurrent
+  edit of that item. Diverging content changes keep competing versions for a person to choose (#2, #19).
 - **Items are added** when a deal is created; when a deal gets a new structure, sector, or technology (in the same
   change); by a bring-in; and by `add items` when the master checklist's lists hold items the deal lacks (`items
   --offered`). The offer exists only for a loaded deal that is not marked Closed and not in two versions, and only
@@ -858,8 +967,9 @@ A deal's checklist is made up of its own item records, linked to the findings an
   turned back on when a list that holds them returns.
 - **Order:** Items are ordered by layer (general, structure, sector, technology), then in the order of the master
   checklist's lists for that layer (`orderItems`).
-- **`items --standing`** reads its rows, filter counts, each gap's searches and each turned-off item's findings
-  from `src/app/checklistView.ts`.
+- **`items --standing`** reads its rows and filter counts through `src/app/checklistView.ts`. Each gap includes the
+  check's `need` and its Asked questions with their numbers, permanent IDs, and plain responses. Use the need and
+  response with `check answers` to request advisory judgment.
 - **The checks** read a deal's items that are turned on, in this order. A deal with no items is checked against the checklist the backend was given.
 - **Links:** A question records the item it was asked for (`linkedItem`), which is set when a question is asked from
   an item (`AskOrigin` of kind `checklist`, with an item id) and by `add unresolved`. A finding raised by a check
@@ -868,11 +978,28 @@ A deal's checklist is made up of its own item records, linked to the findings an
   (`findingItem` in `src/app/state.ts`).
 - **An item's standing** (`state.ts`) is worked out as follows. Items that are turned off are left out of the counts.
   - An open finding on the item makes it `finding`.
-  - If a person closed that finding, the item is `person`.
+  - If that finding is closed, the item is `person`.
   - If that finding was deleted, the item is `gone`, and it still needs to be resolved.
-  - Otherwise, the item shows the check's result: `satisfied`, `gap`, or `open` (not settled or not checked).
-- `close settled` runs `CloseSettledQuestions`. The app rereads the rows just before planning.
-  If any selected question is no longer settled, none are closed. Each close is one change with one `undo`.
+  - A resolved mark makes an active item `person` when the check has no finding result. A not-resolved mark makes
+    it a `gap` with the recorded reason.
+  - An unmarked item with no finding result shows `satisfied`, `gap`, or `open` (not settled or not checked).
+- **`mark items`** checks the selected item and source, then writes `Item.resolution` through `ApplyItemResolution`.
+  A resolved mark cites one document ID with an optional page, question ID, or note. Clear removes the field.
+  The operation records actor and time in the audit and uses the previous field value as the Undo inverse. The
+  write checks the item's revision and any cited question's revision. Standing reports unavailable sources with
+  the original reference, and shows the current response text for a response citation.
+- **Answer settlement** runs after a response commits or an answered question is linked. The app checks the
+  response against the gap's item and recorded need or the finding's title and detail using the same judgment
+  as `check answers`. It sends only the criterion and response text to the model. A full answer with a reason
+  writes an `ApplyItemResolution` response citation or closes an open finding through `SetFindingStatus` with a
+  note naming the question and quoting the response. Automatic marks use the `person` standing. Both writes
+  have Undo, preserve existing marks and closures, and refuse changes to the question or target during judgment.
+  Loading or reloading a deal does not trigger settlement, and changing or withdrawing an answer does not reopen
+  its gap or finding.
+- `close settled` runs `CloseSettledQuestions`. The app rereads the rows just before planning. The preview shows
+  each eligible question and its settlement basis, including a resolution mark's citation. Source availability is
+  reported separately on standing. Approval checks the item and finding revisions behind the settlement. If any
+  selected question is no longer settled, none are closed. Each close is one change with one `undo`.
   `PreviewCloseSettledQuestions` pages the questions it would close and, as `out`, those it leaves out and why.
 - `add unresolved` (`PreviewUnresolved`, `ApplyUnresolved`) reads the rows again before writing and applies one change
   with one `undo`. The fast model phrases questions for gaps and open findings that do not get a link offer. It works in
@@ -945,7 +1072,9 @@ A deal's checklist is made up of its own item records, linked to the findings an
   that reading with the chosen omissions or mapped columns and checks for repeats and rewordings. The same
   review, on every import path, asks the fast model which workstream each item belongs to (`matchWorkstreams`,
   `src/backend/workstreamMatchAi.ts`, `src/app/checklistWorkstreams.ts`); the preview shows each item's workstream.
-  Apply uses the same reviewed rows through `--preview-handle`. The list and each affected deal have separate operations.
+  Apply uses the same reviewed rows through `--preview-handle`. A typed rejection for a choice outside the held
+  preview gives the valid position range and explains when suggested wording can be used. Other refusals keep their
+  own diagnostics. The list and each affected deal have separate operations.
   `undo imports --checklist` takes back the list and unchanged deal operations using the returned handle.
 - **An issues list** is read through `src/app/issuesList.ts`. The model reads the whole file, then sorts points by
   workstream and checks for matches (`issuesList` in `src/backend/ai.ts`). The reply handlers in
@@ -973,11 +1102,13 @@ A deal's checklist is made up of its own item records, linked to the findings an
 
 ## Conversations
 
-A conversation belongs to one person and follows them between PCs. `src/backend/conversationLog.ts` keeps finished
-messages and suggestion facts in per-PC `talk-<install>-<n>.jsonl` files in the shared folder, with a copy on the PC.
-The next append starts a new segment if it would take a nonempty file over 1 MB of UTF-8.
-Each suggestion line records a proposal, a dismissal, or a model verdict for an answer and question ID. The log
-combines facts for each pair. Any dismissal puts the suggestion away. A proposal keeps the newest verdict that
+A conversation belongs to one person and follows them between PCs. `src/backend/conversationLog.ts` commits one
+sealed save on the originating PC, then places the same bytes in the Punchlist folder. Unconfirmed delivery stays
+Pending, and keeps the exact local save for retry. Replay orders events by counter and keeps all visible siblings.
+A correction supersedes only the verified event named by its ID and sealed digest. History shows that link and
+can restore a selected version by publishing a new one.
+Each suggestion line records a proposal, a dismissal, or a model verdict for an exact answer version and question
+ID. The log combines facts for each pair. Any dismissal puts the suggestion away. A proposal keeps the newest verdict that
 matches its wording. `ReadSuggestions` (`suggestions`) and `Chats` return the same kept entries with any live
 check state. Recovery reads conversation history before making a copy of a deleted deal and keeps suggestion facts
 under the copied question IDs.
@@ -985,11 +1116,26 @@ A suggestion retry saves the same fact to the conversation log. A saved model th
 it opened, using an empty list if it opened none.
 
 The host catalog registers `Chat` (`ask`) and `Chats` (`chats`). `Chat` saves the question and pending reply
-together before the worker runs and waits by default. Answers for one chat run in order. The saved reply names the
-model tier even after a failure, so a retry asks the same model. A pending reply reads live research from host
-activity and carries `waitingForSignIn` while signed out. Host activity also includes `suggestionChecks`, keyed by
-conversation, answer, and question. A check shows `asking` until it ends, or `failed` until retried after a model
-failure. The saved verdict lives in the conversation log, not in host activity.
+together before the worker runs and waits by default. Answers for one chat run in order. A completion links to the
+exact pending version and saves under its original account even after an account change. Taken questions and
+suggestion inputs are frozen with the completion. A follow-up runs only with exact commitment proof and a new
+exclusive claim. Before reserving, dispatch checks that the run is current, the signed-in account owns the
+follow-up, and the deal records are loaded. Only the saving install runs the effects. A typed refusal from the
+frozen suggestion call or before its first proposal write, or from taken-import queue admission, leaves an
+exact private release receipt. The next resume uses the same frozen input and a new deterministic claim
+generation, leaving earlier claims intact. Boot, sign-in, and a new ask can resume released effects. A poll
+reacts to changes in conversation history or delivery and only dispatches effects without a prior release.
+An uncertain dispatch is held without replay. Notices show each effect's release or hold cause, including a
+failed claim read-back in the running process. A waiting `ask` returns its own completion and waits for its own
+ready follow-ups. Stop targets the local run even if a peer has superseded its pending message.
+Once a pending event commits, its turn saves a terminal replacement even if it loses model admission.
+A stopped, superseded, or no-longer-owned turn that has not started is saved as failed without calling the model
+or replacing a peer version.
+
+The saved reply names its model tier even on failure so a retry asks the same model. A pending reply shows live
+research and carries `waitingForSignIn` while signed out. Host activity records `suggestionChecks` by conversation,
+answer version, and question. A check shows `asking` until it ends, or `failed` until retried. Its verdict lives in the
+log.
 
 `Chats` pages saved chats with `limits.searchPage` and reads the full transcript by key or per-scope number. A
 finding or question has one unnumbered chat. On a finding chat, sent attachments carry `canAddToSources`, which
@@ -1008,13 +1154,25 @@ dismissing suggestions. Checking keeps the verdict for that wording and dismissi
 ### Handling a caught error
 
 `src/domain/errors.ts` holds the only ways to handle a caught error. `chained(what, cause)` builds an error that says
-what was being done and keeps the caught one as its `cause`, with its `code`, `status`, `model` and `stopCut`.
+what was being done and keeps the caught one as its `cause`. It copies `code`, `status`, `provider`, `model` and
+`stopCut`.
 `expected(error, ...kinds)` returns for a named code or error class and throws any other error again.
 `noted(error, what)` (`src/ports/errorNotes.ts`) records an error ignored on purpose: the runtime installs the failure
-log, and with none installed the note is a line on stderr. `errorChainText` prints every error in the chain, and
-`failedAs` and `failedWith` use it, so a failed result carries what the service said. `scripts/grit/keep-the-error.grit`
-is a Biome plugin that fails lint on a catch that names no error or never uses it, a new error thrown from a catch
-without the caught one as its cause, and a `.catch` that ignores its error. `biome.json` turns it on for `src`, `tests` and `scripts`, apart from the files listed there that wait on other work.
+log, and with none installed the note goes to stderr. The default `settled` mapper, `failedAs` (including
+`failedWith`), `noted`, and the CLI's unexpected-error handler share `errorText` in `src/domain/result.ts`.
+It shows each distinct provider/model tag along a cause chain and renders aggregate branches in order, without
+following ancestor cycles or showing refused replies. Use `failureText` for a complete Failure diagnostic and
+`failureParts` to keep the headline and cause separate, as ordinary CLI output does.
+A damaged saved sign-in file is kept privately, and its full original parse error stays in the failure log.
+
+`scripts/grit/keep-the-error.grit` rejects unnamed or unused caught errors and replacement errors without a cause.
+A separate production plugin, `scripts/grit/render-the-error.grit`, rejects direct Result message and cause reads
+including optional and literal bracket access, nested destructuring, and references to the removed formatters.
+It does not infer types or follow aliases. Tests and the Result owner are exempt only from the rendering plugin.
+Each remaining raw read has a narrow marker and an exact path, matched source and count in
+`scripts/render-error-allowance.json`. The static check verifies that the markers still suppress those reads
+without also hiding a catch diagnostic. The manifest starts from the audited pre-change source and only shrinks.
+Remove the marker and lower the allowance together when migrating a read.
 
 ## The command line
 

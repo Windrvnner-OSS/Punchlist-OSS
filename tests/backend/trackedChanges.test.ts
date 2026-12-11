@@ -8,7 +8,7 @@ import { roomPath } from '../../src/backend/roomPath';
 import { tooLong, withFewerChanges, type ChangeShare } from '../../src/backend/limits';
 import {
   setup, doc, deal, finding, itemsIn, recordsIn, OK, val, ask, sentNames, clauseChanges, wasLines, isVerifyAsk,
-    affectedAs,
+    affectedAs, agentFinds,
   type Call,
 } from './reviewKit';
 
@@ -129,18 +129,24 @@ describe("a draft's tracked changes in a request refused as too long", () => {
   });
 
   it('a request refused for its documents, not its changes, lists every change again once it sends fewer', async () => {
-    const s = setup(answerAfterSearch, { d1: [DRAFT, FA, TS] },
-      { changes: clauseChanges(PASSAGES) });
+    const recs = { d1: [DRAFT, FA, TS] };
+    const s = setup(() => ({ status: 'none' }), recs, {
+      changes: clauseChanges(PASSAGES),
+      agent: agentFinds(recs, [recs.d1]),
+    });
     await deal(s.repo);
-    const orig = s.svc.complete.bind(s.svc);
+    const complete = s.svc.complete.bind(s.svc);
     s.svc.complete = async (input) => {
-      if ((input.files?.length ?? 0) > 2) throw tooLong('too long', 400);
-      return orig(input);
+      if (input.prompt.startsWith('Documents:') && (input.files?.length ?? 0) > 2) {
+        throw tooLong('too long', 400);
+      }
+      return complete(input);
     };
-    val(await s.ai.answer(ask('What ratio does the facility agreement markup set?')));
-    const last = s.calls.filter((c) => c.prompt.startsWith('Documents:')).at(-1)!;
-    expect(sentNames(last)).toContain(DRAFT.name);
-    expect(wasLines(last.prompt).length).toBe(PASSAGES);
+    val(await s.ai.draft({ dealId: 'd1', questionId: 'q_1', questionText: 'What ratio does the draft set?' }));
+    const reads = s.calls.filter((call) => call.prompt.startsWith('Documents:'));
+    expect(reads).toHaveLength(2);
+    const withDraft = reads.find((call) => sentNames(call).includes(DRAFT.name));
+    expect(withDraft && wasLines(withDraft.prompt)).toHaveLength(PASSAGES);
   });
 });
 
@@ -151,7 +157,7 @@ describe('a draft whose request is refused as too long later in a run', () => {
       if (!isTurn(c)) return { text: '', sources: [] };
       turn++;
       return turn === 1 ? { tool: 'read', docs: [`vdr/${DRAFT.rel}`] }
-        : { text: 'The ratio is 1.20x. [1]', sources: [quotedPage(DRAFT.docId, 1, '1.20x')] };
+        : { text: 'The ratio is 1.20x. [^1]', sources: [quotedPage(DRAFT.docId, 1, '1.20x')] };
     };
     const s = setup(answer, { d1: [DRAFT, FA, TS] }, { changes: clauseChanges(PASSAGES) });
     await deal(s.repo);
@@ -176,7 +182,7 @@ describe('a draft whose request is refused as too long later in a run', () => {
     const letter = doc(3, 'Pricing letter.pdf', { words: ['pricing', 'letter', 'fees'] });
     const memo = doc(4, 'Facility memo.pdf', { words: ['facility', 'agreement', 'ratio', 'margin'] });
     const reads = (_c: Call, n: number) => (n === 1 ? { status: 'none', need: ['the pricing letter fees'] }
-      : { status: 'found', text: 'The ratio is 1.20x. [1]', sources: [quotedPage(FA.docId, 1, '1.20x')] });
+      : { status: 'found', text: 'The ratio is 1.20x. [^1]', sources: [quotedPage(FA.docId, 1, '1.20x')] });
     // the agent chooses the draft, the credit agreement and the memo first, then the letter for what is still needed
     let finds = 0;
     const agent = (c: Call) => {
@@ -212,9 +218,9 @@ describe('a draft whose request is refused as too long later in a run', () => {
     const r = val(await s.ai.firstPass('d1'));
     const checks = s.calls.filter((c) => isCheck(c.prompt));
     expect(r.unsettled).toEqual([]);
-    expect(checks.length).toBeGreaterThan(0);
-    expect(checks.every((c) => sentNames(c).includes(DRAFT.name) && c.files.length === 2)).toBe(true);
-    expect(checks.every((c) => wasLines(c.prompt).length === LISTED)).toBe(true);
+    expect(checks.map((c) => [sentNames(c), wasLines(c.prompt).length])).toEqual([
+      [[FA.name, DRAFT.name], LISTED], [[TS.name], 0],
+    ]);
   });
 });
 

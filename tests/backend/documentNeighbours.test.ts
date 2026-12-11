@@ -4,6 +4,7 @@ import type { MeaningSearch } from '../../src/backend/meaningSearch';
 import { ATTACHED } from '../../src/backend/roomPath';
 import type { MeaningModel } from '../../src/domain/meaningSearch';
 import { fail, ok } from '../../src/domain/result';
+import { withEvidenceDocs } from './evidenceDocsKit';
 import type { AiDocs } from '../../src/backend/ai';
 import { documentNeighbours, neighbourRecords } from '../../src/backend/documentNeighbours';
 import { shownPath } from '../../src/backend/roomPath';
@@ -24,9 +25,11 @@ function ranking(
   });
 }
 
-function forDocs(docs: AiDocs, rank?: MeaningSearch['rank']) {
+type NeighbourDocs = Parameters<typeof withEvidenceDocs>[0];
+
+function forDocs(docs: NeighbourDocs, rank?: MeaningSearch['rank']) {
   return documentNeighbours({
-    records: (dealId) => neighbourRecords(docs, dealId),
+    records: (dealId) => neighbourRecords(withEvidenceDocs(docs), dealId),
     pathOf: () => (rec) => shownPath(rec, 'Attachments'),
     meaning: rank && { rank },
     keywordScores: (_dealId, query, peers) => {
@@ -38,7 +41,7 @@ function forDocs(docs: AiDocs, rank?: MeaningSearch['rank']) {
 
 function room(records: DocRecord[], rank?: MeaningSearch['rank']) {
   const roster: Record<string, DocRecord[]> = { deal: records, other: [record('foreign')] };
-  const docs: AiDocs = {
+  const docs: Omit<AiDocs, 'all' | 'goneRecords' | 'onDeal'> = {
     attachedRoom: () => 'Attachments',
     wanted: async () => [],
     records: (dealId) => roster[dealId] ?? [],

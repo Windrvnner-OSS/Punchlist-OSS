@@ -1,8 +1,7 @@
 /**
  * A deal's Q&A log as a file: the team's own file on their NAS or drive, which people edit with or
- * without the app; the app keeps no copy of its own. An update reads the log as it is now, writes the app's steps into it,
- * reads the result back to check that nothing else changed, and saves it over the log, the version it replaces first going
- * to the folder's archive (qaLogFolder).
+ * without the app. The app reads the current log, applies its edits and reads the result back to check that
+ * nothing else changed. It archives the old version before saving the updated log (qaLogFolder).
  */
 import fs from 'node:fs';
 import os from 'node:os';
@@ -10,7 +9,7 @@ import path from 'node:path';
 import type { Converter } from './convert';
 import type { QaLogFiles, SpreadsheetCodec } from '../ports';
 import type { Mapping } from '../domain/importExport';
-import { ok, fail, type Result } from '../domain/result';
+import { ok, fail, failedAs, failedWith, type Result } from '../domain/result';
 import {
   CSV_SHEET, parseCsvPaced, writtenAsMeant, withSteps, tableFrom, type Sheet, type SheetEdit, type SheetReadOptions,
 } from '../domain/sheets';
@@ -25,6 +24,7 @@ import { isRefusal, refusal } from './refusal';
 import { mergeKept, type KeptAsk, type KeptTable } from '../domain/keptMerge';
 import { keptLogColumns, logLayoutChanged, resolveLogMapping } from '../domain/qaLogLayout';
 import { noted } from '../ports/errorNotes';
+import { folderOverlapProblem } from './cleanupPaths';
 import { makeStagingFolder } from './temporaryFile.mjs';
 
 const EXT = /^\.(xlsx|xlsm|xls|ods|csv)$/i;
@@ -176,17 +176,45 @@ function removeLogWorkFolder(work: string): void {
   }
 }
 
+function finishFailedKeptRead(error: unknown, file: KeptEdit, files: KeptEdit[]): void {
+  noted(error, `reading the kept edit ${file.name}`);
+  if (isRefusal(error)) {
+    if (files.at(-1) !== file) files.push(file);
+  } else if (files.at(-1) === file) {
+    files.pop();
+  }
+}
+
 /** A refusal comes from the log itself. Other edit failures may be transient. */
 async function prepareLogEdit(conv: Converter, base: string, sheet: string, steps: SheetEdit[]) {
   try {
     return ok(await editLog(conv, base, sheet, steps));
   } catch (error) {
     const kind = isRefusal(error) ? 'rejected' as const : 'failed' as const;
-    return fail({ kind, message: `The log was not saved: ${(error as Error).message}` });
+    return failedAs(kind, 'The log was not saved', error);
   }
 }
 
-export function nodeQaLogs(o: { convert?: Converter; now?: () => Date }): QaLogFiles {
+type LogFileOptions = { convert?: Converter; now?: () => Date; storageRoots?: readonly string[] };
+
+/** #2108: Check before accessing a workbook, since an ordinary read can restore a displaced copy. */
+function logStorageProblem(o: LogFileOptions, folder: string, file: string) {
+  const roots = o.storageRoots ?? [];
+  const overlap = folderOverlapProblem('Q&A log file', path.join(folder, file), roots);
+  return overlap ? fail({ kind: 'invalid', message: overlap }) : null;
+}
+
+function settleLogFiles(o: LogFileOptions, req: Parameters<NonNullable<QaLogFiles['settle']>>[0]) {
+  const overlap = logStorageProblem(o, req.folder, req.file);
+  if (overlap) return overlap;
+  try {
+    return ok({ gone: settleKept(req.folder, req.file, req.kept) });
+  } catch (error) {
+    return failedWith('The kept edits were not filed', error);
+  }
+}
+
+export function nodeQaLogs(o: LogFileOptions): QaLogFiles {
   // A CSV log does not need a converter.
   const conv: Converter = o.convert ?? Object.assign(
     () => Promise.reject(new Error('no converter')), { id: 'none' },
@@ -207,25 +235,35 @@ export function nodeQaLogs(o: { convert?: Converter; now?: () => Date }): QaLogF
   };
   /** the log's place, or why it can't be used */
   const where = (folder: string, file: string) => {
-    if (!EXT.test(path.extname(file))) return fail({ kind: 'invalid' as const, message: 'Only .xlsx, .xlsm, .xls, .ods and .csv logs can be updated' });
-    const at = path.join(folder, file); restoreAside(folder, file); return fs.existsSync(at) ? ok(at) : fail({ kind: 'notFound' as const, message: `The Q&A log isn’t at ${at} any more` });
+    const overlap = logStorageProblem(o, folder, file);
+    if (overlap) return overlap;
+    if (!EXT.test(path.extname(file))) {
+      return fail({ kind: 'invalid' as const, message: 'Only .xlsx, .xlsm, .xls, .ods and .csv logs can be updated' });
+    }
+    const at = path.join(folder, file);
+    restoreAside(folder, file);
+    if (fs.existsSync(at)) return ok(at);
+    return fail({ kind: 'notFound' as const, message: `The Q&A log isn’t at ${at} any more` });
   };
   /**
-   * The log (`file`, its `bytes`, as read: `read`) with edits kept aside brought in, each merged against the archive copy
-   * it was made from (keptMerge). `kept.files` are the ones to file in the archive once the update is saved: those merged,
-   * and those that can never be (no archive copy they were made from, or another sheet or heading row). One that could not
-   * be read (damaged, say) is filed as it is. `cols`: the question and number columns, by their places in the table's columns.
-   * Each file says what of it the log does not get: `left` when some of their changes are not brought in (none merged, or
-   * cells with nowhere to go), and `clashes`, its rows where the log's value stays; and `steps` when some are in `kept.steps`. A `.kept` file was merged at an earlier
-   * update and is only filed now, so it says nothing.
+   * Merge kept edits into the log, each against its archived base. Once the update is saved, file the merged
+   * edits and those that cannot merge (missing base, different sheet or headers, or a damaged file).
+   * `cols` gives the question and number positions. `left` marks edits that could not be brought in, `clashes`
+   * identifies rows where the log's value stays, and `steps` marks files contributing edits or rows to place.
+   * An already merged `.kept` file is only filed now.
    */
   const bringIn = async (
     file: string, bytes: Uint8Array, folder: string, found: KeptEdit[],
     opts: SheetReadOptions & { sheet: string; headerRow: number }, cols: { text: number; n?: number; by?: number },
     read: KeptTable,
   ) => {
-    const ext = path.extname(file); const steps: SheetEdit[] = []; const clashes = new Set<number>(); let table = read; const files = found.filter((k) => !k.base);
-    const ask: (KeptAsk & { file: string })[] = [];                                     // rows the person says where they go
+    const ext = path.extname(file);
+    const steps: SheetEdit[] = [];
+    const clashes = new Set<number>();
+    let table = read;
+    const files = found.filter((k) => !k.base);
+    // Rows the person says where they go.
+    const ask: (KeptAsk & { file: string })[] = [];
     const done = new Map<KeptEdit, KeptOutcome>();
     if (files.length === found.length) {
       return { ...read, kept: { files: keptFileResults(files, done), steps, clashes: [], ask } };
@@ -244,7 +282,9 @@ export function nodeQaLogs(o: { convert?: Converter; now?: () => Date }): QaLogF
           const bf = copyArchivedBase(k.base, path.join(work, `base${i}${ext}`));
           const kf = copy(path.join(folder, k.name), `kept${i}`, k.hash);
           const ks = await sheets(kf);
-          const bs = await sheets(bf); const base = tableFrom(bs, opts), kept = tableFrom(ks, opts);
+          const bs = await sheets(bf);
+          const base = tableFrom(bs, opts);
+          const kept = tableFrom(ks, opts);
           files.push(k);
           if (!base || !kept || !atLinkedTable(base, opts) || !atLinkedTable(kept, opts)) continue;
           const ours = await formulas?.(bf, bs);
@@ -252,14 +292,28 @@ export function nodeQaLogs(o: { convert?: Converter; now?: () => Date }): QaLogF
           const { text, n, by } = currentKeptColumns(cols, read, table);
           const m = mergeKept(base, kept, table, text, fixed, theirs, n, ours, by);
           ask.push(...m.ask.map((a) => ({ ...a, file: k.name })));
-          if (!m.steps.length && !m.clashes.length) { done.set(k, { left: m.left > 0, clashes: [], ...(m.ask.length ? { steps: true as const } : {}) }); continue; }
-          const next = withSteps(now, opts.sheet, m.steps); const t = next && tableFrom(next, opts); if (!next || !t) continue;
-          steps.push(...m.steps); for (const c of m.clashes) clashes.add(c); now = next; table = t; done.set(k, { left: m.left > 0, clashes: m.clashes, ...(m.steps.length || m.ask.length ? { steps: true as const } : {}) });
+          const outcome: KeptOutcome = {
+            left: m.left > 0,
+            clashes: m.clashes,
+            ...(m.steps.length || m.ask.length ? { steps: true } : {}),
+          };
+          if (!m.steps.length && !m.clashes.length) {
+            done.set(k, outcome);
+            continue;
+          }
+          const next = withSteps(now, opts.sheet, m.steps);
+          const nextTable = next && tableFrom(next, opts);
+          if (!next || !nextTable) continue;
+          steps.push(...m.steps);
+          for (const clash of m.clashes) clashes.add(clash);
+          now = next;
+          table = nextTable;
+          done.set(k, outcome);
         } catch (e) {
           // only a typed refusal (the file itself causes it: damaged, or its archive copy gone) is filed as it
           // is, or it would be tried at every update; any other failure (a timeout, a file held for a moment)
           // is left for the next
-          if (isRefusal(e)) { if (files.at(-1) !== k) files.push(k); } else if (files.at(-1) === k) files.pop();
+          finishFailedKeptRead(e, k, files);
         }
       }
     }
@@ -310,7 +364,7 @@ export function nodeQaLogs(o: { convert?: Converter; now?: () => Date }): QaLogF
       const after = mappingAfterKept(mapping, read.cols, merged.cols);
       return after.ok ? ok({ ...read, ...merged, mapping: after.value, retainedRetryAfter }) : after;
     },
-    async settle(req) { try { return ok({ gone: settleKept(req.folder, req.file, req.kept) }); } catch (e) { return fail({ kind: 'failed', message: `The kept edits were not filed: ${(e as Error).message}` }); } },
+    settle: async (req) => settleLogFiles(o, req),
     async save(req) {
       const logPlace = where(req.folder, req.file);
       if (!logPlace.ok) return logPlace;
@@ -329,6 +383,8 @@ export function nodeQaLogs(o: { convert?: Converter; now?: () => Date }): QaLogF
         const wrong = await checkConvertedLog(base, out, baseBytes, bytes, req.sheet, req.steps);
         if (wrong) return fail({ kind: 'rejected', message: `The log was not saved: in the new version ${wrong}` });
 
+        const overlap = logStorageProblem(o, req.folder, req.file);
+        if (overlap) return overlap;
         const at = o.now?.() ?? new Date();
         const saved = saveLog({ folder: req.folder, file: req.file, bytes, was: req.stamp, at });
         return ok(saved.status === 'written' ? { ...saved, stamp: sha256(bytes) } : saved);
@@ -340,6 +396,8 @@ export function nodeQaLogs(o: { convert?: Converter; now?: () => Date }): QaLogF
       }
     },
     async create(req) {
+      const overlap = logStorageProblem(o, req.folder, req.file);
+      if (overlap) return overlap;
       if (!fs.existsSync(req.folder)) {
         return fail({ kind: 'notFound', message: `The folder can’t be reached: ${req.folder}` });
       }

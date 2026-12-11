@@ -1,11 +1,14 @@
 import { documentDescription, sameDocument } from './documentReplies';
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
+import { processDeadlines } from '../setup/processDeadlines';
 import path from 'node:path';
 import fs from 'node:fs';
 import {
   ATTACHED, ATTACHED_ROOM, attachedRoomFor, roomPath, shownAsked, shownFolder, shownPath,
 } from '../../src/backend/roomPath';
 import { FA, folder, keepLines, pc, pdf, put, room, val } from './docsKit';
+
+vi.setConfig(processDeadlines('testTimeout', 'hookTimeout'));
 
 const IN_APP = 'Attachments (in the app)';
 
@@ -191,10 +194,16 @@ describe('the attached folder when a data-room folder has the same name (#1678)'
   });
 
   it('finds the name of a 10,000-document deal at once, comparing each folder name only once', () => {
-    const places = Array.from({ length: 10000 }, (_, n) => at('/x/vdr', `Box ${n}/Sub ${n % 7}/File ${n}.pdf`));
-    const started = Date.now();
+    let pathsRead = 0;
+    const places = Array.from({ length: 10_000 }, (_, index) => ({
+      folder: '/x/vdr',
+      get rel() {
+        pathsRead++;
+        return `Box ${index}/Sub ${index % 7}/File ${index}.pdf`;
+      },
+    }));
     expect(attachedRoomFor(places)).toBe(ATTACHED_ROOM);
-    expect(Date.now() - started).toBeLessThan(1000);
+    expect(pathsRead).toBe(places.length);
   });
 
   it('shows the asked folder as the deal names it, and a path in it', () => {

@@ -12,6 +12,8 @@
  * drafts that crossed each other (two PCs drafting at once, a discard beside a new request), a delete beside a draft, a
  * draft changed in the same step as anything else (Use as response, say). The software never picks between two drafts.
  */
+import { appendAll } from '../domain/appendAll';
+import { maxOf } from '../domain/extrema';
 import { sameContent } from '../domain/versions';
 import type { Ver } from './changeLines';
 import { standingParents, type VersionGraph } from './changeLogHeads';
@@ -20,6 +22,7 @@ import { standingParents, type VersionGraph } from './changeLogHeads';
 const bare = (version: Ver) => ({ ...(version.data as object), draft: undefined });
 const draftOf = (version: Ver) => (version.data as { draft?: unknown }).draft;
 const sameDraft = (a: Ver, b: Ver) => sameContent({ draft: draftOf(a) }, { draft: draftOf(b) });
+const draftDiffersFromBase = (version: Ver, bases: Ver[]) => bases.some((base) => !sameDraft(base, version));
 /** each step back along a path: [the version, the one it was based on] */
 const steps = (path: Ver[]) => path.slice(1).map((parent, i) => [path[i], parent] as const);
 /** every step along the path changed the draft alone, or nothing */
@@ -78,7 +81,7 @@ export class DraftFold {
       : heads.filter((w) => heads.every((g) => g === w || this.carries(w, g, lines.get(g.ver)!)));
     if (!winners.length || !winners.every((w) => sameDraft(w, winners[0]))) return null;
     const draft = draftOf(winners[0]);
-    const schema = Math.max(...winners.map((w) => w.schema));
+    const schema = maxOf(winners, (winner) => winner.schema);
     const groups = this.groupCarrying(heads, draft, schema, shownHeads);
     // A version that changed only the draft since it parted from another says nothing that one does not, now it has the
     // draft. Equal versions can have different histories, so a group is let go only when every version in it is such a
@@ -147,7 +150,9 @@ export class DraftFold {
     if (hit !== undefined) return hit;
     const parents = this.liveBases(version);
     let call = false;
-    if (parents.length) {
+    // A fold can only carry a draft from one of its heads. When all bases already carry this draft,
+    // no fold can show an earlier draft to compare with, even if these bases were a choice.
+    if (draftDiffersFromBase(version, parents)) {
       const shown = this.shownBefore(version, parents);
       call = shown
         ? !sameContent(bare(shown), bare(version)) && !sameDraft(shown, version)
@@ -174,7 +179,7 @@ export class DraftFold {
       const ver = todo.pop()!;
       if (out.has(ver) || this.graph.withdrawn(ver)) continue;
       out.add(ver);
-      todo.push(...(this.graph.version(ver)?.base ?? []));
+      appendAll(todo, this.graph.version(ver)?.base ?? []);
     }
     return out;
   }
@@ -241,7 +246,9 @@ export class DraftFold {
       const [x, finished] = todo.pop()!;
       if (finished) {
         state.set(x.ver, DONE);
-        if (x.base.length > 1 && !x.del && !this.shown.has(x.ver)) order.push(x);
+        if (x.base.length > 1 && !x.del && !this.shown.has(x.ver) && draftDiffersFromBase(x, this.liveBases(x))) {
+          order.push(x);
+        }
         continue;
       }
       const seen = state.get(x.ver);

@@ -1,12 +1,13 @@
+import { processTimeout } from '../deadlines';
 // @vitest-environment node
 // The proof (#1739), deal memory and the line edits a person makes from it.
+import { processDeadlines } from '../setup/processDeadlines';
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import path from 'node:path';
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
 import { buildProofProgram, profile, stopHostsUnder, until } from '../cli/proof/program';
 import { done, startTeam } from '../cli/proof/team';
 import { pdf, put } from '../e2e/kit';
-import { processTimeout } from './hostLifecycleHarness';
 
 test('deal memory is written and party lines are added, edited and removed', async () => {
   const program = await buildProofProgram();
@@ -61,7 +62,7 @@ test('first ingestion writes a sourced party to deal memory', async () => {
 
     const memory = await until('the sourced target to be written', async () => (
       done(await pc.json('memory', 'parties', '--deal', '1')).memory
-    ), (rows) => rows.some(({ text }: { text: string }) => text.includes('Proseware Holdings')), 15);
+    ), (rows) => rows.some(({ text }: { text: string }) => text.includes('Proseware Holdings')));
     expect(memory).toEqual([{
       topic: 'parties',
       text: '- Target: Proseware Holdings — Purchase agreement.pdf, p. 1',
@@ -72,3 +73,6 @@ test('first ingestion writes a sourced party to deal memory', async () => {
     rmSync(root, { recursive: true, force: true });
   }
 }, processTimeout);
+
+vi.setConfig(processDeadlines('testTimeout'));
+export const keepDefaultDeadlines = true;

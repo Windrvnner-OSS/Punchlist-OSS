@@ -1,4 +1,6 @@
+import { processDeadlines } from '../setup/processDeadlines';
 // @vitest-environment node
+import { expectOk } from '../expectOk';
 import { createHmac } from 'node:crypto';
 import { once } from 'node:events';
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -12,6 +14,8 @@ import * as localSocket from '../../src/host/localSocket';
 import { installIdentity } from '../../src/host/ownership';
 import { publishPublicHostKey } from '../../src/host/publicHostKey';
 import { readFrames, WIRE_VERSION, writeFrame } from '../../src/host/socketFrames';
+
+vi.setConfig(processDeadlines('testTimeout', 'hookTimeout'));
 
 vi.mock('../../src/control', async (importOriginal) => {
   const module = await importOriginal<typeof import('../../src/control')>();
@@ -104,7 +108,7 @@ test('a matching proof admits catalog dispatch and every connection uses a fresh
     expect(client).toMatchObject({ kind: 'publicClientHello', challenge: expect.stringMatching(/^[a-f0-9]{64}$/) });
     first.peer.write(`${JSON.stringify(responseFor(hello, client.challenge!, key))}\n`);
     const connected = await first.result;
-    expect(connected.ok).toBe(true);
+    expectOk(connected);
     if (!connected.ok) throw new Error('Expected an authorized catalog channel.');
     const receiving = readFrames(first.peer).next();
     const description = connected.value.catalog.describe();
@@ -124,10 +128,10 @@ test('a matching proof admits catalog dispatch and every connection uses a fresh
     const freshClient = await fresh.first;
     fresh.peer.write(JSON.stringify(responseFor(hello, freshClient.challenge!, key)) + '\n');
     const accepted = await fresh.result;
-    expect(accepted.ok).toBe(true);
+    expectOk(accepted);
     if (accepted.ok) await accepted.value.close();
   });
-}, 15_000);
+});
 
 test.each(['missing proof', 'wrong proof', 'changed host epoch', 'missing local record'] as const)(
   'rejects %s before providing a catalog channel',
@@ -146,5 +150,4 @@ test.each(['missing proof', 'wrong proof', 'changed host epoch', 'missing local 
       expect(await attempt.result).toMatchObject({ ok: false, error: { reason: 'unavailable' } });
     }, condition !== 'missing local record');
   },
-  15_000,
 );

@@ -1,16 +1,18 @@
+import { withEvidenceDocs } from './evidenceDocsKit';
+import { expectOk } from '../expectOk';
+import type { Result } from '../../src/domain/result';
 import path from 'node:path';
-import { expect, vi } from 'vitest';
+import { vi } from 'vitest';
 import { nodeAi, type AiDocs, type AiOptions, type Checklist } from '../../src/backend/ai';
 import { control } from '../../src/control';
 import type { UsageRun as UsageEntry } from '../../src/ports/usage';
 import type { DocRecord } from '../../src/backend/documents';
-import type { Folder } from '../../src/backend/logRepository';
-import { StandInService } from '../../src/backend/service';
+import { CitationModel as StandInService } from './citationModel';
 import { StoreKeeper, fromStoreName } from '../../src/backend/storeKeeper';
 import type { WordIndex } from '../../src/backend/wordIndex';
 import { Finding } from '../../src/domain/model';
 import type { Repository } from '../../src/ports';
-import { memRepo, type MemRepo } from '../adapters/memRepo';
+import { Mem, memRepo, type MemRepo } from '../adapters/memRepo';
 import { paths as roomPaths } from './fixtures/relecloudRoom';
 import { agentReads, isAgentAsk, itemsIn, LISTED_ID, OK, type Flags } from './reviewKit';
 
@@ -20,10 +22,15 @@ const describing = vi.hoisted(() => ({
   riskWords: 200, summaryWords: 170, riskTitleWords: 12, whyWords: 20, historyTurns: 6,
 }));
 export { describing };
+const sizing = vi.hoisted(() => ({ workstreamReplyTokens: 16, briefCacheMax: 100, briefCacheKept: 50 }));
+export { sizing };
 vi.mock('../../src/control', async (original) => {
   const actual = await original<typeof import('../../src/control')>();
   const limits = {
     ...actual.control.limits,
+    get workstreamReplyTokens() { return sizing.workstreamReplyTokens; },
+    get briefCacheMax() { return sizing.briefCacheMax; },
+    get briefCacheKept() { return sizing.briefCacheKept; },
     get describeTries() { return describing.tries; },
     get describeAtOnce() { return describing.atOnce; },
     get modelAtOnce() { return describing.modelAtOnce; },
@@ -48,16 +55,6 @@ vi.mock('../../src/control', async (original) => {
   };
   return { ...actual, control: { ...actual.control, limits, timings, memo, search } };
 });
-
-export class Mem implements Folder {
-  files = new Map<string, string>();
-
-  list() { return [...this.files.keys()]; }
-  size(name: string) { return this.files.get(name)?.length ?? -1; }
-  read(name: string) { return this.files.get(name) ?? null; }
-  append(name: string, text: string) { this.files.set(name, (this.files.get(name) ?? '') + text); }
-  write(name: string, text: string) { this.files.set(name, text); }
-}
 
 export const doc = (number: number, name: string, extra: Partial<DocRecord> = {}): DocRecord => ({
   docId: `doc_${String(number).padStart(24, '0')}`,
@@ -179,7 +176,7 @@ function docsFor(
   recs: Record<string, DocRecord[]>,
   { describes, relate, wordIndex, changes, notes, deckComments, pageText, wanted, clock: now }: SetupMore,
 ): AiDocs {
-  const docs: AiDocs = {
+  const docs: AiDocs = withEvidenceDocs({
     ...(wordIndex ? { wordIndex } : {}),
     ...(changes ? { changes } : {}),
     ...(notes ? { notes } : {}),
@@ -190,7 +187,7 @@ function docsFor(
       (recs[d] ?? [])
         .filter((r) => ids.includes(r.docId))
         .map((r) => ({ docId: r.docId, name: r.name, read: () => new TextEncoder().encode(r.name) }))),
-  };
+  });
   if (pageText) docs.pageText = pageText;
 
   if (describes) {
@@ -321,9 +318,9 @@ export function searching(
   return fixture;
 }
 
-export function val<T>(result: { ok: boolean; value?: T }): T {
-  expect(result.ok).toBe(true);
-  return result.value as T;
+export function val<T>(result: Result<T>): T {
+  expectOk(result);
+  return result.value;
 }
 
 export const ask = (message: string, extra: object = {}) =>
@@ -335,6 +332,15 @@ export async function deal(repo: Repository, id = 'd1', name = 'Project Prosewar
     index: { dealId: '_', add: [{ kind: 'deal', id }] },
   }));
 }
+
+export { finding } from './findingFixture';
+
+export const lockUpFindingTitle = 'Lock-up ratio differs from the term sheet';
+
+export const spendCapMessage = 'Spend limit reached. Resets at 00:00 UTC.';
+
+export const spendCap = (status?: number) =>
+  Object.assign(new Error(spendCapMessage), { code: 'unreachable', reason: 'quota', status });
 
 export function searchRoomFiller(count: number): DocRecord[] {
   const searchTerms = /permit|expiry|ELT|equipment|lease|transfer|export|license|terms|PPA|power|purchase/i;
@@ -374,7 +380,7 @@ export const LOCKUP = (c: Call) => ({
   result: 'finding',
   title: 'Lock-up ratio differs between the credit agreement and the term sheet',
   workstream: 'Legal',
-  body: ['The draft sets it at 1.25x. [1]', 'The term sheet has 1.30x. [2]'],
+  body: ['The draft sets it at 1.25x. [^1]', 'The term sheet has 1.30x. [^2]'],
   next: 'Confirm with counsel which was agreed.',
   sources: [quoted({ doc: tag(c, FA), page: 14 }), quoted({ doc: tag(c, TS), page: 3 })],
 });
@@ -401,7 +407,7 @@ export const twelve = (say: (n: number, c: Call) => object | undefined = () => u
 });
 
 export const longFindingDetail = 'It is set at 1.25x. '.repeat(2_000);
-export const fittingFindingBody = ['The draft sets it at 1.25x. [1]'];
+export const fittingFindingBody = ['The draft sets it at 1.25x. [^1]'];
 export const lockupChecklist: Checklist = {
   broad: [{ id: 'x1', text: 'The lock-up ratio is agreed' }],
   product: [],

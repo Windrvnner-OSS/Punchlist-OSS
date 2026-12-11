@@ -1,7 +1,12 @@
+import { diligenceQuestions } from '../backend/dealList';
+import { processDeadlines } from '../setup/processDeadlines';
 // @vitest-environment node
 // Request a draft and draft all open questions are actions: they return how each question ended as data (#1626).
+import { expectOk } from '../expectOk';
+import { chained } from '../../src/domain/errors';
 import { describe, expect, it, vi } from 'vitest';
 import { CATALOG } from '../fixtures/catalogEntries';
+import { portfolioQuestions } from '../fixtures/portfolioQuestions';
 import { DraftAll, runDraftAll, StopDraftAll, stopDraftAll } from '../../src/app/actions/draftAll';
 import { RequestQuestionDraft } from '../../src/app/actions/requestQuestionDraft';
 import { DiscardDraft, RequestDraft } from '../../src/app/commands/drafts';
@@ -16,9 +21,14 @@ import { mockAi, mockDocuments, mockSession, type MockOptions } from '../adapter
 import { memRepo } from '../adapters/memRepo';
 import * as appState from '../../src/app/state';
 import { fail, ok, type Failure } from '../../src/domain/result';
+import type { ImportRow } from '../../src/domain/importExport';
 import type { AiService } from '../../src/ports';
 import { deferred } from '../host/hostLifecycleHarness';
+import { draftBatch } from './draftBatchFixture';
 import { createCatalogSession } from '../../src/app/dispatchCatalog';
+import { render } from '../../src/cli/output';
+
+vi.setConfig(processDeadlines('testTimeout'));
 
 
 
@@ -32,10 +42,18 @@ const ANSWERED = 100;
 const DRAFT = 'The borrower maintains the authorizations listed in Schedule 6.';
 
 type DraftCall = AiService['draft'];
+const wording = diligenceQuestions();
+const numbers = new Map(wording.map((text, index) => [text, index + 1]));
+
+function numberOf(text: string) {
+  const number = numbers.get(text);
+  if (number === undefined) throw new Error(`Unexpected draft question: ${text}`);
+  return number;
+}
 
 /** How the stand-in model answers question number `n`: every third has no answer, every seventh fails. */
 const standIn: DraftCall = async (input) => {
-  const n = Number(/Question (\d+):/.exec(input.questionText)?.[1]);
+  const n = numberOf(input.questionText);
   if (n % 7 === 0) return fail({ kind: 'unreachable', message: 'The model service cannot be reached' });
   if (n % 3 === 0) return ok({ status: 'none', text: '', sources: [] });
   return ok({ status: 'found', text: DRAFT, sources: [] });
@@ -61,7 +79,7 @@ function make(draft: DraftCall = standIn) {
 
 const questionRows = (count: number) => Array.from({ length: count }, (_, index) => ({
   n: index + 1,
-  text: `Question ${index + 1}: does clause ${index + 1} of the facility agreement bind the borrower?`,
+  text: wording[index],
   askedBy: 'Counsel',
   received: '2026-11-01',
   workstream: 'Financing',
@@ -72,8 +90,8 @@ const questionRows = (count: number) => Array.from({ length: count }, (_, index)
   status: '',
 } as const));
 
-/** A deal with `count` imported questions and `FINDINGS` findings, as a large data room has. */
-async function largeDeal(store: Store, count = QUESTIONS, name = 'Proseware') {
+/** A deal with imported questions and `FINDINGS` findings, as a large data room has. */
+async function largeDeal(store: Store, input: number | ImportRow[] = QUESTIONS, name = 'Proseware') {
   await store.boot();
   const before = new Set(Object.keys(store.get().deals));
   await store.dispatch(CreateDeal, { name, folders: [] });
@@ -82,15 +100,15 @@ async function largeDeal(store: Store, count = QUESTIONS, name = 'Proseware') {
   for (let i = 0; i < FINDINGS; i++) {
     await store.dispatch(CreateFinding, { dealId, title: `Finding ${i}`, workstream: 'Legal' }, { quiet: true });
   }
-  const imported = await store.dispatch(ImportQuestions, { dealId, rows: questionRows(count) });
-  expect(imported.ok).toBe(true);
+  const rows = typeof input === 'number' ? questionRows(input) : input;
+  const imported = await store.dispatch(ImportQuestions, { dealId, rows });
+  expectOk(imported);
   return dealId;
 }
 
-const numberOf = (text: string) => Number(/Question (\d+):/.exec(text)?.[1]);
 const refusal = (result: { ok: boolean; error?: Failure }) => (result.ok ? null : result.error);
 const questionAt = (store: Store, dealId: string, n: number) =>
-  appState.dealQuestions(store.get(), dealId).find((question) => numberOf(question.text) === n)!;
+  appState.dealQuestions(store.get(), dealId).find((question) => question.n === n)!;
 
 describe('the draft actions in the catalog', () => {
   it('are actions; request a draft does not ask first, draft all does (the window confirms it)', () => {
@@ -164,34 +182,47 @@ describe('the request a draft action', () => {
   });
 });
 
-describe('the draft all action', { timeout: 60_000 }, () => {
-  it('refuses a concurrent batch and calls the model once per question on a 2,000-question deal', async () => {
-    const draft = vi.fn(standIn);
-    const store = make(draft);
+function observeDraftRequests(store: Store) {
+  const requests: { questionId: string; key?: string }[] = [];
+  const dispatch = store.dispatch.bind(store);
+  store.dispatch = async (command, input, options, beforePlanning) => {
+    if (command === RequestDraft) {
+      requests.push({ questionId: (input as { questionId: string }).questionId, key: options?.idempotencyKey });
+    }
+    return dispatch(command, input, options, beforePlanning);
+  };
+  return requests;
+}
+
+describe('the draft all action', () => {
+  draftBatch('refuses a concurrent batch and calls the model once per question', QUESTIONS, async (gate) => {
+    const called: number[] = [];
+    const store = make(async (request) => {
+      called.push(numberOf(request.questionText));
+      return standIn(request);
+    });
     const dealId = await largeDeal(store);
     const input = { dealId };
-    const dispatch = vi.spyOn(store, 'dispatch');
+    const requests = observeDraftRequests(store);
+    gate(store);
     const [first, second] = await Promise.all([DraftAll.run(store, input), DraftAll.run(store, input)]);
     expect(first.ok && first.value).toHaveLength(QUESTIONS);
-    const requests = dispatch.mock.calls.filter(([command]) => command === RequestDraft);
     expect(requests).toHaveLength(QUESTIONS);
-    for (const [, input, options] of requests) {
-      expect(options?.idempotencyKey).toBe('draft-' + (input as { questionId: string }).questionId);
-    }
-    const called = draft.mock.calls.map(([request]) => numberOf(request.questionText));
+    for (const { questionId, key } of requests) expect(key).toBe('draft-' + questionId);
     expect(called.sort((a, b) => a - b)).toEqual(questionRows(QUESTIONS).map((row) => row.n));
     expect(refusal(second)).toEqual({ kind: 'rejected', message: 'A draft batch is already running for this deal' });
   });
 
-  it('returns all 1,900 eligible outcomes among 2,000 questions', async () => {
+  draftBatch('returns all 1,900 eligible outcomes among 2,000 questions', QUESTIONS - ANSWERED, async (gate) => {
     const store = make();
     const dealId = await largeDeal(store);
     const answered = appState.dealQuestions(store.get(), dealId).slice(0, ANSWERED);
     for (const question of answered) {
       await store.dispatch(SetResponse, { dealId, questionId: question.id, response: 'Sent.' }, { quiet: true });
     }
+    gate(store);
     const result = await DraftAll.run(store, { dealId });
-    if (!result.ok) throw new Error(result.error.message);
+    if (!result.ok) throw chained(result.error.message, result.error);
     const entries = result.value;
     expect(entries).toHaveLength(QUESTIONS - ANSWERED);
     expect(new Set(entries.map((entry) => entry.questionId)).size).toBe(entries.length);
@@ -220,7 +251,7 @@ describe('the draft all action', { timeout: 60_000 }, () => {
     const store = make();
     const dealId = await largeDeal(store, 20);
     const first = await DraftAll.run(store, { dealId });
-    expect(first.ok).toBe(true);
+    expectOk(first);
     // only a question that found nothing, or failed, is asked again: new documents may answer it
     const unanswered = new Set((first.ok ? first.value : [])
       .filter((entry) => entry.outcome === 'noAnswer' || entry.outcome === 'failed').map((entry) => entry.questionId));
@@ -247,21 +278,48 @@ describe('the draft all action', { timeout: 60_000 }, () => {
     expect(askedAgain).toEqual(unanswered.map((entry) => entry.questionId).sort());
   });
 
-  it('marks what a stop left undone as skipped', async () => {
+  it('identifies a stopped 2,000-question batch and keeps committed drafts and every outcome', async () => {
     const store = make();
-    const dealId = await largeDeal(store, 400);
-    let started = 0;
+    const texts = portfolioQuestions();
+    const dealId = await largeDeal(store, questionRows(QUESTIONS).map((row, at) => ({ ...row, text: texts[at] })));
+    const started = new Set<string>();
+    const held = deferred<void>();
+    const release = deferred<void>();
     store.services.ai.draft = async (input) => {
-      started++;
-      if (started === 8) stopDraftAll(store, dealId);
-      return standIn(input);
+      started.add(input.questionId);
+      if (started.size === 8) {
+        held.resolve();
+        await release.promise;
+      }
+      return ok({ status: 'found', text: DRAFT, sources: [] });
     };
-    const result = await DraftAll.run(store, { dealId });
-    const entries = result.ok ? result.value : [];
-    expect(entries).toHaveLength(400);
-    const skipped = entries.filter((entry) => entry.outcome === 'skipped').length;
-    expect(skipped).toBeGreaterThan(300);
-    expect(skipped + started).toBeGreaterThanOrEqual(400);
+    const run = DraftAll.run(store, { dealId });
+    await held.promise;
+    const committed = appState.dealQuestions(store.get(), dealId)
+      .filter((question) => question.draft?.status === 'found');
+    const stopped = await createCatalogSession(store).dispatch({ name: 'StopDraftAll', input: { dealId } });
+    release.resolve();
+    const result = await run;
+    const data = { outcome: 'stopped', dealId };
+    expect(stopped).toEqual(ok({ kind: 'action', data }));
+    expect(render('stop drafting', null, stopped, 'text')).toEqual({
+      code: 0,
+      text: `Stopping Draft All for deal ${dealId}`,
+    });
+    const json = render('stop drafting', null, stopped, 'json');
+    expect(json.code).toBe(0);
+    expect(JSON.parse(json.text)).toMatchObject({ ok: true, data });
+    expect(committed.length).toBeGreaterThan(0);
+    for (const question of committed) {
+      expect(store.get().questions[question.id].draft).toEqual(question.draft);
+    }
+    expectOk(result);
+    expect(result.value.map((entry) => entry.questionId)).toEqual(appState.dealQuestions(store.get(), dealId)
+      .map((question) => question.id));
+    for (const { questionId, outcome } of result.value) {
+      expect(outcome).toBe(started.has(questionId) ? 'drafted' : 'skipped');
+    }
+    expect(started.size).toBeLessThan(QUESTIONS);
     expect(store.get().ui.batch).toBeNull();
   });
 
@@ -292,8 +350,7 @@ describe('the draft all action', { timeout: 60_000 }, () => {
     const target = questionAt(store, dealId, 12);
     const run = DraftAll.run(store, { dealId });
     try {
-      expect((await store.dispatch(DeleteQuestion, { dealId, questionId: target.id }, { quiet: true })).ok)
-        .toBe(true);
+      expectOk(await store.dispatch(DeleteQuestion, { dealId, questionId: target.id }, { quiet: true }));
       expect(store.get().questions[target.id]).toBeUndefined();
       expect(store.get().tombstones[target.id]).toBeDefined();
     } finally {
@@ -346,7 +403,7 @@ describe('the draft all action', { timeout: 60_000 }, () => {
     const dealId = await largeDeal(store, 5);
     stopDraftAll(store, dealId);
     const result = await DraftAll.run(store, { dealId });
-    expect(result.ok).toBe(true);
+    expectOk(result);
   });
 
   it('reports a question whose draft was discarded while it was being made as gone', async () => {

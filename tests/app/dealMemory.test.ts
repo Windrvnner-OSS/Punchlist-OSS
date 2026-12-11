@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { chained } from '../../src/domain/errors';
 import { expect, it, onTestFinished } from 'vitest';
 import { EditDeal } from '../../src/app/commands/deals';
 import { createCatalogSession } from '../../src/app/dispatchCatalog';
@@ -14,7 +15,7 @@ it('round-trips deal memory and target and restores both in one Undo', async () 
   const dealId = await emptyDeal(made);
   const memory = [{ topic: 'parties', text: '- Target: North-West: Holdings — LLC\n' }];
   const edited = await made.store.dispatch(EditDeal, { dealId, memory, target: 'North-West: Holdings — LLC' });
-  if (!edited.ok) throw new Error(edited.error.message);
+  if (!edited.ok) throw chained(edited.error.message, edited.error);
   expect(await made.repo.get('deal', dealId)).toMatchObject({
     ok: true, value: { envelope: { data: { memory, target: 'North-West: Holdings — LLC' } } },
   });
@@ -40,6 +41,9 @@ it('edits and removes only the numbered party line and keeps all other text', as
   expect(held()).toMatchObject({
     target: 'A-B: C—D',
     memory: [{ topic: 'parties', text: '# Parties\r\n\r\n- Target: A-B: C—D — note\r\nUnstructured  ' }],
+  });
+  expect(await write('RemoveParties', { line: 2 })).toMatchObject({
+    ok: false, error: { recordId: dealId, message: 'Line 2 is not a party; read memory parties for the line numbers' },
   });
   const preview = await write('RemoveParties', { line: 3 });
   expect(preview).toMatchObject({ ok: true, value: { kind: 'confirmation', impact: { line: 3 } } });
@@ -74,7 +78,7 @@ it('fills blank party fields using the app name rule and takes the fill back wit
   expect(await add('Counterparty', 'Second')).toMatchObject({ ok: true });
   expect(held().counterparty).toBe('  First  ');
   const edited = await made.store.dispatch(EditDeal, { dealId, counterparty: 'Third' });
-  if (!edited.ok) throw new Error(edited.error.message);
+  if (!edited.ok) throw chained(edited.error.message, edited.error);
   expect(await made.store.undo(edited.value.opId)).toMatchObject({ ok: true });
   expect(held().counterparty).toBe('  First  ');
 });
@@ -83,7 +87,7 @@ it('keeps both PCs’ parties edits in the deal conflict and the unchosen edit i
   const { A, B, dealId } = await twoPcs();
   const add = async (pc: typeof A, name: string) => {
     const result = await pc.store.dispatch(AddParties, { dealId, role: 'Adviser', name });
-    if (!result.ok) throw new Error(result.error.message);
+    if (!result.ok) throw chained(result.error.message, result.error);
     await pc.store.settled(result.value.opId);
   };
   await add(A, 'First');

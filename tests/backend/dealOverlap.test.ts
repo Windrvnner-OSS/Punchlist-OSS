@@ -39,3 +39,20 @@ describe('whether other deals hold enough of a deal to say so', () => {
     expect(dealOverlap(all, crowd, rules)).toBeNull();
   });
 });
+
+it.each([239, 240, 241])('counts %i noncommon overlaps among 2,400 documents', (overlap) => {
+  const mine = ids(2400);
+  const common = mine.slice(0, 400);
+  const first = mine.slice(1300, 1450);
+  const second = mine.slice(-overlap + 150);
+  const others = new Map([
+    ['asset-sale', held(...common, ...first, ...second.slice(0, 10), 'private_sale')],
+    ['refinancing', held(...common, ...second, 'private_refinance')],
+    ['precedent-room', held(...common, 'private_template')],
+  ]);
+  expect(dealOverlap(mine, others, rules)).toEqual(overlap === 241 ? {
+    docs: 241,
+    of: 2400,
+    deals: [{ dealId: 'asset-sale', docs: 160 }, { dealId: 'refinancing', docs: 91 }],
+  } : null);
+});

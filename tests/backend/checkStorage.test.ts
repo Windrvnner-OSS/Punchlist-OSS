@@ -1,4 +1,6 @@
 // @vitest-environment node
+import { processDeadlines } from '../setup/processDeadlines';
+import { expectOk } from '../expectOk';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -6,7 +8,7 @@ import { expect, it, vi } from 'vitest';
 import { checkingSays } from '../../src/app/checking';
 import type { nodeAi } from '../../src/backend/ai';
 import { composeBackend } from '../../src/backend/compose';
-import { StandInService } from '../../src/backend/service';
+import { CitationModel as StandInService } from './citationModel';
 import { failureLog } from '../../src/backend/failureLog';
 import { withStopSignal } from '../../src/backend/signInToken';
 import { fail, resultValue } from '../../src/domain/result';
@@ -16,6 +18,7 @@ import { memRepo } from '../adapters/memRepo';
 import {
   agentWalks, checkLines, deal, doc, seedCheckBaseline, isAgentAsk, isDescribeAsk, itemsIn, Mem, OK, setup, val,
 } from './reviewKit';
+import { processTimeout } from '../deadlines';
 
 function storageCheckModel(sharedPath: string, away: string) {
   const agent = agentWalks();
@@ -101,7 +104,7 @@ it.each([
     await backend.close();
     fs.rmSync(root, { recursive: true, force: true });
   }
-}, 30_000);
+}, processTimeout);
 
 it.each([
   new Error('Could not decode the check log'),
@@ -127,7 +130,7 @@ it.each([
     await deal(repo);
     // the line was shared first; the local copy catches up at the next heal (#2071)
     const result = await ai.firstPass('d1');
-    expect(result.ok, message).toBe(true);
+    expectOk(result, message);
     expect(val(await ai.checked('d1')).checking?.why).toBeUndefined();
   } finally {
     vi.restoreAllMocks();
@@ -145,7 +148,7 @@ it('classifies an unread repository Result as a Punchlist folder fault (#457)', 
   const { ai } = setup((call) => {
     vi.spyOn(repo, 'list').mockResolvedValueOnce(fail({ kind: 'unreachable', reason: 'punchlistFolder', message }));
     return { items: itemsIn(call).map((item) => ({
-      id: item.tag, result: 'finding', title: 'Unsigned credit agreement', body: ['As the item requires. [1]'],
+      id: item.tag, result: 'finding', title: 'Unsigned credit agreement', body: ['As the item requires. [^1]'],
       sources: OK(call).where,
     })) };
   }, { d1: [source] }, {
@@ -270,3 +273,6 @@ it('uses the current documents for cached check status and defers the end notice
     await ai.close();
   }
 });
+
+vi.setConfig(processDeadlines('testTimeout'));
+export const keepDefaultDeadlines = true;

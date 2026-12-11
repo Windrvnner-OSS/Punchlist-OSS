@@ -1,4 +1,5 @@
 // A data room file is copied to this PC under a working name and moved to its own name only when whole.
+import { processDeadlines } from '../setup/processDeadlines';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -7,10 +8,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Listed } from '../../src/backend/documents';
 import { bringFile, type RoomCopyPort, type Tally } from '../../src/backend/roomFileCopy';
 import { stableHash } from '../../src/backend/stableHash';
-import { processTimeout } from '../deadlines';
 
 // Real-disk or process tests: a loaded CI shard can pass vitest's 5 s default (docs/development.md).
-vi.setConfig({ testTimeout: processTimeout, hookTimeout: processTimeout });
+vi.setConfig(processDeadlines('testTimeout', 'hookTimeout'));
 
 let root = '';
 beforeEach(() => {
@@ -77,11 +77,14 @@ describe('bringing a data room file across', () => {
 
   it('names this PC as the end that failed when the finished copy cannot be kept', async () => {
     vi.spyOn(fs, 'renameSync').mockImplementation(() => {
-      throw Object.assign(new Error('EPERM: operation not permitted'), { code: 'EPERM' });
+      const error = new Error('Move refused', { cause: new Error('operation not permitted') });
+      throw Object.assign(error, { code: 'EPERM' });
     });
     const got = await bringFile(port, 'd1', room(Buffer.from('terms')), path.join(root, 'work', '0'), tally());
     const broke = 'The working folder on this PC could not be written to.';
-    expect(got).toMatchObject({ hash: null, local: null, broke });
+    expect(got).toMatchObject({ hash: null, local: null });
+    expect(got.broke).toContain(broke);
+    expect(got.broke).toContain('operation not permitted');
   });
 
   it('tries again when the finished copy is held for a moment', async () => {
@@ -118,4 +121,18 @@ it('rejects bytes read from a file that no longer matches its listing', async ()
   const copied = await bringFile(port, 'd1', listing, into, tally());
   expect(copied).toMatchObject({ hash: null, local: null, changing: true });
   expect(fs.existsSync(path.join(into, 'Term sheet.pdf'))).toBe(false);
+});
+
+it('keeps unrelated files in the working directory if a copy fails', async () => {
+  const into = path.join(root, 'work', '0');
+  fs.mkdirSync(into, { recursive: true });
+  const journal = path.join(into, 'changes-team.jsonl');
+  fs.writeFileSync(journal, 'saved work');
+  const source = room(Buffer.from('terms'));
+  vi.spyOn(fs, 'renameSync').mockImplementation(() => {
+    throw Object.assign(new Error('EIO: i/o error'), { code: 'EIO' });
+  });
+  expect((await bringFile(port, 'd1', source, into, tally())).local).toBeNull();
+  expect(fs.readdirSync(into)).toEqual(['changes-team.jsonl']);
+  expect(fs.readFileSync(journal, 'utf8')).toBe('saved work');
 });

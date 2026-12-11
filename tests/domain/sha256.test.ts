@@ -1,6 +1,9 @@
+import { processDeadlines } from '../setup/processDeadlines';
 import { createHash } from 'node:crypto';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { beginSha256, sha256 } from '../../src/domain/sha256';
+
+vi.setConfig(processDeadlines('testTimeout'));
 
 const abc = 'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad';
 

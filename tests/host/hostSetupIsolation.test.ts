@@ -1,5 +1,6 @@
 // @vitest-environment node
-import { afterAll, beforeAll, expect, test } from 'vitest';
+import { processDeadlines } from '../setup/processDeadlines';
+import { afterAll, beforeAll, expect, test, vi } from 'vitest';
 import type { CatalogRequest } from '../../src/app/dispatchCatalog';
 import { tokenHolder } from '../../src/backend/signInToken';
 import { ok, resultValue } from '../../src/domain/result';
@@ -9,13 +10,14 @@ import { hostServices } from '../../src/host/runtime';
 import { withCatalogHost } from './dispatchCatalogFixture';
 import {
   buildFixture, cleanFixture, fixture, fixtureConnector, processHost, processTimeout, seed,
+  registerLifecycleHostCleanup,
 } from './hostLifecycleHarness';
 
 let enabled: string;
 beforeAll(async () => {
   enabled = await buildFixture(true, false);
 }, processTimeout);
-afterAll(() => cleanFixture(enabled));
+afterAll(() => cleanFixture(enabled), processTimeout);
 
 type Dispatch = (request: CatalogRequest) => Promise<unknown>;
 const key = 'sk-test-CANARY';
@@ -67,7 +69,7 @@ test('the outside catalog peer exposes sign-in and the team folder without grant
     await expectPublicTeamFolder(description, dispatch, folder);
     await expectLocalSetupHidden(description, dispatch);
   }, undefined, (backend) => ({ ...hostServices(backend), signin }));
-});
+}, processTimeout);
 
 test('outside transport exposes public settings but rejects private setup names and a forged receipt', async () => {
   const options = fixture();
@@ -90,3 +92,7 @@ test('outside transport exposes public settings but rejects private setup names 
     await host.close();
   }
 }, processTimeout);
+
+registerLifecycleHostCleanup();
+vi.setConfig(processDeadlines('testTimeout', 'hookTimeout'));
+export const keepDefaultDeadlines = true;

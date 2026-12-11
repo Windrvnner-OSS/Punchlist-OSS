@@ -1,8 +1,11 @@
+import { processDeadlines } from '../setup/processDeadlines';
 import { describe, expect, it, vi } from 'vitest';
 import { control, type CloudProvider, type Control } from '../../src/control';
 import { tokenHolder } from '../../src/backend/signInToken';
 import { modelService } from '../../src/backend/model';
 import { timedOutBody } from './fixtures/transportFailure';
+
+vi.setConfig(processDeadlines('testTimeout'));
 
 /** the ChatGPT account service has its own tests (chatgptRoute.test.ts) */
 type Provider = Exclude<CloudProvider, 'chatgpt'>;

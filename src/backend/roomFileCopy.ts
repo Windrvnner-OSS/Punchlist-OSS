@@ -1,16 +1,17 @@
-import { checkFileStat } from './stableHash';
-import { statKey, type FileStat } from './statKey';
-import type { Fingerprint } from './fingerprintFile';
 /**
  * Brings one file of an index run across from the data room (see `run` in documents.ts): copied into this PC's
  * working folder where there is one, or read where it is, with its fingerprint worked out from the bytes as they
  * arrive. What it needs from the document service comes in as a `RoomCopyPort`.
  */
+import { checkFileStat } from './stableHash';
+import { statKey, type FileStat } from './statKey';
+import type { Fingerprint } from './fingerprintFile';
 import fs from 'node:fs';
 import path from 'node:path';
 import { beginSha256 } from '../domain/sha256';
 import { Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
+import { errorText } from '../domain/result';
 import { docIdFor } from '../domain/documentId';
 import type { Folder as DealFolder } from '../domain/model';
 import type { Listed } from './documents';
@@ -100,6 +101,7 @@ async function copyAcross(
 ): Promise<RoomBytes> {
   // which end failed first: the data room being read, or this PC being written to
   let side: 'room' | 'pc' | null = null;
+  const staged = temporaryFileName(local);
   try {
     try {
       makePrivateFolder(path.dirname(local));
@@ -112,7 +114,6 @@ async function copyAcross(
     const from = fs.createReadStream(f.abs, { highWaterMark: 1 << 20 });
     // written under a working name and moved into place when whole: a stop part way leaves no half copy under the
     // name of a whole one
-    const staged = temporaryFileName(local);
     const to = fs.createWriteStream(staged, { mode: PRIVATE_FILE_MODE });
     from.once('error', () => { side ??= 'room'; });
     to.once('error', () => { side ??= 'pc'; });
@@ -140,8 +141,12 @@ async function copyAcross(
     return { hash: copiedHash, local, size: n, read: true };
   } catch (e) {
     noted(e, 'copying a room file');
-    fs.rmSync(path.dirname(local), { recursive: true, force: true });
-    return unbrought(port, dealId, folder, f, hash, side, (e as { code?: string })?.code ?? '');
+    try {
+      fs.rmSync(staged, { force: true });
+    } catch (error) {
+      noted(error, `removing a failed room file copy: ${staged}`);
+    }
+    return unbrought(port, dealId, folder, f, hash, side, e);
   }
 }
 
@@ -153,12 +158,13 @@ function changingFile(f: Listed): RoomBytes {
 /** A file that could not be brought across: left out and named, or the run broken, by which end failed and why. */
 function unbrought(
   port: RoomCopyPort, dealId: string, folder: DealFolder, f: Listed, hash: string | null,
-  side: 'room' | 'pc' | null, code: string,
+  side: 'room' | 'pc' | null, error: unknown,
 ): RoomBytes {
+  const code = (error as { code?: string } | null)?.code ?? '';
   if (side === 'pc') {
     const broke = code === 'ENOSPC' ? 'This PC is out of disk space.'
       : 'The working folder on this PC could not be written to.';
-    return { hash: null, local: null, size: f.size, broke };
+    return { hash: null, local: null, size: f.size, broke: `${broke} ${errorText(error)}` };
   }
   // This one file cannot be read (it has gone since the listing, is locked, or may not be opened) and the folder is
   // still there: it is left out and named. Anything else is the data room not answering: the run stops there, and
@@ -168,5 +174,5 @@ function unbrought(
     if (code === 'FILE_CHANGED') return changingFile(f);
     return { hash: null, local: null, size: f.size, unreadableId: hash ? docIdFor(hash) : undefined };
   }
-  return { hash: null, local: null, size: f.size, broke: port.away };
+  return { hash: null, local: null, size: f.size, broke: `${port.away} ${errorText(error)}` };
 }

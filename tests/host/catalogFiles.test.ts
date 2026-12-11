@@ -1,13 +1,15 @@
 // @vitest-environment node
+import { expectOk } from '../expectOk';
 import { expect, test, vi } from 'vitest';
+import { dealQuestions } from '../../src/app/state';
 import { stageFileAtPath } from '../../src/host/stageFile';
-import { createCatalogPeer } from '../../src/host/catalogPeer';
+import { catalogJson, createCatalogPeer } from '../../src/host/catalogPeer';
 import type { FolderRuntime } from '../../src/host/runtime';
 import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import type { ActionOutcome } from '../../src/app/dispatchCatalog';
 import { resultValue, type Result } from '../../src/domain/result';
-import { emptyDeal, make } from '../app/dealKit';
+import { largeDeal, emptyDeal, make } from '../app/dealKit';
 
 test('catalog staging accepts empty bytes but refuses missing bytes', async () => {
   const retirement = new AbortController();
@@ -41,10 +43,17 @@ test('hosted spreadsheet intake uses the grant, not a caller path', async () => 
   expect(await peer(runtime, unnamed)).toMatchObject(stageFirst);
   expect(reads).not.toHaveBeenCalled();
   const staged = await peer(runtime, stage);
-  expect(staged.ok).toBe(true);
+  expectOk(staged);
   const { fileGrant } = resultValue(staged as Result<{ fileGrant: string }>);
   const request = { ...preview, payload: { ...preview.payload, fileGrant } };
-  expect(await other(runtime, request)).toMatchObject({ ok: false, error: { kind: 'notFound' } });
+  expect(await other(runtime, request)).toMatchObject({
+    ok: false, error: { kind: 'notFound', recordId: undefined, message: 'Unknown or spent file grant' },
+  });
+  expect(await peer(runtime, {
+    method: 'catalog.confirm', payload: { receipt: 'old-receipt', answer: { kind: 'approve' } },
+  })).toMatchObject({
+    ok: false, error: { kind: 'notFound', recordId: undefined, message: 'Confirmation is no longer available' },
+  });
   expect(await peer(runtime, { ...request, bytes: stage.bytes })).toMatchObject({ ok: false });
   expect(await peer(runtime, { ...unnamed, payload: { ...unnamed.payload, fileGrant } })).toMatchObject({ ok: false });
   const racing = await Promise.all([peer(runtime, request), peer(runtime, request)]);
@@ -150,4 +159,31 @@ test('a partly staged file does not continue on another runtime', async () => {
   expect(opened).toMatchObject({ ok: true, value: { received: 2 } });
   const moved = await peer(second, { method, payload: { name: 'a.pdf', offset: 2, last: true }, bytes });
   expect(moved).toMatchObject({ ok: false, error: { kind: 'invalid' } });
+});
+
+test('catalog JSON keeps the question number and both IDs on an ambiguous read', async () => {
+  const made = make();
+  const { store } = made;
+  const deal = await largeDeal(made);
+  const [first, second] = dealQuestions(store.get(), deal);
+  store.get().questions[second.id] = { ...second, n: first.n };
+  const retirement = new AbortController();
+  const runtime = { store, retired: retirement.signal } as FolderRuntime;
+  const peer = createCatalogPeer(retirement.signal);
+  try {
+    const result = await peer(runtime, {
+      method: 'catalog.dispatch',
+      payload: { name: 'GetQuestion', input: { deal, question: String(first.n) } },
+    });
+    expect(catalogJson(result)).toMatchObject({
+      ok: false,
+      error: {
+        kind: 'rejected',
+        questionNumber: first.n,
+        questionMatches: expect.arrayContaining([{ id: first.id }, { id: second.id }]),
+      },
+    });
+  } finally {
+    retirement.abort();
+  }
 });

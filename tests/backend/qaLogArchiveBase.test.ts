@@ -1,4 +1,6 @@
 // @vitest-environment node
+import { processDeadlines } from '../setup/processDeadlines';
+import { chained } from '../../src/domain/errors';
 import { afterEach, expect, it, vi } from 'vitest';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -6,10 +8,9 @@ import path from 'node:path';
 import { saveLog, sha256 } from '../../src/backend/qaLogFolder';
 import { trackPaths } from './openedPaths';
 import { nodeQaLogs } from '../../src/backend/qaLogs';
-import { processTimeout } from '../deadlines';
 
 // Real-disk or process tests: a loaded CI shard can pass vitest's 5 s default (docs/development.md).
-vi.setConfig({ testTimeout: processTimeout, hookTimeout: processTimeout });
+vi.setConfig(processDeadlines('testTimeout', 'hookTimeout'));
 
 const at = new Date(2026, 10, 15, 16, 12);
 const scope = 'Environmental permits and commercial approval conditions for project financing ';
@@ -121,7 +122,7 @@ it.each(cases)('uses a verified base (%s)', async (change) => {
   expect(settled.ok && settled.value.gone).toHaveLength(1);
   expect(files[0]).toMatchObject(changed ? { left: true } : { clashes: expect.any(Array) });
   const saved = await logs.read({ folder, file }, opts);
-  if (!saved.ok) throw new Error(saved.error.message);
+  if (!saved.ok) throw chained(saved.error.message, saved.error);
   expect(saved.value.rows).toHaveLength(2100);
   expect(saved.value.rows.slice(0, 120).every((row) => row[2] === final)).toBe(true);
   expect(saved.value.rows.slice(120, 240).every((row) => row[2] === currentAnswer)).toBe(true);

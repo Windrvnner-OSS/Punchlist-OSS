@@ -1,31 +1,68 @@
 // @vitest-environment node
 // A process's start time tells a pid's current owner from an earlier process that had the same pid.
-import { spawn } from 'node:child_process';
-import { once } from 'node:events';
-import { expect, it } from 'vitest';
+import { runSyncOutput, startChild, stopLifecycleHost } from '../processChild';
+import { processTimeout } from '../deadlines';
+import { processDeadlines } from '../setup/processDeadlines';
+import { expect, it, vi } from 'vitest';
 import { holdsProcess, parseProcStat, processRunning, processStartTime } from '../../src/backend/processIdentity';
+import * as identity from '../../src/backend/processIdentity';
 import { makeZombie } from '../backend/zombieProcess';
 
-it('gives this process the same start time every time', () => {
-  const first = processStartTime(process.pid);
-  expect(first).toMatch(/\S/);
-  expect(processStartTime(process.pid)).toBe(first);
+const readStart = (pid: number) => processStartTime(pid, {
+  run: (file, args, { timeout }) => runSyncOutput(file, args, {
+    timeout, encoding: 'utf8', windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'],
+  }),
 });
+
+it('stops a detached Linux host that exits during the identity read', async () => {
+  if (process.platform !== 'linux') return;
+  const gone = Object.assign(new Error('ESRCH: no such process, read'), { code: 'ESRCH', syscall: 'read' });
+  const stat = vi.spyOn(identity, 'linuxStat').mockReturnValue(null).mockImplementationOnce(() => {
+    throw gone;
+  });
+  try {
+    await expect(stopLifecycleHost({ pid: 2 ** 22 + 54321, start: '1' }, 'detached host')).resolves.toBeUndefined();
+  } finally {
+    stat.mockRestore();
+  }
+}, processTimeout);
+
+it('keeps the original read failure when a detached Linux host cannot be identified', async () => {
+  if (process.platform !== 'linux') return;
+  const denied = Object.assign(new Error('EACCES: permission denied, read'), { code: 'EACCES', syscall: 'read' });
+  const stat = vi.spyOn(identity, 'linuxStat').mockReturnValue(null).mockImplementationOnce(() => {
+    throw denied;
+  });
+  try {
+    const stop = stopLifecycleHost({ pid: 2 ** 22 + 54321, start: '1' }, 'detached host');
+    await expect(stop).rejects.toHaveProperty('cause', denied);
+  } finally {
+    stat.mockRestore();
+  }
+}, processTimeout);
+
+it('gives this process the same start time every time', () => {
+  const first = readStart(process.pid);
+  expect(first).toMatch(/\S/);
+  expect(readStart(process.pid)).toBe(first);
+}, processTimeout);
 
 it('tells two different processes apart', async () => {
-  const child = spawn('node', ['-e', 'setInterval(() => undefined, 1000)'], { stdio: 'ignore' });
-  await once(child, 'spawn');
+  const child = startChild({
+    name: 'the process identity fixture', file: process.execPath, args: ['-e', 'setInterval(() => {}, 1000)'],
+    options: { stdio: 'ignore' },
+  });
   try {
-    expect(processStartTime(child.pid as number)).toMatch(/\S/);
-    expect(processStartTime(child.pid as number)).not.toBe(processStartTime(process.pid));
+    expect(readStart(child.pid as number)).toMatch(/\S/);
+    expect(readStart(child.pid as number)).not.toBe(readStart(process.pid));
   } finally {
-    child.kill('SIGKILL');
+    await child.stop('hard');
   }
-});
+}, processTimeout);
 
 it('has no start time for a pid that does not exist', () => {
-  expect(processStartTime(2 ** 22 + 54321)).toBeNull();
-});
+  expect(readStart(2 ** 22 + 54321)).toBeNull();
+}, processTimeout);
 
 it('reads the start time and state from a stat line whose command name holds parentheses', () => {
   const fields = Array.from({ length: 30 }, (_, index) => String(index));
@@ -78,4 +115,7 @@ it('counts an ended process not yet collected as not running', async () => {
   expect(processRunning(zombie.pid)).toBe(false);
   await zombie.reap();
   expect(processRunning(zombie.pid)).toBe(false);
-});
+}, processTimeout);
+
+vi.setConfig(processDeadlines('testTimeout'));
+export const keepDefaultDeadlines = true;

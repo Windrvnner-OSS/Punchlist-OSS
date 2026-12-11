@@ -1,9 +1,13 @@
 // @vitest-environment node
 // A deletion note (tombstone) written on two PCs has two versions that nobody is ever asked to choose between. It must
 // never stop the record from being restored, or a choice between a delete and an edit from going through.
-import { describe, it, expect } from 'vitest';
-import { carry, pc, syncAll, twoPcs, row, okd, settle, type PC } from './pcs';
-import { CreateDeal, DeleteDeal } from '../../src/app/commands/deals';
+import { folderWork } from '../adapters/folderWork';
+import { diligenceQuestions } from '../backend/dealList';
+import { afterAll, beforeAll, describe, it, expect, vi } from 'vitest';
+import { deleteWorkCounts } from './deleteWorkCounts';
+import { deleteBatches, eachCrossing } from './deleteBatches';
+import { carry, importedOnPeers, pc, syncAll, twoPcs, row, okd, type PC } from './pcs';
+import { DeleteDeal } from '../../src/app/commands/deals';
 import { SetDealMember } from '../../src/app/commands/members';
 import { EditQuestionField, SetResponse, DeleteQuestion, RestoreQuestion } from '../../src/app/commands/questions';
 import { EditFinding, DeleteFinding, RestoreFinding } from '../../src/app/commands/findings';
@@ -11,6 +15,7 @@ import { ImportQuestions } from '../../src/app/commands/importQuestions';
 import { ResolveConflict } from '../../src/app/commands/conflicts';
 import { RestoreVersion } from '../../src/app/commands/keptVersions';
 import { Undo } from '../../src/app/commands/undo';
+import { recordContent } from '../fixtures/recordContent';
 import { dealQuestions } from '../../src/app/state';
 
 describe('a record deleted on two PCs', () => {
@@ -44,6 +49,9 @@ describe('a record deleted on two PCs', () => {
   });
   it('Undo of the delete brings it back on the PC whose deletion is the one listed, and is refused as changed on the other', async () => {
     const { A, B, dealId, qid } = await twoPcs(5000);
+    okd(await A.store.dispatch(SetResponse, { dealId, questionId: qid, response: 'Bond issued March 3.' }));
+    await syncAll(A, B);
+    const before = dealQuestions(A.store.get(), dealId).map(recordContent);
     const a = okd(await A.store.dispatch(DeleteQuestion, { dealId, questionId: qid })); const b = okd(await B.store.dispatch(DeleteQuestion, { dealId, questionId: qid }));
     await syncAll(A, B);
     const ub = await B.store.dispatch(Undo, { opId: b.value.opId });
@@ -51,7 +59,10 @@ describe('a record deleted on two PCs', () => {
       'Not undone: “Delete question” still stands because “Is there a decommissioning bond?” changed since.',
     );
     okd(await A.store.dispatch(Undo, { opId: a.value.opId })); await syncAll(A, B);
-    for (const X of [A, B]) { expect(X.store.get().questions[qid]).toBeDefined(); expect(X.store.get().tombstones[qid]).toBeUndefined(); }
+    for (const peer of [A, B]) {
+      expect(dealQuestions(peer.store.get(), dealId).map(recordContent)).toEqual(before);
+      expect(peer.store.get().tombstones[qid]).toBeUndefined();
+    }
   });
   it('restored on both PCs at once, it is one question with nothing to choose', async () => {
     const { A, B, dealId, qid } = await twoPcs();
@@ -72,7 +83,7 @@ describe('a record deleted on two PCs', () => {
   });
   it('deleted on three PCs, it restores on the third', async () => {
     const { A, B, dealId, qid } = await twoPcs(); const C = pc('Laptop', 'kroe', -3000);
-    carry(A.shared, C.shared); await C.store.boot(); await C.store.loadDeal(dealId, { gaps: false }); await settle();
+    carry(A.shared, C.shared); await C.store.boot(); await C.store.loadDeal(dealId, { gaps: false }); await C.drain();
     for (const X of [A, B, C]) okd(await X.store.dispatch(DeleteQuestion, { dealId, questionId: qid }));
     await syncAll(A, B, C);
     okd(await C.store.dispatch(RestoreQuestion, { dealId, questionId: qid })); await syncAll(A, B, C);
@@ -97,7 +108,7 @@ describe('a record deleted on two PCs', () => {
     carry(A.shared, C.shared);
     await C.store.boot();
     await C.store.loadDeal(dealId, { gaps: false });
-    await settle();
+    await C.drain();
     expect(C.store.get().questions[qid]).toBeDefined(); expect(C.store.get().tombstones[qid]).toBeUndefined();
   });
 });
@@ -118,8 +129,12 @@ describe('a window that has not yet read the other PC\'s deletion note', () => {
       : A.store.dispatch(ImportQuestions, { dealId, rows: [row(1, 'Is there a decommissioning bond?')] });
     const first = await go();
     expect(!first.ok && first.error.kind).toBe('conflict');
-    await settle();                                                                  // the window has now read B's note
-    for (const X of [A, B]) { await X.repo.sync(); await settle(); expect((X.store.get().tombstones[qid].snapshot as { response: string }).response).toBe(RESP); }
+    await A.store.refreshSync();
+    for (const peer of [A, B]) {
+      await peer.store.refreshSync();
+      const tombstone = peer.store.get().tombstones[qid];
+      expect((tombstone.snapshot as { response: string }).response).toBe(RESP);
+    }
     if (how !== 'Undo') okd(await go()); else okd(await A.store.dispatch(RestoreQuestion, { dealId, questionId: qid }));   // Undo checks the note it wrote, which is no longer the one listed
     await syncAll(A, B);
     for (const X of [A, B]) { expect(X.store.get().questions[qid]?.response).toBe(RESP); expect(X.store.get().tombstones[qid]).toBeUndefined(); }
@@ -132,7 +147,8 @@ describe('a window that has not yet read the other PC\'s deletion note', () => {
     okd(await B.store.dispatch(DeleteFinding, { dealId, findingId: fid }));
     carry(A.shared, B.shared);
     const first = await A.store.dispatch(RestoreFinding, { dealId, findingId: fid }); expect(!first.ok && first.error.kind).toBe('conflict');
-    await settle(); okd(await A.store.dispatch(RestoreFinding, { dealId, findingId: fid })); await syncAll(A, B);
+    await A.store.refreshSync();
+    okd(await A.store.dispatch(RestoreFinding, { dealId, findingId: fid })); await syncAll(A, B);
     for (const X of [A, B]) expect(X.store.get().findings[fid]?.body).toEqual(['DSCR 1.02x, re-tested.']);
   });
 });
@@ -192,7 +208,7 @@ describe('a person\'s own list of deals changed on their two PCs', () => {
   // the same rule as a deletion note: nobody is offered a choice between two versions of it, so it must keep taking writes
   async function twoVersions() {
     const { A, dealId } = await twoPcs(); const A2 = pc('PC B', 'adoe', 3000);
-    carry(A.shared, A2.shared); await A2.store.boot(); await settle();
+    carry(A.shared, A2.shared); await A2.store.boot(); await A2.drain();
     okd(await A.store.dispatch(SetDealMember, { dealId, on: false }));
     okd(await A2.store.dispatch(SetDealMember, { dealId, on: false })); okd(await A2.store.dispatch(SetDealMember, { dealId, on: true }));
     await syncAll(A, A2);
@@ -213,50 +229,138 @@ describe('a person\'s own list of deals changed on their two PCs', () => {
   });
 });
 
-describe('at deal scale', () => {
-  it('2,000 questions, 120 deleted on both PCs and 120 deleted on one and answered on the other: every one restores or is chosen', async () => {
-    const A = pc('PC A', 'adoe'), B = pc('PC B', 'sroe', -4000);
-    await A.store.boot(); await A.store.dispatch(CreateDeal, { name: 'Proseware', folders: [] }); const dealId = Object.keys(A.store.get().deals)[0]; await A.store.loadDeal(dealId, { gaps: false });
-    const rows = Array.from({ length: 2000 }, (_, index) =>
-      row(index + 1, `Question ${index + 1}: provide the executed agreement for facility ${index + 1}.`));
-    okd(await A.store.dispatch(ImportQuestions, { dealId, rows }));
-    carry(A.shared, B.shared); await B.store.boot(); await B.store.loadDeal(dealId, { gaps: false }); await settle();
-    const qs = dealQuestions(A.store.get(), dealId); expect(qs.length).toBe(2000);
-    const twice = qs.slice(100, 220).map((q) => q.id), split = qs.slice(900, 1020).map((q) => q.id);
-    for (const id of twice) { okd(await A.store.dispatch(DeleteQuestion, { dealId, questionId: id })); okd(await B.store.dispatch(DeleteQuestion, { dealId, questionId: id })); }
-    for (const id of split) { okd(await A.store.dispatch(DeleteQuestion, { dealId, questionId: id })); okd(await B.store.dispatch(SetResponse, { dealId, questionId: id, response: `Answered ${id}` })); }
-    await syncAll(A, B);
-    for (const X of [A, B]) expect(Object.keys(X.store.get().conflicts).length).toBe(120);
-    // every delete beside an edit is chosen opposite ways on the two PCs, before either choice has synced
-    const v = (X: PC, id: string, deleted: boolean) => X.store.get().conflicts[id].versions.find((x) => !!x.deleted === deleted)!.id;
-    for (const id of split) { okd(await A.store.dispatch(ResolveConflict, { dealId, recordId: id, keep: v(A, id, true) })); okd(await B.store.dispatch(ResolveConflict, { dealId, recordId: id, keep: v(B, id, false) })); }
-    await syncAll(A, B);
-    for (const X of [A, B]) expect(Object.keys(X.store.get().conflicts).length).toBe(120);
-    const started = Date.now();
-    // the second choice: half kept as edited on A, half kept deleted on B; the twice-deleted ones restored, half on each PC
-    for (const [i, id] of split.entries()) okd(i % 2 ? await A.store.dispatch(ResolveConflict, { dealId, recordId: id, keep: v(A, id, false) }) : await B.store.dispatch(ResolveConflict, { dealId, recordId: id, keep: v(B, id, true) }));
-    for (const [i, id] of twice.entries()) okd(await (i % 2 ? A : B).store.dispatch(RestoreQuestion, { dealId, questionId: id }));
-    await syncAll(A, B);
-    expect(Date.now() - started).toBeLessThan(20_000);
-    for (const X of [A, B]) {
-      const s = X.store.get();
-      expect(Object.keys(s.conflicts)).toEqual([]); expect(((await X.repo.sync()) as any).value.clashes).toEqual([]);
-      expect(dealQuestions(s, dealId).length).toBe(2000 - 60);
-      for (const id of twice) expect(s.questions[id]).toBeDefined();
-      // nothing typed is lost: kept as edited, the deleted copy is an entry; kept deleted, the answer is an entry. Each once.
-      const entry = (id: string) => Object.values(s.tombstones).filter((t: any) => t.of === id) as any[];
-      for (const [i, id] of split.entries()) { if (i % 2) { expect(s.questions[id]?.response).toBe(`Answered ${id}`); expect(entry(id).map((t) => t.snapshot.response)).toEqual(['']); } else { expect(s.tombstones[id]).toBeDefined(); expect(entry(id).map((t) => t.snapshot.response)).toEqual([`Answered ${id}`]); } }
-      expect(Object.values(s.tombstones).filter((t) => t.kind === 'question').length).toBe(60 + 120);
+async function startScaleDeal() {
+  const rows = diligenceQuestions().slice(0, 2_000).map((text, index) => row(index + 1, text));
+  const { A, B, dealId } = await importedOnPeers('Proseware', rows);
+  const questions = dealQuestions(A.store.get(), dealId);
+  expect(questions).toHaveLength(2000);
+  const twice = questions.slice(100, 220).map(({ id }) => id);
+  const split = questions.slice(900, 1020).map(({ id }) => id);
+  return { A, B, dealId, questions, twice, split };
+}
+
+type ScaleDeal = Awaited<ReturnType<typeof startScaleDeal>>;
+
+async function chooseVersion(target: PC, dealId: string, recordId: string, deleted: boolean) {
+  const keep = target.store.get().conflicts[recordId].versions.find((version) => !!version.deleted === deleted)!.id;
+  okd(await target.store.dispatch(ResolveConflict, { dealId, recordId, keep }));
+}
+
+async function crossDeletesAndChoices({ A, B, dealId, twice, split }: ScaleDeal, pause: () => Promise<void>) {
+  await eachCrossing(twice, pause, async (questionId) => {
+    okd(await A.store.dispatch(DeleteQuestion, { dealId, questionId }));
+    okd(await B.store.dispatch(DeleteQuestion, { dealId, questionId }));
+  });
+  await eachCrossing(split, pause, async (questionId) => {
+    okd(await A.store.dispatch(DeleteQuestion, { dealId, questionId }));
+    okd(await B.store.dispatch(SetResponse, { dealId, questionId, response: `Answered ${questionId}` }));
+  });
+  await syncAll(A, B);
+  for (const target of [A, B]) expect(Object.keys(target.store.get().conflicts)).toHaveLength(120);
+  // Each PC chooses the opposite version without first seeing the other's choice.
+  await eachCrossing(split, pause, async (id) => {
+    await chooseVersion(A, dealId, id, true);
+    await chooseVersion(B, dealId, id, false);
+  });
+  await syncAll(A, B);
+  for (const target of [A, B]) expect(Object.keys(target.store.get().conflicts)).toHaveLength(120);
+}
+
+async function restoreAfterSecondChoice({ A, B, dealId, twice, split }: ScaleDeal, pause: () => Promise<void>) {
+  // The second choice keeps half the edited versions on A and half the deleted versions on B.
+  await eachCrossing(split, pause, (id, index) => chooseVersion(index % 2 ? A : B, dealId, id, index % 2 === 0));
+  await eachCrossing(twice, pause, async (questionId, index) => {
+    const target = index % 2 ? A : B;
+    okd(await target.store.dispatch(RestoreQuestion, { dealId, questionId }));
+  });
+  await syncAll(A, B);
+}
+
+async function expectAllWordsKept({ A, B, dealId, twice, split }: ScaleDeal) {
+  for (const target of [A, B]) {
+    const state = target.store.get();
+    expect(Object.keys(state.conflicts)).toEqual([]);
+    const sync = await target.repo.sync();
+    expect(okd(sync).value.clashes).toEqual([]);
+    expect(dealQuestions(state, dealId)).toHaveLength(2000 - 60);
+    for (const id of twice) expect(state.questions[id]).toBeDefined();
+    // For every crossed answer, the version not chosen remains under Deleted exactly once.
+    const tombstones = Object.values(state.tombstones);
+    for (const [index, id] of split.entries()) {
+      const responses = tombstones.filter((entry) => entry.of === id)
+        .map((entry) => (entry.snapshot as { response?: string }).response);
+      if (index % 2) {
+        expect(state.questions[id]?.response).toBe(`Answered ${id}`);
+        expect(responses).toEqual(['']);
+      } else {
+        expect(state.tombstones[id]).toBeDefined();
+        expect(responses).toEqual([`Answered ${id}`]);
+      }
     }
-    // a PC that starts afresh on the same folder reads the same
-    const C = pc('Laptop', 'kroe');
-    carry(A.shared, C.shared);
-    await C.store.boot();
-    await C.store.loadDeal(dealId, { gaps: false });
-    await settle();
-    expect(dealQuestions(C.store.get(), dealId).length).toBe(1940); expect(Object.keys(C.store.get().conflicts)).toEqual([]);
-    // the 60 kept deleted restore with the other PC's answer, from its entry
-    for (const [i, id] of split.entries()) if (!(i % 2)) { const e = Object.values(C.store.get().tombstones).find((t: any) => t.of === id)!; okd(await C.store.dispatch(RestoreVersion, { dealId, entryId: e.id })); expect(C.store.get().questions[id].response).toBe(`Answered ${id}`); }
-    expect(dealQuestions(C.store.get(), dealId).length).toBe(2000);
-  }, 120_000);
+    expect(tombstones.filter(({ kind }) => kind === 'question')).toHaveLength(60 + 120);
+  }
+}
+
+async function restoreOnFreshPc({ A, dealId, split }: ScaleDeal) {
+  const C = pc('Laptop', 'kroe');
+  carry(A.shared, C.shared);
+  await C.store.boot();
+  await C.store.loadDeal(dealId, { gaps: false });
+  await C.drain();
+  expect(dealQuestions(C.store.get(), dealId)).toHaveLength(1940);
+  expect(Object.keys(C.store.get().conflicts)).toEqual([]);
+  // The 60 questions that stayed deleted restore with the other PC's answer, from the Deleted entry.
+  for (const [index, id] of split.entries()) {
+    if (index % 2) continue;
+    const entry = Object.values(C.store.get().tombstones).find((tombstone) => tombstone.of === id)!;
+    okd(await C.store.dispatch(RestoreVersion, { dealId, entryId: entry.id }));
+    expect(C.store.get().questions[id].response).toBe(`Answered ${id}`);
+  }
+  expect(dealQuestions(C.store.get(), dealId)).toHaveLength(2000);
+}
+
+describe('at deal scale: 2,000 questions and 240 crossed deletes', { concurrent: false, shuffle: false }, () => {
+  let deal: ScaleDeal;
+  beforeAll(() => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+  });
+  afterAll(() => {
+    deal?.A.store.dispose();
+    deal?.B.store.dispose();
+    vi.useRealTimers();
+  });
+
+  it('opens the same 2,000-question deal on both PCs', async () => {
+    deal = await startScaleDeal();
+  });
+
+  deleteBatches('keeps opposite choices', [120, 120, 120], (pause) => crossDeletesAndChoices(deal, pause));
+
+  deleteBatches('resolves or restores every question', [120, 120], async (pause) => {
+    const sharedWork = folderWork(deal.A.shared, deal.B.shared);
+    const localWork = folderWork(deal.A.local, deal.B.local);
+    const started = Date.now();
+    const counts = await deleteWorkCounts(() => restoreAfterSecondChoice(deal, pause));
+    const elapsed = Date.now() - started;
+    sharedWork('shared', {
+      list: 244, size: 976, read: 490, append: 240, write: 0,
+      readJournalBytes: 0, writeJournalBytes: 0, syncJournalFile: 0,
+    });
+    localWork('local', {
+      list: 244, size: 0, read: 4_105, append: 964, write: 481,
+      readJournalBytes: 3_377, writeJournalBytes: 1, syncJournalFile: 0,
+    });
+    expect(elapsed, `Resolve and restore took ${elapsed} ms`).toBeLessThan(20_000);
+    const changes = deal.split.length + deal.twice.length;
+    expect(counts.questions).toBeLessThanOrEqual(4 * deal.questions.length + 32 * changes);
+    expect(counts.transactions).toBeLessThanOrEqual(4 * changes);
+    expect(counts.syncs).toBeLessThanOrEqual(2 * 2);
+    expect(counts.reads).toBeLessThanOrEqual(12 * changes);
+    expect(counts.writes).toBeLessThanOrEqual(8 * changes);
+    await expectAllWordsKept(deal);
+  });
+
+  it('restores every kept-deleted answer on a fresh PC', async () => {
+    await restoreOnFreshPc(deal);
+  });
 });

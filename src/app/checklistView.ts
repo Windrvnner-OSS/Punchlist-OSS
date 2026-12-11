@@ -1,17 +1,24 @@
-import { LAYERS, type Item, type ItemFrom } from '../domain/checklist';
+import { LAYER_NAMES, LAYERS, type Item, type ItemFrom } from '../domain/checklist';
 import type { ChecklistRow } from '../ports';
 import { itemStanding, type ItemKind, type State } from './state';
 
 const layerOrder: ItemFrom['layer'][] = [...LAYERS, 'deal'];
 
 /** An item in several layers belongs under the first applicable layer, starting with the general list. */
-export function listName(item: Item | undefined) {
+function firstListSource(item: Item | undefined) {
   const sources = [...(item?.from ?? [])];
-  const from = sources.sort((a, b) => layerOrder.indexOf(a.layer) - layerOrder.indexOf(b.layer))[0];
+  return sources.sort((a, b) => layerOrder.indexOf(a.layer) - layerOrder.indexOf(b.layer))[0];
+}
+
+function listLabel(from: ItemFrom | undefined) {
   if (!from) return 'Other';
-  if (from.layer === 'broad') return 'General';
+  if (from.layer === 'broad') return LAYER_NAMES.broad.one;
   if (from.layer === 'deal') return 'Added on This Deal';
   return from.value;
+}
+
+export function listName(item: Item | undefined) {
+  return listLabel(firstListSource(item));
 }
 
 /** Group by list, section and subsection, in order of first appearance. Items with no source come last. */
@@ -19,8 +26,9 @@ function placeRows(state: State, rows: ChecklistRow[]) {
   const firstInGroup = new Map<string, number>();
   const places = rows.map((row, index) => {
     const item = state.items[row.id];
-    const names = [listName(item), item?.section ?? '', item?.subsection ?? ''];
-    // #839: Encode the path without confusing separators in names with boundaries between names.
+    const from = firstListSource(item);
+    const names = [[from?.layer, listLabel(from)], item?.section ?? '', item?.subsection ?? ''];
+    // #839: Keep same-named layers and literal separators distinct from path boundaries.
     const keys = names.map((_, depth) => JSON.stringify(names.slice(0, depth + 1)));
     const ranks = keys.map((key) => {
       const first = firstInGroup.get(key);
@@ -28,7 +36,7 @@ function placeRows(state: State, rows: ChecklistRow[]) {
       firstInGroup.set(key, index);
       return index;
     });
-    return { row, ranks, last: !item?.from.length };
+    return { row, ranks, last: !from };
   });
   places.sort((a, b) => Number(a.last) - Number(b.last) || a.ranks[0] - b.ranks[0]
     || a.ranks[1] - b.ranks[1] || a.ranks[2] - b.ranks[2]);

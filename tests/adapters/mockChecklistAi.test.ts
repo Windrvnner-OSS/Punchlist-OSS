@@ -1,11 +1,16 @@
 // The stand-in for the fast model's duplicate check as a checklist is brought in. It is what the browser build and its
 // suites run on, so it must behave as strictly as the model is told to, and stay quick on a list of deal size: a list of
 // 2,000 items worded alike once paired nearly every item with every other and froze the import.
+import { chained } from '../../src/domain/errors';
 import { describe, it, expect } from 'vitest';
 import { mockAi } from './mocks';
 
 const ai = mockAi({ latency: [0, 0] });
-const pairs = async (items: string[], against: string[] = []) => { const r = await ai.sameMeaning!({ items, against }); if (!r.ok) throw new Error(r.error.message); return r.value.pairs.map((p) => [p.a, p.b, p.inAgainst]); };
+const pairs = async (items: string[], against: string[] = []) => {
+  const result = await ai.sameMeaning!({ items, against });
+  if (!result.ok) throw chained(result.error.message, result.error);
+  return result.value.pairs.map((p) => [p.a, p.b, p.inAgainst]);
+};
 
 describe('the stand-in duplicate check', () => {
   it('pairs items that ask for the same thing in other words, here and in the general list', async () => {
@@ -25,7 +30,7 @@ describe('the stand-in rewording', () => {
   it('leaves an item that joins two conditions as it is, and adds no "(if applicable)"', async () => {
     const joined = 'Wetlands delineation complete; any Section 404 permit in hand';
     const r = await ai.reword!({ items: [joined, 'LTSA in place'] });
-    if (!r.ok) throw new Error(r.error.message);
+    if (!r.ok) throw chained(r.error.message, r.error);
     expect(r.value).toEqual([{ at: 1, text: 'Long-term service agreement in place.' }]);
   });
 });

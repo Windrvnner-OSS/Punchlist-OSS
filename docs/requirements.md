@@ -109,7 +109,8 @@ server.
   - A refusal or `content_filter` counts as a decline.
 - **Retries:**
   - A busy response (408, 429, or 500 and up) is retried `limits.aiRetries` times (default 2).
-  - Each retry waits for a numeric `Retry-After` of up to a minute. Without one, it waits one second, then two.
+  - Each retry waits for a numeric `Retry-After` of up to a minute. Without one, it waits `timings.aiRetryWait`
+    (2 seconds by default), then twice that.
   - Reads, deletes, and inference requests that do not continue a stored response use the same retry budget when
     the connection drops, even while a successful reply is arriving.
   - Creating a file, or continuing a stored response, is retried after a connection failure only if the request
@@ -145,9 +146,9 @@ server.
   - The file limit is 500 MB, with 1 TB of storage per organization.
   - Files stay until deleted or until they expire. They are not eligible for zero data retention.
 - **Models:** Set `models.fast`, `models.standard`, and `models.thorough` to Anthropic API model IDs.
-  - Each tier uses its own model, as on every other service.
-  - Only the live tests send every tier to `models.fast` (Haiku). `PUNCHLIST_LIVE_ROUTING=1` gives them the three
-    configured tiers.
+  - The connector uses the three configured IDs and has no model defaults of its own.
+  - Only the live tests send every tier to the configured `models.fast` ID.
+    `PUNCHLIST_LIVE_ROUTING=1` gives them the three configured tiers.
 - **Limits:**
   - The usage tier and model class set the request and token rates.
   - The monthly spending cap is $500 for Start, $1,000 for Build, $200,000 for Scale, and unlimited for Custom.
@@ -310,8 +311,8 @@ The gateway uses the OpenAI-compatible connector.
   - The host registers itself, then signs in with authorization code and PKCE (S256).
   - It asks for the scopes `openid profile email offline_access resource.invoke chatgpt.tokens.use.direct`.
   - The callback is `http://127.0.0.1:1455/auth/callback`, or another free port.
-  - It checks the ID token's signature, issuer, audience, expiry and nonce. It requires that the person allowed plan
-    usage.
+  - It checks the ID token's signature, issuer, audience, expiry, not-before time and nonce. It requires that the
+    person allowed plan usage.
   - Run `punchlist login --sso` and open the link it prints.
   - If the loopback callback cannot reach the host, paste the browser's final address into
     `punchlist login --callback`.
@@ -380,7 +381,8 @@ The gateway uses the OpenAI-compatible connector.
   - North's busy responses (408, 429, and 5xx) are tried up to `limits.busyTries` times in all (default 3).
     A reply marked `is_retryable` is retried the same way.
   - The app honors a numeric `Retry-After`, or North's reported wait, up to a minute.
-  - With no guidance, it waits one second, and doubles the wait after each retry, up to a minute.
+  - With no guidance, it waits `timings.aiRetryWait` (2 seconds by default), and doubles the wait after each retry,
+    up to a minute.
   - A dropped read, delete, or inference request that does not continue a stored conversation is retried up to
     `limits.dropTries` more times.
 - **Control file:**
@@ -422,6 +424,36 @@ The app keeps up to `limits.storedFiles` (500 by default) of its own files and r
 | `timings.hostStart` | Launcher wait before ending a host (5 minutes, plus `timings.hostHello`). |
 | `timings.hostStopGrace` | Time past `timings.modelWait` a stopping host gives running work before exit (30 seconds). |
 | `limits.fingerprintBytes` | Most the file fingerprint cache holds, in bytes (default 100,000,000). The oldest go first. |
+| `limits.meaningCacheBytes` | Total bytes of document vectors cached for meaning search (402,653,184, minimum 0). |
+| `limits.meaningCacheDocumentBytes` | Vector bytes cached per document (8,388,608, minimum 0). |
+| `limits.meaningIngestBatch` | Meaning search windows per acknowledgment (32, minimum 1). |
+| `limits.convertedWorkbooksKept` | Workbook conversions kept per reader (2, minimum 1). |
+| `limits.searchMemoMax` | Deal search memos allowed before trimming (50, minimum 1). |
+| `limits.searchMemoKept` | Deal search memos kept after trimming (25, minimum 1, at most `limits.searchMemoMax`). |
+| `limits.briefCacheMax` | Deal briefs allowed before trimming (100, minimum 1). |
+| `limits.briefCacheKept` | Deal briefs kept after trimming (50, minimum 1, at most `limits.briefCacheMax`). |
+| `limits.trackedChangesKept` | Document change listings kept for repeat reads (50, minimum 0). |
+| `limits.workstreamReplyTokens` | Estimated reply tokens per workstream item for sizing requests (16, minimum 1). |
+| `limits.journalSlack` | Extra journal entries allowed before pruning eligible entries (50, minimum 0). |
+| `limits.folderWatchFailedPolls` | Consecutive poll failures before giving up a folder look (30, minimum 1). |
+| `timings.busyFileWaits` | Successive waits before busy-file retries (default `[25, 50, 100, 200, 300, 400]` ms). |
+| `timings.busyFileRest` | Time a still-busy file is tried only once per access (10,000 ms, minimum 0). |
+| `timings.heldSaveSettle` | Local observation before releasing a judged old incomplete save (900,000 ms, minimum 0). |
+| `timings.draftGiveUp` | Local observation before giving up another PC's draft (900,000 ms, minimum 1). |
+| `timings.folderWatchStuck` | Time a folder look follows a scan without progress (600,000 ms, minimum 1). |
+| `timings.attachmentGrace` | Time a send can wait for attachments to sync (600,000 ms, minimum 0). |
+| `timings.attachmentRetry` | Wait before retrying an attachment carry (30,000 ms, minimum 1). |
+| `timings.bootRetry` | Wait before an offline probe or failed startup read retry (10,000 ms, minimum 1). |
+| `timings.recoveredDealRetry` | Wait before retrying a recovered deal copy (30,000 ms, minimum 1). |
+
+Busy-file waits are whole milliseconds from 1 through 2,147,483,647 per delay, used in the order given.
+Synchronous file access blocks during these waits, while asynchronous hashing yields. An empty list makes
+one attempt, with no retries and no rest. Draft, attachment, boot, and recovered-deal retry timers also
+have a maximum of 2,147,483,647 ms. Elapsed-only timings have a maximum of 8,640,000,000,000,000 ms.
+
+Vector rows outside the cache budgets are streamed rather than skipped. Workbook conversions, change listings,
+search memos, and deal briefs are rebuilt from their sources when needed. Memo and brief caches trim oldest
+insertions only after exceeding their triggers. Giving up a folder look does not cancel indexing.
 
 `timings.hostStart` must exceed twice `timings.modelWait` so both start-up model requests can time out
 without the launcher ending the host.

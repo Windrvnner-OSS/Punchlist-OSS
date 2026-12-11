@@ -1,3 +1,4 @@
+import { processDeadlines } from '../setup/processDeadlines';
 // @vitest-environment node
 import { expect, it, vi } from 'vitest';
 import { EditDeal } from '../../src/app/commands/deals';
@@ -6,6 +7,9 @@ import * as memory from '../../src/domain/dealMemory';
 import { fail, ok } from '../../src/domain/result';
 import { memRepo } from '../adapters/memRepo';
 import { emptyDeal, make } from './dealKit';
+import { waitForStep } from '../deadlines';
+
+vi.setConfig(processDeadlines('testTimeout'));
 
 const sources = [{ doc: 'Agreement.pdf', docId: 'doc_agreement', loc: 'p. 12', quoteConfirmed: true as const }];
 const parties = [
@@ -55,7 +59,8 @@ it('keeps edits and adds only sourced new parties and details in one Undo', asyn
   });
   test.onTestFinished(() => f.session.dispose());
   const lookup = f.lookup();
-  await Promise.race([reading.promise, lookup.then(() => { throw new Error('Lookup never started its read'); })]);
+  const endedEarly = lookup.then(() => { throw new Error('Lookup never started its read'); });
+  await waitForStep(Promise.race([reading.promise, endedEarly]), 'the key information read to start');
   const original = [
     { topic: 'parties', text: 'Notes  \r\n- sponsor: Aster — typed by hand' },
     { topic: 'details', text: 'Original notes  ' },
@@ -133,7 +138,8 @@ it('replans the reply over a peer edit that reached the shared folder during the
   });
   test.onTestFinished(() => f.session.dispose());
   const lookup = f.lookup();
-  await Promise.race([reading.promise, lookup.then(() => { throw new Error('Lookup never started its read'); })]);
+  const endedEarly = lookup.then(() => { throw new Error('Lookup never started its read'); });
+  await waitForStep(Promise.race([reading.promise, endedEarly]), 'the key information read to start');
   const peer = make({ repo: memRepo(undefined, { shared: f.repo.shared, label: 'Other PC' }) });
   await peer.store.boot();
   const memory = [{ topic: 'details', text: 'Peer notes' }];
@@ -166,7 +172,7 @@ it('lets two PCs read before either applies, but only one writes the reply', asy
   const first = f.lookup();
   const second = session.dispatch({ name: 'LookUpKeyInformation', input: { dealId: f.dealId } });
   try {
-    await Promise.race([bothReading.promise, first, second]);
+    await waitForStep(Promise.race([bothReading.promise, first, second]), 'both key information reads or a result');
     expect(read).toHaveBeenCalledTimes(2);
   } finally {
     finish.resolve(ok(reply));
@@ -197,7 +203,7 @@ it('does not compare a deal revision when the completed read opened no documents
   });
   test.onTestFinished(() => f.session.dispose());
   const lookup = f.lookup();
-  await reading.promise;
+  await waitForStep(reading.promise, 'the key information read to start');
   const repo = f.store.services.repo;
   const transact = repo.transaction.bind(repo);
   repo.transaction = async (tx) => {

@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { expectOk } from '../expectOk';
 import { afterEach, expect, it, vi } from 'vitest';
 import { treeKit } from '../../src/backend/agentTreeKit';
 import { Combined, type Line } from '../../src/backend/changeLog';
@@ -214,7 +215,7 @@ it('does not scan unrelated record states when peeking family links', async () =
     { kind: 'familyLink' as const, id: 'link', data: link().link, expectedRev: null },
   ];
   const add = writes.map(({ kind, id }) => ({ kind, id }));
-  expect((await repo.transaction({ writes, index: { dealId, add } })).ok).toBe(true);
+  expectOk(await repo.transaction({ writes, index: { dealId, add } }));
   const resolve = vi.spyOn(Combined.prototype, 'state');
   expect(repo.peekAll('familyLink', dealId)?.map(({ id }) => id)).toEqual(['link']);
   expect(resolve.mock.calls.some(([kind]) => kind === 'question')).toBe(false);

@@ -1,12 +1,14 @@
-import { nameCanon, namesMatch } from '../../src/domain/names';
-import { workstreamLabel } from '../../src/domain/order';
-import { pageOf } from '../../src/domain/cite';
+import { namesMatch } from '../../src/domain/names';
+import { plainCited } from '../../src/domain/citedValue';
+import { citedParagraphsFromModel, pageOf, renderPieces } from '../../src/domain/cite';
 import { candidates, ruleFrom, rewrite, topsOf, under, key as pathKey, type Rule, deeper } from '../../src/domain/relink';
 import { ulid } from 'ulid';
 import type {
   AiService, DocumentService, Session, SessionValue, Repository, ChecklistRow, ResearchStep, CheckState, IssuePoint,
 } from '../../src/ports';
-import { CHECK_REASON, type Deal, type Finding, type Folder, type RecordKind } from '../../src/domain/model';
+import {
+  CHECK_REASON, type Deal, type Finding, type Folder, type RecordKind, type Source,
+} from '../../src/domain/model';
 import { ok, fail, resultValue, settled, signedOut, unavailable, type Result } from '../../src/domain/result';
 import { distinctWordOverlap, fold, indexWords, searchTerms } from '../../src/domain/words';
 import { ATTACHED_ROOM } from '../../src/backend/roomPath';
@@ -15,9 +17,14 @@ import { mockProgress } from './mockProgress';
 import { mockSheetPage } from './mockSheetPage';
 import { mockFindingSeeds } from './mockFindingSeeds';
 import { mockTableReading, mockTextReads } from './mockListRead';
+import { bestDraftFinding, mockBlacklineAnswer, mockRisks } from './mockCitedFindings';
 import { noted } from '../../src/ports/errorNotes';
 
+const noSearchHit = { status: 'none' as const, text: '', sources: [] };
+
 /** A test repository with a peer-change notification hook. */
+import { standInOffer } from './mockAgentOffer';
+
 export type Announcing = Repository & { announce(kind: RecordKind, id: string): void };
 
 export interface MockOptions { latency?: [number, number]; failures?: Set<string>; unreachable?: () => boolean; /** the backend's pipeline hook: called once when a deal's folders finish indexing */ onIndexed?: (dealId: string) => void;
@@ -277,27 +284,6 @@ async function storedFolders(repo: Repository | undefined, dealId: string): Prom
 
 /** the stand-in chat agent's answers being worked on, by run id */
 const researching = new Map<string, { steps: ResearchStep[]; t0: number; stopped?: boolean }>();
-/**
- * Stand-in for the model offering an action under its answer (#1054), for tests of the
- * button: a few fixed requests, each offering what a model would. The real model decides from the words itself.
- */
-function standInOffer(message: string): { text?: string; sources?: []; offer?: unknown } {
-  const said = message.trim().toLowerCase();
-  const offering = (text: string, offer: unknown) => ({ text, sources: [] as [], offer });
-  if (said === 'take me to the q&a') {
-    return offering('Here is this deal’s Q&A log.', { action: 'open page', page: 'qa' });
-  }
-  if (said === 'put every gap in the q&a log') {
-    const text = 'Each gap and open finding without a question can go to the Q&A log.';
-    return offering(text, { action: 'add unresolved' });
-  }
-  if (said === 'ask them for the permit list') {
-    const question = 'Please provide the list of permits held for the project.';
-    return offering(`Here is a question for the counterparty: “${question}”`, { action: 'log question', question });
-  }
-  return {};
-}
-
 export const mockAi = (opts: MockOptions = {}, repo?: Repository): AiService => ({
   usageLog: async () => [],
   async rankDocuments(dealId, query) {
@@ -327,22 +313,7 @@ export const mockAi = (opts: MockOptions = {}, repo?: Repository): AiService => 
       if (namesMatch(name, 'Technical') || namesMatch(name, 'Commercial')) return 'High' as const;
       return namesMatch(name, 'Legal') ? 'Medium' as const : 'Low' as const;
     };
-    // Group findings once by workstream and keep their order within each group.
-    const label = (finding: { workstream: string }) => workstreamLabel(finding.workstream);
-    const canon = nameCanon(fs.map(label));
-    const groups = new Map<string, typeof fs>();
-    for (const finding of fs) {
-      const workstream = canon(label(finding));
-      const group = groups.get(workstream);
-      if (group) group.push(finding);
-      else groups.set(workstream, [finding]);
-    }
-    const risks = [...groups.values()].map((these) => {
-      const sources: any[] = [];
-      const body: string[] = [];
-      for (const f of these) { const at = sources.length; sources.push(...(f.sources ?? [])); body.push(String((f.body ?? []).find((p: string) => p.trim()) ?? f.title).replace(/\[(\d+)\]/g, (_m, n) => `[${+n + at}]`)); }
-      return { title: these[0].title, findings: these.map((f) => f.id), body, sources };
-    });
+    const risks = mockRisks(fs);
     return { summary: fs.length ? [`${fs.length} open finding${fs.length === 1 ? '' : 's'} on the deal.`] : [], ratings: Object.fromEntries(fs.map((f) => [f.id, rating(f.workstream)])), risks };
   }),
   gaps: (dealId) => gate(opts, 'gaps', async () => (await mockChecklist(repo, dealId)).filter((r) => r.result === 'gap').map((r) => ({ title: r.text }))),
@@ -383,18 +354,23 @@ export const mockAi = (opts: MockOptions = {}, repo?: Repository): AiService => 
     }
     const findings = await storedFindings(repo, i.dealId);
     const fs = findings.filter((f) => f.status === 'open');
-    // cited as a finding is: [n] after a sentence is the nth source
+    // The selected finding uses the same source order on the model wire.
     if (i.findingId) {
       const f = findings.find((x) => x.id === i.findingId);
       const asked = `Please confirm the position on: ${f?.title}.`;
-      const said = `${f?.title}. ${String(f?.body[0] || '')}`;
+      const said = `${f?.title}. ${renderPieces(f?.body[0] ?? '')}`;
       if (f) return { text: /question|draft/i.test(i.message) ? asked : said, sources: f.sources || [] };
     }
     if (!fs.length) return { text: `Nothing in the documents indexed for this deal answers “${i.message}” yet.`, sources: [] };
-    // a question about what changed reads the credit agreement's blackline with its clean draft: the blackline's page is the model's reading
-    if (/blackline|redline|what changed/i.test(i.message)) { const fa = 'Credit agreement (draft 1).pdf', bl = 'Credit agreement (blackline).pdf'; return { text: 'The blackline shows the lock-up moved from 1.20x to 1.25x. [1] The clean draft sets it at 1.25x. [2]', sources: [{ doc: bl, loc: 'p. 12', docId: mockDocId(i.dealId, bl), reading: true as const }, { doc: fa, loc: 'p. 142', docId: mockDocId(i.dealId, fa) }] }; }
+    if (/blackline|redline|what changed/i.test(i.message)) {
+      return mockBlacklineAnswer(i.dealId, mockDocId);
+    }
     if (/biggest|issues|outstanding|contradict/i.test(i.message)) return { text: `The findings that matter most: ${fs.slice(0, 3).map((f) => findingLink(f)).join('; ')}.`, sources: [] };
-    const f = fs[0]; return { text: `The closest support in the data room: ${String(f.body[0] || f.title).replace(/\s*\[\d+\]/g, '')}`, sources: (f.sources || []).slice(0, 2) };
+    const finding = fs[0];
+    return {
+      text: `The closest support in the data room: ${plainCited(finding.body[0] ?? finding.title)}`,
+      sources: (finding.sources || []).slice(0, 2),
+    };
   });
     if (!r.ok) { if (i.runId) researching.delete(i.runId); return r; }
     loadIntoStore(opts, [...r.value.sources, ...(i.attachments ?? [])].map((x: any) => x.docId).filter(Boolean));
@@ -420,17 +396,13 @@ export const mockAi = (opts: MockOptions = {}, repo?: Repository): AiService => 
   stop: async (runId) => { const r = researching.get(runId); if (r) r.stopped = true; return ok(!!r); },
   // A draft is found when the question matches something the deal's findings rest on; "none" stays a real outcome.
   draft: async (i) => { await wait(opts.latency ? 0 : 500 + Math.random() * 900); return gate(opts, 'draft', async () => {
-    // The best match, not the first: a finding must share a telling word with the question (words any diligence
-    // question uses do not count) and must beat every other finding. Otherwise nothing is found, and nothing is
-    // made up: the mock never claims a source it was not given.
-    const GENERIC = new Set(['signed', 'agreement', 'agreements', 'report', 'reports', 'adviser', 'advisor', 'ratio', 'executed', 'please', 'confirm', 'provide', 'sponsor', 'project', 'document', 'documents', 'information', 'memorandum', 'draft', 'final', 'between', 'under', 'which', 'there', 'their', 'about', 'should', 'would', 'could', 'where', 'figure', 'level', 'terms', 'sheet', 'facility', 'technical', 'question', 'response', 'details', 'provided', 'whether'].map(fold));   // folded, as indexWords gives its words (#1220)
-    const words = (t: string) => new Set(indexWords(t).filter((w) => !GENERIC.has(w)));   // the index's words (#1220)
-    const asked = words(i.questionText);
-    const scored = (await storedFindings(repo, i.dealId)).filter((f) => f.status === 'open' && (f.sources || []).length)
-      .map((f) => ({ f, n: [...words(`${f.title} ${(f.body || []).join(' ')}`)].filter((w) => asked.has(w)).length })).sort((a, b) => b.n - a.n);
-    const hit = scored[0] && scored[0].n >= 1 && scored[0].n > (scored[1]?.n ?? 0) ? scored[0].f : null;
-    if (hit) { loadIntoStore(opts, hit.sources.map((x: any) => x.docId).filter(Boolean)); return { status: 'found' as const, text: `The documents bear on this: ${String(hit.body[0] || hit.title).replace(/\s*\[\d+\]/g, '')}`, sources: hit.sources.slice(0, 2) }; }
-    return { status: 'none' as const, text: '', sources: [] };
+    const hit = bestDraftFinding(await storedFindings(repo, i.dealId), i.questionText);
+    if (!hit) return noSearchHit;
+    loadIntoStore(opts, hit.sources.map((source: Source) => source.docId).filter(Boolean));
+    const text = plainCited(hit.body[0] ?? hit.title).replace(/\s*\[\d+\]/g, '');
+    return {
+      status: 'found' as const, text: `The documents bear on this: ${text}`, sources: hit.sources.slice(0, 2),
+    };
   }); },
   // Stand-in for the model: reads headings the app's own rules do not know ("Lender query", "Sponsor reply", "Ref").
   layout: async (i) => { const g = await gate(opts, 'layout', () => {
@@ -551,6 +523,7 @@ export const mockAi = (opts: MockOptions = {}, repo?: Repository): AiService => 
     const offerDeep = !!sample && sample.size > 0 && sample.overturned / sample.size > 0.2;
     // a check that could not check everything does not count as one: the date stays where it was
     // what it left out is remembered, so the page can offer to check only that; the mock's documents never change
+    const unread = want.unread?.map((path, index) => ({ id: `folder-${index + 1}`, path, noticePath: path }));
     const counts = {
       checklistItems: 0,
       itemsInRound: 0,
@@ -563,12 +536,11 @@ export const mockAi = (opts: MockOptions = {}, repo?: Repository): AiService => 
     if (want.unchecked && (want.unchecked.items || want.unchecked.findings)) {
       const left = { ...want.unchecked, at, changed: false };
       mockChecked.set(i.dealId, { ...(mockChecked.get(i.dealId) ?? { at: null, offerDeep: null }), left });
-      const unread = want.unread?.length ? { unread: want.unread } : {};
-      return { at: null, ...counts, unchecked: want.unchecked, ...unread };
+      return { at: null, ...counts, unchecked: want.unchecked, ...(unread?.length ? { unread } : {}) };
     }
     // a folder in the data room this PC could not open and no PC has read: not complete, so the date stays
-    if (want.unread?.length) {
-      return { at: null, ...counts, unchecked: { items: 0, findings: 0 }, unread: want.unread };
+    if (unread?.length) {
+      return { at: null, ...counts, unchecked: { items: 0, findings: 0 }, unread };
     }
     mockChecked.set(i.dealId, { at, offerDeep: offerDeep ? sample : null, left: null });
     return { at, ...counts, unchecked: { items: 0, findings: 0 } };
@@ -659,7 +631,9 @@ export async function mockFirstPass(repo: Announcing, dealId: string, opts?: Moc
     const id = `f_${ulid()}`; const sample = MOCK_ITEMS.find((m) => m.finding === f.title); const item = sample && itemOf.get(key(sample.text));
     const data = {
       id, dealId, rev: 0, createdAt: now, updatedAt: now, title: f.title, workstream: f.workstream, status: 'open',
-      raisedAt: now, body: f.body, sources: withIds(opts, dealId, f.sources), origin: 'ai', note: '', reviewed: null,
+      raisedAt: now, body: citedParagraphsFromModel(f.body, f.sources.length),
+      sources: withIds(opts, dealId, f.sources),
+      origin: 'ai', note: '', reviewed: null,
       updated: false, ...(item ? { itemId: item } : {}),
     };
     const r = await settled(() => repo.transaction({

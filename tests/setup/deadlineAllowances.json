@@ -1,0 +1,1141 @@
+{
+  "tests/app/actionConfirmation.test.ts": [
+    {
+      "kind": "afterAll",
+      "timeout": 60000,
+      "count": 1
+    }
+  ],
+  "tests/app/chatScale.test.ts": [
+    {
+      "kind": "test",
+      "timeout": 10000,
+      "count": 1,
+      "processReason": "Took 1.86 s alone and 2.13 s under suite load."
+    }
+  ],
+  "tests/app/checklistItems.test.ts": [
+    {
+      "kind": "test",
+      "timeout": 30000,
+      "count": 1
+    },
+    {
+      "kind": "test",
+      "timeout": 120000,
+      "count": 1
+    },
+    {
+      "kind": "test",
+      "timeout": 60000,
+      "count": 1
+    }
+  ],
+  "tests/app/connectionLiveness.test.ts": [
+    {
+      "kind": "afterAll",
+      "timeout": 60000,
+      "count": 1
+    }
+  ],
+  "tests/app/conversationAnswerVersion.test.ts": [
+    {
+      "kind": "afterEach",
+      "timeout": 120000,
+      "count": 1
+    }
+  ],
+  "tests/app/conversationSending.test.ts": [
+    {
+      "kind": "afterAll",
+      "timeout": 60000,
+      "count": 1
+    }
+  ],
+  "tests/app/dealFolders.test.ts": [
+    {
+      "kind": "afterAll",
+      "timeout": 60000,
+      "count": 1
+    }
+  ],
+  "tests/app/dealSwapScale.test.ts": [
+    {
+      "kind": "test",
+      "timeout": 30000,
+      "count": 2
+    }
+  ],
+  "tests/app/decisions.test.ts": [
+    {
+      "kind": "test",
+      "timeout": 60000,
+      "count": 1,
+      "issues": [
+        "#2084",
+        "#2086"
+      ]
+    }
+  ],
+  "tests/app/deletedElsewhereSuggestions.test.ts": [
+    {
+      "kind": "test",
+      "timeout": 10000,
+      "count": 2,
+      "processReason": "Took 1.72 / 1.80 s alone and 2.24 / 2.42 s under suite load."
+    }
+  ],
+  "tests/app/deletedTwiceScale.test.ts": [
+    {
+      "kind": "test",
+      "timeout": 120000,
+      "count": 1,
+      "processReason": "The file took 47 s when run alone. It runs serially and shares CI load."
+    }
+  ],
+  "tests/app/dispatchCatalog.test.ts": [
+    {
+      "kind": "afterAll",
+      "timeout": 60000,
+      "count": 1
+    }
+  ],
+  "tests/app/dispatchCatalogPortfolio.test.ts": [
+    {
+      "kind": "afterAll",
+      "timeout": 60000,
+      "count": 1
+    }
+  ],
+  "tests/app/dispatchCatalogRetry.test.ts": [
+    {
+      "kind": "afterAll",
+      "timeout": 60000,
+      "count": 1
+    }
+  ],
+  "tests/app/draftReplyFailureLog.test.ts": [
+    {
+      "kind": "test",
+      "timeout": 30000,
+      "count": 1
+    }
+  ],
+  "tests/app/draftReplyKept.test.ts": [
+    {
+      "kind": "test",
+      "timeout": 120000,
+      "count": 1
+    },
+    {
+      "kind": "test",
+      "timeout": 30000,
+      "count": 5
+    },
+    {
+      "kind": "test",
+      "timeout": 60000,
+      "count": 2
+    }
+  ],
+  "tests/app/draftReplyKeptNotices.test.ts": [
+    {
+      "kind": "test",
+      "timeout": 10000,
+      "count": 1,
+      "processReason": "Took 2.27 s alone and 2.29 s under suite load."
+    }
+  ],
+  "tests/app/draftReplyKeptScale.test.ts": [
+    {
+      "kind": "test",
+      "timeout": 10000,
+      "count": 1,
+      "processReason": "Took 1.56 s alone and 2.07 s under suite load."
+    }
+  ],
+  "tests/app/draftResponseConfirmation.test.ts": [
+    {
+      "kind": "afterAll",
+      "timeout": 60000,
+      "count": 1
+    }
+  ],
+  "tests/app/hostedChecklistScale.test.ts": [
+    {
+      "kind": "test",
+      "timeout": 15000,
+      "count": 1,
+      "processReason": "Took 3.63 s alone and 4.68 s under suite load."
+    }
+  ],
+  "tests/app/hostedCloseSettled.test.ts": [
+    {
+      "kind": "afterAll",
+      "timeout": 60000,
+      "count": 1
+    }
+  ],
+  "tests/app/hostedDealDeleteRetry.test.ts": [
+    {
+      "kind": "afterAll",
+      "timeout": 60000,
+      "count": 1
+    }
+  ],
+  "tests/app/hostedDiligencePortfolio.test.ts": [
+    {
+      "kind": "afterAll",
+      "timeout": 60000,
+      "count": 1
+    }
+  ],
+  "tests/app/hostedDraftSnapshot.test.ts": [
+    {
+      "kind": "afterAll",
+      "timeout": 60000,
+      "count": 1
+    }
+  ],
+  "tests/app/hostedFolderScan.test.ts": [
+    {
+      "kind": "afterAll",
+      "timeout": 60000,
+      "count": 1
+    }
+  ],
+  "tests/app/hostedQaImportEdges.test.ts": [
+    {
+      "kind": "afterAll",
+      "timeout": 60000,
+      "count": 1
+    }
+  ],
+  "tests/app/hostedRecordCatalog.test.ts": [
+    {
+      "kind": "afterAll",
+      "timeout": 60000,
+      "count": 1
+    }
+  ],
+  "tests/app/hostedRecordPortfolio.test.ts": [
+    {
+      "kind": "afterAll",
+      "timeout": 60000,
+      "count": 1
+    }
+  ],
+  "tests/app/importLinkedFindingWaits.test.ts": [
+    {
+      "kind": "test",
+      "timeout": 15000,
+      "count": 2,
+      "processReason": "Took 3.26 / 3.17 s alone and 4.60 / 4.42 s under suite load."
+    }
+  ],
+  "tests/app/indexDealAction.test.ts": [
+    {
+      "kind": "test",
+      "timeout": 10000,
+      "count": 1
+    }
+  ],
+  "tests/app/installCatalog.test.ts": [
+    {
+      "kind": "afterAll",
+      "timeout": 60000,
+      "count": 1
+    }
+  ],
+  "tests/app/journalImportScale.test.ts": [
+    {
+      "kind": "test",
+      "timeout": 120000,
+      "count": 1
+    }
+  ],
+  "tests/app/keptText.test.ts": [
+    {
+      "kind": "test",
+      "timeout": 30000,
+      "count": 1
+    }
+  ],
+  "tests/app/lookForNewDocumentsAction.test.ts": [
+    {
+      "kind": "test",
+      "timeout": 20000,
+      "count": 1
+    }
+  ],
+  "tests/app/modelAction.test.ts": [
+    {
+      "kind": "afterAll",
+      "timeout": 60000,
+      "count": 1
+    }
+  ],
+  "tests/app/peerReloads.test.ts": [
+    {
+      "kind": "test",
+      "timeout": 20000,
+      "count": 1
+    }
+  ],
+  "tests/app/qaLogUpdate.test.ts": [
+    {
+      "kind": "test",
+      "timeout": 30000,
+      "count": 1
+    }
+  ],
+  "tests/app/qaSeenMark.test.ts": [
+    {
+      "kind": "test",
+      "timeout": 10000,
+      "count": 3,
+      "processReason": "Main CI ran all four cases in 3.4 s. A loaded shard exhausted 5 s on one 2,000-question case."
+    }
+  ],
+  "tests/app/recordCatalogActions.test.ts": [
+    {
+      "kind": "afterAll",
+      "timeout": 60000,
+      "count": 1
+    }
+  ],
+  "tests/app/shared.test.ts": [
+    {
+      "kind": "test",
+      "timeout": 10000,
+      "count": 1,
+      "processReason": "Took 2.05 s alone and 2.07 s under suite load."
+    }
+  ],
+  "tests/app/signInAction.test.ts": [
+    {
+      "kind": "afterAll",
+      "timeout": 60000,
+      "count": 1
+    }
+  ],
+  "tests/app/staleBase.test.ts": [
+    {
+      "kind": "afterAll",
+      "timeout": 60000,
+      "count": 1
+    }
+  ],
+  "tests/app/teamFolderAction.test.ts": [
+    {
+      "kind": "afterAll",
+      "timeout": 60000,
+      "count": 1
+    }
+  ],
+  "tests/app/undoRefusalNames.test.ts": [
+    {
+      "kind": "test",
+      "timeout": 30000,
+      "count": 1
+    }
+  ],
+  "tests/backend/agentCheckFolderScale.test.ts": [
+    {
+      "kind": "test",
+      "timeout": 30000,
+      "count": 1
+    }
+  ],
+  "tests/backend/agentSearch.test.ts": [
+    {
+      "kind": "test",
+      "timeout": 60000,
+      "count": 31,
+      "issues": [
+        "#2084"
+      ]
+    }
+  ],
+  "tests/backend/ai.test.ts": [
+    {
+      "kind": "test",
+      "timeout": 20000,
+      "count": 2,
+      "issues": [
+        "#2084",
+        "#2086",
+        "#2098"
+      ]
+    },
+    {
+      "kind": "test",
+      "timeout": "processTimeout",
+      "count": 1,
+      "issues": [
+        "#2084",
+        "#2086",
+        "#2098"
+      ]
+    },
+    {
+      "kind": "test",
+      "timeout": 120000,
+      "count": 1,
+      "issues": [
+        "#2084",
+        "#2086",
+        "#2098"
+      ]
+    }
+  ],
+  "tests/backend/changeLog.test.ts": [
+    {
+      "kind": "test",
+      "timeout": 30000,
+      "count": 3
+    }
+  ],
+  "tests/backend/changeLogWalksScale.test.ts": [
+    {
+      "kind": "test",
+      "timeout": 30000,
+      "count": 4
+    }
+  ],
+  "tests/backend/check-items.test.ts": [
+    {
+      "kind": "test",
+      "timeout": 10000,
+      "count": 1,
+      "processReason": "Took 1.89 s alone and 2.05 s under suite load."
+    }
+  ],
+  "tests/backend/check-open-gaps.test.ts": [
+    {
+      "kind": "test",
+      "timeout": 20000,
+      "count": 3,
+      "processReason": "Loaded: first pass 6.119 s, deep 6.077 s, spot 3.5 s in a full run and 5.9 s on the CI shard."
+    }
+  ],
+  "tests/backend/check-scale.test.ts": [
+    {
+      "kind": "test",
+      "timeout": 10000,
+      "count": 1,
+      "processReason": "Took 1.97 s alone and 2.18 s under suite load."
+    }
+  ],
+  "tests/backend/checkParallel.test.ts": [
+    {
+      "kind": "test",
+      "timeout": 10000,
+      "count": 2,
+      "processReason": "Took 1.61 / 1.58 s alone and 2.19 / 2.09 s under suite load."
+    }
+  ],
+  "tests/backend/checkStorage.test.ts": [
+    {
+      "kind": "afterAll",
+      "timeout": 60000,
+      "count": 1
+    }
+  ],
+  "tests/backend/citedPageFiles.test.ts": [
+    {
+      "kind": "afterAll",
+      "timeout": 60000,
+      "count": 1
+    }
+  ],
+  "tests/backend/cloudRetriesSetting.test.ts": [
+    {
+      "kind": "test",
+      "timeout": 10000,
+      "count": 2,
+      "issues": [
+        "#2092"
+      ]
+    }
+  ],
+  "tests/backend/connectorRetryNotes.test.ts": [
+    {
+      "kind": "test",
+      "timeout": 20000,
+      "count": 9
+    },
+    {
+      "kind": "test",
+      "timeout": 30000,
+      "count": 7
+    }
+  ],
+  "tests/backend/controlTuning.test.ts": [
+    {
+      "kind": "afterAll",
+      "timeout": "processTimeout",
+      "count": 1
+    }
+  ],
+  "tests/backend/conversationDelivery.test.ts": [
+    {
+      "kind": "afterEach",
+      "timeout": 120000,
+      "count": 1
+    }
+  ],
+  "tests/backend/conversationFollowUps.test.ts": [
+    {
+      "kind": "afterEach",
+      "timeout": 120000,
+      "count": 1
+    }
+  ],
+  "tests/backend/dataRoomPaths.test.ts": [
+    {
+      "kind": "afterAll",
+      "timeout": 60000,
+      "count": 1
+    }
+  ],
+  "tests/backend/dealMemoryPrompts.test.ts": [
+    {
+      "kind": "test",
+      "timeout": 10000,
+      "count": 1,
+      "processReason": "Took 3.17 s alone and 3.34 s under suite load."
+    }
+  ],
+  "tests/backend/deckCommentsScale.test.ts": [
+    {
+      "kind": "test",
+      "timeout": 30000,
+      "count": 2
+    }
+  ],
+  "tests/backend/describeStated.test.ts": [
+    {
+      "kind": "afterAll",
+      "timeout": 60000,
+      "count": 1
+    }
+  ],
+  "tests/backend/directReadCounts.test.ts": [
+    {
+      "kind": "afterAll",
+      "timeout": 60000,
+      "count": 1
+    }
+  ],
+  "tests/backend/documentFileRead.test.ts": [
+    {
+      "kind": "afterAll",
+      "timeout": 60000,
+      "count": 1
+    }
+  ],
+  "tests/backend/documentJournalPresence.test.ts": [
+    {
+      "kind": "afterAll",
+      "timeout": 60000,
+      "count": 1
+    }
+  ],
+  "tests/backend/documents.test.ts": [
+    {
+      "kind": "test",
+      "timeout": 20000,
+      "count": 3,
+      "issues": [
+        "#2095",
+        "#2098"
+      ]
+    },
+    {
+      "kind": "test",
+      "timeout": 120000,
+      "count": 13,
+      "issues": [
+        "#2095",
+        "#2098"
+      ]
+    },
+    {
+      "kind": "test",
+      "timeout": 240000,
+      "count": 4,
+      "issues": [
+        "#2095",
+        "#2098"
+      ]
+    },
+    {
+      "kind": "test",
+      "timeout": 300000,
+      "count": 1,
+      "issues": [
+        "#2095",
+        "#2098"
+      ]
+    }
+  ],
+  "tests/backend/documentsList.test.ts": [
+    {
+      "kind": "afterAll",
+      "timeout": 60000,
+      "count": 1
+    }
+  ],
+  "tests/backend/documentsUnzipGuard.test.ts": [
+    {
+      "kind": "afterAll",
+      "timeout": 60000,
+      "count": 1
+    }
+  ],
+  "tests/backend/familyLinksConsumers.test.ts": [
+    {
+      "kind": "afterAll",
+      "timeout": 60000,
+      "count": 1
+    }
+  ],
+  "tests/backend/familyRecordsMemo.test.ts": [
+    {
+      "kind": "afterAll",
+      "timeout": 60000,
+      "count": 1
+    }
+  ],
+  "tests/backend/fileProperties.test.ts": [
+    {
+      "kind": "afterAll",
+      "timeout": 60000,
+      "count": 1
+    }
+  ],
+  "tests/backend/documentPropertiesRetry.test.ts": [
+    {
+      "kind": "test",
+      "timeout": 120000,
+      "count": 1
+    }
+  ],
+  "tests/backend/folderLook.test.ts": [
+    {
+      "kind": "test",
+      "timeout": 120000,
+      "count": 5
+    }
+  ],
+  "tests/backend/folderLookScale.test.ts": [
+    {
+      "kind": "test",
+      "timeout": 120000,
+      "count": 1
+    }
+  ],
+  "tests/backend/folderRead.test.ts": [
+    {
+      "kind": "test",
+      "timeout": 30000,
+      "count": 1
+    },
+    {
+      "kind": "test",
+      "timeout": 12000,
+      "count": 2,
+      "processReason": "Main CI: 54 cases in 21.6 s. Loaded shard: 4,800 docs in 3.8 s, 5,600 docs hit 5 s."
+    }
+  ],
+  "tests/backend/indexingRedesign.test.ts": [
+    {
+      "kind": "afterAll",
+      "timeout": 60000,
+      "count": 1
+    },
+    {
+      "kind": "test",
+      "timeout": 120000,
+      "count": 1,
+      "processReason": "34 s alone; over 60 s in a loaded CI shard (unit 9); main kept 120 s"
+    }
+  ],
+  "tests/backend/issuesListPreviewFile.test.ts": [
+    {
+      "kind": "afterAll",
+      "timeout": 60000,
+      "count": 1
+    }
+  ],
+  "tests/backend/journalScale.test.ts": [
+    {
+      "kind": "test",
+      "timeout": 240000,
+      "count": 1
+    }
+  ],
+  "tests/backend/localChanges.test.ts": [
+    {
+      "kind": "test",
+      "timeout": 30000,
+      "count": 1
+    }
+  ],
+  "tests/backend/meaningEncoder.test.ts": [
+    {
+      "kind": "test",
+      "timeout": 30000,
+      "count": 1
+    }
+  ],
+  "tests/backend/meaningIngestRecovery.test.ts": [
+    {
+      "kind": "afterAll",
+      "timeout": 60000,
+      "count": 1
+    }
+  ],
+  "tests/backend/officeMarginalia.test.ts": [
+    {
+      "kind": "afterAll",
+      "timeout": 60000,
+      "count": 1
+    }
+  ],
+  "tests/backend/officeReadFallback.test.ts": [
+    {
+      "kind": "afterAll",
+      "timeout": 60000,
+      "count": 1
+    }
+  ],
+  "tests/backend/pageText.test.ts": [
+    {
+      "kind": "afterAll",
+      "timeout": 60000,
+      "count": 1
+    }
+  ],
+  "tests/backend/pdfPageTexts.test.ts": [
+    {
+      "kind": "afterAll",
+      "timeout": 60000,
+      "count": 1
+    }
+  ],
+  "tests/backend/presentSources.test.ts": [
+    {
+      "kind": "afterAll",
+      "timeout": 60000,
+      "count": 1
+    }
+  ],
+  "tests/backend/searchMemoTree.test.ts": [
+    {
+      "kind": "afterAll",
+      "timeout": 60000,
+      "count": 1
+    }
+  ],
+  "tests/backend/relationReadScale.test.ts": [
+    {
+      "kind": "test",
+      "timeout": 60000,
+      "count": 1
+    }
+  ],
+  "tests/backend/searchRelevance.test.ts": [
+    {
+      "kind": "test",
+      "timeout": 240000,
+      "count": 6,
+      "issues": [
+        "#2098"
+      ]
+    },
+    {
+      "kind": "test",
+      "timeout": 1680000,
+      "count": 3,
+      "issues": [
+        "#2098"
+      ]
+    }
+  ],
+  "tests/backend/searchRelevance/meaningReal.test.ts": [
+    {
+      "kind": "test",
+      "timeout": 2700000,
+      "count": 1
+    }
+  ],
+  "tests/backend/sharedFolderAdapter.test.ts": [
+    {
+      "kind": "afterEach",
+      "timeout": 120000,
+      "count": 1
+    }
+  ],
+  "tests/backend/sharedFolderAdapterPlacementFailure.test.ts": [
+    {
+      "kind": "afterEach",
+      "timeout": 120000,
+      "count": 1
+    }
+  ],
+  "tests/backend/sharedFolderAdapterScale.test.ts": [
+    {
+      "kind": "afterEach",
+      "timeout": 120000,
+      "count": 1
+    },
+    {
+      "kind": "test",
+      "timeout": 150390,
+      "count": 1
+    }
+  ],
+  "tests/backend/sharedFolderAdapterSuccessiveScale.test.ts": [
+    {
+      "kind": "afterEach",
+      "timeout": 120000,
+      "count": 1
+    },
+    {
+      "kind": "test",
+      "timeout": 382050,
+      "count": 1
+    }
+  ],
+  "tests/backend/sharedFolderRecovery.test.ts": [
+    {
+      "kind": "afterEach",
+      "timeout": 120000,
+      "count": 1
+    }
+  ],
+  "tests/backend/sharedFolderRecoveryScale.test.ts": [
+    {
+      "kind": "afterEach",
+      "timeout": 120000,
+      "count": 1
+    },
+    {
+      "kind": "test",
+      "timeout": 540000,
+      "count": 1
+    }
+  ],
+  "tests/backend/signInRequest.test.ts": [
+    {
+      "kind": "afterAll",
+      "timeout": 60000,
+      "count": 1
+    }
+  ],
+  "tests/backend/unreadFolders.test.ts": [
+    {
+      "kind": "afterAll",
+      "timeout": 60000,
+      "count": 1
+    }
+  ],
+  "tests/backend/usage-scale.test.ts": [
+    {
+      "kind": "test",
+      "timeout": 10000,
+      "count": 2,
+      "processReason": "Took 1.69 / 2.21 s alone and 2.09 / 2.32 s under suite load."
+    }
+  ],
+  "tests/cli/folderPaths.test.ts": [
+    {
+      "kind": "afterAll",
+      "timeout": 60000,
+      "count": 1
+    }
+  ],
+  "tests/cli/northProvider.test.ts": [
+    {
+      "kind": "afterAll",
+      "timeout": 60000,
+      "count": 1
+    }
+  ],
+  "tests/cli/openaiProvider.test.ts": [
+    {
+      "kind": "afterAll",
+      "timeout": 60000,
+      "count": 1
+    }
+  ],
+  "tests/domain/pastedQuestions.test.ts": [
+    {
+      "kind": "test",
+      "timeout": 60000,
+      "count": 1
+    }
+  ],
+  "tests/e2e/ai-check-live.test.ts": [
+    {
+      "kind": "test",
+      "timeout": 300000,
+      "count": 1
+    }
+  ],
+  "tests/e2e/check-memory.test.ts": [
+    {
+      "kind": "test",
+      "timeout": 150000,
+      "count": 1,
+      "processReason": "Main CI: 71.2 s for three 2,000-item checks and cleanup. Credit is about twice that."
+    }
+  ],
+  "tests/e2e/data-room-away.test.ts": [
+    {
+      "kind": "test",
+      "timeout": 120000,
+      "count": 1,
+      "processReason": "Main CI: check and reopen took 45.5 s. The loaded shard exhausted 60 s."
+    }
+  ],
+  "tests/e2e/familyLinks.test.ts": [
+    {
+      "kind": "afterAll",
+      "timeout": 60000,
+      "count": 1
+    }
+  ],
+  "tests/e2e/live-agent.test.ts": [
+    {
+      "kind": "test",
+      "timeout": 300000,
+      "count": 1
+    }
+  ],
+  "tests/e2e/live-issues.test.ts": [
+    {
+      "kind": "test",
+      "timeout": 240000,
+      "count": 1
+    }
+  ],
+  "tests/e2e/live-split.test.ts": [
+    {
+      "kind": "test",
+      "timeout": 300000,
+      "count": 1
+    }
+  ],
+  "tests/e2e/live.test.ts": [
+    {
+      "kind": "test",
+      "timeout": 300000,
+      "count": 1
+    }
+  ],
+  "tests/host/backendPersistence.test.ts": [
+    {
+      "kind": "afterEach",
+      "timeout": 60000,
+      "count": 1
+    }
+  ],
+  "tests/host/cliProof.test.ts": [
+    {
+      "kind": "test",
+      "timeout": 180000,
+      "count": 1,
+      "processReason": "Windows files: 58.7/86.2/93.8 s (main 35.6 s). Sign-in and room reads took 51.356 s and timed out on read pages at 59.312 s. 180 s is about 3x the observed cutoff."
+    }
+  ],
+  "tests/host/cliProofDraft.test.ts": [
+    {
+      "kind": "test",
+      "timeout": 180000,
+      "count": 1,
+      "processReason": "Windows files: 62.8/79.8/89.2 s (main 25.0 s with 30 questions). The 2,376-question case timed out at 59.221 s. Approval launched 417 ms before cutoff. 180 s is about 3x the observed cutoff."
+    },
+    {
+      "kind": "test",
+      "timeout": 30000,
+      "count": 1
+    }
+  ],
+  "tests/host/cliProofDraftHostDeath.test.ts": [
+    {
+      "kind": "test",
+      "timeout": 120000,
+      "count": 1,
+      "processReason": "Comparable 1,963-draft resume exceeded 60 s under host load, before crash checks."
+    }
+  ],
+  "tests/host/cliProofDraftInterrupted.test.ts": [
+    {
+      "kind": "test",
+      "timeout": 120000,
+      "count": 1,
+      "processReason": "Real-disk resume of 1,963 drafts took 39.5 s alone and exceeded 60 s under host load."
+    }
+  ],
+  "tests/host/cliProofGuard.test.ts": [
+    {
+      "kind": "afterAll",
+      "timeout": 60000,
+      "count": 1
+    }
+  ],
+  "tests/host/cliProofItemResolution.test.ts": [
+    {
+      "kind": "test",
+      "timeout": 360000,
+      "count": 1,
+      "processReason": "The built CLI checks 2,400 items in one run and settles 120 answers; it took about 90 s alone."
+    }
+  ],
+  "tests/host/cliProofStopHost.test.ts": [
+    {
+      "kind": "test",
+      "timeout": 120000,
+      "count": 1,
+      "processReason": "Bulk approval on the 2,376-row profile exhausted the 59 s work window in two host runs."
+    }
+  ],
+  "tests/host/failureLogWiring.test.ts": [
+    {
+      "kind": "afterAll",
+      "timeout": 60000,
+      "count": 1
+    }
+  ],
+  "tests/host/folder.test.ts": [
+    {
+      "kind": "afterEach",
+      "timeout": 60000,
+      "count": 1
+    }
+  ],
+  "tests/host/folderReplacement.test.ts": [
+    {
+      "kind": "afterEach",
+      "timeout": 60000,
+      "count": 1
+    }
+  ],
+  "tests/host/folderSwitchKeepsWork.test.ts": [
+    {
+      "kind": "afterAll",
+      "timeout": 60000,
+      "count": 1
+    }
+  ],
+  "tests/host/folderSwitchReply.test.ts": [
+    {
+      "kind": "test",
+      "timeout": 120000,
+      "count": 1,
+      "processReason": "Failed immediate restoration waits for FolderKeeper's 30 s recovery interval in a 60 s poll."
+    }
+  ],
+  "tests/host/folderWriteDrain.test.ts": [
+    {
+      "kind": "afterAll",
+      "timeout": 60000,
+      "count": 1
+    }
+  ],
+  "tests/host/hostPlace.test.ts": [
+    {
+      "kind": "afterAll",
+      "timeout": 60000,
+      "count": 1
+    }
+  ],
+  "tests/host/hostStopInFlight.test.ts": [
+    {
+      "kind": "afterAll",
+      "timeout": 60000,
+      "count": 1
+    }
+  ],
+  "tests/host/hostWork.test.ts": [
+    {
+      "kind": "test",
+      "timeout": 120000,
+      "count": 1
+    }
+  ],
+  "tests/host/localSocket.test.ts": [
+    {
+      "kind": "test",
+      "timeout": 150000,
+      "count": 2,
+      "processReason": "WINDOWS_POWERSHELL_TIMEOUT_MS: 100 s plus host start/stop. CI: 2 passes, 1 timeout at 59.080 s."
+    }
+  ],
+  "tests/host/meaningBuilt.test.ts": [
+    {
+      "kind": "afterAll",
+      "timeout": 60000,
+      "count": 1
+    }
+  ],
+  "tests/host/notices.test.ts": [
+    {
+      "kind": "afterAll",
+      "timeout": 60000,
+      "count": 1
+    }
+  ],
+  "tests/host/platform.test.ts": [
+    {
+      "kind": "afterEach",
+      "timeout": 60000,
+      "count": 1
+    }
+  ],
+  "tests/host/publicHostKey.test.ts": [
+    {
+      "kind": "afterEach",
+      "timeout": 60000,
+      "count": 1
+    },
+    {
+      "kind": "beforeEach",
+      "timeout": 60000,
+      "count": 1
+    }
+  ],
+  "tests/host/signedOutBoot.test.ts": [
+    {
+      "kind": "afterEach",
+      "timeout": 60000,
+      "count": 1
+    }
+  ],
+  "tests/scripts/deadlines.test.ts": [
+    {
+      "kind": "test",
+      "timeout": 250,
+      "count": 1
+    }
+  ],
+  "tests/app/counterpartyLength.test.ts": [
+    {
+      "kind": "test",
+      "timeout": 20000,
+      "count": 4,
+      "processReason": "500 deals per case: 2.8 to 7.2 s measured on a loaded Linux box, default 5 s fails."
+    }
+  ],
+  "tests/e2e/data-room-shut-first.test.ts": [
+    {
+      "kind": "test",
+      "timeout": 120000,
+      "count": 1,
+      "processReason": "28 s alone; over 60 s in a loaded CI shard (unit 9 run, 74 s file); main kept 900 s."
+    }
+  ]
+}

@@ -4,6 +4,7 @@
 // list against 126 findings, 23 points repeating a finding and 4 repeating an earlier point, and a 400-point list.
 import { describe, it, expect, vi } from 'vitest';
 import { setup, val, Mem, type Call, expectAskedAgainNaming } from './reviewKit';
+import { issuesListReplies } from '../../src/backend/issuesListReplies';
 import { cutOff, tokensOf, tooLong, UNREAD_REPLY } from '../../src/backend/limits';
 
 const setting = vi.hoisted(() => ({ issuesBatch: 400 }));
@@ -19,7 +20,9 @@ const isSort = (c: Call) => c.prompt.startsWith('These are the findings already 
 const isConfirm = (c: Call) => c.prompt.includes('Each pair below is a point');
 const POINTS = Array.from({ length: 164 }, (_, k) => `Clause ${k + 1}.${k % 7} should be changed to the agreed position ${k * 3}.`);
 const LIST: P[] = POINTS.map((text, k) => ({ n: String(k + 1), text }));
-const FINDINGS = Array.from({ length: 126 }, (_, k) => ({ id: `f${k}`, title: `Finding ${k} on the credit agreement`, text: `What finding ${k} says. [1]` }));
+const FINDINGS = Array.from({ length: 126 }, (_, index) => ({
+  id: `f${index}`, title: `Finding ${index} on the credit agreement`, text: `What finding ${index} says. [2019]`,
+}));
 /** point (0-based) → what it repeats: 23 findings and 4 earlier points */
 const SAME = new Map<number, string>([
   ...Array.from({ length: 23 }, (_, k) => [k * 7, `f${k * 5}`] as [number, string]),
@@ -102,10 +105,10 @@ describe('reading an issues list', () => {
     expect(out.points.filter((p) => p.same && 'finding' in p.same).length).toBe(23);
     expect(out.points[60].same).toEqual({ point: 25 });
     expect(out.points[141].same).toEqual({ point: 112 });
-    // citation markers left out
+    // A bracketed number is part of the finding supplied to the sort call.
     expect(s.calls.filter(isSort)[0].prompt)
       .toContain(
-        'BEGIN DOCUMENT TEXT f0\nFinding 0 on the credit agreement: What finding 0 says.\nEND DOCUMENT TEXT f0',
+        'BEGIN DOCUMENT TEXT f0\nFinding 0 on the credit agreement: What finding 0 says. [2019]\nEND DOCUMENT TEXT f0',
       );
     expect(s.calls.filter(isSort)[0].prompt).not.toContain('"title"');   // the sorter is not asked for a title
   });
@@ -237,7 +240,7 @@ describe('reading an issues list', () => {
       // every point titled with its own words
       expect(r.ok && r.value.points.every((p, k) => p.text === L[k].text && p.title === L[k].text)).toBe(true);
     }
-  }, 120_000);
+  });
   it('a long list against 5,000 findings is compared with the findings a share at a time, each call within the budget', async () => {
     const L = Array.from({ length: 1200 }, (_, k) => ({ n: String(k + 1), text: `Point ${k + 1}: ${'The borrower shall deliver the executed direct agreement with the offtaker and the EPC contractor before financial close, in a form satisfactory to the lenders. '.repeat(4).trim()}` }));
     const F = Array.from({ length: 5000 }, (_, k) => ({ id: `f${k}`, title: `Finding ${k} on the credit agreement security package`, text: 'The security package does not include an equity pledge over the holding company and the account bank has not signed. '.repeat(3).trim() }));
@@ -248,7 +251,7 @@ describe('reading an issues list', () => {
     expect(r.ok && r.value.points.every((p, k) => p.text === L[k].text && p.title === L[k].text)).toBe(true);
     expect(biggest).toBeLessThanOrEqual(108_000);                                       // the budget: 60% of the 180,000 input limit
     expect(s.calls.filter(isSort).length).toBeLessThan(30); expect(sent).toBeLessThan(3_000_000);   // not one call per point (15 calls, 1.8M tokens)
-  }, 120_000);
+  });
   it('a join named from opening words or titles is kept only when a call with both in full confirms it', async () => {
     const L = Array.from({ length: 1200 }, (_, k) => ({ n: String(k + 1), text: `Point ${k + 1}: ${'The borrower shall deliver the executed direct agreement with the offtaker and the EPC contractor before financial close, in a form satisfactory to the lenders. '.repeat(4).trim()}` }));
     // the sorter names a finding for point 900 and an earlier point for point 1000; the confirmation says only the first is the same
@@ -261,14 +264,14 @@ describe('reading an issues list', () => {
     const pts = r.ok ? r.value.points : [];
     expect(pts[899].same).toEqual({ finding: 'f2' }); expect(pts[999].same).toBeUndefined();   // not confirmed: a finding of its own
     expect(pairs).toContain(`B: the earlier point ${L[1].text}`);                             // both in full
-  }, 120_000);
+  });
   it('a call the service refuses as too long, though counted to fit, is asked again in a shorter form, not failed', async () => {
     const L = Array.from({ length: 1200 }, (_, k) => ({ n: String(k + 1), text: `Point ${k + 1}: ${'The borrower shall deliver the executed direct agreement with the offtaker and the EPC contractor before financial close, in a form satisfactory to the lenders. '.repeat(4).trim()}` }));
     const base = stand(L);
     const s = setup((c: Call) => { if (tokensOf(c.prompt) > 60_000) throw tooLong('prompt is too long'); return base(c); }, { d1: rec }, { shared: new Mem(), installId: 'pc' });
     const r = await s.ai.issuesList!({ dealId: 'd1', doc, findings: FINDINGS, workstreams: ['Legal', 'Financial'] });
     expect(r.ok ? r.value.points.length : r.error.message).toBe(1200);
-  }, 120_000);
+  });
   it('compares each finding by its whole text, so a point differing only past character 400 is joined to the right '
     + 'finding without a confirming call (#1108)', async () => {
     const words = (k: number, end: string) => `Point ${k + 1}: ${'The borrower shall deliver the executed direct agreement with the offtaker and the EPC contractor before financial close, in a form satisfactory to the lenders. '.repeat(3)}${end}`;
@@ -308,7 +311,7 @@ describe('the issues list sorter names findings by their ids (#1162)', () => {
   it('lists each finding by its id and asks for the id of the finding a point repeats', async () => {
     const { sorts } = await sortWith(repeats(() => ''));
     expect(sorts[0].prompt).toContain(
-      '\nBEGIN DOCUMENT TEXT f0\nFinding 0 on the credit agreement: What finding 0 says.\nEND DOCUMENT TEXT f0\n'
+      '\nBEGIN DOCUMENT TEXT f0\nFinding 0 on the credit agreement: What finding 0 says. [2019]\nEND DOCUMENT TEXT f0\n'
       + 'BEGIN DOCUMENT TEXT f1\n',
     );
     expect(sorts[0].prompt).not.toMatch(/^F\d+: /m);
@@ -441,4 +444,23 @@ it.each([
   const workstreams = ['Credit Risk', 'ヒカリ Capital'];
   const result = await s.ai.issuesList!({ dealId: 'd1', doc, findings: [], workstreams });
   expect(val(result).points[0].workstream).toBe(expected);
+});
+
+it('records the original cutoff when sorting returns no complete point', async () => {
+  const partial = '{"points":[{"p":1,"works';
+  const cutoff = cutOff('provider stopped supplying sorting tokens', partial);
+  const kept = vi.fn();
+  const replies = issuesListReplies(async () => { throw cutoff; }, kept);
+  expect(await replies.askIssueSort({ model: 'test-model', prompt: '', files: [] }, () => false)).toEqual([]);
+  expect(kept).toHaveBeenCalledExactlyOnceWith(
+    partial, expect.stringContaining('provider stopped supplying sorting tokens'), 'test-model',
+  );
+});
+
+it('does not record a rejection when sorting accepts the complete prefix of a cutoff', async () => {
+  const cutoff = cutOff('provider stopped supplying sorting tokens', '{"points":[{"p":1},{"p":2,"works');
+  const kept = vi.fn();
+  const replies = issuesListReplies(async () => { throw cutoff; }, kept);
+  expect(await replies.askIssueSort({ model: 'test-model', prompt: '', files: [] }, () => false)).toEqual([{ p: 1 }]);
+  expect(kept).not.toHaveBeenCalled();
 });

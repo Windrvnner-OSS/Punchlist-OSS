@@ -1,11 +1,13 @@
 // @vitest-environment node
 // The readability hints (CLAUDE.md, "Readable code"): a too-complex function the branch changes anywhere, a new
 // function over 60 lines, and a file over 500 lines the branch makes longer are listed. The check never fails.
-import { execFileSync, spawnSync } from 'node:child_process';
+import { processDeadlines } from '../setup/processDeadlines';
+import { runSyncOutput, runSync } from '../processChild';
 import { mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import { processTimeout } from '../deadlines';
 
 const script = path.resolve('scripts/check-readability.mjs');
 
@@ -13,7 +15,8 @@ const script = path.resolve('scripts/check-readability.mjs');
 function branch(before: Record<string, string>, after: Record<string, string>, removed: string[] = []) {
   const dir = mkdtempSync(path.join(tmpdir(), 'readability-'));
   const identity = ['-c', 'user.name=t', '-c', 'user.email=t@example.com'];
-  const git = (...args: string[]) => execFileSync('git', [...identity, ...args], { cwd: dir });
+  const git = (...args: string[]) =>
+    runSyncOutput('git', [...identity, ...args], { timeout: processTimeout, cwd: dir });
   const write = (files: Record<string, string>) => {
     for (const [file, text] of Object.entries(files)) {
       mkdirSync(path.dirname(path.join(dir, file)), { recursive: true });
@@ -31,7 +34,7 @@ function branch(before: Record<string, string>, after: Record<string, string>, r
   write(after);
   git('add', '.');
   git('commit', '-qm', 'After');
-  return spawnSync(process.execPath, [script], { cwd: dir, encoding: 'utf8' });
+  return runSync(process.execPath, [script], { timeout: processTimeout, cwd: dir, encoding: 'utf8' });
 }
 
 /** A function with `branches` nested decisions, well past Biome's complexity limit of 15. */
@@ -47,7 +50,7 @@ function flat(name: string, lines: number) {
 }
 
 // Each test builds a Git repository and runs the script, which can take several seconds on a busy machine.
-describe('the readability hints', { timeout: 20_000 }, () => {
+describe('the readability hints', { timeout: processTimeout }, () => {
   it('list a too-complex function the branch grew without touching its first line', () => {
     const result = branch({ 'src/a.ts': complex(8) }, { 'src/a.ts': complex(12) });
     expect(result.status).toBe(0);
@@ -91,3 +94,6 @@ describe('package.json', () => {
     expect(long).toEqual([]);
   });
 });
+
+vi.setConfig(processDeadlines('testTimeout'));
+export const keepDefaultDeadlines = true;

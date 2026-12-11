@@ -1,7 +1,10 @@
+import { MemoryJournal } from '../adapters/memoryJournal';
 // @vitest-environment node
 // Taking a folder off a deal, and Undo, on the real record store.
+import { expectOk } from '../expectOk';
 import { describe, it, expect } from 'vitest';
 import { LogRepository, type Folder } from '../../src/backend/logRepository';
+import { resultValue } from '../../src/domain/result';
 import { Store } from '../../src/app/store';
 import { fixedSession, mockAi, mockDocuments } from '../adapters/mocks';
 import { MemoryLocal } from '../adapters/local';
@@ -15,7 +18,7 @@ import {
   foldersWithRemoved,
 } from '../../src/app/commands/deals';
 
-class Mem implements Folder {
+class Mem extends MemoryJournal implements Folder {
   files = new Map<string, string>();
   list() { return [...this.files.keys()]; }
   size(n: string) { const t = this.files.get(n); return t == null ? -1 : Buffer.byteLength(t); }
@@ -38,7 +41,7 @@ async function setup() {
   await store.boot();
   const folder = (path: string, label: string) => ({ path, label, files: 10, size: '1 MB' });
   const r = await store.dispatch(CreateDeal, { name: 'Liberty', folders: [folder('C:\\VDR\\Legal', 'Legal'), folder('C:\\VDR\\Tech', 'Tech'), folder('C:\\VDR\\Old', '')] });
-  expect(r.ok).toBe(true);
+  expectOk(r);
   const dealId = Object.keys(store.get().deals)[0];
   return { store, dealId, paths: () => store.get().deals[dealId].folders.map((f) => f.path) };
 }
@@ -46,15 +49,17 @@ async function setup() {
 describe('removing a folder from a deal', () => {
   it('takes the folder off, says so by its label, and Undo puts it back in its place with its counts', async () => {
     const { store, dealId, paths } = await setup();
-    const r = await store.dispatch(RemoveFolder, { dealId, path: 'C:\\VDR\\Tech' }); expect(r.ok).toBe(true);
+    const r = await store.dispatch(RemoveFolder, { dealId, path: 'C:\\VDR\\Tech' });
+    expectOk(r);
     expect(paths()).toEqual(['C:\\VDR\\Legal', 'C:\\VDR\\Old']);
     expect(store.get().ui.toasts.at(-1)).toMatchObject({ text: 'Tech removed', action: { label: 'Undo' } });
-    if (!r.ok) return; expect((await store.undo(r.value.opId)).ok).toBe(true);
+    if (!r.ok) return;
+    expectOk(await store.undo(r.value.opId));
     expect(store.get().deals[dealId].folders.map((f) => [f.path, f.label, f.files])).toEqual([['C:\\VDR\\Legal', 'Legal', 10], ['C:\\VDR\\Tech', 'Tech', 10], ['C:\\VDR\\Old', '', 10]]);
   });
   it('names a folder with no label by its path, and refuses one that is no longer on the deal', async () => {
     const { store, dealId } = await setup();
-    expect((await store.dispatch(RemoveFolder, { dealId, path: 'C:\\VDR\\Old' })).ok).toBe(true);
+    expectOk(await store.dispatch(RemoveFolder, { dealId, path: 'C:\\VDR\\Old' }));
     expect(store.get().ui.toasts.at(-1)?.text).toBe('C:\\VDR\\Old removed');
     const again = await store.dispatch(RemoveFolder, { dealId, path: 'C:\\VDR\\Old' }, { quiet: true }); expect(!again.ok && again.error.message).toBe('That folder is no longer on this deal');
   });
@@ -62,7 +67,8 @@ describe('removing a folder from a deal', () => {
     const { store, dealId, paths } = await setup();
     const polled = store.get().deals[dealId].folders.map((f) => ({ ...f, indexed: f.files }));     // the run still had all three
     await store.dispatch(RemoveFolder, { dealId, path: 'C:\\VDR\\Legal' });
-    expect((await store.dispatch(RecordIndexingProgress, { dealId, folders: polled, log: ['Indexed 30 files'], done: true }, { quiet: true })).ok).toBe(true);
+    expectOk(await store.dispatch(RecordIndexingProgress, { dealId, folders: polled, log: ['Indexed 30 files'],
+      done: true }, { quiet: true }));
     expect(paths()).toEqual(['C:\\VDR\\Tech', 'C:\\VDR\\Old']);
     expect(store.get().deals[dealId].folders.every((f) => f.indexed === 10)).toBe(true);
   });
@@ -74,25 +80,31 @@ describe('removing a folder from a deal', () => {
     expect(kept()).toEqual([{ path: 'C:\\VDR\\Tech', label: 'Tech', files: 10, size: '1 MB', indexed: 0, reviewed: 0, at: 1 }]);
     const folder = kept()[0];
     const r = await store.dispatch(RestoreFolder, { dealId, path: folder.path });
-    expect(r.ok).toBe(true);
+    expectOk(r);
     expect(paths()).toEqual(['C:\\VDR\\Legal', 'C:\\VDR\\Tech', 'C:\\VDR\\Old']);
     expect(store.get().deals[dealId].folders[1]).toMatchObject({ indexed: 0, files: 10 });
     expect(kept()).toEqual([]);
     expect(store.get().ui.toasts.at(-1)).toMatchObject({ text: 'Tech restored', action: { label: 'Undo' } });
-    if (!r.ok) return; expect((await store.undo(r.value.opId)).ok).toBe(true);           // Undo of Restore removes it again, still listed
+    resultValue(await store.undo(resultValue(r).opId)); // Undo of Restore removes it again
     expect(kept().map((f) => f.path)).toEqual(['C:\\VDR\\Tech']);
   });
   it('Undo on the notice takes the folder off the removed list too', async () => {
-    const { store, dealId } = await setup();
-    const r = await store.dispatch(RemoveFolder, { dealId, path: 'C:\\VDR\\Legal' });
-    if (!r.ok) return; expect((await store.undo(r.value.opId)).ok).toBe(true);
-    expect(store.get().deals[dealId].removed).toEqual([]);
-    expect(store.get().deals[dealId].folders.map((f) => f.path)).toEqual(['C:\\VDR\\Legal', 'C:\\VDR\\Tech', 'C:\\VDR\\Old']);
+    const { store, dealId, paths } = await setup();
+    const before = [...paths()];
+    const kept = () => store.get().deals[dealId].removed.map(({ path, at }) => ({ path, at }));
+    const removed = resultValue(await store.dispatch(RemoveFolder, { dealId, path: before[0] }));
+    expect(store.get().ui.toasts.at(-1)).toMatchObject({ text: 'Legal removed', action: { label: 'Undo' } });
+    expect(paths()).toEqual(before.slice(1));
+    expect(kept()).toEqual([{ path: before[0], at: 0 }]);
+    resultValue(await store.undo(removed.opId));
+    expect(paths()).toEqual(before);
+    expect(kept()).toEqual([]);
   });
   it('a removed folder added again is indexed again and no longer listed as removed', async () => {
     const { store, dealId, paths } = await setup();
     await store.dispatch(RemoveFolder, { dealId, path: 'C:\\VDR\\Old' });
-    expect((await store.dispatch(AddFolders, { dealId, folders: [{ path: 'c:\\vdr\\old\\', label: 'Old', files: 12, size: '1 MB' }] })).ok).toBe(true);
+    expectOk(await store.dispatch(AddFolders, { dealId, folders: [{ path: 'c:\\vdr\\old\\', label: 'Old',
+      files: 12, size: '1 MB' }] }));
     expect(store.get().deals[dealId].removed).toEqual([]);
     expect(paths()).toEqual(['C:\\VDR\\Legal', 'C:\\VDR\\Tech', 'c:\\vdr\\old\\']);
   });
@@ -117,7 +129,8 @@ describe('removing a folder from a deal', () => {
   it('treats a path written with / or \\ as one folder, and lists a folder on the deal again only once', async () => {
     const { store, dealId, paths } = await setup();
     await store.dispatch(RemoveFolder, { dealId, path: 'C:\\VDR\\Tech' });
-    expect((await store.dispatch(AddFolders, { dealId, folders: [{ path: 'c:/vdr/tech', label: 'Tech', files: 10, size: '1 MB' }] })).ok).toBe(true);
+    expectOk(await store.dispatch(AddFolders, { dealId, folders: [{ path: 'c:/vdr/tech', label: 'Tech', files: 10,
+      size: '1 MB' }] }));
     expect(store.get().deals[dealId].removed).toEqual([]);
     expect((await store.dispatch(AddFolders, { dealId, folders: [{ path: 'C:\\VDR\\Legal\\', label: '', files: 1, size: '1 MB' }] }, { quiet: true })).ok).toBe(false);
     const d = store.get().deals[dealId];
@@ -139,17 +152,25 @@ describe('removing a folder from a deal', () => {
       const result = r.gone
         ? await store.dispatch(RestoreFolder, input, { quiet: true })
         : await store.dispatch(RemoveFolder, input, { quiet: true });
-      expect(result.ok).toBe(true);
+      expectOk(result);
       expect(order()).toEqual(all);
     }
   });
   it('Undo of a removal puts the folder back in its row, with others removed above it', async () => {
     const { store, dealId, paths } = await setup();
-    await store.dispatch(RemoveFolder, { dealId, path: 'C:\\VDR\\Legal' });
-    const r = await store.dispatch(RemoveFolder, { dealId, path: 'C:\\VDR\\Tech' });
-    if (!r.ok) return; expect((await store.undo(r.value.opId)).ok).toBe(true);
-    expect(paths()).toEqual(['C:\\VDR\\Tech', 'C:\\VDR\\Old']);
-    expect(foldersWithRemoved(store.get().deals[dealId]).map((x) => x.f.path)).toEqual(['C:\\VDR\\Legal', 'C:\\VDR\\Tech', 'C:\\VDR\\Old']);
+    const before = [...paths()];
+    resultValue(await store.dispatch(RemoveFolder, { dealId, path: before[0] }));
+    const kept = structuredClone(store.get().deals[dealId].removed);
+    expect(kept.map(({ path }) => path)).toEqual([before[0]]);
+    const removed = resultValue(await store.dispatch(RemoveFolder, { dealId, path: before[1] }));
+    expect(paths()).toEqual(before.slice(2));
+    resultValue(await store.undo(removed.opId));
+    expect(paths()).toEqual(before.slice(1));
+    const current = store.get().deals[dealId];
+    expect(current.removed).toEqual(kept);
+    expect(foldersWithRemoved(current).map(({ f, gone }) => [f.path, !!gone])).toEqual(
+      before.map((path, index) => [path, index === 0]),
+    );
   });
   it('refuses two folders, one inside the other, added together', async () => {
     const { store, dealId } = await setup();
@@ -163,7 +184,7 @@ describe('removing a folder from a deal', () => {
     await store.dispatch(RecordIndexingProgress, { dealId, folders: polled, log: [], done: true }, { quiet: true });
     expect(store.get().deals[dealId].stage).toBe('ready');
     const folder = store.get().deals[dealId].removed[0];
-    expect((await store.dispatch(RestoreFolder, { dealId, path: folder.path })).ok).toBe(true);
+    expectOk(await store.dispatch(RestoreFolder, { dealId, path: folder.path }));
     expect(store.get().deals[dealId].stage).toBe('indexing');
   });
   it('a fully indexed folder put back leaves a finished deal finished', async () => {

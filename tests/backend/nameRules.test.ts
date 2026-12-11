@@ -1,7 +1,8 @@
 // @vitest-environment node
 // No rule reads words in a file or folder name to decide what a document is: names are compared as written.
+import { fieldReads } from '../adapters/fieldReads';
 import { describe, it, expect } from 'vitest';
-import { cleanDrafts, type BlacklineDoc } from '../../src/backend/blacklines';
+import { againstOf, cleanDrafts, type BlacklineDoc } from '../../src/backend/blacklines';
 import { families } from '../../src/backend/families';
 import { control } from '../../src/control';
 
@@ -30,5 +31,19 @@ describe('no rule reads words in a file or folder name', () => {
     for (const list of [L.searchFiller, L.indexFiller]) {
       for (const word of nameWords) expect(list, word).not.toContain(word);
     }
+  });
+  it('checks 2,000 documents without classifying comparison words in names', () => {
+    const kinds = ['PPA', 'EPC Contract', 'Credit Agreement', 'LTSA', 'Security Agreement'];
+    const docs: BlacklineDoc[] = [];
+    for (let i = 0; i < 1850; i++) docs.push(doc(`d${i}`, `Precedents/${kinds[i % 5]} Notice ${i}.docx`));
+    for (let i = 0; i < 150; i++) {
+      docs.push(doc(`b${i}`, `Precedents/${kinds[i % 5]} Notice ${i} Redline to ${kinds[i % 5]} Notice ${i}.pdf`));
+    }
+    const namesRead = fieldReads(docs, 'name');
+    const pairs = cleanDrafts(docs);
+    const against = againstOf(docs, pairs);
+    expect(namesRead()).toBe(0);
+    expect(pairs.size).toBe(0);
+    expect(against.size).toBe(0);
   });
 });

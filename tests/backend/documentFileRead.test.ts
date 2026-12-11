@@ -1,14 +1,16 @@
 // @vitest-environment node
+import { processDeadlines } from '../setup/processDeadlines';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { control } from '../../src/control';
 import { libreOfficeConverter, pdfLook, type Converter } from '../../src/backend/convert';
 import { sha256 } from '../../src/domain/sha256';
 import { resultValue } from '../../src/domain/result';
 import { folder, idOf, keepLines, pc, pdf, put, standInConverter, tmp } from './docsKit';
 import { hasImpress, hasOffice, soffice } from './officePrerequisites';
+import { processTimeout } from '../deadlines';
 
 function source(root: string, name: string, bytes: Uint8Array) {
   const folder = path.join(root, 'vdr');
@@ -243,4 +245,7 @@ it.skipIf(!hasOffice || !hasImpress())('returns styled converted pages that surv
 
   pc(root, 'office', undefined, { convert });
   for (const view of views) expect(fs.existsSync(view.path)).toBe(false);
-}, 120_000);
+}, processTimeout);
+
+vi.setConfig(processDeadlines('testTimeout'));
+export const keepDefaultDeadlines = true;

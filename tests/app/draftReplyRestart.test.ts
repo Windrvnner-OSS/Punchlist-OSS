@@ -1,5 +1,7 @@
+import { waitForStep } from '../deadlines';
+import { expectOk } from '../expectOk';
 import { AsyncLocalStorage } from 'node:async_hooks';
-import { expect, it, vi } from 'vitest';
+import { afterAll, describe, expect, it, vi } from 'vitest';
 import { runDraftAll } from '../../src/app/actions/draftAll';
 import { SetResponse } from '../../src/app/commands/questions';
 import type { Store } from '../../src/app/store';
@@ -7,7 +9,8 @@ import type { Line } from '../../src/backend/changeLog';
 import type { Question } from '../../src/domain/model';
 import { quota, refuse, toAQuestion } from '../adapters/memRepo';
 import { deferred } from '../fixtures/deferred';
-import { clock, limit, open, pendingApply, world, type World } from './draftReplyFixture';
+import { steppedRun } from '../fixtures/steppedRun';
+import { clock, limit, open, pendingApply, seedQuestions, world, type World } from './draftReplyFixture';
 
 /** Trace actual rounds, not busy calls to run(), and wait for the entire startup run. */
 function traceReplyRounds(store: Store) {
@@ -50,7 +53,7 @@ async function retireDraftStore(store: Store) {
 }
 
 /** Follow Store state rather than sampling the journal after a fixed delay. */
-async function stopDraftBatch(w: World, picked: Question[]) {
+async function stopDraftBatch(w: World, picked: Question[], afterBatch?: () => Promise<void>) {
   const stopped = deferred<void>();
   const unsubscribe = w.store.subscribe(() => {
     if (picked.every((q) => w.store.hasKeptReply(w.now(q.id).draft?.opId ?? ''))) stopped.resolve();
@@ -58,7 +61,8 @@ async function stopDraftBatch(w: World, picked: Question[]) {
   try {
     w.answer();
     await runDraftAll(w.store, w.dealId);
-    await stopped.promise;
+    await afterBatch?.();
+    await waitForStep(stopped.promise, 'the draft batch to stop', 25_000);
   } finally {
     unsubscribe();
   }
@@ -88,33 +92,115 @@ function traceFoundWrites(shared: World['d']['shared'], store: Store, currentRou
 const restartCase = '500 stopped replies and a restart with the disk still full: '
   + 'one refused write and a few journal writes, not one each';
 
-it(restartCase, async () => {
-  const w = await world((i) => i < 500);
-  const stop = refuse(w.repo.shared, writesFoundQuestion, quota);
-  const picked = w.qs().filter((q) => !q.response);
-  await stopDraftBatch(w, picked);
-  expect(pendingApply(w)).toBe(500);
-  await retireDraftStore(w.store);
-  await w.repo.close();
+type RestartFixture = Pick<World, 'd' | 'local' | 'dealId'>;
+
+const restartBackoff = 60_000;
+const draftSteps = Array.from({ length: 10 }, (_, index) => (index + 1) * 50);
+
+async function stopInCountedRounds(store: Store) {
+  // All first attempts came from Draft All. Advance each named backoff only after the previous round returns.
+  vi.useFakeTimers({ toFake: ['Date'] });
+  try {
+    for (let round = 0; round < limit.replyTries; round++) {
+      vi.setSystemTime(store.now() + restartBackoff);
+      await store['replyRound'].run();
+    }
+  } finally {
+    vi.useRealTimers();
+  }
+}
+
+function countDraftRequests(w: World, picked: Question[]) {
+  return steppedRun(async (pause) => {
+    const dispatch = w.store.dispatch;
+    const send = dispatch.bind(w.store);
+    let requested = 0;
+    let boundary: Promise<void> | undefined;
+    w.store.dispatch = async (command, input, options, beforePlanning) => {
+      if (command.name === 'RequestDraft' && requested++ % 50 === 0) boundary = pause();
+      if (command.name === 'RequestDraft') await boundary;
+      return send(command, input, options, beforePlanning);
+    };
+    try {
+      await stopDraftBatch(w, picked, () => stopInCountedRounds(w.store));
+      expect(requested).toBe(500);
+    } finally {
+      w.store.dispatch = dispatch;
+    }
+  });
+}
+
+describe(restartCase, { concurrent: false, shuffle: false }, () => {
+  let w: World;
+  let stop: () => void;
+  let picked: Question[];
+  let initial: ReturnType<typeof countDraftRequests> | undefined;
+  let refusedBeforeRestart = 0;
+  let restarted: ReturnType<typeof steppedRun<void>> | undefined;
+
+  afterAll(async () => {
+    stop?.();
+    await initial?.close();
+    await restarted?.close();
+  });
+
+  it('opens a 2,000-question deal with 500 unanswered questions and refuses draft saves', async () => {
+    w = await world((index) => index < 500, seedQuestions);
+    Object.assign(w.store.replyWait, { first: restartBackoff, max: restartBackoff });
+    stop = refuse(w.repo.shared, (payload) => {
+      if (!writesFoundQuestion(payload)) return false;
+      refusedBeforeRestart++;
+      return true;
+    }, quota);
+    picked = w.qs().filter((q) => !q.response);
+    initial = countDraftRequests(w, picked);
+  });
+
+  it.each(draftSteps)('runs Draft All through question %i on the same Store', async (count) => {
+    await initial!.advance(count === 500);
+  });
+
+  it('closes with every stopped draft in the journal, then reopens with the disk still full', async () => {
+    expect(pendingApply(w)).toBe(500);
+    expect(refusedBeforeRestart).toBeLessThanOrEqual(500 + limit.replyTries);
+    await retireDraftStore(w.store);
+    await w.repo.close();
+    restarted = steppedRun((pause) => verifyRestartRounds(w, picked, stop, pause));
+  });
+
+  it('checks the first two refused retry rounds after restart', async () => {
+    await restarted!.advance(false);
+  });
+
+  it.each(draftSteps)(
+    'reconnects and saves through reply %i on the restarted Store',
+    async (count) => { await restarted!.advance(count === 500); },
+  );
+});
+
+async function verifyRestartRounds(
+  w: RestartFixture, picked: Question[], stop: () => void, checkpoint: () => Promise<void>,
+) {
+  const gap = restartBackoff;
   vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
   const again = open(w.d, w.local);
-  const gap = 60_000;
   Object.assign(again.store.replyWait, { first: gap, max: gap });
   const trace = traceReplyRounds(again.store);
   const gate = gateQuestionWrite(again.repo);
   const refused = traceFoundWrites(w.d.shared, again.store, trace.current);
   let opsWrites = 0;
-  const write = w.d.local.write.bind(w.d.local);
-  w.d.local.write = (name, payload) => {
+  const write = w.d.local.append.bind(w.d.local);
+  w.d.local.append = (name, payload) => {
     if (name === 'ops.json') opsWrites++;
     write(name, payload);
   };
   try {
+    await checkpoint();
     const at = again.store.now();
     const boot = again.store.boot();
     await vi.advanceTimersByTimeAsync(0);
     await boot;
-    await gate.entered;
+    await waitForStep(gate.entered, 'the restarted draft reply write to start', 25_000);
     await again.store.loadDeal(w.dealId, { gaps: false });
     await probeReplyFolder(again.store);
     gate.release();
@@ -128,20 +214,38 @@ it(restartCase, async () => {
     await trace.run.mock.results.at(-1)?.value;
     expect(refused).toEqual([{ round: 1, at }, { round: 2, at: at + gap }]);
     expect(pendingApply(again)).toBe(500);
-    stop();
-    await probeReplyFolder(again.store);
-    await trace.run.mock.results.at(-1)?.value;
+    await saveReconnectedReplies(again, trace, stop, checkpoint);
     expect(picked.every((q) => again.store.get().questions[q.id]?.draft?.status === 'found')).toBe(true);
     expect(pendingApply(again)).toBe(0);
   } finally {
     gate.release();
     stop();
-    w.d.local.write = write;
+    w.d.local.append = write;
     await retireDraftStore(again.store);
     await again.repo.close();
     vi.useRealTimers();
   }
-}, 180_000);
+}
+
+async function saveReconnectedReplies(
+  again: ReturnType<typeof open>, trace: ReturnType<typeof traceReplyRounds>, stop: () => void,
+  checkpoint: () => Promise<void>,
+) {
+  const transaction = again.repo.transaction;
+  let saved = 0;
+  again.repo.transaction = async (change) => {
+    if (change.writes?.some(({ kind }) => kind === 'question') && saved++ % 50 === 0) await checkpoint();
+    return transaction.call(again.repo, change);
+  };
+  stop();
+  try {
+    await probeReplyFolder(again.store);
+    await trace.run.mock.results.at(-1)?.value;
+    expect(saved).toBe(500);
+  } finally {
+    again.repo.transaction = transaction;
+  }
+}
 
 it.each([1, 5])('Retry Now during a refused round starts a second round at once (%i tries)', async (tries) => {
   limit.replyTries = tries;
@@ -162,7 +266,7 @@ it.each([1, 5])('Retry Now during a refused round starts a second round at once 
     const boot = again.store.boot();
     await vi.advanceTimersByTimeAsync(0);
     await boot;
-    await gate.entered;
+    await waitForStep(gate.entered, 'the refused draft reply write to start', 25_000);
     again.store['retryNow'].run();
     gate.release();
     await trace.run.mock.results[0].value;
@@ -204,7 +308,7 @@ it('a reconnect during the last refused try retries the reply immediately', asyn
     const boot = again.store.boot();
     await vi.advanceTimersByTimeAsync(0);
     await boot;
-    await refused.promise;
+    await waitForStep(refused.promise, 'the last draft reply write to be refused', 25_000);
     expect(again.store.get().net.down).toBe(true);
     back();
     await probeReplyFolder(again.store);
@@ -233,7 +337,7 @@ it('Retry Now requeues a stopped reply but leaves a held reply stopped', async (
     const retryableOp = await w.draft(retryable);
     const base = w.repo.peek('question', held.id)!.envelope.data as Question;
     const response = { dealId: w.dealId, questionId: held.id, response: 'Typed here' };
-    expect((await w.store.dispatch(SetResponse, response, { quiet: true })).ok).toBe(true);
+    expectOk(await w.store.dispatch(SetResponse, response, { quiet: true }));
     const peer = { by: 'tdoe', from: 'Tablet', at: clock.now() };
     expect(w.repo.peer.edit('question', held.id, { ...base, status: 'closed', updatedAt: peer.at }, peer))
       .toBe('conflict');

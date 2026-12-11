@@ -1,8 +1,9 @@
 // @vitest-environment node
 // The proof (#1739), the linked Q&A log, the model, and a deal's place among a person's deals.
+import { processDeadlines } from '../setup/processDeadlines';
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import path from 'node:path';
-import { afterAll, beforeAll, expect, test } from 'vitest';
+import { afterAll, beforeAll, expect, test, vi } from 'vitest';
 import { hasHostOffice } from './hostWorkData';
 import { buildProofProgram, profile, stopHostsUnder, until } from '../cli/proof/program';
 import { approved, done, startTeam, writeDataRoom, type Pc } from '../cli/proof/team';
@@ -17,19 +18,24 @@ beforeAll(async () => {
   program = await buildProofProgram();
   mkdirSync('out', { recursive: true });
   root = mkdtempSync(path.resolve('out/cli-proof-log-'));
-}, processTimeout * 3);
+}, processTimeout);
 afterAll(async () => {
   await stopHostsUnder(root);
   rmSync(program.dir, { recursive: true, force: true });
   rmSync(root, { recursive: true, force: true });
-});
+}, processTimeout);
 
-office('the Q&A log is linked, shown and retried, and the model and the deal list are set', async () => {
+office('a workbook is imported before linking the Q&A log', async () => {
   pc = profile(program.file, path.join(root, 'pc'));
   await startTeam(pc, root, writeDataRoom(root));
-  const { file } = await qaWorkbook(root, 10);
+  const { file, questions } = await qaWorkbook(root);
+  expect(questions.length).toBeGreaterThanOrEqual(2_000);
   const preview = done(await pc.json('import', 'questions', '--preview', '-f', file, '--deal', '1'));
   await approved(pc, 'import', 'questions', '-f', file, '--preview-id', preview.previewId, '--deal', '1');
+  expect(done(await pc.json('questions', '--deal', '1')).total).toBe(questions.length);
+}, processTimeout);
+
+office('the Q&A log is linked, shown and retried', async () => {
   const folder = path.join(root, 'questions');
   mkdirSync(folder);
   const linked = done(await pc.json('log', '--name', 'Proseware Q&A', '--folder', folder, '--deal', '1'));
@@ -39,6 +45,9 @@ office('the Q&A log is linked, shown and retried, and the model and the deal lis
   expect(shown).toMatchObject({ file: 'Project Proseware Q&A log.xlsx', state: 'idle' });
   expect(done(await pc.json('log', '--retry', '--deal', '1'))).toMatchObject({ kind: 'updated' });
   expect(linked.opId).toMatch(/^op_/);
+}, processTimeout);
+
+office('the model is set and the deal can be left, joined and deleted', async () => {
   done(await pc.json('model', '--model', 'fast'));
   expect(done(await pc.json('model'))).toMatchObject({ using: 'fast' });
   const dealId = done(await pc.json('status', '--deal', '1')).deal.id;
@@ -48,4 +57,7 @@ office('the Q&A log is linked, shown and retried, and the model and the deal lis
   const typed = await pc.terminal(['Project Proseware', 'y'], 'delete', 'deals', dealId);
   expect(typed.code, typed.out).toBe(0);
   expect(done(await pc.json('deals')).items).toEqual([]);
-}, processTimeout * 4);
+}, processTimeout);
+
+vi.setConfig(processDeadlines('testTimeout', 'hookTimeout'));
+export const keepDefaultDeadlines = true;

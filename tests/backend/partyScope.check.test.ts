@@ -82,8 +82,9 @@ describe.each(SCENARIOS)('party scoping in the check: $name', (sc) => {
     await deal(s.repo);
     if (parties !== null) await withParties(s.repo, parties);
     const result = val(await s.ai.firstPass('d1'));
-    const need = val(await s.ai.checklist('d1')).map((row) => row.need ?? '').join('\n');
-    return { result, calls: s.calls, need };
+    const rows = val(await s.ai.checklist('d1'));
+    const need = rows.map((row) => row.need ?? '').join('\n');
+    return { result, calls: s.calls, need, rows };
   }
 
   it('leaves an item a gap when the only document cited is about another party, naming it', async () => {
@@ -138,9 +139,16 @@ describe.each(SCENARIOS)('party scoping in the check: $name', (sc) => {
 
   it('changes nothing without a parties file', async () => {
     const otherOnly = okOn((c) => [{ doc: tag(c, OTHER) }]);
-    const { result, calls } = await firstPass(otherOnly, ITEM, null);
+    const { result, calls, rows } = await firstPass(otherOnly, ITEM, null);
     expect(result.gaps).toEqual([]);
-    expect(calls.every((c) => !c.prompt.includes('"about"'))).toBe(true);
+    expect(rows.map(({ id, result }) => ({ id, result }))).toEqual([{ id: 'e1', result: 'satisfied' }]);
+    const settling = calls.filter((call) => call.prompt.includes('Add "where"'));
+    expect(settling).toHaveLength(1);
+    const [batch] = settling;
+    expect(itemsIn(batch)).toEqual([{ tag: 'e1', text: sc.topic }]);
+    expect(tag(batch, OTHER)).not.toBe('doc_?');
+    expect(batch.files.map(({ name }) => name)).toContainEqual(expect.stringContaining(sc.otherFile));
+    expect(calls.every((call) => !call.prompt.includes('"about"'))).toBe(true);
   });
 
   describe('the first look of new items, by the fast model', () => {
@@ -210,7 +218,7 @@ describe.each(SCENARIOS)('party scoping in the check: $name', (sc) => {
         result: 'finding',
         title: `${sc.topic} is not settled`,
         workstream: 'Other',
-        body: ['The document says it is open. [1]'],
+        body: ['The document says it is open. [^1]'],
         sources: cites(c).map((x) => ({ ...x, page: 3, quote: 'Words from the document.' })),
       })),
     });

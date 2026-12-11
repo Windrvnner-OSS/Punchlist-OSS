@@ -36,4 +36,4 @@ test('pages 150 saved chats and reads every turn in a deal with more than 2,000 
   const transcript = read.value.data as { messages: { text: string }[] };
   expect(transcript.messages).toHaveLength(80);
   expect(transcript.messages[78].text).toBe('Check turn 40.');
-}, 30_000);
+}, 10_000);

@@ -7,6 +7,7 @@
  * same words make the same id on every PC, so two PCs setting the same version aside make one entry. An entry that says
  * the same as the version kept is never made, and one already there is taken away when its words are kept.
  */
+import { plainCited } from '../../domain/citedValue';
 import { z } from 'zod';
 import { define, type Upsert, type Remove } from '../command';
 import { DealId, Question, Finding, Tombstone } from '../../domain/model';
@@ -80,7 +81,8 @@ export function displacedResponses(
 ): Upsert[] {
   return before.flatMap((previous) => {
     const next = after.get(previous.id)!;
-    if (!previous.response.trim() || sameWords(previous.response, next.response)) return [];
+    if (!plainCited(previous.response).trim()) return [];
+    if (sameWords(plainCited(previous.response), plainCited(next.response))) return [];
     const aside = keepDisplacedQuestion(previous, next, actor, state.tombstones);
     // An entry already in Deleted was not created by this import and does not belong to its Undo.
     return aside.upserts.filter(({ record }) => !state.tombstones[record.id])
@@ -118,7 +120,10 @@ export const RestoreVersion = define({
     const e = state.tombstones[input.entryId] as ShownNote | undefined;
     if (!e?.of || e.dealId !== input.dealId || (e.kind !== 'question' && e.kind !== 'finding')) return fail(notFound('Nothing to restore', input.entryId));
     const kind = e.kind; const id = e.of;
-    if (state.conflicts[id]) return fail(rejected('It has two versions already. Choose one first'));
+    if (state.conflicts[id]) {
+      const message = 'It has two versions already. Choose one first';
+      return fail(rejected(message, id));
+    }
     const bucket = kind === 'question' ? state.questions : state.findings;
     const cur = bucket[id] as (Question | Finding) | undefined;
     const parse = (x: unknown) => (kind === 'question' ? Question.parse(x) : Finding.parse(x));

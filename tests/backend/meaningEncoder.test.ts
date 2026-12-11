@@ -1,9 +1,27 @@
 // @vitest-environment node
+import * as fs from 'node:fs/promises';
 import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import { setImmediate } from 'node:timers/promises';
 import { afterAll, beforeAll, expect, test, vi } from 'vitest';
 import { localMeaningEncoder } from '../../src/backend/meaningEncoder';
+import { errorText } from '../../src/domain/result';
+
+vi.mock('node:fs/promises', { spy: true });
+
+vi.mock('node:fs/promises', async (importOriginal) => {
+  const files = await importOriginal<typeof import('node:fs/promises')>();
+  return {
+    ...files,
+    async access(file: string, mode?: number) {
+      if (file.endsWith(path.join('missing', 'small', 'tokenizer.json'))) {
+        throw Object.assign(new Error(`ENOENT: inaccessible tokenizer: ${file}`), { code: 'ENOENT', path: file });
+      }
+      await files.access(file, mode);
+    },
+  };
+});
 
 const runtime = vi.hoisted(() => ({
   env: { allowRemoteModels: true, useFSCache: true },
@@ -106,8 +124,65 @@ test.each(['passage', 'query'] as const)('preserves every overlong %s token in o
 });
 
 test('reports missing files for the requested size', async () => {
-  const encoder = localMeaningEncoder(path.join(root, 'unstaged'));
-  await expect(encoder.encode('small', 'query', ['credit'])).rejects.toThrow(
-    'The small meaning search model files are missing.',
-  );
+  const unstaged = path.join(root, 'unstaged');
+  const encoder = localMeaningEncoder(unstaged);
+  await expect(encoder.encode('small', 'query', ['credit'])).rejects.toMatchObject({
+    message: 'The small meaning search model files are missing.',
+    code: 'missingModel',
+    cause: { code: 'ENOENT', path: expect.stringContaining(unstaged + path.sep) },
+  });
+});
+
+test('reports the first required file even when a later access fails sooner', async () => {
+  const config = path.join(root, 'medium', 'config.json');
+  const tokenizer = path.join(root, 'medium', 'tokenizer.json');
+  const configError = Object.assign(new Error(`ENOENT: no such file or directory, access '${config}'`), {
+    code: 'ENOENT',
+  });
+  const { access } = await vi.importActual<typeof fs>('node:fs/promises');
+  const spy = vi.spyOn(fs, 'access').mockImplementation(async (file, mode) => {
+    if (file === config) {
+      await setImmediate();
+      throw configError;
+    }
+    if (file === tokenizer) {
+      throw Object.assign(new Error(`ENOENT: no such file or directory, access '${tokenizer}'`), { code: 'ENOENT' });
+    }
+    await access(file, mode);
+  });
+  try {
+    const failure = await localMeaningEncoder(root).encode('medium', 'query', ['credit'])
+      .catch((error: unknown) => error);
+    expect(errorText(failure)).toContain(configError.message);
+    expect(failure).toMatchObject({ code: 'missingModel', cause: configError });
+  } finally {
+    spy.mockRestore();
+  }
+});
+
+test('builds the model inputs at the widest of 1.1 million token rows', async () => {
+  const count = 1_100_000;
+  const checked = new Error('Model inputs checked');
+  runtime.tokenize.mockReturnValue([101, 102]);
+  runtime.tokenize.mockReturnValueOnce([101, 123, 102]);
+  runtime.load.mockImplementationOnce(async () => Object.assign((inputs: HiddenInput) => {
+    expect(inputs.input_ids.dims).toEqual([count, 3]);
+    throw checked;
+  }, { dispose: () => {} }));
+  const encoder = localMeaningEncoder(root);
+  try {
+    await expect(encoder.encode('small', 'passage', Array<string>(count).fill('Agreement'))).rejects.toBe(checked);
+  } finally {
+    await encoder.dispose();
+    runtime.tokenize.mockReset();
+  }
+}, 30_000);
+
+
+test('reports the first required missing model file even when later checks would finish sooner', async () => {
+  const missingRoot = path.join(root, 'missing');
+  const first = path.join(missingRoot, 'small', 'config.json');
+  await expect(localMeaningEncoder(missingRoot).check!('small')).rejects.toMatchObject({
+    code: 'missingModel', cause: { code: 'ENOENT', path: first },
+  });
 });

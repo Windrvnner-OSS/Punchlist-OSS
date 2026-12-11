@@ -1,4 +1,7 @@
+import { processDeadlines } from '../setup/processDeadlines';
 // Regressions for data-integrity defects.
+import { expectOk } from '../expectOk';
+import { chained } from '../../src/domain/errors';
 import { ask } from './conversationFixtures';
 import { describe, it, expect, vi } from 'vitest';
 const kept = vi.hoisted(() => ({ undoKept: 200, auditEntries: 200 }));
@@ -21,6 +24,8 @@ import { mockAi, mockDocuments, mockSession, mockFirstPass, type MockOptions } f
 import { CreateDeal, DeleteDeal } from '../../src/app/commands/deals';
 import { CreateQuestion, EditQuestionField, DeleteQuestion } from '../../src/app/commands/questions';
 import { dealFindings, dealQuestions } from '../../src/app/state';
+
+vi.setConfig(processDeadlines('testTimeout'));
 
 let t = 0; const clock = { now: () => new Date(Date.UTC(2026, 10, 9, 16, 0, 0, t++)).toISOString() };
 let seq = 0; const ids = { next: (p: string) => `${p}_01HZZZZZZZZZZZZZZZV${String(seq++).padStart(7, '0')}` };
@@ -66,7 +71,8 @@ describe('deleting a deal', () => {
     await m.store.dispatch(DeleteQuestion, { dealId: nod, questionId: dealQuestions(m.store.get(), nod)[1].id });       // leaves a tombstone under the deal
     const nodIds = [...dealFindings(m.store.get(), nod).map((f) => f.id), ...dealQuestions(m.store.get(), nod).map((q) => q.id)];
     expect(nodIds.length).toBe(4);
-    const r = await m.store.dispatch(DeleteDeal, { dealId: nod, typedName: 'Project Nod' }); expect(r.ok).toBe(true);
+    const r = await m.store.dispatch(DeleteDeal, { dealId: nod, typedName: 'Project Nod' });
+    expectOk(r);
     // read afresh from what is stored (the change files keep their lines: a deal's are passed over once it is deleted)
     const read = memRepo(clock.now, m.kv); const value = <T,>(r: { ok: boolean; value?: T }) => (r.ok ? r.value : undefined);
     for (const id of nodIds) { expect(value(await read.get(id.startsWith('q_') ? 'question' : 'finding', id))).toBeNull(); expect(value(await read.audit(id))).toEqual([]); }     // no record and no history of any of them
@@ -102,7 +108,7 @@ describe('the operation journal', () => {
     await new Promise((r) => setTimeout(r, 20));
     const kept = await m.repo.list('op'); const stored = kept.ok ? kept.value.length : -1; const inMemory = Object.keys(m.store.get().ops).length;
     expect(stored).toBeLessThanOrEqual(251); expect(stored).toBeGreaterThanOrEqual(200); expect(inMemory).toBe(stored);
-    expect((await m.store.undo(last.value.opId)).ok).toBe(true);                           // the newest is still undoable
+    expectOk(await m.store.undo(last.value.opId));                           // the newest is still undoable
     expect(m.store.get().questions[q.id].text).toBe('edit 618');
     const history = await m.repo.audit(q.id); expect(history.ok && history.value.length).toBeLessThanOrEqual(200);
     const again = make(m.kv); await again.store.boot(); await again.store.loadDeal(dealId);
@@ -125,7 +131,7 @@ describe('the operation journal', () => {
     const stored = await m.repo.list('op');
     expect(stored.ok && stored.value.length).toBeLessThanOrEqual(111);
     expect(stored.ok && stored.value.length).toBeGreaterThanOrEqual(60);
-    expect((await m.store.undo(last.value.opId)).ok).toBe(true);
+    expectOk(await m.store.undo(last.value.opId));
     const history = await m.repo.audit(q.id); expect(history.ok && history.value.length).toBeLessThanOrEqual(90);
     expect(history.ok && history.value.length).toBeGreaterThan(60);
     Object.assign(kept, { undoKept: 200, auditEntries: 200 });
@@ -199,7 +205,7 @@ describe('data integrity follow-ups', () => {
     const dealId = await deal(made, 'Proseware');
     const csv = 'Number,Question,Status\n20,Fine,Open\n,,\n,,\n21,Answered without a response,Answered\n';
     const table = readCsv(new TextEncoder().encode(csv));
-    if (!table.ok) throw new Error(table.error.message);
+    if (!table.ok) throw chained(table.error.message, table.error);
     const { columns, lines, rows } = table.value;
     const prepared = prepareImport(rows, suggestMapping(columns), lines);
     expect(previewImport(made.store, dealId, prepared.rows)).toMatchObject({
@@ -224,7 +230,7 @@ describe('data integrity follow-ups', () => {
     expect(String(fit.table[1][1])).toMatch(/\[cut: longer than Excel allows in one cell\]$/);
     expect(fit.table[2]).toEqual([2, 'short']);
     // nothing the app saves needs this any more (one cell is the limit for every exported text); it stays as a safety net
-    expect((await csvCodec.write('Q&A log', fit.table)).ok).toBe(true);
+    expectOk(await csvCodec.write('Q&A log', fit.table));
   });
 
   it('a stored record with no data is skipped and reported, and the rest of the deal still loads', async () => {

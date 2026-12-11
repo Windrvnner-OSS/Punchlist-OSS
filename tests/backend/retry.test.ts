@@ -1,9 +1,10 @@
 /** Every AI call is asked again quietly before a failure is shown (decisions: Retries; src/backend/retry.ts). */
-import { describe, it, expect, vi } from 'vitest';
+import { beforeAll, describe, it, expect, vi } from 'vitest';
+import { expectOk } from '../expectOk';
 import { retrier, curable } from '../../src/backend/retry';
 import { setup, val, deal, doc, OK, itemsIn, Mem, agentReads, runState, type Call, nth } from './reviewKit';
 import type { Checklist } from '../../src/backend/ai';
-import { noted } from '../../src/ports/errorNotes';
+import { installErrorNotes, noted } from '../../src/ports/errorNotes';
 
 const setting = vi.hoisted(() => ({ aiRetries: undefined as number | undefined }));
 vi.mock('../../src/control', async (original) => {
@@ -16,6 +17,25 @@ vi.mock('../../src/control', async (original) => {
 });
 
 const fail = (extra: object = {}) => Object.assign(new Error('said 500: internal'), extra);
+
+it.each([false, true])('retries on the default clock for empty=%s', async (empty) => {
+  vi.useFakeTimers();
+  try {
+    const started = Date.now();
+    const times: number[] = [];
+    const result = retrier()(async () => {
+      times.push(Date.now() - started);
+      if (times.length === 3) return 'ok';
+      if (empty) return ' ';
+      throw fail();
+    }, (reply) => !reply.trim());
+    await vi.runAllTimersAsync();
+    await expect(result).resolves.toBe('ok');
+    expect(times).toEqual([0, 2000, 6000]);
+  } finally {
+    vi.useRealTimers();
+  }
+});
 
 describe('the retry policy', () => {
   it.each([[0, 1], [4, 5]])('uses %i retries from the control file for %i attempts', async (retries, attempts) => {
@@ -50,6 +70,26 @@ describe('the retry policy', () => {
       await expect(retried(async () => { n++; throw e; })).rejects.toBe(e); expect(n).toBe(1);
     }
     for (const e of [fail(), fail({ status: 500 }), fail({ status: 503 }), new SyntaxError('Unexpected end of JSON input'), new Error('declined to answer this'), null, undefined]) expect(curable(e)).toBe(true);
+  });
+
+  it('records both failed attempts before a successful reply', async () => {
+    const record = vi.fn();
+    installErrorNotes(record);
+    try {
+      const first = fail({ provider: 'test-provider', model: 'test-model' });
+      const second = new Error('service said: try again\n整');
+      const go = vi.fn<() => Promise<string>>()
+        .mockRejectedValueOnce(first)
+        .mockRejectedValueOnce(second)
+        .mockResolvedValueOnce('ready');
+      await expect(retrier({ retries: 2, sleep: async () => {} })(go)).resolves.toBe('ready');
+      expect(record.mock.calls.map(([note]) => note.text)).toEqual([
+        'test-provider (test-model): said 500: internal',
+        second.message,
+      ]);
+    } finally {
+      installErrorNotes(undefined);
+    }
   });
 
   it('every call gets its retries, however many calls before it failed', async () => {
@@ -124,13 +164,20 @@ describe('every AI feature gets it', () => {
   const docs = { d1: [doc(1, 'Credit Agreement.pdf', { summary: 'Senior credit agreement.', keywords: ['lock-up'] }), doc(2, 'Term sheet.pdf', { summary: 'Term sheet.', keywords: ['margin'] })] };
   const reply = (c: Call) => ({ items: itemsIn(c).map((it) => ({ id: it.tag, ...OK(c) })) });
 
-  it('a first pass of 2,100 items whose every call fails once, or comes back empty once, settles every item, and the usage log counts each try', async () => {
+  let expected: { gaps: unknown[]; written: unknown[] };
+  beforeAll(async () => {
     const clean = setup((c) => (itemsIn(c).length ? reply(c) : {}), docs, { checklist: () => big, shared: new Mem(), installId: 'pc' }); await deal(clean.repo);
-    const expected = val(await clean.ai.firstPass('d1')); expect(expected.unsettled).toEqual([]);
+    const result = val(await clean.ai.firstPass('d1'));
+    expect(result.unsettled).toEqual([]);
+    expected = result;
     // every item really goes to the check agent; the standard model settles the spot check of the passes: a flat 5
     expect(clean.agentCalls.length).toBeGreaterThan(100);
     expect(clean.calls.flatMap((c) => itemsIn(c)).length).toBe(5);
-    for (const how of ['fails', 'empty'] as const) {
+  });
+
+  it.each(['fails', 'empty'] as const)(
+    'settles all 2,100 items and counts both tries when every first request %s',
+    async (how) => {
       const seen = new Set<string>(); const usage: { calls: { calls: number }[] }[] = [];
       // each call fails or comes back empty the first time it is asked
       const flaky = () => { if (how === 'fails') throw fail(); return ''; };
@@ -166,8 +213,8 @@ describe('every AI feature gets it', () => {
       expect(s.agentCalls.length % 2).toBe(0);
       const counted = usage.flatMap((u) => u.calls).reduce((a, l) => a + l.calls, 0);
       expect(counted).toBeGreaterThanOrEqual(asked.length + s.agentCalls.length);
-    }
-  }, 60_000);
+    },
+  );
 
   it('a draft whose first reply is empty is asked again and drafted; one that fails every try says so, as it always has', async () => {
     let n = 0;
@@ -187,7 +234,8 @@ describe('every AI feature gets it', () => {
     );
     await deal(s.repo);
     const r = await s.ai.draft({ dealId: 'd1', questionId: 'q1', questionText: 'What is the lock-up ratio?' });
-    expect(r.ok).toBe(true); expect(n).toBeGreaterThanOrEqual(2);
+    expectOk(r);
+    expect(n).toBeGreaterThanOrEqual(2);
     const down = setup((c) => { if (!itemsIn(c).length && !c.prompt.includes('Which')) throw fail(); return {}; }, docs, {});
     await deal(down.repo);
     const d = await down.ai.draft({ dealId: 'd1', questionId: 'q1', questionText: 'What is the lock-up ratio?' });

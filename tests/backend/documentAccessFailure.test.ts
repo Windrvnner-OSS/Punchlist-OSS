@@ -1,10 +1,11 @@
 // @vitest-environment node
 import fs from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
+import { withEvidenceDocs } from './evidenceDocsKit';
 import type { AiDocs } from '../../src/backend/ai';
 import { awayReason } from '../../src/backend/checkAway';
 import { closedFolderReader, folderPlacement } from '../../src/backend/folderPlacement';
-import { errorChainText } from '../../src/domain/result';
+import { errorText } from '../../src/domain/result';
 import { walk } from '../../src/backend/roomListing';
 import { deal, doc, finding, Mem, setup, val } from './reviewKit';
 import { FA, IM, LOCKUP_FLAG, MODEL, TS, TWELVE, twelve, setup as setupAi } from './aiKit';
@@ -16,13 +17,13 @@ const noItems = () => ({ broad: [], product: [], sector: [] });
 const checklist = () => ({ ...noItems(), broad: [{ id: 'c1', text: 'Agreement is signed' }] });
 
 function ports(records: ReturnType<typeof doc>[], shut: NonNullable<AiDocs['shut']>): AiDocs {
-  return {
+  return withEvidenceDocs({
     attachedRoom: () => 'Attachments',
     records: () => records,
     wanted: async (_dealId, ids) => records.filter(({ docId }) => ids.includes(docId))
       .map(({ docId, name }) => ({ docId, name, read: () => new TextEncoder().encode(name) })),
     shut,
-  };
+  });
 }
 
 describe('document access reads', () => {
@@ -122,7 +123,7 @@ describe('document access reads', () => {
   it('surfaces failed room walks when the caller needs a complete listing', async () => {
     const listing = vi.spyOn(fs.promises, 'readdir').mockRejectedValue(broken());
     try {
-      const result = await walk('/room').catch(errorChainText);
+      const result = await walk('/room').catch(errorText);
       expect(result).toEqual(expect.stringContaining(diagnostic));
       expect(listing.mock.calls.length).toBeGreaterThan(1);
     } finally {
@@ -136,7 +137,7 @@ describe('document access reads', () => {
       return null;
     });
     const placement = folderPlacement({
-      local: { read, write: vi.fn() },
+      local: { read, write: vi.fn(), list: () => [] },
       folders: async () => [],
       here: () => false,
       same: () => false,
@@ -147,7 +148,7 @@ describe('document access reads', () => {
     } catch (error) {
       failure = error;
     }
-    expect(errorChainText(failure)).toContain(diagnostic);
+    expect(errorText(failure)).toContain(diagnostic);
     expect(read.mock.calls.filter(([file]) => file === 'folders.json').length).toBeGreaterThan(1);
   });
 
@@ -160,7 +161,7 @@ describe('document access reads', () => {
       } catch (error) {
         failure = error;
       }
-      expect(errorChainText(failure)).toContain(diagnostic);
+      expect(errorText(failure)).toContain(diagnostic);
     } finally {
       listing.mockRestore();
     }

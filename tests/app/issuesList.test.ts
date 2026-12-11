@@ -1,9 +1,12 @@
+import { processDeadlines } from '../setup/processDeadlines';
 // Importing an issues list, at deal scale: a 164-point list into a deal with 126 findings. Each point becomes a
 // finding unless it joins one: 23 join a finding already raised and 4 join an earlier point's. Every finding a point is on
 // is marked with it. Undo takes the import back exactly: its findings go and only its marks come off.
+import { expectOk } from '../expectOk';
+import { chained } from '../../src/domain/errors';
 import { describe, it, expect, vi } from 'vitest';
 import { Store } from '../../src/app/store';
-import { memRepo, disk } from '../adapters/memRepo';
+import { memRepo, disk, ELSEWHERE } from '../adapters/memRepo';
 import { mockAi, mockDocuments, mockSession } from '../adapters/mocks';
 import { CreateDeal } from '../../src/app/commands/deals';
 import {
@@ -18,7 +21,7 @@ import { ImportIssuesList, RemoveIssuesList, removable, removalImpact } from '..
 import { Undo } from '../../src/app/commands/undo';
 import { csvCodec } from '../../src/adapters/spreadsheet';
 import { MemoryLocal } from '../adapters/local';
-import { dealFindings } from '../../src/app/state';
+import { dealFindings, FIRM } from '../../src/app/state';
 import { Deleted } from '../../src/app/actions/readRecordVersions';
 import { deletedIssuesLists } from '../../src/app/deletedView';
 import { fail } from '../../src/domain/result';
@@ -26,6 +29,8 @@ import { Finding, Question } from '../../src/domain/model';
 import { derivedId } from '../../src/domain/derivedId';
 import { portfolioQuestions } from '../fixtures/portfolioQuestions';
 import { issuesListClock, planIssuesListSeed } from './issuesListKit';
+
+vi.setConfig(processDeadlines('testTimeout'));
 
 const clock = issuesListClock();
 let seq = 0; const ids = { next: (p: string) => `${p}_01HZZZZZZZZZZZZZZZZ${String(seq++).padStart(7, '0')}` };
@@ -44,19 +49,52 @@ function approvedRemoval(store: Store, dealId: string) {
 }
 
 describe('confirmed issues list removal', () => {
+  it('removes the untouched finding after 25 reimports and restores its ownership on Undo', async () => {
+    const { store, dealId, had } = await dealWith(126);
+    const list = { dealId, doc: DOC, list: LIST };
+    const point = { n: '1', text: 'The reserve is not defined.', title: 'Reserve definition', workstream: 'Legal' };
+    const seen = new Set<string>();
+    for (let repeat = 0; repeat <= 25; repeat++) {
+      const imported = await store.dispatch(ImportIssuesList, { ...list, points: [point] });
+      expectOk(imported);
+      const finding = dealFindings(store.get(), dealId).find(({ id }) => !had.includes(id))!;
+      seen.add(finding.id);
+      if (repeat < 25) {
+        expectOk(await store.dispatch(DeleteFinding, { dealId, findingId: finding.id }));
+      }
+    }
+    expect(seen.size).toBe(26);
+    const findingId = [...seen].at(-1)!;
+    const joined = addMark(had[0], 'The hedge covenant lacks a minimum term.', '2');
+    expectOk(await store.dispatch(ImportIssuesList, { ...list, points: [joined] }));
+    const impact = removable(store.get(), dealId, DOC);
+    expect(impact.made.map(({ id }) => id)).toEqual([findingId]);
+    expect(impact.joined.map(({ id }) => id)).toEqual([had[0]]);
+    expect(store.get().findings[findingId].onLists?.[0].createdRepeat).toBe(25);
+    expect(store.get().findings[had[0]].onLists?.[0].createdRepeat).toBeUndefined();
+
+    const removal = await store.dispatch(RemoveIssuesList, approvedRemoval(store, dealId));
+    if (!removal.ok) throw new Error(removal.error.message);
+    expect(store.get().tombstones[findingId]).toMatchObject({ kind: 'finding' });
+    expect(store.get().findings[had[0]].onLists).toBeUndefined();
+    expectOk(await store.dispatch(Undo, { opId: removal.value.opId }));
+    expect(store.get().tombstones[findingId]).toBeUndefined();
+    expect(removable(store.get(), dealId, DOC).made.map(({ id }) => id)).toEqual([findingId]);
+  });
+
   it('refuses a queued removal when another mark has joined the same finding', async () => {
     const { store, dealId, had } = await dealWith(1);
     const first = addMark(had[0], 'Distributions are permitted before the debt service test.', '1');
     const second = addMark(had[0], 'The debt service test does not define adjusted cash flow.', '2');
     const list = { dealId, doc: DOC, list: LIST };
-    expect((await store.dispatch(ImportIssuesList, { ...list, points: [first] })).ok).toBe(true);
+    expectOk(await store.dispatch(ImportIssuesList, { ...list, points: [first] }));
     const approval = approvedRemoval(store, dealId);
     const adding = store.dispatch(ImportIssuesList, { ...list, points: [second] });
     const removing = store.dispatch(RemoveIssuesList, approval);
-    expect((await adding).ok).toBe(true);
+    expectOk(await adding);
     expect(await removing).toMatchObject({ ok: false, error: { kind: 'rejected' } });
     expect(store.get().findings[had[0]].onLists?.map(({ text }) => text)).toEqual([first.text, second.text]);
-    expect((await store.dispatch(RemoveIssuesList, approvedRemoval(store, dealId))).ok).toBe(true);
+    expectOk(await store.dispatch(RemoveIssuesList, approvedRemoval(store, dealId)));
     expect(store.get().findings[had[0]].onLists).toBeUndefined();
   });
 
@@ -65,7 +103,7 @@ describe('confirmed issues list removal', () => {
     const first = addMark(had[0], 'The reserve replenishment period is not defined.', '1');
     const second = addMark(had[1], 'The hedge covenant lacks a minimum term.', '2');
     const list = { dealId, doc: DOC, list: LIST };
-    expect((await store.dispatch(ImportIssuesList, { ...list, points: [first] })).ok).toBe(true);
+    expectOk(await store.dispatch(ImportIssuesList, { ...list, points: [first] }));
     const approval = confirmed ? approvedRemoval(store, dealId) : { dealId, doc: DOC };
     const repo = store.services.repo;
     const transact = repo.transaction.bind(repo);
@@ -76,7 +114,7 @@ describe('confirmed issues list removal', () => {
     const failed = Object.values(store.get().ops)
       .find((op) => op.command === 'RemoveIssuesList' && op.state === 'failed')!;
     expect(failed.input).toEqual(approval);
-    expect((await store.dispatch(ImportIssuesList, { ...list, points: [second] })).ok).toBe(true);
+    expectOk(await store.dispatch(ImportIssuesList, { ...list, points: [second] }));
     expect(await store.retryOp(failed.id)).toMatchObject({ ok: false, error: { kind: 'rejected' } });
     expect(had.map((id) => store.get().findings[id].onLists?.[0].text)).toEqual([first.text, second.text]);
   });
@@ -99,7 +137,7 @@ describe('removal while another PC changes the approved list', () => {
       index: { dealId, add: questions.map(({ id }) => ({ kind: 'question' as const, id })) },
       audit: [],
     });
-    expect(filed.ok).toBe(true);
+    expectOk(filed);
     await store.loadDeal(dealId);
     const had = findingIds(store, dealId);
     const list = { dealId, doc: DOC, list: LIST };
@@ -107,7 +145,7 @@ describe('removal while another PC changes the approved list', () => {
       addMark(had[0], 'Distributions are permitted before the debt service test.', '1'),
       { n: '2', text: 'The hedge covenant lacks a minimum term.', title: 'Hedge covenant term', workstream: 'Legal' },
     ] });
-    expect(imported.ok).toBe(true);
+    expectOk(imported);
     return { store, dealId, had };
   }
 
@@ -174,7 +212,7 @@ describe('removal while another PC changes the approved list', () => {
       const removed = await repo.list('tombstone', dealId);
       expect(removed.ok && removed.value.length).toBe(0);
     }
-  }, 120_000);
+  });
 });
 const findingIds = (store: Store, dealId: string) =>
   dealFindings(store.get(), dealId).map((finding) => finding.id).sort();
@@ -190,16 +228,16 @@ async function startDeal() {
   await store.boot();
   await store.dispatch(CreateDeal, { name: 'Proseware', folders: [] });
   const dealId = Object.values(store.get().deals)[0].id;
-  return { store, dealId };
+  return { store, repo, dealId };
 }
 
 async function dealWith(findings: number) {
-  const { store, dealId } = await startDeal();
+  const { store, repo, dealId } = await startDeal();
   await store.loadDeal(dealId);
   for (let index = 0; index < findings; index++) {
     await store.dispatch(CreateFinding, findingInput(dealId, index), { quiet: true });
   }
-  return { store, dealId, had: findingIds(store, dealId) };
+  return { store, repo, dealId, had: findingIds(store, dealId) };
 }
 
 /** Put the 126 existing findings in one real transaction before testing import and Undo (#130). */
@@ -211,13 +249,55 @@ async function seedEarlierFindings(store: Store, dealId: string, count: number) 
     index,
     audit: plans.flatMap(({ plan, at, opId }) => plan.audit.map((entry) => ({ ...entry, at, actor, opId }))),
   });
-  if (!seeded.ok) throw new Error(seeded.error.message);
+  if (!seeded.ok) throw chained(seeded.error.message, seeded.error);
 }
 /** the 164 points, as the dialog sends them: 23 join a finding (`had[k * 5]`), 4 join an earlier point */
 const points = (had: string[]) => Array.from({ length: 164 }, (_, k) => ({ n: String(k + 1), text: `Point ${k + 1} as counsel wrote it.`, title: `Point ${k + 1}`, workstream: k % 2 ? 'Legal' : 'Financial',
   ...(k % 7 === 0 && k < 161 ? { join: had[(k / 7) * 5] } : ({ 60: { after: 25 }, 79: { after: 29 }, 103: { after: 61 }, 141: { after: 112 } } as Record<number, { after: number }>)[k] ?? {}) }));
 
 describe('importing an issues list', () => {
+  it('imports the rest of the list while a point waits on a finding in two versions', async () => {
+    const { store, repo, dealId, had } = await dealWith(1);
+    const target = store.get().findings[had[0]];
+    expect(repo.peer.edit('finding', target.id, { ...target, title: 'Peer version' }, ELSEWHERE)).toBe('conflict');
+    await store.refreshSync();
+
+    const imported = await store.dispatch(ImportIssuesList, { dealId, doc: DOC, list: LIST, points: [
+      addMark(target.id, 'A waiting point.', '1'),
+      { n: '2', text: 'A new point.', title: 'Second', workstream: 'Legal' },
+    ] });
+    expectOk(imported);
+    const marked = dealFindings(store.get(), dealId).flatMap(({ onLists }) => onLists ?? []);
+    expect(marked).toMatchObject([{ doc: DOC, n: '2' }]);
+    expect(store.get().ui.toasts.at(-1)?.text).toBe(
+      'Imported 1 finding · 0 already raised · 1 point waits on a finding in two versions',
+    );
+  });
+
+  it('plans writes in first-touch order and audits creations before edits', async () => {
+    const { store, dealId, had } = await dealWith(1);
+    const at = '2026-11-17T10:00:00.005Z';
+    const input = ImportIssuesList.input.parse({ dealId, doc: DOC, list: LIST, points: [
+      addMark(had[0], 'A joined point.', '1'),
+      { n: '2', text: 'A new point.', title: 'Second', workstream: 'Legal' },
+      { n: '3', text: 'Another new point.', title: 'Third', workstream: 'Legal' },
+    ] });
+    const planned = ImportIssuesList.plan(store.get(), input, {
+      at, actor: 'Analyst', firm: FIRM, opId: ids.next('op'), ids, commands: store.commands,
+    });
+    expectOk(planned);
+    const { upserts, audit } = planned.value;
+    expect(upserts.map(({ record }) => record.title)).toEqual([store.get().findings[had[0]].title, 'Second', 'Third']);
+    expect(upserts.slice(1).map(({ record }) => record.raisedAt)).toEqual([
+      '2026-11-17T10:00:00.004Z', '2026-11-17T10:00:00.003Z',
+    ]);
+    expect(audit.map(({ kind, recordId, text }) => [kind, recordId, text])).toEqual([
+      ['created', upserts[1].record.id, 'Second'],
+      ['created', upserts[2].record.id, 'Third'],
+      ['edited', had[0], 'Issues list imported'],
+    ]);
+  });
+
   it('makes 137 findings in the list’s order, joins 27 points, marks every finding a point is on, and Undo takes it all back', async () => {
     const { store, dealId } = await startDeal();
     await seedEarlierFindings(store, dealId, 126);
@@ -225,7 +305,7 @@ describe('importing an issues list', () => {
     const had = findingIds(store, dealId);
     const before = Object.fromEntries(had.map((id) => [id, store.get().findings[id]]));
     const r = await store.dispatch(ImportIssuesList, { dealId, doc: DOC, list: LIST, points: points(had) });
-    expect(r.ok).toBe(true);
+    expectOk(r);
     const all = dealFindings(store.get(), dealId); const made = all.filter((f) => !had.includes(f.id));
     expect(made.length).toBe(137); expect(all.length).toBe(263);
     expect(store.get().ui.toasts.at(-1)?.text).toBe('Imported 137 findings · 27 already raised');
@@ -241,7 +321,7 @@ describe('importing an issues list', () => {
     expect(all.filter((f) => f.onLists?.length).length).toBe(160);
     // Undo: back to the 126 findings exactly as they were
     const opId = (r as { value: { opId: string } }).value.opId;
-    expect((await store.dispatch(Undo, { opId })).ok).toBe(true);
+    expectOk(await store.dispatch(Undo, { opId }));
     const back = dealFindings(store.get(), dealId);
     expect(back.map((f) => f.id).sort()).toEqual(had);
     expect(back.every((f) => !f.onLists?.length)).toBe(true);
@@ -273,7 +353,7 @@ describe('importing an issues list', () => {
     const made = await store.dispatch(ImportIssuesList, {
       dealId, doc: DOC, list, points: [{ n: '1', text, title: text, workstream: 'Legal' }],
     });
-    expect(made.ok).toBe(true);
+    expectOk(made);
     const [finding] = dealFindings(store.get(), dealId);
     expect(finding.title).toBe(text);
     expect(finding.body).toEqual([text]);
@@ -286,7 +366,7 @@ describe('importing an issues list', () => {
     expect(dealFindings(store.get(), dealId).length).toBe(155);
     // again, and with one new point and one the person checks to keep as its own
     const again = await store.dispatch(ImportIssuesList, { dealId, doc: DOC, list: LIST, points: [...pts.slice(0, 149), { ...pts[149], own: true }, { n: '151', text: 'A new point.', title: 'New', workstream: 'Legal' }] });
-    expect(again.ok).toBe(true);
+    expectOk(again);
     expect(dealFindings(store.get(), dealId).length).toBe(157);
     expect(store.get().ui.toasts.at(-1)?.text).toBe('Imported 2 findings · 149 already raised');
     // another list with the same numbers is another list
@@ -318,15 +398,20 @@ describe('importing an issues list', () => {
     const { store, dealId } = await dealWith(0);
     const r = await store.dispatch(ImportIssuesList, { dealId, doc: DOC, list: LIST, points: [{ n: '1', text: 'A point.', title: 'One', workstream: 'Legal' }] });
     const f = dealFindings(store.get(), dealId)[0];
-    expect((await store.dispatch(CreateQuestion, { dealId, text: 'Please confirm the position.', linkedFinding: f.id })).ok).toBe(true);
+    expectOk(await store.dispatch(CreateQuestion, { dealId, text: 'Please confirm the position.',
+      linkedFinding: f.id }));
     const u = await store.dispatch(Undo, { opId: (r as { value: { opId: string } }).value.opId });
-    expect(u.ok).toBe(false); if (!u.ok) expect(u.error.message).toContain('is linked to an imported finding');
+    const [question] = Object.values(store.get().questions);
+    expect(u).toMatchObject({ ok: false, error: {
+      recordId: question.id, message: `Q${question.n} is linked to an imported finding`,
+    } });
     expect(store.get().findings[f.id]).toBeDefined();
   });
   it('a point whose finding was deleted while the list was read becomes a finding of its own: nothing is lost', async () => {
     const { store, dealId, had } = await dealWith(2);
     await store.dispatch(DeleteFinding, { dealId, findingId: had[0] });
-    expect((await store.dispatch(ImportIssuesList, { dealId, doc: DOC, list: LIST, points: [{ n: '4', text: 'Still raised.', title: 'Four', workstream: 'Legal', join: had[0] }] })).ok).toBe(true);
+    expectOk(await store.dispatch(ImportIssuesList, { dealId, doc: DOC, list: LIST, points: [{ n: '4',
+      text: 'Still raised.', title: 'Four', workstream: 'Legal', join: had[0] }] }));
     expect(dealFindings(store.get(), dealId).map((f) => f.title)).toContain('Four');
   });
   it('Undo is refused once an imported finding has been edited, so the edit is not lost', async () => {
@@ -356,7 +441,7 @@ describe('importing an issues list', () => {
     expect(shown.ok && shown.value.lists[0].raised).toBe(removable(store.get(), dealId, DOC)!.raised);
     expect(shown.ok && shown.value.lists[0].findingsDeleted).toHaveLength(133);
     const r = await store.dispatch(RemoveIssuesList, { dealId, doc: DOC });
-    expect(r.ok).toBe(true);
+    expectOk(r);
     expect(store.get().ui.toasts.at(-1)?.text).toBe('Removed 133 findings · 3 findings kept, changed since');
     const left = dealFindings(store.get(), dealId);
     expect(left.map((f) => f.id).sort()).toEqual([...had, a.id, b.id, c.id].sort());
@@ -367,7 +452,7 @@ describe('importing an issues list', () => {
     // each removed finding is in Deleted, and can be put back one at a time, with its mark
     const p9 = made.find((f) => f.title === 'Point 9')!;
     expect(store.get().tombstones[p9.id]).toMatchObject({ kind: 'finding', title: 'Point 9' });
-    expect((await store.dispatch(RestoreFinding, { dealId, findingId: p9.id })).ok).toBe(true);
+    expectOk(await store.dispatch(RestoreFinding, { dealId, findingId: p9.id }));
     expect(store.get().findings[p9.id].onLists).toEqual(p9.onLists);
     // a finding a person put back is theirs now, like the ones they changed: the list is not offered again
     expect(removable(store.get(), dealId, DOC)).toMatchObject({ made: [], joined: [], kept: 4 });
@@ -378,7 +463,7 @@ describe('importing an issues list', () => {
     const was = JSON.stringify(dealFindings(store.get(), dealId).map((f) => [f.id, f.title, f.onLists]).sort());
     const r = await store.dispatch(RemoveIssuesList, { dealId, doc: DOC });
     expect(dealFindings(store.get(), dealId).length).toBe(126);
-    expect((await store.dispatch(Undo, { opId: (r as { value: { opId: string } }).value.opId })).ok).toBe(true);
+    expectOk(await store.dispatch(Undo, { opId: (r as { value: { opId: string } }).value.opId }));
     expect(JSON.stringify(dealFindings(store.get(), dealId).map((f) => [f.id, f.title, f.onLists]).sort())).toBe(was);
     expect(Object.values(store.get().tombstones).filter((t) => t.dealId === dealId).length).toBe(0);
     // a list with nothing left to remove is refused, and changes nothing
@@ -404,7 +489,7 @@ describe('importing an issues list', () => {
     const back = made.find((f) => store.get().tombstones[f.id])!;
     await store.dispatch(RestoreFinding, { dealId, findingId: back.id }); await store.dispatch(DeleteFinding, { dealId, findingId: back.id });
     // the Undo still goes through: the mark goes back on the edited finding, the others come back, and the delete stands
-    expect((await store.dispatch(Undo, { opId: (r as { value: { opId: string } }).value.opId })).ok).toBe(true);
+    expectOk(await store.dispatch(Undo, { opId: (r as { value: { opId: string } }).value.opId }));
     expect(store.get().findings[had[0]]).toMatchObject({ title: 'Edited since', onLists: [expect.objectContaining({ n: '6' })] });
     expect(dealFindings(store.get(), dealId).length).toBe(10 + 4);
     expect(store.get().tombstones[back.id]).toBeTruthy();

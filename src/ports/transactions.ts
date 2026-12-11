@@ -1,4 +1,4 @@
-import type { AuditEntry, RecordKind } from '../domain/model';
+import type { AuditEntry, Operation, RecordKind } from '../domain/model';
 
 /**
  * expectedRev: number = optimistic check; null = must not exist yet; 'any' = overwrite without a check.
@@ -81,6 +81,8 @@ type ExpectedMembers = { dealId: string; kind: RecordKind; ids: string[] };
 export interface Transaction {
   writes: Write[];
   deletes?: Delete[];
+  /** Complete the operation's first settled receipt after its shared change has assigned the actual revisions. */
+  completeReceipt?: (revs: Record<string, number>) => Operation;
   /**
    * Read-only preconditions: each record must still be at this rev (0 when it does not exist) at commit, or the whole
    * transaction is refused with a conflict. Nothing is written to these records (#88).

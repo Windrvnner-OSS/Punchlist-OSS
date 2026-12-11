@@ -1,3 +1,4 @@
+import { expectOk } from '../expectOk';
 import { ask } from './conversationFixtures';
 import { describe, it, expect } from 'vitest';
 import { Store } from '../../src/app/store';
@@ -57,9 +58,11 @@ describe('my deals', () => {
     const d = Object.values(adoe.store.get().deals)[0];
     const sroe = await person('sroe', adoe.repo.shared);
     const r = await sroe.store.dispatch(SetDealMember, { dealId: d.id, on: true });
-    expect(r.ok).toBe(true);
+    expectOk(r);
     expect(isMine(sroe.store.get(), d.id)).toBe(true);
-    expect((await sroe.store.dispatch(SetDealMember, { dealId: d.id, on: true })).ok).toBe(false);
+    expect(await sroe.store.dispatch(SetDealMember, { dealId: d.id, on: true })).toMatchObject({
+      ok: false, error: { recordId: d.id, message: `${d.name} is already in your deals` },
+    });
     await sroe.store.undo((r as any).value.opId);
     expect(isMine(sroe.store.get(), d.id)).toBe(false);
     expect(isMine(adoe.store.get(), d.id)).toBe(true);                    // sroe's record is sroe's alone
@@ -77,7 +80,7 @@ describe('my deals', () => {
     const adoe = await person('adoe');
     await adoe.store.dispatch(CreateDeal, { name: 'Coho', folders: [] });
     const d = Object.values(adoe.store.get().deals)[0];
-    expect((await adoe.store.dispatch(DeleteDeal, { dealId: d.id, typedName: d.name })).ok).toBe(true);
+    expectOk(await adoe.store.dispatch(DeleteDeal, { dealId: d.id, typedName: d.name }));
     expect(Object.values(adoe.store.get().members).filter((m) => m.dealId === d.id)).toEqual([]);
   });
   it('a question across deals reaches only the person’s own deals', async () => {

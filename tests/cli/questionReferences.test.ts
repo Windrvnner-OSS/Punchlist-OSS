@@ -1,5 +1,8 @@
 // @vitest-environment node
-import { expect, test } from 'vitest';
+import { processDeadlines } from '../setup/processDeadlines';
+import { processTimeout } from '../deadlines';
+import { expect, test, vi } from 'vitest';
+import { expectOk } from '../expectOk';
 import { describeCatalog } from '../../src/app/catalog';
 import { TYPED_NAMES } from '../../src/app/typedNames';
 import { POSITIONALS } from '../../src/cli/positionals';
@@ -18,11 +21,11 @@ async function scaleDeal() {
   const first = pc('PC A', 'ada');
   const second = pc('PC B', 'bea');
   await first.store.boot();
-  expect((await first.store.dispatch(CreateDeal, { name: 'Solar Portfolio', folders: [] })).ok).toBe(true);
+  expectOk(await first.store.dispatch(CreateDeal, { name: 'Solar Portfolio', folders: [] }));
   const dealId = Object.keys(first.store.get().deals)[0];
   await first.store.loadDeal(dealId, { gaps: false });
   const rows = dealList().items.map((text, index) => row(index + 1, text));
-  expect((await first.store.dispatch(ImportQuestions, { dealId, rows })).ok).toBe(true);
+  expectOk(await first.store.dispatch(ImportQuestions, { dealId, rows }));
   carry(first.shared, second.shared);
   await second.store.boot();
   await second.store.loadDeal(dealId, { gaps: false });
@@ -32,7 +35,7 @@ async function scaleDeal() {
   for (const { id } of contested) {
     for (const [peer, response] of [[first, 'Executed copy filed'], [second, 'Only the draft is on file']] as const) {
       const saved = await peer.store.dispatch(SetResponse, { dealId, questionId: id, response });
-      expect(saved.ok, saved.ok ? '' : saved.error.message).toBe(true);
+      expectOk(saved);
     }
   }
   await syncAll(first, second);
@@ -58,7 +61,7 @@ test('answer, close and mark seen accept numbers in a deal with 2,400 questions 
   } finally {
     session.dispose();
   }
-}, 60_000);
+}, processTimeout);
 
 test('an ambiguous number prevents the entire batch from reaching the host', async () => {
   const cli = setup({
@@ -113,3 +116,6 @@ test('a suggestion operation resolves the number against its conversation deal',
   expect(cli.wrote('GetQuestion')[0]?.input).toEqual({ deal, question: '4' });
   expect(cli.wrote('DismissSuggestion')[0]?.input).toMatchObject({ questionId: 'q_4' });
 });
+
+vi.setConfig(processDeadlines('testTimeout'));
+export const keepDefaultDeadlines = true;

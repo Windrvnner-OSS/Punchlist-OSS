@@ -1,0 +1,105 @@
+import { createRequire } from 'node:module';
+import { Worker } from 'node:worker_threads';
+import { once } from 'node:events';
+import { beforeAll, beforeEach, afterEach, afterAll, aroundEach, aroundAll, expect, test, vi } from 'vitest';
+import { runChild, runSync, startChild } from '__TESTS__/processChild';
+import { processTimeout } from '__TESTS__/deadlines';
+import { processDeadlines } from '__TESTS__/setup/processDeadlines';
+import { attachmentCase } from './attachment';
+import { withProcessWorkLimitForTest } from '__TESTS__/processChildLadder';
+
+const require = createRequire(import.meta.url);
+const stage = process.env.PUNCHLIST_STAGE3_CASE;
+const guardPath = process.env.PUNCHLIST_PROBE_GUARD!;
+const raw = require('node:child_process').spawn;
+const spec = { name: 'bridge leaf', file: process.execPath, args: ['-e', 'process.stdout.write("leaf")'] };
+vi.setConfig(processDeadlines('testTimeout', 'hookTimeout'));
+
+function denied(label: string) {
+  if (stage !== label) return;
+  expect(() => raw(process.execPath, ['-e', ''])).toThrow(/denied spawn/);
+  console.log('CONTINUED ' + label);
+}
+
+denied('collection');
+beforeAll(() => denied('beforeAll'));
+beforeEach(() => denied('beforeEach'));
+afterEach(() => denied('afterEach'));
+afterAll(() => denied('afterAll'));
+aroundAll(async (run) => {
+  denied('aroundAll setup');
+  await run();
+  denied('aroundAll teardown');
+});
+aroundEach(async (run) => {
+  denied('aroundEach setup');
+  await run();
+  denied('aroundEach teardown');
+});
+
+function syncCase(stage: string) {
+  const { file, args } = spec;
+  const options = { encoding: 'utf8' as const, timeout: processTimeout };
+  if (stage === 'sync leaf' || stage === 'sync second launch') {
+    expect(runSync(file, args, options)).toMatchObject({ status: 0, stdout: 'leaf' });
+  } else if (stage === 'sync permit cleared on throw') {
+    const short = { ...options, timeout: 1000 };
+    expect(() => runSync(file, args, { ...short, cwd: 'bad\0cwd' })).toThrow(/cwd/);
+    expect(() => require('node:child_process').spawnSync(file, args, {
+      ...short, killSignal: 'SIGKILL',
+    })).toThrow(/denied spawnSync/);
+    console.log('CONTINUED ' + stage);
+  } else {
+    const hanging = ['-e', 'process.on("SIGTERM", () => {}); console.log("ready"); setTimeout(() => {}, 8000)'];
+    const start = performance.now();
+    const result = withProcessWorkLimitForTest(1500, () => runSync(file, hanging, options));
+    expect(result).toMatchObject({ status: null, signal: 'SIGKILL', error: { code: 'ETIMEDOUT' } });
+    expect(result.stdout).toContain('ready');
+    expect(performance.now() - start).toBeLessThan(5000);
+  }
+}
+
+test('guarded ladder', async () => {
+  if (stage?.startsWith('sync ') && stage !== 'sync throw') {
+    syncCase(stage);
+    return;
+  }
+  denied('body');
+  if (stage?.startsWith('host ')) {
+    const { hostForkCase } = await import('./host-fork');
+    await hostForkCase(stage);
+    return;
+  }
+  if (await attachmentCase(stage!)) {
+    console.log('CONTINUED ' + stage);
+    return;
+  }
+  if (stage === 'worker') {
+    const worker = new Worker('try { require("node:child_process").spawn(process.execPath, ["-e", ""]) } catch {}',
+      { eval: true, execArgv: [], env: {} });
+    expect(await once(worker, 'exit')).toEqual([1]);
+    console.log('CONTINUED worker');
+    return;
+  }
+  if (stage === 'reload') {
+    const facade = require(guardPath);
+    const sink = process.binding('process_wrap').Process.prototype.spawn;
+    delete require.cache[require.resolve(guardPath)];
+    vi.resetModules();
+    expect(require(guardPath)).toBe(facade);
+    expect(process.binding('process_wrap').Process.prototype.spawn).toBe(sink);
+    expect(() => facade.registerOwner(() => true, () => {})).toThrow(/already registered/);
+    const reloaded = await import('__TESTS__/processChild');
+    expect(await reloaded.runChild(spec)).toMatchObject({ code: 0, stdout: 'leaf' });
+    return;
+  }
+  if (stage === 'cutoff') {
+    const child = withProcessWorkLimitForTest(300, () => startChild({
+      ...spec, args: ['-e', 'setInterval(() => {}, 1000)'],
+    }));
+    await expect(child.result).rejects.toThrow(/Timed out waiting for bridge leaf/);
+    expect(child.signalCode).not.toBeNull();
+    return;
+  }
+  if (stage === 'clean') expect(await runChild(spec)).toMatchObject({ code: 0, stdout: 'leaf' });
+});

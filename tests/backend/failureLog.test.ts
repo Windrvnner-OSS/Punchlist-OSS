@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { expectOk } from '../expectOk';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 const cap = vi.hoisted(() => ({ bytes: 20_000 }));
@@ -8,6 +9,8 @@ vi.mock('../../src/control', async (importOriginal) => {
   return { ...real, control: { ...real.control, debug } };
 });
 import { failureLog } from '../../src/backend/failureLog';
+import { writeFailureLine } from '../../src/backend/failureLine';
+import * as errorNotes from '../../src/ports/errorNotes';
 import { memoryFolder } from '../adapters/memoryFolder';
 
 const entry = (n: number, cause = `HTTP 429 number ${n}`) => (
@@ -26,6 +29,31 @@ describe('the failure log in its own numbered files', () => {
     log.record(entry(2));
     expect(log.read()).toEqual([entry(1), entry(2)]);
     expect([...folder.files.keys()]).toEqual(['failures.1.jsonl']);
+  });
+
+  it.each(['EACCES', 'EBUSY'])('notes the original %s rotation error and still records the failure', (code) => {
+    cap.bytes = 1_000;
+    const folder = memoryFolder();
+    const log = failureLog(folder as never);
+    const first = entry(1, 'a'.repeat(500));
+    const second = entry(2);
+    log.record(first);
+    const message = `${code}: rotation create failed`;
+    const denied = Object.assign(new Error(message), { code });
+    vi.spyOn(folder, 'createExclusive').mockImplementationOnce(() => { throw denied; });
+    const noted = vi.spyOn(errorNotes, 'noted');
+    const sink = vi.fn();
+    errorNotes.installErrorNotes(sink);
+    try {
+      expect(log.record(second)).toMatchObject({ ok: true });
+      expect(noted).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ code, message }), 'rotating the log');
+      expect(sink).toHaveBeenCalledExactlyOnceWith({ what: 'rotating the log', text: message });
+      expect(log.read()).toEqual([first, second]);
+      expect([...folder.files.keys()]).toEqual(['failures.1.jsonl']);
+    } finally {
+      noted.mockRestore();
+      errorNotes.installErrorNotes(undefined);
+    }
   });
 
   it('keeps every file within the cap over 3,000 failures and keeps the newest in order', () => {
@@ -48,7 +76,7 @@ describe('the failure log in its own numbered files', () => {
     const log = failureLog(folder as never);
     log.record(entry(1));
     const result = log.record(entry(2, `HTTP 500: ${'"bad"\n😀'.repeat(4_000)}`));
-    expect(result.ok).toBe(true);
+    expectOk(result);
     const kept = log.read();
     expect(total(folder)).toBeLessThanOrEqual(cap.bytes);
     expect(kept.at(-1)?.cause.startsWith('HTTP 500: "bad"\n😀')).toBe(true);
@@ -109,9 +137,14 @@ describe('the failure log in its own numbered files', () => {
 
   it('reports a write the folder refuses', () => {
     const folder = memoryFolder();
-    folder.append = () => { throw new Error('The disk is full'); };
+    folder.append = () => {
+      throw new Error('The disk is full', { cause: new Error('ENOSPC: no space left on device') });
+    };
     const result = failureLog(folder as never).record(entry(1));
-    expect(result).toMatchObject({ ok: false, error: { message: expect.stringContaining('The disk is full') } });
+    expect(result).toMatchObject({
+      ok: false,
+      error: { message: 'Could not append the failure log: The disk is full: ENOSPC: no space left on device' },
+    });
   });
 });
 
@@ -150,4 +183,40 @@ it('trims the cause too when even the bare line leaves no room for the reply', (
   const [line] = log.read();
   expect(line.cause.startsWith('HTTP 500: x')).toBe(true);
   expect(total(folder)).toBeLessThanOrEqual(cap.bytes);
+});
+
+it.each([
+  { diagnostic: undefined, expected: 'EIO: source read failed' },
+  { diagnostic: 'Provider (model): reply rejected', expected: 'Provider (model): reply rejected' },
+])('reports only the chosen diagnostic when a failure line cannot be written ($diagnostic)', ({
+  diagnostic, expected,
+}) => {
+  const folder = memoryFolder();
+  cap.bytes = 1;
+  const stderr = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+  try {
+    const line = { ...entry(1, 'EIO: source read failed'), reply: 'private reply' };
+    writeFailureLine(failureLog(folder), line, diagnostic);
+    expect(stderr).toHaveBeenCalledExactlyOnceWith(
+      'failure log not written (The failure details do not fit in the log):', 'draft', 'q_1', expected,
+    );
+  } finally {
+    stderr.mockRestore();
+  }
+});
+
+it('counts blanks and preserves damage across files with hundreds of records', () => {
+  const folder = memoryFolder();
+  const records = Array.from({ length: 400 }, (_, index) => entry(index));
+  const encoded = records.map((record) => JSON.stringify(record)).join('\n');
+  folder.files.set('failures.1.jsonl', `\n${encoded}\n\n bad JSON \n{"at":`);
+  folder.files.set('failures.2.jsonl', `\n \n${JSON.stringify(entry(400))}\n`);
+  const damaged = (id: string, cause: string) => ({ at: '', what: 'damaged failure log line', id, cause });
+  expect(failureLog(folder as never).read()).toEqual([
+    ...records,
+    damaged('failures.1.jsonl:403', ' bad JSON '),
+    damaged('failures.1.jsonl:404', '{"at":'),
+    damaged('failures.2.jsonl:2', ' '),
+    entry(400),
+  ]);
 });

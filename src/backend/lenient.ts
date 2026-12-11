@@ -106,14 +106,48 @@ export function unfinished(reply: string): boolean {
 
 /** a list, whatever was sent: a list as it is, one thing as a list of one, nothing as an empty list */
 export const list = (x: unknown): unknown[] => (Array.isArray(x) ? x : x === undefined || x === null ? [] : [x]);
-/** the non-empty strings in a list, trimmed (handles, terms, search words); one string counts as a list of one */
-export const strings = (x: unknown): string[] => (
-  list(x).filter((s): s is string => typeof s === 'string' && !!s.trim()).map((s) => s.trim())
-);
-/** the strings of a reply that say something, as given (edge spaces and tabs kept): text that is stored or shown */
-export const prose = (x: unknown): string[] => (
-  list(x).filter((s): s is string => typeof s === 'string' && !!s.trim())
-);
+/** The first non-string position, or zero when the text list can be read in full. */
+export function invalidTextMember(value: unknown): number {
+  return list(value).findIndex((member) => typeof member !== 'string') + 1;
+}
+
+/**
+ * The nonblank strings as written, including edge spaces and tabs, for text stored or shown.
+ * Callers with untrusted replies use modelProse or a schema.
+ */
+export function prose(value: string | readonly string[] | null | undefined): string[] {
+  const texts = typeof value === 'string' ? [value] : value ?? [];
+  return texts.filter((text) => !!text.trim());
+}
+
+export const textMemberProblem = (position: number) => `Text list member ${position} is not a string`;
+
+export class InvalidTextList extends Error {}
+
+// Model text readers and the retry check share these field names.
+export const MODEL_TEXT_FIELDS = [
+  'affected', 'body', 'dropped', 'keywords', 'need', 'notes', 'paragraphs', 'query', 'text', 'why',
+] as const;
+export const FOLDER_TEXT_FIELDS = ['folder', 'path', 'name', 'lookFor', 'lookfor', 'query', 'focus'] as const;
+export const RISK_TITLE_FIELD = 'title';
+
+type TextField = typeof MODEL_TEXT_FIELDS[number] | typeof FOLDER_TEXT_FIELDS[number];
+
+export function modelProse(reply: object | null | undefined, ...fields: TextField[]): string[] {
+  const record = reply as Record<string, unknown> | null | undefined;
+  let value: unknown;
+  for (const field of fields) {
+    value = record?.[field];
+    if (value !== null && value !== undefined) break;
+  }
+  const invalid = invalidTextMember(value);
+  if (invalid) throw new InvalidTextList(textMemberProblem(invalid));
+  return prose(list(value) as string[]);
+}
+
+export const modelStrings = (...args: Parameters<typeof modelProse>): string[] =>
+  modelProse(...args).map((text) => text.trim());
+
 /** a whole number given as a number or as its digits ("3", " 12 ", "3*"); null for anything else */
 export function int(x: unknown): number | null {
   if (typeof x === 'number') return Number.isInteger(x) ? x : null;
@@ -126,12 +160,15 @@ export function pageOf(x: unknown): number | null {
 }
 /** a word chosen from a few, however it was capitalized or spaced */
 export const word = (x: unknown): string => (typeof x === 'string' ? x.trim().toLowerCase() : '');
-/** the number in a tag like "E7", "e7", "[E7]", "E7: text" or plain 7; `letter` is its letter (#1162) */
-export function tagNumber(x: unknown, letter: string): number | null {
-  if (typeof x === 'number') return Number.isInteger(x) && x > 0 ? x : null;
-  if (typeof x !== 'string') return null;
-  const said = x.trim(); const tagged = new RegExp(`^\\W*(?:${letter}|doc(?:ument)?|item)\\s*#?\\s*(\\d{1,6})(?!\\d)`, 'i').exec(said) ?? /^\W*#?(\d{1,6})\W*$/.exec(said);   // a number with its letter, or a number and nothing else
-  return tagged ? +tagged[1] : null;
+/** Decimal digits in a tag like "E7", "[E7]", "E7: text" or plain 7 (#1162, P5-23). */
+export function tagDigits(input: unknown, letter: string): string | null {
+  if (typeof input === 'number') return Number.isInteger(input) && input > 0 ? BigInt(input).toString() : null;
+  if (typeof input !== 'string') return null;
+  const text = input.trim();
+  const prefix = `(?:${letter}|doc(?:ument)?|item)`;
+  const explicit = new RegExp(`^\\W*${prefix}\\s*#?\\s*(\\d+)`, 'i').exec(text);
+  const match = explicit ?? /^\W*#?(\d+)\W*$/.exec(text);
+  return match ? match[1].replace(/^0+(?=\d)/, '') : null;
 }
 /** what joins a reply's paragraphs for `fit` and splits them again afterwards: no white space of the model's is lost */
 export const PARAGRAPH_SEAM = '\n\u0000\n';

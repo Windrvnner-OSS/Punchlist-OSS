@@ -1,9 +1,11 @@
+import { readUnits, renderUnits, UNIT_SHAPE } from './citationUnits';
 import { noted } from '../ports/errorNotes';
 import { STOPPED_TOOL, stoppedBy } from './agentStop';
 import { checkPassageCitations, completePassages } from './quoteCheck';
-import { withoutAbsentMarkers } from '../domain/cite';
+import { markerPieces } from '../domain/cite';
 import { control } from '../control';
-import { PARAGRAPH_SEAM, prose } from './lenient';
+import { PARAGRAPH_SEAM } from './lenient';
+import { fitCountedEntries } from './countedPresentation';
 import { fitFolderPresentation, type FolderFinding } from './agentFolderResult';
 import { cites, dealDocKey, foundAt, withPlaces, type AgentRun } from './agentRun';
 import { asData } from './documentData';
@@ -177,7 +179,7 @@ export class FolderPass {
   private async askBatch(reading: BatchReading, share: ChangeShare) {
     const { kit } = this.run;
     delete reading.attempt;
-    const { files, preparation, listing, got, comparisonNotices } = await kit.send(
+    const { files, preparation, listing, got, listedHandles = [], comparisonNotices } = await kit.send(
       reading.batch.recs, this.run.spansDeals, share, (doc) => this.run.retryPath(doc), this.fast, true,
     );
     if (comparisonNotices?.length) reading.outcome.failures.push(...comparisonNotices);
@@ -195,7 +197,7 @@ export class FolderPass {
     // a reply naming an id, or citing a document, the batch was not given is asked again (#1162, #1665): a batch is
     // given its documents and what its prompt says, which carries what the main model looked for
     const shown = promptIdsIn(body);
-    const listed = this.run.handlesInListing(listing);
+    const listed = [...this.run.handlesInListing(listing), ...listedHandles];
     const unusable = (text: string) => {
       const handles = preparedHandles(listed, preparation, (doc) => this.run.idOf(doc));
       const opened = available.filter(present);
@@ -204,14 +206,18 @@ export class FolderPass {
     };
     const why: { error?: Error } = {};
     const ask = { kind: 'folder', model: this.fast, system: kit.rules, files, preparation, prompt, unusable, why };
-    const fitted = (reply: Record<string, unknown>) =>
-      kit.fit(prose(reply.text).join(PARAGRAPH_SEAM), reply.sources as Cited[], available, true);
+    const fitted = (reply: Record<string, unknown>) => {
+      const text = renderUnits(readUnits(reply.text).units, PARAGRAPH_SEAM);
+      return kit.fit(text, reply.sources as Cited[], available, { withDeal: true });
+    };
     const citations = async (reply: Record<string, unknown>) => checkPassageCitations(reply, await fitted(reply));
     const complete = completePassages(fitted);
     try {
-      const reply = await kit.askJson(ask, BATCH_KEYS, '{"text": "…", "sources": […]}', citations, complete);
+      const shape = `{"text": ${UNIT_SHAPE}, "sources": […]}`;
+      const reply = await kit.askJson(ask, BATCH_KEYS, shape, citations, complete);
       const stillPresent = got.filter(present);
       const reason = why.error && codeOf(why.error) === SOURCE_GONE
+        // biome-ignore lint/plugin: render-error allowance, area PR 17
         ? why.error.message : undefined;
       return { got: stillPresent, reply, why: reason };
     } finally {
@@ -233,9 +239,12 @@ export class FolderPass {
   /** Complete the live research step, and keep its verified reply for the folder read to apply. */
   private async accept(reading: BatchReading, got: Sent[], reply: Record<string, unknown>): Promise<void> {
     const { kit } = this.run;
-    const fitted = await kit.fit(prose(reply.text).join(' '), reply.sources as Cited[], got, true);
+    const fitted = await kit.fit(
+      renderUnits(readUnits(reply.text).units, ' '), reply.sources as Cited[], got,
+      { withDeal: true, keepInvalid: true },
+    );
     const { sources } = fitted;
-    const text = withoutAbsentMarkers(fitted.text);
+    const text = markerPieces(fitted.text, fitted.sources.length).map((piece) => piece.text).join('');
     reading.outcome.answers.push({ at: reading.at, got, text, sources });
     if (sources.length) reading.step.found = sources.map(foundAt);
     const result = sources.length ? `${sources.length} ${noun(sources.length, 'passage')}` : text;
@@ -286,7 +295,7 @@ export class FolderPass {
     const failed = failedBatches
       ? `\n${failedBatches} ${noun(failedBatches, 'batch', 'batches')} could not be read.` : '';
     const unavailable = missing.size
-      ? `\n${missing.size} unavailable ${noun(missing.size, 'file')}. If asked to retry, read the folder again.` : '';
+      ? `\n${missing.size} unavailable ${noun(missing.size, 'file')}. Retry by folder.` : '';
     const unread = failed + unavailable;
     const hasFindings = this.findings.length > 0;
     const quietBatches = this.outcomes.filter((outcome) => quietOutcome(outcome)).length;
@@ -301,20 +310,24 @@ export class FolderPass {
     const findings = this.findings;
     const paths = [...missing.values()].map((doc) => this.run.retryPath(doc));
     const listing = { before: this.before, line: (doc: Sent) => this.run.docLine(doc, true) };
+    const reasons = this.notReadReasons(missing, failures);
+    const reserve = reasonsFloor(reasons);
     const { names, families, found } = fitFolderPresentation(
-      findings, paths, listing, room, (docs, spare) => this.run.familyBlocks(docs, spare),
+      findings, paths, listing, room - reserve, (docs, spare) => this.run.fitFamilyBlocks(docs, spare),
     );
     this.run.noteExcerptHandles(found.lines.join('\n'));
     for (const doc of found.over.flat()) if (!found.shown.has(doc)) this.run.quiet.add(doc);
+    const details = fitReasons(reasons, room - names.length - families.length - found.used);
+    const passages = found.lines.map((x) => `\n${x}`).join('');
+    return `${said}${passages}${notes}${names}${details}${families}`;
+  }
+
+  private notReadReasons(missing: ReadonlyMap<string, DealDoc>, failures: string[]): string[] {
     const omitted = [...missing.keys()].flatMap((key) => {
       const reason = this.omissions.get(key);
       return reason && !failures.some((failure) => failure.includes(reason)) ? [reason] : [];
     });
-    failures.push(...omitted);
-    const reasons = failures.length ? `\nNot read: ${failures.join('; ')}.` : '';
-    const details = reasons.length <= room - names.length - families.length - found.used ? reasons : '';
-    const passages = found.lines.map((x) => `\n${x}`).join('');
-    return `${said}${passages}${notes}${names}${details}${families}`;
+    return [...failures, ...omitted];
   }
 
   /** Only batches that resolved their attachments know which files were unavailable. */
@@ -326,6 +339,22 @@ export class FolderPass {
     return new Map(unavailable.map((doc) => [dealDocKey(doc), doc]));
   }
 
+}
+
+const reasonsHeading = '\nNot read: ';
+const reasonsNotice = (count: number) => `\n${count} more ${noun(count, 'reason')} not shown.`;
+const fullReasons = (reasons: string[]) => reasons.length ? `${reasonsHeading}${reasons.join('; ')}.` : '';
+
+function reasonsFloor(reasons: string[]): number {
+  return reasons.length ? Math.min(fullReasons(reasons).length, reasonsNotice(reasons.length).length) : 0;
+}
+
+function fitReasons(reasons: string[], room: number): string {
+  const full = fullReasons(reasons);
+  if (full.length <= room) return full;
+  const { shown, omitted } = fitCountedEntries(reasons, room - reasonsHeading.length + 1,
+    (reason) => reason.length + 2, reasonsNotice);
+  return fullReasons(shown) + omitted;
 }
 
 /** why a part is not read: the service's refusal or cut-off, or the read itself failing */

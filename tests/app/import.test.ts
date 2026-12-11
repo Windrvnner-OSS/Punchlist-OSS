@@ -1,3 +1,4 @@
+import { expectOk } from '../expectOk';
 import { describe, it, expect } from 'vitest';
 import { Store } from '../../src/app/store';
 import { memRepo, disk } from '../adapters/memRepo';
@@ -10,6 +11,8 @@ import { CreateQuestion, EditQuestionField } from '../../src/app/commands/questi
 import { CreateFinding } from '../../src/app/commands/findings';
 import { ImportQuestions } from '../../src/app/commands/importQuestions';
 import { dealQuestions, dealFindings } from '../../src/app/state';
+import { resultValue } from '../../src/domain/result';
+import { portfolioQuestions } from '../fixtures/portfolioQuestions';
 import { prepareImport, suggestMapping } from '../../src/domain/importExport';
 
 let t = 0; const clock = { now: () => new Date(Date.UTC(2026, 10, 9, 10, 0, 0, t++)).toISOString() };
@@ -42,7 +45,7 @@ describe('ImportQuestions', () => {
       + '2,Who holds the land?,The project company,,\n'
       + '3,No response yet,,,\n',
     ) });
-    expect(r.ok).toBe(true);
+    expectOk(r);
     const [q1, q2, q3] = dealQuestions(store.get(), dealId); const me = store.get().user!.name;
     expect(q1.respondedBy).toBe('Northwind Sponsor LP'); expect(q1.provenance).toMatchObject({ origin: 'human', actor: 'Northwind Sponsor LP' }); expect(q1.responded).toBe('2026-11-02');
     expect(q2.respondedBy).toBe(''); expect(q2.provenance?.actor).toBe(''); expect(q2.provenance?.actor).not.toBe(me);
@@ -57,21 +60,29 @@ describe('ImportQuestions', () => {
   });
 
   it('each new row takes the next number in file order and takes status only from the Status column', async () => {
-    const { store } = make(); const dealId = await deal(store);
-    await store.dispatch(CreateQuestion, { dealId, text: 'existing' });               // Q1
-    const r = await store.dispatch(ImportQuestions, { dealId, rows: rowsFrom(
-      'Number,Question,Response,Status\n'
-      + '2,Lamna,,Closed\n'
-      + ',Coho,Has a response,\n'
-      + '2,Trey,,\n'
-      + '1,Margie,,\n',
-    ) });
-    expect(r.ok).toBe(true);
-    const qs = dealQuestions(store.get(), dealId);
-    expect(qs.map((q) => q.n)).toEqual([1, 2, 3, 4, 5]); expect(new Set(qs.map((q) => q.id)).size).toBe(5);
-    const m = byN(store, dealId);
-    expect(m[2]).toMatchObject({ text: 'Lamna', status: 'closed' });
-    expect(qs.find((q) => q.text === 'Coho')).toMatchObject({ response: 'Has a response', status: 'open' });   // a response alone does not answer it
+    const { store } = make();
+    const dealId = await deal(store);
+    const existing = 'Confirm the portfolio acquisition structure.';
+    resultValue(await store.dispatch(CreateQuestion, { dealId, text: existing }));
+    const fixture = portfolioQuestions().map((text, index) => ({
+      n: index + 2,
+      supplied: [2, '', 2, 1, 8888][index % 5],
+      status: ['closed', 'open', 'answered', 'open'][index % 4],
+      cell: ['Closed', '', 'Answered', 'Open'][index % 4],
+      text,
+      response: index % 4 === 0 ? '' : `See diligence response ${index + 1}, with supporting exhibits.`,
+    }));
+    const csv = fixture.map(({ supplied, text, response, cell }) => `${supplied},"${text}","${response}",${cell}`);
+    const imported = resultValue(await store.dispatch(ImportQuestions, {
+      dealId, rows: rowsFrom(['Number,Question,Response,Status', ...csv].join('\n')),
+    }));
+    await store.settled(imported.opId);
+    const questions = dealQuestions(store.get(), dealId);
+    expect(questions.map(({ n, text, status, response }) => ({ n, text, status, response }))).toEqual([
+      { n: 1, text: existing, status: 'open', response: '' },
+      ...fixture.map(({ n, text, status, response }) => ({ n, text, status, response })),
+    ]);
+    expect(new Set(questions.map(({ id }) => id)).size).toBe(2377);
   });
 
   it('a row with no number and a row with a number both take the next unused main-log number', async () => {
@@ -82,7 +93,7 @@ describe('ImportQuestions', () => {
       + ',A question with no number\n'
       + '3,The file\'s own question 3\n',
     ) });
-    expect(r.ok).toBe(true);
+    expectOk(r);
     const m = byN(store, dealId); const texts = dealQuestions(store.get(), dealId).map((q) => q.text);
     expect(m[3]?.text).toBe('A question with no number');
     expect(m[4]?.text).toBe("The file's own question 3");
@@ -100,7 +111,7 @@ describe('ImportQuestions', () => {
       + '900,Original question,First response,\n'
       + '900,Second update,Second response,\n',
     ) });
-    expect(r.ok).toBe(true);
+    expectOk(r);
     const all = dealQuestions(store.get(), dealId);
     expect(all.map((q) => [q.n, q.text, q.response, q.workstream])).toEqual([
       [1, 'Original question', 'First response', 'Legal'], [2, 'Second update', 'Second response', ''],
@@ -136,7 +147,7 @@ describe('ImportQuestions', () => {
       + '1,Linked?,QA response to undo\n'
       + '5,Brand new,\n',
     ) });
-    expect(r.ok).toBe(true);
+    expectOk(r);
     expect(store.get().findings[f.id].updated).toBe(true);
     expect(dealQuestions(store.get(), dealId).length).toBe(2);
     await store.undo((r as any).value.opId);
@@ -153,7 +164,9 @@ describe('ImportQuestions', () => {
     const q = dealQuestions(store.get(), dealId)[0];
     await store.dispatch(EditQuestionField, { dealId, questionId: q.id, field: 'text', value: 'One, edited' });
     const u = await store.undo((r as any).value.opId);
-    expect(!u.ok && u.error.message).toMatch(/^Not undone: .* changed since\.$/);
+    expect(!u.ok && u.error.message).toBe(
+      'Not undone: “Import Q&A log” still stands because “Q1” changed since.',
+    );
     expect(dealQuestions(store.get(), dealId)[0].text).toBe('One, edited');
   });
   it('merge: a cell of only spaces overwrites nothing; text with spaces around it is another question', async () => {
@@ -178,7 +191,7 @@ describe('ImportQuestions', () => {
     await store.dispatch(ImportQuestions, { dealId, rows: rowsFrom('Number,Question\n1,One\n') });
     const ops = Object.keys(store.get().ops).length;
     const r = await store.dispatch(ImportQuestions, { dealId, rows: rowsFrom('Number,Question\n1,One\n') });
-    expect(r.ok).toBe(true);
+    expectOk(r);
     expect(Object.keys(store.get().ops).length).toBe(ops);
     expect(store.get().ui.toasts.at(-1)?.text).toBe('Nothing in the file differs from the log');
   });

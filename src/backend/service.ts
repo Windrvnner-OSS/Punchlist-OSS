@@ -41,6 +41,8 @@ export interface ModelService {
       model: string;
       system?: string;
       prompt: string;
+      /** Internal routing metadata, not part of a provider request. */
+      operation?: 'advisor-report';
       files?: string[];
       shared?: string;
       cacheDocuments?: boolean;
@@ -114,9 +116,6 @@ export interface Conversed { text: string; conversation: string; tokens?: number
 /** the name the loop reads for a call whose arguments could not be read; the call's own name goes beside it */
 export const UNREADABLE_CALL = 'unreadable-arguments';
 
-/** a call of the third-party reports sweep (reports.ts): sorting paths, a look at first pages, or reading a report */
-const isReportAsk = (prompt: string) =>
-  prompt.includes('reports by a third-party advisor') || prompt.includes('is a report by an outside advisor');
 /** what the stand-in says to the reports sweep when nothing answers it: no document is a report */
 const NO_REPORTS = '{"reports": [], "unsure": []}';
 
@@ -133,8 +132,6 @@ export class StandInService implements ModelService {
    */
   reports?: (input: StandInInput) => string | Promise<string>;
   private n = 0;
-  /** the conversation whose turn `converse` is handing to `complete` */
-  private turnOf?: string;
   constructor(
     public script: (input: StandInInput) => string | Promise<string> = () => '',
     public who = 'adoe',
@@ -155,14 +152,17 @@ export class StandInService implements ModelService {
   async models() { return this.offered; }
   /** set to make the stand-in report token counts for a call, as a connector reports what its service returned */
   usageOf?: (input: CompleteInput) => TokenUse;
-  async complete(input: CompleteInput, report?: ReportUse, recordPromptChars?: (chars: number) => void) {
+  async complete(
+    { conversation, ...input }: CompleteInput & { conversation?: string },
+    report?: ReportUse,
+    recordPromptChars?: (chars: number) => void,
+  ) {
     this.calls.push(input);
     if (this.usageOf) report?.(this.usageOf(input));
     const files = (input.files ?? []).map((id) => { const f = this.files.get(id); if (!f) throw new Error(`no such file in the store: ${id}`); return { id, name: f.name, text: new TextDecoder().decode(f.bytes) }; });
     const { prompt } = withJoinedShared(input, recordPromptChars);
-    const shown: StandInInput = { ...input, prompt, files, ...(this.turnOf ? { conversation: this.turnOf } : {}) };
-    this.turnOf = undefined;
-    if (isReportAsk(prompt)) return this.reports ? this.reports(shown) : NO_REPORTS;
+    const shown: StandInInput = { ...input, prompt, files, ...(conversation ? { conversation } : {}) };
+    if (input.operation === 'advisor-report') return this.reports ? this.reports(shown) : NO_REPORTS;
     return this.script(shown);
   }
   async upload(file: ModelUpload) {
@@ -180,24 +180,33 @@ export class StandInService implements ModelService {
   async converse(input: ConverseInput, report?: ReportUse): Promise<Conversed> {
     if (input.tools && this.noTools) throw Object.assign(new Error('this model does not call tools'), { status: 400 });
     if (input.results?.length && this.noToolResults) throw new Error('tool results are not taken');
-    let id = input.conversation; let c = id ? this.conversations.get(id) : undefined;
-    if (id && !c) throw Object.assign(new Error(`no such conversation: ${id}`), { code: 'gone' });
-    if (!c || !id) { id = `conv_${this.conversations.size + 1}`; c = { ...(input.system ? { system: input.system } : {}), said: [] }; this.conversations.set(id, c); }
+    const { id, conversation } = this.standInConversation(input);
     const prompt = [...(input.results ?? []).map((r) => r.text), input.prompt].filter(Boolean).join('\n\n');
-    const system = c.system ? { system: c.system } : {};
-    const asked = { model: input.model, ...system, prompt, ...(input.files ? { files: input.files } : {}) };
-    this.turnOf = id;
-    let text: string;
-    try {
-      text = await this.complete(asked, report);
-    } finally {
-      this.turnOf = undefined;
-    }
-    c.said.push(prompt, text);
-    const tokens = Math.round([c.system ?? '', ...c.said].join('').length * this.tokensPerChar);
-    // the script answers in text: with tools, a reply naming one ({"tool": …}) is that tool called, and an answer ({"text": …}) is "answer" called
+    const system = conversation.system ? { system: conversation.system } : {};
+    // Keep the identity on this call while the host waits for its credential between converse and complete.
+    const asked = {
+      model: input.model, ...system, prompt, conversation: id, ...(input.files ? { files: input.files } : {}),
+    };
+    const text = await this.complete(asked, report);
+    conversation.said.push(prompt, text);
+    const tokens = Math.round([conversation.system ?? '', ...conversation.said].join('').length * this.tokensPerChar);
+    // Stand-in scripts express tool calls in text.
     const call = input.tools ? callOf(text, input.tools.map((t) => t.name)) : null;
-    return { text: call ? '' : text, conversation: id, tokens, ...(call ? { calls: [{ id: `call_${++this.n}`, ...call }] } : {}) };
+    const calls = call ? { calls: [{ id: `call_${++this.n}`, ...call }] } : {};
+    return { text: call ? '' : text, conversation: id, tokens, ...calls };
+  }
+
+  private standInConversation(input: ConverseInput) {
+    if (input.conversation) {
+      const id = input.conversation;
+      const conversation = this.conversations.get(id);
+      if (!conversation) throw Object.assign(new Error(`no such conversation: ${id}`), { code: 'gone' });
+      return { id, conversation };
+    }
+    const id = `conv_${this.conversations.size + 1}`;
+    const conversation = { ...(input.system ? { system: input.system } : {}), said: [] as string[] };
+    this.conversations.set(id, conversation);
+    return { id, conversation };
   }
 }
 

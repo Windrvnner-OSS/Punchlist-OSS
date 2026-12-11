@@ -3,19 +3,22 @@
  * raises, in one call, and each issue becomes a finding, unless a finding on the deal already covers it.
  */
 import { knownUnusable, reportReadFamily, survivingReportHandles } from './reportsKit';
-import { SENTENCE_CITATIONS } from './agentPrompts';
+import { readUnits, renderUnits, UNIT_RULE, UNIT_SHAPE } from './citationUnits';
 import { answerProblem } from './quoteCheck';
 import type { DocRecord } from './documents';
 import type { Cited } from './agent';
 import { keepsSourcePlaces } from '../domain/cite';
 import type { Source } from '../domain/model';
+import { noted } from '../ports/errorNotes';
 import { asData, asRecords, ID_ON_MARKERS } from './documentData';
+import { unusableTextLists } from './retryReason';
 import { overlongText } from './overlongText';
-import { list as listOf, isObject, strings, tagNumber, prose, PARAGRAPH_SEAM } from './lenient';
-import { withFewerChanges } from './limits';
+import { list as listOf, modelStrings, tagDigits, PARAGRAPH_SEAM } from './lenient';
+import { checkedIssues, type CheckedIssue } from './reportCheckedIssues';
+import { isCutOff, withFewerChanges } from './limits';
 import {
   type ReportKit, type ReadLine, type ReadIssue, type Known, type Issue, type SentDoc,
-  isCut, yes,
+  yes,
 } from './reportTypes';
 
 /** sentences of one paragraph, written out for the model */
@@ -35,10 +38,9 @@ function issuesAsk(k: ReportKit, id: string) {
   const how = sentences(
     'Write each issue up as a finding: a one-line "title",',
     `a "workstream" (one of ${k.workstreams.join(' | ')}, or "" when unsure),`,
-    'a "body" of one or two paragraphs with [n] markers that names the advisor and says what they raised,',
+    `a "body" of one or two paragraphs that names the advisor and says what they raised: ${UNIT_SHAPE}.`,
     `and "sources" citing the page of ${id} where it is raised.`,
-    'Number each issue’s markers from [1].',
-    SENTENCE_CITATIONS,
+    UNIT_RULE,
     'Give a verbatim quote for each source, including covered and still-raised issues.',
   );
   return `${what}\n${how}`;
@@ -58,12 +60,14 @@ function knownAsk(id: string, known: Known[]) {
   return `\n\nThese findings are already on the deal. ${ID_ON_MARKERS}\n${listed}\n${rule}`;
 }
 
+const earlierHandle = (digits: string | number) => `E${digits}`;
+
 /** Which of the other drafts raised which listed issues, an empty read included (#1802). */
 function draftResults(drafts: ReadLine[], before: ReadIssue[]) {
   const labels = (draft: ReadLine) => draft.issues.map((issue) => {
     const key = issue.finding ?? issue.covered;
     return before.findIndex((x) => x === issue || (key !== undefined && (x.finding ?? x.covered) === key)) + 1;
-  }).filter((n) => n > 0).map((n) => `E${n}`);
+  }).filter((n) => n > 0).map(earlierHandle);
   return drafts.map((draft) => `${draft.doc}: ${labels(draft).join(', ') || 'no issues'}`).join('\n');
 }
 
@@ -73,7 +77,7 @@ function earlierAsk(id: string, before: ReadIssue[] | undefined, drafts: ReadLin
   const results = `\n\nWhat each other draft raised:\n${asData(draftResults(drafts, before ?? []))}`;
   if (!before?.length) return results;
   // an earlier draft's issue is no saved record with an id of its own: it keeps its per-prompt label (#1162)
-  const listed = before.map((x, i) => `E${i + 1}: ${x.title}`).join('\n');
+  const listed = before.map((x, i) => `${earlierHandle(i + 1)}: ${x.title}`).join('\n');
   const rule = sentences(
     'An issue another draft raised that this report also raises is given as {"still": "E2"}',
     `with its "sources", the page of ${id} where it is raised now, and nothing else.`,
@@ -134,7 +138,7 @@ function priorIssues(reads: ReadLine[]): ReadIssue[] {
 const titleOf = (row: Record<string, unknown>) => (typeof row.title === 'string' && row.title.trim() ? row.title : '');
 
 /** One read of one report, in one call: what it has found. */
-class ReportRead {
+export class ReportRead {
   issues: ReadIssue[] = [];
   advisor = '';
   /** findings of the earlier draft's issues this draft no longer raises */
@@ -152,9 +156,16 @@ class ReportRead {
     readonly before: ReadLine[],
   ) {
     this.prior = priorIssues(before);
+    this.priorByHandle = new Map(this.prior.map((issue, index) => [earlierHandle(index + 1), issue]));
   }
 
   readonly prior: ReadIssue[];
+  private readonly priorByHandle: ReadonlyMap<string, ReadIssue>;
+
+  private priorIssue(tag: unknown): ReadIssue | undefined {
+    const digits = tagDigits(tag, 'E');
+    return digits === null ? undefined : this.priorByHandle.get(earlierHandle(digits));
+  }
 
   /** the places in the report a row cites, kept only where they open */
   async placed(row: Record<string, unknown>) {
@@ -168,8 +179,7 @@ class ReportRead {
   }
 
   /** One row of a reply. False when a finding could not be written: the read is not done, and is asked again. */
-  async take(row: Record<string, unknown>, known: Known[]): Promise<boolean> {
-    const issue = this.issueOf(row, known);
+  async take(row: Record<string, unknown>, issue: CheckedIssue, known: Known[]): Promise<boolean> {
     switch (issue.kind) {
       case 'still':
         await this.cite(issue.id, await this.placed(row));
@@ -183,26 +193,29 @@ class ReportRead {
         return true;
       case 'written':
         return this.raise(row, issue, known);
-      case 'ignored':
-        return true;
     }
+  }
+
+  /** Retain the model's wording for an issue that cannot be placed under a title. */
+  private noteUntitled(row: Record<string, unknown>) {
+    noted(new Error(`Issue has no text title: ${JSON.stringify(row)}`), `reading issues in ${this.rec.name}`);
   }
 
   /** Classify a reply row before fitting its sources or writing any changes. */
   issueOf(row: Record<string, unknown>, known: Known[]) {
     // an issue the earlier draft raised and this one still does: the report's page is added to its finding
-    const was = this.prior[(tagNumber(row.still, 'E') ?? 0) - 1];
+    const was = this.priorIssue(row.still);
     const stillAt = was?.finding ?? was?.covered;
-    if (stillAt) {
+    if (was && stillAt) {
       return { kind: 'still', id: stillAt, raised: was } as const;
     }
     const covering = known.find((f) => f.id === row.covered);
     const title = titleOf(row);
     // one only a closed finding covers is raised again, so it must come written out: as covered only, it has no page
-    if (covering?.closed && !covering.deleted && !title) return { kind: 'unplaced' } as const;
+    if (covering?.closed && !covering.deleted && !title) return { kind: 'untitled' } as const;
     if (covering && !(covering.closed && title)) return { kind: 'covered', finding: covering } as const;
-    if (!title) return { kind: 'ignored' } as const;
-    const body = prose(row.body).join(PARAGRAPH_SEAM);
+    if (!title) return { kind: 'untitled' } as const;
+    const body = renderUnits(readUnits(row.body).units, PARAGRAPH_SEAM);
     if (!body) return { kind: 'unplaced' } as const;
     return { kind: 'written', title, body, covering } as const;
   }
@@ -262,9 +275,17 @@ class ReportRead {
   }
 
   /** each row of a reply, in order. False when a finding could not be written */
-  async takeAll(rows: Record<string, unknown>[], known: Known[]) {
-    for (const row of rows) {
-      if (row && typeof row === 'object' && !(await this.take(row, known))) return false;
+  async takeAll(rows: unknown[], known: Known[]) {
+    for (const checked of checkedIssues(this, rows, known)) {
+      if (checked.row) {
+        if (!(await this.take(checked.row, checked.issue, known))) return false;
+        continue;
+      }
+      noted(new Error(checked.problem), 'reading a report issue');
+      if (checked.untitled) {
+        this.noteUntitled(checked.untitled);
+        this.unplaced++;
+      }
     }
     return true;
   }
@@ -280,8 +301,8 @@ class ReportRead {
       typeof id === 'string' && (id === this.rec.docId || accepted.includes(id)));
     this.current = current ?? null;
     if (family && this.current !== this.rec.docId) return;
-    for (const e of strings(reply.dropped)) {
-      const f = this.prior[(tagNumber(e, 'E') ?? 0) - 1]?.finding;
+    for (const tag of modelStrings(reply, 'dropped')) {
+      const f = this.priorIssue(tag)?.finding;
       if (f) this.dropped.add(f);
     }
   }
@@ -309,8 +330,9 @@ type KeptIssue = { link?: string; title?: string; body?: string; sources: Source
  */
 async function usableIssues(r: ReportRead, known: Known[], reply: Record<string, unknown>) {
   const kept: KeptIssue[] = [];
-  for (const row of listOf(reply.issues).filter(isObject)) {
-    const issue = r.issueOf(row, known);
+  for (const checked of checkedIssues(r, listOf(reply.issues), known)) {
+    if (!checked.row) continue;
+    const { row, issue } = checked;
     if (issue.kind === 'still') kept.push({ link: `still:${issue.id}`, sources: await r.placed(row) });
     else if (issue.kind === 'covered') {
       kept.push({ link: `covered:${issue.finding.id}`, sources: await r.placed(row) });
@@ -381,8 +403,10 @@ async function ask(r: ReportRead, known: Known[]) {
     const named = survivingReportHandles(r.s, k.dealId, family?.handles ?? []);
     return (await k.unusable(r.s.sent, keys, shown, named)(text)) || knownIds(text) || overlongText(text);
   };
-  const input = { kind: 'report', split: true, model: k.models.standard, system: k.system, files: r.s.files,
-    preparation: r.s.preparation, prompt, unusable };
+  const input = {
+    kind: 'report', operation: 'advisor-report' as const, split: true, model: k.models.standard,
+    system: k.system, files: r.s.files, preparation: r.s.preparation, prompt, unusable,
+  };
   // a reply with no issues list is sent back with what is wrong, once (#1212); "advisor" is a key too, so a reply with
   // only it is such a reply, not one that cannot be read
   const sentBack = {
@@ -397,35 +421,37 @@ async function ask(r: ReportRead, known: Known[]) {
       text: undefined as string | undefined, unusable,
     };
   } catch (e) {
-    if (!isCut(e)) throw e;
+    if (!isCutOff(e)) throw e;
     const partial = (e as { partial?: { issues?: unknown } | null }).partial;
     const text = (e as { text?: string }).text;
     return { reply: null, cut: true, rows: listOf(partial?.issues), model: input.model, text, unusable };
   }
 }
 
+function citableIssue(issue: ReturnType<ReportRead['issueOf']>, text: string): boolean {
+  return issue.kind === 'written' ? !!text : issue.kind === 'still' || issue.kind === 'covered';
+}
+
 /** Covered and still-raised issues supply places only; new issues also supply a cited body. */
 async function checkReportCitations(r: ReportRead, reply: Record<string, unknown>, known: Known[]) {
   const problems: string[] = [];
   let supported = false;
-  const rows = listOf(reply.issues);
-  for (const [index, row] of rows.entries()) {
-    if (!isObject(row)) continue;
-    const issue = r.issueOf(row, known);
+  for (const checked of checkedIssues(r, listOf(reply.issues), known)) {
+    if (!checked.row) {
+      problems.push(checked.problem);
+      continue;
+    }
+    const { row, issue, index } = checked;
     const written = issue.kind === 'written';
     const text = written ? issue.body : '';
     const fitted = await r.k.fit(text, row.sources as Cited[], r.s.sent);
-    const linked = issue.kind === 'still' || issue.kind === 'covered';
-    if (fitted.sources.length && (written ? fitted.text : linked)) {
-      supported = true;
-    }
-    const problem = await answerProblem(fitted.text, fitted.sources, fitted.unplaced);
+    if (fitted.sources.length && citableIssue(issue, fitted.text)) supported = true;
+    const problem = answerProblem(['written', 'unplaced'].includes(issue.kind) ? row : null, 'body', fitted);
     if (problem) problems.push(`Issue ${index + 1}: ${problem}`);
   }
   const noIssues = Array.isArray(reply.issues) && reply.issues.length === 0;
   return { problem: problems.join(' ') || null, usable: supported || noIssues || notReport(reply) };
 }
-
 /** a reply that says the document is not a report by an outside advisor, and gives no issues */
 const notReport = (reply: Record<string, unknown>) => 'report' in reply && !yes(reply.report) && !('issues' in reply);
 
@@ -442,9 +468,9 @@ async function raiseBeforeCut(r: ReportRead, got: Awaited<ReturnType<typeof ask>
   const kept = got.rows.slice(0, -1);
   if (!kept.length) return;
   const prefix = JSON.stringify({ issues: kept });
-  const said = await got.unusable(prefix);
+  const said = unusableTextLists({ issues: kept }) || await got.unusable(prefix);
   if (said) return r.k.kept(got.text ?? prefix, said, got.model);
-  await r.takeAll(kept as Record<string, unknown>[], known);
+  await r.takeAll(kept, known);
 }
 
 /**
@@ -471,7 +497,7 @@ export async function read(
   if (!got.reply || !hasIssuesOrIsNotReport(got.reply)) return null;
   if (notReport(got.reply)) return 'not';
   r.heard(got.reply);
-  if (!(await r.takeAll(listOf(got.reply.issues) as Record<string, unknown>[], known))) return null;
+  if (!(await r.takeAll(listOf(got.reply.issues), known))) return null;
   return finish(r, last);
 }
 

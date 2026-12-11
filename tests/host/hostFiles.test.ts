@@ -1,5 +1,6 @@
 // @vitest-environment node
-import { afterAll, beforeAll, expect, test } from 'vitest';
+import { processDeadlines } from '../setup/processDeadlines';
+import { afterAll, beforeAll, expect, test, vi } from 'vitest';
 import { createHash, randomBytes } from 'node:crypto';
 import { createReadStream, readdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
@@ -15,13 +16,14 @@ import { stageFileAtPath } from '../../src/host/stageFile';
 import { resultValue } from '../../src/domain/result';
 import {
   buildFixture, cleanFixture, fixture, fixtureConnector, processHost, processTimeout, seed,
+  registerLifecycleHostCleanup,
 } from './hostLifecycleHarness';
 
 let enabled: string;
 beforeAll(async () => {
   enabled = await buildFixture();
 }, processTimeout);
-afterAll(() => cleanFixture(enabled));
+afterAll(() => cleanFixture(enabled), processTimeout);
 
 test('staging requires a name and a bytes frame', async () => {
   const options = fixture();
@@ -237,7 +239,9 @@ test('a 450 MiB file stages over the socket and attaches with the exact bytes', 
   try {
     // A valid PDF followed by padding after its end marker, so the attach reads it as a real document.
     const pdf = readFileSync('tests/fixtures/data-room-away/e2e/Legal A/Agreement 0.pdf');
-    const bytes = Buffer.concat([pdf, Buffer.alloc(450 * 1024 * 1024, 0x5a)]);
+    const bytes = Buffer.allocUnsafe(pdf.length + 450 * 1024 * 1024);
+    pdf.copy(bytes);
+    bytes.fill(0x5a, pdf.length);
     // Distinct boundary bytes distinguish reordered chunks from an exact copy.
     for (let index = pdf.length, mark = 0; index + 4 <= bytes.length; index += 1024 * 1024, mark += 1) {
       bytes.writeUInt32BE(mark, index);
@@ -258,4 +262,8 @@ test('a 450 MiB file stages over the socket and attaches with the exact bytes', 
     await outside.close();
     await host.close();
   }
-}, 300_000);
+}, processTimeout);
+
+registerLifecycleHostCleanup();
+vi.setConfig(processDeadlines('testTimeout', 'hookTimeout'));
+export const keepDefaultDeadlines = true;

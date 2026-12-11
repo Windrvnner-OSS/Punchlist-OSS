@@ -1,10 +1,13 @@
 // The stand-ins for the review-*.test.ts files: the same ones ai.test.ts uses, cut down.
+import { withEvidenceDocs } from './evidenceDocsKit';
+import { expectOk } from '../expectOk';
+import type { Result } from '../../src/domain/result';
 import { quotedCell, quotedPage } from './citedReplyKit';
 import { expect } from 'vitest';
 import { escaped } from './fence';
 import { nodeAi, type AiDocs, type AiOptions } from '../../src/backend/ai';
 import type { UsageRun as UsageEntry } from '../../src/ports/usage';
-import { StandInService } from '../../src/backend/service';
+import { CitationModel as StandInService } from './citationModel';
 import { StoreKeeper, fromStoreName } from '../../src/backend/storeKeeper';
 import { memRepo, Mem } from '../adapters/memRepo';
 import type { Repository } from '../../src/ports';
@@ -282,7 +285,34 @@ type SetupMore = Partial<AiOptions> & {
   agent?: Hook; earlier?: Hook; flags?: Flags; fix?: Hook; affects?: Hook; verify?: Hook; hears?: Hook;
   describes?: boolean; describe?: Hook; wanted?: AiDocs['wanted']; away?: AiDocs['away']; changes?: AiDocs['changes'];
   pageText?: AiDocs['pageText'];
+  goneRecords?: AiDocs['goneRecords'];
 };
+function reviewDocs(
+  recs: Record<string, DocRecord[]>,
+  { wanted, away, goneRecords, changes, pageText, describes }: SetupMore,
+): AiDocs {
+  return withEvidenceDocs({
+    attachedRoom: () => 'Attachments',
+    records: (d) => recs[d] ?? [],
+    wanted:
+      wanted ??
+      (async (d, ids) =>
+        (recs[d] ?? [])
+          .filter((r) => ids.includes(r.docId))
+          .map((r) => ({ docId: r.docId, name: r.name, read: () => new TextEncoder().encode(r.name) }))),
+    ...(away ? { away } : {}),
+    ...(goneRecords ? { goneRecords } : {}),
+    ...(changes ? { changes: changes } : {}),
+    ...(pageText ? { pageText } : {}),
+    ...(describes ? {
+      describe: (dealId: string, id: string, review: { summary: string; keywords: string[] }) => {
+        recs[dealId] = recs[dealId].map((doc) =>
+          doc.docId !== id || doc.summary !== undefined ? doc : { ...doc, ...review });
+      },
+    } : {}),
+  });
+}
+
 export function setup(script: Hook, recs: Record<string, DocRecord[]>, more: SetupMore = {}) {
   const calls: Call[] = [];
   const fixCalls: Call[] = [];
@@ -311,6 +341,7 @@ export function setup(script: Hook, recs: Record<string, DocRecord[]>, more: Set
     wanted,
     away,
     pageText,
+    goneRecords,
     ...options
   } = more;
   const route = (call: Call) => {
@@ -331,19 +362,7 @@ export function setup(script: Hook, recs: Record<string, DocRecord[]>, more: Set
     return typeof r === 'string' ? r : JSON.stringify(r);
   });
   const keeper = new StoreKeeper(svc, new Mem(), { recheckMs: 0, clock });
-  const docs: AiDocs = {
-    attachedRoom: () => 'Attachments',
-    records: (d) => recs[d] ?? [],
-    wanted:
-      wanted ??
-      (async (d, ids) =>
-        (recs[d] ?? [])
-          .filter((r) => ids.includes(r.docId))
-          .map((r) => ({ docId: r.docId, name: r.name, read: () => new TextEncoder().encode(r.name) }))),
-    ...(away ? { away } : {}),
-    ...(more.changes ? { changes: more.changes } : {}),
-    ...(pageText ? { pageText } : {}),
-    ...(describes ? { describe: (d: string, id: string, r: { summary: string; keywords: string[] }) => { recs[d] = recs[d].map((x) => (x.docId !== id || x.summary !== undefined ? x : { ...x, ...r })); } } : {}) };
+  const docs = reviewDocs(recs, { wanted, away, goneRecords, changes: more.changes, pageText, describes });
   const repo = options.repo ?? memRepo(clock); let n = 0;
   const ai = nodeAi({ service: svc, docs, keeper, usage: (e) => usage.push(e), clock, newId: () => `01HZZZZZZZZZZZZZZZZ${String(n++).padStart(7, '0')}`, retry: { sleep: async () => {} }, ...options, repo });
   return {
@@ -363,10 +382,13 @@ export const clauseChanges = (count: number): AiDocs['changes'] => async () => {
 export const wasLines = (prompt: string) => prompt.split('\n').filter((l) => l.startsWith('  - was: '));
 /** a question id in the shape the app draws one (`q_` and a ULID), made from `n` so a test can name it (#1105) */
 export const qid = (n: number | string) => `q_${String(n).padStart(26, '0')}`;
-export const val = <T,>(r: { ok: boolean; value?: T }) => { expect(r.ok).toBe(true); return r.value as T; };
+export const val = <T,>(r: Result<T>) => {
+  expectOk(r);
+  return r.value;
+};
 export const ask = (message: string, extra: object = {}) => ({ dealId: 'd1', message, history: [], model: 'standard', ...extra });
 export async function deal(repo: Repository, id = 'd1', name = 'Project Proseware') { val(await repo.transaction({ writes: [{ kind: 'deal', id, data: { id, name }, expectedRev: null }], index: { dealId: '_', add: [{ kind: 'deal', id }] } })); }
-export async function finding(repo: Repository, id: string, title: string, extra: object = {}) { val(await repo.transaction({ writes: [{ kind: 'finding', id, data: { id, dealId: 'd1', title, workstream: 'Legal', status: 'open', body: ['As written. [1]'], sources: [], ...extra }, expectedRev: null }], index: { dealId: 'd1', add: [{ kind: 'finding', id }] } })); }
+export { finding } from './findingFixture';
 export async function question(repo: Repository, id: string, n: number, text: string, response: string, extra: object = {}) { val(await repo.transaction({ writes: [{ kind: 'question', id, data: { id, dealId: 'd1', n, text, response, ...extra }, expectedRev: null }], index: { dealId: 'd1', add: [{ kind: 'question', id }] } })); }
 /** What the checks file says, by item. */
 export const checkLines = (shared: { files: ReadonlyMap<string, string> }) => [...shared.files]

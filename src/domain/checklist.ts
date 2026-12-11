@@ -10,13 +10,15 @@
  */
 import { z } from 'zod';
 import { namesMatch, partyIdPart } from './names';
-import { DealId } from './model';
+import { DealId, QuestionId } from './model';
 import { sha256 } from './sha256';
 import { oneLine } from './whitespace';
 
 /** The layers in the order the checks and the Checklist page take them. `broad` is the general list, `product` the structure. */
 export const LAYERS = ['broad', 'product', 'sector', 'technology'] as const;
 export type Layer = typeof LAYERS[number];
+/** The checklist layers a deal can name or change. The general list always applies. */
+export const DEAL_LAYERS = LAYERS.filter((layer) => layer !== 'broad');
 /** The singular and plural labels for each checklist layer. */
 export const LAYER_NAMES: Record<Layer, { one: string; many: string }> = {
   broad: { one: 'General', many: 'General' }, product: { one: 'Structure', many: 'Structures' },
@@ -131,7 +133,35 @@ export const ItemFrom = z.object({
 }).loose();
 export type ItemFrom = z.infer<typeof ItemFrom>;
 
-/** One item on one deal (kind `item`). Its wording never changes; turning it off and on is the only change a person makes. */
+const nonblank = z.string().refine((text) => !!text.trim(), 'Enter nonblank text');
+const ResolutionSource = z.discriminatedUnion('kind', [
+  z.strictObject({
+    kind: z.literal('document').describe('The source is a document'),
+    docId: z.string().min(1).describe('The id of the document'),
+    page: z.number().int().positive().optional().describe('The page of the document, from 1'),
+  }),
+  z.strictObject({
+    kind: z.literal('response').describe('The source is a question\'s response'),
+    questionId: QuestionId.describe('The id of the question whose response settles the item'),
+  }),
+  z.strictObject({
+    kind: z.literal('note').describe('The source is a typed note'),
+    text: nonblank.describe('The note, as typed'),
+  }),
+]);
+export const ItemResolution = z.discriminatedUnion('status', [
+  z.strictObject({
+    status: z.literal('resolved').describe('The item was marked resolved'),
+    source: ResolutionSource.describe('What settled the item'),
+  }),
+  z.strictObject({
+    status: z.literal('not-resolved').describe('The item was marked not resolved'),
+    reason: nonblank.describe('Why the item is not resolved, as typed'),
+  }),
+]);
+export type ItemResolution = z.infer<typeof ItemResolution>;
+
+/** One item on one deal (kind `item`). A person can turn it off or on and record how it was resolved. */
 export const ItemId = z.string().regex(/^i_[0-9a-f]{24}$/).describe('The id of a checklist item');
 export const Item = z.object({
   id: ItemId,
@@ -155,13 +185,18 @@ export const Item = z.object({
   off: z.boolean().default(false),
   /** true while it is off because a swap turned it off, not a person: only these come back on when the list is picked again */
   offBySwap: z.boolean().optional(),
+  resolution: ItemResolution.optional(),
 }).loose();
 export type Item = z.infer<typeof Item>;
 
 /** A deal's layers: which list of each layer applies to it. The general list always does. */
-export function dealLayers(d: { product?: string; sector?: string; technology?: string }): { layer: Layer; value: string }[] {
-  return [{ layer: 'broad', value: '' }, { layer: 'product', value: d.product ?? '' }, { layer: 'sector', value: d.sector ?? '' }, { layer: 'technology', value: d.technology ?? '' }]
-    .filter((l) => l.layer === 'broad' || key(l.value) !== '') as { layer: Layer; value: string }[];
+export function dealLayers(d: Partial<Record<typeof DEAL_LAYERS[number], string>>): { layer: Layer; value: string }[] {
+  const layers: { layer: Layer; value: string }[] = [];
+  for (const layer of LAYERS) {
+    const value = layer === 'broad' ? '' : d[layer] ?? '';
+    if (layer === 'broad' || key(value) !== '') layers.push({ layer, value });
+  }
+  return layers;
 }
 
 /** Find the firm's list by layer and the app's name rule (#262). */
@@ -179,7 +214,7 @@ export const itemHeadings = (it: { section?: string; subsection?: string; workst
 });
 
 /** An item a deal should hold, with the headings and matched workstream its list gives it */
-export type ItemWanted = {
+type ItemWanted = {
   text: string; section?: string; subsection?: string; workstream?: string; from: ItemFrom[];
 };
 

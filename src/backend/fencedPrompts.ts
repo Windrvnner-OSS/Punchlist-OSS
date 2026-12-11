@@ -1,13 +1,14 @@
-import { WORKSTREAMS } from '../domain/model';
+/** Model prompts that fence deal records apart from instructions. */
+import { plainCited, type Cited as CitedValue } from '../domain/citedValue';
+import { type Source, WORKSTREAMS } from '../domain/model';
 import { foldWhitespace, oneLine } from '../domain/whitespace';
 import { sharedLists } from './affectsText';
 import { checkText, HEADINGS_NOTE } from './agentCheck';
-import { SENTENCE_CITATIONS } from './agentPrompts';
+import { UNIT_RULE, UNIT_SHAPE } from './citationUnits';
 import type { ChangeList } from './convert';
 import { asData, asRecords, asStableData, ID_ON_MARKERS } from './documentData';
 import { AI_DRAFTED } from './qaRow';
-
-export const withoutMarks = (text: string, space = '') => text.replace(/\s*\[(?:\d+|absent)\]/g, space);
+import { checklistPlaces, type Seen } from './ownReads';
 
 type Redo = Map<string, { why: string; said?: unknown }>;
 /** a second look names each item whose first reply could not be used, with why and what was sent */
@@ -24,6 +25,32 @@ function secondLook(items: CheckPromptItem[], redo?: Redo) {
     + `Put each right. ${ID_ON_MARKERS}\n${fixes}`;
 }
 
+export function earlierSourceListing(sources: Source[]): string {
+  if (!sources.length) return '';
+  const listed = sources.map((source, index) => {
+    const quote = source.quote ? ` — ${source.quote}` : '';
+    return `[^${index + 1}] ${source.docId}: ${source.doc}, ${source.loc}${quote}`;
+  });
+  return listed.join('\n');
+}
+
+/** #417: A later part revisits the earlier conclusion on the same item. */
+function earlierCheck(items: CheckPromptItem[], earlier?: ReadonlyMap<string, Seen>): string {
+  const conclusions = items.flatMap(({ id }) => {
+    const reply = earlier?.get(id);
+    if (!reply || reply.kind === 'weak') return [];
+    const text = reply.kind === 'finding' ? [reply.title, ...reply.body].join('\n')
+      : reply.kind === 'none' ? `Not settled. Needed: ${reply.need}`
+      : 'Satisfied.';
+    const sources = earlierSourceListing(checklistPlaces(reply));
+    return [{ id, text: sources ? `${text}\nEarlier sources:\n${sources}` : text }];
+  });
+  return conclusions.length
+    ? '\n\nReconsider these earlier conclusions in light of the additional evidence. '
+      + `Cite earlier sources only for the item that lists them.\n${asRecords(conclusions)}`
+    : '';
+}
+
 type CheckPromptItem = { id: string; text: string; heads?: string };
 
 /** Deal parties are stable data in the shared model prefix (#1721, #1739). */
@@ -35,6 +62,7 @@ const LATEST_VERSION = 'Use the latest version of a document unless asked to loo
 /** what the model is told when it checks checklist items against documents; `redo` holds why its last replies failed */
 export function checkPrompt(
   listing: string, items: CheckPromptItem[], quick: boolean, redo?: Redo, scope?: string,
+  earlier?: ReadonlyMap<string, Seen>,
 ) {
   // party scoping: the quick look names the documents it relied on, each with the party it is about (#1739)
   const named = ' Name the documents it rests on in "where", each by its id with "about".';
@@ -43,8 +71,8 @@ export function checkPrompt(
   const where = quick ? (scope ? named : '') : places;
   const finding = '"finding" when they do not, or they differ between documents. Write it up: a one-line "title", '
     + `a "workstream" (one of ${WORKSTREAMS.join(' | ')}, or "" when unsure), `
-    + 'a "body" of one or two paragraphs with [n] markers, and "sources" citing each place that shows it '
-    + `(one place is enough when it shows in only one). Number each item’s markers from [1]. ${SENTENCE_CITATIONS}`;
+    + `a "body" of one or two paragraphs as ${UNIT_SHAPE}, and "sources" citing each place that shows it `
+    + `(one place is enough when it shows in only one). ${UNIT_RULE} Source numbers start at 1 for each item.`;
   const more = '"more" when these documents do not settle it: none of them deals with it. '
     + 'Add "need": a few words describing the documents that would settle it.';
   // party scoping: with the deal's scope rule, each place also says which party its document is about
@@ -63,7 +91,7 @@ export function checkPrompt(
     + `Give each item one "result":\n"ok" when the documents satisfy it.${where}\n${finding}\n${more}\n${shape}`
     + (quick && scope ? `\n\n${scope}` : '')
     + (scoped ? `\n\n${scope} Each entry of a finding's "sources" also carries "about", as a "where" place does.` : '')
-    + secondLook(items, redo);
+    + earlierCheck(items, earlier) + secondLook(items, redo);
 }
 
 /** the words the two answer judgements share: whether an answer addresses a question, and which one (#1120) */
@@ -90,12 +118,14 @@ export function riskGroupsPrompt(rows: { id: string; text: string }[], titleWord
 
 /** the memo's write-up of one risk: what is asked of the model, in the words of the control file's limits */
 type RiskDefinitions = { high: string | null; medium: string | null; low: string | null };
-type RiskFinding = { title: string; workstream?: string; body: string[] };
+type RiskFinding = {
+  title: string; workstream?: string; body: CitedValue[];
+};
 export function riskWriteUpPrompt(
   rating: string | null, definitions: RiskDefinitions, findings: RiskFinding[], riskWords: number,
 ): string {
   const evidence = findings.map((f) => {
-    return `- ${f.title} (${f.workstream || 'no workstream'}): ${withoutMarks(f.body.join(' '))}`;
+    return `- ${f.title} (${f.workstream || 'no workstream'}): ${f.body.map(plainCited).join(' ')}`;
   });
   const rated = rating === 'High' ? definitions.high : rating === 'Medium' ? definitions.medium : definitions.low;
   return 'Write up this risk on the deal for a deal memo read by a managing director at an investment bank. '
@@ -180,14 +210,14 @@ export function priorResponses(earlier: PriorResponse[]): string {
   });
   const use = 'If one of them answers this question as it is asked, name it in "reused": it is put in the draft '
     + 'word for word, credited to whoever asked it. Earlier responses are named only by their ids. Do not '
-    + 'repeat or restate one in "text": write there only what the documents add, with [n] markers, or nothing. '
+    + 'repeat or restate one in "text": write only what the documents add, as sentence units, or give an empty array. '
     + 'Use none that answers a different question, however alike the words.';
   return '\nResponses already given on this deal to questions that read like it:\n'
     + `${ID_ON_MARKERS}\n${asRecords(shown)}\n${use}`;
 }
 
-export function findingAbout(title: string, body: string[]): string {
-  const details = `Title: ${title}\n${body.join(' ')}`;
+export function findingAbout(title: string, body: string): string {
+  const details = `Title: ${title}\n${body}`;
   return `This is about the finding below.\n${asData(details)}`;
 }
 
@@ -209,9 +239,9 @@ export function reassessPrompt(title: string, body: string[], responses: string,
     + `${asData(details)}${sources}${responses ? findingResponsesPrompt(responses) : ''}`;
 }
 
-export function highlightsPrompt(open: { id: string; workstream: string; title: string; body: string[] }[]): string {
+export function highlightsPrompt(open: (RiskFinding & { id: string; workstream: string })[]): string {
   const evidence = open.map((f) => ({
-    id: f.id, text: `(${f.workstream}): ${f.title}. ${withoutMarks(f.body.join(' '))}`,
+    id: f.id, text: `(${f.workstream}): ${f.title}. ${f.body.map(plainCited).join(' ')}`,
   }));
   return `These are the open findings on a deal. ${ID_ON_MARKERS}\n${asRecords(evidence)}\n\n`
     + 'Write two short paragraphs for someone opening the deal: what matters most and why. '
@@ -297,7 +327,7 @@ export function spreadsheetLayoutPrompt(
 export function findingResponsesPrompt(lines: string): string {
   const heading = '\n\nResponses received on the questions asked about this finding:';
   const named = 'A response is not a document: refer to it as "response <id>", with the id its question is shown '
-    + 'by, and give it no [n] marker.';
+    + 'by, and give it no source number.';
   return `${heading} ${ID_ON_MARKERS}\n${lines}\nTake these into account. ${named}`;
 }
 

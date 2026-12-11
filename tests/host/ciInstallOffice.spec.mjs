@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { runSync } from '../plainNodeSync.mjs';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { chained } from '../../src/domain/errors.ts';
+import { processTimeout, waitedTestTimeout } from '../deadlines.ts';
 
 const installer = fileURLToPath(new URL('../../scripts/ci-install-office-windows.ps1', import.meta.url));
 const stub = `
@@ -24,7 +26,7 @@ if (attempts > failures + Number(process.env.PUNCHLIST_INSTALL_MISSING_EXE)) {
 
 function runInstaller(context, { failures = 0, missingExe = 0 } = {}) {
   const room = fs.mkdtempSync(path.join(os.tmpdir(), 'punchlist-office-'));
-  context.after(() => fs.rmSync(room, { recursive: true, force: true }));
+  context.after(() => fs.promises.rm(room, { recursive: true, force: true }), { timeout: processTimeout });
   const stubFile = path.join(room, 'installer.cjs');
   const calls = path.join(room, 'calls');
   const githubPath = path.join(room, 'github-path');
@@ -46,8 +48,9 @@ function runInstaller(context, { failures = 0, missingExe = 0 } = {}) {
   );
   // Set ProgramFiles inside PowerShell, because Windows can restore it while launching the process.
   const command = '$env:ProgramFiles = $env:PUNCHLIST_TEST_PROGRAM_FILES; & $env:PUNCHLIST_TEST_INSTALLER';
-  const result = spawnSync('pwsh', ['-NoProfile', '-Command', command], {
+  const result = runSync('pwsh', ['-NoProfile', '-Command', command], {
     encoding: 'utf8',
+    timeout: 60_000,
     env: {
       ...inherited,
       PATH: [room, process.env[pathKey]].join(path.delimiter),
@@ -62,7 +65,9 @@ function runInstaller(context, { failures = 0, missingExe = 0 } = {}) {
       PUNCHLIST_INSTALL_MISSING_EXE: String(missingExe),
     },
   });
-  assert.ifError(result.error);
+  if (result.error) {
+    throw chained(`Could not run the installer fixture\n${result.stdout ?? ''}${result.stderr ?? ''}`, result.error);
+  }
   return {
     status: result.status,
     output: result.stdout + result.stderr,
@@ -74,7 +79,7 @@ function runInstaller(context, { failures = 0, missingExe = 0 } = {}) {
 
 // Each attempt is bounded: Chocolatey's own limit is 45 minutes, longer than the 30-minute job, so one hung
 // download would end the job before any retry ran.
-const installArgs = 'install libreoffice-fresh --no-progress -y --execution-timeout 240';
+const installArgs = 'install libreoffice-fresh --no-progress -y --execution-timeout 150';
 
 for (const { name, failures, missingExe, attempts } of [
   { name: 'successful install', attempts: 1 },
@@ -82,7 +87,7 @@ for (const { name, failures, missingExe, attempts } of [
   { name: 'four nonzero exits', failures: 4, attempts: 5 },
   { name: 'two zero exits without an executable', missingExe: 2, attempts: 3 },
 ]) {
-  test(`publishes the LibreOffice path after ${name}`, (context) => {
+  test(`publishes the LibreOffice path after ${name}`, { timeout: waitedTestTimeout }, (context) => {
     const result = runInstaller(context, { failures, missingExe });
     assert.equal(result.status, 0, result.output);
     assert.deepEqual(result.calls, Array(attempts).fill(installArgs));
@@ -90,7 +95,7 @@ for (const { name, failures, missingExe, attempts } of [
   });
 }
 
-test('fails without publishing a path after five failed installs', (context) => {
+test('fails without publishing a path after five failed installs', { timeout: waitedTestTimeout }, (context) => {
   const result = runInstaller(context, { failures: 5 });
   assert.equal(result.status, 1);
   assert.deepEqual(result.calls, Array(5).fill(installArgs));
@@ -98,7 +103,9 @@ test('fails without publishing a path after five failed installs', (context) => 
   assert.deepEqual(result.published, []);
 });
 
-test('fails without publishing a path if the installer leaves no executable', (context) => {
+test('fails without publishing a path if the installer leaves no executable', {
+  timeout: waitedTestTimeout,
+}, (context) => {
   const result = runInstaller(context, { missingExe: 5 });
   assert.equal(result.status, 1);
   assert.deepEqual(result.calls, Array(5).fill(installArgs));
