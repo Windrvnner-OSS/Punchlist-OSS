@@ -226,3 +226,19 @@ it('does not infer absence from a listing taken before a newly found scope recov
   expect(folder.list()).toContain(draft.target);
   expect(journal.goneFromEveryScope([seen.docId])).toEqual(new Set());
 });
+
+it.each([
+  ['standing sighting', seen],
+  ['unrelated departure', { ...left, docId: 'other' }],
+])('does not trim with a vanished scope that retained a %s', (_description, prior) => {
+  const { folder, shared } = fixture();
+  const retained = sealSave('journal', 'vanished', 'retained', [1], Buffer.from(JSON.stringify(prior)));
+  const name = publishedName(retained);
+  folder.publishExclusiveBytes(name, retained.bytes);
+  plantJournal(folder, 'departed', [left]);
+  const journal = journalAt(folder, 'office', at);
+  expect(journal.readScopes(['vanished', 'departed']).get('vanished')?.docs.has(prior.docId)).toBe(true);
+  fs.unlinkSync(path.join(shared, name));
+  expect(journal.goneFromEveryScope([seen.docId])).toEqual(new Set());
+  expect(journal.delivery('vanished')?.incomplete).toBe(true);
+});

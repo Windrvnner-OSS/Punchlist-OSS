@@ -398,8 +398,8 @@ class DocumentJournal {
       return new Set<string>();
     }
     const journals: Journal[] = [];
-    for (const scope of scan.scopes) {
-      const view = scan.views.get(scope)!;
+    // A lost placement does not erase a scope's accepted sightings or make its history complete.
+    for (const [scope, view] of scan.views) {
       const journal = this.replay(scope, view);
       if (this.delivery(scope)?.incomplete) return new Set<string>();
       journals.push(journal);

@@ -116,7 +116,7 @@ export function pollPlacements<View>(
   discover?: (scope: string) => BatchOwner<View>,
 ) {
   const views = new Map<string, View>();
-  if (!folder) return { views, complete: true, evidence: [], scopes: [] as string[] };
+  if (!folder) return { views, complete: true, evidence: [] };
   const owners = new Map(Array.from(requested, ([scope, prepare]) => [scope, prepare()]));
   const blocks = collectPollBlocks([...owners.values()]);
   const prepareScope = discover && ((scope: string) => {
@@ -137,8 +137,7 @@ export function pollPlacements<View>(
   } else {
     for (const [scope, owner] of owners) views.set(scope, owner.complete(scan, blocks));
   }
-  const scopes = [...scan.observed.keys()];
-  return { views, complete: !!scan.listed && !scan.invalidated && !evidence.length, evidence, scopes };
+  return { views, complete: !!scan.listed && !scan.invalidated && !evidence.length, evidence };
 }
 
 function scanPlacements(
