@@ -116,6 +116,7 @@ export interface Options {
   stdoutTty?: boolean;
   stdin?: string;
   reply?: (request: CatalogRequest) => Result<ActionOutcome> | Promise<Result<ActionOutcome>> | undefined;
+  stageFile?: CatalogClient['stageFile'];
   confirm?: (receipt: string, answer: ConfirmationAnswer) => Result<ActionOutcome> | Promise<Result<ActionOutcome>>;
 }
 
@@ -144,7 +145,7 @@ export function setup(options: Options = {}) {
     },
     async stageFile({ name, bytes }) {
       staged.push({ name, size: bytes.length });
-      return ok({ fileGrant: 'grant_1' });
+      return options.stageFile?.({ name, bytes }) ?? ok({ fileGrant: 'grant_1' });
     },
     async confirm(receipt, answer) {
       confirms.push({ receipt, answer });

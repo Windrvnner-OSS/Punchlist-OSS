@@ -1,6 +1,8 @@
 // @vitest-environment node
+import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { once } from 'node:events';
+import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { zipSync } from 'fflate';
@@ -41,4 +43,27 @@ it('a build without the models option writes no model folder and needs no networ
   await buildCli(out);
   await buildCli(out, { realModel: false });
   expect(existsSync(join(out, 'meaning-models'))).toBe(false);
+}, 120_000);
+
+
+it('uses a wider listing page only in the scale proof build', async () => {
+  const builds = join(process.cwd(), 'out');
+  mkdirSync(builds, { recursive: true });
+  const out = mkdtempSync(join(builds, 'cli-page-'));
+  onTestFinished(() => rmSync(out, { recursive: true, force: true }));
+  const cli = join(out, 'punchlist.mjs');
+  const help = async () => {
+    const output = join(out, 'help.txt');
+    const fd = openSync(output, 'w');
+    const child = spawn(process.execPath, [cli, 'questions', '--help'], { stdio: ['ignore', fd, 'inherit'] });
+    closeSync(fd);
+    const [code] = await once(child, 'close');
+    expect(code).toBe(0);
+    return readFileSync(output, 'utf8');
+  };
+  const standIn = join(process.cwd(), 'tests/cli/proof/standInHold.ts');
+  await buildCli(out, { realModel: false, standIn, proofPageSize: 2000 });
+  expect(await help()).toContain('Lists show 2000 rows a page');
+  await buildCli(out);
+  expect(await help()).toContain('Lists show 25 rows a page');
 }, 120_000);
