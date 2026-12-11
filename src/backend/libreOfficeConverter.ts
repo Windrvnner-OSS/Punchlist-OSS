@@ -21,7 +21,7 @@ import { endLeftovers, holdFolder, sweepCopies } from './libreOfficeProfile';
 import { run, StillRunning } from './officeProcess';
 import { publishStagedPdf } from './stagedPdf';
 import { noted } from '../ports/errorNotes';
-import { whenSettled } from '../domain/errors';
+import { chained, whenSettled } from '../domain/errors';
 import { makeStagingFolder } from './temporaryFile.mjs';
 
 /**
@@ -50,8 +50,7 @@ function looksRight(file: string): boolean {
       fs.closeSync(fd);
     }
   } catch (error) {
-    noted(error, 'reading the file head');
-    return false;
+    throw chained('Reading the file head', error);
   }
   const starts = (...bytes: number[]) => n >= bytes.length && bytes.every((b, i) => head[i] === b);
   if (['.docx', '.docm', '.dotx', '.pptx', '.ppsx', '.ppsm', '.pptm', '.odt', '.odp'].includes(ext)) {
@@ -100,7 +99,7 @@ function openSession(soffice: string, timeoutMs: number, profile: string): Sessi
     // cannot be ended, both reasons are kept
     await endLeftovers(folder).catch((leftover: unknown) => {
       unconfirmed = true;
-      throw new Error(`${(leftover as Error).message} (after: ${(error as Error).message})`, { cause: error });
+      noted(leftover, 'ending LibreOffice after a failed run');
     });
     throw error;
   });

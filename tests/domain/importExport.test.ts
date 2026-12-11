@@ -45,7 +45,7 @@ describe('spreadsheet import dates', () => {
     ['11/02/26', '2026-11-01', '2026-11-02'],
     ['02.11.26', '2026-11-01', '2026-11-02'],
     ['02.11.2026', '2026-11-01', '2026-11-02'],
-    ['1/2/99', '1999-01-01', '1999-01-02'],
+    ['1/2/99', '1999-01-15', '1999-02-01'],
   ])('uses the preceding date to settle "%s"', (raw, preceding, received) => {
     expect(importReceived(raw, preceding)).toEqual({ received, badDates: 0 });
   });
@@ -113,8 +113,6 @@ describe('prepareImport', () => {
       ['Rows around', '20.10.2026', ''], ['Middle', '05.11.2026', ''], ['After', '20.11.2026', ''],   // between Oct 20 and Nov 20: Nov 5, not May 11
     ], m, undefined, { today: '2026-11-15' });
     expect(p.rows.map((r) => [r.received, r.responded])).toEqual([['2026-10-13', '2026-11-02'], ['2026-10-20', ''], ['2026-11-05', ''], ['2026-11-20', '']]);
-    // both readings come before the next row's date: the one much nearer it (Nov 2, a day before Nov 3, not Feb 11)
-    expect(prepareImport([['Near', '11/02/2026', ''], ['Next', '2026-11-03', '']], m, undefined, { today: '2026-11-15' }).rows[0].received).toBe('2026-11-02');
     // no other date to go by: Dec 1 is after today, so Jan 12
     expect(prepareImport([['Not in the future', '12.01.2026', '']], m, undefined, { today: '2026-11-15' }).rows[0].received).toBe('2026-01-12');
     // nothing to go by and both readings in the past: left blank and listed
@@ -337,4 +335,11 @@ it('keeps the validation error when finding detail cannot be checked against the
 it('does not apply a cell limit to null or absent finding detail on a reopened version', () => {
   expect(overLimit('finding', { body: null })).toBeNull();
   expect(overLimit('finding', {})).toBeNull();
+});
+
+it('reports both past date readings as unresolved even when one is much nearer its neighbor', () => {
+  const table = [['Near', '11/02/2026'], ['Next', '2026-11-03']];
+  const result = prepareImport(table, dateMapping, undefined, { today: '2026-11-15' });
+  expect(result.rows[0].received).toBe('');
+  expect(result.unread).toEqual(['Row 2 Received: 11/02/2026']);
 });

@@ -76,7 +76,7 @@ export function replaceFile(target, data, { place = fs.renameSync, attempt = (st
  * written into it. On such a disk a stop in the middle of the write can leave a part of the file, but never over
  * someone else's file; only a name this call created is removed again if the write fails.
  */
-export function placeWithoutReplacing(temporary, target) {
+export function placeWithoutReplacing(temporary, target, report) {
   let linkError;
   try {
     fs.linkSync(temporary, target);
@@ -88,10 +88,8 @@ export function placeWithoutReplacing(temporary, target) {
   try {
     copyWithoutReplacing(temporary, target);
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    const failure = new AggregateError([error, linkError], message, { cause: linkError });
-    if (error?.code !== undefined) failure.code = error.code;
-    throw failure;
+    report(linkError);
+    throw error;
   }
 }
 

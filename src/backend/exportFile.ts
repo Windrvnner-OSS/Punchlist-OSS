@@ -2,6 +2,7 @@ import { constants } from 'node:fs';
 import { access, lstat, stat } from 'node:fs/promises';
 import { dirname, isAbsolute } from 'node:path';
 import { fail, failedWith, invalid, notFound, ok } from '../domain/result';
+import { noted } from '../ports/errorNotes';
 import type { FileSystem } from '../ports';
 import { retryWhenBusy } from './nodeFolder';
 import { placeWithoutReplacing, replaceFile } from './temporaryFile.mjs';
@@ -36,7 +37,9 @@ export const writeFileAtPath: NonNullable<FileSystem['writePath']> = async (path
   try {
     // A working file beside the destination is placed without replacing anything, so a stop part way leaves no
     // half-written file under the final name. A stop can leave the working file itself beside the destination.
-    replaceFile(path, bytes, { place: placeWithoutReplacing, attempt: (step) => retryWhenBusy(step) });
+    const place = (temporary: string, target: string) =>
+      placeWithoutReplacing(temporary, target, (error) => noted(error, 'linking an export file'));
+    replaceFile(path, bytes, { place, attempt: (step) => retryWhenBusy(step) });
     return ok({ path });
   } catch (error) {
     if (code(error) === 'ENOENT' || code(error) === 'ENOTDIR') return missing();

@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { execFile, fork } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdir, mkdtemp, stat, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, stat, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
@@ -25,6 +25,12 @@ test('the CLI emits a Node worker beside the host that reports missing model fil
   const workerPath = path.join(program, 'meaning-worker.mjs');
   expect((await stat(workerPath)).isFile()).toBe(true);
   const modelPath = path.join(root, 'vendor', 'meaning-models');
+  const medium = path.join(modelPath, 'medium');
+  await mkdir(path.join(medium, 'onnx'), { recursive: true });
+  // The worker checks these in parallel. Leave only config.json absent so its diagnostic is deterministic.
+  for (const file of ['tokenizer.json', 'tokenizer_config.json', 'onnx/model_quantized.onnx']) {
+    await writeFile(path.join(medium, file), '');
+  }
   const search = startMeaningWorker({
     workerPath,
     localPath: path.join(root, 'local'),

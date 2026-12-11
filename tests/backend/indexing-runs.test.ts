@@ -79,7 +79,9 @@ describe('a run that loses the data room or the disk is a broken run, not a fini
     const x = pc(root, 'A', { atOnce: 1 }); let opened = 0; const realStream = fs.createReadStream;
     (fs as any).createReadStream = (f: any, ...rest: any[]) => { if (typeof f !== 'string' || !f.startsWith(vdr)) return (realStream as any)(f, ...rest); if (++opened > 3) { const pass = new PassThrough(); setTimeout(() => pass.destroy(Object.assign(new Error('EIO: the network name is no longer available'), { code: 'EIO' })), 5); return pass; } return (realStream as any)(f, ...rest); };
     let p: any; try { val(await x.docs.index('d1', [folder(vdr)])); await x.docs.settled('d1'); p = val(await x.docs.poll('d1')); } finally { (fs as any).createReadStream = realStream; }
-    expect(p.done).toBe(false); expect(p.stopped).toBe(true); expect(p.why).toBe('The data room stopped answering.');
+    expect(p.done).toBe(false);
+    expect(p.stopped).toBe(true);
+    expect(p.why).toBe('The data room stopped answering. EIO: the network name is no longer available');
     expect(p.folders).toMatchObject([{ path: vdr, files: 8, indexed: 3 }]);                              // where it had got to, not "8 of 8"
     expect(x.done).toEqual([]);                                                                          // the first pass is not set off by a run that did not finish
     expect(x.docs.records('d1').length).toBe(3);
@@ -111,7 +113,10 @@ describe('a run that loses the data room or the disk is a broken run, not a fini
     const x = pc(root, 'A'); const realW = fs.createWriteStream;
     (fs as any).createWriteStream = (f: any, ...rest: any[]) => { const w = (realW as any)(f, ...rest); if (typeof f === 'string' && f.includes(path.join('work-A', 'in'))) setImmediate(() => w.destroy(Object.assign(new Error('ENOSPC: no space left on device, write'), { code: 'ENOSPC' }))); return w; };
     let p: any; try { val(await x.docs.index('d1', [folder(vdr)])); await x.docs.settled('d1'); p = val(await x.docs.poll('d1')); } finally { (fs as any).createWriteStream = realW; }
-    expect(p.done).toBe(false); expect(p.stopped).toBe(true); expect(p.why).toBe('This PC is out of disk space.'); expect(x.done).toEqual([]);
+    expect(p.done).toBe(false);
+    expect(p.stopped).toBe(true);
+    expect(p.why).toBe('This PC is out of disk space. ENOSPC: no space left on device, write');
+    expect(x.done).toEqual([]);
     expect(fs.existsSync(path.join(x.workPath, 'in')) ? fs.readdirSync(path.join(x.workPath, 'in')) : []).toEqual([]);
   });
 

@@ -77,11 +77,14 @@ describe('bringing a data room file across', () => {
 
   it('names this PC as the end that failed when the finished copy cannot be kept', async () => {
     vi.spyOn(fs, 'renameSync').mockImplementation(() => {
-      throw Object.assign(new Error('EPERM: operation not permitted'), { code: 'EPERM' });
+      const error = new Error('Move refused', { cause: new Error('operation not permitted') });
+      throw Object.assign(error, { code: 'EPERM' });
     });
     const got = await bringFile(port, 'd1', room(Buffer.from('terms')), path.join(root, 'work', '0'), tally());
     const broke = 'The working folder on this PC could not be written to.';
-    expect(got).toMatchObject({ hash: null, local: null, broke });
+    expect(got).toMatchObject({ hash: null, local: null });
+    expect(got.broke).toContain(broke);
+    expect(got.broke).toContain('operation not permitted');
   });
 
   it('tries again when the finished copy is held for a moment', async () => {

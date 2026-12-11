@@ -1,5 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it, vi } from 'vitest';
+import { errorText } from '../../src/domain/result';
 import { LocalChanges } from '../../src/backend/localChanges';
 import { COPIED, LogRepository } from '../../src/backend/logRepository';
 import { isLine, type Line } from '../../src/backend/changeLines';
@@ -301,3 +302,17 @@ it('keeps all 1.1 million confirmed lines in journal order', () => {
   expect(lines).toHaveLength(count);
   expect(lines.every((entry, index) => entry === journal[index])).toBe(true);
 }, 30_000);
+
+it('keeps a journal listing failure instead of returning an empty list', () => {
+  const local = new Mem();
+  const changes = new LocalChanges(local, 'office');
+  const cause = new Error('journal directory access denied');
+  vi.spyOn(local, 'list').mockImplementationOnce(() => { throw cause; });
+  let diagnostic: string | undefined;
+  try {
+    changes.ownLines('office');
+  } catch (error) {
+    diagnostic = errorText(error);
+  }
+  expect(diagnostic).toContain(cause.message);
+});

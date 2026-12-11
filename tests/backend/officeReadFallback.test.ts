@@ -1,5 +1,9 @@
 import path from 'node:path';
-import { expect, it } from 'vitest';
+import fs from 'node:fs';
+import { libreOfficeConverter } from '../../src/backend/convert';
+import * as profileTools from '../../src/backend/libreOfficeProfile';
+import { errorText } from '../../src/domain/result';
+import { expect, it, vi } from 'vitest';
 import { type ErrorNote, installErrorNotes } from '../../src/ports/errorNotes';
 import { folder, pc, put, standInConverter, tmp, val } from './docsKit';
 import { wordPart } from './fixtures/officeParts';
@@ -59,6 +63,30 @@ it('keeps a malformed comment unread without converting and logs the parser diag
       text: expect.stringContaining('undefined entity'),
     });
   } finally {
+    installErrorNotes(undefined);
+  }
+});
+
+it('keeps both header access errors and cleanup diagnostics at the conversion boundary', async () => {
+  const root = tmp();
+  const input = path.join(root, 'Terms.docx');
+  const soffice = path.join(root, 'absent-soffice');
+  const convert = libreOfficeConverter({ soffice, profile: path.join(root, 'profile') });
+  await expect.soft(convert(input, root, 'terms.pdf')).rejects.toMatchObject({
+    cause: expect.objectContaining({ code: 'ENOENT', path: input }),
+  });
+
+  fs.writeFileSync(input, zipOf({ 'word/document.xml': wordPart(paragraph) }));
+  const original = new Error('profile cleanup denied', { cause: new Error('process still held') });
+  const cleanup = vi.spyOn(profileTools, 'endLeftovers').mockRejectedValueOnce(original);
+  const notes: ErrorNote[] = [];
+  installErrorNotes((note) => notes.push(note));
+  try {
+    await expect(convert(input, root, 'terms.pdf').catch((error) => errorText(error)))
+      .resolves.toContain('absent-soffice');
+    expect(notes).toContainEqual(expect.objectContaining({ text: expect.stringContaining('process still held') }));
+  } finally {
+    cleanup.mockRestore();
     installErrorNotes(undefined);
   }
 });

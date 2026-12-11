@@ -176,21 +176,19 @@ test('preserves the link failure and both the copy and cleanup failures', () => 
   const link = refused('EPERM');
   const copy = refused('ENOSPC');
   const cleanup = refused('EBUSY');
+  const noteLink = vi.fn();
   vi.spyOn(fs, 'linkSync').mockImplementation(() => { throw link; });
   vi.spyOn(fs, 'writeFileSync').mockImplementation(() => { throw copy; });
   vi.spyOn(fs, 'rmSync').mockImplementation(() => { throw cleanup; });
   try {
     let failure: unknown;
     try {
-      placeWithoutReplacing(staged, target);
+      placeWithoutReplacing(staged, target, noteLink);
     } catch (error) {
       failure = error;
     }
-    expect(failure).toMatchObject({
-      cause: link,
-      errors: [expect.objectContaining({ cause: copy, errors: [copy, cleanup] }), link],
-    });
-    expect(errorText(failure)).toContain(link.message);
+    expect(failure).toMatchObject({ cause: copy, errors: [copy, cleanup] });
+    expect(noteLink).toHaveBeenCalledExactlyOnceWith(link);
     expect(errorText(failure)).toContain(copy.message);
     expect(errorText(failure)).toContain(cleanup.message);
   } finally {

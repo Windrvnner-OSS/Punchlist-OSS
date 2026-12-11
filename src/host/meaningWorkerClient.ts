@@ -49,8 +49,8 @@ function waitsForIngestion(request: MeaningRequest): boolean {
 }
 
 class WorkerStopped extends Error {
-  constructor(message = 'The meaning search worker stopped.') {
-    super(message);
+  constructor(message = 'The meaning search worker stopped.', options?: ErrorOptions) {
+    super(message, options);
   }
 }
 
@@ -72,7 +72,7 @@ class WorkerConnection {
       else call.resolve(reply.value);
       this.finish(reply.id, true);
     });
-    worker.on('error', () => this.stop(new WorkerStopped()));
+    worker.on('error', (cause) => this.stop(new WorkerStopped(undefined, { cause })));
     this.exited = new Promise<void>((resolve) => {
       worker.once('exit', () => {
         this.stop(new WorkerStopped());
