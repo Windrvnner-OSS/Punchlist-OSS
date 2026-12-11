@@ -10,7 +10,7 @@ import { describe, it, expect, vi } from 'vitest';
 import type { MeaningSearch } from '../../src/backend/meaningSearch';
 import { fail, ok, resultValue } from '../../src/domain/result';
 import { nodeAi } from '../../src/backend/ai';
-import { StandInService } from '../../src/backend/service';
+import { CitationModel as StandInService } from './citationModel';
 import { StoreKeeper } from '../../src/backend/storeKeeper';
 import { memRepo, Mem } from '../adapters/memRepo';
 import { tooLong } from '../../src/backend/limits';
@@ -125,9 +125,9 @@ describe('searching documents from the chat, a page at a time', () => {
 
   it.each([true, false])('fits earlier citations only when the later answer keeps them (%s)', async (keep) => {
     const [first, second] = ROOM;
-    const earlier = { text: 'The first warranty applies. [^1]',
+    const earlier = { text: [[{ sentence: 'The first warranty applies.', cites: [1] }]],
       sources: [quotedPage(first.docId, 1, 'The first warranty applies.')] };
-    const later = keep ? earlier : { text: 'The second warranty applies. [^1]',
+    const later = keep ? earlier : { text: [[{ sentence: 'The second warranty applies.', cites: [1] }]],
       sources: [quotedPage(second.docId, 1, 'The second warranty applies.')] };
     const s = setupIn([first, second], [docs(), later], 1,
       (call) => names(call).includes(first.name) ? earlier : later);

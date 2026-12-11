@@ -239,12 +239,14 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   loop under AI and models).
 - The caller sets whether a check is a quick look, so a full check asks for a citation whatever the tier models are
   (#43).
-- Code checks that every sentence of a cited answer has a citation with a document, a page or cell, and a quote,
-  or is labelled `[^absent]`.
-- Decision: citation markers are `[^n]` and `[^absent]` unless followed by `:`. A citation written `[^1]:`
-  is prose and is sent back when it is the sentence's only citation (#1482, #9).
-- Decision: a numeric marker that names no source is invalid in a model draft and is sent back. A marker in a
-  person's typed text is literal, not a source reference (#1482, #2062).
+- Decision: A cited model reply gives each sentence as a JSON unit with its source numbers or `absent: true`.
+  Code checks every unit and its sources without splitting prose into sentences (#2246).
+- Decision: a malformed sentence unit is a citation problem sent back for correction; the readable reply is kept
+  if the correction fails (#2246).
+- Decision: rendered citation markers are `[^n]` and `[^absent]` unless followed by `:`. A footnote definition
+  such as `[^1]:` is prose and does not count as a citation (#1482, #9).
+- Decision: a source number outside the reply’s source list is sent back. A marker in a person's typed text is
+  literal, not a source reference (#1482, #2062).
 - Decision: Anything sent to a counterparty omits attached citations.
 - Decision: Q&A log cells and exports leave out attached citations, retaining literal text. An import compares the
   cell with that plain form (#288, #2062).

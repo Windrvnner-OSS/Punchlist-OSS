@@ -2,7 +2,7 @@
 import { expect, it, vi } from 'vitest';
 import { processDeadlines } from '../setup/processDeadlines';
 import { processTimeout } from '../deadlines';
-import { StandInService } from '../../src/backend/service';
+import { CitationModel as StandInService } from './citationModel';
 import { memRepo } from '../adapters/memRepo';
 import { nodeAi } from '../../src/backend/ai';
 import type { DocRecord } from '../../src/backend/documents';

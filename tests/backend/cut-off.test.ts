@@ -353,7 +353,7 @@ describe('faults found in the first build', () => {
     const s = setup(
       (c: Call) =>
         isDraft(c.prompt)
-          ? `{"status": "found", "text": "${passage} [^1]", `
+          ? `{"status": "found", "text": [[{"sentence": "${passage}", "cites": [1]}]], `
             + `"sources": ${JSON.stringify([quotedPage(nth(c, 1), 3, passage)])}, "reused": []}`
           : {},
       room(),

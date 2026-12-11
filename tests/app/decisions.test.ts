@@ -29,7 +29,7 @@ import { previewImport, proposeLayout, readImportBytes } from '../../src/app/tra
 import { wordStartMatcher } from '../../src/domain/words';
 import { allHits } from '../../src/app/search';
 import { prepareImport, suggestMapping } from '../../src/domain/importExport';
-import { stripMarkers, splitCited } from '../../src/domain/cite';
+import { citedFromModel, splitPieces, stripMarkers } from '../../src/domain/cite';
 import { deal, make, opId, responseCheckFailure } from './decisionsKit';
 
 const rowsFrom = (csv: string) => { const tb = readCsv(new TextEncoder().encode(csv)); if (!tb.ok) throw new Error('csv'); return prepareImport(tb.value.rows, suggestMapping(tb.value.columns)).rows; };
@@ -553,8 +553,8 @@ describe('decisions, second batch', () => {
     const m = make(); const a = await deal(m, 'Proseware', true); const f = dealFindings(m.store.get(), a).find((x) => x.sources.length >= 2)!;
     const ans = await m.store.services.ai.answer({ dealId: a, findingId: f.id, message: 'Why does this matter?', history: [], model: 'standard' });
     expectOk(ans);
-    const parts = splitCited(ans.value.text, ans.value.sources.length).filter((p) => p.refs.length);
-    expect(parts.length).toBeGreaterThanOrEqual(2);                             // each sentence carries its own source
+    const cited = citedFromModel(ans.value.text, ans.value.sources.length);
+    const parts = splitPieces(cited).filter((part) => part.refs.length);
     expect(parts.map((p) => p.refs)).toEqual([[1], [2]]);
     expect(stripMarkers(ans.value.text)).not.toMatch(/\[\d+\]/);
     // only real markers go

@@ -54,7 +54,7 @@ describe('the deal memo’s content', () => {
     const b = finding('B', { body: [['Again.', { cite: 1, before: ' ' }]], sources: [same('doc_pdf', 'Report.pdf')] });
     const m = memoContent(input({ findings: [a, b], ratings: { [a.id]: 'High', [b.id]: 'Medium' } }));
     expect(m.refs).toEqual(['Report, p. 2', 'Report, p. 2']);
-    expect(m.risks[0].paras[0].map((p) => p.refs)).toEqual([[1], [], [2]]);
+    expect(m.risks[0].paras[0].map((p) => p.refs)).toEqual([[1], [2]]);
     expect(m.risks[1].paras[0].map((p) => p.refs)).toEqual([[1]]);
     // at deal scale: 150 documents with one label are 150 footnotes, each cited once more by a second finding
     const sources = Array.from({ length: 150 }, (_, k) => same(`doc_${k}`, 'Report.pdf'));
@@ -110,8 +110,7 @@ describe('the deal memo’s content', () => {
     expect(m.risks[0].paras).toEqual([
       [
         { text: 'The advisor supports a lower figure.', refs: [1] },
-        { text: ' ', refs: [] },
-        { text: 'The base case uses the higher one.', refs: [2] },
+        { text: ' The base case uses the higher one.', refs: [2] },
       ],
       [{ text: 'The sensitivity uses the lower figure.', refs: [3] }],
     ]);
@@ -255,7 +254,10 @@ describe('the deal memo’s content', () => {
     const debt = '  Debt is sized on a yield the advisor does not support ';
     const risks = m.risks.map((r) => [r.rating, r.title, r.workstream]);
     expect(risks).toEqual([['High', debt, 'Financial, Technical'], ['Medium', 'Lock-up differs', 'Legal']]);
-    expect(m.risks[0].paras).toEqual([[{ text: 'The base case uses 2,085.', refs: [1] }, { text: ' ', refs: [] }, { text: 'The advisor supports 2,010.', refs: [2] }], [{ text: 'The model has no P90 case.', refs: [1] }]]);
+    expect(m.risks[0].paras).toEqual([
+      [{ text: 'The base case uses 2,085.', refs: [1] }, { text: ' The advisor supports 2,010.', refs: [2] }],
+      [{ text: 'The model has no P90 case.', refs: [1] }],
+    ]);
     expect(m.refs).toEqual(['Financial model, Inputs!F22', 'Technical advisor report, p. 41']);
     // what is still open, from every finding in it: only the unanswered
     expect(m.risks[0].open).toBe('Q4 (Nov 10) is still unanswered.');

@@ -423,11 +423,11 @@ describe('reading a whole folder from the chat', () => {
     let ai: ReturnType<typeof setup>['ai'] | null = null;
     const s = setup([doc('Permits/A.pdf')], async (_c, k) => { if (k === 1) { await ai!.stop!('run-2'); return { tool: 'folder', folder: 'permits' }; } return { text: 'Nothing read yet.', sources: [] }; });
     ai = s.ai;
-    expect(await s.ai.answer({ ...ask('Review the permits folder'), runId: 'run-2' })).toMatchObject({ ok: true, value: { text: 'Nothing read yet.' } });
+    const followUp = await s.ai.answer({ ...ask('Review the permits folder'), runId: 'run-2' });
+    expect(followUp).toMatchObject({ ok: true, value: { text: 'Nothing read yet.' } });
     expect(s.turns.length).toBe(2); expect(s.batches.length).toBe(0); expect(s.priorities.length).toBe(0);
     expect(s.turns[1].prompt).toContain('The person stopped the research before this tool was used.');
   });
-
   it('tells the main session the folder tool and the per-call cap as set, in every way of calling tools', async () => {
     const s = setup([doc('Permits/A.pdf')], () => ({ text: 'ok', sources: [] }), { width: 12 });
     expectOk(await s.ai.answer(ask('Hello')));
@@ -570,7 +570,7 @@ describe('a folder read is bounded by the model\'s room (#480)', () => {
   }, 12_000);
 
   it('a read without room for excerpts keeps evidence from every batch (#480)', async () => {
-    const s = everyBatchFinds(40, 'q'.repeat(300), { compactAt: 3_050, searchFirst: true });
+    const s = everyBatchFinds(40, 'q'.repeat(300), { compactAt: 3_200, searchFirst: true });
     expectOk(await s.ai.answer(ask('Review the permits folder')));
     const { full, places, over } = handed(s.turns[2].prompt);
     expect(full).toBe(0);

@@ -5,7 +5,7 @@ import {
   deal, itemsIn, runState, setup, val, type Call,
   recordMatches
 } from './reviewKit';
-import { exact, invented, source, good, bad, room, firstSentence, CREDIT, pageText } from './quoteSendBackKit';
+import { exact, invented, source, good, bad, room, CREDIT, pageText } from './quoteSendBackKit';
 
 const findingWritesPerGroup = 250;
 
@@ -74,7 +74,6 @@ describe('sends back satisfied places and findings at checklist scale', {
   it('checks correction prompts, all 2,000 citations, and the 1,000 satisfied results', async () => {
     const s = await run.result;
     const corrections = s.calls.filter((call) => call.prompt.includes('This is a second look'));
-    expect(corrections.some(({ prompt }) => firstSentence.test(prompt))).toBe(true);
     expect(corrections.some(({ prompt }) => /source 1 \(\n[\s\S]*?\n\) [^\n]*quote/i.test(prompt))).toBe(true);
     const agentCorrections = s.agentCalls.filter(({ prompt }) => prompt.includes('Put the whole answer right'));
     expect(agentCorrections.flatMap(({ prompt }) => prompt.match(/c\d+: Source 1/g) ?? [])).toHaveLength(2_000);
@@ -97,7 +96,7 @@ async function movedPlace(count: number, kind: CorrectionKind, pause?: () => Pro
       const places = [{ ...source(moving && !correcting ? invented : exact), page: moving && correcting ? 2 : 1 }];
       return kind === 'ok'
         ? { id: tag, result: 'ok', where: places }
-        : { id: tag, result: 'finding', title: text, body: [`${exact} [1]`], sources: places };
+        : { id: tag, result: 'finding', title: text, body: [`${exact} [^1]`], sources: places };
     }),
   }), { d1: [credit] }, {
     checklist: () => ({ broad, product: [], sector: [] }),

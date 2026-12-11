@@ -3,15 +3,15 @@ import { describe, it, expect } from 'vitest';
 import type { Source } from '../../src/domain/model';
 import {
   findQuote, keepsPlaces, keepsSourcePlaces, markerPieces,
-  sentenceProblems,
-  splitCited, stripMarkers,
+  citedFromModel, splitPieces, stripMarkers,
 } from '../../src/domain/cite';
 
+const splitCited = (text: string, count: number) => splitPieces(citedFromModel(text, count));
 const flat = (t: string, n = 3) => splitCited(t, n).map((p) => [p.text, p.refs]);
 describe('citation markers', () => {
-  it('a marker supports the sentence before it, never the one after', () => {
+  it('a marker ends its text run and does not affect text after it', () => {
     expect(flat('The draft sets the lock-up at 1.25x. [^1] The signed term sheet has 1.30x. [^2]')).toEqual([
-      ['The draft sets the lock-up at 1.25x.', [1]], [' ', []], ['The signed term sheet has 1.30x.', [2]],
+      ['The draft sets the lock-up at 1.25x.', [1]], [' The signed term sheet has 1.30x.', [2]],
     ]);
   });
   it('no part is ever empty, and the text reads the same with the markers removed', () => {
@@ -23,16 +23,16 @@ describe('citation markers', () => {
         '').replace(/\s+/g, ' ').trim());
     }
   });
-  it('uncited sentences before a cited one stay uncited', () => {
+  it('groups the entire text run with its following citation regardless of punctuation', () => {
     expect(flat('Background first. More background. The point that matters. [^2] Afterthought.')).toEqual([
-      ['Background first. More background. ', []], ['The point that matters.', [2]], [' Afterthought.', []],
+      ['Background first. More background. The point that matters.', [2]], [' Afterthought.', []],
     ]);
   });
-  it('several markers in a row all support that sentence; a marker before the period means the same', () => {
+  it('consecutive markers share a run and punctuation after a marker starts the next run', () => {
     expect(flat('Both documents agree. [^1][^2]')).toEqual([['Both documents agree.', [1, 2]]]);
     expect(flat('Both documents agree. [^1] [^2] Next.')).toEqual([['Both documents agree.', [1, 2]], [' Next.', []]]);
     expect(flat('The draft sets 1.25x [^1]. The term sheet has 1.30x [^2].')).toEqual([['The draft sets 1.25x', [1]],
-      ['. ', []], ['The term sheet has 1.30x', [2]], ['.', []]]);
+      ['. The term sheet has 1.30x', [2]], ['.', []]]);
   });
   it('a marker with nothing before it cites nothing rather than the next sentence', () => {
     expect(flat('[^1] Starts with a marker.')).toEqual([[' Starts with a marker.', []]]);
@@ -64,26 +64,7 @@ describe('citation markers', () => {
     });
   });
 
-  describe('where a sentence starts', () => {
-    it('an abbreviation or a decimal does not end a sentence', () => {
-      expect(flat('Background. The ratio is approx. 1.25x under cl. 4.2 of the draft. [^1]',
-        1)).toEqual([['Background. ', []], ['The ratio is approx. 1.25x under cl. 4.2 of the draft.', [1]]]);
-      expect(flat('First. The term sheet (see para. 6) has 1.30x. [^2]', 2)).toEqual([['First. ', []],
-        ['The term sheet (see para. 6) has 1.30x.', [2]]]);
-      expect(flat('Intro. It is set out there (see p. 6.) [^1]', 1)).toEqual([['Intro. ', []],
-        ['It is set out there (see p. 6.)', [1]]]);
-      expect(flat('Proseware Inc. signed on Nov. 3, 2026 and e.g. the sponsor agreed. [^1]',
-        1)).toEqual([['Proseware Inc. signed on Nov. 3, 2026 and e.g. the sponsor agreed.', [1]]]);
-    });
-    it('a sentence that starts with a number is still its own sentence', () => {
-      expect(flat('The ratio is high. 2026 accounts show the same. [^1]', 1)).toEqual([['The ratio is high. ', []],
-        ['2026 accounts show the same.', [1]]]);
-    });
-    it('a marker in mid-sentence supports the words since the previous marker', () => {
-      expect(flat('The draft [^1] sets 1.25x and the term sheet [^2] has 1.30x.', 2)).toEqual([['The draft', [1]], [' ',
-        []], ['sets 1.25x and the term sheet', [2]], [' has 1.30x.', []]]);
-    });
-  });
+
 });
 
 it('joins finding paragraphs and removes numeric citation markers', () => {
@@ -112,70 +93,12 @@ describe('findQuote', () => {
   });
 });
 
-describe('required sentence citations', () => {
-  const source = { doc: 'Facility agreement', docId: 'facility', loc: 'p. 3', quote: 'The margin is 3.5%.' };
-
-  it('accepts end citations around punctuation without breaking decimals or clause abbreviations', () => {
-    expect(sentenceProblems('Under cl. 4. The margin is 3.5%. [^1] Interest accrues [^1].', [source])).toEqual([]);
-  });
-
-  it('names the uncited sentence among 200 sentences, including before an absent sentence', () => {
-    const sentences = Array.from({ length: 200 }, () => 'The margin is 3.5%. [^1]');
-    sentences[98] = 'The reset date is unknown.';
-    sentences[99] = 'The floor is unknown. [^absent]';
-    expect(sentenceProblems(sentences.join(' '), [source])).toEqual([
-      expect.stringMatching(/Sentence 99.*The reset date/),
-    ]);
-  });
-
-  it('accepts an absent sentence without sources and strips the label on export', () => {
-    const text = 'The reset date is unknown. [^absent]';
-    expect(sentenceProblems(text, [])).toEqual([]);
-    expect(splitCited(text, 0)).toEqual([{ text: 'The reset date is unknown.', refs: [], absent: true }]);
-    expect(stripMarkers(text)).toBe('The reset date is unknown.');
-  });
-
-  it('keeps a finding link intact when splitting out an absent sentence', () => {
-    const phrase = 'See {Revenue fell. Margins too|f_01HZZZZZZZZZZZZZZZZZZZZZZZ} here.';
-    expect(splitCited(`Earlier. ${phrase} [^absent] Next.`, 0)).toEqual([
-      { text: 'Earlier. ', refs: [] },
-      { text: phrase, refs: [], absent: true },
-      { text: ' Next.', refs: [] },
-    ]);
-  });
-
-  it.each([undefined, '   '])('reports a source with a missing or blank quote (%s)', (quote) => {
-    expect(sentenceProblems('The margin is 3.5%. [^1][^2]', [source, { ...source, quote }])).toEqual([
-      expect.stringMatching(/Sentence 1.*The margin is.*source 2.*quote/),
-    ]);
-  });
-
-  it('counts an explicitly cited clause ending as its own sentence', () => {
-    expect(sentenceProblems('See cl. 4. [^1] The reset date is unknown.', [source])).toEqual([
-      expect.stringMatching(/Sentence 2.*The reset date/),
-    ]);
-  });
-
-  it('reports all missing quotes across 2,000 citations to 200 documents', () => {
-    const subjects = ['The margin', 'The floor', 'The interest rate', 'The default rate'];
-    const sources = Array.from({ length: 2_000 }, (_, index) => ({
-      ...source,
-      docId: `facility-${index % 200}`,
-      loc: `p. ${Math.floor(index / 200) + 1}`,
-      quote: index % 10 === 0 ? undefined : source.quote,
-    }));
-    const text = sources.map((_, index) => `${subjects[index % 4]} is 3.5%. [^${index + 1}]`).join(' ');
-    const problems = sentenceProblems(text, sources);
-    expect(problems).toHaveLength(200);
-    expect(problems[0]).toMatch(/Sentence 1.*source 1 needs a quote/);
-    expect(problems.at(-1)).toMatch(/Sentence 1991.*source 1991 needs a quote/);
-  });
-
-  it('requires an end marker even when a sentence has a mid-sentence citation', () => {
-    expect(sentenceProblems('The margin [^1] is 3.5%. Next clause applies. [^1]', [source])).toEqual([
-      expect.stringMatching(/Sentence 1.*The margin/),
-    ]);
-  });
+it('keeps a whole finding link inside the text run before an absence atom', () => {
+  const phrase = 'Earlier. See {Revenue fell. Margins too|f_01HZZZZZZZZZZZZZZZZZZZZZZZ} here.';
+  expect(splitCited(`${phrase} [^absent] Next.`, 0)).toEqual([
+    { text: phrase, refs: [], absent: true },
+    { text: ' Next.', refs: [] },
+  ]);
 });
 
 it('omits absence markers from searchable finding text', () => {

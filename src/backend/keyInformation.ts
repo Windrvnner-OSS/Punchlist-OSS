@@ -3,6 +3,7 @@ import { ok, type Result } from '../domain/result';
 import type { Cited, Sent, Unusable } from './agentKit';
 import { DOCUMENT_CITATION_RULE, DOCUMENT_JSON_RULE } from './agentPrompts';
 import { failure } from './aiFailure';
+import { UNIT_RULE } from './citationUnits';
 import { readJson } from './lenient';
 import { notRead } from './aiFailure';
 import type { confirming } from './quoteCheck';
@@ -11,8 +12,9 @@ export const KEY_INFORMATION = 'keyinfo';
 const KEY_INFORMATION_RULES = `${DOCUMENT_JSON_RULE} ${DOCUMENT_CITATION_RULE}`;
 
 // #1739: Key information cites each party separately and keeps the details as Markdown.
-export function readSystem(kind: string, standard: string, advisorRule: string): string {
-  return kind === KEY_INFORMATION ? `${KEY_INFORMATION_RULES}\n${advisorRule}` : standard;
+export function readSystem(kind: string, standard: string, advisorRule: string, unitField?: string): string {
+  if (kind === KEY_INFORMATION) return `${KEY_INFORMATION_RULES}\n${advisorRule}`;
+  return unitField || kind === 'search' ? `${UNIT_RULE}\n${standard}` : standard;
 }
 
 // #1739: Validate the reply shape here. Check each party's citations separately when fitting its sources.

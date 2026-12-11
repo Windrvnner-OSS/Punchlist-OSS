@@ -19,7 +19,7 @@ import { Mem } from './reviewKit';
 import { readSealedSave } from '../../src/backend/sealedSave';
 import { composeBackend } from '../../src/backend/compose';
 import { fail, resultValue } from '../../src/domain/result';
-import { StandInService } from '../../src/backend/service';
+import { CitationModel as StandInService } from './citationModel';
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
 
 vi.setConfig(processDeadlines('testTimeout'));

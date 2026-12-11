@@ -14,7 +14,7 @@ async function run(replies: object[], pasted?: string[], log: object[] | null = 
     models: async () => ({ fast: 'fast' }),
     askJson: async (ask: Ask) => {
       prompts.push(ask);
-      return replies[prompts.length - 1] ?? { text: 'Done.', sources: [] };
+      return replies[prompts.length - 1] ?? { text: [[{ sentence: 'Done.', absent: true }]], sources: [] };
     },
     records: () => [], folder: async () => ({ folders: [], near: [], docs: [] }), where: () => '',
     send: async () => ({ files: [], listing: '', got: [] }), words: () => new Set(),
@@ -71,6 +71,7 @@ it('does not acknowledge a pasted import when its duplicate log is unreadable', 
 });
 
 it('does not cite a question number from an unread log', async () => {
-  const { answered } = await run([{ text: 'See q_01HZZZZZZZZZZZZZZZZ0000000 for the waiver.' }], undefined, null);
+  const text = [[{ sentence: 'See q_01HZZZZZZZZZZZZZZZZ0000000 for the waiver.', absent: true }]];
+  const { answered } = await run([{ text, sources: [] }], undefined, null);
   expect(answered).toMatchObject({ ok: false, error: { message: 'The Q&A log could not be read' } });
 });

@@ -323,7 +323,7 @@ describe('third-party reports at deal scale', () => {
     const issue = (prompt: string) => ({
       title: ' Edge title\t',
       workstream: 'Legal',
-      body: [' First paragraph.\t', ' Second paragraph. '],
+      body: [[{ sentence: ' First paragraph.\t', absent: true }], [{ sentence: ' Second paragraph. ', absent: true }]],
       next: '',
       sources: [{ doc: reportId(prompt), page: 4 }],
     });
@@ -335,7 +335,7 @@ describe('third-party reports at deal scale', () => {
     await sweep(k);
     const raised = [...findings.values()].filter((x) => x.issue).map((x) => x.issue!);
     expect(raised.map((x) => x.title)).toEqual([' Edge title\t']);
-    expect(raised[0].body).toEqual([' First paragraph.\t', ' Second paragraph. ']);
+    expect(raised[0].body).toEqual([' First paragraph.\t [^absent]', ' Second paragraph.  [^absent]']);
     expect(stateOf(log).read.values().next().value!.advisor).toBe(' Counsel\t');
   });
 

@@ -45,7 +45,9 @@ function model() {
     if (items.length) return JSON.stringify({ items: items.map((it) =>
       /lock-up/.test(it.text) ? { id: it.tag, result: 'finding',
         title: 'Lock-up differs between the credit agreement and the term sheet', workstream: 'Legal',
-        body: ['The agreement says 1.25x. [^1] The term sheet says 1.30x. [^2]'], next: 'Ask counsel which is right.',
+        body: [[{ sentence: 'The agreement says 1.25x.', cites: [1] },
+          { sentence: 'The term sheet says 1.30x.', cites: [2] }]],
+        next: 'Ask counsel which is right.',
         sources: [{ doc: ref('Credit Agreement.pdf'), page: 1 }, { doc: ref('Term sheet (signed).pdf'), page: 1 }] }
       : /signed/.test(it.text) ? (c.prompt.includes('Add "where"') ? { id: it.tag, result: 'ok', where: [{ doc: ref('Term sheet (signed).pdf'), page: 1, quote: 'term sheet' }] } : { id: it.tag, result: 'ok' })
       : { id: it.tag, result: 'more', need: 'The model audit report' }) });
@@ -56,7 +58,7 @@ function model() {
     }
     if (isVerifyAsk(c as any)) return JSON.stringify({ stands: false });
     return JSON.stringify({
-      text: 'The lock-up is 1.25x in the agreement. [^1]',
+      text: [[{ sentence: 'The lock-up is 1.25x in the agreement.', cites: [1] }]],
       sources: [{ doc: ref('Credit Agreement.pdf') ?? nth(c, 1), page: 1 }],
     });
   });

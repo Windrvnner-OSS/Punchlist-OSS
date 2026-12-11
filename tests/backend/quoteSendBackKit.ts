@@ -1,5 +1,4 @@
 // @vitest-environment node
-import { fenced } from './fence';
 import { doc } from './reviewKit';
 
 export const CREDIT = doc(1, 'Credit Agreement.docx', { summary: 'Credit margin and maturity.', keywords: ['margin'] });
@@ -13,6 +12,5 @@ export const missing = 'The consent date is unavailable. [^absent]';
 export const source = (quote: string) => ({ doc: CREDIT.docId, page: 1, quote });
 export const bad = `${uncited} ${invented} [^1] ${missing}`;
 export const good = `${exact} [^1] ${missing}`;
-export const firstSentence = new RegExp(`Sentence 1 \\(\\n${fenced(uncited).source}`);
 
 export const pageText = async () => exact;

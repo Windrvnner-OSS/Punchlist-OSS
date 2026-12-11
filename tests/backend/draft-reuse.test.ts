@@ -168,7 +168,10 @@ describe('a draft reuses an answer already given to another party', () => {
     const r = val(await named.ai.draft({ dealId: 'd1', questionId: 'q_new', questionText: NEW }));
     expect(r).toMatchObject({ quotation: AS_ANSWERED_12, text: 'The ratio is 1.20x. [^1]' });
     // the credit is never put on the model's wording: a figure that differs from the response stays beside it, in sight
-    const credit = `As answered to Lender B (${ID12}). The lock-up ratio is 1.35x. [^1]`;
+    const credit = [[
+      { sentence: `As answered to Lender B (${ID12}).`, absent: true },
+      { sentence: 'The lock-up ratio is 1.35x.', cites: [1] },
+    ]];
     const differs = drafting({ status: 'found', text: credit, sources: page14, reused: [ID12] }, [FA]);
     await deal(differs.repo); await questions(differs.repo, [Q12]);
     const d = val(await differs.ai.draft({ dealId: 'd1', questionId: 'q_new', questionText: NEW }));

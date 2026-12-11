@@ -20,9 +20,10 @@ export const HYBRID_RESULT = 'Its result is in the message that follows.';
 export type SeenTurn = { system: string; said: string; files: string; tools: boolean };
 
 export function agentReply(seen: SeenTurn) {
-  if (!seen.system.includes('You work in turns')) return { text: '{"text": "", "sources": []}' };
+  if (!seen.system.includes('You work in turns')) return { text: '{"text": [], "sources": []}' };
+  const text = [[{ sentence: `Read: ${seen.files || 'nothing'}`, cites: [1] }]];
   const reply = seen.said.includes(SEARCH_RESULT)
-    ? { text: `Read: ${seen.files || 'nothing'} [^1]`, sources: [quotedPage(DOCUMENT.docId, 1, '1.25x.')] }
+    ? { text, sources: [quotedPage(DOCUMENT.docId, 1, '1.25x.')] }
     : { tool: 'search', what: 'documents', query: 'ratio' };
   if (!seen.tools) return { text: JSON.stringify(reply) };
   const { tool, ...args } = reply;

@@ -732,13 +732,6 @@
       "count": 1
     }
   ],
-  "tests/backend/quoteSendBack.test.ts": [
-    {
-      "kind": "test",
-      "timeout": 120000,
-      "count": 5
-    }
-  ],
   "tests/backend/searchMemoTree.test.ts": [
     {
       "kind": "afterAll",

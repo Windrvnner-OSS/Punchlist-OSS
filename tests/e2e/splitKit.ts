@@ -140,13 +140,13 @@ export function model(script: Script = {}) {
         result: 'finding',
         title: `Clause ${n} differs between the documents`,
         workstream: 'Legal',
-        body: ['One says this. [^1] The other says that. [^2]'],
+        body: [[{ sentence: 'One says this.', cites: [1] }, { sentence: 'The other says that.', cites: [2] }]],
         next: 'Ask.',
         // The PDF fixture adds its page label to the text on each page.
         sources: [quotedPage(ref(1), 1, 'page 1'), quotedPage(ref(1), 2, 'page 2')],
       };
       return c.prompt.includes('Add "where"') ? { id: it.tag, result: 'ok', where: [{ doc: ref(1), page: 1, quote: 'in order' }] } : { id: it.tag, result: 'ok' }; }) });
-    return JSON.stringify({ text: 'ok', sources: [] });
+    return JSON.stringify({ text: [[{ sentence: 'ok', absent: true }]], sources: [] });
   });
   return Object.assign(svc, { set(next: Script) { s.script = next; } });
 }

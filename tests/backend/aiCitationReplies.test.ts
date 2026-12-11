@@ -18,6 +18,7 @@ import {
   finding,
 } from './aiKit';
 import { describe, it, expect, vi } from 'vitest';
+import { UNIT_SHAPE } from '../../src/backend/citationUnits';
 import { itemsIn, OK } from './reviewKit';
 import {
   LIST,
@@ -38,7 +39,9 @@ describe('the first pass', () => {
     'a reply that cannot be read is sent back to the model that wrote it, once, to be ' +
       'put right; only if that fails is it a failed run',
     async () => {
-      const good = { text: 'It is 1.25x. [^1]', sources: [quoted({ doc: FA.docId, page: 14 })] };
+      const good = {
+        text: [[{ sentence: 'It is 1.25x.', cites: [1] }]], sources: [quoted({ doc: FA.docId, page: 14 })],
+      };
       const badReply = 'Here you go: text = It is 1.25x [^1], source D1 page 14';
       const s = searching(() => badReply, 'lock-up ratio', undefined, { fix: () => good });
       const repaired = val(await s.ai.answer(ask('What is the lock-up ratio?', { model: 'fast' })));
@@ -50,13 +53,13 @@ describe('the first pass', () => {
       // the search helper's reading and the main session's turn: each by the same model, with no documents: a small
       // call
       ]);
-      const shape = '{"tool": …} or {"text": "…", "sources": […], "offer": {…}}';
+      const shape = `{"tool": …} or {"text": ${UNIT_SHAPE}, "sources": […], "offer": {…}}`;
       expect(fixesOf(s, 'text')[1].prompt).toContain(`in this shape: ${shape}`);
       expect(fixesOf(s, 'text')[1].prompt).toContain('Here you go: text = It is 1.25x [^1], source D1 page 14');
       // it is not asked to fix a reply that could be read, however loosely it was written
       const loose = searching(
         () =>
-          "```json\n{'text': 'It is 1.25x. [^1]', " +
+          "```json\n{'text': [[{'sentence': 'It is 1.25x.', 'cites': [1]}]], " +
           "'sources': [{'doc': 'vdr/Credit Agreement.pdf', 'page': 'p. 14',},],}\n```",
         'lock-up ratio',
       );
@@ -99,10 +102,11 @@ describe('the first pass', () => {
       // a document by its id, by name or by path; a page as words; one source not in a list; a sheet and cell apart
       const s = searching(
         (c) =>
-          'Sure!\n{"text": ["It is 1.25x. [^1]", "The term sheet agrees. [^2] The model too. [^3] And ' +
-          'the memorandum. [^4] ' +
-          'Not this. [^5] Nor this. [^6]"], ' +
-          `"sources": [{"document": "${tag(c, FA)}", "page": "p. 14"}, ` +
+          'Sure!\n{"text": [[{"sentence": "It is 1.25x.", "cites": [1]}], ['
+          + '{"sentence": "The term sheet agrees.", "cites": [2]}, {"sentence": "The model too.", "cites": [3]}, '
+          + '{"sentence": "And the memorandum.", "cites": [4]}, {"sentence": "Not this.", "cites": [5]}, '
+          + '{"sentence": "Nor this.", "cites": [6]}]], '
+          + `"sources": [{"document": "${tag(c, FA)}", "page": "p. 14"}, ` +
           '{"doc": "vdr/Term sheet (signed).pdf", "page": "3-4"}, ' +
           `{"doc": "${tag(c, MODEL)}", "sheet": "Debt", "cell": "B20"}, ` +
           '{"doc": "vdr/Information memorandum.pdf", "page": "7"}, ' +
@@ -122,7 +126,7 @@ describe('the first pass', () => {
         'It is 1.25x. [^1]\n\nThe term sheet agrees. [^2] The model too. [^3] And the memorandum. ' +
           '[^4] Not this. Nor this.',
       );
-      // a first pass sent as a bare list, each item by its id (#1162), results in capitals, the body as one string,
+      // a first pass sent as a bare list, each item by its id (#1162), with results in capitals,
       // and the reply cut off in its last item
       // later calls: the cut item is cut again, one that needed other documents says so again, any other is satisfied
       const laterReply = (c: Call) =>
@@ -136,7 +140,8 @@ describe('the first pass', () => {
             : `[{"id": "b1", "result": "OK", "where": {"document": "${tag(c, FA)}", ` +
               '"page": "p. 14", "quote": "1.25x"}}, ' +
               '{"id": "b2", "result": " Finding ", "title": "Capacity differs", "workstream": "Commercial", ' +
-              '"body": "The memorandum says 100 MW. [^1] The model uses 90. [^2]", "next": "Ask.", ' +
+              '"body": [[{"sentence": "The memorandum says 100 MW.", "cites": [1]}, '
+              + '{"sentence": "The model uses 90.", "cites": [2]}]], "next": "Ask.", ' +
               `"sources": ${JSON.stringify([
                 quoted({ doc: tag(c, IM), page: '2' }),
                 quoted({ doc: tag(c, MODEL), cell: 'Debt!B2' }),

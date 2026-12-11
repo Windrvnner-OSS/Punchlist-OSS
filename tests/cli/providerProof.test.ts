@@ -39,7 +39,7 @@ function verifyAnswer(answer: string) {
   expect(JSON.parse(answer)).toMatchObject({
     ok: true,
     data: {
-      state: 'done', text: 'The agreement supports the answer [^1].',
+      state: 'done', text: 'The agreement supports the answer. [^1]',
       sources: [{ doc: 'Agreement 9.pdf', loc: 'p. 1', quote: 'Agreement' }],
     },
   });

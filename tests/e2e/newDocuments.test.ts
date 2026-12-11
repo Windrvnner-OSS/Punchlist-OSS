@@ -37,7 +37,7 @@ function model() {
       const need = /signed/.test(it.text) ? 'Term sheet (signed).pdf' : 'Model audit report.pdf'; const d = ref(need);
       return d ? (c.prompt.includes('Add "where"') ? { id: it.tag, result: 'ok', where: [{ doc: d, page: 1, quote: 'x' }] } : { id: it.tag, result: 'ok' }) : { id: it.tag, result: 'more', need };
     }) });
-    return JSON.stringify({ text: 'Nothing.', sources: [] });
+    return JSON.stringify({ text: [[{ sentence: 'Nothing.', absent: true }]], sources: [] });
   });
 }
 // A changed folder is read once its listing holds still this long. These cases add whole files at once, so they wait
