@@ -39,7 +39,7 @@ it('distinguishes same-titled finding conflicts by record ID without shortening 
     if (refused.ok) return;
     const shown = render('edit-finding', null, fail(refused.error), 'text').text;
     expect(shown.split('\n')[0]).toBe(
-      `The finding “${prefix}renewal [31m confirmed” (${id}) has two versions. Choose one first`,
+      `The finding “${escapedTitles[0]}” (${id}) has two versions. Choose one first`,
     );
     expect(shown).not.toMatch(/[\u001b\u009b]/);
     expect(version.raw.title).toBe(title);

@@ -37,7 +37,7 @@ it('shows an ordinary hosted validation failure with the existing flag and cause
   expect(output).toEqual([]);
   expect(stderr.join('')).toBe('--rows (4.text): Expected question text\n'
     + 'Invalid input\n'
-    + 'Cause: Fixture provider (fixture-model): Échec. Encore.\n'
+    + 'Cause: Fixture provider (fixture-model): Échec.\\nEncore.\n'
     + 'code: invalid\n'
     + 'fields: {"rows.4.text":"Expected question text"}\n'
     + 'Check the arguments with `punchlist import --help`.\n');

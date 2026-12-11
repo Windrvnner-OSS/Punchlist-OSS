@@ -3,7 +3,7 @@ import type { Readable } from 'node:stream';
 import type { ConfirmationAnswer, ConfirmationPreview } from '../app/actionConfirmation';
 import type { ActionOutcome } from '../app/dispatchCatalog';
 import { ok, type Result } from '../domain/result';
-import { singleLineDisplayText } from '../domain/displayText';
+import { escapeLine } from './escapeLine';
 import type { CatalogClient } from './main';
 import { textJson } from './output';
 import type { TextSink } from './terminal';
@@ -33,7 +33,7 @@ export async function confirmHere(
   };
   const answerTo = async (preview: ConfirmationPreview): Promise<ConfirmationAnswer | undefined> => {
     for (const record of preview.affected) {
-      const label = singleLineDisplayText(`${record.kind}: ${record.label}`);
+      const label = escapeLine(`${record.kind}: ${record.label}`);
       prompt.write(`  ${label}\n`);
     }
     if (preview.impact !== undefined) prompt.write(`  Impact: ${textJson(preview.impact)}\n`);

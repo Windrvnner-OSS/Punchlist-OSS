@@ -3,7 +3,6 @@ import { expect, it, vi } from 'vitest';
 import { processTimeout } from '../deadlines';
 import { validateKey } from '../../src/backend/keyCheck';
 import { tokenHolder } from '../../src/backend/signInToken';
-import { singleLineDisplayText } from '../../src/domain/displayText';
 import { resultValue } from '../../src/domain/result';
 import { hostModel } from '../../src/host/hostModel';
 import { hostSignIn } from '../../src/host/hostSignIn';
@@ -125,7 +124,7 @@ it.each([
       code: 'unreachable', reason: 'keyUnchecked', message, cause,
     });
   } else {
-    expect(written).toContain(singleLineDisplayText(message));
-    expect(written).toContain(singleLineDisplayText(`Cause: ${cause}`));
+    expect(written).toContain('north (fixture-model): refused\\n原文 ***');
+    expect(written).toContain('Cause: request ID fixture-42\\nprovider detail ***');
   }
 });
