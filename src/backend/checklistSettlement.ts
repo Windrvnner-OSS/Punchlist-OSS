@@ -233,6 +233,20 @@ function packChecklistSettlement(items: ChecklistItem[], own: ChosenRecords, wid
   return groups;
 }
 
+/** Keep the wide read and its replies ahead of packed settlement. */
+async function settleWideChecklist(
+  items: ChecklistItem[], own: ChosenRecords, width: number, last: boolean, policy: ChecklistReadPolicy,
+  recovery: ArrivalRecovery | undefined, readWide: SettleOwnDependencies['readWide'], settleReply: SettleReply,
+): Promise<ChecklistItem[]> {
+  const back: ChecklistItem[] = [];
+  const wide = items.filter((it) => isWideOwn(it, own, width));
+  const replies = await readWide(wide, own, policy);
+  for (const it of wide) {
+    if (await settleReply(it, replies.get(it.id) ?? weakOne, last, policy, recovery)) back.push(it);
+  }
+  return back;
+}
+
 /** Settle wide owners before packed reads and return the rows that still need search. */
 export function makeSettleOwn({
   heldOwn, hold, width, readWide, settleReply, settle,
@@ -240,7 +254,6 @@ export function makeSettleOwn({
   return async (items, own, last, policy, extra, wideOverride, recovery) => {
     const queue = recovery && 'queue' in recovery && recovery.correctionOnly ? undefined : arrivalQueue(recovery);
     const widePolicy = wideOverride ?? policy;
-    const back: ChecklistItem[] = [];
     // Only unmigrated required work consumes the Standard selection holds.
     const held = (it: ChecklistItem) => {
       const readPolicy = isWideOwn(it, own, width) ? widePolicy : policy;
@@ -250,11 +263,7 @@ export function makeSettleOwn({
       await hold(it, heldOwn.get(it.id));
     }
     items = items.filter((it) => !held(it));
-    const wide = items.filter((it) => isWideOwn(it, own, width));
-    const wideReplies = await readWide(wide, own, widePolicy);
-    for (const it of wide) {
-      if (await settleReply(it, wideReplies.get(it.id) ?? weakOne, last, widePolicy, recovery)) back.push(it);
-    }
+    const back = await settleWideChecklist(items, own, width, last, widePolicy, recovery, readWide, settleReply);
     for (const { items: part, docs } of packChecklistSettlement(items, own, width, queue)) {
       back.push(...await settle(part, docs, last, own, policy, extra, recovery));
     }
@@ -276,6 +285,15 @@ type ChecklistWorkDependencies = {
   search: (items: ChecklistItem[], routed?: RoutedArrivals) => Promise<void>;
 };
 
+/** #417: Legacy required work demands complete wide reads and routes only correction losses. */
+function settleRequiredStandard(
+  settleOwn: SettleOwn, items: ChecklistItem[], own: ChosenRecords, survivorPolicy: ChecklistReadPolicy,
+  queue: ArrivalQueue, companions?: CandidateCompanions,
+): Promise<ChecklistItem[]> {
+  return settleOwn(items, own, false, requiredChecklistRead, companions, { ...survivorPolicy, requireComplete: true },
+    { queue, correctionOnly: true });
+}
+
 /** Search rows without selected evidence and rows that the selected evidence could not settle. */
 export function makeChecklistWork({
   chooseChecklistEvidence, settleOwn, rejected, search, narrow, eligible, width,
@@ -295,8 +313,9 @@ export function makeChecklistWork({
       back.push(...await settleOwn(items, pooled, false, pooledPolicy, undefined, undefined, { queue }));
     }
     const legacy = todo.filter(({ id }) => !cohorts.some((cohort) => cohort.has(id)));
-    back.push(...await settleOwn(legacy.filter((it) => !optional.has(it.id)), own, false, requiredChecklistRead,
-      { items: legacy, records: optional }, { ...pooledPolicy, requireComplete: true }, { queue, correctionOnly: true },
+    back.push(...await settleRequiredStandard(
+      settleOwn, legacy.filter((it) => !optional.has(it.id)), own, pooledPolicy, queue,
+      { items: legacy, records: optional },
     ));
     back.push(...await settleOwn(itemsWithChecklistEvidence(todo, optional), optional, false, optionalChecklistRead));
     for (const it of back) rejected.add(it.id);
