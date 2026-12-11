@@ -11,6 +11,7 @@ import { hostSetup } from '../../src/host/hostSetup';
 import { startHost } from '../../src/host/lifecycle';
 import { hostServices } from '../../src/host/runtime';
 import { fixture, processTimeout } from './hostLifecycleHarness';
+import { expectOk } from '../expectOk';
 
 function expectOverlap(result: Awaited<ReturnType<typeof startHost>> | { ok: boolean }, chosen: string, root: string) {
   expect(result).toMatchObject({ ok: false, error: { message: expect.stringContaining('overlap') } });
@@ -46,7 +47,7 @@ test.each(['inside', 'equal', 'ancestor', 'work alias', 'preferences', 'profile'
         expectOverlap(result, chosen, root);
         return true;
       });
-      expect(reply.ok).toBe(true);
+      expectOk(reply);
       expect(host.active()).toBe(old);
       expect(install.places().sharedPath).toBe(folder);
     } finally {
@@ -137,7 +138,7 @@ test('a switch rechecks an alias after acknowledgment before retiring the runnin
     const old = host.active();
     const outcome = await host.withReply(async () => {
       const admitted = await host.accept(({ store }) => TeamFolder.run(store, { folder: alias }));
-      expect(admitted.ok).toBe(true);
+      expectOk(admitted);
       fs.unlinkSync(alias);
       fs.symlinkSync(privateTeam, alias, 'junction');
       return true;

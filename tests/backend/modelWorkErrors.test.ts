@@ -7,6 +7,7 @@ import { installErrorNotes, type ErrorNote } from '../../src/ports/errorNotes';
 import { nodeFolder } from '../../src/backend/nodeFolder';
 import { tmp } from './docsKit';
 import { Mem } from '../adapters/memRepo';
+import { expectOk } from '../expectOk';
 
 describe('the model-work errors keep the real cause', () => {
   it('a models() failure that is not a sign-out says why the service was not reached', async () => {
@@ -63,7 +64,7 @@ it('sets a damaged profile aside with its display name and decoder cause before 
   } as unknown as ModelService;
   installErrorNotes((note) => notes.push(note));
   try {
-    expect(nodeSession({ service, local, signedIn: () => 'pc.user' }).offline().ok).toBe(true);
+    expectOk(nodeSession({ service, local, signedIn: () => 'pc.user' }).offline());
     const backup = local.list().find((name) => name.startsWith('profile.json.damaged-'));
     expect(backup && local.read(backup)).toBe(damaged);
     expect(notes[0]?.text).toContain(backup);
@@ -89,7 +90,7 @@ it('does not write a default profile when setting the damaged file aside fails',
   } as unknown as ModelService;
   installErrorNotes((note) => notes.push(note));
   try {
-    expect(nodeSession({ service, local, signedIn: () => 'pc.user' }).offline().ok).toBe(true);
+    expectOk(nodeSession({ service, local, signedIn: () => 'pc.user' }).offline());
     expect(disk.read('profile.json')).toBe(damaged);
     expect(notes[0]?.text).toContain(refusal.message);
     expect(notes[0]?.text).toContain(path.join(root, 'profile.json'));
@@ -109,7 +110,7 @@ it('names the profile file when saving last seen is refused', () => {
   const notes: ErrorNote[] = [];
   installErrorNotes((note) => notes.push(note));
   try {
-    expect(nodeSession({ service, local }).offline().ok).toBe(true);
+    expectOk(nodeSession({ service, local }).offline());
     expect(notes[0]?.text).toContain(path.join(root, 'profile.json'));
     expect(notes[0]?.text).toContain('ENOSPC: no space left on device, write');
     expect(disk.read('profile.json')).toBe(original);

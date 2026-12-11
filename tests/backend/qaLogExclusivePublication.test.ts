@@ -6,6 +6,7 @@ import { saveLog, sha256 } from '../../src/backend/qaLogFolder';
 import { nodeQaLogs } from '../../src/backend/qaLogs';
 import { datedWorkbookNames, expectDormantArchives, refuseFiveWorkbookClaims } from './qaLogWorkingFiles';
 import { folder, at, archiveNames, stagedLogs } from './qaLogInterruptedSaveFixture';
+import { expectOk } from '../expectOk';
 
 it.each(['EBUSY', 'EPERM', 'EACCES'])('returns later when workbook publication is refused with %s', (code) => {
   const dir = folder();
@@ -221,7 +222,7 @@ it('leaves a readable live CSV alone when share identities cannot prove safe iso
     const retry = saveLog({ folder: dir, file, bytes: rows('See signed permits'), was: sha256(original), at });
     expect(retry.status).toBe('written');
     const reopened = await nodeQaLogs({}).read({ folder: dir, file }, { sheet: 'Sheet1', headerRow: 1 });
-    expect(reopened.ok).toBe(true);
+    expectOk(reopened);
   } finally {
     vi.restoreAllMocks();
     fs.rmSync(dir, { recursive: true, force: true });
