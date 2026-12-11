@@ -255,11 +255,7 @@ export function startMeaningWorker(options: MeaningWorkerOptions, spawn = spawnW
       try {
         return await request<MeaningRanking>({ kind: 'rank', dealId, query, docIds });
       } catch (error) {
-        const total = new Set(docIds).size;
-        return {
-          result: fail({ kind: 'failed', message: errorText(error) }),
-          status: { serving: null, indexed: 0, total, unembedded: total },
-        };
+        return { result: fail({ kind: 'failed', message: errorText(error) }) };
       }
     },
     endIngestion: () => connection?.alive ? request({ kind: 'endIngestion' }) : Promise.resolve(),

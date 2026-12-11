@@ -41,14 +41,14 @@ export async function rankMeaning(
       }
       return ok(order.keyword());
     }
-    return result.error.kind === 'failed' ? fail({ ...result.error, meaningIndex: status }) : result;
+    return result.error.kind === 'failed' && status ? fail({ ...result.error, meaningIndex: status }) : result;
   }
 
   const byPath = (left: DocRecord, right: DocRecord) =>
     compare(order.pathOf(left), order.pathOf(right)) || compare(left.docId, right.docId);
   const { scored, tail } = orderMeaning(eligible, result.value, ({ docId }) => docId, byPath);
   const records = [...order.present(scored), ...tail];
-  return ok({ records, meaningIndex: status, filtered: order.filtered });
+  return ok({ records, meaningIndex: status ?? null, filtered: order.filtered });
 }
 
 /** Order cosine matches before the unembedded tail, with the caller's stable tie order. */
