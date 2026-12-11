@@ -44,12 +44,16 @@ export function preferenceFiles(folder: Folder, warn: (message: string) => void,
     const written = readValues(text);
     folder.write(file, text);
     if (key === 'alive') ignoreOldHeartbeat = false;
-    if (values) {
-      values = key === 'alive'
-        ? { ...values, alive: written.alive ?? null }
-        : { ...written, alive: values.alive ?? null };
-    }
+    refreshCachedValues(key, written);
     return value;
+  }
+
+  function refreshCachedValues(key: string, written: Record<string, unknown>) {
+    if (!values) return;
+    // The heartbeat and preferences commit in separate files. Refresh only the file that was written.
+    values = key === 'alive'
+      ? { ...values, alive: written.alive ?? null }
+      : { ...written, alive: values.alive ?? null };
   }
 
   return { load, update, pathOf: (key: string) => localDataPath(folder, fileFor(key)) };

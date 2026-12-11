@@ -6,7 +6,7 @@ import { errorText, fail, ok, settled, type Result } from '../domain/result';
 import { FOLDER_CHANGE_WAIT_MS, STILL_SAVING } from '../app/folderReplacement';
 import { noted, notedUnless } from '../ports/errorNotes';
 import { chained, expected, isKind, whenSettled } from '../domain/errors';
-import { checkedFolderOverlap, folderOverlapProblem } from '../backend/cleanupPaths';
+import { checkedFolderOverlap } from '../backend/cleanupPaths';
 
 /** Close a backend, waiting at most `ms`; resolves true when it closed in time, false when the wait ran out. */
 export function closeWithin(backend: { close(): Promise<unknown> }, ms: number): Promise<boolean> {
@@ -63,11 +63,11 @@ export function settingsProblem(localPath: string): string | null {
 }
 
 export const sharedFolderProblem = (folder: string, privateRoots: readonly string[]) =>
-  folderOverlapProblem('Punchlist folder', folder, privateRoots);
+  checkedFolderOverlap('Punchlist folder', folder, privateRoots);
 
 /** #2108: Keep the saved choice on disk until a new folder is selected. */
 export function savedFolderOverlap(folder: string | null, privateRoots: readonly string[]): string | null {
-  const problem = folder === null ? null : checkedFolderOverlap('Punchlist folder', folder, privateRoots);
+  const problem = folder === null ? null : sharedFolderProblem(folder, privateRoots);
   return problem ? `${problem} Choose a new folder with \`punchlist team --folder <path>\`.` : null;
 }
 
@@ -122,7 +122,7 @@ const refusedFolder = (reason: string) =>
 class FolderKeeper<B extends ClosableBackend> {
   private folder: string | null;
   private current: B | null = null;
-  private failed: { message: string; at: number } | null = null;
+  private failed: { message: string; at?: number } | null = null;
   private busy = false;
   private change: Promise<unknown> = Promise.resolve();
   private closed = false;
@@ -130,6 +130,7 @@ class FolderKeeper<B extends ClosableBackend> {
   private recovering = false;
   private recoveryTimer: ReturnType<typeof setTimeout> | undefined;
   private draining: Promise<void> | undefined;
+  // Reopening makes the original folder available but cannot certify the earlier failed drain.
   private drainRefusal: ReturnType<typeof refusedFolder> | null = null;
 
   constructor(private readonly options: KeeperOptions<B>) {
@@ -142,7 +143,7 @@ class FolderKeeper<B extends ClosableBackend> {
         this.failed = { message: problem, at: this.now() };
       }
     } catch (error) {
-      this.refusedStart(error);
+      this.refusedInspection(error);
     }
   }
 
@@ -160,7 +161,6 @@ class FolderKeeper<B extends ClosableBackend> {
   }
 
   private publish(candidate: B) {
-    this.drainRefusal = null;
     this.failed = null;
     this.set(candidate);
   }
@@ -170,11 +170,17 @@ class FolderKeeper<B extends ClosableBackend> {
     return false;
   }
 
+  // #2108: A failed inspection is not a confirmed overlap or a failed backend start.
+  private refusedInspection(error: unknown): false {
+    this.failed = { message: errorText(error) };
+    return false;
+  }
+
   private canReopen(): boolean {
     const { closed, current, busy, lingering, recovering, folder, failed } = this;
     if (closed || current || busy || lingering || recovering || !folder) return false;
     if (!(this.options.exists ?? fs.existsSync)(folder)) return false;
-    return !failed || this.now() - failed.at >= REOPEN_EVERY_MS;
+    return failed?.at === undefined || this.now() - failed.at >= REOPEN_EVERY_MS;
   }
 
   async openReady(): Promise<boolean> {
@@ -200,10 +206,11 @@ class FolderKeeper<B extends ClosableBackend> {
 
   private async open(from: B | null): Promise<boolean> {
     if (!this.folder || this.closed) return false;
-    const overlap = this.overlap(this.folder);
-    if (overlap) {
-      this.failed = { message: overlap, at: this.now() };
-      return false;
+    try {
+      const overlap = this.overlap(this.folder);
+      if (overlap) return this.refusedStart(new Error(overlap));
+    } catch (error) {
+      return this.refusedInspection(error);
     }
     try {
       const candidate = await this.prepare(this.folder, from);
@@ -256,7 +263,7 @@ class FolderKeeper<B extends ClosableBackend> {
     });
     if (await closeWithin({ close: () => closing }, this.options.changeWait ?? CHANGE_WAIT_MS)) {
       const result = await closing;
-      if (!result.ok) void this.recover(before);
+      if (!result.ok) await this.restore(before);
       return result;
     }
     // #1739: Keep intake closed while the old backend can still write and until a replacement is ready.
@@ -310,13 +317,18 @@ class FolderKeeper<B extends ClosableBackend> {
       await candidate?.close().catch((error) => noted(error, 'closing a candidate'));
       if (made) unmake(next, made);
       this.failed = wasFailed;
-      if (before && !await this.open(before)) void this.recover(before);
+      if (before) await this.restore(before);
       return refusedFolder(errorText(error));
     }
     this.folder = next;
     this.options.committed?.();
     this.publish(candidate);
     return ok(undefined);
+  }
+
+  /** Roll back inside the current transition. Only a failed restart needs the retry timer. */
+  private async restore(before: B) {
+    if (!await this.open(before)) void this.recover(before);
   }
 
   /** A supplied selection policy must explicitly allow directory creation (#1929). */
@@ -328,8 +340,12 @@ class FolderKeeper<B extends ClosableBackend> {
       return fail({ kind: 'failed', message: 'The Punchlist folder is already being changed.' });
     }
     if (this.drainRefusal) return this.drainRefusal;
-    const overlap = this.overlap(next);
-    if (overlap) return refusedFolder(overlap);
+    try {
+      const overlap = this.overlap(next);
+      if (overlap) return refusedFolder(overlap);
+    } catch (error) {
+      return refusedFolder(errorText(error));
+    }
     const same = this.folder !== null && sameFolder(next, this.folder);
     if (same && this.current) return ok(undefined);
     // #1739: Let rollback restore the original backend and its document tokens.
@@ -342,11 +358,12 @@ class FolderKeeper<B extends ClosableBackend> {
     if (current) return { path: folder };
     if (!folder) return { path: null, ...(failed ? { missing: failed.message } : {}) };
     if (lingering) return { path: folder, missing: `${folder} is still being saved to.` };
-    if (failed) return { path: folder, missing: `${folder} can’t be used: ${failed.message}` };
     if (!(this.options.exists ?? fs.existsSync)(folder)) {
-      return { path: folder, missing: `${folder} can’t be found. Is OneDrive running and signed in?` };
+      const missing = `${folder} can’t be found. Is OneDrive running and signed in?`;
+      // existsSync also returns false on inspection errors. Preserve a current diagnostic alongside the remedy.
+      return { path: folder, missing: failed && failed.at === undefined ? `${missing} ${failed.message}` : missing };
     }
-    return { path: folder };
+    return { path: folder, ...(failed ? { missing: `${folder} can’t be used: ${failed.message}` } : {}) };
   }
 
   private stopOpening() {

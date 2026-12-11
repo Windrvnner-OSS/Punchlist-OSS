@@ -2110,17 +2110,17 @@ describe('warm document collections', () => {
   it('checks freshness once and preserves peer visibility through later arrivals and departures', async () => {
     const { root, office, home, arrival, departure, receiver } = progressJournals();
     const listed = vi.spyOn(receiver.shared, 'list');
-    const sized = vi.spyOn(receiver.shared, 'size');
+    const stamped = vi.spyOn(receiver.shared, 'journalCursor');
     try {
       const expected = receiver.docs.records('d1');
       const ids = new Set(expected.map((record) => record.docId));
       expect(expected).toHaveLength(1992);
       for (let i = 0; i < 16; i++) expect(ids.has(arrival(i, 'office').docId)).toBe(i < 8);
       listed.mockClear();
-      sized.mockClear();
+      stamped.mockClear();
       expect(receiver.docs.records('d1')).toEqual(expected);
       expect(listed).toHaveBeenCalledTimes(1);
-      expect(sized).toHaveBeenCalledTimes(2);
+      expect(stamped).toHaveBeenCalledTimes(2);
 
       const ai = nodeAi({
         service: receiver.svc, docs: receiver.docs, keeper: receiver.keeper, repo: memRepo(clock),
@@ -2128,10 +2128,10 @@ describe('warm document collections', () => {
       const progress = val(await ai.progress!('d1'));
       expect(progress.folders.reduce((n, folder) => n + folder.files, 0)).toBe(1992);
       listed.mockClear();
-      sized.mockClear();
+      stamped.mockClear();
       expect(val(await ai.progress!('d1'))).toEqual(progress);
       expect(listed.mock.calls.length).toBeLessThanOrEqual(4);
-      expect(sized.mock.calls.length).toBeLessThanOrEqual(8);
+      expect(stamped.mock.calls.length).toBeLessThanOrEqual(8);
       expect(receiver.svc.calls).toEqual([]);
 
       const homeLeft = [...home, { ...departure(0, 'home'), at: '2026-11-18T12:00:00.000Z' }];
@@ -2147,7 +2147,7 @@ describe('warm document collections', () => {
       expect(receiver.svc.calls).toEqual([]);
     } finally {
       listed.mockRestore();
-      sized.mockRestore();
+      stamped.mockRestore();
     }
   });
 });

@@ -1,3 +1,5 @@
+import type { JournalCursor, ObserveAppend } from './journalFolder';
+
 /** A folder on disk. Size is in bytes and is -1 when absent. A full disk throws ENOSPC. */
 export interface Folder {
   list(): string[];
@@ -6,7 +8,9 @@ export interface Folder {
   size(name: string): number;
   modifiedAt?(name: string): number;
   read(name: string): string | null;
-  append(name: string, text: string): void;
+  /** A receipt is optional and tied to the open file, not to a later lookup of the path. */
+  append(name: string, text: string, observe?: ObserveAppend): void;
+  journalCursor?(name: string): JournalCursor | null;
   write(name: string, text: string): void;
   /** The file's bytes as they are on disk, or null when absent. A folder that holds only text may leave this out. */
   readBytes?(name: string): Uint8Array | null;

@@ -29,7 +29,7 @@ export function hostPlace(
       const found = await install.findTeamFolders();
       return ok({ ...status(), found, suggested: install.places().suggested });
     }),
-    async use(folder) {
+    use: (folder) => settled(async () => {
       if (!path.isAbsolute(folder)) return fail(invalid('Choose a folder on this PC.'));
       // #2108: Reject before a write probe or an acknowledged, deferred switch.
       const places = install.places();
@@ -41,7 +41,7 @@ export function hostPlace(
       if (sameFolder(current, folder)) return ok(undefined);
       const problem = teamFolderProblem(folder);
       return problem ? fail(invalid(`That folder can’t be used: ${problem}.`)) : use(folder);
-    },
+    }),
   };
 }
 

@@ -112,7 +112,8 @@ it('keeps the saved folder and reports the cause when the earlier runtime cannot
   const before = fs.readFileSync(settings);
   const refusal = new Error('Drain failed', { cause: new Error('EIO: pending write-418') });
   const close = vi.fn<() => Promise<void>>().mockRejectedValueOnce(refusal).mockResolvedValue(undefined);
-  const keeper = folderKeeper({ localPath, start: () => ({ close }), retryEvery: 5 });
+  const keeper = folderKeeper({ localPath, start: () => ({ close }) });
+  vi.useFakeTimers();
   try {
     expect(await keeper.openReady()).toBe(true);
     expect(await keeper.use(next)).toEqual({
@@ -121,8 +122,67 @@ it('keeps the saved folder and reports the cause when the earlier runtime cannot
     expect(await keeper.use(next)).toMatchObject({ ok: false });
     expect(fs.readFileSync(settings)).toEqual(before);
     expect(keeper.state().path).toBe(previous);
-    await vi.waitFor(() => expect(keeper.backend()).not.toBeNull());
+    expect(keeper.backend()).not.toBeNull();
   } finally {
+    await keeper.drain();
+    vi.useRealTimers();
+  }
+});
+
+
+it('gives the missing-folder remedy before a stale start failure', async () => {
+  const root = tmp();
+  const folder = path.join(root, 'team');
+  const localPath = path.join(root, 'local');
+  fs.mkdirSync(folder);
+  saveSharedFolder(localPath, folder);
+  const keeper = folderKeeper({
+    localPath,
+    start() { throw new Error('Records temporarily unavailable'); },
+  });
+  try {
+    expect(await keeper.openReady()).toBe(false);
+    fs.rmdirSync(folder);
+    expect(keeper.state()).toEqual({
+      path: folder, missing: `${folder} can’t be found. Is OneDrive running and signed in?`,
+    });
+  } finally {
+    await keeper.drain();
+  }
+});
+
+it.each(['saved choice', 'reopen'])('retries a failed path inspection for the %s without waiting', async (stage) => {
+  const root = tmp();
+  const folder = path.join(root, 'team');
+  const localPath = path.join(root, 'local');
+  fs.mkdirSync(folder);
+  saveSharedFolder(localPath, folder);
+  const realpath = fs.realpathSync.native;
+  const fault = Object.assign(new Error('EIO: path inspection unavailable'), { code: 'EIO' });
+  const inspect = vi.spyOn(fs.realpathSync, 'native');
+  let blocked = stage === 'saved choice';
+  inspect.mockImplementation((file, options) => {
+    if (file === folder && blocked) throw fault;
+    return realpath(file, options);
+  });
+  const keeper = folderKeeper({
+    localPath, start: () => ({ close: async () => {} }), exists: () => !blocked || stage === 'reopen',
+  });
+  try {
+    if (stage === 'reopen') {
+      blocked = true;
+      expect(await keeper.openReady()).toBe(false);
+    }
+    expect(keeper.state()).toMatchObject({
+      path: folder, missing: expect.stringMatching(/Could not check.*EIO: path inspection unavailable/),
+    });
+    expect(await keeper.use(folder)).toMatchObject({
+      ok: false, error: { kind: 'failed', message: expect.stringContaining('EIO: path inspection unavailable') },
+    });
+    blocked = false;
+    expect(await keeper.openReady()).toBe(true);
+  } finally {
+    inspect.mockRestore();
     await keeper.drain();
   }
 });

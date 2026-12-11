@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 // @vitest-environment node
 import path from 'node:path';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { documentJournal, isGone } from '../../src/backend/documentJournal';
 import { nodeFolder } from '../../src/backend/nodeFolder';
 import { installErrorNotes, type ErrorNote } from '../../src/ports/errorNotes';
@@ -202,7 +202,7 @@ it.each(['append', 'same-length replacement'])('replays a sync %s to its own jou
     ...options,
     shared: {
       ...shared,
-      append(name, text) {
+      append(name, text, observe) {
         if (arrive) {
           arrive = false;
           if (kind === 'append') {
@@ -214,7 +214,7 @@ it.each(['append', 'same-length replacement'])('replays a sync %s to its own jou
             shared.write(name, replaced);
           }
         }
-        shared.append(name, text);
+        shared.append(name, text, observe);
       },
     },
   });
@@ -226,4 +226,99 @@ it.each(['append', 'same-length replacement'])('replays a sync %s to its own jou
   const want = kind === 'append' ? ['initial', 'local', 'synced'] : ['initial', 'local', 'revised'];
   expect.soft([...office.read('deal').docs.keys()].sort()).toEqual(want);
   expect([...documentJournal(options).read('deal').docs.keys()].sort()).toEqual(want);
+});
+
+
+it('does not read the whole journal to verify an ordinary append', () => {
+  const root = tmp();
+  const shared = nodeFolder(path.join(root, 'shared'));
+  const local = nodeFolder(path.join(root, 'local'));
+  const clock = () => '2026-12-09T00:00:00Z';
+  const name = 'docs-office-deal.jsonl';
+  const history = Array.from({ length: 2000 }, (_, index) =>
+    JSON.stringify({ v: 1, pc: 'office', docId: `historical-${index}`, at: clock() }),
+  ).join('\n') + '\n';
+  shared.write(name, history);
+  local.write(name, history);
+  const journal = documentJournal({ shared, local, clock, installId: 'office' });
+  journal.append('deal', { docId: 'warm' });
+  expect(journal.read('deal').docs.size).toBe(2001);
+  const reads = vi.spyOn(shared, 'read');
+  const bytes = vi.spyOn(fs, 'readSync');
+  try {
+    journal.append('deal', { docId: 'new', name: 'Résumé.pdf' });
+    journal.append('deal', { docId: 'next' });
+    expect(reads.mock.calls).toEqual([]);
+    expect(bytes.mock.calls.reduce((total, call) => total + (call[1]?.byteLength ?? 0), 0)).toBeLessThan(512);
+  } finally {
+    reads.mockRestore();
+    bytes.mockRestore();
+  }
+  expect(journal.read('deal').docs.size).toBe(2003);
+});
+
+it('reconciles a same-inode prefix rewrite inside the append window before returning records', () => {
+  const shared = nodeFolder(path.join(tmp(), 'shared'));
+  const local = nodeFolder(path.join(tmp(), 'local'));
+  const at = '2026-12-09T00:00:00Z';
+  const office = documentJournal({ shared, local, installId: 'office', clock: () => at });
+  const name = 'docs-office-deal.jsonl';
+  office.append('deal', { docId: 'initial' });
+  expect(office.read('deal').docs.has('initial')).toBe(true);
+  const revised = Buffer.from(JSON.stringify({ docId: 'revised', v: 1, pc: 'office', at }) + '\n');
+  const write = fs.writeSync;
+  const intercept = vi.spyOn(fs, 'writeSync').mockImplementationOnce(((...args: Parameters<typeof write>) => {
+    const fd = fs.openSync(shared.pathOf!(name), 'r+');
+    try {
+      write(fd, revised, 0, revised.length, 0);
+    } finally {
+      fs.closeSync(fd);
+    }
+    return write(...args);
+  }) as typeof write);
+  try {
+    office.append('deal', { docId: 'local' });
+  } finally {
+    intercept.mockRestore();
+  }
+  expect([...office.read('deal').docs.keys()].sort()).toEqual(['initial', 'local', 'revised']);
+});
+
+it('does not replay unchanged peer history when reading after an ordinary append', () => {
+  const disk = nodeFolder(path.join(tmp(), 'shared'));
+  const local = nodeFolder(path.join(tmp(), 'local'));
+  const at = '2026-12-09T00:00:00Z';
+  const peerName = 'docs-peer-deal.jsonl';
+  disk.write(peerName, JSON.stringify({ v: 1, pc: 'peer', docId: 'peer', at }) + '\n');
+  const read = vi.spyOn(disk, 'read');
+  const journal = documentJournal({ shared: disk, local, installId: 'office', clock: () => at });
+  try {
+    journal.append('deal', { docId: 'warm' });
+    expect(journal.read('deal').docs.size).toBe(2);
+    read.mockClear();
+    journal.append('deal', { docId: 'new' });
+    expect([...journal.read('deal').docs.keys()].sort()).toEqual(['new', 'peer', 'warm']);
+    expect(read.mock.calls.map(([name]) => name)).toEqual(['docs-office-deal.jsonl']);
+  } finally {
+    read.mockRestore();
+  }
+});
+
+it('replays a peer replacement even when its size and mtime match the cached file', () => {
+  const root = tmp();
+  const shared = nodeFolder(root);
+  const local = nodeFolder(path.join(tmp(), 'local'));
+  const name = 'docs-peer-deal.jsonl';
+  const at = '2026-12-09T00:00:00Z';
+  const text = (docId: string) => JSON.stringify({ v: 1, pc: 'peer', docId, at }) + '\n';
+  const replace = (docId: string) => {
+    shared.write(name, text(docId));
+    fs.utimesSync(path.join(root, name), 1234567890, 1234567890);
+  };
+  replace('initial');
+  const journal = documentJournal({ shared, local, installId: 'office', clock: () => at });
+  expect(journal.read('deal').docs.has('initial')).toBe(true);
+  journal.append('deal', { docId: 'local' });
+  replace('revised');
+  expect([...journal.read('deal').docs.keys()].sort()).toEqual(['local', 'revised']);
 });

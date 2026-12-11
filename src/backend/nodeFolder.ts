@@ -2,7 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { sameJournalFileFields, sameJournalIdentity, sameJournalMetadata } from './journalFolder';
-import type { JournalCursor, JournalFolder, JournalRead } from './journalFolder';
+import type { JournalCursor, JournalFolder, JournalRead, ObserveAppend } from './journalFolder';
 import type { LockableFolder } from './folder';
 import { chained, expected } from '../domain/errors';
 import {
@@ -216,9 +216,12 @@ function withOpenFile<T>(fd: number, file: string, use: () => T): T {
   return result;
 }
 
-function journalStat(fd: number, file: string): JournalCursor {
-  const { dev, ino, size, mtimeNs, ctimeNs } = regularFileStat(fd, file);
+function cursorFromStat({ dev, ino, size, mtimeNs, ctimeNs }: fs.BigIntStats): JournalCursor {
   return { dev, ino, size: Number(size), mtimeNs, ctimeNs };
+}
+
+function journalStat(fd: number, file: string): JournalCursor {
+  return cursorFromStat(regularFileStat(fd, file));
 }
 
 // A dangling link can refuse an open with ENOENT even though the journal path is occupied.
@@ -264,6 +267,26 @@ function readJournal(file: string, previous?: JournalCursor): JournalRead {
     }
     return { kind: offset ? 'suffix' : 'whole', cursor, bytes };
   });
+}
+
+function inspectJournal(file: string): JournalCursor | null {
+  const stat = fs.statSync(file, { bigint: true, throwIfNoEntry: false });
+  return stat ? cursorFromStat(stat) : null;
+}
+
+/** Verify only the new bytes, on the same descriptor used for the durable append. */
+function observeAppend(fd: number, file: string, before: JournalCursor, text: string, observe: ObserveAppend) {
+  try {
+    const after = journalStat(fd, file);
+    const written = Buffer.from(text);
+    if (after.size !== before.size + written.length) return;
+    const tail = Buffer.alloc(written.length);
+    if (fs.readSync(fd, tail, 0, tail.length, before.size) !== tail.length || !tail.equals(written)) return;
+    if (sameJournalMetadata(after, journalStat(fd, file))) observe(before, after);
+  } catch (error) {
+    // Receipt verification cannot turn a durable append into a refused write.
+    noted(error, `Checking appended journal bytes: ${file}`);
+  }
 }
 
 function syncJournal(file: string, cursor: JournalCursor): void {
@@ -325,13 +348,16 @@ export function openNodeFolder(dir: string, waits = BUSY_WAITS, access: FolderAc
     readBytes: (name) => readWhenFree(name, (file) => fs.readFileSync(file)),
     truncate: (name, size) => whenFree(name, budget(name), () => truncateFile(at(name), size, mode)),
     // Retry only opening. The caller handles an append that may have written part of the line.
-    append: (name, text) => {
+    journalCursor: (name) => whenFree(name, budget(name), () => inspectJournal(at(name))),
+    append: (name, text, observe) => {
       const file = at(name);
-      const fd = whenFree(name, budget(name), () => fs.openSync(file, 'a', mode));
+      const fd = whenFree(name, budget(name), () => fs.openSync(file, observe ? 'a+' : 'a', mode));
       withOpenFile(fd, file, () => {
-        regularFileStat(fd, file);
+        const before = observe ? journalStat(fd, file) : undefined;
+        if (!observe) regularFileStat(fd, file);
         writeAll(fd, text);
         fs.fsyncSync(fd);
+        if (before && observe) observeAppend(fd, file, before, text, observe);
       });
     },
     // Write beside the file, flush, then move over it. A crash leaves the old file or the new one, never half.

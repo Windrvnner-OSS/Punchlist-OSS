@@ -1,11 +1,12 @@
 // @vitest-environment node
 import fs from 'node:fs';
 import path from 'node:path';
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
 import { TeamFolder } from '../../src/app/actions/teamFolder';
 import { nodeFolder } from '../../src/backend/nodeFolder';
 import { resultValue, unavailable } from '../../src/domain/result';
 import { saveSharedFolder } from '../../src/host/folderKeeper';
+import { hostPlace } from '../../src/host/hostPlace';
 import { hostSetup } from '../../src/host/hostSetup';
 import { startHost } from '../../src/host/lifecycle';
 import { hostServices } from '../../src/host/runtime';
@@ -148,3 +149,27 @@ test('a switch rechecks an alias after acknowledgment before retiring the runnin
     await host.close();
   }
 }, processTimeout);
+
+
+test('a selection whose path cannot be inspected fails without reporting a confirmed overlap', async () => {
+  const options = fixture();
+  const { install, folder } = options;
+  const chosen = path.join(options.home, 'candidate');
+  const switchTo = vi.fn(async () => unavailable('Unexpected switch'));
+  const place = hostPlace(install, () => ({ path: folder }), switchTo);
+  const realpath = fs.realpathSync.native;
+  const fault = Object.assign(new Error('EIO: path inspection unavailable'), { code: 'EIO' });
+  const inspect = vi.spyOn(fs.realpathSync, 'native').mockImplementation((file, settings) => {
+    if (file === chosen) throw fault;
+    return realpath(file, settings);
+  });
+  try {
+    expect(await place.use(chosen)).toMatchObject({
+      ok: false, error: { kind: 'failed', message: expect.stringMatching(/Could not check.*EIO: path inspection/) },
+    });
+    expect(switchTo).not.toHaveBeenCalled();
+  } finally {
+    inspect.mockRestore();
+    options.clean();
+  }
+});

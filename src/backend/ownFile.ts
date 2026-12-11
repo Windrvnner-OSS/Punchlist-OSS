@@ -5,6 +5,7 @@
  * the lines either copy lacks (the sync client can lose lines from the shared copy).
  */
 import type { Folder } from './logRepository';
+import type { ObserveAppend } from './journalFolder';
 import { chained } from '../domain/errors';
 import { noted, notedUnless } from '../ports/errorNotes';
 
@@ -49,10 +50,11 @@ type AppendMode = 'shared-first' | 'local-first';
 
 /** Each new record commits in the copy its readers use (#2071). */
 export function appendOwn(
-  shared: AppendTarget, local: Folder | undefined, name: string, text: string, mode: AppendMode = 'shared-first',
+  shared: AppendTarget, local: Folder | undefined, name: string, text: string,
+  mode: AppendMode = 'shared-first', observe?: ObserveAppend,
 ): unknown {
   if (!local) {
-    shared.append(name, text);
+    shared.append(name, text, observe);
     return;
   }
   if (mode === 'local-first') return appendLocalFirst(shared, local, name, text);
@@ -60,7 +62,7 @@ export function appendOwn(
   const mended = mendEnd(shared, local, name);
   if (mended.error) throw mended.error;
   try {
-    shareOwn(shared, name, text);
+    shareOwn(shared, name, text, observe);
   } catch (error) {
     forgetCompared(shared, name);
     endUnknown(shared, name);
@@ -170,9 +172,11 @@ function landed(folder: Pick<Folder, 'read'>, name: string, text: string): boole
 }
 
 /** A shared append that threw but landed still counts as written (#2071). */
-export function shareOwn(shared: Pick<Folder, 'append' | 'read'>, name: string, text: string): void {
+export function shareOwn(
+  shared: Pick<Folder, 'append' | 'read'>, name: string, text: string, observe?: ObserveAppend,
+): void {
   try {
-    shared.append(name, text);
+    shared.append(name, text, observe);
   } catch (error) {
     if (!landed(shared, name, text)) throw error;
     noted(error, `appending to ${name} after the shared record landed`);
