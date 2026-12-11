@@ -7,7 +7,7 @@ import { inspect } from 'node:util';
 import { errorText } from '../domain/result';
 import type { HostEventLog } from './hostLog';
 
-export type Phase = 'starting' | 'ready' | 'stopping';
+type Phase = 'starting' | 'ready' | 'stopping';
 /** The drain: replies finish, the runtime closes, the endpoint is released. `step` names what it is waiting on. */
 export type Teardown = (step: (name: string) => void) => Promise<void>;
 

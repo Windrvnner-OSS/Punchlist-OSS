@@ -402,7 +402,7 @@ export const Envelope = z.object({ schema: z.number().int(), kind: z.string(), r
 export type Envelope = z.infer<typeof Envelope>;
 export const QUESTION_RESTORE_SCHEMA = 3;
 /** A deal whose Q&A log updates carry an operation ID (#1739): a build without it would write them without one. */
-export const QA_LOG_VERSION_SCHEMA = 4;
+const QA_LOG_VERSION_SCHEMA = 4;
 export const QUESTION_ANSWER_ORIGIN_SCHEMA = 5;
 export const CITED_PIECES_SCHEMA = 6;
 export const EARLIER_DRAFT_SCHEMA = 7;
