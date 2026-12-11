@@ -200,8 +200,7 @@ type LogFileOptions = { convert?: Converter; now?: () => Date; storageRoots?: re
 /** #2108: Check before accessing a workbook, since an ordinary read can restore a displaced copy. */
 function logStorageProblem(o: LogFileOptions, folder: string, file: string) {
   const roots = o.storageRoots ?? [];
-  const overlap = folderOverlapProblem('Q&A log folder', folder, roots)
-    ?? folderOverlapProblem('Q&A log file', path.join(folder, file), roots);
+  const overlap = folderOverlapProblem('Q&A log file', path.join(folder, file), roots);
   return overlap ? fail({ kind: 'invalid', message: overlap }) : null;
 }
 
