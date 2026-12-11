@@ -4,7 +4,7 @@ import { processTimeout } from '../deadlines';
 import fs from 'node:fs';
 import path from 'node:path';
 import { nodeAi } from '../../src/backend/ai';
-import { StandInService } from '../../src/backend/service';
+import { CitationModel as StandInService } from './citationModel';
 import { Mem, memRepo } from '../adapters/memRepo';
 import { keepLines, pc, val } from './docsKit';
 import { roomAtScale } from './presenceRoom';

@@ -7,7 +7,7 @@ import { currentStopSignal, withStopSignal } from '../../src/backend/signInToken
 import { nodeAi } from '../../src/backend/ai';
 import { openAiService } from '../../src/backend/openai';
 import { StoreKeeper } from '../../src/backend/storeKeeper';
-import { StandInService } from '../../src/backend/service';
+import { CitationModel as StandInService } from './citationModel';
 import { quotedPage } from './citedReplyKit';
 import { ask, clock, doc, Mem } from './folderReadKit';
 import { deal, finding, holdUntil } from './reviewKit';
@@ -36,17 +36,17 @@ function stoppableFolder() {
     if (body.model !== 'fast') {
       turns++;
       return response(turns === 1 ? { tool: 'folder', folder: 'Permits', lookFor: 'expiry' }
-        : { text: `${quote} [^1]`, sources: [quotedPage(keptId, 1, quote)] }, id);
+        : { text: [[{ sentence: quote, cites: [1] }]], sources: [quotedPage(keptId, 1, quote)] }, id);
     }
     if (!keptId) {
       const text = JSON.stringify(body.input);
       keptId = /doc_[0-9a-f]{24}/.exec(text)?.[0] ?? '';
-      return response({ text: `${quote} [^1]`, sources: [quotedPage(keptId, 1, quote)] }, id);
+      return response({ text: [[{ sentence: quote, cites: [1] }]], sources: [quotedPage(keptId, 1, quote)] }, id);
     }
     waiting++;
     blocked++;
     return new Promise((resolve, reject) => {
-      const wait = setTimeout(() => resolve(response({ text: '', sources: [] }, id)), 800);
+      const wait = setTimeout(() => resolve(response({ text: [], sources: [] }, id)), 800);
       init?.signal?.addEventListener('abort', () => {
         clearTimeout(wait);
         aborts++;
@@ -137,7 +137,8 @@ test('stops a brief call in flight and finishes the chat without it', async () =
     const id = ++calls;
     const { input } = JSON.parse(String(init?.body));
     if (!JSON.stringify(input).includes('These are the open findings on a deal')) {
-      return response(id === 1 ? { tool: 'brief' } : { text: 'The brief was not completed.', sources: [] }, id);
+      const text = [[{ sentence: 'The brief was not completed.', absent: true }]];
+      return response(id === 1 ? { tool: 'brief' } : { text, sources: [] }, id);
     }
     briefing = true;
     return new Promise((_resolve, reject) => {
@@ -167,7 +168,7 @@ test('stops a brief call in flight and finishes the chat without it', async () =
     expect(await ai.stop!('briefing')).toMatchObject({ ok: true, value: true });
     expect(await result).toMatchObject({
       ok: true, value: {
-        ending: 'stopped', text: 'The brief was not completed.',
+        ending: 'stopped', text: 'The brief was not completed. [^absent]',
         research: { steps: expect.arrayContaining([expect.objectContaining({ result: 'stopped', done: true })]) },
       },
     });

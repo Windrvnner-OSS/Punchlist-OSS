@@ -2,7 +2,7 @@
 import { expect, it } from 'vitest';
 import { processTimeout } from '../deadlines';
 import { nodeAi } from '../../src/backend/ai';
-import { StandInService } from '../../src/backend/service';
+import { CitationModel as StandInService } from './citationModel';
 import { memRepo } from '../adapters/memRepo';
 import { keepLines, pc, val } from './docsKit';
 import { roomAtScale } from './presenceRoom';

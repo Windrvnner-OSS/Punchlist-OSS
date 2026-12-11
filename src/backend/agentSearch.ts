@@ -3,10 +3,11 @@
  * a page of documents read by the search helper on the fast model, and the deal's findings and Q&A log, the records
  * the app holds, with no model call.
  */
+import { readUnits, renderUnits } from './citationUnits';
 import { plainCited } from '../domain/citedValue';
 import { noted } from '../ports/errorNotes';
 import { STOPPED_TOOL, stoppedBy } from './agentStop';
-import { int, modelProse } from './lenient';
+import { int } from './lenient';
 import { asData } from './documentData';
 import { pageOfList, type Page } from '../domain/page';
 import { failureParts, resultError, type Failure } from '../domain/result';
@@ -195,7 +196,8 @@ async function searchDocuments(run: AgentRun, asked: Asked, report: Report): Pro
   const { reply, sent, comparisonNotices } = looked.value;
   if (comparisonNotices?.length) report.out.push(...comparisonNotices);
   const { text, sources } = await kit.fit(
-    modelProse(reply, 'text').join(' '), reply.sources as Cited[], sent, { withDeal: true, keepInvalid: true },
+    renderUnits(readUnits(reply.text).units, ' '), reply.sources as Cited[], sent,
+    { withDeal: true, keepInvalid: true },
   );
   // what the helper opened was read by a model: it may be cited
   for (const s of sent) run.open(s.dealId, s.rec);

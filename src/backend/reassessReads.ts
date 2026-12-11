@@ -7,11 +7,12 @@ import { MODEL_TEXT_MAX, overTarget } from '../domain/importExport';
 import type { Source } from '../domain/model';
 import { expected } from '../domain/errors';
 import { fail, ok, type Result } from '../domain/result';
+import { readUnits, renderUnitParagraphs, UNIT_SHAPE } from './citationUnits';
 import { pairedBatchesOf, splitBatch } from './agentBatches';
 import type { Cited, DealDoc, FittedAnswer, Sent } from './agentKit';
 import type { DocRecord } from './documents';
 import { earlierSourceListing, reassessPrompt } from './fencedPrompts';
-import { PARAGRAPH_SEAM, modelProse, prose } from './lenient';
+import { PARAGRAPH_SEAM, prose } from './lenient';
 import { notRead } from './aiFailure';
 import { isTooLong } from './limits';
 
@@ -21,7 +22,7 @@ export type ReadAgain = {
   /** what is wrong with a reply, as the send-back says it: fixed, or told from the reply (#1665) */
   wrong: string | ((reply: Record<string, unknown>) => string | Promise<string>);
   shown?: string[];
-  cited?: (reply: Record<string, unknown>) => string[];
+  cited?: 'text' | 'body' | 'paragraphs';
   complete?: (original: ReadReply, corrected: ReadReply, sent: Sent[]) => boolean | Promise<boolean>;
   earlier?: Sent[];
 };
@@ -54,8 +55,7 @@ export function reassessmentBatches(docs: DealDoc[], clean: Map<string, DocRecor
   return pairedBatchesOf(docs, () => clean, batchWidth);
 }
 
-const reassessedParas = (reply: Record<string, unknown>) => modelProse(reply, 'body')
-  .flatMap((p) => p.split(/\n\s*\n/)).filter((p) => p.trim());
+const reassessedParas = (reply: Record<string, unknown>) => renderUnitParagraphs(readUnits(reply.body).units);
 
 /** Fit markers without reading documents again when comparing citation corrections. */
 export function fittedRead(paragraphs: string[], reply: ReadReply, sent: Sent[], fit: FitRead): Fitted {
@@ -76,14 +76,14 @@ export async function readReassessment(
   const { clean, width, read, fit, fitConfirmed } = dependencies;
   // A reply naming a question id it was not shown is asked again (#1105).
   const again = {
-    escalate, shown, cited: reassessedParas, complete: completeReassessment(fit),
+    escalate, shown, cited: 'body' as const, complete: completeReassessment(fit),
     usable: (reply: Record<string, unknown>) => {
       const paragraphs = reassessedParas(reply);
       return paragraphs.length > 0 && !overTarget(paragraphs);
     },
     wrong: `"body" has no paragraphs in it, or is over ${MODEL_TEXT_MAX.toLocaleString('en-US')} characters`,
   };
-  const shape = '{"body": ["one paragraph per string, with [^n] or [^absent]"], "sources": [...]}';
+  const shape = `{"body": ${UNIT_SHAPE}, "sources": [...]}`;
   const queue = reassessmentBatches(page, clean, width);
   const earlier = new Map<string, Sent>();
   let carried: { text: string; sources: Source[] } = { text: original, sources: [] };

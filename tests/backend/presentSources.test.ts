@@ -4,7 +4,7 @@ import path from 'node:path';
 import { expect, it, vi } from 'vitest';
 import { nodeAi } from '../../src/backend/ai';
 import { memRepo } from '../adapters/memRepo';
-import { StandInService } from '../../src/backend/service';
+import { CitationModel as StandInService } from './citationModel';
 import { keepLines, pc, pdf, put, val } from './docsKit';
 import { agentFinds, deal, finding, isAgentAsk, itemsIn, recordsIn } from './reviewKit';
 import type { MeaningSearch } from '../../src/backend/meaningSearch';
@@ -389,7 +389,7 @@ it('rechecks a completed risk write-up when its memo summary runs later', async 
     }
     if (prompt.includes('Write up this risk on the deal')) {
       return JSON.stringify({
-        paragraphs: ['Contract 0 [^1]. Contract 1 [^2].'],
+        paragraphs: [[{ sentence: 'Contract 0.', cites: [1] }, { sentence: 'Contract 1.', cites: [2] }]],
         sources: [
           { doc: removed.docId, page: 1, quote: 'Contract 0' },
           { doc: kept.docId, page: 1, quote: 'Contract 1' },
@@ -411,7 +411,7 @@ it('rechecks a completed risk write-up when its memo summary runs later', async 
   const ai = nodeAi({ docs, keeper, service: svc, repo, width: 2, retry: { sleep: async () => {} } });
   const memo = val(await ai.memo!('d1'));
   expect(memo.risks?.flatMap((risk) => risk.sources ?? []).map(({ docId }) => docId)).toEqual([kept.docId]);
-  expect(memo.risks?.flatMap((risk) => risk.body ?? []).join(' ')).toBe('Contract 0. Contract 1 [^1].');
+  expect(memo.risks?.flatMap((risk) => risk.body ?? []).join(' ')).toBe('Contract 0. Contract 1. [^1]');
 }, processTimeout);
 
 it('keeps a risk group but drops its write-up when every risk source is gone', async () => {
@@ -424,7 +424,7 @@ it('keeps a risk group but drops its write-up when every risk source is gone', a
     }
     if (prompt.includes('Write up this risk on the deal')) {
       return JSON.stringify({
-        paragraphs: ['Contract 0 [^1].'],
+        paragraphs: [[{ sentence: 'Contract 0.', cites: [1] }]],
         sources: [{ doc: removed.docId, page: 1, quote: 'Contract 0' }],
       });
     }

@@ -458,7 +458,11 @@ describe('answers', () => {
     const empty = setup(() => ({ text, sources: [] }), {});
     expect(val(await empty.ai.answer(ask('anything', { findingId: 'f_1' }))).text).toBe(text);
     expect(empty.turns[0].prompt).toContain(text);
-    const unmarked = setup(() => ({ text: 'Nothing found on tax.', sources: [] }), { d1: [SIDE, MINUTES] }); expect(val(await unmarked.ai.answer(ask('What is the tax position?'))).text).toBe('Nothing found on tax.'); expect([unmarked.calls.length, unmarked.turns.length]).toEqual([0, 1]);   // nothing matches: no document is read, and the main session says so
+    const unmarked = setup(() => ({ text: 'Nothing found on tax.', sources: [] }), { d1: [SIDE, MINUTES] });
+    const unmarkedAnswer = val(await unmarked.ai.answer(ask('What is the tax position?')));
+    expect(unmarkedAnswer.text).toBe('Nothing found on tax.');
+    // nothing matches: no document is read, and the main session says so
+    expect([unmarked.calls.length, unmarked.turns.length]).toEqual([0, 1]);
     const garbled = setup(() => 'I am sorry, I cannot');
     const g = await garbled.ai.answer(ask('lock-up'));
     expect(!g.ok && g.error).toEqual({

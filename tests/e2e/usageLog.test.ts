@@ -16,7 +16,8 @@ it('keeps the first pass tally on this PC and reports damaged lines after restar
   put(room, 'Facility.pdf', pdf('Facility agreement'));
   const service = new StandInService((call) => JSON.stringify(isAgentAsk(call)
     ? { items: itemsIn(call).map(({ tag }) => ({ id: tag, result: 'gap', need: 'No evidence.' })) }
-    : { summary: 'Facility agreement', keywords: ['facility'], text: 'Facility agreement', sources: [] }));
+    : { summary: 'Facility agreement', keywords: ['facility'],
+      text: [[{ sentence: 'Facility agreement', absent: true }]], sources: [] }));
   service.usageOf = () => ({ input: 10, output: 2 });
   const options = {
     service, settleMs: 1,

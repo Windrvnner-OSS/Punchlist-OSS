@@ -6,7 +6,7 @@ import { vi } from 'vitest';
 import { nodeAi, type AiDocs, type AiOptions, type Checklist } from '../../src/backend/ai';
 import type { UsageRun as UsageEntry } from '../../src/ports/usage';
 import type { DocRecord } from '../../src/backend/documents';
-import { StandInService } from '../../src/backend/service';
+import { CitationModel as StandInService } from './citationModel';
 import { StoreKeeper, fromStoreName } from '../../src/backend/storeKeeper';
 import type { WordIndex } from '../../src/backend/wordIndex';
 import { Finding } from '../../src/domain/model';

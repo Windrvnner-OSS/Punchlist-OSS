@@ -197,7 +197,7 @@ it('logs the exact original model reply after the document read rebuilds the wri
   const failures = new MemoryFailures();
   const model = modelReply();
   const original = (call: Call) => JSON.stringify({
-    paragraphs: ['Uncited replacement prose. [^2]'],
+    paragraphs: [[{ sentence: 'Uncited replacement prose.', cites: [2] }]],
     sources: [quoted({ doc: tag(call, FA), page: 1 })],
     extra: 'Not part of the fitted write-up',
   }, null, 2);

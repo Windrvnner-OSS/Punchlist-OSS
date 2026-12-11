@@ -7,7 +7,7 @@ import { modelDocumentListing } from '../../src/backend/modelDocumentListing';
 import {
   confirmPrepared, preparedHandles, prepareSources,
 } from '../../src/backend/presentSources';
-import { StandInService } from '../../src/backend/service';
+import { CitationModel as StandInService } from './citationModel';
 import { memRepo } from '../adapters/memRepo';
 import { keepLines, pc, val } from './docsKit';
 import { agentFinds, deal, finding, isAffectsAsk, isAgentAsk, itemsIn, recordsIn } from './reviewKit';
