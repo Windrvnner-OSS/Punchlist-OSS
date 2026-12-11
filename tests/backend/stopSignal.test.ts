@@ -4,7 +4,7 @@
 import { afterEach, describe, it, expect, vi } from 'vitest';
 import { FAST_QUESTION as question } from './connectorAgentKit';
 import { hostModelOptions } from '../../src/host/hostModel';
-import { claudeService } from '../../src/backend/claude';
+import { claudeTestService } from './claudeTestService';
 import { cloudClaudeService } from '../../src/backend/cloudClaude';
 import { northService } from '../../src/backend/north';
 import { openAiService } from '../../src/backend/openai';
@@ -34,7 +34,7 @@ function stalledFetch() {
 }
 
 const connectors = {
-  claude: (fetch: typeof globalThis.fetch) => claudeService({ key: 'k', fetch }),
+  claude: (fetch: typeof globalThis.fetch) => claudeTestService({ fetch }, { key: 'k', maxRetries: undefined }),
   north: (fetch: typeof globalThis.fetch) => northService({
     address: 'https://north.example.com', token: tokenHolder({ waitMs: 2000, token: 'good-token' }), models: MODELS,
     fetch,

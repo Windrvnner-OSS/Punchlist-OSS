@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { beforeAll, describe, expect, it } from 'vitest';
-import { claudeService } from '../../src/backend/claude';
+import { claudeTestService } from './claudeTestService';
 import { openAiService } from '../../src/backend/openai';
 import type { StandInService } from '../../src/backend/service';
 import { fakeApi } from './claudeStandIn';
@@ -31,7 +31,8 @@ function screeningWire(svc: StandInService, cached: boolean): string[] {
     const text = await complete(input);
     if (cached) {
       const api = fakeApi([{ text }]);
-      return claudeService({ key: 'test', fetch: api.fetch }).complete(input, report, recordPromptChars);
+      const service = claudeTestService(api, { maxRetries: undefined });
+      return service.complete(input, report, recordPromptChars);
     }
     const api = fakeServer({ replies: [{ text, knownUsage: true }] });
     const service = openAiService({ base: 'https://models.example/v1', key: 'test', fetch: api.fetch, models: {

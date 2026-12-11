@@ -2,7 +2,9 @@
 import { chained } from '../../src/domain/errors';
 import { readFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
-import { CLAUDE_MODELS, claudeService } from '../../src/backend/claude';
+import { fakeApi } from '../backend/claudeStandIn';
+import { claudeTestService } from '../backend/claudeTestService';
+import { claudeTiers } from '../fixtures/claudeTiers';
 import { northService } from '../../src/backend/north';
 import { openAiService } from '../../src/backend/openai';
 import type { ModelService } from '../../src/backend/service';
@@ -37,21 +39,22 @@ describe('vendor names in command paths and in the shown model list', () => {
   });
 
   it('uses tier labels for known models and for a custom identifier', async () => {
-    const routed = claudeService({ key: 'test', who: 'Tester' });
+    const api = fakeApi();
+    const routed = claudeTestService(api, { who: 'Tester' });
     expect(await shownModels(routed)).toEqual([
-      { id: CLAUDE_MODELS.fast, name: 'Fast' },
-      { id: CLAUDE_MODELS.standard, name: 'Standard' },
-      { id: CLAUDE_MODELS.thorough, name: 'Thorough' },
+      { id: claudeTiers.fast, name: 'Fast' },
+      { id: claudeTiers.standard, name: 'Standard' },
+      { id: claudeTiers.thorough, name: 'Thorough' },
     ]);
 
-    const custom = claudeService({
-      key: 'test', who: 'Tester',
-      models: { ...CLAUDE_MODELS, fast: 'claude-custom' },
+    const custom = claudeTestService(api, {
+      who: 'Tester',
+      models: { ...claudeTiers, fast: 'claude-custom' },
     });
     expect(await shownModels(custom)).toEqual([
       { id: 'claude-custom', name: 'Fast' },
-      { id: CLAUDE_MODELS.standard, name: 'Standard' },
-      { id: CLAUDE_MODELS.thorough, name: 'Thorough' },
+      { id: claudeTiers.standard, name: 'Standard' },
+      { id: claudeTiers.thorough, name: 'Thorough' },
     ]);
   });
 
