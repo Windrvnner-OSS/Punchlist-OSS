@@ -8,6 +8,8 @@ export type JournalCursor = {
   ctimeNs: bigint;
 };
 
+export type ObserveAppend = (before: JournalCursor, after: JournalCursor) => void;
+
 export type JournalRead =
   | { kind: 'missing' }
   | { kind: 'unchanged'; cursor: JournalCursor }

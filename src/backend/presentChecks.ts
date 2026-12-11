@@ -4,7 +4,7 @@ import type { ChecklistRow } from '../ports';
 import type { Source } from '../domain/model';
 import { placesNamed } from './quoteCheck';
 import { control } from '../control';
-import { strings } from './lenient';
+import { modelStrings } from './lenient';
 import { noted } from '../ports/errorNotes';
 import { codeOf } from './agentKit';
 import { SOURCE_GONE } from './presentSources';
@@ -74,7 +74,7 @@ export async function affectedResponses<Question extends Identified, Finding ext
     const listed = findings.filter((finding) => group.some((response) => todo(response).includes(finding)));
     const reply = await ask(group, listed);
     if (!reply || !('affected' in reply)) return null;
-    for (const row of strings(reply.affected)) {
+    for (const row of modelStrings(reply, 'affected')) {
       const [id, ...asked] = row.split(' ');
       const finding = listed.find((candidate) => candidate.id === id);
       if (finding) attachResponses(bearsOn, finding, group, asked, todo);

@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, expect, it } from 'vitest';
 import { chained } from '../../src/domain/errors';
-import { savedFolder } from '../../src/host/folderKeeper';
+import { savedFolder, settingsProblem } from '../../src/host/folderKeeper';
 import { installErrorNotes, type ErrorNote } from '../../src/ports/errorNotes';
 
 let localPath: string;
@@ -52,6 +52,8 @@ it.each([
   const bytes = Buffer.from(text, 'utf8');
   writeFileSync(settingsFile, bytes);
   expect(savedFolder(localPath)).toBeNull();
+  const message = parseErrorMessage(text);
+  expect(settingsProblem(localPath)).toContain(message);
   expect(readFileSync(settingsFile)).toEqual(bytes);
-  expect(notes).toEqual([{ what: 'reading the saved folder settings', text: parseErrorMessage(text) }]);
+  expect(notes).toEqual([{ what: 'reading the saved folder settings', text: message }]);
 });

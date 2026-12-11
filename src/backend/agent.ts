@@ -24,7 +24,7 @@ import { isStopCut } from './stopCut';
 import type { ModelThread, Research } from '../ports';
 import type { Source } from '../domain/model';
 import { chatTextWithOmissions, openChatAttachments } from './chatEvidence';
-import { strings, prose, list as listOf } from './lenient';
+import { modelStrings, modelProse, prose, list as listOf } from './lenient';
 import { TOO_LONG_ASK, TOO_LONG_REPLY, withFewerChanges, type ChangeShare } from './limits';
 import { control, SERVICE } from '../control';
 import { keepsPlaces, type Fitted } from '../domain/cite';
@@ -36,7 +36,7 @@ import { FolderMemory, FolderReader } from './agentFolder';
 import { askTurn, KeptConversation, type Turn } from './agentTalk';
 import { FAILED_TWICE, ToolFailures, unreadableCall } from './agentFailures';
 import { UNREADABLE_CALL } from './service';
-import { inlineTools, nativeTools, toolSpecs } from './agentPrompts';
+import { inlineTools, journalNotice, nativeTools, toolSpecs } from './agentPrompts';
 import { questionsForIds } from './qaRow';
 import { draftedQuestion, idsOnTheirOwn, offerOf } from './agentAnswerQuestions';
 import { PastedQuestions } from '../domain/pastedQuestions';
@@ -213,11 +213,11 @@ class Answering {
   private async handleTurnReply(reply: Record<string, unknown>, ending?: AnswerEnding) {
     const { run } = this;
     const tool = typeof reply.tool === 'string' ? reply.tool.trim().toLowerCase() : '';
-    if (this.answerBeforeCorrection && (tool || !prose(reply.text).join('').trim())) {
+    if (this.answerBeforeCorrection && (tool || !modelProse(reply, 'text').join('').trim())) {
       return this.answerBeforeCorrection.finish();
     }
     if (!tool || ending) return this.answered(reply, ending);
-    if (strings(reply.notes).length) run.notes = strings(reply.notes).join(' ');
+    if (modelStrings(reply, 'notes').length) run.notes = modelStrings(reply, 'notes').join(' ');
     const result = await inToolScope(run, () => this.usedTool(tool, reply)).catch((error: unknown) => {
       if (!stoppedBy(run, error)) throw error;
       noted(error, 'stopping chat research');
@@ -319,6 +319,7 @@ class Answering {
           + 'something said earlier.\n\n'
         : '',
       `Question: ${question.message}\n\n`,
+      journalNotice(run.question.deals, run.kit),
       shown.length ? `Documents opened so far (cite them by id):\n${shown.map(docLine).join('\n')}\n\n` : '',
       listing ? `${run.whole.length ? 'Given to you whole with this message:\n' : ''}${listing}\n\n` : '',
       research ? `What you have done so far:\n${research}` : '',
@@ -367,7 +368,7 @@ class Answering {
     if (tool === 'search') {
       const asked = String(reply.what ?? '').trim().toLowerCase().replace(/[^a-z]/g, '');
       const what = SEARCHES.find((w) => w === asked) ?? 'documents';
-      const query = strings(reply.query).join(' ');
+      const query = modelStrings(reply, 'query').join(' ');
       if (!query) return this.run.refuse('You asked for a search without a query: give "query".');
       return search(this.run, what, query, pageNumber(reply.page));
     }
@@ -376,8 +377,8 @@ class Answering {
       return this.run.read(named, this.limits.width);
     }
     if (tool === 'folder') {
-      const said = strings(reply.folder ?? reply.path ?? reply.name).join(' ');
-      const lookFor = strings(reply.lookFor ?? reply.lookfor ?? reply.query ?? reply.focus).join(' ')
+      const said = modelStrings(reply, 'folder', 'path', 'name').join(' ');
+      const lookFor = modelStrings(reply, 'lookFor', 'lookfor', 'query', 'focus').join(' ')
         || this.question.message;
       const agreed = reply.all === true || String(reply.all).toLowerCase() === 'true';
       if (!said) return this.run.refuse('You asked for a folder without naming it: give "folder".');
@@ -403,8 +404,8 @@ class Answering {
   private async answered(reply: Record<string, unknown>, ending?: AnswerEnding): Promise<Result<Answered> | null> {
     const { kit, question, run } = this;
     // the questions it names by id are named by their numbers now before the answer is shown or kept (#1105)
-    const notes = strings(reply.notes).join(' ');
-    const said = prose(reply.text).join('\n\n');
+    const notes = modelStrings(reply, 'notes').join(' ');
+    const said = modelProse(reply, 'text').join('\n\n');
     if (!said.trim() && ending) return this.unfinished(ending, notes || run.notes);
     const numbers = await run.questionNumbers([said, draftedQuestion(reply.offer) ?? '']);
     const text = questionsForIds(said, numbers);

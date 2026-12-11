@@ -1,6 +1,8 @@
-import fs from 'node:fs';
 import path from 'node:path';
-import { makePrivateFolder, replaceFile } from '../backend/temporaryFile.mjs';
+import { makePrivateFolder, PRIVATE_FILE_MODE, replaceFile } from '../backend/temporaryFile.mjs';
+import { openNodeFolder } from '../backend/nodeFolder';
+import { readLocalDataFile } from '../backend/localDataFile';
+import { chained, expected, isKind } from '../domain/errors';
 import { noted } from '../ports/errorNotes';
 
 export interface ChatgptSession {
@@ -21,7 +23,7 @@ export interface SessionStore {
  * The session saved in this PC's own app folder, readable by its owner only (file mode 0600; on Windows the
  * folder's own access rules apply), so a restart signs in again without the browser and each PC signs in once
  * (#1739). The last good session is also kept in memory: a rotated refresh token
- * whose save failed still serves the running host. An unusable file reads as signed out and the next write replaces it.
+ * whose save failed still serves the running host. Damaged bytes are set aside before the session is replaced.
  */
 export function fileSession(file: string, save: typeof replaceFile = replaceFile): SessionStore {
   let kept: ChatgptSession | undefined;
@@ -31,8 +33,9 @@ export function fileSession(file: string, save: typeof replaceFile = replaceFile
       const before = kept;
       kept = structuredClone(session);
       try {
+        readSessionFile(file);
         makePrivateFolder(path.dirname(file));
-        save(file, JSON.stringify(session), { mode: 0o600 });
+        save(file, JSON.stringify(session), { mode: PRIVATE_FILE_MODE });
       } catch (error) {
         // Only a new token is worth keeping unsaved; a removal that failed must not look done on a retry.
         if (!session.refreshToken) kept = before;
@@ -49,16 +52,37 @@ function optionalText(value: unknown) {
 }
 
 function readSessionFile(file: string): ChatgptSession | undefined {
+  const folder = openNodeFolder(path.dirname(path.resolve(file)), []);
   try {
-    const saved = JSON.parse(fs.readFileSync(file, 'utf8')) as Record<string, unknown>;
-    const clientId = optionalText(saved.clientId);
-    const refreshToken = optionalText(saved.refreshToken);
-    if (typeof saved.hostId !== 'string' || !saved.hostId) return undefined;
-    if (clientId === null || refreshToken === null) return undefined;
-    return { hostId: saved.hostId, ...(clientId ? { clientId } : {}), ...(refreshToken ? { refreshToken } : {}) };
+    return readLocalDataFile(folder, path.basename(file), decodeSession, (message) => {
+      noted(new Error(message), 'recovering the saved sign-in');
+    });
   } catch (error) {
-    // no saved file is a first run; a file that cannot be read or parsed is recorded
-    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') noted(error, 'The saved sign-in file could not be read');
-    return undefined;
+    const next = isKind(error, 'LOCAL_DATA_RECOVERY_PENDING')
+      ? 'Restore the sign-in file from its recovery copy.'
+      : 'Fix its permissions or move it away. If moved away, sign-in starts fresh. '
+        + 'login --logout cannot clear an unreadable sign-in file.';
+    throw chained(`The saved sign-in could not be read. ${next}`, error);
   }
+}
+
+function decodeSession(text: string | null): ChatgptSession | undefined {
+  if (text === null) return undefined;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch (error) {
+    expected(error, SyntaxError);
+    throw chained('The saved sign-in contains invalid JSON', error);
+  }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    throw new Error('The saved sign-in is not an object');
+  }
+  const saved = parsed as Record<string, unknown>;
+  const clientId = optionalText(saved.clientId);
+  const refreshToken = optionalText(saved.refreshToken);
+  if (typeof saved.hostId !== 'string' || !saved.hostId || clientId === null || refreshToken === null) {
+    throw new Error('The saved sign-in fields are unreadable');
+  }
+  return { hostId: saved.hostId, ...(clientId ? { clientId } : {}), ...(refreshToken ? { refreshToken } : {}) };
 }

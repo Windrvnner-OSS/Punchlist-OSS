@@ -6,10 +6,10 @@
 import { plainCited } from '../domain/citedValue';
 import { noted } from '../ports/errorNotes';
 import { STOPPED_TOOL, stoppedBy } from './agentStop';
-import { int, prose } from './lenient';
+import { int, modelProse } from './lenient';
 import { asData } from './documentData';
 import { pageOfList, type Page } from '../domain/page';
-import { resultError, type Failure } from '../domain/result';
+import { failureParts, resultError, type Failure } from '../domain/result';
 import { interleave } from './meaningRanking';
 import { orderRecordMeaning, type RecordKind, type RecordScores } from './meaningRecords';
 import { rankRecords } from './recordSearch';
@@ -135,7 +135,8 @@ function queryWords(run: AgentRun, query: string): Set<string> {
 function documentReadError(report: Report, error: Failure): void {
   if (error.kind === 'unreachable') throw unreachableRead(error);
   report.out.push(`Documents: ${error.message}.`);
-  if ('cause' in error && error.cause) report.out.push(asData(error.cause));
+  const { cause } = failureParts(error);
+  if (cause) report.out.push(asData(cause));
   report.said.push(error.message);
 }
 
@@ -194,7 +195,7 @@ async function searchDocuments(run: AgentRun, asked: Asked, report: Report): Pro
   const { reply, sent, comparisonNotices } = looked.value;
   if (comparisonNotices?.length) report.out.push(...comparisonNotices);
   const { text, sources } = await kit.fit(
-    prose(reply.text).join(' '), reply.sources as Cited[], sent, { withDeal: true, keepInvalid: true },
+    modelProse(reply, 'text').join(' '), reply.sources as Cited[], sent, { withDeal: true, keepInvalid: true },
   );
   // what the helper opened was read by a model: it may be cited
   for (const s of sent) run.open(s.dealId, s.rec);

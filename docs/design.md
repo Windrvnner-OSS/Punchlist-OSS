@@ -47,7 +47,7 @@ A terminal and a script use the same command names, inputs and defaults.
 When a chat gets long, it summarizes older research for the model and keeps the newest result verbatim.
 The original evidence remains available to search again. Summary calls appear in `punchlist usage`.
 Stop ends tool work in progress and lets the final turn answer from what was found.
-A plain `punchlist chats` read polls the shared folder and retries Pending delivery when it is safe to do so.
+A plain `punchlist chats` read polls the Punchlist folder and retries Pending delivery when it is safe to do so.
 For a proved refusal, use `status` to find the **Check now** action and `run notices <intent id>` to retry it.
 If a shared read fails, verified history stays available and `chats` reports that history is still arriving,
 with the cause.
@@ -252,6 +252,7 @@ If a command pauses because its credential was refused or expired, it prints one
 - Run `punchlist login` in another terminal and the command continues.
 - Press Ctrl-C to stop waiting.
 - `login --status` reports `waiting` while requests wait for new credentials.
+- A damaged saved sign-in is set aside. `punchlist failures` reports its copy and cause.
 - If renewal fails, the pending command ends with a signed-out failure.
 - A command started while signed out does not wait.
 

@@ -1,6 +1,8 @@
 // @vitest-environment node
 // A deletion note (tombstone) written on two PCs has two versions that nobody is ever asked to choose between. It must
 // never stop the record from being restored, or a choice between a delete and an edit from going through.
+import { folderWork, withoutBackgroundPolling } from '../adapters/folderWork';
+import { waitedTestTimeout } from '../deadlines';
 import { describe, it, expect } from 'vitest';
 import { carry, pc, syncAll, twoPcs, row, okd, settle, type PC } from './pcs';
 import { CreateDeal, DeleteDeal } from '../../src/app/commands/deals';
@@ -214,7 +216,7 @@ describe('a person\'s own list of deals changed on their two PCs', () => {
 });
 
 describe('at deal scale', () => {
-  it('2,000 questions, 120 deleted on both PCs and 120 deleted on one and answered on the other: every one restores or is chosen', async () => {
+  it('2,000 questions and 240 crossed deletes can all be restored or resolved', withoutBackgroundPolling(async () => {
     const A = pc('PC A', 'adoe'), B = pc('PC B', 'sroe', -4000);
     await A.store.boot(); await A.store.dispatch(CreateDeal, { name: 'Proseware', folders: [] }); const dealId = Object.keys(A.store.get().deals)[0]; await A.store.loadDeal(dealId, { gaps: false });
     const rows = Array.from({ length: 2000 }, (_, index) =>
@@ -232,12 +234,21 @@ describe('at deal scale', () => {
     for (const id of split) { okd(await A.store.dispatch(ResolveConflict, { dealId, recordId: id, keep: v(A, id, true) })); okd(await B.store.dispatch(ResolveConflict, { dealId, recordId: id, keep: v(B, id, false) })); }
     await syncAll(A, B);
     for (const X of [A, B]) expect(Object.keys(X.store.get().conflicts).length).toBe(120);
-    const started = Date.now();
+    const sharedWork = folderWork(A.shared, B.shared);
+    const localWork = folderWork(A.local, B.local);
     // the second choice: half kept as edited on A, half kept deleted on B; the twice-deleted ones restored, half on each PC
     for (const [i, id] of split.entries()) okd(i % 2 ? await A.store.dispatch(ResolveConflict, { dealId, recordId: id, keep: v(A, id, false) }) : await B.store.dispatch(ResolveConflict, { dealId, recordId: id, keep: v(B, id, true) }));
     for (const [i, id] of twice.entries()) okd(await (i % 2 ? A : B).store.dispatch(RestoreQuestion, { dealId, questionId: id }));
     await syncAll(A, B);
-    expect(Date.now() - started).toBeLessThan(20_000);
+    // Match the stand-in folder work on main with the same records and explicit syncs.
+    sharedWork('shared', {
+      list: 244, size: 976, read: 490, append: 240, write: 0,
+      readJournalBytes: 0, writeJournalBytes: 0, syncJournalFile: 0,
+    });
+    localWork('local', {
+      list: 244, size: 0, read: 4_105, append: 964, write: 481,
+      readJournalBytes: 3_377, writeJournalBytes: 1, syncJournalFile: 0,
+    });
     for (const X of [A, B]) {
       const s = X.store.get();
       expect(Object.keys(s.conflicts)).toEqual([]); expect(((await X.repo.sync()) as any).value.clashes).toEqual([]);
@@ -258,5 +269,5 @@ describe('at deal scale', () => {
     // the 60 kept deleted restore with the other PC's answer, from its entry
     for (const [i, id] of split.entries()) if (!(i % 2)) { const e = Object.values(C.store.get().tombstones).find((t: any) => t.of === id)!; okd(await C.store.dispatch(RestoreVersion, { dealId, entryId: e.id })); expect(C.store.get().questions[id].response).toBe(`Answered ${id}`); }
     expect(dealQuestions(C.store.get(), dealId).length).toBe(2000);
-  }, 120_000);
+  }), waitedTestTimeout);
 });

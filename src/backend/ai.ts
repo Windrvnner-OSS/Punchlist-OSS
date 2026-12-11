@@ -55,6 +55,9 @@ import { draftOverTarget } from './draftReply';
 import { MODEL_TEXT_MAX, overTarget } from '../domain/importExport';
 import { overlongText } from './overlongText';
 import { reasonedTries, unusableSaid } from './retryReason';
+import {
+  affectedBeforeCut, combinedAffectsLists, cutRowsRefused, samePairsBeforeCut, usableJson,
+} from './aiReplyValidation';
 import { fencedCommand, fenceCodeReason, withFenceCodes } from './fenceCodes';
 import { rewordPrompt } from './rewordPrompt';
 import { verifyFindingPrompt } from './verifyFindingPrompt';
@@ -137,7 +140,7 @@ import {
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { ulid } from 'ulid';
 import {
-  json, readJson, unfinished, list as listOf, strings, prose, PARAGRAPH_SEAM, int, word, isObject,
+  json, readJson, unfinished, list as listOf, modelStrings, modelProse, PARAGRAPH_SEAM, int, word, isObject,
 } from './lenient';
 import { listReadPrompt, listReply, readListInParts } from './listReadAi';
 import { matchItems } from './workstreamMatchAi';
@@ -228,7 +231,7 @@ import {
   withChecklistCompanions,
   foldChecklistReplies,
   type CandidateCompanions, checklistReplySettler, mergeChecklist,
-  cutRowsRefused, guardChecklistAsk, makeIsolateAwayItems,
+  guardChecklistAsk, makeIsolateAwayItems,
 } from './checklistEvidence';
 import {
   makeSettleReply, makePlaceChecklistBatch, makeChecklistKeep, holdChecklistReplacement,
@@ -277,6 +280,7 @@ export interface Checklist { broad: ChecklistItem[]; product: ChecklistItem[]; s
 
 /** what the runners need of the document service */
 export interface AiDocs extends EvidenceDocuments {
+  rejectedJournalLines?(dealId: string): number;
   confirmPresent?: ConfirmPresent;
   /** the name the deal's attached folder is shown by, as the listing gives it (one source for list and chat) */
   attachedRoom(dealId: string): string;
@@ -532,7 +536,7 @@ const PRIOR_RULES = 'Answer only from the earlier responses you are given: choos
 const idsOfPage = (page: DealDoc[] | undefined, ask: string): string[] | undefined =>
   (page ? promptIdsIn(ask) : undefined);
 /** the ids a brief's links name: {a few words|its id} */
-const linkedIds = (text: string) => strings(json(text, 'paragraphs')?.paragraphs)
+const linkedIds = (text: string) => modelStrings(json(text, 'paragraphs'), 'paragraphs')
   .flatMap(findingLinkIds);
 
 /** A Check verdict, or null when the reply gives none of the three. */
@@ -800,10 +804,15 @@ export function nodeAi(o: AiOptions) {
     return partial;
   }
 
+  function replyVerdict(fence: string | false, other: string | boolean): string | boolean {
+    if (!fence) return other;
+    return fence + (typeof other === 'string' ? other : '');
+  }
   /** a reply that failed, nothing in it or what its caller cannot use (#1105), is asked again (retry.ts) */
-  const complete = async ({
-    kind, split: _split, unusable, first, why, captureChecklistDispatch, ...input
-  }: Ask): Promise<string> => {
+  const complete = async (
+    { kind, split: _split, unusable, first, why, captureChecklistDispatch, ...input }: Ask,
+    keys: string[] = [], replyKind = kind,
+  ): Promise<string> => {
     const b = kind === 'describe' ? undefined : budget.getStore();
     // each try is counted in the usage log and against a search's calls, since each is paid for; a search out of calls is not asked again
     // a call whose last reply failed says why when it asks again: ids it was not given, or text over the target (#1665)
@@ -834,8 +843,9 @@ export function nodeAi(o: AiOptions) {
       const text = String(r ?? '');
       // one that stops before its end is left to the cut-off handling (`whole`): its last citation may be cut (#1162)
       fence = fenceCodeReason(text);
-      const other = !text.trim() || (!unfinished(text) && await unusableSaid(unusable, text));
-      const said = fence ? fence + (typeof other === 'string' ? other : '') : other;
+      const other = !text.trim()
+        || (!unfinished(text) && await unusableSaid(unusable, text, keys, { kind: replyKind }));
+      const said = replyVerdict(fence, other);
       const refused = tries.failed(said, unusable && !fence ? text : undefined);
       // the reason `tries` worked out (such as a length said in numbers) is kept, not only the verdict's yes
       if (refused) keptRejection('rejected reply', kind, input.model, text, tries.reason || said);
@@ -1087,14 +1097,9 @@ export function nodeAi(o: AiOptions) {
       return failure(e, 'The file could not be read');
     }
   }
-  /** a reply read as JSON, or none (`unusable`) when its caller cannot use it once its tries ran out (#1105) */
-  async function usableJson<T>(text: string, keys: string[], unusable?: Unusable) {
-    const said = unusable ? await unusable(text) : false;
-    if (said) return { got: null, unusable: said };
-    return { got: json<T>(text, ...keys), unusable: false as const };
-  }
-  const repairJson = ({ model, preparation }: Ask, raw: string, keys: string[], shape?: string) =>
-    complete({ kind: 'fix', model, preparation, system: JSON_ONLY, prompt: jsonRepairPrompt(raw, keys, shape) });
+  const repairJson = ({ kind, model, preparation }: Ask, raw: string, keys: string[], shape?: string) =>
+    complete({ kind: 'fix', model, preparation, system: JSON_ONLY, prompt: jsonRepairPrompt(raw, keys, shape) },
+      keys, kind);
 
   /** Memo post-fit checks can refuse a parsed reply; keep its original text and the model that actually wrote it. */
   const memoOriginal = Symbol('memo reply as received');
@@ -1135,7 +1140,7 @@ export function nodeAi(o: AiOptions) {
       return '';
     });
     if (why.error) return null;
-    const read = await usableJson<T>(raw, keys, input.unusable);
+    const read = await usableJson<T>(raw, keys, input);
     // an unusable reply was kept by `complete`, try by try; one that is not JSON is kept here, with what repair gave
     if (read.got) return trackMemoReply(input, read.got, raw);
     if (read.unusable) return unread(why, rejectedReply(input.model, undefined, read.unusable));
@@ -1175,7 +1180,7 @@ export function nodeAi(o: AiOptions) {
   async function readRepaired<T>(
     input: Ask, keys: string[], raw: string, fixed: string, why: Why,
   ): Promise<T | null> {
-    const again = await usableJson<T>(fixed, keys, input.unusable);
+    const again = await usableJson<T>(fixed, keys, input);
     if (again.got) {
       keptUnread(input, raw, undefined, 'unreadable reply (repaired)');   // the first reply, though the repair worked
       return trackMemoReply(input, again.got, fixed);
@@ -1206,7 +1211,7 @@ export function nodeAi(o: AiOptions) {
   async function whole(input: Ask, keys: string[]): Promise<string> {
     for (let shorter = false; ; shorter = true) {
       let raw: string;
-      try { raw = await complete(shorter ? { ...input, prompt: `${input.prompt}\n\n${SHORTER}` } : input); }
+      try { raw = await complete(shorter ? { ...input, prompt: `${input.prompt}\n\n${SHORTER}` } : input, keys); }
       catch (e) { if (!isCutOff(e)) throw e; if (input.split || shorter) throw cutReply(e, keys); continue; }
       if (!unfinished(raw)) return raw;
       if (input.split || shorter) throw cutReply(cutOff('The reply stopped before its end', raw), keys);
@@ -1236,8 +1241,10 @@ export function nodeAi(o: AiOptions) {
   const conversationFenceReason = (reply: Conversed) => fenceCodeReason(conversationReply(reply));
 
   /** a turn its caller still cannot use fails as an empty one in a conversation does, to be asked again (#1105) */
-  async function refuseUnusable(r: Conversed, input: Pick<Talk, 'unusable' | 'model' | 'kind' | 'conversation'>) {
-    const said = input.unusable ? await input.unusable(checkedText(r)) : false;
+  async function refuseUnusable(
+    r: Conversed, input: Pick<Talk, 'unusable' | 'model' | 'kind' | 'conversation'>, keys: string[],
+  ) {
+    const said = await unusableSaid(input.unusable, checkedText(r), keys, { reply: replyOf(r, keys) });
     if (!said) return;
     // a turn inside a kept conversation is not asked again here, so its refusal is kept now; any other was kept
     // try by try in `converse`
@@ -1252,7 +1259,7 @@ export function nodeAi(o: AiOptions) {
   const refusalKept = new WeakSet<Conversed>();
   // Ordinary kept-turn failures are not retried here: the service may already hold the turn and its files.
   // A whole fence echo is different: a correction can continue from that reply without resending the turn.
-  const converse = async ({ kind, tried, unusable, reason, alreadyMissing, ...input }: Talk) => {
+  const converse = async ({ kind, tried, unusable, reason, alreadyMissing, ...input }: Talk, keys: string[]) => {
     const b = budget.getStore();
     const tries = reasonedTries(reason);
     const once = async (
@@ -1284,7 +1291,7 @@ export function nodeAi(o: AiOptions) {
     const result = await retried(() => once(tries.prompted(input)), async (r) => {
       const empty = !String(r.text ?? '').trim() && !r.calls?.length;
       const fence = conversationFenceReason(r);
-      const said = fence || empty || await unusableSaid(unusable, checkedText(r));
+      const said = fence || empty || await unusableSaid(unusable, checkedText(r), keys, { reply: replyOf(r, keys) });
       const refused = tries.failed(said);
       if (refused) {
         const raw = fence ? conversationReply(r) : checkedText(r);
@@ -1358,9 +1365,9 @@ export function nodeAi(o: AiOptions) {
     input.tools && refusesToolMode(e, !!input.results?.length) ? Object.assign(e as Error, { code: 'tools' }) : e;
   /** one turn's reply, or the cut-off error that came instead */
   type Turned = { r: Conversed } | { cut: unknown };
-  async function turned(asked: Talk, input: Talk): Promise<Turned> {
+  async function turned(asked: Talk, input: Talk, keys: string[]): Promise<Turned> {
     try {
-      return { r: await converse(asked) };
+      return { r: await converse(asked, keys) };
     } catch (e) {
       if (!isCutOff(e)) throw isChecklistRefusal(e) ? e : turnFailure(e, input);
       return { cut: e };
@@ -1368,9 +1375,9 @@ export function nodeAi(o: AiOptions) {
   }
   /** a turn cut off at the output limit, said so or stopping partway, is asked once more for a shorter reply */
   async function converseWhole(input: Talk, keys: string[]): Promise<Conversed> {
-    const first = await turned(input, input);
+    const first = await turned(input, input, keys);
     if ('r' in first && !unfinished(first.r.text ?? '')) return first.r;
-    const second = await turned({ ...input, prompt: `${input.prompt}\n\n${SHORTER}` }, input);
+    const second = await turned({ ...input, prompt: `${input.prompt}\n\n${SHORTER}` }, input, keys);
     if ('cut' in second) throw cutReply(second.cut, keys);
     if (unfinished(second.r.text ?? '')) {
       throw cutReply(cutOff('The reply stopped before its end', second.r.text), keys);
@@ -1381,7 +1388,7 @@ export function nodeAi(o: AiOptions) {
     const r = await converseWhole(input, keys);
     // the model took tool results: an earlier passing 500 is forgotten
     if (input.results?.length) doubted.delete(`${input.model}\nhybrid`);
-    await refuseUnusable(r, input);
+    await refuseUnusable(r, input, keys);
     const got = replyOf(r, keys);
     const empty = !String(r.text ?? '').trim();
     // an empty turn inside a conversation: failed, not answered. The chat asks it again as a new conversation (agent.ts;
@@ -1413,10 +1420,10 @@ export function nodeAi(o: AiOptions) {
       prompt: `Your reply cannot be read as one JSON object in this shape: ${shape}. `
         + 'Send it again as valid JSON, changing nothing else.',
       ...(input.tools ? { tools: input.tools } : {}),
-    });
+    }, keys);
     // a cut repair is never shown either
     if (unfinished(f.text ?? '')) throw cutReply(cutOff('The repaired reply stopped before its end', f.text), keys);
-    await refuseUnusable(f, { ...input, kind: 'fix', conversation: r.conversation });
+    await refuseUnusable(f, { ...input, kind: 'fix', conversation: r.conversation }, keys);
     const fixed = replyOf(f, keys);
     const first = String(r.text ?? '');
     // the first reply is kept too, though the repair worked
@@ -1457,7 +1464,7 @@ export function nodeAi(o: AiOptions) {
     if (!reply || typeof reply.summary !== 'string' || !reply.summary.trim()) return null;
     const keywords = typeof reply.keywords === 'string' ? reply.keywords.split(/[,;\n]/) : reply.keywords;
     const stated = statedOf(reply);
-    return { summary: reply.summary, keywords: strings(keywords), ...(stated ? { stated } : {}) };
+    return { summary: reply.summary, keywords: modelStrings({ keywords }, 'keywords'), ...(stated ? { stated } : {}) };
   }
   /**
    * What a document is, said by the fast model from the document itself. Null when its reply cannot be used. Throws
@@ -1967,6 +1974,7 @@ export function nodeAi(o: AiOptions) {
       return { model: standard, limit: inLimit(standard) };
     },
     records: (d) => o.docs.records(d),
+    rejectedJournalLines: o.docs.rejectedJournalLines,
     send,
     fit: fitConfirmed, where,
     words: (text, dealId) => {
@@ -2244,7 +2252,7 @@ export function nodeAi(o: AiOptions) {
     const hasDocument = (r: Record<string, unknown>) =>
       fit('', r.sources as Cited[], sent).sources.some((source) => mainIn(sent, source));
     if (kind === 'draft') {
-      if (word(reply.status) !== 'found' || !prose(reply.text).length) return false;
+      if (word(reply.status) !== 'found' || !modelProse(reply, 'text').length) return false;
       if (listOf(reply.reused).length && !(original && hasDocument(original))) return true;
     }
     return hasDocument(reply);
@@ -2636,8 +2644,7 @@ export function nodeAi(o: AiOptions) {
     if (cut && !reply) return finishChecklistRows(out, items, true);
     const rows = checklistReplyRows(reply, cut);
     if (!rows) return checklistRejections(out, items, unusable.rejectedItems(error));
-    if (cut && cutRowsRefused(unusable, rows, cutText, (text, said) =>
-      keptRejection('rejected reply (cut off)', checklistLook(quick), model, text, said))) return out;
+    if (cut && cutRowsRefused(unusable, rows, cutText, checklistLook(quick), model, keptRejection)) return out;
     for (const row of rows) {
       const item = items.find(({ id }) => id === row?.id);
       if (!item || out.has(item.id)) continue;
@@ -2653,7 +2660,7 @@ export function nodeAi(o: AiOptions) {
     const result = word(row.result);
     if (result === 'ok') return acceptedChecklistPass(it, row, sent, how);
     if (result === 'finding') return acceptedChecklistFinding(it, row, sent, how);
-    if (result === 'more') return { kind: 'none', need: prose(row.need).join('; ') || it.text };
+    if (result === 'more') return { kind: 'none', need: modelProse(row, 'need').join('; ') || it.text };
     return { kind: 'weak', why: 'Its "result" has to be "ok", "finding" or "more".', said: row };
   }
 
@@ -2662,7 +2669,7 @@ export function nodeAi(o: AiOptions) {
     { quick, scope, fix }: Pick<CheckHow, 'quick' | 'scope' | 'fix'>,
   ): Promise<Seen> {
     const title = typeof r.title === 'string' ? r.title : '';
-    const paras = prose(r.body);
+    const paras = modelProse(r, 'body');
     const fitted = await fitConfirmed(paras.join(PARAGRAPH_SEAM), r.sources as Cited[], sent, { once: true });
     const scoped = !quick && scope
       && scopeVerdict(itemWords(it), labelsFor(r.sources, sent, fitted.unplaced), scope.parties);
@@ -2864,7 +2871,7 @@ export function nodeAi(o: AiOptions) {
       if (!r.ok) return r;
       // sent back once and then to the thorough model; a response still over the target is never kept, cut or whole
       const reply = r.value.reply;
-      if (draftOverTarget(prose(reply.text), listOf(reply.sources).length)) {
+      if (draftOverTarget(modelProse(reply, 'text'), listOf(reply.sources).length)) {
         return notRead('The drafted response was over its length target, even after being asked again.');
       }
       return ok(await draftedResponse(fitConfirmed, mainIn, r.value, earlier));
@@ -2999,7 +3006,7 @@ export function nodeAi(o: AiOptions) {
         return unusableFailure(refusal.error ?? unusedReply('addresses', model, reply, notAVerdict));
       }
       // the card shows the line as the model wrote it
-      return ok({ verdict, why: prose(reply!.why)[0] ?? '' });
+      return ok({ verdict, why: modelProse(reply, 'why')[0] ?? '' });
     },
     async askedAlready({ dealId, point, questions }) {
       if (!questions.length) return ok(null);
@@ -3178,9 +3185,10 @@ export function nodeAi(o: AiOptions) {
         let reply: { pairs?: unknown } | null = null; let cut = false;
         // the items come as texts with no record ids, so they are numbered per prompt (#1162)
         const prompt = samePrompt(mine.length, shown.map(text), !!part.cross);
+        let model: string | undefined;
         try {
-          const input = { kind: 'sameMeaning', split: true, model: (await models()).fast, system: JSON_ONLY, prompt };
-          reply = await askJson(input, ['pairs']);
+          model = (await models()).fast;
+          reply = await askJson({ kind: 'sameMeaning', split: true, model, system: JSON_ONLY, prompt }, ['pairs']);
         }
         // An error from the service would most likely come again, and a service that does not answer may take the
         // connector's whole wait each time: no more parts are begun, and those not begun are counted as missed with it
@@ -3198,7 +3206,11 @@ export function nodeAi(o: AiOptions) {
             lost.lose(mine, why, causeOf(e), quotaFailure(e));
             return;
           }
-          cut = true; const partial = listOf((e as { partial?: { pairs?: unknown } | null }).partial?.pairs).slice(0, -1); if (partial.length) answered = true; take(partial);
+          if (!model) throw e;
+          cut = true;
+          const partial = samePairsBeforeCut(e, model, keptRejection);
+          if (partial.length) answered = true;
+          take(partial);
         }
         if (cut || !reply || !Array.isArray(reply.pairs)) {
           // a reply too long to arrive whole is the likeliest cause, and half as many items give a shorter one; the first
@@ -3216,7 +3228,7 @@ export function nodeAi(o: AiOptions) {
             const x = shown[a - 1], y = shown[b - 1]; const pair = { a: x, b: y < n ? y : y - n, inAgainst: y >= n };
             if (!pair.inAgainst && pair.b < pair.a) [pair.a, pair.b] = [pair.b, pair.a];
             const k = `${pair.a}:${pair.b}:${pair.inAgainst}`; if (seen.has(k)) continue; seen.add(k);
-            out.push({ ...pair, why: prose(p.why)[0] ?? '' });
+            out.push({ ...pair, why: modelProse(p, 'why')[0] ?? '' });
           }
         }
       };
@@ -4344,16 +4356,13 @@ export function nodeAi(o: AiOptions) {
     if (!reply || !('affected' in reply)) {
       throw unreadBecause(why.error ? causeOf(why.error) : 'The reply had no "affected" list.');
     }
-    const pairs = strings(reply.affected);
-    const whole = cut ? pairs.slice(0, -1) : pairs;
-    const prefix = JSON.stringify({ affected: whole });
-    const said = cut && await unusable(prefix);
+    const { whole, prefix, said } = await affectedBeforeCut(reply, cut, unusable);
     if (said) {
       keptRejection('rejected reply (cut off)', 'affects', model, cutText ?? prefix, said);
       throw unreadBecause('The part of the reply that came back before it was cut off could not be used.');
     }
     const present = part.filter(({ docId }) => preparedPresent(input.preparation, dealId, docId));
-    return affectedPart(present, these, whole, cut);
+    return affectedPart(present, these, modelStrings(whole, 'affected'), cut);
   }
   /** the affects call for some arrivals and targets: a reply naming what was not shown is refused; `first` is why */
   function affectsAsk(
@@ -4506,13 +4515,12 @@ export function nodeAi(o: AiOptions) {
     const { reply, cut } = asked;
     // a reply cut off is kept as it was cut, not as the reader rebuilt it
     const arrived = asked.text ?? lastReply;
-    const described = listOf(reply.descriptions);
-    await saveDescriptions(attached, text.preparation, cut ? described.slice(0, -1) : described);
+    const lists = combinedAffectsLists(reply, cut, model, arrived, keptRejection);
+    if (!lists) return undefined;
+    const { descriptions, affected, impactCut } = lists;
+    await saveDescriptions(attached, text.preparation, descriptions);
     if (!('affected' in reply)) return undefined;
-    // the impact came whole when the cut fell in the descriptions after it
-    const impactCut = cut && !('descriptions' in reply);
-    const pairs = strings(reply.affected);
-    const whole = impactCut ? pairs.slice(0, -1) : pairs;
+    const whole = modelStrings({ affected }, 'affected');
     if (shownOnly(whole, these, part)) return affectedPart(present, these, whole, impactCut);
     // the impact named what was not shown: kept with the reply and why, before it is asked again without the files
     const named = idsNotGiven(unknownInPairs(whole, these.map((t) => t.id), part.map((r) => r.docId)));

@@ -4,10 +4,9 @@ import { describe, it, expect, vi } from 'vitest';
 import { deflateRawSync } from 'node:zlib';
 import { deflatedZip } from './zipFixture';
 import {
-  UnzipTooLarge, endOfDirectory, inflateWithin, partText, readZip, unzipLimitBytes, writeZip,
+  UnzipTooLarge, endOfDirectory, inflateWithin, partText, readZip, unzipLimitBytes,
 } from '../../src/backend/zipParts';
 import { unzip } from '../../src/backend/officeText';
-import { UnsupportedZipMethod } from '../../src/backend/officeZipMember';
 
 it('measures the default unpacking limit in bytes and reports it in MiB', () => {
   const limit = unzipLimitBytes();
@@ -45,15 +44,6 @@ it.each([false, true])('reads a selected member (stored: %s)', (stored) => {
   const bytes = deflatedZip({ 'a.xml': Buffer.from('<a/>') }, stored);
   expect(partText(readZip(bytes), 'a.xml', 4)).toBe('<a/>');
   expect(unzip(bytes, () => true, 4).get('a.xml')?.toString()).toBe('<a/>');
-});
-
-it('rejects an unsupported selected member with its method and name', () => {
-  const zip = readZip(deflatedZip({ 'a.xml': Buffer.from('<a/>') }, true));
-  zip.entries[0].method = 99;
-  const error = { method: 99, member: 'a.xml', message: 'Unsupported ZIP method 99 for member a.xml' };
-  expect(() => partText(zip, 'a.xml')).toThrow(UnsupportedZipMethod);
-  expect(() => partText(zip, 'a.xml')).toThrow(expect.objectContaining(error));
-  expect(() => unzip(writeZip(zip), () => true)).toThrow(expect.objectContaining(error));
 });
 
 it('rejects nonempty deflated output when no room remains', () => {

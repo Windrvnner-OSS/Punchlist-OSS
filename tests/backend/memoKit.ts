@@ -8,6 +8,7 @@ import { StandInService } from '../../src/backend/service';
 import { StoreKeeper } from '../../src/backend/storeKeeper';
 import type { Folder } from '../../src/backend/logRepository';
 import { memRepo, type MemRepo } from '../adapters/memRepo';
+import { MemoryFailures } from '../adapters/failures';
 import { recordMatches } from './reviewKit';
 
 export class Mem extends MemoryJournal implements Folder {
@@ -65,8 +66,9 @@ export function setup(
   });
   const keeper = new StoreKeeper(svc, new Mem(), { recheckMs: 0, clock });
   const retry = { sleep: async () => {} };
-  const ai = nodeAi({ service: svc, docs, keeper, repo, shared, installId: pc, clock, retry });
-  return { ai, rates, sums, groups, repo, shared, svc };
+  const failures = new MemoryFailures();
+  const ai = nodeAi({ service: svc, docs, keeper, repo, shared, installId: pc, clock, retry, failures });
+  return { ai, rates, sums, groups, repo, shared, svc, failures };
 }
 
 export function val<Value>(result: Result<Value>): Value {

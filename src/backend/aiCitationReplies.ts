@@ -5,7 +5,7 @@ import type { Cited, FitAnswer, FitOptions, FittedAnswer, Sent } from './agentKi
 import type { Alike } from './aiRecordProjections';
 import { draftOverTarget, withoutDraftCredits } from './draftReply';
 import { replaceFindingLinks } from './findingLinks';
-import { list as listOf, PARAGRAPH_SEAM, prose, word } from './lenient';
+import { list as listOf, PARAGRAPH_SEAM, modelProse, prose, word } from './lenient';
 import type { presentCitations } from './presentCitations';
 import { answerProblem, checkPassageCitations, completePassages, type CitationCheck } from './quoteCheck';
 import { notGivenNote, unshownIdsReason } from './recordIds';
@@ -22,7 +22,7 @@ export const withoutMemoMarks = (text: string) =>
 export function briefProse(
   reply: { paragraphs?: unknown } | null, ids: Set<string>, unid: (text: string, ids: Set<string>) => string,
 ) {
-  return prose(reply?.paragraphs)
+  return modelProse(reply, 'paragraphs')
     .flatMap((p) => p.split(/\n\s*\n/)).filter((p) => p.trim())
     // a link to a finding that is not there becomes plain words
     .map((p) =>
@@ -58,7 +58,7 @@ export function completeDraft(
 ): NonNullable<ReadAgain['complete']> {
   const ids = earlier.map((response) => response.id);
   const fitted = (reply: Record<string, unknown>, sent: Sent[]) => {
-    const out = fit(prose(reply.text).join('\n\n'), reply.sources as Cited[], sent, { keepInvalid: true });
+    const out = fit(modelProse(reply, 'text').join('\n\n'), reply.sources as Cited[], sent, { keepInvalid: true });
     const { text, sources } = draftOwnReply(out, sent, ids, mainIn);
     return { paragraphs: prose(text.split(/\n\s*\n/)), sources };
   };
@@ -84,7 +84,7 @@ export async function draftedResponse(
   const { reply, sent } = read;
   const none = { status: 'none' as const, text: '', sources: [] };
   const out = await fitConfirmed(
-    prose(reply.text).join('\n\n'), reply.sources as Cited[], sent, { keepInvalid: true },
+    modelProse(reply, 'text').join('\n\n'), reply.sources as Cited[], sent, { keepInvalid: true },
   );
   // in the order the model named them; a reply escalated past its retry may still name one never shown: not reused
   const reused = reusedResponses(reply, earlier);
@@ -127,21 +127,21 @@ export function draftCheck(
     listOf(reply.reused).filter((x) => !ids.includes(String(x).trim()));
   const reusedShown = (reply: Record<string, unknown>) => unshownReused(reply).length === 0;
   const usable = (reply: Record<string, unknown>) =>
-    !draftOverTarget(prose(reply.text), listOf(reply.sources).length) && reusedShown(reply);
+    !draftOverTarget(modelProse(reply, 'text'), listOf(reply.sources).length) && reusedShown(reply);
   const wrong = (reply: Record<string, unknown>) => `"text" must be under ${cells} characters, `
     + 'and "reused" may name only the earlier responses above, by the ids on the lines that open and close each'
     + `${notGivenNote(unshownReused(reply))}: put it right`;
   const unusable = (text: string) => unshownIdsReason(text, ids);
   return {
     escalate, usable, wrong, shown: ids, unusable, complete,
-    cited: (reply: Record<string, unknown>) => word(reply.status) === 'found' ? prose(reply.text) : [],
+    cited: (reply: Record<string, unknown>) => word(reply.status) === 'found' ? modelProse(reply, 'text') : [],
   };
 }
 
 /** Check search citations and require any correction to keep the passages' placed sources. */
 export function searchCitationChecks(fitConfirmed: ConfirmedFit, sent: Sent[], withDeal: boolean) {
   const fitted = (reply: Record<string, unknown>) =>
-    fitConfirmed(prose(reply.text).join(PARAGRAPH_SEAM), reply.sources as Cited[], sent, { withDeal });
+    fitConfirmed(modelProse(reply, 'text').join(PARAGRAPH_SEAM), reply.sources as Cited[], sent, { withDeal });
   const citations: CitationCheck = async (reply) => checkPassageCitations(reply, await fitted(reply));
   return { citations, complete: completePassages(fitted) };
 }

@@ -229,3 +229,21 @@ describe('the account sign-in under pressure', () => {
     expect(accountSignInOn({ ...on, models: { service: 'claude' } } as never)).toBe(false);
   });
 });
+
+it('An unreadable saved credential does not prevent host startup', async () => {
+  const { store } = memoryStore();
+  const notes: string[] = [];
+  installErrorNotes(({ text }) => notes.push(text));
+  try {
+    const host = chatgptHost({
+      holder: tokenHolder({ waitMs: 0 }), issuer: ISSUER,
+      store: { ...store, read: () => { throw new Error('Saved credential read refused'); } },
+    });
+    open.push(host);
+    await host.renew();
+    expect(host.problem()).toBe('Saved credential read refused');
+    expect(notes).toEqual(['Saved credential read refused']);
+  } finally {
+    installErrorNotes(undefined);
+  }
+});

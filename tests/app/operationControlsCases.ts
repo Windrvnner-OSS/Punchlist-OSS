@@ -284,6 +284,8 @@ test.each(['next write', 'restart'] as const)('hosted Undo recovers both receipt
       const input = { dealId, questionId, field: 'text', value: 'An unrelated edit after Undo' };
       resultValue(await peer.dispatch({ name: 'EditQuestionField', input }));
       expect(diskOperation(file, originalId).undoneBy).toBe(inverseId);
+    } else {
+      expect(diskOperation(file, originalId).undoneBy).toBeUndefined();
     }
   } finally {
     try {

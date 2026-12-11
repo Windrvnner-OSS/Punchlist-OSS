@@ -4,7 +4,7 @@ import { type Batch, pairedBatchesOf, sameDoc, splitBatch } from './agentBatches
 import { failure } from './aiFailure';
 import type { Sent } from './agentKit';
 import type { DocRecord } from './documents';
-import { prose } from './lenient';
+import { modelProse } from './lenient';
 import { isTooLong } from './limits';
 import { isStopCut } from './stopped';
 
@@ -166,7 +166,7 @@ export async function readDocumentRounds<T extends EarlierRead>(input: ReadRound
     if (!asked.ok) return asked;
     if (!asked.value) continue;
     previous = asked.value;
-    if (round === 1 && !input.page) need = prose(previous.need);
+    if (round === 1 && !input.page) need = modelProse(previous, 'need');
     round++;
     const more = await extendReading(state, input, need);
     if (!more.ok) return more;

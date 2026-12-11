@@ -72,6 +72,7 @@ describe('a file attached in the app, in a folder read (#1678)', () => {
         expect.stringMatching(namedUngiven(wrong)),
       );
     }
+    if (!home) expect(s.turns[1]?.prompt).toContain('1 more reason not shown.');
     expect(s.turns[1]?.prompt).toContain(mention);
     expect(s.turns[1]?.prompt).not.toContain(`(id: ${handle})`);
     expect(answer).toMatchObject({
