@@ -1,6 +1,6 @@
 import { dealIdOf, scopeOfKey } from '../app/conversationScope';
 import { isQuestionNumber } from '../app/actions/readQuestions';
-import { fail, invalid, notFound, ok, rejected, type Result } from '../domain/result';
+import { fail, invalid, notFound, ok, rejected, type Failure, type Result } from '../domain/result';
 import type { Page } from '../domain/page';
 import type { CatalogClient } from './main';
 
@@ -11,30 +11,48 @@ async function readId(dispatch: Dispatch, deal: string, question: string): Promi
   const result = await dispatch({ name: 'GetQuestion', input: { deal, question } });
   if (!result.ok) return result;
   const row = result.value.kind === 'action' ? result.value.data as { id?: string } | null : null;
-  return row?.id ? ok(row.id) : fail(invalid('The question read did not return an ID'));
+  const id = row?.id;
+  return typeof id === 'string' && id !== '' ? ok(id) : fail(invalid('The question read did not return an ID'));
 }
 
+interface QuestionMatch { id: string; copy?: string }
+type DeletedRow = QuestionMatch & { kind: string; number?: string };
+
+function isDeletedRow(row: DeletedRow | null): row is DeletedRow {
+  return typeof row?.kind === 'string' && typeof row.id === 'string' && row.id !== ''
+    && (row.number === undefined || typeof row.number === 'string')
+    && (row.copy === undefined || typeof row.copy === 'string');
+}
+
+/** Keep every matching row's identity separately from the IDs eligible for the requested restore (#2039). */
 async function deletedId(dispatch: Dispatch, deal: string, number: string, copy: unknown): Promise<Result<string>> {
+  const questionMatches: QuestionMatch[] = [];
+  const detail = { copy, questionMatches };
+  const refuse = (error: Failure) => fail({ ...error, ...detail });
   const ids = new Set<string>();
-  let hasKeptCopy = false;
+  const unreadable = invalid('The deleted question list was not returned');
   for (let page = 1, pages = 1; page <= pages; page += 1) {
     const result = await dispatch({ name: 'Deleted', input: { deal, page } });
-    if (!result.ok) return result;
-    if (result.value.kind !== 'action') return fail(invalid('The deleted question list was not returned'));
-    const data = result.value.data as Page<{ kind: string; number?: string; id: string; copy?: string }>;
-    pages = data.pages;
+    if (!result.ok) return refuse(result.error);
+    const data = result.value.kind === 'action' ? result.value.data as Page<DeletedRow> | undefined : undefined;
+    if (!Array.isArray(data?.items)) return refuse(unreadable);
     for (const row of data.items) {
+      if (!isDeletedRow(row)) return refuse(unreadable);
       if (row.kind !== 'question' || row.number !== number) continue;
+      questionMatches.push({ id: row.id, copy: row.copy });
       if (row.copy === copy) ids.add(row.id);
-      if (row.copy !== undefined) hasKeptCopy = true;
     }
+    const lastPage = data.pages;
+    const hasRowsPastEnd = data.items.length > 0 && lastPage < page;
+    if (!Number.isSafeInteger(lastPage) || lastPage < 0 || hasRowsPastEnd) return refuse(unreadable);
+    pages = lastPage;
   }
-  if (ids.size === 0 && copy === undefined && hasKeptCopy) {
-    return fail(rejected(`Deleted question ${number} matches only kept copies. Specify --copy to restore one.`));
+  if (ids.size === 0 && copy === undefined && questionMatches.some((match) => match.copy !== undefined)) {
+    return refuse(rejected(`Deleted question ${number} matches only kept copies. Specify --copy to restore one.`));
   }
-  if (ids.size === 0) return fail(notFound('Deleted question not found', number));
+  if (ids.size === 0) return refuse(notFound('Deleted question not found'));
   if (ids.size > 1) {
-    return fail(rejected(`More than one deleted question is numbered ${number}: ${[...ids].join(', ')}`));
+    return refuse(rejected(`More than one deleted question is numbered ${number}: ${[...ids].join(', ')}`));
   }
   return ok([...ids][0]);
 }
@@ -69,7 +87,8 @@ export async function resolveQuestionInput(
       ? deletedId(dispatch, deal, value, input.copy)
       : readId(dispatch, deal, value));
     cache.set(value, found);
-    return found;
+    const reference = { deal, questionNumber: Number(value) };
+    return found.ok ? found : fail({ ...found.error, ...reference });
   };
   if ('questionId' in input) {
     const result = await lookup(input.questionId);
