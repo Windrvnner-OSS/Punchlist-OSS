@@ -19,10 +19,15 @@ const describing = vi.hoisted(() => ({
   riskWords: 200, summaryWords: 170, riskTitleWords: 12, whyWords: 20, historyTurns: 6,
 }));
 export { describing };
+const sizing = vi.hoisted(() => ({ workstreamReplyTokens: 16, briefCacheMax: 100, briefCacheKept: 50 }));
+export { sizing };
 vi.mock('../../src/control', async (original) => {
   const actual = await original<typeof import('../../src/control')>();
   const limits = {
     ...actual.control.limits,
+    get workstreamReplyTokens() { return sizing.workstreamReplyTokens; },
+    get briefCacheMax() { return sizing.briefCacheMax; },
+    get briefCacheKept() { return sizing.briefCacheKept; },
     get describeTries() { return describing.tries; },
     get describeAtOnce() { return describing.atOnce; },
     get modelAtOnce() { return describing.modelAtOnce; },

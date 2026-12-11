@@ -26,6 +26,7 @@ import { wholeLines } from './ownFile';
 import { leftIn, placedOnThisMachine } from './installPlacement';
 import { LocalChanges } from './localChanges';
 import { Journal } from './operationJournal';
+import { carryJournal, rememberJournalIds, type JournalFolder } from './journalFolder';
 import { CHANGED, full, NEWER } from './repositoryFailures';
 import { loadedSingleHead, recordChangeForWrite } from './logRepositoryRecords';
 import { checkedCitationWrites } from './citationWrites';
@@ -42,8 +43,6 @@ export type { Folder } from './folder';
 /** a held change made this long ago whose base has still not come is taken as lost: the day after which a wait no
  * longer lights the avatar */
 const STUCK_AFTER = 24 * 60 * 60_000;
-/** and it must have been held in this run of the app this long, for what is still syncing to arrive */
-const SETTLE_FIRST = 15 * 60_000;
 /** why a deal cannot be deleted while changes to it are still to arrive */
 const WAITING_DELETE = 'Changes to this deal from another PC are still arriving. Delete it once they have.';
 /** why a change to a deal that has been deleted is not written: it would go with the deal, unseen */
@@ -51,7 +50,8 @@ export const DEAL_DELETED = 'This deal has been deleted. Make the change in its 
 export const DEAL_GONE = 'This deal has been deleted.';
 
 export interface LogRepositoryOptions {
-  shared: Folder; local: Folder;
+  shared: Folder;
+  local: Folder & JournalFolder;
   /** this PC's name as the others will see it beside its changes */
   label: string;
   /** the person at this PC, for changes that carry no history entry of their own */
@@ -72,7 +72,7 @@ export interface LogRepositoryOptions {
    */
   place?: string;
   /** override the local directory for the undo journal */
-  journal?: Pick<Folder, 'read' | 'write'>;
+  journal?: JournalFolder;
   /** whether this PC's files are in touch with the shared folder (OneDrive running, the folder reachable): the shell asks Windows */
   inTouch?: () => boolean | Promise<boolean>;
 }
@@ -286,8 +286,7 @@ export class LogRepository implements Repository {
     // A folder's id that never got its journal (it was taken when a copy was found, and the PC was copied again before it went
     // back there) leaves the id before it in place, whose journal still holds that folder's Undo.
     if (here && machine && machine !== here) {
-      const j = o.journal ?? o.local;
-      for (const [p, i] of Object.entries(this.ids)) if (!this.lastIds[p] || j.read(`ops-${i}.json`) != null) this.lastIds[p] = i;
+      rememberJournalIds(o.journal ?? o.local, this.ids, this.lastIds);
       id = ''; this.ids = {}; copied = true; this.lost = false;           // a new install: what it finds is the first PC's
     }
     // another shared folder: this PC's id there (a new one the first time), so what it wrote in the last folder stays out of this one
@@ -302,8 +301,7 @@ export class LogRepository implements Repository {
     // changed nothing and the next one does it again. No app on this PC is writing the last id's journal by now.
     const carry = o.place ? this.lastIds[o.place] : undefined;
     if (carry && carry !== id) {
-      const j = o.journal ?? o.local;
-      if (j.read(`ops-${id}.json`) == null) { const text = j.read(`ops-${carry}.json`); if (text != null) j.write(`ops-${id}.json`, text); }
+      carryJournal(o.journal ?? o.local, carry, id);
       this.previous = carry;
       this.keepPlaceRecord(carry, true);
     }
@@ -814,7 +812,8 @@ export class LogRepository implements Repository {
     for (const k of [...this.heldSince.keys()]) if (!still.has(k)) this.heldSince.delete(k);
     // the change's age is read from the time its own PC wrote on it: a PC whose clock ran a day fast would have its changes let
     // go after the settle alone. Nothing is lost even then, since the change becomes a choice, so the plain reading is kept
-    return this.view.release((l) => this.judged(l) && now - Date.parse(l.at) >= STUCK_AFTER && now - (this.heldSince.get(key(l)) ?? now) >= SETTLE_FIRST);
+    return this.view.release((line) => this.judged(line) && now - Date.parse(line.at) >= STUCK_AFTER
+      && now - (this.heldSince.get(key(line)) ?? now) >= control.timings.heldSaveSettle);
   }
   /**
    * Whether a held line can be judged: every deal it touches has been read. A deal not read yet may hold what the line was

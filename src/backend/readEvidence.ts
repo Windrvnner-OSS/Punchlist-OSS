@@ -1,4 +1,4 @@
-import { control, SERVICE } from '../control';
+import { SERVICE } from '../control';
 import { chained, expected } from '../domain/errors';
 import { fail, ok, resultError, type Failure, type Result } from '../domain/result';
 import { splitBatch } from './agentBatches';
@@ -151,9 +151,4 @@ export async function followUpEvidence({ deals, width, sent, must, extra }: Read
 
 export function memoSummaryReadFailure(error: Failure) {
   return error.kind === 'unreachable' ? failure(resultError(error), `${SERVICE} did not answer`) : fail(error);
-}
-
-export function readWidths({ width, batch }: { width?: number; batch?: number }) {
-  const limits = control.limits;
-  return { width: width ?? limits.docsPerCall, batch: Math.max(1, batch ?? limits.itemsPerCall) };
 }

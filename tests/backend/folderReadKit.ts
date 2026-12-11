@@ -1,3 +1,4 @@
+import { MemoryJournal } from '../adapters/memoryJournal';
 /** The stand-in model service and the deals the folder-read tests share. */
 import { withEvidenceDocs } from './evidenceDocsKit';
 import { nodeAi, type AiOptions } from '../../src/backend/ai';
@@ -8,7 +9,7 @@ import type { DocRecord } from '../../src/backend/documents';
 import type { Folder } from '../../src/backend/logRepository';
 import { ATTACHED, attachedRoomFor } from '../../src/backend/roomPath';
 
-export class Mem implements Folder {
+export class Mem extends MemoryJournal implements Folder {
   files = new Map<string, string>();
   list() {
     return [...this.files.keys()];

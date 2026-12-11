@@ -1,3 +1,4 @@
+import { MemoryJournal } from '../adapters/memoryJournal';
 import { withEvidenceDocs } from './evidenceDocsKit';
 import { expect } from 'vitest';
 import { nodeAi, type AiDocs } from '../../src/backend/ai';
@@ -7,7 +8,7 @@ import type { Folder } from '../../src/backend/logRepository';
 import { memRepo, type MemRepo } from '../adapters/memRepo';
 import { recordMatches } from './reviewKit';
 
-export class Mem implements Folder {
+export class Mem extends MemoryJournal implements Folder {
   files = new Map<string, string>();
 
   list() {
