@@ -34,7 +34,7 @@ const connectors = {
   claude: () => claudeService({ key: 'k', models: claudeTiers, fetch: refusing, maxRetries: 0 }),
   north: () => northService({
     address: 'https://north.example.com', token: tokenHolder({ waitMs: 0, token: 'good-token' }), models: MODELS,
-    fetch: refusing,
+    fetch: refusing, sleep: async () => {},
   }),
   openai: () => openAiService({
     base: 'https://models.example/v1', key: 'k1', models: MODELS, fetch: refusing, maxRetries: 0, retryMs: 1,

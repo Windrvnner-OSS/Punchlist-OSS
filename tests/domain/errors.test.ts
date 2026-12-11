@@ -36,9 +36,9 @@ describe('tagged result diagnostics', () => {
       .toBe(`Test service (test-model): Command failed: Drafting failed: ${providerBody}`);
   });
 
-  it('uses the first tag in a two-error cause chain without borrowing fields from the cause', () => {
+  it('keeps both tags without borrowing fields between errors', () => {
     const error = Object.assign(new Error('Drafting failed', { cause: tagged() }), { model: 'draft-model' });
-    expect(errorText(error)).toBe(`draft-model: Drafting failed: ${providerBody}`);
+    expect(errorText(error)).toBe(`draft-model: Drafting failed: Test service (test-model): ${providerBody}`);
   });
 
   it.each([

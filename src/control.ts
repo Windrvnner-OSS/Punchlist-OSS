@@ -11,41 +11,12 @@ import { expected } from './domain/errors';
 import { namesMatch } from './domain/names';
 import { errorText } from './domain/result';
 import type { MeaningModel } from './domain/meaningSearch';
+import { count, DATE_MAX, DAY, type Entry, MINUTE, retryWaits, SECOND, time, TIMER_MAX } from './controlEntries';
 
-/** One value: what it is now, a one-line note for whoever edits it, and what is wrong with a value outside its range
- * (null when fine). */
-interface Entry<T> { value: T; note: string; problem(v: T): string | null }   // a method, so any Entry<T> counts as an Entry<unknown>
+export { TIMER_MAX } from './controlEntries';
 
 // ---- the kinds of value, each with its allowed range ---------------------------------------------------------------
 
-/** a whole number from `min` up; `max` only where the thing measured has a real top (a percentage, a file name) */
-const count = (value: number, note: string, min: number, max?: number): Entry<number> => ({
-  value,
-  note,
-  problem: (v) => Number.isInteger(v) && v >= min && (max === undefined || v <= max) ? null : countProblem(min, max),
-});
-/** what is wrong with a whole number outside its range, naming the range */
-const countProblem = (min: number, max?: number) => {
-  const least = min.toLocaleString('en-US');
-  const most = max === undefined ? '' : ` to ${max.toLocaleString('en-US')}`;
-  return `must be a whole number from ${least}${most}`;
-};
-const SECOND = 1000, MINUTE = 60 * SECOND, HOUR = 60 * MINUTE, DAY = 24 * HOUR;
-/** how a span of time is said in a message: "15 minutes", "5 seconds" */
-const span = (ms: number) => ms % DAY === 0 ? `${ms / DAY} days` : ms % HOUR === 0 ? `${ms / HOUR} h` : ms % MINUTE === 0 ? `${ms / MINUTE} min` : `${ms / SECOND} s`;
-/** the longest delay a Node timer holds, in milliseconds (about 24.8 days); a longer one fires at once */
-export const TIMER_MAX = 2 ** 31 - 1;
-/** the latest date a JavaScript Date holds, as a span in milliseconds; a longer one cannot be turned into a date */
-const DATE_MAX = 8.64e15;
-/** a span of time in milliseconds, from `min` up to what a timer holds, or to `max` where no timer is involved */
-const time = (value: number, note: string, min: number, max = TIMER_MAX): Entry<number> => ({
-  value,
-  note,
-  problem: (v) => Number.isInteger(v) && v >= min && v <= max ? null : timeProblem(min, max),
-});
-/** what is wrong with a span of time outside its range, naming the range */
-const timeProblem = (min: number, max: number) =>
-  `must be a time in milliseconds from ${span(min)} to ${max.toLocaleString('en-US')} ms`;
 /** text of `min` to `max` characters, with no spaces at either end */
 const text = (value: string, note: string, min: number, max: number, also?: (v: string) => string | null): Entry<string> => ({
   value, note, problem: (v) => typeof v !== 'string' || v.length < min || v.length > max ? `must be text of ${min} to ${max} characters` : v.trim() !== v ? 'must not start or end with a space' : also?.(v) ?? null,
@@ -332,6 +303,18 @@ const SPEC = {
     ),
   },
   limits: {
+    meaningCacheBytes: count(384 * 1024 * 1024, 'Total bytes of document vectors kept warm for meaning search.', 0),
+    meaningCacheDocumentBytes: count(8 * 1024 * 1024, 'Vector bytes kept warm per document.', 0),
+    meaningIngestBatch: count(32, 'Meaning search windows sent before waiting for an acknowledgment.', 1),
+    convertedWorkbooksKept: count(2, 'Workbook conversions kept for repeat import and spreadsheet reads.', 1),
+    searchMemoMax: count(50, 'Deal search memos allowed before trimming to limits.searchMemoKept.', 1),
+    searchMemoKept: count(25, 'Deal search memos kept after trimming.', 1),
+    briefCacheMax: count(100, 'Deal briefs allowed before trimming to limits.briefCacheKept.', 1),
+    briefCacheKept: count(50, 'Deal briefs kept after trimming.', 1),
+    trackedChangesKept: count(50, 'Document change listings kept for repeat reads.', 0),
+    workstreamReplyTokens: count(16, 'Estimated reply tokens per workstream item for sizing model requests.', 1),
+    journalSlack: count(50, 'Extra journal entries allowed before pruning entries that are safe to remove.', 0),
+    folderWatchFailedPolls: count(30, 'Consecutive failed polls before the folder watcher stops following a scan.', 1),
     fingerprintBytes: count(
       100_000_000,
       'The most the file fingerprint cache holds, in bytes. Over it, the oldest fingerprints are left out and their ' +
@@ -515,6 +498,15 @@ const SPEC = {
       + 'at once while more changes keep arriving.', 1),
   },
   timings: {
+    busyFileWaits: retryWaits([25, 50, 100, 200, 300, 400], 'Successive waits before retrying a busy file.'),
+    busyFileRest: time(10 * SECOND, 'How long a still-busy file is tried only once per access.', 0, DATE_MAX),
+    heldSaveSettle: time(15 * MINUTE, 'How long an old incomplete save must be observed before release.', 0, DATE_MAX),
+    draftGiveUp: time(15 * MINUTE, 'How long this PC observes another PC’s draft before giving it up.', 1),
+    folderWatchStuck: time(10 * MINUTE, 'How long the folder watcher follows a scan without progress.', 1, DATE_MAX),
+    attachmentGrace: time(10 * MINUTE, 'How long an attachment carry can hold a send while files sync.', 0, DATE_MAX),
+    attachmentRetry: time(30 * SECOND, 'How long to wait before retrying an unresolved attachment carry.', 1),
+    bootRetry: time(10 * SECOND, 'How long to wait before an offline probe or a failed startup read retry.', 1),
+    recoveredDealRetry: time(30 * SECOND, 'How long to wait before retrying an unseen deal copy.', 1),
     hostHello: time(5 * SECOND, 'How long the local public host and its client wait to exchange hellos.', SECOND),
     hostStart: time(
       5 * MINUTE,
@@ -796,6 +788,10 @@ const ACROSS: ((c: Control) => string | null)[] = [
   // North takes the host only, like https://north.example.com
   (c) => c.models.service !== 'north' || !c.models.address || hostOnly(c.models.address) ? null
     : 'models.address must be a host name only with north, like https://north.example.com',
+  (c) => c.limits.searchMemoKept <= c.limits.searchMemoMax ? null
+    : 'limits.searchMemoKept must not exceed limits.searchMemoMax',
+  (c) => c.limits.briefCacheKept <= c.limits.briefCacheMax ? null
+    : 'limits.briefCacheKept must not exceed limits.briefCacheMax',
   (c) => c.limits.outputTokens < c.limits.inputTokens ? null : 'limits.outputTokens must be less than limits.inputTokens',
   (c) => c.timings.roundRenew < c.timings.roundLapse ? null : 'timings.roundRenew must be shorter than timings.roundLapse, or a live PC would be taken for gone',
   (c) => c.timings.describeRenew < c.timings.describeLapse ? null : 'timings.describeRenew must be shorter than timings.describeLapse',

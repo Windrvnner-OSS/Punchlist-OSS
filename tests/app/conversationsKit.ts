@@ -4,7 +4,7 @@ import { memRepo, disk, type Disk, type MemRepo } from '../adapters/memRepo';
 import { MemoryLocal } from '../adapters/local';
 import { mockAi, mockDocuments, mockSession } from '../adapters/mocks';
 import { csvCodec } from '../../src/adapters/spreadsheet';
-import type { AiService, DocumentService, LocalStore } from '../../src/ports';
+import type { AiService, ConversationStore, DocumentService, LocalStore } from '../../src/ports';
 
 let t = 0;
 const clock = { now: () => new Date(Date.UTC(2026, 10, 9, 10, 0, 0, t++)).toISOString() };
@@ -18,6 +18,7 @@ export function make(over: {
   local?: LocalStore;
   repo?: MemRepo;
   stopping?: AbortSignal;
+  conversations?: ConversationStore;
 } = {}) {
   const opts = { latency: [0, 0] as [number, number] };
   const kv = over.kv ?? disk();
@@ -26,6 +27,7 @@ export function make(over: {
   const repo = over.repo ?? memRepo(clock.now, kv);
   const store = new Store({
     repo,
+    conversations: over.conversations,
     ai: { ...mockAi(opts, repo), ...over.ai },
     docs: { ...mockDocuments(opts), ...over.docs },
     fs: {},

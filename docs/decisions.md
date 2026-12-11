@@ -165,7 +165,9 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 
 ## Findings
 
-- Findings have no codes and are named by title everywhere; no id is ever cited.
+- Error, refusal and conflict messages and error logs keep full detail, naming a record with its id next to its
+  title, for findings and checklist items alike; what a person sees on screen is a sanitized message with no ids.
+  Leaving ids off the screen is a display choice only: ids stay in all data, CLI output and logs.
 - An open finding that the documents may have overtaken is marked "May be out of date",
   with its reason and **Update from Documents**.
 - The app may update its own AI-written content when documents change, and keeps the earlier text. A person decides
@@ -304,6 +306,10 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   The key is permanent (#1739).
 - Decision: `ask --stop` keeps the partial answer and `ask --retry` reuses the failed reply's question.
   `ask` waits for the reply unless told not to (#1739).
+- Decision: Every committed pending reply gets a terminal save under its original account. A turn that loses its
+  scope or is superseded before starting settles as failed without asking the model or replacing a peer (#2100).
+- Decision: A released conversation follow-up retries only on explicit resume. Polling reacts to conversation and
+  delivery changes and does not retry released work (#2100).
 - Typed searches and list filters match a contiguous phrase from a word start within one field. They ignore capitals
   and accents and count spaces and punctuation within the phrase. “Contrac” finds “contract”, “cat” does not
   find “location”, and “lock up” does not find “lock-up” (#1889).
@@ -433,6 +439,7 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - Every cell of a spreadsheet is content, numbers and dates included, in its words and in the index (#1023).
 - A successful read of a deal-folder document's words replaces a recorded empty word list for every PC (#1023).
 - Meaning search defaults on with the medium model. When off, document search uses keyword ranking (#1823).
+- Meaning search is optional: document search uses keywords and logs the error when its model is missing (#2163).
 - Meaning ranks by exact best-passage cosine across all passage and query slices, without keyword mixing or reranking
   (#1823).
 - Meaning search embeds document text and queries on this PC. Its extracted text and vectors stay on this PC (#1823).
@@ -498,8 +505,8 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - A file's nonzero creation and modification times are kept for each place and PC. Office property parts and PDF
   properties read from the original file are supporting clues (#1800).
 - Each call carries at most `limits.docsPerCall` documents, a control-file setting (default 8, at least 1).
-- Every limit on what the app or model reads at once, retries, writes or keeps is a setting in the control file, with its
-  default and least there (a most only for a percentage, a file name length, or a time: a timer holds
+- Decision: Every limit on what the app or model reads at once, retries, writes or keeps is a control-file setting,
+  with its default and least there (a most only for a percentage, a file name length, or a time: a timer holds
   at most 2,147,483,647 ms): batches (`limits.checklistBatch`,
   `sameBatch`, `issuesBatch`, `memoRateBatch`, `heardBatch`,
   `arrivals`, `sortPaths`, `unzippedMB`) and parallel work (`describeAtOnce`, `sameAtOnce`, `folderAtOnce`, `modelAtOnce`);
@@ -509,8 +516,27 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   `convertWait`, `processWait`); what is written (`memo.riskWords`, `summaryWords`, `riskTitleWords`,
   `limits.whyWords`, `titleMax`, `dealNameMax`, `folderLabelMax`); and what is kept (`undoKept`, `auditEntries`,
   `folderChatsKept`, `openPdfsKept`, `historyTurns`, `titleWords`, `pagesCounted`). Layout sizes
-  (the memo's 12 rows, a tag's 30 characters), ranking weights, file-format limits and timers that only poll
-  stay in the code.
+  (the memo's 12 rows, a tag's 30 characters), ranking weights, file-format limits, and timers that only poll stay
+  in the code.
+  - What is kept: `limits.meaningCacheBytes` and `limits.meaningCacheDocumentBytes` budget cached document vectors
+    overall and per document. `limits.convertedWorkbooksKept` keeps workbook conversions and
+    `limits.trackedChangesKept` keeps document change listings. The pairs
+    `limits.searchMemoMax` and `limits.searchMemoKept`, and `limits.briefCacheMax` and `limits.briefCacheKept`, set
+    when to trim search memos and deal briefs and how many to keep. `limits.journalSlack` allows extra entries
+    before pruning. Eviction removes only derived data that is rebuilt from its sources when needed.
+  - Batches and request sizing: `limits.meaningIngestBatch` sets how many meaning search windows are sent before
+    waiting for acknowledgment. `limits.workstreamReplyTokens` budgets estimated reply tokens per workstream item.
+  - Retries and waits: `timings.busyFileWaits` schedules busy-file retries and `timings.busyFileRest` sets how long
+    a still-busy file gets only one try per access. An empty schedule starts no rest. `timings.heldSaveSettle` sets
+    how long an old incomplete save is observed before release, and `timings.draftGiveUp` sets how long another PC's
+    draft is observed before giving up.
+    `timings.folderWatchStuck` and `limits.folderWatchFailedPolls` set when the watcher stops following a scan for
+    lack of progress or consecutive failed polls. `timings.attachmentGrace` sets how long a send waits for
+    attachments to sync, and `timings.attachmentRetry` sets the wait before retrying an unresolved attachment carry.
+    `timings.bootRetry` sets the cadence for offline probes and failed startup reads, and `timings.recoveredDealRetry`
+    sets the wait before retrying a recovered deal copy. Giving up a folder look does not stop indexing.
+- Decision: The 60-second model file store re-list and the one-day confirmation of a seemingly unchanged folder
+  listing stay in code.
 - The app's own unpacking of a Word, PowerPoint or Excel file stops at `limits.unzippedMB` (default 100 MiB, at least
   1). A file over it is named as unread, is read again on the next run, and is never saved as having no text. The
   converter's own unpacking is not capped.
@@ -546,11 +572,13 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - A copied install is detected and stops writing. A build never changes a record written by a newer version.
 - Decision: Own log copies are compared line by line. The hint expires after one minute or a backward clock move,
   and appends never renew it. Checks and the document journal commit to shared storage first. A shared refusal throws
-  without appending locally, and heal repairs a local failure after a shared commit. Conversations commit locally,
-  one line at a time, and heal shares any refused lines. An append that throws counts as written when a read
+  without appending locally, and heal repairs a local failure after a shared commit. An append that throws counts as
+  written when a read
   confirms the whole line landed (not when there is no local copy). A local fragment is cut by bytes before the next append. Heal marks a shared fragment
   and restores missing lines without sharing the fragment. Reads wait for busy files. The pending-attempt sidecar
   alone guards refused change lines (#2071, #784, #756, #424).
+- Conversations commit one sealed save locally, then share the same bytes. Unconfirmed delivery stays Pending.
+  A replacement, including a reply completion, names the exact predecessor ID and digest (#2100).
 - The app carries no compatibility code for builds or data from before its release; the schema version gate stays
   (#1119).
 - A damaged undo journal (each PC's record of its actions, used for Undo and to recover interrupted work) is set aside, and its complete entries are still offered.
@@ -766,7 +794,7 @@ decisions. Beyond it, these rules apply:
 - Every commit a branch adds is authored and committed by the contributor, the Codex relay identity, or GitHub (the merge from `main`); the attribution check refuses any other identity, so a squash merge adds no `Co-authored-by` trailer.
 - A pull request's title and description never carry AI-tool or person attribution. A read-only workflow names
   each offending line and never edits the pull request (#1808).
-- Never guess identities. Never cite finding codes.
+- Never guess identities.
 - The unused references module is removed (#770).
 - Deleting a finding or a question requires approval, as do removing a folder and a list swap that turns items off;
   each keeps its Undo.

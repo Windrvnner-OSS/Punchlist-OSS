@@ -220,6 +220,7 @@ jobs:
         run: >-
           npx vitest run tests/host tests/app/actionConfirmation.test.ts tests/cli/dealLedger.test.ts
           tests/backend/sharedFolderAdapter.test.ts tests/backend/sharedFolderRecovery.test.ts
+          tests/backend/journalDisk.test.ts tests/backend/journalProcess.test.ts tests/backend/journalScale.test.ts
       - if: matrix.kind == 'host'
         run: npx vitest run --reporter=default tests/backend/sharedFolderAdapterScale.test.ts
       - if: matrix.kind == 'guard'

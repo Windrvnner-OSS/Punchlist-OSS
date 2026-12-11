@@ -3,8 +3,9 @@ import { CitedValue, plainCited, sameCited } from '../../domain/citedValue';
 import { z } from 'zod';
 import { define, type Plan } from '../command';
 import {
-  Question, QuestionId, DealId, FindingId, QuestionStatus, Priority, Tombstone, Source, isRealDate, type Finding,
+  Question, QuestionId, DealId, FindingId, QuestionStatus, Priority, Tombstone, Source, type Finding,
 } from '../../domain/model';
+import { isRealDate } from '../../domain/dates';
 import {
   editQuestionField, setQuestionStatus, setResponse, typedResponseEdit, checkQuestion, type QuestionField,
 } from '../../domain/transitions';

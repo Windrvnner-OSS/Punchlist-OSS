@@ -1,3 +1,4 @@
+import { waitForStep } from '../deadlines';
 import { expect, test, vi } from 'vitest';
 import { createCatalogSession } from '../../src/app/dispatchCatalog';
 import { runIntent } from './runNoticeAction';
@@ -70,7 +71,7 @@ test.each(['session', 'actor'] as const)('Retry rechecks its %s after awaiting a
     const peer = createCatalogSession(store);
     const pending = peer.dispatch({ name: 'Retry', input: { opId } });
     try {
-      await entered.promise;
+      await waitForStep(entered.promise, 'the Retry base record read to start');
       if (change === 'session') {
         peer.dispose();
       } else {

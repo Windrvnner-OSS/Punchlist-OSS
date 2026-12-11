@@ -1,17 +1,24 @@
 // @vitest-environment node
 // The host's own log (the host process lifecycle): one file per host start, with the host's events as JSON lines.
 import {
-  existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, symlinkSync, utimesSync, writeFileSync,
+  existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, utimesSync, writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { fail, ok, type Failure } from '../../src/domain/result';
 import { processTimeout } from '../deadlines';
 import { installErrorNotes } from '../../src/ports/errorNotes';
 import { makeZombie } from '../backend/zombieProcess';
 import {
-  beginHostLog, clearStarting, hostEventLog, hostLogText, markStarting, pruneHostLogs, startFailureText, wedgedStart,
+  beginHostLog, clearStarting, hostEventLog, hostLogText, markStarting, pruneHostLogs, reportFolderSwitch,
+  startFailureText, wedgedStart,
 } from '../../src/host/hostLog';
+
+vi.mock('node:fs', async (actual) => {
+  const fs = await actual<typeof import('node:fs')>();
+  return { ...fs, readFileSync: vi.fn(fs.readFileSync) };
+});
 
 const temporary: string[] = [];
 afterEach(() => {
@@ -160,6 +167,27 @@ describe('a start that never became ready', () => {
     expect(wedgedStart(folder, now, 60_000, () => true, () => 'S')).toMatchObject({ pid: 222, start: 'S' });
   }, processTimeout);
 
+  it('defers stale inference until all live start marks can be read', () => {
+    const folder = setup();
+    const old = new Date('2026-12-08T20:00:00Z');
+    markStarting(folder, old, 111, 'first');
+    markStarting(folder, old, 222, 'second');
+    const denied = Object.assign(new Error('permission denied', { cause: 'mark read refused' }), { code: 'EACCES' });
+    vi.mocked(readFileSync).mockImplementationOnce(() => { throw denied; });
+    const notes: string[] = [];
+    installErrorNotes(({ text }) => notes.push(text));
+    const startOf = vi.fn(() => 'second');
+    try {
+      expect(wedgedStart(folder, now, 60_000, () => true, startOf)).toBeNull();
+      expect(startOf).not.toHaveBeenCalled();
+      expect(readdirSync(folder).sort()).toEqual(['host.starting.111.json', 'host.starting.222.json']);
+      expect(notes).toEqual([expect.stringContaining('permission denied: mark read refused')]);
+      expect(wedgedStart(folder, now, 60_000, () => true, startOf)).toEqual({ pid: 222, start: 'second' });
+    } finally {
+      installErrorNotes(undefined);
+    }
+  }, processTimeout);
+
   it('is not named when its pid now belongs to another process, and its mark is dropped', () => {
     const folder = setup();
     markStarting(folder, new Date('2026-12-08T20:00:00Z'), 444, 'started-at-A');
@@ -187,4 +215,14 @@ describe('a start that never became ready', () => {
     expect(wedgedStart(folder, now, 60_000, () => false)).toBeNull();
     expect(readdirSync(folder).filter((name) => name.startsWith('host.starting'))).toEqual([]);
   }, processTimeout);
+});
+
+it('logs the entire deferred folder-switch failure after its reply', () => {
+  const lines: string[] = [];
+  const at = '2026-01-01T00:00:00Z';
+  const log = hostEventLog({ stderr: (line) => lines.push(line), now: () => at });
+  const error: Failure = { kind: 'failed', message: 'Cannot switch folders', reason: 'busy', cause: 'Still saving' };
+  reportFolderSwitch(log, ok(undefined));
+  reportFolderSwitch(log, fail(error));
+  expect(lines.map((line) => JSON.parse(line))).toEqual([{ at, event: 'folderSwitchFailed', error }]);
 });
