@@ -1,13 +1,14 @@
+import { processDeadlines } from '../setup/processDeadlines';
 // @vitest-environment node
 import { processTimeout } from '../deadlines';
 // The shared attribution patterns behave the same as JavaScript expressions and as `git grep -E` patterns, catch the
 // realistic spellings, and leave vendor documentation links and a coding tool's plain footer alone (#729).
 // Refused texts are built at run time.
-import { execFileSync, spawnSync } from 'node:child_process';
+import { runSyncOutput, runSync } from '../processChild';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { AI_ATTRIBUTION_PATTERNS, aiAttributionIn } from '../../scripts/aiAttribution.mjs';
 
 const site = ['claude', '.ai'].join('');
@@ -113,7 +114,7 @@ function grepPatternGroup(cwd: string, ignoreCase: boolean): boolean {
     .filter((rule) => (rule.ignoreCase ?? true) === ignoreCase)
     .flatMap(({ pattern }) => ['-e', pattern]);
   const caseFlags = ignoreCase ? ['-i'] : [];
-  const result = spawnSync('git', ['grep', '--no-index', '-E', '-q', ...caseFlags, ...patterns, 'f.txt'], {
+  const result = runSync('git', ['grep', '--no-index', '-E', '-q', ...caseFlags, ...patterns, 'f.txt'], {
     timeout: processTimeout,
     cwd,
     stdio: 'ignore',
@@ -128,7 +129,7 @@ function grepMatches(text: string): boolean {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ai-grep-'));
   try {
     fs.writeFileSync(path.join(dir, 'f.txt'), `${text}\n`);
-    execFileSync('git', ['init', '-q'], { timeout: processTimeout, cwd: dir, stdio: 'ignore' });
+    runSyncOutput('git', ['init', '-q'], { timeout: processTimeout, cwd: dir, stdio: 'ignore' });
     return grepPatternGroup(dir, true) || grepPatternGroup(dir, false);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
@@ -154,3 +155,5 @@ describe('the attribution patterns', () => {
     expect(grepMatches(text)).toBe(false);
   });
 });
+
+vi.setConfig(processDeadlines('testTimeout', 'hookTimeout'));

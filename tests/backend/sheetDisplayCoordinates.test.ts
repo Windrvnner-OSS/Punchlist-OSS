@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { processDeadlines } from '../setup/processDeadlines';
-import { execFileSync } from 'node:child_process';
+import { runSyncOutput } from '../processChild';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -86,8 +86,8 @@ it.skipIf(!hasOffice)('measures sequential display rereads for spreadsheet range
     { firstRow: 51, lastRow: 100, firstColumn: 11, lastColumn: 20 },
     { firstRow: 1999, lastRow: 2048, firstColumn: 21, lastColumn: 27 },
   ];
-  const version = execFileSync(soffice, ['--version'], {
-    encoding: 'utf8', killSignal: 'SIGKILL', timeout: 10_000,
+  const version = runSyncOutput(soffice, ['--version'], {
+    encoding: 'utf8', timeout: 10_000,
   }).trim();
   console.info({
     command: 'npx vitest run tests/backend/sheetDisplayCoordinates.test.ts',

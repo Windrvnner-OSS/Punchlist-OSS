@@ -4,7 +4,7 @@ import { processDeadlines } from '../setup/processDeadlines';
 import { chained } from '../../src/domain/errors';
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
-import { execFileSync } from 'node:child_process';
+import { runSyncOutput } from '../processChild';
 import { libreOfficeConverter } from '../../src/backend/convert';
 import { nodeQaLogs } from '../../src/backend/qaLogs';
 import { keptEdits } from '../../src/backend/qaLogFolder';
@@ -182,7 +182,7 @@ describe.skipIf(!has)('an edit kept aside beside a workbook log', () => {
     const rows: (string | number)[][] = [['No.', 'Question', 'Response', 'Notes'], ...Array.from({ length: N }, (_, k) => [k + 1, q(k + 1), '', ''])];
     const work = fs.mkdtempSync(path.join(os.tmpdir(), 'punchlist-kept-conv-'));
     fs.writeFileSync(path.join(work, 'log.xlsx'), await workbook(exportDocument(SHEET, rows)));
-    execFileSync(soffice, [
+    runSyncOutput(soffice, [
       `-env:UserInstallation=file://${work}/profile`, '--headless', '--convert-to', ext.slice(1),
       '--outdir', work, path.join(work, 'log.xlsx'),
     ], { timeout: processTimeout, stdio: 'ignore' });
@@ -211,7 +211,7 @@ describe.skipIf(!has)('an edit kept aside beside a workbook log', () => {
     const rows: (string | number)[][] = [['No.', 'Question', 'Response', 'Notes'], ...Array.from({ length: N }, (_, k) => [k + 1, q(k + 1), '', ''])];
     let x = await workbook(exportDocument(SHEET, rows)); for (const r of [7, 8, 9]) x = withFormula(x, r);
     const work = fs.mkdtempSync(path.join(os.tmpdir(), 'punchlist-kept-conv-')); fs.writeFileSync(path.join(work, 'log.xlsx'), x);
-    execFileSync(soffice, [
+    runSyncOutput(soffice, [
       `-env:UserInstallation=file://${work}/profile`, '--headless', '--convert-to', ext.slice(1),
       '--outdir', work, path.join(work, 'log.xlsx'),
     ], { timeout: processTimeout, stdio: 'ignore' });

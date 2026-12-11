@@ -2,7 +2,7 @@
  * One run of LibreOffice, started so that it ends with this process (see ownedCommand.ts), and stopped whole, with
  * everything it started, when it overruns.
  */
-import { type ChildProcess, spawn } from 'node:child_process';
+import { type ChildProcess, type SpawnOptions, spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -85,11 +85,23 @@ export async function killTree(pid: number, invoke: InvokeTaskkill): Promise<Err
 
 type StopState = { exited: boolean; problem: Error | null };
 
+export type OfficeTransport = {
+  spawn(file: string, args: string[], options: SpawnOptions): ChildProcess;
+  stopGroup(child: ChildProcess, pid: number): Error | null;
+  stopHandle(child: ChildProcess): boolean;
+};
+
+const officeTransport: OfficeTransport = {
+  spawn: (file, args, options) => spawn(file, args, options),
+  stopGroup: (_child, pid) => killGroup(pid),
+  stopHandle: (child) => child.kill('SIGKILL'),
+};
+
 /** Decision #2130: direct delivery is best effort and cannot confirm the tree stopped. */
-function stopLauncher(child: ChildProcess, unconfirmed: (error: Error) => void) {
+function stopLauncher(child: ChildProcess, transport: OfficeTransport, unconfirmed: (error: Error) => void) {
   let delivered: boolean;
   try {
-    delivered = child.kill('SIGKILL');
+    delivered = transport.stopHandle(child);
   } catch (error) {
     const problem = chained('directly stopping the LibreOffice launcher', error);
     noted(problem, 'stopping LibreOffice');
@@ -99,10 +111,12 @@ function stopLauncher(child: ChildProcess, unconfirmed: (error: Error) => void) 
   if (!delivered) unconfirmed(new Error('direct LibreOffice launcher SIGKILL returned false'));
 }
 
-function stopOffice(child: ChildProcess, state: StopState, unconfirmed: (error: Error) => void) {
+function stopOffice(
+  child: ChildProcess, state: StopState, transport: OfficeTransport, unconfirmed: (error: Error) => void,
+) {
   if (child.pid === undefined) return;
   if (process.platform !== 'win32') {
-    state.problem = killGroup(child.pid);
+    state.problem = transport.stopGroup(child, child.pid);
     if (state.problem) unconfirmed(state.problem);
     return;
   }
@@ -112,7 +126,7 @@ function stopOffice(child: ChildProcess, state: StopState, unconfirmed: (error: 
     state.problem = problem;
     if (!problem) return;
     noted(problem, 'stopping the LibreOffice process tree');
-    if (!state.exited) stopLauncher(child, unconfirmed);
+    if (!state.exited) stopLauncher(child, transport, unconfirmed);
   });
 }
 
@@ -125,10 +139,11 @@ function officeExitError(code: number | null, signal: NodeJS.Signals | null, tex
  * Runs a program and waits. When it overruns, it and everything it started are stopped, and the run fails only once
  * the stop is confirmed, so a next run never meets them; if it cannot be confirmed the failure is a `StillRunning`.
  */
-export function run(cmd: string, args: string[], timeoutMs: number): Promise<void> {
+export function run(
+  cmd: string, args: string[], timeoutMs: number, transport: OfficeTransport = officeTransport,
+): Promise<void> {
   return new Promise((done, failed) => {
-    // what the program says on its error stream goes to a file, so a child it leaves running cannot hold this open,
-    // and is shown if it fails (Decision: No error is thrown away)
+    // Send stderr to a file so a child cannot keep it open and the error is still available on failure.
     const errors = path.join(makeStagingFolder(os.tmpdir()), 'stderr.txt');
     const errorFd = fs.openSync(errors, 'w');
     // read once, whichever ending comes first, and the file is removed with it
@@ -144,7 +159,7 @@ export function run(cmd: string, args: string[], timeoutMs: number): Promise<voi
       }
     })();
     const owned = ownedCommand(cmd, args);
-    const child = spawn(owned.file, owned.args, {
+    const child = transport.spawn(owned.file, owned.args, {
       stdio: ['ignore', 'ignore', errorFd], windowsHide: true, detached: owned.detached,
     });
     fs.closeSync(errorFd);
@@ -156,7 +171,7 @@ export function run(cmd: string, args: string[], timeoutMs: number): Promise<voi
     };
     const stop = setTimeout(() => {
       stopping = { exited: false, problem: null };
-      stopOffice(child, stopping, unstoppable);
+      stopOffice(child, stopping, transport, unstoppable);
     }, timeoutMs);
     child.on('error', (error) => {
       clearTimeout(stop);

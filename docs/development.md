@@ -195,11 +195,9 @@ if Vitest collected them. A file that was not collected is not checked.
 - Use named lifecycle polls. In CLI proofs use `proofWait` for a named condition and `until` for a poll with
   nested reads that share its deadline. Use `processWait` for shorter lifecycle waits and leave time for named
   failures to report before the outer deadline, including in default-budget tests.
-- The ownership guard in `tests/backend/testChildOwnership.test.ts` checks for raw launches and ways around the
-  owner, including executable fixture scripts. For a necessary exception, record the file, reason and exact named
-  binding and call form in `tests/backend/testChildOwnershipExceptions.ts`. Never allowlist by line number or
-  exempt a whole file. A synchronous launch must specify a statically provable positive integer timeout in
-  milliseconds.
+- Vitest and the plain Node CI specs preload the runtime child ownership guard. It reports unowned launches by
+  executable and operation. Use the test owner for asynchronous children and `runSync` for bounded synchronous
+  calls. Runtime denial and admission are covered in `tests/backend/childOwnershipRuntime.test.ts`.
 - Review inner waits, timer races, synchronous calls, CI job limits and configured defaults by hand. Owner timers
   cannot interrupt a blocked event loop. Real Windows tree stop and PowerShell process identity are verified only
   in the host part of CI's `cli-windows` check.

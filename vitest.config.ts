@@ -33,7 +33,11 @@ export default defineConfig({ plugins: [{
   },
 }], envDir: false, test: { environment: 'node', runner: './tests/setup/deadlineRunner.ts',
   // absolute, because the shard test runs this config from another folder
-  setupFiles: [path.join(import.meta.dirname, 'tests/setup/showFailedResult.ts')],
+  execArgv: ['--require', path.join(import.meta.dirname, 'tests/processChildGuard.cjs')],
+  setupFiles: [
+    path.join(import.meta.dirname, 'tests/setup/showFailedResult.ts'),
+    path.join(import.meta.dirname, 'tests/setup/officeTransport.ts'),
+  ],
   ...(gateDir ? { cache: false, projects: [
     {
       extends: true,

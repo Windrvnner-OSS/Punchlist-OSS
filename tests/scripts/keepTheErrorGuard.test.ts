@@ -4,13 +4,18 @@ import { runChild } from '../processChild';
 import { processTimeout } from '../deadlines';
 // The guard behind "No error is thrown away": lint refuses a catch that drops, ignores or replaces the error it caught
 // (scripts/grit/keep-the-error.grit), and accepts the three ways code is allowed to handle one.
-import { spawnSync } from 'node:child_process';
+import { runSync } from '../processChild';
 import { copyFileSync, cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 // @ts-expect-error The ratchet also runs as a standalone Node script.
-import { renderAllowanceProblems } from '../../scripts/check-render-error-allowance.mjs';
+import { renderAllowanceProblems as checkRenderAllowance } from '../../scripts/check-render-error-allowance.mjs';
+
+const sync = ((file: string, args: string[], options: object) =>
+  runSync(file, args, { ...options, timeout: processTimeout })) as typeof import('node:child_process').spawnSync;
+const renderAllowanceProblems = (...args: Parameters<typeof checkRenderAllowance>) =>
+  checkRenderAllowance(args[0], args[1], args[2], sync);
 
 const biome = path.resolve('node_modules/@biomejs/biome/bin/biome');
 const directories: string[] = [];
@@ -29,7 +34,7 @@ function guardMessages(source: string): string[] {
   writeFileSync(path.join(dir, 'biome.json'), JSON.stringify({ plugins: ['./keep-the-error.grit'] }));
   writeFileSync(path.join(dir, 'sample.ts'), source);
   const args = [biome, 'lint', '--reporter=json', 'sample.ts'];
-  const run = spawnSync(process.execPath, args, { timeout: processTimeout, cwd: dir, encoding: 'utf8' });
+  const run = runSync(process.execPath, args, { timeout: processTimeout, cwd: dir, encoding: 'utf8' });
   if (!run.stdout) throw new Error(run.stderr, { cause: run.error });
   const report = JSON.parse(run.stdout) as { diagnostics: { category: string; message: string }[] };
   return report.diagnostics.filter((entry) => entry.category === 'plugin').map((entry) => entry.message);

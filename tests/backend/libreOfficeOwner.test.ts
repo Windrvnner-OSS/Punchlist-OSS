@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { runChild, startChild } from '../processChild';
+import { runChild, startChild, stopLifecycleHost } from '../processChild';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { libreOfficeConverter } from '../../src/backend/libreOfficeConverter';
 import { processesUsing } from '../../src/backend/libreOfficeProfile';
@@ -12,7 +12,7 @@ import { holdsProcess, processRunning, processStartTime } from '../../src/backen
 import { ownedCommand } from '../../src/backend/ownedCommand';
 import { findSoffice } from '../../src/backend/soffice';
 import { noted } from '../../src/ports/errorNotes';
-import { expected } from '../../src/domain/errors';
+import { ownedOfficeTransport } from '../setup/officeTransport';
 import { processTimeout } from '../deadlines';
 
 const roots: string[] = [];
@@ -55,18 +55,14 @@ const convertA = async (soffice: string, dir: string, timeoutMs: number) => {
   return { profile, result: lo.changes!(file) };
 };
 
-function cleanOfficeProbe(directory: string) {
+async function cleanOfficeProbe(directory: string) {
   for (const slot of [1, 2]) {
     const profile = pathToFileURL(path.join(directory, `lo-${process.pid}-${slot}`)).href;
     for (const pid of processesUsing(profile)) {
       const start = processStartTime(pid);
       // The exact fixture argument and the captured start time must both still match.
-      if (!processesUsing(profile).includes(pid) || !holdsProcess(pid, start)) continue;
-      try {
-        process.kill(pid, 'SIGKILL');
-      } catch (error) {
-        expected(error, 'ESRCH');
-      }
+      if (!start || !processesUsing(profile).includes(pid) || !holdsProcess(pid, start)) continue;
+      await stopLifecycleHost({ pid, start }, 'the LibreOffice probe');
     }
   }
 }
@@ -110,7 +106,7 @@ describe.skipIf(process.platform !== 'linux')('LibreOffice ends with its owner',
     fs.writeFileSync(fake, `#!${process.execPath}\nprocess.exit(139);\n`, { mode: 0o755 });
     const { result } = await convertA(fake, dir, 20000);
     await expect(result).rejects.toMatchObject({ cause: { message: 'exit 139' } });
-  });
+  }, processTimeout);
 
   it('a program that cannot be stopped keeps its settings folder from the next run', async () => {
     const dir = scratch();
@@ -118,15 +114,8 @@ describe.skipIf(process.platform !== 'linux')('LibreOffice ends with its owner',
     const fake = path.join(dir, 'soffice');
     const withDiagnostic = launcherSource(pids, '').replace('\n', `\nconsole.error('diagnostic from the program');\n`);
     fs.writeFileSync(fake, withDiagnostic, { mode: 0o755 });
-    const real = process.kill;
-    let refused = false;
-    const refuse = vi.spyOn(process, 'kill').mockImplementation((pid, signal) => {
-      if (pid < 0 && signal === 'SIGKILL' && !refused) {
-        refused = true;
-        throw Object.assign(new Error('not permitted'), { code: 'EPERM' });
-      }
-      return real(pid, signal);
-    });
+    const refuse = vi.spyOn(await ownedOfficeTransport(), 'stopGroup')
+      .mockReturnValueOnce(Object.assign(new Error('not permitted'), { code: 'EPERM' }));
     try {
       const { profile, result } = await convertA(fake, dir, 1000);
       await expect(result).rejects.toThrow(/could not be stopped: diagnostic from the program/);
@@ -137,7 +126,7 @@ describe.skipIf(process.platform !== 'linux')('LibreOffice ends with its owner',
       expect(profile).toBe(path.join(dir, 'lo'));
     } finally {
       refuse.mockRestore();
-      cleanOfficeProbe(dir);
+      await cleanOfficeProbe(dir);
     }
   }, processTimeout);
 
@@ -152,22 +141,15 @@ require('fs').mkdirSync(lib, { recursive: true });
 require('fs').writeFileSync(require('path').join(lib, 'script.xlb'), '<library:library></library:library>');
 `);
     fs.writeFileSync(fake, makesSettings, { mode: 0o755 });
-    const real = process.kill;
-    let refused = false;
-    const refuse = vi.spyOn(process, 'kill').mockImplementation((pid, signal) => {
-      if (pid < 0 && signal === 'SIGKILL' && !refused) {
-        refused = true;
-        throw Object.assign(new Error('not permitted'), { code: 'EPERM' });
-      }
-      return real(pid, signal);
-    });
+    const refuse = vi.spyOn(await ownedOfficeTransport(), 'stopGroup')
+      .mockReturnValueOnce(Object.assign(new Error('not permitted'), { code: 'EPERM' }));
     try {
       const { result } = await convertA(fake, dir, 1000);
       await expect(result).rejects.toThrow(/could not be stopped/);
       expect(fs.readFileSync(pids, 'utf8').trim().split('\n')).toHaveLength(1);
     } finally {
       refuse.mockRestore();
-      cleanOfficeProbe(dir);
+      await cleanOfficeProbe(dir);
     }
   }, processTimeout);
 
@@ -183,7 +165,7 @@ require('fs').writeFileSync(require('path').join(lib, 'script.xlb'), '<library:l
     } finally {
       process.env.PATH = path_;
     }
-  });
+  }, processTimeout);
 });
 
 /** the soffice.bin processes of a settings folder (the launcher and its wrapper carry the same argument) */

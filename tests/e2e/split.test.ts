@@ -441,58 +441,53 @@ describe('two PCs share a deal\'s checks', () => {
   });
 
   it('7 and 11d. two rounds opened out of sync: the newer ends for the older, the PCs agree', async () => {
-    let release = () => {};
-    // The standard model settles a flagged item, the office's item 3, once every look of its round is in, and the
-    // sample after it (#1553). Each PC's rounds are held at the standard calls that follow, so that neither round ends
-    // before the two hear of each other: the office's finding is written, and its sample call waits; the laptop's
-    // standard calls wait.
-    let resumed = false;
-    const mayAnswer = new Promise<void>((resolve) => { release = resolve; });
-    const standardCalls = { office: 0, laptop: 0 };
-    const holdAfter = (who: 'office' | 'laptop', first: number) => (c: { model: string; prompt: string }) => {
-      const settles = c.model === 'standard' && itemsIn(c as Parameters<typeof itemsIn>[0]).length > 0;
-      return settles && ++standardCalls[who] > first && !resumed ? mayAnswer : undefined;
-    };
+    // Let the office settle flagged c3, but hold the sample on both PCs until one round yields (#1553).
+    const mayAnswer = deferred<void>();
+    let officeCalls = 0;
+    const settles = (call: { model: string; prompt: string }) =>
+      call.model === 'standard' && itemsIn(call as Parameters<typeof itemsIn>[0]).length > 0;
     const p = await pair({
       items: 40,
-      scriptA: { delay: 60, finding: (n) => n === 3, hold: holdAfter('office', 1) },
-      scriptB: { delay: 60, hold: holdAfter('laptop', 0) },
+      scriptA: { delay: 60, finding: (n) => n === 3, hold: (c) =>
+        settles(c) && ++officeCalls > 1 ? mayAnswer.promise : undefined },
+      scriptB: { delay: 60, hold: (c) => settles(c) ? mayAnswer.promise : undefined },
     });
     try {
       p.net.pause('both');
-      const a = aiOf(p.A).firstPass(p.dealId), b = aiOf(p.B).firstPass(p.dealId);
-      // a busy machine slows both PCs, so each wait below restarts its window while either log still grows
+      const firstPasses = [aiOf(p.A).firstPass(p.dealId), aiOf(p.B).firstPass(p.dealId)];
       const linesWritten = () => linesOf(p);
-      await until(
-        'both to have written a round',
-        () => logOf(p.sync.A, p.dealId).some((l) => l.plan) && logOf(p.sync.B, p.dealId).some((l) => l.plan),
-        20000,
-        linesWritten,
-      );
-      // each has written down item 3 before they hear of each other: what a batch has not yet written when its round is
-      // yielded to the older round is dropped, so resuming once the calls had only started could lose the
-      // office's finding (#131)
-      const wroteItem3 = (dir: string) => logOf(dir, p.dealId).some((l) => l.item === 'c3' && l.result);
-      const bothWroteItem3 = () => wroteItem3(p.sync.A) && wroteItem3(p.sync.B);
-      await until('both to have checked item 3', bothWroteItem3, 20000, linesWritten);
-      // the held calls are answered only once the PCs have heard of each other and the newer round has ended,
-      // or a round would end first
+      const item3 = (dir: string) => logOf(dir, p.dealId).filter((line) => line.item === 'c3' && line.result);
+      // A result from each isolated round must be on disk before yielding can discard its in-flight work (#131).
+      await until('both to have checked item 3', () =>
+        item3(p.sync.A).some((line) => line.result === 'finding' && line.finding)
+        && item3(p.sync.B).some((line) => line.result === 'ok'), 20000, linesWritten);
+      const findingId = item3(p.sync.A).find((line) => line.result === 'finding')!.finding!;
       p.net.resume();
-      const yielded = () => logOf(p.sync.A, p.dealId).some((l) => l.abandoned?.to);
-      await until('the newer round to end for the older', yielded, 20000, linesWritten);
-      resumed = true;
-      release();
-      await Promise.all([a, b]);
+      await until('the newer round to end for the older', () =>
+        logOf(p.sync.A, p.dealId).some((line) => line.abandoned?.to), 20000, linesWritten);
+      mayAnswer.resolve();
+      await Promise.all(firstPasses);
       await allEnded(p);
       const ends = [...roundsOf(p.sync.A, p.dealId).values()].map((r) => r.end?.kind).sort();
       expect(ends).toEqual(['abandoned', 'done']);
-      await p.A.backend.repo.sync!(); await p.B.backend.repo.sync!();
-      const ra = await rows(p.A, p.dealId), rb = await rows(p.B, p.dealId); expect(ra).toEqual(rb); expect(ra.length).toBe(40);
-      const c3 = ra.find((r) => r.startsWith('c3:'))!;
-      expect(c3).toMatch(/^c3:/);   // the rounds are separate: the later result for the item shows on both PCs
-      const f = val(await p.A.backend.repo.get('finding', c3.split(':')[2])); expect((f!.envelope.data as any).status).toBe('open');
-      expect(val(await p.A.backend.repo.list('finding', p.dealId)).length).toBe(1);
-    } finally { await p.close(); }
+
+      // The laptop can recheck c3 in its sample. A later result in another round changes the row, not the finding.
+      const latest = item3(p.sync.A).sort((left, right) =>
+        (left.n ?? 0) - (right.n ?? 0) || left.at.localeCompare(right.at)).at(-1);
+      const expectedRow = latest?.result === 'ok' ? 'c3:satisfied' : `c3:finding:${findingId}`;
+      const office = await rows(p.A, p.dealId);
+      expect(await rows(p.B, p.dealId)).toEqual(office);
+      expect(office).toHaveLength(40);
+      expect(office).toContain(expectedRow);
+      for (const peer of [p.A, p.B]) {
+        val(await peer.backend.repo.sync!());
+        const saved = val(await peer.backend.repo.list('finding', p.dealId));
+        expect(saved.map(({ envelope }) => envelope.data)).toMatchObject([{ id: findingId, status: 'open' }]);
+      }
+    } finally {
+      mayAnswer.resolve();
+      await p.close();
+    }
   });
 
   it('8. "Check again" pressed while another PC works a first pass: it waits, then runs as a check; out of touch, it ends, and is started once back in touch did not start', async () => {

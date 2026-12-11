@@ -22,11 +22,11 @@ import { whenSettled } from '../../src/domain/errors';
 import { resultValue } from '../../src/domain/result';
 import type { connectOrStart } from '../../src/host/connect';
 import { buildHostFixture } from './buildHostFixture';
-import { hostConnectFixturePlugin } from './hostConnectBuildFixture';
+import { hostConnectFixturePlugin, ownConnectorStops } from './hostConnectBuildFixture';
 import { rawPublicHello, waitForQuietPublicPeerToClose } from './publicHelloFixture';
 import { processTimeout } from './hostLifecycleHarness';
 import { noted } from '../../src/ports/errorNotes';
-import { reapAtTestEnd, startChild } from '../processChild';
+import { forwardOwnedFork, reapAtTestEnd, startChild } from '../processChild';
 test('checks outside access as a rebuild-time Boolean', () => {
   expect(control.host.outsideAccess).toBe(false);
   for (const outsideAccess of [false, true]) {
@@ -84,9 +84,9 @@ beforeEach(() => onTestFinished(async () => {
 }));
 
 function observeLaunch() {
-  const fork = childProcess.fork;
+  ownConnectorStops((pid) => children.find((child) => child.pid === pid));
   return vi.spyOn(childProcess, 'fork').mockImplementation((file, args, options) => {
-    const child = fork(file, args, {
+    const child = forwardOwnedFork(file, args ?? [], {
       ...options,
       env: {
         ...process.env,
@@ -95,9 +95,10 @@ function observeLaunch() {
         ...(badBootstrap ? { PUNCHLIST_TEST_BAD_BOOTSTRAP: '1' } : {}),
       },
       stdio: ['ignore', 'ignore', 'pipe', 'ipc'],
-    });
-    // This spy owns the fork handle, not handles inherited by detached host work.
-    observed.set(child, reapAtTestEnd(child, 'the observed host launch', 'exit'));
+    }, (handle) => {
+      // This spy owns the fork handle, not handles inherited by detached host work.
+      observed.set(handle, reapAtTestEnd(handle, 'the observed host launch', 'exit'));
+    }, false);
     children.push(child);
     child.stderr?.on('data', (chunk) => process.stderr.write(chunk));
     child.on('message', (message) => {

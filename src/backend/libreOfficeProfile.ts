@@ -58,7 +58,7 @@ const killProcess = (pid: number) => {
 
 export interface EndOptions {
   /** how a process is ended */
-  kill?: (pid: number) => void;
+  kill?: (pid: number, folder: string) => void;
   /** how long to wait for them all; a process that is still there after it is an error */
   waitMs?: number;
 }
@@ -75,7 +75,7 @@ export async function endLeftovers(folder: string, options: EndOptions = {}): Pr
     if (Date.now() > deadline) {
       throw new Error(`LibreOffice process ${left.join(', ')} did not end (-env:UserInstallation=${url})`);
     }
-    left.forEach(kill);
+    for (const pid of left) kill(pid, folder);
     await sleep(LOOK_EVERY_MS);
   }
 }
@@ -111,10 +111,10 @@ function freeSlot(all: Owned[]): number {
  * claimed (`holding`) before anything is awaited, so no other call can take it while its leftovers are being ended: a
  * process started in it by another call would otherwise be ended too (Decision: Child processes are owned, #2047).
  */
-async function removeEnded(dead: Owned): Promise<void> {
+async function removeEnded(dead: Owned, options: EndOptions): Promise<void> {
   holding.add(dead.folder);
   try {
-    await endLeftovers(dead.folder);
+    await endLeftovers(dead.folder, options);
     // a few tries: on Windows a virus scanner or indexer may hold a file for a moment
     fs.rmSync(dead.folder, { recursive: true, force: true, maxRetries: 5, retryDelay: LOOK_EVERY_MS });
   } finally {
@@ -127,12 +127,14 @@ async function removeEnded(dead: Owned): Promise<void> {
  * another copy of the app on the same folder) never read each other's job or overwrite each other's settings. It is an
  * idle folder of this process, else a new one. Folders of ended processes are removed on the way.
  */
-export async function holdFolder(profile: string): Promise<{ folder: string; free: () => void }> {
+export async function holdFolder(
+  profile: string, options: EndOptions = {},
+): Promise<{ folder: string; free: () => void }> {
   fs.mkdirSync(path.dirname(profile), { recursive: true });
   const ended = (entry: Owned) => entry.pid === process.pid ? !made.has(entry.folder) : !processRunning(entry.pid);
   for (const dead of ownedFolders(profile)) {
     // looked at again for each folder: another call may have claimed it, or taken it, during an earlier wait
-    if (ended(dead) && !holding.has(dead.folder)) await removeEnded(dead);
+    if (ended(dead) && !holding.has(dead.folder)) await removeEnded(dead, options);
   }
   // looked at again after the waits, with nothing awaited from here to `holding.add`: two runs never get one folder
   const all = ownedFolders(profile);

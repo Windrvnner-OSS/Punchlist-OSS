@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { spawnSync } from 'node:child_process';
+import { runSync } from '../processChild';
 import { startChild } from '../processChild';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { endLeftovers, holdFolder, processesUsing } from '../../src/backend/libreOfficeProfile';
@@ -22,7 +22,7 @@ const scratch = () => {
 };
 /** a pid that belonged to a process that has ended */
 const deadPid = (): number => {
-  const result = spawnSync(process.execPath, ['-e', 'process.stdout.write(String(process.pid))'], { timeout: 5_000 });
+  const result = runSync(process.execPath, ['-e', 'process.stdout.write(String(process.pid))'], { timeout: 5_000 });
   if (result.error) throw result.error;
   const pid = Number(result.stdout);
   if (!(pid > 0)) throw new Error(`no process number came back: ${result.stderr}`);

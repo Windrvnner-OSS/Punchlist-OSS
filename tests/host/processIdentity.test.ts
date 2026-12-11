@@ -1,16 +1,22 @@
 // @vitest-environment node
 // A process's start time tells a pid's current owner from an earlier process that had the same pid.
-import { startChild } from '../processChild';
+import { runSyncOutput, startChild } from '../processChild';
 import { processTimeout } from '../deadlines';
 import { processDeadlines } from '../setup/processDeadlines';
 import { expect, it, vi } from 'vitest';
 import { holdsProcess, parseProcStat, processRunning, processStartTime } from '../../src/backend/processIdentity';
 import { makeZombie } from '../backend/zombieProcess';
 
+const readStart = (pid: number) => processStartTime(pid, {
+  run: (file, args, { timeout }) => runSyncOutput(file, args, {
+    timeout, encoding: 'utf8', windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'],
+  }),
+});
+
 it('gives this process the same start time every time', () => {
-  const first = processStartTime(process.pid);
+  const first = readStart(process.pid);
   expect(first).toMatch(/\S/);
-  expect(processStartTime(process.pid)).toBe(first);
+  expect(readStart(process.pid)).toBe(first);
 }, processTimeout);
 
 it('tells two different processes apart', async () => {
@@ -19,15 +25,15 @@ it('tells two different processes apart', async () => {
     options: { stdio: 'ignore' },
   });
   try {
-    expect(processStartTime(child.pid as number)).toMatch(/\S/);
-    expect(processStartTime(child.pid as number)).not.toBe(processStartTime(process.pid));
+    expect(readStart(child.pid as number)).toMatch(/\S/);
+    expect(readStart(child.pid as number)).not.toBe(readStart(process.pid));
   } finally {
     await child.stop('hard');
   }
 }, processTimeout);
 
 it('has no start time for a pid that does not exist', () => {
-  expect(processStartTime(2 ** 22 + 54321)).toBeNull();
+  expect(readStart(2 ** 22 + 54321)).toBeNull();
 }, processTimeout);
 
 it('reads the start time and state from a stat line whose command name holds parentheses', () => {
@@ -81,7 +87,7 @@ it('counts an ended process not yet collected as not running', async () => {
   expect(processRunning(zombie.pid)).toBe(false);
   await zombie.reap();
   expect(processRunning(zombie.pid)).toBe(false);
-});
+}, processTimeout);
 
 vi.setConfig(processDeadlines('testTimeout'));
 export const keepDefaultDeadlines = true;

@@ -42,8 +42,7 @@ verdict, and no criteria in your own words.
 >   approved shared `processTimeout` before spawning. Verify that each test child has one lifetime owner in
 >   `tests/processChild*`, that teardown goes through the owner, and that production-launched children use
 >   `reapAtTestEnd` on the original handle without changing the behavior under test.
->   Exercise the ownership guard in `tests/backend/testChildOwnership.test.ts`. Check that exceptions identify a
->   file, reason and exact named binding and call form in `testChildOwnershipExceptions.ts`, never a line number.
+>   Exercise the runtime guard in `tests/backend/childOwnershipRuntime.test.ts`.
 >   Review inner waits, timer races, synchronous calls, CI deadlines and project defaults by hand. A named inner
 >   wait must leave time to report its failure before the outer deadline, and owner timers cannot interrupt
 >   synchronous calls. Check the real Windows tree-stop and PowerShell identity probes in the host part of CI's

@@ -2,7 +2,7 @@ import { processDeadlines } from '../setup/processDeadlines';
 // @vitest-environment node
 import { processTimeout } from '../deadlines';
 // The skipped-test gate: a test that skips in CI is listed with a reason, and a test file Vitest never runs fails.
-import { spawnSync } from 'node:child_process';
+import { runSync, runSyncOutput } from '../processChild';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
@@ -124,13 +124,14 @@ describe('test files Vitest never runs', () => {
     const root = JSON.stringify(process.cwd());
     writeFileSync(config, `export default { test: { root: ${root}, include: ['tests/scripts/*Shard.test.ts'],
       exclude: [${JSON.stringify(excluded)}] } };`);
-    const listed = vitestRunFiles(['--config', config]);
+    const listed = vitestRunFiles(['--config', config], (file: string, args: string[], options: object) =>
+      runSyncOutput(file, args, { ...options, timeout: processTimeout }));
     expect(listed).toContain('tests/scripts/vitestShard.test.ts');
     expect(listed).not.toContain(excluded);
   });
 
   it('finds none among the tracked test files', () => {
-    const tracked = spawnSync('node', [script, '--files'], { timeout: processTimeout, encoding: 'utf8' });
+    const tracked = runSync('node', [script, '--files'], { timeout: processTimeout, encoding: 'utf8' });
     expect(tracked.stderr).toBe('');
     expect(tracked.status).toBe(0);
   });
@@ -145,7 +146,7 @@ describe('the live switches', () => {
 });
 
 describe('the command', () => {
-  const run = (...args: string[]) => spawnSync('node', [script, ...args], {
+  const run = (...args: string[]) => runSync('node', [script, ...args], {
     timeout: processTimeout, encoding: 'utf8',
   });
   const write = (content: string) => {
@@ -170,7 +171,7 @@ describe('the command', () => {
     (dir) => {
       const env = { ...process.env, PUNCHLIST_GATE_DIR: dir };
       if (dir === undefined) delete env.PUNCHLIST_GATE_DIR;
-      const result = spawnSync('node', [script], { timeout: processTimeout, encoding: 'utf8', env });
+      const result = runSync('node', [script], { timeout: processTimeout, encoding: 'utf8', env });
       expect(result.status).toBe(1);
       expect(result.stderr).toContain('No Vitest report at');
     },
@@ -191,7 +192,7 @@ describe('the command', () => {
     writeFileSync(path.join(cwd, 'docs/decisions.md'), '');
     const allowance = [listed({ platform: process.platform })];
     writeFileSync(path.join(cwd, 'scripts/skipped-tests-allowance.json'), JSON.stringify(allowance));
-    const check = (reported: string) => spawnSync(process.execPath, [
+    const check = (reported: string) => runSync(process.execPath, [
       script, write(JSON.stringify(report(['passed'], `/checkout/${reported}`))), '--scope', 'platform',
     ], { timeout: processTimeout, cwd, encoding: 'utf8' });
     const other = check('tests/app/b.test.ts');

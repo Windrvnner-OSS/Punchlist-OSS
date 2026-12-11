@@ -3,10 +3,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { expect, test, TestRunner, vi } from 'vitest';
 import { processRunning } from '../../../src/backend/processIdentity';
-import { expected } from '../../../src/domain/errors';
 import { LATE, settledWithin } from '../../../src/host/boundedWait';
 import { startCli } from '../../host/cliProofStopKit';
-import { type ProofHostHandoff, proofHostStart, runChild, startChild } from '../../processChild';
+import { type ProofHostHandoff, proofHostStart, runChild, startChild, stopLifecycleHost } from '../../processChild';
 import { withProcessWorkLimitForTest } from '../../processChildLadder';
 import { processDeadlines } from '../../setup/processDeadlines';
 import { profile } from './program';
@@ -19,12 +18,7 @@ async function identifyProbe(pid: number): Promise<ProofHostHandoff | undefined>
 }
 
 async function cleanProbe(probe?: ProofHostHandoff) {
-  if (!probe || await proofHostStart(probe.pid, 'checking the child timeout probe') !== probe.start) return;
-  try {
-    process.kill(probe.pid, 'SIGKILL');
-  } catch (error) {
-    expected(error, 'ESRCH');
-  }
+  if (probe) await stopLifecycleHost(probe, 'the child timeout probe');
 }
 
 test.each(['terminal', 'started CLI'])('%s timeout kills a child that ignores SIGTERM', async (kind) => {

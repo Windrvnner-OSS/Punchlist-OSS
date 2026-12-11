@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { runSync } from '../plainNodeSync.mjs';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -48,7 +48,7 @@ function runInstaller(context, { failures = 0, missingExe = 0 } = {}) {
   );
   // Set ProgramFiles inside PowerShell, because Windows can restore it while launching the process.
   const command = '$env:ProgramFiles = $env:PUNCHLIST_TEST_PROGRAM_FILES; & $env:PUNCHLIST_TEST_INSTALLER';
-  const result = spawnSync('pwsh', ['-NoProfile', '-Command', command], {
+  const result = runSync('pwsh', ['-NoProfile', '-Command', command], {
     encoding: 'utf8',
     timeout: 60_000,
     env: {

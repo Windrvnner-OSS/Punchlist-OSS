@@ -8,6 +8,7 @@ import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fail, ok, type Failure } from '../../src/domain/result';
 import { processTimeout } from '../deadlines';
+import { processDeadlines } from '../setup/processDeadlines';
 import { installErrorNotes } from '../../src/ports/errorNotes';
 import { makeZombie } from '../backend/zombieProcess';
 import {
@@ -226,3 +227,6 @@ it('logs the entire deferred folder-switch failure after its reply', () => {
   reportFolderSwitch(log, fail(error));
   expect(lines.map((line) => JSON.parse(line))).toEqual([{ at, event: 'folderSwitchFailed', error }]);
 });
+
+vi.setConfig(processDeadlines('testTimeout', 'hookTimeout'));
+export const keepDefaultDeadlines = true;

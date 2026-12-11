@@ -1,6 +1,8 @@
 import { constants } from 'node:os';
+import { fileURLToPath } from 'node:url';
 import {
-  type ChildProcess, fork, type ForkOptions, spawn, type SpawnOptions, spawnSync, type SpawnSyncOptions,
+  ChildProcess, fork, type ForkOptions, spawn, type SpawnOptions,
+  spawnSync, type SpawnSyncOptions, type SpawnSyncReturns,
 } from 'node:child_process';
 import { chained, expected, isKind } from '../src/domain/errors';
 import { noted } from '../src/ports/errorNotes';
@@ -86,7 +88,8 @@ function managedTaskkill(name: string, phases: ChildPhases) {
 }
 
 function signalHandle(child: ChildProcess, signal: NodeJS.Signals) {
-  if (!nativeOwnedHandleSignal(child, constants.signals[signal])) child.kill(signal);
+  if (child instanceof ChildProcess && nativeOwnedHandleSignal(child, constants.signals[signal])) return;
+  child.kill(signal);
 }
 
 function killActions(child: ChildProcess, name: string, phases: ChildPhases, tree: boolean) {
@@ -199,16 +202,44 @@ function childHandle(
 
 /** Forward a real fork at a test-side transport seam, keeping its exact Node handle. */
 export function forwardOwnedFork(
-  file: string, args: string[], options: ForkOptions, attached?: (child: ChildProcess) => void,
+  file: string | URL, args: readonly string[], options: ForkOptions, attached?: (child: ChildProcess) => void,
+  observe = true,
 ): ChildProcess {
   const name = `forwarded fork of ${file}`;
   const phases = admitChild(name);
-  const original = nativeOwnedLaunch('fork', file, args, options, phases, (child) => {
-    observeChild(child, { name }, phases, false, true, 'exit', attached);
+  const target = typeof file === 'string' ? file : fileURLToPath(file);
+  const original = nativeOwnedLaunch('fork', target, [...args], options, phases, (child) => {
+    if (observe) observeChild(child, { name }, phases, false, true, 'exit', attached);
+    else attached?.(child);
     return child;
   }, () => waitBefore(phases.clock, phases.workBy) !== undefined, false);
   if (!original) throw new Error('Forwarded fork requires the native test child owner');
   return original;
+}
+
+/** Preserve the real handle and stdio for code that observes launcher events. */
+export function forwardOwnedSpawn(
+  file: string, args: string[], options: SpawnOptions, confirm: 'exit' | 'close' = 'close',
+  attachOwner?: (child: ChildProcess) => void,
+): ChildProcess {
+  const name = `forwarded spawn of ${file}`;
+  const phases = admitChild(name);
+  const attach = (child: ChildProcess) => {
+    if (attachOwner) attachOwner(child);
+    else observeChild(child, { name }, phases, options.detached === true, true, confirm);
+    return child;
+  };
+  return nativeOwnedLaunch('spawn', file, args, options, phases, attach,
+    () => waitBefore(phases.clock, phases.workBy) !== undefined, false) ?? attach(spawn(file, args, options));
+}
+
+export function signalOwnedChild(child: ChildProcess, signal: NodeJS.Signals): boolean {
+  return nativeOwnedHandleSignal(child, constants.signals[signal]) || child.kill(signal);
+}
+
+/** Deliver to a PID after the caller has checked that it still belongs to its fixture. */
+export function signalOwnedPid(pid: number, signal: NodeJS.Signals): boolean {
+  return nativeOwnedPidSignal(pid, constants.signals[signal]) || process.kill(pid, signal);
 }
 
 /** Admit before the syscall and bind observations before exposing fixture I/O. */
@@ -236,21 +267,43 @@ export function runChild(spec: ChildSpec & { input?: string }): Promise<ChildRes
   }
 }
 
-type SyncOptions = Pick<SpawnSyncOptions, 'cwd' | 'env' | 'input' | 'encoding' | 'stdio'> & { timeout: number };
+type SyncOptions = Pick<
+  SpawnSyncOptions, 'cwd' | 'env' | 'input' | 'encoding' | 'stdio' | 'maxBuffer' | 'windowsHide'
+> & { timeout: number };
 
 /** Run one direct leaf with a native timeout, since owner timers cannot run during a synchronous wait. */
+export function runSync(
+  file: string, args: readonly string[], options: SyncOptions & { encoding: 'utf8' },
+): SpawnSyncReturns<string>;
+export function runSync(
+  file: string, args: readonly string[], options: SyncOptions,
+): SpawnSyncReturns<string | Buffer>;
 export function runSync(file: string, args: readonly string[], options: SyncOptions) {
-  const { cwd, env, input, encoding, stdio, timeout: requested } = options;
+  const { timeout: requested, ...nativeOptions } = options;
   if (!Number.isSafeInteger(requested) || requested < 1) throw new TypeError('Expected a positive sync timeout');
   const phases = admitChild(file);
   const remaining = waitBefore(phases.clock, phases.workBy);
   if (remaining === undefined) throw new Error(`No synchronous process work time remains for ${file}`);
   const bounded: SpawnSyncOptions = {
-    cwd, env, input, encoding, stdio, timeout: Math.min(requested, remaining), killSignal: 'SIGKILL',
+    ...nativeOptions, timeout: Math.min(requested, remaining), killSignal: 'SIGKILL',
   };
   return nativeOwnedSync(file, [...args], bounded, (argv, prepared) => {
     return spawnSync(file, argv, prepared);
   });
+}
+
+/** The throwing form for callers that need the command output or its exact failure. */
+export function runSyncOutput(
+  file: string, args: readonly string[], options: SyncOptions & { encoding: 'utf8' },
+): string;
+export function runSyncOutput(file: string, args: readonly string[], options: SyncOptions): Buffer;
+export function runSyncOutput(file: string, args: readonly string[], options: SyncOptions): string | Buffer {
+  const result = runSync(file, args, options);
+  if (result.status !== 0 || result.error) {
+    const error = result.error ?? new Error(`Command failed: ${[file, ...args].join(' ')}\n${result.stderr ?? ''}`);
+    throw Object.assign(error, result, { cmd: [file, ...args].join(' ') });
+  }
+  return result.stdout;
 }
 
 export type ProofHostHandoff = Readonly<{ pid: number; start: string }>;

@@ -4,7 +4,7 @@ import { processDeadlines } from '../setup/processDeadlines';
 import { describe, it, expect, vi } from 'vitest';
 import { chained } from '../../src/domain/errors';
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
-import { execFileSync } from 'node:child_process';
+import { runSyncOutput } from '../processChild';
 import { libreOfficeConverter } from '../../src/backend/convert';
 import { exportDocument, spreadsheetDocument, parseCsv, sheetPart, tableFrom } from '../../src/domain/sheets';
 import { libreOfficeSheets } from '../../src/backend/spreadsheets';
@@ -26,7 +26,7 @@ async function fileOf(ext: string, sheets: [string, (string | number)[][]][]): P
   fs.writeFileSync(x, await workbook(spreadsheetDocument(sheets.map(([name, rows]) => ({ name, rows })))));
   if (ext === 'xlsx') return x;
   const args = [`-env:UserInstallation=file://${dir}/p`, '--headless', '--convert-to', ext, '--outdir', dir, x];
-  execFileSync(soffice, args, { timeout: processTimeout, stdio: 'ignore' });
+  runSyncOutput(soffice, args, { timeout: processTimeout, stdio: 'ignore' });
   return path.join(dir, `book.${ext}`);
 }
 
@@ -53,7 +53,7 @@ function handMadeXlsx(rows: string[]): string {
     + '<cellXfs count="5"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>'
     + `${xf(22)}${xf(14)}${xf(2)}${xf(9)}</cellXfs></styleSheet>`);
   put('xl/worksheets/sheet1.xml', `<worksheet xmlns="${main}"><sheetData>${rows.map((r, i) => `<row r="${i + 1}">${r}</row>`).join('')}</sheetData></worksheet>`);
-  execFileSync('zip', ['-q', '-r', path.join(dir, 'book.xlsx'), '.'], {
+  runSyncOutput('zip', ['-q', '-r', path.join(dir, 'book.xlsx'), '.'], {
     timeout: processTimeout, cwd: path.join(dir, 'x'),
   });
   return path.join(dir, 'book.xlsx');
@@ -218,7 +218,7 @@ describe.skipIf(!has)('spreadsheets through LibreOffice', () => {
     const dir = tmp(); const x = path.join(dir, 'e.xlsx'); fs.writeFileSync(x, bytes);
     const back = await lo.sheets!(x);
     expect(back[0].name).toBe('Q&A log'); expect(back[0].grid.slice(0, 3)).toEqual([['No.', 'Question'], ['1', long], ['2', 'Two\nlines']]);
-    execFileSync('unzip', ['-q', x, '-d', path.join(dir, 'x')], { timeout: processTimeout });
+    runSyncOutput('unzip', ['-q', x, '-d', path.join(dir, 'x')], { timeout: processTimeout });
     const sheet = fs.readFileSync(path.join(dir, 'x/xl/worksheets/sheet1.xml'), 'utf8'); const styles = fs.readFileSync(path.join(dir, 'x/xl/styles.xml'), 'utf8');
     const widths = [...sheet.matchAll(/<col [^>]*width="([\d.]+)"/g)].map((m) => +m[1]);
     expect(widths.length).toBeGreaterThanOrEqual(2); expect(widths[1]).toBeGreaterThan(widths[0] * 3);

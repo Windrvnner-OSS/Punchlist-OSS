@@ -3,7 +3,7 @@
 import { processDeadlines } from '../setup/processDeadlines';
 import { describe, it, expect, vi } from 'vitest';
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
-import { execFileSync } from 'node:child_process';
+import { runSyncOutput } from '../processChild';
 import { libreOfficeConverter } from '../../src/backend/convert';
 import { editXlsx } from '../../src/backend/xlsxEdit';
 import { readZip, partText } from '../../src/backend/zipParts';
@@ -28,7 +28,7 @@ function book(rows: string[], o: { in1904?: boolean } = {}): string {
   put('xl/_rels/workbook.xml.rels', `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="${rel}/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId3" Type="${rel}/styles" Target="styles.xml"/></Relationships>`);
   put('xl/styles.xml', styles);
   put('xl/worksheets/sheet1.xml', `<worksheet xmlns="${main}" xmlns:r="${rel}"><sheetData>${[header, ...rows].join('')}</sheetData></worksheet>`);
-  execFileSync('zip', ['-q', '-X', '-r', path.join(dir, 'log.xlsx'), '.'], {
+  runSyncOutput('zip', ['-q', '-X', '-r', path.join(dir, 'log.xlsx'), '.'], {
     timeout: processTimeout, cwd: path.join(dir, 'x'),
   });
   return path.join(dir, 'log.xlsx');

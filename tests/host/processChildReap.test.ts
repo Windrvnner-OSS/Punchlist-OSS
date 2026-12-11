@@ -3,7 +3,7 @@ import { EventEmitter } from 'node:events';
 import childProcess from 'node:child_process';
 import { onTestFinished, expect, test, vi } from 'vitest';
 import { processTimeout } from '../deadlines';
-import { reapAtTestEnd } from '../processChild';
+import { forwardOwnedSpawn, reapAtTestEnd, signalOwnedChild } from '../processChild';
 import { processDeadlines } from '../setup/processDeadlines';
 import { currentProcessEntry } from '../setup/processLaunchContext';
 
@@ -11,9 +11,11 @@ vi.setConfig(processDeadlines('testTimeout'));
 
 test('a production launch spy leaves the child alive until the body ends, then reaps it before the ceiling', () => {
   const ceiling = currentProcessEntry()!.outerBy;
-  const spawn = childProcess.spawn;
   const spy = vi.spyOn(childProcess, 'spawn');
-  const launch = () => spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' });
+  const launch = () => forwardOwnedSpawn(
+    process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' }, 'close',
+    (child) => { reapAtTestEnd(child, 'the production launch spy child'); },
+  );
   let child: ReturnType<typeof launch> | undefined;
   // Vitest runs finish callbacks in reverse registration order, so this observes the completed reaper.
   onTestFinished(() => {
@@ -23,12 +25,11 @@ test('a production launch spy leaves the child alive until the body ends, then r
       expect(child.signalCode ?? child.exitCode, 'the reaper confirmed exit').not.toBeNull();
       expect(performance.now()).toBeLessThan(ceiling);
     } finally {
-      if (child.signalCode === null && child.exitCode === null) child.kill('SIGKILL');
+      if (child.signalCode === null && child.exitCode === null) signalOwnedChild(child, 'SIGKILL');
     }
   });
   spy.mockImplementation(() => {
     child = launch();
-    reapAtTestEnd(child, 'the production launch spy child');
     return child;
   });
   const observed = childProcess.spawn(process.execPath);

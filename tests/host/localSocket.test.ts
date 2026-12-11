@@ -1,4 +1,4 @@
-import { execFileSync } from 'node:child_process';
+import { runSyncOutput } from '../processChild';
 import { startChildChannel } from '../childMessage';
 import { processDeadlines } from '../setup/processDeadlines';
 import { randomUUID } from 'node:crypto';
@@ -290,7 +290,7 @@ function windowsPipeCheck(script: string) {
     const host = start('host', endpoint);
     try {
       expect(await message(host)).toBe('listening');
-      execFileSync('powershell.exe', [
+      runSyncOutput('powershell.exe', [
         '-NoProfile', '-NonInteractive', '-File', script, win32.basename(endpoint),
       ], { stdio: 'inherit', timeout: WINDOWS_POWERSHELL_TIMEOUT_MS, env: windowsPowerShellEnv() });
     } finally {

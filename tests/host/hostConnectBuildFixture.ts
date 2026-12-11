@@ -1,4 +1,6 @@
-import { expect } from 'vitest';
+import { expect, vi } from 'vitest';
+import type { ChildProcess } from 'node:child_process';
+import { signalOwnedChild } from '../processChild';
 import type { Plugin } from 'vite';
 import { normalizeFixtureSource } from './fixtureSource';
 
@@ -55,4 +57,17 @@ export function hostConnectFixturePlugin(outside: boolean): Plugin {
       }
     },
   };
+}
+
+/** Route only the original fixture handles through this bundled connector's stop seam. */
+export function ownConnectorStops(find: (pid: number) => ChildProcess | undefined) {
+  const kill = process.kill;
+  vi.spyOn(process, 'kill').mockImplementation((pid, signal) => {
+    const child = find(pid);
+    if (child && (signal === 'SIGTERM' || signal === 'SIGKILL')) {
+      if (child.exitCode === null && child.signalCode === null) signalOwnedChild(child, signal);
+      return true;
+    }
+    return kill(pid, signal);
+  });
 }

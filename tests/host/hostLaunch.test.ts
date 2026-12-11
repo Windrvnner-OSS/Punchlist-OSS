@@ -21,10 +21,10 @@ import { resolveInstall } from '../../src/host/install';
 import { ownershipEndpoint } from '../../src/host/ownership';
 import type { connectOrStart } from '../../src/host/connect';
 import { buildHostFixture } from './buildHostFixture';
-import { hostConnectFixturePlugin } from './hostConnectBuildFixture';
+import { hostConnectFixturePlugin, ownConnectorStops } from './hostConnectBuildFixture';
 import { normalizeFixtureSource, replaceFixtureSource as replace } from './fixtureSource';
 import { processTimeout } from './hostLifecycleHarness';
-import { reapAtTestEnd, startChild } from '../processChild';
+import { forwardOwnedFork, reapAtTestEnd, signalOwnedChild, startChild } from '../processChild';
 
 /** The start time is its five-second least here, as the hello time is in the other launch tests. */
 function shortStartPlugin(): Plugin {
@@ -128,7 +128,6 @@ function stuckDrainPlugin(): Plugin {
 let output: string;
 let start: typeof connectOrStart;
 const roots: string[] = [];
-const realFork = childProcess.fork;
 const processAlive = processRunning;
 async function until(done: () => boolean, seconds = 60) {
   for (const end = Date.now() + seconds * 1000; !done(); await new Promise((resolve) => setTimeout(resolve, 100))) {
@@ -151,14 +150,25 @@ beforeEach(() => onTestFinished(async () => {
   for (const root of roots.splice(0)) await fs.rm(root, { recursive: true, force: true });
 }));
 
-async function fixture(env: Record<string, string>, observe?: (child: childProcess.ChildProcess) => void) {
-  const fork = realFork;
-  vi.spyOn(childProcess, 'fork').mockImplementation((file, args, options) => {
-    const child = fork(file, args, { ...options, env: { ...process.env, ...env } });
-    // This spy owns the fork handle, not handles inherited by detached host work.
-    reapAtTestEnd(child, 'the observed launcher fork', 'exit');
+function forkObserved(
+  file: string | URL, args: readonly string[], options: childProcess.ForkOptions,
+  observe?: (child: childProcess.ChildProcess) => void,
+) {
+  return forwardOwnedFork(file, args, options, (child) => {
+    reapAtTestEnd(child, 'the host launcher fixture', 'exit');
     observe?.(child);
-    return child;
+  }, false);
+}
+
+async function fixture(
+  env: Record<string, string>, observe?: (child: childProcess.ChildProcess) => void,
+  findPrevious?: (pid: number) => childProcess.ChildProcess | undefined,
+) {
+  let launched: childProcess.ChildProcess | undefined;
+  ownConnectorStops((pid) => launched?.pid === pid ? launched : findPrevious?.(pid));
+  vi.spyOn(childProcess, 'fork').mockImplementation((file, args, options) => {
+    launched = forkObserved(file, args ?? [], { ...options, env: { ...process.env, ...env } }, observe);
+    return launched;
   });
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'punchlist-launch-'));
   roots.push(root);
@@ -245,13 +255,13 @@ test('a connection closed before hello is tried again until the endpoint is free
 }, processTimeout);
 
 test('a launcher ends a host whose start never finished and starts a working one', async () => {
-  const install = await fixture({});
+  let wedged: childProcess.ChildProcess | undefined;
+  const install = await fixture({}, undefined, (pid) => wedged?.pid === pid ? wedged : undefined);
   const { localPath } = install.places();
-  const wedged = realFork(path.join(output, 'host.mjs'), [install.home, install.soffice() as string], {
+  wedged = forkObserved(path.join(output, 'host.mjs'), [install.home, install.soffice() as string], {
     execArgv: [], stdio: ['ignore', 'ignore', 'ignore', 'ipc'], detached: true,
     env: { ...process.env, PUNCHLIST_TEST_HANG_OWNED: '1' },
   });
-  reapAtTestEnd(wedged, 'the wedged direct host');
   const exited = once(wedged, 'exit');
   await Promise.race([
     until(() => startMarks(localPath).length === 1),
@@ -280,22 +290,20 @@ test('a launcher ends a host whose start never finished and starts a working one
 test('a second host that loses the endpoint leaves the wedged host\'s start mark alone', async () => {
   const install = await fixture({});
   const { localPath } = install.places();
-  const spawn = (extra: Record<string, string>) => realFork(
+  const spawn = (extra: Record<string, string>) => forkObserved(
     path.join(output, 'host.mjs'), [install.home, install.soffice() as string],
     { execArgv: [], stdio: ['ignore', 'ignore', 'ignore', 'ipc'], detached: true, env: { ...process.env, ...extra } },
   );
   const wedged = spawn({ PUNCHLIST_TEST_HANG_OWNED: '1' });
-  reapAtTestEnd(wedged, 'the wedged first contender');
   wedged.unref();
   await until(() => startMarks(localPath).length === 1);
   const mark = path.join(localPath, startMarks(localPath)[0]);
   const before = readFileSync(mark, 'utf8');
   const loser = spawn({});
-  reapAtTestEnd(loser, 'the losing contender');
   await new Promise((resolve) => loser.once('exit', resolve));
   expect(readFileSync(mark, 'utf8')).toBe(before);
   expect(JSON.parse(before).pid).toBe(wedged.pid);
-  wedged.kill('SIGKILL');
+  signalOwnedChild(wedged, 'SIGKILL');
 }, processTimeout);
 
 /** A host forked straight to a log file, as the launcher forks it, for tests that signal it themselves. */
@@ -303,11 +311,10 @@ function forkLogged(install: ReturnType<typeof resolveInstall>, env: Record<stri
   const { localPath } = install.places();
   const file = path.join(localPath, 'direct.log');
   const fd = openSync(file, 'a');
-  const child = realFork(path.join(output, 'host.mjs'), [install.home, install.soffice() as string], {
+  const child = forkObserved(path.join(output, 'host.mjs'), [install.home, install.soffice() as string], {
     execArgv: [], stdio: ['ignore', fd, fd, 'ipc'], detached: true, env: { ...process.env, ...env },
   });
   closeSync(fd);
-  reapAtTestEnd(child, 'the direct host writing to the fixture log');
   child.unref();
   return { child, text: () => readFileSync(file, 'utf8') };
 }
@@ -323,7 +330,7 @@ test('SIGTERM to a host held in its start ends it at the stop bound, the step in
   const install = await fixture({});
   const { child, text } = forkLogged(install, { PUNCHLIST_TEST_HANG_OWNED: '1' });
   await until(() => startMarks(install.places().localPath).length === 1);
-  child.kill('SIGTERM');
+  signalOwnedChild(child, 'SIGTERM');
   const code = await exitOf(child);
   if (!signalDrains) return expect(processAlive(child.pid as number)).toBe(false);
   expect(code).toBe(1);
@@ -339,7 +346,7 @@ test('SIGTERM to a ready host ends it, and the endpoint is free for the next hos
   const [log] = hostLogs(localPath);
   const pid = JSON.parse(readFileSync(path.join(localPath, log), 'utf8').split('\n')[0]).pid;
   expect(launched?.pid).toBe(pid);
-  launched!.kill('SIGTERM');
+  signalOwnedChild(launched!, 'SIGTERM');
   await until(() => !processAlive(pid));
   if (signalDrains) expect(readFileSync(path.join(localPath, log), 'utf8')).toContain('"event":"stopped"');
   await first.close();

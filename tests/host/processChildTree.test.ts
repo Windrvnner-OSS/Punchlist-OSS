@@ -4,9 +4,9 @@ import path from 'node:path';
 import { withDetachedProofHostCleanup } from '../cli/proof/detachedHostCleanup';
 import { stopHostsUnder } from '../cli/proof/program';
 import { expect, test, vi } from 'vitest';
-import { holdsProcess, processRunning, processStartTime } from '../../src/backend/processIdentity';
+import { processRunning } from '../../src/backend/processIdentity';
 import { LATE, settledWithin } from '../../src/host/boundedWait';
-import { runChild, startChild } from '../processChild';
+import { proofHostStart, runChild, startChild, stopLifecycleHost } from '../processChild';
 import { processDeadlines } from '../setup/processDeadlines';
 
 vi.setConfig(processDeadlines('testTimeout'));
@@ -77,7 +77,7 @@ test('failed fixture work still stops its detached host before removal', async (
       expect((await launchDetachedHost(folder, pidFile, stopWitness)).code).toBe(0);
       await vi.waitFor(() => expect(existsSync(pidFile)).toBe(true));
       const pid = Number(readFileSync(pidFile, 'utf8'));
-      const start = processStartTime(pid);
+      const start = await proofHostStart(pid, 'the detached proof host');
       expect(start).not.toBeNull();
       identity = { pid, start: start! };
       writeFileSync(handoff, JSON.stringify(identity));
@@ -89,7 +89,7 @@ test('failed fixture work still stops its detached host before removal', async (
     if (process.platform !== 'win32') expect(readFileSync(stopWitness, 'utf8')).toBe('present');
     expect(existsSync(folder)).toBe(false);
   } finally {
-    if (identity && holdsProcess(identity.pid, identity.start)) process.kill(identity.pid, 'SIGKILL');
+    if (identity) await stopLifecycleHost(identity, 'the detached proof host');
     rmSync(folder, { recursive: true, force: true });
     rmSync(stopWitness, { force: true });
   }

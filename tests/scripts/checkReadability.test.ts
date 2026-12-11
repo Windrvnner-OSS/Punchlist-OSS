@@ -2,7 +2,7 @@
 // The readability hints (CLAUDE.md, "Readable code"): a too-complex function the branch changes anywhere, a new
 // function over 60 lines, and a file over 500 lines the branch makes longer are listed. The check never fails.
 import { processDeadlines } from '../setup/processDeadlines';
-import { execFileSync, spawnSync } from 'node:child_process';
+import { runSyncOutput, runSync } from '../processChild';
 import { mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -15,7 +15,8 @@ const script = path.resolve('scripts/check-readability.mjs');
 function branch(before: Record<string, string>, after: Record<string, string>, removed: string[] = []) {
   const dir = mkdtempSync(path.join(tmpdir(), 'readability-'));
   const identity = ['-c', 'user.name=t', '-c', 'user.email=t@example.com'];
-  const git = (...args: string[]) => execFileSync('git', [...identity, ...args], { timeout: processTimeout, cwd: dir });
+  const git = (...args: string[]) =>
+    runSyncOutput('git', [...identity, ...args], { timeout: processTimeout, cwd: dir });
   const write = (files: Record<string, string>) => {
     for (const [file, text] of Object.entries(files)) {
       mkdirSync(path.dirname(path.join(dir, file)), { recursive: true });
@@ -33,7 +34,7 @@ function branch(before: Record<string, string>, after: Record<string, string>, r
   write(after);
   git('add', '.');
   git('commit', '-qm', 'After');
-  return spawnSync(process.execPath, [script], { timeout: processTimeout, cwd: dir, encoding: 'utf8' });
+  return runSync(process.execPath, [script], { timeout: processTimeout, cwd: dir, encoding: 'utf8' });
 }
 
 /** A function with `branches` nested decisions, well past Biome's complexity limit of 15. */

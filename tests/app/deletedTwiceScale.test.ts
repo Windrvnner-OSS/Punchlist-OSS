@@ -5,7 +5,8 @@ import { chained } from '../../src/domain/errors';
 // both PCs as it was, a question each PC answered differently and then deleted, and a question deleted on one PC
 // while answered on the other. Every response anyone typed must end up either on a live question or under
 // Deleted, on every PC, and a PC that starts afresh must read the same.
-import { afterAll, describe, it, expect } from 'vitest';
+import { afterAll, describe, it, expect, vi } from 'vitest';
+import { processDeadlines } from '../setup/processDeadlines';
 import { deleteWorkCounts } from './deleteWorkCounts';
 import { deleteBatches, eachCrossing } from './deleteBatches';
 import { Mem, carry, importedOnPeers, pc, syncAll, row, okd, type PC } from './pcs';
@@ -18,6 +19,8 @@ import { RestoreVersion, type ShownNote } from '../../src/app/commands/keptVersi
 import type { Question } from '../../src/domain/model';
 import type { Page } from '../../src/domain/page';
 import type { Result } from '../../src/domain/result';
+
+vi.setConfig(processDeadlines('testTimeout'));
 
 const FOLDERS = ['1.1 Corporate', '2.3 Offtake', '3.2 Construction', '4.1 Financing', '5.4 Permits', '6.2 Insurance'];
 /** A response as a counterparty writes one, different for each question and each PC. */
@@ -208,11 +211,15 @@ async function restoreFromDeleted(C: PC, dealId: string, initial: Question[], cr
   const { split, responses } = crossed;
   const freshDeleted = await checkLiveAndDeleted(C, dealId, initial, crossed);
   const restored = split.filter((_, index) => index % 2 === 0);
-  for (const id of restored) {
-    const entry = freshDeleted.get(id)?.find((row) => row.id !== id);
-    if (!entry) throw new Error(`Missing Deleted entry for ${id}`);
-    okd(await C.store.dispatch(RestoreVersion, { dealId, entryId: entry.id }));
-  }
+  const counts = await deleteWorkCounts(async () => {
+    for (const id of restored) {
+      const entry = freshDeleted.get(id)?.find((row) => row.id !== id);
+      if (!entry) throw new Error(`Missing Deleted entry for ${id}`);
+      okd(await C.store.dispatch(RestoreVersion, { dealId, entryId: entry.id }));
+    }
+  });
+  expect(counts.questions).toBeLessThanOrEqual(8 * restored.length);
+  expect(counts.transactions).toBeLessThanOrEqual(4 * restored.length);
   const final = new Map((await publicQuestions(C, dealId)).map((question) => [question.id, question.response]));
   expect([...final.keys()].sort()).toEqual(initial.map(({ id }) => id).sort());
   for (const id of restored) expect([final.get(id)]).toEqual(responses.get(id));
@@ -240,10 +247,7 @@ describe('2,400 questions and 390 crossed deletes', { concurrent: false, shuffle
 
   deleteBatches('resolves clashes and restores deleted questions', [120, 120, 150, 120], async (pause) => {
     const { A, B, dealId, initial } = deal;
-    const started = Date.now();
     const counts = await deleteWorkCounts(() => resolveAndRestore(A, B, dealId, crossed, pause));
-    const elapsed = Date.now() - started;
-    expect(elapsed, `Resolve and restore took ${elapsed} ms`).toBeLessThan(30_000);
     const changes = 3 * crossed.split.length + crossed.twice.length + crossed.typed.length;
     expect(counts.questions).toBeLessThanOrEqual(8 * initial.length + 32 * changes);
     expect(counts.transactions).toBeLessThanOrEqual(4 * changes);

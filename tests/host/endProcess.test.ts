@@ -1,8 +1,8 @@
 // @vitest-environment node
 // Ending a process the launcher did not fork, as the next launcher ends a host whose start never finished.
 import { processDeadlines } from '../setup/processDeadlines';
-import { spawn } from 'node:child_process';
-import { reapAtTestEnd } from '../processChild';
+import { forwardOwnedSpawn, signalOwnedChild } from '../processChild';
+import type { ChildProcess } from 'node:child_process';
 import { once } from 'node:events';
 import { expect, it, vi } from 'vitest';
 import { processRunning } from '../../src/backend/processIdentity';
@@ -13,13 +13,14 @@ import { processTimeout } from '../deadlines';
 vi.setConfig(processDeadlines('testTimeout', 'hookTimeout'));
 
 const alive = processRunning;
+const endFixture = (child: ChildProcess, wait: number) => endProcess(child.pid!, wait, undefined, (_pid, signal) =>
+  signalOwnedChild(child, signal));
 
 it('ends a process that answers SIGTERM, without waiting out the bound', async () => {
-  const child = spawn('node', ['-e', 'setInterval(() => undefined, 1000)'], { stdio: 'ignore' });
-  reapAtTestEnd(child, 'the endProcess topology fixture');
+  const child = forwardOwnedSpawn('node', ['-e', 'setInterval(() => undefined, 1000)'], { stdio: 'ignore' });
   const exited = once(child, 'exit');
   const began = Date.now();
-  await endProcess(child.pid as number, 20_000);
+  await endFixture(child, 20_000);
   await exited;
   expect(Date.now() - began).toBeLessThan(10_000);
 }, processTimeout);
@@ -27,14 +28,13 @@ it('ends a process that answers SIGTERM, without waiting out the bound', async (
 // Windows ends the process at SIGTERM without running a handler (Node docs), so there it ends at once.
 it('kills a process that ignores SIGTERM once the bound passes', async () => {
   const script = "process.on('SIGTERM', () => {}); process.on('disconnect', () => {}); process.send('ready');";
-  const child = spawn(process.execPath, ['-e', script], { stdio: ['ignore', 'ignore', 'ignore', 'ipc'] });
-  reapAtTestEnd(child, 'the endProcess topology fixture');
+  const child = forwardOwnedSpawn(process.execPath, ['-e', script], { stdio: ['ignore', 'ignore', 'ignore', 'ipc'] });
   const exited = once(child, 'exit');
   const [ready] = await once(child, 'message');
   expect(ready).toBe('ready');
   const pid = child.pid!;
   expect(alive(pid)).toBe(true);
-  await endProcess(pid, 1_000);
+  await endFixture(child, 1_000);
   const [code, signal] = await exited;
   if (process.platform === 'win32') expect(code ?? signal).not.toBeNull();
   else expect([code, signal]).toEqual([null, 'SIGKILL']);
@@ -42,7 +42,9 @@ it('kills a process that ignores SIGTERM once the bound passes', async () => {
 }, processTimeout);
 
 it('returns at once for a process that is already gone', async () => {
-  await expect(endProcess(2 ** 22 + 12345, 1_000)).resolves.toBeUndefined();
+  await expect(endProcess(2 ** 22 + 12345, 1_000, undefined, () => {
+    throw Object.assign(new Error('process not found'), { code: 'ESRCH' });
+  })).resolves.toBeUndefined();
 });
 
 it('reports a process it may not signal instead of treating it as gone', async () => {

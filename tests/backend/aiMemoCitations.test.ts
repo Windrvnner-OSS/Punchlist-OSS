@@ -1,3 +1,4 @@
+import { processTimeout } from '../deadlines';
 import { processDeadlines } from '../setup/processDeadlines';
 // @vitest-environment node
 import { describing, FA, TS, val, quoted, tag } from './aiKit';
@@ -154,7 +155,7 @@ describe('deal memo model replies', () => {
       );
       expect(exported.ok, exported.ok ? undefined : exported.error.message).toBe(true);
     },
-    120_000,
+    processTimeout,
   );
 
   it('sends a long deal memo key risk write-up back to shorten and uses the shorter reply (#806)', async () => {

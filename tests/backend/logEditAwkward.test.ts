@@ -3,7 +3,7 @@
 import { processDeadlines } from '../setup/processDeadlines';
 import { describe, it, expect, vi } from 'vitest';
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
-import { execFileSync } from 'node:child_process';
+import { runSyncOutput } from '../processChild';
 import { libreOfficeConverter } from '../../src/backend/convert';
 import { editXlsx } from '../../src/backend/xlsxEdit';
 import { readZip, partText } from '../../src/backend/zipParts';
@@ -31,7 +31,7 @@ function book(o: { rows: string[]; before?: string; after?: string; table?: stri
     put('xl/tables/table1.xml', o.table);
     put('xl/worksheets/_rels/sheet1.xml.rels', `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="${rel}/table" Target="../tables/table1.xml"/></Relationships>`);
   }
-  execFileSync('zip', ['-q', '-X', '-r', path.join(dir, 'log.xlsx'), '.'], {
+  runSyncOutput('zip', ['-q', '-X', '-r', path.join(dir, 'log.xlsx'), '.'], {
     timeout: processTimeout, cwd: path.join(dir, 'x'),
   });
   return path.join(dir, 'log.xlsx');
@@ -114,7 +114,7 @@ describe.skipIf(!has)('what used to be refused', () => {
     const f = book({ rows: [`<row>${n('A2', 1)}${t('B2', 'DSCR?')}</row>`, `<row>${n('A3', 2)}${t('B3', 'EPC?')}</row>`] });
     const xml = partText(readZip(editXlsx(fs.readFileSync(f), 'Log', [{ kind: 'cell', row: 1, col: 2, value: '1.20x' }])), 'xl/worksheets/sheet1.xml')!;
     expect(xml).toContain('DSCR?');
-  });
+  }, processTimeout);
 });
 
 describe.skipIf(!has)('the LibreOffice path (.xls, .ods)', () => {
@@ -123,7 +123,7 @@ describe.skipIf(!has)('the LibreOffice path (.xls, .ods)', () => {
       const x = book({ name: 'Lender&apos;s &quot;Q&amp;A&quot;', rows: [`<row r="2">${n('A2', 1)}${t('B2', 'DSCR?')}</row>`, `<row r="3" hidden="1">${n('A3', 2)}${t('B3', 'EPC?')}</row>`] });
       const dir = path.dirname(x);
       const args = [`-env:UserInstallation=file://${dir}/p`, '--headless', '--convert-to', ext, '--outdir', dir, x];
-      execFileSync(soffice, args, { timeout: processTimeout, stdio: 'ignore' });
+      runSyncOutput(soffice, args, { timeout: processTimeout, stdio: 'ignore' });
       const f = path.join(dir, `log.${ext}`);
       // the log as sent is read once: its sheet name and what the written log is checked against (#102)
       const before = await lo.sheets!(f);
@@ -135,7 +135,7 @@ describe.skipIf(!has)('the LibreOffice path (.xls, .ods)', () => {
       const xlsxArgs = [
         `-env:UserInstallation=file://${dir}/p`, '--headless', '--convert-to', 'xlsx', '--outdir', xlsx, out,
       ];
-      execFileSync(soffice, xlsxArgs, { timeout: processTimeout, stdio: 'ignore' });
+      runSyncOutput(soffice, xlsxArgs, { timeout: processTimeout, stdio: 'ignore' });
       const xml = partText(readZip(fs.readFileSync(path.join(xlsx, 'out.xlsx'))), 'xl/worksheets/sheet1.xml')!;
       expect(xml.match(/<row r="4"[^>]*>/)![0]).not.toMatch(/hidden="1"|hidden="true"/);
     }, processTimeout);
@@ -152,20 +152,20 @@ describe.skipIf(!has)('more .xlsx shapes', () => {
   it('a print area still covers the new rows', async () => {
     const f = book({ rows: [`<row r="2">${n('A2', 1)}${t('B2', 'DSCR?')}</row>`] });
     const dir = tmp();
-    execFileSync('unzip', ['-q', f, '-d', dir], { timeout: processTimeout });
+    runSyncOutput('unzip', ['-q', f, '-d', dir], { timeout: processTimeout });
     const w = path.join(dir, 'xl/workbook.xml'); fs.writeFileSync(w, fs.readFileSync(w, 'utf8').replace('</sheets>', '</sheets><definedNames><definedName name="_xlnm.Print_Area" localSheetId="0">Log!$A$1:$D$2</definedName></definedNames>'));
     const g = path.join(tmp(), 'log.xlsx');
-    execFileSync('zip', ['-q', '-X', '-r', g, '.'], { timeout: processTimeout, cwd: dir });
+    runSyncOutput('zip', ['-q', '-X', '-r', g, '.'], { timeout: processTimeout, cwd: dir });
     const bytes = editXlsx(fs.readFileSync(g), 'Log', add(1, [0, 2], [1, 'EPC?']));
     expect(partText(readZip(bytes), 'xl/workbook.xml')).not.toContain('$A$1:$D$2');
-  });
+  }, processTimeout);
   it('a zip streamed with data descriptors, and an x: prefixed sheet with CRLF, are edited', async () => {
     const f = book({ rows: [`<row r="2">${n('A2', 1)}${t('B2', 'DSCR?')}</row>`] });
     const dir = tmp();
-    execFileSync('unzip', ['-q', f, '-d', dir], { timeout: processTimeout });
+    runSyncOutput('unzip', ['-q', f, '-d', dir], { timeout: processTimeout });
     const s = path.join(dir, 'xl/worksheets/sheet1.xml'); fs.writeFileSync(s, fs.readFileSync(s, 'utf8').replace(/<(\/?)(worksheet|sheetData|row|c|is|t|tableParts|tablePart)\b/g, '<$1x:$2').replace(`xmlns="${main}"`, `xmlns:x="${main}"`).replace(/\n/g, '\r\n'));
     const streamed = path.join(tmp(), 'log.xlsx');
-    const zip = execFileSync('zip', ['-q', '-r', '-fd', '-', '.'], { timeout: processTimeout, cwd: dir });
+    const zip = runSyncOutput('zip', ['-q', '-r', '-fd', '-', '.'], { timeout: processTimeout, cwd: dir });
     fs.writeFileSync(streamed, zip);
     const r = await write(streamed, add(1, [0, 2], [1, 'EPC?']));
     expect(r.wrong).toBeNull(); expect(r.xml).toContain('<x:row r="3"');

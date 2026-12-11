@@ -1,3 +1,4 @@
+import type { ChildProcess } from 'node:child_process';
 import { EventEmitter } from 'node:events';
 import { PassThrough } from 'node:stream';
 import { expect, test, TestRunner, vi } from 'vitest';
@@ -24,52 +25,59 @@ vi.mock('../../../src/backend/officeProcess', async (load) => {
   return { ...actual, killTree };
 });
 
-vi.mock('node:child_process', async (importOriginal) => ({
-  ...await importOriginal<typeof import('node:child_process')>(),
-  // Keep the 60-second proof on a virtual clock without substituting the deadline logic.
-  spawn: (file: string, argv: string[]) => {
-    fakeChild.launches++;
-    fakeChild.disposed = false;
-    const stdin = new PassThrough();
-    const stdout = new PassThrough();
-    const stderr = new PassThrough();
-    const child = Object.assign(new EventEmitter(), {
-      pid: 1, stdin, stdout, stderr, stdio: [stdin, stdout, stderr], connected: false,
-      unref: () => { fakeChild.disposed = true; },
-    });
-    if (file.endsWith('taskkill.exe')) {
-      fakeChild.taskkill = [file, ...argv];
-      child.unref = () => { fakeChild.helperDisposed = true; };
-      if (fakeChild.status !== 'stall') {
-        setTimeout(() => {
-          if (fakeChild.status === 0) fakeChild.kill();
-          else stderr.write(fakeChild.status === 128 ? 'ERROR: The process was not found.' : 'permission denied');
-          child.emit('close', fakeChild.status, null);
-        }, 1);
-      }
-      return Object.assign(child, { kill: () => {
-        fakeChild.fallback++;
-        child.emit('exit', null, 'SIGKILL');
-        child.emit('close', null, 'SIGKILL');
-      } });
+// The native owner uses captured launchers, so supply the fake handle at the owner's launch seam.
+vi.mock('../../processChildGuardOwner', async (load) => {
+  const actual = await load<typeof import('../../processChildGuardOwner')>();
+  const nativeOwnedLaunch: typeof actual.nativeOwnedLaunch = (_operation, file, argv, _options, _phases, attach) =>
+    attach(fakeSpawn(file, argv) as unknown as ChildProcess);
+  return { ...actual, nativeOwnedLaunch };
+});
+
+// The fake PID never identifies a real process group.
+vi.mock('../../processChildGuardGroup', () => ({ captureOwnedGroup: () => undefined }));
+
+function fakeSpawn(file: string, argv: string[]) {
+  fakeChild.launches++;
+  fakeChild.disposed = false;
+  const stdin = new PassThrough();
+  const stdout = new PassThrough();
+  const stderr = new PassThrough();
+  const child = Object.assign(new EventEmitter(), {
+    pid: 1, stdin, stdout, stderr, stdio: [stdin, stdout, stderr], connected: false,
+    unref: () => { fakeChild.disposed = true; },
+  });
+  if (file.endsWith('taskkill.exe')) {
+    fakeChild.taskkill = [file, ...argv];
+    child.unref = () => { fakeChild.helperDisposed = true; };
+    if (fakeChild.status !== 'stall') {
+      setTimeout(() => {
+        if (fakeChild.status === 0) fakeChild.kill();
+        else stderr.write(fakeChild.status === 128 ? 'ERROR: The process was not found.' : 'permission denied');
+        child.emit('close', fakeChild.status, null);
+      }, 1);
     }
-    const runtime = Number(argv[2]);
-    const finish = Number.isFinite(runtime) ? setTimeout(() => {
-      child.emit('exit', 0, null);
-      child.stdout.write('done');
-      child.stderr.write('tail');
-      setTimeout(() => child.emit('close', 0, null), 1);
-    }, runtime) : undefined;
-    fakeChild.kill = () => {
-      clearTimeout(finish);
-      child.emit('close', null, 'SIGKILL');
-    };
     return Object.assign(child, { kill: () => {
       fakeChild.fallback++;
-      fakeChild.kill();
+      child.emit('exit', null, 'SIGKILL');
+      child.emit('close', null, 'SIGKILL');
     } });
-  },
-}));
+  }
+  const runtime = Number(argv[2]);
+  const finish = Number.isFinite(runtime) ? setTimeout(() => {
+    child.emit('exit', 0, null);
+    child.stdout.write('done');
+    child.stderr.write('tail');
+    setTimeout(() => child.emit('close', 0, null), 1);
+  }, runtime) : undefined;
+  fakeChild.kill = () => {
+    clearTimeout(finish);
+    child.emit('close', null, 'SIGKILL');
+  };
+  return Object.assign(child, { kill: () => {
+    fakeChild.fallback++;
+    fakeChild.kill();
+  } });
+}
 
 function useProofClock() {
   const started = TestRunner.getCurrentTest()?.result?.startTime;

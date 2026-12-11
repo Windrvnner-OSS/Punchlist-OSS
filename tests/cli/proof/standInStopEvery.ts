@@ -1,5 +1,5 @@
-import { execFileSync } from 'node:child_process';
-import { appendFileSync, existsSync, writeFileSync } from 'node:fs';
+import { performance } from 'node:perf_hooks';
+import { appendFileSync, existsSync, renameSync, writeFileSync } from 'node:fs';
 import { processTimeout } from '../../deadlines';
 
 export { standInScript } from './standInHold';
@@ -25,20 +25,16 @@ export function observeProofPending(sidecar: string, entries: unknown[]) {
   if (!root || !entries.length || !existsSync(`${root}/armed`)) return;
   // Let earlier requests in this batch publish their receipts before inspecting a later pending append.
   if (++publications !== 12) return;
-  // The child watches for the parent's release while the writer is quiescent. No folder operations are substituted.
-  const watch = `
-    const fs = require('node:fs');
-    const [root, sidecar] = process.argv.slice(1);
-    const watcher = fs.watch(root, release);
-    function release() { if (fs.existsSync(root + '/release')) watcher.close(); }
-    fs.writeFileSync(root + '/publishing', sidecar);
-    fs.renameSync(root + '/publishing', root + '/published');
-    release();
-  `;
-  // The test owns the named wait and releases this watcher. Its timeout is only a backstop if the test dies.
-  execFileSync(process.execPath, ['-e', watch, root, sidecar], {
-    killSignal: 'SIGKILL', timeout: processTimeout, stdio: 'ignore',
-  });
+  writeFileSync(`${root}/publishing`, sidecar);
+  renameSync(`${root}/publishing`, `${root}/published`);
+  // Keep the writer quiescent until the external proof releases it. The deadline is the backstop.
+  const deadline = performance.now() + processTimeout;
+  const pause = new Int32Array(new SharedArrayBuffer(4));
+  while (!existsSync(`${root}/release`)) {
+    const remaining = deadline - performance.now();
+    if (remaining <= 0) throw new Error('The proof did not release the pending append');
+    Atomics.wait(pause, 0, 0, Math.min(10, remaining));
+  }
   writeFileSync(`${root}/continued`, '');
 }
 

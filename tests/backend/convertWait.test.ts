@@ -1,7 +1,7 @@
 // @vitest-environment node
 // Editing the control file's convertWait changes how long a conversion can take.
 import { processDeadlines } from '../setup/processDeadlines';
-import { type ChildProcess, type SpawnOptions } from 'node:child_process';
+import { type ChildProcess } from 'node:child_process';
 import { once } from 'node:events';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -9,7 +9,8 @@ import path from 'node:path';
 import { expect, it, onTestFinished, vi } from 'vitest';
 import { libreOfficeConverter } from '../../src/backend/convert';
 import { processTimeout } from '../deadlines';
-import { reapAtTestEnd } from '../processChild';
+import { forwardOwnedSpawn } from '../processChild';
+import { ownedOfficeTransport } from '../setup/officeTransport';
 import { deferred } from '../fixtures/deferred';
 
 const convertWait = vi.hoisted(() => 400);
@@ -24,25 +25,31 @@ vi.mock('../../src/control', async (original) => {
   return { ...actual, control: { ...actual.control, timings } };
 });
 
-vi.mock('node:child_process', async (original) => {
-  const actual = await original<typeof import('node:child_process')>();
+vi.mock('../../src/backend/officeProcess', async (original) => {
+  const office = await original<typeof import('../../src/backend/officeProcess')>();
   return {
-    ...actual,
-    spawn(file: string, args: string[], options: SpawnOptions) {
-      if (!args.some((arg) => arg.startsWith('-env:UserInstallation='))) {
-        const child = actual.spawn(file, args, options);
-        reapAtTestEnd(child, 'the converter taskkill helper');
-        return child;
-      }
-      const child = actual.spawn(process.execPath, ['-e', fixture.script], {
-        ...options, stdio: [...(options.stdio as ('ignore' | number)[]), 'ipc'],
+    ...office,
+    async run(file: string, args: string[], timeout: number) {
+      const transport = await ownedOfficeTransport();
+      return office.run(file, args, timeout, {
+        ...transport,
+        spawn(_file, _args, options) {
+          const child = transport.spawn(process.execPath, ['-e', fixture.script], {
+            ...options, stdio: [...(options.stdio as ('ignore' | number)[]), 'ipc'],
+          });
+          fixture.started?.(child);
+          return child;
+        },
       });
-      reapAtTestEnd(child, 'the substituted converter launcher');
-      fixture.started?.(child);
-      return child;
     },
   };
 });
+
+vi.mock('node:child_process', async (original) => ({
+  ...await original<typeof import('node:child_process')>(),
+  // Only the Windows timeout helper still launches through the production default.
+  spawn: (...args: Parameters<typeof forwardOwnedSpawn>) => forwardOwnedSpawn(...args),
+}));
 
 async function withConverter(script: string, test: (run: Promise<unknown>, child: ChildProcess) => Promise<void>) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'convert-wait-'));

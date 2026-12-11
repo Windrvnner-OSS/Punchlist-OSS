@@ -38,7 +38,9 @@ jobs:
         with:
           node-version-file: .nvmrc
           cache: npm
-      - run: node --test tests/scripts/ciAptInstall.spec.mjs
+      - run: >-
+          node -r ./tests/processChildGuard.cjs --test --experimental-test-isolation=none
+          tests/scripts/ciAptInstall.spec.mjs
       - run: npm ci
       - run: npm run check:static
       # reads GitHub, so only CI runs it: every issue an allowance names must still be open
@@ -195,7 +197,9 @@ jobs:
           "after: $after"
           if ($after -ne 0) { exit 1 }
       - if: matrix.kind == 'guard'
-        run: node --test tests/host/ciInstallOffice.spec.mjs
+        run: >-
+          node -r ./tests/processChildGuard.cjs --test --experimental-test-isolation=none
+          tests/host/ciInstallOffice.spec.mjs
       - run: ./scripts/ci-install-office-windows.ps1
       - run: node scripts/socket-test-build.mjs
       - run: node scripts/host-build.mjs
@@ -264,7 +268,7 @@ jobs:
           key: meaning-models-${{ hashFiles('vendor/meaning-models/SHA256SUMS') }}
       - run: npm run cli:build
       - run: npm run models:verify
-      - run: node tests/host/meaningStaged.spec.mjs
+      - run: node -r ./tests/processChildGuard.cjs tests/host/meaningStaged.spec.mjs
       - name: Test offline meaning relevance
         env:
           PUNCHLIST_MEANING_RELEVANCE: '1'

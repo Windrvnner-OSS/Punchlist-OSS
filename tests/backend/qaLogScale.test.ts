@@ -4,7 +4,7 @@ import { diligenceQuestions } from './dealList';
 import { processDeadlines } from '../setup/processDeadlines';
 import { describe, it, expect, vi } from 'vitest';
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
-import { execFileSync } from 'node:child_process';
+import { runSyncOutput } from '../processChild';
 import { libreOfficeConverter } from '../../src/backend/convert';
 import { nodeQaLogs } from '../../src/backend/qaLogs';
 import { logWrite } from '../../src/domain/logWrite';
@@ -35,7 +35,7 @@ function bigLog(dir: string): string {
     rows.push(`<row r="${i + 1}">${[String(i), text(i), i % 2 ? 'Lender A' : 'Bidder C', theirs, theirs ? 'Answered' : 'Open'].map((v, j) => c(j, i + 1, v)).join('')}</row>`);
   }
   put('xl/worksheets/sheet1.xml', `<worksheet xmlns="${main}"><sheetData>${rows.join('')}</sheetData></worksheet>`);
-  execFileSync('zip', ['-q', '-r', path.join(dir, 'Proseware Q&A.xlsx'), '.'], { timeout: processTimeout, cwd: x });
+  runSyncOutput('zip', ['-q', '-r', path.join(dir, 'Proseware Q&A.xlsx'), '.'], { timeout: processTimeout, cwd: x });
   return dir;
 }
 

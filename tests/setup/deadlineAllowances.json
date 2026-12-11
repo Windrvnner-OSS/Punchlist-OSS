@@ -324,13 +324,6 @@
       ]
     }
   ],
-  "tests/backend/aiMemoCitations.test.ts": [
-    {
-      "kind": "test",
-      "timeout": 120000,
-      "count": 1
-    }
-  ],
   "tests/backend/changeLog.test.ts": [
     {
       "kind": "test",
@@ -450,7 +443,7 @@
     {
       "kind": "test",
       "timeout": 120000,
-      "count": 21,
+      "count": 13,
       "issues": [
         "#2095",
         "#2098"
@@ -564,24 +557,6 @@
       "kind": "test",
       "timeout": 30000,
       "count": 1
-    }
-  ],
-  "tests/backend/logEdit.test.ts": [
-    {
-      "kind": "test",
-      "timeout": 30000,
-      "count": 5,
-      "issues": [
-        "#2098"
-      ]
-    },
-    {
-      "kind": "test",
-      "timeout": 60000,
-      "count": 9,
-      "issues": [
-        "#2098"
-      ]
     }
   ],
   "tests/backend/meaningEncoder.test.ts": [
@@ -902,18 +877,6 @@
       "kind": "test",
       "timeout": 60000,
       "count": 3
-    }
-  ],
-  "tests/host/hostLog.test.ts": [
-    {
-      "kind": "afterEach",
-      "timeout": 60000,
-      "count": 1
-    },
-    {
-      "kind": "test",
-      "timeout": 60000,
-      "count": 16
     }
   ],
   "tests/host/hostPlace.test.ts": [

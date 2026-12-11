@@ -1,11 +1,12 @@
+import { processDeadlines } from '../setup/processDeadlines';
 // @vitest-environment node
 import { processTimeout } from '../deadlines';
-import { spawnSync } from 'node:child_process';
+import { runSync } from '../processChild';
 import { closeSync, openSync } from 'node:fs';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { attributionFindings } from '../../scripts/check-pr-body.mjs';
 
 // Built in pieces so this file does not match the repository's own attribution check.
@@ -56,7 +57,7 @@ async function runCli(files: Record<string, string>, extra: (directory: string) 
     const output = openSync(log, 'w');
     let status: number | null;
     try {
-      const result = spawnSync(process.execPath, [script], { timeout: processTimeout,
+      const result = runSync(process.execPath, [script], { timeout: processTimeout,
         env: {
           ...env,
           PATH: `${directory}${delimiter}${env.PATH}`,
@@ -88,6 +89,8 @@ function checkPullRequest(title: string, body: string) {
 }
 
 const address = ['fixture', 'not-an-example.com'].join('@');
+
+vi.setConfig(processDeadlines('testTimeout'));
 
 it('reports person attribution in the title and body without reproducing the text', async () => {
   const title = `The ${'owner'} asked for another option`;

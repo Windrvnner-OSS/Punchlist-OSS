@@ -51,7 +51,6 @@ async function witness(name: string) {
       name: 'runtime witness ' + name,
       file: process.execPath,
       args: [
-        // The scanner reads the long preload flag as a decrement of the CommonJS loader.
         '-r', path.join(root, 'before.cjs'),
         ...(/^(P17 |P17a owned )/.test(name) ? ['-r', path.join(root, 'worker-control.cjs')] : []),
         ...(mode === 'green' && !name.startsWith('P17a control ') ? ['-r', preload] : []),
