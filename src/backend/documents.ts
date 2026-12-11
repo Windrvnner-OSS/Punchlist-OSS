@@ -17,6 +17,7 @@
  *                 folder-rules.json                           what folders located here taught: this start of a path is that one on this PC
  */
 import { documentPresence } from './documentPresence';
+import { keepSendJournalNote } from './sendJournalNote';
 import { checkingDelivery, SaveNotConfirmed, waitForSavePoll } from './streamDelivery';
 import { documentVerifiedReads, paged, PDF, pdfName } from './documentVerifiedReads';
 import type { IndexProgress } from '../ports/indexProgress';
@@ -496,7 +497,8 @@ export function nodeDocuments(o: DocumentsOptions) {
   // ---- the shared records
   const attachmentJobs = new JournalAttachments({
     root: attachments, installId: o.installId, owns: o.ownsJournalEffects ?? (() => false),
-    ready: () => !stoppingNow(), recover: o.index || o.meaning
+    ready: () => !stoppingNow(), stopping: o.stopping, refresh: (scope) => journal.read(scope, true),
+    recover: o.index || o.meaning
       ? (dealId, line, at, bytes) => prepareAttachment.recover(dealId, line, at, bytes) : undefined,
   });
   const journal = documentJournal({ ...o, clock }, attachmentJobs);
@@ -776,12 +778,14 @@ export function nodeDocuments(o: DocumentsOptions) {
 
   /** A rejected send counts on every PC; a send that went through is journaled and ends the count (#1661). */
   function noteSend(dealId: string, docId: string, outcome: SendOutcome) {
-    const record = known(dealId, docId);
-    if (!record) return;
-    // an upload that went through is journaled even where this PC knows of no failure: another PC's failures may reach
-    // it by sync later. A stored file reused ends a count already known, and otherwise writes nothing.
-    if (outcome.ok) return outcome.reused && !record.failedSends ? undefined : say(dealId, { docId, sentOk: true });
-    say(dealId, { docId, failedSend: { error: outcome.error, service: control.models.service } });
+    keepSendJournalNote(() => {
+      const record = known(dealId, docId);
+      if (!record) return;
+      // Journal new uploads even with no known failure: another PC's failures may sync later.
+      // Reusing a stored file clears a known failure count and otherwise writes nothing.
+      if (outcome.ok) return outcome.reused && !record.failedSends ? undefined : say(dealId, { docId, sentOk: true });
+      say(dealId, { docId, failedSend: { error: outcome.error, service: control.models.service } });
+    });
   }
 
   /**
@@ -1562,6 +1566,7 @@ export function nodeDocuments(o: DocumentsOptions) {
     const start = (list: DealFolder[]) => {
       // #2009: a start waiting for the run under way does not begin once the host is stopping
       if (stoppingNow()) return;
+      attachmentJobs.newPass(dealId);
       const job: Job = {
         folders: list.map((f) => ({ ...f, indexed: 0, reviewed: 0 })),
         log: [`Indexing ${list.length} folder${list.length === 1 ? '' : 's'}`],

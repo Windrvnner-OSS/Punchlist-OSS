@@ -19,6 +19,7 @@ import { folder, idOf, pdf, put, standInConverter, tmp, val } from './docsKit';
 import { deckWithComments, deckWithNotes, wordWithComments, zipOf } from './fixtures/zipOf';
 import * as office from '../../src/backend/officeText';
 import { processTimeout } from '../deadlines';
+import { control } from '../../src/control';
 
 vi.setConfig({ testTimeout: processTimeout, hookTimeout: processTimeout });
 
@@ -347,8 +348,11 @@ it('resumes an attachment-only inventory and closes the injected index with the 
   await saveDeal(fixture.backend, []);
   const bytes = pdf('Signing authorities', 105);
   const id = idOf(bytes);
-  fixture.encode.mockRejectedValueOnce(new Error('worker stopped'));
+  for (let attempt = 0; attempt <= control.limits.aiRetries; attempt++) {
+    fixture.encode.mockRejectedValueOnce(new Error('worker stopped'));
+  }
   val(await fixture.backend.docs.attach(dealId, { name: 'Authorities.pdf', bytes }));
+  expect(fixture.encode).toHaveBeenCalledTimes(1 + control.limits.aiRetries);
   expect(await fixture.meaning.needs(dealId, id)).toBe(true);
   expect(val(await fixture.backend.docs.freshen!(dealId))).toBe('running');
   await fixture.docs.settled(dealId);

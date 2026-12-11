@@ -2,14 +2,17 @@ import type { EffectEvidence } from './streamDelivery';
 import type { FollowUpOutcome } from '../ports/conversations';
 import fs from 'node:fs';
 import path from 'node:path';
+import { control } from '../control';
 import { expected, isKind } from '../domain/errors';
 import { sha256 } from '../domain/sha256';
 import type { DocLine } from './documents';
 import { insideRoot } from './insideRoot';
 import { nodeFolder } from './nodeFolder';
+import { doubled } from './retry';
 import { ATTACHED } from './roomPath';
 import { noted } from '../ports/errorNotes';
 import { sealedPayload, type SealedSave } from './sealedSave';
+import { waitForSavePoll } from './streamDelivery';
 
 export function attachmentPayload(line: DocLine, bytes: Uint8Array) {
   return Buffer.concat([Buffer.from(JSON.stringify(line) + '\n'), bytes]);
@@ -91,6 +94,8 @@ type AttachmentJobOptions = {
   installId: string;
   owns: () => boolean;
   ready: () => boolean;
+  refresh?: (scope: string) => void;
+  stopping?: AbortSignal;
   recover?: (dealId: string, line: DocLine, at: string, bytes: Buffer) => Promise<void>;
 };
 type Stream = import('./sharedFirstStream').SharedFirstStream;
@@ -111,9 +116,18 @@ export class JournalAttachments {
   private readonly active = new Map<string, { scope: string; work: Promise<unknown> }>();
   private readonly held = new Map<string, Map<string, { save: SealedSave; log: Stream }>>();
   private readonly retry = new Set<string>();
+  private readonly tries = new Map<string, Map<string, number>>();
+  private readonly passes = new Set<string>();
   private readonly locations = new Map<string, Map<string, { at: string; hint: string | null }>>();
 
   constructor(private readonly options: AttachmentJobOptions) {}
+
+  /** #2100: an indexing pass can retry a released job, even when the journal prefix has not changed. */
+  newPass(scope: string): void {
+    this.tries.delete(scope);
+    this.passes.add(scope);
+    if (this.held.has(scope)) this.retry.add(scope);
+  }
 
   project(save: SealedSave, log: Stream, line: DocLine, bytes: Buffer, live?: AttachmentJob): DocLine {
     const { rel, at } = materializeAttachment(this.options.root, save, line, bytes, this.folderFor);
@@ -149,17 +163,62 @@ export class JournalAttachments {
       this.retry.add(save.scope);
       return;
     }
-    const run = () => runAttachmentIndex(() => live ? live(line, at) : recover(save.scope, line, at, bytes));
-    const work = log.dispatchEffect(save.saveId, effect, run, ready)
-      .then((finished) => {
-        if (!finished) this.retry.add(save.scope);
-      })
-      .catch((error) => {
-        this.retry.add(save.scope);
-        noted(error, 'running the saved attachment index job');
-      })
-      .finally(() => this.active.delete(save.saveId));
+    const tries = this.count(save);
+    if (tries > control.limits.aiRetries) return;
+    if (status.cause !== undefined && tries === 0 && !this.passes.has(save.scope)) return;
+    const work = this.dispatch(save, log, effect, () =>
+      live ? live(line, at) : recover(save.scope, line, at, bytes));
     this.active.set(save.saveId, { scope: save.scope, work });
+  }
+
+  private count(save: SealedSave): number {
+    return this.tries.get(save.scope)?.get(save.saveId) ?? 0;
+  }
+
+  private recordTry(save: SealedSave) {
+    const tries = this.tries.get(save.scope) ?? new Map<string, number>();
+    tries.set(save.saveId, this.count(save) + 1);
+    this.tries.set(save.scope, tries);
+  }
+
+  private async dispatch(save: SealedSave, log: Stream, effect: string, run: () => Promise<void>) {
+    const { scope, saveId } = save;
+    let ran = false;
+    let reproject = false;
+    const attempt = () => {
+      ran = true;
+      this.recordTry(save);
+      return runAttachmentIndex(run);
+    };
+    try {
+      if (await log.dispatchEffect(saveId, effect, attempt, this.options.ready)) return;
+      const status = log.effectStatus(saveId, effect);
+      const tries = this.count(save);
+      if (status.kind !== 'ready') return;
+      if (!ran) {
+        this.retry.add(scope);
+        return;
+      }
+      if (status.cause === undefined || tries > control.limits.aiRetries || !this.options.ready()) return;
+      const wait = doubled(control.timings.aiRetryWait, Math.min(Math.max(0, tries - 1), 2));
+      await waitForSavePoll(wait, this.options.stopping);
+      reproject = this.options.ready();
+    } catch (error) {
+      this.retry.add(scope);
+      noted(error, 'running the saved attachment index job');
+    } finally {
+      this.active.delete(saveId);
+    }
+    if (reproject) this.reproject(scope);
+  }
+
+  private reproject(scope: string) {
+    this.retry.add(scope);
+    try {
+      this.options.refresh?.(scope);
+    } catch (error) {
+      noted(error, 'Refreshing saved attachment indexing after release');
+    }
   }
 
   needsProjection(scope: string) {
@@ -186,7 +245,9 @@ export class JournalAttachments {
       const effect = 'attachment-index';
       try {
         const status = log.effectStatus(save.saveId, effect);
-        return status.kind !== 'done' && status.cause ? [{ id: save.saveId, effect, cause: status.cause }] : [];
+        if (status.kind === 'done' || status.cause === undefined) return [];
+        const cause = status.kind === 'ready' ? this.releasedNotice(save, status.cause) : status.cause;
+        return [{ id: save.saveId, effect, cause }];
       } catch (cause) {
         noted(cause, 'Inspecting saved attachment indexing');
         return [{ id: save.saveId, effect, cause }];
@@ -194,8 +255,19 @@ export class JournalAttachments {
     });
   }
 
+  private releasedNotice(save: SealedSave, cause: string) {
+    const tries = this.count(save);
+    const unit = tries === 1 ? 'try' : 'tries';
+    const prefix = tries > control.limits.aiRetries ? `Held after ${tries} ${unit}: ` : '';
+    return `${prefix}${cause}; it will be tried again on the next run`;
+  }
+
   async settled(scope: string) {
-    await Promise.all([...this.active.values()].filter((job) => job.scope === scope).map((job) => job.work));
+    for (;;) {
+      const active = [...this.active.values()].filter((job) => job.scope === scope);
+      if (!active.length) return;
+      await Promise.all(active.map((job) => job.work));
+    }
   }
 
   owns(save: SealedSave) {

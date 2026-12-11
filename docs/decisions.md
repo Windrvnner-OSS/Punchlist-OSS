@@ -310,6 +310,8 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   scope or is superseded before starting settles as failed without asking the model or replacing a peer (#2100).
 - Decision: A released conversation follow-up retries only on explicit resume. Polling reacts to conversation and
   delivery changes and does not retry released work (#2100).
+- Decision: A released attachment indexing job retries up to `limits.aiRetries` times per indexing pass, then
+  stays held with its exact cause until the next pass (#2100).
 - Typed searches and list filters match a contiguous phrase from a word start within one field. They ignore capitals
   and accents and count spaces and punctuation within the phrase. “Contrac” finds “contract”, “cat” does not
   find “location”, and “lock up” does not find “lock-up” (#1889).

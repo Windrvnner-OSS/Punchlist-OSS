@@ -546,6 +546,12 @@ The local Undo journal and its receipt recovery are in `operationJournal.ts`.
   is verified, a saved draft does not advance replay. Conversations are saved locally first. All three replay
   verified sealed saves and retain previously verified history when a shared listing is partial. Round completion
   and attachment indexing jobs use a sealed effect claim before dispatch.
+
+  A check writer waits for proof of the original save before continuing. When the host stops, the save can
+  recover without resuming the work. A command abort, a stale guard, or a synchronous journal append still waiting
+  for proof signals `SaveNotConfirmed` with the retained save ID and cause. A committed save stays committed
+  even if projection or a follow-up fails. Attachment indexing retries only after a verified release, within
+  the current indexing pass's retry limit. Once spent, the job stays held with its cause until the next pass.
 - **The undo journal never leaves the PC.** Its entry is checked before a line is written and settled afterward, so a save that is cut off stays pending. A damaged journal is set aside, and its complete entries are still read.
 - **Files are written safely.** A file that is replaced in full is written beside the old file, flushed, and then moved over it. When a sync client or virus scanner holds a file, the app waits briefly for it.
   `src/backend/temporaryFile.mjs` is the one place that does it, for every file the app keeps for itself (records, state,

@@ -2,6 +2,7 @@
 // Looking at an indexed deal's folders again: a listing compared with the last run's, at deal scale, and what a
 // folder that cannot be reached does (nothing).
 import { journalText } from './journalFixtures';
+import { holdSharedStage } from './sharedFolderAdapterKit';
 import { readSealedSave, sealedPayload } from '../../src/backend/sealedSave';
 import { describe, it, expect, afterAll } from 'vitest';
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
@@ -135,7 +136,14 @@ describe('looking at an indexed deal’s folders again', () => {
       office.shared.publishExclusiveBytes = (name, bytes) => {
         const line = sealedPayload(readSealedSave(bytes)).toString();
         if (name.startsWith('journal.') && JSON.parse(line).read === stable) {
-          throw Object.assign(new Error('Temporarily locked'), { code: 'EBUSY' });
+          // Fail the real staging step so the adapter can prove the bytes were never placed.
+          const refusal = holdSharedStage(path.join(root, 'shared'), 'ENOSPC');
+          try {
+            publish(name, bytes);
+          } finally {
+            refusal.mockRestore();
+          }
+          return;
         }
         publish(name, bytes);
       };

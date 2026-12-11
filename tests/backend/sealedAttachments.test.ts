@@ -11,6 +11,8 @@ import { wordIndex } from '../../src/backend/wordIndex';
 import { FA, folder, idOf, indexAll, pc, pdf, put, room, tmp, val } from './docsKit';
 import { journalFiles } from './journalFixtures';
 import { holdSharedStage } from './sharedFolderAdapterKit';
+import { control } from '../../src/control';
+import { errorText } from '../../src/domain/result';
 
 it('materializes a recovered Home attachment beside conflicting bytes, then sends the exact file', async () => {
   const root = tmp();
@@ -83,6 +85,9 @@ it('holds the claimed embedding after an interrupted dispatch without replaying 
   await vi.waitFor(() => expect(effects).toBe(1));
   void attaching;
   expect(office.local.list().some((name) => name.endsWith('.done'))).toBe(false);
+  val(await office.docs.index('d1', []));
+  await vi.waitFor(() => expect(office.docs.indexing('d1')).toBe(false));
+  expect(effects).toBe(1);
 
   const reopened = pc(root, 'office', undefined, options);
   expect(reopened.docs.records('d1').map((record) => record.docId)).toEqual([docId]);
@@ -342,3 +347,122 @@ it('reports unavailable projection with its original cause without calling a com
     expect(office.docs.records('d1')).toHaveLength(1);
     expect(journalFiles(office.shared, 'd1')).toHaveLength(1);
   });
+
+const retrySetting = vi.hoisted(() => ({ retries: undefined as number | undefined }));
+vi.mock('../../src/control', async (original) => {
+  const actual = await original<typeof import('../../src/control')>();
+  const limits = {
+    ...actual.control.limits,
+    get aiRetries() { return retrySetting.retries ?? actual.control.limits.aiRetries; },
+  };
+  const timings = { ...actual.control.timings, aiRetryWait: 20 };
+  return { ...actual, control: { ...actual.control, limits, timings } };
+});
+
+function attachmentRetryFixture(
+  cause = new Error('provider rejected the embedding'),
+) {
+  const root = tmp();
+  const bytes = pdf('Credit agreement to retry');
+  const attempts: { at: number; releases: number; text: string[] }[] = [];
+  let reject = true;
+  let embedded = false;
+  const options: Parameters<typeof pc>[3] = {
+    index: true, folders: [],
+    meaning: {
+      async needs() { return !embedded; },
+      async put(_deal, _doc, batches) {
+        const text: string[] = [];
+        for await (const batch of batches) text.push(...batch);
+        attempts.push({ at: Date.now(), releases: receipts('.released').length, text });
+        if (reject) throw cause;
+        embedded = true;
+      },
+      async cover() {},
+      async rank(): Promise<never> { throw new Error('No search is needed'); },
+      async endIngestion() {},
+      async close() {},
+    },
+  };
+  const office = pc(root, 'office', undefined, options);
+  const receipts = (suffix: string) => office.local.list().filter((name) =>
+    name.startsWith('effect-attempt.') && name.endsWith(suffix));
+  const attach = () => office.docs.attach('d1', { name: 'Contract.pdf', bytes });
+  const held = () => office.docs.journalDelivery!('d1')?.saves.find(({ effect }) => effect === 'attachment-index');
+  return { office, attach, held, receipts, options, root, cause, attempts, succeed: () => { reject = false; } };
+}
+
+it.each([undefined, 1, 0])('paces and bounds attachment attempts with retry limit %s', async (limit) => {
+  retrySetting.retries = limit;
+  try {
+    const cause = Object.assign(new Error('provider rejected the embedding'), { provider: 'test', model: 'embed' });
+    const fixture = attachmentRetryFixture(cause);
+    val(await fixture.attach());
+    const count = 1 + (limit ?? 2);
+    expect(fixture.receipts('.released')).toHaveLength(count);
+    expect(fixture.receipts('.done')).toHaveLength(0);
+    const wait = control.timings.aiRetryWait;
+    expect(fixture.attempts.map(({ releases }) => releases)).toEqual([0, 1, 2].slice(0, count));
+    for (let attempt = 1; attempt < count; attempt++) {
+      expect(fixture.attempts[attempt].at - fixture.attempts[attempt - 1].at)
+        .toBeGreaterThanOrEqual(wait * 2 ** (attempt - 1));
+    }
+    const unit = count === 1 ? 'try' : 'tries';
+    expect(fixture.held()?.cause).toBe(
+      `Held after ${count} ${unit}: ${errorText(fixture.cause)}; it will be tried again on the next run`,
+    );
+    for (let lookup = 0; lookup < 3; lookup++) fixture.office.docs.records('d1');
+    await fixture.office.docs.settled('d1');
+    expect(fixture.attempts).toHaveLength(count);
+  } finally {
+    retrySetting.retries = undefined;
+  }
+});
+
+it('re-reads exhausted attachment bytes on the next look without saving no text or uploading again', async () => {
+  retrySetting.retries = 0;
+  try {
+    const fixture = attachmentRetryFixture();
+    val(await fixture.attach());
+    const before = journalFiles(fixture.office.shared, 'd1').map(({ name }) => name);
+    expect(before).toHaveLength(1);
+    expect(fixture.receipts('.done')).toHaveLength(0);
+    fixture.succeed();
+    const freshened = fixture.office.docs.freshen!('d1');
+    expect(val(await freshened)).toBe('running');
+    await fixture.office.docs.settled('d1');
+    expect(fixture.attempts.map(({ text }) => text)).toEqual([fixture.attempts[0].text, fixture.attempts[0].text]);
+    expect(fixture.attempts[0].text.join(' ')).toContain('Credit agreement to retry');
+    expect(fixture.receipts('.done')).toHaveLength(1);
+    expect(fixture.held()).toBeUndefined();
+    expect(journalFiles(fixture.office.shared, 'd1').map(({ name }) => name)).toEqual(before);
+    expect(fixture.office.svc.uploads).toBe(1);
+  } finally {
+    retrySetting.retries = undefined;
+  }
+});
+
+it('shows the exact held cause on reopening before a fresh indexing budget', async () => {
+  const fixture = attachmentRetryFixture();
+  val(await fixture.attach());
+  const released = fixture.receipts('.released');
+  const reopened = pc(fixture.root, 'office', undefined, fixture.options);
+  reopened.docs.records('d1');
+  expect(reopened.docs.journalDelivery!('d1')?.saves).toContainEqual(expect.objectContaining({
+    effect: 'attachment-index', cause: `${errorText(fixture.cause)}; it will be tried again on the next run`,
+  }));
+  await reopened.docs.settled('d1');
+  expect(fixture.receipts('.released')).toEqual(released);
+  val(await reopened.docs.index('d1', []));
+  await reopened.docs.settled('d1');
+  expect(fixture.attempts).toHaveLength(6);
+  expect(fixture.receipts('.released')).toHaveLength(6);
+  expect(fixture.receipts('.released')).toEqual(expect.arrayContaining(released));
+});
+
+it('retries a verified release even when the rejected job gave no error text', async () => {
+  const fixture = attachmentRetryFixture(new Error(''));
+  val(await fixture.attach());
+  expect(fixture.receipts('.released')).toHaveLength(1 + control.limits.aiRetries);
+  expect(fixture.held()?.cause).toContain('it will be tried again on the next run');
+});
