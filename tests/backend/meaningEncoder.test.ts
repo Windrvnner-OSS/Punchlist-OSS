@@ -109,7 +109,7 @@ test('reports missing files for the requested size', async () => {
   const unstaged = path.join(root, 'unstaged');
   const encoder = localMeaningEncoder(unstaged);
   await expect(encoder.encode('small', 'query', ['credit'])).rejects.toMatchObject({
-    message: 'The small meaning search model files are missing',
+    message: 'The small meaning search model files are missing.',
     code: 'missingModel',
     cause: { code: 'ENOENT', path: expect.stringContaining(unstaged + path.sep) },
   });

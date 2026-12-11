@@ -70,13 +70,13 @@ describe('North inference transport', () => {
   });
 
   it.each([
-    ['no guidance', null, {}, [1000, 2000]],
+    ['no guidance', null, {}, [2000, 4000]],
     ['zero seconds', '0', {}, [0, 0]],
     ['body guidance', null, { details: { retry_after_seconds: 5 } }, [5000, 5000]],
-    ['invalid guidance', '-1', {}, [1000, 2000]],
-    ['array guidance', null, { details: { retry_after_seconds: [] } }, [1000, 2000]],
-    ['false guidance', null, { details: { retry_after_seconds: false } }, [1000, 2000]],
-    ['true guidance', null, { details: { retry_after_seconds: true } }, [1000, 2000]],
+    ['invalid guidance', '-1', {}, [2000, 4000]],
+    ['array guidance', null, { details: { retry_after_seconds: [] } }, [2000, 4000]],
+    ['false guidance', null, { details: { retry_after_seconds: false } }, [2000, 4000]],
+    ['true guidance', null, { details: { retry_after_seconds: true } }, [2000, 4000]],
     ['long guidance', '120', {}, [60_000, 60_000]],
   ])('waits between busy replies with %s', async (_label, header, body, expected) => {
     const waits: number[] = [];
@@ -87,11 +87,11 @@ describe('North inference transport', () => {
     }, { busyTries: 3, sleep: async (ms) => { waits.push(ms); } });
     await expect(north.complete(question)).rejects.toMatchObject({ code: 'unreachable' });
     expect(waits).toHaveLength(2);
-    if (expected[0] === 1000) {
-      expect(waits[0]).toBeGreaterThanOrEqual(750);
-      expect(waits[0]).toBeLessThanOrEqual(1000);
-      expect(waits[1]).toBeGreaterThanOrEqual(1500);
-      expect(waits[1]).toBeLessThanOrEqual(2000);
+    if (expected[0] === 2000) {
+      expect(waits[0]).toBeGreaterThanOrEqual(1500);
+      expect(waits[0]).toBeLessThanOrEqual(2000);
+      expect(waits[1]).toBeGreaterThanOrEqual(3000);
+      expect(waits[1]).toBeLessThanOrEqual(4000);
     } else {
       expect(waits).toEqual(expected);
     }
@@ -121,8 +121,8 @@ describe('North inference transport', () => {
     await expect(north.complete(question)).resolves.toBe('second answer');
     expect(waits).toHaveLength(2);
     expect(waits[0]).toBe(7000);
-    expect(waits[1]).toBeGreaterThanOrEqual(1500);
-    expect(waits[1]).toBeLessThanOrEqual(2000);
+    expect(waits[1]).toBeGreaterThanOrEqual(3000);
+    expect(waits[1]).toBeLessThanOrEqual(4000);
   });
 
   it('does not retry an ordinary 400', async () => {

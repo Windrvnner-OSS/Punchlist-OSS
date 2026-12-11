@@ -1,8 +1,8 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { readdirSync } from 'node:fs';
 import path from 'node:path';
-import { hasTeamRecords, plainReason, sameFolder, unusable } from '../backend/teamFolderFiles';
-import { fail, invalid, ok, rejected, unavailable, type Result } from '../domain/result';
+import { hasTeamRecords, sameFolder, unusable } from '../backend/teamFolderFiles';
+import { errorText, fail, invalid, ok, rejected, settled, unavailable, type Result } from '../domain/result';
 import type { SharedPlace, SharedFolderStatus } from '../ports';
 import type { Install } from './install';
 import type { FolderRuntime } from './runtime';
@@ -15,7 +15,7 @@ export function teamFolderProblem(folder: string, allowEmpty = false): string | 
     if (!(allowEmpty && entries.length === 0) && !hasTeamRecords(entries)) return 'it does not hold Punchlist records';
     return unusable(folder);
   } catch (error) {
-    return plainReason(error);
+    return errorText(error);
   }
 }
 
@@ -23,10 +23,10 @@ export function hostPlace(
   install: Install, status: () => Pick<SharedFolderStatus, 'path' | 'missing'>, use: ChangeFolder,
 ): SharedPlace {
   return {
-    async get() {
+    get: () => settled(async () => {
       const found = await install.findTeamFolders();
       return ok({ ...status(), found, suggested: install.places().suggested });
-    },
+    }),
     async use(folder) {
       if (!path.isAbsolute(folder)) return fail(invalid('Choose a folder on this PC.'));
       const current = status().path;

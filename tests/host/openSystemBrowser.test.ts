@@ -7,7 +7,7 @@ vi.mock('node:child_process', () => ({ execFile }));
 
 const platform = Object.getOwnPropertyDescriptor(process, 'platform')!;
 
-const address = 'https://example.com/authorize?state=example';
+const address = 'https://example.com/authorize?state=fixture-state&code=fixture-code';
 
 afterEach(() => {
   Object.defineProperty(process, 'platform', platform);
@@ -36,23 +36,50 @@ it('rejects non-web schemes before starting a process', async () => {
 
 it('keeps the launcher\'s own error but never repeats the authorization URL', async () => {
   const text = `Command failed: xdg-open ${address}\nxdg-open: no method available`;
-  const failure = Object.assign(new Error(text), { code: 'ENOENT' });
+  const nested = new Error('Child failed with fixture-state and fixture-code');
+  const failure = Object.assign(new Error(text, { cause: nested }), {
+    code: 'ENOENT', errno: -2, syscall: 'spawn xdg-open', stdout: 'raw launcher output', stderr: address,
+  });
   execFile.mockImplementation((_file, _args, _options, done) => done(failure));
   const error = (await openSystemBrowser(address).catch((caught: Error) => caught)) as Error;
   const redacted = 'Command failed: xdg-open [address]\nxdg-open: no method available';
-  expect(errorText(error)).toBe(`The system browser could not be opened: ${redacted}`);
-  expect(error.cause).toMatchObject({ message: redacted, code: 'ENOENT' });
+  expect(errorText(error)).toBe(
+    `The system browser could not be opened: ${redacted}: Child failed with *** and ***`,
+  );
+  expect(error.cause).toMatchObject({ message: redacted, code: 'ENOENT', errno: -2, syscall: 'spawn xdg-open' });
+  expect(error.cause).not.toBe(failure);
+  expect((error.cause as Error).cause).not.toBe(nested);
+  expect(error.cause).not.toHaveProperty('stdout');
+  expect(error.cause).toHaveProperty('stderr', '[address]');
   expect(errorText(error)).not.toContain(address);
 });
 
-it('keeps nested launcher diagnostics and redacts the authorization URL from the whole chain', async () => {
-  const failure = new Error('launcher refused', { cause: new Error(`opener could not read ${address}`) });
+it('keeps the launcher stderr after redacting sign-in secrets', async () => {
+  const detail = 'No browser available: fixture failure';
+  const address = 'http://127.0.0.1:8765/callback?state=fixture-state&token=fixture-token';
+  const cmd = `xdg-open ${address}`;
+  const stderr = `${detail}\n${address}\nfixture-state fixture-token`;
+  const failure = Object.assign(new Error(`Command failed: ${cmd}\n${stderr}`), { cmd, code: 1, stderr });
   execFile.mockImplementation((_file, _args, _options, done) => done(failure));
 
-  await expect(openSystemBrowser(address)).rejects.toMatchObject({
-    message: 'The system browser could not be opened',
-    cause: { message: 'launcher refused: opener could not read [address]' },
-  });
+  const error = await openSystemBrowser(address).catch((caught: unknown) => caught);
+  const causeText = errorText((error as Error).cause);
+  expect(causeText).toContain(detail);
+  expect(error).toMatchObject({ cause: { code: 1, stderr: `${detail}\n[address]\n*** ***` } });
+  for (const secret of [address, 'fixture-state', 'fixture-token']) {
+    expect(causeText).not.toContain(secret);
+  }
+});
+
+it('keeps stderr when the generated message ends with exactly the stderr field', async () => {
+  const address = 'https://example.com/authorize?state=fixture-state';
+  const cmd = `xdg-open ${address}`;
+  const stderr = 'No browser available: fixture failure\n';
+  const failure = Object.assign(new Error(`Command failed: ${cmd}\n${stderr}`), { cmd, code: 1, stderr });
+  execFile.mockImplementation((_file, _args, _options, done) => done(failure));
+
+  const error = await openSystemBrowser(address).catch((caught: unknown) => caught);
+  expect(errorText((error as Error).cause)).toContain(stderr.trim());
 });
 
 it('redacts an encoded authorization URL in the launcher diagnostic', async () => {

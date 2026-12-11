@@ -281,7 +281,11 @@ class LocalMeaningIndex implements MeaningSearch {
       const vectors = await this.encodes(() => this.session.encode(model, 'query', [query]));
       const { dimensions } = meaningModelSpec(model);
       const scores = scoreMeaning([...splitRows(vectors, dimensions)], rows, dimensions);
-      return { result: ok(scores), status };
+      const missing = this.session.missingError(this.options.model);
+      return {
+        result: ok(scores), status,
+        ...(missing !== undefined && { missingReplacement: errorText(missing) }),
+      };
     } catch (error) {
       const missingModel = isKind(error, 'missingModel');
       return {

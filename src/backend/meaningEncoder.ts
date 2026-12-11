@@ -18,7 +18,7 @@ async function localModelFolder(root: string, size: MeaningModel) {
     await Promise.all(requiredFiles.map((file) => access(path.join(folder, file))));
   } catch (error) {
     if (!isKind(error, 'ENOENT')) throw error;
-    const missing = chained(`The ${size} meaning search model files are missing`, error);
+    const missing = chained(`The ${size} meaning search model files are missing.`, error);
     throw Object.assign(missing, { code: 'missingModel' });
   }
   return folder;

@@ -1,3 +1,4 @@
+import { waitForStep } from '../deadlines';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { expect, test, vi } from 'vitest';
@@ -127,7 +128,7 @@ test.each([
     await writer.boot();
     await writer.loadDeal(input.dealId, { gaps: false });
     edit = writer.dispatch(writer.commandNamed('EditQuestionField')!, input);
-    await pending;
+    await waitForStep(pending, 'the pending journal write to reach disk');
     const before = await readDurable(options, input.questionId);
     const preferencesPath = shared ? options.install.preferencesPath : path.join(options.home, 'other-preferences');
     reader = new Store({
@@ -198,7 +199,7 @@ test('quiesce waits for a draft effect to write its reply', async () => {
     await store.boot();
     await store.loadDeal(input.dealId, { gaps: false });
     resultValue(await store.dispatch(store.commandNamed('RequestDraft')!, input));
-    await started;
+    await waitForStep(started, 'the draft effect to start');
     const drained = vi.fn();
     const draining = store.quiesce().then(drained);
     await vi.advanceTimersByTimeAsync(0);
@@ -268,7 +269,7 @@ test('host close waits for an indexing job launched by an accepted call', async 
     resultValue(await host.accept(({ backend }) => backend.docs.index(input.dealId, [{
       path: room, label: 'Room', files: 1, size: '24 bytes', indexed: 0, reviewed: 0,
     }])));
-    await inConverter;
+    await waitForStep(inConverter, 'the index run to enter the converter');
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     const closed = vi.fn();
     const closing = host.close().then(closed);
@@ -365,7 +366,8 @@ test('host shares one heartbeat adapter through a failed candidate and rollback 
     expect(writes.mock.calls.map(([, data]) => Object.keys(JSON.parse(data as string).alive).length))
       .toEqual([1, 1, 0, 0, 1, 1, 0]);
     expect(readFileSync(localFile, 'utf8')).toBe(localData);
-    expect(adapter).toHaveBeenCalledExactlyOnceWith(files, expect.any(Function));
+    // Direct startHost callers do not own the install by default.
+    expect(adapter).toHaveBeenCalledExactlyOnceWith(files, expect.any(Function), false);
   } finally {
     await running?.close();
     adapter.mockRestore();
@@ -411,7 +413,7 @@ test.each(['shutdown', 'switch', 'rollback'])('retirement drains late Store work
       return ok(undefined);
     });
     const retirement = mode === 'shutdown' ? host.close() : host.changeFolder(candidate);
-    await finished.promise;
+    await waitForStep(finished.promise, 'the first Store quiescence to finish');
     held.release();
     await admitted;
     expect(closed).not.toHaveBeenCalled();

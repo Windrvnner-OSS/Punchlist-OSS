@@ -4,7 +4,6 @@ import {
   doc,
   FA,
   IM,
-  Mem,
   MODEL,
   sentNames,
   setup,
@@ -18,6 +17,7 @@ import {
   twelve,
   finding,
 } from './aiKit';
+import { Mem } from '../adapters/memRepo';
 import { describe, it, expect, vi } from 'vitest';
 import { processTimeout } from '../deadlines';
 import { asRecord } from '../../src/backend/documentData';

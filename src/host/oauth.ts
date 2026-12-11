@@ -4,9 +4,11 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { once } from 'node:events';
 import type { AddressInfo } from 'node:net';
 import { control } from '../control';
-import { isKind, chained, expected, whenSettled, withoutSecrets } from '../domain/errors';
+import { chained, expected, whenSettled, withoutSecrets } from '../domain/errors';
 import { errorText } from '../domain/result';
 import { sha256 } from '../domain/sha256';
+import { parseSignInAddress } from '../domain/signInAddress';
+import { noted } from '../ports/errorNotes';
 import { accessToken } from './accessToken';
 import type { Credential } from '../backend/signInToken';
 
@@ -69,7 +71,7 @@ export function parsedReply<T>(text: string, what: string, secrets: (string | un
 }
 
 /** a reply's text as the JSON it holds, or as the text itself when it is not JSON (a proxy's page) */
-function jsonOrText(text: string): unknown {
+export function jsonOrText(text: string): unknown {
   try {
     return JSON.parse(text) as unknown;
   } catch (error) {
@@ -172,7 +174,7 @@ function authorizationCallback(path: string, state: string) {
   }
   function submit(address: string) {
     // A remote browser can display a different host and port, but must return this path and state.
-    const url = parsed(address);
+    const url = parseSignInAddress(address);
     if (!url || settled) return false;
     const outcome = read(url);
     if (outcome === 'foreign' || (outcome === 'declined' && !url.searchParams.has('error'))) return false;
@@ -218,12 +220,13 @@ async function callbackPort(server: Server, options: OAuthOptions, io: BrowserSi
     await listen(server, preferredPort, io.signal);
     return (server.address() as AddressInfo).port;
   }
-  server.listen(registeredPort, HOST);
   try {
+    server.listen(registeredPort, HOST);
     await once(server, 'listening', { signal: io.signal });
   } catch (error) {
-    const cannotListen = isKind(error, 'EADDRINUSE', 'EPERM', 'EACCES');
-    if (!io.pasted || !cannotListen) throw error;
+    if (!io.pasted) throw error;
+    expected(error, 'EADDRINUSE', 'EPERM', 'EACCES');
+    noted(error, 'the account sign-in loopback could not bind, so the callback address can be pasted');
   }
   return registeredPort;
 }
@@ -241,24 +244,12 @@ function authorizationUrl(o: OAuthOptions, redirectUri: string, verifier: string
   return url.href;
 }
 
-/** an address as a URL, or undefined for text that is not one; a browser may show it without its `http://` start */
-function parsed(address: string): URL | undefined {
-  const typed = address.trim();
-  try {
-    return new URL(/^[a-z][a-z\d+.-]*:\/\//i.test(typed) ? typed : `http://${typed}`);
-  } catch (error) {
-    // text that is not an address is not a callback
-    expected(error, TypeError);
-    return undefined;
-  }
-}
-
 /** Listens on the preferred port, or on any free one when it is taken. */
 async function listen(server: Server, preferred: number | undefined, signal: AbortSignal) {
   if (preferred !== undefined) {
     server.listen(preferred, HOST);
     try { await once(server, 'listening', { signal }); return; } catch (error) {
-      if (!isKind(error, 'EADDRINUSE')) throw error;
+      expected(error, 'EADDRINUSE');
     }
   }
   server.listen(0, HOST);

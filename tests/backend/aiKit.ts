@@ -3,13 +3,12 @@ import { expect, vi } from 'vitest';
 import { nodeAi, type AiDocs, type AiOptions, type Checklist } from '../../src/backend/ai';
 import type { UsageRun as UsageEntry } from '../../src/ports/usage';
 import type { DocRecord } from '../../src/backend/documents';
-import type { Folder } from '../../src/backend/logRepository';
 import { StandInService } from '../../src/backend/service';
 import { StoreKeeper, fromStoreName } from '../../src/backend/storeKeeper';
 import type { WordIndex } from '../../src/backend/wordIndex';
 import { Finding } from '../../src/domain/model';
 import type { Repository } from '../../src/ports';
-import { memRepo, type MemRepo } from '../adapters/memRepo';
+import { Mem, memRepo, type MemRepo } from '../adapters/memRepo';
 import { paths as roomPaths } from './fixtures/relecloudRoom';
 import { agentReads, isAgentAsk, itemsIn, LISTED_ID, OK, type Flags } from './reviewKit';
 
@@ -19,10 +18,15 @@ const describing = vi.hoisted(() => ({
   riskWords: 200, summaryWords: 170, riskTitleWords: 12, whyWords: 20, historyTurns: 6,
 }));
 export { describing };
+const sizing = vi.hoisted(() => ({ workstreamReplyTokens: 16, briefCacheMax: 100, briefCacheKept: 50 }));
+export { sizing };
 vi.mock('../../src/control', async (original) => {
   const actual = await original<typeof import('../../src/control')>();
   const limits = {
     ...actual.control.limits,
+    get workstreamReplyTokens() { return sizing.workstreamReplyTokens; },
+    get briefCacheMax() { return sizing.briefCacheMax; },
+    get briefCacheKept() { return sizing.briefCacheKept; },
     get describeTries() { return describing.tries; },
     get describeAtOnce() { return describing.atOnce; },
     get modelAtOnce() { return describing.modelAtOnce; },
@@ -47,16 +51,6 @@ vi.mock('../../src/control', async (original) => {
   };
   return { ...actual, control: { ...actual.control, limits, timings, memo, search } };
 });
-
-export class Mem implements Folder {
-  files = new Map<string, string>();
-
-  list() { return [...this.files.keys()]; }
-  size(name: string) { return this.files.get(name)?.length ?? -1; }
-  read(name: string) { return this.files.get(name) ?? null; }
-  append(name: string, text: string) { this.files.set(name, (this.files.get(name) ?? '') + text); }
-  write(name: string, text: string) { this.files.set(name, text); }
-}
 
 export const doc = (number: number, name: string, extra: Partial<DocRecord> = {}): DocRecord => ({
   docId: `doc_${String(number).padStart(24, '0')}`,
