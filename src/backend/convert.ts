@@ -7,6 +7,7 @@
  * does not show or send those pages, since they could break in different places.
  */
 import type { Sheet, SheetEdit } from '../domain/sheets';
+import { readPdfPageText } from './pdfText';
 import { evenSample } from './evenSample';
 import type { ChangeList } from './officeMacro';
 import { noted } from '../ports/errorNotes';
@@ -65,8 +66,7 @@ export async function pdfLook(
     const text: string[] = [];
     for (const i of which) {
       try {
-        const content = await (await doc.getPage(i)).getTextContent();
-        text.push(content.items.map((x) => ('str' in x ? x.str : '')).join(' '));
+        text.push(await readPdfPageText(await doc.getPage(i), true));
       } catch (error) {
         noted(error, 'reading the text of a page');
         return { pages: n, texts: undefined };

@@ -1,6 +1,7 @@
 import { beginSha256, type Sha256Digest } from '../domain/sha256';
 import fs from 'node:fs';
 import { expected } from '../domain/errors';
+import { noted } from '../ports/errorNotes';
 
 const MAGIC = Buffer.from('Punchlist meaning\x00');
 const DIGEST_BYTES = 16;
@@ -60,16 +61,16 @@ function parseHeader(metadata: Buffer): Header | undefined {
     const header = JSON.parse(metadata.toString('utf8')) as Header | null;
     if (header?.kind === 'complete') {
       if (Number.isSafeInteger(header.generation) && header.generation > 0) return header;
-      return;
-    }
-    if (header && typeof header.id === 'string') {
+    } else if (header && typeof header.id === 'string') {
       if (header.kind === 'batch') return header;
       if (header.kind === 'commit' && Number.isSafeInteger(header.parts) && (header.parts ?? -1) >= 0) return header;
     }
   } catch (error) {
     expected(error, SyntaxError);
-    // A malformed record is missing. Continue at the next verified frame.
+    noted(error, 'reading a meaning index frame header');
+    return;
   }
+  noted(new Error('Invalid meaning index header'), 'reading a meaning index frame header');
 }
 
 function nextMagic(fd: number, start: number, length: number, scratch: Buffer): number {
@@ -83,6 +84,11 @@ function nextMagic(fd: number, start: number, length: number, scratch: Buffer): 
   return length;
 }
 
+function rejectedFrame(start: number, reason: string): undefined {
+  noted(new Error(reason), `reading the meaning index frame at byte ${start}`);
+  return undefined;
+}
+
 function readFrame(fd: number, start: number, length: number, scratch: Buffer, rowBytes: number): Frame | undefined {
   if (start + PREFIX_BYTES > length) return;
   const prefix = Buffer.allocUnsafe(PREFIX_BYTES);
@@ -93,11 +99,17 @@ function readFrame(fd: number, start: number, length: number, scratch: Buffer, r
   const payload = start + PREFIX_BYTES + metadataBytes;
   const end = payload + vectorBytes;
   // The writer uses content ids and short record kinds. Reject corrupt lengths before allocating.
-  if (end > length || metadataBytes > scratch.length || vectorBytes % rowBytes) return;
+  if (end > length) return;
+  if (metadataBytes > scratch.length || vectorBytes % rowBytes) {
+    return rejectedFrame(start, 'Invalid frame lengths');
+  }
   const metadata = scratch.subarray(0, metadataBytes);
   readAll(fd, metadata, metadataBytes, start + PREFIX_BYTES);
   const header = parseHeader(metadata);
-  if (!header || (header.kind === 'batch' ? !vectorBytes : !!vectorBytes)) return;
+  if (!header) return;
+  if (header.kind === 'batch' ? !vectorBytes : !!vectorBytes) {
+    return rejectedFrame(start, 'Invalid frame payload length');
+  }
   const hash = beginFrameDigest(prefix, metadata);
   for (let offset = payload; offset < end;) {
     const size = Math.min(scratch.length, end - offset);
@@ -105,7 +117,9 @@ function readFrame(fd: number, start: number, length: number, scratch: Buffer, r
     hash.update(scratch.subarray(0, size));
     offset += size;
   }
-  if (!prefix.subarray(MAGIC.length + 8).equals(hash.digest('raw', DIGEST_BYTES))) return;
+  if (!prefix.subarray(MAGIC.length + 8).equals(hash.digest('raw', DIGEST_BYTES))) {
+    return rejectedFrame(start, 'Invalid frame checksum');
+  }
   return { start, payload, end, header };
 }
 

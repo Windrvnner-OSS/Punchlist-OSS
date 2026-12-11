@@ -3,6 +3,7 @@ import { access, lstat, stat } from 'node:fs/promises';
 import { dirname, isAbsolute } from 'node:path';
 import { isKind } from '../domain/errors';
 import { errorText, fail, failedWith, invalid, ok } from '../domain/result';
+import { noted } from '../ports/errorNotes';
 import type { FileSystem } from '../ports';
 import { folderOverlapProblem } from './cleanupPaths';
 import { retryWhenBusy } from './nodeFolder';
@@ -49,7 +50,10 @@ export async function writeFileAtPath(
     // Placement never replaces a destination. If a linkless copy fails and cannot be isolated safely, the error
     // names the full staged export so it can be recovered without deleting a competing file.
     replaceFile(path, bytes, {
-      place: (source, target) => placeWithoutReplacing(source, target, undefined, { independent: true }),
+      place: (source, target) => placeWithoutReplacing(source, target, undefined, {
+        independent: true,
+        reportLinkFailure: (error) => noted(error, 'linking an export file'),
+      }),
       retained: true,
       attempt: (step) => retryWhenBusy(step),
     });

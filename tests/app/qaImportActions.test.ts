@@ -2,7 +2,9 @@
 // Previewing and applying a Q&A import are actions: the preview writes nothing, the apply reports what it did (#1627).
 import { expectOk } from '../expectOk';
 import { chained } from '../../src/domain/errors';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import { resultValue } from '../../src/domain/result';
+import * as qaMatch from '../../src/domain/qaMatch';
 import type { Question } from '../../src/domain/model';
 import { CATALOG } from '../fixtures/catalogEntries';
 import { ApplyQaImport, PreviewQaImport } from '../../src/app/actions/qaImport';
@@ -12,7 +14,7 @@ import { Undo } from '../../src/app/commands/undo';
 import type { ImportRow } from '../../src/domain/importExport';
 import { dealQuestions } from '../../src/app/state';
 import { previewImport } from '../../src/app/transfer';
-import { QUESTIONS, freshStore, largeDeal, make, operations, refusal } from './dealKit';
+import { QUESTIONS, emptyDeal, freshStore, largeDeal, make, operations, refusal } from './dealKit';
 import { scaleQuestionText } from '../fixtures/qaScale';
 
 const NEW_ROWS = 100;
@@ -166,9 +168,13 @@ describe('the Q&A import actions on a deal of 2,000 questions', { timeout: 120_0
     const applied = await ApplyQaImport.run(store, input(dealId));
     expectOk(applied);
     if (!applied.ok || !preview.ok) return;
-    const { opId, undo, ...counts } = applied.value;
+    const { opId, undo, rows, ...counts } = applied.value;
     expect(counts).toEqual({
       created: preview.value.created, updated: preview.value.updated, restored: DELETED, skippedRows: [],
+    });
+    expect(rows).toHaveLength(QUESTIONS);
+    expect(rows[0]).toMatchObject({
+      line: 2, rowHandle: expect.any(String), outcome: 'updated', n: 1,
     });
     expect(undo).toEqual({ command: 'undo imports', handle: opId, count: NEW_ROWS + CHANGED + DELETED });
     expect(store.get().ops[opId!]).toBeDefined();
@@ -212,8 +218,14 @@ describe('the Q&A import actions on a deal of 2,000 questions', { timeout: 120_0
       ok: true, value: { total: 1000, items: Array.from({ length: 25 }, () =>
         expect.objectContaining({ outcome: 'unchanged' })) },
     });
-    expect(await ApplyQaImport.run(store, { dealId, rows })).toEqual({
-      ok: true, value: { created: 0, updated: 0, restored: 0, opId: undefined, undo: undefined, skippedRows: [] },
+    const result = await ApplyQaImport.run(store, { dealId, rows });
+    expectOk(result);
+    if (!result.ok) return;
+    const { rows: outcomes, ...summary } = result.value;
+    expect(summary).toEqual({ created: 0, updated: 0, restored: 0, opId: undefined, undo: undefined, skippedRows: [] });
+    expect(outcomes.map(({ outcome }) => outcome)).toEqual(rows.map(() => 'unchanged'));
+    expect(outcomes.at(-1)).toMatchObject({
+      line: 1001, rowHandle: expect.any(String), outcome: 'unchanged', n: 3000, changes: [],
     });
     expect(operations(store)).toBe(before);
   });
@@ -252,4 +264,54 @@ describe('the Q&A import actions on a deal of 2,000 questions', { timeout: 120_0
     const applied = await ApplyQaImport.run(fresh, input(dealId));
     expect(applied.ok && applied.value).toMatchObject({ created: NEW_ROWS, restored: DELETED });
   });
+});
+
+it('keeps the preview’s spacing, match and unaccepted suggestion in the apply result', async () => {
+  const made = make();
+  const { store } = made;
+  const dealId = await emptyDeal(made);
+  const first = { ...rowFor(1, 'Terms agreed.'), askedBy: '' };
+  const second = { ...rowFor(2), text: 'Has the lender signed?' };
+  resultValue(await ApplyQaImport.run(store, { dealId, rows: [first, second] }));
+  const rows = [{ ...first, response: 'Terms  agreed.' }, { ...second, text: 'Has the lender signed!' }];
+  const preview = resultValue(await PreviewQaImport.run(store, { dealId, rows }));
+  expect(preview.items).toMatchObject([
+    { match: 'same-text-and-blank-sender', changes: [{ field: 'Response', spacing: true }] },
+    { outcome: 'unmatched-with-suggestion', suggestion: { questionText: second.text } },
+  ]);
+  const applied = resultValue(await ApplyQaImport.run(store, { dealId, rows }));
+  expect(applied.rows).toMatchObject(preview.items);
+  expect(applied.rows[1]).toMatchObject({ n: 3, questionId: expect.any(String), rev: expect.any(Number) });
+});
+
+it('returns successive changes and the final revision for two rows that write the same question', async () => {
+  const made = make();
+  const { store } = made;
+  const dealId = await emptyDeal(made);
+  const original = rowFor(1, 'Original.');
+  resultValue(await ApplyQaImport.run(store, { dealId, rows: [original] }));
+  const [before] = dealQuestions(store.get(), dealId);
+  const rows = [{ ...original, response: 'First edit.' }, { ...original, response: 'Second edit.' }];
+
+  // Normal lookup takes each destination only once. Exercise repeated writes at the matching boundary.
+  const match = vi.spyOn(qaMatch, 'matchQuestions').mockReturnValue(new Map([[0, before.id], [1, before.id]]));
+  try {
+    const applied = resultValue(await ApplyQaImport.run(store, { dealId, rows }));
+    const after = store.get().questions[before.id];
+    expect(after.response).toBe('Second edit.');
+    expect(after.rev).toBeGreaterThan(before.rev);
+    expect(applied.updated).toBe(1);
+    expect(applied.rows).toMatchObject([
+      {
+        line: 2, questionId: before.id, rev: after.rev, outcome: 'updated',
+        changes: [{ n: before.n, field: 'Response', from: 'Original.', to: 'First edit.' }],
+      },
+      {
+        line: 3, questionId: before.id, rev: after.rev, outcome: 'updated',
+        changes: [{ n: before.n, field: 'Response', from: 'First edit.', to: 'Second edit.' }],
+      },
+    ]);
+  } finally {
+    match.mockRestore();
+  }
 });

@@ -230,7 +230,7 @@ Sub WalkPara(p As Object, t As Object)
         t.writeString("C" & Chr(9) & gType & Chr(9) & Flat(gBy) & Chr(9) & gAt & Chr(9) & Flat(gText) & Chr(10))
         gType = ""
       End If
-    ElseIf kind = "Text" Then
+    ElseIf kind = "Text" Or kind = "TextField" Then
       s = r.getString()
       If gType = "Delete" Then
         was = was & s

@@ -15,6 +15,7 @@ import {
   SetFindingStatus,
   AttachDocumentToFinding,
 } from '../../src/app/commands/findings';
+import { LINKED_RESPONSE_CHANGED_DURING_UPDATE } from '../../src/app/commands/findingReassessment';
 import { reassess } from '../../src/app/findings';
 import { ImportQuestions } from '../../src/app/commands/importQuestions';
 import { csvCodec } from '../../src/adapters/spreadsheet';
@@ -183,7 +184,7 @@ describe('Update from documents while a person works on the finding', () => {
       body: newBody,
       sources: NEW.sources,
       updated: true,
-      updatedWhy: 'A linked response changed during the update',
+      updatedWhy: LINKED_RESPONSE_CHANGED_DURING_UPDATE,
     });
     expect(w.f().updatedOn).toBeUndefined();
     expectOk(await w.store.undo(w.last('ApplyReassessment').id));
@@ -213,7 +214,9 @@ describe('Update from documents while a person works on the finding', () => {
     w.answer();
     await done;
     expect(w.f()).toMatchObject({
-      body: newBody, updated: true, updatedWhy: 'A linked response changed during the update',
+      body: newBody,
+      updated: true,
+      updatedWhy: LINKED_RESPONSE_CHANGED_DURING_UPDATE,
     });
     expect(w.f().updatedOn).toBeUndefined();
   }, 120000);

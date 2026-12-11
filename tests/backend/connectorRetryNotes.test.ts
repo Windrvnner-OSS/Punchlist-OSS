@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { afterEach, expect, it, vi } from 'vitest';
-import { claudeService } from '../../src/backend/claude';
+import { claudeTestService } from './claudeTestService';
 import { cloudClaudeService } from '../../src/backend/cloudClaude';
 import { northService } from '../../src/backend/north';
 import { openAiService } from '../../src/backend/openai';
@@ -65,7 +65,8 @@ const connectors = [
   },
   {
     provider: 'claude', answer: fakeApi().fetch,
-    service: (fetch: typeof globalThis.fetch) => claudeService({ key: credential, models: MODELS, fetch }),
+    service: (fetch: typeof globalThis.fetch) =>
+      claudeTestService({ fetch }, { key: credential, models: MODELS, maxRetries: undefined }),
   },
 ];
 

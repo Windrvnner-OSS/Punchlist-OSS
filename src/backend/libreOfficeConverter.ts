@@ -51,8 +51,7 @@ function looksRight(file: string): boolean {
       fs.closeSync(fd);
     }
   } catch (error) {
-    noted(error, 'reading the file head');
-    return false;
+    throw chained('Reading the file head', error);
   }
   const starts = (...bytes: number[]) => n >= bytes.length && bytes.every((b, i) => head[i] === b);
   if (['.docx', '.docm', '.dotx', '.pptx', '.ppsx', '.ppsm', '.pptm', '.odt', '.odp'].includes(ext)) {
@@ -138,6 +137,7 @@ function openSession(soffice: string, timeoutMs: number, profile: string, shared
       // why it did not start is kept (Decision: No error is thrown away)
       throw new Error('LibreOffice did not start', startError === undefined ? undefined : { cause: startError });
     }
+    if (startError !== undefined) noted(startError, 'Initializing a usable LibreOffice profile');
     installMacro(safePath(path.join(lib, 'Punchlist.xba')), safePath(list));
   }
   return { start, one, user, safePath, ready };

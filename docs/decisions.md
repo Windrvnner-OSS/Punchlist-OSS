@@ -105,9 +105,9 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   It clears a retained sender cell when the incoming value names someone or matches the stored sender (#1779).
 - Q&A import keeps non-blank unmapped cells with their headings verbatim, in file order. A row with such cells
   replaces the retained columns, even if only their order changes. A row with none leaves them alone (#1779).
-- An import operation keeps rows skipped for having no question text, with their line numbers and non-blank cells.
-  An import that records no operation keeps skipped rows only in its unread entries. A heading-less cell keeps an empty
-  heading on the operation and uses its one-based column position in the unread entries (#1779).
+- Apply reports skipped rows with their line numbers, non-blank cells and reason even when no operation is recorded.
+  A recorded operation keeps those rows. A heading-less cell keeps an empty heading in the retained row and uses
+  its one-based column position in the unread entries (#1779).
 - Number, Priority, Status, Received, Responded, and Response origin cells that repeat the question's export values
   never count as changes on their own. Replacing a different retained value with an export value counts as a change.
   The import keeps them when it creates, restores, or otherwise changes the question (#1779).
@@ -789,9 +789,9 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - Decision: A Bedrock 403 signs out only for a recognized credential error type in the header or structured body.
   Other 403s fail only the call (#1886, #1900).
 - Real runs on Claude send each tier to its own model (`models.fast`, `models.standard`, `models.thorough`), like
-  every other service. Only the live tests default to Haiku 5.5 for every tier, with `PUNCHLIST_LIVE_ROUTING=1` for
-  the full document pipeline. Live runs happen only when asked for (`npm run e2e:live`), and `npm run ai:check`
-  checks one service with one question on its fast model.
+  every other service. Only the live tests default to the configured `models.fast` for every tier, with
+  `PUNCHLIST_LIVE_ROUTING=1` for the full document pipeline. Live runs happen only when asked for
+  (`npm run e2e:live`), and `npm run ai:check` checks one service with one question on its fast model.
 
 ## Testing and packaging
 

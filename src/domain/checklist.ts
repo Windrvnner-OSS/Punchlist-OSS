@@ -185,7 +185,7 @@ export const itemHeadings = (it: { section?: string; subsection?: string; workst
 });
 
 /** An item a deal should hold, with the headings and matched workstream its list gives it */
-export type ItemWanted = {
+type ItemWanted = {
   text: string; section?: string; subsection?: string; workstream?: string; from: ItemFrom[];
 };
 

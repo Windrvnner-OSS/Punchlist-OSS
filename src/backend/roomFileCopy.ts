@@ -11,6 +11,7 @@ import path from 'node:path';
 import { beginSha256 } from '../domain/sha256';
 import { Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
+import { errorText } from '../domain/result';
 import { docIdFor } from '../domain/documentId';
 import type { Folder as DealFolder } from '../domain/model';
 import type { Listed } from './documents';
@@ -145,7 +146,7 @@ async function copyAcross(
     } catch (error) {
       noted(error, `removing a failed room file copy: ${staged}`);
     }
-    return unbrought(port, dealId, folder, f, hash, side, (e as { code?: string })?.code ?? '');
+    return unbrought(port, dealId, folder, f, hash, side, e);
   }
 }
 
@@ -157,12 +158,13 @@ function changingFile(f: Listed): RoomBytes {
 /** A file that could not be brought across: left out and named, or the run broken, by which end failed and why. */
 function unbrought(
   port: RoomCopyPort, dealId: string, folder: DealFolder, f: Listed, hash: string | null,
-  side: 'room' | 'pc' | null, code: string,
+  side: 'room' | 'pc' | null, error: unknown,
 ): RoomBytes {
+  const code = (error as { code?: string } | null)?.code ?? '';
   if (side === 'pc') {
     const broke = code === 'ENOSPC' ? 'This PC is out of disk space.'
       : 'The working folder on this PC could not be written to.';
-    return { hash: null, local: null, size: f.size, broke };
+    return { hash: null, local: null, size: f.size, broke: `${broke} ${errorText(error)}` };
   }
   // This one file cannot be read (it has gone since the listing, is locked, or may not be opened) and the folder is
   // still there: it is left out and named. Anything else is the data room not answering: the run stops there, and
@@ -172,5 +174,5 @@ function unbrought(
     if (code === 'FILE_CHANGED') return changingFile(f);
     return { hash: null, local: null, size: f.size, unreadableId: hash ? docIdFor(hash) : undefined };
   }
-  return { hash: null, local: null, size: f.size, broke: port.away };
+  return { hash: null, local: null, size: f.size, broke: `${port.away} ${errorText(error)}` };
 }

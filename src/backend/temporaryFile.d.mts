@@ -14,6 +14,7 @@ export function placeWithoutReplacing(
   temporary: string, target: string, mode?: number, options?: {
     verifyClaim?: boolean;
     independent?: boolean;
+    reportLinkFailure?: (error: unknown) => void;
   },
 ): void;
 export function copyWithoutReplacing(

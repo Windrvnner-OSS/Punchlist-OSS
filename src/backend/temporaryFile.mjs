@@ -135,6 +135,7 @@ export function placeWithoutReplacing(temporary, target, mode, options = {}) {
   } catch (error) {
     if (error?.code === 'EEXIST') throw error;
     linkError = error;
+    options.reportLinkFailure?.(error);
   }
   try {
     copyWithoutReplacing(temporary, target, { cleanFailure: true, mode: copyMode, ...options });

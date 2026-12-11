@@ -16,7 +16,7 @@ export function wantsJson(argv: string[]): boolean {
 }
 
 /** The help to read after a usage mistake: the command's own page when one was named. */
-export const usageFix = (command: string) => command === ''
+const usageFix = (command: string) => command === ''
   ? 'Run `punchlist --help` for the commands.'
   : `Run \`punchlist ${command} --help\` for its flags, or \`punchlist --help\` for the commands.`;
 

@@ -139,6 +139,9 @@ interface ImportPreviewRow {
   changes: ImportChange[];
   suggestion?: Suggestion;
   match?: 'same-text-and-blank-sender';
+  reason?: string;
+  importedCells?: Question['importedCells'];
+  importedColumns?: Question['importedColumns'];
 }
 
 export interface ImportPreview {
@@ -177,71 +180,72 @@ export function previewImport(
 }
 
 export function importPreviewOf(state: State, input: ImportInput, plan: ImportPlan): ImportPreview {
-  const live = new Map(dealQuestions(state, input.dealId).map((question) => [question.id, question]));
-  const suggestions = rowSuggestions(input.rows, [...live.values()], plan.matches);
-  const writes = new Map(plan.upserts.filter((write) => write.kind === 'question')
-    .map(({ record }) => [record.id, record as Question]));
-  const rows = input.rows.map((row, index): ImportPreviewRow => {
-    const line = lineOf(row, index);
-    const id = plan.rowIds.get(index)!;
-    const was = live.get(id);
-    if (was && plan.waiting.has(index)) return { line, n: was.n, outcome: 'waiting', changes: [] };
-    return previewRow(state, row, line, was, writes.get(id), suggestions.get(index));
-  });
+  const rows = importOutcomeRows(state, input, plan);
   const count = (outcome: ImportPreviewRow['outcome']) => rows.filter((row) => row.outcome === outcome).length;
-  const cellChanges = retainedCellChanges(state, live, writes);
+  const cellChanges = retainedCellChanges(state, plan);
   return {
     rows, created: count('new') + count('unmatched-with-suggestion'), updated: count('updated'),
-    restored: count('restored'), waiting: plan.waiting.size, changes: importFieldChanges(rows),
+    restored: count('restored'), waiting: count('waiting'), changes: importFieldChanges(rows),
     ...(plan.unreadStatus.length ? { unreadStatus: plan.unreadStatus } : {}),
-    ...(cellChanges.length ? { cellChanges } : {}), suggestions: [...suggestions.values()],
+    ...(cellChanges.length ? { cellChanges } : {}),
+    suggestions: rows.flatMap(({ suggestion }) => suggestion ? [suggestion] : []),
   };
+}
+
+const OTHER_LOG_CELLS = 'Other log cells';
+
+function retainedCellChange(was: Question, next: Question): ImportChange[] {
+  const cells = describeCellChange(was, next);
+  return cells ? [{ n: next.n, field: OTHER_LOG_CELLS, ...cells }] : [];
 }
 
 /**
  * The "Other log cells" change of each existing or restored question the import writes, in question order (#1779).
  * A restored question is compared with its deleted snapshot, as its field changes are.
  */
-function retainedCellChanges(state: State, live: Map<string, Question>, writes: Map<string, Question>): ImportChange[] {
-  const changes: ImportChange[] = [];
-  for (const [id, next] of writes) {
-    const was = live.get(id) ?? (state.tombstones[id]?.snapshot as Question | undefined);
-    const cells = was && describeCellChange(was, next);
-    if (cells) changes.push({ n: next.n, field: 'Other log cells', ...cells });
-  }
+function retainedCellChanges(state: State, plan: ImportPlan): ImportChange[] {
+  const changes = plan.upserts.flatMap(({ kind, record }) => {
+    if (kind !== 'question') return [];
+    const was = state.questions[record.id] ?? (state.tombstones[record.id]?.snapshot as Question | undefined);
+    return was ? retainedCellChange(was, record as Question) : [];
+  });
   return changes.sort((first, second) => first.n - second.n);
-}
-
-/** #1771: The file's display lines can repeat in supplied rows, so keep the matcher results by row index. */
-function rowSuggestions(rows: ImportRow[], live: Question[], matched: ReadonlyMap<number, string>) {
-  const indexed = rows.map((row, index) => ({ ...row, line: index + 2 }));
-  return new Map(suggestMatches(indexed, live, matched).map((suggestion) => {
-    const index = suggestion.line - 2;
-    return [index, { ...suggestion, line: lineOf(rows[index], index) }];
-  }));
 }
 
 /** The import preview includes fields to be edited or restored with a question. */
 export function importFieldChanges(rows: ImportPreviewRow[], includeRestored = false) {
   const changes = rows.filter(({ outcome }) => outcome === 'updated' || (includeRestored && outcome === 'restored'))
-    .flatMap((row) => row.changes);
+    .flatMap((row) => row.changes.filter(({ field }) => field !== OTHER_LOG_CELLS));
   return changes.sort((first, second) => first.n - second.n);
 }
 
-function previewRow(
-  state: State, row: ImportRow, line: number, was: Question | undefined, next: Question | undefined,
+export function importOutcomeRows(
+  state: State, input: Pick<ImportInput, 'dealId' | 'rows'>, plan: ImportPlan,
+): ImportPreviewRow[] {
+  const live = dealQuestions(state, input.dealId);
+  const suggestions = suggestMatches(input.rows, live, plan.matches, plan.rowDigest);
+  return plan.rowSteps.map((step, index) =>
+    importOutcomeRow(input.rows[index], lineOf(input.rows[index], index), step, suggestions.get(index)));
+}
+
+function importOutcomeRow(
+  row: ImportRow, line: number, { before, after, restored, reason }: ImportPlan['rowSteps'][number],
   suggestion: Suggestion | undefined,
 ): ImportPreviewRow {
-  const n = (next ?? was)!.n;
-  const match = was && !was.askedBy.trim() && !row.askedBy.trim() && sameText(was.text, row.text)
-    ? 'same-text-and-blank-sender' : undefined;
-  if (!next) return { line, outcome: 'unchanged', n, changes: [], match };
-  if (was) return { line, outcome: 'updated', n, changes: importChanges(was, next), match };
-  const deleted = state.tombstones[next.id];
-  if (deleted) {
-    return { line, outcome: 'restored', n, changes: importChanges(deleted.snapshot as Question, next) };
+  const { n, importedCells, importedColumns } = after;
+  const was = before ?? (reason ? after : undefined);
+  const match = was && !restored && !was.askedBy.trim() && !row.askedBy.trim() && sameText(was.text, row.text)
+    ? 'same-text-and-blank-sender' as const : undefined;
+  const details = { line, n, match, importedCells, importedColumns };
+  if (reason) return { ...details, outcome: 'waiting', changes: [], reason };
+  if (!before) {
+    return { ...details, outcome: suggestion ? 'unmatched-with-suggestion' : 'new', changes: [], suggestion };
   }
-  return { line, outcome: suggestion ? 'unmatched-with-suggestion' : 'new', n, changes: [], suggestion };
+  if (before === after) return { ...details, outcome: 'unchanged', changes: [] };
+  return {
+    ...details, outcome: restored ? 'restored' : 'updated',
+    changes: [...importChanges(before, after), ...retainedCellChange(before, after)],
+  };
 }
 
 function importChanges(was: Question, next: Question): ImportChange[] {

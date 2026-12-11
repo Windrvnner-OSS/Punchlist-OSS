@@ -74,6 +74,7 @@ test('damaged preferences are set aside before a subsequent write', async () => 
   if (!damaged) throw new Error('Expected the unreadable file to be kept');
   expect(files.read(damaged)).toBe(original);
   expect(warn).toHaveBeenCalledExactlyOnceWith(expect.stringContaining(damaged));
+  expect(warn.mock.calls[0][0]).toContain('Unexpected end of JSON input');
   expect(await preferences.write('prefs', { model: 'fast' })).toMatchObject({ ok: true });
   expect(files.read(damaged)).toBe(original);
 });

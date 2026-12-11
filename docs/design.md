@@ -29,9 +29,10 @@ A terminal and a script use the same command names, inputs and defaults.
 - Exit status: `0` success, `1` refusal or failure, `2` invalid usage, `3` approval required.
 - Streams: results, and every `--format json` envelope, go to stdout. Failures and refusals in text, and
   progress lines go to stderr. Failures reading or saving the local deal records keep the cause in both formats.
-- A command asks a question (a confirmation, a typed deal name) only when stdin is a terminal and a terminal can show
-  it: on stderr, or on stdout when only that is a terminal. Otherwise it prints the receipt and exits `3`; deleting a
-  deal, which needs the question, is refused.
+- In either format, a command asks a question (a confirmation, a typed deal name) only when stdin is a terminal and
+  a terminal can show it. In text mode it asks on stderr, or on stdout when only stdout is a terminal. With
+  `--format json` it asks on stderr only, and stdout carries only the JSON result. If it cannot ask, it prints the
+  receipt and exits `3`; deleting a deal, which needs the question, is refused.
 - A command that is interrupted prints `Interrupted.` on stderr and exits `130` (Ctrl-C) or `143` (terminate).
 - A reader that closes the pipe (`punchlist ... | head`) ends the command quietly with exit status `0`. A write that
   fails for another reason (a full disk) prints one line with the system's error text and exits `1`; the command
@@ -81,6 +82,13 @@ cells omit attached citations and retain literal brackets.
 An action that needs approval first describes what would change and returns a receipt. A separate
 `--approve <receipt>` call approves it. Deleting a deal also requires typing the deal name exactly. An approval
 does not allow overwriting changes made after the preview.
+
+For `import questions`, the receipt previews the counts and first page. The approved result lists every source
+row in text and JSON. Each row has a line, a `rowHandle` and an outcome (new, updated, restored, unchanged,
+unmatched with a suggestion, waiting, or skipped). Rows with a question include its permanent ID (`questionId`),
+number (`n`), final revision (`rev`), and per-row `changes` with labeled before and after values. They also keep
+any retained cells and columns, spacing flags, match notes and suggestions. Waiting and skipped rows give a
+`reason`, and skipped rows keep the original cells.
 
 A write that can be reversed returns an operation identifier for `undo`. If records have changed, Undo leaves the
 action in place. The standard refusal starts with “Not undone,” names the action and up to three affected records,

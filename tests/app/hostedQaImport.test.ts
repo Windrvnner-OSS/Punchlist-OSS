@@ -3,6 +3,7 @@ import { expect, test, vi } from 'vitest';
 import { CreateQuestion, EditQuestionField } from '../../src/app/commands/questions';
 import { createCatalogSession } from '../../src/app/dispatchCatalog';
 import { dealQuestions } from '../../src/app/state';
+import type { AcceptedMatch } from '../../src/domain/qaMatch';
 import { ok, resultValue } from '../../src/domain/result';
 import { largeDeal, make, operations, QUESTIONS } from './dealKit';
 import { processTimeout } from '../deadlines';
@@ -27,9 +28,9 @@ async function hostedImport() {
     status: '' as const,
   }));
   const peer = createCatalogSession(store);
-  const open = async (accepted: { line: number; text: string; questionId: string }[] = []) => {
+  const open = async (accepted: AcceptedMatch[] = [], previewId?: string) => {
     const result = resultValue(await peer.dispatch({
-      name: 'ApplyQaImport', input: { dealId, rows, accepted },
+      name: 'ApplyQaImport', input: { dealId, rows, accepted, previewId },
     }));
     expect(result).toMatchObject({ kind: 'confirmation', stage: 'approve' });
     if (result.kind !== 'confirmation') throw new Error('Expected import confirmation');
@@ -70,10 +71,19 @@ test('canceling a hosted import writes no questions or operation', async () => {
 });
 
 test('accepting a suggestion replaces the earlier import confirmation', async () => {
-  const { store, peer, open, rows, existing } = await hostedImport();
+  const { store, dealId, peer, open, rows, existing } = await hostedImport();
   rows[0] = { ...rows[0], text: rows[0].text.toUpperCase() };
   const old = await open();
-  const latest = await open([{ line: 2, text: rows[0].text, questionId: existing[0].id }]);
+  const preview = async (accepted: AcceptedMatch[] = []) => {
+    const result = resultValue(await peer.dispatch({
+      name: 'PreviewQaImport', input: { dealId, rows, accepted, list: 'suggestions' },
+    }));
+    if (result.kind !== 'action') throw new Error('Expected import preview');
+    return result.data as { previewId: string; items: AcceptedMatch[] };
+  };
+  const [{ rowHandle, questionId }] = (await preview()).items;
+  const accepted = [{ rowHandle, questionId }];
+  const latest = await open(accepted, (await preview(accepted)).previewId);
   const before = store.get();
   expect(await peer.confirm(old.receipt, { kind: 'approve' })).toMatchObject({ ok: false });
   expect(store.get().ops).toEqual(before.ops);
@@ -104,7 +114,9 @@ test.each(['matched question', 'numbering'] as const)('a hosted import refuses a
 test('previews every undo outcome, cancels without writing and restores only untouched questions', async () => {
   const { store, dealId, peer, existing, open } = await hostedImport();
   const importReceipt = (await open()).receipt;
-  resultValue(await peer.confirm(importReceipt, { kind: 'approve' }));
+  const applied = resultValue(await peer.confirm(importReceipt, { kind: 'approve' }));
+  if (applied.kind !== 'action') throw new Error('Expected import result');
+  const { undo: importUndo } = applied.data as { undo: { handle: string } };
   resultValue(await store.dispatch(EditQuestionField, {
     dealId, questionId: existing[0].id, field: 'workstream', value: 'Technical',
   }));
@@ -121,7 +133,8 @@ test('previews every undo outcome, cancels without writing and restores only unt
     ok: true, value: { kind: 'action', data: { items: [{ n: 2001, outcome: 'to-deleted' }] } },
   });
   const undo = async () => {
-    const value = resultValue(await peer.dispatch({ name: 'UndoLastImport', input: { dealId } }));
+    const request = { name: 'UndoLastImport', input: { dealId, importId: importUndo.handle } };
+    const value = resultValue(await peer.dispatch(request));
     if (value.kind !== 'confirmation') throw new Error('Expected undo confirmation');
     return value;
   };

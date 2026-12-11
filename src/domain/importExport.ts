@@ -146,6 +146,7 @@ export interface ImportRow {
 }
 interface SkippedRow {
   line: number;
+  reason: string;
   cells: NonNullable<ImportRow['columns']>;
 }
 
@@ -192,7 +193,7 @@ function readColumns(
 /** Keep the original cells of a row that has no question (#1779). */
 function noteSkippedRow(prepared: Prepared, source: string[], line: number, options: PrepareOptions): void {
   const raw = readColumns(source, options.headings ?? []);
-  prepared.skippedRows.push({ line, cells: raw });
+  prepared.skippedRows.push({ line, reason: 'No question text', cells: raw });
   if (!raw.length) return;
   const labels = source.map((_, index) => {
     const heading = options.headings?.[index];
@@ -256,9 +257,9 @@ type DateCell = { raw: string; readings: string[]; done: (d: string) => void; ba
  * is a question, as one made in the app can be.
  * A numeric date valid both ways is settled by context, not by one format per file or column:
  * first the row's other date (a question is received before it is responded to), then the nearest settled dates above
- * and below it in its column (logs mostly run in date order: the reading between them, else the one much nearer them),
- * then no date after today. Unsettled, it is left blank and
- * counted as not read. A workbook's real date cells reach here as YYYY-MM-DD (see convert.ts), so only typed dates are in doubt.
+ * and below it in its column (logs mostly run in date order), then no date after today. If context leaves both readings
+ * possible, the date is left blank and counted as not read. A workbook's real date cells reach here as YYYY-MM-DD
+ * (see convert.ts), so only typed dates are in doubt.
  */
 export function prepareImport(
   table: string[][], mapping: Mapping, lines?: number[], o: PrepareOptions = {},
@@ -318,12 +319,11 @@ export function prepareImport(
       if (c.readings.length < 2) continue;
       const above = settled.slice(0, i).reverse().find(Boolean), below = settled.slice(i + 1).find(Boolean);
       const near = c.readings.filter((x) => (!above || above <= x) && (!below || x <= below));
-      // both fit (or neither): the one much nearer the dates around it, as a log in date order would have it
-      const days = (x: string) => Math.min(...[above, below].filter((y): y is string => !!y).map((y) => Math.abs(Date.parse(x) - Date.parse(y)) / 864e5));
-      const [a, b] = (near.length ? near : c.readings).map((x) => ({ x, d: days(x) })).sort((p, q) => p.d - q.d);
       if (near.length === 1) c.readings = near;
-      else if (b && (above || below) && a.d * 2 < b.d) c.readings = [a.x];
-      else { const past = c.readings.filter((x) => x <= today); if (past.length === 1) c.readings = past; }
+      else {
+        const past = c.readings.filter((reading) => reading <= today);
+        if (past.length === 1) c.readings = past;
+      }
     }
     for (const c of col) { if (c.readings.length === 1) c.done(c.readings[0]); else c.bad(); }
   }

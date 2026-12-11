@@ -15,7 +15,7 @@ import { twoPcs } from './pcs';
 
 const prefix = 'Insurance coverage and supporting evidence '.repeat(4);
 const titles = [prefix + 'renewal\n\x1b[31m confirmed', prefix + 'expiry\r\u009b31m confirmed'];
-const safeTitles = [prefix + 'renewal [31m confirmed', prefix + 'expiry 31m confirmed'];
+const escapedTitles = [prefix + 'renewal\\n\\u001b[31m confirmed', prefix + 'expiry\\r\\u009b31m confirmed'];
 
 it('distinguishes same-titled finding conflicts by record ID without shortening the title', async () => {
   const { A: firstPc, dealId, fid } = await twoPcs();
@@ -38,7 +38,9 @@ it('distinguishes same-titled finding conflicts by record ID without shortening 
     expect(refused.ok).toBe(false);
     if (refused.ok) return;
     const shown = render('edit-finding', null, fail(refused.error), 'text').text;
-    expect(shown.split('\n')[0]).toBe(`The finding “${safeTitles[0]}” (${id}) has two versions. Choose one first`);
+    expect(shown.split('\n')[0]).toBe(
+      `The finding “${escapedTitles[0]}” (${id}) has two versions. Choose one first`,
+    );
     expect(shown).not.toMatch(/[\u001b\u009b]/);
     expect(version.raw.title).toBe(title);
   }
@@ -73,7 +75,7 @@ it('keeps complete checklist labels and renders each conflict with its record ID
   if (!result.ok) return;
   const shown = render('conflicts', null, ok({ kind: 'action', data: result.value }), 'text').text;
   for (const [index, id] of ids.entries()) {
-    expect(shown).toContain(`title=${safeTitles[index]} recordId=${id}`);
+    expect(shown).toContain(`title=${escapedTitles[index]} recordId=${id}`);
   }
 });
 
@@ -98,7 +100,7 @@ it('renders full kept-version titles with distinct entry IDs without changing th
   if (!deleted.ok) return;
   const shown = render('deleted', null, ok({ kind: 'action', data: deleted.value }), 'text').text;
   for (const [index, id] of ids.entries()) {
-    expect(shown).toContain(`id=${id} title=${safeTitles[index]}`);
+    expect(shown).toContain(`id=${id} title=${escapedTitles[index]}`);
     expect(state.tombstones[id]).toMatchObject({ title: titles[index], snapshot: snapshots[index], of: fid });
   }
   expect(shown).not.toMatch(/[\u001b\u009b]/);

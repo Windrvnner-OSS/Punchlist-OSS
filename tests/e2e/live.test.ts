@@ -1,8 +1,8 @@
 // @vitest-environment node
 // The pipeline on a real model. It runs only through npm run e2e:live, which asks for live calls with the key; it is
-// skipped otherwise. Light by default: every call goes to Haiku, with a hard cap on calls.
+// skipped otherwise. Light by default: every call goes to the configured fast model, with a hard cap on calls.
 //   npm run e2e:live -- tests/e2e/live.test.ts
-//   add PUNCHLIST_LIVE_ROUTING=1 to send the fast, standard and thorough tiers to Haiku, Sonnet and Opus.
+//   add PUNCHLIST_LIVE_ROUTING=1 to send the fast, standard and thorough tiers to their configured models.
 // It asserts what must hold whatever the model says: every reply was read, every citation opens a page of a real
 // document, and the plain facts of this small data room come out.
 import { expectOk } from '../expectOk';
@@ -11,7 +11,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { tmp, put, pdf, pcApp, newDeal } from './kit';
 import { logOf } from './splitKit';
-import { claudeService, CLAUDE_MODELS } from '../../src/backend/claude';
+import { claudeTestService } from '../backend/claudeTestService';
+import { claudeTiers } from '../fixtures/claudeTiers';
 import { liveModels } from '../../src/backend/model';
 import { CreateQuestion, SetResponse } from '../../src/app/commands/questions';
 import { dealQuestions } from '../../src/app/state';
@@ -32,7 +33,8 @@ describe.skipIf(!KEY)('the pipeline on Claude (live)', () => {
     put(vdr, '01 Finance/Credit Agreement.pdf', pdf('Clause 21.3 Distribution lock-up. The Borrower may make a Distribution only if the historic DSCR is at least 1.25x', 2));
     put(vdr, '01 Finance/Term sheet.pdf', pdf('Term sheet. Distribution lock-up DSCR 1.30x.', 1));
     put(vdr, '09 Misc/Lunch menu.pdf', pdf('Lunch menu. Soup and sandwiches'));
-    const service = claudeService({ key: KEY!, models: liveModels(process.env, CLAUDE_MODELS), maxCalls: 60 });
+    const models = liveModels(process.env, claudeTiers);
+    const service = claudeTestService(undefined, { key: KEY!, models, maxCalls: 60, maxRetries: undefined });
     const A = await pcApp(root, 'Office', { service, checklist: LIST, user: 'Live test' });
     try {
       const dealId = await newDeal(A, 'Proseware live', vdr);

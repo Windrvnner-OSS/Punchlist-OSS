@@ -2,7 +2,7 @@
 // #2009: a stop ends a Claude call while the SDK sleeps between its own attempts, not after the sleep.
 import { FAST_QUESTION as question } from './connectorAgentKit';
 import { describe, expect, it } from 'vitest';
-import { claudeService } from '../../src/backend/claude';
+import { claudeTestService } from './claudeTestService';
 import { northService } from '../../src/backend/north';
 import { openAiService } from '../../src/backend/openai';
 import { cloudClaudeService } from '../../src/backend/cloudClaude';
@@ -30,7 +30,8 @@ describe('a stop during the SDK backoff', () => {
     const { seen, fetch } = busyFetch();
     const stop = new AbortController();
     const started = Date.now();
-    const call = withStopSignal(stop.signal, () => claudeService({ key: 'k', fetch }).complete(question));
+    const service = claudeTestService({ fetch }, { key: 'k', maxRetries: undefined });
+    const call = withStopSignal(stop.signal, () => service.complete(question));
     const outcome = expect(call).rejects.toMatchObject({ code: 'unreachable' });
     await new Promise((resolve) => setTimeout(resolve, 100));
     expect(seen.calls).toBe(1);
@@ -43,7 +44,8 @@ describe('a stop during the SDK backoff', () => {
   it('keeps the abort reason in the error', async () => {
     const { fetch } = busyFetch();
     const stop = new AbortController();
-    const call = withStopSignal(stop.signal, () => claudeService({ key: 'k', fetch }).complete(question));
+    const service = claudeTestService({ fetch }, { key: 'k', maxRetries: undefined });
+    const call = withStopSignal(stop.signal, () => service.complete(question));
     await new Promise((resolve) => setTimeout(resolve, 50));
     stop.abort(new Error('the request was closed'));
     await expect(call).rejects.toThrow(/the request was closed/);

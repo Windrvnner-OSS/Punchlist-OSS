@@ -477,10 +477,23 @@ files. `Chat` checks the references before saving the turn and keeps them in his
 `PreviewQaImport` pages the outcomes, field changes, suggestions, or unread dates and values. Hosted file previews
 put the prepared input on each outcome row. Each hosted file page stages the file again, but later pages reuse
 the workbook read and import plan when the source and choices match. Page one starts a fresh preview. Hosted
-`ApplyQaImport` takes the reviewed rows or a staged file (`fileGrant`, read as the preview reads it) and returns
-counts and the first page for approval, binding the matching and numbering records. A new confirmation for the same deal
-replaces the earlier one of the same peer (of every outside connection, which share receipts). A caller sends accepted suggestions with the apply request and approves once
-(#1772, #1773).
+`ApplyQaImport` takes the reviewed rows or a staged file (`fileGrant`, read as the preview reads it). Its approval
+request shows the counts and first preview page, binding the matching and numbering records. A new confirmation
+for the same deal replaces the earlier one of the same peer (of every outside connection, which share receipts).
+To accept suggestions, send their `rowHandle` and `questionId` pairs to `PreviewQaImport`, then send the same
+choices and the returned `previewId` to `ApplyQaImport` and approve once (#1772, #1773).
+After approval, apply returns the counts, operation and Undo handles when written, and an unpaged outcome for every
+row, including unchanged, waiting and skipped rows. Preview and apply build row details from the same plan. Each
+outcome has a source line and `rowHandle`. A question outcome has the committed `questionId`, number (`n`) and
+revision (`rev`), the row's `changes`, retained cells and columns, and any match note or unaccepted suggestion.
+Waiting and skipped outcomes carry a `reason`, and skipped outcomes carry the original cells without a question ID.
+When rows write the same question, each lists its own changes from the preceding state and reports the final revision.
+
+The import commits the applicable rows together. Matching uses number, exact text and sender first, then text and
+sender, with live questions preferred and a matched deletion restored. Blank fields leave existing values alone.
+Status comes from the mapped Status column or the explicit option to mark responded questions as Answered. A row
+with no exact or accepted match creates a question. Undo removes newly created questions and takes each untouched
+affected question back to its state before the batch, once even if several rows touched it.
 `PreviewUndoLastImport` and `PreviewCloseSettledQuestions` page the affected questions and explain what happens to
 each. Their hosted writes require approval of the selected changes (#1774).
 Deal deletion captures the repository observation before asking for the name typed exactly, character for character,
@@ -671,9 +684,9 @@ The code is in `src/backend/documents.ts`, `convert.ts`, `libreOfficeConverter.t
   budget (`limits.aiRetries`). An interrupted document stream is not replayed, leaving the document pending for the
   next indexing pass. Shutdown gives pending calls time to finish before it terminates a worker that cannot close,
   and prevents any replacement from starting.
-- **Excel cell comments are separate from the grid.** For .xlsx and .xlsm, indexing includes legacy comments and
-  threaded comments with their replies. Model connectors send spreadsheets as text and append the comments after the
-  grid, labeled by sheet and cell. Cited cells use grid values.
+- **Spreadsheet cell comments are separate from the grid.** Indexing reads .xlsx and .xlsm notes and comment threads
+  directly. It uses LibreOffice's workbook preview to read cell notes in .xls, .xlsb, and .ods.
+  Shared model preparation appends notes by sheet and cell after the grid. Cited cells use grid values.
 - **Folders are checked again** every `timings.folderCheck` (`freshen` in `src/app/folderWatch.ts`).
   Only changed files are rechecked after the settle interval. Files still changing are named and deferred while
   settled files are indexed and their counts are saved. A deferred file keeps the listing incomplete and is

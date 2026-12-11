@@ -814,7 +814,7 @@ export function nodeDocuments(o: DocumentsOptions) {
     read.comments = read.comments || info.comments;
   }
   async function setSheetWords(at: string, dealId: string, docId: string, read: FileRead, index: WordSink | undefined) {
-    const found = await indexedSheetText(at, dealId, docId, () => sheetsOf(at), index, o.meaning);
+    const found = await indexedSheetText(at, dealId, docId, sheetsOf, index, o.meaning, o.convert);
     read.words = found.words;
     read.embedSheet = found.embed;
     if (found.comments) read.comments = found.comments;
