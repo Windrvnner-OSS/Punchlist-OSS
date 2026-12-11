@@ -1,4 +1,3 @@
-import { readAgentDocuments } from './agentWorkbookRead';
 /**
  * The chat agent calls search, read, folder and brief until the selected model answers or the run ends.
  * Search and brief are paged. Folder reads run batches in priority order and record what each one found.
@@ -32,6 +31,7 @@ import { keepsPlaces, type Fitted } from '../domain/cite';
 import { codeOf, type AgentKit, type AgentOptions, type AgentQuestion } from './agentKit';
 import type { Cited, FittedAnswer, Run, Sent } from './agentKit';
 import { AgentRun, UnreadQaLog } from './agentRun';
+import { readAgentDocuments } from './agentWorkbookRead';
 import { catchUp, pageNumber, search, type What } from './agentSearch';
 import { FolderMemory, FolderReader } from './agentFolder';
 import { askTurn, KeptConversation, type Turn } from './agentTalk';

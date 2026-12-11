@@ -65,7 +65,7 @@ function describeSheets(workbook: Workbook) {
 
 type DescribedSheet = ReturnType<typeof describeSheets>[number];
 
-export function wholeWorkbook(workbook: Workbook): string {
+function wholeWorkbook(workbook: Workbook): string {
   const sheets = describeSheets(workbook);
   const grids = sheets.map(({ name, grid }) => {
     const rows = grid.map((row, index) => `${index + 1}: ${row.join('\t')}`);
@@ -243,14 +243,19 @@ export function selectWorkbookRows(workbook: Workbook, limit: number, query: Wor
   }
   const ranked = rankRecords(rowsForRanking(sheets, ranges), query.words, ({ text }) => text);
   const selected = selectRows(ranked, limit);
-  if (!selected.size && ranges.length) {
-    const [first, ...later] = ranges;
-    const { page, remaining } = firstPage(first, limit, false);
-    const shown = page ? [page] : [];
-    return { text: renderRanges(sheets, shown), remaining: [...remaining, ...later], partial: true, shown };
-  }
+  if (!selected.size) return firstFittingPage(sheets, ranges, limit);
   const { shown, remaining } = partitionRows(ranges, selected);
   return { text: renderRanges(sheets, shown), remaining, partial: true, shown };
+}
+
+/** The ranked read starts with the first range that can show at least one full row. */
+function firstFittingPage(sheets: DescribedSheet[], ranges: NamedRectangle[], limit: number): WorkbookPage {
+  const first = ranges.findIndex(({ columns }) => span(columns) <= limit);
+  if (first < 0) return { text: renderRanges(sheets, []), remaining: ranges, partial: true, shown: [] };
+  const { page, remaining } = firstPage(ranges[first], limit, false);
+  const shown = page ? [page] : [];
+  const unshown = [...ranges.slice(0, first), ...remaining, ...ranges.slice(first + 1)];
+  return { text: renderRanges(sheets, shown), remaining: unshown, partial: true, shown };
 }
 
 export function workbookRemainders(id: string, { remaining }: WorkbookPage): string[] {

@@ -8,7 +8,7 @@ import { countWords } from '../../src/backend/wordIndex';
 import { StoreKeeper } from '../../src/backend/storeKeeper';
 import { fail } from '../../src/domain/result';
 import { cellPlace, type Sheet } from '../../src/domain/sheets';
-import { deal, doc, finding, setup, val, type Call } from './aiKit';
+import { ask, deal, doc, finding, isFirstTurn, isTurn, searchFor, setup, val, type Call } from './aiKit';
 import { agentReads, isAgentAsk } from './reviewKit';
 import { financialWorkbook, workbookRecallFixture } from './fixtures/financialWorkbook';
 import { modelWorkbookFixture } from './fixtures/modelWorkbook';
@@ -126,6 +126,89 @@ it('uses the existing first page when there is no row match', async () => {
   expect(ranges(calls[0])).toEqual([{
     sheet: 'Schedule 1', rows: { first: 1, last: 666 }, columns: { first: 1, last: 3 },
   }]);
+});
+
+it('pages the first range that fits when no workbook rows match', async () => {
+  const sheets = [
+    { name: 'Wide', grid: [Array.from({ length: 2001 }, () => 'Value')] },
+    { name: 'Narrow', grid: [['Amount']] },
+  ];
+  const { run, calls } = workbookDraft(sheets);
+  await run('Zirconium');
+  expect(calls[0].files[0].text).toContain('Sheet "Narrow" (rows 1–1, columns 1–1)\n1: Amount');
+  const wide = { docs: [record.docId], sheet: 'Wide', rows: { first: 1, last: 1 },
+    columns: { first: 1, last: 2001 } };
+  expect(calls[0].prompt.split('\n').filter((line) => line.startsWith('{"docs":'))).toEqual([JSON.stringify(wide)]);
+});
+
+function unprojectedWorkbook(sheets: Sheet[], kind: 'description' | 'report' | 'search') {
+  const rec = kind === 'description' ? { ...record, summary: undefined } : record;
+  const bytes = modelWorkbookFixture(sheets);
+  const convert = Object.assign(async () => '', { id: 'stand-in', sheets: async () => sheets });
+  const calls: Call[] = [];
+  const svc = new StandInService((call) => {
+    if (isTurn(call)) {
+      return JSON.stringify(isFirstTurn(call) ? searchFor('Model') : { text: 'Read.', sources: [] });
+    }
+    if (call.files.length) calls.push(call);
+    return kind === 'description' ? '{"summary":"A workbook","keywords":[]}' : '{"text":"Read.","sources":[]}';
+  });
+  svc.reports = (call) => {
+    if (!call.files.length) return JSON.stringify({ reports: [rec.docId], unsure: [] });
+    calls.push(call);
+    return '{"advisor":"Independent engineer","issues":[]}';
+  };
+  const upload = svc.upload.bind(svc);
+  const service = Object.assign(svc, {
+    converse: undefined,
+    prepareWorkbook: directWorkbookReader(convert),
+    async upload(file: Parameters<typeof upload>[0]) {
+      return upload({ ...file, ...(await storable(file, convert, true)) });
+    },
+  });
+  const { ai, repo } = setup(() => ({}), { d1: [rec] }, {
+    describes: kind === 'description',
+    service, keeper: new StoreKeeper(service, new Mem(), { recheckMs: 0 }),
+    wanted: async (_dealId, ids) => ids.includes(rec.docId)
+      ? [{ docId: rec.docId, name: rec.name, read: () => bytes }] : [],
+  });
+  return { ai, repo, calls };
+}
+
+it.each(['description', 'report', 'search'] as const)('bounds a large workbook on a %s read', async (kind) => {
+  const { ai, repo, calls } = unprojectedWorkbook(financialWorkbook(), kind);
+  await deal(repo);
+  if (kind === 'description') {
+    ai.describeSoon('d1', [record.docId]);
+    await ai.described('d1');
+  } else if (kind === 'report') {
+    val(await ai.firstPass('d1'));
+    await ai.settled();
+  } else {
+    val(await ai.answer(ask('Find the model.')));
+  }
+  expect(calls.length).toBeGreaterThan(0);
+  const text = calls[0].files[0].text;
+  expect(text.length).toBeLessThan(30_000);
+  expect(text).toContain('Sheet "Schedule 1" (rows 1–666, columns 1–3)');
+  expect(text).not.toMatch(/^667:/m);
+  const ranges = Array.from({ length: 20 }, (_, index) => JSON.stringify({
+    sheet: `Schedule ${index + 1}`, rows: { first: index === 0 ? 667 : 1, last: 5000 },
+    columns: { first: 1, last: 3 },
+  }));
+  expect(text.split('\nRectangles not shown:\n')[1]?.split('\n')).toEqual(ranges);
+});
+
+it('sends a whole unprojected workbook at exactly 2,000 cells', async () => {
+  const grid = Array.from({ length: 2000 }, (_, index) => [`Balance ${index + 1}`]);
+  const { ai, repo, calls } = unprojectedWorkbook([{ name: 'Cash', grid }], 'description');
+  await deal(repo);
+  ai.describeSoon('d1', [record.docId]);
+  await ai.described('d1');
+  expect(calls[0].files[0].text).toBe([
+    'Workbook outline', '"Cash": 2000 rows x 1 columns, 0 comments; first row: Balance 1', '', 'Sheet "Cash"',
+    ...grid.map(([value], index) => `${index + 1}: ${value}`),
+  ].join('\n'));
 });
 
 it('expands an existing document-search synonym in a row query', async () => {
