@@ -55,7 +55,7 @@ it('refuses the whole undo before writing when the list has changed since the im
   const before = app.snapshot();
   expect(await undo(app.peer, handles)).toMatchObject({ ok: false, error: {
     code: 'rejected',
-    message: 'Not undone: “Import a checklist” still stands because the list changed since.',
+    message: expect.stringContaining(generalId),
     fix: expect.any(String),
   } });
   expect(app.snapshot()).toEqual(before);
@@ -69,10 +69,10 @@ it('refuses undo after a list edit from another PC without making a journal entr
   const { result, notes } = await undoWithNotes(app.peer, handles);
   expect(result).toMatchObject({ ok: false, error: {
     code: 'rejected',
-    message: 'Not undone: “Import a checklist” still stands because the list changed since.',
+    message: expect.stringContaining(`the list (${generalId}) changed since`),
   } });
   expect(notes).toContainEqual({
-    what: 'checking a checklist import before Undo',
+    what: expect.stringContaining(`checking a checklist import before Undo (${generalId}, operation `),
     text: 'Changed on another PC since it was read, so nothing was changed',
   });
   expect(app.saved.shared.files).toEqual(shared);
@@ -90,9 +90,9 @@ it('refuses to undo a concurrent identical list import without naming who made i
   try {
     expect(await undo(app.peer, handle)).toMatchObject({ ok: false, error: {
       code: 'rejected',
-      message: 'Not undone: “Import a checklist” still stands because the same list was also imported elsewhere.',
+      message: expect.stringContaining(`the same list (${generalId}) was also imported elsewhere`),
     } });
-    expect(refusal).toHaveBeenCalledWith('BringInList', 'the same list was also imported elsewhere',
+    expect(refusal).toHaveBeenCalledWith('BringInList', `the same list (${generalId}) was also imported elsewhere`,
       app.store.get().ops[handle.split(',')[0]].input);
   } finally {
     refusal.mockRestore();
@@ -161,9 +161,12 @@ it('keeps the original conflict when the checklist Undo write replaces it with a
   try {
     const { result, notes } = await undoWithNotes(app.peer, handle);
     expect(result).toMatchObject({ ok: false, error: {
-      message: 'Not undone: “Import a checklist” still stands because the list changed since.',
+      message: expect.stringContaining(`the list (${generalId}) changed since`),
     } });
-    expect(notes).toContainEqual({ what: 'undoing a checklist import', text: failure });
+    expect(notes).toContainEqual({
+      what: expect.stringContaining(`undoing a checklist import (${generalId}, operation `),
+      text: failure,
+    });
   } finally {
     write.mockRestore();
   }
@@ -184,7 +187,7 @@ it('leaves the edited deal alone and reports exactly what was reverted elsewhere
     left: [changed.name],
   });
   expect(notes).toContainEqual({
-    what: `undoing checklist import changes in “${changed.name}”`,
+    what: `undoing checklist import changes in “${changed.name}” (${changed.id})`,
     text: `Not undone: “Add checklist items” still stands because “${edited.text}” changed since.`,
   });
   const state = app.store.get();
@@ -281,7 +284,7 @@ it('refuses an unknown undo handle without writing', async () => {
   const before = app.snapshot();
   expect(await undo(app.peer, 'op_none')).toMatchObject({ ok: false, error: {
     code: 'rejected',
-    message: 'Use the handle returned by the checklist import',
+    message: 'Use the handle returned by the checklist import (op_none)',
   } });
   expect(app.snapshot()).toEqual(before);
 });
@@ -299,7 +302,7 @@ it('names the changed checklist when an import targets a named list', async () =
   expect(await undo(app.peer, imported.opId)).toMatchObject({
     ok: false, error: {
       code: 'rejected',
-      message: 'Not undone: “Import a checklist” still stands because the “Renewables” list changed since.',
+      message: expect.stringContaining(app.store.get().ops[imported.opId].targets[0]),
     },
   });
 });

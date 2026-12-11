@@ -26,6 +26,7 @@ describe('Undo of an older action', () => {
       ok: false,
       error: {
         message: 'Not undone: “New finding” still stands because “Lock-up ratio below covenant” changed since.',
+        recordId: finding.id,
       },
     });
     expect(store.get().findings[finding.id]?.title).toBe('Lock-up ratio below covenant');
@@ -135,4 +136,10 @@ it('names the record rejected by the repository during Undo', async () => {
     race.mockRestore();
     peer.dispose();
   }
+});
+
+it('identifies a missing Undo operation', async () => {
+  const { store } = make();
+  const missing = 'op_01HZZZZZZZZZZZZZZZZ0000001';
+  expect(await store.undo(missing)).toMatchObject({ ok: false, error: { recordId: missing } });
 });

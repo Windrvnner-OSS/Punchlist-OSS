@@ -128,8 +128,12 @@ export const ResolveConflict = define({
     const c = conflictFor(state, input.recordId);
     if (!c || c.dealId !== input.dealId) return fail(notFound('There is nothing to choose here any more', input.recordId));
     const kept = c.versions.find((v) => v.id === input.keep);
-    if (!kept) return fail(notFound('That version is no longer one of the choices', input.recordId));
-    if (!kept.data && !kept.deleted) return fail(rejected('That version can’t be read, so it can’t be kept'));
+    if (!kept) {
+      return fail(notFound(`That version is no longer one of the choices (${input.keep})`, input.recordId));
+    }
+    if (!kept.data && !kept.deleted) {
+      return fail(rejected(`That version can’t be read, so it can’t be kept (${input.recordId}/${kept.id})`));
+    }
     const cur = current(state, c.kind, c.id);
     if (!cur) return fail(notFound('That record is no longer here', input.recordId));
     const aside = c.versions.filter((v) => v.id !== kept.id);
@@ -175,7 +179,10 @@ export const ResolveConflict = define({
         message: `Kept the version from ${kept.from}`,
       });
     }
-    if (kept.deleted) return fail(rejected(c.kind === 'deal' ? 'A deal is not deleted this way' : 'This is not deleted this way'));
+    if (kept.deleted) {
+      const message = c.kind === 'deal' ? 'A deal is not deleted this way' : 'This is not deleted this way';
+      return fail(rejected(`${message} (${input.recordId}/${kept.id})`));
+    }
     return ok({
       ...(c.dealId ? { dealId: c.dealId } : {}),
       upserts: [{ kind: c.kind, record: { ...kept.data!, rev: cur.rev, updatedAt: ctx.at }, expectedRev: cur.rev, resolves }],
@@ -218,7 +225,10 @@ export const ReopenConflict = define({
     const wasDeleted = !cur && input.versions.some((v) => v.deleted);                    // the choice was to keep it deleted: it comes back to be chosen
     if (!cur && !wasDeleted) return fail(notFound('That record is no longer here', input.recordId));
     const shown = input.versions.find((v) => v.data && typeof v.data === 'object');
-    if (!shown) return fail(rejected('Those versions can’t be read'));
+    if (!shown) {
+      const versions = input.versions.map(({ id }) => id).join(', ');
+      return fail(rejected(`Those versions can’t be read (${input.recordId}: ${versions})`));
+    }
     const made = (input.made ?? []).filter((id) => state.tombstones[id]);
     const back = input.cleared ?? [];
     const record = { ...(shown.data as { id: string }), rev: cur?.rev ?? 0, updatedAt: ctx.at };

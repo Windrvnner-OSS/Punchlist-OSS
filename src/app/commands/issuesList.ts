@@ -143,7 +143,9 @@ export const RevertIssuesList = define({
     const upserts: Upsert[] = []; const removes = [];
     // a question raised on an imported finding since would be left linked to nothing: the import stays, and says why
     const gone = new Set(input.created); const linked = Object.values(state.questions).find((q) => q.linkedFinding && gone.has(q.linkedFinding));
-    if (linked) return fail(rejected(`Q${linked.n} is linked to an imported finding`));
+    if (linked) {
+      return fail(rejected(`Q${linked.n} (${linked.id}) is linked to an imported finding (${linked.linkedFinding})`));
+    }
     for (const id of input.created) { const f = state.findings[id]; if (f) removes.push({ kind: 'finding' as const, id, rev: f.rev, undoesImport: true as const }); }   // undoesImport: another PC's import of it stands
     for (const m of input.marked) {
       const f = state.findings[m.findingId]; if (!f) continue;

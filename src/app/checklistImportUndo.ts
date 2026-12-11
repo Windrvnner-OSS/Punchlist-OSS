@@ -15,7 +15,8 @@ function undoListRefusal(operation: Operation) {
   const input = importedList.safeParse(operation.input);
   const list = input.success ? input.data.list : undefined;
   const label = list && list.layer !== 'broad' ? `the “${list.name}” list` : 'the list';
-  return fail(undoRefusal(operation.command, `${label} changed since`, operation.input));
+  const [id] = operation.targets;
+  return fail(undoRefusal(operation.command, `${label} (${id}) changed since`, operation.input));
 }
 
 function revertedRecords(store: Store, opId: string) {
@@ -32,13 +33,13 @@ async function undoList(store: Store, operation: Operation) {
   }));
   if (!checked.ok) {
     if (checked.error.kind !== 'conflict') return checked;
-    noted(checked.error, 'checking a checklist import before Undo');
+    noted(checked.error, `checking a checklist import before Undo (${id}, operation ${operation.id})`);
   }
   const got = await settled(() => store.services.repo.get('firmList', id));
   if (!got.ok) return got;
   // Identical concurrent imports appear as one version. Reverting it would also undo the other import.
   if (got.value?.alike?.some((version) => !version.here)) {
-    return fail(undoRefusal(BringInList.name, 'the same list was also imported elsewhere', operation.input));
+    return fail(undoRefusal(BringInList.name, `the same list (${id}) was also imported elsewhere`, operation.input));
   }
   if (!checked.ok || !got.value || got.value.conflict?.length) {
     return undoListRefusal(operation);
@@ -46,7 +47,7 @@ async function undoList(store: Store, operation: Operation) {
   const result = await store.dispatch(Undo, { opId: operation.id }, { quiet: true });
   if (result.ok) return ok(revertedRecords(store, result.value.opId));
   if (result.error.kind !== 'conflict' || result.error.recordId !== id) return result;
-  noted(result.error, 'undoing a checklist import');
+  noted(result.error, `undoing a checklist import (${id}, operation ${operation.id})`);
   return undoListRefusal(operation);
 }
 
@@ -80,7 +81,7 @@ async function undoDeal(store: Store, operation: Operation) {
   }, { quiet: true });
   if (!result.ok) {
     // #1739: Leave this deal alone and continue undoing the other deals.
-    noted(result.error, `undoing checklist import changes in “${deal.name}”`);
+    noted(result.error, `undoing checklist import changes in “${deal.name}” (${deal.id})`);
     return { records: [], left: deal.name };
   }
   return { records: revertedRecords(store, result.value.opId) };
@@ -96,7 +97,8 @@ export const importHandle = (opIds: string[]) => opIds.join(HANDLE_SEPARATOR);
 export function handleOperations(handle: string): Result<string[]> {
   if (!handle) return ok([]);
   const parts = handle.split(HANDLE_SEPARATOR);
-  return parts.some((part) => !part) || new Set(parts).size !== parts.length ? fail(rejected(badHandle)) : ok(parts);
+  return parts.some((part) => !part) || new Set(parts).size !== parts.length
+    ? fail(rejected(`${badHandle} (${handle})`)) : ok(parts);
 }
 
 function importOperations(store: Store, handles: string[]) {
@@ -104,12 +106,15 @@ function importOperations(store: Store, handles: string[]) {
   const deals: Operation[] = [];
   for (const handle of new Set(handles)) {
     const operation = store.get().ops[handle];
-    if (!operation) return fail(rejected(badHandle));
+    if (!operation) return fail(rejected(`${badHandle} (${handle})`));
     if (operation.command === 'BringInList') lists.push(operation);
     else if (operation.command === 'AddDealItems' || operation.command === 'RegroupDealItems') deals.push(operation);
-    else return fail(rejected('Use only handles returned by the checklist import'));
+    else return fail(rejected(`Use only handles returned by the checklist import (${handle})`));
   }
-  if (lists.length > 1) return fail(rejected('Use the handles from one checklist import at a time'));
+  if (lists.length > 1) {
+    const ids = lists.map(({ id }) => id).join(', ');
+    return fail(rejected(`Use the handles from one checklist import at a time (${ids})`));
+  }
   return ok({ list: lists[0], deals });
 }
 

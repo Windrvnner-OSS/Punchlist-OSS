@@ -120,7 +120,9 @@ export const RestoreVersion = define({
     const e = state.tombstones[input.entryId] as ShownNote | undefined;
     if (!e?.of || e.dealId !== input.dealId || (e.kind !== 'question' && e.kind !== 'finding')) return fail(notFound('Nothing to restore', input.entryId));
     const kind = e.kind; const id = e.of;
-    if (state.conflicts[id]) return fail(rejected('It has two versions already. Choose one first'));
+    if (state.conflicts[id]) {
+      return fail(rejected(`It has two versions already (${id}, copy ${input.entryId}). Choose one first`));
+    }
     const bucket = kind === 'question' ? state.questions : state.findings;
     const cur = bucket[id] as (Question | Finding) | undefined;
     const parse = (x: unknown) => (kind === 'question' ? Question.parse(x) : Finding.parse(x));

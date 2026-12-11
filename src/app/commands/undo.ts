@@ -38,6 +38,7 @@ export const Undo = define({
   targets: (s, i) => s.ops[i.opId]?.targets ?? [],
   plan(state, input, ctx): Result<Plan> {
     const op = state.ops[input.opId];
+    if (!op) return fail(notFound('That action is no longer available to undo', input.opId));
     return planUndo(state, op, ctx);
   },
 });
@@ -78,7 +79,8 @@ export function undoChangeMessage(state: State, op: UndoAction, ids: string[]) {
   const scope = dealName ? ` in “${dealName}”` : '';
   const unnamed = records.length === 1 ? 'a record' : `${records.length} records`;
   const affected = named.length ? named.map((name) => `“${name}”`).join(', ') + more : unnamed + scope;
-  return undoRefusal(op.command, `${affected} changed since`, op.input);
+  const refusal = undoRefusal(op.command, `${affected} changed since`, op.input);
+  return records.length === 1 ? Object.assign(refusal, { recordId: records[0] }) : refusal;
 }
 
 // #560: A revision conflict at commit gets the same wording as one found before writing.
@@ -94,14 +96,17 @@ export function undoWriteRefusal(state: State, plan: Plan, opId: string, error: 
 function undoBaseRefusal(state: State, op: Operation) {
   if (op.results) {
     const moved = changedSince(state, op.results);
-    if (moved === null) return rejected('This action cannot be undone on this version of Punchlist');
+    if (moved === null) {
+      return Object.assign(rejected('This action cannot be undone on this version of Punchlist'), { recordId: op.id });
+    }
     if (moved.length) {
       return undoChangeMessage(state, op, moved.map((key) => key.slice(key.indexOf('/') + 1)));
     }
     return;
   }
   if (!op.resultRevs) {
-    return rejected('This action cannot be undone any more: Punchlist can no longer tell whether it has changed since');
+    const message = 'This action cannot be undone any more: Punchlist can no longer tell whether it has changed since';
+    return Object.assign(rejected(message), { recordId: op.id });
   }
   // Operations recorded before the journal kept per-kind result identities.
   for (const [id, rev] of Object.entries(op.resultRevs)) {
@@ -114,18 +119,19 @@ function undoBaseRefusal(state: State, op: Operation) {
 }
 
 export function planUndo(
-  state: State, op: Operation | undefined, ctx: PlanCtx, revision: number | 'any' = 'any',
+  state: State, op: Operation, ctx: PlanCtx, revision: number | 'any' = 'any',
 ): Result<Plan> {
-  if (!op) return fail(notFound('That action is no longer available to undo'));
-  if (op.state !== 'succeeded') return fail(rejected('Only a completed action can be undone'));
-  if (op.undoneBy) return fail(rejected('Already undone'));
-  if (!op.inverse) return fail(rejected('This action cannot be undone'));
+  if (op.state !== 'succeeded') {
+    return fail(Object.assign(rejected('Only a completed action can be undone'), { recordId: op.id }));
+  }
+  if (op.undoneBy) return fail(Object.assign(rejected('Already undone'), { recordId: op.id }));
+  if (!op.inverse) return fail(Object.assign(rejected('This action cannot be undone'), { recordId: op.id }));
   const stale = undoBaseRefusal(state, op);
   if (stale) return fail(stale);
   const command = ctx.commands.get(op.inverse.command);
-  if (!command) return fail(rejected(`Unknown inverse ${op.inverse.command}`));
+  if (!command) return fail(rejected(`Unknown inverse ${op.inverse.command} (${op.id})`));
   const input = command.input.safeParse(op.inverse.input);
-  if (!input.success) return fail(rejected('Inverse input invalid'));
+  if (!input.success) return fail(rejected(`Inverse input invalid (${op.id})`));
   const planned = command.plan(state, input.data, ctx);
   if (!planned.ok) return planned;
   const plan = planned.value;
