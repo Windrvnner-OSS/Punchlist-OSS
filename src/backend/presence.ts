@@ -1,7 +1,11 @@
+import { closedWhy } from './checkAway';
 import { docIdFor } from '../domain/documentId';
 import { placeKey, type Journal } from './documentJournal';
 import type { DocPlace, DocRecord, Listed } from './documents';
 import type { Fingerprint } from './fingerprintFile';
+
+/** A source's identity within a deal, independent of its store or local path. */
+export const sourceKey = (dealId: string, docId: string) => `${dealId}/${docId}`;
 
 export type PresenceCheck = { present: string[]; missing: { docId: string; reason: string }[] };
 
@@ -66,15 +70,20 @@ function placeWasLost(
 
 export async function confirmDocumentPresence(
   journal: Journal, ids: readonly string[], locatePresent: (doc: DocRecord) => Promise<string | null>,
+  closedFolders: (ids: string[]) => ReadonlyMap<string, string>,
 ): Promise<PresenceCheck> {
   const result: PresenceCheck = { present: [], missing: [] };
+  const missing: string[] = [];
   for (const docId of ids) {
     const record = journal.docs.get(docId);
     if (record && await locatePresent(record)) result.present.push(docId);
-    else {
-      const name = record?.name || docId;
-      result.missing.push({ docId, reason: unavailableSource(name) });
-    }
+    else missing.push(docId);
+  }
+  const closed = missing.length ? closedFolders(missing) : undefined;
+  for (const docId of missing) {
+    const folder = closed?.get(docId);
+    const name = journal.docs.get(docId)?.name || docId;
+    result.missing.push({ docId, reason: folder ? closedWhy([folder]) : unavailableSource(name) });
   }
   return result;
 }

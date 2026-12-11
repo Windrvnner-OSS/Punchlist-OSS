@@ -1,6 +1,6 @@
 /** Model prompts that fence deal records apart from instructions. */
 import { plainCited, type Cited as CitedValue } from '../domain/citedValue';
-import { WORKSTREAMS } from '../domain/model';
+import { type Source, WORKSTREAMS } from '../domain/model';
 import { foldWhitespace, oneLine } from '../domain/whitespace';
 import { sharedLists } from './affectsText';
 import { checkText, HEADINGS_NOTE } from './agentCheck';
@@ -8,6 +8,7 @@ import { SENTENCE_CITATIONS } from './agentPrompts';
 import type { ChangeList } from './convert';
 import { asData, asRecords, asStableData, ID_ON_MARKERS } from './documentData';
 import { AI_DRAFTED } from './qaRow';
+import { checklistPlaces, type Seen } from './ownReads';
 
 type Redo = Map<string, { why: string; said?: unknown }>;
 /** a second look names each item whose first reply could not be used, with why and what was sent */
@@ -24,6 +25,32 @@ function secondLook(items: CheckPromptItem[], redo?: Redo) {
     + `Put each right. ${ID_ON_MARKERS}\n${fixes}`;
 }
 
+export function earlierSourceListing(sources: Source[]): string {
+  if (!sources.length) return '';
+  const listed = sources.map((source, index) => {
+    const quote = source.quote ? ` — ${source.quote}` : '';
+    return `[^${index + 1}] ${source.docId}: ${source.doc}, ${source.loc}${quote}`;
+  });
+  return listed.join('\n');
+}
+
+/** #417: A later part revisits the earlier conclusion on the same item. */
+function earlierCheck(items: CheckPromptItem[], earlier?: ReadonlyMap<string, Seen>): string {
+  const conclusions = items.flatMap(({ id }) => {
+    const reply = earlier?.get(id);
+    if (!reply || reply.kind === 'weak') return [];
+    const text = reply.kind === 'finding' ? [reply.title, ...reply.body].join('\n')
+      : reply.kind === 'none' ? `Not settled. Needed: ${reply.need}`
+      : 'Satisfied.';
+    const sources = earlierSourceListing(checklistPlaces(reply));
+    return [{ id, text: sources ? `${text}\nEarlier sources:\n${sources}` : text }];
+  });
+  return conclusions.length
+    ? '\n\nReconsider these earlier conclusions in light of the additional evidence. '
+      + `Cite earlier sources only for the item that lists them.\n${asRecords(conclusions)}`
+    : '';
+}
+
 type CheckPromptItem = { id: string; text: string; heads?: string };
 
 /** Deal parties are stable data in the shared model prefix (#1721, #1739). */
@@ -35,6 +62,7 @@ const LATEST_VERSION = 'Use the latest version of a document unless asked to loo
 /** what the model is told when it checks checklist items against documents; `redo` holds why its last replies failed */
 export function checkPrompt(
   listing: string, items: CheckPromptItem[], quick: boolean, redo?: Redo, scope?: string,
+  earlier?: ReadonlyMap<string, Seen>,
 ) {
   // party scoping: the quick look names the documents it relied on, each with the party it is about (#1739)
   const named = ' Name the documents it rests on in "where", each by its id with "about".';
@@ -63,7 +91,7 @@ export function checkPrompt(
     + `Give each item one "result":\n"ok" when the documents satisfy it.${where}\n${finding}\n${more}\n${shape}`
     + (quick && scope ? `\n\n${scope}` : '')
     + (scoped ? `\n\n${scope} Each entry of a finding's "sources" also carries "about", as a "where" place does.` : '')
-    + secondLook(items, redo);
+    + earlierCheck(items, earlier) + secondLook(items, redo);
 }
 
 /** the words the two answer judgements share: whether an answer addresses a question, and which one (#1120) */

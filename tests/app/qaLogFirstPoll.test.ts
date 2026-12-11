@@ -1,6 +1,7 @@
 // @vitest-environment node
 // The first poll after a log is linked finds the file exactly as the app wrote it, so it starts no update. Otherwise a
 // person's `log --retry` can meet that poll's update in flight and be refused as busy.
+import { expectOk } from '../expectOk';
 import { afterEach, expect, it, vi } from 'vitest';
 import { startLog } from '../../src/app/qaLog';
 import { watchQaLogs } from '../../src/app/qaLogWatch';
@@ -27,7 +28,7 @@ it('starts no update on the first poll after linking a new log', async () => {
   const dealId = await recoveryDeal(app);
   const sheet = files();
   store.services.qaLogs = sheet.f;
-  expect((await startLog(store, dealId, 'X:\\Deals\\Proseware\\Q&A')).ok).toBe(true);
+  expectOk(await startLog(store, dealId, 'X:\\Deals\\Proseware\\Q&A'));
   vi.useFakeTimers();
   stop = watchQaLogs(store);
   await vi.advanceTimersByTimeAsync(control.timings.logRetryEvery);

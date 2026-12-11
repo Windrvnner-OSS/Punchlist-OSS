@@ -62,7 +62,7 @@ async function acceptAnswers(store: Store, dealId: string) {
   for (const [index, question] of dealQuestions(store.get(), dealId).entries()) {
     const target = { dealId, questionId: question.id };
     const reply = index === 0
-      ? { quotation: quoted, text: 'Terms [^1] agreed. [^2]', sources: evidence }
+      ? { quotation: quoted, text: 'Terms [^1]agreed. [^2]', sources: evidence }
       : { quotation: quoted, text: '', sources: [] };
     store.services.ai.draft = async () => ok({ status: 'found', ...reply });
     if (question.status !== 'open') {

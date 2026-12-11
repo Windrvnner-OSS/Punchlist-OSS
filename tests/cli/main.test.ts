@@ -145,7 +145,8 @@ test('login reads status before it reads an enabled key from the pipe and never 
     { name: 'SignIn', input: { status: true } },
     { name: 'SignIn', input: { key: 'sk-secret-123' } },
   ]);
-  expect(JSON.parse(out.join('')).ok).toBe(true);
+  const outputOk = JSON.parse(out.join('')).ok;
+  expect(outputOk).toBe(true);
   expect(out.join('') + err.join('')).not.toContain('sk-secret-123');
   for (const file of readdirSync(home)) expect(readFileSync(path.join(home, file), 'utf8')).not.toContain('sk-secret');
 });
@@ -363,7 +364,8 @@ test('a flag that only selects the entry is accepted, and --help beats --approve
 test('the last --format wins, for the receipt style as for the answer', async () => {
   const { go, out } = setup();
   expect(await go('questions', '--deal', '1', '--format', 'text', '--format', 'json')).toBe(0);
-  expect(JSON.parse(out.join('')).ok).toBe(true);
+  const outputOk = JSON.parse(out.join('')).ok;
+  expect(outputOk).toBe(true);
 });
 
 test('a flag that is on or off for one command and a list for another is read by the command typed', async () => {

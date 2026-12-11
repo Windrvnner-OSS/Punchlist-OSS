@@ -7,8 +7,9 @@ import { deckComments, DIRECT, officeNotes, officeText } from '../../src/backend
 import { deckWithNotes, zipOf } from './fixtures/zipOf';
 
 vi.mock('../../src/control', async (original) => {
-  const { control } = await original<typeof import('../../src/control')>();
-  return { control: { ...control, limits: { ...control.limits, unzippedMB: 1 } } };
+  const actual = await original<typeof import('../../src/control')>();
+  const { control } = actual;
+  return { ...actual, control: { ...control, limits: { ...control.limits, unzippedMB: 1 } } };
 });
 
 it.each(['w', 'word'])('reads Word comments and replies with the %s prefix', (prefix) => {

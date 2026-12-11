@@ -1,3 +1,4 @@
+import { expectOk } from '../expectOk';
 import { describe, it, expect, vi } from 'vitest';
 import { CreateFinding, EditFinding } from '../../src/app/commands/findings';
 import { ImportQuestions } from '../../src/app/commands/importQuestions';
@@ -14,13 +15,13 @@ describe('Undo of an older action', () => {
     const dealId = await deal(fixture, 'Proseware');
     const { store } = fixture;
     const created = await store.dispatch(CreateFinding, { dealId, title: 'Lock-up differs', workstream: 'Financial' });
-    expect(created.ok).toBe(true);
+    expectOk(created);
     const [finding] = dealFindings(store.get(), dealId);
     const edited = await store.dispatch(EditFinding, {
       dealId, findingId: finding.id, title: 'Lock-up ratio below covenant', workstream: 'Financial',
       body: finding.body,
     });
-    expect(edited.ok).toBe(true);
+    expectOk(edited);
     const result = await store.undo(opId(created));
     expect(result).toMatchObject({
       ok: false,
@@ -39,15 +40,15 @@ describe('Undo of an older action', () => {
       'Is there a decommissioning bond?', 'Provide the executed EPC contract.', 'When does the lease expire?',
       'Who maintains the access road?', 'Are all easements recorded?', 'Is grid capacity reserved?',
     ]) {
-      expect((await store.dispatch(CreateQuestion, { dealId, text })).ok).toBe(true);
+      expectOk(await store.dispatch(CreateQuestion, { dealId, text }));
     }
     const questions = dealQuestions(store.get(), dealId);
     const marked = await store.dispatch(SetQuestionsStatus, {
       dealId, set: questions.map(({ id }) => ({ questionId: id, status: 'closed' as const })),
     });
-    expect(marked.ok).toBe(true);
+    expectOk(marked);
     for (const { id } of questions.slice(1)) {
-      expect((await store.dispatch(SetQuestionStatus, { dealId, questionId: id, status: 'open' })).ok).toBe(true);
+      expectOk(await store.dispatch(SetQuestionStatus, { dealId, questionId: id, status: 'open' }));
     }
     const before = dealQuestions(store.get(), dealId);
     const result = await store.undo(opId(marked));

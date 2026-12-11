@@ -1,3 +1,4 @@
+import { expectOk } from '../expectOk';
 import { plainCited } from '../../src/domain/citedValue';
 import { renderPieces } from '../../src/domain/cite';
 // @vitest-environment node
@@ -155,7 +156,7 @@ it('stores typed brackets literally after a cited response', async () => {
   const before = store.get().questions[second.questionId];
   const response = plainCited(before.response) + ' [^3]';
   const result = await store.dispatch(SetResponse, { ...second, response });
-  expect(result.ok).toBe(true);
+  expectOk(result);
   expect(store.get().questions[second.questionId]).toMatchObject({ response, provenance: { sources: [] } });
 });
 

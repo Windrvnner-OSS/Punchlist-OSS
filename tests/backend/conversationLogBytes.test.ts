@@ -1,5 +1,6 @@
 // @vitest-environment node
 // Conversation frames keep the full UTF-8 message.
+import { expectOk } from '../expectOk';
 import { describe, it, expect } from 'vitest';
 import { conversationLog } from '../../src/backend/conversationLog';
 import type { KeptMessage } from '../../src/ports';
@@ -17,8 +18,8 @@ describe('conversation frame bytes', () => {
     const log = conversationLog({ shared, local, binding: 'fixture', user: () => 'reader', clock });
     const first = msg('m1', 'me', 'first', clock());
     const second = msg('m2', 'ai', '界😀'.repeat(110), clock());
-    expect((await log.save('all:c1', [first])).ok).toBe(true);
-    expect((await log.save('all:c1', [first, second])).ok).toBe(true);
+    expectOk(await log.save('all:c1', [first]));
+    expectOk(await log.save('all:c1', [first, second]));
     expect(shared.list()).toHaveLength(2);
     expect(await log.load()).toMatchObject({ ok: true, value: { 'all:c1': [first, second] } });
   });
