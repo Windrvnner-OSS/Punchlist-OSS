@@ -1,6 +1,7 @@
 // @vitest-environment node
 // A finding in two versions that nobody has chosen between cannot take the backend's mark. The run goes on, the
 // mark is owed in the deal's shared check log, and the next run on any PC writes it once a version is chosen.
+import { withEvidenceDocs } from './evidenceDocsKit';
 import { expectOk } from '../expectOk';
 import { describe, it, expect } from 'vitest';
 import { nodeAi, type AiDocs } from '../../src/backend/ai';
@@ -18,7 +19,12 @@ const GONE = 'A document it cites is no longer in the data room';
 async function setUp(o: { staleOnce?: boolean } = {}) {
   const recs = [doc(1, 'Credit agreement.pdf'), doc(2, 'Bond letter.pdf')];
   const svc = new StandInService(() => '{}');
-  const docs: AiDocs = { records: () => recs, wanted: async (_d: string, ids: string[]) => recs.filter((r) => ids.includes(r.docId)).map((r) => ({ docId: r.docId, name: r.name, read: () => new TextEncoder().encode(r.name) })) } as any;
+  const docs: AiDocs = withEvidenceDocs({
+    attachedRoom: () => 'Attachments',
+    records: () => recs,
+    wanted: async (_dealId, ids) => recs.filter((record) => ids.includes(record.docId))
+      .map(({ docId, name }) => ({ docId, name, read: () => new TextEncoder().encode(name) })),
+  });
   const repo = memRepo(clock); const shared = new Mem();
   await repo.transaction({ writes: [{ kind: 'deal', id: 'd1', data: { id: 'd1', name: 'Proseware' }, expectedRev: null }], index: { dealId: '_', add: [{ kind: 'deal', id: 'd1' }] } });
   const f = { id: 'f_1', dealId: 'd1', title: 'Bond missing', workstream: 'Legal', status: 'open', body: ['x [^1]'],

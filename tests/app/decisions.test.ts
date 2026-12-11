@@ -30,7 +30,7 @@ import { wordStartMatcher } from '../../src/domain/words';
 import { allHits } from '../../src/app/search';
 import { prepareImport, suggestMapping } from '../../src/domain/importExport';
 import { stripMarkers, splitCited } from '../../src/domain/cite';
-import { deal, make, opId } from './decisionsKit';
+import { deal, make, opId, responseCheckFailure } from './decisionsKit';
 
 const rowsFrom = (csv: string) => { const tb = readCsv(new TextEncoder().encode(csv)); if (!tb.ok) throw new Error('csv'); return prepareImport(tb.value.rows, suggestMapping(tb.value.columns)).rows; };
 
@@ -463,6 +463,13 @@ describe('more decisions', () => {
     expectOk(await broken.store.dispatch(SetResponse, { dealId: c,
       questionId: Object.values(broken.store.get().questions)[0].id, response: 'Yes.' }));
     // and one that fails does not fail the save
+  });
+
+  it('a response check that fails is shown to the person with its exact message', async () => {
+    const m = make(new MemoryLocal(), { responses: async () => responseCheckFailure });
+    const a = await deal(m, 'Proseware', true);
+    await vi.waitFor(() => expect(m.store.get().ui.toasts.map(({ text }) => text)).toContain('the service said no'));
+    expect(a).toBeTruthy();
   });
 
   it('checking everything is a person’s action that changes nothing they set: findings come back marked, with the reason, and the mark is cleared by a reassessment', async () => {

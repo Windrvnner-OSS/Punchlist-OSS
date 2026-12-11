@@ -283,7 +283,6 @@ function indexingConcurrency(options: DocumentsOptions): number {
 export function nodeDocuments(o: DocumentsOptions) {
   const clock = o.clock ?? (() => new Date().toISOString());
   const attachments = path.join(o.sharedPath, 'attachments');
-
   /**
    * A folder that opens and holds nothing but files the system keeps for itself: emptied, or a network drive not connected,
    * which cannot be told apart. As `spot` takes a deal folder, only its own names count. Read only up to the first
@@ -309,7 +308,6 @@ export function nodeDocuments(o: DocumentsOptions) {
     local: o.local, folders: (dealId) => o.folders(dealId), home: o.home, here, same,
   });
   const { localOf } = placements;
-
   const changeLists = new Map<string, ChangeList>();             // a document's id is its contents, so its changes never change
 
   // ---- conversion: made when needed, removed when done with
@@ -475,7 +473,6 @@ export function nodeDocuments(o: DocumentsOptions) {
       return null;
     }
   }
-
   // ---- the shared records
   const { read: both, append: say, goneFromEveryScope } = documentJournal({ ...o, clock });
   /** whether a folder is one of these or inside one of them */
@@ -535,7 +532,8 @@ export function nodeDocuments(o: DocumentsOptions) {
     return { ...applied, byId };
   }
   const { keptPlaceOf, onDeal, confirmPresent, wanted, sightedForModel } = documentPresence({
-    both, records, matchingSharedCopy, locate, wantedAt, installId: o.installId, foldersNow: o.foldersNow,
+    both, records, goneRecords, matchingSharedCopy, locate, wantedAt, shut,
+    installId: o.installId, foldersNow: o.foldersNow,
   });
   const unpaged = (doc: DocRecord) => !!doc.readError && paged(doc.name) && !doc.words && doc.pages === undefined;
   const listOnDeal = (dealId: string, includeGone?: string): DocListing[] => {
@@ -560,7 +558,9 @@ export function nodeDocuments(o: DocumentsOptions) {
    * Find the closed folder when every data-room place of a document is behind one.
    * List each folder once without looking at or reading the files.
    */
-  function shut(dealId: string, docIds: string[]): Map<string, string> {
+  function shut(
+    dealId: string, docIds: string[], kept: (place: DocPlace) => boolean = () => true,
+  ): Map<string, string> {
     const docs = all(dealId);
     const lists: Lists = new Map();
     const out = new Map<string, string>();
@@ -592,7 +592,8 @@ export function nodeDocuments(o: DocumentsOptions) {
     for (const id of docIds) {
       const doc = docs.get(id);
       if (!doc) continue;
-      const closed = [doc, ...(doc.copies ?? [])].filter(({ folder }) => folder !== ATTACHED).map(closedOn);
+      const places = [doc, ...(doc.copies ?? [])].filter((place) => place.folder !== ATTACHED && kept(place));
+      const closed = places.map(closedOn);
       if (closed.length && closed.every((folder) => folder !== null)) out.set(id, closed[0] as string);
     }
     return out;
@@ -1785,7 +1786,7 @@ export function nodeDocuments(o: DocumentsOptions) {
   }
 
   return Object.assign(service, {
-    /** every document known in a deal */
+    all, onDeal,
     records: (dealId: string) => [...records(dealId).values()].filter(onDeal(dealId)),
     rejectedJournalLines: (dealId: string) => both(dealId).rejectedLines,
     /** the name the deal's attached folder is shown by, as `list` gives it (#1678) */

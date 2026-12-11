@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { withEvidenceDocs } from './evidenceDocsKit';
 import { expect, it } from 'vitest';
 import type { AiDocs } from '../../src/backend/ai';
 import { AgentRun } from '../../src/backend/agentRun';
@@ -58,14 +59,14 @@ const find = (query: string) => ({ tool: 'find', query });
 const open = (folder: string) => ({ tool: 'open_folder', folder });
 
 function documents(recs: Record<string, DocRecord[]>, gone: DocRecord[] = []): AiDocs {
-  return {
+  return withEvidenceDocs({
     records: (dealId) => recs[dealId] ?? [],
     goneRecords: (dealId) => dealId === DEAL ? gone : [],
     attachedRoom: () => 'Deal attachments',
     shut: () => new Map([[closed.docId, 'vdr/Restricted']]),
     wanted: async (dealId, ids) => (recs[dealId] ?? []).filter(({ docId }) => ids.includes(docId))
       .map(({ docId, name, rel }) => ({ docId, name, read: () => new TextEncoder().encode(`Full document: ${rel}`) })),
-  };
+  });
 }
 
 function chatRoom(

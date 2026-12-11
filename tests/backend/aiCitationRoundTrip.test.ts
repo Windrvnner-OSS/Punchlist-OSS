@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { withEvidenceDocs } from './evidenceDocsKit';
 import { ask, BARE, deal, isFirstTurn, isTurn, searchFor, searching, val, type Call, quoted } from './aiKit';
 import { recordMatches } from './reviewKit';
 import { describe, it, expect, vi } from 'vitest';
@@ -167,13 +168,13 @@ describe('documents and runners together, on a real folder', () => {
       });
       ai = nodeAi({
         service: svc,
-        docs: {
+        docs: withEvidenceDocs({
           attachedRoom: () => 'Attachments',
           records: docs.records,
           wanted: docs.wanted,
           describe: docs.describe,
           undescribed: docs.undescribed,
-        },
+        }),
         keeper,
         repo,
         shared,
@@ -217,7 +218,7 @@ describe('documents and runners together, on a real folder', () => {
         val(
           await nodeAi({
             service: svc,
-            docs: { attachedRoom: () => 'Attachments', records: docs.records, wanted: docs.wanted },
+            docs: withEvidenceDocs({ attachedRoom: () => 'Attachments', records: docs.records, wanted: docs.wanted }),
             keeper,
             repo,
             shared,

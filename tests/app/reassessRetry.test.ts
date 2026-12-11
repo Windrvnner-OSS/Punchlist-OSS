@@ -51,7 +51,7 @@ describe('Update from documents fails after its retries', () => {
 
     await reassess(store, dealId, findingId);
     const notice = store.get().ui.toasts.at(-1)!;
-    expect(notice.text).toBe('Couldn’t update the finding. Nothing was changed.');
+    expect(notice.text).toBe('Finding not updated. said 500');
     expect(notice.action).toMatchObject({ label: 'Retry', intentId: expect.any(String) });
     expect(notice.action).not.toHaveProperty('run');
     expect(f().body).toEqual(['The cap is not stated.']);                         // nothing was changed by the failure

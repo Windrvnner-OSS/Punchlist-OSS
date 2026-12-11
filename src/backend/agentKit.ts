@@ -19,6 +19,7 @@ export interface Sent { dealId: string; rec: DocRecord }
 export interface DealDoc { dealId: string; rec: DocRecord }
 export interface ChatDocumentRanking {
   rows: DealDoc[];
+  filtered?: number;
   meaning: { ranked: number; unembedded: number } | null;
 }
 /** a citation as a model writes it */
@@ -94,6 +95,9 @@ export interface AgentKit {
   ): Promise<Record<string, unknown> | null>;
   records(dealId: string): DocRecord[];
   rejectedJournalLines?(dealId: string): number;
+  explicitEvidence(dealId: string, ids: string[]): Promise<{
+    available: DocRecord[]; missing: { docId: string; name: string; reason?: string }[];
+  }>;
   /**
    * the documents in the folder a person named, in the order to read them for `what`; `near` are folders that are
    * there, when none answers to the name
@@ -208,6 +212,7 @@ export interface AgentQuestion {
   about: string;
   history: string;
   must: Record<string, string[]>;
+  mustNames?: Record<string, string>;
   runId?: string;
   thread?: ModelThread;
   transcript?: string;

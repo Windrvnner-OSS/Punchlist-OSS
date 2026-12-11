@@ -1,5 +1,6 @@
 import { expectOk } from '../expectOk';
 import { MemoryJournal } from '../adapters/memoryJournal';
+import { withEvidenceDocs } from './evidenceDocsKit';
 import type { Result } from '../../src/domain/result';
 import { nodeAi, type AiDocs } from '../../src/backend/ai';
 import { StandInService } from '../../src/backend/service';
@@ -59,7 +60,9 @@ export function setup(
     const answer = reply(call, calls.length);
     return typeof answer === 'string' ? answer : JSON.stringify(answer);
   });
-  const docs: AiDocs = { attachedRoom: () => 'Attachments', records: () => [], wanted: async () => [] };
+  const docs: AiDocs = withEvidenceDocs({
+    attachedRoom: () => 'Attachments', records: () => [], wanted: async () => [],
+  });
   const keeper = new StoreKeeper(svc, new Mem(), { recheckMs: 0, clock });
   const retry = { sleep: async () => {} };
   const failures = new MemoryFailures();

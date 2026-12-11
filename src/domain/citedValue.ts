@@ -58,9 +58,19 @@ export function canonicalCited(value: Cited): Cited {
 export const CitedValue = CitedInput.transform(canonicalCited);
 export const CitedBody = z.array(CitedValue);
 
+/** Preserve a marker's leading separator if removing it would join adjacent words (#417). */
+export function keepsCitationSeparator(following: string | undefined): boolean {
+  return !!following && !/^[\s.,;:!?)\]}"'”’]/.test(following);
+}
+
 export function plainCited(value: Cited | null | undefined): string {
   if (value == null) return '';
-  return typeof value === 'string' ? value : value.filter((part) => typeof part === 'string').join('');
+  if (typeof value === 'string') return value;
+  return value.map((part, index) => {
+    if (typeof part === 'string') return part;
+    const following = value[index + 1];
+    return typeof following === 'string' && keepsCitationSeparator(following) ? part.before ?? '' : '';
+  }).join('');
 }
 
 export function sameCited(left: Cited, right: Cited): boolean {

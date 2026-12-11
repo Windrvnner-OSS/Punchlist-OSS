@@ -7,6 +7,7 @@ import { nodeFolder } from '../../src/backend/nodeFolder';
 import { installErrorNotes, type ErrorNote } from '../../src/ports/errorNotes';
 import { ask, setup } from './aiKit';
 import { tmp } from './docsKit';
+import { withEvidenceDocs } from './evidenceDocsKit';
 
 const journalAt = (shared: ReturnType<typeof nodeFolder>, installId: string, now: string) =>
   documentJournal({ shared, local: nodeFolder(path.join(tmp(), 'local')), installId, clock: () => now });
@@ -136,12 +137,12 @@ it('tells the chat model how many document journal lines could not be replayed',
   const answer = () => ({ text: 'Understood.', sources: [] });
   const fixture = setup(answer, { d1: [] }, {
     turn: answer,
-    docs: {
+    docs: withEvidenceDocs({
       records: () => [],
       attachedRoom: () => 'Attachments',
       wanted: async () => [],
       rejectedJournalLines: (dealId: string) => journal.read(dealId).rejectedLines,
-    },
+    }),
   });
   expect(await fixture.ai.answer(ask('Is the document listing complete?'))).toMatchObject({ ok: true });
   expect(fixture.turns[0].prompt).toContain('1000 document journal lines could not be read.');
