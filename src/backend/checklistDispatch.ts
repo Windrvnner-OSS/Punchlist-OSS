@@ -2,6 +2,7 @@ import { expected } from '../domain/errors';
 import type { ChecklistItem } from './ai';
 import type { Cited, Sent } from './agentKit';
 import { checklistSources } from './checklistEvidence';
+import { heldChecklistSources } from './evidenceAvailability';
 import { word } from './lenient';
 import type { ActualReads, ChecklistAttemptPolicy, PlannedIds } from './checklistReadPolicy';
 import type { Checked, Seen } from './ownReads';
@@ -175,7 +176,10 @@ function withheldChecklistRows(projection: ReplyLossProjection, reasons: Readonl
   return held;
 }
 
+type ChecklistCorrectionInput = { requested: Sent[]; redo: ReadonlyMap<string, unknown> };
+
 export type DispatchChecklistInput = {
+  correction?: ChecklistCorrectionInput;
   items: ChecklistItem[];
   planned: ReadonlyMap<string, ReadonlySet<string>>;
   using: readonly Sent[];
@@ -271,8 +275,48 @@ function captureChecklistReads(
   seen.readFor = reads;
 }
 
-/** #417: Rebuild a checklist ask only after a new chosen source is lost. */
+const correctionHolds = new WeakSet<Seen>();
+export function isChecklistCorrectionHold(reply: Seen | undefined): boolean {
+  return reply !== undefined && correctionHolds.has(reply);
+}
+
+/** #417: Admit a redo only if its explicit inputs requested in this unit can be read. */
+function admitChecklistCorrection(input: DispatchChecklistInput): Map<string, Seen> {
+  const held = new Map<string, Seen>();
+  const { attempt, correction, items, preparation } = input;
+  if (attempt.onReplyLoss !== 'withhold' || !correction) return held;
+  const missing = new Map(preparation.missing);
+  for (const source of correction.requested) {
+    const key = keyOf(source);
+    const uploads = preparation.excluded?.get(key);
+    if (uploads) missing.set(key, uploads.map(uploadNotice).join(' '));
+  }
+  const view = { ...preparation, missing, excluded: undefined };
+  for (const item of items) {
+    if (!correction.redo.has(item.id)) continue;
+    const required = attempt.requiredPlaceIds?.get(item.id);
+    const expected = correction.requested.filter(({ rec }) => required?.has(rec.docId));
+    const hold = heldChecklistSources([item], expected, [...input.using], view, true);
+    if (!hold) continue;
+    const reply = hold.get(item.id)!;
+    correctionHolds.add(reply);
+    held.set(item.id, reply);
+  }
+  return held;
+}
+
 export async function dispatchChecklistRows(input: DispatchChecklistInput): Promise<Checked> {
+  const held = admitChecklistCorrection(input);
+  if (!held.size) return dispatchAdmittedChecklistRows(input);
+  const items = input.items.filter(({ id }) => !held.has(id));
+  const seen = items.length ? await dispatchAdmittedChecklistRows({ ...input, items }) : null;
+  if (!seen) return held;
+  for (const [id, reply] of held) seen.set(id, reply);
+  return seen;
+}
+
+/** #417: Rebuild a checklist ask only after a new chosen source is lost. */
+async function dispatchAdmittedChecklistRows(input: DispatchChecklistInput): Promise<Checked> {
   const { items, using, preparation, ledger, ask, attempt } = input;
   const missing = new Map<string, string>();
   if (input.priorReads) extendPreparation(preparation, [...input.priorReads.values()].flat(), []);

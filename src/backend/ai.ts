@@ -2540,9 +2540,12 @@ export function nodeAi(o: AiOptions) {
   ): Promise<Checked> {
     const { model, share, quick, redo, fix, shared, scope, cacheDocuments, earlier, earlierSent, attempt } = how;
     const { files, preparation, listing, got, listedHandles } = await sendForDeals(sent, false, share, model);
-    const held = heldChecklistSources(items, sent, got, preparation, attempt.holdBeforeAsk);
-    if (held) return held;
-    if (!got.length) return null;
+    const admitting = redo && attempt.onReplyLoss === 'withhold';
+    if (!admitting) {
+      const held = heldChecklistSources(items, sent, got, preparation, attempt.holdBeforeAsk);
+      if (held) return held;
+      if (!got.length) return null;
+    }
     const present = () => got.filter(({ dealId, rec }) => preparedPresent(preparation, dealId, rec.docId));
     const carried = carryChecklistSources(items, earlier, earlierSent);
     const priorReads = checklistPriorReads(items, how.priorReads, earlierSent);
@@ -2550,6 +2553,7 @@ export function nodeAi(o: AiOptions) {
     const earlierFor = (id: string) => (carried.get(id) ?? []).filter(({ dealId, rec }) =>
       preparedPresent(preparation, dealId, rec.docId));
     return dispatchChecklistRows({ items, planned, carried, priorReads, preparation, ledger, attempt, using: got,
+      correction: redo && { requested: sent, redo },
       ask: async (items, using, replyPolicy) => {
         let snapshot: ChecklistDispatchSnapshot | undefined;
         const listed = () => preparedHandles(listedHandles, preparation, (doc) => docHandle(doc, false));
