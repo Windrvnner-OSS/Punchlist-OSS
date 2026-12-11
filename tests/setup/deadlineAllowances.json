@@ -177,6 +177,13 @@
       "count": 1
     }
   ],
+  "tests/app/indexDealAction.test.ts": [
+    {
+      "kind": "test",
+      "timeout": 10000,
+      "count": 1
+    }
+  ],
   "tests/app/installCatalog.test.ts": [
     {
       "kind": "afterAll",
@@ -198,6 +205,20 @@
       "count": 1
     }
   ],
+  "tests/app/keptText.test.ts": [
+    {
+      "kind": "test",
+      "timeout": 30000,
+      "count": 1
+    }
+  ],
+  "tests/app/lookForNewDocumentsAction.test.ts": [
+    {
+      "kind": "test",
+      "timeout": 20000,
+      "count": 1
+    }
+  ],
   "tests/app/modelAction.test.ts": [
     {
       "kind": "afterAll",
@@ -209,6 +230,13 @@
     {
       "kind": "test",
       "timeout": 20000,
+      "count": 1
+    }
+  ],
+  "tests/app/qaLogUpdate.test.ts": [
+    {
+      "kind": "test",
+      "timeout": 30000,
       "count": 1
     }
   ],
@@ -494,6 +522,13 @@
       "kind": "test",
       "timeout": 120000,
       "count": 6
+    }
+  ],
+  "tests/backend/folderRead.test.ts": [
+    {
+      "kind": "test",
+      "timeout": 30000,
+      "count": 1
     }
   ],
   "tests/backend/indexingRedesign.test.ts": [

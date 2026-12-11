@@ -1,6 +1,7 @@
 // @vitest-environment node
 // A deletion note (tombstone) written on two PCs has two versions that nobody is ever asked to choose between. It must
 // never stop the record from being restored, or a choice between a delete and an edit from going through.
+import { diligenceQuestions } from '../backend/dealList';
 import { afterAll, describe, it, expect } from 'vitest';
 import { deleteWorkCounts } from './deleteWorkCounts';
 import { deleteBatches, eachCrossing } from './deleteBatches';
@@ -228,8 +229,7 @@ describe('a person\'s own list of deals changed on their two PCs', () => {
 });
 
 async function startScaleDeal() {
-  const rows = Array.from({ length: 2000 }, (_, index) =>
-    row(index + 1, `Question ${index + 1}: provide the executed agreement for facility ${index + 1}.`));
+  const rows = diligenceQuestions().slice(0, 2_000).map((text, index) => row(index + 1, text));
   const { A, B, dealId } = await importedOnPeers('Proseware', rows);
   const questions = dealQuestions(A.store.get(), dealId);
   expect(questions).toHaveLength(2000);

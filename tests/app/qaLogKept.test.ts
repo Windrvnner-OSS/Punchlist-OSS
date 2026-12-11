@@ -2,6 +2,7 @@
 // log's name and the archive refused a copy of it, comes back at the next update: cell by cell, against the
 // archive copy it was made from. The app's Store on the real log files code, a CSV log of 2,000 questions in a temporary
 // folder; the other people's saves and the archive's refusal are stand-ins.
+import { diligenceQuestions } from '../backend/dealList';
 import { processDeadlines } from '../setup/processDeadlines';
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
@@ -30,7 +31,9 @@ let t = 0; const clock = { now: () => new Date(Date.UTC(2026, 10, 17, 10, 0, 0, 
 let seq = 0; const ids = { next: (p: string) => `${p}_01HZZZZZZZZZZZZZZZZ${String(seq++).padStart(7, '0')}` };
 
 const N = 2000; const FILE = 'Proseware Q&A log.csv'; const columns = ['No.', 'Question', 'Response', 'Team notes'];
-const text = (i: number) => `Question ${i}: please confirm item ${i}.`;
+// The race fixtures edit raw CSV lines, so use requests that do not need CSV quoting.
+const wording = diligenceQuestions().filter((text) => !/[",]/.test(text));
+const text = (number: number) => wording[number - 1];
 const ARC = '01. Archive';
 let answers = 0;
 

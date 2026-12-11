@@ -11,24 +11,54 @@ export function literals(node?: Ast) {
 
 export const loaderTargets = new Set(['require', 'module#require', 'createRequire loader', 'process#getBuiltinModule']);
 
+const globalNames = new Set(['global', 'globalThis', 'self', 'window']);
+
+function propertyTarget(object?: string, property?: string) {
+  if (object === 'globalThis' && property) {
+    if (globalNames.has(property)) return object;
+    if (property === 'process') return property;
+  }
+  return object && property && `${object}#${property}`;
+}
+
+export function propertyName(syntax: Syntax, node: Ast, key: 'key' | 'property') {
+  const property = at(node, key);
+  if (!node.computed) return name(property);
+  const value = constant(syntax, property);
+  if (value?.type === 'TemplateLiteral' && !items(value, 'expressions').length) {
+    return (items(value, 'quasis')[0]?.value as { cooked?: string } | undefined)?.cooked;
+  }
+  return literals(value);
+}
+
+function mockOriginal(syntax: Syntax, factory: Ast, seen: Set<Ast>) {
+  const module = literals(items(factory, 'arguments')[0]);
+  const callee = target(syntax, at(factory, 'callee'), seen);
+  if (module && base(module) === 'child_process' && /^(?:vitest#)?vi(?:test)?#(?:mock|doMock)$/.test(callee ?? '')) {
+    return 'child_process mock original';
+  }
+}
+
 function identifierTarget(syntax: Syntax, node: Ast, seen: Set<Ast>) {
   const binding = syntax.binding(node);
-  if (!binding) return name(node);
+  if (!binding) {
+    const local = name(node);
+    return local && globalNames.has(local) ? 'globalThis' : local;
+  }
   if (binding.known) return base(binding.known);
-  const value = target(syntax, binding.value, seen);
-  return value && binding.member ? `${value}#${binding.member}` : value;
+  if (binding.mockFactory) return mockOriginal(syntax, binding.mockFactory, seen);
+  let value = target(syntax, binding.value, seen);
+  for (const property of binding.properties ?? []) value = propertyTarget(value, propertyName(syntax, property, 'key'));
+  return value;
 }
 
 function memberTarget(syntax: Syntax, node: Ast, seen: Set<Ast>) {
-  const object = target(syntax, at(node, 'object'), seen);
-  const key = at(node, 'property');
-  const property = node.computed ? literals(key) : name(key);
-  if (object === 'globalThis' && property === 'process') return property;
-  return object && property && `${object}#${property}`;
+  return propertyTarget(target(syntax, at(node, 'object'), seen), propertyName(syntax, node, 'property'));
 }
 
 function callTarget(syntax: Syntax, node: Ast, seen: Set<Ast>) {
   const called = target(syntax, at(node, 'callee'), seen);
+  if (called === 'child_process mock original') return 'production child_process';
   if (called === 'module#createRequire' || called === 'createRequire') return 'createRequire loader';
   if (called?.endsWith('#bind')) return called.slice(0, -5);
   if (!called || !loaderTargets.has(called)) return undefined;
@@ -62,7 +92,7 @@ function constant(syntax: Syntax, node?: Ast, seen = new Set<Ast>()): Ast | unde
   seen.add(node);
   if (node.type !== 'Identifier') return node;
   const binding = syntax.binding(node);
-  return binding?.constant ? constant(syntax, binding.value, seen) : undefined;
+  return binding?.constant && !binding.properties ? constant(syntax, binding.value, seen) : undefined;
 }
 
 export function boundedSyncCall(syntax: Syntax, call: Ast) {

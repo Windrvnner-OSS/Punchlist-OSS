@@ -1,10 +1,14 @@
+import path from 'node:path';
 import { isBuiltin } from 'node:module';
 import { allowsChildConstruct } from './testChildOwnershipExceptions';
-import { base, boundedSyncCall, literals, loaderTargets, pathOnly, target } from './testChildOwnershipBindings';
+import {
+  base, boundedSyncCall, literals, loaderTargets, pathOnly, propertyName, target,
+} from './testChildOwnershipBindings';
 import { type Ast, at, items, name, Syntax, unwrap, wrappedValue } from './testChildOwnershipSyntax';
 
 const syncCall = /^child_process#(?:execFileSync|spawnSync)$/;
 const rawCall = /^child_process#(?:exec|execFile|spawn|fork)$/;
+const productionCall = /^production child_process#(?:exec|execFile|spawn|fork)$/;
 const banned = /^(?:cross-spawn|execa|tinyexec)(?:\/|$)/;
 const officeModule = /(?:^|\/)officeProcess(?:\.[cm]?[jt]s)?$/;
 const ladderModule = /(?:^|\/)processChildLadder$/;
@@ -30,6 +34,30 @@ function enclosingBinding(syntax: Syntax, node: Ast) {
   const declaration = syntax.ancestor(node, ['VariableDeclarator', 'AssignmentExpression', 'ReturnStatement']);
   const id = at(declaration, 'id') ?? at(declaration, 'left');
   return id ? syntax.text(id) : declaration?.type === 'ReturnStatement' ? 'return' : '<unbound>';
+}
+
+// A real launch inside a transport mock must register the exact handle before any other work.
+function registersOriginal(syntax: Syntax, launch: Ast) {
+  const declaration = syntax.parents.get(launch);
+  if (declaration?.type !== 'VariableDeclarator' || at(declaration, 'init') !== launch) return false;
+  const statement = syntax.parents.get(declaration);
+  const id = at(declaration, 'id');
+  if (!statement || id?.type !== 'Identifier' || items(statement, 'declarations').length !== 1) return false;
+  const body = items(syntax.parents.get(statement), 'body');
+  const index = body.indexOf(statement);
+  if (index < 0) return false;
+  const next = at(body[index + 1], 'expression');
+  if (next?.type !== 'CallExpression') return false;
+  const registration = target(syntax, at(next, 'callee'));
+  const [handle] = items(next, 'arguments');
+  return pathToOwner(syntax.file, registration) && handle?.type === 'Identifier' &&
+    name(handle) === name(id) && syntax.binding(handle) === syntax.binding(id);
+}
+
+function pathToOwner(file: string, registration?: string) {
+  if (!registration?.endsWith('#reapAtTestEnd')) return false;
+  const [module] = registration.split('#');
+  return path.posix.join(path.posix.dirname(file), module) === 'tests/processChild';
 }
 
 class Scanner {
@@ -105,7 +133,10 @@ class Scanner {
 
   private launchCall(node: Ast, callee: Ast, called: string) {
     const key = this.callBinding(node, callee);
-    if (rawCall.test(called)) {
+    if (productionCall.test(called)) {
+      this.claim('production launch', key);
+      if (!registersOriginal(this.syntax, node)) this.found.push(`unowned production launch: ${key}`);
+    } else if (rawCall.test(called)) {
       this.claim('raw call', key);
     } else if (syncCall.test(called)) {
       this.claim('sync call', key);
@@ -141,7 +172,7 @@ class Scanner {
   private namespaceAccess(node: Ast) {
     const object = target(this.syntax, at(node, 'object'));
     if (object !== 'child_process' && object !== 'process') return;
-    const property = node.computed ? literals(at(node, 'property')) : name(at(node, 'property'));
+    const property = propertyName(this.syntax, node, 'property');
     if (!property) {
       const line = this.syntax.source.slice(0, node.start).split('\n').length;
       this.found.push(`unresolved ${object} member at ${line}`);

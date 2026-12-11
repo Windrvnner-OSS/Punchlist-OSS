@@ -1,3 +1,4 @@
+import { diligenceQuestions } from './dealList';
 import { processDeadlines } from '../setup/processDeadlines';
 // @vitest-environment node
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -24,13 +25,14 @@ const dealId = 'd_00000000000000000000000001';
 const file = `changes-office-${dealId}-0001.jsonl`;
 const sidecar = 'pending-changes-office.json';
 const at = '2026-11-19T09:00:00.000Z';
+const wording = diligenceQuestions();
 
 function recordLine(seq: number, pc = 'office', count = 1): Line {
   const recs = Array.from({ length: count }, (_, index) => {
     const id = `q_${String(index + 1).padStart(26, '0')}`;
     const data = Question.parse({
       id, dealId, rev: 0, createdAt: at, updatedAt: at, n: index + 1,
-      text: `A person’s question ${index + 1}: "Confirm the agreement"`,
+      text: count === 1 ? `Counsel’s note: "${wording[seq - 1]}"` : wording[index],
     });
     return { kind: 'question' as const, id, ver: `${pc}.${seq}.${index}`, base: [], data, schema: 1 };
   });
@@ -263,7 +265,7 @@ describe('change file heal with a warm comparison hint', () => {
     const missing = lines[999];
     let repair = missing;
     if (fault === 'same-size replacement') {
-      lines[999] = missing.replace('Confirm', 'Replace');
+      lines[999] = missing.replace('Please confirm', 'Kindly confirm');
     } else if (fault === 'lost line') {
       lines.splice(999, 1);
     } else {

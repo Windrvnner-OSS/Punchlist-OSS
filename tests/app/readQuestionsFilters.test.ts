@@ -1,3 +1,4 @@
+import { diligenceQuestions } from '../backend/dealList';
 import { processDeadlines } from '../setup/processDeadlines';
 // ListQuestions filters, row marks and counts, on a 2,000 question deal (step 3 of the CLI plan).
 import { describe, expect, it, vi } from 'vitest';
@@ -17,9 +18,9 @@ const STATUSES = ['', 'answered', 'closed'] as const;
 async function deal() {
   const made = make();
   const dealId = await emptyDeal(made);
-  const rows = Array.from({ length: QUESTIONS }, (_, index) => ({
+  const rows = diligenceQuestions().slice(0, QUESTIONS).map((text, index) => ({
     n: index + 1,
-    text: `Question ${index + 1}: is the lease clause ${index + 1} assignable?`,
+    text,
     askedBy: SENDERS[index % SENDERS.length],
     received: '2026-11-01',
     workstream: WORKSTREAMS[index % WORKSTREAMS.length],
@@ -84,9 +85,9 @@ describe('ListQuestions filters', () => {
   it('filters by phrases from a word start in the question, response, asker or number', async () => {
     const { made, dealId } = await deal();
     const withResponse = QUESTIONS - Math.ceil(QUESTIONS / STATUSES.length);
-    expect((await list(made, dealId, { text: 'consent' })).total).toBe(withResponse);
-    expect((await list(made, dealId, { text: 'assign' })).total).toBe(QUESTIONS);
-    expect((await list(made, dealId, { text: 'ssignable' })).total).toBe(0);
+    expect((await list(made, dealId, { text: 'with consent' })).total).toBe(withResponse);
+    expect((await list(made, dealId, { text: 'conf' })).total).toBe(QUESTIONS);
+    expect((await list(made, dealId, { text: 'onfirm:' })).total).toBe(0);
   });
 
   it('marks two questions of one number and lists the rows by number', async () => {

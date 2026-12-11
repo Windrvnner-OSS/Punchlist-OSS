@@ -1,3 +1,4 @@
+import { diligenceQuestions } from '../backend/dealList';
 import { processDeadlines } from '../setup/processDeadlines';
 // @vitest-environment node
 // Request a draft and draft all open questions are actions: they return how each question ended as data (#1626).
@@ -37,10 +38,18 @@ const ANSWERED = 100;
 const DRAFT = 'The borrower maintains the authorizations listed in Schedule 6.';
 
 type DraftCall = AiService['draft'];
+const wording = diligenceQuestions();
+const numbers = new Map(wording.map((text, index) => [text, index + 1]));
+
+function numberOf(text: string) {
+  const number = numbers.get(text);
+  if (number === undefined) throw new Error(`Unexpected draft question: ${text}`);
+  return number;
+}
 
 /** How the stand-in model answers question number `n`: every third has no answer, every seventh fails. */
 const standIn: DraftCall = async (input) => {
-  const n = Number(/Question (\d+):/.exec(input.questionText)?.[1]);
+  const n = numberOf(input.questionText);
   if (n % 7 === 0) return fail({ kind: 'unreachable', message: 'The model service cannot be reached' });
   if (n % 3 === 0) return ok({ status: 'none', text: '', sources: [] });
   return ok({ status: 'found', text: DRAFT, sources: [] });
@@ -66,7 +75,7 @@ function make(draft: DraftCall = standIn) {
 
 const questionRows = (count: number) => Array.from({ length: count }, (_, index) => ({
   n: index + 1,
-  text: `Question ${index + 1}: does clause ${index + 1} of the facility agreement bind the borrower?`,
+  text: wording[index],
   askedBy: 'Counsel',
   received: '2026-11-01',
   workstream: 'Financing',
@@ -92,10 +101,9 @@ async function largeDeal(store: Store, count = QUESTIONS, name = 'Proseware') {
   return dealId;
 }
 
-const numberOf = (text: string) => Number(/Question (\d+):/.exec(text)?.[1]);
 const refusal = (result: { ok: boolean; error?: Failure }) => (result.ok ? null : result.error);
 const questionAt = (store: Store, dealId: string, n: number) =>
-  appState.dealQuestions(store.get(), dealId).find((question) => numberOf(question.text) === n)!;
+  appState.dealQuestions(store.get(), dealId).find((question) => question.n === n)!;
 
 describe('the draft actions in the catalog', () => {
   it('are actions; request a draft does not ask first, draft all does (the window confirms it)', () => {

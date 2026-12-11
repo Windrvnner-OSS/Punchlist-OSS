@@ -1,7 +1,10 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
+import { diligenceQuestions } from './dealList';
 import type { Repository } from '../../src/ports';
 import { carry, Mem, pc, val } from './logRepositoryKit';
+
+const wording = diligenceQuestions().slice(0, 2_000);
 
 async function writeDeal(repo: Repository, dealId: string) {
   val(await repo.transaction({
@@ -9,10 +12,11 @@ async function writeDeal(repo: Repository, dealId: string) {
     index: { dealId: '_', add: [{ kind: 'deal', id: dealId }] },
   }));
   for (let batch = 0; batch < 20; batch++) {
-    const ids = Array.from({ length: 100 }, (_, index) => `q-${dealId}-${batch * 100 + index}`);
+    const offset = batch * 100;
+    const ids = Array.from({ length: 100 }, (_, index) => `q-${dealId}-${offset + index}`);
     val(await repo.transaction({
-      writes: ids.map((id) => ({
-        kind: 'question', id, data: { id, dealId, text: `question ${id} `.repeat(8) }, expectedRev: null,
+      writes: ids.map((id, index) => ({
+        kind: 'question', id, data: { id, dealId, text: wording[offset + index] }, expectedRev: null,
       })),
       index: { dealId, add: ids.map((id) => ({ kind: 'question', id })) },
     }));
@@ -40,7 +44,10 @@ describe('start-up at deal scale', { concurrent: false, shuffle: false }, () => 
     expect(parts()).toEqual(['_']);
     expect(val(await repo.list('deal', '_'))).toHaveLength(20);
 
-    expect(val(await repo.list('question', 'd17'))).toHaveLength(2000);
+    const opened = val(await repo.list('question', 'd17'));
+    expect(opened).toHaveLength(2000);
+    const texts = opened.map(({ envelope }) => (envelope.data as { text: string }).text);
+    expect(new Set(texts)).toEqual(new Set(wording));
     expect(parts()).toEqual(['_', 'd17']);
 
     await repo.ready();

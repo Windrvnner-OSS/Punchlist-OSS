@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { diligenceQuestions } from '../backend/dealList';
 import { expect, it, vi } from 'vitest';
 import { RecordQaLogExport } from '../../src/app/commands/qaLogs';
 import { createCatalogSession } from '../../src/app/dispatchCatalog';
@@ -57,7 +58,7 @@ async function updatedLog() {
   const { store } = app;
   const dealId = await recoveryDeal(app);
   expect(await keepImportedLog(store, dealId, { ...importedLog, path: PATH })).toMatchObject({ ok: true });
-  const rows = Array.from({ length: 2000 }, (_, index) => [String(index + 1), `Question ${index + 1}`, '']);
+  const rows = diligenceQuestions().slice(0, 2_000).map((text, index) => [String(index + 1), text, '']);
   const prepared = prepareImport(rows, importedLog.mapping);
   expect(await store.dispatch(ImportQuestions, { dealId, rows: prepared.rows }, { quiet: true }))
     .toMatchObject({ ok: true });

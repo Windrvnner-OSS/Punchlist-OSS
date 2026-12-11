@@ -38,6 +38,24 @@ it.each([
   expect(scanChildOwnership('tests/new.test.ts', fixture)).not.toEqual([]);
 });
 
+it.each([
+  "global.process.getBuiltinModule('node:child_process').spawn(process.execPath, ['-e', '']);",
+  "const { process: nodeProcess } = globalThis; " +
+    "nodeProcess.getBuiltinModule('node:child_process').spawn(process.execPath, ['-e', '']);",
+  "const root = global; const alias = root; alias['process'].getBuiltinModule('node:child_process');",
+  "const root = self; const { ['process']: proc } = root; const later = proc; " +
+    "later['getBuiltinModule']('node:child_process');",
+  "const root = globalThis['global']; const { globalThis: alias } = root; " +
+    "alias['process'].getBuiltinModule('node:child_process');",
+  "const { globalThis: { ['process']: proc } } = global; proc.getBuiltinModule('node:child_process');",
+  "let proc; ({ process: proc } = globalThis); const later = proc; later.getBuiltinModule('node:child_process');",
+  "const key = 'process'; const { [key]: proc } = self; proc.getBuiltinModule('node:child_process');",
+  "const root = self; root[`process`].getBuiltinModule('node:child_process');",
+])('resolves the process binding in %s', (source) => {
+  const problems = scanChildOwnership('tests/new.test.ts', source);
+  expect(problems).toContain('forbidden process#getBuiltinModule: node:child_process');
+});
+
 const wrapperForms = [
   ['ParenthesizedExpression', (value: string) => `(${value})`],
   ['TSAsExpression', (value: string) => `(${value} as any)`],
@@ -121,6 +139,15 @@ void unmanaged;`,
 
 const readTest = (file: string) => fs.readFileSync(path.resolve(__dirname, '../..', file), 'utf8');
 
+it('rejects a real converter launch when the production spy does not register the original handle', () => {
+  const file = 'tests/backend/convertWait.test.ts';
+  const source = readTest(file).replaceAll(/^ +reapAtTestEnd\(.*\);\n/gm, '');
+  expect(scanChildOwnership(file, source)).toEqual(expect.arrayContaining([
+    'unowned production launch: actual.spawn(file): child',
+    'unowned production launch: actual.spawn(process.execPath): child',
+  ]));
+});
+
 it('keeps the guard verdict when fixture declarations and script lines move', () => {
   const file = 'tests/host/processChildTree.test.ts';
   const source = readTest(file);
@@ -195,6 +222,8 @@ it.each([
 });
 
 it.each([
+  "function scoped(global: { process: Worker }) { global.process.getBuiltinModule('fs'); }",
+  "const local = { process: worker }; const { process: proc } = local; proc.getBuiltinModule('fs');",
   "import { Worker } from 'node:worker_threads'; new Worker('worker');",
   "const harmless = 'node:child_process'; expect(harmless).toBeTruthy();",
   "const load = require; const fs = load('node:fs');",

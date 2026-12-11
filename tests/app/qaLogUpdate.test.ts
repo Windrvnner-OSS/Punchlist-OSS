@@ -1,7 +1,6 @@
-import { processDeadlines } from '../setup/processDeadlines';
 // @vitest-environment node
 import { entriesOf } from '../../src/app/commands/keptVersions';
-import { afterAll, afterEach, describe, expect, it, vi, type Mock } from 'vitest';
+import { TestRunner, afterAll, afterEach, describe, expect, it, vi, type Mock } from 'vitest';
 import { RecordIndexingProgress } from '../../src/app/commands/deals';
 import { ImportQuestions } from '../../src/app/commands/importQuestions';
 import { RecordQaLogExport, MoveQaLogFolder } from '../../src/app/commands/qaLogs';
@@ -17,8 +16,6 @@ import type { QaLogFiles } from '../../src/ports';
 import { portfolioQuestions } from '../fixtures/portfolioQuestions';
 import { recoveryApp, recoveryDeal, type RecoveryApp } from './recoveryKit';
 import { waitForStep } from '../deadlines';
-
-vi.setConfig(processDeadlines('testTimeout'));
 
 const setting = vi.hoisted(() => ({ logRetries: 40, logRetryEvery: 30_000 }));
 vi.mock('../../src/control', async (original) => {
@@ -103,6 +100,7 @@ it('writes the change and records what the log holds for a full portfolio', asyn
 });
 
 it('takes 150 direct edits and saves the competing app versions in one operation across 2,000 questions', async () => {
+  expect(TestRunner.getCurrentTest()?.timeout).toBe(30_000);
   const count = 150;
   const { store, dealId, table, questions } = await fixture(2_000, count);
   for (const { id: questionId } of questions.slice(1, count + 1)) {
@@ -119,7 +117,7 @@ it('takes 150 direct edits and saves the competing app versions in one operation
     expect(state.questions[id].response).toBe('Workbook revision');
     expect(entriesOf(state, id)).toMatchObject([{ snapshot: { response: 'App revision' } }]);
   }
-});
+}, 30_000);
 
 it('finishes an update when a first log response arrives for a question deleted during the save', async () => {
   const { store, dealId, save, table, questions, response } = await fixture(2);

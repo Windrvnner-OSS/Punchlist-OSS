@@ -1,6 +1,7 @@
 // @vitest-environment node
 // The same question list imported on two PCs before they have each other's import: one set of questions, not two.
 // Two Stores on two LogRepository installs, the change files carried across by hand, at deal scale (2,000 rows).
+import { scaleQuestionText } from '../fixtures/qaScale';
 import { describe, it, expect } from 'vitest';
 import { LogRepository } from '../../src/backend/logRepository';
 import { Store } from '../../src/app/store';
@@ -44,10 +45,19 @@ function pc(label: string, user: string, startMin = 0) {
 }
 type PC = ReturnType<typeof pc>;
 const PARTIES = ['Lender A', 'Lender B', 'Bidder 1', 'Bidder 2'];
-const TOPICS = ['revenue by customer', 'EBITDA adjustments', 'change of control clauses', 'pending litigation', 'pension deficit', 'capex plan', 'working capital peg', 'key employee retention'];
 /** a deal-scale list: n rows, each its own wording, number and party; every fifth row with a response */
-const rows = (n: number) => Array.from({ length: n }, (_, i) => ({ n: i + 1, text: `Please provide ${TOPICS[i % TOPICS.length]} for entity ${Math.floor(i / TOPICS.length) + 1}, item ${i + 1}.`, askedBy: PARTIES[i % PARTIES.length],
-  received: '2026-11-02', workstream: i % 2 ? 'Legal' : 'Financial', priority: '' as const, response: i % 5 === 0 ? `See data room folder 3.${i}` : '', respondedBy: i % 5 === 0 ? 'Target' : '', responded: '', status: '' as const }));
+const rows = (count: number) => Array.from({ length: count }, (_, index) => ({
+  n: index + 1,
+  text: scaleQuestionText(index),
+  askedBy: PARTIES[index % PARTIES.length],
+  received: '2026-11-02',
+  workstream: index % 2 ? 'Legal' : 'Financial',
+  priority: '' as const,
+  response: index % 5 === 0 ? `See data room folder 3.${index}` : '',
+  respondedBy: index % 5 === 0 ? 'Target' : '',
+  responded: '',
+  status: '' as const,
+}));
 async function twoPCs() {
   const A = pc('PC A', 'adoe'), B = pc('Laptop', 'bdoe', 7); await A.store.boot(); await B.store.boot();
   const r = await A.store.dispatch(CreateDeal, { name: 'Proseware', folders: [] }); expect(r.ok).toBe(true); await A.store.settled((r as any).value.opId);

@@ -1,11 +1,9 @@
-import { processDeadlines } from '../setup/processDeadlines';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, TestRunner } from 'vitest';
 import { DiscardKeptText, KeepText, ReadKeptText } from '../../src/app/actions/keptText';
 import { resultValue } from '../../src/domain/result';
 import { portfolioQuestions } from '../fixtures/portfolioQuestions';
 import { largeDeal, make } from './dealKit';
 
-vi.setConfig(processDeadlines('testTimeout'));
 
 const keep = (made: ReturnType<typeof make>, input: object) => KeepText.run(made.store, input as never);
 const read = (made: ReturnType<typeof make>, input: object = {}) =>
@@ -72,6 +70,7 @@ describe('unsent text', () => {
   }));
 
   it('saves and lists 2,000 drafts through the local adapter within 20 seconds', async () => {
+    expect(TestRunner.getCurrentTest()?.timeout).toBe(30_000);
     const made = make();
     const started = Date.now();
     for (const input of expected) resultValue(await keep(made, input));
@@ -79,7 +78,7 @@ describe('unsent text', () => {
     expect(listed.texts.map(({ target, text }) => ({ target, text }))).toEqual(expected);
     const elapsed = Date.now() - started;
     expect(elapsed, `Saving and listing drafts took ${elapsed} ms`).toBeLessThan(20_000);
-  });
+  }, 30_000);
 
   it('holds 2,000 targets, each saved and listed in order', async () => {
     const made = make();

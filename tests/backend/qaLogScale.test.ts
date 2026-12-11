@@ -1,5 +1,6 @@
 // The Q&A log at the size of a real deal: 2,000 questions, of which 150 were changed in the file by someone
 // else, 100 changed in the app and 50 the log lacks. Read, worked out, written and checked, each step timed.
+import { diligenceQuestions } from './dealList';
 import { processDeadlines } from '../setup/processDeadlines';
 import { describe, it, expect, vi } from 'vitest';
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
@@ -13,7 +14,9 @@ import { hasOffice as has, soffice } from './officePrerequisites';
 import { processTimeout } from '../deadlines';
 
 const N = 2000; const COLS = ['No.', 'Question', 'Submitted by', 'Response', 'Status'];
-const text = (i: number) => `Question ${i}: what is the position on item ${i * 7919 % 10007} of the ${['tax', 'legal', 'technical', 'commercial'][i % 4]} review?`;
+// This hand-written worksheet puts the question text directly inside XML.
+const wording = diligenceQuestions().filter((text) => !/[&<>]/.test(text));
+const text = (number: number) => wording[number - 1];
 const answer = (i: number) => `Answer ${i}, as agreed with counsel on October ${1 + (i % 28)}`;
 const priorResponse = (i: number) => i <= 150 || i % 3 ? answer(i) : '';
 

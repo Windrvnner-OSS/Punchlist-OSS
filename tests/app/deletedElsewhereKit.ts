@@ -1,3 +1,4 @@
+import { scaleQuestionText } from '../fixtures/qaScale';
 import { Mem } from '../adapters/memRepo';
 // Two PCs on two LogRepository installs with the change files carried across by hand, for the deleted-elsewhere tests.
 import { expect, vi } from 'vitest';
@@ -110,7 +111,7 @@ export const TOPICS = [
 ];
 export const rows = (count: number) => Array.from({ length: count }, (_, i) => ({
   n: i + 1,
-  text: `Please provide ${TOPICS[i % TOPICS.length]} for entity ${Math.floor(i / TOPICS.length) + 1}, item ${i + 1}.`,
+  text: scaleQuestionText(i),
   askedBy: PARTIES[i % PARTIES.length],
   received: '2026-11-02',
   workstream: i % 2 ? 'Legal' : 'Financial',

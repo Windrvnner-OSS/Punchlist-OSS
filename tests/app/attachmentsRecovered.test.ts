@@ -1,3 +1,4 @@
+import { diligenceQuestions } from '../backend/dealList';
 import { processDeadlines } from '../setup/processDeadlines';
 import { describe, it, expect, onTestFinished, vi } from 'vitest';
 import { DeleteDeal } from '../../src/app/commands/deals';
@@ -19,8 +20,9 @@ vi.setConfig(processDeadlines('testTimeout'));
 
 import { copyRecoveryDisk, recoveryApp, recoveryDeal } from './recoveryKit';
 
+const wording = diligenceQuestions();
 const ROWS = Array.from({ length: 2000 }, (_, i) => ({
-  n: i + 1, text: `Please provide the lender consent for facility ${i + 1}.`, askedBy: 'Lender A', received: '',
+  n: i + 1, text: wording[i], askedBy: 'Lender A', received: '',
   workstream: 'Legal', priority: '' as const, response: '', respondedBy: '', responded: '', status: '' as const,
 }));
 

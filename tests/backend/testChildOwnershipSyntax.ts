@@ -38,7 +38,15 @@ export function unwrap(node?: Ast): Ast | undefined {
 
 export const name = (node?: Ast): string | undefined =>
   typeof node?.name === 'string' ? node.name : typeof node?.value === 'string' ? node.value : undefined;
-type Binding = { value?: Ast; known?: string; member?: string; constant?: boolean };
+type Binding = { value?: Ast; known?: string; properties?: Ast[]; constant?: boolean; mockFactory?: Ast };
+type BindingSite = { local: Ast; properties?: Ast[] };
+
+function bindingSites(pattern: Ast | undefined, properties?: Ast[]): BindingSite[] {
+  if (pattern?.type === 'AssignmentPattern') return bindingSites(at(pattern, 'left'), properties);
+  if (pattern?.type !== 'ObjectPattern') return localNames(pattern).map((local) => ({ local, properties }));
+  return items(pattern, 'properties').flatMap((property) =>
+    bindingSites(at(property, 'value'), [...properties ?? [], property]));
+}
 
 function localNames(pattern: Ast | undefined): Ast[] {
   if (!pattern) return [];
@@ -85,14 +93,8 @@ export class Syntax {
     const pattern = at(node, 'id');
     const value = at(node, 'init');
     const constant = this.parents.get(node)?.kind === 'const';
-    if (pattern?.type === 'ObjectPattern') {
-      for (const property of items(pattern, 'properties')) {
-        for (const local of localNames(at(property, 'value'))) {
-          scope.set(name(local)!, { value, member: name(at(property, 'key')), constant });
-        }
-      }
-    } else {
-      for (const local of localNames(pattern)) scope.set(name(local)!, { value, constant });
+    for (const { local, properties } of bindingSites(pattern)) {
+      scope.set(name(local)!, { value, properties, constant });
     }
   }
 
@@ -104,6 +106,17 @@ export class Syntax {
     }
   }
 
+  private declareParameters(node: Ast, parent: Ast | undefined, scope: Map<string, Binding>) {
+    const parameters = items(node, 'params').concat(at(node, 'param') ?? []);
+    for (const parameter of parameters) {
+      for (const local of localNames(parameter)) {
+        const mockFactory = parameter === parameters[0] && local === parameter &&
+          parent?.type === 'CallExpression' && items(parent, 'arguments')[1] === node ? parent : undefined;
+        scope.set(name(local)!, { mockFactory });
+      }
+    }
+  }
+
   private declare(node: Ast) {
     const parent = this.parents.get(node);
     const scope = this.scope(node);
@@ -111,9 +124,7 @@ export class Syntax {
     if (node.type === 'VariableDeclarator') this.declareVariable(node, scope);
     if (node.type === 'ImportDeclaration') this.declareImport(node, scope);
     if (node.type === 'AssignmentExpression') this.assign(node);
-    for (const parameter of items(node, 'params').concat(at(node, 'param') ?? [])) {
-      for (const local of localNames(parameter)) scope?.set(name(local)!, {});
-    }
+    this.declareParameters(node, parent, scope);
     if (node.type === 'FunctionDeclaration' && parent) {
       const local = name(at(node, 'id'));
       if (local) this.scope(parent)?.set(local, {});
@@ -121,10 +132,14 @@ export class Syntax {
   }
 
   private assign(node: Ast) {
-    const local = at(node, 'left');
-    if (local?.type !== 'Identifier') return;
-    const binding = this.binding(local);
-    if (binding && !binding.constant && !binding.value) binding.value = at(node, 'right');
+    if (node.operator !== '=') return;
+    for (const { local, properties } of bindingSites(at(node, 'left'))) {
+      const binding = this.binding(local);
+      if (binding && !binding.constant && !binding.value) {
+        binding.value = at(node, 'right');
+        binding.properties = properties;
+      }
+    }
   }
 
   private scope(node: Ast | undefined): Map<string, Binding> | undefined {

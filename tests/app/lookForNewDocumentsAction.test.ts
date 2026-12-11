@@ -1,8 +1,7 @@
-import { processDeadlines } from '../setup/processDeadlines';
 // @vitest-environment node
 // Looking for new documents is an action: it waits for the run it starts and records its counts.
 import { whenIndexed } from './indexingTestCompletion';
-import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
+import { TestRunner, afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { control } from '../../src/control';
 import { createCatalogSession } from '../../src/app/dispatchCatalog';
 import { CATALOG } from '../fixtures/catalogEntries';
@@ -16,8 +15,6 @@ import { installErrorNotes, type ErrorNote } from '../../src/ports/errorNotes';
 import { fail, failureText, ok, type Result } from '../../src/domain/result';
 import type { DocumentService } from '../../src/ports';
 import { make } from './dealKit';
-
-vi.setConfig(processDeadlines('testTimeout'));
 
 const watchSettings = vi.hoisted(() => ({ failedPolls: 30 }));
 
@@ -90,6 +87,7 @@ describe('the look for new documents action', () => {
   });
 
   it('passes on the refusal when the counts cannot be written, not finished', async () => {
+    expect(TestRunner.getCurrentTest()?.timeout).toBe(20_000);
     const { store, dealId } = await readyDeal(() => running);
     const behind = store.get().deals[dealId].folders.map((folder) => ({ ...folder, indexed: 0 }));
     await store.dispatch(RecordIndexingProgress, { dealId, folders: behind, log: [], done: true }, { quiet: true });
@@ -110,7 +108,7 @@ describe('the look for new documents action', () => {
     expect(await LookForNewDocuments.run(store, { dealId })).toEqual({ ok: false, error: refusal });
     expect(attempts).toBe(control.limits.recordTries);
     expect(backoffs).toBe(attempts);
-  });
+  }, 20_000);
 
   it('still sets the deal\'s counts to what was indexed when the service says same', async () => {
     const sameFreshen = () => async () => ok('same' as const);

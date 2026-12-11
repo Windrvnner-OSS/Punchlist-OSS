@@ -1,5 +1,6 @@
 // @vitest-environment node
 // A gap that repeats a question already in the Q&A log, answered or closed, links to it instead of adding another.
+import { dealList, diligenceQuestions } from '../backend/dealList';
 import { expect, it } from 'vitest';
 import { prepareUnresolved, submitUnresolved, selectUnresolved } from '../../src/app/addUnresolved';
 import { AddUnresolved } from '../../src/app/commands/addUnresolved';
@@ -13,30 +14,29 @@ import { deal, make } from './importKit';
 
 const GAPS = 100;
 const QUESTIONS = 2000;
-const gapText = (n: number) => `Provide schedule ${n} of the facility agreement`;
-const askedAs = (n: number) => `Please send schedule ${n} of the facility agreement`;
+const gaps = dealList().items.slice(0, GAPS);
+const wording = diligenceQuestions().slice(0, QUESTIONS);
+const repeats = new Map(gaps.map((gap, index) => [gap, wording[index]]));
 
 /** A deal with 100 gap items and a 2,000-question log; the log's question n repeats gap n for the first 100. */
 async function crowded() {
   const { store } = make();
   const dealId = await deal(store);
-  const texts = Array.from({ length: GAPS }, (_, n) => gapText(n));
-  store.services.ai.checklist = async () => ok(texts.map((text) => ({
+  store.services.ai.checklist = async () => ok(gaps.map((text) => ({
     id: itemId(dealId, text), text, result: 'gap' as const, docs: [],
   })));
   store.services.ai.phrase = async ({ items }) => ok(items.map(({ what }) => `Please provide: ${what}`));
   // a stand-in for the model: it names the logged question that repeats the point, when there is one
   store.services.ai.askedAlready = async ({ point, questions }) => {
-    const n = /schedule (\d+)/.exec(point)?.[1];
-    return ok(questions.find(({ text }) => text === askedAs(Number(n)))?.id ?? null);
+    return ok(questions.find(({ text }) => text === repeats.get(point))?.id ?? null);
   };
   return { store, dealId };
 }
 
 async function fillLog(store: ReturnType<typeof make>['store'], dealId: string) {
-  const rows = Array.from({ length: QUESTIONS }, (_, index) => ({
+  const rows = wording.map((text, index) => ({
     n: index + 1,
-    text: index < GAPS ? askedAs(index) : `Unrelated diligence request ${index}`,
+    text,
     askedBy: '',
     received: '',
     workstream: '',

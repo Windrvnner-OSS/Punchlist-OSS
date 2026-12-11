@@ -1,3 +1,4 @@
+import { diligenceQuestions } from '../backend/dealList';
 import { processDeadlines } from '../setup/processDeadlines';
 // @vitest-environment node
 // Check everything is an action: it runs through the one catalog and returns the check's summary as data (#1624).
@@ -46,9 +47,10 @@ function make(ai: Record<string, unknown> = {}) {
 }
 
 /** The rows of a Q&A log with `QUESTIONS` distinct questions. */
+const wording = diligenceQuestions();
 const questionRows = () => Array.from({ length: QUESTIONS }, (_, index) => ({
   n: index + 1,
-  text: `Question ${index + 1}: does clause ${index + 1} of the facility agreement bind the borrower?`,
+  text: wording[index],
   askedBy: 'Counsel',
   received: '2026-11-01',
   workstream: 'Financing',

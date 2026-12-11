@@ -1,15 +1,12 @@
-import { processDeadlines } from '../setup/processDeadlines';
 // @vitest-environment node
 // Starting a deal's indexing is an action: it returns whether the start was taken, as data.
 import { whenIndexed } from './indexingTestCompletion';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { TestRunner, afterEach, describe, expect, it, vi } from 'vitest';
 import { CATALOG } from '../fixtures/catalogEntries';
 import { IndexDeal } from '../../src/app/actions/indexDeal';
 import { CreateDeal, DeleteDeal } from '../../src/app/commands/deals';
 import { RETRY } from '../../src/app/indexing';
 import { make } from './dealKit';
-
-vi.setConfig(processDeadlines('testTimeout'));
 
 const FOLDERS = [
   { path: 'C:\\Deals\\Proseware\\VDR export', label: 'Data room', files: 900, size: '2.0 GB' },
@@ -108,6 +105,7 @@ function deferOne(made: Awaited<ReturnType<typeof dealWithFolders>>) {
 }
 
 it('records settled siblings after explicit indexing without stalling or restarting', async () => {
+  expect(TestRunner.getCurrentTest()?.timeout).toBe(10_000);
   const made = await dealWithFolders();
   const { store, dealId } = made;
   deferOne(made);
@@ -123,4 +121,4 @@ it('records settled siblings after explicit indexing without stalling or restart
       await store.dispatch(DeleteDeal, { dealId, typedName: 'Project Proseware' }, { quiet: true });
     }
   }
-});
+}, 10_000);

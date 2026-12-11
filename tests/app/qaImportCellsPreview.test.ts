@@ -1,3 +1,4 @@
+import { diligenceQuestions } from '../backend/dealList';
 import { processDeadlines } from '../setup/processDeadlines';
 import { expect, it, vi } from 'vitest';
 import { PreviewQaImport } from '../../src/app/actions/qaImport';
@@ -10,7 +11,8 @@ import { deal, make, sheet } from './importKit';
 vi.setConfig(processDeadlines('testTimeout'));
 
 const headers = 'Number,Question,Priority,Status,Submitted by';
-const question = (n: number) => `Confirm covenant headroom for facility ${n}.`;
+const wording = diligenceQuestions();
+const question = (number: number) => wording[number - 1];
 
 it('the preview lists the cells an import would keep, for every question it updates', async () => {
   const { store } = make();

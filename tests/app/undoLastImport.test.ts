@@ -1,5 +1,7 @@
 // "Undo last import" in the Q&A ⋯ menu: the last import on this PC is taken back at any time after, as far as it
 // still can. Everything here at deal scale: a 2,000-question log, imported again by Append or by Merge from the wrong file.
+import { diligenceQuestions } from '../backend/dealList';
+import { scaleQuestionText } from '../fixtures/qaScale';
 import { describe, it, expect } from 'vitest';
 import { Store } from '../../src/app/store';
 import { memRepo, disk, refuse, quota, type Disk } from '../adapters/memRepo';
@@ -37,10 +39,21 @@ function make(d: Disk = disk()) {
   return { store, d };
 }
 const PARTIES = ['Lender counsel', 'Bidder 1', 'Bidder 2', 'Sponsor'];
-const TOPICS = ['revenue by customer', 'EBITDA adjustments', 'change of control clauses', 'pending litigation', 'pension deficit', 'capex plan', 'working capital peg', 'key employee retention'];
 /** a deal's question list as a file: n rows, each its own wording, number and party; every fifth row answered */
-const rows = (n: number, answer = (i: number) => (i % 5 === 0 ? `See data room folder 3.${i}` : '')) => Array.from({ length: n }, (_, i) => ({ n: i + 1, text: `Please provide ${TOPICS[i % TOPICS.length]} for entity ${Math.floor(i / TOPICS.length) + 1}, item ${i + 1}.`, askedBy: PARTIES[i % PARTIES.length],
-  received: '2026-11-02', workstream: i % 2 ? 'Legal' : 'Financial', priority: '' as const, response: answer(i), respondedBy: answer(i) ? 'Target' : '', responded: '', status: '' as const }));
+const wording = diligenceQuestions();
+const rows = (count: number, answer = (index: number) => index % 5 === 0 ? `See data room folder 3.${index}` : '') =>
+  Array.from({ length: count }, (_, index) => ({
+    n: index + 1,
+    text: scaleQuestionText(index),
+    askedBy: PARTIES[index % PARTIES.length],
+    received: '2026-11-02',
+    workstream: index % 2 ? 'Legal' : 'Financial',
+    priority: '' as const,
+    response: answer(index),
+    respondedBy: answer(index) ? 'Target' : '',
+    responded: '',
+    status: '' as const,
+  }));
 const run = async (store: Store, cmd: any, input: any) => { const r = await store.dispatch(cmd, input); expect(r.ok, JSON.stringify(!r.ok && r.error)).toBe(true); return r as any; };
 async function deal2000(d?: Disk) {
   const { store } = make(d); await store.boot(); await run(store, CreateDeal, { name: 'Proseware', folders: [] });
@@ -76,7 +89,7 @@ describe('Undo last import', () => {
     const was = Object.fromEntries(qs(store, dealId).map((q) => [q.n, q.response]));
     const wrong = rows(2000, (i) => (i < 500 ? `Superseded answer from the other deal, ${i}` : i % 5 === 0 ? `See data room folder 3.${i}` : ''));
     const newRows = rows(30).map((row, index) => ({
-      ...row, n: 3000 + index, text: `Confirm the escrow release mechanics, point ${index + 1}.`,
+      ...row, n: 3000 + index, text: wording[index],
     }));
     const imp = await run(store, ImportQuestions, { dealId, rows: [...wrong, ...newRows] });
     expect(lastToast(store)).toBe('Imported · 30 new · 500 updated');
@@ -113,7 +126,7 @@ describe('Undo last import', () => {
     const before = qs(store, dealId).map((q) => JSON.stringify({ ...q, rev: 0, updatedAt: '' }));
     const wrong = rows(2000, (i) => (i < 500 ? `Superseded answer from the other deal, ${i}` : i % 5 === 0 ? `See data room folder 3.${i}` : ''));
     const newRows = rows(30).map((row, index) => ({
-      ...row, n: 3000 + index, text: `Confirm the escrow release mechanics, point ${index + 1}.`,
+      ...row, n: 3000 + index, text: wording[index],
     }));
     await run(store, ImportQuestions, { dealId, rows: [...wrong, ...newRows] });
     await run(store, UndoLastImport, { dealId });

@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { diligenceQuestions } from '../backend/dealList';
 import { processDeadlines } from '../setup/processDeadlines';
 import { chained } from '../../src/domain/errors';
 import fs from 'node:fs';
@@ -48,8 +49,8 @@ describe.each(codecs)('$ext exports', { timeout: processTimeout }, ({ ext, makeC
     store.services.sheets = codec;
     const dealId = await emptyDeal(made);
     const senders = ['Lénder A', 'LenderA', 'B', 'C', 'D', 'E'];
-    const rows = Array.from({ length: 2376 }, (_, index) => ({
-      n: index + 1, text: `Question ${index + 1}`, askedBy: senders[index % senders.length],
+    const rows = diligenceQuestions().slice(0, 2_376).map((text, index) => ({
+      n: index + 1, text, askedBy: senders[index % senders.length],
       received: '', workstream: '', priority: '', response: '', respondedBy: '', responded: '', status: '',
     } as const));
     expect((await store.dispatch(ImportQuestions, { dealId, rows })).ok).toBe(true);
@@ -59,7 +60,7 @@ describe.each(codecs)('$ext exports', { timeout: processTimeout }, ({ ext, makeC
       path: to, rows: 396, ids: wanted.map((record) => record.id), cutCells: [],
     }));
     expect((await workbook(codec, to)).rows.map((row) => row[4])).toEqual(wanted.map((record) => record.text));
-    expect(wanted.at(-1)?.text).toBe('Question 2371');
+    expect(wanted.at(-1)).toMatchObject({ n: 2371, text: rows[2370].text });
     const none = path.join(root, `none.${ext}`);
     expect(await ExportQuestions.run(store, { dealId, to: none, from: 'Nobody' }))
       .toMatchObject({ ok: false, error: { message: 'Nothing to export' } });
@@ -72,8 +73,8 @@ describe.each(codecs)('$ext exports', { timeout: processTimeout }, ({ ext, makeC
     const codec = makeCodec();
     store.services.sheets = codec;
     const dealId = await emptyDeal(made);
-    const rows = Array.from({ length: 2376 }, (_, index) => ({
-      n: index + 1, text: `Question ${index + 1}`, askedBy: index % 2 ? 'Lender A' : 'B',
+    const rows = diligenceQuestions().slice(0, 2_376).map((text, index) => ({
+      n: index + 1, text, askedBy: index % 2 ? 'Lender A' : 'B',
       received: '', workstream: '', priority: '', response: '', respondedBy: '', responded: '', status: '',
     } as const));
     expect((await store.dispatch(ImportQuestions, { dealId, rows })).ok).toBe(true);

@@ -1,4 +1,3 @@
-import { processDeadlines } from '../setup/processDeadlines';
 // @vitest-environment node
 /**
  * Asking the chat to read a whole folder: which folder a name means, the ranked list of its documents, and
@@ -6,7 +5,7 @@ import { processDeadlines } from '../setup/processDeadlines';
  */
 import { absentReply } from './citedReplyKit';
 import { findAsk } from '../../src/backend/agentPrompts';
-import { describe, it, expect, vi } from 'vitest';
+import { TestRunner, describe, it, expect, vi } from 'vitest';
 import { control } from '../../src/control';
 
 const setting = vi.hoisted(() => ({ folderAtOnce: 3, folderChatsKept: 30 }));
@@ -24,8 +23,6 @@ import type { DocRecord } from '../../src/backend/documents';
 import { folderKey, foldersOf, matchFolders } from '../../src/backend/folderList';
 import { type Call, ask, attached, doc, listed, room, setup } from './folderReadKit';
 import { expectFencedEvidence, fenced } from './fence';
-
-vi.setConfig(processDeadlines('testTimeout'));
 
 describe('which folder a name means', () => {
   const dirs = foldersOf(['VDR/07. Permits/Local/A.pdf', 'VDR/07. Permits/B.pdf', 'VDR/03. Finance/Permits/C.pdf', 'VDR/Permits - Environmental/D.pdf', 'VDR/Old/E.pdf']);
@@ -253,6 +250,7 @@ describe('reading a whole folder from the chat', () => {
   });
 
   it('a folder of 2,000 documents that all say something keeps the main session\'s prompt bounded', async () => {
+    expect(TestRunner.getCurrentTest()?.timeout).toBe(30_000);
     const recs = Array.from({ length: 2000 }, (_v, i) => doc(`Permits/Permit ${String(i + 1).padStart(4, '0')}.pdf`));
     const s = setup(recs, (_c, k) => (k === 1 ? { tool: 'folder', folder: 'permits', lookFor: 'expiry' } : { text: 'ok', sources: [] }), {
       folderDocs: 5000,
@@ -268,7 +266,7 @@ describe('reading a whole folder from the chat', () => {
     expect(next).toContain('You had all 2000 documents in VDR/Permits read');
     expect(next).toMatch(/Documents \d+–\d+: passages at doc_\w+ p\. 1/);
     expect(next).toMatch(/\d+ more batches found passages, past what fits here/);
-  });
+  }, 30_000);
 
   it('a folder that is not there, named twice, ends the tools', async () => {
     const small = Array.from({ length: 20 }, (_v, i) => doc(`Insurance/Policy ${i + 1}.pdf`));

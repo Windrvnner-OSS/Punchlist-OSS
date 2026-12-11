@@ -3,6 +3,7 @@
  * draft has reached their PC. A coworker's close never throws drafting work away. The question does
  * not split into two versions; the draft still arrives, and Use as response fills the response and leaves it Closed.
  */
+import { diligenceQuestions } from '../backend/dealList';
 import { describe, it, expect, vi } from 'vitest';
 import { Store } from '../../src/app/store';
 import { memRepo, disk } from '../adapters/memRepo';
@@ -13,8 +14,7 @@ import { RequestDraft, AcceptDraft } from '../../src/app/commands/drafts';
 import { ResolveConflict } from '../../src/app/commands/conflicts';
 import { ImportQuestions } from '../../src/app/commands/importQuestions';
 import { csvCodec } from '../../src/adapters/spreadsheet';
-import { readCsv } from '../../src/domain/sheets';
-import { prepareImport, suggestMapping } from '../../src/domain/importExport';
+import { sheet } from './importKit';
 import { MemoryLocal } from '../adapters/local';
 import { ok } from '../../src/domain/result';
 import { CURRENT_SCHEMA, type Question } from '../../src/domain/model';
@@ -24,7 +24,6 @@ import type { Folder } from '../../src/backend/logRepository';
 
 let t = 0; const clock = { now: () => new Date(Date.UTC(2026, 10, 17, 10, 0, 0, t++)).toISOString() };
 let seq = 0; const ids = { next: (p: string) => `${p}_01HZZZZZZZZZZZZZZZZ${String(seq++).padStart(7, '0')}` };
-const rowsFrom = (csv: string) => { const r = readCsv(new TextEncoder().encode(csv)); if (!r.ok) throw new Error('csv'); return prepareImport(r.value.rows, suggestMapping(r.value.columns)).rows; };
 const THEM = { by: 'sroe', from: 'PC B', at: '2026-11-17T10:30:00.000Z' };
 const TEXT = 'The cap is 20% of the contract price.';
 
@@ -49,7 +48,8 @@ async function world() {
   });
   await store.boot(); await store.dispatch(CreateDeal, { name: 'Proseware', folders: [] });
   const dealId = Object.values(store.get().deals)[0].id; await store.loadDeal(dealId);
-  const rows = rowsFrom(['No.,Question', ...Array.from({ length: 2000 }, (_, i) => `${i + 1},"Question ${i + 1}: what is the position on item ${i * 7919 % 10007}?"`)].join('\n'));
+  const cells = diligenceQuestions().slice(0, 2_000).map((text, index) => [String(index + 1), text]);
+  const rows = sheet('No.,Question', cells);
   expect((await store.dispatch(ImportQuestions, { dealId, rows }, { quiet: true })).ok).toBe(true);
   const qs = () => Object.values(store.get().questions).filter((q) => q.dealId === dealId).sort((a, b) => a.n - b.n);
   expect(qs().length).toBe(2000);

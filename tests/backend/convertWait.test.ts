@@ -6,9 +6,10 @@ import { once } from 'node:events';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { expect, it, vi } from 'vitest';
+import { expect, it, onTestFinished, vi } from 'vitest';
 import { libreOfficeConverter } from '../../src/backend/convert';
 import { processTimeout } from '../deadlines';
+import { reapAtTestEnd } from '../processChild';
 import { deferred } from '../fixtures/deferred';
 
 const convertWait = vi.hoisted(() => 400);
@@ -28,10 +29,15 @@ vi.mock('node:child_process', async (original) => {
   return {
     ...actual,
     spawn(file: string, args: string[], options: SpawnOptions) {
-      if (!args.some((arg) => arg.startsWith('-env:UserInstallation='))) return actual.spawn(file, args, options);
+      if (!args.some((arg) => arg.startsWith('-env:UserInstallation='))) {
+        const child = actual.spawn(file, args, options);
+        reapAtTestEnd(child, 'the converter taskkill helper');
+        return child;
+      }
       const child = actual.spawn(process.execPath, ['-e', fixture.script], {
         ...options, stdio: [...(options.stdio as ('ignore' | number)[]), 'ipc'],
       });
+      reapAtTestEnd(child, 'the substituted converter launcher');
       fixture.started?.(child);
       return child;
     },
@@ -40,6 +46,12 @@ vi.mock('node:child_process', async (original) => {
 
 async function withConverter(script: string, test: (run: Promise<unknown>, child: ChildProcess) => Promise<void>) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'convert-wait-'));
+  // Finish callbacks run in reverse order, so the owner reaps the handles before the folder is removed.
+  onTestFinished(() => {
+    fixture.started = undefined;
+    vi.useRealTimers();
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
   const doc = path.join(__dirname, 'fixtures', 'Notes.docx');
   const started = deferred<ChildProcess>();
   fixture.started = started.resolve;
@@ -49,34 +61,23 @@ async function withConverter(script: string, test: (run: Promise<unknown>, child
     (value) => ({ value }),
     (error: unknown) => ({ error }),
   );
-  try {
-    await test(run, await started.promise);
-  } finally {
-    fixture.started = undefined;
-    vi.useRealTimers();
-    fs.rmSync(dir, { recursive: true, force: true });
-  }
+  await test(run, await started.promise);
 }
 
 it('stops and reaps a converter that exceeds timings.convertWait', async () => {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
   await withConverter("process.on('disconnect', () => {}); process.send('ready');", async (run, child) => {
     const exit = once(child, 'exit');
-    try {
-      const [message] = await once(child, 'message');
-      expect(message).toBe('ready');
-      await vi.advanceTimersByTimeAsync(convertWait - 1);
-      expect(child.exitCode).toBeNull();
-      expect(child.signalCode).toBeNull();
-      await vi.advanceTimersByTimeAsync(1);
-      expect(await run).toMatchObject({
-        error: { message: 'LibreOffice did not start', cause: { message: 'it took too long' } },
-      });
-      await exit;
-    } finally {
-      if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL');
-      await exit;
-    }
+    const [message] = await once(child, 'message');
+    expect(message).toBe('ready');
+    await vi.advanceTimersByTimeAsync(convertWait - 1);
+    expect(child.exitCode).toBeNull();
+    expect(child.signalCode).toBeNull();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(await run).toMatchObject({
+      error: { message: 'LibreOffice did not start', cause: { message: 'it took too long' } },
+    });
+    await exit;
   });
 }, processTimeout);
 
@@ -84,17 +85,12 @@ it('keeps what the converter said on its error stream when it fails', async () =
   const script = "console.error('javaldx failed: no usable profile'); process.exitCode = 3;";
   await withConverter(script, async (run, child) => {
     const exit = once(child, 'exit');
-    try {
-      expect(await run).toMatchObject({
-        error: {
-          message: 'LibreOffice did not start', cause: { message: 'exit 3: javaldx failed: no usable profile' },
-        },
-      });
-      expect(await exit).toEqual([3, null]);
-    } finally {
-      if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL');
-      await exit;
-    }
+    expect(await run).toMatchObject({
+      error: {
+        message: 'LibreOffice did not start', cause: { message: 'exit 3: javaldx failed: no usable profile' },
+      },
+    });
+    expect(await exit).toEqual([3, null]);
   });
 }, processTimeout);
 
