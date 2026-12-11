@@ -30,10 +30,6 @@ class StampedFiles extends Map<string, string> {
   }
 }
 
-function binaryEncoding(name: string): BufferEncoding {
-  return /^pending-save[.-].*\.json$/.test(name) ? 'utf8' : 'latin1';
-}
-
 export class Mem implements Folder {
   readonly files = new StampedFiles();
 
@@ -63,12 +59,12 @@ export class Mem implements Folder {
 
   publishExclusiveBytes(name: string, bytes: Uint8Array) {
     if (this.files.has(name)) throw Object.assign(new Error(name), { code: 'EEXIST' });
-    this.append(name, Buffer.from(bytes).toString(binaryEncoding(name)));
+    this.append(name, Buffer.from(bytes).toString(/^pending-save[.-]/.test(name) ? 'utf8' : 'latin1'));
   }
 
   readPublishedBytes(name: string) {
     const raw = this.read(name);
-    return raw === null ? null : Buffer.from(raw, binaryEncoding(name));
+    return raw === null ? null : Buffer.from(raw, /^pending-save[.-]/.test(name) ? 'utf8' : 'latin1');
   }
 
   writeDurable(name: string, text: string) {

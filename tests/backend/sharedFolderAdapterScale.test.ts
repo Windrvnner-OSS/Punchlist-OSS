@@ -92,16 +92,15 @@ it('keeps the durable operation budget per new save independent of history', { t
   const later = measureSaveOperations(setup, 2_017);
   console.info('per-save filesystem operations', { first, later });
   expect(later).toEqual(first);
-  // The private binary adds one exclusive write and one exact read before the receipt.
   expect(later).toMatchObject({
-    opens: process.platform === 'win32' ? 10 : 16,
-    reads: 6,
+    opens: process.platform === 'win32' ? 8 : 12,
+    reads: 5,
     publishedReads: 1,
     listings: 0,
-    pendingWrites: 2,
+    pendingWrites: 1,
     receiptWrites: 1,
-    fileFlushes: process.platform === 'win32' ? 4 : 6,
-    directoryFlushes: process.platform === 'win32' ? 0 : 6,
+    fileFlushes: process.platform === 'win32' ? 3 : 4,
+    directoryFlushes: process.platform === 'win32' ? 0 : 4,
   });
 });
 

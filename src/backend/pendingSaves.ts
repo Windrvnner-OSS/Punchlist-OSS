@@ -1,6 +1,5 @@
-import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
-import { chained, isKind } from '../domain/errors';
+import { chained, expected, isKind } from '../domain/errors';
 import { sha256 } from '../domain/sha256';
 import { errorText } from '../domain/result';
 import { noted } from '../ports/errorNotes';
@@ -8,12 +7,9 @@ import { PendingEffectAttempts } from './pendingEffectAttempts';
 import type { nodeFolder } from './nodeFolder';
 import { parsePublishedName, publishedName, readSealedSave, type SealedSave } from './sealedSave';
 
-const RECOVERY_SCHEMA = 2;
-
 const State = z.object({
-  schema: z.literal(RECOVERY_SCHEMA),
   binding: z.string(),
-  input: z.string(),
+  bytes: z.string().optional(),
   retiredDigest: z.string().regex(/^[a-f0-9]{64}$/).optional(),
   target: z.string(),
   status: z.enum(['draft', 'pending', 'unpublished', 'stopped-short', 'needs-flush', 'committed', 'refused']),
@@ -23,12 +19,12 @@ const State = z.object({
   shortLength: z.number().int().nonnegative().optional(),
 });
 type State = z.infer<typeof State>;
-export type PendingSave = State & { sealed: SealedSave };
+export type PendingSave = Omit<State, 'bytes'> & { sealed: SealedSave };
 type PrivateFolder = Pick<ReturnType<typeof nodeFolder>,
   'read' | 'list' | 'publishExclusiveBytes' | 'readPublishedBytes' | 'writeDurable' | 'removeDurable' |
   'publishedHint' | 'sweepWorkingFiles'>;
 
-export function parseRecoveryState(text: string): State {
+function parseState(text: string): State {
   return State.parse(JSON.parse(text));
 }
 
@@ -86,29 +82,44 @@ export class PendingSaves {
 
   private decode(id: string, text: string, duplicate?: SealedSave): PendingSave | null {
     try {
-      const state = parseRecoveryState(text);
+      const state = parseState(text);
       this.assertBinding(id, state);
-      const sealed = state.retiredDigest ? retiredSave(state, duplicate) : this.readInput(id, state.input, duplicate);
+      const sealed = state.retiredDigest ? retiredSave(state, duplicate) : this.readInput(id, state, duplicate);
       if (!sealed) return null;
       assertIdentity(id, state, sealed);
-      return { ...state, sealed };
+      const { bytes: _bytes, ...recovery } = state;
+      return { ...recovery, sealed };
     } catch (error) {
       throw chained(`Reading recovery save ${id}`, error);
     }
   }
 
   private inputName(id: string): string {
-    const stem = this.draftName(id).slice(0, -'.json'.length);
-    return `${stem}.${process.pid}-${randomUUID()}.sealed`;
+    return this.draftName(id).replace(/\.json$/, '.sealed');
   }
 
-  private readInput(id: string, input: string, duplicate?: SealedSave): SealedSave {
-    if (!input.startsWith(this.draftName(id).slice(0, -'json'.length)) || !/^[-.a-zA-Z0-9_]+\.sealed$/.test(input)) {
-      throw new Error('Invalid recovery input name');
+  // Journal observations can carry whole attachments. Keep the existing sealed frame in binary,
+  // separate from the small recovery state that changes on each attempt.
+  private keepJournalInput(sealed: SealedSave): void {
+    const name = this.inputName(sealed.saveId);
+    try {
+      this.folder.publishExclusiveBytes(name, sealed.bytes);
+    } catch (error) {
+      expected(error, 'EEXIST');
+      const existing = this.folder.readPublishedBytes(name);
+      if (!existing?.equals(sealed.bytes)) throw chained('Journal recovery input differs', error);
     }
-    const bytes = this.folder.readPublishedBytes(input);
-    if (!bytes) throw new Error('Recovery bytes are missing');
-    return duplicate?.bytes.equals(bytes) ? duplicate : readSealedSave(bytes);
+  }
+
+  private readInput(id: string, state: State, duplicate?: SealedSave): SealedSave {
+    if (parsePublishedName(state.target)?.kind === 'journal') {
+      const bytes = this.folder.readPublishedBytes(this.inputName(id));
+      if (!bytes) throw new Error('Journal recovery bytes are missing');
+      if (duplicate?.bytes.equals(bytes)) return duplicate;
+      return readSealedSave(bytes);
+    }
+    if (state.bytes === undefined) throw new Error('Recovery bytes are missing');
+    return readSealedSave(Buffer.from(state.bytes, 'base64'));
   }
 
   private assertBinding(id: string, state: State): void {
@@ -156,7 +167,7 @@ export class PendingSaves {
     return this.freezeState(sealed, 'draft').save;
   }
 
-  /** A new save reserves its first attempt when its state is published. */
+  /** A new save can reserve its first attempt in the same exclusive write that keeps its input. */
   freezeForAttempt(sealed: SealedSave): { save: PendingSave; applied: boolean } {
     const frozen = this.freezeState(sealed, 'pending');
     if (!frozen.applied) return frozen;
@@ -165,22 +176,16 @@ export class PendingSaves {
   }
 
   private freezeState(sealed: SealedSave, status: 'draft' | 'pending'): { save: PendingSave; applied: boolean } {
+    const next: PendingSave = { sealed, binding: this.binding, target: publishedName(sealed), status };
     const name = this.draftName(sealed.saveId);
     const receipt = this.folder.read(this.receiptName(sealed.saveId));
     if (receipt !== null) return { save: this.requireSameSave(sealed, receipt), applied: false };
-
-    const draft = this.folder.readPublishedBytes(name);
-    if (draft !== null) return { save: this.requireSameSave(sealed, draft.toString('utf8')), applied: false };
-
-    // A stopped writer's unreserved input can be swept without touching another writer's input.
-    const input = this.inputName(sealed.saveId);
-    const next: PendingSave = {
-      schema: RECOVERY_SCHEMA, sealed, input, binding: this.binding, target: publishedName(sealed), status,
-    };
-    try {
-      this.folder.publishExclusiveBytes(input, sealed.bytes);
-    } catch (error) {
-      throw chained(`Keeping recovery bytes for ${sealed.saveId}`, error);
+    if (sealed.kind === 'journal') {
+      try {
+        this.keepJournalInput(sealed);
+      } catch (error) {
+        throw chained(`Keeping recovery bytes for ${sealed.saveId}`, error);
+      }
     }
     try {
       this.folder.publishExclusiveBytes(name, Buffer.from(this.encode(next)));
@@ -190,7 +195,6 @@ export class PendingSaves {
         throw chained(`Keeping recovery bytes for ${sealed.saveId}`, error);
       }
       try {
-        this.folder.removeDurable(input);
         const receipt = this.folder.read(this.receiptName(sealed.saveId));
         if (receipt !== null) return { save: this.requireSameSave(sealed, receipt), applied: false };
         const exact = this.folder.readPublishedBytes(name);
@@ -254,15 +258,15 @@ export class PendingSaves {
     const { sealed, ...state } = saved;
     const receipt = { ...state, retiredDigest: sealed.sealedDigest };
     this.folder.writeDurable(this.receiptName(sealed.saveId), JSON.stringify(receipt));
-    this.remove(saved);
+    this.remove(sealed);
   }
 
-  remove({ sealed, input }: PendingSave): void {
+  remove(sealed: SealedSave): void {
     this.folder.removeDurable(this.draftName(sealed.saveId));
-    this.folder.removeDurable(input);
+    if (sealed.kind === 'journal') this.folder.removeDurable(this.inputName(sealed.saveId));
   }
 
   private encode({ sealed, ...state }: PendingSave): string {
-    return JSON.stringify(state);
+    return JSON.stringify({ ...state, bytes: sealed.kind === 'journal' ? undefined : sealed.bytes.toString('base64') });
   }
 }
