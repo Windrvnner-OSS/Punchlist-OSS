@@ -13,8 +13,9 @@ import { isNameField, namesMatch, partyIdPart } from '../../domain/names';
 import { z } from 'zod';
 import { define, type Upsert, type AuditDraft, type Plan, type PlanCtx } from '../command';
 import {
-  Question, Finding, Tombstone, DealId, QuestionId, QuestionStatus, ImportedColumn, isRealDate,
+  Question, Finding, Tombstone, DealId, QuestionId, QuestionStatus, ImportedColumn, type Operation,
 } from '../../domain/model';
+import { isRealDate } from '../../domain/dates';
 import {
   setResponse, typedResponseEdit, workbookResponseAudit, setQuestionStatus, checkQuestion,
 } from '../../domain/transitions';
@@ -34,7 +35,6 @@ import { derivedId } from '../../domain/derivedId';
 import { displacedResponses, type ShownNote } from './keptVersions';
 import { changedSince, undoChangeMessage } from './undo';
 import { commandLabel } from '../commandLabels';
-import type { Operation } from '../../domain/model';
 import type { State } from '../state';
 
 const Ymd = z.string().refine((v) => v === '' || isRealDate(v));

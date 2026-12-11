@@ -5,14 +5,15 @@ import aws4 from 'aws4';
 import type Anthropic from '@anthropic-ai/sdk';
 import { SERVICE, control } from '../control';
 import { causeOf } from './aiFailure';
+import { BEDROCK_ERROR_HEADER, type BedrockErrorFields, bedrockErrorType } from './bedrockError';
 import { claudeService } from './claude';
 import { documentText } from './documentData';
 import type { Converter } from './convert';
 import { type InlineDocument, inlineDocuments } from './inlineDocuments';
 import { classify, ModelError } from './modelError';
 import {
-  busy, credentialRefused, dropBody, permissionDenied, readDiagnosticText, readJsonBody, REQUEST_RETRY_FIRST_MS,
-  retryDelayMs, retrying, shouldRetry,
+  busy, credentialRefused, dropBody, permissionDenied, readDiagnosticText, readJsonBody,
+  retryDelayMs, retryFirstMs, retrying, shouldRetry,
   retryDroppedRequest, unreachableError,
 } from './requestRetry';
 import { reportBusyResponse } from './modelGate';
@@ -138,7 +139,7 @@ function readCloudText(reply: Response, provider: Route['provider'], signal: Abo
   const { status } = reply;
   const authStatus = credentialRefused(status) || permissionDenied(status);
   // A Bedrock error type header takes precedence over the optional body (#1886, #1900).
-  if (authStatus && provider === 'bedrock' && reply.headers.has('x-amzn-errortype')) {
+  if (authStatus && provider === 'bedrock' && reply.headers.has(BEDROCK_ERROR_HEADER)) {
     dropBody(reply);
     return Promise.resolve('');
   }
@@ -162,7 +163,7 @@ async function request<T>(o: CloudClaudeOptions, model: string, payload: object,
       return { kind: 'drop', error, secrets };
     }
     if (reply.ok) return { kind: 'done', value: readJsonBody<T>(raw, secrets) };
-    const said = withoutSecrets(raw || (reply.headers.get('x-amzn-errortype') ?? ''), secrets);
+    const said = withoutSecrets(raw || (reply.headers.get(BEDROCK_ERROR_HEADER) ?? ''), secrets);
     const text = `${SERVICE} said ${reply.status}: ${said}`;
     if (refused(o.route.provider, reply, raw)) {
       o.key.refused(credential.token);
@@ -171,7 +172,7 @@ async function request<T>(o: CloudClaudeOptions, model: string, payload: object,
     }
     const envelope = errorEnvelope(raw);
     const providerCode = o.route.provider === 'bedrock'
-      ? bedrockErrorCode(reply.headers.get('x-amzn-errortype') ?? envelope?.__type ?? envelope?.code)
+      ? bedrockErrorCode(bedrockErrorType(reply.headers, envelope))
       : envelope?.error?.status;
     const error = classify({
       provider: o.route.provider, status: reply.status, headers: reply.headers,
@@ -185,7 +186,8 @@ async function request<T>(o: CloudClaudeOptions, model: string, payload: object,
     });
     return { kind: 'busy', error: exhausted, after, secrets };
   }, {
-    provider: o.route.provider, model, tries: control.limits.aiRetries, firstMs: o.retryMs ?? REQUEST_RETRY_FIRST_MS,
+    provider: o.route.provider, model,
+    tries: control.limits.aiRetries, firstMs: retryFirstMs(o.retryMs),
   });
 }
 
@@ -206,9 +208,7 @@ function bedrockErrorCode(type: unknown): string | undefined {
   return typeof type === 'string' ? type.split(':', 1)[0].split('#').pop() : undefined;
 }
 
-type CloudError = {
-  code?: unknown;
-  __type?: unknown;
+type CloudError = BedrockErrorFields & {
   error?: { status?: unknown; details?: { reason?: unknown }[] };
 };
 
@@ -230,9 +230,7 @@ function errorEnvelope(body: string): CloudError | undefined {
 }
 
 function bedrockAuthFailure(reply: Response, envelope: CloudError | undefined): boolean {
-  const bodyType = envelope?.__type ?? (reply.status === 400 ? envelope?.code : undefined);
-  const reported = reply.headers.get('x-amzn-errortype') ?? bodyType;
-  const code = bedrockErrorCode(reported);
+  const code = bedrockErrorCode(bedrockErrorType(reply.headers, envelope, reply.status === 400));
   // An explicit permission denial is not a rejected credential, even on 401 (#1900).
   if (code === 'NotAuthorized' || code === 'AccessDeniedException') return false;
   return credentialRefused(reply.status) || (code !== undefined && BEDROCK_AUTH_ERRORS.has(code));

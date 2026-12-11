@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { waitForStep } from '../deadlines';
 import { expect, test, vi } from 'vitest';
 import { CHECK_RUNNING } from '../../src/app/actions/checkEverything';
 import type { ActionOutcome } from '../../src/app/dispatchCatalog';
@@ -55,17 +56,19 @@ test('raw and hosted draft requests share intake during cold loading and model w
     const first = request();
     let duplicate: typeof first | undefined;
     try {
-      expect(await Promise.race([load.entered.promise, first])).toBeUndefined();
+      expect(await waitForStep(Promise.race([load.entered.promise, first]),
+        'the draft deal load to start', 20_000)).toBeUndefined();
       const before = repo.entries.length;
       const journal = resultValue(await backend.repo.list('op'));
       duplicate = request();
-      const next = await Promise.race([duplicate, secondLoad.promise]);
+      const next = await waitForStep(Promise.race([duplicate, secondLoad.promise]),
+        'the duplicate result or second deal load', 15_000);
       expect(next).toMatchObject(busy);
       expect(loading).toHaveBeenCalledTimes(1);
       expect(repo.entries).toHaveLength(before);
       expect(resultValue(await backend.repo.list('op'))).toEqual(journal);
       load.release.resolve();
-      await model.entered.promise;
+      await waitForStep(model.entered.promise, 'the draft model call to start', 10_000);
       expect(await store.dispatch(RequestDraft, input)).toMatchObject(busy);
       expect(await request()).toMatchObject(busy);
       expect(draft).toHaveBeenCalledTimes(1);
@@ -119,7 +122,7 @@ test('check intake is synchronous per deal and shares the Store reservation', as
       return running;
     });
     try {
-      await Promise.race([model.entered.promise, first]);
+      await waitForStep(Promise.race([model.entered.promise, first]), 'the check model call or first check result');
       const before = repo.entries.length;
       const journal = resultValue(await backend.repo.list('op'));
       const repeated = await host.accept(({ store }) => call(store, 'CheckEverything', { dealId: id(0), deep: true }));
@@ -153,7 +156,7 @@ test.each(['completed', 'failed'])('a recovered %s check preserves the live chec
     const checked = vi.spyOn(store.services.ai, 'checked');
     const first = check();
     try {
-      await Promise.race([model.entered.promise, first]);
+      await waitForStep(Promise.race([model.entered.promise, first]), 'the live check model call or result');
       const earlier = { ...summary, at: '2026-11-08T16:00:00.000Z' };
       const ended = outcome === 'completed' ? { summary: earlier } : { failed: 'Earlier check stopped' };
       checked.mockResolvedValueOnce(ok({ at: null, offerDeep: null, ended }));
@@ -217,7 +220,7 @@ test.each(['CreateQuestion', 'ImportQuestions'])('%s reserves a submission throu
     const first = submit('Submission deal', 'shared');
     let duplicate: typeof first | undefined;
     try {
-      await Promise.race([held.entered.promise, first]);
+      await waitForStep(Promise.race([held.entered.promise, first]), 'target write or submission result', 20_000);
       const journal = resultValue(await backend.repo.list('op'));
       const writes = repo.entries.length;
       const loaded = deferred<null>();
@@ -229,7 +232,8 @@ test.each(['CreateQuestion', 'ImportQuestions'])('%s reserves a submission throu
       try {
         const second = submit(id(0), 'shared');
         duplicate = second;
-        expect(await Promise.race([second, loaded.promise])).toMatchObject(busy);
+        expect(await waitForStep(Promise.race([second, loaded.promise]),
+          'the second submission result or contender load', 25_000)).toMatchObject(busy);
         expect(repo.entries).toHaveLength(writes);
         expect(resultValue(await backend.repo.list('op'))).toEqual(journal);
       } finally {
@@ -317,15 +321,17 @@ test('a kept draft retries persistence without another model request', async () 
     const duplicates: Promise<unknown>[] = [];
     try {
       resultValue(await request());
-      await saving.entered.promise;
+      await waitForStep(saving.entered.promise, 'the first draft save to start', 20_000);
       const hosted = request();
       duplicates.push(hosted);
-      expect(await Promise.race([hosted, attempted.promise])).toMatchObject(busy);
+      expect(await waitForStep(Promise.race([hosted, attempted.promise]),
+        'the hosted reply or a duplicate save attempt', 10_000)).toMatchObject(busy);
       const raw = store.dispatch(RequestDraft, input);
       duplicates.push(raw);
-      expect(await Promise.race([raw, attempted.promise])).toMatchObject(busy);
+      expect(await waitForStep(Promise.race([raw, attempted.promise]),
+        'the raw reply or a duplicate save attempt', 10_000)).toMatchObject(busy);
       saving.release.resolve();
-      await saved.promise;
+      await waitForStep(saved.promise, 'the draft save to be recorded', 10_000);
       expect(store.get().questions[input.questionId].draft).toMatchObject({ opId, text: 'Draft answer' });
       expect(draft).toHaveBeenCalledTimes(1);
     } finally {
@@ -367,7 +373,7 @@ test('Reassess releases a receipt with no effect and holds an unchanged receipt 
     const start = () => store.dispatch(Reassess, input);
     try {
       expect(resultValue(await start())).toMatchObject({ unchanged: true });
-      await model.entered.promise;
+      await waitForStep(model.entered.promise, 'the Reassess model call to start');
       expect(await start()).toMatchObject(busy);
       expect(reassess).toHaveBeenCalledTimes(1);
     } finally {
@@ -408,14 +414,16 @@ test('equivalent draft acceptances contend and a different base follows target o
     });
     let duplicate: ReturnType<typeof accept> | undefined;
     try {
-      await Promise.race([held.entered.promise, first]);
+      await waitForStep(Promise.race([held.entered.promise, first]), 'first draft acceptance write', 20_000);
       watchTargets = true;
       duplicate = accept('Original response');
-      expect(await Promise.race([duplicate, queued.promise])).toMatchObject(busy);
+      expect(await waitForStep(Promise.race([duplicate, queued.promise]),
+        'the duplicate draft acceptance to reply or queue', 15_000)).toMatchObject(busy);
       const moving = store.dispatch(SetResponse, { ...input, response: 'Moved response' });
       const different = accept('Other response');
       try {
-        expect(await Promise.race([different, queued.promise])).toBeNull();
+        expect(await waitForStep(Promise.race([different, queued.promise]),
+          'the different draft acceptance to reply or queue', 15_000)).toBeNull();
       } finally {
         held.release.resolve();
         await Promise.allSettled([moving, different]);
@@ -462,12 +470,13 @@ test('an occupied import key leaves the other submission identity available', as
     });
     const contenders: Promise<unknown>[] = [];
     try {
-      await Promise.race([held.entered.promise, first]);
+      await waitForStep(Promise.race([held.entered.promise, first]), 'the initial import to reach its write', 20_000);
       watchLoads = true;
       for (const [explicit, derived] of [[key, 'second'], [freeKey, 'first']]) {
         const contender = submit(explicit, derived);
         contenders.push(contender);
-        expect(await Promise.race([contender, entered.promise])).toMatchObject(busy);
+        expect(await waitForStep(Promise.race([contender, entered.promise]),
+          'the other import to reply or reach its write', 15_000)).toMatchObject(busy);
       }
     } finally {
       held.release.resolve();

@@ -9,7 +9,7 @@ export const RankDocuments = defineAction({
   name: 'RankDocuments',
   description: 'Page one deal’s document ranking before chat batching. Meaning search reports requested-model ' +
     'indexing progress and unranked documents for the serving model, or when no model is serving. ' +
-    'When meaning search is off, documents are ranked by keyword.',
+    'When meaning search is off or the model is missing, documents are ranked by keyword.',
   confirms: false,
   input: z.object({ deal: dealField, query: z.string().describe('The search query'), page: pageField }),
   async run(store, input) {

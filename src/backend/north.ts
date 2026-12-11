@@ -35,8 +35,8 @@ import { classify, ModelError } from './modelError';
 import { cutOff, limitsOf } from './limits';
 import {
   busy, credentialRefused, permissionDenied, readDiagnosticText, readJsonBody, refusedCredential,
-  REQUEST_RETRY_FIRST_MS, requestAborted,
-  RETRY_AFTER_MAX_MS, retryAfterMs, retryDelayMs, retryDroppedRequest, retrying, shouldRetry,
+  requestAborted,
+  RETRY_AFTER_MAX_MS, retryAfterMs, retryDelayMs, retryDroppedRequest, retryFirstMs, retrying, shouldRetry,
   unreachableError, unreadBody,
 } from './requestRetry';
 import { reportBusyResponse } from './modelGate';
@@ -228,7 +228,7 @@ export function northService(o: NorthOptions): NorthService {
     }, {
       provider: 'north', model,
       tries: (o.busyTries ?? control.limits.busyTries) - 1, dropTries: o.dropTries ?? control.limits.dropTries,
-      firstMs: REQUEST_RETRY_FIRST_MS, busyCapMs: RETRY_AFTER_MAX_MS, method, wait: o.sleep,
+      firstMs: retryFirstMs(), busyCapMs: RETRY_AFTER_MAX_MS, method, wait: o.sleep,
     });
   }
   return {

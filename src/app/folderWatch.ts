@@ -22,14 +22,15 @@ import { storeMap } from './storeMap';
 /** how often to look; a copy tests may shorten */
 export const FOLDER_CHECK = {
   every: control.timings.folderCheck, poll: 600, /** how long a check waits for new documents to be read */ checkWait: control.timings.checkFolderWait,
-  /** a run that has read nothing more for this long is no longer followed; the next look follows it again */ stuck: 10 * 60_000,
+  /** A run without progress is no longer followed for this look. */
+  stuck: control.timings.folderWatchStuck,
   /** how long before the check gives up waiting the run must end for the check to cover its documents in place of a first pass */ margin: 10_000,
 };
 
 /**
  * How a look ended. `same`: the service said nothing changed. `finished`: a run ended and its counts were recorded.
  * `deferred`: counts were recorded and changing files wait for the next look.
- * `stopped`: the data room stopped answering. `gaveUp`: the run was stuck for `stuck` or 30 polls failed.
+ * `stopped`: the data room stopped answering. `gaveUp`: the run was stuck or too many consecutive polls failed.
  * `notLooked`: the deal is not ready, the service cannot look, or its folders are unknown on this PC.
  * `failed`: the service failed or threw, with its own text.
  */
@@ -37,7 +38,6 @@ type Outcome = 'same' | 'finished' | 'deferred' | 'stopped' | 'gaveUp' | 'notLoo
 
 interface Look { listed: Promise<void>; done: Promise<Outcome> }
 const looks = storeMap<Look>();
-const MAX_FAILED_POLLS = 30;
 
 /** The active folder look records finished indexing before handing off the key-information lookup. */
 export function folderLookRecorded(store: Store, dealId: string): Promise<unknown> | undefined {
@@ -120,7 +120,7 @@ async function followRun(store: Store, dealId: string, startedRun: boolean): Pro
     if (store.quiescing || !d || d.stage !== 'ready') return 'notLooked';
     const p = await settled(() => docs.poll(dealId));
     if (!p.ok) {
-      if (++failures >= MAX_FAILED_POLLS) return 'gaveUp';
+      if (++failures >= control.limits.folderWatchFailedPolls) return 'gaveUp';
       await store.wait(FOLDER_CHECK.poll);
       continue;
     }

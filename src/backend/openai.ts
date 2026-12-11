@@ -34,8 +34,7 @@ import { classify, errorEnvelope, ModelError } from './modelError';
 import { cutOff as cutOffError, limitsOf } from './limits';
 import {
   credentialRefused, dropBody, readDiagnosticText, readJsonBody, readTextKeepingDenial, refusedCredential,
-  REQUEST_RETRY_FIRST_MS,
-  retryDelayMs, retrying, shouldRetry, unreadBody,
+  retryDelayMs, retryFirstMs, retrying, shouldRetry, unreadBody,
   retryDroppedRequest, unreachableError,
 } from './requestRetry';
 import { reportBusyResponse } from './modelGate';
@@ -159,7 +158,7 @@ export function openAiService(o: OpenAiOptions): ModelService {
       }
     }, {
       provider: o.route ?? 'openai', model: options.model,
-      tries: maxRetries, firstMs: o.retryMs ?? REQUEST_RETRY_FIRST_MS, method: init.method,
+      tries: maxRetries, firstMs: retryFirstMs(o.retryMs), method: init.method,
     });
   }
 

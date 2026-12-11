@@ -8,6 +8,7 @@
  * so, carries the deal's conversations over, and starts indexing
  * the copy's folders, as a new deal with folders does.
  */
+import { control } from '../control';
 import { samePerson } from '../domain/names';
 import type { Store } from './store';
 import type { SyncState } from '../ports';
@@ -21,8 +22,6 @@ export const recoveredName = (name: string) => `${cleanName(name || 'Deal').slic
 
 /** deals being kept now, so two looks at the shared folder close together make one copy */
 const busy = new WeakMap<Store, Set<string>>();
-/** a copy that could not be made just now is tried again after this long, by itself */
-const AGAIN_MS = 30_000;
 const tried = storeMap<number>();
 /** the notice showing for a copy that could not be made, by deal, so a second failure does not add another */
 const failedNotices = storeMap<number>();
@@ -46,7 +45,8 @@ export async function keepUnseen(store: Store, unseen: NonNullable<SyncState['un
   busy.set(store, mine);
   const when = tried(store);
   for (const deal of unseen) {
-    if (mine.has(deal.dealId) || store.now() - (when.get(deal.dealId) ?? -Infinity) < AGAIN_MS) continue;
+    const elapsed = store.now() - (when.get(deal.dealId) ?? -Infinity);
+    if (mine.has(deal.dealId) || elapsed < control.timings.recoveredDealRetry) continue;
     mine.add(deal.dealId);
     when.set(deal.dealId, store.now());
     try {
@@ -68,7 +68,7 @@ async function keepUnseenDeal(store: Store, deal: UnseenDeal, recover: Recover, 
     : conversations;
   updateRecoveryNotice(store, deal, result.ok);
   if (!result.ok) {
-    store.after(AGAIN_MS, () => store.refreshSync(), true);
+    store.after(control.timings.recoveredDealRetry, () => store.refreshSync(), true);
     return;
   }
   await store.tookCopy(deal.dealId, result.value.dealId, result.value.ids);

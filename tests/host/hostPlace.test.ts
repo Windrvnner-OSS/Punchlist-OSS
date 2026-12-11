@@ -1,7 +1,9 @@
 // @vitest-environment node
+import { waitForStep } from '../deadlines';
 import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { expect, test } from 'vitest';
+import { hostPlace } from '../../src/host/hostPlace';
 import { ok, resultValue } from '../../src/domain/result';
 import { resolveInstall } from '../../src/host/install';
 import { SHARED_FOLDER } from '../../src/host/platform';
@@ -84,7 +86,7 @@ test('a switch is refused while another command is in flight', async () => {
       return ok(undefined);
     });
     try {
-      await started.promise;
+      await waitForStep(started.promise, 'the command in flight to start');
       await host.withReply(async () => {
         const refused = await host.accept(({ store }) => store.services.place!.use(candidate));
         expect(refused).toEqual({
@@ -116,7 +118,7 @@ test('an admitted switch starts only after the reply is sent and does not drain 
       return true;
     });
     try {
-      await Promise.race([sending.promise, reply]);
+      await waitForStep(Promise.race([sending.promise, reply]), 'reply sending to begin');
       expect(host.active()).toBe(old);
       expect(old.retired.aborted).toBe(false);
       expect(install.places().sharedPath).toBe(folder);
@@ -182,3 +184,16 @@ test('a candidate removed before the reply is sent is not recreated or selected'
     expect(install.places().sharedPath).toBe(folder);
   });
 }, processTimeout);
+
+test('folder discovery reports a failed read rather than a settled list', async () => {
+  const install = resolveInstall({ appData: '/fixture', env: {} });
+  const error = new Error('Discovery failed', { cause: new Error('Registry read denied for mount-738') });
+  const place = hostPlace(
+    { ...install, findTeamFolders: async () => { throw error; } },
+    () => ({ path: null }),
+    async () => ok(undefined),
+  );
+  await expect(place.get()).resolves.toEqual({
+    ok: false, error: { kind: 'failed', message: 'Discovery failed: Registry read denied for mount-738' },
+  });
+});

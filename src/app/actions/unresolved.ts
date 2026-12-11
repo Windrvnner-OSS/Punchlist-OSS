@@ -91,6 +91,7 @@ function appliedOutcome(
   return ok({
     opId: submitted.opId, added: sent.points.length, linked: sent.links.length,
     workstreams: sent.points.map((point) => point.workstream),
+    results: submitted.results,
   });
 }
 

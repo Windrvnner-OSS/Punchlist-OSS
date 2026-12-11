@@ -65,7 +65,7 @@ import {
 } from '../domain/result';
 import type {
   AiService, Repository, CheckSummary, CheckState, DealProgress, ChecklistRow, PhraseItem, RankedDocuments,
-  FailureLog,
+  FailureLog, UnreadFolder,
 } from '../ports';
 import { WORKSTREAMS, CHECK_REASON, type Finding, type Source } from '../domain/model';
 import { replyOfCall, type ConverseInput, type Conversed, type ModelService, type TokenUse } from './service';
@@ -120,11 +120,11 @@ import {
   json, readJson, unfinished, list as listOf, strings, prose, PARAGRAPH_SEAM, int, word, isObject,
 } from './lenient';
 import { listReadPrompt, listReply, readListInParts } from './listReadAi';
-import { matchItems, WORKSTREAM_REPLY_TOKENS } from './workstreamMatchAi';
+import { matchItems } from './workstreamMatchAi';
 import { issuesListReplies, type PairPart, type SortedIssuePoint } from './issuesListReplies';
 import { cutOff, isCutOff, isTooLong, tokensOf, tooLong, TOO_LONG_ASK, UNREAD_REPLY, UNREACHED,
   UNUSABLE_ON_IT, withFewerChanges, type ChangeShare } from './limits';
-import { inParts, partSize, type PartReply, type PartsDone } from './parts';
+import { initialPartWidths, inParts, partSize, type PartReply, type PartsDone } from './parts';
 import { askAll, askCut, halveForCutOff, LostItems, Refusals, samePrompt, splitCompare } from './sameSplit';
 import type { Compare } from './sameSplit';
 import { comparisonQuota } from './comparisonQuota';
@@ -241,7 +241,7 @@ export interface AiDocs {
   /** of these documents, those out of reach because a folder they are in may not be opened by this person, with that folder; without it, none */
   shut?(dealId: string, docIds: string[]): Map<string, string>;
   /** folders inside the deal's folders that a PC could not open and whose files no PC has read: no check is complete while there are any */
-  unread?(dealId: string): string[];
+  unread?(dealId: string): UnreadFolder[];
   /** keep what the fast model said a document is; without it no document is described */
   describe?(dealId: string, docId: string, review: Review): void;
   /** note a failed try to describe a document, so that every PC counts it; without it the tries are counted for this run of the app only */
@@ -653,8 +653,8 @@ export function nodeAi(o: AiOptions) {
   const where = (rec: DocRecord, dealId: string) => whereIn(dealId)(rec);
   const clock = o.clock ?? (() => new Date().toISOString());
   const L = control.limits;
-  const width = o.width ?? L.docsPerCall;
-  const batch = Math.max(1, o.batch ?? L.itemsPerCall);
+  const { width, batch } = initialPartWidths(o);
+
   let offered: Awaited<ReturnType<ModelService['models']>> | null = null;
   const models = async () => (offered ??= await o.service.models());
   const search = searchMemo();
@@ -1687,17 +1687,16 @@ export function nodeAi(o: AiOptions) {
     return draftsInOrder(dealId, context.records, aside(order, kinds.secondary), context);
   }
 
-  async function rankForSearch(dealId: string, query: string): Promise<Result<DocumentRanking>> {
-    if (!o.meaning) {
-      return ok({ records: top(dealId, query, new Set(), Infinity), meaningIndex: null });
-    }
+  async function rankForSearch(dealId: string, query: string, notes?: Set<string>): Promise<Result<DocumentRanking>> {
+    const keyword = () => ({ records: top(dealId, query, new Set(), Infinity), meaningIndex: null });
+    if (!o.meaning) return ok(keyword());
     if (!query.trim()) return ok(emptyMeaningRanking());
     const context = searchRoom(dealId);
     const eligible = eligibleForSearch(
       sightedRecords(o.docs, dealId, context.records), kindsForRoom(dealId, context).pairs,
     );
     return rankMeaning(o.meaning, dealId, query, eligible, {
-      pathOf: whereIn(dealId),
+      pathOf: whereIn(dealId), keyword, notedMissing: notes,
       present: (scored) => {
         // Meaning search awaits the index. Recheck the room inputs when presenting its results.
         const current = searchRoom(dealId);
@@ -1708,7 +1707,7 @@ export function nodeAi(o: AiOptions) {
   }
 
   const searchRanking = (deals: string[], query: string) =>
-    rankChatDocuments(deals, !!o.meaning, (dealId) => settled(() => rankForSearch(dealId, query)));
+    rankChatDocuments(deals, (dealId, notedMissing) => settled(() => rankForSearch(dealId, query, notedMissing)));
 
   /** The per-deal order before chat batching, with absolute positions and coverage. */
   async function rankedDocuments(dealId: string, query: string): Promise<Result<RankedDocuments>> {
@@ -2769,7 +2768,7 @@ export function nodeAi(o: AiOptions) {
     must.push(...finding.sources.map((source) => source.docId).filter((id): id is string => !!id));
     return about;
   }
-  let briefs = new Map<string, { key: string; paragraphs: string[] }>();
+  const briefs = new Map<string, { key: string; paragraphs: string[] }>();
   const service: Omit<AiService, 'usageLog'> = {
     rankDocuments: (dealId, query) => settled(
       () => rankedDocuments(dealId, query),
@@ -2873,7 +2872,7 @@ export function nodeAi(o: AiOptions) {
         paragraphs = await briefParagraphs(open);
       } catch (e) { return failure(e, 'The summary could not be written'); }
       if (!paragraphs.length) return notRead('The summary reply had no paragraphs, even after being asked again.');
-      briefs.set(dealId, { key, paragraphs }); if (briefs.size > 100) briefs = new Map([...briefs].slice(-50));
+      rememberDeal(briefs, dealId, { key, paragraphs }, L.briefCacheMax, L.briefCacheKept);
       return ok({ paragraphs });
     },
     /**
@@ -3044,7 +3043,7 @@ export function nodeAi(o: AiOptions) {
       // cannot be read fails the whole call, so nothing half-asked is shown.
       let fast: string; try { fast = (await models()).fast; } catch (e) { return failure(e, UNREACHED); }
       const size = (items: { text: string }[]) => partSize({
-        cap: control.limits.checklistBatch, out: WORKSTREAM_REPLY_TOKENS, outLimit: outLimit(fast),
+        cap: control.limits.checklistBatch, out: control.limits.workstreamReplyTokens, outLimit: outLimit(fast),
         in: tokensEach(items.map((item) => item.text)), inLimit: inLimit(fast),
       });
       // a reply with no list of items is asked again through the shared retry policy

@@ -53,7 +53,7 @@ import {
 } from './state';
 import {
   aliveFrom, editLocal, prefsFrom, savePreferenceChange,
-  removeWindow, stampWindow, updatedPrefs, type PrefsChange,
+  removeWindow, reloadPreferences, stampWindow, writePreferences, type PrefsChange,
 } from './localSettings';
 import { Subscribers } from './storeSeams';
 import { keepReplyInJournal, NOT_YET, ReplyRound, replyKey, type WaitingReply } from './storeReplies';
@@ -62,7 +62,7 @@ import { StoreBoot } from './storeBoot';
 import { applyOfflineResult, offlineRevision } from './storeOffline';
 import { StoreLifetime } from './storeLifetime';
 import { realTime, type Time } from './storeTime';
-import { conflictLabel, findingName } from './recordLabel';
+import { conflictLabel, recordLabel } from './recordLabel';
 import type { Services, SessionValue } from '../ports';
 import type { Loaded, CheckSummary } from '../ports';
 import {
@@ -77,7 +77,7 @@ import { Undo, changedSince, undoWriteRefusal } from './commands/undo';
 import { COMMANDS } from './commands/all';
 import { lastImport } from './commands/importQuestions';
 import { ConversationThreads } from './storeConversations';
-import { draftWaits, DRAFT_GIVE_UP_MS } from './draftsSeen';
+import { draftWaits } from './draftsSeen';
 import { CheckPolling } from './checkPolling';
 import { CHECK_UNFINISHED, showCheckSummary } from './checking';
 import { runCheck } from './actions/checkEverything';
@@ -146,9 +146,6 @@ const FIELD_SAVES = new Set(['EditQuestionField', 'SetResponse', 'EditDeal', 'Ed
  * interrupted.
  */
 export const ALIVE_MS = 5_000, STALE_MS = 20_000;
-export { DRAFT_GIVE_UP_MS } from './draftsSeen';
-/** the journal may hold this many more settled operations than `limits.undoKept` before the older ones are pruned */
-const JOURNAL_SLACK = 50;
 
 /**
  * The app's own replies to a person's request (a draft's text) are never dropped. One that cannot be written, because
@@ -794,7 +791,7 @@ export class Store {
   private pruning = false;
   private async pruneJournal() {
     const all = Object.values(this.state.ops);
-    if (this.pruning || all.length <= control.limits.undoKept + JOURNAL_SLACK) return;
+    if (this.pruning || all.length <= control.limits.undoKept + control.limits.journalSlack) return;
     this.pruning = true;
     try {
       // each deal's last import stays, however old, for "Undo last import", while the deal does; also while a newer
@@ -814,16 +811,6 @@ export class Store {
     } finally { this.pruning = false; }
   }
 
-  /** what a record is called in a message about it: a question by its number, a finding by its title, and so on */
-  private recordLabel(id: string): string {
-    const s = this.state;
-    if (s.questions[id]) return `Q${s.questions[id].n}`;
-    if (s.findings[id]) return findingName(s.findings[id].title);
-    if (s.items[id]) return 'This checklist item';
-    if (s.familyLinks[id]) return 'This document family link';
-    if (s.firmList[id]) return 'This list of the firm’s';
-    return s.deals[id]?.name ?? 'This';
-  }
   /**
    * The reasons a plan may not be written, checked here once for every command. A deal with changes from another PC still
    * held back is not deleted. A record last changed by a newer build of the app is left to it. A record with versions
@@ -831,20 +818,27 @@ export class Store {
    * in a clash never stops work on another.
    */
   private blockedBy(plan: Plan): Failure | null {
-    const s = this.state;
-    const waits = plan.purgeDeal ? deleteWaits(s, plan.purgeDeal) : null;
+    const state = this.state;
+    const waits = plan.purgeDeal ? deleteWaits(state, plan.purgeDeal) : null;
     if (waits) return rejected(waits);
-    const reopened = new Set((plan.reopen ?? []).map((r) => r.id));
-    const kinds = new Set<string>(CLASH_KINDS);                                     // a tombstone shares its record's id: writing one is not editing the record
-    const touched = [...plan.upserts.filter((u) => kinds.has(u.kind) && !u.resolves && !reopened.has(u.record.id)).map((u) => u.record.id), ...(plan.removes ?? []).filter((r) => kinds.has(r.kind) && !r.resolves).map((r) => r.id)];
-    const late = touched.find((id) => this.newer.has(id));
+    const reopened = new Set((plan.reopen ?? []).map(({ id }) => id));
+    // A tombstone shares its record's ID, but writing one is not editing the record.
+    const kinds = new Set<RecordKind>(CLASH_KINDS);
+    const touched = [
+      ...plan.upserts
+        .filter(({ kind, resolves, record }) => kinds.has(kind) && !resolves && !reopened.has(record.id))
+        .map(({ kind, record }) => ({ kind, id: record.id })),
+      ...(plan.removes ?? []).filter(({ kind, resolves }) => kinds.has(kind) && !resolves),
+    ];
+    const late = touched.find(({ id }) => this.newer.has(id));
     if (late) {
-      const label = this.recordLabel(late);
+      const label = recordLabel(state, late.kind, late.id);
       return rejected(`${label} was last changed on a newer version of Punchlist. Update this PC to change it.`);
     }
-    const hit = touched.map((id) => conflictFor(s, id)).find(Boolean);
+    const hit = touched.map(({ id }) => conflictFor(state, id)).find(Boolean);
     if (!hit) return null;
-    const message = `${conflictLabel(s, hit)} has ${versionsWord(hit.versions.length).toLowerCase()}. Choose one first`;
+    const versionCount = versionsWord(hit.versions.length).toLowerCase();
+    const message = `${conflictLabel(state, hit)} has ${versionCount}. Choose one first`;
     return versionsOpen(message, storedConflict(hit));
   }
 
@@ -1648,6 +1642,7 @@ export class Store {
     for (const { text, glyph } of this.keptNotices()) this.toast(text, glyph, undefined, 'kept');
     for (const id of held) this.recheck(id);
     this.resumeReplies(Object.values(recovered));
+    this.conversationThreads.resumeFollowUps();
     this.reportUnreadable();
     this.track(this.pruneJournal());
     this.touchCached();
@@ -1798,7 +1793,7 @@ export class Store {
   /**
    * The pending drafts on a deal that may still be running somewhere, so must not be marked failed: this
    * Store's, another Store's of this PC while that Store is alive, and another PC's (not in this PC's journal) until
-   * this PC has seen it for DRAFT_GIVE_UP_MS. Only drafts this PC started in a Store now gone, or long-abandoned ones,
+   * this PC has seen it for timings.draftGiveUp. Only drafts this PC started in a Store now gone, or abandoned ones,
    * are given up.
    */
   private async recoverDrafts(dealId: string) {
@@ -1849,7 +1844,9 @@ export class Store {
   /** #24: An unavailable first sighting is not an expired draft. Use the existing recovery timer to reread it. */
   private otherPcDraftWaits(dealId: string, ids: string[]): Map<string, number> {
     // a deal not loaded here holds no questions to judge: its stored times are left as they are
-    if (this.state.dealLoad[dealId] !== 'loaded') return new Map(ids.map((id) => [id, DRAFT_GIVE_UP_MS]));
+    if (this.state.dealLoad[dealId] !== 'loaded') {
+      return new Map(ids.map((id) => [id, control.timings.draftGiveUp]));
+    }
     const now = Date.parse(this.services.clock.now());
     try {
       return draftWaits(this.services.local, dealId, ids, now);
@@ -2036,6 +2033,13 @@ export class Store {
     return this.conversationThreads.restored();
   }
 
+  saveConversationReply(
+    key: string, message: Message, person: string | undefined,
+    followUp?: import('../ports/conversations').ConversationFollowUpInput,
+  ) {
+    return this.conversationThreads.saveReply(key, message, person, followUp);
+  }
+
   saveConversationIntake(key: string, messages: Message[]): Promise<Result<void>> {
     return this.track(this.conversationThreads.keep(key, messages, true));
   }
@@ -2049,20 +2053,12 @@ export class Store {
   }
 
   savePrefs(change: PrefsChange): Result<void> {
-    const saved = editLocal(this.services.local, 'prefs', (value) => updatedPrefs(value, change));
-    if (!saved.ok) return saved;
-    const prefs = saved.value;
-    this.set({ ...this.state, prefs, model: prefs.model ?? this.state.model });
-    return ok(undefined);
+    return writePreferences(this.services.local, change, (prefs) =>
+      this.set({ ...this.state, prefs, model: prefs.model ?? this.state.model }));
   }
 
-  /** Another Store changed preferences. Its conversations arrive through `conversations.watch`. */
   private localChanged(key: string) {
-    if (key === 'prefs') {
-      const prefs = this.readPrefs();
-      const model = prefs.model && this.state.models.some((m) => m.id === prefs.model) ? prefs.model : this.state.model;
-      this.set({ ...this.state, prefs, model });
-    }
+    if (key === 'prefs') reloadPreferences(() => this.readPrefs(), () => this.state, (state) => this.set(state));
   }
   private cachedSeq = 0;
   private cachedTimer: (() => void) | null = null;
@@ -2212,7 +2208,6 @@ export class Store {
     this.reloadingSession = this.track(work);
     return work;
   }
-
   /**
    * A reload ended. A newer key seen meanwhile means loading again; the app stays read-only until the latest key's
    * session has loaded.
@@ -2224,6 +2219,7 @@ export class Store {
       return;
     }
     if (this.loadedRevision === revision) this.setSessionStale(false);
+    this.conversationThreads.resumeAfterRestore();
   }
   /** a new sign-in's session has not loaded yet (or has): read-only meanwhile; reflected in status */
   private setSessionStale(stale: boolean) {

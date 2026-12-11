@@ -60,6 +60,7 @@ describe('signing in with a ChatGPT account', () => {
     ['a registration whose callback carries no issued client id', () => ({}), {}],
     ['a token reply without the plan permission', undefined, { scope: 'openid profile email offline_access' }],
     ['an ID token for another audience', undefined, { audience: 'someone-else' }],
+    ['an ID token from another issuer', undefined, { issuer: 'https://other.example.test' }],
     ['an ID token signed with another key', undefined, { key: wrongKey }],
     ['an expired ID token', undefined, { exp: 1 }],
   ])('saves nothing for %s', async (_name, callback, over) => {
