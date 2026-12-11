@@ -5,7 +5,7 @@ import path from 'node:path';
 import { SERVICE } from '../control';
 import { commentLine } from './commentLines';
 import type { Converter } from './convert';
-import { COMMENT_WORKBOOK, sheetComments } from './sheetComments';
+import { workbookComments } from './sheetComments';
 import { expected } from '../domain/errors';
 import { makeStagingFolder } from './temporaryFile.mjs';
 
@@ -24,7 +24,7 @@ async function sheetText(convert: Converter, file: DocumentFile): Promise<string
     const sheets = await convert.sheets(at, true);
     const grid = sheets.map((sheet) =>
       `Sheet "${sheet.name}"\n${sheet.grid.map((row) => row.join('\t')).join('\n')}`).join('\n\n');
-    const comments = COMMENT_WORKBOOK.test(file.name) ? sheetComments(file.bytes) : [];
+    const comments = await workbookComments(at, convert.previewWorkbook, file.bytes);
     if (!comments.length) return grid;
     const lines = comments.map((comment) => commentLine(`${comment.sheet}!${comment.cell}`, comment));
     return `${grid}\n\nComments\n${lines.join('\n')}`;

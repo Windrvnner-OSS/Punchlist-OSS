@@ -1,6 +1,6 @@
 import { chained } from '../domain/errors';
 import { DRAWING, inNamespace, PRESENTATION, WORD, type Namespace } from './ooxmlNames';
-import { readXml, type XmlNode, type XmlTag } from './xmlStream';
+import { readXml, type XmlNode, type XmlTag, xmlAttribute } from './xmlStream';
 
 const TRACKED = new Set([
   'ins', 'del', 'moveFrom', 'moveTo', 'rPrChange', 'pPrChange',
@@ -18,6 +18,16 @@ export const slideBody = { root: PRESENTATION, text: DRAWING };
 function runSeparator(local: string, parent: string | undefined, wordBodyText: boolean): string | undefined {
   if (local === 'tab' && parent !== 'tabLst' && parent !== 'tabs') return wordBodyText ? ' ' : '\t';
   if (local === 'br' || local === 'cr') return '\n';
+}
+
+/** Word run characters are encoded as elements rather than as text (evidence projection audit). */
+function wordRunCharacter(tag: XmlTag): string | undefined {
+  if (tag.local === 'noBreakHyphen') return '\u2011';
+  if (tag.local === 'softHyphen') return '\u00AD';
+  if (tag.local !== 'sym') return;
+  // Keep the encoded character. Its glyph depends on the document's font.
+  const value = xmlAttribute(tag, tag.uri, 'char');
+  if (value && /^[0-9a-f]{4}$/i.test(value)) return String.fromCharCode(Number.parseInt(value, 16));
 }
 
 function isHiddenChange(namespace: Namespace, local: string): boolean {
@@ -51,7 +61,8 @@ function bodyEvents(namespace: Namespace, root?: Namespace) {
         return;
       }
       if (local === 't') textAt = depth;
-      const separator = runSeparator(local, parent, wordBodyText);
+      const character = namespace === WORD && parent === 'r' ? wordRunCharacter(tag) : undefined;
+      const separator = character ?? runSeparator(local, parent, wordBodyText);
       if (separator !== undefined) words.push(separator);
     },
     close({ uri, local }: XmlTag) {

@@ -53,6 +53,10 @@ export function pdf(text: string, pages = 1): Uint8Array {
       `<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`,
     );
   }
+  return pdfObjects(objs);
+}
+
+export function pdfObjects(objs: string[]): Uint8Array {
   let out = '%PDF-1.4\n';
   const at: number[] = [];
   objs.forEach((obj, i) => {
