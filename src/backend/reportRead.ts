@@ -390,8 +390,10 @@ async function ask(r: ReportRead, known: Known[]) {
     const named = survivingReportHandles(r.s, k.dealId, family?.handles ?? []);
     return (await k.unusable(r.s.sent, keys, shown, named)(text)) || knownIds(text) || overlongText(text);
   };
-  const input = { kind: 'report', split: true, model: k.models.standard, system: k.system, files: r.s.files,
-    preparation: r.s.preparation, prompt, unusable };
+  const input = {
+    kind: 'report', operation: 'advisor-report' as const, split: true, model: k.models.standard,
+    system: k.system, files: r.s.files, preparation: r.s.preparation, prompt, unusable,
+  };
   // a reply with no issues list is sent back with what is wrong, once (#1212); "advisor" is a key too, so a reply with
   // only it is such a reply, not one that cannot be read
   const sentBack = {
